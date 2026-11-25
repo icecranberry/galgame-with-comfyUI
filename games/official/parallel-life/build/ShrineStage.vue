@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ReLifeShrineScene } from './ReLifeShrineScene.js'
+import { STATS } from './engine.js'
 const props = defineProps({
   phase: String,
   offered: Array,
@@ -16,6 +17,12 @@ const emit = defineEmits(['pick', 'shake', 'weight', 'preview', 'landed'])
 const host = ref(null),
   unavailable = ref(false)
 let scene
+function showPrintedTable() {
+  unavailable.value = true
+  scene?.dispose()
+  scene = null
+  if (props.dealt) emit('landed')
+}
 function syncDeal(instant = false) {
   if (!props.dealt) return
   if (!scene) {
@@ -29,6 +36,7 @@ onMounted(() => {
   try {
     scene = new ReLifeShrineScene(host.value, {
       audio: props.audio,
+      onUnavailable: showPrintedTable,
       onPick: (k) => emit('pick', k),
       onShake: () => emit('shake'),
       onWeight: (k) => emit('weight', k),
@@ -44,10 +52,7 @@ onMounted(() => {
     scene.setSpeed(props.speed)
     if (props.frameKey) scene.film(props.frameKey, props.filmSrc)
   } catch {
-    unavailable.value = true
-    scene?.dispose()
-    scene = null
-    if (props.dealt) emit('landed')
+    showPrintedTable()
   }
 })
 watch(
@@ -83,20 +88,33 @@ onBeforeUnmount(() => scene?.dispose())
     ref="host"
     class="shrine"
     :class="{ 'flat-stage': unavailable }"
+    :data-phase="phase"
+    :data-dealt="dealt"
     role="group"
     :aria-label="phase === 'draw' ? '御神签筒与定命木签' : phase === 'weights' ? '四象配重盘' : '胶片卷轴台'"
   >
     <div v-if="unavailable && phase === 'weights'" class="flat-trays">
-      <div v-for="(n, k) in allocation" :key="k">
+      <button
+        v-for="(n, k) in allocation"
+        :key="k"
+        :aria-label="'在托盘放入一枚' + STATS[k] + '砝码'"
+        @click="emit('weight', k)"
+      >
         <b>{{ n }}</b
-        ><small>{{ { chr: '颜值', int: '智力', str: '体质', mny: '家境' }[k] }}</small>
-      </div>
+        ><small>{{ STATS[k] }}</small>
+      </button>
     </div>
     <div v-else-if="unavailable && phase === 'draw' && dealt" class="flat-sticks">
       <button v-for="t in offered" :key="t.id" :aria-pressed="selected.includes(t.id)" @click="emit('pick', t.id)">
         {{ t.name }}
       </button>
     </div>
+    <button
+      v-else-if="unavailable && phase === 'draw'"
+      class="flat-shaker"
+      aria-label="摇动御神签筒"
+      @click="emit('shake')"
+    ></button>
     <button v-else-if="unavailable && phase === 'film' && filmSrc" class="flat-film" @click="emit('preview')">
       <img :src="filmSrc" alt="人生定格" />
     </button>

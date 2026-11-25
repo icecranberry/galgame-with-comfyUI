@@ -4,19 +4,28 @@ import { gsap } from 'gsap'
 import { Text, configureTextBuilder } from 'troika-three-text'
 import font from './shrine-labels.woff?inline'
 import glyphs from './shrine-glyphs.txt?raw'
-import matImage from './shrine-mat.webp?inline'
+import { createAtelierMaterials, createContactShade } from './atelierMaterials.js'
+import { createAtelierOptics, LAMP_LAYER } from './atelierOptics.js'
+import { makeDesk } from './shrineDesk.js'
+import { bindLabelAtlas } from './labelSdf.js'
+import {
+  box,
+  contact,
+  craftProjector,
+  craftScaleBase,
+  craftShaker,
+  craftSlot,
+  craftSlat,
+  craftTray,
+  craftWeight
+} from './shrineCraft.js'
 import { STATS } from './engine.js'
 
 configureTextBuilder({ useWorker: false, defaultFontURL: font, sdfGlyphSize: 64 })
 const palette = {
   paper: 0xfaf5eb,
-  wood: 0xc69c6d,
-  ink: 0x24211e,
-  red: 0xd64036,
-  brass: 0xaf8544,
-  indigo: 0x23395b
+  ink: 0x24211e
 }
-const colors = { common: 0xf2e5c9, rare: 0x2a9d8f, epic: 0x7e57c2, legendary: 0xe8b931 }
 const X = Math.PI / 2,
   keys = Object.keys(STATS),
   localGlyphs = new Set(glyphs)
@@ -25,49 +34,6 @@ const position = (o, x, y, z) => {
   return o
 }
 const rot = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z))
-function surface(linen) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 256
-  const ctx = canvas.getContext('2d'),
-    pixels = ctx.createImageData(256, 256)
-  for (let y = 0; y < 256; y++)
-    for (let x = 0; x < 256; x++) {
-      const grain = linen
-        ? 10 * Math.sin(x * 1.57) + 9 * Math.cos(y * 1.57)
-        : 10 * Math.sin(y * 0.58 + Math.sin(x * 0.027) * 1.3) + 7 * Math.sin(y * 0.16 + 0.35 * Math.cos(x * 0.02))
-      const n = grain + Math.random() * 9,
-        i = (y * 256 + x) * 4,
-        rgb = linen ? [34, 55, 79] : [196, 151, 101]
-      for (let k = 0; k < 3; k++) pixels.data[i + k] = rgb[k] + n
-      pixels.data[i + 3] = 255
-    }
-  ctx.putImageData(pixels, 0, 0)
-  const texture = new T.CanvasTexture(canvas)
-  texture.wrapS = texture.wrapT = T.RepeatWrapping
-  texture.repeat.set(linen ? 5 : 9, linen ? 4 : 3)
-  texture.colorSpace = T.SRGBColorSpace
-  return texture
-}
-function hexagon(radius) {
-  return Array.from(
-    { length: 6 },
-    (_, i) => new T.Vector2(radius * Math.cos((i * Math.PI) / 3), radius * Math.sin((i * Math.PI) / 3))
-  )
-}
-function ring(radius, inner, height) {
-  const shape = new T.Shape(hexagon(radius))
-  shape.holes.push(new T.Path(hexagon(inner).reverse()))
-  const geo = new T.ExtrudeGeometry(shape, {
-    depth: height,
-    bevelEnabled: true,
-    bevelThickness: 0.025,
-    bevelSize: 0.025,
-    bevelSegments: 2,
-    curveSegments: 4
-  })
-  geo.rotateX(-X)
-  return geo
-}
 const foilShader = {
   uniforms: { time: { value: 0 } },
   vertexShader:
@@ -76,95 +42,121 @@ const foilShader = {
     'varying vec2 p; uniform float time; void main(){float k=pow(.5+.5*cos(7.*p.x-4.*p.y-time*1.7),8.);gl_FragColor=vec4(mix(vec3(.79,.48,.09),vec3(1.,.95,.58),k),1.);}'
 }
 export class ReLifeShrineScene {
-  constructor(container, { audio, onPick, onShake, onWeight, onPreview, onLanded }) {
+  constructor(container, { audio, onPick, onShake, onWeight, onPreview, onLanded, onUnavailable }) {
     this.host = container
     this.audio = audio
     this.callbacks = { onPick, onShake, onWeight, onPreview, onLanded }
-    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'low-power' })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.65))
-    this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = T.PCFSoftShadowMap
-    container.append(this.renderer.domElement)
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('webgl2', {
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    })
+    if (!context) throw new Error('此设备使用印刷签桌')
+    this.renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: false })
+    container.append(canvas)
     this.scene = new T.Scene()
-    this.scene.background = new T.Color(0xd9bb91)
-    this.camera = new T.OrthographicCamera(-5, 5, 4, -4, 0.1, 85)
-    this.scene.add(new T.HemisphereLight(0xfff4e0, 0xb79a76, 2.1))
-    const light = position(new T.DirectionalLight(0xfff4e0, 3), -4, 13, 5)
-    light.castShadow = true
-    light.shadow.mapSize.set(1024, 1024)
-    Object.assign(light.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7 })
-    light.shadow.normalBias = 0.025
-    this.scene.add(light, light.target)
-    this.sun = light
-    this.world = new C.World({ gravity: new C.Vec3(0, -15, 0), allowSleep: true })
-    this.world.defaultContactMaterial.friction = 0.33
-    this.world.defaultContactMaterial.restitution = 0.2
-    this.world.solver.iterations = 12
-    const floor = new C.Body({ mass: 0, shape: new C.Plane() })
-    floor.quaternion.setFromEuler(-X, 0, 0)
-    this.world.addBody(floor)
-    this.wood = this.mat(palette.wood, { map: surface(false), roughness: 0.55 })
-    this.wood.color.set(0xffffff)
-    this.wood.bumpMap = this.wood.map
-    this.wood.bumpScale = 0.035
-    this.brass = this.mat(palette.brass, { metalness: 0.48, roughness: 0.33 })
-    this.ink = this.mat(palette.ink)
-    this.ivory = this.mat(palette.paper)
-    this.foil = new T.ShaderMaterial(foilShader)
-    this.objects = []
-    this.sticks = []
-    this.weights = []
-    this.trays = []
-    this.slots = []
-    this.reels = []
-    this.glints = []
-    this.moves = new Set()
-    this.focus = { x: 0 }
-    this.phase = 'draw'
-    this.speed = 0
-    this.elapsed = 0
-    this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-    this.makeDesk()
-    this.makeShaker()
-    this.makeTrays()
-    this.makeReels()
-    this.ray = new T.Raycaster()
-    this.down = (e) => {
-      this.drag = [e.clientX, e.clientY]
-      this.shook = false
+    this.camera = new T.PerspectiveCamera(36, 1, 0.15, 90)
+    this.onLost = (e) => {
+      e.preventDefault()
+      if (!this.dead) onUnavailable?.()
     }
-    this.move = (e) => {
-      if (
-        this.drag &&
-        !this.shook &&
-        this.phase === 'draw' &&
-        !this.dealt &&
-        Math.hypot(e.clientX - this.drag[0], e.clientY - this.drag[1]) > 18
-      ) {
-        this.shook = true
-        onShake()
+    canvas.addEventListener('webglcontextlost', this.onLost)
+    try {
+      this.optics = createAtelierOptics(this.renderer, this.scene, this.camera)
+      const m = (this.finishes = createAtelierMaterials(this.renderer))
+      this.lettering = new T.MeshBasicMaterial()
+      this.labelAtlases = new Set()
+      m.blue = m.make('glaze', { color: 0x365f60, metalness: 0.34, clearcoat: 0.78, clearcoatRoughness: 0.21 })
+      m.polished = m.make('brass', { color: 0xfff1d2, roughness: 0.74, envMapIntensity: 1.16 })
+      m.cord = m.make('linen', { color: 0xb4382d })
+      m.tea = m.make('glaze', { color: 0x895520, clearcoat: 1, clearcoatRoughness: 0.055 })
+      m.lamp = new T.MeshBasicMaterial({ color: new T.Color(0xffae4b).multiplyScalar(4.6) })
+      this.contactMaterial = createContactShade()
+      this.world = new C.World({ gravity: new C.Vec3(0, -15, 0), allowSleep: true })
+      this.world.defaultContactMaterial.friction = 0.33
+      this.world.defaultContactMaterial.restitution = 0.2
+      this.world.solver.iterations = 12
+      const floor = new C.Body({ mass: 0, shape: new C.Plane() })
+      floor.quaternion.setFromEuler(-X, 0, 0)
+      this.world.addBody(floor)
+      this.brass = m.brass
+      this.foil = new T.ShaderMaterial(foilShader)
+      this.tips = {
+        common: m.paper,
+        rare: m.make('bamboo', { color: 0x65b7a6 }),
+        epic: m.make('bamboo', { color: 0xbc87c2 }),
+        legendary: this.foil
       }
+      this.objects = []
+      this.sticks = []
+      this.weights = []
+      this.trays = []
+      this.slots = []
+      this.reels = []
+      this.glints = []
+      this.moves = new Set()
+      this.focus = { x: 0, drawWide: 0, weights: 0, film: 0 }
+      this.phase = 'draw'
+      this.speed = 0
+      this.elapsed = 0
+      this.renderScale = 1
+      this.slowFrames = 0
+      this.shadowUntil = 0.6
+      this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+      this.desk = makeDesk(this.scene, m, this.contactMaterial)
+      this.makeShaker()
+      this.makeTrays()
+      this.makeReels()
+      this.ray = new T.Raycaster()
+      this.pointer = new T.Vector2()
+      this.hoverRing = new T.Mesh(
+        new T.RingGeometry(0.89, 1, 64),
+        new T.MeshBasicMaterial({ color: 0xe9ba6a, transparent: true, opacity: 0, depthWrite: false })
+      )
+      this.hoverRing.rotation.x = -X
+      this.hoverRing.renderOrder = 3
+      this.scene.add(this.hoverRing)
+      this.down = (e) => {
+        this.drag = [e.clientX, e.clientY]
+        this.shook = false
+      }
+      this.move = (e) => {
+        if (!this.drag && e.pointerType !== 'touch') this.hover(this.targetAt(e))
+        if (
+          this.drag &&
+          !this.shook &&
+          this.phase === 'draw' &&
+          !this.dealt &&
+          Math.hypot(e.clientX - this.drag[0], e.clientY - this.drag[1]) > 18
+        ) {
+          this.shook = true
+          onShake()
+        }
+      }
+      this.up = (e) => {
+        if (this.drag && !this.shook && Math.hypot(e.clientX - this.drag[0], e.clientY - this.drag[1]) < 12)
+          this.pick(e)
+        this.drag = null
+      }
+      this.cancel = () => {
+        this.hover(null)
+        this.drag = null
+      }
+      container.addEventListener('pointerdown', this.down)
+      container.addEventListener('pointermove', this.move)
+      container.addEventListener('pointerup', this.up)
+      container.addEventListener('pointercancel', this.cancel)
+      container.addEventListener('pointerleave', this.cancel)
+      this.observer = new ResizeObserver(() => this.size())
+      this.observer.observe(container)
+      this.size()
+      this.last = performance.now()
+      this.frame = requestAnimationFrame((t) => this.tick(t))
+    } catch (error) {
+      this.dispose()
+      throw error
     }
-    this.up = (e) => {
-      if (this.drag && !this.shook && Math.hypot(e.clientX - this.drag[0], e.clientY - this.drag[1]) < 12)
-        this.pick(e)
-      this.drag = null
-    }
-    this.cancel = () => {
-      this.drag = null
-    }
-    container.addEventListener('pointerdown', this.down)
-    container.addEventListener('pointermove', this.move)
-    container.addEventListener('pointerup', this.up)
-    container.addEventListener('pointercancel', this.cancel)
-    this.observer = new ResizeObserver(() => this.size())
-    this.observer.observe(container)
-    this.size()
-    this.last = performance.now()
-    this.frame = requestAnimationFrame((t) => this.tick(t))
-  }
-  mat(color, opts = {}) {
-    return new T.MeshStandardMaterial({ color, roughness: 0.65, ...opts })
   }
   mesh(parent, geo, mat, x = 0, y = 0, z = 0) {
     const m = position(new T.Mesh(geo, mat), x, y, z)
@@ -172,16 +164,12 @@ export class ReLifeShrineScene {
     parent.add(m)
     return m
   }
-  box(parent, mat, x, y, z, w, h, d) {
-    return this.mesh(parent, new T.BoxGeometry(w, h, d), mat, x, y, z)
-  }
-  cyl(parent, mat, x, y, z, rt, rb, h, segments = 32) {
-    return this.mesh(parent, new T.CylinderGeometry(rt, rb, h, segments), mat, x, y, z)
-  }
   mark(parent, text, size, x, y, z, { vertical = false, color = palette.ink } = {}) {
     let obj
     if ([...text].every((ch) => localGlyphs.has(ch))) {
       obj = new Text()
+      obj.material = this.lettering
+      obj.gpuAccelerateSDF = false
       obj.text = vertical ? [...text].join('\n') : text
       obj.font = font
       obj.fontSize = size
@@ -190,7 +178,11 @@ export class ReLifeShrineScene {
       obj.anchorX = 'center'
       obj.anchorY = 'middle'
       obj.color = color
-      obj.sync()
+      obj.sync(() => {
+        const atlas = obj.textRenderInfo.sdfTexture
+        bindLabelAtlas(atlas)
+        if (!this.dead) this.labelAtlases.add(atlas)
+      })
     } else {
       // Newly forged names can use characters outside the bundled SDF subset.
       const chars = [...text],
@@ -198,7 +190,7 @@ export class ReLifeShrineScene {
       canvas.width = vertical ? 72 : 72 * chars.length
       canvas.height = vertical ? 72 * chars.length : 72
       const c = canvas.getContext('2d')
-      c.fillStyle = '#24211e'
+      c.fillStyle = '#' + new T.Color(color).getHexString()
       c.font = 'bold 60px serif'
       c.textAlign = 'center'
       c.textBaseline = 'middle'
@@ -221,6 +213,7 @@ export class ReLifeShrineScene {
     }
     const tween = gsap.to(obj, {
       ...vars,
+      onInterrupt: () => this.moves.delete(tween),
       onComplete: () => {
         this.moves.delete(tween)
         vars.onComplete?.()
@@ -229,75 +222,12 @@ export class ReLifeShrineScene {
     this.moves.add(tween)
     return tween
   }
-  makeDesk() {
-    this.box(this.scene, this.wood, 12, -0.4, 0, 46, 0.65, 13)
-    const weave = surface(true),
-      dye = new T.TextureLoader().load(matImage)
-    dye.colorSpace = T.SRGBColorSpace
-    dye.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy())
-    const cloth = this.mat(0xe5ded1, { map: dye, bumpMap: weave, bumpScale: 0.017 })
-    for (const x of [0, 12, 24]) {
-      this.box(this.scene, cloth, x, -0.055, 0, 10.8, 0.09, 8)
-      const thread = this.mat(0x8f9689)
-      for (let i = 0; i < 66; i++)
-        this.box(this.scene, thread, x - 5.1 + i * 0.156, -0.035, 4.04, 0.018, 0.021, 0.16)
-    }
-    const cup = new T.LatheGeometry(
-      [
-        [0.26, 0],
-        [0.32, 0.05],
-        [0.42, 0.6],
-        [0.39, 0.64],
-        [0.34, 0.59],
-        [0.28, 0.1]
-      ].map(([a, b]) => new T.Vector2(a, b)),
-      36
-    )
-    this.mesh(this.scene, cup, this.ivory, 3.95, 0.03, -2.9)
-    this.cyl(this.scene, this.mat(0x77532d), 3.95, 0.57, -2.9, 0.335, 0.335, 0.02)
-    const points = []
-    for (let i = 0; i < 64; i++)
-      points.push(-5 + Math.random() * 10, 0.5 + Math.random() * 3, -4 + Math.random() * 8)
-    this.dust = new T.Points(
-      new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(points, 3)),
-      new T.PointsMaterial({ color: 0xffeed2, size: 0.022, transparent: true, opacity: 0.58 })
-    )
-    this.scene.add(this.dust)
-    this.steam = []
-    for (let i = 0; i < 5; i++)
-      this.steam.push(
-        this.mesh(
-          this.scene,
-          new T.SphereGeometry(0.048, 7, 5),
-          new T.MeshBasicMaterial({ color: 0xfffae3, transparent: true, opacity: 0.18, depthWrite: false }),
-          3.95,
-          0.7,
-          -2.9
-        )
-      )
-    // Strips of crooked window lattice projected across the far edge of the desk.
-    const shade = new T.MeshBasicMaterial({ color: 0x60472f, opacity: 0.09, transparent: true, depthWrite: false })
-    for (let i = 0; i < 5; i++) {
-      const m = this.box(this.scene, shade, -4 + i * 3, 0.004, -3.61, 0.22, 0.008, 2.5)
-      m.rotation.y = -0.47
-      m.castShadow = false
-    }
-  }
   makeShaker() {
     const g = (this.shaker = new T.Group())
     this.scene.add(position(g, -3.25, 0.08, -0.6))
-    this.mesh(g, ring(0.76, 0.61, 2.65), this.wood)
-    this.cyl(g, this.ink, 0, 0.07, 0, 0.61, 0.61, 0.12, 6)
-    for (const y of [0.21, 2.29]) {
-      this.mesh(g, ring(0.79, 0.69, 0.15), this.brass, 0, y, 0)
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3 + Math.PI / 6
-        this.mesh(g, new T.SphereGeometry(0.052, 8, 6), this.brass, 0.7 * Math.cos(a), y + 0.07, 0.7 * Math.sin(a))
-      }
-    }
-    for (const z of [-0.44, 0.44]) this.box(g, this.wood, 0, 2.65, z, 1.07, 0.08, 0.37)
-    this.box(g, this.mat(palette.red), 0, 1.38, 0.675, 0.45, 1.65, 0.06)
-    this.mark(g, '御神签', 0.3, 0, 1.4, 0.714, { vertical: true, color: palette.paper })
+    this.idleSlats = craftShaker(g, this.finishes)
+    contact(this.scene, this.contactMaterial, -3.25, -0.6, 0.99, 0.91)
+    this.mark(g, '御神签', 0.28, 0, 1.4, 0.754, { vertical: true, color: palette.paper })
     this.objects.push(g)
     g.userData.action = 'shake'
     const body = (this.shakerBody = new C.Body({ mass: 0, type: C.Body.KINEMATIC }))
@@ -318,8 +248,8 @@ export class ReLifeShrineScene {
     for (let i = 0; i < 3; i++) {
       const x = (i - 1) * 2.55
       this.slots.push(x)
-      this.box(this.scene, this.brass, x, 0.055, 3.05, 2.52, 0.1, 0.55)
-      this.box(this.scene, this.ink, x, 0.112, 3.05, 2.36, 0.035, 0.38)
+      craftSlot(this.scene, this.finishes, x)
+      contact(this.scene, this.contactMaterial, x, 3.05, 1.48, 0.43)
     }
   }
   makeTrays() {
@@ -328,7 +258,8 @@ export class ReLifeShrineScene {
         z = i < 2 ? -1.65 : 1.52,
         g = new T.Group()
       this.scene.add(position(g, x, 0.8, z))
-      this.cyl(this.scene, this.brass, x, 0.06, z, 0.42, 0.48, 0.14)
+      const dial = craftScaleBase(this.scene, this.finishes, x, z)
+      contact(this.scene, this.contactMaterial, x, z, 1.36, 1.31)
       const pts = Array.from(
         { length: 72 },
         (_, j) =>
@@ -346,28 +277,10 @@ export class ReLifeShrineScene {
         0.08,
         z
       )
-      const bowl = this.mesh(
-        g,
-        new T.LatheGeometry(
-          [
-            [0.1, 0],
-            [0.52, 0.04],
-            [1.05, 0.2],
-            [1.12, 0.33],
-            [1.07, 0.39],
-            [0.98, 0.29],
-            [0.65, 0.16],
-            [0.01, 0.14]
-          ].map(([a, b]) => new T.Vector2(a, b)),
-          44
-        ),
-        this.wood
-      )
-      bowl.userData.action = 'tray'
-      bowl.userData.key = keys[i]
-      this.objects.push(bowl)
-      const plate = this.box(g, this.brass, 0, 0.09, 1.05, 1.04, 0.33, 0.06)
-      this.mark(plate, STATS[keys[i]], 0.2, 0, 0, 0.035)
+      craftTray(g, this.finishes, i)
+      g.userData = { action: 'tray', key: keys[i] }
+      this.objects.push(g)
+      this.mark(g, STATS[keys[i]], 0.19, 0, 0.105, 1.113)
       const base = new C.Body({ mass: 0, type: C.Body.KINEMATIC })
       base.addShape(new C.Cylinder(1, 1, 0.14, 18), new C.Vec3(0, 0.09, 0))
       for (let n = 0; n < 12; n++) {
@@ -382,55 +295,32 @@ export class ReLifeShrineScene {
       }
       base.position.set(x, 0.8, z)
       this.world.addBody(base)
-      this.trays.push({ g, spring, base, count: 0 })
+      this.trays.push({ g, spring, base, dial, count: 0 })
     }
   }
   makeReels() {
     const g = (this.projector = new T.Group())
     this.scene.add(position(g, 24, 0, 0))
-    this.box(g, this.wood, 0, 0.26, 0.12, 4.2, 0.48, 2.25)
-    this.box(g, this.brass, 0, 0.6, 0, 3.4, 0.35, 1.5)
-    this.box(g, this.ink, 0, 1.25, -0.22, 2.45, 1.1, 0.68)
-    this.box(g, this.brass, 0, 1.28, 0.16, 2.35, 0.95, 0.1)
-    for (const x of [-1.12, 1.12]) {
-      const s = new T.Shape()
-      s.absarc(0, 0, 0.85, 0, 2 * Math.PI, false)
-      for (let i = 0; i < 5; i++) {
-        const a = (i * 2 * Math.PI) / 5,
-          h = new T.Path()
-        h.absarc(0.5 * Math.cos(a), 0.5 * Math.sin(a), 0.2, 0, 2 * Math.PI, true)
-        s.holes.push(h)
-      }
-      const reel = this.mesh(
-        g,
-        new T.ExtrudeGeometry(s, {
-          depth: 0.09,
-          bevelEnabled: true,
-          bevelThickness: 0.018,
-          bevelSize: 0.018,
-          bevelSegments: 2
-        }),
-        this.brass,
-        x,
-        2.0,
-        0.16
-      )
-      this.reels.push(reel)
-      this.cyl(g, this.brass, x, 1.55, -0.16, 0.08, 0.12, 1)
-      this.mesh(reel, new T.SphereGeometry(0.12, 14, 8), this.ink, 0, 0, 0.13)
-    }
-    this.box(g, this.ink, 0, 0.82, 0.76, 1.98, 0.18, 0.11)
+    this.reels = craftProjector(g, this.finishes)
+    contact(this.scene, this.contactMaterial, 24, 0, 2.43, 1.52)
     this.card = new T.Group()
-    g.add(position(this.card, 0, 0.69, 1.05))
-    this.card.rotation.x = -0.48
-    this.box(this.card, this.ivory, 0, 0, 0, 1.9, 1.5, 0.07)
+    g.add(position(this.card, -0.53, 0.52, 1.15))
+    this.card.rotation.x = -0.58
+    box(this.card, this.finishes.paper, 0, 0, 0, 1.65, 1.24, 0.044, 0.024)
     this.developer = new T.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
+      uniforms: { time: { value: 0 }, developed: { value: 0 }, image: { value: null }, aspect: { value: 1.33 } },
       vertexShader: foilShader.vertexShader,
-      fragmentShader:
-        'varying vec2 p;uniform float time;void main(){float w=.5+.5*sin(26.*length(p-vec2(.5)) - time*2.);gl_FragColor=vec4(mix(vec3(.16,.12,.12),vec3(.64,.32,.16),.34+w*.35),1.);}'
+      fragmentShader: `varying vec2 p;uniform float time,developed,aspect;uniform sampler2D image;
+        float hash(vec2 xy){return fract(sin(dot(xy,vec2(41.7,113.5)))*43758.54);}
+        void main(){float grain=hash(floor(p*230.));float fog=.5+.5*sin(3.2*p.y+6.*p.x+time*.8);
+          vec3 emulsion=mix(vec3(.035,.048,.053),vec3(.34,.20,.087),fog*.60+grain*.12);
+          vec2 q=(p-.5)*vec2(max(1.,1.48/aspect),max(1.,aspect/1.48))+.5;
+          float insideFrame=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
+          vec3 photo=mix(vec3(.08,.072,.059),texture2D(image,clamp(q,0.,1.)).rgb,insideFrame);
+          float reveal=smoothstep(.0,.23,developed*1.28-(p.y*.64+grain*.20));
+          gl_FragColor=vec4(mix(emulsion,photo,reveal),1.);}`
     })
-    this.photo = this.mesh(this.card, new T.PlaneGeometry(1.65, 1.12), this.developer, 0, 0.06, 0.043)
+    this.photo = this.mesh(this.card, new T.PlaneGeometry(1.48, 1.0), this.developer, 0, 0.033, 0.029)
     this.card.visible = false
     this.card.userData.action = 'photo'
     this.objects.push(this.card)
@@ -439,16 +329,26 @@ export class ReLifeShrineScene {
     const w = this.host.clientWidth,
       h = this.host.clientHeight
     if (!w || !h) return
-    const aspect = w / h,
-      half = Math.max(3.55, 5.35 / aspect)
-    Object.assign(this.camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half })
+    const ratio =
+      this.renderScale * Math.min(window.devicePixelRatio || 1, w < 540 ? 1.65 : 1.8, 1550 / Math.max(w, h))
+    this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
+    this.optics.size(w, h, ratio)
   }
   setPhase(phase) {
     this.phase = phase
-    const x = phase === 'draw' ? 0 : phase === 'weights' ? 12 : 24
-    this.tween(this.focus, { x, duration: this.reduced ? 0.01 : 0.3, ease: 'power2.inOut', overwrite: true })
+    this.shadowUntil = this.elapsed + 0.6
+    this.hover(null)
+    this.tween(this.focus, {
+      x: phase === 'draw' ? 0 : phase === 'weights' ? 12 : 24,
+      weights: phase === 'weights' ? 1 : 0,
+      film: phase === 'film' ? 1 : 0,
+      duration: this.reduced ? 0 : 0.3,
+      ease: 'power2.inOut',
+      overwrite: 'auto'
+    })
   }
   setSpeed(n) {
     if (this.speed && !n) this.audio.play('brake')
@@ -457,23 +357,20 @@ export class ReLifeShrineScene {
   deal(talents, instant = false) {
     if (this.dealt) return
     this.dealt = true
+    this.idleSlats.visible = false
+    this.hover(null)
+    this.tween(this.focus, { drawWide: 1, duration: instant || this.reduced ? 0 : 0.7, ease: 'power2.out' })
     talents.forEach((t, i) => {
       const g = new T.Group()
       this.scene.add(g)
       g.userData = { action: 'stick', id: t.id }
       this.objects.push(g)
-      this.box(g, this.wood, 0, 0, 0, 0.34, 2.18, 0.085)
-      this.box(
-        g,
-        t.rarity === 'legendary' ? this.foil : this.mat(colors[t.rarity]),
-        0,
-        0.89,
-        0.001,
-        0.35,
-        0.4,
-        0.092
-      )
-      this.mark(g, t.name, Math.min(0.21, 1.68 / [...t.name].length), 0, -0.13, 0.048, { vertical: true })
+      craftSlat(g, this.finishes, this.tips[t.rarity])
+      const size = Math.min(0.21, 1.68 / [...t.name].length)
+      const looseLabel = this.mark(g, t.name, size, 0, -0.13, 0.05, { vertical: true })
+      const slotLabel = this.mark(g, t.name, size, 0, -0.13, 0.05)
+      slotLabel.rotation.z = -X
+      slotLabel.visible = false
       if (['epic', 'legendary'].includes(t.rarity)) {
         const dots = new T.BufferGeometry().setAttribute(
           'position',
@@ -488,6 +385,10 @@ export class ReLifeShrineScene {
             depthWrite: false
           })
         )
+        if (t.rarity === 'legendary') {
+          glint.layers.enable(LAMP_LAYER)
+          glint.material.color.multiplyScalar(3.1)
+        }
         g.add(glint)
         this.glints.push(glint)
       }
@@ -506,7 +407,7 @@ export class ReLifeShrineScene {
         if (!this.landed && this.elapsed - this.dealStarted < 3) this.audio.play('wood')
       })
       this.world.addBody(body)
-      this.sticks.push({ g, body, t })
+      this.sticks.push({ g, body, t, looseLabel, slotLabel })
     })
     this.dealStarted = this.elapsed
     if (instant || this.reduced) this.land(true)
@@ -524,6 +425,7 @@ export class ReLifeShrineScene {
     this.callbacks.onLanded()
   }
   place(s, p, angle, instant) {
+    this.shadowUntil = this.elapsed + 0.55
     this.tween(s.g.position, {
       x: p.x,
       y: p.y,
@@ -539,10 +441,13 @@ export class ReLifeShrineScene {
     if (!this.landed) return
     for (const s of this.sticks) {
       const i = ids.indexOf(s.t.id)
+      s.looseLabel.visible = i < 0
+      s.slotLabel.visible = i >= 0
       this.place(s, i < 0 ? s.home : new T.Vector3(this.slots[i], 0.2, 3.05), i < 0 ? s.angle : X, this.reduced)
     }
   }
   setWeights(allocation) {
+    this.shadowUntil = this.elapsed + 2.2
     this.trays.forEach((tray, i) => {
       const key = keys[i],
         count = allocation[key]
@@ -551,8 +456,11 @@ export class ReLifeShrineScene {
           a = n * 2.4,
           g = new T.Group()
         this.scene.add(g)
-        this.cyl(g, this.brass, 0, 0, 0, 0.205, 0.2, 0.15, 22)
-        this.cyl(g, this.ivory, 0, 0.045, 0, 0.197, 0.205, 0.12, 22)
+        if (!this.weightModel) {
+          this.weightModel = new T.Group()
+          craftWeight(this.weightModel, this.finishes)
+        }
+        for (const part of this.weightModel.children) g.add(part.clone())
         const b = new C.Body({ mass: 0.19, shape: new C.Cylinder(0.2, 0.2, 0.16, 14), angularDamping: 0.55 })
         b.position.set(
           tray.g.position.x + Math.cos(a) * 0.6,
@@ -567,56 +475,99 @@ export class ReLifeShrineScene {
         const [w] = this.weights.splice(j, 1)
         this.world.removeBody(w.body)
         this.scene.remove(w.g)
-        w.g.traverse((m) => m.geometry?.dispose())
         tray.count--
       }
     })
   }
   async film(key, src) {
+    const loadId = (this.filmLoad = (this.filmLoad || 0) + 1)
+    this.shadowUntil = this.elapsed + 0.9
     this.cardKey = key
     this.card.visible = !!key
-    this.filmMaterial?.map?.dispose()
-    this.filmMaterial?.dispose()
-    this.filmMaterial = null
-    this.photo.material = this.developer
+    const u = this.developer.uniforms
+    u.developed.value = 0
+    u.image.value?.dispose()
+    u.image.value = null
     if (!key) return
-    this.card.position.y = 0.54
-    this.tween(this.card.position, { y: 1.12, duration: this.reduced ? 0 : 0.7 })
+    this.card.position.y = 0.5
+    this.tween(this.card.position, { y: 0.88, duration: this.reduced ? 0 : 0.6, ease: 'power2.out' })
     if (!src) return
     const tex = await new T.TextureLoader().loadAsync(src).catch(() => null)
     if (!tex) return
-    if (this.dead || key !== this.cardKey) {
+    if (this.dead || loadId !== this.filmLoad) {
       tex.dispose()
       return
     }
     tex.colorSpace = T.SRGBColorSpace
-    this.filmMaterial = new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0 })
-    this.photo.material = this.filmMaterial
-    this.tween(this.filmMaterial, { opacity: 1, duration: 0.3 })
+    u.image.value = tex
+    u.aspect.value = tex.image.width / tex.image.height
+    this.tween(u.developed, { value: 1, duration: this.reduced ? 0 : 0.87, ease: 'sine.inOut', overwrite: true })
   }
-  pick(e) {
+  targetAt(e) {
     const rect = this.host.getBoundingClientRect()
-    this.ray.setFromCamera(
-      { x: (2 * (e.clientX - rect.left)) / rect.width - 1, y: 1 - (2 * (e.clientY - rect.top)) / rect.height },
-      this.camera
+    this.pointer.set(
+      (2 * (e.clientX - rect.left)) / rect.width - 1,
+      1 - (2 * (e.clientY - rect.top)) / rect.height
     )
+    this.ray.setFromCamera(this.pointer, this.camera)
     for (const hit of this.ray.intersectObjects(this.objects, true)) {
       let o = hit.object
       while (o && !o.userData.action) o = o.parent
       if (!o) continue
       const a = o.userData.action
-      if (a === 'shake' && this.phase === 'draw' && !this.dealt) this.callbacks.onShake()
-      else if (a === 'stick' && this.phase === 'draw' && this.landed) this.callbacks.onPick(o.userData.id)
-      else if (a === 'tray' && this.phase === 'weights') this.callbacks.onWeight(o.userData.key)
-      else if (a === 'photo' && this.card.visible && this.phase === 'film') this.callbacks.onPreview()
-      else continue
-      break
+      if (
+        (a === 'shake' && this.phase === 'draw' && !this.dealt) ||
+        (a === 'stick' && this.phase === 'draw' && this.landed) ||
+        (a === 'tray' && this.phase === 'weights') ||
+        (a === 'photo' && this.card.visible && this.phase === 'film')
+      )
+        return o
     }
+    return null
+  }
+  hover(o) {
+    if (this.hovered === o) return
+    this.hovered = o
+    this.host.style.cursor = o ? 'pointer' : ''
+    if (!this.hoverRing) return
+    if (o) {
+      o.getWorldPosition(this.hoverRing.position)
+      const a = o.userData.action,
+        r = a === 'tray' ? 1.2 : a === 'shake' ? 0.92 : a === 'photo' ? 0.96 : 0.29
+      this.hoverRing.position.y = a === 'tray' ? o.position.y + 0.06 : a === 'stick' ? o.position.y - 0.018 : 0.031
+      this.hoverRing.scale.set(r, r * (a === 'stick' ? 3.75 : 0.92), 1)
+    }
+    this.tween(this.hoverRing.material, {
+      opacity: o ? 0.46 : 0,
+      duration: this.reduced ? 0 : 0.14,
+      overwrite: true
+    })
+  }
+  pick(e) {
+    const o = this.targetAt(e)
+    if (!o) return
+    this.hover(null)
+    const a = o.userData.action
+    if (a === 'shake') this.callbacks.onShake()
+    if (a === 'stick') this.callbacks.onPick(o.userData.id)
+    if (a === 'tray') this.callbacks.onWeight(o.userData.key)
+    if (a === 'photo') this.callbacks.onPreview()
   }
   tick(now) {
     if (this.dead) return
+    const moving = (this.dealt && !this.landed) || this.moves.size > 0 || this.speed > 0
+    if (!moving && now - this.last < 1000 / (this.reduced ? 18 : 30)) {
+      this.frame = requestAnimationFrame((t) => this.tick(t))
+      return
+    }
     const elapsed = Math.min((now - this.last) / 1000, 0.35),
       dt = Math.min(elapsed, 0.075)
+    this.slowFrames = elapsed > 0.075 && !document.hidden ? this.slowFrames + 1 : 0
+    if (this.slowFrames >= 12 && this.renderScale > 0.72) {
+      this.renderScale = Math.max(0.72, this.renderScale - 0.14)
+      this.slowFrames = 0
+      this.size()
+    }
     this.last = now
     this.elapsed += elapsed
     if (!this.landed && this.dealt) {
@@ -656,6 +607,8 @@ export class ReLifeShrineScene {
     for (const tray of this.trays) {
       tray.g.position.y += (0.82 - 0.025 * tray.count - tray.g.position.y) * Math.min(1, dt * 12)
       tray.spring.scale.y = tray.g.position.y / 0.8
+      tray.dial.rotation.z +=
+        ((0.68 - Math.min(tray.count, 20) * 0.068) * Math.PI - tray.dial.rotation.z) * Math.min(1, dt * 14)
       tray.base.position.y = tray.g.position.y
       tray.base.aabbNeedsUpdate = true
     }
@@ -670,53 +623,77 @@ export class ReLifeShrineScene {
       glint.material.opacity = this.reduced ? 0.7 : 0.52 + Math.sin(this.elapsed * 2.1 + i) * 0.32
     })
     for (const r of this.reels) r.rotation.z -= this.speed * dt * 1.5
-    this.dust.position.y = this.reduced ? 0 : Math.sin(this.elapsed * 0.47) * 0.12
-    this.dust.position.x = this.focus.x
-    this.steam.forEach((s, i) => {
-      const v = (this.elapsed * 0.38 + i / 5) % 1
-      s.position.y = 0.68 + v * 0.72
-      s.position.x = 3.95 + Math.sin(v * 5) * 0.09
-      s.material.opacity = (1 - v) * 0.18
-    })
-    const x = this.focus.x
-    this.camera.position.set(x, 10, 8.4)
-    this.camera.lookAt(x, 0, 0.16)
-    this.sun.position.x = x - 4
-    this.sun.target.position.x = x
-    this.renderer.render(this.scene, this.camera)
+    const f = this.focus,
+      draw = 1 - f.weights - f.film,
+      wide = f.drawWide
+    const x = f.x + draw * -2.72 * (1 - wide),
+      y = draw * (1.3 - 0.93 * wide) + f.weights * 0.55 + f.film * 1.37
+    const fitW = draw * (2.63 + wide * 2.62) + f.weights * 3.78 + f.film * 2.6
+    const fitH = draw * (1.73 + wide * 1.46) + f.weights * 3.17 + f.film * 2.07
+    const distance =
+      Math.max(fitH, fitW / this.camera.aspect) / Math.tan(T.MathUtils.degToRad(this.camera.fov * 0.5))
+    const target = new T.Vector3(x, y, draw * (-0.4 + wide * 0.55) + f.weights * 0.24 + f.film * 0.12)
+    const dir = new T.Vector3(
+      draw * (0.22 - 0.19 * wide) + f.weights * 0.06 + f.film * 0.27,
+      draw * (0.43 + 0.53 * wide) + f.weights * 0.96 + f.film * 0.47,
+      0.85
+    ).normalize()
+    this.camera.position.copy(target).addScaledVector(dir, distance)
+    this.camera.lookAt(target)
+    this.optics.lightAt(f.x)
+    this.desk.tick(f.x, this.reduced ? 0 : this.elapsed, this.camera)
+    this.renderer.shadowMap.needsUpdate = this.elapsed < this.shadowUntil || moving
+    this.optics.draw(
+      this.phase === 'film' || (this.phase === 'draw' && this.sticks.some((s) => s.t.rarity === 'legendary'))
+    )
     this.frame = requestAnimationFrame((t) => this.tick(t))
   }
   dispose() {
+    if (this.dead) return
     this.dead = true
     cancelAnimationFrame(this.frame)
-    this.observer.disconnect()
+    this.observer?.disconnect()
+    this.renderer?.domElement.removeEventListener('webglcontextlost', this.onLost)
     for (const [type, fn] of [
       ['pointerdown', this.down],
       ['pointermove', this.move],
       ['pointerup', this.up],
-      ['pointercancel', this.cancel]
+      ['pointercancel', this.cancel],
+      ['pointerleave', this.cancel]
     ])
-      this.host.removeEventListener(type, fn)
-    this.moves.forEach((t) => t.kill())
-    for (const b of [...this.world.bodies]) this.world.removeBody(b)
+      if (fn) this.host.removeEventListener(type, fn)
+    this.host.style.cursor = ''
+    this.moves?.forEach((t) => t.kill())
+    if (this.world) for (const body of [...this.world.bodies]) this.world.removeBody(body)
     const geometries = new Set(),
       materials = new Set(),
       textures = new Set()
-    this.scene.traverse((o) => {
-      if (o instanceof Text) o.dispose()
-      else if (o.geometry) geometries.add(o.geometry)
+    this.weightModel?.traverse((o) => {
+      if (o.geometry) geometries.add(o.geometry)
+    })
+    this.scene?.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose()
+      if (o instanceof Text) {
+        o.dispose()
+        return
+      }
+      if (o.geometry) geometries.add(o.geometry)
       for (const m of [].concat(o.material || [])) {
         materials.add(m)
-        if (m.map) textures.add(m.map)
-        if (m.bumpMap) textures.add(m.bumpMap)
+        for (const value of Object.values(m)) if (value?.isTexture) textures.add(value)
+        for (const u of Object.values(m.uniforms || {})) if (u.value?.isTexture) textures.add(u.value)
       }
     })
-    for (const resources of [textures, materials, geometries]) resources.forEach((r) => r.dispose())
-    this.developer.dispose()
-    this.foil.dispose()
-    this.sun.shadow.dispose()
-    this.renderer.dispose()
-    this.renderer.forceContextLoss()
-    this.renderer.domElement.remove()
+    if (this.foil) materials.add(this.foil)
+    if (this.lettering) materials.add(this.lettering)
+    this.labelAtlases?.forEach((atlas) => textures.add(atlas))
+    this.labelAtlases?.clear()
+    this.finishes?.collect(materials, textures)
+    for (const res of [textures, materials, geometries]) res.forEach((r) => r.dispose())
+    this.optics?.dispose()
+    this.scene?.clear()
+    this.renderer?.dispose()
+    this.renderer?.forceContextLoss()
+    this.renderer?.domElement.remove()
   }
 }

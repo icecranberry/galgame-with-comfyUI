@@ -5,7 +5,11 @@ import { STATS, RARITIES, STAGES, RANKS, routeLabel, stepYear } from './engine.j
 import { createShrineAudio } from './shrineAudio.js'
 import ShrineStage from './ShrineStage.vue'
 import Chronicle from './Chronicle.vue'
+import PortraitMount from './PortraitMount.vue'
+import ArchiveIcon from './ArchiveIcon.vue'
 
+const spoolArt = './assets/ui/archive-spool.webp'
+const charmArt = './assets/ui/indigo-talisman.webp'
 const sdk = window.LinSheGameSDK,
   audio = createShrineAudio()
 const zero = () => ({ chr: 0, int: 0, str: 0, mny: 0 })
@@ -49,10 +53,11 @@ const speaker = computed(
 )
 const waiting = computed(() => Object.values(run.value?.media || {}).some((f) => f.status === 'pending'))
 const activeSaves = computed(() => saves.value.filter((s) => !s.ended))
+const invited = computed(() => guests.value.find((p) => p.name === guest.value))
 const best = computed(() => collection.value[0])
 const details = {
   chr: '靠脸吃饭还是靠气质镇场，全看这一盘。',
-  int: '决定你是考上名校、发明永动机，还是被忽悠买保健品。',
+  int: '考名校、造永动机，还是信了保健品广告。',
   str: '熬夜肝活不倒下、吃黑暗料理不进医院的硬道理。',
   mny: '出生在罗马，还是出生在给罗马修路的工地。'
 }
@@ -138,6 +143,7 @@ function draw() {
   })
 }
 function selectGuest(name) {
+  if (guest.value !== name) audio.play('paper')
   guest.value = name
   draftId = ''
 }
@@ -210,7 +216,10 @@ function milestone() {
   work('本体正在看这一幕', async () => {
     const s = await post('/milestone', { sessionId: run.value.sessionId, stage })
     adopt(s)
-    if (s.ended) switchScreen('end')
+    if (s.ended) {
+      audio.play(s.coins ? 'coin' : 'stamp')
+      switchScreen('end')
+    }
     await fetchPictures()
   })
 }
@@ -318,12 +327,14 @@ function returnLobby() {
 async function openCollection() {
   await work('正在打开图鉴', async () => {
     await lobby()
+    audio.play('open')
     collectionOpen.value = true
     await nextTick()
     galleryDialog.value?.focus()
   })
 }
 function closeCollection() {
+  audio.play('paper')
   collectionOpen.value = false
   nextTick(() => galleryButton.value?.focus())
 }
@@ -362,6 +373,7 @@ async function archive() {
       throw error
     }
     adopt(data)
+    audio.play('stamp')
     tell(data.remembered ? '长卷已存入相册，邻舍也记住了这次围观。' : '平行人生长卷已存入相册。')
   })
 }
@@ -395,21 +407,22 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="shell">
+  <div class="shell" :data-screen="screen">
     <header class="mast">
-      <button class="text-action" @click="sdk?.ui.exit()">← 游戏馆</button
+      <button class="text-action" @click="sdk?.ui.exit()"><ArchiveIcon name="back" />游戏馆</button
       ><span v-if="screen !== 'lobby'" class="mast-title">平行人生重开录</span>
       <div class="mast-tools">
         <button class="text-action" :aria-pressed="!muted" @click="toggleSound">
-          {{ muted ? '声音关' : '声音开' }}</button
+          <ArchiveIcon :name="muted ? 'mute' : 'sound'" />{{ muted ? '声音关' : '声音开' }}</button
         ><button ref="galleryButton" class="text-action" :disabled="!!busy" @click="openCollection">
-          终局图鉴
+          <ArchiveIcon name="book" />终局图鉴
         </button>
       </div>
     </header>
     <Transition name="page" mode="out-in">
       <main v-if="screen === 'lobby'" key="lobby" class="lobby">
         <section class="cover">
+          <i class="cover-corner" aria-hidden="true"></i>
           <div class="cover-copy">
             <div class="print-rule"></div>
             <h1>平行人生<br />重开录<span class="seal-mark">御签</span></h1>
@@ -417,11 +430,20 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <section class="guest-page">
-          <div class="heading-line">
-            <h2>邀邻舍入席</h2>
-            <span class="small-seal" aria-hidden="true">同观</span>
+          <div class="invite-heading">
+            <div class="heading-line">
+              <h2>邀邻舍入席</h2>
+              <span class="small-seal" aria-hidden="true">同观</span>
+            </div>
+            <p class="lead">叫上一位邻舍凑到屏幕前，看看如果把她丢进平行世界，能活出什么离谱剧本。</p>
           </div>
-          <p class="lead">叫上一位邻舍凑到屏幕前，看看如果把她丢进平行世界，能活出什么离谱剧本。</p>
+          <figure v-if="invited" class="guest-study">
+            <PortraitMount :src="invited.portrait" :name="invited.name" variant="study" />
+            <figcaption>
+              <span>{{ invited.name }}</span
+              ><i aria-hidden="true"></i>
+            </figcaption>
+          </figure>
           <div v-if="guests.length" class="guest-list" role="group" aria-label="选择陪看邻舍">
             <button
               v-for="p in guests"
@@ -431,19 +453,17 @@ onBeforeUnmount(() => {
               :disabled="!!busy"
               @click="selectGuest(p.name)"
             >
-              <span class="headshot"
-                ><img v-if="p.portrait" :src="p.portrait" alt="" @error="$event.target.hidden = true" /><span>{{
-                  p.name.slice(0, 1)
-                }}</span></span
-              ><strong>{{ p.name }}</strong
-              ><i aria-hidden="true">{{ guest === p.name ? '✓' : '○' }}</i>
+              <PortraitMount :src="p.portrait" :name="p.name" variant="thumb" />
+              <strong>{{ p.name }}</strong
+              ><i aria-hidden="true"><ArchiveIcon v-if="guest === p.name" name="check" /></i>
             </button>
           </div>
           <p v-else class="empty">
             {{ busy || (!connected ? '签室尚未连接。' : '酒馆里还没有可邀请的邻舍，添加角色后即可入席。') }}
           </p>
           <button v-if="connected" class="primary" :disabled="!guest || !!busy" @click="draw">
-            {{ busy || '同去摇签' }} <span>→</span></button
+            <ArchiveIcon name="ticket" />{{ busy || '同去摇签' }}
+            <ArchiveIcon class="action-arrow" name="forward" /></button
           ><button v-else class="primary" :disabled="!!busy" @click="boot">{{ busy || '重新连接' }}</button>
           <button
             v-if="activeSaves.length"
@@ -458,10 +478,13 @@ onBeforeUnmount(() => {
       <main v-else-if="screen === 'end'" key="end" class="ending">
         <Chronicle ref="chronicle" :run="run" :films="films" @preview="preview" />
         <aside class="end-actions">
+          <img class="receipt-spool" :src="spoolArt" alt="" />
           <span class="small-seal">完映</span>
           <h2>终局画卷</h2>
           <p>{{ run.life.result.rank }} · {{ RANKS[run.life.result.rank] }}</p>
-          <p v-if="run.coins" class="coin">小镇金币 ＋{{ run.coins }}</p>
+          <p v-if="run.coins" class="coin">
+            <ArchiveIcon name="mny" />小镇金币 <b>＋{{ run.coins }}</b>
+          </p>
           <p v-if="waiting" class="processing">正在冲洗平行世界胶片……{{ run.characterName }} 探头凑近了屏幕</p>
           <template v-for="k in ['prime', 'final']" :key="k"
             ><button
@@ -474,9 +497,11 @@ onBeforeUnmount(() => {
             </button></template
           >
           <label class="memory"
-            ><input v-model="albumMemory" type="checkbox" :disabled="run.remembered || !!busy" />{{
-              run.remembered ? '已写入角色长期记忆' : '同时写入角色长期记忆'
-            }}</label
+            ><input v-model="albumMemory" type="checkbox" :disabled="run.remembered || !!busy" /><span
+              class="memory-check"
+              aria-hidden="true"
+              ><ArchiveIcon name="check" /></span
+            >{{ run.remembered ? '已写入角色长期记忆' : '同时写入角色长期记忆' }}</label
           >
           <button
             class="primary"
@@ -495,7 +520,13 @@ onBeforeUnmount(() => {
           <button class="secondary" :disabled="!!busy" @click="returnLobby">不服！再摇一筒重开</button>
         </aside>
       </main>
-      <main v-else key="table" class="worktable" :class="{ 'watch-table': screen === 'watch' }">
+      <main
+        v-else
+        key="table"
+        class="worktable"
+        :data-phase="phase"
+        :class="{ 'watch-table': screen === 'watch' }"
+      >
         <section class="stage-column">
           <div class="stage-caption">
             <span>{{ screen === 'watch' ? '胶片放映台' : '桧木签室' }}</span
@@ -519,12 +550,7 @@ onBeforeUnmount(() => {
             @landed="landed = true"
           />
           <div v-if="screen === 'watch'" class="watcher">
-            <div class="portrait">
-              <img v-if="speaker" :src="speaker" :alt="run.characterName" @error="$event.target.hidden = true" /><b
-                v-else
-                >{{ run.characterName.slice(0, 1) }}</b
-              >
-            </div>
+            <PortraitMount :name="run.characterName" :src="speaker" variant="speaker" />
             <div>
               <small>{{ run.characterName }} 本体 · 正在屏幕旁吃瓜</small>
               <p :key="run.stage" class="reaction-line">“{{ last?.watchPartyReaction }}”</p>
@@ -534,22 +560,35 @@ onBeforeUnmount(() => {
             <span class="stamp-dot"></span
             >{{
               screen === 'weights'
-                ? '点托盘落子，也可用右侧加减调整。'
+                ? '点秤盘放砝码，也可用加减键微调。'
                 : dealt
                   ? landed
                     ? '点选木签，或从签目中挑出三枚。'
                     : '木签正在落盘……'
-                  : '按住签筒上下晃动，或按下摇签。'
+                  : '轻点或晃动签筒，也可按下摇签。'
             }}
           </div>
         </section>
         <Transition name="page" mode="out-in"
           ><section :key="screen" class="paper-pane">
             <template v-if="screen === 'draw'"
-              ><div class="heading-line"><h2>第一步 · 摇动御神签筒</h2></div>
-              <p class="lead">按住并晃动 3D 签筒甩出 10 根命运签，从中挑出 3 根带入平行世界</p>
+              ><div class="heading-line">
+                <h2>
+                  <span v-if="!dealt" class="step-prefix">第一步 · </span
+                  >{{ dealt ? '挑三根命运签' : '摇动御神签筒' }}
+                </h2>
+              </div>
+              <p class="lead">
+                {{
+                  dealt
+                    ? '十签落案，选中的三枚会嵌入案前签座。'
+                    : '晃动签筒，摇出十根命运签，再挑三根带入平行世界。'
+                }}
+              </p>
               <template v-if="!dealt"
-                ><div class="blank-ticket"><span>御神签</span><i></i><i></i><i></i></div>
+                ><div class="blank-ticket" aria-hidden="true">
+                  <img :src="charmArt" alt="" /><span>御神签</span>
+                </div>
                 <button class="primary" :disabled="!!busy" @click="shake">用力摇签！</button></template
               >
               <template v-else
@@ -562,7 +601,7 @@ onBeforeUnmount(() => {
                     :aria-pressed="selected.includes(t.id)"
                     @click="chooseTalent(t.id)"
                   >
-                    <span class="rarity-pic"></span
+                    <span class="rarity-pic" aria-hidden="true"></span
                     ><span
                       ><small>{{ t.exclusive ? '★ 邻舍专属签 · ' : '' }}{{ RARITIES[t.rarity] }}</small
                       ><strong>{{ t.name }}</strong
@@ -587,12 +626,19 @@ onBeforeUnmount(() => {
               </div>
             </template>
             <template v-else-if="screen === 'weights'"
-              ><div class="heading-line"><h2>第二步 · 分配 20 枚初始命运砝码</h2></div>
+              ><div class="heading-line">
+                <h2><span class="step-prefix">第二步 · </span>分配 20 枚初始命运砝码</h2>
+              </div>
               <div class="remaining">
-                <span>待落砝码</span><strong>{{ 20 - sum }} <small>/ 20</small></strong>
+                <span>待落砝码</span>
+                <div class="weight-scale" aria-hidden="true">
+                  <i v-for="i in 20" :key="i" :class="{ filled: i <= sum }"></i>
+                </div>
+                <strong>{{ 20 - sum }} <small>/ 20</small></strong>
               </div>
               <div class="weight-list">
-                <div v-for="(label, k) in STATS" :key="k">
+                <div v-for="(label, k) in STATS" :key="k" :class="'attribute-' + k">
+                  <span class="stat-crest"><ArchiveIcon :name="k === 'chr' ? 'flower' : k" /></span>
                   <section>
                     <b
                       >{{ label }} <small>{{ k.toUpperCase() }}</small></b
@@ -649,11 +695,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div v-else class="controls">
-                <button
-                  class="secondary"
-                  :disabled="!!busy"
-                  @click="advanceOneYear"
-                >
+                <button class="secondary" :disabled="!!busy" @click="advanceOneYear">
                   {{ life.pending && !busy ? '接回拐点' : '下一年' }}</button
                 ><button
                   v-for="[n, label] in [
@@ -669,7 +711,8 @@ onBeforeUnmount(() => {
                   {{ speed === n ? 'Ⅱ ' : '' }}{{ label }}
                 </button>
               </div>
-              <p v-if="busy || waiting" class="processing">
+              <p v-if="busy || waiting" class="processing" role="status">
+                <i aria-hidden="true" class="emulsion-dots"></i>
                 {{ busy || '正在冲洗平行世界胶片……' + run.characterName + ' 探头凑近了屏幕' }}
               </p>
               <p v-if="last && lastReactionAge === life.age" class="caption">{{ last.milestoneCaption }}</p>
@@ -696,14 +739,23 @@ onBeforeUnmount(() => {
           @keydown="focusDialog"
         >
           <div class="heading-line">
+            <ArchiveIcon name="book" />
             <h2>终局图鉴</h2>
-            <button class="close" aria-label="关闭图鉴" @click="closeCollection">×</button>
+            <button class="close" aria-label="关闭图鉴" @click="closeCollection">
+              <ArchiveIcon name="close" />
+            </button>
           </div>
-          <p v-if="best" class="lead">最高纪录 · {{ best.rank }} / {{ best.score }} 分</p>
+          <div v-if="best" class="archive-record">
+            <img :src="spoolArt" alt="" />
+            <p>
+              最高纪录 <strong>{{ best.rank }}</strong
+              ><span>{{ best.score }} 分</span>
+            </p>
+          </div>
           <p v-else class="empty">第一卷还在等你落签。</p>
           <ol class="book-list">
             <li v-for="entry in collection" :key="entry.sessionId">
-              <b>{{ entry.rank }}</b>
+              <b class="file-rank">{{ entry.rank }}</b>
               <div>
                 <strong>{{ entry.verdict }}</strong
                 ><small>{{ entry.characterName }} · {{ entry.age }} 岁 · {{ entry.score }} 分</small>

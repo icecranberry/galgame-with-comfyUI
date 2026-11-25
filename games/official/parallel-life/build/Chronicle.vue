@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { routeLabel, RANKS } from './engine.js'
 import header from '../web/assets/ui/life-scroll-header.png?inline'
 import frame from '../web/assets/ui/film-strip-frame.png?inline'
+import paperTexture from '../web/assets/ui/kozo-paper.webp?inline'
 const props = defineProps({ run: Object, films: Object })
 const emit = defineEmits(['preview'])
 const paper = ref(null)
@@ -17,7 +18,7 @@ const entries = computed(() => {
 })
 </script>
 <template>
-  <article ref="paper" class="chronicle">
+  <article ref="paper" class="chronicle" :style="{ backgroundImage: 'url(' + paperTexture + ')' }">
     <header class="chronicle-head">
       <img :src="header" alt="" />
       <div>
@@ -41,10 +42,12 @@ const entries = computed(() => {
       <figure v-for="key in ['prime', 'final']" :key="key">
         <div
           class="film-print"
+          :class="{ pending: run.media[key]?.status === 'pending' }"
           :role="run.media[key]?.url || run.media[key]?.portrait ? 'button' : undefined"
           :tabindex="run.media[key]?.url || run.media[key]?.portrait ? 0 : undefined"
           @click="emit('preview', key)"
           @keydown.enter="emit('preview', key)"
+          @keydown.space.prevent="emit('preview', key)"
         >
           <img v-if="films[key]" class="film-subject" :src="films[key]" :alt="run.media[key]?.caption" /><strong
             v-else

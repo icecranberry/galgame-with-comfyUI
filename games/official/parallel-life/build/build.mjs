@@ -20,6 +20,12 @@ await viteBuild({
   configFile: false,
   publicDir: false,
   plugins: [vue()],
+  resolve: {
+    alias: [
+      { find: /^troika-worker-utils$/, replacement: file('textOnMainThread.js') },
+      { find: /^webgl-sdf-generator$/, replacement: file('labelSdf.js') }
+    ]
+  },
   define: { 'process.env.NODE_ENV': '"production"' },
   build: {
     emptyOutDir: false,

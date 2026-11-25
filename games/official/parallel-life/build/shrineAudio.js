@@ -6,9 +6,13 @@ const voices = {
   stone: [0.15, 1160, 0.12],
   tick: [0.045, 1450, 0.45],
   brake: [0.14, 210, 0.65],
-  gold: [0.72, 1430, 0.015]
+  gold: [0.72, 1430, 0.015],
+  paper: [0.19, 320, 0.7],
+  open: [0.23, 470, 0.2],
+  stamp: [0.21, 130, 0.38],
+  coin: [0.48, 1570, 0.08]
 }
-function wave([duration, frequency, grain]) {
+function wave(name, [duration, frequency, grain]) {
   const rate = 16000,
     length = Math.round(duration * rate),
     data = new ArrayBuffer(44 + 2 * length),
@@ -29,10 +33,19 @@ function wave([duration, frequency, grain]) {
   view.setUint16(34, 16, true)
   label(36, 'data')
   view.setUint32(40, length * 2, true)
+  let previousNoise = 0
   for (let i = 0; i < length; i++) {
     const t = i / rate,
       a = 2 * Math.PI * frequency * t
-    const signal = Math.sin(a) + 0.35 * Math.sin(2.71 * a) + (Math.random() * 2 - 1) * grain
+    const noise = Math.random() * 2 - 1
+    let signal = Math.sin(a) + 0.35 * Math.sin(2.71 * a) + noise * grain
+    if (name === 'paper')
+      signal = (noise - previousNoise) * Math.sin((Math.PI * t) / duration) * (0.6 + 0.22 * Math.sin(t * 117))
+    else if (name === 'stamp')
+      signal = Math.sin(a * Math.exp(-t * 4)) + noise * Math.exp(-t * 57) + 0.25 * Math.sin(2 * a)
+    else if (name === 'coin' || name === 'open')
+      signal += 0.36 * Math.sin(1.49 * a) + (t > 0.055 ? 0.48 * Math.sin(2.06 * a) : 0)
+    previousNoise = noise
     view.setInt16(
       44 + i * 2,
       Math.round(9700 * signal * Math.min(1, i / 24) * Math.exp((-6 * t) / duration)),
@@ -55,7 +68,12 @@ export function createShrineAudio() {
       if (!sounds.has(name))
         sounds.set(
           name,
-          new Howl({ src: [wave(voices[name])], format: ['wav'], volume: name === 'tick' ? 0.18 : 0.36, pool: 4 })
+          new Howl({
+            src: [wave(name, voices[name])],
+            format: ['wav'],
+            volume: name === 'tick' ? 0.18 : 0.36,
+            pool: 4
+          })
         )
       const sound = sounds.get(name),
         id = sound.play()
