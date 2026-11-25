@@ -10,10 +10,10 @@ export function makeThrowTray(workshop) {
   group.scale.setScalar(scale);
   group.rotation.y = -.19;
   group.position.set(15.8, -.545 - 1.67 * scale, 1.45);
-  const timber = workshop.get('wood', {color:'#967044',roughness:.79});
+  const timber = workshop.get('wood', {color:'#c3a078',roughness:.84});
   const binding = workshop.get('brass', {color:'#bfa06b',roughness:.69});
-  const cloth = workshop.get('cloth', {color:'#3b706b',roughness:.98});
-  const seam = new THREE.MeshStandardMaterial({color:'#d7bb82',roughness:.9});
+  const cloth = workshop.get('cloth', {color:'#4d837d',roughness:.94,bumpScale:.0024});
+  const seam = new THREE.MeshStandardMaterial({color:'#e7d9b9',roughness:.95});
   const parts = new Map();
   function lay(material, geo, x,y,z, yaw=0) {
     const piece=geo.index ? geo.toNonIndexed() : geo;
@@ -26,7 +26,10 @@ export function makeThrowTray(workshop) {
     lay(mat,new RoundedBoxGeometry(w,h,d,2,r),x,y,z);
   }
   block(timber,0,1.805,0,8.83,.27,5.9,.095);
-  block(cloth,0,1.954,0,8.40,.092,5.46,.04);
+  const felt=new RoundedBoxGeometry(8.40,.092,5.46,2,.04);
+  const {position,uv}=felt.attributes;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,position.getX(i)*.49,position.getZ(i)*.49);
+  lay(cloth,felt,0,1.954,0);
   for(const s of [-1,1]){
     block(timber,s*4.30,2.126,0,.245,.58,5.83,.073);
     block(timber,0,2.126,s*2.83,8.48,.58,.224,.063);
@@ -45,10 +48,37 @@ export function makeThrowTray(workshop) {
   }
   const penumbra=workshop.contactShadow(9.1,6.4,.3,'box');
   penumbra.position.y=1.66;group.add(penumbra);
+  const footprint=new THREE.PlaneGeometry(1.92,1.92).rotateX(-Math.PI/2);
   const shades=Array.from({length:2},()=>{
-    const shade=workshop.contactShadow(1.40,1.40,.36);
-    shade.position.y=2.009;shade.visible=false;group.add(shade);return shade;
+    const paint=new THREE.ShaderMaterial({
+      uniforms:{toDie:{value:new THREE.Matrix3()},height:{value:.5}},
+      transparent:true,depthWrite:false,
+      vertexShader:`varying vec2 feltXZ;
+        void main(){feltXZ=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying vec2 feltXZ;uniform mat3 toDie;uniform float height;
+        void main(){
+          vec3 q=abs(toDie*vec3(feltXZ.x,-height,feltXZ.y))-vec3(.45);
+          float gap=length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-.05;
+          float contact=1.-smoothstep(0.,.125,gap);
+          if(contact<.012)discard;
+          gl_FragColor=vec4(.029,.043,.036,.41*contact*contact);
+          #include <colorspace_fragment>
+        }`
+    });
+    const shade=new THREE.Mesh(footprint,paint);shade.name='木骰 · 贴毡暗边';
+    shade.position.y=2.004;shade.visible=false;group.add(shade);return shade;
   });
+  const rotation=new THREE.Matrix4();
+  function updateContact(index,die){
+    const shade=shades[index], height=die.position.y-2;
+    rotation.makeRotationFromQuaternion(die.quaternion);
+    const e=rotation.elements,halfHeight=.5*(Math.abs(e[1])+Math.abs(e[5])+Math.abs(e[9]));
+    shade.visible=die.visible && height-halfHeight<.125;
+    if(!shade.visible)return;
+    shade.position.x=die.position.x;shade.position.z=die.position.z;
+    shade.material.uniforms.height.value=height;
+    shade.material.uniforms.toDie.value.setFromMatrix4(rotation).transpose();
+  }
   group.updateMatrixWorld(true);
-  return { group, shades };
+  return { group, shades, updateContact };
 }

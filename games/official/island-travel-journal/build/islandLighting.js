@@ -24,6 +24,10 @@ function bakeCoastalWindow(renderer) {
   try {
     panel([-3.4, 1.65, -1.55], 1.42, 3.2, '#e8f7ff', 4.5)
     panel([-3.4, 1.65, 0.18], 1.14, 3.2, '#ffefd0', 3.6)
+    // The back casement lies in the low-slope water's reflection cone.
+    // Its separated panes travel across the swells under the same room probe.
+    panel([-1.65, 2.55, -3.10], 1.02, 2.05, '#e8f5f7', 3.2)
+    panel([-.46, 2.55, -3.10], .85, 2.05, '#fff1d7', 2.9)
     panel([-3.5, -0.53, -0.78], 3.7, 0.83, '#83c9c6', 1.65)
     panel([0.7, 3.5, -1.35], 4.5, 1.65, '#fffae6', 2.5)
     panel([2.65, 1.15, 1.75], 0.76, 2.65, '#ffd19a', 3.4)

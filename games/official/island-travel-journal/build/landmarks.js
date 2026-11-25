@@ -75,9 +75,10 @@ function signpost(kit, parent, text, x, ground, z, width = 0.9, yaw = 0) {
 }
 
 function parasol(kit, parent) {
-  kit.rod(parent, 'wood', C.timber, [0, 0, 0], [0, 1.01, 0], 0.027, 0.025)
+  kit.rod(parent, 'wood', C.timber, [0, 0, 0], [0, 1.11, 0], .031, .026)
+  kit.cylinder(parent,'brass',C.gold,[0,.86,0],.048,.047,.066,12)
   const ribs = 10,
-    radius = 0.46
+    radius = .59
   for (let n = 0; n < ribs; n++) {
     const pos = [],
       uv = [],
@@ -89,7 +90,7 @@ function parasol(kit, parent) {
           a = (TAU * (n + f)) / ribs,
           scallop = Math.sin(f * Math.PI)
         const edge = j === 4 ? 0.035 * scallop : 0
-        const h = 1.03 - 0.197 * Math.pow(r, 1.36) - edge
+        const h = 1.13 - .235 * Math.pow(r, 1.36) + .027*r*scallop - edge
         pos.push(Math.cos(a) * radius * r, h, Math.sin(a) * radius * r)
         uv.push(f, r)
         if (i && j) {
@@ -104,11 +105,13 @@ function parasol(kit, parent) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     g.setIndex(index)
     g.computeVertexNormals()
-    kit.part(parent, 'cloth', n % 2 ? C.cream : '#cb493e', g)
+    kit.part(parent, 'cloth', n % 2 ? '#f4f4e8' : '#d8684f', g)
     const a = (TAU * n) / ribs
-    kit.rod(parent, 'wood', C.light, [0, 0.92, 0], [Math.cos(a) * 0.44, 0.829, Math.sin(a) * 0.44], 0.008)
+    const dx=Math.cos(a)*radius, dz=Math.sin(a)*radius
+    kit.rod(parent,'wood',C.light,[0,1.115,0],[dx,.895,dz],.010)
+    kit.rod(parent,'metal',C.iron,[0,.86,0],[dx*.53,1.012,dz*.53],.0065)
   }
-  kit.oval(parent, 'brass', C.gold, [0, 1.04, 0], [0.035, 0.027, 0.035])
+  kit.oval(parent, 'brass', C.gold, [0,1.14,0], [.04,.031,.04])
 }
 
 function foldingChair(kit, parent, x, z, yaw, tint) {
@@ -119,12 +122,24 @@ function foldingChair(kit, parent, x, z, yaw, tint) {
     kit.rod(chair, 'wood', C.timber, [side, 0.16, -0.058], [side, 0.41, -0.17], 0.018)
     kit.oval(chair, 'brass', C.gold, [side, 0.15, -0.003], [0.021, 0.022, 0.022])
   }
-  kit.box(chair, 'cloth', tint, [0, 0.195, 0.012], [0.226, 0.023, 0.21], 0.009, [-0.12, 0, 0])
-  kit.box(chair, 'cloth', tint, [0, 0.307, -0.115], [0.23, 0.19, 0.026], 0.009, [-0.43, 0, 0])
-  kit.box(chair, 'cloth', C.cream, [0, 0.31, -0.096], [0.042, 0.183, 0.01], 0, [-0.43, 0, 0])
+  // A continuous sling sags between the side rails. The piping follows the
+  // same cloth profile around the seat and up the back.
+  const sling=new THREE.PlaneGeometry(.246,1,6,6)
+  const {position,uv}=sling.attributes
+  const contour=[[.209,.142],[.196,.074],[.181,.008],[.190,-.068],[.254,-.102],[.329,-.136],[.406,-.169]]
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),[y,z]=contour[Math.round(uv.getY(i)*6)]
+    position.setXYZ(i,x,y-.016*(1-(x/.123)**2),z)
+  }
+  sling.computeVertexNormals()
+  kit.part(chair,'cloth',tint,sling)
+  for(const side of [-1,1]){
+    kit.cord(chair,'cloth',C.cream,contour.map(([y,z])=>[side*.115,y+.001,z]),.005,12)
+  }
+  kit.rod(chair,'wood',C.light,[-.129,.403,-.169],[.129,.403,-.169],.014)
 }
 
-function buildPier(kit, parent, name) {
+function buildPier(kit, parent, name, groundAt) {
   const planks = ['#c5ac88', '#d5ba94', '#bfaa8c', '#deccb0', '#c6b89e']
   kit.contact(parent, 0, 0.34, 1.01, 0.63, 0.40, true)
   for (const x of [-0.53, 0.53]) kit.box(parent, 'wood', C.dark, [x, 0.232, 0.015], [0.117, 0.145, 1.73], 0.018)
@@ -175,8 +190,11 @@ function buildPier(kit, parent, name) {
             [0.85, 0.76]
           ]
     posts.forEach(([x, z], i) => {
-      kit.contact(parent, x, z, 0.15, 0.14, 0.67)
-      kit.cylinder(parent, 'wood', i % 2 ? C.timber : C.dark, [x, 0.27, z], 0.05, 0.066, 0.72, 10)
+      const ground=groundAt(x,z), foot=ground-.044, head=.63
+      kit.contact(parent,x,z,.215,.174,.65)
+      kit.contact(parent,x,z,.103,.095,.93)
+      kit.cylinder(parent,'wood',i%2?C.timber:C.dark,[x,(foot+head)*.5,z],.05,.068,head-foot,10)
+      kit.cylinder(parent,'wood','#84765e',[x,ground+.012,z],.066,.079,.062,10)
       kit.cylinder(parent, 'wood', C.light, [x, 0.639, z], 0.059, 0.061, 0.032, 10)
       ring(kit, parent, 'cloth', C.rope, [x, 0.554, z], 0.054, 0.014)
       if (i) {
@@ -204,7 +222,8 @@ function buildPier(kit, parent, name) {
   kit.rod(cleat, 'brass', C.gold, [-0.044, 0.014, 0], [-0.055, 0.065, 0], 0.021, 0.018)
   kit.rod(cleat, 'brass', C.gold, [0.044, 0.014, 0], [0.055, 0.065, 0], 0.021, 0.018)
   kit.rod(cleat, 'brass', C.gold, [-0.112, 0.072, 0], [0.112, 0.072, 0], 0.021)
-  const shade = kit.group(parent, '朱红条纹海伞', [-0.34, 0.352, 0.34], 0.22)
+  const shade = kit.group(parent, '珊瑚条纹海伞', [-.48, .352, .22], .22)
+  shade.rotation.z=-.066
   parasol(kit, shade)
   foldingChair(kit, parent, -0.49, 0.62, 0.32, '#d6ac71')
   foldingChair(kit, parent, 0.31, 0.43, -0.48, '#7caca9')
@@ -225,7 +244,8 @@ function buildPier(kit, parent, name) {
     kit.lamp(parent, [x, 0.733, z], 0.24)
   }
   const facing = Math.cos(parent.rotation.y) + 0.25 * Math.sin(parent.rotation.y) < 0 ? Math.PI : 0
-  signpost(kit, parent, name, 0.09, 0.332, -0.75, 0.83, facing)
+  kit.box(parent,'wood',C.light,[.40,.307,-.52],[.78,.077,.17],.014)
+  signpost(kit,parent,name,.43,.346,-.52,.99,facing+.15)
 }
 
 function springOutline(scale) {

@@ -5,7 +5,7 @@ const stockWidth=960, stockHeight=680;
 
 export function createPostcardMount() {
   const portraits=new Map(), images=new Map();
-  let closed=false;
+  let closed=false, folio;
 
   function loadImage(src) {
     if(!src || closed)return Promise.resolve(null);
@@ -40,7 +40,8 @@ export function createPostcardMount() {
     try {
       const shape=await portraitShape(reference);
       if(!shape || closed)return src;
-      const image=await loadImage(src);
+      folio ??= loadImage('./assets/ui/tidepool/sail-folio.webp');
+      const [image, canvasStock]=await Promise.all([loadImage(src),folio]);
       if(!image || closed)return src;
       const canvas=document.createElement('canvas');
       canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
@@ -48,23 +49,21 @@ export function createPostcardMount() {
       ink.scale(canvas.width/stockWidth,canvas.height/stockHeight);
       ink.drawImage(image,0,0,stockWidth,stockHeight);
       const left=950-shape.w,top=stockHeight-shape.h,spine=Math.max(540,left-26);
-      const paper=ink.createLinearGradient(spine,0,stockWidth,0);
-      paper.addColorStop(0,'#b9a781');paper.addColorStop(.027,'#f3e9cd');
-      paper.addColorStop(.09,'#faf1d8');paper.addColorStop(1,'#eee0be');
-      ink.fillStyle=paper;ink.fillRect(spine,0,stockWidth-spine,stockHeight);
-      ink.fillStyle='#9e896322';
-      for(let row=4;row<stockHeight;row+=4)ink.fillRect(spine+6,row,stockWidth-spine-6,.55);
-      ink.strokeStyle='#537a70';ink.lineWidth=1.25;ink.setLineDash([3,5]);
-      ink.beginPath();ink.moveTo(spine+7,0);ink.lineTo(spine+7,stockHeight);ink.stroke();ink.setLineDash([]);
-      const indent=spine+17,w=stockWidth-indent-11;
-      ink.textBaseline='middle';ink.fillStyle='#37665e';ink.font='600 19px "Microsoft YaHei",sans-serif';
+      ink.fillStyle='#edf0e6';ink.fillRect(spine,0,stockWidth-spine,stockHeight);
+      if(canvasStock){
+        const scale=Math.max((stockWidth-spine)/canvasStock.naturalWidth,stockHeight/canvasStock.naturalHeight);
+        ink.save();ink.beginPath();ink.rect(spine,0,stockWidth-spine,stockHeight);ink.clip();
+        ink.drawImage(canvasStock,spine,0,canvasStock.naturalWidth*scale,canvasStock.naturalHeight*scale);ink.restore();
+      }
+      const indent=spine+Math.max(24,(stockWidth-spine)*.13),w=stockWidth-indent-11;
+      ink.textBaseline='middle';ink.fillStyle='#214f49';ink.font='700 24px SimSun,"Songti SC",serif';
       ink.fillText(photo.name||'环岛留影',indent+4,top*.28,w-8);
-      ink.fillStyle='#796647';ink.font='15px "Microsoft YaHei",sans-serif';
+      ink.fillStyle='#426963';ink.font='600 16px "Microsoft YaHei",sans-serif';
       ink.fillText([photo.day&&'第 '+photo.day+' 日',photo.slot].filter(Boolean).join('  /  '),indent+4,top*.59,w-8);
-      ink.strokeStyle='#9e8056';ink.lineWidth=.8;ink.beginPath();
-      ink.moveTo(indent,top*.77);ink.lineTo(stockWidth-11,top*.77);ink.stroke();
-      ink.shadowColor='rgba(61,44,23,.35)';ink.shadowBlur=5;ink.shadowOffsetX=-1;ink.shadowOffsetY=2;
-      ink.fillStyle='#fff9e7';ink.fillRect(left-5,top-5,shape.w+10,shape.h+7);
+      ink.strokeStyle='#8db6a9';ink.lineWidth=1.35;ink.setLineDash([4,3]);ink.beginPath();
+      ink.moveTo(indent,top*.77);ink.lineTo(stockWidth-11,top*.77);ink.stroke();ink.setLineDash([]);
+      ink.shadowColor='rgba(41,79,67,.32)';ink.shadowBlur=6;ink.shadowOffsetX=1;ink.shadowOffsetY=3;
+      ink.fillStyle='#fbfcf4';ink.fillRect(left-5,top-5,shape.w+10,shape.h+7);
       ink.shadowBlur=ink.shadowOffsetX=ink.shadowOffsetY=0;
       if(!baked)return canvas.toDataURL('image/jpeg',.90);
       ink.drawImage(image,left/stockWidth*image.naturalWidth,top/stockHeight*image.naturalHeight,
@@ -81,7 +80,7 @@ export function createPostcardMount() {
     } catch { return src; }
   }
   function dispose() {
-    closed=true;for(const stop of images.values())stop();portraits.clear();
+    closed=true;for(const stop of images.values())stop();portraits.clear();folio=null;
   }
   return {mount,dispose};
 }

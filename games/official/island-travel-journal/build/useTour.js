@@ -20,7 +20,7 @@ export function useTour() {
   let mount=createPostcardMount();
   const canInspect=computed(()=>graphicsReady.value && !rolling.value && !walking.value);
   let scene,live=true,unsubscribe,pressed,holdFrame,poll,filmTimer,filmKey='',pulling=false,again=false,uploading;
-  let lastIntent=null,sessionKey=null,filmShown=null;
+  let lastIntent=null,sessionKey=null,filmShown=null,previewPerson=null;
   const post=(path,body)=>sdk.ext.request(path,{method:'POST',body});
   function toggleSound(){audio.setMuted(!soundMuted.value);soundMuted.value=audio.muted;}
   function toggleInspection(){
@@ -29,7 +29,9 @@ export function useTour() {
     scene.setInspection(inspecting.value?(trip.value?.position??2):null);
   }
   function previewCompanion(person){
-    if(!trip.value&&person)scene?.setCompanion(person.name,person.avatar||person.standing);
+    if(!trip.value&&person){
+      previewPerson=person;scene?.setCompanion(person.name,person.avatar||person.standing);
+    }
   }
   function setError(e){if(live)error.value=e?.message||'车票暂时没有回应，请重试。';}
   function showFilm(p) {
@@ -190,8 +192,10 @@ export function useTour() {
   }
   function resetGraphics(){
     scene?.dispose();scene=new PaperMap(stage.value,lobby.value?.tiles||board);
-    inspecting.value=false;
-    if(trip.value){scene.setPawn(trip.value.position);scene.setPeriod(trip.value.slot);}
+    const state=trip.value,person=state||previewPerson;
+    if(person)scene.setCompanion(person.companion||person.name,person.avatar||person.standing);
+    if(state){scene.setPawn(state.position);scene.setPeriod(state.slot);}
+    scene.setInspection(inspecting.value?(state?.position??2):null);
   }
   function cleanup(){
     if(!live)return;live=false;clearTimeout(poll);clearTimeout(filmTimer);cancelPress();unsubscribe?.();
@@ -201,8 +205,18 @@ export function useTour() {
     window.removeEventListener('pagehide',cleanup);scene?.dispose();
   }
   onMounted(async()=>{
-    try{scene=new MiniTourScene(stage.value,board,audio.play);}
-    catch(e){console.warn('[环岛景箱]',e.message);scene=new PaperMap(stage.value,board);}
+    const canvas=document.createElement('canvas');
+    let context;
+    try{
+      // Negotiate once on the actual display canvas. Devices without WebGL2
+      // can open the relief map directly, without allocating another context.
+      context=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'low-power'});
+      if(context)scene=new MiniTourScene(stage.value,board,audio.play,{canvas,context});
+    }catch(e){
+      if(context && !context.isContextLost())context.getExtension('WEBGL_lose_context')?.loseContext();
+      console.warn('[环岛景箱]',e.message);
+    }
+    scene??=new PaperMap(stage.value,board);
     stage.value.addEventListener('island-context-lost',resetGraphics);window.addEventListener('pagehide',cleanup);
     document.addEventListener('pointerdown',audio.unlock,true);document.addEventListener('keydown',audio.unlock,true);
     document.addEventListener('click',audio.uiClick,true);graphicsReady.value=true;

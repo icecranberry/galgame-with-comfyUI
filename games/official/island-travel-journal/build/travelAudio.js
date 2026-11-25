@@ -58,9 +58,12 @@ export function createTravelAudio() {
     if (muted || closed || ctx?.state !== 'running' || document.hidden || voices.size>36) return;
     switch(cue) {
       case 'page':
-        brush(2750,.29,.16);brush(1440,.16,.11,.07);break;
+        // Canvas first slides on the lining, then the enamel tab touches down.
+        brush(1920,.24,.145,0,.91);brush(3110,.10,.071,.046,.58);
+        knock(1080,.048,.049,.104,'sine',.98);break;
       case 'press':
-        knock(430,.16,.045);brush(2600,.10,.035);break;
+        knock(315,.19,.048,0,'triangle');knock(1630,.055,.093,.005,'sine',.985);
+        brush(2300,.073,.034);break;
       case 'wood':
         knock(675,.42*force,.078);knock(238,.33*force,.105);brush(1850,.15*force,.045);break;
       case 'step':
@@ -74,7 +77,9 @@ export function createTravelAudio() {
       case 'bind':
         brush(1440,.35,.22);knock(275,.39,.12,.09);knock(840,.14,.17,.18,'sine',.98);break;
       case 'select':
-        knock(698,.15,.05);knock(920,.045,.07,.025);break;
+        // Two short inharmonic glass overtones over the softer cork stop.
+        knock(385,.12,.038);knock(1260,.072,.078,.003,'sine',.99);
+        knock(2125,.027,.102,.006,'sine',.98);break;
     }
   }
   function setMuted(value) {

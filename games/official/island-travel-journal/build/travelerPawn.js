@@ -88,6 +88,7 @@ export function badgeCanvas(photo, name) {
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  texture.addEventListener('dispose',()=>{c.width=c.height=0;});
   return texture;
 }
 
@@ -95,7 +96,7 @@ export function makePawn(workshop) {
   const group = new THREE.Group();
   group.name = '戴檐帽的木雕旅伴';
   const wood = workshop?.get('wood', { color: '#d5ad7c' }) || makeAshMaterial();
-  const stock = workshop?.get('wood', { color: '#9d7653' }) || wood.clone();
+  const stock = workshop?.get('wood', { color: '#a2825e' }) || wood.clone();
   if (!workshop) { wood.color.set('#d3a46f'); stock.color.set('#946d4d'); }
   const end = makeAshMaterial(true); end.color.set('#d3a46f');
   const brass = workshop?.get('brass', { color: '#d5a55f', metalness: .69, roughness: .49 })
@@ -115,6 +116,11 @@ export function makePawn(workshop) {
   top.holes.push(rectangle(.438, .155, .020, new THREE.Path()));
   const shoe = carving(top, .102, .011, .012).rotateX(-Math.PI / 2).translate(0, .044, 0);
   fit(stock, woodUV(shoe, false));
+  const binding=rectangle(.856,.479,.077);
+  binding.holes.push(rectangle(.797,.425,.067,new THREE.Path()));
+  const enamel=workshop?.get('glaze',{color:'#d96d52',roughness:.52}) ||
+    new THREE.MeshStandardMaterial({color:'#d96d52',roughness:.52});
+  fit(enamel,carving(binding,.036,.004).rotateX(-Math.PI/2).translate(0,.066,0));
 
   const board = carving(upright(), .104, .012, .013).translate(0, 0, -.052);
   woodUV(board, true);
@@ -159,4 +165,57 @@ export function makePawn(workshop) {
   badge.receiveShadow = true;
   group.add(badge);
   return { group, badge };
+}
+
+// One swivel-mounted enamel stop number. The foot stays on the occupied tile;
+// the broadside remains visible beside the traveler as the player turns the box.
+export function makeLandingMarker(workshop) {
+  const group=new THREE.Group(), swivel=new THREE.Group(), flag=new THREE.Group();
+  group.name='当前格 · 珐琅位置签';group.add(swivel);swivel.add(flag);
+  const brass=workshop.get('brass',{color:'#ba9d6d',roughness:.65});
+  const edge=workshop.get('glaze',{color:'#d66c4f',roughness:.60});
+  const socket=new THREE.Mesh(new THREE.CylinderGeometry(.052,.071,.057,12),brass);
+  const pin=new THREE.Mesh(new THREE.CylinderGeometry(.023,.028,1,10),brass);
+  swivel.add(socket,pin);socket.position.y=.027;
+  const width=.79,height=.47;
+  const body=new THREE.Mesh(new RoundedBoxGeometry(width,height,.063,2,.047),edge);
+  body.castShadow=body.receiveShadow=true;flag.add(body);
+  const c=document.createElement('canvas');c.width=256;c.height=152;
+  const pen=c.getContext('2d'),texture=new THREE.CanvasTexture(c);
+  texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
+  texture.addEventListener('dispose',()=>{c.width=c.height=0;});
+  const faceGeo=new THREE.ShapeGeometry(rectangle(width-.036,height-.036,.033),6);
+  const {position,uv}=faceGeo.attributes;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,position.getX(i)/(width-.036)+.5,position.getY(i)/(height-.036)+.5);
+  const face=new THREE.Mesh(faceGeo,new THREE.MeshStandardMaterial({
+    map:texture,roughness:.76,emissiveMap:texture,emissive:0xffffff,emissiveIntensity:.12
+  }));
+  face.position.z=.035;face.name='当前格 · 可读号码';flag.add(face);
+  let last=-1,side=1;
+  function mark(index,point,tileYaw){
+    if(index===last)return;
+    group.position.copy(point);group.position.y+=.069;
+    const radius=Math.hypot(point.x,point.z);
+    side=point.x*.96-point.z*.26<0?-1:1;
+    const dx=.82*side*.96+.64*point.x/radius, dz=-.82*side*.26+.64*point.z/radius;
+    const cs=Math.cos(tileYaw),sn=Math.sin(tileYaw);
+    const length=1/Math.max(Math.abs(cs*dx-sn*dz)/.50,Math.abs(sn*dx+cs*dz)/.337);
+    swivel.position.set(dx*length,0,dz*length);
+    pen.fillStyle='#ffefd3';pen.fillRect(0,0,256,152);
+    pen.fillStyle='#124e4b';pen.fillRect(5,5,246,142);
+    pen.fillStyle='#eb815e';pen.fillRect(side<0?8:232,8,16,136);
+    pen.fillStyle='#fff7e3';pen.font='bold 128px Arial, sans-serif';
+    pen.textAlign='center';pen.textBaseline='middle';
+    pen.fillText(String(index+1).padStart(2,'0'),128-side*5,83);
+    texture.needsUpdate=true;last=index;
+  }
+  function aim(camera,eye,worldPerPixel){
+    const scale=THREE.MathUtils.clamp(26*worldPerPixel/width,.49,2.05);
+    swivel.rotation.y=Math.atan2(camera.position.x-group.position.x,camera.position.z-group.position.z);
+    const pole=.19+.46*scale;
+    pin.scale.y=pole;pin.position.y=pole*.5;
+    flag.position.set(side*width*scale*.41,pole,0);flag.scale.setScalar(scale);
+    flag.rotation.x=-Math.asin(eye.y)*.70;
+  }
+  return {group,mark,aim};
 }

@@ -51,6 +51,8 @@ function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
     brass: surface('brass'),
     cloth: surface('cloth', { side: THREE.DoubleSide }),
     glass: surface('glass'),
+    seaGlass: new THREE.MeshPhysicalMaterial({ vertexColors:true, roughness:.39, ior:1.5,
+      clearcoat:.28, clearcoatRoughness:.29, transparent:true, opacity:.84, depthWrite:false }),
     spring: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, transparent: true,
       opacity: 0.77, depthWrite: false, roughness: 0.18, clearcoat: 0.65, clearcoatRoughness: 0.12 }),
     lens: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, emissive: 0xffbc79 })
@@ -357,22 +359,24 @@ function trayGeometry(w, d, radius, height, bevel, rim = 0) {
 
 function makeCase(kit, root, addLabel) {
   const frame = kit.batch(kit.group(root, '海岸木作旅行景箱'))
-  kit.part(frame, 'caseWood', '#80644d', trayGeometry(15.27, 11.27, 0.87, 0.11, 0.05), [0, -0.5, 0])
-  kit.part(frame, 'caseWood', '#bd956e', trayGeometry(15.38, 11.38, 0.92, 0.51, 0.055, 0.34), [0, -0.39, 0])
-  kit.part(frame, 'caseWood', '#ecd3a6', trayGeometry(15.492, 11.492, 0.974, 0.019, 0.003, 0.042), [0, -0.293, 0])
-  kit.part(frame, 'caseWood', '#e3c697', trayGeometry(15.36, 11.36, 0.91, 0.035, 0.022, 0.28), [0, 0.137, 0])
-  kit.part(frame, 'paint', '#447b77', trayGeometry(14.85, 10.85, 0.655, 0.032, 0.009, 0.043), [0, 0.145, 0])
+  kit.part(frame, 'caseWood', '#a58869', trayGeometry(15.27, 11.27, 0.87, 0.11, 0.05), [0, -0.5, 0])
+  kit.part(frame, 'caseWood', '#daba8e', trayGeometry(15.38, 11.38, 0.92, 0.51, 0.055, 0.34), [0, -0.39, 0])
+  kit.part(frame, 'caseWood', '#b49372', trayGeometry(15.492, 11.492, 0.974, 0.019, 0.003, 0.042), [0, -0.293, 0])
+  kit.part(frame, 'caseWood', '#ead2ac', trayGeometry(15.36, 11.36, 0.91, 0.035, 0.022, 0.28), [0, 0.137, 0])
+  kit.part(frame, 'glaze', '#88b8aa', trayGeometry(14.85, 10.85, 0.655, 0.032, 0.009, 0.043), [0, 0.145, 0])
   const bed = new THREE.ShapeGeometry(roundedPath(new THREE.Shape(), 15.1, 11.1, 0.72)).rotateX(-Math.PI / 2)
-  kit.part(frame, 'paint', '#6da89f', bed, [0, -0.026, 0])
+  kit.part(frame, 'wood', '#d7c29e', bed, [0, -.34, 0])
+  const tail = new THREE.Shape()
+  tail.moveTo(-.21,-.053);tail.lineTo(.21,-.053);tail.lineTo(.148,.053);tail.lineTo(-.148,.053);tail.closePath()
+  const dovetail = new THREE.ExtrudeGeometry(tail,{depth:.011,bevelEnabled:false})
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const cx = sx * 6.79,
         cz = sz * 4.79
       // Paired end-grain keys pin the front and side rails into their corner.
-      for (const y of [-0.195, -0.041]) {
-        kit.box(frame, 'caseWood', '#886646', [sx * 6.89, y, sz * 5.741], [0.26, 0.079, 0.025], 0.009)
-        kit.box(frame, 'caseWood', '#e3c697', [sx * 6.89, y + 0.003, sz * 5.753], [0.205, 0.053, 0.009], 0)
-        kit.box(frame, 'caseWood', '#937451', [sx * 7.744, y, sz * 4.76], [0.018, 0.065, 0.23], 0.007)
+      for (const y of [-.198,-.009]) {
+        kit.part(frame,'caseWood','#ac865e',dovetail,[sx*6.58,y,sz*5.746],[0,sz>0?0:Math.PI,0])
+        kit.part(frame,'caseWood','#b3906b',dovetail,[sx*7.746,y,sz*4.53],[0,sx*Math.PI/2,0])
       }
       const arc = []
       for (let i = 0; i <= 10; i++) {
@@ -442,7 +446,8 @@ function makeCoast(sites) {
       0.15 * Math.sin(5 * a + 0.72) +
       0.1 * Math.cos(9 * a - 0.4) +
       0.052 * Math.sin(17 * a) +
-      0.29 * falloff(a, cape.angle, 0.24)
+      0.29 * falloff(a, cape.angle, 0.24) -
+      .37 * falloff(a,.65,.34) - .32 * falloff(a,2.56,.31)
     )
   }
   const cut = Math.max(0.3, outline(pier.angle) - Math.hypot(pier.x, pier.z) + 0.2)
@@ -502,10 +507,17 @@ function makeTerraces(root, coast, paint, contact) {
   const material = paint.clone()
   material.roughness = 0.97
   material.aoMap = contact.map
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',
+      `#include <aomap_fragment>
+       #ifdef USE_AOMAP
+       reflectedLight.directDiffuse*=mix(vec3(.61,.69,.72),vec3(1.),ambientOcclusion);
+       #endif`)
+  }
   const levels = [
-    { title: '盐沙滩', y: 0.268, base: 0.08, edge: '#b89a71', top: '#e9d8b7', wash: '#f5e7c8' },
-    { title: '浅草阶地', y: 0.393, base: 0.244, edge: '#a39b70', top: '#b7c98d', wash: '#94b783' },
-    { title: '林间草甸', y: 0.5, base: 0.37, edge: '#728963', top: '#aabf83', wash: '#71a17d' }
+    { title: '盐沙滩', y: 0.268, base: 0.08, edge: '#bdab8e', top: '#ece1c7', wash: '#f4edd8' },
+    { title: '浅草阶地', y: 0.393, base: 0.244, edge: '#889b7d', top: '#aec99b', wash: '#86b69b' },
+    { title: '林间草甸', y: 0.5, base: 0.37, edge: '#678a76', top: '#a1be94', wash: '#6b9f85' }
   ]
   levels.forEach((layer, tier) => {
     const pos = [],
@@ -564,145 +576,121 @@ function makeTerraces(root, coast, paint, contact) {
   return shore
 }
 
-function makeSea(root, shore, clock, phase, beacon, contact) {
-  const g = new THREE.PlaneGeometry(14.98, 10.98, 112, 84).rotateX(-Math.PI / 2)
-  const points = g.attributes.position,
-    distances = new Float32Array(points.count)
-  const segments = shore.map((a, i) => {
-    const b = shore[(i + 1) % shore.length],
-      dx = b.x - a.x,
-      dz = b.y - a.y
-    return { x: a.x, z: a.y, dx, dz, lengthSq: dx * dx + dz * dz }
+function poolDepth(x, z, shoreDistance) {
+  const channel = .35 + .044 * Math.sin(x*.68-z*.47) + .023*Math.cos(z*1.31)
+  return .028 + channel*smooth(-.045,1.37,shoreDistance)
+}
+
+function makeSea(root, shore, clock, phase, beacon, contact, materials) {
+  const g = new THREE.PlaneGeometry(14.98,10.98,112,84).rotateX(-Math.PI/2)
+  const points = g.attributes.position, uv = g.attributes.uv
+  const distances = new Float32Array(points.count), depths = new Float32Array(points.count)
+  const segments = shore.map((a,i) => {
+    const b=shore[(i+1)%shore.length], dx=b.x-a.x, dz=b.y-a.y
+    return {x:a.x,z:a.y,dx,dz,lengthSq:dx*dx+dz*dz}
   })
-  // Signed distance to the actual sand lip, sampled once at mesh vertices.
-  // No coastline texture, per-fragment polygon walk or render target is needed.
-  for (let i = 0; i < points.count; i++) {
-    const x = points.getX(i),
-      z = points.getZ(i)
-    let minSq = Infinity,
-      inside = false
-    for (const s of segments) {
-      const ax = x - s.x,
-        az = z - s.z
-      const t = THREE.MathUtils.clamp((ax * s.dx + az * s.dz) / s.lengthSq, 0, 1)
-      minSq = Math.min(minSq, (ax - s.dx * t) ** 2 + (az - s.dz * t) ** 2)
-      if (s.z > z !== s.z + s.dz > z && ax < (s.dx * az) / s.dz) inside = !inside
+  // Both skins end at the same rounded sill. The bottom descends continuously
+  // away from the exact sand lip; its displaced UV uses the same metric as the ray.
+  const sandScale = .46
+  for (let i=0;i<points.count;i++) {
+    let x=points.getX(i), z=points.getZ(i)
+    const cx=THREE.MathUtils.clamp(x,-6.79,6.79), cz=THREE.MathUtils.clamp(z,-4.79,4.79)
+    const radius=Math.hypot(x-cx,z-cz)
+    if (radius>.66) {
+      x=cx+(x-cx)*.66/radius; z=cz+(z-cz)*.66/radius
+      points.setXYZ(i,x,0,z)
     }
-    distances[i] = Math.sqrt(minSq) * (inside ? -1 : 1)
+    let minSq=Infinity, inside=false
+    for (const edge of segments) {
+      const ax=x-edge.x, az=z-edge.z
+      const t=THREE.MathUtils.clamp((ax*edge.dx+az*edge.dz)/edge.lengthSq,0,1)
+      minSq=Math.min(minSq,(ax-edge.dx*t)**2+(az-edge.dz*t)**2)
+      if ((edge.z>z)!==(edge.z+edge.dz>z) && ax<edge.dx*az/edge.dz) inside=!inside
+    }
+    distances[i]=Math.sqrt(minSq)*(inside ? -1 : 1)
+    depths[i]=poolDepth(x,z,distances[i])
+    uv.setXY(i,x*sandScale,z*sandScale)
   }
-  g.setAttribute('aCoast', new THREE.BufferAttribute(distances, 1))
-  // The opaque sand cutout covers these triangles at every wave height.
-  // Keep a full cell of overlap for the animated waterline.
-  const original = g.index.array, visible = []
-  for (let i = 0; i < original.length; i += 3) {
-    const a = original[i], b = original[i + 1], c = original[i + 2]
-    if (Math.max(distances[a], distances[b], distances[c]) >= -0.22) visible.push(a, b, c)
+  const original=g.index.array, visible=[]
+  for (let i=0;i<original.length;i+=3) {
+    const a=original[i], b=original[i+1], c=original[i+2]
+    if (Math.max(distances[a],distances[b],distances[c])>=-.22) visible.push(a,b,c)
   }
   g.setIndex(visible)
-  const color = value => ({ value: new THREE.Color(value) })
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uTime: clock,
-      uTimeOfDay: phase,
-      uBeacon: beacon.heading,
-      uReach: beacon.reach,
-      uContact: { value: contact.map },
-      uContactSpan: { value: contact.span },
-      uDeep: color('#368a97'),
-      uShallow: color('#99d4c8'),
-      uFoam: color('#fff8df'),
-      uNight: color('#294965'),
-      uGold: color('#ffb260')
-    },
-    vertexShader: `
-      uniform float uTime;
-      attribute float aCoast;
-      varying float vCoast; varying vec2 vSea;
-      void main() {
-        vCoast = aCoast; vSea = position.xz;
-        vec3 p = position;
-        p.y += .014 * sin(2.6*p.x + 1.6*p.z + uTime*1.08) + .009*sin(4.1*p.z - .84*uTime);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-      }`,
-    fragmentShader: `
-      uniform float uTime, uTimeOfDay, uReach;
-      uniform sampler2D uContact;
-      uniform vec2 uContactSpan;
-      uniform vec4 uBeacon;
-      uniform vec3 uDeep, uShallow, uFoam, uNight, uGold;
-      varying float vCoast; varying vec2 vSea;
-      vec2 hash22(vec2 p) {
-        vec3 v = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
-        v += dot(v,v.yzx+33.33);
-        return fract((v.xx+v.yz)*v.zy);
-      }
-      float cellRim(vec2 p) {
-        vec2 grid = floor(p), local = fract(p);
-        float first = 4., second = 4.;
-        for (int y=-1; y<=1; y++) for (int x=-1; x<=1; x++) {
-          vec2 cell=vec2(float(x),float(y));
-          vec2 d=cell + .18 + .64*hash22(grid+cell) - local;
-          float ds=dot(d,d);
-          if(ds < first) { second=first; first=ds; } else { second=min(second,ds); }
-        }
-        return 1. - smoothstep(.014,.11,second-first);
-      }
-      void main() {
-        vec2 q = abs(vSea) - vec2(6.79,4.79);
-        float sill=.66-length(max(q,0.))-min(max(q.x,q.y),0.);
-        if (sill < 0.) discard;
-        float night = smoothstep(1.72,2.99,uTimeOfDay)*(1.-smoothstep(3.03,4.,uTimeOfDay));
-        float sunset = 1.-smoothstep(.10,.94,abs(uTimeOfDay-2.));
-        float t=uTime, d=max(0.,vCoast);
-        float swell=sin(vSea.x*2.7+vSea.y*3.8-t*.94)+.48*sin(vSea.y*6.-vSea.x*.8+t*.69);
-        float shallow=exp(-d*.98)*(.91+.045*swell);
-        vec3 sea=mix(uDeep,uShallow,shallow);
-        float morning=1.-smoothstep(0.,1.,min(uTimeOfDay,4.-uTimeOfDay));
-        sea=mix(sea,sea*vec3(1.06,1.03,.91)+vec3(.026,.021,.011),morning*.72);
-        sea*=.97+.035*swell;
-        sea=mix(sea,uNight*(1.+shallow*.55),night*.87);
-        float wave=sin(vSea.x*3.2-vSea.y*2.7+t*.8)*.029 + sin(vSea.y*5.2+t*.71)*.019;
-        float wet=d+wave;
-        float front=.085+.053*sin(t*1.06);
-        float first=1.-smoothstep(.022,.065,abs(wet-front));
-        float back=.34+.068*sin(t*.91+.9);
-        float second=1.-smoothstep(.013,.042,abs(wet-back));
-        float foam=0.;
-        if (d<.56) {
-          float net=cellRim(vSea*vec2(7.1,8.5)+vec2(.23*t,.12*t));
-          float broken=smoothstep(-.65,.56,sin(vSea.x*9.+vSea.y*5.+t*.71)+.55*swell);
-          foam=first*(.65+.34*net)+second*(.25+.64*broken)
-              +net*(1.-smoothstep(.08,.24,wet))*.38;
-        }
-        float ripple=sin(vSea.y*26.+vSea.x*1.1+2.2*sin(vSea.x*3.8+.5*t)-1.27*t);
-        float aa = min(.30, fwidth(ripple));
-        float streak=smoothstep(.82-aa,.987+aa,ripple)*smoothstep(.10,.90,sin(vSea.x*5.6-vSea.y*1.4+t*.43));
-        float reflectedX=vSea.x+2.4+.46*vSea.y;
-        float sunpath=exp(-.23*reflectedX*reflectedX);
-        sea=mix(sea,uGold,(.30+.56*streak)*sunpath*sunset);
-        sea+=uShallow*streak*(.07+.07*shallow)*(1.-night);
-        float paneX=vSea.x+3.15+.24*vSea.y;
-        float pane=exp(-.37*paneX*paneX);
-        sea+=vec3(.24,.34,.33)*pane*streak*(.24+.28*morning)*(1.-night);
-        float contact=texture2D(uContact,vSea/uContactSpan+.5).r;
-        sea*=mix(.62,1.,contact)*mix(.79,1.,smoothstep(.012,.14,sill));
-        sea=mix(sea,mix(uFoam,vec3(.23,.36,.40),night),clamp(foam,0.,1.)*(.88-.36*night));
-        vec2 ray=vSea-uBeacon.xy;
-        float along=dot(ray,uBeacon.zw), across=dot(ray,vec2(-uBeacon.w,uBeacon.z));
-        vec2 footprint=vec2((along-uReach)/.88,across/.35);
-        float spill=exp(-dot(footprint,footprint))*night;
-        sea+=uGold*spill*(.19+.44*streak);
-        gl_FragColor=vec4(sea,.966-.19*shallow+.034*clamp(foam,0.,1.));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
+  const floor=g.clone(), bedPaint=materials.get('paper',{roughness:.97,bumpScale:.0018}).clone()
+  bedPaint.color.set('#ead8b1')
+  for (let i=0;i<points.count;i++) floor.attributes.position.setY(i,-depths[i])
+  floor.computeVertexNormals()
+  const bed=new THREE.Mesh(floor,bedPaint)
+  bed.name='潮池 · 沉砂与贝屑';bed.position.y=WATER_Y;bed.receiveShadow=true;root.add(bed)
+  const sandMap={value:bedPaint.map}
+  materials.loadCoastalAlbedo('sandbar-floor',true,map=>{
+    bedPaint.map=map;bedPaint.needsUpdate=true;sandMap.value=map
   })
-  const mesh = new THREE.Mesh(g, material)
-  mesh.name = '潮池 · 双层岸浪'
-  mesh.position.y = WATER_Y
-  root.add(mesh)
+  g.setAttribute('aCoast',new THREE.BufferAttribute(distances,1))
+  g.setAttribute('aDepth',new THREE.BufferAttribute(depths,1))
+
+  // Use the room's existing PMREM, lights and shadow map for the air/water
+  // interface. Snell refraction into the local sand bed needs no scene copy.
+  const water=new THREE.MeshPhysicalMaterial({
+    color:0xffffff, ior:1.333, metalness:0, roughness:.16, transparent:true, depthWrite:false
+  })
+  const uniforms={
+    uTideTime:clock, uTidePhase:phase, uPoolSand:sandMap, uSandScale:{value:sandScale},
+    uSandTint:{value:bedPaint.color}, uOpenWater:{value:new THREE.Color('#328d98')},
+    uShoreAO:{value:contact.map}, uShoreSpan:{value:contact.span},
+    uWick:beacon.heading, uWickRange:beacon.reach
+  }
+  water.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms)
+    shader.vertexShader='uniform float uTideTime; attribute float aCoast, aDepth; varying vec2 vPoolXZ; varying vec2 vPoolProfile; varying vec3 vPoolWorld;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        vPoolXZ=position.xz; vPoolProfile=vec2(aCoast,aDepth);
+        float w1=dot(vPoolXZ,vec2(2.4,1.35))+uTideTime*.89;
+        float w2=dot(vPoolXZ,vec2(-1.16,3.16))-uTideTime*.72;
+        transformed.y+=(.017*sin(w1)+.011*sin(w2))*smoothstep(.016,.17,aDepth);
+        vPoolWorld=(modelMatrix*vec4(transformed,1.)).xyz;`)
+    shader.fragmentShader=`uniform float uTideTime,uTidePhase,uSandScale,uWickRange;
+      uniform vec3 uSandTint,uOpenWater; uniform sampler2D uPoolSand,uShoreAO;
+      uniform vec2 uShoreSpan; uniform vec4 uWick;
+      varying vec2 vPoolXZ,vPoolProfile; varying vec3 vPoolWorld;
+      `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        float tideDepth=vPoolProfile.y, tideNight=smoothstep(1.75,2.97,uTidePhase);
+        float w1=dot(vPoolXZ,vec2(2.4,1.35))+uTideTime*.89;
+        float w2=dot(vPoolXZ,vec2(-1.16,3.16))-uTideTime*.72;
+        vec2 slope=(.017*vec2(2.4,1.35)*cos(w1)+.011*vec2(-1.16,3.16)*cos(w2))*smoothstep(.016,.17,tideDepth);
+        slope+=.014*vec2(.7,1.)*cos(w1*2.6-w2*.72)*smoothstep(.01,.19,tideDepth);
+        vec3 poolNormal=normalize(vec3(-slope.x,1.,-slope.y));
+        vec3 poolView=normalize(cameraPosition-vPoolWorld);
+        vec3 sandRay=refract(-poolView,poolNormal,1./1.333);
+        float rayLength=tideDepth/max(.25,-sandRay.y);
+        vec2 bedXZ=vPoolXZ+sandRay.xz*rayLength;
+        vec3 sand=texture2D(uPoolSand,bedXZ*uSandScale).rgb*uSandTint;
+        float folds=abs(sin(dot(bedXZ,vec2(4.3,1.37))+.67*sin(w2)-.29*uTideTime)
+                       +.71*sin(dot(bedXZ,vec2(-1.65,4.08))+.51*sin(w1)+.27*uTideTime));
+        float caustic=1.-smoothstep(.028,.20+fwidth(folds),folds);
+        sand*=.97+caustic*.32*(1.-tideNight);
+        vec3 passThrough=exp(-vec3(8.6,3.35,2.05)*rayLength);
+        vec3 medium=mix(uOpenWater,uOpenWater*vec3(.53,.70,1.18),tideNight);
+        vec3 pool=mix(medium,sand,passThrough);
+        float tideAO=texture2D(uShoreAO,bedXZ/uShoreSpan+.5).r;
+        pool*=mix(.59,1.,tideAO);
+        float wash=vPoolProfile.x-.065-.027*sin(w1)-.019*sin(w2);
+        float foam=(1.-smoothstep(.009,.045+fwidth(wash),abs(wash)))*
+                   smoothstep(.1,.91,.55+.34*sin(w1*1.53)+.25*sin(w2));
+        diffuseColor.rgb=mix(pool,vec3(.84,.92,.83),foam*.60);
+        diffuseColor.a=clamp(.20+.72*smoothstep(.025,.33,tideDepth)+foam*.23,0.,.97);`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        normal=normalize(mat3(viewMatrix)*poolNormal);`)
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+        vec2 toWick=vPoolXZ-uWick.xy;
+        vec2 wickFoot=vec2((dot(toWick,uWick.zw)-uWickRange)/.84,dot(toWick,vec2(-uWick.w,uWick.z))/.32);
+        totalEmissiveRadiance+=vec3(1.,.63,.26)*exp(-dot(wickFoot,wickFoot))*tideNight*(.17+.19*caustic);`)
+  }
+  water.customProgramCacheKey=()=> 'island-tidal-water'
+  const surface=new THREE.Mesh(g,water)
+  surface.name='潮池 · 折光水面';surface.position.y=WATER_Y;surface.receiveShadow=true;surface.renderOrder=1
+  root.add(surface)
 }
 
 // A single draw for the paper-lantern halos, lens glint and six drifting foxfires.
@@ -753,11 +741,12 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
     center.multiplyScalar(1 / members.length)
     tone.multiplyScalar(1 / members.length)
     const wick = members.reduce((a, b) => b.p.distanceToSquared(center) < a.p.distanceToSquared(center) ? b : a)
-    const light = new THREE.PointLight(tone, 0, Math.min(2.65, 1.05 + wick.radius * 3.6), 2)
+    const market=area==='星火夜市'
+    const light = new THREE.PointLight(tone, 0, market?5.2:Math.min(2.65, 1.05 + wick.radius * 3.6), 2)
     light.name = area + ' · 反照'
     light.position.copy(wick.p)
     nightLights.add(light)
-    lamps.push({ light, seed: wick.seed, peak: wick.radius * (1.65 + 0.19 * Math.min(5, members.length)) })
+    lamps.push({ light, seed: wick.seed, peak: wick.radius * (market?3.7:1.65 + 0.19 * Math.min(5, members.length)) })
   }
   // A constant light count during the fade avoids per-lamp shader variants.
   let lastDusk = -1
@@ -905,6 +894,38 @@ function makeTrails(kit, root, coast, sites) {
   return trailPoints
 }
 
+// A carved bough has an off-centre ridge, a scooped underside and unequal
+// lobes on its two flanks. Sections follow the grain from the stem to the tip.
+function carvedSpray(cedar) {
+  const xs=[-.96,-.80,-.57,-.40,-.19,.01,.20,.36,.51,.70,.86,1.04]
+  const widths=cedar?[0,.65,.94,.86,.91,.77,.76,.60,.53,.36,.21,0]:
+    [0,.48,.80,.83,.98,.94,1,.86,.85,.61,.36,0]
+  const section=[[-.12,.98],[.20,.84],[.34,.71],[.49,.81],[.74,.61],[.96,.24],
+    [1,-.05],[.78,-.38],[.28,-.61],[-.19,-.66],[-.72,-.43],[-1,-.06],
+    [-.91,.27],[-.69,.62],[-.47,.73],[-.34,.63]]
+  const pos=[], uv=[], colors=[], indices=[]
+  for(let i=0;i<xs.length;i++){
+    const x=xs[i], w=widths[i], t=i/(xs.length-1)
+    for(let j=0;j<section.length;j++){
+      const [side,face]=section[j], width=side>0?w:w*(.86+.12*Math.sin(t*9.6))
+      const y=face*Math.pow(w,.72)*(.93-.18*t)+.21*Math.sin(t*Math.PI)+.13*t*t
+      pos.push(x,y,side*width+.14*Math.sin(5*t)*w)
+      uv.push(t*.84, .51+side*.30+.074*Math.sin(t*5))
+      const light=.83+.11*t+.078*face
+      colors.push(light+.020*t,light+.012,light-.025*t)
+      if(i===xs.length-1)continue
+      const a=i*section.length+j, b=i*section.length+(j+1)%section.length
+      indices.push(a,b,a+section.length,b,b+section.length,a+section.length)
+    }
+  }
+  const geo=new THREE.BufferGeometry()
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  geo.setIndex(indices);geo.computeVertexNormals()
+  return geo
+}
+
 function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materials) {
   const random = seededRandom(24763)
   function clear(x, z, pad) {
@@ -940,121 +961,72 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materia
     if (trees.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < 0.43 ** 2)) continue
     trees.push({ x, y, z, h: (0.58 + random() * 0.64) * (z > 1.4 ? 0.84 : 1), pine: random() < 0.45 })
   }
-  const trunk = [],
-    cedar = [],
-    crown = []
-  const green = ['#477869', '#5b8a72', '#779b73', '#88a976', '#9ab475', '#b0bc83']
+  const trunk=[], cedar=[], crown=[]
+  const green=['#477864','#5a886e','#709575','#84a078','#96b084','#a7b988']
+  const pier=sites[0], signX=pier.x+.43, signZ=pier.z-.52
+  // Branches and stems share the same instanced timber mesh. Local +Y grows
+  // from a real crotch to the first third of its leaf cluster.
+  function limb(x,y,z,dx,dy,dz,r,tint) {
+    const run=Math.hypot(dx,dz)
+    trunk.push([x,y,z,r,Math.hypot(run,dy),r,Math.atan2(-dz,dx),tint,-Math.atan2(run,dy),0])
+  }
   for (const tree of trees) {
-    const { x, y, z, h } = tree,
-      yaw = random() * TAU
-    contact.press(x, z, h * 0.39, h * 0.35, yaw, 0.31)
-    contact.press(x, z, h * 0.14, h * 0.13, yaw, 0.63)
-    trunk.push([x, y, z, 0.066 * h, 0.51 * h, 0.066 * h, yaw, '#876448'])
-    if (tree.pine) {
-      for (let j = 0; j < 3; j++) {
-        const w = h * (0.28 - j * 0.055)
-        cedar.push([
-          x + Math.sin(yaw) * j * 0.021 * h,
-          y + h * (0.2 + j * 0.23),
-          z + Math.cos(yaw) * j * 0.021 * h,
-          w,
-          h * (0.47 - 0.04 * j),
-          w,
-          yaw + j * 0.56,
-          green[j + Math.floor(random() * 2)]
-        ])
-      }
-    } else {
-      const tint = 1 + Math.floor(random() * 3)
-      for (let j = 0; j < 4; j++) {
-        const a = yaw + (j * TAU) / 3,
-          spread = j === 3 ? 0 : 0.15 * h
-        const w = h * (0.224 + random() * 0.025)
-        crown.push([
-          x + Math.cos(a) * spread,
-          y + h * (j === 3 ? 0.87 : 0.64),
-          z + Math.sin(a) * spread,
-          w,
-          h * (j === 3 ? 0.27 : 0.25),
-          w,
-          a,
-          green[Math.min(5, tint + (j === 3 ? 1 : 0))]
-        ])
-      }
+    const {x,y,z}=tree, yaw=random()*TAU
+    const dx=x-signX, dz=z-signZ, ahead=dx*.72+dz*.69, across=dx*.69-dz*.72
+    const h=ahead>0 && ahead<2.5 && Math.abs(across)<.87 ? Math.min(tree.h,.40+.12*ahead) : tree.h
+    const leanX=.095*h*Math.cos(yaw), leanZ=-.095*h*Math.sin(yaw)
+    contact.press(x,z,h*.42,h*.33,yaw,.40)
+    contact.press(x,z,h*.15,h*.13,yaw,.79)
+    limb(x,y-.015,z,leanX,h*.46+.015,leanZ,h*.071,'#9b7e61')
+    limb(x+leanX,y+h*.46,z+leanZ,leanX*.52,h*.38,leanZ*.52,h*.047,'#aa8c69')
+    const conifer=tree.pine, count=conifer?7:4+Number(random()>.56)
+    const sprays=conifer?cedar:crown
+    const tint=(conifer?0:1)+Math.floor(random()*3)
+    for(let j=0;j<count;j++){
+      const level=j/(count-1), a=yaw+j*2.40+random()*.51
+      const leader=j===count-1
+      const out=(leader?.045:conifer?.205-.105*level:.16+.062*random())*h
+      const elevation=(conifer?.46+.45*level:.58+.19*level+.085*random())*h
+      const height=(conifer?.21+.05*level:.24+.058*random())*h
+      const bx=x+leanX*(.78+.54*level), bz=z+leanZ*(.78+.54*level)
+      const runX=Math.cos(a)*out, runZ=-Math.sin(a)*out
+      limb(bx,y+elevation-h*.18,bz,runX*.96,h*.20,runZ*.96,h*(.034-.012*level),'#b39370')
+      const length=(conifer?.31-.11*level:.27+.069*random())*h
+      const width=(conifer?.23-.095*level:.205+.061*random())*h
+      const pitch=(leader?1.04:conifer?.16+.65*level:.14+.39*level)+random()*.17
+      sprays.push([bx+runX,y+elevation,bz+runZ,length,height,width,a,
+        green[Math.min(5,tint+Number(level>.49))],pitch,(random()-.5)*.47])
     }
   }
-  const bark = materials.get('wood', { roughness: 0.92, bumpScale: 0.003 })
-  const leaves = kit.finishes.paint.clone()
-  leaves.roughness = 0.93
-  leaves.bumpScale = 0.002
-  leaves.onBeforeCompile = shader => {
-    shader.uniforms.uWind = kit.clock
-    shader.vertexShader = 'uniform float uWind;\n' + shader.vertexShader
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
+  const bark=materials.get('wood',{roughness:.92,bumpScale:.0018})
+  const leaves=materials.get('wood',{vertexColors:true,roughness:.92,bumpScale:.0007}).clone()
+  leaves.onBeforeCompile=shader=>{
+    shader.uniforms.uWind=kit.clock
+    shader.vertexShader='uniform float uWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
-      float phase=instanceMatrix[3].x*.76+instanceMatrix[3].z*.93;
-      float weight=clamp(position.y+.65,0.,1.6);
-      transformed.x += weight*.061*sin(uWind*1.36+phase);
-      transformed.z += weight*.031*cos(uWind*1.07+phase);`
-    )
+       float branchWind=instanceMatrix[3].x*.76+instanceMatrix[3].z*.93;
+       float tip=smoothstep(-.75,1.,position.x);
+       transformed.y+=tip*.045*sin(uWind*1.16+branchWind);
+       transformed.z+=tip*.026*cos(uWind*.92+branchWind);`)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      `#ifdef USE_MAP
+       diffuseColor.rgb*=mix(vec3(1.),texture2D(map,vMapUv).rgb,.28);
+       #endif`)
   }
-  const trunkGeo = new THREE.CylinderGeometry(0.69, 1, 1, 7).translate(0, 0.5, 0)
-  const cedarGeo = new THREE.LatheGeometry(
-    [
-      [0.53, 0],
-      [0.91, 0.015],
-      [1, 0.086],
-      [0.74, 0.31],
-      [0.42, 0.64],
-      [0.07, 0.986],
-      [0, 1]
-    ].map(p => new THREE.Vector2(...p)),
-    11
-  )
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1)
-  for (const geo of [cedarGeo, crownGeo]) {
-    const p = geo.attributes.position,
-      colors = []
-    const smoothNormals = geo.attributes.normal.clone()
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i),
-        z = p.getZ(i),
-        a = Math.atan2(z, x)
-      const carving = 0.055 * Math.sin(3 * a + 0.41) + 0.038 * Math.cos(5 * a + y * 3)
-      const lip = geo === cedarGeo ? 0.027 * Math.cos(4 * a + 0.45) * Math.max(0, 1 - 3 * y) : 0
-      p.setXYZ(i, x * (1 + carving) + 0.065 * y * y, y + lip + 0.034 * carving * Math.sin(3 * a), z * (1 + carving))
-      const f = 0.82 + 0.14 * y + 0.052 * Math.cos(4 * x + z * 2) + carving * 0.37
-      colors.push(f, f + 0.014, f - 0.022)
-    }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    geo.computeVertexNormals()
-    const n = new THREE.Vector3(), old = new THREE.Vector3()
-    for (let i = 0; i < p.count; i++) {
-      n.fromBufferAttribute(geo.attributes.normal, i).lerp(old.fromBufferAttribute(smoothNormals, i), 0.42).normalize()
-      geo.attributes.normal.setXYZ(i, n.x, n.y, n.z)
-    }
-  }
-  const dummy = new THREE.Object3D(),
-    color = new THREE.Color()
-  for (const [items, geom, material, name] of [
-    [trunk, trunkGeo, bark, '树干'],
-    [cedar, cedarGeo, leaves, '杉林'],
-    [crown, crownGeo, leaves, '阔叶树冠']
-  ]) {
-    const mesh = new THREE.InstancedMesh(geom, material, items.length)
-    items.forEach(([x, y, z, sx, sy, sz, yaw, tint], i) => {
-      dummy.position.set(x, y, z)
-      dummy.scale.set(sx, sy, sz)
-      dummy.rotation.set(0, yaw, 0)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      mesh.setColorAt(i, color.set(tint))
+  const trunkGeo=new THREE.CylinderGeometry(.65,1,1,9).translate(0,.5,0)
+  const dummy=new THREE.Object3D(), color=new THREE.Color()
+  for(const [items,geom,material,name] of [
+    [trunk,trunkGeo,bark,'露木的树干与短侧枝'],
+    [cedar,carvedSpray(true),leaves,'杉林'],
+    [crown,carvedSpray(false),leaves,'阔叶树冠']
+  ]){
+    const mesh=new THREE.InstancedMesh(geom,material,items.length)
+    items.forEach(([x,y,z,sx,sy,sz,yaw,tint,tilt,bank],i)=>{
+      dummy.position.set(x,y,z);dummy.scale.set(sx,sy,sz)
+      dummy.rotation.set(bank,yaw,tilt,'YXZ');dummy.updateMatrix()
+      mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,color.set(tint))
     })
-    mesh.name = name
-    mesh.castShadow = mesh.receiveShadow = true
-    root.add(mesh)
+    mesh.name=name;mesh.castShadow=mesh.receiveShadow=true;root.add(mesh)
   }
 
   // Shore stones follow the tide line. Grass, flowers and small trail lights
@@ -1069,12 +1041,14 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materia
     if (Math.abs(x) > 7.18 || Math.abs(z) > 5.08 || !clear(x, z, 0)) continue
     for (let j = 0; j < 2; j++) {
       const s = 0.075 + random() * 0.12
+      const px=x+j*.16, pz=z+j*.1, gap=Math.hypot(px,pz)-coast.radius(Math.atan2(pz,px))
+      const glass=j===1 && i%5===0
       kit.part(
         details,
-        'stone',
-        j ? '#a5b5a8' : '#83958a',
+        glass ? 'seaGlass' : 'stone',
+        glass ? '#8ccfbb' : j ? '#acb8ab' : '#85998c',
         pebble,
-        [x + j * 0.16, WATER_Y - 0.01, z + j * 0.1],
+        [px, WATER_Y-poolDepth(px,pz,gap)+s*.32, pz],
         [0.13, random() * TAU, 0.16],
         [s, s * 0.56, s * 0.8]
       )
@@ -1137,13 +1111,25 @@ export function buildIsland(scene, tilePositions, tileTypes, addLabel, sharedMat
     coast = makeCoast(sites)
   makeCase(kit, root, addLabel)
   const shore = makeTerraces(root, coast, kit.finishes.paint, contact)
-  makeSea(root, shore, clock, phase, kit.beacon, contact)
+  makeSea(root, shore, clock, phase, kit.beacon, contact, materials)
+  tilePositions.forEach((p,i)=>{
+    const a=tilePositions[(i+23)%24], b=tilePositions[(i+1)%24]
+    contact.press(p.x,p.z,.62,.45,-Math.atan2(b.z-a.z,b.x-a.x),.52,true)
+  })
   for (const site of sites) {
-    const y = site.index === 2 ? WATER_Y : coast.height(site.x, site.z)
+    const y = site.index === 2 ? WATER_Y+.075 : coast.height(site.x, site.z)
     const model = kit.batch(kit.group(root, site.name, [site.x, y, site.z], site.yaw))
     model.userData.tileIndex = site.index
     model.userData.tileType = site.type
-    site.build(kit, model, site.name)
+    if(site.index===2){
+      // Drive each pile down to its own terrace or submerged sand elevation.
+      const foot=new THREE.Vector3()
+      site.build(kit,model,site.name,(x,z)=>{
+        model.localToWorld(foot.set(x,0,z))
+        const gap=Math.hypot(foot.x,foot.z)-coast.radius(Math.atan2(foot.z,foot.x))
+        return (gap>0?WATER_Y-poolDepth(foot.x,foot.z,gap):coast.height(foot.x,foot.z))-y
+      })
+    }else site.build(kit, model, site.name)
   }
   const trails = makeTrails(kit, root, coast, sites)
   makeGrove(kit, root, coast, sites, tilePositions, trails, contact, materials)

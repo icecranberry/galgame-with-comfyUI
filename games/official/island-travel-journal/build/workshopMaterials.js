@@ -6,7 +6,7 @@ const finishes = {
   wood:  { roughness: 0.78, bumpScale: 0.008 },
   brass: { roughness: 0.54, bumpScale: 0.0022, metalness: 0.91 },
   paper: { roughness: 0.98, bumpScale: 0.0045 },
-  cloth: { roughness: 0.99, bumpScale: 0.006 },
+  cloth: { roughness: 0.94, bumpScale: 0.005 },
   glaze: { roughness: 0.69, bumpScale: 0.003, clearcoat: 0.27, clearcoatRoughness: 0.36 },
   glass: { roughness: 0.16, bumpScale: 0.00065, transmission: 0.94, thickness: 0.038,
     ior: 1.49, clearcoat: 0.68, clearcoatRoughness: 0.095 }
@@ -177,6 +177,30 @@ export function createWorkshopMaterials() {
     return resource
   }
 
+  // Colour only: sand grains do not encode height and the dial is not a normal map.
+  // The fallback remains bound until the img has decoded in the sandbox.
+  function loadCoastalAlbedo(file, repeat, apply) {
+    if (disposed || typeof document === 'undefined') return
+    const url = './assets/ui/tidepool/' + file + '.webp'
+    const texture = own(new THREE.TextureLoader().setCrossOrigin('anonymous').load(url, loaded => {
+      if (apply) apply(loaded)
+      else loaded.source.data = null
+      apply = null
+    }, undefined, () => { if (apply) texture.dispose() }))
+    texture.name = url
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+    texture.minFilter = THREE.LinearMipmapLinearFilter
+    texture.magFilter = THREE.LinearFilter
+    texture.anisotropy = 4
+    function releaseImage() {
+      apply = null
+      texture.source.data = null
+      texture.removeEventListener('dispose', releaseImage)
+    }
+    texture.addEventListener('dispose', releaseImage)
+  }
+
   // r176 binds a transmission target per scene/camera and drops the render
   // state without disposing the targets. The island uses one view and one
   // still camera. Older hosts clone the latter for every shot. Retain just
@@ -245,9 +269,9 @@ export function createWorkshopMaterials() {
           varying vec2 vUv; uniform float box, strength;
           void main() {
             vec2 q = abs(vUv * 2. - 1.);
-            float sd = length(max(q - vec2(.73), 0.)) + min(max(q.x,q.y) - .73, 0.) + .73;
+            float sd = length(max(q - vec2(.84), 0.)) + min(max(q.x,q.y) - .84, 0.) + .84;
             float radius = mix(length(q), sd, box);
-            gl_FragColor = vec4(.045,.031,.023,strength * (1.-smoothstep(.48,1.,radius)));
+            gl_FragColor = vec4(.034,.040,.030,strength * (1.-smoothstep(mix(.43,.82,box),1.,radius)));
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`
@@ -271,5 +295,5 @@ export function createWorkshopMaterials() {
     maps.clear(); surfaces.clear(); shadows.clear()
     plane = latestTarget = null
   }
-  return { get, contactShadow, dispose }
+  return { get, loadCoastalAlbedo, contactShadow, dispose }
 }

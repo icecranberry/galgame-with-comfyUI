@@ -9,7 +9,7 @@ import { buildIsland } from './islandArt.js';
 import { makeDicePair } from './woodDice.js';
 import { makeSignWriter } from './signs.js';
 import { InstantFilm } from './instantFilm.js';
-import { makePawn, badgeCanvas } from './travelerPawn.js';
+import { makePawn, badgeCanvas, makeLandingMarker } from './travelerPawn.js';
 import { createWorkshopMaterials } from './workshopMaterials.js';
 import { createIslandLighting } from './islandLighting.js';
 import { makeWorktable } from './worktable.js';
@@ -17,13 +17,19 @@ import { makeThrowTray } from './throwTray.js';
 
 export const periods=['清晨','午后','黄昏','夜晚'];
 const palettes = [
-  ['#ffe9c8','#bcdce6','#9a785a',2.42,1.30], ['#fff8ed','#d7e9e3','#8a976d',2.76,1.40],
-  ['#FF8B4D','#c0abc9','#8e6858',2.55,1.45], ['#97b9df','#53668c','#1A2744',.90,.92],
+  ['#ffecd0','#bfdfed','#94a19a',2.35,1.22], ['#fff4e2','#c3e4eb','#839c91',2.55,1.25],
+  ['#ffab73','#c4b7d2','#937562',2.39,1.24], ['#90b7ec','#7b9bc5','#44485a',.94,.86],
 ];
-const tileColors = { landmark:'#c25942', encounter:'#e3c38b', supply:'#8eaf84', weather:'#89b9bb', shop:'#deb572' };
+const tileColors = { landmark:'#cf6851', encounter:'#ead4a9', supply:'#a1bd9b', weather:'#95c9c4', shop:'#dfbd8e' };
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const direction = new THREE.Vector3(.32, .84, .96).normalize();
+const direction = new THREE.Vector3(.27,.89,.99).normalize();
 const vec=()=>new THREE.Vector3();
+const upAxis=vec().set(0,1,0), overviewFocus=vec().set(.10,.32,.27);
+const boardBounds=[];
+for(const sx of [-1,1])for(const sz of [-1,1])for(const y of [-.55,.23]){
+  for(const [x,z] of [[7.74,4.80],[7.47,5.48],[6.80,5.75]])boardBounds.push(vec().set(sx*x,y,sz*z));
+}
+boardBounds.push(vec().set(-4.3,2.95,-2.35),vec().set(-8.2,-.22,-8.22));
 export function ringPositions() {
   const track=new THREE.Path();
   track.moveTo(-4.9,4);track.lineTo(4.9,4);track.quadraticCurveTo(6,4,6,2.9);
@@ -34,20 +40,23 @@ export function ringPositions() {
 
 
 export class MiniTourScene {
-  constructor(host, tiles, playSound = () => {}) {
+  constructor(host, tiles, playSound = () => {}, surface = {}) {
     this.host=host;this.tiles=tiles;this.positions=ringPositions();this.animations=new Set();
     this.playSound=playSound;this.zoom=1;this.inspection=null;
-    this.renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
+    this.overviewYaw=0;this.yaw=0;this.eyeDirection=direction.clone();
+    this.fitRight=vec();this.fitUp=vec();this.fitOffset=vec();
+    this.renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power',...surface});
     try {this.initialize();} catch(error){this.dispose();throw error;}
   }
   initialize() {
     const r=this.renderer;
     r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
     r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.02;r.autoClear=false;
-    r.domElement.setAttribute('aria-label','二十四站微缩环岛棋盘'); this.host.append(r.domElement);
+    r.domElement.tabIndex=0;
+    r.domElement.setAttribute('aria-label','二十四站微缩环岛棋盘，拖动或用左右方向键转动全岛视角'); this.host.append(r.domElement);
     this.world=new THREE.Scene();this.world.background=new THREE.Color('#debfa0');
     this.world.fog=new THREE.FogExp2('#e5dbbd',.012);
-    this.camera=new THREE.PerspectiveCamera(28,1,.1,140);this.focus=vec().set(0,.55,0);
+    this.camera=new THREE.PerspectiveCamera(28,1,.1,140);this.focus=overviewFocus.clone();
     this.day={value:0};
     this.workshop=createWorkshopMaterials();
     this.table=makeWorktable(this.workshop);this.world.add(this.table.group);
@@ -55,35 +64,40 @@ export class MiniTourScene {
     this.hemi=new THREE.HemisphereLight();this.world.add(this.hemi);
     this.sun=new THREE.DirectionalLight();this.sun.castShadow=true;
     const shadows=this.sun.shadow, mapSize=this.host.clientWidth>760?2048:1024;
-    shadows.mapSize.set(mapSize,mapSize);shadows.bias=-.00035;shadows.normalBias=.012;
+    shadows.mapSize.set(mapSize,mapSize);shadows.bias=-.00026;shadows.normalBias=.009;
     Object.assign(shadows.camera,{left:-18,right:18,bottom:-15,top:15,near:.5,far:48});shadows.camera.updateProjectionMatrix();
     this.world.add(this.sun);
     this.signs=makeSignWriter();
     this.art=buildIsland(this.world,this.positions,this.tiles,this.signs.add,this.workshop);
     const shape=new RoundedBoxGeometry(1.02,.13,.69,2,.09);
-    const paints=Object.fromEntries(Object.entries(tileColors).map(([type,color])=>[type,this.workshop.get('glaze',{color,roughness:.81,clearcoat:.19})]));
+    const paints=Object.fromEntries(Object.entries(tileColors).map(([type,color])=>[type,this.workshop.get('glaze',{color,roughness:.71,clearcoat:.22})]));
     const mounting=new THREE.InstancedMesh(new RoundedBoxGeometry(1.055,.095,.72,2,.075),this.workshop.get('wood',{color:'#a3815e'}),this.positions.length);
     const studs=new THREE.InstancedMesh(new THREE.SphereGeometry(.027,8,5),this.workshop.get('brass',{color:'#ddc89c'}),this.positions.length*2);
-    const pin=new THREE.Object3D();this.world.add(mounting,studs);
-    this.fittings=[mounting,studs];
+    const feet=new THREE.InstancedMesh(new THREE.CylinderGeometry(.15,.18,.76,12),this.workshop.get('wood',{color:'#b99b75'}),this.positions.length);
+    mounting.castShadow=mounting.receiveShadow=feet.castShadow=feet.receiveShadow=true;
+    const pin=new THREE.Object3D();this.world.add(mounting,studs,feet);
+    this.fittings=[mounting,studs,feet];this.stopYaw=[];
     this.positions.forEach((p,i)=>{
       const t=this.tiles[i],next=this.positions[(i+1)%24],prev=this.positions[(i+23)%24];
       const stop=new THREE.Mesh(shape,paints[t.type]);stop.position.copy(p);
-      const yaw=-Math.atan2(next.z-prev.z,next.x-prev.x);stop.rotation.y=yaw;stop.receiveShadow=true;this.world.add(stop);
+      const yaw=-Math.atan2(next.z-prev.z,next.x-prev.x);stop.rotation.y=yaw;stop.castShadow=stop.receiveShadow=true;this.world.add(stop);
+      this.stopYaw.push(yaw);
       stop.updateMatrixWorld();pin.position.copy(p);pin.position.y-=.079;pin.rotation.y=yaw;pin.scale.setScalar(1);
       pin.updateMatrix();mounting.setMatrixAt(i,pin.matrix);
+      pin.position.y=.045;pin.updateMatrix();feet.setMatrixAt(i,pin.matrix);
       for(const [j,side] of [-1,1].entries()){
         pin.position.set(side*.411,.071,0).applyMatrix4(stop.matrixWorld);pin.scale.set(1,.27,1);
         pin.updateMatrix();studs.setMatrixAt(i*2+j,pin.matrix);
       }
-      const tag=this.signs.add(stop,String(i+1).padStart(2,'0'),{y:.073,size:.285,color:t.type==='landmark'?'#fff2cf':'#4b4936'});
+      const tag=this.signs.add(stop,String(i+1).padStart(2,'0'),{y:.073,size:.337,color:t.type==='landmark'?'#fff5de':'#28423c'});
       tag.rotation.x=-Math.PI/2;if(Math.cos(yaw)<-.05)tag.rotation.z=Math.PI;
     });
-    this.pawn=makePawn(this.workshop);this.world.add(this.pawn.group);
-    this.pawnShade=this.workshop.contactShadow(1.15,.88,.40);this.world.add(this.pawnShade);this.setPawn(0);
+    this.pawn=makePawn(this.workshop);this.locationSign=makeLandingMarker(this.workshop);this.world.add(this.pawn.group,this.locationSign.group);
+    this.pawnShade=this.workshop.contactShadow(1.15,.88,.51);this.world.add(this.pawnShade);this.setPawn(0);
     this.tray=makeThrowTray(this.workshop);this.world.add(this.tray.group);
     this.dice=makeDicePair(this.tray.group);this.film=new InstantFilm();
     this.dice[0].position.set(.62,2.50,-.25);this.dice[0].rotation.y=.27;this.dice[0].visible=true;
+    this.tray.updateContact(0,this.dice[0]);
     const dustPositions=new Float32Array(12*3);
     const dustInk=new THREE.ShaderMaterial({
       transparent:true,depthWrite:false,uniforms:{uPower:{value:0},uPixelSize:{value:1}},
@@ -111,23 +125,43 @@ export class MiniTourScene {
     this.resize();this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.host);
     this.pointer=e=>{
       const box=r.domElement.getBoundingClientRect(),x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
+      if(this.orbit && e.type==='pointermove' && this.orbit.id===e.pointerId){
+        const dx=e.clientX-this.orbit.x, dy=e.clientY-this.orbit.y;
+        if(!this.canTurn()){this.orbit=null;return;}
+        if(!this.orbit.moved){
+          if(Math.max(Math.abs(dx),Math.abs(dy))<5)return;
+          if(Math.abs(dx)<Math.abs(dy)){this.orbit=null;return;}
+          this.orbit.moved=true;r.domElement.setPointerCapture(e.pointerId);
+        }
+        this.turnBoard(this.orbit.yaw-dx/box.width*.93);
+        r.domElement.style.cursor='grabbing';return;
+      }
       if(this.drag && this.drag.id!==e.pointerId)return;
       const dx=this.drag ? e.clientX-this.drag.x : e.movementX||0;
       const hit=this.film.point(x,y,dx);
       if(e.type==='pointerdown' && hit && e.button===0){
         this.drag={id:e.pointerId,x:e.clientX};
         r.domElement.setPointerCapture(e.pointerId);
+      }else if(e.type==='pointerdown' && e.button===0 && e.isPrimary && this.canTurn()){
+        this.orbit={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:this.overviewYaw,moved:false};
       }
       if(this.drag)this.drag.x=e.clientX;
-      r.domElement.style.cursor=this.drag?'grabbing':hit?'grab':'';
+      r.domElement.style.cursor=this.drag?'grabbing':hit||this.canTurn()?'grab':'';
     };
     this.endPointer=e=>{
       if(this.drag && this.drag.id!==e.pointerId)return;
-      if(e.type==='pointerleave' && this.drag)return;
+      if(this.orbit && this.orbit.id!==e.pointerId)return;
+      if(e.type==='pointerleave' && (this.drag||this.orbit?.moved))return;
+      this.orbit=null;
       this.drag=null;this.film.point(-1,-1);r.domElement.style.cursor='';
     };
     for(const event of ['pointermove','pointerdown'])r.domElement.addEventListener(event,this.pointer);
     for(const event of ['pointerup','pointercancel','lostpointercapture','pointerleave'])r.domElement.addEventListener(event,this.endPointer);
+    this.turnKey=e=>{
+      if(!this.canTurn() || !['ArrowLeft','ArrowRight','Home'].includes(e.key))return;
+      e.preventDefault();this.turnBoard(e.key==='Home'?0:this.overviewYaw+(e.key==='ArrowLeft'?-.07:.07));
+    };
+    r.domElement.addEventListener('keydown',this.turnKey);
     this.clock=0;this.previousTime=0;
     this.contextLost=e=>{e.preventDefault();this.host.dispatchEvent(new Event('island-context-lost'));};
     r.domElement.addEventListener('webglcontextlost',this.contextLost);
@@ -142,15 +176,35 @@ export class MiniTourScene {
     this.raf=requestAnimationFrame(frame);
   }
   lights(phase) {
+    this.art.update(this.clock||0,phase);
+    if(phase===this.litPhase)return;
+    this.litPhase=phase;
     const i=Math.floor(phase),n=Math.min(i+1,3),f=phase-i,a=palettes[i],b=palettes[n];
     const mix=(target,index)=>target.set(a[index]).lerp(this.tempColor.set(b[index]),f);
     this.tempColor ||= new THREE.Color();
     mix(this.sun.color,0);mix(this.hemi.color,1);mix(this.hemi.groundColor,2);
     this.sun.intensity=THREE.MathUtils.lerp(a[3],b[3],f);this.hemi.intensity=THREE.MathUtils.lerp(a[4],b[4],f);
-    this.sun.position.set(-8+4*phase,phase<2?12:8,7-phase*4);
+    this.sun.position.set(-8+3.7*phase,12-1.45*phase,7-phase*3.68);
     this.world.fog.color.copy(this.hemi.color);this.world.fog.density=.006+.0015*phase;
     this.table.day.value=phase;this.windowLight.update(phase);
-    this.art.update(this.clock||0,phase);
+  }
+  canTurn() {
+    return this.inspection===null && !this.animations.size && !this.inspectMove?.isActive() && this.focus.x<9;
+  }
+  turnBoard(yaw) {
+    this.yaw=this.overviewYaw=THREE.MathUtils.clamp(yaw,-.33,.33);
+    this.fitOverview();this.positionCamera();
+  }
+  fitOverview() {
+    const eye=this.eyeDirection.copy(direction).applyAxisAngle(upAxis,this.overviewYaw);
+    const right=this.fitRight.crossVectors(upAxis,eye).normalize(), up=this.fitUp.crossVectors(eye,right);
+    const tan=Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2));
+    this.distance=0;
+    for(const point of boardBounds){
+      const d=this.fitOffset.subVectors(point,overviewFocus);
+      this.distance=Math.max(this.distance,d.dot(eye)+Math.max(
+        Math.abs(d.dot(right))/(tan*this.camera.aspect*.955),Math.abs(d.dot(up))/(tan*.88)));
+    }
   }
   resize() {
     const w=Math.max(1,this.host.clientWidth),h=Math.max(1,this.host.clientHeight);
@@ -161,64 +215,77 @@ export class MiniTourScene {
     this.composer.setPixelRatio(this.pixelRatio*.6);this.composer.setSize(w,h);
     this.dust.material.uniforms.uPixelSize.value=h*this.pixelRatio*.092;
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
-    // Fit all eight corners in camera space, irrespective of the paper panel's aspect ratio.
-    const right=vec().crossVectors(new THREE.Vector3(0,1,0),direction).normalize(), up=vec().crossVectors(direction,right);
-    const tan=Math.tan(THREE.MathUtils.degToRad(14));
-    this.distance=0;
-    for(const x of [-7.9,7.9])for(const z of [-5.85,5.85])for(const y of [-.7,2.3]){
-      const point=vec().set(x,y-.55,z);
-      this.distance=Math.max(this.distance,point.dot(direction)+Math.max(Math.abs(point.dot(right))/(tan*w/h),Math.abs(point.dot(up))/tan));
-    }
-    this.distance*=.972;
+    this.fitOverview();
     if(this.inspection!==null)this.setInspection(this.inspection,true);
     this.positionCamera();
     if(this.previousTime)this.draw();
   }
   positionCamera() {
-    this.camera.position.copy(this.focus).addScaledVector(direction,this.distance*(this.zoom||1));
+    this.eyeDirection.copy(direction).applyAxisAngle(upAxis,this.yaw);
+    this.camera.position.copy(this.focus).addScaledVector(this.eyeDirection,this.distance*(this.zoom||1));
     this.camera.lookAt(this.focus);
+    const depth=this.fitOffset.subVectors(this.camera.position,this.locationSign.group.position).dot(this.eyeDirection);
+    const worldPerPixel=2*Math.tan(THREE.MathUtils.degToRad(this.camera.fov)*.5)*depth/this.viewHeight;
+    this.locationSign.aim(this.camera,this.eyeDirection,worldPerPixel);
   }
   stationTarget(index) {
     const model=this.world.getObjectByName(this.tiles[index]?.name);
     if(model?.userData.tileIndex===index){
-      const target=model.getWorldPosition(vec());target.y+=.72;return target;
+      const target=model.getWorldPosition(vec());target.y+=index===18?1.08:.72;return target;
     }
     const target=this.positions[index].clone().multiplyScalar(.87);
     target.y=.83;return target;
   }
-  closeDistance() { return Math.max(7.5,8.25/Math.min(1.35,this.camera.aspect)); }
+  closeDistance(index=this.inspection) {
+    const aspect=Math.min(1.35,this.camera.aspect);
+    return index===2?Math.max(9.15,9.8/aspect):Math.max(7.5,8.25/aspect);
+  }
   setInspection(index,immediate=false) {
     this.inspection=index;
-    const dest=index===null?vec().set(0,.55,0):this.stationTarget(index);
+    const dest=index===null?overviewFocus:this.stationTarget(index);
+    if(index===2){dest.z+=.12;dest.y-=.13;}
+    const yaw=index===null?this.overviewYaw:index===2?.55:0;
     const zoom=index===null?1:this.closeDistance()/this.distance;
     this.inspectMove?.kill();
-    if(immediate||reduced()){this.focus.copy(dest);this.zoom=zoom;return;}
-    const from=this.focus.clone(),base=this.zoom,tick={value:0};
+    if(immediate||reduced()){this.focus.copy(dest);this.zoom=zoom;this.yaw=yaw;this.positionCamera();return;}
+    const from=this.focus.clone(),base=this.zoom,angle=this.yaw,tick={value:0};
     this.inspectMove=gsap.to(tick,{value:1,duration:.48,ease:'sine.inOut',onUpdate:()=>{
       this.focus.lerpVectors(from,dest,tick.value);this.zoom=THREE.MathUtils.lerp(base,zoom,tick.value);
+      this.yaw=THREE.MathUtils.lerp(angle,yaw,tick.value);
     }});
   }
-  async frameSubject(subject, distance, seconds) {
-    const start=this.focus.clone(),zoom=this.zoom;
+  async frameSubject(subject, distance, seconds, yaw=this.overviewYaw) {
+    const start=this.focus.clone(),zoom=this.zoom,angle=this.yaw;
     await this.tween(seconds,t=>{
       this.focus.lerpVectors(start,subject,t);
       this.zoom=THREE.MathUtils.lerp(zoom,distance/this.distance,t);
+      this.yaw=THREE.MathUtils.lerp(angle,yaw,t);
     },'sine.inOut');
+  }
+  markLanding(index) {
+    this.locationSign.mark(index,this.positions[index],this.stopYaw[index]);
   }
   setPawn(index) {
     this.pawn.group.position.copy(this.positions[index]);this.pawn.group.position.y+=.075;
     this.pawn.group.rotation.y=Math.atan2(direction.x,direction.z);
     this.pawnShade.position.copy(this.positions[index]);this.pawnShade.position.y+=.068;
     this.pawnShade.scale.set(1.15,1,.88);
+    this.markLanding(index);
   }
   setCompanion(name, avatar) {
     if(this.name===name && this.avatar===avatar)return;
+    if(this.avatarRequest)this.avatarRequest.onload=this.avatarRequest.onerror=null;
+    this.avatarRequest=null;
     this.name=name;this.avatar=avatar;const assign=img=>{
       if(this.dead||this.name!==name||this.avatar!==avatar)return;
       const m=this.pawn.badge.material;m.map?.dispose();m.map=badgeCanvas(img,name||'旅');m.color.set(0xffffff);m.needsUpdate=true;
     };
     assign(null);
-    if(avatar){const img=new Image();img.crossOrigin='anonymous';img.onload=()=>assign(img);img.src=avatar;}
+    if(avatar){
+      const img=this.avatarRequest=new Image();img.crossOrigin='anonymous';
+      const done=()=>{img.onload=img.onerror=null;if(this.avatarRequest===img)this.avatarRequest=null;};
+      img.onload=()=>{done();assign(img);};img.onerror=done;img.src=avatar;
+    }
   }
   setPeriod(slot, immediate=false) {
     const value=Math.max(0,periods.indexOf(slot));
@@ -255,7 +322,7 @@ export class MiniTourScene {
     this.inspectMove?.kill();this.inspection=null;
     this.dice.forEach(die=>{die.visible=false;});this.tray.shades.forEach(s=>{s.visible=false;});
     const center=this.tray.group.localToWorld(vec().set(0,2.95,0));
-    await this.frameSubject(center,Math.max(8.1,10.15/Math.min(this.camera.aspect,1.45)),.37);
+    await this.frameSubject(center,Math.max(8.1,10.15/Math.min(this.camera.aspect,1.45)),.37,0);
     if(this.dead)return;
     this.dice.forEach((die,i)=>{die.visible=i<plan.values.length;});
     const frames=plan.frames.map(frame=>plan.values.map((_,index)=>{
@@ -272,10 +339,9 @@ export class MiniTourScene {
     await this.tween(Math.max(.75,Math.min(1.85,last/30)),fraction=>{
       const pos=fraction*last,a=Math.floor(pos),b=Math.min(last,a+1);
       frames[a].forEach((pose,i)=>{
-        const die=this.dice[i],shade=this.tray.shades[i];
+        const die=this.dice[i];
         die.position.lerpVectors(pose.p,frames[b][i].p,pos-a);die.quaternion.slerpQuaternions(pose.q,frames[b][i].q,pos-a);
-        const spread=1.18+.17*Math.min(2.5,Math.max(0,die.position.y-2.5));
-        shade.visible=true;shade.scale.set(spread,1,spread);shade.position.x=die.position.x;shade.position.z=die.position.z;
+        this.tray.updateContact(i,die);
       });
       if(heard<3 && pos>=impacts[heard]){this.playSound('wood',1/(1+heard*.33));heard++;}
     });
@@ -298,6 +364,8 @@ export class MiniTourScene {
         this.pawnShade.position.lerpVectors(a,b,t);this.pawnShade.position.y+=.068;
         this.pawnShade.scale.set(1.15+arc*.23,1,.88+arc*.19);
       });
+      if(this.dead)return;
+      this.markLanding((from+i)%this.positions.length);
       this.dust.position.copy(b);this.dust.position.y+=.12;this.dustAt=this.clock;
       if(i===steps||i%2===1)this.playSound('step',i===steps?1:.72);
     }
@@ -306,7 +374,7 @@ export class MiniTourScene {
     const dest=this.pawn.group.position.clone();
     const stop=(from+steps)%this.positions.length;
     if(this.tiles[stop].type==='landmark'){
-      await this.frameSubject(this.stationTarget(stop),Math.max(this.closeDistance()*1.65,this.distance*.62),.37);
+      await this.frameSubject(this.stationTarget(stop),Math.max(this.closeDistance(stop)*1.65,this.distance*.62),.37);
     }else{
       dest.multiplyScalar(.14);dest.y=.60;await this.frameSubject(dest,this.distance*.94,.32);
     }
@@ -322,13 +390,14 @@ export class MiniTourScene {
     }
     const camera=this.photoCamera.copy(this.camera,false);
     const point=photo.kind==='final'?vec().set(0,.64,0):this.stationTarget(photo.tile);
-    const hidden=[this.pawn.group,this.pawnShade,...this.dice,...this.tray.shades];
+    const hidden=[this.pawn.group,this.pawnShade,this.locationSign.group,...this.dice,...this.tray.shades];
     const visibility=hidden.map(object=>object.visible);
     const bytes=new Uint8Array(width*height*4);
     try {
       hidden.forEach(object=>{object.visible=false;});
       camera.aspect=width/height;camera.updateProjectionMatrix();
-      camera.position.copy(point).addScaledVector(direction,photo.kind==='final'?26:8.3);camera.lookAt(point);
+      const shotAngle=direction.clone().applyAxisAngle(upAxis,photo.kind!=='final'&&photo.tile===2?.24:0);
+      camera.position.copy(point).addScaledVector(shotAngle,photo.kind==='final'?26:8.3);camera.lookAt(point);
       this.lights(photo.kind==='final'?2:Math.max(0,periods.indexOf(photo.slot)));
       r.setRenderTarget(this.photoLinear);r.clear();r.render(this.world,camera);
       this.photoOutput.render(r,this.photoColor,this.photoLinear);
@@ -348,7 +417,10 @@ export class MiniTourScene {
   showFilm(photo) {this.film.show(photo,reduced());}
   dispose() {
     if(this.dead)return;this.dead=true;cancelAnimationFrame(this.raf);
+    if(this.avatarRequest)this.avatarRequest.onload=this.avatarRequest.onerror=null;
+    this.avatarRequest=null;
     this.observer?.disconnect();
+    this.renderer.domElement.removeEventListener('keydown',this.turnKey);
     for(const event of ['pointermove','pointerdown'])this.renderer.domElement.removeEventListener(event,this.pointer);
     for(const event of ['pointerup','pointercancel','lostpointercapture','pointerleave'])this.renderer.domElement.removeEventListener(event,this.endPointer);
     this.renderer.domElement.removeEventListener('webglcontextlost',this.contextLost);

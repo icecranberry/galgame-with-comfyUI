@@ -33,8 +33,14 @@ float noiseAt(vec2 p) {
   return mix(mix(hash(cell), hash(cell + vec2(1.,0.)), f.x),
              mix(hash(cell + vec2(0.,1.)), hash(cell + 1.), f.x), f.y);
 }
-vec2 cover(float aspect) {
-  return .5 + (vUv - .5) * vec2(min(1., uWindowAspect/aspect), min(1., aspect/uWindowAspect));
+// The companion may stand on either edge of a landscape exposure. Keep the
+// complete frame on the stock, including when a different aspect fades in.
+vec3 mountedPhoto(sampler2D source, float aspect, vec3 stock) {
+  vec2 printSize = min(vec2(1.), vec2(aspect/uWindowAspect,uWindowAspect/aspect));
+  vec2 uv = (vUv-.5)/max(printSize,vec2(.001)) + .5;
+  vec2 inside = min(uv,1.-uv)/max(fwidth(uv),vec2(.0001));
+  float coverage = smoothstep(-.5,.5,min(inside.x,inside.y));
+  return mix(stock,texture2D(source,clamp(uv,0.,1.)).rgb,coverage);
 }
 void main() {
   vec2 p = vUv;
@@ -42,16 +48,21 @@ void main() {
   float mottling = .60*noiseAt(p*4.9 + vec2(.11*slow,-.17*slow))
                  + .29*noiseAt(p*11. + vec2(2.1,.12*slow)) + .11*noiseAt(p*24.);
   float flow = sin(14.*p.y + 5.*mottling + slow + uShake*.25);
-  vec3 emulsion = mix(vec3(.042,.090,.095),vec3(.235,.245,.185),mottling + .075*flow);
+  // Fresh film has a pewter-blue bloom. A thin milky edge travels with the
+  // developer; both layers disappear as the original photograph comes through.
+  vec3 emulsion = mix(vec3(.035,.091,.100),vec3(.205,.307,.286),mottling + .075*flow);
   // The reagent spreads from the pod at the wide foot. The front and the
   // short-lived silver lip follow the same irregular emulsion boundary.
   float edge = mix(-.26,1.26,uReveal) - p.y - (mottling-.5)*.27;
   float exposed = smoothstep(-.045,.053,edge);
-  vec3 print = texture2D(uPhoto,cover(uAspect)).rgb;
-  if (uSwap < .999) print = mix(texture2D(uOldPhoto,cover(uOldAspect)).rgb,print,uSwap);
+  vec3 paper = vec3(.76,.83,.77) * (.992+.012*mottling);
+  vec3 print = mountedPhoto(uPhoto,uAspect,paper);
+  if (uSwap < .999) print = mix(mountedPhoto(uOldPhoto,uOldAspect,paper),print,uSwap);
   vec3 surface = mix(emulsion,print,exposed);
   float developing = smoothstep(0.,.09,uReveal)*(1.-smoothstep(.90,1.,uReveal));
-  surface += developing*exp(-55.*abs(edge+.016))*vec3(.125,.113,.073);
+  float developer = exp(-46.*abs(edge+.023));
+  float meniscus = exp(-105.*abs(edge-.009));
+  surface += developing*(developer*vec3(.086,.128,.120)+meniscus*vec3(.102,.092,.070));
 
   // Grains stay registered to the sheet. Smooth them when the card occupies
   // only a few screen pixels. Only the varnish reflects the light as it tilts.
@@ -62,7 +73,7 @@ void main() {
   vec2 n = normalize(vNormal).xy;
   float strip = p.x + .42*p.y - .86 - dot(n,vec2(1.8,-.9));
   float gloss = .025*exp(-65.*strip*strip) + .011*exp(-460.*(strip-.105)*(strip-.105));
-  surface += gloss*vec3(1.,.94,.81);
+  surface += gloss*vec3(.88,.99,.96);
   gl_FragColor = vec4(surface,1.);
   #include <colorspace_fragment>
 }`;
@@ -108,8 +119,9 @@ function tornSeal() {
       position.push((u-.5)*.37 + (1-u)*leftTear[j]+u*rightTear[j],
         (v-.5)*.092 + .004*Math.sin(5*u+2*v),
         .002*Math.sin(9*u+v) + .042*peel*peel*(.48+.52*v) - layer*.003);
-      const fibre = .93 + .045*Math.sin(j*27.4+i*6.17) - .14*layer;
-      colors.push(.48*fibre,.59*fibre,.36*fibre);
+      const fibre = .91 + .065*Math.cos((i+j)*Math.PI) - .14*layer;
+      const selvedge = j === 1 || j === rows-1;
+      colors.push((selvedge ? .68 : .28)*fibre,(selvedge ? .76 : .57)*fibre,(selvedge ? .66 : .51)*fibre);
     }
   }
   const quad = (a,b,c,d) => indices.push(a,b,c,a,c,d);
@@ -126,8 +138,23 @@ function tornSeal() {
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
   g.setIndex(indices); g.computeVertexNormals();
   const mesh = new THREE.Mesh(g,new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.94 }));
-  mesh.position.set(.02,.573,.033); mesh.rotation.z = .076;
+  mesh.position.set(-.15,.567,.033); mesh.rotation.z = .09;
   return mesh;
+}
+
+// A single piece of bent marine wire actually curls over the folded stock.
+function wireClip() {
+  const bend = new THREE.CatmullRomCurve3([
+    [.015,.482,.044],[.015,.544,.044], [.018,.579,.032],
+    [.022,.585,-.001],[.026,.576,-.030],[.033,.527,-.030],
+    [.052,.516,-.030],[.061,.532,-.030],[.059,.571,-.030],
+    [.060,.584,.001],[.067,.574,.038],[.075,.494,.045],
+    [.065,.477,.045],[.046,.481,.045],[.041,.500,.044],[.039,.544,.044],
+  ].map(v=>new THREE.Vector3(...v)));
+  const wire = new THREE.Mesh(new THREE.TubeGeometry(bend,56,.006,9,false),
+    new THREE.MeshStandardMaterial({color:'#c2d1c9',roughness:.29,metalness:.52}));
+  wire.position.x=.274;
+  return wire;
 }
 
 export class InstantFilm {
@@ -138,11 +165,11 @@ export class InstantFilm {
     this.group = new THREE.Group();
     this.group.name = '显影相纸';
     this.group.visible = false;
-    this.scene.add(this.group, new THREE.HemisphereLight(0xfff6e4,0xb4a28f,1.78));
-    const key = new THREE.DirectionalLight(0xfff3da,1.95);
+    this.scene.add(this.group, new THREE.HemisphereLight(0xfffcf1,0x97b5af,1.74));
+    const key = new THREE.DirectionalLight(0xfff4da,1.92);
     key.position.set(-2,3,4); this.scene.add(key);
     const rough = color => new THREE.MeshStandardMaterial({ color, roughness:.94 });
-    const stock = rough('#fffaed'), edge = rough('#d6c6a7');
+    const stock = rough('#fbfff9'), edge = rough('#c8d6c9');
     const back = sheet(this.group,inset(STOCK,.003),null,-.024,.010,.018,.0017,rough('#e4d6b9'),edge);
     sheet(this.group,inset(STOCK,.0035),WINDOW,-.014,.023,.016,.0012,rough('#aaa292'));
     const front = sheet(this.group,STOCK,WINDOW,.009,.016,.017,.0017,stock,edge);
@@ -150,7 +177,7 @@ export class InstantFilm {
     sheet(this.group,inset(WINDOW,-.006),inset(WINDOW,.008),.003,.007,.010,.001,silver);
     // The sealed chemistry pocket adds thickness behind the wide paper margin.
     sheet(this.group,{left:-.448,right:.444,bottom:-.620,top:-.540},null,-.032,.010,.013,.002,rough('#d0c1a6'));
-    const tape = tornSeal(); this.group.add(tape);
+    const tape = tornSeal(), clip = wireClip(); this.group.add(tape,clip);
     this.empty = new THREE.DataTexture(new Uint8Array([59,73,67,255]),1,1);
     this.empty.colorSpace = THREE.SRGBColorSpace; this.empty.needsUpdate = true;
     this.material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms:{
@@ -162,7 +189,7 @@ export class InstantFilm {
     const image = new THREE.Mesh(new THREE.PlaneGeometry(imageWidth,imageHeight),this.material);
     image.position.set((WINDOW.left+WINDOW.right)/2,(WINDOW.top+WINDOW.bottom)/2,.002);
     this.group.add(image);
-    this.hitSurfaces = [front, image, back, tape];
+    this.hitSurfaces = [front, image, back, tape, clip];
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2(); this.hits = [];
     this.aim = new THREE.Vector2(); this.tilt = new THREE.Vector2();
     this.motion = { slide:0 }; this.shake = 0; this.request = 0; this.lastTime = null;
@@ -194,8 +221,8 @@ export class InstantFilm {
     g.clearRect(0,0,512,64);
     this.imprint.visible = Boolean(text);
     if (text) {
-      g.fillStyle = '#504d43'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '30px "Songti SC","SimSun",serif';
+      g.fillStyle = '#345951'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '600 34px "Songti SC","SimSun",serif';
       let label = text;
       if (g.measureText(label).width > 482) {
         const letters = [...label];

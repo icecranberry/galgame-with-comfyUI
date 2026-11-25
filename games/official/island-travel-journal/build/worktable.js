@@ -11,6 +11,7 @@ function printTexture(width, height, draw) {
   const texture = new THREE.CanvasTexture(stock);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  texture.addEventListener('dispose', () => { stock.width = stock.height = 0; });
   return texture;
 }
 
@@ -73,8 +74,9 @@ function compassDial() {
 
 function pocketCompass(pack) {
   const holder = new THREE.Group();
-  const brass = pack.get('brass', { color: '#c89e5e', roughness: .48 });
-  const enamel = pack.get('glaze', { color: '#325d5b' });
+  holder.name = '浅青瓷测潮罗盘';
+  const brass = pack.get('brass', { color: '#d5bd90', roughness: .45 });
+  const enamel = pack.get('glaze', { color: '#3c7771', roughness:.48 });
   function place(geo, mat, y) {
     const part = new THREE.Mesh(geo, mat);
     part.position.y = y;part.castShadow = true;part.receiveShadow = true;holder.add(part);
@@ -82,14 +84,27 @@ function pocketCompass(pack) {
   }
   const shell = [[.01,0],[.55,0],[.62,.04],[.65,.09],[.635,.19],[.61,.23],[.55,.23],[.545,.12]];
   place(new THREE.LatheGeometry(shell.map(([x,y])=>new THREE.Vector2(x,y)),56),brass,0);
-  const inset = new THREE.MeshStandardMaterial({ map:compassDial(),roughness:.75 });
-  place(new THREE.CircleGeometry(.555,56).rotateX(-Math.PI/2),inset,.17);
-  const needle = new THREE.Shape();needle.moveTo(-.046,0);needle.lineTo(0,.42);needle.lineTo(.046,0);needle.closePath();
+  const stock=compassDial(), inset=pack.get('glaze',{roughness:.64,clearcoat:.17,bumpScale:.0015}).clone();
+  inset.map=stock;
+  pack.loadCoastalAlbedo('soundings-dial',false,map=>{
+    // The engraved cross meets at (320,314) on the 640 px print. Seat its
+    // circular ceramic edge under the brass bezel, with the coral index at -Z.
+    map.repeat.set(.925,.925);
+    map.offset.set(.5-.925/2,1-314/640-.925/2);
+    inset.map=map;inset.needsUpdate=true;stock.dispose();
+  });
+  // CircleGeometry puts the spindle at UV (.5,.5); local +Y / twelve o'clock
+  // rotates to -Z in both the ceramic face and the north half of the needle.
+  const dial=place(new THREE.CircleGeometry(.55,64).rotateX(-Math.PI/2),inset,.17);
+  dial.name='测潮刻度瓷盘';
+  place(new THREE.TorusGeometry(.554,.015,8,64).rotateX(-Math.PI/2),enamel,.178);
+  const needle = new THREE.Shape();needle.moveTo(-.049,0);needle.lineTo(0,.473);needle.lineTo(.049,0);needle.closePath();
   const pointer = new THREE.ExtrudeGeometry(needle,{depth:.008,bevelEnabled:true,bevelSize:.005,bevelThickness:.004,bevelSegments:1});
-  pointer.rotateX(-Math.PI/2);pointer.rotateY(.31);
-  place(pointer,pack.get('glaze',{color:'#a83c31'}),.19);
-  place(pointer.clone().rotateY(Math.PI),enamel,.19);
-  place(new THREE.SphereGeometry(.047,12,8),brass,.211);
+  pointer.rotateX(-Math.PI/2);
+  place(new THREE.CylinderGeometry(.042,.052,.035,16),brass,.184);
+  place(pointer,pack.get('glaze',{color:'#cf654c'}),.198);
+  place(pointer.clone().rotateY(Math.PI),enamel,.198);
+  place(new THREE.SphereGeometry(.054,16,8).scale(1,.53,1),brass,.222);
   place(new THREE.TorusGeometry(.574,.014,7,56).rotateX(-Math.PI/2),brass,.236);
   const bail=place(new THREE.TorusGeometry(.15,.025,7,28).rotateX(-Math.PI/2),brass,.10);bail.position.z=-.72;
   return holder;
@@ -99,29 +114,30 @@ export function makeWorktable(pack) {
   const root = new THREE.Group();
   root.name = '海岸测绘桌';
   const day = { value: 0 };
-  const wood = pack.get('wood',{color:'#c4aa86',roughness:.96,bumpScale:.005}).clone();
+  const wood = pack.get('wood',{color:'#b8beb7',roughness:.93,bumpScale:.0028}).clone();
   wood.onBeforeCompile = shader => {
     shader.uniforms.uWindowPhase = day;
     shader.vertexShader = 'varying vec2 vDesk;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vDesk = position.xy;');
     shader.fragmentShader = 'varying vec2 vDesk; uniform float uWindowPhase;\n'+shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 pane = vDesk + vec2(uWindowPhase * 1.7, 0.);
-      float light = smoothstep(-7., 7., pane.x * .43 + pane.y);
+      float light = smoothstep(-8., 8., pane.y-pane.x*.36);
       float mullion = exp(-pow((pane.x + pane.y * .42 + 4.) / .65, 2.));
-      diffuseColor.rgb *= (vec3(.88,.91,.94) + vec3(.15,.095,.035)*light - vec3(.052)*mullion);
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.63,.75,.91),smoothstep(2.05,2.95,uWindowPhase));`);
+      vec3 dayWood=mix(vec3(.76,.83,.88),vec3(1.13,1.06,.97),light);
+      vec3 nightWood=mix(vec3(.42,.54,.69),vec3(.74,.87,1.04),light);
+      diffuseColor.rgb*=mix(dayWood,nightWood,smoothstep(2.05,2.95,uWindowPhase))-.046*mullion;`);
   };
   const plane = new THREE.PlaneGeometry(110,110);
   const uv = plane.getAttribute('uv');
   for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*7,uv.getY(i)*12);
   const desk = new THREE.Mesh(plane,wood);desk.rotation.x=-Math.PI/2;desk.position.y=deskHeight;desk.receiveShadow=true;root.add(desk);
-  const baseShadow=pack.contactShadow(16.55,12.48,.40,'box');baseShadow.position.y=deskHeight+.009;root.add(baseShadow);
+  const baseShadow=pack.contactShadow(16.28,12.18,.55,'box');baseShadow.position.y=deskHeight+.006;root.add(baseShadow);
   const paper = pack.get('paper',{color:'#fff8e5',side:THREE.DoubleSide}).clone();paper.map=chartPrint();
   const folio=new THREE.Group();folio.position.set(-6.0,deskHeight+.025,-7.3);folio.rotation.y=-.32;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(6.75,4.45).rotateX(-Math.PI/2),paper);
   sheet.castShadow=true;sheet.receiveShadow=true;folio.add(sheet);
   const curlShadow=pack.contactShadow(6.94,4.7,.22,'box');curlShadow.position.y=-.016;folio.add(curlShadow);
-  const compass=pocketCompass(pack);compass.position.set(-2.17,.015,.52);compass.rotation.y=.22;folio.add(compass);
-  const shade=pack.contactShadow(1.52,1.49,.32);shade.position.set(-2.17,.01,.52);folio.add(shade);
+  const compass=pocketCompass(pack);compass.position.set(-1.62,.015,.20);compass.rotation.y=.22;compass.scale.setScalar(1.21);folio.add(compass);
+  const shade=pack.contactShadow(1.77,1.74,.43);shade.position.set(-1.62,.008,.20);folio.add(shade);
   root.add(folio);
   return { group:root, day };
 }
