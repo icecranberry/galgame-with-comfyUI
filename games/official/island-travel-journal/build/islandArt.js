@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { landmarkDesigns } from './landmarks.js'
+import { createWorkshopMaterials } from './workshopMaterials.js'
 
 const TAU = Math.PI * 2
 const WATER_Y = 0.125
@@ -16,53 +17,67 @@ function seededRandom(seed) {
   }
 }
 
-// Small seamless swatches serve as both pigment and surface relief. All texture
-// references live on ordinary scene materials for the host's resource traversal.
-function grainTexture(wood) {
-  const side = 128
-  const pixels = new Uint8Array(side * side * 4)
-  const random = seededRandom(wood ? 11939 : 8365)
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const u = (TAU * x) / side,
-        v = (TAU * y) / side
-      const grain = 2 * Math.sin(u + 1.1 * Math.sin(v)) + 0.8 * Math.sin(2 * u - v)
-      const latewood = Math.pow(0.5 + 0.5 * Math.sin(9 * v + grain), 5)
-      const fiber = wood
-        ? 244 - 37 * latewood - 9 * Math.sin(28 * v + 2 * grain) - random() * 9
-        : 249 - random() * 11 - 4 * Math.cos(7 * u + 4 * v) * Math.sin(3 * v)
-      const i = (y * side + x) * 4
-      pixels[i] = pixels[i + 1] = pixels[i + 2] = fiber
-      pixels[i + 3] = 255
-    }
+// Project a plank before baking its transform. The UV follows the long axis in
+// model units, including a rod tilted into a beam and a stake turned upright.
+function timberUV(geometry, scale, transform) {
+  if (geometry.userData.cutRail) return
+  geometry.computeBoundingBox()
+  const extent = geometry.boundingBox.getSize(new THREE.Vector3()).multiply(scale)
+  const along = extent.x >= extent.y && extent.x >= extent.z ? 0 : extent.y >= extent.z ? 1 : 2
+  const b = (along + 1) % 3, c = (along + 2) % 3
+  const { position, normal, uv } = geometry.attributes
+  const point = new THREE.Vector3(), face = new THREE.Vector3()
+  const offset = transform.elements
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i).multiply(scale)
+    face.fromBufferAttribute(normal, i)
+    const cross = Math.abs(face.getComponent(b)) > Math.abs(face.getComponent(c)) ? c : b
+    const end = Math.abs(face.getComponent(along)) > 0.82
+    uv.setXY(i, point.getComponent(end ? b : along) / 2.3 + offset[12] * 0.47 + offset[14],
+      point.getComponent(end ? c : cross) / (end ? 0.42 : 0.94) + offset[13] * 0.61 + offset[14] * 0.38)
   }
-  const texture = new THREE.DataTexture(pixels, side, side)
-  texture.name = wood ? '胡桃木 · 顺纹' : '水彩纸 · 纤维'
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearMipmapLinearFilter
-  texture.generateMipmaps = true
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.needsUpdate = true
-  return texture
 }
 
-function createWorkshop(root, addLabel, clock, dusk) {
-  const timber = grainTexture(true),
-    paper = grainTexture(false)
-  const surface = options => new THREE.MeshStandardMaterial({ vertexColors: true, ...options })
+function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
+  const surface = (kind, opts = {}) => materials.get(kind, { vertexColors: true, ...opts })
   const finishes = {
-    wood: surface({ map: timber, bumpMap: timber, bumpScale: 0.014, roughnessMap: timber, roughness: 0.86 }),
-    paint: surface({ map: paper, roughnessMap: paper, roughness: 0.72 }),
-    stone: surface({ map: paper, bumpMap: paper, bumpScale: 0.021, roughness: 0.97 }),
-    metal: surface({ metalness: 0.46, roughness: 0.48 }),
-    brass: surface({ metalness: 0.85, roughness: 0.28, emissive: 0x52361b, emissiveIntensity: 0.15 }),
-    cloth: surface({ map: paper, roughness: 0.95, side: THREE.DoubleSide }),
-    curtain: surface({ map: paper, roughness: 0.92, side: THREE.DoubleSide }),
-    lens: surface({ roughness: 0.36, emissive: 0xffae62, emissiveIntensity: 0.12 }),
-    glass: surface({ transparent: true, opacity: 0.23, roughness: 0.18, depthWrite: false }),
-    spring: surface({ transparent: true, opacity: 0.83, roughness: 0.21, metalness: 0.16 })
+    caseWood: surface('wood', { size: 1024 }),
+    wood: surface('wood'),
+    paint: surface('paper', { roughness: 0.82, bumpScale: 0.0025 }),
+    paper: surface('paper', { side: THREE.DoubleSide }),
+    glaze: surface('glaze'),
+    stone: surface('glaze', { roughness: 1, bumpScale: 0.021, clearcoat: 0 }),
+    metal: surface('brass', { metalness: 0.64, roughness: 0.82 }),
+    brass: surface('brass'),
+    cloth: surface('cloth', { side: THREE.DoubleSide }),
+    glass: surface('glass'),
+    spring: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, transparent: true,
+      opacity: 0.77, depthWrite: false, roughness: 0.18, clearcoat: 0.65, clearcoatRoughness: 0.12 }),
+    lens: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, emissive: 0xffbc79 })
   }
+  finishes.lantern = finishes.paper.clone()
+  finishes.lantern.side = THREE.FrontSide
+  finishes.lantern.emissive.set(0xffbb76)
+  finishes.lantern.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+       float h = vMapUv.y;
+       float aa = fwidth(h);
+       float pleat = (.5 + .5*cos(37.699*h)) * (1.-smoothstep(.025,.12,aa));
+       float core = smoothstep(.02,.35,h) * (1.-smoothstep(.65,.98,h));
+       float ink = 1.-smoothstep(.012,.043+aa,abs(h-.21));
+       diffuseColor.rgb *= mix(vec3(1.),vec3(.84,.57,.41),ink*.69);
+       totalEmissiveRadiance *= (.39+.61*core)*(1.-.23*pleat)*(1.-.50*ink);`)
+  }
+  // At overview distance these panes are only a few pixels wide. Keep their
+  // dielectric window reflection and reserve screen-space refraction for closeups.
+  const distantGlass = finishes.glass.clone()
+  distantGlass.name = '工坊 · 远景窗光玻璃'
+  distantGlass.transmission = 0
+  distantGlass.transparent = true
+  distantGlass.opacity = 0.37
+  distantGlass.depthWrite = false
+  finishes.curtain = finishes.cloth.clone()
   finishes.curtain.onBeforeCompile = shader => {
     shader.uniforms.uBreeze = clock
     shader.vertexShader = 'uniform float uBreeze; varying vec2 vPanel;\n' + shader.vertexShader
@@ -109,6 +124,11 @@ function createWorkshop(root, addLabel, clock, dusk) {
     owners.add(node)
     return node
   }
+  function contact(parent, x, z, rx, rz, strength, box = false) {
+    const center = root.worldToLocal(parent.localToWorld(new THREE.Vector3(x, 0, z)))
+    const forward = root.worldToLocal(parent.localToWorld(new THREE.Vector3(x, 0, z + 1))).sub(center)
+    contactField.press(center.x, center.z, rx, rz, Math.atan2(forward.x, forward.z), strength, box)
+  }
   function part(parent, finish, color, geometry, at = [0, 0, 0], rot = null, scale = [1, 1, 1]) {
     const rotation = rot?.isQuaternion
       ? rot
@@ -123,7 +143,7 @@ function createWorkshop(root, addLabel, clock, dusk) {
     scratch.add(geometry)
   }
   function box(parent, finish, color, at, size, radius = 0.018, rot) {
-    if (radius <= 0) {
+    if (radius <= 0.005) {
       part(
         parent,
         finish,
@@ -140,15 +160,20 @@ function createWorkshop(root, addLabel, clock, dusk) {
   }
   function cylinder(parent, finish, color, at, top, bottom, height, sides = 16, rot) {
     const ratio = top / bottom
+    const radius = Math.max(top, bottom)
+    if (radius < 0.05) sides = Math.min(sides, 8)
+    else if (radius < 0.13) sides = Math.min(sides, 12)
     const geom = cached(`lathe/${ratio}/${sides}`, () => new THREE.CylinderGeometry(ratio, 1, 1, sides))
     part(parent, finish, color, geom, at, rot, [bottom, height, bottom])
   }
   function oval(parent, finish, color, at, radii, rot) {
+    const r = Math.max(...radii)
+    const [slices, rings] = r <= 0.065 ? [8, 5] : r <= 0.15 ? [12, 7] : [14, 9]
     part(
       parent,
       finish,
       color,
-      cached('oval', () => new THREE.SphereGeometry(1, 14, 9)),
+      cached('oval/' + slices, () => new THREE.SphereGeometry(1, slices, rings)),
       at,
       rot,
       radii
@@ -192,8 +217,9 @@ function createWorkshop(root, addLabel, clock, dusk) {
   function finish() {
     root.updateWorldMatrix(true, true)
     const buckets = new Map()
+    const identityIndices = new Map()
     const inverse = new Map([...owners].map(o => [o, o.matrixWorld.clone().invert()]))
-    const tint = new THREE.Color(),
+    const tint = new THREE.Color(), scale = new THREE.Vector3(),
       transform = new THREE.Matrix4()
     for (const p of pending) {
       let owner = p.parent
@@ -201,10 +227,18 @@ function createWorkshop(root, addLabel, clock, dusk) {
       let groups = buckets.get(owner)
       if (!groups) buckets.set(owner, (groups = new Map()))
       if (!groups.has(p.finish)) groups.set(p.finish, [])
-      const geo = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone()
+      const geo = p.geometry.clone()
+      const count = geo.attributes.position.count
+      if (!geo.index) {
+        if (!identityIndices.has(count)) {
+          const Index = count > 65535 ? Uint32Array : Uint16Array
+          identityIndices.set(count, new THREE.BufferAttribute(Index.from({ length: count }, (_, i) => i), 1))
+        }
+        geo.setIndex(identityIndices.get(count))
+      }
+      if (p.finish === 'wood' || p.finish === 'caseWood') timberUV(geo, scale.setFromMatrixScale(p.matrix), p.matrix)
       geo.applyMatrix4(transform.multiplyMatrices(inverse.get(owner), p.parent.matrixWorld).multiply(p.matrix))
       tint.set(p.color)
-      const count = geo.attributes.position.count
       const colors = new Float32Array(count * 3)
       for (let i = 0; i < count; i++) tint.toArray(colors, i * 3)
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
@@ -214,10 +248,21 @@ function createWorkshop(root, addLabel, clock, dusk) {
       for (const [name, parts] of groups) {
         const mesh = new THREE.Mesh(mergeGeometries(parts, false), finishes[name])
         mesh.name = owner.name + ' · ' + name
-        mesh.castShadow = !finishes[name].transparent
+        mesh.castShadow = !finishes[name].transparent && !finishes[name].transmission
         mesh.receiveShadow = true
-        if (name === 'lens') mesh.layers.enable(1)
-        owner.add(mesh)
+        if (name === 'lens' || name === 'lantern') mesh.layers.enable(1)
+        if (name === 'glass') {
+          const detail = new THREE.LOD()
+          detail.name = owner.name + ' · 玻璃层次'
+          const reflection = new THREE.Mesh(mesh.geometry, distantGlass)
+          reflection.name = owner.name + ' · 远景玻璃'
+          reflection.receiveShadow = true
+          detail.addLevel(mesh, 0)
+          detail.addLevel(reflection, 17, 0.06)
+          owner.add(detail)
+        } else {
+          owner.add(mesh)
+        }
         parts.forEach(g => g.dispose())
       }
     }
@@ -233,6 +278,8 @@ function createWorkshop(root, addLabel, clock, dusk) {
     root,
     group,
     batch,
+    contact,
+    shape: cached,
     part,
     box,
     cylinder,
@@ -291,22 +338,42 @@ function trayGeometry(w, d, radius, height, bevel, rim = 0) {
     curveSegments: 8
   })
   geo.rotateX(-Math.PI / 2)
+  // Separate rails meet with a mitre. Carry the grain around each rail's
+  // top and over its outside edge instead of stretching the default extrude UV.
+  geo.userData.cutRail = true
+  const { position, normal, uv } = geo.attributes
+  for (let i = 0; i < position.count; i += 3) {
+    const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3
+    const z = (position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3
+    const alongX = w * 0.5 - Math.abs(x) > d * 0.5 - Math.abs(z)
+    for (let j = i; j < i + 3; j++) {
+      const a = position.getX(j), b = position.getZ(j)
+      const cross = Math.abs(normal.getY(j)) > 0.64 ? (alongX ? b : a) : position.getY(j)
+      uv.setXY(j, (alongX ? a : b) / 3.5, cross / 1.28 + (alongX ? 0.17 : 0.61))
+    }
+  }
   return geo
 }
 
 function makeCase(kit, root, addLabel) {
-  const frame = kit.batch(kit.group(root, '胡桃木旅行景箱'))
-  kit.part(frame, 'wood', '#583824', trayGeometry(15.27, 11.27, 0.87, 0.11, 0.05), [0, -0.5, 0])
-  kit.part(frame, 'wood', '#7b4b2a', trayGeometry(15.38, 11.38, 0.92, 0.51, 0.055, 0.34), [0, -0.39, 0])
-  kit.part(frame, 'wood', '#b48a61', trayGeometry(15.492, 11.492, 0.974, 0.019, 0.003, 0.042), [0, -0.293, 0])
-  kit.part(frame, 'wood', '#bc8a55', trayGeometry(15.36, 11.36, 0.91, 0.035, 0.022, 0.28), [0, 0.137, 0])
-  kit.part(frame, 'paint', '#446f6a', trayGeometry(14.85, 10.85, 0.655, 0.032, 0.009, 0.043), [0, 0.145, 0])
+  const frame = kit.batch(kit.group(root, '海岸木作旅行景箱'))
+  kit.part(frame, 'caseWood', '#80644d', trayGeometry(15.27, 11.27, 0.87, 0.11, 0.05), [0, -0.5, 0])
+  kit.part(frame, 'caseWood', '#bd956e', trayGeometry(15.38, 11.38, 0.92, 0.51, 0.055, 0.34), [0, -0.39, 0])
+  kit.part(frame, 'caseWood', '#ecd3a6', trayGeometry(15.492, 11.492, 0.974, 0.019, 0.003, 0.042), [0, -0.293, 0])
+  kit.part(frame, 'caseWood', '#e3c697', trayGeometry(15.36, 11.36, 0.91, 0.035, 0.022, 0.28), [0, 0.137, 0])
+  kit.part(frame, 'paint', '#447b77', trayGeometry(14.85, 10.85, 0.655, 0.032, 0.009, 0.043), [0, 0.145, 0])
   const bed = new THREE.ShapeGeometry(roundedPath(new THREE.Shape(), 15.1, 11.1, 0.72)).rotateX(-Math.PI / 2)
   kit.part(frame, 'paint', '#6da89f', bed, [0, -0.026, 0])
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const cx = sx * 6.79,
         cz = sz * 4.79
+      // Paired end-grain keys pin the front and side rails into their corner.
+      for (const y of [-0.195, -0.041]) {
+        kit.box(frame, 'caseWood', '#886646', [sx * 6.89, y, sz * 5.741], [0.26, 0.079, 0.025], 0.009)
+        kit.box(frame, 'caseWood', '#e3c697', [sx * 6.89, y + 0.003, sz * 5.753], [0.205, 0.053, 0.009], 0)
+        kit.box(frame, 'caseWood', '#937451', [sx * 7.744, y, sz * 4.76], [0.018, 0.065, 0.23], 0.007)
+      }
       const arc = []
       for (let i = 0; i <= 10; i++) {
         const a = (Math.PI * i) / 20
@@ -396,18 +463,54 @@ function makeCoast(sites) {
   return { radius, height }
 }
 
-function makeTerraces(root, coast, paper) {
+// One small linear field for soft contact under planted and built objects.
+// The terrain's second UV set samples it across all three cut-paper levels.
+function createGroundOcclusion() {
+  const width = 384, height = 288, unit = 0.04
+  const data = new Uint8Array(width * height).fill(255)
+  const map = new THREE.DataTexture(data, width, height, THREE.RedFormat)
+  map.name = '岛面 · 落脚阴影'
+  map.magFilter = THREE.LinearFilter
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.generateMipmaps = true
+  map.channel = 1
+  map.needsUpdate = true
+  function press(x, z, rx, rz, yaw, depth, box = false) {
+    const c = Math.cos(yaw), s = Math.sin(yaw)
+    const padX = Math.abs(c) * rx + Math.abs(s) * rz, padZ = Math.abs(s) * rx + Math.abs(c) * rz
+    const x0 = Math.max(0, Math.floor((x - padX) / unit + width / 2))
+    const x1 = Math.min(width - 1, Math.ceil((x + padX) / unit + width / 2))
+    const z0 = Math.max(0, Math.floor((z - padZ) / unit + height / 2))
+    const z1 = Math.min(height - 1, Math.ceil((z + padZ) / unit + height / 2))
+    for (let row = z0; row <= z1; row++) {
+      for (let col = x0; col <= x1; col++) {
+        const dx = (col + 0.5 - width / 2) * unit - x, dz = (row + 0.5 - height / 2) * unit - z
+        const u = Math.abs((dx * c - dz * s) / rx), v = Math.abs((dx * s + dz * c) / rz)
+        const radius = box ? Math.max(u, v, (u + v) * 0.59) : Math.sqrt(u * u + v * v)
+        const shade = 1 - smooth(box ? 0.56 : 0.18, 1, radius)
+        const i = row * width + col
+        data[i] = Math.min(data[i], Math.round(255 * (1 - depth * shade)))
+      }
+    }
+  }
+  return { map, span: new THREE.Vector2(width * unit, height * unit), press }
+}
+
+function makeTerraces(root, coast, paint, contact) {
   const count = 144
   const shore = []
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: paper, roughness: 0.96 })
+  const material = paint.clone()
+  material.roughness = 0.97
+  material.aoMap = contact.map
   const levels = [
-    { title: '盐沙滩', y: 0.268, base: 0.08, edge: '#b29873', top: '#e8d5b5', wash: '#f5e2b8' },
-    { title: '浅草阶地', y: 0.393, base: 0.244, edge: '#a69968', top: '#a3bf7d', wash: '#88b872' },
-    { title: '林间草甸', y: 0.5, base: 0.37, edge: '#718457', top: '#9abb78', wash: '#588b57' }
+    { title: '盐沙滩', y: 0.268, base: 0.08, edge: '#b89a71', top: '#e9d8b7', wash: '#f5e7c8' },
+    { title: '浅草阶地', y: 0.393, base: 0.244, edge: '#a39b70', top: '#b7c98d', wash: '#94b783' },
+    { title: '林间草甸', y: 0.5, base: 0.37, edge: '#728963', top: '#aabf83', wash: '#71a17d' }
   ]
   levels.forEach((layer, tier) => {
     const pos = [],
       uv = [],
+      aoUV = [],
       colors = [],
       indices = []
     const top = new THREE.Color(layer.top),
@@ -425,6 +528,7 @@ function makeTerraces(root, coast, paper) {
         color.copy(side ? edge : top).lerp(side ? top : wash, side ? 0.16 + shade * 0.24 : shade)
         pos.push(x, y, z)
         uv.push(x / 2.1, z / 2.1)
+        aoUV.push(0.5 + x / contact.span.x, 0.5 + z / contact.span.y)
         colors.push(color.r, color.g, color.b)
         if (start) {
           const next = (j + 1) % count,
@@ -442,12 +546,14 @@ function makeTerraces(root, coast, paper) {
       inner = center - count
     pos.push(0, layer.y, 0)
     uv.push(0, 0)
+    aoUV.push(0.5, 0.5)
     colors.push(top.r, top.g, top.b)
     for (let j = 0; j < count; j++) indices.push(inner + j, center, inner + ((j + 1) % count))
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    g.setAttribute('uv1', new THREE.Float32BufferAttribute(aoUV, 2))
     g.setIndex(indices)
     g.computeVertexNormals()
     const mesh = new THREE.Mesh(g, material)
@@ -458,7 +564,7 @@ function makeTerraces(root, coast, paper) {
   return shore
 }
 
-function makeSea(root, shore, clock, phase, beacon) {
+function makeSea(root, shore, clock, phase, beacon, contact) {
   const g = new THREE.PlaneGeometry(14.98, 10.98, 112, 84).rotateX(-Math.PI / 2)
   const points = g.attributes.position,
     distances = new Float32Array(points.count)
@@ -485,6 +591,14 @@ function makeSea(root, shore, clock, phase, beacon) {
     distances[i] = Math.sqrt(minSq) * (inside ? -1 : 1)
   }
   g.setAttribute('aCoast', new THREE.BufferAttribute(distances, 1))
+  // The opaque sand cutout covers these triangles at every wave height.
+  // Keep a full cell of overlap for the animated waterline.
+  const original = g.index.array, visible = []
+  for (let i = 0; i < original.length; i += 3) {
+    const a = original[i], b = original[i + 1], c = original[i + 2]
+    if (Math.max(distances[a], distances[b], distances[c]) >= -0.22) visible.push(a, b, c)
+  }
+  g.setIndex(visible)
   const color = value => ({ value: new THREE.Color(value) })
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -494,8 +608,10 @@ function makeSea(root, shore, clock, phase, beacon) {
       uTimeOfDay: phase,
       uBeacon: beacon.heading,
       uReach: beacon.reach,
-      uDeep: color('#438f97'),
-      uShallow: color('#9bd7c4'),
+      uContact: { value: contact.map },
+      uContactSpan: { value: contact.span },
+      uDeep: color('#368a97'),
+      uShallow: color('#99d4c8'),
       uFoam: color('#fff8df'),
       uNight: color('#294965'),
       uGold: color('#ffb260')
@@ -512,6 +628,8 @@ function makeSea(root, shore, clock, phase, beacon) {
       }`,
     fragmentShader: `
       uniform float uTime, uTimeOfDay, uReach;
+      uniform sampler2D uContact;
+      uniform vec2 uContactSpan;
       uniform vec4 uBeacon;
       uniform vec3 uDeep, uShallow, uFoam, uNight, uGold;
       varying float vCoast; varying vec2 vSea;
@@ -533,13 +651,16 @@ function makeSea(root, shore, clock, phase, beacon) {
       }
       void main() {
         vec2 q = abs(vSea) - vec2(6.79,4.79);
-        if (length(max(q,0.)) + min(max(q.x,q.y),0.) > .66) discard;
+        float sill=.66-length(max(q,0.))-min(max(q.x,q.y),0.);
+        if (sill < 0.) discard;
         float night = smoothstep(1.72,2.99,uTimeOfDay)*(1.-smoothstep(3.03,4.,uTimeOfDay));
         float sunset = 1.-smoothstep(.10,.94,abs(uTimeOfDay-2.));
         float t=uTime, d=max(0.,vCoast);
         float swell=sin(vSea.x*2.7+vSea.y*3.8-t*.94)+.48*sin(vSea.y*6.-vSea.x*.8+t*.69);
         float shallow=exp(-d*.98)*(.91+.045*swell);
         vec3 sea=mix(uDeep,uShallow,shallow);
+        float morning=1.-smoothstep(0.,1.,min(uTimeOfDay,4.-uTimeOfDay));
+        sea=mix(sea,sea*vec3(1.06,1.03,.91)+vec3(.026,.021,.011),morning*.72);
         sea*=.97+.035*swell;
         sea=mix(sea,uNight*(1.+shallow*.55),night*.87);
         float wave=sin(vSea.x*3.2-vSea.y*2.7+t*.8)*.029 + sin(vSea.y*5.2+t*.71)*.019;
@@ -556,11 +677,17 @@ function makeSea(root, shore, clock, phase, beacon) {
               +net*(1.-smoothstep(.08,.24,wet))*.38;
         }
         float ripple=sin(vSea.y*26.+vSea.x*1.1+2.2*sin(vSea.x*3.8+.5*t)-1.27*t);
-        float streak=smoothstep(.82,.986,ripple)*smoothstep(.10,.90,sin(vSea.x*5.6-vSea.y*1.4+t*.43));
+        float aa = min(.30, fwidth(ripple));
+        float streak=smoothstep(.82-aa,.987+aa,ripple)*smoothstep(.10,.90,sin(vSea.x*5.6-vSea.y*1.4+t*.43));
         float reflectedX=vSea.x+2.4+.46*vSea.y;
         float sunpath=exp(-.23*reflectedX*reflectedX);
         sea=mix(sea,uGold,(.30+.56*streak)*sunpath*sunset);
         sea+=uShallow*streak*(.07+.07*shallow)*(1.-night);
+        float paneX=vSea.x+3.15+.24*vSea.y;
+        float pane=exp(-.37*paneX*paneX);
+        sea+=vec3(.24,.34,.33)*pane*streak*(.24+.28*morning)*(1.-night);
+        float contact=texture2D(uContact,vSea/uContactSpan+.5).r;
+        sea*=mix(.62,1.,contact)*mix(.79,1.,smoothstep(.012,.14,sill));
         sea=mix(sea,mix(uFoam,vec3(.23,.36,.40),night),clamp(foam,0.,1.)*(.88-.36*night));
         vec2 ray=vSea-uBeacon.xy;
         float along=dot(ray,uBeacon.zw), across=dot(ray,vec2(-uBeacon.w,uBeacon.z));
@@ -591,16 +718,17 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
   const nightLights = new THREE.Group()
   nightLights.name = '沿线灯笼与路灯'
   root.add(nightLights)
-  const lamps = []
+  const clusters = new Map()
   bulbs.forEach((b, i) => {
     const p = vec(b.at).applyMatrix4(b.parent.matrixWorld).applyMatrix4(toRoot)
     color.set(b.color)
     const seed = (i * 0.6180339) % 1
     if (!b.firefly) {
-      const light = new THREE.PointLight(color, 0, Math.max(0.9, b.radius * 4.8), 2)
-      light.position.copy(p)
-      nightLights.add(light)
-      lamps.push({ light, seed, peak: b.radius * 1.35 })
+      let site = b.parent
+      while (site !== root && !Number.isInteger(site.userData.tileIndex)) site = site.parent
+      const area = site === root ? (p.x < 0 ? '树间西灯' : '树间东灯') : site.name
+      if (!clusters.has(area)) clusters.set(area, [])
+      clusters.get(area).push({ p, color: color.clone(), radius: b.radius, seed })
     }
     for (const [u, v] of [
       [0, 0],
@@ -616,8 +744,22 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
     const n = i * 4
     indices.push(n, n + 1, n + 2, n, n + 2, n + 3)
   })
-  // Switch the group as a whole so individual lamps fading in do not compile
-  // a new shader for each light count. These short-range lights cast no shadows.
+  // Keep every wick, halo and foxfire. Nearby lanterns share one short-range
+  // pool of indirect light; place it at a real lamp nearest the group's centre.
+  const lamps = []
+  for (const [area, members] of clusters) {
+    const center = new THREE.Vector3(), tone = new THREE.Color(0)
+    for (const lamp of members) { center.add(lamp.p); tone.add(lamp.color) }
+    center.multiplyScalar(1 / members.length)
+    tone.multiplyScalar(1 / members.length)
+    const wick = members.reduce((a, b) => b.p.distanceToSquared(center) < a.p.distanceToSquared(center) ? b : a)
+    const light = new THREE.PointLight(tone, 0, Math.min(2.65, 1.05 + wick.radius * 3.6), 2)
+    light.name = area + ' · 反照'
+    light.position.copy(wick.p)
+    nightLights.add(light)
+    lamps.push({ light, seed: wick.seed, peak: wick.radius * (1.65 + 0.19 * Math.min(5, members.length)) })
+  }
+  // A constant light count during the fade avoids per-lamp shader variants.
   let lastDusk = -1
   motions.push((time, night) => {
     if (night === lastDusk) return
@@ -763,7 +905,7 @@ function makeTrails(kit, root, coast, sites) {
   return trailPoints
 }
 
-function makeGrove(kit, root, coast, sites, tiles, trailPoints) {
+function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materials) {
   const random = seededRandom(24763)
   function clear(x, z, pad) {
     for (const t of tiles) if ((x - t.x) ** 2 + (z - t.z) ** 2 < (0.72 + pad) ** 2) return false
@@ -801,18 +943,20 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints) {
   const trunk = [],
     cedar = [],
     crown = []
-  const green = ['#527f58', '#65946a', '#739c65', '#80a562', '#84a957', '#96ae68']
+  const green = ['#477869', '#5b8a72', '#779b73', '#88a976', '#9ab475', '#b0bc83']
   for (const tree of trees) {
     const { x, y, z, h } = tree,
       yaw = random() * TAU
+    contact.press(x, z, h * 0.39, h * 0.35, yaw, 0.31)
+    contact.press(x, z, h * 0.14, h * 0.13, yaw, 0.63)
     trunk.push([x, y, z, 0.066 * h, 0.51 * h, 0.066 * h, yaw, '#876448'])
     if (tree.pine) {
       for (let j = 0; j < 3; j++) {
         const w = h * (0.28 - j * 0.055)
         cedar.push([
-          x,
+          x + Math.sin(yaw) * j * 0.021 * h,
           y + h * (0.2 + j * 0.23),
-          z,
+          z + Math.cos(yaw) * j * 0.021 * h,
           w,
           h * (0.47 - 0.04 * j),
           w,
@@ -839,8 +983,10 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints) {
       }
     }
   }
-  const bark = new THREE.MeshStandardMaterial({ roughness: 0.94 })
-  const leaves = new THREE.MeshStandardMaterial({ roughness: 0.91, vertexColors: true })
+  const bark = materials.get('wood', { roughness: 0.92, bumpScale: 0.003 })
+  const leaves = kit.finishes.paint.clone()
+  leaves.roughness = 0.93
+  leaves.bumpScale = 0.002
   leaves.onBeforeCompile = shader => {
     shader.uniforms.uWind = kit.clock
     shader.vertexShader = 'uniform float uWind;\n' + shader.vertexShader
@@ -870,17 +1016,25 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints) {
   for (const geo of [cedarGeo, crownGeo]) {
     const p = geo.attributes.position,
       colors = []
+    const smoothNormals = geo.attributes.normal.clone()
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
         y = p.getY(i),
         z = p.getZ(i),
         a = Math.atan2(z, x)
       const carving = 0.055 * Math.sin(3 * a + 0.41) + 0.038 * Math.cos(5 * a + y * 3)
-      p.setXYZ(i, x * (1 + carving) + 0.045 * y * y, y + 0.034 * carving * Math.sin(3 * a), z * (1 + carving))
+      const lip = geo === cedarGeo ? 0.027 * Math.cos(4 * a + 0.45) * Math.max(0, 1 - 3 * y) : 0
+      p.setXYZ(i, x * (1 + carving) + 0.065 * y * y, y + lip + 0.034 * carving * Math.sin(3 * a), z * (1 + carving))
       const f = 0.82 + 0.14 * y + 0.052 * Math.cos(4 * x + z * 2) + carving * 0.37
       colors.push(f, f + 0.014, f - 0.022)
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geo.computeVertexNormals()
+    const n = new THREE.Vector3(), old = new THREE.Vector3()
+    for (let i = 0; i < p.count; i++) {
+      n.fromBufferAttribute(geo.attributes.normal, i).lerp(old.fromBufferAttribute(smoothNormals, i), 0.42).normalize()
+      geo.attributes.normal.setXYZ(i, n.x, n.y, n.z)
+    }
   }
   const dummy = new THREE.Object3D(),
     color = new THREE.Color()
@@ -964,21 +1118,26 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints) {
 /**
  * Adds a removable, scene-owned diorama to an existing Three r176 scene.
  * tilePositions are the 24 ordered tile centers; addLabel places upright text
- * in its parent's local space. Time is absolute seconds, phase is 0..3 (wrap 4).
+ * in its parent's local space. Pass the scene's material pack as the fifth
+ * argument. Time is absolute seconds, phase is 0..3 (wrap 4).
  */
-export function buildIsland(scene, tilePositions, tileTypes, addLabel) {
+export function buildIsland(scene, tilePositions, tileTypes, addLabel, sharedMaterials) {
   const root = new THREE.Group()
   root.name = '纸盒环岛手账 · 景箱'
   scene.add(root)
   const clock = { value: 0 },
     phase = { value: 0 },
     dusk = { value: 0 }
-  const kit = createWorkshop(root, addLabel, clock, dusk)
+  const materials = sharedMaterials ?? createWorkshopMaterials()
+  // Legacy hosts traverse scene resources before removing the root.
+  if (!sharedMaterials) root.addEventListener('removed', () => materials.dispose())
+  const contact = createGroundOcclusion()
+  const kit = createWorkshop(root, addLabel, clock, dusk, materials, contact)
   const sites = siteFrames(tilePositions, tileTypes),
     coast = makeCoast(sites)
   makeCase(kit, root, addLabel)
-  const shore = makeTerraces(root, coast, kit.finishes.paint.map)
-  makeSea(root, shore, clock, phase, kit.beacon)
+  const shore = makeTerraces(root, coast, kit.finishes.paint, contact)
+  makeSea(root, shore, clock, phase, kit.beacon, contact)
   for (const site of sites) {
     const y = site.index === 2 ? WATER_Y : coast.height(site.x, site.z)
     const model = kit.batch(kit.group(root, site.name, [site.x, y, site.z], site.yaw))
@@ -987,7 +1146,7 @@ export function buildIsland(scene, tilePositions, tileTypes, addLabel) {
     site.build(kit, model, site.name)
   }
   const trails = makeTrails(kit, root, coast, sites)
-  makeGrove(kit, root, coast, sites, tilePositions, trails)
+  makeGrove(kit, root, coast, sites, tilePositions, trails, contact, materials)
   kit.finish()
   function update(elapsedSeconds, dayPhase) {
     const t = Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0
@@ -996,6 +1155,7 @@ export function buildIsland(scene, tilePositions, tileTypes, addLabel) {
     phase.value = p
     dusk.value = smooth(1.55, 2.86, p) * (1 - smooth(3.04, 4, p))
     kit.finishes.lens.emissiveIntensity = 0.1 + 1.65 * dusk.value
+    kit.finishes.lantern.emissiveIntensity = 0.045 + 0.96 * dusk.value
     for (const animate of kit.motions) animate(t, dusk.value)
   }
   update(0, 0)

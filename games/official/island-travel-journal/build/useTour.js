@@ -1,6 +1,8 @@
 import { ref, shallowRef, onMounted, onBeforeUnmount, computed } from 'vue';
 import { MiniTourScene } from './MiniTourScene.js';
 import { PaperMap } from './paperMap.js';
+import { createTravelAudio } from './travelAudio.js';
+import { createPostcardMount } from './postcardMount.js';
 import board from 'virtual:island-board';
 
 function requestId() {
@@ -13,23 +15,53 @@ export function useTour() {
   const pending=ref(false),error=ref(''),rolling=ref(false),walking=ref(false),charge=ref(0),selectedPhoto=ref(null);
   const photo=computed(()=>trip.value?.photos.find(p=>p.id===selectedPhoto.value)||null);
   const sdk=window.LinSheGameSDK;
+  const audio=createTravelAudio(),soundMuted=ref(audio.muted),inspecting=ref(false),graphicsReady=ref(false);
+  const prints=shallowRef({}),requestedPrints=new Set();
+  let mount=createPostcardMount();
+  const canInspect=computed(()=>graphicsReady.value && !rolling.value && !walking.value);
   let scene,live=true,unsubscribe,pressed,holdFrame,poll,filmTimer,filmKey='',pulling=false,again=false,uploading;
-  let lastIntent=null,sessionKey=null;
+  let lastIntent=null,sessionKey=null,filmShown=null;
   const post=(path,body)=>sdk.ext.request(path,{method:'POST',body});
+  function toggleSound(){audio.setMuted(!soundMuted.value);soundMuted.value=audio.muted;}
+  function toggleInspection(){
+    if(!canInspect.value)return;
+    inspecting.value=!inspecting.value;
+    scene.setInspection(inspecting.value?(trip.value?.position??2):null);
+  }
+  function previewCompanion(person){
+    if(!trip.value&&person)scene?.setCompanion(person.name,person.avatar||person.standing);
+  }
   function setError(e){if(live)error.value=e?.message||'车票暂时没有回应，请重试。';}
   function showFilm(p) {
-    clearTimeout(filmTimer);scene?.showFilm(p);
-    if(p?.url)filmTimer=setTimeout(()=>{if(live && !selectedPhoto.value)scene?.showFilm(null);},4200);
+    clearTimeout(filmTimer);filmShown=p;
+    scene?.showFilm(p?.url && prints.value[p.url]?{...p,url:prints.value[p.url]}:p);
+    if(p?.url)filmTimer=setTimeout(()=>{if(live && !selectedPhoto.value)showFilm(null);},4200);
+  }
+  function preparePrints(state) {
+    for(const p of state.photos){
+      if(p.canShow===false || !p.url || !p.url.includes('/postcard-') || requestedPrints.has(p.url))continue;
+      requestedPrints.add(p.url);
+      void mount.mount(p.url,p,state,true).then(url=>{
+        if(!live || url===p.url)return;
+        prints.value={...prints.value,[p.url]:url};
+        if(filmShown?.url===p.url)scene?.showFilm({...filmShown,url});
+      });
+    }
+  }
+  function presentLatestFilm(state) {
+    if(rolling.value || walking.value || selectedPhoto.value)return;
+    const latest=state.photos.at(-1);
+    const key=latest&&[state.sessionId,latest.id,latest.status,latest.url].join('/');
+    if(key!==filmKey){filmKey=key;showFilm(latest||null);}
   }
   function adopt(state) {
     if(!live || !state || state.sessionId!==sessionKey || (trip.value?.sessionId===sessionKey && trip.value.revision>state.revision))return;
     const old=trip.value;
     trip.value=state;view.value='trip';scene?.setCompanion(state.companion,state.avatar||state.standing);
+    if(!old || old.sessionId!==state.sessionId){inspecting.value=false;scene?.setInspection(null,true);}
     scene?.setPeriod(state.slot,!old);
     if(!rolling.value && !walking.value)scene?.setPawn(state.position);
-    const latest=state.photos.at(-1);
-    const key=latest&&[state.sessionId,latest.id,latest.status,latest.url].join('/');
-    if(key!==filmKey){filmKey=key;showFilm(latest||null);}
+    preparePrints(state);presentLatestFilm(state);
     scheduleSync();
     void captureMissing();
   }
@@ -40,7 +72,8 @@ export function useTour() {
         const state=trip.value;
         const p=state?.photos.find(entry=>!entry.fallback && entry.status!=='ready');
         if(!live || !p || state.phase==='bound')break;
-        const shot=scene.captureAt(p);
+        const shot=await mount.mount(scene.captureAt(p),p,state);
+        if(!live || sessionKey!==state.sessionId)break;
         const result=await post('/postcard',{sessionId:state.sessionId,id:p.id,image:shot});
         if(sessionKey!==state.sessionId || !live)break;
         adopt(result);
@@ -89,7 +122,8 @@ export function useTour() {
     const result=await post(path,{...body,operationId:id,sessionId:state.sessionId,turn:state.turn});
     lastIntent=null;adopt(result);return result;
   }
-  const buy=id=>action(()=>change('/buy',{id})), use=id=>action(()=>change('/use',{id}));
+  const buy=id=>action(async()=>{const result=await change('/buy',{id});audio.play('coin');return result;});
+  const use=id=>action(async()=>{const result=await change('/use',{id});audio.play(id==='film'?'shutter':'press');return result;});
   const choose=id=>action(()=>change('/choice',{id})), next=()=>action(()=>change('/next'));
   function roll(options={}) {
     if(trip.value?.phase!=='ready'||rolling.value||walking.value)return;
@@ -98,6 +132,8 @@ export function useTour() {
       if(item && !state.bag[item])throw Error('行囊里没有这件道具');
       if(item==='weighted' && (!Number.isInteger(target)||target<1||target>6))throw Error('请先选定木骰的点数');
       rolling.value=true;
+      inspecting.value=false;
+      showFilm(null);
       try{
         // The host commits the landed faces, spends any ticket and starts narration
         // before the same rigid-body trajectory plays here.
@@ -106,12 +142,20 @@ export function useTour() {
         if(!live)return;
         rolling.value=false;walking.value=true;
         await scene.walk(state.position,arrived.current.steps);
-      }finally{rolling.value=false;walking.value=false;if(live && trip.value)scene.setPawn(trip.value.position);}
+        if(arrived.stamps.length>state.stamps.length)audio.play('stamp');
+        else if(arrived.photos.length>state.photos.length)audio.play('shutter');
+      }finally{
+        if(live){
+          rolling.value=false;walking.value=false;
+          if(trip.value){scene.setPawn(trip.value.position);presentLatestFilm(trip.value);}
+        }
+      }
     });
   }
   function press(event,options={}) {
     if(pressed||pending.value||trip.value?.phase!=='ready'||(event.button!=null && event.button!==0))return;
     pressed={start:performance.now(), options, id:event.pointerId};
+    audio.play('press');
     event.currentTarget?.setPointerCapture?.(event.pointerId);
     const tick=()=>{if(!pressed)return;charge.value=Math.min(1,(performance.now()-pressed.start)/700);holdFrame=requestAnimationFrame(tick);};
     tick();
@@ -124,12 +168,15 @@ export function useTour() {
   }
   const bind=()=>action(async()=>{
     await captureMissing();
-    const state=await post('/bind',{sessionId:sessionKey});adopt(state);
+    const state=await post('/bind',{sessionId:sessionKey});adopt(state);audio.play('bind');
   });
   async function restart() {
     if(pending.value)return;
     selectedPhoto.value=null;sessionKey=null;trip.value=null;lastIntent=null;filmKey='';
-    clearTimeout(poll);showFilm(null);scene?.setPawn(0);scene?.setCompanion('旅','');scene?.setPeriod('清晨');view.value='lobby';
+    clearTimeout(poll);showFilm(null);
+    mount.dispose();mount=createPostcardMount();requestedPrints.clear();prints.value={};
+    scene?.setPawn(0);scene?.setCompanion('旅','');scene?.setPeriod('清晨');view.value='lobby';
+    inspecting.value=false;scene?.setInspection(null);
     await reload();
   }
   function showPhoto(p){selectedPhoto.value=p.id;showFilm(p);}
@@ -143,20 +190,26 @@ export function useTour() {
   }
   function resetGraphics(){
     scene?.dispose();scene=new PaperMap(stage.value,lobby.value?.tiles||board);
+    inspecting.value=false;
     if(trip.value){scene.setPawn(trip.value.position);scene.setPeriod(trip.value.slot);}
   }
   function cleanup(){
     if(!live)return;live=false;clearTimeout(poll);clearTimeout(filmTimer);cancelPress();unsubscribe?.();
     stage.value?.removeEventListener('island-context-lost',resetGraphics);
+    document.removeEventListener('pointerdown',audio.unlock,true);document.removeEventListener('keydown',audio.unlock,true);
+    document.removeEventListener('click',audio.uiClick,true);audio.dispose();mount.dispose();
     window.removeEventListener('pagehide',cleanup);scene?.dispose();
   }
   onMounted(async()=>{
-    try{scene=new MiniTourScene(stage.value,board);}
+    try{scene=new MiniTourScene(stage.value,board,audio.play);}
     catch(e){console.warn('[环岛景箱]',e.message);scene=new PaperMap(stage.value,board);}
     stage.value.addEventListener('island-context-lost',resetGraphics);window.addEventListener('pagehide',cleanup);
+    document.addEventListener('pointerdown',audio.unlock,true);document.addEventListener('keydown',audio.unlock,true);
+    document.addEventListener('click',audio.uiClick,true);graphicsReady.value=true;
     await reload();
   });
   onBeforeUnmount(cleanup);
   return {stage,lobby,trip,pending,error,rolling,walking,charge,photo,view,start,resume,roll,buy,use,choose,next,bind,restart,
-    exit:()=>sdk?.ui.exit(),reload,showPhoto,closePhoto,press,release,cancelPress};
+    exit:()=>sdk?.ui.exit(),reload,showPhoto,closePhoto,press,release,cancelPress,
+    inspecting,canInspect,toggleInspection,soundMuted,toggleSound,previewCompanion,prints};
 }

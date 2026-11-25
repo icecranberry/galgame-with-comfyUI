@@ -14,7 +14,16 @@ export class PaperMap {
   paint(c,index,slot,close=false) {
     const g=c.getContext('2d'),w=c.width,h=c.height,scale=Math.min(w/16,h/11);
     const point=(p)=>[w/2+p.x*scale,h/2+p.z*scale];
-    g.fillStyle=['#e5efe7','#d2e7df','#f7d4a5','#394d61'][slot]||'#e5efe7';g.fillRect(0,0,w,h);
+    g.fillStyle=['#eff0de','#e8e8d1','#f3dbc0','#40545b'][slot]||'#eff0de';g.fillRect(0,0,w,h);
+    g.save();
+    if(this.inspection!=null && !close){
+      const [x,y]=point(this.positions[this.inspection]);
+      g.translate(w*.5,h*.5);g.scale(1.45,1.45);g.translate(-w*.25-x*.5,-h*.25-y*.5);
+    }
+    g.strokeStyle=slot===3?'#bcb79425':'#73968a2c';g.lineWidth=.7;g.beginPath();
+    const gap=Math.max(16,scale*.63);
+    for(let x=gap*.35;x<w;x+=gap){g.moveTo(x,0);g.lineTo(x,h);}
+    for(let y=gap*.35;y<h;y+=gap){g.moveTo(0,y);g.lineTo(w,y);}g.stroke();
     g.save();g.translate(w/2,h/2);g.scale(scale,scale);
     g.fillStyle='#75b5b5';g.strokeStyle='#98714d';g.lineWidth=.18;
     g.beginPath();
@@ -44,6 +53,7 @@ export class PaperMap {
     }
     const [x,y]=point(this.positions[index]);
     g.lineWidth=.065*scale;g.strokeStyle='#D94E3B';g.beginPath();g.arc(x,y,.39*scale,0,Math.PI*2);g.stroke();
+    g.restore();
     if(close){g.textAlign='left';g.fillStyle='#fbf6ec';g.fillRect(w*.06,h*.80,w*.73,h*.15);g.fillStyle='#2c6e73';g.font=`bold ${h*.06}px serif`;g.fillText(this.tiles[index].name,w*.10,h*.875);}
   }
   draw() {
@@ -52,6 +62,7 @@ export class PaperMap {
     this.paint(this.canvas,this.index,this.slot);
   }
   setPawn(i){this.index=i;this.draw();}
+  setInspection(i){this.inspection=i;this.draw();}
   setPeriod(slot){this.slot=Math.max(0,periods.indexOf(slot));this.draw();}
   setCompanion(){} showFilm(){} async playDice(){}
   async walk(from,steps){this.setPawn((from+steps)%24);}

@@ -3,14 +3,14 @@ import * as THREE from 'three'
 const TAU = Math.PI * 2
 const C = {
   cream: '#fbf6ec',
-  teal: '#2c6e73',
-  red: '#d94e3b',
+  teal: '#367d80',
+  red: '#c74d39',
   amber: '#f2994a',
   charcoal: '#2b2623',
-  timber: '#936945',
-  light: '#c29567',
-  dark: '#694b37',
-  rope: '#d7be91',
+  timber: '#a37b56',
+  light: '#d8b488',
+  dark: '#6e523f',
+  rope: '#ddcca5',
   iron: '#37494b',
   gold: '#e1b573',
   slate: '#586a68',
@@ -30,7 +30,8 @@ function extrude(shape, depth, bevel = 0.008) {
 }
 
 function ring(kit, parent, finish, color, at, radius, tube, vertical = false) {
-  const g = new THREE.TorusGeometry(radius, tube, 6, 28)
+  const segments = radius < 0.08 ? 14 : radius < 0.18 ? 20 : 28
+  const g = new THREE.TorusGeometry(radius, tube, tube < 0.016 ? 5 : 6, segments)
   if (!vertical) g.rotateX(-Math.PI / 2)
   kit.part(parent, finish, color, g, at)
 }
@@ -42,7 +43,16 @@ function revolved(kit, parent, finish, color, profile, at = [0, 0, 0], sides = 2
 
 function paperLantern(kit, parent, x, y, z, radius, tint = '#ffe2a0') {
   const at = [x, y, z]
-  kit.oval(parent, 'lens', tint, at, [radius, radius * 1.14, radius])
+  const shade = kit.shape('folded-lantern', () => {
+    const profile = []
+    for (let i = 0; i <= 12; i++) {
+      const h = (i - 6) / 6
+      const width = (0.5 + 0.5 * Math.sqrt(1 - h * h)) * (i % 2 ? 1 : 0.935)
+      profile.push(new THREE.Vector2(width, h * 1.12))
+    }
+    return new THREE.LatheGeometry(profile, 14)
+  })
+  kit.part(parent, 'lantern', tint, shade, at, null, [radius, radius, radius])
   for (const h of [-1, 1])
     kit.cylinder(
       parent,
@@ -54,8 +64,6 @@ function paperLantern(kit, parent, x, y, z, radius, tint = '#ffe2a0') {
       radius * 0.21,
       12
     )
-  for (const h of [-0.49, 0.49])
-    ring(kit, parent, 'wood', '#ba8d60', [x, y + h * radius, z], radius * 0.91, radius * 0.033)
   kit.lamp(parent, at, radius * 3.4, tint)
 }
 
@@ -117,7 +125,8 @@ function foldingChair(kit, parent, x, z, yaw, tint) {
 }
 
 function buildPier(kit, parent, name) {
-  const planks = ['#bd9c78', '#c9ab86', '#b59777', '#d1b799', '#bda183']
+  const planks = ['#c5ac88', '#d5ba94', '#bfaa8c', '#deccb0', '#c6b89e']
+  kit.contact(parent, 0, 0.34, 1.01, 0.63, 0.40, true)
   for (const x of [-0.53, 0.53]) kit.box(parent, 'wood', C.dark, [x, 0.232, 0.015], [0.117, 0.145, 1.73], 0.018)
   for (let row = 0; row < 13; row++) {
     const z = -0.79 + row * 0.133,
@@ -166,6 +175,7 @@ function buildPier(kit, parent, name) {
             [0.85, 0.76]
           ]
     posts.forEach(([x, z], i) => {
+      kit.contact(parent, x, z, 0.15, 0.14, 0.67)
       kit.cylinder(parent, 'wood', i % 2 ? C.timber : C.dark, [x, 0.27, z], 0.05, 0.066, 0.72, 10)
       kit.cylinder(parent, 'wood', C.light, [x, 0.639, z], 0.059, 0.061, 0.032, 10)
       ring(kit, parent, 'cloth', C.rope, [x, 0.554, z], 0.054, 0.014)
@@ -185,6 +195,15 @@ function buildPier(kit, parent, name) {
       }
     })
   }
+  kit.box(parent, 'wood', '#876b50', [0, 0.239, 0.791], [1.80, 0.109, 0.11], 0.012)
+  for (const x of [-0.53, 0.53]) {
+    kit.box(parent, 'wood', '#d7bd96', [x, 0.244, 0.851], [0.092, 0.061, 0.018], 0.006)
+  }
+  const cleat = kit.group(parent, '双角系缆栓', [0.72, 0.353, 0.60], -0.18)
+  kit.box(cleat, 'brass', C.gold, [0, 0.011, 0], [0.18, 0.022, 0.071], 0.008)
+  kit.rod(cleat, 'brass', C.gold, [-0.044, 0.014, 0], [-0.055, 0.065, 0], 0.021, 0.018)
+  kit.rod(cleat, 'brass', C.gold, [0.044, 0.014, 0], [0.055, 0.065, 0], 0.021, 0.018)
+  kit.rod(cleat, 'brass', C.gold, [-0.112, 0.072, 0], [0.112, 0.072, 0], 0.021)
   const shade = kit.group(parent, '朱红条纹海伞', [-0.34, 0.352, 0.34], 0.22)
   parasol(kit, shade)
   foldingChair(kit, parent, -0.49, 0.62, 0.32, '#d6ac71')
@@ -293,11 +312,12 @@ function steam(kit, parent) {
 }
 
 function buildBath(kit, parent, name) {
+  kit.contact(parent, 0, 0, 1.02, 0.77, 0.60)
   const lip = springOutline(1.08)
   lip.holes.push(springOutline(0.945))
   const basin = extrude(lip, 0.19, 0.022).rotateX(-Math.PI / 2)
   kit.part(parent, 'stone', '#64716a', basin, [0, -0.045, 0])
-  kit.part(parent, 'paint', '#348d87', new THREE.ShapeGeometry(springOutline(1)).rotateX(-Math.PI / 2), [0, 0.09, 0])
+  kit.part(parent, 'glaze', '#377f7e', new THREE.ShapeGeometry(springOutline(1)).rotateX(-Math.PI / 2), [0, 0.09, 0])
   const water = new THREE.ShapeGeometry(springOutline(0.979), 20).rotateX(-Math.PI / 2)
   kit.part(parent, 'spring', '#71cbb8', water, [0, 0.179, 0])
   const basalt = ['#697674', '#84928b', '#78867d', '#596965', '#91a094']
@@ -375,7 +395,7 @@ function buildBath(kit, parent, name) {
     kit.cylinder(rocker, 'wood', '#858852', [x, 0, 0], 0.061, 0.061, 0.02, 12, [0, 0, Math.PI / 2])
   kit.rod(parent, 'wood', '#98a16b', [0.91, 0.02, sz], [0.91, 0.71, sz], 0.041)
   kit.rod(parent, 'wood', '#b6b178', [0.91, 0.68, sz], [0.78, 0.66, sz], 0.035)
-  kit.rod(parent, 'glass', '#adede2', [0.78, 0.64, sz], [0.78, 0.4, sz], 0.013, 0.009)
+  kit.rod(parent, 'spring', '#b9eadd', [0.78, 0.64, sz], [0.78, 0.4, sz], 0.013, 0.009)
   kit.motions.push(t => {
     const u = (t % 5.4) / 5.4
     const fill = THREE.MathUtils.smoothstep(u, 0, 0.76),
@@ -400,6 +420,11 @@ function buildBath(kit, parent, name) {
   }
   kit.box(parent, 'wood', C.light, [-0.62, 0.091, 0.54], [0.34, 0.13, 0.2], 0.02)
   kit.box(parent, 'cloth', C.cream, [-0.62, 0.172, 0.55], [0.24, 0.037, 0.16], 0.018)
+  kit.box(parent, 'cloth', '#6e9f9d', [-0.68, 0.191, 0.55], [0.017, 0.003, 0.153], 0)
+  // Low wooden bathing bucket, its brass hoop just below the rolled rim.
+  revolved(kit, parent, 'wood', C.light, [[0.071,0],[0.09,0.106],[0.081,0.11],[0.072,0.034]],
+    [-0.36, 0.018, 0.67], 14)
+  ring(kit, parent, 'brass', C.gold, [-0.36, 0.094, 0.67], 0.085, 0.006)
   signpost(kit, parent, name, 0.34, -0.018, 0.58, 0.84)
   steam(kit, parent)
 }
@@ -500,6 +525,7 @@ function stoneLantern(kit, parent, x, z) {
 }
 
 function buildShrine(kit, parent, name) {
+  kit.contact(parent, 0, 0.10, 1.10, 0.83, 0.57, true)
   for (let i = 0; i < 5; i++) {
     kit.box(
       parent,
@@ -513,12 +539,15 @@ function buildShrine(kit, parent, name) {
   kit.box(parent, 'stone', '#91a089', [0, 0.098, -0.24], [1.81, 0.22, 0.57], 0.06)
   for (const s of [-1, 1]) {
     kit.cylinder(parent, 'stone', '#829183', [s * 0.657, 0.166, -0.16], 0.155, 0.175, 0.215, 10)
-    kit.rod(parent, 'paint', C.red, [s * 0.669, 0.18, -0.16], [s * 0.58, 1.44, -0.16], 0.109, 0.09, 18)
+    kit.rod(parent, 'wood', C.red, [s * 0.669, 0.18, -0.16], [s * 0.58, 1.44, -0.16], 0.109, 0.09, 18)
     kit.rod(parent, 'metal', C.charcoal, [s * 0.668, 0.19, -0.16], [s * 0.651, 0.412, -0.16], 0.115, 0.109, 16)
     kit.cylinder(parent, 'paint', '#ae4230', [s * 0.59, 1.37, -0.16], 0.128, 0.113, 0.083, 14)
   }
-  kit.box(parent, 'paint', C.red, [0, 1.066, -0.16], [1.77, 0.112, 0.158], 0.015)
-  for (const s of [-1, 1]) kit.box(parent, 'wood', C.dark, [s * 0.73, 1.138, -0.16], [0.1, 0.039, 0.19], 0.008)
+  kit.box(parent, 'wood', C.red, [0, 1.066, -0.16], [1.77, 0.112, 0.158], 0.015)
+  for (const s of [-1, 1]) {
+    kit.box(parent, 'wood', '#956448', [s * 0.73, 1.138, -0.16], [0.12, 0.042, 0.19], 0.008, [0,0,s * 0.06])
+    kit.box(parent, 'wood', '#e0a276', [s * 0.619, 1.075, -0.060], [0.061, 0.04, 0.023], 0.006)
+  }
   kit.box(parent, 'paint', C.red, [0, 1.25, -0.16], [0.145, 0.31, 0.13], 0.014)
   kit.box(parent, 'brass', C.gold, [0, 1.225, -0.075], [0.175, 0.231, 0.028], 0.012)
   kit.box(parent, 'paint', C.teal, [0, 1.224, -0.052], [0.13, 0.18, 0.02], 0.004)
@@ -571,7 +600,7 @@ function buildShrine(kit, parent, name) {
     shape.closePath()
     kit.part(
       parent,
-      'cloth',
+      'paper',
       C.cream,
       extrude(shape, 0.009, 0.002),
       [x, 0.927 + Math.abs(x) * 0.075, -0.048],
@@ -616,10 +645,18 @@ function pitchedRoof(kit, parent, at, w, d, rise, tint, ribs = true) {
 function canvasAwning(kit, parent, at, w, tint) {
   const awning = kit.group(parent, '条纹帆布棚', at)
   const colors = [tint, '#f6e5bd']
+  const hem = x => -0.074 - 0.022 * (1 - (2 * x / w) ** 2)
   for (let i = 0; i < 7; i++) {
     const x = w * ((i + 0.5) / 7 - 0.5),
       color = colors[i % 2]
-    kit.box(awning, 'cloth', color, [x, -0.046, 0.165], [w / 7 + 0.002, 0.029, 0.354], 0.004, [0.27, 0, 0])
+    const sheet = new THREE.PlaneGeometry(w / 7, 1, 2, 4)
+    const { position, uv } = sheet.attributes
+    for (let j = 0; j < position.count; j++) {
+      const px = x + position.getX(j), t = 1 - uv.getY(j)
+      position.setXYZ(j, px, hem(px) * t + 0.017 * Math.sin(Math.PI * t), t * 0.288)
+    }
+    sheet.computeVertexNormals()
+    kit.part(awning, 'cloth', color, sheet)
     const shape = new THREE.Shape()
     const half = w / 14
     shape.moveTo(-half, 0)
@@ -627,9 +664,9 @@ function canvasAwning(kit, parent, at, w, tint) {
     shape.lineTo(half, -0.038)
     shape.quadraticCurveTo(0, -0.109, -half, -0.038)
     shape.closePath()
-    kit.part(awning, 'cloth', color, extrude(shape, 0.012, 0.002), [x, -0.087, 0.326])
+    kit.part(awning, 'cloth', color, extrude(shape, 0.012, 0.002), [x, hem(x), 0.283])
   }
-  for (const x of [-w * 0.46, w * 0.46]) kit.rod(awning, 'brass', C.gold, [x, -0.23, 0], [x, -0.1, 0.3], 0.013)
+  for (const x of [-w * 0.46, w * 0.46]) kit.rod(awning, 'brass', C.gold, [x, -0.23, 0], [x, hem(x), 0.28], 0.013)
 }
 
 function shop(kit, parent, at, w, h, accent, roofTone) {
@@ -651,13 +688,14 @@ function shop(kit, parent, at, w, h, accent, roofTone) {
   for (const x of [-0.35, -0.24]) kit.box(s, 'wood', C.dark, [w * x, 0.43, d * 0.5 + 0.048], [0.018, 0.195, 0.013], 0)
   kit.box(s, 'brass', C.gold, [-w * 0.203, 0.29, d * 0.5 + 0.041], [0.016, 0.054, 0.022], 0.005)
   kit.box(s, 'wood', C.dark, [w * 0.137, 0.392, d * 0.5 + 0.024], [w * 0.49, 0.328, 0.064], 0.012)
-  kit.box(s, 'lens', '#d9c890', [w * 0.137, 0.393, d * 0.5 + 0.065], [w * 0.425, 0.266, 0.016], 0.007)
+  kit.box(s, 'lens', '#9a916d', [w * 0.137, 0.393, d * 0.5 + 0.062], [w * 0.425, 0.266, 0.011], 0.006)
+  kit.box(s, 'glass', '#e0eee5', [w * 0.137, 0.393, d * 0.5 + 0.073], [w * 0.419, 0.258, 0.009], 0)
   kit.box(s, 'wood', C.timber, [w * 0.137, 0.39, d * 0.5 + 0.082], [w * 0.44, 0.02, 0.017], 0)
   kit.box(s, 'wood', C.timber, [w * 0.137, 0.39, d * 0.5 + 0.082], [0.022, 0.27, 0.017], 0)
   kit.box(s, 'wood', C.light, [w * 0.147, 0.255, 0.396], [w * 0.54, 0.044, 0.145], 0.012)
   for (let j = 0; j < 4; j++) {
     const x = w * (0.01 + j * 0.092)
-    kit.cylinder(s, 'paint', [C.red, '#eac083', C.teal, C.cream][j], [x, 0.299, 0.423], 0.024, 0.03, 0.058, 9)
+    kit.cylinder(s, 'glaze', [C.red, '#eac083', C.teal, C.cream][j], [x, 0.299, 0.423], 0.024, 0.03, 0.058, 9)
   }
   kit.lamp(s, [w * 0.137, 0.399, 0.402], 0.2, '#ffd595')
   pitchedRoof(kit, s, [0, h + 0.1, 0], w + 0.15, d + 0.2, 0.2, roofTone)
@@ -668,6 +706,7 @@ function shop(kit, parent, at, w, h, accent, roofTone) {
 }
 
 function buildShops(kit, parent, name) {
+  kit.contact(parent, 0, 0.035, 1.31, 0.93, 0.64, true)
   kit.box(parent, 'stone', '#adb09a', [0, -0.015, 0.07], [2.26, 0.125, 1.48], 0.075)
   for (let i = 0; i < 9; i++)
     kit.box(
@@ -683,11 +722,20 @@ function buildShops(kit, parent, name) {
   kit.plaque(left, name, [0, 0.868, 0.353], 0.923, 0.176, 0.114)
   kit.plaque(right, '风铃铺', [0, 0.779, 0.393], 0.66, 0.145, 0.105, 0, '#ead7ac', '#634b3a')
   // A glass wind chime and its long paper tanzaku move below the shop eave.
-  const chime = kit.batch(kit.group(right, '玻璃风铃', [0.314, 0.647, 0.664]))
+  kit.rod(right, 'metal', C.iron, [0.439,0.728,0.292], [0.511,0.831,0.692], 0.010)
+  kit.rod(right, 'brass', C.gold, [0.439,0.832,0.292], [0.511,0.831,0.692], 0.013)
+  const chime = kit.batch(kit.group(right, '玻璃风铃', [0.511, 0.829, 0.692]))
   kit.rod(chime, 'metal', C.dark, [0, 0, 0], [0, -0.055, 0], 0.006)
-  kit.oval(chime, 'glass', '#93d8cd', [0, -0.099, 0], [0.061, 0.064, 0.06])
-  ring(kit, chime, 'brass', C.gold, [0, -0.126, 0], 0.046, 0.006)
-  kit.box(chime, 'cloth', '#9ac9bb', [0, -0.206, 0], [0.047, 0.115, 0.009], 0.002, [0.06, 0, -0.16])
+  // Outside lip, inside lip and dome share the same blown shell. The clapper
+  // remains opaque behind the glass, including Three's transmission prepass.
+  revolved(kit, chime, 'glass', '#c1ebe2',
+    [[0.062,0],[0.065,0.006],[0.061,0.038],[0.047,0.065],[0.024,0.082],[0.009,0.084],
+      [0.008,0.077],[0.022,0.074],[0.045,0.057],[0.055,0.034],[0.057,0.006],[0.062,0]],
+    [0, -0.135, 0], 18)
+  kit.rod(chime, 'metal', C.iron, [0,-0.06,0], [0,-0.152,0], 0.005)
+  kit.oval(chime, 'brass', C.gold, [0,-0.13,0], [0.015,0.018,0.015])
+  ring(kit, chime, 'brass', C.gold, [0, -0.131, 0], 0.062, 0.004)
+  kit.box(chime, 'paper', '#9bc6bc', [0, -0.206, 0], [0.047, 0.115, 0.009], 0.002, [0.06, 0, -0.16])
   kit.motions.push(t => {
     chime.rotation.z = 0.16 * Math.sin(1.76 * t) + 0.069 * Math.sin(3.14 * t)
   })
@@ -782,6 +830,7 @@ function lighthouseBeam(kit, parent, y) {
 }
 
 function buildBeacon(kit, parent, name) {
+  kit.contact(parent, 0, -0.04, 0.83, 0.71, 0.66)
   const pedestal = new THREE.IcosahedronGeometry(1, 0)
   for (let j = 0; j < 9; j++) {
     const a = (TAU * j) / 9
@@ -849,8 +898,12 @@ function buildBeacon(kit, parent, name) {
       z = Math.sin(a) * 0.326
     kit.rod(tower, 'metal', C.iron, [x, 1.56, z], [x, 1.751, z], 0.012)
   }
-  const glass = new THREE.CylinderGeometry(0.182, 0.19, 0.292, 10, 1, true)
-  kit.part(tower, 'glass', '#b5e5d8', glass, [0, 1.76, 0])
+  // Eight glazed panels sit inside the eight structural posts; the return at
+  // the sill and the head gives the lens room a thin, closed glass section.
+  revolved(kit, tower, 'glass', '#d8ebe2',
+    [[0.187,1.612],[0.184,1.906],[0.175,1.906],[0.179,1.612],[0.187,1.612]], undefined, 8)
+  ring(kit, tower, 'brass', C.gold, [0, 1.615, 0], 0.188, 0.010)
+  ring(kit, tower, 'brass', '#cbab79', [0, 1.911, 0], 0.186, 0.008)
   for (let i = 0; i < 8; i++) {
     const a = (TAU * i) / 8,
       x = 0.19 * Math.cos(a),
@@ -876,6 +929,7 @@ function buildBeacon(kit, parent, name) {
 }
 
 function buildMarket(kit, parent, name) {
+  kit.contact(parent, 0, 0, 1.31, 0.89, 0.63, true)
   kit.box(parent, 'stone', '#a9a18b', [0, -0.028, 0], [2.25, 0.135, 1.39], 0.07)
   const stall = kit.group(parent, '章鱼烧屋台', [0, 0.061, -0.1])
   kit.box(stall, 'wood', C.dark, [0, 0.077, 0], [1.62, 0.15, 0.82], 0.023)
@@ -896,7 +950,7 @@ function buildMarket(kit, parent, name) {
   kit.box(stall, 'wood', C.dark, [0, 0.67, -0.291], [1.35, 0.055, 0.16], 0.011)
   for (let i = 0; i < 5; i++) {
     const x = -0.49 + i * 0.23
-    kit.cylinder(stall, 'paint', [C.cream, C.teal, C.red][i % 3], [x, 0.737, -0.265], 0.04, 0.049, 0.09, 9)
+    kit.cylinder(stall, 'glaze', [C.cream, C.teal, C.red][i % 3], [x, 0.737, -0.265], 0.04, 0.049, 0.09, 9)
   }
   pitchedRoof(kit, stall, [0, 1.135, -0.075], 1.95, 0.9, 0.18, '#c99a61', false)
   kit.box(stall, 'wood', C.dark, [0, 1.115, 0.394], [1.8, 0.077, 0.065], 0.015)
@@ -922,16 +976,9 @@ function buildMarket(kit, parent, name) {
   kit.rod(stall, 'brass', C.gold, [-0.08, 0.645, 0.56], [-0.24, 0.731, 0.43], 0.009)
   kit.rod(stall, 'brass', C.gold, [-0.025, 0.645, 0.51], [-0.184, 0.744, 0.395], 0.009)
   for (let i = 0; i < 4; i++)
-    kit.cylinder(
-      stall,
-      'paint',
-      i % 2 ? C.cream : '#7ba8a2',
-      [-0.53, 0.629 + 0.022 * i, 0.46],
-      0.107,
-      0.082,
-      0.039,
-      16
-    )
+    revolved(kit, stall, 'glaze', i % 2 ? C.cream : '#7ba8a2',
+      [[0.052,0],[0.059,0.006],[0.098,0.021],[0.108,0.039],[0.101,0.041],[0.084,0.027],[0.041,0.018],[0,0.018]],
+      [-0.53, 0.608 + 0.022 * i, 0.46], 14)
   for (const x of [-0.47, 0.45]) {
     kit.cylinder(parent, 'wood', C.timber, [x, 0.16, 0.574], 0.035, 0.054, 0.3, 8)
     kit.cylinder(parent, 'paint', '#ad5742', [x, 0.32, 0.574], 0.13, 0.126, 0.051, 14)
