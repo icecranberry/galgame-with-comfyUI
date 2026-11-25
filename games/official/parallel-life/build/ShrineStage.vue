@@ -1,6 +1,7 @@
 <script setup>
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ReLifeShrineScene } from './ReLifeShrineScene.js'
+import FortuneSlips from './FortuneSlips.vue'
 import { STATS } from './engine.js'
 const props = defineProps({
   phase: String,
@@ -8,6 +9,7 @@ const props = defineProps({
   selected: Array,
   allocation: Object,
   dealt: Boolean,
+  locked: Boolean,
   speed: Number,
   frameKey: String,
   filmSrc: String,
@@ -16,29 +18,25 @@ const props = defineProps({
 const emit = defineEmits(['pick', 'shake', 'weight', 'preview', 'landed'])
 const host = ref(null),
   unavailable = ref(false)
-let scene
-let shakeStart
-let slipPress
-let lastTouchPick
-function startSlipPress(event) {
-  if (event.pointerType === 'touch' && event.isPrimary) {
-    slipPress = { id: event.pointerId, x: event.clientX, y: event.clientY }
+const landed = ref(false),
+  slips = ref(null),
+  rackTalents = shallowRef(null),
+  slots = ref([null, null, null])
+let scene, shakeStart
+function revealSlips(ordered) {
+  rackTalents.value = ordered || rackTalents.value || props.offered
+  landed.value = true
+  emit('landed')
+  syncSelection()
+}
+function syncSelection() {
+  const ids = props.selected
+  const next = slots.value.map((id) => (ids.includes(id) ? id : null))
+  if (ids.length === 3) {
+    for (const id of ids) if (!next.includes(id)) next[next.indexOf(null)] = id
   }
-}
-function endSlipPress(event, id) {
-  if (slipPress?.id !== event.pointerId) return
-  const distance = Math.hypot(event.clientX - slipPress.x, event.clientY - slipPress.y)
-  slipPress = null
-  if (distance > 12) return
-  lastTouchPick = { id, time: performance.now() }
-  emit('pick', id)
-}
-function clickSlip(event, id) {
-  // Touch release remains responsive immediately after a drag. Ignore only its compatibility click.
-  const afterTouch = lastTouchPick?.id === id && performance.now() - lastTouchPick.time < 650
-  if (event.detail && afterTouch && (event.pointerType !== 'mouse' || event.sourceCapabilities?.firesTouchEvents))
-    return
-  emit('pick', id)
+  slots.value = next
+  scene?.select(ids, next)
 }
 function startPrintedShake(event) {
   if (!event.isPrimary || event.button !== 0) return
@@ -61,30 +59,29 @@ function showPrintedTable() {
   unavailable.value = true
   scene?.dispose()
   scene = null
-  if (props.dealt) emit('landed')
+  if (props.dealt) revealSlips()
 }
 function syncDeal(instant = false) {
   if (!props.dealt) return
   if (!scene) {
-    emit('landed')
+    revealSlips()
     return
   }
   scene.deal(props.offered, instant)
-  scene.select(props.selected)
+  syncSelection()
 }
 onMounted(() => {
   try {
     scene = new ReLifeShrineScene(host.value, {
       audio: props.audio,
       onUnavailable: showPrintedTable,
-      onPick: (k) => emit('pick', k),
+      onPick: (id, input) => slips.value?.activate(id, input),
+      onInspect: (id) => slips.value?.inspect(id),
+      onSlipLayout: (id, box) => slips.value?.project(id, box),
       onShake: () => emit('shake'),
       onWeight: (k) => emit('weight', k),
       onPreview: () => emit('preview'),
-      onLanded: () => {
-        emit('landed')
-        scene?.select(props.selected)
-      }
+      onLanded: revealSlips
     })
     scene.setPhase(props.phase)
     syncDeal(true)
@@ -103,11 +100,7 @@ watch(
   () => props.phase,
   (p) => scene?.setPhase(p)
 )
-watch(
-  () => props.selected,
-  (ids) => scene?.select(ids),
-  { deep: true }
-)
+watch(() => props.selected, syncSelection, { deep: true })
 watch(
   () => props.allocation,
   (a) => scene?.setWeights(a),
@@ -121,7 +114,10 @@ watch(
   () => [props.frameKey, props.filmSrc],
   ([key, src]) => scene?.film(key, src)
 )
-onBeforeUnmount(() => scene?.dispose())
+onBeforeUnmount(() => {
+  scene?.dispose()
+  scene = null
+})
 </script>
 <template>
   <div
@@ -131,6 +127,7 @@ onBeforeUnmount(() => scene?.dispose())
     :data-phase="phase"
     :data-dealt="dealt"
     role="group"
+    @pointerdown.self="unavailable && slips?.inspect(null)"
     :aria-label="phase === 'draw' ? '御神签筒与定命木签' : phase === 'weights' ? '四象配重盘' : '胶片卷轴台'"
   >
     <div v-if="unavailable && phase === 'weights'" class="flat-trays">
@@ -144,19 +141,18 @@ onBeforeUnmount(() => scene?.dispose())
         ><small>{{ STATS[k] }}</small>
       </button>
     </div>
-    <div v-else-if="unavailable && phase === 'draw' && dealt" class="flat-sticks">
-      <button
-        v-for="t in offered"
-        :key="t.id"
-        :aria-pressed="selected.includes(t.id)"
-        @pointerdown="startSlipPress"
-        @pointerup="endSlipPress($event, t.id)"
-        @pointercancel="slipPress = null"
-        @click="clickSlip($event, t.id)"
-      >
-        {{ t.name }}
-      </button>
-    </div>
+    <FortuneSlips
+      v-else-if="phase === 'draw' && landed"
+      :key="unavailable ? 'printed-slips' : 'projected-slips'"
+      ref="slips"
+      :talents="rackTalents"
+      :selected="selected"
+      :slots="slots"
+      :printed="unavailable"
+      :locked="locked"
+      @pick="(id) => emit('pick', id)"
+      @highlight="(id) => scene?.highlightSlip(id)"
+    />
     <button
       v-else-if="unavailable && phase === 'draw'"
       class="flat-shaker"

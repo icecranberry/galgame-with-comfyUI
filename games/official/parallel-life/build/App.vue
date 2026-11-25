@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { toPng } from 'html-to-image'
-import { STATS, RARITIES, STAGES, RANKS, routeLabel, stepYear } from './engine.js'
+import { STATS, STAGES, RANKS, routeLabel, stepYear } from './engine.js'
 import { createShrineAudio } from './shrineAudio.js'
 import ShrineStage from './ShrineStage.vue'
 import Chronicle from './Chronicle.vue'
@@ -523,14 +523,32 @@ onBeforeUnmount(() => {
         :class="{ 'watch-table': screen === 'watch' }"
       >
         <section class="stage-column">
-          <div class="stage-caption">
+          <template v-if="screen === 'draw'">
+            <header class="draw-heading">
+              <img :src="charmArt" alt="" />
+              <div>
+                <small>桧木签室 · {{ run.characterName }} 同席</small>
+                <h2>{{ dealt ? '十签择三' : '摇动御神签筒' }}</h2>
+              </div>
+            </header>
+            <button
+              class="draw-reforge"
+              :disabled="!!busy || (dealt && !landed)"
+              @click="reforge"
+              :title="run.forged ? '重铸邻舍专属签' : '当前使用离线专属签，重铸可重新生成'"
+            >
+              <ArchiveIcon name="flower" />{{ busy || '重铸专属签' }}
+            </button>
+          </template>
+          <div v-else class="stage-caption">
             <span>{{ screen === 'watch' ? '胶片放映台' : '桧木签室' }}</span
             ><span>{{ run.characterName }} 同席</span>
           </div>
           <ShrineStage
-            :key="tableKey"
+            :key="'shrine-' + tableKey"
             :phase="phase"
             :dealt="dealt"
+            :locked="!!busy || collectionOpen"
             :offered="run.offered"
             :selected="selected"
             :allocation="allocation"
@@ -551,76 +569,42 @@ onBeforeUnmount(() => {
               <p :key="run.stage" class="reaction-line">“{{ last?.watchPartyReaction }}”</p>
             </div>
           </div>
-          <div v-else class="stage-foot">
-            <span class="stamp-dot"></span
-            >{{
-              screen === 'weights'
-                ? '点秤盘放砝码，也可用加减键微调。'
-                : dealt
-                  ? landed
-                    ? '点选木签，或从签目中挑出三枚。'
-                    : '木签正在落盘……'
-                  : '轻点或晃动签筒，也可按下摇签。'
-            }}
+          <div v-else-if="screen === 'weights'" class="stage-foot">
+            <span class="stamp-dot"></span>点秤盘放砝码，也可用加减键微调。
           </div>
-        </section>
-        <Transition name="page" mode="out-in"
-          ><section :key="screen" class="paper-pane">
-            <template v-if="screen === 'draw'"
-              ><div class="heading-line">
-                <h2>
-                  <span v-if="!dealt" class="step-prefix">第一步 · </span
-                  >{{ dealt ? '挑三根命运签' : '摇动御神签筒' }}
-                </h2>
-              </div>
-              <p class="lead">
-                {{
-                  dealt
-                    ? '十签落案，选中的三枚会嵌入案前签座。'
-                    : '晃动签筒，摇出十根命运签，再挑三根带入平行世界。'
-                }}
-              </p>
-              <template v-if="!dealt"
-                ><div class="blank-ticket" aria-hidden="true">
-                  <img :src="charmArt" alt="" /><span>御神签</span>
-                </div>
-                <button class="primary" :disabled="!!busy" @click="shake">用力摇签！</button></template
-              >
+          <footer v-else class="draw-footer">
+            <p class="draw-guidance">
+              <template v-if="!dealt">轻点或晃动签筒，摇出十根命运签。</template>
+              <template v-else-if="!landed">竹签落案中…</template>
+              <template v-else-if="selected.length === 3">三签入槽，可点回换签。</template>
               <template v-else
-                ><div class="talents">
-                  <button
-                    v-for="t in run.offered"
-                    :key="t.id"
-                    :class="['talent', t.rarity]"
-                    :disabled="!landed || !!busy"
-                    :aria-pressed="selected.includes(t.id)"
-                    @click="chooseTalent(t.id)"
-                  >
-                    <span class="rarity-pic" aria-hidden="true"></span
-                    ><span
-                      ><small>{{ t.exclusive ? '★ 邻舍专属签 · ' : '' }}{{ RARITIES[t.rarity] }}</small
-                      ><strong>{{ t.name }}</strong
-                      ><span>{{ t.effect }}</span
-                      ><em v-if="selected.includes(t.id)">{{ t.description }}</em></span
-                    ><i>{{ selected.includes(t.id) ? '✓' : '＋' }}</i>
-                  </button>
-                </div>
+                ><span class="mouse-guidance">悬停读签，点签拔起。</span
+                ><span class="touch-guidance">轻点读签，再点拔起。</span>三根齐时入槽。</template
+              >
+            </p>
+            <div class="draw-actions">
+              <button v-if="!dealt" class="draw-advance" :disabled="!!busy" @click="shake">
+                摇签 <ArchiveIcon name="forward" />
+              </button>
+              <template v-else-if="landed"
+                ><span class="draw-count" role="status" :aria-label="'已拔' + selected.length + '根，共三根'"
+                  ><i v-for="n in 3" :key="n" :class="{ filled: n <= selected.length }" aria-hidden="true"></i
+                  ><b>{{ selected.length }}</b> / 3</span
+                >
                 <button
-                  class="primary talents-next"
-                  :disabled="selected.length !== 3 || !!busy"
+                  v-if="selected.length === 3"
+                  class="draw-advance"
+                  :disabled="!!busy"
                   @click="switchScreen('weights')"
                 >
-                  已选定 ({{ selected.length }}/3) · 进入属性配重
-                </button></template
-              >
-              <div class="forge-row">
-                <small v-if="!run.forged">本次使用离线专属签</small
-                ><button class="link" :disabled="!!busy || (dealt && !landed)" @click="reforge">
-                  {{ busy || '重铸专属天赋' }}
-                </button>
-              </div>
-            </template>
-            <template v-else-if="screen === 'weights'"
+                  进入配重 <ArchiveIcon name="forward" /></button
+              ></template>
+            </div>
+          </footer>
+        </section>
+        <Transition name="page" mode="out-in"
+          ><section v-if="screen !== 'draw'" :key="screen" class="paper-pane">
+            <template v-if="screen === 'weights'"
               ><div class="heading-line">
                 <h2><span class="step-prefix">第二步 · </span>分配 20 枚初始命运砝码</h2>
               </div>

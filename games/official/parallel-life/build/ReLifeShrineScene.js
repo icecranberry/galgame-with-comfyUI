@@ -42,10 +42,13 @@ const foilShader = {
     'varying vec2 p; uniform float time; void main(){float k=pow(.5+.5*cos(7.*p.x-4.*p.y-time*1.7),8.);gl_FragColor=vec4(mix(vec3(.79,.48,.09),vec3(1.,.95,.58),k),1.);}'
 }
 export class ReLifeShrineScene {
-  constructor(container, { audio, onPick, onShake, onWeight, onPreview, onLanded, onUnavailable }) {
+  constructor(
+    container,
+    { audio, onPick, onInspect, onSlipLayout, onShake, onWeight, onPreview, onLanded, onUnavailable }
+  ) {
     this.host = container
     this.audio = audio
-    this.callbacks = { onPick, onShake, onWeight, onPreview, onLanded }
+    this.callbacks = { onPick, onInspect, onSlipLayout, onShake, onWeight, onPreview, onLanded }
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('webgl2', {
       antialias: true,
@@ -109,7 +112,10 @@ export class ReLifeShrineScene {
       this.makeTrays()
       this.makeReels()
       this.ray = new T.Raycaster()
+      // A glint is a speck of foil, not the one-world-unit pick radius used by Three.js points.
+      this.ray.params.Points.threshold = 0
       this.pointer = new T.Vector2()
+      this.screenPoint = new T.Vector3()
       this.hoverRing = new T.Mesh(
         new T.RingGeometry(0.89, 1, 64),
         new T.MeshBasicMaterial({ color: 0xe9ba6a, transparent: true, opacity: 0, depthWrite: false })
@@ -118,11 +124,17 @@ export class ReLifeShrineScene {
       this.hoverRing.renderOrder = 3
       this.scene.add(this.hoverRing)
       this.down = (e) => {
+        if (!e.isPrimary || e.button !== 0) return
         this.drag = [e.clientX, e.clientY]
         this.shook = false
       }
       this.move = (e) => {
-        if (!this.drag && e.pointerType !== 'touch') this.hover(this.targetAt(e))
+        if (!e.isPrimary) return
+        if (!this.drag && e.pointerType !== 'touch') {
+          const target = this.targetAt(e)
+          this.hover(target)
+          this.callbacks.onInspect(target?.userData.action === 'stick' ? target.userData.id : null)
+        }
         if (
           this.drag &&
           !this.shook &&
@@ -135,19 +147,23 @@ export class ReLifeShrineScene {
         }
       }
       this.up = (e) => {
+        if (!e.isPrimary) return
         if (this.drag && !this.shook && Math.hypot(e.clientX - this.drag[0], e.clientY - this.drag[1]) < 12)
           this.pick(e)
         this.drag = null
       }
-      this.cancel = () => {
-        this.hover(null)
+      this.cancel = (e) => {
+        if (e.pointerType !== 'touch') {
+          this.hover(null)
+          this.callbacks.onInspect(null)
+        }
         this.drag = null
       }
-      container.addEventListener('pointerdown', this.down)
-      container.addEventListener('pointermove', this.move)
-      container.addEventListener('pointerup', this.up)
-      container.addEventListener('pointercancel', this.cancel)
-      container.addEventListener('pointerleave', this.cancel)
+      canvas.addEventListener('pointerdown', this.down)
+      canvas.addEventListener('pointermove', this.move)
+      canvas.addEventListener('pointerup', this.up)
+      canvas.addEventListener('pointercancel', this.cancel)
+      canvas.addEventListener('pointerleave', this.cancel)
       this.observer = new ResizeObserver(() => this.size())
       this.observer.observe(container)
       this.size()
@@ -329,6 +345,8 @@ export class ReLifeShrineScene {
     const w = this.host.clientWidth,
       h = this.host.clientHeight
     if (!w || !h) return
+    this.viewWidth = w
+    this.viewHeight = h
     const ratio =
       this.renderScale * Math.min(window.devicePixelRatio || 1, w < 540 ? 1.65 : 1.8, 1550 / Math.max(w, h))
     this.camera.aspect = w / h
@@ -407,7 +425,9 @@ export class ReLifeShrineScene {
         if (!this.landed && this.elapsed - this.dealStarted < 3) this.audio.play('wood')
       })
       this.world.addBody(body)
-      this.sticks.push({ g, body, t, looseLabel, slotLabel })
+      const seal = this.mesh(g, new T.CircleGeometry(0.105, 24), this.finishes.lacquer, 0, -0.87, 0.057)
+      seal.visible = false
+      this.sticks.push({ g, body, t, looseLabel, slotLabel, seal, layout: {} })
     })
     this.dealStarted = this.elapsed
     if (instant || this.reduced) this.land(true)
@@ -418,32 +438,92 @@ export class ReLifeShrineScene {
     this.sticks.sort((a, b) => a.body.position.x - b.body.position.x)
     this.sticks.forEach((s, i) => {
       this.world.removeBody(s.body)
-      s.home = new T.Vector3(-1.48 + (i % 5) * 1.12, 0.17, i < 5 ? -1.58 : 1.02)
+      s.home = new T.Vector3(-1.65 + (i % 5) * 1.22, 0.12, i < 5 ? -1.62 : 0.98)
       s.angle = ((i % 3) - 1) * 0.07
-      this.place(s, s.home, s.angle, instant)
+      this.poseSlip(s, 'rest', -1, instant)
     })
-    this.callbacks.onLanded()
+    this.callbacks.onLanded(this.sticks.map((stick) => stick.t))
   }
-  place(s, p, angle, instant) {
-    this.shadowUntil = this.elapsed + 0.55
-    this.tween(s.g.position, {
-      x: p.x,
-      y: p.y,
-      z: p.z,
-      duration: instant ? 0 : 0.38,
-      ease: 'power2.out',
-      overwrite: true
+  poseSlip(s, pose, slot, instant, delay = 0) {
+    if (s.pose === pose && s.slot === slot) return
+    const fromSlot = s.pose === 'seated',
+      seated = pose === 'seated',
+      lifted = pose === 'raised'
+    s.motion?.kill()
+    s.motion = null
+    s.pose = pose
+    s.slot = slot
+    s.seal.visible = lifted
+    const end = seated ? new T.Vector3(this.slots[slot], 0.22, 3.05) : s.home.clone()
+    if (lifted) end.y += 0.38
+    const facing = rot(-X + (lifted ? 0.24 : 0), 0, seated ? X : s.angle)
+    const start = s.g.position.clone(),
+      rotation = s.g.quaternion.clone()
+    const arc = seated || fromSlot ? 0.92 : lifted ? 0.13 : 0
+    const update = (progress) => {
+      s.g.position.lerpVectors(start, end, progress)
+      s.g.position.y += arc * Math.sin(Math.PI * progress)
+      s.g.quaternion.slerpQuaternions(rotation, facing, progress)
+      const horizontal = progress < 0.46 ? fromSlot : seated
+      s.slotLabel.visible = horizontal
+      s.looseLabel.visible = !horizontal
+    }
+    if (instant) {
+      update(1)
+      return
+    }
+    const travel = { progress: 0 },
+      duration = seated || fromSlot ? 0.54 : 0.32
+    this.shadowUntil = this.elapsed + duration + delay
+    s.motion = this.tween(travel, {
+      progress: 1,
+      duration,
+      delay,
+      ease: 'power2.inOut',
+      onUpdate: () => update(travel.progress),
+      onComplete: () => {
+        s.motion = null
+        if (seated && this.phase === 'draw') this.audio.play('wood')
+      }
     })
-    const e = new T.Euler().setFromQuaternion(rot(-X, 0, angle))
-    this.tween(s.g.rotation, { x: e.x, y: e.y, z: e.z, duration: instant ? 0 : 0.38, overwrite: true })
   }
-  select(ids) {
+  select(ids, slots) {
     if (!this.landed) return
     for (const s of this.sticks) {
-      const i = ids.indexOf(s.t.id)
-      s.looseLabel.visible = i < 0
-      s.slotLabel.visible = i >= 0
-      this.place(s, i < 0 ? s.home : new T.Vector3(this.slots[i], 0.2, 3.05), i < 0 ? s.angle : X, this.reduced)
+      const slot = slots.indexOf(s.t.id)
+      const pose = slot >= 0 ? 'seated' : ids.includes(s.t.id) ? 'raised' : 'rest'
+      this.poseSlip(s, pose, slot, this.reduced, slot >= 0 ? slot * 0.065 : 0)
+    }
+  }
+  highlightSlip(id) {
+    this.hover(this.sticks.find((s) => s.t.id === id)?.g || null)
+  }
+  projectSlips() {
+    this.camera.updateMatrixWorld()
+    const v = this.screenPoint,
+      w = this.viewWidth,
+      h = this.viewHeight
+    const project = (matrix, x, y) => v.set(x, y, 0.055).applyMatrix4(matrix).project(this.camera)
+    for (const s of this.sticks) {
+      s.g.updateWorldMatrix(true, false)
+      const matrix = s.g.matrixWorld
+      project(matrix, 0, 1.09)
+      const tipX = v.x,
+        tipY = v.y
+      project(matrix, 0, -1.09)
+      const dx = ((tipX - v.x) * w) / 2,
+        dy = ((v.y - tipY) * h) / 2
+      const box = s.layout
+      box.x = ((1 + (tipX + v.x) / 2) * w) / 2
+      box.y = ((1 - (tipY + v.y) / 2) * h) / 2
+      box.length = Math.hypot(dx, dy)
+      box.turn = Math.atan2(dy, dx) + X
+      project(matrix, 0.174, 0)
+      const edgeX = v.x,
+        edgeY = v.y
+      project(matrix, -0.174, 0)
+      box.width = Math.hypot(((edgeX - v.x) * w) / 2, ((edgeY - v.y) * h) / 2)
+      this.callbacks.onSlipLayout(s.t.id, box)
     }
   }
   setWeights(allocation) {
@@ -512,8 +592,8 @@ export class ReLifeShrineScene {
     this.ray.setFromCamera(this.pointer, this.camera)
     for (const hit of this.ray.intersectObjects(this.objects, true)) {
       let o = hit.object
-      while (o && !o.userData.action) o = o.parent
-      if (!o) continue
+      while (o && o.visible && !o.userData.action) o = o.parent
+      if (!o?.visible) continue
       const a = o.userData.action
       if (
         (a === 'shake' && this.phase === 'draw' && !this.dealt) ||
@@ -523,7 +603,27 @@ export class ReLifeShrineScene {
       )
         return o
     }
-    return null
+    if (this.phase !== 'draw' || !this.landed) return null
+    // A finger can land just outside a slender bamboo edge. Use its projected axes, including in a slot.
+    const x = e.clientX - rect.left,
+      y = e.clientY - rect.top,
+      touch = e.pointerType === 'touch'
+    let nearest = null,
+      best = Infinity
+    for (const s of this.sticks) {
+      const b = s.layout,
+        dx = x - b.x,
+        dy = y - b.y
+      const cos = Math.cos(b.turn),
+        sin = Math.sin(b.turn)
+      const across = Math.abs(dx * cos + dy * sin),
+        along = Math.abs(dx * sin - dy * cos)
+      if (across <= Math.max(b.width / 2 + 3, touch ? 21 : 8) && along <= b.length / 2 + 5 && across < best) {
+        nearest = s.g
+        best = across
+      }
+    }
+    return nearest
   }
   hover(o) {
     if (this.hovered === o) return
@@ -535,6 +635,7 @@ export class ReLifeShrineScene {
       const a = o.userData.action,
         r = a === 'tray' ? 1.2 : a === 'shake' ? 0.92 : a === 'photo' ? 0.96 : 0.29
       this.hoverRing.position.y = a === 'tray' ? o.position.y + 0.06 : a === 'stick' ? o.position.y - 0.018 : 0.031
+      this.hoverRing.rotation.z = 0
       this.hoverRing.scale.set(r, r * (a === 'stick' ? 3.75 : 0.92), 1)
     }
     this.tween(this.hoverRing.material, {
@@ -545,11 +646,13 @@ export class ReLifeShrineScene {
   }
   pick(e) {
     const o = this.targetAt(e)
-    if (!o) return
-    this.hover(null)
+    if (!o) {
+      this.callbacks.onInspect(null)
+      return
+    }
     const a = o.userData.action
     if (a === 'shake') this.callbacks.onShake()
-    if (a === 'stick') this.callbacks.onPick(o.userData.id)
+    if (a === 'stick') this.callbacks.onPick(o.userData.id, e.pointerType)
     if (a === 'tray') this.callbacks.onWeight(o.userData.key)
     if (a === 'photo') this.callbacks.onPreview()
   }
@@ -628,11 +731,17 @@ export class ReLifeShrineScene {
       wide = f.drawWide
     const x = f.x + draw * -2.72 * (1 - wide),
       y = draw * (1.3 - 0.93 * wide) + f.weights * 0.55 + f.film * 1.37
-    const fitW = draw * (2.63 + wide * 2.62) + f.weights * 3.78 + f.film * 2.6
-    const fitH = draw * (1.73 + wide * 1.46) + f.weights * 3.17 + f.film * 2.07
-    const distance =
-      Math.max(fitH, fitW / this.camera.aspect) / Math.tan(T.MathUtils.degToRad(this.camera.fov * 0.5))
-    const target = new T.Vector3(x, y, draw * (-0.4 + wide * 0.55) + f.weights * 0.24 + f.film * 0.12)
+    const fitW = draw * (2.63 + wide * 1.8) + f.weights * 3.78 + f.film * 2.6
+    const fitH = draw * (1.73 + wide * 1.86) + f.weights * 3.17 + f.film * 2.07
+    // Widen the vertical lens in portrait so the ten slips fit without putting the camera deep in the room fog.
+    const lens = Math.tan(T.MathUtils.degToRad(18)) * (1 + draw * Math.max(0, 1 / this.camera.aspect - 1))
+    const fov = T.MathUtils.radToDeg(2 * Math.atan(lens))
+    if (Math.abs(this.camera.fov - fov) > 0.001) {
+      this.camera.fov = fov
+      this.camera.updateProjectionMatrix()
+    }
+    const distance = Math.max(fitH, fitW / this.camera.aspect) / lens
+    const target = new T.Vector3(x, y, draw * (-0.4 + wide * 1.02) + f.weights * 0.24 + f.film * 0.12)
     const dir = new T.Vector3(
       draw * (0.22 - 0.19 * wide) + f.weights * 0.06 + f.film * 0.27,
       draw * (0.43 + 0.53 * wide) + f.weights * 0.96 + f.film * 0.47,
@@ -640,6 +749,14 @@ export class ReLifeShrineScene {
     ).normalize()
     this.camera.position.copy(target).addScaledVector(dir, distance)
     this.camera.lookAt(target)
+    if (this.phase === 'draw' && this.landed) {
+      this.projectSlips()
+      if (this.hovered?.userData.action === 'stick') {
+        const slip = this.hovered
+        this.hoverRing.position.set(slip.position.x, 0.037, slip.position.z)
+        this.hoverRing.rotation.z = slip.rotation.z
+      }
+    }
     this.optics.lightAt(f.x)
     this.desk.tick(f.x, this.reduced ? 0 : this.elapsed, this.camera)
     this.renderer.shadowMap.needsUpdate = this.elapsed < this.shadowUntil || moving
@@ -661,7 +778,7 @@ export class ReLifeShrineScene {
       ['pointercancel', this.cancel],
       ['pointerleave', this.cancel]
     ])
-      if (fn) this.host.removeEventListener(type, fn)
+      if (fn) this.renderer.domElement.removeEventListener(type, fn)
     this.host.style.cursor = ''
     this.moves?.forEach((t) => t.kill())
     if (this.world) for (const body of [...this.world.bodies]) this.world.removeBody(body)
@@ -693,7 +810,8 @@ export class ReLifeShrineScene {
     this.optics?.dispose()
     this.scene?.clear()
     this.renderer?.dispose()
-    this.renderer?.forceContextLoss()
+    const context = this.renderer?.getContext()
+    if (context && !context.isContextLost()) context.getExtension('WEBGL_lose_context')?.loseContext()
     this.renderer?.domElement.remove()
   }
 }
