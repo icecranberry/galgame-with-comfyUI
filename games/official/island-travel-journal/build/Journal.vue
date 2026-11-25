@@ -1,0 +1,566 @@
+<script setup>
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTour } from './useTour.js'
+
+const {
+  stage, lobby, trip, pending, error, rolling, walking, charge, photo, view,
+  start, resume, reload, roll, buy, use, choose, next, bind, restart,
+  showPhoto, closePhoto, press, release, cancelPress,
+} = useTour()
+
+const landmarksInOrder = [
+  { name: '潮声栈道', tile: 2, stamp: 3, seal: '潮' },
+  { name: '汤烟秘境', tile: 6, stamp: 1, seal: '汤' },
+  { name: '狐火古社', tile: 10, stamp: 0, seal: '社' },
+  { name: '叮当商店街', tile: 14, stamp: 4, seal: '街' },
+  { name: '守望白灯塔', tile: 18, stamp: 2, seal: '灯' },
+  { name: '星火夜市', tile: 22, stamp: 5, seal: '夜' },
+]
+const itemIcons = { weighted: 'die', double: 'tickets', cocoa: 'cup', film: 'photo' }
+const paths = {
+  forward: 'M4 12h16m-7-7 7 7-7 7',
+  close: 'm6 6 12 12M18 6 6 18',
+  tick: 'm4 12 5 5L20 6',
+  train: 'M6 15V6q0-3 3-3h6q3 0 3 3v9q0 2-2 2H8q-2 0-2-2Zm0-5h12m-6-7v7m-4 4h1m6 0h1M8 17l-4 5m12-5 4 5M6 20h12',
+  bag: 'M4 10q0-2 2-2h12q2 0 2 2l1 9q0 2-2 2H5q-2 0-2-2Zm4-2V6q0-4 4-4t4 4v2M4 13q8 4 16 0m-10 1v3h4v-3',
+  book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14M5 9l4 1m6 0 4-1',
+  photo: 'M4 3h16v18H4Zm3 3h10v10H7Zm0 8 3-3 2 2 2-3 3 4m-6 5h3',
+  camera: 'M3 8h4l2-3h6l2 3h4v12H3Zm13 5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  shop: 'M3 9l2-6h14l2 6m-18 0q2 5 6 0 3 5 6 0 4 5 6 0M4 12v9h16v-9M8 21v-6h6v6',
+  die: 'm3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5m-9 5v10m-1-15h2m-6 5v1m10 0v1m-2 1v1',
+  tickets: 'M2 7l16-4 2 8m-17 1-1-5m4 4 15-1 1 9-15 1-1-3q3-1 0-3Zm11 0v2m0 2v2',
+  cup: 'M4 9h13v5q0 6-6 6h-1q-6 0-6-6Zm13 1h2q3 0 2 3t-4 3M3 22h16M7 6q-2-2 0-4m4 4q-2-2 0-4m4 4q-2-2 0-4',
+}
+const Icon = ({ name }) => h('svg', {
+  class: 'ij-icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+  'stroke-width': 1.65, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  'aria-hidden': 'true', focusable: 'false',
+}, [h('path', { d: paths[name] })])
+Icon.props = ['name']
+
+const badImages = ref(new Set())
+function onImageError(event) {
+  badImages.value.add(event.currentTarget.getAttribute('src'))
+}
+const Portrait = ({ person, emotion, small }) => {
+  const { name, companion, avatar, standing, expressions } = person || {}
+  const sources = small ? [avatar, standing] : [expressions?.[emotion], standing, avatar]
+  const src = sources.find(url => url && !badImages.value.has(url))
+  const seal = (name || companion || '').match(/\p{Script=Han}/gu)?.slice(-2).join('') || '同行'
+  return h('span', { class: 'ij-portrait', 'aria-hidden': 'true' }, src
+    ? h('img', { src, alt: '', onError: onImageError, draggable: false })
+    : h('span', { class: 'ij-name-seal' }, seal))
+}
+Portrait.props = ['person', 'emotion', 'small']
+
+const spriteReady = ref(false)
+const Stamp = ({ mark }) => {
+  const index = mark?.stamp
+  if (spriteReady.value && Number.isInteger(index)) {
+    // The square sheet has three columns. Each ink impression is square, with
+    // transparent paper above and below the two rows (not a 3:2 texture).
+    const style = { backgroundPosition: (index % 3) * 50 + '% ' + (index < 3 ? '19%' : '80%') }
+    return h('span', { class: 'ij-stamp ij-stamp-art', style, 'aria-hidden': 'true' })
+  }
+  return h('span', { class: 'ij-stamp ij-stamp-ink', 'aria-hidden': 'true' }, mark?.seal || '旅')
+}
+Stamp.props = ['mark']
+
+const playing = computed(() => view.value === 'trip' && !!trip.value)
+const settled = computed(() => ['finished', 'bound'].includes(trip.value?.phase))
+const busy = computed(() => pending.value || rolling.value || walking.value)
+const characters = computed(() => lobby.value?.characters || [])
+const rosterError = ref('')
+watch([view, lobby, error], ([location, roster, issue]) => {
+  if (location !== 'lobby' || roster) rosterError.value = ''
+  else if (issue) rosterError.value = issue.message || String(issue)
+}, { immediate: true })
+const characterName = ref('')
+const selected = computed(() => characters.value.find(c => c.name === characterName.value))
+watch(characters, list => {
+  if (!list.some(c => c.name === characterName.value)) characterName.value = list[0]?.name || ''
+}, { immediate: true })
+function boardWithCompanion() {
+  const companion = selected.value
+  if (!companion || pending.value) return
+  if (companion.activeTrip) resume(companion.activeTrip)
+  else start(companion.name)
+}
+
+const marks = computed(() => landmarksInOrder.map(mark => {
+  const index = lobby.value?.tiles?.findIndex(t => t.name === mark.name) ?? -1
+  if (index < 0) return mark
+  const stamp = lobby.value.tiles[index].stampIndex
+  return { ...mark, tile: index, stamp: Number.isInteger(stamp) && stamp >= 0 && stamp < 6 ? stamp : mark.stamp }
+}))
+const stamps = computed(() => new Set(trip.value?.stamps || []))
+const stampCount = computed(() => marks.value.filter(m => stamps.value.has(m.tile)).length)
+const tile = computed(() => lobby.value?.tiles?.[trip.value?.position])
+const currentMark = computed(() => marks.value.find(m => m.tile === trip.value?.position))
+const items = computed(() => lobby.value?.items || [])
+const owned = computed(() => items.value.filter(i => countItem(i.id) > 0))
+const photos = computed(() => trip.value?.photos || [])
+const lastPhoto = computed(() => photos.value.at(-1))
+const stopNo = computed(() => String((trip.value?.position ?? 0) + 1).padStart(2, '0'))
+const atShop = computed(() => playing.value && !settled.value && trip.value.turn > 0 && tile.value?.type === 'shop')
+const filmAtLandmark = computed(() => tile.value?.type === 'landmark')
+const current = computed(() => trip.value?.current)
+const entry = computed(() => {
+  if (settled.value) return trip.value?.ending
+  if (trip.value?.phase !== 'choice' && current.value?.feedback) return current.value.feedback
+  return current.value
+})
+function countItem(id) { return trip.value?.bag?.[id] || 0 }
+
+const panel = ref(null)
+const section = computed(() => {
+  if (!playing.value) return 'lobby'
+  return panel.value || (settled.value ? 'ending' : 'travel')
+})
+const leafKey = computed(() => section.value === 'travel'
+  ? ['travel', trip.value.turn, trip.value.phase].join('-') : section.value)
+const bookScroll = ref(null)
+const journalButton = ref(null)
+let focusAfterTurn = null
+let panelOpener = null
+function turnPage(to, trigger) {
+  if (to === panel.value) return
+  if (to === 'shop' && !atShop.value) return
+  if (!panel.value) panelOpener = trigger || document.activeElement
+  focusAfterTurn = to ? 'heading' : (panelOpener || 'heading')
+  if (!to) panelOpener = null
+  panel.value = to
+}
+function beforePageLeaves(el) {
+  if (el.contains(document.activeElement) && !focusAfterTurn) focusAfterTurn = 'heading'
+  el.inert = true
+}
+function enterPage(el) {
+  if (bookScroll.value) bookScroll.value.scrollTop = 0
+  if (!focusAfterTurn) return
+  const target = focusAfterTurn?.isConnected ? focusAfterTurn : el.querySelector('[data-page-focus]')
+  target?.focus({ preventScroll: true })
+  focusAfterTurn = null
+}
+watch(atShop, available => { if (!available && panel.value === 'shop') panel.value = 'bag' })
+
+const armed = ref(null)
+const targetSteps = ref(1)
+const armedLabel = computed(() => items.value.find(i => i.id === armed.value)?.name)
+const canRoll = computed(() => section.value === 'travel' && trip.value?.phase === 'ready' && !busy.value)
+function rollOptions() {
+  if (armed.value === 'weighted' && countItem('weighted')) return { item: 'weighted', target: targetSteps.value }
+  if (armed.value === 'double' && countItem('double')) return { item: 'double' }
+  return {}
+}
+function packItem(id) {
+  if (busy.value || settled.value || !countItem(id)) return
+  if (id === 'film' && filmAtLandmark.value) return
+  if (id === 'weighted' || id === 'double') armed.value = armed.value === id ? null : id
+  else if (id === 'cocoa' || id === 'film') use(id)
+}
+function purchase(item) {
+  if (atShop.value && !busy.value && trip.value.gold >= item.price) buy(item.id)
+}
+watch([() => trip.value?.sessionId, playing], () => {
+  panel.value = null
+  panelOpener = null
+  armed.value = null
+  targetSteps.value = 1
+  previewId.value = null
+  hiddenFilmId.value = null
+})
+watch(() => trip.value?.turn, () => { armed.value = null })
+watch(() => armed.value && countItem(armed.value), count => { if (count === 0) armed.value = null })
+
+const pointer = ref(null)
+function beginThrow(event) {
+  if (!canRoll.value || pointer.value !== null || event.button !== 0 || event.isPrimary === false) return
+  pointer.value = event.pointerId
+  press(event, rollOptions())
+  if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.setPointerCapture?.(event.pointerId)
+}
+function endThrow(event) {
+  if (pointer.value !== event.pointerId) return
+  const box = event.currentTarget.getBoundingClientRect()
+  if (!canRoll.value || event.clientX < box.left || event.clientX > box.right ||
+      event.clientY < box.top || event.clientY > box.bottom) {
+    abortThrow()
+    return
+  }
+  pointer.value = null
+  release(event)
+}
+function abortThrow(event) {
+  if (pointer.value === null || (event?.pointerId != null && event.pointerId !== pointer.value)) return
+  pointer.value = null
+  cancelPress()
+}
+function accessibleThrow(event) {
+  // Native Enter, Space and assistive activation dispatch one non-pointer click.
+  if (event.detail === 0 && pointer.value === null && canRoll.value) roll(rollOptions())
+}
+watch(canRoll, available => { if (!available) abortThrow() })
+const rollText = computed(() => rolling.value ? '木骰滚动中…' : walking.value ? '正在前往下一站…' : '轻摇木骰 · 出发')
+
+const previewId = ref(null)
+const hiddenFilmId = ref(null)
+const activePhoto = computed(() => {
+  if (!playing.value) return null
+  if (photo.value) return photos.value.find(p => p.id === photo.value.id) || photo.value
+  const latest = lastPhoto.value
+  return latest?.status === 'developing' && latest.id !== hiddenFilmId.value ? latest : null
+})
+const preview = computed(() => {
+  const p = activePhoto.value
+  return p && p.id === previewId.value && p.canShow !== false && (p.url || p.status !== 'developing') ? p : null
+})
+const lightbox = ref(null)
+let photoOpener = null
+function openPhoto(p, opener) {
+  if (!p || p.canShow === false) return
+  photoOpener = opener || document.activeElement
+  previewId.value = p.url || p.status !== 'developing' ? p.id : null
+  showPhoto(p)
+}
+function dismissPhoto() {
+  hiddenFilmId.value = lastPhoto.value?.id
+  previewId.value = null
+  closePhoto()
+}
+function openDialog(el) {
+  if (!el.open) el.showModal()
+  el.querySelector('button')?.focus({ preventScroll: true })
+}
+function returnFromPhoto() {
+  const target = photoOpener?.isConnected ? photoOpener : journalButton.value
+  target?.focus({ preventScroll: true })
+  photoOpener = null
+}
+function photoSource(p) {
+  return p?.canShow !== false && p?.url && !badImages.value.has(p.url) ? p.url : ''
+}
+function photoStatus(p) {
+  if (p.canShow === false) return '暂不可预览'
+  if (p.status === 'developing') return photoSource(p) ? '明信片预览' : '显影中'
+  if (p.status === 'postcard') return '明信片'
+  return photoSource(p) ? '拍立得' : '照片未能载入'
+}
+const PhotoFace = ({ record }) => {
+  const src = photoSource(record)
+  if (src) return h('img', { class: 'ij-photo-image', src, alt: record.name, onError: onImageError, draggable: false })
+  const mark = marks.value.find(m => m.tile === record.tile)
+  const postcard = record.status === 'postcard' && record.canShow !== false
+  return h('span', { class: ['ij-film-fallback', { 'is-developing': record.status === 'developing' }] }, [
+    postcard ? h(Portrait, { person: trip.value }) : h(Stamp, { mark }),
+    h('span', { class: 'ij-film-state' }, photoStatus(record)),
+  ])
+}
+PhotoFace.props = ['record']
+
+function handleKey(event) {
+  if (event.key !== 'Escape' || event.defaultPrevented || lightbox.value?.open) return
+  if (pointer.value !== null) abortThrow()
+  else if (activePhoto.value) dismissPhoto()
+  else if (panel.value) turnPage(null)
+  else return
+  event.preventDefault()
+}
+function handleVisibility() { if (document.hidden) abortThrow() }
+let spriteProbe
+onMounted(() => {
+  spriteProbe = new Image()
+  spriteProbe.onload = () => { spriteReady.value = true }
+  spriteProbe.src = './assets/ui/stamp-icons-sheet.png'
+  window.addEventListener('keydown', handleKey)
+  window.addEventListener('blur', abortThrow)
+  document.addEventListener('visibilitychange', handleVisibility)
+})
+onBeforeUnmount(() => {
+  abortThrow()
+  if (spriteProbe) spriteProbe.onload = null
+  window.removeEventListener('keydown', handleKey)
+  window.removeEventListener('blur', abortThrow)
+  document.removeEventListener('visibilitychange', handleVisibility)
+})
+</script>
+
+<template>
+  <main class="ij-app" aria-label="纸盒环岛手账">
+    <section class="ij-case" aria-label="环岛微缩景箱">
+      <header class="ij-case-head">
+        <span v-if="playing && trip.weather" class="ij-case-weather" :title="trip.weather">{{ trip.weather }}</span>
+        <span class="ij-case-brand" aria-hidden="true"><i></i><Icon name="train" /> MINI TOUR</span>
+      </header>
+      <div class="ij-scene-well" :data-slot="playing ? trip.slot : '清晨'">
+        <div ref="stage" class="ij-stage" aria-label="实时微缩岛"></div>
+      </div>
+      <div class="ij-case-foot">
+        <Transition name="ij-exchange" mode="out-in">
+          <div v-if="activePhoto" key="film" class="ij-film-strip" role="group" aria-label="拍立得">
+            <Icon name="camera" />
+            <span class="ij-strip-caption" role="status">{{ activePhoto.status === 'developing'
+              ? '相纸正在显影中……轻轻晃动可以吹散海风' : (activePhoto.caption || activePhoto.name) }}</span>
+            <button v-if="(activePhoto.url || activePhoto.status !== 'developing') && activePhoto.canShow !== false"
+              type="button" class="ij-text-button" @click="openPhoto(activePhoto, $event.currentTarget)">查看照片</button>
+            <button type="button" class="ij-icon-button" aria-label="收起照片" @click="dismissPhoto"><Icon name="close" /></button>
+          </div>
+          <div v-else key="route" class="ij-route" role="group" aria-label="环岛线路">
+            <div class="ij-route-line" aria-hidden="true">
+              <i v-if="playing" class="ij-here" :style="{ left: (trip.position / 23 * 100) + '%' }"></i>
+            </div>
+            <ol class="ij-stations">
+              <li v-for="mark in marks" :key="mark.name" :class="{ 'is-visited': playing && stamps.has(mark.tile) }"
+                :aria-current="playing && trip.position === mark.tile ? 'location' : undefined"
+                :style="{ left: (mark.tile / 23 * 100) + '%' }">{{ mark.name }}</li>
+            </ol>
+          </div>
+        </Transition>
+      </div>
+    </section>
+
+    <section class="ij-paper" aria-label="旅行手账">
+      <Transition name="ij-exchange">
+        <header v-if="playing" class="ij-ticket" aria-label="环岛车票">
+          <div class="ij-ticket-top">
+            <strong>第 {{ trip.day }} 日 · {{ trip.slot }}</strong>
+            <span class="ij-remaining">剩余步程：<b>{{ Math.max(0, 12 - trip.turn) }}</b> 站</span>
+          </div>
+          <dl class="ij-vitals">
+            <div><dt>旅费：</dt><dd>{{ trip.gold }} <small>金币</small></dd></div>
+            <div><dt>体力：</dt><dd>{{ trip.stamina }}<small>/100</small></dd></div>
+            <div><dt>兴致：</dt><dd>{{ trip.mood }}<small>/100</small></dd></div>
+          </dl>
+        </header>
+      </Transition>
+      <p v-if="error && !rosterError" class="ij-error" role="alert">{{ error.message || error }}</p>
+      <div ref="bookScroll" class="ij-book-scroll">
+        <Transition name="ij-page" appear @before-leave="beforePageLeaves" @enter="enterPage">
+          <section :key="leafKey" class="ij-leaf" :class="'ij-leaf-' + section">
+            <template v-if="section === 'lobby'">
+              <div class="ij-cover-head">
+                <div class="ij-cover-rule" aria-hidden="true"><span></span><Icon name="train" /><span></span></div>
+                <h1 class="ij-cover-title" tabindex="-1" data-page-focus aria-label="纸盒环岛手账"><span>纸盒</span>环岛手账</h1>
+                <p class="ij-subtitle">三天两夜，把小镇的风和你的笑脸一起装进口袋</p>
+              </div>
+              <div class="ij-boarding">
+                <p id="ij-pick" class="ij-pick-prompt">挑选一位同行的邻舍，带上车票与相机，出发吧。</p>
+                <div v-if="selected" class="ij-passengers">
+                  <figure class="ij-print ij-passenger-print">
+                    <Transition name="ij-portrait-swap">
+                      <Portrait :key="selected.name" :person="selected" class="ij-print-window" />
+                    </Transition>
+                    <figcaption>{{ selected.name }}</figcaption>
+                  </figure>
+                  <fieldset class="ij-passenger-list" aria-labelledby="ij-pick" :disabled="pending">
+                    <label v-for="c in characters" :key="c.name" class="ij-passenger" :class="{ 'is-selected': c.name === characterName }">
+                      <input v-model="characterName" class="ij-radio" type="radio" name="ij-companion" :value="c.name">
+                      <Portrait :person="c" :small="true" class="ij-passenger-avatar" />
+                      <span>{{ c.name }}</span><span class="ij-radio-mark" aria-hidden="true"></span>
+                    </label>
+                  </fieldset>
+                </div>
+                <div v-else-if="rosterError" class="ij-roster-retry">
+                  <p :role="pending ? 'status' : 'alert'" :title="rosterError">{{ pending ? '正在读取同行邻舍…' : '未能读取同行邻舍。' }}</p>
+                  <button type="button" class="ij-small-action" :disabled="pending" @click="reload()">重试</button>
+                </div>
+                <p v-else class="ij-empty" role="status">{{ lobby ? '暂无可同行的邻舍。' : '正在读取同行邻舍…' }}</p>
+              </div>
+              <div class="ij-cover-actions">
+                <button type="button" class="ij-primary ij-depart" :disabled="!selected || pending" @click="boardWithCompanion">
+                  <Icon name="tickets" /><span>{{ selected?.activeTrip ? '继续同行' : '出发' }}</span><Icon name="forward" />
+                </button>
+                <button v-if="lobby?.latest && lobby.latest !== selected?.activeTrip" type="button" class="ij-link"
+                  :disabled="pending" @click="resume(lobby.latest)">继续上次旅程</button>
+              </div>
+            </template>
+
+            <template v-else-if="section === 'travel'">
+              <div class="ij-stop-head">
+                <span class="ij-station-no" :aria-label="'第 ' + stopNo + ' 格'">{{ stopNo }}</span>
+                <h1 class="ij-heading" tabindex="-1" data-page-focus>{{ tile?.name || '环岛出发' }}</h1>
+                <Stamp v-if="currentMark && stamps.has(currentMark.tile)" :mark="currentMark" class="ij-arrival-stamp" />
+              </div>
+              <p v-if="tile?.text && tile.text !== entry?.narration" class="ij-place-text">{{ tile.text }}</p>
+              <div v-if="current?.dice?.length || current?.note" class="ij-entry-note">
+                <span v-if="current?.dice?.length" class="ij-dice-result">
+                  掷出 <template v-for="(die, i) in current.dice" :key="i"><span v-if="i">+</span><b class="ij-result-die">{{ die }}</b></template> 点
+                </span>
+                <span v-if="current?.note">{{ current.note }}</span>
+              </div>
+              <div class="ij-encounter" :class="{ 'has-words': entry?.dialogue || entry?.narration }">
+                <figure class="ij-print ij-companion-print">
+                  <Portrait :person="trip" :emotion="entry?.emotion" class="ij-print-window" />
+                  <figcaption>{{ trip.companion }}</figcaption>
+                </figure>
+                <div v-if="entry?.dialogue || entry?.narration" class="ij-words">
+                  <p v-if="entry.narration" class="ij-narration">{{ entry.narration }}</p>
+                  <blockquote v-if="entry.dialogue" class="ij-dialogue">{{ entry.dialogue }}</blockquote>
+                </div>
+                <div v-else class="ij-companion-margin" aria-hidden="true"><Icon name="tickets" /></div>
+              </div>
+              <button v-if="atShop" type="button" class="ij-shop-link" @click="turnPage('shop', $event.currentTarget)">
+                <Icon name="shop" />逛逛杂货亭<Icon name="forward" />
+              </button>
+              <div v-if="trip.phase !== 'ready'" class="ij-turn-action">
+                <div v-if="trip.phase === 'choice'" class="ij-options" aria-label="选择回应">
+                  <p v-if="rolling || walking" class="ij-status" role="status">{{ rollText }}</p>
+                  <p v-else-if="!current?.choices?.length && pending" class="ij-status" role="status">正在记录这一站…</p>
+                  <button v-for="option in current?.choices || []" :key="option.id" type="button" class="ij-choice"
+                    :disabled="busy" @click="choose(option.id)">
+                    <span class="ij-choice-id">{{ option.id }}</span><span>{{ option.label }}</span>
+                    <small v-if="option.toneHint">{{ option.toneHint }}</small>
+                  </button>
+                </div>
+                <button v-else-if="trip.phase === 'feedback'" type="button" class="ij-primary" :disabled="busy" @click="next()">
+                  <span>{{ trip.turn >= 12 ? '翻到封底' : '下一站' }}</span><Icon name="forward" />
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="section === 'bag' || section === 'shop'">
+              <header class="ij-page-head">
+                <h1 class="ij-heading" data-page-focus tabindex="-1">{{ section === 'shop' ? '路边杂货亭' : '帆布旅行包' }}</h1>
+                <button type="button" class="ij-icon-button" aria-label="合上旅行包" @click="turnPage(null)"><Icon name="close" /></button>
+              </header>
+              <div v-if="atShop" class="ij-inserts" role="group" aria-label="行囊与商店">
+                <button type="button" :aria-pressed="section === 'bag'" @click="turnPage('bag')">行囊</button>
+                <button type="button" :aria-pressed="section === 'shop'" @click="turnPage('shop')">杂货亭</button>
+              </div>
+              <p v-if="section === 'bag' && !owned.length && !trip.townBag?.length" class="ij-empty">旅行包里还没有道具。</p>
+              <ul class="ij-inventory">
+                <li v-for="item in section === 'shop' ? items : owned" :key="item.id">
+                  <span class="ij-item-icon" aria-hidden="true"><Icon :name="itemIcons[item.id] || 'bag'" /></span>
+                  <div class="ij-item-body">
+                    <div class="ij-item-head"><h2>{{ item.name }}</h2><span class="ij-quantity">×{{ countItem(item.id) }}</span></div>
+                    <p v-if="item.effect">{{ item.effect }}</p>
+                    <p v-if="item.text" class="ij-item-quote">{{ item.text }}</p>
+                    <button v-if="section === 'shop'" type="button" class="ij-small-action"
+                      :disabled="busy || trip.gold < item.price" @click="purchase(item)">
+                      {{ item.price }} 金币 · {{ trip.gold < item.price ? '旅费不足' : '购买' }}
+                    </button>
+                    <template v-else-if="!settled">
+                      <button v-if="item.id === 'weighted' || item.id === 'double'" type="button" class="ij-small-action"
+                        :aria-pressed="armed === item.id" :disabled="busy" @click="packItem(item.id)">
+                        <Icon v-if="armed === item.id" name="tick" />{{ armed === item.id ? '已备好 · 取消' : '下次掷骰使用' }}
+                      </button>
+                      <button v-else type="button" class="ij-small-action" :disabled="busy || (item.id === 'film' && filmAtLandmark)" @click="packItem(item.id)">
+                        {{ item.id === 'film' && filmAtLandmark ? '地标自动拍照' : '使用' }}
+                      </button>
+                      <fieldset v-if="item.id === 'weighted' && armed === 'weighted'" class="ij-steps" :disabled="busy">
+                        <legend>指定步数</legend>
+                        <label v-for="n in 6" :key="n" :class="{ 'is-selected': n === targetSteps }">
+                          <input v-model="targetSteps" class="ij-radio" type="radio" name="ij-steps" :value="n" :aria-label="n + ' 步'">{{ n }}
+                        </label>
+                      </fieldset>
+                    </template>
+                  </div>
+                </li>
+              </ul>
+              <section v-if="section === 'bag' && trip.townBag?.length" class="ij-town-bag">
+                <h2 class="ij-subhead">小镇背包</h2>
+                <dl><div v-for="item in trip.townBag" :key="item.name"><dt>{{ item.name }}</dt><dd>×{{ item.count }}</dd></div></dl>
+              </section>
+            </template>
+
+            <template v-else-if="section === 'journal'">
+              <header class="ij-page-head">
+                <h1 class="ij-heading" data-page-focus tabindex="-1">本趟手账</h1>
+                <button type="button" class="ij-icon-button" aria-label="合上手账" @click="turnPage(null)"><Icon name="close" /></button>
+              </header>
+              <h2 class="ij-subhead">环岛印章 <span>{{ stampCount }}/6</span></h2>
+              <ul class="ij-stamp-grid">
+                <li v-for="mark in marks" :key="mark.name" :class="{ 'is-collected': stamps.has(mark.tile) }">
+                  <Stamp :mark="mark" /><span>{{ mark.name }}</span><small class="ij-sr">{{ stamps.has(mark.tile) ? '已收集' : '未收集' }}</small>
+                </li>
+              </ul>
+              <h2 class="ij-subhead">拍立得 <span>{{ photos.length }} 张</span></h2>
+              <p v-if="!photos.length" class="ij-empty">这一趟还没有照片。</p>
+              <ul v-else class="ij-album">
+                <li v-for="p in photos" :key="p.id">
+                  <button type="button" class="ij-print ij-album-print" :disabled="p.canShow === false"
+                    :aria-label="p.name + ' · ' + photoStatus(p)" @click="openPhoto(p, $event.currentTarget)">
+                    <span class="ij-print-window"><PhotoFace :record="p" /></span>
+                    <span class="ij-print-caption"><strong>{{ p.name }}</strong><small>{{ p.slot }} · {{ photoStatus(p) }}</small></span>
+                  </button>
+                  <p v-if="p.caption && p.caption !== p.name" class="ij-photo-note">{{ p.caption }}</p>
+                </li>
+              </ul>
+            </template>
+
+            <template v-else-if="section === 'ending'">
+              <header class="ij-page-head">
+                <h1 class="ij-heading" data-page-focus tabindex="-1">手账封底</h1>
+                <span class="ij-end-count">{{ stampCount }}/6 枚印章</span>
+              </header>
+              <div class="ij-end-entry">
+                <button v-if="lastPhoto" type="button" class="ij-print ij-last-print" :aria-label="'查看' + lastPhoto.name"
+                  :disabled="lastPhoto.canShow === false" @click="openPhoto(lastPhoto, $event.currentTarget)">
+                  <span class="ij-print-window"><PhotoFace :record="lastPhoto" /></span>
+                  <span class="ij-print-caption">{{ lastPhoto.caption || lastPhoto.name }}</span>
+                </button>
+                <p v-if="entry?.narration" class="ij-letter">{{ entry.narration }}</p>
+                <p v-else-if="pending" class="ij-status" role="status">正在写下封底寄语…</p>
+              </div>
+              <div class="ij-signature">
+                <Portrait :person="trip" :emotion="entry?.emotion" class="ij-signature-face" />
+                <div><blockquote v-if="entry?.dialogue" class="ij-dialogue">{{ entry.dialogue }}</blockquote><cite>{{ trip.companion }}</cite></div>
+              </div>
+              <div class="ij-end-actions">
+                <button v-if="trip.phase === 'finished'" type="button" class="ij-primary" :disabled="busy" @click="bind()">
+                  <Icon name="book" />装订成册 · 存入邻舍相册
+                </button>
+                <p v-else class="ij-bound" role="status"><Icon name="tick" />已装订成册</p>
+                <button type="button" :class="trip.phase === 'bound' ? 'ij-primary' : 'ij-link'" :disabled="busy" @click="restart()">
+                  <Icon name="tickets" />再买一张返程车票
+                </button>
+              </div>
+            </template>
+          </section>
+        </Transition>
+      </div>
+      <Transition name="ij-exchange" @before-leave="beforePageLeaves">
+        <div v-if="section === 'travel' && trip.phase === 'ready'" class="ij-roll-dock">
+          <button v-if="armedLabel" type="button" class="ij-equipped" @click="turnPage('bag', $event.currentTarget)">
+            <Icon :name="itemIcons[armed]" />{{ armedLabel }}<template v-if="armed === 'weighted'"> · {{ targetSteps }} 步</template>
+          </button>
+          <button type="button" class="ij-roll" :class="{ 'is-charging': pointer !== null }" :disabled="!canRoll"
+            aria-keyshortcuts="Enter Space" title="长按蓄力，或按 Enter / 空格直接投掷"
+            :style="{ '--ij-charge': Math.min(1, Math.max(0, charge || 0)) }"
+            @pointerdown="beginThrow" @pointerup="endThrow" @pointercancel="abortThrow" @lostpointercapture="abortThrow"
+            @contextmenu.prevent @keydown="($event.repeat && ['Enter', ' '].includes($event.key)) && $event.preventDefault()"
+            @click="accessibleThrow">
+            <span class="ij-wood-die" aria-hidden="true"><i></i></span>
+            <span class="ij-roll-copy"><strong>{{ rollText }}</strong><small>松手投出，看看风把我们吹向哪一站</small></span>
+            <span class="ij-charge-line" aria-hidden="true"></span>
+          </button>
+        </div>
+      </Transition>
+      <nav v-if="playing" class="ij-bookmarks" aria-label="随行物品">
+        <button type="button" :aria-pressed="panel === 'bag' || panel === 'shop'"
+          @click="turnPage(panel === 'bag' || panel === 'shop' ? null : 'bag', $event.currentTarget)">
+          <Icon name="bag" /><span>打开帆布旅行包</span>
+        </button>
+        <button ref="journalButton" type="button" :aria-pressed="panel === 'journal'"
+          @click="turnPage(panel === 'journal' ? null : 'journal', $event.currentTarget)">
+          <Icon name="book" /><span>翻阅本趟手账 <small>({{ stampCount }}/6 枚印章)</small></span>
+        </button>
+      </nav>
+    </section>
+
+    <Transition name="ij-light" @enter="openDialog" @after-leave="returnFromPhoto">
+      <dialog v-if="preview" ref="lightbox" class="ij-lightbox" aria-labelledby="ij-photo-name"
+        @keydown.esc.stop @cancel.prevent="dismissPhoto" @click.self="dismissPhoto">
+        <article class="ij-photo-sheet">
+          <header class="ij-photo-head"><h2 id="ij-photo-name">{{ preview.name }}</h2>
+            <button type="button" class="ij-icon-button" aria-label="关闭照片" @click="dismissPhoto"><Icon name="close" /></button>
+          </header>
+          <figure class="ij-enlarged">
+            <PhotoFace :record="preview" />
+            <figcaption><span v-if="preview.caption && preview.caption !== preview.name">{{ preview.caption }}</span><small>{{ preview.slot }} · {{ photoStatus(preview) }}</small></figcaption>
+          </figure>
+        </article>
+      </dialog>
+    </Transition>
+  </main>
+</template>

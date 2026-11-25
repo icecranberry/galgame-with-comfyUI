@@ -82,6 +82,7 @@ function savePermission(id) {
 router.get('/:gameId/sessions', run((req, res) => { savePermission(req.params.gameId); res.json(manager.repo.sessions(req.params.gameId)); }));
 router.get('/:gameId/sessions/:sessionId', run((req, res) => {
   const game = savePermission(req.params.gameId);
+  if (game.source === 'official' && game.id === 'island-travel-journal') throw bad('请从游戏内翻阅这趟手账', 403);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('请通过跑团状态接口读取卷宗', 403);
   const session = manager.repo.session(game.id, req.params.sessionId);
   if (!session) throw bad('存档不存在', 404);
@@ -89,6 +90,7 @@ router.get('/:gameId/sessions/:sessionId', run((req, res) => {
 }));
 const save = run((req, res) => {
   const game = savePermission(req.params.gameId);
+  if (game.source === 'official' && game.id === 'island-travel-journal') throw bad('旅途进度由游戏内的车票与钱包一同保存', 403);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('跑团存档由规则引擎保存，请从游戏内操作', 403);
   res.json(manager.repo.write(game.id, req.params.sessionId || req.body?.sessionId, req.body?.title, req.body?.state, req.body?.revision));
 });
@@ -97,7 +99,7 @@ router.post('/:gameId/sessions/:sessionId', save);
 router.delete('/:gameId/sessions/:sessionId', run(async (req, res) => {
   savePermission(req.params.gameId);
   manager.repo.deleteSession(req.params.gameId, req.params.sessionId);
-  removeManaged(inside(MEDIA_DIR, req.params.gameId), req.params.sessionId);
+  removeManaged(inside(manager.mediaDir || MEDIA_DIR, req.params.gameId), req.params.sessionId);
   res.json({ ok: true });
 }));
 router.use('/:gameId/ext', run(async (req, res, next) => {
@@ -155,6 +157,6 @@ export function mountGameAssets(app, getManager = initGames) {
     manager.get(req.params.gameId);
     if (!manager.repo.session(req.params.gameId, req.params.sessionId)) throw bad('存档不存在', 404);
     if (!/^[\w-]+\.png$/.test(req.params.filename)) throw bad('无效的图片名称');
-    res.sendFile(regularFile(MEDIA_DIR, `${req.params.gameId}/${req.params.sessionId}/${req.params.filename}`));
+    res.sendFile(regularFile(manager.mediaDir || MEDIA_DIR, `${req.params.gameId}/${req.params.sessionId}/${req.params.filename}`));
   }));
 }

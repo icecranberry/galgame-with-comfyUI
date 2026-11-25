@@ -14,7 +14,11 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
     sessionExists = () => !!getDb().prepare('SELECT 1 FROM game_sessions s JOIN installed_games g ON g.id=s.game_id WHERE s.game_id=? AND s.session_id=? AND g.installed=1 AND g.enabled=1').get(gameId, sessionId);
   }
   const { default: sharp } = await import('sharp');
-  if (!sessionExists()) throw bad('游戏已卸载、停用或存档已删除，未保存图片', 409);
+  const canSave = () => {
+    if (opts.gameOutputActive && !opts.gameOutputActive()) throw bad('本次拍摄已结束，未保存图片', 409);
+    return sessionExists();
+  };
+  if (!canSave()) throw bad('游戏已卸载、停用或存档已删除，未保存图片', 409);
   if (!result.images?.length) throw bad('生图服务未返回图片', 502);
   const albumDir = getImageDir('game');
   fs.mkdirSync(albumDir, { recursive: true });
@@ -32,7 +36,7 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
       await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(data).png(), workflowSource ?? data, 'png'));
     }
     // Recheck because conversion yields to deletion/uninstall operations.
-    if (!sessionExists()) throw bad('存档已删除或游戏已停用', 409);
+    if (!canSave()) throw bad('存档已删除或游戏已停用', 409);
     for (const { file, temp } of staged) {
       fs.renameSync(temp, file);
       savedFiles.push(file);

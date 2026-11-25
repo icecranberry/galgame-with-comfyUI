@@ -26,7 +26,7 @@ function recentCharacterMoments(db, characterId, limit = 3) {
     ORDER BY created_at DESC, id DESC LIMIT ?`).all(characterId, limit);
 }
 
-function recentTavernMaterial(db, characterId) {
+export function recentGameLife(db, characterId) {
   const clip = (value, length) => typeof value === 'string' ? [...value.trim()].slice(0, length).join('') : '';
   const schedules = db.prepare(`SELECT schedule_date, schedule_json FROM daily_schedules
     WHERE character_id = ? ORDER BY schedule_date DESC LIMIT 1`).all(characterId).flatMap(row => {
@@ -41,10 +41,14 @@ function recentTavernMaterial(db, characterId) {
     return activities.length ? [{ date: row.schedule_date, activities }] : [];
   });
   const moments = recentCharacterMoments(db, characterId, 2).map(({ content, created_at: date }) => ({ content, date }));
+  return Object.fromEntries(Object.entries({ schedules, moments }).filter(([, value]) => value.length));
+}
+
+function recentTavernMaterial(db, characterId) {
   const privateSummaries = db.prepare(`SELECT substr(summary,1,600) AS summary FROM rolling_summaries
     WHERE conversation_id = ? AND end_msg_id > 0 AND checkpoint_version = 1 AND trim(summary) <> ''
     ORDER BY end_msg_id DESC, id DESC LIMIT 1`).all(`char_${characterId}`).map(row => row.summary);
-  return Object.fromEntries(Object.entries({ schedules, moments, privateSummaries }).filter(([, value]) => value?.length));
+  return { ...recentGameLife(db, characterId), ...(privateSummaries.length ? { privateSummaries } : {}) };
 }
 
 // Explicit names, never a method/prefix-based capability grant. Settings, vector

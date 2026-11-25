@@ -350,7 +350,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveLoras) {
+  async function generateGameImage(options = {}, resolveLoras, gameOutputActive) {
     active(); assertPermission('image:generate');
     const session = repo.session(gameId, options.sessionId);
     if (!session) throw bad('请先创建当前游戏的存档', 404);
@@ -363,7 +363,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     const dimension = n => Math.round(Math.max(256, Math.min(2048, Number(n) || 1024)) / 8) * 8;
     const { generateImageRaw } = await import('../services/imageSkill.js');
     const result = await generateImageRaw(options.prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
-      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras,
+      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras, gameOutputActive,
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeComfyCountTags: options.normalizeComfyCountTags !== false,
       alreadyPrepared: true, disableRAG: true, scene: 'game', workflowScene: 'events', promptScene: 'events' });
@@ -438,6 +438,21 @@ export function createGameServices(gameId, repo, assertPermission) {
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
     imageService: { generate: options => generateGameImage(options), replayTavernImage,
+    async generateJournalPhoto(options) {
+      if (gameId !== 'island-travel-journal' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法冲印旅行照片', 403);
+      const { ensureImagePromptIdentity } = await import('../services/characterPersona.js');
+      const state = repo.session(gameId, options.sessionId)?.state;
+      const photoActive = () => {
+        const trip = repo.session(gameId, options.sessionId)?.state;
+        return !controller.signal.aborted && trip && trip.phase !== 'bound' &&
+          trip.photos.some(photo => photo.id === options.photoId && photo.status === 'developing');
+      };
+      if (!photoActive()) throw bad('这张相纸已经收起', 409);
+      const character = state && findCharacterByDisplayName(repo.db, state.companion);
+      if (!character) throw bad('同行角色已离开，改用旅途明信片', 404);
+      return generateGameImage({ ...options, prompt: ensureImagePromptIdentity(options.prompt, character) },
+        () => parseCharacterLoras(character), photoActive);
+    },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);
       return generateGameImage({ ...options, requireComfyUI: true }, state => {
