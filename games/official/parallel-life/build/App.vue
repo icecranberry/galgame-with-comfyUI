@@ -343,7 +343,7 @@ function toggleSound() {
   audio.mute(muted.value)
   if (!muted.value) audio.play('stone')
 }
-async function archive() {
+async function archive(remember) {
   await work('正在装裱长卷', async () => {
     const s = run.value
     let png
@@ -361,13 +361,12 @@ async function archive() {
     }
     let data
     try {
-      data = await post('/archive', { sessionId: s.sessionId, png, remember: albumMemory.value })
+      data = await post('/archive', { sessionId: s.sessionId, png, remember })
     } catch (error) {
       const saved = await get('/state?sessionId=' + s.sessionId).catch(() => null)
       if (saved?.albumUrl) {
         adopt(saved)
-        if (albumMemory.value && !saved.remembered)
-          throw new Error('长卷已存入相册。点「记住这次围观」可重试写入记忆。')
+        if (remember && !saved.remembered) throw new Error('长卷已存入相册。点「写入角色长期记忆」可重试。')
         return
       }
       throw error
@@ -496,27 +495,23 @@ onBeforeUnmount(() => {
               重新冲洗{{ k === 'prime' ? '巅峰' : '终局' }}胶片
             </button></template
           >
-          <label class="memory"
-            ><input v-model="albumMemory" type="checkbox" :disabled="run.remembered || !!busy" /><span
-              class="memory-check"
-              aria-hidden="true"
-              ><ArchiveIcon name="check" /></span
-            >{{ run.remembered ? '已写入角色长期记忆' : '同时写入角色长期记忆' }}</label
-          >
-          <button
-            class="primary"
-            :disabled="!!busy || waiting || (!!run.albumUrl && (!albumMemory || run.remembered))"
-            @click="archive"
-          >
-            {{
-              busy ||
-              (run.albumUrl
-                ? albumMemory && !run.remembered
-                  ? '记住这次围观'
-                  : '长卷已存入相册'
-                : '导出《平行人生长卷》存入相册')
-            }}
-          </button>
+          <template v-if="!run.albumUrl">
+            <label class="memory"
+              ><input v-model="albumMemory" type="checkbox" :disabled="run.remembered || !!busy" /><span
+                class="memory-check"
+                aria-hidden="true"
+                ><ArchiveIcon name="check" /></span
+              >{{ run.remembered ? '已写入角色长期记忆' : '同时写入角色长期记忆' }}</label
+            >
+            <button class="primary" :disabled="!!busy || waiting" @click="archive(albumMemory)">
+              {{ busy || '导出《平行人生长卷》存入相册' }}
+            </button>
+          </template>
+          <template v-else>
+            <p class="archive-saved" role="status"><ArchiveIcon name="check" />长卷已存入相册</p>
+            <p v-if="run.remembered" class="memory-receipt">已写入角色长期记忆</p>
+            <button v-else class="link" :disabled="!!busy" @click="archive(true)">写入角色长期记忆</button>
+          </template>
           <button class="secondary" :disabled="!!busy" @click="returnLobby">不服！再摇一筒重开</button>
         </aside>
       </main>
@@ -611,7 +606,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <button
-                  class="primary"
+                  class="primary talents-next"
                   :disabled="selected.length !== 3 || !!busy"
                   @click="switchScreen('weights')"
                 >
@@ -763,6 +758,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="saves.some((s) => s.sessionId === entry.sessionId)"
                 class="link"
+                :aria-label="'翻阅《' + entry.verdict + '》'"
                 :disabled="!!busy"
                 @click="resume(entry.sessionId)"
               >

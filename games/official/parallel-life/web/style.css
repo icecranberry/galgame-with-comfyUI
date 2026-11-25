@@ -1429,6 +1429,7 @@ img[hidden] {
   scrollbar-color: #aa926d transparent;
 }
 .book-list li {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1449,6 +1450,37 @@ img[hidden] {
 .book-list .link {
   margin-left: auto;
   flex: none;
+}
+.book-list .link:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.book-list .link:active {
+  transform: none;
+}
+.book-list li:has(.link:focus-visible) {
+  outline: 2px solid var(--teal);
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .book-list li:has(.link:enabled:hover) {
+    background: #f4dfb544;
+  }
+}
+.end-actions .archive-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--teal);
+  font: 700 1rem/1.6 var(--serif);
+  padding: 12px 0 6px;
+  border-top: 1px dashed var(--brass);
+}
+.end-actions .memory-receipt {
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .book-list li > div {
   min-width: 0;
@@ -1488,6 +1520,7 @@ img[hidden] {
   background-image: url('./assets/ui/table-fortunes.webp'), var(--linen);
 }
 .flat-shaker {
+  touch-action: none;
   position: absolute;
   inset: 12% 43% 20% 21%;
   border-radius: 18%;
@@ -1885,7 +1918,9 @@ img[hidden] {
   }
   .talents {
     flex: none;
-    max-height: 44dvh;
+    order: 1;
+    max-height: none;
+    overflow: visible;
     min-height: 120px;
     margin: 7px 0 11px;
   }
@@ -1894,6 +1929,13 @@ img[hidden] {
   }
   .forge-row {
     margin-top: 5px;
+    order: 2;
+  }
+  .talents-next {
+    position: sticky;
+    top: 6px;
+    z-index: 3;
+    margin: 8px 0;
   }
   .weight-list > div {
     padding: 9px 0;

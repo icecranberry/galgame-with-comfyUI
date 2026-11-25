@@ -17,6 +17,46 @@ const emit = defineEmits(['pick', 'shake', 'weight', 'preview', 'landed'])
 const host = ref(null),
   unavailable = ref(false)
 let scene
+let shakeStart
+let slipPress
+let lastTouchPick
+function startSlipPress(event) {
+  if (event.pointerType === 'touch' && event.isPrimary) {
+    slipPress = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  }
+}
+function endSlipPress(event, id) {
+  if (slipPress?.id !== event.pointerId) return
+  const distance = Math.hypot(event.clientX - slipPress.x, event.clientY - slipPress.y)
+  slipPress = null
+  if (distance > 12) return
+  lastTouchPick = { id, time: performance.now() }
+  emit('pick', id)
+}
+function clickSlip(event, id) {
+  // Touch release remains responsive immediately after a drag. Ignore only its compatibility click.
+  const afterTouch = lastTouchPick?.id === id && performance.now() - lastTouchPick.time < 650
+  if (event.detail && afterTouch && (event.pointerType !== 'mouse' || event.sourceCapabilities?.firesTouchEvents))
+    return
+  emit('pick', id)
+}
+function startPrintedShake(event) {
+  if (!event.isPrimary || event.button !== 0) return
+  shakeStart = { id: event.pointerId, y: event.clientY, moved: false }
+  event.currentTarget.setPointerCapture(event.pointerId)
+}
+function movePrintedShake(event) {
+  if (shakeStart?.id === event.pointerId && Math.abs(event.clientY - shakeStart.y) > 18) {
+    shakeStart.moved = true
+  }
+}
+function finishPrintedShake(event) {
+  if (shakeStart?.id !== event.pointerId) return
+  const moved = shakeStart.moved
+  shakeStart = null
+  // Keep the shaker under the finger through release so the gesture cannot select a newly dealt slip.
+  if (moved) emit('shake')
+}
 function showPrintedTable() {
   unavailable.value = true
   scene?.dispose()
@@ -105,7 +145,15 @@ onBeforeUnmount(() => scene?.dispose())
       </button>
     </div>
     <div v-else-if="unavailable && phase === 'draw' && dealt" class="flat-sticks">
-      <button v-for="t in offered" :key="t.id" :aria-pressed="selected.includes(t.id)" @click="emit('pick', t.id)">
+      <button
+        v-for="t in offered"
+        :key="t.id"
+        :aria-pressed="selected.includes(t.id)"
+        @pointerdown="startSlipPress"
+        @pointerup="endSlipPress($event, t.id)"
+        @pointercancel="slipPress = null"
+        @click="clickSlip($event, t.id)"
+      >
         {{ t.name }}
       </button>
     </div>
@@ -113,6 +161,10 @@ onBeforeUnmount(() => scene?.dispose())
       v-else-if="unavailable && phase === 'draw'"
       class="flat-shaker"
       aria-label="摇动御神签筒"
+      @pointerdown="startPrintedShake"
+      @pointermove="movePrintedShake"
+      @pointerup="finishPrintedShake"
+      @pointercancel="shakeStart = null"
       @click="emit('shake')"
     ></button>
     <button v-else-if="unavailable && phase === 'film' && filmSrc" class="flat-film" @click="emit('preview')">
