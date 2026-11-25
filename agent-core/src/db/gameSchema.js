@@ -13,6 +13,15 @@ export function migrateGameSchema(db) {
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS idx_game_sessions_game ON game_sessions(game_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS parallel_life_talents (
+      character_id INTEGER PRIMARY KEY, talents_json TEXT NOT NULL, forged INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS parallel_life_endings (
+      session_id TEXT PRIMARY KEY, character_id INTEGER NOT NULL, character_name TEXT NOT NULL, route TEXT NOT NULL,
+      rank TEXT NOT NULL, score INTEGER NOT NULL, age INTEGER NOT NULL,
+      verdict TEXT NOT NULL, coins INTEGER NOT NULL, finished_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_parallel_life_rank ON parallel_life_endings(character_id, rank);
   `);
   if (!db.prepare('PRAGMA table_info(installed_games)').all().some(column => column.name === 'zip_fingerprint')) {
     db.exec('ALTER TABLE installed_games ADD COLUMN zip_fingerprint TEXT');

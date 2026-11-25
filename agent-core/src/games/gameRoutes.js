@@ -83,6 +83,7 @@ router.get('/:gameId/sessions', run((req, res) => { savePermission(req.params.ga
 router.get('/:gameId/sessions/:sessionId', run((req, res) => {
   const game = savePermission(req.params.gameId);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('请通过跑团状态接口读取卷宗', 403);
+  if (game.source === 'official' && game.id === 'parallel-life') throw bad('请从游戏内读取平行人生进度', 403);
   const session = manager.repo.session(game.id, req.params.sessionId);
   if (!session) throw bad('存档不存在', 404);
   res.json(session);
@@ -90,6 +91,7 @@ router.get('/:gameId/sessions/:sessionId', run((req, res) => {
 const save = run((req, res) => {
   const game = savePermission(req.params.gameId);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('跑团存档由规则引擎保存，请从游戏内操作', 403);
+  if (game.source === 'official' && game.id === 'parallel-life') throw bad('平行人生存档由规则引擎保存', 403);
   res.json(manager.repo.write(game.id, req.params.sessionId || req.body?.sessionId, req.body?.title, req.body?.state, req.body?.revision));
 });
 router.post('/:gameId/sessions', save);
@@ -129,7 +131,9 @@ export function mountGameAssets(app, getManager = initGames) {
     const webRoot = path.posix.dirname(game.manifest.entry);
     if ((webRoot !== '.' && !relative.startsWith(`${webRoot}/`)) || /(?:^|\/)(?:game\.json|server|scenarios|\.[^/]+|node_modules)(?:\/|$)/i.test(relative)) throw bad('游戏资源不可访问', 403);
     const file = regularFile(game.install_path, relative);
-    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'");
+    // Troika decodes the bundled fortune font from a data URL inside the official iframe.
+    const connect = game.source === 'official' && game.id === 'parallel-life' ? 'data:' : "'none'";
+    res.setHeader('Content-Security-Policy', `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src ${connect}; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-cache');
     if (path.extname(file) === '.html') {
