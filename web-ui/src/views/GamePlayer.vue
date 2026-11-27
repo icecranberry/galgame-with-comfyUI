@@ -1,15 +1,17 @@
 <template>
   <main class="game-theme game-player" :class="{ 'is-leaving': leaving }">
-    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" :title="game.name" :allow="isOfficialTavern() ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
-    <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
+    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" :title="game.name" :allow="isOfficialTavern() || isParallelLife() ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
+    <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern', 'parallel-life'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
     <div v-if="error" class="game-error" role="alert">{{ error }}</div>
   </main>
   <Teleport to="body">
-    <div v-if="isOfficialTrpg()" ref="pictureOverlay" tabindex="-1">
+    <div v-if="isOfficialTrpg() || isParallelLife()" ref="pictureOverlay" tabindex="-1" style="--vel-z-index: 11000">
       <ImageLightbox
         :visible="pictureVisible"
         :imgs="picturePreview?.url"
         :show-delete="false"
+        :show-regenerate="isOfficialTrpg()"
+        :show-upscale="isOfficialTrpg()"
         :scroll-disabled="false"
         @hide="closePicturePreview"
       />
@@ -50,6 +52,7 @@ const exit = () => {
 const request = (path, options) => gameRequest(base + path, { signal: abort.signal, ...options })
 const isOfficialTrpg = () => game.value?.id === 'trpg-simulator' && game.value.source === 'official'
 const isOfficialTavern = () => game.value?.id === 'midnight-tavern' && game.value.source === 'official'
+const isParallelLife = () => game.value?.id === 'parallel-life' && game.value.source === 'official'
 const trpgAudioKey = 'linshe.trpg.audio'
 const settings = useSettingsStore()
 const toast = ref(null)
@@ -74,11 +77,15 @@ function resetPicturePreview() {
 }
 
 async function openPicturePreview(url) {
-  if (!isOfficialTrpg() || typeof url !== 'string' || !/^\/(?:images|game-media\/trpg-simulator)\/[\w./%?=& -]+$/.test(url)) {
+  if ((!isOfficialTrpg() && !isParallelLife()) || typeof url !== 'string' || !url.startsWith('/')) {
+    throw new Error('图片预览不可用')
+  }
+  if (isOfficialTrpg() && !/^\/(?:images|game-media\/trpg-simulator)\/[\w./%?=& -]+$/.test(url)) {
     throw new Error('图片预览不可用')
   }
   const source = new URL(url, window.location.origin)
-  if (!/^\/(?:images|game-media\/trpg-simulator)\//.test(source.pathname)) throw new Error('图片预览不可用')
+  const allowed = isParallelLife() ? /^\/(?:images|avatars)\// : /^\/(?:images|game-media\/trpg-simulator)\//
+  if (source.origin !== window.location.origin || !allowed.test(source.pathname)) throw new Error('图片预览不可用')
   if (picturePreview.value) throw new Error('正在预览图片')
   picturePreview.value = { url: source.pathname + source.search, target: frame.value?.contentWindow, channel }
   pictureVisible.value = true
@@ -95,7 +102,7 @@ function closePicturePreview() {
     picturePreview.value = null
     await nextTick()
     if (preview.target === frame.value?.contentWindow && preview.channel === channel) {
-      preview.target.postMessage({ type: 'trpg:picture-closed', channel, rpcType: 'event' }, '*')
+      preview.target.postMessage({ type: isParallelLife() ? 'picture-closed' : 'trpg:picture-closed', channel, rpcType: 'event' }, '*')
     }
   }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 300)
 }
@@ -126,6 +133,7 @@ async function dispatch(method, args) {
     }
     case 'save.delete': return request(`/sessions/${id()}`, { method: 'DELETE' })
     case 'trpg.picture.preview': return openPicturePreview(args.url)
+    case 'picture.preview': return openPicturePreview(args.url)
     case 'trpg.audio.load': {
       if (!isOfficialTrpg() || typeof args.file !== 'string' || !/^(?:bgm\/(?:explore|tense)\.mp3|ambience\/rain\.ogg|sfx\/[a-z0-9_]+\.ogg)$/.test(args.file)) {
         throw new Error('音频资源不可用')

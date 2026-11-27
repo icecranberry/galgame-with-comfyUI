@@ -151,15 +151,16 @@ export function createGameServices(gameId, repo, assertPermission) {
     },
     async request({
       rules, taskPersona = '', personas = [], stableData = '', publicHistory = [], data = '', turnData = '', task, scope = 'turn', timeline,
-      includeWorldSetting = true, worldScope = 'interaction', characterName, characterNames, expressionRules = '',
+      includeWorldSetting = true, worldScope = 'interaction', characterName, characterNames, expressionRules = '', worldSnapshot,
       scanData = [data, turnData].filter(Boolean).join('\n\n'),
     }) {
       const usesReplay = useReplay({ timeline });
       const tavernDialogue = gameId === 'midnight-tavern' && ['opening', 'chat', 'tasting'].includes(scope);
       const { getSystemRules, getSystemRulesWithWorld, getWorldSetting } = await import('../db/worldRepository.js');
       const { getWorldIntegrationRule, IMAGE_PROMPT_RULE_BODY } = await import('../builtinRules.js');
-      const worldSetting = includeWorldSetting && getWorldSetting();
-      const systemRules = worldSetting
+      const frozenWorld = gameId === 'parallel-life' && worldSnapshot;
+      const worldSetting = includeWorldSetting && (frozenWorld ? frozenWorld.hasWorld : getWorldSetting());
+      const systemRules = frozenWorld ? frozenWorld.rules : worldSetting
         ? getSystemRulesWithWorld({ roleplay: false })
         : getSystemRules({ roleplay: false });
       const messages = [{ role: 'system', content: systemRules }];
@@ -179,12 +180,12 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: stableData });
         staticTexts.push(stableData);
       }
-      const cacheBoundary = stableData || tavernDialogue
+      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life'
         ? { index: messages.length - 1, offset: messages.at(-1).content.length }
         : rulesBoundary;
       if (tavernDialogue && expressionRules) messages.push({ role: 'system', content: expressionRules });
       if (data) messages.push({ role: 'system', content: data });
-      let finalTask = gameId === 'midnight-tavern' && worldSetting
+      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life') && worldSetting
         ? task + '\n请遵循 <world_setting> 中的世界观设定。'
         : task;
       if (gameId === 'midnight-tavern' && ['opening', 'chat'].includes(scope)) {
@@ -194,7 +195,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       const turnHeader = '<dynamic_context>\n';
       const userContent = turnData ? `${turnHeader}${turnData}\n</dynamic_context>\n\n${finalTask}` : finalTask;
       messages.push({ role: 'user', content: userContent });
-      if (!includeWorldSetting) return { messages, lorebook: false };
+      if (!includeWorldSetting || (frozenWorld && !frozenWorld.worldId)) return { messages, lorebook: false };
       const history = [
         ...(stableData ? [{ role: 'system', content: stableData }] : []),
         { role: 'system', content: scanData },
@@ -204,6 +205,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       ].filter(m => m.content);
       const lorebook = {
         scope: `game:${gameId}:${scope}`, personaTexts, staticTexts, cacheBoundary, history,
+        ...(frozenWorld?.worldId && { worldId: frozenWorld.worldId }),
         ...(tavernDialogue && { appendOnly: true }),
         ...(characterName && { characterName }),
         ...(characterNames?.length && { characterNames }),
@@ -438,6 +440,17 @@ export function createGameServices(gameId, repo, assertPermission) {
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
     imageService: { generate: options => generateGameImage(options), replayTavernImage,
+    async generateParallelLife({ sessionId, stage }) {
+      if (gameId !== 'parallel-life' || repo.game(gameId)?.source !== 'official') throw bad('游戏未开放此胶片服务', 403);
+      const state = repo.session(gameId, sessionId)?.state;
+      const frame = state?.media?.[stage];
+      if (!['prime', 'final'].includes(stage) || frame?.status !== 'pending') throw bad('没有等待冲洗的胶片', 409);
+      const character = state.profile?.characterId
+        ? repo.db.prepare('SELECT loras FROM characters WHERE id=?').get(state.profile.characterId)
+        : findCharacterByDisplayName(repo.db, state.characterName);
+      if (!character) throw bad('无法识别入镜角色', 404);
+      return generateGameImage({ sessionId, prompt: frame.prompt, width: 1024, height: 768 }, () => parseCharacterLoras(character));
+    },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);
       return generateGameImage({ ...options, requireComfyUI: true }, state => {

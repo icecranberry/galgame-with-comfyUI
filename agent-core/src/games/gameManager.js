@@ -7,6 +7,7 @@ import { builtinModules } from 'node:module';
 import { createGameRepository } from './gameRepository.js';
 import { createGameBridge, findCharacterByDisplayName } from './gameBridge.js';
 import { createGameServices } from './gameServices.js';
+import { createParallelLifeHost } from './parallelLifeHost.js';
 import { getTrpgCast, getTrpgPlayer } from './trpgProfiles.js';
 import { standingSlots } from '../services/expressionStandingAssets.js';
 import { ROOT_DIR, OFFICIAL_DIR, COMMUNITY_DIR, MEDIA_DIR, inside, validId, validateManifest, regularFile, removeManaged, bad } from './gamePaths.js';
@@ -104,6 +105,7 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
       bridgeTools: { definitions: tavern ? bridge.tavernDefinitions : trpg ? bridge.trpgDefinitions : bridge.definitions,
         call: (name, args) => { assertPermission('bridge:read'); return bridge.call(name, args, { tavern, trpg }); } },
       ...host,
+      ...(game.source === 'official' && id === 'parallel-life' ? { parallelLife: createParallelLifeHost(repo, assertPermission) } : {}),
       // A scoped repository instead of the application's unrestricted SQLite handle.
       db: { list: () => { assertPermission('save:rw'); return repo.sessions(id); }, load: sessionId => { assertPermission('save:rw'); return repo.session(id, sessionId); }, write: (...args) => { assertPermission('save:rw'); return repo.write(id, ...args); } },
       scenarios: () => {

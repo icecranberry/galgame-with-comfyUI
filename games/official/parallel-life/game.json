@@ -1,0 +1,14 @@
+{
+  "id": "parallel-life",
+  "name": "平行人生重开录",
+  "version": "1.0.0",
+  "author": "邻舍.EXE",
+  "description": "摇一筒离谱天赋，拉着本体一起围观平行世界的自己发癫。",
+  "cover": "web/assets/cover.webp",
+  "entry": "web/index.html",
+  "serverEntry": "server/index.mjs",
+  "minAppVersion": "3.5.0",
+  "permissions": ["bridge:read", "llm:chat", "image:generate", "save:rw"],
+  "nsfw": false,
+  "tags": ["人生模拟", "御神签", "本体围观", "官方"]
+}
