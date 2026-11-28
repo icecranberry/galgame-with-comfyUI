@@ -1,0 +1,1085 @@
+{
+  "childhood": [
+    {
+      "id": "childhood-mudbank",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "河滩观察员",
+      "label": "守完一场涨潮，替鸟蛋换个高窝",
+      "sceneTags": "rubber boots, riverbank, reed nest, rising tide, low morning sun",
+      "effect": {"str": 2, "spr": 1},
+      "followup": {"delay": 2, "text": "涨水时垫高的巢又有了新客，你在去年的测线旁添了三双小脚印。", "effect": {"int": 2}}
+    },
+    {
+      "id": "childhood-bell",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "修铃学徒",
+      "label": "拆开坏车铃，给校门口的修车摊打下手",
+      "sceneTags": "bicycle bell, workbench, brass spring, striped awning",
+      "effect": {"int": 2, "mny": -1},
+      "followup": {"delay": 3, "text": "小车队的领骑员认出你刻在铃盖里的字，请你给全队调出错开的铃声。", "effect": {"mny": 2, "chr": 1}}
+    },
+    {
+      "id": "childhood-steam",
+      "track": "kitchen",
+      "route": "food",
+      "direction": "灶边传人",
+      "label": "留下给包子摊捏最后一笼褶子",
+      "sceneTags": "bamboo steamers, pleated buns, flour on cheeks, street stall",
+      "effect": {"str": 1, "spr": 2},
+      "followup": {"delay": 2, "text": "老板开新店时把你捏得歪歪扭扭的那只包子画上了价目表。", "effect": {"chr": 2}}
+    },
+    {
+      "id": "childhood-puppets",
+      "track": "stage",
+      "route": "stage",
+      "direction": "影戏班童伶",
+      "label": "把手电架上板凳，给街坊演窗影戏",
+      "sceneTags": "paper shadow puppets, flashlight, linen curtain, courtyard at dusk",
+      "effect": {"chr": 2, "spr": 1},
+      "followup": {"delay": 1, "text": "隔壁街借走幕布演了一晚，回来时多了两只剪给你的纸角色。", "effect": {"spr": 2, "chr": 1}}
+    },
+    {
+      "id": "childhood-quiet-desk",
+      "track": "care",
+      "route": "education",
+      "direction": "手语同桌",
+      "label": "为听不见铃声的同桌画换课卡",
+      "sceneTags": "colorful cue cards, wooden school desks, hands signing, classroom window",
+      "effect": {"spr": 2, "int": 1},
+      "followup": {"delay": 3, "text": "新同学进班时不用等老师介绍，课桌角上已经贴好了你画的第一套手势。", "effect": {"chr": 2}}
+    },
+    {
+      "id": "childhood-seed-fair",
+      "track": "market",
+      "route": "business",
+      "direction": "集市小掌柜",
+      "label": "用一袋花籽开个只许换物的摊",
+      "sceneTags": "seed envelopes, chalk price board, folding market table, curious children",
+      "effect": {"mny": 2, "spr": -1},
+      "followup": {"delay": 2, "text": "你当年换出去的种子开了一条街，来赶集的人带着盆栽来认原来的袋子。", "effect": {"mny": 2, "str": 1}}
+    },
+    {
+      "id": "childhood-names",
+      "track": "archive",
+      "route": "journalism",
+      "direction": "故事收集员",
+      "label": "替老照相馆找出合影背面没写的人名",
+      "sceneTags": "contact prints, magnifying glass, handwritten names, photo shop",
+      "effect": {"int": 2, "chr": 1},
+      "followup": {"delay": 3, "text": "你认出的那位邮差带来一叠信，答谢的方式是让你给他补拍一张正脸。", "effect": {"spr": 2}}
+    },
+    {
+      "id": "childhood-crystal",
+      "track": "veil",
+      "route": "immortal",
+      "direction": "灵矿听音人",
+      "label": "把会响的石头带去见地质老师",
+      "sceneTags": "glowing geode, school lab, tuning fork, dark blue reflections",
+      "effect": {"int": 3, "spr": -1},
+      "followup": {"delay": 3, "text": "石头在地质柜里又响了一次，声音的间隔刚好拼成你童年家的门铃。", "effect": {"lif": 3}},
+      "requires": {"talents": ["mystery-box", "magic-wand", "night-cultivator", "moon"]}
+    },
+    {
+      "id": "childhood-secret",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "守约的朋友",
+      "label": "把本来答应参赛的下午留给要转学的朋友",
+      "sceneTags": "half-packed bedroom, friendship bracelets, school sports jersey on chair, afternoon light",
+      "effect": {"spr": 3, "chr": -1},
+      "followup": {"delay": 3, "text": "一个陌生地址寄来半张合照，朋友还记得那天你们用蓝笔在背面画的秘密暗号。", "effect": {"spr": 3}}
+    },
+    {
+      "id": "childhood-two-homes",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "两地的小乘客",
+      "label": "用一整个假期轮流住两家，自己保管往返车票",
+      "sceneTags": "small suitcase, two front doors, bus ticket, summer roadside",
+      "effect": {"int": 2, "spr": -1},
+      "followup": {"delay": 2, "text": "后来再搬家时，你先把两边的地址写进同一本册子。第一页夹的还是那张早已失效的儿童票。", "effect": {"str": 2, "spr": 2}}
+    }
+  ],
+  "school": [
+    {
+      "id": "school-weather",
+      "track": "field",
+      "route": "science",
+      "direction": "屋顶气象员",
+      "label": "向学校借半个屋顶，架一只手制风标",
+      "sceneTags": "rooftop weather station, copper wind vane, school uniform, storm horizon",
+      "effect": {"int": 3, "str": 1},
+      "followup": {"delay": 3, "text": "你把三年的风向抄给渡口，船工用它决定哪天该多留一根缆绳。", "effect": {"mny": 2, "int": 1}}
+    },
+    {
+      "id": "school-ferry",
+      "track": "craft",
+      "route": "navigation",
+      "direction": "渡口机修生",
+      "label": "在轮渡厂过暑假，把第一台泵拆给师傅看",
+      "sceneTags": "engine room, ferry pump, oil-stained overalls, green inspection lamp",
+      "effect": {"str": 3, "int": 1},
+      "followup": {"delay": 4, "text": "实习手册里的水泵图被贴上船舱；新学员先学会的，是你在死角补画的那根管。", "effect": {"int": 2, "mny": 2}}
+    },
+    {
+      "id": "school-taste",
+      "track": "kitchen",
+      "route": "kitchen",
+      "direction": "地方菜学徒",
+      "label": "去食堂接早班，跟师傅认六种高汤",
+      "sceneTags": "six soup pots, wooden ladle, school kitchen, dawn steam",
+      "effect": {"str": 2, "spr": 2},
+      "followup": {"delay": 2, "text": "毕业聚餐的汤凉了也没人走，你认出同学们在等那锅压轴的旧味道。", "effect": {"chr": 3}}
+    },
+    {
+      "id": "school-sound",
+      "track": "stage",
+      "route": "masked",
+      "direction": "校园调音师",
+      "label": "接过广播站的夜班，把旧调音台重新接通",
+      "sceneTags": "mixing console, headphones, school radio booth, red on-air light",
+      "effect": {"chr": 3, "int": 1},
+      "followup": {"delay": 2, "text": "运动会突然断电，你当年标过颜色的备用线让全校听到了最后一棒的名字。", "effect": {"spr": 2, "chr": 2}}
+    },
+    {
+      "id": "school-clinic",
+      "track": "care",
+      "route": "medicine",
+      "direction": "基层医学生",
+      "label": "跟着乡医走一遍最远的出诊路线",
+      "sceneTags": "canvas medical bag, muddy country lane, wooden medicine cabinet",
+      "effect": {"str": 2, "spr": 1, "mny": -1},
+      "followup": {"delay": 4, "text": "乡医寄来一本新通讯录，在最难找的三户后面都画了你记下的那棵树。", "effect": {"lif": 2, "int": 2}}
+    },
+    {
+      "id": "school-print",
+      "track": "market",
+      "route": "design",
+      "direction": "独立印刷人",
+      "label": "包下印刷室午休时段，替社团印第一期刊",
+      "sceneTags": "letterpress machine, ink roller, fresh school zine, drying racks",
+      "effect": {"mny": 2, "int": 2},
+      "followup": {"delay": 2, "text": "当年第一期的错版如今只剩一份，美术社要拿它办展，先得把你的名字补上。", "effect": {"mny": 3}}
+    },
+    {
+      "id": "school-oral",
+      "track": "archive",
+      "route": "journalism",
+      "direction": "方言记者",
+      "label": "带着借来的录音机，收齐老街摊主的叫卖声",
+      "sceneTags": "portable tape recorder, market vendors, microphone, tiled alley",
+      "effect": {"chr": 2, "int": 2},
+      "followup": {"delay": 3, "text": "地方台想找拆迁前最后一声叫卖，你捧去三盘磁带，也把摊主们请到了台里。", "effect": {"chr": 3, "spr": 1}}
+    },
+    {
+      "id": "school-resonator",
+      "track": "veil",
+      "route": "immortal",
+      "direction": "观星阵学徒",
+      "label": "留在实验室校准能听见星光的接收器",
+      "sceneTags": "antenna array, constellation chart, glowing vacuum tubes, rooftop laboratory",
+      "effect": {"int": 4, "spr": -2},
+      "followup": {"delay": 2, "text": "接收器第一次传回双重脉冲，你和老师在天图空白处给它留了一个点。", "effect": {"lif": 4}},
+      "requires": {"from": ["field", "veil"]},
+      "addTags": ["摸到灵气"]
+    },
+    {
+      "id": "school-relay",
+      "track": "stage",
+      "route": "stage",
+      "direction": "短跑接棒手",
+      "label": "换上借来的钉鞋，报名没人肯跑的最后一棒",
+      "sceneTags": "relay baton, red running track, starting blocks, afternoon grandstand",
+      "effect": {"str": 4, "chr": 1},
+      "followup": {"delay": 3, "text": "当年那双钉鞋的主人坐在看台等你，你这次把压箱底的接力棒交还给了对方。", "effect": {"str": 2, "spr": 2}},
+      "risk": "高强度训练有受伤风险",
+      "gamble": {"chance": 0.22, "text": "决赛前脚踝发肿，你把最后一棒让给了替补。", "effect": {"str": -2}}
+    },
+    {
+      "id": "school-bench",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "场边的队友",
+      "label": "把决赛的替补位让出去，陪受伤的搭档看完比赛",
+      "sceneTags": "empty bench by running track, crutches, two school pennants, distant finish line",
+      "effect": {"spr": 3, "chr": -2},
+      "followup": {"delay": 2, "text": "校队合照背后贴着一张小纸条。搭档写，领奖台旁边的那张空凳子，我一直认得。", "effect": {"chr": 2, "spr": 2}}
+    },
+    {
+      "id": "school-elsewhere",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "异地寄宿生",
+      "label": "放弃熟悉的班级，去有宿舍的外地学校读书",
+      "sceneTags": "school dormitory, overnight train, labeled suitcase, unfamiliar city lights",
+      "effect": {"int": 3, "mny": -2, "spr": -1},
+      "followup": {"delay": 3, "text": "返乡的站台换过了招牌，你却一眼认出栏杆外举着旧饭盒等你的人。盒底还留着当年的筷子。", "effect": {"spr": 3, "str": 1}}
+    },
+    {
+      "id": "school-repair-ties",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "先开口的人",
+      "label": "放下面子给闹僵的老朋友写信，允许对方不回",
+      "sceneTags": "unsealed envelope, erased pencil lines, school corridor mailbox, late sunlight",
+      "effect": {"spr": 2, "chr": -1},
+      "followup": {"delay": 2, "text": "两年后才收到一张没署名的书签。上面只画了你们当年约定过、后来都没去的那个车站。", "effect": {"spr": 2, "int": 1}}
+    }
+  ],
+  "youth": [
+    {
+      "id": "youth-estuary",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "河口调查员",
+      "label": "上测量船画潮汐图，让渔户一起改航标",
+      "sceneTags": "hydrographic survey boat, tide gauge, wet chart, fishing harbor",
+      "effect": {"int": 3, "str": 2, "mny": -1},
+      "followup": {"delay": 3, "text": "被你挪过的浮标挡住三次暗礁擦碰，渔队把靠岸后的第一碗鱼汤留给了你。", "effect": {"str": 2, "mny": 3}}
+    },
+    {
+      "id": "youth-prosthesis",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "辅具设计师",
+      "label": "接用具厂的小单，给孩子做能握画笔的手",
+      "sceneTags": "custom prosthetic hand, colored pencils, workshop vise, graphite sketches",
+      "effect": {"int": 4, "mny": -2, "spr": 2},
+      "followup": {"delay": 2, "text": "你收到了第一幅用那只手画出的画，画上最显眼的是当初总拧不紧的小螺丝。", "effect": {"chr": 3, "spr": 2}}
+    },
+    {
+      "id": "youth-counter",
+      "track": "kitchen",
+      "route": "food",
+      "direction": "通宵食堂主理人",
+      "label": "把车站旧值班室租下，给末班车留一锅饭",
+      "sceneTags": "station canteen, enamel rice pot, midnight bus, fluorescent window",
+      "effect": {"mny": 3, "spr": 2, "str": -1},
+      "followup": {"delay": 3, "text": "末班车改线那天，司机们绕回旧总站，替你的食堂签下了一份新线路餐单。", "effect": {"mny": 4, "str": 1}}
+    },
+    {
+      "id": "youth-quartet",
+      "track": "stage",
+      "route": "stage",
+      "direction": "巡演乐手",
+      "label": "婉拒转正邀请，随四人乐队登上夜车",
+      "sceneTags": "instrument case, sleeper train, tour posters, platform at midnight",
+      "effect": {"chr": 5, "spr": 2, "mny": -2},
+      "followup": {"delay": 3, "text": "当年那截车票印上巡演海报，忘记自己城市那晚曲目的观众也认得这段路。", "effect": {"chr": 3, "mny": 2}},
+      "risk": "巡演取消时需要自付托运费",
+      "gamble": {"chance": 0.28, "text": "中途一站的演出取消，你们凑钱付了整车器材的托运费。", "effect": {"mny": -4}}
+    },
+    {
+      "id": "youth-classroom",
+      "track": "care",
+      "route": "education",
+      "direction": "流动教师",
+      "label": "装一辆书车，每周去不同村口上课",
+      "sceneTags": "mobile library van, folding blackboard, roadside class, mountain village",
+      "effect": {"spr": 4, "chr": 2, "mny": -2},
+      "followup": {"delay": 4, "text": "第一个从书车借走字典的学生，如今在另一条山路上为你留好了开课的地方。", "effect": {"int": 2, "lif": 2}}
+    },
+    {
+      "id": "youth-co-op",
+      "track": "market",
+      "route": "business",
+      "direction": "合作社采购人",
+      "label": "同三家小店合开仓库，第一次按进价分货",
+      "sceneTags": "warehouse ledger, joint purchase order, wooden crates, market sheds",
+      "effect": {"mny": 4, "int": 1, "spr": -1},
+      "followup": {"delay": 2, "text": "那张三家签名的采购单换来了冷链车，第一箱不再淋雨的蔬菜免费送到街尾。", "effect": {"mny": 4}}
+    },
+    {
+      "id": "youth-cut-room",
+      "track": "archive",
+      "route": "cinema",
+      "direction": "纪录片剪辑师",
+      "label": "守在剪辑间，把失访者留下的散片接成片",
+      "sceneTags": "film editing bench, 16mm splicer, contact sheet, desk lamp",
+      "effect": {"int": 3, "chr": 2, "spr": -1},
+      "followup": {"delay": 3, "text": "首映时无名背影的家人坐到了头排，散场后把你片尾的空格补上了。", "effect": {"spr": 3, "chr": 2}}
+    },
+    {
+      "id": "youth-moon-post",
+      "track": "veil",
+      "route": "echo",
+      "direction": "月台信差",
+      "label": "接下无人敢签收的午夜平行邮班",
+      "sceneTags": "empty platform, sealed mailbag, twin moons, silver postmark",
+      "effect": {"int": 3, "lif": 4, "spr": -2},
+      "followup": {"delay": 4, "text": "一位乘客隔着两层车窗递回签收单，两次落笔的日期竟差了整整一代人。", "effect": {"lif": 4, "spr": 2}},
+      "requires": {"from": ["archive", "veil"]},
+      "addTags": ["次元共鸣"]
+    },
+    {
+      "id": "youth-ward",
+      "track": "care",
+      "route": "medicine",
+      "direction": "急诊调度员",
+      "label": "值守第一班急救台，用乡路图给车组报路",
+      "sceneTags": "emergency dispatch room, illuminated map, radio headset, flashing ambulance",
+      "effect": {"int": 3, "spr": 2, "str": -1},
+      "followup": {"delay": 2, "text": "一次山路封闭时你沿着旧图找到下坡捷径，车组把这段新路线编进了交接手册。", "effect": {"str": 2, "chr": 2}},
+      "requires": {"from": ["care", "field"]}
+    },
+    {
+      "id": "youth-debt-stall",
+      "track": "market",
+      "route": "food",
+      "direction": "负债摊主",
+      "label": "把欠条贴上摊车，靠一份热早餐慢慢还清",
+      "sceneTags": "steaming breakfast cart, repayment notebook, crowded commuter street",
+      "effect": {"mny": 4, "str": 2, "spr": -1},
+      "followup": {"delay": 3, "text": "最早来催款的人带着最后一张欠条排队，这次要了两份加蛋，不许你免单。", "effect": {"mny": 4, "spr": 2}},
+      "requires": {"stat": "mny", "max": 2},
+      "removeTags": ["996社畜", "待业中"]
+    },
+    {
+      "id": "youth-distance",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "两地相约的人",
+      "label": "接下异地工作，和恋人约定给这段距离一年",
+      "sceneTags": "two wall clocks, video call at night, moving boxes, paired railway tickets",
+      "effect": {"mny": 3, "spr": -3},
+      "followup": {"delay": 2, "text": "当初约定的一年过完后，你们不再按天数倒计时，合力把一间小屋收拾成周末都想回去的地方。", "effect": {"spr": 4, "mny": -1}},
+      "requires": {"tags": ["热恋中"]},
+      "addTags": ["两地有约"]
+    },
+    {
+      "id": "youth-flatmates",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "合住的老友",
+      "label": "拒掉更便宜的单间，同老朋友续签一份合租约",
+      "sceneTags": "shared apartment kitchen, two sets of keys, lease renewal, mismatched mugs",
+      "effect": {"spr": 4, "mny": -3},
+      "followup": {"delay": 3, "text": "你们分开住的那天，把合写的菜谱复印了两份。以后每逢搬家，厨房里先挂起来的总是它。", "effect": {"spr": 3, "int": 1}},
+      "addTags": ["亲友相伴"]
+    },
+    {
+      "id": "youth-one-way",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "单程票乘客",
+      "label": "卖掉带不走的家当，独自搬去从没住过的海边",
+      "sceneTags": "one-way train ticket, bicycle at coastal station, single suitcase, dawn sea",
+      "effect": {"str": 3, "mny": -3, "spr": 1},
+      "followup": {"delay": 3, "text": "旧家具都没找回来，海边的邻居却攒够一桌椅子。第一次请家里人来住时，你打开了两扇朝海的窗。", "effect": {"spr": 3, "chr": 2}},
+      "addTags": ["行路人"]
+    },
+    {
+      "id": "youth-roots",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "把根留下的人",
+      "label": "退回外地录用信，把租金省下来给家里添一间房",
+      "sceneTags": "declined offer letter, fresh wall paint, folding bed, family house",
+      "effect": {"spr": 3, "mny": -2, "int": -1},
+      "followup": {"delay": 3, "text": "新房间没人常住，却轮流接住了失恋的、失业的和临时回来的亲友；那张折叠床一直没闲过。", "effect": {"chr": 3, "spr": 2}}
+    }
+  ],
+  "debut": [
+    {
+      "id": "debut-forecast",
+      "track": "field",
+      "route": "science",
+      "direction": "预报领班",
+      "label": "公开未定稿的台风预报，换一次提前转移",
+      "sceneTags": "storm warning map, coastal radio tower, evacuation bus, rain-swept window",
+      "effect": {"int": 3, "spr": -2, "chr": 2},
+      "followup": {"delay": 2, "text": "居民把预报墙上的旧图送来装裱，图边的小字写着那晚撤走的最后一户人家。", "effect": {"chr": 4, "spr": 2}},
+      "risk": "过早预警可能损害信誉",
+      "gamble": {"chance": 0.24, "text": "风暴偏航，你在空荡车站逐户说明这次误报。", "effect": {"chr": -3}}
+    },
+    {
+      "id": "debut-night-line",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "夜班线路长",
+      "label": "请缆车公司腾出一夜，由你领班改检修线",
+      "sceneTags": "cable car depot, suspended carriage, inspection lamps, overhead wires",
+      "effect": {"str": 3, "int": 2, "mny": 2},
+      "followup": {"delay": 2, "text": "检修线启用以后，第一班车提早了七分钟，一直赶不上早班的清洁工坐上头班。", "effect": {"mny": 3, "str": 2}}
+    },
+    {
+      "id": "debut-recipe",
+      "track": "kitchen",
+      "route": "kitchen",
+      "direction": "食谱编辑",
+      "label": "和小馆厨师一店一店试写本地人的菜谱",
+      "sceneTags": "annotated recipe cards, chef tasting spoons, ink-stained cookbook proofs",
+      "effect": {"int": 2, "chr": 3, "spr": 2},
+      "followup": {"delay": 3, "text": "第一版食谱几乎没人按页码翻，大家最爱的是你收在每道菜后面的摊主来信。", "effect": {"mny": 3, "spr": 2}}
+    },
+    {
+      "id": "debut-subtitles",
+      "track": "stage",
+      "route": "stage",
+      "direction": "字幕导演",
+      "label": "给露天影展做实时字幕，把方言也带上幕布",
+      "sceneTags": "outdoor cinema, caption console, handwritten dialect notes, night audience",
+      "effect": {"int": 3, "chr": 3, "spr": -1},
+      "followup": {"delay": 2, "text": "首届听障观众评的最佳台词奖，颁给了你在雨声里临时补上的那句方言。", "effect": {"chr": 4}}
+    },
+    {
+      "id": "debut-dispute",
+      "track": "care",
+      "route": "civic",
+      "direction": "邻里调解员",
+      "label": "把店铺租约摊在长桌上，为住户主持协商",
+      "sceneTags": "community meeting hall, signed leases, chipped teacups, long wooden table",
+      "effect": {"spr": 3, "int": 2, "str": -1},
+      "followup": {"delay": 3, "text": "续租日那张长桌又摆在巷口，这次签字的是愿意合开幼托班的两家人。", "effect": {"lif": 2, "chr": 3}}
+    },
+    {
+      "id": "debut-shared-tools",
+      "track": "market",
+      "route": "business",
+      "direction": "共用工具库发起人",
+      "label": "拿首笔积蓄开工具库，按借用的天数收钱",
+      "sceneTags": "tool library, labeled drawers, lending slips, pegboard wall",
+      "effect": {"mny": -3, "int": 3, "spr": 2},
+      "followup": {"delay": 2, "text": "第一笔分红不是钱，是师傅们轮流值守的排班单，你终于休了开业后的第一个周末。", "effect": {"mny": 4, "lif": 1}}
+    },
+    {
+      "id": "debut-negatives",
+      "track": "archive",
+      "route": "cinema",
+      "direction": "底片修复师",
+      "label": "和暗房签三年约，修完水灾里捞出的底片",
+      "sceneTags": "water-damaged negatives, restoration bath, cotton gloves, darkroom safelight",
+      "effect": {"int": 4, "spr": 2, "mny": -2},
+      "followup": {"delay": 3, "text": "影像清晰起来的那一刻，一位来认照片的人认出了另一桩失散几十年的婚礼。", "effect": {"spr": 3, "chr": 2}}
+    },
+    {
+      "id": "debut-double",
+      "track": "veil",
+      "route": "echo",
+      "direction": "双向放映员",
+      "label": "给倒影里的影院接通第二台放映机",
+      "sceneTags": "mirrored projection booth, twin film projectors, overlapping light beams",
+      "effect": {"int": 4, "spr": -1, "lif": 3},
+      "followup": {"delay": 2, "text": "第二台机器放出一格你未曾拍过的街景，两边的观众在同一个笑点笑了。", "effect": {"lif": 4}},
+      "requires": {"from": ["archive", "veil"]}
+    },
+    {
+      "id": "debut-hometown",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "返乡的旅人",
+      "label": "离开已熟悉的城市，带着积蓄回故乡试住一年",
+      "sceneTags": "intercity coach, old courtyard key, returned suitcase, quiet hometown street",
+      "effect": {"mny": -3, "str": 2, "spr": 2},
+      "followup": {"delay": 3, "text": "试住期限早过了。旧城的朋友第一次来过夜，在门牌背后写了一个只有你们看得懂的新地址。", "effect": {"spr": 3, "str": 1}},
+      "addTags": ["回乡"]
+    },
+    {
+      "id": "debut-reset",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "重新划界的人",
+      "label": "结束一段只剩迁就的相处，把备用钥匙交还",
+      "sceneTags": "spare key on doorstep, two cups on separate shelves, dawn stairwell",
+      "effect": {"spr": -2, "str": 2, "int": 1},
+      "followup": {"delay": 2, "text": "很久以后收到对方一句平常问候。你能平静答复，也能在吃晚饭前自然地放下手机。", "effect": {"spr": 4}},
+      "removeTags": ["热恋中", "两地有约"],
+      "addTags": ["重新出发"]
+    },
+    {
+      "id": "debut-backpack",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "间隔年行者",
+      "label": "推迟第一份长期合约，拿一年时间走完想去的几站",
+      "sceneTags": "worn backpack, handwritten itinerary, local ferry, early morning harbor",
+      "effect": {"mny": -4, "spr": 3, "str": 2},
+      "followup": {"delay": 3, "text": "你没留多少旅行照片，只把沿路朋友写的地址装订起来。第一页的旅店后来真的成了你落脚的地方。", "effect": {"chr": 3, "int": 1}},
+      "addTags": ["行路人"]
+    }
+  ],
+  "prime": [
+    {
+      "id": "prime-wetland",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "湿地守护人",
+      "label": "推掉度假区的聘书，拿下河口五年的巡护权",
+      "sceneTags": "wetland watchtower, flock of shorebirds, tide charts, binoculars",
+      "effect": {"str": 3, "lif": 4, "mny": -3},
+      "followup": {"delay": 4, "text": "度假区撤去最后一排界桩那天，河口回来了消失多年的灰色幼鸟。", "effect": {"spr": 4, "str": 2}}
+    },
+    {
+      "id": "prime-factory",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "工厂接班人",
+      "label": "把面临停产的老车间改成员工合伙工坊",
+      "sceneTags": "factory floor, worker-owned workshop, brass nameplate, restored lathe",
+      "effect": {"mny": -4, "int": 3, "chr": 2},
+      "followup": {"delay": 3, "text": "工坊交第一份年报时，报废清单上的老车床已替三位学徒赚够了开店的押金。", "effect": {"mny": 7}},
+      "risk": "首单退货时需要垫付返工费",
+      "gamble": {"chance": 0.25, "text": "首批零件因公差被退回，你卖掉自己的车垫付返工费。", "effect": {"mny": -5}}
+    },
+    {
+      "id": "prime-supper",
+      "track": "kitchen",
+      "route": "food",
+      "direction": "街区宴席总厨",
+      "label": "把婚宴大单换成街坊人人负担得起的流水席",
+      "sceneTags": "shared banquet tables, enamel serving bowls, lantern courtyard, steaming broth",
+      "effect": {"spr": 4, "str": 2, "mny": -2},
+      "followup": {"delay": 2, "text": "一位当年只买得起半席的家长回来包下一桌，把座位挨个留给邻里。", "effect": {"chr": 3, "mny": 3}}
+    },
+    {
+      "id": "prime-matinee",
+      "track": "stage",
+      "route": "stage",
+      "direction": "剧团团长",
+      "label": "召回散伙的演员，只排一部他们想演的戏",
+      "sceneTags": "empty rehearsal stage, taped floor marks, old playbills, spotlight rehearsal",
+      "effect": {"chr": 4, "mny": -4, "spr": 3},
+      "followup": {"delay": 4, "text": "剧团终于坐满一场，谢幕时幕后的人也上了台，最早散伙的搭档站在你身边。", "effect": {"mny": 5, "chr": 2}}
+    },
+    {
+      "id": "prime-charter",
+      "track": "care",
+      "route": "medicine",
+      "direction": "社区诊所合伙人",
+      "label": "把空铺改成晚间诊所，让最晚收工的人也能来",
+      "sceneTags": "evening clinic, rolling shutters, examination lamp, folded work jackets",
+      "effect": {"mny": -4, "lif": 4, "spr": 3},
+      "followup": {"delay": 3, "text": "末班车司机第一次赶在关门前送同事过来，留给你们的锦旗缝在一块旧座套上。", "effect": {"str": 3, "spr": 2}}
+    },
+    {
+      "id": "prime-buyback",
+      "track": "market",
+      "route": "business",
+      "direction": "破产重组人",
+      "label": "与债主约在旧店分账，让每份新订单自己还旧债",
+      "sceneTags": "debt ledger, reopened storefront, stamped invoices, morning shutters",
+      "effect": {"mny": 4, "int": 3, "spr": 1},
+      "followup": {"delay": 3, "text": "最后一期欠款随货车抵达老店，债主没请你吃饭，却送来一张按市价开的新订单。", "effect": {"mny": 5, "spr": 2}},
+      "requires": {"stat": "mny", "max": 4},
+      "removeTags": ["待业中"]
+    },
+    {
+      "id": "prime-heirloom",
+      "track": "archive",
+      "route": "journalism",
+      "direction": "地方志主编",
+      "label": "腾出报纸整面，连载那些没有上过榜的人",
+      "sceneTags": "newspaper composing room, portrait proofs, red pencil, printing press",
+      "effect": {"chr": 3, "int": 2, "mny": -2},
+      "followup": {"delay": 3, "text": "第一批剪报被送回编辑部，空白处全是街坊自己补上的人名和街号。", "effect": {"spr": 4, "chr": 2}}
+    },
+    {
+      "id": "prime-counterpart",
+      "track": "veil",
+      "route": "echo",
+      "direction": "跨界译者",
+      "label": "把最难解释的一句家乡话教给另一个世界",
+      "sceneTags": "glass threshold, reflected town square, translation notebook, twin silhouettes",
+      "effect": {"int": 4, "spr": 3, "lif": 2},
+      "followup": {"delay": 3, "text": "第一次有那边的人寄来玩笑，不带译注你也能笑出来。教过的那句话已经有了新口音。", "effect": {"lif": 5}},
+      "requires": {"from": ["veil", "archive"]},
+      "addTags": ["次元共鸣"]
+    },
+    {
+      "id": "prime-mobile-therapy",
+      "track": "care",
+      "route": "medicine",
+      "direction": "康复带队人",
+      "label": "换掉熬夜值班，带病友走一段能随时坐下的路",
+      "sceneTags": "rehabilitation walk, riverside benches, folded route map, soft morning light",
+      "effect": {"str": 4, "lif": 6, "mny": -2},
+      "followup": {"delay": 2, "text": "那张标出每一把长椅的小图印出了新版，诊室走廊里终于多了能聊康复以外事情的角落。", "effect": {"spr": 3, "str": 2}},
+      "requires": {"tags": ["顽疾缠身", "住院经历", "996社畜"]},
+      "removeTags": ["996社畜"]
+    },
+    {
+      "id": "prime-lease",
+      "track": "market",
+      "route": "business",
+      "direction": "集体产权经纪人",
+      "label": "让租户都认一小股，凑齐留住整条街的首付",
+      "sceneTags": "shop keys, shareholders at market hall, property deeds, ink pads",
+      "effect": {"mny": 5, "chr": 3, "spr": -3},
+      "followup": {"delay": 4, "text": "产权登记换成一排小字的那天，不识字的铺主先认出了自己盖歪的指印。", "effect": {"mny": 5, "spr": 2}},
+      "risk": "合伙人退股时要先行垫款",
+      "gamble": {"chance": 0.32, "text": "一户临时退股，你替他垫了一个季度的付款。", "effect": {"mny": -6}}
+    },
+    {
+      "id": "prime-care-leave",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "回家陪诊的人",
+      "label": "放下正在争取的晋升，把半年留给需要照护的亲人",
+      "sceneTags": "train home, hospital appointment cards, family meal in thermos, quiet corridor",
+      "effect": {"mny": -5, "spr": 3, "str": -1},
+      "followup": {"delay": 3, "text": "那半年的陪诊单被你折成小册子，家人翻得最多的一页，其实是检查结束后去哪家吃馄饨。", "effect": {"spr": 5, "int": 1}},
+      "addTags": ["回乡"],
+      "removeTags": ["996社畜"]
+    },
+    {
+      "id": "prime-old-station",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "改道回乡的人",
+      "label": "辞掉安稳工作搬回小城，允许自己一年都没头衔",
+      "sceneTags": "resignation letter, rural station platform, borrowed van, house keys",
+      "effect": {"mny": -5, "lif": 4, "spr": 3},
+      "followup": {"delay": 4, "text": "履历空下的那一年没有补写。回乡的朋友登门时带来的，是你当初在陌生城市借出去的最后一把椅子。", "effect": {"spr": 4, "str": 2}},
+      "addTags": ["回乡"],
+      "removeTags": ["996社畜"]
+    },
+    {
+      "id": "prime-meet-again",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "愿意见面的人",
+      "label": "给疏远多年的亲友留一顿饭的时间，暂时不争输赢",
+      "sceneTags": "two bowls of noodles, quiet booth, rain on restaurant window, folded letter",
+      "effect": {"spr": 2, "mny": -1},
+      "followup": {"delay": 2, "text": "你们没有变回从前那么亲近，却能在同一张长桌上坐下吃饭；有人把缺了多年的那副筷子添上了。", "effect": {"spr": 3, "chr": 2}}
+    }
+  ],
+  "midlife": [
+    {
+      "id": "midlife-seed-vault",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "种质库保管员",
+      "label": "把菜场最后几份老品种藏进恒温库",
+      "sceneTags": "seed vault, handwritten specimen labels, dewar flasks, cold storage",
+      "effect": {"int": 3, "lif": 3, "mny": -1},
+      "followup": {"delay": 3, "text": "倒春寒后最早抽芽的，正是你留在恒温库最底层的那一小包。", "effect": {"mny": 3, "str": 2}}
+    },
+    {
+      "id": "midlife-floodgate",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "防汛工程师",
+      "label": "把明年的订单让给同行，赶在汛前修完一座闸",
+      "sceneTags": "floodgate, concrete spillway, steel wheel, cresting river",
+      "effect": {"str": 3, "int": 4, "mny": -2},
+      "followup": {"delay": 2, "text": "闸口第一次满负荷泄洪时，守闸人打来电话，一句话没说，只让你听水声。", "effect": {"chr": 4, "spr": 2}}
+    },
+    {
+      "id": "midlife-breakfast",
+      "track": "kitchen",
+      "route": "food",
+      "direction": "学校供餐师",
+      "label": "重回学校食堂，替整个年级订一季早餐",
+      "sceneTags": "school breakfast counter, porridge vat, trays of steamed bread, dawn windows",
+      "effect": {"str": 2, "spr": 3, "mny": 2},
+      "followup": {"delay": 2, "text": "那季早餐的最后一天，孩子们把空盘叠成一座塔，最小的那位踩着凳子放上塔顶。", "effect": {"chr": 2, "spr": 3}}
+    },
+    {
+      "id": "midlife-second-cast",
+      "track": "stage",
+      "route": "stage",
+      "direction": "替补演员导师",
+      "label": "排一场全由替补站主位的周末演出",
+      "sceneTags": "understudy rehearsal, costumes on rails, stage chalk, velvet curtains",
+      "effect": {"chr": 3, "spr": 3, "mny": -2},
+      "followup": {"delay": 3, "text": "原先总替别人报幕的学员得了头奖，上台只说了一句话，今晚这场我自己演。", "effect": {"chr": 4}}
+    },
+    {
+      "id": "midlife-council",
+      "track": "care",
+      "route": "civic",
+      "direction": "街区议事主持",
+      "label": "搁下自己的竞选，把无障碍电梯方案带进议事厅",
+      "sceneTags": "public hearing, ramp model, wheelchair-height microphone, city hall",
+      "effect": {"spr": 3, "chr": 3, "int": 1},
+      "followup": {"delay": 3, "text": "楼梯口第一块踏板被拆下来留作纪念，你把它交给最早在议事厅举手的孩子。", "effect": {"str": 2, "lif": 3}}
+    },
+    {
+      "id": "midlife-bridge-fund",
+      "track": "market",
+      "route": "business",
+      "direction": "互助基金掌柜",
+      "label": "把剩下一半的红利交给小店主合办周转金",
+      "sceneTags": "cashbook, shared fund box, market stall receipts, brass pen",
+      "effect": {"mny": -4, "spr": 3, "chr": 2},
+      "followup": {"delay": 2, "text": "最早借钱修冷柜的店主回来填表，这次填的是愿意再借给别人的数目。", "effect": {"mny": 6, "spr": 2}}
+    },
+    {
+      "id": "midlife-hearings",
+      "track": "archive",
+      "route": "journalism",
+      "direction": "调查编辑",
+      "label": "用半年核实一张老名单，实名发表勘误",
+      "sceneTags": "reporter desk, archive folders, marked-up proofs, desk telephone",
+      "effect": {"int": 4, "spr": -2, "chr": 3},
+      "followup": {"delay": 2, "text": "报馆收到一封只写谢谢的信，寄信人的名字正是那张名单上更正的最后一个。", "effect": {"spr": 4, "chr": 2}}
+    },
+    {
+      "id": "midlife-lens",
+      "track": "veil",
+      "route": "immortal",
+      "direction": "夜空测绘师",
+      "label": "将多年观测合成一片能看见过去时辰的镜片",
+      "sceneTags": "celestial lens, star atlas, observatory slit, blue starlight",
+      "effect": {"int": 4, "lif": 5, "mny": -2},
+      "followup": {"delay": 4, "text": "镜片在一个没月亮的晚上照出了你第一次抬头的角度，后来的学生据此校准了整架望远镜。", "effect": {"lif": 4, "int": 2}},
+      "requires": {"from": ["field", "veil"]},
+      "addTags": ["摸到灵气"]
+    },
+    {
+      "id": "midlife-far-care",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "保留两座城的人",
+      "label": "维持异地生活，和家人商量交替陪护的日历",
+      "sceneTags": "two city maps, shared care calendar, packed overnight bag, station clock",
+      "effect": {"mny": -3, "spr": -2, "int": 2},
+      "followup": {"delay": 3, "text": "日历翻过三轮，终于有人肯替你接下一次往返。那天你不赶车，坐在家里慢慢吃完了一碗饭。", "effect": {"lif": 3, "spr": 3}}
+    },
+    {
+      "id": "midlife-return-key",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "收回时间的人",
+      "label": "拒绝替总失约的旧友收拾残局，约一次当面说清",
+      "sceneTags": "returned keys, empty cafe table, handwritten boundaries, winter afternoon",
+      "effect": {"spr": -2, "lif": 3, "int": 1},
+      "followup": {"delay": 2, "text": "旧友第一次自己处理完麻烦再打来电话，约你见面只为分享一小件好事。你们这次都准时。", "effect": {"spr": 4}}
+    }
+  ],
+  "twilight": [
+    {
+      "id": "twilight-pilgrim",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "自然步道领路人",
+      "label": "把药盒和望远镜一起装好，带新退休的人认鸟",
+      "sceneTags": "binoculars, walking poles, reedbed boardwalk, migratory birds",
+      "effect": {"str": 2, "lif": 8, "spr": 2},
+      "followup": {"delay": 3, "text": "步道入口多了一块“今天哪种鸟会来”的翻牌，每块背后都是学员给你留的一句话。", "effect": {"str": 2, "lif": 3}}
+    },
+    {
+      "id": "twilight-clockshop",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "钟表修复人",
+      "label": "接下快关门的钟表铺，只修值得等的旧时钟",
+      "sceneTags": "clockmaker bench, loupe, pendulum clocks, amber task lamp",
+      "effect": {"int": 3, "lif": 4, "spr": 3},
+      "followup": {"delay": 3, "text": "那台停过整整一代人的座钟重新报时时，你陪老客人坐在门口，把第一声从头听到了尾。", "effect": {"spr": 3, "lif": 3}}
+    },
+    {
+      "id": "twilight-community-oven",
+      "track": "kitchen",
+      "route": "food",
+      "direction": "社区炉主",
+      "label": "退休后每周只开炉一天，让街坊轮流烤自己的面包",
+      "sceneTags": "neighborhood brick oven, floury hands, braided loaves, shared courtyard",
+      "effect": {"lif": 6, "spr": 4, "mny": -2},
+      "followup": {"delay": 2, "text": "炉门第一次由别人独立开启，你坐在小椅上尝到了与自己口味完全不同的头炉。", "effect": {"str": 2, "spr": 3}}
+    },
+    {
+      "id": "twilight-late-show",
+      "track": "stage",
+      "route": "stage",
+      "direction": "银龄演员",
+      "label": "把退休演出排成午场，带老朋友一起登台",
+      "sceneTags": "matinee theater, silver-haired cast, vintage stage shoes, golden footlights",
+      "effect": {"chr": 4, "str": 2, "spr": 3},
+      "followup": {"delay": 2, "text": "首次午场演出卖完了票，你们把加场时间定在午睡之后，给每位演员留够下台的时间。", "effect": {"spr": 3, "str": 2}}
+    },
+    {
+      "id": "twilight-respite",
+      "track": "care",
+      "route": "medicine",
+      "direction": "喘息服务发起人",
+      "label": "把旧院子交给照护者轮班，留出半天只属于自己",
+      "sceneTags": "respite garden, shaded chairs, community care roster, teapot",
+      "effect": {"spr": 4, "lif": 7, "mny": -2},
+      "followup": {"delay": 3, "text": "轮班表换过许多字迹，第一位来歇脚的家属如今专程开门给新来的人泡茶。", "effect": {"str": 2, "lif": 3}},
+      "removeTags": ["996社畜"]
+    },
+    {
+      "id": "twilight-fair-rent",
+      "track": "market",
+      "route": "heir",
+      "direction": "公益房东",
+      "label": "把两间铺面低租给学徒，合同写明不许熬夜还钱",
+      "sceneTags": "key handover, handwritten lease, tiny workshop fronts, evening sunlight",
+      "effect": {"mny": -3, "lif": 4, "spr": 4},
+      "followup": {"delay": 3, "text": "两家小铺没撑成连锁店，却给了下一届学徒两把钥匙，房租照旧价续了一年。", "effect": {"mny": 4, "spr": 2}}
+    },
+    {
+      "id": "twilight-memoirs",
+      "track": "archive",
+      "route": "journalism",
+      "direction": "口述史作者",
+      "label": "把日记铺上长桌，请旧对手也来讲同一段往事",
+      "sceneTags": "oral history table, dual microphones, diaries, afternoon blinds",
+      "effect": {"int": 3, "spr": 3, "lif": 3},
+      "followup": {"delay": 3, "text": "成书的那晚你才看见，旧对手把两段争议的叙述一起留下了，谁也没替另一个人删词。", "effect": {"chr": 3, "spr": 2}}
+    },
+    {
+      "id": "twilight-box-vigil",
+      "track": "veil",
+      "route": "immortal",
+      "direction": "百岁守约人",
+      "label": "放下手里的急事，给未拆的约定多攒十五年",
+      "sceneTags": "sealed wooden box, observation calendar, rooftop chair, moonlit teacup",
+      "effect": {"lif": 15, "spr": 2, "int": 2},
+      "followup": {"delay": 4, "text": "等候的日子被装订成册。离约定还有些年头，你发觉自己已经认识每一季的第一声鸟鸣。", "effect": {"lif": 6}},
+      "requires": {"talents": ["mystery-box", "night-cultivator", "old-watch", "echo"]},
+      "addTags": ["百岁之约"]
+    },
+    {
+      "id": "twilight-solo-trip",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "晚年独旅行者",
+      "label": "把退休金拨出一小份，独自订一张慢船票",
+      "sceneTags": "single ferry berth, silver hair, canvas travel bag, open estuary",
+      "effect": {"mny": -3, "spr": 4, "lif": 5},
+      "followup": {"delay": 2, "text": "家人总问独自旅行怕不怕，你寄回一张船票背面画的小地图，圈出的全是沿途愿意替你指路的人。", "effect": {"str": 2, "spr": 3}},
+      "addTags": ["行路人"]
+    },
+    {
+      "id": "twilight-adopt-family",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "自选家人",
+      "label": "把空屋变成朋友们轮流来吃晚饭的家，门口多配几把钥匙",
+      "sceneTags": "several house keys, long dinner table, steaming dishes, warmly lit doorway",
+      "effect": {"mny": -2, "spr": 5, "lif": 3},
+      "followup": {"delay": 3, "text": "有人晚到了两个钟头，照样凭自己的钥匙推门，锅里那份饭从今往后再也不必叫“给客人留的”。", "effect": {"spr": 4, "lif": 2}},
+      "addTags": ["亲友相伴"]
+    },
+    {
+      "id": "twilight-separate",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "有各自房间的人",
+      "label": "和恋人商量各住一间近屋，把相见留给真心想见的时候",
+      "sceneTags": "two nearby apartment windows, shared courtyard gate, separate reading lamps",
+      "effect": {"mny": -3, "spr": 3, "lif": 3},
+      "followup": {"delay": 3, "text": "一场大雪封住小巷，隔壁窗台亮起原先约好的灯号。你发现隔着一段路，也可以一起过完一个夜晚。", "effect": {"spr": 4}},
+      "requires": {"tags": ["热恋中"]},
+      "addTags": ["两地有约"]
+    }
+  ],
+  "retirement": [
+    {
+      "id": "retirement-star-count",
+      "track": "field",
+      "route": "science",
+      "direction": "民间观星师",
+      "label": "重开废弃观测点，让孩子来数第一次流星雨",
+      "sceneTags": "old observatory, folding chairs, meteor trails, blanket under stars",
+      "effect": {"int": 2, "lif": 5, "spr": 2},
+      "followup": {"delay": 2, "text": "前来观测的孩子在你的旧星图边补画了新点，天亮前还给你留了最厚的那条毛毯。", "effect": {"spr": 3, "lif": 2}}
+    },
+    {
+      "id": "retirement-handbook",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "老手艺记录人",
+      "label": "把最后一道靠手感的工序拆成学徒能看懂的图",
+      "sceneTags": "technical drawings, leather calipers, apprentice desk, daylight workshop",
+      "effect": {"int": 3, "chr": 2, "lif": 3},
+      "followup": {"delay": 3, "text": "学徒按图做的第一个成品少了一道刀痕；你看得出，他已经找到了自己的下刀角度。", "effect": {"spr": 3, "mny": 2}}
+    },
+    {
+      "id": "retirement-last-course",
+      "track": "kitchen",
+      "route": "kitchen",
+      "direction": "家宴传菜人",
+      "label": "教三代人各做一道菜，由最小的那位掌勺",
+      "sceneTags": "three generations, low stove, family table, battered wok",
+      "effect": {"spr": 4, "str": 2, "lif": 3},
+      "followup": {"delay": 2, "text": "今年那桌菜少放了一味盐，人人都说吃得明白，因为终于尝得出每个人负责哪一道。", "effect": {"spr": 3, "lif": 2}}
+    },
+    {
+      "id": "retirement-small-stage",
+      "track": "stage",
+      "route": "stage",
+      "direction": "乡镇剧场守门人",
+      "label": "把巡演箱留下，给新剧团管一季后台",
+      "sceneTags": "backstage keys, costume trunk, village theater, bare bulbs",
+      "effect": {"chr": 2, "spr": 3, "lif": 3},
+      "followup": {"delay": 2, "text": "新剧团第一次单独返场时你站在门口，谢幕声比从台中央听来要多绕一圈。", "effect": {"chr": 3, "spr": 2}}
+    },
+    {
+      "id": "retirement-letters",
+      "track": "care",
+      "route": "education",
+      "direction": "晚年通信导师",
+      "label": "每个月回一封学生来信，只讨论一个真难题",
+      "sceneTags": "writing desk, handwritten letters, fountain pen, quiet afternoon",
+      "effect": {"int": 2, "spr": 4, "lif": 3},
+      "followup": {"delay": 3, "text": "最早总问你怎么办的人，在新来信里夹了一封自己写给学生的回信。", "effect": {"spr": 3, "lif": 2}}
+    },
+    {
+      "id": "retirement-last-market",
+      "track": "market",
+      "route": "business",
+      "direction": "周末市集监秤人",
+      "label": "领下集市公秤钥匙，让每家摊位都能校秤",
+      "sceneTags": "public weighing scale, brass weights, morning market, old ledger",
+      "effect": {"str": 2, "int": 2, "lif": 4},
+      "followup": {"delay": 2, "text": "换掉全部旧砝码时，你发现磨损最厉害的是最大的一枚，街坊笑说终于买得起大份了。", "effect": {"mny": 3, "spr": 2}}
+    },
+    {
+      "id": "retirement-home-museum",
+      "track": "archive",
+      "route": "cinema",
+      "direction": "客厅博物馆馆员",
+      "label": "挂出每周开放的门牌，把旧物的故事讲给陌生人",
+      "sceneTags": "front room museum, family photographs, handwritten object labels, open door",
+      "effect": {"spr": 4, "chr": 2, "lif": 3},
+      "followup": {"delay": 2, "text": "你的客厅里多了第一件寄存展品，来访的人第一次在门口问起别人的故事。", "effect": {"spr": 3, "chr": 2}}
+    },
+    {
+      "id": "retirement-orbit",
+      "track": "veil",
+      "route": "echo",
+      "direction": "星图归档人",
+      "label": "照着梦里的信标，把老家编进新一代星图",
+      "sceneTags": "holographic star map, hometown beacon, old brass compass, darkened study",
+      "effect": {"int": 2, "lif": 8, "spr": 2},
+      "followup": {"delay": 3, "text": "星图定位成功时，熟悉的灯号从屏幕那面闪了三次，和你年轻时约下的暗号丝毫不差。", "effect": {"lif": 4}},
+      "requires": {"from": ["field", "veil", "archive"]}
+    },
+    {
+      "id": "retirement-address-book",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "旧友来访人",
+      "label": "照着褪色的地址簿去见旧朋友，把空椅子也留在照片里",
+      "sceneTags": "faded address book, group photo, empty chair, teahouse reunion",
+      "effect": {"mny": -2, "spr": 3, "lif": 3},
+      "followup": {"delay": 2, "text": "照片轮流寄过几座城市，背后的签名越来越多；最后回来时，就连空椅子也被认真写下了名字。", "effect": {"spr": 4}}
+    },
+    {
+      "id": "retirement-pilgrim-rail",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "慢车常客",
+      "label": "拒绝一趟排满景点的旅行，自己乘慢车逐站停留",
+      "sceneTags": "slow local train, small country platforms, walking stick, mountain sunset",
+      "effect": {"mny": -2, "str": 2, "lif": 3},
+      "followup": {"delay": 3, "text": "路线图上没打几个勾，你却能叫出五位车站值班员的名字。最后一趟返程，他们都来开门相送。", "effect": {"spr": 3, "chr": 2}},
+      "addTags": ["行路人"]
+    }
+  ],
+  "ascension": [
+    {
+      "id": "ascension-reseed",
+      "track": "field",
+      "route": "naturalist",
+      "direction": "星球播种者",
+      "label": "带着故土的种子，替第一颗冷星造一座温室",
+      "sceneTags": "orbital greenhouse, frost-covered seedlings, copper sun mirrors, distant planet",
+      "effect": {"lif": 18, "str": 4, "int": 3},
+      "followup": {"delay": 5, "text": "温室的第一批种子落到舱外。第一位不用温室照看就能扎根的生命，偏偏是旧院里的杂草。", "effect": {"lif": 10, "spr": 3}}
+    },
+    {
+      "id": "ascension-sky-dock",
+      "track": "craft",
+      "route": "engineering",
+      "direction": "云港工匠",
+      "label": "拆下最后一段天梯，在云上开一座修船厂",
+      "sceneTags": "cloud shipyard, suspended gantry, copper hull, luminous cloud sea",
+      "effect": {"lif": 15, "int": 5, "str": 2},
+      "followup": {"delay": 4, "text": "第一艘靠自己的龙骨穿过星河的船返港时，船员给船厂送了一只走得极慢的地球钟。", "effect": {"lif": 8, "mny": 4}}
+    },
+    {
+      "id": "ascension-comet-table",
+      "track": "kitchen",
+      "route": "kitchen",
+      "direction": "彗尾食堂掌勺人",
+      "label": "在彗星尾支一把铁锅，收下一份宇宙送餐单",
+      "sceneTags": "comet tail diner, cast iron wok, nebula steam, orbital counter",
+      "effect": {"lif": 17, "str": 4, "spr": 3},
+      "followup": {"delay": 3, "text": "第一位跨星系来回访的客人要了白水面，他说当初就是这个味道告诉他能回家。", "effect": {"lif": 8, "spr": 4}}
+    },
+    {
+      "id": "ascension-aurora-conductor",
+      "track": "stage",
+      "route": "stage",
+      "direction": "极光指挥",
+      "label": "站进磁暴的正中，把极光编成能看见的合奏",
+      "sceneTags": "aurora orchestra, magnetic storm, conductor silhouette, polar sky",
+      "effect": {"lif": 18, "chr": 5, "spr": -3},
+      "followup": {"delay": 4, "text": "八光年外送来第一排观众的返场请求，只有三下小小的闪烁，却准得和当时的拍子一样。", "effect": {"lif": 8, "chr": 4}},
+      "risk": "磁暴有提前终结本次人生的危险",
+      "gamble": {"chance": 0.14, "text": "磁暴击穿了指挥台的护罩，生命胶片在一道白光里断开。", "effect": {}, "fatal": true}
+    },
+    {
+      "id": "ascension-time-clinic",
+      "track": "care",
+      "route": "medicine",
+      "direction": "时隙照护人",
+      "label": "沿时间裂隙回诊，陪每个独自候诊的人等一班车",
+      "sceneTags": "time-lapse clinic corridor, lantern, parallel waiting rooms, comet light",
+      "effect": {"lif": 16, "spr": 5, "str": 2},
+      "followup": {"delay": 4, "text": "那些你陪过的人把路灯一盏盏打开，你终于可以沿着它们，走回属于自己的那一天。", "effect": {"lif": 9, "str": 3}},
+      "addTags": ["时隙来客"]
+    },
+    {
+      "id": "ascension-bridge-deed",
+      "track": "market",
+      "route": "business",
+      "direction": "星港契约人",
+      "label": "用空白契约换下一座星桥，免掉两端第一班路费",
+      "sceneTags": "spaceport bridge, translucent contracts, orbital customs hall, star trails",
+      "effect": {"lif": 16, "mny": 6, "int": 2},
+      "followup": {"delay": 3, "text": "星桥第一季结账亏得彻底，却有两地的孩子在同一天学会了对岸的问好方式。", "effect": {"spr": 5, "lif": 7}}
+    },
+    {
+      "id": "ascension-long-cut",
+      "track": "archive",
+      "route": "echo",
+      "direction": "人生底片保管员",
+      "label": "留在两重银幕之间，接住那些来不及冲洗的结尾",
+      "sceneTags": "parallel projection rooms, endless film strips, double exposure, silver doorway",
+      "effect": {"lif": 20, "int": 4, "spr": 3},
+      "followup": {"delay": 4, "text": "片库里多出一段从没拍过的结尾。你放完才认出，那是观众替你留下的最后一次返场。", "effect": {"lif": 10, "spr": 3}},
+      "addTags": ["次元共鸣", "击穿银幕"]
+    },
+    {
+      "id": "ascension-lightning",
+      "track": "veil",
+      "route": "immortal",
+      "direction": "九劫引路人",
+      "label": "重上屋顶，在九重雷声中给后来人留一道路",
+      "sceneTags": "rooftop spirit formation, nine lightning arcs, rain-soaked robes, glowing talisman",
+      "effect": {"str": 6, "lif": 20, "int": 4},
+      "followup": {"delay": 3, "text": "雷云散开后，第一位后来者踩着你点亮的阵眼走出雨幕，手里还拎着给师父留的热茶。", "effect": {"lif": 10, "int": 3}},
+      "requires": {"from": ["veil", "field"]},
+      "addTags": ["凝气筑基"]
+    },
+    {
+      "id": "ascension-goodbye",
+      "track": "bonds",
+      "route": "kinship",
+      "direction": "跨时空送行人",
+      "label": "借一次穿越时间的机会，只为给来不及告别的人送行",
+      "sceneTags": "platform between eras, familiar silhouette, lantern, silver farewell train",
+      "effect": {"spr": 5, "lif": 14, "int": -2},
+      "followup": {"delay": 3, "text": "时隙合上以后，你的桌上多了一杯早已泡凉的茶。你一口喝完，这一次没有留下想说却没说的话。", "effect": {"spr": 4, "lif": 8}}
+    },
+    {
+      "id": "ascension-nomad",
+      "track": "journey",
+      "route": "traveler",
+      "direction": "星际游民",
+      "label": "把永生者的固定居所退掉，成为星系间的普通过客",
+      "sceneTags": "interstellar sleeper berth, small luggage, drifting space station, open star field",
+      "effect": {"mny": -5, "lif": 20, "str": 4},
+      "followup": {"delay": 4, "text": "第一封寄给流浪星港的信辗转追上你时，信封上盖满了沿途居民替你转寄的邮戳。", "effect": {"spr": 4, "chr": 3}},
+      "addTags": ["行路人"]
+    }
+  ]
+}

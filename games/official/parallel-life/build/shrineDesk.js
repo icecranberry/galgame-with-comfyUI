@@ -8,8 +8,13 @@ export function makeDesk(scene, m, contactMaterial) {
   const tex = new T.TextureLoader()
   const cloth = tex.load(dyeMap)
   cloth.colorSpace = T.SRGBColorSpace
-  cloth.anisotropy = 4
-  const textile = m.make('linen', { map: cloth, color: 0xd1d9e5, bumpScale: 0.014 })
+  cloth.anisotropy = m.indigo.map.anisotropy
+  const textile = m.make('linen', { map: cloth, color: 0xd1d9e5, bumpScale: 0.021 })
+  // Keep the printed border in place and repeat the fine weave across the cloth independently.
+  for (const key of ['bumpMap', 'roughnessMap']) {
+    textile[key] = textile[key].clone()
+    textile[key].repeat.set(3, 2)
+  }
   const room = tex.load(roomPlate)
   room.colorSpace = T.SRGBColorSpace
   room.repeat.set(1, 0.49)

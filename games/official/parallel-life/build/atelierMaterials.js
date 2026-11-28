@@ -32,7 +32,7 @@ function grain(kind, x, y, fine) {
     const vein = Math.sin(TAU * v * (kind === 'hinoki' ? 23 : 38) + flow)
     return (
       0.12 * Math.sin(TAU * v * 3 + 0.5 * flow) -
-      0.28 * Math.pow(0.5 + 0.5 * vein, 7) +
+      (kind === 'hinoki' ? 0.39 : 0.28) * Math.pow(0.5 + 0.5 * vein, 7) +
       0.09 * Math.sin(TAU * 79 * v + flow * 2) +
       0.16 * fine
     )
@@ -45,7 +45,7 @@ function grain(kind, x, y, fine) {
   if (kind === 'linen') {
     const warp = Math.cos((TAU * x) / 5.12),
       weft = Math.cos((TAU * y) / 6.4)
-    return 0.4 * warp + 0.35 * weft + 0.14 * warp * weft + 0.16 * fine
+    return 0.46 * warp + 0.41 * weft + 0.2 * warp * weft + 0.16 * fine
   }
   const cloud = Math.sin(TAU * (u * 3 + v)) * Math.cos(TAU * (v * 4 - u))
   if (kind === 'glaze') return cloud * 0.22 + (fine > 0.975 ? -0.8 : 0.14 * fine) + 0.1 * Math.cos(TAU * v * 17)
@@ -88,7 +88,7 @@ export function createAtelierMaterials(renderer) {
     if (!generated.has(surface)) {
       const maps = makeMaps(surface)
       Object.values(maps).forEach((t) => {
-        t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
+        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
       })
       generated.set(surface, maps)
     }

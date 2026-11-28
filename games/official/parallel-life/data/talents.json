@@ -2,474 +2,705 @@
   {
     "id": "night-grill",
     "name": "半夜外卖召唤师",
+    "brief": "听得出三条街外哪家在烤串",
     "rarity": "common",
-    "effect": "体质 -1，快乐常驻",
+    "effect": "体质 -1，快乐常驻，心态 +3、寿元 -1",
     "description": "凌晨两点不点一份烧烤，总觉得这一天没有闭环。",
-    "statDelta": { "str": -1 },
-    "rule": {
-      "route": "food",
-      "perk": "joy",
-      "age": 19,
-      "event": "凭听声分辨出三条街外的烤串摊，夜宵互助会推你当了会长。"
-    }
+    "statDelta": {"str": -1, "spr": 3, "lif": -1},
+    "rule": {"route": "food", "perk": "joy", "age": 19, "event": "凭听声分辨出三条街外的烤串摊，夜宵互助会推你当了会长。"},
+    "tags": ["夜宵熟客"]
   },
   {
     "id": "wrong-turn",
     "name": "路痴但总能撞见好店",
+    "brief": "迷路时更容易撞见奇遇",
     "rarity": "common",
-    "effect": "智力 -1，隐藏奇遇率 +15%",
+    "effect": "智力 -1，隐藏奇遇率 +15%，心态 +1",
     "description": "导航说直走，你拐进了巷子深处，顺手发现一家神级拉面摊。",
-    "statDelta": { "int": -1 },
-    "rule": { "perk": "detour" }
+    "statDelta": {"int": -1, "spr": 1},
+    "rule": {"perk": "detour"},
+    "tags": ["走岔达人"]
   },
   {
     "id": "dinner-video",
     "name": "电子榨菜鉴赏家",
+    "brief": "少年时不易被压力拖垮",
     "rarity": "common",
-    "effect": "家境 +0，12~25 岁压力免疫",
+    "effect": "家境 +0，12~25 岁压力免疫，心态 +3",
     "description": "只要下饭视频选得对，白米饭也能吃出满汉全席的幸福。",
-    "statDelta": { "mny": 0 },
-    "rule": { "perk": "calm" }
+    "statDelta": {"mny": 0, "spr": 3},
+    "rule": {"perk": "calm"},
+    "tags": ["饭点无忧"]
   },
   {
     "id": "blank-face",
     "name": "天然呆护盾",
+    "brief": "遇上社交冷场也能稳住",
     "rarity": "rare",
-    "effect": "颜值 +2，社交尴尬伤害减半",
+    "effect": "颜值 +2，社交尴尬伤害减半，心态 +1",
     "description": "只要你自己没意识到冷场，尴尬的就是全世界。",
-    "statDelta": { "chr": 2 },
-    "rule": { "perk": "shield" }
+    "statDelta": {"chr": 2, "spr": 1},
+    "rule": {"perk": "shield"},
+    "tags": ["镇定自若"]
   },
   {
     "id": "thrift",
     "name": "二手市场捡漏王",
+    "brief": "每十年有一次捡漏机会",
     "rarity": "rare",
-    "effect": "家境 +2，每 10 年额外财富检定",
+    "effect": "家境 +2，每 10 年额外财富检定，心态 +1",
     "description": "花三十块淘回来的破茶壶，转手被收藏家加了三个零。",
-    "statDelta": { "mny": 2 },
-    "rule": { "perk": "thrift", "route": "business" }
+    "statDelta": {"mny": 2, "spr": 1},
+    "rule": {"perk": "thrift", "route": "business"},
+    "tags": ["识货"]
   },
   {
     "id": "test-kitchen",
     "name": "厨房核爆研发者",
+    "brief": "家政课上能炒出发明奖",
     "rarity": "rare",
-    "effect": "体质 +1，解锁【黑暗料理界】支线",
+    "effect": "体质 +1，解锁【黑暗料理界】支线，心态 +1",
     "description": "你只是想煎个蛋，消防车却已经在楼下待命了。",
-    "statDelta": { "str": 1 },
-    "rule": {
-      "route": "kitchen",
-      "age": 15,
-      "event": "家政课那颗会自己弹出锅的荷包蛋，被老师以发明作品名义送展。"
-    }
+    "statDelta": {"str": 1, "spr": 1},
+    "rule": {"route": "kitchen", "age": 15, "event": "家政课那颗会自己弹出锅的荷包蛋，被老师以发明作品名义送展。"},
+    "tags": ["摇锅学徒"]
   },
   {
     "id": "cat-envoy",
     "name": "猫猫外交官",
+    "brief": "流浪猫认得你，偶尔带路",
     "rarity": "rare",
-    "effect": "颜值 +1，全镇流浪动物好感拉满",
+    "effect": "颜值 +1，全镇流浪动物好感拉满，心态 +1",
     "description": "你路过巷口时，整条街的橘猫都会排成两列向你致敬。",
-    "statDelta": { "chr": 1 },
-    "rule": { "perk": "cats", "age": 8, "event": "猫群领你找到了丢失的钥匙，还把半条小鱼干当作停车费。" }
+    "statDelta": {"chr": 1, "spr": 1},
+    "rule": {"perk": "cats", "age": 8, "event": "猫群领你找到了丢失的钥匙，还把半条小鱼干当作停车费。"},
+    "tags": ["猫群之友"]
   },
   {
     "id": "masked-star",
     "name": "社恐但全网爆红",
+    "brief": "戴上面具，反倒容易走红",
     "rarity": "epic",
-    "effect": "颜值 +2，解锁【蒙面顶流】支线",
+    "effect": "颜值 +2，解锁【蒙面顶流】支线，心态 +1",
     "description": "本来只是想发条吐槽视频，醒来发现粉丝破了三百万。",
-    "statDelta": { "chr": 2 },
-    "rule": { "route": "masked" }
+    "statDelta": {"chr": 2, "spr": 1},
+    "rule": {"route": "masked"},
+    "tags": ["蒙面新人"]
   },
   {
     "id": "night-cultivator",
     "name": "熬夜修仙预备役",
+    "brief": "从熬夜开始修仙",
     "rarity": "epic",
-    "effect": "体质 +2，智力 +2，解锁【都市轻修仙】隐藏线",
+    "effect": "体质 +2，智力 +2，解锁【都市轻修仙】隐藏线，心态 +1",
     "description": "别人通宵掉头发，你通宵居然隐约摸到了炼气期门槛。",
-    "statDelta": { "str": 2, "int": 2 },
-    "rule": { "route": "immortal" }
+    "statDelta": {"str": 2, "int": 2, "spr": 1},
+    "rule": {"route": "immortal"},
+    "tags": ["摸到灵气"]
   },
   {
     "id": "old-watch",
     "name": "祖传神秘旧怀表",
+    "brief": "第一次命悬一线时能倒拨时间",
     "rarity": "epic",
-    "effect": "家境 +1，30 岁前免疫一次早退危机",
+    "effect": "家境 +1，首次致命危机倒拨怀表，寿元 +12、心态 +4",
     "description": "关键时刻指针倒转了三格，把你从社死边缘硬生生拽了回来。",
-    "statDelta": { "mny": 1 },
-    "rule": { "perk": "watch" }
+    "statDelta": {"mny": 1},
+    "rule": {"perk": "watch"},
+    "tags": ["怀表守时"]
   },
   {
     "id": "read-room",
     "name": "满级人类观察家",
+    "brief": "做生意时更容易遇到好事",
     "rarity": "epic",
     "effect": "智力 +3，商战与职场事件胜率大幅提升",
     "description": "别人还没张嘴，你已经把对方的底牌算得明明白白。",
-    "statDelta": { "int": 3 },
-    "rule": { "perk": "observer", "route": "business" }
+    "statDelta": {"int": 3},
+    "rule": {"perk": "observer", "route": "business"},
+    "tags": ["善察人心"]
   },
   {
     "id": "koi",
     "name": "锦鲤附体·天选欧皇",
+    "brief": "好事更容易落到你头上",
     "rarity": "legendary",
-    "effect": "全属性 +2，抽奖与奇遇必出正向高光",
+    "effect": "全属性 +2，抽奖与奇遇必出正向高光，心态 +1",
     "description": "买瓶饮料连中七次再来一瓶，便利店老板见你就头疼。",
-    "statDelta": { "chr": 2, "int": 2, "str": 2, "mny": 2 },
-    "rule": { "perk": "luck" }
+    "statDelta": {"chr": 2, "int": 2, "str": 2, "mny": 2, "spr": 1},
+    "rule": {"perk": "luck"},
+    "tags": ["鸿运当头"]
   },
   {
     "id": "echo",
     "name": "平行世界记忆残响",
+    "brief": "有机会遇见另一个自己",
     "rarity": "legendary",
     "effect": "智力 +3，颜值 +2，解锁【跨次元重逢】隐藏线",
     "description": "总觉得梦里有个熟悉的身影，正隔着屏幕笑嘻嘻地看着自己。",
-    "statDelta": { "int": 3, "chr": 2 },
-    "rule": { "route": "echo" }
+    "statDelta": {"int": 3, "chr": 2},
+    "rule": {"route": "echo"},
+    "tags": ["次元共鸣"]
   },
   {
     "id": "legacy",
     "name": "百亿继承人体验卡",
+    "brief": "成年那天收到一串遗产钥匙",
     "rarity": "legendary",
     "effect": "家境直接 +6，触发【豪门荒诞剧】专属事件链",
     "description": "十八岁生日那天，失联多年的远房叔公递来一串数不清的钥匙。",
-    "statDelta": { "mny": 6 },
-    "rule": {
-      "route": "heir",
-      "age": 18,
-      "event": "远房叔公递来一大串钥匙。核对遗嘱才发现，继承的第一项产业是全城寄存柜。"
-    }
+    "statDelta": {"mny": 6},
+    "rule": {"route": "heir", "age": 18, "event": "远房叔公递来一大串钥匙。核对遗嘱才发现，继承的第一项产业是全城寄存柜。"},
+    "tags": ["豪门"]
   },
   {
     "id": "stage",
     "name": "绝对音感与舞台光环",
+    "brief": "从小就有登台巡演的本钱",
     "rarity": "legendary",
-    "effect": "颜值 +3，解锁【世界巡演巨星】传说路线",
+    "effect": "颜值 +3，解锁【世界巡演巨星】传说路线，心态 +1",
     "description": "哪怕只是在街角随口哼两句，路过的人都会停下脚步鼓掌。",
-    "statDelta": { "chr": 3 },
-    "rule": { "route": "stage" }
+    "statDelta": {"chr": 3, "spr": 1},
+    "rule": {"route": "stage"},
+    "tags": ["舞台常客"]
   },
   {
     "id": "mayor",
     "name": "莫名其妙的镇长体质",
+    "brief": "每十年都有人推你参选",
     "rarity": "epic",
-    "effect": "颜值 +1，智力 +2，每十年触发离谱竞选事件",
+    "effect": "颜值 +1，智力 +2，每十年触发离谱竞选事件，心态 +1",
     "description": "你明明只想去买菜，怎么走着走着就被街坊抬上了主席台？",
-    "statDelta": { "chr": 1, "int": 2 },
-    "rule": { "perk": "mayor" }
+    "statDelta": {"chr": 1, "int": 2, "spr": 1},
+    "rule": {"perk": "mayor"},
+    "tags": ["街坊信任"]
   },
   {
     "id": "umbrella",
     "name": "移动晴雨预报",
+    "brief": "带上伞就能影响春游天气",
     "rarity": "common",
-    "effect": "智力 +1，七岁发现天气窍门",
+    "effect": "智力 +1，七岁发现天气窍门，心态 +1",
     "description": "你一带伞就放晴，运动会组委会开始提前预约。",
-    "statDelta": { "int": 1 },
-    "rule": { "age": 7, "event": "全班凑钱请你把伞带上，春游果然一滴雨都没下。" }
+    "statDelta": {"int": 1, "spr": 1},
+    "rule": {"age": 7, "event": "全班凑钱请你把伞带上，春游果然一滴雨都没下。"},
+    "tags": ["识天色"]
   },
   {
     "id": "receipt",
     "name": "发票折纸大师",
+    "brief": "废小票也能折出第一笔生意",
     "rarity": "common",
-    "effect": "智力 +1，二十二岁收获第一桶金",
+    "effect": "智力 +1，二十二岁收获第一桶金，心态 +1",
     "description": "账没记明白，折出来的千纸鹤先被老板买走了。",
-    "statDelta": { "int": 1 },
-    "rule": { "age": 22, "event": "把报废小票折成的纸鹤摆在收银台，有人专门坐车来买。", "bonus": { "mny": 2 } }
+    "statDelta": {"int": 1, "spr": 1},
+    "rule": {"age": 22, "event": "把报废小票折成的纸鹤摆在收银台，有人专门坐车来买。", "bonus": {"mny": 2}},
+    "tags": ["会记小账"]
   },
   {
     "id": "train",
     "name": "末班车磁铁",
+    "brief": "错过末班车前会遇上一位老师",
     "rarity": "common",
-    "effect": "体质 +1，十七岁解锁夜游",
+    "effect": "体质 +1，十七岁解锁夜游，心态 +1",
     "description": "再晚跑到站台，司机师傅总能刚好看见你挥手。",
-    "statDelta": { "str": 1 },
-    "rule": { "age": 17, "event": "末班车司机多等了你半分钟，车上唯一的乘客教会你认北斗星。" }
+    "statDelta": {"str": 1, "spr": 1},
+    "rule": {"age": 17, "event": "末班车司机多等了你半分钟，车上唯一的乘客教会你认北斗星。"},
+    "tags": ["夜路熟客"]
   },
   {
     "id": "queue",
     "name": "排队队尾风向标",
+    "brief": "光在店门口站着就能招客",
     "rarity": "common",
-    "effect": "家境 +1，二十岁多一笔外快",
+    "effect": "家境 +1，二十岁多一笔外快，心态 +1",
     "description": "你排在哪条队，后面的人就相信那里有好东西。",
-    "statDelta": { "mny": 1 },
-    "rule": { "age": 20, "event": "被新店请去站门口看报纸。一小时后，门前排到了下个路口。", "bonus": { "mny": 1 } }
+    "statDelta": {"mny": 1, "spr": 1},
+    "rule": {"age": 20, "event": "被新店请去站门口看报纸。一小时后，门前排到了下个路口。", "bonus": {"mny": 1}},
+    "tags": ["队尾行家"]
   },
   {
     "id": "button",
     "name": "电梯关门礼仪官",
+    "brief": "按住一次电梯，可能交到挚友",
     "rarity": "common",
-    "effect": "颜值 +1，十三岁结识新友",
+    "effect": "颜值 +1，十三岁结识新友，心态 +1",
     "description": "你替陌生人按住开门键，对方替你保住最后一个蛋挞。",
-    "statDelta": { "chr": 1 },
-    "rule": { "age": 13, "event": "为了等一台轮椅按住电梯，错过早读，倒在楼下认识了日后的挚友。" }
+    "statDelta": {"chr": 1, "spr": 1},
+    "rule": {"age": 13, "event": "为了等一台轮椅按住电梯，错过早读，倒在楼下认识了日后的挚友。"},
+    "tags": ["乐于助人"]
   },
   {
     "id": "soup",
     "name": "保温杯蹦迪客",
+    "brief": "带着保温杯也能跳一辈子舞",
     "rarity": "common",
-    "effect": "体质 +2，四十五岁培养新习惯",
+    "effect": "体质 +2，四十五岁培养新习惯，心态 +1、寿元 +4",
     "description": "灯球亮起时你先拧开杯盖，等枸杞泡得正好。",
-    "statDelta": { "str": 2 },
-    "rule": { "age": 45, "event": "练完舞后分给队友一壶热茶，第二天整队人都背上了保温杯。" }
+    "statDelta": {"str": 2, "spr": 1, "lif": 4},
+    "rule": {"age": 45, "event": "练完舞后分给队友一壶热茶，第二天整队人都背上了保温杯。"},
+    "tags": ["温壶在手"]
   },
   {
     "id": "nap",
     "name": "三分钟入睡选手",
+    "brief": "午休睡得快，接力跑得快",
     "rarity": "common",
-    "effect": "体质 +1，十五岁午休恢复体力",
+    "effect": "体质 +1，十五岁午休恢复体力，心态 +1、寿元 +3",
     "description": "只要眼皮碰头，隔壁装修也像一首摇篮曲。",
-    "statDelta": { "str": 1 },
-    "rule": {
-      "age": 15,
-      "event": "午休铃还没响完你就睡着了。下午接力时你跑出全班最快的一棒。",
-      "bonus": { "str": 1 }
-    }
+    "statDelta": {"str": 1, "spr": 1, "lif": 3},
+    "rule": {"age": 15, "event": "午休铃还没响完你就睡着了。下午接力时你跑出全班最快的一棒。", "bonus": {"str": 1}},
+    "tags": ["安眠"]
   },
   {
     "id": "coupon",
     "name": "折扣券考古员",
+    "brief": "攒下的旧券多年后还能兑现",
     "rarity": "rare",
-    "effect": "家境 +2，三十一岁兑出旧券",
+    "effect": "家境 +2，三十一岁兑出旧券，心态 +1",
     "description": "钱包深处总有一张刚好还能抵五块的祖传神券。",
-    "statDelta": { "mny": 2 },
-    "rule": { "age": 31, "event": "揣着十年前的终身兑换券找到老店，老板亲手给你盛了碗面。", "bonus": { "mny": 1 } }
+    "statDelta": {"mny": 2, "spr": 1},
+    "rule": {"age": 31, "event": "揣着十年前的终身兑换券找到老店，老板亲手给你盛了碗面。", "bonus": {"mny": 1}},
+    "tags": ["折扣猎手"]
   },
   {
     "id": "radio",
     "name": "收音机调台员",
+    "brief": "能从深夜电台听到寻猫线索",
     "rarity": "common",
-    "effect": "智力 +1，十一岁第一次上电台",
+    "effect": "智力 +1，十一岁第一次上电台，心态 +1",
     "description": "天线向左歪三度，就能收到隔壁镇的寻猫启事。",
-    "statDelta": { "int": 1 },
-    "rule": { "age": 11, "event": "深夜在电台听见寻猫启事，循着窗外的叫声把橘猫送回了家。" }
+    "statDelta": {"int": 1, "spr": 1},
+    "rule": {"age": 11, "event": "深夜在电台听见寻猫启事，循着窗外的叫声把橘猫送回了家。"},
+    "tags": ["收听来信"]
   },
   {
     "id": "kite",
     "name": "风筝线修理铺",
+    "brief": "一场大风能给你送来一摊生意",
     "rarity": "rare",
-    "effect": "体质 +2，二十七岁留住一场风",
+    "effect": "体质 +2，二十七岁留住一场风，心态 +1、寿元 +1",
     "description": "握着一团缠成毛球的线，你看见的全是商机。",
-    "statDelta": { "str": 2 },
-    "rule": {
-      "age": 27,
-      "event": "一场大风送来十七只断线风筝，你站在桥头做了一下午免费修理。",
-      "bonus": { "chr": 1 }
-    }
+    "statDelta": {"str": 2, "spr": 1, "lif": 1},
+    "rule": {"age": 27, "event": "一场大风送来十七只断线风筝，你站在桥头做了一下午免费修理。", "bonus": {"chr": 1}},
+    "tags": ["修线能手"]
   },
   {
     "id": "stamp",
     "name": "邮戳收集狂",
+    "brief": "你寄出的信会有远方的回音",
     "rarity": "common",
-    "effect": "家境 -1，十六岁收到远方回信",
+    "effect": "家境 -1，十六岁收到远方回信，心态 +1",
     "description": "写信的目的从来很明确，信封比里面的信要厚。",
-    "statDelta": { "mny": -1 },
-    "rule": { "age": 16, "event": "集齐沿河七个镇的邮戳后，最远的邮局寄来了第八枚。", "bonus": { "int": 2 } }
+    "statDelta": {"mny": -1, "spr": 1},
+    "rule": {"age": 16, "event": "集齐沿河七个镇的邮戳后，最远的邮局寄来了第八枚。", "bonus": {"int": 2}},
+    "tags": ["通信地址"]
   },
   {
     "id": "bakery",
     "name": "面包边外交术",
+    "brief": "剩下的面包能帮你交朋友",
     "rarity": "rare",
-    "effect": "颜值 +2，十九岁收获同盟",
+    "effect": "颜值 +2，十九岁收获同盟，心态 +1",
     "description": "总能用一袋隔夜面包和楼下鸽子谈成合作。",
-    "statDelta": { "chr": 2 },
-    "rule": {
-      "route": "food",
-      "age": 19,
-      "event": "你把当天卖剩的面包分给赶末班车的人，第二天收到了写满留言的一面墙。"
-    }
+    "statDelta": {"chr": 2, "spr": 1},
+    "rule": {"route": "food", "age": 19, "event": "你把当天卖剩的面包分给赶末班车的人，第二天收到了写满留言的一面墙。"},
+    "tags": ["面包学徒"]
   },
   {
     "id": "repair",
     "name": "万能螺丝收容所",
+    "brief": "攒下的小零件总有派上用场的一天",
     "rarity": "rare",
-    "effect": "智力 +2，二十四岁独立修复机器",
+    "effect": "智力 +2，二十四岁独立修复机器，心态 +1",
     "description": "多余的螺丝你从来不丢，因为它们都有下一站。",
-    "statDelta": { "int": 2 },
-    "rule": {
-      "age": 24,
-      "event": "全厂停工等一个零件。你打开饼干盒，把压箱底的小螺丝递了过去。",
-      "bonus": { "mny": 2 }
-    }
+    "statDelta": {"int": 2, "spr": 1},
+    "rule": {"age": 24, "event": "全厂停工等一个零件。你打开饼干盒，把压箱底的小螺丝递了过去。", "bonus": {"mny": 2}},
+    "tags": ["修理能手"]
   },
   {
     "id": "balcony",
     "name": "阳台土豆大亨",
+    "brief": "一只旧盆就能种起自己的菜园",
     "rarity": "rare",
-    "effect": "家境 +1，开启小镇隐士路线",
+    "effect": "家境 +1，开启小镇隐士路线，心态 +1、寿元 +2",
     "description": "买菜钱省了下来，整栋楼开始研究你的花盆。",
-    "statDelta": { "mny": 1 },
-    "rule": { "route": "hermit", "age": 14, "event": "从漏水的搪瓷盆里刨出第一窝土豆，给每个邻居都分了两个。" }
+    "statDelta": {"mny": 1, "spr": 1, "lif": 2},
+    "rule": {"route": "hermit", "age": 14, "event": "从漏水的搪瓷盆里刨出第一窝土豆，给每个邻居都分了两个。"},
+    "tags": ["乡土根脉"]
   },
   {
     "id": "chess",
     "name": "公园棋局替补",
+    "brief": "六十岁还能和老对手下一盘棋",
     "rarity": "common",
-    "effect": "智力 +1，六十岁重逢棋友",
+    "effect": "智力 +1，六十岁重逢棋友，心态 +1",
     "description": "棋艺还没学明白，保温瓶倒是认全了。",
-    "statDelta": { "int": 1 },
-    "rule": { "age": 60, "event": "在老棋摊摆好失传多年的残局，第一位停步的正是当年的对手。" }
+    "statDelta": {"int": 1, "spr": 1},
+    "rule": {"age": 60, "event": "在老棋摊摆好失传多年的残局，第一位停步的正是当年的对手。"},
+    "tags": ["棋友遍城"]
   },
   {
     "id": "busker",
     "name": "红绿灯即兴歌手",
+    "brief": "随口哼的曲子可能被人记下来",
     "rarity": "rare",
-    "effect": "颜值 +2，舞台路线权重上升",
+    "effect": "颜值 +2，舞台路线权重上升，心态 +1",
     "description": "等灯的九十秒，足够你唱完副歌再谢一次幕。",
-    "statDelta": { "chr": 2 },
-    "rule": { "route": "stage", "age": 23, "event": "街角一小段哼唱被写进曲谱，曲名就叫《还剩十二秒》。" }
+    "statDelta": {"chr": 2, "spr": 1},
+    "rule": {"route": "stage", "age": 23, "event": "街角一小段哼唱被写进曲谱，曲名就叫《还剩十二秒》。"},
+    "tags": ["舞台常客"]
   },
   {
     "id": "pencil",
     "name": "铅笔用到最后",
+    "brief": "考试最后一刻也能沉住气",
     "rarity": "common",
-    "effect": "家境 +1，十八岁耐住长考",
+    "effect": "家境 +1，十八岁耐住长考，心态 +1",
     "description": "别人带了半袋文具，你一支短铅笔还够写两份卷。",
-    "statDelta": { "mny": 1 },
-    "rule": { "age": 18, "event": "长考最后十分钟，手心那支短铅笔写出了最漂亮的一行答案。", "bonus": { "int": 1 } }
+    "statDelta": {"mny": 1, "spr": 1},
+    "rule": {"age": 18, "event": "长考最后十分钟，手心那支短铅笔写出了最漂亮的一行答案。", "bonus": {"int": 1}},
+    "tags": ["耐住长考"]
   },
   {
     "id": "night-shift",
     "name": "月亮打卡同事",
+    "brief": "夜班是你的修行时间",
     "rarity": "epic",
-    "effect": "智力 +2，体质 +1，进入修仙候选",
+    "effect": "智力 +2，体质 +1，进入修仙候选，寿元 -2",
     "description": "总说月亮先下班你再睡，月亮已经申请了调休。",
-    "statDelta": { "int": 2, "str": 1 },
-    "rule": { "route": "immortal" }
+    "statDelta": {"int": 2, "str": 1, "lif": -2},
+    "rule": {"route": "immortal"},
+    "tags": ["摸到灵气"]
   },
   {
     "id": "mask",
     "name": "口罩时装评论家",
+    "brief": "镜头前只露双眼也能走红",
     "rarity": "rare",
-    "effect": "颜值 +1，蒙面路线权重上升",
+    "effect": "颜值 +1，蒙面路线权重上升，心态 +1",
     "description": "口罩一戴你就妙语连珠，摘下来只会说谢谢。",
-    "statDelta": { "chr": 1 },
-    "rule": {
-      "route": "masked",
-      "age": 21,
-      "event": "用只露眼睛的镜头录了穿搭点评，第一条评论是「能教教我怎么眨眼吗」。"
-    }
+    "statDelta": {"chr": 1, "spr": 1},
+    "rule": {"route": "masked", "age": 21, "event": "用只露眼睛的镜头录了穿搭点评，第一条评论是「能教教我怎么眨眼吗」。"},
+    "tags": ["蒙面新人"]
   },
   {
     "id": "alley",
     "name": "巷口旧书房",
+    "brief": "有间旧书房，可以慢慢过日子",
     "rarity": "rare",
-    "effect": "智力 +2，小镇隐士路线权重上升",
+    "effect": "智力 +2，小镇隐士路线权重上升，心态 +1、寿元 +2",
     "description": "书店老板说借期不限，你顺手把书架也修好了。",
-    "statDelta": { "int": 2 },
-    "rule": { "route": "hermit" }
+    "statDelta": {"int": 2, "spr": 1, "lif": 2},
+    "rule": {"route": "hermit"},
+    "tags": ["乡土根脉"]
   },
   {
     "id": "cinema",
     "name": "散场字幕留守者",
+    "brief": "散场后坐一会，银幕还有秘密",
     "rarity": "epic",
-    "effect": "智力 +2，颜值 +1，触发银幕重逢",
+    "effect": "智力 +2，颜值 +1，触发银幕重逢，心态 +1",
     "description": "总要等最后一行字幕，天知道后面还有谁的名字。",
-    "statDelta": { "int": 2, "chr": 1 },
-    "rule": { "route": "echo", "age": 26, "event": "散场后银幕亮了一秒，你看到另一个自己也捏着半张电影票。" }
+    "statDelta": {"int": 2, "chr": 1, "spr": 1},
+    "rule": {"route": "echo", "age": 26, "event": "散场后银幕亮了一秒，你看到另一个自己也捏着半张电影票。"},
+    "tags": ["次元共鸣"]
   },
   {
     "id": "lunchbox",
     "name": "便当盖预言家",
+    "brief": "便当盖上的花纹能给你线索",
     "rarity": "rare",
-    "effect": "智力 +1，厨房路线权重上升",
+    "effect": "智力 +1，厨房路线权重上升，心态 +1",
     "description": "饭盒一打开，你从汤汁走向读出了今天的运势。",
-    "statDelta": { "int": 1 },
-    "rule": {
-      "route": "kitchen",
-      "age": 12,
-      "event": "你按便当里酱汁的花纹押中了运动会接力名次，体育委员请你加餐。"
-    }
+    "statDelta": {"int": 1, "spr": 1},
+    "rule": {"route": "kitchen", "age": 12, "event": "你按便当里酱汁的花纹押中了运动会接力名次，体育委员请你加餐。"},
+    "tags": ["摇锅学徒"]
   },
   {
     "id": "auction",
     "name": "菜场举牌冠军",
+    "brief": "从菜场的叫价里学做生意",
     "rarity": "epic",
-    "effect": "家境 +2，智力 +1，偏向商界传奇",
+    "effect": "家境 +2，智力 +1，偏向商界传奇，心态 +1",
     "description": "大拍卖场里最后一个出价的人，先问了葱送不送。",
-    "statDelta": { "mny": 2, "int": 1 },
-    "rule": { "route": "business" }
+    "statDelta": {"mny": 2, "int": 1, "spr": 1},
+    "rule": {"route": "business"},
+    "tags": ["识货"]
   },
   {
     "id": "book",
     "name": "一本正经盖章",
+    "brief": "从小就有人把东西托付给你",
     "rarity": "common",
-    "effect": "颜值 +1，九岁第一次当选",
+    "effect": "颜值 +1，九岁第一次当选，心态 +1",
     "description": "你带去班会的那枚橡皮章，比竞选宣言好用多了。",
-    "statDelta": { "chr": 1 },
-    "rule": { "age": 9, "event": "全班投票选你保管失物招领箱，聘书是你自己用橡皮章盖的。" }
+    "statDelta": {"chr": 1, "spr": 1},
+    "rule": {"age": 9, "event": "全班投票选你保管失物招领箱，聘书是你自己用橡皮章盖的。"},
+    "tags": ["街坊信任"]
   },
   {
     "id": "thermos",
     "name": "汤圆慢跑俱乐部",
+    "brief": "跑过终点会有一碗热汤圆",
     "rarity": "rare",
-    "effect": "体质 +2，三十六岁跑过终点",
+    "effect": "体质 +2，三十六岁跑过终点，心态 +1、寿元 +4",
     "description": "报名马拉松时只问了一句，补给站有芝麻馅的吗。",
-    "statDelta": { "str": 2 },
-    "rule": {
-      "age": 36,
-      "event": "在终点接过志愿者递来的汤圆，那是你最后五公里唯一惦记的事。",
-      "bonus": { "str": 2 }
-    }
+    "statDelta": {"str": 2, "spr": 1, "lif": 4},
+    "rule": {"age": 36, "event": "在终点接过志愿者递来的汤圆，那是你最后五公里唯一惦记的事。", "bonus": {"str": 2}},
+    "tags": ["长跑习惯"]
   },
   {
     "id": "island",
     "name": "一人小卖部",
+    "brief": "四十岁能挂起自己的店牌",
     "rarity": "rare",
-    "effect": "家境 +2，四十岁换份工作",
+    "effect": "家境 +2，四十岁换份工作，心态 +1",
     "description": "你的店没有员工大会，只有自己给自己递瓜子。",
-    "statDelta": { "mny": 2 },
-    "rule": { "route": "hermit", "age": 40, "event": "在村口挂起木牌，第一笔生意是拿两颗纽扣换一本旧杂志。" }
+    "statDelta": {"mny": 2, "spr": 1},
+    "rule": {"route": "hermit", "age": 40, "event": "在村口挂起木牌，第一笔生意是拿两颗纽扣换一本旧杂志。"},
+    "tags": ["自营家学"]
   },
   {
     "id": "second-take",
     "name": "全城替身演员",
+    "brief": "随时准备替人登台",
     "rarity": "epic",
-    "effect": "体质 +2，颜值 +1，舞台路线权重上升",
+    "effect": "体质 +2，颜值 +1，舞台路线权重上升，心态 +1",
     "description": "合照里总有个似曾相识的背影，那多半是你。",
-    "statDelta": { "str": 2, "chr": 1 },
-    "rule": { "route": "stage" }
+    "statDelta": {"str": 2, "chr": 1, "spr": 1},
+    "rule": {"route": "stage"},
+    "tags": ["舞台常客"]
   },
   {
     "id": "lost-found",
     "name": "失物招领之神",
+    "brief": "拾到的旧物会牵出平行世界",
     "rarity": "legendary",
-    "effect": "全属性 +1，开启跨次元重逢",
+    "effect": "全属性 +1，开启跨次元重逢，心态 +1",
     "description": "别人来找丢掉的围巾，你替人捡回了一个夏天。",
-    "statDelta": { "chr": 1, "int": 1, "str": 1, "mny": 1 },
-    "rule": { "route": "echo" }
+    "statDelta": {"chr": 1, "int": 1, "str": 1, "mny": 1, "spr": 1},
+    "rule": {"route": "echo"},
+    "tags": ["次元共鸣"]
   },
   {
     "id": "inn",
     "name": "祖屋有十扇门",
+    "brief": "推开祖屋的门就有遗产线索",
     "rarity": "epic",
-    "effect": "家境 +3，开启豪门荒诞剧",
+    "effect": "家境 +3，开启豪门荒诞剧，心态 +1",
     "description": "亲戚说只留下一间房，房子的门牌从一排到十。",
-    "statDelta": { "mny": 3 },
-    "rule": { "route": "heir" }
+    "statDelta": {"mny": 3, "spr": 1},
+    "rule": {"route": "heir"},
+    "tags": ["豪门"]
   },
   {
     "id": "turnip",
     "name": "萝卜雕花世家",
+    "brief": "拿一根萝卜也能走上厨师路",
     "rarity": "rare",
-    "effect": "智力 +2，厨房路线权重上升",
+    "effect": "智力 +2，厨房路线权重上升，心态 +1",
     "description": "别人的汤里有块萝卜，你的汤里有座小镇。",
-    "statDelta": { "int": 2 },
-    "rule": { "route": "kitchen" }
+    "statDelta": {"int": 2, "spr": 1},
+    "rule": {"route": "kitchen"},
+    "tags": ["摇锅学徒"]
   },
   {
     "id": "bells",
     "name": "铃铛声控灯",
+    "brief": "第一次演出的观众就在楼道里",
     "rarity": "common",
-    "effect": "颜值 +1，六岁办第一场演出",
+    "effect": "颜值 +1，六岁办第一场演出，心态 +1",
     "description": "路灯需要掌声才能亮，你一直以为它是你的观众。",
-    "statDelta": { "chr": 1 },
-    "rule": { "age": 6, "event": "对着楼道灯唱完一首歌，邻居真的探出头给你鼓起了掌。" }
+    "statDelta": {"chr": 1, "spr": 1},
+    "rule": {"age": 6, "event": "对着楼道灯唱完一首歌，邻居真的探出头给你鼓起了掌。"},
+    "tags": ["乐感敏锐"]
   },
   {
     "id": "moon",
     "name": "月台尽头寄信人",
+    "brief": "在月台尽头寻找修仙的入口",
     "rarity": "legendary",
-    "effect": "智力 +3，体质 +1，开启都市修仙",
+    "effect": "智力 +3，体质 +1，开启都市修仙，心态 +1、寿元 +3",
     "description": "信封上只写着下个满月，邮差却真的替你收走了。",
-    "statDelta": { "int": 3, "str": 1 },
-    "rule": { "route": "immortal" }
+    "statDelta": {"int": 3, "str": 1, "spr": 1, "lif": 3},
+    "rule": {"route": "immortal"},
+    "tags": ["摸到灵气"]
+  },
+  {
+    "id": "mystery-box",
+    "name": "神秘的小盒子",
+    "brief": "活到百岁就能开盒续命",
+    "rarity": "legendary",
+    "effect": "活到百岁时打开盒子，寿元 +120",
+    "description": "盒底刻了一百道短横。谁也没看过扣环松开时，最后一道是什么颜色。",
+    "statDelta": {},
+    "tags": ["百岁之约"],
+    "rule": {"route": "immortal"}
+  },
+  {
+    "id": "cthulhu-whisper",
+    "name": "不可名状的低语",
+    "brief": "听见低语，天分与心态一起摇晃",
+    "rarity": "epic",
+    "effect": "智力 +3、心态 -2，低语会扭曲心态与能力",
+    "description": "你听得懂冰箱在抱怨什么；麻烦在于，冰箱也知道你每晚在想什么。",
+    "statDelta": {"int": 3, "spr": -2},
+    "tags": ["耳畔低语"],
+    "rule": {"route": "echo"}
+  },
+  {
+    "id": "magic-wand",
+    "name": "二手魔法棒",
+    "brief": "八岁觉醒，二十岁交还魔法棒",
+    "rarity": "epic",
+    "effect": "八岁觉醒体质 +8，须应对踢馆，二十岁退役",
+    "description": "摊主保证这根棒能亮到成年，售后电话接起来却是小卖部。",
+    "statDelta": {},
+    "tags": ["未拆魔法棒"],
+    "rule": {"route": "stage"}
+  },
+  {
+    "id": "phoenix-ash",
+    "name": "绝境反杀体质",
+    "brief": "第一次陷入绝境时有机会翻盘",
+    "rarity": "legendary",
+    "effect": "首次家境跌至 -6 或心态归零时绝境翻盘",
+    "description": "口袋里藏着一撮灰，最糟糕的时候才肯闪起一点像样的火。",
+    "statDelta": {},
+    "tags": ["余烬未冷"],
+    "rule": {}
+  },
+  {
+    "id": "glass-cannon",
+    "name": "燃命卷王",
+    "brief": "拿寿命换过人的头脑",
+    "rarity": "rare",
+    "effect": "智力 +4、寿元 -5，加班可换来高收益",
+    "description": "你的计划表永远提前两小时，就是没给计划表的主人留下午觉。",
+    "statDelta": {"int": 4, "lif": -5},
+    "tags": ["996社畜"],
+    "rule": {"route": "business"}
+  },
+  {
+    "id": "crypto-yolo",
+    "name": "梭哈之王",
+    "brief": "敢押上一切，也可能一把赔光",
+    "rarity": "rare",
+    "effect": "家境 +2、心态 -1，解锁高杠杆与爆仓路线",
+    "description": "交易所的蜡烛图都没你画得直，你惯用的买入键只剩半截字。",
+    "statDelta": {"mny": 2, "spr": -1},
+    "tags": ["敢押身家"],
+    "rule": {"route": "business"}
+  },
+  {
+    "id": "iron-stomach",
+    "name": "铁胃达人",
+    "brief": "试吃别人吃不下的东西",
+    "rarity": "common",
+    "effect": "体质 +3，能把试吃风波变成机会",
+    "description": "深夜摊主把你吃完还肯回头的程度，当作新品上市的最后标准。",
+    "statDelta": {"str": 3},
+    "tags": ["铁胃"],
+    "rule": {"route": "food"}
+  },
+  {
+    "id": "longevity-tea",
+    "name": "枸杞保温杯",
+    "brief": "开局多八年寿元",
+    "rarity": "common",
+    "effect": "寿元 +8，养生和散步另有收获",
+    "description": "杯底那几粒枸杞换了多少回没人记得，换班的医生倒都认得你的杯盖。",
+    "statDelta": {"lif": 8},
+    "tags": ["温壶在手"],
+    "rule": {"route": "hermit"}
+  },
+  {
+    "id": "gossip-magnet",
+    "name": "热搜体质",
+    "brief": "一出风头，就容易招来争议",
+    "rarity": "epic",
+    "effect": "颜值 +3、心态 -1，争议和声量一同找上门",
+    "description": "不出声也能贡献表情包，转发最多的那张还是刚睁眼的证件照。",
+    "statDelta": {"chr": 3, "spr": -1},
+    "tags": ["全网黑红"],
+    "rule": {"route": "masked"}
+  },
+  {
+    "id": "born-lucky-fool",
+    "name": "傻人有傻福",
+    "brief": "少些聪明，多些好运",
+    "rarity": "rare",
+    "effect": "智力 -2、心态 +4，幸运事件更常找上门",
+    "description": "你一直相信错过一班车会有下一班，下一班偶尔还真是花车。",
+    "statDelta": {"int": -2, "spr": 4},
+    "tags": ["鸿运当头"],
+    "rule": {"perk": "luck"}
+  },
+  {
+    "id": "understudy",
+    "name": "永远的替角",
+    "brief": "从替角开始闯舞台",
+    "rarity": "rare",
+    "effect": "颜值 +2、心态 +1，提前拿到少年隐藏试镜机会",
+    "description": "别人盼主角发烧，你连主角的替班作息都一起背熟了。",
+    "statDelta": {"chr": 2, "spr": 1},
+    "tags": ["舞台常客"],
+    "rule": {"route": "stage"}
+  },
+  {
+    "id": "night-nurse",
+    "name": "急诊家属卡",
+    "brief": "遭遇病痛时多一份准备",
+    "rarity": "rare",
+    "effect": "体质 +1、寿元 +4，长期病痛时多一份准备",
+    "description": "你记得医院每条近路，连凌晨三点哪架自动柜还有热粥也清楚。",
+    "statDelta": {"str": 1, "lif": 4},
+    "tags": ["诊室熟客"],
+    "rule": {}
+  },
+  {
+    "id": "seed-bank",
+    "name": "祖传种子罐",
+    "brief": "带着祖传种子过田园生活",
+    "rarity": "common",
+    "effect": "心态 +2、寿元 +2，暮年可走养生路",
+    "description": "罐上没有保质期，长辈说能把种子种出来的人，自有下一罐。",
+    "statDelta": {"spr": 2, "lif": 2},
+    "tags": ["乡土根脉"],
+    "rule": {"route": "hermit"}
+  },
+  {
+    "id": "carbon-copy",
+    "name": "错版出生证",
+    "brief": "出生证上藏着另一个自己的线索",
+    "rarity": "epic",
+    "effect": "智力 +2、寿元 +3，与银幕另一侧发生共鸣",
+    "description": "证件上多了一张淡淡的重影，你换过三次证，它也换过三次姿势。",
+    "statDelta": {"int": 2, "lif": 3},
+    "tags": ["次元共鸣"],
+    "rule": {"route": "echo"}
+  },
+  {
+    "id": "microcredit",
+    "name": "空钱包掌柜",
+    "brief": "背着债也能从头做生意",
+    "rarity": "rare",
+    "effect": "家境 -3、智力 +3，负债中可翻身",
+    "description": "你记的第一本账至今只有借方，贷方那一栏一直写着明天见。",
+    "statDelta": {"mny": -3, "int": 3},
+    "tags": ["寒门"],
+    "rule": {"route": "business"}
+  },
+  {
+    "id": "weather-vane",
+    "name": "引雷体质",
+    "brief": "下雨打雷时留意修行机会",
+    "rarity": "epic",
+    "effect": "体质 +2、寿元 +3，雷雨时可走修仙分支",
+    "description": "你出现的地方避雷针总朝同一侧歪，物业解释这是季风。",
+    "statDelta": {"str": 2, "lif": 3},
+    "tags": ["摸到灵气"],
+    "rule": {"route": "immortal"}
   }
 ]

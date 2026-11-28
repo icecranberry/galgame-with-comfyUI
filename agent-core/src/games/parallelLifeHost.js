@@ -4,9 +4,6 @@ import sharp from 'sharp'
 import { listNamedGameCharacters, findCharacterByDisplayName, recentTavernMaterial } from './gameBridge.js'
 import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js'
 import { buildCharacterAppearanceSection, buildCharacterPersona } from '../services/characterPersona.js'
-import { createTownActorRegistry } from '../services/town/townActorRegistry.js'
-import { createEconomyService } from '../services/town/economyService.js'
-import { broadcastTownStateUpdated } from '../services/town/townBus.js'
 import { getImageDir, USER_AVATAR_FILE } from '../services/imagePaths.js'
 import { saveGameOutput } from './gameMedia.js'
 import {
@@ -18,7 +15,14 @@ import {
 import { bad, regularFile } from './gamePaths.js'
 
 const gameId = 'parallel-life'
-const rewards = { N: 2, R: 5, SR: 10, SSR: 20 }
+export function recordedParallelLifeFrame(state, key) {
+  if (typeof key !== 'string' || !state?.media || !Object.hasOwn(state.media, key)) return null
+  const frame = state.media[key]
+  if (['youth', 'prime', 'final'].includes(key)) return frame
+  const selection = state.life?.choices?.[frame?.stage]
+  return frame && key === 'choice-' + frame.stage && selection && selection.id === frame.choiceId ? frame : null
+}
+const ranks = new Set(['N', 'R', 'SR', 'SSR'])
 
 export function createParallelLifeHost(repo, assertPermission) {
   const db = repo.db
@@ -94,7 +98,7 @@ export function createParallelLifeHost(repo, assertPermission) {
       assertPermission('save:rw')
       return db
         .prepare(
-          `SELECT character_name AS characterName, route, rank, score, age, verdict, coins, session_id AS sessionId
+          `SELECT character_name AS characterName, route, rank, score, age, verdict, session_id AS sessionId
         FROM parallel_life_endings WHERE session_id IN (SELECT session_id FROM game_sessions WHERE game_id='parallel-life')
         ORDER BY score DESC, finished_at DESC`
         )
@@ -104,71 +108,20 @@ export function createParallelLifeHost(repo, assertPermission) {
       assertPermission('save:rw')
       const { rank, score } = state.life.result
       const characterId = state.profile.characterId ?? character(state.characterName).id
-      if (!Object.hasOwn(rewards, rank)) throw bad('人生评级无效')
-      const coins = db
-        .transaction(() => {
-          const existing = db.prepare('SELECT coins FROM parallel_life_endings WHERE session_id=?').get(sessionId)
-          if (existing) {
-            persist(existing.coins)
-            return existing.coins
-          }
-          const first = !db
-            .prepare('SELECT 1 FROM parallel_life_endings WHERE character_id=? AND rank=? LIMIT 1')
-            .get(characterId, rank)
-          const award = first || rank === 'SSR' ? rewards[rank] : 0
-          if (award) {
-            const registry = createTownActorRegistry(db)
-            const world = registry.getWorldState()
-            const scope = { worldId: world.worldId, worldEpoch: world.epoch }
-            const player = registry.resolveAgentKey('me')
-            const economy = createEconomyService({
-              db,
-              clock: { now: Date.now },
-              getWorldEpoch: registry.getWorldEpoch,
-              getActor: registry.getActor
-            })
-            const wallet = economy.ensureAccount({
-              ...scope,
-              ownerKey: 'actor:' + player.actorId,
-              accountType: 'actor',
-              actorId: player.actorId
-            })
-            const sourceKey = 'game:parallel-life:' + sessionId
-            economy.mint({
-              ...scope,
-              idempotencyKey: sourceKey,
-              sourceKey,
-              reasonCode: 'parallel_life_reward',
-              accountId: wallet.accountId,
-              amount: award
-            })
-          }
-          db.prepare(
-            'INSERT INTO parallel_life_endings(session_id,character_id,character_name,route,rank,score,age,verdict,coins,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?)'
-          ).run(
-            sessionId,
-            characterId,
-            state.characterName,
-            state.life.route,
-            rank,
-            score,
-            state.life.age,
-            state.reactions.final.finalVerdictTitle,
-            award,
-            Date.now()
-          )
-          persist(award)
-          return award
-        })
-        .immediate()
-      if (coins) broadcastTownStateUpdated({ reason: 'parallel_life_reward' })
-      return coins
+      if (!ranks.has(rank)) throw bad('人生评级无效')
+      db.transaction(() => {
+        db.prepare(
+          `INSERT INTO parallel_life_endings(session_id,character_id,character_name,route,rank,score,age,verdict,coins,finished_at)
+           VALUES(?,?,?,?,?,?,?,?,0,?) ON CONFLICT(session_id) DO NOTHING`
+        ).run(sessionId, characterId, state.characterName, state.life.route, rank, score,
+          state.life.age, state.reactions.final.finalVerdictTitle, Date.now())
+        persist()
+      }).immediate()
     },
     async filmData(sessionId, stage) {
       assertPermission('bridge:read')
-      if (!['prime', 'final'].includes(stage)) throw bad('胶片不存在', 404)
       const state = repo.session(gameId, sessionId)?.state
-      const frame = state?.media?.[stage]
+      const frame = recordedParallelLifeFrame(state, stage)
       if (!frame) throw bad('胶片不存在', 404)
       const url = frame.url || frame.portrait
       const match = /^\/(images|avatars)\/(.+?)($|\?)/.exec(url || '')
@@ -214,42 +167,6 @@ export function createParallelLifeHost(repo, assertPermission) {
         throw error
       }
       return saved.url
-    },
-    async remember(sessionId) {
-      const { characterName, profile, reactions, life } = finished(sessionId)
-      const { applyMemoryActions } = await import('../services/memory/memoryRepository.js')
-      const c = profile.characterId
-        ? db.prepare('SELECT id FROM characters WHERE id=?').get(profile.characterId)
-        : character(characterName)
-      if (!c) throw bad('这位邻舍已离开，无法写入角色记忆', 404)
-      const judgment =
-        '我和玩家一起玩了《平行人生重开录》，围观的是虚构的平行人生。屏幕里的我获得了' +
-        life.result.rank +
-        '评级「' +
-        reactions.final.finalVerdictTitle +
-        '」。' +
-        reactions.final.finalChronicleSummary +
-        ' 当时我说：「' +
-        reactions.final.watchPartyReaction +
-        '」'
-      applyMemoryActions({
-        conversationId: 'char_' + c.id,
-        sourceRawStartId: null,
-        sourceRawEndId: null,
-        dedupeKey: 'game:parallel-life:' + sessionId,
-        actions: [
-          {
-            action: 'create',
-            memory: {
-              memoryType: 'event',
-              subject: 'character',
-              judgment,
-              tags: ['平行人生重开录', '一起玩游戏'],
-              importance: 2
-            }
-          }
-        ]
-      })
     }
   }
 }

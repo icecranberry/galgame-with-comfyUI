@@ -1,4 +1,5 @@
 import createGenerator from 'webgl-sdf-generator/dist/webgl-sdf-generator.mjs'
+import { LinearFilter } from 'three'
 
 // Four glyphs share one RGBA cell. Keep the original bottom-up bytes, including meaningful
 // RGB where alpha is zero, and let the scene upload the atlas as a single data texture.
@@ -38,6 +39,8 @@ export function bindLabelAtlas(texture) {
   texture.image = atlas
   texture.isDataTexture = true
   texture.flipY = false
+  texture.minFilter = texture.magFilter = LinearFilter
+  texture.generateMipmaps = false
   texture.needsUpdate = true
 }
 export default function createLabelGenerator() {

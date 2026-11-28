@@ -2,9 +2,15 @@ import { build as bundle } from 'esbuild'
 import { build as viteBuild } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath } from 'node:url'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 const here = fileURLToPath(new URL('.', import.meta.url))
 const file = (relative) => fileURLToPath(new URL(relative, import.meta.url))
+if (process.platform === 'win32') {
+  // As in the host UI build, keep esbuild's temporary output on the project volume.
+  const temp = file('node_modules/.cache/esbuild-temp/')
+  await mkdir(temp, { recursive: true })
+  process.env.TEMP = process.env.TMP = temp
+}
 await bundle({
   entryPoints: [file('plugin.js')],
   platform: 'node',
@@ -48,7 +54,6 @@ const names = [
   'webgl-sdf-generator',
   'bidi-js',
   'gsap',
-  'howler',
   'html-to-image',
   'vue',
   '@vue/runtime-core',

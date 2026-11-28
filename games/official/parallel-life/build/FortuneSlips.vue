@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RARITIES } from './engine.js'
+import { TALENT_PICK_COUNT, talentBrief } from './engine.js'
 
 const props = defineProps({
   talents: Array,
@@ -14,8 +14,6 @@ const surface = ref(null),
   reading = ref(null),
   inspected = ref(null)
 const active = computed(() => props.talents.find((t) => t.id === inspected.value))
-const effectParts = computed(() => (active.value?.effect || '').split(/([+−-]?\d+)/))
-const rarityName = (rarity) => RARITIES[rarity] || '命运签'
 const targets = new Map(),
   projections = new WeakMap()
 let source = '',
@@ -194,7 +192,7 @@ defineExpose({ inspect, activate, project })
     class="fortune-surface"
     :class="{ 'is-printed': printed }"
     role="group"
-    aria-label="案上十签，选三根命运签"
+    :aria-label="'选择 ' + TALENT_PICK_COUNT + ' 项天赋'"
   >
     <div class="fortune-rack">
       <button
@@ -208,7 +206,7 @@ defineExpose({ inspect, activate, project })
         :style="printPosition(t.id, i)"
         :aria-pressed="selected.includes(t.id)"
         :disabled="locked"
-        :aria-label="t.name + '，' + rarityName(t.rarity)"
+        :aria-label="t.name"
         :aria-describedby="inspected === t.id ? 'fortune-reading' : undefined"
         @focus="$event.target.matches(':focus-visible') && inspect(t.id, 'keyboard')"
         @blur="blur(t.id)"
@@ -235,17 +233,8 @@ defineExpose({ inspect, activate, project })
         :data-rarity="active.rarity"
       >
         <div class="fortune-paper">
-          <div class="fortune-heading">
-            <small>{{ (active.exclusive ? '专属 · ' : '') + rarityName(active.rarity).split(' · ')[0] }}</small>
-            <h3>{{ active.name }}</h3>
-          </div>
-          <p class="fortune-verse">{{ active.description }}</p>
-          <p class="fortune-effect">
-            <span v-for="(part, i) in effectParts" :key="i" :class="{ 'fortune-number': i % 2 === 1 }">{{
-              part
-            }}</span>
-          </p>
-          <span class="fortune-seal" aria-hidden="true"></span>
+          <h3>{{ active.name }}</h3>
+          <p>{{ talentBrief(active) }}</p>
         </div>
       </div>
     </Transition>

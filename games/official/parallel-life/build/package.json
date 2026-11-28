@@ -8,7 +8,6 @@
     "cannon-es": "0.20.0",
     "esbuild": "0.25.12",
     "gsap": "^3.13.0",
-    "howler": "2.2.4",
     "html-to-image": "1.11.13",
     "three": "0.176.0",
     "troika-three-text": "0.52.4",

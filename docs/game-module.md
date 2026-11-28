@@ -35,11 +35,15 @@ stop();
 
 ## 平行人生重开录
 
-在游戏馆选择《平行人生重开录》，邀请一位酒馆角色，十签取三并分完二十枚砝码。浏览器与官方后端共用确定性年份引擎。青春的两项决定改变路线权重。下一年、两档自动播放和极速均停在同一拐点，读档从已保存的拐点接回。
+在游戏馆邀请一位角色，摇出十签并选三项天赋。为颜值、智力、体质、家境手动分配共十点，也可一键分配。年份默认连续播放，随时可以暂停细读，开启「只看抉择」会直接推进到下一个需要决定的年份。普通年份可以只有叙事。做过的选择会改变路线、可达机会与后续年报。寿终或意外退场会直接展开长卷。
 
-游戏包位于 `games/official/parallel-life/`。修改 Vue 界面、规则或提示词后，在其 `build/` 目录执行 `npm ci` 和 `npm run build`，分发包使用生成的 `web/vendor/game.js` 和单文件 `server/index.mjs`。Three.js 表现御神签桌面，cannon-es 处理木签与砝码碰撞，troika-three-text 将本地字体印在木签与铜牌上，GSAP 移动镜头并归签，Howler 播放木响与卷轴声。html-to-image 把显示的长卷连同两张定格卡导出为 PNG。
+游戏包位于 `games/official/parallel-life/`。在 `build/` 下安装锁定的依赖并执行 `npm run build`，生成 `web/vendor/game.js` 与 `server/index.mjs`。前后端共享确定性引擎；原创行动及各自的后续事件在 `data/directions.json`，日常片段在 `data/quietYears.json`。每个路口依据年龄、既有选择及角色状态抽取两到三个行动。旧存档保留已经给出的选项与拍过的剧照。
 
-每位角色首次进场锻造三枚专属签，可手动重铸。局内只在定签、青春、巅峰和终局请求角色回应。巅峰与终局各提交一次生图，重进可恢复待冲洗任务。生成失败时使用本体立绘或姓名邮戳，玩家可重新冲洗。每位角色首次获得 N、R、SR、SSR 分别奖励 2、5、10、20 金币，以后每局 SSR 仍奖励 20 金币。终局图鉴与小镇账本在同一事务落库。导出后到「相册 → 游戏」查看，勾选记忆时以虚构游戏经历写入该角色的长期记忆。
+人生抉择落档时即曝光一张底片，记录年龄、行动与拍摄场景。预绘的场景可即时观看，专属角色 CG 和围观台词在后台独立生成。图鉴记录终局评级和得分，长卷可以随时存入「相册 → 游戏」，待显影的格子收录当时的场景画。
+
+《人生重开模拟器》允许只讲述经历，并按条件接出后续事件。Rise to Power 在数据中预设带年龄条件的处境、每个处境可做的事，以及不同结果的权重。本作以这两款开源游戏为参照，编写原创中文行动，让玩家的选择在往后的年报中有对应结果。[人生重开模拟器事件规则](https://github.com/VickScarlet/remake/blob/d20aa815cf2f92d489302e64ae13ba39d3d17d63/packages/core/src/event.ts) · [Rise to Power 事件与抉择数据](https://github.com/mkgotbank/rise-to-power/blob/92e0fedb0996ce0b9197b7a65a0f581620cddb15/data/events.js#L21-L69)
+
+另外参考了两个公开实现。Criskroon 的 Life Simulator 先抽取一年内的事件数量，允许零事件，再按年龄和条件筛选。jmrothberg 的 BitLife 将生成的图片异步贴回对应的经历条目。[Life Simulator 年度事件筛选](https://github.com/Criskroon/life-simulator/blob/main/src/game/engine/eventSelector.ts) · [BitLife 场景回填](https://github.com/jmrothberg/BitLife/blob/5368dacae22e42771eec87ccfaa71e8c4bdc671e/index.html#L4227-L4245)
 
 ## 跑团状态边界
 

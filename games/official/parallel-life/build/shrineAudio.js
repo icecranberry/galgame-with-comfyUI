@@ -1,91 +1,177 @@
-import { Howl } from 'howler'
+const foley = import.meta.glob('../web/assets/audio/sfx/*.ogg', { eager: true, import: 'default', query: '?inline' })
+const names = {
+  shaker: 'shaker_rattle', wood: 'wood_clack', paper: 'paper_flip', stone: 'weight_drop',
+  gold: 'gold_chime', tick: 'year_tick', open: 'milestone', brake: 'paper_flip'
+}
+const levels = {
+  shaker_rattle: 0.43, wood_clack: 0.35, paper_flip: 0.28, weight_drop: 0.46, gold_chime: 0.4,
+  year_tick: 0.2, crisis_hit: 0.46, milestone: 0.37, shutter: 0.53, stamp: 0.51, coin: 0.4
+}
+const cooldowns = { shaker_rattle: 115, wood_clack: 65, year_tick: 48, weight_drop: 45, paper_flip: 55 }
+const music = {
+  shrine: './assets/audio/bgm/shrine.mp3', journey: './assets/audio/bgm/journey.mp3',
+  crisis: './assets/audio/bgm/crisis.mp3', epilogue: './assets/audio/bgm/epilogue.mp3'
+}
 
-// Short synthesized foley, decoded locally by Howler. No audio request leaves the iframe.
-const voices = {
-  wood: [0.085, 690, 0.25],
-  stone: [0.15, 1160, 0.12],
-  tick: [0.045, 1450, 0.45],
-  brake: [0.14, 210, 0.65],
-  gold: [0.72, 1430, 0.015],
-  paper: [0.19, 320, 0.7],
-  open: [0.23, 470, 0.2],
-  stamp: [0.21, 130, 0.38],
-  coin: [0.48, 1570, 0.08]
-}
-function wave(name, [duration, frequency, grain]) {
-  const rate = 16000,
-    length = Math.round(duration * rate),
-    data = new ArrayBuffer(44 + 2 * length),
-    view = new DataView(data)
-  function label(i, value) {
-    ;[...value].forEach((c, j) => view.setUint8(i + j, c.charCodeAt(0)))
-  }
-  label(0, 'RIFF')
-  view.setUint32(4, 36 + length * 2, true)
-  label(8, 'WAVE')
-  label(12, 'fmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 1, true)
-  view.setUint32(24, rate, true)
-  view.setUint32(28, rate * 2, true)
-  view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true)
-  label(36, 'data')
-  view.setUint32(40, length * 2, true)
-  let previousNoise = 0
-  for (let i = 0; i < length; i++) {
-    const t = i / rate,
-      a = 2 * Math.PI * frequency * t
-    const noise = Math.random() * 2 - 1
-    let signal = Math.sin(a) + 0.35 * Math.sin(2.71 * a) + noise * grain
-    if (name === 'paper')
-      signal = (noise - previousNoise) * Math.sin((Math.PI * t) / duration) * (0.6 + 0.22 * Math.sin(t * 117))
-    else if (name === 'stamp')
-      signal = Math.sin(a * Math.exp(-t * 4)) + noise * Math.exp(-t * 57) + 0.25 * Math.sin(2 * a)
-    else if (name === 'coin' || name === 'open')
-      signal += 0.36 * Math.sin(1.49 * a) + (t > 0.055 ? 0.48 * Math.sin(2.06 * a) : 0)
-    previousNoise = noise
-    view.setInt16(
-      44 + i * 2,
-      Math.round(9700 * signal * Math.min(1, i / 24) * Math.exp((-6 * t) / duration)),
-      true
-    )
-  }
-  const bytes = new Uint8Array(data)
-  return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...bytes))
-}
 export function createShrineAudio() {
-  const sounds = new Map()
-  let muted = false,
-    lastWood = 0
+  const tracks = new Map(), buffers = new Map(), voices = new Set(), lastPlayed = new Map()
+  let context, activation, masterGain, fadeFrame, activeTrack, theme = 'shrine', ducked = false,
+    volume = 1, muted = false, activated = false, disposed = false
+
+  const audible = () => activated && !document.hidden && !disposed && !muted && volume > 0
+  const wanted = (name) => name === theme || (name === 'rain' && theme === 'shrine')
+
+  function stop() {
+    cancelAnimationFrame(fadeFrame)
+    for (const { media } of tracks.values()) {
+      media.volume = 0
+      media.pause()
+    }
+    activeTrack = null
+    for (const source of voices) source.stop()
+    voices.clear()
+  }
+
+  function fade() {
+    cancelAnimationFrame(fadeFrame)
+    if (!audible()) return
+    const started = performance.now()
+    const ramps = []
+    for (const [name, { media }] of tracks) {
+      if (media.paused) continue
+      const gain = name === 'rain' && wanted(name) ? 0.17 : name === activeTrack ? 0.43 : 0
+      ramps.push({ media, from: media.volume, to: gain * volume * (ducked ? 0.42 : 1) })
+    }
+    const frame = (now) => {
+      const t = Math.max(0, Math.min(1, (now - started) / 800))
+      for (const { media, from, to } of ramps) {
+        media.volume = from + (to - from) * t
+        if (t === 1 && to === 0) media.pause()
+      }
+      if (t < 1) fadeFrame = requestAnimationFrame(frame)
+    }
+    if (ramps.length) fadeFrame = requestAnimationFrame(frame)
+  }
+
+  function startTrack(name) {
+    let track = tracks.get(name)
+    if (!track) {
+      const media = new Audio(name === 'rain' ? './assets/audio/ambience/shrine_room.ogg' : music[name])
+      media.loop = true
+      media.volume = 0
+      track = { media, pending: false }
+      tracks.set(name, track)
+    }
+    if (track.pending) return
+    if (!track.media.paused) {
+      if (name !== 'rain') activeTrack = name
+      return
+    }
+    track.pending = true
+    void track.media.play().then(() => {
+      if (!audible() || !wanted(name)) {
+        track.media.pause()
+        track.media.volume = 0
+        return
+      }
+      if (name !== 'rain') activeTrack = name
+      fade()
+    }).catch(() => { /* The next user gesture retries browser autoplay restrictions. */ })
+      .finally(() => { track.pending = false })
+  }
+
+  function sync() {
+    if (!audible()) return stop()
+    startTrack(theme)
+    if (theme === 'shrine') startTrack('rain')
+    fade()
+  }
+
+  function unlock() {
+    activated = true
+    if (!audible()) return
+    try {
+      if (!context) {
+        const AudioEngine = window.AudioContext || window.webkitAudioContext
+        context = new AudioEngine()
+        masterGain = context.createGain()
+        masterGain.gain.value = volume
+        masterGain.connect(context.destination)
+        // The sandbox permits same-origin media but forbids fetching data URLs.
+        for (const [path, url] of Object.entries(foley)) {
+          const name = path.split('/').pop().slice(0, -4)
+          const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (letter) => letter.charCodeAt(0))
+          buffers.set(name, context.decodeAudioData(bytes.buffer).catch(() => null))
+        }
+      }
+      if (context.state !== 'running') activation = context.resume().catch(() => {})
+    } catch { /* HTML media can still play when Web Audio is unavailable. */ }
+    if (!activeTrack || tracks.get(theme)?.media.paused ||
+        (theme === 'shrine' && tracks.get('rain')?.media.paused)) sync()
+  }
+
+  async function play(cue) {
+    const name = names[cue] || cue
+    if (!audible() || !buffers.has(name)) return
+    const now = performance.now()
+    if (now - (lastPlayed.get(name) ?? -Infinity) < (cooldowns[name] || 0)) return
+    lastPlayed.set(name, now)
+    const [buffer] = await Promise.all([buffers.get(name), activation])
+    if (!buffer || !audible() || context?.state !== 'running') return
+    const source = context.createBufferSource(), gain = context.createGain()
+    source.buffer = buffer
+    source.playbackRate.value = (cue === 'brake' ? 0.72 : 1) * (0.95 + Math.random() * 0.11)
+    gain.gain.value = cue === 'brake' ? 0.24 : levels[name]
+    source.connect(gain).connect(masterGain)
+    voices.add(source)
+    source.onended = () => {
+      voices.delete(source)
+      source.disconnect()
+      gain.disconnect()
+    }
+    source.start()
+  }
+
+  function visibility() {
+    if (document.hidden) stop()
+    else if (activated) unlock()
+  }
+  const gestures = ['pointerdown', 'pointerup', 'click', 'keydown']
+  for (const event of gestures) window.addEventListener(event, unlock, true)
+  document.addEventListener('visibilitychange', visibility)
+
   return {
-    play(name) {
-      if (muted || !voices[name]) return
-      const now = performance.now()
-      if (name === 'wood' && now - lastWood < 55) return
-      if (name === 'wood') lastWood = now
-      if (!sounds.has(name))
-        sounds.set(
-          name,
-          new Howl({
-            src: [wave(name, voices[name])],
-            format: ['wav'],
-            volume: name === 'tick' ? 0.18 : 0.36,
-            pool: 4
-          })
-        )
-      const sound = sounds.get(name),
-        id = sound.play()
-      sound.rate(0.95 + Math.random() * 0.1, id)
+    play,
+    setMusic(next, { ducked: quiet = false } = {}) {
+      if (!Object.hasOwn(music, next) || (theme === next && ducked === quiet)) return
+      theme = next
+      ducked = quiet
+      sync()
     },
     mute(value) {
-      muted = value
-      for (const s of sounds.values()) s.mute(value)
+      muted = Boolean(value)
+      if (!muted && activated) unlock()
+      sync()
+    },
+    setVolume(value) {
+      if (!Number.isFinite(value)) return
+      volume = Math.max(0, Math.min(1, value))
+      if (masterGain) masterGain.gain.value = volume
+      if (activated && !context) unlock()
+      sync()
     },
     dispose() {
-      for (const s of sounds.values()) s.unload()
-      sounds.clear()
+      disposed = true
+      for (const event of gestures) window.removeEventListener(event, unlock, true)
+      document.removeEventListener('visibilitychange', visibility)
+      stop()
+      for (const { media } of tracks.values()) {
+        media.removeAttribute('src')
+        media.load()
+      }
+      tracks.clear()
+      buffers.clear()
+      if (context) void context.close().catch(() => {})
     }
   }
 }

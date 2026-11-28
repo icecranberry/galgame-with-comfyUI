@@ -5,13 +5,16 @@ import FortuneSlips from './FortuneSlips.vue'
 import { STATS } from './engine.js'
 const props = defineProps({
   phase: String,
+  projectorOnly: Boolean,
   offered: Array,
   selected: Array,
   allocation: Object,
   dealt: Boolean,
   locked: Boolean,
   speed: Number,
+  curtain: Boolean,
   frameKey: String,
+  filmStatus: String,
   filmSrc: String,
   audio: Object
 })
@@ -23,6 +26,7 @@ const landed = ref(false),
   rackTalents = shallowRef(null),
   slots = ref([null, null, null])
 let scene, shakeStart
+defineExpose({ kickReel: () => scene?.kickReel() })
 function revealSlips(ordered) {
   rackTalents.value = ordered || rackTalents.value || props.offered
   landed.value = true
@@ -37,6 +41,10 @@ function syncSelection() {
   }
   slots.value = next
   scene?.select(ids, next)
+}
+function inspectSlip(id) {
+  scene?.highlightSlip(id)
+  if (id) props.audio.play('paper_flip')
 }
 function startPrintedShake(event) {
   if (!event.isPrimary || event.button !== 0) return
@@ -64,6 +72,7 @@ function showPrintedTable() {
 function syncDeal(instant = false) {
   if (!props.dealt) return
   if (!scene) {
+    if (!instant) props.audio.play('shaker')
     revealSlips()
     return
   }
@@ -74,6 +83,7 @@ onMounted(() => {
   try {
     scene = new ReLifeShrineScene(host.value, {
       audio: props.audio,
+      projectorOnly: props.projectorOnly,
       onUnavailable: showPrintedTable,
       onPick: (id, input) => slips.value?.activate(id, input),
       onInspect: (id) => slips.value?.inspect(id),
@@ -84,10 +94,11 @@ onMounted(() => {
       onLanded: revealSlips
     })
     scene.setPhase(props.phase)
-    syncDeal(true)
+    syncDeal(props.phase !== 'draw')
     scene.setWeights(props.allocation)
     scene.setSpeed(props.speed)
-    if (props.frameKey) scene.film(props.frameKey, props.filmSrc)
+    scene.setCurtain(props.curtain)
+    if (props.frameKey) scene.film(props.frameKey, props.filmSrc, props.filmStatus)
   } catch {
     showPrintedTable()
   }
@@ -103,7 +114,7 @@ watch(
 watch(() => props.selected, syncSelection, { deep: true })
 watch(
   () => props.allocation,
-  (a) => scene?.setWeights(a),
+  (a) => scene ? scene.setWeights(a) : props.audio.play('weight_drop'),
   { deep: true }
 )
 watch(
@@ -111,8 +122,12 @@ watch(
   (n) => scene?.setSpeed(n)
 )
 watch(
-  () => [props.frameKey, props.filmSrc],
-  ([key, src]) => scene?.film(key, src)
+  () => props.curtain,
+  (ended) => scene?.setCurtain(ended)
+)
+watch(
+  () => [props.frameKey, props.filmSrc, props.filmStatus],
+  ([key, src, status]) => scene?.film(key, src, status)
 )
 onBeforeUnmount(() => {
   scene?.dispose()
@@ -151,7 +166,7 @@ onBeforeUnmount(() => {
       :printed="unavailable"
       :locked="locked"
       @pick="(id) => emit('pick', id)"
-      @highlight="(id) => scene?.highlightSlip(id)"
+      @highlight="inspectSlip"
     />
     <button
       v-else-if="unavailable && phase === 'draw'"

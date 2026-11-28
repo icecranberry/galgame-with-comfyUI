@@ -1,4 +1,4 @@
-/* Drawing has its own full-width stage. The other table stations keep their reading panes. */
+/* The three stations share a track so the camera stays on the same canvas as the reading pane opens. */
 .shell[data-screen='draw'] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -11,7 +11,6 @@
   padding-inline: clamp(12px, 2.2vw, 38px);
 }
 .worktable[data-phase='draw'] {
-  display: block;
   max-width: none;
   width: 100%;
   height: 100%;
@@ -30,8 +29,41 @@
 .worktable[data-phase='draw'] .shrine canvas {
   touch-action: none;
 }
+@media (min-width: 761px) {
+  .shell:is([data-screen='draw'], [data-screen='weights'], [data-screen='watch']) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+    padding: 0;
+  }
+  .shell:is([data-screen='draw'], [data-screen='weights'], [data-screen='watch']) .mast {
+    width: 100%;
+    padding-inline: clamp(12px, 2.2vw, 38px);
+  }
+  .worktable {
+    --pane-width: clamp(355px, 34.5vw, 520px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--pane-width);
+    transition: grid-template-columns 0.3s var(--ease);
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .worktable[data-phase='draw'] {
+    --pane-width: 0px;
+  }
+  .worktable .paper-pane {
+    min-width: 0;
+  }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: reduce) {
+  .worktable {
+    transition: none;
+  }
+}
 .draw-heading,
-.draw-reforge,
 .draw-footer {
   position: absolute;
   z-index: 3;
@@ -39,39 +71,16 @@
 .draw-heading {
   top: clamp(13px, 2.3vh, 26px);
   left: clamp(12px, 2.2vw, 38px);
-  display: flex;
-  align-items: center;
-  gap: 11px;
   pointer-events: none;
-  color: #fff1d5;
-  filter: drop-shadow(0 3px 4px #291d185c);
-}
-.draw-heading:before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 3px -23px 2px 12px;
-  background: linear-gradient(95deg, #233746fa, #293e4df0 80%, #293e4dc9);
-  clip-path: polygon(0 0, 100% 2%, 96% 52%, 99% 98%, 0 100%);
-  border-block: 1px solid #b3986b;
-}
-.draw-heading img {
-  width: 39px;
-  height: 64px;
-  object-fit: contain;
-  transform: rotate(-7deg);
-}
-.draw-heading small {
-  display: block;
-  color: #e6cba2;
-  font: 600 0.73rem/1.5 var(--sans);
-  letter-spacing: 0.11em;
 }
 .draw-heading h2 {
-  font: 700 clamp(21px, 2.2vw, 33px) / 1.18 var(--serif);
-  letter-spacing: 0.12em;
+  padding: 7px 13px;
+  color: #fff1d5;
+  background: #233746f2;
+  border-left: 3px solid #c29b64;
+  box-shadow: 0 2px 5px #271e1742;
+  font: 700 clamp(21px, 2.2vw, 33px)/1.18 var(--serif);
 }
-.draw-reforge,
 .draw-advance {
   min-height: 42px;
   display: inline-flex;
@@ -80,18 +89,7 @@
   gap: 0.5em;
   padding: 6px 15px;
   font: 700 0.91rem var(--serif);
-  letter-spacing: 0.055em;
   border-radius: 2px;
-}
-.draw-reforge {
-  top: clamp(13px, 2.3vh, 26px);
-  right: clamp(12px, 2.2vw, 38px);
-  color: #553d27;
-  background: linear-gradient(#fff3d18c, #e4c9945c), var(--paper-face);
-  border: 1px solid #b39366;
-  box-shadow:
-    inset 0 0 0 2px #f8e4bfaa,
-    0 2px 4px #2f1c1661;
 }
 .draw-footer {
   inset: auto clamp(12px, 2.2vw, 38px) max(14px, env(safe-area-inset-bottom)) clamp(12px, 2.2vw, 38px);
@@ -131,31 +129,12 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  margin-inline-start: auto;
 }
 .draw-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   padding: 8px 11px;
-  font: 500 0.81rem var(--numbers);
+  font: 600 1.05rem var(--numbers);
   white-space: nowrap;
-}
-.draw-count b {
-  font-size: 1.25rem;
-  line-height: 1;
-  margin-left: 5px;
-}
-.draw-count i {
-  display: inline-block;
-  width: 4px;
-  height: 17px;
-  border: 1px solid #c8a972;
-  transform: rotate(9deg);
-  border-radius: 1px;
-}
-.draw-count i.filled {
-  background: linear-gradient(#be5843 23%, #e4c590 24%);
-  border-color: #ebc88b;
 }
 .draw-advance {
   pointer-events: auto;
@@ -166,8 +145,7 @@
     inset 0 0 0 2px #f6cd922e,
     0 3px 8px #25171269;
 }
-.draw-advance:enabled:hover,
-.draw-reforge:enabled:hover {
+.draw-advance:enabled:hover {
   filter: brightness(1.09);
 }
 .fortune-surface,
@@ -206,93 +184,23 @@
   top: 0;
   left: 0;
   width: max-content;
-  writing-mode: vertical-rl;
+  max-width: min(18rem, calc(100cqw - 20px));
   pointer-events: none;
-  filter: drop-shadow(2px 5px 7px #26180963);
 }
 .fortune-paper {
   --ink-mark: #89613d;
-  position: relative;
-  isolation: isolate;
-  display: flow-root;
-  width: max-content;
-  height: clamp(184px, 29dvh, 242px);
-  padding: 17px 16px 20px 18px;
+  padding: 9px 13px;
   color: #35291c;
-  background:
-    linear-gradient(104deg, #af864238, transparent 13%, #fff5d36b 70%, #c09a5b36), var(--paper-face);
-  clip-path: polygon(
-    1% 1%,
-    97% 0,
-    100% 4%,
-    99% 99%,
-    90% 98.4%,
-    81% 99.6%,
-    63% 98.7%,
-    48% 100%,
-    24% 99.1%,
-    0 100%,
-    0.8% 83%,
-    0 62%
-  );
-  border-block: 2px solid #b49462;
+  background: var(--paper-face);
+  border: 1px solid #b49462;
+  border-left: 4px solid var(--ink-mark);
+  box-shadow: 0 3px 10px #26180963;
 }
-.fortune-reading[data-rarity='rare'] .fortune-paper {
-  --ink-mark: #38695f;
-}
-.fortune-reading[data-rarity='epic'] .fortune-paper {
-  --ink-mark: #785384;
-}
-.fortune-reading[data-rarity='legendary'] .fortune-paper {
-  --ink-mark: #886326;
-}
-.fortune-verse,
-.fortune-effect {
-  margin-block-start: 10px;
-}
-.fortune-heading {
-  border-left: 1px solid #a8825280;
-  padding-left: 8px;
-  padding-inline-end: 20px;
-}
-.fortune-heading small {
-  display: block;
-  font: 700 10px/1.15 var(--serif);
-  letter-spacing: 0.1em;
-  color: var(--ink-mark);
-}
-.fortune-heading h3 {
-  font: 700 clamp(18px, 1.6vw, 23px) / 1.3 var(--hand);
-  letter-spacing: 0.075em;
-  overflow-wrap: anywhere;
-}
-.fortune-verse {
-  font: 600 clamp(14px, 1.15vw, 17px) / 1.65 var(--hand);
-  letter-spacing: 0.075em;
-  overflow-wrap: anywhere;
-}
-.fortune-effect {
-  color: var(--ink-mark);
-  border-right: 1px dotted #a0845e8c;
-  padding-right: 7px;
-  font: 600 12px/1.5 var(--serif);
-  overflow-wrap: anywhere;
-}
-.fortune-number {
-  text-combine-upright: all;
-  font-family: var(--numbers);
-  font-variant-numeric: tabular-nums;
-}
-.fortune-seal {
-  position: absolute;
-  right: 12px;
-  bottom: 9px;
-  width: 23px;
-  height: 23px;
-  background: var(--plum) center/contain no-repeat;
-  opacity: 0.74;
-  z-index: -1;
-}
+.fortune-reading[data-rarity='rare'] .fortune-paper { --ink-mark: #38695f; }
+.fortune-reading[data-rarity='epic'] .fortune-paper { --ink-mark: #785384; }
+.fortune-reading[data-rarity='legendary'] .fortune-paper { --ink-mark: #886326; }
+.fortune-paper h3 { font: 700 clamp(16px, 1.6vw, 20px)/1.25 var(--serif); }
+.fortune-paper p { margin-top: 3px; font: .83rem/1.45 var(--sans); }
 .slip-reading-enter-active,
 .slip-reading-leave-active {
   transition: opacity 0.3s var(--ease);
@@ -404,59 +312,14 @@
   transform: rotate(-90deg);
 }
 @media (max-width: 760px) {
-  .draw-heading img {
-    width: 27px;
-    height: 48px;
-  }
-  .draw-heading {
-    gap: 6px;
-  }
-  .draw-heading h2 {
-    font-size: 21px;
-  }
-  .draw-heading small {
-    font-size: 10px;
-  }
-  .draw-reforge {
-    padding: 5px 9px;
-    font-size: 0.8rem;
-  }
   .draw-footer {
     flex-wrap: wrap;
     align-items: center;
     row-gap: 7px;
   }
-  .draw-actions {
-    margin-left: auto;
-  }
   .draw-guidance {
     font-size: 0.74rem;
     padding: 6px 8px;
-  }
-  .draw-count {
-    padding: 7px;
-  }
-  .fortune-paper {
-    padding: 12px 10px;
-    height: clamp(154px, 27dvh, 202px);
-  }
-  .fortune-verse,
-  .fortune-effect {
-    margin-block-start: 6px;
-  }
-  .fortune-effect {
-    font-size: 11px;
-    padding-right: 5px;
-  }
-  .fortune-verse {
-    font-size: 14px;
-  }
-  .fortune-heading h3 {
-    font-size: 17px;
-  }
-  .fortune-seal {
-    width: 18px;
-    height: 18px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

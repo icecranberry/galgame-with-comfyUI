@@ -10,20 +10,14 @@ const finishShader = {
   uniforms: {
     tDiffuse: { value: null },
     glow: { value: null },
-    gain: { value: 0 },
-    pixel: { value: new T.Vector2() }
+    gain: { value: 0 }
   },
   vertexShader:
     'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse,glow;uniform float gain;uniform vec2 pixel;varying vec2 vUv;
-    float luma(vec3 rgb){return dot(rgb,vec3(.2126,.7152,.0722));}
+  fragmentShader: `uniform sampler2D tDiffuse,glow;uniform float gain;varying vec2 vUv;
     void main(){vec3 plate=texture2D(tDiffuse,vUv).rgb;vec2 d=(vUv-.5)*vec2(.96,1.);
-    vec3 n=texture2D(tDiffuse,vUv+vec2(0.,pixel.y)).rgb,s=texture2D(tDiffuse,vUv-vec2(0.,pixel.y)).rgb;
-    vec3 e=texture2D(tDiffuse,vUv+vec2(pixel.x,0.)).rgb,w=texture2D(tDiffuse,vUv-vec2(pixel.x,0.)).rgb;
-    float h=abs(luma(e-w)),v=abs(luma(n-s));
-    plate=mix(plate,.5*(h>v?e+w:n+s),.24*smoothstep(.08,.32,max(h,v)));
     float edge=smoothstep(.22,.72,dot(d,d)*1.55);
-    gl_FragColor=vec4((plate+gain*texture2D(glow,vUv).rgb)*(1.-.11*edge),1.);}`
+    gl_FragColor=vec4((plate+gain*texture2D(glow,vUv).rgb)*(1.-.045*edge),1.);}`
 }
 function windowReflection(renderer) {
   const room = new T.Scene()
@@ -59,9 +53,10 @@ function windowReflection(renderer) {
 }
 export function createAtelierOptics(renderer, scene, camera) {
   const floatTarget = renderer.extensions.has('EXT_color_buffer_float')
-  if (!floatTarget && !renderer.extensions.has('EXT_color_buffer_half_float')) {
-    throw new Error('当前设备使用印刷签桌')
-  }
+  const gl = renderer.getContext()
+  const samples = floatTarget
+    ? Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)).find((n) => n > 0 && n <= 4)
+    : 0
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
   renderer.outputColorSpace = T.SRGBColorSpace
@@ -70,32 +65,35 @@ export function createAtelierOptics(renderer, scene, camera) {
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  const env = windowReflection(renderer)
-  scene.environment = env.texture
+  const env = floatTarget || renderer.extensions.has('EXT_color_buffer_half_float') ? windowReflection(renderer) : null
+  scene.environment = env?.texture || null
   scene.environmentIntensity = 0.82
   scene.background = new T.Color(0xdac7aa)
-  scene.fog = new T.FogExp2(0xdccbb0, 0.026)
+  scene.fog = new T.FogExp2(0xdccbb0, 0.021)
   const key = new T.DirectionalLight(0xffe4b8, 2.65)
   key.position.set(-5, 10, 4)
   key.castShadow = true
-  key.shadow.mapSize.set(1024, 1024)
-  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 6, bottom: -6, near: 0.5, far: 27 })
+  key.shadow.mapSize.set(2048, 2048)
+  Object.assign(key.shadow.camera, { left: -5.8, right: 5.8, top: 5, bottom: -5, near: 0.5, far: 27 })
   key.shadow.camera.updateProjectionMatrix()
-  key.shadow.bias = -0.00045
-  key.shadow.normalBias = 0.014
+  key.shadow.bias = -0.00022
+  key.shadow.normalBias = 0.008
   const sky = new T.HemisphereLight(0xfff1d9, 0x8a715c, 1.08)
   const rim = new T.DirectionalLight(0xc4d9dc, 1.05)
   rim.position.set(4, 5, -4)
   scene.add(key, key.target, sky, rim, rim.target)
   let bloom, beauty, mask, finish, output
-  if (floatTarget) {
+  if (samples) {
     bloom = new EffectComposer(renderer)
     bloom.renderToScreen = false
     bloom.setPixelRatio(1)
     bloom.addPass(new RenderPass(scene, camera, null, new T.Color(0), 1))
     mask = new UnrealBloomPass(new T.Vector2(256, 160), 0.42, 0.36, 1.65)
     bloom.addPass(mask)
-    beauty = new EffectComposer(renderer)
+    beauty = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples }))
+    // RenderPass draws into the read buffer. The full-screen finish and output make two swaps per frame.
+    beauty.writeBuffer.samples = 0
+    beauty.writeBuffer.depthBuffer = false
     beauty.setPixelRatio(1)
     beauty.addPass(new RenderPass(scene, camera))
     finish = new ShaderPass(finishShader)
@@ -114,7 +112,6 @@ export function createAtelierOptics(renderer, scene, camera) {
       const px = Math.max(1, Math.round(w * ratio)),
         py = Math.max(1, Math.round(h * ratio))
       beauty?.setSize(px, py)
-      finish?.uniforms.pixel.value.set(1 / px, 1 / py)
       bloom?.setSize(Math.max(48, Math.round(px * 0.32)), Math.max(48, Math.round(py * 0.32)))
     },
     draw(hasLamp) {
@@ -123,13 +120,16 @@ export function createAtelierOptics(renderer, scene, camera) {
         return
       }
       if (hasLamp) {
-        const background = scene.background,
-          layer = camera.layers.mask
+        const background = scene.background, layer = camera.layers.mask
+        const updateShadows = renderer.shadowMap.needsUpdate
         scene.background = null
         camera.layers.set(LAMP_LAYER)
+        // Only the full scene has the shadow casters. Preserve its update for the beauty pass.
+        renderer.shadowMap.needsUpdate = false
         try {
           bloom.render()
         } finally {
+          renderer.shadowMap.needsUpdate = updateShadows
           scene.background = background
           camera.layers.mask = layer
         }
@@ -140,7 +140,7 @@ export function createAtelierOptics(renderer, scene, camera) {
     },
     dispose() {
       scene.environment = null
-      env.dispose()
+      env?.dispose()
       key.shadow.dispose()
       for (const pass of [mask, finish, output]) pass?.dispose()
       bloom?.dispose()

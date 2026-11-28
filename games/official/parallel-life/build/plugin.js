@@ -1,16 +1,19 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { acknowledge, startLife, toCheckpoint, validAllocation } from './engine.js'
-import { forge, fallbackTalents, react } from './story.js'
+import { acknowledge, migrateLife, OPENING_POINTS, STAGES, startLife, TALENT_DRAW_SIZE, TALENT_PICK_COUNT,
+  toCheckpoint, validAllocation } from './engine.js'
+import { choiceFrame, FILMS } from './film.js'
+import { forge, fallbackTalents, localReaction, react, stageCue } from './story.js'
 
 const common = JSON.parse(readFileSync(new URL('../data/talents.json', import.meta.url), 'utf8'))
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
-function deal(custom) {
+function deal(custom, kept = []) {
   const pool = common.concat(custom)
-  const hand = [custom[randomInt(custom.length)]]
+  const hand = [...kept]
+  if (!hand.length && custom.length) hand.push(custom[randomInt(custom.length)])
   const weights = { common: 5, rare: 4, epic: 2, legendary: 1 }
-  while (hand.length < 10) {
-    const remaining = pool.filter((t) => !hand.includes(t))
+  while (hand.length < TALENT_DRAW_SIZE) {
+    const remaining = pool.filter(t => !hand.some(other => other.id === t.id || other.name === t.name))
     let draw = randomInt(remaining.reduce((s, t) => s + weights[t.rarity], 0))
     hand.push(remaining.find((t) => (draw -= weights[t.rarity]) < 0))
   }
@@ -21,7 +24,7 @@ function deal(custom) {
   return hand
 }
 function present(saved) {
-  const { profile, media, reactions, ...state } = saved.state
+  const { profile, media, reactions, coins, remembered, ...state } = saved.state
   return {
     ...state,
     sessionId: saved.sessionId,
@@ -29,7 +32,7 @@ function present(saved) {
     expressions: profile.expressions,
     media: Object.fromEntries(Object.entries(media).map(([key, { prompt, ...frame }]) => [key, frame])),
     reactions: Object.fromEntries(
-      Object.entries(reactions).map(([key, { imagePromptTags, ...reaction }]) => [key, reaction])
+      Object.entries(reactions).map(([key, { imagePromptTags, cue, ...reaction }]) => [key, reaction])
     )
   }
 }
@@ -53,6 +56,9 @@ export default function register(ctx) {
   function load(id) {
     const save = ctx.db.load(id)
     if (!save) throw fail('这局人生已被删除', 404)
+    save.state.media ||= {}
+    save.state.reactions ||= {}
+    if (save.state.life) migrateLife(save.state.life, save.state.talents)
     return save
   }
   function write(id, state) {
@@ -61,7 +67,7 @@ export default function register(ctx) {
     return ctx.db.write(id, current.title, state, current.revision)
   }
   function runFilm(id, stage) {
-    const key = id + '|' + stage
+    const key = id + '|film|' + stage
     if (jobs.has(key) || lifetime.signal.aborted) return
     const job = (async () => {
       let update
@@ -77,37 +83,65 @@ export default function register(ctx) {
         if (state.media[stage]?.status !== 'pending') return
         Object.assign(state.media[stage], update)
         write(id, state)
-        ctx.events.emit('parallel-life-film', { sessionId: id, stage })
+        ctx.events.emit('parallel-life-film', { sessionId: id, stage, frameKey: stage })
       })
     })()
       .catch(() => {})
       .finally(() => jobs.delete(key))
     jobs.set(key, job)
   }
-  function resumeFilms(id, state) {
+  function runReactions(id) {
+    const key = id + '|voice'
+    if (jobs.has(key) || lifetime.signal.aborted) return
+    // Keep a fast run from flooding the model. Prioritize the stage currently on screen.
+    const job = (async () => {
+      while (!lifetime.signal.aborted) {
+        const snapshot = load(id).state
+        const pending = Object.entries(snapshot.reactions).findLast(([, r]) => r.cue)
+        if (!pending) return
+        const [stage, { cue }] = pending
+        const result = await react(ctx, snapshot, stage, cue, timeout()).catch(() => null)
+        await serial(id, () => {
+          const { state } = load(id)
+          const reaction = state.reactions[stage]
+          if (reaction?.cue !== cue) return
+          delete reaction.cue
+          reaction.voiceStatus = result ? 'ready' : 'local'
+          if (result) Object.assign(reaction, result)
+          write(id, state)
+          ctx.events.emit('parallel-life-reaction', { sessionId: id, stage })
+        })
+      }
+    })().catch(() => {}).finally(() => jobs.delete(key))
+    jobs.set(key, job)
+  }
+  function resumeJobs(id, state) {
     for (const [key, frame] of Object.entries(state.media)) if (frame.status === 'pending') runFilm(id, key)
+    if (Object.values(state.reactions).some(r => r.cue)) runReactions(id)
+  }
+  function restore(id) {
+    let s = load(id)
+    // Retain the talents already dealt to an unfinished three-slip opening.
+    if (s.state.stage === 'draw' && s.state.offered.length < TALENT_DRAW_SIZE) {
+      s.state.offered = deal([], s.state.offered)
+      s = write(id, s.state)
+    }
+    resumeJobs(id, s.state)
+    return present(s)
   }
   function persistStage(id, state, stage) {
+    const reaction = localReaction(state, stage)
+    reaction.cue = stageCue(state, stage, reaction)
+    reaction.voiceStatus = 'pending'
+    state.reactions[stage] = reaction
     state.stage = stage
     state.lastAge = state.life.age
-    const r = state.reactions[stage]
-    if (stage === 'prime' || stage === 'final')
-      state.media[stage] = {
-        status: 'pending',
-        prompt: r.imagePromptTags,
-        portrait: state.profile.expressions.find((e) => e.key === r.emotion)?.url || state.profile.portrait,
-        caption: r.milestoneCaption,
-        url: ''
-      }
-    if (stage === 'opening' || stage === 'prime') acknowledge(state.life, stage)
+    if (stage === 'opening') acknowledge(state.life, stage)
     if (stage === 'final') {
       state.ended = true
-      host.settle(id, state, (coins) => {
-        state.coins = coins
-        write(id, state)
-      })
+      host.settle(id, state, () => write(id, state))
     } else write(id, state)
-    resumeFilms(id, state)
+    resumeJobs(id, state)
     return present(load(id))
   }
   const timeout = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(30000)])
@@ -135,9 +169,7 @@ export default function register(ctx) {
     res.json({ guests: host.roster(), saves: ctx.db.list(), collection: host.collection() })
   )
   ctx.router.get('/state', (req, res) => {
-    const s = load(req.query.sessionId)
-    resumeFilms(s.sessionId, s.state)
-    res.json(present(s))
+    res.json(restore(req.query.sessionId))
   })
   ctx.router.get('/film', async (req, res) =>
     res.json({ src: await host.filmData(req.query.sessionId, req.query.stage) })
@@ -150,31 +182,29 @@ export default function register(ctx) {
       res.json(await serial(id, () => fn(id, body)))
     })
   }
-  post('/draw', async (id, { characterName }) => {
+  post('/draw', (id, { characterName }) => {
     if (typeof characterName !== 'string' || !characterName.trim()) throw fail('请选择邻舍')
     const previous = ctx.db.load(id)
     if (previous) {
       if (previous.state.characterName !== characterName) throw fail('这一局已选定其他邻舍', 409)
-      return present(previous)
+      return restore(id)
     }
     const profile = host.profile(characterName)
-    const custom = await forgedHand(characterName, profile)
-    lifetime.signal.throwIfAborted()
+    const custom = host.talents(profile.characterId)
     const state = {
-      version: 1,
+      version: 3,
       characterName,
       profile,
       stage: 'draw',
-      offered: deal(custom.talents),
-      forged: custom.forged,
+      offered: deal(custom?.talents || []),
+      forged: !!custom?.forged,
       seed: randomBytes(4).readUInt32LE(),
       talents: [],
       allocation: null,
       life: null,
       reactions: {},
       media: {},
-      ended: false,
-      coins: 0
+      ended: false
     }
     return present(ctx.db.write(id, characterName + ' · 平行人生', state, 0))
   })
@@ -192,64 +222,61 @@ export default function register(ctx) {
     state.reforgeFailed = !!custom.reforgeFailed
     return present(write(id, state))
   })
-  post('/start', async (id, { talentIds, allocation }) => {
+  post('/start', (id, { talentIds, allocation }) => {
     const { state } = load(id)
-    if (state.stage !== 'draw') return present(load(id))
-    if (
-      !Array.isArray(talentIds) ||
-      talentIds.length !== 3 ||
-      new Set(talentIds).size !== 3 ||
-      !validAllocation(allocation)
-    )
-      throw fail('请选三枚签并分完二十点')
+    if (state.stage !== 'draw') return restore(id)
+    if (!Array.isArray(talentIds) || talentIds.length !== TALENT_PICK_COUNT ||
+      new Set(talentIds).size !== TALENT_PICK_COUNT) throw fail('请选择三项不同的天赋')
+    if (!validAllocation(allocation)) throw fail('请分完 ' + OPENING_POINTS + ' 点初始属性')
     state.talents = talentIds.map((key) => state.offered.find((t) => t.id === key))
     if (state.talents.some((t) => !t)) throw fail('只能选择本局摇出的签')
     state.allocation = allocation
     state.profile.world = host.captureWorld()
     state.life = startLife(state.seed, state.talents, allocation)
-    state.reactions.opening = await react(ctx, state, 'opening', timeout())
     return persistStage(id, state, 'opening')
   })
-  post('/milestone', async (id, { stage }) => {
-    if (!['youth', 'prime', 'final'].includes(stage)) throw fail('未知的人生拐点')
+  post('/milestone', (id, { stage }) => {
+    if (!Object.hasOwn(STAGES, stage) || stage === 'opening') throw fail('未知的人生拐点')
     const { state } = load(id)
-    if (state.reactions[stage]) return present(load(id))
-    if (!state.life || state.life.pending || toCheckpoint(state.life, state.talents) !== stage)
+    if (state.reactions[stage]) return restore(id)
+    if (!state.life || toCheckpoint(state.life, state.talents) !== stage)
       throw fail('请先完成上一个拐点', 409)
-    state.reactions[stage] = await react(ctx, state, stage, timeout())
     return persistStage(id, state, stage)
   })
-  post('/choice', (id, { choiceId }) => {
+  post('/choice', (id, { stage = 'youth', choiceId }) => {
     const { state } = load(id)
-    if (state.life?.choice?.id === choiceId && state.life?.choice) return present(load(id))
-    if (state.life?.pending !== 'youth') throw fail('青春分岔已关闭', 409)
-    const choice = state.reactions.youth.crossroadChoices.find((c) => c.id === choiceId)
+    if (!Object.hasOwn(STAGES, stage)) throw fail('未知的人生拐点')
+    if (typeof choiceId !== 'string' || !choiceId) throw fail('请选择本局给出的分岔')
+    const picked = state.life?.choices?.[stage]
+    const frameKey = 'choice-' + stage
+    if (picked && (picked.id === choiceId || state.media[frameKey]?.submittedId === choiceId)) return restore(id)
+    if (state.life?.pending !== stage) throw fail('本次分岔已关闭', 409)
+    const choice = state.reactions[stage]?.crossroadChoices.find((c) => c.id === choiceId)
     if (!choice) throw fail('请选择本局给出的分岔')
-    acknowledge(state.life, 'youth', choice)
-    return present(write(id, state))
+    acknowledge(state.life, stage, choice)
+    state.media[frameKey] = choiceFrame(state, stage, choice)
+    state.media[frameKey].submittedId = choiceId
+    const saved = write(id, state)
+    runFilm(id, frameKey)
+    return present(saved)
   })
   post('/retry-film', (id, { stage }) => {
     const { state } = load(id)
-    if (!['prime', 'final'].includes(stage) || !state.media[stage]) throw fail('胶片未曝光', 409)
+    if (!Object.hasOwn(state.media, stage) || !(Object.hasOwn(FILMS, stage) ||
+        stage === 'choice-' + state.media[stage].stage && state.life?.choices?.[state.media[stage].stage]))
+      throw fail('胶片未曝光', 409)
     if (state.media[stage].status === 'fallback') {
       state.media[stage].status = 'pending'
       write(id, state)
     }
-    resumeFilms(id, state)
+    resumeJobs(id, state)
     return present(load(id))
   })
-  post('/archive', async (id, { png, remember }) => {
-    let { state } = load(id)
+  post('/archive', async (id, { png }) => {
+    const { state } = load(id)
     if (!state.ended) throw fail('请先完成这一局', 409)
     if (!state.albumUrl) {
-      if (Object.values(state.media).some((frame) => frame.status === 'pending')) throw fail('胶片还在显影', 409)
       await host.album(id, png)
-    }
-    if (remember === true && !state.remembered) {
-      await host.remember(id)
-      state = load(id).state
-      state.remembered = true
-      write(id, state)
     }
     return present(load(id))
   })

@@ -1,18 +1,20 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { toPng } from 'html-to-image'
-import { STATS, STAGES, RANKS, routeLabel, stepYear } from './engine.js'
+import { OPENING_POINTS, RANKS, STAGES, STATS, TALENT_PICK_COUNT, routeLabel, stageQuestion, stepYear, toCheckpoint } from './engine.js'
 import { createShrineAudio } from './shrineAudio.js'
+import { useFilmReel } from './useFilmReel.js'
 import ShrineStage from './ShrineStage.vue'
+import LifeVitals from './LifeVitals.vue'
+import YearMarks from './YearMarks.vue'
 import Chronicle from './Chronicle.vue'
 import PortraitMount from './PortraitMount.vue'
 import ArchiveIcon from './ArchiveIcon.vue'
 
 const spoolArt = './assets/ui/archive-spool.webp'
-const charmArt = './assets/ui/indigo-talisman.webp'
+const emptyAllocation = () => Object.fromEntries(Object.keys(STATS).map(key => [key, 0]))
 const sdk = window.LinSheGameSDK,
   audio = createShrineAudio()
-const zero = () => ({ chr: 0, int: 0, str: 0, mny: 0 })
 const screen = ref('lobby'),
   busy = ref(''),
   notice = ref(''),
@@ -23,47 +25,58 @@ const guests = ref([]),
   collection = ref([]),
   guest = ref(''),
   collectionOpen = ref(false)
-const run = shallowRef(null),
-  life = ref(null),
-  selected = ref([]),
-  allocation = ref(zero()),
-  dealt = ref(false),
-  landed = ref(false),
-  tableKey = ref(0)
-const speed = ref(0),
-  films = ref({}),
-  albumMemory = ref(true),
-  chronicle = ref(null),
-  galleryDialog = ref(null),
-  galleryButton = ref(null)
-let playback,
-  poll,
-  unsubscribe,
-  living = true,
-  filmRequest = 0,
-  noticeTimer,
-  mediaPending = false,
-  draftId = '',
-  reforgeId = ''
-const sum = computed(() => Object.values(allocation.value).reduce((a, b) => a + b, 0))
+const run = shallowRef(null), life = ref(null)
+const dealt = ref(false), landed = ref(false), selected = ref([]), allocation = ref(emptyAllocation())
+const pointsLeft = computed(() => OPENING_POINTS - Object.values(allocation.value).reduce((total, points) => total + points, 0))
+const speed = ref(1), fastForward = ref(false)
+const volume = ref(0.8), chronicle = ref(null), galleryDialog = ref(null), galleryButton = ref(null)
+let playback, poll, living = true, noticeTimer, draftId = ''
+const subscriptions = []
+const { activeFilmKey, filmEntries, films, waiting, spotlight, show: showFilm,
+  close: closeFilm, fetchPictures } = useFilmReel(run, (path) => get(path))
+const spotFrame = computed(() => run.value?.media[spotlight.value])
+const spotEntry = computed(() => filmEntries.value.find(f => f.key === spotlight.value))
+const activeEntry = computed(() => filmEntries.value.find(f => f.key === activeFilmKey.value))
+const spotReaction = computed(() => run.value?.reactions[spotEntry.value?.stage])
+const spotCaption = computed(() => {
+  const frame = spotFrame.value
+  if (!frame) return ''
+  const age = spotEntry.value?.age
+  const caption = frame.caption || ''
+  return age == null || caption.replace(/\s/g, '').startsWith(age + '岁') ? caption : age + ' 岁 · ' + caption
+})
+const spotDialog = ref(null)
+let returnFocus
 const last = computed(() => run.value?.reactions[run.value.stage])
-const currentFilm = computed(() => (run.value?.media.final ? 'final' : run.value?.media.prime ? 'prime' : ''))
 const speaker = computed(
   () => run.value?.expressions.find((e) => e.key === last.value?.emotion)?.url || run.value?.portrait
 )
-const waiting = computed(() => Object.values(run.value?.media || {}).some((f) => f.status === 'pending'))
+const choices = computed(() => run.value?.reactions[life.value?.pending]?.crossroadChoices || [])
+const music = computed(() => {
+  if (screen.value === 'end' || (screen.value === 'watch' && life.value?.result)) return 'epilogue'
+  if (screen.value !== 'watch') return 'shrine'
+  const l = life.value
+  if (l?.stats.spr <= 3 || l?.logs.at(-1)?.mood === 'crisis' || ['prime', 'ascension'].includes(l?.pending)) return 'crisis'
+  return 'journey'
+})
+watch([music, collectionOpen, spotlight], () => audio.setMusic(music.value, { ducked: !!(collectionOpen.value || spotlight.value) }), { immediate: true })
+watch(volume, (n) => audio.setVolume(n), { immediate: true })
+watch(spotlight, async (key) => {
+  if (!key) return
+  returnFocus = document.activeElement
+  await nextTick()
+  spotDialog.value?.focus()
+})
 const activeSaves = computed(() => saves.value.filter((s) => !s.ended))
 const invited = computed(() => guests.value.find((p) => p.name === guest.value))
 const best = computed(() => collection.value[0])
-const details = {
-  chr: '靠脸吃饭还是靠气质镇场，全看这一盘。',
-  int: '考名校、造永动机，还是信了保健品广告。',
-  str: '熬夜肝活不倒下、吃黑暗料理不进医院的硬道理。',
-  mny: '出生在罗马，还是出生在给罗马修路的工地。'
-}
-const phase = computed(() => (screen.value === 'draw' ? 'draw' : screen.value === 'weights' ? 'weights' : 'film'))
-const visibleLogs = computed(() => life.value?.logs.slice().reverse() || [])
-const lastReactionAge = computed(() => run.value?.lastAge ?? 0)
+const lastChoice = computed(() => Object.values(life.value?.choices || {}).at(-1))
+const activeDirection = computed(() => lastChoice.value?.direction || routeLabel(life.value?.route))
+const visibleLogs = computed(() => [...(life.value?.logs || [])].reverse())
+const currentEvent = computed(() => life.value?.logs.at(-1))
+const consequence = computed(() => lastChoice.value &&
+  life.value.logs.findLast(row => row.events?.includes('echo-' + lastChoice.value.id)))
+
 function tell(msg) {
   notice.value = msg
   clearTimeout(noticeTimer)
@@ -87,17 +100,9 @@ const get = (path) => sdk.ext.request(path)
 const post = (path, body) => sdk.ext.request(path, { method: 'POST', body: JSON.stringify(body) })
 const id = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('')
-function stop() {
-  clearInterval(playback)
-  speed.value = 0
-}
 function adopt(s) {
   run.value = s
   life.value = s.life ? structuredClone(s.life) : null
-  if (s.life) {
-    selected.value = s.talents.map((t) => t.id)
-    allocation.value = { ...s.allocation }
-  }
 }
 function switchScreen(next) {
   screen.value = next
@@ -116,30 +121,22 @@ async function boot() {
     await sdk.ready
     await lobby()
     connected.value = true
-    unsubscribe ||= sdk.on('parallel-life-film', (e) => {
-      if (e.sessionId === run.value?.sessionId) refreshFilms()
-    })
+    if (!subscriptions.length) {
+      for (const event of ['parallel-life-film', 'parallel-life-reaction']) {
+        subscriptions.push(sdk.on(event, (e) => {
+          if (e.sessionId === run.value?.sessionId) refreshExtras()
+        }))
+      }
+    }
   })
-}
-function resetTable() {
-  stop()
-  reforgeId = ''
-  dealt.value = false
-  landed.value = false
-  selected.value = []
-  allocation.value = zero()
-  films.value = {}
-  tableKey.value++
 }
 function draw() {
   if (!guest.value) return
   draftId ||= id()
-  return work('正在备好专属签', async () => {
+  return work('正在打开签室', async () => {
     const s = await post('/draw', { sessionId: draftId, characterName: guest.value })
-    resetTable()
-    adopt(s)
     draftId = ''
-    switchScreen('draw')
+    enterRun(s)
   })
 }
 function selectGuest(name) {
@@ -147,177 +144,167 @@ function selectGuest(name) {
   guest.value = name
   draftId = ''
 }
-function advanceOneYear() {
-  stop()
-  if (life.value.pending) milestone()
-  else nextYear()
+function enterRun(s) {
+  adopt(s)
+  if (!s.life) {
+    dealt.value = false
+    landed.value = false
+    selected.value = []
+    allocation.value = emptyAllocation()
+  }
+  speed.value = 1
+  fastForward.value = false
+  closeFilm()
+  collectionOpen.value = false
+  switchScreen(s.ended ? 'end' : s.life ? 'watch' : 'draw')
 }
 function shake() {
-  if (screen.value !== 'draw' || busy.value || dealt.value) return
-  audio.play('wood')
-  dealt.value = true
+  if (!busy.value && !collectionOpen.value && screen.value === 'draw') dealt.value = true
 }
 function chooseTalent(key) {
-  if (!landed.value || screen.value !== 'draw' || busy.value) return
-  if (selected.value.includes(key)) selected.value = selected.value.filter((k) => k !== key)
-  else if (selected.value.length < 3) {
+  if (!landed.value || busy.value || collectionOpen.value || screen.value !== 'draw') return
+  if (selected.value.includes(key)) {
+    selected.value = selected.value.filter(id => id !== key)
+  } else if (selected.value.length < TALENT_PICK_COUNT) {
     selected.value = [...selected.value, key]
-    audio.play(run.value.offered.find((t) => t.id === key)?.rarity === 'legendary' ? 'gold' : 'wood')
-  } else tell('签槽已满，先取下一枚再换签')
+    audio.play(run.value.offered.find(t => t.id === key)?.rarity === 'legendary' ? 'gold' : 'wood')
+  } else tell('先取下一项已选天赋')
 }
-function reforge() {
-  work('正在重铸专属签', async () => {
-    reforgeId ||= id()
-    const s = await post('/reforge', { sessionId: run.value.sessionId, operationId: reforgeId })
-    reforgeId = ''
-    if (s.reforgeFailed) {
-      tell('这次未能重铸，原有专属签仍可使用')
-      return
-    }
-    resetTable()
-    adopt(s)
-    shakeAfterReforge()
-  })
-}
-function shakeAfterReforge() {
-  dealt.value = true
-  audio.play('wood')
-}
-function weight(key, delta) {
-  if (busy.value || screen.value !== 'weights' || allocation.value[key] + delta < 0 || sum.value + delta > 20)
-    return
+function changeWeight(key, delta) {
+  if (busy.value || collectionOpen.value || screen.value !== 'weights') return
+  if (delta > pointsLeft.value || allocation.value[key] + delta < 0) return
   allocation.value = { ...allocation.value, [key]: allocation.value[key] + delta }
-  audio.play('stone')
 }
 function randomWeights() {
-  const result = zero(),
-    keys = Object.keys(result)
-  for (let i = 0; i < 20; i++) result[keys[Math.floor(Math.random() * 4)]]++
+  const result = emptyAllocation()
+  const keys = Object.keys(STATS)
+  for (let n = 0; n < OPENING_POINTS; n++) result[keys[Math.floor(Math.random() * keys.length)]]++
   allocation.value = result
-  audio.play('stone')
 }
 function start() {
-  if (sum.value !== 20 || selected.value.length !== 3) return
-  work('本体正在看签', async () => {
-    adopt(
-      await post('/start', {
-        sessionId: run.value.sessionId,
-        talentIds: selected.value,
-        allocation: allocation.value
-      })
-    )
-    switchScreen('watch')
+  if (selected.value.length !== TALENT_PICK_COUNT || pointsLeft.value !== 0) return
+  work('正在开演', async () => {
+    enterRun(await post('/start', {
+      sessionId: run.value.sessionId,
+      talentIds: selected.value,
+      allocation: allocation.value
+    }))
+    audio.play('stamp')
   })
 }
 function milestone() {
   const stage = life.value?.pending
   if (!stage || busy.value) return
-  stop()
-  work('本体正在看这一幕', async () => {
+  work('正在翻页', async () => {
     const s = await post('/milestone', { sessionId: run.value.sessionId, stage })
     adopt(s)
     if (s.ended) {
-      audio.play(s.coins ? 'coin' : 'stamp')
+      audio.play('stamp')
       switchScreen('end')
-    }
-    await fetchPictures()
+    } else audio.play(choices.value.some(c => c.hidden) ? 'gold_chime' : 'milestone')
   })
 }
-function nextYear(batch = 1) {
-  if (screen.value !== 'watch' || busy.value || life.value?.result) return
-  if (life.value.pending) {
-    if (!run.value.reactions[life.value.pending]) milestone()
-    return
+function nextYears() {
+  if (screen.value !== 'watch' || busy.value || life.value.pending) return
+  if (fastForward.value) {
+    toCheckpoint(life.value, run.value.talents)
+  } else {
+    for (let i = 0; i < 3 && !life.value.pending && !life.value.result; i++) {
+      stepYear(life.value, run.value.talents)
+    }
   }
-  for (let i = 0; i < batch && !life.value.pending; i++) stepYear(life.value, run.value.talents)
-  audio.play('tick')
+  audio.play(currentEvent.value?.mood === 'crisis' ? 'crisis_hit' : 'year_tick')
   if (life.value.pending) milestone()
 }
-function play(n) {
-  if (speed.value === n) {
-    stop()
+// The clock only yields to a decision, an explicit pause, or a dialog the player opened.
+watch([screen, speed, fastForward, () => life.value?.pending, busy, collectionOpen, spotlight], () => {
+  clearInterval(playback)
+  if (screen.value === 'watch' && speed.value && !life.value.pending && !busy.value && !collectionOpen.value && !spotlight.value) {
+    playback = setInterval(nextYears, fastForward.value ? 330 : 580)
+  }
+})
+function skipAhead() {
+  fastForward.value = !fastForward.value
+  speed.value = 1
+  if (fastForward.value) nextYears()
+}
+async function choice(c) {
+  await work('正在落笔', async () => {
+    adopt(await post('/choice', { sessionId: run.value.sessionId, stage: life.value.pending, choiceId: c.id }))
+    audio.play(c.hidden ? 'gold_chime' : 'stamp')
+    speed.value = 1
+  })
+  if (life.value?.pending === 'final' && !run.value.ended) milestone()
+}
+async function resume(sessionId) {
+  await work('正在续读', async () => {
+    const s = await get('/state?sessionId=' + encodeURIComponent(sessionId))
+    guest.value = s.characterName
+    enterRun(s)
+  })
+  if (screen.value === 'watch' && life.value?.pending && !choices.value.length) milestone()
+}
+let refreshAgain = false, refreshing = false
+async function refreshExtras() {
+  if (!run.value) return
+  if (refreshing) {
+    refreshAgain = true
     return
   }
-  stop()
-  if (life.value?.pending || busy.value) return
-  speed.value = n
-  playback = setInterval(() => nextYear(n === 8 ? 4 : 1), n === 1 ? 880 : n === 2 ? 440 : 55)
-}
-function choice(c) {
-  work('正在定下分岔', async () => {
-    adopt(await post('/choice', { sessionId: run.value.sessionId, choiceId: c.id }))
-    audio.play('stone')
-  })
-}
-function resume(sessionId) {
-  work('正在接回胶片', async () => {
-    const s = await get('/state?sessionId=' + encodeURIComponent(sessionId))
-    resetTable()
-    adopt(s)
-    guest.value = s.characterName
-    collectionOpen.value = false
-    switchScreen(s.ended ? 'end' : s.life ? 'watch' : 'draw')
-    await fetchPictures()
-  })
-}
-async function fetchPictures() {
-  const s = run.value
-  if (!s) return
-  const request = ++filmRequest
-  const entries = await Promise.all(
-    Object.entries(s.media)
-      .filter(([, f]) => f.status !== 'pending')
-      .map(async ([key, f]) => {
-        try {
-          return [key, (await get('/film?sessionId=' + s.sessionId + '&stage=' + key)).src]
-        } catch {
-          return [key, '']
-        }
-      })
-  )
-  if (living && request === filmRequest && run.value?.sessionId === s.sessionId)
-    films.value = Object.fromEntries(entries)
-}
-async function refreshFilms() {
-  if (!run.value || mediaPending) return
-  const current = run.value.sessionId
-  mediaPending = true
+  const current = run.value
+  refreshing = true
   try {
-    const latest = await get('/state?sessionId=' + current)
-    if (!living || run.value?.sessionId !== current) return
-    const changed = Object.entries(latest.media).some(
-      ([k, v]) => run.value.media[k]?.status !== v.status || run.value.media[k]?.url !== v.url
-    )
-    if (changed) {
-      run.value = { ...run.value, media: latest.media }
-      await fetchPictures()
-    }
+    const latest = await get('/state?sessionId=' + current.sessionId)
+    if (!living || run.value !== current) return
+    // The browser may already be years beyond the last saved checkpoint.
+    run.value = { ...current, media: latest.media, reactions: latest.reactions }
   } catch {
-    /* A persisted pending film is recovered by the next state request. */
+    /* Pending frames are retried on the next poll or resume. */
   } finally {
-    mediaPending = false
+    refreshing = false
+    if (refreshAgain && living) {
+      refreshAgain = false
+      refreshExtras()
+    }
   }
 }
-watch(waiting, (active) => {
+const backgroundPending = computed(() => waiting.value ||
+  Object.values(run.value?.reactions || {}).some(reaction => reaction.voiceStatus === 'pending'))
+watch(backgroundPending, active => {
   clearInterval(poll)
-  if (active) poll = setInterval(refreshFilms, 3200)
+  if (active) poll = setInterval(refreshExtras, 3200)
 })
-function retryFilm(key) {
-  work('正在送去冲洗', async () => {
-    const data = await post('/retry-film', { sessionId: run.value.sessionId, stage: key })
-    run.value = { ...run.value, media: data.media }
-    await fetchPictures()
-  })
+async function retryFilm(key) {
+  // The image queue has its own lifetime and must never hold the year clock.
+  const current = run.value
+  try {
+    await post('/retry-film', { sessionId: current.sessionId, stage: key })
+    if (run.value?.sessionId === current.sessionId) await refreshExtras()
+  } catch (e) { tell(e.message || '重新冲洗失败') }
 }
 function preview(key) {
   const f = run.value?.media[key],
     url = f?.url || f?.portrait
   if (url) sdk.ui.previewPicture(url).catch((e) => tell(e.message))
 }
+function inspectFilm(key) {
+  const frame = run.value?.media[key]
+  if (!frame) return
+  activeFilmKey.value = key
+  if (frame.status === 'ready') {
+    audio.play('shutter')
+    showFilm(key)
+  }
+  else if (frame.status === 'fallback') retryFilm(key)
+}
+function filmClosed() {
+  if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
+  else document.querySelector('.film-strip [aria-pressed="true"]')?.focus({ preventScroll: true })
+}
+const filmState = { pending: '显影中', ready: '看剧照', fallback: '重洗' }
 function returnLobby() {
   work('正在翻到扉页', async () => {
     await lobby()
-    resetTable()
     run.value = null
     life.value = null
     draftId = ''
@@ -343,47 +330,45 @@ function toggleSound() {
   audio.mute(muted.value)
   if (!muted.value) audio.play('stone')
 }
-async function archive(remember) {
+async function archive() {
   await work('正在装裱长卷', async () => {
     const s = run.value
-    let png
-    if (!s.albumUrl) {
-      await fetchPictures()
-      await nextTick()
-      const node = chronicle.value.paper
-      await Promise.all([...node.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))
-      let ratio = Math.min(2.5, 1500 / node.offsetWidth)
-      do {
-        png = await toPng(node, { pixelRatio: ratio, skipFonts: true, backgroundColor: '#faf5eb' })
-        ratio *= 0.8
-      } while (png.length > 4_900_000 && ratio >= 0.65)
-      if (png.length > 4_900_000) throw new Error('长卷超过相册传输上限，请重试装裱')
-    }
+    if (s.albumUrl) return
+    await fetchPictures()
+    await nextTick()
+    if (Object.entries(s.media).some(([key, frame]) => frame.status === 'ready' && !films.value[key]))
+      throw new Error('剧照尚未读入，请稍后再装裱。')
+    const node = chronicle.value.paper
+    await Promise.all([...node.querySelectorAll('img')].map((img) => img.decode()))
+    let ratio = Math.min(2.5, 1500 / node.offsetWidth), png
+    do {
+      png = await toPng(node, { pixelRatio: ratio, skipFonts: true, backgroundColor: '#faf5eb' })
+      ratio *= 0.8
+    } while (png.length > 4_900_000 && ratio >= 0.65)
+    if (png.length > 4_900_000) throw new Error('长卷超过相册传输上限，请重试装裱')
     let data
     try {
-      data = await post('/archive', { sessionId: s.sessionId, png, remember })
+      data = await post('/archive', { sessionId: s.sessionId, png })
     } catch (error) {
-      const saved = await get('/state?sessionId=' + s.sessionId).catch(() => null)
-      if (saved?.albumUrl) {
-        adopt(saved)
-        if (remember && !saved.remembered) throw new Error('长卷已存入相册。点「写入角色长期记忆」可重试。')
-        return
-      }
-      throw error
+      data = await get('/state?sessionId=' + s.sessionId).catch(() => null)
+      if (!data?.albumUrl) throw error
     }
     adopt(data)
     audio.play('stamp')
-    tell(data.remembered ? '长卷已存入相册，邻舍也记住了这次围观。' : '平行人生长卷已存入相册。')
+    tell('平行人生长卷已存入相册。')
   })
 }
 function escape(e) {
-  if (e.key === 'Escape' && collectionOpen.value) closeCollection()
+  if (e.key !== 'Escape') return
+  if (spotlight.value) closeFilm()
+  else if (collectionOpen.value) closeCollection()
 }
 function focusDialog(e) {
-  if (e.key !== 'Tab' || !galleryDialog.value) return
-  const buttons = [...galleryDialog.value.querySelectorAll('button:not(:disabled)')]
+  const dialog = e.currentTarget
+  if (e.key !== 'Tab') return
+  const buttons = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')]
   if (!buttons.length) return
-  if (e.shiftKey && [galleryDialog.value, buttons[0]].includes(document.activeElement)) {
+  if (e.shiftKey && [dialog, buttons[0]].includes(document.activeElement)) {
     e.preventDefault()
     buttons.at(-1).focus()
   } else if (!e.shiftKey && document.activeElement === buttons.at(-1)) {
@@ -397,10 +382,10 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   living = false
-  stop()
+  clearInterval(playback)
   clearInterval(poll)
   clearTimeout(noticeTimer)
-  unsubscribe?.()
+  subscriptions.forEach(unsubscribe => unsubscribe?.())
   audio.dispose()
   window.removeEventListener('keydown', escape)
 })
@@ -411,6 +396,11 @@ onBeforeUnmount(() => {
       <button class="text-action" @click="sdk?.ui.exit()"><ArchiveIcon name="back" />游戏馆</button
       ><span v-if="screen !== 'lobby'" class="mast-title">平行人生重开录</span>
       <div class="mast-tools">
+        <button v-if="screen === 'end'" class="text-action replay-shortcut" :disabled="!!busy" @click="returnLobby">
+          <ArchiveIcon name="ticket" />再开一局
+        </button>
+        <input v-model.number="volume" class="sound-level" type="range" min="0" max="1" step="0.05"
+          aria-label="游戏音量" :title="'音量 ' + Math.round(volume * 100) + '%'" />
         <button class="text-action" :aria-pressed="!muted" @click="toggleSound">
           <ArchiveIcon :name="muted ? 'mute' : 'sound'" />{{ muted ? '声音关' : '声音开' }}</button
         ><button ref="galleryButton" class="text-action" :disabled="!!busy" @click="openCollection">
@@ -425,7 +415,7 @@ onBeforeUnmount(() => {
           <div class="cover-copy">
             <div class="print-rule"></div>
             <h1>平行人生<br />重开录<span class="seal-mark">御签</span></h1>
-            <p>摇一筒离谱天赋，拉着本体一起围观平行世界的自己发癫。</p>
+            <p>如果那年走了另一条路，你会过上怎样的一生？</p>
           </div>
         </section>
         <section class="guest-page">
@@ -434,7 +424,7 @@ onBeforeUnmount(() => {
               <h2>邀邻舍入席</h2>
               <span class="small-seal" aria-hidden="true">同观</span>
             </div>
-            <p class="lead">叫上一位邻舍凑到屏幕前，看看如果把她丢进平行世界，能活出什么离谱剧本。</p>
+            <p class="lead">选一位同席，看平行世界里的另一种活法。</p>
           </div>
           <figure v-if="invited" class="guest-study">
             <PortraitMount :src="invited.portrait" :name="invited.name" variant="study" />
@@ -461,7 +451,7 @@ onBeforeUnmount(() => {
             {{ busy || (!connected ? '签室尚未连接。' : '酒馆里还没有可邀请的邻舍，添加角色后即可入席。') }}
           </p>
           <button v-if="connected" class="primary" :disabled="!guest || !!busy" @click="draw">
-            <ArchiveIcon name="ticket" />{{ busy || '同去摇签' }}
+            <ArchiveIcon name="ticket" />{{ busy || '进入签室' }}
             <ArchiveIcon class="action-arrow" name="forward" /></button
           ><button v-else class="primary" :disabled="!!busy" @click="boot">{{ busy || '重新连接' }}</button>
           <button
@@ -481,230 +471,162 @@ onBeforeUnmount(() => {
           <span class="small-seal">完映</span>
           <h2>终局画卷</h2>
           <p>{{ run.life.result.rank }} · {{ RANKS[run.life.result.rank] }}</p>
-          <p v-if="run.coins" class="coin">
-            <ArchiveIcon name="mny" />小镇金币 <b>＋{{ run.coins }}</b>
-          </p>
-          <p v-if="waiting" class="processing">正在冲洗平行世界胶片……{{ run.characterName }} 探头凑近了屏幕</p>
-          <template v-for="k in ['prime', 'final']" :key="k"
-            ><button
-              v-if="run.media[k]?.status === 'fallback' && !run.albumUrl"
-              class="link"
-              :disabled="!!busy"
-              @click="retryFilm(k)"
-            >
-              重新冲洗{{ k === 'prime' ? '巅峰' : '终局' }}胶片
-            </button></template
-          >
-          <template v-if="!run.albumUrl">
-            <label class="memory"
-              ><input v-model="albumMemory" type="checkbox" :disabled="run.remembered || !!busy" /><span
-                class="memory-check"
-                aria-hidden="true"
-                ><ArchiveIcon name="check" /></span
-              >{{ run.remembered ? '已写入角色长期记忆' : '同时写入角色长期记忆' }}</label
-            >
-            <button class="primary" :disabled="!!busy || waiting" @click="archive(albumMemory)">
-              {{ busy || '导出《平行人生长卷》存入相册' }}
+          <p v-if="waiting && !run.albumUrl" class="processing">人物剧照仍在显影。现在保存，待显影的位置会收录场景画。</p>
+          <template v-for="f in filmEntries" :key="f.key">
+            <button v-if="f.status === 'fallback'" class="link" :disabled="!!busy" @click="retryFilm(f.key)">
+              重新冲洗 · {{ f.label }}
             </button>
           </template>
-          <template v-else>
-            <p class="archive-saved" role="status"><ArchiveIcon name="check" />长卷已存入相册</p>
-            <p v-if="run.remembered" class="memory-receipt">已写入角色长期记忆</p>
-            <button v-else class="link" :disabled="!!busy" @click="archive(true)">写入角色长期记忆</button>
-          </template>
-          <button class="secondary" :disabled="!!busy" @click="returnLobby">不服！再摇一筒重开</button>
+          <button v-if="!run.albumUrl" class="primary" :disabled="!!busy" @click="archive">
+            {{ busy || '保存当前长卷到相册' }}
+          </button>
+          <p v-else class="archive-saved" role="status"><ArchiveIcon name="check" />长卷已存入相册</p>
+          <button class="secondary" :disabled="!!busy" @click="returnLobby">再过一种人生</button>
         </aside>
       </main>
-      <main
-        v-else
-        key="table"
-        class="worktable"
-        :data-phase="phase"
-        :class="{ 'watch-table': screen === 'watch' }"
-      >
+      <main v-else-if="screen === 'draw' || screen === 'weights'" key="opening" class="worktable" :data-phase="screen">
         <section class="stage-column">
-          <template v-if="screen === 'draw'">
-            <header class="draw-heading">
-              <img :src="charmArt" alt="" />
-              <div>
-                <small>桧木签室 · {{ run.characterName }} 同席</small>
-                <h2>{{ dealt ? '十签择三' : '摇动御神签筒' }}</h2>
-              </div>
+          <Transition name="page">
+            <header v-if="screen === 'draw'" class="draw-heading">
+              <h2>{{ !dealt ? '摇签' : '选择天赋' }}</h2>
             </header>
-            <button
-              class="draw-reforge"
-              :disabled="!!busy || (dealt && !landed)"
-              @click="reforge"
-              :title="run.forged ? '重铸邻舍专属签' : '当前使用离线专属签，重铸可重新生成'"
-            >
-              <ArchiveIcon name="flower" />{{ busy || '重铸专属签' }}
-            </button>
-          </template>
-          <div v-else class="stage-caption">
-            <span>{{ screen === 'watch' ? '胶片放映台' : '桧木签室' }}</span
-            ><span>{{ run.characterName }} 同席</span>
-          </div>
-          <ShrineStage
-            :key="'shrine-' + tableKey"
-            :phase="phase"
-            :dealt="dealt"
-            :locked="!!busy || collectionOpen"
-            :offered="run.offered"
-            :selected="selected"
-            :allocation="allocation"
-            :speed="speed"
-            :audio="audio"
-            :frame-key="currentFilm"
-            :film-src="films[currentFilm]"
-            @pick="chooseTalent"
-            @shake="shake"
-            @weight="(k) => weight(k, 1)"
-            @preview="preview(currentFilm)"
-            @landed="landed = true"
-          />
-          <div v-if="screen === 'watch'" class="watcher">
-            <PortraitMount :name="run.characterName" :src="speaker" variant="speaker" />
-            <div>
-              <small>{{ run.characterName }} 本体 · 正在屏幕旁吃瓜</small>
-              <p :key="run.stage" class="reaction-line">“{{ last?.watchPartyReaction }}”</p>
-            </div>
-          </div>
-          <div v-else-if="screen === 'weights'" class="stage-foot">
-            <span class="stamp-dot"></span>点秤盘放砝码，也可用加减键微调。
-          </div>
-          <footer v-else class="draw-footer">
-            <p class="draw-guidance">
-              <template v-if="!dealt">轻点或晃动签筒，摇出十根命运签。</template>
-              <template v-else-if="!landed">竹签落案中…</template>
-              <template v-else-if="selected.length === 3">三签入槽，可点回换签。</template>
-              <template v-else
-                ><span class="mouse-guidance">悬停读签，点签拔起。</span
-                ><span class="touch-guidance">轻点读签，再点拔起。</span>三根齐时入槽。</template
-              >
-            </p>
-            <div class="draw-actions">
-              <button v-if="!dealt" class="draw-advance" :disabled="!!busy" @click="shake">
-                摇签 <ArchiveIcon name="forward" />
-              </button>
-              <template v-else-if="landed"
-                ><span class="draw-count" role="status" :aria-label="'已拔' + selected.length + '根，共三根'"
-                  ><i v-for="n in 3" :key="n" :class="{ filled: n <= selected.length }" aria-hidden="true"></i
-                  ><b>{{ selected.length }}</b> / 3</span
-                >
-                <button
-                  v-if="selected.length === 3"
-                  class="draw-advance"
-                  :disabled="!!busy"
-                  @click="switchScreen('weights')"
-                >
-                  进入配重 <ArchiveIcon name="forward" /></button
-              ></template>
-            </div>
-          </footer>
-        </section>
-        <Transition name="page" mode="out-in"
-          ><section v-if="screen !== 'draw'" :key="screen" class="paper-pane">
-            <template v-if="screen === 'weights'"
-              ><div class="heading-line">
-                <h2><span class="step-prefix">第二步 · </span>分配 20 枚初始命运砝码</h2>
-              </div>
-              <div class="remaining">
-                <span>待落砝码</span>
-                <div class="weight-scale" aria-hidden="true">
-                  <i v-for="i in 20" :key="i" :class="{ filled: i <= sum }"></i>
-                </div>
-                <strong>{{ 20 - sum }} <small>/ 20</small></strong>
-              </div>
-              <div class="weight-list">
-                <div v-for="(label, k) in STATS" :key="k" :class="'attribute-' + k">
-                  <span class="stat-crest"><ArchiveIcon :name="k === 'chr' ? 'flower' : k" /></span>
-                  <section>
-                    <b
-                      >{{ label }} <small>{{ k.toUpperCase() }}</small></b
-                    >
-                    <p>{{ details[k] }}</p>
-                  </section>
-                  <div class="stepper">
-                    <button
-                      :aria-label="'减少' + label"
-                      :disabled="!allocation[k] || !!busy"
-                      @click="weight(k, -1)"
-                    >
-                      −</button
-                    ><output>{{ allocation[k] }}</output
-                    ><button :aria-label="'增加' + label" :disabled="sum === 20 || !!busy" @click="weight(k, 1)">
-                      ＋
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <div class="row">
-                <button class="secondary" :disabled="!!busy" @click="randomWeights">随缘一键分配</button
-                ><button class="secondary" :disabled="!sum || !!busy" @click="allocation = zero()">
-                  清空重配
-                </button>
-              </div>
-              <button class="primary" :disabled="sum !== 20 || !!busy" @click="start">
-                {{ busy || '落子定命 · 开启平行人生！' }}</button
-              ><button class="link" :disabled="!!busy" @click="switchScreen('draw')">← 回看天赋</button>
-            </template>
-            <template v-else
-              ><div class="age">
-                <h2>
-                  第 <b>{{ life.age }}</b> 岁
-                </h2>
-                <span>{{ STAGES[run.stage] }}</span>
-              </div>
-              <div class="stats">
-                <span v-for="(label, k) in STATS" :key="k"
-                  >{{ label }} <b>{{ life.stats[k] }}</b></span
-                >
-              </div>
-              <p class="route-line">当前路线 · {{ routeLabel(life.route) }}</p>
-              <div v-if="life.pending === 'youth' && run.reactions.youth" class="crossroad">
-                <h3>青春十字路</h3>
-                <button
-                  v-for="c in run.reactions.youth.crossroadChoices"
-                  :key="c.id"
-                  :disabled="!!busy"
-                  @click="choice(c)"
-                >
-                  <b>{{ c.id }}</b
-                  >{{ c.label }} <span>↗</span>
-                </button>
-              </div>
-              <div v-else class="controls">
-                <button class="secondary" :disabled="!!busy" @click="advanceOneYear">
-                  {{ life.pending && !busy ? '接回拐点' : '下一年' }}</button
-                ><button
-                  v-for="[n, label] in [
-                    [1, '自动 1x'],
-                    [2, '快进 2x'],
-                    [8, '极速直达拐点']
-                  ]"
-                  :key="n"
-                  :aria-pressed="speed === n"
-                  :disabled="!!busy || !!life.pending"
-                  @click="play(n)"
-                >
-                  {{ speed === n ? 'Ⅱ ' : '' }}{{ label }}
-                </button>
-              </div>
-              <p v-if="busy || waiting" class="processing" role="status">
-                <i aria-hidden="true" class="emulsion-dots"></i>
-                {{ busy || '正在冲洗平行世界胶片……' + run.characterName + ' 探头凑近了屏幕' }}
+          </Transition>
+          <ShrineStage :phase="screen" :dealt="dealt" :offered="run.offered" :selected="selected"
+            :allocation="allocation" :locked="!!busy || collectionOpen" :audio="audio"
+            @shake="shake" @landed="landed = true" @pick="chooseTalent" @weight="key => changeWeight(key, 1)" />
+          <Transition name="page">
+            <footer v-if="screen === 'draw'" class="draw-footer">
+              <p v-if="dealt && !landed" class="draw-guidance" role="status">落签中…</p>
+              <p v-else-if="landed && selected.length < TALENT_PICK_COUNT" class="draw-guidance">
+                <span class="mouse-guidance">悬停读签，点击选择</span>
+                <span class="touch-guidance">轻点读签，再点选择</span>
               </p>
-              <p v-if="last && lastReactionAge === life.age" class="caption">{{ last.milestoneCaption }}</p>
-              <ol class="timeline">
-                <li v-for="l in visibleLogs" :key="l.age" :class="{ high: l.highlight }">
-                  <b>{{ String(l.age).padStart(2, '0') }}</b>
-                  <p>{{ l.text }}</p>
-                </li>
-              </ol>
-            </template>
-          </section></Transition
-        >
+              <div class="draw-actions">
+                <button v-if="!dealt" class="draw-advance" :disabled="!!busy" @click="shake">
+                  摇签 <ArchiveIcon name="forward" />
+                </button>
+                <template v-else-if="landed">
+                  <span class="draw-count" role="status" aria-label="已选天赋">{{ selected.length }} / {{ TALENT_PICK_COUNT }}</span>
+                  <button class="draw-advance" :disabled="selected.length !== TALENT_PICK_COUNT" @click="switchScreen('weights')">
+                    去配点 <ArchiveIcon name="forward" />
+                  </button>
+                </template>
+              </div>
+            </footer>
+          </Transition>
+        </section>
+        <Transition name="page">
+          <section v-if="screen === 'weights'" class="paper-pane weight-pane" aria-labelledby="weights-title">
+            <div class="heading-line"><h2 id="weights-title">分配 {{ OPENING_POINTS }} 点属性</h2></div>
+            <div class="remaining">
+              <span>剩余</span>
+              <div class="weight-scale" aria-hidden="true">
+                <i v-for="n in OPENING_POINTS" :key="n" :class="{ filled: n > pointsLeft }"></i>
+              </div>
+              <strong role="status">{{ pointsLeft }} <small>/ {{ OPENING_POINTS }}</small></strong>
+            </div>
+            <div class="weight-list">
+              <div v-for="(label, key) in STATS" :key="key" :class="'attribute-' + key">
+                <span class="stat-crest"><ArchiveIcon :name="key === 'chr' ? 'flower' : key" /></span>
+                <b>{{ label }}</b>
+                <div class="stepper">
+                  <button :aria-label="'减少' + label" :disabled="!allocation[key] || !!busy" @click="changeWeight(key, -1)">−</button>
+                  <output :aria-label="label">{{ allocation[key] }}</output>
+                  <button :aria-label="'增加' + label" :disabled="!pointsLeft || !!busy" @click="changeWeight(key, 1)">＋</button>
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <button class="secondary" :disabled="!!busy" @click="randomWeights">随缘分配</button>
+              <button class="primary" :disabled="!!busy || pointsLeft !== 0" @click="start">{{ busy || '开始人生' }}</button>
+            </div>
+            <button class="link" :disabled="!!busy" @click="switchScreen('draw')"><ArchiveIcon name="back" />返回选签</button>
+          </section>
+        </Transition>
       </main>
+      <main v-else key="watch" class="worktable watch-table" data-phase="film">
+        <section class="stage-column">
+          <div class="stage-caption"><span>胶片放映台</span><span>{{ run.characterName }} 同席</span></div>
+          <div class="projector-screen">
+            <ShrineStage phase="film" projector-only :speed="life.pending ? 0 : speed"
+              :audio="audio" :frame-key="activeFilmKey" :film-src="films[activeFilmKey]"
+              :film-status="run.media[activeFilmKey]?.status" @preview="inspectFilm(activeFilmKey)" />
+            <Transition name="page">
+              <button v-if="films[activeFilmKey]" :key="'photo-' + activeFilmKey" class="projected-still"
+                :aria-label="'查看剧照 · ' + run.media[activeFilmKey].caption" @click="inspectFilm(activeFilmKey)">
+                <img :src="films[activeFilmKey]" :alt="run.media[activeFilmKey].caption" />
+              </button>
+              <figure v-else-if="activeEntry?.proofStyle" :key="activeFilmKey" class="projected-still scene-location">
+                <div class="scene-proof" :style="activeEntry.proofStyle"></div>
+                <figcaption>{{ activeEntry.age }} 岁 · {{ activeEntry.label }}</figcaption>
+              </figure>
+            </Transition>
+          </div>
+          <nav v-if="filmEntries.length" class="film-strip" aria-label="人生选择剧照">
+            <button v-for="f in filmEntries" :key="f.key" :class="f.status"
+              :aria-pressed="activeFilmKey === f.key" @click="inspectFilm(f.key)">
+              <img v-if="films[f.key] && f.status === 'ready'" :src="films[f.key]" alt="" />
+              <i v-else-if="f.proofStyle" class="scene-thumb" :style="f.proofStyle" aria-hidden="true"></i>
+              <span>{{ f.label }}<small>{{ f.age }} 岁 · {{ filmState[f.status] }}</small></span>
+            </button>
+          </nav>
+          <div v-if="last?.watchPartyReaction" class="watcher">
+            <PortraitMount :name="run.characterName" :src="speaker" variant="speaker" />
+            <div><small>{{ run.characterName }} · 同席</small>
+              <p :key="last.watchPartyReaction" class="reaction-line">“{{ last.watchPartyReaction }}”</p>
+            </div>
+          </div>
+        </section>
+        <section class="paper-pane">
+          <div class="age">
+            <h2><b>{{ life.age }}</b> 岁</h2>
+            <span>{{ life.pending ? STAGES[life.pending] : activeDirection }}</span>
+          </div>
+          <p v-if="currentEvent" class="current-event" :key="currentEvent.age">{{ currentEvent.text }}</p>
+          <aside v-if="choices.length && consequence && consequence.age !== life.age" class="choice-recall">
+            <small>{{ consequence.age }} 岁 · {{ lastChoice.direction || lastChoice.label }}</small>
+            <p>{{ consequence.text }}</p>
+          </aside>
+          <div v-if="choices.length" class="crossroad" :key="life.pending">
+            <h3>{{ stageQuestion(life) || '你打算怎么做？' }}</h3>
+            <button v-for="c in choices" :key="c.id" :class="{ 'hidden-choice': c.hidden }"
+              :disabled="!!busy" @click="choice(c)">
+              <span class="branch-action">{{ c.label }}<small v-if="c.risk">{{ c.risk }}</small></span>
+              <span>{{ c.hidden ? '秘签 ↗' : '↗' }}</span>
+            </button>
+          </div>
+          <div class="controls" :class="{ 'at-crossroad': choices.length }">
+            <button v-if="life.pending && !choices.length" class="secondary" :disabled="!!busy" @click="milestone">{{ busy || '重试翻页' }}</button>
+            <button v-if="!life.pending" class="secondary" :aria-pressed="!speed" @click="speed = speed ? 0 : 1">{{ speed ? '暂停细读' : '继续人生' }}</button>
+            <button class="secondary" :aria-pressed="fastForward" @click="skipAhead">只看抉择</button>
+          </div>
+          <details class="vitals-fold"><summary>人生轨迹与属性</summary>
+            <p class="route-line">{{ activeDirection }}</p><LifeVitals :life="life" />
+          </details>
+          <ol class="timeline" aria-label="往年纪事">
+            <li v-for="l in visibleLogs.slice(1)" :key="l.age" :class="[{ high: l.highlight }, l.mood]">
+              <b>{{ l.age }}</b><div><p>{{ l.text }}</p><YearMarks :row="l" /></div>
+            </li>
+          </ol>
+        </section>
+      </main>
+    </Transition>
+    <Transition name="page" @after-leave="filmClosed">
+      <div v-if="spotFrame" class="mask film-mask" @click.self="closeFilm()">
+        <section ref="spotDialog" class="archive-dialog spotlight" role="dialog" aria-modal="true"
+          aria-labelledby="spot-title" tabindex="-1" @keydown="focusDialog">
+          <div class="heading-line"><h2 id="spot-title">{{ spotEntry?.label }}</h2>
+            <button class="close" aria-label="关闭剧照" @click="closeFilm()"><ArchiveIcon name="close" /></button>
+          </div>
+          <button class="spot-print" aria-label="全屏查看原图" @click="preview(spotlight)">
+            <img :src="films[spotlight] || spotFrame.url" :alt="spotFrame.caption" />
+          </button>
+          <p class="spot-caption">{{ spotCaption }}</p>
+          <div v-if="spotFrame.tags?.length" class="status-tags"><span v-for="tag in spotFrame.tags.slice(-4)" :key="tag">{{ tag }}</span></div>
+          <YearMarks :row="spotFrame" />
+          <blockquote v-if="spotReaction?.watchPartyReaction">{{ spotReaction?.watchPartyReaction }}<cite>—— {{ run.characterName }}</cite></blockquote>
+        </section>
+      </div>
     </Transition>
     <Transition name="page"
       ><div v-if="collectionOpen" class="mask" @click.self="closeCollection">

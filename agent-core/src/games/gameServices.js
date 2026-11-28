@@ -9,6 +9,7 @@ import { appendReplay, fitNativeReplay, GAME_REPLAY_RULE } from './trpgReplay.js
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
+import { recordedParallelLifeFrame } from './parallelLifeHost.js';
 
 const JSON_OBJECT = { type: 'json_object' };
 
@@ -443,13 +444,14 @@ export function createGameServices(gameId, repo, assertPermission) {
     async generateParallelLife({ sessionId, stage }) {
       if (gameId !== 'parallel-life' || repo.game(gameId)?.source !== 'official') throw bad('游戏未开放此胶片服务', 403);
       const state = repo.session(gameId, sessionId)?.state;
-      const frame = state?.media?.[stage];
-      if (!['prime', 'final'].includes(stage) || frame?.status !== 'pending') throw bad('没有等待冲洗的胶片', 409);
+      const frame = recordedParallelLifeFrame(state, stage);
+      if (frame?.status !== 'pending') throw bad('没有等待冲洗的胶片', 409);
       const character = state.profile?.characterId
         ? repo.db.prepare('SELECT loras FROM characters WHERE id=?').get(state.profile.characterId)
         : findCharacterByDisplayName(repo.db, state.characterName);
       if (!character) throw bad('无法识别入镜角色', 404);
-      return generateGameImage({ sessionId, prompt: frame.prompt, width: 1024, height: 768 }, () => parseCharacterLoras(character));
+      // Keep the portrait's actual age ("24 years old") intact when preparing this single-person frame.
+      return generateGameImage({ sessionId, prompt: frame.prompt, normalizeComfyCountTags: false, width: 1024, height: 768 }, () => parseCharacterLoras(character));
     },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);
