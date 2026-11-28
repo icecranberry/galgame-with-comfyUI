@@ -235,7 +235,7 @@
     </div>
 
     <!-- 回复输入：楼中楼回复时顶部显示目标；@ 按钮或手打 @ 唤起角色点名面板 -->
-    <div class="reply-input-wrapper" :class="{ open: showReplyInput, 'mention-open': mentionOpen }">
+    <div class="reply-input-wrapper" :class="{ open: showReplyInput }">
       <div v-if="replyTarget" class="reply-target-chip">
         <span class="chip-label">回复 {{ replyTargetName }}</span>
         <div
@@ -256,6 +256,8 @@
           size="md"
           class="comment-mention-btn"
           aria-label="点名角色"
+          :aria-expanded="mentionOpen"
+          :aria-controls="mentionOpen ? mentionListId : undefined"
           title="点名角色"
           :disabled="sending"
           @click="onMentionButton"
@@ -267,6 +269,9 @@
           v-model="commentText"
           class="comment-input"
           :placeholder="replyTarget ? `回复 ${replyTargetName}...` : '写评论...'"
+          aria-autocomplete="list"
+          :aria-controls="mentionOpen ? mentionListId : undefined"
+          :aria-activedescendant="activeMentionId"
           @keydown.enter.exact.prevent="onEnterKey"
           @keydown.up.exact.prevent="mentionOpen && mention.move(-1)"
           @keydown.down.exact.prevent="mentionOpen && mention.move(1)"
@@ -285,36 +290,25 @@
         </linshe-button>
       </div>
 
-      <!-- @ 点名候选面板：锚在输入框上方 -->
-      <div v-if="mentionOpen" class="mention-panel" role="listbox" aria-label="选择要点名的角色">
-        <div
-          v-for="(opt, i) in mention.options.value"
-          :key="opt.key"
-          class="mention-option"
-          :class="{ active: i === mention.index.value }"
-          role="option"
-          :aria-selected="i === mention.index.value"
-          @mousedown.prevent="applyMentionOption(opt)"
-          @mousemove="mention.index.value = i"
-        >
-          <div class="mention-avatar" :style="opt.avatar_path ? { backgroundImage: `url(${opt.avatar_path})`, backgroundSize: 'cover', backgroundPosition: 'center top' } : {}">
-            <span v-if="!opt.avatar_path">{{ opt.display_name?.charAt(0) || '?' }}</span>
-          </div>
-          <span class="mention-name">{{ opt.display_name }}</span>
-        </div>
-        <div v-if="mention.options.value.length === 0" class="mention-empty">没有匹配的角色</div>
-      </div>
+      <MomentMentionList
+        :id="mentionListId"
+        :open="mentionOpen"
+        :options="mention.options.value"
+        v-model:active-index="mention.index.value"
+        @select="applyMentionOption"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, nextTick, inject, watch } from 'vue'
+import { ref, reactive, computed, nextTick, inject, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMomentsStore } from '../stores/moments.js'
 import { useChatStore } from '../stores/chat.js'
 import { userAvatar, userNickname } from '../userConfig.js'
 import { useMentionPicker, applyMention as applyMentionText } from '../composables/useMentionPicker.js'
+import MomentMentionList from './MomentMentionList.vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import MomentCommentItem from './MomentCommentItem.vue'
@@ -395,7 +389,9 @@ function clearReplyTarget() {
 
 // ── @ 点名：输入末尾「@过滤词」时唤起候选面板（朋友圈不提供 @全体）──
 const mention = useMentionPicker(() => chat.characters, { includeAll: false })
+const mentionListId = useId()
 const mentionOpen = computed(() => mention.open.value)
+const activeMentionId = computed(() => mention.current.value ? `${mentionListId}-${mention.current.value.key}` : undefined)
 watch(commentText, (t) => { mention.sync(t) })
 
 function applyMentionOption(opt) {
@@ -1145,8 +1141,7 @@ function formatTime(iso) {
   margin-top: 12px;
 }
 /* @ 候选面板浮出输入框上方：打开期间放开裁切，面板锚定在输入行上沿 */
-.reply-input-wrapper.mention-open { overflow: visible; }
-.reply-input-wrapper.mention-open.open { max-height: 92px; }
+.reply-input-wrapper.open:has(.moment-mention-list) { overflow: visible; }
 
 /* 楼中楼回复目标 chip */
 .reply-target-chip {
@@ -1176,51 +1171,4 @@ function formatTime(iso) {
 }
 .reply-target-chip .chip-cancel:hover { color: var(--danger); background: rgba(255, 77, 79, 0.1); }
 
-/* @ 点名候选面板：悬浮在输入框上方 */
-.mention-panel {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 50;
-  max-height: 220px;
-  overflow-y: auto;
-  background: var(--popover-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
-  padding: 4px;
-}
-.mention-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  user-select: none;
-}
-.mention-option.active { background: rgba(var(--accent-rgb), 0.1); }
-.mention-avatar {
-  width: 28px; height: 28px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
-  font-size: 12px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.mention-name {
-  font-size: 13px;
-  color: var(--text-primary);
-}
-.mention-empty {
-  padding: 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  text-align: center;
-}
 </style>

@@ -26,6 +26,16 @@ import { buildCharacterPersona } from './characterPersona.js';
 // 梦境配图风格后缀（dreamcore 超现实氛围，叠加在 LLM 生成的 imagePrompt 之后）
 const DREAM_STYLE_SUFFIX = ', dreamcore, surreal scenery, ethereal soft lighting, hazy dream atmosphere, soft focus, floating fragments';
 
+// 思考强度 low（默认），只生成一句当下梦话与对应画面。
+const DREAM_MURMUR_RULES = `你仍在睡梦中，只说一句当下嘟囔出口的话。
+- 抓住梦里正在做、听见或惦记的一件事。可以只说半句、叫错称呼、含糊改口或重复一小截，用角色自己的词表现睡意。省略号随说话的停顿使用。
+- 外界的声音可以模糊地揉进梦里。只从梦中的处境开口，不像醒来读过消息一样回答，也不用把梦复述完整。
+
+只返回一个合法的 JSON 对象。talk 和 imagePrompt 均为必填字符串，严格使用示例结构。示例中的梦境仅为格式参考。禁止代码围栏、解释和额外字段。
+- talk：15～40 字的中文第一人称梦话，只写真正说出口的话。
+- imagePrompt：英文段落，按生图规则描绘这句梦话对应的超现实梦境。
+{"talk":"那盏灯别关，我还没数完……刚才明明有三扇窗。","imagePrompt":"A warm lamp floats beside three tilted windows above a sleeping town, soft haze and dreamlike perspective."}`;
+
 const DREAM_TYPE_DESC = {
   about_user: '一个关于对方的梦——对方出现在梦里，场景与你们之间的经历、关系或情感有关',
   memory_remix: '一个由记忆碎片扭曲重组的梦——熟悉的场景和事件被混搭、变形、张冠李戴',
@@ -188,33 +198,38 @@ function sampleMaterials(db, characterId, conversationId) {
  *   system0 = 破甲 + 世界观注入（getSystemRulesWithWorld）
  *   system1 = 世界观强化（有世界观时，photo 域——两次调用都会产出 imagePrompt）
  *   system2 = 生图规则（IMAGE_PROMPT_RULE）
- *   system3 = 人物简介 + 外观（short_prompt + base_prompt 的「## 你的外观」段到末尾）
+ *   可选固定梦话规范 → 人物简介与当前外观
  */
-function buildDreamSystemLayers(character) {
+function buildDreamSystemLayers(character, taskRules = '') {
   const msgs = [];
 
   // system0: 破甲 + 世界观
   msgs.push({ role: 'system', content: getSystemRulesWithWorld() || '你是一个角色扮演 AI。' });
 
   // system1: 世界观强化（有世界观时才注入）
+  let hasWorld = false;
   try {
-    if (getWorldSetting()) {
+    hasWorld = Boolean(getWorldSetting());
+    if (hasWorld) {
       msgs.push({ role: 'system', content: getWorldIntegrationRule('photo') });
     }
   } catch { /* 规则缺失非致命 */ }
 
   // system2: 生图规则（两个调用都要求输出 imagePrompt）
   msgs.push({ role: 'system', content: `【生图规则】\n${IMAGE_PROMPT_RULE.rule_content}` });
+  if (taskRules) msgs.push({ role: 'system', content: taskRules });
 
-  // system3: 人物简介 + 外观（short_prompt + base_prompt 的「## 你的外观」段到末尾，含生效外观注入）
-  msgs.push({ role: 'system', content: buildCharacterPersona(character, { variant: 'short', joiner: '\n\n' }) });
+  const staticTexts = msgs.map(message => message.content);
+  const cacheBoundary = { index: msgs.length - 1, offset: msgs.at(-1).content.length };
+  const persona = buildCharacterPersona(character, { variant: 'short', joiner: '\n\n' });
+  if (persona) msgs.push({ role: 'system', content: persona });
 
-  return msgs;
+  return { msgs, staticTexts, cacheBoundary, persona, hasWorld };
 }
 
 /** 单次 LLM 调用生成梦，输出 JSON {type, content, imagePrompt}。解析兜底：剥围栏→JSON.parse→正则提取→失败抛错（置 status='failed'，不重试）。梦话不预置——说出口的那一刻才现编。 */
 async function generateDreamWithLLM(character, dreamType, materialParts) {
-  const msgs = buildDreamSystemLayers(character);
+  const { msgs } = buildDreamSystemLayers(character);
   msgs.push({
     role: 'user',
     content: `【当前状态】你睡着了，正在做一场「${DREAM_TYPE_DESC[dreamType] || DREAM_TYPE_DESC.absurd}」的梦。
@@ -301,30 +316,22 @@ export async function generateLiveDreamMurmur(characterId, userMessage = null) {
     if (!character) return null;
     const dream = getCurrentDream(characterId);
 
-    const hasMsg = userMessage != null && String(userMessage).trim();
-    const triggerDesc = hasMsg
-      ? '你现在正在睡觉做梦。你不会醒来——消息声渗进了梦里，你只是在梦中含糊地嘟囔了一句梦话。'
-      : '你现在正在睡觉做梦。你不会醒来——睡到半梦半醒之间，你在梦中含糊地嘟囔了一句梦话。';
-
-    // system0=破甲+世界观 / system1=世界观强化 / system2=生图规则 / system3=人设+外观
-    const msgs = buildDreamSystemLayers(character);
+    const incoming = String(userMessage ?? '').trim().slice(0, 200);
+    const source = incoming ? `【随声音渗入梦里的词】\n${incoming}` : '你在半梦半醒间自言自语。';
+    const dreamText = dream?.content || '（一片模糊的梦境）';
+    const { msgs, staticTexts, cacheBoundary, persona, hasWorld } = buildDreamSystemLayers(character, DREAM_MURMUR_RULES);
     msgs.push({
       role: 'user',
-      content: `【当前状态】${triggerDesc}
-
-【你正做着的梦】${dream?.content || '（一片模糊的梦境）'}
-${hasMsg ? `
-【user 刚发来的消息（你没有真正看到，只是声音搅动了梦境）】${String(userMessage).trim().slice(0, 200)}
-` : ''}
-只输出 JSON：
-{"talk":"...","imagePrompt":"..."}
-
-要求：
-- talk：你此刻说出口的梦话，15~40 字，第一人称，大量使用「……」表现含糊、拖长、断断续续的睡意；${hasMsg ? '可以把消息里的词迷迷糊糊揉进梦里，也可以完全沉浸在自己的梦中场景，' : ''}但绝不能像清醒回复
-- imagePrompt：英文生图提示词，遵循【生图规则】，描绘你说这句梦话时的梦境画面（超现实、梦幻氛围）`,
+      content: `【你正做着的梦】${dreamText}\n${source}\n\n${hasWorld ? '请遵循 <world_setting> 中的世界观设定。\n' : ''}写出这句梦话和配图描述，按固定格式仅返回一个 JSON 对象。`,
     });
 
-    const raw = await chatWithPreset(msgs, { temperature: 0.7, label: '梦话应答' });
+    const history = [];
+    if (dream?.content) history.push({ role: 'assistant', name: character.display_name, content: dream.content });
+    if (incoming) history.push({ role: 'user', content: incoming });
+    const raw = await chatWithPreset(msgs, {
+      presetPlacement: 'cache', temperature: 0.7, label: '梦话应答',
+      lorebook: { staticTexts, cacheBoundary, personaTexts: persona ? [persona] : [], characterName: character.display_name, history },
+    });
     const parsed = parseDreamJson(raw);
     const talk = (parsed && typeof parsed.talk === 'string') ? parsed.talk.trim().slice(0, 60) : '';
     if (!talk || talk.length < 4) return null;

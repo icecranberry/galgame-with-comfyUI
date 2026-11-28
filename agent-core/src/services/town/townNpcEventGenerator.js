@@ -16,6 +16,7 @@ import { config } from '../../config.js';
 import { getTimeTag, getLightNoteWithWeather } from '../timeLight.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { buildEventPromptPrefix } from '../eventExpressionRules.js';
 import { createTownNarrativeService } from './townNarrativeService.js';
 import {
   broadcastNewEvent,
@@ -260,9 +261,8 @@ ${timeTag}${locationLine}
 
 请以紧密第三人称创作这个奇遇的开场。场景长度 80-150 字。`;
 
-  const msgs = [
-    { role: 'system', content: jailbreakPrompt },
-    ...(worldIntegrationBlock ? [{ role: 'system', content: worldIntegrationBlock }] : []),
+  const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(jailbreakPrompt, worldIntegrationBlock);
+  msgs.push(
     { role: 'system', content: formatPrompt },
     { role: 'system', content: `${openingRoleLine}
 
@@ -270,7 +270,7 @@ ${timeTag}${locationLine}
 【天气约束】description中行动符合当前天气和时间；天气或时间有助于理解场景时可自然提及` },
     { role: 'system', content: personaMsg },
     { role: 'user', content: directorPrompt },
-  ];
+  );
 
   let eventData;
   // 弱模型可能漏字段或输出非 JSON：坏输出本地立即重试一次，仍失败才按业务错误上抛。
@@ -278,7 +278,10 @@ ${timeTag}${locationLine}
   for (let attempt = 0; attempt < 2 && !eventData; attempt++) {
     let rawResult = '';
     try {
-      rawResult = await chatSync(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇生成', lorebook:{personaTexts:[personaMsg],characterName:displayName} });
+      rawResult = await chatSync(msgs, {
+        presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇生成',
+        lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
+      });
       const jsonStr = extractFirstJson(rawResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
       eventData = JSON.parse(repairJson(jsonStr));
@@ -497,9 +500,8 @@ ${weatherHint}
       ? `\n\n【上一幕画面 · 仅参考环境】\n${event.prompt}`
       : '';
 
-    const msgs = [
-      { role: 'system', content: jailbreakPrompt },
-      ...(worldIntegrationBlock ? [{ role: 'system', content: worldIntegrationBlock }] : []),
+    const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(jailbreakPrompt, worldIntegrationBlock);
+    msgs.push(
       { role: 'system', content: formatPrompt },
       { role: 'system', content: `你正在为小镇镇民「${displayName}」与玩家「${playerName}」的共同奇遇生成下一幕——上一幕中玩家做出了选择，现在展现选择之后发生的事情，选择已经完成，描述的是选择的结果。${displayName}的行为必须贴合ta的人格与小镇岗位职责。
 
@@ -520,7 +522,7 @@ ${event.event_type_key === TOWN_NPC_AMBIENT_EVENT_TYPE_KEY && event.current_bran
 
 ${npcPersonaBlock(npc, playerName, playerAppearance)}` },
       { role: 'user', content: directorPrompt + prevSceneBlock },
-    ];
+    );
 
     let branchData = null;
     let rawBranchResult = '';
@@ -529,7 +531,10 @@ ${npcPersonaBlock(npc, playerName, playerAppearance)}` },
     for (let attempt = 1; attempt <= MAX_BRANCH_ATTEMPTS; attempt++) {
       rawBranchResult = '';
       try {
-      rawBranchResult = await chatSync(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇分支', lorebook:{personaTexts:[msgs.at(-2).content],characterName:displayName} });
+      rawBranchResult = await chatSync(msgs, {
+        presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇分支',
+        lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
+      });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
       const parsed = JSON.parse(repairJson(jsonStr));
@@ -714,16 +719,18 @@ ${historyText}
 **重要：输出严格 JSON 格式，不要输出任何解释或 JSON 以外的文字**
 {"conclusion":"结局叙述（全程第三人称，叙事部分禁止出现「我」，仅台词引号内可例外）","summary":"事件摘要（第三人称，包含完整的事件经过）"}`;
 
-  const msgs = [
-    { role: 'system', content: permissionPrompt },
-    ...(worldIntegrationNote ? [{ role: 'system', content: worldIntegrationNote }] : []),
+  const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(permissionPrompt, worldIntegrationNote);
+  msgs.push(
     { role: 'system', content: `以下是小镇镇民「${displayName}」的资料，供你参考ta的外貌、身份和行为模式：\n\n${npcPersonaBlock(npc, playerName, playerAppearance)}` },
     { role: 'user', content: taskPrompt },
-  ];
+  );
 
   let conclusionData;
   try {
-    const result = await chatSync(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局', lorebook:{personaTexts:[msgs.at(-2).content],characterName:displayName} });
+    const result = await chatSync(msgs, {
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
+      lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
+    });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');
     conclusionData = JSON.parse(repairJson(jsonStr));

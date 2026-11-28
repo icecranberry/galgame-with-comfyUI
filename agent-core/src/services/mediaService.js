@@ -23,6 +23,7 @@ import { chatWithPreset } from './presets/narrative.js';
  */
 
 import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
 import { saveBase64Image, deleteImageFileByUrl } from './imagePaths.js';
@@ -565,61 +566,93 @@ export function normalizeMediaDraft(raw, boards, authors = []) {
 // 周刊形态（狸狸通讯社）
 // ══════════════════════════════════════════
 
+// 思考强度 low（默认），保留嘉宾的即时反应，输出按已有刊物结构填写。
+const MEDIA_INTERVIEW_RULES = `访谈和多人问答中，每位嘉宾按自己的经历、身份、知情范围和与其他人的交情说话。
+先回答提问中最想回应的一点。后开口的人可以接住上一位说的一个细节、补充自己的见闻、纠正一处或追问一句，不轮流复述问题。
+吐槽、接梗、歪楼和点名随人和话题出现。有人认真回答，有人只补一句，也可以都把事情平实地讲清楚。`;
+
+function buildMediaInterviewRequest(outlet, formatRules, task, scanText = task) {
+  const worldSetting = getWorldSetting();
+  const staticTexts = [
+    [getSystemRules({ roleplay: false }), worldSetting].filter(Boolean).join('\n\n'),
+    worldSetting && getWorldIntegrationRule('interaction'),
+    MEDIA_INTERVIEW_RULES,
+    outlet?.prompt,
+    formatRules,
+  ].filter(Boolean);
+  const msgs = staticTexts.map(content => ({ role: 'system', content }));
+  const cacheBoundary = { index: msgs.length - 1, offset: formatRules.length };
+  msgs.push({ role: 'user', content: worldSetting ? `${task}\n\n请遵循 <world_setting> 中的世界观设定。` : task });
+  return { msgs, lorebook: { staticTexts, cacheBoundary, history: [{ role: 'user', content: scanText }] } };
+}
+
 /** 周刊的输出格式约束（结构对齐游戏内《狸狸周刊》的实际版式） */
 function buildWeeklyFormatPrompt() {
   const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
-  return `请严格按照以下 JSON 格式输出这一期周刊，不要输出任何解释或 JSON 以外的文字：
+  return `只返回一个合法的 JSON 对象。严格使用以下示例的字段和结构生成一期周刊，禁止代码围栏、解释和额外字段。
 
 {
-  "volume": 数字（本期卷号，比上一期大 1；我会告诉你上一期是几卷）,
-  "kind": "刊别（特急刊 / 增刊 / 号外 / 常规刊 三选一）",
-  "headline": "大标题（震撼体，把最劲爆的事写进去，≤40字）",
-  "intro": "引言（一句话勾人，以《狸狸周刊》扒一扒……开头）",
-  "preface": ["开场白第1段", "开场白第2段", "开场白第3段（可选）"],
+  "volume": 1,
+  "kind": "常规刊",
+  "headline": "等船的人终于有凳子坐了",
+  "intro": "《狸狸周刊》扒一扒旧渡口的长凳和夜市的借灯规矩。",
+  "preface": ["怕淋雨的、提着菜的、扶着拐的，今天都能坐着等船。", "本期问了船工和夜市摊主。那么，一如既往，《狸狸周刊》快问快答Time，冲冲冲！"],
   "columns": [
     {
-      "name": "栏目名（如「震撼首发：一手信息直播间」）",
+      "name": "渡口长凳",
       "items": [
-        {
-          "asker": "提问人的网名（不带@）",
-          "q": "提问内容（口语、带情绪、接地气）",
-          "answers": [
-            { "speaker": "说话的角色名", "text": "这一句的内容（可以互相吐槽、接梗、歪楼）" }
-          ]
-        }
+        {"asker":"拎菜过河","q":"新凳子能往棚里挪一点吗？","answers":[{"speaker":"老船工","text":"挪了半步。再挪就挡着卸货了。"},{"speaker":"修棚师傅","text":"卸货那边我留了个缺口，菜篮能从那儿过。"}]},
+        {"asker":"河东跑腿","q":"雨水往哪边流？","answers":[{"speaker":"修棚师傅","text":"沟开在河那边，鞋子能少湿一点。"},{"speaker":"老船工","text":"沟口低，下船还是得抬脚。"}]},
+        {"asker":"北岸住户","q":"早一班船还停这里吗？","answers":[{"speaker":"老船工","text":"还停。绳子解了就走，别只顾着坐。"},{"speaker":"拎菜的林姨","text":"我会在凳子边提醒一声，反正也坐那儿。"}]}
+      ]
+    },
+    {
+      "name": "夜市借灯",
+      "items": [
+        {"asker":"刚支起摊","q":"收摊了灯交给谁？","answers":[{"speaker":"灯摊掌柜","text":"还我就行，我在巷口。"},{"speaker":"馄饨摊主","text":"他要是在送灯，先搁我灶台后头。"}]},
+        {"asker":"夜里买面","q":"灯芯灭了能换吗？","answers":[{"speaker":"灯摊掌柜","text":"能。把那根黑的带回来，我看看是油还是灯芯的问题。"},{"speaker":"豆腐摊主","text":"我昨晚换过一根，油一加就能用了。"}]},
+        {"asker":"一篮豆子","q":"能借一天吗？","answers":[{"speaker":"馄饨摊主","text":"我用到夜市散场就还。你要整天用，得跟掌柜说。"},{"speaker":"灯摊掌柜","text":"一天也行。明早我得给来进货的留两盏，你来早一点。"}]}
       ]
     }
   ],
   "tail": [
     {
       "kind": "rank",
-      "title": "榜单标题（如「幻月游戏谒者愿力排名」）",
-      "notice": "榜单前的声明（可空字符串）",
+      "title": "借灯次数排行",
+      "notice": "按本周记录",
       "rows": [
-        { "rank": "第一名", "mask": "面具名", "change": "▲0 / NEW / ▼1 / ▼2", "bearer": "持有者" }
+        {"rank":"第一名","mask":"栀子","change":"▲1","bearer":"馄饨摊主"},
+        {"rank":"第二名","mask":"木叶","change":"▼1","bearer":"豆腐摊主"},
+        {"rank":"第三名","mask":"麦穗","change":"▲0","bearer":"烧饼摊主"},
+        {"rank":"第四名","mask":"雨燕","change":"NEW","bearer":"新来的花摊主"},
+        {"rank":"第五名","mask":"青石","change":"▲0","bearer":"修伞人"}
       ]
     },
     {
       "kind": "threads",
-      "title": "跟帖区标题",
-      "stat": "🤍 数字 💬 数字",
-      "replies": [ { "author": "网名", "text": "跟帖内容" } ]
+      "title": "长凳还缺点什么",
+      "stat": "🤍 12 💬 5",
+      "replies": [
+        {"author":"晚班船","text":"还缺个靠背。"},{"author":"拎菜过河","text":"还缺个靠背。"},{"author":"河东跑腿","text":"靠背先等等，我的菜别又滚进沟里。"},
+        {"author":"渡口管事","text":"下雨后凳面滑，起身慢一些。"},{"author":"夜里买面","text":"旁边卖的那种厚烧饼，今天还来吗？"}
+      ]
     }
   ],
-  "credits": { "interview": "采访者名", "editor": "编辑名" },
-  "image_prompt": "英文插画描述（本期头版大图）"
+  "credits": {"interview":"茶狸","editor":"灯狸"},
+  "image_prompt": "A riverside ferry shelter with a freshly installed wooden bench, a basket of vegetables against its leg and a small boat approaching under light rain."
 }
 
-字段要求：
+所有顶层字段必填。volume 是整数，取本次指定卷号。kind 是特急刊、增刊、号外或常规刊之一。headline 是不超过40字的头条标题，intro 是以「《狸狸周刊》扒一扒」开头的一句话引言。
 - "preface"：2~3 段，先安抚读者情绪（排比句），再交代本期背景，最后用「那么，一如既往，《狸狸周刊》快问快答Time，冲冲冲！」收尾。
 - "columns"：**2~4 个栏目**，每个栏目 **3~5 组问答**，栏目主题彼此必须明显不同。
-  每个 Q 的 "answers" 要有 **2~5 个嘉宾分段作答**，这是本刊的笑点所在（互相吐槽、接梗、歪楼、突然@别人）。
+  name 是栏目名。每组 items 的 asker 是不带 @ 的提问人网名，q 是口语问题。answers 有 **2~5 名嘉宾**分段作答，每条 speaker 是说话人的名字，text 是他实际说的话。
 - "tail"：从 rank / threads 里挑 **1~2 个**输出（可以都出）。
-  rank 要 5~8 行，change 用 ▲▼NEW 表示名次变化，可以出现「？？」表示未公开。
-  threads 的 "replies" 要 5~10 条，有队形刷屏、有人破坏队形、有官方号插入温馨提示、有歪楼。
+  rank 的 title 是榜单名，notice 是榜单声明，可填空字符串。rows 有 5~8 项，每项写名次 rank、面具名 mask、变动 change、持有人 bearer。change 用 ▲、▼、NEW，未公开可用「？？」。
+  threads 的 title 是跟帖区标题，stat 是互动数简介。replies 有 5~10 项，每项写网名 author 与跟帖 text。有队形刷屏、有人破坏队形、有官方号插入温馨提示、有歪楼。
+  两种 tail 的字段按各自示例填写，省略另一种的专用字段。
 - "credits"：记者名/编辑名都要带「狸」字的刊物风格。
-- 所有文字字段用中文；image_prompt 用英文。
-- 内容必须符合 <world_setting>。${imageRules ? `\n\n生图规则（image_prompt 必须遵守）：\n${imageRules}` : ''}`;
+- 中文文字字段用中文。image_prompt 是本期头版大图的非空英文描述。
+- 示例中的人物、事件和卷号仅供格式参考。内容必须符合当前世界观。${imageRules ? `\n\n生图规则（image_prompt 必须遵守）：\n${imageRules}` : ''}`;
 }
 
 /**
@@ -628,7 +661,6 @@ function buildWeeklyFormatPrompt() {
  */
 async function generateWeeklyIssue(outlet, manual = false) {
   const db = getDb();
-  const worldSetting = getWorldSetting();
 
   // 上一期的卷号（本期 = 上期 + 1；首次出刊从 Vol.1 起）
   const prev = db.prepare(`
@@ -638,15 +670,11 @@ async function generateWeeklyIssue(outlet, manual = false) {
   `).get(outlet.id);
   const prevVolume = Number(safeParse(prev?.payload_json, null)?.volume) || 0;
 
-  const msgs = [
-    { role: 'system', content: [getSystemRules({ roleplay: false }), worldSetting].filter(Boolean).join('\n\n') },
-    { role: 'system', content: outlet.prompt },
-    { role: 'system', content: buildWeeklyFormatPrompt() },
-    { role: 'user', content: `请出《狸狸周刊》新的一期。上一期是 Vol.${prevVolume || '（尚无，本期为 Vol.1）'}，本期卷号用 ${prevVolume + 1}。\n\n必须是全新一期，不得重复往期的头条与栏目内容。` },
-  ];
+  const task = `请出《狸狸周刊》新的一期。本期卷号为 ${prevVolume + 1}。不得重复往期的头条与栏目内容。按固定格式仅返回一个 JSON 对象。`;
+  const { msgs, lorebook } = buildMediaInterviewRequest(outlet, buildWeeklyFormatPrompt(), task);
 
   const raw = await chatWithPreset(msgs, {
-    temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`,
+    presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`, lorebook,
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
@@ -934,34 +962,49 @@ function buildPortalFormatPrompt() {
 - **本期必须是全新的**，不得重复往期的标题与看点。${imageRules ? `\n\n生图规则（image_prompt 必须遵守）：\n${imageRules}` : ''}`;
 }
 
-/** 板块正文的块格式（第 2 层，点开某块时才生成） */
-function buildSectionBodyPrompt(sectionName, sectionLead) {
-  return `现在只写「${sectionName}」这**一个**板块的正文（前面已经给读者看过它的导语：${sectionLead || '（无）'}）。
+/** 栏目正文固定规范，栏目名与当期导语由末条 user 提供。 */
+const MEDIA_SECTION_BODY_RULES = `只写本次指定栏目的正文，只返回一个合法的 JSON 对象。blocks 是必填数组。严格使用相应块的字段，禁止代码围栏、解释和额外字段。
 
-请严格按以下 JSON 格式输出，不要输出任何解释或 JSON 以外的文字：
+访谈板块示例：
 
 {
   "blocks": [
-    { "type": "p", "text": "一个自然段" },
-    { "type": "qa", "asker": "提问人的网名", "q": "问题", "answers": [ { "speaker": "说话人", "text": "这一句" } ] },
-    { "type": "rank", "title": "榜单标题", "notice": "可空字符串", "rows": [ { "rank": "第一名", "mask": "面具名", "change": "▲0", "bearer": "持有者" } ] },
-    { "type": "replies", "title": "跟帖区标题", "stat": "🤍 数字 💬 数字", "replies": [ { "author": "网名", "text": "跟帖内容" } ] },
-    { "type": "caption", "lines": ["短促的一句", "短促的一句"] }
+    {"type":"p","text":"夜市在巷口留了几盏备用灯。"},
+    {"type":"qa","asker":"河东跑腿","q":"收摊还灯的时候掌柜走了怎么办？","answers":[{"speaker":"馄饨摊主","text":"先搁我灶台后头。"},{"speaker":"灯摊掌柜","text":"放那儿就好，用过的灯别往新的那堆里放。"}]},
+    {"type":"replies","title":"今晚的灯","stat":"🤍 12 💬 5","replies":[
+      {"author":"晚班船","text":"灯别灭。"},{"author":"豆腐摊","text":"灯别灭。"},{"author":"馄饨摊主","text":"我的馄饨也别忘。"},
+      {"author":"夜市管事","text":"巷口只留两盏值班灯。"},{"author":"旧书摊","text":"楼上谁还在收船票？"}
+    ]}
   ]
 }
 
-字段要求：
+榜单与八卦板块示例：
+
+{
+  "blocks": [
+    {"type":"p","text":"这周最早借走灯的是来摆花摊的人。"},
+    {"type":"rank","title":"夜市借灯排行","notice":"按本周次数","rows":[
+      {"rank":"第一名","mask":"栀子","change":"▲1","bearer":"馄饨摊主"},
+      {"rank":"第二名","mask":"木叶","change":"▼1","bearer":"豆腐摊主"},
+      {"rank":"第三名","mask":"麦穗","change":"▲0","bearer":"烧饼摊主"},
+      {"rank":"第四名","mask":"雨燕","change":"NEW","bearer":"花摊主"},
+      {"rank":"第五名","mask":"青石","change":"▲0","bearer":"修伞人"}
+    ]},
+    {"type":"caption","lines":["花摊先亮了。","一问，原来灯摆在地上照花盆。","花没卖几枝，倒有三个人停下来借火。"]}
+  ]
+}
+
+示例只展示结构。每项 type 取下列某一种，其余字段按该类示例填写，文字字段均为字符串。
 - 按这个板块的**性质**挑块类型用，不要五种全上：
-  · 访谈/问答性质 → 多用 "qa"（asker/q/answers 必填，answers 2~5 个嘉宾分段作答，要互相吐槽、接梗、歪楼）
-  · 榜单性质 → 用 "rank"（rows 5~8 行）
-  · 需要网友反应 → 用 "replies"（replies 5~10 条，有队形刷屏、有人破坏队形、有官方号插话）
-  · 八卦/事件叙述 → 用 "caption"（lines 3~5 行，每行短促有力）
-  · 交代背景 / 承上启下 → 用 "p"
-- **块数 3~8 个**，内容要扎实、具体、有梗，是「值得点开看」的量。
+  · 访谈/问答性质 → 多用 "qa"。asker 是网名，q 是问题，answers 为 2~5 名嘉宾分段作答，每条填写 speaker（说话人）和 text（原话）。
+  · 榜单性质 → 用 "rank"。title 为标题，notice 为可空的声明，rows 有 5~8 行，逐项填写名次 rank、面具名 mask、变动 change、持有人 bearer。
+  · 需要网友反应 → 用 "replies"。title 为标题，stat 为互动数，replies 有 5~10 条，每条填写 author（网名）和 text（跟帖），有队形刷屏、有人破坏队形、有官方号插话。
+  · 八卦/事件叙述 → 用 "caption"。lines 为 3~5 个短句组成的数组。
+  · 交代背景 / 承上启下 → 用 "p"。text 为一个自然段。
+- **块数 3~8 个**，内容要扎实、具体，符合板块性质。
 - 沿用你本刊一贯的人称、语气、口癖与署名风格。
 - 所有文字用中文。至少含一个 "qa" 或 "caption" 块（保证有可读的对话感）。
-- 内容必须符合 <world_setting>，且不得与本期其它板块重复。`;
-}
+- 内容必须符合当前世界观，且不得与本期其它板块重复。`;
 
 /**
  * 规范化门户骨架（纯函数，便于单测）。
@@ -1172,15 +1215,11 @@ export async function generatePortalSection(postId, sectionKey) {
   if (section.body) return { ok: true, cached: true, section };
 
   const outlet = db.prepare('SELECT * FROM media_outlets WHERE id = ?').get(row.outlet_id);
-  const worldSetting = getWorldSetting();
-
-  const raw = await chatWithPreset([
-    { role: 'system', content: [getSystemRules({ roleplay: false }), worldSetting].filter(Boolean).join('\n\n') },
-    { role: 'system', content: outlet?.prompt || '' },
-    { role: 'system', content: buildSectionBodyPrompt(section.name, section.lead) },
-    { role: 'user', content: `本期的总标题是「${payload.title}」。现在请写「${section.name}」这一块的正文。` },
-  ], {
-    temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet?.name || '门户'}·板块`,
+  const context = `本期总标题：${payload.title}\n栏目：${section.name}\n已经公开的导语：${section.lead || '（无）'}`;
+  const task = `${context}\n\n写这一栏的正文，按固定格式仅返回一个 JSON 对象。`;
+  const { msgs, lorebook } = buildMediaInterviewRequest(outlet, MEDIA_SECTION_BODY_RULES, task, context);
+  const raw = await chatWithPreset(msgs, {
+    presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet?.name || '门户'}·板块`, lorebook,
   });
 
   const jsonStr = extractFirstJson(raw);

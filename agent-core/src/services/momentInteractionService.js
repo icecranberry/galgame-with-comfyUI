@@ -6,7 +6,7 @@ import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
  *   1. Sigmoid 概率判断 → 层叠选朋友（第1个必选，之后每个 50%）
  *   2. 朋友首轮评论（含双方人格 + <world_setting> + 帖子原文）
  *   3. 发帖人必定回复
- *   4. 30% 连锁继续，最多 3 轮（全帖累计）
+ *   4. 30% 连锁继续，最多 2 轮（全帖累计）
  *
  * 与用户操作完全解耦——用户评论走 moments.js 原有逻辑。
  */
@@ -19,13 +19,14 @@ import { config } from '../config.js';
 import { broadcast as broadcastToUnified } from './unifiedStreamBus.js';
 import { cropPersonalityForEmotion } from './emotionEngine.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
-import { MOMENT_COMMENT_RULES, buildMomentImagePromptNote, firstMomentImagePrompt } from './momentForms.js';
+import { MOMENT_COMMENT_RULES, buildMomentImagePromptNote, firstMomentImagePrompt, normalizeGeneratedMomentComment } from './momentForms.js';
 
 // Sigmoid 参数（与 moments.js 多人模式一致）
 const MULTI_P_MIN = 0.30;
 const MULTI_P_MAX = 0.80;
 const MULTI_K = 1.0;
 const MULTI_R_MID = 5;
+const MAX_INTERACTION_ROUNDS = 2;
 
 // ──────────────── 工具函数 ────────────────
 
@@ -139,7 +140,7 @@ ${post.content}
   msgs.push({ role: 'user', content: worldRulePrefix + '去评论区留个言吧：' });
 
   const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '朋友首评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content}],scenario:post.content} });
-  return result.trim().replace(/^["']|["']$/g, '').slice(0, 200);
+  return normalizeGeneratedMomentComment(result);
 }
 
 /**
@@ -200,7 +201,7 @@ ${friendName}在你的朋友圈评论了：${friendComment}${threadSection}
   msgs.push({ role: 'user', content: worldRulePrefix + `回复${friendName}的最后一条评论：` });
 
   const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '发帖人回朋友', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[posterChar.base_prompt],characterName:posterName,history:[{role:'user',content:post.content},...(threadContext || []).map(c=>({role:'assistant',content:c.content})),{role:'user',content:friendComment}],scenario:post.content} });
-  return result.trim().replace(/^["']|["']$/g, '').slice(0, 200);
+  return normalizeGeneratedMomentComment(result);
 }
 
 /**
@@ -264,7 +265,7 @@ ${threadText}
   msgs.push({ role: 'user', content: worldRulePrefix + '继续聊天：' });
 
   const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '朋友续评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content},...threadContext.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:post.content} });
-  return result.trim().replace(/^["']|["']$/g, '').slice(0, 200);
+  return normalizeGeneratedMomentComment(result);
 }
 
 // ──────────────── 主逻辑 ────────────────
@@ -333,7 +334,7 @@ export async function triggerFriendComments(post, character) {
 
 /**
  * 执行单条互动线程：
- *   friend 评论 → poster 回复 → (30% 循环继续，最多 3 轮)
+ *   friend 评论 → poster 回复 → 30% 概率续评，达到全帖轮数上限即停
  */
 async function runInteractionThread(post, posterChar, friend) {
   const db = getDb();
@@ -359,8 +360,8 @@ async function runInteractionThread(post, posterChar, friend) {
   } catch { /* schedule not available */ }
 
   // 检查已用轮数
-  if (countUsedRounds(db, post.id, posterId) >= 3) {
-    console.log(`[momentInteraction] post ${post.id} 已满 3 轮，跳过`);
+  if (countUsedRounds(db, post.id, posterId) >= MAX_INTERACTION_ROUNDS) {
+    console.log(`[momentInteraction] post ${post.id} 已满 ${MAX_INTERACTION_ROUNDS} 轮，跳过`);
     return;
   }
 
@@ -436,9 +437,10 @@ async function runInteractionThread(post, posterChar, friend) {
   const userName = config.user.nickname || '用户';
   const posterAvatar = posterChar.avatar_path;
 
-  while (round < 3) {
-    if (countUsedRounds(db, post.id, posterId) >= 3) {
-      console.log(`[momentInteraction] 满 3 轮（已用 ${countUsedRounds(db, post.id, posterId)} 轮），停止续评`);
+  while (round < MAX_INTERACTION_ROUNDS) {
+    const usedRounds = countUsedRounds(db, post.id, posterId);
+    if (usedRounds >= MAX_INTERACTION_ROUNDS) {
+      console.log(`[momentInteraction] 满 ${MAX_INTERACTION_ROUNDS} 轮（已用 ${usedRounds} 轮），停止续评`);
       break;
     }
 

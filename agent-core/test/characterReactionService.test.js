@@ -178,23 +178,28 @@ test('prompt layers keep the fixed order and stay identical across operations', 
   assert.ok(!messages.slice(0, 4).some(m => m.content.includes('2026-10-03')));
 });
 
-test('system3 is event-agnostic and embeds the character emoji options into the output format', () => {
+test('the task format is shared and character emoji options only change the final user message', () => {
   const system3 = buildTaskSystem();
   // 事件语义改由 user 层自然语言事实承载，system3 不再出现事件类型表
   for (const type of Object.keys(EVENT_FACTS)) assert.ok(!system3.includes(type), `${type} 不应再出现在 system3`);
-  assert.ok(system3.includes('"emoji"'));
-  assert.ok(system3.includes('没有可选表情'), '没有可选表情清单时明确填 null');
   assert.match(system3, /最多 40 个可见字符/);
-  assert.equal(system3, buildTaskSystem(), 'system3 在进程内逐字稳定');
+  const example = JSON.parse(system3.split('\n').at(-1));
+  assert.equal(parseReactionOutput(JSON.stringify(example)).ok, true);
+  assert.equal(example.emoji, null);
 
-  // 可选表情写进输出格式，并带语义标记与「挑最贴合情绪」的要求
-  const withOptions = buildTaskSystem(['开心', '害羞']);
-  assert.ok(withOptions.includes('开心 / 害羞'), '可选表情只出现在 JSON 示例里');
-  assert.match(withOptions, /最贴切/);
-  assert.ok(!withOptions.includes('固定填 null'));
-  assert.ok(!withOptions.includes('开心（'), '正文不再附带一堆 emoji 标记');
-  assert.notEqual(withOptions, system3, '不同表情清单生成不同的 system3');
-})
+  const options = {
+    prefix: { system1: '固定规则\n<world_setting>小镇</world_setting>', system2: '世界观强化文本' },
+    character: CHARACTER,
+    userContext: '用户收藏了这张照片。',
+  };
+  const withEmoji = buildMessages({ ...options, emojiKeys: ['开心', '害羞'] });
+  const withoutEmoji = buildMessages(options);
+  const anotherRole = buildMessages({ ...options, character: { base_prompt: '你是另一位角色。' }, emojiKeys: ['平静'] });
+  assert.deepEqual(withEmoji.slice(0, 4), withoutEmoji.slice(0, 4));
+  assert.deepEqual(withEmoji.slice(0, 3), anotherRole.slice(0, 3));
+  assert.match(withEmoji.at(-1).content, /可用表情：开心 \/ 害羞\n\n请遵循 <world_setting>/);
+  assert.doesNotMatch(withoutEmoji.at(-1).content, /可用表情/);
+});
 
 test('the persona layer prefers base_prompt and never leaks dynamic values', (t) => {
   fixture(t);

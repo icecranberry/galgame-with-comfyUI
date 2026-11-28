@@ -18,13 +18,21 @@
         <span v-else>我</span>
       </div>
       <linshe-input
-        v-model="text"
+        ref="composerInput"
+        :model-value="text"
         class="composer-input"
         type="textarea"
         :rows="2"
-        maxlength="2000"
+        :maxlength="MAX_TEXT_LENGTH"
         placeholder="分享这一刻..."
+        aria-autocomplete="list"
+        :aria-controls="mentionOpen ? mentionListId : undefined"
+        :aria-activedescendant="activeMentionId"
         :disabled="sending"
+        @update:model-value="updateText"
+        @click="syncMentionAtCursor"
+        @keydown="onMentionKeydown"
+        @blur="mention.close()"
       />
     </div>
 
@@ -63,6 +71,19 @@
       <div class="composer-hint">今天~有什么想要分享？</div>
       <div class="composer-btns">
         <linshe-button
+          variant="icon"
+          size="sm"
+          aria-label="点名角色"
+          title="点名角色"
+          :aria-expanded="mentionOpen"
+          :aria-controls="mentionOpen ? mentionListId : undefined"
+          :disabled="sending"
+          @mousedown.prevent
+          @click="onMentionButton"
+        >
+          @
+        </linshe-button>
+        <linshe-button
           variant="chip"
           size="sm"
           :active="hasAutoImagePrompt"
@@ -96,6 +117,15 @@
 </linshe-button>
       </div>
     </div>
+
+    <MomentMentionList
+      :id="mentionListId"
+      :open="mentionOpen"
+      :options="mention.options.value"
+      v-model:active-index="mention.index.value"
+      below
+      @select="applyMentionOption"
+    />
 
     <linshe-modal v-model="showAutoImageModal" title="自动配图">
       <label class="auto-image-label" for="auto-image-prompt">图片需求</label>
@@ -133,24 +163,30 @@
 </template>
 
 <script setup>
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
+import { ref, computed, inject, nextTick, onMounted, onUnmounted, useId } from 'vue'
+import { useChatStore } from '../stores/chat.js'
 import { useMomentsStore } from '../stores/moments.js'
 import { onEvent } from '../stores/unifiedStream.js'
+import { applyMention, MENTION_QUERY_RE, useMentionPicker } from '../composables/useMentionPicker.js'
 import { userAvatar } from '../userConfig.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheModal from './ui/LinsheModal.vue'
+import MomentMentionList from './MomentMentionList.vue'
 import { testStyle } from '../api/index.js'
 import { appendMomentImageRequest } from '../utils/momentImageRequest.js'
 import { canSelectMultipleImages, isImageFile, normalizeImage } from '../utils/imageUpload.js'
 
 const MAX_IMAGES = 3
+const MAX_TEXT_LENGTH = 2000
 
+const chat = useChatStore()
 const moments = useMomentsStore()
 const toastFn = inject('toast', null)
 const isMobile = inject('isMobile', null)
 
 const text = ref('')
+const composerInput = ref(null)
 const images = ref([])
 const sending = ref(false)
 const fileInput = ref(null)
@@ -158,6 +194,11 @@ const allowMultiple = computed(() => canSelectMultipleImages(isMobile?.value))
 const avatarFailed = ref(false)
 const autoImagePrompt = ref('')
 const showAutoImageModal = ref(false)
+const mentionCandidates = computed(() => chat.characters.filter(character => !character.moments_disabled))
+const mention = useMentionPicker(() => mentionCandidates.value, { includeAll: false })
+const mentionListId = useId()
+const mentionOpen = computed(() => mention.open.value)
+const activeMentionId = computed(() => mention.current.value ? `${mentionListId}-${mention.current.value.key}` : undefined)
 let unsubscribeVisionError = null
 
 onMounted(() => {
@@ -179,6 +220,71 @@ const avatarStyle = computed(() => (
     ? { backgroundImage: `url(${userAvatar.value})`, backgroundSize: 'cover', backgroundPosition: 'center' }
     : {}
 ))
+
+function syncMentionAtCursor() {
+  const [start, end] = composerInput.value.getSelectionRange()
+  if (start === end) mention.sync(text.value.slice(0, start))
+  else mention.close()
+}
+
+function updateText(value) {
+  text.value = value
+  syncMentionAtCursor()
+}
+
+function setMentionText(before, after) {
+  if (before.length + after.length > MAX_TEXT_LENGTH) {
+    toastFn?.(`正文最多 ${MAX_TEXT_LENGTH} 字`, 'error')
+    return false
+  }
+  text.value = before + after
+  composerInput.value.focus({ preventScroll: true })
+  nextTick(() => composerInput.value?.setSelectionRange(before.length, before.length))
+  return true
+}
+
+function onMentionButton() {
+  const [start, end] = composerInput.value.getSelectionRange()
+  const prefix = text.value.slice(0, start)
+  const before = MENTION_QUERY_RE.test(prefix)
+    ? prefix
+    : `${prefix}${prefix && !/\s$/.test(prefix) ? ' ' : ''}@`
+  if (setMentionText(before, text.value.slice(end))) mention.sync(before)
+}
+
+function applyMentionOption(option) {
+  const [start, end] = composerInput.value.getSelectionRange()
+  const prefix = text.value.slice(0, start)
+  if (!mentionOpen.value || !MENTION_QUERY_RE.test(prefix)) return
+  if (setMentionText(applyMention(prefix, option.display_name), text.value.slice(end))) mention.close()
+}
+
+function onMentionKeydown(event) {
+  if (!mentionOpen.value || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+
+  switch (event.key) {
+    case 'ArrowUp':
+    case 'ArrowDown':
+      if (mention.move(event.key === 'ArrowUp' ? -1 : 1)) event.preventDefault()
+      break
+    case 'Enter':
+      if (!mention.current.value) break
+      event.preventDefault()
+      applyMentionOption(mention.current.value)
+      break
+    case 'Escape':
+      event.preventDefault()
+      event.stopPropagation()
+      mention.close()
+      break
+    case 'ArrowLeft':
+    case 'ArrowRight':
+    case 'Home':
+    case 'End':
+      mention.close()
+      break
+  }
+}
 
 function removeImage(i) {
   images.value.splice(i, 1)
@@ -244,6 +350,7 @@ async function generateAutoImage() {
 async function send() {
   const content = text.value.trim()
   if (!canSend.value) return
+  mention.close()
   sending.value = true
   try {
     const autoImage = await generateAutoImage()
@@ -266,6 +373,7 @@ async function send() {
 
 <style scoped>
 .user-composer {
+  position: relative;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -274,6 +382,7 @@ async function send() {
   padding: 16px 16px;
   box-shadow: var(--glass-shadow);
 }
+.user-composer:has(.moment-mention-list) { z-index: 1; }
 @media (max-width: 767px) {
   .user-composer { padding: 12px 15px; }
 }
@@ -315,7 +424,10 @@ async function send() {
   object-fit: cover;
   display: block;
 }
-.composer-input { flex: 1; }
+.composer-input {
+  flex: 1;
+  min-width: 0;
+}
 
 .composer-previews {
   display: flex;

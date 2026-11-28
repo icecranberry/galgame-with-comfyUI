@@ -16,7 +16,8 @@
  *   - DeepSeek 兜底复杂场景（准），注入角色人格 + 好感度 + 关系上下文
  */
 
-import { getDb, getSystemRulesWithWorld, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendOathRing } from './oathUtils.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { chatSync } from '../llm/llm-client.js';
@@ -871,6 +872,16 @@ export function canSendRing(characterId) {
   return { canSend: true };
 }
 
+// 思考强度 low（默认），一次短台词与配图描述即可。
+const GIFT_REACTION_RULES = `你是下方人设中的角色，刚拆开礼物，正当面回应送礼人。
+- 从礼物的一个具体细节、送礼人刚说的话或只有你们懂的事里选一点接话。怎么称呼、怎么开玩笑或是否直说喜欢，按性格和已经建立的交情来。意外、疑惑和平静收下都可以。
+- 台词里只写你会当场说出口的话。可以用短答、半句或改口，说到这里就够了。
+
+只返回一个合法的 JSON 对象。text 和 imagePrompt 均必填，严格使用示例结构，内容围绕收到的礼物。禁止代码围栏、解释和额外字段。
+- text：15～40 字的中文第一人称台词。
+- imagePrompt：英文段落，描写你刚收到礼物时的画面，体现礼物、角色外观、动作、神情和环境。
+{"text":"你还记得我想要个大杯耳啊。等会儿，我去倒水试试。","imagePrompt":"A woman at a kitchen counter slips two fingers through the wide handle of a new ceramic mug, smiling at the gift in soft window light."}`;
+
 /**
  * 向角色赠送礼物
  *
@@ -914,7 +925,8 @@ export async function giveGift(characterId, giftType, character, userName = '你
   const baseDelta = GIFT_AFFINITY[giftType];
 
   // 4. LLM 生成角色反应 + 生图描述
-  const systemRules = getSystemRulesWithWorld();
+  const hasWorld = Boolean(getWorldSetting());
+  const systemRules = getSystemRulesWithWorld({ roleplay: false });
   // 整卡人格（统一入口，含生效外观注入；base_prompt 缺失时回退 short_prompt）
   const basePrompt = buildCharacterPersona(character, { variant: 'full' });
   const affinityDesc = affinityToPrompt(currentAffinity);
@@ -941,33 +953,28 @@ export async function giveGift(characterId, giftType, character, userName = '你
     ? recentMessages.map(m => `${m.role === 'user' ? userName : character.display_name}：${m.content}`).join('\n')
     : '';
 
-  const reactionPrompt = `${systemRules}
-
-你是角色「${character.display_name}」，你正在和 ${userName} 对话。
-
-【角色人格】
- ${appendOathRing(basePrompt, characterId, userName, { isFirstPerson: true })}
-
+  const persona = appendOathRing(basePrompt, characterId, userName, { isFirstPerson: true });
+  const reactionRules = imageRulesText ? `${GIFT_REACTION_RULES}\n\n【生图规则】\n${imageRulesText}` : GIFT_REACTION_RULES;
+  const reactionPrompt = `你是「${character.display_name}」，正在和 ${userName} 对话。
 ${affinityDesc ? `【你们的关系】\n${affinityDesc}\n` : ''}${chatContext ? `【上一轮对话上下文】
 ${chatContext}
 
 ` : ''}【礼物】
 ${userName} 刚刚送了你${giftDesc}${giftLineContext}
 
-请以你的角色口吻，自然回应收到这份礼物（15~40字），假装已经拆开看到了具体是什么。
-然后按以下规则输出生图描述：
-
-${imageRulesText}
-
-注意：这是对于收到礼物之后的反应的配图。
-
-只返回 JSON（不要其他文字）：
-{"text":"你的中文回应","imagePrompt":"英文生图描述"}`;
+${hasWorld ? '请遵循 <world_setting> 中的世界观设定。\n' : ''}请回应这份礼物，按固定格式仅返回一个 JSON 对象。`;
+  const messages = [
+    { role: 'system', content: systemRules },
+    ...(hasWorld ? [{ role: 'system', content: getWorldIntegrationRule('interaction') }] : []),
+    { role: 'system', content: reactionRules },
+    ...(persona ? [{ role: 'system', content: persona }] : []),
+    { role: 'user', content: reactionPrompt },
+  ];
 
   let reaction, imagePrompt;
   try {
     const result = await chatSync(
-      [{ role: 'user', content: reactionPrompt }],
+      messages,
       { temperature: 0.7, response_format: { type: 'json_object' }, label: '送礼反应' }
     );
     let raw = result.trim();

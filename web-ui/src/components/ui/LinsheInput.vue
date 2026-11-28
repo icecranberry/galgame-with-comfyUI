@@ -92,6 +92,8 @@ defineExpose({
   focus: (options) => el.value?.focus(options),
   blur: () => el.value?.blur(),
   select: () => el.value?.select(),
+  getSelectionRange: () => [el.value?.selectionStart, el.value?.selectionEnd],
+  setSelectionRange: (start, end) => el.value?.setSelectionRange(start, end),
 })
 </script>
 

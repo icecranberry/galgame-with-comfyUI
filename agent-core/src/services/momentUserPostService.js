@@ -4,8 +4,9 @@ import { chatWithPreset } from './presets/narrative.js';
  * 用户自己发朋友圈 + 角色来评论区互动
  *
  * 用户发帖（文字 + 可选本地图片，不走生图）落库后，异步组织角色来评论：
- *   1. 最近聊过天的 10 个角色里随机挑 3 个（近期有交集，自然会来捧场）
- *   2. 其余角色里再随机挑 1~3 个路过冒泡
+ *   1. 正文 @ 点名的角色优先评论
+ *   2. 最近聊过天的 10 个角色里随机挑最多 3 个
+ *   3. 其余角色里再随机挑 1~3 个，随机候选均排除已点名的角色
  * 单个角色的评论 prompt 结构与朋友圈评论口径（momentInteractionService 的朋友首评）保持一致。
  *
  * LLM / 延时 / 广播 / 存图均可通过 deps 注入，便于测试。
@@ -19,8 +20,9 @@ import { broadcast as broadcastToUnified } from './unifiedStreamBus.js';
 import { saveBase64Image } from './imagePaths.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { compressDataUriToAvif } from './imageTranscode.js';
-import { MOMENT_COMMENT_RULES, firstMomentImagePrompt } from './momentForms.js';
+import { MOMENT_COMMENT_RULES, firstMomentImagePrompt, normalizeGeneratedMomentComment } from './momentForms.js';
 import { extractMomentImageRequest, stripMomentImageRequest } from './momentImageRequest.js';
+import { parseMentionedCharacters } from './momentMentions.js';
 
 const USER_POST_MAX_IMAGES = 3;
 // 单张图片解码前的 base64 上限（base64 约为原大小 4/3，express.json 全局限 10mb）
@@ -123,19 +125,19 @@ export function listRecentlyChattedCharacters(db, limit = 10) {
   `).all(limit);
 }
 
-/** 选出给用户帖子评论的角色：最近聊过的 10 个里随机挑 3 个，其余角色里随机挑 1~3 个 */
-export function selectUserPostRepliers(db) {
-  const recent = shuffle(listRecentlyChattedCharacters(db));
-  const picked = recent.slice(0, Math.min(3, recent.length));
+export function selectUserPostRepliers(db, content) {
+  const eligible = db.prepare('SELECT * FROM characters WHERE COALESCE(moments_disabled, 0) = 0').all();
+  const mentioned = parseMentionedCharacters(stripMomentImageRequest(content), eligible);
+  const mentionedIds = new Set(mentioned.map(c => c.id));
+  const recent = listRecentlyChattedCharacters(db);
   const recentIds = new Set(recent.map(c => c.id));
-
+  const picked = shuffle(recent.filter(c => !mentionedIds.has(c.id))).slice(0, 3);
   const others = shuffle(
-    db.prepare('SELECT * FROM characters WHERE COALESCE(moments_disabled, 0) = 0').all()
-      .filter(c => !recentIds.has(c.id))
+    eligible.filter(c => !recentIds.has(c.id) && !mentionedIds.has(c.id))
   );
   const extraCount = Math.min(others.length, 1 + Math.floor(Math.random() * 3));
 
-  return [...picked, ...others.slice(0, extraCount)];
+  return [...mentioned, ...picked, ...others.slice(0, extraCount)];
 }
 
 // ──────────────── LLM 生成 ────────────────
@@ -162,9 +164,7 @@ export async function generateUserPostComment(character, post, historyComments, 
 
   const commentRulesContext = [
     '<user_moment_comment_rules>',
-    '像刷到好友动态一样在评论区随口说话，参考群聊那种即时反应，但这里只输出一条评论：',
     appendWorldLanguageStyle(MOMENT_COMMENT_RULES),
-    '- 优先抓住正文或图里的一个点给出第一反应；短、糙、随口比完整书面句更像真人。',
     '- 不要用“这张图”“配图里”开场，不要解说画面；可以自然提到某个具体细节。',
     '- 不堆华丽比喻和成语套话，不为了妙语虚构不存在的事，不把短反应扩成表演型长句。',
     '- 输出单条评论文本，不要拆成多条、换行列表或另外解释。',
@@ -231,7 +231,7 @@ export async function generateUserPostComment(character, post, historyComments, 
 
   const chat = deps.chatSync || chatWithPreset;
   const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '用户朋友圈评论', lorebook:{personaTexts:[character.base_prompt],staticTexts:[commentRulesContext],cacheBoundary:{index:msgs.findIndex(m=>m.content===commentRulesContext),offset:commentRulesContext.length},characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:visibleContent} });
-  return String(result || '').trim().replace(/^["']|["']$/g, '').slice(0, 200);
+  return normalizeGeneratedMomentComment(String(result || ''));
 }
 
 // ──────────────── 主流程 ────────────────
@@ -330,7 +330,7 @@ export async function triggerUserPostReplies(post, deps = {}) {
     WHERE mp.id = ?
   `).get(post.id);
   if (!postRecord) return;
-  const repliers = selectUserPostRepliers(db);
+  const repliers = selectUserPostRepliers(db, postRecord.content);
 
   for (const character of repliers) {
     const delayFn = deps.delay || delay;
@@ -338,7 +338,10 @@ export async function triggerUserPostReplies(post, deps = {}) {
     if (await isCharacterSleeping(character.id)) continue;
 
     const history = loadCommentHistory(db, post.id);
-    const commentText = await generateUserPostComment(character, postRecord, history, deps);
+    const commentText = await generateUserPostComment(character, postRecord, history, deps).catch(err => {
+      console.error(`[momentUserPost] ${character.display_name || character.name} 评论生成失败:`, err.message);
+      return '';
+    });
     if (!commentText) continue;
 
     const inserted = db.prepare(`

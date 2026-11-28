@@ -1,5 +1,6 @@
 import { chatWithPreset } from './presets/narrative.js';
-import { getDb, getSystemRulesWithWorld, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendOathRing } from './oathUtils.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImage } from './imageSkill.js';
@@ -19,6 +20,18 @@ import { createTownActorRegistry } from './town/townActorRegistry.js';
 import { speakLetter } from './speechService.js';
 
 const CHECK_INTERVAL = 60 * 1000;
+
+// 思考强度 low（默认），以角色口吻接住来信，配图按固定结构填写。
+const MAILBOX_REPLY_RULES = `你是后续人设中的角色，以自己的口吻给来信人写一封回信。
+- 先接住来信里最想回应的一件事。用自己的反应或一件相关的生活小事接话，不逐项复述来信。沿用双方已经形成的称呼和交往分寸。
+- 要不要安慰、调侃或认真解释，由角色性格和来信内容决定。随手写来的小事也可以随口回应，不必把每封信都写得感人。事情说完就收笔，不用客套话或感悟另起一段。
+
+只返回一个合法的 JSON 对象，下列字段均必填且为字符串。示例只演示结构，内容按这封来信写。禁止代码围栏、解释和额外字段。
+- text：中文回信正文，遵守本次给出的字数范围。示例按短来信档书写。
+- paperPrompt：英文信纸画面。中间大面积留白，无衬线和装饰，四周的纹样和颜色符合角色性格。
+- portraitPrompt：英文第三人称照片，描绘角色本人在哪里写信、当时的动作、神态与光线。外貌以角色资料为准，角色不看镜头。
+- illustrationPrompt：英文配图，取回信里提到的一个具体场景或意象。
+{"text":"你说那把伞又卡住了，上次在门口你还硬说它只是不肯听你的。我下班时路过修伞摊，顺口问了摊主。他说多半是伞骨顶住了，下回别去拽伞面，拿过来他看看。伞先搁在门边吧。你明天要是赶着出门，就拿我那把蓝的，伞柄上绑着一段白线，别拿成楼下那把漏雨的。","paperPrompt":"Blank ivory stationery with a wide unlined writing area and small blue umbrella motifs along the outer corners.","portraitPrompt":"A woman writes a letter by a kitchen window in late afternoon light, the pen poised above the paper, looking down at her desk.","illustrationPrompt":"A folded blue umbrella with a short white thread tied around the handle rests beside a wooden door."}`;
 
 let timer = null;
 let processing = false;
@@ -222,16 +235,24 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   const userName = config.user.nickname || '用户';
 
-  // ── system 0: 破限词 + 世界观 ──
-  const stage = getSystemRulesWithWorld();
-  if (stage) msgs.push({ role: 'system', content: stage });
+  // 通用回信与配图规范先于角色、来信、近期记录和动态篇幅。
+  const hasWorld = Boolean(getWorldSetting());
+  const imageGuide = getGlobalRule('image_prompt')?.rule_content || '';
+  const replyRules = imageGuide ? `${MAILBOX_REPLY_RULES}\n\n【生图提示词编写规范】\n${imageGuide}` : MAILBOX_REPLY_RULES;
+  const staticTexts = [
+    getSystemRulesWithWorld({ roleplay: false }),
+    hasWorld && getWorldIntegrationRule('interaction'),
+    replyRules,
+  ].filter(Boolean);
+  msgs.push(...staticTexts.map(content => ({ role: 'system', content })));
+  const cacheBoundary = { index: msgs.length - 1, offset: replyRules.length };
 
-  // ── system 1: 角色完整人格 ──
+  // 角色完整人格与当前誓约信息
   const ringUserName = config.user.nickname || 'user';
   const basePromptWithRing = appendOathRing(charBasePrompt, charId, ringUserName, { isFirstPerson: true });
   msgs.push({ role: 'system', content: basePromptWithRing });
 
-  // ── system 2: 朋友圈 + 对话 + 记忆 ──
+  // 朋友圈、对话和记忆
   const mat2Parts = [];
 
   const recentMoments = db.prepare(`
@@ -273,7 +294,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   if (mat2Parts.length > 0) msgs.push({ role: 'system', content: mat2Parts.join('\n\n') });
 
-  // ── system 3: 用户信息 + 关系 + 好感度 + 画像 + VAD ──
+  // 用户信息、关系、好感度、画像和 VAD
   const rel3Parts = [];
 
   // 用户完整信息
@@ -317,7 +338,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   if (rel3Parts.length > 0) msgs.push({ role: 'system', content: rel3Parts.join('\n\n') });
 
-  // ── system 4: 当前日程 + timeLight ──
+  // 当前日程和光线
   const ctx4Parts = [];
 
   const scheduleCtx = formatScheduleContext(charId, new Date(), { consumeGroggy: false });
@@ -330,7 +351,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   if (ctx4Parts.length > 0) msgs.push({ role: 'system', content: ctx4Parts.join('\n') });
 
-  // ── system 5: 最近信箱往来历史 ──
+  // 最近信箱往来历史
   const recentLetters = db.prepare(`
     SELECT content, reply_content,
            CAST(julianday('now') - julianday(replied_at) AS INTEGER) AS days_ago
@@ -354,26 +375,11 @@ ${l.reply_content}`;
     msgs.push({ role: 'system', content: `以下是你们最近的写信记录，你可以参考这些内容，让回信更有连续性和生活感：\n\n${historyLines.join('\n\n---\n\n')}` });
   }
 
-  // ── user: 任务 ──
-  const imageRule = getGlobalRule('image_prompt');
-  const imageGuide = imageRule?.rule_content || '';
-  const imageGuideBlock = imageGuide ? `\n\n【生图提示词编写规范】\n${imageGuide}\n\n` : '';
-
+  // 末条 user 提供来信、这封回信的篇幅及任务。
   const userLen = (userContent || '').length;
   const textRange = userLen < 30 ? '100~300字' : userLen <= 50 ? '200~400字' : '300~500字';
 
-  const taskMsg = `你收到了一封来自 ${userName} 的来信。请以"${charName}"的身份和口吻回复这封信，并用JSON格式返回以下内容：${imageGuideBlock}
-{
-  "text": "你的回信正文（${textRange}，自然口语，真挚感人，符合你的性格和当前情绪）",
-  "paperPrompt": "描述一张信纸的画面（英文，用于Anima模型生图）。信纸中间大面积留白并且无衬线并且中间禁止有任何装饰（用于书写），四周有符合你角色性格特征的装饰（如花卉、纹章、图腾、几何图案、角色代表色、角色标志物等）。描述须具体。按照上述生图提示词编写规范输出。",
-  "portraitPrompt": "描述一张角色写信时的第三人称照片画面（英文，用于Anima模型生图）。需要包含：你(注意画面主角是你自己，用你自己人格描述里的外貌特征，不要被其他正文或者user干扰)正在哪里写这封信（书房/窗边/花园/床前/吧台/天台...）、此刻的表情神态、姿势动作、光线氛围。画面须有生活感和故事感，你眼睛不看镜头。按照上述生图提示词编写规范输出。",
-  "illustrationPrompt": "描述一张配图画面（英文，用于Anima模型生图）。根据你的回信内容，提取信中提到的一个具体场景、意象或情绪画面。画面须与回信内容紧密关联。按照上述生图提示词编写规范输出。"
-}
-
-${userName} 的来信内容：
-${userContent}
-
-请只返回JSON，不要输出任何解释。`
+  const taskMsg = `【${userName} 的来信】\n${userContent}\n\n请以「${charName}」的身份回信，正文 ${textRange}。\n${hasWorld ? '请遵循 <world_setting> 中的世界观设定。\n' : ''}按固定格式仅返回一个 JSON 对象。`;
 
   msgs.push({ role: 'user', content: taskMsg });
 
@@ -389,7 +395,15 @@ ${userContent}
     }
   }
   try {
-    const raw = await chatWithPreset(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '信箱回信助手', lorebook:{personaTexts:[basePromptWithRing]} });
+    const history = recentLetters.slice().reverse().flatMap(letter => [
+      { role: 'user', name: userName, content: letter.content },
+      { role: 'assistant', name: charName, content: letter.reply_content },
+    ]);
+    history.push({ role: 'user', name: userName, content: userContent });
+    const raw = await chatWithPreset(msgs, {
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '信箱回信助手',
+      lorebook: { staticTexts, cacheBoundary, personaTexts: [basePromptWithRing], characterName: charName, userName, history },
+    });
     return parseReplyJSON(raw, userContent);
   } catch (err) {
     console.error('[mailboxScheduler] LLM reply error:', err.message);

@@ -455,12 +455,48 @@ function formatComfyUIError(errText, status) {
   return `ComfyUI returned ${status}: ${errText.slice(0, 300)}`;
 }
 
+function escapeLiteralParentheses(text) {
+  const openings = [];
+  const weightedParentheses = new Set();
+  let lastColon = -1;
+  const weight = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*$/i;
+
+  // 按未转义的括号配对。外层显式权重内仍可有需要转义的括号。
+  for (const { 0: token, index } of text.matchAll(/(?<!\\)[()]|:/g)) {
+    if (token === '(') {
+      openings.push(index);
+    } else if (token === ':') {
+      lastColon = index;
+    } else {
+      const opening = openings.pop();
+      if (opening !== undefined && lastColon > opening + 1 && weight.test(text.slice(lastColon + 1, index))) {
+        weightedParentheses.add(opening);
+        weightedParentheses.add(index);
+      }
+    }
+  }
+
+  return text.replace(/(?<!\\)[()]/g, (token, index) => weightedParentheses.has(index) ? token : `\\${token}`);
+}
+
+function escapeSceneParentheses(workflow) {
+  if (!Array.isArray(workflow.nodes)) return workflow;
+  const nodes = workflow.nodes.map(node => {
+    if (node.title !== '画面描述' || !Array.isArray(node.widgets_values)) return node;
+    const widgets = node.widgets_values.map(value => typeof value === 'string' ? escapeLiteralParentheses(value) : value);
+    return { ...node, widgets_values: widgets };
+  });
+  return { ...workflow, nodes };
+}
+
 export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration) {
-  const apiPrompt = isApiWorkflow(guiWorkflow) ? guiWorkflow : guiToApi(guiWorkflow);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt));
+  const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
+  const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
+  const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
+  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt));
   const snapshot = {
     prompt: apiPrompt,
-    ...(Array.isArray(guiWorkflow.nodes) ? { workflow: guiWorkflow } : {}),
+    ...(Array.isArray(workflow.nodes) ? { workflow } : {}),
     ...(generation ? { generation } : {}),
   };
   for (const image of result.images || []) {

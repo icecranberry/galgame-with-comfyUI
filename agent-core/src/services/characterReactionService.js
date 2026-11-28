@@ -17,7 +17,7 @@ import { chatSync } from './lorebook/runtime.js';
 import { config } from '../config.js';
 
 /** 提示词模板版本：system3 内容有改动时必须递增，用于核对四层前缀的稳定性 */
-export const PROMPT_TEMPLATE_VERSION = 'reaction-task-v11';
+export const PROMPT_TEMPLATE_VERSION = 'reaction-task-v12';
 
 export const MAX_TEXT_CHARS = 40;
 export const TARGET_TEXT_MIN = 12;
@@ -251,17 +251,8 @@ function verifyResourceRelation(db, type, subject, actor) {
 
 // ── 提示词组装（§7.2.1）──
 
-function buildTaskTemplate(emojiOptions = []) {
-  const keys = (Array.isArray(emojiOptions) ? emojiOptions : [])
-    .map(item => String(typeof item === 'string' ? item : item?.key || '').trim())
-    .filter(Boolean);
-  const emojiRule = keys.length
-    ? 'emoji 必须原样使用 JSON 示例里列出的可选表情类别名，并挑与台词情绪最贴切的那一个，不要自造类别。'
-    : 'emoji 固定填 null（这个角色没有可选表情）。';
-  const emojiExample = keys.length
-    ? `从 ${keys.join(' / ')} 里原样选一个，并挑与台词情绪最贴切的`
-    : 'null';
-
+/** system3 为所有角色共用，表情候选放在末条 user。 */
+export function buildTaskSystem() {
   return `你是后续 system 人格层定义的角色。请依据前面提供的世界观与人设，以及最后一条 user 消息里的关系与操作日志，用角色自己的口吻，对「本次操作」给出一句当下反应。
 
 【本次任务】
@@ -275,26 +266,16 @@ function buildTaskTemplate(emojiOptions = []) {
 5. 台词是纯文本一句，通常 ${TARGET_TEXT_MIN} 到 ${TARGET_TEXT_MAX} 个汉字，最多 ${MAX_TEXT_CHARS} 个可见字符；不含 HTML、Markdown、引号包裹或占位符。
 6. 情绪可以好奇、平静、得意、害羞、惊讶，不要统一套用甜蜜或客服语气，不说「谢谢你的支持」这类客套话。
 
+【说话方式】
+- 抓住本次操作中你最在意的一个点，让语气像当场脱口而出。称呼、玩笑的分寸和表达关心的方式，沿用已经建立的交情。
+- 吐槽、抬杠、嘴硬只属于会这么做的角色。藏不住话的角色觉得高兴就可以直接说。半句话能说清就停，不必凑字数。
+
 【输出格式】
-严格按下面完整 JSON 示例输出，不要输出 Markdown、解释或任何 JSON 以外的文字。禁止额外字段。text 把字段说明替换为实际中文台词（通常 ${TARGET_TEXT_MIN} 到 ${TARGET_TEXT_MAX} 个汉字，最多 ${MAX_TEXT_CHARS} 个可见字符，不含 HTML 或占位符）。${emojiRule}
+只返回一个合法的 JSON 对象，严格使用下面示例的两个字段。禁止额外字段、代码围栏、解释或任何 JSON 以外的文字。
+- text 是符合上方要求的一句中文纯文本。
+- emoji 是字符串或 null。如果末条 user 有「可用表情」，从中原样选一个最贴合台词的类别，不自造类别。没有可用表情时填 null，缺失时也按 null 处理。
 
-{"text":"填写符合当前角色人设的一句即时台词，最多40个可见字符；仅回应提供的事实，不写说明或未知细节","emoji":"${emojiExample}"}`;
-}
-
-let _cachedSystem3 = null;
-let _cachedSystem3Key = '';
-
-/** system3 由任务模板版本与可选表情清单共同决定；同一角色同一清单下逐字稳定 */
-export function buildTaskSystem(emojiOptions = []) {
-  const keys = (Array.isArray(emojiOptions) ? emojiOptions : [])
-    .map(item => String(typeof item === 'string' ? item : item?.key || '').trim())
-    .filter(Boolean);
-  const key = `${PROMPT_TEMPLATE_VERSION}|${TARGET_TEXT_MIN}|${TARGET_TEXT_MAX}|${MAX_TEXT_CHARS}|${keys.join(',')}`;
-  if (_cachedSystem3Key !== key) {
-    _cachedSystem3 = buildTaskTemplate(keys);
-    _cachedSystem3Key = key;
-  }
-  return _cachedSystem3;
+{"text":"诶，你还真把这张收进收藏夹了。","emoji":null}`;
 }
 
 /**
@@ -320,14 +301,16 @@ export function promptPrefixFingerprint() {
  * 组装四条 system + 一条 user。
  * `prefix` 可注入已算好的 system1 / system2，便于测试与缓存核对；生产路径按需现读。
  */
-export function buildMessages({ character, userContext, prefix = null, emojis = [] }) {
+export function buildMessages({ character, userContext, prefix = null, emojiKeys = [] }) {
   const { system1, system2 } = prefix || promptPrefixFingerprint();
+  const emojiList = emojiKeys.length ? `可用表情：${emojiKeys.join(' / ')}` : '';
+  const worldRule = system1.includes('<world_setting>') ? '请遵循 <world_setting> 中的世界观设定。' : '';
   return [
     { role: 'system', content: system1 },
     { role: 'system', content: system2 },
-    { role: 'system', content: buildTaskSystem(emojis) },
+    { role: 'system', content: buildTaskSystem() },
     { role: 'system', content: buildPersonaSystem(character) },
-    { role: 'user', content: userContext },
+    { role: 'user', content: [userContext, emojiList, `${worldRule}请对本次操作给出一句即时反应，按上方格式返回 JSON 对象。`].filter(Boolean).join('\n\n') },
   ];
 }
 
@@ -576,8 +559,7 @@ export async function generateInstantReaction({
   if (!validation.ok) return { ok: false, status: validation.status, reason: validation.error };
 
   const { character, fact, content, actor } = validation;
-  const emojiOptions = normalizeEmojiOptions(emojis);
-  const emojiKeys = emojiOptions.map(item => item.key);
+  const emojiKeys = normalizeEmojiOptions(emojis).map(item => item.key);
 
   try {
     const userContext = buildUserContext({
@@ -593,18 +575,28 @@ export async function generateInstantReaction({
       userName: readUserName(db),
       nameMap: buildActorNameMap(db, character, actor.key, history),
     });
-    const messages = buildMessages({ character, userContext, emojis: emojiOptions });
+    const messages = buildMessages({ character, userContext, emojiKeys });
+    const personaIndex = messages.length - 2;
+    const personaText = messages[personaIndex].content;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(500, timeoutMs));
     let raw;
     try {
+      // 思考强度 low（默认），即时反应只需根据已发生的一项操作写一句台词。
       raw = await callLlm(messages, {
         temperature: 0.9,
         response_format: { type: 'json_object' },
         label: '角色即时反应',
         retries: 0,
         signal: controller.signal,
+        lorebook: {
+          personaTexts: [personaText],
+          staticTexts: [messages[personaIndex - 1].content],
+          cacheBoundary: { index: personaIndex, offset: personaText.length },
+          characterName: character.display_name || character.name || '',
+          history: [{ role: 'user', content: userContext }],
+        },
       });
     } finally {
       clearTimeout(timer);

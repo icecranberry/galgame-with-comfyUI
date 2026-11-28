@@ -11,6 +11,7 @@
  * 修改示例、解析、校验和真实行为测试。
  */
 import { createHash } from 'node:crypto';
+import { SCENE_EXPRESSION_RULES } from '../eventExpressionRules.js';
 
 const NARRATIVE_TEMPLATE_VERSION = 1;
 
@@ -58,6 +59,7 @@ export function createTownNarrativeService({ narrativeConfig }) {
     return [
       '你负责表现服务端已经确认的小镇情境。人物、事件、钱物和关系的事实以输入为准。',
       '不得新增已完成的交易、承诺、人物身份、道具或数值结果。',
+      SCENE_EXPRESSION_RULES,
       '严格按以下示例格式输出 JSON，不要输出解释、Markdown 代码围栏或 JSON 以外的文字。',
       '',
       '{',

@@ -1702,19 +1702,21 @@ router.delete('/:id/standings/:scene', (req, res) => {
 // ── 修正外观（视觉 LLM 分析参考图 → 重写「## 你的外观」）──
 // 只做分析不改库：返回新外观段与重组后的整卡 base_prompt，由前端回填人格卡文本框走既有保存链路
 
-const REFINE_APPEARANCE_SYSTEM_PROMPT = `你是角色外观修正助手。用户会提供一张角色参考图和该角色的身份信息，请仔细观察图中角色的外观，输出一段用于 AI 生图的外观描述。
+const REFINE_APPEARANCE_SYSTEM_PROMPT = `你是角色外观修正助手。用户会提供一张角色参考图和该角色的身份信息，请观察图中角色的外观，输出一段精简、准确、可直接用于 AI 生图的英文外观描述。
 
 【输出格式（严格遵守）】
-输出以「角色名 (作品名)」开头，紧接着以 has ... / wearing ... 续写外观描述，一整段连贯英文。示例：
+输出以「角色名 (作品名)」开头（无所属作品的原创角色只写英文角色名），紧接着以 has ... / wearing ... 续写外观描述，一整段连贯英文。示例：
 
-Cyrene (Honkai: Star Rail) has soft pastel pink hair in a fluffy shoulder-length bob with small white horn-like accessories, bright blue eyes, wearing a white off-shoulder corset-style bodice with intricate gold embroidery, a dark purple open-front coat with wide flowing sleeves featuring gold patterns and white floral accents, a large blue gem centerpiece at the chest connected with golden ornaments, a matching blue gem necklace, and a short white dress underneath.
+Cyrene (Honkai: Star Rail) has pastel pink hair in a shoulder-length bob, small white horn-like hairpieces, and bright blue eyes, wearing a short white off-shoulder dress beneath a dark purple open-front coat with wide sleeves.
 
-【示例字段要求】
-- 开头固定为「角色名 (作品名)」格式（半角括号，写法与示例一致）：角色名用英文名，作品名用作品的官方英文名，均从用户消息给定的身份信息转换而来，如 宵宫（Yoimiya），来自《原神》→ Yoimiya (Genshin Impact)
+【描述与精简原则】
+- 开头身份格式：有所属作品时固定为「角色名 (作品名)」格式（半角括号，写法与示例一致），角色名用英文名，作品名用官方英文名，均从用户消息给定的身份信息转换而来，如 宵宫（Yoimiya），来自《原神》→ Yoimiya (Genshin Impact)；无所属作品的原创角色只写英文角色名，不编造作品名
 - 角色名之后直接以 has ... / wearing ... 续写，不要主语代词（she/he/they），不要再出现中文、「来自」或书名号
-- 先写脸与发型（简单发型、发色、瞳色、五官特征、可选的体型），再简单描写服装与饰品，全部以图中可见内容为准
-- 多人立绘只提取指定角色本人的特征；半身图只描述可见部位，忽略同伴、召唤物与海报文字
-- 只描述静态外观：不要表情、动作、姿势、场景、背景、画质与镜头描述
+- 抓主干、精简描摹：先写发色、发型、瞳色及角色特有的非人特征（如兽耳、角、尾巴、翅膀），再写主体服装的大轮廓、主配色与层叠关系，全身可见时补一句鞋袜（如有场景约束要求赤脚则从其规定）
+- 饰品与纹样从简：不要细数碎花纹、滚边/云纹、纽扣、小徽章、吊坠细节、腰链/挂绳、流苏、耳环、手链、项链等细小饰品；仅在某个配饰大到构成造型核心（如招牌帽子、核心头饰）时简要带过一笔
+- 长度控制：整体精简凝练，控制在 35–75 个英文词（约 200–450 字符），避免长句堆砌，为后续生图保留动作与场景权重
+- 严格静态、禁写手持物与动作：只描述穿戴在身上的固定外观；绝对不要写表情、动作、姿势、站位、视角、场景、背景、画质与镜头描述；参考图中手里拿着的道具（如纸符、武器、包、扇子等）与抬手、飘动等动态姿态一律忽略不写
+- 多人立绘只提取指定角色本人的特征；半身图只描述可见部位，忽略同伴、召唤物、漂浮特效与海报文字
 - 一段连贯英文，不要换行、不要中文、不要 markdown、列表、引号或任何解释，严格按示例格式输出`;
 
 // POST /api/characters/refine-appearance-draft — 分析参考图并重写外观段
@@ -1805,13 +1807,13 @@ const EXPAND_APPEARANCE_SYSTEM_PROMPT = `你是角色外观描述助手。用户
 
 【最重要的原则：扩写，不是重写】
 - 用户提到的**每一个元素都必须保留**：单品、颜色、材质、纹样、配饰、穿法、赤足与否……一个都不能丢，也不能换成别的东西。
-- 你只负责**补全用户没说到的细节**（廓形、面料质感、层次、领口袖口、配饰质感、整体气质）。
-- 用户没说的地方你才可以自由发挥；用户说了的地方一律以用户为准。
+- 你只负责**克制补全用户没说到的基础细节**（主廓形、材质、层次），整体尽量控制在 35–80 个英文词；用户未主动要求时，不要自行堆砌细碎饰品（耳环、项链、手链、小挂件）与繁复纹样。
+- 用户没说的地方你才可以合理补全；用户说了的地方一律以用户为准。
 - 若用户写的是抽象气质（如「想更慵懒一点」），把它翻译成**可见的**服装细节，不要写成情绪或氛围描写。
 - 未被用户要求修改的身体特征与标志性特征，沿用默认外观，不臆造缺失的身体特征。私服、居家服、睡衣按本次文字要点重新设计，不照搬默认服装或把与新要求冲突的单品混进来。
 
 【外观描述格式（严格遵守）】
-- 以「角色名 (作品名)」开头，紧接着以 has ... / wearing ... 续写外观描述，一整段连贯英文。
+- 以「角色名 (作品名)」开头（无所属作品的原创角色只写英文角色名），紧接着以 has ... / wearing ... 续写外观描述，一整段连贯英文。
 - 开头固定为「角色名 (作品名)」格式（半角括号）：角色名用英文名，作品名用作品的官方英文名，从本次给定的身份信息中提取、转换，如 宵宫（Yoimiya），来自《原神》→ Yoimiya (Genshin Impact)。不得照抄示例角色的身份。
 - 角色名之后直接以 has ... / wearing ... 续写，不要主语代词（she/he/they），不要再出现中文、「来自」或书名号。
 - 不描述五官，如果有必要才去描述发型否则发型不描述。
@@ -1819,7 +1821,7 @@ const EXPAND_APPEARANCE_SYSTEM_PROMPT = `你是角色外观描述助手。用户
 - 描述正文为一段连贯英文，不要换行、不要中文、不要 Markdown、列表、额外引号或任何解释，不附加英文标签串。
 
 【输出示例：只展示格式，不套用示例角色的外观】
-Cyrene (Honkai: Star Rail) has soft pastel pink hair in a fluffy shoulder-length bob with small white horn-like accessories, bright blue eyes, wearing a white off-shoulder corset-style bodice with intricate gold embroidery, a dark purple open-front coat with wide flowing sleeves featuring gold patterns and white floral accents, a large blue gem centerpiece at the chest connected with golden ornaments, a matching blue gem necklace, and a short white dress underneath.
+Cyrene (Honkai: Star Rail) has pastel pink hair in a shoulder-length bob, small white horn-like hairpieces, and bright blue eyes, wearing a short white off-shoulder dress beneath a dark purple open-front coat with wide sleeves.
 
 【硬性要求】
 - **第三人称、只描述静态外观**：除开头的角色姓名与作品名外，不写身份背景、职业、性格、动作、姿势、表情。
@@ -1883,7 +1885,7 @@ router.post('/expand-appearance-draft', async (req, res) => {
         role: 'user',
         content: `用户想要的外观要点：\n${brief}\n\n请按规定格式输出一段完整外观描述。`,
       },
-    ], { model, temperature: 0.75, label: '外观扩写' });
+    ], { model, temperature: 0.75, label: '外观扩写' }); // low（默认）：按给定要点补齐基础款式与材质即可。
 
     // 与图片模式同一套清洗：剥代码围栏与引号，压成单段
     const appearance = String(llmResult || '').trim()

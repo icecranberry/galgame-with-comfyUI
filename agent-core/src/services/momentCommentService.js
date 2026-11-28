@@ -16,52 +16,14 @@ import { chatWithPreset } from './presets/narrative.js';
 import { config } from '../config.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { loadEmotionState, stateToPrompt, loadAffinity, affinityToPrompt, cropPersonalityForEmotion } from './emotionEngine.js';
-import { MOMENT_COMMENT_RULES, firstMomentImagePrompt } from './momentForms.js';
+import { MOMENT_COMMENT_RULES, firstMomentImagePrompt, normalizeGeneratedMomentComment } from './momentForms.js';
 import { extractMomentImageRequest, stripMomentImageRequest } from './momentImageRequest.js';
 import { userNickname, loadCommentHistory, isCharacterSleeping } from './momentUserPostService.js';
 import { recallMomentMemories, formatMomentMemories } from './momentMemoryRecall.js';
+import { parseMentionedCharacters } from './momentMentions.js';
 
 /** 单条用户评论最多触发几个角色回复（@ 多人时截断，防止 LLM 调用失控） */
 const MAX_REPLIERS_PER_COMMENT = 4;
-
-/**
- * 从评论文本解析 @ 点名的角色。
- * @param {string} content 评论文本（形如「@林小姐 说得对」）
- * @param {Array<{id, name, display_name}>} characters 全量角色
- * 长名优先匹配避免子串误伤（@小美美 不算 @小美）；同一角色只命中一次。
- */
-export function parseMentionedCharacters(content, characters) {
-  const text = String(content || '');
-  if (!text.includes('@')) return [];
-
-  const found = [];
-  const takenSpans = [];
-  const candidates = (characters || [])
-    .flatMap(c => [c.display_name, c.name]
-      .filter(Boolean)
-      .map(name => ({ char: c, name })))
-    .sort((a, b) => b.name.length - a.name.length);
-
-  for (const { char, name } of candidates) {
-    if (found.some(c => c.id === char.id)) continue;
-    const token = '@' + name;
-    let idx = text.indexOf(token);
-    while (idx !== -1) {
-      const end = idx + token.length;
-      // 名字后面不能紧跟文字字符（防止「@小美美」被「@小美」抢匹配）
-      const nextChar = text[end];
-      const boundaryOk = !nextChar || !/[\u4e00-\u9fa5A-Za-z0-9]/.test(nextChar);
-      const overlapped = takenSpans.some(([s, e]) => idx < e && s < end);
-      if (boundaryOk && !overlapped) {
-        found.push(char);
-        takenSpans.push([idx, end]);
-        break;
-      }
-      idx = text.indexOf(token, idx + 1);
-    }
-  }
-  return found;
-}
 
 /**
  * 角色回复用户的评论（帖主回评 / @ 点名 / 楼中楼回评 共用）
@@ -267,7 +229,7 @@ ${worldSettingReply ? '请遵循 <world_setting> 中的世界观设定。\n' : '
 
   const chat = opts.deps?.chatSync || chatWithPreset;
   const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '回评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[character.base_prompt],characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:formatCommentLine(c)}))],scenario:visibleContent} });
-  return String(result || '').trim().replace(/^["']|["']$/g, '').slice(0, 200);
+  return normalizeGeneratedMomentComment(String(result || ''));
 }
 
 /**

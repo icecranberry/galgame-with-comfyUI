@@ -24,7 +24,7 @@ import { handleUserComment } from '../services/momentCommentService.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { DEFAULT_MOMENT_IMAGE_PROMPT, parseMomentResponse, sanitizeMomentContent } from '../services/momentResponseParser.js';
 import { MOMENT_FORMS, MOMENT_POST_FORMAT, weightedPick, pickMomentImageCount, MOMENT_SINGLE_FOCUS_RULE, MOMENT_TONE_RULES, MOMENT_IMAGE_RULES, buildMomentMotiveDirective, buildMomentScheduleContext, buildMomentMultiImageRule, MOMENT_RECORD_BACKDROP_RULE, pickMomentFocus, buildMomentFocusDirective } from '../services/momentForms.js';
-import { MOMENT_DREAM_IMAGE_RULES } from '../services/momentForms.js';
+import { MOMENT_DREAM_STYLE, MOMENT_DREAM_USER_DIRECTIVE } from '../services/momentForms.js';
 
 import { startMomentBackfill, stopMomentBackfill, isMomentBackfillRunning } from '../services/momentBackfill.js';
 
@@ -278,15 +278,19 @@ router.get('/:id', (req, res) => {
 
 // POST /api/moments/generate — 手动触发某角色发帖
 router.post('/generate', async (req, res) => {
-  const { character_id, topic_id } = req.body;
+  const { character_id, topic_id, mode, include_usage } = req.body;
   if (!character_id) return res.status(400).json({ error: 'character_id is required' });
+  if (mode != null && mode !== 'dream') return res.status(400).json({ error: '发帖模式无效' });
+  if (mode === 'dream' && topic_id != null) return res.status(400).json({ error: '梦境模式不能同时指定话题' });
 
   const db = getDb();
   const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(character_id);
   if (!character) return res.status(404).json({ error: 'Character not found' });
 
   try {
-    const result = await generateMomentPost(character, { manual: true, topicId: topic_id });
+    const result = await generateMomentPost(character, {
+      manual: true, topicId: topic_id, mode, includeLlmUsage: include_usage === true,
+    });
     res.json(result);
   } catch (err) {
     console.error('[moments] generate error:', err.message);
@@ -399,7 +403,7 @@ router.post('/:id/like', (req, res) => {
 router.post('/:id/regenerate-image', async (req, res) => {
   const db = getDb();
   const post = db.prepare(
-    'SELECT id, character_id, npc_id, content, prompt, resolution FROM moment_posts WHERE id = ?'
+    'SELECT id, character_id, npc_id, content, prompt, resolution, style FROM moment_posts WHERE id = ?'
   ).get(req.params.id);
   if (!post) return res.status(404).json({ error: 'Post not found' });
 
@@ -430,7 +434,7 @@ router.post('/:id/regenerate-image', async (req, res) => {
           postId: post.id,
         })
       : generateMomentImages(author, imagePrompts, {
-          text: post.content || '',
+          ragQuery: post.style === MOMENT_DREAM_STYLE ? '' : post.content || '',
           manual: true,
           loraCandidates: candidates,
           width,
@@ -467,7 +471,7 @@ router.post('/:id/regenerate-image', async (req, res) => {
 async function generateMomentImages(character, imagePrompts, opts = {}) {
   const db = getDb();
   const {
-    text = '',
+    ragQuery = '',
     manual = false,
     otherChars = [],
     loraCandidates = [],
@@ -512,7 +516,7 @@ async function generateMomentImages(character, imagePrompts, opts = {}) {
         }
         const matched = loraCandidates.length ? matchCharactersInImagePrompt(promptWithIdentity, loraCandidates) : [];
         const genResult = await generateImageRaw(promptWithIdentity, {
-          ragQuery: text,
+          ragQuery,
           artist: charArtist !== null ? charArtist : config.comfyui.momentsArtist,
           width,
           height,
@@ -679,17 +683,10 @@ async function generateMomentPostImpl(character, opts = {}) {
   db.prepare('UPDATE characters SET next_moment_at = ? WHERE id = ?')
     .run(toSQLite(lockNextAt), character.id);
 
-  // 1. 一维/二维组合选取，代码侧硬随机避免 LLM 偏见
-
-  const SPECIAL_MODES = [
-    { name: '做梦/幻想', desc: '候选动因：分享怪梦或白日梦。按本次内容主次决定是否采用；采用后描述一场具体的梦境或超现实体验，配图呈现梦内的超现实意象与梦幻光影' },
-  ];
-
-  // 5% 特殊叙事模式 / 10% 完全自由发挥 / 85% Topic 模式
-  let pickedSpecialMode = null;
+  // 1. 随机发帖：5% 做梦/幻想，10% 自由发挥，85% 话题模式。
   let pickedTopic = null;
   let combinedStyle = '';
-  let isSpecialMode = false;
+  let isDreamMode = false;
   let isFreeMode = false;
 
   // 用户点题优先；报纸吐槽帖仍沿用调度器传入的 forcedTopic 动因。
@@ -703,12 +700,12 @@ async function generateMomentPostImpl(character, opts = {}) {
       source: opts.forcedTopic.source || 'default',
     };
     combinedStyle = pickedTopic.name;
+  } else if (opts.mode === 'dream') {
+    isDreamMode = true;
   } else {
     const modeRoll = Math.random();
     if (modeRoll < 0.05) {
-      pickedSpecialMode = SPECIAL_MODES[Math.floor(Math.random() * SPECIAL_MODES.length)];
-      combinedStyle = pickedSpecialMode.name;
-      isSpecialMode = true;
+      isDreamMode = true;
     } else if (modeRoll < 0.15) {
       isFreeMode = true;
     } else {
@@ -722,13 +719,11 @@ async function generateMomentPostImpl(character, opts = {}) {
       }
     }
   }
+  if (isDreamMode) combinedStyle = MOMENT_DREAM_STYLE;
 
-  // 1.5 发布形态抽取：只作表达参考；做梦/幻想采纳动因后可展开叙述；
-  //     其余（自由模式与主路径）→ 按时段加权抽取（深夜偏爱纯图党/自言自语，模拟真人深夜状态）
+  // 1.5 梦帖使用固定叙述规则。其余帖子按时段加权抽取发布形态。
   let pickedForm = null;
-  if (isSpecialMode) {
-    pickedForm = { name: '叙事长文', desc: '采用梦境或幻想动因时，可以把最想分享的梦内经历讲清；否则围绕当前日程表达真实感想，不凑长文', len: '梦境叙事100-400字，否则按日程写30-320字的短文' };
-  } else {
+  if (!isDreamMode) {
     const _hour = (opts.postedAt || new Date()).getHours();
     const _isNight = _hour >= 22 || _hour < 5;
     const formWeights = {};
@@ -754,11 +749,11 @@ async function generateMomentPostImpl(character, opts = {}) {
     ).run(character.id, combinedStyle, `${config.comfyui.momentsWidth}x${config.comfyui.momentsHeight}`, opts.godDeliveryKey || null).lastInsertRowid;
   }
 
-  // 场景已有同行者时直接复用；主题或动因不改变实际在场的人。
+  // 日常帖复用实际同行者。梦中的人物由梦境叙事决定。
   let currentActivity = null;
   let multiPersons = [];
   try {
-    if (opts.backfill || config.features.schedule !== false) {
+    if (!isDreamMode && (opts.backfill || config.features.schedule !== false)) {
       const activity = opts.backfill ? opts.activity : getCurrentActivity(character.id);
       multiPersons = scheduleMomentCompanions(character.id, activity);
       if ((multiPersons.length || (!selectedTopic && !isFreeMode)) && activity && activity.activity !== '自由时间'
@@ -775,7 +770,7 @@ async function generateMomentPostImpl(character, opts = {}) {
   const MULTI_K = 1.0;       // 陡峭度：越大曲线越陡，1.0 时 R≈4~6 为快速拉升区
   const MULTI_R_MID = 5;     // 拐点：R=5 时概率正好 = (P_min+P_max)/2 = 55%
 
-  const relCount = db.prepare(`
+  const relCount = isDreamMode ? 0 : db.prepare(`
     SELECT COUNT(*) AS cnt
     FROM character_relationships cr
     JOIN characters c ON c.id = cr.to_character_id
@@ -844,12 +839,12 @@ async function generateMomentPostImpl(character, opts = {}) {
     : '';
 
   const now = opts.postedAt || new Date();
-  const weatherNote = getLightNoteWithWeather(now);
+  const weatherNote = isDreamMode ? '' : getLightNoteWithWeather(now);
   const weatherHint = weatherNote ? `Environment reference：${weatherNote}。` : '';
 
-  const momentFocus = pickMomentFocus({
+  const momentFocus = isDreamMode ? 'free' : pickMomentFocus({
     hasSchedule: Boolean(currentActivity),
-    hasMotive: Boolean(pickedTopic || pickedSpecialMode),
+    hasMotive: Boolean(pickedTopic),
     topicSource: pickedTopic?.source || 'default',
     explicitTopic: Boolean(selectedTopic || opts.forcedTopic?.desc),
   });
@@ -867,12 +862,12 @@ async function generateMomentPostImpl(character, opts = {}) {
   // 续集感：取最近一条已完成朋友圈，供"回应/后续"动机写续集，或自然呼应
   let prevMomentText = '';
   try {
-    prevMomentText = db.prepare(
+    prevMomentText = isDreamMode ? '' : db.prepare(
       `SELECT content FROM moment_posts WHERE character_id = ? AND status = 'done' AND content != '' AND created_at <= ? ORDER BY created_at DESC LIMIT 1`
     ).get(character.id, toSQLite(now.toISOString()))?.content || '';
   } catch { /* ignore */ }
 
-  // 10% 概率弱呼应最近一条朋友圈（自由模式不注入）
+  // 话题帖有 10% 概率弱呼应最近一条朋友圈。
   const continuationNote = Math.random() < 0.10 && prevMomentText && !isFreeMode
     ? `\n- 如果这条朋友圈与最近一条“${prevMomentText.slice(0, 60)}...”是同一件事的自然延续，可以顺带呼应；否则忽略它。不要为了呼应而把旧内容单独写成第二段。`
     : '';
@@ -894,35 +889,22 @@ ${MOMENT_IMAGE_RULES}`)}
 生图格式（每个 imagePrompt 均适用）：
 ${imageFormatRule}
 ${MOMENT_POST_FORMAT}`;
-  const postingTask = (() => {
-    const multiImageRule = buildMomentMultiImageRule(imageCount);
-
-    // 主次判断放在动态尾部，不改变共用静态前缀。
-    // 张数、形态、天气等每次不同的内容全部压在这里，静态前缀到输出格式为止。
-    const dynamicRules = `- 正文字数范围：${pickedForm?.len || '30-320字'}，不凑字，保留关键意思
-${multiImageRule}
+  // 张数和本次取景资料留在末条 user，静态层到输出规范为止。
+  const postingTask = isDreamMode
+    ? `本次配 ${imageCount} 张图，按对应字段返回。${oathImageNote}`
+    : `本次要求（随本次情况变化，与上方通用规则同时生效）：
+- 正文字数范围：${pickedForm.len}，不凑字，保留关键意思
+${buildMomentMultiImageRule(imageCount)}
 - 本次配 ${imageCount} 张图，按对应字段返回。
-${pickedForm ? `- **发布形态**：${pickedForm.name}。${pickedForm.desc}` : ''}
-${isSpecialMode ? '- **梦境采纳条件**：动因为主时可以直接分享梦境，简要日程只作背景，不必解释梦与日程的联系；日程为主时，仅在梦境动因自然契合日程时采用，否则忽略梦境及其配图建议。采用后正文分清梦与现实，配图只取梦内同一场景。' : ''}
+- **发布形态**：${pickedForm.name}。${pickedForm.desc}
 ${continuationNote}
 ${weatherHint}
-${isSpecialMode ? MOMENT_DREAM_IMAGE_RULES : ''}
 ${multiPersonImageNote}
 ${oathImageNote}`;
 
-    return `本次要求（随本次情况变化，与上方通用规则同时生效）：
-${dynamicRules}`;
-  })();
-
-  const timeTag = getTimeTag(now, false);
-
-  const styleDirective = isFreeMode || selectedTopic
-    ? ''
-    : buildMomentMotiveDirective(
-        isSpecialMode
-          ? `${pickedSpecialMode.name}：${pickedSpecialMode.desc}`
-          : pickedTopic.desc || pickedTopic.name
-      );
+  const styleDirective = pickedTopic && !selectedTopic
+    ? buildMomentMotiveDirective(pickedTopic.desc || pickedTopic.name)
+    : '';
 
   const companionContext = multiPersons.length > 0
     ? `\n${multiPersons.map(p => p.relDesc).join('，')}。你此刻和${multiPersons.map(p => p.otherName).join('、')}在一起，分享的是你们眼前同一个场景里的互动。`
@@ -931,7 +913,9 @@ ${dynamicRules}`;
   const styleTail = hasLanguageStyle
     ? '\n最后：本轮正文按 <additional_writing_style> 的规则写作。'
     : '';
-  const userMsg = `${timeTag}${scheduleContext}${styleDirective}${focusDirective}${companionContext}${topicContext}
+  const userMsg = isDreamMode
+    ? `写一条「做梦/幻想」朋友圈，用你自己的口吻分享这场梦，配图呈现梦里最想让熟人亲眼看见的一幕。按约定的 JSON 格式返回。${styleTail}`
+    : `${getTimeTag(now, false)}${scheduleContext}${styleDirective}${focusDirective}${companionContext}${topicContext}
 你打开自己的朋友圈，准备把此刻想分享的东西发给熟人。哪些想说、哪些留给自己，由你决定。写下你准备发出的原话——只写你真正会发出去的那句话，不要写成说明、总结、第三人称介绍或对指令的复述；配上你想分享的画面。
 按约定的 JSON 格式返回。${styleTail}`;
 
@@ -976,23 +960,33 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   if (selectedTopic) {
     msgs.push({ role: 'system', content: `【本次分享话题】\n名称：${selectedTopic.name}\n描述：${selectedTopic.desc || selectedTopic.name}` });
   }
-  // 思考强度 low（默认），发帖口吻保留角色的即兴反应。
-  msgs.push({ role: 'user', content: [postingTask, worldSetting && '请遵循 <world_setting> 中的世界观设定。', userMsg].filter(Boolean).join('\n\n') });
+  // 思考强度 low（默认），单次发帖只需构思一段经历并取景，保留角色的即兴表达。
+  msgs.push({
+    role: 'user',
+    content: [
+      postingTask,
+      worldSetting && '请遵循 <world_setting> 中的世界观设定。',
+      isDreamMode && MOMENT_DREAM_USER_DIRECTIVE,
+      userMsg,
+    ].filter(Boolean).join('\n\n'),
+  });
 
   let text = '', imagePrompt = '', imageUrls = [];
   let imagePrompts = [];
   try {
   // 小镇生活上下文（读模型分发时的最新记录，不跨排队缓存）
-  // 梦境候选与自由模式不额外注入生活记录；已注入的当前日程仍按上方优先级处理。
-  if (config.features.town === true && !isFreeMode && !isSpecialMode) {
+  // 生活记录只用于话题帖。
+  if (config.features.town === true && !isFreeMode && !isDreamMode) {
     try {
       const lifeContext = createCharacterTownLifeContext({ db, clock: { now: () => now.getTime() },
         registry: createTownActorRegistry(db), timeZone: config.town.timeZone })(character.id);
       if (lifeContext) msgs.splice(msgs.length - 1, 0, { role: 'system', content: `${MOMENT_RECORD_BACKDROP_RULE}\n\n${lifeContext}` });
     } catch (err) { console.warn('[moments] town life records unavailable:', err?.message); }
   }
+  const includeLlmUsage = opts.includeLlmUsage === true;
   const result = await chatWithPreset(msgs, {
     presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, label: '发朋友圈助手',
+    returnMeta: includeLlmUsage,
     lorebook: {
       personaTexts: [lorePersona], staticTexts: [postingStablePrefix],
       cacheBoundary: { index: postingTaskIndex, offset: postingStablePrefix.length },
@@ -1002,11 +996,14 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   });
 
   // 解析 LLM 输出；失败时只回收正文，避免把 JSON 原文写进 content
-  const parsed = parseMomentResponse(result);
+  const parsed = parseMomentResponse(includeLlmUsage ? result.content : result);
   text = parsed.text;
   imagePrompts = [parsed.imagePrompt, parsed.imagePrompt2, parsed.imagePrompt3].slice(0, imageCount).filter(Boolean);
   imagePrompt = imagePrompts[0] || '';
 
+  if (isDreamMode && (!text || !imagePrompt)) {
+    throw new Error('梦境朋友圈缺少正文或配图描述');
+  }
   if (!text) {
     text = '今天天气真好～';
   }
@@ -1022,7 +1019,8 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
     .map(mp => db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(mp.otherId))
     .filter(Boolean);
   const { imageUrls: genImageUrls, usedPrompts } = await generateMomentImages(character, imagePrompts, {
-    text,
+    // 梦帖按梦内画面召回词条，避免“醒来”等正文细节进入梦内配图。
+    ragQuery: isDreamMode ? '' : text,
     manual: opts.manual,
     otherChars,
     postId,
@@ -1078,6 +1076,7 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
     
     status: 'done',
     created_at: (opts.postedAt || new Date()).toISOString(),
+    ...(includeLlmUsage ? { llm: { model: result.model, usage: result.usage } } : {}),
   };
 
   } catch (err) {
@@ -1224,7 +1223,7 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
     }
 
     const { imageUrls, usedPrompts } = await generateMomentImages(character, imagePrompts, {
-      text,
+      ragQuery: text,
       manual: true,
       postId,
     });

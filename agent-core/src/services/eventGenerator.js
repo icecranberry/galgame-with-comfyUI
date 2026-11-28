@@ -28,6 +28,7 @@ import { broadcastNewEvent, broadcastEventUpdate, broadcastEventConclusion } fro
 import { applyMemoryActions } from './memory/memoryRepository.js';
 import { getCurrentActivity, syncEventSchedule } from './scheduleManager.js';
 import { captureEventSchedule } from './eventSchedule.js';
+import { buildEventPromptPrefix } from './eventExpressionRules.js';
 import { getTimeTag, getLightNoteWithWeather } from './timeLight.js';
 import { matchAll } from './characterSearch.js';
 import { buildCharacterPersona } from './characterPersona.js';
@@ -436,17 +437,8 @@ ${customKeyUnderstanding}
 请以紧密第三人称创作这个事件的开场。场景长度 80-150 字。`;
 
 
-  const msgs = [];
-
-  // [0] Base jailbreak rules — most stable, always cache-hit
-  msgs.push({ role: 'system', content: jailbreakPrompt });
-
-    // [2] World integration block — stable per world setting
-  if (worldIntegrationBlock) {
-    msgs.push({ role: 'system', content: worldIntegrationBlock });
-  }
-
-  // [1] JSON format — most stable, always cache-hit (template unchanged, only trailing env ref varies)
+  const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(jailbreakPrompt, worldIntegrationBlock);
+  // JSON 格式还含角色和环境资料，放在共用规则之后。
   msgs.push({ role: 'system', content: formatPrompt });
 
   // [3] Director instructions — stable per character
@@ -511,7 +503,10 @@ ${customKeyUnderstanding}
     }
   }
   try {
-    rawResult = await (options.llm?.chatSync || chatWithPreset)(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '奇遇生成', lorebook:{personaTexts:[personaMsg],characterName:displayName} });
+    rawResult = await (options.llm?.chatSync || chatWithPreset)(msgs, {
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '奇遇生成',
+      lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
+    });
     const jsonStr = extractFirstJson(rawResult);
     if (!jsonStr) throw new Error('No JSON found in LLM response');
     eventData = JSON.parse(repairJson(jsonStr));
@@ -836,15 +831,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
     ? `\n\n【上一幕画面 · 仅参考环境】\n${event.prompt}`
     : '';
 
-  const msgs = [];
-
-  // [0] Base jailbreak rules — most stable, always cache-hit
-  msgs.push({ role: 'system', content: jailbreakPrompt });
-
-  // [1] World integration block — stable per world setting
-  if (worldIntegrationBlock2) {
-    msgs.push({ role: 'system', content: worldIntegrationBlock2 });
-  }
+  const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(jailbreakPrompt, worldIntegrationBlock2);
 
   // [2] 输出格式不混入本轮天气和同框信息，避免提前打断稳定前缀。
   msgs.push({ role: 'system', content: formatPrompt2 });
@@ -875,7 +862,10 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
   for (let attempt = 1; attempt <= MAX_BRANCH_ATTEMPTS; attempt++) {
     rawBranchResult = '';
     try {
-      rawBranchResult = await (deps.llm?.chatSync || chatWithPreset)(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '事件分支', lorebook:{personaTexts:[personaMsg2],characterName:displayName2} });
+      rawBranchResult = await (deps.llm?.chatSync || chatWithPreset)(msgs, {
+        presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件分支',
+        lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg2], characterName: displayName2 },
+      });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
       const parsed = JSON.parse(repairJson(jsonStr));
@@ -1062,6 +1052,7 @@ export async function concludeEvent(character, event, outcome) {
   const ringUserName3 = config.user?.nickname || 'user';
   personaText3 = appendOathRing(personaText3, character.id, ringUserName3, { isFirstPerson: false, charName: displayName3 });
   const personaMsg3 = `以下是角色「${displayName3}」的人格设定，供你参考角色的外貌、性格和行为模式：\n\n${personaText3}`;
+  const perspectiveRule = `- 【叙事视角·最高优先级】全程第三人称叙事。主语用「${displayName3}」或「她/他」。人物的念头可以自然融进第三人称叙述。「我」「我的」「我们」等第一人称称谓只用于角色说出口的台词引号内。`;
 
   const taskPrompt = event.engaged
     ? `为以下特殊事件写一段结局。
@@ -1070,7 +1061,7 @@ ${historyText}
 当前场景：${event.description}
 
 为读者自然收束这段经历，交代结果和人物感受。要求：
-- 【叙事视角·最高优先级】全程第三人称叙事：主语用「${displayName3}」或「她/他」，叙事部分严禁出现「我」「我的」「我们」等第一人称称谓（唯一例外是角色说出口的台词引号内），内心活动写成「她心想」而不是「我心想」
+${perspectiveRule}
 - 写清本次事件如何收束及其对人物的影响，适当承接关键经过，避免逐幕重复
 - 人物的感受、对话和细节按情节需要自然呈现，保持角色口吻，不规定篇幅比例或强加吐槽
 - 根据情节自然结束，可以用叙述、台词或动作交代落点；不必另造悬念或转折
@@ -1084,7 +1075,7 @@ ${historyText}
 ${historyText}
 
 为读者自然收束这段经历，交代结果和人物感受。要求：
-- 【叙事视角·最高优先级】全程第三人称叙事：主语用「${displayName3}」或「她/他」，叙事部分严禁出现「我」「我的」「我们」等第一人称称谓（唯一例外是角色说出口的台词引号内），内心活动写成「她心想」而不是「我心想」
+${perspectiveRule}
 - 写清本次事件如何收束及其对人物的影响，适当承接关键经过，避免逐幕重复
 - 人物的感受、对话和细节按情节需要自然呈现，保持角色口吻，不规定篇幅比例或强加吐槽
 - 根据情节自然结束，可以用叙述、台词或动作交代落点；不必另造悬念或转折
@@ -1094,16 +1085,18 @@ ${historyText}
 **重要：输出严格 JSON 格式，不要输出任何解释或 JSON 以外的文字**
 {"conclusion":"结局叙述（全程第三人称，主语用${displayName3}或她/他，叙事部分禁止出现「我」，仅台词引号内可例外）","summary":"记忆摘要（第三人称）"}`;
 
-  const msgs = [
-    { role: 'system', content: permissionPrompt },
-    ...(worldIntegrationNote ? [{ role: 'system', content: worldIntegrationNote }] : []),
+  const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(permissionPrompt, worldIntegrationNote);
+  msgs.push(
     { role: 'system', content: personaMsg3 },
     { role: 'user', content: taskPrompt },
-  ];
+  );
 
   let conclusionData;
   try {
-    const result = await chatWithPreset(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局', lorebook:{personaTexts:[personaMsg3],characterName:displayName3} });
+    const result = await chatWithPreset(msgs, {
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
+      lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg3], characterName: displayName3 },
+    });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');
     conclusionData = JSON.parse(repairJson(jsonStr));

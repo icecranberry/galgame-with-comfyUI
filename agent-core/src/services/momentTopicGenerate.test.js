@@ -84,8 +84,22 @@ test('指定话题：未勾选、同名不同来源和空描述均按所选 id �
   assert.deepEqual(requests[0].messages.slice(0, 3), requests[1].messages.slice(0, 3));
 });
 
-test('随机梦境：单图与多图请求均强化梦内画面，普通朋友圈不注入梦境规则', async t => {
+test('随机梦境：创作指令只在末条 user，梦帖与普通帖共用固定前缀', async t => {
   const characterId = seedCharacter();
+  const db = getDb();
+  const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
+  const companionId = Number(db.prepare("INSERT INTO characters (name, display_name, base_prompt) VALUES ('companion', '同行测试角色', '喜欢逛裁缝店')").run().lastInsertRowid);
+  db.prepare("UPDATE world_settings SET content = '居民们在海边生活。' WHERE is_active = 1").run();
+  const activity = { location: '裁缝店', activity: '整理量尺', description: '用户帮忙熨布', participantIds: [companionId] };
+  const { createLorebookRepository } = await import('../db/lorebookRepository.js');
+  const worldId = db.prepare('SELECT id FROM world_settings WHERE is_active = 1').get().id;
+  createLorebookRepository(db).save(worldId, {
+    document: { entries: {
+      0: { uid: 0, constant: true, position: 0, content: 'MOMENT_STABLE_LORE' },
+      1: { uid: 1, constant: false, key: ['做梦/幻想'], position: 0, content: 'DREAM_CONDITIONAL_LORE' },
+    } },
+    settings: { positionPolicy: 'cache', contextTokens: 32768, budgetPercent: 100, budgetCap: 0 },
+  });
   const requests = [];
   t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async params => {
     requests.push(params);
@@ -94,36 +108,50 @@ test('随机梦境：单图与多图请求均强化梦内画面，普通朋友�
   let rolls = [];
   t.mock.method(Math, 'random', () => rolls.length ? rolls.shift() : 0.5);
 
-  for (const imageCount of [1, 2, 3]) {
-    // 模式抽签、特殊模式抽签、配图张数；后续随机不影响所选分支。
-    rolls = [0.01, 0, [0, 0.5, 0.8, 0.99][imageCount]];
-    const result = await generate({ character_id: characterId });
-    assert.equal(result.payload.error, 'TEST_PROMPT_CAPTURED');
+  const prefixes = [];
+  for (const [index, countRoll] of [0.5, 0.8, 0.99].entries()) {
+    rolls = [0.01, countRoll];
+    const postedAt = new Date(Date.UTC(2026, 10, 20 + index, index * 8));
+    await assert.rejects(generateMomentPost(character, { backfill: true, activity, postedAt }), /TEST_PROMPT_CAPTURED/);
     const { messages } = requests.at(-1);
-    const task = messages.find(m => m.content.startsWith('你正在发朋友圈。')).content;
-    assert.match(task, /每个 imagePrompt 都必须以 "A surreal dreamscape scene:" 开头/);
-    assert.match(task, /至少两处相互关联的非现实变化/);
-    assert.match(task, /ethereal soft lighting/);
-    assert.match(task, /Environment reference 只约束醒着时的叙述/);
-    assert.match(task, /未采纳梦境时完全忽略本条/);
-    assert.match(task, /日程为主时，仅在梦境动因自然契合日程时采用/);
-    assert.match(task, /动因为主时可以直接分享梦境/);
-    const example = JSON.parse(task.split('输出格式（严格 JSON）：\n')[1].split('\n')[0]);
-    assert.match(example.text, /100-400字/);
-    assert.equal(Object.keys(example).length, imageCount + 1);
-    for (const [field, value] of Object.entries(example)) {
-      if (field === 'text') continue;
-      assert.match(value, /A surreal dreamscape scene:/);
-      assert.match(value, /若未采纳，正常描绘当前日程/);
-    }
+    const [world, integration, rules, persona] = messages;
+    assert.match(world.content, /<world_setting>/);
+    assert.deepEqual(integration, { role: 'system', content: getWorldIntegrationRule('moments') });
+    assert.match(rules.content, /MOMENT_STABLE_LORE/);
+    assert.equal(persona.content, '喜欢散步');
+    assert.doesNotMatch(messages.map(m => m.content).join('\n'), /裁缝店|同行测试角色|熨布|Environment reference：|ethereal soft lighting|hazy magical glow|柔光|浮空|星屑/);
+    assert.doesNotMatch(messages.slice(0, -1).map(m => m.content).join('\n'), /DREAM_CONDITIONAL_LORE|A surreal dreamscape scene|梦的内容完全自由/);
     assert.equal(messages.filter(m => m.role === 'user').length, 1);
-    assert.equal(messages.at(-1).role, 'user');
+    const user = messages.at(-1);
+    assert.equal(user.role, 'user');
+    assert.match(user.content, new RegExp(`本次配 ${index + 1} 张图`));
+    assert.match(user.content, /请遵循 <world_setting> 中的世界观设定/);
+    assert.match(user.content, /DREAM_CONDITIONAL_LORE/);
+    assert.match(user.content, /梦的内容完全自由，不受现实逻辑约束/);
+    assert.match(user.content, /让配图有梦幻感和不真实感/);
+    assert.match(user.content, /每张图的 imagePrompt 字段均以 "A surreal dreamscape scene:" 开头/);
+    assert.match(user.content, /冒号后先写主景和它与周围事物的关系/);
+    assert.match(user.content, /也可以成为这幅景象的一部分/);
+    assert.match(user.content, /默认穿角色资料里的标志性常服/);
+    assert.match(user.content, /多张图可以是同一场梦的不同片段/);
+    assert.doesNotMatch(user.content, /最离谱|触发动作和后果/);
+    assert.match(user.content, /100–400 字/);
+    prefixes.push(messages.slice(0, 3));
   }
+  assert.deepEqual(prefixes[1], prefixes[0]);
+  assert.deepEqual(prefixes[2], prefixes[0]);
+  const example = JSON.parse(prefixes[0][2].content.split('\n').find(line => line.startsWith('{"text":')));
+  assert.deepEqual(Object.keys(example), ['text', 'imagePrompt', 'imagePrompt2', 'imagePrompt3']);
+  assert.ok(Object.values(example).every(value => typeof value === 'string' && value.length > 0));
 
   rolls = [0.5];
-  assert.equal((await generate({ character_id: characterId })).payload.error, 'TEST_PROMPT_CAPTURED');
-  const ordinary = requests.at(-1).messages.map(m => m.content).join('\n');
-  assert.doesNotMatch(ordinary, /A surreal dreamscape scene|梦境配图（仅在采纳/);
+  await assert.rejects(generateMomentPost(character, { backfill: true, activity }), /TEST_PROMPT_CAPTURED/);
+  const ordinary = requests.at(-1).messages;
+  assert.deepEqual(ordinary.slice(0, 3), prefixes[0]);
+  const ordinaryText = ordinary.map(m => m.content).join('\n');
+  assert.match(ordinaryText, /裁缝店整理量尺/);
+  assert.match(ordinaryText, /同行测试角色/);
+  assert.doesNotMatch(ordinaryText, /DREAM_CONDITIONAL_LORE|A surreal dreamscape scene|梦的内容完全自由/);
 });
 
 test('random topic source and focus determine schedule detail in the actual LLM request', async t => {

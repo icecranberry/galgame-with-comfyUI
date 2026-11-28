@@ -6,9 +6,11 @@
  * 再配一张图。展示口径与小镇服务/打工一致（图片 + 描述），前端复用 TownServiceStage 的胶片样式。
  */
 import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
+import { getWorldIntegrationRule } from '../builtinRules.js';
 import { config } from '../config.js';
-import { chatWithPreset } from './presets/narrative.js';
+import { prepareNarrativePrompt } from './presets/narrative.js';
 import { extractFirstJson, repairJson } from './eventGenerator.js';
+import { SCENE_EXPRESSION_RULES } from './eventExpressionRules.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { generateImageRaw } from './imageSkill.js';
 import { saveBase64Image } from './imagePaths.js';
@@ -19,6 +21,16 @@ export const ITEM_GIFT_PROGRESS_EVENT = 'item_gift_progress';
 export const ITEM_GIFT_READY_EVENT = 'item_gift_ready';
 const GIFT_SCENE = 'gifts';
 const TALE_MAX = 500;
+
+// 思考强度 low（默认），写一段具体的礼物使用场景并配图。
+const GIFT_TALE_RULES = `用紧贴收礼者的第三人称写礼物送到手后发生的一件事，写这个人会怎么用它。
+${SCENE_EXPRESSION_RULES}
+写出一个具体动作和至少一句当场的对白。顺手用上礼物、发现它的一个方便之处都可以成为落点，不强加意外或反差。把它当作日常礼物，故事里不出现「道具」「系统」。
+
+只返回一个合法的 JSON 对象。严格使用示例的字段和结构，两个字段均必填，内容围绕本次礼物。禁止代码围栏、解释和额外字段。
+- tale：中文小故事，120～220 字，单段。
+- prompt：60～140 个英文词，写成单段，只描绘收礼者。交代外貌、衣着、使用礼物时的动作和表情、地点、时间、光线、镜头角度和画面风格。
+{"tale":"她把新杯子带回柜台，先拿抹布擦了一遍。杯耳宽，连她那只还缠着绷带的手也能伸进去。她原想给新杯子留个好位置，挪开糖罐才发现，刚好能放在每天顺手摸到的地方。水一倒满，杯底压住了老是卷起来的账纸。她低头看了两眼，对门口说：「别找镇纸了，这个顶上。」关店前，她又倒了半杯热水，杯子还是留在原处。","prompt":"A dark haired woman in a rolled sleeve linen shirt stands behind a small wooden shop counter near closing time. Her lightly bandaged hand fits through the broad handle of a new blue ceramic mug as she sets it on the curling edge of an account sheet. A sugar jar has been nudged aside. She looks down with quiet satisfaction. Warm light from a single desk lamp, eye level three quarter framing, softly textured slice of life illustration."}`;
 
 /** 进行中的礼物叙事：一次性任务，进程内保存即可（刷新页面后重来）。 */
 const tasks = new Map();
@@ -35,36 +47,39 @@ function stripFence(content) {
     .trim();
 }
 
-/** system1（系统规则 + 世界观）+ system2（角色人格）+ user（本次任务）。 */
-export function buildGiftMessages({ item, character }) {
+function buildGiftRequest({ item, character }) {
   const name = character?.display_name || '对方';
   const persona = buildCharacterPersona(character, { variant: 'short' }) || '';
-  const systemBase = [getSystemRules({ roleplay: false }), getWorldSetting()].filter(Boolean).join('\n\n');
-  const user = [
-    '【本次任务】',
+  const worldSetting = getWorldSetting();
+  const staticTexts = [
+    [getSystemRules({ roleplay: false }), worldSetting].filter(Boolean).join('\n\n'),
+    worldSetting && getWorldIntegrationRule('interaction'),
+    GIFT_TALE_RULES,
+  ].filter(Boolean);
+  const giftContext = [
+    '【本次礼物】',
     `玩家把自己在小镇货摊上买来的一件东西送给了「${name}」。`,
     `道具名：${item?.name || '一件小东西'}`,
     `道具描述：${item?.description || '（没有更多说明）'}`,
-    '',
-    `请写一段 120~220 字的中文小故事：${name} 收到这件东西之后会怎么用它、发生了什么。`,
-    '要求有具体动作、至少一句对话、一个小意外或反差，不要写成「TA 很开心地道了谢」这种平淡流水账。',
-    '故事里不要出现「道具」「系统」这类字眼，就当它是一件普通礼物。',
-    '',
-    '【输出格式】严格输出如下 JSON，禁止输出 JSON 以外的任何文字、解释或 markdown 代码块：',
-    '{',
-    '  "tale": "中文小故事，120~220 字",',
-    '  "prompt": "English image prompt, one line, 60-140 words: the character using or enjoying the gift, include appearance, clothing, action, expression, location, time of day, lighting, camera angle, art style"',
-    '}',
-    '',
-    '【字段约束】',
-    '- tale：中文，120~220 字，单段。',
-    '- prompt：英文，单行，60~140 词，只描述这一个角色，禁止出现中文。',
   ].join('\n');
-  return [
-    { role: 'system', content: systemBase },
-    { role: 'system', content: persona },
-    { role: 'user', content: user },
-  ].filter(message => String(message.content || '').trim());
+  const task = [giftContext, worldSetting && '请遵循 <world_setting> 中的世界观设定。',
+    `写「${name}」收到这份礼物后的经历及其配图描述，按固定格式仅返回一个 JSON 对象。`].filter(Boolean).join('\n\n');
+  const messages = staticTexts.map(content => ({ role: 'system', content }));
+  const cacheBoundary = { index: messages.length - 1, offset: GIFT_TALE_RULES.length };
+  if (persona.trim()) messages.push({ role: 'system', content: persona });
+  messages.push({ role: 'user', content: task });
+  return {
+    messages,
+    lorebook: {
+      staticTexts, cacheBoundary, personaTexts: persona.trim() ? [persona] : [],
+      characterName: character?.display_name,
+      history: [{ role: 'user', content: giftContext }],
+    },
+  };
+}
+
+export function buildGiftMessages(input) {
+  return buildGiftRequest(input).messages;
 }
 
 export function parseGiftPayload(text) {
@@ -95,11 +110,15 @@ async function runGiftPipeline(id, { item, characterId, options }) {
   }
   task.characterName = character.display_name || '';
   try {
-    const llm = options.llm?.chatSync || chatWithPreset;
-    const messages = buildGiftMessages({ item, character });
+    const { messages, lorebook } = buildGiftRequest({ item, character });
+    const injectedChat = options.llm?.chatSync;
+    const prepared = injectedChat ? null : await prepareNarrativePrompt(messages, lorebook, { presetPlacement: 'cache' });
+    const llm = injectedChat || (await import('../llm/llm-client.js')).chatSync;
+    const request = prepared?.messages || messages;
+    const promptOptions = injectedChat ? { presetPlacement: 'cache', lorebook } : {};
     let text = '';
     try {
-      text = await llm(messages, { temperature: 0.9, label: '礼物叙事生成', response_format: { type: 'json_object' } });
+      text = await llm(request, { ...promptOptions, temperature: 0.9, label: '礼物叙事生成', response_format: { type: 'json_object' } });
     } catch {
       text = '';
     }
@@ -107,9 +126,10 @@ async function runGiftPipeline(id, { item, characterId, options }) {
     try {
       payload = parseGiftPayload(text);
     } catch {
-      text = await llm(messages, { temperature: 0.7, label: '礼物叙事生成（重试）' });
+      text = await llm(request, { ...promptOptions, temperature: 0.7, label: '礼物叙事生成（重试）' });
       payload = parseGiftPayload(text);
     }
+    prepared?.commit();
 
     const generate = options.generateImageRaw || generateImageRaw;
     const onProgress = progress => {

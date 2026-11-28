@@ -1872,11 +1872,11 @@ const relayStations = [
     desc: '首选是DeepSeek V4 Flash或者deepseek-ai/DeepSeek-V3.2，相较于1017活人感强化很多。缺点是无法读图，推荐magpie创建路由用1017兜底识图',
   },
   {
-    name: '基元律动',
-    keysUrl: 'https://tokenrhythm.studio/i/rf_tr_8BNBDW?share_id=3a6de008-4004-4711-8060-791aa9f4fd1a',
-    url: 'https://tokenrhythm.studio/v1',
-    model: 'deepseek-flash',
-    desc: '首充双倍，同时也还有deepseek flash 0731',
+    name: 'EazyData',
+    keysUrl: 'https://cn.eazydata.org/sign-up?aff=VONp',
+    url: 'https://eazydata.org/v1',
+    model: 'deepseek-v4.1-flash',
+    desc: '注册即送100刀，充值双倍，包含破甲ds 4.1和3.2',
   },
 ]
 
