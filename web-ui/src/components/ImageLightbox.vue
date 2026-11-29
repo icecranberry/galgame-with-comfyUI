@@ -1,4 +1,5 @@
 <template>
+  <div ref="lightboxHost" class="lightbox-host">
   <VueEasyLightbox
     :key="lightboxKey"
     :visible="visible"
@@ -9,7 +10,7 @@
     :zoom-scale="zoomScale"
     :loop="loop"
     :scroll-disabled="scrollDisabled"
-    :esc-disabled="escDisabled"
+    :esc-disabled="escDisabled || !!promptUrl"
     :move-disabled="moveDisabled"
     :rotate-disabled="rotateDisabled"
     :zoom-disabled="zoomDisabled"
@@ -26,6 +27,45 @@
     @on-error="(e) => $emit('on-error', e)"
     @on-rotate="(deg) => $emit('on-rotate', deg)"
   />
+  </div>
+  <LinsheModal
+    :model-value="promptOpen"
+    title="查看提示词"
+    wide
+    :z-index="promptLayer"
+    :close-disabled="regenerating"
+    @update:model-value="open => { if (!open) closePrompt() }"
+    @after-leave="promptUrl = ''"
+  >
+    <div class="lightbox-prompt-editor" :aria-busy="promptLoading" @keydown.left.stop @keydown.right.stop>
+      <p v-if="promptLoading" role="status">正在读取这张图的提示词…</p>
+      <template v-if="promptDetails">
+        <label>
+          画面提示词
+          <LinsheInput v-model="promptDraft" type="textarea" :rows="7"
+            :readonly="!promptDetails.canEdit" :disabled="regenerating" />
+        </label>
+        <details v-if="promptDetails.fullPrompt">
+          <summary>生成时的完整正向提示词</summary>
+          <pre>{{ promptDetails.fullPrompt }}</pre>
+        </details>
+        <label v-if="promptDetails.negativePrompt !== null">
+          负面提示词
+          <LinsheInput v-model="negativeDraft" type="textarea" :rows="3"
+            :readonly="!promptDetails.canEditNegative" :disabled="regenerating" />
+        </label>
+        <p v-if="!promptDetails.canEdit">这张图仅支持查看已保存的提示词。</p>
+        <p v-else-if="promptDetails.fromRecord">提示词来自保存的生成记录，重新生成时会恢复可用参数。</p>
+        <p v-else-if="!previewPrompt">生成后可先预览新图，确认后才替换原图。</p>
+      </template>
+      <p v-if="promptError" class="lightbox-prompt-error" role="alert">{{ promptError }}</p>
+    </div>
+    <template #footer>
+      <LinsheButton :disabled="regenerating" @click="closePrompt">关闭</LinsheButton>
+      <LinsheButton v-if="promptDetails?.canEdit" variant="primary" :loading="regenerating"
+        :disabled="!canSubmitPrompt" @click="regenerateWithPrompt">按修改重新生成</LinsheButton>
+    </template>
+  </LinsheModal>
 </template>
 
 <script>
@@ -39,9 +79,12 @@ import { recordOverwriteBust, bustUrlIfOverwritten, overwriteBustTick } from '..
 import { ref, computed, watch, nextTick, inject, onMounted, onUnmounted } from 'vue'
 import VueEasyLightbox from 'vue-easy-lightbox'
 import 'vue-easy-lightbox/dist/external-css/vue-easy-lightbox.css'
-import { deleteImage } from '../api/index.js'
+import { deleteImage, getImagePrompt } from '../api/index.js'
 import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import { useSettingsStore } from '../stores/settings.js'
+import LinsheButton from './ui/LinsheButton.vue'
+import LinsheInput from './ui/LinsheInput.vue'
+import LinsheModal from './ui/LinsheModal.vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -49,6 +92,9 @@ const props = defineProps({
   index: { type: Number, default: 0 },
 
   showRegenerate: { type: Boolean, default: true },
+  promptEditable: { type: Boolean, default: true },
+  previewPrompt: { type: String, default: '' },
+  regeneratePreview: { type: Function, default: null },
   regenerateHandler: { type: Function, default: null },
   regenerateBusy: { type: Boolean, default: false },
   showUpscale: { type: Boolean, default: true },
@@ -77,6 +123,7 @@ const confirmFn = inject('confirm', null)
 const imageEditTasks = useImageEditTasksStore()
 const settingsStore = useSettingsStore()
 const showUpscaleAction = computed(() => props.showUpscale && settingsStore.imageProvider !== 'novelai')
+const lightboxHost = ref(null)
 
 // 灯箱 key：覆盖登记后自增，重挂载强制按新登记重算 cachedImgs（登记表本身非响应式）
 const lightboxKey = ref(0)
@@ -84,9 +131,33 @@ const regenerating = ref(false)
 const upscaling = ref(false)
 const deleting = ref(false)
 const downloading = ref(false)
+const promptOpen = ref(false)
+const promptLayer = ref(10000)
+const promptUrl = ref('')
+const promptDetails = ref(null)
+const promptDraft = ref('')
+const negativeDraft = ref('')
+const promptLoading = ref(false)
+const promptError = ref('')
+let promptRequest
+const canSubmitPrompt = computed(() => promptDetails.value?.canEdit && !regenerating.value
+  && !!promptDraft.value.trim() && (promptDraft.value !== promptDetails.value.prompt
+    || (promptDetails.value.canEditNegative && negativeDraft.value !== promptDetails.value.negativePrompt)))
 // vel 内部翻页后 props.index 不会回传，用影子索引记录当前展示的图（下载/删除等操作以此为准）
 const activeIndex = ref(props.index)
 watch(() => props.index, (v) => { activeIndex.value = v })
+function savedPromptImageUrl(url) {
+  if (!url) return ''
+  try {
+    const target = new URL(url, window.location.href)
+    if (target.origin === window.location.origin && /^\/(?:images\/(?!\.pending\/)[^/]+(?:\/[^/]+)?|game-media\/trpg-simulator\/[^/]+\/[^/]+)$/.test(target.pathname)) {
+      return target.pathname + target.search
+    }
+  } catch { /* 暂存或外部图片没有可查询的本地文件。 */ }
+  return ''
+}
+const promptImageUrl = computed(() => savedPromptImageUrl(getCurrentUrl()))
+const showPromptAction = computed(() => Boolean(promptImageUrl.value || props.previewPrompt))
 
 // 响应式布局：手机端 = 底部居中一行圆形按钮；电脑端 = 遮罩右侧竖排操作栏
 const isMobile = ref(false)
@@ -114,6 +185,7 @@ let _actionBar = null
 const BTN_SVGS = {
   delete: '<svg class="vel-del-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
   regen: '<svg class="vel-reg-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>',
+  prompt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 12h8M8 16h8"/></svg>',
   ups: '<svg class="vel-ups-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
   dl: '<svg class="vel-dl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
 }
@@ -125,9 +197,8 @@ function removeActionBar() {
 
 function injectActionBar() {
   if (_actionBar || !props.visible) return
-  // 四个操作按钮全关 → 不注入操作栏（纯预览模式）
-  if (!props.showDelete && !props.showRegenerate && !showUpscaleAction.value && !props.showDownload) return
-  const modal = document.querySelector('.vel-modal')
+  if (!props.showDelete && !props.showRegenerate && !showUpscaleAction.value && !props.showDownload && !showPromptAction.value) return
+  const modal = lightboxHost.value?.querySelector('.vel-modal')
   if (!modal) return
 
   const bar = document.createElement('div')
@@ -151,11 +222,13 @@ function injectActionBar() {
   if (mobile) {
     if (props.showDownload) bar.appendChild(mkBtn('dl', '', { 'data-vel-download': '', title: '下载图片' }, null, onDownload))
     if (props.showDelete) bar.appendChild(mkBtn('delete', '', { 'data-vel-delete': '', title: '删除图片' }, null, onDelete))
+    if (showPromptAction.value) bar.appendChild(mkBtn('prompt', '', { 'data-vel-prompt': '', title: '查看提示词', 'aria-label': '查看提示词', 'aria-haspopup': 'dialog' }, null, openPrompt))
     if (props.showRegenerate) bar.appendChild(mkBtn('regen', '', { 'data-vel-regenerate': '', title: '重新生成' }, null, onRegenerate))
     if (showUpscaleAction.value) bar.appendChild(mkBtn('ups', '', { 'data-vel-upscale': '', title: '放大细化（高清放大重绘）' }, null, onUpscale))
   } else {
     if (props.showDownload) bar.appendChild(mkBtn('dl', 'vel-rail-btn dl', {}, '下载', onDownload))
     if (props.showDelete) bar.appendChild(mkBtn('delete', 'vel-rail-btn danger', {}, '删除', onDelete))
+    if (showPromptAction.value) bar.appendChild(mkBtn('prompt', 'vel-rail-btn', { 'aria-haspopup': 'dialog' }, '查看提示词', openPrompt))
     if (props.showRegenerate) bar.appendChild(mkBtn('regen', 'vel-rail-btn regen', {}, '重新生成', onRegenerate))
     if (showUpscaleAction.value) bar.appendChild(mkBtn('ups', 'vel-rail-btn accent', {}, '放大细化', onUpscale))
   }
@@ -207,7 +280,7 @@ watch(() => props.visible, async (v) => {
   }
 })
 
-watch(() => settingsStore.imageProvider, async () => {
+watch([() => settingsStore.imageProvider, showPromptAction, lightboxKey], async () => {
   removeActionBar()
   if (!props.visible) return
   await nextTick()
@@ -219,6 +292,7 @@ watch(() => props.regenerateBusy, syncActionBar)
 
 onUnmounted(() => {
   removeActionBar()
+  promptRequest?.abort()
   _mql?.removeEventListener('change', _onMqlChange)
   window.removeEventListener('image-overwritten', _onImageOverwritten)
 })
@@ -251,6 +325,71 @@ function getCurrentUrl() {
   }
   if (v && typeof v === 'object' && v.src) return v.src
   return ''
+}
+
+watch(() => props.visible ? getCurrentUrl() : '', (url) => {
+  if (promptOpen.value && url !== promptUrl.value) closePrompt()
+})
+
+async function openPrompt() {
+  const url = getCurrentUrl()
+  if (!url || !showPromptAction.value || promptOpen.value || regenerating.value) return
+  const request = new AbortController()
+  promptRequest = request
+  const modal = lightboxHost.value?.querySelector('.vel-modal')
+  const layer = modal && Number.parseInt(getComputedStyle(modal).zIndex, 10)
+  promptLayer.value = Math.max(10000, (layer || 0) + 1)
+  promptUrl.value = url
+  promptOpen.value = true
+  promptDetails.value = null
+  promptError.value = ''
+  promptLoading.value = true
+  try {
+    const data = promptImageUrl.value ? await getImagePrompt(promptImageUrl.value, request.signal) : {
+      prompt: props.previewPrompt, canEdit: Boolean(props.regeneratePreview), negativePrompt: null,
+    }
+    if (request.signal.aborted) return
+    promptDetails.value = { ...data, canEdit: data.canEdit && props.promptEditable,
+      canEditNegative: data.canEditNegative && props.promptEditable }
+    promptDraft.value = data.prompt
+    negativeDraft.value = data.negativePrompt ?? ''
+  } catch (err) {
+    if (!request.signal.aborted) promptError.value = err.message || '读取提示词失败'
+  } finally {
+    if (!request.signal.aborted) promptLoading.value = false
+  }
+}
+
+function closePrompt() {
+  promptRequest?.abort()
+  promptOpen.value = false
+}
+
+async function regenerateWithPrompt() {
+  if (!canSubmitPrompt.value) return
+  const url = savedPromptImageUrl(promptUrl.value)
+  const details = promptDetails.value
+  const edits = {}
+  if (promptDraft.value !== details.prompt) edits.prompt = promptDraft.value
+  if (details.canEditNegative && negativeDraft.value !== details.negativePrompt) edits.negativePrompt = negativeDraft.value
+  regenerating.value = true
+  promptError.value = ''
+  try {
+    if (!url && props.regeneratePreview) {
+      closePrompt()
+      onHide()
+      await props.regeneratePreview(edits.prompt)
+    } else {
+      await imageEditTasks.start('regenerate', url, edits)
+      closePrompt()
+      toastFn?.('已转入后台执行，完成后在右下角确认', 'info')
+      onHide()
+    }
+  } catch (err) {
+    promptError.value = err.message || '重新生成失败'
+  } finally {
+    regenerating.value = false
+  }
 }
 
 
@@ -513,6 +652,7 @@ async function onDelete() {
 .vel-action-row [data-vel-delete],
 .vel-action-row [data-vel-regenerate],
 .vel-action-row [data-vel-download],
+.vel-action-row [data-vel-prompt],
 .vel-action-row [data-vel-upscale] {
   display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 50%;
@@ -526,6 +666,7 @@ async function onDelete() {
 .vel-action-row [data-vel-upscale] { color: #60a5fa; border-color: rgba(96,165,250,0.3); }
 .vel-action-row [data-vel-delete] { color: #ef4444; border-color: rgba(239,68,68,0.3); }
 .vel-action-row [data-vel-download]:hover:not(.is-disabled),
+.vel-action-row [data-vel-prompt]:hover,
 .vel-action-row [data-vel-delete]:hover:not(.is-disabled),
 .vel-action-row [data-vel-regenerate]:hover:not(.is-disabled),
 .vel-action-row [data-vel-upscale]:hover:not(.is-disabled) { background: rgba(60,60,60,0.92); color: #fff; }
@@ -536,6 +677,16 @@ async function onDelete() {
 .vel-action-row [data-vel-regenerate].is-disabled,
 .vel-action-row [data-vel-upscale].is-disabled { cursor: not-allowed; opacity: 0.7; }
 .vel-action-row svg { width: 24px; height: 24px; }
+
+.lightbox-prompt-editor { display: grid; gap: 12px; }
+.lightbox-host { display: contents; }
+.lightbox-prompt-editor label { display: grid; gap: 6px; font-size: var(--fs-sm); }
+.lightbox-prompt-editor p, .lightbox-prompt-editor details {
+  margin: 0; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.6;
+}
+.lightbox-prompt-editor summary { cursor: pointer; }
+.lightbox-prompt-editor pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.lightbox-prompt-editor .lightbox-prompt-error { color: var(--danger); }
 
 [data-vel-regenerate] {
   display: inline-flex; align-items: center; justify-content: center;

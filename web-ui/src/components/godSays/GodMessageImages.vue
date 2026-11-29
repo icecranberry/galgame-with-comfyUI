@@ -10,7 +10,7 @@
   </TransitionGroup>
   <Teleport to="body">
     <div style="--vel-z-index: 11000">
-      <ImageLightbox :visible="visible" :imgs="images.map(image => image.url)" :index="index" :show-regenerate="editable" :show-upscale="editable" :show-download="true" :show-delete="false" @hide="visible = false" />
+      <ImageLightbox :visible="visible" :imgs="images.map(image => image.url)" :index="index" :prompt-editable="editable" :show-regenerate="editable" :show-upscale="editable" :show-download="true" :show-delete="false" @hide="visible = false" />
     </div>
   </Teleport>
 </template>

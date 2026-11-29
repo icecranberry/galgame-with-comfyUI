@@ -275,12 +275,14 @@
           <BeforeAfterSlider :before="hiresCompare.original" :after="hiresCompare.refined" />
         </div>
 
-        <!-- 全屏预览（纯预览，无删除/重生成/放大操作栏） -->
+        <!-- 全屏预览复用图片实验室的重新生成请求，不产生相册记录。 -->
         <Teleport to="body">
           <ImageLightbox
             :visible="lightboxVisible"
             :imgs="lightboxImgs"
             :index="lightboxIndex"
+            :preview-prompt="styleResultPrompt"
+            :regenerate-preview="rerunStylePreview"
             :show-delete="false"
             :show-regenerate="false"
             :show-upscale="false"
@@ -2940,6 +2942,8 @@ const styleStage = ref('prompt')
 const generatedPromptPrepared = ref(true)
 const styleError = ref('')
 const styleImages = ref([])
+const styleResultPrompt = ref('')
+const styleResultParams = ref(null)
 const styleElapsed = ref(null)  // ms
 const styleTiming = ref(null)  // { comfyui_ms, download_ms, overhead_ms }
 const freeSceneDesc = ref('')  // 自由画面描述（LLM 完善提示词）
@@ -3124,11 +3128,12 @@ function formatElapsed(ms) {
   return `${min}min ${sec}s`
 }
 
-async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras = false, alreadyPrepared = false } = {}) {
+async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras = false, alreadyPrepared = false, resultParams } = {}) {
   styleTesting.value = true
   styleStage.value = sceneDesc ? 'prompt' : alreadyPrepared ? 'generating' : 'preparing'
   styleError.value = ''
   styleImages.value = []
+  styleResultPrompt.value = ''
   styleElapsed.value = null
   styleTiming.value = null
   promptEditing.value = false
@@ -3136,11 +3141,14 @@ async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras =
   try {
     const isMoments = testMode.value === 'moments'
     const isEvent = testMode.value === 'event'
-    const result = await testStyle({
+    const params = resultParams || {
       artist: isMoments ? form.value.momentsArtist : isEvent ? form.value.eventArtist : form.value.artist,
       width: isMoments ? form.value.momentsWidth : isEvent ? form.value.eventWidth : form.value.width,
       height: isMoments ? form.value.momentsHeight : isEvent ? form.value.eventHeight : form.value.height,
       mode: testMode.value,
+    }
+    const result = await testStyle({
+      ...params,
       prompt,
       sceneDesc,
       reuseSceneLoras,
@@ -3160,6 +3168,8 @@ async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras =
     if (result.timing) styleTiming.value = result.timing
     if (result.success && result.images?.length > 0) {
       styleImages.value = result.images
+      styleResultPrompt.value = result.generatedPrompt || prompt
+      styleResultParams.value = params
     } else {
       styleError.value = result.error || `生成失败，请检查${imageProvider.value === 'novelai' ? ' NovelAI' : ' ComfyUI'} 连接`
     }
@@ -3168,6 +3178,10 @@ async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras =
   } finally {
     styleTesting.value = false
   }
+}
+
+function rerunStylePreview(prompt) {
+  return executeStyleTest({ prompt, alreadyPrepared: true, reuseSceneLoras: true, resultParams: styleResultParams.value })
 }
 
 function runStyleTest() {

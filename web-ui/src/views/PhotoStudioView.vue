@@ -170,7 +170,7 @@
     <StudioClothingLibrary v-model="clothingOpen" :slot-key="characterSlot" :outfit="customOutfits[characterSlot] || null" :draft="clothingDrafts[characterSlot] ?? null" @draft-change="saveClothingDraft" @applied="applyClothing" />
     <linshe-modal v-model="promptOpen" title="拍摄提示词" variant="film" wide :transition-ms="300"><template #close="{ close }"><studio-button variant="icon" aria-label="关闭提示词" @click="close()">×</studio-button></template><p v-if="promptLoading" class="studio-prompt-note" role="status">正在拼装…</p><p v-else-if="promptError" class="studio-prompt-note" role="alert">{{ promptError }}</p><div v-else class="studio-prompt-text" tabindex="0">{{ promptText }}</div></linshe-modal>
     <StudioFinishEditor v-model="finishOpen" :photo="finishPhoto" :finish="finishes[finishPhoto?.id] || finishPhoto?.finish || null" @saved="finishSaved" />
-    <Teleport to="body"><div style="--vel-z-index: 14000"><ImageLightbox :visible="photoOpen" :imgs="lightboxImages" :index="lightboxIndex" :show-regenerate="!viewingFinish" :show-download="true" :show-upscale="!viewingFinish" :show-delete="false" @hide="photoOpen = false" /></div></Teleport>
+    <Teleport to="body"><div style="--vel-z-index: 14000"><ImageLightbox :visible="photoOpen" :imgs="lightboxImages" :index="lightboxIndex" :prompt-editable="!viewingFinish" :show-regenerate="!viewingFinish" :show-download="true" :show-upscale="!viewingFinish" :show-delete="false" @hide="photoOpen = false" /></div></Teleport>
   </main>
 </template>
 

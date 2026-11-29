@@ -33,7 +33,7 @@ async function prepareSavedPicture(manager, sessionId, state, job) {
   };
 }
 
-export function startTrpgPictureEdit(action, url) {
+export function resolveTrpgPictureEditTarget(url) {
   const legacy = /^\/game-media\/trpg-simulator\/([\w-]+)\/([\w-]+\.png)$/.exec(url);
   const album = /^\/images\/game\/([\w-]+\.(?:png|avif))$/.exec(url);
   if (!legacy && !album) return null;
@@ -65,7 +65,6 @@ export function startTrpgPictureEdit(action, url) {
   if (!fs.existsSync(path.join(dir, name))) throw bad('原图文件不存在', 404);
   const targetPath = regularFile(dir, name);
   const original = fs.statSync(targetPath);
-  const format = path.extname(targetPath).slice(1);
   const validateTarget = () => {
     manager.get(GAME_ID);
     getPicture();
@@ -74,9 +73,17 @@ export function startTrpgPictureEdit(action, url) {
       throw bad('原图已更新，请重新提交图片任务', 409);
     }
   };
+  return { manager, sessionId, state, job, targetPath, original, validateTarget };
+}
+
+export function startTrpgPictureEdit(action, url, { target, sourceWorkflow, restart } = {}) {
+  const picture = target || resolveTrpgPictureEditTarget(url);
+  if (!picture) return null;
+  const { manager, sessionId, state, job, targetPath, validateTarget } = picture;
+  const format = path.extname(targetPath).slice(1);
 
   return startEditTask({
-    action, url, targetPath, validateTarget, meta: { gameId: GAME_ID },
+    action, url, targetPath, validateTarget, restart, meta: { gameId: GAME_ID },
     async run({ stageBase, onProgress }) {
       const source = fs.readFileSync(targetPath);
       const workflow = await readImageWorkflow(source);
@@ -84,9 +91,11 @@ export function startTrpgPictureEdit(action, url) {
       let result;
       let metadata;
       if (action === 'regenerate') {
-        const { prompt, options } = workflow ? { prompt: '', options: { sourceWorkflow: workflow } }
+        const snapshot = sourceWorkflow || workflow;
+        const { prompt, options } = snapshot ? { prompt: '', options: { sourceWorkflow: snapshot } }
           : await prepareSavedPicture(manager, sessionId, state, job);
-        const generated = await generateImageRaw(prompt, { ...options, onProgress });
+        const generated = await generateImageRaw(prompt, { ...options, onProgress,
+          ...(sourceWorkflow ? { globalLoraSnapshot: sourceWorkflow.generation?.globals } : {}) });
         if (!generated.success || !generated.images?.length) throw new Error(generated.error || '图片生成失败');
         result = generated.images[0];
       } else {

@@ -67,7 +67,7 @@
       </div>
     </template>
   </linshe-modal>
-  <Teleport to="body"><div style="--vel-z-index: 16000"><ImageLightbox :visible="lightboxOpen" :imgs="lightboxImages" :show-download="true" :show-regenerate="false" :show-upscale="false" :show-delete="false" @hide="closeLightbox" /></div></Teleport>
+  <Teleport to="body"><div style="--vel-z-index: 16000"><ImageLightbox :visible="lightboxOpen" :imgs="lightboxImages" :prompt-editable="false" :show-download="true" :show-regenerate="false" :show-upscale="false" :show-delete="false" @hide="closeLightbox" /></div></Teleport>
 </template>
 
 <script setup>
