@@ -26,6 +26,13 @@ import { buildCharacterPersona } from './characterPersona.js';
 // 梦境配图风格后缀（dreamcore 超现实氛围，叠加在 LLM 生成的 imagePrompt 之后）
 const DREAM_STYLE_SUFFIX = ', dreamcore, surreal scenery, ethereal soft lighting, hazy dream atmosphere, soft focus, floating fragments';
 
+// 思考强度 low（默认），只需写一小段梦境叙述和对应画面。
+const DREAM_OUTPUT_RULES = `只返回一个合法的 JSON 对象，严格使用示例中的字段和结构，所有字段必填。禁止代码围栏、解释和额外字段。
+- type：字符串，照抄本次给出的梦型标识。
+- content：20～40 字的中文第一人称梦境正文。
+- imagePrompt：非空英文字符串，按生图规则描述梦中的超现实画面。
+{"type":"absurd","content":"我推开旧车站的门，水漫过台阶，站台上的钟却在倒着走。","imagePrompt":"Water floods the steps of an old railway station while the hands of its platform clock turn backward."}`;
+
 // 思考强度 low（默认），只生成一句当下梦话与对应画面。
 const DREAM_MURMUR_RULES = `你仍在睡梦中，只说一句当下嘟囔出口的话。
 - 抓住梦里正在做、听见或惦记的一件事。可以只说半句、叫错称呼、含糊改口或重复一小截，用角色自己的词表现睡意。省略号随说话的停顿使用。
@@ -198,7 +205,7 @@ function sampleMaterials(db, characterId, conversationId) {
  *   system0 = 破甲 + 世界观注入（getSystemRulesWithWorld）
  *   system1 = 世界观强化（有世界观时，photo 域——两次调用都会产出 imagePrompt）
  *   system2 = 生图规则（IMAGE_PROMPT_RULE）
- *   可选固定梦话规范 → 人物简介与当前外观
+ *   可选固定输出规范 → 人物简介与当前外观
  */
 function buildDreamSystemLayers(character, taskRules = '') {
   const msgs = [];
@@ -229,7 +236,7 @@ function buildDreamSystemLayers(character, taskRules = '') {
 
 /** 单次 LLM 调用生成梦，输出 JSON {type, content, imagePrompt}。解析兜底：剥围栏→JSON.parse→正则提取→失败抛错（置 status='failed'，不重试）。梦话不预置——说出口的那一刻才现编。 */
 async function generateDreamWithLLM(character, dreamType, materialParts) {
-  const { msgs } = buildDreamSystemLayers(character);
+  const { msgs } = buildDreamSystemLayers(character, DREAM_OUTPUT_RULES);
   msgs.push({
     role: 'user',
     content: `【当前状态】你睡着了，正在做一场「${DREAM_TYPE_DESC[dreamType] || DREAM_TYPE_DESC.absurd}」的梦。
@@ -238,16 +245,11 @@ async function generateDreamWithLLM(character, dreamType, materialParts) {
 ${materialParts.length > 0 ? materialParts.join('\n') : '-（没有具体素材，自由发挥）'}
 
 要求：
-- 第一人称叙述这场梦，80~150 字
 - 遵循梦的逻辑：场景可以跳跃、变形、时间错乱、不合理，但梦里的你觉得一切都很合理
 - 素材可以扭曲、混搭、张冠李戴，不要照搬原句
 - 禁止解梦，禁止解释这个梦意味着什么
-- 只输出 JSON，不要输出任何其他内容
 
-输出格式：
-{"type":"${dreamType}","content":"第一人称梦境叙述","imagePrompt":"英文生图提示词，描述梦境画面"}
-
-其中 imagePrompt 用英文描述梦境的超现实画面。`,
+本次梦型标识为 ${dreamType}。请按固定格式返回梦境正文和配图描述。`,
   });
 
   const raw = await chatWithPreset(msgs, { temperature: 0.7, label: '梦境生成' });

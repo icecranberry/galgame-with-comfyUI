@@ -4,7 +4,7 @@
  * 每天零点起（replyQueueScheduler 第一个调度 tick）触发生成一份"预告报纸"：
  *   - 4~5 条今天"将要发生"的新闻（普通新闻 3~4 条 + 1 条绑定随机角色的特稿），
  *     由 LLM 依据 <world_setting> 演算，每条配一幅插画
- *   - 15% 概率出现一条"世界状态"（影响全镇所有人，当天生效）；
+ *   - 暂停随机服饰期间，只有变身会生成"世界状态"（15% × 40%，影响全镇所有人，当天生效）；
  *     注入位置与道具 buff 相同（chat.js 稳定块[1]）
  *   - 绑定角色的特稿会在当天限量注入该角色的私聊动态块和其所在群聊的轮次指令，
  *     并驱动该角色当天额外发一条吐槽朋友圈（momentScheduler 消费 complaint_after）
@@ -320,15 +320,16 @@ export const WORLD_TRANSFORM_FORMS = [
  * 40% 命中世界观服装（WORLD_OUTFIT_CHANCE，需世界观存在，否则回落固定款），
  * 其余在固定款里均匀抽。发型卡、功能道具不参与。
  * 变身不再由 LLM 决定形态：从 WORLD_TRANSFORM_FORMS 预设池里均匀锁定一种，全镇统一。
- * @returns {{ key: string, kind: string, name: string, theme: string }}
+ * @returns {{ key: string, kind: string, name: string, theme: string } | null}
  */
-export function pickWorldLoot(hasWorldSetting = false) {
-  const all = Object.entries(ITEM_EFFECTS);
-  const byKind = kind => all.filter(([, e]) => !e.injectionOnly && e.kind === kind);
+export function pickWorldLoot(hasWorldSetting = false, { includeOutfits = true } = {}) {
   if (Math.random() < WORLD_TRANSFORM_CHANCE) {
     const form = WORLD_TRANSFORM_FORMS[Math.floor(Math.random() * WORLD_TRANSFORM_FORMS.length)];
     return { key: 'transform', kind: 'transform', name: form.name, theme: form.theme };
   }
+  if (!includeOutfits) return null;
+  const all = Object.entries(ITEM_EFFECTS);
+  const byKind = kind => all.filter(([, e]) => !e.injectionOnly && e.kind === kind);
   const pool = hasWorldSetting && Math.random() < WORLD_OUTFIT_CHANCE ? byKind('world_outfit') : byKind('outfit');
   const [key, effect] = pool[Math.floor(Math.random() * pool.length)];
   return { key, kind: effect.kind, name: effect.name, theme: effect.theme };
@@ -349,11 +350,12 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     console.error('[newspaper] Picked character has no valid id, abort this round:', featured);
     return null;
   }
-  const withWorldState = Math.random() < WORLD_STATE_PROBABILITY;
+  const rolledWorldState = Math.random() < WORLD_STATE_PROBABILITY;
   const worldSetting = getWorldSetting();
-  // 世界影响不再由 LLM 自由发挥：直接从宝箱奖励池（服装类 + 变身类）随机抽一样，
-  // 全镇居民今天都受到这个效果影响；抽中的主题原文进素材包供编辑部演绎
-  const worldLoot = withWorldState ? pickWorldLoot(Boolean(worldSetting)) : null;
+  // 暂停日报随机服饰，保留变身原有概率。恢复时切回下面注释中的抽取逻辑。
+  // const worldLoot = rolledWorldState ? pickWorldLoot(Boolean(worldSetting)) : null;
+  const worldLoot = rolledWorldState ? pickWorldLoot(Boolean(worldSetting), { includeOutfits: false }) : null;
+  const withWorldState = Boolean(worldLoot);
 
   // ── LLM 编辑部：一次调用产出全部文字 ──
   const msgs = [

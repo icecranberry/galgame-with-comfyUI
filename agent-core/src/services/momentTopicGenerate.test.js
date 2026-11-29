@@ -135,7 +135,7 @@ test('随机梦境：创作指令只在末条 user，梦帖与普通帖共用固
     assert.match(user.content, /默认穿角色资料里的标志性常服/);
     assert.match(user.content, /多张图可以是同一场梦的不同片段/);
     assert.doesNotMatch(user.content, /最离谱|触发动作和后果/);
-    assert.match(user.content, /100–400 字/);
+    assert.match(user.content, /40–80 字/);
     prefixes.push(messages.slice(0, 3));
   }
   assert.deepEqual(prefixes[1], prefixes[0]);
