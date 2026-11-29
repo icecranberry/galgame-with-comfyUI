@@ -1315,8 +1315,12 @@ export function deleteImagesBatch(urls) {
 }
 
 /** 提交后台重新生成任务（完成后需确认才覆盖原图） */
-export function regenerateImage(imageUrl) {
-  return request(`/images/regenerate`, { method: 'POST', body: { url: imageUrl } })
+export function getImagePrompt(imageUrl, signal) {
+  return request(`/images/prompt?${new URLSearchParams({ url: imageUrl })}`, { signal })
+}
+
+export function regenerateImage(imageUrl, { prompt, negativePrompt } = {}) {
+  return request(`/images/regenerate`, { method: 'POST', body: { url: imageUrl, prompt, negativePrompt } })
 }
 
 /** 提交后台 HiresFix 细化任务（完成后需确认才覆盖原图） */

@@ -8,7 +8,7 @@
  *      进阶（放大细化工作流-进阶.json）：
  *      LoadImage → 可替换超分模型 → Lanczos 目标尺寸
  *      → UltimateSDUpscaleNoUpscale(分块低重绘) → 可选原图融合（默认 0）→ PreviewImage
- *   3. 继承原图的模型加载器(UNET/CLIP/VAE)、负面提示词（系统参数非空时改为覆盖）、提示词链(画面描述/质量提示词/画师串/lora触发词)，
+ *   3. 优先使用原图工作流的画面描述和负面提示词，缺失时使用生成记录或细化设置，
  *      以及 LoRA 链（全局画风 LoRA 按场景过滤并应用用户配置的倍率 + 角色 LoRA），
  *      再追加 HiresFix 细化专用 LoRA（设置页单独配置）到链尾
  *   4. 提交 ComfyUI → 下载结果 → 原子覆盖原文件（细化产物是不透明图，透明背景由调用方按常规流程抠白）
@@ -25,7 +25,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { submitWorkflow, uploadImage, apiToGui } from './comfyClient.js';
+import { submitWorkflow, uploadImage, apiToGui, guiToApi } from './comfyClient.js';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
@@ -34,7 +34,7 @@ import {
   resolveCustomWorkflowPath,
 } from './workflowTemplates.js';
 import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode } from './imageSkill.js';
-import { attachPngWorkflow, readImageWorkflow } from './imageWorkflowMetadata.js';
+import { attachPngWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields, readImageWorkflow } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries } from './imageLoraProvenance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -86,6 +86,13 @@ function loadSourceWorkflow({ sourceMode, customWorkflow, scene } = {}) {
   }
 }
 
+export function getHiresImagePrompts(snapshot) {
+  const graph = snapshot && (snapshot.prompt || guiToApi(snapshot.workflow));
+  const { positive, negative } = getWorkflowPromptFields(graph);
+  const scene = positive?.field?.text ?? positive?.text;
+  return { positive: scene?.trim() ? scene : null, negative: negative?.text ?? null };
+}
+
 /**
  * 构建注入参数后的放大细化工作流
  *
@@ -111,13 +118,18 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
     customWorkflow: overrides.customWorkflow,
     scene: workflowScene,
   });
-  const src = overrides.sourceWorkflow?.workflow || apiToGui(overrides.sourceWorkflow?.prompt) || srcResult.wf;
-  const generation = overrides.sourceWorkflow?.generation;
+  const source = overrides.sourceWorkflow;
+  const savedGraph = source?.prompt ? apiToGui(source.prompt) : source?.workflow;
+  const src = Array.isArray(savedGraph?.nodes) ? savedGraph : srcResult.wf;
+  const generation = source?.generation;
   const sharedCharacterTriggers = generation?.sharedCharacterTriggers;
-  const savedPrompt = generation?.characterTriggersInPrompt || sharedCharacterTriggers?.length
-    ? src?.nodes.find(node => node.title === NODE_TITLES.prompt)?.widgets_values?.[0] : undefined;
-  const useSavedCharacters = typeof savedPrompt === 'string' && savedPrompt.length > 0;
-  if (useSavedCharacters) promptText = savedPrompt;
+  const hasSavedCharacters = generation?.characterTriggersInPrompt || sharedCharacterTriggers?.length;
+  const savedPrompts = getHiresImagePrompts(source);
+  const legacyScene = hasSavedCharacters ? savedGraph?.nodes?.find(node => node.title === NODE_TITLES.prompt)?.widgets_values?.[0] : null;
+  const savedScene = savedPrompts.positive ?? legacyScene;
+  const hasSavedScene = typeof savedScene === 'string' && savedScene.trim().length > 0;
+  const useSavedCharacters = hasSavedCharacters && hasSavedScene;
+  if (hasSavedScene) promptText = savedScene;
   const profile = [3, 4, 5].includes(wf.extra?.linsheHires?.version) ? wf.extra.linsheHires : null;
   if (profile?.version >= 4) {
     const upscaleModel = config.comfyui.hiresUpscaleModel;
@@ -201,8 +213,10 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
   const artist = artistMode === 'empty' ? '' : artistMode === 'specified' ? (config.comfyui.hiresArtist || '') : baseArtist;
   // 质量提示词覆盖（与生图工作流共用一份系统参数）
   const qualityPrompt = typeof config.comfyui.qualityPrompt === 'string' ? config.comfyui.qualityPrompt.trim() : '';
-  // 负面提示词覆盖（与生图工作流共用一份系统参数；留空时继承原图工作流的负面提示词）
+  // 图内负面词为空串时也要保留，允许用户在重画时清空。
   const negativePrompt = typeof config.comfyui.negativePrompt === 'string' ? config.comfyui.negativePrompt.trim() : '';
+  const hiresNegativeNode = findNegativeEncodeNode(wf)
+    || wf.nodes.find(node => node.type === 'CLIPTextEncode' && node.title === NODE_TITLES.negative);
 
   const loaderCopies = {
     UNETLoader: srcLoader('UNETLoader'),
@@ -251,10 +265,9 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
       continue;
     }
 
-    // 负面提示词：系统参数非空时覆盖；留空则继承原图工作流的负面提示词（无源工作流时沿用细化模板默认）
-    if (node.type === 'CLIPTextEncode' && node === findNegativeEncodeNode(wf)) {
-      if (negativePrompt) node.widgets_values[0] = negativePrompt;
-      else if (srcNegative !== null) node.widgets_values[0] = srcNegative;
+    if (node === hiresNegativeNode) {
+      const text = savedPrompts.negative ?? (negativePrompt || srcNegative);
+      if (text !== null) node.widgets_values[0] = text;
       continue;
     }
 
@@ -355,7 +368,7 @@ export async function refineImage({
   console.log(`[imageRefine] Uploaded source image to ComfyUI: ${uploadFilename} (${(uploadBuf.length / 1024).toFixed(0)}KB)`);
 
   const { wf } = buildHiresWorkflow(promptText, {
-    uploadFilename, artist, loras, customWorkflow, sourceMode, sourceWorkflow: sharedSource || sourceWorkflow, scene, workflowScene,
+    uploadFilename, artist, loras, customWorkflow, sourceMode, sourceWorkflow: embedded, scene, workflowScene,
   });
 
   if (onProgress) onProgress({ stage: 'submitting' });
@@ -367,14 +380,21 @@ export async function refineImage({
   const img = result.images[0];
   const rawBase64 = img.base64.replace(/^data:image\/\w+;base64,/, '');
   const refinedBuf = Buffer.from(rawBase64, 'base64');
-  const pixels = sharedSource ? attachPngWorkflow(refinedBuf, sharedSource) : refinedBuf;
 
   if (output === 'buffer') {
     console.log('[imageRefine] Refined image returned in memory (not saved)');
-    const base64 = sharedSource ? `data:image/png;base64,${pixels.toString('base64')}` : img.base64;
+    const base64 = sharedSource ? `data:image/png;base64,${attachPngWorkflow(refinedBuf, sharedSource).toString('base64')}` : img.base64;
     return { success: true, wfPath: hiresPath(), filename: img.filename, base64 };
   }
   const target = outPath || filePath;
+  const targetExt = path.extname(target).toLowerCase();
+  // 下次重画仍使用原生图工作流，不使用依赖这次上传文件的细化工作流。
+  let pixels = refinedBuf;
+  if (targetExt === '.avif') {
+    pixels = await encodeImageWithWorkflow(sharp(refinedBuf).avif({ quality: 50, effort: 4 }), embedded ? sourceBuf : refinedBuf, 'avif');
+  } else if (targetExt === '.png' && embedded) {
+    pixels = await encodeImageWithWorkflow(sharp(refinedBuf).png(), sourceBuf, 'png');
+  }
   const tmpPath = target + '.refining';
   fs.writeFileSync(tmpPath, pixels);
   fs.renameSync(tmpPath, target);

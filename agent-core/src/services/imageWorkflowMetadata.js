@@ -297,6 +297,50 @@ export function attachPngWorkflow(buffer, snapshot) {
   return attachPngWorkflowTexts(buffer, snapshotToTexts(snapshot));
 }
 
+// 沿采样器的条件输入读取文字。保留「画面描述」接入口，避免覆写 Base 的画师和 LoRA 触发词。
+export function getWorkflowPromptFields(graph) {
+  if (!isApiWorkflow(graph)) return { positive: null, negative: null };
+  const samplers = Object.values(graph).filter(node =>
+    ['KSampler', 'KSamplerAdvanced'].includes(node.class_type));
+  if (samplers.length !== 1) return { positive: null, negative: null };
+
+  function readText(nodeId, key, visited = new Set()) {
+    const ref = `${nodeId}:${key}`;
+    if (visited.has(ref)) return null;
+    const node = graph[nodeId];
+    const value = node?.inputs[key];
+    if (typeof value === 'string') {
+      const field = { nodeId, key, text: value };
+      return { text: value, field, scene: node._meta?.title === '画面描述' ? field : null };
+    }
+    if (!Array.isArray(value) || value[1] !== 0) return null;
+    const sourceId = String(value[0]);
+    const source = graph[sourceId];
+    const next = new Set(visited).add(ref);
+    if (['PrimitiveString', 'PrimitiveStringMultiline'].includes(source?.class_type)) {
+      return readText(sourceId, 'value', next);
+    }
+    if (source?.class_type !== 'StringConcatenate' || typeof source.inputs.delimiter !== 'string') return null;
+    const left = readText(sourceId, 'string_a', next);
+    const right = readText(sourceId, 'string_b', next);
+    if (!left || !right) return null;
+    return { text: left.text + source.inputs.delimiter + right.text, field: null,
+      scene: left.scene && right.scene ? null : left.scene || right.scene };
+  }
+
+  function readCondition(key) {
+    const link = samplers[0].inputs[key];
+    if (!Array.isArray(link) || link[1] !== 0) return null;
+    const nodeId = String(link[0]);
+    if (graph[nodeId]?.class_type !== 'CLIPTextEncode') return null;
+    const result = readText(nodeId, 'text');
+    if (!result) return null;
+    return { text: result.text, field: key === 'positive' ? result.scene || result.field : result.field };
+  }
+
+  return { positive: readCondition('positive'), negative: readCondition('negative') };
+}
+
 /** 深拷贝后仅更新种子；不重建 LoRA、提示词、模型或连接。 */
 export function randomizeWorkflowSeeds(prompt, random = Math.random) {
   if (!isApiWorkflow(prompt)) throw new Error('原图工作流不是有效的 ComfyUI API 工作流');

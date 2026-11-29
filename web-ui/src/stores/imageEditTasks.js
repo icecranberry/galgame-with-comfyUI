@@ -102,8 +102,7 @@ export const useImageEditTasksStore = defineStore('imageEditTasks', () => {
         })
       }
     } else {
-      const submit = action === 'upscale' ? api.upscaleImage : api.regenerateImage
-      res = await submit(url)
+      res = action === 'upscale' ? await api.upscaleImage(url) : await api.regenerateImage(url, opts)
       if (res?.task_id) {
         _upsert({ id: res.task_id, action, url, status: 'running', createdAt: Date.now() })
       }
