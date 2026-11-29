@@ -975,7 +975,8 @@ ${hasWorld ? '请遵循 <world_setting> 中的世界观设定。\n' : ''}请回�
   try {
     const result = await chatSync(
       messages,
-      { temperature: 0.7, response_format: { type: 'json_object' }, label: '送礼反应' }
+      // 送礼反应沿用默认 low，用户正在等回复，直接发起请求。
+      { temperature: 0.7, response_format: { type: 'json_object' }, label: '送礼反应', interactive: true }
     );
     let raw = result.trim();
     if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');

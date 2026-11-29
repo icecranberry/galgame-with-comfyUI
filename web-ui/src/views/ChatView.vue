@@ -89,10 +89,24 @@
               />
             </div>
 
+            <div v-else-if="item.msg.type === 'gift_notice'" class="gift-notice-row" :class="{ 'msg-unsent': isGiftFailed(item.msg) }">
+              <span class="gift-notice">
+                <svg class="gift-notice-icon" viewBox="0 0 1138 1024" width="13" height="12" fill="currentColor" aria-hidden="true"><path d="M57.24 626.03h397.97V1024H57.24zM683.27 626.03h397.97V1024H683.27zM0 284.39h455.21v284.4H0zM1137.58 284.39v284.4H683.27v-284.4zM512.45 284.39h113.58V1024H512.45zM683.27 228.06H455.21V57.24h228.06zM1024 228.06H739.6L851.37 0H1024zM398.88 228.06H114.48V0h169.92z" /></svg>
+                你送给{{ chat.activeChar?.display_name }}{{ giftNames[item.msg.giftType]?.measure }}<b :class="['gift-notice-name', `is-${item.msg.giftType}`]">{{ giftNames[item.msg.giftType]?.name }}</b>
+              </span>
+              <Transition name="gift-caption" mode="out-in">
+                <linshe-button v-if="isGiftInlineCaption(item.msg) && giftFailure" key="failed" variant="link" tone="danger" size="sm" class="gift-retry" :title="giftFailureCopy.hint" :aria-label="`${giftFailureCopy.hint}${giftFailureCopy.action}`" @click="retryGift">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+                  {{ giftFailureCopy.label }}，{{ giftFailureCopy.action }}
+                </linshe-button>
+                <span v-else-if="isGiftInlineCaption(item.msg) && giftRetrying" key="retrying" class="gift-caption-muted">正在重试…</span>
+              </Transition>
+            </div>
+
             <!-- 深度思考块（可折叠） -->
 
             <!-- Text bubble (user or assistant) -->
-            <div v-else-if="item.msg.type !== 'image_gen'" class="message" :class="[item.msg.role, { 'msg-hide-avatar': item.hideAvatar, 'narration-row': item.msg.speaker === 'narrator' }]">
+            <div v-else-if="item.msg.type !== 'image_gen'" class="message" :class="[item.msg.role, { 'msg-hide-avatar': item.hideAvatar, 'narration-row': item.msg.speaker === 'narrator', 'msg-unsent': isGiftFailed(item.msg) }]">
               <div class="msg-avatar" :class="{ 'clickable': item.msg.role === 'assistant' }" :title="item.msg.role === 'assistant' ? '角色设置' : ''" @click="item.msg.role === 'assistant' && openSettings()">
                 <img v-if="msgAvatarSrc(item.msg.role)" :src="msgAvatarSrc(item.msg.role)" class="avatar-img" loading="lazy" decoding="async" alt="" />
                 <span v-else class="avatar-fallback">{{ item.msg.role === 'user' ? '我' : chat.activeChar?.display_name?.charAt(0) }}</span>
@@ -101,7 +115,7 @@
                 </span>
               </div>
               <!-- 等待态：Agent消息内容为空时显示打字动画，不套气泡 -->
-              <svg v-if="item.piece.kind === 'text' && item.msg.role === 'assistant' && !item.msg.content && chat.streaming && (chat.showTypingDots || item.msg.waitingForDialogue)"
+              <svg v-if="item.piece.kind === 'text' && item.msg.role === 'assistant' && !item.msg.content && (item.msg.giftPending || (chat.streaming && (chat.showTypingDots || item.msg.waitingForDialogue)))"
                 class="typing-dots" viewBox="0 0 72 10" width="72" height="10"
                 style="align-self:center"
               >
@@ -156,6 +170,15 @@
                 @loaded="onChatImageLoaded(item.msg)"
               />
             </div>
+            <Transition name="gift-caption" mode="out-in">
+              <div v-if="item.id === giftCaptionItemId && giftFailure" key="failed" class="gift-caption">
+                <linshe-button variant="link" tone="danger" size="sm" class="gift-retry" :title="giftFailureCopy.hint" :aria-label="`${giftFailureCopy.hint}${giftFailureCopy.action}`" @click="retryGift">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+                  {{ giftFailureCopy.label }}，{{ giftFailureCopy.action }}
+                </linshe-button>
+              </div>
+              <div v-else-if="item.id === giftCaptionItemId && giftRetrying" key="retrying" class="gift-caption gift-caption-muted">正在重试…</div>
+            </Transition>
           </template>
         </div>
       </div>
@@ -215,7 +238,7 @@
         <div v-if="isCharSleeping" role="button" tabindex="0" class="gift-btn wake-btn" :class="{ 'wake-shaking': wakeShaking }" @keydown.enter.prevent="onWakeChar" @keydown.space.prevent="onWakeChar" @click="onWakeChar" title="叫醒角色">
           <svg class="gift-btn-icon" viewBox="0 0 24 24" width="20" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
         </div>
-        <div v-else v-show="!(isMobile && inputFocused)" role="button" tabindex="0" class="gift-btn" @keydown.enter.prevent="showGiftPanel = true" @keydown.space.prevent="showGiftPanel = true" @click="showGiftPanel = true" title="送礼物">
+        <div v-else v-show="!(isMobile && inputFocused)" role="button" tabindex="0" class="gift-btn" :class="{ 'is-disabled': giftSending }" :aria-disabled="giftSending" @keydown.enter.prevent="openGiftPanel" @keydown.space.prevent="openGiftPanel" @click="openGiftPanel" :title="giftSending ? '礼物送出中…' : '送礼物'">
           <svg class="gift-btn-icon" viewBox="0 0 1138 1024" width="20" height="18" fill="#fff"><path d="M57.242236 626.030169l397.969831 0 0 397.969831-397.969831 0 0-397.969831zM683.272405 626.030169l397.969831 0 0 397.969831-397.969831 0 0-397.969831zM0 284.393966l455.212067 0 0 284.393966-455.212067 0 0-284.393966zM1137.575865 284.393966l0 284.393966-454.303461 0 0-284.393966 454.303461 0zM512.454303 284.393966l113.575865 0 0 739.606034-113.575865 0 0-739.606034zM683.272405 228.060337l-228.060337 0 0-170.818101 228.060337 0 0 170.818101zM1024 228.060337l-284.393966 0 111.758651-228.060337 172.635315 0 0 228.060337zM398.878438 228.060337l-284.393966 0 0-228.060337 169.909494 0z"/></svg>
         </div>
         <!-- 撤回气泡：长按发送按钮浮现 -->
@@ -251,7 +274,7 @@
         :is-oath="chat.activeChar?.is_oath || 0"
         :affinity="chat.activeChar?.affinity ?? 50"
         @close="showGiftPanel = false"
-        @sent="onGiftSent"
+        @send="onGiftSend"
       />
       </div>
     </template>
@@ -711,6 +734,11 @@ const isMobile = inject('isMobile')
 const toggleMobileSidebar = inject('toggleMobileSidebar')
 const inputText = ref('')
 const showGiftPanel = ref(false)
+// 冷却要等角色回应后才在服务端记下，回应到之前不能再送
+const giftSending = ref(false)
+function openGiftPanel() {
+  if (!giftSending.value) showGiftPanel.value = true
+}
 const inputFocused = ref(false)
 const wakeShaking = ref(false)
 
@@ -793,9 +821,107 @@ function cycleImageGenMode() {
 }
 
 
-function onGiftSent(result) {
-  showGiftPanel.value = false
+const giftNames = {
+  small: { measure: '一份', name: '小惊喜' },
+  large: { measure: '一份', name: '特别准备' },
+  ring: { measure: '一枚', name: '誓约之戒' },
+}
+const giftFailure = ref(null)
+const giftRetrying = ref(null)
 
+function isGiftFailed(msg) {
+  const turn = giftFailure.value?.turn
+  return !!turn && (msg.id === turn.notice.id || msg.id === turn.line?.id)
+}
+
+// 有留言时提示挂在留言气泡下面；没留言时直接跟在礼物提示同一行。
+const giftCaptionItemId = computed(() => {
+  const turn = giftFailure.value?.turn || giftRetrying.value
+  return turn?.line ? `${turn.line.id}-text` : null
+})
+
+function isGiftInlineCaption(msg) {
+  const turn = giftFailure.value?.turn || giftRetrying.value
+  return !!turn && !turn.line && msg.id === turn.notice.id
+}
+
+function removeChatMessage(msg) {
+  const idx = msg ? chat.messages.findIndex(m => m.id === msg.id) : -1
+  if (idx >= 0) chat.messages.splice(idx, 1)
+}
+
+const giftFailureCopy = computed(() => giftFailure.value?.kind === 'reply'
+  ? { label: '送礼出错', action: '重试', hint: '服务器处理送礼时出错。' }
+  : { label: '发送失败', action: '重发', hint: '未能确认送礼结果。' })
+
+async function onGiftSend({ giftType, giftLine }) {
+  if (!chat.activeCharId || giftSending.value) return
+  // 重新从送礼弹窗送出，等于放弃之前失败的那一份
+  const stale = giftFailure.value?.turn
+  if (stale) {
+    giftFailure.value = null
+    removeChatMessage(stale.notice)
+    removeChatMessage(stale.line)
+  }
+  const now = Date.now()
+  const createdAt = new Date().toISOString()
+  const turn = {
+    charId: chat.activeCharId,
+    giftType,
+    giftLine,
+    clientGiftId: `gift-${now}-${Math.random().toString(36).slice(2, 10)}`,
+    notice: { id: `gift_notice_${now}`, role: 'gift', type: 'gift_notice', giftType, content: '', created_at: createdAt, localGift: true },
+    line: giftLine ? { id: `gift_line_${now}`, role: 'user', content: giftLine, created_at: createdAt, localGift: true } : null,
+  }
+  chat.messages.push(turn.notice)
+  if (turn.line) chat.messages.push(turn.line)
+  await deliverGift(turn)
+}
+
+function retryGift() {
+  const turn = giftFailure.value?.turn
+  if (!turn || giftSending.value) return
+  giftFailure.value = null
+  giftRetrying.value = turn
+  // 重发的这一轮挪到最底下，排在失败之后发的消息后面
+  const createdAt = new Date().toISOString()
+  for (const msg of [turn.notice, turn.line]) {
+    if (!msg) continue
+    removeChatMessage(msg)
+    msg.created_at = createdAt
+    chat.messages.push(msg)
+  }
+  deliverGift(turn).finally(() => { if (giftRetrying.value === turn) giftRetrying.value = null })
+}
+
+async function deliverGift(turn) {
+  giftSending.value = true
+  const typing = { id: `${turn.clientGiftId}-typing`, role: 'assistant', content: '', giftPending: true, created_at: new Date().toISOString(), localGift: true }
+  chat.messages.push(typing)
+  nextTick(() => scrollToBottom(true))
+  try {
+    const result = await api.sendGift(turn.charId, turn.giftType, turn.giftLine, turn.clientGiftId)
+    if (chat.activeCharId !== turn.charId) return
+    removeChatMessage(typing)
+    chat.reconcileGiftMessages(turn, result)
+    onGiftSent(result)
+  } catch (err) {
+    if (chat.activeCharId !== turn.charId) return
+    removeChatMessage(typing)
+    // 4xx 是服务端拒收（冷却、戒指条件不满足），重发也没用：撤掉这一轮，只提示原因
+    if (err.status >= 400 && err.status < 500) {
+      removeChatMessage(turn.notice)
+      removeChatMessage(turn.line)
+      toastFn(err.message || '送礼失败', 'error')
+    } else {
+      giftFailure.value = { turn, kind: err.status ? 'reply' : 'send' }
+    }
+  } finally {
+    giftSending.value = false
+  }
+}
+
+function onGiftSent(result) {
   // 刷新顶部好感度显示
   chat.realtimeAffinity = {
     affinity: result.affinity,
@@ -810,31 +936,26 @@ function onGiftSent(result) {
     if (char) char.is_oath = 1
   }
 
-  // 1. 自定义送出台词（选填）
-  if (result.giftLine) {
+  // 2. 角色文字气泡
+  if (!chat.messages.some(m => m.id === result.msgId)) {
     chat.messages.push({
-      id: result.userMsgId || Date.now(),
-      role: 'user',
-      content: result.giftLine,
+      id: result.msgId,
+      role: 'assistant',
+      content: result.reaction,
       created_at: new Date().toISOString(),
     })
   }
 
-  // 2. 角色文字气泡
-  chat.messages.push({
-    id: result.msgId,
-    role: 'assistant',
-    content: result.reaction,
-    created_at: new Date().toISOString(),
-  })
-
   // 3. 生图气泡（pending → 遮罩 + 进度条，和普通生图完全一致）
   const genId = `gift_${result.msgId}`
+  if (chat.messages.some(m => m.genId === genId || m.sourceMsgId === result.msgId)) return
   const genMsg = {
-    id: Date.now(),
+    id: genId,
     role: 'assistant',
     type: 'image_gen',
     genId,
+    sourceMsgId: result.msgId,
+    localGift: true,
     genStatus: 'pending',
     genStartTime: Date.now(),
     created_at: new Date().toISOString(),
@@ -1727,6 +1848,7 @@ let pendingCharSwitch = false
 // 切角色：停 Observer + 隐藏容器，等消息加载完成后滚底
 watch(() => chat.activeCharId, (id, oldId) => {
   stopSpeech()
+  giftFailure.value = null
   if (id) loadSpeech(id).catch(() => {})
   if (id && id !== oldId) {
     cancelImageScroll()
@@ -2228,6 +2350,28 @@ function renderContent(text) {
 .gift-btn:hover { transform: scale(1.08); box-shadow: 0 4px 16px rgba(249, 194, 112, 0.35); }
 .gift-btn:hover .gift-btn-icon { transform: rotate(12deg) scale(1.1); }
 .gift-btn:active { transform: scale(0.94); }
+.gift-btn.is-disabled { opacity: 0.5; cursor: default; transform: none; box-shadow: none; }
+.gift-btn.is-disabled .gift-btn-icon { transform: none; }
+
+.gift-notice-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 12px; }
+.gift-notice {
+  display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 5px; padding: 3px 10px; border-radius: 10px;
+  line-height: 1.6; color: var(--text-primary); background: var(--glass-bg);
+  user-select: none;
+  transition: filter 0.3s ease, opacity 0.3s ease;
+}
+.gift-notice-name { color: color-mix(in srgb, var(--accent) 70%, var(--text-primary)); font-weight: 600; }
+.gift-notice-name.is-ring { color: color-mix(in srgb, var(--fun-gold) 55%, var(--text-primary)); }
+.message.user .msg-bubble { transition: filter 0.3s ease, opacity 0.3s ease; }
+.gift-notice-row.msg-unsent .gift-notice, .message.msg-unsent .msg-bubble { filter: grayscale(1); opacity: 0.75; }
+.gift-caption { display: flex; justify-content: flex-end; padding-right: 50px; font-size: 12px; line-height: 26px; }
+.gift-caption-muted { color: var(--text-secondary); }
+.gift-retry { text-decoration: underline; text-underline-offset: 3px; }
+.gift-caption-enter-active, .gift-caption-leave-active { transition: opacity 0.3s ease; }
+.gift-caption-enter-from, .gift-caption-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .gift-notice, .message.user .msg-bubble, .gift-caption-enter-active, .gift-caption-leave-active { transition: none; }
+}
 
 /* ── 叫醒按钮（覆盖送礼按钮样式） ── */
 .wake-btn {

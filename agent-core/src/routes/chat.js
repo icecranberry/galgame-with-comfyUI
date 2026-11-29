@@ -304,7 +304,7 @@ router.get('/characters/:id/messages', (req, res) => {
 
   const characterName = db.prepare('SELECT display_name FROM characters WHERE id=?').get(req.params.id)?.display_name;
   const rows = db.prepare(`
-    SELECT m.id, m.conversation_id, m.raw_id, m.role, m.content, m.speaker, m.images, m.created_at, m.event_id, r.client_msg_id
+    SELECT m.id, m.conversation_id, m.raw_id, m.role, m.content, m.speaker, m.images, m.created_at, m.event_id, m.gift_type, r.client_msg_id
     FROM messages m
     LEFT JOIN raw_messages r ON r.id = m.raw_id
     WHERE m.conversation_id = ?

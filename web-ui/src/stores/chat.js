@@ -29,7 +29,7 @@ export const useChatStore = defineStore('chat', () => {
   let refreshCharactersOnReconnect = false
   let viewedChatId = null
   let viewingOwner = null
-  let imageRevision = 0
+  let historyRevision = 0
   // 仅控制上屏顺序；后台生图与事件接收始终立即进行，按轮次隔离等待中的图片。
   const imageTurns = new Map()
 
@@ -147,7 +147,7 @@ export const useChatStore = defineStore('chat', () => {
 
   function applyImageEvent(d) {
     if (Number(d.characterId) !== Number(activeCharId.value)) return
-    imageRevision++
+    historyRevision++
     let gm = findGenMsg(d.taskId, d.messageId)
     if (!gm) {
       gm = { id: uid(), role: 'assistant', type: 'image_gen', genId: d.taskId, independentTask: true,
@@ -239,12 +239,12 @@ export const useChatStore = defineStore('chat', () => {
     if (activeCharId.value !== charId) return false
     if (activeStream?.charId === charId) return true
     const request = ++historySeq
-    const revision = imageRevision
+    const revision = historyRevision
     const previousGuesses = guesses.value
     try {
       const d = await api.getMessages(charId);
       if (request !== historySeq || activeCharId.value !== charId) return false;
-      if (revision !== imageRevision) return loadMessages(charId)
+      if (revision !== historyRevision) return loadMessages(charId)
       if (!Array.isArray(d.messages)) return false;
       const resume = d.activeChat;
       const raw = resume?.transcriptMessageId ? d.messages.filter(m => m.id !== resume.transcriptMessageId) : d.messages;
@@ -258,6 +258,13 @@ export const useChatStore = defineStore('chat', () => {
         if (!user) result.push({ id: uid(), role: 'user', type: 'text', content: recovery.content, clientMsgId: recovery.clientMsgId })
         else user.clientMsgId = recovery.clientMsgId
         result.push(...recoveredMessages(recovery))
+      }
+      // 断线续接等历史刷新可与送礼同时进行，保留尚未被服务端记录替代的气泡。
+      for (const local of messages.value) {
+        if (!local.localGift) continue
+        if (local.sourceMsgId && result.some(m => m.sourceMsgId === local.sourceMsgId)) continue
+        const position = result.findLastIndex(m => Date.parse(m.created_at) <= Date.parse(local.created_at))
+        result.splice(position + 1, 0, local)
       }
       messages.value = result;
       if (guesses.value === previousGuesses) setGuesses(d.guesses)
@@ -279,6 +286,18 @@ export const useChatStore = defineStore('chat', () => {
     } catch { return false }
   }
 
+  function reconcileGiftMessages(turn, result) {
+    historyRevision++
+    for (const [local, id] of [[turn.notice, result.giftMsgId], [turn.line, result.userMsgId]]) {
+      if (!local) continue
+      const index = messages.value.findIndex(m => m.id === local.id)
+      const alreadySaved = id != null && messages.value.some(m => m.id === id)
+      const saved = { ...local, id: id ?? local.id, localGift: false }
+      if (index >= 0) messages.value.splice(index, 1, ...(alreadySaved ? [] : [saved]))
+      else if (!alreadySaved) messages.value.push(saved)
+    }
+  }
+
   // 将服务端原始消息转为前端统一格式
   function rawToMessages(raw) {
     const result = [];
@@ -291,6 +310,11 @@ export const useChatStore = defineStore('chat', () => {
       const emojiImages = imageUrls.filter(isEmojiImageUrl);
       const genImages = imageUrls.filter(u => !isEmojiImageUrl(u));
       if (!content && emojiImages.length === 0 && genImages.length === 0) continue;
+
+      if (msg.raw_id === null && msg.gift_type) {
+        result.push({ ...msg, role: 'gift', type: 'gift_notice', giftType: msg.gift_type });
+        continue;
+      }
 
       if (msg.raw_id === null && msg.event_id != null) {
         let eventData = null;
@@ -1190,5 +1214,5 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
-    loadCharacters, loadMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
+    loadCharacters, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })
