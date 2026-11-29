@@ -37,13 +37,12 @@
     @update:model-value="open => { if (!open) closePrompt() }"
     @after-leave="promptUrl = ''"
   >
-    <div class="lightbox-prompt-editor" :aria-busy="promptLoading" @keydown.left.stop @keydown.right.stop>
-      <p v-if="promptLoading" role="status">正在读取这张图的提示词…</p>
+    <div class="lightbox-prompt-editor" @keydown.left.stop @keydown.right.stop>
       <template v-if="promptDetails">
         <label>
           画面提示词
           <LinsheInput v-model="promptDraft" type="textarea" :rows="7"
-            :readonly="!promptDetails.canEdit" :disabled="regenerating" />
+            :readonly="!canEditPrompt" :disabled="regenerating" />
         </label>
         <details v-if="promptDetails.fullPrompt">
           <summary>生成时的完整正向提示词</summary>
@@ -52,9 +51,9 @@
         <label v-if="promptDetails.negativePrompt !== null">
           负面提示词
           <LinsheInput v-model="negativeDraft" type="textarea" :rows="3"
-            :readonly="!promptDetails.canEditNegative" :disabled="regenerating" />
+            :readonly="!canEditNegativePrompt" :disabled="regenerating" />
         </label>
-        <p v-if="!promptDetails.canEdit">这张图仅支持查看已保存的提示词。</p>
+        <p v-if="!canEditPrompt">这张图仅支持查看提示词。</p>
         <p v-else-if="promptDetails.fromRecord">提示词来自保存的生成记录，重新生成时会恢复可用参数。</p>
         <p v-else-if="!previewPrompt">生成后可先预览新图，确认后才替换原图。</p>
       </template>
@@ -62,7 +61,7 @@
     </div>
     <template #footer>
       <LinsheButton :disabled="regenerating" @click="closePrompt">关闭</LinsheButton>
-      <LinsheButton v-if="promptDetails?.canEdit" variant="primary" :loading="regenerating"
+      <LinsheButton v-if="canEditPrompt" variant="primary" :loading="regenerating"
         :disabled="!canSubmitPrompt" @click="regenerateWithPrompt">按修改重新生成</LinsheButton>
     </template>
   </LinsheModal>
@@ -137,12 +136,7 @@ const promptUrl = ref('')
 const promptDetails = ref(null)
 const promptDraft = ref('')
 const negativeDraft = ref('')
-const promptLoading = ref(false)
 const promptError = ref('')
-let promptRequest
-const canSubmitPrompt = computed(() => promptDetails.value?.canEdit && !regenerating.value
-  && !!promptDraft.value.trim() && (promptDraft.value !== promptDetails.value.prompt
-    || (promptDetails.value.canEditNegative && negativeDraft.value !== promptDetails.value.negativePrompt)))
 // vel 内部翻页后 props.index 不会回传，用影子索引记录当前展示的图（下载/删除等操作以此为准）
 const activeIndex = ref(props.index)
 watch(() => props.index, (v) => { activeIndex.value = v })
@@ -156,8 +150,26 @@ function savedPromptImageUrl(url) {
   } catch { /* 暂存或外部图片没有可查询的本地文件。 */ }
   return ''
 }
-const promptImageUrl = computed(() => savedPromptImageUrl(getCurrentUrl()))
-const showPromptAction = computed(() => Boolean(promptImageUrl.value || props.previewPrompt))
+const currentImageUrl = computed(() => props.visible ? getCurrentUrl() : '')
+const promptImageUrl = computed(() => {
+  overwriteBustTick.value
+  return bustUrlIfOverwritten(savedPromptImageUrl(currentImageUrl.value))
+})
+const savedPromptDetails = ref(null)
+const availablePrompt = computed(() => {
+  if (promptImageUrl.value) return savedPromptDetails.value
+  if (currentImageUrl.value && props.previewPrompt.trim()) {
+    return { prompt: props.previewPrompt, canEdit: Boolean(props.regeneratePreview), negativePrompt: null }
+  }
+  return null
+})
+const showPromptAction = computed(() => Boolean(availablePrompt.value))
+const canEditPrompt = computed(() => Boolean(promptDetails.value?.canEdit && props.promptEditable
+  && (savedPromptImageUrl(promptUrl.value) ? props.showRegenerate : props.regeneratePreview)))
+const canEditNegativePrompt = computed(() => canEditPrompt.value && Boolean(promptDetails.value?.canEditNegative))
+const canSubmitPrompt = computed(() => canEditPrompt.value && !regenerating.value && !props.regenerateBusy
+  && !!promptDraft.value.trim() && (promptDraft.value !== promptDetails.value.prompt
+    || (canEditNegativePrompt.value && negativeDraft.value !== promptDetails.value.negativePrompt)))
 
 // 响应式布局：手机端 = 底部居中一行圆形按钮；电脑端 = 遮罩右侧竖排操作栏
 const isMobile = ref(false)
@@ -280,11 +292,11 @@ watch(() => props.visible, async (v) => {
   }
 })
 
-watch([() => settingsStore.imageProvider, showPromptAction, lightboxKey], async () => {
+watch([() => settingsStore.imageProvider, () => props.showRegenerate, showPromptAction, lightboxKey], async () => {
   removeActionBar()
   if (!props.visible) return
   await nextTick()
-  setTimeout(injectActionBar, 80)
+  injectActionBar()
 })
 
 watch([regenerating, upscaling, deleting, downloading], syncActionBar)
@@ -292,7 +304,6 @@ watch(() => props.regenerateBusy, syncActionBar)
 
 onUnmounted(() => {
   removeActionBar()
-  promptRequest?.abort()
   _mql?.removeEventListener('change', _onMqlChange)
   window.removeEventListener('image-overwritten', _onImageOverwritten)
 })
@@ -327,41 +338,35 @@ function getCurrentUrl() {
   return ''
 }
 
-watch(() => props.visible ? getCurrentUrl() : '', (url) => {
-  if (promptOpen.value && url !== promptUrl.value) closePrompt()
-})
-
-async function openPrompt() {
-  const url = getCurrentUrl()
-  if (!url || !showPromptAction.value || promptOpen.value || regenerating.value) return
+watch([currentImageUrl, promptImageUrl], async ([, url], _previous, onCleanup) => {
+  if (promptOpen.value) closePrompt()
+  savedPromptDetails.value = null
+  if (!url) return
   const request = new AbortController()
-  promptRequest = request
+  onCleanup(() => request.abort())
+  try {
+    const data = await getImagePrompt(url, request.signal)
+    if (!request.signal.aborted && data.prompt?.trim()) savedPromptDetails.value = data
+  } catch {
+    // 没有可读取的提示词时，保持灯箱的其他操作可用。
+  }
+}, { immediate: true })
+
+function openPrompt() {
+  const data = availablePrompt.value
+  if (!data || promptOpen.value || regenerating.value) return
   const modal = lightboxHost.value?.querySelector('.vel-modal')
   const layer = modal && Number.parseInt(getComputedStyle(modal).zIndex, 10)
   promptLayer.value = Math.max(10000, (layer || 0) + 1)
-  promptUrl.value = url
-  promptOpen.value = true
-  promptDetails.value = null
+  promptUrl.value = currentImageUrl.value
+  promptDetails.value = data
+  promptDraft.value = data.prompt
+  negativeDraft.value = data.negativePrompt ?? ''
   promptError.value = ''
-  promptLoading.value = true
-  try {
-    const data = promptImageUrl.value ? await getImagePrompt(promptImageUrl.value, request.signal) : {
-      prompt: props.previewPrompt, canEdit: Boolean(props.regeneratePreview), negativePrompt: null,
-    }
-    if (request.signal.aborted) return
-    promptDetails.value = { ...data, canEdit: data.canEdit && props.promptEditable,
-      canEditNegative: data.canEditNegative && props.promptEditable }
-    promptDraft.value = data.prompt
-    negativeDraft.value = data.negativePrompt ?? ''
-  } catch (err) {
-    if (!request.signal.aborted) promptError.value = err.message || '读取提示词失败'
-  } finally {
-    if (!request.signal.aborted) promptLoading.value = false
-  }
+  promptOpen.value = true
 }
 
 function closePrompt() {
-  promptRequest?.abort()
   promptOpen.value = false
 }
 
@@ -371,7 +376,7 @@ async function regenerateWithPrompt() {
   const details = promptDetails.value
   const edits = {}
   if (promptDraft.value !== details.prompt) edits.prompt = promptDraft.value
-  if (details.canEditNegative && negativeDraft.value !== details.negativePrompt) edits.negativePrompt = negativeDraft.value
+  if (canEditNegativePrompt.value && negativeDraft.value !== details.negativePrompt) edits.negativePrompt = negativeDraft.value
   regenerating.value = true
   promptError.value = ''
   try {

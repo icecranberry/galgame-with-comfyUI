@@ -6,7 +6,7 @@ import { apiToGui } from '../services/comfyClient.js';
 import { startEditTask } from '../services/imageEditTasks.js';
 import { getImageDir } from '../services/imagePaths.js';
 import { prepareImagePrompt } from '../services/imagePromptPreparer.js';
-import { refineImage } from '../services/imageRefine.js';
+import { getHiresImagePrompts, refineImage } from '../services/imageRefine.js';
 import { generateImageRaw, NODE_TITLES } from '../services/imageSkill.js';
 import { encodeImageWithWorkflow, readImageWorkflow } from '../services/imageWorkflowMetadata.js';
 import { initGames } from './gameRoutes.js';
@@ -99,9 +99,9 @@ export function startTrpgPictureEdit(action, url, { target, sourceWorkflow, rest
         if (!generated.success || !generated.images?.length) throw new Error(generated.error || '图片生成失败');
         result = generated.images[0];
       } else {
-        const graph = workflow?.workflow || apiToGui(workflow?.prompt);
+        const graph = workflow?.prompt ? apiToGui(workflow.prompt) : workflow?.workflow;
         const sourceText = title => graph?.nodes?.find(node => node.title === title)?.widgets_values?.[0];
-        let promptText = sourceText(NODE_TITLES.prompt);
+        let promptText = getHiresImagePrompts(workflow).positive || sourceText(NODE_TITLES.prompt);
         let loras = workflow?.generation?.characters;
         let artist = sourceText(NODE_TITLES.artist);
         if (!promptText) {

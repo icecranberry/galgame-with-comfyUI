@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import { getDb } from '../db/index.js';
 import { generateImage, generateImageRaw, getLastWorkflowMode } from '../services/imageSkill.js';
 import { characterLoraActor } from '../services/characterLoraPrompt.js';
-import { refineImage } from '../services/imageRefine.js';
+import { getHiresImagePrompts, refineImage } from '../services/imageRefine.js';
 import { readImageWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields } from '../services/imageWorkflowMetadata.js';
 import { guiToApi } from '../services/comfyClient.js';
 import sharp from 'sharp';
@@ -462,24 +462,27 @@ router.post('/test-hires', async (req, res) => {
         return res.status(400).json({ success: false, error: `invalid image url format: ${source.url}` });
       }
       const { category, filename } = target;
-      const filePath = path.join(getImageDir(category), filename);
-      if (!fs.existsSync(filePath)) {
+      const requestedPath = path.join(getImageDir(category), filename);
+      const filePath = fs.existsSync(requestedPath) ? requestedPath : avifTwinPath(requestedPath);
+      if (!filePath || !fs.existsSync(filePath)) {
         return res.status(404).json({ success: false, error: 'file not found' });
       }
-      const params = lookupImageGenerationParams(filename);
-      const promptText = params.promptText || source.promptFallback;
+      const params = lookupImageGenerationParams(filename, category);
+      buffer = fs.readFileSync(filePath);
+      const sourceWorkflow = await readImageWorkflow(buffer);
+      const promptText = getHiresImagePrompts(sourceWorkflow).positive || params.promptText || source.promptFallback;
       if (!promptText || promptText.trim().length === 0) {
         return res.status(404).json({ success: false, error: '未找到该图片的生成参数，无法测试细化' });
       }
       original = cleanUrl;
-      buffer = fs.readFileSync(filePath);
       refineOpts.promptText = promptText;
+      refineOpts.sourceWorkflow = sourceWorkflow;
       refineOpts.artist = resolveArtist(category, params);
       refineOpts.loras = params.charLoras || [];
       refineOpts.customWorkflow = params.charCustomWorkflow;
       refineOpts.sourceMode = params.taskWorkflowTemplate || source.workflowTemplateFallback;
       refineOpts.scene = CATEGORY_SCENE[category] || 'chat';
-      refineOpts.ext = path.extname(filename) || '.png';
+      refineOpts.ext = path.extname(filePath) || '.png';
     }
 
     const result = await refineImage({ ...refineOpts, buffer, output: 'buffer' });
@@ -622,6 +625,9 @@ function lookupImageGenerationParams(filename, category) {
     }
   }
 
+  if (!params.promptText?.trim() && /\.avif$/i.test(filename)) {
+    return lookupImageGenerationParams(filename.replace(/\.avif$/i, '.png'), category);
+  }
   return params;
 }
 
@@ -691,13 +697,11 @@ async function readSavedImagePrompt(url) {
   const snapshot = await readImageWorkflow(filePath);
   const graph = snapshot && (snapshot.prompt || guiToApi(snapshot.workflow));
   const fields = getWorkflowPromptFields(graph);
-  const params = fields.positive ? null : lookupImageGenerationParams(target.filename, target.category);
-  if (params && !params.promptText && /\.avif$/i.test(target.filename)) {
-    Object.assign(params, lookupImageGenerationParams(target.filename.replace(/\.avif$/i, '.png'), target.category));
-  }
-  const prompt = fields.positive?.field?.text ?? fields.positive?.text ?? params?.promptText;
-  if (typeof prompt !== 'string') throw taskHttpError('这张图片没有保存可读取的提示词', 404);
-  const canEdit = Boolean(fields.positive?.field) || (!snapshot && !gameTarget && config.comfyui.imageProvider === 'comfyui'
+  const workflowPrompt = fields.positive?.field?.text ?? fields.positive?.text;
+  const params = workflowPrompt?.trim() ? null : lookupImageGenerationParams(target.filename, target.category);
+  const prompt = params ? params.promptText : workflowPrompt;
+  if (typeof prompt !== 'string' || !prompt.trim()) throw taskHttpError('这张图片没有保存可读取的提示词', 404);
+  const canEdit = Boolean(!params && fields.positive?.field) || (!snapshot && !gameTarget && config.comfyui.imageProvider === 'comfyui'
     && params.taskWorkflowTemplate !== 'novelai');
   return {
     filePath, stat, snapshot, graph, fields, params, gameTarget, cleanUrl: decodedUrl,
@@ -714,7 +718,11 @@ router.get('/prompt', async (req, res) => {
   try {
     const { details } = await readSavedImagePrompt(req.query.url);
     res.set('Cache-Control', 'no-store').json(details);
-  } catch (err) { sendTaskError(res, err); }
+  } catch (err) {
+    // 灯箱先查询可用性，缺少提示词是常见结果。
+    if (err.status === 404) return res.set('Cache-Control', 'no-store').status(404).json({ error: err.message });
+    sendTaskError(res, err);
+  }
 });
 
 async function startImageEditTask(action, url, edits) {
@@ -747,15 +755,19 @@ async function startImageEditTask(action, url, edits) {
 
   let filePath = edited?.filePath || path.join(getImageDir(category), filename);
   // 与静态图片服务保持一致：压缩后旧 PNG URL 仍指向同名 AVIF。
-  if ((action === 'regenerate' || category === 'photo_studio') && !fs.existsSync(filePath) && /\.png$/i.test(filePath)) {
-    const compressed = filePath.replace(/\.png$/i, '.avif');
-    if (fs.existsSync(compressed)) filePath = compressed;
+  if (!fs.existsSync(filePath)) {
+    const compressed = avifTwinPath(filePath);
+    if (compressed && fs.existsSync(compressed)) filePath = compressed;
   }
-  const sourceWorkflow = edited ? editedWorkflow : action === 'regenerate' && fs.existsSync(filePath)
-    ? await readImageWorkflow(filePath) : null;
-  const params = sourceWorkflow ? {} : edited?.params || lookupImageGenerationParams(filename, category);
-  const promptText = edits?.prompt ?? params.promptText;
-  if (!sourceWorkflow && (!promptText || promptText.trim().length === 0)) {
+  const upscale = action === 'upscale';
+  const original = edited?.stat ?? (upscale ? fs.statSync(filePath, { throwIfNoEntry: false }) : null);
+  if (upscale && !original?.isFile()) throw taskHttpError('file not found', 404);
+  const sourceWorkflow = edited ? editedWorkflow : fs.existsSync(filePath) ? await readImageWorkflow(filePath) : null;
+  const replayWorkflow = !upscale && sourceWorkflow;
+  const params = replayWorkflow ? {} : edited?.params || lookupImageGenerationParams(filename, category);
+  const imagePrompt = upscale ? getHiresImagePrompts(sourceWorkflow).positive : null;
+  const promptText = edits?.prompt ?? imagePrompt ?? params.promptText;
+  if (!replayWorkflow && !promptText?.trim()) {
     throw taskHttpError('prompt not found for this image', 404);
   }
 
@@ -825,22 +837,19 @@ async function startImageEditTask(action, url, edits) {
       loras: params.charLoras || [],
       customWorkflow: params.charCustomWorkflow,
       sourceMode: params.taskWorkflowTemplate,
+      sourceWorkflow,
       scene: category === 'photo_studio' ? undefined : CATEGORY_SCENE[category] || 'chat',
       ...(category === 'photo_studio' ? { workflowScene: 'standalone' } : {}),
       onProgress,
     });
-    if (category === 'photo_studio' && /\.avif$/i.test(outPath)) {
-      const buffer = fs.readFileSync(outPath);
-      fs.writeFileSync(outPath, await encodeImageWithWorkflow(sharp(buffer).avif({ quality: 50, effort: 4 }), buffer, 'avif'));
-    }
     return { filename: path.basename(outPath) };
   };
 
-  if (!edited) return startEditTask({ action, url: cleanUrl, targetPath: filePath, run });
+  if (!original) return startEditTask({ action, url: cleanUrl, targetPath: filePath, run });
   const validateTarget = () => {
     const current = fs.statSync(filePath, { throwIfNoEntry: false });
-    if (!current || current.ino !== edited.stat.ino || current.size !== edited.stat.size || current.mtimeMs !== edited.stat.mtimeMs) {
-      throw taskHttpError('原图已变化，请重新打开图片再编辑', 409);
+    if (!current || current.ino !== original.ino || current.size !== original.size || current.mtimeMs !== original.mtimeMs) {
+      throw taskHttpError('原图已变化，请重新打开图片再试', 409);
     }
   };
   return startEditTask({ action, url: cleanUrl, targetPath: filePath, run, validateTarget, restart });
