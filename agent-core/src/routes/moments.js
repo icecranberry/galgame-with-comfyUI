@@ -913,9 +913,11 @@ ${oathImageNote}`;
   const styleTail = hasLanguageStyle
     ? '\n最后：本轮正文按 <additional_writing_style> 的规则写作。'
     : '';
+  const timeTag = getTimeTag(now, false);
   const userMsg = isDreamMode
-    ? `写一条「做梦/幻想」朋友圈，用你自己的口吻分享这场梦，配图呈现梦里最想让熟人亲眼看见的一幕。按约定的 JSON 格式返回。${styleTail}`
-    : `${getTimeTag(now, false)}${scheduleContext}${styleDirective}${focusDirective}${companionContext}${topicContext}
+    ? `【发帖时间】${timeTag}
+写一条「做梦/幻想」朋友圈，用你自己的口吻分享这场梦，配图呈现梦里最想让熟人亲眼看见的一幕。按约定的 JSON 格式返回。${styleTail}`
+    : `${timeTag}${scheduleContext}${styleDirective}${focusDirective}${companionContext}${topicContext}
 你打开自己的朋友圈，准备把此刻想分享的东西发给熟人。哪些想说、哪些留给自己，由你决定。写下你准备发出的原话——只写你真正会发出去的那句话，不要写成说明、总结、第三人称介绍或对指令的复述；配上你想分享的画面。
 按约定的 JSON 格式返回。${styleTail}`;
 

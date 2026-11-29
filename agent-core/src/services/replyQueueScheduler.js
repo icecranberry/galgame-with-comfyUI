@@ -426,7 +426,7 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
 
   const sentAt = new Date(`${latestMessage.created_at}Z`);
   const task = [
-    appointmentTurn.allowed ? `【收到消息时】${getTimeTag(now, false)}` : '',
+    `【当前回复时间】${getTimeTag(now, false)}`,
     appointmentTurn.allowed && Number.isFinite(sentAt.getTime())
       ? `【最新一条消息发出时】${getTimeTag(sentAt, false)}。换算该条消息里的相对预约时间时以它的发出时间为准。` : '',
     appointmentTurn.context,

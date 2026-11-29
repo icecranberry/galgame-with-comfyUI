@@ -34,7 +34,7 @@ import { buildCharacterPersona } from './characterPersona.js';
 import { buildGroupUserMomentContext, buildMomentCommentLines } from './privateMomentContext.js';
 import { RAG_TIMEOUT_FAST_MS } from './imagePromptKnowledge.js';
 import { saveBase64Image, deleteImageFileByUrl } from './imagePaths.js';
-import { maybeSummarize, getRecentSummaries } from './summarizer.js';
+import { maybeSummarize } from './summarizer.js';
 import { curateChatMemories } from './memoryExtractor.js';
 import { GROUP_LOG_LABEL } from './chatLogPrompt.js';
 import { getCheckpoint, rollbackMemoriesFromRawId } from './memory/memoryRepository.js';
@@ -169,6 +169,7 @@ export function buildProtocolBlock() {
 - 历史聊天不会提供旧图片的画面描述或占位符；禁止输出空的 {...}
 
 按时间顺序阅读 <group_transcript>，承接已发生的行动和结果，不写反顺序或重复已完成的行动。
+「本轮发言时间」标记的是历史轮次的时间，当前时间以 <time_context> 为准。不要输出时间标记。
 本轮指令要求全员发言或标记为「游戏轮次」时，每位群成员至少发言一次，不得只让少数人代答；聊天记录中已经开始的轮流游戏，继续按已知顺序推进。
 
 像真人一样聊天：
@@ -365,6 +366,51 @@ export function buildRecentGroupLogBlock(db, characterId, chatUserName) {
   return `<group_chat_log>\n${sections.join('\n\n')}\n（以上是群聊内容，仅供你了解群里的近况，不是${chatUserName || '用户'}发给你的私聊消息。）\n</group_chat_log>`;
 }
 
+const roundTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+  month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+const summaryTimeFormat = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function formatGroupSummaryCoverage(db, conversationId, endId) {
+  // 每个 checkpoint 只记录自己的批次，累计范围只使用各批次实际覆盖的发言。
+  const { startAt, endAt } = db.prepare(`
+    WITH batches AS NOT MATERIALIZED (
+      SELECT id, start_msg_id, end_msg_id FROM rolling_summaries
+      WHERE conversation_id = @conversationId AND checkpoint_version = 1
+        AND end_msg_id BETWEEN 1 AND @endId
+    ), first_batch AS (
+      SELECT start_msg_id, end_msg_id FROM batches ORDER BY end_msg_id, id LIMIT 1
+    ), covered_speech AS NOT MATERIALIZED (
+      SELECT m.raw_id, m.id, unixepoch(m.created_at) AS spoken_at
+      FROM messages m INDEXED BY idx_messages_raw
+      WHERE m.conversation_id = @conversationId
+        AND m.raw_id BETWEEN (SELECT min(start_msg_id, end_msg_id) FROM first_batch) AND @endId
+        AND m.role IN ('user','assistant') AND trim(m.content) <> ''
+        AND unixepoch(m.created_at) IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM batches b WHERE b.end_msg_id >= m.raw_id
+            AND m.raw_id >= CASE WHEN b.start_msg_id BETWEEN 1 AND b.end_msg_id
+              THEN b.start_msg_id ELSE b.end_msg_id END
+        )
+    )
+    SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM first_batch b JOIN raw_messages r ON r.id = b.start_msg_id
+      WHERE r.conversation_id = @conversationId AND r.id <= b.end_msg_id
+    ) THEN (SELECT spoken_at FROM covered_speech ORDER BY raw_id, id LIMIT 1) END AS startAt,
+    CASE WHEN EXISTS (
+      SELECT 1 FROM raw_messages r WHERE r.id = @endId AND r.conversation_id = @conversationId
+    ) THEN (SELECT spoken_at FROM covered_speech ORDER BY raw_id DESC, id DESC LIMIT 1) END AS endAt
+  `).get({ conversationId, endId });
+
+  if (endAt == null) return '';
+  const end = summaryTimeFormat.format(endAt * 1000);
+  if (startAt == null) return `[摘要覆盖至：${end}]`;
+  return `[摘要覆盖范围：${summaryTimeFormat.format(startAt * 1000)} 至 ${end}]`;
+}
+
 function buildTranscript(db, conversationId) {
   const checkpoint = db.prepare(`
     SELECT id, end_msg_id, summary FROM rolling_summaries
@@ -407,28 +453,50 @@ function buildTranscript(db, conversationId) {
     }
   }
 
+  // assistant raw 在生成前创建，轮尾时间取最后一条有正文的已落库发言。
   const raws = db.prepare(`
-    SELECT role, content, strftime('[%m月%d日-%H:%M]', created_at, 'localtime') AS timeTag
-    FROM raw_messages
-    WHERE conversation_id = ? AND id > ? AND role IN ('user','assistant')
-    ORDER BY id ASC
+    SELECT r.role, r.content, unixepoch(CASE r.role
+      WHEN 'user' THEN r.created_at
+      WHEN 'assistant' THEN (
+        SELECT m.created_at FROM messages m
+        WHERE m.raw_id = r.id AND m.role = 'assistant' AND trim(m.content) <> ''
+        ORDER BY m.id DESC LIMIT 1
+      )
+    END) AS spokenAt
+    FROM raw_messages r
+    WHERE r.conversation_id = ? AND r.id > ? AND r.role IN ('user','assistant')
+    ORDER BY r.id ASC
   `).all(conversationId, afterId);
 
-  const segments = raws.map(r => {
-    const text = r.role === 'user'
-      ? formatGroupUserMessage(r.content)
-      : stripImagePromptLines(r.content.trim());
-    return text && r.timeTag ? `${r.timeTag}\n${text}` : text;
-  }).filter(Boolean);
-  return { transcript: segments.join('\n'), rawCount: raws.length, segments };
+  const segments = [];
+  let lastUserSpokenAt = null;
+  for (const raw of raws) {
+    if (raw.role === 'user') {
+      segments.push(formatGroupUserMessage(raw.content));
+      lastUserSpokenAt = raw.spokenAt;
+      continue;
+    }
+    const script = raw.content.trim();
+    if (!script) continue;
+    const text = stripImagePromptLines(script).trim();
+    if (text) segments.push(text);
+    // 纯发图轮仍可结束此前的用户发言，但图片占位与生成完成时间都不算发言时间。
+    const spokenAt = raw.spokenAt ?? lastUserSpokenAt;
+    if (spokenAt != null && (text || lastUserSpokenAt != null)) {
+      segments[segments.length - 1] += `\n[本轮发言时间：${roundTimeFormat.format(spokenAt * 1000)}]`;
+    }
+    lastUserSpokenAt = null;
+  }
+  return { transcript: segments.join('\n'), segments, checkpoint };
 }
 
 /**
  * 组装一轮群聊生成的完整 messages
  * @param {object} group - getGroupWithMembers 结果
  * @param {string[]} directiveBlocks - 本轮动态指令块
+ * @param {ReturnType<typeof buildTranscript>} [groupTranscript] - 本轮已组装的历史，供世界书与消息共用
  */
-export function buildGroupContext(group, directiveBlocks = []) {
+export function buildGroupContext(group, directiveBlocks = [], groupTranscript) {
   const db = getDb();
   const conversationId = groupConvId(group.id);
 
@@ -444,18 +512,21 @@ export function buildGroupContext(group, directiveBlocks = []) {
   const godWorldContext = getGodWorldContext(group.members.map(m => m.id));
   if (godWorldContext) messages.push({ role: 'system', content: godWorldContext });
 
-  const summaries = getRecentSummaries(conversationId, 1);
-  if (summaries.length > 0) {
-    messages.push({ role: 'system', content: '[群聊历史摘要 — 更早的群聊内容摘要]\n' + summaries[0].summary });
+  const { transcript, checkpoint } = groupTranscript ?? buildTranscript(db, conversationId);
+  if (checkpoint) {
+    const coverage = formatGroupSummaryCoverage(db, conversationId, checkpoint.end_msg_id);
+    messages.push({
+      role: 'system',
+      content: ['[群聊历史摘要 — 更早的群聊内容摘要]', checkpoint.summary, coverage].filter(Boolean).join('\n'),
+    });
   }
 
-  const { transcript } = buildTranscript(db, conversationId);
   messages.push({
     role: 'user',
     content: `<group_transcript>\n${transcript || ''}\n</group_transcript>`,
   });
 
-  const directive = directiveBlocks.filter(Boolean).join('\n');
+  const directive = [`<time_context>${getTimeTag()}</time_context>`, ...directiveBlocks].filter(Boolean).join('\n');
   const worldRulePrefix = getWorldSetting()
     ? '请遵循 <world_setting> 中的世界观设定。\n\n'
     : '';
@@ -899,7 +970,6 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
 
   // ── 动态指令块 ──
   const directiveBlocks = [];
-  directiveBlocks.push(`<time_context>${getTimeTag(new Date())}</time_context>`);
   if (trigger === 'world_event' || trigger === 'god_command') {
     directiveBlocks.push(trigger === 'world_event'
       ? `以下是刚刚感知到的世界事件，请至少一位成员主动提起，其他人按人格自然回应、接续现有群聊上文。不是用户发言，不要假装用户在群里发了指令。\n${directive}`
@@ -993,14 +1063,15 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
     directiveBlocks.push(`本轮安排至少一个合适的角色发一张图（配合话题的照片/自拍/表情包）。`);
   }
 
-  const originalMsgs = buildGroupContext(group, directiveBlocks);
+  const groupTranscript = buildTranscript(db, conversationId);
+  const originalMsgs = buildGroupContext(group, directiveBlocks, groupTranscript);
   const loreHistory = db.prepare('SELECT id,role,content FROM (SELECT id,role,content FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1000) ORDER BY id').all(conversationId);
   const groupPersonaIndex = originalMsgs.findIndex(m=>m.role==='system' && m.content.startsWith('<group_info>'));
   const groupPersona = originalMsgs[groupPersonaIndex]?.content || '';
   // 群名片含生效服装，稳定世界书最迟放在群名片之前。思考强度 low，保持自然接话节奏。
   const staticTexts = originalMsgs.slice(0, groupPersonaIndex).map(m => m.content);
   const groupCacheBoundary = { index: groupPersonaIndex - 1, offset: staticTexts.at(-1).length };
-  const lorebookTurn = await prepareNarrativePrompt(originalMsgs, { scope:conversationId, turnKey:`${trigger}:${loreHistory.at(-1)?.id || 0}`, step:db.prepare('SELECT COUNT(*) AS n FROM raw_messages WHERE conversation_id=?').get(conversationId).n, history:loreHistory, transcriptSegments:buildTranscript(db,conversationId).segments, characterNames:group.members.flatMap(m=>[m.name,m.display_name]).filter(Boolean), characterDescription:groupPersona, personaTexts:[groupPersona], staticTexts, cacheBoundary:groupCacheBoundary, trigger:trigger==='lull' ? 'continue' : 'normal', protectedPrefix:groupPersonaIndex + 1 }, { presetPlacement: 'cache' });
+  const lorebookTurn = await prepareNarrativePrompt(originalMsgs, { scope:conversationId, turnKey:`${trigger}:${loreHistory.at(-1)?.id || 0}`, step:db.prepare('SELECT COUNT(*) AS n FROM raw_messages WHERE conversation_id=?').get(conversationId).n, history:loreHistory, transcriptSegments:groupTranscript.segments, characterNames:group.members.flatMap(m=>[m.name,m.display_name]).filter(Boolean), characterDescription:groupPersona, personaTexts:[groupPersona], staticTexts, cacheBoundary:groupCacheBoundary, trigger:trigger==='lull' ? 'continue' : 'normal', protectedPrefix:groupPersonaIndex + 1 }, { presetPlacement: 'cache' });
   const msgs = lorebookTurn.messages;
 
   // ── 先插 raw 占位（messages.raw_id FK 需要），流结束后回填完整剧本 ──
