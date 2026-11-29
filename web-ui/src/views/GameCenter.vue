@@ -12,7 +12,7 @@
     <div class="arcade-room">
     <div class="arcade-toolbar">
       <nav role="tablist" aria-label="游戏收藏" @keydown="moveTabFocus">
-        <GameAction v-for="item in tabs" :id="`game-tab-${item.value}`" :key="item.value" role="tab" variant="tab" :active="tab === item.value" :aria-selected="tab === item.value" aria-controls="game-shelf" :tabindex="tab === item.value ? 0 : -1" @click="tab = item.value"><GamePixelIcon :name="item.value === 'installed' ? 'cartridge' : 'globe'" />{{ item.label }}<span v-if="item.value === 'installed'" class="arcade-tab-count">{{ installed.length }}</span></GameAction>
+        <GameAction v-for="item in tabs" :id="`game-tab-${item.value}`" :key="item.value" role="tab" variant="tab" :active="tab === item.value" :aria-selected="tab === item.value" aria-controls="game-shelf" :tabindex="tab === item.value ? 0 : -1" @click="tab = item.value"><GamePixelIcon :name="item.value === 'installed' ? 'cartridge' : 'globe'" />{{ item.label }}<span v-if="item.value === 'installed'" class="arcade-tab-count">{{ visibleInstalledGames.length }}</span></GameAction>
       </nav>
       <div v-if="tab === 'community'" class="arcade-toolbar__actions">
         <label class="arcade-check arcade-nsfw-filter">
@@ -152,8 +152,10 @@ const proxyUrl = ref(''), savedProxyUrl = ref(''), proxyMode = ref(''), settings
 const settingsBusy = computed(() => !!busy.value || settingsLoading.value)
 let discoveryRequest = 0
 const tabs = [{ label: '我的游戏', value: 'installed' }, { label: '社区工坊', value: 'community' }]
+// 暂时从游戏馆隐藏《平行人生重开录》，恢复陈列时移除此过滤条件。
+const visibleInstalledGames = computed(() => installed.value.filter(game => !(game.source === 'official' && game.id === 'parallel-life')))
 const visibleGames = computed(() => {
-  if (tab.value === 'installed') return installed.value
+  if (tab.value === 'installed') return visibleInstalledGames.value
   return showNsfw.value ? community.value : community.value.filter(game => game.nsfw !== true)
 })
 const installedById = computed(() => new Map(installed.value.map(game => [game.id, game])))
