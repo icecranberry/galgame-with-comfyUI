@@ -419,7 +419,9 @@ export class ReLifeShrineScene {
     this.idleSlats.visible = false
     this.hover(null)
     const skip = instant || this.reduced || this.softwareRenderer
-    this.tween(this.focus, { drawWide: 1, delay: skip ? 0 : 0.3, duration: skip ? 0 : 1, ease: 'power2.inOut' })
+    this.tween(this.focus, { drawWide: 1, duration: skip ? 0 : 0.9, ease: 'power2.inOut' })
+    if (this.shakerBody.world) this.world.removeBody(this.shakerBody)
+    this.settling = talents.length
     talents.forEach((t, i) => {
       const g = new T.Group()
       this.scene.add(g)
@@ -452,44 +454,36 @@ export class ReLifeShrineScene {
         g.add(glint)
         this.glints.push(glint)
       }
-      const body = new C.Body({
-        mass: 0.075,
-        shape: new C.Box(new C.Vec3(0.17, 1.09, 0.043)),
-        linearDamping: 0.12,
-        angularDamping: 0.24
-      })
       const packed = new T.Vector3(
         ((i % 3) - 1) * 0.35, 1.74 + Math.sin(i * 1.8) * 0.1, (Math.floor(i / 3) - 1.5) * 0.095
       )
-      body.position.copy(this.shaker.localToWorld(g.position.copy(packed)))
-      body.addEventListener('collide', () => {
-        if (!this.landed && this.elapsed - this.dealStarted < 3) this.audio.play('wood')
-      })
+      this.shaker.localToWorld(g.position.copy(packed))
+      g.quaternion.copy(this.shaker.quaternion)
       const seal = this.mesh(g, new T.CircleGeometry(0.105, 24), this.finishes.lacquer, 0, -0.87, 0.057)
       seal.visible = false
-      this.sticks.push({ g, body, packed, t, looseLabel, slotLabel, seal, layout: {} })
+      this.sticks.push({
+        g, packed, t, looseLabel, slotLabel, seal, layout: {},
+        home: new T.Vector3(-1.65 + (i % 5) * 1.22, 0.12, i < 5 ? -1.62 : 0.98),
+        angle: ((i % 3) - 1) * 0.07
+      })
     })
     this.dealStarted = this.elapsed
     if (skip) this.land(true)
   }
+  // 签筒归位；还没倒出的签（跳过动画时是全部）直接落到各自位置。
   land(instant = false) {
     if (!this.pouring) return
     this.pouring = false
-    this.world.removeBody(this.shakerBody)
-    this.tween(this.shaker.position, { x: -3.25, y: 0.08, duration: instant ? 0 : 0.55, ease: 'power2.inOut' })
-    this.tween(this.shaker.rotation, { z: 0, duration: instant ? 0 : 0.55, ease: 'power2.inOut' })
-    this.sticks.sort((a, b) => a.body.position.x - b.body.position.x)
-    const openRack = () => {
+    this.tween(this.shaker.position, { x: -3.25, y: 0.08, duration: instant ? 0 : 0.6, ease: 'power2.inOut' })
+    this.tween(this.shaker.rotation, { z: 0, duration: instant ? 0 : 0.6, ease: 'power2.inOut' })
+    for (const s of this.sticks) if (!s.released) this.releaseSlip(s, instant)
+  }
+  releaseSlip(s, instant) {
+    s.released = true
+    this.poseSlip(s, 'rest', -1, instant, 0, () => {
+      if (--this.settling) return
       this.landed = true
       this.callbacks.onLanded(this.sticks.map((stick) => stick.t))
-    }
-    this.sticks.forEach((s, i) => {
-      s.g.position.copy(s.body.position)
-      s.g.quaternion.copy(s.body.quaternion)
-      if (s.body.world) this.world.removeBody(s.body)
-      s.home = new T.Vector3(-1.65 + (i % 5) * 1.22, 0.12, i < 5 ? -1.62 : 0.98)
-      s.angle = ((i % 3) - 1) * 0.07
-      this.poseSlip(s, 'rest', -1, instant, instant ? 0 : i * 0.03, i === this.sticks.length - 1 ? openRack : null)
     })
   }
   poseSlip(s, pose, slot, instant, delay = 0, onComplete) {
@@ -753,42 +747,30 @@ export class ReLifeShrineScene {
     this.last = now
     this.elapsed += elapsed
     if (this.pouring) {
-      const t = this.elapsed - this.dealStarted
-      const shake = t < 0.55 ? Math.sin(t / 0.55 * Math.PI * 4) * Math.sin(t / 0.55 * Math.PI) : 0
-      const angle = shake * 0.21 - 2.14 * T.MathUtils.smootherstep(t, 0.55, 1.15)
-      const y = 0.08 + 2.85 * T.MathUtils.smoothstep(t, 0, 0.73) + shake * 0.09,
-        x = -3.25 + 0.13 * shake
-      const beat = t >= 0.31 ? 2 : t >= 0.035 ? 1 : 0
+      // 摇签：先抬起签筒原地摇三下，再把筒口斜向毯面，签一根接一根滑出落到位。
+      const t = this.elapsed - this.dealStarted,
+        S = T.MathUtils
+      const sway = S.smoothstep(t, 0, 0.12) * (1 - S.smoothstep(t, 0.78, 0.96))
+      const wave = Math.sin(t * Math.PI * 6.4) * sway
+      const tilt = S.smootherstep(t, 0.86, 1.3)
+      this.shaker.rotation.z = wave * 0.18 - 1.75 * tilt
+      this.shaker.position.set(-3.25 + wave * 0.12 + 0.65 * tilt, 0.08 + 0.45 * S.smoothstep(t, 0, 0.3) + 0.85 * tilt, -0.6)
+      this.shaker.updateMatrixWorld()
+      const beat = t >= 0.64 ? 3 : t >= 0.34 ? 2 : t >= 0.04 ? 1 : 0
       if (beat && beat !== this.shakeBeat) {
         this.shakeBeat = beat
         this.audio.play('shaker_rattle')
       }
-      const body = this.shakerBody
-      body.position.copy(this.shaker.position)
-      body.quaternion.copy(this.shaker.quaternion)
-      const frame = Math.max(0.008, dt)
-      body.velocity.set((x - body.position.x) / frame, (y - body.position.y) / frame, 0)
-      body.angularVelocity.set(0, 0, (angle - this.shaker.rotation.z) / frame)
-      body.aabbNeedsUpdate = true
-      this.shaker.rotation.z = angle
-      this.shaker.position.set(x, y, -0.6)
       this.sticks.forEach((s, i) => {
         if (s.released) return
-        const start = 0.64 + i * 0.033
-        const slide = T.MathUtils.smoothstep(t, start, start + 0.2)
+        const out = 1.24 + i * 0.085
         s.g.position.copy(s.packed)
-        s.g.position.y += slide * 1.16
+        s.g.position.y += Math.abs(Math.sin(t * 19 + i * 1.7)) * 0.07 * sway + S.smoothstep(t, out - 0.16, out) * 1.05
         this.shaker.localToWorld(s.g.position)
         s.g.quaternion.copy(this.shaker.quaternion)
-        s.body.position.copy(s.g.position)
-        s.body.quaternion.copy(s.g.quaternion)
-        if (slide < 1) return
-        s.released = true
-        this.world.addBody(s.body)
-        const velocity = new T.Vector3(0, 2.3 + (i % 4) * 0.45, (i % 5 - 2) * 0.44).applyQuaternion(s.g.quaternion)
-        s.body.velocity.copy(velocity)
-        s.body.angularVelocity.set(0.2 * (i % 3 - 1), 0.16 * (i % 5 - 2), -0.72)
+        if (t >= out) this.releaseSlip(s, false)
       })
+      if (this.sticks.every((s) => s.released)) this.land()
     }
     for (const tray of this.trays) {
       tray.g.position.y += (0.82 - 0.025 * tray.count - tray.g.position.y) * Math.min(1, dt * 12)
@@ -800,16 +782,6 @@ export class ReLifeShrineScene {
     }
     if (this.pouring || (this.phase === 'weights' && this.weights.length))
       this.world.step(1 / 60, dt, 5)
-    if (this.pouring) {
-      for (const s of this.sticks) {
-        s.g.position.copy(s.body.position)
-        s.g.quaternion.copy(s.body.quaternion)
-      }
-      const t = this.elapsed - this.dealStarted
-      if (t >= 2.4 || (t >= 1.95 && this.sticks.every((s) => s.body.velocity.lengthSquared() < 0.09))) {
-        this.land()
-      }
-    }
     for (const w of this.weights) {
       w.g.position.copy(w.body.position)
       w.g.quaternion.copy(w.body.quaternion)
