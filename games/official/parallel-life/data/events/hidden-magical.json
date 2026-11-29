@@ -9,13 +9,13 @@
     "choices": [
       {
         "label": "当场签约",
-        "check": { "stat": "spr", "dc": 6 },
+        "check": { "stat": "spr", "dc": 4 },
         "success": { "text": "你按下手印，一道粉光把校服变成了蓬蓬裙。小动物松了口气：「终于完成本月 KPI 了。」", "effect": { "chr": 1, "spr": 1 }, "set": { "line": "magical" }, "tags": ["魔法少女"] },
         "fail": { "text": "你签字时写错了名字，契约当场作废，小动物骂骂咧咧地走了。", "effect": { "spr": -1 } }
       },
       {
         "label": "先看合同",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你逐字读完合同，把「终身无休」改成了「双休」，小动物含着泪签了字。", "effect": { "int": 1 }, "set": { "line": "magical" }, "tags": ["魔法少女"] },
         "fail": { "text": "合同有两百页，你看到第三页就睡着了，醒来小动物已经去找下一个人了。", "effect": { "int": 1 } }
       },
@@ -47,13 +47,13 @@
     "choices": [
       {
         "label": "挥魔法棒",
-        "check": { "stat": "str", "dc": 7 },
+        "check": { "stat": "str", "dc": 5 },
         "success": { "text": "你一棒子把怪兽打回作业本，顺手写完了作业，晋升为正式魔法少女。", "effect": { "str": 1 }, "set": { "lineUp": "magical" } },
         "fail": { "text": "魔法棒敲在怪兽身上，发出「叮咚」一声门铃响，怪兽笑着走了。", "effect": { "spr": -1 } }
       },
       {
         "label": "帮它写完",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你帮怪兽写完了所有作业，它感动地化成光点消散，你晋升了。", "effect": { "int": 1 }, "set": { "lineUp": "magical" } },
         "fail": { "text": "写到一半你发现自己也不会，和怪兽抱头痛哭。", "effect": { "spr": -1 } }
       },
@@ -70,13 +70,13 @@
     "choices": [
       {
         "label": "说是在排练",
-        "check": { "stat": "chr", "dc": 8 },
+        "check": { "stat": "chr", "dc": 6 },
         "success": { "text": "你说是在排练节目，班主任很满意，当场把你报上了元旦晚会。", "effect": { "chr": 1 }, "tags": ["显眼包"] },
         "fail": { "text": "话没说完你就开始发光变身，全班整齐地举起了手机。", "effect": { "chr": -1, "spr": -1 }, "tags": ["有名气"] }
       },
       {
         "label": "施失忆魔法",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "全班成功失忆，还顺便忘了这周布置过什么作业，大家都很开心。", "effect": { "spr": 1 } },
         "fail": { "text": "魔法打偏了，全班只有班主任失忆，忘了自己是班主任，坐下来和你们一起听课。", "effect": { "spr": -1 } }
       },
@@ -105,7 +105,7 @@
     "choices": [
       {
         "label": "全力一击",
-        "check": { "stat": "spr", "dc": 10 },
+        "check": { "stat": "spr", "dc": 8 },
         "success": { "text": "你一发爱心光波击穿了周一，全城神清气爽，你升为王牌魔法少女。", "effect": { "spr": 2 }, "set": { "lineUp": "magical" } },
         "fail": { "text": "你自己也被周一综合征感染，在被窝里躺了一整天。", "effect": { "spr": -2 } }
       },
@@ -134,13 +134,13 @@
     "choices": [
       {
         "label": "硬碰硬",
-        "check": { "stat": "str", "dc": 12 },
+        "check": { "stat": "str", "dc": 10 },
         "success": { "text": "你一口气打穿了四个季度的 KPI，怪兽当场破产，你成为传说魔法少女。", "effect": { "chr": 2 }, "set": { "lineUp": "magical" } },
         "fail": { "text": "怪兽又长出了「年度考核」，你被压在一摞报表下面整整三天。", "effect": { "str": -1, "spr": -2 } }
       },
       {
         "label": "拒绝内卷",
-        "check": { "stat": "spr", "dc": 11 },
+        "check": { "stat": "spr", "dc": 9 },
         "success": { "text": "你宣布「今天不打了」，怪兽失去对手，自己卷到原地坍缩，你就此封神。", "effect": { "spr": 2 }, "set": { "lineUp": "magical" } },
         "fail": { "text": "怪兽说「不打就扣绩效」，你的身体下意识又站了起来。", "effect": { "spr": -2 } }
       },

@@ -9,7 +9,7 @@
     "choices": [
       {
         "label": "加戏演出灵魂",
-        "check": { "stat": "chr", "dc": 8 },
+        "check": { "stat": "chr", "dc": 6 },
         "success": { "text": "你喊完「不好了」又追加了一段哭腔，这条片段播放破百万，你成了十八线网红。", "effect": { "chr": 1, "spr": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
         "fail": { "text": "你一激动喊成了「大人，好了！」，全剧组笑场三分钟，导演决定让大人继续好着。", "effect": { "spr": -1 } }
       },
@@ -37,7 +37,7 @@
     "choices": [
       {
         "label": "唱跳原创歌曲",
-        "check": { "stat": "chr", "dc": 10 },
+        "check": { "stat": "chr", "dc": 8 },
         "success": { "text": "你的原创曲《别催了》引发全场大合唱，导师当场拍桌，你一路晋级成了当红艺人。", "effect": { "chr": 2, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
         "fail": { "text": "你跳到一半鞋飞向了导师席，被剪成鬼畜视频，播放量比冠军还高，可惜不算票。", "effect": { "chr": -1, "spr": -1 } }
       },
@@ -63,7 +63,7 @@
     "choices": [
       {
         "label": "三秒飙出哭戏",
-        "check": { "stat": "chr", "dc": 12 },
+        "check": { "stat": "chr", "dc": 10 },
         "success": { "text": "你三秒落泪、十秒哭花妆、三十秒把导演也弄哭了。电影上映后，你成了顶流。", "effect": { "chr": 2, "spr": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你酝酿了二十九秒，第三十秒打了个喷嚏。导演说：「谢谢，下一位。」", "effect": { "spr": -2 } }
       },
@@ -91,7 +91,7 @@
     "choices": [
       {
         "label": "准备获奖感言",
-        "check": { "stat": "chr", "dc": 14 },
+        "check": { "stat": "chr", "dc": 12 },
         "success": { "text": "你捧回奖杯，感言只有一句「谢谢剧组盒饭」，全场起立鼓掌，你从此是殿堂巨星。", "effect": { "chr": 3, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
         "fail": { "text": "颁奖嘉宾念出了别人的名字，你的笑容在直播里定格九秒，成了年度表情包。", "effect": { "chr": -1, "spr": -2 } }
       },
@@ -117,13 +117,13 @@
     "choices": [
       {
         "label": "连夜写长文道歉",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你的道歉长文情真意切，网友看完纷纷去吃了烤腰子，摊主给你送来一面锦旗。", "effect": { "chr": 1 } },
         "fail": { "text": "长文里一个错别字被放大了一万倍，网友说你连道歉都不走心，你的咖位应声下滑。", "effect": { "chr": -2 }, "set": { "rankUp": -1 } }
       },
       {
         "label": "直播吃第六串",
-        "check": { "stat": "chr", "dc": 10 },
+        "check": { "stat": "chr", "dc": 8 },
         "success": { "text": "你直播吃完第六串，在线人数破了纪录，烧烤摊老板当场请你代言。", "effect": { "chr": 2, "mny": 1 }, "tags": ["显眼包"] },
         "fail": { "text": "你吃到一半噎住了，弹幕全在刷「心疼腰子」，你的路人缘一夜清零。", "effect": { "chr": -1 }, "set": { "rankUp": -1 } }
       },
@@ -178,7 +178,7 @@
     "choices": [
       {
         "label": "现场学鸭子走",
-        "check": { "stat": "chr", "dc": 8 },
+        "check": { "stat": "chr", "dc": 6 },
         "success": { "text": "你嘎嘎两声踱回原位，导演笑场了，当场给你加了一句台词。", "effect": { "chr": 1, "spr": 1 }, "tags": ["显眼包"] },
         "fail": { "text": "你学得太像，被道具组拉去演了一只真鸭子，戏份变多了，就是没露脸。", "effect": { "spr": -1 } }
       },
@@ -218,7 +218,7 @@
       },
       {
         "label": "研究成分表",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你发现主要成分是自来水，果断拒绝，反被网友夸成了良心主播。", "effect": { "chr": 1, "spr": 1 } },
         "fail": { "text": "你看了半天只看懂「祖传」两个字，稀里糊涂卖出了五百瓶。", "effect": { "mny": 1, "spr": -1 } }
       },
@@ -264,7 +264,7 @@
     "choices": [
       {
         "label": "给狗仔送早饭",
-        "check": { "stat": "chr", "dc": 10 },
+        "check": { "stat": "chr", "dc": 8 },
         "success": { "text": "狗仔吃完包子当场倒戈，回去写了篇「原来大明星这么接地气」，你的路人缘暴涨。", "effect": { "chr": 2 } },
         "fail": { "text": "第二天的标题是「{me}清晨私会神秘人」，神秘人正是吃了你包子的狗仔本人。", "effect": { "chr": -1, "spr": -1 } }
       },

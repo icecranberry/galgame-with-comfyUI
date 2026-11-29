@@ -7,13 +7,13 @@
     "choices": [
       {
         "label": "通宵赶完 PPT",
-        "check": { "stat": "int", "dc": 7 },
+        "check": { "stat": "int", "dc": 5 },
         "success": { "text": "你一夜做了四十页，评委翻到第三页就点头：「够了，很有诚意。」你顺利转正。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你熬到凌晨五点睡着了，答辩时投影上只有一页「谢谢观看」。", "effect": { "spr": -1 }, "tags": ["熬夜冠军"] }
       },
       {
         "label": "嘴甜攻略评委",
-        "check": { "stat": "chr", "dc": 7 },
+        "check": { "stat": "chr", "dc": 5 },
         "success": { "text": "你给每位评委都带了杯奶茶，还记准了各自的甜度，评委一致认为你很懂「用户思维」。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你把奶茶全递给了路过的保洁阿姨，真正的评委一口没喝到，转正延期。", "effect": { "spr": -1 } }
       },
@@ -33,13 +33,13 @@
     "choices": [
       {
         "label": "讲透业绩数据",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你用三张图表讲清了全年业绩，总监边听边点头，散会就宣布你升任小组长。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你的数据讲得太细，讲到第四十分钟，总监睡着了，醒来第一句是「散会」。", "effect": { "spr": -1 } }
       },
       {
         "label": "讲个动人故事",
-        "check": { "stat": "chr", "dc": 10 },
+        "check": { "stat": "chr", "dc": 8 },
         "success": { "text": "你把一年的加班讲成了励志大片，台下同事集体鼓掌，你当场升任组长。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你讲到动情处哽咽了，总监递来纸巾说「辛苦了」，转头把位置给了别人。", "effect": { "spr": -1 } }
       },
@@ -57,13 +57,13 @@
     "choices": [
       {
         "label": "写份战略规划",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你的三年规划写满了「破局」和「增长」，老板听完一拍桌子：「就你了！」你升任总监。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你的规划太宏大，老板只问了一句「预算从哪来」，你当场陷入了沉思。", "effect": { "spr": -1 } }
       },
       {
         "label": "奶茶拉拢人心",
-        "check": { "stat": "chr", "dc": 12 },
+        "check": { "stat": "chr", "dc": 10 },
         "success": { "text": "你请各部门喝了三轮奶茶，投票时全员举手，你顺利坐上了总监的位子。", "effect": { "mny": -1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你的奶茶请了一圈，对手请的是火锅，你以三票之差落选。", "effect": { "mny": -1, "spr": -1 } }
       },
@@ -83,13 +83,13 @@
     "choices": [
       {
         "label": "讲宏大愿景",
-        "check": { "stat": "int", "dc": 14 },
+        "check": { "stat": "int", "dc": 12 },
         "success": { "text": "你讲到「十年后把分公司开到火星」，董事们沉默三秒，然后集体鼓掌。你成了 CEO。", "effect": { "int": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你讲完愿景，董事长温和地问：「下个季度的利润呢？」会议室安静得能听见空调。", "effect": { "spr": -2 } }
       },
       {
         "label": "挨个私下喝茶",
-        "check": { "stat": "chr", "dc": 14 },
+        "check": { "stat": "chr", "dc": 12 },
         "success": { "text": "你提前和每位董事喝了一壶茶，表决时全票通过，你搬进了顶楼办公室。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "董事们私下一对口供，一致认为你「太会做人」，集体投了反对票。", "effect": { "spr": -2 } }
       },
@@ -160,7 +160,7 @@
     "choices": [
       {
         "label": "冲刺第一名",
-        "check": { "stat": "str", "dc": 8 },
+        "check": { "stat": "str", "dc": 6 },
         "success": { "text": "你第一个登顶，老板夸你有冲劲，顺手把下周的加班也派给了你。", "effect": { "str": 1 }, "tags": ["卷王"] },
         "fail": { "text": "你爬到半山腰腿软，被同事轮流背下山，团建主题临时改成了「互帮互助」。", "effect": { "str": -1, "chr": -1 } }
       },
@@ -183,7 +183,7 @@
     "choices": [
       {
         "label": "认真研究配色",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你调出一种黑里透光的颜色，甲方盯着看了很久，满意地说：「还是用第一版吧。」", "effect": { "int": 1 } },
         "fail": { "text": "你调到两眼发黑，甲方回复：「黑是黑了，斑斓呢？」", "effect": { "spr": -1 } }
       },
@@ -227,7 +227,7 @@
     "choices": [
       {
         "label": "画张更大的饼",
-        "check": { "stat": "chr", "dc": 9 },
+        "check": { "stat": "chr", "dc": 7 },
         "success": { "text": "你描绘了「明年上市，人人财务自由」的蓝图，下属们听得两眼放光，连夜冲完了指标。", "effect": { "chr": 1 } },
         "fail": { "text": "你的饼画得太大，下属当场掏出计算器，算出要实现它得先活到两百岁。", "effect": { "spr": -1 } }
       },

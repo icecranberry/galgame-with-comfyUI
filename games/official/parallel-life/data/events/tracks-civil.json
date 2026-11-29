@@ -6,13 +6,13 @@
     "choices": [
       {
         "label": "背熟所有文件",
-        "check": { "stat": "int", "dc": 7 },
+        "check": { "stat": "int", "dc": 5 },
         "success": { "text": "你把单位章程倒背如流，评委听得频频点头，当场转正，你成了铁饭碗本碗。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你背到第三条卡了壳，镇定地补了一句「以上」，评委请你明年再来。", "effect": { "spr": -1 } }
       },
       {
         "label": "先为插队道歉",
-        "check": { "stat": "spr", "dc": 7 },
+        "check": { "stat": "spr", "dc": 5 },
         "success": { "text": "你诚恳地为插队道歉，评委哈哈大笑，夸你「心态稳，端得住饭碗」，当场转正。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "评委一脸茫然：「哪次插队？」你这才发现认错了人，会场安静得能听见空调声。", "effect": { "spr": -1 } }
       },
@@ -31,13 +31,13 @@
     "choices": [
       {
         "label": "举手接下",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你带着项目熬了三个月，汇报一次通过，从此成了单位里谁都绕不开的业务骨干。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "汇报那天投影仪罢工，你对着白墙讲了四十分钟，领导说「想法很好，下次再说」。", "effect": { "spr": -2 } }
       },
       {
         "label": "继续淡定吹茶",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "你吹茶的样子太从容，领导认定你胸有成竹，项目连同升职一起落到了你头上。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你吹得太用力，枸杞溅了领导一脸，会议提前结束，项目交给了别人。", "effect": { "spr": -1 } }
       },
@@ -54,13 +54,13 @@
     "choices": [
       {
         "label": "当场表决心",
-        "check": { "stat": "spr", "dc": 11 },
+        "check": { "stat": "spr", "dc": 9 },
         "success": { "text": "你表态声音洪亮，窗外的鸽子都被震飞了，老科长当场把科室钥匙交到了你手里。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你说得太激动打翻了茶壶，老科长默默擦干桌子，把交接名单改成了别人。", "effect": { "spr": -2 } }
       },
       {
         "label": "汇报十年数据",
-        "check": { "stat": "int", "dc": 11 },
+        "check": { "stat": "int", "dc": 9 },
         "success": { "text": "你把十年数据张口就来，精确到小数点后两位，老科长满意地把位子让给了你。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你报错了一个数，老科长替你改正后叹了口气：「再沉淀沉淀。」", "effect": { "spr": -1 } }
       },
@@ -79,13 +79,13 @@
     "choices": [
       {
         "label": "发表获奖感言",
-        "check": { "stat": "spr", "dc": 13 },
+        "check": { "stat": "spr", "dc": 11 },
         "success": { "text": "你从入职讲到退休规划，全场起立鼓掌，从此你被尊称为单位活化石。", "effect": { "spr": 2 }, "set": { "rankUp": 1 }, "next": { "delay": 2, "id": "t_civil_fossil_museum" } },
         "fail": { "text": "你讲到一半忘了词，银杏恰好落叶满地，众人一致把奖投给了树。", "effect": { "spr": -2 } }
       },
       {
         "label": "背单位编年史",
-        "check": { "stat": "int", "dc": 13 },
+        "check": { "stat": "int", "dc": 11 },
         "success": { "text": "你背出单位三十年大事记，连哪年换过几个灯泡都记得，评委当场认证你是活化石。", "effect": { "int": 2 }, "set": { "rankUp": 1 }, "next": { "delay": 2, "id": "t_civil_fossil_museum" } },
         "fail": { "text": "你把两任老领导的任期记反了，台下两位当事人同时咳嗽了一声。", "effect": { "spr": -1 } }
       },
@@ -155,7 +155,7 @@
     "choices": [
       {
         "label": "即兴致辞",
-        "check": { "stat": "spr", "dc": 8 },
+        "check": { "stat": "spr", "dc": 6 },
         "success": { "text": "你从天气讲到单位愿景，领导连说三个「好」，当晚你就被拉进了科室小群。", "effect": { "spr": 2 } },
         "fail": { "text": "你一紧张开口就是「感谢各位家长」，这个称呼在科室里流传了整整三年。", "effect": { "spr": -1 }, "tags": ["显眼包"] }
       },
@@ -210,7 +210,7 @@
     "choices": [
       {
         "label": "连夜整理档案",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你通宵把档案按年份、颜色和厚度排好，检查组叹为观止，当场记了一笔表扬。", "effect": { "int": 1, "spr": 1 } },
         "fail": { "text": "你整理到凌晨睡着了，检查组推门进来时，你正趴在档案上打呼噜。", "effect": { "spr": -1 } }
       },
@@ -244,7 +244,7 @@
     "choices": [
       {
         "label": "亲自领唱",
-        "check": { "stat": "spr", "dc": 10 },
+        "check": { "stat": "spr", "dc": 8 },
         "success": { "text": "你一开嗓全场跟着打拍子，科室节目拿了一等奖，奖品是一箱抽纸。", "effect": { "spr": 2 } },
         "fail": { "text": "你起调太高，唱到副歌全场替你着急，音响师悄悄把伴奏调大了。", "effect": { "spr": -1 }, "tags": ["显眼包"] }
       },

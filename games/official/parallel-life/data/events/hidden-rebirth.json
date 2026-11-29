@@ -13,7 +13,7 @@
       },
       {
         "label": "砍价",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你砍到五块钱，摊主嘟囔着把闹钟塞给你：「便宜你了，就一次啊。」", "effect": { "spr": 1 }, "set": { "rebirth": true, "line": "rebirth" }, "tags": ["重生者"] },
         "fail": { "text": "你砍得太狠，摊主转手把闹钟卖给了下一位，那人回头冲你诡异地一笑。", "effect": { "spr": -1 } }
       },
@@ -57,7 +57,7 @@
       },
       {
         "label": "只买一注",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你谨慎地只买了一注，中了个二等奖，金额刚好上不了新闻。", "effect": { "mny": 3 }, "tags": ["彩票中奖"] },
         "fail": { "text": "你把上上期的号码记成了这期，中了五块钱。", "effect": { "spr": -1 } }
       },
@@ -80,7 +80,7 @@
     "choices": [
       {
         "label": "提前入场",
-        "check": { "stat": "mny", "dc": 8 },
+        "check": { "stat": "mny", "dc": 6 },
         "success": { "text": "风口来时你已经在那儿站了三年，被稳稳吹上了天。", "effect": { "mny": 4 } },
         "fail": { "text": "你入场太早，钱烧光了风还没来，你在原地站成了一座雕像。", "effect": { "mny": -3 } }
       },
@@ -107,7 +107,7 @@
       },
       {
         "label": "提前报仇",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你抢注了 TA 未来公司的名字，TA 只好改行卖面，后来成了你最爱的那家面馆老板。", "effect": { "mny": 1, "spr": 1 } },
         "fail": { "text": "你的圈套被 TA 一眼识破，TA 说：「我也是重生的。」两人对视三秒，各自走开。", "effect": { "spr": -2 } }
       },

@@ -20,7 +20,7 @@
       },
       {
         "label": "讨价还价",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你把系统砍成了「躺平辅助版」，任务全是睡觉，奖励还翻倍。", "effect": { "spr": 2 }, "set": { "line": "system" }, "tags": ["系统宿主"] },
         "fail": { "text": "系统认定你态度不端，甩给你一张「霉运体验卡」就下线了。", "effect": { "spr": -1 } }
       },
@@ -44,7 +44,7 @@
     "choices": [
       {
         "label": "硬着头皮唱",
-        "check": { "stat": "spr", "dc": 7 },
+        "check": { "stat": "spr", "dc": 5 },
         "success": { "text": "你唱完一整首，同事们从惊恐变成跟唱，系统发放奖励并给你升了级。", "effect": { "chr": 2 }, "set": { "lineUp": "system" }, "tags": ["显眼包"] },
         "fail": { "text": "唱到第二句电梯门开了，进来的是你领导。你闭了嘴，系统电得你头发竖了三天。", "effect": { "chr": -1, "str": -1 } }
       },
@@ -96,13 +96,13 @@
     "choices": [
       {
         "label": "疯狂健身",
-        "check": { "stat": "str", "dc": 9 },
+        "check": { "stat": "str", "dc": 7 },
         "success": { "text": "你一个月瘦了十二斤，系统授予你「任务狂魔」称号。", "effect": { "str": 2 }, "set": { "lineUp": "system" }, "tags": ["健身狂"] },
         "fail": { "text": "第二十九天，体重秤显示你多了两斤肌肉，系统判你失败并电了一下。", "effect": { "str": 1, "spr": -1 } }
       },
       {
         "label": "调低体重秤",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "系统居然认了，宣布你升阶，小字备注：「本系统当年也是这么过的。」", "effect": { "spr": 1 }, "set": { "lineUp": "system" } },
         "fail": { "text": "系统识破了你的小动作，罚你一个月只许喝白粥。", "effect": { "str": -1, "spr": -1 } }
       },
@@ -132,13 +132,13 @@
     "choices": [
       {
         "label": "充值开通",
-        "check": { "stat": "mny", "dc": 9 },
+        "check": { "stat": "mny", "dc": 7 },
         "success": { "text": "充值成功，系统界面瞬间镀金，连提示音都换成了你最喜欢的声优。", "effect": { "mny": -2, "spr": 2 }, "set": { "lineUp": "system" } },
         "fail": { "text": "你余额不足，系统贴心地给你办了分期，你开始用余生还 VIP 的账。", "effect": { "mny": -3 } }
       },
       {
         "label": "挑战终极任务",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "甲方看完方案沉默三秒：「就这个。」你和系统抱头痛哭，VIP 到手。", "effect": { "int": 1, "spr": 2 }, "set": { "lineUp": "system" } },
         "fail": { "text": "甲方说「感觉不太对」，系统陪你熬了七个通宵，最后它先崩溃了。", "effect": { "spr": -2 }, "tags": ["熬夜冠军"] }
       },
@@ -169,7 +169,7 @@
     "choices": [
       {
         "label": "顺着信号找",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你一路追到隔壁单元，那户的门牌号和系统编号一模一样。", "effect": { "int": 1 }, "set": { "lineUp": "system" } },
         "fail": { "text": "你追到了小区路由器，它只是在升级固件，物业把你当成了偷网线的。", "effect": { "spr": -1 } }
       },
@@ -198,7 +198,7 @@
       },
       {
         "label": "卸载系统",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "你和大爷握手言和，卸载了系统。从此自己签到自己发奖励，日子平凡又踏实。", "effect": { "spr": 3 }, "untag": ["系统宿主"] },
         "fail": { "text": "卸载要输入十八位验证码，你连错三次，被永久写进了系统，成为它的一部分。", "ending": "system" }
       },

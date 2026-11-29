@@ -185,7 +185,9 @@ export default function register(ctx) {
     const { life } = state
     meta.lives += 1
     const now = Date.now()
-    const earned = evaluateAchievements(life, state.talents, meta.lives).filter(id => !meta.achievements[id])
+    // Achievements unlock during the life as well; older saves without that record are evaluated once at the end.
+    const reached = [...new Set([...(life.unlocked || []), ...evaluateAchievements(life, state.talents, meta.lives)])]
+    const earned = reached.filter(id => !meta.achievements[id])
     for (const id of earned) meta.achievements[id] = { at: now, by: state.characterName }
     meta.seen = [...new Set([...meta.seen, ...seenEventIds(life)])]
     meta.endings[life.ending] = (meta.endings[life.ending] || 0) + 1
@@ -303,7 +305,9 @@ export default function register(ctx) {
     state.allocation = allocation
     state.profile.world = host.captureWorld()
     const { meta } = loadMeta()
-    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last })
+    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last, lives: meta.lives + 1 })
+    // Achievements already owned before this life, so the player only gets a banner for new ones.
+    state.known = unlockedIds(meta)
     state.stage = 'life'
     stageReaction(state, 'opening')
     write(id, state)

@@ -9,7 +9,7 @@
     "choices": [
       {
         "label": "侧身闪避",
-        "check": { "stat": "str", "dc": 9 },
+        "check": { "stat": "str", "dc": 7 },
         "success": { "text": "你一个侧滚翻躲开了泥头车，司机探出头冲你竖起大拇指，然后去找下一个人了。", "effect": { "str": 1, "spr": 1 } },
         "fail": { "text": "你没躲开。眼前一黑再睁眼，是一片开着紫色花的草原，天上挂着两个月亮。", "set": { "world": "isekai", "line": "isekai" }, "tags": ["穿越者"] }
       },
@@ -38,7 +38,7 @@
     "choices": [
       {
         "label": "认真测",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "水晶球炸了。公会沉默三秒后全员起立鼓掌，你被破格评为 B 级冒险者。", "effect": { "int": 1 }, "set": { "lineUp": "isekai" } },
         "fail": { "text": "水晶球显示「魔力：2」，门口那只史莱姆测出来是 3。", "effect": { "spr": -1 } }
       },
@@ -98,7 +98,7 @@
     "choices": [
       {
         "label": "推广种土豆",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你推广了土豆，王国从此顿顿土豆泥，你被封为「土豆伯爵」。", "effect": { "int": 1, "mny": 2 }, "tags": ["有名气"] },
         "fail": { "text": "土豆发了芽你没注意，全国吃完集体闹肚子，你被通缉了半年。", "effect": { "spr": -2 } }
       },
@@ -121,13 +121,13 @@
     "choices": [
       {
         "label": "用力拔",
-        "check": { "stat": "str", "dc": 11 },
+        "check": { "stat": "str", "dc": 9 },
         "success": { "text": "你一把拔出圣剑，神殿钟声响彻王都，你是勇者了。", "effect": { "str": 1, "chr": 1 }, "set": { "lineUp": "isekai" } },
         "fail": { "text": "你拔了三天没拔动，最后把石台整个扛走了，神官当场气晕。", "effect": { "str": 1, "spr": -1 } }
       },
       {
         "label": "研究石台",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "石台背面刻着「逆时针旋转」，你轻轻一拧，圣剑出鞘，勇者诞生。", "effect": { "int": 1 }, "set": { "lineUp": "isekai" } },
         "fail": { "text": "你照着古文念了一遍，石台开始唱歌，而且一唱就是一整年。", "effect": { "spr": -1 } }
       },
@@ -151,13 +151,13 @@
     "choices": [
       {
         "label": "特种兵营救",
-        "check": { "stat": "str", "dc": 12 },
+        "check": { "stat": "str", "dc": 10 },
         "success": { "text": "你七天跑遍四个国度，把精灵们一口气全救了出来，被尊为「救世主」。", "effect": { "str": 1 }, "set": { "lineUp": "isekai" }, "tags": ["特种兵"] },
         "fail": { "text": "跑到第三个国度你累倒在路边，被一只好心的哥布林捡回了家。", "effect": { "str": -1 } }
       },
       {
         "label": "谈判赎人",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你用三百箱煎饼赎回了全部精灵，兵不血刃，成了救世主。", "effect": { "mny": -2 }, "set": { "lineUp": "isekai" } },
         "fail": { "text": "对方坐地起价，你签下了一份「每天给魔王军送早餐」的长期合同。", "effect": { "mny": -2 } }
       },
@@ -199,13 +199,13 @@
     "choices": [
       {
         "label": "正面决战",
-        "check": { "stat": "str", "dc": 13 },
+        "check": { "stat": "str", "dc": 11 },
         "success": { "text": "圣剑与魔剑交击一千回合，你一剑劈开魔王城的屋顶，阳光照了进来。你成了异世界的传说。", "ending": "isekai" },
         "fail": { "text": "你被魔王一招打飞回新手村，爬起来发现史莱姆正在给你包扎。", "effect": { "str": -1, "spr": -2 }, "next": { "delay": 3, "id": "h_isekai_rematch" } }
       },
       {
         "label": "劝魔王辞职",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你帮魔王算了笔账，TA 发现自己三百年没领过加班费，当场辞职。你不战而胜，名留青史。", "ending": "isekai" },
         "fail": { "text": "魔王被你说动了，然后把你拉进魔王军当了副手。三年后你发现 TA 的年终奖也是画的饼。", "effect": { "spr": -1 }, "next": { "delay": 3, "id": "h_isekai_rematch" } }
       },
@@ -223,7 +223,7 @@
     "choices": [
       {
         "label": "单刀赴会",
-        "check": { "stat": "str", "dc": 12 },
+        "check": { "stat": "str", "dc": 10 },
         "success": { "text": "这一次你赢了。魔王倒下前笑着说：「终于能下班了。」异世界从此记住了你的名字。", "ending": "isekai" },
         "fail": { "text": "你倒在魔王城的台阶上，最后看见的是魔王给你盖上了一件外套。", "fatal": true }
       },

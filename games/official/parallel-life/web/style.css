@@ -2009,3 +2009,116 @@ img[hidden] {
 .rank-chain span + span::before { content: '→ '; opacity: .5; }
 .year-now { animation: year-in .3s var(--ease) both; }
 @keyframes year-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* v4.1：常驻属性、抉择结果卡、成就达成、天赋说明 */
+.slip-effects { list-style: none; margin: 6px 0 0; padding: 5px 0 0; border-top: 1px dotted #b4946288; display: grid; gap: 2px; }
+.slip-effects li { font: 600 .78rem/1.45 var(--sans); color: var(--ink-mark); }
+.slip-effects li::before { content: '· '; }
+
+.vitals { margin: 4px 0 10px; padding: 8px 0 6px; border-block: 1px solid var(--line); }
+.stat-row { list-style: none; margin: 0 0 7px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.stat-row li { position: relative; display: grid; justify-items: center; gap: 1px; padding: 4px 2px 3px; border-radius: 3px; background: #ddc9a42e; }
+.stat-row small { color: var(--muted); font: .7rem/1.2 var(--sans); }
+.stat-row b { font: 700 1.24rem/1.1 var(--numbers); color: var(--ink); }
+.stat-row .critical b, .stat-row .debt b { color: var(--vermilion); }
+.stat-row .critical { animation: emulsion-glow 1.7s ease-in-out infinite alternate; }
+.stat-row i {
+  position: absolute; top: -6px; right: 2px; padding: 0 4px; border-radius: 1em;
+  font: italic 700 .74rem/1.4 var(--numbers); pointer-events: none;
+}
+.stat-row i.gain { color: #fff; background: var(--teal); }
+.stat-row i.loss { color: #fff; background: var(--vermilion); }
+.stat-move-enter-active, .stat-move-leave-active { transition: opacity .3s var(--ease), transform .3s var(--ease); }
+.stat-move-enter-from { opacity: 0; transform: translateY(5px); }
+.stat-move-leave-to { opacity: 0; transform: translateY(-5px); }
+.talent-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.talent-chip {
+  min-height: 26px; padding: 2px 9px; border: 1px solid var(--paper-edge); border-radius: 3px; cursor: pointer;
+  background: var(--paper-light); color: var(--ink); font: 600 .76rem/1.3 var(--serif);
+  transition: background .3s var(--ease), color .3s var(--ease);
+}
+.talent-chip[data-rarity='rare'] { border-color: #6c9a93; }
+.talent-chip[data-rarity='epic'] { border-color: #8f6fae; }
+.talent-chip[data-rarity='legendary'] { border-color: #c4973d; }
+.talent-chip[aria-expanded='true'] { background: #304a54; border-color: #304a54; color: #ffedcf; }
+.talent-effects { list-style: none; margin: 5px 0 0; padding: 5px 9px; border-left: 3px solid var(--brass); background: #ddc9a433; display: grid; gap: 1px; }
+.talent-effects li { font: .78rem/1.5 var(--sans); color: #4c3a1b; }
+
+.pick-line { display: block; margin-bottom: 1px; color: var(--teal); font: 700 .78rem/1.5 var(--serif); }
+.current-event.outcome .pick-line.auto { color: var(--muted); }
+.year-marks .trophy { color: #fff3d8; background: #9a6b12; border-color: #9a6b12; font-weight: 700; }
+
+.verdict-card {
+  position: relative; margin: 4px 0 12px; padding: 14px 16px 12px; overflow: hidden;
+  border: 1px solid var(--paper-edge); border-top: 3px solid var(--teal); border-radius: 3px;
+  background: var(--paper-light); box-shadow: 0 3px 14px #3a281424;
+}
+.verdict-card.fail { border-top-color: var(--vermilion); }
+.verdict-card.safe { border-top-color: var(--brass); }
+.verdict-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.verdict-seal {
+  padding: 2px 12px; border: 2px solid currentColor; border-radius: 3px; color: var(--teal);
+  font: 800 1.35rem/1.3 var(--serif); letter-spacing: .12em; transform: rotate(-4deg);
+  animation: seal-in .3s var(--ease) both;
+}
+.verdict-card.fail .verdict-seal { color: var(--vermilion); }
+.verdict-card.safe .verdict-seal { color: #81601e; font-size: 1.1rem; }
+.verdict-card header small { color: var(--muted); font: 700 .8rem/1.4 var(--serif); }
+.verdict-pick { color: var(--teal); font: 700 .86rem/1.5 var(--serif); }
+.verdict-card.fail .verdict-pick { color: var(--vermilion-dark); }
+.verdict-text { margin: 4px 0 8px; font: 500 1.08rem/1.7 var(--serif); text-wrap: pretty; }
+.verdict-gains { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.verdict-gains span { padding: 2px 9px; border-radius: 3px; font: 700 .92rem/1.45 var(--serif); }
+.verdict-gains .gain { color: #285c50; background: #87a88d33; }
+.verdict-gains .loss { color: #913f34; background: #cc8b7733; }
+.verdict-gains .note { color: #4c3a1b; background: #c79b4a44; }
+.verdict-gains .tag { color: #655440; background: #ddc9a466; font-weight: 600; font-size: .82rem; }
+.verdict-card footer { display: flex; justify-content: flex-end; }
+.verdict-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--brass); transform-origin: left; animation: verdict-drain linear both; }
+@keyframes verdict-drain { to { transform: scaleX(0); } }
+@keyframes seal-in { from { opacity: 0; transform: rotate(-4deg) scale(1.5); } }
+
+.trophy-banner {
+  position: fixed; z-index: 30; left: 50%; top: 64px; translate: -50% 0;
+  display: flex; align-items: center; gap: 12px; min-width: min(360px, 90vw); max-width: 92vw; padding: 10px 18px 10px 12px;
+  border: 1px solid #c4973d; border-radius: 4px; color: #fff3d8; pointer-events: none;
+  background: linear-gradient(100deg, #3b2a14 0%, #6b4b18 55%, #3b2a14 100%);
+  box-shadow: 0 6px 24px #1d140a66, inset 0 0 0 1px #f0cf8a33;
+}
+.trophy-banner::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(110deg, transparent 35%, #fff2c84d 50%, transparent 65%) 120% 0 / 250% 100% no-repeat;
+  animation: trophy-shine 1.2s .25s var(--ease) both;
+}
+.trophy-banner .trophy-medal {
+  display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%;
+  border: 2px solid #f0cf8a; color: #3b2a14; background: radial-gradient(circle at 35% 30%, #fff1c2, #d6a443 70%);
+  font: 800 .78rem/1 var(--serif);
+}
+.trophy-banner small { display: block; color: #f0cf8a; font: 700 .72rem/1.4 var(--serif); letter-spacing: .25em; }
+.trophy-banner strong { display: block; font: 700 1.08rem/1.4 var(--serif); }
+.trophy-banner span span { display: block; color: #e9dcc0; font: .78rem/1.45 var(--sans); }
+.trophy-banner.tier-1 .trophy-medal { background: radial-gradient(circle at 35% 30%, #e1f3ee, #5f9d92 70%); }
+.trophy-banner.tier-2 .trophy-medal { background: radial-gradient(circle at 35% 30%, #efe2fa, #8f6fae 70%); }
+.trophy-enter-active, .trophy-leave-active { transition: opacity .3s var(--ease), transform .3s var(--ease); }
+.trophy-enter-from { opacity: 0; transform: translateY(-14px) scale(.96); }
+.trophy-leave-to { opacity: 0; transform: translateY(-8px); }
+@keyframes trophy-shine { to { background-position-x: -120%; } }
+
+.picked-talents { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.picked-talents li { padding: 5px 9px; border-left: 3px solid var(--paper-edge); background: #ddc9a42e; }
+.picked-talents li.rare { border-left-color: #6c9a93; }
+.picked-talents li.epic { border-left-color: #8f6fae; }
+.picked-talents li.legendary { border-left-color: #c4973d; }
+.picked-talents strong { font: 700 .86rem/1.4 var(--serif); }
+.picked-talents small { display: block; color: #4c3a1b; font: .76rem/1.5 var(--sans); }
+.weight-list .talent-boost { margin-left: 4px; color: var(--teal); font: italic 700 .78rem var(--numbers); }
+.weight-list .talent-boost.loss { color: var(--vermilion); }
+
+.unlocks li { padding: 4px 6px; border-radius: 3px; background: #ddc9a42e; }
+.unlocks li.tier-3 { background: linear-gradient(100deg, #c4973d33, transparent); }
+
+@media (max-width: 520px) {
+  .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .trophy-banner { top: 52px; }
+}

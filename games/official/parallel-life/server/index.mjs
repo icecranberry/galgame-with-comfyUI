@@ -16,24 +16,24 @@ var life_1_default = [
   { id: "l_toddler_red_envelope", age: [1, 4], weight: 7, mood: "crisis", text: "过年收的红包被大人以「替你保管」的名义收走。这笔账，你记了一辈子。", effect: { spr: -1 }, next: { delay: 16, id: "l_q_red_envelope_return" } },
   { id: "l_q_red_envelope_return", age: [0, 220], mood: "lucky", queued: true, text: "家里终于把当年「替你保管」的红包还你了，一共三百七十块。利息据说已经变成了你的补习班。", effect: { mny: 1, spr: 1 } },
   { id: "l_toddler_before_photo", age: [0, 3], weight: 5, mood: "twist", text: "你的百日照被照相馆贴在橱窗里，旁边配的字是「修图前」。", effect: { spr: -1 }, when: { max: { chr: 3 } } },
-  { id: "l_toddler_diaper_ad", age: [1, 4], weight: 5, mood: "lucky", text: "你在超市门口被星探拦下，拍了一支纸尿裤广告。片酬是二十包纸尿裤。", effect: { chr: 1, mny: 1 }, when: { min: { chr: 8 } } },
-  { id: "l_kid_pi_genius", age: [3, 5], weight: 5, mood: "lucky", text: "三岁你就能背圆周率后五十位。亲戚们听完纷纷劝：孩子还小，别逼太紧。", effect: { int: 1 }, tags: ["神童"], when: { min: { int: 8 } } },
+  { id: "l_toddler_diaper_ad", age: [1, 4], weight: 5, mood: "lucky", text: "你在超市门口被星探拦下，拍了一支纸尿裤广告。片酬是二十包纸尿裤。", effect: { chr: 1, mny: 1 }, when: { min: { chr: 6 } } },
+  { id: "l_kid_pi_genius", age: [3, 5], weight: 5, mood: "lucky", text: "三岁你就能背圆周率后五十位。亲戚们听完纷纷劝：孩子还小，别逼太紧。", effect: { int: 1 }, tags: ["神童"], when: { min: { int: 6 } } },
   { id: "l_kid_number_ten", age: [3, 5], weight: 5, mood: "normal", text: "你坚信数字数到十就结束了，十以后的都是大人编出来骗小孩的。", effect: { spr: 1 }, when: { max: { int: 3 } } },
-  { id: "l_kid_buy_kindergarten", age: [3, 5], weight: 5, mood: "normal", text: "开学第一天你问老师，这栋楼是不是你家买的。老师说不是，你说：那就买下来。", when: { min: { mny: 8 } } },
+  { id: "l_kid_buy_kindergarten", age: [3, 5], weight: 5, mood: "normal", text: "开学第一天你问老师，这栋楼是不是你家买的。老师说不是，你说：那就买下来。", when: { min: { mny: 6 } } },
   { id: "l_kid_cardboard_box", age: [2, 5], weight: 5, mood: "normal", text: "你唯一的玩具是一个纸箱，今天是汽车，明天是城堡，后天被收废品的大爷收走了。", effect: { spr: -1 }, when: { max: { mny: 2 } } },
   { id: "l_kid_clinic_vip", age: [0, 4], weight: 5, mood: "crisis", text: "你一年感冒十二次，社区诊所主动给你办了一张会员卡，积分能换体温计。", effect: { str: -1 }, tags: ["病秧子"], when: { max: { str: 3 } } },
-  { id: "l_kid_jar_lid", age: [2, 5], weight: 5, mood: "lucky", text: "你三岁徒手拧开了全家都打不开的罐头，从此承包了家里所有的瓶盖。", effect: { str: 1 }, when: { min: { str: 8 } } },
+  { id: "l_kid_jar_lid", age: [2, 5], weight: 5, mood: "lucky", text: "你三岁徒手拧开了全家都打不开的罐头，从此承包了家里所有的瓶盖。", effect: { str: 1 }, when: { min: { str: 6 } } },
   { id: "l_kindergarten_red_flower", age: [3, 5], weight: 6, mood: "normal", text: "你攒了三十朵小红花去小卖部换辣条，老板说本店不收这个币种。" },
   { id: "l_kindergarten_shoelace", age: [3, 5], weight: 5, mood: "twist", text: "午睡时你偷偷把全班的鞋带两两系在一起。起床哨一响，全班摔成了一串糖葫芦。", tags: ["熊孩子"], next: { delay: 22, id: "l_q_shoelace_revenge" } },
   { id: "l_q_shoelace_revenge", age: [0, 220], mood: "twist", queued: true, text: "幼儿园同学聚会，大家默契地等你上完厕所回来。你发现自己的鞋带被系在了椅子腿上。", effect: { spr: -1 } },
   { id: "l_kid_mall_lost", age: [3, 5], weight: 5, mood: "crisis", text: "你在商场走丢，广播找了半小时。最后在按摩椅上找到你，椅子还扫码扣了二十块。", effect: { mny: -1 } },
   { id: "l_kid_choice_extra_candy", age: [4, 5], weight: 6, mood: "normal", text: "幼儿园老师发糖，你多拿的那一颗被当场发现了。", choices: [
-    { label: "把糖塞给老师贿赂", check: { stat: "chr", dc: 6 }, success: { text: "老师被你萌化了，反手又塞给你一颗，让你千万别告诉别的小朋友。", effect: { chr: 1, spr: 1 } }, fail: { text: "老师收下了糖，转头告诉了家长。当晚你的鸡腿被没收，作为赃款。", effect: { spr: -1 } } },
+    { label: "把糖塞给老师贿赂", check: { stat: "chr", dc: 4 }, success: { text: "老师被你萌化了，反手又塞给你一颗，让你千万别告诉别的小朋友。", effect: { chr: 1, spr: 1 } }, fail: { text: "老师收下了糖，转头告诉了家长。当晚你的鸡腿被没收，作为赃款。", effect: { spr: -1 } } },
     { label: "当场吞下销毁证据", chance: 0.5, success: { text: "证据消失了。老师盯着你鼓鼓的腮帮子看了很久，决定不追究。", effect: { spr: 1 } }, fail: { text: "糖卡在嗓子眼，你被倒提起来拍了半分钟。全班围观了这场营救。", effect: { str: -1 }, tags: ["显眼包"] } },
     { label: "老实交出来", result: { text: "你乖乖交出糖，老师夸你诚实，奖励你一朵小红花。小红花不能吃。", effect: { int: 1 } } }
   ] },
   { id: "l_kid_choice_big_dog", age: [4, 5], weight: 6, mood: "twist", text: "邻居家的大狗堵在楼道口，冲你龇牙。", choices: [
-    { label: "冲它龇回去", check: { stat: "str", dc: 7 }, success: { text: "大狗愣住了，夹着尾巴溜走。整栋楼从此叫你「狗见愁」。", effect: { str: 1, spr: 1 } }, fail: { text: "大狗以为你在邀请它玩，把你扑倒舔了满脸口水，舔完还摇着尾巴等你继续。", effect: { spr: -1 } } },
+    { label: "冲它龇回去", check: { stat: "str", dc: 5 }, success: { text: "大狗愣住了，夹着尾巴溜走。整栋楼从此叫你「狗见愁」。", effect: { str: 1, spr: 1 } }, fail: { text: "大狗以为你在邀请它玩，把你扑倒舔了满脸口水，舔完还摇着尾巴等你继续。", effect: { spr: -1 } } },
     { label: "掏出半根火腿肠", result: { text: "大狗吃完火腿肠跟你回了家，赖着不走了。邻居说那就送你了。", effect: { spr: 1 }, tags: ["养狗"] } },
     { label: "原地装死", chance: 0.4, success: { text: "大狗闻了闻你，觉得没意思走了。你掌握了一项受用终身的技能。", effect: { spr: 1 } }, fail: { text: "大狗以为你真没了，叫来小区所有的狗围着你哀嚎，物业差点报了警。", effect: { spr: -1 }, tags: ["显眼包"] } }
   ] },
@@ -46,39 +46,39 @@ var life_2_default = [
   { id: "l_school_essay_phone", age: [6, 9], weight: 5, mood: "twist", text: "作文题目《我的家人》，你只写了一句：我的家人住在手机里。老师给了满分，并约了家访。", effect: { int: 1 } },
   { id: "l_school_dog_homework", age: [6, 10], weight: 6, mood: "twist", text: "你说作业被狗吃了，老师让你把狗带来对质。第二天狗来了，当场吃掉了老师的教案。", effect: { spr: 2 }, when: { tags: ["养狗"] } },
   { id: "l_school_parent_meeting", age: [7, 12], weight: 6, mood: "crisis", text: "家长会上老师念出倒数第一的名字，你家大人起身就走，假装是来修空调的。", effect: { spr: -1 }, tags: ["学渣"], when: { max: { int: 4 } } },
-  { id: "l_school_double_full_marks", age: [7, 12], weight: 6, mood: "lucky", text: "你考了满分，老师怀疑你作弊，换了张卷子单独重考。你又满分，老师开始怀疑卷子泄题了。", effect: { int: 1 }, tags: ["学霸"], when: { min: { int: 8 } } },
+  { id: "l_school_double_full_marks", age: [7, 12], weight: 6, mood: "lucky", text: "你考了满分，老师怀疑你作弊，换了张卷子单独重考。你又满分，老师开始怀疑卷子泄题了。", effect: { int: 1 }, tags: ["学霸"], when: { min: { int: 6 } } },
   { id: "l_school_monitor_bribe", age: [8, 12], weight: 6, mood: "normal", text: "你当上班长，手握记名字的大权。一周之内，你收到了七包辣条的贿赂。", effect: { mny: 1 } },
-  { id: "l_school_sports_sweep", age: [7, 12], weight: 5, mood: "lucky", text: "运动会你包揽了跑步、跳远和铅球，隔壁班集体要求查验你的出生证明。", effect: { str: 1 }, when: { min: { str: 8 } } },
+  { id: "l_school_sports_sweep", age: [7, 12], weight: 5, mood: "lucky", text: "运动会你包揽了跑步、跳远和铅球，隔壁班集体要求查验你的出生证明。", effect: { str: 1 }, when: { min: { str: 6 } } },
   { id: "l_school_800m_cleaner", age: [7, 12], weight: 5, mood: "crisis", text: "八百米跑到一半，你被扫地阿姨超了。阿姨手里还推着车。", effect: { spr: -1 }, when: { max: { str: 3 } } },
-  { id: "l_school_flag_raiser", age: [8, 12], weight: 5, mood: "lucky", text: "你被选为升旗手。每周一全校都抬着头看你，没人看旗。", effect: { chr: 1 }, when: { min: { chr: 8 } } },
+  { id: "l_school_flag_raiser", age: [8, 12], weight: 5, mood: "lucky", text: "你被选为升旗手。每周一全校都抬着头看你，没人看旗。", effect: { chr: 1 }, when: { min: { chr: 6 } } },
   { id: "l_school_group_photo", age: [6, 12], weight: 5, mood: "twist", text: "拍班级合照时，摄影师让你往边上站站，再站站。最后你站进了隔壁班的合照里。", effect: { spr: -1 }, when: { max: { chr: 3 } } },
   { id: "l_school_low_carb_lunch", age: [6, 12], weight: 5, mood: "normal", text: "你的午饭永远是馒头配咸菜，你管它叫「低碳轻食」，结果全班跟风。", effect: { spr: 1 }, when: { max: { mny: 2 } } },
-  { id: "l_school_private_chef", age: [6, 12], weight: 5, mood: "normal", text: "春游你带了一位私人厨师，全班围着你吃了顿铁板烧，带队老师吃得最多。", effect: { chr: 1 }, when: { min: { mny: 8 } } },
+  { id: "l_school_private_chef", age: [6, 12], weight: 5, mood: "normal", text: "春游你带了一位私人厨师，全班围着你吃了顿铁板烧，带队老师吃得最多。", effect: { chr: 1 }, when: { min: { mny: 6 } } },
   { id: "l_kid_mosquito_visa", age: [6, 12], weight: 6, mood: "normal", text: "你被蚊子咬了四十个包，在每个包上都掐了个十字，胳膊像一本盖满章的护照。" },
   { id: "l_kid_choice_exam_sign", age: [8, 12], weight: 6, mood: "crisis", text: "期中考试考砸了，试卷要家长签字。", choices: [
-    { label: "模仿家长签名", check: { stat: "int", dc: 8 }, success: { text: "你的签名以假乱真，老师还夸家长的字比去年进步了。", effect: { int: 1, spr: 1 } }, fail: { text: "你把家长的名字签错了一个字，老师打电话来问你家是不是换人了。", effect: { spr: -2 } } },
+    { label: "模仿家长签名", check: { stat: "int", dc: 6 }, success: { text: "你的签名以假乱真，老师还夸家长的字比去年进步了。", effect: { int: 1, spr: 1 } }, fail: { text: "你把家长的名字签错了一个字，老师打电话来问你家是不是换人了。", effect: { spr: -2 } } },
     { label: "趁大人打游戏时递", chance: 0.5, success: { text: "大人头也不抬签了字，还塞给你十块钱，让你别挡着屏幕。", effect: { mny: 1 } }, fail: { text: "大人按下了暂停键。那天你终于明白，游戏暂停的那一刻最可怕。", effect: { spr: -1 } } },
     { label: "主动坦白", result: { text: "家长被你的诚实感动，当场给你报了周末补习班。坦白从宽，补习从严。", effect: { int: 1, spr: -1 } } }
   ] },
   { id: "l_kid_choice_pocket_money", age: [9, 12], weight: 6, mood: "normal", text: "你攒下了人生第一笔巨款：一百块。", choices: [
     { label: "全买刮刮乐", chance: 0.2, success: { text: "你刮中五百块，小卖部老板把你当成吉祥物，每次进货都请你来摸一摸。", effect: { mny: 2, spr: 1 } }, fail: { text: "一百块变成一沓刮开的纸片。你把它们贴满了一面墙，取名「梦想」。", effect: { mny: -1, spr: -1 } } },
-    { label: "倒卖香味橡皮", check: { stat: "mny", dc: 7 }, success: { text: "你从批发市场进了一箱香味橡皮，三天卖光，赚到了全班第一桶金。", effect: { mny: 2 } }, fail: { text: "橡皮进多了一百倍。此后的人生里，你再也没买过一块橡皮。", effect: { mny: -1 } } },
+    { label: "倒卖香味橡皮", check: { stat: "mny", dc: 5 }, success: { text: "你从批发市场进了一箱香味橡皮，三天卖光，赚到了全班第一桶金。", effect: { mny: 2 } }, fail: { text: "橡皮进多了一百倍。此后的人生里，你再也没买过一块橡皮。", effect: { mny: -1 } } },
     { label: "交给家长存着", result: { text: "家长说帮你存进银行。这张存折和你人生里所有被保管的钱一样，下落不明。", effect: { spr: -1 } } }
   ] },
   { id: "l_kid_choice_bully", age: [8, 12], weight: 5, mood: "crisis", text: "放学路上，两个高年级的拦住你要零花钱。", choices: [
-    { label: "跟他们讲道理", check: { stat: "int", dc: 9 }, success: { text: "你从校规讲到因果报应，讲到第四十分钟，他们哭着把自己的零花钱塞给了你。", effect: { mny: 1, spr: 1 }, tags: ["话痨"] }, fail: { text: "道理讲到一半你把自己绕晕了，最后反过来请他们每人吃了根冰棍。", effect: { mny: -1 } } },
-    { label: "大喊一声就跑", check: { stat: "str", dc: 7 }, success: { text: "你一路狂奔冲进校长办公室，顺手把他们举报了。校长夸你跑得真快。", effect: { str: 1 } }, fail: { text: "你跑反了方向，一头扎进他们中间。他们愣了一下，问你是不是来入伙的。", effect: { spr: -1 } } },
+    { label: "跟他们讲道理", check: { stat: "int", dc: 7 }, success: { text: "你从校规讲到因果报应，讲到第四十分钟，他们哭着把自己的零花钱塞给了你。", effect: { mny: 1, spr: 1 }, tags: ["话痨"] }, fail: { text: "道理讲到一半你把自己绕晕了，最后反过来请他们每人吃了根冰棍。", effect: { mny: -1 } } },
+    { label: "大喊一声就跑", check: { stat: "str", dc: 5 }, success: { text: "你一路狂奔冲进校长办公室，顺手把他们举报了。校长夸你跑得真快。", effect: { str: 1 } }, fail: { text: "你跑反了方向，一头扎进他们中间。他们愣了一下，问你是不是来入伙的。", effect: { spr: -1 } } },
     { label: "乖乖交钱", result: { text: "你交出五毛钱。他们嫌少，找了你三毛，叮嘱你下次多带点。", effect: { spr: -1 } } }
   ] },
   { id: "l_kid_choice_broken_window", age: [7, 11], weight: 5, mood: "twist", text: "你一脚把足球踢进了邻居家的玻璃窗。", choices: [
     { label: "躲起来装不知道", chance: 0.4, success: { text: "邻居把账算到了一只野猫头上。那只猫替你背了一辈子锅。", effect: { spr: 1 } }, fail: { text: "你在花坛后面躲得很好，可惜球上写着你的名字、班级和学号。", effect: { spr: -2 } } },
-    { label: "上门道歉", check: { stat: "chr", dc: 6 }, success: { text: "邻居奶奶被你的诚恳打动，不但没让赔，还留你吃了一顿饺子。", effect: { chr: 1, spr: 1 } }, fail: { text: "邻居收下了你的道歉，也收下了你三个月的零花钱。", effect: { mny: -1 } } },
+    { label: "上门道歉", check: { stat: "chr", dc: 4 }, success: { text: "邻居奶奶被你的诚恳打动，不但没让赔，还留你吃了一顿饺子。", effect: { chr: 1, spr: 1 } }, fail: { text: "邻居收下了你的道歉，也收下了你三个月的零花钱。", effect: { mny: -1 } } },
     { label: "说球是自己飞的", result: { text: "你认真讲解了空气动力学，邻居听得一愣一愣的，然后让你叫家长来赔钱。", effect: { int: 1, mny: -1 } } }
   ] },
   { id: "l_kid_choice_tony_haircut", age: [6, 10], weight: 5, mood: "normal", text: "理发店的托尼老师问你：今天想剪个什么发型？", choices: [
     { label: "要最酷的", chance: 0.5, success: { text: "托尼老师超常发挥，你顶着一头闪电纹回学校，成了全校最靓的仔。", effect: { chr: 2 } }, fail: { text: "托尼老师理解的酷是锅盖头。你戴了整整一学期帽子。", effect: { chr: -1, spr: -1 } } },
     { label: "跟上次一样", result: { text: "托尼老师早忘了上次是什么样，自信地给你剪了一个全新的「跟上次一样」。" } },
-    { label: "抢过剪刀自己来", check: { stat: "chr", dc: 9 }, success: { text: "你给自己剪出一款独家发型，下周全班排着队来求同款。", effect: { chr: 1 }, tags: ["显眼包"] }, fail: { text: "剪完照镜子，你决定接下来两个月的照片都只拍后脑勺。", effect: { chr: -2 } } }
+    { label: "抢过剪刀自己来", check: { stat: "chr", dc: 7 }, success: { text: "你给自己剪出一款独家发型，下周全班排着队来求同款。", effect: { chr: 1 }, tags: ["显眼包"] }, fail: { text: "剪完照镜子，你决定接下来两个月的照片都只拍后脑勺。", effect: { chr: -2 } } }
   ] },
   { id: "l_kid_meteorite", age: [6, 12], weight: 1, chance: 0.03, mood: "legend", text: "你在操场捡到一块发烫的石头，鉴定是陨石。学校把它镶在校门口，旁边刻上了你的名字。", effect: { mny: 3, int: 2, spr: 2 }, tags: ["有名气"] }
 ];
@@ -99,18 +99,18 @@ var life_3_default = [
   { id: "l_q_time_capsule_open", age: [0, 220], mood: "twist", queued: true, text: "你挖出时间胶囊，里面是自己写的纸条：「二十年后的我，应该是亿万富翁了吧？」你默默把它埋了回去。", effect: { spr: -1 } },
   { id: "l_kid_birthday_party", age: [6, 12], weight: 5, mood: "crisis", text: "你邀请全班来过生日，来了三个人，其中两个是走错门的外卖员。", effect: { spr: -1 } },
   { id: "l_kid_choice_summer_homework", age: [8, 12], weight: 7, mood: "normal", text: "暑假只剩最后一天，作业一个字没动。", choices: [
-    { label: "通宵补完", check: { stat: "str", dc: 8 }, success: { text: "你一夜写完四十页，右手的肌肉从此比左手发达一圈。", effect: { str: 1, int: 1 }, tags: ["熬夜冠军"] }, fail: { text: "写到凌晨你睡着了，口水把数学作业泡成了一张世界地图。", effect: { spr: -1 } } },
-    { label: "借同学的抄", check: { stat: "chr", dc: 7 }, success: { text: "全班第一把作业借给了你。你抄得太认真，差点把TA的名字也抄了上去。", effect: { spr: 1 } }, fail: { text: "你借到的是全班最后一名的作业，开学你俩一起被请进了办公室。", effect: { int: -1 } } },
+    { label: "通宵补完", check: { stat: "str", dc: 6 }, success: { text: "你一夜写完四十页，右手的肌肉从此比左手发达一圈。", effect: { str: 1, int: 1 }, tags: ["熬夜冠军"] }, fail: { text: "写到凌晨你睡着了，口水把数学作业泡成了一张世界地图。", effect: { spr: -1 } } },
+    { label: "借同学的抄", check: { stat: "chr", dc: 5 }, success: { text: "全班第一把作业借给了你。你抄得太认真，差点把TA的名字也抄了上去。", effect: { spr: 1 } }, fail: { text: "你借到的是全班最后一名的作业，开学你俩一起被请进了办公室。", effect: { int: -1 } } },
     { label: "赌老师不检查", chance: 0.3, success: { text: "老师真的没查。你的事迹在班里流传了三届。", effect: { spr: 2 } }, fail: { text: "老师不但查了，还让你站上讲台，当众朗读空白的作业本。", effect: { spr: -2 }, tags: ["显眼包"] } }
   ] },
   { id: "l_kid_choice_park_chess", age: [8, 12], weight: 5, mood: "lucky", text: "公园下象棋的大爷斜眼看你：小孩，敢不敢来一盘？", choices: [
-    { label: "跟大爷杀一盘", check: { stat: "int", dc: 10 }, success: { text: "你三步将死了大爷。周围十几位大爷沉默了，排着队挑战你到天黑。", effect: { int: 2, spr: 1 } }, fail: { text: "大爷赢了，还附赠两小时人生教育，从车马炮一路讲到TA年轻时的初恋。", effect: { spr: -1 } } },
-    { label: "在旁边瞎指点", check: { stat: "spr", dc: 6 }, success: { text: "你指点了一步臭棋，大爷居然赢了，硬塞给你一根冰棍当顾问费。", effect: { spr: 1 } }, fail: { text: "你刚开口，两位大爷同时转头瞪你。那一刻你懂了什么叫观棋不语。", effect: { spr: -1 } } },
+    { label: "跟大爷杀一盘", check: { stat: "int", dc: 8 }, success: { text: "你三步将死了大爷。周围十几位大爷沉默了，排着队挑战你到天黑。", effect: { int: 2, spr: 1 } }, fail: { text: "大爷赢了，还附赠两小时人生教育，从车马炮一路讲到TA年轻时的初恋。", effect: { spr: -1 } } },
+    { label: "在旁边瞎指点", check: { stat: "spr", dc: 4 }, success: { text: "你指点了一步臭棋，大爷居然赢了，硬塞给你一根冰棍当顾问费。", effect: { spr: 1 } }, fail: { text: "你刚开口，两位大爷同时转头瞪你。那一刻你懂了什么叫观棋不语。", effect: { spr: -1 } } },
     { label: "溜了溜了", result: { text: "你转身就跑，大爷在背后长叹：现在的年轻人，没一个敢下的。" } }
   ] },
   { id: "l_kid_choice_dentist", age: [6, 9], weight: 5, mood: "lucky", text: "牙医说你得拔一颗牙，你已经被按在了椅子上。", choices: [
-    { label: "勇敢张嘴", check: { stat: "spr", dc: 6 }, success: { text: "你一声没吭，牙医奖励你一颗糖。拔牙送糖，这个商业闭环你记了一辈子。", effect: { spr: 1, int: 1 } }, fail: { text: "你一张嘴就开嚎，嚎得隔壁诊室的大人也跟着哭了起来。", effect: { spr: -1 } } },
-    { label: "咬住牙医的手", check: { stat: "str", dc: 7 }, success: { text: "你咬得太狠，牙医手一抖，牙自己掉了，还省了一针麻药。", effect: { str: 1 } }, fail: { text: "牙医面不改色地抽回手，顺便又给你查出了三颗蛀牙。", effect: { mny: -1, spr: -1 } } },
+    { label: "勇敢张嘴", check: { stat: "spr", dc: 4 }, success: { text: "你一声没吭，牙医奖励你一颗糖。拔牙送糖，这个商业闭环你记了一辈子。", effect: { spr: 1, int: 1 } }, fail: { text: "你一张嘴就开嚎，嚎得隔壁诊室的大人也跟着哭了起来。", effect: { spr: -1 } } },
+    { label: "咬住牙医的手", check: { stat: "str", dc: 5 }, success: { text: "你咬得太狠，牙医手一抖，牙自己掉了，还省了一针麻药。", effect: { str: 1 } }, fail: { text: "牙医面不改色地抽回手，顺便又给你查出了三颗蛀牙。", effect: { mny: -1, spr: -1 } } },
     { label: "趁护士不注意跑", chance: 0.3, success: { text: "你成功逃出诊所。那颗牙一个月后自己掉了，掉进了你的汤里。", effect: { spr: 1 } }, fail: { text: "保安在门口一把抱起你送回椅子，全诊所的病人都在鼓掌。", effect: { spr: -1 } } }
   ] }
 ];
@@ -122,29 +122,29 @@ var life_4_default = [
   { id: "l_teen_nobody_gets_me", age: [13, 16], weight: 6, mood: "twist", text: "你半夜发动态：「这个世界没人懂我。」第一个评论来自家里大人：「懂了，作业写完没？」", tags: ["中二病"] },
   { id: "l_teen_flashlight_novel", age: [13, 17], weight: 6, mood: "normal", text: "你在被窝里打手电看小说到凌晨，近视涨了两百度，对修仙境界的了解远超数学课本。", effect: { int: -1, spr: 1 }, tags: ["熬夜冠军"] },
   { id: "l_teen_pe_borrowed", age: [13, 17], weight: 7, mood: "crisis", text: "体育课又被数学老师借走了，理由是体育老师病了。窗外，体育老师正在打篮球。", effect: { spr: -1 } },
-  { id: "l_teen_notebook_blackmarket", age: [13, 17], weight: 5, mood: "lucky", text: "你的错题本被学弟学妹复印传阅，黑市价格炒到了五十块一本。", effect: { mny: 1, int: 1 }, tags: ["学霸"], when: { min: { int: 9 } } },
+  { id: "l_teen_notebook_blackmarket", age: [13, 17], weight: 5, mood: "lucky", text: "你的错题本被学弟学妹复印传阅，黑市价格炒到了五十块一本。", effect: { mny: 1, int: 1 }, tags: ["学霸"], when: { min: { int: 7 } } },
   { id: "l_teen_blackboard_dog", age: [13, 17], weight: 5, mood: "normal", text: "数学课你一个字没听懂，但发现黑板角落有块污渍像一只小狗，你盯着它看了一整个学期。", effect: { spr: 1 }, tags: ["学渣"], when: { max: { int: 3 } } },
-  { id: "l_teen_id_photo_sign", age: [13, 17], weight: 5, mood: "lucky", text: "照相馆把你的证件照放大挂在门口当招牌。来拍照的人都指着它说：就照这个拍。", effect: { chr: 1 }, when: { min: { chr: 9 } } },
+  { id: "l_teen_id_photo_sign", age: [13, 17], weight: 5, mood: "lucky", text: "照相馆把你的证件照放大挂在门口当招牌。来拍照的人都指着它说：就照这个拍。", effect: { chr: 1 }, when: { min: { chr: 7 } } },
   { id: "l_teen_ear_piercing", age: [13, 17], weight: 5, mood: "twist", text: "你偷偷打了耳洞，全家一周都没发现。等你自己想起来时，耳洞已经长好了。", effect: { spr: -1 }, when: { max: { chr: 3 } } },
-  { id: "l_teen_watch_seat", age: [13, 17], weight: 5, mood: "normal", text: "同学认出你的手表值一套房，班主任连夜把你的座位调到了离窗户最远的地方。", when: { min: { mny: 9 } } },
+  { id: "l_teen_watch_seat", age: [13, 17], weight: 5, mood: "normal", text: "同学认出你的手表值一套房，班主任连夜把你的座位调到了离窗户最远的地方。", when: { min: { mny: 7 } } },
   { id: "l_teen_open_mouth_shoes", age: [13, 17], weight: 5, mood: "normal", text: "你的运动鞋开胶了，粘了五次。体测那天，它张着嘴陪你跑完了一千米。", effect: { str: 1 }, when: { max: { mny: 2 } } },
   { id: "l_teen_pullup_hang", age: [13, 17], weight: 5, mood: "crisis", text: "体测引体向上，你挂在单杠上一动不动坚持了三分钟。成绩记零分，老师记住了你的毅力。", effect: { spr: -1 }, when: { max: { str: 3 } } },
-  { id: "l_teen_dunk_hoop", age: [13, 17], weight: 5, mood: "lucky", text: "你一记扣篮把篮筐整个扣了下来。校长说不用赔，但请你别再扣了，学校只剩两个筐。", effect: { str: 1 }, when: { min: { str: 9 } } },
+  { id: "l_teen_dunk_hoop", age: [13, 17], weight: 5, mood: "lucky", text: "你一记扣篮把篮筐整个扣了下来。校长说不用赔，但请你别再扣了，学校只剩两个筐。", effect: { str: 1 }, when: { min: { str: 7 } } },
   { id: "l_teen_phone_confiscated", age: [13, 15], weight: 6, mood: "crisis", text: "你上课偷玩手机被抓，班主任没收后锁进了抽屉，说毕业那天还你。", effect: { spr: -1 }, next: { delay: 3, id: "l_q_phone_returned" } },
   { id: "l_q_phone_returned", age: [0, 220], mood: "twist", queued: true, text: "毕业那天班主任真把手机还你了。你开机一看，那个游戏三年前就停服了。", effect: { spr: 1 } },
   { id: "l_teen_choice_class_election", age: [13, 15], weight: 6, mood: "normal", text: "班里要选文艺委员，没人报名，全班齐刷刷地看向你。", choices: [
-    { label: "上台竞选演讲", check: { stat: "chr", dc: 8 }, success: { text: "你的演讲让全班起立鼓掌，班主任把你的稿子贴在了墙上当范文。", effect: { chr: 1, spr: 1 }, tags: ["社牛"] }, fail: { text: "你一紧张把竞选稿念成了检讨书。全班沉默，班主任却满意地点了点头。", effect: { spr: -1 } } },
+    { label: "上台竞选演讲", check: { stat: "chr", dc: 6 }, success: { text: "你的演讲让全班起立鼓掌，班主任把你的稿子贴在了墙上当范文。", effect: { chr: 1, spr: 1 }, tags: ["社牛"] }, fail: { text: "你一紧张把竞选稿念成了检讨书。全班沉默，班主任却满意地点了点头。", effect: { spr: -1 } } },
     { label: "装睡躲过去", chance: 0.5, success: { text: "你睡得太逼真，投票时大家都不好意思叫醒你。", effect: { spr: 1 } }, fail: { text: "你装睡时打了个响亮的呼噜，全票当选，理由是「有表演天赋」。", effect: { spr: -1 }, tags: ["显眼包"] } },
     { label: "提名同桌", result: { text: "同桌当选了。TA上任后的第一道命令，是让你去搬音响。", effect: { str: 1 } } }
   ] },
   { id: "l_teen_choice_haunted_toilet", age: [15, 17], weight: 5, mood: "twist", text: "宿舍传说半夜十二点厕所里有哭声。室友赌你不敢去看。", choices: [
-    { label: "打着手电去看", check: { stat: "spr", dc: 8 }, success: { text: "你推开门，是宿管阿姨边洗衣服边看苦情剧，哭得比剧里还惨。", effect: { spr: 2 } }, fail: { text: "走到一半手电没电了，你尖叫着跑回宿舍。你的叫声成了新的传说。", effect: { spr: -1 } } },
+    { label: "打着手电去看", check: { stat: "spr", dc: 6 }, success: { text: "你推开门，是宿管阿姨边洗衣服边看苦情剧，哭得比剧里还惨。", effect: { spr: 2 } }, fail: { text: "走到一半手电没电了，你尖叫着跑回宿舍。你的叫声成了新的传说。", effect: { spr: -1 } } },
     { label: "赌注翻倍再去", chance: 0.4, success: { text: "你赢了一个月的早饭。哭声的来源至今成谜，但你吃得很饱。", effect: { mny: 1, spr: 1 } }, fail: { text: "你还没走到厕所就撞上查寝老师，被罚抄宿舍守则二十遍。", effect: { spr: -1 } } },
     { label: "蒙头睡觉", result: { text: "第二天全宿舍都说半夜听见了哭声。你没敢说，那是你在说梦话。" } }
   ] },
   { id: "l_teen_choice_green_hair", age: [15, 17], weight: 5, mood: "twist", text: "你偷偷把头发染成了荧光绿。明天就要上学了。", choices: [
-    { label: "顶着绿头上学", check: { stat: "chr", dc: 9 }, success: { text: "全校都在看你，连校长都没说什么。第二周，学生会集体染了同款。", effect: { chr: 2 }, tags: ["显眼包"] }, fail: { text: "教导主任把你拦在校门口，用黑色马克笔给你涂了一上午。", effect: { chr: -1, spr: -1 } } },
-    { label: "说是泳池氯水泡的", check: { stat: "int", dc: 8 }, success: { text: "你讲得头头是道，化学老师还把你的头发当成了课堂案例。", effect: { int: 1 } }, fail: { text: "老师只问了一句：我们学校哪来的游泳池？", effect: { spr: -1 } } },
+    { label: "顶着绿头上学", check: { stat: "chr", dc: 7 }, success: { text: "全校都在看你，连校长都没说什么。第二周，学生会集体染了同款。", effect: { chr: 2 }, tags: ["显眼包"] }, fail: { text: "教导主任把你拦在校门口，用黑色马克笔给你涂了一上午。", effect: { chr: -1, spr: -1 } } },
+    { label: "说是泳池氯水泡的", check: { stat: "int", dc: 6 }, success: { text: "你讲得头头是道，化学老师还把你的头发当成了课堂案例。", effect: { int: 1 } }, fail: { text: "老师只问了一句：我们学校哪来的游泳池？", effect: { spr: -1 } } },
     { label: "连夜染回黑色", result: { text: "你连夜染回黑色，可惜没洗干净。阳光一照，你的头顶泛着幽幽的绿光。" } }
   ] }
 ];
@@ -165,27 +165,27 @@ var life_5_default = [
   { id: "l_teen_formula_legend", age: [13, 17], weight: 1, chance: 0.03, mood: "legend", text: "你在草稿纸上随手写的式子被路过的教授捡走。三年后，期刊上出现了「{me}猜想」。", effect: { int: 4, spr: 2 }, tags: ["有名气"] },
   { id: "l_teen_choice_lost_wallet", age: [13, 17], weight: 5, mood: "lucky", text: "你在路边捡到一个钱包，里面有两千块现金。", choices: [
     { label: "交给警察叔叔", result: { text: "失主送来一面锦旗和一箱苹果。锦旗至今挂在你家客厅最显眼的位置。", effect: { chr: 1, spr: 1 } } },
-    { label: "原地等失主", check: { stat: "spr", dc: 7 }, success: { text: "失主回来时你正蹲在路边背单词。TA感动得请你吃了一顿火锅。", effect: { spr: 1 } }, fail: { text: "你等了三个小时，失主没来，城管来了，问你在这里摆什么摊。", effect: { spr: -1 } } },
+    { label: "原地等失主", check: { stat: "spr", dc: 5 }, success: { text: "失主回来时你正蹲在路边背单词。TA感动得请你吃了一顿火锅。", effect: { spr: 1 } }, fail: { text: "你等了三个小时，失主没来，城管来了，问你在这里摆什么摊。", effect: { spr: -1 } } },
     { label: "顺着会员卡找人", chance: 0.5, success: { text: "你凭一张会员卡找到了失主，对方是个老板，硬塞给你一个大红包。", effect: { mny: 2 } }, fail: { text: "你照着卡找到一家健身房，被销售缠了一小时，办了张卡才脱身。", effect: { mny: -1 } } }
   ] },
   { id: "l_teen_choice_streetball", age: [14, 17], weight: 5, mood: "normal", text: "隔壁班下战书，要和你们班斗牛，赌注是一个月的值日。", choices: [
-    { label: "上场打主力", check: { stat: "str", dc: 9 }, success: { text: "你一个人砍下二十分。接下来一个月，隔壁班负责你们班的拖地。", effect: { str: 1, spr: 1 } }, fail: { text: "你的三分球划出一道完美弧线，精准砸中了自己班的班主任。", effect: { spr: -1 } } },
-    { label: "当啦啦队", check: { stat: "chr", dc: 6 }, success: { text: "你的啦啦操让对面看呆了，趁着他们发愣，你们班连进三球。", effect: { chr: 1 } }, fail: { text: "你喊加油喊破了音，对面以为你在给他们加油，士气大振。", effect: { spr: -1 } } },
+    { label: "上场打主力", check: { stat: "str", dc: 7 }, success: { text: "你一个人砍下二十分。接下来一个月，隔壁班负责你们班的拖地。", effect: { str: 1, spr: 1 } }, fail: { text: "你的三分球划出一道完美弧线，精准砸中了自己班的班主任。", effect: { spr: -1 } } },
+    { label: "当啦啦队", check: { stat: "chr", dc: 4 }, success: { text: "你的啦啦操让对面看呆了，趁着他们发愣，你们班连进三球。", effect: { chr: 1 } }, fail: { text: "你喊加油喊破了音，对面以为你在给他们加油，士气大振。", effect: { spr: -1 } } },
     { label: "开盘坐庄", chance: 0.5, success: { text: "你押中了，用辣条当筹码，赢走了全年级一周的零食。", effect: { mny: 2 } }, fail: { text: "你押错了，赔光一学期的辣条，成了全年级第一位负翁。", effect: { mny: -1 } } }
   ] },
   { id: "l_teen_choice_family_it", age: [13, 17], weight: 5, mood: "normal", text: "家里电脑蓝屏了。全家人都看着你，因为你是家里唯一「懂电脑」的人。", choices: [
     { label: "重启试试", chance: 0.6, success: { text: "重启后好了。你从此成为家族指定技术顾问，每年过年都要给全家修手机。", effect: { int: 1 } }, fail: { text: "重启后它连机都开不了了。家里人看你的眼神，从崇拜变成了怀疑。", effect: { spr: -1 } } },
-    { label: "拆开机箱研究", check: { stat: "int", dc: 10 }, success: { text: "你清出半斤灰，电脑跑得比新买的还快。家里人觉得你会魔法。", effect: { int: 2 } }, fail: { text: "装回去时多出两颗螺丝。那台电脑从此一开机就唱歌。", effect: { mny: -1 } } },
+    { label: "拆开机箱研究", check: { stat: "int", dc: 8 }, success: { text: "你清出半斤灰，电脑跑得比新买的还快。家里人觉得你会魔法。", effect: { int: 2 } }, fail: { text: "装回去时多出两颗螺丝。那台电脑从此一开机就唱歌。", effect: { mny: -1 } } },
     { label: "宣布它寿终正寝", result: { text: "家里人含泪买了台新电脑，并把开机密码设成了你不知道的。", effect: { spr: -1 } } }
   ] },
   { id: "l_teen_choice_run_away", age: [14, 17], weight: 5, mood: "crisis", text: "跟家里大吵一架后，你收拾好书包，宣布要离家出走。", choices: [
-    { label: "说走就走", check: { stat: "mny", dc: 8 }, success: { text: "你住进同学家，TA家的饭太好吃，你乐不思蜀，最后是被TA家长劝回去的。", effect: { spr: 1 } }, fail: { text: "你走到小区门口清点家当：八块五。你买了一根烤肠，回家了。", effect: { spr: -1 } } },
+    { label: "说走就走", check: { stat: "mny", dc: 6 }, success: { text: "你住进同学家，TA家的饭太好吃，你乐不思蜀，最后是被TA家长劝回去的。", effect: { spr: 1 } }, fail: { text: "你走到小区门口清点家当：八块五。你买了一根烤肠，回家了。", effect: { spr: -1 } } },
     { label: "在楼下等人来劝", chance: 0.5, success: { text: "家里人追下楼把你哄了回去，还许诺了一部新手机。", effect: { mny: 1, spr: 1 } }, fail: { text: "你在楼下等了两个小时，没人来。上楼一看，全家正在吃火锅。", effect: { spr: -2 } } },
     { label: "写日记骂一顿", result: { text: "你在日记里骂了整整五页。十年后翻出来读，你笑得比当时哭得还响。", effect: { spr: 1 } } }
   ] },
   { id: "l_teen_choice_summer_job", age: [16, 17], weight: 5, mood: "lucky", text: "暑假到了，你想去打一份工。", choices: [
-    { label: "去奶茶店摇奶茶", check: { stat: "str", dc: 7 }, success: { text: "你摇得又快又稳，客人说喝出了高级餐厅的味道，店长给你涨了一块钱时薪。", effect: { mny: 1, str: 1 } }, fail: { text: "上班第一天你就摇飞了杯盖，一杯珍珠奶茶精准地扣在了店长头上。", effect: { spr: -1 } } },
-    { label: "去街上发传单", check: { stat: "chr", dc: 7 }, success: { text: "你笑得太灿烂，路人以为你在拍广告，接过传单还要跟你合影。", effect: { chr: 1, mny: 1 } }, fail: { text: "一下午没人接你的传单。你把它们折成纸飞机，被保洁阿姨追了两条街。", effect: { mny: -1 } } },
+    { label: "去奶茶店摇奶茶", check: { stat: "str", dc: 5 }, success: { text: "你摇得又快又稳，客人说喝出了高级餐厅的味道，店长给你涨了一块钱时薪。", effect: { mny: 1, str: 1 } }, fail: { text: "上班第一天你就摇飞了杯盖，一杯珍珠奶茶精准地扣在了店长头上。", effect: { spr: -1 } } },
+    { label: "去街上发传单", check: { stat: "chr", dc: 5 }, success: { text: "你笑得太灿烂，路人以为你在拍广告，接过传单还要跟你合影。", effect: { chr: 1, mny: 1 } }, fail: { text: "一下午没人接你的传单。你把它们折成纸飞机，被保洁阿姨追了两条街。", effect: { mny: -1 } } },
     { label: "在家躺着", result: { text: "你在家躺了一整个暑假，体重涨了五斤，快乐也涨了五斤。", effect: { spr: 1 } } }
   ] }
 ];
@@ -199,30 +199,30 @@ var life_6_default = [
   { id: "l_adult_panda_eyes", age: [20, 29], weight: 5, mood: "crisis", text: "你连熬了一个月的夜。某天早上照镜子，黑眼圈已经垂到了颧骨，像戴着一副墨镜。", effect: { str: -1, chr: -1 }, when: { tags: ["熬夜冠军"] } },
   { id: "l_adult_gym_card", age: [18, 29], weight: 6, mood: "normal", text: "你办了一张三千块的健身年卡，一共去了两次。第二次是去退卡，没退成。", effect: { mny: -1 }, next: { delay: 4, id: "l_q_gym_runaway" } },
   { id: "l_q_gym_runaway", age: [0, 220], mood: "twist", queued: true, text: "那家健身房终于倒闭了，老板跑路前把器械抵给会员。你分到一只哑铃，这是你离健身最近的一次。", effect: { str: 1 } },
-  { id: "l_adult_gym_lecture", age: [20, 29], weight: 5, mood: "lucky", text: "你在健身房一个人霸占深蹲架，教练过来请你给会员上示范课，还免了你的年费。", effect: { str: 1 }, tags: ["健身狂"], when: { min: { str: 9 } } },
+  { id: "l_adult_gym_lecture", age: [20, 29], weight: 5, mood: "lucky", text: "你在健身房一个人霸占深蹲架，教练过来请你给会员上示范课，还免了你的年费。", effect: { str: 1 }, tags: ["健身狂"], when: { min: { str: 7 } } },
   { id: "l_adult_parcel_scam", age: [18, 29], weight: 5, mood: "crisis", text: "有人打电话说你的快递丢了要理赔，热情地教你操作了半小时。最后，你的余额理赔给了对方。", effect: { mny: -2, spr: -1 }, tags: ["被骗过"] },
   { id: "l_adult_lottery", age: [18, 29], weight: 3, chance: 0.05, mood: "lucky", text: "你随手机选了一注彩票，中了二等奖。你把彩票缝进袜子里，坐了三个小时公交去兑奖。", effect: { mny: 4, spr: 2 }, tags: ["彩票中奖"], next: { delay: 1, id: "l_q_lottery_relatives" } },
   { id: "l_q_lottery_relatives", age: [0, 220], mood: "twist", queued: true, text: "中奖的消息传开后，家族群一夜多了四十个亲戚。每一个都说记得你小时候的样子。", effect: { mny: -1 } },
   { id: "l_adult_crazy_review", age: [18, 29], weight: 5, mood: "lucky", text: "外卖晚到半小时，你给店家写了八百字的发疯文学好评。老板截图发到网上，你火了。", effect: { spr: 1 }, tags: ["发疯文学"] },
-  { id: "l_adult_slipper_viral", age: [18, 29], weight: 5, mood: "lucky", text: "你随手拍了段走路的视频，第二天十万点赞，评论区全在问你脚上拖鞋的链接。", effect: { chr: 1, spr: 1 }, tags: ["有名气"], when: { min: { chr: 8 } } },
+  { id: "l_adult_slipper_viral", age: [18, 29], weight: 5, mood: "lucky", text: "你随手拍了段走路的视频，第二天十万点赞，评论区全在问你脚上拖鞋的链接。", effect: { chr: 1, spr: 1 }, tags: ["有名气"], when: { min: { chr: 6 } } },
   { id: "l_adult_beauty_cam", age: [18, 29], weight: 5, mood: "twist", text: "你下载了一款美颜相机，镜头弹出提示：「未检测到人脸，请正对屏幕。」", effect: { spr: -1 }, when: { max: { chr: 3 } } },
   { id: "l_adult_choice_marathon", age: [20, 29], weight: 5, mood: "lucky", text: "朋友替你报名了全程马拉松，比赛就在明天早上七点。", choices: [
-    { label: "跑完全程", check: { stat: "str", dc: 10 }, success: { text: "你跑完了四十二公里。冲线时，一位早到半小时的八十岁大爷给你递了瓶水。", effect: { str: 2, spr: 1 } }, fail: { text: "你在第五公里被收容车收走。车上的人一起唱起了歌，你觉得这才是马拉松的精髓。", effect: { spr: 1 } } },
+    { label: "跑完全程", check: { stat: "str", dc: 8 }, success: { text: "你跑完了四十二公里。冲线时，一位早到半小时的八十岁大爷给你递了瓶水。", effect: { str: 2, spr: 1 } }, fail: { text: "你在第五公里被收容车收走。车上的人一起唱起了歌，你觉得这才是马拉松的精髓。", effect: { spr: 1 } } },
     { label: "抄近道", chance: 0.3, success: { text: "你抄的小路迷了路，阴差阳错跑到终点。主办方查了轨迹，你一共跑了五十公里。", effect: { str: 2 } }, fail: { text: "你抄的近道是条死胡同。胡同里已经站着二十个想抄近道的人。", effect: { spr: -1 } } },
     { label: "跑到补给站就停", result: { text: "你在第一个补给站吃了六根香蕉和四块巧克力，然后坐地铁回家了。", effect: { spr: 1 } } }
   ] },
   { id: "l_adult_choice_livestream", age: [18, 29], weight: 5, mood: "lucky", text: "你一时兴起，开了人生第一场直播。", choices: [
-    { label: "唱歌", check: { stat: "chr", dc: 9 }, success: { text: "一首歌唱完，直播间涌进五千人，有人刷了个火箭。你决定明天接着唱。", effect: { chr: 1, mny: 1 }, tags: ["网红"] }, fail: { text: "唯一的观众留言：「主播能换首歌吗？或者换个人？」", effect: { spr: -1 } } },
-    { label: "吃播", check: { stat: "str", dc: 8 }, success: { text: "你一口气吃了十个汉堡，弹幕刷满「主播的胃是黑洞」，第二天收到了零食代言。", effect: { mny: 1 } }, fail: { text: "吃到第三个你就顶不住了。下播后，你去医院挂了个消化科。", effect: { str: -1 } } },
+    { label: "唱歌", check: { stat: "chr", dc: 7 }, success: { text: "一首歌唱完，直播间涌进五千人，有人刷了个火箭。你决定明天接着唱。", effect: { chr: 1, mny: 1 }, tags: ["网红"] }, fail: { text: "唯一的观众留言：「主播能换首歌吗？或者换个人？」", effect: { spr: -1 } } },
+    { label: "吃播", check: { stat: "str", dc: 6 }, success: { text: "你一口气吃了十个汉堡，弹幕刷满「主播的胃是黑洞」，第二天收到了零食代言。", effect: { mny: 1 } }, fail: { text: "吃到第三个你就顶不住了。下播后，你去医院挂了个消化科。", effect: { str: -1 } } },
     { label: "对着镜头发呆", chance: 0.2, success: { text: "你发呆了两小时，被网友封为「赛博冥想大师」，一夜涨粉一万。", effect: { spr: 2 }, tags: ["网红"] }, fail: { text: "你发呆了两小时，唯一的观众是你自己挂着的小号。", effect: { spr: -1 } } }
   ] },
   { id: "l_adult_choice_rent_hike", age: [20, 29], weight: 5, mood: "crisis", text: "房东通知你，下个月房租涨五百。", choices: [
-    { label: "跟房东砍价", check: { stat: "chr", dc: 8 }, success: { text: "你跟房东聊起TA年轻时的梦想，TA听得热泪盈眶，涨五百改成了降两百。", effect: { mny: 1 } }, fail: { text: "你砍得太狠，房东决定再涨两百，顺便收回了你的洗衣机。", effect: { mny: -1 } } },
-    { label: "连夜搬家", check: { stat: "str", dc: 7 }, success: { text: "你一个人一夜搬完了家。楼下大爷以为你在跑路，还帮你扛了两箱书。", effect: { str: 1 } }, fail: { text: "搬到一半你闪了腰，躺在纸箱堆里。房东带人看房，以为你是配套家具。", effect: { str: -1 } } },
+    { label: "跟房东砍价", check: { stat: "chr", dc: 6 }, success: { text: "你跟房东聊起TA年轻时的梦想，TA听得热泪盈眶，涨五百改成了降两百。", effect: { mny: 1 } }, fail: { text: "你砍得太狠，房东决定再涨两百，顺便收回了你的洗衣机。", effect: { mny: -1 } } },
+    { label: "连夜搬家", check: { stat: "str", dc: 5 }, success: { text: "你一个人一夜搬完了家。楼下大爷以为你在跑路，还帮你扛了两箱书。", effect: { str: 1 } }, fail: { text: "搬到一半你闪了腰，躺在纸箱堆里。房东带人看房，以为你是配套家具。", effect: { str: -1 } } },
     { label: "认了", result: { text: "你认了。从此你的外卖从两荤一素变成了一荤两素。", effect: { mny: -1 } } }
   ] },
   { id: "l_adult_choice_where_to_live", age: [22, 29], weight: 6, mood: "normal", major: true, scene: "crossroads, train station platform, suitcase, city skyline at dusk, departure board, countryside road, wind, contemplative atmosphere", text: "大城市和老家，你得选一个地方过下半辈子。", choices: [
-    { label: "留在大城市拼", check: { stat: "str", dc: 8 }, success: { text: "你扛住了每天三小时通勤，练成在地铁上站着睡觉的绝技，存款终于有了五位数。", effect: { mny: 2, str: -1 } }, fail: { text: "大城市还没赶你走，你的腰先撑不住了。你带着一箱护腰回了老家。", effect: { str: -2, mny: -1 } } },
+    { label: "留在大城市拼", check: { stat: "str", dc: 6 }, success: { text: "你扛住了每天三小时通勤，练成在地铁上站着睡觉的绝技，存款终于有了五位数。", effect: { mny: 2, str: -1 } }, fail: { text: "大城市还没赶你走，你的腰先撑不住了。你带着一箱护腰回了老家。", effect: { str: -2, mny: -1 } } },
     { label: "去海边开民宿", chance: 0.4, success: { text: "你的民宿因为老板太佛系上了热搜，订单排到了明年。", effect: { mny: 3, spr: 2 }, tags: ["有名气"] }, fail: { text: "民宿开了半年，唯一的回头客是一只每天来蹭饭的海鸥。", effect: { mny: -3, spr: 1 } } },
     { label: "回老家过日子", result: { text: "你回了老家，每天睡到自然醒，三个月胖了十斤，邻居都夸你气色好。", effect: { spr: 2, mny: -1 } } }
   ] }
@@ -230,10 +230,10 @@ var life_6_default = [
 
 // ../data/events/life-7.json
 var life_7_default = [
-  { id: "l_adult_genius_ban", age: [18, 26], weight: 4, mood: "twist", text: "你在答题软件上连对五百题，系统判定你开了外挂，封号七天。申诉时你又答对了验证题，又封了七天。", effect: { spr: -1 }, when: { min: { int: 9 } } },
+  { id: "l_adult_genius_ban", age: [18, 26], weight: 4, mood: "twist", text: "你在答题软件上连对五百题，系统判定你开了外挂，封号七天。申诉时你又答对了验证题，又封了七天。", effect: { spr: -1 }, when: { min: { int: 7 } } },
   { id: "l_adult_iq_niche", age: [18, 29], weight: 4, mood: "twist", text: "你做了个网上的智商测试，结果写着：「您的思维方式较为小众。」你截图发朋友圈，配文：小众但精致。", effect: { spr: 1 }, when: { max: { int: 3 } } },
   { id: "l_adult_instant_noodle", age: [18, 27], weight: 5, mood: "crisis", text: "月底只剩二十块，你一包泡面分三顿吃。第三顿只剩调料包冲开水，你管它叫高汤。", effect: { str: -1 }, when: { max: { mny: 2 } } },
-  { id: "l_adult_buy_the_shop", age: [18, 29], weight: 4, mood: "lucky", text: "你嫌楼下奶茶店排队太久，干脆把店买了下来。现在你每天还是排队，只是排在最前面。", effect: { mny: -1, spr: 2 }, when: { min: { mny: 9 } } },
+  { id: "l_adult_buy_the_shop", age: [18, 29], weight: 4, mood: "lucky", text: "你嫌楼下奶茶店排队太久，干脆把店买了下来。现在你每天还是排队，只是排在最前面。", effect: { mny: -1, spr: 2 }, when: { min: { mny: 7 } } },
   { id: "l_adult_six_floor", age: [18, 29], weight: 4, mood: "crisis", text: "电梯停运，你爬到四楼就坐在台阶上喘。邻居路过看了你一眼，顺手帮你叫了救护车。", effect: { str: -1 }, when: { max: { str: 3 } } },
   { id: "l_adult_succulent", age: [18, 28], weight: 5, mood: "normal", text: "网上都说多肉怎么养都死不了。你养的三盆全死了，卖家建议你改养塑料花。", effect: { spr: -1 }, next: { delay: 5, id: "l_q_succulent_bloom" } },
   { id: "l_q_succulent_bloom", age: [0, 220], mood: "lucky", queued: true, text: "阳台角落那盆早被你忘了的枯多肉，突然开了一朵小黄花。你盯着它，感觉被一盆植物原谅了。", effect: { spr: 2 } },
@@ -245,23 +245,23 @@ var life_7_default = [
   { id: "l_adult_mountain_lost", age: [18, 29], weight: 5, mood: "normal", text: "你爬野山迷了路，走了四个小时，在山顶看见一家小卖部。矿泉水十五一瓶，你买了三瓶。", effect: { str: 1, mny: -1 } },
   { id: "l_adult_ancient_painting", age: [18, 29], weight: 2, chance: 0.03, mood: "legend", text: "你在旧货摊花五块钱买了幅画挡墙皮。鉴定师说是真迹，拍卖的钱够你把整栋楼的墙都刷一遍。", effect: { mny: 6, spr: 2 }, tags: ["有名气"] },
   { id: "l_adult_choice_scam_dm", age: [18, 29], weight: 5, mood: "normal", text: "陌生人私信你：「亲，你的账号涉嫌违规，请点击链接解冻。」", choices: [
-    { label: "识破套路", check: { stat: "int", dc: 7 }, success: { text: "你反手举报了对方，平台奖励你一张五元优惠券，满一百可用。", effect: { int: 1 } }, fail: { text: "你点了链接，输了验证码，然后看着余额变成了一串感叹号。", effect: { mny: -2, spr: -1 }, tags: ["被骗过"] } },
+    { label: "识破套路", check: { stat: "int", dc: 5 }, success: { text: "你反手举报了对方，平台奖励你一张五元优惠券，满一百可用。", effect: { int: 1 } }, fail: { text: "你点了链接，输了验证码，然后看着余额变成了一串感叹号。", effect: { mny: -2, spr: -1 }, tags: ["被骗过"] } },
     { label: "回复我也是骗子", chance: 0.4, success: { text: "对方沉默了三分钟，回了句「同行别卷」，从此再没来过。", effect: { spr: 1 } }, fail: { text: "对方跟你聊了一下午行业心得，最后收了你九十九块培训费。", effect: { mny: -1 }, tags: ["被骗过"] } },
     { label: "直接拉黑", result: { text: "你拉黑了对方，顺手把手机调成老年模式。字大到骗子的链接都显示不全。", effect: { spr: 1 } } }
   ] },
   { id: "l_adult_choice_karaoke", age: [18, 29], weight: 5, mood: "normal", text: "聚会去唱歌，麦克风传到你手里，包厢突然安静了。", choices: [
-    { label: "嗨唱全场", check: { stat: "spr", dc: 7 }, success: { text: "你一首歌把包厢唱成了演唱会，隔壁包厢的人过来敲门要合影。", effect: { spr: 2 }, tags: ["社牛"] }, fail: { text: "你开口第一句就破音，全场默契地低头看起了手机。", effect: { spr: -1 } } },
+    { label: "嗨唱全场", check: { stat: "spr", dc: 5 }, success: { text: "你一首歌把包厢唱成了演唱会，隔壁包厢的人过来敲门要合影。", effect: { spr: 2 }, tags: ["社牛"] }, fail: { text: "你开口第一句就破音，全场默契地低头看起了手机。", effect: { spr: -1 } } },
     { label: "点首冷门歌", chance: 0.35, success: { text: "那首冷门歌正好是老同学的心头好，TA拉着你合唱到凌晨，说终于找到了知音。", effect: { spr: 2 } }, fail: { text: "前奏放了两分钟，全场都在问这是什么歌。你也想问，因为你忘了词。", effect: { spr: -1 } } },
     { label: "把麦递出去", result: { text: "你把麦递给旁边的人，TA又递给了下一个。麦克风转了一圈回到你手里，包厢到时间了。" } }
   ] },
   { id: "l_adult_choice_fund", age: [22, 29], weight: 5, mood: "twist", text: "同事说有支基金今年要起飞，你盯着工资卡犹豫了。", choices: [
     { label: "全部梭哈", chance: 0.3, success: { text: "基金真涨了，你半年赚出一辆电动车。同事买得比你早，赚了一辆自行车。", effect: { mny: 3, spr: 1 } }, fail: { text: "基金跌了一半。你把软件图标藏进了一个文件夹，文件夹名叫「别看」。", effect: { mny: -3, spr: -1 } } },
-    { label: "研究一下再买", check: { stat: "int", dc: 9 }, success: { text: "你研究了三天，发现推荐的同事是基金公司的客服。你转头买了指数，稳稳赚了一点。", effect: { mny: 1, int: 1 } }, fail: { text: "你研究到一半，把K线图看成了心电图，觉得它需要急救。", effect: { spr: -1 } } },
+    { label: "研究一下再买", check: { stat: "int", dc: 7 }, success: { text: "你研究了三天，发现推荐的同事是基金公司的客服。你转头买了指数，稳稳赚了一点。", effect: { mny: 1, int: 1 } }, fail: { text: "你研究到一半，把K线图看成了心电图，觉得它需要急救。", effect: { spr: -1 } } },
     { label: "存定期", result: { text: "你存了定期。利息到账那天，你买了两根冰棍庆祝，花得一分不剩。", effect: { spr: 1 } } }
   ] },
   { id: "l_adult_choice_holiday", age: [22, 29], weight: 5, mood: "normal", text: "年假终于批下来了，整整七天。", choices: [
-    { label: "七天打卡七城", check: { stat: "str", dc: 8 }, success: { text: "你七天跑了七座城市，朋友圈九宫格发了六组。回来上班，同事以为你被外派了。", effect: { spr: 2 }, tags: ["特种兵"] }, fail: { text: "第三天你在高铁上睡过了站，醒来发现车又开回了出发的城市。", effect: { str: -1, spr: -1 } } },
-    { label: "订豪华海岛游", check: { stat: "mny", dc: 10 }, success: { text: "你在海岛酒店躺了七天，服务员每天把你的拖鞋摆成心形。", effect: { spr: 3, mny: -2 } }, fail: { text: "你订的海景房，海景在走廊尽头的窗户，要踮脚才看得到。", effect: { mny: -2, spr: -1 } } },
+    { label: "七天打卡七城", check: { stat: "str", dc: 6 }, success: { text: "你七天跑了七座城市，朋友圈九宫格发了六组。回来上班，同事以为你被外派了。", effect: { spr: 2 }, tags: ["特种兵"] }, fail: { text: "第三天你在高铁上睡过了站，醒来发现车又开回了出发的城市。", effect: { str: -1, spr: -1 } } },
+    { label: "订豪华海岛游", check: { stat: "mny", dc: 8 }, success: { text: "你在海岛酒店躺了七天，服务员每天把你的拖鞋摆成心形。", effect: { spr: 3, mny: -2 } }, fail: { text: "你订的海景房，海景在走廊尽头的窗户，要踮脚才看得到。", effect: { mny: -2, spr: -1 } } },
     { label: "在家睡七天", result: { text: "你睡了整整七天。回去上班，同事都夸你气色好，问你是不是去了趟海岛。", effect: { str: 1, spr: 1 } } }
   ] }
 ];
@@ -275,24 +275,24 @@ var life_8_default = [
   { id: "l_mid_scammed_again", age: [30, 45], weight: 4, mood: "lucky", text: "骗子又打来电话，你熟练地报出了上回那位的工号。对方沉默了一下：原来是老客户，打扰了。", effect: { int: 1, spr: 1 }, when: { tags: ["被骗过"] } },
   { id: "l_mid_lottery_loyal", age: [30, 45], weight: 4, mood: "normal", text: "当年的奖金早就花完了，你每周还买同一组号码。彩票站老板说，你是全店最长情的顾客。", effect: { mny: -1 }, when: { tags: ["彩票中奖"] } },
   { id: "l_mid_health_check", age: [30, 45], weight: 6, mood: "crisis", text: "公司组织体检。你拿到报告，上面的箭头比你上学时成绩单上的红叉还多。", effect: { str: -1 } },
-  { id: "l_mid_mortgage", age: [30, 42], weight: 5, mood: "normal", text: "你终于买了房。签完三十年房贷你算了算，还清那天正好退休，安排得严丝合缝。", effect: { mny: -2, spr: 1 }, tags: ["有房"], when: { min: { mny: 5 } } },
+  { id: "l_mid_mortgage", age: [30, 42], weight: 5, mood: "normal", text: "你终于买了房。签完三十年房贷你算了算，还清那天正好退休，安排得严丝合缝。", effect: { mny: -2, spr: 1 }, tags: ["有房"], when: { min: { mny: 3 } } },
   { id: "l_mid_house_toilet", age: [30, 45], weight: 5, mood: "crisis", text: "你看中的小区一平米三万。你算了算，攒了十年的钱，刚好买得起半个厕所。", effect: { spr: -1 }, when: { max: { mny: 3 } } },
-  { id: "l_mid_car_traffic", age: [30, 45], weight: 5, mood: "twist", text: "你买了第一辆车，开车上班比坐地铁多堵四十分钟。你在车里吃早饭，觉得这也算私人包厢。", effect: { mny: -1, spr: 1 }, tags: ["有车"], when: { min: { mny: 6 } } },
+  { id: "l_mid_car_traffic", age: [30, 45], weight: 5, mood: "twist", text: "你买了第一辆车，开车上班比坐地铁多堵四十分钟。你在车里吃早饭，觉得这也算私人包厢。", effect: { mny: -1, spr: 1 }, tags: ["有车"], when: { min: { mny: 4 } } },
   { id: "l_mid_owner_group", age: [30, 45], weight: 6, mood: "twist", text: "你被拉进业主群，每天五百条消息。你唯一一次发言是「收到」，第二天被选成了楼长。" },
   { id: "l_mid_midnight_snack", age: [30, 45], weight: 6, mood: "normal", text: "你发誓晚上不再吃东西。十一点整，你打开外卖软件，告诉自己这单算明天的早饭。", effect: { str: -1 } },
   { id: "l_mid_fatal_lightning", age: [30, 60], weight: 1, chance: 0.02, mood: "crisis", fatal: true, text: "雷雨天你举着自拍杆去拍闪电，拍下了这辈子最好的一张照片。后来它拿了摄影大奖，领奖的是你的家人。" },
   { id: "l_mid_choice_hair_transplant", age: [32, 45], weight: 5, mood: "twist", text: "医院搞植发特惠，五千块种一千根，种二送一。", when: { tags: ["秃头"] }, choices: [
     { label: "去种头发", chance: 0.5, success: { text: "头发真长回来了。你每天出门要梳十分钟头，开始怀念秃头时的效率。", effect: { chr: 2 }, untag: ["秃头"] }, fail: { text: "头发是长回来了，但长在了后脑勺最下面一圈，像戴了条毛线围脖。", effect: { chr: -1, mny: -2 } } },
-    { label: "坚持生姜擦头", check: { stat: "spr", dc: 8 }, success: { text: "你坚持擦了三个月。头发没长，但你再也没感冒过，浑身一股姜茶味。", effect: { str: 1 } }, fail: { text: "你擦了三天，头皮辣得睡不着觉，家里炒菜也没姜了。", effect: { spr: -1 } } },
+    { label: "坚持生姜擦头", check: { stat: "spr", dc: 6 }, success: { text: "你坚持擦了三个月。头发没长，但你再也没感冒过，浑身一股姜茶味。", effect: { str: 1 } }, fail: { text: "你擦了三天，头皮辣得睡不着觉，家里炒菜也没姜了。", effect: { spr: -1 } } },
     { label: "干脆剃光", result: { text: "你剃了光头，同事说你像武侠片里的扫地僧，从此开会没人敢打断你。", effect: { chr: 1, spr: 1 } } }
   ] },
   { id: "l_mid_choice_class_reunion", age: [33, 45], weight: 5, mood: "normal", text: "毕业二十年同学聚会，大家正在比谁混得好。", choices: [
-    { label: "吹个大牛", check: { stat: "chr", dc: 8 }, success: { text: "你说自己在做人工智能，全场肃然起敬。其实你每天在跟家里的智能音箱吵架。", effect: { spr: 1 } }, fail: { text: "你吹到一半，发现对面那位老同学，是你现在公司的大老板。", effect: { spr: -2 } } },
-    { label: "抢着买单", check: { stat: "mny", dc: 9 }, success: { text: "你抢先买了单。从此班级群里，每个人都管你叫老板。", effect: { mny: -1, spr: 2 } }, fail: { text: "你掏出手机付款，余额不足。班长默默把卡递给服务员，还拍了拍你的肩。", effect: { spr: -2 } } },
+    { label: "吹个大牛", check: { stat: "chr", dc: 6 }, success: { text: "你说自己在做人工智能，全场肃然起敬。其实你每天在跟家里的智能音箱吵架。", effect: { spr: 1 } }, fail: { text: "你吹到一半，发现对面那位老同学，是你现在公司的大老板。", effect: { spr: -2 } } },
+    { label: "抢着买单", check: { stat: "mny", dc: 7 }, success: { text: "你抢先买了单。从此班级群里，每个人都管你叫老板。", effect: { mny: -1, spr: 2 } }, fail: { text: "你掏出手机付款，余额不足。班长默默把卡递给服务员，还拍了拍你的肩。", effect: { spr: -2 } } },
     { label: "埋头吃菜", result: { text: "你埋头吃了一整晚，还打包了三盒菜回家，成了全场唯一真正赚到的人。", effect: { mny: 1 } } }
   ] },
   { id: "l_mid_choice_layoff", age: [33, 45], weight: 5, mood: "crisis", text: "公司宣布「组织优化」，HR约你去喝杯咖啡。", choices: [
-    { label: "据理力争", check: { stat: "int", dc: 9 }, success: { text: "你把劳动法背得一字不差，HR当场多算了两个月补偿，还夸你适合去当律师。", effect: { mny: 2 }, tags: ["失业"] }, fail: { text: "你争到一半，HR递来一张纸巾，说咖啡钱公司出了，这是最后的福利。", effect: { mny: -1, spr: -1 }, tags: ["失业"] } },
+    { label: "据理力争", check: { stat: "int", dc: 7 }, success: { text: "你把劳动法背得一字不差，HR当场多算了两个月补偿，还夸你适合去当律师。", effect: { mny: 2 }, tags: ["失业"] }, fail: { text: "你争到一半，HR递来一张纸巾，说咖啡钱公司出了，这是最后的福利。", effect: { mny: -1, spr: -1 }, tags: ["失业"] } },
     { label: "拿钱走人", result: { text: "你拿着补偿走了，第二天睡到中午，觉得自己被优化成了更好的版本。", effect: { mny: 1, spr: 2 }, tags: ["失业"] } },
     { label: "赌公司先变卦", chance: 0.3, success: { text: "你拖着不签字。一个月后公司被收购，新老板第一个提拔了你，因为整层楼只剩你了。", effect: { mny: 2, spr: 1 } }, fail: { text: "你拖着不签字，公司连夜搬走了。你在空荡荡的办公室里，喝完了那杯咖啡。", effect: { spr: -2 }, tags: ["失业"] } }
   ] }
@@ -301,40 +301,40 @@ var life_8_default = [
 // ../data/events/life-9.json
 var life_9_default = [
   { id: "l_mid_kid_math", age: [30, 45], weight: 5, mood: "normal", text: "邻居孩子拿来一道小学奥数题，你琢磨到半夜。第二天孩子告诉你，老师说这题印错了。", effect: { int: 1 } },
-  { id: "l_mid_tutor_banner", age: [30, 45], weight: 4, mood: "lucky", text: "你给小区孩子补了一个暑假数学。家长们集资送来一面锦旗，上面绣着「妙手回春」。", effect: { spr: 2 }, when: { min: { int: 9 } } },
-  { id: "l_mid_ageless_face", age: [33, 45], weight: 4, mood: "lucky", text: "你三十五岁去超市买酒，还被要求出示身份证。收银员看完证件，又抬头看了你三眼。", effect: { chr: 1 }, when: { min: { chr: 9 } } },
+  { id: "l_mid_tutor_banner", age: [30, 45], weight: 4, mood: "lucky", text: "你给小区孩子补了一个暑假数学。家长们集资送来一面锦旗，上面绣着「妙手回春」。", effect: { spr: 2 }, when: { min: { int: 7 } } },
+  { id: "l_mid_ageless_face", age: [33, 45], weight: 4, mood: "lucky", text: "你三十五岁去超市买酒，还被要求出示身份证。收银员看完证件，又抬头看了你三眼。", effect: { chr: 1 }, when: { min: { chr: 7 } } },
   { id: "l_mid_night_walk", age: [30, 45], weight: 4, mood: "twist", text: "你走夜路时，一个黑影从巷子里冲出来，看清你的脸后转身就跑。你决定把这当成一种天赋。", effect: { spr: 1 }, when: { max: { chr: 3 } } },
-  { id: "l_mid_yacht", age: [30, 45], weight: 4, mood: "normal", text: "你买了一艘游艇，一年只出海一次。其余时间，它停在码头给海鸥当公寓。", effect: { mny: -1 }, when: { min: { mny: 9 } } },
+  { id: "l_mid_yacht", age: [30, 45], weight: 4, mood: "normal", text: "你买了一艘游艇，一年只出海一次。其余时间，它停在码头给海鸥当公寓。", effect: { mny: -1 }, when: { min: { mny: 7 } } },
   { id: "l_mid_coupon_master", age: [30, 45], weight: 4, mood: "lucky", text: "你研究了三个月满减规则，凑出一单原价两百、实付三块的外卖。商家打电话问你是不是同行。", effect: { mny: 1, int: 1 }, when: { max: { mny: 2 } } },
   { id: "l_mid_pharmacy_vip", age: [30, 45], weight: 4, mood: "crisis", text: "换季你又感冒了。药店老板看见你进门，已经把药装好了袋，还顺手给你办了张会员卡。", effect: { str: -1 }, tags: ["病秧子"], when: { max: { str: 3 } } },
-  { id: "l_mid_fridge_carry", age: [30, 45], weight: 4, mood: "lucky", text: "朋友搬家，你一个人扛着冰箱上了七楼。第二天，三家搬家公司打电话来挖你。", effect: { str: 1, mny: 1 }, when: { min: { str: 10 } } },
+  { id: "l_mid_fridge_carry", age: [30, 45], weight: 4, mood: "lucky", text: "朋友搬家，你一个人扛着冰箱上了七楼。第二天，三家搬家公司打电话来挖你。", effect: { str: 1, mny: 1 }, when: { min: { str: 8 } } },
   { id: "l_mid_health_app", age: [30, 45], weight: 6, mood: "normal", text: "你装了个健康软件，它每晚十一点提醒你睡觉。凌晨三点它又弹出来：求你了，我也想睡。", effect: { str: -1 }, tags: ["熬夜冠军"] },
   { id: "l_mid_fishing_start", age: [30, 45], weight: 5, mood: "normal", text: "你第一次去钓鱼，坐了一整天一条没上钩。回家路上你去菜市场买了两条，拍照发了朋友圈。", effect: { spr: 1 }, tags: ["钓鱼佬"], next: { delay: 4, id: "l_q_fishing_gear" } },
   { id: "l_q_fishing_gear", age: [0, 220], mood: "twist", queued: true, text: "你钓了四年鱼，装备从两百块升级到两万块。这些年钓上来的鱼加起来，大概值八十块。", effect: { mny: -2, spr: 2 } },
   { id: "l_mid_turtle_gift", age: [30, 50], weight: 2, chance: 0.03, mood: "legend", text: "你把一只掉进水沟的乌龟送回了河里。当晚梦里，一位白胡子老人说：多给你八年，这是龟的回礼。", effect: { lif: 8, spr: 2 } },
   { id: "l_mid_choice_mlm", age: [30, 45], weight: 5, mood: "twist", text: "多年不联系的老同学约你吃饭，饭桌上掏出一份「改变命运的机会」。", choices: [
-    { label: "当场拆穿", check: { stat: "int", dc: 8 }, success: { text: "你算出这套模式要发展到全球人口的三倍才能回本。老同学听完，当场退出了。", effect: { int: 1, spr: 1 } }, fail: { text: "你想拆穿TA，却被TA的课程绕晕了。回过神来，你手里多了一箱净水器。", effect: { mny: -2 }, tags: ["被骗过"] } },
+    { label: "当场拆穿", check: { stat: "int", dc: 6 }, success: { text: "你算出这套模式要发展到全球人口的三倍才能回本。老同学听完，当场退出了。", effect: { int: 1, spr: 1 } }, fail: { text: "你想拆穿TA，却被TA的课程绕晕了。回过神来，你手里多了一箱净水器。", effect: { mny: -2 }, tags: ["被骗过"] } },
     { label: "假装感兴趣蹭饭", chance: 0.5, success: { text: "你连蹭了三顿大餐，每次都说回去考虑考虑。第四次约饭前，对方把你拉黑了。", effect: { spr: 1 } }, fail: { text: "第二顿菜还没上，你就被拉进了一个五百人的「致富群」，怎么退都退不出去。", effect: { spr: -1 } } },
     { label: "买一盒意思一下", result: { text: "你买了一盒「量子能量鞋垫」意思一下。穿上以后，脚确实更臭了。", effect: { mny: -1 } } }
   ] },
   { id: "l_mid_choice_hobby", age: [30, 45], weight: 5, mood: "normal", text: "你决定给自己培养一个像样的兴趣爱好。", choices: [
-    { label: "学吉他", check: { stat: "spr", dc: 8 }, success: { text: "你学会了四个和弦，发现能弹完一半的流行歌，从此逢聚会必献唱。", effect: { spr: 2 } }, fail: { text: "吉他学了一周。现在，它是你家最贵的挂衣架。", effect: { mny: -1 } } },
-    { label: "学潜水", check: { stat: "str", dc: 9 }, success: { text: "你考下了潜水证，在海底跟一只章鱼对视了五分钟，觉得它比你的同事友好。", effect: { str: 1, spr: 1 } }, fail: { text: "你下水两米就开始耳鸣。教练说，你是TA见过最适合在岸上看包的学员。", effect: { spr: -1 } } },
+    { label: "学吉他", check: { stat: "spr", dc: 6 }, success: { text: "你学会了四个和弦，发现能弹完一半的流行歌，从此逢聚会必献唱。", effect: { spr: 2 } }, fail: { text: "吉他学了一周。现在，它是你家最贵的挂衣架。", effect: { mny: -1 } } },
+    { label: "学潜水", check: { stat: "str", dc: 7 }, success: { text: "你考下了潜水证，在海底跟一只章鱼对视了五分钟，觉得它比你的同事友好。", effect: { str: 1, spr: 1 } }, fail: { text: "你下水两米就开始耳鸣。教练说，你是TA见过最适合在岸上看包的学员。", effect: { spr: -1 } } },
     { label: "学书法", result: { text: "你练了半年书法，字没变好看，但签快递单时多了一股宗师气度。", effect: { int: 1 } } }
   ] },
   { id: "l_mid_choice_quit_dream", age: [34, 45], weight: 5, mood: "normal", major: true, scene: "office desk, resignation letter, cardboard box, open window, sunrise, backpack, empty road, hopeful atmosphere", text: "三十五岁这年，你突然很想辞职，去做年轻时一直想做的事。", choices: [
     { label: "辞职环游世界", chance: 0.4, success: { text: "你背着包走了三十个国家，回来写了本游记，版税比你上班十年攒的还多。", effect: { mny: 2, spr: 3 }, tags: ["有名气"] }, fail: { text: "走到第三个国家钱就花光了。你在青旅洗了半年碗，学会了用五国语言说「别催」。", effect: { mny: -3, int: 1, spr: 1 } } },
-    { label: "开家小面馆", check: { stat: "mny", dc: 8 }, success: { text: "面馆开起来了，每天只卖一百碗，卖完就关门。排队的人从街头排到了街尾。", effect: { mny: 2, spr: 2 } }, fail: { text: "面馆开了三个月，最忠实的顾客是你自己，一天三顿。", effect: { mny: -3, spr: -1 } } },
+    { label: "开家小面馆", check: { stat: "mny", dc: 6 }, success: { text: "面馆开起来了，每天只卖一百碗，卖完就关门。排队的人从街头排到了街尾。", effect: { mny: 2, spr: 2 } }, fail: { text: "面馆开了三个月，最忠实的顾客是你自己，一天三顿。", effect: { mny: -3, spr: -1 } } },
     { label: "再忍忍上班", result: { text: "你把辞职信存进草稿箱，每年打开改一次。它已经是你写过最好的一篇文章。", effect: { mny: 1, spr: -1 } } }
   ] },
   { id: "l_mid_choice_noisy_neighbor", age: [30, 45], weight: 5, mood: "crisis", text: "楼上邻居每天半夜十二点准时弹钢琴，还总弹错同一个音。", choices: [
-    { label: "上楼沟通", check: { stat: "chr", dc: 8 }, success: { text: "你敲开门，夸TA弹得有灵魂。TA一感动，把练琴改到了下午，还送你两张音乐会门票。", effect: { spr: 2 } }, fail: { text: "你敲开门，TA以为你是慕名来听演奏的，硬拉你坐下听完了一整首。", effect: { spr: -1 } } },
+    { label: "上楼沟通", check: { stat: "chr", dc: 6 }, success: { text: "你敲开门，夸TA弹得有灵魂。TA一感动，把练琴改到了下午，还送你两张音乐会门票。", effect: { spr: 2 } }, fail: { text: "你敲开门，TA以为你是慕名来听演奏的，硬拉你坐下听完了一整首。", effect: { spr: -1 } } },
     { label: "低音炮回敬", chance: 0.4, success: { text: "你用低音炮放了一夜广场舞神曲。第二天楼上的琴声没了，门口多了一张道歉卡片。", effect: { spr: 2 } }, fail: { text: "低音炮一响，楼下、隔壁、对门同时来敲门。你成了整栋楼公认的噪音源。", effect: { spr: -2 } } },
     { label: "戴上耳塞", result: { text: "你戴上耳塞睡得特别香。三个月后，你已经能在梦里替TA把那个音弹对了。", effect: { spr: 1 } } }
   ] },
   { id: "l_mid_choice_live_flash", age: [30, 45], weight: 5, mood: "twist", text: "凌晨一点，直播间主播喊着：最后三单，错过再等一年！", choices: [
     { label: "冲了", chance: 0.3, success: { text: "你抢到了最后一单，真便宜了一半。你在朋友圈连着炫耀了三天。", effect: { mny: 1, spr: 1 } }, fail: { text: "你抢到了最后一单。收货那天才发现，你买的是一套三十六件的不锈钢锅铲。", effect: { mny: -2 } } },
-    { label: "忍住", check: { stat: "spr", dc: 8 }, success: { text: "你忍住了。第二天你发现，那个主播每天凌晨都在喊最后三单。", effect: { int: 1, spr: 1 } }, fail: { text: "你忍了五分钟，最后在另一个直播间买了同款，还贵了二十块。", effect: { mny: -1, spr: -1 } } },
+    { label: "忍住", check: { stat: "spr", dc: 6 }, success: { text: "你忍住了。第二天你发现，那个主播每天凌晨都在喊最后三单。", effect: { int: 1, spr: 1 } }, fail: { text: "你忍了五分钟，最后在另一个直播间买了同款，还贵了二十块。", effect: { mny: -1, spr: -1 } } },
     { label: "关机睡觉", result: { text: "你关机睡觉，梦里还在抢。醒来一看订单为零，你长出了一口气。", effect: { str: 1 } } }
   ] }
 ];
@@ -349,51 +349,51 @@ var life_10_default = [
   { id: "l_fifty_square_dance", age: [48, 60], weight: 6, mood: "normal", text: "楼下广场舞队缺人，你被拉去凑数。第一天你站在最后一排，动作总慢半拍，像个回音。", tags: ["广场舞"], next: { delay: 5, id: "l_q_dance_captain" } },
   { id: "l_q_dance_captain", age: [0, 220], mood: "lucky", queued: true, text: "你从最后一排跳到了第一排，当上了广场舞领队。隔壁两支队伍派人来偷师，被你一眼认了出来。", effect: { chr: 1, spr: 2 } },
   { id: "l_fifty_school_district", age: [46, 60], weight: 4, mood: "lucky", text: "你家老房子被划进了学区，房价翻了三倍。你没卖，只是每天出门的脚步轻快了一点。", effect: { mny: 3 }, tags: ["学区房"], when: { tags: ["有房"] } },
-  { id: "l_fifty_bankrupt", age: [46, 60], weight: 3, mood: "crisis", text: "你投资的项目一夜爆雷。你搬出了别墅，搬进了别墅区的保安室，室友是你以前的司机。", effect: { mny: -5, spr: -2 }, tags: ["破产"], when: { min: { mny: 6 } }, next: { delay: 3, id: "l_q_comeback" } },
+  { id: "l_fifty_bankrupt", age: [46, 60], weight: 3, mood: "crisis", text: "你投资的项目一夜爆雷。你搬出了别墅，搬进了别墅区的保安室，室友是你以前的司机。", effect: { mny: -5, spr: -2 }, tags: ["破产"], when: { min: { mny: 4 } }, next: { delay: 3, id: "l_q_comeback" } },
   { id: "l_q_comeback", age: [0, 220], mood: "lucky", queued: true, text: "破产第三年，你在夜市卖烤冷面，一晚卖出八百份。以前的合伙人来排队，认出你后多买了两份。", effect: { mny: 3, spr: 2 }, tags: ["东山再起"], untag: ["破产"] },
-  { id: "l_fifty_mental_math", age: [46, 60], weight: 4, mood: "lucky", text: "你在菜市场用心算帮摊主对完了一整年的账。摊主非要送你一筐鸡蛋，说是咨询费。", effect: { int: 1, mny: 1 }, when: { min: { int: 10 } } },
+  { id: "l_fifty_mental_math", age: [46, 60], weight: 4, mood: "lucky", text: "你在菜市场用心算帮摊主对完了一整年的账。摊主非要送你一筐鸡蛋，说是咨询费。", effect: { int: 1, mny: 1 }, when: { min: { int: 8 } } },
   { id: "l_fifty_free_eggs", age: [50, 60], weight: 5, mood: "twist", text: "为了免费鸡蛋，你连听了三十场保健品讲座，一样都没买。讲师最后求你：鸡蛋给你，课别来了。", effect: { mny: 1, spr: 1 } }
 ];
 
 // ../data/events/life-11.json
 var life_11_default = [
   { id: "l_fifty_stock_painting", age: [46, 60], weight: 4, mood: "twist", text: "你研究了三年股票，把大盘走势描成了一幅山水画，拿去书画展还得了个优秀奖。", effect: { spr: 1 }, when: { max: { int: 3 } } },
-  { id: "l_fifty_magazine", age: [46, 60], weight: 4, mood: "lucky", text: "你在公园散步，被一位摄影师追着拍了一下午。照片后来登上了中老年时尚杂志的封面。", effect: { chr: 1 }, tags: ["有名气"], when: { min: { chr: 10 } } },
+  { id: "l_fifty_magazine", age: [46, 60], weight: 4, mood: "lucky", text: "你在公园散步，被一位摄影师追着拍了一下午。照片后来登上了中老年时尚杂志的封面。", effect: { chr: 1 }, tags: ["有名气"], when: { min: { chr: 8 } } },
   { id: "l_fifty_coin_back", age: [46, 60], weight: 4, mood: "crisis", text: "你弯腰捡一枚硬币，腰闪了，在床上躺了半个月。那枚硬币是一毛钱。", effect: { str: -1 }, when: { max: { str: 3 } } },
   { id: "l_fifty_fatal_scratch", age: [46, 75], weight: 1, chance: 0.02, mood: "crisis", fatal: true, text: "你刮中了一张刮刮乐头奖，笑得太厉害，一口气没缓上来。那张彩票被家人裱好，挂在了客厅正中。" },
   { id: "l_fifty_ufo_quilt", age: [46, 60], weight: 2, chance: 0.03, mood: "legend", text: "你半夜在楼顶收被子，一艘飞碟停下来问路。你给它指了路，它临走前把被子晒得像云一样软，你再也没失眠过。", effect: { str: 2, spr: 2, lif: 5 } },
   { id: "l_fifty_choice_three_highs", age: [46, 60], weight: 5, mood: "crisis", text: "体检报告显示你血压、血脂、血糖全都高了，医生让你管住嘴。", choices: [
-    { label: "从此戒口", check: { stat: "spr", dc: 9 }, success: { text: "你戒了烧烤和奶茶，半年后指标全部正常。医生把你的报告贴在诊室，当正面教材。", effect: { str: 2 } }, fail: { text: "你戒了三天，第四天半夜在厨房偷吃红烧肉，被自家的智能摄像头拍了个正着。", effect: { str: -1, spr: -1 } } },
+    { label: "从此戒口", check: { stat: "spr", dc: 7 }, success: { text: "你戒了烧烤和奶茶，半年后指标全部正常。医生把你的报告贴在诊室，当正面教材。", effect: { str: 2 } }, fail: { text: "你戒了三天，第四天半夜在厨房偷吃红烧肉，被自家的智能摄像头拍了个正着。", effect: { str: -1, spr: -1 } } },
     { label: "偷偷照吃", chance: 0.4, success: { text: "你偷吃了一整年，复查时指标居然降了。医生盯着报告，怀疑是仪器坏了。", effect: { spr: 2 } }, fail: { text: "复查报告当场揭穿了你。医生把「管住嘴」三个字写在了你病历的第一页。", effect: { str: -2 } } },
     { label: "改走养生路线", result: { text: "你买了一整套养生壶，每天煮一锅看不出是什么的汤，喝的时候表情很坚强。", effect: { str: 1 }, tags: ["养生达人"] } }
   ] },
   { id: "l_fifty_choice_farmstay", age: [46, 60], weight: 5, mood: "normal", text: "老朋友拉你合伙开农家乐，说城里人就爱来乡下吃土鸡。", choices: [
-    { label: "入股投钱", check: { stat: "mny", dc: 9 }, success: { text: "农家乐火了，周末一位难求。你家的土鸡比你本人在朋友圈还出名。", effect: { mny: 3 } }, fail: { text: "开业半年，来的客人还没养的鸡多。最后鸡分给了股东，你分到十二只。", effect: { mny: -2 } } },
-    { label: "亲自下地", check: { stat: "str", dc: 8 }, success: { text: "你种的菜被游客一抢而空，你被评为「最美农家乐老板」，奖品是一把锄头。", effect: { str: 1, spr: 2 } }, fail: { text: "你下地第一天就被一只鹅追了三圈，从此只负责在门口收钱。", effect: { spr: -1 } } },
+    { label: "入股投钱", check: { stat: "mny", dc: 7 }, success: { text: "农家乐火了，周末一位难求。你家的土鸡比你本人在朋友圈还出名。", effect: { mny: 3 } }, fail: { text: "开业半年，来的客人还没养的鸡多。最后鸡分给了股东，你分到十二只。", effect: { mny: -2 } } },
+    { label: "亲自下地", check: { stat: "str", dc: 6 }, success: { text: "你种的菜被游客一抢而空，你被评为「最美农家乐老板」，奖品是一把锄头。", effect: { str: 1, spr: 2 } }, fail: { text: "你下地第一天就被一只鹅追了三圈，从此只负责在门口收钱。", effect: { spr: -1 } } },
     { label: "婉拒", result: { text: "你婉拒了。后来你每年去那里吃一次土鸡，老朋友都给你打八折，说是没入股的情分价。", effect: { spr: 1 } } }
   ] },
   { id: "l_fifty_choice_demolition", age: [46, 60], weight: 5, mood: "normal", major: true, scene: "old house, construction site, crane, contract on table, tea cups, negotiation, city skyline, dusk", text: "你家老房子要拆迁了，拆迁办的人上门来谈补偿。", choices: [
-    { label: "寸土必争", check: { stat: "int", dc: 10 }, success: { text: "你把每一块瓷砖都算进了补偿。拆迁办主任临走时，跟你要了张名片。", effect: { mny: 5 }, tags: ["有房"] }, fail: { text: "你算了三天三夜，最后把自家面积算少了十平米。拆迁办当场同意了。", effect: { mny: 1, spr: -2 } } },
+    { label: "寸土必争", check: { stat: "int", dc: 8 }, success: { text: "你把每一块瓷砖都算进了补偿。拆迁办主任临走时，跟你要了张名片。", effect: { mny: 5 }, tags: ["有房"] }, fail: { text: "你算了三天三夜，最后把自家面积算少了十平米。拆迁办当场同意了。", effect: { mny: 1, spr: -2 } } },
     { label: "当钉子户", chance: 0.3, success: { text: "你坚持不搬，新修的路只好绕着你家走。你家成了网红打卡点，门票十块。", effect: { mny: 3 }, tags: ["网红"] }, fail: { text: "你坚持不搬，开发商干脆停了工。你家成了荒地中央的孤岛，外卖都送不进来。", effect: { mny: -1, spr: -2 } } },
     { label: "爽快签字", result: { text: "你当场签了字，拿到补偿款和一套新房。搬家那天，你在旧墙上写了一行：到此一游。", effect: { mny: 3 }, tags: ["有房"] } }
   ] },
   { id: "l_fifty_choice_committee", age: [46, 60], weight: 5, mood: "normal", text: "小区要选业委会主任，邻居们推你出来参选。", choices: [
-    { label: "上台演讲", check: { stat: "chr", dc: 8 }, success: { text: "你承诺修好电梯、给流浪猫除跳蚤，全票当选。第二天就有八十个人来敲你家的门。", effect: { chr: 1, spr: 1 } }, fail: { text: "你上台一紧张，把「为大家服务」说成了「为大家服毒」，台下一片寂静。", effect: { spr: -2 } } },
-    { label: "挨家送鸡蛋", check: { stat: "mny", dc: 7 }, success: { text: "你给每户送了十个鸡蛋，高票当选。第二年鸡蛋涨价，大家开始怀念你。", effect: { mny: -1, spr: 1 } }, fail: { text: "鸡蛋送到一半钱花完了。后半栋楼没收到，你在楼里多了一半的仇人。", effect: { mny: -1, spr: -1 } } },
+    { label: "上台演讲", check: { stat: "chr", dc: 6 }, success: { text: "你承诺修好电梯、给流浪猫除跳蚤，全票当选。第二天就有八十个人来敲你家的门。", effect: { chr: 1, spr: 1 } }, fail: { text: "你上台一紧张，把「为大家服务」说成了「为大家服毒」，台下一片寂静。", effect: { spr: -2 } } },
+    { label: "挨家送鸡蛋", check: { stat: "mny", dc: 5 }, success: { text: "你给每户送了十个鸡蛋，高票当选。第二年鸡蛋涨价，大家开始怀念你。", effect: { mny: -1, spr: 1 } }, fail: { text: "鸡蛋送到一半钱花完了。后半栋楼没收到，你在楼里多了一半的仇人。", effect: { mny: -1, spr: -1 } } },
     { label: "推荐别人", result: { text: "你推荐了楼下天天骂物业的老邻居。TA当选后开始天天挨骂，你乐了好几年。", effect: { spr: 2 } } }
   ] },
   { id: "l_fifty_choice_driving", age: [46, 58], weight: 5, mood: "normal", text: "你五十岁决定考驾照，教练看你的眼神很复杂。", choices: [
-    { label: "稳住心态考", check: { stat: "spr", dc: 9 }, success: { text: "你一次过了所有科目。考官说你倒车入库的样子，像在停自家院子里的三轮车。", effect: { spr: 2 } }, fail: { text: "你倒车入库撞倒了三根杆。教练捂着脸说：这三根是昨天刚换的。", effect: { mny: -1, spr: -1 } } },
+    { label: "稳住心态考", check: { stat: "spr", dc: 7 }, success: { text: "你一次过了所有科目。考官说你倒车入库的样子，像在停自家院子里的三轮车。", effect: { spr: 2 } }, fail: { text: "你倒车入库撞倒了三根杆。教练捂着脸说：这三根是昨天刚换的。", effect: { mny: -1, spr: -1 } } },
     { label: "赌考官手软", chance: 0.25, success: { text: "考官看了眼你的出生年份，叹了口气，在合格栏里打了个勾。", effect: { spr: 1 } }, fail: { text: "考官看了眼你的出生年份，语重心长：这把年纪更该好好练。你又练了半年。", effect: { spr: -1 } } },
     { label: "改考电动车", result: { text: "你转头考了电动车驾照，从此每天骑着它去菜市场，速度全小区第一。", effect: { spr: 1 } } }
   ] },
   { id: "l_fifty_choice_viral_video", age: [46, 60], weight: 5, mood: "lucky", text: "你随手拍的跳舞视频上了热门，评论区吵成了一锅粥。", choices: [
-    { label: "一条条回怼", check: { stat: "int", dc: 8 }, success: { text: "你回得太有文采，网友开始转发你的回复，你成了平台认证的金句达人。", effect: { spr: 2 }, tags: ["网红"] }, fail: { text: "你回怼到凌晨三点，第二天才发现吵得最凶的那个号，是你外甥的小号。", effect: { spr: -2 } } },
+    { label: "一条条回怼", check: { stat: "int", dc: 6 }, success: { text: "你回得太有文采，网友开始转发你的回复，你成了平台认证的金句达人。", effect: { spr: 2 }, tags: ["网红"] }, fail: { text: "你回怼到凌晨三点，第二天才发现吵得最凶的那个号，是你外甥的小号。", effect: { spr: -2 } } },
     { label: "开直播回应", chance: 0.3, success: { text: "你直播跳了一整晚，涨粉十万。第二天，有音响厂家打电话来找你代言。", effect: { mny: 2 }, tags: ["网红"] }, fail: { text: "直播一开，进来的全是你家亲戚，每个人都在问你吃饭了没有。", effect: { spr: -1 } } },
     { label: "关掉评论", result: { text: "你关掉评论，继续每天发跳舞视频。世界清静了，点赞稳定在三个，都是你自己的号。", effect: { spr: 1 } } }
   ] },
   { id: "l_fifty_choice_wine", age: [46, 60], weight: 4, mood: "normal", text: "朋友带你去品酒会，侍酒师请你盲品一杯酒。", choices: [
-    { label: "装懂点评", check: { stat: "chr", dc: 8 }, success: { text: "你晃着杯子说「有一丝雨后森林的忧伤」，全场鼓掌，侍酒师偷偷记了下来。", effect: { chr: 1, spr: 1 } }, fail: { text: "你闻了半天，自信地说是葡萄汁。侍酒师沉默了：这是本场最贵的一瓶。", effect: { spr: -1 } } },
+    { label: "装懂点评", check: { stat: "chr", dc: 6 }, success: { text: "你晃着杯子说「有一丝雨后森林的忧伤」，全场鼓掌，侍酒师偷偷记了下来。", effect: { chr: 1, spr: 1 } }, fail: { text: "你闻了半天，自信地说是葡萄汁。侍酒师沉默了：这是本场最贵的一瓶。", effect: { spr: -1 } } },
     { label: "瞎报个年份", chance: 0.4, success: { text: "你随口报了个年份，竟然一字不差。侍酒师当场要拜你为师。", effect: { spr: 2 }, tags: ["有名气"] }, fail: { text: "你报的年份比酒庄成立还早五十年。全场安静，只剩你嚼小饼干的声音。", effect: { spr: -1 } } },
     { label: "只吃小饼干", result: { text: "你一口酒没喝，吃光了三盘小饼干。散场时，服务员特意给你打包了一袋。", effect: { spr: 1 } } }
   ] }
@@ -409,11 +409,11 @@ var life_12_default = [
   { id: "l_old_senior_college", age: [61, 75], weight: 6, mood: "normal", text: "你报了老年大学，同时选了国画、摄影和葫芦丝。期末作业，你用手机拍了张国画，配乐是葫芦丝。", effect: { int: 1, spr: 1 } },
   { id: "l_old_bald_consultant", age: [61, 80], weight: 4, mood: "lucky", text: "你秃了三十年，同龄人才开始掉头发。大家纷纷来向你取经，你成了小区的形象顾问。", effect: { spr: 2 }, when: { tags: ["秃头"] } },
   { id: "l_old_chatterbox", age: [61, 80], weight: 5, mood: "normal", text: "你在小区门口跟人聊天，从早聊到晚，连路过的快递员都被你留下吃了顿饭。", effect: { spr: 1 }, tags: ["话痨"] },
-  { id: "l_old_ad_star", age: [61, 80], weight: 4, mood: "lucky", text: "你七十岁在公园打太极，被星探拉去拍了支养老院广告。广告播出后，那家养老院排号排到了明年。", effect: { chr: 1, mny: 1 }, when: { min: { chr: 10 } } },
+  { id: "l_old_ad_star", age: [61, 80], weight: 4, mood: "lucky", text: "你七十岁在公园打太极，被星探拉去拍了支养老院广告。广告播出后，那家养老院排号排到了明年。", effect: { chr: 1, mny: 1 }, when: { min: { chr: 8 } } },
   { id: "l_old_discount_bread", age: [61, 80], weight: 4, mood: "normal", text: "你每天傍晚去超市等打折。收银员认得你，提前把临期面包留在柜台底下，还附了张便签：明天见。", effect: { spr: 1 }, when: { max: { mny: 2 } } },
-  { id: "l_old_fancy_toilet", age: [61, 80], weight: 4, mood: "twist", text: "你有钱没处花，在小区建了座豪华公厕。剪彩那天全小区的老邻居都来了，比你过生日还热闹。", effect: { mny: -2, spr: 2 }, tags: ["有名气"], when: { min: { mny: 9 } } },
+  { id: "l_old_fancy_toilet", age: [61, 80], weight: 4, mood: "twist", text: "你有钱没处花，在小区建了座豪华公厕。剪彩那天全小区的老邻居都来了，比你过生日还热闹。", effect: { mny: -2, spr: 2 }, tags: ["有名气"], when: { min: { mny: 7 } } },
   { id: "l_old_watch_exercise", age: [61, 80], weight: 4, mood: "crisis", text: "你走两步就喘，医生让你多锻炼。你每天去公园坐着看别人锻炼，说是在积累理论知识。", effect: { str: -1 }, when: { max: { str: 3 } } },
-  { id: "l_old_sports_champion", age: [61, 80], weight: 4, mood: "lucky", text: "你七十岁参加小区运动会，包揽了跳绳、拔河和踢毽子三项冠军。组委会决定明年给你单独设一个组。", effect: { str: 1, spr: 1 }, when: { min: { str: 10 } } }
+  { id: "l_old_sports_champion", age: [61, 80], weight: 4, mood: "lucky", text: "你七十岁参加小区运动会，包揽了跳绳、拔河和踢毽子三项冠军。组委会决定明年给你单独设一个组。", effect: { str: 1, spr: 1 }, when: { min: { str: 8 } } }
 ];
 
 // ../data/events/life-13.json
@@ -425,33 +425,33 @@ var life_13_default = [
   { id: "l_old_slang", age: [61, 80], weight: 5, mood: "twist", text: "你在老年大学班群里发了句「绝绝子」。老师沉默了十分钟，私聊问你账号是不是被盗了。", effect: { spr: 1 } },
   { id: "l_old_glasses_hunt", age: [70, 80], weight: 5, mood: "crisis", text: "你开始忘事，戴着老花镜满屋子找老花镜。找了一上午，最后是镜子告诉你的。", effect: { int: -1 } },
   { id: "l_old_choice_dance_contest", age: [61, 80], weight: 5, mood: "normal", text: "社区举办广场舞大赛，你们队还缺一个领舞。", choices: [
-    { label: "亲自领舞", check: { stat: "chr", dc: 9 }, success: { text: "你领着全队跳出了千军万马的气势，评委当场起立，还有一位跟着跳了起来。", effect: { spr: 2 }, tags: ["广场舞"] }, fail: { text: "你跳到一半闪了腰，被抬下场时手还在打拍子。全队给你发了个「最敬业奖」。", effect: { str: -1, spr: 1 } } },
+    { label: "亲自领舞", check: { stat: "chr", dc: 7 }, success: { text: "你领着全队跳出了千军万马的气势，评委当场起立，还有一位跟着跳了起来。", effect: { spr: 2 }, tags: ["广场舞"] }, fail: { text: "你跳到一半闪了腰，被抬下场时手还在打拍子。全队给你发了个「最敬业奖」。", effect: { str: -1, spr: 1 } } },
     { label: "加一段街舞", chance: 0.35, success: { text: "你在广场舞里加了段地板动作，视频火遍全网，年轻人排着队来你们队拜师。", effect: { spr: 2 }, tags: ["网红"] }, fail: { text: "你的地板动作做到一半起不来了，只好躺在地上跳完了剩下的部分。", effect: { str: -1 } } },
     { label: "负责放音乐", result: { text: "你负责放音乐，挑的歌太好听，隔壁队的人跳着跳着就跳到了你们队里。", effect: { spr: 1 } } }
   ] },
   { id: "l_old_choice_vase", age: [61, 80], weight: 5, mood: "normal", text: "你收拾老屋，翻出一只落满灰的祖传花瓶。", choices: [
     { label: "上鉴宝节目", chance: 0.3, success: { text: "专家看了十分钟，手开始发抖。你家祖传的花瓶，估价够买下整条街。", effect: { mny: 5 }, tags: ["有名气"] }, fail: { text: "专家翻过瓶底念出一行字：某某小商品市场。你想起来了，是你小时候赶集买的。", effect: { spr: -1 } } },
-    { label: "自己研究", check: { stat: "int", dc: 10 }, success: { text: "你查了半年资料，确认它是清代民窑精品。你没卖，每天对着它喝茶，觉得茶都贵了。", effect: { int: 1, spr: 2 } }, fail: { text: "你研究了半年，在瓶底发现一张褪色的条形码。", effect: { spr: -1 } } },
+    { label: "自己研究", check: { stat: "int", dc: 8 }, success: { text: "你查了半年资料，确认它是清代民窑精品。你没卖，每天对着它喝茶，觉得茶都贵了。", effect: { int: 1, spr: 2 } }, fail: { text: "你研究了半年，在瓶底发现一张褪色的条形码。", effect: { spr: -1 } } },
     { label: "拿来插花", result: { text: "你在里面插了几枝月季，摆在窗台上。管它值多少钱，反正挺好看。", effect: { spr: 1 } } }
   ] },
   { id: "l_old_choice_mahjong", age: [61, 80], weight: 5, mood: "normal", text: "楼下麻将局三缺一，牌友们齐刷刷看向了你。", choices: [
-    { label: "认真算牌", check: { stat: "int", dc: 9 }, success: { text: "你记住了每一张出过的牌，一下午连胡八把。牌友们集体决定，以后打牌不叫你了。", effect: { int: 1, spr: 1 } }, fail: { text: "你算得太投入，把别人打出的牌也算进了自己手里，诈胡了三次。", effect: { spr: -1 } } },
+    { label: "认真算牌", check: { stat: "int", dc: 7 }, success: { text: "你记住了每一张出过的牌，一下午连胡八把。牌友们集体决定，以后打牌不叫你了。", effect: { int: 1, spr: 1 } }, fail: { text: "你算得太投入，把别人打出的牌也算进了自己手里，诈胡了三次。", effect: { spr: -1 } } },
     { label: "凭感觉打", chance: 0.4, success: { text: "你闭着眼摸了张牌，杠上开花，十三幺。整栋楼都听见了你的喊声。", effect: { spr: 3 } }, fail: { text: "你凭感觉打了一下午，输了三包瓜子，还被批评出牌太慢。", effect: { spr: -1 } } },
     { label: "在旁边看", result: { text: "你在旁边看了一下午，给每个人支招。最后四个人联合起来，把你请出了房间。", effect: { spr: 1 } } }
   ] },
   { id: "l_old_choice_tour_group", age: [61, 78], weight: 5, mood: "normal", text: "社区组织老年旅行团，七天八个景点。", choices: [
-    { label: "跟团走全程", check: { stat: "str", dc: 9 }, success: { text: "你七天走完了八个景点，比导游还快。导游最后两天，是跟着你的小旗子走的。", effect: { str: 1, spr: 2 }, tags: ["特种兵"] }, fail: { text: "第二天你就在大巴上睡着了，后面五天的照片全是车窗。", effect: { spr: -1 } } },
-    { label: "报豪华团", check: { stat: "mny", dc: 9 }, success: { text: "豪华团每天睡到九点，景点只去一个，剩下的时间全在吃。你胖了五斤，觉得很值。", effect: { spr: 3, mny: -2 } }, fail: { text: "你报的豪华团，豪华在大巴座椅能按摩。景点还是那八个，一个没少。", effect: { mny: -2 } } },
+    { label: "跟团走全程", check: { stat: "str", dc: 7 }, success: { text: "你七天走完了八个景点，比导游还快。导游最后两天，是跟着你的小旗子走的。", effect: { str: 1, spr: 2 }, tags: ["特种兵"] }, fail: { text: "第二天你就在大巴上睡着了，后面五天的照片全是车窗。", effect: { spr: -1 } } },
+    { label: "报豪华团", check: { stat: "mny", dc: 7 }, success: { text: "豪华团每天睡到九点，景点只去一个，剩下的时间全在吃。你胖了五斤，觉得很值。", effect: { spr: 3, mny: -2 } }, fail: { text: "你报的豪华团，豪华在大巴座椅能按摩。景点还是那八个，一个没少。", effect: { mny: -2 } } },
     { label: "在家看纪录片", result: { text: "你在家看完了七集风景纪录片，觉得哪儿都去过了，还不用排队上厕所。", effect: { spr: 1 } } }
   ] },
   { id: "l_old_choice_cooking_show", age: [61, 80], weight: 5, mood: "normal", text: "你报名参加了电视台的老年厨艺大赛。", choices: [
-    { label: "表演颠勺", check: { stat: "str", dc: 10 }, success: { text: "你一口气颠了一百下，火苗蹿起一米高。评委没尝菜就给了满分。", effect: { spr: 2 }, tags: ["有名气"] }, fail: { text: "你颠到第三下，菜飞到了评委席，正好落进评委的茶杯里。", effect: { spr: -1 } } },
+    { label: "表演颠勺", check: { stat: "str", dc: 8 }, success: { text: "你一口气颠了一百下，火苗蹿起一米高。评委没尝菜就给了满分。", effect: { spr: 2 }, tags: ["有名气"] }, fail: { text: "你颠到第三下，菜飞到了评委席，正好落进评委的茶杯里。", effect: { spr: -1 } } },
     { label: "做创意料理", chance: 0.3, success: { text: "你做了一道看不出原料的菜。评委尝了一口，说这是分子料理，给了你创新金奖。", effect: { spr: 2 } }, fail: { text: "评委尝完你的创意料理，第二天请了病假。", effect: { spr: -2 } } },
     { label: "做番茄炒蛋", result: { text: "你做了一盘番茄炒蛋，评委吃着吃着哭了，说想起了小时候。你拿了个最佳人气奖。", effect: { spr: 1 } } }
   ] },
   { id: "l_old_choice_face_mask", age: [61, 80], weight: 4, mood: "normal", text: "你刷到一款冻龄面膜的广告，一盒九百九。", choices: [
     { label: "买来试试", chance: 0.3, success: { text: "你敷了一个月，皱纹没少，但脸滑得蚊子都站不住。", effect: { chr: 1, mny: -1 } }, fail: { text: "你敷完过敏，脸肿得像个发面馒头，在家躲了一个星期。", effect: { chr: -1, mny: -1 } } },
-    { label: "靠早睡保养", check: { stat: "spr", dc: 8 }, success: { text: "你坚持晚上九点睡觉，邻居都说你越活越年轻，跑来问你用的什么面膜。", effect: { chr: 1, str: 1 }, tags: ["早睡早起"] }, fail: { text: "你九点躺下，一直在想那款面膜到底有没有用，结果失眠到了凌晨。", effect: { spr: -1 } } },
+    { label: "靠早睡保养", check: { stat: "spr", dc: 6 }, success: { text: "你坚持晚上九点睡觉，邻居都说你越活越年轻，跑来问你用的什么面膜。", effect: { chr: 1, str: 1 }, tags: ["早睡早起"] }, fail: { text: "你九点躺下，一直在想那款面膜到底有没有用，结果失眠到了凌晨。", effect: { spr: -1 } } },
     { label: "接受皱纹", result: { text: "你宣布皱纹是智慧的年轮，从此每多一条，都要发朋友圈庆祝一下。", effect: { spr: 2 } } }
   ] }
 ];
@@ -468,17 +468,17 @@ var life_14_default = [
   { id: "l_elder_record_holder", age: [100, 220], weight: 3, chance: 0.05, mood: "legend", text: "你成了世界纪录上最长寿的人。认证官来颁证书，你看了一眼，说上一位纪录保持者是你小学同桌。", effect: { spr: 3, lif: 5 }, tags: ["长寿", "有名气"] },
   { id: "l_elder_fatal_candles", age: [100, 220], weight: 2, chance: 0.05, mood: "twist", fatal: true, text: "一百多岁的生日宴上，你一口气吹灭了所有蜡烛，全场欢呼。你觉得这口气用得差不多了，安心闭上了眼睛。" },
   { id: "l_elder_choice_bungee", age: [88, 100], weight: 6, mood: "normal", major: true, scene: "bungee jumping platform, high bridge, deep canyon, safety harness, elastic rope, clear sky, strong wind, thrilling atmosphere", text: "九十岁这年，你看见一张蹦极广告：年龄不限，勇者优先。", choices: [
-    { label: "纵身一跃", check: { stat: "str", dc: 9 }, success: { text: "你从八十米高空一跃而下，弹回来时还在空中比了个耶。工作人员说，你是今年喊声最响的游客。", effect: { str: 1, spr: 4 }, tags: ["老顽童", "有名气"] }, fail: { text: "你跳下去了，弹了几个来回，假牙飞进了峡谷。你回家后坚称那是送给大自然的纪念品。", effect: { str: -1, spr: 2 } } },
+    { label: "纵身一跃", check: { stat: "str", dc: 7 }, success: { text: "你从八十米高空一跃而下，弹回来时还在空中比了个耶。工作人员说，你是今年喊声最响的游客。", effect: { str: 1, spr: 4 }, tags: ["老顽童", "有名气"] }, fail: { text: "你跳下去了，弹了几个来回，假牙飞进了峡谷。你回家后坚称那是送给大自然的纪念品。", effect: { str: -1, spr: 2 } } },
     { label: "让人推一把", chance: 0.5, success: { text: "工作人员一推，你尖叫着飞了出去。上来后你吵着要再跳一次，被景区劝回了家。", effect: { spr: 3 } }, fail: { text: "工作人员刚碰到你，你就问了句「门票退不退」，然后被扶下平台，买了件纪念衫回家。", effect: { mny: -1, spr: -1 } } },
     { label: "在下面看", result: { text: "你在桥下看了一整天，给每个跳下来的人打分。最高分只给了七分，你说他们都没你年轻时勇敢。", effect: { spr: 1 } } }
   ] },
   { id: "l_elder_choice_will", age: [85, 110], weight: 5, mood: "normal", text: "你决定立遗嘱，律师问你财产打算怎么分。", choices: [
     { label: "全捐图书馆", result: { text: "你把积蓄捐给了社区图书馆。馆长在阅览室挂了块牌子，写着你的名字和一句：请保持安静。", effect: { spr: 2 }, tags: ["有名气"] } },
-    { label: "画成藏宝图", check: { stat: "int", dc: 9 }, success: { text: "你把遗嘱画成了藏宝图，全小区的人找了好几年，比真收到遗产还开心。", effect: { spr: 2 } }, fail: { text: "藏宝图画得太复杂，你自己也找不到当年藏了什么，只好又立了一份。", effect: { spr: -1 } } },
+    { label: "画成藏宝图", check: { stat: "int", dc: 7 }, success: { text: "你把遗嘱画成了藏宝图，全小区的人找了好几年，比真收到遗产还开心。", effect: { spr: 2 } }, fail: { text: "藏宝图画得太复杂，你自己也找不到当年藏了什么，只好又立了一份。", effect: { spr: -1 } } },
     { label: "赌自己用不上", chance: 0.5, success: { text: "你说活人不需要遗嘱，把律师打发走了。十年后你还硬朗着，律师先退休了。", effect: { spr: 2, lif: 2 } }, fail: { text: "你把律师打发走了。第二天下楼闪了腰，又哆哆嗦嗦把律师叫了回来。", effect: { str: -1 } } }
   ] },
   { id: "l_elder_choice_tv_secret", age: [95, 220], weight: 6, mood: "lucky", text: "电视台请你上节目，主持人问：您长寿的秘诀是什么？", choices: [
-    { label: "说真话", check: { stat: "spr", dc: 8 }, success: { text: "你说：心大，啥都不往心里去。主持人追问细节时你已经睡着了，那期收视率破了纪录。", effect: { spr: 2 }, tags: ["有名气"] }, fail: { text: "你讲了半小时，讲着讲着忘了问题是什么。节目组只好把它剪成了一段菜谱。", effect: { spr: -1 } } },
+    { label: "说真话", check: { stat: "spr", dc: 6 }, success: { text: "你说：心大，啥都不往心里去。主持人追问细节时你已经睡着了，那期收视率破了纪录。", effect: { spr: 2 }, tags: ["有名气"] }, fail: { text: "你讲了半小时，讲着讲着忘了问题是什么。节目组只好把它剪成了一段菜谱。", effect: { spr: -1 } } },
     { label: "胡编一个", chance: 0.4, success: { text: "你说秘诀是每天倒立五分钟。第二天全国公园里倒立的人多了一倍，你成了倒立协会名誉会长。", effect: { spr: 3 }, tags: ["老顽童"] }, fail: { text: "你说秘诀是每天喝一杯醋。第二天醋卖断了货，你自己都买不着了。", effect: { spr: -1 } } },
     { label: "拒绝上节目", result: { text: "你说长寿的秘诀就是别上电视，挂了电话，接着晒太阳。", effect: { lif: 1 } } }
   ] }
@@ -498,7 +498,7 @@ var crossroads_default = [
     scene: "film set, clapperboard, spotlight, stage lights, camera, backstage, indoors",
     when: {
       min: {
-        chr: 8
+        chr: 6
       },
       track: "none"
     },
@@ -558,7 +558,7 @@ var crossroads_default = [
     chance: 0.5,
     when: {
       min: {
-        str: 6
+        str: 4
       },
       track: "none"
     },
@@ -583,7 +583,7 @@ var crossroads_default = [
         label: "跟教练赛一圈",
         check: {
           stat: "str",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你跑赢了教练。教练当场给体校打电话要人，顺便把烟戒了。",
@@ -633,7 +633,7 @@ var crossroads_default = [
         label: "全力冲刺",
         check: {
           stat: "int",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你写完最后一题还剩十分钟，用来把名字描粗了三遍。录取通知书来得比快递还快。",
@@ -661,7 +661,7 @@ var crossroads_default = [
         label: "去参加艺考",
         check: {
           stat: "chr",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你在考官面前即兴演了一棵被风吹的树，考官当场哭了，说想起了老家门口那棵。",
@@ -742,7 +742,7 @@ var crossroads_default = [
         label: "照着记忆答题",
         check: {
           stat: "int",
-          dc: 4
+          dc: 3
         },
         success: {
           text: "你提前四十分钟交卷，监考老师追出来问你是不是外星人。你说不是，是老玩家。",
@@ -820,7 +820,7 @@ var crossroads_default = [
         label: "复读再战",
         check: {
           stat: "int",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你在复读班坐了一年第一排，吃了两斤粉笔灰，终于考上了。",
@@ -907,7 +907,7 @@ var crossroads_default = [
         label: "考研",
         check: {
           stat: "int",
-          dc: 10
+          dc: 8
         },
         success: {
           text: "你在图书馆占座占到管理员给你发了员工卡，研究生录取通知终于来了。",
@@ -932,7 +932,7 @@ var crossroads_default = [
         label: "考公",
         check: {
           stat: "int",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你上岸了。家族群刷了一百个红包，三姨连夜开始给你物色对象。",
@@ -954,7 +954,7 @@ var crossroads_default = [
         label: "进大厂",
         check: {
           stat: "int",
-          dc: 7
+          dc: 5
         },
         success: {
           text: "你过五关斩六将进了大厂，工牌比你的脸还好看，你每天戴着它睡觉。",
@@ -1039,7 +1039,7 @@ var crossroads_default = [
         label: "去横店当群演",
         check: {
           stat: "chr",
-          dc: 7
+          dc: 5
         },
         success: {
           text: "你演一个被主角撞翻的路人，导演夸你摔得有层次，给你加了一句台词：「哎哟」。",
@@ -1081,7 +1081,7 @@ var crossroads_default = [
         label: "闭关考公",
         check: {
           stat: "int",
-          dc: 10
+          dc: 8
         },
         success: {
           text: "你关在屋里刷了一整年题，出关时上了岸。家长哭着把充电器还给了你。",
@@ -1144,7 +1144,7 @@ var crossroads_default = [
         label: "开直播",
         check: {
           stat: "chr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你对着镜头讲自己待业三年的心路历程，讲到第三句，直播间涌进十万人认亲。",
@@ -1167,7 +1167,7 @@ var crossroads_default = [
         label: "回老家考编",
         check: {
           stat: "int",
-          dc: 11
+          dc: 9
         },
         success: {
           text: "你在老家图书馆坐了一年，考上了镇里的编制。七大姑八大姨终于安静了一个星期。",
@@ -1293,7 +1293,7 @@ var crossroads_default = [
         },
         check: {
           stat: "int",
-          dc: 12
+          dc: 10
         },
         success: {
           text: "你和一群应届生同场考试，凭着十年熬出来的定力上了岸，成了考场传说。",
@@ -1336,7 +1336,7 @@ var crossroads_default = [
         label: "去跳广场舞",
         check: {
           stat: "chr",
-          dc: 7
+          dc: 5
         },
         success: {
           text: "你第一天就站上了广场舞 C 位，两支舞队为了抢你差点闹到社区调解。",
@@ -1445,7 +1445,7 @@ var crossroads_default = [
         label: "去直播带货",
         check: {
           stat: "chr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你喊「三二一上链接」的气势像起跑口令，观众吓得全下了单。",
@@ -1545,7 +1545,7 @@ var crossroads_default = [
         label: "带薪摸鱼",
         check: {
           stat: "int",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你练成了睁着眼开会打盹的绝技，摸到年终考评，拿了个「最佳稳定奖」。",
@@ -1784,7 +1784,7 @@ var tracks_academia_default = [
       },
       {
         label: "找学长代抢",
-        check: { stat: "chr", dc: 7 },
+        check: { stat: "chr", dc: 5 },
         success: { text: "学长开三台电脑帮你抢齐了课，代价是你要帮 TA 带一学期早饭。", effect: { spr: 1 } },
         fail: { text: "学长手一滑，把你选进了大四的毕业设计课，你在学长学姐中间瑟瑟发抖。", effect: { spr: -1, int: 1 } }
       },
@@ -1822,7 +1822,7 @@ var tracks_academia_default = [
     choices: [
       {
         label: "硬刚专业问题",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你从公式一路推到哲学，教授们频频点头，当场有两位抢着要收你。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你紧张到把校训背成了食堂菜单，名额当场飞走，只能明年二战考研。", effect: { spr: -2 }, next: { delay: 1, id: "t_academia_second_try" } }
       },
@@ -1897,7 +1897,7 @@ var tracks_academia_default = [
     choices: [
       {
         label: "正面硬刚评委",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你把评委的每个问题都答成了一篇新论文，主席宣布通过，并邀请你留校任教。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "评委问「你的创新点在哪」，你沉默了整整三分钟，被当场宣布延毕一年。", effect: { spr: -2 }, next: { delay: 1, id: "t_academia_defense_retry" } }
       },
@@ -1952,7 +1952,7 @@ var tracks_academia_default = [
     choices: [
       {
         label: "通宵爆肝写本子",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你三天写完八十页，评审意见只有一句「想象力惊人」，钱居然批下来了。", effect: { mny: 3, int: 1 } },
         fail: { text: "你写到第三天凌晨睡着了，脸在键盘上压出五十页「jjjj」，形式审查没通过。", effect: { spr: -2, str: -1 } }
       },
@@ -1987,13 +1987,13 @@ var tracks_academia_default = [
     choices: [
       {
         label: "用论文硬砸",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你的成果在评审会上传阅了三轮，最后一位评委看完默默起立鼓掌，你评上了。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你的论文被拒了七次，第七封拒信写着「建议作者换个方向，比如种地」。", effect: { spr: -2 } }
       },
       {
         label: "爆肝一年狂发",
-        check: { stat: "str", dc: 10 },
+        check: { stat: "str", dc: 8 },
         success: { text: "你一年发了十二篇论文，评上教授那天，发际线也正式退到了后脑勺。", effect: { str: -1 }, tags: ["秃头"], set: { rankUp: 1 } },
         fail: { text: "你熬到第八篇时倒在实验室，醒来第一句话是问护士能不能把吊瓶挂到电脑旁。", effect: { str: -2, spr: -1 } }
       },
@@ -2057,7 +2057,7 @@ var tracks_academia_default = [
     choices: [
       {
         label: "交出毕生成果",
-        check: { stat: "int", dc: 14 },
+        check: { stat: "int", dc: 12 },
         success: { text: "评委念你的成果清单念了四十分钟，念到一半就有人提议直接颁奖，你成了学术泰斗。", effect: { int: 2, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
         fail: { text: "一位评委指出你三十年前某篇论文的图注单位写错了，你含泪落选。", effect: { spr: -2 } }
       },
@@ -2127,7 +2127,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "加戏演出灵魂",
-        check: { stat: "chr", dc: 8 },
+        check: { stat: "chr", dc: 6 },
         success: { text: "你喊完「不好了」又追加了一段哭腔，这条片段播放破百万，你成了十八线网红。", effect: { chr: 1, spr: 1 }, tags: ["网红"], set: { rankUp: 1 } },
         fail: { text: "你一激动喊成了「大人，好了！」，全剧组笑场三分钟，导演决定让大人继续好着。", effect: { spr: -1 } }
       },
@@ -2155,7 +2155,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "唱跳原创歌曲",
-        check: { stat: "chr", dc: 10 },
+        check: { stat: "chr", dc: 8 },
         success: { text: "你的原创曲《别催了》引发全场大合唱，导师当场拍桌，你一路晋级成了当红艺人。", effect: { chr: 2, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
         fail: { text: "你跳到一半鞋飞向了导师席，被剪成鬼畜视频，播放量比冠军还高，可惜不算票。", effect: { chr: -1, spr: -1 } }
       },
@@ -2181,7 +2181,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "三秒飙出哭戏",
-        check: { stat: "chr", dc: 12 },
+        check: { stat: "chr", dc: 10 },
         success: { text: "你三秒落泪、十秒哭花妆、三十秒把导演也弄哭了。电影上映后，你成了顶流。", effect: { chr: 2, spr: 2 }, set: { rankUp: 1 } },
         fail: { text: "你酝酿了二十九秒，第三十秒打了个喷嚏。导演说：「谢谢，下一位。」", effect: { spr: -2 } }
       },
@@ -2209,7 +2209,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "准备获奖感言",
-        check: { stat: "chr", dc: 14 },
+        check: { stat: "chr", dc: 12 },
         success: { text: "你捧回奖杯，感言只有一句「谢谢剧组盒饭」，全场起立鼓掌，你从此是殿堂巨星。", effect: { chr: 3, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
         fail: { text: "颁奖嘉宾念出了别人的名字，你的笑容在直播里定格九秒，成了年度表情包。", effect: { chr: -1, spr: -2 } }
       },
@@ -2235,13 +2235,13 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "连夜写长文道歉",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你的道歉长文情真意切，网友看完纷纷去吃了烤腰子，摊主给你送来一面锦旗。", effect: { chr: 1 } },
         fail: { text: "长文里一个错别字被放大了一万倍，网友说你连道歉都不走心，你的咖位应声下滑。", effect: { chr: -2 }, set: { rankUp: -1 } }
       },
       {
         label: "直播吃第六串",
-        check: { stat: "chr", dc: 10 },
+        check: { stat: "chr", dc: 8 },
         success: { text: "你直播吃完第六串，在线人数破了纪录，烧烤摊老板当场请你代言。", effect: { chr: 2, mny: 1 }, tags: ["显眼包"] },
         fail: { text: "你吃到一半噎住了，弹幕全在刷「心疼腰子」，你的路人缘一夜清零。", effect: { chr: -1 }, set: { rankUp: -1 } }
       },
@@ -2296,7 +2296,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "现场学鸭子走",
-        check: { stat: "chr", dc: 8 },
+        check: { stat: "chr", dc: 6 },
         success: { text: "你嘎嘎两声踱回原位，导演笑场了，当场给你加了一句台词。", effect: { chr: 1, spr: 1 }, tags: ["显眼包"] },
         fail: { text: "你学得太像，被道具组拉去演了一只真鸭子，戏份变多了，就是没露脸。", effect: { spr: -1 } }
       },
@@ -2336,7 +2336,7 @@ var tracks_showbiz_default = [
       },
       {
         label: "研究成分表",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你发现主要成分是自来水，果断拒绝，反被网友夸成了良心主播。", effect: { chr: 1, spr: 1 } },
         fail: { text: "你看了半天只看懂「祖传」两个字，稀里糊涂卖出了五百瓶。", effect: { mny: 1, spr: -1 } }
       },
@@ -2382,7 +2382,7 @@ var tracks_showbiz_default = [
     choices: [
       {
         label: "给狗仔送早饭",
-        check: { stat: "chr", dc: 10 },
+        check: { stat: "chr", dc: 8 },
         success: { text: "狗仔吃完包子当场倒戈，回去写了篇「原来大明星这么接地气」，你的路人缘暴涨。", effect: { chr: 2 } },
         fail: { text: "第二天的标题是「{me}清晨私会神秘人」，神秘人正是吃了你包子的狗仔本人。", effect: { chr: -1, spr: -1 } }
       },
@@ -2480,12 +2480,12 @@ var tracks_sport_default = [
   { id: "t_sport_school_dawn", age: [10, 16], weight: 7, mood: "normal", text: "体校早训五点开始，天还没亮，教练的哨子比公鸡先醒。一个月后，公鸡改到五点零一分打鸣。", effect: { str: 1 }, when: { track: "sport", rank: [1, 1] } },
   { id: "t_sport_school_canteen", age: [10, 17], weight: 7, mood: "twist", text: "体校食堂米饭随便打，你一顿吃了五碗。第二天，打饭阿姨默默把勺子换成了小一号的。", effect: { str: 1 }, when: { track: "sport", rank: [1, 1] } },
   { id: "t_sport_choice_school_sneak", age: [11, 16], weight: 6, mood: "twist", text: "体校熄灯后，室友提议翻墙出去吃烧烤。墙那边就是教练家。", when: { track: "sport", rank: [1, 1] }, choices: [
-    { label: "翻墙", check: { stat: "str", dc: 7 }, success: { text: "你一个翻身越过高墙，落地稳得像体操比赛。教练在窗口看完了整套动作，给你打了九点五分。", effect: { str: 1, spr: 1 } }, fail: { text: "你卡在墙头，教练端着夜宵出来，和你在月光下对视了一分钟。第二天你多跑了五十圈。", effect: { str: 1, spr: -2 } } },
+    { label: "翻墙", check: { stat: "str", dc: 5 }, success: { text: "你一个翻身越过高墙，落地稳得像体操比赛。教练在窗口看完了整套动作，给你打了九点五分。", effect: { str: 1, spr: 1 } }, fail: { text: "你卡在墙头，教练端着夜宵出来，和你在月光下对视了一分钟。第二天你多跑了五十圈。", effect: { str: 1, spr: -2 } } },
     { label: "让室友带一份", chance: 0.5, success: { text: "室友带回十串烤肠，还多塞了一包辣条。你在被窝里吃出了满汉全席的感觉。", effect: { spr: 2 } }, fail: { text: "室友被教练抓个正着，交代时顺口供出了你的口味：多放辣，不要香菜。", effect: { spr: -1 } } },
     { label: "蒙头睡觉", result: { text: "你蒙头睡觉，在梦里吃了一整晚烧烤。第二天早训，全队只有你精神饱满。", effect: { str: 1 } } }
   ] },
   { id: "t_sport_choice_provincial", age: [12, 17], weight: 10, mood: "normal", text: "省队教练来体校挑人，标准只有一个：谁能在操场上跑到最后。", when: { track: "sport", rank: [1, 1] }, choices: [
-    { label: "跑到最后一个", check: { stat: "str", dc: 8 }, success: { text: "你跑了四十圈，教练喊停都没听见。等你停下，操场上只剩你和教练的保温杯。你进了省队。", effect: { str: 1 }, set: { rankUp: 1 } }, fail: { text: "你跑到第二十圈，被一只追着你的大鹅超了过去。教练想了想，选走了那只鹅。", effect: { spr: -1 } } },
+    { label: "跑到最后一个", check: { stat: "str", dc: 6 }, success: { text: "你跑了四十圈，教练喊停都没听见。等你停下，操场上只剩你和教练的保温杯。你进了省队。", effect: { str: 1 }, set: { rankUp: 1 } }, fail: { text: "你跑到第二十圈，被一只追着你的大鹅超了过去。教练想了想，选走了那只鹅。", effect: { spr: -1 } } },
     { label: "假装扭伤博同情", chance: 0.25, success: { text: "你倒地的演技太逼真，教练觉得你特别能吃苦，顺手把你带进了省队。", set: { rankUp: 1 } }, fail: { text: "教练一眼看穿了你，真诚地建议你去隔壁艺校试试。", effect: { spr: -1 } } },
     { label: "在场边加油", result: { text: "你在场边喊破了嗓子。教练没选你，但给你发了一张「最佳拉拉队」奖状。", effect: { spr: 1 } } }
   ] },
@@ -2493,12 +2493,12 @@ var tracks_sport_default = [
   { id: "t_sport_daily_whistle", age: [10, 30], weight: 3, mood: "normal", repeat: true, text: "哨声一响，你条件反射地冲出去跑了三圈。跑完才发现，吹哨的是小区门口的保安。", effect: { str: 1 }, when: { track: "sport", rank: [1, 3] } },
   { id: "t_sport_daily_weigh", age: [12, 34], weight: 3, mood: "twist", repeat: true, text: "赛前称重超了零点二公斤。你吐掉口香糖、剪了指甲，最后剃成寸头，刚好达标。", when: { track: "sport", rank: [1, 4] } },
   { id: "t_sport_choice_national", age: [16, 23], weight: 10, mood: "lucky", major: true, scene: "stadium, running track, starting line, stopwatch, floodlights, early morning, empty stands, tense atmosphere", text: "国家队选拔只剩最后一轮。赢了进国家队，输了回省队接着吃食堂。", when: { track: "sport", rank: [2, 2] }, choices: [
-    { label: "拼尽全力冲", check: { stat: "str", dc: 10 }, success: { text: "你冲线时把自己的影子都甩在了身后。第二天，国家队的报到通知和一箱牛奶一起送到了你家。", effect: { str: 1, spr: 1 }, set: { rankUp: 1 } }, fail: { text: "你冲得太猛，过了终点又冲出了体育场。等你跑回来，名单已经贴出来了。", effect: { spr: -1 } } },
-    { label: "研究对手弱点", check: { stat: "int", dc: 9 }, success: { text: "你发现对手起跑前要系三次鞋带。你只系了一次，抢先半步进了国家队。", set: { rankUp: 1 } }, fail: { text: "你研究了对手一整晚，第二天在起跑线上睡着了。发令枪都没能把你叫醒。", effect: { spr: -1 } } },
+    { label: "拼尽全力冲", check: { stat: "str", dc: 8 }, success: { text: "你冲线时把自己的影子都甩在了身后。第二天，国家队的报到通知和一箱牛奶一起送到了你家。", effect: { str: 1, spr: 1 }, set: { rankUp: 1 } }, fail: { text: "你冲得太猛，过了终点又冲出了体育场。等你跑回来，名单已经贴出来了。", effect: { spr: -1 } } },
+    { label: "研究对手弱点", check: { stat: "int", dc: 7 }, success: { text: "你发现对手起跑前要系三次鞋带。你只系了一次，抢先半步进了国家队。", set: { rankUp: 1 } }, fail: { text: "你研究了对手一整晚，第二天在起跑线上睡着了。发令枪都没能把你叫醒。", effect: { spr: -1 } } },
     { label: "请教练指点", result: { text: "教练只说了一句「放松」。你放松到了第三名，回省队继续当队里的饭量担当。", effect: { spr: 1 } } }
   ] },
   { id: "t_sport_choice_injury_play", age: [16, 32], weight: 5, mood: "crisis", text: "决赛前一天，你的脚踝肿成了馒头。队医说上场有风险，让你自己拿主意。", when: { track: "sport", rank: [2, 4] }, choices: [
-    { label: "带伤上场", check: { stat: "str", dc: 11 }, success: { text: "你一瘸一拐地赢了比赛。赛后你单脚站着接受了二十分钟采访，记者以为这是庆祝动作。", effect: { str: -1, spr: 2 } }, fail: { text: "你上场第一步就倒了，脚踝从馒头肿成了包子。你在病床上躺了半年，降回了下一级队伍。", effect: { str: -2, spr: -1 }, set: { rankUp: -1 } } },
+    { label: "带伤上场", check: { stat: "str", dc: 9 }, success: { text: "你一瘸一拐地赢了比赛。赛后你单脚站着接受了二十分钟采访，记者以为这是庆祝动作。", effect: { str: -1, spr: 2 } }, fail: { text: "你上场第一步就倒了，脚踝从馒头肿成了包子。你在病床上躺了半年，降回了下一级队伍。", effect: { str: -2, spr: -1 }, set: { rankUp: -1 } } },
     { label: "照网上偏方治", chance: 0.3, success: { text: "网上的偏方居然管用，一晚上就消了肿。队医拿着小本子追着你要链接。", effect: { str: 1 } }, fail: { text: "偏方让脚踝消了肿，却长出一片疹子。你在替补席上挠完了整场比赛。", effect: { spr: -1 } } },
     { label: "听队医的", result: { text: "你在看台上看完了比赛。替补拿了冠军，在采访里特别感谢了你的脚踝。", effect: { spr: -1 } } }
   ] },
@@ -2507,7 +2507,7 @@ var tracks_sport_default = [
   { id: "t_sport_nat_camp", age: [16, 30], weight: 6, mood: "twist", text: "国家队封闭集训三个月。你拿回手机那天才发现，家族群已经用你的照片做了一整套表情包。", effect: { spr: 1 }, when: { track: "sport", rank: [3, 3] } },
   { id: "t_sport_nat_abroad", age: [16, 30], weight: 6, mood: "normal", text: "你去国外外训了半年，成绩突飞猛进。外语只学会一句，是对食堂师傅说的：「再来一份。」", effect: { str: 1 }, when: { track: "sport", rank: [3, 3] } },
   { id: "t_sport_choice_world_final", age: [18, 28], weight: 10, mood: "lucky", major: true, scene: "world championship final, packed stadium, finish line, scoreboard, camera flashes, confetti, cheering crowd, dramatic lighting", text: "世界大赛决赛，全场八万人起立。你站上起跑线，才发现两根鞋带颜色不一样。", when: { track: "sport", rank: [3, 3] }, choices: [
-    { label: "燃烧小宇宙", check: { stat: "str", dc: 12 }, success: { text: "最后十米你喊出了动画里的必杀技，全场八万人跟着喊。你冲线夺冠，解说激动得飙出一段海豚音。", effect: { str: 2, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } }, fail: { text: "你领先到最后一米，突然想起家里煤气没关，一回头就被超了。拿了银牌，煤气其实关了。", effect: { spr: -1, mny: 1 } } },
+    { label: "燃烧小宇宙", check: { stat: "str", dc: 10 }, success: { text: "最后十米你喊出了动画里的必杀技，全场八万人跟着喊。你冲线夺冠，解说激动得飙出一段海豚音。", effect: { str: 2, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } }, fail: { text: "你领先到最后一米，突然想起家里煤气没关，一回头就被超了。拿了银牌，煤气其实关了。", effect: { spr: -1, mny: 1 } } },
     { label: "听家乡的加油声", chance: 0.35, success: { text: "看台上传来一声家乡话：「冲啊！锅里还炖着肉！」你热泪盈眶，一路冲成了世界冠军。", effect: { spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } }, fail: { text: "家乡来的横幅挂反了，你笑到岔气，最后拿了第四名。领奖台上三个人都回头看你在笑什么。", effect: { str: -1 } } },
     { label: "稳住拿块奖牌", result: { text: "你稳稳跑完，拿了铜牌。站上领奖台时你笑得最开心，因为冠军和亚军都在哭。", effect: { spr: 1, mny: 1 } } }
   ] },
@@ -2517,11 +2517,11 @@ var tracks_sport_default = [
   { id: "t_sport_champ_hometown", age: [18, 34], weight: 6, mood: "lucky", text: "夺冠的消息传回老家，小学门口的小卖部挂出牌子：「冠军当年在此赊过账。」生意翻了三倍。", effect: { mny: 1, spr: 1 }, when: { track: "sport", rank: [4, 5] } },
   { id: "t_sport_choice_endorsement", age: [18, 34], weight: 6, mood: "lucky", text: "一家保健品公司找你代言，台词只有一句：「喝了它，我才拿的冠军。」", when: { track: "sport", rank: [4, 5] }, choices: [
     { label: "照念台词", result: { text: "你照念了台词，广告费到账。从此每次比赛，对手都怀疑你偷偷喝了什么。", effect: { mny: 2 } } },
-    { label: "要求改台词", check: { stat: "chr", dc: 9 }, success: { text: "你把台词改成「我拿冠军，靠的是每天睡够八小时」。广告爆火，全国熬夜党集体破防。", effect: { mny: 2, chr: 1 } }, fail: { text: "你改的台词太长，广告商剪到最后只剩一句：「我……喝了它。」", effect: { mny: 1, spr: -1 } } },
+    { label: "要求改台词", check: { stat: "chr", dc: 7 }, success: { text: "你把台词改成「我拿冠军，靠的是每天睡够八小时」。广告爆火，全国熬夜党集体破防。", effect: { mny: 2, chr: 1 } }, fail: { text: "你改的台词太长，广告商剪到最后只剩一句：「我……喝了它。」", effect: { mny: 1, spr: -1 } } },
     { label: "代言老家萝卜", chance: 0.5, success: { text: "你代言老家的腌萝卜，一夜卖空三个县的库存。乡亲们给你立了块碑，碑上刻的是萝卜。", effect: { mny: 1, spr: 2 } }, fail: { text: "腌萝卜卖得一般，你家地下室从此堆满了二十年也吃不完的库存。", effect: { mny: -1 } } }
   ] },
   { id: "t_sport_choice_legend", age: [22, 32], weight: 10, mood: "lucky", text: "你要卫冕世界冠军了。全世界的记者都在问同一个问题：你还能不能赢？", when: { track: "sport", rank: [4, 4] }, choices: [
-    { label: "再赢一次", check: { stat: "str", dc: 14 }, success: { text: "你再次夺冠，还打破了自己保持的纪录。对手赛后握着你的手，诚恳地说：「求你退役吧。」", effect: { str: 2, spr: 2 }, set: { rankUp: 1 } }, fail: { text: "你输给了一个十七岁的新人。TA赛后说你是TA的偶像，你一边鼓掌，一边想把银牌咬碎。", effect: { spr: -2 } } },
+    { label: "再赢一次", check: { stat: "str", dc: 12 }, success: { text: "你再次夺冠，还打破了自己保持的纪录。对手赛后握着你的手，诚恳地说：「求你退役吧。」", effect: { str: 2, spr: 2 }, set: { rankUp: 1 } }, fail: { text: "你输给了一个十七岁的新人。TA赛后说你是TA的偶像，你一边鼓掌，一边想把银牌咬碎。", effect: { spr: -2 } } },
     { label: "改报新项目", chance: 0.2, success: { text: "你临时改报一个从没练过的项目，居然又拿了冠军。百科从此多了一个词条：跨项传奇。", effect: { spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } }, fail: { text: "你改报的是花样游泳，可你不会游泳。救生员凭这次出手拿了本届最佳救援奖。", effect: { spr: -1 } } },
     { label: "只享受比赛", result: { text: "你决定只享受比赛，拿了第五名。第二天的热搜是：「冠军输了比赛，赢了夜宵摊。」", effect: { spr: 2 } } }
   ] },
@@ -2563,7 +2563,7 @@ var tracks_startup_default = [
     choices: [
       {
         label: "推车狂奔",
-        check: { stat: "str", dc: 8 },
+        check: { stat: "str", dc: 6 },
         success: { text: "你推着三轮车跑出了百米冲刺的速度，路过的体校教练当场要了你的联系方式。", effect: { str: 1, spr: 1 } },
         fail: { text: "你跑了两步车轮先掉了，鸡蛋撒了一地，城管默默蹲下来帮你捡完了。", effect: { mny: -1 } }
       },
@@ -2589,13 +2589,13 @@ var tracks_startup_default = [
     choices: [
       {
         label: "砸钱盘下铺面",
-        check: { stat: "mny", dc: 8 },
+        check: { stat: "mny", dc: 6 },
         success: { text: "你签下租约挂上招牌，从此街坊不再叫你小摊贩，改口叫你「老板」。", effect: { spr: 2 }, set: { rankUp: 1 } },
         fail: { text: "装修到一半钱花光了，门口那条「即将开业」的横幅一挂就是一整年。", effect: { mny: -2, spr: -1 } }
       },
       {
         label: "写份商业计划",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你用三页计划书说服房东免了半年房租，开业那天的鞭炮放了半条街。", effect: { int: 1, spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "计划书写到第二十页，铺面已经被隔壁奶茶店租走了，你把计划书改成了日记。", effect: { spr: -1 } }
       },
@@ -2615,7 +2615,7 @@ var tracks_startup_default = [
     choices: [
       {
         label: "画饼稳住军心",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你讲了四十分钟公司愿景，员工听得热泪盈眶，主动说工资下个月再发也行。", effect: { spr: 1 } },
         fail: { text: "饼画得太大，员工当场掏出计算器，算出你需要两百年才能兑现。", effect: { spr: -2 } }
       },
@@ -2652,13 +2652,13 @@ var tracks_startup_default = [
     choices: [
       {
         label: "讲透商业模式",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你讲完最后一页，投资人抢着签条款，公司当晚注册成立，你成了创始人。", effect: { mny: 2, spr: 2 }, set: { rankUp: 1 } },
         fail: { text: "投资人问你的护城河在哪，你说在门口，全场安静了整整十秒。", effect: { spr: -2 } }
       },
       {
         label: "晒出流水账单",
-        check: { stat: "mny", dc: 10 },
+        check: { stat: "mny", dc: 8 },
         success: { text: "你把三年流水投上大屏，投资人一边看一边打电话叫合伙人赶紧过来。", effect: { mny: 2, spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "流水刚投上大屏，前排投资人默默掏出计算器，按完就礼貌地离场了。", effect: { spr: -1 } }
       },
@@ -2711,7 +2711,7 @@ var tracks_startup_default = [
       },
       {
         label: "说服全员降薪",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你用一份数据详实的报告说服大家共渡难关，下个季度公司扭亏为盈。", effect: { mny: 2, int: 1 } },
         fail: { text: "降薪通知发出半小时，招聘网站上多了四十份新简历，全来自你公司。", effect: { mny: -1, spr: -2 } }
       },
@@ -2735,13 +2735,13 @@ var tracks_startup_default = [
     choices: [
       {
         label: "通宵答完问询",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你答完第一百个问题时天刚好亮，九点半准时敲钟，从此成了上市公司老板。", effect: { mny: 4, spr: 2 }, set: { rankUp: 1 } },
         fail: { text: "第一百零一个问题把你问住了，敲钟推迟，订好的花篮全送给了楼下奶茶店。", effect: { spr: -2 } }
       },
       {
         label: "亮出财报底气",
-        check: { stat: "mny", dc: 12 },
+        check: { stat: "mny", dc: 10 },
         success: { text: "财报漂亮得让问询提前结束，敲钟时你手一抖多敲了两下，股价也跟着多涨了两个点。", effect: { mny: 4, spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "对方看完财报又追加了三个问题，上市排期往后挪了一年，你学会了说「不急」。", effect: { mny: -1, spr: -1 } }
       },
@@ -2793,13 +2793,13 @@ var tracks_startup_default = [
     choices: [
       {
         label: "梭哈一次收购",
-        check: { stat: "mny", dc: 14 },
+        check: { stat: "mny", dc: 12 },
         success: { text: "收购完成那天榜单刚好更新，你成了首富，老家村口连夜拉起了横幅。", effect: { mny: 5, spr: 2 }, set: { rankUp: 1 } },
         fail: { text: "收购谈崩了，身价缩水一大截，你在榜单上的名字掉到了需要翻页的位置。", effect: { mny: -3, spr: -1 } }
       },
       {
         label: "押注新赛道",
-        check: { stat: "int", dc: 14 },
+        check: { stat: "int", dc: 12 },
         success: { text: "你提前三年押中的新赛道突然爆发，市值一夜翻倍，你被迫接受了「首富」这个称呼。", effect: { mny: 5, int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你押的新赛道成了旧赛道，发布会上只来了两家媒体和一只流浪猫。", effect: { mny: -2, spr: -1 } }
       },
@@ -2912,13 +2912,13 @@ var tracks_office_default = [
     choices: [
       {
         label: "通宵赶完 PPT",
-        check: { stat: "int", dc: 7 },
+        check: { stat: "int", dc: 5 },
         success: { text: "你一夜做了四十页，评委翻到第三页就点头：「够了，很有诚意。」你顺利转正。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你熬到凌晨五点睡着了，答辩时投影上只有一页「谢谢观看」。", effect: { spr: -1 }, tags: ["熬夜冠军"] }
       },
       {
         label: "嘴甜攻略评委",
-        check: { stat: "chr", dc: 7 },
+        check: { stat: "chr", dc: 5 },
         success: { text: "你给每位评委都带了杯奶茶，还记准了各自的甜度，评委一致认为你很懂「用户思维」。", effect: { chr: 1 }, set: { rankUp: 1 } },
         fail: { text: "你把奶茶全递给了路过的保洁阿姨，真正的评委一口没喝到，转正延期。", effect: { spr: -1 } }
       },
@@ -2941,13 +2941,13 @@ var tracks_office_default = [
     choices: [
       {
         label: "讲透业绩数据",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你用三张图表讲清了全年业绩，总监边听边点头，散会就宣布你升任小组长。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你的数据讲得太细，讲到第四十分钟，总监睡着了，醒来第一句是「散会」。", effect: { spr: -1 } }
       },
       {
         label: "讲个动人故事",
-        check: { stat: "chr", dc: 10 },
+        check: { stat: "chr", dc: 8 },
         success: { text: "你把一年的加班讲成了励志大片，台下同事集体鼓掌，你当场升任组长。", effect: { chr: 1 }, set: { rankUp: 1 } },
         fail: { text: "你讲到动情处哽咽了，总监递来纸巾说「辛苦了」，转头把位置给了别人。", effect: { spr: -1 } }
       },
@@ -2968,13 +2968,13 @@ var tracks_office_default = [
     choices: [
       {
         label: "写份战略规划",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你的三年规划写满了「破局」和「增长」，老板听完一拍桌子：「就你了！」你升任总监。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你的规划太宏大，老板只问了一句「预算从哪来」，你当场陷入了沉思。", effect: { spr: -1 } }
       },
       {
         label: "奶茶拉拢人心",
-        check: { stat: "chr", dc: 12 },
+        check: { stat: "chr", dc: 10 },
         success: { text: "你请各部门喝了三轮奶茶，投票时全员举手，你顺利坐上了总监的位子。", effect: { mny: -1 }, set: { rankUp: 1 } },
         fail: { text: "你的奶茶请了一圈，对手请的是火锅，你以三票之差落选。", effect: { mny: -1, spr: -1 } }
       },
@@ -2997,13 +2997,13 @@ var tracks_office_default = [
     choices: [
       {
         label: "讲宏大愿景",
-        check: { stat: "int", dc: 14 },
+        check: { stat: "int", dc: 12 },
         success: { text: "你讲到「十年后把分公司开到火星」，董事们沉默三秒，然后集体鼓掌。你成了 CEO。", effect: { int: 2 }, set: { rankUp: 1 } },
         fail: { text: "你讲完愿景，董事长温和地问：「下个季度的利润呢？」会议室安静得能听见空调。", effect: { spr: -2 } }
       },
       {
         label: "挨个私下喝茶",
-        check: { stat: "chr", dc: 14 },
+        check: { stat: "chr", dc: 12 },
         success: { text: "你提前和每位董事喝了一壶茶，表决时全票通过，你搬进了顶楼办公室。", effect: { chr: 1 }, set: { rankUp: 1 } },
         fail: { text: "董事们私下一对口供，一致认为你「太会做人」，集体投了反对票。", effect: { spr: -2 } }
       },
@@ -3101,7 +3101,7 @@ var tracks_office_default = [
     choices: [
       {
         label: "冲刺第一名",
-        check: { stat: "str", dc: 8 },
+        check: { stat: "str", dc: 6 },
         success: { text: "你第一个登顶，老板夸你有冲劲，顺手把下周的加班也派给了你。", effect: { str: 1 }, tags: ["卷王"] },
         fail: { text: "你爬到半山腰腿软，被同事轮流背下山，团建主题临时改成了「互帮互助」。", effect: { str: -1, chr: -1 } }
       },
@@ -3127,7 +3127,7 @@ var tracks_office_default = [
     choices: [
       {
         label: "认真研究配色",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你调出一种黑里透光的颜色，甲方盯着看了很久，满意地说：「还是用第一版吧。」", effect: { int: 1 } },
         fail: { text: "你调到两眼发黑，甲方回复：「黑是黑了，斑斓呢？」", effect: { spr: -1 } }
       },
@@ -3183,7 +3183,7 @@ var tracks_office_default = [
     choices: [
       {
         label: "画张更大的饼",
-        check: { stat: "chr", dc: 9 },
+        check: { stat: "chr", dc: 7 },
         success: { text: "你描绘了「明年上市，人人财务自由」的蓝图，下属们听得两眼放光，连夜冲完了指标。", effect: { chr: 1 } },
         fail: { text: "你的饼画得太大，下属当场掏出计算器，算出要实现它得先活到两百岁。", effect: { spr: -1 } }
       },
@@ -3270,13 +3270,13 @@ var tracks_civil_default = [
     choices: [
       {
         label: "背熟所有文件",
-        check: { stat: "int", dc: 7 },
+        check: { stat: "int", dc: 5 },
         success: { text: "你把单位章程倒背如流，评委听得频频点头，当场转正，你成了铁饭碗本碗。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你背到第三条卡了壳，镇定地补了一句「以上」，评委请你明年再来。", effect: { spr: -1 } }
       },
       {
         label: "先为插队道歉",
-        check: { stat: "spr", dc: 7 },
+        check: { stat: "spr", dc: 5 },
         success: { text: "你诚恳地为插队道歉，评委哈哈大笑，夸你「心态稳，端得住饭碗」，当场转正。", effect: { spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "评委一脸茫然：「哪次插队？」你这才发现认错了人，会场安静得能听见空调声。", effect: { spr: -1 } }
       },
@@ -3298,13 +3298,13 @@ var tracks_civil_default = [
     choices: [
       {
         label: "举手接下",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你带着项目熬了三个月，汇报一次通过，从此成了单位里谁都绕不开的业务骨干。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "汇报那天投影仪罢工，你对着白墙讲了四十分钟，领导说「想法很好，下次再说」。", effect: { spr: -2 } }
       },
       {
         label: "继续淡定吹茶",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "你吹茶的样子太从容，领导认定你胸有成竹，项目连同升职一起落到了你头上。", effect: { spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "你吹得太用力，枸杞溅了领导一脸，会议提前结束，项目交给了别人。", effect: { spr: -1 } }
       },
@@ -3324,13 +3324,13 @@ var tracks_civil_default = [
     choices: [
       {
         label: "当场表决心",
-        check: { stat: "spr", dc: 11 },
+        check: { stat: "spr", dc: 9 },
         success: { text: "你表态声音洪亮，窗外的鸽子都被震飞了，老科长当场把科室钥匙交到了你手里。", effect: { spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "你说得太激动打翻了茶壶，老科长默默擦干桌子，把交接名单改成了别人。", effect: { spr: -2 } }
       },
       {
         label: "汇报十年数据",
-        check: { stat: "int", dc: 11 },
+        check: { stat: "int", dc: 9 },
         success: { text: "你把十年数据张口就来，精确到小数点后两位，老科长满意地把位子让给了你。", effect: { int: 1 }, set: { rankUp: 1 } },
         fail: { text: "你报错了一个数，老科长替你改正后叹了口气：「再沉淀沉淀。」", effect: { spr: -1 } }
       },
@@ -3352,13 +3352,13 @@ var tracks_civil_default = [
     choices: [
       {
         label: "发表获奖感言",
-        check: { stat: "spr", dc: 13 },
+        check: { stat: "spr", dc: 11 },
         success: { text: "你从入职讲到退休规划，全场起立鼓掌，从此你被尊称为单位活化石。", effect: { spr: 2 }, set: { rankUp: 1 }, next: { delay: 2, id: "t_civil_fossil_museum" } },
         fail: { text: "你讲到一半忘了词，银杏恰好落叶满地，众人一致把奖投给了树。", effect: { spr: -2 } }
       },
       {
         label: "背单位编年史",
-        check: { stat: "int", dc: 13 },
+        check: { stat: "int", dc: 11 },
         success: { text: "你背出单位三十年大事记，连哪年换过几个灯泡都记得，评委当场认证你是活化石。", effect: { int: 2 }, set: { rankUp: 1 }, next: { delay: 2, id: "t_civil_fossil_museum" } },
         fail: { text: "你把两任老领导的任期记反了，台下两位当事人同时咳嗽了一声。", effect: { spr: -1 } }
       },
@@ -3448,7 +3448,7 @@ var tracks_civil_default = [
     choices: [
       {
         label: "即兴致辞",
-        check: { stat: "spr", dc: 8 },
+        check: { stat: "spr", dc: 6 },
         success: { text: "你从天气讲到单位愿景，领导连说三个「好」，当晚你就被拉进了科室小群。", effect: { spr: 2 } },
         fail: { text: "你一紧张开口就是「感谢各位家长」，这个称呼在科室里流传了整整三年。", effect: { spr: -1 }, tags: ["显眼包"] }
       },
@@ -3521,7 +3521,7 @@ var tracks_civil_default = [
     choices: [
       {
         label: "连夜整理档案",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你通宵把档案按年份、颜色和厚度排好，检查组叹为观止，当场记了一笔表扬。", effect: { int: 1, spr: 1 } },
         fail: { text: "你整理到凌晨睡着了，检查组推门进来时，你正趴在档案上打呼噜。", effect: { spr: -1 } }
       },
@@ -3564,7 +3564,7 @@ var tracks_civil_default = [
     choices: [
       {
         label: "亲自领唱",
-        check: { stat: "spr", dc: 10 },
+        check: { stat: "spr", dc: 8 },
         success: { text: "你一开嗓全场跟着打拍子，科室节目拿了一等奖，奖品是一箱抽纸。", effect: { spr: 2 } },
         fail: { text: "你起调太高，唱到副歌全场替你着急，音响师悄悄把伴奏调大了。", effect: { spr: -1 }, tags: ["显眼包"] }
       },
@@ -3633,7 +3633,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "出门遛个弯",
-        check: { stat: "spr", dc: 7 },
+        check: { stat: "spr", dc: 5 },
         success: { text: "你走下楼，发现小区里早有一群和你一样的闲人，他们热情地收你当了街溜子。", effect: { spr: 1 }, set: { rankUp: 1 } },
         fail: { text: "你刚到楼下就被阳光晃了一眼，以为世界末日到了，转身回屋又躺了一周。", effect: { spr: -1 } }
       },
@@ -3659,7 +3659,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "接过鱼竿",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "你在湖边坐了八小时，一条鱼没钓到，却感到前所未有的宁静。老人点头：你出师了。", effect: { spr: 2 }, tags: ["钓鱼佬"], set: { rankUp: 1 } },
         fail: { text: "你坐了十分钟就开始刷手机，老人叹了口气收回鱼竿，说你的心还不够空。", effect: { spr: -1 } }
       },
@@ -3687,7 +3687,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "收拾行囊进山",
-        check: { stat: "spr", dc: 11 },
+        check: { stat: "spr", dc: 9 },
         success: { text: "你在山里搭了间木屋，不带手机。三个月后下山买盐，被路人当成了世外高人。", effect: { spr: 3, mny: -1 }, set: { rankUp: 1 } },
         fail: { text: "进山第三天，你因为没信号点不了外卖，灰溜溜下了山，鱼塘老板笑了一整年。", effect: { spr: -2 } }
       },
@@ -3715,7 +3715,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "躺着接受朝拜",
-        check: { stat: "spr", dc: 13 },
+        check: { stat: "spr", dc: 11 },
         success: { text: "你翻了个身就算还礼，鸽子们感动得咕咕直叫。从此世间多了一位躺平宗师。", effect: { spr: 4 }, tags: ["有名气"], set: { rankUp: 1 } },
         fail: { text: "你一紧张坐了起来，鸽子们以为你要开始内卷，一哄而散，门口留下一地纪念品。", effect: { spr: -2 } }
       },
@@ -3751,7 +3751,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "穿睡衣赴约",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "对方也穿着睡衣来了。你们聊了三小时怎么躺最舒服，相见恨晚。", effect: { spr: 2 }, set: { love: "dating" } },
         fail: { text: "对方看了一眼你的睡衣，起身买单走人，顺手把你那份也付了。", effect: { spr: -1 }, tags: ["相亲困难户"] }
       },
@@ -3814,7 +3814,7 @@ var tracks_slacker_default = [
     choices: [
       {
         label: "说自己在创业",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你说在做「睡眠体验评测」，亲戚们听不懂但觉得很厉害，红包多给了一份。", effect: { mny: 1 } },
         fail: { text: "二舅追问营收，你报出了外卖的月花费，全场陷入了长久的沉默。", effect: { spr: -1 } }
       },
@@ -3887,7 +3887,7 @@ var tracks_slacker_default = [
       },
       {
         label: "比谁坐得更久",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "新手坐到天黑就撑不住走了，你又坐了三小时，守住了钓鱼佬的尊严。", effect: { spr: 1 }, tags: ["钓鱼佬"] },
         fail: { text: "你坐着坐着睡着了，醒来鱼竿已被鱼拖进湖里，是新手帮你捞了回来。", effect: { spr: -1, mny: -1 } }
       },
@@ -4036,7 +4036,7 @@ var love_1_default = [
         label: "当众表白",
         check: {
           stat: "chr",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "TA 红着脸说「我也是」，然后你们分别考去了地图的南北两端，青春就此杀青。",
@@ -4102,7 +4102,7 @@ var love_1_default = [
         label: "礼貌地让给 TA",
         check: {
           stat: "chr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "TA 说「一起看吧」，你们从 abandon 背起，还没背到 B 开头就在一起了。",
@@ -4124,7 +4124,7 @@ var love_1_default = [
         label: "即兴说句情话",
         check: {
           stat: "int",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你用五个考研高频词编了句情话，TA 笑出了声，把手机号写在了书的扉页上。",
@@ -4193,7 +4193,7 @@ var love_1_default = [
         label: "邀 TA 一起打",
         check: {
           stat: "chr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "一把伞两个人各湿半边肩膀，等车到站时，你们已经约好了下周看电影。",
@@ -4262,7 +4262,7 @@ var love_1_default = [
         label: "如实回答",
         check: {
           stat: "mny",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "对方眼睛一亮，你们从月薪聊到房贷，聊着聊着竟然聊成了。",
@@ -4287,7 +4287,7 @@ var love_1_default = [
         label: "反问对方",
         check: {
           stat: "int",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你们互相查户口查出了惺惺相惜，临走时加了微信，约好下周再查。",
@@ -4384,7 +4384,7 @@ var love_1_default = [
         label: "先视频验证",
         check: {
           stat: "int",
-          dc: 7
+          dc: 5
         },
         success: {
           text: "视频里 TA 紧张得一直挥手，你放心赴约，现在你们是大区出名的情侣双排。",
@@ -4504,7 +4504,7 @@ var love_1_default = [
     ],
     when: {
       min: {
-        chr: 9
+        chr: 7
       },
       love: [
         "single"
@@ -4528,7 +4528,7 @@ var love_1_default = [
     ],
     when: {
       min: {
-        chr: 12
+        chr: 10
       }
     }
   },
@@ -4596,7 +4596,7 @@ var love_1_default = [
         label: "做 PPT 讲道理",
         check: {
           stat: "int",
-          dc: 10
+          dc: 8
         },
         success: {
           text: "你连夜做了二十页 PPT 论证放糖的合理性，TA 看到第三页就笑场了，和好。",
@@ -4697,7 +4697,7 @@ var love_1_default = [
         label: "一饮而尽",
         check: {
           stat: "str",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你陪二老喝到半夜，被正式认定为「自家孩子」，当场拉进了家族群。",
@@ -4764,7 +4764,7 @@ var love_1_default = [
         label: "餐厅单膝跪地",
         check: {
           stat: "chr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "TA 捂着嘴说「我愿意」，邻桌的陌生人哭得比你们俩还凶。",
@@ -4790,7 +4790,7 @@ var love_1_default = [
         label: "藏进游戏彩蛋",
         check: {
           stat: "int",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你把求婚词写进了 TA 每天玩的小游戏通关画面，TA 通关那一刻哭成了泪人。",
@@ -5105,7 +5105,7 @@ var love_2_default = [
         label: "掏空六个钱包",
         check: {
           stat: "mny",
-          dc: 10
+          dc: 8
         },
         success: {
           text: "你咬牙买下了学区房，一家人在二十八平米里练出了叠罗汉睡觉的绝技。",
@@ -5263,7 +5263,7 @@ var love_2_default = [
         label: "一起去旅行",
         check: {
           stat: "spr",
-          dc: 9
+          dc: 7
         },
         success: {
           text: "你们来了场特种兵旅游，七天五城，累到互相搀扶着走，重新找回了感觉。",
@@ -5292,7 +5292,7 @@ var love_2_default = [
         label: "婚姻咨询",
         check: {
           stat: "int",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "咨询师让你们互夸对方三个优点，你们憋了半小时没憋出来，笑场和好了。",
@@ -5474,7 +5474,7 @@ var love_2_default = [
         label: "写幅字送 TA",
         check: {
           stat: "int",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你写了「执子之手」，TA 回了一幅「与子偕老」，全班同学拍着桌子起哄。",
@@ -5546,7 +5546,7 @@ var love_2_default = [
         label: "再勇敢一次",
         check: {
           stat: "spr",
-          dc: 8
+          dc: 6
         },
         success: {
           text: "你们简单领了证，只请了两桌，菜比上一辈子任何一场婚宴都好吃。",
@@ -5593,7 +5593,7 @@ var hidden_xian_default = [
     choices: [
       {
         label: "照着练",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你练了七天七夜，丹田里亮起一团小火苗，正式踏入炼气期。", effect: { lif: 10, str: 1 }, set: { line: "xian" }, tags: ["修仙者"] },
         fail: { text: "你练岔了气，打了整整一个月的嗝，每个嗝都自带回音。", effect: { str: -1 } }
       },
@@ -5620,7 +5620,7 @@ var hidden_xian_default = [
     choices: [
       {
         label: "当场拜师",
-        check: { stat: "spr", dc: 7 },
+        check: { stat: "spr", dc: 5 },
         success: { text: "大爷收你为徒，第一课是带你去超市抢特价鸡蛋，说这叫身法。你竟真的引气入体了。", effect: { lif: 10 }, set: { line: "xian" }, tags: ["修仙者"] },
         fail: { text: "大爷让你先交三千八学费，你这才反应过来，大爷是卖保健品的。", effect: { mny: -1 }, tags: ["被骗过"] }
       },
@@ -5670,7 +5670,7 @@ var hidden_xian_default = [
     choices: [
       {
         label: "闭关冲击",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你闭关四十九天，出关已是筑基修士，顺便错过了三个工作群的接龙。", effect: { lif: 50 }, set: { lineUp: "xian" } },
         fail: { text: "闭关第三天你被外卖电话打断，灵气全泄，只换来一身腰肌劳损。", effect: { str: -1 } }
       },
@@ -5715,13 +5715,13 @@ var hidden_xian_default = [
     choices: [
       {
         label: "砸锅卖铁拍下",
-        check: { stat: "mny", dc: 10 },
+        check: { stat: "mny", dc: 8 },
         success: { text: "你拍下灵芝炼成金丹，丹成那一刻，整个小区的路灯一起亮了。", effect: { lif: 100, mny: -2 }, set: { lineUp: "xian" } },
         fail: { text: "你被抬到倾家荡产，拿到手才发现那株灵芝是塑料的。", effect: { mny: -3 }, tags: ["被骗过"] }
       },
       {
         label: "进深山自己找",
-        check: { stat: "str", dc: 10 },
+        check: { stat: "str", dc: 8 },
         success: { text: "你在深山蹲了半年，从一只松鼠嘴里抢下灵芝，金丹大成。", effect: { lif: 100, str: 1 }, set: { lineUp: "xian" } },
         fail: { text: "你在山里迷路三个月，被救援队当成野人抬下山，上了本地新闻。", effect: { str: -1 }, tags: ["有名气"] }
       },
@@ -5760,13 +5760,13 @@ var hidden_xian_default = [
     choices: [
       {
         label: "斩断心魔",
-        check: { stat: "spr", dc: 11 },
+        check: { stat: "spr", dc: 9 },
         success: { text: "你把方案拍回甲方脸上，心魔应声而散，元婴成形。", effect: { lif: 150, spr: 2 }, set: { lineUp: "xian" } },
         fail: { text: "你下意识回了句「好的，马上改」，心魔满意地吸走了你半成修为。", effect: { lif: -10, spr: -2 } }
       },
       {
         label: "跟心魔谈判",
-        check: { stat: "int", dc: 11 },
+        check: { stat: "int", dc: 9 },
         success: { text: "你和心魔谈了三天三夜，它被你画的饼感动得主动辞职，你成就元婴。", effect: { lif: 150 }, set: { lineUp: "xian" } },
         fail: { text: "谈到最后你签了份对赌协议，倒欠心魔十年修为。", effect: { lif: -10, spr: -1 } }
       },
@@ -5796,13 +5796,13 @@ var hidden_xian_default = [
     choices: [
       {
         label: "继续参悟",
-        check: { stat: "int", dc: 13 },
+        check: { stat: "int", dc: 11 },
         success: { text: "第十年，豆腐自己开口说了句「懂了吧」，你豁然开朗，踏入化神。", effect: { lif: 300 }, set: { lineUp: "xian" } },
         fail: { text: "豆腐馊了，你的道心也跟着有点馊。", effect: { spr: -2 } }
       },
       {
         label: "下山卖豆腐",
-        check: { stat: "spr", dc: 12 },
+        check: { stat: "spr", dc: 10 },
         success: { text: "你在菜市场卖了三年豆腐，在讨价还价声里悟透了天道，化神。", effect: { lif: 300, mny: 1 }, set: { lineUp: "xian" } },
         fail: { text: "你的豆腐卖出了名，开了十家连锁店，修为一点没涨。", effect: { mny: 3 } }
       },
@@ -5826,13 +5826,13 @@ var hidden_xian_default = [
     choices: [
       {
         label: "硬扛天雷",
-        check: { stat: "str", dc: 14 },
+        check: { stat: "str", dc: 12 },
         success: { text: "你扛下八十一道天雷，顶着一头爆炸卷发，踩着祥云飞升了。", ending: "ascend" },
         fail: { text: "第八十一道雷落下，你化作一缕青烟，表情像终于不用再上班了。", fatal: true }
       },
       {
         label: "布阵引雷",
-        check: { stat: "int", dc: 13 },
+        check: { stat: "int", dc: 11 },
         success: { text: "你在楼顶插满避雷针，天雷全被导进了地里。天道沉默片刻，开门放你飞升。", ending: "ascend" },
         fail: { text: "你把阵法正负极接反了，最后一道雷顺着阵眼精准找到了你。", fatal: true }
       },
@@ -5857,13 +5857,13 @@ var hidden_xian_default = [
     choices: [
       {
         label: "硬扛天雷",
-        check: { stat: "str", dc: 15 },
+        check: { stat: "str", dc: 13 },
         success: { text: "你连本带利扛下了全部天雷，飞升时还顺手收走了楼顶晾的被子。", ending: "ascend" },
         fail: { text: "利息太高，你没扛住，羽化时还惦记着阳台上没收的被子。", fatal: true }
       },
       {
         label: "布阵引雷",
-        check: { stat: "int", dc: 14 },
+        check: { stat: "int", dc: 12 },
         success: { text: "十年里你考了个电工证，这次接线一次成功，雷劫被你导去给全楼发了电。", ending: "ascend" },
         fail: { text: "你的电工证是速成班发的，阵法当场短路，你和楼道灯一起熄灭了。", fatal: true }
       }
@@ -5938,7 +5938,7 @@ var hidden_system_default = [
       },
       {
         label: "讨价还价",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你把系统砍成了「躺平辅助版」，任务全是睡觉，奖励还翻倍。", effect: { spr: 2 }, set: { line: "system" }, tags: ["系统宿主"] },
         fail: { text: "系统认定你态度不端，甩给你一张「霉运体验卡」就下线了。", effect: { spr: -1 } }
       },
@@ -5968,7 +5968,7 @@ var hidden_system_default = [
     choices: [
       {
         label: "硬着头皮唱",
-        check: { stat: "spr", dc: 7 },
+        check: { stat: "spr", dc: 5 },
         success: { text: "你唱完一整首，同事们从惊恐变成跟唱，系统发放奖励并给你升了级。", effect: { chr: 2 }, set: { lineUp: "system" }, tags: ["显眼包"] },
         fail: { text: "唱到第二句电梯门开了，进来的是你领导。你闭了嘴，系统电得你头发竖了三天。", effect: { chr: -1, str: -1 } }
       },
@@ -6029,13 +6029,13 @@ var hidden_system_default = [
     choices: [
       {
         label: "疯狂健身",
-        check: { stat: "str", dc: 9 },
+        check: { stat: "str", dc: 7 },
         success: { text: "你一个月瘦了十二斤，系统授予你「任务狂魔」称号。", effect: { str: 2 }, set: { lineUp: "system" }, tags: ["健身狂"] },
         fail: { text: "第二十九天，体重秤显示你多了两斤肌肉，系统判你失败并电了一下。", effect: { str: 1, spr: -1 } }
       },
       {
         label: "调低体重秤",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "系统居然认了，宣布你升阶，小字备注：「本系统当年也是这么过的。」", effect: { spr: 1 }, set: { lineUp: "system" } },
         fail: { text: "系统识破了你的小动作，罚你一个月只许喝白粥。", effect: { str: -1, spr: -1 } }
       },
@@ -6074,13 +6074,13 @@ var hidden_system_default = [
     choices: [
       {
         label: "充值开通",
-        check: { stat: "mny", dc: 9 },
+        check: { stat: "mny", dc: 7 },
         success: { text: "充值成功，系统界面瞬间镀金，连提示音都换成了你最喜欢的声优。", effect: { mny: -2, spr: 2 }, set: { lineUp: "system" } },
         fail: { text: "你余额不足，系统贴心地给你办了分期，你开始用余生还 VIP 的账。", effect: { mny: -3 } }
       },
       {
         label: "挑战终极任务",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "甲方看完方案沉默三秒：「就这个。」你和系统抱头痛哭，VIP 到手。", effect: { int: 1, spr: 2 }, set: { lineUp: "system" } },
         fail: { text: "甲方说「感觉不太对」，系统陪你熬了七个通宵，最后它先崩溃了。", effect: { spr: -2 }, tags: ["熬夜冠军"] }
       },
@@ -6120,7 +6120,7 @@ var hidden_system_default = [
     choices: [
       {
         label: "顺着信号找",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你一路追到隔壁单元，那户的门牌号和系统编号一模一样。", effect: { int: 1 }, set: { lineUp: "system" } },
         fail: { text: "你追到了小区路由器，它只是在升级固件，物业把你当成了偷网线的。", effect: { spr: -1 } }
       },
@@ -6152,7 +6152,7 @@ var hidden_system_default = [
       },
       {
         label: "卸载系统",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "你和大爷握手言和，卸载了系统。从此自己签到自己发奖励，日子平凡又踏实。", effect: { spr: 3 }, untag: ["系统宿主"] },
         fail: { text: "卸载要输入十八位验证码，你连错三次，被永久写进了系统，成为它的一部分。", ending: "system" }
       },
@@ -6181,13 +6181,13 @@ var hidden_magical_default = [
     choices: [
       {
         label: "当场签约",
-        check: { stat: "spr", dc: 6 },
+        check: { stat: "spr", dc: 4 },
         success: { text: "你按下手印，一道粉光把校服变成了蓬蓬裙。小动物松了口气：「终于完成本月 KPI 了。」", effect: { chr: 1, spr: 1 }, set: { line: "magical" }, tags: ["魔法少女"] },
         fail: { text: "你签字时写错了名字，契约当场作废，小动物骂骂咧咧地走了。", effect: { spr: -1 } }
       },
       {
         label: "先看合同",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你逐字读完合同，把「终身无休」改成了「双休」，小动物含着泪签了字。", effect: { int: 1 }, set: { line: "magical" }, tags: ["魔法少女"] },
         fail: { text: "合同有两百页，你看到第三页就睡着了，醒来小动物已经去找下一个人了。", effect: { int: 1 } }
       },
@@ -6228,13 +6228,13 @@ var hidden_magical_default = [
     choices: [
       {
         label: "挥魔法棒",
-        check: { stat: "str", dc: 7 },
+        check: { stat: "str", dc: 5 },
         success: { text: "你一棒子把怪兽打回作业本，顺手写完了作业，晋升为正式魔法少女。", effect: { str: 1 }, set: { lineUp: "magical" } },
         fail: { text: "魔法棒敲在怪兽身上，发出「叮咚」一声门铃响，怪兽笑着走了。", effect: { spr: -1 } }
       },
       {
         label: "帮它写完",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "你帮怪兽写完了所有作业，它感动地化成光点消散，你晋升了。", effect: { int: 1 }, set: { lineUp: "magical" } },
         fail: { text: "写到一半你发现自己也不会，和怪兽抱头痛哭。", effect: { spr: -1 } }
       },
@@ -6254,13 +6254,13 @@ var hidden_magical_default = [
     choices: [
       {
         label: "说是在排练",
-        check: { stat: "chr", dc: 8 },
+        check: { stat: "chr", dc: 6 },
         success: { text: "你说是在排练节目，班主任很满意，当场把你报上了元旦晚会。", effect: { chr: 1 }, tags: ["显眼包"] },
         fail: { text: "话没说完你就开始发光变身，全班整齐地举起了手机。", effect: { chr: -1, spr: -1 }, tags: ["有名气"] }
       },
       {
         label: "施失忆魔法",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "全班成功失忆，还顺便忘了这周布置过什么作业，大家都很开心。", effect: { spr: 1 } },
         fail: { text: "魔法打偏了，全班只有班主任失忆，忘了自己是班主任，坐下来和你们一起听课。", effect: { spr: -1 } }
       },
@@ -6298,7 +6298,7 @@ var hidden_magical_default = [
     choices: [
       {
         label: "全力一击",
-        check: { stat: "spr", dc: 10 },
+        check: { stat: "spr", dc: 8 },
         success: { text: "你一发爱心光波击穿了周一，全城神清气爽，你升为王牌魔法少女。", effect: { spr: 2 }, set: { lineUp: "magical" } },
         fail: { text: "你自己也被周一综合征感染，在被窝里躺了一整天。", effect: { spr: -2 } }
       },
@@ -6333,13 +6333,13 @@ var hidden_magical_default = [
     choices: [
       {
         label: "硬碰硬",
-        check: { stat: "str", dc: 12 },
+        check: { stat: "str", dc: 10 },
         success: { text: "你一口气打穿了四个季度的 KPI，怪兽当场破产，你成为传说魔法少女。", effect: { chr: 2 }, set: { lineUp: "magical" } },
         fail: { text: "怪兽又长出了「年度考核」，你被压在一摞报表下面整整三天。", effect: { str: -1, spr: -2 } }
       },
       {
         label: "拒绝内卷",
-        check: { stat: "spr", dc: 11 },
+        check: { stat: "spr", dc: 9 },
         success: { text: "你宣布「今天不打了」，怪兽失去对手，自己卷到原地坍缩，你就此封神。", effect: { spr: 2 }, set: { lineUp: "magical" } },
         fail: { text: "怪兽说「不打就扣绩效」，你的身体下意识又站了起来。", effect: { spr: -2 } }
       },
@@ -6407,7 +6407,7 @@ var hidden_cthulhu_default = [
     choices: [
       {
         label: "翻开细读",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你读懂了第一页：「你好，我们等你很久了。」从那天起，你再也听不见寂静。", effect: { int: 2, spr: -1 }, set: { line: "cthulhu" }, tags: ["被注视者"] },
         fail: { text: "你一个字也没看懂。合上书时，你听见它轻轻叹了口气，像是很失望。", effect: { spr: -1 } }
       },
@@ -6458,13 +6458,13 @@ var hidden_cthulhu_default = [
       },
       {
         label: "捂住耳朵",
-        check: { stat: "spr", dc: 9 },
+        check: { stat: "spr", dc: 7 },
         success: { text: "你戴上降噪耳机听了一整夜相声，低语气得在墙里来回踱步。", effect: { spr: 1 } },
         fail: { text: "耳机里传出那个声音：「降噪对我无效哦。」你看见了不该看的东西。", effect: { spr: -2 }, set: { lineUp: "cthulhu" } }
       },
       {
         label: "录下来分析",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你把录音倒放，原来是一段广告：「旧日支配者诚聘，五险一金」。你松了口气。", effect: { int: 1, spr: 1 } },
         fail: { text: "转文字软件只识别出一句：「我也在录你。」", effect: { spr: -2 }, set: { lineUp: "cthulhu" } }
       }
@@ -6502,7 +6502,7 @@ var hidden_cthulhu_default = [
       },
       {
         label: "逼自己醒来",
-        check: { stat: "spr", dc: 11 },
+        check: { stat: "spr", dc: 9 },
         success: { text: "你狠狠掐了自己一把，在闹钟响前醒来，枕头上全是海水的咸味。", effect: { spr: -1 } },
         fail: { text: "你醒不过来。三天后睁眼时，你已经会说一种没人听得懂的语言了。", effect: { spr: -2 }, set: { lineUp: "cthulhu" } }
       },
@@ -6547,13 +6547,13 @@ var hidden_cthulhu_default = [
       },
       {
         label: "打开所有灯",
-        check: { stat: "spr", dc: 12 },
+        check: { stat: "spr", dc: 10 },
         success: { text: "灯光下影子无处可躲，嘟囔着「下次吧」缩回了你脚底。", effect: { spr: 1 } },
         fail: { text: "灯泡一个接一个熄灭，黑暗里你听见自己的声音说：「好啊。」", effect: { spr: -2 }, set: { lineUp: "cthulhu" } }
       },
       {
         label: "跟它讲道理",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你给影子讲了三小时相对论，它没听懂，自卑地缩了回去。", effect: { int: 1 } },
         fail: { text: "影子听完说「你说得对」，然后给你讲了三小时你听不懂的东西。", effect: { spr: -2 }, set: { lineUp: "cthulhu" } }
       }
@@ -6584,7 +6584,7 @@ var hidden_cthulhu_default = [
       },
       {
         label: "最后的理智",
-        check: { stat: "spr", dc: 14 },
+        check: { stat: "spr", dc: 12 },
         success: { text: "你挺住了，转身回家煮了碗面。它在海里静静等着，它有的是时间。", effect: { spr: 2 }, next: { delay: 10, id: "h_cthulhu_return" } },
         fail: { text: "等你回过神来，海水已经没过膝盖。你不记得自己是什么时候走过来的。", ending: "cthulhu" }
       },
@@ -6621,7 +6621,7 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "侧身闪避",
-        check: { stat: "str", dc: 9 },
+        check: { stat: "str", dc: 7 },
         success: { text: "你一个侧滚翻躲开了泥头车，司机探出头冲你竖起大拇指，然后去找下一个人了。", effect: { str: 1, spr: 1 } },
         fail: { text: "你没躲开。眼前一黑再睁眼，是一片开着紫色花的草原，天上挂着两个月亮。", set: { world: "isekai", line: "isekai" }, tags: ["穿越者"] }
       },
@@ -6656,7 +6656,7 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "认真测",
-        check: { stat: "int", dc: 8 },
+        check: { stat: "int", dc: 6 },
         success: { text: "水晶球炸了。公会沉默三秒后全员起立鼓掌，你被破格评为 B 级冒险者。", effect: { int: 1 }, set: { lineUp: "isekai" } },
         fail: { text: "水晶球显示「魔力：2」，门口那只史莱姆测出来是 3。", effect: { spr: -1 } }
       },
@@ -6737,7 +6737,7 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "推广种土豆",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你推广了土豆，王国从此顿顿土豆泥，你被封为「土豆伯爵」。", effect: { int: 1, mny: 2 }, tags: ["有名气"] },
         fail: { text: "土豆发了芽你没注意，全国吃完集体闹肚子，你被通缉了半年。", effect: { spr: -2 } }
       },
@@ -6763,13 +6763,13 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "用力拔",
-        check: { stat: "str", dc: 11 },
+        check: { stat: "str", dc: 9 },
         success: { text: "你一把拔出圣剑，神殿钟声响彻王都，你是勇者了。", effect: { str: 1, chr: 1 }, set: { lineUp: "isekai" } },
         fail: { text: "你拔了三天没拔动，最后把石台整个扛走了，神官当场气晕。", effect: { str: 1, spr: -1 } }
       },
       {
         label: "研究石台",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "石台背面刻着「逆时针旋转」，你轻轻一拧，圣剑出鞘，勇者诞生。", effect: { int: 1 }, set: { lineUp: "isekai" } },
         fail: { text: "你照着古文念了一遍，石台开始唱歌，而且一唱就是一整年。", effect: { spr: -1 } }
       },
@@ -6799,13 +6799,13 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "特种兵营救",
-        check: { stat: "str", dc: 12 },
+        check: { stat: "str", dc: 10 },
         success: { text: "你七天跑遍四个国度，把精灵们一口气全救了出来，被尊为「救世主」。", effect: { str: 1 }, set: { lineUp: "isekai" }, tags: ["特种兵"] },
         fail: { text: "跑到第三个国度你累倒在路边，被一只好心的哥布林捡回了家。", effect: { str: -1 } }
       },
       {
         label: "谈判赎人",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你用三百箱煎饼赎回了全部精灵，兵不血刃，成了救世主。", effect: { mny: -2 }, set: { lineUp: "isekai" } },
         fail: { text: "对方坐地起价，你签下了一份「每天给魔王军送早餐」的长期合同。", effect: { mny: -2 } }
       },
@@ -6853,13 +6853,13 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "正面决战",
-        check: { stat: "str", dc: 13 },
+        check: { stat: "str", dc: 11 },
         success: { text: "圣剑与魔剑交击一千回合，你一剑劈开魔王城的屋顶，阳光照了进来。你成了异世界的传说。", ending: "isekai" },
         fail: { text: "你被魔王一招打飞回新手村，爬起来发现史莱姆正在给你包扎。", effect: { str: -1, spr: -2 }, next: { delay: 3, id: "h_isekai_rematch" } }
       },
       {
         label: "劝魔王辞职",
-        check: { stat: "int", dc: 12 },
+        check: { stat: "int", dc: 10 },
         success: { text: "你帮魔王算了笔账，TA 发现自己三百年没领过加班费，当场辞职。你不战而胜，名留青史。", ending: "isekai" },
         fail: { text: "魔王被你说动了，然后把你拉进魔王军当了副手。三年后你发现 TA 的年终奖也是画的饼。", effect: { spr: -1 }, next: { delay: 3, id: "h_isekai_rematch" } }
       },
@@ -6879,7 +6879,7 @@ var hidden_isekai_default = [
     choices: [
       {
         label: "单刀赴会",
-        check: { stat: "str", dc: 12 },
+        check: { stat: "str", dc: 10 },
         success: { text: "这一次你赢了。魔王倒下前笑着说：「终于能下班了。」异世界从此记住了你的名字。", ending: "isekai" },
         fail: { text: "你倒在魔王城的台阶上，最后看见的是魔王给你盖上了一件外套。", fatal: true }
       },
@@ -6931,7 +6931,7 @@ var hidden_rebirth_default = [
       },
       {
         label: "砍价",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你砍到五块钱，摊主嘟囔着把闹钟塞给你：「便宜你了，就一次啊。」", effect: { spr: 1 }, set: { rebirth: true, line: "rebirth" }, tags: ["重生者"] },
         fail: { text: "你砍得太狠，摊主转手把闹钟卖给了下一位，那人回头冲你诡异地一笑。", effect: { spr: -1 } }
       },
@@ -6987,7 +6987,7 @@ var hidden_rebirth_default = [
       },
       {
         label: "只买一注",
-        check: { stat: "int", dc: 9 },
+        check: { stat: "int", dc: 7 },
         success: { text: "你谨慎地只买了一注，中了个二等奖，金额刚好上不了新闻。", effect: { mny: 3 }, tags: ["彩票中奖"] },
         fail: { text: "你把上上期的号码记成了这期，中了五块钱。", effect: { spr: -1 } }
       },
@@ -7016,7 +7016,7 @@ var hidden_rebirth_default = [
     choices: [
       {
         label: "提前入场",
-        check: { stat: "mny", dc: 8 },
+        check: { stat: "mny", dc: 6 },
         success: { text: "风口来时你已经在那儿站了三年，被稳稳吹上了天。", effect: { mny: 4 } },
         fail: { text: "你入场太早，钱烧光了风还没来，你在原地站成了一座雕像。", effect: { mny: -3 } }
       },
@@ -7046,7 +7046,7 @@ var hidden_rebirth_default = [
       },
       {
         label: "提前报仇",
-        check: { stat: "int", dc: 10 },
+        check: { stat: "int", dc: 8 },
         success: { text: "你抢注了 TA 未来公司的名字，TA 只好改行卖面，后来成了你最爱的那家面馆老板。", effect: { mny: 1, spr: 1 } },
         fail: { text: "你的圈套被 TA 一眼识破，TA 说：「我也是重生的。」两人对视三秒，各自走开。", effect: { spr: -2 } }
       },
@@ -8270,7 +8270,7 @@ var achievements_1_default = [
   {
     id: "ach_ugly",
     name: "镜子罢工",
-    desc: "镜子看了你最后一眼，决定辞职。",
+    desc: "镜子看了最后一眼，决定辞职。",
     tier: 0,
     hidden: true,
     cond: {
@@ -8398,8 +8398,8 @@ var achievements_1_default = [
 var achievements_2_default = [
   {
     id: "ach_line_cthulhu",
-    name: "你听见了吗",
-    desc: "冰箱好像在跟你说话。",
+    name: "听见了吗",
+    desc: "冰箱好像在说话。",
     tier: 1,
     hidden: true,
     cond: {
@@ -8411,7 +8411,7 @@ var achievements_2_default = [
   {
     id: "ach_line_isekai",
     name: "泥头车乘客",
-    desc: "有辆车把你送去了很远的地方。",
+    desc: "有辆车把人送去了很远的地方。",
     tier: 1,
     hidden: true,
     cond: {
@@ -8423,7 +8423,7 @@ var achievements_2_default = [
   {
     id: "ach_reborn",
     name: "重开一局",
-    desc: "这辈子的考题，你好像做过。",
+    desc: "这辈子的考题，好像做过。",
     tier: 1,
     hidden: true,
     cond: {
@@ -8616,7 +8616,7 @@ var achievements_2_default = [
   {
     id: "ach_end_isekai",
     name: "异界传说",
-    desc: "另一个世界的课本里有你的名字。",
+    desc: "另一个世界的课本里写着这个名字。",
     tier: 2,
     hidden: true,
     cond: {
@@ -8626,7 +8626,7 @@ var achievements_2_default = [
   {
     id: "ach_end_cthulhu",
     name: "不可直视",
-    desc: "你成了别人不敢直视的存在。",
+    desc: "成了别人不敢直视的存在。",
     tier: 2,
     hidden: true,
     cond: {
@@ -8661,7 +8661,7 @@ var achievements_2_default = [
   {
     id: "ach_age_500",
     name: "五百年后",
-    desc: "历史课本里的人，都是你的晚辈。",
+    desc: "历史课本里的人，全是晚辈。",
     tier: 3,
     hidden: true,
     cond: {
@@ -8932,7 +8932,7 @@ var quietYears = quietYears_default;
 // engine.js
 var STATS = { chr: "颜值", int: "智力", str: "体质", mny: "家境" };
 var LIFE_STATS = { ...STATS, spr: "快乐", lif: "寿命" };
-var OPENING_POINTS = 20;
+var OPENING_POINTS = 12;
 var OPENING_MAX = 10;
 var BASE_SPR = 5;
 var TALENT_DRAW_SIZE = 10;
@@ -8979,6 +8979,7 @@ var STAT_KEYS = ["chr", "int", "str", "mny", "spr"];
 var SPECIAL_ENDINGS = /* @__PURE__ */ new Set(["ascend", "isekai", "cthulhu", "system"]);
 var MAX_AGE = 999;
 var EVENT_RATE = 0.84;
+var CHOICE_GAP = 8;
 var TRACK_BEAT = 3;
 var LOVE_BEAT = 4;
 var limits = { chr: [0, 40], int: [0, 40], str: [0, 40], mny: [-30, 40], spr: [0, 30] };
@@ -9023,6 +9024,7 @@ var CHILD_NAMES = [
   "果冻"
 ];
 var eventById = new Map(events.map((event) => [event.id, event]));
+var portals = new Set(events.filter((event) => (event.when?.world || "normal") === "normal" && JSON.stringify(event).includes('"world":"isekai"')).map((event) => event.id));
 var talentById = new Map(standardTalents.map((talent) => [talent.id, talent]));
 var pool = events.filter((event) => !event.queued);
 var byAge = Array.from({ length: 121 }, (_, age) => pool.filter((event) => age >= event.age[0] && age <= event.age[1]));
@@ -9036,6 +9038,29 @@ var drop = (list, item) => {
   const index = list.indexOf(item);
   if (index >= 0) list.splice(index, 1);
 };
+var QUOTE_PAIRS = { "「": "」", "『": "』", "“": "”" };
+function named(text, name) {
+  const source = String(text ?? "");
+  if (!name || name === "你" || !source.includes("你")) return source;
+  let out = "";
+  const open = [];
+  let ascii = false;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+    if (QUOTE_PAIRS[char]) open.push(QUOTE_PAIRS[char]);
+    else if (open.length && char === open.at(-1)) open.pop();
+    else if (char === '"') ascii = !ascii;
+    else if (char === "你" && !open.length && !ascii) {
+      if (source[index + 1] === "们") {
+        out += name + "他们";
+        index++;
+      } else out += name;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
 function hash(text) {
   let value = 2166136261;
   for (let index = 0; index < text.length; index++) value = Math.imul(value ^ text.charCodeAt(index), 16777619);
@@ -9050,13 +9075,13 @@ function noise(seed, age, lane) {
 var roll = (life, lane) => noise(life.seed + Math.imul(life.loop, 1663821227) >>> 0, life.age, lane);
 var fate = (life, lane) => noise(life.seed + Math.imul(life.loop, 1663821227) >>> 0, 24301, lane);
 function rules(talents = []) {
-  const ctx = { perks: /* @__PURE__ */ new Set(), checkBonus: {}, tracks: /* @__PURE__ */ new Set(), every: [], ageEvents: [], lineGates: [], lif: 0 };
+  const ctx = { talents, perks: /* @__PURE__ */ new Set(), checkBonus: {}, tracks: /* @__PURE__ */ new Set(), every: [], ageEvents: [], lineGates: [], lif: 0 };
   for (const talent of talents) {
     const rule = talent?.rule || {};
     if (rule.perk) ctx.perks.add(rule.perk);
     if (rule.track && TRACKS[rule.track]) ctx.tracks.add(rule.track);
     for (const [key, value] of Object.entries(rule.checkBonus || {})) ctx.checkBonus[key] = (ctx.checkBonus[key] || 0) + value;
-    if (rule.every?.years > 0) ctx.every.push(rule.every);
+    if (rule.every?.years > 0) ctx.every.push({ ...rule.every, talent });
     if (Number.isInteger(rule.age) && rule.event) ctx.ageEvents.push({ talent, age: rule.age, text: rule.event, bonus: rule.bonus });
     if (rule.line && LINES[rule.line]) ctx.lineGates.push({ talent, line: rule.line, age: rule.lineAge || 0, text: rule.lineText });
     ctx.lif += Number(rule.lif) || 0;
@@ -9064,7 +9089,7 @@ function rules(talents = []) {
   return ctx;
 }
 function baseLifespan(stats) {
-  return clamp(Math.round(58 + stats.str * 1.6 + stats.spr * 0.6 + stats.mny * 0.4), 45, 95);
+  return clamp(Math.round(61 + stats.str * 1.6 + stats.spr * 0.6 + stats.mny * 0.4), 45, 95);
 }
 function validAllocation(allocation, bonus = 0) {
   if (!allocation || typeof allocation !== "object") return false;
@@ -9079,13 +9104,15 @@ function startLife(seed, talents, allocation, options = {}) {
   const ctx = rules(talents);
   const tags = [];
   for (const talent of talents) for (const tag of talent.tags || []) include(tags, tag);
-  if (stats.mny <= 2) include(tags, "寒门");
-  if (stats.mny >= 9) include(tags, "豪门");
+  if (stats.mny <= 1) include(tags, "寒门");
+  if (stats.mny >= 7) include(tags, "豪门");
   return {
     rulesVersion: RULES_VERSION,
     seed: seed >>> 0,
     name: String(options.name || "你"),
     prev: options.prev || null,
+    lifeNo: Number(options.lives) || 1,
+    unlocked: [],
     age: -1,
     loop: 0,
     stats,
@@ -9122,7 +9149,7 @@ function startLife(seed, talents, allocation, options = {}) {
   };
 }
 function render(life, text, partner = life.partner) {
-  return String(text || "").replaceAll("{me}", life.name).replaceAll("{partner}", partner || "TA").replaceAll("{child}", life.kids.at(-1) || "孩子").replaceAll("{prev}", life.prev?.name || "另一个你").replaceAll("{prevAge}", String(life.prev?.age ?? "?")).replaceAll("{prevEnd}", life.prev?.ending || "不知所终");
+  return named(String(text || "").replaceAll("{me}", life.name).replaceAll("{partner}", partner || "TA").replaceAll("{child}", life.kids.at(-1) || "孩子").replaceAll("{prev}", life.prev?.name || "另一个你").replaceAll("{prevAge}", String(life.prev?.age ?? "?")).replaceAll("{prevEnd}", life.prev?.ending || "不知所终"), life.name);
 }
 var lineActive = (life, id) => Boolean(life.lines[id]) && (!LINES[id] || life.tags.includes(LINES[id].tag));
 function within(value, range) {
@@ -9279,10 +9306,6 @@ function weightOf(life, ctx, event) {
   if (event.when?.prev) weight *= 2;
   if (event.when?.love) weight *= 1.5;
   if (ctx.perks.has("luck") && (event.mood === "lucky" || event.mood === "legend")) weight *= 2;
-  if (event.choices) {
-    const since = life.age - life.lastChoice;
-    if (since >= 4) weight *= 3;
-  }
   return weight;
 }
 var promotions = new Set(events.filter((event) => event.when?.rank && /"rankUp":\s*[1-9]/.test(JSON.stringify(event.choices || []))).map((event) => event.id));
@@ -9290,15 +9313,14 @@ var repeatable = (event) => Boolean(event.repeat || promotions.has(event.id));
 var isLove = (event) => Boolean(event.when?.love || event.when?.kids);
 function candidates(life, ctx) {
   const list = life.age <= 120 ? byAge[life.age] : elderPool.filter((event) => life.age >= event.age[0] && life.age <= event.age[1]);
-  const since = life.age - life.lastChoice;
   return list.filter((event) => {
     if (!repeatable(event) && life.triggered.includes(event.id)) return false;
     if (repeatable(event) && event.choices && life.age - (life.logs.findLast((row) => row.id === event.id)?.age ?? -99) < 4) return false;
-    if (event.choices && !event.priority && since < 2) return false;
     if (!matches(life, event.when)) return false;
     if (event.choices && visibleChoices(life, event).length < 2) return false;
     if (event.chance === void 0) return true;
-    return (repeatable(event) ? roll : fate)(life, hash(event.id) % 9973) < event.chance;
+    const chance = ctx.perks.has("isekai") && portals.has(event.id) ? Math.min(0.6, event.chance * 10) : event.chance;
+    return (repeatable(event) ? roll : fate)(life, hash(event.id) % 9973) < chance;
   });
 }
 function pick(life, ctx, list, lane) {
@@ -9335,7 +9357,7 @@ function drawEvent(life, ctx) {
 function quietScene(life) {
   const bands = quietYears.filter((band) => (band.world || "normal") === life.world && life.age >= band.age[0] && life.age <= band.age[1]);
   const scenes = bands.flatMap((band) => band.scenes);
-  return scenes.length ? scenes[Math.floor(roll(life, 13) * scenes.length)] : "这一年平平无奇，连日历都懒得翻页。";
+  return render(life, scenes.length ? scenes[Math.floor(roll(life, 13) * scenes.length)] : "这一年平平无奇，连日历都懒得翻页。");
 }
 function yearlyRules(life, ctx) {
   const entries = [];
@@ -9354,9 +9376,13 @@ function yearlyRules(life, ctx) {
   }
   return entries;
 }
-function ageing(life, ctx, deltas) {
+function ageing(life, ctx, entry) {
+  const deltas = entry.deltas;
   if (life.age > 0) {
-    for (const every of ctx.every) if (life.age % every.years === 0) add(life, ctx, every.effect, deltas);
+    for (const every of ctx.every) if (life.age % every.years === 0) {
+      add(life, ctx, every.effect, deltas);
+      include(entry.notes, "天赋 · " + every.talent.name);
+    }
   }
   if (life.lines.xian >= 2) return;
   if (life.age >= 45 && life.age % 4 === 0) add(life, ctx, { chr: -1 }, deltas);
@@ -9369,8 +9395,10 @@ function stepYear(life, talents) {
   life.age += 1;
   if (life.age === 16 && !life.reborn) life.at16 = { ...life.stats };
   const entries = yearlyRules(life, ctx);
+  if (life.age === 0 && !life.loop) entries.unshift(birth(life, talents));
   const event = drawEvent(life, ctx);
   let entry;
+  const asks = event?.choices && (event.priority || event.major || life.age - life.lastChoice >= CHOICE_GAP);
   if (!event) entry = newEntry(life, "quiet", { text: quietScene(life) });
   else {
     if (!repeatable(event)) include(life.triggered, event.id);
@@ -9381,7 +9409,17 @@ function stepYear(life, talents) {
     else apply(life, ctx, event, entry);
     if (event.mood === "lucky" || event.mood === "legend") life.highlights += 1;
   }
-  ageing(life, ctx, entry.deltas);
+  if (event?.choices && !asks) {
+    life.logs.push(...entries, entry);
+    const options = visibleChoices(life, event);
+    const weights = options.map(({ choice }) => 0.5 + probability(life, ctx, event, choice).value);
+    let target = roll(life, 61) * weights.reduce((sum, weight) => sum + weight, 0);
+    const option = options.find((_, index) => (target -= weights[index]) <= 0) || options.at(-1);
+    const result = resolve(life, ctx, event, option, event.id + "@" + life.age, true);
+    ageing(life, ctx, result);
+    return endYear(life, ctx, result);
+  }
+  ageing(life, ctx, entry);
   life.logs.push(...entries, entry);
   if (event?.choices) {
     life.pending = event.id + "@" + life.age + (life.loop ? "-r" + life.loop : "");
@@ -9389,16 +9427,33 @@ function stepYear(life, talents) {
   }
   return endYear(life, ctx, entry);
 }
+function birth(life, talents) {
+  const entry = newEntry(life, "talent", { mood: "lucky", birth: true });
+  const names = talents.map((talent) => `「${talent.name}」`).join("");
+  entry.text = render(life, names ? `你出生了，手里攥着${names}三张签。` : "你出生了。");
+  for (const talent of talents) {
+    for (const [key, delta] of Object.entries(talent.statDelta || {})) if (delta && limits[key]) entry.deltas[key] = (entry.deltas[key] || 0) + delta;
+    if (talent.rule?.lif) entry.deltas.lif = (entry.deltas.lif || 0) + talent.rule.lif;
+  }
+  return entry;
+}
 function endYear(life, ctx, entry) {
   if (life.stats.mny < 0) include(life.tags, "负债");
   else drop(life.tags, "负债");
   for (const key of STAT_KEYS) life.peak[key] = Math.max(life.peak[key] ?? 0, life.stats[key]);
+  unlock(life, ctx, entry, false);
   life.trail.push([life.age, ...STAT_KEYS.map((key) => life.stats[key])]);
   if (life.age < 14 && life.stats.spr <= 0) life.stats.spr = 1;
+  if (life.age < 14 && life.stats.str <= 0) life.stats.str = 1;
   life.zeroSpr = life.stats.spr <= 0 ? life.zeroSpr + 1 : 0;
+  if (life.stats.str <= 0 && life.age >= 14 && roll(life, 71) < clamp(0.35 + life.stats.mny * 0.05, 0.25, 0.85)) {
+    add(life, ctx, { str: 1, mny: -1 }, entry.deltas);
+    include(entry.notes, "住院调养");
+  }
+  life.zeroStr = life.stats.str <= 0 ? (life.zeroStr || 0) + 1 : 0;
   if (entry.ending) return finish(life, ctx, entry.ending, entry);
   if (life.zeroSpr >= 3) return finish(life, ctx, "burnout");
-  if (life.stats.str <= 0 && life.age >= 3) return finish(life, ctx, life.age < 50 ? "frail" : "natural", null, "体质耗尽，你在一个普通的下午安静地退出了这局游戏。");
+  if (life.zeroStr >= 3 && life.age >= 3) return finish(life, ctx, life.age < 50 ? "frail" : "natural", null, render(life, "体质耗尽，你在一个普通的下午安静地退出了这局游戏。"));
   if (life.age + 1 >= life.lifespan || life.age >= MAX_AGE) return finish(life, ctx, life.age >= 99 ? "century" : life.age < 50 ? "frail" : "natural");
   return life;
 }
@@ -9417,7 +9472,7 @@ function finish(life, ctx, ending, entry = null, text = "") {
       life.lifespan = Math.max(life.lifespan, life.age + 11);
       life.zeroSpr = 0;
       const revive = newEntry(life, "talent", { mood: "legend" });
-      revive.text = save === "watch" ? "怀表的指针咔哒倒转三格，你又站在了出事前一秒。" : "你在最后一刻诈尸般坐起：绝境反杀，这局还没完！";
+      revive.text = render(life, save === "watch" ? "怀表的指针咔哒倒转三格，你又站在了出事前一秒。" : "你在最后一刻诈尸般坐起：绝境反杀，这局还没完！");
       add(life, ctx, { spr: 3, str: life.stats.str <= 0 ? 3 : 1 }, revive.deltas);
       life.logs.push(revive);
       return life;
@@ -9425,15 +9480,16 @@ function finish(life, ctx, ending, entry = null, text = "") {
     if ((life.rebirthReady || ctx.perks.has("rebirth")) && !life.reborn) return rebirth(life, ctx, ending);
   }
   const death = newEntry(life, "death", { mood: SPECIAL_ENDINGS.has(ending) ? "legend" : "crisis", ending });
-  death.text = text || (SPECIAL_ENDINGS.has(ending) ? `结局达成：${ENDINGS[ending]}。` : DEATH_TEXT[ending]);
+  death.text = text || (SPECIAL_ENDINGS.has(ending) ? `结局达成：${ENDINGS[ending]}。` : render(life, DEATH_TEXT[ending]));
   if (!entry) life.logs.push(death);
   life.ending = ending;
   life.result = outcome(life, ending);
+  unlock(life, ctx, entry || death, true);
   return life;
 }
 function rebirth(life, ctx, ending) {
   const death = newEntry(life, "death", { mood: "crisis", ending });
-  death.text = DEATH_TEXT[ending];
+  death.text = render(life, DEATH_TEXT[ending]);
   life.logs.push(death);
   life.reborn = true;
   life.loop += 1;
@@ -9455,7 +9511,7 @@ function rebirth(life, ctx, ending) {
   life.tags = life.tags.filter((tag) => Object.values(LINES).some((line) => line.tag === tag));
   enterLine(life, "rebirth");
   life.triggered = life.triggered.filter((id) => !eventById.get(id)?.priority);
-  const wake = newEntry(life, "talent", { mood: "legend", text: "……你猛地睁开眼，窗外蝉鸣震耳。你回到了 16 岁的那个夏天，脑子里装着一整辈子的剧透。" });
+  const wake = newEntry(life, "talent", { mood: "legend", text: render(life, "……你猛地睁开眼，窗外蝉鸣震耳。你回到了 16 岁的那个夏天，脑子里装着一整辈子的剧透。") });
   wake.age = 16;
   life.logs.push(wake);
   return life;
@@ -9469,11 +9525,15 @@ function trackBonus(ctx, event, choice) {
 }
 function probability(life, ctx, event, choice) {
   if (choice.check) {
-    const value = (life.stats[choice.check.stat] ?? 0) + (ctx.checkBonus[choice.check.stat] || 0) + trackBonus(ctx, event, choice);
-    return clamp(0.5 + (value - choice.check.dc) * 0.07, 0.05, 0.95);
+    const bonus = (ctx.checkBonus[choice.check.stat] || 0) + trackBonus(ctx, event, choice);
+    const value = (life.stats[choice.check.stat] ?? 0) + bonus;
+    return { value: clamp(0.5 + (value - choice.check.dc) * 0.07, 0.05, 0.95), bonus };
   }
-  if (typeof choice.chance === "number") return clamp(choice.chance + (ctx.perks.has("luck") ? 0.1 : 0), 0.02, 0.95);
-  return 1;
+  if (typeof choice.chance === "number") {
+    const luck = ctx.perks.has("luck") ? 0.1 : 0;
+    return { value: clamp(choice.chance + luck, 0.02, 0.95), bonus: luck ? 1 : 0 };
+  }
+  return { value: 1, bonus: 0 };
 }
 var pendingId = (life) => life.pending?.split("@")[0];
 function choose(life, talents, key, choiceId) {
@@ -9482,9 +9542,33 @@ function choose(life, talents, key, choiceId) {
   const option = visibleChoices(life, event).find(({ index }) => String(index) === String(choiceId));
   if (!option) throw new Error("这个选项不可用");
   const ctx = rules(talents);
+  const entry = resolve(life, ctx, event, option, key, false);
+  life.choices[key] = {
+    id: String(option.index),
+    eventId: event.id,
+    label: entry.label,
+    age: life.age,
+    success: entry.success,
+    risky: entry.risky,
+    probability: entry.probability,
+    stat: entry.stat,
+    major: Boolean(event.major),
+    situation: render(life, event.text),
+    text: entry.text,
+    scene: event.scene || "",
+    deltas: entry.deltas,
+    gained: entry.gained,
+    lost: entry.lost,
+    notes: entry.notes
+  };
+  life.pending = null;
+  life.lastChoice = life.age;
+  return endYear(life, ctx, entry);
+}
+function resolve(life, ctx, event, option, key, auto) {
   const { choice } = option;
   const risky = Boolean(choice.check) || typeof choice.chance === "number";
-  const chance = probability(life, ctx, event, choice);
+  const chance = probability(life, ctx, event, choice).value;
   const success = risky ? roll(life, 101 + option.index + hash(key) % 997) < chance : true;
   const outcome2 = risky ? success ? choice.success : choice.fail : choice.result;
   const entry = newEntry(life, "outcome", {
@@ -9493,6 +9577,7 @@ function choose(life, talents, key, choiceId) {
     risky,
     success,
     probability: chance,
+    auto,
     stat: choice.check?.stat || null,
     mood: risky ? success ? "lucky" : "crisis" : "normal",
     major: Boolean(event.major)
@@ -9501,25 +9586,7 @@ function choose(life, talents, key, choiceId) {
   life.logs.push(entry);
   life.counts.choices += 1;
   if (risky) life.counts[success ? "wins" : "fails"] += 1;
-  life.choices[key] = {
-    id: String(option.index),
-    eventId: event.id,
-    label: entry.label,
-    age: life.age,
-    success,
-    risky,
-    probability: chance,
-    major: Boolean(event.major),
-    situation: render(life, event.text),
-    text: entry.text,
-    scene: event.scene || "",
-    deltas: entry.deltas,
-    gained: entry.gained,
-    notes: entry.notes
-  };
-  life.pending = null;
-  life.lastChoice = life.age;
-  return endYear(life, ctx, entry);
+  return entry;
 }
 function toCheckpoint(life, talents) {
   let guard = 0;
@@ -9586,6 +9653,33 @@ function satisfied(cond, life, talents, lives) {
 }
 function evaluateAchievements(life, talents, lives = 1) {
   return achievements.filter((item) => satisfied(item.cond, life, talents, lives)).map((item) => item.id);
+}
+var GROWING = /* @__PURE__ */ new Set([
+  "ageMin",
+  "peakMin",
+  "track",
+  "anyTrack",
+  "tracks",
+  "line",
+  "lines",
+  "tags",
+  "love",
+  "partners",
+  "kids",
+  "choices",
+  "wins",
+  "fails",
+  "talentRarity",
+  "talents",
+  "reborn",
+  "lives"
+]);
+function unlock(life, ctx, entry, final) {
+  if (!life.unlocked) return;
+  const fresh = achievements.filter((item) => !life.unlocked.includes(item.id) && (final || Object.keys(item.cond || {}).every((key) => GROWING.has(key))) && satisfied(item.cond, life, ctx.talents, life.lifeNo || 1));
+  if (!fresh.length) return;
+  life.unlocked.push(...fresh.map((item) => item.id));
+  entry.achievements = [...entry.achievements || [], ...fresh.map((item) => item.id)];
 }
 function achievementPoints(ids = []) {
   const unlocked = new Set(ids);
@@ -9771,7 +9865,7 @@ function localReaction(state, key) {
     emotion: profile.expressions.find((e) => e.key === emotion)?.key || profile.expressions[0]?.key || "正常",
     milestoneCaption: final ? life.result.endingName : momentLabel(state, key).slice(0, 20),
     finalVerdictTitle: final ? life.result.title : "",
-    finalChronicleSummary: final ? characterName + "陪你看过了这" + life.age + "年。" + (majors.length ? "那年「" + majors.at(-1).label + "」的岔路，如今也成了旧镜头。" : "") + "放映机停在「" + life.result.endingName + "」。" : ""
+    finalChronicleSummary: final ? characterName + "陪着看完了这" + life.age + "年。" + (majors.length ? "那年「" + majors.at(-1).label + "」的岔路，如今也成了旧镜头。" : "") + "放映机停在「" + life.result.endingName + "」。" : ""
   };
 }
 function stageCue(s, key) {
@@ -9997,7 +10091,8 @@ function register(ctx) {
     const { life } = state;
     meta.lives += 1;
     const now = Date.now();
-    const earned = evaluateAchievements(life, state.talents, meta.lives).filter((id2) => !meta.achievements[id2]);
+    const reached = [.../* @__PURE__ */ new Set([...life.unlocked || [], ...evaluateAchievements(life, state.talents, meta.lives)])];
+    const earned = reached.filter((id2) => !meta.achievements[id2]);
     for (const id2 of earned) meta.achievements[id2] = { at: now, by: state.characterName };
     meta.seen = [.../* @__PURE__ */ new Set([...meta.seen, ...seenEventIds(life)])];
     meta.endings[life.ending] = (meta.endings[life.ending] || 0) + 1;
@@ -10126,7 +10221,8 @@ function register(ctx) {
     state.allocation = allocation;
     state.profile.world = host.captureWorld();
     const { meta } = loadMeta();
-    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last });
+    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last, lives: meta.lives + 1 });
+    state.known = unlockedIds(meta);
     state.stage = "life";
     stageReaction(state, "opening");
     write(id, state);

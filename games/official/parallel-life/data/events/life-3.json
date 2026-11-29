@@ -13,18 +13,18 @@
   {"id": "l_q_time_capsule_open", "age": [0, 220], "mood": "twist", "queued": true, "text": "你挖出时间胶囊，里面是自己写的纸条：「二十年后的我，应该是亿万富翁了吧？」你默默把它埋了回去。", "effect": {"spr": -1}},
   {"id": "l_kid_birthday_party", "age": [6, 12], "weight": 5, "mood": "crisis", "text": "你邀请全班来过生日，来了三个人，其中两个是走错门的外卖员。", "effect": {"spr": -1}},
   {"id": "l_kid_choice_summer_homework", "age": [8, 12], "weight": 7, "mood": "normal", "text": "暑假只剩最后一天，作业一个字没动。", "choices": [
-    {"label": "通宵补完", "check": {"stat": "str", "dc": 8}, "success": {"text": "你一夜写完四十页，右手的肌肉从此比左手发达一圈。", "effect": {"str": 1, "int": 1}, "tags": ["熬夜冠军"]}, "fail": {"text": "写到凌晨你睡着了，口水把数学作业泡成了一张世界地图。", "effect": {"spr": -1}}},
-    {"label": "借同学的抄", "check": {"stat": "chr", "dc": 7}, "success": {"text": "全班第一把作业借给了你。你抄得太认真，差点把TA的名字也抄了上去。", "effect": {"spr": 1}}, "fail": {"text": "你借到的是全班最后一名的作业，开学你俩一起被请进了办公室。", "effect": {"int": -1}}},
+    {"label": "通宵补完", "check": {"stat": "str", "dc": 6}, "success": {"text": "你一夜写完四十页，右手的肌肉从此比左手发达一圈。", "effect": {"str": 1, "int": 1}, "tags": ["熬夜冠军"]}, "fail": {"text": "写到凌晨你睡着了，口水把数学作业泡成了一张世界地图。", "effect": {"spr": -1}}},
+    {"label": "借同学的抄", "check": {"stat": "chr", "dc": 5}, "success": {"text": "全班第一把作业借给了你。你抄得太认真，差点把TA的名字也抄了上去。", "effect": {"spr": 1}}, "fail": {"text": "你借到的是全班最后一名的作业，开学你俩一起被请进了办公室。", "effect": {"int": -1}}},
     {"label": "赌老师不检查", "chance": 0.3, "success": {"text": "老师真的没查。你的事迹在班里流传了三届。", "effect": {"spr": 2}}, "fail": {"text": "老师不但查了，还让你站上讲台，当众朗读空白的作业本。", "effect": {"spr": -2}, "tags": ["显眼包"]}}
   ]},
   {"id": "l_kid_choice_park_chess", "age": [8, 12], "weight": 5, "mood": "lucky", "text": "公园下象棋的大爷斜眼看你：小孩，敢不敢来一盘？", "choices": [
-    {"label": "跟大爷杀一盘", "check": {"stat": "int", "dc": 10}, "success": {"text": "你三步将死了大爷。周围十几位大爷沉默了，排着队挑战你到天黑。", "effect": {"int": 2, "spr": 1}}, "fail": {"text": "大爷赢了，还附赠两小时人生教育，从车马炮一路讲到TA年轻时的初恋。", "effect": {"spr": -1}}},
-    {"label": "在旁边瞎指点", "check": {"stat": "spr", "dc": 6}, "success": {"text": "你指点了一步臭棋，大爷居然赢了，硬塞给你一根冰棍当顾问费。", "effect": {"spr": 1}}, "fail": {"text": "你刚开口，两位大爷同时转头瞪你。那一刻你懂了什么叫观棋不语。", "effect": {"spr": -1}}},
+    {"label": "跟大爷杀一盘", "check": {"stat": "int", "dc": 8}, "success": {"text": "你三步将死了大爷。周围十几位大爷沉默了，排着队挑战你到天黑。", "effect": {"int": 2, "spr": 1}}, "fail": {"text": "大爷赢了，还附赠两小时人生教育，从车马炮一路讲到TA年轻时的初恋。", "effect": {"spr": -1}}},
+    {"label": "在旁边瞎指点", "check": {"stat": "spr", "dc": 4}, "success": {"text": "你指点了一步臭棋，大爷居然赢了，硬塞给你一根冰棍当顾问费。", "effect": {"spr": 1}}, "fail": {"text": "你刚开口，两位大爷同时转头瞪你。那一刻你懂了什么叫观棋不语。", "effect": {"spr": -1}}},
     {"label": "溜了溜了", "result": {"text": "你转身就跑，大爷在背后长叹：现在的年轻人，没一个敢下的。"}}
   ]},
   {"id": "l_kid_choice_dentist", "age": [6, 9], "weight": 5, "mood": "lucky", "text": "牙医说你得拔一颗牙，你已经被按在了椅子上。", "choices": [
-    {"label": "勇敢张嘴", "check": {"stat": "spr", "dc": 6}, "success": {"text": "你一声没吭，牙医奖励你一颗糖。拔牙送糖，这个商业闭环你记了一辈子。", "effect": {"spr": 1, "int": 1}}, "fail": {"text": "你一张嘴就开嚎，嚎得隔壁诊室的大人也跟着哭了起来。", "effect": {"spr": -1}}},
-    {"label": "咬住牙医的手", "check": {"stat": "str", "dc": 7}, "success": {"text": "你咬得太狠，牙医手一抖，牙自己掉了，还省了一针麻药。", "effect": {"str": 1}}, "fail": {"text": "牙医面不改色地抽回手，顺便又给你查出了三颗蛀牙。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "勇敢张嘴", "check": {"stat": "spr", "dc": 4}, "success": {"text": "你一声没吭，牙医奖励你一颗糖。拔牙送糖，这个商业闭环你记了一辈子。", "effect": {"spr": 1, "int": 1}}, "fail": {"text": "你一张嘴就开嚎，嚎得隔壁诊室的大人也跟着哭了起来。", "effect": {"spr": -1}}},
+    {"label": "咬住牙医的手", "check": {"stat": "str", "dc": 5}, "success": {"text": "你咬得太狠，牙医手一抖，牙自己掉了，还省了一针麻药。", "effect": {"str": 1}}, "fail": {"text": "牙医面不改色地抽回手，顺便又给你查出了三颗蛀牙。", "effect": {"mny": -1, "spr": -1}}},
     {"label": "趁护士不注意跑", "chance": 0.3, "success": {"text": "你成功逃出诊所。那颗牙一个月后自己掉了，掉进了你的汤里。", "effect": {"spr": 1}}, "fail": {"text": "保安在门口一把抱起你送回椅子，全诊所的病人都在鼓掌。", "effect": {"spr": -1}}}
   ]}
 ]

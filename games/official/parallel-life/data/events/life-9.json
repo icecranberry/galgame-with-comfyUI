@@ -1,39 +1,39 @@
 [
   {"id": "l_mid_kid_math", "age": [30, 45], "weight": 5, "mood": "normal", "text": "邻居孩子拿来一道小学奥数题，你琢磨到半夜。第二天孩子告诉你，老师说这题印错了。", "effect": {"int": 1}},
-  {"id": "l_mid_tutor_banner", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "你给小区孩子补了一个暑假数学。家长们集资送来一面锦旗，上面绣着「妙手回春」。", "effect": {"spr": 2}, "when": {"min": {"int": 9}}},
-  {"id": "l_mid_ageless_face", "age": [33, 45], "weight": 4, "mood": "lucky", "text": "你三十五岁去超市买酒，还被要求出示身份证。收银员看完证件，又抬头看了你三眼。", "effect": {"chr": 1}, "when": {"min": {"chr": 9}}},
+  {"id": "l_mid_tutor_banner", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "你给小区孩子补了一个暑假数学。家长们集资送来一面锦旗，上面绣着「妙手回春」。", "effect": {"spr": 2}, "when": {"min": {"int": 7}}},
+  {"id": "l_mid_ageless_face", "age": [33, 45], "weight": 4, "mood": "lucky", "text": "你三十五岁去超市买酒，还被要求出示身份证。收银员看完证件，又抬头看了你三眼。", "effect": {"chr": 1}, "when": {"min": {"chr": 7}}},
   {"id": "l_mid_night_walk", "age": [30, 45], "weight": 4, "mood": "twist", "text": "你走夜路时，一个黑影从巷子里冲出来，看清你的脸后转身就跑。你决定把这当成一种天赋。", "effect": {"spr": 1}, "when": {"max": {"chr": 3}}},
-  {"id": "l_mid_yacht", "age": [30, 45], "weight": 4, "mood": "normal", "text": "你买了一艘游艇，一年只出海一次。其余时间，它停在码头给海鸥当公寓。", "effect": {"mny": -1}, "when": {"min": {"mny": 9}}},
+  {"id": "l_mid_yacht", "age": [30, 45], "weight": 4, "mood": "normal", "text": "你买了一艘游艇，一年只出海一次。其余时间，它停在码头给海鸥当公寓。", "effect": {"mny": -1}, "when": {"min": {"mny": 7}}},
   {"id": "l_mid_coupon_master", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "你研究了三个月满减规则，凑出一单原价两百、实付三块的外卖。商家打电话问你是不是同行。", "effect": {"mny": 1, "int": 1}, "when": {"max": {"mny": 2}}},
   {"id": "l_mid_pharmacy_vip", "age": [30, 45], "weight": 4, "mood": "crisis", "text": "换季你又感冒了。药店老板看见你进门，已经把药装好了袋，还顺手给你办了张会员卡。", "effect": {"str": -1}, "tags": ["病秧子"], "when": {"max": {"str": 3}}},
-  {"id": "l_mid_fridge_carry", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "朋友搬家，你一个人扛着冰箱上了七楼。第二天，三家搬家公司打电话来挖你。", "effect": {"str": 1, "mny": 1}, "when": {"min": {"str": 10}}},
+  {"id": "l_mid_fridge_carry", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "朋友搬家，你一个人扛着冰箱上了七楼。第二天，三家搬家公司打电话来挖你。", "effect": {"str": 1, "mny": 1}, "when": {"min": {"str": 8}}},
   {"id": "l_mid_health_app", "age": [30, 45], "weight": 6, "mood": "normal", "text": "你装了个健康软件，它每晚十一点提醒你睡觉。凌晨三点它又弹出来：求你了，我也想睡。", "effect": {"str": -1}, "tags": ["熬夜冠军"]},
   {"id": "l_mid_fishing_start", "age": [30, 45], "weight": 5, "mood": "normal", "text": "你第一次去钓鱼，坐了一整天一条没上钩。回家路上你去菜市场买了两条，拍照发了朋友圈。", "effect": {"spr": 1}, "tags": ["钓鱼佬"], "next": {"delay": 4, "id": "l_q_fishing_gear"}},
   {"id": "l_q_fishing_gear", "age": [0, 220], "mood": "twist", "queued": true, "text": "你钓了四年鱼，装备从两百块升级到两万块。这些年钓上来的鱼加起来，大概值八十块。", "effect": {"mny": -2, "spr": 2}},
   {"id": "l_mid_turtle_gift", "age": [30, 50], "weight": 2, "chance": 0.03, "mood": "legend", "text": "你把一只掉进水沟的乌龟送回了河里。当晚梦里，一位白胡子老人说：多给你八年，这是龟的回礼。", "effect": {"lif": 8, "spr": 2}},
   {"id": "l_mid_choice_mlm", "age": [30, 45], "weight": 5, "mood": "twist", "text": "多年不联系的老同学约你吃饭，饭桌上掏出一份「改变命运的机会」。", "choices": [
-    {"label": "当场拆穿", "check": {"stat": "int", "dc": 8}, "success": {"text": "你算出这套模式要发展到全球人口的三倍才能回本。老同学听完，当场退出了。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你想拆穿TA，却被TA的课程绕晕了。回过神来，你手里多了一箱净水器。", "effect": {"mny": -2}, "tags": ["被骗过"]}},
+    {"label": "当场拆穿", "check": {"stat": "int", "dc": 6}, "success": {"text": "你算出这套模式要发展到全球人口的三倍才能回本。老同学听完，当场退出了。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你想拆穿TA，却被TA的课程绕晕了。回过神来，你手里多了一箱净水器。", "effect": {"mny": -2}, "tags": ["被骗过"]}},
     {"label": "假装感兴趣蹭饭", "chance": 0.5, "success": {"text": "你连蹭了三顿大餐，每次都说回去考虑考虑。第四次约饭前，对方把你拉黑了。", "effect": {"spr": 1}}, "fail": {"text": "第二顿菜还没上，你就被拉进了一个五百人的「致富群」，怎么退都退不出去。", "effect": {"spr": -1}}},
     {"label": "买一盒意思一下", "result": {"text": "你买了一盒「量子能量鞋垫」意思一下。穿上以后，脚确实更臭了。", "effect": {"mny": -1}}}
   ]},
   {"id": "l_mid_choice_hobby", "age": [30, 45], "weight": 5, "mood": "normal", "text": "你决定给自己培养一个像样的兴趣爱好。", "choices": [
-    {"label": "学吉他", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你学会了四个和弦，发现能弹完一半的流行歌，从此逢聚会必献唱。", "effect": {"spr": 2}}, "fail": {"text": "吉他学了一周。现在，它是你家最贵的挂衣架。", "effect": {"mny": -1}}},
-    {"label": "学潜水", "check": {"stat": "str", "dc": 9}, "success": {"text": "你考下了潜水证，在海底跟一只章鱼对视了五分钟，觉得它比你的同事友好。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你下水两米就开始耳鸣。教练说，你是TA见过最适合在岸上看包的学员。", "effect": {"spr": -1}}},
+    {"label": "学吉他", "check": {"stat": "spr", "dc": 6}, "success": {"text": "你学会了四个和弦，发现能弹完一半的流行歌，从此逢聚会必献唱。", "effect": {"spr": 2}}, "fail": {"text": "吉他学了一周。现在，它是你家最贵的挂衣架。", "effect": {"mny": -1}}},
+    {"label": "学潜水", "check": {"stat": "str", "dc": 7}, "success": {"text": "你考下了潜水证，在海底跟一只章鱼对视了五分钟，觉得它比你的同事友好。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你下水两米就开始耳鸣。教练说，你是TA见过最适合在岸上看包的学员。", "effect": {"spr": -1}}},
     {"label": "学书法", "result": {"text": "你练了半年书法，字没变好看，但签快递单时多了一股宗师气度。", "effect": {"int": 1}}}
   ]},
   {"id": "l_mid_choice_quit_dream", "age": [34, 45], "weight": 5, "mood": "normal", "major": true, "scene": "office desk, resignation letter, cardboard box, open window, sunrise, backpack, empty road, hopeful atmosphere", "text": "三十五岁这年，你突然很想辞职，去做年轻时一直想做的事。", "choices": [
     {"label": "辞职环游世界", "chance": 0.4, "success": {"text": "你背着包走了三十个国家，回来写了本游记，版税比你上班十年攒的还多。", "effect": {"mny": 2, "spr": 3}, "tags": ["有名气"]}, "fail": {"text": "走到第三个国家钱就花光了。你在青旅洗了半年碗，学会了用五国语言说「别催」。", "effect": {"mny": -3, "int": 1, "spr": 1}}},
-    {"label": "开家小面馆", "check": {"stat": "mny", "dc": 8}, "success": {"text": "面馆开起来了，每天只卖一百碗，卖完就关门。排队的人从街头排到了街尾。", "effect": {"mny": 2, "spr": 2}}, "fail": {"text": "面馆开了三个月，最忠实的顾客是你自己，一天三顿。", "effect": {"mny": -3, "spr": -1}}},
+    {"label": "开家小面馆", "check": {"stat": "mny", "dc": 6}, "success": {"text": "面馆开起来了，每天只卖一百碗，卖完就关门。排队的人从街头排到了街尾。", "effect": {"mny": 2, "spr": 2}}, "fail": {"text": "面馆开了三个月，最忠实的顾客是你自己，一天三顿。", "effect": {"mny": -3, "spr": -1}}},
     {"label": "再忍忍上班", "result": {"text": "你把辞职信存进草稿箱，每年打开改一次。它已经是你写过最好的一篇文章。", "effect": {"mny": 1, "spr": -1}}}
   ]},
   {"id": "l_mid_choice_noisy_neighbor", "age": [30, 45], "weight": 5, "mood": "crisis", "text": "楼上邻居每天半夜十二点准时弹钢琴，还总弹错同一个音。", "choices": [
-    {"label": "上楼沟通", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你敲开门，夸TA弹得有灵魂。TA一感动，把练琴改到了下午，还送你两张音乐会门票。", "effect": {"spr": 2}}, "fail": {"text": "你敲开门，TA以为你是慕名来听演奏的，硬拉你坐下听完了一整首。", "effect": {"spr": -1}}},
+    {"label": "上楼沟通", "check": {"stat": "chr", "dc": 6}, "success": {"text": "你敲开门，夸TA弹得有灵魂。TA一感动，把练琴改到了下午，还送你两张音乐会门票。", "effect": {"spr": 2}}, "fail": {"text": "你敲开门，TA以为你是慕名来听演奏的，硬拉你坐下听完了一整首。", "effect": {"spr": -1}}},
     {"label": "低音炮回敬", "chance": 0.4, "success": {"text": "你用低音炮放了一夜广场舞神曲。第二天楼上的琴声没了，门口多了一张道歉卡片。", "effect": {"spr": 2}}, "fail": {"text": "低音炮一响，楼下、隔壁、对门同时来敲门。你成了整栋楼公认的噪音源。", "effect": {"spr": -2}}},
     {"label": "戴上耳塞", "result": {"text": "你戴上耳塞睡得特别香。三个月后，你已经能在梦里替TA把那个音弹对了。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_mid_choice_live_flash", "age": [30, 45], "weight": 5, "mood": "twist", "text": "凌晨一点，直播间主播喊着：最后三单，错过再等一年！", "choices": [
     {"label": "冲了", "chance": 0.3, "success": {"text": "你抢到了最后一单，真便宜了一半。你在朋友圈连着炫耀了三天。", "effect": {"mny": 1, "spr": 1}}, "fail": {"text": "你抢到了最后一单。收货那天才发现，你买的是一套三十六件的不锈钢锅铲。", "effect": {"mny": -2}}},
-    {"label": "忍住", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你忍住了。第二天你发现，那个主播每天凌晨都在喊最后三单。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你忍了五分钟，最后在另一个直播间买了同款，还贵了二十块。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "忍住", "check": {"stat": "spr", "dc": 6}, "success": {"text": "你忍住了。第二天你发现，那个主播每天凌晨都在喊最后三单。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你忍了五分钟，最后在另一个直播间买了同款，还贵了二十块。", "effect": {"mny": -1, "spr": -1}}},
     {"label": "关机睡觉", "result": {"text": "你关机睡觉，梦里还在抢。醒来一看订单为零，你长出了一口气。", "effect": {"str": 1}}}
   ]}
 ]

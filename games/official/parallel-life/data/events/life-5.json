@@ -13,27 +13,27 @@
   {"id": "l_teen_formula_legend", "age": [13, 17], "weight": 1, "chance": 0.03, "mood": "legend", "text": "你在草稿纸上随手写的式子被路过的教授捡走。三年后，期刊上出现了「{me}猜想」。", "effect": {"int": 4, "spr": 2}, "tags": ["有名气"]},
   {"id": "l_teen_choice_lost_wallet", "age": [13, 17], "weight": 5, "mood": "lucky", "text": "你在路边捡到一个钱包，里面有两千块现金。", "choices": [
     {"label": "交给警察叔叔", "result": {"text": "失主送来一面锦旗和一箱苹果。锦旗至今挂在你家客厅最显眼的位置。", "effect": {"chr": 1, "spr": 1}}},
-    {"label": "原地等失主", "check": {"stat": "spr", "dc": 7}, "success": {"text": "失主回来时你正蹲在路边背单词。TA感动得请你吃了一顿火锅。", "effect": {"spr": 1}}, "fail": {"text": "你等了三个小时，失主没来，城管来了，问你在这里摆什么摊。", "effect": {"spr": -1}}},
+    {"label": "原地等失主", "check": {"stat": "spr", "dc": 5}, "success": {"text": "失主回来时你正蹲在路边背单词。TA感动得请你吃了一顿火锅。", "effect": {"spr": 1}}, "fail": {"text": "你等了三个小时，失主没来，城管来了，问你在这里摆什么摊。", "effect": {"spr": -1}}},
     {"label": "顺着会员卡找人", "chance": 0.5, "success": {"text": "你凭一张会员卡找到了失主，对方是个老板，硬塞给你一个大红包。", "effect": {"mny": 2}}, "fail": {"text": "你照着卡找到一家健身房，被销售缠了一小时，办了张卡才脱身。", "effect": {"mny": -1}}}
   ]},
   {"id": "l_teen_choice_streetball", "age": [14, 17], "weight": 5, "mood": "normal", "text": "隔壁班下战书，要和你们班斗牛，赌注是一个月的值日。", "choices": [
-    {"label": "上场打主力", "check": {"stat": "str", "dc": 9}, "success": {"text": "你一个人砍下二十分。接下来一个月，隔壁班负责你们班的拖地。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你的三分球划出一道完美弧线，精准砸中了自己班的班主任。", "effect": {"spr": -1}}},
-    {"label": "当啦啦队", "check": {"stat": "chr", "dc": 6}, "success": {"text": "你的啦啦操让对面看呆了，趁着他们发愣，你们班连进三球。", "effect": {"chr": 1}}, "fail": {"text": "你喊加油喊破了音，对面以为你在给他们加油，士气大振。", "effect": {"spr": -1}}},
+    {"label": "上场打主力", "check": {"stat": "str", "dc": 7}, "success": {"text": "你一个人砍下二十分。接下来一个月，隔壁班负责你们班的拖地。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你的三分球划出一道完美弧线，精准砸中了自己班的班主任。", "effect": {"spr": -1}}},
+    {"label": "当啦啦队", "check": {"stat": "chr", "dc": 4}, "success": {"text": "你的啦啦操让对面看呆了，趁着他们发愣，你们班连进三球。", "effect": {"chr": 1}}, "fail": {"text": "你喊加油喊破了音，对面以为你在给他们加油，士气大振。", "effect": {"spr": -1}}},
     {"label": "开盘坐庄", "chance": 0.5, "success": {"text": "你押中了，用辣条当筹码，赢走了全年级一周的零食。", "effect": {"mny": 2}}, "fail": {"text": "你押错了，赔光一学期的辣条，成了全年级第一位负翁。", "effect": {"mny": -1}}}
   ]},
   {"id": "l_teen_choice_family_it", "age": [13, 17], "weight": 5, "mood": "normal", "text": "家里电脑蓝屏了。全家人都看着你，因为你是家里唯一「懂电脑」的人。", "choices": [
     {"label": "重启试试", "chance": 0.6, "success": {"text": "重启后好了。你从此成为家族指定技术顾问，每年过年都要给全家修手机。", "effect": {"int": 1}}, "fail": {"text": "重启后它连机都开不了了。家里人看你的眼神，从崇拜变成了怀疑。", "effect": {"spr": -1}}},
-    {"label": "拆开机箱研究", "check": {"stat": "int", "dc": 10}, "success": {"text": "你清出半斤灰，电脑跑得比新买的还快。家里人觉得你会魔法。", "effect": {"int": 2}}, "fail": {"text": "装回去时多出两颗螺丝。那台电脑从此一开机就唱歌。", "effect": {"mny": -1}}},
+    {"label": "拆开机箱研究", "check": {"stat": "int", "dc": 8}, "success": {"text": "你清出半斤灰，电脑跑得比新买的还快。家里人觉得你会魔法。", "effect": {"int": 2}}, "fail": {"text": "装回去时多出两颗螺丝。那台电脑从此一开机就唱歌。", "effect": {"mny": -1}}},
     {"label": "宣布它寿终正寝", "result": {"text": "家里人含泪买了台新电脑，并把开机密码设成了你不知道的。", "effect": {"spr": -1}}}
   ]},
   {"id": "l_teen_choice_run_away", "age": [14, 17], "weight": 5, "mood": "crisis", "text": "跟家里大吵一架后，你收拾好书包，宣布要离家出走。", "choices": [
-    {"label": "说走就走", "check": {"stat": "mny", "dc": 8}, "success": {"text": "你住进同学家，TA家的饭太好吃，你乐不思蜀，最后是被TA家长劝回去的。", "effect": {"spr": 1}}, "fail": {"text": "你走到小区门口清点家当：八块五。你买了一根烤肠，回家了。", "effect": {"spr": -1}}},
+    {"label": "说走就走", "check": {"stat": "mny", "dc": 6}, "success": {"text": "你住进同学家，TA家的饭太好吃，你乐不思蜀，最后是被TA家长劝回去的。", "effect": {"spr": 1}}, "fail": {"text": "你走到小区门口清点家当：八块五。你买了一根烤肠，回家了。", "effect": {"spr": -1}}},
     {"label": "在楼下等人来劝", "chance": 0.5, "success": {"text": "家里人追下楼把你哄了回去，还许诺了一部新手机。", "effect": {"mny": 1, "spr": 1}}, "fail": {"text": "你在楼下等了两个小时，没人来。上楼一看，全家正在吃火锅。", "effect": {"spr": -2}}},
     {"label": "写日记骂一顿", "result": {"text": "你在日记里骂了整整五页。十年后翻出来读，你笑得比当时哭得还响。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_teen_choice_summer_job", "age": [16, 17], "weight": 5, "mood": "lucky", "text": "暑假到了，你想去打一份工。", "choices": [
-    {"label": "去奶茶店摇奶茶", "check": {"stat": "str", "dc": 7}, "success": {"text": "你摇得又快又稳，客人说喝出了高级餐厅的味道，店长给你涨了一块钱时薪。", "effect": {"mny": 1, "str": 1}}, "fail": {"text": "上班第一天你就摇飞了杯盖，一杯珍珠奶茶精准地扣在了店长头上。", "effect": {"spr": -1}}},
-    {"label": "去街上发传单", "check": {"stat": "chr", "dc": 7}, "success": {"text": "你笑得太灿烂，路人以为你在拍广告，接过传单还要跟你合影。", "effect": {"chr": 1, "mny": 1}}, "fail": {"text": "一下午没人接你的传单。你把它们折成纸飞机，被保洁阿姨追了两条街。", "effect": {"mny": -1}}},
+    {"label": "去奶茶店摇奶茶", "check": {"stat": "str", "dc": 5}, "success": {"text": "你摇得又快又稳，客人说喝出了高级餐厅的味道，店长给你涨了一块钱时薪。", "effect": {"mny": 1, "str": 1}}, "fail": {"text": "上班第一天你就摇飞了杯盖，一杯珍珠奶茶精准地扣在了店长头上。", "effect": {"spr": -1}}},
+    {"label": "去街上发传单", "check": {"stat": "chr", "dc": 5}, "success": {"text": "你笑得太灿烂，路人以为你在拍广告，接过传单还要跟你合影。", "effect": {"chr": 1, "mny": 1}}, "fail": {"text": "一下午没人接你的传单。你把它们折成纸飞机，被保洁阿姨追了两条街。", "effect": {"mny": -1}}},
     {"label": "在家躺着", "result": {"text": "你在家躺了一整个暑假，体重涨了五斤，快乐也涨了五斤。", "effect": {"spr": 1}}}
   ]}
 ]

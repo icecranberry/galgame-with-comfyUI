@@ -168,7 +168,7 @@ export function localReaction(state, key) {
     emotion: profile.expressions.find(e => e.key === emotion)?.key || profile.expressions[0]?.key || '正常',
     milestoneCaption: final ? life.result.endingName : momentLabel(state, key).slice(0, 20),
     finalVerdictTitle: final ? life.result.title : '',
-    finalChronicleSummary: final ? characterName + '陪你看过了这' + life.age + '年。'
+    finalChronicleSummary: final ? characterName + '陪着看完了这' + life.age + '年。'
       + (majors.length ? '那年「' + majors.at(-1).label + '」的岔路，如今也成了旧镜头。' : '')
       + '放映机停在「' + life.result.endingName + '」。' : ''
   }

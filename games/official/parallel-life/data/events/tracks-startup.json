@@ -18,7 +18,7 @@
     "choices": [
       {
         "label": "推车狂奔",
-        "check": { "stat": "str", "dc": 8 },
+        "check": { "stat": "str", "dc": 6 },
         "success": { "text": "你推着三轮车跑出了百米冲刺的速度，路过的体校教练当场要了你的联系方式。", "effect": { "str": 1, "spr": 1 } },
         "fail": { "text": "你跑了两步车轮先掉了，鸡蛋撒了一地，城管默默蹲下来帮你捡完了。", "effect": { "mny": -1 } }
       },
@@ -41,13 +41,13 @@
     "choices": [
       {
         "label": "砸钱盘下铺面",
-        "check": { "stat": "mny", "dc": 8 },
+        "check": { "stat": "mny", "dc": 6 },
         "success": { "text": "你签下租约挂上招牌，从此街坊不再叫你小摊贩，改口叫你「老板」。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "装修到一半钱花光了，门口那条「即将开业」的横幅一挂就是一整年。", "effect": { "mny": -2, "spr": -1 } }
       },
       {
         "label": "写份商业计划",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你用三页计划书说服房东免了半年房租，开业那天的鞭炮放了半条街。", "effect": { "int": 1, "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "计划书写到第二十页，铺面已经被隔壁奶茶店租走了，你把计划书改成了日记。", "effect": { "spr": -1 } }
       },
@@ -64,7 +64,7 @@
     "choices": [
       {
         "label": "画饼稳住军心",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你讲了四十分钟公司愿景，员工听得热泪盈眶，主动说工资下个月再发也行。", "effect": { "spr": 1 } },
         "fail": { "text": "饼画得太大，员工当场掏出计算器，算出你需要两百年才能兑现。", "effect": { "spr": -2 } }
       },
@@ -94,13 +94,13 @@
     "choices": [
       {
         "label": "讲透商业模式",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你讲完最后一页，投资人抢着签条款，公司当晚注册成立，你成了创始人。", "effect": { "mny": 2, "spr": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "投资人问你的护城河在哪，你说在门口，全场安静了整整十秒。", "effect": { "spr": -2 } }
       },
       {
         "label": "晒出流水账单",
-        "check": { "stat": "mny", "dc": 10 },
+        "check": { "stat": "mny", "dc": 8 },
         "success": { "text": "你把三年流水投上大屏，投资人一边看一边打电话叫合伙人赶紧过来。", "effect": { "mny": 2, "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "流水刚投上大屏，前排投资人默默掏出计算器，按完就礼貌地离场了。", "effect": { "spr": -1 } }
       },
@@ -140,7 +140,7 @@
       },
       {
         "label": "说服全员降薪",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你用一份数据详实的报告说服大家共渡难关，下个季度公司扭亏为盈。", "effect": { "mny": 2, "int": 1 } },
         "fail": { "text": "降薪通知发出半小时，招聘网站上多了四十份新简历，全来自你公司。", "effect": { "mny": -1, "spr": -2 } }
       },
@@ -160,13 +160,13 @@
     "choices": [
       {
         "label": "通宵答完问询",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你答完第一百个问题时天刚好亮，九点半准时敲钟，从此成了上市公司老板。", "effect": { "mny": 4, "spr": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "第一百零一个问题把你问住了，敲钟推迟，订好的花篮全送给了楼下奶茶店。", "effect": { "spr": -2 } }
       },
       {
         "label": "亮出财报底气",
-        "check": { "stat": "mny", "dc": 12 },
+        "check": { "stat": "mny", "dc": 10 },
         "success": { "text": "财报漂亮得让问询提前结束，敲钟时你手一抖多敲了两下，股价也跟着多涨了两个点。", "effect": { "mny": 4, "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "对方看完财报又追加了三个问题，上市排期往后挪了一年，你学会了说「不急」。", "effect": { "mny": -1, "spr": -1 } }
       },
@@ -206,13 +206,13 @@
     "choices": [
       {
         "label": "梭哈一次收购",
-        "check": { "stat": "mny", "dc": 14 },
+        "check": { "stat": "mny", "dc": 12 },
         "success": { "text": "收购完成那天榜单刚好更新，你成了首富，老家村口连夜拉起了横幅。", "effect": { "mny": 5, "spr": 2 }, "set": { "rankUp": 1 } },
         "fail": { "text": "收购谈崩了，身价缩水一大截，你在榜单上的名字掉到了需要翻页的位置。", "effect": { "mny": -3, "spr": -1 } }
       },
       {
         "label": "押注新赛道",
-        "check": { "stat": "int", "dc": 14 },
+        "check": { "stat": "int", "dc": 12 },
         "success": { "text": "你提前三年押中的新赛道突然爆发，市值一夜翻倍，你被迫接受了「首富」这个称呼。", "effect": { "mny": 5, "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你押的新赛道成了旧赛道，发布会上只来了两家媒体和一只流浪猫。", "effect": { "mny": -2, "spr": -1 } }
       },

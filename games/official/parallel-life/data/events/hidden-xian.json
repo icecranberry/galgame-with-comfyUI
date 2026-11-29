@@ -9,7 +9,7 @@
     "choices": [
       {
         "label": "照着练",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你练了七天七夜，丹田里亮起一团小火苗，正式踏入炼气期。", "effect": { "lif": 10, "str": 1 }, "set": { "line": "xian" }, "tags": ["修仙者"] },
         "fail": { "text": "你练岔了气，打了整整一个月的嗝，每个嗝都自带回音。", "effect": { "str": -1 } }
       },
@@ -33,7 +33,7 @@
     "choices": [
       {
         "label": "当场拜师",
-        "check": { "stat": "spr", "dc": 7 },
+        "check": { "stat": "spr", "dc": 5 },
         "success": { "text": "大爷收你为徒，第一课是带你去超市抢特价鸡蛋，说这叫身法。你竟真的引气入体了。", "effect": { "lif": 10 }, "set": { "line": "xian" }, "tags": ["修仙者"] },
         "fail": { "text": "大爷让你先交三千八学费，你这才反应过来，大爷是卖保健品的。", "effect": { "mny": -1 }, "tags": ["被骗过"] }
       },
@@ -71,7 +71,7 @@
     "choices": [
       {
         "label": "闭关冲击",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你闭关四十九天，出关已是筑基修士，顺便错过了三个工作群的接龙。", "effect": { "lif": 50 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "闭关第三天你被外卖电话打断，灵气全泄，只换来一身腰肌劳损。", "effect": { "str": -1 } }
       },
@@ -107,13 +107,13 @@
     "choices": [
       {
         "label": "砸锅卖铁拍下",
-        "check": { "stat": "mny", "dc": 10 },
+        "check": { "stat": "mny", "dc": 8 },
         "success": { "text": "你拍下灵芝炼成金丹，丹成那一刻，整个小区的路灯一起亮了。", "effect": { "lif": 100, "mny": -2 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "你被抬到倾家荡产，拿到手才发现那株灵芝是塑料的。", "effect": { "mny": -3 }, "tags": ["被骗过"] }
       },
       {
         "label": "进深山自己找",
-        "check": { "stat": "str", "dc": 10 },
+        "check": { "stat": "str", "dc": 8 },
         "success": { "text": "你在深山蹲了半年，从一只松鼠嘴里抢下灵芝，金丹大成。", "effect": { "lif": 100, "str": 1 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "你在山里迷路三个月，被救援队当成野人抬下山，上了本地新闻。", "effect": { "str": -1 }, "tags": ["有名气"] }
       },
@@ -143,13 +143,13 @@
     "choices": [
       {
         "label": "斩断心魔",
-        "check": { "stat": "spr", "dc": 11 },
+        "check": { "stat": "spr", "dc": 9 },
         "success": { "text": "你把方案拍回甲方脸上，心魔应声而散，元婴成形。", "effect": { "lif": 150, "spr": 2 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "你下意识回了句「好的，马上改」，心魔满意地吸走了你半成修为。", "effect": { "lif": -10, "spr": -2 } }
       },
       {
         "label": "跟心魔谈判",
-        "check": { "stat": "int", "dc": 11 },
+        "check": { "stat": "int", "dc": 9 },
         "success": { "text": "你和心魔谈了三天三夜，它被你画的饼感动得主动辞职，你成就元婴。", "effect": { "lif": 150 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "谈到最后你签了份对赌协议，倒欠心魔十年修为。", "effect": { "lif": -10, "spr": -1 } }
       },
@@ -173,13 +173,13 @@
     "choices": [
       {
         "label": "继续参悟",
-        "check": { "stat": "int", "dc": 13 },
+        "check": { "stat": "int", "dc": 11 },
         "success": { "text": "第十年，豆腐自己开口说了句「懂了吧」，你豁然开朗，踏入化神。", "effect": { "lif": 300 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "豆腐馊了，你的道心也跟着有点馊。", "effect": { "spr": -2 } }
       },
       {
         "label": "下山卖豆腐",
-        "check": { "stat": "spr", "dc": 12 },
+        "check": { "stat": "spr", "dc": 10 },
         "success": { "text": "你在菜市场卖了三年豆腐，在讨价还价声里悟透了天道，化神。", "effect": { "lif": 300, "mny": 1 }, "set": { "lineUp": "xian" } },
         "fail": { "text": "你的豆腐卖出了名，开了十家连锁店，修为一点没涨。", "effect": { "mny": 3 } }
       },
@@ -200,13 +200,13 @@
     "choices": [
       {
         "label": "硬扛天雷",
-        "check": { "stat": "str", "dc": 14 },
+        "check": { "stat": "str", "dc": 12 },
         "success": { "text": "你扛下八十一道天雷，顶着一头爆炸卷发，踩着祥云飞升了。", "ending": "ascend" },
         "fail": { "text": "第八十一道雷落下，你化作一缕青烟，表情像终于不用再上班了。", "fatal": true }
       },
       {
         "label": "布阵引雷",
-        "check": { "stat": "int", "dc": 13 },
+        "check": { "stat": "int", "dc": 11 },
         "success": { "text": "你在楼顶插满避雷针，天雷全被导进了地里。天道沉默片刻，开门放你飞升。", "ending": "ascend" },
         "fail": { "text": "你把阵法正负极接反了，最后一道雷顺着阵眼精准找到了你。", "fatal": true }
       },
@@ -229,13 +229,13 @@
     "choices": [
       {
         "label": "硬扛天雷",
-        "check": { "stat": "str", "dc": 15 },
+        "check": { "stat": "str", "dc": 13 },
         "success": { "text": "你连本带利扛下了全部天雷，飞升时还顺手收走了楼顶晾的被子。", "ending": "ascend" },
         "fail": { "text": "利息太高，你没扛住，羽化时还惦记着阳台上没收的被子。", "fatal": true }
       },
       {
         "label": "布阵引雷",
-        "check": { "stat": "int", "dc": 14 },
+        "check": { "stat": "int", "dc": 12 },
         "success": { "text": "十年里你考了个电工证，这次接线一次成功，雷劫被你导去给全楼发了电。", "ending": "ascend" },
         "fail": { "text": "你的电工证是速成班发的，阵法当场短路，你和楼道灯一起熄灭了。", "fatal": true }
       }

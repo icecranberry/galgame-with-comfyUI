@@ -9,7 +9,7 @@
     "choices": [
       {
         "label": "出门遛个弯",
-        "check": { "stat": "spr", "dc": 7 },
+        "check": { "stat": "spr", "dc": 5 },
         "success": { "text": "你走下楼，发现小区里早有一群和你一样的闲人，他们热情地收你当了街溜子。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你刚到楼下就被阳光晃了一眼，以为世界末日到了，转身回屋又躺了一周。", "effect": { "spr": -1 } }
       },
@@ -35,7 +35,7 @@
     "choices": [
       {
         "label": "接过鱼竿",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "你在湖边坐了八小时，一条鱼没钓到，却感到前所未有的宁静。老人点头：你出师了。", "effect": { "spr": 2 }, "tags": ["钓鱼佬"], "set": { "rankUp": 1 } },
         "fail": { "text": "你坐了十分钟就开始刷手机，老人叹了口气收回鱼竿，说你的心还不够空。", "effect": { "spr": -1 } }
       },
@@ -63,7 +63,7 @@
     "choices": [
       {
         "label": "收拾行囊进山",
-        "check": { "stat": "spr", "dc": 11 },
+        "check": { "stat": "spr", "dc": 9 },
         "success": { "text": "你在山里搭了间木屋，不带手机。三个月后下山买盐，被路人当成了世外高人。", "effect": { "spr": 3, "mny": -1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "进山第三天，你因为没信号点不了外卖，灰溜溜下了山，鱼塘老板笑了一整年。", "effect": { "spr": -2 } }
       },
@@ -91,7 +91,7 @@
     "choices": [
       {
         "label": "躺着接受朝拜",
-        "check": { "stat": "spr", "dc": 13 },
+        "check": { "stat": "spr", "dc": 11 },
         "success": { "text": "你翻了个身就算还礼，鸽子们感动得咕咕直叫。从此世间多了一位躺平宗师。", "effect": { "spr": 4 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
         "fail": { "text": "你一紧张坐了起来，鸽子们以为你要开始内卷，一哄而散，门口留下一地纪念品。", "effect": { "spr": -2 } }
       },
@@ -127,7 +127,7 @@
     "choices": [
       {
         "label": "穿睡衣赴约",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "对方也穿着睡衣来了。你们聊了三小时怎么躺最舒服，相见恨晚。", "effect": { "spr": 2 }, "set": { "love": "dating" } },
         "fail": { "text": "对方看了一眼你的睡衣，起身买单走人，顺手把你那份也付了。", "effect": { "spr": -1 }, "tags": ["相亲困难户"] }
       },
@@ -190,7 +190,7 @@
     "choices": [
       {
         "label": "说自己在创业",
-        "check": { "stat": "int", "dc": 8 },
+        "check": { "stat": "int", "dc": 6 },
         "success": { "text": "你说在做「睡眠体验评测」，亲戚们听不懂但觉得很厉害，红包多给了一份。", "effect": { "mny": 1 } },
         "fail": { "text": "二舅追问营收，你报出了外卖的月花费，全场陷入了长久的沉默。", "effect": { "spr": -1 } }
       },
@@ -263,7 +263,7 @@
       },
       {
         "label": "比谁坐得更久",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "新手坐到天黑就撑不住走了，你又坐了三小时，守住了钓鱼佬的尊严。", "effect": { "spr": 1 }, "tags": ["钓鱼佬"] },
         "fail": { "text": "你坐着坐着睡着了，醒来鱼竿已被鱼拖进湖里，是新手帮你捞了回来。", "effect": { "spr": -1, "mny": -1 } }
       },

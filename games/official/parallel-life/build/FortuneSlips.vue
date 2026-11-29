@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { TALENT_PICK_COUNT, talentBrief } from './engine.js'
+import { TALENT_PICK_COUNT, talentBrief, talentEffects } from './engine.js'
 
 const props = defineProps({
   talents: Array,
@@ -235,6 +235,9 @@ defineExpose({ inspect, activate, project })
         <div class="fortune-paper">
           <h3>{{ active.name }}</h3>
           <p>{{ talentBrief(active) }}</p>
+          <ul class="slip-effects">
+            <li v-for="line in talentEffects(active)" :key="line">{{ line }}</li>
+          </ul>
         </div>
       </div>
     </Transition>

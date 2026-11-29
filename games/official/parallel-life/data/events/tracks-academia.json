@@ -18,7 +18,7 @@
       },
       {
         "label": "找学长代抢",
-        "check": { "stat": "chr", "dc": 7 },
+        "check": { "stat": "chr", "dc": 5 },
         "success": { "text": "学长开三台电脑帮你抢齐了课，代价是你要帮 TA 带一学期早饭。", "effect": { "spr": 1 } },
         "fail": { "text": "学长手一滑，把你选进了大四的毕业设计课，你在学长学姐中间瑟瑟发抖。", "effect": { "spr": -1, "int": 1 } }
       },
@@ -47,7 +47,7 @@
     "choices": [
       {
         "label": "硬刚专业问题",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你从公式一路推到哲学，教授们频频点头，当场有两位抢着要收你。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你紧张到把校训背成了食堂菜单，名额当场飞走，只能明年二战考研。", "effect": { "spr": -2 }, "next": { "delay": 1, "id": "t_academia_second_try" } }
       },
@@ -105,7 +105,7 @@
     "choices": [
       {
         "label": "正面硬刚评委",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你把评委的每个问题都答成了一篇新论文，主席宣布通过，并邀请你留校任教。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "评委问「你的创新点在哪」，你沉默了整整三分钟，被当场宣布延毕一年。", "effect": { "spr": -2 }, "next": { "delay": 1, "id": "t_academia_defense_retry" } }
       },
@@ -149,7 +149,7 @@
     "choices": [
       {
         "label": "通宵爆肝写本子",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你三天写完八十页，评审意见只有一句「想象力惊人」，钱居然批下来了。", "effect": { "mny": 3, "int": 1 } },
         "fail": { "text": "你写到第三天凌晨睡着了，脸在键盘上压出五十页「jjjj」，形式审查没通过。", "effect": { "spr": -2, "str": -1 } }
       },
@@ -178,13 +178,13 @@
     "choices": [
       {
         "label": "用论文硬砸",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你的成果在评审会上传阅了三轮，最后一位评委看完默默起立鼓掌，你评上了。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
         "fail": { "text": "你的论文被拒了七次，第七封拒信写着「建议作者换个方向，比如种地」。", "effect": { "spr": -2 } }
       },
       {
         "label": "爆肝一年狂发",
-        "check": { "stat": "str", "dc": 10 },
+        "check": { "stat": "str", "dc": 8 },
         "success": { "text": "你一年发了十二篇论文，评上教授那天，发际线也正式退到了后脑勺。", "effect": { "str": -1 }, "tags": ["秃头"], "set": { "rankUp": 1 } },
         "fail": { "text": "你熬到第八篇时倒在实验室，醒来第一句话是问护士能不能把吊瓶挂到电脑旁。", "effect": { "str": -2, "spr": -1 } }
       },
@@ -236,7 +236,7 @@
     "choices": [
       {
         "label": "交出毕生成果",
-        "check": { "stat": "int", "dc": 14 },
+        "check": { "stat": "int", "dc": 12 },
         "success": { "text": "评委念你的成果清单念了四十分钟，念到一半就有人提议直接颁奖，你成了学术泰斗。", "effect": { "int": 2, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
         "fail": { "text": "一位评委指出你三十年前某篇论文的图注单位写错了，你含泪落选。", "effect": { "spr": -2 } }
       },

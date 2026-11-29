@@ -7,8 +7,8 @@
   {"id": "l_fifty_square_dance", "age": [48, 60], "weight": 6, "mood": "normal", "text": "楼下广场舞队缺人，你被拉去凑数。第一天你站在最后一排，动作总慢半拍，像个回音。", "tags": ["广场舞"], "next": {"delay": 5, "id": "l_q_dance_captain"}},
   {"id": "l_q_dance_captain", "age": [0, 220], "mood": "lucky", "queued": true, "text": "你从最后一排跳到了第一排，当上了广场舞领队。隔壁两支队伍派人来偷师，被你一眼认了出来。", "effect": {"chr": 1, "spr": 2}},
   {"id": "l_fifty_school_district", "age": [46, 60], "weight": 4, "mood": "lucky", "text": "你家老房子被划进了学区，房价翻了三倍。你没卖，只是每天出门的脚步轻快了一点。", "effect": {"mny": 3}, "tags": ["学区房"], "when": {"tags": ["有房"]}},
-  {"id": "l_fifty_bankrupt", "age": [46, 60], "weight": 3, "mood": "crisis", "text": "你投资的项目一夜爆雷。你搬出了别墅，搬进了别墅区的保安室，室友是你以前的司机。", "effect": {"mny": -5, "spr": -2}, "tags": ["破产"], "when": {"min": {"mny": 6}}, "next": {"delay": 3, "id": "l_q_comeback"}},
+  {"id": "l_fifty_bankrupt", "age": [46, 60], "weight": 3, "mood": "crisis", "text": "你投资的项目一夜爆雷。你搬出了别墅，搬进了别墅区的保安室，室友是你以前的司机。", "effect": {"mny": -5, "spr": -2}, "tags": ["破产"], "when": {"min": {"mny": 4}}, "next": {"delay": 3, "id": "l_q_comeback"}},
   {"id": "l_q_comeback", "age": [0, 220], "mood": "lucky", "queued": true, "text": "破产第三年，你在夜市卖烤冷面，一晚卖出八百份。以前的合伙人来排队，认出你后多买了两份。", "effect": {"mny": 3, "spr": 2}, "tags": ["东山再起"], "untag": ["破产"]},
-  {"id": "l_fifty_mental_math", "age": [46, 60], "weight": 4, "mood": "lucky", "text": "你在菜市场用心算帮摊主对完了一整年的账。摊主非要送你一筐鸡蛋，说是咨询费。", "effect": {"int": 1, "mny": 1}, "when": {"min": {"int": 10}}},
+  {"id": "l_fifty_mental_math", "age": [46, 60], "weight": 4, "mood": "lucky", "text": "你在菜市场用心算帮摊主对完了一整年的账。摊主非要送你一筐鸡蛋，说是咨询费。", "effect": {"int": 1, "mny": 1}, "when": {"min": {"int": 8}}},
   {"id": "l_fifty_free_eggs", "age": [50, 60], "weight": 5, "mood": "twist", "text": "为了免费鸡蛋，你连听了三十场保健品讲座，一样都没买。讲师最后求你：鸡蛋给你，课别来了。", "effect": {"mny": 1, "spr": 1}}
 ]

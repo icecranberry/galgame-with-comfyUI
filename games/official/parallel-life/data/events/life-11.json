@@ -1,41 +1,41 @@
 [
   {"id": "l_fifty_stock_painting", "age": [46, 60], "weight": 4, "mood": "twist", "text": "你研究了三年股票，把大盘走势描成了一幅山水画，拿去书画展还得了个优秀奖。", "effect": {"spr": 1}, "when": {"max": {"int": 3}}},
-  {"id": "l_fifty_magazine", "age": [46, 60], "weight": 4, "mood": "lucky", "text": "你在公园散步，被一位摄影师追着拍了一下午。照片后来登上了中老年时尚杂志的封面。", "effect": {"chr": 1}, "tags": ["有名气"], "when": {"min": {"chr": 10}}},
+  {"id": "l_fifty_magazine", "age": [46, 60], "weight": 4, "mood": "lucky", "text": "你在公园散步，被一位摄影师追着拍了一下午。照片后来登上了中老年时尚杂志的封面。", "effect": {"chr": 1}, "tags": ["有名气"], "when": {"min": {"chr": 8}}},
   {"id": "l_fifty_coin_back", "age": [46, 60], "weight": 4, "mood": "crisis", "text": "你弯腰捡一枚硬币，腰闪了，在床上躺了半个月。那枚硬币是一毛钱。", "effect": {"str": -1}, "when": {"max": {"str": 3}}},
   {"id": "l_fifty_fatal_scratch", "age": [46, 75], "weight": 1, "chance": 0.02, "mood": "crisis", "fatal": true, "text": "你刮中了一张刮刮乐头奖，笑得太厉害，一口气没缓上来。那张彩票被家人裱好，挂在了客厅正中。"},
   {"id": "l_fifty_ufo_quilt", "age": [46, 60], "weight": 2, "chance": 0.03, "mood": "legend", "text": "你半夜在楼顶收被子，一艘飞碟停下来问路。你给它指了路，它临走前把被子晒得像云一样软，你再也没失眠过。", "effect": {"str": 2, "spr": 2, "lif": 5}},
   {"id": "l_fifty_choice_three_highs", "age": [46, 60], "weight": 5, "mood": "crisis", "text": "体检报告显示你血压、血脂、血糖全都高了，医生让你管住嘴。", "choices": [
-    {"label": "从此戒口", "check": {"stat": "spr", "dc": 9}, "success": {"text": "你戒了烧烤和奶茶，半年后指标全部正常。医生把你的报告贴在诊室，当正面教材。", "effect": {"str": 2}}, "fail": {"text": "你戒了三天，第四天半夜在厨房偷吃红烧肉，被自家的智能摄像头拍了个正着。", "effect": {"str": -1, "spr": -1}}},
+    {"label": "从此戒口", "check": {"stat": "spr", "dc": 7}, "success": {"text": "你戒了烧烤和奶茶，半年后指标全部正常。医生把你的报告贴在诊室，当正面教材。", "effect": {"str": 2}}, "fail": {"text": "你戒了三天，第四天半夜在厨房偷吃红烧肉，被自家的智能摄像头拍了个正着。", "effect": {"str": -1, "spr": -1}}},
     {"label": "偷偷照吃", "chance": 0.4, "success": {"text": "你偷吃了一整年，复查时指标居然降了。医生盯着报告，怀疑是仪器坏了。", "effect": {"spr": 2}}, "fail": {"text": "复查报告当场揭穿了你。医生把「管住嘴」三个字写在了你病历的第一页。", "effect": {"str": -2}}},
     {"label": "改走养生路线", "result": {"text": "你买了一整套养生壶，每天煮一锅看不出是什么的汤，喝的时候表情很坚强。", "effect": {"str": 1}, "tags": ["养生达人"]}}
   ]},
   {"id": "l_fifty_choice_farmstay", "age": [46, 60], "weight": 5, "mood": "normal", "text": "老朋友拉你合伙开农家乐，说城里人就爱来乡下吃土鸡。", "choices": [
-    {"label": "入股投钱", "check": {"stat": "mny", "dc": 9}, "success": {"text": "农家乐火了，周末一位难求。你家的土鸡比你本人在朋友圈还出名。", "effect": {"mny": 3}}, "fail": {"text": "开业半年，来的客人还没养的鸡多。最后鸡分给了股东，你分到十二只。", "effect": {"mny": -2}}},
-    {"label": "亲自下地", "check": {"stat": "str", "dc": 8}, "success": {"text": "你种的菜被游客一抢而空，你被评为「最美农家乐老板」，奖品是一把锄头。", "effect": {"str": 1, "spr": 2}}, "fail": {"text": "你下地第一天就被一只鹅追了三圈，从此只负责在门口收钱。", "effect": {"spr": -1}}},
+    {"label": "入股投钱", "check": {"stat": "mny", "dc": 7}, "success": {"text": "农家乐火了，周末一位难求。你家的土鸡比你本人在朋友圈还出名。", "effect": {"mny": 3}}, "fail": {"text": "开业半年，来的客人还没养的鸡多。最后鸡分给了股东，你分到十二只。", "effect": {"mny": -2}}},
+    {"label": "亲自下地", "check": {"stat": "str", "dc": 6}, "success": {"text": "你种的菜被游客一抢而空，你被评为「最美农家乐老板」，奖品是一把锄头。", "effect": {"str": 1, "spr": 2}}, "fail": {"text": "你下地第一天就被一只鹅追了三圈，从此只负责在门口收钱。", "effect": {"spr": -1}}},
     {"label": "婉拒", "result": {"text": "你婉拒了。后来你每年去那里吃一次土鸡，老朋友都给你打八折，说是没入股的情分价。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_fifty_choice_demolition", "age": [46, 60], "weight": 5, "mood": "normal", "major": true, "scene": "old house, construction site, crane, contract on table, tea cups, negotiation, city skyline, dusk", "text": "你家老房子要拆迁了，拆迁办的人上门来谈补偿。", "choices": [
-    {"label": "寸土必争", "check": {"stat": "int", "dc": 10}, "success": {"text": "你把每一块瓷砖都算进了补偿。拆迁办主任临走时，跟你要了张名片。", "effect": {"mny": 5}, "tags": ["有房"]}, "fail": {"text": "你算了三天三夜，最后把自家面积算少了十平米。拆迁办当场同意了。", "effect": {"mny": 1, "spr": -2}}},
+    {"label": "寸土必争", "check": {"stat": "int", "dc": 8}, "success": {"text": "你把每一块瓷砖都算进了补偿。拆迁办主任临走时，跟你要了张名片。", "effect": {"mny": 5}, "tags": ["有房"]}, "fail": {"text": "你算了三天三夜，最后把自家面积算少了十平米。拆迁办当场同意了。", "effect": {"mny": 1, "spr": -2}}},
     {"label": "当钉子户", "chance": 0.3, "success": {"text": "你坚持不搬，新修的路只好绕着你家走。你家成了网红打卡点，门票十块。", "effect": {"mny": 3}, "tags": ["网红"]}, "fail": {"text": "你坚持不搬，开发商干脆停了工。你家成了荒地中央的孤岛，外卖都送不进来。", "effect": {"mny": -1, "spr": -2}}},
     {"label": "爽快签字", "result": {"text": "你当场签了字，拿到补偿款和一套新房。搬家那天，你在旧墙上写了一行：到此一游。", "effect": {"mny": 3}, "tags": ["有房"]}}
   ]},
   {"id": "l_fifty_choice_committee", "age": [46, 60], "weight": 5, "mood": "normal", "text": "小区要选业委会主任，邻居们推你出来参选。", "choices": [
-    {"label": "上台演讲", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你承诺修好电梯、给流浪猫除跳蚤，全票当选。第二天就有八十个人来敲你家的门。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "你上台一紧张，把「为大家服务」说成了「为大家服毒」，台下一片寂静。", "effect": {"spr": -2}}},
-    {"label": "挨家送鸡蛋", "check": {"stat": "mny", "dc": 7}, "success": {"text": "你给每户送了十个鸡蛋，高票当选。第二年鸡蛋涨价，大家开始怀念你。", "effect": {"mny": -1, "spr": 1}}, "fail": {"text": "鸡蛋送到一半钱花完了。后半栋楼没收到，你在楼里多了一半的仇人。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "上台演讲", "check": {"stat": "chr", "dc": 6}, "success": {"text": "你承诺修好电梯、给流浪猫除跳蚤，全票当选。第二天就有八十个人来敲你家的门。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "你上台一紧张，把「为大家服务」说成了「为大家服毒」，台下一片寂静。", "effect": {"spr": -2}}},
+    {"label": "挨家送鸡蛋", "check": {"stat": "mny", "dc": 5}, "success": {"text": "你给每户送了十个鸡蛋，高票当选。第二年鸡蛋涨价，大家开始怀念你。", "effect": {"mny": -1, "spr": 1}}, "fail": {"text": "鸡蛋送到一半钱花完了。后半栋楼没收到，你在楼里多了一半的仇人。", "effect": {"mny": -1, "spr": -1}}},
     {"label": "推荐别人", "result": {"text": "你推荐了楼下天天骂物业的老邻居。TA当选后开始天天挨骂，你乐了好几年。", "effect": {"spr": 2}}}
   ]},
   {"id": "l_fifty_choice_driving", "age": [46, 58], "weight": 5, "mood": "normal", "text": "你五十岁决定考驾照，教练看你的眼神很复杂。", "choices": [
-    {"label": "稳住心态考", "check": {"stat": "spr", "dc": 9}, "success": {"text": "你一次过了所有科目。考官说你倒车入库的样子，像在停自家院子里的三轮车。", "effect": {"spr": 2}}, "fail": {"text": "你倒车入库撞倒了三根杆。教练捂着脸说：这三根是昨天刚换的。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "稳住心态考", "check": {"stat": "spr", "dc": 7}, "success": {"text": "你一次过了所有科目。考官说你倒车入库的样子，像在停自家院子里的三轮车。", "effect": {"spr": 2}}, "fail": {"text": "你倒车入库撞倒了三根杆。教练捂着脸说：这三根是昨天刚换的。", "effect": {"mny": -1, "spr": -1}}},
     {"label": "赌考官手软", "chance": 0.25, "success": {"text": "考官看了眼你的出生年份，叹了口气，在合格栏里打了个勾。", "effect": {"spr": 1}}, "fail": {"text": "考官看了眼你的出生年份，语重心长：这把年纪更该好好练。你又练了半年。", "effect": {"spr": -1}}},
     {"label": "改考电动车", "result": {"text": "你转头考了电动车驾照，从此每天骑着它去菜市场，速度全小区第一。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_fifty_choice_viral_video", "age": [46, 60], "weight": 5, "mood": "lucky", "text": "你随手拍的跳舞视频上了热门，评论区吵成了一锅粥。", "choices": [
-    {"label": "一条条回怼", "check": {"stat": "int", "dc": 8}, "success": {"text": "你回得太有文采，网友开始转发你的回复，你成了平台认证的金句达人。", "effect": {"spr": 2}, "tags": ["网红"]}, "fail": {"text": "你回怼到凌晨三点，第二天才发现吵得最凶的那个号，是你外甥的小号。", "effect": {"spr": -2}}},
+    {"label": "一条条回怼", "check": {"stat": "int", "dc": 6}, "success": {"text": "你回得太有文采，网友开始转发你的回复，你成了平台认证的金句达人。", "effect": {"spr": 2}, "tags": ["网红"]}, "fail": {"text": "你回怼到凌晨三点，第二天才发现吵得最凶的那个号，是你外甥的小号。", "effect": {"spr": -2}}},
     {"label": "开直播回应", "chance": 0.3, "success": {"text": "你直播跳了一整晚，涨粉十万。第二天，有音响厂家打电话来找你代言。", "effect": {"mny": 2}, "tags": ["网红"]}, "fail": {"text": "直播一开，进来的全是你家亲戚，每个人都在问你吃饭了没有。", "effect": {"spr": -1}}},
     {"label": "关掉评论", "result": {"text": "你关掉评论，继续每天发跳舞视频。世界清静了，点赞稳定在三个，都是你自己的号。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_fifty_choice_wine", "age": [46, 60], "weight": 4, "mood": "normal", "text": "朋友带你去品酒会，侍酒师请你盲品一杯酒。", "choices": [
-    {"label": "装懂点评", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你晃着杯子说「有一丝雨后森林的忧伤」，全场鼓掌，侍酒师偷偷记了下来。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "你闻了半天，自信地说是葡萄汁。侍酒师沉默了：这是本场最贵的一瓶。", "effect": {"spr": -1}}},
+    {"label": "装懂点评", "check": {"stat": "chr", "dc": 6}, "success": {"text": "你晃着杯子说「有一丝雨后森林的忧伤」，全场鼓掌，侍酒师偷偷记了下来。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "你闻了半天，自信地说是葡萄汁。侍酒师沉默了：这是本场最贵的一瓶。", "effect": {"spr": -1}}},
     {"label": "瞎报个年份", "chance": 0.4, "success": {"text": "你随口报了个年份，竟然一字不差。侍酒师当场要拜你为师。", "effect": {"spr": 2}, "tags": ["有名气"]}, "fail": {"text": "你报的年份比酒庄成立还早五十年。全场安静，只剩你嚼小饼干的声音。", "effect": {"spr": -1}}},
     {"label": "只吃小饼干", "result": {"text": "你一口酒没喝，吃光了三盘小饼干。散场时，服务员特意给你打包了一袋。", "effect": {"spr": 1}}}
   ]}

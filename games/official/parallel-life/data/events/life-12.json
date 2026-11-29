@@ -7,9 +7,9 @@
   {"id": "l_old_senior_college", "age": [61, 75], "weight": 6, "mood": "normal", "text": "你报了老年大学，同时选了国画、摄影和葫芦丝。期末作业，你用手机拍了张国画，配乐是葫芦丝。", "effect": {"int": 1, "spr": 1}},
   {"id": "l_old_bald_consultant", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你秃了三十年，同龄人才开始掉头发。大家纷纷来向你取经，你成了小区的形象顾问。", "effect": {"spr": 2}, "when": {"tags": ["秃头"]}},
   {"id": "l_old_chatterbox", "age": [61, 80], "weight": 5, "mood": "normal", "text": "你在小区门口跟人聊天，从早聊到晚，连路过的快递员都被你留下吃了顿饭。", "effect": {"spr": 1}, "tags": ["话痨"]},
-  {"id": "l_old_ad_star", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁在公园打太极，被星探拉去拍了支养老院广告。广告播出后，那家养老院排号排到了明年。", "effect": {"chr": 1, "mny": 1}, "when": {"min": {"chr": 10}}},
+  {"id": "l_old_ad_star", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁在公园打太极，被星探拉去拍了支养老院广告。广告播出后，那家养老院排号排到了明年。", "effect": {"chr": 1, "mny": 1}, "when": {"min": {"chr": 8}}},
   {"id": "l_old_discount_bread", "age": [61, 80], "weight": 4, "mood": "normal", "text": "你每天傍晚去超市等打折。收银员认得你，提前把临期面包留在柜台底下，还附了张便签：明天见。", "effect": {"spr": 1}, "when": {"max": {"mny": 2}}},
-  {"id": "l_old_fancy_toilet", "age": [61, 80], "weight": 4, "mood": "twist", "text": "你有钱没处花，在小区建了座豪华公厕。剪彩那天全小区的老邻居都来了，比你过生日还热闹。", "effect": {"mny": -2, "spr": 2}, "tags": ["有名气"], "when": {"min": {"mny": 9}}},
+  {"id": "l_old_fancy_toilet", "age": [61, 80], "weight": 4, "mood": "twist", "text": "你有钱没处花，在小区建了座豪华公厕。剪彩那天全小区的老邻居都来了，比你过生日还热闹。", "effect": {"mny": -2, "spr": 2}, "tags": ["有名气"], "when": {"min": {"mny": 7}}},
   {"id": "l_old_watch_exercise", "age": [61, 80], "weight": 4, "mood": "crisis", "text": "你走两步就喘，医生让你多锻炼。你每天去公园坐着看别人锻炼，说是在积累理论知识。", "effect": {"str": -1}, "when": {"max": {"str": 3}}},
-  {"id": "l_old_sports_champion", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁参加小区运动会，包揽了跳绳、拔河和踢毽子三项冠军。组委会决定明年给你单独设一个组。", "effect": {"str": 1, "spr": 1}, "when": {"min": {"str": 10}}}
+  {"id": "l_old_sports_champion", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁参加小区运动会，包揽了跳绳、拔河和踢毽子三项冠军。组委会决定明年给你单独设一个组。", "effect": {"str": 1, "spr": 1}, "when": {"min": {"str": 8}}}
 ]

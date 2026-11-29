@@ -1,8 +1,8 @@
 [
   {
     "id": "ach_line_cthulhu",
-    "name": "你听见了吗",
-    "desc": "冰箱好像在跟你说话。",
+    "name": "听见了吗",
+    "desc": "冰箱好像在说话。",
     "tier": 1,
     "hidden": true,
     "cond": {
@@ -14,7 +14,7 @@
   {
     "id": "ach_line_isekai",
     "name": "泥头车乘客",
-    "desc": "有辆车把你送去了很远的地方。",
+    "desc": "有辆车把人送去了很远的地方。",
     "tier": 1,
     "hidden": true,
     "cond": {
@@ -26,7 +26,7 @@
   {
     "id": "ach_reborn",
     "name": "重开一局",
-    "desc": "这辈子的考题，你好像做过。",
+    "desc": "这辈子的考题，好像做过。",
     "tier": 1,
     "hidden": true,
     "cond": {
@@ -219,7 +219,7 @@
   {
     "id": "ach_end_isekai",
     "name": "异界传说",
-    "desc": "另一个世界的课本里有你的名字。",
+    "desc": "另一个世界的课本里写着这个名字。",
     "tier": 2,
     "hidden": true,
     "cond": {
@@ -229,7 +229,7 @@
   {
     "id": "ach_end_cthulhu",
     "name": "不可直视",
-    "desc": "你成了别人不敢直视的存在。",
+    "desc": "成了别人不敢直视的存在。",
     "tier": 2,
     "hidden": true,
     "cond": {
@@ -264,7 +264,7 @@
   {
     "id": "ach_age_500",
     "name": "五百年后",
-    "desc": "历史课本里的人，都是你的晚辈。",
+    "desc": "历史课本里的人，全是晚辈。",
     "tier": 3,
     "hidden": true,
     "cond": {

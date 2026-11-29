@@ -1,8 +1,8 @@
 [
-  {"id": "l_adult_genius_ban", "age": [18, 26], "weight": 4, "mood": "twist", "text": "你在答题软件上连对五百题，系统判定你开了外挂，封号七天。申诉时你又答对了验证题，又封了七天。", "effect": {"spr": -1}, "when": {"min": {"int": 9}}},
+  {"id": "l_adult_genius_ban", "age": [18, 26], "weight": 4, "mood": "twist", "text": "你在答题软件上连对五百题，系统判定你开了外挂，封号七天。申诉时你又答对了验证题，又封了七天。", "effect": {"spr": -1}, "when": {"min": {"int": 7}}},
   {"id": "l_adult_iq_niche", "age": [18, 29], "weight": 4, "mood": "twist", "text": "你做了个网上的智商测试，结果写着：「您的思维方式较为小众。」你截图发朋友圈，配文：小众但精致。", "effect": {"spr": 1}, "when": {"max": {"int": 3}}},
   {"id": "l_adult_instant_noodle", "age": [18, 27], "weight": 5, "mood": "crisis", "text": "月底只剩二十块，你一包泡面分三顿吃。第三顿只剩调料包冲开水，你管它叫高汤。", "effect": {"str": -1}, "when": {"max": {"mny": 2}}},
-  {"id": "l_adult_buy_the_shop", "age": [18, 29], "weight": 4, "mood": "lucky", "text": "你嫌楼下奶茶店排队太久，干脆把店买了下来。现在你每天还是排队，只是排在最前面。", "effect": {"mny": -1, "spr": 2}, "when": {"min": {"mny": 9}}},
+  {"id": "l_adult_buy_the_shop", "age": [18, 29], "weight": 4, "mood": "lucky", "text": "你嫌楼下奶茶店排队太久，干脆把店买了下来。现在你每天还是排队，只是排在最前面。", "effect": {"mny": -1, "spr": 2}, "when": {"min": {"mny": 7}}},
   {"id": "l_adult_six_floor", "age": [18, 29], "weight": 4, "mood": "crisis", "text": "电梯停运，你爬到四楼就坐在台阶上喘。邻居路过看了你一眼，顺手帮你叫了救护车。", "effect": {"str": -1}, "when": {"max": {"str": 3}}},
   {"id": "l_adult_succulent", "age": [18, 28], "weight": 5, "mood": "normal", "text": "网上都说多肉怎么养都死不了。你养的三盆全死了，卖家建议你改养塑料花。", "effect": {"spr": -1}, "next": {"delay": 5, "id": "l_q_succulent_bloom"}},
   {"id": "l_q_succulent_bloom", "age": [0, 220], "mood": "lucky", "queued": true, "text": "阳台角落那盆早被你忘了的枯多肉，突然开了一朵小黄花。你盯着它，感觉被一盆植物原谅了。", "effect": {"spr": 2}},
@@ -14,23 +14,23 @@
   {"id": "l_adult_mountain_lost", "age": [18, 29], "weight": 5, "mood": "normal", "text": "你爬野山迷了路，走了四个小时，在山顶看见一家小卖部。矿泉水十五一瓶，你买了三瓶。", "effect": {"str": 1, "mny": -1}},
   {"id": "l_adult_ancient_painting", "age": [18, 29], "weight": 2, "chance": 0.03, "mood": "legend", "text": "你在旧货摊花五块钱买了幅画挡墙皮。鉴定师说是真迹，拍卖的钱够你把整栋楼的墙都刷一遍。", "effect": {"mny": 6, "spr": 2}, "tags": ["有名气"]},
   {"id": "l_adult_choice_scam_dm", "age": [18, 29], "weight": 5, "mood": "normal", "text": "陌生人私信你：「亲，你的账号涉嫌违规，请点击链接解冻。」", "choices": [
-    {"label": "识破套路", "check": {"stat": "int", "dc": 7}, "success": {"text": "你反手举报了对方，平台奖励你一张五元优惠券，满一百可用。", "effect": {"int": 1}}, "fail": {"text": "你点了链接，输了验证码，然后看着余额变成了一串感叹号。", "effect": {"mny": -2, "spr": -1}, "tags": ["被骗过"]}},
+    {"label": "识破套路", "check": {"stat": "int", "dc": 5}, "success": {"text": "你反手举报了对方，平台奖励你一张五元优惠券，满一百可用。", "effect": {"int": 1}}, "fail": {"text": "你点了链接，输了验证码，然后看着余额变成了一串感叹号。", "effect": {"mny": -2, "spr": -1}, "tags": ["被骗过"]}},
     {"label": "回复我也是骗子", "chance": 0.4, "success": {"text": "对方沉默了三分钟，回了句「同行别卷」，从此再没来过。", "effect": {"spr": 1}}, "fail": {"text": "对方跟你聊了一下午行业心得，最后收了你九十九块培训费。", "effect": {"mny": -1}, "tags": ["被骗过"]}},
     {"label": "直接拉黑", "result": {"text": "你拉黑了对方，顺手把手机调成老年模式。字大到骗子的链接都显示不全。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_adult_choice_karaoke", "age": [18, 29], "weight": 5, "mood": "normal", "text": "聚会去唱歌，麦克风传到你手里，包厢突然安静了。", "choices": [
-    {"label": "嗨唱全场", "check": {"stat": "spr", "dc": 7}, "success": {"text": "你一首歌把包厢唱成了演唱会，隔壁包厢的人过来敲门要合影。", "effect": {"spr": 2}, "tags": ["社牛"]}, "fail": {"text": "你开口第一句就破音，全场默契地低头看起了手机。", "effect": {"spr": -1}}},
+    {"label": "嗨唱全场", "check": {"stat": "spr", "dc": 5}, "success": {"text": "你一首歌把包厢唱成了演唱会，隔壁包厢的人过来敲门要合影。", "effect": {"spr": 2}, "tags": ["社牛"]}, "fail": {"text": "你开口第一句就破音，全场默契地低头看起了手机。", "effect": {"spr": -1}}},
     {"label": "点首冷门歌", "chance": 0.35, "success": {"text": "那首冷门歌正好是老同学的心头好，TA拉着你合唱到凌晨，说终于找到了知音。", "effect": {"spr": 2}}, "fail": {"text": "前奏放了两分钟，全场都在问这是什么歌。你也想问，因为你忘了词。", "effect": {"spr": -1}}},
     {"label": "把麦递出去", "result": {"text": "你把麦递给旁边的人，TA又递给了下一个。麦克风转了一圈回到你手里，包厢到时间了。"}}
   ]},
   {"id": "l_adult_choice_fund", "age": [22, 29], "weight": 5, "mood": "twist", "text": "同事说有支基金今年要起飞，你盯着工资卡犹豫了。", "choices": [
     {"label": "全部梭哈", "chance": 0.3, "success": {"text": "基金真涨了，你半年赚出一辆电动车。同事买得比你早，赚了一辆自行车。", "effect": {"mny": 3, "spr": 1}}, "fail": {"text": "基金跌了一半。你把软件图标藏进了一个文件夹，文件夹名叫「别看」。", "effect": {"mny": -3, "spr": -1}}},
-    {"label": "研究一下再买", "check": {"stat": "int", "dc": 9}, "success": {"text": "你研究了三天，发现推荐的同事是基金公司的客服。你转头买了指数，稳稳赚了一点。", "effect": {"mny": 1, "int": 1}}, "fail": {"text": "你研究到一半，把K线图看成了心电图，觉得它需要急救。", "effect": {"spr": -1}}},
+    {"label": "研究一下再买", "check": {"stat": "int", "dc": 7}, "success": {"text": "你研究了三天，发现推荐的同事是基金公司的客服。你转头买了指数，稳稳赚了一点。", "effect": {"mny": 1, "int": 1}}, "fail": {"text": "你研究到一半，把K线图看成了心电图，觉得它需要急救。", "effect": {"spr": -1}}},
     {"label": "存定期", "result": {"text": "你存了定期。利息到账那天，你买了两根冰棍庆祝，花得一分不剩。", "effect": {"spr": 1}}}
   ]},
   {"id": "l_adult_choice_holiday", "age": [22, 29], "weight": 5, "mood": "normal", "text": "年假终于批下来了，整整七天。", "choices": [
-    {"label": "七天打卡七城", "check": {"stat": "str", "dc": 8}, "success": {"text": "你七天跑了七座城市，朋友圈九宫格发了六组。回来上班，同事以为你被外派了。", "effect": {"spr": 2}, "tags": ["特种兵"]}, "fail": {"text": "第三天你在高铁上睡过了站，醒来发现车又开回了出发的城市。", "effect": {"str": -1, "spr": -1}}},
-    {"label": "订豪华海岛游", "check": {"stat": "mny", "dc": 10}, "success": {"text": "你在海岛酒店躺了七天，服务员每天把你的拖鞋摆成心形。", "effect": {"spr": 3, "mny": -2}}, "fail": {"text": "你订的海景房，海景在走廊尽头的窗户，要踮脚才看得到。", "effect": {"mny": -2, "spr": -1}}},
+    {"label": "七天打卡七城", "check": {"stat": "str", "dc": 6}, "success": {"text": "你七天跑了七座城市，朋友圈九宫格发了六组。回来上班，同事以为你被外派了。", "effect": {"spr": 2}, "tags": ["特种兵"]}, "fail": {"text": "第三天你在高铁上睡过了站，醒来发现车又开回了出发的城市。", "effect": {"str": -1, "spr": -1}}},
+    {"label": "订豪华海岛游", "check": {"stat": "mny", "dc": 8}, "success": {"text": "你在海岛酒店躺了七天，服务员每天把你的拖鞋摆成心形。", "effect": {"spr": 3, "mny": -2}}, "fail": {"text": "你订的海景房，海景在走廊尽头的窗户，要踮脚才看得到。", "effect": {"mny": -2, "spr": -1}}},
     {"label": "在家睡七天", "result": {"text": "你睡了整整七天。回去上班，同事都夸你气色好，问你是不是去了趟海岛。", "effect": {"str": 1, "spr": 1}}}
   ]}
 ]

@@ -2,12 +2,12 @@
   {"id": "t_sport_school_dawn", "age": [10, 16], "weight": 7, "mood": "normal", "text": "体校早训五点开始，天还没亮，教练的哨子比公鸡先醒。一个月后，公鸡改到五点零一分打鸣。", "effect": {"str": 1}, "when": {"track": "sport", "rank": [1, 1]}},
   {"id": "t_sport_school_canteen", "age": [10, 17], "weight": 7, "mood": "twist", "text": "体校食堂米饭随便打，你一顿吃了五碗。第二天，打饭阿姨默默把勺子换成了小一号的。", "effect": {"str": 1}, "when": {"track": "sport", "rank": [1, 1]}},
   {"id": "t_sport_choice_school_sneak", "age": [11, 16], "weight": 6, "mood": "twist", "text": "体校熄灯后，室友提议翻墙出去吃烧烤。墙那边就是教练家。", "when": {"track": "sport", "rank": [1, 1]}, "choices": [
-    {"label": "翻墙", "check": {"stat": "str", "dc": 7}, "success": {"text": "你一个翻身越过高墙，落地稳得像体操比赛。教练在窗口看完了整套动作，给你打了九点五分。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你卡在墙头，教练端着夜宵出来，和你在月光下对视了一分钟。第二天你多跑了五十圈。", "effect": {"str": 1, "spr": -2}}},
+    {"label": "翻墙", "check": {"stat": "str", "dc": 5}, "success": {"text": "你一个翻身越过高墙，落地稳得像体操比赛。教练在窗口看完了整套动作，给你打了九点五分。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "你卡在墙头，教练端着夜宵出来，和你在月光下对视了一分钟。第二天你多跑了五十圈。", "effect": {"str": 1, "spr": -2}}},
     {"label": "让室友带一份", "chance": 0.5, "success": {"text": "室友带回十串烤肠，还多塞了一包辣条。你在被窝里吃出了满汉全席的感觉。", "effect": {"spr": 2}}, "fail": {"text": "室友被教练抓个正着，交代时顺口供出了你的口味：多放辣，不要香菜。", "effect": {"spr": -1}}},
     {"label": "蒙头睡觉", "result": {"text": "你蒙头睡觉，在梦里吃了一整晚烧烤。第二天早训，全队只有你精神饱满。", "effect": {"str": 1}}}
   ]},
   {"id": "t_sport_choice_provincial", "age": [12, 17], "weight": 10, "mood": "normal", "text": "省队教练来体校挑人，标准只有一个：谁能在操场上跑到最后。", "when": {"track": "sport", "rank": [1, 1]}, "choices": [
-    {"label": "跑到最后一个", "check": {"stat": "str", "dc": 8}, "success": {"text": "你跑了四十圈，教练喊停都没听见。等你停下，操场上只剩你和教练的保温杯。你进了省队。", "effect": {"str": 1}, "set": {"rankUp": 1}}, "fail": {"text": "你跑到第二十圈，被一只追着你的大鹅超了过去。教练想了想，选走了那只鹅。", "effect": {"spr": -1}}},
+    {"label": "跑到最后一个", "check": {"stat": "str", "dc": 6}, "success": {"text": "你跑了四十圈，教练喊停都没听见。等你停下，操场上只剩你和教练的保温杯。你进了省队。", "effect": {"str": 1}, "set": {"rankUp": 1}}, "fail": {"text": "你跑到第二十圈，被一只追着你的大鹅超了过去。教练想了想，选走了那只鹅。", "effect": {"spr": -1}}},
     {"label": "假装扭伤博同情", "chance": 0.25, "success": {"text": "你倒地的演技太逼真，教练觉得你特别能吃苦，顺手把你带进了省队。", "set": {"rankUp": 1}}, "fail": {"text": "教练一眼看穿了你，真诚地建议你去隔壁艺校试试。", "effect": {"spr": -1}}},
     {"label": "在场边加油", "result": {"text": "你在场边喊破了嗓子。教练没选你，但给你发了一张「最佳拉拉队」奖状。", "effect": {"spr": 1}}}
   ]},
@@ -15,12 +15,12 @@
   {"id": "t_sport_daily_whistle", "age": [10, 30], "weight": 3, "mood": "normal", "repeat": true, "text": "哨声一响，你条件反射地冲出去跑了三圈。跑完才发现，吹哨的是小区门口的保安。", "effect": {"str": 1}, "when": {"track": "sport", "rank": [1, 3]}},
   {"id": "t_sport_daily_weigh", "age": [12, 34], "weight": 3, "mood": "twist", "repeat": true, "text": "赛前称重超了零点二公斤。你吐掉口香糖、剪了指甲，最后剃成寸头，刚好达标。", "when": {"track": "sport", "rank": [1, 4]}},
   {"id": "t_sport_choice_national", "age": [16, 23], "weight": 10, "mood": "lucky", "major": true, "scene": "stadium, running track, starting line, stopwatch, floodlights, early morning, empty stands, tense atmosphere", "text": "国家队选拔只剩最后一轮。赢了进国家队，输了回省队接着吃食堂。", "when": {"track": "sport", "rank": [2, 2]}, "choices": [
-    {"label": "拼尽全力冲", "check": {"stat": "str", "dc": 10}, "success": {"text": "你冲线时把自己的影子都甩在了身后。第二天，国家队的报到通知和一箱牛奶一起送到了你家。", "effect": {"str": 1, "spr": 1}, "set": {"rankUp": 1}}, "fail": {"text": "你冲得太猛，过了终点又冲出了体育场。等你跑回来，名单已经贴出来了。", "effect": {"spr": -1}}},
-    {"label": "研究对手弱点", "check": {"stat": "int", "dc": 9}, "success": {"text": "你发现对手起跑前要系三次鞋带。你只系了一次，抢先半步进了国家队。", "set": {"rankUp": 1}}, "fail": {"text": "你研究了对手一整晚，第二天在起跑线上睡着了。发令枪都没能把你叫醒。", "effect": {"spr": -1}}},
+    {"label": "拼尽全力冲", "check": {"stat": "str", "dc": 8}, "success": {"text": "你冲线时把自己的影子都甩在了身后。第二天，国家队的报到通知和一箱牛奶一起送到了你家。", "effect": {"str": 1, "spr": 1}, "set": {"rankUp": 1}}, "fail": {"text": "你冲得太猛，过了终点又冲出了体育场。等你跑回来，名单已经贴出来了。", "effect": {"spr": -1}}},
+    {"label": "研究对手弱点", "check": {"stat": "int", "dc": 7}, "success": {"text": "你发现对手起跑前要系三次鞋带。你只系了一次，抢先半步进了国家队。", "set": {"rankUp": 1}}, "fail": {"text": "你研究了对手一整晚，第二天在起跑线上睡着了。发令枪都没能把你叫醒。", "effect": {"spr": -1}}},
     {"label": "请教练指点", "result": {"text": "教练只说了一句「放松」。你放松到了第三名，回省队继续当队里的饭量担当。", "effect": {"spr": 1}}}
   ]},
   {"id": "t_sport_choice_injury_play", "age": [16, 32], "weight": 5, "mood": "crisis", "text": "决赛前一天，你的脚踝肿成了馒头。队医说上场有风险，让你自己拿主意。", "when": {"track": "sport", "rank": [2, 4]}, "choices": [
-    {"label": "带伤上场", "check": {"stat": "str", "dc": 11}, "success": {"text": "你一瘸一拐地赢了比赛。赛后你单脚站着接受了二十分钟采访，记者以为这是庆祝动作。", "effect": {"str": -1, "spr": 2}}, "fail": {"text": "你上场第一步就倒了，脚踝从馒头肿成了包子。你在病床上躺了半年，降回了下一级队伍。", "effect": {"str": -2, "spr": -1}, "set": {"rankUp": -1}}},
+    {"label": "带伤上场", "check": {"stat": "str", "dc": 9}, "success": {"text": "你一瘸一拐地赢了比赛。赛后你单脚站着接受了二十分钟采访，记者以为这是庆祝动作。", "effect": {"str": -1, "spr": 2}}, "fail": {"text": "你上场第一步就倒了，脚踝从馒头肿成了包子。你在病床上躺了半年，降回了下一级队伍。", "effect": {"str": -2, "spr": -1}, "set": {"rankUp": -1}}},
     {"label": "照网上偏方治", "chance": 0.3, "success": {"text": "网上的偏方居然管用，一晚上就消了肿。队医拿着小本子追着你要链接。", "effect": {"str": 1}}, "fail": {"text": "偏方让脚踝消了肿，却长出一片疹子。你在替补席上挠完了整场比赛。", "effect": {"spr": -1}}},
     {"label": "听队医的", "result": {"text": "你在看台上看完了比赛。替补拿了冠军，在采访里特别感谢了你的脚踝。", "effect": {"spr": -1}}}
   ]},
@@ -29,7 +29,7 @@
   {"id": "t_sport_nat_camp", "age": [16, 30], "weight": 6, "mood": "twist", "text": "国家队封闭集训三个月。你拿回手机那天才发现，家族群已经用你的照片做了一整套表情包。", "effect": {"spr": 1}, "when": {"track": "sport", "rank": [3, 3]}},
   {"id": "t_sport_nat_abroad", "age": [16, 30], "weight": 6, "mood": "normal", "text": "你去国外外训了半年，成绩突飞猛进。外语只学会一句，是对食堂师傅说的：「再来一份。」", "effect": {"str": 1}, "when": {"track": "sport", "rank": [3, 3]}},
   {"id": "t_sport_choice_world_final", "age": [18, 28], "weight": 10, "mood": "lucky", "major": true, "scene": "world championship final, packed stadium, finish line, scoreboard, camera flashes, confetti, cheering crowd, dramatic lighting", "text": "世界大赛决赛，全场八万人起立。你站上起跑线，才发现两根鞋带颜色不一样。", "when": {"track": "sport", "rank": [3, 3]}, "choices": [
-    {"label": "燃烧小宇宙", "check": {"stat": "str", "dc": 12}, "success": {"text": "最后十米你喊出了动画里的必杀技，全场八万人跟着喊。你冲线夺冠，解说激动得飙出一段海豚音。", "effect": {"str": 2, "spr": 2}, "tags": ["有名气"], "set": {"rankUp": 1}}, "fail": {"text": "你领先到最后一米，突然想起家里煤气没关，一回头就被超了。拿了银牌，煤气其实关了。", "effect": {"spr": -1, "mny": 1}}},
+    {"label": "燃烧小宇宙", "check": {"stat": "str", "dc": 10}, "success": {"text": "最后十米你喊出了动画里的必杀技，全场八万人跟着喊。你冲线夺冠，解说激动得飙出一段海豚音。", "effect": {"str": 2, "spr": 2}, "tags": ["有名气"], "set": {"rankUp": 1}}, "fail": {"text": "你领先到最后一米，突然想起家里煤气没关，一回头就被超了。拿了银牌，煤气其实关了。", "effect": {"spr": -1, "mny": 1}}},
     {"label": "听家乡的加油声", "chance": 0.35, "success": {"text": "看台上传来一声家乡话：「冲啊！锅里还炖着肉！」你热泪盈眶，一路冲成了世界冠军。", "effect": {"spr": 2}, "tags": ["有名气"], "set": {"rankUp": 1}}, "fail": {"text": "家乡来的横幅挂反了，你笑到岔气，最后拿了第四名。领奖台上三个人都回头看你在笑什么。", "effect": {"str": -1}}},
     {"label": "稳住拿块奖牌", "result": {"text": "你稳稳跑完，拿了铜牌。站上领奖台时你笑得最开心，因为冠军和亚军都在哭。", "effect": {"spr": 1, "mny": 1}}}
   ]},
@@ -39,11 +39,11 @@
   {"id": "t_sport_champ_hometown", "age": [18, 34], "weight": 6, "mood": "lucky", "text": "夺冠的消息传回老家，小学门口的小卖部挂出牌子：「冠军当年在此赊过账。」生意翻了三倍。", "effect": {"mny": 1, "spr": 1}, "when": {"track": "sport", "rank": [4, 5]}},
   {"id": "t_sport_choice_endorsement", "age": [18, 34], "weight": 6, "mood": "lucky", "text": "一家保健品公司找你代言，台词只有一句：「喝了它，我才拿的冠军。」", "when": {"track": "sport", "rank": [4, 5]}, "choices": [
     {"label": "照念台词", "result": {"text": "你照念了台词，广告费到账。从此每次比赛，对手都怀疑你偷偷喝了什么。", "effect": {"mny": 2}}},
-    {"label": "要求改台词", "check": {"stat": "chr", "dc": 9}, "success": {"text": "你把台词改成「我拿冠军，靠的是每天睡够八小时」。广告爆火，全国熬夜党集体破防。", "effect": {"mny": 2, "chr": 1}}, "fail": {"text": "你改的台词太长，广告商剪到最后只剩一句：「我……喝了它。」", "effect": {"mny": 1, "spr": -1}}},
+    {"label": "要求改台词", "check": {"stat": "chr", "dc": 7}, "success": {"text": "你把台词改成「我拿冠军，靠的是每天睡够八小时」。广告爆火，全国熬夜党集体破防。", "effect": {"mny": 2, "chr": 1}}, "fail": {"text": "你改的台词太长，广告商剪到最后只剩一句：「我……喝了它。」", "effect": {"mny": 1, "spr": -1}}},
     {"label": "代言老家萝卜", "chance": 0.5, "success": {"text": "你代言老家的腌萝卜，一夜卖空三个县的库存。乡亲们给你立了块碑，碑上刻的是萝卜。", "effect": {"mny": 1, "spr": 2}}, "fail": {"text": "腌萝卜卖得一般，你家地下室从此堆满了二十年也吃不完的库存。", "effect": {"mny": -1}}}
   ]},
   {"id": "t_sport_choice_legend", "age": [22, 32], "weight": 10, "mood": "lucky", "text": "你要卫冕世界冠军了。全世界的记者都在问同一个问题：你还能不能赢？", "when": {"track": "sport", "rank": [4, 4]}, "choices": [
-    {"label": "再赢一次", "check": {"stat": "str", "dc": 14}, "success": {"text": "你再次夺冠，还打破了自己保持的纪录。对手赛后握着你的手，诚恳地说：「求你退役吧。」", "effect": {"str": 2, "spr": 2}, "set": {"rankUp": 1}}, "fail": {"text": "你输给了一个十七岁的新人。TA赛后说你是TA的偶像，你一边鼓掌，一边想把银牌咬碎。", "effect": {"spr": -2}}},
+    {"label": "再赢一次", "check": {"stat": "str", "dc": 12}, "success": {"text": "你再次夺冠，还打破了自己保持的纪录。对手赛后握着你的手，诚恳地说：「求你退役吧。」", "effect": {"str": 2, "spr": 2}, "set": {"rankUp": 1}}, "fail": {"text": "你输给了一个十七岁的新人。TA赛后说你是TA的偶像，你一边鼓掌，一边想把银牌咬碎。", "effect": {"spr": -2}}},
     {"label": "改报新项目", "chance": 0.2, "success": {"text": "你临时改报一个从没练过的项目，居然又拿了冠军。百科从此多了一个词条：跨项传奇。", "effect": {"spr": 2}, "tags": ["有名气"], "set": {"rankUp": 1}}, "fail": {"text": "你改报的是花样游泳，可你不会游泳。救生员凭这次出手拿了本届最佳救援奖。", "effect": {"spr": -1}}},
     {"label": "只享受比赛", "result": {"text": "你决定只享受比赛，拿了第五名。第二天的热搜是：「冠军输了比赛，赢了夜宵摊。」", "effect": {"spr": 2}}}
   ]},

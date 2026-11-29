@@ -16,7 +16,7 @@
     "choices": [
       {
         "label": "翻开细读",
-        "check": { "stat": "int", "dc": 9 },
+        "check": { "stat": "int", "dc": 7 },
         "success": { "text": "你读懂了第一页：「你好，我们等你很久了。」从那天起，你再也听不见寂静。", "effect": { "int": 2, "spr": -1 }, "set": { "line": "cthulhu" }, "tags": ["被注视者"] },
         "fail": { "text": "你一个字也没看懂。合上书时，你听见它轻轻叹了口气，像是很失望。", "effect": { "spr": -1 } }
       },
@@ -58,13 +58,13 @@
       },
       {
         "label": "捂住耳朵",
-        "check": { "stat": "spr", "dc": 9 },
+        "check": { "stat": "spr", "dc": 7 },
         "success": { "text": "你戴上降噪耳机听了一整夜相声，低语气得在墙里来回踱步。", "effect": { "spr": 1 } },
         "fail": { "text": "耳机里传出那个声音：「降噪对我无效哦。」你看见了不该看的东西。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
       },
       {
         "label": "录下来分析",
-        "check": { "stat": "int", "dc": 10 },
+        "check": { "stat": "int", "dc": 8 },
         "success": { "text": "你把录音倒放，原来是一段广告：「旧日支配者诚聘，五险一金」。你松了口气。", "effect": { "int": 1, "spr": 1 } },
         "fail": { "text": "转文字软件只识别出一句：「我也在录你。」", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
       }
@@ -93,7 +93,7 @@
       },
       {
         "label": "逼自己醒来",
-        "check": { "stat": "spr", "dc": 11 },
+        "check": { "stat": "spr", "dc": 9 },
         "success": { "text": "你狠狠掐了自己一把，在闹钟响前醒来，枕头上全是海水的咸味。", "effect": { "spr": -1 } },
         "fail": { "text": "你醒不过来。三天后睁眼时，你已经会说一种没人听得懂的语言了。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
       },
@@ -129,13 +129,13 @@
       },
       {
         "label": "打开所有灯",
-        "check": { "stat": "spr", "dc": 12 },
+        "check": { "stat": "spr", "dc": 10 },
         "success": { "text": "灯光下影子无处可躲，嘟囔着「下次吧」缩回了你脚底。", "effect": { "spr": 1 } },
         "fail": { "text": "灯泡一个接一个熄灭，黑暗里你听见自己的声音说：「好啊。」", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
       },
       {
         "label": "跟它讲道理",
-        "check": { "stat": "int", "dc": 12 },
+        "check": { "stat": "int", "dc": 10 },
         "success": { "text": "你给影子讲了三小时相对论，它没听懂，自卑地缩了回去。", "effect": { "int": 1 } },
         "fail": { "text": "影子听完说「你说得对」，然后给你讲了三小时你听不懂的东西。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
       }
@@ -160,7 +160,7 @@
       },
       {
         "label": "最后的理智",
-        "check": { "stat": "spr", "dc": 14 },
+        "check": { "stat": "spr", "dc": 12 },
         "success": { "text": "你挺住了，转身回家煮了碗面。它在海里静静等着，它有的是时间。", "effect": { "spr": 2 }, "next": { "delay": 10, "id": "h_cthulhu_return" } },
         "fail": { "text": "等你回过神来，海水已经没过膝盖。你不记得自己是什么时候走过来的。", "ending": "cthulhu" }
       },

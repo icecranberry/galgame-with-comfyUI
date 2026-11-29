@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { toPng } from 'html-to-image'
 import { ACHIEVEMENTS, LIFE_STATS, LINES, OPENING_MAX, OPENING_POINTS, RANKS, STATS, TALENT_PICK_COUNT, TIERS,
-  lifeSummary, pendingChoice, standardTalents, stepYear, toCheckpoint, trackLabel } from './engine.js'
+  lifeSummary, named, pendingChoice, standardTalents, stepYear, talentBrief, talentEffects, toCheckpoint, trackLabel } from './engine.js'
 import { createShrineAudio } from './shrineAudio.js'
 import { useFilmReel } from './useFilmReel.js'
 import ShrineStage from './ShrineStage.vue'
@@ -38,8 +38,10 @@ const openingTotal = computed(() => OPENING_POINTS + (run.value?.bonus || 0))
 const pointsLeft = computed(() => openingTotal.value - Object.values(allocation.value).reduce((total, points) => total + points, 0))
 // speed: 0 paused, 1 one year a beat, 3 brisk reading. Every year now carries an event, so a beat is long enough to read.
 const speed = ref(1), hold = ref(false)
+// The outcome of the player's last choice stays on screen until read; trophies queue for a banner one at a time.
+const verdict = ref(null), trophies = ref([]), trophy = ref(null)
 const volume = ref(0.8), chronicle = ref(null), galleryDialog = ref(null), galleryButton = ref(null)
-let playback, poll, living = true, noticeTimer, holdTimer, draftId = ''
+let playback, poll, living = true, noticeTimer, holdTimer, verdictTimer, trophyTimer, draftId = ''
 const subscriptions = []
 // Lives settled under rules v3 stored a route key instead of an ending name.
 const LEGACY_ROUTES = {
@@ -87,6 +89,14 @@ watch(spotlight, async (key) => {
 })
 const invited = computed(() => guests.value.find((p) => p.name === guest.value))
 const inheritedSlip = computed(() => run.value?.offered?.find(t => t.inherited))
+// Slip readings speak about the invited character instead of a generic you.
+const offered = computed(() => (run.value?.offered || []).map(t => ({ ...t, brief: named(talentBrief(t), run.value.characterName) })))
+const pickedTalents = computed(() => selected.value.map(key => offered.value.find(t => t.id === key)).filter(Boolean))
+const talentBoost = computed(() => {
+  const boost = {}
+  for (const t of pickedTalents.value) for (const [key, n] of Object.entries(t.statDelta || {})) if (n) boost[key] = (boost[key] || 0) + n
+  return boost
+})
 // Everything written since the clock last moved to a new year starts at this log index.
 const yearStart = computed(() => {
   const logs = life.value?.logs || []
@@ -145,6 +155,9 @@ function odds(option) {
   if (option.kind === 'chance') return '碰运气 ' + pct(option.probability)
   return '稳妥'
 }
+// How much of the rate the talents bought: check bonuses are attribute points at 7% each, luck adds a flat 10%.
+const boostText = option => !option.bonus ? '' : '天赋 +' + (option.kind === 'chance' ? 10 : option.bonus * 7) + '%'
+const signed = n => (n > 0 ? '+' : '') + n
 function adopt(s) {
   run.value = s
   life.value = s.life ? structuredClone(s.life) : null
@@ -201,6 +214,8 @@ function enterRun(s) {
   }
   speed.value = 1
   hold.value = false
+  verdict.value = null
+  clearTimeout(verdictTimer)
   closeFilm()
   collectionOpen.value = false
   switchScreen(s.ended ? 'end' : s.life ? 'watch' : 'draw')
@@ -261,32 +276,68 @@ function arrive() {
   if (year.some(entry => entry.mood === 'legend' || entry.notes?.length)) pauseFor(speed.value === 3 ? 900 : 1500)
 }
 function nextYear() {
-  if (screen.value !== 'watch' || busy.value || !life.value || life.value.pending || life.value.result) return
+  if (screen.value !== 'watch' || busy.value || verdict.value || !life.value || life.value.pending || life.value.result) return
+  const from = life.value.logs.length
   stepYear(life.value, run.value.talents)
+  announce(from)
   arrive()
 }
 function skipAhead() {
-  if (busy.value || !life.value || life.value.pending || life.value.result) return
+  if (busy.value || verdict.value || !life.value || life.value.pending || life.value.result) return
+  const from = life.value.logs.length
   toCheckpoint(life.value, run.value.talents)
+  announce(from)
   arrive()
 }
-// The clock only yields to a decision, an explicit pause, a held beat, or a dialog the player opened.
-watch([screen, speed, () => life.value?.pending, () => life.value?.result, busy, hold, collectionOpen, spotlight], () => {
+// Only achievements this profile has never owned earn a banner; repeats still show as a mark in the year.
+function announce(from) {
+  const known = new Set(run.value?.known || [])
+  const fresh = (life.value?.logs || []).slice(from).flatMap(entry => entry.achievements || [])
+    .filter(id => !known.has(id) && !trophies.value.includes(id) && trophy.value?.id !== id)
+  if (!fresh.length) return
+  trophies.value = [...trophies.value, ...fresh]
+  if (!trophy.value) nextTrophy()
+}
+function nextTrophy() {
+  clearTimeout(trophyTimer)
+  const [id, ...rest] = trophies.value
+  trophies.value = rest
+  trophy.value = id ? achievementById.get(id) || null : null
+  if (!trophy.value) return
+  audio.play('gold_chime')
+  trophyTimer = setTimeout(nextTrophy, 2800)
+}
+// The clock only yields to a decision, a result being read, an explicit pause, a held beat, or a dialog.
+watch([screen, speed, () => life.value?.pending, () => life.value?.result, busy, hold, verdict, collectionOpen, spotlight], () => {
   clearInterval(playback)
   if (screen.value === 'watch' && speed.value && life.value && !life.value.pending && !life.value.result &&
-    !busy.value && !hold.value && !collectionOpen.value && !spotlight.value) {
+    !busy.value && !hold.value && !verdict.value && !collectionOpen.value && !spotlight.value) {
     playback = setInterval(nextYear, speed.value === 3 ? 420 : 1150)
   }
 })
 async function choose(option) {
   const key = pending.value?.key
   if (!key) return
+  const from = life.value.logs.length
   await work('正在落笔', async () => {
     adopt(await post('/choose', { sessionId: run.value.sessionId, key, choiceId: option.id }))
     const picked = life.value.choices[key]
     audio.play(!picked?.risky ? 'stamp' : picked.success ? 'gold' : 'crisis_hit')
-    pauseFor(speed.value === 3 ? 1400 : 2200)
+    showVerdict(picked)
+    announce(from)
   })
+}
+// The result card waits for the player; while the clock runs it also turns the page by itself after a long read.
+function showVerdict(picked) {
+  if (!picked) return
+  verdict.value = { ...picked, ms: speed.value === 3 ? 4500 : 7000 }
+  clearTimeout(verdictTimer)
+  if (speed.value) verdictTimer = setTimeout(continueLife, verdict.value.ms)
+}
+function continueLife() {
+  clearTimeout(verdictTimer)
+  if (!verdict.value) return
+  verdict.value = null
   if (life.value?.result && !run.value.ended) finish()
 }
 function finish() {
@@ -464,6 +515,8 @@ onBeforeUnmount(() => {
   clearInterval(poll)
   clearTimeout(noticeTimer)
   clearTimeout(holdTimer)
+  clearTimeout(verdictTimer)
+  clearTimeout(trophyTimer)
   subscriptions.forEach(unsubscribe => unsubscribe?.())
   audio.dispose()
   window.removeEventListener('keydown', escape)
@@ -606,7 +659,7 @@ onBeforeUnmount(() => {
               <h2>{{ !dealt ? '摇签' : '十连抽，选三张' }}</h2>
             </header>
           </Transition>
-          <ShrineStage :phase="screen" :dealt="dealt" :offered="run.offered" :selected="selected"
+          <ShrineStage :phase="screen" :dealt="dealt" :offered="offered" :selected="selected"
             :allocation="allocation" :locked="!!busy || collectionOpen" :audio="audio"
             @shake="shake" @landed="landed = true" @pick="chooseTalent" @weight="key => changeWeight(key, 1)" />
           <Transition name="page">
@@ -646,7 +699,8 @@ onBeforeUnmount(() => {
             <div class="weight-list">
               <div v-for="(label, key) in STATS" :key="key" :class="'attribute-' + key">
                 <span class="stat-crest"><ArchiveIcon :name="key === 'chr' ? 'flower' : key" /></span>
-                <b>{{ label }}</b>
+                <b>{{ label }}<small v-if="talentBoost[key]" class="talent-boost" :class="{ loss: talentBoost[key] < 0 }"
+                  :title="'天赋带来的出生加成'">{{ signed(talentBoost[key]) }}</small></b>
                 <div class="stepper">
                   <button :aria-label="'减少' + label" :disabled="!allocation[key] || !!busy" @click="changeWeight(key, -1)">−</button>
                   <output :aria-label="label">{{ allocation[key] }}</output>
@@ -655,6 +709,12 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+            <ul class="picked-talents" aria-label="本局天赋">
+              <li v-for="t in pickedTalents" :key="t.id" :class="t.rarity">
+                <strong>{{ t.name }}</strong>
+                <small v-for="line in talentEffects(t)" :key="line">{{ line }}</small>
+              </li>
+            </ul>
             <div class="row">
               <button class="secondary" :disabled="!!busy" @click="randomWeights">随缘分配</button>
               <button class="primary" :disabled="!!busy || pointsLeft !== 0" @click="start">{{ busy || '开始人生' }}</button>
@@ -701,27 +761,50 @@ onBeforeUnmount(() => {
             <h2><b>{{ Math.max(0, life.age) }}</b> 岁</h2>
             <span>{{ trackLabel(life) }}</span>
           </div>
-          <div :key="life.logs.length + (pending ? ':' + pending.key : '')" class="year-now">
-            <p v-for="(entry, n) in currentYear" :key="n" class="current-event" :class="[entry.kind, entry.mood]">
-              <span v-if="entry.kind === 'outcome' && entry.risky" class="verdict-stamp" :class="{ fail: !entry.success }">
-                {{ entry.success ? '成功' : '翻车' }}<small>{{ pct(entry.probability) }}</small>
-              </span>
-              <span v-else-if="entry.kind === 'talent'" class="verdict-stamp talent">天赋</span>
-              {{ entry.text }}
-              <YearMarks :row="entry" />
-            </p>
-          </div>
+          <LifeVitals :life="life" :talents="run.talents" />
+          <Transition name="page" mode="out-in">
+            <section v-if="verdict" :key="'verdict-' + verdict.age + verdict.eventId" class="verdict-card"
+              :class="!verdict.risky ? 'safe' : verdict.success ? 'win' : 'fail'" role="status" aria-live="polite">
+              <header>
+                <span class="verdict-seal">{{ !verdict.risky ? '已定' : verdict.success ? '成功' : '翻车' }}</span>
+                <small v-if="verdict.risky">{{ verdict.stat ? LIFE_STATS[verdict.stat] + '检定' : '碰运气' }} {{ pct(verdict.probability) }}</small>
+              </header>
+              <p class="verdict-pick">{{ run.characterName }}选了「{{ verdict.label }}」</p>
+              <p class="verdict-text">{{ verdict.text }}</p>
+              <div class="verdict-gains">
+                <span v-for="note in verdict.notes || []" :key="'!' + note" class="note">{{ note }}</span>
+                <span v-for="[key, n] in Object.entries(verdict.deltas || {}).filter(([, n]) => n)" :key="key"
+                  :class="n > 0 ? 'gain' : 'loss'">{{ LIFE_STATS[key] }} {{ signed(n) }}</span>
+                <span v-for="tag in verdict.gained || []" :key="'+' + tag" class="tag">获得 · {{ tag }}</span>
+                <span v-for="tag in verdict.lost || []" :key="'-' + tag" class="tag">告别 · {{ tag }}</span>
+              </div>
+              <footer><button class="primary" :disabled="!!busy" @click="continueLife">{{ life.result ? '看结局' : '继续人生' }}</button></footer>
+              <i v-if="speed" class="verdict-timer" :style="{ animationDuration: verdict.ms + 'ms' }" aria-hidden="true"></i>
+            </section>
+            <div v-else :key="life.logs.length + (pending ? ':' + pending.key : '')" class="year-now">
+              <p v-for="(entry, n) in currentYear" :key="n" class="current-event" :class="[entry.kind, entry.mood]">
+                <small v-if="entry.kind === 'outcome'" class="pick-line" :class="{ auto: entry.auto }">
+                  {{ entry.auto ? run.characterName + '自己选了' : '选了' }}「{{ entry.label }}」</small>
+                <span v-if="entry.kind === 'outcome' && entry.risky" class="verdict-stamp" :class="{ fail: !entry.success }">
+                  {{ entry.success ? '成功' : '翻车' }}<small>{{ pct(entry.probability) }}</small>
+                </span>
+                <span v-else-if="entry.kind === 'talent'" class="verdict-stamp talent">天赋</span>
+                {{ entry.text }}
+                <YearMarks :row="entry" />
+              </p>
+            </div>
+          </Transition>
           <Transition name="page">
-            <div v-if="pending" class="crossroad dilemma" :class="{ major: pending.major }" :key="pending.key">
+            <div v-if="pending && !verdict" class="crossroad dilemma" :class="{ major: pending.major }" :key="pending.key">
               <h3>{{ pending.text }}</h3>
               <button v-for="option in pending.options" :key="option.id" :class="['option', option.kind]"
                 :disabled="!!busy" @click="choose(option)">
                 <span class="branch-action">{{ option.label }}</span>
-                <small class="odds">{{ odds(option) }}</small>
+                <small class="odds">{{ odds(option) }}<template v-if="option.bonus"><br />{{ boostText(option) }}</template></small>
               </button>
             </div>
           </Transition>
-          <div class="controls" :class="{ 'at-crossroad': pending }">
+          <div v-if="!verdict" class="controls" :class="{ 'at-crossroad': pending }">
             <template v-if="!pending && !life.result">
               <button class="secondary" :aria-pressed="!speed" @click="speed = speed ? 0 : 1">{{ speed ? '暂停' : '继续' }}</button>
               <button class="secondary" :aria-pressed="speed === 3" @click="speed = speed === 3 ? 1 : 3">倍速</button>
@@ -729,13 +812,11 @@ onBeforeUnmount(() => {
             </template>
             <button v-else-if="life.result && !run.ended" class="secondary" :disabled="!!busy" @click="finish">{{ busy || '收卷' }}</button>
           </div>
-          <details class="vitals-fold"><summary>属性与身份</summary>
-            <LifeVitals :life="life" />
-          </details>
+
           <ol class="timeline" aria-label="往年纪事">
             <li v-for="row in history" :key="row.key" :class="[{ high: row.mood === 'legend' || row.notes?.length }, row.mood, row.kind]">
               <b>{{ row.count > 1 ? row.age + '–' + row.to : Math.max(0, row.age) }}</b>
-              <div><p>{{ row.count > 1 ? '平淡 ' + row.count + ' 年 · ' : '' }}{{ row.kind === 'outcome' ? '→ ' : '' }}{{ row.text }}</p><YearMarks :row="row" /></div>
+              <div><p>{{ row.count > 1 ? '平淡 ' + row.count + ' 年 · ' : '' }}{{ row.kind === 'outcome' ? '→「' + row.label + '」' + (row.risky ? (row.success ? '成功：' : '翻车：') : '') : '' }}{{ row.text }}</p><YearMarks :row="row" /></div>
             </li>
           </ol>
         </section>
@@ -810,7 +891,7 @@ onBeforeUnmount(() => {
               </li>
             </ol>
             <ol v-else key="lives" class="book-list codex-list">
-              <li v-if="!collection.length" class="codex-count"><span>第一卷还在等你落签。</span></li>
+              <li v-if="!collection.length" class="codex-count"><span>第一卷还没落签。</span></li>
               <li v-for="entry in collection" :key="entry.sessionId">
                 <b class="file-rank">{{ entry.rank }}</b>
                 <div>
@@ -832,6 +913,12 @@ onBeforeUnmount(() => {
         </section>
       </div></Transition
     >
+    <Transition name="trophy" mode="out-in">
+      <div v-if="trophy" :key="trophy.id" class="trophy-banner" :class="'tier-' + trophy.tier" role="status" aria-live="polite">
+        <i class="trophy-medal" aria-hidden="true">{{ TIERS[trophy.tier]?.name }}</i>
+        <span><small>成就达成</small><strong>{{ trophy.name }}</strong><span>{{ trophy.desc }}</span></span>
+      </div>
+    </Transition>
     <Transition name="page"
       ><div v-if="notice" class="notice" role="status">{{ notice }}</div></Transition
     >
