@@ -11,7 +11,7 @@ import { getApiVoice, saveApiVoice, notifyStandingVoiceChanged } from '../servic
 import { listApiSamples, importApiSample, createApiClone, listLocalApiVoices, reuseLocalApiVoice } from '../services/speechApiAssets.js';
 import { localSpeechModels } from '../services/speechLocalModels.js';
 import { listBuiltinVoices, builtinVoicePath, importBuiltinVoice, localVoiceSource } from '../services/builtinVoices.js';
-import { prepareVoiceReference, baseVoiceSample } from '../services/voiceReferences.js';
+import { prepareVoiceReference, baseVoiceSample, usesReferenceDesign } from '../services/voiceReferences.js';
 
 const router = express.Router();
 const route = fn => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message, ...(e.code === 'VOICE_NOT_CONFIGURED' ? { code: e.code } : {}) }); } };
@@ -22,7 +22,9 @@ const sampleView = s => ({ id: s.id, duration: s.duration, peaks: s.peaks,
 const voiceView = voiceId => {
   const { reference_path, ...voice } = getDb().prepare('SELECT v.*, s.reference_path FROM voices v JOIN voice_samples s ON s.id=v.sample_id WHERE v.id=?').get(voiceId);
   const sample = getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(voice.sample_id);
-  return { ...voice, ...speechParams(voice), source: localVoiceSource(voice.sample_id), reference_url: audioUrl(reference_path), base_reference_url: audioUrl(baseVoiceSample(sample).reference_path) };
+  const base = baseVoiceSample(sample);
+  return { ...voice, ...speechParams(voice), source: localVoiceSource(base.id), reference_design: usesReferenceDesign(sample),
+    reference_url: audioUrl(reference_path), base_sample_id: base.id, base_reference_url: audioUrl(base.reference_path) };
 };
 
 router.get('/settings', route((req, res) => res.json(getSpeechSettings())));
@@ -44,6 +46,27 @@ router.post('/restart', route(async (req, res) => res.json(await restartSpeechSe
 router.get('/builtin-voices', route((req, res) => res.json(listBuiltinVoices())));
 router.get('/builtin-voices/:id/audio', route((req, res) => res.sendFile(builtinVoicePath(req.params.id))));
 router.post('/builtin-voices/:id/sample', route(async (req, res) => res.status(201).json(sampleView(await importBuiltinVoice(req.params.id)))));
+router.get('/shared-base-voices', route((req, res) => {
+  const shared = getDb().prepare(`SELECT s.id, shared.name, s.reference_path
+    FROM shared_voice_samples shared JOIN voice_samples s ON s.id=shared.sample_id
+    ORDER BY shared.name, s.id`).all();
+  res.json(shared.map(({ id, name, reference_path }) => ({ id, name, reference_url: audioUrl(reference_path) })));
+}));
+router.post('/shared-base-voices', route((req, res) => {
+  const db = getDb();
+  const voice = db.prepare(`SELECT v.name, s.*
+    FROM voices v JOIN voice_samples s ON s.id=v.sample_id
+    WHERE v.id=? AND s.reference_path IS NOT NULL`).get(String(req.body?.voice_id || ''));
+  if (!voice || localVoiceSource(voice.id) !== 'upload') throw new Error('请选择已保存的录音或上传音色');
+  const base = baseVoiceSample(voice);
+  db.prepare('INSERT OR IGNORE INTO shared_voice_samples(sample_id,name) VALUES(?,?)').run(base.id, voice.name);
+  const { name } = db.prepare('SELECT name FROM shared_voice_samples WHERE sample_id=?').get(base.id);
+  res.json({ id: base.id, name, reference_url: audioUrl(base.reference_path) });
+}));
+router.delete('/shared-base-voices/:id', route((req, res) => {
+  getDb().prepare('DELETE FROM shared_voice_samples WHERE sample_id=?').run(req.params.id);
+  res.json({ ok: true });
+}));
 router.post('/samples', express.raw({ type: 'application/octet-stream', limit: '25mb' }), route(async (req, res) => {
   const s = await importAudio(req.body);
   getDb().prepare('INSERT INTO voice_samples(id,original_path,preview_path,duration) VALUES(?,?,?,?)').run(s.id, s.original_path, s.preview_path, s.duration);
@@ -72,7 +95,7 @@ async function voiceFields(body) {
   if (!name) throw new Error('请填写音色名称');
   let sample = getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(body.sample_id || '');
   if (!sample?.reference_path) throw new Error('请先处理参考音频');
-  sample = await prepareVoiceReference(sample, params);
+  if (body.reference_design === true || usesReferenceDesign(sample)) sample = await prepareVoiceReference(sample, params);
   return { name, sample_id: sample.id, language: params.language, speed: params.speed, generation_params: JSON.stringify(params.generation_params), voice_effects: JSON.stringify(params.voice_effects),
     notes: String(body.notes || '').slice(0, 1000), transcript: String(body.transcript || '').slice(0, 2000) };
 }
@@ -102,7 +125,8 @@ router.put('/voices/:id/parameters', route(async (req, res) => {
   const existing = getDb().prepare('SELECT * FROM voices WHERE id=? AND character_id=?').get(req.params.id, characterId);
   if (!existing) throw new Error('音色不属于当前角色');
   const params = speechParams({ ...existing, ...req.body });
-  const sample = await prepareVoiceReference(getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(existing.sample_id), params);
+  let sample = getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(existing.sample_id);
+  if (req.body.reference_design === true || usesReferenceDesign(sample)) sample = await prepareVoiceReference(sample, params);
   getDb().prepare('UPDATE voices SET generation_params=?,voice_effects=?,speed=?,sample_id=?,version=version+1 WHERE id=? AND character_id=?')
     .run(JSON.stringify(params.generation_params), JSON.stringify(params.voice_effects), params.speed, sample.id, req.params.id, characterId);
   notifyStandingVoiceChanged(characterId);

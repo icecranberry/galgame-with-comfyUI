@@ -12,6 +12,10 @@ export function migrateTtsSchema(db) {
       speed REAL NOT NULL DEFAULT 1, notes TEXT NOT NULL DEFAULT '', transcript TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS shared_voice_samples (
+      sample_id TEXT PRIMARY KEY NOT NULL REFERENCES voice_samples(id),
+      name TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS character_voices (
       character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
       voice_id TEXT NOT NULL REFERENCES voices(id), enabled INTEGER NOT NULL DEFAULT 1
