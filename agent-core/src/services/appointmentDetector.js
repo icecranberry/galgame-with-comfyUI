@@ -14,7 +14,7 @@ import { getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/
 import { chatSync } from '../llm/llm-client.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { buildCharacterPersona } from './characterPersona.js';
-import { applyScheduleChange, queueScheduleChange } from './scheduleEditor.js';
+import { applyScheduleChange, MAX_APPOINTMENT_DAYS, queueScheduleChange } from './scheduleEditor.js';
 import { config } from '../config.js';
 import { getTimeTag } from './timeLight.js';
 import { getLocalDateKey } from '../utils/localDate.js';
@@ -37,9 +37,6 @@ const APPOINTMENT_PATTERNS = [
   /一起|一块|陪我/,
   /去(吃|喝|玩|逛)|吃(宵夜|夜宵|午饭|晚饭|早饭|下午茶|火锅|烧烤)/,
 ];
-
-/** 约定最多排到多少天之后（更远的日期直接放弃） */
-const MAX_QUEUE_DAYS = 7;
 
 export function matchesAppointmentIntent(text) {
   const t = String(text || '');
@@ -234,9 +231,9 @@ export async function detectAndApplyAppointment({ character, userText, replyText
 
     // 未来某天（最多排 7 天）：先入待应用队列，到那天由 ensurePendingScheduleChanges
     // 合并进当日日程并进入当天的特殊朋友圈队列
-    const maxDate = getLocalDateKey(new Date(now.getTime() + MAX_QUEUE_DAYS * 86400000));
+    const maxDate = getLocalDateKey(new Date(now.getTime() + MAX_APPOINTMENT_DAYS * 86400000));
     if (date > maxDate) {
-      console.log(`[appointment] Date ${date} beyond ${MAX_QUEUE_DAYS} days for ${character.display_name}, skip`);
+      console.log(`[appointment] Date ${date} beyond ${MAX_APPOINTMENT_DAYS} days for ${character.display_name}, skip`);
       return;
     }
     queueScheduleChange(character.id, date, activity);

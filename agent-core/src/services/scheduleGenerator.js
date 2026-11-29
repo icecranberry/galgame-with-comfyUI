@@ -13,7 +13,7 @@
 import { getDb, getWorldSetting, getSystemRules } from '../db/index.js';
 import { chatSync } from './lorebook/runtime.js';
 import { config } from '../config.js';
-import { getLocalDateKey } from '../utils/localDate.js';
+import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { reapplyActiveEventSchedule, reserveEventTime } from './eventSchedule.js';
 import { buildOutfitAnnotateLayer, buildOutfitAnnotation } from './outfitScene.js';
@@ -63,6 +63,7 @@ export function generateSchedule(character, direction, options = {}) {
   return pending;
 }
 async function generateScheduleImpl(character, direction, options = {}) {
+  const scheduleDate = options.scheduleDate ?? getLocalDateKey();
   const db = getDb();
   const cohabitation = options.cohabitation || (options.persist === false && !options.resident ? { room: null, events: [] } : publishedCohabitationContext(db, character.id));
   const worldSetting = getWorldSetting();
@@ -147,7 +148,7 @@ async function generateScheduleImpl(character, direction, options = {}) {
 
   // ── 用户指定的日程方向 ──
   const directionMsg = direction ? `## 用户指定的日程方向
-**请按照以下方向来影响角色今日日程的编排：
+**请按照以下方向来影响角色当日日程的编排：
 
 ${direction}**
 
@@ -171,15 +172,12 @@ ${direction}**
   if (cohabitation.room || cohabitation.events.length) {
     msgs.push({ role: 'system', content: `【本轮已确定的共同生活安排】\n${JSON.stringify(cohabitation)}` });
   }
-  // msgs[4]: 触发消息（融合用户指定的日程方向）
-  let triggerContent = worldSetting
-    ? `请遵循<world_setting>来安排日程，角色设定如果和<world_setting>有冲突，则以<world_setting>最高优先级，角色设定会因为<world_setting>改变,日程内容必须体现<world_setting>的设定。
-
-请为 ${character.display_name} 生成完整的今日日程安排。`
-    : `请为 ${character.display_name} 生成完整的今日日程安排。`;
-  if (directionMsg) triggerContent += `
-
-${directionMsg}`;
+  const triggerContent = [
+    `日程生效日期为 ${formatDateWithWeekday(scheduleDate)}。`,
+    worldSetting && '请遵循 <world_setting> 中的世界观设定。角色设定与世界观冲突时，以世界观为准，日程内容必须体现该世界观。',
+    `请结合当天是星期几以及角色的职业和作息，为 ${character.display_name} 生成完整的当日日程安排，只输出规定的 JSON 对象。`,
+    directionMsg,
+  ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'user', content: triggerContent });
 
   let rawResult = '';

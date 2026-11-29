@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule, getSetting, setSetting, repairFtsIndex } from '../db/index.js';
 import { chatSync } from '../services/lorebook/runtime.js';
 import { normalizePrivateReplyRows } from '../services/privateChatNarration.js';
+import { forgetPrivateChatReplays, getActivePrivateChat } from '../services/privateChatStreams.js';
 import { config } from '../config.js';
 import { runPersonaGeneration } from '../services/characterGenerator.js';
 import { fetchCharacterReferenceImage } from '../services/webSearch.js';
@@ -595,10 +596,12 @@ router.get('/:id/reaction-assets', (req, res) => {
 
 // DELETE /api/characters/:id — 删除角色并清理所有关联数据
 router.delete('/:id', async (req, res, next) => {
+  const { removeCharacterNpcProfile } = await import('../services/town/townService.js');
   const db = getDb();
   const char = db.prepare('SELECT id, name, avatar_path FROM characters WHERE id = ?').get(req.params.id);
   if (!char) return res.status(404).json({ error: 'Character not found' });
   if (char.name === 'default') return res.status(400).json({ error: '不能删除默认Agent' });
+  if (getActivePrivateChat(char.id)) return res.status(409).json({ error: '角色正在回复，请稍后再删除' });
 
   const conversationId = `char_${char.id}`;
 
@@ -646,12 +649,12 @@ router.delete('/:id', async (req, res, next) => {
     // 4. 删除角色（CASCADE 自动清理 character_relationships / user_relationships / character_events / event_history）
     clearImageJudgeCounter(char.id);
     // 角色的托管居民档案一并删除（影子档案不留在镇上）；普通居民档案不受影响
-    const { removeCharacterNpcProfile } = await import('../services/town/townService.js');
     removeCharacterNpcProfile(char.id);
     db.prepare(`DELETE FROM characters WHERE id = ?`).run(char.id);
 
     // 5. 最后删聊天消息（此时已无 FK 引用 messages，FTS5 通过 trigger 自动同步）
     cleanupMessages();
+    forgetPrivateChatReplays(char.id);
 
     res.json({ ok: true });
     refreshCharSearch();

@@ -13,3 +13,10 @@ export function getLocalDateKey(date = new Date(), timeZone = '') {
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
+
+/** 为已确定的日期键标注星期，避免再按宿主时区换日。 */
+export function formatDateWithWeekday(dateKey) {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  const weekday = date.toLocaleDateString('zh-CN', { timeZone: 'UTC', weekday: 'long' });
+  return `${dateKey}（${weekday}）`;
+}

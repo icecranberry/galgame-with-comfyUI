@@ -1,5 +1,6 @@
 import { detectImageIntent } from '../builtinRules.js';
 import { normalizePrivateReplyRows } from './privateChatNarration.js';
+import { recordUnreadPrivateReply } from './privateChatState.js';
 
 export const CHAT_IMAGE_TOOLS = [{ type: 'function', function: {
   name: 'request_chat_image',
@@ -54,50 +55,89 @@ async function* spokenText(stream) {
   if (pending) yield pending;
 }
 
-// One completed native response, then at most one tool-free continuation. Text is never buffered here.
-export async function* streamPrivateChatImages(messages, { nativeStream, textStream, accept, record, signal, onUnavailable, skipTools, resume, imageMode = 'smart', userInput = '', ...opts }) {
+// The tool list depends on feature/mode settings, never on turn eligibility.
+// Hold draft text only when an appointment can be accepted or is being resumed.
+export async function* streamPrivateChatTools(messages, {
+  nativeStream, textStream, accept, record, signal, onUnavailable, skipTools, resume,
+  appointment, onDraft, imageMode = 'smart', userInput = '', ...opts
+}) {
   if (resume?.text?.trim()) { signal?.throwIfAborted(); yield resume.text; return; }
-  // 只检测灵性配图的本轮输入；关闭、导演模式及已受理任务恢复都不再判定索图。
-  const toolChoice = resume || imageMode !== 'smart' ? 'none' : detectImageIntent(userInput) ? 'required' : 'auto';
+  const smartImages = imageMode === 'smart';
+  const tools = appointment ? [...(smartImages ? CHAT_IMAGE_TOOLS : []), appointment.tool] : CHAT_IMAGE_TOOLS;
+  const toolChoice = resume || (!smartImages && !appointment) ? 'none'
+    : smartImages && detectImageIntent(userInput) ? 'required' : 'auto';
+  const isAppointment = call => appointment && call.function?.name === appointment.tool.function.name;
+  const holdDraft = Boolean(appointment?.allowed || (appointment && resume &&
+    Object.values(resume.results).some(result => result.tool === appointment.tool.function.name)));
   let assistant = resume?.assistant;
   let visible = false;
+  let draft = '';
   try {
     const responseText = async function* () {
       if (resume) { if (assistant?.content) yield assistant.content; return; }
-      for await (const event of nativeStream(messages, { ...opts, signal, tools: CHAT_IMAGE_TOOLS, toolChoice, forceThinking: false })) {
+      for await (const event of nativeStream(messages, { ...opts, signal, tools, toolChoice, forceThinking: false })) {
         if (event.type === 'text_delta') yield event.text;
         if (event.type === 'assistant_end') assistant = event.message;
       }
     };
     for await (const text of spokenText(responseText())) {
-      visible ||= !!text.trim(); yield text;
+      if (holdDraft) {
+        draft += text;
+        if (!resume && onDraft?.(draft)) return;
+      } else {
+        visible ||= !!text.trim();
+        yield text;
+      }
     }
   } catch (error) {
     if (!visible && !signal?.aborted && [400, 422].includes(error.status)
         && /tool|function.call|unsupported.*(schema|protocol)/i.test(error.message)) {
-      if (toolChoice !== 'none') onUnavailable?.();
+      if (smartImages && toolChoice !== 'none') onUnavailable?.();
       yield* textStream(messages, { ...opts, signal });
       return;
     }
     throw error;
   }
   signal?.throwIfAborted();
-  // 即使渠道违背 none 返回了工具调用，也不能在关闭或导演模式受理新图片。
-  if (toolChoice === 'none' && !resume) return;
   if (skipTools?.(assistant)) return;
-  if (!assistant?.tool_calls?.length) return;
+  const calls = toolChoice === 'none' && !resume ? [] : assistant?.tool_calls || [];
+  const appointmentCall = holdDraft && calls.some(isAppointment);
+  if (!appointmentCall && draft) {
+    visible = !!draft.trim();
+    yield draft;
+  }
+  if (!calls.length) return;
   const results = [];
-  for (const call of assistant.tool_calls) {
+  let appointmentHandled = false;
+  let appointmentResult = null;
+  for (const call of calls) {
     signal?.throwIfAborted();
+    const scheduling = isAppointment(call);
     let result;
     if (resume) result = resume.results[call.id] || { ok: false, error: '该调用未受理，不得重新调用' };
-    else {
-      try { result = accept(validateImageCall(call), assistant); }
-      catch (error) { result = { ok: false, error: error.message }; }
+    else if (scheduling && appointment.allowed && !appointmentHandled) {
+      appointmentHandled = true;
+      result = appointment.accept(call, assistant);
+    } else {
+      if (scheduling) result = { ok: false, status: appointment.allowed ? 'duplicate' : 'disabled' };
+      else {
+        try {
+          if (!smartImages) throw new Error('本轮灵性配图已关闭');
+          result = accept(validateImageCall(call), appointmentCall ? { ...assistant, content: '' } : assistant);
+        } catch (error) { result = { ok: false, error: error.message }; }
+      }
       record(call, assistant, result);
     }
+    if (scheduling && result.status !== 'disabled' && !appointmentResult) appointmentResult = result;
+    let replyInstruction;
+    if (scheduling) {
+      if (result.status === 'disabled') replyInstruction = '本轮预约工具不可用。正常接话，不要确认预约或解释工具。';
+      else if (result.status === 'duplicate') replyInstruction = '本次重复预约调用已忽略，请按前一个预约结果回复。';
+      else replyInstruction = `忽略调用工具前写的草稿。${appointment.replyInstruction(result)}`;
+    }
     results.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ...result,
-      reply_instruction: result.status === 'already_shared'
+      reply_instruction: scheduling ? replyInstruction
+        : result.status === 'already_shared'
         ? '这张画面已经在前面的消息里分享或正在生成，本轮不重复发图。围绕原图自然接话，不要说又发了一张，不要解释后台状态。'
         : result.ok && result.status !== 'failed'
         ? '图片已在后台受理，无需再次调用。现在只用角色口吻自然接话，表达想分享的内容；不要解释后台状态，不要输出工具协议。'
@@ -108,7 +148,7 @@ export async function* streamPrivateChatImages(messages, { nativeStream, textStr
     // Keep the prepared context and provider signatures verbatim; no lorebook reinjection.
     const continuation = [...messages, assistant, ...results];
     const reply = async function* () {
-      for await (const event of nativeStream(continuation, { ...opts, signal, tools: CHAT_IMAGE_TOOLS, toolChoice: 'none', forceThinking: false })) {
+      for await (const event of nativeStream(continuation, { ...opts, signal, tools, toolChoice: 'none', forceThinking: false })) {
         if (event.type === 'text_delta') yield event.text;
       }
     };
@@ -116,28 +156,42 @@ export async function* streamPrivateChatImages(messages, { nativeStream, textStr
     try {
       for await (const text of spokenText(reply())) { spoke ||= !!text.trim(); yield text; }
     } catch (error) {
+      if (appointmentResult && !signal?.aborted && !spoke) {
+        console.warn('[chat] Appointment reply continuation failed:', error.message);
+        yield appointment.fallbackReply(appointmentResult);
+        return;
+      }
       if (error.code !== 'CHAT_TOOL_TEXT' || signal?.aborted || spoke) throw error;
-      // The accepted image remains independent. Recover text once, without
-      // replaying the call or asking the image assistant to invent dialogue.
-      yield* spokenText(textStream([...continuation, { role: 'system', content: '刚才的文字回复格式错误。图片工具已关闭，不要调用或模拟任何工具。按前面的私聊格式自然回应用户，禁止输出 DSML、XML、JSON 或后台说明。' }], { ...opts, signal }));
+      // Recover text once without replaying any write or image task.
+      yield* spokenText(textStream([...continuation, { role: 'system', content: '刚才的文字回复格式错误。根据已有工具结果按前面的私聊格式自然回应用户，不要调用或模拟工具，禁止输出 DSML、XML、JSON 或后台说明。' }], { ...opts, signal }));
     }
+    if (appointmentResult && !spoke) yield appointment.fallbackReply(appointmentResult);
   }
 }
 
-// A retry after acceptance resumes the original native turn, not a new image
-// decision. Keep signatures and every tool/result pair from that response.
-export function getPrivateChatImageResume(db, userRawId) {
+export { streamPrivateChatTools as streamPrivateChatImages };
+
+// Resume the accepted native turn with its original signatures and results.
+export function getPrivateChatToolResume(db, userRawId, appointmentToolName) {
   const row = db.prepare(`SELECT p.task_id,r.content,t.status FROM private_chat_image_turns p
     JOIN raw_messages r ON r.id=p.raw_id JOIN image_tasks t ON t.id=p.task_id WHERE p.user_raw_id=?`).get(userRawId);
-  if (!row) return null;
-  const accepted = db.prepare('SELECT assistant_json FROM private_chat_tool_calls WHERE user_raw_id=? AND task_id=? ORDER BY id LIMIT 1').get(userRawId, row.task_id);
-  if (!accepted) return null; // Director mode has no native tool turn.
+  const accepted = db.prepare(`
+    SELECT assistant_json FROM private_chat_tool_calls WHERE user_raw_id=?
+      AND (task_id=? OR (json_valid(result_json) AND json_extract(result_json, '$.tool')=?))
+    ORDER BY id LIMIT 1
+  `).get(userRawId, row?.task_id ?? null, appointmentToolName);
+  if (!accepted) return null;
   const calls = db.prepare('SELECT call_id,result_json FROM private_chat_tool_calls WHERE user_raw_id=? AND assistant_json=? ORDER BY id').all(userRawId, accepted.assistant_json);
-  return { text: row.content, assistant: JSON.parse(accepted.assistant_json), results: Object.fromEntries(calls.map(c => {
+  return { text: row?.content, assistant: JSON.parse(accepted.assistant_json), results: Object.fromEntries(calls.map(c => {
     const result = JSON.parse(c.result_json);
-    if (result.task_id === row.task_id) result.status = row.status;
+    if (row && result.task_id === row.task_id) result.status = row.status;
     return [c.call_id, result];
   })) };
+}
+
+export function recordPrivateChatTool(db, userRawId, call, assistant, result) {
+  db.prepare('INSERT INTO private_chat_tool_calls (user_raw_id,call_id,assistant_json,arguments_json,result_json,task_id) VALUES (?,?,?,?,?,?)')
+    .run(userRawId, call.id, JSON.stringify(assistant), call.function.arguments, JSON.stringify(result), result.task_id || null);
 }
 
 export function queuePrivateImage(db, { conversationId, userRawId, scene, snapshot, rawId, messageId, execute, notify }) {
@@ -205,7 +259,7 @@ export function getSavedPrivateChatReply(db, userRawId) {
   return { rawId: row.raw_id, saved, lastMessageId: saved.at(-1)?.id };
 }
 
-export function savePrivateChatReply(db, { conversationId, userRawId, content, segments, emptyImageCarrier = false }) {
+export function savePrivateChatReply(db, { characterId, conversationId, userRawId, content, segments, emptyImageCarrier = false }) {
   return db.transaction(() => {
     const completed = getSavedPrivateChatReply(db, userRawId);
     if (completed) return completed;
@@ -223,6 +277,7 @@ export function savePrivateChatReply(db, { conversationId, userRawId, content, s
     const saved = parts.map((p, seq) => ({ p, id: insert.run(conversationId, rawId, p.content, p.images.length ? JSON.stringify(p.images) : null, seq, p.speaker || null).lastInsertRowid }));
     if (binding) db.prepare('UPDATE messages SET seq=? WHERE id=?').run(parts.length, binding.message_id);
     db.prepare('INSERT INTO private_chat_replies(user_raw_id,raw_id) VALUES (?,?)').run(userRawId, rawId);
+    if (characterId) recordUnreadPrivateReply(db, characterId, rawId);
     return { rawId, saved, lastMessageId: saved.at(-1)?.id || binding?.message_id };
   })();
 }

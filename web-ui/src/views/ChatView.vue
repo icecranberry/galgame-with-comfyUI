@@ -672,6 +672,11 @@ watch(immersive, async value => {
   else { galgameEntering.value = false; await nextTick(); if (!isMobile?.value) inputEl.value?.focus({ preventScroll: true }) }
 })
 const chat = useChatStore()
+const chatViewPath = route.path
+const viewOwner = Symbol()
+watch(() => route.path === chatViewPath && Number(route.params.id || chat.activeCharId) === chat.activeCharId
+  ? chat.activeCharId : null, id => chat.setViewedChat(id, viewOwner), { immediate: true, flush: 'sync' })
+onUnmounted(() => chat.setViewedChat(null, viewOwner))
 useSpeechAutoPlay(() => route.path.startsWith('/chat') ? `chat:${route.params.id || chat.activeCharId}` : null)
 let galgameBackgroundImage = null
 let galgameBackgroundReady = Promise.resolve()
@@ -1383,7 +1388,7 @@ if (clearing.value) return
 const ok = await confirmFn({ title:'清空记忆', message:`确定要清空${chat.activeChar?.display_name}的所有记忆吗？\n此操作不可恢复。`, okText:'清空' })
 if (!ok) return
 clearing.value = true
-try { await chat.clearActiveMessages() } catch {} finally { clearing.value = false }
+try { await chat.clearActiveMessages() } catch (err) { toastFn(err.message, 'error') } finally { clearing.value = false }
 }
 
 // 设置面板中的删除角色（保留兼容）
@@ -1397,7 +1402,7 @@ okText: '删除', danger: true,
 })
 if (!ok) return
 deleting.value = true
-try { await chat.deleteActiveCharacter() } catch {} finally { deleting.value = false }
+try { await chat.deleteActiveCharacter() } catch (err) { toastFn(err.message, 'error') } finally { deleting.value = false }
 }
 
 async function removeAvatar() {
@@ -1683,15 +1688,21 @@ function teardownResizeObserver() {
   lastObservedSH = 0
 }
 
+function openChat(characterId) {
+  if (!characterId) return
+  if (characterId === chat.activeCharId) return chat.loadMessages(characterId)
+  selectStandingCharacter(characterId)
+  return chat.selectChar(characterId)
+}
+
 onMounted(async () => {
-  await Promise.all([chat.loadCharacters(), loadUserAvatar(), settings.loadComfyConfig()])
+  const routedId = Number(route.params.id)
+  await Promise.all([openChat(routedId), chat.loadCharacters(), loadUserAvatar(), settings.loadComfyConfig()])
+  if (route.path !== chatViewPath) return
+  if (!routedId) await openChat(chat.characters[0]?.id)
+  if (route.path !== chatViewPath) return
   if (chat.activeCharId) loadSpeech(chat.activeCharId).catch(() => {})
   scheduleStore.fetchOverview(true) // silent: 获取日程概览用于 header 显示
-  const targetId = route.params.id ? parseInt(route.params.id) : (chat.characters.length > 0 ? chat.characters[0].id : null)
-  if (targetId && targetId !== chat.activeCharId) {
-    if (route.params.id) selectStandingCharacter(targetId)
-    await chat.selectChar(targetId)
-  }
   await nextTick()
   scrollToBottom(true)  // 首次加载强制滚底
   setupResizeObserver()  // 之后由 ResizeObserver 追底（图片加载等异步布局变化）
@@ -1711,15 +1722,6 @@ onUnmounted(() => {
   window.removeEventListener('click', dismissUndoBubble)
 })
 
-// 浏览器前进/后退 → 同步 store
-watch(() => route.params.id, (newId) => {
-  const id = parseInt(newId)
-  if (id && id !== chat.activeCharId) {
-    selectStandingCharacter(id)
-    chat.selectChar(id)
-  }
-})
-
 let pendingCharSwitch = false
 
 // 切角色：停 Observer + 隐藏容器，等消息加载完成后滚底
@@ -1728,8 +1730,6 @@ watch(() => chat.activeCharId, (id, oldId) => {
   if (id) loadSpeech(id).catch(() => {})
   if (id && id !== oldId) {
     cancelImageScroll()
-    const routeId = parseInt(route.params.id)
-    if (id !== routeId) router.replace('/chat/' + id)
     pendingCharSwitch = true
     userScrolledUp = false
     if (msgList.value) msgList.value.style.visibility = 'hidden'
@@ -1843,7 +1843,7 @@ async function undoLastRound() {
     await chat.undoLastRound()
     await scrollToBottom(true)
   } catch (err) {
-    console.error('[chat] undo last round failed:', err)
+    toastFn(err.message, 'error')
   }
 }
 

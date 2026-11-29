@@ -12,14 +12,19 @@ import { isMomentBackfillRunning } from './momentBackfill.js';
  */
 
 import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
-import { chatSync } from '../llm/llm-client.js';
+import { chatAgentStream, chatStream, chatSync } from '../llm/llm-client.js';
 import { prepareNarrativePrompt } from './presets/narrative.js';
 import { buildConversationLorebookContext } from './lorebook/conversationContext.js';
 import { config } from '../config.js';
 import { getCurrentActivity, syncSleepingState } from './scheduleManager.js';
-import { getTimeLight } from './timeLight.js';
+import { getTimeLight, getTimeTag } from './timeLight.js';
 import { maybeStartScheduledBatch, maybeInitializeSchedule } from './scheduleBatch.js';
 import { privateReplyText, splitPrivateReply } from './privateChatNarration.js';
+import {
+  PRIVATE_APPOINTMENT_RULE, PRIVATE_APPOINTMENT_TOOL_NAME, createPrivateAppointmentTool,
+  getPrivateAppointmentTurn,
+} from './privateChatAppointments.js';
+import { getPrivateChatToolResume, recordPrivateChatTool, savePrivateChatReply, streamPrivateChatTools } from './privateChatImageTools.js';
 import { getPrivateChatRules, withPrivateChatSpeaker, getWorldIntegrationRule } from '../builtinRules.js';
 import {
   loadEmotionState, getCompositeEmotion,
@@ -121,7 +126,7 @@ async function processReplyQueue() {
   const allPending = db.prepare(`
     SELECT * FROM reply_queue
     WHERE character_id = ? AND status = 'waiting'
-    ORDER BY created_at ASC
+    ORDER BY user_raw_msg_id ASC
   `).all(entry.character_id);
 
   if (allPending.length === 0) return;
@@ -151,17 +156,36 @@ async function processReplyQueue() {
 
     // 构建 LLM 上下文（模拟 chat.js 的关键消息层）
     const narration = config.features.privateChatNarration;
-    const { msgs, staticTexts, personaTexts, cacheBoundary } = buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narration);
+    const latestMessage = allPending.at(-1);
+    const userRawId = latestMessage.user_raw_msg_id;
+    const toolResume = getPrivateChatToolResume(db, userRawId, PRIVATE_APPOINTMENT_TOOL_NAME);
+    const appointmentTurn = getPrivateAppointmentTurn(db, {
+      conversationId, userRawId, userInput: allPending.map(message => message.user_content).join('\n'),
+    });
+    const useAppointmentTool = appointmentTurn.enabled || !!toolResume;
+    const { msgs, staticTexts, personaTexts, cacheBoundary } = buildDelayedReplyContext(
+      entry, allPending, isSleepWakeup, dream, narration, { appointmentTurn, latestMessage },
+    );
 
     // 调用 LLM 生成回复
     const lorebookTurn = await prepareNarrativePrompt(msgs, {
       ...buildConversationLorebookContext(db, {conversationId, character:entry, kind:'delayed', userName:config.user.nickname || '用户'}), maxOutputTokens:512, staticTexts, personaTexts, cacheBoundary,
     }, { presetPlacement: 'cache' });
     // 思考强度 low（默认），延迟回复沿用实时私聊的自然语气。
-    const fullReply = await chatSync(lorebookTurn.messages, {
+    const options = {
       temperature: 0.72,
       label: `delayed-reply:${entry.display_name}`,
-    });
+    };
+    let fullReply = '';
+    if (useAppointmentTool) {
+      for await (const chunk of streamPrivateChatTools(lorebookTurn.messages, {
+        ...options, nativeStream: chatAgentStream, textStream: chatStream, imageMode: 'off', resume: toolResume,
+        appointment: createPrivateAppointmentTool(db, { ...appointmentTurn, characterId, userRawId }),
+        record: (call, assistant, result) => recordPrivateChatTool(db, userRawId, call, assistant, result),
+      })) fullReply += chunk;
+    } else {
+      fullReply = await chatSync(lorebookTurn.messages, options);
+    }
 
     if (!fullReply || fullReply.trim().length === 0) {
       throw new Error('Empty reply from LLM');
@@ -173,25 +197,13 @@ async function processReplyQueue() {
     const content = privateReplyText(fullReply, keepNarration, entry.display_name);
     if (!content.trim() && !segments.length) throw new Error('延迟回复没有可显示的台词');
 
-    // 写入 raw_messages
-    const rawResult = db.prepare(`
-      INSERT INTO raw_messages (conversation_id, role, content)
-      VALUES (?, 'assistant', ?)
-    `).run(conversationId, content);
+    const reply = db.transaction(() => {
+      const saved = savePrivateChatReply(db, { conversationId, userRawId, content,
+        segments: segments.map(({ text, speaker }) => ({ content: text, speaker, images: [] })) });
+      db.prepare(`DELETE FROM reply_queue WHERE id IN (${placeholders})`).run(...ids);
+      return saved;
+    })();
     lorebookTurn.commit();
-
-    // 写入 messages（分句展示）
-    const msgIds = [];
-    for (let i = 0; i < segments.length; i++) {
-      const seq = i; // 使用递增序号
-      const msgResult = db.prepare(`
-        INSERT INTO messages (conversation_id, raw_id, role, content, seq, speaker)
-        VALUES (?, ?, 'assistant', ?, ?, ?)
-      `).run(conversationId, rawResult.lastInsertRowid, segments[i].text, seq, segments[i].speaker);
-      msgIds.push(msgResult.lastInsertRowid);
-    }
-
-    db.prepare(`DELETE FROM reply_queue WHERE id IN (${placeholders})`).run(...ids);
 
     // 睡觉醒来：更新角色状态，重置叫醒列
     if (isSleepWakeup) {
@@ -207,11 +219,11 @@ async function processReplyQueue() {
     getStandingDisplay().complete(standingTurn);
     broadcast('delayed_reply', {
       character_id: characterId,
-      raw_id: Number(rawResult.lastInsertRowid),
+      raw_id: Number(reply.rawId),
       display_name: entry.display_name,
       conversation_id: conversationId,
-      messages: segments.map(({ text: content, speaker }, i) => ({
-        id: msgIds[i],
+      messages: reply.saved.map(({ id, p: { content, speaker } }, i) => ({
+        id,
         role: 'assistant',
         content, speaker,
         seq: i,
@@ -247,7 +259,7 @@ async function processReplyQueue() {
  * 为延迟回复构建 LLM 上下文
  * 复用 chat.js 的关键消息层结构，但不走流式
  */
-function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narration) {
+function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narration, { appointmentTurn, latestMessage }) {
   const db = getDb();
   const characterId = entry.character_id;
   const conversationId = entry.conversation_id;
@@ -264,7 +276,10 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
   // msgs[1]: 角色人格 + 情绪
   const charParts = [];
   if (worldSetting) msgs.push({ role: 'system', content: getWorldIntegrationRule('interaction') });
-  const rules = appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasActiveWorldLanguageStyle() }), { narration });
+  const rules = [
+    appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasActiveWorldLanguageStyle() }), { narration }),
+    appointmentTurn.enabled ? PRIVATE_APPOINTMENT_RULE : '',
+  ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'system', content: rules });
   const persona = entry.base_prompt || '';
   const personaBlock = withPrivateChatSpeaker(persona, entry.display_name, narration);
@@ -396,8 +411,8 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
   // 历史消息（最近的对话上下文）
   const history = db.prepare(`
     SELECT role, content FROM (SELECT id, role, content FROM raw_messages
-    WHERE conversation_id = ? ORDER BY id DESC LIMIT 30) ORDER BY id
-  `).all(conversationId);
+    WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT 30) ORDER BY id
+  `).all(conversationId, latestMessage.user_raw_msg_id);
 
   const PROMPT_JSON_RE = /\s*\{["']prompt["']:\s*"(?:[^"\\]|\\.)*"\s*\}/gs;
 
@@ -409,7 +424,15 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
     msgs.push(...cleanedHistory);
   }
 
-  const task = (worldSetting ? '请遵循 <world_setting> 中的世界观设定。' : '') + '请按前述私聊格式回复刚收到的消息。';
+  const sentAt = new Date(`${latestMessage.created_at}Z`);
+  const task = [
+    appointmentTurn.allowed ? `【收到消息时】${getTimeTag(now, false)}` : '',
+    appointmentTurn.allowed && Number.isFinite(sentAt.getTime())
+      ? `【最新一条消息发出时】${getTimeTag(sentAt, false)}。换算该条消息里的相对预约时间时以它的发出时间为准。` : '',
+    appointmentTurn.context,
+    worldSetting ? '请遵循 <world_setting> 中的世界观设定。' : '',
+    '请按前述私聊格式回复刚收到的消息。',
+  ].filter(Boolean).join('\n');
   if (msgs.at(-1).role === 'user') msgs.at(-1).content += '\n\n' + task;
   else msgs.push({ role: 'user', content: task });
   return { msgs, staticTexts: [rules], personaTexts: persona ? [persona] : [], cacheBoundary };

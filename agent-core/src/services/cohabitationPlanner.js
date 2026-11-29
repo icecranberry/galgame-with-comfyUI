@@ -2,6 +2,7 @@ import { getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 import { config } from '../config.js';
+import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
 import { intervals, fitSharedActivity } from './cohabitationSchedule.js';
 
 const MAX_GENERATION_ATTEMPTS = 5; // 首次生成 + 最多4次纠错重试
@@ -16,7 +17,7 @@ export const COHABITATION_RULES = `你是共同生活日程编排助手。为下
 {"activities":[{"startTime":"18:00","endTime":"19:00","activity":"共同准备晚餐","location":"共同居室厨房","participantIds":[1,2],"description":"角色甲和角色乙分头清洗食材与准备餐具，一边讨论晚餐的口味，一边完成开饭前的准备。"}]}
 字段约束：startTime/endTime为合法HH:MM时间；activity为1～60字活动名；location为1～60字真实场所；participantIds为2～3个不同的候选角色数字ID，最多3个（示例1、2必须替换成输入中的真实ID）；description为26～52字场景描述。无合适活动时输出{"activities":[]}。`;
 
-export function buildCohabitationRequest({ room, characters, relationships, events, fixed = [], direction = '', batchId, eligibleCharacterIds }) {
+export function buildCohabitationRequest({ room, characters, relationships, events, fixed = [], direction = '', batchId, eligibleCharacterIds, scheduleDate = getLocalDateKey() }) {
   const members = characters.filter(c => room.memberIds.includes(c.id));
   const relations = relationships.filter(r => room.memberIds.includes(r.from_character_id) || room.memberIds.includes(r.to_character_id));
   const candidateIds = new Set([...room.memberIds, ...relations.flatMap(r => [r.from_character_id, r.to_character_id])]);
@@ -24,8 +25,9 @@ export function buildCohabitationRequest({ room, characters, relationships, even
   const candidates = characters.filter(c => candidateIds.has(c.id) && eligible.has(c.id));
   const candidateSet = new Set(candidates.map(c => c.id));
   const occupancy = [...events, ...fixed].filter(e => e.participantIds.some(id => candidateSet.has(id)));
-  const messages = [{ role: 'system', content: getWorldSetting() ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false }) }];
-  if (getWorldSetting()) messages.push({ role: 'system', content: getWorldIntegrationRule('schedule') });
+  const worldSetting = getWorldSetting();
+  const messages = [{ role: 'system', content: worldSetting ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false }) }];
+  if (worldSetting) messages.push({ role: 'system', content: getWorldIntegrationRule('schedule') });
   messages.push({ role: 'system', content: COHABITATION_RULES });
   const personaTexts = members.map(c => `【${c.display_name} · ID ${c.id}】\n${String(c.short_prompt || '').trim() || '未提供简短人格。'}`);
   for (const content of personaTexts) messages.push({ role: 'system', content });
@@ -41,7 +43,12 @@ export function buildCohabitationRequest({ room, characters, relationships, even
     occupied: occupancy.map(e => ({ sharedEventId: e.sharedEventId, startTime: e.startTime, endTime: e.endTime, participantIds: e.participantIds, activity: e.activity, location: e.location })),
   }) + `\n\n【人物关系】\n${relationshipText}`;
   messages.push({ role: 'system', content: `【本次共同生活资料】\n${dynamic}` });
-  const user = `为${room.name}安排当天的非睡眠共同活动。${direction ? `\n本轮用户要求：${direction}` : ''}`;
+  const user = [
+    `日程生效日期为 ${formatDateWithWeekday(scheduleDate)}。`,
+    worldSetting && '请遵循 <world_setting> 中的世界观设定。',
+    `请结合当天是星期几以及成员的作息，为${room.name}安排当天的非睡眠共同活动，只输出规定的 JSON 对象。`,
+    direction && `本轮用户要求：${direction}`,
+  ].filter(Boolean).join('\n\n');
   messages.push({ role: 'user', content: user });
   return { messages, candidateIds: candidateSet, occupancy, lorebook: {
     personaTexts, staticTexts: [COHABITATION_RULES], cacheBoundary: boundary,

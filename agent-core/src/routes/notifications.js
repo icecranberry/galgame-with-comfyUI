@@ -35,7 +35,7 @@ router.get('/stream', (req, res) => {
 
 // ── 未读红点持久化 ──
 
-// GET /api/notifications/unread — 返回所有有未读主动消息的角色
+// GET /api/notifications/unread — 恢复主动消息以及私聊回复的未读状态
 router.get('/unread', (_req, res) => {
   const db = getDb();
   try {
@@ -65,7 +65,9 @@ router.get('/unread', (_req, res) => {
       msg_id: r.msg_id,
     }));
 
-    res.json({ unread: list });
+    const privateUnread = db.prepare(`SELECT u.character_id, u.raw_id FROM private_chat_unread u
+      JOIN raw_messages r ON r.id=u.raw_id`).all();
+    res.set('Cache-Control', 'no-store').json({ unread: list, privateUnread });
   } catch (err) {
     console.error('[notifications] unread error:', err.message);
     res.status(500).json({ error: err.message });
@@ -83,6 +85,14 @@ router.post('/mark-read/:characterId', (req, res) => {
     console.error('[notifications] mark-read error:', err.message);
     res.status(500).json({ error: err.message });
   }
+});
+
+router.post('/private-chat/:characterId/read', (req, res) => {
+  const rawId = req.body?.raw_id;
+  if (!Number.isSafeInteger(rawId) || rawId <= 0) return res.status(400).json({ error: '消息编号无效' });
+  getDb().prepare('DELETE FROM private_chat_unread WHERE character_id=? AND raw_id<=?')
+    .run(req.params.characterId, rawId);
+  res.json({ ok: true });
 });
 
 // POST /api/notifications/force-proactive — 调试用：随机强制一个角色发起主动聊天

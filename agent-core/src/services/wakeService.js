@@ -28,6 +28,7 @@ const WAKE_REPLY_RULES = `【叫醒回应】
 - 不写旁白、动作、神态、环境、心理活动或声音描写；不写括号动作、星号动作、角色名前缀，也不加包住整段台词的引号。
 - 不替用户说话或描述用户的动作，不把“你”写成代指自己的叙事视角。电话中不能看见对方，不描写对方外貌。
 - 历史对话和梦境只供理解情境，不续写其中的叙述文风。有未回复消息时最多简短回应其中最要紧的一件事；梦境可以不提，若提起也只用一句短话带过，不复述或编造梦境。
+- 有邀约时可以说等清醒些再商量，先别答应具体时间。
 - 即使人设或其他文风要求偏长篇、文学描写，本次仍只给上述短台词，不输出解释、分析或 JSON。`;
 
 /**
@@ -84,6 +85,7 @@ export async function processWakeUp(characterId, mode, attempts = null) {
       ...buildConversationLorebookContext(db, {conversationId, character:char, kind:`wake:${mode}`, userName}), maxOutputTokens:512,
       staticTexts, cacheBoundary,
     });
+    // 思考强度 low（默认），只生成刚醒时的简短自然台词。
     fullReply = await chatSync(lorebookTurn.messages, {
       temperature: 0.7,
       label: `wake-up:${char.display_name}:${mode}`,

@@ -123,7 +123,7 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
         control.currentName = room.name;
         report({ phase: 'cohabitation', character_name: room.name, status: 'generating' });
         const events = await planner({ room, characters: plan.planningCharacters || plan.characters, eligibleCharacterIds: plan.characterIds, relationships: plan.relationships,
-          events: plan.events, fixed: fixedEvents, direction: plan.direction, batchId: plan.id });
+          events: plan.events, fixed: fixedEvents, direction: plan.direction, batchId: plan.id, scheduleDate: plan.date });
         check(); plan.events.push(...events);
       }
       plan.completedRoomIds.push(originalRoom.id); saveCohabitationPlan(db, plan);
@@ -137,7 +137,9 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       const room = plan.rooms.find(r => r.memberIds.includes(character.id)) || null;
       const events = plan.events.filter(e => e.participantIds.includes(character.id));
       const lockedSharedEventIds = plan.lockedSharedEventIds || plan.events.filter(e => !e.sharedEventId?.startsWith(`${plan.id}:`)).map(e => e.sharedEventId);
-      const result = await generator(character, plan.direction, { persist: false, resident: true, deferSharedActivities: true, lockedSharedEventIds, cohabitation: { room, events } });
+      const result = await generator(character, plan.direction, {
+        scheduleDate: plan.date, persist: false, resident: true, deferSharedActivities: true, lockedSharedEventIds, cohabitation: { room, events },
+      });
       check();
       const schedule = JSON.parse(result.schedule_json);
       assertCompleteDay(schedule);

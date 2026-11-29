@@ -104,6 +104,7 @@ async function consumeSSE(res, onEvent, terminalEvents) {
   const decoder = new TextDecoder()
   let buffer = ''
   let eventType = null
+  let eventId
   while (true) {
     const { done, value } = await reader.read()
     if (done) return
@@ -116,10 +117,13 @@ async function consumeSSE(res, onEvent, terminalEvents) {
     for (const line of lines) {
       if (line.startsWith('event: ')) {
         eventType = line.slice(7).trim()
+        eventId = undefined
         onEvent(eventType, undefined)
+      } else if (line.startsWith('id: ')) {
+        eventId = Number(line.slice(4))
       } else if (line.startsWith('data: ')) {
         try {
-          onEvent(eventType, JSON.parse(line.slice(6)))
+          onEvent(eventType, JSON.parse(line.slice(6)), eventId)
           if (terminalEvents?.includes(eventType)) {
             void reader.cancel().catch(() => {})
             return
@@ -529,93 +533,89 @@ export async function deleteUserRelationship(id) {
   return request(`/user-relationships/${id}`, { method: 'DELETE' })
 }
 
-export function chatStream(characterId, message, clientMsgId, imageMode = 'smart', townContext, galgameMode = false) {
+export function chatStream(characterId, message, clientMsgId, { imageMode, townContext, galgameMode, resume } = {}) {
   const controller = new AbortController()
+  let hasResponse = Boolean(resume)
+  let detaching = false
+  const path = `${BASE}/characters/${characterId}/chat`
+  const body = JSON.stringify({ message, client_msg_id: clientMsgId, image_mode: imageMode,
+    force_image_gen: imageMode === 'force', ...(galgameMode ? { galgame_mode: true } : {}), townContext })
   const stream = new ReadableStream({
     async start(outerController) {
-      // ── 健壮连接：fetch 异常 + 非 2xx 响应均重试（覆盖代理 ECONNRESET → 502 场景）──
-      //    每次尝试带 8s 超时，防止 Vite proxy 挂起导致无限等待
-      let res
-      let detachResponseAbort
-      let retries = 0
-      const MAX_RETRIES = 3
-      while (true) {
-        if (controller.signal.aborted) { outerController.close(); return }
-        let timeoutId, onUserAbort, keepAbortListener = false
-        const attemptCtrl = new AbortController()
+      let accepted = Boolean(resume)
+      let after = 0
+      let failures = 0
+      while (!controller.signal.aborted) {
+        const attempt = new AbortController()
+        const abortAttempt = () => attempt.abort()
+        const timeout = setTimeout(abortAttempt, 8000)
+        controller.signal.addEventListener('abort', abortAttempt, { once: true })
         try {
-          // 8s 超时：超时后走重试逻辑，保证连接断开场景下 8 秒内必有一次判决
-          timeoutId = setTimeout(() => attemptCtrl.abort(new Error('timeout')), 8000)
-          // 用户主动取消也中止本次尝试
-          onUserAbort = () => attemptCtrl.abort()
-          controller.signal.addEventListener('abort', onUserAbort, { once: true })
-
-          res = await fetch(`${BASE}/characters/${characterId}/chat`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message, client_msg_id: clientMsgId, image_mode: imageMode, force_image_gen: imageMode === 'force', ...(galgameMode === true ? { galgame_mode: true } : {}), ...(townContext === undefined ? {} : { townContext }) }),
-            signal: attemptCtrl.signal,
-          })
-          if (res.ok) {
-            keepAbortListener = true
-            detachResponseAbort = () => controller.signal.removeEventListener('abort', onUserAbort)
+          const res = await (accepted
+            ? fetch(`${path}/${encodeURIComponent(clientMsgId)}?after=${after}`, { signal: attempt.signal, cache: 'no-store' })
+            : fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: attempt.signal }))
+            .finally(() => clearTimeout(timeout))
+          hasResponse = true
+          if (detaching) {
+            void res.body?.cancel().catch(() => {})
             break
           }
-          if (townContext !== undefined && [400, 409].includes(res.status)) {
-            const detail = await res.json().catch(() => ({}))
-            const error = Object.assign(new Error(detail.error || '小镇对话暂时不可用，请重新选择邻居'), { status: res.status, code: detail.code || 'TOWN_CHAT_REJECTED' })
-            outerController.error(error)
-            return // Admission errors must never retry or fall back to an ordinary request.
+          if (res.status >= 500) {
+            void res.body?.cancel().catch(() => {})
+            throw new Error(`聊天连接暂不可用 (${res.status})`)
           }
-          // 非 2xx：也按重试处理（代理 502/504 等）
-          retries++
-          if (retries > MAX_RETRIES) {
-            outerController.error(new Error(`Server returned ${res.status}`))
+          if (!res.ok) {
+            const detail = await res.json().catch(() => ({}))
+            outerController.error(Object.assign(new Error(detail.error || `聊天请求失败 (${res.status})`), {
+              status: res.status, code: detail.code, accepted,
+            }))
             return
           }
-          console.warn(`[api] bad status ${res.status} (${retries}/${MAX_RETRIES}), retrying in ${retries}s...`)
-          await new Promise(r => setTimeout(r, retries * 1000))
-        } catch (err) {
-          if (err.name === 'AbortError') { outerController.close(); return }
-          retries++
-          if (retries > MAX_RETRIES) { outerController.error(err); return }
-          console.warn(`[api] fetch failed (${retries}/${MAX_RETRIES}): ${err.message}, retrying in ${retries}s...`)
-          await new Promise(r => setTimeout(r, retries * 1000))
-        } finally {
-          clearTimeout(timeoutId)
-          if (onUserAbort && !keepAbortListener) controller.signal.removeEventListener('abort', onUserAbort)
-        }
-      }
-
-      try {
-        // ── 日程系统：检测 queued 响应（非 SSE，是 JSON）──
-        const contentType = res.headers.get('Content-Type') || ''
-        if (contentType.includes('application/json')) {
-          const json = await res.json()
-          if (json.queued) {
-            // 返回结构化事件（与正常 SSE 解析路径格式一致，确保 store 能正确识别）
-            outerController.enqueue({ type: 'event', event: 'queued' })
-            outerController.enqueue({ type: 'data', event: 'queued', data: json })
+          if (res.headers.get('Content-Type')?.includes('application/json')) {
+            const json = await res.json()
+            if (json.queued) outerController.enqueue({ event: 'queued', data: json })
             outerController.close()
             return
           }
-        }
 
-        // ── 流式读取 ──
-        await consumeSSE(res, (event, data) => {
-          if (data === undefined) {
-            outerController.enqueue({ type: 'event', event })
-          } else {
-            outerController.enqueue({ type: 'data', event, data })
+          accepted ||= res.headers.get('X-Private-Chat-Stream') === '1'
+          let ended = false
+          await consumeSSE(res, (event, data, id) => {
+            if (data === undefined) return
+            if (Number.isSafeInteger(id)) after = id
+            failures = 0
+            if (event === 'chat_stream_end') ended = true
+            else outerController.enqueue({ event, data })
+          }, ['chat_stream_end'])
+          if (ended || !accepted) {
+            outerController.close()
+            return
           }
-        })
-        outerController.close()
-      } catch (err) {
-        outerController.error(err)
-      } finally { detachResponseAbort() }
+          throw new Error('回复连接已断开')
+        } catch (err) {
+          if (controller.signal.aborted) break
+          if (++failures > 3) {
+            outerController.error(Object.assign(new Error('连接中断，请稍后重试'), { accepted, cause: err }))
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, failures * 1000))
+        } finally {
+          controller.signal.removeEventListener('abort', abortAttempt)
+        }
+      }
+      outerController.close()
     },
     cancel() { controller.abort() },
   })
-  return { stream, abort: () => controller.abort() }
+  return {
+    stream,
+    abort: () => controller.abort(),
+    detach() {
+      // The first POST still needs a chance to reach the server on a quick character switch.
+      detaching = true
+      if (hasResponse) controller.abort()
+    },
+  }
 }
 
 // ── Groups（群聊）──
@@ -1183,6 +1183,10 @@ export async function getProactiveUnread() {
 /** 标记某角色的主动消息已读 */
 export async function markProactiveRead(characterId) {
   await request(`/notifications/mark-read/${characterId}`, { method: 'POST' })
+}
+
+export function markPrivateReplyRead(characterId, rawId) {
+  return request(`/notifications/private-chat/${characterId}/read`, { method: 'POST', body: { raw_id: rawId } })
 }
 
 /** 调试：强制随机角色发起一次主动聊天 */

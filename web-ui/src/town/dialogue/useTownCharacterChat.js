@@ -7,20 +7,19 @@ export function useTownCharacterChat(characterId, { chat = useChatStore(), setti
   const contextRejected = ref(false), draftRestore = ref(null), errorCode = ref(null)
   let generation = 0, disposed = false
   const ownsSelection = computed(() => chat.activeCharId === characterId.value)
-  const otherReply = computed(() => chat.streaming && !ownsSelection.value)
   const sending = computed(() => ownsSelection.value && chat.streaming)
-  const blocked = computed(() => !ready.value || !ownsSelection.value || otherReply.value || contextRejected.value || !townContext?.value || serviceBusy?.value)
+  const blocked = computed(() => !ready.value || !ownsSelection.value || contextRejected.value || !townContext?.value || serviceBusy?.value)
   const messages = computed(() => ownsSelection.value ? chat.visibleMessages : [])
   const character = computed(() => chat.characters.find(c => c.id === characterId.value))
   const queued = computed(() => chat.queuedReplies[characterId.value])
-  const status = computed(() => serviceBusy?.value ? '正在提供工坊服务，请稍后再交谈。' : !townContext?.value ? '当前小镇身份尚未就绪，请关闭后重新选择邻居。' : otherReply.value ? '另一位邻居正在回应，结束后即可开始交谈。'
+  const status = computed(() => serviceBusy?.value ? '正在提供工坊服务，请稍后再交谈。' : !townContext?.value ? '当前小镇身份尚未就绪，请关闭后重新选择邻居。'
     : queued.value ? `${queued.value.currentActivity ? `正在${queued.value.currentActivity}，` : ''}稍后会回复你，消息仍保存在原聊天记录中。` : '')
 
   async function load() {
     const current = ++generation, id = characterId.value
     ready.value = false
     if (!contextRejected.value) error.value = ''
-    if (!id || otherReply.value) { loading.value = false; return }
+    if (!id) { loading.value = false; return }
     // Closing/reopening the same stage must not abort or replace an active reply.
     if (ownsSelection.value && chat.streaming) { ready.value = true; loading.value = false; return }
     loading.value = true
@@ -56,7 +55,6 @@ export function useTownCharacterChat(characterId, { chat = useChatStore(), setti
     contextRejected.value = false; errorCode.value = null; draftRestore.value = null
     load()
   }, { immediate: true })
-  watch(otherReply, (busy, wasBusy) => { if (wasBusy && !busy && !disposed) load() })
   onScopeDispose(() => { disposed = true; generation++ })
   return { loading, error, errorCode, draftRestore, blocked, sending, messages, character, status, load, send,
     hasMoreOlder: computed(() => ownsSelection.value && chat.hasMoreOlder),

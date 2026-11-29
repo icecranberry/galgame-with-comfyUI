@@ -24,17 +24,23 @@ export const useChatStore = defineStore('chat', () => {
   let streamSeq = 0
   let selectionSeq = 0
   let historySeq = 0
-  let activeStream = null  // { charId, id, abort } | null
+  let activeStream = null  // { charId, id, detach } | null
   let restoreAfterStream = false
+  let refreshCharactersOnReconnect = false
+  let viewedChatId = null
+  let viewingOwner = null
   let imageRevision = 0
   // 仅控制上屏顺序；后台生图与事件接收始终立即进行，按轮次隔离等待中的图片。
   const imageTurns = new Map()
 
   function clearImageTurns() {
-    for (const turn of imageTurns.values()) clearTimeout(turn.timer)
+    for (const turn of imageTurns.values()) {
+      clearTimeout(turn.timer)
+      for (const timer of turn.contentTimers) clearTimeout(timer)
+    }
     imageTurns.clear()
   }
-  onScopeDispose(clearImageTurns)
+  onScopeDispose(detachActiveStream)
 
   function insertImageMessage(message) {
     // 重连/刷新可能已经从历史接口读回同一张图，不能在延迟上屏时再插入一次。
@@ -67,11 +73,16 @@ export const useChatStore = defineStore('chat', () => {
     revealTurnImages(turn)
   }
 
-  function cancelActiveStream() {
+  function detachActiveStream() {
     clearImageTurns()
     if (!activeStream) return
-    try { activeStream.abort() } catch {}
+    activeStream.detach()
     activeStream = null
+    restoreAfterStream = false
+    streaming.value = false
+    streamingContent.value = ''
+    showTypingDots.value = false
+    memoryRecalling.value = false
   }
 
   function isCurrentStream(sessionId) {
@@ -102,6 +113,38 @@ export const useChatStore = defineStore('chat', () => {
   const sidebarScrollSignal = ref(0)  // 主动消息到达时递增，驱动 Sidebar 滚动到顶部
   const activeChar = computed(() => characters.value.find(c => c.id === activeCharId.value))
 
+  function isViewingChat(charId) {
+    return Boolean(charId && charId === viewedChatId && charId === activeCharId.value
+      && (typeof document === 'undefined' || !document.hidden))
+  }
+
+  function acknowledgeVisibleReply() {
+    if (!isViewingChat(viewedChatId)) return
+    const notifications = useProactiveStore()
+    const unreadRawId = notifications.privateReplyRawId(viewedChatId)
+    if (unreadRawId && messages.value.some(m => m.role === 'assistant' && m.raw_id === unreadRawId)) {
+      notifications.markPrivateRead(viewedChatId, unreadRawId)
+    }
+  }
+
+  function setViewedChat(charId, owner) {
+    if (charId == null && viewingOwner !== owner) return
+    viewedChatId = charId
+    viewingOwner = charId == null ? null : owner
+    acknowledgeVisibleReply()
+  }
+
+  function receiveSavedReply(charId, rawId) {
+    const notifications = useProactiveStore()
+    if (isViewingChat(charId)) notifications.markPrivateRead(charId, rawId)
+    else notifications.addPrivateReply(charId, rawId)
+  }
+
+  function setGuesses(data) {
+    guesses.value = data ? { a: data.a, b: data.b } : null
+    guessSourceRawId.value = data?.source_raw_id ?? null
+  }
+
   function applyImageEvent(d) {
     if (Number(d.characterId) !== Number(activeCharId.value)) return
     imageRevision++
@@ -122,18 +165,42 @@ export const useChatStore = defineStore('chat', () => {
     if (d.event === 'generate_done') { gm.genStatus = 'done'; gm.images = d.images; dialogueRevision.value++ }
     if (d.event === 'generate_error') { gm.genStatus = 'error'; gm.genError = d.error }
   }
-  onEvent('private_chat_image', applyImageEvent)
-  onEvent('private_chat_aux', d => {
+  onScopeDispose(onEvent('private_chat_image', applyImageEvent))
+  onScopeDispose(onEvent('private_chat_aux', d => {
     if (Number(d.characterId) !== Number(activeCharId.value)) return
     const user = [...messages.value].reverse().find(m => m.role === 'user')
-    if (!d.clientMsgId || (user?.clientMsgId || user?.client_msg_id) !== d.clientMsgId) return
-    if (d.event === 'guesses') { guesses.value = { a: d.a, b: d.b }; guessSourceRawId.value = d.source_raw_id }
+    const matchesTurn = d.clientMsgId && (user?.clientMsgId || user?.client_msg_id) === d.clientMsgId
+    if (d.event === 'guesses') {
+      if (matchesTurn || !messages.value.length) setGuesses(d)
+      return
+    }
+    if (!matchesTurn) return
     if (d.event === 'affinity_update') { realtimeAffinity.value = d; affinityKey.value++ }
-  })
-  onEvent('connected', () => {
+  }))
+  onScopeDispose(onEvent('disconnected', () => { refreshCharactersOnReconnect = true }))
+  onScopeDispose(onEvent('connected', () => {
+    if (refreshCharactersOnReconnect) {
+      refreshCharactersOnReconnect = false
+      loadCharacters()
+    }
     if (streaming.value) restoreAfterStream = true
     else if (activeCharId.value) loadMessages(activeCharId.value)
-  })
+  }))
+  onScopeDispose(onEvent('private_chat_finished', ({ characterId, rawId }) => {
+    if (rawId) receiveSavedReply(characterId, rawId)
+    if (activeStream?.charId === characterId) return
+    if (activeCharId.value === characterId) loadMessages(characterId)
+    loadCharacters()
+  }))
+  if (typeof document !== 'undefined') {
+    const restoreVisibleChat = () => {
+      const id = activeCharId.value
+      acknowledgeVisibleReply()
+      if (!document.hidden && id && !activeStream && (failedTurn.value || readChatRecovery(id))) loadMessages(id)
+    }
+    document.addEventListener('visibilitychange', restoreVisibleChat)
+    onScopeDispose(() => document.removeEventListener('visibilitychange', restoreVisibleChat))
+  }
 
   // 先按开关选出可见消息，再分页和合并头像；原消息保留以支持即时切回。
   const settings = useSettingsStore()
@@ -169,27 +236,33 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function loadMessages(charId) {
+    if (activeCharId.value !== charId) return false
+    if (activeStream?.charId === charId) return true
     const request = ++historySeq
     const revision = imageRevision
+    const previousGuesses = guesses.value
     try {
       const d = await api.getMessages(charId);
       if (request !== historySeq || activeCharId.value !== charId) return false;
       if (revision !== imageRevision) return loadMessages(charId)
       if (!Array.isArray(d.messages)) return false;
-      const raw = d.messages || [];
+      const resume = d.activeChat;
+      const raw = resume?.transcriptMessageId ? d.messages.filter(m => m.id !== resume.transcriptMessageId) : d.messages;
       const result = rawToMessages(raw);
       let recovery = readChatRecovery(charId)
       if (recovery && d.completedClientMsgIds?.includes(recovery.clientMsgId)) { writeChatRecovery(charId, null); recovery = null }
-      failedTurn.value = recovery
-      if (!recovery) lastSendError.value = ''
-      if (recovery) {
+      failedTurn.value = resume ? null : recovery
+      lastSendError.value = failedTurn.value?.error || ''
+      if (recovery && !resume) {
         const user = result.find(m => m.role === 'user' && (m.client_msg_id === recovery.clientMsgId || m.id === recovery.userMessageId))
         if (!user) result.push({ id: uid(), role: 'user', type: 'text', content: recovery.content, clientMsgId: recovery.clientMsgId })
         else user.clientMsgId = recovery.clientMsgId
         result.push(...recoveredMessages(recovery))
-        lastSendError.value = recovery.error
       }
       messages.value = result;
+      if (guesses.value === previousGuesses) setGuesses(d.guesses)
+      if (d.unreadPrivateReplyRawId) receiveSavedReply(charId, d.unreadPrivateReplyRawId)
+      if (resume) void sendMessage(resume.content, resume.imageMode, { ...resume.options, retryClientMsgId: resume.clientMsgId, resume: true })
       for (const task of d.imageTasks || []) applyImageEvent({ characterId: charId, taskId: task.id,
         messageId: task.message_id, userRawId: task.user_raw_id, created_at: task.created_at,
         event: task.status === 'failed' ? 'generate_error' : 'generate_start', error: task.error_message })
@@ -250,6 +323,7 @@ export const useChatStore = defineStore('chat', () => {
           type: 'image_gen',
           genId: `hist_${msg.id}_${genSeq++}`,
           sourceMsgId: msg.id,
+          raw_id: msg.raw_id,
           genStatus: 'done',
           images: genImages.map(url => ({ url, base64: null })),
           created_at: msg.created_at,
@@ -279,19 +353,13 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function selectChar(charId) {
+    if (activeCharId.value === charId && activeStream) return true
     const selection = ++selectionSeq
-    clearImageTurns()
-    if (activeStream) {
-      cancelActiveStream()
-      streaming.value = false
-      streamingContent.value = ''
-      showTypingDots.value = false
-    }
+    detachActiveStream()
     activeCharId.value = charId
     messages.value = []
     resetToLatest()
-    guesses.value = null  // 切角色时清除候选词
-    guessSourceRawId.value = null
+    setGuesses(null)
     responseComplete.value = false
     lastSendError.value = ''
     failedTurn.value = null
@@ -318,12 +386,12 @@ export const useChatStore = defineStore('chat', () => {
   async function clearActiveMessages() {
     const id = activeCharId.value
     if (!id) return
-    cancelActiveStream()
-    streaming.value = false
-    streamingContent.value = ''
-    showTypingDots.value = false
+    if (activeStream) throw new Error('角色正在回复，请稍后再清空聊天记录')
     await api.clearMessages(id)
     writeChatRecovery(id, null)
+    if (id !== activeCharId.value) return
+    detachActiveStream()
+    historySeq++
     failedTurn.value = null
     messages.value = []
     resetToLatest()
@@ -336,6 +404,7 @@ export const useChatStore = defineStore('chat', () => {
     const result = await api.undoLastRound(id)
     if (!result.ok || !result.deleted) return
     writeChatRecovery(id, null)
+    if (id !== activeCharId.value) return
     failedTurn.value = null
 
     // 找到本地消息数组中最后一个 user 消息的 raw_id
@@ -412,16 +481,16 @@ export const useChatStore = defineStore('chat', () => {
     const id = activeCharId.value
     const char = characters.value.find(c => c.id === id)
     if (!id || char?.name === 'default') return
-    cancelActiveStream()
-    streaming.value = false
-    streamingContent.value = ''
-    showTypingDots.value = false
+    if (activeStream) throw new Error('角色正在回复，请稍后再删除')
     await api.deleteCharacter(id)
     writeChatRecovery(id, null)
-    failedTurn.value = null
-    messages.value = []
-    resetToLatest()
-    activeCharId.value = null
+    if (id === activeCharId.value) {
+      detachActiveStream()
+      failedTurn.value = null
+      messages.value = []
+      resetToLatest()
+      activeCharId.value = null
+    }
     await loadCharacters()
   }
 
@@ -430,17 +499,18 @@ export const useChatStore = defineStore('chat', () => {
     return messages.value.find(match) || [...imageTurns.values()].flatMap(turn => [...turn.images.values()]).find(match)
   }
 
-  async function sendMessage(content, imageMode = 'smart', { townContext, galgameMode = false, retryClientMsgId } = {}) {
-    if (streaming.value || !content.trim()) return
+  async function sendMessage(content, imageMode = 'smart', { townContext, galgameMode = false, retryClientMsgId, resume = false } = {}) {
+    if (activeStream || streaming.value || !content.trim()) return
     const charId = activeCharId.value
     if (!charId) return
 
+    historySeq++
     const sessionId = ++streamSeq
     let abort = () => {}
-    activeStream = { charId, id: sessionId, abort: () => abort() }
+    let detach = () => {}
+    activeStream = { charId, id: sessionId, detach: () => detach() }
 
-    guesses.value = null  // 用户主动发送 → 清除候选词
-    guessSourceRawId.value = null
+    setGuesses(null)
     responseComplete.value = false
     lastSendError.value = ''
     const now = new Date().toISOString()
@@ -456,10 +526,18 @@ export const useChatStore = defineStore('chat', () => {
     }
     failedTurn.value = null
     let dialogueSaved = false
-    const previousRecovery = retryClientMsgId ? readChatRecovery(charId) : null
+    const storedRecovery = readChatRecovery(charId)
+    const previousRecovery = storedRecovery?.clientMsgId === clientMsgId ? storedRecovery : null
     const recovery = { clientMsgId, content, imageMode, options: { townContext, galgameMode }, partial: previousRecovery?.partial || '', segments: previousRecovery?.segments || [], error: '上次回应中断，可以重试' }
+    function clearRecovery() {
+      if (readChatRecovery(charId)?.clientMsgId === clientMsgId) writeChatRecovery(charId, null)
+    }
     function checkpoint() {
       if (dialogueSaved) return
+      if (resume) {
+        const stored = readChatRecovery(charId)
+        if (stored && stored.clientMsgId !== clientMsgId) return
+      }
       const user = messages.value.find(m => m.role === 'user' && (m.clientMsgId || m.client_msg_id) === clientMsgId)
       recovery.userMessageId = user?.id
       writeChatRecovery(charId, recovery)
@@ -489,6 +567,10 @@ export const useChatStore = defineStore('chat', () => {
     function onSafetyFire() {
       if (!isCurrentStream(sessionId)) return
       if (!streaming.value) return
+      if (typeof document !== 'undefined' && document.hidden) {
+        resetSafetyTimer()
+        return
+      }
       // 检查是否有正在进行的生图任务
       const hasActiveGen = messages.value.some(m => !m.independentTask && m.type === 'image_gen' && m.genStatus !== 'done' && m.genStatus !== 'error')
       if (hasActiveGen && safetyMs < IMAGE_SAFETY_MS) {
@@ -539,6 +621,8 @@ export const useChatStore = defineStore('chat', () => {
     let fullResponse = ''
     let sawImageGen = false  // 本轮是否出现过生图任务（图即回复时禁止 "..." 兜底）
     let admissionError = null
+    let checkHistory = false
+    let terminalError = false
 
     for (let streamAttempt = 0; streamAttempt <= MAX_STREAM_RETRIES; streamAttempt++) {
       if (!isCurrentStream(sessionId)) break
@@ -552,13 +636,12 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       // ── 每轮尝试的状态 ──
-      let bubbleIds, bubbleText, msgSavedIdx, lastEvent, _bufTimer, pendingStickerTimers, pendingTextTimers
+      let bubbleIds, bubbleText, msgSavedIdx, _bufTimer, pendingStickerTimers, pendingTextTimers
       function initAttemptState() {
         const firstBubbleId = uid()
         bubbleIds = [firstBubbleId]
         bubbleText = ''
         msgSavedIdx = 0
-        lastEvent = null
         _bufTimer = null
         pendingStickerTimers = new Map()
         pendingTextTimers = new Map()
@@ -606,8 +689,9 @@ export const useChatStore = defineStore('chat', () => {
         revealTurnImages(imageTurn)
       }
 
-      const { stream, abort: streamAbort } = api.chatStream(charId, content, clientMsgId, imageMode, townContext, galgameMode)
+      const { stream, abort: streamAbort, detach: streamDetach } = api.chatStream(charId, content, clientMsgId, { imageMode, townContext, galgameMode, resume })
       abort = streamAbort
+      detach = streamDetach
       const reader = stream.getReader()
 
       try {
@@ -615,14 +699,15 @@ export const useChatStore = defineStore('chat', () => {
           const { done, value } = await reader.read()
           if (done) break
           if (!isCurrentStream(sessionId)) break
-          if (value?.type === 'event' || value?.type === 'data') resetSafetyTimer()
-          if (value?.type === 'event') lastEvent = value.event
-          if (value?.type === 'data') {
+          if (value) {
+            resetSafetyTimer()
+            const lastEvent = value.event
             const d = value.data
             if (lastEvent === 'response_end') { responseComplete.value = true; finishTurnImages(imageTurn) }
             if (lastEvent === 'dialogue_saved' || lastEvent === 'done') {
+              if (lastEvent === 'dialogue_saved' && isViewingChat(charId)) receiveSavedReply(charId, d.raw_id)
               dialogueSaved = true
-              writeChatRecovery(charId, null)
+              clearRecovery()
               failedTurn.value = null
               for (const m of messages.value) { if (m.recoveryKey === clientMsgId) delete m.recoveryKey }
               clearSafetyTimer()
@@ -631,7 +716,10 @@ export const useChatStore = defineStore('chat', () => {
               lastSendError.value = ''
               dialogueRevision.value++
             }
-            if (lastEvent === 'error') lastSendError.value = d.message || '回应失败，请稍后重试'
+            if (lastEvent === 'error') {
+              terminalError = true
+              lastSendError.value = d.message || '回应失败，请稍后重试'
+            }
              //  token（只有 token 事件才写入回复气泡，避免 msg_saved 等带 content 的事件串入）
              if (lastEvent === 'token' && (d.content || (Array.isArray(d.images) && d.images.length))) {
                resetSafetyTimer(sawImageGen ? IMAGE_SAFETY_MS : TEXT_SAFETY_MS)
@@ -761,13 +849,12 @@ export const useChatStore = defineStore('chat', () => {
             }
             // ── guesses: 回复候选词 ──
             if (lastEvent === 'guesses' && d.a && d.b) {
-              guesses.value = { a: d.a, b: d.b }
-              guessSourceRawId.value = d.source_raw_id || null
+              setGuesses(d)
             }
             // ── queued: 日程系统延迟回复 ──
             if (lastEvent === 'queued') {
               dialogueSaved = true
-              writeChatRecovery(charId, null)
+              clearRecovery()
               queuedReplies.value[charId] = { currentActivity: d.currentActivity || '', estimatedReplyAt: d.estimatedReplyAt || null }
               // 清理临时气泡（后端已保存用户消息）
               for (const bid of bubbleIds) {
@@ -810,7 +897,7 @@ export const useChatStore = defineStore('chat', () => {
                  if (d.speaker) m.speaker = d.speaker
                  if (d.raw_id != null) m.raw_id = d.raw_id
                  m.speech_message_id = d.id
-                 m.speech_auto_token = chatSpeechAutoPlay.mark(`chat:${charId}`, d.id)
+                 if (!resume) m.speech_auto_token = chatSpeechAutoPlay.mark(`chat:${charId}`, d.id)
                   if (d.content !== undefined) m.content = d.content
                   if (Array.isArray(d.images) && d.images.length && !m.sticker_images?.length && !pendingStickerTimers.has(m)) {
                     scheduleSticker(m, d.images, !!d.leadingSticker)
@@ -819,7 +906,7 @@ export const useChatStore = defineStore('chat', () => {
                msgSavedIdx++
              }
               if (lastEvent === 'msg_saved' && d.role === 'user' && d.client_msg_id) {
-                const m = messages.value.find(x => x.role === 'user' && x.clientMsgId === d.client_msg_id)
+                const m = messages.value.find(x => x.role === 'user' && (x.clientMsgId || x.client_msg_id) === d.client_msg_id)
                 if (m) {
                   if (d.id) m.id = d.id
                   checkpoint()
@@ -835,7 +922,7 @@ export const useChatStore = defineStore('chat', () => {
         // stream 正常结束（done=true）
         // 有完整气泡或服务端已保存 → 成功
         if (!isCurrentStream(sessionId)) break
-        if (dialogueSaved || thisAttemptHadMsgSaved) break
+        if (dialogueSaved || thisAttemptHadMsgSaved || terminalError) break
         if (thisAttemptHadBubble) { lastSendError.value = '回应中断，已保留收到的内容'; break }
         // 无意义空流（连接后立即关闭，无数据）→ 可重试
         if (streamAttempt < MAX_STREAM_RETRIES) {
@@ -856,7 +943,7 @@ export const useChatStore = defineStore('chat', () => {
         break
       } catch (err) {
         if (!isCurrentStream(sessionId)) break
-        if (townContext !== undefined && [400, 409].includes(err.status)) {
+        if (err.code?.startsWith('TOWN_CHAT_')) {
           admissionError = err
           // The town guard rejects before any chat write. Remove only this rejected optimistic turn.
           messages.value = messages.value.filter(m => m.clientMsgId !== clientMsgId && !bubbleIds.includes(m.id))
@@ -865,6 +952,12 @@ export const useChatStore = defineStore('chat', () => {
         }
         if (safetyFired) { break }
         if (err.name === 'AbortError') { break }
+        if (err.accepted || err.status) {
+          checkHistory = err.accepted && err.status === 404
+          terminalError = true
+          lastSendError.value = err.message
+          break
+        }
 
         console.error(`[chat] stream error (attempt ${streamAttempt + 1}):`, err.message)
 
@@ -901,16 +994,17 @@ export const useChatStore = defineStore('chat', () => {
         break
       } finally {
         if (_bufTimer) { clearTimeout(_bufTimer) }
-        memoryRecalling.value = false
         reader.releaseLock()
         if (!isCurrentStream(sessionId)) {
+          clearPendingEmojiTimers()
           clearSafetyTimer()
           // eslint-disable-next-line no-unsafe-finally -- 流已被新会话接管时静默退出是既定语义，不吞异常路径之外的逻辑
           return
         }
+        memoryRecalling.value = false
 
         // 判断此次尝试是否将重试（气泡已在 retry 路径中被清理，避免 finally 再次清理/兜底）
-        const isRetrying = !safetyFired && !thisAttemptHadBubble && !thisAttemptHadMsgSaved && streamAttempt < MAX_STREAM_RETRIES
+        const isRetrying = !terminalError && !safetyFired && !thisAttemptHadBubble && !thisAttemptHadMsgSaved && streamAttempt < MAX_STREAM_RETRIES
         if (!isRetrying && !admissionError) {
           // 从后往前删 trailing 空泡
           for (let i = bubbleIds.length - 1; i >= 0; i--) {
@@ -956,12 +1050,13 @@ export const useChatStore = defineStore('chat', () => {
         if (!fullResponse.trim() && recovery.partial) messages.value.push(...recoveredMessages(recovery))
         checkpoint()
         failedTurn.value = { ...recovery }
-      } else if (admissionError) writeChatRecovery(charId, null)
+      } else if (admissionError) clearRecovery()
       streaming.value = false; streamingContent.value = ''; showTypingDots.value = false
       finishTurnImages(imageTurn)
       activeStream = null
-      if (restoreAfterStream) { restoreAfterStream = false; await loadMessages(charId) }
-      if (retryClientMsgId && dialogueSaved) await loadMessages(charId)
+      const reload = restoreAfterStream || checkHistory || (retryClientMsgId && dialogueSaved)
+      restoreAfterStream = false
+      if (reload) await loadMessages(charId)
       if (!admissionError) await loadCharacters()
     }
     if (admissionError) throw admissionError
@@ -1095,5 +1190,5 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
-    loadCharacters, loadMessages, expandWindow, selectChar, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
+    loadCharacters, loadMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })

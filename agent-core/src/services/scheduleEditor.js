@@ -19,6 +19,7 @@ import { overlaps } from './cohabitationSchedule.js';
 import { refreshResidenceDailySleep } from './cohabitationPersistence.js';
 
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+export const MAX_APPOINTMENT_DAYS = 7;
 
 /** 聊天约定的最长时长（分钟）：LLM 偶尔输出「00:57~23:59」这类霸占全天的时段，必须封顶 */
 const MAX_APPOINTMENT_MINUTES = 360;
@@ -85,13 +86,13 @@ export function sanitizeActivityInput(patch = {}, { clampCrossMidnight = false }
   };
 }
 
-function saveTodaySchedule(characterId, schedule) {
+function saveScheduleSnapshot(characterId, schedule, date = getLocalDateKey()) {
   const db = getDb();
-  db.prepare(`
+  return db.prepare(`
     UPDATE daily_schedules
     SET schedule_json = ?, generated_at = CURRENT_TIMESTAMP
     WHERE character_id = ? AND schedule_date = ?
-  `).run(JSON.stringify(schedule), characterId, getLocalDateKey());
+  `).run(JSON.stringify(schedule), characterId, date).changes;
 }
 
 /** 载入今日日程（ensureTodaySchedule 首次派生快照时返回的是 JSON 字符串，统一成数组） */
@@ -104,12 +105,25 @@ function loadTodaySchedule(characterId) {
   return null;
 }
 
+export function loadAppointmentSchedule(characterId, date) {
+  if (date === getLocalDateKey()) {
+    const schedule = loadTodaySchedule(characterId);
+    return schedule?.length ? schedule : null;
+  }
+  const row = getDb().prepare('SELECT schedule_json FROM daily_schedules WHERE character_id=? AND schedule_date=?').get(characterId, date);
+  if (!row) return null;
+  try {
+    const schedule = JSON.parse(row.schedule_json);
+    return Array.isArray(schedule) && schedule.length ? schedule : null;
+  } catch { return null; }
+}
+
 function finishEdit(characterId) {
   for (const id of refreshResidenceDailySleep(getDb(), characterId)) { invalidateCache(id); syncSleepingState(id); }
 }
 
 /** 日程更改成功 → 广播给前端（右上角 toast） */
-function broadcastScheduleChanged(characterId, activity, targetDate = null) {
+export function broadcastScheduleChanged(characterId, activity, targetDate = null) {
   try {
     const row = getDb().prepare('SELECT display_name FROM characters WHERE id = ?').get(characterId);
     broadcast('schedule_changed', {
@@ -172,7 +186,7 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
   }
   markEdited(updated[index], 'manual');
 
-  saveTodaySchedule(characterId, updated);
+  saveScheduleSnapshot(characterId, updated);
   finishEdit(characterId);
   console.log(`[scheduleEditor] Manual edit char ${characterId} #${index}: ${clean.startTime}-${clean.endTime} ${clean.activity}`);
   broadcastScheduleChanged(characterId, clean);
@@ -184,9 +198,10 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
  * 覆盖与新时间段重叠的条目（跨午夜条目按需拆分），修剪相邻条目保持 24 小时无空档。
  * @returns {{ ok: boolean, reason?: string, activity?: object }}
  */
-export function applyScheduleChange(characterId, newActivity, now = new Date()) {
+export function applyScheduleChange(characterId, newActivity, now = new Date(), { date = getLocalDateKey(now), notify = true } = {}) {
   assertScheduleEditable();
-  const schedule = loadTodaySchedule(characterId);
+  const today = getLocalDateKey(now);
+  const schedule = loadAppointmentSchedule(characterId, date);
   if (!schedule || !Array.isArray(schedule)) {
     return { ok: false, reason: 'no_schedule' };
   }
@@ -205,7 +220,7 @@ export function applyScheduleChange(characterId, newActivity, now = new Date()) 
   }
 
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  if (newE <= nowMin) {
+  if (date === today && newE <= nowMin) {
     return { ok: false, reason: 'expired' }; // 约定时段已经过去了，插入没有意义
   }
   if (schedule.some(a => a.sharedEventId && overlaps(a, clean))) return { ok: false, reason: 'shared_activity_conflict' };
@@ -263,10 +278,10 @@ export function applyScheduleChange(characterId, newActivity, now = new Date()) 
   // endTime 00:00 是「当天午夜收尾」写法，等同于 23:59，不需要也不应该改写
   if (toMin(last.endTime) < 1439 && last.endTime !== '00:00') last.endTime = '23:59';
 
-  saveTodaySchedule(characterId, merged);
-  finishEdit(characterId);
+  if (!saveScheduleSnapshot(characterId, merged, date)) return { ok: false, reason: 'no_schedule' };
+  if (date === today) finishEdit(characterId);
   console.log(`[scheduleEditor] Applied schedule change char ${characterId}: ${marked.startTime}-${marked.endTime} ${marked.activity} (${merged.length} activities now)`);
-  broadcastScheduleChanged(characterId, marked);
+  if (notify) broadcastScheduleChanged(characterId, marked, date === today ? null : date);
   return { ok: true, activity: marked };
 }
 
@@ -287,7 +302,7 @@ export function updateSpecialMomentStatus(characterId, startTime, status) {
   if (!act) return false;
 
   act.specialMomentStatus = status;
-  saveTodaySchedule(characterId, schedule);
+  saveScheduleSnapshot(characterId, schedule);
   return true;
 }
 
@@ -297,14 +312,14 @@ export function updateSpecialMomentStatus(characterId, startTime, status) {
  * 未来某天的约定先入队，到 target_date 当天由 ensurePendingScheduleChanges
  * 合并进当日日程（合并后照常进入当天的特殊朋友圈队列）
  */
-export function queueScheduleChange(characterId, targetDate, activity, source = 'chat') {
+export function queueScheduleChange(characterId, targetDate, activity, source = 'chat', { notify = true } = {}) {
   const db = getDb();
   db.prepare(`
     INSERT INTO pending_schedule_changes (character_id, target_date, activity_json, status, source)
     VALUES (?, ?, ?, 'pending', ?)
   `).run(characterId, targetDate, JSON.stringify(activity), source);
   console.log(`[scheduleEditor] Queued schedule change char ${characterId} for ${targetDate}: ${activity.startTime}-${activity.endTime} ${activity.activity}`);
-  broadcastScheduleChanged(characterId, activity, targetDate);
+  if (notify) broadcastScheduleChanged(characterId, activity, targetDate);
 }
 
 /**

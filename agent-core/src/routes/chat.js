@@ -43,7 +43,10 @@ import { parseEmojiText, buildEmojiNote, getCharacterEmojiMap } from '../service
 import { withGalgameEmojiPreference } from '../services/chatModePrompt.js';
 import { getReplyDelay, formatScheduleContext, getCurrentActivity, isTempWoken, extendTempWake } from '../services/scheduleManager.js';
 import { getGodWorldContext } from '../services/godSays/worldContext.js';
-import { detectAndApplyAppointment } from '../services/appointmentDetector.js';
+import {
+  PRIVATE_APPOINTMENT_RULE, PRIVATE_APPOINTMENT_TOOL_NAME,
+  createPrivateAppointmentTool, getPrivateAppointmentTurn,
+} from '../services/privateChatAppointments.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
 import { getStandingDisplay, publishStandingKeys } from '../services/standingDisplay.js';
 import { randomUUID as standingTurnId } from 'crypto';
@@ -56,12 +59,13 @@ import { getUserName, matchUser } from '../services/userSearch.js';
 import { buildChatContext, getSplitHistory, applyContextBudget } from '../services/contextAssembler.js';
 import { buildRecentGroupLogBlock } from '../services/groupChatEngine.js';
 import { getContextBudgetConfig } from '../services/memory/memoryConfig.js';
-import { chatStreamStarted, chatStreamEnded } from '../services/chatActivity.js';
+import { findPrivateChat, forgetPrivateChatReplays, getActivePrivateChat, startPrivateChat } from '../services/privateChatStreams.js';
+import { privateChatDate, readPrivateReplyGuesses, recordUnreadPrivateReply, savePrivateReplyGuesses } from '../services/privateChatState.js';
 import { createCharacterTownChatGuard, buildCharacterTownSceneBlock } from '../services/characterChatTownContext.js';
 import { buildPrivateMomentContext } from '../services/privateMomentContext.js';
 import { listRecentMailboxLetters } from '../services/privateMailboxContext.js';
 import { getTownState } from '../services/town/townService.js';
-import { streamPrivateChatImages, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatImageResume, retryPrivateImage } from '../services/privateChatImageTools.js';
+import { streamPrivateChatTools, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatToolResume, recordPrivateChatTool, retryPrivateImage } from '../services/privateChatImageTools.js';
 import { SHARED_IMAGE_PROMPT_RULE, buildSharedImageTask } from '../services/privateChatImagePrompt.js';
 
 const router = Router();
@@ -140,6 +144,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
   if (!Number.isSafeInteger(charId) || charId <= 0) {
     return res.status(400).json({ error: 'invalid character id' });
   }
+  if (getActivePrivateChat(charId)) return res.status(409).json({ error: '角色正在回复，请稍后再清空聊天记录' });
   const conversationId = `char_${charId}`;
 
   const doDelete = () => {
@@ -187,6 +192,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
     }
   }
 
+  forgetPrivateChatReplays(charId);
   res.json({ ok: true });
 });
 
@@ -194,6 +200,12 @@ router.delete('/characters/:id/messages', (req, res, next) => {
 router.delete('/characters/:id/messages/last-round', (req, res, next) => {
   const db = getDb();
   const conversationId = convId(req.params.id);
+  if (getActivePrivateChat(req.params.id)) return res.status(409).json({ error: '角色正在回复，请稍后再撤回' });
+  forgetPrivateChatReplays(req.params.id);
+  const clearPrivateReplyState = fromRawId => {
+    db.prepare('DELETE FROM private_chat_unread WHERE character_id=? AND raw_id>=?').run(req.params.id, fromRawId);
+    db.prepare('DELETE FROM private_chat_guesses WHERE character_id=? AND source_raw_id>=?').run(req.params.id, fromRawId);
+  };
 
   const doDelete = () => {
     // 1. 找到最后一轮对话的起点（最后一条 user 消息的 raw_id）
@@ -222,6 +234,7 @@ router.delete('/characters/:id/messages/last-round', (req, res, next) => {
         db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ? AND end_msg_id >= ?`).run(conversationId, lastRawId);
         db.prepare('DELETE FROM private_chat_replies WHERE raw_id=? OR user_raw_id=?').run(lastRawId, lastRawId);
         db.prepare(`DELETE FROM raw_messages WHERE id = ?`).run(lastRawId);
+        clearPrivateReplyState(lastRawId);
       } finally {
         db.pragma('foreign_keys = ON');
       }
@@ -254,6 +267,7 @@ router.delete('/characters/:id/messages/last-round', (req, res, next) => {
       db.prepare(`DELETE FROM private_chat_replies WHERE user_raw_id IN (SELECT id FROM raw_messages WHERE conversation_id=? AND id>=?) OR raw_id IN (SELECT id FROM raw_messages WHERE conversation_id=? AND id>=?)`).run(conversationId,lastUserRawId,conversationId,lastUserRawId);
       db.prepare(`DELETE FROM raw_messages WHERE conversation_id = ? AND id >= ?`)
         .run(conversationId, lastUserRawId);
+      clearPrivateReplyState(lastUserRawId);
     } finally {
       db.pragma('foreign_keys = ON');
     }
@@ -286,6 +300,7 @@ router.delete('/characters/:id/messages/last-round', (req, res, next) => {
 router.get('/characters/:id/messages', (req, res) => {
   const db = getDb();
   const conversationId = convId(req.params.id);
+  res.set('Cache-Control', 'no-store');
 
   const characterName = db.prepare('SELECT display_name FROM characters WHERE id=?').get(req.params.id)?.display_name;
   const rows = db.prepare(`
@@ -309,9 +324,17 @@ router.get('/characters/:id/messages', (req, res) => {
 
   res.json({
     messages,
+    activeChat: getActivePrivateChat(req.params.id)?.snapshot() ?? null,
+    guesses: config.features.replyGuesses ? readPrivateReplyGuesses(db, req.params.id) : null,
+    unreadPrivateReplyRawId: db.prepare(`SELECT u.raw_id FROM private_chat_unread u
+      JOIN raw_messages r ON r.id=u.raw_id WHERE u.character_id=?`).pluck().get(req.params.id) ?? null,
     completedClientMsgIds: db.prepare(`SELECT u.client_msg_id FROM private_chat_replies p
       JOIN raw_messages u ON u.id=p.user_raw_id JOIN raw_messages a ON a.id=p.raw_id
-      WHERE u.conversation_id=? AND u.client_msg_id IS NOT NULL`).all(conversationId).map(r => r.client_msg_id),
+      WHERE u.conversation_id=? AND u.client_msg_id IS NOT NULL
+      UNION
+      SELECT q.client_msg_id FROM reply_queue q
+      JOIN raw_messages u ON u.id=q.user_raw_msg_id AND u.client_msg_id=q.client_msg_id
+      WHERE q.character_id=? AND u.conversation_id=?`).all(conversationId, req.params.id, conversationId).map(r => r.client_msg_id),
     imageTasks: db.prepare(`SELECT t.*, p.message_id, p.user_raw_id FROM private_chat_image_turns p JOIN image_tasks t ON t.id=p.task_id JOIN messages m ON m.id=p.message_id WHERE p.conversation_id=? AND t.status != 'done'`).all(conversationId).map(t => ({
       ...t,
       created_at: toISODate(t.created_at),
@@ -361,23 +384,38 @@ router.get('/messages/:id', (req, res) => {
 });
 
 // POST /api/characters/:id/chat — 流式对话
-router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTownState }), async (req, res) => {
-  const { message, client_msg_id, force_image_gen, image_mode, galgame_mode } = req.body;
+router.get('/characters/:id/chat/:clientMsgId', (req, res) => {
+  const turn = findPrivateChat(req.params.id, req.params.clientMsgId);
+  if (!turn) return res.status(404).json({ error: '回复流已结束，请以聊天记录为准' });
+  const after = Number(req.query.after ?? 0);
+  if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: '回复流位置无效' });
+  turn.attach(res, after);
+});
+
+function attachActivePrivateChat(req, res, next) {
+  const turn = getActivePrivateChat(req.params.id);
+  if (turn && turn.clientMsgId === req.body?.client_msg_id) return turn.attach(res);
+  next();
+}
+
+router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTownChatGuard({ getDb, getTownState }), async (req, res) => {
+  const { message, client_msg_id: requestedId, force_image_gen, image_mode, galgame_mode } = req.body;
+  const client_msg_id = typeof requestedId === 'string' && requestedId ? requestedId : standingTurnId();
   const imageMode = ['off', 'smart', 'force'].includes(image_mode) ? image_mode : (force_image_gen ? 'force' : 'smart');
 
   if (typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'message is required' });
   }
 
-  // 登记活跃聊天流：整理 daemon 的空闲判定信号。
-  // 用 res 'close' 注销——无论哪条 early return / 异常路径都恰好触发一次，计数不泄漏。
-  chatStreamStarted();
-  res.on('close', () => chatStreamEnded());
-
   const db = getDb();
-  const characterId = req.params.id;
+  const characterId = Number(req.params.id);
   const soulEnabled = isSoulEnabled();
   if (!db.prepare('SELECT id FROM characters WHERE id=?').get(characterId)) return res.status(404).json({ error: '角色不存在' });
+  if (getActivePrivateChat(characterId)) {
+    return res.status(409).json({ code: 'PRIVATE_CHAT_BUSY', error: '角色正在回复上一条消息，请稍后再发送' });
+  }
+  const request = { clientMsgId: client_msg_id, content: message, imageMode,
+    options: { townContext: req.body.townContext, galgameMode: galgame_mode === true } };
   getStandingDisplay().select(Number(characterId));
   const standingTurn = getStandingDisplay().begin(characterId, client_msg_id || standingTurnId());
   const conversationId = convId(characterId);
@@ -466,8 +504,8 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
         const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
         if (character) {
           // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答 + 现场生图（用户消息仍照常进回复队列，醒后合并回复）
-          await handleDreamTalkReply(res, characterId, conversationId, userMsgId, character, message);
-          return;
+          const turn = startPrivateChat(characterId, request, res);
+          return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
         }
       }
 
@@ -537,8 +575,8 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
       if (character) {
         // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答（同上，回复队列不受影响）
-        await handleDreamTalkReply(res, characterId, conversationId, userMsgId, character, message);
-        return;
+        const turn = startPrivateChat(characterId, request, res);
+        return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
       }
 
       return res.json({
@@ -551,22 +589,12 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     }
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    'Connection': 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-  // 生图期间 SSE 流可能长时间无数据写入，禁用 socket/response 超时
-  req.socket.setTimeout(0);
-  res.setTimeout(0);
+  const turn = startPrivateChat(characterId, request, res);
   const send = (event, data) => {
     if (event === 'token' && data?.emojiKeys?.length) publishStandingKeys(standingTurn, data.emojiKeys);
-    if (res.writableEnded || res.destroyed) {
-      if (['guesses', 'affinity_update'].includes(event)) broadcast('private_chat_aux', { event, characterId, clientMsgId: client_msg_id, ...data });
-      return;
+    if (!turn.send(event, data) && ['guesses', 'affinity_update'].includes(event)) {
+      broadcast('private_chat_aux', { event, characterId, clientMsgId: client_msg_id, ...data });
     }
-    return res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
   try {
@@ -606,7 +634,6 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       send('response_end', {});
       send('dialogue_saved', { raw_id: completedReply.rawId });
       getStandingDisplay().complete(standingTurn);
-      res.end();
       return;
     }
 
@@ -757,6 +784,7 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     const narration = config.features.privateChatNarration;
     const characterName = character?.display_name || '角色';
     const hasLanguageStyle = hasActiveWorldLanguageStyle();
+    const appointmentTurn = getPrivateAppointmentTurn(db, { conversationId, userRawId: userRawMsgId, userInput: realInput });
     const activeSearchConfig = config.features.memory ? getActiveSearchConfig() : { enabled: false, timeoutMs: 4000 };
     const recallGateEnabled = activeSearchConfig.enabled;
     const recallRule = recallGateEnabled ? `<recall_tool>
@@ -769,7 +797,10 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
 每轮最多使用一次；只是闲聊或记忆片段已够用时不要使用。
 </recall_tool>` : '';
 
-    const privateRules = appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasLanguageStyle }), { narration });
+    const privateRules = [
+      appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasLanguageStyle }), { narration }),
+      appointmentTurn.enabled ? PRIVATE_APPOINTMENT_RULE : '',
+    ].filter(Boolean).join('\n\n');
     const identityRule = getDialogueIdentityRule(chatUserName);
     userInfoParts.push(identityRule);
 
@@ -1061,9 +1092,11 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     }
     if (worldSetting) dynamicBlocks.push('请遵循 <world_setting> 中的世界观设定。');
     const budgetConfig = config.features.memory ? getContextBudgetConfig() : { enabled: false, dynamicTokens: 8000 };
-    const budgetedBlocks = budgetConfig.enabled
-      ? applyBudgetToBlocks(dynamicBlocks, budgetConfig.dynamicTokens)
-      : dynamicBlocks;
+    // 预约状态只进当轮动态尾部，也保留在裁剪后的请求和回想续写里。
+    const buildDynamicBlocks = () => [
+      ...(budgetConfig.enabled ? applyBudgetToBlocks(dynamicBlocks, budgetConfig.dynamicTokens) : dynamicBlocks),
+      appointmentTurn.context,
+    ];
     // ── 群聊实况：角色所在的群 5 分钟内活跃时，在私聊聊天记录之前（消息层）注入
     //    群名 + 该群最近一次群聊摘要 + 最近两轮群聊记录（已剥掉 {} 生图 prompt）──
     const preHistoryMessages = [];
@@ -1083,7 +1116,7 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       summaryBlock,
       preHistoryMessages,
       history: checkpointHistory,
-      dynamicBlocks: budgetedBlocks,
+      dynamicBlocks: buildDynamicBlocks(),
     });
     const lorebookTurn = await prepareNarrativePrompt(originalBaseMsgs, {
       ...buildConversationLorebookContext(db, {conversationId, character, kind:'chat', userName:chatUserName, throughId:userRawMsgId, turnKey:String(userRawMsgId)}),
@@ -1106,24 +1139,13 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     // 普通聊天按原规则分句，三段式以完整的旁白或台词行为一个显示单元。
     const streamState = { splitter: createPrivateReplySplitter(narration, characterName), fullContent: '', collectedSegments: [], wasStopped: false };
 
-    // 客户端断开 SSE 时中止上游 LLM 请求，避免继续空烧 token。
-    // 必须监听 res 的 'close'，不能监听 req 的：Node ≥16 里 IncomingMessage 的 'close'
-    // 表示「请求体已读完」，实测请求到达后 ~42ms 就触发（此时 SSE 还没开始写），而本行在
-    // handler 深处才注册，事件早已错过 ⇒ 原来的 req.on('close') 永远不会触发，客户端超时
-    // 断开后上游仍会跑完整轮并照常计费。只有 ServerResponse 的 'close' 配合
-    // writableEnded=false 才代表「响应没写完，连接就断了」。
-    let clientGone = false;
+    // SSE 订阅可随时离开。模型请求由本轮生成期限和回想闸门控制。
     const upstreamAbort = new AbortController();
-    res.on('close', () => {
-      if (res.writableEnded) return; // 正常结束（我们自己 res.end()）不算断开
-      clientGone = true;
-      upstreamAbort.abort();
-    });
-
+    const deadline = AbortSignal.timeout(600_000);
     const streamOpts = {
       temperature: 0.72,
       label: '主聊天流',
-      signal: upstreamAbort.signal,
+      signal: AbortSignal.any([deadline, upstreamAbort.signal]),
     };
 
     // ── 阶段二 @memory 主动回想：首行行闸门（方案 §5.2）──
@@ -1131,19 +1153,22 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     // 检测为 O(1) 前缀判断；未触发时行为与现状一致。
     let recallQuery = null;
     let recallChecked = false;
-    const checkRecallGate = () => {
+    const checkRecallGate = (content = streamState.fullContent) => {
       if (recallChecked || !recallGateEnabled) return;
-      if (!/[\n\r]/.test(streamState.fullContent)) return; // 行未完整，继续等
+      if (!/[\n\r]/.test(content)) return; // 行未完整，继续等
       recallChecked = true;
-      const query = parseRecallInstruction(streamState.fullContent);
+      const query = parseRecallInstruction(content);
       if (query) {
         recallQuery = query;
         upstreamAbort.abort(); // 中断当前流（此时仅生成了一行指令，无可展示内容）
       }
     };
 
-    const imageResume = getPrivateChatImageResume(db, userRawMsgId);
-    let hadToolCalls = !!imageResume;
+    const toolResume = getPrivateChatToolResume(db, userRawMsgId, PRIVATE_APPOINTMENT_TOOL_NAME);
+    let hadToolCalls = !!toolResume;
+    const appointment = (appointmentTurn.enabled || toolResume?.assistant.tool_calls?.some(call => call.function.name === PRIVATE_APPOINTMENT_TOOL_NAME))
+      ? createPrivateAppointmentTool(db, { ...appointmentTurn, userRawId: userRawMsgId, characterId })
+      : null;
     const notifyImage = privateImageNotifier(characterId);
     function acceptImage(imageRequest, assistant, binding = {}) {
       const source = imageRequest ? { kind: 'tool', ...imageRequest } : { kind: 'dialogue' };
@@ -1176,27 +1201,43 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     async function consumeStream(streamMessages, signal) {
       // 仅主聊天流的本轮 user 头部增加模式偏好；重试和回想续写都从原始消息组装，避免重复叠加。
       const requestMessages = withGalgameEmojiPreference(streamMessages, { galgameMode: galgame_mode === true, hasEmojis: emojiMap.size > 0 });
-      const stream = streamPrivateChatImages(requestMessages, {
+      let lastActivityAt = 0;
+      function reportActivity() {
+        if (Date.now() - lastActivityAt >= 5_000) {
+          send('stream_activity', {});
+          lastActivityAt = Date.now();
+        }
+      }
+      const stream = streamPrivateChatTools(requestMessages, {
         ...streamOpts, signal, nativeStream: chatAgentStream, textStream: chatStream,
         imageMode, userInput: realInput,
-        resume: imageResume,
+        resume: toolResume,
         accept: acceptImage,
+        appointment: appointment && { ...appointment, accept: (call, assistant) => {
+          const result = appointment.accept(call, assistant);
+          hadToolCalls = true;
+          return result;
+        } },
+        onDraft: draft => {
+          reportActivity();
+          checkRecallGate(draft);
+          return !!recallQuery;
+        },
         skipTools: assistant => {
           if (!recallGateEnabled || recallChecked || !assistant?.content?.trim()) return false;
           recallChecked = true;
           recallQuery = parseRecallInstruction(assistant?.content || '');
           return !!recallQuery;
         },
-        record: (call, assistant, result) => { hadToolCalls = true; db.prepare('INSERT INTO private_chat_tool_calls (user_raw_id,call_id,assistant_json,arguments_json,result_json,task_id) VALUES (?,?,?,?,?,?)').run(userRawMsgId,call.id,JSON.stringify(assistant),call.function.arguments,JSON.stringify(result),result.task_id || null); },
+        record: (call, assistant, result) => {
+          recordPrivateChatTool(db, userRawMsgId, call, assistant, result);
+          if (result.status !== 'disabled') hadToolCalls = true;
+        },
         onUnavailable: () => send('image_unavailable', { message: '当前渠道不支持图片工具，本轮灵性配图不可用' }),
       });
-      let lastActivityAt = 0;
       for await (const chunk of stream) {
         // 分句尚未凑齐时也报告真实上游活动；没有新内容就不续命。
-        if (chunk && Date.now() - lastActivityAt >= 5_000) {
-          send('stream_activity', {});
-          lastActivityAt = Date.now();
-        }
+        if (chunk) reportActivity();
         const cleanChunk = chunk.replace(/<br\s*\/?>/gi, '').replace(/\n{2,}/g, '\n');
         streamState.fullContent += cleanChunk;
 
@@ -1212,6 +1253,7 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
         // stopped=true 后 feed() 不再产出 segment，但 fullContent 继续累积
       }
 
+      deadline.throwIfAborted();
       // 释放缓冲剩余 + flush 分句队列
       const { segments: lastSegs, stopped: wasStopped } = streamState.splitter.flushAll();
       lastSegs.forEach(emitSegment);
@@ -1220,11 +1262,9 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
 
     send('response_start', {});
     try {
-      await consumeStream(msgs, upstreamAbort.signal);
+      await consumeStream(msgs, streamOpts.signal);
     } catch (err) {
-      // 客户端已断开：立刻收摊。既不再跑 @memory 回想，也不落库——半截回复进了 raw_messages
-      // 会污染后续轮次的上下文，而这一轮用户已经放弃了。
-      if (clientGone) throw err;
+      deadline.throwIfAborted();
       // @memory 闸门主动 abort 属预期；其余错误维持原行为向上抛
       if (!recallQuery && !streamState.fullContent.trim()) throw err;
       if (!recallQuery) send('image_unavailable', { message: '回复流中断，未完成的图片调用未执行' });
@@ -1234,7 +1274,7 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
     // 空正文重试：端点在思考模式下偶发只产出推理、正文为空（finish=stop），
     // 表现为用户看到一个空气泡（最终由下方兜底写成 "..."）。此处最多补发一次请求；
     // 仍为空则维持原行为交给兜底，不改变任何既有分支。
-    if (!clientGone && !recallQuery && !hadToolCalls
+    if (!recallQuery && !hadToolCalls
       && !streamState.fullContent.trim()
       && streamState.collectedSegments.length === 0) {
       console.warn('[chat] 主聊天流返回空正文，重试一次');
@@ -1242,9 +1282,9 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       streamState.splitter = createPrivateReplySplitter(narration, characterName);
       streamState.wasStopped = false;
       try {
-        await consumeStream(msgs, upstreamAbort.signal);
+        await consumeStream(msgs, streamOpts.signal);
       } catch (err) {
-        if (clientGone) throw err;
+        deadline.throwIfAborted();
         if (!recallQuery && !streamState.fullContent.trim()) throw err;
         if (!recallQuery) send('image_unavailable', { message: '回复流中断，未完成的图片调用未执行' });
         if (recallQuery) console.log('[chat] empty-reply retry aborted for @memory recall');
@@ -1292,7 +1332,7 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
         summaryBlock,
         preHistoryMessages,
         history: checkpointHistory,
-        dynamicBlocks: budgetConfig.enabled ? applyBudgetToBlocks(dynamicBlocks, budgetConfig.dynamicTokens) : dynamicBlocks,
+        dynamicBlocks: buildDynamicBlocks(),
       });
       const recallMsgs = lorebookTurn.reapply ? await lorebookTurn.reapply(originalRecallMsgs) : originalRecallMsgs;
       recallQuery = null;
@@ -1306,16 +1346,10 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       streamState.splitter = createPrivateReplySplitter(narration, characterName);
       streamState.wasStopped = false;
 
-      // 同上：二次续写这一段同样只能在“真正的断开”时中止（req 的 close 在请求体读完就触发）
-      const recallAbort = new AbortController();
-      res.on('close', () => {
-        if (!res.writableEnded) recallAbort.abort();
-      });
       try {
-        await consumeStream(recallMsgs, recallAbort.signal);
+        await consumeStream(recallMsgs, deadline);
       } catch (err) {
-        // 客户端断开：不要补那条“走神”兜底文案，更不要落库（用户已经不在看了）
-        if (clientGone) throw err;
+        deadline.throwIfAborted();
         // 二次续写失败兜底：指令行已被吞、气泡已清空，不能让用户面对沉默。
         // 无任何内容时补一条角色化短文本并走正常落库；已有部分内容则保留半截回复。
         console.warn('[chat] @memory recall continuation failed:', err.message);
@@ -1365,15 +1399,16 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
       getStandingDisplay().complete(standingTurn);
       throw new Error('本轮没有可显示的台词，请重试');
     }
-    const reply = savePrivateChatReply(db, { conversationId, userRawId: userRawMsgId, content: rawContent, segments: parsedSegments,
+    const reply = savePrivateChatReply(db, { characterId, conversationId, userRawId: userRawMsgId, content: rawContent, segments: parsedSegments,
       emptyImageCarrier: strippedNarration && !rawContent && imageMode === 'force' });
     const rawMsgId = reply.rawId;
-    lorebookTurn.commit();
     send('dialogue_saved', { raw_id: rawMsgId });
 
     for (const { id, p } of reply.saved) {
       send('msg_saved', { id, raw_id: rawMsgId, role: 'assistant', content: p.content, speaker: p.speaker, images: p.images.length > 0 ? p.images : undefined, leadingSticker: p.leadingSticker, created_at: new Date().toISOString() });
     }
+    broadcast('private_chat_finished', { characterId, rawId: rawMsgId });
+    lorebookTurn.commit();
     const lastInsertRowid = reply.lastMessageId;
     getStandingDisplay().complete(standingTurn);
 
@@ -1501,16 +1536,6 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
 
         }
 
-        // 12.1 约定检测：用户消息命中约定句式时，用双方对话判断是否要改今日日程
-        //      （fire-and-forget，不阻塞记忆整理；命中后改日程 + 排入当天特殊朋友圈队列）
-        if (config.features.schedule !== false && character && displayContent && message) {
-          detectAndApplyAppointment({
-            character,
-            userText: message,
-            replyText: displayContent,
-          });
-        }
-
         await maybeSummarize(conversationId, {
           characterName: character?.display_name,
           userName: chatUserName,
@@ -1534,9 +1559,9 @@ router.post('/characters/:id/chat', createCharacterTownChatGuard({ getDb, getTow
 
   } catch (err) {
     console.error('Chat error:', err);
-    send('error', { message: err.message });
+    send('error', { message: err.name === 'TimeoutError' ? '角色回复超时，请稍后重试' : err.message });
   } finally {
-    res.end();
+    turn.finish();
   }
 });
 
@@ -1960,17 +1985,23 @@ ${contextBlock.content}`;
  * 回复猜想：根据最近对话预测用户接下来最可能回复的两句话
  * 独立轻量 LLM 调用（~200 tokens），不影响主回复质量
  */
-const dialogueGuessCache = new Map();
+const pendingDialogueGuesses = new Map();
 async function generateReplyGuesses(conversationId, character) {
-  const latest = getDb().prepare('SELECT id,role FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1').get(conversationId);
+  const db = getDb();
+  const localDate = privateChatDate();
+  const saved = readPrivateReplyGuesses(db, character.id, localDate);
+  if (saved) return saved;
+  const latest = db.prepare('SELECT id,role FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1').get(conversationId);
   if (latest?.role !== 'assistant') return null;
-  const key = `${conversationId}:${latest.id}`;
-  if (!dialogueGuessCache.has(key)) {
-    const pending = generateReplyGuessesUncached(conversationId, character).then(result => result ? { ...result, source_raw_id: latest.id } : null);
-    dialogueGuessCache.set(key, pending);
-    if (dialogueGuessCache.size > 100) dialogueGuessCache.delete(dialogueGuessCache.keys().next().value);
+  const key = `${latest.id}:${localDate}`;
+  if (!pendingDialogueGuesses.has(key)) {
+    const pending = generateReplyGuessesUncached(conversationId, character)
+      .then(result => typeof result?.a === 'string' && typeof result.b === 'string' && result.a.trim() && result.b.trim()
+        ? savePrivateReplyGuesses(db, character.id, latest.id, localDate, result) : null)
+      .finally(() => pendingDialogueGuesses.delete(key));
+    pendingDialogueGuesses.set(key, pending);
   }
-  return dialogueGuessCache.get(key);
+  return pendingDialogueGuesses.get(key);
 }
 async function generateReplyGuessesUncached(conversationId, character) {
   const db = getDb();
@@ -2065,21 +2096,11 @@ export function clearImageJudgeCounter(charId) {
  *    走完整 generate_start/progress/done 推送流（前端渲染生图气泡的遮罩与进度）。
  * SSE 事件契约与原睡眠路径一致；用户消息已照常写入 reply_queue，醒后仍会合并回复。
  */
-async function handleDreamTalkReply(res, characterId, conversationId, userMsgId, character, userMessage) {
+async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, userMessage) {
   const db = getDb();
   const narration = config.features.privateChatNarration;
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    'Connection': 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-  if (res.socket) res.socket.setTimeout(0);
-  res.setTimeout(0);
-  const send = (event, data) => {
-    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
-  };
+  const { send } = turn;
 
   let msgRowId = null;
   let genTaskId = null;
@@ -2096,7 +2117,7 @@ async function handleDreamTalkReply(res, characterId, conversationId, userMsgId,
     });
 
     // 1. 用户消息保存确认（先于 LLM 调用发送）
-    send('msg_saved', { id: userMsgId, role: 'user', created_at: new Date().toISOString() });
+    send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: turn.clientMsgId, created_at: new Date().toISOString() });
 
     // 2. 用户触发 → 当场造一场梦（幂等；已有本会话梦直接复用；失败不阻塞，梦话退化为无梦境上下文）
     dream = await ensureDreamOnDemand(characterId, character.sleep_until || null);
@@ -2110,16 +2131,22 @@ async function handleDreamTalkReply(res, characterId, conversationId, userMsgId,
 
     // 3. 双表写入（raw 带语境包裹，LLM 后续知道"我说过这个？我不记得了"；messages 展示纯文本），
     //    梦话文字先发出去
-    const rawResult = db.prepare(
-      `INSERT INTO raw_messages (conversation_id, role, content) VALUES (?, 'assistant', ?)`
-    ).run(conversationId, `（睡梦中的梦话）${talk}`);
-    const msgResult = db.prepare(
-      `INSERT INTO messages (conversation_id, raw_id, role, content, seq) VALUES (?, ?, 'assistant', ?, 0)`
-    ).run(conversationId, rawResult.lastInsertRowid, talk);
-    msgRowId = msgResult.lastInsertRowid;
+    const saved = db.transaction(() => {
+      const rawId = db.prepare(
+        `INSERT INTO raw_messages (conversation_id, role, content) VALUES (?, 'assistant', ?)`
+      ).run(conversationId, `（睡梦中的梦话）${talk}`).lastInsertRowid;
+      const messageId = db.prepare(
+        `INSERT INTO messages (conversation_id, raw_id, role, content, seq) VALUES (?, ?, 'assistant', ?, 0)`
+      ).run(conversationId, rawId, talk).lastInsertRowid;
+      recordUnreadPrivateReply(db, characterId, rawId);
+      return { rawId, messageId };
+    })();
+    msgRowId = saved.messageId;
+    turn.bindTranscript(msgRowId);
 
     send('token', { content: talk });
     send('bubble_break', {});
+    broadcast('private_chat_finished', { characterId, rawId: saved.rawId });
 
     // 4. 现场生成梦境配图：完整 generate_start/progress/done 推送流（用户正在等图，走高优先级队列）
     const finalPrompt = decorateDreamImagePrompt(imagePrompt);
@@ -2179,7 +2206,7 @@ async function handleDreamTalkReply(res, characterId, conversationId, userMsgId,
 
       invalidateGalleryCache();
 
-      send('generate_done', { taskId: genTaskId, images: result.images.map(img => ({ ...img, url: img.url })) , source: result.source });
+      send('generate_done', { taskId: genTaskId, images: urls.map(url => ({ url })), source: result.source });
     }
 
     console.log(`[dream] ${character.display_name} 睡中被叫，现编了一句梦话: "${talk}"${finalPrompt ? ' + 现场梦境图' : ''}`);
@@ -2203,7 +2230,7 @@ async function handleDreamTalkReply(res, characterId, conversationId, userMsgId,
     }
   } finally {
     send('done', {});
-    try { res.end(); } catch {}
+    turn.finish();
   }
 }
 

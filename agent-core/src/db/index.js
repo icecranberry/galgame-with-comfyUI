@@ -198,6 +198,17 @@ function initSchema(db) {
       user_raw_id INTEGER PRIMARY KEY REFERENCES raw_messages(id) ON DELETE CASCADE,
       raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS private_chat_unread (
+      character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+      raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS private_chat_guesses (
+      character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+      source_raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE,
+      local_date TEXT NOT NULL,
+      a TEXT NOT NULL,
+      b TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS private_chat_tool_calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_raw_id INTEGER NOT NULL, call_id TEXT NOT NULL,
       assistant_json TEXT NOT NULL, arguments_json TEXT NOT NULL, result_json TEXT NOT NULL, task_id INTEGER,
@@ -947,6 +958,7 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_messages_raw ON messages(raw_id);
     CREATE INDEX IF NOT EXISTS idx_raw_messages_conv ON raw_messages(conversation_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_private_chat_tool_calls_user ON private_chat_tool_calls(user_raw_id, id);
     CREATE INDEX IF NOT EXISTS idx_fragments_conv ON memory_fragments(conversation_id);
     CREATE INDEX IF NOT EXISTS idx_fragments_type ON memory_fragments(fragment_type);
     CREATE INDEX IF NOT EXISTS idx_summaries_conv ON rolling_summaries(conversation_id);

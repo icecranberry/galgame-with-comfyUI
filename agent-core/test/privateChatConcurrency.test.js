@@ -244,23 +244,25 @@ test('私聊图片与发送锁：真实测试库、HTTP 与前端 store 联测',
     assert.equal(raws().length, 4);
     assert.equal(chat.streaming, false);
   });
-  await t.test('反例：受理图片即强制解锁，会缺失上一轮上下文且丢失旧流文字回填', async () => {
-    const chat = setup('unsafe-early-unlock', { spoken: false, plainReply: '第二轮单独回复。' });
+  await t.test('文字未完成时，绕过发送锁直接请求也不会打乱同一角色的对话', async () => {
+    const chat = setup('server-turn-lock', { spoken: false, plainReply: '第二轮单独回复。' });
     const first = chat.sendMessage('给我看看红茶', 'smart');
     await until(() => state.imageStarted, '首轮文字尚未生成');
-    // 仅在测试中模拟提议的提前解锁；不修改生产实现。
-    chat.streaming = false;
-    await chat.sendMessage('提前发送第二句', 'off');
-    const nextContext = JSON.stringify(contexts.at(-1));
-    assert.ok(!nextContext.includes(state.reply), '第二轮确实没有第一轮完整文字');
+    const early = await fetch(`/api/characters/${state.id}/chat`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '提前发送第二句', client_msg_id: 'early', image_mode: 'off' }),
+    });
+    assert.equal(early.status, 409);
+    assert.equal((await early.json()).code, 'PRIVATE_CHAT_BUSY');
+    assert.equal(raws().length, 2, '被拒绝的第二句不写入对话');
     state.textGate.resolve();
     await first;
     await until(() => raws().some(row => row.content === state.reply), '旧轮正文最终落库');
-    assert.ok(!chat.messages.some(m => m.content === state.reply), '旧轮已退出前端消费，文字没有回填');
-    mark('unsafe_unlock_lost_context_and_old_stream');
+    assert.ok(chat.messages.some(m => m.content === state.reply.slice(0, -1)), '首轮文字正常回填');
+    await chat.sendMessage('文字结束后发送第二句', 'off');
+    assert.ok(JSON.stringify(contexts.at(-1)).includes(state.reply), '第二轮使用首轮完整文字作为上下文');
     state.imageGate.resolve();
-    await until(() => tasks()[0].status === 'done', '反例后台图片仍独立结束');
-    assert.equal(chat.messages.some(m => m.genStatus === 'done'), false, '被强制替换的旧文字流未结束，前台图片仍在等待；需重新加载恢复');
+    await until(() => tasks()[0].status === 'done' && chat.messages.some(m => m.genStatus === 'done'), '首轮配图独立结束并回填');
   });
   await t.test('睡眠梦话：文字已落库，仍被 await generateImage 卡住发送', async () => {
     const chat = setup('sleeping', { sleeping: true });

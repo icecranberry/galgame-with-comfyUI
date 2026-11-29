@@ -353,7 +353,6 @@ import GearIcon from './GearIcon.vue'
 import GamepadIcon from './GamepadIcon.vue'
 import GodEntryEmblem from './godSays/GodEntryEmblem.vue'
 import { useGodSaysStore } from '../stores/godSays.js'
-import { selectStandingCharacter } from '../utils/standingDisplay.js'
 
 const props = defineProps({
   isMobile: { type: Boolean, default: false },
@@ -498,10 +497,7 @@ watch(() => chat.characters.length, () => folderStore.load())
 
 onUnmounted(() => {})
 
-async function onCharClick(c) {
-  selectStandingCharacter(c.id)
-  proactive.markRead(c.id)
-  await chat.selectChar(c.id)
+function onCharClick(c) {
   router.push('/chat/' + c.id)
   if (props.isMobile) emit('charSelected')
 }
