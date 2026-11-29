@@ -8,7 +8,8 @@ export function listFilmEntries(run) {
     const age = frame.age ?? (stage === 'final' ? run.life?.age : run.life?.[stage + 'Age'])
     const label = frame.choiceLabel || FILMS[key] || frame.caption || '人生剧照'
     return { ...frame, key, stage, age, label, proofStyle: scenePrintStyle(frame) }
-  }).sort((a, b) => (a.age ?? Infinity) - (b.age ?? Infinity))
+  })
+  // Insertion order is exposure order; a reborn life repeats ages, so age is not a sort key.
 }
 
 export function useFilmReel(run, get) {

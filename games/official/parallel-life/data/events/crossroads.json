@@ -1,0 +1,1271 @@
+[
+  {
+    "id": "x_child_star",
+    "age": [
+      5,
+      9
+    ],
+    "mood": "lucky",
+    "chance": 0.35,
+    "major": true,
+    "scene": "film set, clapperboard, spotlight, stage lights, camera, backstage, indoors",
+    "when": {
+      "min": {
+        "chr": 8
+      },
+      "track": "none"
+    },
+    "text": "你在小区门口啃冰棍，一个戴墨镜的星探蹲下来问你：想不想上电视？",
+    "choices": [
+      {
+        "label": "签约当童星",
+        "result": {
+          "text": "你签下人生第一份合同，名字只会写一个字。第二天，你在奶粉广告里打了个嗝，火了。",
+          "effect": {
+            "chr": 1,
+            "mny": 1
+          },
+          "set": {
+            "track": "showbiz"
+          }
+        }
+      },
+      {
+        "label": "回家问家长",
+        "result": {
+          "text": "家长以为是骗子，拉着你连夜换了条上学路线。星探在小区门口蹲了一个星期。",
+          "effect": {
+            "int": 1
+          }
+        }
+      },
+      {
+        "label": "先要一根冰棍",
+        "chance": 0.3,
+        "success": {
+          "text": "星探给你买了十根冰棍，你边吃边签了约。公司说你吃冰棍的样子很有镜头感。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "track": "showbiz"
+          }
+        },
+        "fail": {
+          "text": "星探买完冰棍，转身签了你家的狗。现在狗的粉丝比你全家加起来都多。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      }
+    ],
+    "priority": true
+  },
+  {
+    "id": "x_sports_school",
+    "age": [
+      10,
+      12
+    ],
+    "mood": "normal",
+    "chance": 0.5,
+    "when": {
+      "min": {
+        "str": 6
+      },
+      "track": "none"
+    },
+    "text": "体校教练在操场边看了你一下午，最后掏出秒表：「孩子，有没有兴趣跑快点？」",
+    "choices": [
+      {
+        "label": "去读体校",
+        "result": {
+          "text": "你进了体校，每天跑二十圈。三个月后，你追公交车再也没输过。",
+          "effect": {
+            "str": 1
+          },
+          "tags": [
+            "健身狂"
+          ],
+          "set": {
+            "track": "sport"
+          }
+        }
+      },
+      {
+        "label": "跟教练赛一圈",
+        "check": {
+          "stat": "str",
+          "dc": 9
+        },
+        "success": {
+          "text": "你跑赢了教练。教练当场给体校打电话要人，顺便把烟戒了。",
+          "effect": {
+            "str": 2
+          },
+          "set": {
+            "track": "sport"
+          }
+        },
+        "fail": {
+          "text": "你跑到一半拐去买了根烤肠。教练说你天赋一般，但心态是世界冠军级的。",
+          "effect": {
+            "spr": 1
+          }
+        }
+      },
+      {
+        "label": "继续读书",
+        "result": {
+          "text": "你说要好好学习。教练叹了口气，留下一张名片，背面写着「后悔了随时打」。",
+          "effect": {
+            "int": 1
+          }
+        }
+      }
+    ],
+    "priority": true
+  },
+  {
+    "id": "x_gaokao",
+    "age": [
+      18,
+      18
+    ],
+    "mood": "normal",
+    "priority": true,
+    "major": true,
+    "scene": "classroom, school desk, paper, pencil, wall clock, window, sunlight, summer",
+    "when": {
+      "track": "none",
+      "reborn": false
+    },
+    "text": "六月七日，考场外站满了穿旗袍的家长。你攥着准考证，人生第一个大岔路口到了。",
+    "choices": [
+      {
+        "label": "全力冲刺",
+        "check": {
+          "stat": "int",
+          "dc": 9
+        },
+        "success": {
+          "text": "你写完最后一题还剩十分钟，用来把名字描粗了三遍。录取通知书来得比快递还快。",
+          "effect": {
+            "int": 1
+          },
+          "tags": [
+            "大学生"
+          ],
+          "set": {
+            "track": "academia"
+          }
+        },
+        "fail": {
+          "text": "你在数学卷上画满了辅助线，可惜没有一条能救你。分数出来，全家沉默地吃完了一顿饭。",
+          "effect": {
+            "spr": -2
+          },
+          "tags": [
+            "落榜生"
+          ]
+        }
+      },
+      {
+        "label": "去参加艺考",
+        "check": {
+          "stat": "chr",
+          "dc": 9
+        },
+        "success": {
+          "text": "你在考官面前即兴演了一棵被风吹的树，考官当场哭了，说想起了老家门口那棵。",
+          "effect": {
+            "chr": 1
+          },
+          "set": {
+            "track": "showbiz"
+          }
+        },
+        "fail": {
+          "text": "你演一棵树，考官问能不能演一棵会动的树。你没动，你也没考上。",
+          "effect": {
+            "spr": -1
+          },
+          "tags": [
+            "落榜生"
+          ]
+        }
+      },
+      {
+        "label": "不考了去摆摊",
+        "result": {
+          "text": "你在考场外支摊卖矿泉水和文件袋，一上午卖光五箱，家长们当场预订了明年的。",
+          "effect": {
+            "mny": 1
+          },
+          "set": {
+            "track": "startup"
+          }
+        }
+      },
+      {
+        "label": "闭眼蒙答题卡",
+        "chance": 0.15,
+        "success": {
+          "text": "你闭着眼涂完答题卡，选择题全对。阅卷老师调了三遍监控，最后给你写了封表扬信。",
+          "effect": {
+            "spr": 2
+          },
+          "tags": [
+            "大学生",
+            "学霸"
+          ],
+          "set": {
+            "track": "academia"
+          }
+        },
+        "fail": {
+          "text": "你蒙出了一张完美的对称图案。阅卷老师说很有艺术感，可惜这是数学卷。",
+          "effect": {
+            "spr": -1
+          },
+          "tags": [
+            "落榜生"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_gaokao_reborn",
+    "age": [
+      18,
+      18
+    ],
+    "mood": "twist",
+    "priority": true,
+    "major": true,
+    "scene": "classroom, school desk, wall clock, cicada, open window, summer, light rays",
+    "when": {
+      "track": "none",
+      "reborn": true
+    },
+    "text": "你又一次走进高考考场，看着卷子笑出了声：这道题，你上辈子错过。",
+    "choices": [
+      {
+        "label": "照着记忆答题",
+        "check": {
+          "stat": "int",
+          "dc": 4
+        },
+        "success": {
+          "text": "你提前四十分钟交卷，监考老师追出来问你是不是外星人。你说不是，是老玩家。",
+          "effect": {
+            "int": 2
+          },
+          "tags": [
+            "大学生",
+            "学霸"
+          ],
+          "set": {
+            "track": "academia"
+          }
+        },
+        "fail": {
+          "text": "你自信地默写了上辈子的答案，交卷后才想起来，上辈子你也没考好。",
+          "effect": {
+            "spr": -2
+          },
+          "tags": [
+            "落榜生"
+          ]
+        }
+      },
+      {
+        "label": "凭记忆买彩票",
+        "chance": 0.5,
+        "success": {
+          "text": "你按记忆里的开奖号码买了一注，中了。你第一次觉得重生不是梦，是理财。",
+          "effect": {
+            "mny": 5
+          },
+          "tags": [
+            "彩票中奖"
+          ]
+        },
+        "fail": {
+          "text": "你记错了一位号码，只中了五块钱。你拿它买了根冰棍，坐在路边想了一下午。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "这辈子先躺平",
+        "result": {
+          "text": "你在考场里睡了一觉，醒来觉得上辈子实在太累，这辈子先歇会儿。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_gaokao_again",
+    "age": [
+      19,
+      19
+    ],
+    "mood": "crisis",
+    "priority": true,
+    "when": {
+      "tags": [
+        "落榜生"
+      ],
+      "track": "none"
+    },
+    "text": "落榜一年，亲戚们见到你的第一句话都变成了「今年还考吗」。",
+    "choices": [
+      {
+        "label": "复读再战",
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "你在复读班坐了一年第一排，吃了两斤粉笔灰，终于考上了。",
+          "effect": {
+            "int": 1
+          },
+          "tags": [
+            "复读生",
+            "大学生"
+          ],
+          "untag": [
+            "落榜生"
+          ],
+          "set": {
+            "track": "academia"
+          }
+        },
+        "fail": {
+          "text": "你又落榜了，比去年还少三分。班主任说你很稳定，稳定地发挥失常。",
+          "effect": {
+            "spr": -2
+          }
+        }
+      },
+      {
+        "label": "报个野鸡大学",
+        "chance": 0.5,
+        "success": {
+          "text": "学校官网是用免费模板做的，但毕业证是真的。你成了全村第一个大学生。",
+          "effect": {
+            "mny": -1
+          },
+          "tags": [
+            "大学生"
+          ],
+          "untag": [
+            "落榜生"
+          ],
+          "set": {
+            "track": "academia"
+          }
+        },
+        "fail": {
+          "text": "交完学费你才发现，这所学校只有一个公众号和一个收款码。",
+          "effect": {
+            "mny": -2
+          },
+          "tags": [
+            "被骗过"
+          ]
+        }
+      },
+      {
+        "label": "直接进入社会",
+        "result": {
+          "text": "你把复习资料卖给收废品的，换了五十块钱，大步走进了社会。",
+          "effect": {
+            "spr": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_graduate",
+    "age": [
+      22,
+      23
+    ],
+    "mood": "normal",
+    "priority": true,
+    "major": true,
+    "scene": "graduation, mortarboard, diploma, campus, cherry blossoms, signpost, blue sky",
+    "when": {
+      "track": "academia",
+      "rank": [
+        1,
+        1
+      ]
+    },
+    "text": "毕业典礼上你把学士帽扔得最高，落地时被人踩扁了。一起扁掉的，还有你的方向感。",
+    "choices": [
+      {
+        "label": "考研",
+        "check": {
+          "stat": "int",
+          "dc": 10
+        },
+        "success": {
+          "text": "你在图书馆占座占到管理员给你发了员工卡，研究生录取通知终于来了。",
+          "effect": {
+            "int": 1
+          },
+          "set": {
+            "rankUp": 1
+          }
+        },
+        "fail": {
+          "text": "你决定在家二战。二战变成了三战，三战变成了专业躺平。",
+          "effect": {
+            "spr": -1
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      },
+      {
+        "label": "考公",
+        "check": {
+          "stat": "int",
+          "dc": 9
+        },
+        "success": {
+          "text": "你上岸了。家族群刷了一百个红包，三姨连夜开始给你物色对象。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "civil"
+          }
+        },
+        "fail": {
+          "text": "考公差零点五分没上，你顺手投的一份简历倒是中了。",
+          "set": {
+            "track": "office"
+          }
+        }
+      },
+      {
+        "label": "进大厂",
+        "check": {
+          "stat": "int",
+          "dc": 7
+        },
+        "success": {
+          "text": "你过五关斩六将进了大厂，工牌比你的脸还好看，你每天戴着它睡觉。",
+          "effect": {
+            "mny": 2
+          },
+          "set": {
+            "track": "office",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "大厂没要你，一家小公司要了。老板说你的简历是今年最像人写的一份。",
+          "set": {
+            "track": "office"
+          }
+        }
+      },
+      {
+        "label": "毕业就创业",
+        "chance": 0.35,
+        "success": {
+          "text": "你用毕业设计拉到一笔投资。公司开业那天，导师来剪彩，顺便要走了一点期权。",
+          "effect": {
+            "mny": 2
+          },
+          "set": {
+            "track": "startup",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "项目烧完了钱，只剩一屋子印着公司名字的文化衫，够你穿到退休。",
+          "effect": {
+            "mny": -3
+          },
+          "set": {
+            "track": "startup"
+          }
+        }
+      },
+      {
+        "label": "回家躺平",
+        "result": {
+          "text": "你拖着行李回了老家，躺在小时候的床上，觉得这四年像做了一场梦。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_drifting",
+    "age": [
+      19,
+      24
+    ],
+    "weight": 8,
+    "mood": "normal",
+    "when": {
+      "track": "none"
+    },
+    "text": "同龄人都有了去处，你还在家研究天花板的花纹。家长把你的充电器藏了起来。",
+    "choices": [
+      {
+        "label": "进厂打工",
+        "result": {
+          "text": "你进了电子厂，第一天就学会了一边拧螺丝一边背单词，虽然单词一个没记住。",
+          "effect": {
+            "mny": 1
+          },
+          "set": {
+            "track": "office"
+          }
+        }
+      },
+      {
+        "label": "去横店当群演",
+        "check": {
+          "stat": "chr",
+          "dc": 7
+        },
+        "success": {
+          "text": "你演一个被主角撞翻的路人，导演夸你摔得有层次，给你加了一句台词：「哎哟」。",
+          "effect": {
+            "chr": 1
+          },
+          "set": {
+            "track": "showbiz"
+          }
+        },
+        "fail": {
+          "text": "你在横店蹲了一个月，唯一的镜头是个背影，后期还给剪了。",
+          "effect": {
+            "spr": -1,
+            "mny": -1
+          }
+        }
+      },
+      {
+        "label": "去夜市摆摊",
+        "chance": 0.6,
+        "success": {
+          "text": "你的烤冷面摊排起长队，隔壁摊主跑来拜师，你收了三根烤肠当学费。",
+          "effect": {
+            "mny": 1
+          },
+          "set": {
+            "track": "startup"
+          }
+        },
+        "fail": {
+          "text": "出摊第一天就下暴雨，你在雨棚下吃光了自己的全部库存。",
+          "effect": {
+            "mny": -2
+          }
+        }
+      },
+      {
+        "label": "闭关考公",
+        "check": {
+          "stat": "int",
+          "dc": 10
+        },
+        "success": {
+          "text": "你关在屋里刷了一整年题，出关时上了岸。家长哭着把充电器还给了你。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "track": "civil"
+          }
+        },
+        "fail": {
+          "text": "你离分数线只差一点点。这一点点，大概有四十分。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "回家躺平",
+        "result": {
+          "text": "你把家里的沙发躺出了自己的形状，家长默默在沙发上贴了你的名字。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_drifting_late",
+    "age": [
+      25,
+      34
+    ],
+    "weight": 8,
+    "mood": "crisis",
+    "when": {
+      "track": "none"
+    },
+    "text": "快三十了，你简历上最长的经历是「待业」。HR 问待了几年，你掰着手指算了三分钟。",
+    "choices": [
+      {
+        "label": "去跑外卖",
+        "result": {
+          "text": "你骑着电动车跑遍全城，路比导航还熟，第一个月就收到了顾客送的锦旗。",
+          "effect": {
+            "str": 1,
+            "mny": 1
+          },
+          "set": {
+            "track": "office",
+            "rank": 1
+          }
+        }
+      },
+      {
+        "label": "开直播",
+        "check": {
+          "stat": "chr",
+          "dc": 8
+        },
+        "success": {
+          "text": "你对着镜头讲自己待业三年的心路历程，讲到第三句，直播间涌进十万人认亲。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "showbiz",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "你直播了一百天，粉丝从零涨到了三，其中两个是你的小号。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "回老家考编",
+        "check": {
+          "stat": "int",
+          "dc": 11
+        },
+        "success": {
+          "text": "你在老家图书馆坐了一年，考上了镇里的编制。七大姑八大姨终于安静了一个星期。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "track": "civil"
+          }
+        },
+        "fail": {
+          "text": "编制没考上，你倒把图书馆的书全看完了。管理员想把你招进去当吉祥物。",
+          "effect": {
+            "int": 1,
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "彻底躺平",
+        "result": {
+          "text": "你想通了：三十而立，你选择立在床上。从此你再也没设过闹钟。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_midlife",
+    "age": [
+      35,
+      45
+    ],
+    "weight": 6,
+    "mood": "crisis",
+    "chance": 0.5,
+    "major": true,
+    "scene": "office, night, desk, computer, office chair, window, city lights, cityscape, mug",
+    "when": {
+      "track": [
+        "office",
+        "academia",
+        "civil",
+        "startup"
+      ]
+    },
+    "text": "三十五岁生日，你对着蛋糕许愿，蜡烛没吹灭，发际线先灭了一截。要不要换个活法？",
+    "choices": [
+      {
+        "label": "裸辞创业",
+        "when": {
+          "track": [
+            "office",
+            "academia",
+            "civil"
+          ]
+        },
+        "chance": 0.4,
+        "success": {
+          "text": "你把辞职信拍在桌上，转身开了家公司。半年后前老板来应聘，你给了 TA 一个工位。",
+          "effect": {
+            "mny": 2,
+            "spr": 1
+          },
+          "set": {
+            "track": "startup",
+            "rank": 2
+          },
+          "next": {
+            "delay": 1,
+            "id": "x_q_midlife_misfit"
+          }
+        },
+        "fail": {
+          "text": "公司开了三个月就倒闭，你在仓库里数出两千个印着公司名的马克杯。",
+          "effect": {
+            "mny": -4
+          },
+          "set": {
+            "track": "startup"
+          },
+          "next": {
+            "delay": 1,
+            "id": "x_q_midlife_misfit"
+          }
+        }
+      },
+      {
+        "label": "苟住",
+        "result": {
+          "text": "你决定苟住。保温杯里的枸杞续了一杯又一杯，同事都说你的心态比工资还稳定。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "回家躺平",
+        "result": {
+          "text": "你回家睡了十四个小时，醒来觉得自己年轻了十岁，钱包也年轻了，空空的。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "slacker",
+            "rank": 2
+          }
+        }
+      },
+      {
+        "label": "去考公",
+        "when": {
+          "track": [
+            "office",
+            "academia",
+            "startup"
+          ]
+        },
+        "check": {
+          "stat": "int",
+          "dc": 12
+        },
+        "success": {
+          "text": "你和一群应届生同场考试，凭着十年熬出来的定力上了岸，成了考场传说。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "track": "civil"
+          }
+        },
+        "fail": {
+          "text": "你刷了一年题，报名时系统弹窗：年龄超过三十五周岁。你连考场门都没摸到。",
+          "effect": {
+            "spr": -2
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_retire",
+    "age": [
+      60,
+      63
+    ],
+    "mood": "normal",
+    "priority": true,
+    "when": {
+      "track": [
+        "office",
+        "academia",
+        "civil",
+        "startup",
+        "showbiz"
+      ]
+    },
+    "text": "退休通知来了，你收拾东西时翻出二十年前的工牌。照片上的人，头发比你多一倍。",
+    "choices": [
+      {
+        "label": "去跳广场舞",
+        "check": {
+          "stat": "chr",
+          "dc": 7
+        },
+        "success": {
+          "text": "你第一天就站上了广场舞 C 位，两支舞队为了抢你差点闹到社区调解。",
+          "effect": {
+            "spr": 2
+          },
+          "tags": [
+            "退休",
+            "广场舞"
+          ],
+          "set": {
+            "track": null
+          }
+        },
+        "fail": {
+          "text": "你跳错了所有的拍子，被安排在最后一排。但你笑得最开心，前排都偷偷学你。",
+          "effect": {
+            "spr": 1
+          },
+          "tags": [
+            "退休",
+            "广场舞"
+          ],
+          "set": {
+            "track": null
+          }
+        }
+      },
+      {
+        "label": "去河边钓鱼",
+        "result": {
+          "text": "你买齐了全套渔具，在河边坐了一整年，空军了一整年，脸晒得比鱼还黑。",
+          "effect": {
+            "spr": 1
+          },
+          "tags": [
+            "退休",
+            "钓鱼佬"
+          ],
+          "set": {
+            "track": null
+          }
+        }
+      },
+      {
+        "label": "返聘再干几年",
+        "result": {
+          "text": "你被返聘了，工资打对折，活儿一点没少。年轻同事管你叫「活字典」，也管你叫「救火队」。",
+          "effect": {
+            "spr": -1,
+            "mny": 2
+          },
+          "next": {
+            "delay": 3,
+            "id": "x_q_rehire_end"
+          }
+        }
+      },
+      {
+        "label": "回家带孙辈",
+        "when": {
+          "kids": [
+            1,
+            9
+          ]
+        },
+        "result": {
+          "text": "你回家带孙辈，一周被问了三百个为什么。比上班累多了，可你每天都是笑着睡着的。",
+          "effect": {
+            "spr": 1,
+            "str": -1
+          },
+          "tags": [
+            "退休"
+          ],
+          "set": {
+            "track": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_sport_retire",
+    "age": [
+      30,
+      34
+    ],
+    "mood": "normal",
+    "priority": true,
+    "when": {
+      "track": "sport"
+    },
+    "text": "你的膝盖先你一步申请了退役。队医拿着片子说：再跑下去，它要单独领一块奖牌了。",
+    "choices": [
+      {
+        "label": "留队当教练",
+        "result": {
+          "text": "你当了教练，第一天就对小队员喊出了当年最讨厌的那句：「再来十圈！」",
+          "effect": {
+            "spr": 1
+          }
+        }
+      },
+      {
+        "label": "去直播带货",
+        "check": {
+          "stat": "chr",
+          "dc": 8
+        },
+        "success": {
+          "text": "你喊「三二一上链接」的气势像起跑口令，观众吓得全下了单。",
+          "effect": {
+            "mny": 2
+          },
+          "set": {
+            "track": "showbiz",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "你在直播间做了两小时俯卧撑，观众看得很爽，但一单都没卖出去。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "开家健身房",
+        "chance": 0.5,
+        "success": {
+          "text": "健身房开业就爆满。会员说是冲着你这块招牌来的，其实是冲着门口的免费鸡蛋。",
+          "effect": {
+            "mny": 2
+          },
+          "set": {
+            "track": "startup",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "你卖出三百张年卡，开业第二个月，馆里只剩你一个人在练。",
+          "effect": {
+            "mny": -2
+          },
+          "set": {
+            "track": "startup"
+          }
+        }
+      },
+      {
+        "label": "回家躺平",
+        "result": {
+          "text": "你回了老家，把奖牌挂在鸡窝门口，母鸡下蛋都比以前积极了。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_slacker_awaken",
+    "age": [
+      26,
+      50
+    ],
+    "mood": "crisis",
+    "chance": 0.3,
+    "when": {
+      "track": [
+        "office",
+        "startup"
+      ],
+      "max": {
+        "spr": 3
+      }
+    },
+    "text": "凌晨两点，你改完第十八版方案，黑掉的屏幕里映出一张脸，它说：要不，算了吧？",
+    "choices": [
+      {
+        "label": "辞职躺平",
+        "result": {
+          "text": "你把工牌放在桌上，回家睡了三天三夜。醒来窗外阳光正好，你第一次听清了鸟叫。",
+          "effect": {
+            "spr": 3
+          },
+          "set": {
+            "track": "slacker"
+          }
+        }
+      },
+      {
+        "label": "继续卷",
+        "result": {
+          "text": "你灌下第三杯咖啡接着改，第十九版终于通过。甲方说：还是用第一版吧。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "带薪摸鱼",
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "你练成了睁着眼开会打盹的绝技，摸到年终考评，拿了个「最佳稳定奖」。",
+          "effect": {
+            "spr": 2
+          },
+          "tags": [
+            "摸鱼大师"
+          ]
+        },
+        "fail": {
+          "text": "你摸鱼时忘了关屏幕共享，全公司看着你玩了十分钟扫雷。",
+          "effect": {
+            "spr": -1,
+            "chr": -1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_admission_letter",
+    "age": [
+      18,
+      20
+    ],
+    "weight": 7,
+    "mood": "twist",
+    "when": {
+      "track": "academia",
+      "rank": [
+        1,
+        1
+      ]
+    },
+    "text": "你把录取通知书裱起来挂在客厅，亲戚来了先鞠一躬。三年后你才发现，挂的是快递单。",
+    "effect": {
+      "spr": 1
+    }
+  },
+  {
+    "id": "x_failed_summer",
+    "age": [
+      19,
+      26
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "when": {
+      "tags": [
+        "落榜生"
+      ],
+      "track": "none"
+    },
+    "text": "落榜后你在奶茶店打工，常有高三学生来请教经验。你说：「经验就是，别像我。」",
+    "effect": {
+      "mny": 1
+    }
+  },
+  {
+    "id": "x_first_day_office",
+    "age": [
+      18,
+      45
+    ],
+    "weight": 7,
+    "mood": "twist",
+    "when": {
+      "track": "office",
+      "rank": [
+        1,
+        2
+      ]
+    },
+    "text": "入职第一天，HR 带你参观工位，指着一盆绿萝说：「它是公司唯一准点下班的。」",
+    "effect": {
+      "spr": -1
+    }
+  },
+  {
+    "id": "x_first_day_civil",
+    "age": [
+      18,
+      50
+    ],
+    "weight": 7,
+    "mood": "lucky",
+    "when": {
+      "track": "civil",
+      "rank": [
+        1,
+        1
+      ]
+    },
+    "text": "上岸第一天，老同事递给你一个保温杯：「拿着，从今天起，这就是你的形状。」",
+    "effect": {
+      "spr": 1
+    }
+  },
+  {
+    "id": "x_showbiz_first_role",
+    "age": [
+      5,
+      40
+    ],
+    "weight": 6,
+    "mood": "twist",
+    "when": {
+      "track": "showbiz",
+      "rank": [
+        1,
+        1
+      ]
+    },
+    "text": "你演的第一个角色叫「背影」。导演说你的后脑勺很有故事感，特意多给了五秒镜头。",
+    "effect": {
+      "chr": 1
+    }
+  },
+  {
+    "id": "x_slacker_first_monday",
+    "age": [
+      18,
+      60
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "when": {
+      "track": "slacker",
+      "rank": [
+        1,
+        2
+      ]
+    },
+    "text": "躺平后的第一个周一，楼下的闹钟此起彼伏。你翻了个身，睡得比这辈子任何时候都香。",
+    "effect": {
+      "spr": 1
+    }
+  },
+  {
+    "id": "x_retired_monday",
+    "age": [
+      60,
+      75
+    ],
+    "weight": 7,
+    "mood": "twist",
+    "when": {
+      "tags": [
+        "退休"
+      ],
+      "track": "none"
+    },
+    "text": "退休后的第一个周一，你七点准时惊醒，打开电脑想打卡，才想起工号已经注销了。"
+  },
+  {
+    "id": "x_athlete_streamer",
+    "age": [
+      31,
+      45
+    ],
+    "weight": 6,
+    "mood": "twist",
+    "when": {
+      "events": [
+        "x_sport_retire"
+      ],
+      "track": "showbiz"
+    },
+    "text": "转行当主播后，你每次开播前都要做一套赛前热身。弹幕问：主播今天是卖货还是破纪录？"
+  },
+  {
+    "id": "x_q_midlife_misfit",
+    "age": [
+      0,
+      220
+    ],
+    "mood": "twist",
+    "queued": true,
+    "when": {
+      "track": "startup"
+    },
+    "text": "创业第一个月，你习惯性地在周报里@老板，写完才发现，老板就是你自己。",
+    "effect": {
+      "spr": -1
+    }
+  },
+  {
+    "id": "x_q_rehire_end",
+    "age": [
+      0,
+      220
+    ],
+    "mood": "normal",
+    "queued": true,
+    "when": {
+      "track": "any"
+    },
+    "text": "返聘期满，单位给你办了第二次欢送会。这次蛋糕上写着：「真的可以走了。」",
+    "effect": {
+      "spr": 1
+    },
+    "tags": [
+      "退休"
+    ],
+    "set": {
+      "track": null
+    }
+  }
+]

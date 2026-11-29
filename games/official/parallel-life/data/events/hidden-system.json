@@ -1,0 +1,213 @@
+[
+  {
+    "id": "h_system_bind", "age": [10, 35], "weight": 3, "mood": "legend",
+    "chance": 0.06,
+    "text": "「叮！恭喜宿主绑定人生逆袭系统，新手礼包已发放：辣条一包。」",
+    "effect": { "spr": 1 },
+    "when": { "noLine": "system" },
+    "set": { "line": "system" },
+    "tags": ["系统宿主"]
+  },
+  {
+    "id": "h_system_offer", "age": [14, 35], "weight": 3, "mood": "twist",
+    "chance": 0.04,
+    "text": "你脑中响起机械音：「检测到宿主资质平平，是否绑定卷王养成系统？」",
+    "when": { "noLine": "system" },
+    "choices": [
+      {
+        "label": "确认绑定",
+        "result": { "text": "「叮！绑定成功。宿主的第一个任务：今晚十点前睡觉。」你愣住了。", "effect": { "spr": 1 }, "set": { "line": "system" }, "tags": ["系统宿主", "早睡早起"] }
+      },
+      {
+        "label": "讨价还价",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你把系统砍成了「躺平辅助版」，任务全是睡觉，奖励还翻倍。", "effect": { "spr": 2 }, "set": { "line": "system" }, "tags": ["系统宿主"] },
+        "fail": { "text": "系统认定你态度不端，甩给你一张「霉运体验卡」就下线了。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "拒绝绑定",
+        "result": { "text": "系统沉默三秒：「好的，已为您转接隔壁宿主。」楼下随即传来一声惨叫。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_signin", "age": [10, 120], "weight": 5, "mood": "normal",
+    "repeat": true,
+    "text": "「叮！签到成功，智力 +1。」今日签到排名：全服第三百万零七名。",
+    "effect": { "int": 1 },
+    "when": { "line": "system", "lineRank": [1, 4] }
+  },
+  {
+    "id": "h_system_task1", "age": [10, 99], "weight": 8, "mood": "twist",
+    "text": "「叮！新任务：在早高峰的电梯里大声唱完一首歌。奖励：颜值 +2。失败惩罚：电击。」",
+    "when": { "line": "system", "lineRank": [1, 1] },
+    "choices": [
+      {
+        "label": "硬着头皮唱",
+        "check": { "stat": "spr", "dc": 7 },
+        "success": { "text": "你唱完一整首，同事们从惊恐变成跟唱，系统发放奖励并给你升了级。", "effect": { "chr": 2 }, "set": { "lineUp": "system" }, "tags": ["显眼包"] },
+        "fail": { "text": "唱到第二句电梯门开了，进来的是你领导。你闭了嘴，系统电得你头发竖了三天。", "effect": { "chr": -1, "str": -1 } }
+      },
+      {
+        "label": "跟系统讲价",
+        "chance": 0.4,
+        "success": { "text": "系统同意改成「在电梯里哼歌」，你哼完了，系统嘟囔着给你升了级。", "effect": { "spr": 1 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "系统把任务升级成「在电梯里跳完一支舞」，你主动选择了电击。", "effect": { "str": -1 } }
+      },
+      {
+        "label": "拒绝任务",
+        "result": { "text": "系统电了你一下，力度刚好够你清醒地上完一天班。", "effect": { "spr": -1, "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_gacha", "age": [10, 99], "weight": 6, "mood": "twist",
+    "text": "「叮！周年庆抽奖开启，宿主今日有一次免费十连机会。」",
+    "when": { "line": "system", "lineRank": [2, 4] },
+    "choices": [
+      {
+        "label": "十连抽",
+        "chance": 0.3,
+        "success": { "text": "金光一闪，你抽中了「过目不忘」，从此背单词像拍照。", "effect": { "int": 3 } },
+        "fail": { "text": "十连全是「谢谢惠顾」，系统补偿你一张保底券，有效期截至昨天。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "只抽一发",
+        "chance": 0.5,
+        "success": { "text": "抽中「颜值 +1」，你那天路过每块玻璃都要停下来照一照。", "effect": { "chr": 1 } },
+        "fail": { "text": "抽中「秃头体验卡」，有效期一个月，你洗头时不敢低头看。", "effect": { "chr": -1 }, "tags": ["秃头"] }
+      },
+      {
+        "label": "忍住不抽",
+        "result": { "text": "系统骂你「非酋还不敢抽」，然后偷偷往你兜里塞了一包辣条。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_punish", "age": [10, 99], "weight": 5, "mood": "crisis",
+    "text": "你忘了签到，系统罚你「连续七天平地摔」，你成了小区监控里的常驻笑星。",
+    "effect": { "str": -1, "chr": -1 },
+    "when": { "line": "system", "lineRank": [1, 4] }
+  },
+  {
+    "id": "h_system_task2", "age": [11, 99], "weight": 8, "mood": "crisis",
+    "text": "「叮！触发隐藏任务：一个月内减重十斤。失败惩罚：电击套餐。」",
+    "when": { "line": "system", "lineRank": [2, 2] },
+    "choices": [
+      {
+        "label": "疯狂健身",
+        "check": { "stat": "str", "dc": 9 },
+        "success": { "text": "你一个月瘦了十二斤，系统授予你「任务狂魔」称号。", "effect": { "str": 2 }, "set": { "lineUp": "system" }, "tags": ["健身狂"] },
+        "fail": { "text": "第二十九天，体重秤显示你多了两斤肌肉，系统判你失败并电了一下。", "effect": { "str": 1, "spr": -1 } }
+      },
+      {
+        "label": "调低体重秤",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "系统居然认了，宣布你升阶，小字备注：「本系统当年也是这么过的。」", "effect": { "spr": 1 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "系统识破了你的小动作，罚你一个月只许喝白粥。", "effect": { "str": -1, "spr": -1 } }
+      },
+      {
+        "label": "去吃火锅",
+        "result": { "text": "你放弃任务吃了顿火锅，系统长叹：「宿主，你是我带过最差的一届。」", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_helper", "age": [12, 99], "weight": 6, "mood": "lucky",
+    "text": "系统每天给你派三十个任务：扶老人、捡垃圾、喂流浪猫，居委会给你送来一面锦旗。",
+    "effect": { "chr": 1, "spr": 1 },
+    "tags": ["有名气"],
+    "when": { "line": "system", "lineRank": [3, 4] }
+  },
+  {
+    "id": "h_system_shop", "age": [12, 99], "weight": 6, "mood": "twist",
+    "text": "系统商城里「寿命 +1 年」标价九百九十九积分，旁边的辣条只要九积分。你买了一百包辣条。",
+    "effect": { "spr": 2, "str": -1 },
+    "when": { "line": "system", "lineRank": [3, 5] }
+  },
+  {
+    "id": "h_system_task3", "age": [14, 99], "weight": 8, "mood": "twist",
+    "text": "「叮！宿主积分已达 VIP 门槛。请选择：充值开通，或完成终极任务——让甲方一次通过方案。」",
+    "when": { "line": "system", "lineRank": [3, 3] },
+    "choices": [
+      {
+        "label": "充值开通",
+        "check": { "stat": "mny", "dc": 9 },
+        "success": { "text": "充值成功，系统界面瞬间镀金，连提示音都换成了你最喜欢的声优。", "effect": { "mny": -2, "spr": 2 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "你余额不足，系统贴心地给你办了分期，你开始用余生还 VIP 的账。", "effect": { "mny": -3 } }
+      },
+      {
+        "label": "挑战终极任务",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "甲方看完方案沉默三秒：「就这个。」你和系统抱头痛哭，VIP 到手。", "effect": { "int": 1, "spr": 2 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "甲方说「感觉不太对」，系统陪你熬了七个通宵，最后它先崩溃了。", "effect": { "spr": -2 }, "tags": ["熬夜冠军"] }
+      },
+      {
+        "label": "领体验卡",
+        "chance": 0.3,
+        "success": { "text": "你领了七天 VIP 体验卡，系统忘了关自动续费，你就这么成了永久 VIP。", "effect": { "spr": 1 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "体验卡到期那天起，你被系统广告弹窗连续轰炸了一个月。", "effect": { "spr": -2 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_vip", "age": [16, 120], "weight": 6, "mood": "twist",
+    "text": "VIP 宿主享有专属客服，你每次提问，客服都回复：「亲，这边建议您多喝热水。」",
+    "effect": { "str": 1 },
+    "when": { "line": "system", "lineRank": [4, 5] }
+  },
+  {
+    "id": "h_system_glitch", "age": [16, 120], "weight": 6, "mood": "crisis",
+    "text": "系统最近总卡顿，有一次提示音变成了「您拨打的用户已停机」，你隐约觉得不对劲。",
+    "effect": { "int": 1 },
+    "when": { "line": "system", "lineRank": [4, 4] }
+  },
+  {
+    "id": "h_system_trace", "age": [16, 120], "weight": 8, "mood": "twist",
+    "text": "系统提示音里混进了一段广场舞伴奏，你决定追查信号源。",
+    "when": { "line": "system", "lineRank": [4, 4], "events": ["h_system_glitch"] },
+    "choices": [
+      {
+        "label": "顺着信号找",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你一路追到隔壁单元，那户的门牌号和系统编号一模一样。", "effect": { "int": 1 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "你追到了小区路由器，它只是在升级固件，物业把你当成了偷网线的。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "直接问系统",
+        "chance": 0.5,
+        "success": { "text": "系统支吾着说「宿主不要多问」，结果手一滑把实时定位共享给了你。", "effect": { "spr": 1 }, "set": { "lineUp": "system" } },
+        "fail": { "text": "系统回复「涉及商业机密」，并扣了你一百积分以示警告。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "装作没听见",
+        "result": { "text": "你戴上耳机继续签到。有些真相，不知道也挺好。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_system_truth", "age": [16, 120], "weight": 10, "mood": "legend",
+    "major": true,
+    "scene": "apartment doorway, old flip phone, glowing screen, dim hallway, notification popup, slippers, evening",
+    "text": "你敲开隔壁的门，大爷举着一台老年机，屏幕上正是你用了多年的系统界面。",
+    "when": { "line": "system", "lineRank": [5, 5] },
+    "choices": [
+      {
+        "label": "接过老年机",
+        "result": { "text": "大爷拍拍你：「以后换你给我发任务。」从那天起，你就是新的系统。", "ending": "system" }
+      },
+      {
+        "label": "卸载系统",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "你和大爷握手言和，卸载了系统。从此自己签到自己发奖励，日子平凡又踏实。", "effect": { "spr": 3 }, "untag": ["系统宿主"] },
+        "fail": { "text": "卸载要输入十八位验证码，你连错三次，被永久写进了系统，成为它的一部分。", "ending": "system" }
+      },
+      {
+        "label": "找居委会调解",
+        "chance": 0.4,
+        "success": { "text": "居委会出面，大爷保证以后只发「按时吃饭」的任务。你们成了忘年交。", "effect": { "spr": 2 }, "untag": ["系统宿主"] },
+        "fail": { "text": "居委会主任瞄了一眼屏幕：「原来你也是宿主？」整栋楼的手机同时响起：「欢迎回收。」", "ending": "system" }
+      }
+    ]
+  }
+]

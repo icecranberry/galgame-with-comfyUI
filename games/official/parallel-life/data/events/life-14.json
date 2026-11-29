@@ -1,0 +1,26 @@
+[
+  {"id": "l_elder_dance_veteran", "age": [81, 95], "weight": 5, "mood": "lucky", "text": "你跳了三十多年广场舞，成了全市最年长的领舞。年轻队员跟不上你，偷偷把音乐调慢了。", "effect": {"str": 1, "spr": 2}, "when": {"tags": ["广场舞"]}},
+  {"id": "l_elder_building_elder", "age": [81, 100], "weight": 6, "mood": "normal", "text": "你成了整栋楼年纪最大的人。物业每次要停水，都先上门问你一句：您看行不行？", "effect": {"spr": 1}},
+  {"id": "l_elder_skateboard", "age": [81, 110], "weight": 5, "mood": "lucky", "text": "你八十多岁学会了滑板，每天在小区溜一圈。社区给你发了张奖状：最不让人省心的老人。", "effect": {"str": 1, "spr": 2}, "tags": ["老顽童"]},
+  {"id": "l_elder_three_teeth", "age": [81, 100], "weight": 5, "mood": "normal", "text": "你的牙只剩三颗，但颗颗坚挺。你用它们嗑完了一整袋瓜子，牙医说这是医学奇迹。", "effect": {"str": 1}},
+  {"id": "l_elder_match_three", "age": [81, 110], "weight": 5, "mood": "normal", "text": "你九十岁还在玩手机消消乐，打到了全国排行第三。你坚信第一和第二都开了外挂。", "effect": {"int": 1, "spr": 1}},
+  {"id": "l_elder_century", "age": [100, 105], "weight": 8, "mood": "lucky", "text": "你过一百岁生日，记者来问长寿秘诀。你说：别问那么多，多吃饭。这句话第二天上了热搜。", "effect": {"spr": 2}, "tags": ["长寿"], "next": {"delay": 10, "id": "l_q_century_reporter"}},
+  {"id": "l_q_century_reporter", "age": [0, 220], "mood": "lucky", "queued": true, "text": "你一百一十岁了。当年采访你的记者已经退休，TA拄着拐杖又来了一趟，问的还是同一个问题。", "effect": {"spr": 2}},
+  {"id": "l_elder_record_holder", "age": [100, 220], "weight": 3, "chance": 0.05, "mood": "legend", "text": "你成了世界纪录上最长寿的人。认证官来颁证书，你看了一眼，说上一位纪录保持者是你小学同桌。", "effect": {"spr": 3, "lif": 5}, "tags": ["长寿", "有名气"]},
+  {"id": "l_elder_fatal_candles", "age": [100, 220], "weight": 2, "chance": 0.05, "mood": "twist", "fatal": true, "text": "一百多岁的生日宴上，你一口气吹灭了所有蜡烛，全场欢呼。你觉得这口气用得差不多了，安心闭上了眼睛。"},
+  {"id": "l_elder_choice_bungee", "age": [88, 100], "weight": 6, "mood": "normal", "major": true, "scene": "bungee jumping platform, high bridge, deep canyon, safety harness, elastic rope, clear sky, strong wind, thrilling atmosphere", "text": "九十岁这年，你看见一张蹦极广告：年龄不限，勇者优先。", "choices": [
+    {"label": "纵身一跃", "check": {"stat": "str", "dc": 9}, "success": {"text": "你从八十米高空一跃而下，弹回来时还在空中比了个耶。工作人员说，你是今年喊声最响的游客。", "effect": {"str": 1, "spr": 4}, "tags": ["老顽童", "有名气"]}, "fail": {"text": "你跳下去了，弹了几个来回，假牙飞进了峡谷。你回家后坚称那是送给大自然的纪念品。", "effect": {"str": -1, "spr": 2}}},
+    {"label": "让人推一把", "chance": 0.5, "success": {"text": "工作人员一推，你尖叫着飞了出去。上来后你吵着要再跳一次，被景区劝回了家。", "effect": {"spr": 3}}, "fail": {"text": "工作人员刚碰到你，你就问了句「门票退不退」，然后被扶下平台，买了件纪念衫回家。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "在下面看", "result": {"text": "你在桥下看了一整天，给每个跳下来的人打分。最高分只给了七分，你说他们都没你年轻时勇敢。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_elder_choice_will", "age": [85, 110], "weight": 5, "mood": "normal", "text": "你决定立遗嘱，律师问你财产打算怎么分。", "choices": [
+    {"label": "全捐图书馆", "result": {"text": "你把积蓄捐给了社区图书馆。馆长在阅览室挂了块牌子，写着你的名字和一句：请保持安静。", "effect": {"spr": 2}, "tags": ["有名气"]}},
+    {"label": "画成藏宝图", "check": {"stat": "int", "dc": 9}, "success": {"text": "你把遗嘱画成了藏宝图，全小区的人找了好几年，比真收到遗产还开心。", "effect": {"spr": 2}}, "fail": {"text": "藏宝图画得太复杂，你自己也找不到当年藏了什么，只好又立了一份。", "effect": {"spr": -1}}},
+    {"label": "赌自己用不上", "chance": 0.5, "success": {"text": "你说活人不需要遗嘱，把律师打发走了。十年后你还硬朗着，律师先退休了。", "effect": {"spr": 2, "lif": 2}}, "fail": {"text": "你把律师打发走了。第二天下楼闪了腰，又哆哆嗦嗦把律师叫了回来。", "effect": {"str": -1}}}
+  ]},
+  {"id": "l_elder_choice_tv_secret", "age": [95, 220], "weight": 6, "mood": "lucky", "text": "电视台请你上节目，主持人问：您长寿的秘诀是什么？", "choices": [
+    {"label": "说真话", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你说：心大，啥都不往心里去。主持人追问细节时你已经睡着了，那期收视率破了纪录。", "effect": {"spr": 2}, "tags": ["有名气"]}, "fail": {"text": "你讲了半小时，讲着讲着忘了问题是什么。节目组只好把它剪成了一段菜谱。", "effect": {"spr": -1}}},
+    {"label": "胡编一个", "chance": 0.4, "success": {"text": "你说秘诀是每天倒立五分钟。第二天全国公园里倒立的人多了一倍，你成了倒立协会名誉会长。", "effect": {"spr": 3}, "tags": ["老顽童"]}, "fail": {"text": "你说秘诀是每天喝一杯醋。第二天醋卖断了货，你自己都买不着了。", "effect": {"spr": -1}}},
+    {"label": "拒绝上节目", "result": {"text": "你说长寿的秘诀就是别上电视，挂了电话，接着晒太阳。", "effect": {"lif": 1}}}
+  ]}
+]

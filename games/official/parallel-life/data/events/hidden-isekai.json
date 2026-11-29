@@ -1,0 +1,251 @@
+[
+  {
+    "id": "h_isekai_truck", "age": [16, 50], "weight": 3, "mood": "legend",
+    "chance": 0.04,
+    "major": true,
+    "scene": "city street, dump truck, glaring headlights, crosswalk, rain, night, motion blur, dramatic lighting",
+    "text": "过马路时，一辆泥头车亮着大灯朝你直冲过来，司机的表情写满了「又一个」。",
+    "when": { "noLine": "isekai" },
+    "choices": [
+      {
+        "label": "侧身闪避",
+        "check": { "stat": "str", "dc": 9 },
+        "success": { "text": "你一个侧滚翻躲开了泥头车，司机探出头冲你竖起大拇指，然后去找下一个人了。", "effect": { "str": 1, "spr": 1 } },
+        "fail": { "text": "你没躲开。眼前一黑再睁眼，是一片开着紫色花的草原，天上挂着两个月亮。", "set": { "world": "isekai", "line": "isekai" }, "tags": ["穿越者"] }
+      },
+      {
+        "label": "张开双臂",
+        "result": { "text": "你张开双臂迎了上去。再睁眼时，空中浮现一行字：「欢迎来到异世界，请选择你的初始天赋。」", "effect": { "spr": 1 }, "set": { "world": "isekai", "line": "isekai" }, "tags": ["穿越者"] }
+      },
+      {
+        "label": "原地发呆",
+        "chance": 0.5,
+        "success": { "text": "泥头车在你面前一米处刹住，司机摇下车窗：「请问火车站怎么走？」", "effect": { "spr": 1 } },
+        "fail": { "text": "你还在发呆，世界就换了个样子。路边的史莱姆正好奇地戳你的鞋。", "set": { "world": "isekai", "line": "isekai" }, "tags": ["穿越者"] }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_awake", "age": [16, 120], "weight": 10, "mood": "twist",
+    "text": "你在异世界醒来，属性面板显示：职业「村民 B」，唯一技能「熬夜」。",
+    "effect": { "spr": 1 },
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [1, 1] }
+  },
+  {
+    "id": "h_isekai_guild", "age": [16, 120], "weight": 8, "mood": "twist",
+    "text": "你去冒险者公会登记，前台让你把手放在水晶球上测魔力。",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [1, 1] },
+    "choices": [
+      {
+        "label": "认真测",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "水晶球炸了。公会沉默三秒后全员起立鼓掌，你被破格评为 B 级冒险者。", "effect": { "int": 1 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "水晶球显示「魔力：2」，门口那只史莱姆测出来是 3。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "掏出手机",
+        "chance": 0.5,
+        "success": { "text": "你掏出没电的手机，公会长当场认定是上古神器，给你发了冒险者执照。", "effect": { "spr": 1 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "手机被鉴定为「一块黑色的砖」，你被分配去后厨洗盘子。", "effect": { "str": 1 } }
+      },
+      {
+        "label": "先打零工",
+        "result": { "text": "你在酒馆端了一年盘子，学会了异世界语和应付三种醉汉的方法。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_slime", "age": [16, 120], "weight": 7, "mood": "normal",
+    "text": "你的第一个对手是史莱姆，打了三天没分出胜负，最后成了朋友，它现在住在你枕头里。",
+    "effect": { "spr": 1 },
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [1, 2] }
+  },
+  {
+    "id": "h_isekai_school", "age": [16, 120], "weight": 6, "mood": "lucky",
+    "text": "你报了魔法学院夜校，期末考试是用火球术烤红薯，你拿了全班第一。",
+    "effect": { "int": 1, "str": 1 },
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [1, 3] }
+  },
+  {
+    "id": "h_isekai_pancake", "age": [16, 120], "weight": 6, "mood": "lucky",
+    "text": "你在王都摆了个煎饼摊，凭一句「加个蛋吗」垄断了全城的早餐市场。",
+    "effect": { "mny": 3 },
+    "when": { "world": "isekai", "line": "isekai" }
+  },
+  {
+    "id": "h_isekai_goblin_bbq", "age": [16, 120], "weight": 6, "mood": "normal",
+    "text": "异世界名菜是烤哥布林腿，你尝了一口，味道像没放盐的鸡胸肉，你开始想念外卖。",
+    "effect": { "str": 1, "spr": -1 },
+    "when": { "world": "isekai", "line": "isekai" }
+  },
+  {
+    "id": "h_isekai_quest", "age": [16, 120], "weight": 4, "mood": "normal",
+    "repeat": true,
+    "text": "你在公会接了个委托：帮村长找猫。猫找到了，在魔王城门口晒太阳。",
+    "effect": { "mny": 1 },
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [1, 4] }
+  },
+  {
+    "id": "h_isekai_party", "age": [16, 120], "weight": 7, "mood": "twist",
+    "text": "你组了支冒险小队：路痴骑士、晕血牧师、社恐法师。目前最大的战绩是没被团灭。",
+    "effect": { "spr": 1 },
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [2, 3] }
+  },
+  {
+    "id": "h_isekai_famine", "age": [16, 120], "weight": 7, "mood": "crisis",
+    "text": "王国闹饥荒，国王召集各路贤者献策，你作为「异乡人」被点了名。",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [2, 4] },
+    "choices": [
+      {
+        "label": "推广种土豆",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你推广了土豆，王国从此顿顿土豆泥，你被封为「土豆伯爵」。", "effect": { "int": 1, "mny": 2 }, "tags": ["有名气"] },
+        "fail": { "text": "土豆发了芽你没注意，全国吃完集体闹肚子，你被通缉了半年。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "水晶球直播",
+        "chance": 0.4,
+        "success": { "text": "你用水晶球直播卖魔法药水，一晚上卖空三个仓库，顺手买回了全国的粮食。", "effect": { "mny": 3 } },
+        "fail": { "text": "直播间一共三个观众，其中两个是你的史莱姆。", "effect": { "mny": -1 } }
+      },
+      {
+        "label": "做一份 PPT",
+        "result": { "text": "饥荒没解决，但全国大臣都被你的 PPT 震撼了，从此开始写周报。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_sword", "age": [16, 120], "weight": 8, "mood": "twist",
+    "text": "圣剑插在神殿石台上，传说只有真正的勇者才拔得出来。",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [2, 2] },
+    "choices": [
+      {
+        "label": "用力拔",
+        "check": { "stat": "str", "dc": 11 },
+        "success": { "text": "你一把拔出圣剑，神殿钟声响彻王都，你是勇者了。", "effect": { "str": 1, "chr": 1 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "你拔了三天没拔动，最后把石台整个扛走了，神官当场气晕。", "effect": { "str": 1, "spr": -1 } }
+      },
+      {
+        "label": "研究石台",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "石台背面刻着「逆时针旋转」，你轻轻一拧，圣剑出鞘，勇者诞生。", "effect": { "int": 1 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "你照着古文念了一遍，石台开始唱歌，而且一唱就是一整年。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "在旁边卖烤串",
+        "result": { "text": "你在神殿门口卖了三年烤串，看着一百个人没拔出来，赚得盆满钵满。", "effect": { "mny": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_celebrity", "age": [16, 120], "weight": 6, "mood": "twist",
+    "text": "当上勇者后你天天剪彩、代言、出席村庄落成典礼，打魔王的事被排到了明年。",
+    "effect": { "spr": -1, "mny": 2 },
+    "tags": ["有名气"],
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [3, 4] }
+  },
+  {
+    "id": "h_isekai_spirits", "age": [16, 120], "weight": 8, "mood": "crisis",
+    "text": "四大精灵被魔王的手下封印了，你必须在一年内把它们全部救出来。",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [3, 3] },
+    "choices": [
+      {
+        "label": "特种兵营救",
+        "check": { "stat": "str", "dc": 12 },
+        "success": { "text": "你七天跑遍四个国度，把精灵们一口气全救了出来，被尊为「救世主」。", "effect": { "str": 1 }, "set": { "lineUp": "isekai" }, "tags": ["特种兵"] },
+        "fail": { "text": "跑到第三个国度你累倒在路边，被一只好心的哥布林捡回了家。", "effect": { "str": -1 } }
+      },
+      {
+        "label": "谈判赎人",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你用三百箱煎饼赎回了全部精灵，兵不血刃，成了救世主。", "effect": { "mny": -2 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "对方坐地起价，你签下了一份「每天给魔王军送早餐」的长期合同。", "effect": { "mny": -2 } }
+      },
+      {
+        "label": "发动群众",
+        "chance": 0.4,
+        "success": { "text": "你振臂一呼，全城百姓举着锅铲去救精灵，场面壮观，你成了救世主。", "effect": { "spr": 2 }, "set": { "lineUp": "isekai" } },
+        "fail": { "text": "百姓们积极响应，然后在集合点就地办起了庙会。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_portal", "age": [16, 120], "weight": 6, "mood": "twist",
+    "text": "你在古代遗迹里找到了通往原世界的传送阵，旁边刻着一行字：「仅限一次」。",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [2, 4] },
+    "choices": [
+      {
+        "label": "回家",
+        "result": { "text": "你回到了出事的那个路口，手机还剩一格电，里面有九百条未读消息。", "effect": { "spr": 2 }, "set": { "world": "normal" } }
+      },
+      {
+        "label": "留下来",
+        "result": { "text": "你把传送阵改造成了公共厕所，从此安心在异世界扎根。", "effect": { "spr": 1, "mny": 1 } }
+      },
+      {
+        "label": "先拿史莱姆试",
+        "chance": 0.5,
+        "success": { "text": "第二天，史莱姆从你老家寄来一张明信片。你放了心，决定再多待几年。", "effect": { "spr": 1 } },
+        "fail": { "text": "传送阵把你的一只拖鞋送回了现实，然后彻底熄灭了。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_demon_king", "age": [16, 120], "weight": 10, "mood": "legend",
+    "major": true,
+    "scene": "demon castle, throne room, glowing holy sword, purple flames, broken pillars, dark clouds, cape fluttering, epic battle",
+    "text": "魔王城最深处，魔王缓缓转身，顶着一对黑眼圈：「你终于来了，我已经加班三百年了。」",
+    "when": { "world": "isekai", "line": "isekai", "lineRank": [4, 4] },
+    "choices": [
+      {
+        "label": "正面决战",
+        "check": { "stat": "str", "dc": 13 },
+        "success": { "text": "圣剑与魔剑交击一千回合，你一剑劈开魔王城的屋顶，阳光照了进来。你成了异世界的传说。", "ending": "isekai" },
+        "fail": { "text": "你被魔王一招打飞回新手村，爬起来发现史莱姆正在给你包扎。", "effect": { "str": -1, "spr": -2 }, "next": { "delay": 3, "id": "h_isekai_rematch" } }
+      },
+      {
+        "label": "劝魔王辞职",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你帮魔王算了笔账，TA 发现自己三百年没领过加班费，当场辞职。你不战而胜，名留青史。", "ending": "isekai" },
+        "fail": { "text": "魔王被你说动了，然后把你拉进魔王军当了副手。三年后你发现 TA 的年终奖也是画的饼。", "effect": { "spr": -1 }, "next": { "delay": 3, "id": "h_isekai_rematch" } }
+      },
+      {
+        "label": "放下剑回家",
+        "result": { "text": "你对魔王说「这班我不上了」，转身踏进传送阵回到现实，兜里还揣着一块异世界煎饼。", "effect": { "spr": 2 }, "set": { "world": "normal" } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_rematch", "age": [0, 999], "mood": "crisis",
+    "queued": true,
+    "text": "三年后你重新站在魔王城下，这次魔王在门口挂了块牌子：「今日营业」。",
+    "when": { "world": "isekai" },
+    "choices": [
+      {
+        "label": "单刀赴会",
+        "check": { "stat": "str", "dc": 12 },
+        "success": { "text": "这一次你赢了。魔王倒下前笑着说：「终于能下班了。」异世界从此记住了你的名字。", "ending": "isekai" },
+        "fail": { "text": "你倒在魔王城的台阶上，最后看见的是魔王给你盖上了一件外套。", "fatal": true }
+      },
+      {
+        "label": "带上全村",
+        "chance": 0.5,
+        "success": { "text": "你带着全村老小杀进魔王城，魔王被村长骂了三个小时后投降。", "ending": "isekai" },
+        "fail": { "text": "村民们半路迷了路，你独自面对魔王。魔王叹了口气，把你传送回了现实。", "effect": { "spr": -1 }, "set": { "world": "normal" } }
+      }
+    ]
+  },
+  {
+    "id": "h_isekai_elder", "age": [60, 120], "weight": 7, "mood": "normal",
+    "text": "你在异世界活成了村口讲古的老人，孩子们最爱听的是「泥头车」的传说。",
+    "effect": { "spr": 2 },
+    "tags": ["老顽童"],
+    "when": { "world": "isekai", "line": "isekai" }
+  },
+  {
+    "id": "h_isekai_back_home", "age": [16, 120], "weight": 7, "mood": "twist",
+    "text": "回到现实后，你过马路时总会下意识念咒语，路人以为你在背单词。",
+    "effect": { "spr": 1 },
+    "when": { "tags": ["穿越者"], "line": "isekai" }
+  }
+]

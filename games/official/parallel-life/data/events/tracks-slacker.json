@@ -1,0 +1,341 @@
+[
+  {
+    "id": "t_slacker_up_1",
+    "age": [18, 45],
+    "weight": 7,
+    "mood": "twist",
+    "text": "你在家躺了三年，你妈放话：再不出门，明天就把无线网密码改了。",
+    "when": { "track": "slacker", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "出门遛个弯",
+        "check": { "stat": "spr", "dc": 7 },
+        "success": { "text": "你走下楼，发现小区里早有一群和你一样的闲人，他们热情地收你当了街溜子。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你刚到楼下就被阳光晃了一眼，以为世界末日到了，转身回屋又躺了一周。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "混进广场舞队",
+        "chance": 0.5,
+        "success": { "text": "你跟着广场舞队绕小区跳了一圈，阿姨们一致封你为本小区头号街溜子。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "领舞阿姨把你拉到了C位，你当场社死，连夜逃回了家。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "假装在线办公",
+        "result": { "text": "你对着电脑一脸严肃，你妈信了，还端来一碗汤。你趁机看完了一整季电视剧。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_up_2",
+    "age": [22, 55],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "公园湖边，一位老钓鱼佬把鱼竿递给你：「年轻人，想不想见识真正的躺平？」",
+    "when": { "track": "slacker", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "接过鱼竿",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "你在湖边坐了八小时，一条鱼没钓到，却感到前所未有的宁静。老人点头：你出师了。", "effect": { "spr": 2 }, "tags": ["钓鱼佬"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你坐了十分钟就开始刷手机，老人叹了口气收回鱼竿，说你的心还不够空。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "帮老人守钓位",
+        "chance": 0.4,
+        "success": { "text": "老人说鱼竿不要钱，只要你帮忙守着钓位。你守着守着，就成了资深钓鱼佬。", "effect": { "spr": 1 }, "tags": ["钓鱼佬"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你守了一下午，老人回来发现钓位被你睡成了一个人形坑，默默换了个地方。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "回棋摊看棋",
+        "result": { "text": "你回棋摊继续观战，大爷们夸你看棋的水平又涨了，下棋的水平没涨。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_up_3",
+    "age": [28, 65],
+    "weight": 6,
+    "mood": "twist",
+    "major": true,
+    "scene": "mountain, bamboo forest, wooden hut, mist, stream, tea set, morning",
+    "text": "你在鱼塘边坐了十年，忽然觉得城市太吵，连鱼都开始嫌你话多。",
+    "when": { "track": "slacker", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "收拾行囊进山",
+        "check": { "stat": "spr", "dc": 11 },
+        "success": { "text": "你在山里搭了间木屋，不带手机。三个月后下山买盐，被路人当成了世外高人。", "effect": { "spr": 3, "mny": -1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "进山第三天，你因为没信号点不了外卖，灰溜溜下了山，鱼塘老板笑了一整年。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "在阳台隐居",
+        "chance": 0.35,
+        "success": { "text": "你把阳台种成了竹林，宣布隐居。邻居送饭从不敲门，你成了全城离市中心最近的隐士。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你在阳台隐居了一天，物业以违规搭建为由，把竹子全收走了。", "effect": { "spr": -1, "mny": -1 } }
+      },
+      {
+        "label": "再钓十年",
+        "result": { "text": "你决定再钓十年，鱼塘老板感动得给你的年卡打了八折。", "effect": { "mny": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_up_4",
+    "age": [35, 80],
+    "weight": 5,
+    "mood": "legend",
+    "major": true,
+    "scene": "flock of pigeons, mountain temple, hammock, sunrise, mist, sacred light, stone steps",
+    "text": "你在山中躺了二十年。某天清晨，全城的鸽子飞到你门前，排成了一个「躺」字。",
+    "when": { "track": "slacker", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "躺着接受朝拜",
+        "check": { "stat": "spr", "dc": 13 },
+        "success": { "text": "你翻了个身就算还礼，鸽子们感动得咕咕直叫。从此世间多了一位躺平宗师。", "effect": { "spr": 4 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你一紧张坐了起来，鸽子们以为你要开始内卷，一哄而散，门口留下一地纪念品。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "撒把米当回礼",
+        "chance": 0.4,
+        "success": { "text": "鸽子们吃完米抹了抹嘴，合力衔来一块木匾，上书四个大字：躺平宗师。", "effect": { "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "米刚撒出去，就被路过的野猪吃光了。鸽子们失望地飞走了，野猪留了下来。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "翻身面朝墙",
+        "result": { "text": "你翻身面朝墙继续睡。鸽子们觉得你境界太高，不敢打扰，默默飞走了。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_cut_off",
+    "age": [18, 45],
+    "weight": 4,
+    "mood": "crisis",
+    "text": "爸妈宣布断粮，第二天一早把你和简历一起塞进出租车，司机直接开到了写字楼。",
+    "when": { "track": "slacker", "rank": [1, 2] },
+    "effect": { "spr": -2, "mny": 1 },
+    "set": { "track": "office" }
+  },
+  {
+    "id": "t_slacker_blind_date",
+    "age": [22, 50],
+    "weight": 5,
+    "mood": "crisis",
+    "text": "七大姑给你安排了相亲，放话你今天不去，就把你躺床上的照片做成红包封面。",
+    "when": { "track": "slacker", "rank": [1, 3], "love": ["single"] },
+    "choices": [
+      {
+        "label": "穿睡衣赴约",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "对方也穿着睡衣来了。你们聊了三小时怎么躺最舒服，相见恨晚。", "effect": { "spr": 2 }, "set": { "love": "dating" } },
+        "fail": { "text": "对方看了一眼你的睡衣，起身买单走人，顺手把你那份也付了。", "effect": { "spr": -1 }, "tags": ["相亲困难户"] }
+      },
+      {
+        "label": "假装发烧",
+        "chance": 0.5,
+        "success": { "text": "你演得太像，七大姑连夜给你炖了锅鸡汤，相亲改期到了明年。", "effect": { "spr": 1 } },
+        "fail": { "text": "七大姑带着体温计上门，测完三十六度五，当场押你出门。你迟到两小时，被骂到现在。", "effect": { "spr": -2 }, "tags": ["相亲困难户"] }
+      },
+      {
+        "label": "乖乖去相亲",
+        "result": { "text": "你准时到场，全程只说了三句话：「嗯」「还行」「我先走了」。", "tags": ["相亲困难户"] }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_lottery",
+    "age": [20, 80],
+    "weight": 2,
+    "mood": "twist",
+    "text": "你随手买的彩票中了头奖，亲戚连夜帮你注册了公司，你被迫当上老板，再没睡过懒觉。",
+    "when": { "track": "slacker", "rank": [2, 5] },
+    "effect": { "mny": 4, "spr": -2 },
+    "tags": ["彩票中奖"],
+    "set": { "track": "startup" }
+  },
+  {
+    "id": "t_slacker_takeout",
+    "age": [16, 45],
+    "weight": 3,
+    "repeat": true,
+    "text": "你又点了外卖，小哥熟练地把餐挂上门把手，顺手帮你把门口的垃圾也带走了。",
+    "when": { "track": "slacker", "rank": [1, 1] },
+    "effect": { "mny": -1 }
+  },
+  {
+    "id": "t_slacker_e_pickle",
+    "age": [16, 45],
+    "weight": 6,
+    "text": "你为了找一部下饭的电子榨菜翻了两小时，选好时饭已经凉透，你就着凉饭看完了。",
+    "when": { "track": "slacker", "rank": [1, 1] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_slacker_upside_down",
+    "age": [16, 45],
+    "weight": 6,
+    "text": "你的作息彻底颠倒，凌晨四点起床吃早饭，正好和楼下晨练的大爷打了个招呼。",
+    "when": { "track": "slacker", "rank": [1, 2] },
+    "effect": { "str": -1 },
+    "tags": ["熬夜冠军"]
+  },
+  {
+    "id": "t_slacker_relatives",
+    "age": [18, 45],
+    "weight": 6,
+    "mood": "twist",
+    "text": "过年回家，亲戚们围坐一圈，齐声问你：「最近在忙什么？」",
+    "when": { "track": "slacker", "rank": [1, 2] },
+    "choices": [
+      {
+        "label": "说自己在创业",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "你说在做「睡眠体验评测」，亲戚们听不懂但觉得很厉害，红包多给了一份。", "effect": { "mny": 1 } },
+        "fail": { "text": "二舅追问营收，你报出了外卖的月花费，全场陷入了长久的沉默。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "说自己在修行",
+        "chance": 0.4,
+        "success": { "text": "亲戚们被你严肃的表情镇住，没人敢再问，你安心吃完了一整盘饺子。", "effect": { "spr": 2 } },
+        "fail": { "text": "大姨说她认识一位大师，当场替你约了下周的相亲。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "埋头吃饭",
+        "result": { "text": "你一言不发吃完三碗饭，亲戚们转头去问表弟了，你松了口气。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_chess_watch",
+    "age": [18, 70],
+    "weight": 3,
+    "repeat": true,
+    "text": "你在公园棋摊边看了一下午，指点了十二次，被下棋的大爷赶走了三次。",
+    "when": { "track": "slacker", "rank": [2, 3] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_slacker_construction",
+    "age": [18, 70],
+    "weight": 6,
+    "text": "你在工地围栏外看挖掘机挖了一整天坑，工头以为你是监理，给你递了瓶水。",
+    "when": { "track": "slacker", "rank": [2, 2] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_slacker_skunked",
+    "age": [22, 75],
+    "weight": 6,
+    "text": "你钓了一整天，空军。回家路上去菜市场买了两条鱼，拍照发进钓友群说是自己钓的。",
+    "when": { "track": "slacker", "rank": [3, 3] },
+    "tags": ["钓鱼佬"]
+  },
+  {
+    "id": "t_slacker_stare_fish",
+    "age": [22, 80],
+    "weight": 5,
+    "text": "你和一条鲤鱼隔着水面对视了半小时，谁也没让步。最后鱼游走了，你觉得自己赢了。",
+    "when": { "track": "slacker", "rank": [3, 4] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_slacker_pond_owner",
+    "age": [22, 75],
+    "weight": 5,
+    "mood": "lucky",
+    "text": "鱼塘老板认识你太久了，眼看你空军十年，偷偷往你的钓位里放了两条鱼。",
+    "when": { "track": "slacker", "rank": [3, 3] },
+    "effect": { "spr": 2 }
+  },
+  {
+    "id": "t_slacker_fishing_rival",
+    "age": [22, 75],
+    "weight": 5,
+    "text": "隔壁钓位来了个装备豪华的新手，一小时钓了五条，还回头冲你笑了一下。",
+    "when": { "track": "slacker", "rank": [3, 4] },
+    "choices": [
+      {
+        "label": "挪到新手旁边",
+        "chance": 0.5,
+        "success": { "text": "你挪过去十分钟就上了一条大鱼，新手的笑容当场凝固。", "effect": { "spr": 2 } },
+        "fail": { "text": "你刚挪过去，鱼全游到了你原来的位置。新手又冲你笑了一下。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "比谁坐得更久",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "新手坐到天黑就撑不住走了，你又坐了三小时，守住了钓鱼佬的尊严。", "effect": { "spr": 1 }, "tags": ["钓鱼佬"] },
+        "fail": { "text": "你坐着坐着睡着了，醒来鱼竿已被鱼拖进湖里，是新手帮你捞了回来。", "effect": { "spr": -1, "mny": -1 } }
+      },
+      {
+        "label": "淡定收竿",
+        "result": { "text": "你告诉自己钓的是心情，然后在回家路上又买了一根新鱼竿。", "effect": { "mny": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_slacker_no_phone",
+    "age": [28, 85],
+    "weight": 6,
+    "text": "你三年没碰手机，下山时发现大家都在扫码付款，你从兜里掏出了一把硬币。",
+    "when": { "track": "slacker", "rank": [4, 4] },
+    "effect": { "mny": -1 }
+  },
+  {
+    "id": "t_slacker_mountain_life",
+    "age": [28, 85],
+    "weight": 6,
+    "text": "你在山里种菜、挑水、晒太阳，一年只说了十句话，其中八句是对鸡说的。",
+    "when": { "track": "slacker", "rank": [4, 4] },
+    "effect": { "str": 1, "mny": -1 },
+    "tags": ["早睡早起"]
+  },
+  {
+    "id": "t_slacker_mistaken_master",
+    "age": [28, 99],
+    "weight": 5,
+    "mood": "twist",
+    "text": "登山客把你当成世外高人，跪求人生真谛。你说了句「困了」，对方当场顿悟下了山。",
+    "when": { "track": "slacker", "rank": [4, 5] },
+    "effect": { "spr": 1, "chr": 1 }
+  },
+  {
+    "id": "t_slacker_teach_class",
+    "age": [35, 99],
+    "weight": 6,
+    "text": "你开班教人躺平，学费全免，结业考试是在床上躺满八小时，一年下来没人能毕业。",
+    "when": { "track": "slacker", "rank": [5, 5] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_slacker_philosophy",
+    "age": [35, 99],
+    "weight": 5,
+    "mood": "lucky",
+    "text": "有位教授把你写进哲学论文，题目叫《论不动的力量》。你听说后，翻了个身。",
+    "when": { "track": "slacker", "rank": [5, 5] },
+    "effect": { "spr": 1 },
+    "tags": ["有名气"]
+  },
+  {
+    "id": "t_slacker_legend_still",
+    "age": [16, 45],
+    "weight": 2,
+    "mood": "legend",
+    "chance": 0.05,
+    "text": "科学家来测量后宣布：你的躺姿是人类最省能量的状态，当场给你发了一笔科研经费。",
+    "when": { "track": "slacker", "rank": [1, 2] },
+    "effect": { "mny": 4, "spr": 3 },
+    "tags": ["有名气"]
+  },
+  {
+    "id": "t_slacker_legend_goldfish",
+    "age": [22, 99],
+    "weight": 2,
+    "mood": "legend",
+    "chance": 0.05,
+    "text": "你钓上一条会说话的金鱼，它说能实现一个愿望。你想了想：「别吵，我在钓鱼。」",
+    "when": { "track": "slacker", "rank": [3, 5] },
+    "effect": { "spr": 4, "lif": 8 }
+  }
+]

@@ -1,0 +1,55 @@
+[
+  {
+    "id": "h_parallel_newborn", "age": [0, 3], "weight": 4, "mood": "twist",
+    "chance": 0.15,
+    "text": "你出生时哭得很克制，护士隐约听见你嘟囔了一句：「上辈子是『{prevEnd}』？就这？」",
+    "effect": { "int": 1 },
+    "when": { "prev": true }
+  },
+  {
+    "id": "h_parallel_dream", "age": [8, 15], "weight": 4, "mood": "twist",
+    "chance": 0.15,
+    "text": "你梦见一个叫{prev}的人，在梦里过完了{prevAge}年。醒来后，你的作业本上多了 TA 的签名。",
+    "effect": { "spr": 1 },
+    "when": { "prev": true }
+  },
+  {
+    "id": "h_parallel_subway", "age": [20, 40], "weight": 4, "mood": "twist",
+    "chance": 0.15,
+    "text": "地铁上坐你对面的人，长得很像你梦里的{prev}。TA 也正盯着你看。",
+    "when": { "prev": true },
+    "choices": [
+      {
+        "label": "打个招呼",
+        "chance": 0.5,
+        "success": { "text": "你们聊了一路，发现对方也梦见过你。两人加了微信，备注都写着「上辈子」。", "effect": { "spr": 2 } },
+        "fail": { "text": "TA 戴上耳机换了节车厢，你这才发现自己认错了人，对方只是在看你身后的广告。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "假装看手机",
+        "result": { "text": "到站时 TA 经过你身边，轻声说了一句：「这辈子，好好活。」", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_parallel_fortune", "age": [30, 60], "weight": 4, "mood": "twist",
+    "chance": 0.15,
+    "text": "算命先生看完你的手相：「你上辈子叫{prev}，活到{prevAge}岁，结局是『{prevEnd}』。这辈子建议多喝热水。」",
+    "effect": { "mny": -1, "spr": 1 },
+    "when": { "prev": true }
+  },
+  {
+    "id": "h_parallel_diary", "age": [40, 70], "weight": 4, "mood": "normal",
+    "chance": 0.15,
+    "text": "你在旧货市场淘到一本日记，署名{prev}，最后一页写着：「如果有下辈子，替我多吃几顿火锅。」",
+    "effect": { "spr": 2 },
+    "when": { "prev": true }
+  },
+  {
+    "id": "h_parallel_elder", "age": [70, 110], "weight": 4, "mood": "lucky",
+    "chance": 0.15,
+    "text": "你忽然想起{prev}只活到了{prevAge}岁，决定再多活几年，替 TA 把这个世界看仔细一点。",
+    "effect": { "lif": 2, "spr": 1 },
+    "when": { "prev": true }
+  }
+]

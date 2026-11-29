@@ -1,0 +1,358 @@
+[
+  {
+    "id": "t_showbiz_up_1",
+    "age": [8, 40],
+    "weight": 7,
+    "mood": "lucky",
+    "text": "你在剧组跑了三年龙套，今天终于分到一句台词：「大人，不好了！」",
+    "when": { "track": "showbiz", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "加戏演出灵魂",
+        "check": { "stat": "chr", "dc": 8 },
+        "success": { "text": "你喊完「不好了」又追加了一段哭腔，这条片段播放破百万，你成了十八线网红。", "effect": { "chr": 1, "spr": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你一激动喊成了「大人，好了！」，全剧组笑场三分钟，导演决定让大人继续好着。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "拍幕后发短视频",
+        "chance": 0.4,
+        "success": { "text": "你拍的《群演的一天》意外爆火，评论区都在问盒饭在哪订，你顺势转型当了网红。", "effect": { "spr": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
+        "fail": { "text": "视频只有十二个播放，其中十个来自你妈，剩下两个是你妈的手机。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "老实念完台词",
+        "result": { "text": "你一字不差地念完，导演说「不错」，然后把这一句剪掉了。" }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_up_2",
+    "age": [16, 45],
+    "weight": 6,
+    "mood": "twist",
+    "major": true,
+    "scene": "talent show, stage, spotlight, microphone, confetti, judges table, audience",
+    "text": "一档选秀综艺邀请你参赛，海选现场挤满了和你一样想翻红的人。",
+    "when": { "track": "showbiz", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "唱跳原创歌曲",
+        "check": { "stat": "chr", "dc": 10 },
+        "success": { "text": "你的原创曲《别催了》引发全场大合唱，导师当场拍桌，你一路晋级成了当红艺人。", "effect": { "chr": 2, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你跳到一半鞋飞向了导师席，被剪成鬼畜视频，播放量比冠军还高，可惜不算票。", "effect": { "chr": -1, "spr": -1 } }
+      },
+      {
+        "label": "发动全家投票",
+        "chance": 0.35,
+        "success": { "text": "七大姑八大姨连夜注册了三百个账号，你踩着票数线惊险晋级，一夜翻红。", "effect": { "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "亲戚们投错了编号，把隔壁选手送进了决赛，TA在感言里特别感谢了你二舅。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "婉拒，继续直播",
+        "result": { "text": "你拒绝了邀请，当晚直播间涨了三个粉，全是来问你为什么不去的。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_up_3",
+    "age": [20, 50],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "一部投资过亿的大制作找你试镜主角，导演只给了你三十秒。",
+    "when": { "track": "showbiz", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "三秒飙出哭戏",
+        "check": { "stat": "chr", "dc": 12 },
+        "success": { "text": "你三秒落泪、十秒哭花妆、三十秒把导演也弄哭了。电影上映后，你成了顶流。", "effect": { "chr": 2, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你酝酿了二十九秒，第三十秒打了个喷嚏。导演说：「谢谢，下一位。」", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "给导演送锦旗",
+        "chance": 0.3,
+        "success": { "text": "导演被锦旗上「慧眼识珠」四个字打动，当场拍板用你。电影爆了，你成了顶流。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "导演把锦旗挂进了办公室，角色给了别人。那面锦旗至今还挂在那里。", "effect": { "mny": -1 } }
+      },
+      {
+        "label": "专心拍家庭剧",
+        "result": { "text": "你推掉试镜继续拍家庭剧，收视率稳得像楼下那家开了二十年的早餐摊。", "effect": { "chr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_up_4",
+    "age": [28, 70],
+    "weight": 5,
+    "mood": "legend",
+    "major": true,
+    "scene": "red carpet, film festival, camera flash, trophy, night, crowd, spotlight",
+    "text": "你凭一部电影入围国际电影节最佳表演奖，红毯上的闪光灯晃得你睁不开眼。",
+    "when": { "track": "showbiz", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "准备获奖感言",
+        "check": { "stat": "chr", "dc": 14 },
+        "success": { "text": "你捧回奖杯，感言只有一句「谢谢剧组盒饭」，全场起立鼓掌，你从此是殿堂巨星。", "effect": { "chr": 3, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "颁奖嘉宾念出了别人的名字，你的笑容在直播里定格九秒，成了年度表情包。", "effect": { "chr": -1, "spr": -2 } }
+      },
+      {
+        "label": "红毯上摔一跤",
+        "chance": 0.3,
+        "success": { "text": "你在红毯上一滑，顺势接了个完美劈叉，评审团集体改票，你当场封神成殿堂巨星。", "effect": { "chr": 2, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你摔得很真实，没有劈叉，只有一只飞出去的鞋。第二天，鞋比你先上了热搜。", "effect": { "chr": -2 } }
+      },
+      {
+        "label": "专心吃会场点心",
+        "result": { "text": "你没拿奖，但把会场的小蛋糕吃了个遍，记者称你是「全场心态最好的人」。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_hot_search",
+    "age": [16, 80],
+    "weight": 4,
+    "mood": "crisis",
+    "text": "你被拍到在路边摊一口气吃了五串烤腰子，「{me}饭量」冲上了热搜第一。",
+    "when": { "track": "showbiz", "rank": [2, 5] },
+    "choices": [
+      {
+        "label": "连夜写长文道歉",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你的道歉长文情真意切，网友看完纷纷去吃了烤腰子，摊主给你送来一面锦旗。", "effect": { "chr": 1 } },
+        "fail": { "text": "长文里一个错别字被放大了一万倍，网友说你连道歉都不走心，你的咖位应声下滑。", "effect": { "chr": -2 }, "set": { "rankUp": -1 } }
+      },
+      {
+        "label": "直播吃第六串",
+        "check": { "stat": "chr", "dc": 10 },
+        "success": { "text": "你直播吃完第六串，在线人数破了纪录，烧烤摊老板当场请你代言。", "effect": { "chr": 2, "mny": 1 }, "tags": ["显眼包"] },
+        "fail": { "text": "你吃到一半噎住了，弹幕全在刷「心疼腰子」，你的路人缘一夜清零。", "effect": { "chr": -1 }, "set": { "rankUp": -1 } }
+      },
+      {
+        "label": "关机装死",
+        "result": { "text": "你关机三天，回来发现热搜早换成了别人的离婚，你的粉丝也跟着跑了一半。", "effect": { "chr": -1, "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_persona_collapse",
+    "age": [18, 80],
+    "weight": 3,
+    "mood": "crisis",
+    "text": "你的「学霸人设」被扒出小学数学考过十二分，后援会连夜更名为「十二分俱乐部」。",
+    "when": { "track": "showbiz", "rank": [3, 5] },
+    "effect": { "chr": -2, "spr": -1 },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_showbiz_frozen",
+    "age": [16, 70],
+    "weight": 3,
+    "mood": "crisis",
+    "text": "公司宣布雪藏你，执行得过于认真：你的海报全进了冷库。三年后有人想起你，你已在老家开了冷饮店。",
+    "when": { "track": "showbiz", "rank": [2, 4] },
+    "effect": { "spr": -2, "mny": -1 },
+    "set": { "track": null }
+  },
+  {
+    "id": "t_showbiz_corpse",
+    "age": [8, 45],
+    "weight": 3,
+    "repeat": true,
+    "text": "你今天演了一整天尸体，躺得太专业，收工时场务把你和道具一起搬上了车。",
+    "when": { "track": "showbiz", "rank": [1, 1] }
+  },
+  {
+    "id": "t_showbiz_boxed_meal",
+    "age": [8, 45],
+    "weight": 6,
+    "text": "剧组盒饭里出现了一只鸡腿，全体群演为它上演了一场比正片还精彩的抢夺戏。",
+    "when": { "track": "showbiz", "rank": [1, 1] },
+    "effect": { "spr": 1 }
+  },
+  {
+    "id": "t_showbiz_director_yell",
+    "age": [8, 45],
+    "weight": 6,
+    "text": "导演举着大喇叭冲你喊：「走位像迷路的鸭子！」全剧组都转头看了过来。",
+    "when": { "track": "showbiz", "rank": [1, 2] },
+    "choices": [
+      {
+        "label": "现场学鸭子走",
+        "check": { "stat": "chr", "dc": 8 },
+        "success": { "text": "你嘎嘎两声踱回原位，导演笑场了，当场给你加了一句台词。", "effect": { "chr": 1, "spr": 1 }, "tags": ["显眼包"] },
+        "fail": { "text": "你学得太像，被道具组拉去演了一只真鸭子，戏份变多了，就是没露脸。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "连鞠三个躬",
+        "result": { "text": "你连鞠三躬，导演气消了，多发你一份盒饭当安慰。", "effect": { "spr": 1 } }
+      },
+      {
+        "label": "赌导演骂错人",
+        "chance": 0.5,
+        "success": { "text": "导演看了眼名单，发现骂的是你身后那位，尴尬地请你喝了杯奶茶。", "effect": { "spr": 1 } },
+        "fail": { "text": "导演确认骂的就是你，并顺手把你上周的走位也一起骂了。", "effect": { "spr": -2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_livestream",
+    "age": [14, 55],
+    "weight": 3,
+    "repeat": true,
+    "text": "你直播了三个小时，在线人数稳定在七个，其中五个是你自己的小号。",
+    "when": { "track": "showbiz", "rank": [2, 3] }
+  },
+  {
+    "id": "t_showbiz_selling",
+    "age": [14, 55],
+    "weight": 5,
+    "mood": "twist",
+    "text": "厂家寄来一箱「祖传防脱洗发水」，请你直播带货，佣金高得可疑。",
+    "when": { "track": "showbiz", "rank": [2, 3] },
+    "choices": [
+      {
+        "label": "当场试用",
+        "chance": 0.5,
+        "success": { "text": "你洗完头一根没掉，直播间三分钟卖空，厂家连夜寄来锦旗和续约合同。", "effect": { "mny": 2 } },
+        "fail": { "text": "你洗完头掉了一把，弹幕齐刷「主播在演示效果」，你从此多了个外号叫地中海。", "effect": { "chr": -2 }, "tags": ["秃头"] }
+      },
+      {
+        "label": "研究成分表",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "你发现主要成分是自来水，果断拒绝，反被网友夸成了良心主播。", "effect": { "chr": 1, "spr": 1 } },
+        "fail": { "text": "你看了半天只看懂「祖传」两个字，稀里糊涂卖出了五百瓶。", "effect": { "mny": 1, "spr": -1 } }
+      },
+      {
+        "label": "收下不播",
+        "result": { "text": "你把洗发水全分给了亲戚，过年时全家人的头发都格外有光泽。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_comments",
+    "age": [14, 55],
+    "weight": 6,
+    "text": "你发了条早安视频，评论区盖了三千楼，全在讨论你身后那双拖鞋在哪买的。",
+    "when": { "track": "showbiz", "rank": [2, 3] },
+    "effect": { "chr": 1 }
+  },
+  {
+    "id": "t_showbiz_variety",
+    "age": [18, 70],
+    "weight": 6,
+    "mood": "twist",
+    "text": "你上了一档荒岛求生综艺，全组饿了三天，只有你偷藏了一包辣条，成了全网最佳反派。",
+    "when": { "track": "showbiz", "rank": [3, 4] },
+    "effect": { "chr": 1 },
+    "tags": ["显眼包"]
+  },
+  {
+    "id": "t_showbiz_fan_support",
+    "age": [18, 70],
+    "weight": 5,
+    "mood": "lucky",
+    "text": "粉丝为你包下整栋楼的灯光屏，可惜你的名字少了一笔，路人都以为是在打广告。",
+    "when": { "track": "showbiz", "rank": [3, 4] },
+    "effect": { "spr": 2 }
+  },
+  {
+    "id": "t_showbiz_paparazzi",
+    "age": [18, 80],
+    "weight": 5,
+    "text": "狗仔在你家楼下蹲了三天，终于拍到你穿着睡衣下楼倒垃圾。",
+    "when": { "track": "showbiz", "rank": [3, 5] },
+    "choices": [
+      {
+        "label": "给狗仔送早饭",
+        "check": { "stat": "chr", "dc": 10 },
+        "success": { "text": "狗仔吃完包子当场倒戈，回去写了篇「原来大明星这么接地气」，你的路人缘暴涨。", "effect": { "chr": 2 } },
+        "fail": { "text": "第二天的标题是「{me}清晨私会神秘人」，神秘人正是吃了你包子的狗仔本人。", "effect": { "chr": -1, "spr": -1 } }
+      },
+      {
+        "label": "穿更丑的睡衣",
+        "result": { "text": "你连穿一周同一件小猪睡衣，狗仔先崩溃了，申请调岗去拍天气预报。", "effect": { "spr": 1 } }
+      },
+      {
+        "label": "反手偷拍狗仔",
+        "chance": 0.5,
+        "success": { "text": "你发了张狗仔蹲点的照片配文「辛苦了」，网友笑疯，狗仔意外走红还接了综艺。", "effect": { "chr": 1, "spr": 2 } },
+        "fail": { "text": "你手一抖发出去的是自己的睡衣自拍，狗仔看完默默删掉了自己拍的那张。", "effect": { "chr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_showbiz_endorse",
+    "age": [20, 80],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "你代言了一款矿泉水，广告词只有一个字「喝」，酬劳够买下半座水厂。",
+    "when": { "track": "showbiz", "rank": [4, 5] },
+    "effect": { "mny": 2 }
+  },
+  {
+    "id": "t_showbiz_sasaeng",
+    "age": [20, 80],
+    "weight": 4,
+    "mood": "crisis",
+    "text": "私生饭混进你家小区当了保安，现在你每天回家都得先给TA签个名才能进门。",
+    "when": { "track": "showbiz", "rank": [4, 5] },
+    "effect": { "spr": -1 }
+  },
+  {
+    "id": "t_showbiz_airport",
+    "age": [20, 80],
+    "weight": 6,
+    "text": "你在机场营业了一次，走了二十米换了三套衣服，拍照的人比登机的人还多。",
+    "when": { "track": "showbiz", "rank": [4, 5] },
+    "effect": { "chr": 1 }
+  },
+  {
+    "id": "t_showbiz_lifetime_award",
+    "age": [35, 99],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "你获颁终身成就奖，感言准备了三页纸，上台一紧张只念出了自家门牌号。",
+    "when": { "track": "showbiz", "rank": [5, 5] },
+    "effect": { "spr": 2 },
+    "tags": ["有名气"]
+  },
+  {
+    "id": "t_showbiz_wax",
+    "age": [30, 99],
+    "weight": 5,
+    "text": "蜡像馆给你做了一尊蜡像，游客纷纷表示：蜡像比本人更像你。",
+    "when": { "track": "showbiz", "rank": [5, 5] }
+  },
+  {
+    "id": "t_showbiz_memoir",
+    "age": [30, 99],
+    "weight": 5,
+    "mood": "twist",
+    "text": "你出了本自传《我也不知道怎么红的》，销量比你所有电影的票房加起来还高。",
+    "when": { "track": "showbiz", "rank": [5, 5] },
+    "effect": { "mny": 2 }
+  },
+  {
+    "id": "t_showbiz_legend_corpse",
+    "age": [8, 45],
+    "weight": 2,
+    "mood": "legend",
+    "chance": 0.05,
+    "text": "你在片场演尸体，路过的传奇导演盯着你看了十分钟：「这个躺姿有灵魂。」第二天你上了片头。",
+    "when": { "track": "showbiz", "rank": [1, 2] },
+    "effect": { "chr": 3, "spr": 2 },
+    "tags": ["有名气"],
+    "set": { "rankUp": 1 }
+  },
+  {
+    "id": "t_showbiz_legend_galaxy",
+    "age": [20, 99],
+    "weight": 2,
+    "mood": "legend",
+    "chance": 0.05,
+    "text": "你十年前演尸体的片段被外星信号截获，外星人全票评你为「银河系最佳演员」。",
+    "when": { "track": "showbiz", "rank": [3, 5] },
+    "effect": { "chr": 5, "spr": 3 },
+    "tags": ["有名气"]
+  }
+]

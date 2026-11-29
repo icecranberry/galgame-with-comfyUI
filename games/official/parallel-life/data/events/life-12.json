@@ -1,0 +1,15 @@
+[
+  {"id": "l_old_retire", "age": [58, 65], "weight": 7, "mood": "normal", "text": "你退休了。第一周你每天七点自然醒，穿戴整齐坐在沙发上，不知道该去哪儿上班。", "effect": {"spr": 1}, "tags": ["退休"], "next": {"delay": 2, "id": "l_q_retire_busy"}},
+  {"id": "l_q_retire_busy", "age": [0, 220], "mood": "lucky", "queued": true, "text": "退休第二年，你比上班时还忙：早上晨练，中午老年大学，晚上去社区当志愿者，日程排到了下个月。", "effect": {"spr": 2}},
+  {"id": "l_old_dance_battle", "age": [61, 80], "weight": 5, "mood": "lucky", "text": "两支广场舞队为了抢场地，决定斗舞定输赢。你们队跳完一曲，对面直接把音响送给了你们。", "effect": {"spr": 2}, "when": {"tags": ["广场舞"]}},
+  {"id": "l_old_big_fish", "age": [61, 80], "weight": 5, "mood": "lucky", "text": "你钓了半辈子鱼，终于钓上一条三十斤的大青鱼。你没舍得吃又放了回去，第二年又把它钓了上来。", "effect": {"spr": 2}, "when": {"tags": ["钓鱼佬"]}},
+  {"id": "l_old_short_video", "age": [61, 80], "weight": 6, "mood": "twist", "text": "你迷上了刷短视频，一刷就到凌晨两点。社区来做防沉迷宣传，请你上台当反面教材。", "effect": {"spr": 1}, "tags": ["网瘾"]},
+  {"id": "l_old_senior_college", "age": [61, 75], "weight": 6, "mood": "normal", "text": "你报了老年大学，同时选了国画、摄影和葫芦丝。期末作业，你用手机拍了张国画，配乐是葫芦丝。", "effect": {"int": 1, "spr": 1}},
+  {"id": "l_old_bald_consultant", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你秃了三十年，同龄人才开始掉头发。大家纷纷来向你取经，你成了小区的形象顾问。", "effect": {"spr": 2}, "when": {"tags": ["秃头"]}},
+  {"id": "l_old_chatterbox", "age": [61, 80], "weight": 5, "mood": "normal", "text": "你在小区门口跟人聊天，从早聊到晚，连路过的快递员都被你留下吃了顿饭。", "effect": {"spr": 1}, "tags": ["话痨"]},
+  {"id": "l_old_ad_star", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁在公园打太极，被星探拉去拍了支养老院广告。广告播出后，那家养老院排号排到了明年。", "effect": {"chr": 1, "mny": 1}, "when": {"min": {"chr": 10}}},
+  {"id": "l_old_discount_bread", "age": [61, 80], "weight": 4, "mood": "normal", "text": "你每天傍晚去超市等打折。收银员认得你，提前把临期面包留在柜台底下，还附了张便签：明天见。", "effect": {"spr": 1}, "when": {"max": {"mny": 2}}},
+  {"id": "l_old_fancy_toilet", "age": [61, 80], "weight": 4, "mood": "twist", "text": "你有钱没处花，在小区建了座豪华公厕。剪彩那天全小区的老邻居都来了，比你过生日还热闹。", "effect": {"mny": -2, "spr": 2}, "tags": ["有名气"], "when": {"min": {"mny": 9}}},
+  {"id": "l_old_watch_exercise", "age": [61, 80], "weight": 4, "mood": "crisis", "text": "你走两步就喘，医生让你多锻炼。你每天去公园坐着看别人锻炼，说是在积累理论知识。", "effect": {"str": -1}, "when": {"max": {"str": 3}}},
+  {"id": "l_old_sports_champion", "age": [61, 80], "weight": 4, "mood": "lucky", "text": "你七十岁参加小区运动会，包揽了跳绳、拔河和踢毽子三项冠军。组委会决定明年给你单独设一个组。", "effect": {"str": 1, "spr": 1}, "when": {"min": {"str": 10}}}
+]

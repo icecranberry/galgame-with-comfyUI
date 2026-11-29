@@ -1,0 +1,285 @@
+[
+  {
+    "id": "t_office_promote_regular", "age": [18, 30], "weight": 4, "mood": "normal",
+    "repeat": true,
+    "text": "实习期满，转正答辩就在明天，你的 PPT 还停在封面那一页。",
+    "when": { "track": "office", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "通宵赶完 PPT",
+        "check": { "stat": "int", "dc": 7 },
+        "success": { "text": "你一夜做了四十页，评委翻到第三页就点头：「够了，很有诚意。」你顺利转正。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你熬到凌晨五点睡着了，答辩时投影上只有一页「谢谢观看」。", "effect": { "spr": -1 }, "tags": ["熬夜冠军"] }
+      },
+      {
+        "label": "嘴甜攻略评委",
+        "check": { "stat": "chr", "dc": 7 },
+        "success": { "text": "你给每位评委都带了杯奶茶，还记准了各自的甜度，评委一致认为你很懂「用户思维」。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你把奶茶全递给了路过的保洁阿姨，真正的评委一口没喝到，转正延期。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "再实习半年",
+        "result": { "text": "你主动申请延长实习，HR 夸你很有自知之明，工资照旧是三千块。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_promote_lead", "age": [24, 40], "weight": 4, "mood": "twist",
+    "repeat": true,
+    "major": true,
+    "scene": "office, conference room, projector screen, presentation, whiteboard, laptop, city view, daylight",
+    "text": "小组长的位置空出来了，你要在全部门面前做一场述职答辩。",
+    "when": { "track": "office", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "讲透业绩数据",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你用三张图表讲清了全年业绩，总监边听边点头，散会就宣布你升任小组长。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的数据讲得太细，讲到第四十分钟，总监睡着了，醒来第一句是「散会」。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "讲个动人故事",
+        "check": { "stat": "chr", "dc": 10 },
+        "success": { "text": "你把一年的加班讲成了励志大片，台下同事集体鼓掌，你当场升任组长。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你讲到动情处哽咽了，总监递来纸巾说「辛苦了」，转头把位置给了别人。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "推荐同事上",
+        "result": { "text": "你把机会让给了同组的老员工，TA 请你吃了一个月午饭，逢人就夸你仗义。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_promote_director", "age": [30, 50], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "部门总监跳槽了，老板让你和隔壁组长同台竞聘，谁赢谁上。",
+    "when": { "track": "office", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "写份战略规划",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你的三年规划写满了「破局」和「增长」，老板听完一拍桌子：「就你了！」你升任总监。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的规划太宏大，老板只问了一句「预算从哪来」，你当场陷入了沉思。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "奶茶拉拢人心",
+        "check": { "stat": "chr", "dc": 12 },
+        "success": { "text": "你请各部门喝了三轮奶茶，投票时全员举手，你顺利坐上了总监的位子。", "effect": { "mny": -1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的奶茶请了一圈，对手请的是火锅，你以三票之差落选。", "effect": { "mny": -1, "spr": -1 } }
+      },
+      {
+        "label": "主动退出竞聘",
+        "result": { "text": "你主动让贤，老板夸你格局大，奖励你三天带薪假，你用它整整睡了三天。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_promote_ceo", "age": [38, 60], "weight": 2, "mood": "lucky",
+    "repeat": true,
+    "major": true,
+    "scene": "boardroom, long table, office chair, skyscraper, cityscape, night, window, documents, dramatic lighting",
+    "text": "老 CEO 退休了，董事会把你叫进会议室，十二双眼睛等你讲完下一个十年。",
+    "when": { "track": "office", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "讲宏大愿景",
+        "check": { "stat": "int", "dc": 14 },
+        "success": { "text": "你讲到「十年后把分公司开到火星」，董事们沉默三秒，然后集体鼓掌。你成了 CEO。", "effect": { "int": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你讲完愿景，董事长温和地问：「下个季度的利润呢？」会议室安静得能听见空调。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "挨个私下喝茶",
+        "check": { "stat": "chr", "dc": 14 },
+        "success": { "text": "你提前和每位董事喝了一壶茶，表决时全票通过，你搬进了顶楼办公室。", "effect": { "chr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "董事们私下一对口供，一致认为你「太会做人」，集体投了反对票。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "甘当二把手",
+        "result": { "text": "你推荐了别人当 CEO，自己留任总监，从此不用背大锅，也不用上热搜。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_layoff", "age": [35, 45], "weight": 3, "mood": "crisis",
+    "text": "35 岁生日第二天，HR 约你喝咖啡聊「人生新阶段」，喝完你才发现，杯子和工位都得还。",
+    "effect": { "spr": -2 },
+    "tags": ["失业"],
+    "when": { "track": "office", "rank": [2, 4] },
+    "set": { "track": null }
+  },
+  {
+    "id": "t_office_scapegoat", "age": [28, 55], "weight": 4, "mood": "crisis",
+    "text": "项目翻车，领导开会时深情地望着你：「这事你最清楚。」于是你清楚地背下了全部的锅，降了一级。",
+    "effect": { "spr": -1 },
+    "when": { "track": "office", "rank": [3, 4] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_office_ai_replaced", "age": [20, 50], "weight": 3, "mood": "twist",
+    "text": "公司上线了 AI 员工，它周报写得比你走心，饼画得比你圆，优化你之前还给你写了封感人的推荐信。",
+    "effect": { "spr": -1 },
+    "tags": ["失业"],
+    "when": { "track": "office", "rank": [1, 3] },
+    "set": { "track": null }
+  },
+  {
+    "id": "t_office_intern_tea", "age": [18, 26], "weight": 6, "mood": "normal",
+    "text": "实习第一个月，你学会的核心技能是记住全组每个人的咖啡要几分糖。",
+    "when": { "track": "office", "rank": [1, 1] }
+  },
+  {
+    "id": "t_office_intern_ppt", "age": [18, 28], "weight": 6, "mood": "twist",
+    "text": "你通宵做的 PPT 被领导当众表扬：「这个字体选得好。」内容一页都没看。",
+    "effect": { "int": 1 },
+    "when": { "track": "office", "rank": [1, 1] }
+  },
+  {
+    "id": "t_office_kpi", "age": [22, 45], "weight": 6, "mood": "crisis",
+    "text": "新季度 KPI 下来了，你算了算，想完成得先复制两个自己，当晚就掉了一把头发。",
+    "effect": { "spr": -1 },
+    "tags": ["秃头"],
+    "when": { "track": "office", "rank": [2, 2] }
+  },
+  {
+    "id": "t_office_weekly_report", "age": [22, 45], "weight": 6, "mood": "normal",
+    "text": "你的周报写满了「赋能」「抓手」「闭环」，领导读完很感动，但没看出你这周干了啥。",
+    "effect": { "int": 1 },
+    "when": { "track": "office", "rank": [2, 3] }
+  },
+  {
+    "id": "t_office_toilet", "age": [22, 45], "weight": 5, "mood": "lucky",
+    "text": "你坚持每天带薪如厕四十分钟，一年下来，在马桶上挣的钱够交半个月房租。",
+    "effect": { "spr": 1 },
+    "tags": ["摸鱼大师"],
+    "when": { "track": "office", "rank": [2, 3] }
+  },
+  {
+    "id": "t_office_team_building", "age": [20, 45], "weight": 5, "mood": "twist",
+    "text": "公司组织周末团建：徒步二十公里，主题叫「快乐奋斗」。",
+    "when": { "track": "office", "rank": [2, 3] },
+    "choices": [
+      {
+        "label": "冲刺第一名",
+        "check": { "stat": "str", "dc": 8 },
+        "success": { "text": "你第一个登顶，老板夸你有冲劲，顺手把下周的加班也派给了你。", "effect": { "str": 1 }, "tags": ["卷王"] },
+        "fail": { "text": "你爬到半山腰腿软，被同事轮流背下山，团建主题临时改成了「互帮互助」。", "effect": { "str": -1, "chr": -1 } }
+      },
+      {
+        "label": "装病不去",
+        "chance": 0.5,
+        "success": { "text": "你在家躺了两天，周一同事们走路一瘸一拐，只有你神清气爽。", "effect": { "spr": 2 }, "tags": ["摸鱼大师"] },
+        "fail": { "text": "HR 打电话慰问病情，你接电话时，背景里传出了游戏的胜利音效。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "负责拍照",
+        "result": { "text": "你全程只负责拍照，修的图被老板转发了朋友圈，你被顺手调去管公司公众号。", "effect": { "chr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_client_revise", "age": [20, 45], "weight": 6, "mood": "normal",
+    "text": "甲方第十八次退回方案，最新意见是：「要一种五彩斑斓的黑。」",
+    "when": { "track": "office", "rank": [2, 3] },
+    "choices": [
+      {
+        "label": "认真研究配色",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你调出一种黑里透光的颜色，甲方盯着看了很久，满意地说：「还是用第一版吧。」", "effect": { "int": 1 } },
+        "fail": { "text": "你调到两眼发黑，甲方回复：「黑是黑了，斑斓呢？」", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "第一版改名重发",
+        "chance": 0.5,
+        "success": { "text": "你把第一版改了个文件名发过去，甲方秒回：「对！就是这个感觉！」", "effect": { "spr": 2 } },
+        "fail": { "text": "甲方一眼认出这是第一版，要求在它的基础上再改十八次。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "约甲方喝咖啡",
+        "result": { "text": "你约甲方喝了两小时咖啡，方案一个字没改，你多了个能一起吐槽老板的朋友。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_overtime", "age": [20, 60], "weight": 3, "mood": "crisis",
+    "repeat": true,
+    "text": "又一个加班夜，保洁阿姨关灯前探头问你：「今天也住这儿？」",
+    "effect": { "spr": -1 },
+    "tags": ["熬夜冠军"],
+    "when": { "track": "office", "rank": [1, 4] }
+  },
+  {
+    "id": "t_office_slacking", "age": [20, 60], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "又一个平静的下午，你在工作群里秒回「收到」，手机上的消消乐又过了三关。",
+    "effect": { "spr": 1 },
+    "when": { "track": "office", "rank": [1, 4] }
+  },
+  {
+    "id": "t_office_sandwich", "age": [26, 50], "weight": 6, "mood": "crisis",
+    "text": "上面要结果，下面要加薪，你夹在中间，活成了一块被两头挤出奶油的夹心饼干。",
+    "effect": { "spr": -1 },
+    "when": { "track": "office", "rank": [3, 3] }
+  },
+  {
+    "id": "t_office_draw_pie", "age": [26, 50], "weight": 5, "mood": "normal",
+    "text": "季度末全组士气低迷，下属们看你的眼神，像在看一张过期的饼。",
+    "when": { "track": "office", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "画张更大的饼",
+        "check": { "stat": "chr", "dc": 9 },
+        "success": { "text": "你描绘了「明年上市，人人财务自由」的蓝图，下属们听得两眼放光，连夜冲完了指标。", "effect": { "chr": 1 } },
+        "fail": { "text": "你的饼画得太大，下属当场掏出计算器，算出要实现它得先活到两百岁。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "自掏腰包请客",
+        "result": { "text": "你自掏腰包请全组吃了顿烤肉，饼没画成，肉是真的，士气回升了整整两周。", "effect": { "mny": -1, "spr": 1 } }
+      },
+      {
+        "label": "带头集体摸鱼",
+        "chance": 0.4,
+        "success": { "text": "你带全组摸鱼了一下午，第二天大家精神焕发，季度指标居然超额完成。", "effect": { "spr": 2 }, "tags": ["摸鱼大师"] },
+        "fail": { "text": "你们集体摸鱼时，总监正好路过，全组被要求每人补写一千字反思。", "effect": { "spr": -2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_office_meetings", "age": [30, 60], "weight": 6, "mood": "twist",
+    "text": "你一天连开十一个会，回家想跟家人说句话，张嘴只发出了「对齐一下」的气音。",
+    "effect": { "str": -1 },
+    "when": { "track": "office", "rank": [4, 4] }
+  },
+  {
+    "id": "t_office_year_bonus", "age": [30, 60], "weight": 5, "mood": "lucky",
+    "text": "你拿到了人生最大的一笔年终奖，十分钟后收到邮件：明年的 KPI 翻三倍。",
+    "effect": { "mny": 2, "spr": -1 },
+    "when": { "track": "office", "rank": [4, 4] }
+  },
+  {
+    "id": "t_office_ceo_forum", "age": [38, 65], "weight": 6, "mood": "twist",
+    "text": "你在匿名职场论坛刷到一篇吐槽老板的万字长文，写得太好了，点完赞才发现骂的是你。",
+    "effect": { "spr": -1 },
+    "when": { "track": "office", "rank": [5, 5] }
+  },
+  {
+    "id": "t_office_ceo_letter", "age": [38, 65], "weight": 5, "mood": "twist",
+    "text": "你亲自起草裁员全员信，写到「我们终将在更高处重逢」时自己先哭了，被网友评为年度分手文学。",
+    "when": { "track": "office", "rank": [5, 5] }
+  },
+  {
+    "id": "t_office_legend_founder", "age": [20, 50], "weight": 3, "mood": "legend",
+    "chance": 0.05,
+    "text": "你在电梯里跟扫地大爷吐槽了半小时公司，第二天才知道大爷是退休的创始人，你被连夜破格提拔。",
+    "effect": { "spr": 2 },
+    "when": { "track": "office", "rank": [1, 4] },
+    "set": { "rankUp": 1 }
+  },
+  {
+    "id": "t_office_legend_four_day", "age": [38, 65], "weight": 3, "mood": "legend",
+    "chance": 0.05,
+    "text": "你推行四天工作制，公司利润反而翻了一倍，你被写进管理学教材的「反常识」章节。",
+    "effect": { "mny": 3, "spr": 3 },
+    "tags": ["有名气"],
+    "when": { "track": "office", "rank": [5, 5] }
+  }
+]

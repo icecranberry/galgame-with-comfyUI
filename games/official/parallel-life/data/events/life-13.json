@@ -1,0 +1,38 @@
+[
+  {"id": "l_old_fatal_persimmon", "age": [61, 85], "weight": 1, "chance": 0.03, "mood": "crisis", "fatal": true, "text": "你非要去摘全村最高的那颗柿子。你摘到了，下来的路却没找到。听说那颗柿子特别甜。"},
+  {"id": "l_old_mountain_peach", "age": [61, 80], "weight": 2, "chance": 0.03, "mood": "legend", "text": "你在山里迷了路，遇见一位下棋的老人。你陪TA下完一盘，TA往你兜里塞了颗桃。吃完你觉得自己年轻了十岁。", "effect": {"str": 2, "lif": 8}},
+  {"id": "l_old_clinic_regular", "age": [65, 80], "weight": 5, "mood": "twist", "text": "你成了社区医院的常客，护士们给你过了个生日。蛋糕上写着：欢迎下次光临。", "effect": {"str": -1, "spr": 1}},
+  {"id": "l_old_parrot", "age": [61, 80], "weight": 5, "mood": "normal", "text": "你养的鹦鹉学会了你所有的口头禅。邻居隔着窗户，已经分不清是你在骂人还是它在骂人。", "effect": {"spr": 1}},
+  {"id": "l_old_slang", "age": [61, 80], "weight": 5, "mood": "twist", "text": "你在老年大学班群里发了句「绝绝子」。老师沉默了十分钟，私聊问你账号是不是被盗了。", "effect": {"spr": 1}},
+  {"id": "l_old_glasses_hunt", "age": [70, 80], "weight": 5, "mood": "crisis", "text": "你开始忘事，戴着老花镜满屋子找老花镜。找了一上午，最后是镜子告诉你的。", "effect": {"int": -1}},
+  {"id": "l_old_choice_dance_contest", "age": [61, 80], "weight": 5, "mood": "normal", "text": "社区举办广场舞大赛，你们队还缺一个领舞。", "choices": [
+    {"label": "亲自领舞", "check": {"stat": "chr", "dc": 9}, "success": {"text": "你领着全队跳出了千军万马的气势，评委当场起立，还有一位跟着跳了起来。", "effect": {"spr": 2}, "tags": ["广场舞"]}, "fail": {"text": "你跳到一半闪了腰，被抬下场时手还在打拍子。全队给你发了个「最敬业奖」。", "effect": {"str": -1, "spr": 1}}},
+    {"label": "加一段街舞", "chance": 0.35, "success": {"text": "你在广场舞里加了段地板动作，视频火遍全网，年轻人排着队来你们队拜师。", "effect": {"spr": 2}, "tags": ["网红"]}, "fail": {"text": "你的地板动作做到一半起不来了，只好躺在地上跳完了剩下的部分。", "effect": {"str": -1}}},
+    {"label": "负责放音乐", "result": {"text": "你负责放音乐，挑的歌太好听，隔壁队的人跳着跳着就跳到了你们队里。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_old_choice_vase", "age": [61, 80], "weight": 5, "mood": "normal", "text": "你收拾老屋，翻出一只落满灰的祖传花瓶。", "choices": [
+    {"label": "上鉴宝节目", "chance": 0.3, "success": {"text": "专家看了十分钟，手开始发抖。你家祖传的花瓶，估价够买下整条街。", "effect": {"mny": 5}, "tags": ["有名气"]}, "fail": {"text": "专家翻过瓶底念出一行字：某某小商品市场。你想起来了，是你小时候赶集买的。", "effect": {"spr": -1}}},
+    {"label": "自己研究", "check": {"stat": "int", "dc": 10}, "success": {"text": "你查了半年资料，确认它是清代民窑精品。你没卖，每天对着它喝茶，觉得茶都贵了。", "effect": {"int": 1, "spr": 2}}, "fail": {"text": "你研究了半年，在瓶底发现一张褪色的条形码。", "effect": {"spr": -1}}},
+    {"label": "拿来插花", "result": {"text": "你在里面插了几枝月季，摆在窗台上。管它值多少钱，反正挺好看。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_old_choice_mahjong", "age": [61, 80], "weight": 5, "mood": "normal", "text": "楼下麻将局三缺一，牌友们齐刷刷看向了你。", "choices": [
+    {"label": "认真算牌", "check": {"stat": "int", "dc": 9}, "success": {"text": "你记住了每一张出过的牌，一下午连胡八把。牌友们集体决定，以后打牌不叫你了。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你算得太投入，把别人打出的牌也算进了自己手里，诈胡了三次。", "effect": {"spr": -1}}},
+    {"label": "凭感觉打", "chance": 0.4, "success": {"text": "你闭着眼摸了张牌，杠上开花，十三幺。整栋楼都听见了你的喊声。", "effect": {"spr": 3}}, "fail": {"text": "你凭感觉打了一下午，输了三包瓜子，还被批评出牌太慢。", "effect": {"spr": -1}}},
+    {"label": "在旁边看", "result": {"text": "你在旁边看了一下午，给每个人支招。最后四个人联合起来，把你请出了房间。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_old_choice_tour_group", "age": [61, 78], "weight": 5, "mood": "normal", "text": "社区组织老年旅行团，七天八个景点。", "choices": [
+    {"label": "跟团走全程", "check": {"stat": "str", "dc": 9}, "success": {"text": "你七天走完了八个景点，比导游还快。导游最后两天，是跟着你的小旗子走的。", "effect": {"str": 1, "spr": 2}, "tags": ["特种兵"]}, "fail": {"text": "第二天你就在大巴上睡着了，后面五天的照片全是车窗。", "effect": {"spr": -1}}},
+    {"label": "报豪华团", "check": {"stat": "mny", "dc": 9}, "success": {"text": "豪华团每天睡到九点，景点只去一个，剩下的时间全在吃。你胖了五斤，觉得很值。", "effect": {"spr": 3, "mny": -2}}, "fail": {"text": "你报的豪华团，豪华在大巴座椅能按摩。景点还是那八个，一个没少。", "effect": {"mny": -2}}},
+    {"label": "在家看纪录片", "result": {"text": "你在家看完了七集风景纪录片，觉得哪儿都去过了，还不用排队上厕所。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_old_choice_cooking_show", "age": [61, 80], "weight": 5, "mood": "normal", "text": "你报名参加了电视台的老年厨艺大赛。", "choices": [
+    {"label": "表演颠勺", "check": {"stat": "str", "dc": 10}, "success": {"text": "你一口气颠了一百下，火苗蹿起一米高。评委没尝菜就给了满分。", "effect": {"spr": 2}, "tags": ["有名气"]}, "fail": {"text": "你颠到第三下，菜飞到了评委席，正好落进评委的茶杯里。", "effect": {"spr": -1}}},
+    {"label": "做创意料理", "chance": 0.3, "success": {"text": "你做了一道看不出原料的菜。评委尝了一口，说这是分子料理，给了你创新金奖。", "effect": {"spr": 2}}, "fail": {"text": "评委尝完你的创意料理，第二天请了病假。", "effect": {"spr": -2}}},
+    {"label": "做番茄炒蛋", "result": {"text": "你做了一盘番茄炒蛋，评委吃着吃着哭了，说想起了小时候。你拿了个最佳人气奖。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_old_choice_face_mask", "age": [61, 80], "weight": 4, "mood": "normal", "text": "你刷到一款冻龄面膜的广告，一盒九百九。", "choices": [
+    {"label": "买来试试", "chance": 0.3, "success": {"text": "你敷了一个月，皱纹没少，但脸滑得蚊子都站不住。", "effect": {"chr": 1, "mny": -1}}, "fail": {"text": "你敷完过敏，脸肿得像个发面馒头，在家躲了一个星期。", "effect": {"chr": -1, "mny": -1}}},
+    {"label": "靠早睡保养", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你坚持晚上九点睡觉，邻居都说你越活越年轻，跑来问你用的什么面膜。", "effect": {"chr": 1, "str": 1}, "tags": ["早睡早起"]}, "fail": {"text": "你九点躺下，一直在想那款面膜到底有没有用，结果失眠到了凌晨。", "effect": {"spr": -1}}},
+    {"label": "接受皱纹", "result": {"text": "你宣布皱纹是智慧的年轮，从此每多一条，都要发朋友圈庆祝一下。", "effect": {"spr": 2}}}
+  ]}
+]

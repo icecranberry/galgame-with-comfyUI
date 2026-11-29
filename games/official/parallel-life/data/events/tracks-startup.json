@@ -1,0 +1,287 @@
+[
+  {
+    "id": "t_startup_stall_night_market", "age": [18, 45], "weight": 6, "mood": "normal",
+    "text": "夜市里你和隔壁摊卖同款，两家互相降价到五毛一份，最后谁都没赚钱，只赚到了一个朋友。",
+    "effect": { "spr": 1 },
+    "when": { "track": "startup", "rank": [1, 1] }
+  },
+  {
+    "id": "t_startup_stall_noodle", "age": [18, 45], "weight": 3, "mood": "normal", "repeat": true,
+    "text": "你今晚卖出九十九份烤冷面，收摊数钱时才发现，第一百份被你自己吃了。",
+    "effect": { "mny": 1 },
+    "when": { "track": "startup", "rank": [1, 1] }
+  },
+  {
+    "id": "t_startup_stall_chengguan", "age": [18, 45], "weight": 5, "mood": "twist",
+    "text": "你正在路口摆摊，远处有人喊了一声「城管来了」，整条街的小推车同时启动。",
+    "when": { "track": "startup", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "推车狂奔",
+        "check": { "stat": "str", "dc": 8 },
+        "success": { "text": "你推着三轮车跑出了百米冲刺的速度，路过的体校教练当场要了你的联系方式。", "effect": { "str": 1, "spr": 1 } },
+        "fail": { "text": "你跑了两步车轮先掉了，鸡蛋撒了一地，城管默默蹲下来帮你捡完了。", "effect": { "mny": -1 } }
+      },
+      {
+        "label": "递上一份烤冷面",
+        "chance": 0.5,
+        "success": { "text": "城管尝了一口，问你明天还在不在这儿摆，说要带同事来照顾生意。", "effect": { "mny": 1, "spr": 1 } },
+        "fail": { "text": "城管婉拒了烤冷面，顺便给你普及了半小时市容条例，冷面都凉透了。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "淡定收摊回家",
+        "result": { "text": "你收得太从容，旁边摊主以为你有内部消息，全跟着你提前收了工。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_rank_store", "age": [18, 40], "weight": 6, "mood": "normal",
+    "text": "你的摊位排队排到了马路对面，房东跑来问你要不要盘下街角那间铺面。",
+    "when": { "track": "startup", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "砸钱盘下铺面",
+        "check": { "stat": "mny", "dc": 8 },
+        "success": { "text": "你签下租约挂上招牌，从此街坊不再叫你小摊贩，改口叫你「老板」。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "装修到一半钱花光了，门口那条「即将开业」的横幅一挂就是一整年。", "effect": { "mny": -2, "spr": -1 } }
+      },
+      {
+        "label": "写份商业计划",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "你用三页计划书说服房东免了半年房租，开业那天的鞭炮放了半条街。", "effect": { "int": 1, "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "计划书写到第二十页，铺面已经被隔壁奶茶店租走了，你把计划书改成了日记。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "继续摆摊自由",
+        "result": { "text": "你决定守着小推车，没有房租也没有 KPI，夜市的晚风吹得比当老板还舒服。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_shop_payroll", "age": [20, 55], "weight": 5, "mood": "crisis",
+    "text": "月底了，账上的钱只够发一半工资，三个员工正排着队等你开会。",
+    "when": { "track": "startup", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "画饼稳住军心",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你讲了四十分钟公司愿景，员工听得热泪盈眶，主动说工资下个月再发也行。", "effect": { "spr": 1 } },
+        "fail": { "text": "饼画得太大，员工当场掏出计算器，算出你需要两百年才能兑现。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "掏私房钱发",
+        "result": { "text": "你翻出压箱底的私房钱，工资一分没少，下个月开始你在店里打地铺。", "effect": { "mny": -2, "spr": 1 } }
+      },
+      {
+        "label": "赌大客户回款",
+        "chance": 0.4,
+        "success": { "text": "最后一天大客户回款到账，你在店门口放了一挂鞭炮，被物业罚了两百。", "effect": { "mny": 2, "spr": 1 } },
+        "fail": { "text": "客户的回款变成了一句「下周一定」，员工们集体进入了摸鱼模式。", "effect": { "mny": -1, "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_shop_relative", "age": [20, 60], "weight": 6, "mood": "crisis",
+    "text": "你开店的消息传遍了家族群，三个表舅同时来借钱，理由都是孩子要上学，其中一个还没结婚。",
+    "effect": { "mny": -1 },
+    "when": { "track": "startup", "rank": [2, 3] }
+  },
+  {
+    "id": "t_startup_rank_roadshow", "age": [22, 50], "weight": 6, "mood": "twist", "major": true,
+    "scene": "conference room, projector screen, pitch deck, investor table, spotlight, laser pointer, city skyline window, tense atmosphere",
+    "text": "你的小店开成了连锁，你揣着融资 PPT 走进路演会场，台下坐满了投资人。",
+    "when": { "track": "startup", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "讲透商业模式",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你讲完最后一页，投资人抢着签条款，公司当晚注册成立，你成了创始人。", "effect": { "mny": 2, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "投资人问你的护城河在哪，你说在门口，全场安静了整整十秒。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "晒出流水账单",
+        "check": { "stat": "mny", "dc": 10 },
+        "success": { "text": "你把三年流水投上大屏，投资人一边看一边打电话叫合伙人赶紧过来。", "effect": { "mny": 2, "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "流水刚投上大屏，前排投资人默默掏出计算器，按完就礼貌地离场了。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "用情怀打动",
+        "chance": 0.3,
+        "success": { "text": "你讲到摆摊那晚下的雨，一位投资人哭着打了款，说想起了自己的青春。", "effect": { "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你讲得声泪俱下，投资人递来一包纸巾和一句「我们再看看」。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_founder_pie", "age": [23, 62], "weight": 6, "mood": "normal",
+    "text": "你在年会上给员工画了张大饼，有人举手问能不能先发一角，带回家给孩子尝尝。",
+    "when": { "track": "startup", "rank": [3, 4] }
+  },
+  {
+    "id": "t_startup_founder_ppt", "age": [23, 62], "weight": 5, "mood": "twist",
+    "text": "你的融资 PPT 改到第三十八版，文件名叫「最终版_真的最终_谁再改谁请客」。",
+    "effect": { "int": 1 },
+    "when": { "track": "startup", "rank": [3, 3] }
+  },
+  {
+    "id": "t_startup_founder_996", "age": [23, 62], "weight": 3, "mood": "normal", "repeat": true,
+    "text": "凌晨两点你在群里说「大家早点休息」，十二个人秒回「收到」，没有一个在睡。",
+    "effect": { "spr": -1 },
+    "when": { "track": "startup", "rank": [3, 4] }
+  },
+  {
+    "id": "t_startup_founder_layoff", "age": [25, 62], "weight": 5, "mood": "crisis",
+    "text": "公司现金流告急，财务把一份裁员名单放到你桌上，第一个名字是你的助理。",
+    "when": { "track": "startup", "rank": [3, 4] },
+    "choices": [
+      {
+        "label": "砍掉自己工资",
+        "result": { "text": "你把自己的工资降到一块钱，员工很感动，财务提醒你社保还是得照交。", "effect": { "mny": -2, "spr": 1 } }
+      },
+      {
+        "label": "说服全员降薪",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你用一份数据详实的报告说服大家共渡难关，下个季度公司扭亏为盈。", "effect": { "mny": 2, "int": 1 } },
+        "fail": { "text": "降薪通知发出半小时，招聘网站上多了四十份新简历，全来自你公司。", "effect": { "mny": -1, "spr": -2 } }
+      },
+      {
+        "label": "赌下轮融资",
+        "chance": 0.4,
+        "success": { "text": "下周融资款到账，你把裁员名单折成纸飞机，从十八楼放飞了。", "effect": { "mny": 2, "spr": 1 } },
+        "fail": { "text": "投资方临阵反悔，你只好裁员，连那台陪你加班五年的咖啡机一起送走了。", "effect": { "mny": -1, "spr": -2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_rank_bell", "age": [28, 58], "weight": 6, "mood": "normal", "major": true,
+    "scene": "stock exchange, bronze bell, trading floor, stock ticker screen, confetti, camera flashes, applause, celebration",
+    "text": "公司冲刺上市到了最后一关，明早九点半敲钟，今晚还有一轮问询要答。",
+    "when": { "track": "startup", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "通宵答完问询",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你答完第一百个问题时天刚好亮，九点半准时敲钟，从此成了上市公司老板。", "effect": { "mny": 4, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "第一百零一个问题把你问住了，敲钟推迟，订好的花篮全送给了楼下奶茶店。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "亮出财报底气",
+        "check": { "stat": "mny", "dc": 12 },
+        "success": { "text": "财报漂亮得让问询提前结束，敲钟时你手一抖多敲了两下，股价也跟着多涨了两个点。", "effect": { "mny": 4, "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "对方看完财报又追加了三个问题，上市排期往后挪了一年，你学会了说「不急」。", "effect": { "mny": -1, "spr": -1 } }
+      },
+      {
+        "label": "求老天保佑",
+        "chance": 0.25,
+        "success": { "text": "你对着公司门口的招财猫拜了三拜，第二天一切顺利，敲钟照片挂进了大堂。", "effect": { "mny": 3, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "招财猫的爪子当晚掉了，上市也真的黄了，你把它粘好供进了办公室。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "主动推迟上市",
+        "result": { "text": "你决定再打磨两年，员工们长舒一口气，终于不用通宵改招股书了。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_listed_stock", "age": [28, 75], "weight": 5, "mood": "twist",
+    "text": "你在采访里打了个喷嚏，公司股价当天跌了三个点，股民在评论区祝你早日康复。",
+    "effect": { "spr": -1 },
+    "when": { "track": "startup", "rank": [4, 5] }
+  },
+  {
+    "id": "t_startup_listed_report", "age": [28, 75], "weight": 5, "mood": "normal",
+    "text": "财报发布会上你说了二十七次「赋能」，分析师把它做成了词云，比利润图还醒目。",
+    "when": { "track": "startup", "rank": [4, 4] }
+  },
+  {
+    "id": "t_startup_listed_boss", "age": [28, 80], "weight": 5, "mood": "lucky",
+    "text": "小区保安远远就喊「{me}总好」，你下意识回头找了一圈，才想起这个总是你自己。",
+    "effect": { "spr": 1 },
+    "when": { "track": "startup", "rank": [4, 5] }
+  },
+  {
+    "id": "t_startup_rank_richest", "age": [35, 70], "weight": 6, "mood": "twist",
+    "text": "年度富豪榜下周公布，助理说你离榜首只差一次漂亮的收购。",
+    "when": { "track": "startup", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "梭哈一次收购",
+        "check": { "stat": "mny", "dc": 14 },
+        "success": { "text": "收购完成那天榜单刚好更新，你成了首富，老家村口连夜拉起了横幅。", "effect": { "mny": 5, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "收购谈崩了，身价缩水一大截，你在榜单上的名字掉到了需要翻页的位置。", "effect": { "mny": -3, "spr": -1 } }
+      },
+      {
+        "label": "押注新赛道",
+        "check": { "stat": "int", "dc": 14 },
+        "success": { "text": "你提前三年押中的新赛道突然爆发，市值一夜翻倍，你被迫接受了「首富」这个称呼。", "effect": { "mny": 5, "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你押的新赛道成了旧赛道，发布会上只来了两家媒体和一只流浪猫。", "effect": { "mny": -2, "spr": -1 } }
+      },
+      {
+        "label": "等对手犯错",
+        "chance": 0.2,
+        "success": { "text": "榜首在直播里说错一句话，股价大跌，你躺在家里什么都没干就成了首富。", "effect": { "mny": 3, "spr": 3 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "对手一整年都没犯错，你每天刷新闻刷出了颈椎病，榜单上还是第二。", "effect": { "str": -1, "spr": -1 } }
+      },
+      {
+        "label": "不争了喝茶",
+        "result": { "text": "你说钱够花就行，把助理拉来一起泡茶，那天下午公司股价居然涨了。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_startup_richest_secret", "age": [35, 90], "weight": 6, "mood": "twist",
+    "text": "记者问你成功的秘诀，你随口说了句「多喝热水」，第二天全网热水壶卖断了货。",
+    "effect": { "spr": 1 },
+    "when": { "track": "startup", "rank": [5, 5] }
+  },
+  {
+    "id": "t_startup_richest_charity", "age": [35, 90], "weight": 5, "mood": "lucky",
+    "text": "你捐了一座图书馆，揭牌那天发现门口把你的名字刻错了一个字，你决定将错就错。",
+    "effect": { "spr": 1 },
+    "tags": ["有名气"],
+    "when": { "track": "startup", "rank": [5, 5] }
+  },
+  {
+    "id": "t_startup_richest_island", "age": [35, 90], "weight": 5, "mood": "twist",
+    "text": "你买下一座私人小岛，上岛第一天才发现外卖不送，手机信号只有一格。",
+    "effect": { "mny": -2, "spr": -1 },
+    "when": { "track": "startup", "rank": [5, 5] }
+  },
+  {
+    "id": "t_startup_cash_crunch", "age": [25, 75], "weight": 2, "mood": "crisis",
+    "text": "一笔贷款突然被抽走，资金链当场断裂，办公室贴满了封条，连咖啡机都没放过。",
+    "effect": { "mny": -5, "spr": -2 },
+    "tags": ["破产"],
+    "set": { "rankUp": -2 },
+    "when": { "track": "startup", "rank": [3, 5] }
+  },
+  {
+    "id": "t_startup_partner_runs", "age": [22, 70], "weight": 2, "mood": "crisis",
+    "text": "合伙人带着公司账上的钱消失了，只在你桌上留了张便利贴：「保重，勿念。」",
+    "effect": { "mny": -3, "spr": -2 },
+    "tags": ["被骗过"],
+    "set": { "rankUp": -1 },
+    "when": { "track": "startup", "rank": [2, 5] }
+  },
+  {
+    "id": "t_startup_comeback", "age": [26, 80], "weight": 6, "mood": "lucky",
+    "text": "破产两年后，你凭一张旧名片重新拉到了投资，当年的债主们排着队来入股。",
+    "effect": { "mny": 3, "spr": 2 },
+    "tags": ["东山再起"],
+    "untag": ["破产"],
+    "set": { "rankUp": 1 },
+    "when": { "track": "startup", "rank": [1, 3], "tags": ["破产"] }
+  },
+  {
+    "id": "t_startup_legend_alien", "age": [18, 50], "weight": 2, "mood": "legend", "chance": 0.05,
+    "text": "外星访问团路过你的摊位，尝了一口烤冷面，当场签下一万年的独家供货合同。",
+    "effect": { "mny": 8, "spr": 2 },
+    "when": { "track": "startup", "rank": [1, 2] }
+  },
+  {
+    "id": "t_startup_legend_moon", "age": [40, 85], "weight": 2, "mood": "legend", "chance": 0.05,
+    "text": "你公司的市值超过了月球的估值，董事会认真讨论了收购月亮的可行性，还成立了专项组。",
+    "effect": { "mny": 6, "spr": 2 },
+    "when": { "track": "startup", "rank": [4, 5] }
+  }
+]

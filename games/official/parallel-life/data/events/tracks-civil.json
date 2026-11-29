@@ -1,0 +1,290 @@
+[
+  {
+    "id": "t_civil_rank2", "age": [22, 35], "weight": 7, "mood": "normal",
+    "text": "试用期满，你要参加转正答辩，评委席正中坐着的，是你上周在食堂插过队的那位。",
+    "when": { "track": "civil", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "背熟所有文件",
+        "check": { "stat": "int", "dc": 7 },
+        "success": { "text": "你把单位章程倒背如流，评委听得频频点头，当场转正，你成了铁饭碗本碗。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你背到第三条卡了壳，镇定地补了一句「以上」，评委请你明年再来。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "先为插队道歉",
+        "check": { "stat": "spr", "dc": 7 },
+        "success": { "text": "你诚恳地为插队道歉，评委哈哈大笑，夸你「心态稳，端得住饭碗」，当场转正。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "评委一脸茫然：「哪次插队？」你这才发现认错了人，会场安静得能听见空调声。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "假装不认识",
+        "result": { "text": "你全程淡定，评委也全程淡定，答辩平平无奇，结果写着「待定」。" }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_rank3", "age": [26, 45], "weight": 7, "mood": "twist",
+    "major": true,
+    "scene": "office, indoors, conference table, projector screen, documents, thermos, ceiling light, window",
+    "text": "科室要挑人牵头年度重点项目，所有人都低下了头，只有你还在慢悠悠地吹保温杯。",
+    "when": { "track": "civil", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "举手接下",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你带着项目熬了三个月，汇报一次通过，从此成了单位里谁都绕不开的业务骨干。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "汇报那天投影仪罢工，你对着白墙讲了四十分钟，领导说「想法很好，下次再说」。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "继续淡定吹茶",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "你吹茶的样子太从容，领导认定你胸有成竹，项目连同升职一起落到了你头上。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你吹得太用力，枸杞溅了领导一脸，会议提前结束，项目交给了别人。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "推荐对面同事",
+        "result": { "text": "你热情推荐了对面工位的同事，TA 至今每次见到你都欲言又止。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_rank4", "age": [32, 55], "weight": 7, "mood": "normal",
+    "text": "老科长退休前要挑一个接班人，TA 把你叫进办公室，慢慢泡了一壶茶。",
+    "when": { "track": "civil", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "当场表决心",
+        "check": { "stat": "spr", "dc": 11 },
+        "success": { "text": "你表态声音洪亮，窗外的鸽子都被震飞了，老科长当场把科室钥匙交到了你手里。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你说得太激动打翻了茶壶，老科长默默擦干桌子，把交接名单改成了别人。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "汇报十年数据",
+        "check": { "stat": "int", "dc": 11 },
+        "success": { "text": "你把十年数据张口就来，精确到小数点后两位，老科长满意地把位子让给了你。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你报错了一个数，老科长替你改正后叹了口气：「再沉淀沉淀。」", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "只管喝茶",
+        "result": { "text": "你一言不发喝完一整壶，老科长夸你「沉得住气」，然后又给你续了一壶。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_rank5", "age": [45, 62], "weight": 7, "mood": "lucky",
+    "major": true,
+    "scene": "ginkgo tree, autumn, falling leaves, courtyard, podium, certificate, bouquet, day",
+    "text": "单位评选「元老功勋」，候选人只剩两位：你，和院里那棵比单位还老的银杏树。",
+    "when": { "track": "civil", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "发表获奖感言",
+        "check": { "stat": "spr", "dc": 13 },
+        "success": { "text": "你从入职讲到退休规划，全场起立鼓掌，从此你被尊称为单位活化石。", "effect": { "spr": 2 }, "set": { "rankUp": 1 }, "next": { "delay": 2, "id": "t_civil_fossil_museum" } },
+        "fail": { "text": "你讲到一半忘了词，银杏恰好落叶满地，众人一致把奖投给了树。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "背单位编年史",
+        "check": { "stat": "int", "dc": 13 },
+        "success": { "text": "你背出单位三十年大事记，连哪年换过几个灯泡都记得，评委当场认证你是活化石。", "effect": { "int": 2 }, "set": { "rankUp": 1 }, "next": { "delay": 2, "id": "t_civil_fossil_museum" } },
+        "fail": { "text": "你把两任老领导的任期记反了，台下两位当事人同时咳嗽了一声。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "把票投给树",
+        "result": { "text": "银杏树获得了表彰，你获得了「谦虚」的口碑，外加一盆银杏盆景。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_fossil_museum", "age": [0, 220], "mood": "lucky",
+    "queued": true,
+    "text": "单位把你的工位挂牌成「重点保护工位」，新来的同事排着队跟你的保温杯合影。",
+    "effect": { "spr": 2 },
+    "when": { "track": "civil", "rank": [5, 5] }
+  },
+  {
+    "id": "t_civil_cup_lost", "age": [26, 65], "weight": 3, "mood": "crisis",
+    "text": "你用了十年的保温杯丢了，枸杞撒了一地，工作灵力也跟着散了，你被调去看守资料室。",
+    "effect": { "spr": -2 },
+    "when": { "track": "civil", "rank": [2, 5] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_civil_quit", "age": [23, 50], "weight": 3, "mood": "twist",
+    "text": "单位的日子太松弛，某天上班时，你发现自己能听见绿萝生长的声音，心里有点慌。",
+    "when": { "track": "civil", "rank": [1, 3] },
+    "choices": [
+      {
+        "label": "辞职去摆摊",
+        "result": { "text": "你辞职摆起了夜宵摊，开张第一晚就被老同事包了场，大家说「还是你懂我们」。", "effect": { "spr": 1 }, "set": { "track": "startup" } }
+      },
+      {
+        "label": "辞职回家补觉",
+        "result": { "text": "领导挽留了你三次，第四次你交了辞职信，回家整整补了一个月的觉。", "effect": { "spr": 2 }, "set": { "track": null } }
+      },
+      {
+        "label": "再坚持一下",
+        "chance": 0.5,
+        "success": { "text": "你又坚持了一周，发现绿萝开花了，忽然觉得这样的日子也挺好。", "effect": { "spr": 2 } },
+        "fail": { "text": "你梦见自己变成了一盆绿萝，醒来发现仍在工位上，同事正在给你浇水。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_material", "age": [22, 40], "weight": 6, "mood": "twist",
+    "text": "你写的第一份材料被领导改了十七遍，最后定稿和你的初稿一字不差。",
+    "effect": { "int": 1 },
+    "when": { "track": "civil", "rank": [1, 1] }
+  },
+  {
+    "id": "t_civil_nickname", "age": [22, 40], "weight": 6, "mood": "normal",
+    "text": "入职三个月，全单位都管你叫「小那个谁」，连比你晚来一个月的保安也这么叫。",
+    "when": { "track": "civil", "rank": [1, 1] }
+  },
+  {
+    "id": "t_civil_canteen", "age": [22, 60], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "单位食堂周三供应红烧肉，你又一次精准踩中了打饭阿姨手不抖的那三秒。",
+    "effect": { "spr": 1 },
+    "when": { "track": "civil", "rank": [1, 3] }
+  },
+  {
+    "id": "t_civil_dinner", "age": [22, 35], "weight": 5, "mood": "normal",
+    "text": "科室聚餐，领导举杯说「年轻人说两句」，全桌的目光齐刷刷落在了你身上。",
+    "when": { "track": "civil", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "即兴致辞",
+        "check": { "stat": "spr", "dc": 8 },
+        "success": { "text": "你从天气讲到单位愿景，领导连说三个「好」，当晚你就被拉进了科室小群。", "effect": { "spr": 2 } },
+        "fail": { "text": "你一紧张开口就是「感谢各位家长」，这个称呼在科室里流传了整整三年。", "effect": { "spr": -1 }, "tags": ["显眼包"] }
+      },
+      {
+        "label": "挨个敬一圈",
+        "chance": 0.5,
+        "success": { "text": "你敬完一圈，记住了全科室的名字和忌口，被评为年度「最懂事新人」。", "effect": { "spr": 1 } },
+        "fail": { "text": "你敬到第三位就上了头，拉着领导聊了半小时当年的高考志愿。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "都在茶里了",
+        "result": { "text": "你举起茶杯说「都在茶里了」，领导很欣赏，觉得你很有养生的天赋。", "effect": { "spr": 1 }, "tags": ["养生达人"] }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_goji", "age": [24, 70], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你的保温杯里泡着枸杞、红枣和菊花，同事说这杯东西比你的工位还稳定。",
+    "effect": { "str": 1 },
+    "tags": ["养生达人"],
+    "when": { "track": "civil", "rank": [2, 5] }
+  },
+  {
+    "id": "t_civil_blind_date", "age": [24, 40], "weight": 5, "mood": "lucky",
+    "text": "端上铁饭碗后，你在相亲市场身价暴涨，公园里三位阿姨为了你的联系方式排起了号。",
+    "effect": { "spr": 1 },
+    "when": { "track": "civil", "rank": [2, 3], "love": ["single", "divorced"] }
+  },
+  {
+    "id": "t_civil_early_sleep", "age": [24, 60], "weight": 5, "mood": "lucky",
+    "text": "你五点半准时下班，九点半准时睡觉，体检报告上的指标一年比一年年轻。",
+    "effect": { "str": 1 },
+    "tags": ["早睡早起"],
+    "when": { "track": "civil", "rank": [2, 3] }
+  },
+  {
+    "id": "t_civil_forms", "age": [26, 58], "weight": 5, "mood": "twist",
+    "text": "你今年填了三百张表，其中一张表专门用来统计大家今年一共填了多少张表。",
+    "when": { "track": "civil", "rank": [2, 4] }
+  },
+  {
+    "id": "t_civil_summary", "age": [28, 58], "weight": 6, "mood": "normal",
+    "text": "年底你连夜赶出五份总结：年度、季度、月度、个人，外加一份总结的总结。",
+    "effect": { "int": 1, "spr": -1 },
+    "when": { "track": "civil", "rank": [3, 4] }
+  },
+  {
+    "id": "t_civil_inspection", "age": [28, 58], "weight": 5, "mood": "crisis",
+    "text": "明天上级来检查，科室的绿植全枯了，档案柜里还住着一窝老鼠。",
+    "when": { "track": "civil", "rank": [3, 4] },
+    "choices": [
+      {
+        "label": "连夜整理档案",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你通宵把档案按年份、颜色和厚度排好，检查组叹为观止，当场记了一笔表扬。", "effect": { "int": 1, "spr": 1 } },
+        "fail": { "text": "你整理到凌晨睡着了，检查组推门进来时，你正趴在档案上打呼噜。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "买假绿植充数",
+        "chance": 0.5,
+        "success": { "text": "假绿植以假乱真，检查组夸科室「生机勃勃」，临走还要了花店地址。", "effect": { "spr": 1 } },
+        "fail": { "text": "检查组组长伸手摸了摸叶子，沉默片刻，在本子上写下「注重形式」。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "给老鼠建档",
+        "result": { "text": "你给老鼠们挨个编号建档，检查组夸你「台账细致到了每一个生命」。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_meeting", "age": [35, 62], "weight": 6, "mood": "twist",
+    "text": "你一天开了七个会，最后一个会的议题是「如何减少开会」，开了三个小时。",
+    "effect": { "spr": -1 },
+    "when": { "track": "civil", "rank": [4, 4] }
+  },
+  {
+    "id": "t_civil_sign", "age": [35, 62], "weight": 5, "mood": "lucky",
+    "text": "你每天签字两百次，签名已经练成了一笔画，书法协会特意来请你当评委。",
+    "when": { "track": "civil", "rank": [4, 4] }
+  },
+  {
+    "id": "t_civil_party", "age": [35, 62], "weight": 5, "mood": "normal",
+    "text": "单位年会，每个科室必须出一个节目，下属们齐刷刷看向了你。",
+    "when": { "track": "civil", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "亲自领唱",
+        "check": { "stat": "spr", "dc": 10 },
+        "success": { "text": "你一开嗓全场跟着打拍子，科室节目拿了一等奖，奖品是一箱抽纸。", "effect": { "spr": 2 } },
+        "fail": { "text": "你起调太高，唱到副歌全场替你着急，音响师悄悄把伴奏调大了。", "effect": { "spr": -1 }, "tags": ["显眼包"] }
+      },
+      {
+        "label": "表演签名速写",
+        "result": { "text": "你十秒签完五十个名，台下掌声雷动，隔壁科室当场想借你去签收快递。", "effect": { "spr": 1 } }
+      },
+      {
+        "label": "让新人顶上",
+        "chance": 0.5,
+        "success": { "text": "新人上台跳了段街舞一夜爆红，你因「知人善任」被全单位通报表扬。", "effect": { "spr": 1 } },
+        "fail": { "text": "新人紧张得在台上背起了单位章程，背了整整十分钟，没人敢鼓掌。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_civil_five_leaders", "age": [46, 80], "weight": 6, "mood": "normal",
+    "text": "你见证了五任领导更迭，新领导上任第一天，先来你桌前请教食堂哪个窗口最香。",
+    "effect": { "spr": 1 },
+    "when": { "track": "civil", "rank": [5, 5] }
+  },
+  {
+    "id": "t_civil_cat", "age": [46, 80], "weight": 6, "mood": "lucky",
+    "text": "单位的猫都认识你，每天准时蹲在你的工位上等你，打卡比你还准时。",
+    "effect": { "spr": 1 },
+    "when": { "track": "civil", "rank": [5, 5] }
+  },
+  {
+    "id": "t_civil_legend_recipe", "age": [22, 65], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "食堂阿姨退休前把你拉进后厨，关上门，郑重地把红烧肉的独门秘方传给了你。",
+    "effect": { "spr": 4, "str": 2 },
+    "when": { "track": "civil", "rank": [1, 5] }
+  },
+  {
+    "id": "t_civil_legend_guide", "age": [30, 70], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "你在档案室最深处翻出一本泛黄的《摸鱼宝典》，扉页上的署名竟然是你自己。",
+    "effect": { "spr": 3, "int": 2 },
+    "tags": ["摸鱼大师"],
+    "when": { "track": "civil", "rank": [3, 5] }
+  }
+]

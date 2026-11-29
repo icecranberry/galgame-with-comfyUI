@@ -1,0 +1,32 @@
+[
+  {"id": "l_teen_voice_crack", "age": [13, 15], "weight": 6, "mood": "twist", "text": "你在全校面前领诵，变声期在第三句准时发作，一句话唱出了三个声部。", "effect": {"spr": -1}},
+  {"id": "l_teen_nose_pimple", "age": [13, 16], "weight": 6, "mood": "crisis", "text": "你长了一颗痘，刚好长在鼻尖正中央。整整一个月，全班都叫你「红鼻子驯鹿」。", "effect": {"chr": -1}},
+  {"id": "l_teen_nobody_gets_me", "age": [13, 16], "weight": 6, "mood": "twist", "text": "你半夜发动态：「这个世界没人懂我。」第一个评论来自家里大人：「懂了，作业写完没？」", "tags": ["中二病"]},
+  {"id": "l_teen_flashlight_novel", "age": [13, 17], "weight": 6, "mood": "normal", "text": "你在被窝里打手电看小说到凌晨，近视涨了两百度，对修仙境界的了解远超数学课本。", "effect": {"int": -1, "spr": 1}, "tags": ["熬夜冠军"]},
+  {"id": "l_teen_pe_borrowed", "age": [13, 17], "weight": 7, "mood": "crisis", "text": "体育课又被数学老师借走了，理由是体育老师病了。窗外，体育老师正在打篮球。", "effect": {"spr": -1}},
+  {"id": "l_teen_notebook_blackmarket", "age": [13, 17], "weight": 5, "mood": "lucky", "text": "你的错题本被学弟学妹复印传阅，黑市价格炒到了五十块一本。", "effect": {"mny": 1, "int": 1}, "tags": ["学霸"], "when": {"min": {"int": 9}}},
+  {"id": "l_teen_blackboard_dog", "age": [13, 17], "weight": 5, "mood": "normal", "text": "数学课你一个字没听懂，但发现黑板角落有块污渍像一只小狗，你盯着它看了一整个学期。", "effect": {"spr": 1}, "tags": ["学渣"], "when": {"max": {"int": 3}}},
+  {"id": "l_teen_id_photo_sign", "age": [13, 17], "weight": 5, "mood": "lucky", "text": "照相馆把你的证件照放大挂在门口当招牌。来拍照的人都指着它说：就照这个拍。", "effect": {"chr": 1}, "when": {"min": {"chr": 9}}},
+  {"id": "l_teen_ear_piercing", "age": [13, 17], "weight": 5, "mood": "twist", "text": "你偷偷打了耳洞，全家一周都没发现。等你自己想起来时，耳洞已经长好了。", "effect": {"spr": -1}, "when": {"max": {"chr": 3}}},
+  {"id": "l_teen_watch_seat", "age": [13, 17], "weight": 5, "mood": "normal", "text": "同学认出你的手表值一套房，班主任连夜把你的座位调到了离窗户最远的地方。", "when": {"min": {"mny": 9}}},
+  {"id": "l_teen_open_mouth_shoes", "age": [13, 17], "weight": 5, "mood": "normal", "text": "你的运动鞋开胶了，粘了五次。体测那天，它张着嘴陪你跑完了一千米。", "effect": {"str": 1}, "when": {"max": {"mny": 2}}},
+  {"id": "l_teen_pullup_hang", "age": [13, 17], "weight": 5, "mood": "crisis", "text": "体测引体向上，你挂在单杠上一动不动坚持了三分钟。成绩记零分，老师记住了你的毅力。", "effect": {"spr": -1}, "when": {"max": {"str": 3}}},
+  {"id": "l_teen_dunk_hoop", "age": [13, 17], "weight": 5, "mood": "lucky", "text": "你一记扣篮把篮筐整个扣了下来。校长说不用赔，但请你别再扣了，学校只剩两个筐。", "effect": {"str": 1}, "when": {"min": {"str": 9}}},
+  {"id": "l_teen_phone_confiscated", "age": [13, 15], "weight": 6, "mood": "crisis", "text": "你上课偷玩手机被抓，班主任没收后锁进了抽屉，说毕业那天还你。", "effect": {"spr": -1}, "next": {"delay": 3, "id": "l_q_phone_returned"}},
+  {"id": "l_q_phone_returned", "age": [0, 220], "mood": "twist", "queued": true, "text": "毕业那天班主任真把手机还你了。你开机一看，那个游戏三年前就停服了。", "effect": {"spr": 1}},
+  {"id": "l_teen_choice_class_election", "age": [13, 15], "weight": 6, "mood": "normal", "text": "班里要选文艺委员，没人报名，全班齐刷刷地看向你。", "choices": [
+    {"label": "上台竞选演讲", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你的演讲让全班起立鼓掌，班主任把你的稿子贴在了墙上当范文。", "effect": {"chr": 1, "spr": 1}, "tags": ["社牛"]}, "fail": {"text": "你一紧张把竞选稿念成了检讨书。全班沉默，班主任却满意地点了点头。", "effect": {"spr": -1}}},
+    {"label": "装睡躲过去", "chance": 0.5, "success": {"text": "你睡得太逼真，投票时大家都不好意思叫醒你。", "effect": {"spr": 1}}, "fail": {"text": "你装睡时打了个响亮的呼噜，全票当选，理由是「有表演天赋」。", "effect": {"spr": -1}, "tags": ["显眼包"]}},
+    {"label": "提名同桌", "result": {"text": "同桌当选了。TA上任后的第一道命令，是让你去搬音响。", "effect": {"str": 1}}}
+  ]},
+  {"id": "l_teen_choice_haunted_toilet", "age": [15, 17], "weight": 5, "mood": "twist", "text": "宿舍传说半夜十二点厕所里有哭声。室友赌你不敢去看。", "choices": [
+    {"label": "打着手电去看", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你推开门，是宿管阿姨边洗衣服边看苦情剧，哭得比剧里还惨。", "effect": {"spr": 2}}, "fail": {"text": "走到一半手电没电了，你尖叫着跑回宿舍。你的叫声成了新的传说。", "effect": {"spr": -1}}},
+    {"label": "赌注翻倍再去", "chance": 0.4, "success": {"text": "你赢了一个月的早饭。哭声的来源至今成谜，但你吃得很饱。", "effect": {"mny": 1, "spr": 1}}, "fail": {"text": "你还没走到厕所就撞上查寝老师，被罚抄宿舍守则二十遍。", "effect": {"spr": -1}}},
+    {"label": "蒙头睡觉", "result": {"text": "第二天全宿舍都说半夜听见了哭声。你没敢说，那是你在说梦话。"}}
+  ]},
+  {"id": "l_teen_choice_green_hair", "age": [15, 17], "weight": 5, "mood": "twist", "text": "你偷偷把头发染成了荧光绿。明天就要上学了。", "choices": [
+    {"label": "顶着绿头上学", "check": {"stat": "chr", "dc": 9}, "success": {"text": "全校都在看你，连校长都没说什么。第二周，学生会集体染了同款。", "effect": {"chr": 2}, "tags": ["显眼包"]}, "fail": {"text": "教导主任把你拦在校门口，用黑色马克笔给你涂了一上午。", "effect": {"chr": -1, "spr": -1}}},
+    {"label": "说是泳池氯水泡的", "check": {"stat": "int", "dc": 8}, "success": {"text": "你讲得头头是道，化学老师还把你的头发当成了课堂案例。", "effect": {"int": 1}}, "fail": {"text": "老师只问了一句：我们学校哪来的游泳池？", "effect": {"spr": -1}}},
+    {"label": "连夜染回黑色", "result": {"text": "你连夜染回黑色，可惜没洗干净。阳光一照，你的头顶泛着幽幽的绿光。"}}
+  ]}
+]

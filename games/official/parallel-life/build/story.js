@@ -1,4 +1,4 @@
-import { branchChoices, LIFE_STATS, RARITIES, STAGES, STATS, routeLabel } from './engine.js'
+import { LIFE_STATS, lineLabels, loveLabel, RARITIES, STATS, trackLabel } from './engine.js'
 
 const forgeExample = {
   exclusiveTalents: [
@@ -142,54 +142,59 @@ function deltaText(values = {}) {
     .map(([k, n]) => LIFE_STATS[k] + (n > 0 ? '+' : '') + n).join('、')
 }
 
-export function localReaction(state, stage) {
+// A reaction belongs to the opening, one major dilemma (keyed by its event) or the final verdict.
+export function momentLabel(state, key) {
+  if (key === 'opening') return '定签开演'
+  if (key === 'final') return '终局画卷'
+  const picked = state.life?.choices?.[key]
+  return picked ? picked.age + '岁 · ' + picked.label : '人生路口'
+}
+
+export function localReaction(state, key) {
   const { life, profile, characterName } = state
-  const last = life.logs.at(-1)
-  const final = stage === 'final'
-  const latestChoice = Object.values(life.choices || {}).at(-1)
-  const voice = {
-    opening: '让我看看，「' + state.talents.map(t => t.name).join('」「') + '」？好，这一局我陪你看。',
-    childhood: '先把书包放下。这个年纪的我，怎么就轮到自己拿主意了？',
-    school: '成绩单下面还夹着报名表？把那张纸翻过来，我要看清楚再签。',
-    youth: '换我坐在那里，估计也得把这笔账算三遍。你会挑哪条路？',
-    debut: '名片上头回印了我的名字。可这份差事，光看名片还真猜不出来。',
-    prime: last?.mood === 'crisis' ? '这一下可够疼的。先让我看看手里还剩什么。' : '当年要是告诉我会走到这儿，我可得让你拿出票根作证。',
-    midlife: '说好过几年再来商量的事，居然已经轮到今天了。',
-    twilight: '退休申请背面还写着个愿望。让我瞧瞧，到底放没放下。',
-    retirement: '钥匙还在这儿。开老地方的门，还是去没走过的地方？',
-    ascension: '第一百根蜡烛刚吹完，放映机居然又送进来一卷。快，别关灯。',
-    final: '灯亮了。' + (latestChoice ? '我还记得那次「' + latestChoice.label + '」。' : '开头那一幕我还记得。') + '这格我想留着。'
-  }
-  const emotion = last?.mood === 'crisis' ? '担心' : final ? '比心' : stage === 'opening' ? '无语' : '惊讶'
+  const final = key === 'final'
+  const picked = life.choices?.[key]
+  const majors = Object.values(life.choices || {}).filter(choice => choice.major)
+  let line = '我看见这段了。这一回，换我也得想半天。'
+  if (key === 'opening') line = '让我看看，「' + state.talents.map(t => t.name).join('」「') + '」？好，这一局我陪你看。'
+  else if (final) line = '灯亮了。' + (majors.length ? '我还记得那次「' + majors.at(-1).label + '」。' : '开头那一幕我还记得。') + '这一辈子，值回票价。'
+  else if (picked?.risky) line = picked.success
+    ? '「' + picked.label + '」居然成了？换我自己都不一定敢这么赌。'
+    : '「' + picked.label + '」……这一跤摔得我都替自己疼。'
+  else if (picked) line = '选了「' + picked.label + '」啊，确实像我会干的事。'
+  const emotion = final ? '比心' : key === 'opening' ? '无语' : picked?.risky && !picked.success ? '担心' : '惊讶'
   return {
-    watchPartyReaction: voice[stage] || '我看见这段了。这一回，你打算怎么选？',
+    watchPartyReaction: line,
     emotion: profile.expressions.find(e => e.key === emotion)?.key || profile.expressions[0]?.key || '正常',
-    milestoneCaption: final ? life.result.type : STAGES[stage],
-    crossroadChoices: branchChoices(life, stage),
-    finalVerdictTitle: final ? routeLabel(life.route).split(' · ')[0] + '纪事' : '',
+    milestoneCaption: final ? life.result.endingName : momentLabel(state, key).slice(0, 20),
+    finalVerdictTitle: final ? life.result.title : '',
     finalChronicleSummary: final ? characterName + '陪你看过了这' + life.age + '年。'
-      + (latestChoice ? '那年选的「' + latestChoice.label + '」，如今也成了旧镜头。' : '')
-      + '放映机停在「' + life.result.type + '」，那张票根还在手里。' : ''
+      + (majors.length ? '那年「' + majors.at(-1).label + '」的岔路，如今也成了旧镜头。' : '')
+      + '放映机停在「' + life.result.endingName + '」。' : ''
   }
 }
 
-export function stageCue(s, stage, reaction) {
+export function stageCue(s, key) {
   const { life } = s
-  const chunk = life.logs.filter(log => log.age >= (s.lastAge ?? 0))
-  const keyYears = chunk.filter(log => log.highlight).slice(-4)
-  const lines = [...new Set([...keyYears, ...chunk.slice(-5)])].sort((a, b) => a.age - b.age)
+  const chunk = life.logs.filter(log => log.age >= (s.lastAge ?? 0) && log.kind !== 'quiet')
+  const lines = [...chunk.filter(log => log.mood === 'legend' || log.major).slice(-3), ...chunk.slice(-5)]
+  const picked = life.choices?.[key]
   return [
-    '此刻是「' + STAGES[stage] + '」，' + life.age + '岁，' + routeLabel(life.route) + '。',
-    ...lines.map(log => log.age + '岁，' + log.text + (deltaText(log.deltas) ? ' 变化：' + deltaText(log.deltas) + '。' : '')),
-    '此刻的属性：' + statText(life.stats) + '。当前状态：' + (life.tags.join('、') || '无') + '。',
-    Object.values(life.choices || {}).map(c => '曾选择「' + c.label + '」。').join(''),
-    reaction.crossroadChoices.length && '接下来可能采取的行动：' + reaction.crossroadChoices.map(c => c.label).join('；') + '。',
-    life.result && '这一生的终局是「' + life.result.type + '」，得分' + life.result.score + '，评级' + life.result.rank + '。'
+    '此刻是「' + momentLabel(s, key) + '」，' + Math.max(0, life.age) + '岁。职业：' + trackLabel(life) + '。感情：' + loveLabel(life) + '。'
+      + (lineLabels(life).length ? '隐藏身份：' + lineLabels(life).join('、') + '。' : ''),
+    ...[...new Set(lines)].sort((a, b) => a.age - b.age)
+      .map(log => log.age + '岁，' + log.text + (deltaText(log.deltas) ? ' 变化：' + deltaText(log.deltas) + '。' : '')),
+    picked && '刚才的处境：' + picked.situation + '\n玩家替这一生选了「' + picked.label + '」'
+      + (picked.risky ? '（成功率' + Math.round(picked.probability * 100) + '%，结果' + (picked.success ? '成功' : '失败') + '）' : '')
+      + '：' + picked.text,
+    '此刻的属性：' + statText(life.stats) + '。标签：' + (life.tags.slice(-8).join('、') || '无') + '。',
+    life.result && '这一生的终局是「' + life.result.endingName + '」，享年' + life.age + '岁，称号「' + life.result.title + '」，得分'
+      + life.result.score + '，评级' + life.result.rank + '。'
   ].filter(Boolean).join('\n')
 }
 
-// thinkingEffort: low（宿主默认）。旁白仅需角色对已冻结的阶段事实作短 JSON 回应。
-export async function react(ctx, s, stage, cue, signal) {
+// thinkingEffort: low（宿主默认）。旁白仅需角色对已冻结的人生事实作短 JSON 回应。
+export async function react(ctx, s, key, cue, signal) {
   const { profile } = s
   const background = [
     profile.appearance && '本局外观参考：' + profile.appearance,
@@ -201,7 +206,7 @@ export async function react(ctx, s, stage, cue, signal) {
   const raw = await ctx.llm.complete({
     rules: watchRules, personas: [profile.persona], data: background, turnData: cue,
     scope: 'watch', characterName: s.characterName, worldSnapshot: profile.world,
-    task: '根据「' + STAGES[stage] + '」这一刻的真实经历，以本体口吻写下旁白、表情和镜头批注。只返回约定的 JSON 对象。'
+    task: '根据「' + momentLabel(s, key) + '」这一刻的真实经历，以本体口吻写下旁白、表情和镜头批注。只返回约定的 JSON 对象。'
   }, { signal, responseFormat: 'json' })
   const row = object(raw)
   if (!sized(row?.watchPartyReaction, 12, 65) || !sized(row?.milestoneCaption, 4, 20)) return null
@@ -210,3 +215,4 @@ export async function react(ctx, s, stage, cue, signal) {
     ...(profile.expressions.some(e => e.key === row.emotion) && { emotion: row.emotion })
   }
 }
+

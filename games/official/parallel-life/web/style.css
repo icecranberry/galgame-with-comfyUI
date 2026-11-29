@@ -1921,3 +1921,91 @@ img[hidden] {
     scroll-behavior: auto !important;
   }
 }
+
+/* v4 重开：抉择检定、七项总结、成就解锁、继承与命运图鉴 */
+.meta-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 2px; color: var(--muted); font: .82rem/1.6 var(--serif); }
+.meta-line b { color: var(--vermilion); font: italic 700 .98rem var(--numbers); }
+.inherit-mark { color: #81601e; font-family: var(--hand); }
+.draw-guidance .inherit-mark { display: block; margin-bottom: 2px; }
+
+.year-now { min-height: 4.2em; margin: 10px 0 14px; }
+.year-now .current-event { margin: 0 0 8px; }
+.current-event.quiet { color: var(--muted); font-weight: 400; }
+.current-event.legend { color: #6f4f17; }
+.current-event.crisis { color: var(--vermilion-dark); }
+.current-event.talent { font-family: var(--hand); }
+.verdict-stamp {
+  display: inline-flex; align-items: baseline; gap: 3px; margin-right: 6px; padding: 0 7px;
+  border: 1.5px solid var(--teal); border-radius: 3px; color: var(--teal);
+  font: 700 .78rem/1.6 var(--serif); transform: rotate(-3deg); vertical-align: 2px;
+}
+.verdict-stamp small { font: italic .72rem var(--numbers); }
+.verdict-stamp.fail { border-color: var(--vermilion); color: var(--vermilion); }
+.verdict-stamp.talent { border-color: var(--brass); color: #81601e; }
+.year-marks .note { color: #4c3a1b; background: #c79b4a33; font-weight: 700; }
+
+.crossroad.dilemma h3 { font: 600 1.02rem/1.7 var(--serif); margin-bottom: 9px; text-wrap: pretty; }
+.crossroad.dilemma.major { border-top: 2px solid var(--brass); }
+.crossroad.dilemma.major h3::before { content: '命运抉择'; display: block; color: #81601e; font: 700 .74rem/1.6 var(--serif); letter-spacing: .2em; }
+.crossroad .option { align-items: center; gap: 10px; }
+.crossroad .option .odds { margin-left: auto; flex: none; color: var(--muted); font: 700 .76rem/1.4 var(--serif); }
+.crossroad .option.check .odds { color: var(--teal); }
+.crossroad .option.chance .odds { color: var(--vermilion); }
+
+.life-summary { display: grid; gap: 4px; margin: 10px 0 4px; }
+.life-summary > div { display: grid; grid-template-columns: 5.4em 1fr; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px dotted #ac947578; }
+.life-summary dt { color: var(--muted); font: .8rem/1.5 var(--serif); }
+.life-summary dt b { color: var(--ink); font: italic 700 .95rem var(--numbers); }
+.life-summary dd { margin: 0; font: .84rem/1.55 var(--serif); }
+.life-summary dd strong { margin-right: 6px; color: var(--muted); }
+.life-summary .grade-0 dd strong, .life-summary .grade-1 dd strong { color: #7c6d5d; }
+.life-summary .grade-4 dd strong { color: var(--teal); }
+.life-summary .grade-5 dd strong { color: #2f5f8c; }
+.life-summary .grade-6 dd strong { color: #9a6b12; }
+.chronicle-summary { margin: 14px 0; }
+
+.unlocks, .inherit-pick { width: 100%; margin: 8px 0; text-align: left; }
+.unlocks h3, .inherit-pick h3 { font-size: .9rem; margin-bottom: 5px; }
+.unlocks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.unlocks li { display: grid; grid-template-columns: 3em 1fr; gap: 8px; align-items: baseline; animation: unlock-in .3s var(--ease) both; }
+.unlocks li b, .codex-list .file-rank { font: 700 .74rem/1.5 var(--serif); color: var(--muted); }
+.unlocks li span { font: 600 .88rem/1.5 var(--serif); }
+.unlocks li small { display: block; color: var(--muted); font-weight: 400; font-size: .76rem; }
+.tier-1 b, .tier-1 .file-rank { color: var(--teal) !important; }
+.tier-2 b, .tier-2 .file-rank { color: #6a3f8f !important; }
+.tier-3 b, .tier-3 .file-rank { color: #9a6b12 !important; }
+@keyframes unlock-in { from { opacity: 0; transform: translateY(4px); } }
+
+.inherit-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.inherit-slip {
+  min-height: 32px; padding: 4px 11px; border: 1px solid var(--paper-edge); border-radius: 3px;
+  background: var(--paper-light); color: var(--ink); font: 600 .82rem/1.3 var(--serif); cursor: pointer;
+  transition: background .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease);
+}
+.inherit-slip.rare { border-color: #6c9a93; }
+.inherit-slip.epic { border-color: #8f6fae; }
+.inherit-slip.legendary { border-color: #c4973d; }
+.inherit-slip.none { color: var(--muted); }
+.inherit-slip[aria-pressed='true'] { background: #304a54; border-color: #304a54; color: #ffedcf; }
+.inherit-slip:disabled { opacity: .6; cursor: default; }
+
+.status-tags .role { background: #304a5422; color: #22384a; font-weight: 700; }
+.spot-outcome { margin: 6px 0; font: .9rem/1.6 var(--serif); }
+
+.codex { width: min(560px, 94vw); }
+.codex-tabs { display: flex; gap: 4px; margin: 10px 0 6px; border-bottom: 1px solid var(--line); }
+.codex-tabs button {
+  flex: 1; min-height: 34px; padding: 4px 6px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--muted); font: 600 .86rem var(--serif); cursor: pointer; transition: color .3s var(--ease), border-color .3s var(--ease);
+}
+.codex-tabs button[aria-selected='true'] { color: var(--vermilion); border-bottom-color: var(--vermilion); }
+.codex-list { max-height: min(52vh, 460px); overflow-y: auto; }
+.codex-list li.locked strong, .codex-list li.locked small { opacity: .55; }
+.codex-list .codex-count { display: flex; justify-content: space-between; color: var(--muted); font: .8rem var(--serif); }
+.codex-list .codex-count b { color: var(--vermilion); font: italic 700 .95rem var(--numbers); }
+.rank-chain { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.rank-chain span { opacity: .45; }
+.rank-chain span.reached { opacity: 1; color: var(--teal); font-weight: 700; }
+.rank-chain span + span::before { content: '→ '; opacity: .5; }
+.year-now { animation: year-in .3s var(--ease) both; }
+@keyframes year-in { from { opacity: 0; transform: translateY(6px); } }

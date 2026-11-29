@@ -1,0 +1,332 @@
+[
+  {
+    "id": "ach_line_cthulhu",
+    "name": "你听见了吗",
+    "desc": "冰箱好像在跟你说话。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "line": {
+        "cthulhu": 1
+      }
+    }
+  },
+  {
+    "id": "ach_line_isekai",
+    "name": "泥头车乘客",
+    "desc": "有辆车把你送去了很远的地方。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "line": {
+        "isekai": 1
+      }
+    }
+  },
+  {
+    "id": "ach_reborn",
+    "name": "重开一局",
+    "desc": "这辈子的考题，你好像做过。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "reborn": true
+    }
+  },
+  {
+    "id": "ach_wins_15",
+    "name": "天选之人",
+    "desc": "一生检定成功 15 次以上",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "wins": 15
+    }
+  },
+  {
+    "id": "ach_partners_5",
+    "name": "万人迷",
+    "desc": "交往过 4 位以上伴侣",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "partners": 4
+    }
+  },
+  {
+    "id": "ach_golden_wedding",
+    "name": "金婚",
+    "desc": "以已婚状态活到 80 岁",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "love": "married",
+      "ageMin": 80
+    }
+  },
+  {
+    "id": "ach_dink",
+    "name": "丁克到底",
+    "desc": "带着丁克标签活过 60 岁",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "tags": [
+        "丁克"
+      ],
+      "ageMin": 60
+    }
+  },
+  {
+    "id": "ach_genius",
+    "name": "智商溢出",
+    "desc": "一生智力最高达到 25",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "peakMin": {
+        "int": 25
+      }
+    }
+  },
+  {
+    "id": "ach_rank_ssr",
+    "name": "欧皇人生",
+    "desc": "本局评级达到 SSR",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "rank": "SSR"
+    }
+  },
+  {
+    "id": "ach_tracks_4",
+    "name": "斜杠青年",
+    "desc": "进入过 4 条不同的职业轨道",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "tracks": 4
+    }
+  },
+  {
+    "id": "ach_night_owl",
+    "name": "熬夜不死",
+    "desc": "熬了一辈子夜，阎王都等困了。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "tags": [
+        "熬夜冠军"
+      ],
+      "ageMin": 90
+    }
+  },
+  {
+    "id": "ach_academia_5",
+    "name": "学术泰斗",
+    "desc": "学术线升到学术泰斗",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "academia": 5
+      }
+    }
+  },
+  {
+    "id": "ach_showbiz_5",
+    "name": "殿堂巨星",
+    "desc": "演艺线升到殿堂巨星",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "showbiz": 5
+      }
+    }
+  },
+  {
+    "id": "ach_sport_5",
+    "name": "体坛传奇",
+    "desc": "体育线成为体坛传奇",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "sport": 5
+      }
+    }
+  },
+  {
+    "id": "ach_startup_5",
+    "name": "首富本富",
+    "desc": "创业线成为首富",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "startup": 5
+      }
+    }
+  },
+  {
+    "id": "ach_office_5",
+    "name": "打工皇帝",
+    "desc": "打工线一路升到 CEO",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "office": 5
+      }
+    }
+  },
+  {
+    "id": "ach_civil_5",
+    "name": "单位活化石",
+    "desc": "考编线成为单位活化石",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "civil": 5
+      }
+    }
+  },
+  {
+    "id": "ach_slacker_5",
+    "name": "躺平宗师",
+    "desc": "躺平线修成躺平宗师",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "slacker": 5
+      }
+    }
+  },
+  {
+    "id": "ach_end_ascend",
+    "name": "白日飞升",
+    "desc": "渡过雷劫，从此不用交物业费。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "ending": "ascend"
+    }
+  },
+  {
+    "id": "ach_end_isekai",
+    "name": "异界传说",
+    "desc": "另一个世界的课本里有你的名字。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "ending": "isekai"
+    }
+  },
+  {
+    "id": "ach_end_cthulhu",
+    "name": "不可直视",
+    "desc": "你成了别人不敢直视的存在。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "ending": "cthulhu"
+    }
+  },
+  {
+    "id": "ach_end_system",
+    "name": "系统回收",
+    "desc": "某个声音说：本宿主已回收。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "ending": "system"
+    }
+  },
+  {
+    "id": "ach_lazy_immortal",
+    "name": "躺平修仙",
+    "desc": "钓着鱼，顺便结了个丹。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "track": {
+        "slacker": 2
+      },
+      "line": {
+        "xian": 2
+      }
+    }
+  },
+  {
+    "id": "ach_age_500",
+    "name": "五百年后",
+    "desc": "历史课本里的人，都是你的晚辈。",
+    "tier": 3,
+    "hidden": true,
+    "cond": {
+      "ageMin": 500
+    }
+  },
+  {
+    "id": "ach_lives_30",
+    "name": "轮回专业户",
+    "desc": "累计体验 30 段人生",
+    "tier": 3,
+    "hidden": false,
+    "cond": {
+      "lives": 30
+    }
+  },
+  {
+    "id": "ach_bald_master",
+    "name": "聪明绝顶",
+    "desc": "智慧在头顶闪闪发光。",
+    "tier": 3,
+    "hidden": true,
+    "cond": {
+      "track": {
+        "academia": 4
+      },
+      "tags": [
+        "秃头"
+      ]
+    }
+  },
+  {
+    "id": "ach_multiverse",
+    "name": "多元宇宙通吃",
+    "desc": "一生走过三条不为人知的路。",
+    "tier": 3,
+    "hidden": true,
+    "cond": {
+      "lines": 3
+    }
+  },
+  {
+    "id": "ach_perfect",
+    "name": "满分人生",
+    "desc": "本局总分达到 112",
+    "tier": 3,
+    "hidden": false,
+    "cond": {
+      "scoreMin": 112
+    }
+  },
+  {
+    "id": "ach_rich_lazy",
+    "name": "赚够就躺",
+    "desc": "公司敲过钟，后来也躺出了名堂",
+    "tier": 3,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "startup": 4,
+        "slacker": 2
+      }
+    }
+  }
+]

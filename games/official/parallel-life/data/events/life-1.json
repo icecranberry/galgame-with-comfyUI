@@ -1,0 +1,35 @@
+[
+  {"id": "l_birth_slap", "age": [0, 0], "weight": 6, "mood": "normal", "text": "护士照例拍了你一下，你没哭，反手拍了回去。产房安静了整整三秒。", "effect": {"str": 1}, "tags": ["显眼包"]},
+  {"id": "l_birth_name_lottery", "age": [0, 0], "weight": 6, "mood": "normal", "text": "全家为起名吵了七天，最后抓阄定了「{me}」。另一张纸条上写的是「铁柱」。"},
+  {"id": "l_baby_first_word", "age": [1, 2], "weight": 6, "mood": "twist", "text": "你学会的第一句话不是爸爸妈妈，是「支付成功」。家里人沉默着把收款提示音关了。", "effect": {"int": 1}},
+  {"id": "l_baby_grab_phone", "age": [1, 1], "weight": 7, "mood": "twist", "text": "抓周时你绕过算盘和毛笔，一把抢走二舅的手机，熟练地往下划了一屏短视频。", "tags": ["网瘾"]},
+  {"id": "l_baby_chubby", "age": [0, 2], "weight": 6, "mood": "lucky", "text": "你胖得像刚出锅的发面馒头，被小区阿姨们评为年度最想捏的脸。", "effect": {"chr": 1}},
+  {"id": "l_baby_night_owl", "age": [0, 1], "weight": 6, "mood": "normal", "text": "你每晚三点准时开嗓，全家轮流值夜班。你从小就展现出熬夜的天赋。", "tags": ["熬夜冠军"]},
+  {"id": "l_baby_fever", "age": [0, 3], "weight": 5, "mood": "crisis", "text": "你烧到三十九度被抱去打针。针还没扎下去，你先把医生的听诊器咬出了牙印。", "effect": {"str": -1}},
+  {"id": "l_toddler_pigeon", "age": [1, 2], "weight": 5, "mood": "lucky", "text": "你学走路第一天就跑了起来，追的是一只鸽子。从此全小区的鸽子见你就飞。", "effect": {"str": 1}},
+  {"id": "l_toddler_red_envelope", "age": [1, 4], "weight": 7, "mood": "crisis", "text": "过年收的红包被大人以「替你保管」的名义收走。这笔账，你记了一辈子。", "effect": {"spr": -1}, "next": {"delay": 16, "id": "l_q_red_envelope_return"}},
+  {"id": "l_q_red_envelope_return", "age": [0, 220], "mood": "lucky", "queued": true, "text": "家里终于把当年「替你保管」的红包还你了，一共三百七十块。利息据说已经变成了你的补习班。", "effect": {"mny": 1, "spr": 1}},
+  {"id": "l_toddler_before_photo", "age": [0, 3], "weight": 5, "mood": "twist", "text": "你的百日照被照相馆贴在橱窗里，旁边配的字是「修图前」。", "effect": {"spr": -1}, "when": {"max": {"chr": 3}}},
+  {"id": "l_toddler_diaper_ad", "age": [1, 4], "weight": 5, "mood": "lucky", "text": "你在超市门口被星探拦下，拍了一支纸尿裤广告。片酬是二十包纸尿裤。", "effect": {"chr": 1, "mny": 1}, "when": {"min": {"chr": 8}}},
+  {"id": "l_kid_pi_genius", "age": [3, 5], "weight": 5, "mood": "lucky", "text": "三岁你就能背圆周率后五十位。亲戚们听完纷纷劝：孩子还小，别逼太紧。", "effect": {"int": 1}, "tags": ["神童"], "when": {"min": {"int": 8}}},
+  {"id": "l_kid_number_ten", "age": [3, 5], "weight": 5, "mood": "normal", "text": "你坚信数字数到十就结束了，十以后的都是大人编出来骗小孩的。", "effect": {"spr": 1}, "when": {"max": {"int": 3}}},
+  {"id": "l_kid_buy_kindergarten", "age": [3, 5], "weight": 5, "mood": "normal", "text": "开学第一天你问老师，这栋楼是不是你家买的。老师说不是，你说：那就买下来。", "when": {"min": {"mny": 8}}},
+  {"id": "l_kid_cardboard_box", "age": [2, 5], "weight": 5, "mood": "normal", "text": "你唯一的玩具是一个纸箱，今天是汽车，明天是城堡，后天被收废品的大爷收走了。", "effect": {"spr": -1}, "when": {"max": {"mny": 2}}},
+  {"id": "l_kid_clinic_vip", "age": [0, 4], "weight": 5, "mood": "crisis", "text": "你一年感冒十二次，社区诊所主动给你办了一张会员卡，积分能换体温计。", "effect": {"str": -1}, "tags": ["病秧子"], "when": {"max": {"str": 3}}},
+  {"id": "l_kid_jar_lid", "age": [2, 5], "weight": 5, "mood": "lucky", "text": "你三岁徒手拧开了全家都打不开的罐头，从此承包了家里所有的瓶盖。", "effect": {"str": 1}, "when": {"min": {"str": 8}}},
+  {"id": "l_kindergarten_red_flower", "age": [3, 5], "weight": 6, "mood": "normal", "text": "你攒了三十朵小红花去小卖部换辣条，老板说本店不收这个币种。"},
+  {"id": "l_kindergarten_shoelace", "age": [3, 5], "weight": 5, "mood": "twist", "text": "午睡时你偷偷把全班的鞋带两两系在一起。起床哨一响，全班摔成了一串糖葫芦。", "tags": ["熊孩子"], "next": {"delay": 22, "id": "l_q_shoelace_revenge"}},
+  {"id": "l_q_shoelace_revenge", "age": [0, 220], "mood": "twist", "queued": true, "text": "幼儿园同学聚会，大家默契地等你上完厕所回来。你发现自己的鞋带被系在了椅子腿上。", "effect": {"spr": -1}},
+  {"id": "l_kid_mall_lost", "age": [3, 5], "weight": 5, "mood": "crisis", "text": "你在商场走丢，广播找了半小时。最后在按摩椅上找到你，椅子还扫码扣了二十块。", "effect": {"mny": -1}},
+  {"id": "l_kid_choice_extra_candy", "age": [4, 5], "weight": 6, "mood": "normal", "text": "幼儿园老师发糖，你多拿的那一颗被当场发现了。", "choices": [
+    {"label": "把糖塞给老师贿赂", "check": {"stat": "chr", "dc": 6}, "success": {"text": "老师被你萌化了，反手又塞给你一颗，让你千万别告诉别的小朋友。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "老师收下了糖，转头告诉了家长。当晚你的鸡腿被没收，作为赃款。", "effect": {"spr": -1}}},
+    {"label": "当场吞下销毁证据", "chance": 0.5, "success": {"text": "证据消失了。老师盯着你鼓鼓的腮帮子看了很久，决定不追究。", "effect": {"spr": 1}}, "fail": {"text": "糖卡在嗓子眼，你被倒提起来拍了半分钟。全班围观了这场营救。", "effect": {"str": -1}, "tags": ["显眼包"]}},
+    {"label": "老实交出来", "result": {"text": "你乖乖交出糖，老师夸你诚实，奖励你一朵小红花。小红花不能吃。", "effect": {"int": 1}}}
+  ]},
+  {"id": "l_kid_choice_big_dog", "age": [4, 5], "weight": 6, "mood": "twist", "text": "邻居家的大狗堵在楼道口，冲你龇牙。", "choices": [
+    {"label": "冲它龇回去", "check": {"stat": "str", "dc": 7}, "success": {"text": "大狗愣住了，夹着尾巴溜走。整栋楼从此叫你「狗见愁」。", "effect": {"str": 1, "spr": 1}}, "fail": {"text": "大狗以为你在邀请它玩，把你扑倒舔了满脸口水，舔完还摇着尾巴等你继续。", "effect": {"spr": -1}}},
+    {"label": "掏出半根火腿肠", "result": {"text": "大狗吃完火腿肠跟你回了家，赖着不走了。邻居说那就送你了。", "effect": {"spr": 1}, "tags": ["养狗"]}},
+    {"label": "原地装死", "chance": 0.4, "success": {"text": "大狗闻了闻你，觉得没意思走了。你掌握了一项受用终身的技能。", "effect": {"spr": 1}}, "fail": {"text": "大狗以为你真没了，叫来小区所有的狗围着你哀嚎，物业差点报了警。", "effect": {"spr": -1}, "tags": ["显眼包"]}}
+  ]},
+  {"id": "l_birth_skewers", "age": [0, 0], "weight": 1, "chance": 0.03, "mood": "legend", "text": "你出生那一刻，楼下烧烤摊的三百根烤串同时自己翻了个面。老板当场给你磕了个头。", "effect": {"chr": 2, "int": 2, "spr": 2, "lif": 5}}
+]

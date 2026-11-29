@@ -1,0 +1,181 @@
+[
+  {
+    "id": "h_cthulhu_whisper", "age": [12, 70], "weight": 3, "mood": "twist",
+    "chance": 0.05,
+    "text": "凌晨三点，墙里有人低声念你明天的早餐：豆浆、油条、和 祂。第二天前两样全对。",
+    "effect": { "spr": -1, "int": 1 },
+    "when": { "noLine": "cthulhu" },
+    "set": { "line": "cthulhu" },
+    "tags": ["被注视者"]
+  },
+  {
+    "id": "h_cthulhu_book", "age": [16, 70], "weight": 3, "mood": "twist",
+    "chance": 0.05,
+    "text": "旧书摊老板塞给你一本没封面的书，你每眨一次眼，书页上的字就换一次位置。",
+    "when": { "noLine": "cthulhu" },
+    "choices": [
+      {
+        "label": "翻开细读",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你读懂了第一页：「你好，我们等你很久了。」从那天起，你再也听不见寂静。", "effect": { "int": 2, "spr": -1 }, "set": { "line": "cthulhu" }, "tags": ["被注视者"] },
+        "fail": { "text": "你一个字也没看懂。合上书时，你听见它轻轻叹了口气，像是很失望。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "拿来盖泡面",
+        "result": { "text": "三分钟后，面汤变成了紫色，还在缓慢地顺时针旋转。你决定点外卖。", "effect": { "spr": 1 } }
+      },
+      {
+        "label": "还给老板",
+        "chance": 0.5,
+        "success": { "text": "老板接过书，嘴角一直咧到了耳朵后面。你转身就跑，此后什么也没发生。", "effect": { "spr": -1 } },
+        "fail": { "text": "书摊不见了，书还在你手里，扉页多了一行小字：「本商品不支持退货」。", "effect": { "spr": -2 }, "set": { "line": "cthulhu" }, "tags": ["被注视者"] }
+      }
+    ]
+  },
+  {
+    "id": "h_cthulhu_fish", "age": [20, 80], "weight": 3, "mood": "twist",
+    "chance": 0.1,
+    "text": "你钓上一条长着人类眼睛的鱼，它眨了眨眼：「放我回去，我会一直记得你。」它说到做到。",
+    "effect": { "spr": -1 },
+    "when": { "tags": ["钓鱼佬"], "noLine": "cthulhu" },
+    "set": { "line": "cthulhu" },
+    "tags": ["被注视者"]
+  },
+  {
+    "id": "h_cthulhu_wifi", "age": [12, 120], "weight": 7, "mood": "crisis",
+    "text": "你家 WiFi 每天自己改名，今天叫「它在看着你」，明天叫「它在看着你吗？」",
+    "effect": { "spr": -1 },
+    "when": { "line": "cthulhu", "lineRank": [1, 2] }
+  },
+  {
+    "id": "h_cthulhu_up1", "age": [12, 120], "weight": 8, "mood": "crisis",
+    "text": "低语越来越清晰，它在耐心地教你一个词的发音，你的舌头自己动了起来。",
+    "when": { "line": "cthulhu", "lineRank": [1, 1] },
+    "choices": [
+      {
+        "label": "跟着念",
+        "result": { "text": "你念出那个音节，全城的狗同时停止了叫。你窥见了：真  相  的  一  角。", "effect": { "int": 2, "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "捂住耳朵",
+        "check": { "stat": "spr", "dc": 9 },
+        "success": { "text": "你戴上降噪耳机听了一整夜相声，低语气得在墙里来回踱步。", "effect": { "spr": 1 } },
+        "fail": { "text": "耳机里传出那个声音：「降噪对我无效哦。」你看见了不该看的东西。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "录下来分析",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你把录音倒放，原来是一段广告：「旧日支配者诚聘，五险一金」。你松了口气。", "effect": { "int": 1, "spr": 1 } },
+        "fail": { "text": "转文字软件只识别出一句：「我也在录你。」", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      }
+    ]
+  },
+  {
+    "id": "h_cthulhu_mirror", "age": [14, 120], "weight": 7, "mood": "crisis",
+    "text": "你照镜子时，镜子里的你慢了半拍才眨眼，然后礼貌地向你点了点头。",
+    "effect": { "spr": -1 },
+    "when": { "line": "cthulhu", "lineRank": [2, 3] }
+  },
+  {
+    "id": "h_cthulhu_corners", "age": [14, 120], "weight": 6, "mood": "twist",
+    "text": "你数了数卧室有几个角，答案是十三。可这屋子明明是方的。你又数了一遍：十 四。",
+    "effect": { "int": 1, "spr": -1 },
+    "when": { "line": "cthulhu", "lineRank": [2, 4] }
+  },
+  {
+    "id": "h_cthulhu_up2", "age": [14, 120], "weight": 8, "mood": "crisis",
+    "text": "你梦见一座沉在海底的城，城门上贴着告示：「欢迎回家，{me}。」",
+    "when": { "line": "cthulhu", "lineRank": [2, 2] },
+    "choices": [
+      {
+        "label": "推门进去",
+        "result": { "text": "门后所有东西都在对你微笑，包括地板。醒来时，你的理智碎了一地。", "effect": { "int": 1, "spr": -3 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "逼自己醒来",
+        "check": { "stat": "spr", "dc": 11 },
+        "success": { "text": "你狠狠掐了自己一把，在闹钟响前醒来，枕头上全是海水的咸味。", "effect": { "spr": -1 } },
+        "fail": { "text": "你醒不过来。三天后睁眼时，你已经会说一种没人听得懂的语言了。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "掏手机拍照",
+        "chance": 0.4,
+        "success": { "text": "照片糊成一片，你长舒一口气，至少证明这只是个梦。", "effect": { "spr": 1 } },
+        "fail": { "text": "照片清晰得可怕，相册里自动多出一个文件夹，名字叫「家」。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      }
+    ]
+  },
+  {
+    "id": "h_cthulhu_received", "age": [16, 120], "weight": 7, "mood": "crisis",
+    "text": "你给领导回消息「收到」，发出去却变成了「收到了。祂也收到了。」领导回了个大拇指。",
+    "effect": { "spr": -1 },
+    "when": { "line": "cthulhu", "lineRank": [3, 4] }
+  },
+  {
+    "id": "h_cthulhu_dance", "age": [16, 120], "weight": 6, "mood": "twist",
+    "text": "楼下广场舞换了新曲子，一小节十三拍，你惊恐地发现自己每一拍都跟上了。",
+    "effect": { "spr": -1, "str": 1 },
+    "tags": ["广场舞"],
+    "when": { "line": "cthulhu", "lineRank": [3, 4] }
+  },
+  {
+    "id": "h_cthulhu_up3", "age": [16, 120], "weight": 8, "mood": "crisis",
+    "text": "你的影子开始提前一步走路，今天它停下来回头问你：「要不要换个位置？」",
+    "when": { "line": "cthulhu", "lineRank": [3, 3] },
+    "choices": [
+      {
+        "label": "答应它",
+        "result": { "text": "你和影子换了位置。现在你贴在地上，它替你上班，至今没人发现区别。", "effect": { "spr": -3 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "打开所有灯",
+        "check": { "stat": "spr", "dc": 12 },
+        "success": { "text": "灯光下影子无处可躲，嘟囔着「下次吧」缩回了你脚底。", "effect": { "spr": 1 } },
+        "fail": { "text": "灯泡一个接一个熄灭，黑暗里你听见自己的声音说：「好啊。」", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      },
+      {
+        "label": "跟它讲道理",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你给影子讲了三小时相对论，它没听懂，自卑地缩了回去。", "effect": { "int": 1 } },
+        "fail": { "text": "影子听完说「你说得对」，然后给你讲了三小时你听不懂的东西。", "effect": { "spr": -2 }, "set": { "lineUp": "cthulhu" } }
+      }
+    ]
+  },
+  {
+    "id": "h_cthulhu_kin", "age": [18, 120], "weight": 7, "mood": "twist",
+    "text": "成为眷属后你照常上下班，只是工位周围的绿植，都悄悄朝你的方向长。",
+    "effect": { "spr": 1 },
+    "when": { "line": "cthulhu", "lineRank": [4, 4] }
+  },
+  {
+    "id": "h_cthulhu_call", "age": [18, 120], "weight": 9, "mood": "legend",
+    "major": true,
+    "scene": "stormy ocean, giant silhouette, tentacles, lighthouse, moonlight, eerie fog, green glow, night",
+    "text": "海面缓缓升起某样东西。它很大，很老，并且准确地叫出了你的名字：{me}。",
+    "when": { "line": "cthulhu", "lineRank": [4, 4], "events": ["h_cthulhu_kin"] },
+    "choices": [
+      {
+        "label": "回应召唤",
+        "result": { "text": "你走进海里回应了那声呼唤，从此成为无法被文字描述的存在。", "ending": "cthulhu" }
+      },
+      {
+        "label": "最后的理智",
+        "check": { "stat": "spr", "dc": 14 },
+        "success": { "text": "你挺住了，转身回家煮了碗面。它在海里静静等着，它有的是时间。", "effect": { "spr": 2 }, "next": { "delay": 10, "id": "h_cthulhu_return" } },
+        "fail": { "text": "等你回过神来，海水已经没过膝盖。你不记得自己是什么时候走过来的。", "ending": "cthulhu" }
+      },
+      {
+        "label": "请它喝茶",
+        "chance": 0.3,
+        "success": { "text": "它挤进客厅喝了杯茶，嫌人间太卷，说要再睡一万年。", "effect": { "spr": 2 }, "next": { "delay": 15, "id": "h_cthulhu_return" } },
+        "fail": { "text": "它进门时不小心把整栋楼挤进了另一个维度，你成了那里唯一的住户。", "ending": "cthulhu" }
+      }
+    ]
+  },
+  {
+    "id": "h_cthulhu_return", "age": [0, 999], "mood": "legend",
+    "queued": true,
+    "text": "门铃响了十三下。你开门，它就站在那里：「睡不着，所以我提前回来了。」",
+    "ending": "cthulhu"
+  }
+]

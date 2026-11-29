@@ -1,0 +1,270 @@
+[
+  {
+    "id": "h_xian_book", "age": [6, 40], "weight": 3, "mood": "legend",
+    "chance": 0.05,
+    "major": true,
+    "scene": "junkyard, ancient book, glowing pages, scrap pile, dust particles, dusk, mystical aura",
+    "text": "你在废品站花五毛钱买到一本《九转玄功》，封面印着「内部资料，翻印必究」。",
+    "when": { "noLine": "xian" },
+    "choices": [
+      {
+        "label": "照着练",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "你练了七天七夜，丹田里亮起一团小火苗，正式踏入炼气期。", "effect": { "lif": 10, "str": 1 }, "set": { "line": "xian" }, "tags": ["修仙者"] },
+        "fail": { "text": "你练岔了气，打了整整一个月的嗝，每个嗝都自带回音。", "effect": { "str": -1 } }
+      },
+      {
+        "label": "卖回废品站",
+        "result": { "text": "你一块钱卖回了废品站，净赚五毛。第二天老板挂出牌子：闭关中，暂停营业。", "effect": { "mny": 1 } }
+      },
+      {
+        "label": "拿去垫桌脚",
+        "chance": 0.2,
+        "success": { "text": "桌子垫平的瞬间，书里飞出一道金光钻进你脑门，你被强制入门了。", "effect": { "lif": 10 }, "set": { "line": "xian" }, "tags": ["修仙者"] },
+        "fail": { "text": "桌子垫平了，书毫无反应。这是它这辈子最有用的时刻。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_taichi", "age": [20, 60], "weight": 3, "mood": "twist",
+    "chance": 0.06,
+    "text": "晨练时，公园里打太极的大爷突然收势，说你骨骼清奇，问你想不想学点真东西。",
+    "when": { "noLine": "xian" },
+    "choices": [
+      {
+        "label": "当场拜师",
+        "check": { "stat": "spr", "dc": 7 },
+        "success": { "text": "大爷收你为徒，第一课是带你去超市抢特价鸡蛋，说这叫身法。你竟真的引气入体了。", "effect": { "lif": 10 }, "set": { "line": "xian" }, "tags": ["修仙者"] },
+        "fail": { "text": "大爷让你先交三千八学费，你这才反应过来，大爷是卖保健品的。", "effect": { "mny": -1 }, "tags": ["被骗过"] }
+      },
+      {
+        "label": "礼貌拒绝",
+        "result": { "text": "你婉拒了大爷。第二天清晨，你看见大爷踩着一把折扇从公园上空飞了过去。", "effect": { "spr": -1 }, "tags": ["早睡早起"] }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_stayup", "age": [16, 45], "weight": 3, "mood": "legend",
+    "chance": 0.1,
+    "text": "你连续熬夜第一千天，凌晨四点忽觉天灵盖一凉，灵根自己长出来了。",
+    "effect": { "lif": 10, "spr": 1 },
+    "when": { "tags": ["熬夜冠军"], "noLine": "xian" },
+    "set": { "line": "xian" },
+    "tags": ["修仙者"]
+  },
+  {
+    "id": "h_xian_qi_daily", "age": [6, 999], "weight": 7, "mood": "normal",
+    "text": "你每天在阳台打坐吸收日月精华，邻居投诉你挡住了TA家晾衣服的阳光。",
+    "effect": { "spr": 1 },
+    "when": { "line": "xian", "lineRank": [1, 1] }
+  },
+  {
+    "id": "h_xian_stone", "age": [6, 999], "weight": 6, "mood": "normal",
+    "text": "你把攒下的灵石存进了宗门的理财产品，年化三个点，比银行还高一点。",
+    "effect": { "mny": 1 },
+    "when": { "line": "xian", "lineRank": [1, 2] }
+  },
+  {
+    "id": "h_xian_up1", "age": [8, 999], "weight": 8, "mood": "twist",
+    "text": "丹田里的灵气快要溢出来了，你摸到了筑基的瓶颈。",
+    "when": { "line": "xian", "lineRank": [1, 1] },
+    "choices": [
+      {
+        "label": "闭关冲击",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你闭关四十九天，出关已是筑基修士，顺便错过了三个工作群的接龙。", "effect": { "lif": 50 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "闭关第三天你被外卖电话打断，灵气全泄，只换来一身腰肌劳损。", "effect": { "str": -1 } }
+      },
+      {
+        "label": "吃筑基丹",
+        "chance": 0.5,
+        "success": { "text": "丹药入口像跳跳糖，你在床上弹了一整夜，醒来已经筑基。", "effect": { "lif": 50 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "那颗丹是网上买的，成分表第一行写着「淀粉」。", "effect": { "mny": -1 }, "tags": ["被骗过"] }
+      },
+      {
+        "label": "再稳一稳",
+        "result": { "text": "你决定再打磨一年根基，顺手把八段锦练成了十六段锦。", "effect": { "str": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_sect", "age": [8, 999], "weight": 6, "mood": "crisis",
+    "text": "你加入了一个修仙宗门，发现宗门也要打卡写周报，师兄的 KPI 是一年斩妖三十只。",
+    "effect": { "spr": -1, "int": 1 },
+    "tags": ["卷王"],
+    "when": { "line": "xian", "lineRank": [2, 3] }
+  },
+  {
+    "id": "h_xian_sword", "age": [8, 999], "weight": 6, "mood": "twist",
+    "text": "你御剑上班被交警拦下，罚款理由是「飞行器未悬挂号牌」。",
+    "effect": { "mny": -1, "spr": 1 },
+    "when": { "line": "xian", "lineRank": [2, 5] }
+  },
+  {
+    "id": "h_xian_up2", "age": [10, 999], "weight": 8, "mood": "twist",
+    "text": "结丹需要一株三百年的灵芝，拍卖会上有人一直在跟你抬价。",
+    "when": { "line": "xian", "lineRank": [2, 2] },
+    "choices": [
+      {
+        "label": "砸锅卖铁拍下",
+        "check": { "stat": "mny", "dc": 10 },
+        "success": { "text": "你拍下灵芝炼成金丹，丹成那一刻，整个小区的路灯一起亮了。", "effect": { "lif": 100, "mny": -2 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "你被抬到倾家荡产，拿到手才发现那株灵芝是塑料的。", "effect": { "mny": -3 }, "tags": ["被骗过"] }
+      },
+      {
+        "label": "进深山自己找",
+        "check": { "stat": "str", "dc": 10 },
+        "success": { "text": "你在深山蹲了半年，从一只松鼠嘴里抢下灵芝，金丹大成。", "effect": { "lif": 100, "str": 1 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "你在山里迷路三个月，被救援队当成野人抬下山，上了本地新闻。", "effect": { "str": -1 }, "tags": ["有名气"] }
+      },
+      {
+        "label": "拿平菇凑合",
+        "chance": 0.2,
+        "success": { "text": "你用菜市场的平菇炼丹，居然也成了，丹色略灰，但能用。", "effect": { "lif": 100 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "你吃完平菇看见一群小人在跳舞。这不是修仙，这是食物中毒。", "effect": { "str": -2 } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_young", "age": [25, 999], "weight": 6, "mood": "lucky",
+    "text": "结丹后你青春常驻，同学聚会上大家以为你是谁家的孩子，硬塞给你一个红包。",
+    "effect": { "chr": 1, "mny": 1 },
+    "when": { "line": "xian", "lineRank": [3, 5] }
+  },
+  {
+    "id": "h_xian_checkup", "age": [20, 999], "weight": 5, "mood": "twist",
+    "text": "你去医院体检，心电图打出来是一串篆体字，医生默默把报告折好，锁进了抽屉。",
+    "when": { "line": "xian", "lineRank": [3, 5] }
+  },
+  {
+    "id": "h_xian_up3", "age": [15, 999], "weight": 8, "mood": "crisis",
+    "text": "心魔劫来了。幻境里，你的甲方举着改了十八版的方案：「再改最后一版。」",
+    "when": { "line": "xian", "lineRank": [3, 3] },
+    "choices": [
+      {
+        "label": "斩断心魔",
+        "check": { "stat": "spr", "dc": 11 },
+        "success": { "text": "你把方案拍回甲方脸上，心魔应声而散，元婴成形。", "effect": { "lif": 150, "spr": 2 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "你下意识回了句「好的，马上改」，心魔满意地吸走了你半成修为。", "effect": { "lif": -10, "spr": -2 } }
+      },
+      {
+        "label": "跟心魔谈判",
+        "check": { "stat": "int", "dc": 11 },
+        "success": { "text": "你和心魔谈了三天三夜，它被你画的饼感动得主动辞职，你成就元婴。", "effect": { "lif": 150 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "谈到最后你签了份对赌协议，倒欠心魔十年修为。", "effect": { "lif": -10, "spr": -1 } }
+      },
+      {
+        "label": "先睡一觉",
+        "result": { "text": "你倒头就睡，心魔等了七天自己先熬不住走了。境界纹丝不动，精神倒很好。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_nascent", "age": [30, 999], "weight": 6, "mood": "twist",
+    "text": "你的元婴时常从天灵盖溜出去遛弯，现在是小区广场舞队的编外成员。",
+    "effect": { "spr": 1 },
+    "tags": ["广场舞"],
+    "when": { "line": "xian", "lineRank": [4, 5] }
+  },
+  {
+    "id": "h_xian_up4", "age": [30, 999], "weight": 8, "mood": "twist",
+    "text": "化神需要参悟天道，你盯着一块豆腐看了整整十年。",
+    "when": { "line": "xian", "lineRank": [4, 4] },
+    "choices": [
+      {
+        "label": "继续参悟",
+        "check": { "stat": "int", "dc": 13 },
+        "success": { "text": "第十年，豆腐自己开口说了句「懂了吧」，你豁然开朗，踏入化神。", "effect": { "lif": 300 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "豆腐馊了，你的道心也跟着有点馊。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "下山卖豆腐",
+        "check": { "stat": "spr", "dc": 12 },
+        "success": { "text": "你在菜市场卖了三年豆腐，在讨价还价声里悟透了天道，化神。", "effect": { "lif": 300, "mny": 1 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "你的豆腐卖出了名，开了十家连锁店，修为一点没涨。", "effect": { "mny": 3 } }
+      },
+      {
+        "label": "去师门群求助",
+        "chance": 0.25,
+        "success": { "text": "掌门在群里甩来四十条六十秒语音，你听完最后一条，当场化神。", "effect": { "lif": 300 }, "set": { "lineUp": "xian" } },
+        "fail": { "text": "群里只有人在抢红包和发早安图，没人理你。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_tribulation", "age": [30, 999], "weight": 10, "mood": "legend",
+    "major": true,
+    "scene": "storm clouds, lightning, rooftop, flying sword, heavy rain, glowing runes, dramatic sky, night",
+    "text": "乌云压城，九九八十一道天雷齐刷刷对准了你家阳台。",
+    "when": { "line": "xian", "lineRank": [5, 5] },
+    "choices": [
+      {
+        "label": "硬扛天雷",
+        "check": { "stat": "str", "dc": 14 },
+        "success": { "text": "你扛下八十一道天雷，顶着一头爆炸卷发，踩着祥云飞升了。", "ending": "ascend" },
+        "fail": { "text": "第八十一道雷落下，你化作一缕青烟，表情像终于不用再上班了。", "fatal": true }
+      },
+      {
+        "label": "布阵引雷",
+        "check": { "stat": "int", "dc": 13 },
+        "success": { "text": "你在楼顶插满避雷针，天雷全被导进了地里。天道沉默片刻，开门放你飞升。", "ending": "ascend" },
+        "fail": { "text": "你把阵法正负极接反了，最后一道雷顺着阵眼精准找到了你。", "fatal": true }
+      },
+      {
+        "label": "亮出功德清单",
+        "chance": 0.5,
+        "success": { "text": "你掏出这辈子扶过的老人、喂过的流浪猫名单，天雷读完默默散了，你飞升了。", "ending": "ascend" },
+        "fail": { "text": "天雷看完清单指出：其中三只猫是你自己家养的，不算。", "fatal": true }
+      },
+      {
+        "label": "跟天道请假",
+        "result": { "text": "你以孙辈要中考为由向天道请了十年假，天道居然批了。", "effect": { "spr": 1 }, "next": { "delay": 10, "id": "h_xian_retry" } }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_retry", "age": [0, 999], "mood": "legend",
+    "queued": true,
+    "text": "十年假期到期，天雷准时回到你家阳台，还带来了利息：一百六十二道。",
+    "choices": [
+      {
+        "label": "硬扛天雷",
+        "check": { "stat": "str", "dc": 15 },
+        "success": { "text": "你连本带利扛下了全部天雷，飞升时还顺手收走了楼顶晾的被子。", "ending": "ascend" },
+        "fail": { "text": "利息太高，你没扛住，羽化时还惦记着阳台上没收的被子。", "fatal": true }
+      },
+      {
+        "label": "布阵引雷",
+        "check": { "stat": "int", "dc": 14 },
+        "success": { "text": "十年里你考了个电工证，这次接线一次成功，雷劫被你导去给全楼发了电。", "ending": "ascend" },
+        "fail": { "text": "你的电工证是速成班发的，阵法当场短路，你和楼道灯一起熄灭了。", "fatal": true }
+      }
+    ]
+  },
+  {
+    "id": "h_xian_retreat", "age": [20, 999], "weight": 4, "mood": "normal",
+    "repeat": true,
+    "text": "你又闭关了一年，出关时手机里攒了九百条未读消息，全是群里抢红包的提醒。",
+    "effect": { "spr": 1 },
+    "when": { "line": "xian", "lineRank": [2, 5] }
+  },
+  {
+    "id": "h_xian_idcard", "age": [120, 999], "weight": 6, "mood": "twist",
+    "text": "你一百多岁去换身份证，系统直接报错。民警研究了半天，给你开了张「待核实」证明。",
+    "tags": ["长寿"],
+    "when": { "line": "xian" }
+  },
+  {
+    "id": "h_xian_pension", "age": [150, 999], "weight": 6, "mood": "lucky",
+    "text": "你领退休金领到了第一百年，社保局专门成立了工作组，来确认你是否真的还活着。",
+    "effect": { "mny": 2 },
+    "tags": ["退休"],
+    "when": { "line": "xian" }
+  },
+  {
+    "id": "h_xian_thesis", "age": [250, 999], "weight": 6, "mood": "twist",
+    "text": "当年同学的玄孙在写毕业论文，题目是《关于小区里那位不死老人的田野调查》，你是唯一受访者。",
+    "effect": { "spr": 1, "int": 1 },
+    "when": { "line": "xian" }
+  }
+]

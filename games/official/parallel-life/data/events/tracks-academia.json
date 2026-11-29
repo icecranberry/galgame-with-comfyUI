@@ -1,0 +1,283 @@
+[
+  {
+    "id": "t_academia_fail_course", "age": [18, 24], "weight": 6, "mood": "crisis",
+    "text": "你的高数挂了，补考那天才发现，监考老师正是你在食堂插过队的那位。",
+    "effect": { "spr": -1 },
+    "when": { "track": "academia", "rank": [1, 1] }
+  },
+  {
+    "id": "t_academia_course_grab", "age": [18, 22], "weight": 6, "mood": "normal",
+    "text": "选课系统零点开放，全校几万人同时挤向一台服务器，你的手指已经就位。",
+    "when": { "track": "academia", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "拼手速硬抢",
+        "chance": 0.5,
+        "success": { "text": "你抢到了全校最难抢的水课，老师第一节就宣布：不点名，开卷考。", "effect": { "spr": 2 } },
+        "fail": { "text": "服务器崩了，重启后只剩一门《母猪的产后护理》，你期末竟然考了满分。", "effect": { "spr": -1, "int": 1 } }
+      },
+      {
+        "label": "找学长代抢",
+        "check": { "stat": "chr", "dc": 7 },
+        "success": { "text": "学长开三台电脑帮你抢齐了课，代价是你要帮 TA 带一学期早饭。", "effect": { "spr": 1 } },
+        "fail": { "text": "学长手一滑，把你选进了大四的毕业设计课，你在学长学姐中间瑟瑟发抖。", "effect": { "spr": -1, "int": 1 } }
+      },
+      {
+        "label": "随缘捡剩课",
+        "result": { "text": "你捡到一门冷门哲学课，全班只有你一人，老师每节课都和你一对一聊人生。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_dorm_talk", "age": [18, 24], "weight": 6, "mood": "normal",
+    "text": "宿舍夜谈从宇宙起源聊到食堂阿姨的手抖，聊到天亮，四个人一起错过了早八。",
+    "effect": { "spr": 1 },
+    "when": { "track": "academia", "rank": [1, 1] }
+  },
+  {
+    "id": "t_academia_cet", "age": [18, 23], "weight": 5, "mood": "twist",
+    "text": "你的六级考了 425 分整，一分不多一分不少，像是阅卷老师在陪你玩极限运动。",
+    "effect": { "spr": 1 },
+    "when": { "track": "academia", "rank": [1, 1] }
+  },
+  {
+    "id": "t_academia_baoyan", "age": [22, 26], "weight": 6, "mood": "normal",
+    "text": "保研面试到了最后一关，五位教授在对面一字排开，像在等一盘菜上桌。",
+    "when": { "track": "academia", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "硬刚专业问题",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你从公式一路推到哲学，教授们频频点头，当场有两位抢着要收你。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你紧张到把校训背成了食堂菜单，名额当场飞走，只能明年二战考研。", "effect": { "spr": -2 }, "next": { "delay": 1, "id": "t_academia_second_try" } }
+      },
+      {
+        "label": "提前套磁导师",
+        "chance": 0.5,
+        "success": { "text": "你给导师发了三十封邮件，TA 终于回了句「来吧」，你连夜搬进了实验室。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的邮件全进了导师的垃圾箱，TA 以为你是推销保险的，你只好报名二战。", "effect": { "spr": -1 }, "next": { "delay": 1, "id": "t_academia_second_try" } }
+      },
+      {
+        "label": "毕业去上班",
+        "result": { "text": "你揣着毕业证投身职场，第一天就发现工位比宿舍的床还小。", "effect": { "mny": 1 }, "set": { "track": "office" } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_second_try", "age": [0, 220], "mood": "lucky",
+    "queued": true,
+    "text": "你在考研自习室熬了一整年，二战上岸那天，那把椅子已经被你坐出了包浆。",
+    "effect": { "int": 1 },
+    "when": { "track": "academia", "rank": [1, 1] },
+    "set": { "rankUp": 1 }
+  },
+  {
+    "id": "t_academia_pie", "age": [22, 34], "weight": 6, "mood": "normal",
+    "text": "导师说「明年就带你发顶刊」，这句话你从研一听到现在，饼已经能当传家宝了。",
+    "effect": { "spr": -1 },
+    "when": { "track": "academia", "rank": [2, 2] }
+  },
+  {
+    "id": "t_academia_group_meeting", "age": [22, 34], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "组会上导师问你这周做了什么，你用二十页 PPT 讲清楚了自己什么都没做。",
+    "when": { "track": "academia", "rank": [2, 2] }
+  },
+  {
+    "id": "t_academia_mice", "age": [22, 34], "weight": 5, "mood": "twist",
+    "text": "实验室的小白鼠作息比你规律、体检比你健康，你开始认真考虑和它们互换身份。",
+    "effect": { "str": -1 },
+    "tags": ["熬夜冠军"],
+    "when": { "track": "academia", "rank": [2, 2] }
+  },
+  {
+    "id": "t_academia_lab_mystic", "age": [22, 34], "weight": 5, "mood": "twist",
+    "text": "实验连败十次，你在仪器上贴了张锦鲤，第十一次居然成了，从此全组上班先拜鱼。",
+    "effect": { "spr": 1 },
+    "when": { "track": "academia", "rank": [2, 2] }
+  },
+  {
+    "id": "t_academia_defense", "age": [26, 33], "weight": 6, "mood": "normal",
+    "major": true,
+    "scene": "lecture hall, podium, projector screen, presentation, audience, microphone, fluorescent light, indoors",
+    "text": "博士答辩当天，五位评委坐成一排，你的 PPT 第一页就打错了自己的名字。",
+    "when": { "track": "academia", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "正面硬刚评委",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你把评委的每个问题都答成了一篇新论文，主席宣布通过，并邀请你留校任教。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "评委问「你的创新点在哪」，你沉默了整整三分钟，被当场宣布延毕一年。", "effect": { "spr": -2 }, "next": { "delay": 1, "id": "t_academia_defense_retry" } }
+      },
+      {
+        "label": "先讲个冷笑话",
+        "chance": 0.35,
+        "success": { "text": "全场冻住三秒后爆笑，答辩在欢乐的气氛里通过，你顺利留校当了青椒。", "effect": { "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的笑话刚好在调侃某位评委的论文，TA 没有笑，你也没有毕业。", "effect": { "spr": -2 }, "next": { "delay": 1, "id": "t_academia_defense_retry" } }
+      },
+      {
+        "label": "主动申请延毕",
+        "result": { "text": "你主动延毕一年，多出来的时间用来把 PPT 上的名字改对，顺便掉了一把头发。", "effect": { "int": 1, "spr": -1 }, "next": { "delay": 1, "id": "t_academia_defense_retry" } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_defense_retry", "age": [0, 220], "mood": "lucky",
+    "queued": true,
+    "text": "延毕第二年，你终于通过了答辩，评委说主要是不想再在楼道里见到你了。",
+    "effect": { "spr": 1 },
+    "when": { "track": "academia", "rank": [2, 2] },
+    "set": { "rankUp": 1 }
+  },
+  {
+    "id": "t_academia_paper_clash", "age": [23, 40], "weight": 3, "mood": "crisis",
+    "text": "你的论文和导师的新作撞了题，导师认定你在内卷 TA，连夜把你请出了课题组。",
+    "effect": { "spr": -2 },
+    "when": { "track": "academia", "rank": [2, 3] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_academia_up_or_out", "age": [26, 40], "weight": 6, "mood": "crisis",
+    "text": "合同上写着「非升即走」，你每天进办公室前都先刷一下门禁，确认自己还没被走。",
+    "effect": { "spr": -1 },
+    "when": { "track": "academia", "rank": [3, 3] }
+  },
+  {
+    "id": "t_academia_fund", "age": [26, 45], "weight": 6, "mood": "normal",
+    "text": "基金申报截止前三天，你的申请书只有一个标题，和一杯早就凉掉的咖啡。",
+    "when": { "track": "academia", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "通宵爆肝写本子",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你三天写完八十页，评审意见只有一句「想象力惊人」，钱居然批下来了。", "effect": { "mny": 3, "int": 1 } },
+        "fail": { "text": "你写到第三天凌晨睡着了，脸在键盘上压出五十页「jjjj」，形式审查没通过。", "effect": { "spr": -2, "str": -1 } }
+      },
+      {
+        "label": "改改去年的本子",
+        "chance": 0.3,
+        "success": { "text": "你把去年的申请书换了个年份交上去，竟然中了，评审夸你「进步很大」。", "effect": { "mny": 2 } },
+        "fail": { "text": "你忘了改去年的年份，评审回复：「请问您是从去年穿越过来的吗？」", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "今年先不申了",
+        "result": { "text": "你决定把时间留给生活，结果一整年都在帮同事改本子，收获了一堆致谢。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_rating", "age": [26, 50], "weight": 5, "mood": "twist",
+    "text": "学生评教写着「老师人很好，就是讲的我一句没听懂」，你把它裱起来挂在了办公室。",
+    "effect": { "spr": 1 },
+    "when": { "track": "academia", "rank": [3, 4] }
+  },
+  {
+    "id": "t_academia_tenure", "age": [32, 45], "weight": 6, "mood": "normal",
+    "text": "评正高职称的材料要交了，你的论文数离门槛差一点，发际线离秃也差一点。",
+    "when": { "track": "academia", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "用论文硬砸",
+        "check": { "stat": "int", "dc": 12 },
+        "success": { "text": "你的成果在评审会上传阅了三轮，最后一位评委看完默默起立鼓掌，你评上了。", "effect": { "int": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你的论文被拒了七次，第七封拒信写着「建议作者换个方向，比如种地」。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "爆肝一年狂发",
+        "check": { "stat": "str", "dc": 10 },
+        "success": { "text": "你一年发了十二篇论文，评上教授那天，发际线也正式退到了后脑勺。", "effect": { "str": -1 }, "tags": ["秃头"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你熬到第八篇时倒在实验室，醒来第一句话是问护士能不能把吊瓶挂到电脑旁。", "effect": { "str": -2, "spr": -1 } }
+      },
+      {
+        "label": "不评了去下棋",
+        "result": { "text": "你决定不卷了，下班就去公园看大爷下棋，一年下来棋艺突飞猛进。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_to_office", "age": [24, 45], "weight": 4, "mood": "twist",
+    "text": "一家公司开出五倍工资挖你，HR 说：「我们的会议室比你们实验室还大。」",
+    "when": { "track": "academia", "rank": [2, 4] },
+    "choices": [
+      {
+        "label": "跳槽进公司",
+        "result": { "text": "你摇身一变成了技术小组长，第一个月的工资让你在工位上偷偷哭了五分钟。", "effect": { "mny": 3 }, "set": { "track": "office", "rank": 3 } }
+      },
+      {
+        "label": "守住学术初心",
+        "result": { "text": "你婉拒了邀请，回到实验室继续用那台卡顿的电脑，心里居然有点骄傲。", "effect": { "int": 1, "spr": 1 } }
+      },
+      {
+        "label": "让公司出经费",
+        "chance": 0.3,
+        "success": { "text": "你反手谈下一笔合作经费，实验室终于换上了不卡的电脑，学生们给你送了锦旗。", "effect": { "mny": 2 } },
+        "fail": { "text": "HR 听完沉默三秒，把你从候选人名单挪进了「奇怪的人」分组。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_meetings", "age": [32, 90], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你一年开两百场会、剪三十条彩带，练成了睁眼睡觉、到点鼓掌的独门功法。",
+    "when": { "track": "academia", "rank": [4, 5] }
+  },
+  {
+    "id": "t_academia_students", "age": [35, 80], "weight": 5, "mood": "twist",
+    "text": "你带的学生终于熬到毕业，答辩前夜发来消息：「老师，我想去卖煎饼。」你批准了，还入了股。",
+    "effect": { "mny": 1 },
+    "when": { "track": "academia", "rank": [4, 5] }
+  },
+  {
+    "id": "t_academia_academician", "age": [45, 65], "weight": 6, "mood": "lucky",
+    "major": true,
+    "scene": "auditorium, stage, award ceremony, medal, spotlight, applause, bouquet, confetti, indoors",
+    "text": "被叫了十年「院士预备役」后，评选终于进入终审，你的论文摞起来比你还高。",
+    "when": { "track": "academia", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "交出毕生成果",
+        "check": { "stat": "int", "dc": 14 },
+        "success": { "text": "评委念你的成果清单念了四十分钟，念到一半就有人提议直接颁奖，你成了学术泰斗。", "effect": { "int": 2, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "一位评委指出你三十年前某篇论文的图注单位写错了，你含泪落选。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "请学生写推荐信",
+        "chance": 0.3,
+        "success": { "text": "上百个学生连夜写推荐信，评委读到第五十封时哭了，你高票当选。", "effect": { "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "学生们的推荐信写成了吐槽大会，评委笑得很开心，但没给你投票。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "淡泊名利去钓鱼",
+        "result": { "text": "你撤回材料去了水库，空军一下午，却觉得比评上任何头衔都快乐。", "effect": { "spr": 2 }, "tags": ["钓鱼佬"] }
+      }
+    ]
+  },
+  {
+    "id": "t_academia_scandal", "age": [25, 70], "weight": 2, "mood": "twist",
+    "text": "你被曝论文致谢抄袭了别人的致谢，连感谢的猫的名字都没改，你连夜退出了学术圈。",
+    "effect": { "spr": -2 },
+    "when": { "track": "academia", "rank": [2, 5] },
+    "set": { "track": null }
+  },
+  {
+    "id": "t_academia_textbook", "age": [45, 95], "weight": 5, "mood": "lucky",
+    "text": "你的名字和照片印进了教材，全国学生都在你的照片上画了墨镜和小胡子。",
+    "effect": { "spr": 1 },
+    "tags": ["有名气"],
+    "when": { "track": "academia", "rank": [5, 5] }
+  },
+  {
+    "id": "t_academia_gossip", "age": [40, 95], "weight": 4, "mood": "twist",
+    "text": "学术圈都在传你当年一夜写完了博士论文，其实只是那晚停电，你在黑暗里坐到了天亮。",
+    "when": { "track": "academia", "rank": [4, 5] }
+  },
+  {
+    "id": "t_academia_legend_conjecture", "age": [30, 85], "weight": 1, "mood": "legend",
+    "chance": 0.05,
+    "text": "你证明了一道百年未解的猜想，大奖电话打来时你正在食堂抢最后一份红烧肉，你让对方等等。",
+    "effect": { "int": 5, "spr": 3 },
+    "tags": ["有名气"],
+    "when": { "track": "academia", "rank": [3, 5] },
+    "set": { "rankUp": 1 }
+  }
+]

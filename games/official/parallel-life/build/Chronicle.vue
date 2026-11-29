@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { routeLabel, RANKS, STATS } from './engine.js'
+import { lifeSummary, lineLabels, loveLabel, RANKS, TRACKS } from './engine.js'
 import { listFilmEntries } from './useFilmReel.js'
 import header from '../web/assets/ui/life-scroll-header.png?inline'
 import frame from '../web/assets/ui/film-strip-frame.png?inline'
@@ -11,25 +11,23 @@ const paper = ref(null)
 defineExpose({ paper })
 const frames = computed(() => listFilmEntries(props.run))
 const verdict = computed(() => props.run.reactions?.final || {})
-const peak = computed(() => {
-  const records = Object.entries(STATS).map(([k, label]) => ({
-    label, value: Math.max(...props.run.life.logs.map((l) => l.stats[k]))
-  }))
-  return records.sort((a, b) => b.value - a.value)[0]
-})
-const tags = computed(() => [...new Set(props.run.life.logs.flatMap((l) => l.tagsAdded || [])
-  .concat(props.run.life.tags || []))].slice(-6))
-const entries = computed(() => {
+const result = computed(() => props.run.life.result)
+const summary = computed(() => lifeSummary(props.run.life))
+const roles = computed(() => {
   const life = props.run.life
-  const milestones = new Set([0, ...(life.history || []).map((h) => h.age), life.age])
-  const followups = new Set(Object.values(life.choices || {}).map((choice) => 'echo-' + choice.id))
-  for (const row of life.logs) {
-    if (row.events?.some((event) => followups.has(event))) milestones.add(row.age)
-  }
-  const extras = life.logs.filter((l) => l.highlight && !milestones.has(l.age))
-  for (let i = 0; i < Math.min(3, extras.length); i++)
-    milestones.add(extras[Math.floor((i * extras.length) / 3)].age)
-  return life.logs.filter((l) => milestones.has(l.age))
+  const careers = Object.entries(life.best).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([id, rank]) => TRACKS[id].name + '·' + TRACKS[id].ranks[rank - 1])
+  return [...careers, ...lineLabels(life), loveLabel(life) + (life.kids.length ? ' · ' + life.kids.length + ' 个孩子' : '')]
+})
+const tags = computed(() => (props.run.life.tags || []).slice(-6))
+// Keep the turning points: choices, talents, identity changes and legends, plus birth and the last word.
+const entries = computed(() => {
+  const logs = props.run.life.logs
+  const turning = logs.map((row, index) => ({ ...row, index })).filter((row, n) =>
+    n === 0 || row.kind === 'outcome' || row.kind === 'talent' || row.kind === 'death' ||
+    row.mood === 'legend' || row.notes?.length)
+  if (turning.length <= 18) return turning
+  return [...turning.slice(0, 1), ...turning.slice(1, -1).filter((_, n, list) => n % Math.ceil(list.length / 16) === 0), turning.at(-1)]
 })
 </script>
 <template>
@@ -43,20 +41,27 @@ const entries = computed(() => {
     </header>
     <section class="chronicle-verdict">
       <div>
-        <small>{{ routeLabel(run.life.route) }} · {{ run.life.age }} 岁收卷</small>
-        <h3>{{ verdict.finalVerdictTitle || run.life.result.type }}</h3>
-        <p>{{ RANKS[run.life.result.rank] }} · {{ run.life.result.score }} 分</p>
+        <small>{{ result.endingName }} · {{ run.life.age }} 岁收卷</small>
+        <h3>{{ verdict.finalVerdictTitle || result.title }}</h3>
+        <p>{{ RANKS[result.rank] }} · {{ result.score }} 分</p>
       </div>
-      <b class="rank-seal">{{ run.life.result.rank }}</b>
+      <b class="rank-seal">{{ result.rank }}</b>
     </section>
     <div class="chronicle-talents">
       <span v-for="t in run.talents" :key="t.id">{{ t.name }}</span>
     </div>
     <p v-if="verdict.finalChronicleSummary" class="summary">{{ verdict.finalChronicleSummary }}</p>
+    <dl class="life-summary chronicle-summary">
+      <div v-for="row in summary" :key="row.key" :class="'grade-' + row.level">
+        <dt>{{ row.label }} <b>{{ row.value }}</b></dt>
+        <dd><strong>{{ row.grade }}</strong>{{ row.text }}</dd>
+      </div>
+    </dl>
     <div class="scroll-overview">
-      <span>在世 <b>{{ run.life.age }} 年</b></span>
-      <span>四维峰值 <b>{{ peak.label }} {{ peak.value }}</b></span>
-      <div v-if="tags.length" class="status-tags"><span v-for="tag in tags" :key="tag">{{ tag }}</span></div>
+      <div class="status-tags">
+        <span v-for="role in roles" :key="role" class="role">{{ role }}</span>
+        <span v-for="tag in tags" :key="tag">{{ tag }}</span>
+      </div>
     </div>
     <div v-if="frames.length" class="contact-sheet">
       <figure v-for="shot in frames" :key="shot.key">
@@ -78,13 +83,12 @@ const entries = computed(() => {
         </div>
         <figcaption>
           <span v-if="shot.age != null">{{ shot.age }} 岁 · </span>{{ shot.label }}
-          <small v-if="shot.caption && shot.caption !== shot.label && !shot.caption.includes(shot.label)">{{ shot.caption }}</small>
         </figcaption>
       </figure>
     </div>
     <ol class="chronicle-years">
-      <li v-for="l in entries" :key="l.age">
-        <b>{{ l.age }} 岁</b><span>{{ l.text }}</span>
+      <li v-for="l in entries" :key="l.index">
+        <b>{{ Math.max(0, l.age) }} 岁</b><span>{{ l.kind === 'outcome' ? l.label + ' → ' : '' }}{{ l.text }}</span>
       </li>
     </ol>
     <blockquote v-if="verdict.watchPartyReaction">

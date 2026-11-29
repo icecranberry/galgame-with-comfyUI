@@ -1,0 +1,147 @@
+[
+  {
+    "id": "h_rebirth_clock", "age": [20, 80], "weight": 3, "mood": "legend",
+    "chance": 0.04,
+    "major": true,
+    "scene": "flea market, antique alarm clock, backwards clock hands, dusty stall, old trinkets, twilight, mysterious glow",
+    "text": "旧货市场里有个指针倒着走的闹钟，摊主压低声音：「买了它，你就能多活一次。」",
+    "when": { "noLine": "rebirth", "reborn": false },
+    "choices": [
+      {
+        "label": "掏钱买下",
+        "result": { "text": "你花二十块买下闹钟摆在床头，它滴答滴答倒着走，像在替你存时间。", "effect": { "mny": -1 }, "set": { "rebirth": true, "line": "rebirth" }, "tags": ["重生者"] }
+      },
+      {
+        "label": "砍价",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你砍到五块钱，摊主嘟囔着把闹钟塞给你：「便宜你了，就一次啊。」", "effect": { "spr": 1 }, "set": { "rebirth": true, "line": "rebirth" }, "tags": ["重生者"] },
+        "fail": { "text": "你砍得太狠，摊主转手把闹钟卖给了下一位，那人回头冲你诡异地一笑。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "只是看看",
+        "result": { "text": "你放下闹钟走了，摊主在身后叹气：「年轻人不懂啊。」", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_rebirth_wish", "age": [70, 100], "weight": 3, "mood": "legend",
+    "chance": 0.05,
+    "text": "你过大寿吹蜡烛时许愿「再来一次」，所有火苗都倒着缩回了蜡烛芯里。",
+    "effect": { "spr": 2 },
+    "when": { "noLine": "rebirth", "reborn": false },
+    "set": { "rebirth": true, "line": "rebirth" },
+    "tags": ["重生者"]
+  },
+  {
+    "id": "h_rebirth_wake", "age": [16, 17], "weight": 10, "mood": "twist",
+    "text": "你在十六岁的课桌上醒来，黑板写着离高考还有六百天。你第一反应是摸了摸自己茂密的头发。",
+    "effect": { "spr": 2 },
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_exam", "age": [16, 18], "weight": 7, "mood": "twist",
+    "text": "你凭前世记忆提前背好了高考作文题的满分范文，结果这辈子换了出题人。",
+    "effect": { "int": 1, "spr": -1 },
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_lottery", "age": [16, 50], "weight": 7, "mood": "lucky",
+    "text": "你清楚地记得，下周那期彩票的中奖号码。",
+    "when": { "reborn": true },
+    "choices": [
+      {
+        "label": "全部押上",
+        "chance": 0.6,
+        "success": { "text": "号码一个不差，你中了头奖，领奖时戴着熊猫头套哭了半小时。", "effect": { "mny": 5, "spr": 2 }, "tags": ["彩票中奖"] },
+        "fail": { "text": "开奖差了一位。你这才想起，前世那期号码是从别人朋友圈看来的，人家记错了。", "effect": { "mny": -2, "spr": -1 } }
+      },
+      {
+        "label": "只买一注",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你谨慎地只买了一注，中了个二等奖，金额刚好上不了新闻。", "effect": { "mny": 3 }, "tags": ["彩票中奖"] },
+        "fail": { "text": "你把上上期的号码记成了这期，中了五块钱。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "不赌",
+        "result": { "text": "你决定靠自己，然后眼睁睁看着楼下大爷中了那期头奖。", "effect": { "int": 1, "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_rebirth_garlic", "age": [16, 50], "weight": 6, "mood": "lucky",
+    "text": "你凭前世记忆提前囤了两吨大蒜，第二年蒜价翻了十倍，你成了小区里的「蒜神」。",
+    "effect": { "mny": 3 },
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_trend", "age": [18, 50], "weight": 6, "mood": "twist",
+    "text": "你记得前世有个行业会在三年后突然爆火，而现在还没人做。",
+    "when": { "reborn": true },
+    "choices": [
+      {
+        "label": "提前入场",
+        "check": { "stat": "mny", "dc": 8 },
+        "success": { "text": "风口来时你已经在那儿站了三年，被稳稳吹上了天。", "effect": { "mny": 4 } },
+        "fail": { "text": "你入场太早，钱烧光了风还没来，你在原地站成了一座雕像。", "effect": { "mny": -3 } }
+      },
+      {
+        "label": "告诉朋友",
+        "chance": 0.5,
+        "success": { "text": "朋友听你的发了大财，送了你一套房当谢礼。", "effect": { "mny": 3 }, "tags": ["有房"] },
+        "fail": { "text": "朋友说你在做梦。三年后朋友在新闻里看见那个风口，打电话来怪你当初没多劝两句。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "安心躺平",
+        "result": { "text": "你知道风口在哪，但你选择不去。上辈子已经卷够了。", "effect": { "spr": 3 } }
+      }
+    ]
+  },
+  {
+    "id": "h_rebirth_enemy", "age": [18, 50], "weight": 6, "mood": "twist",
+    "text": "你在街边撞见前世害你破产的那个人，此刻 TA 还只是个在路边摊吃面的穷学生。",
+    "when": { "reborn": true },
+    "choices": [
+      {
+        "label": "请 TA 吃碗面",
+        "result": { "text": "你给 TA 的面加了个蛋，TA 感动得要跟你拜把子，这辈子你们成了最好的朋友。", "effect": { "spr": 2 } }
+      },
+      {
+        "label": "提前报仇",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "你抢注了 TA 未来公司的名字，TA 只好改行卖面，后来成了你最爱的那家面馆老板。", "effect": { "mny": 1, "spr": 1 } },
+        "fail": { "text": "你的圈套被 TA 一眼识破，TA 说：「我也是重生的。」两人对视三秒，各自走开。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "装作不认识",
+        "chance": 0.5,
+        "success": { "text": "你们擦肩而过，这辈子再无交集，你的人生顺得出奇。", "effect": { "spr": 1, "mny": 1 } },
+        "fail": { "text": "TA 叫住你：「我是不是在哪见过你？上辈子？」你掉头就跑。", "effect": { "spr": -1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_rebirth_temple", "age": [16, 50], "weight": 6, "mood": "crisis",
+    "text": "你记得前世这时楼下是家奶茶店，现在却是一座寺庙，住持冲你意味深长地笑了笑。",
+    "effect": { "spr": -1, "int": 1 },
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_first_love", "age": [18, 50], "weight": 5, "mood": "crisis",
+    "text": "你凭记忆去找前世的初恋，发现 TA 这辈子已经结婚了，对象是你前世最好的朋友。",
+    "effect": { "spr": -2 },
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_health", "age": [28, 50], "weight": 6, "mood": "lucky",
+    "text": "你记得前世四十岁查出了高血压，这辈子三十岁就开始泡枸杞，成了单位最年轻的养生达人。",
+    "effect": { "str": 2 },
+    "tags": ["养生达人"],
+    "when": { "reborn": true }
+  },
+  {
+    "id": "h_rebirth_deja_vu", "age": [16, 50], "weight": 6, "mood": "twist",
+    "text": "你总能抢先一秒说出别人要说的话，同事们以为你会读心术，开会都不敢看你。",
+    "effect": { "int": 1 },
+    "when": { "reborn": true }
+  }
+]

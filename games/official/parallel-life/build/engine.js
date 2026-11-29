@@ -1,444 +1,627 @@
-// Browser playback and authoritative replay share this seeded ruleset.
-import events from '../data/events.json' with { type: 'json' }
-import quietYears from '../data/quietYears.json' with { type: 'json' }
-import standardTalents from '../data/talents.json' with { type: 'json' }
-import { branchChoices, directionEchoes } from './lifeBranches.js'
-export { branchChoices, stageQuestion } from './lifeBranches.js'
+// 平行人生 v4 规则引擎：浏览器播放与服务端权威重放共用，同一 seed 与同一串抉择必得同一人生。
+import { events, quietYears, standardTalents, achievements, summary } from './content.js'
 
 export const STATS = { chr: '颜值', int: '智力', str: '体质', mny: '家境' }
-export const OPENING_POINTS = 10
+export const LIFE_STATS = { ...STATS, spr: '快乐', lif: '寿命' }
+export const OPENING_POINTS = 20
+export const OPENING_MAX = 10
+export const BASE_SPR = 5
 export const TALENT_DRAW_SIZE = 10
 export const TALENT_PICK_COUNT = 3
-export const LIFE_STATS = { ...STATS, spr: '心态', lif: '寿元' }
+export const RULES_VERSION = 4
+export const RARITIES = { common: '凡品 · 白签', rare: '奇遇 · 青签', epic: '秘闻 · 紫签', legendary: '天命 · 金签' }
 export const RANKS = {
   SSR: '载入史册的传奇', SR: '耀眼又离谱的精彩一生', R: '笑泪交织的烟火日常', N: '剧情急刹车的荒诞速通'
 }
-export const STAGES = {
-  opening: '定签开演', childhood: '童年志趣', school: '少年分岔', youth: '青年十字路',
-  debut: '初次独当一面', prime: '巅峰与大劫', midlife: '半程来信', twilight: '暮年抉择',
-  retirement: '余生新约', ascension: '百岁破限', final: '终局画卷'
+export const TRACKS = {
+  academia: { name: '学术', stat: 'int', ranks: ['大学生', '研究生', '青椒讲师', '教授', '学术泰斗'] },
+  showbiz: { name: '演艺', stat: 'chr', ranks: ['横店群演', '十八线网红', '当红艺人', '顶流', '殿堂巨星'] },
+  sport: { name: '体育', stat: 'str', ranks: ['体校生', '省队队员', '国家队', '世界冠军', '体坛传奇'] },
+  startup: { name: '创业', stat: 'mny', ranks: ['摆摊青年', '小老板', '公司创始人', '上市公司老板', '首富'] },
+  office: { name: '打工', stat: 'int', ranks: ['实习生', '打工人', '小组长', '部门总监', 'CEO'] },
+  civil: { name: '考编', stat: 'spr', ranks: ['上岸新人', '铁饭碗', '业务骨干', '科室一把手', '单位活化石'] },
+  slacker: { name: '躺平', stat: 'spr', ranks: ['家里蹲', '街溜子', '资深钓鱼佬', '城市隐士', '躺平宗师'] }
 }
-export const RARITIES = { common: '凡品 · 白签', rare: '奇遇 · 青签', epic: '秘闻 · 紫签', legendary: '天命 · 金签' }
+export const LINES = {
+  xian: { name: '修仙', tag: '修仙者', ranks: ['炼气', '筑基', '金丹', '元婴', '化神'] },
+  system: { name: '系统流', tag: '系统宿主', ranks: ['新手宿主', '签到达人', '任务狂魔', '系统VIP', '系统真相'] },
+  magical: { name: '魔法少女', tag: '魔法少女', ranks: ['见习', '正式', '王牌', '传说'] },
+  cthulhu: { name: '不可名状', tag: '被注视者', ranks: ['听见低语', '窥见真相', '理智崩坏', '旧日眷属'] },
+  isekai: { name: '异世界', tag: '穿越者', ranks: ['转生者', '冒险者', '勇者', '救世主'] },
+  rebirth: { name: '重生', tag: '重生者', ranks: ['重生者'] }
+}
+export const ENDINGS = {
+  natural: '寿终正寝', frail: '英年早逝', century: '百岁人瑞', accident: '意外离场', burnout: '心力耗尽',
+  ascend: '飞升成仙', isekai: '异界传说', cthulhu: '不可名状', system: '系统回收'
+}
+export const LOVE = { single: '单身', dating: '恋爱中', married: '已婚', divorced: '离异', widowed: '丧偶' }
+export const TIERS = [
+  { name: '普通', points: 1 }, { name: '稀有', points: 2 }, { name: '史诗', points: 4 }, { name: '传说', points: 8 }
+]
+export const ACHIEVEMENTS = achievements
+export { standardTalents }
 
-const routes = {
-  business: '商界传奇', hermit: '小镇隐士', food: '深夜美食家', kitchen: '厨房毁灭者 · 黑暗料理界',
-  masked: '社恐顶流 · 蒙面之夜', immortal: '异界修仙 · 都市轻修仙', echo: '跨次元重逢',
-  heir: '豪门荒诞剧', stage: '世界巡演巨星', naturalist: '山河博物志', science: '观测者手记',
-  engineering: '人间造物师', medicine: '灯下行医人', education: '三尺讲台', civic: '街坊议事录',
-  cinema: '银幕拾光人', journalism: '街巷著书人', navigation: '渡口航行史', design: '纸上设计室',
-  kinship: '亲友之间', traveler: '往来山海间'
-}
-export const routeLabel = key => routes[key] || '尚未定签'
-const eventById = new Map([...events, ...directionEchoes].map(event => [event.id, event]))
+const STAT_KEYS = ['chr', 'int', 'str', 'mny', 'spr']
+const SPECIAL_ENDINGS = new Set(['ascend', 'isekai', 'cthulhu', 'system'])
+const MAX_AGE = 999
+const EVENT_RATE = 0.84
+// Years a career may stay silent before one of its own events is forced.
+const TRACK_BEAT = 3
+// Between 18 and 60, the heart gets a say at least this often.
+const LOVE_BEAT = 4
+const limits = { chr: [0, 40], int: [0, 40], str: [0, 40], mny: [-30, 40], spr: [0, 30] }
+const PARTNER_NAMES = ['林夕', '周默', '苏晴', '陈安', '许一', '江野', '沈星', '顾遥', '叶舟', '白榆', '程澈', '宋暖',
+  '季风', '温言', '陆离', '唐果', '南乔', '秦朗', '夏至', '安然']
+const CHILD_NAMES = ['小满', '阿福', '豆豆', '年糕', '汤圆', '元宝', '可乐', '布丁', '饺子', '团团', '橙子', '大壮',
+  '小米', '栗子', '多多', '果冻']
+
+const eventById = new Map(events.map(event => [event.id, event]))
 const talentById = new Map(standardTalents.map(talent => [talent.id, talent]))
-export function talentBrief(talent) {
-  return talent.brief || talentById.get(talent.id)?.brief || talent.rule?.branchHint || talent.description
-}
-const ageEvents = Array.from({ length: 221 }, (_, age) =>
-  events.filter(event => !event.queuedOnly && age >= event.age[0] && age <= event.age[1])
-)
-const clamp = (number, min, max) => Math.max(min, Math.min(max, number))
-const limits = { chr: [0, 99], int: [0, 99], str: [0, 99], mny: [-99, 99], spr: [0, 25], lif: [1, 220] }
-const baseLifespan = stats => clamp(64 + Math.round(stats.str * 1.15 + stats.mny * 0.35), 55, 92)
-const include = (list, item) => { if (!list.includes(item)) list.push(item) }
+const pool = events.filter(event => !event.queued)
+const byAge = Array.from({ length: 121 }, (_, age) => pool.filter(event => age >= event.age[0] && age <= event.age[1]))
+const elderPool = pool.filter(event => event.age[1] > 120)
+export const EVENT_TOTAL = events.length
 
+const clamp = (number, min, max) => Math.max(min, Math.min(max, number))
+const include = (list, item) => { if (!list.includes(item)) list.push(item) }
+const drop = (list, item) => { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1) }
+export const talentBrief = talent => talent.brief || talentById.get(talent.id)?.brief || talent.description
+export const findEvent = id => eventById.get(id)
+
+function hash(text) {
+  let value = 2166136261
+  for (let index = 0; index < text.length; index++) value = Math.imul(value ^ text.charCodeAt(index), 16777619)
+  return value >>> 0
+}
 function noise(seed, age, lane) {
   let n = (seed ^ Math.imul(age + 1, 0x9e3779b1) ^ Math.imul(lane + 1, 0x85ebca6b)) >>> 0
   n = Math.imul(n ^ (n >>> 16), 0x21f0aaad)
   n = Math.imul(n ^ (n >>> 15), 0x735a2d97)
   return ((n ^ (n >>> 15)) >>> 0) / 4294967296
 }
-function add(stats, effect = {}) {
-  for (const [key, delta] of Object.entries(effect)) stats[key] = clamp(stats[key] + delta, ...limits[key])
+// A rebirth replays the same ages with fresh fortune.
+const roll = (life, lane) => noise((life.seed + Math.imul(life.loop, 0x632be5ab)) >>> 0, life.age, lane)
+// Fixed for the whole life: a one-off event's chance decides whether this life can meet it at all.
+const fate = (life, lane) => noise((life.seed + Math.imul(life.loop, 0x632be5ab)) >>> 0, 0x5eed, lane)
+
+function rules(talents = []) {
+  const ctx = { perks: new Set(), checkBonus: {}, tracks: new Set(), every: [], ageEvents: [], lineGates: [], lif: 0 }
+  for (const talent of talents) {
+    const rule = talent?.rule || {}
+    if (rule.perk) ctx.perks.add(rule.perk)
+    if (rule.track && TRACKS[rule.track]) ctx.tracks.add(rule.track)
+    for (const [key, value] of Object.entries(rule.checkBonus || {})) ctx.checkBonus[key] = (ctx.checkBonus[key] || 0) + value
+    if (rule.every?.years > 0) ctx.every.push(rule.every)
+    if (Number.isInteger(rule.age) && rule.event) ctx.ageEvents.push({ talent, age: rule.age, text: rule.event, bonus: rule.bonus })
+    if (rule.line && LINES[rule.line]) ctx.lineGates.push({ talent, line: rule.line, age: rule.lineAge || 0, text: rule.lineText })
+    ctx.lif += Number(rule.lif) || 0
+  }
+  return ctx
 }
-function stageAges(seed) {
+
+export function baseLifespan(stats) {
+  return clamp(Math.round(58 + stats.str * 1.6 + stats.spr * 0.6 + stats.mny * 0.4), 45, 95)
+}
+export function validAllocation(allocation, bonus = 0) {
+  if (!allocation || typeof allocation !== 'object') return false
+  const values = Object.keys(STATS).map(key => allocation[key])
+  return values.every(value => Number.isInteger(value) && value >= 0 && value <= OPENING_MAX) &&
+    values.reduce((sum, value) => sum + value, 0) === OPENING_POINTS + bonus
+}
+
+export function startLife(seed, talents, allocation, options = {}) {
+  const stats = { ...Object.fromEntries(Object.keys(STATS).map(key => [key, allocation[key]])), spr: BASE_SPR }
+  for (const talent of talents) for (const [key, delta] of Object.entries(talent.statDelta || {})) {
+    if (limits[key]) stats[key] = clamp(stats[key] + delta, ...limits[key])
+  }
+  const ctx = rules(talents)
+  const tags = []
+  for (const talent of talents) for (const tag of talent.tags || []) include(tags, tag)
+  if (stats.mny <= 2) include(tags, '寒门')
+  if (stats.mny >= 9) include(tags, '豪门')
   return {
-    schoolAge: 14 + Math.floor(noise(seed, 1, 0) * 3),
-    youthAge: 21 + Math.floor(noise(seed, 1, 1) * 4),
-    primeAge: 34 + Math.floor(noise(seed, 1, 2) * 11),
-    twilightAge: 60 + Math.floor(noise(seed, 1, 3) * 13),
-    childhoodAge: 8 + Math.floor(noise(seed, 1, 4) * 3),
-    debutAge: 26 + Math.floor(noise(seed, 1, 5) * 5),
-    midlifeAge: 46 + Math.floor(noise(seed, 1, 6) * 8),
-    retirementAge: 76 + Math.floor(noise(seed, 1, 7) * 10)
+    rulesVersion: RULES_VERSION, seed: seed >>> 0, name: String(options.name || '你'), prev: options.prev || null,
+    age: -1, loop: 0, stats, peak: { ...stats }, opening: { ...stats },
+    lifespan: clamp(baseLifespan(stats) + ctx.lif, 30, 130),
+    talentIds: talents.map(talent => talent.id), tags, triggered: [], queue: [],
+    track: null, rank: 0, best: {}, lines: {}, world: 'normal',
+    love: 'single', partner: '', partners: 0, kids: [],
+    rebirthReady: false, reborn: false, saved: [], lastChoice: 0, zeroSpr: 0, trackBeat: 0, loveBeat: 14,
+    counts: { choices: 0, wins: 0, fails: 0 }, highlights: 0,
+    logs: [], trail: [], choices: {}, pending: null, result: null
   }
-}
-export function validAllocation(value) {
-  const keys = Object.keys(STATS)
-  return !!value && Object.keys(value).length === keys.length &&
-    keys.every(key => Object.hasOwn(value, key) && Number.isInteger(value[key]) &&
-      value[key] >= 0 && value[key] <= OPENING_POINTS) &&
-    keys.reduce((total, key) => total + value[key], 0) === OPENING_POINTS
-}
-function chooseRoute(life, talents) {
-  const candidates = talents.map(t => t.rule?.route).filter(key => key in routes)
-  if (!candidates.length) return life.stats.mny > life.stats.str ? 'business' : 'hermit'
-  return candidates[Math.floor(noise(life.seed, 0, 11) * candidates.length)]
-}
-function registerStage(life, stage) {
-  life.pending = stage
-  if (!life.history.some(entry => entry.stage === stage)) life.history.push({ stage, age: life.age })
 }
 
-// v1 checkpoints contain snapshots of the hand and previously played years. Keep their ages,
-// captions and outcomes; enrich missing rule fields and never retroactively award a talent.
-export function migrateLife(life, talents = []) {
-  if (!life || life.rulesVersion >= 3) return life
-  const currentTalents = talents.map(t => talentById.get(t.id) || t)
-  const ages = stageAges(life.seed)
-  for (const [field, age] of Object.entries(ages)) life[field] ??= age
-  if (life.schoolAge === life.youthAge) life.schoolAge -= 1
-  if (life.pending && !['opening', 'final'].includes(life.pending)) life.legacyChoiceStage = life.pending
-  if (life.rulesVersion === 2) {
-    life.rulesVersion = 3
-    return life
-  }
-  const lifespan = clamp(Math.max(life.age + (life.result ? 0 : 1), life.endAge || baseLifespan(life.stats)), 1, 220)
-  life.stats.spr ??= 10
-  life.stats.lif ??= lifespan
-  life.tags ??= [...new Set(currentTalents.flatMap(t => t.tags || []))]
-  life.talentIds ??= currentTalents.map(t => t.id)
-  life.perks ??= currentTalents.map(t => t.rule?.perk).filter(Boolean)
-  life.triggered ??= []
-  life.queue ??= []
-  life.choices ??= {}
-  if (life.choice) life.choices.youth ??= { ...life.choice, age: life.youthAge }
-  life.logs ??= []
-  let previous = null
-  for (const log of life.logs) {
-    log.stats = { spr: 10, lif: lifespan, ...log.stats }
-    log.deltas ??= previous ? differences(previous, log.stats) : {}
-    log.tagsAdded ??= []
-    log.tagsRemoved ??= []
-    log.mood ??= log.highlight ? 'twist' : 'normal'
-    previous = log.stats
-  }
-  if (!life.history) {
-    life.history = [{ stage: 'opening', age: 0 }]
-    for (const stage of ['youth', 'prime']) {
-      if (life[stage + 'Age'] <= life.age) life.history.push({ stage, age: life[stage + 'Age'] })
-    }
-    if (life.result || life.pending === 'final') registerStage(life, 'final')
-  }
-  life.rulesVersion = 3
-  return life
+function render(life, text, partner = life.partner) {
+  return String(text || '')
+    .replaceAll('{me}', life.name).replaceAll('{partner}', partner || 'TA')
+    .replaceAll('{child}', life.kids.at(-1) || '孩子')
+    .replaceAll('{prev}', life.prev?.name || '另一个你').replaceAll('{prevAge}', String(life.prev?.age ?? '?'))
+    .replaceAll('{prevEnd}', life.prev?.ending || '不知所终')
 }
 
-export function startLife(seed, talents, allocation) {
-  if (!validAllocation(allocation) || talents.length !== TALENT_PICK_COUNT ||
-    new Set(talents.map(t => t.id)).size !== TALENT_PICK_COUNT)
-    throw new Error('起手签或初始属性有误')
-  // An unplayed v1 hand still has the original id; exclusive cards retain their exact saved rules.
-  const cards = talents.map(t => talentById.get(t.id) || t)
-  const stats = { ...allocation, spr: 10, lif: 1 }
-  for (const key of [...Object.keys(STATS), 'spr'])
-    add(stats, { [key]: cards.reduce((sum, t) => sum + (t.statDelta[key] || 0), 0) })
-  stats.lif = clamp(baseLifespan(stats) + cards.reduce((sum, t) => sum + (t.statDelta.lif || 0), 0), 1, 220)
-  const life = {
-    rulesVersion: 3, seed, age: 0, stats, ...stageAges(seed), talentIds: cards.map(t => t.id),
-    perks: cards.map(t => t.rule?.perk).filter(Boolean), tags: [...new Set(cards.flatMap(t => t.tags || []))],
-    triggered: [], queue: [], choices: {}, history: [], logs: [], choice: null, highlights: 0, ending: ''
+// Losing a line's identity tag (the system leaves, the eldritch gaze turns away) ends that line's events; its best rank still scores.
+const lineActive = (life, id) => Boolean(life.lines[id]) && (!LINES[id] || life.tags.includes(LINES[id].tag))
+function within(value, range) {
+  return !Array.isArray(range) || (value >= (range[0] ?? -Infinity) && value <= (range[1] ?? Infinity))
+}
+export function matches(life, when = {}, talentIds = life.talentIds) {
+  if ((when.world || 'normal') !== life.world) return false
+  for (const [key, value] of Object.entries(when.min || {})) if ((life.stats[key] ?? 0) < value) return false
+  for (const [key, value] of Object.entries(when.max || {})) if ((life.stats[key] ?? 0) > value) return false
+  if (when.tags && !when.tags.every(tag => life.tags.includes(tag))) return false
+  if (when.anyTags && !when.anyTags.some(tag => life.tags.includes(tag))) return false
+  if (when.notTags?.some(tag => life.tags.includes(tag))) return false
+  if (when.events && !when.events.every(id => life.triggered.includes(id))) return false
+  if (when.notEvents?.some(id => life.triggered.includes(id))) return false
+  if (when.talents && !when.talents.some(id => talentIds.includes(id))) return false
+  if (when.track !== undefined) {
+    const track = when.track
+    if (track === 'none' ? life.track : track === 'any' ? !life.track
+      : !(Array.isArray(track) ? track : [track]).includes(life.track)) return false
   }
-  life.route = chooseRoute(life, cards)
-  const year = beginYear(life)
-  applyEvent(life, year, drawEvent(life))
-  if (stats.mny <= 3) include(life.tags, '寒门')
-  if (stats.mny >= 12) include(life.tags, '豪门')
-  if (life.talentIds.includes('magic-wand')) {
-    schedule(life, { eventId: 'evt_market_magic', delay: 8 })
-    schedule(life, { eventId: 'evt_wand_retire', delay: 20 })
-  }
-  registerStage(life, 'opening')
-  year.highlight = true
-  record(life, year)
-  return life
-}
-
-function matches(life, rule) {
-  if (!rule) return true
-  return Object.entries(rule.minStats || {}).every(([k, n]) => life.stats[k] >= n) &&
-    Object.entries(rule.maxStats || {}).every(([k, n]) => life.stats[k] <= n) &&
-    (rule.hasTags || []).every(tag => life.tags.includes(tag)) &&
-    (rule.notTags || []).every(tag => !life.tags.includes(tag)) &&
-    (rule.hasEvents || []).every(id => life.triggered.includes(id)) &&
-    (!rule.anyTalents || rule.anyTalents.some(id => life.talentIds.includes(id)))
-}
-function drawEvent(life) {
-  const track = Object.values(life.choices).at(-1)?.track
-  const candidates = ageEvents[life.age].filter(event =>
-    (!event.track || event.track === track) && matches(life, event.include) && !(event.exclude && matches(life, event.exclude))
-  )
-  const fresh = candidates.filter(event => !life.triggered.includes(event.id))
-  // After a long phase exhausts its eligible deck, keep recent material out of circulation.
-  const recent = new Set(life.logs.slice(-9).flatMap(log => log.events || []))
-  const rested = candidates.filter(event => !recent.has(event.id))
-  let pool = fresh.length ? fresh : rested.length ? rested : candidates
-  if (life.perks.includes('detour') && noise(life.seed, life.age, 28) < 0.15) {
-    const detours = pool.filter(event => event.mood === 'lucky' || (!life.perks.includes('luck') && event.mood === 'twist'))
-    if (detours.length) pool = detours
-  }
-  const weights = pool.map(event => {
-    let weight = event.weight * (event.routes?.includes(life.route) ? 4 : event.routes ? 0.45 : 1)
-    if (event.mood === 'lucky' && life.perks.includes('luck')) weight *= 2.5
-    if (event.mood === 'lucky' && life.perks.includes('observer') && ['business','heir'].includes(life.route)) weight *= 1.6
-    if (event.include?.hasTags || event.include?.anyTalents) weight *= 1.8
-    if (event.track) weight *= 2.5
-    return weight
-  })
-  let ticket = noise(life.seed, life.age, 29) * weights.reduce((a, b) => a + b, 0)
-  return pool.find((_, i) => (ticket -= weights[i]) < 0) || pool[0]
-}
-function quietScene(life, year) {
-  const chapter = quietYears.find(({ age }) => life.age >= age[0] && life.age <= age[1])
-  const recent = new Set(life.logs.slice(-18).map(log => log.quietScene))
-  const available = chapter.scenes.map((text, i) => ({ text, id: chapter.age[0] + '/' + i }))
-  const fresh = available.filter(scene => !recent.has(scene.id))
-  const pool = fresh.length ? fresh : available
-  const scene = pool[Math.floor(noise(life.seed, life.age, 91) * pool.length)]
-  year.quietScene = scene.id
-  year.notes.push(scene.text)
-}
-function schedule(life, next) {
-  if (next && life.age + next.delay <= 220) life.queue.push({ age: life.age + next.delay, eventId: next.eventId })
-}
-function beginYear(life) {
-  return { before: { ...life.stats }, tags: [...life.tags], notes: [], events: [], mood: 'normal', highlight: false, fatal: false }
-}
-const emphasis = { normal: 0, lucky: 1, twist: 2, crisis: 3, legend: 4 }
-function accent(year, mood, highlight = false) {
-  if (emphasis[mood] >= emphasis[year.mood]) year.mood = mood
-  if (highlight) year.highlight = true
-}
-function apply(life, year, change) {
-  if (change.text) year.notes.push(change.text)
-  const effect = { ...change.effect }
-  if (effect.chr < 0 && life.perks.includes('shield')) effect.chr = Math.ceil(effect.chr / 2)
-  if (effect.spr < 0 && life.age >= 12 && life.age <= 25 && life.perks.includes('calm')) effect.spr = 0
-  add(life.stats, effect)
-  if (change.removeTags) life.tags = life.tags.filter(tag => !change.removeTags.includes(tag))
-  for (const tag of change.addTags || []) include(life.tags, tag)
-  schedule(life, change.next)
-  if (change.fatal) year.fatal = true
-}
-function applyEvent(life, year, event) {
-  if (!event) return
-  apply(life, year, event)
-  include(life.triggered, event.id)
-  year.events.push(event.id)
-  const branch = event.branch?.find(item => matches(life, item.when))
-  if (branch) apply(life, year, branch)
-  accent(year, event.mood, event.mood === 'legend' || event.mood === 'crisis' ||
-    Math.max(...Object.values(event.effect).map(Math.abs)) >= 4)
-}
-function differences(before, after) {
-  return Object.fromEntries(Object.keys(LIFE_STATS).filter(k => before[k] !== after[k]).map(k => [k, after[k] - before[k]]))
-}
-function record(life, year) {
-  if (life.stats.mny < 0) include(life.tags, '负债累累')
-  else life.tags = life.tags.filter(tag => tag !== '负债累累')
-  const log = {
-    age: life.age, text: year.notes.join(' '), deltas: differences(year.before, life.stats),
-    tagsAdded: life.tags.filter(tag => !year.tags.includes(tag)), tagsRemoved: year.tags.filter(tag => !life.tags.includes(tag)),
-    highlight: year.highlight, mood: year.mood, stats: { ...life.stats }, events: year.events
-  }
-  if (year.quietScene) log.quietScene = year.quietScene
-  if (year.highlight) life.highlights++
-  life.logs.push(log)
-}
-function outcome(life) {
-  const { age, stats } = life
-  const core = Object.keys(STATS).reduce((sum, key) => sum + clamp(stats[key], 0, 28), 0)
-  const score = clamp(Math.round(age * 0.32 + core * 0.42 + stats.spr * 0.5 +
-    Math.min(12, life.highlights * 0.4) + (age >= 100 ? 10 : 0)), 0, 100)
-  const rank = age < 30 || score < 38 ? 'N' : score < 64 ? 'R' : score < 85 ? 'SR' : 'SSR'
-  return { rank, score, title: RANKS[rank], type: life.ending }
-}
-function finish(life, year, cause) {
-  const ascended = life.choices.ascension && life.age > 100
-  if (ascended) {
-    life.ending = '超凡飞升'
-    year.notes.push('最后一卷胶片在星光里放完。你的座位空了，银幕那头有人笑着替下一位观众掀开门帘。')
-  } else if (life.age >= 100) {
-    life.ending = '百岁收卷'
-    year.notes.push('放映机在百年之后停稳。你把一生的票根一张张摊开，给最后一张也盖上了章。')
-  } else if (cause === 'collapse') {
-    life.ending = '心力耗尽'
-    year.notes.push('这一年的风波压过了最后一点余力。你向镜头做了个暂停的手势，这段平行人生在此落幕。')
-  } else if (cause === 'accident') {
-    life.ending = life.age < 30 ? '意外早退' : '人生戛止'
-    year.notes.push('原定明年的戏来不及拍了；放映员留下这格突然失焦的底片，你的故事定格在此刻。')
-  } else {
-    life.ending = Math.max(...Object.keys(STATS).map(key => life.stats[key])) >= 40 ? '传奇谢幕' : '寿终正寝'
-    year.notes.push('胶片走到最后一格。门外还亮着你熟悉的灯，放映台安静地收起了这一卷人生。')
-  }
-  accent(year, ascended ? 'legend' : cause === 'age' ? 'twist' : 'crisis', true)
-  registerStage(life, 'final')
-}
-
-function resolveCrisis(life, year) {
-  const s = life.stats
-  if ((s.spr === 0 || s.mny <= -6) && life.talentIds.includes('phoenix-ash') && !life.phoenixUsed) {
-    life.phoenixUsed = true
-    add(s, { spr: 9, mny: Math.max(9, 4 - s.mny), str: 2, lif: 4 })
-    include(life.tags, '绝地翻盘')
-    schedule(life, { delay: 2, eventId: 'evt_phoenix_note' })
-    year.notes.push('余烬在手心亮起。你拿最低谷那份无人肯接的订单赌了一回，第一笔预付款给你和小店都续上了气。')
-    accent(year, 'legend', true)
-  }
-  // Someone arriving on their hundredth birthday gets to spend that life-changing choice.
-  const centuryChoice = life.age === 100 && s.lif === 100 && !life.choices.ascension && nextStage(life) === 'ascension'
-  const cause = year.fatal ? 'accident' : s.spr === 0 ? 'collapse' : life.age >= s.lif && !centuryChoice ? 'age' : null
-  if (!cause) return false
-  if (life.age < 220 && life.talentIds.includes('old-watch') && !life.watchUsed) {
-    life.watchUsed = true
-    s.lif = clamp(Math.max(s.lif, life.age) + 12, 1, 220)
-    add(s, { spr: 4, str: Math.max(0, 2 - s.str) })
-    year.notes.push('怀表在掌心倒转三格。你重新睁开眼，指针从此不再移动，多出的十二年都归你自己。')
-    accent(year, 'legend', true)
-    year.fatal = false
-    return false
-  }
-  if (life.age < 220 && s.mny >= 14 && !life.medicalUsed) {
-    life.medicalUsed = true
-    add(s, { mny: -10, str: 4, spr: 5 })
-    s.lif = clamp(Math.max(s.lif, life.age) + 8, 1, 220)
-    year.notes.push('积蓄终于派上用场。专程赶来的医疗团队把这一页翻了回去，家人带着你重新办好出院手续。')
-    accent(year, 'twist', true)
-    year.fatal = false
-    return false
-  }
-  finish(life, year, cause)
+  if (when.rank && !(life.track && within(life.rank, when.rank))) return false
+  if (when.best && !Object.entries(when.best).every(([id, rank]) => (life.best[id] || 0) >= rank)) return false
+  if (when.line && !lineActive(life, when.line)) return false
+  if (when.lineRank && !(when.line && within(life.lines[when.line] || 0, when.lineRank))) return false
+  if (when.noLine && lineActive(life, when.noLine)) return false
+  if (when.love && !when.love.includes(life.love)) return false
+  if (when.kids && !within(life.kids.length, when.kids)) return false
+  if (when.prev !== undefined && Boolean(life.prev) !== when.prev) return false
+  if (when.reborn !== undefined && life.reborn !== when.reborn) return false
   return true
 }
-function talentYear(life, year, talents) {
-  for (const talent of talents) {
-    const rule = talent.rule
-    if (rule?.age === life.age && rule.event) {
-      apply(life, year, { text: rule.event, effect: rule.bonus || { spr: 1 } })
-      accent(year, 'lucky', true)
+
+function add(life, ctx, effect = {}, deltas) {
+  for (const [key, raw] of Object.entries(effect)) {
+    let delta = Number(raw) || 0
+    if (!delta) continue
+    if (key === 'lif') {
+      life.lifespan = clamp(life.lifespan + delta, life.age + 1, MAX_AGE + 1)
+      deltas.lif = (deltas.lif || 0) + delta
+      continue
     }
+    if (!limits[key]) continue
+    if (delta < 0 && ((key === 'chr' && ctx.perks.has('shield')) || (key === 'spr' && ctx.perks.has('calm')))) {
+      delta = Math.min(-1, Math.round(delta / 2))
+    }
+    const before = life.stats[key]
+    life.stats[key] = clamp(before + delta, ...limits[key])
+    const real = life.stats[key] - before
+    if (real) deltas[key] = (deltas[key] || 0) + real
   }
-  if (life.age % 10 === 0 && life.perks.includes('thrift') && noise(life.seed, life.age, 12) < 0.72)
-    apply(life, year, { text: '旧摊主熟悉你的眼光，留下一件错标价的真品，够你赚回整季摊位费。', effect: { mny: 2 } })
-  if (life.age % 10 === 0 && life.perks.includes('mayor'))
-    apply(life, year, { text: '街坊又推你主持议事会；这回各家的诉求都当场写进了决议。', effect: { chr: 1, spr: 1 } })
-  if (life.age % 9 === 0 && life.perks.includes('cats'))
-    apply(life, year, { text: '巷口猫群领你找回一件失物，失主给你留了份热饭。', effect: { chr: 1 } })
-  if (life.age % 3 === 0 && life.perks.includes('joy')) add(life.stats, { spr: 1 })
-}
-function openCentury(life, year) {
-  if (life.age !== 100) return
-  if (life.talentIds.includes('mystery-box')) {
-    add(life.stats, { lif: 120 })
-    include(life.tags, '百岁开匣')
-    year.notes.push('百岁那天，小盒子自己弹开。里面装着一卷一百二十年的空白胶片，第一格正等你来拍。')
-    accent(year, 'legend', true)
-  }
-}
-function nextStage(life) {
-  // Offer one early and one later invitation per life, in addition to the four major crossroads.
-  const early = noise(life.seed, 0, 85) < 0.51 ? 'childhood' : 'debut'
-  const late = life.lateInvitation || (noise(life.seed, 0, 86) < 0.5 ? 'midlife' : 'retirement')
-  for (const stage of ['school', 'youth', 'prime', 'twilight', early, late])
-    if (life.age === life[stage + 'Age'] && !life.history.some(entry => entry.stage === stage)) return stage
-  if (life.age === 100 && (life.talentIds.includes('mystery-box') || ['immortal', 'echo'].includes(life.route) ||
-    life.tags.includes('摸到灵气') || life.tags.includes('次元共鸣') || life.stats.int >= 22 || life.stats.lif >= 105))
-    return 'ascension'
-  return null
 }
 
-export function stepYear(life, talents = []) {
-  migrateLife(life, talents)
-  if (life.pending || life.result) return
-  ++life.age
-  const year = beginYear(life)
-  const due = life.queue.filter(item => item.age <= life.age)
-  life.queue = life.queue.filter(item => item.age > life.age)
-  for (const item of due) {
-    const event = eventById.get(item.eventId)
-    if (event && matches(life, event.include)) applyEvent(life, year, event)
-  }
-  openCentury(life, year)
-  if (life.stats.str === 0 && noise(life.seed, life.age, 38) < 0.24) {
-    year.notes.push('一次原以为寻常的小病让身体再也撑不住，诊室外的灯亮了整夜。')
-    year.fatal = true
-  }
-  if (!resolveCrisis(life, year)) {
-    // A delayed consequence deserves a year of its own. Ordinary years may contain only a scene.
-    // Ageing, low spirit, scheduled talent effects and mortality keep their usual time even on a quiet year.
-    if (!year.notes.length) {
-      const quietChance = life.stats.spr <= 3 || life.tags.includes('顽疾缠身') ? 0.32 : 0.54
-      if (noise(life.seed, life.age, 90) < quietChance) quietScene(life, year)
-      else applyEvent(life, year, drawEvent(life))
-    }
-    talentYear(life, year, talents)
-    if (life.age >= 45 && life.age % 5 === 0 && noise(life.seed, life.age, 37) < (life.age > 75 ? 0.88 : 0.65)) {
-      add(life.stats, { str: -1, chr: -1 })
-      year.notes.push('旧照片上又添了一层岁月，走完从前的那段路也比往日费力。')
-    }
-    if (life.age >= 18 && life.age % 3 === 0 && life.tags.includes('996社畜')) add(life.stats, { mny: 1, spr: -1, lif: -1 })
-    if (!resolveCrisis(life, year)) {
-      const stage = nextStage(life)
-      if (stage) {
-        registerStage(life, stage)
-        accent(year, stage === 'ascension' ? 'legend' : 'twist', true)
-      }
-    }
-  }
-  record(life, year)
-  if (life.pending === 'final') life.result = outcome(life)
+function enterTrack(life, id, rank = 1) {
+  if (!TRACKS[id]) return
+  if (life.track !== id) life.trackBeat = life.age - 1
+  life.track = id
+  life.rank = clamp(rank, 1, 5)
+  life.best[id] = Math.max(life.best[id] || 0, life.rank)
 }
-export function acknowledge(life, stage, choice) {
-  if (life.pending !== stage || stage === 'final') throw new Error('人生拐点已变化')
-  if (stage === 'opening') {
-    life.pending = null
-    return
+function enterLine(life, id) {
+  if (!LINES[id]) return
+  if (!life.lines[id]) life.lines[id] = 1
+  include(life.tags, LINES[id].tag)
+}
+function partnerName(life) {
+  const used = new Set(life.formerPartners || [])
+  const names = PARTNER_NAMES.filter(name => !used.has(name))
+  return names[Math.floor(roll(life, 31 + life.partners) * names.length)] || PARTNER_NAMES[0]
+}
+
+// Applies one outcome object; returns the log fields it produced.
+function apply(life, ctx, outcome, entry) {
+  const was = { track: life.track, rank: life.rank, lines: { ...life.lines }, love: life.love, partner: life.partner,
+    kids: life.kids.length, world: life.world }
+  add(life, ctx, outcome.effect, entry.deltas)
+  for (const tag of outcome.untag || []) if (life.tags.includes(tag)) { drop(life.tags, tag); include(entry.lost, tag) }
+  for (const tag of outcome.tags || []) if (!life.tags.includes(tag)) { include(life.tags, tag); include(entry.gained, tag) }
+  const set = outcome.set || {}
+  if (set.track === null) { life.track = null; life.rank = 0 }
+  else if (set.track) enterTrack(life, set.track, set.rank || 1)
+  else if (set.rank && life.track) enterTrack(life, life.track, set.rank)
+  if (set.rankUp && life.track) {
+    const next = life.rank + set.rankUp
+    if (next <= 0) { life.track = null; life.rank = 0 } else enterTrack(life, life.track, Math.min(5, next))
   }
-  let option = branchChoices(life, stage).find(item => item.id === choice?.id)
-  if (life.legacyChoiceStage === stage && ['A', 'B', 'C'].includes(choice?.id)) {
-    // The host supplies its saved reaction, including the precise old terms that were shown.
-    if (choice.effect) option = { ...option, ...choice }
+  if (set.line) enterLine(life, set.line)
+  if (set.lineUp && LINES[set.lineUp] && set.line !== set.lineUp) {
+    if (!life.lines[set.lineUp]) enterLine(life, set.lineUp)
+    else life.lines[set.lineUp] = Math.min(LINES[set.lineUp].ranks.length, life.lines[set.lineUp] + 1)
   }
-  if (!option) throw new Error('请选择已经解锁的分岔')
-  // Merge the choice into this year's report, including the net changes from the preceding birthday.
-  const existing = life.logs.at(-1)
-  const year = beginYear(life)
-  if (existing?.age === life.age) {
-    life.logs.pop()
-    year.notes.push(existing.text)
-    for (const [key, delta] of Object.entries(existing.deltas)) year.before[key] -= delta
-    year.tags = year.tags.filter(tag => !existing.tagsAdded.includes(tag)).concat(existing.tagsRemoved)
-    year.events.push(...(existing.events || []))
-    year.quietScene = existing.quietScene
-    year.mood = existing.mood
-    if (existing.highlight) life.highlights--
+  if (set.world === 'isekai' || set.world === 'normal') life.world = set.world
+  if ((set.love === 'dating' || set.love === 'married') && !life.partner) {
+    life.partner = partnerName(life)
+    life.partners += 1
+    life.love = 'dating'
   }
-  const selected = {
-    id: option.id, label: choice.label || option.label, routeBias: option.routeBias, age: life.age
+  if (set.love === 'married') life.love = 'married'
+  else if (['single', 'divorced', 'widowed'].includes(set.love) && life.partner) {
+    life.formerPartners = [...(life.formerPartners || []), life.partner]
+    life.partner = ''
+    life.love = set.love
   }
-  for (const key of ['direction', 'sceneTags', 'track']) if (option[key]) selected[key] = option[key]
-  life.choices[stage] = selected
-  if (stage === 'youth') {
-    life.choice = selected
-    const earlyVisit = ['market', 'stage', 'craft'].includes(selected.track) ? 0.72 : 0.40
-    life.lateInvitation = noise(life.seed, life.age, 86) < earlyVisit ? 'midlife' : 'retirement'
+  if (set.kid) {
+    const names = CHILD_NAMES.filter(name => !life.kids.includes(name))
+    life.kids.push(names[Math.floor(roll(life, 47 + life.kids.length) * names.length)] || '老' + (life.kids.length + 1))
   }
-  delete life.legacyChoiceStage
+  if (set.rebirth) life.rebirthReady = true
+  if (outcome.next?.id && eventById.has(outcome.next.id)) {
+    life.queue.push({ age: life.age + Math.max(1, outcome.next.delay || 1), id: outcome.next.id })
+  }
+  if (outcome.ending && ENDINGS[outcome.ending]) entry.ending = outcome.ending
+  else if (outcome.fatal) entry.ending = 'accident'
+  // A breakup line still names the partner who just left; a first date names the new one.
+  entry.text = render(life, outcome.text, life.partner || was.partner)
+  entry.notes = lifeNotes(life, was)
+}
+const LOVE_NOTE = { dating: '脱单', married: '结婚', single: '分手', divorced: '离婚', widowed: '丧偶' }
+// Short badges for every status change an outcome caused, so a promotion never hides inside the prose.
+function lifeNotes(life, was) {
+  const notes = []
+  const role = (id, rank) => TRACKS[id].name + '·' + TRACKS[id].ranks[rank - 1]
+  if (life.track !== was.track) {
+    if (was.track) notes.push('离开 · ' + TRACKS[was.track].name)
+    if (life.track) notes.push('入行 · ' + role(life.track, life.rank))
+  } else if (life.track && life.rank !== was.rank) notes.push((life.rank > was.rank ? '晋升 · ' : '降级 · ') + role(life.track, life.rank))
+  for (const [id, rank] of Object.entries(life.lines)) {
+    if (rank === was.lines[id]) continue
+    notes.push((was.lines[id] ? '突破 · ' : '觉醒 · ') + LINES[id].name + '·' + LINES[id].ranks[rank - 1])
+  }
+  if (life.love !== was.love) notes.push(LOVE_NOTE[life.love] + (life.partner ? ' · ' + life.partner : ''))
+  if (life.kids.length > was.kids) notes.push('添丁 · ' + life.kids.at(-1))
+  if (life.world !== was.world) notes.push(life.world === 'isekai' ? '穿越 · 异世界' : '回到现实')
+  return notes
+}
+
+function newEntry(life, kind, extra = {}) {
+  return { age: life.age, kind, text: '', deltas: {}, gained: [], lost: [], notes: [], mood: 'normal', ...extra }
+}
+function weightOf(life, ctx, event) {
+  let weight = event.weight ?? 5
+  const track = event.when?.track
+  if (typeof track === 'string' && TRACKS[track] && life.track === track) weight *= ctx.tracks.has(track) ? 4 : 3
+  if (event.when?.line) weight *= 3
+  if (event.when?.prev) weight *= 2
+  if (event.when?.love) weight *= 1.5
+  if (ctx.perks.has('luck') && (event.mood === 'lucky' || event.mood === 'legend')) weight *= 2
+  if (event.choices) {
+    const since = life.age - life.lastChoice
+    if (since >= 4) weight *= 3
+  }
+  return weight
+}
+// A failed promotion can be retried later: promotion dilemmas come back after a cooldown.
+const promotions = new Set(events.filter(event => event.when?.rank && /"rankUp":\s*[1-9]/.test(JSON.stringify(event.choices || []))).map(event => event.id))
+const repeatable = event => Boolean(event.repeat || promotions.has(event.id))
+const isLove = event => Boolean(event.when?.love || event.when?.kids)
+function candidates(life, ctx) {
+  const list = life.age <= 120 ? byAge[life.age] : elderPool.filter(event => life.age >= event.age[0] && life.age <= event.age[1])
+  const since = life.age - life.lastChoice
+  return list.filter(event => {
+    if (!repeatable(event) && life.triggered.includes(event.id)) return false
+    if (repeatable(event) && event.choices && life.age - (life.logs.findLast(row => row.id === event.id)?.age ?? -99) < 4) return false
+    if (event.choices && !event.priority && since < 2) return false
+    if (!matches(life, event.when)) return false
+    if (event.choices && visibleChoices(life, event).length < 2) return false
+    if (event.chance === undefined) return true
+    return (repeatable(event) ? roll : fate)(life, hash(event.id) % 9973) < event.chance
+  })
+}
+function pick(life, ctx, list, lane) {
+  if (!list.length) return null
+  const weights = list.map(event => weightOf(life, ctx, event))
+  let target = roll(life, lane) * weights.reduce((sum, weight) => sum + weight, 0)
+  for (let index = 0; index < list.length; index++) {
+    target -= weights[index]
+    if (target <= 0) return list[index]
+  }
+  return list.at(-1)
+}
+function drawEvent(life, ctx) {
+  const dueIndex = life.queue.findIndex(item => item.age <= life.age)
+  if (dueIndex >= 0) {
+    const [item] = life.queue.splice(dueIndex, 1)
+    const event = eventById.get(item.id)
+    // A queued sequel whose premise no longer holds (no longer married, already home) is dropped.
+    if (event && matches(life, event.when)) return event
+  }
+  const list = candidates(life, ctx)
+  const priority = list.filter(event => event.priority)
+  if (priority.length) return pick(life, ctx, priority, 7)
+  // Career beat: a job that has been silent for a while gets the floor.
+  if (life.track && life.age - life.trackBeat >= TRACK_BEAT) {
+    const own = list.filter(event => event.when?.track === life.track)
+    if (own.length) return pick(life, ctx, own, 9)
+  }
+  if (life.world === 'normal' && life.age >= 18 && life.age <= 60 && life.age - life.loveBeat >= LOVE_BEAT) {
+    const own = list.filter(isLove)
+    if (own.length) return pick(life, ctx, own, 11)
+  }
+  // Hidden lines and an empty world (isekai) always produce an event when one is eligible.
+  if (roll(life, 3) >= EVENT_RATE && life.world === 'normal') return null
+  return pick(life, ctx, list, 5)
+}
+function quietScene(life) {
+  const bands = quietYears.filter(band => (band.world || 'normal') === life.world && life.age >= band.age[0] && life.age <= band.age[1])
+  const scenes = bands.flatMap(band => band.scenes)
+  return scenes.length ? scenes[Math.floor(roll(life, 13) * scenes.length)] : '这一年平平无奇，连日历都懒得翻页。'
+}
+
+function yearlyRules(life, ctx) {
+  const entries = []
+  for (const gate of ctx.lineGates) {
+    if (gate.age === life.age && !life.lines[gate.line]) {
+      enterLine(life, gate.line)
+      entries.push(newEntry(life, 'talent', { text: render(life, gate.text || `「${gate.talent.name}」发动：你踏上了${LINES[gate.line].name}之路。`), mood: 'legend', talent: gate.talent.name }))
+    }
+  }
+  for (const item of ctx.ageEvents) {
+    if (item.age !== life.age) continue
+    const entry = newEntry(life, 'talent', { mood: 'lucky', talent: item.talent.name })
+    entry.text = render(life, item.text)
+    add(life, ctx, item.bonus, entry.deltas)
+    entries.push(entry)
+  }
+  return entries
+}
+function ageing(life, ctx, deltas) {
+  if (life.age > 0) for (const every of ctx.every) if (life.age % every.years === 0) add(life, ctx, every.effect, deltas)
+  if (life.lines.xian >= 2) return
+  if (life.age >= 45 && life.age % 4 === 0) add(life, ctx, { chr: -1 }, deltas)
+  if (life.age >= 55 && life.age % 3 === 0) add(life, ctx, { str: -1 }, deltas)
+  if (life.age >= 60 && life.stats.str <= 3 && roll(life, 17) < 0.35) add(life, ctx, { lif: -1 }, deltas)
+}
+
+export function stepYear(life, talents) {
+  if (life.pending || life.result) return life
+  const ctx = rules(talents)
+  life.age += 1
+  if (life.age === 16 && !life.reborn) life.at16 = { ...life.stats }
+  const entries = yearlyRules(life, ctx)
+  const event = drawEvent(life, ctx)
+  let entry
+  if (!event) entry = newEntry(life, 'quiet', { text: quietScene(life) })
+  else {
+    if (!repeatable(event)) include(life.triggered, event.id)
+    if (life.track && event.when?.track === life.track) life.trackBeat = life.age
+    if (isLove(event)) life.loveBeat = life.age
+    entry = newEntry(life, event.choices ? 'choice' : 'event', { id: event.id, mood: event.mood || 'normal', major: Boolean(event.major) })
+    if (event.choices) entry.text = render(life, event.text)
+    else apply(life, ctx, event, entry)
+    if (event.mood === 'lucky' || event.mood === 'legend') life.highlights += 1
+  }
+  ageing(life, ctx, entry.deltas)
+  life.logs.push(...entries, entry)
+  if (event?.choices) {
+    life.pending = event.id + '@' + life.age + (life.loop ? '-r' + life.loop : '')
+    return life
+  }
+  return endYear(life, ctx, entry)
+}
+
+function endYear(life, ctx, entry) {
+  if (life.stats.mny < 0) include(life.tags, '负债'); else drop(life.tags, '负债')
+  for (const key of STAT_KEYS) life.peak[key] = Math.max(life.peak[key] ?? 0, life.stats[key])
+  // One compact row per lived year feeds the attribute chart without copying stats into every log entry.
+  life.trail.push([life.age, ...STAT_KEYS.map(key => life.stats[key])])
+  // Children bounce back: despair only counts once the character is old enough to brood.
+  if (life.age < 14 && life.stats.spr <= 0) life.stats.spr = 1
+  life.zeroSpr = life.stats.spr <= 0 ? life.zeroSpr + 1 : 0
+  if (entry.ending) return finish(life, ctx, entry.ending, entry)
+  if (life.zeroSpr >= 3) return finish(life, ctx, 'burnout')
+  if (life.stats.str <= 0 && life.age >= 3) return finish(life, ctx, life.age < 50 ? 'frail' : 'natural', null, '体质耗尽，你在一个普通的下午安静地退出了这局游戏。')
+  if (life.age + 1 >= life.lifespan || life.age >= MAX_AGE) return finish(life, ctx, life.age >= 99 ? 'century' : life.age < 50 ? 'frail' : 'natural')
+  return life
+}
+
+const DEATH_TEXT = {
+  natural: '你在睡梦中走完了这辈子，表情像抢到了特价鸡蛋。',
+  frail: '身体的电池比预想中先没电，你在病床上把这局提前交卷。',
+  century: '你吹灭了第一百多根蜡烛，满意地合上了眼睛。',
+  accident: '人生的进度条突然拉满，你还没来得及存档。',
+  burnout: '你累到连快乐都没力气了，人生的进度条提前走完。'
+}
+function finish(life, ctx, ending, entry = null, text = '') {
+  if (!SPECIAL_ENDINGS.has(ending)) {
+    const save = ['phoenix', 'watch'].find(perk => ctx.perks.has(perk) && !life.saved.includes(perk))
+    if (save) {
+      life.saved.push(save)
+      life.lifespan = Math.max(life.lifespan, life.age + 11)
+      life.zeroSpr = 0
+      const revive = newEntry(life, 'talent', { mood: 'legend' })
+      revive.text = save === 'watch' ? '怀表的指针咔哒倒转三格，你又站在了出事前一秒。' : '你在最后一刻诈尸般坐起：绝境反杀，这局还没完！'
+      add(life, ctx, { spr: 3, str: life.stats.str <= 0 ? 3 : 1 }, revive.deltas)
+      life.logs.push(revive)
+      return life
+    }
+    if ((life.rebirthReady || ctx.perks.has('rebirth')) && !life.reborn) return rebirth(life, ctx, ending)
+  }
+  const death = newEntry(life, 'death', { mood: SPECIAL_ENDINGS.has(ending) ? 'legend' : 'crisis', ending })
+  death.text = text || (SPECIAL_ENDINGS.has(ending) ? `结局达成：${ENDINGS[ending]}。` : DEATH_TEXT[ending])
+  if (!entry) life.logs.push(death)
+  life.ending = ending
+  life.result = outcome(life, ending)
+  return life
+}
+function rebirth(life, ctx, ending) {
+  const death = newEntry(life, 'death', { mood: 'crisis', ending })
+  death.text = DEATH_TEXT[ending]
+  life.logs.push(death)
+  life.reborn = true
+  life.loop += 1
+  const base = life.at16 || life.opening
+  life.stats = { ...base, int: clamp(base.int + 4, ...limits.int), mny: clamp(base.mny + 2, ...limits.mny), spr: clamp(base.spr + 2, ...limits.spr) }
+  life.age = 15
+  life.lifespan = clamp(baseLifespan(life.stats) + ctx.lif, 40, 130)
+  life.track = null
+  life.rank = 0
+  life.world = 'normal'
+  life.love = 'single'
+  life.partner = ''
+  life.kids = []
+  life.queue = []
+  life.zeroSpr = 0
+  life.lastChoice = 15
+  life.trackBeat = 15
+  life.loveBeat = 15
+  life.tags = life.tags.filter(tag => Object.values(LINES).some(line => line.tag === tag))
+  enterLine(life, 'rebirth')
+  life.triggered = life.triggered.filter(id => !eventById.get(id)?.priority)
+  const wake = newEntry(life, 'talent', { mood: 'legend', text: '……你猛地睁开眼，窗外蝉鸣震耳。你回到了 16 岁的那个夏天，脑子里装着一整辈子的剧透。' })
+  wake.age = 16
+  life.logs.push(wake)
+  return life
+}
+
+export function visibleChoices(life, event) {
+  return (event?.choices || []).map((choice, index) => ({ choice, index })).filter(({ choice }) => !choice.when || matches(life, choice.when))
+}
+function trackBonus(ctx, event, choice) {
+  const related = [event.when?.track, choice.success?.set?.track, choice.result?.set?.track]
+  return related.some(id => typeof id === 'string' && ctx.tracks.has(id)) ? 2 : 0
+}
+function probability(life, ctx, event, choice) {
+  if (choice.check) {
+    const value = (life.stats[choice.check.stat] ?? 0) + (ctx.checkBonus[choice.check.stat] || 0) + trackBonus(ctx, event, choice)
+    return clamp(0.5 + (value - choice.check.dc) * 0.07, 0.05, 0.95)
+  }
+  if (typeof choice.chance === 'number') return clamp(choice.chance + (ctx.perks.has('luck') ? 0.1 : 0), 0.02, 0.95)
+  return 1
+}
+const pendingId = life => life.pending?.split('@')[0]
+
+// The pending dilemma with every visible option and its exact success rate.
+export function pendingChoice(life, talents) {
+  if (!life.pending) return null
+  const event = eventById.get(pendingId(life))
+  const ctx = rules(talents)
+  return {
+    key: life.pending, id: event.id, age: life.age, text: render(life, event.text), major: Boolean(event.major), mood: event.mood || 'normal',
+    options: visibleChoices(life, event).map(({ choice, index }) => ({
+      id: String(index), label: render(life, choice.label),
+      kind: choice.check ? 'check' : typeof choice.chance === 'number' ? 'chance' : 'safe',
+      stat: choice.check?.stat || null, probability: probability(life, ctx, event, choice)
+    }))
+  }
+}
+
+export function choose(life, talents, key, choiceId) {
+  if (!life.pending || life.pending !== key) throw new Error('当前没有这个抉择')
+  const event = eventById.get(pendingId(life))
+  const option = visibleChoices(life, event).find(({ index }) => String(index) === String(choiceId))
+  if (!option) throw new Error('这个选项不可用')
+  const ctx = rules(talents)
+  const { choice } = option
+  const risky = Boolean(choice.check) || typeof choice.chance === 'number'
+  const chance = probability(life, ctx, event, choice)
+  const success = risky ? roll(life, 101 + option.index + (hash(key) % 997)) < chance : true
+  const outcome = risky ? (success ? choice.success : choice.fail) : choice.result
+  const entry = newEntry(life, 'outcome', {
+    id: event.id, label: render(life, choice.label), risky, success, probability: chance,
+    stat: choice.check?.stat || null, mood: risky ? (success ? 'lucky' : 'crisis') : 'normal', major: Boolean(event.major)
+  })
+  apply(life, ctx, outcome || { text: '你做出了选择，命运假装没看见。' }, entry)
+  life.logs.push(entry)
+  life.counts.choices += 1
+  if (risky) life.counts[success ? 'wins' : 'fails'] += 1
+  life.choices[key] = {
+    id: String(option.index), eventId: event.id, label: entry.label, age: life.age, success, risky, probability: chance,
+    major: Boolean(event.major), situation: render(life, event.text), text: entry.text, scene: event.scene || '',
+    deltas: entry.deltas, gained: entry.gained, notes: entry.notes
+  }
   life.pending = null
-  if (option.route) life.route = option.route
-  year.notes.push('你选了「' + selected.label + '」。')
-  apply(life, year, option)
-  if (option.gamble && noise(life.seed, life.age, 51) < option.gamble.chance) {
-    apply(life, year, option.gamble)
-    accent(year, 'crisis', true)
-  }
-  accent(year, option.hidden ? 'legend' : 'twist', true)
-  resolveCrisis(life, year)
-  record(life, year)
-  if (life.pending === 'final') life.result = outcome(life)
+  life.lastChoice = life.age
+  return endYear(life, ctx, entry)
 }
+
 export function toCheckpoint(life, talents) {
-  migrateLife(life, talents)
-  while (!life.pending && !life.result) stepYear(life, talents)
-  return life.pending
+  let guard = 0
+  while (!life.pending && !life.result && guard++ < 2200) stepYear(life, talents)
+  return life.pending || (life.result ? 'final' : null)
 }
+
+function score(life, ending) {
+  const statPart = STAT_KEYS.reduce((sum, key) => sum + clamp(life.peak[key] ?? 0, 0, 25), 0) * 0.42
+  const agePart = Math.min(life.age, 100) * 0.3 + clamp((life.age - 100) / 40, 0, 8)
+  const ranks = Object.values(life.best)
+  const trackPart = (ranks.length ? Math.max(...ranks) * 4.5 : 0) + ranks.filter(rank => rank >= 3).length * 1.5
+  const linePart = Object.values(life.lines).reduce((sum, rank) => sum + rank, 0) * 2.5
+  const familyPart = (life.love === 'married' ? 3 : 0) + Math.min(3, life.kids.length) + Math.min(2, life.partners * 0.5)
+  const bonus = { ascend: 14, isekai: 10, system: 6, cthulhu: 6, century: 5 }[ending] || 0
+  return Math.round(statPart + agePart + trackPart + linePart + familyPart + Math.min(10, life.highlights * 0.4) + bonus)
+}
+function outcome(life, ending) {
+  const value = score(life, ending)
+  const rank = value >= 92 ? 'SSR' : value >= 74 ? 'SR' : value >= 55 ? 'R' : 'N'
+  return { ending, endingName: ENDINGS[ending], score: value, rank, age: life.age, title: title(life, ending) }
+}
+function title(life, ending) {
+  if (SPECIAL_ENDINGS.has(ending)) return ENDINGS[ending]
+  const lines = Object.entries(life.lines).sort((a, b) => b[1] - a[1])
+  if (lines.length && lines[0][0] !== 'rebirth') return `${LINES[lines[0][0]].name}·${LINES[lines[0][0]].ranks[lines[0][1] - 1]}`
+  const best = Object.entries(life.best).sort((a, b) => b[1] - a[1])[0]
+  if (best) return TRACKS[best[0]].ranks[best[1] - 1]
+  return life.age >= 99 ? '百岁闲人' : '自由人'
+}
+
+export const trackLabel = life => life.track ? `${TRACKS[life.track].name}·${TRACKS[life.track].ranks[life.rank - 1]}` :
+  life.age < 7 ? '幼崽' : life.age < 18 ? '学生' : life.age >= 60 ? '退休老人' : '无业游民'
+export const lineLabels = life => Object.entries(life.lines).map(([id, rank]) => `${LINES[id].name}·${LINES[id].ranks[rank - 1]}`)
+export const loveLabel = life => life.partner ? `${LOVE[life.love]}·${life.partner}` : LOVE[life.love]
+
+// level spreads every table onto the same 0–6 scale so the verdict colours line up across rows.
+function grade(list, value) {
+  const found = list.findIndex(item => value <= item.max)
+  const index = found < 0 ? list.length - 1 : found
+  return { ...list[index], level: Math.round(index * 6 / Math.max(1, list.length - 1)) }
+}
+// The original simulator's seven-line verdict: five peaks, age and total.
+export function lifeSummary(life) {
+  if (!life.result) return []
+  return [
+    ...STAT_KEYS.map(key => ({ key, label: LIFE_STATS[key], value: life.peak[key] ?? 0, ...grade(summary[key], life.peak[key] ?? 0) })),
+    { key: 'age', label: '享年', value: life.age, ...grade(summary.age, life.age) },
+    { key: 'total', label: '总评', value: life.result.score, ...grade(summary.total, life.result.score) }
+  ]
+}
+
+const asList = value => Array.isArray(value) ? value : [value]
+function satisfied(cond, life, talents, lives) {
+  const rarities = talents.map(talent => talent.rarity)
+  const checks = {
+    ending: value => asList(value).includes(life.ending),
+    ageMin: value => life.age >= value, ageMax: value => life.age <= value,
+    peakMin: value => Object.entries(value).every(([key, min]) => (life.peak[key] ?? 0) >= min),
+    peakMax: value => Object.entries(value).every(([key, max]) => (life.peak[key] ?? 0) <= max),
+    finalMin: value => Object.entries(value).every(([key, min]) => (life.stats[key] ?? 0) >= min),
+    finalMax: value => Object.entries(value).every(([key, max]) => (life.stats[key] ?? 0) <= max),
+    track: value => Object.entries(value).every(([id, rank]) => (life.best[id] || 0) >= rank),
+    anyTrack: value => Object.values(life.best).some(rank => rank >= value),
+    tracks: value => Object.keys(life.best).length >= value,
+    line: value => Object.entries(value).every(([id, rank]) => (life.lines[id] || 0) >= rank),
+    lines: value => Object.keys(life.lines).length >= value,
+    tags: value => value.every(tag => life.tags.includes(tag)),
+    love: value => asList(value).includes(life.love),
+    partners: value => life.partners >= value, kids: value => life.kids.length >= value,
+    rank: value => asList(value).includes(life.result?.rank), scoreMin: value => (life.result?.score || 0) >= value,
+    choices: value => life.counts.choices >= value, wins: value => life.counts.wins >= value, fails: value => life.counts.fails >= value,
+    talentRarity: value => rarities.includes(value), talents: value => value.some(id => life.talentIds.includes(id)),
+    reborn: value => life.reborn === value, lives: value => lives >= value
+  }
+  return Object.entries(cond || {}).every(([key, value]) => checks[key] ? checks[key](value) : false)
+}
+export function evaluateAchievements(life, talents, lives = 1) {
+  return achievements.filter(item => satisfied(item.cond, life, talents, lives)).map(item => item.id)
+}
+export function achievementPoints(ids = []) {
+  const unlocked = new Set(ids)
+  return achievements.reduce((sum, item) => sum + (unlocked.has(item.id) ? TIERS[item.tier]?.points || 0 : 0), 0)
+}
+// Achievement points slowly widen the next draw: a few more opening points and better odds for gold talents.
+export function metaBonus(ids = []) {
+  const points = achievementPoints(ids)
+  return { points, opening: Math.min(4, Math.floor(points / 15)), legendary: Math.min(1, points / 80) }
+}
+export const seenEventIds = life => [...new Set(life.logs.map(entry => entry.id).filter(Boolean))]

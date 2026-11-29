@@ -1,0 +1,41 @@
+[
+  {"id": "l_school_first_day", "age": [6, 7], "weight": 7, "mood": "normal", "text": "上学第一天你哭着不肯进校门，第二天哭着不肯放学回家。", "effect": {"spr": 1}},
+  {"id": "l_school_essay_phone", "age": [6, 9], "weight": 5, "mood": "twist", "text": "作文题目《我的家人》，你只写了一句：我的家人住在手机里。老师给了满分，并约了家访。", "effect": {"int": 1}},
+  {"id": "l_school_dog_homework", "age": [6, 10], "weight": 6, "mood": "twist", "text": "你说作业被狗吃了，老师让你把狗带来对质。第二天狗来了，当场吃掉了老师的教案。", "effect": {"spr": 2}, "when": {"tags": ["养狗"]}},
+  {"id": "l_school_parent_meeting", "age": [7, 12], "weight": 6, "mood": "crisis", "text": "家长会上老师念出倒数第一的名字，你家大人起身就走，假装是来修空调的。", "effect": {"spr": -1}, "tags": ["学渣"], "when": {"max": {"int": 4}}},
+  {"id": "l_school_double_full_marks", "age": [7, 12], "weight": 6, "mood": "lucky", "text": "你考了满分，老师怀疑你作弊，换了张卷子单独重考。你又满分，老师开始怀疑卷子泄题了。", "effect": {"int": 1}, "tags": ["学霸"], "when": {"min": {"int": 8}}},
+  {"id": "l_school_monitor_bribe", "age": [8, 12], "weight": 6, "mood": "normal", "text": "你当上班长，手握记名字的大权。一周之内，你收到了七包辣条的贿赂。", "effect": {"mny": 1}},
+  {"id": "l_school_sports_sweep", "age": [7, 12], "weight": 5, "mood": "lucky", "text": "运动会你包揽了跑步、跳远和铅球，隔壁班集体要求查验你的出生证明。", "effect": {"str": 1}, "when": {"min": {"str": 8}}},
+  {"id": "l_school_800m_cleaner", "age": [7, 12], "weight": 5, "mood": "crisis", "text": "八百米跑到一半，你被扫地阿姨超了。阿姨手里还推着车。", "effect": {"spr": -1}, "when": {"max": {"str": 3}}},
+  {"id": "l_school_flag_raiser", "age": [8, 12], "weight": 5, "mood": "lucky", "text": "你被选为升旗手。每周一全校都抬着头看你，没人看旗。", "effect": {"chr": 1}, "when": {"min": {"chr": 8}}},
+  {"id": "l_school_group_photo", "age": [6, 12], "weight": 5, "mood": "twist", "text": "拍班级合照时，摄影师让你往边上站站，再站站。最后你站进了隔壁班的合照里。", "effect": {"spr": -1}, "when": {"max": {"chr": 3}}},
+  {"id": "l_school_low_carb_lunch", "age": [6, 12], "weight": 5, "mood": "normal", "text": "你的午饭永远是馒头配咸菜，你管它叫「低碳轻食」，结果全班跟风。", "effect": {"spr": 1}, "when": {"max": {"mny": 2}}},
+  {"id": "l_school_private_chef", "age": [6, 12], "weight": 5, "mood": "normal", "text": "春游你带了一位私人厨师，全班围着你吃了顿铁板烧，带队老师吃得最多。", "effect": {"chr": 1}, "when": {"min": {"mny": 8}}},
+  {"id": "l_kid_mosquito_visa", "age": [6, 12], "weight": 6, "mood": "normal", "text": "你被蚊子咬了四十个包，在每个包上都掐了个十字，胳膊像一本盖满章的护照。"},
+  {"id": "l_kid_choice_exam_sign", "age": [8, 12], "weight": 6, "mood": "crisis", "text": "期中考试考砸了，试卷要家长签字。", "choices": [
+    {"label": "模仿家长签名", "check": {"stat": "int", "dc": 8}, "success": {"text": "你的签名以假乱真，老师还夸家长的字比去年进步了。", "effect": {"int": 1, "spr": 1}}, "fail": {"text": "你把家长的名字签错了一个字，老师打电话来问你家是不是换人了。", "effect": {"spr": -2}}},
+    {"label": "趁大人打游戏时递", "chance": 0.5, "success": {"text": "大人头也不抬签了字，还塞给你十块钱，让你别挡着屏幕。", "effect": {"mny": 1}}, "fail": {"text": "大人按下了暂停键。那天你终于明白，游戏暂停的那一刻最可怕。", "effect": {"spr": -1}}},
+    {"label": "主动坦白", "result": {"text": "家长被你的诚实感动，当场给你报了周末补习班。坦白从宽，补习从严。", "effect": {"int": 1, "spr": -1}}}
+  ]},
+  {"id": "l_kid_choice_pocket_money", "age": [9, 12], "weight": 6, "mood": "normal", "text": "你攒下了人生第一笔巨款：一百块。", "choices": [
+    {"label": "全买刮刮乐", "chance": 0.2, "success": {"text": "你刮中五百块，小卖部老板把你当成吉祥物，每次进货都请你来摸一摸。", "effect": {"mny": 2, "spr": 1}}, "fail": {"text": "一百块变成一沓刮开的纸片。你把它们贴满了一面墙，取名「梦想」。", "effect": {"mny": -1, "spr": -1}}},
+    {"label": "倒卖香味橡皮", "check": {"stat": "mny", "dc": 7}, "success": {"text": "你从批发市场进了一箱香味橡皮，三天卖光，赚到了全班第一桶金。", "effect": {"mny": 2}}, "fail": {"text": "橡皮进多了一百倍。此后的人生里，你再也没买过一块橡皮。", "effect": {"mny": -1}}},
+    {"label": "交给家长存着", "result": {"text": "家长说帮你存进银行。这张存折和你人生里所有被保管的钱一样，下落不明。", "effect": {"spr": -1}}}
+  ]},
+  {"id": "l_kid_choice_bully", "age": [8, 12], "weight": 5, "mood": "crisis", "text": "放学路上，两个高年级的拦住你要零花钱。", "choices": [
+    {"label": "跟他们讲道理", "check": {"stat": "int", "dc": 9}, "success": {"text": "你从校规讲到因果报应，讲到第四十分钟，他们哭着把自己的零花钱塞给了你。", "effect": {"mny": 1, "spr": 1}, "tags": ["话痨"]}, "fail": {"text": "道理讲到一半你把自己绕晕了，最后反过来请他们每人吃了根冰棍。", "effect": {"mny": -1}}},
+    {"label": "大喊一声就跑", "check": {"stat": "str", "dc": 7}, "success": {"text": "你一路狂奔冲进校长办公室，顺手把他们举报了。校长夸你跑得真快。", "effect": {"str": 1}}, "fail": {"text": "你跑反了方向，一头扎进他们中间。他们愣了一下，问你是不是来入伙的。", "effect": {"spr": -1}}},
+    {"label": "乖乖交钱", "result": {"text": "你交出五毛钱。他们嫌少，找了你三毛，叮嘱你下次多带点。", "effect": {"spr": -1}}}
+  ]},
+  {"id": "l_kid_choice_broken_window", "age": [7, 11], "weight": 5, "mood": "twist", "text": "你一脚把足球踢进了邻居家的玻璃窗。", "choices": [
+    {"label": "躲起来装不知道", "chance": 0.4, "success": {"text": "邻居把账算到了一只野猫头上。那只猫替你背了一辈子锅。", "effect": {"spr": 1}}, "fail": {"text": "你在花坛后面躲得很好，可惜球上写着你的名字、班级和学号。", "effect": {"spr": -2}}},
+    {"label": "上门道歉", "check": {"stat": "chr", "dc": 6}, "success": {"text": "邻居奶奶被你的诚恳打动，不但没让赔，还留你吃了一顿饺子。", "effect": {"chr": 1, "spr": 1}}, "fail": {"text": "邻居收下了你的道歉，也收下了你三个月的零花钱。", "effect": {"mny": -1}}},
+    {"label": "说球是自己飞的", "result": {"text": "你认真讲解了空气动力学，邻居听得一愣一愣的，然后让你叫家长来赔钱。", "effect": {"int": 1, "mny": -1}}}
+  ]},
+  {"id": "l_kid_choice_tony_haircut", "age": [6, 10], "weight": 5, "mood": "normal", "text": "理发店的托尼老师问你：今天想剪个什么发型？", "choices": [
+    {"label": "要最酷的", "chance": 0.5, "success": {"text": "托尼老师超常发挥，你顶着一头闪电纹回学校，成了全校最靓的仔。", "effect": {"chr": 2}}, "fail": {"text": "托尼老师理解的酷是锅盖头。你戴了整整一学期帽子。", "effect": {"chr": -1, "spr": -1}}},
+    {"label": "跟上次一样", "result": {"text": "托尼老师早忘了上次是什么样，自信地给你剪了一个全新的「跟上次一样」。"}},
+    {"label": "抢过剪刀自己来", "check": {"stat": "chr", "dc": 9}, "success": {"text": "你给自己剪出一款独家发型，下周全班排着队来求同款。", "effect": {"chr": 1}, "tags": ["显眼包"]}, "fail": {"text": "剪完照镜子，你决定接下来两个月的照片都只拍后脑勺。", "effect": {"chr": -2}}}
+  ]},
+  {"id": "l_kid_meteorite", "age": [6, 12], "weight": 1, "chance": 0.03, "mood": "legend", "text": "你在操场捡到一块发烫的石头，鉴定是陨石。学校把它镶在校门口，旁边刻上了你的名字。", "effect": {"mny": 3, "int": 2, "spr": 2}, "tags": ["有名气"]}
+]

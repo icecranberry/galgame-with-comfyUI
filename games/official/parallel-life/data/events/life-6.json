@@ -1,0 +1,36 @@
+[
+  {"id": "l_adult_first_rent", "age": [18, 25], "weight": 6, "mood": "crisis", "text": "你租了人生第一间房，房东说朝南采光好。搬进去才发现，南边是另一栋楼的墙。", "effect": {"mny": -1, "spr": -1}},
+  {"id": "l_adult_drain_hair", "age": [22, 29], "weight": 5, "mood": "crisis", "text": "洗澡时下水口堵了，你掏出来一大团头发。仔细一看，是你自己。", "effect": {"chr": -1}, "tags": ["秃头"]},
+  {"id": "l_adult_takeout_greeting", "age": [18, 29], "weight": 6, "mood": "twist", "text": "你一个月点了九十单外卖。过年时，外卖员给你发来短信：「感谢老板一年来的照顾。」", "effect": {"mny": -1}},
+  {"id": "l_adult_special_forces", "age": [18, 29], "weight": 6, "mood": "normal", "text": "你特种兵旅游，两天打卡五座城市。回来后，你只记得高铁座椅的颜色。", "effect": {"str": -1, "spr": 1}, "tags": ["特种兵"]},
+  {"id": "l_adult_panda_eyes", "age": [20, 29], "weight": 5, "mood": "crisis", "text": "你连熬了一个月的夜。某天早上照镜子，黑眼圈已经垂到了颧骨，像戴着一副墨镜。", "effect": {"str": -1, "chr": -1}, "when": {"tags": ["熬夜冠军"]}},
+  {"id": "l_adult_gym_card", "age": [18, 29], "weight": 6, "mood": "normal", "text": "你办了一张三千块的健身年卡，一共去了两次。第二次是去退卡，没退成。", "effect": {"mny": -1}, "next": {"delay": 4, "id": "l_q_gym_runaway"}},
+  {"id": "l_q_gym_runaway", "age": [0, 220], "mood": "twist", "queued": true, "text": "那家健身房终于倒闭了，老板跑路前把器械抵给会员。你分到一只哑铃，这是你离健身最近的一次。", "effect": {"str": 1}},
+  {"id": "l_adult_gym_lecture", "age": [20, 29], "weight": 5, "mood": "lucky", "text": "你在健身房一个人霸占深蹲架，教练过来请你给会员上示范课，还免了你的年费。", "effect": {"str": 1}, "tags": ["健身狂"], "when": {"min": {"str": 9}}},
+  {"id": "l_adult_parcel_scam", "age": [18, 29], "weight": 5, "mood": "crisis", "text": "有人打电话说你的快递丢了要理赔，热情地教你操作了半小时。最后，你的余额理赔给了对方。", "effect": {"mny": -2, "spr": -1}, "tags": ["被骗过"]},
+  {"id": "l_adult_lottery", "age": [18, 29], "weight": 3, "chance": 0.05, "mood": "lucky", "text": "你随手机选了一注彩票，中了二等奖。你把彩票缝进袜子里，坐了三个小时公交去兑奖。", "effect": {"mny": 4, "spr": 2}, "tags": ["彩票中奖"], "next": {"delay": 1, "id": "l_q_lottery_relatives"}},
+  {"id": "l_q_lottery_relatives", "age": [0, 220], "mood": "twist", "queued": true, "text": "中奖的消息传开后，家族群一夜多了四十个亲戚。每一个都说记得你小时候的样子。", "effect": {"mny": -1}},
+  {"id": "l_adult_crazy_review", "age": [18, 29], "weight": 5, "mood": "lucky", "text": "外卖晚到半小时，你给店家写了八百字的发疯文学好评。老板截图发到网上，你火了。", "effect": {"spr": 1}, "tags": ["发疯文学"]},
+  {"id": "l_adult_slipper_viral", "age": [18, 29], "weight": 5, "mood": "lucky", "text": "你随手拍了段走路的视频，第二天十万点赞，评论区全在问你脚上拖鞋的链接。", "effect": {"chr": 1, "spr": 1}, "tags": ["有名气"], "when": {"min": {"chr": 8}}},
+  {"id": "l_adult_beauty_cam", "age": [18, 29], "weight": 5, "mood": "twist", "text": "你下载了一款美颜相机，镜头弹出提示：「未检测到人脸，请正对屏幕。」", "effect": {"spr": -1}, "when": {"max": {"chr": 3}}},
+  {"id": "l_adult_choice_marathon", "age": [20, 29], "weight": 5, "mood": "lucky", "text": "朋友替你报名了全程马拉松，比赛就在明天早上七点。", "choices": [
+    {"label": "跑完全程", "check": {"stat": "str", "dc": 10}, "success": {"text": "你跑完了四十二公里。冲线时，一位早到半小时的八十岁大爷给你递了瓶水。", "effect": {"str": 2, "spr": 1}}, "fail": {"text": "你在第五公里被收容车收走。车上的人一起唱起了歌，你觉得这才是马拉松的精髓。", "effect": {"spr": 1}}},
+    {"label": "抄近道", "chance": 0.3, "success": {"text": "你抄的小路迷了路，阴差阳错跑到终点。主办方查了轨迹，你一共跑了五十公里。", "effect": {"str": 2}}, "fail": {"text": "你抄的近道是条死胡同。胡同里已经站着二十个想抄近道的人。", "effect": {"spr": -1}}},
+    {"label": "跑到补给站就停", "result": {"text": "你在第一个补给站吃了六根香蕉和四块巧克力，然后坐地铁回家了。", "effect": {"spr": 1}}}
+  ]},
+  {"id": "l_adult_choice_livestream", "age": [18, 29], "weight": 5, "mood": "lucky", "text": "你一时兴起，开了人生第一场直播。", "choices": [
+    {"label": "唱歌", "check": {"stat": "chr", "dc": 9}, "success": {"text": "一首歌唱完，直播间涌进五千人，有人刷了个火箭。你决定明天接着唱。", "effect": {"chr": 1, "mny": 1}, "tags": ["网红"]}, "fail": {"text": "唯一的观众留言：「主播能换首歌吗？或者换个人？」", "effect": {"spr": -1}}},
+    {"label": "吃播", "check": {"stat": "str", "dc": 8}, "success": {"text": "你一口气吃了十个汉堡，弹幕刷满「主播的胃是黑洞」，第二天收到了零食代言。", "effect": {"mny": 1}}, "fail": {"text": "吃到第三个你就顶不住了。下播后，你去医院挂了个消化科。", "effect": {"str": -1}}},
+    {"label": "对着镜头发呆", "chance": 0.2, "success": {"text": "你发呆了两小时，被网友封为「赛博冥想大师」，一夜涨粉一万。", "effect": {"spr": 2}, "tags": ["网红"]}, "fail": {"text": "你发呆了两小时，唯一的观众是你自己挂着的小号。", "effect": {"spr": -1}}}
+  ]},
+  {"id": "l_adult_choice_rent_hike", "age": [20, 29], "weight": 5, "mood": "crisis", "text": "房东通知你，下个月房租涨五百。", "choices": [
+    {"label": "跟房东砍价", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你跟房东聊起TA年轻时的梦想，TA听得热泪盈眶，涨五百改成了降两百。", "effect": {"mny": 1}}, "fail": {"text": "你砍得太狠，房东决定再涨两百，顺便收回了你的洗衣机。", "effect": {"mny": -1}}},
+    {"label": "连夜搬家", "check": {"stat": "str", "dc": 7}, "success": {"text": "你一个人一夜搬完了家。楼下大爷以为你在跑路，还帮你扛了两箱书。", "effect": {"str": 1}}, "fail": {"text": "搬到一半你闪了腰，躺在纸箱堆里。房东带人看房，以为你是配套家具。", "effect": {"str": -1}}},
+    {"label": "认了", "result": {"text": "你认了。从此你的外卖从两荤一素变成了一荤两素。", "effect": {"mny": -1}}}
+  ]},
+  {"id": "l_adult_choice_where_to_live", "age": [22, 29], "weight": 6, "mood": "normal", "major": true, "scene": "crossroads, train station platform, suitcase, city skyline at dusk, departure board, countryside road, wind, contemplative atmosphere", "text": "大城市和老家，你得选一个地方过下半辈子。", "choices": [
+    {"label": "留在大城市拼", "check": {"stat": "str", "dc": 8}, "success": {"text": "你扛住了每天三小时通勤，练成在地铁上站着睡觉的绝技，存款终于有了五位数。", "effect": {"mny": 2, "str": -1}}, "fail": {"text": "大城市还没赶你走，你的腰先撑不住了。你带着一箱护腰回了老家。", "effect": {"str": -2, "mny": -1}}},
+    {"label": "去海边开民宿", "chance": 0.4, "success": {"text": "你的民宿因为老板太佛系上了热搜，订单排到了明年。", "effect": {"mny": 3, "spr": 2}, "tags": ["有名气"]}, "fail": {"text": "民宿开了半年，唯一的回头客是一只每天来蹭饭的海鸥。", "effect": {"mny": -3, "spr": 1}}},
+    {"label": "回老家过日子", "result": {"text": "你回了老家，每天睡到自然醒，三个月胖了十斤，邻居都夸你气色好。", "effect": {"spr": 2, "mny": -1}}}
+  ]}
+]

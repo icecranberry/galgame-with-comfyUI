@@ -1,0 +1,880 @@
+[
+  {
+    "id": "v_crush_eraser",
+    "age": [
+      13,
+      15
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "你借了同桌的橡皮三年没还，TA 一直以为你在暗示什么，其实你只是忘了。",
+    "effect": {
+      "spr": 1
+    }
+  },
+  {
+    "id": "v_crush_letter",
+    "age": [
+      13,
+      17
+    ],
+    "weight": 5,
+    "mood": "twist",
+    "text": "你写给暗恋对象的情书被语文老师没收，当作范文在全年级朗读，还扣了两分错别字。",
+    "effect": {
+      "spr": -1,
+      "int": 1
+    },
+    "tags": [
+      "显眼包"
+    ]
+  },
+  {
+    "id": "v_crush_signature",
+    "age": [
+      13,
+      16
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "你把签名改成「有些人，错过就是一辈子」，三个同学跑来问你是不是把饭卡弄丢了。",
+    "tags": [
+      "中二病"
+    ]
+  },
+  {
+    "id": "v_crush_rumor",
+    "age": [
+      14,
+      17
+    ],
+    "weight": 5,
+    "mood": "normal",
+    "text": "全班都在传你和后桌在谈恋爱，你们俩三年来唯一说过的话是「借过」。",
+    "effect": {
+      "spr": 1
+    }
+  },
+  {
+    "id": "v_crush_confess",
+    "age": [
+      14,
+      17
+    ],
+    "weight": 5,
+    "mood": "twist",
+    "text": "毕业晚会前夕，你决定对暗恋三年的 TA 做点什么。",
+    "choices": [
+      {
+        "label": "当众表白",
+        "check": {
+          "stat": "chr",
+          "dc": 9
+        },
+        "success": {
+          "text": "TA 红着脸说「我也是」，然后你们分别考去了地图的南北两端，青春就此杀青。",
+          "effect": {
+            "spr": 2
+          }
+        },
+        "fail": {
+          "text": "TA 礼貌地说「你是个好人」，全班的起哄声刚好盖住了你碎掉的声音。",
+          "effect": {
+            "spr": -2
+          },
+          "tags": [
+            "显眼包"
+          ]
+        }
+      },
+      {
+        "label": "写进同学录",
+        "result": {
+          "text": "你在 TA 的同学录里写了一首藏头诗，十年过去了，TA 至今没看出来。",
+          "effect": {
+            "int": 1
+          }
+        }
+      },
+      {
+        "label": "等 TA 先开口",
+        "chance": 0.15,
+        "success": {
+          "text": "TA 真的先开口了，你们在操场上绕圈散步，一直绕到保安来赶人。",
+          "effect": {
+            "spr": 3
+          }
+        },
+        "fail": {
+          "text": "你等到了拍毕业照，TA 站在你旁边比了个剪刀手，然后就没有然后了。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_meet_library",
+    "age": [
+      18,
+      30
+    ],
+    "weight": 5,
+    "mood": "normal",
+    "text": "图书馆里，你和一个陌生人同时伸手去拿最后一本考研词汇书。",
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "choices": [
+      {
+        "label": "礼貌地让给 TA",
+        "check": {
+          "stat": "chr",
+          "dc": 8
+        },
+        "success": {
+          "text": "TA 说「一起看吧」，你们从 abandon 背起，还没背到 B 开头就在一起了。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "TA 道了声谢就把书拿走了，你只好回宿舍从 abandon 重新背起。",
+          "effect": {
+            "int": 1
+          }
+        }
+      },
+      {
+        "label": "即兴说句情话",
+        "check": {
+          "stat": "int",
+          "dc": 9
+        },
+        "success": {
+          "text": "你用五个考研高频词编了句情话，TA 笑出了声，把手机号写在了书的扉页上。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "TA 以为你在说唱，礼貌地鼓了两下掌，然后抱着书走了。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "一把抢过来",
+        "result": {
+          "text": "你抢到了书，单词背得飞快，脱单进度条稳稳停在零。",
+          "effect": {
+            "int": 2
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_meet_rain",
+    "age": [
+      18,
+      40
+    ],
+    "weight": 5,
+    "mood": "normal",
+    "text": "暴雨天的公交站，旁边那个人没带伞，正对着雨幕发呆。",
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "choices": [
+      {
+        "label": "把伞借给 TA",
+        "chance": 0.5,
+        "success": {
+          "text": "第二天 TA 来还伞，顺手请你吃了顿饭，第三天你们就官宣了。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "TA 拿着伞消失在雨里再也没出现，你淋雨回家，喜提一周重感冒。",
+          "effect": {
+            "str": -1
+          }
+        }
+      },
+      {
+        "label": "邀 TA 一起打",
+        "check": {
+          "stat": "chr",
+          "dc": 8
+        },
+        "success": {
+          "text": "一把伞两个人各湿半边肩膀，等车到站时，你们已经约好了下周看电影。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "伞太小，你们俩都湿透了，TA 叹了口气：「还不如我自己淋。」",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "安静看雨",
+        "result": {
+          "text": "你看雨看得太投入，被路过的摄影师拍下来，成了「城市孤独」系列的封面。",
+          "effect": {
+            "chr": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_family_push",
+    "age": [
+      24,
+      38
+    ],
+    "weight": 7,
+    "mood": "crisis",
+    "text": "过年回家，七大姑八大姨轮番催婚，你妈把你的照片打印成 A4 贴在了小区公告栏。",
+    "effect": {
+      "spr": -1
+    },
+    "when": {
+      "love": [
+        "single",
+        "divorced"
+      ]
+    }
+  },
+  {
+    "id": "v_blind_date",
+    "age": [
+      24,
+      40
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "今年第十二场相亲，对方坐下来的第一句话是：「你月薪多少？」",
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "choices": [
+      {
+        "label": "如实回答",
+        "check": {
+          "stat": "mny",
+          "dc": 9
+        },
+        "success": {
+          "text": "对方眼睛一亮，你们从月薪聊到房贷，聊着聊着竟然聊成了。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "对方听完沉默片刻，默默帮你点了一份店里最便宜的套餐。",
+          "effect": {
+            "spr": -1
+          },
+          "tags": [
+            "相亲困难户"
+          ]
+        }
+      },
+      {
+        "label": "反问对方",
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "你们互相查户口查出了惺惺相惜，临走时加了微信，约好下周再查。",
+          "effect": {
+            "spr": 1
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "饭局变成了一场面试，最后你收到了一条格式工整的婉拒短信。",
+          "effect": {
+            "spr": -1
+          },
+          "tags": [
+            "相亲困难户"
+          ]
+        }
+      },
+      {
+        "label": "埋头干饭",
+        "result": {
+          "text": "你吃光了整桌菜，对方评价你「很实在」，这是你今年吃得最饱的一次相亲。",
+          "effect": {
+            "str": 1,
+            "spr": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_blind_date_pro",
+    "age": [
+      28,
+      45
+    ],
+    "weight": 4,
+    "mood": "twist",
+    "text": "你相亲次数多到被婚介所聘为「相亲体验官」，按场次结算，比上班还赚。",
+    "effect": {
+      "mny": 2
+    },
+    "when": {
+      "tags": [
+        "相亲困难户"
+      ],
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    }
+  },
+  {
+    "id": "v_online_meet",
+    "age": [
+      18,
+      40
+    ],
+    "weight": 5,
+    "mood": "twist",
+    "text": "你和游戏里带你上分的大腿网聊了半年，TA 突然约你线下见面。",
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "choices": [
+      {
+        "label": "直接奔现",
+        "chance": 0.5,
+        "success": {
+          "text": "TA 本人比头像还好看，第一次见面，你们在网吧双排到了天亮。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "来的是 TA 的表哥，说 TA 临时社恐发作。你和表哥撸完了一整桌烧烤。",
+          "effect": {
+            "spr": -1,
+            "str": 1
+          }
+        }
+      },
+      {
+        "label": "先视频验证",
+        "check": {
+          "stat": "int",
+          "dc": 7
+        },
+        "success": {
+          "text": "视频里 TA 紧张得一直挥手，你放心赴约，现在你们是大区出名的情侣双排。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "你刚提出视频，TA 秒下线，好友列表从此只剩一片灰。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "只做网友",
+        "result": {
+          "text": "你们坚持只开黑不见面，三个月后一起冲上了大区排行榜前一百。",
+          "effect": {
+            "spr": 1
+          },
+          "tags": [
+            "网瘾"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_meet_elevator",
+    "age": [
+      22,
+      40
+    ],
+    "weight": 3,
+    "mood": "lucky",
+    "chance": 0.4,
+    "text": "电梯故障，你和一个陌生人被困了四十分钟，出来时已经交换了微信、星座和前任黑历史。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "set": {
+      "love": "dating"
+    }
+  },
+  {
+    "id": "v_meet_dog",
+    "age": [
+      20,
+      45
+    ],
+    "weight": 5,
+    "mood": "lucky",
+    "text": "你家狗和别人家狗在小区里打了一架，你和狗主人道歉道着道着，就约了饭。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "tags": [
+        "养狗"
+      ],
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "set": {
+      "love": "dating"
+    }
+  },
+  {
+    "id": "v_confess_candles",
+    "age": [
+      18,
+      26
+    ],
+    "weight": 4,
+    "mood": "crisis",
+    "text": "你在宿舍楼下摆了一圈爱心蜡烛准备表白，宿管阿姨以消防安全为由把你连人带蜡烛请走了。",
+    "effect": {
+      "spr": -2
+    },
+    "tags": [
+      "显眼包"
+    ],
+    "when": {
+      "love": [
+        "single"
+      ]
+    }
+  },
+  {
+    "id": "v_haiwang",
+    "age": [
+      18,
+      35
+    ],
+    "weight": 3,
+    "mood": "twist",
+    "text": "你同时和五个人聊得火热，排班表比 KPI 还复杂，终于在一次群发早安时叫错了名字。",
+    "effect": {
+      "spr": -1
+    },
+    "tags": [
+      "海王"
+    ],
+    "when": {
+      "min": {
+        "chr": 9
+      },
+      "love": [
+        "single"
+      ]
+    }
+  },
+  {
+    "id": "v_wanrenmi",
+    "age": [
+      16,
+      30
+    ],
+    "weight": 3,
+    "mood": "lucky",
+    "text": "你的抽屉每天都被情书塞满，你开始按快递分拣的方式给它们编号入库。",
+    "effect": {
+      "chr": 1
+    },
+    "tags": [
+      "万人迷"
+    ],
+    "when": {
+      "min": {
+        "chr": 12
+      }
+    }
+  },
+  {
+    "id": "v_dating_first",
+    "age": [
+      18,
+      50
+    ],
+    "weight": 8,
+    "mood": "normal",
+    "text": "你和{partner}第一次约会去看电影，你全程在研究 TA 的爆米花为什么比你的甜。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "love": [
+        "dating"
+      ]
+    }
+  },
+  {
+    "id": "v_dating_avatar",
+    "age": [
+      18,
+      45
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "{partner}非要换情侣头像，你们选了一对卡通鸭子，从此你的工作群里多了一只鸭。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "love": [
+        "dating"
+      ]
+    }
+  },
+  {
+    "id": "v_dating_fight",
+    "age": [
+      18,
+      50
+    ],
+    "weight": 6,
+    "mood": "crisis",
+    "text": "你和{partner}为了「西红柿炒蛋到底放不放糖」吵到了凌晨两点。",
+    "when": {
+      "love": [
+        "dating"
+      ]
+    },
+    "choices": [
+      {
+        "label": "先道歉",
+        "result": {
+          "text": "你道了歉，TA 也道了歉，你们半夜一起吃了一盘不甜也不咸的西红柿炒蛋。",
+          "effect": {
+            "spr": 1
+          }
+        }
+      },
+      {
+        "label": "做 PPT 讲道理",
+        "check": {
+          "stat": "int",
+          "dc": 10
+        },
+        "success": {
+          "text": "你连夜做了二十页 PPT 论证放糖的合理性，TA 看到第三页就笑场了，和好。",
+          "effect": {
+            "int": 1,
+            "spr": 1
+          }
+        },
+        "fail": {
+          "text": "TA 看完 PPT 说「你永远只想赢」，然后提了分手，顺手给你的 PPT 打了个差评。",
+          "effect": {
+            "spr": -2
+          },
+          "set": {
+            "love": "single"
+          }
+        }
+      },
+      {
+        "label": "冷战三天",
+        "chance": 0.4,
+        "success": {
+          "text": "第三天 TA 先发来一个表情包，你们若无其事地和好了，谁也没再提糖的事。",
+          "effect": {
+            "spr": 1
+          }
+        },
+        "fail": {
+          "text": "第三天你刷到 TA 的签名改成了「单身快乐」，这才知道自己已经被分手了。",
+          "effect": {
+            "spr": -2
+          },
+          "set": {
+            "love": "single"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_dating_breakup",
+    "age": [
+      18,
+      50
+    ],
+    "weight": 3,
+    "mood": "crisis",
+    "text": "TA 说「你很好，但我们不合适」，然后把你们一起养的仙人掌也带走了。",
+    "effect": {
+      "spr": -2
+    },
+    "when": {
+      "love": [
+        "dating"
+      ]
+    },
+    "set": {
+      "love": "single"
+    }
+  },
+  {
+    "id": "v_dating_lianainao",
+    "age": [
+      18,
+      40
+    ],
+    "weight": 4,
+    "mood": "twist",
+    "text": "你为了{partner}学会了做饭、修电脑和织毛衣，朋友诊断你恋爱脑已到晚期。",
+    "effect": {
+      "int": 1
+    },
+    "tags": [
+      "恋爱脑"
+    ],
+    "when": {
+      "love": [
+        "dating"
+      ]
+    }
+  },
+  {
+    "id": "v_dating_parents",
+    "age": [
+      22,
+      45
+    ],
+    "weight": 5,
+    "mood": "twist",
+    "text": "第一次去{partner}家见家长，TA 爸妈一言不发，往你面前推了一杯白酒。",
+    "when": {
+      "love": [
+        "dating"
+      ]
+    },
+    "choices": [
+      {
+        "label": "一饮而尽",
+        "check": {
+          "stat": "str",
+          "dc": 8
+        },
+        "success": {
+          "text": "你陪二老喝到半夜，被正式认定为「自家孩子」，当场拉进了家族群。",
+          "effect": {
+            "spr": 2
+          }
+        },
+        "fail": {
+          "text": "你一杯就倒，醒来发现自己的睡姿被 TA 全家做成了表情包。",
+          "effect": {
+            "chr": -1,
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "以茶代酒",
+        "result": {
+          "text": "你端起茶说自己在养生，二老连夸你靠谱，开始跟你交流枸杞的泡法。",
+          "effect": {
+            "spr": 1
+          },
+          "tags": [
+            "养生达人"
+          ]
+        }
+      },
+      {
+        "label": "表演才艺",
+        "chance": 0.4,
+        "success": {
+          "text": "你现场来了段单口相声，TA 爷爷笑到假牙飞出，当场拍板同意。",
+          "effect": {
+            "spr": 2
+          }
+        },
+        "fail": {
+          "text": "你深情唱了首情歌，TA 家的狗跟着嚎了起来，邻居以为出了什么事报了警。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_propose",
+    "age": [
+      22,
+      45
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "major": true,
+    "scene": "restaurant, ring box, kneeling, candlelight, rose petals, night, warm lighting, bokeh",
+    "text": "你攒了半年钱买了戒指，准备向{partner}求婚。",
+    "when": {
+      "love": [
+        "dating"
+      ]
+    },
+    "choices": [
+      {
+        "label": "餐厅单膝跪地",
+        "check": {
+          "stat": "chr",
+          "dc": 8
+        },
+        "success": {
+          "text": "TA 捂着嘴说「我愿意」，邻桌的陌生人哭得比你们俩还凶。",
+          "effect": {
+            "spr": 3
+          },
+          "set": {
+            "love": "married"
+          },
+          "next": {
+            "delay": 1,
+            "id": "v_wedding"
+          }
+        },
+        "fail": {
+          "text": "你跪下时戒指滑进了火锅，全店帮你捞了二十分钟，TA 说「要不我们再想想」。",
+          "effect": {
+            "spr": -2
+          }
+        }
+      },
+      {
+        "label": "藏进游戏彩蛋",
+        "check": {
+          "stat": "int",
+          "dc": 9
+        },
+        "success": {
+          "text": "你把求婚词写进了 TA 每天玩的小游戏通关画面，TA 通关那一刻哭成了泪人。",
+          "effect": {
+            "spr": 3,
+            "int": 1
+          },
+          "set": {
+            "love": "married"
+          },
+          "next": {
+            "delay": 1,
+            "id": "v_wedding"
+          }
+        },
+        "fail": {
+          "text": "TA 卡在第三关怎么也过不去，一气之下卸载了游戏，你的求婚至今未开封。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "再等一年",
+        "result": {
+          "text": "你决定再攒一年钱，戒指锁进抽屉，和你的勇气一起积了层灰。",
+          "effect": {
+            "mny": 1
+          }
+        }
+      }
+    ],
+    "repeat": true
+  },
+  {
+    "id": "v_wedding",
+    "age": [
+      0,
+      220
+    ],
+    "mood": "lucky",
+    "queued": true,
+    "text": "你和{partner}的婚礼上，司仪念错了你的名字三次，第四次全场宾客一起帮司仪喊对了。",
+    "effect": {
+      "spr": 2,
+      "mny": -2
+    },
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  }
+]

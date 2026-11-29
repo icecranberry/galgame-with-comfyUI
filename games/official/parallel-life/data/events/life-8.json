@@ -1,0 +1,30 @@
+[
+  {"id": "l_mid_hair_loss", "age": [30, 40], "weight": 6, "mood": "crisis", "text": "你发现枕头上的头发比头上的还多。从此你每天用前置摄像头检查三次发际线。", "effect": {"chr": -1}, "tags": ["秃头"], "when": {"notTags": ["秃头"]}, "next": {"delay": 3, "id": "l_q_bald_wisdom"}},
+  {"id": "l_q_bald_wisdom", "age": [0, 220], "mood": "lucky", "queued": true, "text": "头发掉光以后，你洗头只要十秒。省下的时间加起来，你读完了一整套百科全书。", "effect": {"int": 2}},
+  {"id": "l_mid_tony_free", "age": [30, 45], "weight": 5, "mood": "twist", "text": "托尼老师拿着剪刀绕你转了三圈，最后放下剪刀：这单不收钱了，实在找不到下手的地方。", "effect": {"spr": -1}, "when": {"tags": ["秃头"]}},
+  {"id": "l_mid_wig_wind", "age": [30, 45], "weight": 4, "mood": "twist", "text": "你买了顶假发，同事都说你年轻了十岁。一阵大风过后，你追着它跑了两条街，又老了回去。", "effect": {"spr": -1}, "when": {"tags": ["秃头"]}},
+  {"id": "l_mid_scammed_again", "age": [30, 45], "weight": 4, "mood": "lucky", "text": "骗子又打来电话，你熟练地报出了上回那位的工号。对方沉默了一下：原来是老客户，打扰了。", "effect": {"int": 1, "spr": 1}, "when": {"tags": ["被骗过"]}},
+  {"id": "l_mid_lottery_loyal", "age": [30, 45], "weight": 4, "mood": "normal", "text": "当年的奖金早就花完了，你每周还买同一组号码。彩票站老板说，你是全店最长情的顾客。", "effect": {"mny": -1}, "when": {"tags": ["彩票中奖"]}},
+  {"id": "l_mid_health_check", "age": [30, 45], "weight": 6, "mood": "crisis", "text": "公司组织体检。你拿到报告，上面的箭头比你上学时成绩单上的红叉还多。", "effect": {"str": -1}},
+  {"id": "l_mid_mortgage", "age": [30, 42], "weight": 5, "mood": "normal", "text": "你终于买了房。签完三十年房贷你算了算，还清那天正好退休，安排得严丝合缝。", "effect": {"mny": -2, "spr": 1}, "tags": ["有房"], "when": {"min": {"mny": 5}}},
+  {"id": "l_mid_house_toilet", "age": [30, 45], "weight": 5, "mood": "crisis", "text": "你看中的小区一平米三万。你算了算，攒了十年的钱，刚好买得起半个厕所。", "effect": {"spr": -1}, "when": {"max": {"mny": 3}}},
+  {"id": "l_mid_car_traffic", "age": [30, 45], "weight": 5, "mood": "twist", "text": "你买了第一辆车，开车上班比坐地铁多堵四十分钟。你在车里吃早饭，觉得这也算私人包厢。", "effect": {"mny": -1, "spr": 1}, "tags": ["有车"], "when": {"min": {"mny": 6}}},
+  {"id": "l_mid_owner_group", "age": [30, 45], "weight": 6, "mood": "twist", "text": "你被拉进业主群，每天五百条消息。你唯一一次发言是「收到」，第二天被选成了楼长。"},
+  {"id": "l_mid_midnight_snack", "age": [30, 45], "weight": 6, "mood": "normal", "text": "你发誓晚上不再吃东西。十一点整，你打开外卖软件，告诉自己这单算明天的早饭。", "effect": {"str": -1}},
+  {"id": "l_mid_fatal_lightning", "age": [30, 60], "weight": 1, "chance": 0.02, "mood": "crisis", "fatal": true, "text": "雷雨天你举着自拍杆去拍闪电，拍下了这辈子最好的一张照片。后来它拿了摄影大奖，领奖的是你的家人。"},
+  {"id": "l_mid_choice_hair_transplant", "age": [32, 45], "weight": 5, "mood": "twist", "text": "医院搞植发特惠，五千块种一千根，种二送一。", "when": {"tags": ["秃头"]}, "choices": [
+    {"label": "去种头发", "chance": 0.5, "success": {"text": "头发真长回来了。你每天出门要梳十分钟头，开始怀念秃头时的效率。", "effect": {"chr": 2}, "untag": ["秃头"]}, "fail": {"text": "头发是长回来了，但长在了后脑勺最下面一圈，像戴了条毛线围脖。", "effect": {"chr": -1, "mny": -2}}},
+    {"label": "坚持生姜擦头", "check": {"stat": "spr", "dc": 8}, "success": {"text": "你坚持擦了三个月。头发没长，但你再也没感冒过，浑身一股姜茶味。", "effect": {"str": 1}}, "fail": {"text": "你擦了三天，头皮辣得睡不着觉，家里炒菜也没姜了。", "effect": {"spr": -1}}},
+    {"label": "干脆剃光", "result": {"text": "你剃了光头，同事说你像武侠片里的扫地僧，从此开会没人敢打断你。", "effect": {"chr": 1, "spr": 1}}}
+  ]},
+  {"id": "l_mid_choice_class_reunion", "age": [33, 45], "weight": 5, "mood": "normal", "text": "毕业二十年同学聚会，大家正在比谁混得好。", "choices": [
+    {"label": "吹个大牛", "check": {"stat": "chr", "dc": 8}, "success": {"text": "你说自己在做人工智能，全场肃然起敬。其实你每天在跟家里的智能音箱吵架。", "effect": {"spr": 1}}, "fail": {"text": "你吹到一半，发现对面那位老同学，是你现在公司的大老板。", "effect": {"spr": -2}}},
+    {"label": "抢着买单", "check": {"stat": "mny", "dc": 9}, "success": {"text": "你抢先买了单。从此班级群里，每个人都管你叫老板。", "effect": {"mny": -1, "spr": 2}}, "fail": {"text": "你掏出手机付款，余额不足。班长默默把卡递给服务员，还拍了拍你的肩。", "effect": {"spr": -2}}},
+    {"label": "埋头吃菜", "result": {"text": "你埋头吃了一整晚，还打包了三盒菜回家，成了全场唯一真正赚到的人。", "effect": {"mny": 1}}}
+  ]},
+  {"id": "l_mid_choice_layoff", "age": [33, 45], "weight": 5, "mood": "crisis", "text": "公司宣布「组织优化」，HR约你去喝杯咖啡。", "choices": [
+    {"label": "据理力争", "check": {"stat": "int", "dc": 9}, "success": {"text": "你把劳动法背得一字不差，HR当场多算了两个月补偿，还夸你适合去当律师。", "effect": {"mny": 2}, "tags": ["失业"]}, "fail": {"text": "你争到一半，HR递来一张纸巾，说咖啡钱公司出了，这是最后的福利。", "effect": {"mny": -1, "spr": -1}, "tags": ["失业"]}},
+    {"label": "拿钱走人", "result": {"text": "你拿着补偿走了，第二天睡到中午，觉得自己被优化成了更好的版本。", "effect": {"mny": 1, "spr": 2}, "tags": ["失业"]}},
+    {"label": "赌公司先变卦", "chance": 0.3, "success": {"text": "你拖着不签字。一个月后公司被收购，新老板第一个提拔了你，因为整层楼只剩你了。", "effect": {"mny": 2, "spr": 1}}, "fail": {"text": "你拖着不签字，公司连夜搬走了。你在空荡荡的办公室里，喝完了那杯咖啡。", "effect": {"spr": -2}, "tags": ["失业"]}}
+  ]}
+]

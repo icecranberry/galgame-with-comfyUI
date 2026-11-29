@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { toPng } from 'html-to-image'
-import { OPENING_POINTS, RANKS, STAGES, STATS, TALENT_PICK_COUNT, routeLabel, stageQuestion, stepYear, toCheckpoint } from './engine.js'
+import { ACHIEVEMENTS, LIFE_STATS, LINES, OPENING_MAX, OPENING_POINTS, RANKS, STATS, TALENT_PICK_COUNT, TIERS,
+  lifeSummary, pendingChoice, standardTalents, stepYear, toCheckpoint, trackLabel } from './engine.js'
 import { createShrineAudio } from './shrineAudio.js'
 import { useFilmReel } from './useFilmReel.js'
 import ShrineStage from './ShrineStage.vue'
@@ -13,6 +14,8 @@ import ArchiveIcon from './ArchiveIcon.vue'
 
 const spoolArt = './assets/ui/archive-spool.webp'
 const emptyAllocation = () => Object.fromEntries(Object.keys(STATS).map(key => [key, 0]))
+const standardIds = new Set(standardTalents.map(t => t.id))
+const achievementById = new Map(ACHIEVEMENTS.map(a => [a.id, a]))
 const sdk = window.LinSheGameSDK,
   audio = createShrineAudio()
 const screen = ref('lobby'),
@@ -22,16 +25,31 @@ const screen = ref('lobby'),
   muted = ref(false)
 const guests = ref([]),
   saves = ref([]),
+  readable = ref([]),
   collection = ref([]),
+  meta = ref(null),
   guest = ref(''),
-  collectionOpen = ref(false)
+  collectionOpen = ref(false),
+  codex = ref(null),
+  codexTab = ref('achievements')
 const run = shallowRef(null), life = ref(null)
 const dealt = ref(false), landed = ref(false), selected = ref([]), allocation = ref(emptyAllocation())
-const pointsLeft = computed(() => OPENING_POINTS - Object.values(allocation.value).reduce((total, points) => total + points, 0))
-const speed = ref(1), fastForward = ref(false)
+const openingTotal = computed(() => OPENING_POINTS + (run.value?.bonus || 0))
+const pointsLeft = computed(() => openingTotal.value - Object.values(allocation.value).reduce((total, points) => total + points, 0))
+// speed: 0 paused, 1 one year a beat, 3 brisk reading. Every year now carries an event, so a beat is long enough to read.
+const speed = ref(1), hold = ref(false)
 const volume = ref(0.8), chronicle = ref(null), galleryDialog = ref(null), galleryButton = ref(null)
-let playback, poll, living = true, noticeTimer, draftId = ''
+let playback, poll, living = true, noticeTimer, holdTimer, draftId = ''
 const subscriptions = []
+// Lives settled under rules v3 stored a route key instead of an ending name.
+const LEGACY_ROUTES = {
+  business: '商界传奇', hermit: '小镇隐士', food: '深夜美食家', kitchen: '厨房毁灭者', masked: '社恐顶流',
+  immortal: '都市轻修仙', echo: '跨次元重逢', heir: '豪门荒诞剧', stage: '世界巡演巨星', naturalist: '山河博物志',
+  science: '观测者手记', engineering: '人间造物师', medicine: '灯下行医人', education: '三尺讲台', civic: '街坊议事录',
+  cinema: '银幕拾光人', journalism: '街巷著书人', navigation: '渡口航行史', design: '纸上设计室', kinship: '亲友之间',
+  traveler: '往来山海间'
+}
+const routeName = route => LEGACY_ROUTES[route] || route
 const { activeFilmKey, filmEntries, films, waiting, spotlight, show: showFilm,
   close: closeFilm, fetchPictures } = useFilmReel(run, (path) => get(path))
 const spotFrame = computed(() => run.value?.media[spotlight.value])
@@ -47,16 +65,16 @@ const spotCaption = computed(() => {
 })
 const spotDialog = ref(null)
 let returnFocus
-const last = computed(() => run.value?.reactions[run.value.stage])
+const last = computed(() => Object.values(run.value?.reactions || {}).at(-1))
 const speaker = computed(
   () => run.value?.expressions.find((e) => e.key === last.value?.emotion)?.url || run.value?.portrait
 )
-const choices = computed(() => run.value?.reactions[life.value?.pending]?.crossroadChoices || [])
+const pending = computed(() => life.value?.pending && run.value ? pendingChoice(life.value, run.value.talents) : null)
 const music = computed(() => {
   if (screen.value === 'end' || (screen.value === 'watch' && life.value?.result)) return 'epilogue'
   if (screen.value !== 'watch') return 'shrine'
   const l = life.value
-  if (l?.stats.spr <= 3 || l?.logs.at(-1)?.mood === 'crisis' || ['prime', 'ascension'].includes(l?.pending)) return 'crisis'
+  if (l?.stats.spr <= 2 || l?.logs.at(-1)?.mood === 'crisis' || pending.value?.major) return 'crisis'
   return 'journey'
 })
 watch([music, collectionOpen, spotlight], () => audio.setMusic(music.value, { ducked: !!(collectionOpen.value || spotlight.value) }), { immediate: true })
@@ -67,15 +85,36 @@ watch(spotlight, async (key) => {
   await nextTick()
   spotDialog.value?.focus()
 })
-const activeSaves = computed(() => saves.value.filter((s) => !s.ended))
 const invited = computed(() => guests.value.find((p) => p.name === guest.value))
-const best = computed(() => collection.value[0])
-const lastChoice = computed(() => Object.values(life.value?.choices || {}).at(-1))
-const activeDirection = computed(() => lastChoice.value?.direction || routeLabel(life.value?.route))
-const visibleLogs = computed(() => [...(life.value?.logs || [])].reverse())
-const currentEvent = computed(() => life.value?.logs.at(-1))
-const consequence = computed(() => lastChoice.value &&
-  life.value.logs.findLast(row => row.events?.includes('echo-' + lastChoice.value.id)))
+const inheritedSlip = computed(() => run.value?.offered?.find(t => t.inherited))
+// Everything written since the clock last moved to a new year starts at this log index.
+const yearStart = computed(() => {
+  const logs = life.value?.logs || []
+  let start = logs.length - 1
+  while (start > 0 && logs[start - 1].age === logs.at(-1).age && logs[start - 1].kind !== 'death') start--
+  return Math.max(0, start)
+})
+const currentYear = computed(() => (life.value?.logs || []).slice(yearStart.value)
+  .filter(entry => !(pending.value && entry.kind === 'choice')))
+// Older years, newest on top; consecutive quiet years fold into one line so eventful years stay visible.
+const history = computed(() => {
+  const list = []
+  for (const [index, entry] of (life.value?.logs || []).slice(0, yearStart.value).entries()) {
+    const prev = list.at(-1)
+    if (entry.kind === 'quiet' && prev?.kind === 'quiet' && entry.age === prev.to + 1) {
+      prev.to = entry.age
+      prev.count += 1
+      prev.text = entry.text
+      continue
+    }
+    list.push({ ...entry, key: index, to: entry.age, count: 1 })
+  }
+  return list.reverse()
+})
+const summary = computed(() => (run.value?.life?.result ? lifeSummary(run.value.life) : []))
+const earned = computed(() => (run.value?.earned?.achievements || []).map(id => achievementById.get(id)).filter(Boolean))
+const newLines = computed(() => (run.value?.earned?.lines || []).map(id => LINES[id]?.name).filter(Boolean))
+const inheritable = computed(() => (run.value?.talents || []).filter(t => standardIds.has(t.id)))
 
 function tell(msg) {
   notice.value = msg
@@ -100,6 +139,12 @@ const get = (path) => sdk.ext.request(path)
 const post = (path, body) => sdk.ext.request(path, { method: 'POST', body: JSON.stringify(body) })
 const id = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('')
+const pct = n => Math.round(n * 100) + '%'
+function odds(option) {
+  if (option.kind === 'check') return LIFE_STATS[option.stat] + '检定 ' + pct(option.probability)
+  if (option.kind === 'chance') return '碰运气 ' + pct(option.probability)
+  return '稳妥'
+}
 function adopt(s) {
   run.value = s
   life.value = s.life ? structuredClone(s.life) : null
@@ -112,7 +157,9 @@ async function lobby() {
   const data = await get('/lobby')
   guests.value = data.guests
   saves.value = data.saves
+  readable.value = data.readable || []
   collection.value = data.collection
+  meta.value = data.meta
   if (!guests.value.some((p) => p.name === guest.value)) guest.value = guests.value[0]?.name || ''
 }
 async function boot() {
@@ -153,7 +200,7 @@ function enterRun(s) {
     allocation.value = emptyAllocation()
   }
   speed.value = 1
-  fastForward.value = false
+  hold.value = false
   closeFilm()
   collectionOpen.value = false
   switchScreen(s.ended ? 'end' : s.life ? 'watch' : 'draw')
@@ -172,13 +219,17 @@ function chooseTalent(key) {
 }
 function changeWeight(key, delta) {
   if (busy.value || collectionOpen.value || screen.value !== 'weights') return
-  if (delta > pointsLeft.value || allocation.value[key] + delta < 0) return
-  allocation.value = { ...allocation.value, [key]: allocation.value[key] + delta }
+  const next = allocation.value[key] + delta
+  if (delta > pointsLeft.value || next < 0 || next > OPENING_MAX) return
+  allocation.value = { ...allocation.value, [key]: next }
 }
 function randomWeights() {
   const result = emptyAllocation()
   const keys = Object.keys(STATS)
-  for (let n = 0; n < OPENING_POINTS; n++) result[keys[Math.floor(Math.random() * keys.length)]]++
+  for (let n = 0; n < openingTotal.value; n++) {
+    const open = keys.filter(key => result[key] < OPENING_MAX)
+    result[open[Math.floor(Math.random() * open.length)]]++
+  }
   allocation.value = result
 }
 function start() {
@@ -192,49 +243,60 @@ function start() {
     audio.play('stamp')
   })
 }
-function milestone() {
-  const stage = life.value?.pending
-  if (!stage || busy.value) return
-  work('正在翻页', async () => {
-    const s = await post('/milestone', { sessionId: run.value.sessionId, stage })
-    adopt(s)
-    if (s.ended) {
-      audio.play('stamp')
-      switchScreen('end')
-    } else audio.play(choices.value.some(c => c.hidden) ? 'gold_chime' : 'milestone')
-  })
+function pauseFor(ms) {
+  hold.value = true
+  clearTimeout(holdTimer)
+  holdTimer = setTimeout(() => { hold.value = false }, ms)
 }
-function nextYears() {
-  if (screen.value !== 'watch' || busy.value || life.value.pending) return
-  if (fastForward.value) {
-    toCheckpoint(life.value, run.value.talents)
-  } else {
-    for (let i = 0; i < 3 && !life.value.pending && !life.value.result; i++) {
-      stepYear(life.value, run.value.talents)
-    }
+function arrive() {
+  if (life.value.result) return finish()
+  if (life.value.pending) {
+    audio.play(pending.value?.major ? 'gold_chime' : 'milestone')
+    return
   }
-  audio.play(currentEvent.value?.mood === 'crisis' ? 'crisis_hit' : 'year_tick')
-  if (life.value.pending) milestone()
+  const year = currentYear.value
+  const mood = year.at(-1)?.mood
+  audio.play(mood === 'crisis' ? 'crisis_hit' : mood === 'legend' ? 'gold_chime' : 'year_tick')
+  // Legendary turns and new identities deserve a beat longer on screen.
+  if (year.some(entry => entry.mood === 'legend' || entry.notes?.length)) pauseFor(speed.value === 3 ? 900 : 1500)
 }
-// The clock only yields to a decision, an explicit pause, or a dialog the player opened.
-watch([screen, speed, fastForward, () => life.value?.pending, busy, collectionOpen, spotlight], () => {
+function nextYear() {
+  if (screen.value !== 'watch' || busy.value || !life.value || life.value.pending || life.value.result) return
+  stepYear(life.value, run.value.talents)
+  arrive()
+}
+function skipAhead() {
+  if (busy.value || !life.value || life.value.pending || life.value.result) return
+  toCheckpoint(life.value, run.value.talents)
+  arrive()
+}
+// The clock only yields to a decision, an explicit pause, a held beat, or a dialog the player opened.
+watch([screen, speed, () => life.value?.pending, () => life.value?.result, busy, hold, collectionOpen, spotlight], () => {
   clearInterval(playback)
-  if (screen.value === 'watch' && speed.value && !life.value.pending && !busy.value && !collectionOpen.value && !spotlight.value) {
-    playback = setInterval(nextYears, fastForward.value ? 330 : 580)
+  if (screen.value === 'watch' && speed.value && life.value && !life.value.pending && !life.value.result &&
+    !busy.value && !hold.value && !collectionOpen.value && !spotlight.value) {
+    playback = setInterval(nextYear, speed.value === 3 ? 420 : 1150)
   }
 })
-function skipAhead() {
-  fastForward.value = !fastForward.value
-  speed.value = 1
-  if (fastForward.value) nextYears()
-}
-async function choice(c) {
+async function choose(option) {
+  const key = pending.value?.key
+  if (!key) return
   await work('正在落笔', async () => {
-    adopt(await post('/choice', { sessionId: run.value.sessionId, stage: life.value.pending, choiceId: c.id }))
-    audio.play(c.hidden ? 'gold_chime' : 'stamp')
-    speed.value = 1
+    adopt(await post('/choose', { sessionId: run.value.sessionId, key, choiceId: option.id }))
+    const picked = life.value.choices[key]
+    audio.play(!picked?.risky ? 'stamp' : picked.success ? 'gold' : 'crisis_hit')
+    pauseFor(speed.value === 3 ? 1400 : 2200)
   })
-  if (life.value?.pending === 'final' && !run.value.ended) milestone()
+  if (life.value?.result && !run.value.ended) finish()
+}
+function finish() {
+  return work('正在收卷', async () => {
+    const s = await post('/finish', { sessionId: run.value.sessionId })
+    adopt(s)
+    audio.play('stamp')
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    if (living && run.value === s) switchScreen('end')
+  })
 }
 async function resume(sessionId) {
   await work('正在续读', async () => {
@@ -242,7 +304,13 @@ async function resume(sessionId) {
     guest.value = s.characterName
     enterRun(s)
   })
-  if (screen.value === 'watch' && life.value?.pending && !choices.value.length) milestone()
+  if (screen.value === 'watch' && life.value?.result && !run.value.ended) finish()
+}
+async function inherit(talentId) {
+  await work('正在封签', async () => {
+    adopt(await post('/inherit', { sessionId: run.value.sessionId, talentId }))
+    audio.play(talentId ? 'gold' : 'paper')
+  })
 }
 let refreshAgain = false, refreshing = false
 async function refreshExtras() {
@@ -313,7 +381,8 @@ function returnLobby() {
 }
 async function openCollection() {
   await work('正在打开图鉴', async () => {
-    await lobby()
+    const [book] = await Promise.all([get('/codex'), lobby()])
+    codex.value = book
     audio.play('open')
     collectionOpen.value = true
     await nextTick()
@@ -325,6 +394,15 @@ function closeCollection() {
   collectionOpen.value = false
   nextTick(() => galleryButton.value?.focus())
 }
+function selectTab(tab) {
+  if (codexTab.value === tab) return
+  audio.play('paper')
+  codexTab.value = tab
+}
+const codexTabs = [
+  { value: 'achievements', label: '成就' }, { value: 'endings', label: '结局' },
+  { value: 'roads', label: '轨道' }, { value: 'lives', label: '往世' }
+]
 function toggleSound() {
   muted.value = !muted.value
   audio.mute(muted.value)
@@ -385,6 +463,7 @@ onBeforeUnmount(() => {
   clearInterval(playback)
   clearInterval(poll)
   clearTimeout(noticeTimer)
+  clearTimeout(holdTimer)
   subscriptions.forEach(unsubscribe => unsubscribe?.())
   audio.dispose()
   window.removeEventListener('keydown', escape)
@@ -404,7 +483,7 @@ onBeforeUnmount(() => {
         <button class="text-action" :aria-pressed="!muted" @click="toggleSound">
           <ArchiveIcon :name="muted ? 'mute' : 'sound'" />{{ muted ? '声音关' : '声音开' }}</button
         ><button ref="galleryButton" class="text-action" :disabled="!!busy" @click="openCollection">
-          <ArchiveIcon name="book" />终局图鉴
+          <ArchiveIcon name="book" />命运图鉴
         </button>
       </div>
     </header>
@@ -415,7 +494,7 @@ onBeforeUnmount(() => {
           <div class="cover-copy">
             <div class="print-rule"></div>
             <h1>平行人生<br />重开录<span class="seal-mark">御签</span></h1>
-            <p>如果那年走了另一条路，你会过上怎样的一生？</p>
+            <p>这垃圾人生一秒也不想待了？换一种活法，重开。</p>
           </div>
         </section>
         <section class="guest-page">
@@ -424,7 +503,7 @@ onBeforeUnmount(() => {
               <h2>邀邻舍入席</h2>
               <span class="small-seal" aria-hidden="true">同观</span>
             </div>
-            <p class="lead">选一位同席，看平行世界里的另一种活法。</p>
+            <p class="lead">选一位同席，看 TA 在平行世界里怎么活。</p>
           </div>
           <figure v-if="invited" class="guest-study">
             <PortraitMount :src="invited.portrait" :name="invited.name" variant="study" />
@@ -450,17 +529,24 @@ onBeforeUnmount(() => {
           <p v-else class="empty">
             {{ busy || (!connected ? '签室尚未连接。' : '酒馆里还没有可邀请的邻舍，添加角色后即可入席。') }}
           </p>
+          <div v-if="meta?.lives" class="meta-line" role="status">
+            <span>第 <b>{{ meta.lives + 1 }}</b> 世</span>
+            <span>成就 <b>{{ meta.achievements }}</b>/{{ meta.achievementTotal }}</span>
+            <span>见闻 <b>{{ meta.seen }}</b>/{{ meta.eventTotal }}</span>
+            <span v-if="meta.opening">初始属性 <b>+{{ meta.opening }}</b></span>
+            <span v-if="meta.inherit" class="inherit-mark">继承 · {{ meta.inherit.name }}</span>
+          </div>
           <button v-if="connected" class="primary" :disabled="!guest || !!busy" @click="draw">
-            <ArchiveIcon name="ticket" />{{ busy || '进入签室' }}
+            <ArchiveIcon name="ticket" />{{ busy || '立即重开' }}
             <ArchiveIcon class="action-arrow" name="forward" /></button
           ><button v-else class="primary" :disabled="!!busy" @click="boot">{{ busy || '重新连接' }}</button>
           <button
-            v-if="activeSaves.length"
+            v-if="saves.length"
             class="resume"
             :disabled="!!busy"
-            @click="resume(activeSaves[0].sessionId)"
+            @click="resume(saves[0].sessionId)"
           >
-            接着看 · {{ activeSaves[0].title }} ↗
+            接着看 · {{ saves[0].title }} ↗
           </button>
         </section>
       </main>
@@ -469,26 +555,55 @@ onBeforeUnmount(() => {
         <aside class="end-actions">
           <img class="receipt-spool" :src="spoolArt" alt="" />
           <span class="small-seal">完映</span>
-          <h2>终局画卷</h2>
+          <h2>{{ run.life.result.endingName }}</h2>
           <p>{{ run.life.result.rank }} · {{ RANKS[run.life.result.rank] }}</p>
+          <dl class="life-summary">
+            <div v-for="row in summary" :key="row.key" :class="'grade-' + row.level">
+              <dt>{{ row.label }} <b>{{ row.value }}</b></dt>
+              <dd><strong>{{ row.grade }}</strong>{{ row.text }}</dd>
+            </div>
+          </dl>
+          <section v-if="earned.length || newLines.length" class="unlocks" aria-label="本局解锁">
+            <h3>本局解锁</h3>
+            <ul>
+              <li v-for="item in earned" :key="item.id" :class="'tier-' + item.tier">
+                <b>{{ TIERS[item.tier]?.name }}</b><span>{{ item.name }}<small>{{ item.desc }}</small></span>
+              </li>
+              <li v-for="name in newLines" :key="'line-' + name" class="tier-3">
+                <b>隐藏线</b><span>{{ name }}<small>已收入图鉴</small></span>
+              </li>
+            </ul>
+          </section>
+          <section v-if="inheritable.length" class="inherit-pick" aria-labelledby="inherit-title">
+            <h3 id="inherit-title">带一张签去下一世</h3>
+            <div class="inherit-list" role="group" aria-labelledby="inherit-title">
+              <button v-for="t in inheritable" :key="t.id" :class="['inherit-slip', t.rarity]"
+                :aria-pressed="run.inherited === t.id" :disabled="!!busy" @click="inherit(t.id)">
+                {{ t.name }}
+              </button>
+              <button class="inherit-slip none" :aria-pressed="run.inherited === null" :disabled="!!busy" @click="inherit(null)">
+                不带
+              </button>
+            </div>
+          </section>
           <p v-if="waiting && !run.albumUrl" class="processing">人物剧照仍在显影。现在保存，待显影的位置会收录场景画。</p>
           <template v-for="f in filmEntries" :key="f.key">
             <button v-if="f.status === 'fallback'" class="link" :disabled="!!busy" @click="retryFilm(f.key)">
               重新冲洗 · {{ f.label }}
             </button>
           </template>
-          <button v-if="!run.albumUrl" class="primary" :disabled="!!busy" @click="archive">
-            {{ busy || '保存当前长卷到相册' }}
+          <button v-if="!run.albumUrl" class="secondary" :disabled="!!busy" @click="archive">
+            {{ busy || '保存长卷到相册' }}
           </button>
           <p v-else class="archive-saved" role="status"><ArchiveIcon name="check" />长卷已存入相册</p>
-          <button class="secondary" :disabled="!!busy" @click="returnLobby">再过一种人生</button>
+          <button class="primary" :disabled="!!busy" @click="returnLobby">再来一世</button>
         </aside>
       </main>
       <main v-else-if="screen === 'draw' || screen === 'weights'" key="opening" class="worktable" :data-phase="screen">
         <section class="stage-column">
           <Transition name="page">
             <header v-if="screen === 'draw'" class="draw-heading">
-              <h2>{{ !dealt ? '摇签' : '选择天赋' }}</h2>
+              <h2>{{ !dealt ? '摇签' : '十连抽，选三张' }}</h2>
             </header>
           </Transition>
           <ShrineStage :phase="screen" :dealt="dealt" :offered="run.offered" :selected="selected"
@@ -498,6 +613,7 @@ onBeforeUnmount(() => {
             <footer v-if="screen === 'draw'" class="draw-footer">
               <p v-if="dealt && !landed" class="draw-guidance" role="status">落签中…</p>
               <p v-else-if="landed && selected.length < TALENT_PICK_COUNT" class="draw-guidance">
+                <span v-if="inheritedSlip" class="inherit-mark">上一世留下的「{{ inheritedSlip.name }}」在签里</span>
                 <span class="mouse-guidance">悬停读签，点击选择</span>
                 <span class="touch-guidance">轻点读签，再点选择</span>
               </p>
@@ -517,13 +633,15 @@ onBeforeUnmount(() => {
         </section>
         <Transition name="page">
           <section v-if="screen === 'weights'" class="paper-pane weight-pane" aria-labelledby="weights-title">
-            <div class="heading-line"><h2 id="weights-title">分配 {{ OPENING_POINTS }} 点属性</h2></div>
+            <div class="heading-line"><h2 id="weights-title">分配 {{ openingTotal }} 点属性</h2>
+              <span v-if="run.bonus" class="small-seal" :title="'成就加成 +' + run.bonus">+{{ run.bonus }}</span>
+            </div>
             <div class="remaining">
               <span>剩余</span>
               <div class="weight-scale" aria-hidden="true">
-                <i v-for="n in OPENING_POINTS" :key="n" :class="{ filled: n > pointsLeft }"></i>
+                <i v-for="n in openingTotal" :key="n" :class="{ filled: n > pointsLeft }"></i>
               </div>
-              <strong role="status">{{ pointsLeft }} <small>/ {{ OPENING_POINTS }}</small></strong>
+              <strong role="status">{{ pointsLeft }} <small>/ {{ openingTotal }}</small></strong>
             </div>
             <div class="weight-list">
               <div v-for="(label, key) in STATS" :key="key" :class="'attribute-' + key">
@@ -532,7 +650,8 @@ onBeforeUnmount(() => {
                 <div class="stepper">
                   <button :aria-label="'减少' + label" :disabled="!allocation[key] || !!busy" @click="changeWeight(key, -1)">−</button>
                   <output :aria-label="label">{{ allocation[key] }}</output>
-                  <button :aria-label="'增加' + label" :disabled="!pointsLeft || !!busy" @click="changeWeight(key, 1)">＋</button>
+                  <button :aria-label="'增加' + label" :disabled="!pointsLeft || allocation[key] >= OPENING_MAX || !!busy"
+                    @click="changeWeight(key, 1)">＋</button>
                 </div>
               </div>
             </div>
@@ -548,7 +667,7 @@ onBeforeUnmount(() => {
         <section class="stage-column">
           <div class="stage-caption"><span>胶片放映台</span><span>{{ run.characterName }} 同席</span></div>
           <div class="projector-screen">
-            <ShrineStage phase="film" projector-only :speed="life.pending ? 0 : speed"
+            <ShrineStage phase="film" projector-only :speed="life.pending || life.result ? 0 : speed"
               :audio="audio" :frame-key="activeFilmKey" :film-src="films[activeFilmKey]"
               :film-status="run.media[activeFilmKey]?.status" @preview="inspectFilm(activeFilmKey)" />
             <Transition name="page">
@@ -562,7 +681,7 @@ onBeforeUnmount(() => {
               </figure>
             </Transition>
           </div>
-          <nav v-if="filmEntries.length" class="film-strip" aria-label="人生选择剧照">
+          <nav v-if="filmEntries.length" class="film-strip" aria-label="人生重大抉择剧照">
             <button v-for="f in filmEntries" :key="f.key" :class="f.status"
               :aria-pressed="activeFilmKey === f.key" @click="inspectFilm(f.key)">
               <img v-if="films[f.key] && f.status === 'ready'" :src="films[f.key]" alt="" />
@@ -579,33 +698,44 @@ onBeforeUnmount(() => {
         </section>
         <section class="paper-pane">
           <div class="age">
-            <h2><b>{{ life.age }}</b> 岁</h2>
-            <span>{{ life.pending ? STAGES[life.pending] : activeDirection }}</span>
+            <h2><b>{{ Math.max(0, life.age) }}</b> 岁</h2>
+            <span>{{ trackLabel(life) }}</span>
           </div>
-          <p v-if="currentEvent" class="current-event" :key="currentEvent.age">{{ currentEvent.text }}</p>
-          <aside v-if="choices.length && consequence && consequence.age !== life.age" class="choice-recall">
-            <small>{{ consequence.age }} 岁 · {{ lastChoice.direction || lastChoice.label }}</small>
-            <p>{{ consequence.text }}</p>
-          </aside>
-          <div v-if="choices.length" class="crossroad" :key="life.pending">
-            <h3>{{ stageQuestion(life) || '你打算怎么做？' }}</h3>
-            <button v-for="c in choices" :key="c.id" :class="{ 'hidden-choice': c.hidden }"
-              :disabled="!!busy" @click="choice(c)">
-              <span class="branch-action">{{ c.label }}<small v-if="c.risk">{{ c.risk }}</small></span>
-              <span>{{ c.hidden ? '秘签 ↗' : '↗' }}</span>
-            </button>
+          <div :key="life.logs.length + (pending ? ':' + pending.key : '')" class="year-now">
+            <p v-for="(entry, n) in currentYear" :key="n" class="current-event" :class="[entry.kind, entry.mood]">
+              <span v-if="entry.kind === 'outcome' && entry.risky" class="verdict-stamp" :class="{ fail: !entry.success }">
+                {{ entry.success ? '成功' : '翻车' }}<small>{{ pct(entry.probability) }}</small>
+              </span>
+              <span v-else-if="entry.kind === 'talent'" class="verdict-stamp talent">天赋</span>
+              {{ entry.text }}
+              <YearMarks :row="entry" />
+            </p>
           </div>
-          <div class="controls" :class="{ 'at-crossroad': choices.length }">
-            <button v-if="life.pending && !choices.length" class="secondary" :disabled="!!busy" @click="milestone">{{ busy || '重试翻页' }}</button>
-            <button v-if="!life.pending" class="secondary" :aria-pressed="!speed" @click="speed = speed ? 0 : 1">{{ speed ? '暂停细读' : '继续人生' }}</button>
-            <button class="secondary" :aria-pressed="fastForward" @click="skipAhead">只看抉择</button>
+          <Transition name="page">
+            <div v-if="pending" class="crossroad dilemma" :class="{ major: pending.major }" :key="pending.key">
+              <h3>{{ pending.text }}</h3>
+              <button v-for="option in pending.options" :key="option.id" :class="['option', option.kind]"
+                :disabled="!!busy" @click="choose(option)">
+                <span class="branch-action">{{ option.label }}</span>
+                <small class="odds">{{ odds(option) }}</small>
+              </button>
+            </div>
+          </Transition>
+          <div class="controls" :class="{ 'at-crossroad': pending }">
+            <template v-if="!pending && !life.result">
+              <button class="secondary" :aria-pressed="!speed" @click="speed = speed ? 0 : 1">{{ speed ? '暂停' : '继续' }}</button>
+              <button class="secondary" :aria-pressed="speed === 3" @click="speed = speed === 3 ? 1 : 3">倍速</button>
+              <button class="secondary" :disabled="!!busy" @click="skipAhead">跳到下个抉择</button>
+            </template>
+            <button v-else-if="life.result && !run.ended" class="secondary" :disabled="!!busy" @click="finish">{{ busy || '收卷' }}</button>
           </div>
-          <details class="vitals-fold"><summary>人生轨迹与属性</summary>
-            <p class="route-line">{{ activeDirection }}</p><LifeVitals :life="life" />
+          <details class="vitals-fold"><summary>属性与身份</summary>
+            <LifeVitals :life="life" />
           </details>
           <ol class="timeline" aria-label="往年纪事">
-            <li v-for="l in visibleLogs.slice(1)" :key="l.age" :class="[{ high: l.highlight }, l.mood]">
-              <b>{{ l.age }}</b><div><p>{{ l.text }}</p><YearMarks :row="l" /></div>
+            <li v-for="row in history" :key="row.key" :class="[{ high: row.mood === 'legend' || row.notes?.length }, row.mood, row.kind]">
+              <b>{{ row.count > 1 ? row.age + '–' + row.to : Math.max(0, row.age) }}</b>
+              <div><p>{{ row.count > 1 ? '平淡 ' + row.count + ' 年 · ' : '' }}{{ row.kind === 'outcome' ? '→ ' : '' }}{{ row.text }}</p><YearMarks :row="row" /></div>
             </li>
           </ol>
         </section>
@@ -622,56 +752,83 @@ onBeforeUnmount(() => {
             <img :src="films[spotlight] || spotFrame.url" :alt="spotFrame.caption" />
           </button>
           <p class="spot-caption">{{ spotCaption }}</p>
-          <div v-if="spotFrame.tags?.length" class="status-tags"><span v-for="tag in spotFrame.tags.slice(-4)" :key="tag">{{ tag }}</span></div>
+          <p v-if="spotFrame.text" class="spot-outcome">{{ spotFrame.text }}</p>
           <YearMarks :row="spotFrame" />
           <blockquote v-if="spotReaction?.watchPartyReaction">{{ spotReaction?.watchPartyReaction }}<cite>—— {{ run.characterName }}</cite></blockquote>
         </section>
       </div>
     </Transition>
     <Transition name="page"
-      ><div v-if="collectionOpen" class="mask" @click.self="closeCollection">
+      ><div v-if="collectionOpen && codex" class="mask" @click.self="closeCollection">
         <section
           ref="galleryDialog"
-          class="archive-dialog"
+          class="archive-dialog codex"
           role="dialog"
           aria-modal="true"
-          aria-label="终局图鉴"
+          aria-label="命运图鉴"
           tabindex="-1"
           @keydown="focusDialog"
         >
           <div class="heading-line">
             <ArchiveIcon name="book" />
-            <h2>终局图鉴</h2>
+            <h2>命运图鉴</h2>
             <button class="close" aria-label="关闭图鉴" @click="closeCollection">
               <ArchiveIcon name="close" />
             </button>
           </div>
-          <div v-if="best" class="archive-record">
+          <div class="archive-record">
             <img :src="spoolArt" alt="" />
             <p>
-              最高纪录 <strong>{{ best.rank }}</strong
-              ><span>{{ best.score }} 分</span>
+              已活 <strong>{{ codex.lives }}</strong> 世<span>成就点 {{ codex.points }}</span>
             </p>
           </div>
-          <p v-else class="empty">第一卷还在等你落签。</p>
-          <ol class="book-list">
-            <li v-for="entry in collection" :key="entry.sessionId">
-              <b class="file-rank">{{ entry.rank }}</b>
-              <div>
-                <strong>{{ entry.verdict }}</strong
-                ><small>{{ entry.characterName }} · {{ entry.age }} 岁 · {{ entry.score }} 分</small>
-              </div>
-              <button
-                v-if="saves.some((s) => s.sessionId === entry.sessionId)"
-                class="link"
-                :aria-label="'翻阅《' + entry.verdict + '》'"
-                :disabled="!!busy"
-                @click="resume(entry.sessionId)"
-              >
-                翻阅
-              </button>
-            </li>
-          </ol>
+          <div class="codex-tabs" role="tablist" aria-label="图鉴分类">
+            <button v-for="tab in codexTabs" :key="tab.value" role="tab" :aria-selected="codexTab === tab.value"
+              @click="selectTab(tab.value)">{{ tab.label }}</button>
+          </div>
+          <Transition name="page" mode="out-in">
+            <ol v-if="codexTab === 'achievements'" key="achievements" class="book-list codex-list">
+              <li class="codex-count"><span>已解锁 <b>{{ codex.achievements }}</b> / {{ codex.achievementTotal }}</span>
+                <span>见闻 <b>{{ codex.seen }}</b> / {{ codex.eventTotal }}</span></li>
+              <li v-for="item in codex.list" :key="item.id" :class="['tier-' + item.tier, { locked: !item.unlocked }]">
+                <b class="file-rank">{{ TIERS[item.tier]?.name }}</b>
+                <div><strong>{{ item.name }}</strong><small>{{ item.desc }}<template v-if="item.by"> · {{ item.by }}</template></small></div>
+              </li>
+            </ol>
+            <ol v-else-if="codexTab === 'endings'" key="endings" class="book-list codex-list">
+              <li v-for="item in codex.endings" :key="item.id" :class="{ locked: !item.count }">
+                <b class="file-rank">{{ item.count || '—' }}</b>
+                <div><strong>{{ item.count ? item.name : '???' }}</strong><small>{{ item.count ? '达成 ' + item.count + ' 次' : '尚未见过' }}</small></div>
+              </li>
+            </ol>
+            <ol v-else-if="codexTab === 'roads'" key="roads" class="book-list codex-list">
+              <li v-for="road in [...codex.tracks, ...codex.lines]" :key="road.id" :class="{ locked: !road.best }">
+                <b class="file-rank">{{ road.best }}/{{ road.ranks.length }}</b>
+                <div><strong>{{ road.name }}</strong>
+                  <small class="rank-chain"><span v-for="(rank, n) in road.ranks" :key="n" :class="{ reached: n < road.best }">{{ rank }}</span></small>
+                </div>
+              </li>
+            </ol>
+            <ol v-else key="lives" class="book-list codex-list">
+              <li v-if="!collection.length" class="codex-count"><span>第一卷还在等你落签。</span></li>
+              <li v-for="entry in collection" :key="entry.sessionId">
+                <b class="file-rank">{{ entry.rank }}</b>
+                <div>
+                  <strong>{{ entry.verdict }}</strong
+                  ><small>{{ entry.characterName }} · {{ routeName(entry.route) }} · {{ entry.age }} 岁 · {{ entry.score }} 分</small>
+                </div>
+                <button
+                  v-if="readable.includes(entry.sessionId)"
+                  class="link"
+                  :aria-label="'翻阅《' + entry.verdict + '》'"
+                  :disabled="!!busy"
+                  @click="resume(entry.sessionId)"
+                >
+                  翻阅
+                </button>
+              </li>
+            </ol>
+          </Transition>
         </section>
       </div></Transition
     >

@@ -1,0 +1,324 @@
+[
+  {
+    "id": "ach_lives_3",
+    "name": "三生三世",
+    "desc": "累计体验 3 段人生",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "lives": 3
+    }
+  },
+  {
+    "id": "ach_natural",
+    "name": "寿终正寝",
+    "desc": "以寿终正寝结束一生",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "ending": "natural"
+    }
+  },
+  {
+    "id": "ach_accident",
+    "name": "意外杀青",
+    "desc": "人生以意外离场收尾",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "ending": "accident"
+    }
+  },
+  {
+    "id": "ach_burnout",
+    "name": "电量耗尽",
+    "desc": "快乐耗尽，心力交瘁地离场",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "ending": "burnout"
+    }
+  },
+  {
+    "id": "ach_frail",
+    "name": "电池虚标",
+    "desc": "没活到五十岁就把这局提前交卷",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "ending": "frail"
+    }
+  },
+  {
+    "id": "ach_short_life",
+    "name": "出厂即召回",
+    "desc": "享年不满 10 岁",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "ageMax": 9
+    }
+  },
+  {
+    "id": "ach_academia_3",
+    "name": "青椒发芽",
+    "desc": "学术线升到青椒讲师",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "academia": 3
+      }
+    }
+  },
+  {
+    "id": "ach_showbiz_3",
+    "name": "当红炸子鸡",
+    "desc": "演艺线升到当红艺人",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "showbiz": 3
+      }
+    }
+  },
+  {
+    "id": "ach_sport_3",
+    "name": "为国争光",
+    "desc": "体育线进入国家队",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "sport": 3
+      }
+    }
+  },
+  {
+    "id": "ach_startup_3",
+    "name": "我是老板",
+    "desc": "创业线成为公司创始人",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "startup": 3
+      }
+    }
+  },
+  {
+    "id": "ach_office_3",
+    "name": "小组长之光",
+    "desc": "打工线升到小组长",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "office": 3
+      }
+    }
+  },
+  {
+    "id": "ach_civil_3",
+    "name": "业务骨干",
+    "desc": "考编线成为业务骨干",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "civil": 3
+      }
+    }
+  },
+  {
+    "id": "ach_slacker_3",
+    "name": "钓鱼佬认证",
+    "desc": "躺平线升到资深钓鱼佬",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "slacker": 3
+      }
+    }
+  },
+  {
+    "id": "ach_gambler",
+    "name": "赌狗",
+    "desc": "一生检定失败 10 次以上",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "fails": 10
+    }
+  },
+  {
+    "id": "ach_divorce",
+    "name": "离了个大谱",
+    "desc": "临终时处于离婚状态",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "love": "divorced"
+    }
+  },
+  {
+    "id": "ach_single",
+    "name": "单身贵族",
+    "desc": "单身活到 60 岁以上",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "love": "single",
+      "ageMin": 60
+    }
+  },
+  {
+    "id": "ach_kids_3",
+    "name": "人丁兴旺",
+    "desc": "养育 3 个以上孩子",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "kids": 3
+    }
+  },
+  {
+    "id": "ach_debt_death",
+    "name": "负债入土",
+    "desc": "临终时家境为负",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "finalMax": {
+        "mny": -1
+      }
+    }
+  },
+  {
+    "id": "ach_ugly",
+    "name": "镜子罢工",
+    "desc": "镜子看了你最后一眼，决定辞职。",
+    "tier": 0,
+    "hidden": true,
+    "cond": {
+      "finalMax": {
+        "chr": 0
+      }
+    }
+  },
+  {
+    "id": "ach_choices_20",
+    "name": "选择困难症",
+    "desc": "一生做出 20 次以上抉择",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "choices": 20
+    }
+  },
+  {
+    "id": "ach_lucky_flop",
+    "name": "天胡烂尾",
+    "desc": "选了传说天赋却拿到 N 评级",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "talentRarity": "legendary",
+      "rank": "N"
+    }
+  },
+  {
+    "id": "ach_square_dance",
+    "name": "广场舞C位",
+    "desc": "退休后跳上广场舞",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "tags": [
+        "退休",
+        "广场舞"
+      ]
+    }
+  },
+  {
+    "id": "ach_social_star",
+    "name": "社恐网红",
+    "desc": "临终时既是社恐又是网红",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "tags": [
+        "社恐",
+        "网红"
+      ]
+    }
+  },
+  {
+    "id": "ach_centenarian",
+    "name": "百岁人瑞",
+    "desc": "活到 100 岁",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "ageMin": 100
+    }
+  },
+  {
+    "id": "ach_end_century",
+    "name": "寿比南山",
+    "desc": "以百岁人瑞结局谢幕",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "ending": "century"
+    }
+  },
+  {
+    "id": "ach_lives_10",
+    "name": "十世轮回",
+    "desc": "累计体验 10 段人生",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "lives": 10
+    }
+  },
+  {
+    "id": "ach_line_xian",
+    "name": "踏入仙途",
+    "desc": "进入修仙线",
+    "tier": 1,
+    "hidden": false,
+    "cond": {
+      "line": {
+        "xian": 1
+      }
+    }
+  },
+  {
+    "id": "ach_line_system",
+    "name": "叮！",
+    "desc": "脑子里传来一声清脆的提示音。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "line": {
+        "system": 1
+      }
+    }
+  },
+  {
+    "id": "ach_line_magical",
+    "name": "变身！",
+    "desc": "某根棒子突然亮了。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "line": {
+        "magical": 1
+      }
+    }
+  }
+]

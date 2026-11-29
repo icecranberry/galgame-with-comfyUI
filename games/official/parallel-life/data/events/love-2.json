@@ -1,0 +1,730 @@
+[
+  {
+    "id": "v_married_dishes",
+    "age": [
+      23,
+      70
+    ],
+    "weight": 7,
+    "mood": "normal",
+    "text": "婚后你和{partner}靠划拳决定谁洗碗，三年来你一次没赢过，开始怀疑 TA 会读心。",
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_married_salary",
+    "age": [
+      25,
+      60
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "你的工资卡上交给了{partner}，每月领五百零花钱，你成了团购群里最会砍价的人。",
+    "effect": {
+      "mny": 1,
+      "spr": -1
+    },
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_married_snore",
+    "age": [
+      25,
+      80
+    ],
+    "weight": 6,
+    "mood": "twist",
+    "text": "{partner}的呼噜声能把你震醒，你偷偷录下来做成了起床闹钟，效果拔群。",
+    "effect": {
+      "spr": 1
+    },
+    "tags": [
+      "早睡早起"
+    ],
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_kid_first",
+    "age": [
+      23,
+      45
+    ],
+    "weight": 14,
+    "mood": "normal",
+    "major": true,
+    "scene": "living room, sofa, baby clothes, tiny socks, evening, warm lighting, cozy, cat",
+    "text": "某天晚饭后，{partner}放下筷子问你：「要不，我们生个孩子？」",
+    "when": {
+      "love": [
+        "married"
+      ],
+      "kids": [
+        0,
+        0
+      ],
+      "notTags": [
+        "丁克"
+      ]
+    },
+    "choices": [
+      {
+        "label": "生！",
+        "chance": 0.7,
+        "success": {
+          "text": "一年后家里多了个会哭的小东西，你第一次换尿布，就被精准滋了一脸。",
+          "effect": {
+            "spr": 2,
+            "mny": -2
+          },
+          "set": {
+            "kid": true
+          }
+        },
+        "fail": {
+          "text": "你们努力了一年没有动静，倒是一起养成了早睡早起和夜跑的好习惯。",
+          "effect": {
+            "str": 1
+          },
+          "tags": [
+            "早睡早起"
+          ]
+        }
+      },
+      {
+        "label": "先养只猫试试",
+        "result": {
+          "text": "猫进门三天，就把你俩训练成了合格的铲屎官，生娃的事被无限期推迟。",
+          "effect": {
+            "spr": 1
+          },
+          "tags": [
+            "养猫"
+          ]
+        }
+      },
+      {
+        "label": "丁克到底",
+        "result": {
+          "text": "你们决定丁克，把奶粉钱拿去环游世界，朋友圈从此全是机场的照片。",
+          "effect": {
+            "spr": 2,
+            "mny": 1
+          },
+          "tags": [
+            "丁克"
+          ]
+        }
+      }
+    ],
+    "repeat": true
+  },
+  {
+    "id": "v_kid_second",
+    "age": [
+      28,
+      45
+    ],
+    "weight": 9,
+    "mood": "twist",
+    "text": "{child}认真地问你：「能不能给我生个弟弟妹妹？最好是会打游戏的那种。」",
+    "when": {
+      "love": [
+        "married"
+      ],
+      "kids": [
+        1,
+        2
+      ],
+      "notTags": [
+        "丁克"
+      ]
+    },
+    "choices": [
+      {
+        "label": "再生一个",
+        "chance": 0.6,
+        "success": {
+          "text": "家里又多了一个娃，你的黑眼圈从此成了永久皮肤。",
+          "effect": {
+            "mny": -2,
+            "spr": 1,
+            "str": -1
+          },
+          "set": {
+            "kid": true
+          }
+        },
+        "fail": {
+          "text": "计划赶不上变化，最后你们给{child}买了一只仓鼠交差，TA 给仓鼠起名叫「弟弟」。",
+          "effect": {
+            "spr": 1
+          }
+        }
+      },
+      {
+        "label": "买台游戏机",
+        "result": {
+          "text": "你给{child}买了台游戏机，TA 从此再也没提过弟弟妹妹的事。",
+          "effect": {
+            "mny": -1,
+            "spr": 1
+          }
+        }
+      }
+    ],
+    "repeat": true
+  },
+  {
+    "id": "v_kid_surprise",
+    "age": [
+      25,
+      44
+    ],
+    "weight": 3,
+    "mood": "lucky",
+    "chance": 0.25,
+    "text": "体检报告上写着「恭喜」，你和{partner}对着单子愣了半小时，决定先去买张彩票。",
+    "effect": {
+      "spr": 2,
+      "mny": -1
+    },
+    "when": {
+      "love": [
+        "married"
+      ],
+      "kids": [
+        0,
+        3
+      ],
+      "notTags": [
+        "丁克"
+      ]
+    },
+    "set": {
+      "kid": true
+    }
+  },
+  {
+    "id": "v_dink_newyear",
+    "age": [
+      26,
+      50
+    ],
+    "weight": 6,
+    "mood": "twist",
+    "text": "过年亲戚又问你什么时候要孩子，你掏出了猫的满月照，说这就是你们家的下一代。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "tags": [
+        "丁克"
+      ],
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_school_district",
+    "age": [
+      30,
+      50
+    ],
+    "weight": 6,
+    "mood": "crisis",
+    "text": "为了{child}上学，你盯上了一套学区房：面积二十八平，单价比你的脸还贵。",
+    "when": {
+      "kids": [
+        1,
+        9
+      ]
+    },
+    "choices": [
+      {
+        "label": "掏空六个钱包",
+        "check": {
+          "stat": "mny",
+          "dc": 10
+        },
+        "success": {
+          "text": "你咬牙买下了学区房，一家人在二十八平米里练出了叠罗汉睡觉的绝技。",
+          "effect": {
+            "mny": -3,
+            "spr": 1
+          },
+          "tags": [
+            "学区房",
+            "有房"
+          ]
+        },
+        "fail": {
+          "text": "你刚凑齐首付，房价又涨了一截，最后只买到了一个地下车位。",
+          "effect": {
+            "mny": -2,
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "摇号碰运气",
+        "chance": 0.3,
+        "success": {
+          "text": "你摇中了公办名额，激动得在小区门口放了一挂鞭炮，被物业罚了两百。",
+          "effect": {
+            "spr": 2
+          }
+        },
+        "fail": {
+          "text": "没摇中，{child}被分到三站地外的学校，你从此每天六点起床当司机。",
+          "effect": {
+            "spr": -1,
+            "str": 1
+          },
+          "tags": [
+            "早睡早起"
+          ]
+        }
+      },
+      {
+        "label": "快乐教育",
+        "result": {
+          "text": "你决定让{child}快乐成长，TA 现在是全小区玩泥巴最专业的孩子。",
+          "effect": {
+            "spr": 2
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_jiwa",
+    "age": [
+      32,
+      50
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "你给{child}报了奥数、钢琴、编程和马术，TA 的日程表比你的 996 还满。",
+    "effect": {
+      "mny": -1,
+      "spr": -1
+    },
+    "tags": [
+      "卷王"
+    ],
+    "when": {
+      "kids": [
+        1,
+        9
+      ]
+    }
+  },
+  {
+    "id": "v_kid_rebel",
+    "age": [
+      38,
+      58
+    ],
+    "weight": 6,
+    "mood": "crisis",
+    "text": "{child}进入叛逆期，染了一头绿毛，说你们这代人根本不懂什么叫发疯文学。",
+    "effect": {
+      "spr": -1
+    },
+    "when": {
+      "kids": [
+        1,
+        9
+      ]
+    }
+  },
+  {
+    "id": "v_kid_wedding",
+    "age": [
+      50,
+      72
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "{child}结婚了，你在婚礼上哭得比当年自己结婚还凶，司仪不得不给你递了三次纸巾。",
+    "effect": {
+      "spr": 2,
+      "mny": -1
+    },
+    "when": {
+      "kids": [
+        1,
+        9
+      ]
+    }
+  },
+  {
+    "id": "v_grandkid",
+    "age": [
+      55,
+      85
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "{child}把孙辈往你家一扔就去上班了，你一边吐槽一边往家族群里发了九十九张照片。",
+    "effect": {
+      "spr": 2,
+      "str": -1
+    },
+    "when": {
+      "kids": [
+        1,
+        9
+      ],
+      "events": [
+        "v_kid_wedding"
+      ]
+    }
+  },
+  {
+    "id": "v_marriage_crisis",
+    "age": [
+      30,
+      60
+    ],
+    "weight": 4,
+    "mood": "crisis",
+    "major": true,
+    "scene": "kitchen table, two coffee cups, documents, rainy window, evening, dim lighting, silence",
+    "text": "结婚多年，你和{partner}的话越来越少，最近最长的一次对话是关于物业费。",
+    "when": {
+      "love": [
+        "married"
+      ]
+    },
+    "choices": [
+      {
+        "label": "一起去旅行",
+        "check": {
+          "stat": "spr",
+          "dc": 9
+        },
+        "success": {
+          "text": "你们来了场特种兵旅游，七天五城，累到互相搀扶着走，重新找回了感觉。",
+          "effect": {
+            "spr": 2,
+            "str": -1
+          },
+          "tags": [
+            "特种兵"
+          ]
+        },
+        "fail": {
+          "text": "一路上你们为吃什么吵了十八次，回来第二天就去民政局排了号。",
+          "effect": {
+            "spr": -2
+          },
+          "set": {
+            "love": "divorced"
+          },
+          "tags": [
+            "离婚"
+          ]
+        }
+      },
+      {
+        "label": "婚姻咨询",
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "咨询师让你们互夸对方三个优点，你们憋了半小时没憋出来，笑场和好了。",
+          "effect": {
+            "spr": 2
+          }
+        },
+        "fail": {
+          "text": "咨询师听完沉吟良久：「建议各自安好。」然后收了你们八百块。",
+          "effect": {
+            "spr": -1,
+            "mny": -1
+          },
+          "set": {
+            "love": "divorced"
+          },
+          "tags": [
+            "离婚"
+          ]
+        }
+      },
+      {
+        "label": "和平分开",
+        "result": {
+          "text": "你们心平气和地离了婚，分财产时只为那口用了十年的铁锅争了一下。",
+          "effect": {
+            "spr": -1
+          },
+          "set": {
+            "love": "divorced"
+          },
+          "tags": [
+            "离婚"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_divorce_app",
+    "age": [
+      30,
+      70
+    ],
+    "weight": 5,
+    "mood": "twist",
+    "text": "离婚后你重新下载了恋爱软件，系统给你推送的第一位，是你的前任。",
+    "effect": {
+      "spr": -1
+    },
+    "when": {
+      "tags": [
+        "离婚"
+      ],
+      "love": [
+        "divorced"
+      ]
+    }
+  },
+  {
+    "id": "v_silver_wedding",
+    "age": [
+      45,
+      70
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "银婚纪念日，你和{partner}翻出当年的婚纱照，一致认为那家照相馆的修图技术太差。",
+    "effect": {
+      "spr": 2
+    },
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_golden_wedding",
+    "age": [
+      70,
+      95
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "金婚那天{partner}塞给你一封信，你戴上老花镜一看是买菜清单，背面写着「下辈子还找你」。",
+    "effect": {
+      "spr": 3
+    },
+    "when": {
+      "love": [
+        "married"
+      ],
+      "events": [
+        "v_silver_wedding"
+      ]
+    }
+  },
+  {
+    "id": "v_old_bicker",
+    "age": [
+      65,
+      95
+    ],
+    "weight": 6,
+    "mood": "normal",
+    "text": "你和{partner}吵了一辈子架，现在每次开吵前，都得先等对方把助听器戴好。",
+    "effect": {
+      "spr": 1
+    },
+    "when": {
+      "love": [
+        "married"
+      ]
+    }
+  },
+  {
+    "id": "v_partner_gone",
+    "age": [
+      70,
+      110
+    ],
+    "weight": 3,
+    "mood": "crisis",
+    "chance": 0.06,
+    "text": "{partner}先走了一步，走前叮嘱你按时吃药，还把遥控器藏在了你永远找不到的地方。",
+    "effect": {
+      "spr": -3
+    },
+    "when": {
+      "love": [
+        "married"
+      ]
+    },
+    "set": {
+      "love": "widowed"
+    }
+  },
+  {
+    "id": "v_widowed_dance",
+    "age": [
+      70,
+      100
+    ],
+    "weight": 6,
+    "mood": "lucky",
+    "text": "你学起了广场舞，三个月后成了领舞，大爷大妈们为了站你旁边，自发排起了号。",
+    "effect": {
+      "spr": 2,
+      "str": 1
+    },
+    "tags": [
+      "广场舞"
+    ],
+    "when": {
+      "love": [
+        "widowed"
+      ]
+    }
+  },
+  {
+    "id": "v_late_love",
+    "age": [
+      58,
+      95
+    ],
+    "weight": 5,
+    "mood": "lucky",
+    "text": "老年大学书法班里，有位同学总把最好的那块墨借给你用。",
+    "when": {
+      "love": [
+        "single",
+        "divorced",
+        "widowed"
+      ]
+    },
+    "choices": [
+      {
+        "label": "写幅字送 TA",
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "你写了「执子之手」，TA 回了一幅「与子偕老」，全班同学拍着桌子起哄。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "love": "dating"
+          }
+        },
+        "fail": {
+          "text": "你手一抖把「执子之手」写成了「执子之乎」，TA 以为你在考 TA 文言文。",
+          "effect": {
+            "int": 1
+          }
+        }
+      },
+      {
+        "label": "约 TA 跳广场舞",
+        "chance": 0.5,
+        "success": {
+          "text": "你们在广场舞 C 位并肩扭秧歌，成了全小区最靓的一对黄昏恋。",
+          "effect": {
+            "spr": 2,
+            "str": 1
+          },
+          "set": {
+            "love": "dating"
+          },
+          "tags": [
+            "广场舞"
+          ]
+        },
+        "fail": {
+          "text": "TA 嫌你总踩错拍子，转头就和隔壁太极队的走了。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "只做墨友",
+        "result": {
+          "text": "你们保持着纯洁的墨友关系，一年里一起用完了老年大学的三桶墨汁。",
+          "effect": {
+            "int": 1,
+            "spr": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "v_late_marry",
+    "age": [
+      46,
+      95
+    ],
+    "weight": 5,
+    "mood": "normal",
+    "text": "{partner}提议领证，说再不去，民政局门口那几级台阶就要爬不动了。",
+    "when": {
+      "love": [
+        "dating"
+      ]
+    },
+    "choices": [
+      {
+        "label": "再勇敢一次",
+        "check": {
+          "stat": "spr",
+          "dc": 8
+        },
+        "success": {
+          "text": "你们简单领了证，只请了两桌，菜比上一辈子任何一场婚宴都好吃。",
+          "effect": {
+            "spr": 3
+          },
+          "set": {
+            "love": "married"
+          }
+        },
+        "fail": {
+          "text": "你犹豫了太久，TA 说「那就先这么处着吧」，你们成了小区最长寿的一对情侣。",
+          "effect": {
+            "spr": -1
+          }
+        }
+      },
+      {
+        "label": "搭伙过日子",
+        "result": {
+          "text": "你们决定不领证，搭伙过日子，共用的账本精确到每一根葱。",
+          "effect": {
+            "mny": 1,
+            "spr": 1
+          }
+        }
+      }
+    ]
+  }
+]
