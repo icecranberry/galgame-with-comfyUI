@@ -17,20 +17,25 @@ export function createChangeSets(repo, { prepare, apply, snapshot }) {
   const get = id => decode(db.prepare('SELECT * FROM god_changes WHERE id=?').get(id));
   const save = row => db.prepare('UPDATE god_changes SET status=?,items_json=? WHERE id=?').run(row.status, JSON.stringify(row.items), row.id);
   const list = session => db.prepare('SELECT c.* FROM god_changes c JOIN god_runs r ON r.id=c.run_id WHERE r.session_id=? AND r.deleted_at IS NULL ORDER BY c.created_at,c.id').all(session).map(decode);
-  async function create(runId, title, operations, signal) {
-    const items = [];
-    for (const operation of operations) {
-      signal?.throwIfAborted();
-      const before = snapshot(operation);
-      const prepared = await prepare(operation, signal, before);
-      if (digest(snapshot(prepared)) !== digest(before)) throw failure('生成期间原内容已变化，请重新生成草稿');
-      items.push({ ...prepared, before, status: 'pending' });
-    }
+  async function prepareItem(operation, signal) {
     signal?.throwIfAborted();
+    const before = snapshot(operation);
+    const prepared = await prepare(operation, signal, before);
+    signal?.throwIfAborted();
+    if (digest(snapshot(prepared)) !== digest(before)) throw failure('生成期间原内容已变化，请重新生成草稿');
+    return { ...prepared, before, status: 'pending' };
+  }
+  function createPrepared(runId, title, items) {
     const id = randomUUID();
     const version = digest(items);
     db.prepare('INSERT INTO god_changes VALUES (?,?,?,?,?,?,?)').run(id, runId, title, 'pending', version, JSON.stringify(items), repo.timestamp());
     return { status: 'awaiting_confirmation', change_id: id, count: items.length, note: '具体内容已经准备好，尚未修改业务数据。请用户在变更卡中确认；模型不能代为确认。' };
+  }
+  async function create(runId, title, operations, signal) {
+    const items = [];
+    for (const operation of operations) items.push(await prepareItem(operation, signal));
+    signal?.throwIfAborted();
+    return createPrepared(runId, title, items);
   }
   async function decide(id, version, decision) {
     const row = get(id);
@@ -61,5 +66,5 @@ export function createChangeSets(repo, { prepare, apply, snapshot }) {
     row.status = row.items.every(i => i.status === 'done') ? 'done' : 'partial'; save(row);
     return row;
   }
-  return { create, decide, get, list };
+  return { create, prepareItem, createPrepared, decide, get, list };
 }

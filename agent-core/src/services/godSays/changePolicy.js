@@ -2,10 +2,11 @@ import { extractEditableAppearanceBody, replaceAppearanceSection } from '../char
 import { validateReplacement } from './replacementPrompt.js';
 import { parseSceneOutfitDesign } from '../sceneOutfitPrompt.js';
 import { angelOutfits, cleanAngelOutfits } from './angelWardrobe.js';
+import { splitPersonaForUpgrade } from '../../shared/personaSectionUtils.js';
 
 // 新增内容不确认；已有对象的替换/切换/消耗必须确认。可覆盖的生成工具按当前数据判断。
 export const CONFIRMED_TOOLS = new Set([
-  'update_character', 'apply_character_appearance', 'generate_scene_outfits', 'set_outfit_enabled',
+  'update_character', 'regenerate_character_persona', 'apply_character_appearance', 'generate_scene_outfits', 'set_outfit_enabled',
   'rewrite_world_setting', 'update_world_setting', 'activate_world_setting', 'update_relationship',
   'update_group', 'add_group_members', 'set_emoji_set_enabled', 'set_schedule', 'regenerate_schedule',
   'collect_item', 'use_item', 'wake_character', 'set_media_favorite', 'inject_character_state',
@@ -32,7 +33,7 @@ export function createChangePolicy(db, api, generateReplacement, services = {}) 
     return CONFIRMED_TOOLS.has(name);
   }
   function snapshot({name,args:a}) {
-    if (['update_character','apply_character_appearance','create_outfit'].includes(name)) return char(a.character_id);
+    if (['update_character','regenerate_character_persona','apply_character_appearance','create_outfit'].includes(name)) return char(a.character_id);
     if (['update_angel','apply_angel_appearance','generate_angel_outfits'].includes(name)) {
       const angel=row('god_angel',1);
       return { display_name:angel.display_name,persona:angel.persona,scene_outfits_json:angel.scene_outfits_json };
@@ -75,6 +76,21 @@ export function createChangePolicy(db, api, generateReplacement, services = {}) 
     if (name==='update_character') {
       if (a.display_name===undefined && a.base_prompt===undefined) throw new Error('至少提供一个修改字段');
       return {...operation,preview:[...(a.display_name!==undefined?[field('显示名称',before.display_name,a.display_name)]:[]),...(a.base_prompt!==undefined?[field('角色完整资料',before.base_prompt,a.base_prompt)]:[])]};
+    }
+    if (name === 'regenerate_character_persona') {
+      const path = `/api/characters/${before.id}`;
+      const { persona, source_revision } = await request(`${path}/persona-draft`, {
+        expected_base_prompt: before.base_prompt,
+        include_search_context: false,
+      });
+      if (typeof persona !== 'string' || !persona.trim() || typeof source_revision !== 'string' || !source_revision) {
+        throw new Error('人格卡草稿或原卡版本不完整');
+      }
+      return {
+        ...operation, label: before.display_name || before.name,
+        preview: [field('人设正文', splitPersonaForUpgrade(before.base_prompt).persona, persona)],
+        replacement: { method: 'POST', path: `${path}/apply-persona`, body: { persona, source_revision } },
+      };
     }
     if (name==='update_angel') {
       if (a.display_name===undefined && a.persona===undefined) throw new Error('至少提供一个修改字段');

@@ -39,7 +39,7 @@ export const GOD_TOOLS = [
   definition('apply_angel_appearance', '修改天使自己的默认外观，先读取 read_angel；生成完整替换草稿，用户确认后仅修改天使外观段，不操作普通角色。', object({ instruction: string('仅修改天使默认外观的具体要求', 4000) })),
   definition('generate_angel_outfits', '为天使自己设计或修改私服、居家服、睡衣。复用天使服装生成器，展示完整草稿，确认后只保存指定槽位，不自动生图，不修改普通角色或默认外观。', object({ scenes: { type: 'array', items: { type: 'string', enum: ['casual', 'home', 'sleep'] }, minItems: 1, maxItems: 3, uniqueItems: true }, instruction: string('款式、颜色或修改要求', 4000) }, ['scenes'])),
   definition('rewrite_world_setting', '按要求修订指定世界观，读取完整原文并生成完整新版，确认卡展示前后全文，用户确认后才替换。', object({ world_id: id('世界观编号'), instruction: string('对世界观原文的修改要求', 4000) })),
-  definition('batch_characters', '对固定角色集合逐项执行同一工具。省略 character_ids 表示当前全体角色。长期修改先汇总内容供用户确认一次。arguments_json 是共用参数 JSON 对象，不含 character_id；可用 per_character_json 按角色编号覆盖具体内容。只支持含 character_id 的工具，禁止嵌套批量。', object({
+  definition('batch_characters', '对固定角色集合逐项执行同一工具。仅在用户明确要求全体时省略 character_ids，否则传入查询到的目标编号。长期修改先汇总内容供用户确认一次。arguments_json 是共用参数 JSON 对象，不含 character_id；可用 per_character_json 按角色编号覆盖具体内容。只支持含 character_id 的工具，禁止嵌套批量。', object({
     tool_name: string('已注册的角色工具名称', 80), arguments_json: string('完整 JSON 对象，例如 {"instruction":"仅把发色改为红色"}', 50000),
     per_character_json: string('按角色编号提供参数覆盖，例如 {"1":{"instruction":"改成深红色长发"}}', 100000),
     character_ids: { type: 'array', items: id('角色编号'), minItems: 1, maxItems: 1000, uniqueItems: true }, title: string('任务标题', 100),
@@ -174,7 +174,7 @@ export function createGodTools(repo, world, services) {
     return result;
   }
   const policy = createChangePolicy(db, services.api, services.generateReplacement, services);
-  const frozenTools=new Set([...PREPARED_TOOLS,'apply_character_appearance','rewrite_world_setting','generate_scene_outfits','apply_angel_appearance','update_angel','generate_angel_outfits','regenerate_schedule','generate_diary','generate_emoji_prompt','generate_emoji_image','generate_emoji_images']);
+  const frozenTools=new Set([...PREPARED_TOOLS,'regenerate_character_persona','apply_character_appearance','rewrite_world_setting','generate_scene_outfits','apply_angel_appearance','update_angel','generate_angel_outfits','regenerate_schedule','generate_diary','generate_emoji_prompt','generate_emoji_image','generate_emoji_images']);
   const applyOperation = async (item, ctx) => {
     if (frozenTools.has(item.name) && !item.replacement) throw new Error('旧版草稿未包含冻结结果，请重新生成');
     if (item.name==='update_character' && item.args.display_name!==undefined && !item.preview?.some(field=>field.label==='显示名称' && field.after===item.args.display_name)) throw new Error('旧版草稿未展示新名字，请重新生成');

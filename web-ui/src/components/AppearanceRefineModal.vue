@@ -13,6 +13,8 @@
       <div
         v-if="!refineImage"
         class="refine-dropzone"
+        :class="{ 'is-disabled': refineAnalyzing }"
+        :aria-disabled="refineAnalyzing || undefined"
         role="button" tabindex="0"
         @click="openRefineFilePicker"
         @keydown.enter.prevent="openRefineFilePicker"
@@ -24,12 +26,20 @@
         <span class="refine-dropzone-title">点击上传或拖拽图片到这里</span>
         <span class="refine-dropzone-sub">PNG / JPG / WEBP，不超过 6MB，也可以直接 Ctrl+V 粘贴</span>
       </div>
-      <linshe-button v-if="!refineImage && characterId" variant="secondary" block class="refine-recent-btn" :disabled="refineAnalyzing" @click="openRecentPicker">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
-        </svg>
-        从最近图片中挑选并截取
-      </linshe-button>
+      <div v-if="!refineImage && characterId" class="refine-source-actions">
+        <linshe-button variant="secondary" :disabled="refineAnalyzing" @click="openRecentPicker">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
+          </svg>
+          <span>从最近图片中挑选并截取</span>
+        </linshe-button>
+        <linshe-button variant="secondary" :disabled="!defaultImageUrl || refineAnalyzing" :title="!defaultImageUrl ? '尚未设置默认形象' : undefined" @click="analyzeDefaultImage">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4" />
+          </svg>
+          <span>直接上传「默认形象」</span>
+        </linshe-button>
+      </div>
       <div v-else-if="refineImage" class="refine-preview">
         <img :src="refineImage" class="refine-preview-img" alt="参考图预览" />
         <div class="refine-preview-actions">
@@ -50,7 +60,7 @@
 
       <div v-if="refineError" class="refine-error">{{ refineError }}</div>
 
-      <input ref="refineFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="refine-file-input" @change="onRefineFileChange" />
+      <input ref="refineFileInput" type="file" :accept="refineImageTypes.join(',')" class="refine-file-input" @change="onRefineFileChange" />
     </div>
 
     <template #footer>
@@ -60,7 +70,7 @@
         variant="secondary"
         :disabled="!refineImage"
         :loading="refineAnalyzing"
-        @click="startRefineAnalysis"
+        @click="startRefineAnalysis()"
       >
         {{ refineAnalyzing ? '正在修正外观' : refineResult ? '重新生成' : '开始分析' }}
       </linshe-button>
@@ -86,6 +96,7 @@
 <script setup>
 import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue'
 import * as api from '../api/index.js'
+import { normalizeImage } from '../utils/imageUpload.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheModal from './ui/LinsheModal.vue'
@@ -101,6 +112,7 @@ const props = defineProps({
   displayName: { type: String, default: '' },
   /** 当前整卡文本（待重写「## 你的外观」的草稿/编辑中人格卡） */
   basePrompt: { type: String, default: '' },
+  defaultImageUrl: { type: String, default: '' },
   /** 招募时自动带入百科立绘；普通手动修正保持原来的预览确认流程。 */
   initialImage: { type: String, default: '' },
   autoApply: { type: Boolean, default: false },
@@ -129,6 +141,7 @@ const refinePromptAfter = ref('')    // 外观段之后的整卡后文
 const refineLegacyBasePrompt = ref('') // 兼容：服务端重组好的整卡 base_prompt（无前后文时退回整卡回填）
 const refineError = ref('')
 const refineFileInput = ref(null)
+const refineImageTypes = ['image/png', 'image/jpeg', 'image/webp']
 // 最近图片挑选（RecentImageCropper 内部负责取图与拖拽截取）
 const showRefinePicker = ref(false)
 const pickerMounted = ref(false)
@@ -201,7 +214,7 @@ onUnmounted(() => {
 })
 
 function openRefineFilePicker() {
-  refineFileInput.value?.click()
+  if (!refineAnalyzing.value) refineFileInput.value?.click()
 }
 
 function onRefineFileChange(e) {
@@ -212,7 +225,7 @@ function onRefineFileChange(e) {
 
 function handleRefineFile(file) {
   if (!file || refineAnalyzing.value) return
-  if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+  if (!refineImageTypes.includes(file.type.toLowerCase())) {
     toastFn('请选择 PNG / JPG / WEBP 图片', 'error')
     return
   }
@@ -235,6 +248,19 @@ function handleRefineFile(file) {
 function clearRefineImage() {
   refineImage.value = ''
   clearResult()
+}
+
+function analyzeDefaultImage() {
+  const source = props.defaultImageUrl
+  if (!source || refineImage.value) return
+  return startRefineAnalysis(async signal => {
+    const imageUrl = new URL(source, window.location.href)
+    const response = await fetch(imageUrl, { signal })
+    if (!response.ok) throw new Error('读取默认形象失败，请重试')
+    const blob = await response.blob()
+    const file = new File([blob], imageUrl.pathname.split('/').pop(), { type: blob.type })
+    return normalizeImage(file, { acceptedTypes: refineImageTypes })
+  })
 }
 
 // ── 从最近图片挑选并截取 ──
@@ -274,20 +300,26 @@ function onRefinePaste(e) {
   }
 }
 
-async function startRefineAnalysis() {
-  if (!props.modelValue || !props.basePrompt.trim() || !refineImage.value || refineAnalyzing.value) return
+async function startRefineAnalysis(loadImage) {
+  if (!props.modelValue || !props.basePrompt.trim() || (!refineImage.value && !loadImage) || refineAnalyzing.value) return
   const version = ++analysisVersion
   analysisController = new AbortController()
+  const { signal } = analysisController
   refineAnalyzing.value = true
   clearResult()
   let completed = false
   try {
+    if (loadImage) {
+      const image = await loadImage(signal)
+      if (version !== analysisVersion || !props.modelValue) return
+      refineImage.value = image
+    }
     const res = await api.refineAppearanceDraft({
       image: refineImage.value,
       basePrompt: props.basePrompt,
       displayName: props.displayName,
       sceneLabel: props.sceneLabel,
-      signal: analysisController.signal,
+      signal,
     })
     if (version !== analysisVersion || !props.modelValue) return
     absorbResult(res)
@@ -344,15 +376,18 @@ function readFileAsDataURL(file) {
   user-select: none;
   transition: border-color 0.15s, background 0.15s;
 }
-.refine-dropzone:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.04); }
+.refine-dropzone.is-disabled { cursor: default; }
+.refine-dropzone:not(.is-disabled):hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.04); }
 .refine-dropzone svg { color: var(--accent); }
 .refine-dropzone-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .refine-dropzone-sub { font-size: 11px; color: var(--text-secondary); }
 /* 拖拽悬停亮显：dragover/drop 挂在整个弹窗正文上，拖到哪都能松手替换 */
 .refine-body.is-dragging .refine-dropzone,
 .refine-body.is-dragging .refine-preview { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.06); }
-/* 最近图片入口：整行次要按钮，跟上传区并列为两大入口 */
-.refine-recent-btn { margin-top: 0; }
+.refine-source-actions { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+.refine-source-actions > * { min-width: 0; }
+.refine-source-actions svg { flex: none; }
+.refine-source-actions span { white-space: normal; }
 /* 已选参考图：大图居中，图片下方一条横放的操作栏 */
 .refine-preview {
   display: inline-flex; align-self: center;

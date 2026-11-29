@@ -54,7 +54,8 @@ export function createPersonaUpgradeRouter({ buildPersona = buildStructuredPerso
       if (personaRevision(readCharacter(db, id)) !== revision) throw conflict();
       const data = { id, persona: result.persona, source_revision: revision, search_found: !!result.searchContext };
       if (stream) { send('result', data); res.end(); }
-      else res.json({ ...data, source: result.source || (result.searchContext ? 'network' : ip ? 'not-found' : 'original'), search_context: result.searchContext });
+      else res.json({ ...data, source: result.source || (result.searchContext ? 'network' : ip ? 'not-found' : 'original'),
+        ...(body.include_search_context === false ? {} : { search_context: result.searchContext }) });
     } catch (error) {
       if (res.destroyed) return;
       if (res.headersSent) { send('error', { error: error.message }); res.end(); }

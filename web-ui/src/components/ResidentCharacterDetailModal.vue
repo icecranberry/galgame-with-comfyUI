@@ -522,6 +522,7 @@
       :character-id="character?.id ?? null"
       :display-name="character?.display_name || ''"
       :base-prompt="refineBasePrompt"
+      :default-image-url="defaultStandingUrl"
       :scene-label="refineSceneOutfit?.sceneLabel || '外观'"
       :apply-text="`应用到「${refineSceneLabel}」并保存`"
       apply-hint="应用后写回该场景并自动保存"
@@ -1493,6 +1494,21 @@ const currentSceneKey = computed(() => currentStandingScene.value?.scene || null
 const currentSceneImage = computed(() => currentStandingScene.value?.image_url || '')
 const standingHasScenes = computed(() => standingScenes.value.length > 0)
 
+watch(() => props.character?.id, () => {
+  standingScenes.value = []
+  showRefineModal.value = false
+})
+
+const defaultStandingUrl = computed(() => {
+  overwriteBustTick.value
+  const scenes = props.profileAdapter?.standing?.scenes ?? standingScenes.value
+  const work = scenes.find(scene => scene.scene === 'work')
+  const url = work?.is_fallback
+    ? props.character?.standing_url ?? work.image_url
+    : work?.image_url || props.character?.standing_url
+  return bustUrlIfOverwritten(url || '')
+})
+
 // 立绘展示 URL：跟随当前选中场景；覆盖确认后经共享登记表补 ?_t= 防浏览器缓存旧图
 const standingDisplayUrl = computed(() => {
   overwriteBustTick.value // 依赖登记表 tick：覆盖确认后即使弹窗开着也能立即换新图
@@ -1595,6 +1611,7 @@ async function loadSceneStandings(characterId) {
   if (!characterId) { standingScenes.value = []; return }
   try {
     const d = await api.listSceneStandings(characterId)
+    if (props.character?.id !== characterId) return
     standingScenes.value = d.standings || []
     // 默认停在工装（多数情况就是想看角色的常态形象）
     const idx = standingScenes.value.findIndex(s => s.scene === 'work')
@@ -1602,7 +1619,7 @@ async function loadSceneStandings(characterId) {
     syncPromptFromScene()
   } catch (err) {
     console.error('loadSceneStandings failed:', err)
-    standingScenes.value = []
+    if (props.character?.id === characterId) standingScenes.value = []
   }
 }
 
@@ -1640,6 +1657,7 @@ async function generateSceneStanding(prompt = '') {
   try {
     const reuse = String(prompt || '').trim()
     const res = await api.generateSceneStanding(c.id, scene, standingRequirement.value.trim(), reuse)
+    if (props.character?.id !== c.id) return
     if (res?.task_id) {
       await imageEditTasks.refresh()
       toastFn('已转入后台执行，完成后在右下角对比确认', 'info')
@@ -1685,6 +1703,7 @@ async function removeSceneStanding() {
   if (!ok) return
   try {
     const res = await api.deleteSceneStanding(c.id, scene)
+    if (props.character?.id !== c.id) return
     if (Array.isArray(res?.standings)) standingScenes.value = res.standings
     else await loadSceneStandings(c.id)
     syncPromptFromScene()
@@ -1732,6 +1751,7 @@ async function uploadSceneStandingFile(file) {
   standingUploading.value = true
   try {
     const res = await api.uploadSceneStanding(c.id, scene, base64)
+    if (props.character?.id !== c.id) return
     if (Array.isArray(res?.standings)) standingScenes.value = res.standings
     else await loadSceneStandings(c.id)
     toastFn('形象已上传', 'success')

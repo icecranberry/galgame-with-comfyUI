@@ -4,7 +4,7 @@
       size="sm" :variant="isNew ? 'ghost' : 'secondary'" :disabled="disabled || open"
       :title="disabled ? '请先保存当前修改' : '重新生成人设，保留已有外观与记忆'" @click="start"
     >
-重新生成
+重新生成新版人设卡
 </linshe-button>
   </div>
   <linshe-modal

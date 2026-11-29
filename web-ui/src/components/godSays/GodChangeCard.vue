@@ -67,6 +67,7 @@ const busy = ref(false)
 const error = ref('')
 const statusText = { pending: '待确认', awaiting_confirmation: '待确认', applying: '正在应用', running: '处理中', done: '已完成', failed: '失败', partial: '部分完成', rejected: '已取消', cancelled: '已停止', conflict: '内容已变化', uncertain: '需要核对', interrupted: '已中断' }
 function statusLabel(entry) {
+  if (entry.status === 'pending' && !props.work.version) return '等待处理'
   if (entry.status === 'done' && (entry.result?.status === 'accepted' || entry.items?.some(item => item.result?.status === 'accepted'))) return '已提交'
   return statusText[entry.status] || entry.status
 }

@@ -12,9 +12,10 @@ export function isImageFile(file) {
 
 const IMAGE_MIMES = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp', heic: 'heic', heif: 'heif', avif: 'avif' }
 const COMPRESS_THRESHOLD = 1.5 * 1024 * 1024
+const DEFAULT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']
 
 // 朋友圈与照相馆共用：相册 MIME 缺失时按扩展名补齐，大图在传输前压缩。
-export async function normalizeImage(file) {
+export async function normalizeImage(file, { acceptedTypes = DEFAULT_IMAGE_TYPES } = {}) {
   if (!isImageFile(file)) throw new Error('请选择图片文件')
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -26,7 +27,7 @@ export async function normalizeImage(file) {
   const mime = file.type?.startsWith('image/') ? file.type.toLowerCase().replace('image/jpg', 'image/jpeg')
     : IMAGE_MIMES[extension] ? `image/${IMAGE_MIMES[extension]}` : ''
   const source = mime ? String(dataUrl).replace(/^data:[^;]*;base64,/, `data:${mime};base64,`) : dataUrl
-  if (file.size <= COMPRESS_THRESHOLD && /^image\/(png|jpeg|webp|gif|avif)$/.test(mime)) return source
+  if (file.size <= COMPRESS_THRESHOLD && acceptedTypes.includes(mime)) return source
 
   const img = await new Promise((resolve, reject) => {
     const image = new Image()
