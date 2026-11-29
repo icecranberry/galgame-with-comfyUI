@@ -1,4 +1,4 @@
-import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from './worldLanguageStyle.js';
+import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
 /**
  * 主动对话调度器 (Proactive Chat Scheduler)
  *
@@ -30,11 +30,12 @@ import { broadcastProactiveMessage } from './notificationBus.js';
 import { generateImage } from './imageSkill.js';
 import { charArtistOverride } from './characterImageOpts.js';
 import { recordCompletedImageTask } from './imageTaskRecorder.js';
-import { hasPrivateSpeakerLabel, privateReplyText, splitPrivateReply } from './privateChatNarration.js';
+import { privateReplyText, splitPrivateReply } from './privateChatNarration.js';
+import { buildPrivatePresencePrompt } from './privateChatPresence.js';
 import { getLightHint, getLightNoteWithWeather, getTimeLightInline } from './timeLight.js';
 import { saveBase64Image } from './imagePaths.js';
 import { getCurrentActivity } from './scheduleManager.js';
-import { getDialogueIdentityRule, getPrivateChatRules, withPrivateChatSpeaker, getWorldIntegrationRule } from '../builtinRules.js';
+import { getDialogueIdentityRule, getPrivateChatRules, getWorldIntegrationRule } from '../builtinRules.js';
 import { getFreshUnsharedDream, markDreamShared } from './dreamService.js';
 
 const CHECK_INTERVAL = 5 * 60 * 1000; // 5 分钟
@@ -243,13 +244,13 @@ function pickMotive(affinity, streak = 0, isOath = false) {
 
 const STREAK_1_STRATEGIES = [
   '上一条对方还没回。这次自然带出一个新话题——假装没注意到没回这件事，像日常聊天一样继续。',
-  narration => narration ? '上一条对方还没回。这次把动作写进上方旁白（一句就够，比如探头看一眼、戳了戳屏幕），台词那边只留一句轻飘飘的话或颜文字——降低对话压力，像是路过打了个招呼。' : '上一条对方还没回。这次用一个简短的颜文字开头——比如"ε=ε=ε=~"——降低对话压力，像是路过打了个招呼。',
+  '上一条对方还没回。这次用一个简短的颜文字开头——比如"ε=ε=ε=~"——降低对话压力，像是路过打了个招呼。',
   '上一条对方还没回。这次轻描淡写问一句——但立刻转到别的话题，不要停留在这个问题上。',
 ];
 
 const STREAK_2_STRATEGIES = [
   '对方已经连续没回你的消息了。这次用自嘲式——拿自己的尴尬开涮。搞笑为主，不卖惨，不逼问。',
-  narration => narration ? '对方已经连续没回你的消息了。这次用动作代替语言——把动作写进上方旁白（比如探头看一眼、戳了戳屏幕、在门口徘徊一下），台词只留很轻的一两句，不给对方回复压力。' : '对方已经连续没回你的消息了。这次只留一句轻飘飘的招呼或一个颜文字，不给对方回复压力。',
+  '对方已经连续没回你的消息了。这次只留一句轻飘飘的招呼或一个颜文字，不给对方回复压力。',
   '对方已经连续没回你的消息了。你决定把"没人回"变成一个段子。用夸张的表演式语气。要让对方看了笑出来，然后忍不住想回',
 ];
 
@@ -275,10 +276,9 @@ const CONTEXT_BRIDGE_STRATEGIES = {
   ],
 };
 
-function pickStreakHint(streak, narration) {
+function pickStreakHint(streak) {
   const options = streak >= 2 ? STREAK_2_STRATEGIES : STREAK_1_STRATEGIES;
-  const hint = options[Math.floor(Math.random() * options.length)];
-  return typeof hint === 'function' ? hint(narration) : hint;
+  return options[Math.floor(Math.random() * options.length)];
 }
 
 // ── 关系查询 ──
@@ -456,10 +456,9 @@ async function generateGreeting(character, affinity, compositeVad, lastMessageAt
   }
 
   // msgs[2] — 任务：时间 + 上一轮对话 + 衔接指令 + 动机 + 要求
-  const narration = config.features.privateChatNarration;
-  const rules = appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasActiveWorldLanguageStyle() }), { narration });
+  const rules = appendWorldLanguageStyle(getPrivateChatRules(), { remote: true });
   const greetingStyle = `- 像是突然想到就随手发了一条消息。
-${narration ? '- 主动开场时，上下两段旁白各写一句。\n' : ''}- 符合角色性格、当前情绪、好感度状态，以及本次聊天的动机
+- 符合角色性格、当前情绪、好感度状态，以及本次聊天的动机
 - 绝对不要以\"你说\"、\"你说……如果\"、\"你知道吗\"这类句式开场——直接说你自己的话，不需要用提问/假设来起头`;
   const identityRule = getDialogueIdentityRule(userName);
   const msgTask = `【上次聊天时间】
@@ -468,9 +467,10 @@ ${timeDesc}
 【当前时间】
 ${(() => { const d = new Date(); const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()]; return `${wd} ${d.getMonth()+1}月${d.getDate()}日 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; })()}${prevRound}
 
-${streak >= 1 ? `【⚠️ 未回复提示】${pickStreakHint(streak, narration)}\n` : ''}${bridgingHint}
+${streak >= 1 ? `【⚠️ 未回复提示】${pickStreakHint(streak)}\n` : ''}${bridgingHint}
 你这次主动发消息的动机是「${motiveLabel}」：${motiveDesc}。请在承接上文之后，把动机自然地融入开场白中——不要生硬地说"我因为xxx来找你"，让动机成为你说话的潜台词。
-${narration ? '请以角色的口吻，发一条自然的开场消息（台词总量 15~50 字，旁白另算）。' : '请以角色的口吻，生成一条自然的口语化开场白（15~50 字）。'}`;
+请以角色的口吻，生成一条自然的口语化开场白（15~50 字）。
+${buildPrivatePresencePrompt(false)}`;
 
   try {
     const msgs = [];
@@ -480,14 +480,13 @@ ${narration ? '请以角色的口吻，发一条自然的开场消息（台词�
     msgs.push({ role: 'system', content: rules }, { role: 'system', content: greetingStyle });
     const personaIndex = msgs.length;
     const persona = character.base_prompt || character.short_prompt || character.display_name;
-    const personaBlock = withPrivateChatSpeaker(persona, character.display_name, narration);
-    msgs.push({ role: 'system', content: personaBlock });
+    msgs.push({ role: 'system', content: persona });
     msgs.push({ role: 'system', content: [identityRule, msgIdentity.trim()].filter(Boolean).join('\n\n') });
     msgs.push({ role: 'user', content: (world ? '请遵循 <world_setting> 中的世界观设定。\n' : '') + msgTask });
 
     const lorebookTurn = await prepareNarrativePrompt(msgs, {
-      ...buildConversationLorebookContext(getDb(), {conversationId, character, kind:'proactive', userName:config.user.nickname || '用户'}), maxOutputTokens:narration ? 512 : 128,
-      staticTexts:[rules, greetingStyle], personaTexts:[persona], cacheBoundary:{ index:personaIndex, offset:personaBlock.length },
+      ...buildConversationLorebookContext(getDb(), {conversationId, character, kind:'proactive', userName:config.user.nickname || '用户'}), maxOutputTokens:128,
+      staticTexts:[rules, greetingStyle], personaTexts:[persona], cacheBoundary:{ index:personaIndex, offset:persona.length },
     }, { presetPlacement: 'cache' });
     // 思考强度 low（默认），让主动开场保留随手发消息的节奏。
     const result = await chatWithoutLorebook(
@@ -495,12 +494,12 @@ ${narration ? '请以角色的口吻，发一条自然的开场消息（台词�
       { temperature: 0.7, label: '主动聊天' }
     );
 
-    let greeting = (result || '').trim();
+    let greeting = privateReplyText(result || '', false, character.display_name, { remote: true }).trim();
     // 清理可能的引号包裹
     greeting = greeting.replace(/^["'「」『』]|["'「」『』]$/g, '').trim();
     // 如果太长，截取到第一个句号/感叹号/问号处
     const maxLen = 80;
-    if (!narration && greeting.length > maxLen && !hasPrivateSpeakerLabel(greeting, character.display_name)) {
+    if (greeting.length > maxLen) {
       const cutMatch = greeting.match(/^.{1,80}[。！？!?～~]/);
       if (cutMatch) greeting = cutMatch[0];
       else greeting = greeting.slice(0, maxLen) + '…';
@@ -508,7 +507,7 @@ ${narration ? '请以角色的口吻，发一条自然的开场消息（台词�
     if (greeting.length < 5) {
       return {greeting:pickFallbackGreeting(userName)};
     }
-    return {greeting, lorebookTurn, narration};
+    return {greeting, lorebookTurn};
   } catch (err) {
     console.error(`⚡ generateGreeting failed for ${character.display_name}:`, err.message);
     return {greeting:pickFallbackGreeting(userName)};
@@ -524,14 +523,13 @@ ${narration ? '请以角色的口吻，发一条自然的开场消息（台词�
  * @param {string} content - 消息文本
  * @returns {object|null} 已保存的正文、分句及其 ID；关闭旁白后完全没有台词时跳过。
  */
-function writeProactiveMessage(character, content, narration = false) {
+function writeProactiveMessage(character, content) {
   const db = getDb();
   const conversationId = `char_${character.id}`;
 
   // 写入 raw_messages（完整消息）
-  narration = narration && config.features.privateChatNarration;
-  const segments = splitPrivateReply(content, narration, character.display_name);
-  content = privateReplyText(content, narration, character.display_name);
+  const segments = splitPrivateReply(content, false, character.display_name, { remote: true });
+  content = privateReplyText(content, false, character.display_name, { remote: true });
   if (!content.trim() && !segments.length) return null;
   const rawResult = db.prepare(
     `INSERT INTO raw_messages (conversation_id, role, content) VALUES (?, 'assistant', ?)`
@@ -882,12 +880,12 @@ async function tick() {
     }
 
     // 6. 生成开场白
-    const {greeting, lorebookTurn, narration} = await generateGreeting(candidate, affinity, compositeVad, lastMessageAt, recentSummary, motive, relationshipContext, userProfile, streak);
+    const {greeting, lorebookTurn} = await generateGreeting(candidate, affinity, compositeVad, lastMessageAt, recentSummary, motive, relationshipContext, userProfile, streak);
     console.log(`⚡ ${candidate.display_name} greeting (motive: ${motive.name}): "${greeting}"`);
 
     // 7. 写入消息到 DB
     if (!automaticChatEnabled(generation)) return;
-    const saved = writeProactiveMessage(candidate, greeting, narration);
+    const saved = writeProactiveMessage(candidate, greeting);
     if (!saved) { updateNextProactiveAt(candidate.id, score); return; }
     const { rawId, firstMsgId, lastMsgId, msgIds, segments } = saved;
     lorebookTurn?.commit();
@@ -1148,10 +1146,10 @@ export async function forceProactiveNow(targetCharacterId, { automatic = false, 
       sharedDream = freshDream;
     }
   }
-  const {greeting, lorebookTurn, narration} = await generateGreeting(candidate, affinity, compositeVad, lastMessageAt, recentSummary, motive, relationshipContext, userProfile, streak);
+  const {greeting, lorebookTurn} = await generateGreeting(candidate, affinity, compositeVad, lastMessageAt, recentSummary, motive, relationshipContext, userProfile, streak);
 
   if (automatic && !automaticChatEnabled(generation)) return null;
-  const saved = writeProactiveMessage(candidate, greeting, narration);
+  const saved = writeProactiveMessage(candidate, greeting);
   if (!saved) return null;
   const { rawId, firstMsgId, lastMsgId, msgIds, segments } = saved;
   lorebookTurn?.commit();

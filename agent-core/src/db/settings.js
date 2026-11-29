@@ -40,6 +40,7 @@ const DB_ONLY_KEYS = new Set([
   'tts_local_model',
   'tts_api_config',
   'tts_api_key',
+  'private_chat_player_presence',
   'last_moments_seen_at',
   'last_events_seen_at',
   'llm_profiles',

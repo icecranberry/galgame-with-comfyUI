@@ -680,7 +680,7 @@
         <div class="toggle-row">
           <div>
             <div class="tl">私聊三段式</div>
-            <div class="td">开启后，角色会在台词前后描写动作与场景。关闭后只显示台词，历史消息也同步切换。</div>
+            <div class="td">面对面聊天时，在台词前后加入动作与场景。远程聊天使用文字消息。</div>
           </div>
           <linshe-switch :model-value="settingsStore.privateChatNarration === true" :disabled="savingNarration || settingsStore.privateChatNarration === null" aria-label="私聊三段式" @change="saveNarration" />
         </div>

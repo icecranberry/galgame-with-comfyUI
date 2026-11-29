@@ -62,6 +62,7 @@ import { getContextBudgetConfig } from '../services/memory/memoryConfig.js';
 import { findPrivateChat, forgetPrivateChatReplays, getActivePrivateChat, startPrivateChat } from '../services/privateChatStreams.js';
 import { privateChatDate, readPrivateReplyGuesses, recordUnreadPrivateReply, savePrivateReplyGuesses } from '../services/privateChatState.js';
 import { createCharacterTownChatGuard, buildCharacterTownSceneBlock } from '../services/characterChatTownContext.js';
+import { buildPrivatePresencePrompt, changePlayerPresence, isFaceToFace, readPlayerPresence, savePlayerPresence } from '../services/privateChatPresence.js';
 import { buildPrivateMomentContext } from '../services/privateMomentContext.js';
 import { listRecentMailboxLetters } from '../services/privateMailboxContext.js';
 import { getTownState } from '../services/town/townService.js';
@@ -398,6 +399,27 @@ function attachActivePrivateChat(req, res, next) {
   next();
 }
 
+router.get('/chat/player-presence', (_req, res) => {
+  getDb();
+  res.set('Cache-Control', 'no-store').json(readPlayerPresence());
+});
+
+router.put('/characters/:id/chat/presence', (req, res) => {
+  const characterId = Number(req.params.id);
+  if (!getDb().prepare('SELECT 1 FROM characters WHERE id = ?').get(characterId)) {
+    return res.status(404).json({ error: '角色不存在' });
+  }
+  const { mode } = req.body || {};
+  if (!['remote', 'face'].includes(mode)) return res.status(400).json({ error: '请选择远程聊天或面对面' });
+  const before = readPlayerPresence();
+  const next = changePlayerPresence(before, mode, characterId);
+  if (before !== next) {
+    savePlayerPresence(next);
+    broadcast('private_chat_presence', next);
+  }
+  res.json(next);
+});
+
 router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTownChatGuard({ getDb, getTownState }), async (req, res) => {
   const { message, client_msg_id: requestedId, force_image_gen, image_mode, galgame_mode } = req.body;
   const client_msg_id = typeof requestedId === 'string' && requestedId ? requestedId : standingTurnId();
@@ -424,8 +446,20 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
   const parsedUserMessage = parseEmojiText(message, emojiMap);
   const priorUser = client_msg_id ? db.prepare('SELECT id FROM raw_messages WHERE client_msg_id=? AND conversation_id=?').get(client_msg_id, conversationId) : null;
   const completedReply = priorUser ? getSavedPrivateChatReply(db, priorUser.id) : null;
+  const queuedTurn = priorUser && db.prepare("SELECT 1 FROM reply_queue WHERE user_raw_msg_id = ? AND status = 'waiting'").get(priorUser.id);
+  const face = !queuedTurn && Boolean(req.townAdmission || isFaceToFace(readPlayerPresence(), characterId));
+  // 小镇入口沿用自己的日程与排队流程。普通私聊的当面话不走手机消息延迟。
+  const immediateMeeting = !req.townAdmission && face;
+  const acceptUserTurn = db.transaction(() => {
+    const rawId = db.prepare("INSERT INTO raw_messages (conversation_id, role, content, client_msg_id) VALUES (?, 'user', ?, ?)")
+      .run(conversationId, message, client_msg_id).lastInsertRowid;
+    const msgId = db.prepare("INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)")
+      .run(conversationId, rawId, parsedUserMessage.content, parsedUserMessage.images.length ? JSON.stringify(parsedUserMessage.images) : null)
+      .lastInsertRowid;
+    return { rawId, msgId };
+  });
   // ── 日程系统：回复队列拦截 ──
-  if (!completedReply && config.features.schedule !== false) {
+  if (!completedReply && !immediateMeeting && config.features.schedule !== false) {
     const delayInfo = getReplyDelay(characterId);
     if (delayInfo.delay > 0 || delayInfo.delay === -1) {
       // 非即时回复 → 保存用户消息，写入 reply_queue，不启动 SSE 流
@@ -479,12 +513,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         }
       }
       if (!userRawId) {
-        const userRaw = db.prepare(`INSERT INTO raw_messages (conversation_id, role, content, client_msg_id) VALUES (?, 'user', ?, ?)`)
-          .run(conversationId, message, client_msg_id || null);
-        userRawId = userRaw.lastInsertRowid;
-        const userMsg = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)`)
-            .run(conversationId, userRawId, parsedUserMessage.content, parsedUserMessage.images.length > 0 ? JSON.stringify(parsedUserMessage.images) : null);
-        userMsgId = userMsg.lastInsertRowid;
+        ({ rawId: userRawId, msgId: userMsgId } = acceptUserTurn());
       }
 
       db.prepare(`
@@ -525,7 +554,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     // 但 characters.is_sleeping 是 scheduleManager 定时同步的可靠标志
     const sleepingChar = db.prepare('SELECT is_sleeping, sleep_until, temporary_wake_until FROM characters WHERE id = ?').get(characterId);
     // isTempWoken 检查"未过期"而非"值存在"——过期残留值不应使睡眠兜底失效
-    if (sleepingChar && sleepingChar.is_sleeping === 1 && !isTempWoken(characterId)) {
+    if (!immediateMeeting && sleepingChar && sleepingChar.is_sleeping === 1 && !isTempWoken(characterId)) {
       const sleepUntil = sleepingChar.sleep_until
         || new Date(Date.now() + 8 * 3600_000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
 
@@ -553,12 +582,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         }
       }
       if (!userRawId) {
-        const userRaw = db.prepare(`INSERT INTO raw_messages (conversation_id, role, content, client_msg_id) VALUES (?, 'user', ?, ?)`)
-          .run(conversationId, message, client_msg_id || null);
-        userRawId = userRaw.lastInsertRowid;
-        const userMsg = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)`)
-            .run(conversationId, userRawId, parsedUserMessage.content, parsedUserMessage.images.length > 0 ? JSON.stringify(parsedUserMessage.images) : null);
-        userMsgId = userMsg.lastInsertRowid;
+        ({ rawId: userRawId, msgId: userMsgId } = acceptUserTurn());
       }
 
       db.prepare(`
@@ -613,12 +637,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       }
     }
     if (!userRawMsgId) {
-      const userRaw = db.prepare(`INSERT INTO raw_messages (conversation_id, role, content, client_msg_id) VALUES (?, 'user', ?, ?)`)
-        .run(conversationId, message, client_msg_id || null);
-      userRawMsgId = userRaw.lastInsertRowid;
-        const userMsg = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)`)
-          .run(conversationId, userRawMsgId, parsedUserMessage.content, parsedUserMessage.images.length > 0 ? JSON.stringify(parsedUserMessage.images) : null);
-        userMsgId = userMsg.lastInsertRowid;
+        ({ rawId: userRawMsgId, msgId: userMsgId } = acceptUserTurn());
         send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: client_msg_id || null, content: parsedUserMessage.content, images: parsedUserMessage.images.length > 0 ? parsedUserMessage.images : undefined, leadingSticker: parsedUserMessage.leadingSticker, created_at: new Date().toISOString() });
       }
 
@@ -781,7 +800,8 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       userInfoParts.push(`<character_relations>你与其他角色的关系：\n${relLines}\n\n请在对话中自然体现这些关系，不必刻意说明，但当提到或遇到这些角色时，行为举止应符合你们的关系。</character_relations>`);
     }
 
-    const narration = config.features.privateChatNarration;
+    const remote = !face;
+    const narration = face && config.features.privateChatNarration;
     const characterName = character?.display_name || '角色';
     const hasLanguageStyle = hasActiveWorldLanguageStyle();
     const appointmentTurn = getPrivateAppointmentTurn(db, { conversationId, userRawId: userRawMsgId, userInput: realInput });
@@ -798,7 +818,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
 </recall_tool>` : '';
 
     const privateRules = [
-      appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasLanguageStyle }), { narration }),
+      appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: face && hasLanguageStyle, respectPrivatePresence: face }), { narration, remote }),
       appointmentTurn.enabled ? PRIVATE_APPOINTMENT_RULE : '',
     ].filter(Boolean).join('\n\n');
     const identityRule = getDialogueIdentityRule(chatUserName);
@@ -1092,10 +1112,11 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     }
     if (worldSetting) dynamicBlocks.push('请遵循 <world_setting> 中的世界观设定。');
     const budgetConfig = config.features.memory ? getContextBudgetConfig() : { enabled: false, dynamicTokens: 8000 };
-    // 预约状态只进当轮动态尾部，也保留在裁剪后的请求和回想续写里。
+    // 预约和会面状态只进当轮动态尾部，在裁剪和回想续写里保留。
     const buildDynamicBlocks = () => [
       ...(budgetConfig.enabled ? applyBudgetToBlocks(dynamicBlocks, budgetConfig.dynamicTokens) : dynamicBlocks),
       appointmentTurn.context,
+      buildPrivatePresencePrompt(face),
     ];
     // ── 群聊实况：角色所在的群 5 分钟内活跃时，在私聊聊天记录之前（消息层）注入
     //    群名 + 该群最近一次群聊摘要 + 最近两轮群聊记录（已剥掉 {} 生图 prompt）──
@@ -1137,7 +1158,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
 
     // 6. 流式生成（温度 0.72）
     // 普通聊天按原规则分句，三段式以完整的旁白或台词行为一个显示单元。
-    const streamState = { splitter: createPrivateReplySplitter(narration, characterName), fullContent: '', collectedSegments: [], wasStopped: false };
+    const streamState = { splitter: createPrivateReplySplitter(narration, characterName, { remote }), fullContent: '', collectedSegments: [], wasStopped: false };
 
     // SSE 订阅可随时离开。模型请求由本轮生成期限和回想闸门控制。
     const upstreamAbort = new AbortController();
@@ -1279,7 +1300,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       && streamState.collectedSegments.length === 0) {
       console.warn('[chat] 主聊天流返回空正文，重试一次');
       streamState.fullContent = '';
-      streamState.splitter = createPrivateReplySplitter(narration, characterName);
+      streamState.splitter = createPrivateReplySplitter(narration, characterName, { remote });
       streamState.wasStopped = false;
       try {
         await consumeStream(msgs, streamOpts.signal);
@@ -1343,7 +1364,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         streamState.collectedSegments.length = 0;
       }
       streamState.fullContent = '';
-      streamState.splitter = createPrivateReplySplitter(narration, characterName);
+      streamState.splitter = createPrivateReplySplitter(narration, characterName, { remote });
       streamState.wasStopped = false;
 
       try {
@@ -1367,7 +1388,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     if (streamState.wasStopped && streamState.collectedSegments.length === 0) {
       const textOnly = stripTags(streamState.fullContent).trim();
       if (textOnly) {
-        const lateSplitter = createPrivateReplySplitter(narration, characterName);
+        const lateSplitter = createPrivateReplySplitter(narration, characterName, { remote });
         const { segments: lateSegs1 } = lateSplitter.feed(textOnly);
         const { segments: lateSegs2 } = lateSplitter.flushAll();
         [...lateSegs1, ...lateSegs2].forEach(emitSegment);
@@ -1382,7 +1403,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     const tags = extractImageTags(fullContent);
     const hasNeedImageTag = !tags.prompt && hasNeedImage(fullContent);
     const keepNarration = narration && config.features.privateChatNarration;
-    const cleanedReply = privateReplyText(fullContent, keepNarration, characterName);
+    const cleanedReply = privateReplyText(fullContent, keepNarration, characterName, { remote });
     const strippedNarration = fullContent !== cleanedReply;
     fullContent = cleanedReply;
     const parsedSegments = keepNarration ? streamState.collectedSegments : streamState.collectedSegments.filter(p => p.speaker !== 'narrator');

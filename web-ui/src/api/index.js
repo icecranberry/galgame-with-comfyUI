@@ -533,6 +533,14 @@ export async function deleteUserRelationship(id) {
   return request(`/user-relationships/${id}`, { method: 'DELETE' })
 }
 
+export function getPrivateChatPresence() {
+  return request('/chat/player-presence')
+}
+
+export function updatePrivateChatPresence(characterId, changes) {
+  return request(`/characters/${characterId}/chat/presence`, { method: 'PUT', body: changes })
+}
+
 export function chatStream(characterId, message, clientMsgId, { imageMode, townContext, galgameMode, resume } = {}) {
   const controller = new AbortController()
   let hasResponse = Boolean(resume)

@@ -1,4 +1,4 @@
-import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from './worldLanguageStyle.js';
+import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
 import { isMomentBackfillRunning } from './momentBackfill.js';
 /**
  * 回复队列调度器
@@ -20,12 +20,13 @@ import { getCurrentActivity, syncSleepingState } from './scheduleManager.js';
 import { getTimeLight, getTimeTag } from './timeLight.js';
 import { maybeStartScheduledBatch, maybeInitializeSchedule } from './scheduleBatch.js';
 import { privateReplyText, splitPrivateReply } from './privateChatNarration.js';
+import { buildPrivatePresencePrompt } from './privateChatPresence.js';
 import {
   PRIVATE_APPOINTMENT_RULE, PRIVATE_APPOINTMENT_TOOL_NAME, createPrivateAppointmentTool,
   getPrivateAppointmentTurn,
 } from './privateChatAppointments.js';
 import { getPrivateChatToolResume, recordPrivateChatTool, savePrivateChatReply, streamPrivateChatTools } from './privateChatImageTools.js';
-import { getPrivateChatRules, withPrivateChatSpeaker, getWorldIntegrationRule } from '../builtinRules.js';
+import { getPrivateChatRules, getWorldIntegrationRule } from '../builtinRules.js';
 import {
   loadEmotionState, getCompositeEmotion,
   stateToPrompt, affinityToPrompt, loadAffinity,
@@ -155,7 +156,6 @@ async function processReplyQueue() {
     const standingTurn = getStandingDisplay().begin(characterId, `delayed:${entry.id}`);
 
     // 构建 LLM 上下文（模拟 chat.js 的关键消息层）
-    const narration = config.features.privateChatNarration;
     const latestMessage = allPending.at(-1);
     const userRawId = latestMessage.user_raw_msg_id;
     const toolResume = getPrivateChatToolResume(db, userRawId, PRIVATE_APPOINTMENT_TOOL_NAME);
@@ -164,7 +164,7 @@ async function processReplyQueue() {
     });
     const useAppointmentTool = appointmentTurn.enabled || !!toolResume;
     const { msgs, staticTexts, personaTexts, cacheBoundary } = buildDelayedReplyContext(
-      entry, allPending, isSleepWakeup, dream, narration, { appointmentTurn, latestMessage },
+      entry, allPending, isSleepWakeup, dream, { appointmentTurn, latestMessage },
     );
 
     // 调用 LLM 生成回复
@@ -192,9 +192,8 @@ async function processReplyQueue() {
     }
 
     // 分句
-    const keepNarration = narration && config.features.privateChatNarration;
-    const segments = splitPrivateReply(fullReply, keepNarration, entry.display_name);
-    const content = privateReplyText(fullReply, keepNarration, entry.display_name);
+    const segments = splitPrivateReply(fullReply, false, entry.display_name, { remote: true });
+    const content = privateReplyText(fullReply, false, entry.display_name, { remote: true });
     if (!content.trim() && !segments.length) throw new Error('延迟回复没有可显示的台词');
 
     const reply = db.transaction(() => {
@@ -259,7 +258,7 @@ async function processReplyQueue() {
  * 为延迟回复构建 LLM 上下文
  * 复用 chat.js 的关键消息层结构，但不走流式
  */
-function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narration, { appointmentTurn, latestMessage }) {
+function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, { appointmentTurn, latestMessage }) {
   const db = getDb();
   const characterId = entry.character_id;
   const conversationId = entry.conversation_id;
@@ -277,13 +276,12 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
   const charParts = [];
   if (worldSetting) msgs.push({ role: 'system', content: getWorldIntegrationRule('interaction') });
   const rules = [
-    appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasActiveWorldLanguageStyle() }), { narration }),
+    appendWorldLanguageStyle(getPrivateChatRules(), { remote: true }),
     appointmentTurn.enabled ? PRIVATE_APPOINTMENT_RULE : '',
   ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'system', content: rules });
   const persona = entry.base_prompt || '';
-  const personaBlock = withPrivateChatSpeaker(persona, entry.display_name, narration);
-  if (personaBlock) msgs.push({ role: 'system', content: personaBlock });
+  if (persona) msgs.push({ role: 'system', content: persona });
   const cacheBoundary = { index: msgs.length - 1, offset: msgs.at(-1).content.length };
 
   // 加载情绪状态
@@ -398,7 +396,7 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
     delayNote += `\n请像刚看到手机一样，自然地把这几条消息综合回应一下。不要逐条引用格式回复，一次性自然地聊回去，并简单解释一下刚才在${activity}、忙了多久。`;
   }
 
-  msgs.push({ role: 'system', content: delayNote });
+  msgs.push({ role: 'system', content: delayNote + '\n\n' + buildPrivatePresencePrompt(false) });
 
   // 梦境注入：刚睡醒，昨晚做了个梦，可以自然提一句（不强求）
   if (isSleepWakeup && dream?.content) {

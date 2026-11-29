@@ -29,6 +29,7 @@
             </span>
           </div>
           <div class="chat-header-schedule" v-if="currentScheduleText">{{ currentScheduleText }}</div>
+          <PrivatePresenceControl :key="chat.activeCharId" :character-id="Number(chat.activeCharId)" />
         </div>
         <div class="chat-header-right">
           <linshe-button class="chat-standing-desktop" variant="ghost" size="sm" title="在独立窗口展示立绘，随当前聊天同步角色与表情" @click="openStandingDisplayPage">
@@ -656,6 +657,7 @@ import GiftPanel from '../components/GiftPanel.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import ChatModeSwitch from '../components/chat/ChatModeSwitch.vue'
+import PrivatePresenceControl from '../components/chat/PrivatePresenceControl.vue'
 import ChatRetryNotice from '../components/chat/ChatRetryNotice.vue'
 import GalgameDialogue from '../components/chat/GalgameDialogue.vue'
 import { userAvatar, loadUserAvatar } from '../userConfig.js'
