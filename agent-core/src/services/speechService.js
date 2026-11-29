@@ -11,8 +11,7 @@ import { getSpeechSettings, setSpeechSettings as configureSpeechSettings, getApi
 import { apiConnection, apiVoiceParams, apiSpeechCacheKey, fetchApiSpeech } from './speechApiClient.js';
 import { resolveApiReferences, encodeApiReferences } from './speechApiAssets.js';
 import { selectedLocalTtsModel } from './localTtsModels.js';
-import { localVoiceSource } from './builtinVoices.js';
-import { baseVoiceSample, prepareVoiceReference, referenceDesign } from './voiceReferences.js';
+import { baseVoiceSample, prepareVoiceReference, referenceDesign, usesReferenceDesign } from './voiceReferences.js';
 
 import { clearGeneratedSpeech } from './speechCache.js';
 import { SPEECH_EMOTION_VERSION, speechEmotionContext, inferSpeechEmotion } from './speechEmotion.js';
@@ -120,7 +119,7 @@ function enqueue(job) {
     // Warm synthesis and cached audio stay silent, including on completion.
     if (!status.loaded) broadcast('speech_preparing', { phase: 'model_load' });
     const serviceEffects = Object.fromEntries(Object.entries(effects).filter(([key, value]) => ['pitch', 'resonance', 'brightness'].includes(key) || value !== 0));
-    // Built-in controls have already been baked into the reference. They are
+    // Voice controls in reference-design mode are baked into the reference. They are
     // never forwarded to the adapter or applied to generated speech again.
     const { voice_effects: ignoredEffects, ...synthesisParams } = params;
     if (cancelled()) throw new Error('语音已关闭或任务已取消');
@@ -155,8 +154,8 @@ export function requestSpeech({ characterId, voiceId, sampleId, text, params, me
   // Message playback always uses the saved profile.
   const draft = !messageId ? Object.fromEntries(['generation_params', 'voice_effects', 'speed'].filter(key => params?.[key] !== undefined).map(key => [key, params[key]])) : {};
   let actualParams = speechParams(voice ? { ...voice, ...draft } : params);
-  const builtin = localVoiceSource(sample.id) === 'builtin';
-  if (builtin) actualParams = { ...speechParams({ language: actualParams.language, generation_params: actualParams.generation_params }), reference_design: referenceDesign(actualParams) };
+  const designReference = usesReferenceDesign(sample) || (!messageId && params?.reference_design === true);
+  if (designReference) actualParams = { ...speechParams({ language: actualParams.language, generation_params: actualParams.generation_params }), reference_design: referenceDesign(actualParams) };
   const modelVersion = selectedLocalTtsModel().version;
   if (actualParams.language === 'ja') throw new Error('IndexTTS 2.0 支持中英文，请将语音语言调整为中文或英文');
   if (getSpeechSettings().emotion_enhancement) {
@@ -166,7 +165,7 @@ export function requestSpeech({ characterId, voiceId, sampleId, text, params, me
   }
   // A regeneration has its own cache namespace. Existing chat associations and
   // their completed files remain playable even when this new attempt fails.
-  const key = speechCacheKey(cleaned, builtin ? baseVoiceSample(sample).content_hash : sample.content_hash, actualParams, modelVersion) + (force ? `:fresh:${randomUUID()}` : '');
+  const key = speechCacheKey(cleaned, designReference ? baseVoiceSample(sample).content_hash : sample.content_hash, actualParams, modelVersion) + (force ? `:fresh:${randomUUID()}` : '');
   let job = db.prepare("SELECT * FROM speech_jobs WHERE cache_key=? AND status IN ('queued','generating','completed')").get(key);
   if (job?.status === 'completed' && !fs.existsSync(audioPath(job.output_path))) { updateJob(job.id, 'failed', '缓存文件已丢失'); job = null; }
   let created = false;

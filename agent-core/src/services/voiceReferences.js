@@ -6,6 +6,7 @@ import { audioPath } from './voiceAssets.js';
 import { localVoiceSource } from './builtinVoices.js';
 import { speechParams, REFERENCE_DESIGN_VERSION } from './speechText.js';
 const pending = new Map();
+export const usesReferenceDesign = sample => localVoiceSource(sample.id) === 'builtin' || !!sample.base_sample_id;
 export function baseVoiceSample(sample) {
   if (!sample.base_sample_id) return sample;
   const base = getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(sample.base_sample_id);
@@ -17,11 +18,12 @@ export function referenceDesign(input) {
   return { speed, voice_effects };
 }
 export async function prepareVoiceReference(sample, input) {
-  if (localVoiceSource(sample.id) !== 'builtin') return sample;
   const base = baseVoiceSample(sample), design = referenceDesign(input);
   if (design.speed === 1 && Object.values(design.voice_effects).every(value => value === 0)) return base;
-  const key = createHash('sha256').update(JSON.stringify({ base: base.content_hash, design, version: REFERENCE_DESIGN_VERSION })).digest('hex');
-  const id = `builtin-designed-${key}`;
+  const source = localVoiceSource(base.id);
+  const identity = source === 'builtin' ? {} : { baseId: base.id };
+  const key = createHash('sha256').update(JSON.stringify({ base: base.content_hash, ...identity, design, version: REFERENCE_DESIGN_VERSION })).digest('hex');
+  const id = `${source}-designed-${key}`;
   if (pending.has(id)) return pending.get(id);
   const work = (async () => {
     const existing = getDb().prepare('SELECT * FROM voice_samples WHERE id=?').get(id);

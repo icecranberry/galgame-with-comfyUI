@@ -29,14 +29,26 @@
       </div>
       </section>
       <section v-else key="voices" class="voice-library-section">
-        <div class="voice-library-heading"><div><h4>已存本地音色</h4><p>每个角色独立保存自己的音色。</p></div><span class="voice-library-count">{{ voices.length }} 个音色</span></div>
+        <template v-if="sharedBaseVoices.length">
+          <div class="voice-library-heading"><h4>共享基础声音</h4></div>
+          <div class="voice-library-grid">
+            <div v-for="base in sharedBaseVoices" :key="base.id" class="voice-saved-row">
+              <div class="voice-library-heading"><strong>{{ base.name }}</strong><linshe-button variant="ghost" size="sm" :disabled="!!sharing || loading" :loading="sharing === base.id" @click="updateSharedVoice(base, false)">取消共享</linshe-button></div>
+              <VoiceAudioPlayer :src="base.reference_url" preload="metadata" :label="`${base.name}基础声音试听`" @play="speechPlayer.adopt($event.target)" />
+            </div>
+          </div>
+        </template>
+        <div class="voice-library-heading"><div><h4>已存本地音色</h4><p>将上传或录制的音色加入基础声音，其他角色也能选用。</p></div><span class="voice-library-count">{{ voices.length }} 个音色</span></div>
         <linshe-input v-model="voiceQuery" placeholder="搜索音色名称" aria-label="搜索已存音色" />
         <p v-if="loading" role="status">正在读取已存音色…</p>
         <div v-else class="voice-library-grid">
           <div v-for="voice in savedRows" :key="voice.id" class="voice-saved-row">
             <div class="voice-library-heading"><strong>{{ voice.name }}</strong><linshe-button variant="danger" size="sm" :disabled="!!deleting" :loading="deleting === voice.id" @click="deleteVoice(voice)">删除音色</linshe-button></div>
-            <p>{{ ownerName(voice) }}{{ isActive(voice) ? ' · 当前使用' : '' }}</p>
+            <p>{{ ownerName(voice) }}{{ isActive(voice) ? ' · 当前使用' : '' }}{{ sharedSampleIds.has(voice.base_sample_id) ? ' · 已加入基础声音' : '' }}</p>
             <VoiceAudioPlayer :src="voice.reference_url" preload="metadata" :label="`${voice.name}参考试听`" @play="speechPlayer.adopt($event.target)" />
+            <div v-if="voice.source === 'upload' && !sharedSampleIds.has(voice.base_sample_id)">
+              <linshe-button size="sm" :disabled="!!sharing || !!deleting || loading" :loading="sharing === voice.id" @click="updateSharedVoice(voice, true)">加入基础声音</linshe-button>
+            </div>
           </div>
           <p v-if="!savedRows.length" class="empty">{{ voices.length ? '没有找到匹配的音色' : '还没有保存过音色' }}</p>
         </div>
@@ -66,6 +78,8 @@ const query = ref(''), filter = ref('all'), bindings = ref({}), loading = ref(fa
 const selectedCharacter = ref(null), detailOpen = ref(false)
 const confirm = inject('confirm')
 const tab = ref('characters'), voiceQuery = ref(''), voices = ref([]), deleting = ref(''), notice = ref('')
+const sharedBaseVoices = ref([]), sharing = ref('')
+const sharedSampleIds = computed(() => new Set(sharedBaseVoices.value.map(item => item.id)))
 const mode = ref('local')
 function onSettingsChanged(settings) { mode.value = settings.mode || 'local'; if (mode.value === 'api') tab.value = 'characters'; refresh() }
 const tabs = [{ label: '角色声音', value: 'characters' }, { label: '已存音色', value: 'voices' }]
@@ -87,12 +101,33 @@ async function refresh() {
   const current = ++sequence
   loading.value = true; error.value = ''
   try {
-    const [rows, saved] = await Promise.all([ttsApi('/bindings'), mode.value === 'local' ? ttsApi('/voices') : Promise.resolve([])])
-    if (current === sequence) { bindings.value = Object.fromEntries(rows.map(row => [row.character_id, row])); voices.value = saved }
+    const local = mode.value === 'local'
+    const [rows, saved, shared] = await Promise.all([
+      ttsApi('/bindings'), local ? ttsApi('/voices') : [], local ? ttsApi('/shared-base-voices') : [],
+    ])
+    if (current === sequence) {
+      bindings.value = Object.fromEntries(rows.map(row => [row.character_id, row]))
+      voices.value = saved
+      sharedBaseVoices.value = shared
+    }
   } catch (e) { if (current === sequence) error.value = e.message }
   finally { if (current === sequence) loading.value = false }
 }
 function manage(character) { selectedCharacter.value = character; detailOpen.value = true }
+async function updateSharedVoice(voice, add) {
+  if (sharing.value || deleting.value || loading.value) return
+  sharing.value = voice.id; error.value = ''; notice.value = ''
+  try {
+    if (add) await ttsApi('/shared-base-voices', { voice_id: voice.id })
+    else await ttsApi(`/shared-base-voices/${voice.id}`, {}, 'DELETE')
+    if (!props.modelValue || mode.value !== 'local') return
+    await refresh()
+    if (props.modelValue && mode.value === 'local' && tab.value === 'voices') {
+      notice.value = add ? `已将「${voice.name}」加入基础声音` : `已取消共享「${voice.name}」`
+    }
+  } catch (e) { if (props.modelValue) error.value = e.message }
+  finally { sharing.value = '' }
+}
 async function deleteVoice(voice) {
   if (deleting.value || loading.value) return
   const current = sequence

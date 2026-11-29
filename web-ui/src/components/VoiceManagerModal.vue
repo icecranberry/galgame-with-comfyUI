@@ -16,9 +16,9 @@
         <div v-else-if="!selected" key="new" class="voice-fields">
           <linshe-tabs v-model="materialMode" :options="materialModes" :disabled="busy" size="sm" aria-label="新声音来源" />
           <Transition name="voice-content" mode="out-in">
-          <div v-if="materialMode === 'builtin'" key="builtin" class="voice-reference">
-            <label class="voice-field">基础声音<linshe-select v-model="builtinId" :options="builtinOptions" :disabled="busy || !builtinVoices.length" aria-label="基础声音" /></label>
-            <p class="voice-hint">{{ activeBuiltin?.description || '正在读取内置声音…' }}</p>
+          <div v-if="materialMode === 'base'" key="base" class="voice-reference">
+            <label class="voice-field">基础声音<linshe-select v-model="baseVoiceId" :options="baseVoiceOptions" :disabled="busy || !baseVoices.length" aria-label="基础声音" /></label>
+            <p v-if="activeBaseVoice?.description" class="voice-hint">{{ activeBaseVoice.description }}</p>
           </div>
           <div v-else key="upload" class="voice-reference">
           <div class="voice-source-actions">
@@ -54,15 +54,20 @@ v-for="edge in ['start', 'end']" :key="edge" :x="(edge === 'start' ? start : end
         <div v-else key="existing" class="voice-fields">
           <label class="voice-field">已存音色<linshe-select :model-value="selected" :disabled="busy" :options="voiceOptions" @update:model-value="selectVoice" /></label>
           <div class="voice-section-heading"><h4>{{ selectedVoice?.name }}</h4><span>{{ selected === binding?.voice_id ? '当前角色正在使用' : '选择后立即使用' }}</span></div>
-          <VoiceAudioPlayer v-if="!designEnabled" :src="selectedVoice?.reference_url" label="已有音色参考试听" @play="speechPlayer.adopt($event.target)" />
-          <div class="voice-inline-action"><linshe-button variant="danger" size="sm" :disabled="busy" :loading="busy && operation === 'delete'" @click="deleteSelectedVoice">删除音色</linshe-button></div>
+          <div class="voice-inline-action">
+            <template v-if="selectedVoice?.source === 'upload'">
+              <span v-if="isSelectedVoiceShared" class="voice-hint">已加入基础声音</span>
+              <linshe-button v-else size="sm" :disabled="busy" :loading="busy && operation === 'share'" @click="shareSelectedVoice">加入基础声音</linshe-button>
+            </template>
+            <linshe-button variant="danger" size="sm" :disabled="busy" :loading="busy && operation === 'delete'" @click="deleteSelectedVoice">删除音色</linshe-button>
+          </div>
         </div>
       </Transition>
       <Transition name="voice-design">
       <section v-if="designEnabled" class="voice-design" aria-label="调节声音">
         <div class="voice-section-heading"><h4>调节声音</h4><div class="voice-inline-action"><linshe-button size="sm" :disabled="busy || voicesLoading" @click="randomizeVoice">随机一组</linshe-button><linshe-button variant="ghost" size="sm" :disabled="busy || voicesLoading || isDefaultVoiceControls" @click="resetVoiceControls">恢复原声</linshe-button></div></div>
         <p class="voice-hint">播放下方样音，边听边调出喜欢的声音。随机只改变当前调节，保存后角色会固定使用。</p>
-        <VoiceSamplePreview v-if="modelValue && !recorderOpen" :src="liveSource.src" :start="liveSource.start" :end="liveSource.end" :parameters="previewControls" />
+        <VoiceSamplePreview v-if="modelValue && !recorderOpen" :src="liveSource.src" :saved-src="liveSource.saved" :start="liveSource.start" :end="liveSource.end" :parameters="previewControls" />
         <div class="voice-parameter-grid">
           <label v-for="field in voiceControlFields" :key="field.key" class="voice-field">
             <span class="voice-parameter-label"><span>{{ field.label }}</span><output :for="`voice-control-${field.key}`" class="voice-parameter-value">{{ formatVoiceControl(field.key) }}</output></span>
@@ -157,10 +162,10 @@ const sourceName = ref(''), voicesLoading = ref(true)
 const start = ref(0), end = ref(10), dragging = ref(''), sourceAudio = ref(null)
 const name = ref('日常')
 const voiceDefaults = { speed: 1, language: 'zh' }
-const materialMode = ref('upload'), builtinId = ref(''), builtinVoices = ref([])
-const materialModes = [{ label: '录制 / 上传', value: 'upload' }, { label: '内置声音', value: 'builtin' }]
-const builtinOptions = computed(() => builtinVoices.value.map(voice => ({ label: voice.name, value: voice.id })))
-const activeBuiltin = computed(() => materialMode.value === 'builtin' && builtinVoices.value.find(voice => voice.id === builtinId.value))
+const materialMode = ref('upload'), baseVoiceId = ref(''), baseVoices = ref([])
+const materialModes = [{ label: '录制 / 上传', value: 'upload' }, { label: '基础声音', value: 'base' }]
+const baseVoiceOptions = computed(() => baseVoices.value.map(voice => ({ label: voice.source === 'shared' ? `${voice.name}（共享）` : voice.name, value: voice.id })))
+const activeBaseVoice = computed(() => materialMode.value === 'base' ? baseVoices.value.find(voice => voice.id === baseVoiceId.value) : null)
 const voiceControlDefaults = { pitch: 0, resonance: 0, speed: 1, thickness: 0, clarity: 0, air: 0 }
 const voiceControls = ref({ ...voiceControlDefaults })
 const voiceControlFields = [
@@ -176,6 +181,7 @@ const savedVoiceControls = computed(() => Object.fromEntries(Object.entries(voic
 ])))
 const previewControls = computed(() => ({ ...voiceControls.value, brightness: selectedVoice.value?.voice_effects?.brightness ?? 0 }))
 const sameVoiceControls = (a, b) => Object.keys(voiceControlDefaults).every(key => a[key] === b[key])
+const voiceControlsDirty = computed(() => !sameVoiceControls(voiceControls.value, savedVoiceControls.value))
 const isDefaultVoiceControls = computed(() => sameVoiceControls(voiceControls.value, voiceControlDefaults))
 function resetVoiceControls() { voiceControls.value = { ...voiceControlDefaults } }
 function randomizeVoice() {
@@ -189,8 +195,12 @@ function formatVoiceControl(key) {
   return `${value > 0 ? '+' : ''}${value}${key === 'pitch' ? ' 半音' : key === 'resonance' ? '%' : ' dB'}`
 }
 function voiceDraft() {
-  const { speed, ...effects } = effectiveVoiceControls.value
-  return { speed, voice_effects: { brightness: selectedVoice.value?.voice_effects?.brightness ?? 0, ...effects }, generation_params: { ...generationParams.value } }
+  const { speed, ...effects } = voiceControls.value
+  return {
+    speed, voice_effects: { brightness: selectedVoice.value?.voice_effects?.brightness ?? 0, ...effects },
+    generation_params: { ...generationParams.value },
+    reference_design: !selectedVoice.value || selectedVoice.value.reference_design || voiceControlsDirty.value,
+  }
 }
 const generationDefaults = { temperature: 0.8, top_k: 30, top_p: 0.9, num_beams: 3 }
 const generationParams = ref({ ...generationDefaults }), advancedOpen = ref(false)
@@ -204,10 +214,10 @@ function validParameter(field) {
   const value = generationParams.value[field.key]
   return typeof value === 'number' && Number.isFinite(value) && value >= field.min && value <= field.max && (field.step !== 1 || Number.isInteger(value))
 }
-const parametersValid = computed(() => parameterFields.every(validParameter) && voiceControlFields.every(field => Number.isFinite(effectiveVoiceControls.value[field.key]) && effectiveVoiceControls.value[field.key] >= field.min && effectiveVoiceControls.value[field.key] <= field.max))
+const parametersValid = computed(() => parameterFields.every(validParameter) && voiceControlFields.every(field => Number.isFinite(voiceControls.value[field.key]) && voiceControls.value[field.key] >= field.min && voiceControls.value[field.key] <= field.max))
 const sameParameters = (a, b) => Object.keys(generationDefaults).every(key => a[key] === b[key])
 const isDefaultParameters = computed(() => sameParameters(generationParams.value, generationDefaults))
-const parametersDirty = computed(() => !sameParameters(generationParams.value, { ...generationDefaults, ...selectedVoice.value?.generation_params }) || (designEnabled.value && !sameVoiceControls(voiceControls.value, savedVoiceControls.value)))
+const parametersDirty = computed(() => !sameParameters(generationParams.value, { ...generationDefaults, ...selectedVoice.value?.generation_params }) || voiceControlsDirty.value)
 function resetParameters() { generationParams.value = { ...generationDefaults } }
 const busy = ref(false), operation = ref(''), error = ref(''), notice = ref(''), previewId = ref(null)
 const recorderOpen = ref(false), recorderPanel = ref(null), uploadPicker = ref(null)
@@ -228,23 +238,30 @@ const sourceMode = computed({
 })
 const voiceOptions = computed(() => voices.value.map(v => ({ label: v.name, value: v.id })))
 const selectedVoice = computed(() => voices.value.find(v => v.id === selected.value))
-const designEnabled = computed(() => selected.value ? selectedVoice.value?.source === 'builtin' : materialMode.value === 'builtin')
-const effectiveVoiceControls = computed(() => designEnabled.value ? voiceControls.value : selected.value ? savedVoiceControls.value : voiceControlDefaults)
-const auditionSource = computed(() => voicesLoading.value ? '正在读取声音素材…' : selected.value ? `已存音色 · ${selectedVoice.value?.name || ''}` : activeBuiltin.value ? activeBuiltin.value.name : original.value ? `新素材 · ${sourceName.value}` : '等待录制或上传新素材')
+const isSelectedVoiceShared = computed(() => baseVoices.value.some(voice => voice.source === 'shared' && voice.id === selectedVoice.value?.base_sample_id))
+const auditionSource = computed(() => voicesLoading.value ? '正在读取声音素材…' : selected.value ? `已存音色 · ${selectedVoice.value?.name || ''}` : activeBaseVoice.value ? activeBaseVoice.value.name : original.value ? `新素材 · ${sourceName.value}` : '等待录制或上传新素材')
 const previewJob = computed(() => speechJobs[previewId.value])
 watch(previewId, () => { playbackHint.value = '' })
 const validRange = computed(() => original.value && Number.isFinite(start.value) && Number.isFinite(end.value) && start.value >= 0 && end.value <= original.value.duration && end.value - start.value >= 1 && end.value - start.value <= 15)
-const liveSource = computed(() => !designEnabled.value ? { src: '' } : selected.value ? { src: selectedVoice.value?.base_reference_url || selectedVoice.value?.reference_url || '' } : { src: activeBuiltin.value?.reference_url || '' })
-const canPreview = computed(() => parametersValid.value && speechEnabled.value && !!text.value.trim() && (!!selectedVoice.value || (!selected.value && (!!activeBuiltin.value || (materialMode.value === 'upload' && !!validRange.value)))))
-const canSave = computed(() => parametersValid.value && !selected.value && !!name.value.trim() && (!!activeBuiltin.value || (materialMode.value === 'upload' && !!validRange.value)))
-const previewHint = computed(() => !speechEnabled.value ? '请先在音色管理的全局设置中开启语音朗读' : !selected.value && !activeBuiltin.value && !original.value ? '请选择内置声音，或上传 / 录制声音' : !selected.value && !activeBuiltin.value && !validRange.value ? '请先选取 1～15 秒参考片段' : !text.value.trim() ? '请输入试听台词' : '首次生成需要加载模型，请稍候；试听不会更换当前声音')
+const hasDraftSample = computed(() => !!activeBaseVoice.value || (materialMode.value === 'upload' && !!validRange.value))
+const designEnabled = computed(() => selected.value ? !!selectedVoice.value : hasDraftSample.value)
+const liveSource = computed(() => {
+  if (selectedVoice.value) return { src: selectedVoice.value.base_reference_url, saved: selectedVoice.value.reference_url }
+  if (activeBaseVoice.value) return { src: activeBaseVoice.value.reference_url }
+  if (sample.value?.reference_url) return { src: sample.value.reference_url }
+  return validRange.value ? { src: original.value.preview_url, start: start.value, end: end.value } : { src: '' }
+})
+const canPreview = computed(() => parametersValid.value && speechEnabled.value && !!text.value.trim() && (selected.value ? !!selectedVoice.value : hasDraftSample.value))
+const canSave = computed(() => parametersValid.value && !selected.value && !!name.value.trim() && hasDraftSample.value)
+const previewHint = computed(() => !speechEnabled.value ? '请先在音色管理的全局设置中开启语音朗读' : !selected.value && !activeBaseVoice.value && !original.value ? '请选择基础声音，或上传 / 录制声音' : !selected.value && !hasDraftSample.value ? '请先选取 1～15 秒参考片段' : !text.value.trim() ? '请输入试听台词' : '首次生成需要加载模型，请稍候；试听不会更换当前声音')
 
 watch([start, end], () => { sample.value = null; previewId.value = null; stopSpeech() })
 watch([selected, text], () => { previewId.value = null; stopSpeech() })
 watch(selected, () => { notice.value = ''; generationParams.value = { ...generationDefaults, ...selectedVoice.value?.generation_params }; voiceControls.value = { ...savedVoiceControls.value } }, { flush: 'sync' })
 watch(generationParams, () => { previewId.value = null; stopSpeech() }, { deep: true, flush: 'sync' })
 watch(voiceControls, () => { previewAudio.value?.media?.pause(); previewId.value = null }, { deep: true, flush: 'sync' })
-watch([materialMode, builtinId], () => { sample.value = null; previewId.value = null; stopSpeech() }, { flush: 'sync' })
+watch([materialMode, baseVoiceId], () => { sample.value = null; previewId.value = null; stopSpeech() }, { flush: 'sync' })
+watch(materialMode, resetVoiceControls, { flush: 'sync' })
 async function loadVoice([open, characterId]) {
   const current = ++session
   previewTask?.cancel().catch(() => {}); previewTask = null; stopSpeech(); busy.value = false; operation.value = ''
@@ -253,7 +270,7 @@ async function loadVoice([open, characterId]) {
   mode.value = null
   voicesLoading.value = true
   advancedOpen.value = false; resetParameters()
-  resetVoiceControls(); materialMode.value = 'upload'; builtinId.value = ''; builtinVoices.value = []
+  resetVoiceControls(); materialMode.value = 'upload'; baseVoiceId.value = ''; baseVoices.value = []
   text.value = testLines[0].value
   error.value = ''; notice.value = ''; original.value = null; sample.value = null; previewId.value = null
   voices.value = []; binding.value = null; selected.value = ''; sourceName.value = ''
@@ -265,17 +282,17 @@ async function loadVoice([open, characterId]) {
     speechEnabled.value = settings.enabled
     connectionKey.value = JSON.stringify(settings.api || {})
     if (mode.value === 'api') return
-    const [list, bound] = await Promise.all([ttsApi(`/voices?character_id=${characterId}`), ttsApi(`/characters/${characterId}?mode=local`)])
+    const [list, bound, builtins, shared] = await Promise.all([
+      ttsApi(`/voices?character_id=${characterId}`), ttsApi(`/characters/${characterId}?mode=local`),
+      ttsApi('/builtin-voices'), ttsApi('/shared-base-voices'),
+    ])
     if (current !== session) return
     voices.value = list.filter(voice => voice.character_id === characterId)
     binding.value = voices.value.some(voice => voice.id === bound?.voice_id) ? bound : null
     selected.value = binding.value?.voice_id || ''
     name.value = nextVoiceName()
-    const builtins = await ttsApi('/builtin-voices')
-    if (current !== session) return
-    builtinVoices.value = Array.isArray(builtins) ? builtins : []
-    builtinId.value = builtinVoices.value[0]?.id || ''
-    if (!builtinVoices.value.length) materialMode.value = 'upload'
+    baseVoices.value = [...builtins.map(voice => ({ ...voice, source: 'builtin' })), ...shared.map(voice => ({ ...voice, source: 'shared' }))]
+    baseVoiceId.value = baseVoices.value[0]?.id || ''
   } catch (e) { if (current === session) error.value = e.message }
   finally { if (current === session) { busy.value = false; voicesLoading.value = false } }
 }
@@ -314,6 +331,7 @@ function importRecording(file) {
     if (selected.value || !original.value) name.value = nextVoiceName()
     selected.value = ''
     materialMode.value = 'upload'
+    resetVoiceControls()
     sourceName.value = `${file.name || '新录音'} · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`
     original.value = result; start.value = 0; end.value = Math.min(result.duration, 12)
     notice.value = '已切换到新素材。接下来的试听使用这段声音，保存后自动用于聊天朗读。'
@@ -345,6 +363,12 @@ async function restartOriginal(event) {
   event.target.currentTime = start.value
   try { await event.target.play() } catch { error.value = '浏览器暂停了循环试听，请手动点击播放' }
 }
+function prepareDraftSample(signal) {
+  const baseVoice = activeBaseVoice.value
+  if (baseVoice?.source === 'shared') return baseVoice
+  if (baseVoice) return ttsApi(`/builtin-voices/${baseVoice.id}/sample`, {}, 'POST', signal)
+  return ttsApi(`/samples/${original.value.id}/crop`, { start: start.value, end: end.value }, 'POST', signal)
+}
 function crop() {
   perform('crop', async current => {
     const result = await ttsApi(`/samples/${original.value.id}/crop`, { start: start.value, end: end.value })
@@ -359,11 +383,9 @@ function preview() {
     const task = createSpeechTask({
       request: async signal => {
         if (!selected.value && !sample.value) {
-          const cropped = activeBuiltin.value
-            ? await ttsApi(`/builtin-voices/${builtinId.value}/sample`, {}, 'POST', signal)
-            : await ttsApi(`/samples/${original.value.id}/crop`, { start: start.value, end: end.value }, 'POST', signal)
+          const prepared = await prepareDraftSample(signal)
           if (signal.aborted || !current()) throw new DOMException('已取消试听', 'AbortError')
-          sample.value = cropped
+          sample.value = prepared
         }
         return ttsApi('/preview', { character_id: props.character.id, voice_id: selected.value || undefined, sample_id: sample.value?.id, text: text.value, ...voiceDefaults, ...voiceDraft() })
       },
@@ -402,9 +424,7 @@ function save() {
   const characterId = props.character.id
   return perform('save', async current => {
     if (!sample.value) {
-      const prepared = activeBuiltin.value
-        ? await ttsApi(`/builtin-voices/${builtinId.value}/sample`, {})
-        : await ttsApi(`/samples/${original.value.id}/crop`, { start: start.value, end: end.value })
+      const prepared = await prepareDraftSample()
       if (!current()) return
       sample.value = prepared
     }
@@ -419,7 +439,7 @@ function saveParameters() {
     const saved = await ttsApi(`/voices/${voice.id}/parameters`, { character_id: props.character.id, ...voiceDraft() }, 'PUT')
     if (!current()) return
     voices.value = voices.value.map(item => item.id === saved.id ? saved : item)
-    notice.value = designEnabled.value ? '调节后的参考声音已保存，之后的聊天朗读将使用这段参考音频。' : '音色参数已保存，之后的聊天朗读将使用这组参数。'
+    notice.value = '已保存音色设置，之后的聊天朗读将使用这组设置。'
     emit('saved')
   })
 }
@@ -432,6 +452,15 @@ function selectVoice(voiceId) {
   return perform('switch', async current => {
     await ttsApi(`/characters/${characterId}`, { voice_id: voiceId }, 'PUT')
     if (current()) { selected.value = voiceId; binding.value = { voice_id: voiceId, name: voice.name }; emit('saved') }
+  })
+}
+function shareSelectedVoice() {
+  const voice = selectedVoice.value
+  if (busy.value || voice?.source !== 'upload' || isSelectedVoiceShared.value) return
+  return perform('share', async current => {
+    const base = await ttsApi('/shared-base-voices', { voice_id: voice.id })
+    if (!current()) return
+    baseVoices.value.push({ ...base, source: 'shared' })
   })
 }
 function deleteSelectedVoice() {
