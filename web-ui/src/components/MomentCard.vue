@@ -79,12 +79,15 @@
           <polyline points="21 15 16 10 5 21" />
         </svg>
       </div>
-      <span class="moment-empty-text">图片没生成出来</span>
+      <Transition name="moment-empty-fade" mode="out-in">
+        <span :key="emptyImageText" class="moment-empty-text">{{ emptyImageText }}</span>
+      </Transition>
       <linshe-button
         v-if="canRegenerateImage"
         variant="secondary"
         size="sm"
         :loading="regenerating"
+        :disabled="!imageService.available"
         @click="regenerateImage"
       >
         重新生成图片
@@ -310,6 +313,7 @@ import { userAvatar, userNickname } from '../userConfig.js'
 import { useMentionPicker, applyMention as applyMentionText } from '../composables/useMentionPicker.js'
 import MomentMentionList from './MomentMentionList.vue'
 import LinsheButton from './ui/LinsheButton.vue'
+import { useImageServiceStatus } from '../stores/imageService.js'
 import LinsheInput from './ui/LinsheInput.vue'
 import MomentCommentItem from './MomentCommentItem.vue'
 import { groupMomentComments } from '../utils/momentComments.js'
@@ -450,6 +454,11 @@ function onImgError(idx) {
 // 生图失败（多半是 ComfyUI 掉线）导致的无图帖：按帖子原本的提示词原地补图
 const regenerating = ref(false)
 const canRegenerateImage = computed(() => props.post.character_id != null)
+const imageService = useImageServiceStatus()
+const emptyImageText = computed(() => {
+  if (regenerating.value) return '配图生成中…'
+  return imageService.available ? '图片没生成出来' : '图片服务未连接'
+})
 
 async function regenerateImage() {
   regenerating.value = true
@@ -935,6 +944,8 @@ function formatTime(iso) {
 }
 .moment-empty-icon { display: flex; opacity: 0.65; }
 .moment-empty-text { font-size: 13px; }
+.moment-empty-fade-enter-active, .moment-empty-fade-leave-active { transition: opacity 0.3s var(--ease-standard, ease); }
+.moment-empty-fade-enter-from, .moment-empty-fade-leave-to { opacity: 0; }
 
 /* 单图 */
 .moment-images {

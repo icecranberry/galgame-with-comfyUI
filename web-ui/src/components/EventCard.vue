@@ -43,7 +43,19 @@
       <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5">
         <rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21,15 16,10 5,21" />
       </svg>
-      <span>配图生成中…</span>
+      <Transition name="img-state" mode="out-in">
+        <span :key="imageStateText(latestStepIndex)">{{ imageStateText(latestStepIndex) }}</span>
+      </Transition>
+      <linshe-button
+        v-if="canRetryImage"
+        variant="secondary"
+        size="sm"
+        :loading="retryingSteps.has(latestStepIndex)"
+        :disabled="!imageService.available"
+        @click.stop="retryImage(latestStepIndex)"
+      >
+        重新生成
+      </linshe-button>
     </div>
 
     <!-- 底部信息 -->
@@ -95,7 +107,21 @@
             >
               <div class="branch-img-wrap">
                 <img v-if="step.image" :src="step.image" class="branch-img" loading="lazy" decoding="async" @click.stop="previewImg = step.image" />
-                <div v-else class="branch-img-empty">配图生成中…</div>
+                <div v-else class="branch-img-empty">
+                  <Transition name="img-state" mode="out-in">
+                    <span :key="imageStateText(i)">{{ imageStateText(i) }}</span>
+                  </Transition>
+                  <linshe-button
+                    v-if="canRetryImage"
+                    variant="secondary"
+                    size="sm"
+                    :loading="retryingSteps.has(i)"
+                    :disabled="!imageService.available"
+                    @click.stop="retryImage(i)"
+                  >
+                    重新生成
+                  </linshe-button>
+                </div>
               </div>
               <div class="branch-text">
                 <div class="choice-made-box">
@@ -189,7 +215,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, inject } from 'vue'
 import { pageOnWheel } from '../utils/horizontalScroll.js'
 import { useRouter } from 'vue-router'
 import { useEventsStore } from '../stores/events.js'
@@ -197,8 +223,10 @@ import * as api from '../api/index.js'
 import ImageLightbox from './ImageLightbox.vue'
 import TownBuildingFeatureContent from './town/TownBuildingFeatureContent.vue'
 import LinsheButton from './ui/LinsheButton.vue'
+import { useImageServiceStatus } from '../stores/imageService.js'
 
 const confirmFn = inject('confirm')
+const toastFn = inject('toast', null)
 const router = useRouter()
 
 const props = defineProps({
@@ -290,6 +318,33 @@ const currentImage = computed(() => {
   if (choiceHistory.value.length > 0) return choiceHistory.value[choiceHistory.value.length - 1].image || props.event.image
   return props.event.image
 })
+
+const imageService = useImageServiceStatus()
+const retryingSteps = reactive(new Set())
+const latestStepIndex = computed(() => Math.max(0, choiceHistory.value.length - 1))
+// 镇民奇遇（id 形如 town:12）与建筑功能事件没有可重画的提示词
+const canRetryImage = computed(() =>
+  !isExpired.value && !isBuildingFeature.value && Number.isInteger(Number(props.event.id)))
+
+function imageStateText(step) {
+  if (retryingSteps.has(step)) return '配图生成中…'
+  return imageService.available ? '配图没生成出来' : '图片服务未连接'
+}
+
+async function retryImage(step) {
+  if (retryingSteps.has(step)) return
+  retryingSteps.add(step)
+  try {
+    const result = await api.regenerateEventImage(props.event.id, step)
+    const entry = props.event.choice_history?.[result.step]
+    if (entry) entry.image = result.image
+    if (result.isLatest) props.event.image = result.image
+  } catch (err) {
+    toastFn?.(err.message, 'error')
+  } finally {
+    retryingSteps.delete(step)
+  }
+}
 
 function onRegenerated(newUrl) {
   const base = newUrl.replace(/\?.*$/, '')
@@ -513,9 +568,12 @@ watch(isExpired, (val) => {
 .preview-image-placeholder {
   width: 100%; height: 160px;
   background: var(--bg-glass);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  color: var(--text-secondary); font-size: 12px; opacity: 0.4;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  color: var(--text-secondary); font-size: 12px;
 }
+.preview-image-placeholder > svg { opacity: 0.4; }
+.img-state-enter-active, .img-state-leave-active { transition: opacity 0.3s var(--ease-standard, ease); }
+.img-state-enter-from, .img-state-leave-to { opacity: 0; }
 
 /* 底部信息 */
 .preview-footer {
@@ -759,9 +817,9 @@ watch(isExpired, (val) => {
 .branch-img:hover { opacity: 0.9; }
 .branch-img-empty {
   width: 100%; height: 200px;
-  display: flex; align-items: center; justify-content: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   background: var(--bg-glass);
-  color: var(--text-secondary); font-size: 14px; opacity: 0.4;
+  color: var(--text-secondary); font-size: 14px;
 }
 
 .branch-text {

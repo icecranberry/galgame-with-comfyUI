@@ -1228,3 +1228,80 @@ function _parseCharLoras(raw) {
   }
   return [];
 }
+
+/**
+ * Re-draw the picture of one step in an active event from the prompt stored for it.
+ * Each later step keeps the previous prompt in prev_prompt; the latest step uses event.prompt.
+ */
+export async function regenerateEventStepImage(eventId, stepIndex, deps = {}) {
+  const db = getDb();
+  const event = db.prepare('SELECT * FROM character_events WHERE id = ?').get(eventId);
+  if (!event) return { ok: false, status: 404, error: 'event_not_found' };
+  const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(event.character_id);
+  if (!character) return { ok: false, status: 404, error: 'character_not_found' };
+
+  const history = JSON.parse(event.choice_history || '[]');
+  const index = Number.isInteger(stepIndex) ? stepIndex : history.length - 1;
+  const step = history[index];
+  if (!step) return { ok: false, status: 400, error: 'step_not_found' };
+  const isLatest = index === history.length - 1;
+  const prompt = isLatest ? event.prompt : history[index + 1]?.prev_prompt;
+  if (!prompt) return { ok: false, status: 400, error: '这一幕没有保存配图提示词，无法重新生成' };
+
+  const multiPerson = history[0]?.multiPerson || null;
+  const actorIds = [...new Set([
+    multiPerson?.otherId,
+    ...(index > 0 ? JSON.parse(event.referenced_character_ids || '[]') : []),
+  ].filter(id => id != null && id !== character.id))];
+  const others = actorIds
+    .map(id => db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(id))
+    .filter(Boolean);
+  const seen = new Set();
+  const loras = [character, ...others].flatMap(c => _parseCharLoras(c.loras)).filter(l => {
+    if (seen.has(l.path)) return false;
+    seen.add(l.path);
+    return true;
+  });
+  const charArtist = charArtistOverrideWithFallback(character, others);
+
+  const genResult = await (deps.generateImageRaw || generateImageRaw)(prompt, {
+    ragQuery: step.summary || event.description,
+    artist: charArtist !== null ? charArtist : config.comfyui.eventArtist,
+    width: config.comfyui.eventWidth,
+    height: config.comfyui.eventHeight,
+    scene: 'events',
+    priority: 'high',
+    loras,
+    characterLoraActors: [character, ...others].map(actor => characterLoraActor(actor, {
+      required: actor.id === character.id || actor.id === multiPerson?.otherId,
+    })),
+    ...(!multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+  });
+  if (!genResult.success || !genResult.images?.length) {
+    return { ok: false, status: genResult.errorCode ? 503 : 502, error: genResult.error || '配图没生成出来，请稍后重试', code: genResult.errorCode };
+  }
+
+  const img = genResult.images[0];
+  const imageUrl = saveBase64Image('events', `event_${Date.now()}_${img.filename || 'comfy.png'}`, img.base64);
+  recordCompletedImageTask({
+    conversationId: `char_${character.id}_events`,
+    promptOriginal: prompt,
+    promptRefined: genResult.promptRefined || prompt,
+    outputPaths: [imageUrl],
+    style: charArtist !== null ? charArtist : config.comfyui.eventArtist,
+    resolution: `${config.comfyui.eventWidth}x${config.comfyui.eventHeight}`,
+    workflowTemplate: genResult.wfMode,
+    db,
+  });
+
+  // Re-read so a branch finished while we were drawing is not overwritten.
+  const latest = db.prepare('SELECT choice_history FROM character_events WHERE id = ?').get(eventId);
+  if (!latest) return { ok: false, status: 404, error: 'event_not_found' };
+  const latestHistory = JSON.parse(latest.choice_history || '[]');
+  if (!latestHistory[index]) return { ok: false, status: 409, error: 'step_not_found' };
+  latestHistory[index].image = imageUrl;
+  const stillLatest = index === latestHistory.length - 1;
+  db.prepare(`UPDATE character_events SET choice_history = ?${stillLatest ? ', image = ?' : ''} WHERE id = ?`)
+    .run(...[JSON.stringify(latestHistory), ...(stillLatest ? [imageUrl] : []), eventId]);
+  return { ok: true, image: imageUrl, step: index, isLatest: stillLatest };
+}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDb, getSystemRulesWithWorld } from '../db/index.js';
 import { config } from '../config.js';
-import { generateEvent, generateNextBranch, concludeEvent } from '../services/eventGenerator.js';
+import { generateEvent, generateNextBranch, concludeEvent, regenerateEventStepImage } from '../services/eventGenerator.js';
 import { townStoryOrigins } from '../services/town/townInteractionRuntime.js';
 import { listTownBuildingFeatureEvents } from '../services/town/townBuildingFeatureRuntime.js';
 import {
@@ -231,6 +231,20 @@ router.get('/by-id/:id', (req, res) => {
     ended_at: event.ended_at ? toISO(event.ended_at) : null,
     last_interaction_at: event.last_interaction_at ? toISO(event.last_interaction_at) : null,
   });
+});
+
+// POST /api/events/:id/regenerate-image — 补画某一幕没生成出来的配图，body: { step }
+router.post('/:id/regenerate-image', async (req, res) => {
+  if (parseTownNpcEventId(req.params.id)) return res.status(400).json({ error: '镇民奇遇暂不支持重新生成配图' });
+  const step = req.body?.step;
+  try {
+    const result = await regenerateEventStepImage(Number(req.params.id), Number.isInteger(step) ? step : undefined);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
+    res.json(result);
+  } catch (err) {
+    console.error(`[events] regenerate image failed for ${req.params.id}:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // POST /api/events/:id/choose — 选择选项 (A/B/C)
