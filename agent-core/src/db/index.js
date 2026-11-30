@@ -103,7 +103,7 @@ function cleanupOrphanedInFlight(database) {
     }
   }
 
-  // 宝箱道具：中断的 generating 未完成图片，也不应占用冷却；直接清掉，允许下次重新开箱
+  // 中断的宝箱生成任务由后台重备，已就绪的库存与已开启的宝箱继续保留。
   try {
     const interruptedItems = cleanupInterruptedChestItems(database);
     if (interruptedItems > 0) {
@@ -529,6 +529,13 @@ function initSchema(db) {
       used_at DATETIME
     );
     CREATE INDEX IF NOT EXISTS idx_backpack_items_status ON backpack_items(status);
+
+    -- 每次恢复记录原消费道具和本张卡的补充时间；补充时间不受重启影响。
+    CREATE TABLE IF NOT EXISTS item_recoveries (
+      source_item_id INTEGER PRIMARY KEY,
+      recharge_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_recoveries_recharge_at ON item_recoveries(recharge_at);
 
     -- 道具生效中的效果（buff 到期失效；变身卡靠 payload 恢复原专属形态）
     CREATE TABLE IF NOT EXISTS item_effects (

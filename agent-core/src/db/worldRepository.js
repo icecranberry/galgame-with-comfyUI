@@ -1,7 +1,7 @@
 // 世界观 / 全局规则 / 系统规则仓储（独立模块，缩小 db/index.js 体积）。
 // 依赖方向（单向）：db/index.js 打开数据库后注入句柄并再导出本模块的函数。
 import { config } from '../config.js';
-import { SYSTEM_RULES_CONTENT, SYSTEM_ROLEPLAY_RULE, THINKING_CHAIN_ZH_CONTENT, IMAGE_PROMPT_RULE, BUILTIN_RULE_KEYS } from '../builtinRules.js';
+import { SYSTEM_RULES_CONTENT, CORE_RULES_CONTENT, SYSTEM_ROLEPLAY_RULE, THINKING_CHAIN_ZH_CONTENT, IMAGE_PROMPT_RULE, BUILTIN_RULE_KEYS } from '../builtinRules.js';
 
 let _db = null;
 
@@ -104,15 +104,16 @@ export function getGlobalRule(key) {
 }
 
 /**
- * 组装破限词正文、可选思考链与可选角色扮演规则。
+ * 组装破限词正文、固定创作规则、可选思考链与可选角色扮演规则。
  *
  * @param {object} [options]
  * @param {boolean} [options.roleplay=true] - 是否包含完整的 `<roleplay>` 身份规则块（保留标签）。
  *   无需角色扮演的流程可传 false 省略该块。
+ * @param {string} [options.override] - 本次使用的破限词正文，缺省时读取全局配置。
  */
-export function getSystemRules({ roleplay = true } = {}) {
-  const custom = config.systemRules.content;
-  let rules = custom?.trim() ? custom : SYSTEM_RULES_CONTENT;
+export function getSystemRules({ roleplay = true, override = config.systemRules.content } = {}) {
+  const body = override?.trim() ? override : SYSTEM_RULES_CONTENT;
+  let rules = body + '\n\n' + CORE_RULES_CONTENT;
   if (config.llm.thinkingMode === 'enabled') {
     rules += '\n' + THINKING_CHAIN_ZH_CONTENT;
   }

@@ -1820,9 +1820,17 @@ export function listItems() {
   return request(`/items`)
 }
 
-// 开启每日宝箱（16 小时冷却；道具图片异步生成，完成后经 item_ready 事件刷新）
+// 开启每日宝箱。有库存时蓄力两秒，缺货时道具图片在后台绘制。
 export function openChest() {
   return request(`/items/chest/open`, { method: 'POST' })
+}
+
+export function listRecoverableItems() {
+  return request(`/items/recovery/items`)
+}
+
+export function recoverUsedItem(itemId) {
+  return request(`/items/recovery/${itemId}`, { method: 'POST' })
 }
 
 // 收下道具（开箱后需收下才出现在背包）

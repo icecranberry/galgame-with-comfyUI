@@ -1069,7 +1069,7 @@ router.post('/world-settings/:id/language-style/polish', async (req, res) => {
 });
 
 // POST /api/world-settings/polish — AI 一键润色扩写世界观（酒馆世界书风格）
-// 请求体带系统破限词：LLM 首条 system 消息注入破限词，保证扩写创作自由。
+// 请求体可指定破限词正文，首条 system 由公共入口组装。
 router.post('/world-settings/polish', async (req, res) => {
   const { name, content } = req.body || {};
   const source = typeof content === 'string' ? content.trim() : '';
@@ -1080,10 +1080,8 @@ router.post('/world-settings/polish', async (req, res) => {
   try {
     const model = config.llm.model || 'deepseek-chat';
 
-    // 请求体（LLM messages）带上系统破限词：虚构文学定位 + 创作自由
-    const jailbreak = (typeof req.body?.jailbreak === 'string' && req.body.jailbreak.trim())
-      ? req.body.jailbreak.trim()
-      : getSystemRules({ roleplay: false });
+    const override = typeof req.body?.jailbreak === 'string' ? req.body.jailbreak.trim() : '';
+    const jailbreak = getSystemRules({ roleplay: false, override: override || undefined });
 
 const systemPrompt = `你是一名资深的世界观设定师，擅长撰写「酒馆AI世界书（World Info / Lorebook）」风格的设定文本，服务于沉浸式角色扮演。
 

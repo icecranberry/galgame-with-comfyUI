@@ -9,7 +9,7 @@
       </linshe-button>
       <span class="topbar-title">背包</span>
       <!-- 宝箱冷却中：大卡收起，顶栏只显示剩余时间 -->
-      <div v-if="!store.chest.canOpen" class="topbar-chest-timer" title="宝箱冷却中">
+      <div v-if="store.chestLoaded && !store.chest.canOpen" class="topbar-chest-timer" title="宝箱状态">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 9a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v1H4V9z"/>
           <path d="M4 10h16v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8z"/>
@@ -23,30 +23,31 @@
     <div class="bp-scroll">
       <div class="bp-content">
         <!-- ── 每日宝箱（就绪时展示，冷却中缩到顶栏只显示时间） ── -->
-        <section v-if="store.chest.canOpen" class="bp-chest">
-          <div
-            class="bp-chest-stage"
-            :class="{ 'is-ready': store.chest.canOpen }"
-            role="button"
-            tabindex="0"
-            @click="onOpenChest"
-            @keydown.enter.prevent="onOpenChest"
-          >
-            <ChestSvg state="idle" :ready="store.chest.canOpen"/>
-          </div>
+        <Transition name="bp-chest-fade">
+          <section v-if="store.chest.canOpen" class="bp-chest">
+            <div
+              class="bp-chest-stage"
+              :class="{ 'is-ready': store.chest.canOpen }"
+              role="button"
+              tabindex="0"
+              @click="onOpenChest"
+              @keydown.enter.prevent="onOpenChest"
+            >
+              <ChestSvg state="idle" :ready="store.chest.canOpen"/>
+            </div>
 
-          <div class="bp-chest-status">
-            <template v-if="!chestProcessActive">每日宝箱已就绪</template>
-          </div>
+            <div class="bp-chest-status">
+              <template v-if="!chestProcessActive">每日宝箱已就绪</template>
+            </div>
 
-          <linshe-button
-            variant="primary" size="lg" block
-            :disabled="chestProcessActive"
-            @click="onOpenChest"
-          >{{ chestButtonLabel }}</linshe-button>
-          <p class="bp-chest-hint">每 {{ store.chest.cooldownHours || 16 }} 小时可开启一次</p>
-        </section>
-
+            <linshe-button
+              variant="primary" size="lg" block
+              :disabled="chestProcessActive"
+              @click="onOpenChest"
+            >{{ chestButtonLabel }}</linshe-button>
+            <p class="bp-chest-hint">每 {{ store.chest.cooldownHours || 16 }} 小时可开启一次</p>
+          </section>
+        </Transition>
         <!-- ── 此刻的角色状态 ── -->
         <section class="bp-section" aria-labelledby="bp-effects-title">
           <div class="bp-heading">
@@ -141,25 +142,14 @@
           </div>
 
           <TransitionGroup v-else name="item-list" tag="div" class="bp-items-grid">
-            <div v-for="item in store.items" :key="item.id"
-              class="item-card"
-              role="button" tabindex="0"
-              @click="openDetail(item)"
-              @keydown.enter.prevent="openDetail(item)"
-            >
-              <div class="item-image">
-                <img v-if="item.image_url" :src="item.image_url" alt=""/>
-                <ItemFallbackIcon v-else/>
-              </div>
-              <div class="item-name">{{ item.name }}</div>
-              <p class="item-desc" :title="item.description">{{ item.description }}</p>
-              <div class="item-actions">
-                <linshe-button size="sm" variant="ghost" tone="danger" @click.stop="onDiscard(item)">丢弃</linshe-button>
-                <linshe-button size="sm" variant="primary" :disabled="item.status !== 'ready'" @click.stop="startUse(item)">使用</linshe-button>
-              </div>
-            </div>
+            <BackpackItemCard v-for="item in store.items" :key="item.id" :item="item" @activate="openDetail(item)">
+              <linshe-button size="sm" variant="ghost" tone="danger" @click.stop="onDiscard(item)">丢弃</linshe-button>
+              <linshe-button size="sm" variant="primary" :disabled="item.status !== 'ready'" @click.stop="startUse(item)">使用</linshe-button>
+            </BackpackItemCard>
           </TransitionGroup>
         </section>
+
+        <BackpackRecoveryCard />
       </div>
     </div>
 
@@ -209,7 +199,7 @@
       </div>
     </Transition>
 
-    <!-- ── 全屏开箱演出（蓄力 → 图片生成完毕 → 开盖揭示） ── -->
+    <!-- ── 全屏开箱演出 ── -->
     <!-- 礼物叙事：把小镇货摊买来的道具送给角色，图片 + 描述沿用小镇服务/打工的胶片样式 -->
     <TownServiceStage :open="giftStage.open" :session="giftStage.session" @close="giftStage.open = false" />
 
@@ -229,6 +219,8 @@
 import { computed, inject, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import LinsheButton from '../components/ui/LinsheButton.vue'
+import BackpackItemCard from '../components/BackpackItemCard.vue'
+import BackpackRecoveryCard from '../components/BackpackRecoveryCard.vue'
 import ChestSvg from '../components/ChestSvg.vue'
 import ItemFallbackIcon from '../components/ItemFallbackIcon.vue'
 import ChestRevealOverlay from '../components/ChestRevealOverlay.vue'
@@ -370,6 +362,8 @@ function onBack() {
   min-height: 20px;
 }
 .bp-chest-hint { margin: 10px 0 0; font-size: 12px; color: var(--text-secondary); }
+.bp-chest-fade-enter-active, .bp-chest-fade-leave-active { transition: opacity var(--dur-interaction) var(--ease-standard); }
+.bp-chest-fade-enter-from, .bp-chest-fade-leave-to { opacity: 0; }
 
 /* ── 分区标题 ── */
 .bp-section { display: flex; flex-direction: column; }
@@ -412,42 +406,6 @@ function onBack() {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
 }
-.item-card {
-  background: var(--bg-secondary);
-  border-radius: 14px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--glass-shadow);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  cursor: pointer;
-}
-.item-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.item-card:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; }
-.item-image {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 10px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.item-image img { width: 100%; height: 100%; object-fit: cover; }
-.item-name { margin-top: 10px; font-weight: 700; font-size: 14px; color: var(--text-bright); }
-.item-desc {
-  margin: 5px 0 10px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.item-actions { display: flex; gap: 6px; margin-top: auto; }
-.item-actions > * { flex: 1; }
 
 .bp-items-empty {
   display: flex;

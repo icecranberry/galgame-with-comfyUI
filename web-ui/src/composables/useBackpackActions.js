@@ -27,6 +27,15 @@ const EFFECT_ICON_PATHS = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+export function formatBackpackCountdown(seconds) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remainder = seconds % 60
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`
+  if (minutes > 0) return `${minutes} 分 ${remainder} 秒`
+  return `${remainder} 秒`
+}
+
 /**
  * 背包交互逻辑：开箱演出、使用（含角色选择）、丢弃、生效效果管理。
  * BackpackModal（酒馆桌面弹窗）与 BackpackView（移动端整页）共享，
@@ -89,19 +98,13 @@ export function useBackpackActions({ confirm, toast }) {
   }
 
   const countdownText = computed(() => {
-    const s = store.chest.remainingSeconds || 0
-    if (s <= 0) return '已就绪'
-    const h = Math.floor(s / 3600)
-    const m = Math.floor((s % 3600) / 60)
-    const sec = s % 60
-    if (h > 0) return `${h} 小时 ${m} 分`
-    if (m > 0) return `${m} 分 ${sec} 秒`
-    return `${sec} 秒`
+    if (store.chest.generating) return '道具准备中'
+    return formatBackpackCountdown(store.chest.remainingSeconds)
   })
 
   // 非本次开箱流程的正常冷却仍可查看；本次流程只有到 exiting 后才恢复倒计时。
   const showChestCooldown = computed(() =>
-    !store.chest.canOpen && !chestProcessActive.value && !store.chest.generating
+    store.chestLoaded && store.chest.remainingSeconds > 0 && !chestProcessActive.value
   )
   const chestButtonLabel = computed(() => {
     if (store.chest.canOpen) return '开启宝箱'
@@ -158,7 +161,7 @@ export function useBackpackActions({ confirm, toast }) {
     giftStage.value = { open: false, session: null }
   }
 
-  // ── 开箱：全屏蓄力 → 等图片生成完毕 → 开盖揭示 ──
+  // ── 开箱：有库存时蓄力两秒，现场生成时蓄力到道具就绪 ──
 
   /** 进入蓄力态：全屏演出、蓄力 6 秒后切强化档动画 */
   function enterCharging() {
@@ -170,7 +173,7 @@ export function useBackpackActions({ confirm, toast }) {
     chargeBoostTimer = setTimeout(() => { chargeBoost.value = true }, 6000)
   }
 
-  /** 蓄力等待道具图片生成完毕才揭示（SSE item_ready 会实时更新 store，轮询兜底）；约 3 分钟超时先揭示 */
+  /** 现场生图期间持续蓄力，最多等 3 分钟再揭示。 */
   async function chargeAndWaitReveal(itemId) {
     const seq = ++openSeq
     const start = Date.now()
@@ -193,16 +196,17 @@ export function useBackpackActions({ confirm, toast }) {
     const seq = ++openSeq
     try {
       const result = await store.openChest()
-      if (seq !== openSeq) return
+      if (seq !== openSeq || !fullscreen.value) return
       if (!result.ok) {
         toast?.(result.error || '宝箱开启失败', 'error')
         closeFullscreen()
         return
       }
       revealedItemId.value = result.item.id
-      await chargeAndWaitReveal(result.item.id)
+      if (result.item.status === 'ready') burstReveal(seq)
+      else await chargeAndWaitReveal(result.item.id)
     } catch (err) {
-      if (seq !== openSeq) return
+      if (seq !== openSeq || !fullscreen.value) return
       toast?.(err.message || '宝箱开启失败', 'error')
       closeFullscreen()
     }

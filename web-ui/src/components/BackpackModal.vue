@@ -46,6 +46,7 @@
                 @click="onOpenChest"
               >{{ chestButtonLabel }}</linshe-button>
               <p class="chest-hint">每 {{ store.chest.cooldownHours || 16 }} 小时可开启一次</p>
+              <BackpackRecoveryCard class="chest-recovery" workspace />
             </div>
 
             <!-- ── Right: 道具网格 ── -->
@@ -136,23 +137,10 @@
               </div>
 
               <TransitionGroup v-else name="item-list" tag="div" class="items-grid">
-                <div v-for="item in store.items" :key="item.id"
-                  class="item-card"
-                  role="button" tabindex="0"
-                  @click="openDetail(item)"
-                  @keydown.enter.prevent="openDetail(item)"
-                >
-                  <div class="item-image">
-                    <img v-if="item.image_url" :src="item.image_url" alt=""/>
-                    <ItemFallbackIcon v-else/>
-                  </div>
-                  <div class="item-name">{{ item.name }}</div>
-                  <p class="item-desc" :title="item.description">{{ item.description }}</p>
-                  <div class="item-actions">
-                    <linshe-button size="sm" variant="ghost" tone="danger" @click.stop="onDiscard(item)">丢弃</linshe-button>
-                    <linshe-button size="sm" variant="primary" :disabled="item.status !== 'ready'" @click.stop="startUse(item)">使用</linshe-button>
-                  </div>
-                </div>
+                <BackpackItemCard v-for="item in store.items" :key="item.id" :item="item" workspace @activate="openDetail(item)">
+                  <linshe-button size="sm" variant="ghost" tone="danger" @click.stop="onDiscard(item)">丢弃</linshe-button>
+                  <linshe-button size="sm" variant="primary" :disabled="item.status !== 'ready'" @click.stop="startUse(item)">使用</linshe-button>
+                </BackpackItemCard>
               </TransitionGroup>
             </div>
           </div>
@@ -230,6 +218,8 @@ import { ref, watch, onUnmounted, inject } from 'vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ChestSvg from './ChestSvg.vue'
+import BackpackItemCard from './BackpackItemCard.vue'
+import BackpackRecoveryCard from './BackpackRecoveryCard.vue'
 import ItemFallbackIcon from './ItemFallbackIcon.vue'
 import ChestRevealOverlay from './ChestRevealOverlay.vue'
 import TownServiceStage from './town/TownServiceStage.vue'
@@ -311,8 +301,9 @@ function close() {
   background: rgba(255, 253, 250, 0.75);
   border-radius: 16px;
   padding: 16px 16px;
+  overflow-y: auto;
 }
-.chest-stage { width: 264px; }
+.chest-stage { width: min(264px, 100%); }
 .chest-stage.is-ready { cursor: pointer; }
 .chest-stage.is-ready:hover { filter: brightness(1.05); }
 
@@ -323,7 +314,8 @@ function close() {
   color: var(--text-primary);
   min-height: 20px;
 }
-.chest-hint { margin: 10px 0 0; font-size: 12px; color: var(--text-secondary); }
+.chest-hint { margin: 10px 0 16px; font-size: 12px; color: var(--text-secondary); }
+.chest-panel > :deep(.chest-recovery) { align-self: stretch; flex-shrink: 0; margin-top: auto; }
 
 /* ── 右栏：道具网格 ── */
 .items-panel { flex: 1; min-width: 0; overflow-y: auto; padding-right: 2px; }
@@ -582,43 +574,6 @@ function close() {
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
   gap: 14px;
 }
-.item-card {
-  background: #fffdf9;
-  border-radius: 14px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--glass-shadow);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  cursor: pointer;
-}
-.item-card:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
-.item-card:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; }
-
-.item-image {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 10px;
-  background: #f5efe7;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.item-image img { width: 100%; height: 100%; object-fit: cover; }
-.item-drawing { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
-.item-name { margin-top: 10px; font-weight: 700; font-size: 14px; color: var(--text-bright); }
-.item-desc {
-  margin: 5px 0 10px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.item-actions { display: flex; gap: 6px; margin-top: auto; }
 
 .items-empty {
   display: flex;
@@ -736,7 +691,6 @@ function close() {
     width: auto;
     padding: 12px;
   }
-  .chest-stage { width: min(264px, 100%); }
   .items-panel { overflow: visible; padding-right: 0; }
 }
 

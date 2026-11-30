@@ -2,7 +2,7 @@
   <linshe-modal :model-value="modelValue" title="破限词修改" wide :transition-ms="300" :close-disabled="saving" @update:model-value="emit('update:modelValue', $event)">
     <div class="system-rules-editor" :aria-busy="loading">
       <linshe-input v-model="draft" type="textarea" :rows="14" :disabled="loading || saving || !loaded" :placeholder="placeholder" aria-label="破限词" aria-describedby="system-rules-hint" />
-      <p id="system-rules-hint" class="system-rules-hint">全局生效；留空使用系统默认。保存后替换系统规则开头至 &lt;/core_rules&gt; 的内容。</p>
+      <p id="system-rules-hint" class="system-rules-hint">留空使用默认破限词。系统始终在破限词后追加内置创作规则。</p>
       <p v-if="error" class="system-rules-error" role="alert">{{ error }}</p>
       <linshe-button v-if="!loading && !loaded" @click="load">重新加载</linshe-button>
     </div>

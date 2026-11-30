@@ -1,12 +1,9 @@
 /**
  * 背包/道具系统服务层
  *
- * 获取渠道：每日宝箱（16 小时冷却，开箱记录并入 gift_history（gift_type='chest'），
- * 按最近一次道具图片生成完成时间惰性计算；生成期间由 generating 道具占用冷却。
- * 冷却记录在图片生成完成（成功或兜底标记 ready）后才写入；进程中断未完成的 generating
- * 宝箱道具会在下次启动时清理，不计入冷却；商城/服务道具由各自流程恢复。
+ * 每日宝箱（16 小时冷却）在后台预备两份道具，开箱领取一份并写入 gift_history。
  * 道具池「效果固定 + LLM 调味」：效果类型与落地逻辑在 ITEM_EFFECTS 中固定，
- * 开箱时由 LLM 生成道具名/描述/512×512 图标 tag 串（以及服饰类的外观描述变体）。
+ * 备货时由 LLM 生成道具名/描述/512×512 图标 tag 串（以及服饰类的外观描述变体）。
  *
  * 掉落分布：整体四档——服装卡 45%、发型卡 25%、功能道具卡（buff/mood/favor）20%、
  * 变身形态卡 10%——类别池内均匀抽取。
@@ -23,12 +20,13 @@
  *   - favor     → 复用 loadAffinity/saveAffinity 直接提升亲密度
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
 import { saveBase64Image, deleteImageFileByUrl, imageUrlExists } from './imagePaths.js';
-import { PLAYER_ITEM_SQL, CHEST_ITEM_SQL, hasGeneratingChest, completeChestItem, completeStaleChestItems } from './itemLifecycle.js';
+import { PLAYER_ITEM_SQL, CHEST_STOCK_SQL, CHEST_GENERATION_SQL, hasGeneratingChest, completeChestItem, completeStaleChestItems } from './itemLifecycle.js';
 import { broadcast } from './unifiedStreamBus.js';
 import {
   loadEmotionState, saveEmotionSnapshot, loadAffinity, saveAffinity,
@@ -41,6 +39,10 @@ import {
 // ── 常量 ──
 
 export const CHEST_COOLDOWN_SECONDS = 16 * 3600;
+const CHEST_STOCK_LIMIT = 2;
+const STOCKED_CHEST_WAIT_MS = 2000;
+const RECOVERY_COOLDOWN_SECONDS = 16 * 3600;
+const RECOVERY_CHARGE_LIMIT = 2;
 const OUTFIT_DURATION_HOURS = 24;
 const BUFF_DURATION_HOURS = 6;
 const FAVOR_DELTA = 8;
@@ -57,8 +59,7 @@ const INJECT_EFFECT_KEYS = {
 export const INJECT_DEFAULT_HOURS = 24;
 export const INJECT_MAX_HOURS = 24 * 7;
 
-/** 进程内开箱锁：LLM 调味/生图期间禁止重复开箱（进程重启后由启动清理兜底） */
-let chestOpening = false;
+let replenishingChestStock = false;
 
 
 /** 世界观原创服装在「服装类别内」的概率；没有世界观时不进入该判定（报纸 pickWorldLoot 同步此口径） */
@@ -173,24 +174,18 @@ export function extractFirstJson(text) {
 
 // ── 宝箱 ──
 
-/** 最近一次图片生成完成时间 → 冷却状态（开箱记录并入 gift_history，gift_type='chest'） */
-export function getChestState() {
-  const db = getDb();
+/** 按最近一次开箱时间计算冷却。兼容升级前仍在生成的已开道具。 */
+export function getChestState(db = getDb()) {
   const last = db.prepare(
     `SELECT created_at AS opened_at FROM gift_history WHERE gift_type = 'chest' ORDER BY id DESC LIMIT 1`
   ).get();
-  let remainingSeconds = 0;
-  if (last) {
-    const openedMs = new Date(String(last.opened_at).replace(' ', 'T') + 'Z').getTime();
-    remainingSeconds = Math.max(0, Math.round((openedMs + CHEST_COOLDOWN_SECONDS * 1000 - Date.now()) / 1000));
-  }
-  const generating = Boolean(
-    chestOpening ||
-    hasGeneratingChest(db)
-  );
+  const readyAt = last ? Date.parse(`${last.opened_at.replace(' ', 'T')}Z`) + CHEST_COOLDOWN_SECONDS * 1000 : null;
+  const remainingSeconds = readyAt == null ? 0 : Math.max(0, Math.ceil((readyAt - Date.now()) / 1000));
+  const generating = hasGeneratingChest(db);
   return {
     canOpen: remainingSeconds <= 0 && !generating,
     remainingSeconds,
+    readyAt,
     cooldownHours: CHEST_COOLDOWN_SECONDS / 3600,
     generating,
   };
@@ -307,6 +302,8 @@ async function generateItemFlavor(effect) {
   );
 
   const raw = await chatSync(msgs, {
+    // 思考强度 low（默认）：根据固定效果生成短文案和图标描述。
+    interactive: false,
     temperature: 0.7,
     response_format: { type: 'json_object' },
     label: '道具生成',
@@ -329,77 +326,127 @@ function effectKindSummary(effect) {
 
 // ── 开箱 ──
 
-/**
- * 开启每日宝箱：进程内锁定防重复开箱，LLM 调味后入库，
- * 图片异步生成（完成后经 item_ready SSE 事件通知前端，并在此时补记宝箱冷却）。
- * @returns {{ok: true, item: object}|{ok: false, error: string, cooldownRemaining?: number}}
- */
+/** 有库存时留出两秒蓄力，缺货时从现场生成流程领取。 */
 export async function openChest() {
   const db = getDb();
-  const state = getChestState();
-  if (state.generating) {
-    return { ok: false, error: '道具图片生成中，请稍候' };
-  }
-  if (!state.canOpen) {
-    return { ok: false, error: '宝箱冷却中', cooldownRemaining: state.remainingSeconds };
-  }
+  const getItem = db.prepare('SELECT * FROM backpack_items WHERE id = ?');
+  const claim = db.transaction((waited) => {
+    const state = getChestState(db);
+    if (state.generating) return { ok: false, error: '上次开出的道具仍在准备中' };
+    if (!state.canOpen) return { ok: false, error: '宝箱冷却中', cooldownRemaining: state.remainingSeconds };
 
-  chestOpening = true;
+    const stock = db.prepare(`SELECT id FROM backpack_items WHERE ${CHEST_STOCK_SQL} AND status = 'ready' ORDER BY id LIMIT 1`).get();
+    if (!stock) {
+      const id = insertChestItem(db, rollEffectKey(), 'me', 'generating');
+      return { ok: true, item: getItem.get(id) };
+    }
+    if (!waited) return null;
+
+    db.prepare(`UPDATE backpack_items SET owner_key = 'me', acquired_at = datetime('now'), version = version + 1
+      WHERE id = ?`).run(stock.id);
+    db.prepare("INSERT INTO gift_history (gift_type) VALUES ('chest')").run();
+    return { ok: true, item: getItem.get(stock.id) };
+  });
+
+  let result = claim.immediate(false);
+  if (!result) {
+    await delay(STOCKED_CHEST_WAIT_MS);
+    result = claim.immediate(true);
+  }
+  if (!result.ok) return result;
+
+  let item = result.item;
+  if (item.status === 'generating') {
+    const prepared = await prepareChestItem(db, item);
+    item = prepared?.item ?? getItem.get(item.id);
+    if (prepared) {
+      generateChestItemImage(db, prepared)
+        .catch(err => console.error('[items] 开箱道具完成提交失败:', err.message))
+        .finally(queueChestRefill);
+    } else {
+      queueChestRefill();
+    }
+  } else {
+    queueChestRefill();
+  }
+  return { ok: true, item: serializeItem(item), chest: getChestState(db) };
+}
+
+function queueChestRefill() {
+  replenishChestStock().catch(err => console.error('[items] 宝箱补货失败:', err.message));
+}
+
+function formatChestItem(effect, flavor = {}) {
+  const name = (typeof flavor.name === 'string' && flavor.name.trim()) ? flavor.name.trim().slice(0, 20) : effect.name;
+  const description = (typeof flavor.description === 'string' && flavor.description.trim())
+    ? flavor.description.trim().slice(0, 200)
+    : `${effectKindSummary(effect)}。主题：${effect.theme || effect.name}。`;
+  const payload = {};
+  if (isClothesKind(effect.kind)) {
+    payload.outfit_name = (typeof flavor.outfit_name === 'string' && flavor.outfit_name.trim())
+      ? flavor.outfit_name.trim().slice(0, 30) : effect.name;
+    payload.outfit_description = (typeof flavor.outfit_description === 'string' && flavor.outfit_description.trim())
+      ? flavor.outfit_description.trim().slice(0, 400) : effect.theme || description;
+  }
+  return { name, description, payloadJson: JSON.stringify(payload) };
+}
+
+function insertChestItem(db, effectKey, owner, status) {
+  const { name, description, payloadJson } = formatChestItem(ITEM_EFFECTS[effectKey]);
+  return db.prepare(`INSERT INTO backpack_items (effect_key, name, description, status, payload_json, owner_key, source_type)
+    VALUES (?, ?, ?, ?, ?, ?, 'chest')`).run(effectKey, name, description, status, payloadJson, owner).lastInsertRowid;
+}
+
+/** 先在库里占一个备货位，再以低优先级逐件生成，避免重复补货或抢占玩家绘图。 */
+export async function replenishChestStock() {
+  if (replenishingChestStock) return;
+  replenishingChestStock = true;
   try {
-    const effectKey = rollEffectKey();
-    const effect = ITEM_EFFECTS[effectKey];
-
-    // LLM 调味（失败时用兜底内容，宝箱不空手）
-    let flavor = {};
-    try {
-      flavor = await generateItemFlavor(effect);
-    } catch (err) {
-      console.error('[items] 道具生成失败，使用兜底内容:', err.message);
-    }
-    const needsOutfit = isClothesKind(effect.kind);
-    const name = (typeof flavor.name === 'string' && flavor.name.trim()) ? flavor.name.trim().slice(0, 20) : effect.name;
-    const description = (typeof flavor.description === 'string' && flavor.description.trim())
-      ? flavor.description.trim().slice(0, 200)
-      : `${effectKindSummary(effect)}。主题：${effect.theme || effect.name}。`;
-    const payload = {};
-    if (needsOutfit) {
-      payload.outfit_name = (typeof flavor.outfit_name === 'string' && flavor.outfit_name.trim())
-        ? flavor.outfit_name.trim().slice(0, 30) : effect.name;
-      payload.outfit_description = (typeof flavor.outfit_description === 'string' && flavor.outfit_description.trim())
-        ? flavor.outfit_description.trim().slice(0, 400) : effect.theme || description;
-    }
-
-    const result = db.prepare(
-      `INSERT INTO backpack_items (effect_key, name, description, status, payload_json, owner_key, source_type)
-       VALUES (?, ?, ?, 'generating', ?, 'me', 'chest')`
-    ).run(effectKey, name, description, JSON.stringify(payload));
-
-    const item = db.prepare(`SELECT * FROM backpack_items WHERE id = ? AND ${PLAYER_ITEM_SQL}`).get(result.lastInsertRowid);
-    const imagePrompt = (typeof flavor.image_prompt === 'string' && flavor.image_prompt.trim())
-      ? flavor.image_prompt.trim()
-      : `game item icon, ${effect.theme || effect.name}, floating, glowing softly, no humans, simple background, best quality`;
-    generateItemImageAsync(item.id, imagePrompt).catch(err => {
-      // DB failures leave generating intact for the scheduler; avoid an unhandled rejection.
-      console.error('[items] 道具图片完成提交失败:', err.message);
+    const db = getDb();
+    const reserve = db.transaction(() => {
+      const { count } = db.prepare(`SELECT COUNT(*) AS count FROM backpack_items WHERE ${CHEST_STOCK_SQL}
+        AND status IN ('generating', 'ready')`).get();
+      if (count >= CHEST_STOCK_LIMIT) return null;
+      const effectKey = rollEffectKey();
+      return { id: insertChestItem(db, effectKey, 'chest_stock', 'generating'), effect_key: effectKey };
     });
-
-    return { ok: true, item: serializeItem(item) };
+    for (let slot = 0; slot < CHEST_STOCK_LIMIT; slot++) {
+      const stock = reserve.immediate();
+      if (!stock) break;
+      const prepared = await prepareChestItem(db, stock);
+      if (prepared) await generateChestItemImage(db, prepared);
+    }
   } finally {
-    chestOpening = false;
+    replenishingChestStock = false;
   }
 }
 
-/** 异步生成道具图标（512×512，失败时置 ready 无图，前端走兜底图标） */
-async function generateItemImageAsync(itemId, imagePrompt) {
-  const db = getDb();
-  const snapshot = db.prepare(`SELECT version FROM backpack_items WHERE id = ? AND ${CHEST_ITEM_SQL}
-    AND status = 'generating' AND locked_by IS NULL`).get(itemId);
-  if (!snapshot) return;
+async function prepareChestItem(db, { id, effect_key: effectKey }) {
+  const effect = ITEM_EFFECTS[effectKey];
+  let flavor = {};
+  try {
+    flavor = await generateItemFlavor(effect);
+  } catch (err) {
+    console.error('[items] 道具生成失败，使用兜底内容:', err.message);
+  }
+  const { name, description, payloadJson } = formatChestItem(effect, flavor);
+  const item = db.prepare(`UPDATE backpack_items SET name = ?, description = ?, payload_json = ?, version = version + 1
+    WHERE id = ? AND ${CHEST_GENERATION_SQL} AND status = 'generating' RETURNING *`).get(name, description, payloadJson, id);
+  if (!item) return null;
+  const imagePrompt = (typeof flavor.image_prompt === 'string' && flavor.image_prompt.trim())
+    ? flavor.image_prompt.trim()
+    : `game item icon, ${effect.theme || effect.name}, floating, glowing softly, no humans, simple background, best quality`;
+  return { item, imagePrompt };
+}
+
+async function generateChestItemImage(db, { item, imagePrompt }) {
+  let url = null;
   try {
     const result = await generateImageRaw(imagePrompt, {
       scene: 'chat',
       disableRAG: true,
       persistPreparation: false,
+      priority: 'low',
       width: 512,
       height: 512,
       artist: '@ebora',
@@ -407,15 +454,14 @@ async function generateItemImageAsync(itemId, imagePrompt) {
     if (!result.success || !result.images?.length) {
       throw new Error(result.error || 'ComfyUI 未返回图片');
     }
-    const url = saveBase64Image('items', `item_${itemId}_${Date.now()}.png`, result.images[0].base64);
-    if (completeChestItem(db, itemId, url, snapshot.version)) {
-      broadcast('item_ready', { itemId, imageUrl: url });
-    } else {
-      if (!db.prepare('SELECT 1 FROM backpack_items WHERE image_url = ? LIMIT 1').get(url)) deleteImageFileByUrl(url);
-    }
+    url = saveBase64Image('items', `item_${item.id}_${Date.now()}.png`, result.images[0].base64);
   } catch (err) {
     console.error('[items] 道具图标生成失败:', err.message);
-    if (completeChestItem(db, itemId, null, snapshot.version)) broadcast('item_ready', { itemId, imageUrl: null });
+  }
+  if (completeChestItem(db, item.id, url, item.version)) {
+    if (item.owner_key === 'me') broadcast('item_ready', { itemId: item.id, imageUrl: url });
+  } else if (url) {
+    deleteImageFileByUrl(url);
   }
 }
 
@@ -484,7 +530,63 @@ export function listBackpack() {
   const pendingItems = db.prepare(
     `SELECT * FROM backpack_items WHERE ${PLAYER_ITEM_SQL} AND status IN ('ready', 'generating') AND collected_at IS NULL ORDER BY id DESC`
   ).all().map(serializeItem);
-  return { items, pendingItems, chest: getChestState() };
+  return { items, pendingItems, chest: getChestState(db), recovery: getRecoveryState(db) };
+}
+
+// 只列出玩家实际使用过的道具。小镇服务和神谕的内部效果载体也标记为 used。
+const RECOVERABLE_ITEM_SQL = `${PLAYER_ITEM_SQL} AND status = 'used'
+  AND collected_at IS NOT NULL AND used_at IS NOT NULL AND locked_by IS NULL
+  AND source_type NOT IN ('inject', 'feature_appearance', 'feature_state')
+  AND NOT EXISTS (SELECT 1 FROM item_recoveries WHERE source_item_id = backpack_items.id)`;
+
+function canReuseItem(item) {
+  const effect = ITEM_EFFECTS[item.effect_key];
+  return item.source_type === 'trade' || Boolean(effect && !effect.injectionOnly);
+}
+
+function getRecoveryState(db, now = Date.now()) {
+  const { pending, next } = db.prepare(`SELECT COUNT(*) AS pending, MIN(recharge_at) AS next
+    FROM item_recoveries WHERE recharge_at > ?`).get(now);
+  return {
+    charges: RECOVERY_CHARGE_LIMIT - pending,
+    maxCharges: RECOVERY_CHARGE_LIMIT,
+    cooldownSeconds: RECOVERY_COOLDOWN_SECONDS,
+    nextChargeAt: next,
+    remainingSeconds: next == null ? 0 : Math.ceil((next - now) / 1000),
+  };
+}
+
+export function listRecoverableItems() {
+  return getDb().prepare(`SELECT * FROM backpack_items WHERE ${RECOVERABLE_ITEM_SQL}
+    ORDER BY used_at DESC, id DESC`).all().filter(canReuseItem).map(row => ({
+    ...serializeItem(row),
+    used_at: row.used_at,
+  }));
+}
+
+/** 恢复为新实例，原道具继续承载已经施加的效果。每条消费记录只能恢复一次。 */
+export function recoverUsedItem(itemId) {
+  const db = getDb();
+  return db.transaction(() => {
+    const item = db.prepare(`SELECT * FROM backpack_items WHERE id = ? AND ${RECOVERABLE_ITEM_SQL}`).get(itemId);
+    if (!item || !canReuseItem(item)) return { ok: false, error: '这件道具已无法恢复，请重新选择' };
+    const now = Date.now();
+    const state = getRecoveryState(db, now);
+    if (state.charges <= 0) return { ok: false, error: '恢复卡还在冷却中' };
+
+    const restored = db.prepare(`INSERT INTO backpack_items
+      (effect_key, name, description, rarity, image_url, status, payload_json,
+       owner_key, source_type, world_id, template_id, template_version, collected_at)
+      VALUES (@effect_key, @name, @description, @rarity, @image_url, 'ready', @payload_json,
+        'me', @source_type, @world_id, @template_id, @template_version, datetime('now'))
+      RETURNING *`).get(item);
+    const interval = RECOVERY_COOLDOWN_SECONDS * 1000;
+    const rechargeAt = state.nextChargeAt == null
+      ? now + interval
+      : state.nextChargeAt + (state.maxCharges - state.charges) * interval;
+    db.prepare('INSERT INTO item_recoveries (source_item_id, recharge_at) VALUES (?, ?)').run(item.id, rechargeAt);
+    return { ok: true, item: serializeItem(restored), recovery: getRecoveryState(db, now) };
+  }).immediate();
 }
 
 /** 收下道具：从「待收下」进入背包列表（幂等，重复收下直接返回现状） */

@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { listBackpack, listActiveEffects, openChest, useItem, discardItem, collectItem, removeActiveEffect, injectCharacterState } from '../services/itemService.js';
+import {
+  listBackpack, listActiveEffects, openChest, listRecoverableItems, recoverUsedItem,
+  useItem, discardItem, collectItem, removeActiveEffect, injectCharacterState,
+} from '../services/itemService.js';
 import { startGiftNarrative, getGiftNarrative } from '../services/itemGiftNarrative.js';
 
 const router = Router();
@@ -15,7 +18,7 @@ router.get('/', (req, res) => {
   }
 });
 
-// POST /api/items/chest/open — 开启每日宝箱（16 小时冷却；道具图片异步生成）
+// POST /api/items/chest/open — 有库存先蓄力两秒，缺货现场生成。
 router.post('/chest/open', async (req, res) => {
   try {
     const result = await openChest();
@@ -25,6 +28,28 @@ router.post('/chest/open', async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error('[items] open chest error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/recovery/items', (req, res) => {
+  try {
+    res.json({ items: listRecoverableItems() });
+  } catch (err) {
+    console.error('[items] list recoverable items error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/recovery/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: '道具编号无效' });
+  try {
+    const result = recoverUsedItem(id);
+    if (!result.ok) return res.status(409).json({ error: result.error });
+    res.json(result);
+  } catch (err) {
+    console.error('[items] recover used item error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

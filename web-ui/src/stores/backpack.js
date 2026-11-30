@@ -6,53 +6,79 @@ import { onEvent } from './unifiedStream.js'
 export const useBackpackStore = defineStore('backpack', () => {
   const items = ref([])
   const pendingItems = ref([])
-  const chest = ref({ canOpen: true, remainingSeconds: 0, cooldownHours: 16 })
+  const chest = ref({ canOpen: false, remainingSeconds: 0, cooldownHours: 16 })
   const chestLoaded = ref(false)
+  const recovery = ref(null)
   const activeEffects = ref([])
   const loading = ref(false)
 
   let pollTimer = null
   let _unsubItemReady = null
   let _pollingRefs = 0
+  let fetchSequence = 0
 
   const usableItems = computed(() => items.value.filter(i => i.status === 'ready'))
   // 红点默认不显示：完成一次真实查询、且确认宝箱就绪后才亮
   const chestReady = computed(() => chestLoaded.value && chest.value.canOpen)
 
   async function fetchItems() {
+    const sequence = ++fetchSequence
     loading.value = true
     try {
       const data = await api.listItems()
+      if (sequence !== fetchSequence) return
       // 生成中的道具不上架：图片就绪（status=ready）后才出现在背包
       items.value = (data.items || []).filter(i => i.status !== 'generating')
       // 待收下：开箱后尚未收下的道具，只在宝箱面板展示
       pendingItems.value = data.pendingItems || []
       chest.value = data.chest || chest.value
       chestLoaded.value = true
+      recovery.value = data.recovery || null
       activeEffects.value = data.activeEffects || []
     } catch (err) {
       console.error('[backpack] fetchItems error:', err)
     } finally {
-      loading.value = false
+      if (sequence === fetchSequence) loading.value = false
     }
   }
 
-  /** 本地倒计时 tick（每秒），把剩余秒数往下降 */
+  /** 从服务器提供的时间点计算，休眠或切到后台后也能追上进度。 */
   function _tickCooldown() {
-    if (chest.value.remainingSeconds > 0) {
-      chest.value.remainingSeconds = Math.max(0, chest.value.remainingSeconds - 1)
-      if (chest.value.remainingSeconds === 0) chest.value.canOpen = true
+    if (!chestLoaded.value) return
+    const now = Date.now()
+    const state = chest.value
+    state.remainingSeconds = Math.max(0, Math.ceil(((state.readyAt ?? 0) - now) / 1000))
+    state.canOpen = !state.generating && state.remainingSeconds === 0
+
+    const card = recovery.value
+    if (card?.nextChargeAt == null) return
+    const interval = card.cooldownSeconds * 1000
+    if (now >= card.nextChargeAt) {
+      const added = Math.min(card.maxCharges - card.charges, Math.floor((now - card.nextChargeAt) / interval) + 1)
+      card.charges += added
+      card.nextChargeAt = card.charges === card.maxCharges ? null : card.nextChargeAt + added * interval
     }
+    card.remainingSeconds = card.nextChargeAt == null ? 0 : Math.ceil((card.nextChargeAt - now) / 1000)
   }
 
   async function openChest() {
-    const result = await api.openChest()
-    if (result.ok) {
-      chest.value.canOpen = false
-      // 冷却从此刻起算
-      chest.value.remainingSeconds = (chest.value.cooldownHours || 16) * 3600
-      await fetchItems()
+    try {
+      const result = await api.openChest()
+      chest.value = result.chest
+      pendingItems.value = [result.item, ...pendingItems.value.filter(item => item.id !== result.item.id)]
+      fetchItems()
+      return result
+    } catch (err) {
+      fetchItems()
+      throw err
     }
+  }
+
+  async function recoverUsedItem(itemId) {
+    const result = await api.recoverUsedItem(itemId)
+    recovery.value = result.recovery
+    items.value = [result.item, ...items.value.filter(item => item.id !== result.item.id)]
+    fetchItems()
     return result
   }
 
@@ -103,7 +129,7 @@ export const useBackpackStore = defineStore('backpack', () => {
       pending.status = 'ready'
       pending.image_url = data.imageUrl || null
     }
-    // 图片完成后后端才写入宝箱冷却，重新拉一次以刷新冷却倒计时
+    // 保留外部道具图片更新通知。
     fetchItems()
   }
 
@@ -124,9 +150,9 @@ export const useBackpackStore = defineStore('backpack', () => {
   }
 
   return {
-    items, pendingItems, chest, activeEffects, loading,
+    items, pendingItems, chest, chestLoaded, recovery, activeEffects, loading,
     usableItems, chestReady,
-    fetchItems, openChest, collectItem, useItem, discardItem, removeActiveEffect,
+    fetchItems, openChest, collectItem, useItem, discardItem, removeActiveEffect, recoverUsedItem,
     startPolling, stopPolling, _tickCooldown,
   }
 })

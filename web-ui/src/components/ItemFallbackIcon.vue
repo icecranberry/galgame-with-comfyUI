@@ -1,5 +1,5 @@
 <template>
-  <div class="item-fallback" title="道具图标生成失败">
+  <div class="item-fallback" title="默认道具图标">
     <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#c9b8a4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <rect x="11" y="7" width="26" height="34" rx="4" transform="rotate(-6 24 24)"/>
       <path d="M19 23 l10 -1"/>
