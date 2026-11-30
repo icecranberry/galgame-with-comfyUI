@@ -25,6 +25,10 @@ import { collectSharedLoraTriggers } from './characterLoraPrompt.js';
 import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
 import { generateNovelaiImage } from './novelaiClient.js';
+import {
+  isImageProviderUnavailable, normalizeImageProvider,
+  reportImageProviderFailure, reportImageProviderSuccess, unavailableImageResult,
+} from './imageServiceHealth.js';
 import { acquireSlot, releaseSlot } from './llmConcurrency.js';
 import { prepareImagePrompt } from './imagePromptPreparer.js';
 
@@ -478,7 +482,14 @@ async function submitWithRetry(rawPrompt, {
     // NovelAI receives the same prepared scene description and artist tags as ComfyUI,
     // but does not use either character or global LoRA data.
     const gameDimensions = scene === 'game' || outputScope === 'game';
-    return submitNovelaiImage(rawPrompt, { artist, onProgress, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
+    try {
+      const result = await submitNovelaiImage(rawPrompt, { artist, onProgress, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
+      reportImageProviderSuccess('novelai');
+      return result;
+    } catch (err) {
+      if (reportImageProviderFailure('novelai', err)) return unavailableImageResult();
+      throw err;
+    }
   }
 
   // 1. 汇总数量标签。需要保留原料原文的自然语言提示词会显式跳过此步。
@@ -521,6 +532,7 @@ async function submitWithRetry(rawPrompt, {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
       }, recomposed?.generation);
+      reportImageProviderSuccess('comfyui');
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
         return { success: true, images: result.images, source: 'api', promptId: result.promptId, wfMode };
@@ -528,6 +540,7 @@ async function submitWithRetry(rawPrompt, {
       lastResult = result;
     } catch (err) {
       console.error(`[imageSkill] ComfyUI attempt ${attempt + 1} failed:`, err.message);
+      if (reportImageProviderFailure('comfyui', err)) return { ...unavailableImageResult(), wfMode };
       lastResult = { success: false, images: [], source: null, error: err.message };
     }
 
@@ -550,6 +563,8 @@ let lastHighTime = 0;
 const QUIET = 180_000;        // 高优任务后 180s 内不派发低优
 
 async function _execute(rawPrompt, opts) {
+  const provider = opts.sourceWorkflow ? 'comfyui' : normalizeImageProvider(opts.imageProvider ?? config.comfyui.imageProvider);
+  if (isImageProviderUnavailable(provider)) return unavailableImageResult();
   activeTaskCount++;
   let slotAcquired = false;
   try {
@@ -559,6 +574,7 @@ async function _execute(rawPrompt, opts) {
         await acquireSlot();
         slotAcquired = true;
       }
+      if (isImageProviderUnavailable(provider)) return unavailableImageResult();
       return await saveGameOutput(await submitWithRetry('', opts), opts);
     }
     const preparation = await prepareImagePrompt(rawPrompt, {
@@ -574,6 +590,7 @@ async function _execute(rawPrompt, opts) {
       await acquireSlot();
       slotAcquired = true;
     }
+    if (isImageProviderUnavailable(provider)) return unavailableImageResult();
     const result = await saveGameOutput(await submitWithRetry(preparation.promptRefined, opts), opts);
     return {
       ...result,

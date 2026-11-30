@@ -18,6 +18,7 @@ import { restartProactiveFreq } from '../services/proactiveChatScheduler.js';
 import { restartEventScheduler } from '../services/eventScheduler.js';
 import { refreshMomentFrequency } from '../services/momentScheduler.js';
 import { restartComfyClient } from '../services/comfyClient.js';
+import { resetImageServiceHealth } from '../services/imageServiceHealth.js';
 import { triggerDisturbCheck } from '../services/disturbModeScheduler.js';
 import { restartWeatherScheduler, triggerUpdate as triggerWeatherUpdate } from '../services/weatherService.js';
 import { applyFromConfig } from '../services/llmConcurrency.js';
@@ -227,6 +228,9 @@ router.put('/comfy', (req, res) => {
   if (url !== undefined || tlsVerify !== undefined) {
     restartComfyClient();
   }
+  if ([url, tlsVerify, imageProvider, novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiApiKey, clearNovelaiApiKey].some(v => v !== undefined)) {
+    resetImageServiceHealth();
+  }
   res.json({ ok: true, ...novelaiConfigPayload(), url: config.comfyui.url });
 });
 
@@ -255,6 +259,7 @@ router.delete('/novelai/profiles/:id', (req, res) => {
 router.post('/novelai/profiles/:id/activate', (req, res) => {
   const result = activateNovelaiProfile(req.params.id);
   if (!result.ok) return res.status(400).json({ error: result.error });
+  resetImageServiceHealth();
   res.json({ ok: true, ...novelaiConfigPayload(), profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
 });
 

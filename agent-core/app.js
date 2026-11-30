@@ -59,6 +59,7 @@ import { startDisturbScheduler } from './src/services/disturbModeScheduler.js';
 import { startReplyQueueScheduler } from './src/services/replyQueueScheduler.js';
 import { initialize as initScheduleManager } from './src/services/scheduleManager.js';
 import { startScheduler as startImageCompressor } from './src/services/imageCompressor.js';
+import { startImageServiceHealth } from './src/services/imageServiceHealth.js';
 import { startMailboxScheduler } from './src/services/mailboxScheduler.js';
 import { startWeatherScheduler } from './src/services/weatherService.js';
 import { startGroupIdleScheduler } from './src/services/groupIdleScheduler.js';
@@ -374,6 +375,7 @@ startItemScheduler();
 restoreInitJob();  // 恢复未完成的初始化向导（断点续跑）
 startTownScheduler();
 startTownNpcStockScheduler(); // 货架：后台 3 天换货 + 预生成图标
+startImageServiceHealth();
 
 // 先启动 HTTP 服务，向量检查异步进行
 const server = app.listen(config.port, () => {
