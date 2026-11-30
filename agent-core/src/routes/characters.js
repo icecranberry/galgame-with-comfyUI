@@ -80,6 +80,15 @@ router.post('/clothing-appearance-draft', async (req, res) => {
   }
 });
 
+function previewText(row) {
+  if (row.content) return row.content.slice(0, 80);
+  try {
+    const images = JSON.parse(row.images || '[]');
+    if (Array.isArray(images) && images.length) return '[图片]';
+  } catch { /* 旧数据里的坏 images 按没有图片处理 */ }
+  return '';
+}
+
 // GET /api/characters — 列出角色，含最近消息摘要
 router.get('/', (req, res) => {
   const db = getDb();
@@ -90,7 +99,7 @@ router.get('/', (req, res) => {
     WITH latest AS (
       SELECT MAX(id) AS id FROM messages WHERE raw_id IS NOT NULL AND conversation_id LIKE 'char_%' GROUP BY conversation_id
     )
-    SELECT m.conversation_id, m.role, m.raw_id, m.speaker, m.content, m.created_at, m.id, latest.id AS latest_id
+    SELECT m.conversation_id, m.role, m.raw_id, m.speaker, m.content, m.images, m.created_at, m.id, latest.id AS latest_id
     FROM latest JOIN messages tail ON tail.id=latest.id JOIN messages m ON m.raw_id=tail.raw_id
     ORDER BY m.raw_id, m.seq, m.id
   `).all();
@@ -125,10 +134,10 @@ router.get('/', (req, res) => {
     const userRel = userRelMap.get(c.id);
     return {
       ...c,
-      last_message: last ? last.content.slice(0, 80) : null,
+      last_message: last ? previewText(last) : null,
       last_dialogue: last?.speaker === 'narrator'
         ? parts.findLast(row => row.speaker !== 'narrator' && row.content)?.content.slice(0, 80) || ''
-        : last?.content.slice(0, 80),
+        : last && previewText(last),
       last_message_at: last?.created_at ? last.created_at.replace(' ', 'T') + '.000Z' : null,
       message_count: countMap.get(convId) || 0,
       relationship_count: relMap.get(c.id) || 0,
