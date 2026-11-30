@@ -97,9 +97,9 @@ async function request(path, { method = 'GET', body, headers, signal } = {}) {
 }
 
 // 统一 SSE 解析循环：按行解析 event:/data: 帧，每帧回调 onEvent(event, data)。
-// data 帧回调 JSON 解析后的对象；仅 event 行时 data 为 undefined。
+// data 帧回调 JSON 解析后的对象；仅 event 行时 data 为 undefined。注释行（如 `: keepalive`）回调 onComment。
 // 读取错误向上抛（由调用方决定静默断开还是向下游报错），流自然结束则正常返回。
-async function consumeSSE(res, onEvent, terminalEvents) {
+async function consumeSSE(res, onEvent, terminalEvents, onComment) {
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -119,6 +119,8 @@ async function consumeSSE(res, onEvent, terminalEvents) {
         eventType = line.slice(7).trim()
         eventId = undefined
         onEvent(eventType, undefined)
+      } else if (line.startsWith(':')) {
+        onComment?.()
       } else if (line.startsWith('id: ')) {
         eventId = Number(line.slice(4))
       } else if (line.startsWith('data: ')) {
@@ -586,7 +588,10 @@ export function chatStream(characterId, message, clientMsgId, { imageMode, townC
             failures = 0
             if (event === 'chat_stream_end') ended = true
             else outerController.enqueue({ event, data })
-          }, ['chat_stream_end'])
+          }, ['chat_stream_end'], () => {
+            failures = 0
+            outerController.enqueue({ event: 'keepalive', data: {} })
+          })
           if (ended || !accepted) {
             outerController.close()
             return
