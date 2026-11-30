@@ -13,6 +13,7 @@
  * - concludeEvent(): 到期/完成后生成结局，存入记忆
  */
 
+import { randomUUID } from 'node:crypto';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
 import { appendOathRing } from './oathUtils.js';
 import { chatWithPreset } from './presets/narrative.js';
@@ -20,7 +21,7 @@ import { generateImageRaw } from './imageSkill.js';
 import { characterLoraActor } from './characterLoraPrompt.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { recordCompletedImageTask } from './imageTaskRecorder.js';
-import { saveBase64Image } from './imagePaths.js';
+import { deleteImageFileByUrl, saveBase64Image } from './imagePaths.js';
 import { config } from '../config.js';
 import { createCharacterTownLifeContext } from './characterTownLifeContext.js';
 import { createTownActorRegistry } from './town/townActorRegistry.js';
@@ -573,6 +574,7 @@ ${customKeyUnderstanding}
 
   // 6. 写入 DB — 初始场景作为 choice_history[0]
   const initialChoiceEntry = [{
+    stepId: randomUUID(),
     branch: 0,
     choice_label: '事件开始',
     choice_text: '',
@@ -968,6 +970,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
   // 6. 更新 choice_history 和 summary
   // 存储上一步的选项信息，用于撤回（undo）时恢复
   const newChoiceEntry = {
+    stepId: randomUUID(),
     branch: event.current_branch + 1,
     choice_label: choice.label,
     choice_text: choice.customText || '',
@@ -979,20 +982,18 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
     prev_choice_c_label: event.choice_c_label || '自由行动',
     prev_prompt: event.prompt || '',
   };
-  choiceHistory.push(newChoiceEntry);
-
-  // 7. 更新 DB（清除 processing 标记，重置强调标记以便下轮重新通知用户）
+  // 7. 在当前历史上追加，保留分支生成期间已保存的补图。
   db.prepare(`
     UPDATE character_events SET
       description = ?, image = ?, prompt = ?,
       choice_a = ?, choice_b = ?, choice_c_label = ?,
-      current_branch = ?, choice_history = ?,
+      current_branch = ?, choice_history = json_insert(COALESCE(NULLIF(choice_history, ''), '[]'), '$[#]', json(?)),
       engaged = 1, processing = 0, emphasis_delivered = 0, last_interaction_at = datetime('now')
     WHERE id = ?
   `).run(
     branchData.description, imageUrl, branchData.prompt,
     branchData.choiceA, branchData.choiceB, '自由行动',
-    event.current_branch + 1, JSON.stringify(choiceHistory),
+    event.current_branch + 1, JSON.stringify(newChoiceEntry),
     event.id
   );
 
@@ -1142,23 +1143,19 @@ ${perspectiveRule}
     }
   }
 
-  // 3. 移到 event_history（保留原始 ID，确保分享卡片等引用不失效）
-  db.prepare(`
-    INSERT INTO event_history (id, character_id, event_type_key, title, description, final_image, summary, conclusion, choice_history, total_branches, engaged, outcome, referenced_character_ids, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    event.id,
-    character.id, event.event_type_key,
-    event.title, event.description, event.image,
-    conclusionData.summary,
-    conclusionData.conclusion || null,
-    event.choice_history, event.current_branch || 0,
-    event.engaged, outcome,
-    event.referenced_character_ids || '[]', event.created_at
-  );
-
-  // 4. 删除活跃事件
-  db.prepare(`DELETE FROM character_events WHERE id = ?`).run(event.id);
+  // 3. 归档当下的奇遇数据，保留生成结局期间已保存的配图和原始 ID。
+  const archived = db.transaction(() => {
+    const inserted = db.prepare(`
+      INSERT INTO event_history (id, character_id, event_type_key, title, description, final_image, summary, conclusion, choice_history, total_branches, engaged, outcome, referenced_character_ids, created_at)
+      SELECT id, character_id, event_type_key, title, description, image, ?, ?, choice_history,
+        COALESCE(current_branch, 0), engaged, ?, COALESCE(referenced_character_ids, '[]'), created_at
+      FROM character_events WHERE id = ?
+    `).run(conclusionData.summary, conclusionData.conclusion || null, outcome, event.id);
+    if (!inserted.changes) return false;
+    db.prepare('DELETE FROM character_events WHERE id = ?').run(event.id);
+    return true;
+  }).immediate();
+  if (!archived) return;
 
   // 5. SSE 广播
   broadcastEventConclusion({
@@ -1227,4 +1224,111 @@ function _parseCharLoras(raw) {
     try { return JSON.parse(raw) } catch { return [] }
   }
   return [];
+}
+
+function sameEventStep(original, current) {
+  if (!current) return false;
+  if (original.stepId || current.stepId) return original.stepId === current.stepId;
+  // 旧奇遇没有幕 ID，仍可使用原有剧情记录核对。
+  return original.branch === current.branch && original.occurredAt === current.occurredAt
+    && original.choice_label === current.choice_label && original.choice_text === current.choice_text
+    && original.summary === current.summary;
+}
+
+function hasEventStepImage(event, history, index) {
+  return Boolean(history[index].image || (index === history.length - 1 && event.image));
+}
+
+/** 补画缺图的原幕。旧幕的提示词存于下一幕的 prev_prompt。 */
+export async function regenerateEventStepImage(eventId, stepIndex, deps = {}) {
+  const db = getDb();
+  const selectEvent = db.prepare(`
+    SELECT *, (status IN ('open', 'engaged') AND datetime(expires_at) > datetime('now')) AS can_fill_image
+    FROM character_events WHERE id = ?
+  `);
+  const event = selectEvent.get(eventId);
+  if (!event) return { ok: false, status: 404, error: '奇遇已结束或不存在' };
+  if (!event.can_fill_image) return { ok: false, status: 410, error: '奇遇已结束' };
+  const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(event.character_id);
+  if (!character) return { ok: false, status: 404, error: 'character_not_found' };
+
+  const history = JSON.parse(event.choice_history || '[]');
+  const index = Number.isInteger(stepIndex) ? stepIndex : history.length - 1;
+  const step = history[index];
+  if (!step) return { ok: false, status: 400, error: '找不到要补图的这一幕' };
+  const changedStep = { ok: false, status: 409, error: '这一幕已变更，请刷新后重试' };
+  const hasImage = { ok: false, status: 409, error: '这一幕已有配图' };
+  if (deps.expectedStepId !== undefined && (step.stepId ?? null) !== deps.expectedStepId) return changedStep;
+  if (hasEventStepImage(event, history, index)) return hasImage;
+  const prompt = index === history.length - 1 ? event.prompt : history[index + 1]?.prev_prompt;
+  if (!prompt) return { ok: false, status: 400, error: '这一幕没有保存配图提示词，无法重新生成' };
+
+  const multiPerson = history[0]?.multiPerson || null;
+  const actorIds = [...new Set([
+    multiPerson?.otherId,
+    ...(index > 0 ? JSON.parse(event.referenced_character_ids || '[]') : []),
+  ].filter(id => id != null && id !== character.id))];
+  const others = actorIds
+    .map(id => db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(id))
+    .filter(Boolean);
+  const seen = new Set();
+  const loras = [character, ...others].flatMap(c => _parseCharLoras(c.loras)).filter(l => {
+    if (seen.has(l.path)) return false;
+    seen.add(l.path);
+    return true;
+  });
+  const charArtist = charArtistOverrideWithFallback(character, others);
+
+  const genResult = await (deps.generateImageRaw || generateImageRaw)(prompt, {
+    ragQuery: step.summary || event.description,
+    artist: charArtist !== null ? charArtist : config.comfyui.eventArtist,
+    width: config.comfyui.eventWidth,
+    height: config.comfyui.eventHeight,
+    scene: 'events',
+    priority: 'high',
+    loras,
+    characterLoraActors: [character, ...others].map(actor => characterLoraActor(actor, {
+      required: actor.id === character.id || actor.id === multiPerson?.otherId,
+    })),
+    ...(!multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+  });
+  if (!genResult.success || !genResult.images?.length) {
+    return { ok: false, status: genResult.errorCode ? 503 : 502, error: genResult.error || '配图没生成出来，请稍后重试', code: genResult.errorCode };
+  }
+
+  const img = genResult.images[0];
+  let imageUrl;
+  try {
+    return db.transaction(() => {
+      const latest = selectEvent.get(eventId);
+      if (!latest?.can_fill_image) return { ok: false, status: 410, error: '奇遇已结束' };
+      const latestHistory = JSON.parse(latest.choice_history || '[]');
+      const latestStep = latestHistory[index];
+      if (!sameEventStep(step, latestStep)) return changedStep;
+      if (hasEventStepImage(latest, latestHistory, index)) return hasImage;
+
+      const isLatest = index === latestHistory.length - 1;
+      imageUrl = saveBase64Image('events', `event_${randomUUID()}_${img.filename || 'comfy.png'}`, img.base64);
+      latestStep.image = imageUrl;
+      db.prepare('UPDATE character_events SET choice_history = ?, image = ? WHERE id = ?')
+        .run(JSON.stringify(latestHistory), isLatest ? imageUrl : latest.image, eventId);
+      recordCompletedImageTask({
+        conversationId: `char_${character.id}_events`,
+        promptOriginal: prompt,
+        promptRefined: genResult.promptRefined || prompt,
+        outputPaths: [imageUrl],
+        style: charArtist !== null ? charArtist : config.comfyui.eventArtist,
+        resolution: `${config.comfyui.eventWidth}x${config.comfyui.eventHeight}`,
+        workflowTemplate: genResult.wfMode,
+        db,
+      });
+      return { ok: true, image: imageUrl, step: index, isLatest };
+    }).immediate();
+  } catch (err) {
+    if (imageUrl) {
+      try { deleteImageFileByUrl(imageUrl); }
+      catch (cleanupErr) { console.warn('[eventGen] Cannot clean up failed event image:', cleanupErr.message); }
+    }
+    throw err;
+  }
 }

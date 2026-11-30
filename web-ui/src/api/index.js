@@ -1274,6 +1274,14 @@ export async function comfyuiHealth() {
   } catch { return { connected: false } }
 }
 
+export function imageServiceStatus() {
+  return request(`/images/service-status`)
+}
+
+export function regenerateEventImage(eventId, step, stepId) {
+  return request(`/events/${encodeURIComponent(eventId)}/regenerate-image`, { method: 'POST', body: { step, stepId } })
+}
+
 export async function imageProviderHealth(data = {}) {
   try {
     return await request(`/images/provider-health`, { method: 'POST', body: data })

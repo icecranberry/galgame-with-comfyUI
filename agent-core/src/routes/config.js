@@ -18,6 +18,7 @@ import { restartProactiveFreq } from '../services/proactiveChatScheduler.js';
 import { restartEventScheduler } from '../services/eventScheduler.js';
 import { refreshMomentFrequency } from '../services/momentScheduler.js';
 import { restartComfyClient } from '../services/comfyClient.js';
+import { resetImageServiceHealth } from '../services/imageServiceHealth.js';
 import { triggerDisturbCheck } from '../services/disturbModeScheduler.js';
 import { restartWeatherScheduler, triggerUpdate as triggerWeatherUpdate } from '../services/weatherService.js';
 import { applyFromConfig } from '../services/llmConcurrency.js';
@@ -226,6 +227,9 @@ router.put('/comfy', (req, res) => {
   // URL 或 TLS 设置变更后立即重启 ComfyUI 客户端连接（使新地址/证书策略立即生效）
   if (url !== undefined || tlsVerify !== undefined) {
     restartComfyClient();
+  }
+  if ([url, tlsVerify, imageProvider].some(v => v !== undefined)) {
+    resetImageServiceHealth();
   }
   res.json({ ok: true, ...novelaiConfigPayload(), url: config.comfyui.url });
 });

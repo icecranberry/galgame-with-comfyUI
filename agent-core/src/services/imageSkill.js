@@ -25,6 +25,10 @@ import { collectSharedLoraTriggers } from './characterLoraPrompt.js';
 import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
 import { generateNovelaiImage } from './novelaiClient.js';
+import {
+  captureLocalComfyHealth, isImageProviderUnavailable, normalizeImageProvider,
+  reportComfyConnectionFailure, reportComfyConnectionSuccess, unavailableImageResult,
+} from './imageServiceHealth.js';
 import { acquireSlot, releaseSlot } from './llmConcurrency.js';
 import { prepareImagePrompt } from './imagePromptPreparer.js';
 
@@ -471,6 +475,7 @@ async function submitWithRetry(rawPrompt, {
   loras, characterLoraActors, customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
   sourceWorkflow,
   imageProvider = config.comfyui.imageProvider,
+  localComfyHealth,
   outputScope,
   normalizeComfyCountTags = true,
 } = {}) {
@@ -521,6 +526,7 @@ async function submitWithRetry(rawPrompt, {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
       }, recomposed?.generation);
+      reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
         return { success: true, images: result.images, source: 'api', promptId: result.promptId, wfMode };
@@ -528,6 +534,7 @@ async function submitWithRetry(rawPrompt, {
       lastResult = result;
     } catch (err) {
       console.error(`[imageSkill] ComfyUI attempt ${attempt + 1} failed:`, err.message);
+      if (reportComfyConnectionFailure(localComfyHealth, err)) return { ...unavailableImageResult(), wfMode };
       lastResult = { success: false, images: [], source: null, error: err.message };
     }
 
@@ -549,7 +556,18 @@ let processingLow = false;
 let lastHighTime = 0;
 const QUIET = 180_000;        // 高优任务后 180s 内不派发低优
 
+function imageProviderForRequest(opts) {
+  return opts.sourceWorkflow ? 'comfyui' : normalizeImageProvider(opts.imageProvider ?? config.comfyui.imageProvider);
+}
+
 async function _execute(rawPrompt, opts) {
+  const provider = imageProviderForRequest(opts);
+  if (isImageProviderUnavailable(provider)) return unavailableImageResult();
+  const submissionOptions = {
+    ...opts,
+    imageProvider: provider,
+    localComfyHealth: provider === 'comfyui' ? captureLocalComfyHealth() : null,
+  };
   activeTaskCount++;
   let slotAcquired = false;
   try {
@@ -559,7 +577,8 @@ async function _execute(rawPrompt, opts) {
         await acquireSlot();
         slotAcquired = true;
       }
-      return await saveGameOutput(await submitWithRetry('', opts), opts);
+      if (isImageProviderUnavailable(provider)) return unavailableImageResult();
+      return await saveGameOutput(await submitWithRetry('', submissionOptions), opts);
     }
     const preparation = await prepareImagePrompt(rawPrompt, {
       ragQuery: opts.ragQuery,
@@ -574,7 +593,8 @@ async function _execute(rawPrompt, opts) {
       await acquireSlot();
       slotAcquired = true;
     }
-    const result = await saveGameOutput(await submitWithRetry(preparation.promptRefined, opts), opts);
+    if (isImageProviderUnavailable(provider)) return unavailableImageResult();
+    const result = await saveGameOutput(await submitWithRetry(preparation.promptRefined, submissionOptions), opts);
     return {
       ...result,
       promptOriginal: preparation.promptOriginal,
@@ -615,6 +635,7 @@ export function isUserQuiet(quietMs = QUIET) {
 }
 
 export async function generateImage(rawPrompt, opts = {}) {
+  if (isImageProviderUnavailable(imageProviderForRequest(opts))) return unavailableImageResult();
   if (opts.priority === 'low') {
     return new Promise((resolve, reject) => {
       lowQueue.push({ rawPrompt, opts, resolve, reject });
@@ -626,14 +647,7 @@ export async function generateImage(rawPrompt, opts = {}) {
 }
 
 export async function generateImageRaw(rawPrompt, opts = {}) {
-  if (opts.priority === 'low') {
-    return new Promise((resolve, reject) => {
-      lowQueue.push({ rawPrompt, opts, resolve, reject });
-      processLowQueue();
-    });
-  }
-  lastHighTime = Date.now();
-  return _execute(rawPrompt, opts);
+  return generateImage(rawPrompt, opts);
 }
 function getComfyLorasRoot() {
   try {

@@ -12,8 +12,8 @@ import { startEditTask, listEditTasks, applyEditTask, discardEditTask, rerunEdit
 import { charArtistOverride } from '../services/characterImageOpts.js';
 import { generateStudioScenePrompt } from '../services/imageStudioScene.js';
 import { resolveAngelImageReference } from '../services/godSays/angelImageReference.js';
-import { config, getNovelaiApiKey } from '../config.js';
-import { checkNovelaiConnection } from '../services/novelaiClient.js';
+import { config } from '../config.js';
+import { checkImageProviderConnection, getImageServiceStatus } from '../services/imageServiceHealth.js';
 import { getState, updateServiceConfig, startFullCompression, cancelCompression } from '../services/imageCompressor.js';
 import { getAllImageDirs, IMAGE_CATEGORIES, LEGACY_CATEGORY, saveBase64Image, getImageDir } from '../services/imagePaths.js';
 import { collectCharacterImageUrls } from '../services/characterImages.js';
@@ -1110,40 +1110,6 @@ router.post('/delete-batch', (req, res) => {
   res.json({ success: true, deleted, failed: failedItems.length, failedItems: failedItems.slice(0, 20) });
 });
 
-async function checkImageProviderConnection({ provider, url, apiKey, model, apiFormat, proxyUrl } = {}) {
-  const activeProvider = provider === 'novelai' ? 'novelai' : 'comfyui';
-  if (activeProvider === 'novelai') {
-    return { provider: activeProvider, ...await checkNovelaiConnection({
-      apiFormat: apiFormat ?? config.comfyui.novelaiApiFormat,
-      url: url ?? config.comfyui.novelaiUrl,
-      apiKey: apiKey ?? getNovelaiApiKey(), model: model ?? config.comfyui.novelaiModel,
-      proxyUrl: proxyUrl ?? config.comfyui.novelaiProxyUrl,
-    }) };
-  }
-
-  const baseUrl = String(url || config.comfyui.url || '').replace(/\/+$/, '');
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const cres = await fetch(`${baseUrl}/system_stats`, { signal: controller.signal });
-    clearTimeout(timer);
-
-    if (cres.ok) {
-      const stats = await cres.json().catch(() => ({}));
-      return {
-        connected: true,
-        provider: 'comfyui',
-        url: baseUrl,
-        device: stats.devices?.[0]?.name || stats.system?.device || 'unknown',
-        vram_total: stats.devices?.[0]?.vram_total || 0,
-      };
-    }
-    return { connected: false, provider: 'comfyui', url: baseUrl };
-  } catch {
-    return { connected: false, provider: 'comfyui', url: baseUrl };
-  }
-}
-
 // POST /api/images/provider-health — 检查当前编辑中的图像服务
 router.post('/provider-health', async (req, res) => {
   res.json(await checkImageProviderConnection(req.body || {}));
@@ -1152,6 +1118,11 @@ router.post('/provider-health', async (req, res) => {
 // GET /api/images/comfyui-health — 保留旧接口，同时检查当前选中的图像服务
 router.get('/comfyui-health', async (req, res) => {
   res.json(await checkImageProviderConnection({ provider: config.comfyui.imageProvider }));
+});
+
+// GET /api/images/service-status — 后台持续探测得到的图片服务可用状态
+router.get('/service-status', (req, res) => {
+  res.json(getImageServiceStatus());
 });
 
 // ── 图片压缩 API ──

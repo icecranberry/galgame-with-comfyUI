@@ -144,6 +144,7 @@ function _connect() {
     item_gift_progress:        d => _dispatch('item_gift_progress', d),
     // 神说世界事件 / 工作卡实时更新
     god_world_event:           d => _dispatch('god_world_event', d),
+    image_service_status:      d => _dispatch('image_service_status', d),
   }, {
     onClose: _scheduleReconnect,
   })

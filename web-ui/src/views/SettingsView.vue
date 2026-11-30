@@ -924,7 +924,7 @@ type="range" min="0" :max="MOMENT_FREQ_STEPS.length - 1" step="1"
         </Transition>
         <div class="sr">
           <span :class="['sd', health?.connected ? 'on' : 'off']"></span>
-          <span>{{ health?.connected ? '已连接' : health?.connected === null ? '尚未验证' : '未连接' }}</span>
+          <span>{{ health?.connected ? '已连接' : health?.connected === false ? '未连接' : '尚未验证' }}</span>
           <span v-if="health?.provider === 'novelai' && health?.modelAvailable === false" class="conn-health-hint">当前模型未在服务端模型列表中</span>
           <span v-else-if="health?.error || health?.message" class="conn-health-hint">{{ health.error || health.message }}</span>
         </div>
@@ -1308,6 +1308,7 @@ import DeepseekSetup from '../components/DeepseekSetup.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
 import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
+import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import BeforeAfterSlider from '../components/BeforeAfterSlider.vue'
@@ -1553,7 +1554,13 @@ const disturbDialog = reactive({
 })
 const dirty = ref(false)
 const saved = ref(false)
-const health = ref(null)
+const manualHealth = ref(null)
+const imageService = useImageServiceStatus()
+const health = computed(() => {
+  if (manualHealth.value) return manualHealth.value
+  if (connDirty.value || imageProvider.value !== imageService.provider) return null
+  return { connected: imageService.connected, message: imageService.message }
+})
 
 const presets = [
   { label: '768×512', width: 768, height: 512 },
@@ -1894,7 +1901,7 @@ async function applyNovelaiRelayConfig() {
     novelaiApiFormat.value = 'relay'
     novelaiModels.value = []
     novelaiUrl.value = result.novelaiUrl || url
-    health.value = null
+    manualHealth.value = null
     connSaved.value = true
     setTimeout(() => { connSaved.value = false }, 2000)
     showNovelaiRelayModal.value = false
@@ -2383,14 +2390,13 @@ onMounted(async () => {
   } catch {
     llmSetupMode.value = 'error'
   }
-  await checkHealth()
   await loadArtistFavorites()
 })
 
 function markDirty() { dirty.value = true; saved.value = false }
-function markConnDirty() { connDirty.value = true; connSaved.value = false; health.value = null }
+function markConnDirty() { connDirty.value = true; connSaved.value = false; manualHealth.value = null }
 async function onImageProviderChange(provider) {
-  health.value = null
+  manualHealth.value = null
   try {
     const result = await updateComfyConfig({ imageProvider: provider })
     settingsStore.setImageProvider(result.imageProvider)
@@ -2443,7 +2449,7 @@ function applyNovelaiConfig(data) {
   novelaiApiKeyCleared.value = false
   connDirty.value = false
   connSaved.value = false
-  health.value = null
+  manualHealth.value = null
 }
 
 async function loadNovelaiProfiles(data) {
@@ -2641,7 +2647,6 @@ async function saveComfyUrl() {
     setTimeout(() => connSaved.value = false, 2000)
     // 保存会同步进当前激活的配置快照，刷新胶囊上的密钥/模型状态
     if (imageProvider.value === 'novelai') await loadNovelaiProfiles()
-    await checkHealth()
   } catch (err) {
     toastFn?.(err.message || '生图连接设置保存失败', 'error')
   }
@@ -2656,7 +2661,7 @@ async function checkHealth() {
     model: novelaiModel.value,
     ...(novelaiApiKey.value.trim() || novelaiApiKeyCleared.value ? { apiKey: novelaiApiKey.value.trim() } : {}),
   })
-  health.value = result
+  manualHealth.value = result
   if (result.provider === 'novelai') {
     novelaiModels.value = result.models?.length
       ? result.models.map(model => ({ value: model, label: model }))
@@ -2675,7 +2680,7 @@ async function fetchNovelaiModels() {
       model: novelaiModel.value,
       ...(novelaiApiKey.value.trim() || novelaiApiKeyCleared.value ? { apiKey: novelaiApiKey.value.trim() } : {}),
     })
-    health.value = result
+    manualHealth.value = result
     novelaiModels.value = result.models?.length
       ? result.models.map(model => ({ value: model, label: model }))
       : novelaiApiFormat.value === 'relay' ? [] : novelaiBuiltinModels

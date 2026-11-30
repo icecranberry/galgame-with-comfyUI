@@ -26,6 +26,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { submitWorkflow, uploadImage, apiToGui, guiToApi } from './comfyClient.js';
+import { captureLocalComfyHealth, IMAGE_SERVICE_UNAVAILABLE, reportComfyConnectionFailure } from './imageServiceHealth.js';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
@@ -352,7 +353,18 @@ export async function flattenTransparentOnWhite(buffer) {
  * @param {string} [opts.output]       - 'file' 写文件（默认）| 'buffer' 仅返回 base64
  * @returns {Promise<{success: boolean, wfPath: string, filename: string}>}
  */
-export async function refineImage({
+export async function refineImage(options) {
+  const health = captureLocalComfyHealth();
+  if (health?.connected === false) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+  try {
+    return await refineImageOnComfy(options);
+  } catch (err) {
+    if (reportComfyConnectionFailure(health, err)) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+    throw err;
+  }
+}
+
+async function refineImageOnComfy({
   filePath, outPath, promptText, artist, loras, customWorkflow, sourceMode, sourceWorkflow, scene, workflowScene, onProgress,
   buffer, ext, output = 'file',
 }) {

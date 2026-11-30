@@ -7,6 +7,7 @@ import { chatWithPreset } from '../services/presets/narrative.js';
 import { config } from '../config.js';
 import { getMomentDelay } from '../services/momentTiming.js';
 import { generateImageRaw } from '../services/imageSkill.js';
+import { IMAGE_SERVICE_UNAVAILABLE, IMAGE_SERVICE_UNAVAILABLE_CODE, isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { characterLoraActor } from '../services/characterLoraPrompt.js';
 import { matchCharactersInImagePrompt } from '../services/groupImageLoraMatcher.js';
 import { charArtistOverrideWithFallback } from '../services/characterImageOpts.js';
@@ -406,6 +407,9 @@ router.post('/:id/regenerate-image', async (req, res) => {
     'SELECT id, character_id, npc_id, content, prompt, resolution, style FROM moment_posts WHERE id = ?'
   ).get(req.params.id);
   if (!post) return res.status(404).json({ error: 'Post not found' });
+  if (isImageProviderUnavailable()) {
+    return res.status(503).json({ error: IMAGE_SERVICE_UNAVAILABLE, code: IMAGE_SERVICE_UNAVAILABLE_CODE });
+  }
 
   // 作者可能是角色（character_id）或镇民（npc_id，character_id 为 NULL），两者都支持补图
   const isNpcPost = post.character_id == null;
@@ -442,7 +446,9 @@ router.post('/:id/regenerate-image', async (req, res) => {
           postId: post.id,
         }));
     if (imageUrls.length === 0) {
-      return res.status(502).json({ error: '图片生成失败，请稍后重试' });
+      return isImageProviderUnavailable()
+        ? res.status(503).json({ error: IMAGE_SERVICE_UNAVAILABLE, code: IMAGE_SERVICE_UNAVAILABLE_CODE })
+        : res.status(502).json({ error: '图片生成失败，请稍后重试' });
     }
     const prompt = usedPrompts.length > 0 ? usedPrompts.join('\n---\n') : post.prompt;
     db.prepare(`

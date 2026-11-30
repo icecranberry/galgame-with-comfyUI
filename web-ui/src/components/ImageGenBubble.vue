@@ -48,8 +48,8 @@
     <div v-if="genStatus === 'error'" class="igb-gen" :style="genBoxStyle">
       <div class="igb-placeholder igb-error">
         <div style="font-size:36px">&#x26A0;&#xFE0F;</div>
-        <div class="igb-error-text">{{ msg.genError || '生成失败，请重试' }}</div>
-        <linshe-button v-if="retryable" class="igb-retry" @click="$emit('retry')">重试</linshe-button>
+        <div class="igb-error-text">{{ errorText }}</div>
+        <linshe-button v-if="retryable" class="igb-retry" :disabled="!imageService.available" @click="$emit('retry')">重试</linshe-button>
       </div>
     </div>
   </div>
@@ -59,8 +59,10 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useSettingsStore } from '../stores/settings.js'
 import LinsheButton from './ui/LinsheButton.vue'
+import { useImageServiceStatus } from '../stores/imageService.js'
 
 const settings = useSettingsStore()
+const imageService = useImageServiceStatus()
 
 const props = defineProps({
   msg: { type: Object, required: true },
@@ -159,6 +161,14 @@ const statusText = computed(() => {
   if (genStatus.value === 'retrying') return '发送失败，重试中...'
   if (genStatus.value === 'pending') return '发送中...'
   return '发送中...'
+})
+
+// 旧消息里存的是底层网络错误原文，玩家看不懂
+const TRANSPORT_ERROR = /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|socket hang up/i
+const errorText = computed(() => {
+  const raw = props.msg.genError
+  if (!raw) return imageService.available ? '生成失败，请重试' : '图片服务未连接'
+  return TRANSPORT_ERROR.test(raw) ? '图片服务未连接' : raw
 })
 
 // 重试时 ring 变为橙色
