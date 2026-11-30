@@ -233,12 +233,12 @@ router.get('/by-id/:id', (req, res) => {
   });
 });
 
-// POST /api/events/:id/regenerate-image — 补画某一幕没生成出来的配图，body: { step }
+// POST /api/events/:id/regenerate-image — 补画某一幕没生成出来的配图，body: { step, stepId }
 router.post('/:id/regenerate-image', async (req, res) => {
   if (parseTownNpcEventId(req.params.id)) return res.status(400).json({ error: '镇民奇遇暂不支持重新生成配图' });
-  const step = req.body?.step;
+  const { step, stepId } = req.body || {};
   try {
-    const result = await regenerateEventStepImage(Number(req.params.id), Number.isInteger(step) ? step : undefined);
+    const result = await regenerateEventStepImage(Number(req.params.id), step, { expectedStepId: stepId });
     if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
     res.json(result);
   } catch (err) {

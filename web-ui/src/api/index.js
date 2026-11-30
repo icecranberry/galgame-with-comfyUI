@@ -1273,8 +1273,8 @@ export function imageServiceStatus() {
   return request(`/images/service-status`)
 }
 
-export function regenerateEventImage(eventId, step) {
-  return request(`/events/${encodeURIComponent(eventId)}/regenerate-image`, { method: 'POST', body: { step } })
+export function regenerateEventImage(eventId, step, stepId) {
+  return request(`/events/${encodeURIComponent(eventId)}/regenerate-image`, { method: 'POST', body: { step, stepId } })
 }
 
 export async function imageProviderHealth(data = {}) {

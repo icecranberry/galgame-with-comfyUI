@@ -50,7 +50,7 @@
         v-if="canRetryImage"
         variant="secondary"
         size="sm"
-        :loading="retryingSteps.has(latestStepIndex)"
+        :loading="retryingSteps.has(retryKey(latestStepIndex))"
         :disabled="!imageService.available"
         @click.stop="retryImage(latestStepIndex)"
       >
@@ -115,7 +115,7 @@
                     v-if="canRetryImage"
                     variant="secondary"
                     size="sm"
-                    :loading="retryingSteps.has(i)"
+                    :loading="retryingSteps.has(retryKey(i))"
                     :disabled="!imageService.available"
                     @click.stop="retryImage(i)"
                   >
@@ -326,23 +326,35 @@ const latestStepIndex = computed(() => Math.max(0, choiceHistory.value.length - 
 const canRetryImage = computed(() =>
   !isExpired.value && !isBuildingFeature.value && Number.isInteger(Number(props.event.id)))
 
+function retryKey(step) {
+  return choiceHistory.value[step]?.stepId ?? step
+}
+
 function imageStateText(step) {
-  if (retryingSteps.has(step)) return '配图生成中…'
+  if (retryingSteps.has(retryKey(step))) return '配图生成中…'
   return imageService.available ? '配图没生成出来' : '图片服务未连接'
 }
 
 async function retryImage(step) {
-  if (retryingSteps.has(step)) return
-  retryingSteps.add(step)
+  const target = choiceHistory.value[step]
+  const key = retryKey(step)
+  if (!target || retryingSteps.has(key)) return
+  const eventId = props.event.id
+  const stepId = target.stepId ?? null
+  retryingSteps.add(key)
   try {
-    const result = await api.regenerateEventImage(props.event.id, step)
-    const entry = props.event.choice_history?.[result.step]
-    if (entry) entry.image = result.image
-    if (result.isLatest) props.event.image = result.image
+    const result = await api.regenerateEventImage(eventId, step, stepId)
+    const entry = choiceHistory.value[step]
+    if (props.event.id !== eventId || isExpired.value || !entry
+      || (entry.stepId ?? null) !== stepId || entry.occurredAt !== target.occurredAt) return
+    const isLatest = step === choiceHistory.value.length - 1
+    if (entry.image || (isLatest && props.event.image)) return
+    entry.image = result.image
+    if (isLatest) props.event.image = result.image
   } catch (err) {
     toastFn?.(err.message, 'error')
   } finally {
-    retryingSteps.delete(step)
+    retryingSteps.delete(key)
   }
 }
 
