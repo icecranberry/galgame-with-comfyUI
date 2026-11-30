@@ -228,7 +228,7 @@ router.put('/comfy', (req, res) => {
   if (url !== undefined || tlsVerify !== undefined) {
     restartComfyClient();
   }
-  if ([url, tlsVerify, imageProvider, novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiApiKey, clearNovelaiApiKey].some(v => v !== undefined)) {
+  if ([url, tlsVerify, imageProvider].some(v => v !== undefined)) {
     resetImageServiceHealth();
   }
   res.json({ ok: true, ...novelaiConfigPayload(), url: config.comfyui.url });
@@ -259,7 +259,6 @@ router.delete('/novelai/profiles/:id', (req, res) => {
 router.post('/novelai/profiles/:id/activate', (req, res) => {
   const result = activateNovelaiProfile(req.params.id);
   if (!result.ok) return res.status(400).json({ error: result.error });
-  resetImageServiceHealth();
   res.json({ ok: true, ...novelaiConfigPayload(), profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
 });
 

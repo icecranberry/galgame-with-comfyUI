@@ -2,7 +2,7 @@ import { reactive, readonly } from 'vue'
 import * as api from '../api/index.js'
 import { onEvent } from './unifiedStream.js'
 
-const state = reactive({ available: true, message: null, provider: null })
+const state = reactive({ available: true, connected: null, message: null, provider: null })
 let started = false
 
 function apply(status) {
@@ -10,6 +10,7 @@ function apply(status) {
   state.available = status.available !== false
   state.message = status.message || null
   state.provider = status.provider || null
+  state.connected = status.providers?.[state.provider]?.connected ?? null
 }
 
 function refresh() {

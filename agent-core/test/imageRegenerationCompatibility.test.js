@@ -174,8 +174,8 @@ test('真实提交分支按原场景过滤最新全局配置，模型执行失�
     filterGlobalLoras: imageSkill.filterGlobalLoras,
     buildWorkflow: () => { throw new Error('must not rebuild source image'); },
     submitNovelaiImage: () => { throw new Error('must not change original provider'); },
-    reportImageProviderSuccess: () => {},
-    reportImageProviderFailure: () => false,
+    reportComfyConnectionSuccess: () => {},
+    reportComfyConnectionFailure: () => false,
     submitWorkflow: async (prompt, _, record) => {
       submitted = prompt; generation = record;
       if (fail) throw new Error('missing model');

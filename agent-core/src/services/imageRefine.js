@@ -26,7 +26,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { submitWorkflow, uploadImage, apiToGui, guiToApi } from './comfyClient.js';
-import { IMAGE_SERVICE_UNAVAILABLE, isImageProviderUnavailable, reportImageProviderFailure } from './imageServiceHealth.js';
+import { captureLocalComfyHealth, IMAGE_SERVICE_UNAVAILABLE, reportComfyConnectionFailure } from './imageServiceHealth.js';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
@@ -354,11 +354,12 @@ export async function flattenTransparentOnWhite(buffer) {
  * @returns {Promise<{success: boolean, wfPath: string, filename: string}>}
  */
 export async function refineImage(options) {
-  if (isImageProviderUnavailable('comfyui')) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+  const health = captureLocalComfyHealth();
+  if (health?.connected === false) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
   try {
     return await refineImageOnComfy(options);
   } catch (err) {
-    if (reportImageProviderFailure('comfyui', err)) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+    if (reportComfyConnectionFailure(health, err)) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
     throw err;
   }
 }

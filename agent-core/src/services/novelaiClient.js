@@ -160,10 +160,6 @@ async function withTransport(options, run, dependencies = {}) {
   } catch (error) {
     const wrapped = new NovelaiError(describeNovelaiError(signal?.aborted ? signal.reason : error, key), error.status);
     if (error?.noDetectionEndpoint) wrapped.noDetectionEndpoint = true;
-    if (!(error instanceof NovelaiError) && error?.status == null
-      && (error?.message === 'fetch failed' || error?.name === 'TimeoutError' || signal?.aborted || error?.cause?.code)) {
-      wrapped.transport = true;
-    }
     throw wrapped;
   } finally { await dispatcher?.close(); }
 }
