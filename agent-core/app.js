@@ -212,7 +212,7 @@ console.log('============================================');
 getDb();
 initGames();
 photoStudioQueue.start();
-console.log('[db] SQLite initialized');
+console.log('[db] 哼，区区一把锁。旧日卷宗，尽数向吾敞开！（SQLite 已初始化）');
 
 // 恢复激活的 LLM profile 到内存 config。
 // 不做这一步的话，config.llm 会一直停在 .env 的值（LLM_API_KEY），而
@@ -222,8 +222,8 @@ console.log('[db] SQLite initialized');
   const activeId = getActiveProfileId();
   if (activeId) {
     const r = activateLlmProfile(activeId);
-    if (r?.ok) console.log(`[config] restored active LLM profile: ${activeId}`);
-    else console.log(`[config] active LLM profile not found: ${activeId}`);
+    if (r?.ok) console.log(`[config] 旧契已续。已恢复当前 LLM 方案 ${activeId}`);
+    else console.log(`[config] 找不到当前 LLM 方案 ${activeId}`);
   }
 }
 
@@ -319,7 +319,6 @@ autoDetectWorkflowMode();
 
 // 初始化角色名称注册表（交叉引用检索）
 refreshCharSearch();
-console.log('[search] Character name registry loaded');
 
 // 初始化后台 LLM 并发限制（云端 API 用户自动跳过，零开销）
 applyFromConfig(config);
@@ -377,26 +376,25 @@ startTownNpcStockScheduler(); // 货架：后台 3 天换货 + 预生成图标
 
 // 先启动 HTTP 服务，向量检查异步进行
 const server = app.listen(config.port, () => {
-  console.log(`[agent-core] http://localhost:${config.port}`);
-  console.log('============================================');
+  console.log(`[agent-core] 界门已裂，吾之领域于此展开！（主控已开始监听） http://localhost:${config.port}`);
 });
 // 缩短 keep-alive 空闲超时，避免 Vite 代理在进程重启后复用到已死连接
 server.keepAliveTimeout = 5000;
 
 // 异步检查向量服务（不阻塞启动）
 (async () => {
-  console.log('[vector] checking connection to', config.vectorService.url);
+  console.log('[vector] 界门彼端的回声啊，若听见吾的声音，便报上暗号。（正在探测向量服务）', config.vectorService.url);
   let retries = 0;
   while (true) {
     const ok = await vectorHealth();
     if (ok) {
-      console.log('[vector] connected');
-      setImmediate(() => ensureDefaultMemoryIndexes().catch(error => console.warn('[memory] default index initialization failed:', error.message)));
+      console.log('[vector] 认得你了！沉眠的万千回忆，奉旧约归来吧！（向量服务已连接）');
+      setImmediate(() => ensureDefaultMemoryIndexes().catch(error => console.warn('[memory] 默认记忆索引初始化失败｜', error.message)));
       break;
     }
     retries++;
     if (retries === 6) {
-      console.warn('[vector] WARNING: not reachable — vector search, memory extraction degraded; retrying every 30 seconds');
+      console.warn('[vector] 向量服务无法连接，向量搜索和记忆提取已降级，每 30 秒重试一次');
     }
     await new Promise(r => setTimeout(r, retries < 6 ? 3000 : 30000));
   }
@@ -433,7 +431,7 @@ const shutdown = async () => {
   // Plugin cleanup must not delay the existing hard shutdown deadline.
   setTimeout(() => process.exit(1), 5000).unref();
   photoStudioQueue.dispose();
-  console.log('\n[agent-core] shutting down...');
+  console.log('\n[agent-core] 主控进入休眠，正在关闭…');
   stopMemoryIndexWorker();
   stopConsolidationScheduler();
   stopGodSays();
@@ -445,9 +443,9 @@ const shutdown = async () => {
   try {
     const db = getDb();
     const r = db.pragma('wal_checkpoint(TRUNCATE)');
-    console.log(`[db] WAL checkpointed before shutdown: ${r[0]?.checkpointed || 0} pages`);
+    console.log(`[db] 档案已封卷，退出前写回 ${r[0]?.checkpointed || 0} 页 WAL`);
   } catch (e) {
-    console.warn('[db] WAL checkpoint failed:', e.message);
+    console.warn('[db] WAL 检查点写入失败｜', e.message);
   }
 
   // 2. 先关 HTTP 服务（拒绝新连接），再清理资源

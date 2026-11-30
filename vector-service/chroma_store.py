@@ -67,7 +67,7 @@ def _get_collection(corpus: str = DEFAULT_CORPUS):
             metadata={"hnsw:space": "cosine"},
             embedding_function=None,
         )
-        print(f"[chroma] collection '{name}' ready, count={_collections[name].count()}")
+        print(f"[chroma] 向量馆藏「{name}」已就绪，共 {_collections[name].count()} 条记录")
     return _collections[name]
 
 

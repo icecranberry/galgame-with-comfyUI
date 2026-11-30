@@ -204,9 +204,9 @@ export function restoreInitJob() {
     // 存量存档自愈：旧版本卡在「素材不足」的向导补一次兜底认领，能布图就推回「可布图」
     healInsufficientLayoutAssets();
     persistJob();
-    console.log(`[townInit] job restored: status=${job.status}`);
+    console.log(`[townInit] 旧日卷册已续写。已恢复开镇向导，状态 ${job.status}`);
   } catch (err) {
-    console.warn('[townInit] restore job failed:', err?.message);
+    console.warn('[townInit] 开镇向导存档恢复失败｜原始错误', err?.message);
   }
 }
 

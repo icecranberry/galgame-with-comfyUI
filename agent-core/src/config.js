@@ -681,7 +681,7 @@ export function updateFeatureFlag(key, value) {
   const boolVal = value === true || value === 'true';
   config.features[key] = boolVal;
   persistSettingSync(`feature_${key}`, String(boolVal));
-  console.log(`[config] Feature ${key} = ${boolVal}`);
+  console.log(`[config] 功能契印 ${key} · ${boolVal ? '已启用' : '已关闭'}`);
 }
 
 /**
@@ -757,7 +757,7 @@ export function updateBackgroundConcurrency(value) {
   const n = Math.max(1, Math.min(10, parseInt(value, 10) || 3));
   config.features.backgroundLLMMaxConcurrency = n;
   persistSettingSync('feature_backgroundLLMMaxConcurrency', String(n));
-  console.log(`[config] backgroundLLMMaxConcurrency = ${n}`);
+  console.log(`[config] 后台 LLM 并发上限配置为 ${n}（backgroundLLMMaxConcurrency）`);
 }
 
 /**

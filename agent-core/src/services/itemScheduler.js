@@ -34,7 +34,7 @@ export function startItemScheduler() {
   if (timer) return;
   timer = setInterval(tick, TICK_INTERVAL_MS);
   replenishChestStock().catch(err => console.error('[itemScheduler] 宝箱备货失败:', err.message));
-  console.log('[itemScheduler] started (every 10 min)');
+  console.log('[itemScheduler] 道具巡夜开始，每 10 分钟检查一次');
 }
 
 export function stopItemScheduler() {

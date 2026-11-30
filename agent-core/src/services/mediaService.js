@@ -85,7 +85,7 @@ let lastAutoAt = 0;             // 上次自动补充时间
 export function initializeMediaAutoSchedule(now = Date.now()) {
   if (!config.isDev || lastAutoAt !== 0) return;
   lastAutoAt = now;
-  console.log('[media] Dev mode: automatic generation waits one interval after startup');
+  console.log('[media] 卷册暂且合上。开发模式启动后等待一个周期，再自动生成内容');
 }
 
 function imagePostScope(postIds) {

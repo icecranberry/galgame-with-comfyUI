@@ -430,7 +430,7 @@ async function purgeEpochLogs(db, currentEpoch, budgetMs) {
 
 export function startTownScheduler() {
   if (!config.features.town) {
-    console.log('[town] feature disabled, scheduler skipped');
+    console.log('[town] 小镇功能未启用，已跳过调度');
     return;
   }
   if (shared.running) return;
@@ -452,7 +452,7 @@ export function startTownScheduler() {
   shared.purgeTimer = setInterval(() => {
     if (shared.running) purgeTownActionHistory().catch(err => console.warn('[town] action purge failed:', err?.message || err));
   }, TOWN_ACTION_PURGE_INTERVAL_MS);
-  console.log(`[town] scheduler started (tick=${config.town.tickSeconds}s, simSubtick=${TOWN_SIM_SUBTICK_MS / 1000}s, maps=${runtimes.size}${shared.playerMapId ? '' : ', 等待世界初始化'})`);
+  console.log(`[town] 长街、屋脊、未燃的灯火——吾命你们从无名的纸上苏醒！小镇每 ${config.town.tickSeconds} 秒调度一轮，模拟每 ${TOWN_SIM_SUBTICK_MS / 1000} 秒一步，已载入 ${runtimes.size} 张地图${shared.playerMapId ? '' : '，等待世界初始化'}`);
 }
 
 export function stopTownScheduler() {

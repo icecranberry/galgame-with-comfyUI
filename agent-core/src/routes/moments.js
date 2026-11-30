@@ -734,7 +734,7 @@ async function generateMomentPostImpl(character, opts = {}) {
 
   // 1.6 配图掷骰：70% 一张 / 20% 两张 / 10% 三张，prompt 由下面的 LLM 调用一并给出
   const imageCount = pickMomentImageCount();
-  if (imageCount > 1) console.log(`[moments] ${character.display_name} posts ${imageCount} images this time`);
+  if (imageCount > 1) console.log(`[moments] ${character.display_name} 这条朋友圈拟配 ${imageCount} 张图`);
 
   // 2. 创建 pending 记录
   const priorGodPost = opts.godDeliveryKey ? db.prepare('SELECT id FROM moment_posts WHERE god_delivery_key=?').get(opts.godDeliveryKey) : null;

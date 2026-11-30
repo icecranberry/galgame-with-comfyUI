@@ -365,7 +365,7 @@ const SYNC_CHECK_INTERVAL_MS = 60 * 1000;
 
 export function startKnowledgeSyncScheduler() {
   if (syncSchedulerTimer) return;
-  console.log('[imagePromptKnowledge] sync scheduler started (runs when user is quiet)');
+  console.log('[imagePromptKnowledge] 画师的秘典「无言之页」，只在四下寂静时翻开。（用户空闲时同步生图提示词知识库）');
   setTimeout(syncTick, 15 * 1000);
   syncSchedulerTimer = setInterval(syncTick, SYNC_CHECK_INTERVAL_MS);
 }

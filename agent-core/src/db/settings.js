@@ -363,6 +363,6 @@ export function loadSystemSettings(db) {
     }
   }
   if (applied > 0) {
-    console.log(`[db] system_settings: ${applied} keys applied to config`);
+    console.log(`[db] 敕令入册。已载入 ${applied} 项系统设置（system_settings）`);
   }
 }

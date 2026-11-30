@@ -396,7 +396,7 @@ export function startConsolidationScheduler() {
   setTimeout(() => {
     runConsolidationOnce().catch(error => console.warn('[consolidation] first scan failed:', error.message));
   }, STARTUP_DELAY_MS).unref();
-  console.log('[consolidation] scheduler started (scan every 5min, idle+min-interval gated, daily LLM budget)');
+  console.log('[consolidation] 昨日的亡影，休想遁入无名之处。往事归卷！每 5 分钟扫描，按空闲状态、最小间隔和每日 LLM 预算执行');
 }
 
 export function stopConsolidationScheduler() {

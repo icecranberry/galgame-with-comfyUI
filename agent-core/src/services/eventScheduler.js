@@ -137,7 +137,7 @@ async function tick(opts = {}) {
     // ── 3. 新事件生成 ──
     // 开发环境：启动首检只做到期结案/僵尸清理，不自动生成新事件（避免每次重启都触发奇遇）
     if (opts.skipGeneration) {
-      console.log('[eventScheduler] Dev mode: startup tick skips auto-generation');
+      console.log('[eventScheduler] 因果之轮，且慢。吾尚未准许你转动！（开发模式首轮检查跳过自动生成奇遇）');
       return;
     }
     // 全局上限：活跃事件最多 4 个（用户强制触发不受此限，走路由直接调用 generateEvent）
@@ -434,12 +434,12 @@ export function startEventScheduler() {
   if (!expiryTimer) expiryTimer = setInterval(() => { expireDueEvents().catch(() => {}); }, EXPIRY_CHECK_MS);
   if (!expiryStartupTimer) expiryStartupTimer = setTimeout(() => { expiryStartupTimer = null; expireDueEvents().catch(() => {}); }, 15_000);
   if (intervalMs === Infinity) {
-    console.log('[eventScheduler] eventFreq=0, auto-generation disabled (expiry timer still running)');
+    console.log('[eventScheduler] 奇遇生成已封印（eventFreq=0），到期检查继续运行');
     // 即使关闭自动生成，启动清理也要执行：崩溃残留的 processing 锁和 generating 请求靠它解锁
     cleanupStuckEvents();
     return;
   }
-  console.log('[eventScheduler] Starting (generation interval:', (intervalMs / 60000).toFixed(1), 'min, half-time check interval: 3 min, freq:', config.features.eventFreq ?? 1, ')');
+  console.log(`[eventScheduler] 因果之轮，折断你那既定的轨迹！奇遇生成间隔 ${(intervalMs / 60000).toFixed(1)} 分钟，半程检查每 3 分钟，频率 ${config.features.eventFreq ?? 1}`);
 
   // 启动时立即清理僵尸事件
   cleanupStuckEvents();

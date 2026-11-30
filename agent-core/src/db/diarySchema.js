@@ -31,7 +31,6 @@ export function migrateCharacterDiarySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_character_diaries_char ON character_diaries(character_id, diary_date DESC);
   `);
-  console.log('[db] character_diaries schema ensured');
 }
 
 /** 仅由数据库启动恢复调用，不能在轮询中改写仍在运行的任务。 */

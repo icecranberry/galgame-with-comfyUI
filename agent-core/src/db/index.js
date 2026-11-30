@@ -2793,7 +2793,6 @@ function migrateMailboxSchema(db) {
       db.exec(`ALTER TABLE mailbox_letters ADD COLUMN speech_job_id TEXT DEFAULT ''`);
       console.log('[db] Added mailbox_letters.speech_job_id column');
     }
-    console.log('[db] mailbox indexes ensured');
   } catch (err) {
     console.log('[db] migrateMailboxSchema error:', err.message);
   }

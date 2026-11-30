@@ -1214,5 +1214,4 @@ export function stopProactiveChatScheduler() {
   }
   stopFreqLine();
   stopStartupLine();
-  console.log('⚡ All lines stopped');
 }

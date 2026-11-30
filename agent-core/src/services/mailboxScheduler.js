@@ -46,7 +46,7 @@ export function startMailboxScheduler() {
     console.log(`[mailboxScheduler] recovered ${stuck.changes} stuck processing letter(s)`);
   }
 
-  console.log('[mailboxScheduler] started (check every 60s)');
+  console.log('[mailboxScheduler] 吾之夜鸦，衔回那些敢在暗处停留的密函！（信箱每 60 秒检查一次）');
   timer = setInterval(checkAndProcess, CHECK_INTERVAL);
   timer.unref();
   checkAndProcess();

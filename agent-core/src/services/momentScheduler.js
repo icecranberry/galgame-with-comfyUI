@@ -225,9 +225,9 @@ async function tick() {
     }
 
     processing = true;
-    const kindLabel = pickedNpc ? 'npc' : 'character';
+    const kindLabel = pickedNpc ? '镇民' : '角色';
     const picked = pickedNpc || candidate;
-    console.log(`[momentScheduler] Generating ${kindLabel} moment for ${picked.display_name}...`);
+    console.log(`[momentScheduler] 今夜有话要说。正在为${kindLabel}「${picked.display_name}」生成朋友圈…`);
 
     try {
       if (pickedNpc) {
@@ -243,9 +243,9 @@ async function tick() {
         }
         await momentPostGenerator(candidate);
       }
-      console.log(`[momentScheduler] Done: ${picked.display_name}`);
+      console.log(`[momentScheduler] ${picked.display_name} 的朋友圈生成任务已完成`);
     } catch (err) {
-      console.error(`[momentScheduler] Failed for ${picked.display_name}:`, err.message);
+      console.error(`[momentScheduler] ${picked.display_name} 的朋友圈生成失败｜`, err.message);
       // ALREADY_GENERATING 表示已有另一个生成任务在进行中（锁已设），跳过
       if (err.message !== 'ALREADY_GENERATING') {
         // 失败也设置下次时间，避免反复重试（30 分钟后重试）；镇民生成器内部已自设重试时间
@@ -300,7 +300,7 @@ function cleanupStuckPosts() {
 
 export function startMomentScheduler() {
   if (timer || startupTimer) return;
-  console.log('[momentScheduler] Starting (interval:', checkInterval() / 60000, 'min)');
+  console.log(`[momentScheduler] 谁在街灯下写密信？哼，整条长街都在吾的巡夜名单上！朋友圈每 ${checkInterval() / 60000} 分钟巡查一次`);
 
   // 启动时立即清理僵尸帖，无需等 30 秒
   cleanupStuckPosts();

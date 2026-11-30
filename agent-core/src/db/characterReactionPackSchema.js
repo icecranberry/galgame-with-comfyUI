@@ -17,5 +17,4 @@ export function migrateCharacterReactionPacksSchema(db) {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  console.log('[db] character_reaction_packs schema ensured');
 }

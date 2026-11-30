@@ -218,7 +218,7 @@ export function startDisturbScheduler() {
   const initialTimer = setTimeout(() => {
     checkAndApply();
     initialized = true;
-    console.log('[disturb] initial check completed, mode:', config.features.disturbMode ? 'ON' : 'OFF');
+    console.log(`[disturb] 结界校验完毕，免打扰${config.features.disturbMode ? '已开启' : '已关闭'}`);
 
     // 之后每 10 分钟检测一次
     timer = setInterval(() => {
@@ -228,7 +228,7 @@ export function startDisturbScheduler() {
   }, 5000);
   initialTimer.unref();
 
-  console.log('[disturb] scheduler started (first check in 5s, then every 10min)');
+  console.log('[disturb] 静默结界「万籁禁声」——落下吧！免打扰首次检查在 5 秒后，此后每 10 分钟一次');
 }
 
 /**

@@ -45,7 +45,7 @@ let processing = false;
 
 export function startReplyQueueScheduler() {
   if (timer) return;
-  console.log('[replyQueue] Scheduler started (interval: 1min)');
+  console.log('[replyQueue] 呵……欠下的话，就算隔着一整夜，也得逐字偿还。（待回复队列每分钟检查一次）');
 
   // 启动自愈：把上次进程中断时遗留的「正在生成」放回可重试。
   // 生图队列在内存里，重启即丢，DB 状态却会停在 generating —— 不重置的话那几条

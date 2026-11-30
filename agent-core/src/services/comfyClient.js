@@ -72,18 +72,18 @@ function startObjectInfoPolling() {
 
   const poll = async () => {
     try {
-      console.log('[comfyClient] Fetching ComfyUI /object_info...');
+      console.log('[comfyClient] 以夜色为墨、星屑为媒。画阵「千门列相」，展卷！（正在读取 ComfyUI 节点定义 /object_info）');
       const info = await fetchObjectInfo();
       objectInfoCache = info;
       widgetSlotMap = buildWidgetSlotMap(info);
-      console.log(`[comfyClient] object_info cached: ${Object.keys(info).length} types (${(JSON.stringify(info).length/1024).toFixed(0)}KB), ${widgetSlotMap.size} with widgets`);
+      console.log(`[comfyClient] 节点阵列已就位。已缓存 ${Object.keys(info).length} 种节点（${(JSON.stringify(info).length/1024).toFixed(0)} KB），其中 ${widgetSlotMap.size} 种带控件`);
       // 成功后清除定时器
       if (pollingTimer) {
         clearInterval(pollingTimer);
         pollingTimer = null;
       }
     } catch (err) {
-      console.log(`[comfyClient] object_info unavailable (${err.message}), retrying in 30s...`);
+      console.log(`[comfyClient] 无法读取节点定义（/object_info），30 秒后重试｜${err.message}`);
     }
   };
 

@@ -71,9 +71,9 @@ function downloadModelBg() {
     child.on("exit", (code) => {
       const ok = code === 0 && checkModel();
       if (ok) {
-        console.log(`        ${C.green}[OK] 模型下载完成${C.reset}`);
+        console.log(`        ${C.green}媒介已归位，模型下载完成${C.reset}`);
       } else {
-        console.log(`        ${C.red}[FAIL] 模型下载失败 (code ${code})，vector-service 将跳过${C.reset}`);
+        console.log(`        ${C.red}模型下载失败（退出码 ${code}），将跳过向量服务${C.reset}`);
       }
       resolvePromise(ok);
     });
@@ -106,13 +106,19 @@ async function startService(svc) {
 
   children.add(child);
 
-  child.stdout.on("data", (d) => process.stdout.write(`${tag(svc.name)} ${d}`));
+  if (svc.name === "agent-core") {
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => {
+      process.stdout.write(line ? `${tag(svc.name)} ${line}\n` : "\n");
+    });
+  } else {
+    child.stdout.on("data", (d) => process.stdout.write(`${tag(svc.name)} ${d}`));
+  }
   child.stderr.on("data", (d) => process.stderr.write(`${tag(svc.name)} ${d}`));
 
   child.on("exit", (code) => {
     children.delete(child);
     if (code !== null && code !== 0 && code !== 143 && code !== 1) {
-      console.log(`${tag(svc.name)} ${C.red}exited (code ${code})${C.reset}`);
+      console.log(`${tag(svc.name)} ${C.red}进程已退出（退出码 ${code}）${C.reset}`);
     }
   });
 
@@ -125,7 +131,7 @@ const children = new Set();
 async function shutdown() {
   if (shutdown._called) return;
   shutdown._called = true;
-  console.log(`\n${C.yellow}Shutting down all services...${C.reset}`);
+  console.log(`\n${C.yellow}长夜，收回你的街巷吧！百灯归寂，由吾亲手封门。（正在关闭开发服务）${C.reset}`);
 
   // ── Windows: 先请求 agent-core 优雅退出（防止 SQLite WAL 损坏）──
   if (process.platform === "win32") {
@@ -167,35 +173,34 @@ if (process.platform === "win32") {
 async function main() {
   console.clear();
   console.log();
-  console.log(`  ${C.bold}AI Agent — Dev Mode${C.reset}`);
-  console.log(`  ${C.dim}${"=".repeat(40)}${C.reset}`);
+  console.log(`  ${C.bold}邻舍.EXE // 第零敕令「长夜开城」${C.reset}`);
+  console.log(`  ${C.dim}嘘……界门彼侧，有人正用熄灭的街灯向我问好。${C.reset}`);
+  console.log(`  ${C.bold}以归人之名宣告——长夜，交出你的钥匙！百灯听敕，开城！${C.reset}`);
   console.log();
 
   // [0/4] 清理残留进程
   // 不只清端口占用者：不占端口的「幽灵」agent-core 与遗留在外的 nodemon 监督进程
   // 同样要清掉 —— 它们会继续跑 scheduler（朋友圈重复发帖），并在下次保存源码时
   // 再拉起一份新实例，与新会话形成同相位的双调度器。
-  process.stdout.write(`  [0/4] Cleaning up leftover processes...\n`);
+  console.log(`  ${C.dim}[清场] 别装睡，上一夜的影子。吾已看见你了。（正在扫描残留进程）${C.reset}`);
   await cleanupBeforeStartup({ excludePatterns: ["dev.mjs"], prefix: "        " });
-  console.log(`        ${C.green}Done${C.reset}`);
 
   // [1/4] 环境检查
-  console.log(`  [1/4] Checking environment...`);
   let nodeVer, pyVer;
   try {
     nodeVer = execSync("node -v", { encoding: "utf8", windowsHide: true }).trim();
-    console.log(`        Node.js: ${nodeVer}`);
   } catch {
-    console.error(`  ${C.red}[ERROR] Node.js not found${C.reset}`);
+    console.error(`  ${C.red}启动失败，未找到 Node.js${C.reset}`);
     process.exit(1);
   }
   try {
     pyVer = execSync("python --version", { encoding: "utf8", windowsHide: true }).trim();
-    console.log(`        Python:  ${pyVer}`);
   } catch {
-    console.error(`  ${C.red}[ERROR] Python not found${C.reset}`);
+    console.error(`  ${C.red}启动失败，未找到 Python${C.reset}`);
     process.exit(1);
   }
+
+  console.log(`  ${C.dim}[验契] 媒介无误，术式准予发动（运行环境已确认） · Node.js ${nodeVer} · ${pyVer}${C.reset}`);
 
   // ── 服务定义 ──
   const services = [
@@ -238,22 +243,24 @@ async function main() {
   // [3/4], [4/4] 并行启动 agent-core + web-ui
   const coreSvcs = services.slice(1); // agent-core, web-ui
   const corePromises = coreSvcs.map((svc) => {
-    const step = svc.name === "agent-core" ? 3 : 4;
-    process.stdout.write(`  [${step}/4] Starting ${svc.name} (:${svc.port})...`);
+    const description = svc.name === "agent-core"
+      ? `主控 API · 端口 ${svc.port}，处理网页的聊天、日程等请求（健康检查 ${svc.url}）`
+      : `街区网页 · 端口 ${svc.port}，在浏览器打开 ${svc.url}`;
+    console.log(`${tag(svc.name)} ${description}`);
     return startService(svc).then(ok =>
-      console.log(ok ? ` ${C.green}OK${C.reset}` : ` ${C.yellow}timeout — continuing${C.reset}`));
+      console.log(`${tag(svc.name)} ${ok ? C.green + "呵……暗号无误。契约，成立！（服务就绪）" : C.yellow + "界门彼侧没有回应。（就绪检查超时）"}${C.reset}`));
   });
 
   // vector-service: 等模型就绪后再启动
   const vectorSvc = services[0];
   modelReady.then(async (ok) => {
     if (!ok) {
-      console.log(`  [2/4] ${C.red}vector-service SKIPPED (模型缺失)${C.reset}`);
+      console.log(`${tag(vectorSvc.name)} ${C.yellow}媒介尚缺，记忆之门只能暂封。（缺少嵌入模型，已跳过）${C.reset}`);
       return;
     }
-    process.stdout.write(`  [2/4] Starting vector-service (:${vectorSvc.port})...`);
+    console.log(`${tag(vectorSvc.name)} 向量服务 · 端口 ${vectorSvc.port}，为主控生成文本向量和检索相关记忆（健康检查 ${vectorSvc.url}）`);
     const started = await startService(vectorSvc);
-    console.log(started ? ` ${C.green}OK${C.reset}` : ` ${C.yellow}timeout — continuing${C.reset}`);
+    console.log(`${tag(vectorSvc.name)} ${started ? C.green + "呵……暗号无误。契约，成立！（服务就绪）" : C.yellow + "界门彼侧没有回应。（就绪检查超时）"}${C.reset}`);
   });
 
   // 等 agent-core + web-ui 就绪
@@ -263,13 +270,13 @@ async function main() {
 
   console.log();
   console.log(`  ${C.bold}${"=".repeat(40)}${C.reset}`);
-  console.log(`  ${C.bold}All services running!${C.reset}`);
+  console.log(`  ${C.bold}界门坐标 // 持契者由此入城${C.reset}`);
   console.log();
-  console.log(`    Web UI:  ${C.cyan}http://localhost:5173${C.reset}  (Vite HMR)`);
-  console.log(`    API:     ${C.cyan}http://localhost:3099${C.reset}   (Express)`);
-  console.log(`    Vector:  ${C.cyan}http://localhost:8765${C.reset}   (FastAPI)`);
+  console.log(`    街区网页  ${C.cyan}http://localhost:5173${C.reset}  (Vite HMR)`);
+  console.log(`    主控接口  ${C.cyan}http://localhost:3099${C.reset}   (Express)`);
+  console.log(`    向量服务  ${C.cyan}http://localhost:8765${C.reset}   (FastAPI)`);
   console.log();
-  console.log(`  ${C.dim}Press Ctrl+C to stop all services${C.reset}`);
+  console.log(`  ${C.dim}若想亲手封门，按下 Ctrl+C${C.reset}`);
   console.log();
 
   // 3 秒后自动打开浏览器
@@ -288,7 +295,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`${C.red}Fatal: ${err.message}${C.reset}`);
+  console.error(`${C.red}启动器遇到致命错误｜${err.message}${C.reset}`);
   // 尚未启动子进程时直接失败退出，不能通过 shutdown 请求关闭旧实例。
   if (children.size === 0) process.exit(1);
   shutdown();

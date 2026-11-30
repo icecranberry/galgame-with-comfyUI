@@ -119,7 +119,7 @@ let timer = null;
 
 export function startSpecialMomentScheduler() {
   if (timer) return;
-  console.log('[specialMoment] Scheduler started (interval:', CHECK_INTERVAL / 60000, 'min)');
+  console.log(`[specialMoment] 群星准许的吉时已定，把那一刻刻进长夜的年轮吧！特殊日程朋友圈每 ${CHECK_INTERVAL / 60000} 分钟巡查一次`);
   // 启动即检查一次：项目启动时检查所有角色的日程，过时标记 expired，在窗口内的立即发送
   processSpecialMoments().catch(err => console.error('[specialMoment] startup check error:', err.message));
   timer = setInterval(() => {

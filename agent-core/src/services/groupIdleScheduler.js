@@ -194,7 +194,7 @@ async function maybeCreateGroup() {
 }
 
 export function startGroupIdleScheduler() {
-  console.log('[groupIdle] Starting (idle interval:', IDLE_CHECK_INTERVAL / 60000, 'min, per-group budget: groupChat.activity (default 2/day))');
+  console.log(`[groupIdle] 群聊余音，且听！每 ${IDLE_CHECK_INTERVAL / 60000} 分钟巡查空闲群聊，每群活动预算由 groupChat.activity 决定，默认每天 2 次`);
   setTimeout(() => {
     idleTick();
     idleTimer = setInterval(idleTick, IDLE_CHECK_INTERVAL);
@@ -206,7 +206,7 @@ export function startGroupIdleScheduler() {
       createTimer = setInterval(maybeCreateGroup, CREATE_CHECK_INTERVAL);
     }, 5 * 60_000);
   } else {
-    console.log('[groupIdle] Character auto group creation is temporarily disabled');
+    console.log('[groupIdle] 结社敕令暂封，角色自动建群暂时关闭');
   }
 }
 

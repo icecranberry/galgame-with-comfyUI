@@ -13,9 +13,9 @@ let waitQueue = [];
 export function setMaxConcurrency(n) {
   maxConcurrency = n ?? null;
   if (maxConcurrency !== null) {
-    console.log(`[llmConcurrency] Max background concurrency set to ${maxConcurrency}`);
+    console.log(`[llmConcurrency] 并发封印生效，后台 LLM 最多同时运行 ${maxConcurrency} 项`);
   } else {
-    console.log('[llmConcurrency] Disabled (unlimited)');
+    console.log('[llmConcurrency] 并发封印已解除，后台 LLM 并发不限');
   }
   processQueue();
 }

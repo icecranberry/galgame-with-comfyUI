@@ -143,9 +143,9 @@ function startSleepingStateCron() {
     const intervalMs = (sleepPeak || wakePeak) ? 15 * 60 * 1000 : 60 * 60 * 1000;
 
     const tag = (sleepPeak || wakePeak)
-      ? `peak(${intervalMs / 60000}min)`
-      : `off(${intervalMs / 3600000}h)`;
-    console.log(`[scheduleMgr] Next sleeping-state sync in ${tag}`);
+      ? `${intervalMs / 60000} 分钟后（高峰时段）`
+      : `${intervalMs / 3600000} 小时后（非高峰时段）`;
+    console.log(`[scheduleMgr] 眠于此岸的诸梦，且听吾的钟声！${tag}同步睡眠状态`);
 
     setTimeout(async () => {
       if (running) return; // 上一轮还没跑完，跳过

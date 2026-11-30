@@ -487,7 +487,7 @@ export function cancelCompression() {
 
 export function startScheduler() {
   loadState();
-  console.log(`[imageCompressor] Loaded: enabled=${config.compression.enabled}, type=${config.compression.type}, total=${state.totalProcessed}`);
+  console.log(`[imageCompressor] 压缩术式已载入。${config.compression.enabled ? '已启用' : '已关闭'}，工具 ${config.compression.type}，累计处理 ${state.totalProcessed} 张`);
   reschedule();
 }
 

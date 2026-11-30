@@ -65,7 +65,7 @@ export function startTownNpcStockScheduler() {
   if (timer) return;
   startupTimer = setTimeout(() => { startupTimer = null; tick().catch(() => {}); }, FIRST_TICK_DELAY_MS);
   timer = setInterval(() => { tick().catch(() => {}); }, TICK_INTERVAL_MS);
-  console.log('[townStock] scheduler started (every 3 min, shelf refresh 3 days)');
+  console.log('[townStock] 店家听令，补货巡查开始。每 3 分钟检查一次，货架每 3 天换货');
 }
 
 export function stopTownNpcStockScheduler() {

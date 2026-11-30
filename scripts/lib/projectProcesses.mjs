@@ -281,7 +281,6 @@ export function cleanupProjectProcesses(opts = {}) {
   for (const port of ports) {
     const pids = listeningPids(port);
     if (pids.length === 0) {
-      log(`${prefix}端口 ${port} — 未占用`);
       continue;
     }
     for (const pid of pids) {

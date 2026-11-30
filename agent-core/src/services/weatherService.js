@@ -237,10 +237,10 @@ async function tick() {
 export function startWeatherScheduler() {
   if (schedulerRunning) return;
   if (!config.features.weather) {
-    console.log('[weather] disabled via feature flag');
+    console.log('[weather] 天气调度已关闭');
     return;
   }
-  console.log('[weather] starting scheduler (QWeather)');
+  console.log('[weather] 风啊，别把吾的敕令吹散。带着云层另一侧的消息回来！（天气调度启动，和风天气 QWeather）');
   schedulerRunning = true;
   const generation = ++schedulerGeneration;
 

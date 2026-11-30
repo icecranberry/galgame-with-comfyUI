@@ -502,7 +502,7 @@ async def startup():
         print()
         return
 
-    print("[vector-service] local embedding model ready (lazy load)")
+    print("[vector-service] 记忆媒介已确认，本地嵌入模型将在首次使用时加载")
 
 
 if __name__ == "__main__":
