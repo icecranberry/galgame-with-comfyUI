@@ -25,7 +25,7 @@ import { handleUserComment } from '../services/momentCommentService.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { DEFAULT_MOMENT_IMAGE_PROMPT, parseMomentResponse, sanitizeMomentContent } from '../services/momentResponseParser.js';
 import { MOMENT_FORMS, MOMENT_POST_FORMAT, weightedPick, pickMomentImageCount, MOMENT_SINGLE_FOCUS_RULE, MOMENT_TONE_RULES, MOMENT_IMAGE_RULES, buildMomentMotiveDirective, buildMomentScheduleContext, buildMomentMultiImageRule, MOMENT_RECORD_BACKDROP_RULE, pickMomentFocus, buildMomentFocusDirective } from '../services/momentForms.js';
-import { MOMENT_DREAM_STYLE, MOMENT_DREAM_USER_DIRECTIVE } from '../services/momentForms.js';
+import { MOMENT_DREAM_STYLE, MOMENT_DREAM_USER_DIRECTIVE, MOMENT_ORDINARY_TONE_RULES } from '../services/momentForms.js';
 
 import { startMomentBackfill, stopMomentBackfill, isMomentBackfillRunning } from '../services/momentBackfill.js';
 
@@ -884,11 +884,12 @@ async function generateMomentPostImpl(character, opts = {}) {
   // 是否配置语言风格：只用于末条 user 的短指针，稳定前缀里只保留一份完整风格。
   const hasLanguageStyle = hasActiveWorldLanguageStyle();
 
+  const toneRules = isDreamMode ? MOMENT_TONE_RULES : MOMENT_ORDINARY_TONE_RULES;
   const postingStablePrefix = `${postingTaskIntro}
 
 通用规则：
 ${MOMENT_SINGLE_FOCUS_RULE}
-${appendWorldLanguageStyle(`${MOMENT_TONE_RULES}
+${appendWorldLanguageStyle(`${toneRules}
 ${MOMENT_IMAGE_RULES}`)}
 - text 中的事符合当前时间和天气，但不用报时或报天气；只有它直接触发了这次反应才自然提及。
 

@@ -17,6 +17,7 @@ const { getDb, closeDb, getSystemRulesWithWorld } = await import('../db/index.js
 const { getWorldIntegrationRule } = await import('../builtinRules.js');
 const { default: router, generateMomentPost } = await import('../routes/moments.js');
 const { invalidateAllCache } = await import('./scheduleManager.js');
+const { MOMENT_ORDINARY_TONE_RULES, MOMENT_TONE_RULES } = await import('./momentForms.js');
 afterEach(() => { invalidateAllCache(); closeDb(); });
 
 function seedCharacter() {
@@ -84,7 +85,7 @@ test('指定话题：未勾选、同名不同来源和空描述均按所选 id �
   assert.deepEqual(requests[0].messages.slice(0, 3), requests[1].messages.slice(0, 3));
 });
 
-test('随机梦境：创作指令只在末条 user，梦帖与普通帖共用固定前缀', async t => {
+test('随机梦境：创作指令只在末条 user，与普通帖的固定规则仅口吻不同', async t => {
   const characterId = seedCharacter();
   const db = getDb();
   const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
@@ -147,7 +148,11 @@ test('随机梦境：创作指令只在末条 user，梦帖与普通帖共用固
   rolls = [0.5];
   await assert.rejects(generateMomentPost(character, { backfill: true, activity }), /TEST_PROMPT_CAPTURED/);
   const ordinary = requests.at(-1).messages;
-  assert.deepEqual(ordinary.slice(0, 3), prefixes[0]);
+  assert.deepEqual(ordinary.slice(0, 2), prefixes[0].slice(0, 2));
+  const dreamRules = prefixes[0][2].content;
+  const ordinaryRules = dreamRules.replace(MOMENT_TONE_RULES, MOMENT_ORDINARY_TONE_RULES);
+  assert.notEqual(ordinaryRules, dreamRules);
+  assert.deepEqual(ordinary[2], { role: 'system', content: ordinaryRules });
   const ordinaryText = ordinary.map(m => m.content).join('\n');
   assert.match(ordinaryText, /裁缝店整理量尺/);
   assert.match(ordinaryText, /同行测试角色/);
