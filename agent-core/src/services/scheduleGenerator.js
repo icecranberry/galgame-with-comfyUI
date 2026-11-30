@@ -18,7 +18,7 @@ import { getWorldIntegrationRule } from '../builtinRules.js';
 import { reapplyActiveEventSchedule, reserveEventTime } from './eventSchedule.js';
 import { buildOutfitAnnotateLayer, buildOutfitAnnotation } from './outfitScene.js';
 import { publishedCohabitationContext } from '../db/cohabitationRepository.js';
-import { applySharedActivities, assertCompleteDay, intervals } from './cohabitationSchedule.js';
+import { applySharedActivities, assertCompleteDay, intervals, minuteOf, timeOf } from './cohabitationSchedule.js';
 import { persistIndividualSchedule, refreshResidenceDailySleep } from './cohabitationPersistence.js';
 import { enterSingleSchedule } from './scheduleGenerationLock.js';
 import { invalidateCache, syncSleepingState } from './scheduleManager.js';
@@ -54,6 +54,7 @@ function normalizeTags(tags) {
 // 同一角色的自动刷新、手动刷新与补发任务共享正在执行的生成。
 const pendingSchedules = new Map();
 const MAX_GENERATION_ATTEMPTS = 5; // 首次生成 + 最多4次纠错重试
+const MAX_BOUNDARY_DRIFT_MINUTES = 5;
 export function generateSchedule(character, direction, options = {}) {
   const key = options.persist === false ? `detached:${character.id}` : character.id;
   if (pendingSchedules.has(key)) return pendingSchedules.get(key);
@@ -66,6 +67,20 @@ async function generateScheduleImpl(character, direction, options = {}) {
   const scheduleDate = options.scheduleDate ?? getLocalDateKey();
   const db = getDb();
   const cohabitation = options.cohabitation || (options.persist === false && !options.resident ? { room: null, events: [] } : publishedCohabitationContext(db, character.id));
+  const confirmedEvents = [];
+  const proposedEvents = [];
+  const deferSharedActivities = options.persist === false && options.deferSharedActivities;
+  for (const event of cohabitation.events) {
+    if (deferSharedActivities && !options.lockedSharedEventIds?.includes(event.sharedEventId)) proposedEvents.push(event);
+    else confirmedEvents.push(event);
+  }
+  const describeEvents = events => events.map(event =>
+    `- ${event.startTime} 至 ${event.endTime}，在${event.location}参加「${event.activity}」。${event.description || ''}`).join('\n');
+  const cohabitationText = [
+    cohabitation.room && `居室为「${cohabitation.room.name}」。`,
+    confirmedEvents.length && `【已确认的共同活动】\n${describeEvents(confirmedEvents)}`,
+    proposedEvents.length && `【待协调的共同活动提案】\n${describeEvents(proposedEvents)}`,
+  ].filter(Boolean).join('\n\n');
   const worldSetting = getWorldSetting();
   const persona = cropPersonaForSchedule(character.base_prompt);
 
@@ -120,7 +135,8 @@ async function generateScheduleImpl(character, direction, options = {}) {
 - 只有睡觉 replyDelay=-1
 
 ## 共同生活安排（提供时执行）
-如果后文提供本轮已确认的共同活动，必须完整保留每件活动的起止时间、地点和参与者，睡眠避开这些时间；其余时间独立安排。
+如果后文提供已确认的共同活动，必须完整保留每件活动的起止时间、地点和参与者，睡眠避开这些时间；其余时间独立安排。
+「待协调的共同活动提案」只用于了解背景。请先按角色自己的作息安排完整的一天，无需预留时间，也无需把提案写入日程。系统会在草稿完成后统一安排适合的提案。
 如果提供居室，通常在该居室睡眠：location逐字使用居室名称，并增加sleepAtHome:true；外宿或异地补觉使用实际地点和sleepAtHome:false。保持自己的作息，睡眠描述只写自身状态，不提前写独自或与谁同睡；系统在所有人完成后统一按睡眠交集拆分。
 带居室的睡眠条目完整示例：{"startTime":"23:00","endTime":"07:00","activity":"就寝","location":"输入中的居室原名","replyDelay":-1,"tags":["睡眠"],"description":"放松肩膀躺进柔软被褥，伴着窗外渐渐安静的夜色沉入安稳的睡眠。","sleepAtHome":true}。sleepAtHome必须为布尔值，不能用字符串；location必须替换为实际地点。
 
@@ -141,8 +157,8 @@ async function generateScheduleImpl(character, direction, options = {}) {
   "description": "简短描述（26-52 字），省略主语或使用第三人称（角色名），如「在厨房煎蛋，香气飘满房间」或「芙宁娜在街头发呆」，不出现“我”，“你”，“她/他”"
 }
 
-完整 JSON 结构示例（示例仅2个活动，实际需要覆盖完整24小时）：
-{"activities":[{"startTime":"07:00","endTime":"07:30","activity":"晨间梳洗——整理长发","location":"公寓浴室","replyDelay":0,"tags":["日常","晨间"],"description":"甘雨站在镜前慢慢理顺长发，水汽沾湿额发，动作安静而认真。"},{"startTime":"22:00","endTime":"07:00","activity":"就寝安眠","location":"公寓卧室","replyDelay":-1,"tags":["睡眠"],"description":"甘雨裹好被子沉入睡眠，角上铃兰微光映着窗帘，呼吸逐渐平稳。"}]}
+完整 JSON 结构示例（展示跨午夜睡眠和全天时间衔接，实际按角色作息细分活动）：
+{"activities":[{"startTime":"07:00","endTime":"07:30","activity":"晨间梳洗——整理长发","location":"公寓浴室","replyDelay":0,"tags":["日常","晨间"],"description":"甘雨站在镜前慢慢理顺长发，水汽沾湿额发，动作安静而认真。"},{"startTime":"07:30","endTime":"18:00","activity":"整理公文","location":"办公室","replyDelay":0,"tags":["工作"],"description":"将待阅公文依次放上书桌，逐件核对记录，趁午间空闲到窗边喝一杯热茶。"},{"startTime":"18:00","endTime":"22:00","activity":"晚餐与休息","location":"公寓客厅","replyDelay":0,"tags":["日常"],"description":"在客厅吃完晚饭，顺手收好碗筷，再打开落地灯慢慢读完借来的书。"},{"startTime":"22:00","endTime":"07:00","activity":"就寝安眠","location":"公寓卧室","replyDelay":-1,"tags":["睡眠"],"description":"甘雨裹好被子沉入睡眠，角上铃兰微光映着窗帘，呼吸逐渐平稳。"}]}
 
 只输出 JSON 对象，不要输出任何解释、Markdown 代码块或 JSON 以外的文字。activities 数组必须按时间顺序排列，startTime 和 endTime 必须是 HH:MM 格式、24 小时制，数组里每个对象都必须严格包含上述全部字段（若上方系统消息另有额外字段要求，一并按那里的说明输出）。`;
 
@@ -169,14 +185,12 @@ ${direction}**
   //   服装列表每个角色都不同，塞进去会让缓存全部失效。
   const outfitLayer = Array.isArray(options.outfits) ? buildOutfitAnnotation(options.outfits, character) : options.persist === false && !options.resident ? null : buildOutfitAnnotateLayer(character.id);
   if (outfitLayer) msgs.push({ role: 'system', content: outfitLayer });
-  if (cohabitation.room || cohabitation.events.length) {
-    msgs.push({ role: 'system', content: `【本轮已确定的共同生活安排】\n${JSON.stringify(cohabitation)}` });
-  }
+  if (cohabitationText) msgs.push({ role: 'system', content: `【本轮共同生活资料】\n${cohabitationText}` });
   const triggerContent = [
     `日程生效日期为 ${formatDateWithWeekday(scheduleDate)}。`,
     worldSetting && '请遵循 <world_setting> 中的世界观设定。角色设定与世界观冲突时，以世界观为准，日程内容必须体现该世界观。',
-    `请结合当天是星期几以及角色的职业和作息，为 ${character.display_name} 生成完整的当日日程安排，只输出规定的 JSON 对象。`,
     directionMsg,
+    `请结合当天是星期几以及角色的职业和作息，为 ${character.display_name} 生成完整的当日日程安排，只输出规定的 JSON 对象。`,
   ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'user', content: triggerContent });
 
@@ -192,19 +206,17 @@ ${direction}**
         label: `schedule-gen:${character.display_name}`,
         ...(config.features.scheduleDisableThinking
           ? { thinking: { type: 'disabled' }, forceDisableThinking: true }
-          // 多约束 24 小时日程规划（职业/睡眠/同居互斥/着装）在思考开启时使用 medium 避免时间线冲突。
+          // 日程需协调职业、全天作息、已确认约定和着装，在思考开启时使用 medium。
           : { ...(options.thinking ? { thinking: options.thinking } : {}), thinkingEffort: 'medium' }),
         lorebook:{personaTexts:[personaMsg],staticTexts:[scheduleInst],characterName:character.display_name,
           cacheBoundary: { index: msgs.findIndex(m => m.content === personaMsg), offset: personaMsg.length },
-          history: [{ role: 'user', content: `${JSON.stringify(cohabitation)}\n${triggerContent}` }] },
+          history: [{ role: 'user', content: [cohabitationText, triggerContent].filter(Boolean).join('\n\n') }] },
       });
 
       let schedule = parseAndValidateSchedule(rawResult, character.display_name);
       if (schedule) {
-        // 批次的新提案在全部草稿完成后统一协调；已发布约定仍在此严格校验。
-        const enforced = options.persist === false && options.deferSharedActivities
-          ? cohabitation.events.filter(e => options.lockedSharedEventIds?.includes(e.sharedEventId)) : cohabitation.events;
-        schedule = applySharedActivities(schedule, enforced, character.id);
+        // 新提案留给批次协调，个人草稿只应用已确认的约定。
+        schedule = applySharedActivities(schedule, confirmedEvents, character.id);
         if (cohabitation.room) schedule = schedule.map(a => a.replyDelay === -1 ? { ...a, residence: cohabitation.room } : a);
         assertCompleteDay(schedule);
         const json = JSON.stringify(schedule);
@@ -266,7 +278,7 @@ export function parseAndValidateSchedule(raw, displayName) {
   // 校验每个活动
   const required = ['startTime', 'endTime', 'activity', 'location', 'replyDelay', 'description'];
   for (const act of activities) {
-    if (!act || typeof act !== 'object' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(act.startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(act.endTime)) return null;
+    if (!act || typeof act !== 'object') return null;
     for (const key of required) {
       if (!(key in act)) {
         console.warn(`[scheduleGen] Missing key "${key}" in activity for ${displayName}`);
@@ -290,21 +302,11 @@ export function parseAndValidateSchedule(raw, displayName) {
     return null;
   }
 
-  // 校验时间不重叠
-  for (let i = 0; i < activities.length; i++) {
-    for (let j = i + 1; j < activities.length; j++) {
-      if (timeRangesOverlap(
-        activities[i].startTime, activities[i].endTime,
-        activities[j].startTime, activities[j].endTime
-      )) {
-        console.warn(`[scheduleGen] Overlapping activities for ${displayName}: "${activities[i].activity}" and "${activities[j].activity}"`);
-        return null;
-      }
-    }
-  }
-
-  // 校验 24 小时全覆盖（不允许时间空档）
-  if (!checkFullDayCoverage(activities, displayName)) {
+  try {
+    repairScheduleBoundaries(activities);
+    assertCompleteDay(activities);
+  } catch (error) {
+    console.warn(`[scheduleGen] Invalid timeline for ${displayName}: ${error.message}`);
     return null;
   }
 
@@ -333,144 +335,44 @@ export function parseAndValidateSchedule(raw, displayName) {
   return activities;
 }
 
-// ── 时间工具 ──
+/** 就地对齐草稿中相邻活动的分钟边界，保留睡眠和已标记的约定。 */
+function repairScheduleBoundaries(activities) {
+  const day = 24 * 60;
+  const timeline = activities.map(activity => {
+    const start = minuteOf(activity.startTime);
+    const end = minuteOf(activity.endTime);
+    if (start === null || end === null || start === end) throw new Error('日程时间格式无效');
+    return {
+      activity, start, end: end < start ? end + day : end,
+      fixed: activity.replyDelay === -1 || activity.edited || activity.sharedEventId,
+    };
+  }).sort((a, b) => a.start - b.start);
 
-function timeToMinutes(hhmm) {
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + (m || 0);
-}
-
-/**
- * 校验日程活动是否完整覆盖 24 小时（1440 分钟），不允许有空档。
- * 将跨午夜活动拆分为两段，合并区间后检查是否恰好覆盖 [0, 1440)。
- * 允许 1 分钟的端点容差（LLM 偶尔输出 08:01 而非 08:00）。
- */
-function checkFullDayCoverage(activities, displayName) {
-  const intervals = [];
-
-  for (const act of activities) {
-    let s = timeToMinutes(act.startTime);
-    let e = timeToMinutes(act.endTime);
-
-    if (s === e) {
-      console.warn(`[scheduleGen] Zero-duration activity for ${displayName}: "${act.activity}" ${act.startTime}-${act.endTime}`);
-      return false;
-    }
-
-    if (e < s) {
-      // 跨午夜：拆分为 [s, 1440) 和 [0, e)
-      intervals.push([s, 1440]);
-      if (e > 0) intervals.push([0, e]);
-    } else {
-      intervals.push([s, e]);
-    }
-  }
-
-  // 按起点排序
-  intervals.sort((a, b) => a[0] - b[0]);
-
-  // 合并区间
-  const merged = [];
-  for (const [s, e] of intervals) {
-    if (merged.length === 0) {
-      merged.push([s, e]);
-    } else {
-      const last = merged[merged.length - 1];
-      if (s <= last[1] + 1) {
-        // 允许 1 分钟容差（如 01:00 和 01:01 视为连续）
-        last[1] = Math.max(last[1], e);
-      } else {
-        // 发现空档
-        const gapStart = last[1];
-        const gapEnd = s;
-        const gapMin = gapEnd - gapStart;
-        console.warn(
-          `[scheduleGen] Schedule gap detected for ${displayName}: ` +
-          `${minutesToHhmm(gapStart)} ~ ${minutesToHhmm(gapEnd)} (${gapMin} min gap). ` +
-          `After "${findActivityEndingAt(activities, gapStart)}", before "${findActivityStartingAt(activities, gapEnd)}"`
-        );
-        return false;
+  for (const [index, current] of timeline.entries()) {
+    const next = timeline[(index + 1) % timeline.length];
+    // 最后一项对齐下一天的首项，跨午夜活动仍可保留为一个条目。
+    const offset = index === timeline.length - 1 ? day : 0;
+    const nextStart = next.start + offset;
+    const drift = nextStart - current.end;
+    if (drift === 0) continue;
+    if (Math.abs(drift) <= MAX_BOUNDARY_DRIFT_MINUTES) {
+      if (!current.fixed && current.start < nextStart) {
+        current.end = nextStart;
+        continue;
+      }
+      if (!next.fixed && current.end < next.end + offset) {
+        next.start = current.end - offset;
+        continue;
       }
     }
+    throw new Error(`日程 ${timeOf(current.end)} 与 ${timeOf(nextStart)} 之间有 ${Math.abs(drift)} 分钟${drift > 0 ? '空档' : '重叠'}，无法自动修补`);
   }
 
-  // 检查是否完整覆盖 [0, 1440)
-  if (merged.length !== 1 || merged[0][0] > 1 || merged[0][1] < 1439) {
-    const coverage = merged.map(([s, e]) => `${minutesToHhmm(s)}-${minutesToHhmm(e)}`).join(', ');
-    const uncovered = [];
-    if (merged.length === 0) {
-      uncovered.push('00:00-24:00（完全无覆盖）');
-    } else {
-      if (merged[0][0] > 1) uncovered.push(`00:00-${minutesToHhmm(merged[0][0])}`);
-      for (let i = 1; i < merged.length; i++) {
-        if (merged[i][0] > merged[i - 1][1] + 1) {
-          uncovered.push(`${minutesToHhmm(merged[i - 1][1])}-${minutesToHhmm(merged[i][0])}`);
-        }
-      }
-      if (merged[merged.length - 1][1] < 1439) {
-        uncovered.push(`${minutesToHhmm(merged[merged.length - 1][1])}-24:00`);
-      }
-    }
-    console.warn(
-      `[scheduleGen] Incomplete 24h coverage for ${displayName}: ` +
-      `merged=[${coverage}], uncovered=[${uncovered.join(', ')}]`
-    );
-    return false;
+  for (const { activity, start, end } of timeline) {
+    if (end <= start || end - start >= day) throw new Error('活动时长无效');
+    activity.startTime = timeOf(start + day);
+    activity.endTime = timeOf(end + day);
   }
-
-  return true;
-}
-
-/** 分钟数 → HH:MM */
-function minutesToHhmm(minutes) {
-  const h = Math.floor(minutes / 60) % 24;
-  const m = minutes % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-/** 查找结束于指定时间（容差 ±2 分钟）的活动名（用于日志） */
-function findActivityEndingAt(activities, targetMin) {
-  for (const act of activities) {
-    const e = timeToMinutes(act.endTime);
-    if (Math.abs(e - targetMin) <= 2) return act.activity;
-    // 跨午夜情况
-    if (e < timeToMinutes(act.startTime) && Math.abs(e + 1440 - targetMin) <= 2) return act.activity;
-  }
-  return '?';
-}
-
-/** 查找开始于指定时间（容差 ±2 分钟）的活动名（用于日志） */
-function findActivityStartingAt(activities, targetMin) {
-  for (const act of activities) {
-    const s = timeToMinutes(act.startTime);
-    if (Math.abs(s - targetMin) <= 2) return act.activity;
-  }
-  return '?';
-}
-
-/**
- * 判断两个时间段是否重叠（支持跨午夜）
- * 使用分钟表示法 + 标准化策略：将所有时间映射到 0~1440，
- * 如果 end < start 则 end += 1440；第二个区间同样处理。
- * 然后检查 [s1, e1) 和 [s2, e2) 是否重叠。
- */
-function timeRangesOverlap(start1, end1, start2, end2) {
-  let s1 = timeToMinutes(start1);
-  let e1 = timeToMinutes(end1);
-  let s2 = timeToMinutes(start2);
-  let e2 = timeToMinutes(end2);
-
-  // 跨午夜修正：end < start 表示跨天，将 end 标准化到同一线性时间轴
-  if (e1 <= s1) e1 += 24 * 60;
-  if (e2 <= s2) e2 += 24 * 60;
-
-  // 标准区间重叠判断（不含端点接触）：s1 < e2 && s2 < e1
-  // 如果 s1...s2 不在同一天，将 s2/e2 也偏移一天再做检查
-  if (s1 < e2 && s2 < e1) return true;
-  if (e1 > 24 * 60 && s1 < e2 + 24 * 60 && s2 + 24 * 60 < e1) return true;
-  if (e2 > 24 * 60 && s1 + 24 * 60 < e2 && s2 < e1 + 24 * 60) return true;
-
-  return false;
 }
 
 /**

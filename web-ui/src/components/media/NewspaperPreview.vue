@@ -325,6 +325,11 @@ watch(
   text-align: center;
   font-weight: 800;
 }
+@media (max-width: 767px) {
+  .image-stamp {
+    display: none;
+  }
+}
 @container media-shell (max-width: 720px) {
   .paper-preview {
     margin: 20px 14px 32px;

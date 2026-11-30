@@ -1,6 +1,6 @@
 /** 纯时间运算：不调用模型，不改变睡眠长度，不用姓名推断共同活动身份。 */
 export function minuteOf(value) {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value))) return null;
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
   const [h, m] = value.split(':').map(Number);
   return h * 60 + m;
 }
