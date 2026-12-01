@@ -22,6 +22,9 @@ import startup from '../data/events/tracks-startup.json' with { type: 'json' }
 import office from '../data/events/tracks-office.json' with { type: 'json' }
 import civil from '../data/events/tracks-civil.json' with { type: 'json' }
 import slacker from '../data/events/tracks-slacker.json' with { type: 'json' }
+import cuisine from '../data/events/tracks-cuisine.json' with { type: 'json' }
+import mystic from '../data/events/tracks-mystic.json' with { type: 'json' }
+import maker from '../data/events/tracks-maker.json' with { type: 'json' }
 import love1 from '../data/events/love-1.json' with { type: 'json' }
 import love2 from '../data/events/love-2.json' with { type: 'json' }
 import xian from '../data/events/hidden-xian.json' with { type: 'json' }
@@ -31,6 +34,7 @@ import cthulhu from '../data/events/hidden-cthulhu.json' with { type: 'json' }
 import isekai from '../data/events/hidden-isekai.json' with { type: 'json' }
 import rebirth from '../data/events/hidden-rebirth.json' with { type: 'json' }
 import parallel from '../data/events/hidden-parallel.json' with { type: 'json' }
+import meta from '../data/events/hidden-meta.json' with { type: 'json' }
 import talents1 from '../data/talents-1.json' with { type: 'json' }
 import talents2 from '../data/talents-2.json' with { type: 'json' }
 import talents3 from '../data/talents-3.json' with { type: 'json' }
@@ -42,8 +46,8 @@ import summaryTable from '../data/summary.json' with { type: 'json' }
 
 const eventFiles = [
   life1, life2, life3, life4, life5, life6, life7, life8, life9, life10, life11, life12, life13, life14, crossroads,
-  academia, showbiz, sport, startup, office, civil, slacker,
-  love1, love2, xian, system, magical, cthulhu, isekai, rebirth, parallel
+  academia, showbiz, sport, startup, office, civil, slacker, cuisine, mystic, maker,
+  love1, love2, xian, system, magical, cthulhu, isekai, rebirth, parallel, meta
 ]
 
 function unique(lists) {

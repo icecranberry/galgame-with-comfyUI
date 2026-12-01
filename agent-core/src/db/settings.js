@@ -33,6 +33,7 @@ const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
 const DB_ONLY_KEYS = new Set([
   'games_github',
   'moment_interval_schedule',
+  'media_auto_anchor_at',
   'tts_enabled',
   'tts_auto_play',
   'tts_emotion_enhancement',

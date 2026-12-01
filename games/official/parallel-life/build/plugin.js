@@ -1,54 +1,63 @@
-import { randomBytes, randomInt } from 'node:crypto'
-import { ACHIEVEMENTS, choose, ENDINGS, evaluateAchievements, EVENT_TOTAL, LINES, metaBonus, OPENING_POINTS,
-  RULES_VERSION, seenEventIds, standardTalents, startLife, TALENT_DRAW_SIZE, TALENT_PICK_COUNT, TIERS, toCheckpoint,
+import { randomBytes } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import manifest from '../game.json' with { type: 'json' }
+import { ACHIEVEMENTS, achievementPoints, bonusesForPoints, choose, drawTalents, ENDINGS, evaluateAchievements, EVENT_TOTAL, LINES, metaBonus, OPENING_POINTS,
+  RULES_VERSION, seenEventIds, standardTalents, startLife, stepYear, TALENT_DRAW_SIZE, TALENT_PICK_COUNT, TIERS, toCheckpoint,
   TRACKS, validAllocation } from './engine.js'
-import { choiceFrame, FILM_LIMIT, FILMS } from './film.js'
-import { forge, fallbackTalents, localReaction, react, stageCue } from './story.js'
+import { choiceFrame, currentFilmEvent, eventFilmKey, eventFrame, FILM_LIMIT, FILM_RETRIES, FILMS, polishFilmPrompt } from './film.js'
 
 const META_ID = 'parallel-life-meta'
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
-const standardById = new Map(standardTalents.map(talent => [talent.id, talent]))
+const presetIds = new Set(standardTalents.map(talent => talent.id))
 
-function deal(custom, kept = [], legendaryBoost = 0) {
-  const pool = standardTalents.concat(custom)
-  const hand = [...kept]
-  if (custom.length && !hand.some(t => t.exclusive)) hand.push(custom[randomInt(custom.length)])
-  // Integer weights keep randomInt exact; achievement points add up to one extra share for gold slips.
-  const weights = { common: 50, rare: 40, epic: 20, legendary: 10 + Math.round(legendaryBoost * 10) }
-  while (hand.length < TALENT_DRAW_SIZE) {
-    const remaining = pool.filter(t => !hand.some(other => other.id === t.id || other.name === t.name))
-    let draw = randomInt(remaining.reduce((s, t) => s + weights[t.rarity], 0))
-    hand.push(remaining.find((t) => (draw -= weights[t.rarity]) < 0))
-  }
-  for (let i = hand.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1)
-    ;[hand[i], hand[j]] = [hand[j], hand[i]]
-  }
-  return hand
+function filmFailure(error, step) {
+  if (step === '提示词润色') return error?.name === 'TimeoutError' ? '润色超时' : '润色失败'
+  if (error?.code === 'image_service_unavailable') return '生图服务未连接'
+  if (error?.message?.startsWith('ComfyUI 工作流验证失败:')) return '工作流校验失败'
+  return '生图失败'
 }
-function present(saved) {
-  const { profile, media, reactions, coins, remembered, ...state } = saved.state
-  return {
-    ...state,
-    sessionId: saved.sessionId,
-    portrait: profile.portrait,
-    expressions: profile.expressions,
-    media: Object.fromEntries(Object.entries(media).map(([key, { prompt, ...frame }]) => [key, frame])),
-    reactions: Object.fromEntries(
-      Object.entries(reactions).map(([key, { imagePromptTags, cue, ...reaction }]) => [key, reaction])
-    )
-  }
+function cancelUnfinishedFilms(state) {
+  const pending = Object.values(state.media).filter(frame => frame.status === 'pending')
+  for (const frame of pending) frame.status = 'cancelled'
+  return pending.length > 0
 }
 function blankMeta() {
   return { version: 1, ended: true, lives: 0, achievements: {}, seen: [], endings: {}, tracks: {}, lines: {},
-    inherit: null, last: null, history: [] }
+    last: null, history: [] }
+}
+function parallelVisitors(history = [], characterName, seed) {
+  const compact = item => item ? {
+    name: item.name, age: item.age, ending: item.ending, title: item.title || item.ending, rank: item.rank || 'R'
+  } : null
+  const others = []
+  const seenNames = new Set()
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i]
+    if (!item?.name || item.name === characterName || seenNames.has(item.name)) continue
+    seenNames.add(item.name)
+    others.push(item)
+  }
+  const peer = others.length ? compact(others[(seed >>> 0) % others.length]) : null
+  const selfPrev = compact(history.findLast(item => item?.name === characterName))
+  return { peer, selfPrev }
 }
 
 export default function register(ctx) {
   const host = ctx.parallelLife
+  const imageServiceAvailable = () => ctx.imageService.parallelLifeAvailable()
   const locks = new Map(),
     jobs = new Map(),
     lifetime = new AbortController()
+  function present(saved) {
+    const { profile, media, coins, remembered, ...state } = saved.state
+    return { ...state, portrait: profile.portrait, ...presentFilms(saved) }
+  }
+  function presentFilms(saved) {
+    return {
+      sessionId: saved.sessionId, revision: saved.revision, imageServiceAvailable: imageServiceAvailable(),
+      media: Object.fromEntries(Object.entries(saved.state.media).map(([key, { prompt, promptPolished, isekai, ...frame }]) => [key, frame]))
+    }
+  }
   function serial(key, fn) {
     const next = (locks.get(key) || Promise.resolve())
       .catch(() => {})
@@ -66,7 +75,9 @@ export default function register(ctx) {
     if (!save || id === META_ID) throw fail('这局人生已被删除', 404)
     if (save.state.version !== 4) throw fail('这是旧版规则下的人生，已封存在终局图鉴里。请开始新的一局。', 410)
     save.state.media ||= {}
-    save.state.reactions ||= {}
+    // Older saves can contain dialogue and unfinished dialogue jobs.
+    delete save.state.reactions
+    delete save.state.lastAge
     return save
   }
   function write(id, state) {
@@ -74,22 +85,23 @@ export default function register(ctx) {
     const current = load(id)
     return ctx.db.write(id, current.title, state, current.revision)
   }
-  // Cross-life progress lives in one fixed save of this game: achievements, discoveries and the inherited slip.
+  // Cross-life achievements and discoveries live in one fixed save of this game.
   function loadMeta() {
     const saved = ctx.db.load(META_ID)
-    return { meta: { ...blankMeta(), ...saved?.state }, revision: saved ? saved.revision : 0 }
+    const meta = { ...blankMeta(), ...saved?.state }
+    delete meta.inherit
+    return { meta, revision: saved ? saved.revision : 0 }
   }
   function writeMeta({ meta, revision }) {
-    ctx.db.write(META_ID, '平行人生 · 命运图鉴', meta, revision)
+    ctx.db.write(META_ID, manifest.name + ' · 命运图鉴', meta, revision)
   }
   const unlockedIds = meta => Object.keys(meta.achievements)
   function metaBrief(meta) {
     const bonus = metaBonus(unlockedIds(meta))
-    const inherit = meta.inherit && standardById.get(meta.inherit)
     return {
       lives: meta.lives, points: bonus.points, opening: bonus.opening,
       achievements: unlockedIds(meta).length, achievementTotal: ACHIEVEMENTS.length,
-      seen: meta.seen.length, eventTotal: EVENT_TOTAL, inherit: inherit ? { id: inherit.id, name: inherit.name, rarity: inherit.rarity } : null
+      seen: meta.seen.length, eventTotal: EVENT_TOTAL
     }
   }
   function codex(meta) {
@@ -109,74 +121,85 @@ export default function register(ctx) {
     }
   }
   function runFilm(id, stage) {
-    const key = id + '|film|' + stage
-    if (jobs.has(key) || lifetime.signal.aborted) return
+    if (jobs.has(id) || lifetime.signal.aborted) return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([lifetime.signal, controller.signal])
     const job = (async () => {
+      const snapshot = load(id).state
+      const frame = snapshot.media[stage]
+      if (snapshot.ended || frame?.status !== 'pending') return
       let update
+      let step = '提示词润色'
       try {
-        const result = await ctx.imageService.generateParallelLife({ sessionId: id, stage })
-        update = { status: 'ready', url: result.url }
-      } catch {
-        update = { status: 'fallback', url: '' }
+        if ((stage.startsWith('choice-') || Number.isSafeInteger(frame.logIndex)) && !frame.promptPolished) {
+          const prompt = await polishFilmPrompt(ctx, snapshot, frame, AbortSignal.any([signal, AbortSignal.timeout(30000)]))
+          const saved = await serial(id, () => {
+            const { state } = load(id)
+            if (signal.aborted || state.ended || state.media[stage]?.status !== 'pending') return false
+            Object.assign(state.media[stage], { prompt, promptPolished: true })
+            write(id, state)
+            return true
+          })
+          if (!saved) return
+        }
+        step = '胶片生图'
+        const result = await ctx.imageService.generateParallelLife({ sessionId: id, stage }, { signal })
+        update = { status: 'ready', url: result.url, failure: '' }
+      } catch (error) {
+        if (signal.aborted || error?.code === 'image_service_unavailable' && !imageServiceAvailable()) return
+        const failure = filmFailure(error, step)
+        const failedAttempts = (frame.failedAttempts || 0) + 1
+        const status = failedAttempts <= FILM_RETRIES ? 'pending' : 'fallback'
+        console.warn(`[parallel-life] ${stage} ${failure} (${failedAttempts}/${FILM_RETRIES + 1})`, error?.status ?? error?.name ?? '')
+        update = { status, url: '', failure, failedAttempts }
       }
-      if (lifetime.signal.aborted) return
-      await serial(id, () => {
+      if (signal.aborted) return
+      const saved = await serial(id, () => {
         const { state } = load(id)
-        if (state.media[stage]?.status !== 'pending') return
+        if (signal.aborted || state.ended || state.media[stage]?.status !== 'pending') return false
         Object.assign(state.media[stage], update)
         write(id, state)
         ctx.events.emit('parallel-life-film', { sessionId: id, stage, frameKey: stage })
+        return true
       })
+      if (saved && update.status === 'pending') await delay(1000 * update.failedAttempts, undefined, { signal })
     })()
-      .catch(() => {})
-      .finally(() => jobs.delete(key))
-    jobs.set(key, job)
-  }
-  function runReactions(id) {
-    const key = id + '|voice'
-    if (jobs.has(key) || lifetime.signal.aborted) return
-    // Keep a fast run from flooding the model. Prioritize the moment currently on screen.
-    const job = (async () => {
-      while (!lifetime.signal.aborted) {
-        const snapshot = load(id).state
-        const pending = Object.entries(snapshot.reactions).findLast(([, r]) => r.cue)
-        if (!pending) return
-        const [stage, { cue }] = pending
-        const result = await react(ctx, snapshot, stage, cue, timeout()).catch(() => null)
-        await serial(id, () => {
-          const { state } = load(id)
-          const reaction = state.reactions[stage]
-          if (reaction?.cue !== cue) return
-          delete reaction.cue
-          reaction.voiceStatus = result ? 'ready' : 'local'
-          if (result) Object.assign(reaction, result)
-          write(id, state)
-          ctx.events.emit('parallel-life-reaction', { sessionId: id, stage })
-        })
+    jobs.set(id, controller)
+    void job.then(() => {
+      jobs.delete(id)
+      if (!lifetime.signal.aborted) {
+        const state = ctx.db.load(id)?.state
+        if (state) resumeFilms(id, state)
       }
-    })().catch(() => {}).finally(() => jobs.delete(key))
-    jobs.set(key, job)
+    }).catch(() => jobs.delete(id))
   }
-  function resumeJobs(id, state) {
-    for (const [key, frame] of Object.entries(state.media)) if (frame.status === 'pending') runFilm(id, key)
-    if (Object.values(state.reactions).some(r => r.cue)) runReactions(id)
+  function resumeFilms(id, state) {
+    if (state.ended || !imageServiceAvailable()) return
+    const pending = Object.entries(state.media).filter(([, frame]) => frame.status === 'pending')
+    const next = pending.find(([key]) => key.startsWith('choice-')) || pending[0]
+    if (next) runFilm(id, next[0])
+  }
+  function loadOpening(id) {
+    const save = load(id)
+    if (save.state.stage !== 'draw') return save
+    // Preserve the regular slips from older drafts and replace inherited or character-forged entries.
+    const kept = save.state.offered.filter(t => presetIds.has(t.id) && !t.inherited)
+    if (kept.length === TALENT_DRAW_SIZE) return save
+    save.state.offered = drawTalents(id, metaBonus(unlockedIds(loadMeta().meta)).legendary, kept)
+    return write(id, save.state)
   }
   function restore(id) {
-    let s = load(id)
-    // Retain the talents already dealt to an unfinished three-slip opening.
-    if (s.state.stage === 'draw' && s.state.offered.length < TALENT_DRAW_SIZE) {
-      s.state.offered = deal([], s.state.offered)
-      s = write(id, s.state)
+    let s = loadOpening(id)
+    if (s.state.ended) {
+      if (cancelUnfinishedFilms(s.state)) s = write(id, s.state)
+    } else {
+      // Saves made before automatic retries recorded only the initial failure.
+      const failed = Object.values(s.state.media).filter(frame => frame.status === 'fallback' && frame.failedAttempts == null)
+      for (const frame of failed) Object.assign(frame, { status: 'pending', failedAttempts: 1 })
+      if (failed.length) s = write(id, s.state)
     }
-    resumeJobs(id, s.state)
+    resumeFilms(id, s.state)
     return present(s)
-  }
-  function stageReaction(state, key) {
-    const reaction = localReaction(state, key)
-    state.reactions[key] = reaction
-    reaction.cue = stageCue(state, key)
-    reaction.voiceStatus = 'pending'
-    state.lastAge = state.life.age
   }
   // Fold one finished life into the cross-life record and report what it newly earned.
   function recordLife(id, state) {
@@ -194,7 +217,6 @@ export default function register(ctx) {
     for (const [id, rank] of Object.entries(life.best)) meta.tracks[id] = Math.max(meta.tracks[id] || 0, rank)
     const newLines = Object.keys(life.lines).filter(id => !meta.lines[id])
     for (const [id, rank] of Object.entries(life.lines)) meta.lines[id] = Math.max(meta.lines[id] || 0, rank)
-    if (meta.inherit && state.talents.some(t => t.id === meta.inherit)) meta.inherit = null
     meta.last = { name: state.characterName, age: life.age, ending: life.result.endingName }
     meta.history.push({ sessionId: id, name: state.characterName, age: life.age, ending: life.result.endingName, title: life.result.title,
       rank: life.result.rank, score: life.result.score, at: now })
@@ -202,35 +224,11 @@ export default function register(ctx) {
     writeMeta(record)
     return { achievements: earned, lines: newLines }
   }
-  const timeout = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(30000)])
-  async function forgedHand(name, profile, reforge = false) {
-    const characterId = profile.characterId ?? host.profile(name).characterId
-    return serial('forge:' + characterId, async () => {
-      const old = host.talents(characterId)
-      if (old && !reforge) return old
-      let talents
-      try {
-        talents = await forge(ctx, name, profile, timeout())
-      } catch {
-        lifetime.signal.throwIfAborted()
-        if (old) return { ...old, reforgeFailed: true }
-        talents = fallbackTalents(name)
-        host.cacheTalents(characterId, talents, false)
-        return { talents, forged: false }
-      }
-      lifetime.signal.throwIfAborted()
-      host.cacheTalents(characterId, talents, true)
-      return { talents, forged: true }
-    })
-  }
-  function inherited(meta) {
-    const talent = meta.inherit && standardById.get(meta.inherit)
-    return talent ? [{ ...talent, inherited: true }] : []
-  }
   ctx.router.get('/lobby', (_req, res) => {
     const { meta } = loadMeta()
     // Only lives under the current rules can be reopened; finished ones are known from the cross-life history.
     const saves = ctx.db.list().filter(save => save.sessionId !== META_ID && !save.ended && ctx.db.load(save.sessionId)?.state?.version === 4)
+      .map(save => ({ ...save, title: save.title.replace(/ · 平行人生$/, ' · ' + manifest.name) }))
     res.json({ guests: host.roster(), saves, readable: meta.history.map(item => item.sessionId).filter(Boolean),
       collection: host.collection(), meta: metaBrief(meta) })
   })
@@ -249,69 +247,59 @@ export default function register(ctx) {
       res.json(await serial(id, () => fn(id, body)))
     })
   }
-  post('/draw', (id, { characterName }) => {
+  post('/draw', (id, { characterName, drawPoints }) => {
     if (typeof characterName !== 'string' || !characterName.trim()) throw fail('请选择邻舍')
     const previous = ctx.db.load(id)
     if (previous) {
       if (previous.state.characterName !== characterName) throw fail('这一局已选定其他邻舍', 409)
       return restore(id)
     }
-    const profile = host.profile(characterName)
-    const custom = host.talents(profile.characterId)
+    const profile = host.profile(characterName, { drawOnly: true })
     const { meta } = loadMeta()
-    const bonus = metaBonus(unlockedIds(meta))
+    // A second window may have earned more points since this lobby opened.
+    const earned = achievementPoints(unlockedIds(meta))
+    const points = drawPoints ?? earned
+    if (!Number.isInteger(points) || points < 0 || points > earned) throw fail('成就记录已变化，请重新进入签室', 409)
+    const bonus = bonusesForPoints(points)
     const state = {
       version: 4,
       rulesVersion: RULES_VERSION,
       characterName,
       profile,
       stage: 'draw',
-      offered: deal(custom?.talents || [], inherited(meta), bonus.legendary),
-      forged: !!custom?.forged,
+      offered: drawTalents(id, bonus.legendary),
       bonus: bonus.opening,
       seed: randomBytes(4).readUInt32LE(),
       talents: [],
       allocation: null,
       life: null,
-      reactions: {},
       media: {},
       ended: false
     }
-    return present(ctx.db.write(id, characterName + ' · 平行人生', state, 0))
-  })
-  post('/reforge', async (id, { operationId }) => {
-    const { state } = load(id)
-    if (state.stage !== 'draw') throw fail('定签后请在下一局重铸', 409)
-    if (typeof operationId !== 'string' || !/^[a-z0-9_-]{8,80}$/i.test(operationId)) throw fail('无效的重铸编号')
-    if (state.lastReforge === operationId) return present(load(id))
-    const custom = await forgedHand(state.characterName, state.profile, true)
-    if (!custom.reforgeFailed) {
-      const { meta } = loadMeta()
-      state.offered = deal(custom.talents, inherited(meta), metaBonus(unlockedIds(meta)).legendary)
-      state.forged = custom.forged
-    }
-    state.lastReforge = operationId
-    state.reforgeFailed = !!custom.reforgeFailed
-    return present(write(id, state))
+    return present(ctx.db.write(id, characterName + ' · ' + manifest.name, state, 0))
   })
   post('/start', (id, { talentIds, allocation }) => {
-    const { state } = load(id)
+    const { state } = loadOpening(id)
     if (state.stage !== 'draw') return restore(id)
-    if (!Array.isArray(talentIds) || talentIds.length !== TALENT_PICK_COUNT ||
-      new Set(talentIds).size !== TALENT_PICK_COUNT) throw fail('请选择三项不同的天赋')
+    if (!Array.isArray(talentIds) || talentIds.length !== TALENT_PICK_COUNT) throw fail('请选择一项天赋')
     if (!validAllocation(allocation, state.bonus || 0)) throw fail('请分完 ' + (OPENING_POINTS + (state.bonus || 0)) + ' 点初始属性')
-    state.talents = talentIds.map((key) => state.offered.find((t) => t.id === key))
-    if (state.talents.some((t) => !t)) throw fail('只能选择本局摇出的签')
+    const talent = state.offered.find(t => t.id === talentIds[0])
+    if (!talent) throw fail('只能选择本局摇出的签')
+    state.talents = [talent]
     state.allocation = allocation
+    // Older drafts already contain their full profile, which stays frozen for that life.
+    if (!state.profile.persona) state.profile = host.profile(state.characterName, { characterId: state.profile.characterId })
     state.profile.world = host.captureWorld()
     const { meta } = loadMeta()
-    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last, lives: meta.lives + 1 })
+    const { peer, selfPrev } = parallelVisitors(meta.history, state.characterName, state.seed)
+    state.life = startLife(state.seed, state.talents, allocation, {
+      name: state.characterName, prev: meta.last, peer, selfPrev, lives: meta.lives + 1
+    })
     // Achievements already owned before this life, so the player only gets a banner for new ones.
     state.known = unlockedIds(meta)
     state.stage = 'life'
-    stageReaction(state, 'opening')
     write(id, state)
-    resumeJobs(id, state)
+    resumeFilms(id, state)
     return present(load(id))
   })
   post('/choose', (id, { key, choiceId }) => {
@@ -330,49 +318,57 @@ export default function register(ctx) {
       throw fail(error.message, 409)
     }
     if (state.life.choices[key].major) {
-      stageReaction(state, key)
       const films = Object.keys(state.media).filter(name => name.startsWith('choice-')).length
       if (films < FILM_LIMIT) state.media['choice-' + key] = choiceFrame(state, key)
     }
     write(id, state)
-    resumeJobs(id, state)
+    resumeFilms(id, state)
     return present(load(id))
+  })
+  post('/idle-film', (id, { logIndex }) => {
+    const saved = load(id)
+    const { state } = saved
+    if (!Number.isSafeInteger(logIndex) || logIndex < 0) throw fail('无效的事件位置')
+    if (!state.life || state.ended || !imageServiceAvailable() || Object.values(state.media).some(frame => frame.status === 'pending')) return presentFilms(saved)
+
+    // The browser can play beyond the last saved choice. Reconstruct the requested year without saving its progress.
+    const replay = structuredClone(state.life)
+    let years = 0
+    while (replay.logs.length <= logIndex && !replay.pending && !replay.result && years++ < 2200) stepYear(replay, state.talents)
+    if (currentFilmEvent(replay, state.media) !== logIndex) return presentFilms(saved)
+
+    state.media[eventFilmKey(logIndex)] = eventFrame(replay, logIndex, state.profile)
+    const updated = write(id, state)
+    resumeFilms(id, state)
+    return presentFilms(updated)
   })
   post('/finish', (id) => {
     const { state } = load(id)
     if (state.ended) return restore(id)
     if (!state.life || toCheckpoint(state.life, state.talents) !== 'final') throw fail('这一生还没走完', 409)
     state.life.route = state.life.result.endingName
-    stageReaction(state, 'final')
     state.stage = 'final'
     state.ended = true
+    cancelUnfinishedFilms(state)
     state.earned = recordLife(id, state)
     host.settle(id, state, () => write(id, state))
-    resumeJobs(id, state)
+    jobs.get(id)?.abort()
     return present(load(id))
-  })
-  post('/inherit', (id, { talentId }) => {
-    const { state } = load(id)
-    if (!state.ended) throw fail('请先完成这一局', 409)
-    if (talentId !== null && !(state.talents.some(t => t.id === talentId) && standardById.has(talentId))) {
-      throw fail('只能继承本局选中的通用天赋')
-    }
-    const record = loadMeta()
-    record.meta.inherit = talentId
-    writeMeta(record)
-    state.inherited = talentId
-    return present(write(id, state))
   })
   post('/retry-film', (id, { stage }) => {
     const { state } = load(id)
+    if (state.ended) throw fail('本局已结束', 409)
+    const frame = state.media[stage]
     if (!Object.hasOwn(state.media, stage) || !(Object.hasOwn(FILMS, stage) ||
-        stage === 'choice-' + state.media[stage].stage && state.life?.choices?.[state.media[stage].stage]))
+        stage === 'choice-' + frame.stage && state.life?.choices?.[frame.stage] ||
+        Number.isSafeInteger(frame.logIndex) && stage === eventFilmKey(frame.logIndex)))
       throw fail('胶片未曝光', 409)
     if (state.media[stage].status === 'fallback') {
-      state.media[stage].status = 'pending'
+      if (!imageServiceAvailable()) throw fail('生图服务未连接，连接恢复后即可重洗', 409)
+      Object.assign(frame, { status: 'pending', failedAttempts: 0, failure: '' })
       write(id, state)
     }
-    resumeJobs(id, state)
+    resumeFilms(id, state)
     return present(load(id))
   })
   post('/archive', async (id, { png }) => {

@@ -1,12 +1,12 @@
 import fs from 'fs';
 import path from 'path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { config } from '../config.js';
 import { withImageGpu } from './speechGpu.js';
 import { isApiWorkflow, attachPngWorkflow } from './imageWorkflowMetadata.js';
 
 const getBase = () => config.comfyui.url.replace(/\/+$/, '');
-const getWsBase = () => config.comfyui.url.replace(/^http/, 'ws');
 const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 小时，WebSocket 与轮询兜底共用
 
 // ── 节点定义缓存（从 ComfyUI /object_info 获取，~2.8MB，常驻内存）──
@@ -489,11 +489,13 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration) {
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal } = {}) {
+  signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
   const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt));
+  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal));
+  signal?.throwIfAborted();
   const snapshot = {
     prompt: apiPrompt,
     ...(Array.isArray(workflow.nodes) ? { workflow } : {}),
@@ -506,7 +508,27 @@ export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWo
   return result;
 }
 
-async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt) {
+async function cancelComfyPrompt(base, promptId) {
+  if (!promptId) return;
+  const signal = AbortSignal.timeout(5000);
+  try {
+    const response = await fetch(`${base}/api/jobs/${encodeURIComponent(promptId)}/cancel`, { method: 'POST', signal });
+    if (response.ok) return;
+    if (![404, 405].includes(response.status)) throw new Error(`HTTP ${response.status}`);
+    // Older servers can safely dequeue by ID. Their interrupt endpoint may stop an unrelated job.
+    const queue = await fetch(`${base}/api/queue`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delete: [promptId] }), signal,
+    });
+    if (!queue.ok) throw new Error(`HTTP ${queue.status}`);
+  } catch (error) {
+    console.warn('[comfyClient] Could not cancel prompt', promptId, error.name);
+  }
+}
+
+async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal) {
+  signal?.throwIfAborted();
+  const base = getBase();
   const clientId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // 原图重生直接提交保存的 API 图，避免 API→GUI→API 丢失自定义节点参数。
 
@@ -516,7 +538,8 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
     extra_data: { extra_pnginfo: { ...(Array.isArray(guiWorkflow.nodes) ? { workflow: guiWorkflow } : {}), ...(generation ? { linshe_generation: generation } : {}) } },
   };
 
-  const res = await fetch(`${getBase()}/api/prompt`, {
+  // Once submitted, keep the response long enough to obtain the job ID for cancellation.
+  const res = await fetch(`${base}/api/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -534,21 +557,28 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
   }
 
   const promptId = data.prompt_id;
-  if (onProgress) onProgress({ phase: 'submitted', promptId });
-
-  // 优先走 WebSocket 实时进度，失败则回退到轮询
   try {
-    return await wsProgressAndDownload(clientId, promptId, onProgress);
+    signal?.throwIfAborted();
+    onProgress?.({ phase: 'submitted', promptId });
+    // 优先走 WebSocket 实时进度，失败则回退到轮询
+    try {
+      return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal });
+    } catch (err) {
+      signal?.throwIfAborted();
+      console.warn(`[comfyClient] WebSocket failed (${err.message}), falling back to polling`);
+      return await pollAndDownload(promptId, onProgress, { base, signal });
+    }
   } catch (err) {
-    console.warn(`[comfyClient] WebSocket failed (${err.message}), falling back to polling`);
-    return await pollAndDownload(promptId, onProgress);
+    if (signal) await cancelComfyPrompt(base, promptId);
+    throw err;
   }
 }
 
 // ── WebSocket 实时进度 + 结果监听 ──
 
-export function wsProgressAndDownload(clientId, promptId, onProgress) {
-  const wsUrl = `${getWsBase()}/ws?clientId=${encodeURIComponent(clientId)}`;
+export function wsProgressAndDownload(clientId, promptId, onProgress, { base = getBase(), signal } = {}) {
+  signal?.throwIfAborted();
+  const wsUrl = `${base.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(clientId)}`;
   const wsOpts = config.comfyui.tlsVerify !== false ? {} : { rejectUnauthorized: false };
   const ws = new WebSocket(wsUrl, wsOpts);
 
@@ -564,6 +594,7 @@ export function wsProgressAndDownload(clientId, promptId, onProgress) {
       settled = true;
       clearTimeout(timeout);
       clearInterval(heartbeat);
+      signal?.removeEventListener('abort', abort);
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         ws.close();
       }
@@ -582,6 +613,8 @@ export function wsProgressAndDownload(clientId, promptId, onProgress) {
         settle({ error: `ComfyUI progress stalled (${Math.round((Date.now() - lastActivity) / 1000)}s no update)` });
       }
     }, 10_000);
+    const abort = () => settle({ error: signal.reason });
+    signal?.addEventListener('abort', abort, { once: true });
 
     // ── 收到 node:null → 立即结算（不等 WebSocket close）──
     async function onExecutionComplete() {
@@ -592,9 +625,9 @@ export function wsProgressAndDownload(clientId, promptId, onProgress) {
         onProgress({ phase: 'executed', promptId });
       }
       // 等 100ms 让 ComfyUI 更新 history（downloadImagesFromHistory 自带重试兜底慢写盘）
-      await new Promise(r => setTimeout(r, 100));
       try {
-        const images = await downloadImagesFromHistory(promptId, /* retries */ 3);
+        await sleep(100, undefined, { signal });
+        const images = await downloadImagesFromHistory(promptId, 3, { base, signal });
         if (settled) return;
         if (onProgress) {
           onProgress({ phase: 'done', promptId, imageCount: images.length, progress: 1 });
@@ -661,7 +694,7 @@ export function wsProgressAndDownload(clientId, promptId, onProgress) {
         console.warn(`[comfyClient] WS closed before completion, checking history as fallback`);
         (async () => {
           try {
-            const images = await downloadImagesFromHistory(promptId, 5);
+            const images = await downloadImagesFromHistory(promptId, 5, { base, signal });
             if (settled || done) return;
             if (images.length > 0) {
               if (onProgress) onProgress({ phase: 'done', promptId, imageCount: images.length, progress: 1 });
@@ -687,11 +720,11 @@ export function wsProgressAndDownload(clientId, promptId, onProgress) {
 
 // ── 从 history 下载生成的图片（含重试，处理 ComfyUI 写盘延迟）──
 
-async function downloadImagesFromHistory(promptId, retries = 3) {
+async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase(), signal } = {}) {
   let lastErr;
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
-      const res = await fetch(`${getBase()}/history/${promptId}`);
+      const res = await fetch(`${base}/history/${promptId}`, { signal });
       const data = await res.json();
 
       if (data[promptId]) {
@@ -703,9 +736,10 @@ async function downloadImagesFromHistory(promptId, retries = 3) {
           if (output.images) {
             for (const img of output.images) {
               try {
-                const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output');
+                const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output', { base, signal });
                 images.push({ base64, filename: img.filename });
               } catch (e) {
+                signal?.throwIfAborted();
                 console.error(`[comfyClient] download failed: ${img.filename}`, e.message);
               }
             }
@@ -721,13 +755,14 @@ async function downloadImagesFromHistory(promptId, retries = 3) {
         lastErr = new Error(`No history entry for ${promptId}`);
       }
     } catch (err) {
+      signal?.throwIfAborted();
       lastErr = err;
     }
 
     if (attempt < retries - 1) {
       const waitMs = 1000 * (attempt + 1);
       console.log(`[comfyClient] History retry ${attempt + 1}/${retries} in ${waitMs}ms...`);
-      await sleep(waitMs);
+      await sleep(waitMs, undefined, { signal });
     }
   }
 
@@ -736,23 +771,28 @@ async function downloadImagesFromHistory(promptId, retries = 3) {
 
 // ── 轮询兜底（WebSocket 不可用时）──
 
-async function pollAndDownload(promptId, onProgress, maxRetries = EXECUTION_TIMEOUT_MS / 1000, interval = 1000) {
+async function pollAndDownload(promptId, onProgress, { base, signal }) {
   console.warn('[comfyClient] Using polling fallback — progress will be rough');
+  const maxRetries = EXECUTION_TIMEOUT_MS / 1000, interval = 1000;
 
   for (let i = 0; i < maxRetries; i++) {
-    const res = await fetch(`${getBase()}/history/${promptId}`);
+    const res = await fetch(`${base}/history/${promptId}`, { signal });
     const data = await res.json();
 
     if (data[promptId]) {
       const entry = data[promptId];
       const status = entry.status || {};
+      if (status.status_str === 'error') {
+        const detail = status.messages?.find(([kind]) => kind === 'execution_error')?.[1];
+        throw new Error(`ComfyUI execution error: ${detail?.exception_message || 'unknown error'}`);
+      }
 
       if (status.completed === false) {
         if (onProgress && i % 10 === 0) {
           // 轮询模式：用时间估算进度（粗糙）
           onProgress({ phase: 'sampling', progress: Math.min(0.95, i / maxRetries), estimated: true, step: i, max: maxRetries, promptId });
         }
-        await sleep(interval);
+        await sleep(interval, undefined, { signal });
         continue;
       }
 
@@ -763,9 +803,10 @@ async function pollAndDownload(promptId, onProgress, maxRetries = EXECUTION_TIME
         if (output.images) {
           for (const img of output.images) {
             try {
-              const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output');
+              const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output', { base, signal });
               images.push({ base64, filename: img.filename });
             } catch (e) {
+              signal?.throwIfAborted();
               console.error(`[comfyClient] download failed: ${img.filename}`, e.message);
             }
           }
@@ -781,17 +822,17 @@ async function pollAndDownload(promptId, onProgress, maxRetries = EXECUTION_TIME
     if (onProgress && i % 5 === 0) {
       onProgress({ phase: 'waiting', step: i, max: maxRetries, promptId });
     }
-    await sleep(interval);
+    await sleep(interval, undefined, { signal });
   }
 
   throw new Error(`ComfyUI timeout (${maxRetries * interval / 1000}s) for prompt ${promptId}`);
 }
 
-export async function downloadImageAsBase64(filename, subfolder = '', type = 'output') {
+export async function downloadImageAsBase64(filename, subfolder = '', type = 'output', { base = getBase(), signal } = {}) {
   const params = new URLSearchParams({ filename, type });
   if (subfolder) params.set('subfolder', subfolder);
-  const url = `${getBase()}/view?${params}`;
-  const res = await fetch(url);
+  const url = `${base}/view?${params}`;
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Download failed: ${res.status}`);
   const buffer = Buffer.from(await res.arrayBuffer());
   const ext = path.extname(filename).slice(1) || 'png';
@@ -826,7 +867,6 @@ export function findLatestImageInFolder(folderPath, subfolder = 'bot') {
   return files.length > 0 ? files[0] : null;
 }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 /**
  * 重启 ComfyUI 客户端连接（URL/TLS 变更后调用）。

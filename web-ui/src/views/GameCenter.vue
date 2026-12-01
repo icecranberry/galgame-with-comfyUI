@@ -37,9 +37,16 @@
             <span v-else-if="item.stars !== undefined" class="cartridge-stars">☆ {{ item.stars }}</span>
             <span v-else class="cartridge-windowbar__pixels" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
+          <div class="cartridge-art">
+            <img v-if="isOfficialTrpg(item)" class="cartridge-art__pixel" :src="diceArtwork" alt="">
+            <img v-else-if="coverFor(item)" :src="coverFor(item)" alt="">
+            <span v-else class="cartridge-art__initial" aria-hidden="true">{{ item.name.slice(0, 1) }}</span>
+            <span v-if="isOfficialTrpg(item)" class="cartridge-art__stamp" aria-hidden="true">LET THE DICE DECIDE.</span>
+            <GameNsfwRibbon v-if="item.nsfw === true" />
+            <span v-else class="cartridge-art__corner" aria-hidden="true"></span>
+          </div>
           <div class="cartridge-copy">
             <span v-if="isOfficialTrpg(item)" class="cartridge-number"><GamePixelIcon name="star" />TRPG / 和邻舍一起冒险</span>
-            <GameNsfwRibbon v-if="item.nsfw === true" class="cartridge-copy__ribbon" />
             <h2 class="cartridge-title">
               <span v-if="isOfficialTrpg(item)">深夜</span>
               <strong>{{ isOfficialTrpg(item) ? '跑团局' : item.name }}<span class="cartridge-title__dot">.</span></strong>
@@ -47,25 +54,18 @@
             <p v-if="isOfficialTrpg(item)"><span>关掉小镇的灯，和熟悉的人围坐一桌。</span><span>今晚你是守秘人，还是入局的调查员？</span></p>
             <p v-else-if="item.description">{{ item.description }}</p>
             <div class="cartridge-copy__bottom">
-              <GameAction v-if="tab === 'installed'" variant="primary" :busy="busy === `update:${item.id}`" :disabled="!item.enabled || !item.compatible || !!busy" @click="openGame(item)">
+              <GameAction v-if="tab === 'installed'" variant="primary" compact :busy="busy === `update:${item.id}`" :disabled="!item.enabled || !item.compatible || !!busy" @click="openGame(item)">
                 <template v-if="busy === `update:${item.id}`">正在更新…</template>
                 <template v-else>{{ !item.compatible ? '需要更新邻舍' : item.enabled ? '开始游戏' : '已停用' }}<GamePixelIcon name="arrow" /></template>
               </GameAction>
               <template v-else>
-                <GameAction variant="primary" :disabled="!!busy || item.installStatus !== 'available'" :busy="busy === item.repoUrl" @click="install(item.repoUrl)">
+                <GameAction variant="primary" compact :disabled="!!busy || item.installStatus !== 'available'" :busy="busy === item.repoUrl" @click="install(item.repoUrl)">
                   {{ item.installStatus === 'conflict' ? 'ID 冲突' : item.installStatus === 'installed' ? '已安装' : '安装游戏' }}<GamePixelIcon v-if="item.installStatus === 'available'" name="arrow" />
                 </GameAction>
                 <a :href="item.repoUrl" target="_blank" rel="noopener noreferrer">查看仓库 ↗</a>
               </template>
               <span>{{ item.author || (item.source === 'official' ? '官方作品' : '社区创作者') }} <i>／</i> v{{ item.version }}</span>
             </div>
-          </div>
-          <div class="cartridge-art">
-            <img v-if="isOfficialTrpg(item)" class="cartridge-art__pixel" :src="diceArtwork" alt="">
-            <img v-else-if="coverFor(item)" :src="coverFor(item)" alt="">
-            <span v-else class="cartridge-art__initial" aria-hidden="true">{{ item.name.slice(0, 1) }}</span>
-            <span v-if="isOfficialTrpg(item)" class="cartridge-art__stamp" aria-hidden="true">LET THE DICE DECIDE.</span>
-            <span class="cartridge-art__corner" aria-hidden="true"></span>
           </div>
         </article>
         <div v-if="!loading && !visibleGames.length" class="arcade-empty">
@@ -317,38 +317,34 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 .arcade-toolbar nav { display:flex;gap:14px; }
 .arcade-toolbar__actions { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-inline-start:auto; }
 .arcade-tab-count { display:grid;place-items:center;min-width:21px;height:21px;padding:0 4px;background:var(--game-lilac);color:var(--game-cream);font:700 12px/1 ui-monospace,monospace; }
-.arcade-shelf { display:flex;flex-direction:column;gap:24px; }
-.arcade-cartridge { position:relative;display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);border:2px solid var(--game-line);background:var(--game-surface);box-shadow:5px 5px 0 #d3c8de; }
-.cartridge-windowbar { grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid var(--game-line);padding:11px 20px;background:#f4f0e6;font:700 11px/1.5 ui-monospace,'Microsoft YaHei',monospace;letter-spacing:1px; }
+.arcade-shelf { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px; }
+.arcade-shelf > :is(.arcade-loading,.arcade-empty) { grid-column:1/-1; }
+.arcade-cartridge { display:flex;flex-direction:column;border:2px solid var(--game-line);background:var(--game-surface);box-shadow:5px 5px 0 #d3c8de; }
+.cartridge-windowbar { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;border-bottom:2px solid var(--game-line);padding-inline:14px;background:#f4f0e6;font:700 11px/1.5 ui-monospace,'Microsoft YaHei',monospace;letter-spacing:1px; }
 .cartridge-windowbar>span:first-child { display:flex;align-items:center;gap:9px; }
 .cartridge-windowbar__light { width:8px;height:8px;background:#8ab599;box-shadow:2px 2px 0 #547862; }
 .cartridge-windowbar__pixels { display:flex;gap:6px; }
 .cartridge-windowbar__pixels i { width:7px;height:7px;border:1px solid #91869f; }
 .cartridge-windowbar__pixels i:last-child { background:#a794c5; }
-.cartridge-windowbar__menu { margin:-11px -6px -11px 0; }
-.cartridge-copy { min-width:0;position:relative;z-index:1;padding:30px 34px 32px;display:flex;flex-direction:column;align-items:flex-start; }
-.cartridge-number { display:flex;align-items:center;gap:7px;font:700 11px/1.6 ui-monospace,'Microsoft YaHei',monospace;color:var(--game-dim);letter-spacing:1px; }
+.cartridge-windowbar__menu { margin-inline-end:-6px; }
+.cartridge-copy { flex:1;padding:16px 18px 18px;display:flex;flex-direction:column;align-items:flex-start; }
+.cartridge-number { display:flex;align-items:center;gap:7px;margin-bottom:5px;font:700 11px/1.6 ui-monospace,'Microsoft YaHei',monospace;color:var(--game-dim);letter-spacing:1px; }
 .cartridge-number svg { color:#8d77b3;width:13px;height:13px; }
-.cartridge-title { margin:18px 0 0;display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;line-height:1.2; }
-.cartridge-title>span { font-size:25px;font-weight:800;letter-spacing:2px; }
-.cartridge-title strong { font-size:clamp(38px,4vw,58px);font-weight:900;letter-spacing:-2px;line-height:1.2;overflow-wrap:anywhere; }
+.cartridge-title { max-width:100%;margin:0;font-size:clamp(22px,2.2vw,30px);font-weight:900;line-height:1.25;overflow-wrap:anywhere; }
+.cartridge-title>span { margin-inline-end:6px;font-size:.62em;letter-spacing:1px; }
 .cartridge-title__dot { color:#9478ba; }
-.cartridge-copy p { max-width:450px;font-size:14px;line-height:1.9;color:var(--game-dim);margin:18px 0 25px;white-space:pre-wrap;overflow-wrap:anywhere; }
+.cartridge-copy p { max-width:100%;font-size:13px;line-height:1.7;color:var(--game-dim);margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere; }
 .cartridge-copy p>span { display:block;text-wrap:pretty; }
-.cartridge-copy__bottom { margin-top:auto;display:flex;align-items:center;gap:20px;flex-wrap:wrap; }
+.cartridge-copy__bottom { margin-top:auto;padding-top:16px;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap; }
 .cartridge-copy__bottom>span { min-width:0;font-size:11px;color:var(--game-dim);overflow-wrap:anywhere; }
 .cartridge-copy__bottom i { font-style:normal;color:#aaa0b5;margin:0 3px; }
 .cartridge-copy__bottom a { color:var(--game-cream);font-size:12px;text-underline-offset:5px; }
-.cartridge-art { min-width:0;min-height:295px;position:relative;border-left:2px solid var(--game-line);background:#ece5f6;display:flex;align-items:center;justify-content:center;overflow:hidden; }
+.cartridge-art { display:grid;place-items:center;aspect-ratio:16/9;position:relative;border-bottom:2px solid var(--game-line);background:#ece5f6;overflow:hidden; }
 .cartridge-art img { position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover; }
-.cartridge-art__pixel { image-rendering:pixelated; }
+.cartridge-art img.cartridge-art__pixel { object-fit:contain;image-rendering:pixelated; }
 .cartridge-art__initial { color:var(--game-line);font-size:clamp(58px,8vw,104px);font-weight:900;text-shadow:4px 4px 0 #d1c3e2; }
-.cartridge-art__stamp { position:absolute;bottom:19px;left:0;right:0;text-align:center;font:700 10px/1.6 ui-monospace,'Courier New',monospace;color:#6f5d8f;letter-spacing:2px; }
+.cartridge-art__stamp { position:absolute;bottom:7px;left:0;right:0;text-align:center;font:700 9px/1.6 ui-monospace,'Courier New',monospace;color:#6f5d8f;letter-spacing:1.5px; }
 .cartridge-art__corner { position:absolute;top:13px;right:13px;width:8px;height:8px;background:#fff9e9;box-shadow:-12px 0 0 #fff9e9,0 12px 0 #fff9e9; }
-.cartridge-copy__ribbon + .cartridge-title { max-width:calc(100% - 80px); }
-@media(max-width:600px) {
-  .cartridge-copy__ribbon + .cartridge-title { max-width:calc(100% - 64px); }
-}
 .cartridge-stars { font:700 12px ui-monospace,monospace;color:#8c6725;white-space:nowrap; }
 .arcade-import-strip { margin-top:26px;display:flex;align-items:center;gap:18px;padding:20px 26px;background:#edf1e7;border:2px dashed #b4bea5; }
 .arcade-import-strip__icon { color:#69816b;font-size:30px; }
@@ -400,13 +396,15 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 .arcade-content-enter-from,.arcade-content-leave-to { opacity:0;transform:translateY(8px); }
 @keyframes arcade-reveal { from { opacity:0;transform:translateY(8px); } }
 @keyframes arcade-pulse { 50% { opacity:.35; } }
+@media(min-width:1600px) { .arcade-room { width:min(1280px,calc(100% - 120px)); }.arcade-topbar { padding-inline:max(40px,calc((100% - 1280px)/2)); } }
+@media(max-width:900px) { .arcade-room { width:calc(100% - 48px); }.arcade-topbar { padding:16px 24px; }.arcade-topbar__actions { gap:6px; }.arcade-shelf { grid-template-columns:repeat(2,minmax(0,1fr)); }.arcade-import-strip__copy { flex-direction:column;gap:2px; } }
 @media(max-width:600px) {
+  .arcade-shelf { grid-template-columns:minmax(0,1fr);gap:16px; }
+  .cartridge-art { max-height:210px; }
   .arcade-toolbar__actions { gap:4px; }
   .arcade-toolbar__actions .game-action--quiet { padding-inline:8px; }
+  .arcade-backdrop__art { width:240px;opacity:.1; }.arcade-backdrop__art--left { left:-170px;top:90px; }.arcade-backdrop__art--right { right:-170px;top:400px; }.arcade-topbar { padding:12px 16px;gap:10px;flex-wrap:wrap; }.arcade-brand { gap:10px; }.arcade-brand strong { font-size:24px; }.arcade-brand__symbol { width:36px;height:33px;font-size:21px; }.arcade-topbar__actions { margin-left:auto;gap:6px; }.arcade-topbar__actions .game-action--quiet { width:44px;padding-inline:0; }.arcade-topbar__actions .game-action--quiet span { display:none; }.arcade-room { width:calc(100% - 36px);padding-bottom:18px; }.arcade-toolbar { margin:16px 0 20px;gap:8px;flex-wrap:wrap; }.arcade-toolbar nav { gap:10px; }.arcade-tab-count { min-width:18px;height:18px;font-size:11px; }.arcade-import-strip { margin-top:22px;padding:16px;gap:12px; }.arcade-import-strip__icon { font-size:25px; }.arcade-import-strip__copy { font-size:14px; }.arcade-import-strip__copy>span { display:none; }.arcade-footer { padding-top:22px;font-size:10px;justify-content:center; }.arcade-footer__pixels { display:none !important; }.arcade-notice { font-size:13px;padding:12px;gap:12px; }.arcade-empty { padding:28px 15px; }.arcade-empty h2 { font-size:20px; }.arcade-input { font-size:16px; }
 }
-@media(min-width:1600px) { .arcade-room { width:min(1280px,calc(100% - 120px)); }.arcade-topbar { padding-inline:max(40px,calc((100% - 1280px)/2)); }.cartridge-copy { padding:38px 42px; }.cartridge-art { min-height:330px; } }
-@media(max-width:900px) { .arcade-room { width:calc(100% - 48px); }.arcade-topbar { padding:16px 24px; }.arcade-topbar__actions { gap:6px; }.cartridge-copy { padding:26px; }.cartridge-title strong { font-size:44px; }.cartridge-copy__bottom { gap:14px; }.cartridge-art { min-height:300px; }.arcade-import-strip__copy { flex-direction:column;gap:2px; } }
-@media(max-width:600px) { .arcade-backdrop__art { width:240px;opacity:.1; }.arcade-backdrop__art--left { left:-170px;top:90px; }.arcade-backdrop__art--right { right:-170px;top:400px; }.arcade-topbar { padding:12px 16px;gap:10px;flex-wrap:wrap; }.arcade-brand { gap:10px; }.arcade-brand strong { font-size:24px; }.arcade-brand__symbol { width:36px;height:33px;font-size:21px; }.arcade-topbar__actions { margin-left:auto;gap:6px; }.arcade-topbar__actions .game-action--quiet { width:44px;padding-inline:0; }.arcade-topbar__actions .game-action--quiet span { display:none; }.arcade-room { width:calc(100% - 36px);padding-bottom:18px; }.arcade-toolbar { margin:16px 0 20px;gap:8px;flex-wrap:wrap; }.arcade-toolbar nav { gap:10px; }.arcade-tab-count { min-width:18px;height:18px;font-size:11px; }.arcade-cartridge { grid-template-columns:minmax(0,1fr); }.cartridge-windowbar { padding:10px 15px;font-size:10px; }.cartridge-copy { padding:23px 23px 25px; }.cartridge-number { font-size:10px;letter-spacing:0; }.cartridge-title { margin-top:12px; }.cartridge-title>span { font-size:23px; }.cartridge-title strong { font-size:45px; }.cartridge-copy p { font-size:13px;line-height:1.85;margin:13px 0 22px; }.cartridge-copy__bottom { gap:16px; }.cartridge-copy__bottom>span { font-size:10px; }.cartridge-art { min-height:0;height:170px;border-left:0;border-top:2px solid var(--game-line); }.cartridge-art__stamp { bottom:7px;font-size:8px;letter-spacing:1.5px; }.arcade-import-strip { margin-top:22px;padding:16px;gap:12px; }.arcade-import-strip__icon { font-size:25px; }.arcade-import-strip__copy { font-size:14px; }.arcade-import-strip__copy>span { display:none; }.arcade-footer { padding-top:22px;font-size:10px;justify-content:center; }.arcade-footer__pixels { display:none !important; }.arcade-notice { font-size:13px;padding:12px;gap:12px; }.arcade-empty { padding:28px 15px; }.arcade-empty h2 { font-size:20px; }.arcade-input { font-size:16px; } }
-@media(max-width:360px) { .arcade-topbar { padding-inline:12px; }.arcade-brand { gap:7px; }.arcade-brand strong { font-size:21px; }.arcade-brand__symbol { width:30px;height:30px;font-size:18px; }.arcade-topbar__actions { gap:4px; }.arcade-room { width:calc(100% - 28px); }.cartridge-copy { padding:20px; }.cartridge-title strong { font-size:40px; }.arcade-import-strip { padding:13px;gap:10px; }.arcade-import-strip__icon { display:none; } }
+@media(max-width:360px) { .arcade-topbar { padding-inline:12px; }.arcade-brand { gap:7px; }.arcade-brand strong { font-size:21px; }.arcade-brand__symbol { width:30px;height:30px;font-size:18px; }.arcade-topbar__actions { gap:4px; }.arcade-room { width:calc(100% - 28px); }.arcade-import-strip { padding:13px;gap:10px; }.arcade-import-strip__icon { display:none; } }
 @media(prefers-reduced-motion:reduce) { .arcade-loading__light,.arcade-cartridge--revealed { animation:none; }.arcade-content-enter-active,.arcade-content-leave-active,.arcade-input,.arcade-check__box { transition:none; } }
 </style>

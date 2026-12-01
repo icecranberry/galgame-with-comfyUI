@@ -1,14 +1,14 @@
 {
   "id": "parallel-life",
-  "name": "平行人生重开录",
+  "name": "人生重开模拟器",
   "version": "4.0.0",
   "author": "邻舍.EXE",
-  "description": "十连抽天赋，分配十二点属性，陪邻舍重开一世：考公、出道、修仙、被泥头车创进异世界，每个抉择都要过检定。",
+  "description": "摇出十根签，选一项天赋，分配十二点属性，为邻舍重开一世：考公、出道、修仙、被泥头车创进异世界，每个抉择都要过检定。",
   "cover": "web/assets/cover.webp",
   "entry": "web/index.html",
   "serverEntry": "server/index.mjs",
   "minAppVersion": "3.5.0",
   "permissions": ["bridge:read", "llm:chat", "image:generate", "save:rw"],
   "nsfw": false,
-  "tags": ["人生模拟", "御神签", "本体围观", "官方"]
+  "tags": ["人生模拟", "御神签", "官方"]
 }

@@ -9,8 +9,7 @@ const props = defineProps({ run: Object, films: Object })
 const emit = defineEmits(['preview'])
 const paper = ref(null)
 defineExpose({ paper })
-const frames = computed(() => listFilmEntries(props.run))
-const verdict = computed(() => props.run.reactions?.final || {})
+const frames = computed(() => listFilmEntries(props.run).filter(frame => frame.status !== 'cancelled'))
 const result = computed(() => props.run.life.result)
 const summary = computed(() => lifeSummary(props.run.life))
 const roles = computed(() => {
@@ -36,13 +35,13 @@ const entries = computed(() => {
       <img :src="header" alt="" />
       <div>
         <span>{{ run.characterName }} 的平行世界</span>
-        <h2>平行人生长卷</h2>
+        <h2>人生长卷</h2>
       </div>
     </header>
     <section class="chronicle-verdict">
       <div>
         <small>{{ result.endingName }} · {{ run.life.age }} 岁收卷</small>
-        <h3>{{ verdict.finalVerdictTitle || result.title }}</h3>
+        <h3>{{ result.title }}</h3>
         <p>{{ RANKS[result.rank] }} · {{ result.score }} 分</p>
       </div>
       <b class="rank-seal">{{ result.rank }}</b>
@@ -50,7 +49,6 @@ const entries = computed(() => {
     <div class="chronicle-talents">
       <span v-for="t in run.talents" :key="t.id">{{ t.name }}</span>
     </div>
-    <p v-if="verdict.finalChronicleSummary" class="summary">{{ verdict.finalChronicleSummary }}</p>
     <dl class="life-summary chronicle-summary">
       <div v-for="row in summary" :key="row.key" :class="'grade-' + row.level">
         <dt>{{ row.label }} <b>{{ row.value }}</b></dt>
@@ -91,8 +89,5 @@ const entries = computed(() => {
         <b>{{ Math.max(0, l.age) }} 岁</b><span>{{ l.kind === 'outcome' ? l.label + ' → ' : '' }}{{ l.text }}</span>
       </li>
     </ol>
-    <blockquote v-if="verdict.watchPartyReaction">
-      “{{ verdict.watchPartyReaction }}”<cite>—— {{ run.characterName }}</cite>
-    </blockquote>
   </article>
 </template>

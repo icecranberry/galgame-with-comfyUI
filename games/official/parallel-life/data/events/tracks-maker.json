@@ -1,0 +1,205 @@
+[
+  {
+    "id": "t_maker_up_1", "age": [16, 40], "weight": 7, "mood": "normal",
+    "text": "你把整条街坏掉的电饭煲、遥控器和收音机全拆了一遍，垃圾桶边堆出了半人高的零件山。",
+    "when": { "track": "maker", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "给老式风扇装个变频芯片",
+        "check": { "stat": "int", "dc": 5 },
+        "success": { "text": "这台老风扇不仅能调出自然海风，还附带小夜灯，街坊封你为维修铺鬼才。", "effect": { "int": 1, "mny": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "风扇通电后转得像螺旋桨，差点拖着茶几起飞，邻居默默拔掉了插头。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "拿多余零件拼小玩具",
+        "chance": 0.5,
+        "success": { "text": "你用废电机做出一只会自动抢沙发的机器小狗，巷口维修铺老板当场收你入伙。", "effect": { "spr": 1, "mny": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "小狗装好后只会原地转圈，并且转了三秒就自己散成了零件。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "先背熟电路图再下手",
+        "result": { "text": "你老老实实研读完三本旧维修手册，再也没把收音机修成电蚊拍。", "effect": { "int": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_maker_up_2", "age": [20, 50], "weight": 7, "mood": "twist",
+    "major": true,
+    "scene": "garage workshop, wooden workbench, lathe, soldering iron, gears, blueprints, warm lamp, evening",
+    "text": "常规家电修得太腻了，你决定动手搓一件全网都没见过、但看起来极度严肃的奇葩发明。",
+    "when": { "track": "maker", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "手搓「自动防赖床弹射枕头」",
+        "check": { "stat": "int", "dc": 7 },
+        "success": { "text": "试机视频三天播放破千万，弹幕全在求购，你一跃成为知名无用发明家。", "effect": { "int": 1, "chr": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
+        "fail": { "text": "弹簧调得太猛，把测试用的假人直接弹进了对面阳台的晾衣架里。", "effect": { "mny": -1, "spr": -1 } }
+      },
+      {
+        "label": "给大爷爆改买菜三轮车",
+        "check": { "stat": "str", "dc": 7 },
+        "success": { "text": "三轮车自带恒温菜篮和坡道辅助，全城媒体都来拍，你成了红遍全网的无用发明家。", "effect": { "str": 1, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "车子倒挡装反了，大爷一踩电门倒着进了菜市场，被保安拦了下来。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "继续踏实修小区家电",
+        "result": { "text": "你拒绝花哨，专注替整栋楼修空调，夏天全楼的人都把你当亲人。", "effect": { "mny": 1, "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_maker_up_3", "age": [25, 58], "weight": 6, "mood": "lucky",
+    "text": "一所科研机构遇到一个冷门非标机械难题，市面上的供应商全报天价，有人把你的视频转给了项目组。",
+    "when": { "track": "maker", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "在车库连夜磨出替代件",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你用旧自行车链条和铝块手搓出高精度机构，测试一次过，正式晋升民间机械师。", "effect": { "int": 2, "mny": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "零件精度差了两丝，装上去发出拖拉机的轰鸣，项目组礼貌谢过送你一袋橘子。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "动手硬焊一台土制工装",
+        "check": { "stat": "str", "dc": 9 },
+        "success": { "text": "焊花飞溅三天三夜，机器居然比进口货还耐用，你受封民间机械师。", "effect": { "str": 1, "mny": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "焊到一半手一抖，把两条支架焊成了一个无法拆卸的莫比乌斯环。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "只给对方寄几颗备用螺丝",
+        "result": { "text": "你婉拒了大工程，只寄了盒珍藏螺丝过去，对方居然真的用它修好了。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_maker_up_4", "age": [32, 75], "weight": 6, "mood": "legend",
+    "major": true,
+    "scene": "craft workshop, wooden mechanical computer, gears, precision brass tools, blueprints, sunlight, dust motes",
+    "text": "你耗时五年，打算完全不用现代芯片，只靠木头齿轮与发条手搓出一台能跑小游戏的机械计算机。",
+    "when": { "track": "maker", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "通宵校准最后三千枚齿轮",
+        "check": { "stat": "int", "dc": 11 },
+        "success": { "text": "摇动摇柄的那一刻，木块屏幕上真的跳出了贪吃蛇。科技界沸腾，尊你为「赛博鲁班」。", "effect": { "int": 3, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "齿轮咬合到第八百步卡住了，整台木头机器发出一声叹息，吐出一颗螺丝。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "全靠手感微调榫卯公差",
+        "check": { "stat": "str", "dc": 11 },
+        "success": { "text": "你用砂纸凭手感打磨七天七夜，计算机顺滑运转起来，世人封你「赛博鲁班」。", "effect": { "str": 2, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "南方梅雨季来了，木头胀了半毫米，你的计算机决定放个暑假。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "先做个缩小版木头时钟",
+        "result": { "text": "计算机先放一放，缩小版木头时钟滴答走得极稳，送给了老伴当纪念。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_maker_remote_callback", "age": [16, 65], "weight": 9, "mood": "lucky",
+    "text": "你在抽屉角落翻出当年拆电视遥控器多出来的那三个小零件，惊觉它们的尺寸竟然严丝合缝地卡进了你新发明的核心传动轴里。",
+    "effect": { "int": 2, "spr": 2 },
+    "when": { "track": "maker", "anyTags": ["手痒拆家"] }
+  },
+  {
+    "id": "t_maker_screw_box", "age": [18, 70], "weight": 8, "mood": "lucky",
+    "text": "那只「万能螺丝收容所」铁饼干盒已经传成了行业传说。有外国工程师来你工作室参观，对着那盒杂牌螺丝拍了四十张特写。",
+    "effect": { "mny": 1, "spr": 2 },
+    "when": { "track": "maker", "anyTags": ["修理能手"] }
+  },
+  {
+    "id": "t_maker_cat_armor", "age": [20, 55], "weight": 6, "mood": "twist",
+    "text": "为了防止家里猫踩键盘乱删文件，你手搓了一套亚克力联动防猫装甲。猫盯着研究了五分钟，按下了插线板总开关。",
+    "effect": { "spr": 1 },
+    "when": { "track": "maker", "rank": [2, 4] }
+  },
+  {
+    "id": "t_maker_pancake_bike", "age": [20, 55], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你又在旧货市场淘回一堆报废打印机，拆出步进电机做了个「自动翻煎饼臂」，每天早饭省了五分钟。",
+    "effect": { "int": 1, "spr": 1 },
+    "when": { "track": "maker", "rank": [1, 3] }
+  },
+  {
+    "id": "t_maker_drone_delivery", "age": [22, 65], "weight": 6, "mood": "twist",
+    "text": "你造的四轴竹编无人机试飞成功，顺手帮楼下大爷把两斤大葱直接吊上了六楼阳台，物业立刻跑来取经。",
+    "effect": { "spr": 1, "mny": 1 },
+    "when": { "track": "maker", "rank": [3, 4] }
+  },
+  {
+    "id": "t_maker_repair_cassette", "age": [18, 60], "weight": 6, "mood": "lucky",
+    "text": "一位老人捧着生锈的随身听来修，说里面卡着已故爱人的录音磁带。你熬夜用牙签和铜片救活了它，老人哭着塞给你一个大红包。",
+    "effect": { "spr": 2, "mny": 1 },
+    "when": { "track": "maker", "rank": [2, 3] }
+  },
+  {
+    "id": "t_maker_keyboard_mod", "age": [18, 55], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你给一把老机械键盘换了定制弹簧，打字声像雨打芭蕉，隔壁邻居听了半小时居然跑来订了一把。",
+    "effect": { "mny": 1 },
+    "when": { "track": "maker", "rank": [1, 4] }
+  },
+  {
+    "id": "t_maker_startup_buyout", "age": [24, 58], "weight": 3, "mood": "twist",
+    "text": "你的车库发明突然收到硬科技基金的天使轮邀约，对方开价一千万让你把专利量产。",
+    "when": { "track": "maker", "rank": [3, 4] },
+    "choices": [
+      {
+        "label": "拿投资建厂量产",
+        "result": { "text": "你走出车库租下厂房，成了硬科技赛道最会拧螺丝的创始人。", "effect": { "mny": 3 }, "set": { "track": "startup", "rank": 3 } }
+      },
+      {
+        "label": "就爱待在工作台前",
+        "result": { "text": "你说「当老板天天开会会生锈的」，转身回去打磨你的铜齿轮了。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_maker_blow_fuse", "age": [18, 55], "weight": 4, "mood": "crisis",
+    "text": "测试自制点焊机时你忘了接限流电阻，整栋楼同时跳闸，楼道里响起邻居此起彼伏的叹气声。",
+    "effect": { "mny": -1, "spr": -1 },
+    "when": { "track": "maker", "rank": [1, 3] }
+  },
+  {
+    "id": "t_maker_patent_troll", "age": [26, 65], "weight": 4, "mood": "crisis",
+    "text": "你辛辛苦苦搓出的工具被别人抢先注册了外观专利，你气得拆了三台旧风扇冷静了两天。",
+    "effect": { "spr": -2 },
+    "when": { "track": "maker", "rank": [3, 4] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_maker_mecha_express", "age": [28, 75], "weight": 6, "mood": "lucky",
+    "text": "你做了台简易机械外骨骼专门用来搬纯净水桶和年货，结果全小区买菜的大爷大妈争着租来用。",
+    "effect": { "mny": 2, "str": 1 },
+    "when": { "track": "maker", "rank": [4, 5] }
+  },
+  {
+    "id": "t_maker_space_tape", "age": [35, 95], "weight": 6, "mood": "twist",
+    "text": "某个国家级实验项目卡在了一个怪异的振动问题上，总师私下开车来你院里，借走了你那卷缠了三圈铜丝的电工胶带。",
+    "effect": { "int": 2, "spr": 2 },
+    "tags": ["有名气"],
+    "when": { "track": "maker", "rank": [5, 5] }
+  },
+  {
+    "id": "t_maker_museum", "age": [40, 95], "weight": 6, "mood": "normal",
+    "text": "科技馆给你单独开了个展区，叫「手搓的尽头」，展品里甚至还有你十岁拆剩的那三颗螺丝。",
+    "effect": { "spr": 2 },
+    "when": { "track": "maker", "rank": [5, 5] }
+  },
+  {
+    "id": "t_maker_legend_watch", "age": [22, 80], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "你用废旧闹钟、铜丝和一块老镜片手搓了一台不需要电池的机械钟，走时误差百年不过一秒，瑞士表匠专门飞来给你鞠了一躬。",
+    "effect": { "int": 3, "mny": 3, "spr": 3 },
+    "tags": ["有名气"],
+    "when": { "track": "maker", "rank": [3, 5] }
+  },
+  {
+    "id": "t_maker_legend_satellite", "age": [26, 90], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "你在阳台焊的天线居然真的截获了一颗失联几十年的老科学卫星信号，航天局连夜给你寄来荣誉证书和一箱茶叶。",
+    "effect": { "int": 3, "spr": 4 },
+    "tags": ["有名气"],
+    "when": { "track": "maker", "rank": [2, 5] }
+  }
+]

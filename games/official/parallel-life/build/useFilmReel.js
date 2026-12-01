@@ -12,50 +12,71 @@ export function listFilmEntries(run) {
   // Insertion order is exposure order; a reborn life repeats ages, so age is not a sort key.
 }
 
-export function useFilmReel(run, get) {
+export function useFilmReel(run, get, canAutoOpen) {
   const filmEntries = computed(() => listFilmEntries(run.value))
   const waiting = computed(() => filmEntries.value.some((frame) => frame.status === 'pending'))
-  const activeFilmKey = ref(''), spotlight = ref(''), films = ref({})
+  const activeFilmKey = ref(''), films = ref({})
   const requests = new Map()
+  const autoOpen = new Set()
 
-  async function fetchPictures() {
+  function fetchPicture(frame, version) {
     const session = run.value?.sessionId
-    if (!session) return
-    await Promise.all(filmEntries.value.filter((frame) => frame.status === 'ready').map((frame) => {
-      const token = JSON.stringify([session, frame.key, frame.url])
-      if (requests.has(token)) return requests.get(token)
-      const request = get('/film?sessionId=' + encodeURIComponent(session) + '&stage=' + encodeURIComponent(frame.key))
-        .then(({ src }) => {
-          const current = run.value?.media[frame.key]
-          if (run.value?.sessionId !== session || current?.status !== 'ready' || current.url !== frame.url) return
-          if (src) films.value = { ...films.value, [frame.key]: src }
-          else requests.delete(token)
-        }).catch(() => requests.delete(token))
-      requests.set(token, request)
-      return request
-    }))
+    if (!session || frame?.status !== 'ready' || !frame.url) return
+    const token = JSON.stringify([session, frame.key, frame.url])
+    if (requests.has(token)) return requests.get(token)
+    const freshness = version ? '&v=' + encodeURIComponent(version) : ''
+    const request = get('/film?sessionId=' + encodeURIComponent(session) + '&stage=' + encodeURIComponent(frame.key) + freshness)
+      .then(async ({ src }) => {
+        if (!src) throw new Error('剧照没有图片')
+        const image = new Image()
+        image.src = src
+        await image.decode()
+        const current = run.value?.media[frame.key]
+        if (requests.get(token) !== request || run.value?.sessionId !== session || current?.status !== 'ready' || current.url !== frame.url) return
+        films.value = { ...films.value, [frame.key]: src }
+        if (autoOpen.delete(frame.key) && !activeFilmKey.value && canAutoOpen()) activeFilmKey.value = frame.key
+        return src
+      }).catch(() => {
+        if (requests.get(token) === request) requests.delete(token)
+      })
+    requests.set(token, request)
+    return request
   }
 
-  // A new choice moves the projector. A finished image develops in its existing slot.
+  const fetchPictures = () => Promise.all(filmEntries.value.map(frame => fetchPicture(frame)))
+
+  function refreshPicture(base, url) {
+    const frame = filmEntries.value.find(frame => frame.status === 'ready' && frame.url === base)
+    if (!frame) return
+    requests.delete(JSON.stringify([run.value.sessionId, frame.key, frame.url]))
+    return fetchPicture(frame, url)
+  }
+
+  // Restored pictures stay in the reel. Only pictures that finish during play open themselves.
   watch([() => run.value?.sessionId, filmEntries], ([session, frames], [previousSession, previousFrames = []]) => {
-    const fresh = session !== previousSession
-    if (fresh) {
+    if (session !== previousSession) {
       requests.clear()
+      autoOpen.clear()
       films.value = {}
       activeFilmKey.value = ''
-      spotlight.value = ''
+    } else {
+      const previouslyReady = new Set(previousFrames.filter(frame => frame.status === 'ready').map(frame => frame.key))
+      for (const frame of frames) {
+        if (frame.status === 'ready' && !previouslyReady.has(frame.key)) autoOpen.add(frame.key)
+      }
     }
-    const latest = frames.at(-1)
-    const selected = frames.some((frame) => frame.key === activeFilmKey.value)
-    if (!selected || latest?.key !== previousFrames.at(-1)?.key) activeFilmKey.value = latest?.key || ''
     void fetchPictures()
   }, { immediate: true, flush: 'sync' })
 
-  function show(key) {
-    if (run.value?.media[key]?.status !== 'ready') return
+  async function show(key) {
+    const session = run.value?.sessionId
+    const frame = filmEntries.value.find(frame => frame.key === key)
+    autoOpen.delete(key)
+    const src = await fetchPicture(frame)
+    if (!src || run.value?.sessionId !== session || films.value[key] !== src || !canAutoOpen()) return false
     activeFilmKey.value = key
-    spotlight.value = key
+    return true
   }
 
-  return { filmEntries, waiting, activeFilmKey, films, spotlight, fetchPictures, show, close: () => { spotlight.value = '' } }
+  return { filmEntries, waiting, activeFilmKey, films, fetchPictures, refreshPicture, show, close: () => { activeFilmKey.value = '' } }
 }

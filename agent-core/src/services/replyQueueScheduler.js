@@ -51,7 +51,7 @@ export function startReplyQueueScheduler() {
   // 生图队列在内存里，重启即丢，DB 状态却会停在 generating —— 不重置的话那几条
   // 既不会被重新排队，也会被 repairMissingImages 跳过，等于永久坏掉。
   try { resetStaleMediaGenerating(); } catch (e) { console.error('[replyQueue] media 状态自愈失败:', e.message); }
-  initializeMediaAutoSchedule();
+  try { initializeMediaAutoSchedule(); } catch (e) { console.error('[media] 自动刷新初始化失败:', e.message); }
 
   // 首次延迟 10 秒启动（等待 DB 就绪）
   timer = setTimeout(() => {
@@ -73,6 +73,9 @@ export function stopReplyQueueScheduler() {
 // ── 主 tick ──
 
 async function tick() {
+  // 媒体按自己的时间和并发状态运行，即使上一轮还在等待延迟回复。
+  try { maybeAutoGenerateMedia(); } catch (err) { console.error('[media] 自动刷新检查失败:', err.message); }
+
   if (processing) return;
   processing = true;
 
@@ -80,10 +83,6 @@ async function tick() {
     // 0. 每日预告报纸《邻舍日报》：每天零点起补当天份（内部自带去重/节流/错误兜底，
     //    fire-and-forget——生成含 LLM 与逐张配图，不能阻塞下面的调度）
     maybeGenerateDailyNewspaper();
-
-    // 0.5 媒体内容页：仅到点补一批新帖（fire-and-forget，内部节流与并发守卫）。
-    // dev 启动时已初始化等待间隔；配图只由新批次或前端按需触发。
-    maybeAutoGenerateMedia();
 
     // 1. 仅启动到期的整轮后台任务，不等待 LLM，继续处理回复
     await maybeRefreshSchedules();

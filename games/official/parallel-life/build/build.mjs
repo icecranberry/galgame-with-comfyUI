@@ -19,19 +19,13 @@ await bundle({
   bundle: true,
   charset: 'utf8',
   outfile: file('../server/index.mjs'),
-  banner: { js: '// Compiled official game plugin. Sources: build/plugin.js, story.js and engine.js.' }
+  banner: { js: '// Compiled official game plugin. Sources: build/plugin.js, film.js and engine.js.' }
 })
 await viteBuild({
   root: here,
   configFile: false,
   publicDir: false,
   plugins: [vue()],
-  resolve: {
-    alias: [
-      { find: /^troika-worker-utils$/, replacement: file('textOnMainThread.js') },
-      { find: /^webgl-sdf-generator$/, replacement: file('labelSdf.js') }
-    ]
-  },
   define: { 'process.env.NODE_ENV': '"production"' },
   build: {
     emptyOutDir: false,
@@ -48,11 +42,6 @@ await writeFile(browserBundle, normalize(await readFile(browserBundle, 'utf8')))
 const names = [
   'three',
   'cannon-es',
-  'troika-three-text',
-  'troika-three-utils',
-  'troika-worker-utils',
-  'webgl-sdf-generator',
-  'bidi-js',
   'gsap',
   'html-to-image',
   'vue',

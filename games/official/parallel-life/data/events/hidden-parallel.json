@@ -51,5 +51,95 @@
     "text": "你忽然想起{prev}只活到了{prevAge}岁，决定再多活几年，替 TA 把这个世界看仔细一点。",
     "effect": { "lif": 2, "spr": 1 },
     "when": { "prev": true }
+  },
+  {
+    "id": "h_parallel_peer_candy", "age": [6, 15], "weight": 5, "mood": "twist",
+    "chance": 0.2,
+    "text": "校门口卖糖画的摊主长得极像{peer}。TA 递给你一只糖老虎，眨眨眼小声说：「别告诉别人，隔壁那条世界线里，我可是『{peerTitle}』。」",
+    "effect": { "spr": 2 },
+    "tags": ["平行串门"],
+    "when": { "peer": true }
+  },
+  {
+    "id": "h_parallel_peer_cafe", "age": [20, 48], "weight": 5, "mood": "lucky",
+    "chance": 0.22,
+    "major": true,
+    "scene": "cozy cafe, two cups of coffee, rainy window, warm afternoon light, conversation",
+    "text": "咖啡店窗边突然坐下一个人，竟是{peer}。TA 晃了晃手里那枚签：「刚在另一条世界线当完『{peerTitle}』过来喘口气，你这条线走得还行吗？」",
+    "when": { "peer": true },
+    "choices": [
+      {
+        "label": "互相吐槽各自最离谱的经历",
+        "check": { "stat": "spr", "dc": 5 },
+        "success": { "text": "你们聊到打烊，发现两个世界线的奇葩老板说话一模一样，快乐瞬间翻倍。", "effect": { "spr": 3, "int": 1 }, "tags": ["平行串门"] },
+        "fail": { "text": "聊着聊着各自想起没做完的 KPI，两个人一起叹了口气。", "effect": { "spr": 1 }, "tags": ["平行串门"] }
+      },
+      {
+        "label": "向 TA 请教「{peerTitle}」的门道",
+        "check": { "stat": "int", "dc": 6 },
+        "success": { "text": "TA 在餐巾纸上写下三条避坑指南，临走前还帮你付了单。", "effect": { "int": 2, "mny": 1 }, "tags": ["平行串门"] },
+        "fail": { "text": "TA 说其实自己当年也是靠闭眼蒙出来的，帮不上什么忙。", "effect": { "spr": 1 }, "tags": ["平行串门"] }
+      },
+      {
+        "label": "碰个杯各自回剧本",
+        "result": { "text": "你们用冰美式干了个杯，祝彼此在各自的时间线上都能睡个好觉。", "effect": { "spr": 2 }, "tags": ["平行串门"] }
+      }
+    ]
+  },
+  {
+    "id": "h_parallel_peer_book", "age": [16, 65], "weight": 4, "mood": "twist",
+    "chance": 0.18,
+    "text": "你在旧书摊翻开一本没人认领的随笔，扉页盖着「{peer} · {peerAge}岁收卷」的邮戳，页脚写着：「下条线再遇见{me}，记得请 TA 吃串烤冷面。」",
+    "effect": { "spr": 2 },
+    "tags": ["平行串门"],
+    "when": { "peer": true }
+  },
+  {
+    "id": "h_parallel_peer_news", "age": [22, 75], "weight": 4, "mood": "twist",
+    "chance": 0.18,
+    "text": "你刷本地热搜时突然一愣：头版赫然写着「平行城传奇『{peerTitle}』{peer}昨日以『{peerEnd}』圆满谢幕」。你盯着照片笑了半分钟。",
+    "effect": { "spr": 2, "int": 1 },
+    "tags": ["平行串门"],
+    "when": { "peer": true }
+  },
+  {
+    "id": "h_parallel_peer_overpass", "age": [35, 90], "weight": 5, "mood": "lucky",
+    "chance": 0.18,
+    "text": "傍晚在天桥吹风，迎面走来的{peer}塞给你一罐还温着的豆奶：「我在隔壁线活了{peerAge}年，最后『{peerEnd}』。这条线你替我多逛两圈。」",
+    "when": { "peer": true },
+    "choices": [
+      {
+        "label": "干了这罐豆奶，约下条线再聚",
+        "result": { "text": "豆奶暖到了手心，TA 挥挥手融入了人群，仿佛只是去赶下一班地铁。", "effect": { "spr": 2, "lif": 2 }, "tags": ["平行串门"] }
+      },
+      {
+        "label": "顺路拉 TA 去吃顿夜市",
+        "check": { "stat": "chr", "dc": 6 },
+        "success": { "text": "你们在路边摊拼了盘毛豆，从童年糗事一直聊到各自想过的生活。", "effect": { "spr": 3, "chr": 1 }, "tags": ["平行串门"] },
+        "fail": { "text": "夜市收摊了，你们蹲在路边分着吃完了那袋烤红薯。", "effect": { "spr": 2 }, "tags": ["平行串门"] }
+      }
+    ]
+  },
+  {
+    "id": "h_parallel_peer_elder", "age": [65, 110], "weight": 4, "mood": "lucky",
+    "chance": 0.18,
+    "text": "阳光很好的午后，你在公园长椅上打盹，恍惚听见隔壁世界的{peer}在对你比大拇指。你笑着念叨了一句：这辈子咱俩活得都不赖。",
+    "effect": { "spr": 2, "lif": 2 },
+    "tags": ["平行串门"],
+    "when": { "peer": true }
+  },
+  {
+    "id": "h_parallel_self_mirror", "age": [14, 55], "weight": 4, "mood": "twist",
+    "chance": 0.18,
+    "text": "路过橱窗玻璃时，你瞥见倒影里的自己竟带着「{selfPrev}」的派头。等你回头看，只记得那个自己曾活到{selfPrevAge}岁、以「{selfPrevEnd}」谢幕。",
+    "effect": { "int": 1, "spr": 1 },
+    "when": { "selfPrev": true }
+  },
+  {
+    "id": "h_parallel_self_cafe", "age": [22, 85], "weight": 4, "mood": "lucky",
+    "chance": 0.18,
+    "text": "走进一家从未光顾的小店，老板一抬头却熟稔地招呼：「{me}，老样子？你上辈子当『{selfPrev}』那会儿可常来呢。」",
+    "effect": { "spr": 2 },
+    "when": { "selfPrev": true }
   }
 ]

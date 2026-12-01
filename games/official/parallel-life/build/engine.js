@@ -4,12 +4,11 @@ import { events, quietYears, standardTalents, achievements, summary } from './co
 export const STATS = { chr: '颜值', int: '智力', str: '体质', mny: '家境' }
 export const LIFE_STATS = { ...STATS, spr: '快乐', lif: '寿命' }
 export const OPENING_POINTS = 12
-export const OPENING_MAX = 10
 export const BASE_SPR = 5
 export const TALENT_DRAW_SIZE = 10
-export const TALENT_PICK_COUNT = 3
+export const TALENT_PICK_COUNT = 1
 export const RULES_VERSION = 4
-export const RARITIES = { common: '凡品 · 白签', rare: '奇遇 · 青签', epic: '秘闻 · 紫签', legendary: '天命 · 金签' }
+export const RARITIES = { common: '凡品 · 白签', rare: '奇遇 · 绿签', epic: '秘闻 · 紫签', legendary: '天命 · 金签' }
 export const RANKS = {
   SSR: '载入史册的传奇', SR: '耀眼又离谱的精彩一生', R: '笑泪交织的烟火日常', N: '剧情急刹车的荒诞速通'
 }
@@ -20,7 +19,10 @@ export const TRACKS = {
   startup: { name: '创业', stat: 'mny', ranks: ['摆摊青年', '小老板', '公司创始人', '上市公司老板', '首富'] },
   office: { name: '打工', stat: 'int', ranks: ['实习生', '打工人', '小组长', '部门总监', 'CEO'] },
   civil: { name: '考编', stat: 'spr', ranks: ['上岸新人', '铁饭碗', '业务骨干', '科室一把手', '单位活化石'] },
-  slacker: { name: '躺平', stat: 'spr', ranks: ['家里蹲', '街溜子', '资深钓鱼佬', '城市隐士', '躺平宗师'] }
+  slacker: { name: '躺平', stat: 'spr', ranks: ['家里蹲', '街溜子', '资深钓鱼佬', '城市隐士', '躺平宗师'] },
+  cuisine: { name: '厨艺', stat: 'str', ranks: ['炸锅学徒', '夜宵摊神', '私房主理人', '食神评委', '味觉造物主'] },
+  mystic: { name: '玄学', stat: 'chr', ranks: ['天桥测字', '赛博神算', '工位风水师', '民间活神仙', '天机掌柜'] },
+  maker: { name: '手搓', stat: 'int', ranks: ['拆家电学徒', '维修铺鬼才', '无用发明家', '民间机械师', '赛博鲁班'] }
 }
 export const LINES = {
   xian: { name: '修仙', tag: '修仙者', ranks: ['炼气', '筑基', '金丹', '元婴', '化神'] },
@@ -28,11 +30,12 @@ export const LINES = {
   magical: { name: '魔法少女', tag: '魔法少女', ranks: ['见习', '正式', '王牌', '传说'] },
   cthulhu: { name: '不可名状', tag: '被注视者', ranks: ['听见低语', '窥见真相', '理智崩坏', '旧日眷属'] },
   isekai: { name: '异世界', tag: '穿越者', ranks: ['转生者', '冒险者', '勇者', '救世主'] },
-  rebirth: { name: '重生', tag: '重生者', ranks: ['重生者'] }
+  rebirth: { name: '重生', tag: '重生者', ranks: ['重生者'] },
+  meta: { name: '模拟器觉醒', tag: '觉醒者', ranks: ['面板异常', '看见按钮', '卡出漏洞', '走出屏幕'] }
 }
 export const ENDINGS = {
   natural: '寿终正寝', frail: '英年早逝', century: '百岁人瑞', accident: '意外离场', burnout: '心力耗尽',
-  ascend: '飞升成仙', isekai: '异界传说', cthulhu: '不可名状', system: '系统回收'
+  ascend: '飞升成仙', isekai: '异界传说', cthulhu: '不可名状', system: '系统回收', meta: '破壁而出'
 }
 export const LOVE = { single: '单身', dating: '恋爱中', married: '已婚', divorced: '离异', widowed: '丧偶' }
 export const TIERS = [
@@ -42,7 +45,7 @@ export const ACHIEVEMENTS = achievements
 export { standardTalents }
 
 const STAT_KEYS = ['chr', 'int', 'str', 'mny', 'spr']
-const SPECIAL_ENDINGS = new Set(['ascend', 'isekai', 'cthulhu', 'system'])
+const SPECIAL_ENDINGS = new Set(['ascend', 'isekai', 'cthulhu', 'system', 'meta'])
 const MAX_AGE = 999
 const EVENT_RATE = 0.84
 // The player is asked at most about once per this many years; dilemmas in between are settled by the character.
@@ -96,21 +99,44 @@ const signed = value => (value > 0 ? '+' : '') + value
 const effectText = effect => Object.entries(effect || {}).filter(([, value]) => value)
   .map(([key, value]) => (LIFE_STATS[key] || key) + signed(value)).join(' ')
 const PERK_TEXT = {
-  luck: '好运与传说事件翻倍，碰运气成功率 +10%', shield: '颜值损失减半', calm: '快乐损失减半',
-  phoenix: '濒死时绝境复活一次', watch: '死亡时时间倒转，复活一次', rebirth: '死后重生回 16 岁一次', isekai: '被泥头车创进异世界的概率大增'
+  luck: { note: '好运事件权重 ×2', detail: '好运、传说事件的抽取权重翻倍。碰运气成功率增加 10 个百分点，上限为 95%。' },
+  shield: { note: '颜值减损 ½', detail: '颜值损失减半' },
+  calm: { note: '快乐减损 ½', detail: '快乐损失减半' },
+  phoenix: { note: '复活 1 次', detail: '濒死时绝境复活一次' },
+  watch: { note: '回溯复活 1 次', detail: '死亡时时间倒转，复活一次' },
+  rebirth: { note: '重生 · 16 岁', detail: '死后重生回 16 岁一次' },
+  isekai: { note: '异界入口概率 ↑', detail: '被泥头车创进异世界的概率大增' }
+}
+export function talentOpeningChanges(talent) {
+  const changes = { ...talent?.statDelta, lif: talent?.rule?.lif }
+  return Object.entries(LIFE_STATS).filter(([key]) => changes[key])
+    .map(([key, label]) => ({ label, value: changes[key] }))
+}
+// On the register, distinguish a later trigger or check from a permanent starting attribute.
+// The full reading retains all secondary rules and tags.
+export function talentRuleNote(talent) {
+  const rule = talent?.rule || {}
+  if (LINES[rule.line]) return `${rule.lineAge || 0} 岁 · ${LINES[rule.line].name}线`
+  if (PERK_TEXT[rule.perk]) return PERK_TEXT[rule.perk].note
+  if (rule.every?.years > 0) return `每 ${rule.every.years} 年 ${effectText(rule.every.effect)}`
+  if (Number.isInteger(rule.age) && rule.event) return `${rule.age} 岁 · ${effectText(rule.bonus) || '专属事件'}`
+  const checks = Object.entries(rule.checkBonus || {}).filter(([, value]) => value)
+  if (checks.length) return checks.map(([key, value]) => `${LIFE_STATS[key] || key}检定 ${signed(value)}`).join(' ')
+  if (TRACKS[rule.track]) return `${TRACKS[rule.track].name}检定 +2`
+  return ''
 }
 // Plain statements of what a talent actually does, generated from its rule so the card can never drift from the engine.
 export function talentEffects(talent) {
   const rule = talent?.rule || {}
   const lines = []
-  const stats = effectText({ ...talent?.statDelta, lif: rule.lif })
+  const stats = talentOpeningChanges(talent).map(({ label, value }) => label + signed(value)).join(' ')
   if (stats) lines.push('出生时 ' + stats)
   if (rule.track && TRACKS[rule.track]) lines.push(`更容易走上${TRACKS[rule.track].name}路，相关检定 +2`)
   for (const [key, value] of Object.entries(rule.checkBonus || {})) if (value) lines.push(`${LIFE_STATS[key] || key}检定 ${signed(value)}`)
   if (rule.every?.years > 0 && effectText(rule.every.effect)) lines.push(`每 ${rule.every.years} 年 ${effectText(rule.every.effect)}`)
   if (Number.isInteger(rule.age) && rule.event) lines.push(`${rule.age} 岁触发专属事件` + (effectText(rule.bonus) ? `（${effectText(rule.bonus)}）` : ''))
   if (rule.line && LINES[rule.line]) lines.push(`${rule.lineAge || 0} 岁开启隐藏线「${LINES[rule.line].name}」`)
-  if (PERK_TEXT[rule.perk]) lines.push(PERK_TEXT[rule.perk])
+  if (PERK_TEXT[rule.perk]) lines.push(PERK_TEXT[rule.perk].detail)
   if (talent?.tags?.length) lines.push('自带标签 ' + talent.tags.map(tag => `「${tag}」`).join(''))
   if (!lines.length && talent?.effect) lines.push(talent.effect)
   return lines
@@ -127,6 +153,24 @@ function noise(seed, age, lane) {
   n = Math.imul(n ^ (n >>> 16), 0x21f0aaad)
   n = Math.imul(n ^ (n >>> 15), 0x735a2d97)
   return ((n ^ (n >>> 15)) >>> 0) / 4294967296
+}
+// A random session ID fixes the hand on both sides of the SDK, including save retries.
+export function drawTalents(sessionId, legendaryBoost, kept = []) {
+  const seed = hash(sessionId)
+  let rollIndex = 0
+  const randomBelow = limit => Math.floor(noise(seed, 0, rollIndex++) * limit)
+  const weights = { common: 50, rare: 40, epic: 20, legendary: 10 + Math.round(legendaryBoost * 10) }
+  const hand = [...kept]
+  while (hand.length < TALENT_DRAW_SIZE) {
+    const pool = standardTalents.filter(t => !hand.some(other => other.id === t.id || other.name === t.name))
+    let pick = randomBelow(pool.reduce((sum, t) => sum + weights[t.rarity], 0))
+    hand.push(pool.find(t => (pick -= weights[t.rarity]) < 0))
+  }
+  for (let i = hand.length - 1; i > 0; i--) {
+    const j = randomBelow(i + 1)
+    ;[hand[i], hand[j]] = [hand[j], hand[i]]
+  }
+  return hand
 }
 // A rebirth replays the same ages with fresh fortune.
 const roll = (life, lane) => noise((life.seed + Math.imul(life.loop, 0x632be5ab)) >>> 0, life.age, lane)
@@ -154,7 +198,7 @@ export function baseLifespan(stats) {
 export function validAllocation(allocation, bonus = 0) {
   if (!allocation || typeof allocation !== 'object') return false
   const values = Object.keys(STATS).map(key => allocation[key])
-  return values.every(value => Number.isInteger(value) && value >= 0 && value <= OPENING_MAX) &&
+  return values.every(value => Number.isInteger(value) && value >= 0) &&
     values.reduce((sum, value) => sum + value, 0) === OPENING_POINTS + bonus
 }
 
@@ -170,6 +214,7 @@ export function startLife(seed, talents, allocation, options = {}) {
   if (stats.mny >= 7) include(tags, '豪门')
   return {
     rulesVersion: RULES_VERSION, seed: seed >>> 0, name: String(options.name || '你'), prev: options.prev || null,
+    peer: options.peer || null, selfPrev: options.selfPrev || null,
     lifeNo: Number(options.lives) || 1, unlocked: [],
     age: -1, loop: 0, stats, peak: { ...stats }, opening: { ...stats },
     lifespan: clamp(baseLifespan(stats) + ctx.lif, 30, 130),
@@ -187,7 +232,11 @@ function render(life, text, partner = life.partner) {
     .replaceAll('{me}', life.name).replaceAll('{partner}', partner || 'TA')
     .replaceAll('{child}', life.kids.at(-1) || '孩子')
     .replaceAll('{prev}', life.prev?.name || '另一个你').replaceAll('{prevAge}', String(life.prev?.age ?? '?'))
-    .replaceAll('{prevEnd}', life.prev?.ending || '不知所终'), life.name)
+    .replaceAll('{prevEnd}', life.prev?.ending || '不知所终')
+    .replaceAll('{peer}', life.peer?.name || '隔壁那位').replaceAll('{peerAge}', String(life.peer?.age ?? '?'))
+    .replaceAll('{peerTitle}', life.peer?.title || '平行路人').replaceAll('{peerEnd}', life.peer?.ending || '不知所终')
+    .replaceAll('{selfPrev}', life.selfPrev?.title || '另一个自己').replaceAll('{selfPrevAge}', String(life.selfPrev?.age ?? '?'))
+    .replaceAll('{selfPrevEnd}', life.selfPrev?.ending || '不知所终'), life.name)
 }
 
 // Losing a line's identity tag (the system leaves, the eldritch gaze turns away) ends that line's events; its best rank still scores.
@@ -218,6 +267,8 @@ export function matches(life, when = {}, talentIds = life.talentIds) {
   if (when.love && !when.love.includes(life.love)) return false
   if (when.kids && !within(life.kids.length, when.kids)) return false
   if (when.prev !== undefined && Boolean(life.prev) !== when.prev) return false
+  if (when.peer !== undefined && Boolean(life.peer) !== when.peer) return false
+  if (when.selfPrev !== undefined && Boolean(life.selfPrev) !== when.selfPrev) return false
   if (when.reborn !== undefined && life.reborn !== when.reborn) return false
   return true
 }
@@ -333,7 +384,7 @@ function weightOf(life, ctx, event) {
   const track = event.when?.track
   if (typeof track === 'string' && TRACKS[track] && life.track === track) weight *= ctx.tracks.has(track) ? 4 : 3
   if (event.when?.line) weight *= 3
-  if (event.when?.prev) weight *= 2
+  if (event.when?.prev || event.when?.peer || event.when?.selfPrev || event.when?.talents) weight *= 2
   if (event.when?.love) weight *= 1.5
   if (ctx.perks.has('luck') && (event.mood === 'lucky' || event.mood === 'legend')) weight *= 2
   return weight
@@ -466,7 +517,8 @@ export function stepYear(life, talents) {
 function birth(life, talents) {
   const entry = newEntry(life, 'talent', { mood: 'lucky', birth: true })
   const names = talents.map(talent => `「${talent.name}」`).join('')
-  entry.text = render(life, names ? `你出生了，手里攥着${names}三张签。` : '你出生了。')
+  const slips = talents.length === 1 ? `一张写着${names}的签` : `${names}三张签`
+  entry.text = render(life, names ? `你出生了，手里攥着${slips}。` : '你出生了。')
   for (const talent of talents) {
     for (const [key, delta] of Object.entries(talent.statDelta || {})) if (delta && limits[key]) entry.deltas[key] = (entry.deltas[key] || 0) + delta
     if (talent.rule?.lif) entry.deltas.lif = (entry.deltas.lif || 0) + talent.rule.lif
@@ -645,7 +697,7 @@ function score(life, ending) {
   const trackPart = (ranks.length ? Math.max(...ranks) * 4.5 : 0) + ranks.filter(rank => rank >= 3).length * 1.5
   const linePart = Object.values(life.lines).reduce((sum, rank) => sum + rank, 0) * 2.5
   const familyPart = (life.love === 'married' ? 3 : 0) + Math.min(3, life.kids.length) + Math.min(2, life.partners * 0.5)
-  const bonus = { ascend: 14, isekai: 10, system: 6, cthulhu: 6, century: 5 }[ending] || 0
+  const bonus = { ascend: 14, isekai: 10, system: 6, cthulhu: 6, meta: 12, century: 5 }[ending] || 0
   return Math.round(statPart + agePart + trackPart + linePart + familyPart + Math.min(10, life.highlights * 0.4) + bonus)
 }
 function outcome(life, ending) {
@@ -728,7 +780,9 @@ export function achievementPoints(ids = []) {
 }
 // Achievement points slowly widen the next draw: a few more opening points and better odds for gold talents.
 export function metaBonus(ids = []) {
-  const points = achievementPoints(ids)
+  return bonusesForPoints(achievementPoints(ids))
+}
+export function bonusesForPoints(points) {
   return { points, opening: Math.min(4, Math.floor(points / 15)), legendary: Math.min(1, points / 80) }
 }
 export const seenEventIds = life => [...new Set(life.logs.map(entry => entry.id).filter(Boolean))]

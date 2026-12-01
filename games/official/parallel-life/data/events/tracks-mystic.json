@@ -1,0 +1,216 @@
+[
+  {
+    "id": "t_mystic_up_1", "age": [18, 45], "weight": 7, "mood": "normal",
+    "text": "天桥的风吹得帆布招牌猎猎作响，今天过路的年轻人都在低头刷手机，你决定换个更现代的揽客路数。",
+    "when": { "track": "mystic", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "摆个二维码算每日运势",
+        "check": { "stat": "chr", "dc": 5 },
+        "success": { "text": "你把测字摊搬进直播间，靠精准吐槽打工人周一状态爆火，升级成了赛博神算。", "effect": { "chr": 1, "mny": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你在直播间连算错五个人的星座，弹幕全是「主播你自己先算一卦吧」。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "靠鞋底磨损冷读路人",
+        "check": { "stat": "int", "dc": 6 },
+        "success": { "text": "你只看一眼来人的黑眼圈和工牌，三句话说中对方昨晚刚被退回方案，路人当场转了九十九块。", "effect": { "int": 1, "mny": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你猜对方刚失恋，对方摘下墨镜说「我是来催收摊位费的」。", "effect": { "mny": -1 } }
+      },
+      {
+        "label": "先顺便兼职贴手机膜",
+        "result": { "text": "贴膜一张十五，看相附赠。没算准几个人，但贴膜手艺全市第一。", "effect": { "mny": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_mystic_up_2", "age": [22, 55], "weight": 7, "mood": "twist",
+    "major": true,
+    "scene": "modern office, glass desk, potted bamboo, monitor, neon sign, tarot cards, warm lamp, evening",
+    "text": "科技园一家总出线上事故的创业公司找上门，老板压低声音问你能不能去看看机房风水。",
+    "when": { "track": "mystic", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "给服务器机柜换个朝向",
+        "check": { "stat": "int", "dc": 7 },
+        "success": { "text": "你顺便帮他们把缠在一起的网线和堵住的散热孔理顺了，系统整月零故障，你一战封为工位风水师。", "effect": { "int": 1, "mny": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你动机柜时不小心踢掉了主电源，全公司网页当场 404，你连夜扛着卦盘溜了。", "effect": { "spr": -1, "mny": -1 } }
+      },
+      {
+        "label": "摆一只开光机械键盘",
+        "check": { "stat": "chr", "dc": 7 },
+        "success": { "text": "你贴了张「Bug 退散」符纸在键盘上，全组程序员士气暴涨当晚修完漏洞，老板当场给你发了顾问聘书。", "effect": { "chr": 1, "spr": 2 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "符纸胶水漏进轴体里，把回车键粘死了，程序员追着你跑了三条街。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "劝老板先把工资发了",
+        "result": { "text": "你说「欠薪最破财气」，老板红着脸去财务签了字，员工们在走廊里悄悄给你竖起大拇指。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_mystic_up_3", "age": [28, 60], "weight": 6, "mood": "lucky",
+    "text": "某知名商场开业前夜一直下雨，甲方和十家媒体盯着你，请你选一个能放晴的剪彩吉时。",
+    "when": { "track": "mystic", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "仔细分析风云图再掐指",
+        "check": { "stat": "int", "dc": 9 },
+        "success": { "text": "你偷看了三家气象台的超短临预报，精准挑出下午两点十五分。彩带刚剪完太阳破云而出，江湖尊你为民间活神仙。", "effect": { "int": 1, "mny": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "两点十五分不仅没停雨，还刮飞了主背景板，甲方沉默地递给你一把雨伞。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "凭气场镇住甲方",
+        "check": { "stat": "chr", "dc": 9 },
+        "success": { "text": "你说「雨是财水，越大越旺」，全商场跟着淋雨鼓掌，次日客流破纪录，你成了民间活神仙。", "effect": { "chr": 2, "spr": 1 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "主持人顺着你的话说完，舞台音响进水发出一声刺耳的啸叫。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "老实建议搭雨棚",
+        "result": { "text": "你建议先搭个防雨棚再剪彩，结果仪式顺顺利利，大家都说「大师实在」。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_mystic_up_4", "age": [35, 78], "weight": 6, "mood": "legend",
+    "major": true,
+    "scene": "teahouse courtyard, bamboo scroll, star chart, brass compass, lantern, twilight mist, quiet desk",
+    "text": "门前排队排到了巷口，连电视台和大学心理学教授都同时登门，请你揭开「百算百中」的真正法门。",
+    "when": { "track": "mystic", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "说出一句高深莫测的真话",
+        "check": { "stat": "chr", "dc": 11 },
+        "success": { "text": "你端起茶杯说「世事无非人心二字，喝口热水罢」，全场沉默三秒后爆发掌声，你受封「天机掌柜」。", "effect": { "chr": 2, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "你一时走神说成了「先加个微信吧」，观众面面相觑，觉得商业气息有点重。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "展示十年整理的民间大数据",
+        "check": { "stat": "int", "dc": 11 },
+        "success": { "text": "你翻出记满三千条街坊规律的笔记本，教授看完惊叹「这是社会学奇迹」，江湖依然奉你为天机掌柜。", "effect": { "int": 3, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "本子上有一半记的是菜市场猪肉降价日，教授怀疑你在敷衍。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "挂出休息牌子去喝早茶",
+        "result": { "text": "你锁门去吃虾饺，门外的人反而更相信你已经看透红尘。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_mystic_cat_love", "age": [18, 60], "weight": 6, "mood": "twist",
+    "text": "一位姑娘抱来一只胖橘猫请你算它今年的桃花运。你端详猫爪三秒：「向东三百米，今晚别关窗。」第二天她真拎着水果来还愿了。",
+    "effect": { "mny": 1, "spr": 1 },
+    "when": { "track": "mystic", "rank": [1, 3] }
+  },
+  {
+    "id": "t_mystic_mousepad", "age": [20, 55], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你顺手在网店上架了九块九包邮的「需求一次性通过鼠标垫」，本月销量又破了一万单。",
+    "effect": { "mny": 1 },
+    "when": { "track": "mystic", "rank": [2, 4] }
+  },
+  {
+    "id": "t_mystic_cold_read", "age": [18, 65], "weight": 6, "mood": "lucky",
+    "text": "因为看人太准，你每次和人聊天都能准确猜中对方刚想辞职还是刚吃撑，朋友们都不敢在你面前叹气。",
+    "effect": { "int": 1 },
+    "when": { "track": "mystic", "anyTags": ["善察人心", "发疯文学"] }
+  },
+  {
+    "id": "t_mystic_client_zodiac", "age": [20, 55], "weight": 6, "mood": "normal",
+    "text": "一位客户问你「下周投哪支股票能发财」，你叹气说「水逆退散后再买」，顺手救了他免于追高被套。",
+    "effect": { "spr": 1 },
+    "when": { "track": "mystic", "rank": [2, 4] }
+  },
+  {
+    "id": "t_mystic_office_desk", "age": [24, 65], "weight": 6, "mood": "twist",
+    "text": "某大厂总监花重金请你去调工位，你看了看表，把他的显示器往左挪了五厘米——刚好避开领导巡逻的视野盲区，总监感动得当场加钱。",
+    "effect": { "mny": 2, "spr": 1 },
+    "tags": ["摸鱼大师"],
+    "when": { "track": "mystic", "rank": [3, 4] }
+  },
+  {
+    "id": "t_mystic_antifraud", "age": [20, 65], "weight": 5, "mood": "crisis",
+    "text": "反诈宣传周民警来你摊位前转了两圈，你立刻把招牌翻过来，露出了背面早准备好的「免费心理疏导」。",
+    "choices": [
+      {
+        "label": "给大爷大妈科普防骗术",
+        "check": { "stat": "chr", "dc": 6 },
+        "success": { "text": "你现身说法拆解了十几种伪玄学骗局，派出所给你颁了一面「反诈宣传大使」锦旗。", "effect": { "spr": 2, "chr": 1 } },
+        "fail": { "text": "你讲得太像真的了，下面听课的大爷反而当场问你卖不卖保命符。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "老实收摊配合登记",
+        "result": { "text": "民警查完确认你只收五块钱茶水费，叮嘱你别搞封建迷信就走了。", "effect": { "int": 1 } }
+      }
+    ],
+    "when": { "track": "mystic", "rank": [1, 3] }
+  },
+  {
+    "id": "t_mystic_fortune_cookie", "age": [20, 75], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "每天都有迷茫的年轻人来问前程，你总结出百试百灵的三句诀：「放宽心」「早点睡」「多喝水」。",
+    "effect": { "spr": 1 },
+    "when": { "track": "mystic", "rank": [3, 5] }
+  },
+  {
+    "id": "t_mystic_rain_umbrella", "age": [22, 70], "weight": 5, "mood": "lucky",
+    "text": "你出门随口劝保安大哥带把伞，两小时后全城突发暴雨。从此保安每次见你进门都给你敬个礼。",
+    "effect": { "chr": 1, "spr": 1 },
+    "when": { "track": "mystic", "rank": [2, 5] }
+  },
+  {
+    "id": "t_mystic_startup_shift", "age": [24, 58], "weight": 3, "mood": "twist",
+    "text": "你设计的「赛博转运手串」和开光香薰在年轻人里卖断了货，投资人连夜找你做消费品牌。",
+    "when": { "track": "mystic", "rank": [2, 4] },
+    "choices": [
+      {
+        "label": "干脆下海开文创公司",
+        "result": { "text": "你把卦摊升级成国风生活方式品牌，直接站上了创业路演舞台。", "effect": { "mny": 3 }, "set": { "track": "startup", "rank": 3 } }
+      },
+      {
+        "label": "还是江湖算卦自在",
+        "result": { "text": "你说「公司要写周报，这犯了我的忌讳」，优雅拒绝了投资人。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_mystic_exposed", "age": [24, 70], "weight": 3, "mood": "crisis",
+    "text": "一位较真的理工科博士带了个随机骰子来踢馆，连掷十次把你逼出了一头汗，你的名望小幅受挫。",
+    "effect": { "chr": -1, "spr": -1 },
+    "when": { "track": "mystic", "rank": [2, 4] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_mystic_celebrity_dog", "age": [28, 75], "weight": 6, "mood": "twist",
+    "text": "一位豪门太太坐豪车来找你，只为了问她家吉娃娃「为什么昨天冲西南方向叫了三声」。你回答「可能看见快递员了」，她惊呼大师一语破的。",
+    "effect": { "mny": 2 },
+    "when": { "track": "mystic", "rank": [4, 5] }
+  },
+  {
+    "id": "t_mystic_textbook", "age": [38, 95], "weight": 6, "mood": "normal",
+    "text": "大学心理学系把你年轻时在天桥下的话术编进了《沟通与安慰心理学》选修课，学生们都来找你签名。",
+    "effect": { "int": 1, "spr": 1 },
+    "when": { "track": "mystic", "rank": [5, 5] }
+  },
+  {
+    "id": "t_mystic_quiet_tea", "age": [38, 95], "weight": 6, "mood": "lucky",
+    "text": "现在你每天只在院里喝两壶茶，不管谁来问事，你都指指门口那只晒太阳的猫，问完大家居然全都自己想通了。",
+    "effect": { "spr": 2 },
+    "when": { "track": "mystic", "rank": [5, 5] }
+  },
+  {
+    "id": "t_mystic_legend_cultivator", "age": [25, 85], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "一个真能御剑飞行的老道士慕名来踢馆，和你喝茶聊了三小时天，临走叹气：「你身上一丁点灵气都没有，怎么算得比老夫还准？」",
+    "effect": { "chr": 3, "spr": 3, "int": 2 },
+    "tags": ["有名气"],
+    "when": { "track": "mystic", "rank": [3, 5] }
+  },
+  {
+    "id": "t_mystic_legend_lost_ring", "age": [20, 75], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "你在街角随手指了指「往北走三百步」，不仅帮人找回了丢失三十年的婚戒，还意外帮派出所顺手抓了一个躲在胡同里的惯偷。",
+    "effect": { "mny": 2, "spr": 3 },
+    "tags": ["有名气"],
+    "when": { "track": "mystic", "rank": [1, 5] }
+  }
+]

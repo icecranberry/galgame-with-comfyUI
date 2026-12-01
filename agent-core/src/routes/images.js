@@ -22,7 +22,7 @@ import { studioDimensions, saveStudioChatImages } from '../services/studioChatIm
 import { DEFAULT_PHOTO_STUDIO_DIMENSIONS } from '../shared/photoStudioDimensions.js';
 import { collectCharacterLoras } from '../services/groupImageLoraMatcher.js';
 import { ACTIVE_WORKFLOW, PRO_WORKFLOW } from '../services/workflowTemplates.js';
-import { resolveTrpgPictureEditTarget, startTrpgPictureEdit } from '../games/trpgPictureEdit.js';
+import { resolveGamePictureEditTarget, startGamePictureEdit } from '../games/gamePictureEdit.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -687,7 +687,7 @@ async function readSavedImagePrompt(url) {
   try { decodedUrl = decodeURIComponent(cleanUrl); }
   catch { throw taskHttpError('图片地址无效', 400); }
   const gameTarget = decodedUrl.startsWith('/images/game/') || decodedUrl.startsWith('/game-media/trpg-simulator/')
-    ? resolveTrpgPictureEditTarget(decodedUrl) : null;
+    ? resolveGamePictureEditTarget(decodedUrl) : null;
   const target = gameTarget ? { filePath: gameTarget.targetPath, filename: path.basename(gameTarget.targetPath), category: 'game' }
     : resolveImageTarget(decodedUrl);
   if (target.error) throw taskHttpError(target.error, target.status);
@@ -698,8 +698,9 @@ async function readSavedImagePrompt(url) {
   const graph = snapshot && (snapshot.prompt || guiToApi(snapshot.workflow));
   const fields = getWorkflowPromptFields(graph);
   const workflowPrompt = fields.positive?.field?.text ?? fields.positive?.text;
-  const params = workflowPrompt?.trim() ? null : lookupImageGenerationParams(target.filename, target.category);
-  const prompt = params ? params.promptText : workflowPrompt;
+  const savedPrompt = workflowPrompt?.trim() ? workflowPrompt : gameTarget?.sourcePrompt;
+  const params = savedPrompt?.trim() ? null : lookupImageGenerationParams(target.filename, target.category);
+  const prompt = params ? params.promptText : savedPrompt;
   if (typeof prompt !== 'string' || !prompt.trim()) throw taskHttpError('这张图片没有保存可读取的提示词', 404);
   const canEdit = Boolean(!params && fields.positive?.field) || (!snapshot && !gameTarget && config.comfyui.imageProvider === 'comfyui'
     && params.taskWorkflowTemplate !== 'novelai');
@@ -744,7 +745,7 @@ async function startImageEditTask(action, url, edits) {
   }
   const restart = edited ? () => startImageEditTask(action, url, edits) : undefined;
   if (cleanUrl.startsWith('/images/game/') || cleanUrl.startsWith('/game-media/trpg-simulator/')) {
-    const task = startTrpgPictureEdit(action, edited?.cleanUrl || cleanUrl, {
+    const task = startGamePictureEdit(action, edited?.cleanUrl || cleanUrl, {
       target: edited?.gameTarget, sourceWorkflow: editedWorkflow, restart,
     });
     if (task) return task;

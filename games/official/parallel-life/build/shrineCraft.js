@@ -93,7 +93,6 @@ export function batch(root) {
     if (
       o === root ||
       !o.isMesh ||
-      o.isTroikaText ||
       o.material?.isShaderMaterial ||
       !o.geometry?.attributes.normal
     )
@@ -198,15 +197,6 @@ export function craftShaker(g, m) {
       9
     )
   batch(fixed)
-  const idle = group(g)
-  for (let i = 0; i < 7; i++) {
-    const slat = group(idle, (i - 3) * 0.1, 2.61 + 0.09 * Math.sin(i * 1.7), -0.075 + (i % 2) * 0.15)
-    slat.rotation.z = (i - 3) * -0.055
-    box(slat, m.bamboo, 0, 0, 0, 0.081, 0.55, 0.045, 0.015)
-    box(slat, i % 3 === 0 ? m.lacquer : m.aged, 0, 0.23, 0, 0.082, 0.06, 0.046, 0.01)
-  }
-  batch(idle)
-  return idle
 }
 export function craftSlot(p, m, x) {
   const g = group(p, x, 0, 3.05)
@@ -219,7 +209,8 @@ export function craftSlot(p, m, x) {
 export function craftSlat(g, m, tip) {
   const fixed = group(g)
   box(fixed, m.bamboo, 0, 0, 0, 0.345, 2.18, 0.086, 0.04)
-  box(fixed, tip, 0, 0.9, 0, 0.348, 0.345, 0.088, 0.038)
+  // The lacquer is on the inscribed face. Only bare bamboo shows until the cup tips.
+  box(fixed, tip, 0, 0.9, 0.044, 0.314, 0.312, 0.004, 0.002)
   for (const y of [0.705, 0.736, -0.976]) box(fixed, m.aged, 0, y, 0.044, 0.275, 0.012, 0.004, 0.002)
   const diamond = box(fixed, m.brass, 0, 0.89, 0.048, 0.061, 0.061, 0.009, 0.007)
   diamond.rotation.z = Math.PI / 4
@@ -540,24 +531,25 @@ export function craftProjector(g, m) {
   const dial = group(fixed, -0.35, 0.95, 0.7)
   hoop(dial, m.brass, 0, 0, 0.018, 0.165, 0.028, false)
   pin(dial, m, 0, 0, 0.026, 0.1)
+  const crank = group(g, 1.47, 0.92, -0.18)
   piping(
-    fixed,
+    crank,
     m.iron,
     [
-      [1.47, 0.8, -0.18],
-      [1.66, 0.79, -0.18],
-      [1.7, 0.98, 0.08],
-      [1.71, 1.13, 0.17],
-      [1.9, 1.13, 0.17]
+      [0, 0, 0],
+      [0.19, 0, 0],
+      [0.23, 0.06, 0.26],
+      [0.24, 0.21, 0.35],
+      [0.43, 0.21, 0.35]
     ],
     0.044
   )
   const handle = turned(
-    fixed,
+    crank,
     m.wood,
-    1.84,
-    1.13,
-    0.17,
+    0.37,
+    0.21,
+    0.35,
     [
       [0.02, 0],
       [0.09, 0.02],
@@ -607,7 +599,45 @@ export function craftProjector(g, m) {
   fixed.traverse((o) => {
     if (o.material === m.lamp) o.layers.enable(LAMP_LAYER)
   })
-  return [reelSpool(g, m, -1.12, 2.12), reelSpool(g, m, 1.12, 2.12)]
+  return { reels: [reelSpool(g, m, -1.12, 2.12), reelSpool(g, m, 1.12, 2.12)], crank }
+}
+// A sloping wooden transport console with separate, spring-loaded enamel keys.
+export function craftPlaybackControls(base, m) {
+  const shell = group(base)
+  box(shell, m.aged, 0, .075, 0, 2.94, .15, .92, .055)
+  const profile = new T.Shape()
+  profile.moveTo(-.39, .12)
+  profile.lineTo(.39, .12)
+  profile.lineTo(.39, .64)
+  profile.lineTo(-.39, .14)
+  profile.closePath()
+  const wedge = new T.ExtrudeGeometry(profile, {
+    depth: 2.82, bevelEnabled: true, bevelThickness: .018, bevelSize: .018, bevelSegments: 2
+  })
+  wedge.translate(0, 0, -1.41).rotateY(HALF)
+  put(shell, wedge, m.wood)
+  const face = group(shell, 0, .397, 0)
+  face.rotation.x = -1.0
+  box(face, m.polished, 0, 0, .018, 2.78, .84, .035, .014)
+  box(face, m.iron, 0, 0, .040, 2.70, .77, .035, .014)
+  for (const x of [-1.28, 1.28]) for (const y of [-.30, .30]) pin(face, m, x, y, .065, .032)
+  const caps = []
+  for (const [index, action] of ['pause', 'speed'].entries()) {
+    const x = index ? .645 : -.645
+    box(face, m.ink, x, 0, .073, 1.23, .65, .065, .028)
+    const key = group(base)
+    key.position.copy(face.position)
+    key.rotation.copy(face.rotation)
+    key.translateX(x)
+    const cap = group(key, 0, 0, .115)
+    box(cap, m.brass, 0, 0, -.017, 1.18, .60, .094, .04)
+    box(cap, index ? m.blue : m.lacquer, 0, 0, .028, 1.14, .56, .078, .033)
+    batch(cap)
+    cap.userData = { action: 'playback', command: action }
+    caps.push(cap)
+  }
+  batch(shell)
+  return caps
 }
 export function teacup(scene, m, x, z) {
   const g = group(scene, x, 0, z)

@@ -208,6 +208,18 @@
         }
       },
       {
+        "label": "去学厨颠大勺",
+        "result": {
+          "text": "你一头扎进夜市后厨从配菜学起，第一天就把围裙穿出了大侠的气势。",
+          "effect": {
+            "str": 1
+          },
+          "set": {
+            "track": "cuisine"
+          }
+        }
+      },
+      {
         "label": "闭眼蒙答题卡",
         "chance": 0.15,
         "success": {
@@ -823,6 +835,70 @@
             "spr": -2
           }
         }
+      },
+      {
+        "label": "辞职开家深夜小馆",
+        "when": {
+          "track": [
+            "office",
+            "academia",
+            "civil",
+            "startup"
+          ]
+        },
+        "check": {
+          "stat": "str",
+          "dc": 7
+        },
+        "success": {
+          "text": "你把方案全扔进碎纸机，盘下街角铺面支起大锅，凌晨两点给还没睡的打工人炒饭，居然一炮而红。",
+          "effect": {
+            "spr": 2
+          },
+          "set": {
+            "track": "cuisine",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "小馆开了三个月，你的腰先抗议了，每天打烊都要靠朋友扶出门。",
+          "effect": {
+            "str": -1,
+            "mny": -2
+          }
+        }
+      },
+      {
+        "label": "租间车库当硬核手搓博主",
+        "when": {
+          "track": [
+            "office",
+            "academia",
+            "civil",
+            "startup"
+          ]
+        },
+        "check": {
+          "stat": "int",
+          "dc": 8
+        },
+        "success": {
+          "text": "你买齐电烙铁和车床，第一期视频「手搓自动叠被机」播放破千万，彻底摆脱工位。",
+          "effect": {
+            "int": 1,
+            "spr": 2
+          },
+          "set": {
+            "track": "maker",
+            "rank": 2
+          }
+        },
+        "fail": {
+          "text": "电焊刚打着火就把车库跳闸了，房东拎着灭火器连夜退了你的押金。",
+          "effect": {
+            "mny": -2
+          }
+        }
       }
     ]
   },
@@ -840,7 +916,10 @@
         "academia",
         "civil",
         "startup",
-        "showbiz"
+        "showbiz",
+        "cuisine",
+        "mystic",
+        "maker"
       ]
     },
     "text": "退休通知来了，你收拾东西时翻出二十年前的工牌。照片上的人，头发比你多一倍。",
@@ -1267,5 +1346,207 @@
     "set": {
       "track": null
     }
+  },
+  {
+    "id": "x_cuisine_talent",
+    "age": [17, 25],
+    "mood": "lucky",
+    "priority": true,
+    "major": true,
+    "scene": "night market stall, sizzling wok, steam, red lantern, chef apron, evening street",
+    "when": {
+      "track": "none",
+      "anyTags": ["摇锅学徒", "铁胃"]
+    },
+    "text": "夜市老字号大排档的老师傅看你啃完三根变态辣鸡爪面不改色，拿铁勺敲了敲锅沿：「少走十年弯路，来掌勺吗？」",
+    "choices": [
+      {
+        "label": "接过铁勺进后厨",
+        "result": {
+          "text": "你套上围裙站到灶台前，火苗呼地蹿起半米高，属于你的厨房炼金时代开始了。",
+          "effect": { "str": 1, "spr": 1 },
+          "set": { "track": "cuisine" }
+        }
+      },
+      {
+        "label": "先留着当业余爱好",
+        "result": {
+          "text": "你说等念完书再来蹭宵夜，老师傅笑着给你多装了两串烤面筋。",
+          "effect": { "spr": 1 }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_cuisine_stall",
+    "age": [19, 36],
+    "weight": 8,
+    "chance": 0.45,
+    "mood": "normal",
+    "when": {
+      "track": "none"
+    },
+    "text": "夜宵街那家排队排到马路对面的炒粉摊贴出招徒启事，条件只有一条：能拿得动三十斤大铁锅。",
+    "choices": [
+      {
+        "label": "去学颠勺",
+        "check": { "stat": "str", "dc": 5 },
+        "success": {
+          "text": "你稳稳单手颠起铁锅，连飞出去的葱花都原路落回锅心，老板当场收你入门。",
+          "effect": { "str": 1 },
+          "set": { "track": "cuisine" }
+        },
+        "fail": {
+          "text": "第一锅菜全飞进了老板的衣领里，你赔笑擦了半天地板。",
+          "effect": { "spr": -1 }
+        }
+      },
+      {
+        "label": "自荐当试菜研发员",
+        "check": { "stat": "int", "dc": 5 },
+        "success": {
+          "text": "你现场用可乐和十三香调出一种奇香无比的卤汁，老板当即让你负责新品研发。",
+          "effect": { "int": 1 },
+          "set": { "track": "cuisine" }
+        },
+        "fail": {
+          "text": "你配的冰镇螺蛳粉汁差点送走老板，老板委婉请你去隔壁看看。",
+          "effect": { "spr": -1 }
+        }
+      },
+      {
+        "label": "点一份炒粉就走",
+        "result": {
+          "text": "你觉得站在锅边太热，还是坐着吃粉更舒坦。",
+          "effect": { "spr": 1 }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_maker_talent",
+    "age": [16, 25],
+    "mood": "lucky",
+    "priority": true,
+    "major": true,
+    "scene": "small repair shop, soldering iron, disassembled radio, spare screws in tin box, warm desk lamp",
+    "when": {
+      "track": "none",
+      "anyTags": ["修理能手", "手痒拆家"]
+    },
+    "text": "小区门口修家电的老师傅退休前看中你那股「看见遥控器就想拆」的劲头，推过来一箱老工具：「铺子归你，手艺自己瞎琢磨。」",
+    "choices": [
+      {
+        "label": "盘下铺子手搓万物",
+        "result": {
+          "text": "你摆好自己的小铁盒和电烙铁，下定决心把这辈子的脑洞都焊成实物。",
+          "effect": { "int": 1, "spr": 1 },
+          "set": { "track": "maker" }
+        }
+      },
+      {
+        "label": "先继续把书念完",
+        "result": {
+          "text": "你谢过老师傅，只挑了两颗顺手的铜螺丝放进口袋。",
+          "effect": { "int": 1 }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_maker_garage",
+    "age": [18, 36],
+    "weight": 8,
+    "chance": 0.45,
+    "mood": "twist",
+    "when": {
+      "track": "none"
+    },
+    "text": "你在楼下捡回一台报废的滚筒洗衣机和半卷铜线，突然灵光一闪：要不自己动手造点什么？",
+    "choices": [
+      {
+        "label": "动手拆了改一台机器",
+        "check": { "stat": "int", "dc": 5 },
+        "success": {
+          "text": "你把洗衣机改成了全自动洗鞋兼甩干小推车，邻居纷纷拎着鞋排到你门口。",
+          "effect": { "int": 1, "mny": 1 },
+          "set": { "track": "maker" }
+        },
+        "fail": {
+          "text": "通电瞬间一声脆响，整条走廊的黑灯又多灭了两盏。",
+          "effect": { "spr": -1 }
+        }
+      },
+      {
+        "label": "拿去废品站卖掉",
+        "result": {
+          "text": "你推去废品站换了三十块钱，买了两斤排骨炖汤。",
+          "effect": { "mny": 1, "spr": 1 }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_mystic_talent",
+    "age": [17, 25],
+    "mood": "twist",
+    "priority": true,
+    "major": true,
+    "scene": "pedestrian overpass at dusk, neon city lights, cloth banner, tarot cards, folding stool",
+    "when": {
+      "track": "none",
+      "talents": ["bridge-oracle"]
+    },
+    "text": "天桥下收摊的老先生一眼相中了你那双「光看鞋尖就能看穿别人刚发没发工资」的眼睛，递来半本心理笔记：「来江湖听听人间故事？」",
+    "choices": [
+      {
+        "label": "支起小马扎出摊",
+        "result": {
+          "text": "你在天桥边铺开帆布，只写四个大字「看鞋聊心」，第一天就排了五个失恋的年轻人。",
+          "effect": { "chr": 1, "spr": 1 },
+          "set": { "track": "mystic" }
+        }
+      },
+      {
+        "label": "谢过老先生继续赶路",
+        "result": {
+          "text": "你礼貌收下那半本笔记，觉得人间热闹归热闹，还是先去考场试一试。",
+          "effect": { "int": 1 }
+        }
+      }
+    ]
+  },
+  {
+    "id": "x_mystic_bridge",
+    "age": [19, 45],
+    "weight": 7,
+    "chance": 0.45,
+    "mood": "twist",
+    "when": {
+      "track": ["none", "slacker", "office"]
+    },
+    "text": "暴雨夜的天桥底下，一个戴墨镜的老江湖正收拾那块「铁口直断」帆布，临走前拍了拍你：「这行不靠鬼神全靠察言观色，要不要接手？」",
+    "choices": [
+      {
+        "label": "接下帆布在天桥测字",
+        "check": { "stat": "chr", "dc": 6 },
+        "success": {
+          "text": "你当晚就凭一句「最近睡不好是因为想得太多」安慰哭了三个路人，正式入行玄学江湖。",
+          "effect": { "chr": 1, "spr": 1 },
+          "set": { "track": "mystic" }
+        },
+        "fail": {
+          "text": "第一位客人问明天股票涨跌，你憋了半天说「非涨即跌」，差点被抢走小马扎。",
+          "effect": { "spr": -1 }
+        }
+      },
+      {
+        "label": "借这门嘴皮子转去写周报",
+        "result": {
+          "text": "你觉得这门察言观色的本事放在职场更稳妥，谢过老先生转身走了。",
+          "effect": { "int": 1 }
+        }
+      }
+    ]
   }
 ]

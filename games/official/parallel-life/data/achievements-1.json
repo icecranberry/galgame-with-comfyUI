@@ -144,6 +144,42 @@
     }
   },
   {
+    "id": "ach_cuisine_3",
+    "name": "夜宵一条街",
+    "desc": "厨艺线成为私房主理人",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "cuisine": 3
+      }
+    }
+  },
+  {
+    "id": "ach_mystic_3",
+    "name": "铁口直断",
+    "desc": "玄学线成为工位风水师",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "mystic": 3
+      }
+    }
+  },
+  {
+    "id": "ach_maker_3",
+    "name": "什么都敢拆",
+    "desc": "手搓线成为无用发明家",
+    "tier": 0,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "maker": 3
+      }
+    }
+  },
+  {
     "id": "ach_gambler",
     "name": "赌狗",
     "desc": "一生检定失败 10 次以上",

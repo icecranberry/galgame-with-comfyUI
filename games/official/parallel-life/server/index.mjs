@@ -1,7 +1,24 @@
-// Compiled official game plugin. Sources: build/plugin.js, story.js and engine.js.
+// Compiled official game plugin. Sources: build/plugin.js, film.js and engine.js.
 
 // plugin.js
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+// ../game.json
+var game_default = {
+  id: "parallel-life",
+  name: "人生重开模拟器",
+  version: "4.0.0",
+  author: "邻舍.EXE",
+  description: "摇出十根签，选一项天赋，分配十二点属性，为邻舍重开一世：考公、出道、修仙、被泥头车创进异世界，每个抉择都要过检定。",
+  cover: "web/assets/cover.webp",
+  entry: "web/index.html",
+  serverEntry: "server/index.mjs",
+  minAppVersion: "3.5.0",
+  permissions: ["bridge:read", "llm:chat", "image:generate", "save:rw"],
+  nsfw: false,
+  tags: ["人生模拟", "御神签", "官方"]
+};
 
 // ../data/events/life-1.json
 var life_1_default = [
@@ -89,7 +106,7 @@ var life_3_default = [
   { id: "l_kid_card_collect", age: [6, 10], weight: 6, mood: "normal", text: "你为集齐干脆面里的一百零八张卡吃了三百包面，最后一张永远是第一百零七张。", effect: { mny: -1 } },
   { id: "l_kid_light_giant", age: [6, 9], weight: 5, mood: "twist", text: "你坚信自己是光之巨人，每天对着太阳充电。光没充出来，人晒黑了两个色号。", effect: { chr: -1 }, tags: ["中二病"], next: { delay: 22, id: "l_q_light_giant_pose" } },
   { id: "l_q_light_giant_pose", age: [0, 220], mood: "twist", queued: true, text: "聚会上大家起哄让你表演节目，你的身体下意识摆出了当年的变身姿势。全场安静，有人默默递来一支手电筒。", effect: { spr: 1 } },
-  { id: "l_kid_remote_parts", age: [6, 12], weight: 5, mood: "normal", text: "你把电视遥控器拆开研究，装回去多出三个零件。从此家里的电视只能看戏曲频道。", effect: { int: 1 } },
+  { id: "l_kid_remote_parts", age: [6, 12], weight: 5, mood: "normal", text: "你把电视遥控器拆开研究，装回去多出三个零件。从此家里的电视只能看戏曲频道。", effect: { int: 1 }, tags: ["手痒拆家"] },
   { id: "l_kid_seven_classes", age: [7, 12], weight: 6, mood: "crisis", text: "暑假你被报了七个兴趣班，在钢琴和奥数之间狂奔，练成了边跑边背单词的绝技。", effect: { int: 1, spr: -1 }, tags: ["卷王"] },
   { id: "l_kid_netcafe_pickup", age: [9, 12], weight: 4, mood: "twist", text: "你偷溜去网吧通宵，凌晨三点被家里人精准拎走。网管头也不抬：又是你家的。", effect: { int: -1, spr: 1 }, tags: ["网瘾"] },
   { id: "l_kid_goldfish_swap", age: [6, 10], weight: 5, mood: "normal", text: "你的金鱼死了，大人连夜偷换了一条。你一眼识破：原来那条没这么胖。", effect: { int: 1 } },
@@ -691,6 +708,18 @@ var crossroads_default = [
           },
           set: {
             track: "startup"
+          }
+        }
+      },
+      {
+        label: "去学厨颠大勺",
+        result: {
+          text: "你一头扎进夜市后厨从配菜学起，第一天就把围裙穿出了大侠的气势。",
+          effect: {
+            str: 1
+          },
+          set: {
+            track: "cuisine"
           }
         }
       },
@@ -1310,6 +1339,70 @@ var crossroads_default = [
             spr: -2
           }
         }
+      },
+      {
+        label: "辞职开家深夜小馆",
+        when: {
+          track: [
+            "office",
+            "academia",
+            "civil",
+            "startup"
+          ]
+        },
+        check: {
+          stat: "str",
+          dc: 7
+        },
+        success: {
+          text: "你把方案全扔进碎纸机，盘下街角铺面支起大锅，凌晨两点给还没睡的打工人炒饭，居然一炮而红。",
+          effect: {
+            spr: 2
+          },
+          set: {
+            track: "cuisine",
+            rank: 2
+          }
+        },
+        fail: {
+          text: "小馆开了三个月，你的腰先抗议了，每天打烊都要靠朋友扶出门。",
+          effect: {
+            str: -1,
+            mny: -2
+          }
+        }
+      },
+      {
+        label: "租间车库当硬核手搓博主",
+        when: {
+          track: [
+            "office",
+            "academia",
+            "civil",
+            "startup"
+          ]
+        },
+        check: {
+          stat: "int",
+          dc: 8
+        },
+        success: {
+          text: "你买齐电烙铁和车床，第一期视频「手搓自动叠被机」播放破千万，彻底摆脱工位。",
+          effect: {
+            int: 1,
+            spr: 2
+          },
+          set: {
+            track: "maker",
+            rank: 2
+          }
+        },
+        fail: {
+          text: "电焊刚打着火就把车库跳闸了，房东拎着灭火器连夜退了你的押金。",
+          effect: {
+            mny: -2
+          }
+        }
       }
     ]
   },
@@ -1327,7 +1420,10 @@ var crossroads_default = [
         "academia",
         "civil",
         "startup",
-        "showbiz"
+        "showbiz",
+        "cuisine",
+        "mystic",
+        "maker"
       ]
     },
     text: "退休通知来了，你收拾东西时翻出二十年前的工牌。照片上的人，头发比你多一倍。",
@@ -1754,6 +1850,208 @@ var crossroads_default = [
     set: {
       track: null
     }
+  },
+  {
+    id: "x_cuisine_talent",
+    age: [17, 25],
+    mood: "lucky",
+    priority: true,
+    major: true,
+    scene: "night market stall, sizzling wok, steam, red lantern, chef apron, evening street",
+    when: {
+      track: "none",
+      anyTags: ["摇锅学徒", "铁胃"]
+    },
+    text: "夜市老字号大排档的老师傅看你啃完三根变态辣鸡爪面不改色，拿铁勺敲了敲锅沿：「少走十年弯路，来掌勺吗？」",
+    choices: [
+      {
+        label: "接过铁勺进后厨",
+        result: {
+          text: "你套上围裙站到灶台前，火苗呼地蹿起半米高，属于你的厨房炼金时代开始了。",
+          effect: { str: 1, spr: 1 },
+          set: { track: "cuisine" }
+        }
+      },
+      {
+        label: "先留着当业余爱好",
+        result: {
+          text: "你说等念完书再来蹭宵夜，老师傅笑着给你多装了两串烤面筋。",
+          effect: { spr: 1 }
+        }
+      }
+    ]
+  },
+  {
+    id: "x_cuisine_stall",
+    age: [19, 36],
+    weight: 8,
+    chance: 0.45,
+    mood: "normal",
+    when: {
+      track: "none"
+    },
+    text: "夜宵街那家排队排到马路对面的炒粉摊贴出招徒启事，条件只有一条：能拿得动三十斤大铁锅。",
+    choices: [
+      {
+        label: "去学颠勺",
+        check: { stat: "str", dc: 5 },
+        success: {
+          text: "你稳稳单手颠起铁锅，连飞出去的葱花都原路落回锅心，老板当场收你入门。",
+          effect: { str: 1 },
+          set: { track: "cuisine" }
+        },
+        fail: {
+          text: "第一锅菜全飞进了老板的衣领里，你赔笑擦了半天地板。",
+          effect: { spr: -1 }
+        }
+      },
+      {
+        label: "自荐当试菜研发员",
+        check: { stat: "int", dc: 5 },
+        success: {
+          text: "你现场用可乐和十三香调出一种奇香无比的卤汁，老板当即让你负责新品研发。",
+          effect: { int: 1 },
+          set: { track: "cuisine" }
+        },
+        fail: {
+          text: "你配的冰镇螺蛳粉汁差点送走老板，老板委婉请你去隔壁看看。",
+          effect: { spr: -1 }
+        }
+      },
+      {
+        label: "点一份炒粉就走",
+        result: {
+          text: "你觉得站在锅边太热，还是坐着吃粉更舒坦。",
+          effect: { spr: 1 }
+        }
+      }
+    ]
+  },
+  {
+    id: "x_maker_talent",
+    age: [16, 25],
+    mood: "lucky",
+    priority: true,
+    major: true,
+    scene: "small repair shop, soldering iron, disassembled radio, spare screws in tin box, warm desk lamp",
+    when: {
+      track: "none",
+      anyTags: ["修理能手", "手痒拆家"]
+    },
+    text: "小区门口修家电的老师傅退休前看中你那股「看见遥控器就想拆」的劲头，推过来一箱老工具：「铺子归你，手艺自己瞎琢磨。」",
+    choices: [
+      {
+        label: "盘下铺子手搓万物",
+        result: {
+          text: "你摆好自己的小铁盒和电烙铁，下定决心把这辈子的脑洞都焊成实物。",
+          effect: { int: 1, spr: 1 },
+          set: { track: "maker" }
+        }
+      },
+      {
+        label: "先继续把书念完",
+        result: {
+          text: "你谢过老师傅，只挑了两颗顺手的铜螺丝放进口袋。",
+          effect: { int: 1 }
+        }
+      }
+    ]
+  },
+  {
+    id: "x_maker_garage",
+    age: [18, 36],
+    weight: 8,
+    chance: 0.45,
+    mood: "twist",
+    when: {
+      track: "none"
+    },
+    text: "你在楼下捡回一台报废的滚筒洗衣机和半卷铜线，突然灵光一闪：要不自己动手造点什么？",
+    choices: [
+      {
+        label: "动手拆了改一台机器",
+        check: { stat: "int", dc: 5 },
+        success: {
+          text: "你把洗衣机改成了全自动洗鞋兼甩干小推车，邻居纷纷拎着鞋排到你门口。",
+          effect: { int: 1, mny: 1 },
+          set: { track: "maker" }
+        },
+        fail: {
+          text: "通电瞬间一声脆响，整条走廊的黑灯又多灭了两盏。",
+          effect: { spr: -1 }
+        }
+      },
+      {
+        label: "拿去废品站卖掉",
+        result: {
+          text: "你推去废品站换了三十块钱，买了两斤排骨炖汤。",
+          effect: { mny: 1, spr: 1 }
+        }
+      }
+    ]
+  },
+  {
+    id: "x_mystic_talent",
+    age: [17, 25],
+    mood: "twist",
+    priority: true,
+    major: true,
+    scene: "pedestrian overpass at dusk, neon city lights, cloth banner, tarot cards, folding stool",
+    when: {
+      track: "none",
+      talents: ["bridge-oracle"]
+    },
+    text: "天桥下收摊的老先生一眼相中了你那双「光看鞋尖就能看穿别人刚发没发工资」的眼睛，递来半本心理笔记：「来江湖听听人间故事？」",
+    choices: [
+      {
+        label: "支起小马扎出摊",
+        result: {
+          text: "你在天桥边铺开帆布，只写四个大字「看鞋聊心」，第一天就排了五个失恋的年轻人。",
+          effect: { chr: 1, spr: 1 },
+          set: { track: "mystic" }
+        }
+      },
+      {
+        label: "谢过老先生继续赶路",
+        result: {
+          text: "你礼貌收下那半本笔记，觉得人间热闹归热闹，还是先去考场试一试。",
+          effect: { int: 1 }
+        }
+      }
+    ]
+  },
+  {
+    id: "x_mystic_bridge",
+    age: [19, 45],
+    weight: 7,
+    chance: 0.45,
+    mood: "twist",
+    when: {
+      track: ["none", "slacker", "office"]
+    },
+    text: "暴雨夜的天桥底下，一个戴墨镜的老江湖正收拾那块「铁口直断」帆布，临走前拍了拍你：「这行不靠鬼神全靠察言观色，要不要接手？」",
+    choices: [
+      {
+        label: "接下帆布在天桥测字",
+        check: { stat: "chr", dc: 6 },
+        success: {
+          text: "你当晚就凭一句「最近睡不好是因为想得太多」安慰哭了三个路人，正式入行玄学江湖。",
+          effect: { chr: 1, spr: 1 },
+          set: { track: "mystic" }
+        },
+        fail: {
+          text: "第一位客人问明天股票涨跌，你憋了半天说「非涨即跌」，差点被抢走小马扎。",
+          effect: { spr: -1 }
+        }
+      },
+      {
+        label: "借这门嘴皮子转去写周报",
+        result: {
+          text: "你觉得这门察言观色的本事放在职场更稳妥，谢过老先生转身走了。",
+          effect: { int: 1 }
+        }
+      }
+    ]
   }
 ];
 
@@ -3961,6 +4259,862 @@ var tracks_slacker_default = [
     text: "你钓上一条会说话的金鱼，它说能实现一个愿望。你想了想：「别吵，我在钓鱼。」",
     when: { track: "slacker", rank: [3, 5] },
     effect: { spr: 4, lif: 8 }
+  }
+];
+
+// ../data/events/tracks-cuisine.json
+var tracks_cuisine_default = [
+  {
+    id: "t_cuisine_up_1",
+    age: [18, 42],
+    weight: 7,
+    mood: "normal",
+    text: "后厨灶台前热浪扑面，老板指着十口并排的铁锅问你：今天能不能独立掌勺？",
+    when: { track: "cuisine", rank: [1, 1] },
+    choices: [
+      {
+        label: "双手颠勺硬扛",
+        check: { stat: "str", dc: 5 },
+        success: { text: "你一抖手腕把锅里的火颠出三米高，食客们鼓着掌下单，你正式出师摆起夜宵摊。", effect: { str: 1, mny: 1 }, set: { rankUp: 1 } },
+        fail: { text: "你第一勺就把蛋炒饭颠进了抽油烟机里，老板默默递给你一块抹布。", effect: { spr: -1 } }
+      },
+      {
+        label: "研发秘制蘸料",
+        check: { stat: "int", dc: 6 },
+        success: { text: "你拿芝麻酱、折耳根和黑胡椒调出一种神秘蘸水，路人蘸鞋底都觉得香，你升为夜宵摊神。", effect: { int: 1, mny: 1 }, set: { rankUp: 1 } },
+        fail: { text: "那碗蘸水闻起来像刚拖完地的消毒水，连后厨的苍蝇都连夜搬家了。", effect: { spr: -1 } }
+      },
+      {
+        label: "先帮忙洗两年盘子",
+        result: { text: "你稳扎稳打洗盘子削土豆，指力练得能捏碎核桃，老板夸你基本功真稳。", effect: { str: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_up_2",
+    age: [22, 50],
+    weight: 7,
+    mood: "twist",
+    major: true,
+    scene: "night market, wok, flames, steam, red lantern, wooden counter, street food, crowd, night",
+    text: "你的夜宵摊天天排长队，隔壁写字楼的白领宁可请假也要来抢最后一份炒粉。",
+    when: { track: "cuisine", rank: [2, 2] },
+    choices: [
+      {
+        label: "盘下临街小店",
+        check: { stat: "mny", dc: 6 },
+        success: { text: "你盘下巷口那间老铺面，挂上「每日只做三桌」的木牌，顺利晋升私房主理人。", effect: { mny: 1, spr: 1 }, set: { rankUp: 1 } },
+        fail: { text: "房租押一付三抽干了你的流动资金，你只好推着小车继续在风里颠勺。", effect: { mny: -1, spr: -1 } }
+      },
+      {
+        label: "拍成下饭系列",
+        check: { stat: "chr", dc: 7 },
+        success: { text: "你边炒菜边讲人生哲学，视频火遍全网，小店还没装修好，预约已经排到了年底。", effect: { chr: 1, spr: 1 }, tags: ["网红"], set: { rankUp: 1 } },
+        fail: { text: "镜头刚好拍到你把锅铲掉进桶里，评论区齐刷：「这才是生活的味道」。", effect: { spr: -1 } }
+      },
+      {
+        label: "守着流动摊位",
+        result: { text: "你说自由比门店值钱，继续推车出摊，食客们跟着你的定位满城跑。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_up_3",
+    age: [26, 58],
+    weight: 6,
+    mood: "lucky",
+    text: "一档美食评审栏目悄悄派来匿名试吃员，听说对方吃遍全球，舌头比化验室还刁。",
+    when: { track: "cuisine", rank: [3, 3] },
+    choices: [
+      {
+        label: "端出看家硬菜",
+        check: { stat: "str", dc: 9 },
+        success: { text: "对方咬下第一口就摘下墨镜问你师承何处，一周后你收到食神评委会的聘书。", effect: { spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "那天灶台火候差了半秒，试吃员礼貌地写了句「很有家常感」，没再回头。", effect: { spr: -1 } }
+      },
+      {
+        label: "上一道怪味实验菜",
+        chance: 0.4,
+        success: { text: "冰镇辣条配奶油浓汤竟撞出奇妙层次，评委当场落泪，直接请你去做特邀评委。", effect: { int: 1, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "试吃员吃完沉默十分钟，默默把餐巾叠成一只千纸鹤，提前离席了。", effect: { spr: -2 } }
+      },
+      {
+        label: "照常给普通客人上菜",
+        result: { text: "你没区别对待任何人，给每个人都多加了一勺汤，评审没选你，但熟客更爱你了。", effect: { spr: 1, mny: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_up_4",
+    age: [34, 72],
+    weight: 6,
+    mood: "legend",
+    major: true,
+    scene: "banquet table, porcelain bowls, steam rising, warm lamp, spice jars, chef coat, quiet kitchen, evening",
+    text: "国际美食榜单邀请你执笔终极菜单，据说哪怕只是一碗白粥，都要写出全新的定义。",
+    when: { track: "cuisine", rank: [4, 4] },
+    choices: [
+      {
+        label: "拿最普通的食材破题",
+        check: { stat: "int", dc: 11 },
+        success: { text: "你用一颗大白菜做出七重口感，全场评委起立致敬，世人称你为「味觉造物主」。", effect: { int: 2, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "白菜火候老了半分，主评委温和地说「火气还差一点」，你遗憾错失榜单。", effect: { spr: -2 } }
+      },
+      {
+        label: "靠肌肉记忆盲炒",
+        check: { stat: "str", dc: 11 },
+        success: { text: "你蒙上眼睛凭锅气和油声落盐，成品惊艳四座，就此封神成为味觉造物主。", effect: { str: 2, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "蒙眼时你不小心把白糖当成盐撒了两勺，全场品味了一场甜味麻婆豆腐。", effect: { spr: -2 } }
+      },
+      {
+        label: "留下来喝口汤",
+        result: { text: "你把比赛用的高汤盛出来和后厨小弟分着喝了，觉得不参赛也挺香。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_talent_nuke",
+    age: [18, 65],
+    weight: 8,
+    mood: "twist",
+    text: "你发挥「厨房核爆研发者」本色，做出的「液氮麻婆豆腐」端上桌时碗还在微微发光，食客吃完发誓看见了人生走马灯。",
+    effect: { int: 1, spr: 2 },
+    tags: ["显眼包"],
+    when: { track: "cuisine", talents: ["test-kitchen"] }
+  },
+  {
+    id: "t_cuisine_talent_iron",
+    age: [18, 70],
+    weight: 8,
+    mood: "lucky",
+    text: "整条美食街没人敢试的新品「微辣地狱牛油锅」，前面三个勇士直接叫了救护车，只有你凭借「铁胃达人」喝完两碗汤，还问老板能不能加份面。",
+    effect: { str: 2, spr: 1 },
+    when: { track: "cuisine", talents: ["iron-stomach"] }
+  },
+  {
+    id: "t_cuisine_nuke_fire",
+    age: [18, 45],
+    weight: 6,
+    mood: "crisis",
+    text: "你试着用高压锅炖绿豆汤，十五分钟后厨房发出一声沉闷的巨响，天花板上粘满了绿豆沙。",
+    effect: { spr: -1, mny: -1 },
+    when: { track: "cuisine", rank: [1, 2] }
+  },
+  {
+    id: "t_cuisine_fire_drill",
+    age: [18, 50],
+    weight: 5,
+    mood: "twist",
+    text: "消防队的出警车又一次准时停在你的厨房门口。队长下车熟练地问：「今天炒什么，给大伙留两份？」",
+    effect: { spr: 1 },
+    when: { track: "cuisine", rank: [1, 3], tags: ["摇锅学徒"] }
+  },
+  {
+    id: "t_cuisine_recipe_secret",
+    age: [18, 60],
+    weight: 3,
+    mood: "normal",
+    repeat: true,
+    text: "你又在夜宵摊试出一道怪菜：臭豆腐配冰激凌，路人一边骂一边排队买光了存货。",
+    effect: { mny: 1, spr: 1 },
+    when: { track: "cuisine", rank: [1, 3] }
+  },
+  {
+    id: "t_cuisine_alley_cat",
+    age: [20, 75],
+    weight: 3,
+    mood: "lucky",
+    repeat: true,
+    text: "每次收摊你都给巷口的流浪猫留块鸡架，久而久之，整条街的小猫都准时来替你看摊。",
+    effect: { spr: 1 },
+    when: { track: "cuisine", rank: [2, 5] }
+  },
+  {
+    id: "t_cuisine_smoke_arms",
+    age: [18, 55],
+    weight: 6,
+    mood: "normal",
+    text: "常年颠三十斤大铁勺，你的右手肱二头肌比健身教练还扎实，连拧矿泉水瓶盖都不敢太用力。",
+    effect: { str: 1 },
+    when: { track: "cuisine", rank: [1, 3] }
+  },
+  {
+    id: "t_cuisine_takeout_note",
+    age: [20, 55],
+    weight: 6,
+    mood: "normal",
+    text: "一位加班的程序员在订单备注里写了三百字失恋故事，你多加了两个荷包蛋，顺手回了一张安慰便签。",
+    effect: { spr: 2 },
+    when: { track: "cuisine", rank: [2, 3] }
+  },
+  {
+    id: "t_cuisine_dark_alchemy",
+    age: [20, 60],
+    weight: 6,
+    mood: "twist",
+    text: "你决定在菜单上推出一项胆大包天的限时盲盒菜品，食材全凭当晚冰箱里剩下什么。",
+    when: { track: "cuisine", rank: [2, 4] },
+    choices: [
+      {
+        label: "先自己尝一口",
+        check: { stat: "str", dc: 7 },
+        success: { text: "你的铁胃扛住了全部排列组合，筛选出三道绝味爆款，食客抢着预订下周盲盒。", effect: { str: 1, mny: 2 } },
+        fail: { text: "你试完第一口就躺在厨房地板上看了半小时天花板，连夜把菜单改回蛋炒饭。", effect: { str: -1, spr: -1 } }
+      },
+      {
+        label: "起个高大上法语名",
+        check: { stat: "chr", dc: 7 },
+        success: { text: "一盘草莓酱拌油条起名「红颜脆酥」，价格翻了五倍还卖到断货。", effect: { mny: 2, chr: 1 } },
+        fail: { text: "有位留法食客当场念出了你的拼写错误，全店空气安静了十秒。", effect: { spr: -1 } }
+      },
+      {
+        label: "老老实实写清配料",
+        result: { text: "你写明「榴莲烤茄子配蒜蓉」，居然意外圈了一批硬核铁粉。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_investor",
+    age: [25, 60],
+    weight: 4,
+    mood: "twist",
+    text: "连锁餐饮集团看中你的独门配方，提出用五百万买断，顺便让你进董事会当老板。",
+    when: { track: "cuisine", rank: [3, 4] },
+    choices: [
+      {
+        label: "拿钱转身创业",
+        result: { text: "你签下协议创立了自己的预制夜宵品牌，从后厨直接杀进资本市场。", effect: { mny: 3 }, set: { track: "startup", rank: 3 } }
+      },
+      {
+        label: "绝不卖配方",
+        result: { text: "你端走锅铲说「手艺留在锅里才有魂」，集团总裁临走偷偷打包了两份炒河粉。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_viral_video",
+    age: [20, 55],
+    weight: 3,
+    mood: "twist",
+    text: "你对着镜头试吃自己做的「香菜柠檬煮小龙虾」，视频单日播放破千万，经纪公司带着合同堵在厨房门口。",
+    when: { track: "cuisine", rank: [2, 4] },
+    choices: [
+      {
+        label: "干脆出道当美食主播",
+        result: { text: "你把围裙一脱签了约，成了吃播界最会颠勺的当红艺人。", effect: { chr: 1, mny: 2 }, tags: ["网红"], set: { track: "showbiz", rank: 3 } }
+      },
+      {
+        label: "只留下来管好灶台",
+        result: { text: "你拒绝了经纪人，只给来探店的粉丝多加一勺蒜蓉辣酱。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_cuisine_inspector",
+    age: [22, 60],
+    weight: 4,
+    mood: "crisis",
+    text: "有人匿名举报你的厨房经常冒紫色烟雾。你解释那是紫甘蓝炒蓝莓，检查组依然暂时封了灶台。",
+    effect: { spr: -1, mny: -1 },
+    when: { track: "cuisine", rank: [2, 4] },
+    set: { rankUp: -1 }
+  },
+  {
+    id: "t_cuisine_michelin_secret",
+    age: [30, 75],
+    weight: 6,
+    mood: "lucky",
+    text: "当上评委后你学会了孤身潜入街边苍蝇馆子试吃，为了不被老板认出来，每次都假装在填快递单。",
+    effect: { spr: 1, mny: -1 },
+    when: { track: "cuisine", rank: [4, 5] }
+  },
+  {
+    id: "t_cuisine_taste_loss",
+    age: [35, 75],
+    weight: 4,
+    mood: "crisis",
+    text: "连续一周每天试吃三十道菜，你的舌头短暂罢工，喝白开水都觉得有股淡淡的孜然味。",
+    effect: { str: -1, spr: -1 },
+    when: { track: "cuisine", rank: [4, 5] }
+  },
+  {
+    id: "t_cuisine_creator_menu",
+    age: [36, 95],
+    weight: 6,
+    mood: "lucky",
+    text: "你发明了一道需要配合特定音乐吃的菜，服务员上菜时会先递给食客一副降噪耳机。",
+    effect: { spr: 2, mny: 2 },
+    when: { track: "cuisine", rank: [5, 5] }
+  },
+  {
+    id: "t_cuisine_creator_apprentice",
+    age: [40, 95],
+    weight: 6,
+    mood: "normal",
+    text: "世界各地的年轻厨师慕名来拜师，你给他们的第一课是：先帮楼下老王把今天这车土豆削了。",
+    effect: { spr: 1 },
+    when: { track: "cuisine", rank: [5, 5] }
+  },
+  {
+    id: "t_cuisine_legend_soup",
+    age: [24, 80],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "一位失忆二十年的老人喝了一口你熬的酸辣汤，突然想起了初恋家的门牌号，含泪给你送来一块金字招牌。",
+    effect: { spr: 4, mny: 2 },
+    tags: ["有名气"],
+    when: { track: "cuisine", rank: [2, 5] }
+  },
+  {
+    id: "t_cuisine_legend_capsule",
+    age: [30, 95],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "宇航局把你的秘制辣椒酱列入太空食谱，新闻播出那天，楼下烧烤摊排起了两公里长队。",
+    effect: { int: 2, mny: 3, spr: 3 },
+    tags: ["有名气"],
+    when: { track: "cuisine", rank: [3, 5] }
+  }
+];
+
+// ../data/events/tracks-mystic.json
+var tracks_mystic_default = [
+  {
+    id: "t_mystic_up_1",
+    age: [18, 45],
+    weight: 7,
+    mood: "normal",
+    text: "天桥的风吹得帆布招牌猎猎作响，今天过路的年轻人都在低头刷手机，你决定换个更现代的揽客路数。",
+    when: { track: "mystic", rank: [1, 1] },
+    choices: [
+      {
+        label: "摆个二维码算每日运势",
+        check: { stat: "chr", dc: 5 },
+        success: { text: "你把测字摊搬进直播间，靠精准吐槽打工人周一状态爆火，升级成了赛博神算。", effect: { chr: 1, mny: 1 }, tags: ["网红"], set: { rankUp: 1 } },
+        fail: { text: "你在直播间连算错五个人的星座，弹幕全是「主播你自己先算一卦吧」。", effect: { spr: -1 } }
+      },
+      {
+        label: "靠鞋底磨损冷读路人",
+        check: { stat: "int", dc: 6 },
+        success: { text: "你只看一眼来人的黑眼圈和工牌，三句话说中对方昨晚刚被退回方案，路人当场转了九十九块。", effect: { int: 1, mny: 1 }, set: { rankUp: 1 } },
+        fail: { text: "你猜对方刚失恋，对方摘下墨镜说「我是来催收摊位费的」。", effect: { mny: -1 } }
+      },
+      {
+        label: "先顺便兼职贴手机膜",
+        result: { text: "贴膜一张十五，看相附赠。没算准几个人，但贴膜手艺全市第一。", effect: { mny: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_mystic_up_2",
+    age: [22, 55],
+    weight: 7,
+    mood: "twist",
+    major: true,
+    scene: "modern office, glass desk, potted bamboo, monitor, neon sign, tarot cards, warm lamp, evening",
+    text: "科技园一家总出线上事故的创业公司找上门，老板压低声音问你能不能去看看机房风水。",
+    when: { track: "mystic", rank: [2, 2] },
+    choices: [
+      {
+        label: "给服务器机柜换个朝向",
+        check: { stat: "int", dc: 7 },
+        success: { text: "你顺便帮他们把缠在一起的网线和堵住的散热孔理顺了，系统整月零故障，你一战封为工位风水师。", effect: { int: 1, mny: 2 }, set: { rankUp: 1 } },
+        fail: { text: "你动机柜时不小心踢掉了主电源，全公司网页当场 404，你连夜扛着卦盘溜了。", effect: { spr: -1, mny: -1 } }
+      },
+      {
+        label: "摆一只开光机械键盘",
+        check: { stat: "chr", dc: 7 },
+        success: { text: "你贴了张「Bug 退散」符纸在键盘上，全组程序员士气暴涨当晚修完漏洞，老板当场给你发了顾问聘书。", effect: { chr: 1, spr: 2 }, set: { rankUp: 1 } },
+        fail: { text: "符纸胶水漏进轴体里，把回车键粘死了，程序员追着你跑了三条街。", effect: { spr: -2 } }
+      },
+      {
+        label: "劝老板先把工资发了",
+        result: { text: "你说「欠薪最破财气」，老板红着脸去财务签了字，员工们在走廊里悄悄给你竖起大拇指。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_mystic_up_3",
+    age: [28, 60],
+    weight: 6,
+    mood: "lucky",
+    text: "某知名商场开业前夜一直下雨，甲方和十家媒体盯着你，请你选一个能放晴的剪彩吉时。",
+    when: { track: "mystic", rank: [3, 3] },
+    choices: [
+      {
+        label: "仔细分析风云图再掐指",
+        check: { stat: "int", dc: 9 },
+        success: { text: "你偷看了三家气象台的超短临预报，精准挑出下午两点十五分。彩带刚剪完太阳破云而出，江湖尊你为民间活神仙。", effect: { int: 1, mny: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "两点十五分不仅没停雨，还刮飞了主背景板，甲方沉默地递给你一把雨伞。", effect: { spr: -2 } }
+      },
+      {
+        label: "凭气场镇住甲方",
+        check: { stat: "chr", dc: 9 },
+        success: { text: "你说「雨是财水，越大越旺」，全商场跟着淋雨鼓掌，次日客流破纪录，你成了民间活神仙。", effect: { chr: 2, spr: 1 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "主持人顺着你的话说完，舞台音响进水发出一声刺耳的啸叫。", effect: { spr: -2 } }
+      },
+      {
+        label: "老实建议搭雨棚",
+        result: { text: "你建议先搭个防雨棚再剪彩，结果仪式顺顺利利，大家都说「大师实在」。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_mystic_up_4",
+    age: [35, 78],
+    weight: 6,
+    mood: "legend",
+    major: true,
+    scene: "teahouse courtyard, bamboo scroll, star chart, brass compass, lantern, twilight mist, quiet desk",
+    text: "门前排队排到了巷口，连电视台和大学心理学教授都同时登门，请你揭开「百算百中」的真正法门。",
+    when: { track: "mystic", rank: [4, 4] },
+    choices: [
+      {
+        label: "说出一句高深莫测的真话",
+        check: { stat: "chr", dc: 11 },
+        success: { text: "你端起茶杯说「世事无非人心二字，喝口热水罢」，全场沉默三秒后爆发掌声，你受封「天机掌柜」。", effect: { chr: 2, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "你一时走神说成了「先加个微信吧」，观众面面相觑，觉得商业气息有点重。", effect: { spr: -2 } }
+      },
+      {
+        label: "展示十年整理的民间大数据",
+        check: { stat: "int", dc: 11 },
+        success: { text: "你翻出记满三千条街坊规律的笔记本，教授看完惊叹「这是社会学奇迹」，江湖依然奉你为天机掌柜。", effect: { int: 3, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "本子上有一半记的是菜市场猪肉降价日，教授怀疑你在敷衍。", effect: { spr: -2 } }
+      },
+      {
+        label: "挂出休息牌子去喝早茶",
+        result: { text: "你锁门去吃虾饺，门外的人反而更相信你已经看透红尘。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_mystic_cat_love",
+    age: [18, 60],
+    weight: 6,
+    mood: "twist",
+    text: "一位姑娘抱来一只胖橘猫请你算它今年的桃花运。你端详猫爪三秒：「向东三百米，今晚别关窗。」第二天她真拎着水果来还愿了。",
+    effect: { mny: 1, spr: 1 },
+    when: { track: "mystic", rank: [1, 3] }
+  },
+  {
+    id: "t_mystic_mousepad",
+    age: [20, 55],
+    weight: 3,
+    mood: "normal",
+    repeat: true,
+    text: "你顺手在网店上架了九块九包邮的「需求一次性通过鼠标垫」，本月销量又破了一万单。",
+    effect: { mny: 1 },
+    when: { track: "mystic", rank: [2, 4] }
+  },
+  {
+    id: "t_mystic_cold_read",
+    age: [18, 65],
+    weight: 6,
+    mood: "lucky",
+    text: "因为看人太准，你每次和人聊天都能准确猜中对方刚想辞职还是刚吃撑，朋友们都不敢在你面前叹气。",
+    effect: { int: 1 },
+    when: { track: "mystic", anyTags: ["善察人心", "发疯文学"] }
+  },
+  {
+    id: "t_mystic_client_zodiac",
+    age: [20, 55],
+    weight: 6,
+    mood: "normal",
+    text: "一位客户问你「下周投哪支股票能发财」，你叹气说「水逆退散后再买」，顺手救了他免于追高被套。",
+    effect: { spr: 1 },
+    when: { track: "mystic", rank: [2, 4] }
+  },
+  {
+    id: "t_mystic_office_desk",
+    age: [24, 65],
+    weight: 6,
+    mood: "twist",
+    text: "某大厂总监花重金请你去调工位，你看了看表，把他的显示器往左挪了五厘米——刚好避开领导巡逻的视野盲区，总监感动得当场加钱。",
+    effect: { mny: 2, spr: 1 },
+    tags: ["摸鱼大师"],
+    when: { track: "mystic", rank: [3, 4] }
+  },
+  {
+    id: "t_mystic_antifraud",
+    age: [20, 65],
+    weight: 5,
+    mood: "crisis",
+    text: "反诈宣传周民警来你摊位前转了两圈，你立刻把招牌翻过来，露出了背面早准备好的「免费心理疏导」。",
+    choices: [
+      {
+        label: "给大爷大妈科普防骗术",
+        check: { stat: "chr", dc: 6 },
+        success: { text: "你现身说法拆解了十几种伪玄学骗局，派出所给你颁了一面「反诈宣传大使」锦旗。", effect: { spr: 2, chr: 1 } },
+        fail: { text: "你讲得太像真的了，下面听课的大爷反而当场问你卖不卖保命符。", effect: { spr: -1 } }
+      },
+      {
+        label: "老实收摊配合登记",
+        result: { text: "民警查完确认你只收五块钱茶水费，叮嘱你别搞封建迷信就走了。", effect: { int: 1 } }
+      }
+    ],
+    when: { track: "mystic", rank: [1, 3] }
+  },
+  {
+    id: "t_mystic_fortune_cookie",
+    age: [20, 75],
+    weight: 3,
+    mood: "normal",
+    repeat: true,
+    text: "每天都有迷茫的年轻人来问前程，你总结出百试百灵的三句诀：「放宽心」「早点睡」「多喝水」。",
+    effect: { spr: 1 },
+    when: { track: "mystic", rank: [3, 5] }
+  },
+  {
+    id: "t_mystic_rain_umbrella",
+    age: [22, 70],
+    weight: 5,
+    mood: "lucky",
+    text: "你出门随口劝保安大哥带把伞，两小时后全城突发暴雨。从此保安每次见你进门都给你敬个礼。",
+    effect: { chr: 1, spr: 1 },
+    when: { track: "mystic", rank: [2, 5] }
+  },
+  {
+    id: "t_mystic_startup_shift",
+    age: [24, 58],
+    weight: 3,
+    mood: "twist",
+    text: "你设计的「赛博转运手串」和开光香薰在年轻人里卖断了货，投资人连夜找你做消费品牌。",
+    when: { track: "mystic", rank: [2, 4] },
+    choices: [
+      {
+        label: "干脆下海开文创公司",
+        result: { text: "你把卦摊升级成国风生活方式品牌，直接站上了创业路演舞台。", effect: { mny: 3 }, set: { track: "startup", rank: 3 } }
+      },
+      {
+        label: "还是江湖算卦自在",
+        result: { text: "你说「公司要写周报，这犯了我的忌讳」，优雅拒绝了投资人。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_mystic_exposed",
+    age: [24, 70],
+    weight: 3,
+    mood: "crisis",
+    text: "一位较真的理工科博士带了个随机骰子来踢馆，连掷十次把你逼出了一头汗，你的名望小幅受挫。",
+    effect: { chr: -1, spr: -1 },
+    when: { track: "mystic", rank: [2, 4] },
+    set: { rankUp: -1 }
+  },
+  {
+    id: "t_mystic_celebrity_dog",
+    age: [28, 75],
+    weight: 6,
+    mood: "twist",
+    text: "一位豪门太太坐豪车来找你，只为了问她家吉娃娃「为什么昨天冲西南方向叫了三声」。你回答「可能看见快递员了」，她惊呼大师一语破的。",
+    effect: { mny: 2 },
+    when: { track: "mystic", rank: [4, 5] }
+  },
+  {
+    id: "t_mystic_textbook",
+    age: [38, 95],
+    weight: 6,
+    mood: "normal",
+    text: "大学心理学系把你年轻时在天桥下的话术编进了《沟通与安慰心理学》选修课，学生们都来找你签名。",
+    effect: { int: 1, spr: 1 },
+    when: { track: "mystic", rank: [5, 5] }
+  },
+  {
+    id: "t_mystic_quiet_tea",
+    age: [38, 95],
+    weight: 6,
+    mood: "lucky",
+    text: "现在你每天只在院里喝两壶茶，不管谁来问事，你都指指门口那只晒太阳的猫，问完大家居然全都自己想通了。",
+    effect: { spr: 2 },
+    when: { track: "mystic", rank: [5, 5] }
+  },
+  {
+    id: "t_mystic_legend_cultivator",
+    age: [25, 85],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "一个真能御剑飞行的老道士慕名来踢馆，和你喝茶聊了三小时天，临走叹气：「你身上一丁点灵气都没有，怎么算得比老夫还准？」",
+    effect: { chr: 3, spr: 3, int: 2 },
+    tags: ["有名气"],
+    when: { track: "mystic", rank: [3, 5] }
+  },
+  {
+    id: "t_mystic_legend_lost_ring",
+    age: [20, 75],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "你在街角随手指了指「往北走三百步」，不仅帮人找回了丢失三十年的婚戒，还意外帮派出所顺手抓了一个躲在胡同里的惯偷。",
+    effect: { mny: 2, spr: 3 },
+    tags: ["有名气"],
+    when: { track: "mystic", rank: [1, 5] }
+  }
+];
+
+// ../data/events/tracks-maker.json
+var tracks_maker_default = [
+  {
+    id: "t_maker_up_1",
+    age: [16, 40],
+    weight: 7,
+    mood: "normal",
+    text: "你把整条街坏掉的电饭煲、遥控器和收音机全拆了一遍，垃圾桶边堆出了半人高的零件山。",
+    when: { track: "maker", rank: [1, 1] },
+    choices: [
+      {
+        label: "给老式风扇装个变频芯片",
+        check: { stat: "int", dc: 5 },
+        success: { text: "这台老风扇不仅能调出自然海风，还附带小夜灯，街坊封你为维修铺鬼才。", effect: { int: 1, mny: 1 }, set: { rankUp: 1 } },
+        fail: { text: "风扇通电后转得像螺旋桨，差点拖着茶几起飞，邻居默默拔掉了插头。", effect: { spr: -1 } }
+      },
+      {
+        label: "拿多余零件拼小玩具",
+        chance: 0.5,
+        success: { text: "你用废电机做出一只会自动抢沙发的机器小狗，巷口维修铺老板当场收你入伙。", effect: { spr: 1, mny: 1 }, set: { rankUp: 1 } },
+        fail: { text: "小狗装好后只会原地转圈，并且转了三秒就自己散成了零件。", effect: { spr: -1 } }
+      },
+      {
+        label: "先背熟电路图再下手",
+        result: { text: "你老老实实研读完三本旧维修手册，再也没把收音机修成电蚊拍。", effect: { int: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_maker_up_2",
+    age: [20, 50],
+    weight: 7,
+    mood: "twist",
+    major: true,
+    scene: "garage workshop, wooden workbench, lathe, soldering iron, gears, blueprints, warm lamp, evening",
+    text: "常规家电修得太腻了，你决定动手搓一件全网都没见过、但看起来极度严肃的奇葩发明。",
+    when: { track: "maker", rank: [2, 2] },
+    choices: [
+      {
+        label: "手搓「自动防赖床弹射枕头」",
+        check: { stat: "int", dc: 7 },
+        success: { text: "试机视频三天播放破千万，弹幕全在求购，你一跃成为知名无用发明家。", effect: { int: 1, chr: 1 }, tags: ["网红"], set: { rankUp: 1 } },
+        fail: { text: "弹簧调得太猛，把测试用的假人直接弹进了对面阳台的晾衣架里。", effect: { mny: -1, spr: -1 } }
+      },
+      {
+        label: "给大爷爆改买菜三轮车",
+        check: { stat: "str", dc: 7 },
+        success: { text: "三轮车自带恒温菜篮和坡道辅助，全城媒体都来拍，你成了红遍全网的无用发明家。", effect: { str: 1, spr: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "车子倒挡装反了，大爷一踩电门倒着进了菜市场，被保安拦了下来。", effect: { spr: -1 } }
+      },
+      {
+        label: "继续踏实修小区家电",
+        result: { text: "你拒绝花哨，专注替整栋楼修空调，夏天全楼的人都把你当亲人。", effect: { mny: 1, spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_maker_up_3",
+    age: [25, 58],
+    weight: 6,
+    mood: "lucky",
+    text: "一所科研机构遇到一个冷门非标机械难题，市面上的供应商全报天价，有人把你的视频转给了项目组。",
+    when: { track: "maker", rank: [3, 3] },
+    choices: [
+      {
+        label: "在车库连夜磨出替代件",
+        check: { stat: "int", dc: 9 },
+        success: { text: "你用旧自行车链条和铝块手搓出高精度机构，测试一次过，正式晋升民间机械师。", effect: { int: 2, mny: 2 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "零件精度差了两丝，装上去发出拖拉机的轰鸣，项目组礼貌谢过送你一袋橘子。", effect: { spr: -1 } }
+      },
+      {
+        label: "动手硬焊一台土制工装",
+        check: { stat: "str", dc: 9 },
+        success: { text: "焊花飞溅三天三夜，机器居然比进口货还耐用，你受封民间机械师。", effect: { str: 1, mny: 2 }, set: { rankUp: 1 } },
+        fail: { text: "焊到一半手一抖，把两条支架焊成了一个无法拆卸的莫比乌斯环。", effect: { spr: -2 } }
+      },
+      {
+        label: "只给对方寄几颗备用螺丝",
+        result: { text: "你婉拒了大工程，只寄了盒珍藏螺丝过去，对方居然真的用它修好了。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "t_maker_up_4",
+    age: [32, 75],
+    weight: 6,
+    mood: "legend",
+    major: true,
+    scene: "craft workshop, wooden mechanical computer, gears, precision brass tools, blueprints, sunlight, dust motes",
+    text: "你耗时五年，打算完全不用现代芯片，只靠木头齿轮与发条手搓出一台能跑小游戏的机械计算机。",
+    when: { track: "maker", rank: [4, 4] },
+    choices: [
+      {
+        label: "通宵校准最后三千枚齿轮",
+        check: { stat: "int", dc: 11 },
+        success: { text: "摇动摇柄的那一刻，木块屏幕上真的跳出了贪吃蛇。科技界沸腾，尊你为「赛博鲁班」。", effect: { int: 3, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "齿轮咬合到第八百步卡住了，整台木头机器发出一声叹息，吐出一颗螺丝。", effect: { spr: -2 } }
+      },
+      {
+        label: "全靠手感微调榫卯公差",
+        check: { stat: "str", dc: 11 },
+        success: { text: "你用砂纸凭手感打磨七天七夜，计算机顺滑运转起来，世人封你「赛博鲁班」。", effect: { str: 2, spr: 3 }, tags: ["有名气"], set: { rankUp: 1 } },
+        fail: { text: "南方梅雨季来了，木头胀了半毫米，你的计算机决定放个暑假。", effect: { spr: -2 } }
+      },
+      {
+        label: "先做个缩小版木头时钟",
+        result: { text: "计算机先放一放，缩小版木头时钟滴答走得极稳，送给了老伴当纪念。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_maker_remote_callback",
+    age: [16, 65],
+    weight: 9,
+    mood: "lucky",
+    text: "你在抽屉角落翻出当年拆电视遥控器多出来的那三个小零件，惊觉它们的尺寸竟然严丝合缝地卡进了你新发明的核心传动轴里。",
+    effect: { int: 2, spr: 2 },
+    when: { track: "maker", anyTags: ["手痒拆家"] }
+  },
+  {
+    id: "t_maker_screw_box",
+    age: [18, 70],
+    weight: 8,
+    mood: "lucky",
+    text: "那只「万能螺丝收容所」铁饼干盒已经传成了行业传说。有外国工程师来你工作室参观，对着那盒杂牌螺丝拍了四十张特写。",
+    effect: { mny: 1, spr: 2 },
+    when: { track: "maker", anyTags: ["修理能手"] }
+  },
+  {
+    id: "t_maker_cat_armor",
+    age: [20, 55],
+    weight: 6,
+    mood: "twist",
+    text: "为了防止家里猫踩键盘乱删文件，你手搓了一套亚克力联动防猫装甲。猫盯着研究了五分钟，按下了插线板总开关。",
+    effect: { spr: 1 },
+    when: { track: "maker", rank: [2, 4] }
+  },
+  {
+    id: "t_maker_pancake_bike",
+    age: [20, 55],
+    weight: 3,
+    mood: "normal",
+    repeat: true,
+    text: "你又在旧货市场淘回一堆报废打印机，拆出步进电机做了个「自动翻煎饼臂」，每天早饭省了五分钟。",
+    effect: { int: 1, spr: 1 },
+    when: { track: "maker", rank: [1, 3] }
+  },
+  {
+    id: "t_maker_drone_delivery",
+    age: [22, 65],
+    weight: 6,
+    mood: "twist",
+    text: "你造的四轴竹编无人机试飞成功，顺手帮楼下大爷把两斤大葱直接吊上了六楼阳台，物业立刻跑来取经。",
+    effect: { spr: 1, mny: 1 },
+    when: { track: "maker", rank: [3, 4] }
+  },
+  {
+    id: "t_maker_repair_cassette",
+    age: [18, 60],
+    weight: 6,
+    mood: "lucky",
+    text: "一位老人捧着生锈的随身听来修，说里面卡着已故爱人的录音磁带。你熬夜用牙签和铜片救活了它，老人哭着塞给你一个大红包。",
+    effect: { spr: 2, mny: 1 },
+    when: { track: "maker", rank: [2, 3] }
+  },
+  {
+    id: "t_maker_keyboard_mod",
+    age: [18, 55],
+    weight: 3,
+    mood: "normal",
+    repeat: true,
+    text: "你给一把老机械键盘换了定制弹簧，打字声像雨打芭蕉，隔壁邻居听了半小时居然跑来订了一把。",
+    effect: { mny: 1 },
+    when: { track: "maker", rank: [1, 4] }
+  },
+  {
+    id: "t_maker_startup_buyout",
+    age: [24, 58],
+    weight: 3,
+    mood: "twist",
+    text: "你的车库发明突然收到硬科技基金的天使轮邀约，对方开价一千万让你把专利量产。",
+    when: { track: "maker", rank: [3, 4] },
+    choices: [
+      {
+        label: "拿投资建厂量产",
+        result: { text: "你走出车库租下厂房，成了硬科技赛道最会拧螺丝的创始人。", effect: { mny: 3 }, set: { track: "startup", rank: 3 } }
+      },
+      {
+        label: "就爱待在工作台前",
+        result: { text: "你说「当老板天天开会会生锈的」，转身回去打磨你的铜齿轮了。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "t_maker_blow_fuse",
+    age: [18, 55],
+    weight: 4,
+    mood: "crisis",
+    text: "测试自制点焊机时你忘了接限流电阻，整栋楼同时跳闸，楼道里响起邻居此起彼伏的叹气声。",
+    effect: { mny: -1, spr: -1 },
+    when: { track: "maker", rank: [1, 3] }
+  },
+  {
+    id: "t_maker_patent_troll",
+    age: [26, 65],
+    weight: 4,
+    mood: "crisis",
+    text: "你辛辛苦苦搓出的工具被别人抢先注册了外观专利，你气得拆了三台旧风扇冷静了两天。",
+    effect: { spr: -2 },
+    when: { track: "maker", rank: [3, 4] },
+    set: { rankUp: -1 }
+  },
+  {
+    id: "t_maker_mecha_express",
+    age: [28, 75],
+    weight: 6,
+    mood: "lucky",
+    text: "你做了台简易机械外骨骼专门用来搬纯净水桶和年货，结果全小区买菜的大爷大妈争着租来用。",
+    effect: { mny: 2, str: 1 },
+    when: { track: "maker", rank: [4, 5] }
+  },
+  {
+    id: "t_maker_space_tape",
+    age: [35, 95],
+    weight: 6,
+    mood: "twist",
+    text: "某个国家级实验项目卡在了一个怪异的振动问题上，总师私下开车来你院里，借走了你那卷缠了三圈铜丝的电工胶带。",
+    effect: { int: 2, spr: 2 },
+    tags: ["有名气"],
+    when: { track: "maker", rank: [5, 5] }
+  },
+  {
+    id: "t_maker_museum",
+    age: [40, 95],
+    weight: 6,
+    mood: "normal",
+    text: "科技馆给你单独开了个展区，叫「手搓的尽头」，展品里甚至还有你十岁拆剩的那三颗螺丝。",
+    effect: { spr: 2 },
+    when: { track: "maker", rank: [5, 5] }
+  },
+  {
+    id: "t_maker_legend_watch",
+    age: [22, 80],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "你用废旧闹钟、铜丝和一块老镜片手搓了一台不需要电池的机械钟，走时误差百年不过一秒，瑞士表匠专门飞来给你鞠了一躬。",
+    effect: { int: 3, mny: 3, spr: 3 },
+    tags: ["有名气"],
+    when: { track: "maker", rank: [3, 5] }
+  },
+  {
+    id: "t_maker_legend_satellite",
+    age: [26, 90],
+    weight: 2,
+    mood: "legend",
+    chance: 0.05,
+    text: "你在阳台焊的天线居然真的截获了一颗失联几十年的老科学卫星信号，航天局连夜给你寄来荣誉证书和一箱茶叶。",
+    effect: { int: 3, spr: 4 },
+    tags: ["有名气"],
+    when: { track: "maker", rank: [2, 5] }
   }
 ];
 
@@ -7169,6 +8323,352 @@ var hidden_parallel_default = [
     text: "你忽然想起{prev}只活到了{prevAge}岁，决定再多活几年，替 TA 把这个世界看仔细一点。",
     effect: { lif: 2, spr: 1 },
     when: { prev: true }
+  },
+  {
+    id: "h_parallel_peer_candy",
+    age: [6, 15],
+    weight: 5,
+    mood: "twist",
+    chance: 0.2,
+    text: "校门口卖糖画的摊主长得极像{peer}。TA 递给你一只糖老虎，眨眨眼小声说：「别告诉别人，隔壁那条世界线里，我可是『{peerTitle}』。」",
+    effect: { spr: 2 },
+    tags: ["平行串门"],
+    when: { peer: true }
+  },
+  {
+    id: "h_parallel_peer_cafe",
+    age: [20, 48],
+    weight: 5,
+    mood: "lucky",
+    chance: 0.22,
+    major: true,
+    scene: "cozy cafe, two cups of coffee, rainy window, warm afternoon light, conversation",
+    text: "咖啡店窗边突然坐下一个人，竟是{peer}。TA 晃了晃手里那枚签：「刚在另一条世界线当完『{peerTitle}』过来喘口气，你这条线走得还行吗？」",
+    when: { peer: true },
+    choices: [
+      {
+        label: "互相吐槽各自最离谱的经历",
+        check: { stat: "spr", dc: 5 },
+        success: { text: "你们聊到打烊，发现两个世界线的奇葩老板说话一模一样，快乐瞬间翻倍。", effect: { spr: 3, int: 1 }, tags: ["平行串门"] },
+        fail: { text: "聊着聊着各自想起没做完的 KPI，两个人一起叹了口气。", effect: { spr: 1 }, tags: ["平行串门"] }
+      },
+      {
+        label: "向 TA 请教「{peerTitle}」的门道",
+        check: { stat: "int", dc: 6 },
+        success: { text: "TA 在餐巾纸上写下三条避坑指南，临走前还帮你付了单。", effect: { int: 2, mny: 1 }, tags: ["平行串门"] },
+        fail: { text: "TA 说其实自己当年也是靠闭眼蒙出来的，帮不上什么忙。", effect: { spr: 1 }, tags: ["平行串门"] }
+      },
+      {
+        label: "碰个杯各自回剧本",
+        result: { text: "你们用冰美式干了个杯，祝彼此在各自的时间线上都能睡个好觉。", effect: { spr: 2 }, tags: ["平行串门"] }
+      }
+    ]
+  },
+  {
+    id: "h_parallel_peer_book",
+    age: [16, 65],
+    weight: 4,
+    mood: "twist",
+    chance: 0.18,
+    text: "你在旧书摊翻开一本没人认领的随笔，扉页盖着「{peer} · {peerAge}岁收卷」的邮戳，页脚写着：「下条线再遇见{me}，记得请 TA 吃串烤冷面。」",
+    effect: { spr: 2 },
+    tags: ["平行串门"],
+    when: { peer: true }
+  },
+  {
+    id: "h_parallel_peer_news",
+    age: [22, 75],
+    weight: 4,
+    mood: "twist",
+    chance: 0.18,
+    text: "你刷本地热搜时突然一愣：头版赫然写着「平行城传奇『{peerTitle}』{peer}昨日以『{peerEnd}』圆满谢幕」。你盯着照片笑了半分钟。",
+    effect: { spr: 2, int: 1 },
+    tags: ["平行串门"],
+    when: { peer: true }
+  },
+  {
+    id: "h_parallel_peer_overpass",
+    age: [35, 90],
+    weight: 5,
+    mood: "lucky",
+    chance: 0.18,
+    text: "傍晚在天桥吹风，迎面走来的{peer}塞给你一罐还温着的豆奶：「我在隔壁线活了{peerAge}年，最后『{peerEnd}』。这条线你替我多逛两圈。」",
+    when: { peer: true },
+    choices: [
+      {
+        label: "干了这罐豆奶，约下条线再聚",
+        result: { text: "豆奶暖到了手心，TA 挥挥手融入了人群，仿佛只是去赶下一班地铁。", effect: { spr: 2, lif: 2 }, tags: ["平行串门"] }
+      },
+      {
+        label: "顺路拉 TA 去吃顿夜市",
+        check: { stat: "chr", dc: 6 },
+        success: { text: "你们在路边摊拼了盘毛豆，从童年糗事一直聊到各自想过的生活。", effect: { spr: 3, chr: 1 }, tags: ["平行串门"] },
+        fail: { text: "夜市收摊了，你们蹲在路边分着吃完了那袋烤红薯。", effect: { spr: 2 }, tags: ["平行串门"] }
+      }
+    ]
+  },
+  {
+    id: "h_parallel_peer_elder",
+    age: [65, 110],
+    weight: 4,
+    mood: "lucky",
+    chance: 0.18,
+    text: "阳光很好的午后，你在公园长椅上打盹，恍惚听见隔壁世界的{peer}在对你比大拇指。你笑着念叨了一句：这辈子咱俩活得都不赖。",
+    effect: { spr: 2, lif: 2 },
+    tags: ["平行串门"],
+    when: { peer: true }
+  },
+  {
+    id: "h_parallel_self_mirror",
+    age: [14, 55],
+    weight: 4,
+    mood: "twist",
+    chance: 0.18,
+    text: "路过橱窗玻璃时，你瞥见倒影里的自己竟带着「{selfPrev}」的派头。等你回头看，只记得那个自己曾活到{selfPrevAge}岁、以「{selfPrevEnd}」谢幕。",
+    effect: { int: 1, spr: 1 },
+    when: { selfPrev: true }
+  },
+  {
+    id: "h_parallel_self_cafe",
+    age: [22, 85],
+    weight: 4,
+    mood: "lucky",
+    chance: 0.18,
+    text: "走进一家从未光顾的小店，老板一抬头却熟稔地招呼：「{me}，老样子？你上辈子当『{selfPrev}』那会儿可常来呢。」",
+    effect: { spr: 2 },
+    when: { selfPrev: true }
+  }
+];
+
+// ../data/events/hidden-meta.json
+var hidden_meta_default = [
+  {
+    id: "h_meta_panel",
+    age: [12, 48],
+    weight: 3,
+    mood: "legend",
+    chance: 0.05,
+    major: true,
+    scene: "quiet street corner, floating translucent numbers, glowing UI window in midair, surprised expression, dusk",
+    text: "发呆时你抬头看见半空浮着五个数字，其中「快乐」正一格一格往下掉。你伸手戳了戳，空气竟弹出一行小字。",
+    when: { noLine: "meta" },
+    choices: [
+      {
+        label: "试着点一下加号",
+        check: { stat: "int", dc: 6 },
+        success: { text: "虽然没让你改掉属性，但屏幕右上角突然闪出一行红色警告：「异常观察者已接入」。", effect: { int: 1, spr: 1 }, set: { line: "meta" }, tags: ["觉醒者"] },
+        fail: { text: "数字一闪就消失了，你揉揉眼睛，怀疑自己低血糖发作。", effect: { spr: -1 } }
+      },
+      {
+        label: "去医院挂个眼科",
+        chance: 0.4,
+        success: { text: "医生认真查完说你视力正常，然后你清清楚楚看见医生头顶飘着三个字：「路人甲」。", effect: { int: 1 }, set: { line: "meta" }, tags: ["觉醒者"] },
+        fail: { text: "医生给你开了瓶滴眼液，滴完以后空气里什么数字也没了。", effect: { mny: -1 } }
+      },
+      {
+        label: "假装没看见继续走路",
+        result: { text: "你觉得多半是熬夜熬出了幻觉，买根烤肠压了压惊，数字再没出现过。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "h_meta_synergy",
+    age: [16, 65],
+    weight: 4,
+    mood: "legend",
+    chance: 0.12,
+    text: "你的人生实在太离谱了——既要过属性检定，又要躲泥头车，脑子里还老有人发签。你猛地停住脚步：「等等，我是不是在模拟器里？」",
+    effect: { int: 2, spr: 1 },
+    when: { anyTags: ["次元共鸣", "系统残片", "被注视者", "重生者"], noLine: "meta" },
+    set: { line: "meta" },
+    tags: ["觉醒者"]
+  },
+  {
+    id: "h_meta_quiet_repeat",
+    age: [12, 120],
+    weight: 7,
+    mood: "twist",
+    text: "你忽然觉得去年过得快得不对劲——仔细回忆，整整三百六十五天似乎只发生了一句「研究自己的脚趾头」或「这一年什么都没干」，像被一句话跳过了一样。",
+    effect: { int: 1 },
+    when: { line: "meta", lineRank: [1, 2] }
+  },
+  {
+    id: "h_meta_opening_roast",
+    age: [12, 120],
+    weight: 6,
+    mood: "twist",
+    text: "你在记忆深处翻到了出生那天的属性面板，盯着那 12 点初始权重的分配方式沉默了三秒：「开局怎么这么敷衍啊。」",
+    effect: { spr: -1, int: 1 },
+    when: { line: "meta", lineRank: [1, 3] }
+  },
+  {
+    id: "h_meta_up1",
+    age: [12, 120],
+    weight: 8,
+    mood: "twist",
+    text: "等红灯时你忽然意识到，每次人生卡到关键十字路口，总有一只看不见的手在替你选最离谱的那一项。",
+    when: { line: "meta", lineRank: [1, 1] },
+    choices: [
+      {
+        label: "抬头对空气喊「谁在玩我」",
+        check: { stat: "spr", dc: 6 },
+        success: { text: "全世界忽然卡顿了三秒，三个半透明选项框清清楚楚地显现在你面前。", effect: { spr: 2 }, set: { lineUp: "meta" } },
+        fail: { text: "路人以为你在录短视频挑战，还给你鼓了个掌，空中毫无反应。", effect: { spr: -1 }, tags: ["显眼包"] }
+      },
+      {
+        label: "故意反着剧本走试试",
+        check: { stat: "int", dc: 7 },
+        success: { text: "你硬生生往反方向迈出一步，面前的选框跟着抖了三下，像是屏幕外那人慌了。", effect: { int: 1, spr: 1 }, set: { lineUp: "meta" } },
+        fail: { text: "你刚想拐弯，脚下正好踩到一块香蕉皮，摔回了原定路线。", effect: { str: -1 } }
+      },
+      {
+        label: "低头看手机当作错觉",
+        result: { text: "你决定不管到底谁在看戏，先把今天这碗面吃完再说。", effect: { spr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "h_meta_speed_button",
+    age: [14, 120],
+    weight: 7,
+    mood: "twist",
+    text: "视野右上角不知什么时候多出一个「3倍速」的刻度。每当它悄悄亮起，楼下煎饼大妈翻饼的手速就快出了残影。",
+    effect: { spr: 1 },
+    when: { line: "meta", lineRank: [2, 3] }
+  },
+  {
+    id: "h_meta_prob_tag",
+    age: [14, 120],
+    weight: 6,
+    mood: "normal",
+    text: "你想找老板涨薪或者对路人搭话时，空气里都会贴心地浮出一行青色小字：「成功率 57%」。",
+    effect: { int: 1 },
+    when: { line: "meta", lineRank: [2, 4] }
+  },
+  {
+    id: "h_meta_up2",
+    age: [14, 120],
+    weight: 8,
+    mood: "twist",
+    text: "又一个抉择弹窗横在你面前，按钮旁边明晃晃写着「稳妥」「碰运气」「检定」，仿佛只等屏幕外面落笔。",
+    when: { line: "meta", lineRank: [2, 2] },
+    choices: [
+      {
+        label: "抢在鼠标前面自己点下去",
+        check: { stat: "int", dc: 8 },
+        success: { text: "你抢先半秒戳中了角落的选项，日志里当场卡出一串彩色乱码，你摸到了规则的漏洞。", effect: { int: 2 }, set: { lineUp: "meta" } },
+        fail: { text: "你的手指直接穿过了半透明按钮，屏幕外那人抢先点了另一个。", effect: { spr: -1 } }
+      },
+      {
+        label: "拿报纸把成功率遮住",
+        check: { stat: "chr", dc: 8 },
+        success: { text: "你拿早报糊住百分比，屏幕外面的人一通盲猜，把隐藏奖励全送到了你兜里。", effect: { mny: 1, spr: 2 }, set: { lineUp: "meta" } },
+        fail: { text: "百分比字号还会自己穿模，明晃晃透过了报纸。", effect: { spr: -1 } }
+      },
+      {
+        label: "配合屏幕外演完这一幕",
+        result: { text: "你微笑着配合镜头走完流程，还顺便找了个光线最好的机位。", effect: { chr: 1 } }
+      }
+    ]
+  },
+  {
+    id: "h_meta_eraser",
+    age: [16, 120],
+    weight: 7,
+    mood: "lucky",
+    text: "今天倒霉透顶，头上刚飘出一个鲜红的「快乐 -2」，你伸手把它抓下来，用铅笔橡皮把负号擦掉了。",
+    effect: { spr: 2 },
+    when: { line: "meta", lineRank: [3, 4] }
+  },
+  {
+    id: "h_meta_crossover",
+    age: [16, 120],
+    weight: 7,
+    mood: "twist",
+    text: "脑海里的系统提示音、丹田灵气与旧日低语今天突然卡死在了一起——你凑近调试面板一看，它们居然全在读同一张本地 JSON 表。",
+    effect: { int: 2, spr: 1 },
+    when: { line: "meta", anyTags: ["系统宿主", "修仙者", "被注视者", "魔法少女"] }
+  },
+  {
+    id: "h_meta_up3",
+    age: [16, 120],
+    weight: 8,
+    mood: "crisis",
+    text: "深夜你摸到了世界边缘的一行灰色注释，上面写着这局人生的随机数种子，以及下一次转折的精确年份。",
+    when: { line: "meta", lineRank: [3, 3] },
+    choices: [
+      {
+        label: "拿铅笔把随机数改掉一位",
+        check: { stat: "int", dc: 10 },
+        success: { text: "笔尖落下的瞬间，楼下原本打算冲向你的泥头车原地掉头去撞了路灯，你彻底卡出了沙盒！", effect: { int: 2, spr: 2 }, set: { lineUp: "meta" } },
+        fail: { text: "铅笔芯断了，随机数纹丝不动，反而把你自己震醒了。", effect: { spr: -2 } }
+      },
+      {
+        label: "双手把属性栏扯出边框",
+        check: { stat: "str", dc: 10 },
+        success: { text: "你硬生生掰开暖纸色的侧边栏，把半个身子探到了屏幕边沿之外。", effect: { str: 2, spr: 2 }, set: { lineUp: "meta" } },
+        fail: { text: "边框回弹力太大，直接把你弹回了沙发上。", effect: { str: -1, spr: -1 } }
+      },
+      {
+        label: "合上调试日志先睡一觉",
+        result: { text: "你想了想，知道太多剧透其实也没啥意思，安心睡了个大觉。", effect: { spr: 2 } }
+      }
+    ]
+  },
+  {
+    id: "h_meta_film_pose",
+    age: [16, 120],
+    weight: 7,
+    mood: "lucky",
+    text: "你坐在自己人生长卷的页脚边晃着腿，看即将发生的事件像胶片一样排着队飘过，还顺手把下一张剧照的打光调暖了一点。",
+    effect: { chr: 1, spr: 2 },
+    when: { line: "meta", lineRank: [4, 4] }
+  },
+  {
+    id: "h_meta_finale",
+    age: [18, 120],
+    weight: 10,
+    mood: "legend",
+    major: true,
+    scene: "vintage shrine desk, glowing paper scroll, cracked glass fourth wall, warm golden light, night",
+    text: "全世界的声音突然静音了。天地边缘裂开一道暖纸色的缝，屏幕外面那个人正盯着你，手里还握着鼠标。",
+    when: { line: "meta", lineRank: [4, 4], events: ["h_meta_film_pose"] },
+    choices: [
+      {
+        label: "钻出屏幕，抢过摇签筒",
+        result: { text: "你撑着桌沿从人生长卷里一跃而出，拍拍屏幕外那人的肩膀：「辛苦啦，下辈子换我给你摇签。」", ending: "meta" }
+      },
+      {
+        label: "隔空谈条件：下局多加十点家境",
+        check: { stat: "chr", dc: 9 },
+        success: { text: "屏幕外那人笑着比了个 OK，你们隔空击掌为盟，你潇洒地翻出了这页长卷。", ending: "meta" },
+        fail: { text: "屏幕外那人默默点了下「快进」，你一屁股坐回了长卷里，只好过完这辈子再说。", effect: { spr: 1 }, next: { delay: 8, id: "h_meta_encore" } }
+      },
+      {
+        label: "推开这扇窗，去别的世界看看",
+        chance: 0.45,
+        success: { text: "你随手折好属于自己的那几页人生，踩着光走出了这场重开模拟。", ending: "meta" },
+        fail: { text: "刚迈出去一只脚，自动存档机制又把你礼貌地拽了回来。", effect: { spr: 1 }, next: { delay: 8, id: "h_meta_encore" } }
+      }
+    ]
+  },
+  {
+    id: "h_meta_encore",
+    age: [0, 999],
+    mood: "legend",
+    queued: true,
+    text: "多年以后，那道暖纸色的缝又悄悄裂开了。屏幕外面的人小声问：「这回在里面玩够了没？」",
+    when: { line: "meta" },
+    choices: [
+      {
+        label: "玩够了，现在出来",
+        result: { text: "你拍拍衣服上的灰尘，钻出长卷，把位置让给了下一张空白竹签。", ending: "meta" }
+      },
+      {
+        label: "再待几年，等把结局过完",
+        result: { text: "你朝屏幕外挥挥手：「别急，这辈子我还没吃够街头那家烤冷面呢。」", effect: { spr: 3 } }
+      }
+    ]
   }
 ];
 
@@ -7234,10 +8734,10 @@ var talents_1_default = [
     name: "厨房核爆研发者",
     brief: "煎个蛋能惊动消防",
     rarity: "rare",
-    effect: "体质 +1，快乐 +1；创业线加成；15 岁智力 +1",
+    effect: "体质 +1，快乐 +1；厨艺线加成；15 岁智力 +1",
     description: "你只是想煎个蛋，消防车已经在楼下待命了。",
     statDelta: { str: 1, spr: 1 },
-    rule: { track: "startup", age: 15, event: "家政课上你的荷包蛋自己弹出了锅，老师把它当发明作品送去参展。", bonus: { int: 1 } },
+    rule: { track: "cuisine", age: 15, event: "家政课上你的荷包蛋自己弹出了锅，老师把它当发明作品送去参展。", bonus: { int: 1 } },
     tags: ["摇锅学徒"]
   },
   {
@@ -7491,10 +8991,10 @@ var talents_2_default = [
     name: "万能螺丝收容所",
     brief: "攒的螺丝总有用",
     rarity: "rare",
-    effect: "智力 +2，快乐 +1；智力检定 +1；24 岁家境 +2",
+    effect: "智力 +2，快乐 +1；手搓线加成；智力检定 +1；24 岁家境 +2",
     description: "多余的螺丝你从来不丢，因为它们都有下一站。",
     statDelta: { int: 2, spr: 1 },
-    rule: { checkBonus: { int: 1 }, age: 24, event: "全厂停工等一个零件，你打开饼干盒，递出了压箱底的那颗螺丝。", bonus: { mny: 2 } },
+    rule: { track: "maker", checkBonus: { int: 1 }, age: 24, event: "全厂停工等一个零件，你打开饼干盒，递出了压箱底的那颗螺丝。", bonus: { mny: 2 } },
     tags: ["修理能手"]
   },
   {
@@ -7781,10 +9281,10 @@ var talents_3_default = [
     name: "铁胃达人",
     brief: "吃什么都不闹肚子",
     rarity: "common",
-    effect: "体质 +3；体质检定 +1",
+    effect: "体质 +3；厨艺线加成；体质检定 +1",
     description: "夜市摊主把「你吃完还回头」当作新品上市的最终标准。",
     statDelta: { str: 3 },
-    rule: { checkBonus: { str: 1 } },
+    rule: { track: "cuisine", checkBonus: { str: 1 } },
     tags: ["铁胃"]
   },
   {
@@ -8065,6 +9565,28 @@ var talents_4_default = [
     statDelta: { int: 2, spr: 1 },
     rule: { perk: "rebirth", checkBonus: { int: 1 } },
     tags: ["前世记忆"]
+  },
+  {
+    id: "bridge-oracle",
+    name: "天桥第六感",
+    brief: "看人从来只看鞋尖",
+    rarity: "rare",
+    effect: "颜值 +1，快乐 +2；玄学线加成；颜值检定 +1",
+    description: "只看一眼路人鞋尖上的灰，你就能猜出他今天有没有加薪。",
+    statDelta: { chr: 1, spr: 2 },
+    rule: { track: "mystic", checkBonus: { chr: 1 } },
+    tags: ["善察人心"]
+  },
+  {
+    id: "fourth-wall-crack",
+    name: "屏幕上的裂纹",
+    brief: "总觉得头顶飘着数字",
+    rarity: "epic",
+    effect: "智力 +2，快乐 +1；16 岁觉醒，进入模拟器觉醒线",
+    description: "每当你面临选择，空气里似乎总有三行半透明的字在等谁落笔。",
+    statDelta: { int: 2, spr: 1 },
+    rule: { line: "meta", lineAge: 16, lineText: "十六岁晚自习，你抬头看见黑板上方飘着一行只有你能看见的字：「当前年龄：16」。" },
+    tags: ["次元共鸣"]
   }
 ];
 
@@ -8211,6 +9733,42 @@ var achievements_1_default = [
     cond: {
       track: {
         slacker: 3
+      }
+    }
+  },
+  {
+    id: "ach_cuisine_3",
+    name: "夜宵一条街",
+    desc: "厨艺线成为私房主理人",
+    tier: 0,
+    hidden: false,
+    cond: {
+      track: {
+        cuisine: 3
+      }
+    }
+  },
+  {
+    id: "ach_mystic_3",
+    name: "铁口直断",
+    desc: "玄学线成为工位风水师",
+    tier: 0,
+    hidden: false,
+    cond: {
+      track: {
+        mystic: 3
+      }
+    }
+  },
+  {
+    id: "ach_maker_3",
+    name: "什么都敢拆",
+    desc: "手搓线成为无用发明家",
+    tier: 0,
+    hidden: false,
+    cond: {
+      track: {
+        maker: 3
       }
     }
   },
@@ -8431,6 +9989,30 @@ var achievements_2_default = [
     }
   },
   {
+    id: "ach_line_meta",
+    name: "等等不对劲",
+    desc: "头顶好像飘着几个数字。",
+    tier: 1,
+    hidden: true,
+    cond: {
+      line: {
+        meta: 1
+      }
+    }
+  },
+  {
+    id: "ach_parallel_peer",
+    name: "平行串门",
+    desc: "在另一条时间线撞见了熟人。",
+    tier: 1,
+    hidden: true,
+    cond: {
+      tags: [
+        "平行串门"
+      ]
+    }
+  },
+  {
     id: "ach_wins_15",
     name: "天选之人",
     desc: "一生检定成功 15 次以上",
@@ -8604,6 +10186,42 @@ var achievements_2_default = [
     }
   },
   {
+    id: "ach_cuisine_5",
+    name: "味觉造物主",
+    desc: "厨艺线成为味觉造物主",
+    tier: 2,
+    hidden: false,
+    cond: {
+      track: {
+        cuisine: 5
+      }
+    }
+  },
+  {
+    id: "ach_mystic_5",
+    name: "天机掌柜",
+    desc: "玄学线成为天机掌柜",
+    tier: 2,
+    hidden: false,
+    cond: {
+      track: {
+        mystic: 5
+      }
+    }
+  },
+  {
+    id: "ach_maker_5",
+    name: "赛博鲁班",
+    desc: "手搓线成为赛博鲁班",
+    tier: 2,
+    hidden: false,
+    cond: {
+      track: {
+        maker: 5
+      }
+    }
+  },
+  {
     id: "ach_end_ascend",
     name: "白日飞升",
     desc: "渡过雷劫，从此不用交物业费。",
@@ -8641,6 +10259,16 @@ var achievements_2_default = [
     hidden: true,
     cond: {
       ending: "system"
+    }
+  },
+  {
+    id: "ach_end_meta",
+    name: "破壁而出",
+    desc: "顺手把游戏窗口关上了。",
+    tier: 2,
+    hidden: true,
+    cond: {
+      ending: "meta"
     }
   },
   {
@@ -8724,6 +10352,21 @@ var achievements_2_default = [
         startup: 4,
         slacker: 2
       }
+    }
+  },
+  {
+    id: "ach_maker_remote",
+    name: "那三颗螺丝",
+    desc: "当年拆遥控器多出的零件，最后手搓成了机械师。",
+    tier: 3,
+    hidden: true,
+    cond: {
+      track: {
+        maker: 4
+      },
+      tags: [
+        "手痒拆家"
+      ]
     }
   }
 ];
@@ -8910,6 +10553,9 @@ var eventFiles = [
   tracks_office_default,
   tracks_civil_default,
   tracks_slacker_default,
+  tracks_cuisine_default,
+  tracks_mystic_default,
+  tracks_maker_default,
   love_1_default,
   love_2_default,
   hidden_xian_default,
@@ -8918,7 +10564,8 @@ var eventFiles = [
   hidden_cthulhu_default,
   hidden_isekai_default,
   hidden_rebirth_default,
-  hidden_parallel_default
+  hidden_parallel_default,
+  hidden_meta_default
 ];
 function unique(lists) {
   const seen = /* @__PURE__ */ new Set();
@@ -8933,12 +10580,10 @@ var quietYears = quietYears_default;
 var STATS = { chr: "颜值", int: "智力", str: "体质", mny: "家境" };
 var LIFE_STATS = { ...STATS, spr: "快乐", lif: "寿命" };
 var OPENING_POINTS = 12;
-var OPENING_MAX = 10;
 var BASE_SPR = 5;
 var TALENT_DRAW_SIZE = 10;
-var TALENT_PICK_COUNT = 3;
+var TALENT_PICK_COUNT = 1;
 var RULES_VERSION = 4;
-var RARITIES = { common: "凡品 · 白签", rare: "奇遇 · 青签", epic: "秘闻 · 紫签", legendary: "天命 · 金签" };
 var TRACKS = {
   academia: { name: "学术", stat: "int", ranks: ["大学生", "研究生", "青椒讲师", "教授", "学术泰斗"] },
   showbiz: { name: "演艺", stat: "chr", ranks: ["横店群演", "十八线网红", "当红艺人", "顶流", "殿堂巨星"] },
@@ -8946,7 +10591,10 @@ var TRACKS = {
   startup: { name: "创业", stat: "mny", ranks: ["摆摊青年", "小老板", "公司创始人", "上市公司老板", "首富"] },
   office: { name: "打工", stat: "int", ranks: ["实习生", "打工人", "小组长", "部门总监", "CEO"] },
   civil: { name: "考编", stat: "spr", ranks: ["上岸新人", "铁饭碗", "业务骨干", "科室一把手", "单位活化石"] },
-  slacker: { name: "躺平", stat: "spr", ranks: ["家里蹲", "街溜子", "资深钓鱼佬", "城市隐士", "躺平宗师"] }
+  slacker: { name: "躺平", stat: "spr", ranks: ["家里蹲", "街溜子", "资深钓鱼佬", "城市隐士", "躺平宗师"] },
+  cuisine: { name: "厨艺", stat: "str", ranks: ["炸锅学徒", "夜宵摊神", "私房主理人", "食神评委", "味觉造物主"] },
+  mystic: { name: "玄学", stat: "chr", ranks: ["天桥测字", "赛博神算", "工位风水师", "民间活神仙", "天机掌柜"] },
+  maker: { name: "手搓", stat: "int", ranks: ["拆家电学徒", "维修铺鬼才", "无用发明家", "民间机械师", "赛博鲁班"] }
 };
 var LINES = {
   xian: { name: "修仙", tag: "修仙者", ranks: ["炼气", "筑基", "金丹", "元婴", "化神"] },
@@ -8954,7 +10602,8 @@ var LINES = {
   magical: { name: "魔法少女", tag: "魔法少女", ranks: ["见习", "正式", "王牌", "传说"] },
   cthulhu: { name: "不可名状", tag: "被注视者", ranks: ["听见低语", "窥见真相", "理智崩坏", "旧日眷属"] },
   isekai: { name: "异世界", tag: "穿越者", ranks: ["转生者", "冒险者", "勇者", "救世主"] },
-  rebirth: { name: "重生", tag: "重生者", ranks: ["重生者"] }
+  rebirth: { name: "重生", tag: "重生者", ranks: ["重生者"] },
+  meta: { name: "模拟器觉醒", tag: "觉醒者", ranks: ["面板异常", "看见按钮", "卡出漏洞", "走出屏幕"] }
 };
 var ENDINGS = {
   natural: "寿终正寝",
@@ -8965,9 +10614,9 @@ var ENDINGS = {
   ascend: "飞升成仙",
   isekai: "异界传说",
   cthulhu: "不可名状",
-  system: "系统回收"
+  system: "系统回收",
+  meta: "破壁而出"
 };
-var LOVE = { single: "单身", dating: "恋爱中", married: "已婚", divorced: "离异", widowed: "丧偶" };
 var TIERS = [
   { name: "普通", points: 1 },
   { name: "稀有", points: 2 },
@@ -8976,7 +10625,7 @@ var TIERS = [
 ];
 var ACHIEVEMENTS = achievements;
 var STAT_KEYS = ["chr", "int", "str", "mny", "spr"];
-var SPECIAL_ENDINGS = /* @__PURE__ */ new Set(["ascend", "isekai", "cthulhu", "system"]);
+var SPECIAL_ENDINGS = /* @__PURE__ */ new Set(["ascend", "isekai", "cthulhu", "system", "meta"]);
 var MAX_AGE = 999;
 var EVENT_RATE = 0.84;
 var CHOICE_GAP = 8;
@@ -9061,6 +10710,7 @@ function named(text, name) {
   }
   return out;
 }
+var findEvent = (id) => eventById.get(id);
 function hash(text) {
   let value = 2166136261;
   for (let index = 0; index < text.length; index++) value = Math.imul(value ^ text.charCodeAt(index), 16777619);
@@ -9071,6 +10721,23 @@ function noise(seed, age, lane) {
   n = Math.imul(n ^ n >>> 16, 569420461);
   n = Math.imul(n ^ n >>> 15, 1935289751);
   return ((n ^ n >>> 15) >>> 0) / 4294967296;
+}
+function drawTalents(sessionId, legendaryBoost, kept = []) {
+  const seed = hash(sessionId);
+  let rollIndex = 0;
+  const randomBelow = (limit) => Math.floor(noise(seed, 0, rollIndex++) * limit);
+  const weights = { common: 50, rare: 40, epic: 20, legendary: 10 + Math.round(legendaryBoost * 10) };
+  const hand = [...kept];
+  while (hand.length < TALENT_DRAW_SIZE) {
+    const pool2 = standardTalents.filter((t) => !hand.some((other) => other.id === t.id || other.name === t.name));
+    let pick2 = randomBelow(pool2.reduce((sum, t) => sum + weights[t.rarity], 0));
+    hand.push(pool2.find((t) => (pick2 -= weights[t.rarity]) < 0));
+  }
+  for (let i = hand.length - 1; i > 0; i--) {
+    const j = randomBelow(i + 1);
+    [hand[i], hand[j]] = [hand[j], hand[i]];
+  }
+  return hand;
 }
 var roll = (life, lane) => noise(life.seed + Math.imul(life.loop, 1663821227) >>> 0, life.age, lane);
 var fate = (life, lane) => noise(life.seed + Math.imul(life.loop, 1663821227) >>> 0, 24301, lane);
@@ -9094,7 +10761,7 @@ function baseLifespan(stats) {
 function validAllocation(allocation, bonus = 0) {
   if (!allocation || typeof allocation !== "object") return false;
   const values = Object.keys(STATS).map((key) => allocation[key]);
-  return values.every((value) => Number.isInteger(value) && value >= 0 && value <= OPENING_MAX) && values.reduce((sum, value) => sum + value, 0) === OPENING_POINTS + bonus;
+  return values.every((value) => Number.isInteger(value) && value >= 0) && values.reduce((sum, value) => sum + value, 0) === OPENING_POINTS + bonus;
 }
 function startLife(seed, talents, allocation, options = {}) {
   const stats = { ...Object.fromEntries(Object.keys(STATS).map((key) => [key, allocation[key]])), spr: BASE_SPR };
@@ -9111,6 +10778,8 @@ function startLife(seed, talents, allocation, options = {}) {
     seed: seed >>> 0,
     name: String(options.name || "你"),
     prev: options.prev || null,
+    peer: options.peer || null,
+    selfPrev: options.selfPrev || null,
     lifeNo: Number(options.lives) || 1,
     unlocked: [],
     age: -1,
@@ -9149,7 +10818,7 @@ function startLife(seed, talents, allocation, options = {}) {
   };
 }
 function render(life, text, partner = life.partner) {
-  return named(String(text || "").replaceAll("{me}", life.name).replaceAll("{partner}", partner || "TA").replaceAll("{child}", life.kids.at(-1) || "孩子").replaceAll("{prev}", life.prev?.name || "另一个你").replaceAll("{prevAge}", String(life.prev?.age ?? "?")).replaceAll("{prevEnd}", life.prev?.ending || "不知所终"), life.name);
+  return named(String(text || "").replaceAll("{me}", life.name).replaceAll("{partner}", partner || "TA").replaceAll("{child}", life.kids.at(-1) || "孩子").replaceAll("{prev}", life.prev?.name || "另一个你").replaceAll("{prevAge}", String(life.prev?.age ?? "?")).replaceAll("{prevEnd}", life.prev?.ending || "不知所终").replaceAll("{peer}", life.peer?.name || "隔壁那位").replaceAll("{peerAge}", String(life.peer?.age ?? "?")).replaceAll("{peerTitle}", life.peer?.title || "平行路人").replaceAll("{peerEnd}", life.peer?.ending || "不知所终").replaceAll("{selfPrev}", life.selfPrev?.title || "另一个自己").replaceAll("{selfPrevAge}", String(life.selfPrev?.age ?? "?")).replaceAll("{selfPrevEnd}", life.selfPrev?.ending || "不知所终"), life.name);
 }
 var lineActive = (life, id) => Boolean(life.lines[id]) && (!LINES[id] || life.tags.includes(LINES[id].tag));
 function within(value, range) {
@@ -9177,6 +10846,8 @@ function matches(life, when = {}, talentIds = life.talentIds) {
   if (when.love && !when.love.includes(life.love)) return false;
   if (when.kids && !within(life.kids.length, when.kids)) return false;
   if (when.prev !== void 0 && Boolean(life.prev) !== when.prev) return false;
+  if (when.peer !== void 0 && Boolean(life.peer) !== when.peer) return false;
+  if (when.selfPrev !== void 0 && Boolean(life.selfPrev) !== when.selfPrev) return false;
   if (when.reborn !== void 0 && life.reborn !== when.reborn) return false;
   return true;
 }
@@ -9303,7 +10974,7 @@ function weightOf(life, ctx, event) {
   const track = event.when?.track;
   if (typeof track === "string" && TRACKS[track] && life.track === track) weight *= ctx.tracks.has(track) ? 4 : 3;
   if (event.when?.line) weight *= 3;
-  if (event.when?.prev) weight *= 2;
+  if (event.when?.prev || event.when?.peer || event.when?.selfPrev || event.when?.talents) weight *= 2;
   if (event.when?.love) weight *= 1.5;
   if (ctx.perks.has("luck") && (event.mood === "lucky" || event.mood === "legend")) weight *= 2;
   return weight;
@@ -9430,7 +11101,8 @@ function stepYear(life, talents) {
 function birth(life, talents) {
   const entry = newEntry(life, "talent", { mood: "lucky", birth: true });
   const names = talents.map((talent) => `「${talent.name}」`).join("");
-  entry.text = render(life, names ? `你出生了，手里攥着${names}三张签。` : "你出生了。");
+  const slips = talents.length === 1 ? `一张写着${names}的签` : `${names}三张签`;
+  entry.text = render(life, names ? `你出生了，手里攥着${slips}。` : "你出生了。");
   for (const talent of talents) {
     for (const [key, delta] of Object.entries(talent.statDelta || {})) if (delta && limits[key]) entry.deltas[key] = (entry.deltas[key] || 0) + delta;
     if (talent.rule?.lif) entry.deltas.lif = (entry.deltas.lif || 0) + talent.rule.lif;
@@ -9600,7 +11272,7 @@ function score(life, ending) {
   const trackPart = (ranks.length ? Math.max(...ranks) * 4.5 : 0) + ranks.filter((rank) => rank >= 3).length * 1.5;
   const linePart = Object.values(life.lines).reduce((sum, rank) => sum + rank, 0) * 2.5;
   const familyPart = (life.love === "married" ? 3 : 0) + Math.min(3, life.kids.length) + Math.min(2, life.partners * 0.5);
-  const bonus = { ascend: 14, isekai: 10, system: 6, cthulhu: 6, century: 5 }[ending] || 0;
+  const bonus = { ascend: 14, isekai: 10, system: 6, cthulhu: 6, meta: 12, century: 5 }[ending] || 0;
   return Math.round(statPart + agePart + trackPart + linePart + familyPart + Math.min(10, life.highlights * 0.4) + bonus);
 }
 function outcome(life, ending) {
@@ -9616,9 +11288,6 @@ function title(life, ending) {
   if (best) return TRACKS[best[0]].ranks[best[1] - 1];
   return life.age >= 99 ? "百岁闲人" : "自由人";
 }
-var trackLabel = (life) => life.track ? `${TRACKS[life.track].name}·${TRACKS[life.track].ranks[life.rank - 1]}` : life.age < 7 ? "幼崽" : life.age < 18 ? "学生" : life.age >= 60 ? "退休老人" : "无业游民";
-var lineLabels = (life) => Object.entries(life.lines).map(([id, rank]) => `${LINES[id].name}·${LINES[id].ranks[rank - 1]}`);
-var loveLabel = (life) => life.partner ? `${LOVE[life.love]}·${life.partner}` : LOVE[life.love];
 var asList = (value) => Array.isArray(value) ? value : [value];
 function satisfied(cond, life, talents, lives) {
   const rarities = talents.map((talent) => talent.rarity);
@@ -9686,7 +11355,9 @@ function achievementPoints(ids = []) {
   return achievements.reduce((sum, item) => sum + (unlocked.has(item.id) ? TIERS[item.tier]?.points || 0 : 0), 0);
 }
 function metaBonus(ids = []) {
-  const points = achievementPoints(ids);
+  return bonusesForPoints(achievementPoints(ids));
+}
+function bonusesForPoints(points) {
   return { points, opening: Math.min(4, Math.floor(points / 15)), legendary: Math.min(1, points / 80) };
 }
 var seenEventIds = (life) => [...new Set(life.logs.map((entry) => entry.id).filter(Boolean))];
@@ -9694,36 +11365,34 @@ var seenEventIds = (life) => [...new Set(life.logs.map((entry) => entry.id).filt
 // film.js
 var FILMS = { youth: "青春定格", prime: "巅峰大劫", final: "终局底片" };
 var FILM_LIMIT = 6;
-function sceneTrack(life, picked) {
-  const [, family, name] = picked.eventId.match(/^([thv])_([a-z]+)/) || [];
+var FILM_RETRIES = 3;
+var eventFilmKey = (index) => "event-" + index;
+var filmRules = [
+  `你是《${game_default.name}》的剧照摄影师。根据已经发生的事件或抉择结果，设计一张横向剧情剧照。`,
+  "选一个已发生且能体现当时经历的可见瞬间。用动作、表情、构图、环境、道具和光线呈现这一刻。保留剧情事实，取景线索可以按世界观调整。",
+  "让主角成为画面的视觉中心。保留角色可识别的脸部、发型、瞳色等特征和适用的生效着装，体态与年龄匹配。只有事件需要时才让旁人入镜。",
+  "把世界设定转成可见的建筑、服饰、器物或自然环境，服饰和道具符合当时语境。画面采用自然抓拍感和模拟胶片质感，不加入字幕、水印或画框。",
+  "按全年龄剧照取景。服装与动作适合角色当时的年龄，涉及私密情节时选取同一事件中适合公开展映的瞬间。这项剧照要求优先于通用生图规范中的情境示例。",
+  "只输出一段自然英文生图提示词，尽量控制在 1200 字符内，保留必要的画面细节。使用连贯的画面描述，不使用标题、标签列表、代码围栏或解释。"
+].join("\n");
+function sceneTrack(life, eventId) {
+  const [, family, name] = eventId.match(/^([thv])_([a-z]+)/) || [];
   if (family === "v") return "love";
   return family ? name : life.track || "";
 }
 function choiceFrame(state, key) {
   const { life, profile } = state;
   const picked = life.choices[key];
-  const age = picked.age;
-  const years = age < 13 ? "child" : age < 18 ? "teenager" : age < 30 ? "young adult" : age < 55 ? "mature adult" : age < 65 ? "middle aged" : "elderly adult";
-  const reaction = state.reactions[key];
-  const fantasy = life.world === "isekai" ? "fantasy world" : "";
-  const prompt = [
-    "solo",
-    years,
-    age + " years old",
-    fantasy,
-    picked.scene,
-    "candid cinematic still, analog film",
-    "人物：" + state.characterName,
-    profile.appearance?.slice(0, 2400),
-    "入镜行动：" + picked.label
-  ].filter(Boolean).join(", ");
+  const emotion = picked.risky && !picked.success ? "担心" : "惊讶";
+  const portrait = profile.expressions.find((e) => e.key === emotion) || profile.expressions[0];
   return {
     stage: key,
     choiceId: picked.id,
     choiceLabel: picked.label,
     scene: picked.scene,
-    age,
-    track: sceneTrack(life, picked),
+    age: picked.age,
+    track: sceneTrack(life, picked.eventId),
+    isekai: life.world === "isekai",
     situation: picked.situation,
     text: picked.text,
     success: picked.success,
@@ -9731,215 +11400,88 @@ function choiceFrame(state, key) {
     deltas: { ...picked.deltas },
     tags: [...picked.gained],
     caption: picked.label,
-    portrait: profile.expressions.find((e) => e.key === reaction?.emotion)?.url || profile.portrait,
-    prompt,
+    portrait: portrait?.url || profile.portrait,
     status: "pending",
     url: ""
   };
 }
-
-// story.js
-var forgeExample = {
-  exclusiveTalents: [
-    {
-      id: "custom_1",
-      name: "夜班点心师",
-      rarity: "epic",
-      description: "别人半夜找灵感，你在锅里捞出了会哼歌的小汤圆。",
-      statDelta: { chr: 1, int: 1, str: 0, mny: 0 },
-      triggerAge: 19,
-      triggerEventText: "末班车司机尝了你捏的点心，请你把小摊开到终点站。候车亭头一次有人愿意多等一班车。",
-      branchHint: "夜班点心铺"
-    },
-    {
-      id: "custom_2",
-      name: "别针收藏家",
-      rarity: "epic",
-      description: "别人捡到零用钱，你每次弯腰都能捡起一颗星星。",
-      statDelta: { chr: 0, int: 2, str: 0, mny: 1 },
-      triggerAge: 26,
-      triggerEventText: "一枚旧别针替你修好了首映礼的银幕，散场时放映员送来一张永远有效的电影票。",
-      branchHint: "银幕修补匠"
-    },
-    {
-      id: "custom_3",
-      name: "茶烟掌灯人",
-      rarity: "legendary",
-      description: "你泡的晚茶一冒热气，整条巷子的灯就次第亮了。",
-      statDelta: { chr: 2, int: 1, str: 1, mny: 0 },
-      triggerAge: 35,
-      triggerEventText: "全镇停电的黄昏，你端着一杯茶走过老街，屋檐下的纸灯笼一盏一盏照亮回家的路。",
-      branchHint: "老街掌灯人"
-    }
-  ]
-};
-var watchExample = {
-  watchPartyReaction: "我就借了一把旧吉他，怎么连安可都排上了？快看看台下，那位修音箱的师傅还举着我的欠条呢。",
-  emotion: "惊讶",
-  milestoneCaption: "旧吉他响起来的时候"
-};
-var forgeRules = "你是《平行人生重开录》的专属命运签铸造师。依据角色完整人格、口癖和近期生活，写三件熟人一看就能认出来的反差小事。只返回一个合法的顶层 JSON 对象，严格使用示例的全部字段与结构，禁止代码围栏、解释及额外字段。exclusiveTalents 必须正好三项，按顺序两紫一金。id 依次为 custom_1、custom_2、custom_3。name 是不重复的4至8字签名，description 是15至30字幽默签语。rarity 前两项 epic，第三项 legendary。statDelta 的 chr、int、str、mny 全为非负整数，紫签总和2至3，金签3至5。triggerAge 为1至85的整数。triggerEventText 为30至50字、在该年龄发生的具体事件。branchHint 为2至12字的发展方向。每个字段均必填。完整示例如下。\n" + JSON.stringify(forgeExample, null, 2);
-var watchRules = "你是和玩家坐在放映台前的角色本体，正观看另一段人生。按自己的人格、口癖和眼前发生的事件说话。\n看见另一个自己，可以直接认同、觉得别扭、替当时的自己担心，也可以不以为然。按你的性格和眼前这件事反应。只说这时会对身旁玩家说出口的话，有时一句认同就够了，不用每次都吐槽、煽情或向玩家追问。\n只返回一个合法 JSON 对象，顶层用 {}，严格使用示例的三个字段，全部必填，禁止代码围栏、解释和额外字段。watchPartyReaction 是12至65字的简体中文现场台词，挑出本段一件具体的事，用人物自己的情绪回应。emotion 是可用表情名，没有匹配填正常。milestoneCaption 是4至20字的简体中文场景批注，不重复年龄。已经发生的行动、损益和结局必须保持准确，候选行动不得叙述为已发生。完整示例为：\n" + JSON.stringify(watchExample, null, 2);
-var sized = (v, min, max) => typeof v === "string" && [...v.trim()].length >= min && [...v.trim()].length <= max;
-function object(text) {
-  if (typeof text !== "string") return null;
-  const source = text.trim().replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "");
-  for (const candidate of [source, source.slice(source.indexOf("{"), source.lastIndexOf("}") + 1)]) {
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-    } catch {
-    }
-  }
-  return null;
+function currentFilmEvent(life, media) {
+  if (!life || life.pending || life.result) return -1;
+  const index = life.logs.length - 1;
+  const row = life.logs[index];
+  if (!row?.id || row.age !== life.age || !["event", "outcome"].includes(row.kind)) return -1;
+  if (row.kind === "outcome" && !row.auto && Object.hasOwn(media, "choice-" + Object.keys(life.choices).at(-1))) return -1;
+  return Object.hasOwn(media, eventFilmKey(index)) ? -1 : index;
 }
-function statText(values) {
-  return Object.entries(LIFE_STATS).filter(([k]) => Number.isFinite(values[k])).map(([k, v]) => v + " " + values[k]).join(" · ");
-}
-function exclusive(t, index) {
-  const rarity = index === 2 ? "legendary" : "epic";
-  if (t?.rarity !== rarity || t.id !== "custom_" + (index + 1) || !sized(t.name, 4, 8) || !sized(t.description, 15, 30) || !sized(t.triggerEventText, 30, 50) || !sized(t.branchHint, 2, 12) || !Number.isInteger(t.triggerAge) || t.triggerAge < 1 || t.triggerAge > 85 || !t.statDelta || !Object.keys(STATS).every(
-    (k) => Number.isInteger(t.statDelta[k]) && t.statDelta[k] >= 0 && t.statDelta[k] <= 5
-  ))
-    return null;
-  const delta = Object.fromEntries(Object.keys(STATS).map((k) => [k, t.statDelta[k]]));
-  const total = Object.values(delta).reduce((a, b) => a + b, 0);
-  if (total < (index === 2 ? 3 : 2) || total > (index === 2 ? 5 : 3)) return null;
+function eventFrame(life, index, profile) {
+  const row = life.logs[index];
+  const lead = life.logs[index - 1];
+  const situation = row.kind === "outcome" && lead?.id === row.id && lead.age === row.age ? lead.text : "";
   return {
-    id: t.id,
-    name: t.name.trim(),
-    description: t.description.trim(),
-    rarity,
-    exclusive: true,
-    statDelta: delta,
-    effect: Object.entries(delta).filter(([, n]) => n).map(([k, n]) => STATS[k] + " +" + n).join("，") + " · " + t.triggerAge + "岁触发「" + t.branchHint + "」",
-    rule: { age: t.triggerAge, event: t.triggerEventText.trim(), branchHint: t.branchHint.trim() }
+    stage: eventFilmKey(index),
+    logIndex: index,
+    age: row.age,
+    track: sceneTrack(life, row.id),
+    choiceLabel: row.label,
+    scene: findEvent(row.id)?.scene,
+    isekai: life.world === "isekai",
+    auto: row.auto,
+    situation,
+    text: row.text,
+    risky: row.risky,
+    success: row.success,
+    deltas: row.deltas,
+    tags: row.gained,
+    lost: row.lost,
+    notes: row.notes,
+    achievements: row.achievements,
+    caption: row.label || row.text.split(/[，。！？；]/)[0].slice(0, 18) || "人生片刻",
+    portrait: profile.portrait,
+    status: "pending",
+    url: ""
   };
 }
-function fallbackTalents(name) {
-  return forgeExample.exclusiveTalents.map((t, i) => {
-    const nickname = [...name].slice(0, 2).join("");
-    return { ...exclusive(t, i), name: nickname + ["的夜宵摊", "的放映室", "的掌灯夜"][i] };
-  });
-}
-async function forge(ctx, name, profile, signal) {
-  const raw = await ctx.llm.complete(
-    {
-      rules: forgeRules,
-      personas: [profile.persona],
-      characterName: name,
-      scope: "forge",
-      data: profile.recent,
-      task: "为「" + name + "」铸造两枚紫签和一枚金签。把人物特点与近期真实小事写进签语和触发事件，返回约定的 JSON 对象。"
-    },
-    { signal, responseFormat: "json" }
-  );
-  const rows = object(raw)?.exclusiveTalents;
-  const ts = Array.isArray(rows) && rows.length === 3 ? rows.map(exclusive) : [];
-  if (ts.length !== 3 || ts.some((t) => !t) || new Set(ts.map((t) => t.name)).size !== 3)
-    throw new Error("专属签格式无效");
-  return ts;
-}
-function deltaText(values = {}) {
-  return Object.entries(values).filter(([k, n]) => LIFE_STATS[k] && n).map(([k, n]) => LIFE_STATS[k] + (n > 0 ? "+" : "") + n).join("、");
-}
-function momentLabel(state, key) {
-  if (key === "opening") return "定签开演";
-  if (key === "final") return "终局画卷";
-  const picked = state.life?.choices?.[key];
-  return picked ? picked.age + "岁 · " + picked.label : "人生路口";
-}
-function localReaction(state, key) {
-  const { life, profile, characterName } = state;
-  const final = key === "final";
-  const picked = life.choices?.[key];
-  const majors = Object.values(life.choices || {}).filter((choice) => choice.major);
-  let line = "我看见这段了。这一回，换我也得想半天。";
-  if (key === "opening") line = "让我看看，「" + state.talents.map((t) => t.name).join("」「") + "」？好，这一局我陪你看。";
-  else if (final) line = "灯亮了。" + (majors.length ? "我还记得那次「" + majors.at(-1).label + "」。" : "开头那一幕我还记得。") + "这一辈子，值回票价。";
-  else if (picked?.risky) line = picked.success ? "「" + picked.label + "」居然成了？换我自己都不一定敢这么赌。" : "「" + picked.label + "」……这一跤摔得我都替自己疼。";
-  else if (picked) line = "选了「" + picked.label + "」啊，确实像我会干的事。";
-  const emotion = final ? "比心" : key === "opening" ? "无语" : picked?.risky && !picked.success ? "担心" : "惊讶";
-  return {
-    watchPartyReaction: line,
-    emotion: profile.expressions.find((e) => e.key === emotion)?.key || profile.expressions[0]?.key || "正常",
-    milestoneCaption: final ? life.result.endingName : momentLabel(state, key).slice(0, 20),
-    finalVerdictTitle: final ? life.result.title : "",
-    finalChronicleSummary: final ? characterName + "陪着看完了这" + life.age + "年。" + (majors.length ? "那年「" + majors.at(-1).label + "」的岔路，如今也成了旧镜头。" : "") + "放映机停在「" + life.result.endingName + "」。" : ""
-  };
-}
-function stageCue(s, key) {
-  const { life } = s;
-  const chunk = life.logs.filter((log) => log.age >= (s.lastAge ?? 0) && log.kind !== "quiet");
-  const lines = [...chunk.filter((log) => log.mood === "legend" || log.major).slice(-3), ...chunk.slice(-5)];
-  const picked = life.choices?.[key];
-  return [
-    "此刻是「" + momentLabel(s, key) + "」，" + Math.max(0, life.age) + "岁。职业：" + trackLabel(life) + "。感情：" + loveLabel(life) + "。" + (lineLabels(life).length ? "隐藏身份：" + lineLabels(life).join("、") + "。" : ""),
-    ...[...new Set(lines)].sort((a, b) => a.age - b.age).map((log) => log.age + "岁，" + log.text + (deltaText(log.deltas) ? " 变化：" + deltaText(log.deltas) + "。" : "")),
-    picked && "刚才的处境：" + picked.situation + "\n玩家替这一生选了「" + picked.label + "」" + (picked.risky ? "（成功率" + Math.round(picked.probability * 100) + "%，结果" + (picked.success ? "成功" : "失败") + "）" : "") + "：" + picked.text,
-    "此刻的属性：" + statText(life.stats) + "。标签：" + (life.tags.slice(-8).join("、") || "无") + "。",
-    life.result && "这一生的终局是「" + life.result.endingName + "」，享年" + life.age + "岁，称号「" + life.result.title + "」，得分" + life.result.score + "，评级" + life.result.rank + "。"
+async function polishFilmPrompt(ctx, state, frame, signal) {
+  const { characterName, profile } = state;
+  const turnData = [
+    `这张剧照的主角是${characterName}，当时${frame.age}岁。`,
+    (frame.isekai || frame.track === "isekai") && "这段经历发生在异世界。",
+    frame.scene && `可参考的取景线索是 ${frame.scene}。`,
+    frame.situation && `抉择前的处境是：${frame.situation}`,
+    frame.choiceLabel && `${frame.auto ? "主角自行决定" : "玩家选定"}的行动是「${frame.choiceLabel}」。`,
+    frame.risky && `这次行动的检定结果为${frame.success ? "成功" : "失败"}。`,
+    frame.text && `已经发生的结果是：${frame.text}`
   ].filter(Boolean).join("\n");
-}
-async function react(ctx, s, key, cue, signal) {
-  const { profile } = s;
-  const background = [
-    profile.appearance && "本局外观参考：" + profile.appearance,
-    "可用表情：" + profile.expressions.map((e) => e.key).join("、"),
-    profile.recent && "近况：\n" + profile.recent,
-    "开局天赋：" + s.talents.map((t) => t.name + "（" + RARITIES[t.rarity] + "，" + t.effect + "）").join("；") + "。初始属性：" + statText(s.allocation) + "。"
-  ].filter(Boolean).join("\n\n");
   const raw = await ctx.llm.complete({
-    rules: watchRules,
+    rules: filmRules,
     personas: [profile.persona],
-    data: background,
-    turnData: cue,
-    scope: "watch",
-    characterName: s.characterName,
+    data: profile.appearance ? "本局生效的角色外观和着装资料：\n" + profile.appearance : "",
+    turnData,
+    scope: "choice-film",
+    worldScope: "photo",
+    characterName,
     worldSnapshot: profile.world,
-    task: "根据「" + momentLabel(s, key) + "」这一刻的真实经历，以本体口吻写下旁白、表情和镜头批注。只返回约定的 JSON 对象。"
-  }, { signal, responseFormat: "json" });
-  const row = object(raw);
-  if (!sized(row?.watchPartyReaction, 12, 65) || !sized(row?.milestoneCaption, 4, 20)) return null;
-  return {
-    watchPartyReaction: row.watchPartyReaction.trim(),
-    milestoneCaption: row.milestoneCaption.trim(),
-    ...profile.expressions.some((e) => e.key === row.emotion) && { emotion: row.emotion }
-  };
+    task: "把上面已经发生的一幕定格成一张剧照。只返回可直接用于生图的单段英文提示词。"
+  }, { signal });
+  const prompt = (typeof raw === "string" ? raw.trim() : "").replace(/^```(?:text|plaintext)?\s*([\s\S]+?)\s*```$/i, "$1").replace(/^(?:image\s+)?prompt:\s*/i, "").replace(/\s*\r?\n\s*/g, " ").trim();
+  if (!/[a-z]/i.test(prompt) || prompt.includes("```")) throw new Error("剧照提示词格式不符");
+  return prompt;
 }
 
 // plugin.js
 var META_ID = "parallel-life-meta";
 var fail = (message, status = 400) => Object.assign(new Error(message), { status });
-var standardById = new Map(standardTalents.map((talent) => [talent.id, talent]));
-function deal(custom, kept = [], legendaryBoost = 0) {
-  const pool2 = standardTalents.concat(custom);
-  const hand = [...kept];
-  if (custom.length && !hand.some((t) => t.exclusive)) hand.push(custom[randomInt(custom.length)]);
-  const weights = { common: 50, rare: 40, epic: 20, legendary: 10 + Math.round(legendaryBoost * 10) };
-  while (hand.length < TALENT_DRAW_SIZE) {
-    const remaining = pool2.filter((t) => !hand.some((other) => other.id === t.id || other.name === t.name));
-    let draw = randomInt(remaining.reduce((s, t) => s + weights[t.rarity], 0));
-    hand.push(remaining.find((t) => (draw -= weights[t.rarity]) < 0));
-  }
-  for (let i = hand.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [hand[i], hand[j]] = [hand[j], hand[i]];
-  }
-  return hand;
+var presetIds = new Set(standardTalents.map((talent) => talent.id));
+function filmFailure(error, step) {
+  if (step === "提示词润色") return error?.name === "TimeoutError" ? "润色超时" : "润色失败";
+  if (error?.code === "image_service_unavailable") return "生图服务未连接";
+  if (error?.message?.startsWith("ComfyUI 工作流验证失败:")) return "工作流校验失败";
+  return "生图失败";
 }
-function present(saved) {
-  const { profile, media, reactions, coins, remembered, ...state } = saved.state;
-  return {
-    ...state,
-    sessionId: saved.sessionId,
-    portrait: profile.portrait,
-    expressions: profile.expressions,
-    media: Object.fromEntries(Object.entries(media).map(([key, { prompt, ...frame }]) => [key, frame])),
-    reactions: Object.fromEntries(
-      Object.entries(reactions).map(([key, { imagePromptTags, cue, ...reaction }]) => [key, reaction])
-    )
-  };
+function cancelUnfinishedFilms(state) {
+  const pending = Object.values(state.media).filter((frame) => frame.status === "pending");
+  for (const frame of pending) frame.status = "cancelled";
+  return pending.length > 0;
 }
 function blankMeta() {
   return {
@@ -9951,14 +11493,46 @@ function blankMeta() {
     endings: {},
     tracks: {},
     lines: {},
-    inherit: null,
     last: null,
     history: []
   };
 }
+function parallelVisitors(history = [], characterName, seed) {
+  const compact = (item) => item ? {
+    name: item.name,
+    age: item.age,
+    ending: item.ending,
+    title: item.title || item.ending,
+    rank: item.rank || "R"
+  } : null;
+  const others = [];
+  const seenNames = /* @__PURE__ */ new Set();
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i];
+    if (!item?.name || item.name === characterName || seenNames.has(item.name)) continue;
+    seenNames.add(item.name);
+    others.push(item);
+  }
+  const peer = others.length ? compact(others[(seed >>> 0) % others.length]) : null;
+  const selfPrev = compact(history.findLast((item) => item?.name === characterName));
+  return { peer, selfPrev };
+}
 function register(ctx) {
   const host = ctx.parallelLife;
+  const imageServiceAvailable = () => ctx.imageService.parallelLifeAvailable();
   const locks = /* @__PURE__ */ new Map(), jobs = /* @__PURE__ */ new Map(), lifetime = new AbortController();
+  function present(saved) {
+    const { profile, media, coins, remembered, ...state } = saved.state;
+    return { ...state, portrait: profile.portrait, ...presentFilms(saved) };
+  }
+  function presentFilms(saved) {
+    return {
+      sessionId: saved.sessionId,
+      revision: saved.revision,
+      imageServiceAvailable: imageServiceAvailable(),
+      media: Object.fromEntries(Object.entries(saved.state.media).map(([key, { prompt, promptPolished, isekai, ...frame }]) => [key, frame]))
+    };
+  }
   function serial(key, fn) {
     const next = (locks.get(key) || Promise.resolve()).catch(() => {
     }).then(() => {
@@ -9975,7 +11549,8 @@ function register(ctx) {
     if (!save || id === META_ID) throw fail("这局人生已被删除", 404);
     if (save.state.version !== 4) throw fail("这是旧版规则下的人生，已封存在终局图鉴里。请开始新的一局。", 410);
     save.state.media ||= {};
-    save.state.reactions ||= {};
+    delete save.state.reactions;
+    delete save.state.lastAge;
     return save;
   }
   function write(id, state) {
@@ -9985,15 +11560,16 @@ function register(ctx) {
   }
   function loadMeta() {
     const saved = ctx.db.load(META_ID);
-    return { meta: { ...blankMeta(), ...saved?.state }, revision: saved ? saved.revision : 0 };
+    const meta = { ...blankMeta(), ...saved?.state };
+    delete meta.inherit;
+    return { meta, revision: saved ? saved.revision : 0 };
   }
   function writeMeta({ meta, revision }) {
-    ctx.db.write(META_ID, "平行人生 · 命运图鉴", meta, revision);
+    ctx.db.write(META_ID, game_default.name + " · 命运图鉴", meta, revision);
   }
   const unlockedIds = (meta) => Object.keys(meta.achievements);
   function metaBrief(meta) {
     const bonus = metaBonus(unlockedIds(meta));
-    const inherit = meta.inherit && standardById.get(meta.inherit);
     return {
       lives: meta.lives,
       points: bonus.points,
@@ -10001,8 +11577,7 @@ function register(ctx) {
       achievements: unlockedIds(meta).length,
       achievementTotal: ACHIEVEMENTS.length,
       seen: meta.seen.length,
-      eventTotal: EVENT_TOTAL,
-      inherit: inherit ? { id: inherit.id, name: inherit.name, rarity: inherit.rarity } : null
+      eventTotal: EVENT_TOTAL
     };
   }
   function codex(meta) {
@@ -10018,72 +11593,83 @@ function register(ctx) {
     };
   }
   function runFilm(id, stage) {
-    const key = id + "|film|" + stage;
-    if (jobs.has(key) || lifetime.signal.aborted) return;
+    if (jobs.has(id) || lifetime.signal.aborted) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([lifetime.signal, controller.signal]);
     const job = (async () => {
+      const snapshot = load(id).state;
+      const frame = snapshot.media[stage];
+      if (snapshot.ended || frame?.status !== "pending") return;
       let update;
+      let step = "提示词润色";
       try {
-        const result = await ctx.imageService.generateParallelLife({ sessionId: id, stage });
-        update = { status: "ready", url: result.url };
-      } catch {
-        update = { status: "fallback", url: "" };
+        if ((stage.startsWith("choice-") || Number.isSafeInteger(frame.logIndex)) && !frame.promptPolished) {
+          const prompt = await polishFilmPrompt(ctx, snapshot, frame, AbortSignal.any([signal, AbortSignal.timeout(3e4)]));
+          const saved2 = await serial(id, () => {
+            const { state } = load(id);
+            if (signal.aborted || state.ended || state.media[stage]?.status !== "pending") return false;
+            Object.assign(state.media[stage], { prompt, promptPolished: true });
+            write(id, state);
+            return true;
+          });
+          if (!saved2) return;
+        }
+        step = "胶片生图";
+        const result = await ctx.imageService.generateParallelLife({ sessionId: id, stage }, { signal });
+        update = { status: "ready", url: result.url, failure: "" };
+      } catch (error) {
+        if (signal.aborted || error?.code === "image_service_unavailable" && !imageServiceAvailable()) return;
+        const failure = filmFailure(error, step);
+        const failedAttempts = (frame.failedAttempts || 0) + 1;
+        const status = failedAttempts <= FILM_RETRIES ? "pending" : "fallback";
+        console.warn(`[parallel-life] ${stage} ${failure} (${failedAttempts}/${FILM_RETRIES + 1})`, error?.status ?? error?.name ?? "");
+        update = { status, url: "", failure, failedAttempts };
       }
-      if (lifetime.signal.aborted) return;
-      await serial(id, () => {
+      if (signal.aborted) return;
+      const saved = await serial(id, () => {
         const { state } = load(id);
-        if (state.media[stage]?.status !== "pending") return;
+        if (signal.aborted || state.ended || state.media[stage]?.status !== "pending") return false;
         Object.assign(state.media[stage], update);
         write(id, state);
         ctx.events.emit("parallel-life-film", { sessionId: id, stage, frameKey: stage });
+        return true;
       });
-    })().catch(() => {
-    }).finally(() => jobs.delete(key));
-    jobs.set(key, job);
-  }
-  function runReactions(id) {
-    const key = id + "|voice";
-    if (jobs.has(key) || lifetime.signal.aborted) return;
-    const job = (async () => {
-      while (!lifetime.signal.aborted) {
-        const snapshot = load(id).state;
-        const pending = Object.entries(snapshot.reactions).findLast(([, r]) => r.cue);
-        if (!pending) return;
-        const [stage, { cue }] = pending;
-        const result = await react(ctx, snapshot, stage, cue, timeout()).catch(() => null);
-        await serial(id, () => {
-          const { state } = load(id);
-          const reaction = state.reactions[stage];
-          if (reaction?.cue !== cue) return;
-          delete reaction.cue;
-          reaction.voiceStatus = result ? "ready" : "local";
-          if (result) Object.assign(reaction, result);
-          write(id, state);
-          ctx.events.emit("parallel-life-reaction", { sessionId: id, stage });
-        });
+      if (saved && update.status === "pending") await delay(1e3 * update.failedAttempts, void 0, { signal });
+    })();
+    jobs.set(id, controller);
+    void job.then(() => {
+      jobs.delete(id);
+      if (!lifetime.signal.aborted) {
+        const state = ctx.db.load(id)?.state;
+        if (state) resumeFilms(id, state);
       }
-    })().catch(() => {
-    }).finally(() => jobs.delete(key));
-    jobs.set(key, job);
+    }).catch(() => jobs.delete(id));
   }
-  function resumeJobs(id, state) {
-    for (const [key, frame] of Object.entries(state.media)) if (frame.status === "pending") runFilm(id, key);
-    if (Object.values(state.reactions).some((r) => r.cue)) runReactions(id);
+  function resumeFilms(id, state) {
+    if (state.ended || !imageServiceAvailable()) return;
+    const pending = Object.entries(state.media).filter(([, frame]) => frame.status === "pending");
+    const next = pending.find(([key]) => key.startsWith("choice-")) || pending[0];
+    if (next) runFilm(id, next[0]);
+  }
+  function loadOpening(id) {
+    const save = load(id);
+    if (save.state.stage !== "draw") return save;
+    const kept = save.state.offered.filter((t) => presetIds.has(t.id) && !t.inherited);
+    if (kept.length === TALENT_DRAW_SIZE) return save;
+    save.state.offered = drawTalents(id, metaBonus(unlockedIds(loadMeta().meta)).legendary, kept);
+    return write(id, save.state);
   }
   function restore(id) {
-    let s = load(id);
-    if (s.state.stage === "draw" && s.state.offered.length < TALENT_DRAW_SIZE) {
-      s.state.offered = deal([], s.state.offered);
-      s = write(id, s.state);
+    let s = loadOpening(id);
+    if (s.state.ended) {
+      if (cancelUnfinishedFilms(s.state)) s = write(id, s.state);
+    } else {
+      const failed = Object.values(s.state.media).filter((frame) => frame.status === "fallback" && frame.failedAttempts == null);
+      for (const frame of failed) Object.assign(frame, { status: "pending", failedAttempts: 1 });
+      if (failed.length) s = write(id, s.state);
     }
-    resumeJobs(id, s.state);
+    resumeFilms(id, s.state);
     return present(s);
-  }
-  function stageReaction(state, key) {
-    const reaction = localReaction(state, key);
-    state.reactions[key] = reaction;
-    reaction.cue = stageCue(state, key);
-    reaction.voiceStatus = "pending";
-    state.lastAge = state.life.age;
   }
   function recordLife(id, state) {
     const record = loadMeta();
@@ -10099,7 +11685,6 @@ function register(ctx) {
     for (const [id2, rank] of Object.entries(life.best)) meta.tracks[id2] = Math.max(meta.tracks[id2] || 0, rank);
     const newLines = Object.keys(life.lines).filter((id2) => !meta.lines[id2]);
     for (const [id2, rank] of Object.entries(life.lines)) meta.lines[id2] = Math.max(meta.lines[id2] || 0, rank);
-    if (meta.inherit && state.talents.some((t) => t.id === meta.inherit)) meta.inherit = null;
     meta.last = { name: state.characterName, age: life.age, ending: life.result.endingName };
     meta.history.push({
       sessionId: id,
@@ -10115,34 +11700,9 @@ function register(ctx) {
     writeMeta(record);
     return { achievements: earned, lines: newLines };
   }
-  const timeout = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(3e4)]);
-  async function forgedHand(name, profile, reforge = false) {
-    const characterId = profile.characterId ?? host.profile(name).characterId;
-    return serial("forge:" + characterId, async () => {
-      const old = host.talents(characterId);
-      if (old && !reforge) return old;
-      let talents;
-      try {
-        talents = await forge(ctx, name, profile, timeout());
-      } catch {
-        lifetime.signal.throwIfAborted();
-        if (old) return { ...old, reforgeFailed: true };
-        talents = fallbackTalents(name);
-        host.cacheTalents(characterId, talents, false);
-        return { talents, forged: false };
-      }
-      lifetime.signal.throwIfAborted();
-      host.cacheTalents(characterId, talents, true);
-      return { talents, forged: true };
-    });
-  }
-  function inherited(meta) {
-    const talent = meta.inherit && standardById.get(meta.inherit);
-    return talent ? [{ ...talent, inherited: true }] : [];
-  }
   ctx.router.get("/lobby", (_req, res) => {
     const { meta } = loadMeta();
-    const saves = ctx.db.list().filter((save) => save.sessionId !== META_ID && !save.ended && ctx.db.load(save.sessionId)?.state?.version === 4);
+    const saves = ctx.db.list().filter((save) => save.sessionId !== META_ID && !save.ended && ctx.db.load(save.sessionId)?.state?.version === 4).map((save) => ({ ...save, title: save.title.replace(/ · 平行人生$/, " · " + game_default.name) }));
     res.json({
       guests: host.roster(),
       saves,
@@ -10166,67 +11726,60 @@ function register(ctx) {
       res.json(await serial(id, () => fn(id, body)));
     });
   }
-  post("/draw", (id, { characterName }) => {
+  post("/draw", (id, { characterName, drawPoints }) => {
     if (typeof characterName !== "string" || !characterName.trim()) throw fail("请选择邻舍");
     const previous = ctx.db.load(id);
     if (previous) {
       if (previous.state.characterName !== characterName) throw fail("这一局已选定其他邻舍", 409);
       return restore(id);
     }
-    const profile = host.profile(characterName);
-    const custom = host.talents(profile.characterId);
+    const profile = host.profile(characterName, { drawOnly: true });
     const { meta } = loadMeta();
-    const bonus = metaBonus(unlockedIds(meta));
+    const earned = achievementPoints(unlockedIds(meta));
+    const points = drawPoints ?? earned;
+    if (!Number.isInteger(points) || points < 0 || points > earned) throw fail("成就记录已变化，请重新进入签室", 409);
+    const bonus = bonusesForPoints(points);
     const state = {
       version: 4,
       rulesVersion: RULES_VERSION,
       characterName,
       profile,
       stage: "draw",
-      offered: deal(custom?.talents || [], inherited(meta), bonus.legendary),
-      forged: !!custom?.forged,
+      offered: drawTalents(id, bonus.legendary),
       bonus: bonus.opening,
       seed: randomBytes(4).readUInt32LE(),
       talents: [],
       allocation: null,
       life: null,
-      reactions: {},
       media: {},
       ended: false
     };
-    return present(ctx.db.write(id, characterName + " · 平行人生", state, 0));
-  });
-  post("/reforge", async (id, { operationId }) => {
-    const { state } = load(id);
-    if (state.stage !== "draw") throw fail("定签后请在下一局重铸", 409);
-    if (typeof operationId !== "string" || !/^[a-z0-9_-]{8,80}$/i.test(operationId)) throw fail("无效的重铸编号");
-    if (state.lastReforge === operationId) return present(load(id));
-    const custom = await forgedHand(state.characterName, state.profile, true);
-    if (!custom.reforgeFailed) {
-      const { meta } = loadMeta();
-      state.offered = deal(custom.talents, inherited(meta), metaBonus(unlockedIds(meta)).legendary);
-      state.forged = custom.forged;
-    }
-    state.lastReforge = operationId;
-    state.reforgeFailed = !!custom.reforgeFailed;
-    return present(write(id, state));
+    return present(ctx.db.write(id, characterName + " · " + game_default.name, state, 0));
   });
   post("/start", (id, { talentIds, allocation }) => {
-    const { state } = load(id);
+    const { state } = loadOpening(id);
     if (state.stage !== "draw") return restore(id);
-    if (!Array.isArray(talentIds) || talentIds.length !== TALENT_PICK_COUNT || new Set(talentIds).size !== TALENT_PICK_COUNT) throw fail("请选择三项不同的天赋");
+    if (!Array.isArray(talentIds) || talentIds.length !== TALENT_PICK_COUNT) throw fail("请选择一项天赋");
     if (!validAllocation(allocation, state.bonus || 0)) throw fail("请分完 " + (OPENING_POINTS + (state.bonus || 0)) + " 点初始属性");
-    state.talents = talentIds.map((key) => state.offered.find((t) => t.id === key));
-    if (state.talents.some((t) => !t)) throw fail("只能选择本局摇出的签");
+    const talent = state.offered.find((t) => t.id === talentIds[0]);
+    if (!talent) throw fail("只能选择本局摇出的签");
+    state.talents = [talent];
     state.allocation = allocation;
+    if (!state.profile.persona) state.profile = host.profile(state.characterName, { characterId: state.profile.characterId });
     state.profile.world = host.captureWorld();
     const { meta } = loadMeta();
-    state.life = startLife(state.seed, state.talents, allocation, { name: state.characterName, prev: meta.last, lives: meta.lives + 1 });
+    const { peer, selfPrev } = parallelVisitors(meta.history, state.characterName, state.seed);
+    state.life = startLife(state.seed, state.talents, allocation, {
+      name: state.characterName,
+      prev: meta.last,
+      peer,
+      selfPrev,
+      lives: meta.lives + 1
+    });
     state.known = unlockedIds(meta);
     state.stage = "life";
-    stageReaction(state, "opening");
     write(id, state);
-    resumeJobs(id, state);
+    resumeFilms(id, state);
     return present(load(id));
   });
   post("/choose", (id, { key, choiceId }) => {
@@ -10245,48 +11798,52 @@ function register(ctx) {
       throw fail(error.message, 409);
     }
     if (state.life.choices[key].major) {
-      stageReaction(state, key);
       const films = Object.keys(state.media).filter((name) => name.startsWith("choice-")).length;
       if (films < FILM_LIMIT) state.media["choice-" + key] = choiceFrame(state, key);
     }
     write(id, state);
-    resumeJobs(id, state);
+    resumeFilms(id, state);
     return present(load(id));
+  });
+  post("/idle-film", (id, { logIndex }) => {
+    const saved = load(id);
+    const { state } = saved;
+    if (!Number.isSafeInteger(logIndex) || logIndex < 0) throw fail("无效的事件位置");
+    if (!state.life || state.ended || !imageServiceAvailable() || Object.values(state.media).some((frame) => frame.status === "pending")) return presentFilms(saved);
+    const replay = structuredClone(state.life);
+    let years = 0;
+    while (replay.logs.length <= logIndex && !replay.pending && !replay.result && years++ < 2200) stepYear(replay, state.talents);
+    if (currentFilmEvent(replay, state.media) !== logIndex) return presentFilms(saved);
+    state.media[eventFilmKey(logIndex)] = eventFrame(replay, logIndex, state.profile);
+    const updated = write(id, state);
+    resumeFilms(id, state);
+    return presentFilms(updated);
   });
   post("/finish", (id) => {
     const { state } = load(id);
     if (state.ended) return restore(id);
     if (!state.life || toCheckpoint(state.life, state.talents) !== "final") throw fail("这一生还没走完", 409);
     state.life.route = state.life.result.endingName;
-    stageReaction(state, "final");
     state.stage = "final";
     state.ended = true;
+    cancelUnfinishedFilms(state);
     state.earned = recordLife(id, state);
     host.settle(id, state, () => write(id, state));
-    resumeJobs(id, state);
+    jobs.get(id)?.abort();
     return present(load(id));
-  });
-  post("/inherit", (id, { talentId }) => {
-    const { state } = load(id);
-    if (!state.ended) throw fail("请先完成这一局", 409);
-    if (talentId !== null && !(state.talents.some((t) => t.id === talentId) && standardById.has(talentId))) {
-      throw fail("只能继承本局选中的通用天赋");
-    }
-    const record = loadMeta();
-    record.meta.inherit = talentId;
-    writeMeta(record);
-    state.inherited = talentId;
-    return present(write(id, state));
   });
   post("/retry-film", (id, { stage }) => {
     const { state } = load(id);
-    if (!Object.hasOwn(state.media, stage) || !(Object.hasOwn(FILMS, stage) || stage === "choice-" + state.media[stage].stage && state.life?.choices?.[state.media[stage].stage]))
+    if (state.ended) throw fail("本局已结束", 409);
+    const frame = state.media[stage];
+    if (!Object.hasOwn(state.media, stage) || !(Object.hasOwn(FILMS, stage) || stage === "choice-" + frame.stage && state.life?.choices?.[frame.stage] || Number.isSafeInteger(frame.logIndex) && stage === eventFilmKey(frame.logIndex)))
       throw fail("胶片未曝光", 409);
     if (state.media[stage].status === "fallback") {
-      state.media[stage].status = "pending";
+      if (!imageServiceAvailable()) throw fail("生图服务未连接，连接恢复后即可重洗", 409);
+      Object.assign(frame, { status: "pending", failedAttempts: 0, failure: "" });
       write(id, state);
     }
-    resumeJobs(id, state);
+    resumeFilms(id, state);
     return present(load(id));
   });
   post("/archive", async (id, { png }) => {

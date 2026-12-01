@@ -10,15 +10,15 @@
         :visible="pictureVisible"
         :imgs="picturePreview?.url"
         :show-delete="false"
-        :show-regenerate="isOfficialTrpg()"
-        :show-upscale="isOfficialTrpg()"
+        :show-regenerate="Boolean(picturePreview?.editable)"
+        :show-upscale="Boolean(picturePreview?.editable)"
         :scroll-disabled="false"
         @hide="closePicturePreview"
       />
     </div>
   </Teleport>
-  <ImageEditTaskFloater v-if="isOfficialTrpg()" game-id="trpg-simulator" />
-  <Toast v-if="isOfficialTrpg()" ref="toast" />
+  <ImageEditTaskFloater v-if="hasPictureEdits()" :game-id="game.id" />
+  <Toast v-if="hasPictureEdits()" ref="toast" />
 </template>
 <script setup>
 import { inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
@@ -53,11 +53,12 @@ const request = (path, options) => gameRequest(base + path, { signal: abort.sign
 const isOfficialTrpg = () => game.value?.id === 'trpg-simulator' && game.value.source === 'official'
 const isOfficialTavern = () => game.value?.id === 'midnight-tavern' && game.value.source === 'official'
 const isParallelLife = () => game.value?.id === 'parallel-life' && game.value.source === 'official'
+const hasPictureEdits = () => isOfficialTrpg() || isParallelLife()
 const trpgAudioKey = 'linshe.trpg.audio'
 const settings = useSettingsStore()
 const toast = ref(null)
 provide('toast', (...args) => toast.value?.show(...args))
-watch(isOfficialTrpg, active => {
+watch(hasPictureEdits, active => {
   if (active) {
     settings.loadComfyConfig()
     startUnifiedStream()
@@ -77,7 +78,7 @@ function resetPicturePreview() {
 }
 
 async function openPicturePreview(url) {
-  if ((!isOfficialTrpg() && !isParallelLife()) || typeof url !== 'string' || !url.startsWith('/')) {
+  if (!hasPictureEdits() || typeof url !== 'string' || !url.startsWith('/')) {
     throw new Error('图片预览不可用')
   }
   if (isOfficialTrpg() && !/^\/(?:images|game-media\/trpg-simulator)\/[\w./%?=& -]+$/.test(url)) {
@@ -87,7 +88,8 @@ async function openPicturePreview(url) {
   const allowed = isParallelLife() ? /^\/(?:images|avatars)\// : /^\/(?:images|game-media\/trpg-simulator)\//
   if (source.origin !== window.location.origin || !allowed.test(source.pathname)) throw new Error('图片预览不可用')
   if (picturePreview.value) throw new Error('正在预览图片')
-  picturePreview.value = { url: source.pathname + source.search, target: frame.value?.contentWindow, channel }
+  const editable = isOfficialTrpg() || /^\/images\/game\/[\w-]+\.(?:png|avif)$/.test(source.pathname)
+  picturePreview.value = { url: source.pathname + source.search, target: frame.value?.contentWindow, editable, channel }
   pictureVisible.value = true
   await nextTick()
   pictureOverlay.value?.focus({ preventScroll: true })
@@ -101,19 +103,26 @@ function closePicturePreview() {
   pictureCloseTimer = setTimeout(async () => {
     picturePreview.value = null
     await nextTick()
-    if (preview.target === frame.value?.contentWindow && preview.channel === channel) {
-      preview.target.postMessage({ type: isParallelLife() ? 'picture-closed' : 'trpg:picture-closed', channel, rpcType: 'event' }, '*')
+    const gameFrame = frame.value
+    if (gameFrame && preview.target === gameFrame.contentWindow && preview.channel === channel) {
+      const parallelLife = isParallelLife()
+      const active = document.activeElement
+      // The parent can return focus to the sandbox before the game restores its button.
+      if (parallelLife && document.hasFocus() && (active === document.body || pictureOverlay.value?.contains(active))) {
+        gameFrame.focus({ preventScroll: true })
+      }
+      preview.target.postMessage({ type: parallelLife ? 'picture-closed' : 'trpg:picture-closed', channel, rpcType: 'event' }, '*')
     }
   }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 300)
 }
 
 watch(frame, resetPicturePreview)
 
-function refreshTrpgPicture(event) {
+function refreshGamePicture(event) {
   const { base, url } = event.detail || {}
-  if (!isOfficialTrpg() || !/^\/(?:images\/game|game-media\/trpg-simulator)\//.test(base || '')) return
+  if (!hasPictureEdits() || !/^\/(?:images\/game|game-media\/trpg-simulator)\//.test(base || '')) return
   frame.value?.contentWindow?.postMessage({
-    type: 'trpg:picture-updated', channel, rpcType: 'event', data: { base, url },
+    type: isParallelLife() ? 'picture-updated' : 'trpg:picture-updated', channel, rpcType: 'event', data: { base, url },
   }, '*')
 }
 
@@ -246,16 +255,16 @@ function connectGameEvents() {
 
 onMounted(async () => {
   window.addEventListener('message', receive)
-  window.addEventListener('image-overwritten', refreshTrpgPicture)
+  window.addEventListener('image-overwritten', refreshGamePicture)
   import.meta.hot?.on('linshe:game-reload', refreshGameFrame)
   await loadGame()
   if (!abort.signal.aborted && (!error.value || devQuery)) connectGameEvents()
 })
 onBeforeUnmount(() => {
   resetPicturePreview()
-  if (isOfficialTrpg()) stopUnifiedStream()
+  if (hasPictureEdits()) stopUnifiedStream()
   window.removeEventListener('message', receive)
-  window.removeEventListener('image-overwritten', refreshTrpgPicture)
+  window.removeEventListener('image-overwritten', refreshGamePicture)
   import.meta.hot?.off('linshe:game-reload', refreshGameFrame)
   abort.abort()
   events?.close()

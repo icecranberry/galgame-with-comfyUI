@@ -1,0 +1,249 @@
+[
+  {
+    "id": "t_cuisine_up_1", "age": [18, 42], "weight": 7, "mood": "normal",
+    "text": "后厨灶台前热浪扑面，老板指着十口并排的铁锅问你：今天能不能独立掌勺？",
+    "when": { "track": "cuisine", "rank": [1, 1] },
+    "choices": [
+      {
+        "label": "双手颠勺硬扛",
+        "check": { "stat": "str", "dc": 5 },
+        "success": { "text": "你一抖手腕把锅里的火颠出三米高，食客们鼓着掌下单，你正式出师摆起夜宵摊。", "effect": { "str": 1, "mny": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "你第一勺就把蛋炒饭颠进了抽油烟机里，老板默默递给你一块抹布。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "研发秘制蘸料",
+        "check": { "stat": "int", "dc": 6 },
+        "success": { "text": "你拿芝麻酱、折耳根和黑胡椒调出一种神秘蘸水，路人蘸鞋底都觉得香，你升为夜宵摊神。", "effect": { "int": 1, "mny": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "那碗蘸水闻起来像刚拖完地的消毒水，连后厨的苍蝇都连夜搬家了。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "先帮忙洗两年盘子",
+        "result": { "text": "你稳扎稳打洗盘子削土豆，指力练得能捏碎核桃，老板夸你基本功真稳。", "effect": { "str": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_up_2", "age": [22, 50], "weight": 7, "mood": "twist",
+    "major": true,
+    "scene": "night market, wok, flames, steam, red lantern, wooden counter, street food, crowd, night",
+    "text": "你的夜宵摊天天排长队，隔壁写字楼的白领宁可请假也要来抢最后一份炒粉。",
+    "when": { "track": "cuisine", "rank": [2, 2] },
+    "choices": [
+      {
+        "label": "盘下临街小店",
+        "check": { "stat": "mny", "dc": 6 },
+        "success": { "text": "你盘下巷口那间老铺面，挂上「每日只做三桌」的木牌，顺利晋升私房主理人。", "effect": { "mny": 1, "spr": 1 }, "set": { "rankUp": 1 } },
+        "fail": { "text": "房租押一付三抽干了你的流动资金，你只好推着小车继续在风里颠勺。", "effect": { "mny": -1, "spr": -1 } }
+      },
+      {
+        "label": "拍成下饭系列",
+        "check": { "stat": "chr", "dc": 7 },
+        "success": { "text": "你边炒菜边讲人生哲学，视频火遍全网，小店还没装修好，预约已经排到了年底。", "effect": { "chr": 1, "spr": 1 }, "tags": ["网红"], "set": { "rankUp": 1 } },
+        "fail": { "text": "镜头刚好拍到你把锅铲掉进桶里，评论区齐刷：「这才是生活的味道」。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "守着流动摊位",
+        "result": { "text": "你说自由比门店值钱，继续推车出摊，食客们跟着你的定位满城跑。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_up_3", "age": [26, 58], "weight": 6, "mood": "lucky",
+    "text": "一档美食评审栏目悄悄派来匿名试吃员，听说对方吃遍全球，舌头比化验室还刁。",
+    "when": { "track": "cuisine", "rank": [3, 3] },
+    "choices": [
+      {
+        "label": "端出看家硬菜",
+        "check": { "stat": "str", "dc": 9 },
+        "success": { "text": "对方咬下第一口就摘下墨镜问你师承何处，一周后你收到食神评委会的聘书。", "effect": { "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "那天灶台火候差了半秒，试吃员礼貌地写了句「很有家常感」，没再回头。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "上一道怪味实验菜",
+        "chance": 0.4,
+        "success": { "text": "冰镇辣条配奶油浓汤竟撞出奇妙层次，评委当场落泪，直接请你去做特邀评委。", "effect": { "int": 1, "spr": 2 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "试吃员吃完沉默十分钟，默默把餐巾叠成一只千纸鹤，提前离席了。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "照常给普通客人上菜",
+        "result": { "text": "你没区别对待任何人，给每个人都多加了一勺汤，评审没选你，但熟客更爱你了。", "effect": { "spr": 1, "mny": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_up_4", "age": [34, 72], "weight": 6, "mood": "legend",
+    "major": true,
+    "scene": "banquet table, porcelain bowls, steam rising, warm lamp, spice jars, chef coat, quiet kitchen, evening",
+    "text": "国际美食榜单邀请你执笔终极菜单，据说哪怕只是一碗白粥，都要写出全新的定义。",
+    "when": { "track": "cuisine", "rank": [4, 4] },
+    "choices": [
+      {
+        "label": "拿最普通的食材破题",
+        "check": { "stat": "int", "dc": 11 },
+        "success": { "text": "你用一颗大白菜做出七重口感，全场评委起立致敬，世人称你为「味觉造物主」。", "effect": { "int": 2, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "白菜火候老了半分，主评委温和地说「火气还差一点」，你遗憾错失榜单。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "靠肌肉记忆盲炒",
+        "check": { "stat": "str", "dc": 11 },
+        "success": { "text": "你蒙上眼睛凭锅气和油声落盐，成品惊艳四座，就此封神成为味觉造物主。", "effect": { "str": 2, "spr": 3 }, "tags": ["有名气"], "set": { "rankUp": 1 } },
+        "fail": { "text": "蒙眼时你不小心把白糖当成盐撒了两勺，全场品味了一场甜味麻婆豆腐。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "留下来喝口汤",
+        "result": { "text": "你把比赛用的高汤盛出来和后厨小弟分着喝了，觉得不参赛也挺香。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_talent_nuke", "age": [18, 65], "weight": 8, "mood": "twist",
+    "text": "你发挥「厨房核爆研发者」本色，做出的「液氮麻婆豆腐」端上桌时碗还在微微发光，食客吃完发誓看见了人生走马灯。",
+    "effect": { "int": 1, "spr": 2 },
+    "tags": ["显眼包"],
+    "when": { "track": "cuisine", "talents": ["test-kitchen"] }
+  },
+  {
+    "id": "t_cuisine_talent_iron", "age": [18, 70], "weight": 8, "mood": "lucky",
+    "text": "整条美食街没人敢试的新品「微辣地狱牛油锅」，前面三个勇士直接叫了救护车，只有你凭借「铁胃达人」喝完两碗汤，还问老板能不能加份面。",
+    "effect": { "str": 2, "spr": 1 },
+    "when": { "track": "cuisine", "talents": ["iron-stomach"] }
+  },
+  {
+    "id": "t_cuisine_nuke_fire", "age": [18, 45], "weight": 6, "mood": "crisis",
+    "text": "你试着用高压锅炖绿豆汤，十五分钟后厨房发出一声沉闷的巨响，天花板上粘满了绿豆沙。",
+    "effect": { "spr": -1, "mny": -1 },
+    "when": { "track": "cuisine", "rank": [1, 2] }
+  },
+  {
+    "id": "t_cuisine_fire_drill", "age": [18, 50], "weight": 5, "mood": "twist",
+    "text": "消防队的出警车又一次准时停在你的厨房门口。队长下车熟练地问：「今天炒什么，给大伙留两份？」",
+    "effect": { "spr": 1 },
+    "when": { "track": "cuisine", "rank": [1, 3], "tags": ["摇锅学徒"] }
+  },
+  {
+    "id": "t_cuisine_recipe_secret", "age": [18, 60], "weight": 3, "mood": "normal",
+    "repeat": true,
+    "text": "你又在夜宵摊试出一道怪菜：臭豆腐配冰激凌，路人一边骂一边排队买光了存货。",
+    "effect": { "mny": 1, "spr": 1 },
+    "when": { "track": "cuisine", "rank": [1, 3] }
+  },
+  {
+    "id": "t_cuisine_alley_cat", "age": [20, 75], "weight": 3, "mood": "lucky",
+    "repeat": true,
+    "text": "每次收摊你都给巷口的流浪猫留块鸡架，久而久之，整条街的小猫都准时来替你看摊。",
+    "effect": { "spr": 1 },
+    "when": { "track": "cuisine", "rank": [2, 5] }
+  },
+  {
+    "id": "t_cuisine_smoke_arms", "age": [18, 55], "weight": 6, "mood": "normal",
+    "text": "常年颠三十斤大铁勺，你的右手肱二头肌比健身教练还扎实，连拧矿泉水瓶盖都不敢太用力。",
+    "effect": { "str": 1 },
+    "when": { "track": "cuisine", "rank": [1, 3] }
+  },
+  {
+    "id": "t_cuisine_takeout_note", "age": [20, 55], "weight": 6, "mood": "normal",
+    "text": "一位加班的程序员在订单备注里写了三百字失恋故事，你多加了两个荷包蛋，顺手回了一张安慰便签。",
+    "effect": { "spr": 2 },
+    "when": { "track": "cuisine", "rank": [2, 3] }
+  },
+  {
+    "id": "t_cuisine_dark_alchemy", "age": [20, 60], "weight": 6, "mood": "twist",
+    "text": "你决定在菜单上推出一项胆大包天的限时盲盒菜品，食材全凭当晚冰箱里剩下什么。",
+    "when": { "track": "cuisine", "rank": [2, 4] },
+    "choices": [
+      {
+        "label": "先自己尝一口",
+        "check": { "stat": "str", "dc": 7 },
+        "success": { "text": "你的铁胃扛住了全部排列组合，筛选出三道绝味爆款，食客抢着预订下周盲盒。", "effect": { "str": 1, "mny": 2 } },
+        "fail": { "text": "你试完第一口就躺在厨房地板上看了半小时天花板，连夜把菜单改回蛋炒饭。", "effect": { "str": -1, "spr": -1 } }
+      },
+      {
+        "label": "起个高大上法语名",
+        "check": { "stat": "chr", "dc": 7 },
+        "success": { "text": "一盘草莓酱拌油条起名「红颜脆酥」，价格翻了五倍还卖到断货。", "effect": { "mny": 2, "chr": 1 } },
+        "fail": { "text": "有位留法食客当场念出了你的拼写错误，全店空气安静了十秒。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "老老实实写清配料",
+        "result": { "text": "你写明「榴莲烤茄子配蒜蓉」，居然意外圈了一批硬核铁粉。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_investor", "age": [25, 60], "weight": 4, "mood": "twist",
+    "text": "连锁餐饮集团看中你的独门配方，提出用五百万买断，顺便让你进董事会当老板。",
+    "when": { "track": "cuisine", "rank": [3, 4] },
+    "choices": [
+      {
+        "label": "拿钱转身创业",
+        "result": { "text": "你签下协议创立了自己的预制夜宵品牌，从后厨直接杀进资本市场。", "effect": { "mny": 3 }, "set": { "track": "startup", "rank": 3 } }
+      },
+      {
+        "label": "绝不卖配方",
+        "result": { "text": "你端走锅铲说「手艺留在锅里才有魂」，集团总裁临走偷偷打包了两份炒河粉。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_viral_video", "age": [20, 55], "weight": 3, "mood": "twist",
+    "text": "你对着镜头试吃自己做的「香菜柠檬煮小龙虾」，视频单日播放破千万，经纪公司带着合同堵在厨房门口。",
+    "when": { "track": "cuisine", "rank": [2, 4] },
+    "choices": [
+      {
+        "label": "干脆出道当美食主播",
+        "result": { "text": "你把围裙一脱签了约，成了吃播界最会颠勺的当红艺人。", "effect": { "chr": 1, "mny": 2 }, "tags": ["网红"], "set": { "track": "showbiz", "rank": 3 } }
+      },
+      {
+        "label": "只留下来管好灶台",
+        "result": { "text": "你拒绝了经纪人，只给来探店的粉丝多加一勺蒜蓉辣酱。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "t_cuisine_inspector", "age": [22, 60], "weight": 4, "mood": "crisis",
+    "text": "有人匿名举报你的厨房经常冒紫色烟雾。你解释那是紫甘蓝炒蓝莓，检查组依然暂时封了灶台。",
+    "effect": { "spr": -1, "mny": -1 },
+    "when": { "track": "cuisine", "rank": [2, 4] },
+    "set": { "rankUp": -1 }
+  },
+  {
+    "id": "t_cuisine_michelin_secret", "age": [30, 75], "weight": 6, "mood": "lucky",
+    "text": "当上评委后你学会了孤身潜入街边苍蝇馆子试吃，为了不被老板认出来，每次都假装在填快递单。",
+    "effect": { "spr": 1, "mny": -1 },
+    "when": { "track": "cuisine", "rank": [4, 5] }
+  },
+  {
+    "id": "t_cuisine_taste_loss", "age": [35, 75], "weight": 4, "mood": "crisis",
+    "text": "连续一周每天试吃三十道菜，你的舌头短暂罢工，喝白开水都觉得有股淡淡的孜然味。",
+    "effect": { "str": -1, "spr": -1 },
+    "when": { "track": "cuisine", "rank": [4, 5] }
+  },
+  {
+    "id": "t_cuisine_creator_menu", "age": [36, 95], "weight": 6, "mood": "lucky",
+    "text": "你发明了一道需要配合特定音乐吃的菜，服务员上菜时会先递给食客一副降噪耳机。",
+    "effect": { "spr": 2, "mny": 2 },
+    "when": { "track": "cuisine", "rank": [5, 5] }
+  },
+  {
+    "id": "t_cuisine_creator_apprentice", "age": [40, 95], "weight": 6, "mood": "normal",
+    "text": "世界各地的年轻厨师慕名来拜师，你给他们的第一课是：先帮楼下老王把今天这车土豆削了。",
+    "effect": { "spr": 1 },
+    "when": { "track": "cuisine", "rank": [5, 5] }
+  },
+  {
+    "id": "t_cuisine_legend_soup", "age": [24, 80], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "一位失忆二十年的老人喝了一口你熬的酸辣汤，突然想起了初恋家的门牌号，含泪给你送来一块金字招牌。",
+    "effect": { "spr": 4, "mny": 2 },
+    "tags": ["有名气"],
+    "when": { "track": "cuisine", "rank": [2, 5] }
+  },
+  {
+    "id": "t_cuisine_legend_capsule", "age": [30, 95], "weight": 2, "mood": "legend",
+    "chance": 0.05,
+    "text": "宇航局把你的秘制辣椒酱列入太空食谱，新闻播出那天，楼下烧烤摊排起了两公里长队。",
+    "effect": { "int": 2, "mny": 3, "spr": 3 },
+    "tags": ["有名气"],
+    "when": { "track": "cuisine", "rank": [3, 5] }
+  }
+]

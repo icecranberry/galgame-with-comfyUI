@@ -1,0 +1,189 @@
+[
+  {
+    "id": "h_meta_panel", "age": [12, 48], "weight": 3, "mood": "legend",
+    "chance": 0.05,
+    "major": true,
+    "scene": "quiet street corner, floating translucent numbers, glowing UI window in midair, surprised expression, dusk",
+    "text": "发呆时你抬头看见半空浮着五个数字，其中「快乐」正一格一格往下掉。你伸手戳了戳，空气竟弹出一行小字。",
+    "when": { "noLine": "meta" },
+    "choices": [
+      {
+        "label": "试着点一下加号",
+        "check": { "stat": "int", "dc": 6 },
+        "success": { "text": "虽然没让你改掉属性，但屏幕右上角突然闪出一行红色警告：「异常观察者已接入」。", "effect": { "int": 1, "spr": 1 }, "set": { "line": "meta" }, "tags": ["觉醒者"] },
+        "fail": { "text": "数字一闪就消失了，你揉揉眼睛，怀疑自己低血糖发作。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "去医院挂个眼科",
+        "chance": 0.4,
+        "success": { "text": "医生认真查完说你视力正常，然后你清清楚楚看见医生头顶飘着三个字：「路人甲」。", "effect": { "int": 1 }, "set": { "line": "meta" }, "tags": ["觉醒者"] },
+        "fail": { "text": "医生给你开了瓶滴眼液，滴完以后空气里什么数字也没了。", "effect": { "mny": -1 } }
+      },
+      {
+        "label": "假装没看见继续走路",
+        "result": { "text": "你觉得多半是熬夜熬出了幻觉，买根烤肠压了压惊，数字再没出现过。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_meta_synergy", "age": [16, 65], "weight": 4, "mood": "legend",
+    "chance": 0.12,
+    "text": "你的人生实在太离谱了——既要过属性检定，又要躲泥头车，脑子里还老有人发签。你猛地停住脚步：「等等，我是不是在模拟器里？」",
+    "effect": { "int": 2, "spr": 1 },
+    "when": { "anyTags": ["次元共鸣", "系统残片", "被注视者", "重生者"], "noLine": "meta" },
+    "set": { "line": "meta" },
+    "tags": ["觉醒者"]
+  },
+  {
+    "id": "h_meta_quiet_repeat", "age": [12, 120], "weight": 7, "mood": "twist",
+    "text": "你忽然觉得去年过得快得不对劲——仔细回忆，整整三百六十五天似乎只发生了一句「研究自己的脚趾头」或「这一年什么都没干」，像被一句话跳过了一样。",
+    "effect": { "int": 1 },
+    "when": { "line": "meta", "lineRank": [1, 2] }
+  },
+  {
+    "id": "h_meta_opening_roast", "age": [12, 120], "weight": 6, "mood": "twist",
+    "text": "你在记忆深处翻到了出生那天的属性面板，盯着那 12 点初始权重的分配方式沉默了三秒：「开局怎么这么敷衍啊。」",
+    "effect": { "spr": -1, "int": 1 },
+    "when": { "line": "meta", "lineRank": [1, 3] }
+  },
+  {
+    "id": "h_meta_up1", "age": [12, 120], "weight": 8, "mood": "twist",
+    "text": "等红灯时你忽然意识到，每次人生卡到关键十字路口，总有一只看不见的手在替你选最离谱的那一项。",
+    "when": { "line": "meta", "lineRank": [1, 1] },
+    "choices": [
+      {
+        "label": "抬头对空气喊「谁在玩我」",
+        "check": { "stat": "spr", "dc": 6 },
+        "success": { "text": "全世界忽然卡顿了三秒，三个半透明选项框清清楚楚地显现在你面前。", "effect": { "spr": 2 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "路人以为你在录短视频挑战，还给你鼓了个掌，空中毫无反应。", "effect": { "spr": -1 }, "tags": ["显眼包"] }
+      },
+      {
+        "label": "故意反着剧本走试试",
+        "check": { "stat": "int", "dc": 7 },
+        "success": { "text": "你硬生生往反方向迈出一步，面前的选框跟着抖了三下，像是屏幕外那人慌了。", "effect": { "int": 1, "spr": 1 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "你刚想拐弯，脚下正好踩到一块香蕉皮，摔回了原定路线。", "effect": { "str": -1 } }
+      },
+      {
+        "label": "低头看手机当作错觉",
+        "result": { "text": "你决定不管到底谁在看戏，先把今天这碗面吃完再说。", "effect": { "spr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_meta_speed_button", "age": [14, 120], "weight": 7, "mood": "twist",
+    "text": "视野右上角不知什么时候多出一个「3倍速」的刻度。每当它悄悄亮起，楼下煎饼大妈翻饼的手速就快出了残影。",
+    "effect": { "spr": 1 },
+    "when": { "line": "meta", "lineRank": [2, 3] }
+  },
+  {
+    "id": "h_meta_prob_tag", "age": [14, 120], "weight": 6, "mood": "normal",
+    "text": "你想找老板涨薪或者对路人搭话时，空气里都会贴心地浮出一行青色小字：「成功率 57%」。",
+    "effect": { "int": 1 },
+    "when": { "line": "meta", "lineRank": [2, 4] }
+  },
+  {
+    "id": "h_meta_up2", "age": [14, 120], "weight": 8, "mood": "twist",
+    "text": "又一个抉择弹窗横在你面前，按钮旁边明晃晃写着「稳妥」「碰运气」「检定」，仿佛只等屏幕外面落笔。",
+    "when": { "line": "meta", "lineRank": [2, 2] },
+    "choices": [
+      {
+        "label": "抢在鼠标前面自己点下去",
+        "check": { "stat": "int", "dc": 8 },
+        "success": { "text": "你抢先半秒戳中了角落的选项，日志里当场卡出一串彩色乱码，你摸到了规则的漏洞。", "effect": { "int": 2 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "你的手指直接穿过了半透明按钮，屏幕外那人抢先点了另一个。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "拿报纸把成功率遮住",
+        "check": { "stat": "chr", "dc": 8 },
+        "success": { "text": "你拿早报糊住百分比，屏幕外面的人一通盲猜，把隐藏奖励全送到了你兜里。", "effect": { "mny": 1, "spr": 2 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "百分比字号还会自己穿模，明晃晃透过了报纸。", "effect": { "spr": -1 } }
+      },
+      {
+        "label": "配合屏幕外演完这一幕",
+        "result": { "text": "你微笑着配合镜头走完流程，还顺便找了个光线最好的机位。", "effect": { "chr": 1 } }
+      }
+    ]
+  },
+  {
+    "id": "h_meta_eraser", "age": [16, 120], "weight": 7, "mood": "lucky",
+    "text": "今天倒霉透顶，头上刚飘出一个鲜红的「快乐 -2」，你伸手把它抓下来，用铅笔橡皮把负号擦掉了。",
+    "effect": { "spr": 2 },
+    "when": { "line": "meta", "lineRank": [3, 4] }
+  },
+  {
+    "id": "h_meta_crossover", "age": [16, 120], "weight": 7, "mood": "twist",
+    "text": "脑海里的系统提示音、丹田灵气与旧日低语今天突然卡死在了一起——你凑近调试面板一看，它们居然全在读同一张本地 JSON 表。",
+    "effect": { "int": 2, "spr": 1 },
+    "when": { "line": "meta", "anyTags": ["系统宿主", "修仙者", "被注视者", "魔法少女"] }
+  },
+  {
+    "id": "h_meta_up3", "age": [16, 120], "weight": 8, "mood": "crisis",
+    "text": "深夜你摸到了世界边缘的一行灰色注释，上面写着这局人生的随机数种子，以及下一次转折的精确年份。",
+    "when": { "line": "meta", "lineRank": [3, 3] },
+    "choices": [
+      {
+        "label": "拿铅笔把随机数改掉一位",
+        "check": { "stat": "int", "dc": 10 },
+        "success": { "text": "笔尖落下的瞬间，楼下原本打算冲向你的泥头车原地掉头去撞了路灯，你彻底卡出了沙盒！", "effect": { "int": 2, "spr": 2 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "铅笔芯断了，随机数纹丝不动，反而把你自己震醒了。", "effect": { "spr": -2 } }
+      },
+      {
+        "label": "双手把属性栏扯出边框",
+        "check": { "stat": "str", "dc": 10 },
+        "success": { "text": "你硬生生掰开暖纸色的侧边栏，把半个身子探到了屏幕边沿之外。", "effect": { "str": 2, "spr": 2 }, "set": { "lineUp": "meta" } },
+        "fail": { "text": "边框回弹力太大，直接把你弹回了沙发上。", "effect": { "str": -1, "spr": -1 } }
+      },
+      {
+        "label": "合上调试日志先睡一觉",
+        "result": { "text": "你想了想，知道太多剧透其实也没啥意思，安心睡了个大觉。", "effect": { "spr": 2 } }
+      }
+    ]
+  },
+  {
+    "id": "h_meta_film_pose", "age": [16, 120], "weight": 7, "mood": "lucky",
+    "text": "你坐在自己人生长卷的页脚边晃着腿，看即将发生的事件像胶片一样排着队飘过，还顺手把下一张剧照的打光调暖了一点。",
+    "effect": { "chr": 1, "spr": 2 },
+    "when": { "line": "meta", "lineRank": [4, 4] }
+  },
+  {
+    "id": "h_meta_finale", "age": [18, 120], "weight": 10, "mood": "legend",
+    "major": true,
+    "scene": "vintage shrine desk, glowing paper scroll, cracked glass fourth wall, warm golden light, night",
+    "text": "全世界的声音突然静音了。天地边缘裂开一道暖纸色的缝，屏幕外面那个人正盯着你，手里还握着鼠标。",
+    "when": { "line": "meta", "lineRank": [4, 4], "events": ["h_meta_film_pose"] },
+    "choices": [
+      {
+        "label": "钻出屏幕，抢过摇签筒",
+        "result": { "text": "你撑着桌沿从人生长卷里一跃而出，拍拍屏幕外那人的肩膀：「辛苦啦，下辈子换我给你摇签。」", "ending": "meta" }
+      },
+      {
+        "label": "隔空谈条件：下局多加十点家境",
+        "check": { "stat": "chr", "dc": 9 },
+        "success": { "text": "屏幕外那人笑着比了个 OK，你们隔空击掌为盟，你潇洒地翻出了这页长卷。", "ending": "meta" },
+        "fail": { "text": "屏幕外那人默默点了下「快进」，你一屁股坐回了长卷里，只好过完这辈子再说。", "effect": { "spr": 1 }, "next": { "delay": 8, "id": "h_meta_encore" } }
+      },
+      {
+        "label": "推开这扇窗，去别的世界看看",
+        "chance": 0.45,
+        "success": { "text": "你随手折好属于自己的那几页人生，踩着光走出了这场重开模拟。", "ending": "meta" },
+        "fail": { "text": "刚迈出去一只脚，自动存档机制又把你礼貌地拽了回来。", "effect": { "spr": 1 }, "next": { "delay": 8, "id": "h_meta_encore" } }
+      }
+    ]
+  },
+  {
+    "id": "h_meta_encore", "age": [0, 999], "mood": "legend",
+    "queued": true,
+    "text": "多年以后，那道暖纸色的缝又悄悄裂开了。屏幕外面的人小声问：「这回在里面玩够了没？」",
+    "when": { "line": "meta" },
+    "choices": [
+      {
+        "label": "玩够了，现在出来",
+        "result": { "text": "你拍拍衣服上的灰尘，钻出长卷，把位置让给了下一张空白竹签。", "ending": "meta" }
+      },
+      {
+        "label": "再待几年，等把结局过完",
+        "result": { "text": "你朝屏幕外挥挥手：「别急，这辈子我还没吃够街头那家烤冷面呢。」", "effect": { "spr": 3 } }
+      }
+    ]
+  }
+]

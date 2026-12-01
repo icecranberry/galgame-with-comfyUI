@@ -3,7 +3,7 @@
   {"id": "l_kid_card_collect", "age": [6, 10], "weight": 6, "mood": "normal", "text": "你为集齐干脆面里的一百零八张卡吃了三百包面，最后一张永远是第一百零七张。", "effect": {"mny": -1}},
   {"id": "l_kid_light_giant", "age": [6, 9], "weight": 5, "mood": "twist", "text": "你坚信自己是光之巨人，每天对着太阳充电。光没充出来，人晒黑了两个色号。", "effect": {"chr": -1}, "tags": ["中二病"], "next": {"delay": 22, "id": "l_q_light_giant_pose"}},
   {"id": "l_q_light_giant_pose", "age": [0, 220], "mood": "twist", "queued": true, "text": "聚会上大家起哄让你表演节目，你的身体下意识摆出了当年的变身姿势。全场安静，有人默默递来一支手电筒。", "effect": {"spr": 1}},
-  {"id": "l_kid_remote_parts", "age": [6, 12], "weight": 5, "mood": "normal", "text": "你把电视遥控器拆开研究，装回去多出三个零件。从此家里的电视只能看戏曲频道。", "effect": {"int": 1}},
+  {"id": "l_kid_remote_parts", "age": [6, 12], "weight": 5, "mood": "normal", "text": "你把电视遥控器拆开研究，装回去多出三个零件。从此家里的电视只能看戏曲频道。", "effect": {"int": 1}, "tags": ["手痒拆家"]},
   {"id": "l_kid_seven_classes", "age": [7, 12], "weight": 6, "mood": "crisis", "text": "暑假你被报了七个兴趣班，在钢琴和奥数之间狂奔，练成了边跑边背单词的绝技。", "effect": {"int": 1, "spr": -1}, "tags": ["卷王"]},
   {"id": "l_kid_netcafe_pickup", "age": [9, 12], "weight": 4, "mood": "twist", "text": "你偷溜去网吧通宵，凌晨三点被家里人精准拎走。网管头也不抬：又是你家的。", "effect": {"int": -1, "spr": 1}, "tags": ["网瘾"]},
   {"id": "l_kid_goldfish_swap", "age": [6, 10], "weight": 5, "mood": "normal", "text": "你的金鱼死了，大人连夜偷换了一条。你一眼识破：原来那条没这么胖。", "effect": {"int": 1}},

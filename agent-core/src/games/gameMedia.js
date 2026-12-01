@@ -8,6 +8,8 @@ import { validId, bad } from './gamePaths.js';
 
 export async function saveGameOutput(result, opts, { sessionExists, workflowSource } = {}) {
   if (opts.outputScope !== 'game' || !result.success) return result;
+  const { signal } = opts;
+  signal?.throwIfAborted();
   const gameId = validId(opts.gameId), sessionId = validId(opts.sessionId);
   if (!sessionExists) {
     const { getDb } = await import('../db/index.js');
@@ -22,6 +24,7 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
   const savedFiles = [];
   try {
     for (const image of result.images) {
+      signal?.throwIfAborted();
       const filename = `${Date.now()}_${randomUUID()}.png`;
       const base64 = typeof image === 'string' ? image : image?.base64;
       if (typeof base64 !== 'string' || !base64) throw bad('生图服务返回了无效图片', 502);
@@ -29,9 +32,10 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
       const file = path.join(albumDir, filename);
       const temp = path.join(albumDir, `.${filename}.tmp`);
       staged.push({ filename, file, temp });
-      await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(data).png(), workflowSource ?? data, 'png'));
+      await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(data).png(), workflowSource ?? data, 'png'), { signal });
     }
     // Recheck because conversion yields to deletion/uninstall operations.
+    signal?.throwIfAborted();
     if (!sessionExists()) throw bad('存档已删除或游戏已停用', 409);
     for (const { file, temp } of staged) {
       fs.renameSync(temp, file);

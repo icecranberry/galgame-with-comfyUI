@@ -9,9 +9,11 @@ import { appendReplay, fitNativeReplay, GAME_REPLAY_RULE } from './trpgReplay.js
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
+import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { recordedParallelLifeFrame } from './parallelLifeHost.js';
 
 const JSON_OBJECT = { type: 'json_object' };
+const GAME_IMAGE_PROMPT_OPTIONS = { alreadyPrepared: true, disableRAG: true, scene: 'game', workflowScene: 'events', promptScene: 'events' };
 
 function jsonModeRejected(error) {
   if (![400, 422, 501].includes(Number(error?.status ?? error?.response?.status))) return false;
@@ -168,7 +170,9 @@ export function createGameServices(gameId, repo, assertPermission) {
       if (worldSetting) {
         messages.push({ role: 'system', content: getWorldIntegrationRule(worldScope) });
       }
-      const photoRule = gameId === 'midnight-tavern' && scope === 'tipsy-cg' ? IMAGE_PROMPT_RULE_BODY : '';
+      const usesImagePromptRules = (gameId === 'midnight-tavern' && scope === 'tipsy-cg') ||
+        (gameId === 'parallel-life' && scope === 'choice-film');
+      const photoRule = usesImagePromptRules ? IMAGE_PROMPT_RULE_BODY : '';
       const baseTaskRules = usesReplay ? `${rules}\n${GAME_REPLAY_RULE}` : photoRule ? `${rules}\n\n${photoRule}` : rules;
       const taskRules = tavernDialogue && includeWorldSetting ? appendWorldLanguageStyle(baseTaskRules) : baseTaskRules;
       const staticTexts = [...messages.map(m => m.content), taskRules];
@@ -206,7 +210,8 @@ export function createGameServices(gameId, repo, assertPermission) {
       ].filter(m => m.content);
       const lorebook = {
         scope: `game:${gameId}:${scope}`, personaTexts, staticTexts, cacheBoundary, history,
-        ...(frozenWorld?.worldId && { worldId: frozenWorld.worldId }),
+        ...(frozenWorld?.worldId && { worldId: frozenWorld.worldId,
+          worldText: /<world_setting>[\s\S]*?<\/world_setting>/.exec(systemRules)?.[0] }),
         ...(tavernDialogue && { appendOnly: true }),
         ...(characterName && { characterName }),
         ...(characterNames?.length && { characterNames }),
@@ -353,8 +358,9 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveLoras) {
+  async function generateGameImage(options = {}, resolveLoras, { signal, submitRetries } = {}) {
     active(); assertPermission('image:generate');
+    signal?.throwIfAborted();
     const session = repo.session(gameId, options.sessionId);
     if (!session) throw bad('请先创建当前游戏的存档', 404);
     if (typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw bad('图片提示词为空或过长');
@@ -368,9 +374,14 @@ export function createGameServices(gameId, repo, assertPermission) {
     const result = await generateImageRaw(options.prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
       ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras,
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
-      normalizeComfyCountTags: options.normalizeComfyCountTags !== false,
-      alreadyPrepared: true, disableRAG: true, scene: 'game', workflowScene: 'events', promptScene: 'events' });
-    if (!result.success || !result.url) throw bad(result.error || '游戏图片生成失败', 502);
+      normalizeCountTags: options.normalizeCountTags !== false,
+      ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
+      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries });
+    if (!result.success || !result.url) {
+      const error = bad(result.error || '游戏图片生成失败', 502);
+      error.code = result.errorCode;
+      throw error;
+    }
     return { url: result.url, urls: result.urls };
   }
 
@@ -439,19 +450,29 @@ export function createGameServices(gameId, repo, assertPermission) {
       artist: eventArtist, width: eventWidth, height: eventHeight, loras, characterLoraActors, ragQuery: description, ragTimeoutMs: RAG_TIMEOUT_FAST_MS } };
   }
 
+  function prepareParallelLifePicture({ sessionId, stage }, status) {
+    active(); assertPermission('image:generate');
+    if (gameId !== 'parallel-life' || repo.game(gameId)?.source !== 'official') throw bad('游戏未开放此胶片服务', 403);
+    const state = repo.session(gameId, sessionId)?.state;
+    const frame = recordedParallelLifeFrame(state, stage);
+    if (frame?.status !== status) throw bad('胶片已不可用', 409);
+    const character = state.profile?.characterId
+      ? repo.db.prepare('SELECT loras FROM characters WHERE id=?').get(state.profile.characterId)
+      : findCharacterByDisplayName(repo.db, state.characterName);
+    if (!character) throw bad('无法识别入镜角色', 404);
+    // Keep the film prompt's natural-language descriptions and ages intact.
+    return { prompt: frame.prompt, options: { ...GAME_IMAGE_PROMPT_OPTIONS, width: 1024, height: 768,
+      normalizeCountTags: false, negativePrompt: '', loras: parseCharacterLoras(character) } };
+  }
+
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
     imageService: { generate: options => generateGameImage(options), replayTavernImage,
-    async generateParallelLife({ sessionId, stage }) {
-      if (gameId !== 'parallel-life' || repo.game(gameId)?.source !== 'official') throw bad('游戏未开放此胶片服务', 403);
-      const state = repo.session(gameId, sessionId)?.state;
-      const frame = recordedParallelLifeFrame(state, stage);
-      if (frame?.status !== 'pending') throw bad('没有等待冲洗的胶片', 409);
-      const character = state.profile?.characterId
-        ? repo.db.prepare('SELECT loras FROM characters WHERE id=?').get(state.profile.characterId)
-        : findCharacterByDisplayName(repo.db, state.characterName);
-      if (!character) throw bad('无法识别入镜角色', 404);
-      // Keep the portrait's actual age ("24 years old") intact when preparing this single-person frame.
-      return generateGameImage({ sessionId, prompt: frame.prompt, normalizeComfyCountTags: false, width: 1024, height: 768 }, () => parseCharacterLoras(character));
+    prepareParallelLifePicture: input => prepareParallelLifePicture(input, 'ready'),
+    parallelLifeAvailable: () => !isImageProviderUnavailable(),
+    async generateParallelLife(input, { signal } = {}) {
+      const { prompt, options } = prepareParallelLifePicture(input, 'pending');
+      // The film queue owns retry policy for both stages.
+      return generateGameImage({ sessionId: input.sessionId, prompt, ...options }, () => options.loras, { signal, submitRetries: 0 });
     },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);

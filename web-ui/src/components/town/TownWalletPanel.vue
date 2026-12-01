@@ -35,7 +35,7 @@ function receiptLabel(receipt) {
   const who = receipt.npcName || '邻居'
   switch (receipt.reasonCode) {
     case 'parallel_life_reward':
-      return '《平行人生重开录》评级奖励'
+      return '《人生重开模拟器》评级奖励'
     case 'TOWN_NPC_SERVICE_PAYMENT':
       return receipt.offerTitle ? `请${who}提供「${receipt.offerTitle}」` : `请${who}提供服务`
     case 'TOWN_NPC_WORK_WAGE':

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { LIFE_STATS, lineLabels, loveLabel, talentEffects } from './engine.js'
 
 const props = defineProps({ life: Object, talents: Array })
@@ -21,9 +21,56 @@ watch(() => [props.life.seed, props.life.loop, ...order.map(key => props.life.st
   clearTimeout(clearTimer)
   clearTimer = setTimeout(() => { moved.value = {} }, 1600)
 })
-onBeforeUnmount(() => clearTimeout(clearTimer))
+const talentRow = ref(null)
+const detail = ref(null)
 const open = ref('')
 const opened = computed(() => props.talents?.find(t => t.id === open.value))
+let pinned = ''
+function closeTalent() {
+  open.value = pinned = ''
+}
+function toggleTalent(id) {
+  open.value = pinned = pinned === id ? '' : id
+}
+function leaveTalent(event) {
+  if (event.pointerType !== 'mouse' || talentRow.value?.contains(event.relatedTarget) || detail.value?.contains(event.relatedTarget)) return
+  if (!talentRow.value?.querySelector(':focus-visible')) open.value = pinned
+}
+function outsideTalent(event) {
+  if (open.value && !talentRow.value?.contains(event.target) && !detail.value?.contains(event.target)) closeTalent()
+}
+function escapeTalent(event) {
+  if (event.key === 'Escape') closeTalent()
+}
+function placeDetail() {
+  const card = detail.value
+  if (!card || !open.value) return
+  const button = talentRow.value?.querySelector('[aria-expanded="true"]')
+  if (!button) return
+  const anchor = button.getBoundingClientRect()
+  if (anchor.bottom <= 0 || anchor.top >= document.documentElement.clientHeight) return closeTalent()
+  const edge = 8
+  const above = anchor.top - edge
+  const below = document.documentElement.clientHeight - anchor.bottom - edge
+  const upwards = below < card.scrollHeight + 2 && above > below
+  card.style.maxHeight = Math.max(0, upwards ? above : below) + 'px'
+  card.style.top = (upwards ? anchor.top - card.offsetHeight : anchor.bottom) + 'px'
+  card.style.left = Math.max(edge, Math.min(anchor.left, document.documentElement.clientWidth - card.offsetWidth - edge)) + 'px'
+}
+watch(open, placeDetail, { flush: 'post' })
+onMounted(() => {
+  document.addEventListener('pointerdown', outsideTalent)
+  document.addEventListener('keydown', escapeTalent)
+  document.addEventListener('scroll', placeDetail, true)
+  window.addEventListener('resize', placeDetail)
+})
+onBeforeUnmount(() => {
+  clearTimeout(clearTimer)
+  document.removeEventListener('pointerdown', outsideTalent)
+  document.removeEventListener('keydown', escapeTalent)
+  document.removeEventListener('scroll', placeDetail, true)
+  window.removeEventListener('resize', placeDetail)
+})
 const signed = n => (n > 0 ? '+' : '') + n
 </script>
 <template>
@@ -43,14 +90,21 @@ const signed = n => (n > 0 ? '+' : '') + n
       <span class="role">{{ loveLabel(life) }}<template v-if="life.kids.length"> · {{ life.kids.length }} 个孩子</template></span>
       <span v-for="tag in life.tags.slice(-5)" :key="tag">{{ tag }}</span>
     </div>
-    <div v-if="talents?.length" class="talent-row" role="group" aria-label="本局天赋">
+    <div v-if="talents?.length" ref="talentRow" class="talent-row" role="group" aria-label="本局天赋"
+      @pointerleave="leaveTalent" @focusout="closeTalent">
+      <span class="talent-caption" aria-hidden="true">天赋</span>
       <button v-for="t in talents" :key="t.id" type="button" class="talent-chip" :data-rarity="t.rarity"
-        :aria-expanded="open === t.id" @click="open = open === t.id ? '' : t.id">{{ t.name }}</button>
+        :aria-expanded="open === t.id" :aria-describedby="open === t.id ? 'vitals-talent-detail' : undefined"
+        @pointerenter="$event.pointerType === 'mouse' && (open = t.id)" @focus="open = t.id"
+        @click="toggleTalent(t.id)">{{ t.name }}</button>
+      <Teleport to="body">
+        <Transition name="page">
+          <div v-if="opened" id="vitals-talent-detail" ref="detail" class="talent-effects" role="tooltip"
+            @pointerleave="leaveTalent" @mousedown.prevent>
+            <ul><li v-for="line in talentEffects(opened)" :key="line">{{ line }}</li></ul>
+          </div>
+        </Transition>
+      </Teleport>
     </div>
-    <Transition name="page">
-      <ul v-if="opened" :key="opened.id" class="talent-effects">
-        <li v-for="line in talentEffects(opened)" :key="line">{{ line }}</li>
-      </ul>
-    </Transition>
   </section>
 </template>

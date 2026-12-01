@@ -29,15 +29,24 @@ function processQueue() {
   }
 }
 
-export async function acquireSlot() {
+export async function acquireSlot(signal) {
+  signal?.throwIfAborted();
   if (maxConcurrency === null || activeCount < maxConcurrency) {
     activeCount++;
     return;
   }
-  return new Promise(resolve => {
-    waitQueue.push(() => {
+  return new Promise((resolve, reject) => {
+    const next = () => {
+      signal?.removeEventListener('abort', abort);
       resolve();
-    });
+    };
+    const abort = () => {
+      const position = waitQueue.indexOf(next);
+      if (position !== -1) waitQueue.splice(position, 1);
+      reject(signal.reason);
+    };
+    waitQueue.push(next);
+    signal?.addEventListener('abort', abort, { once: true });
     processQueue();
   });
 }

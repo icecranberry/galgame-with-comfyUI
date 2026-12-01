@@ -24,7 +24,8 @@ export async function prepareLorebook(messages, options = {}) {
   const characters = db.prepare('SELECT id,name,display_name,base_prompt,short_prompt FROM characters').all();
   const present = characters.filter(c => [c.base_prompt,c.short_prompt].some(p => p?.length >= 16 && messages.some(m => text(m).includes(p))));
   const personaTexts = options.personaTexts || [options.characterDescription, ...present.flatMap(c => [c.base_prompt,c.short_prompt]).filter(p=>p?.length>=16)].filter(Boolean);
-  const worldText = world.content?.trim() ? `<world_setting>\n${world.content}\n</world_setting>` : '';
+  // Frozen game worlds supply the actual text sent to the model, which may predate the current world record.
+  const worldText = options.worldText ?? (world.content?.trim() ? `<world_setting>\n${world.content}\n</world_setting>` : '');
   const staticTexts = [getSystemRules(),getSystemRules({roleplay:false}),worldText,
     ...Object.values(builtinRules).flatMap(value => typeof value === 'string' ? [value] : value?.rule_content ? [value.rule_content] : []),
     ...messages.flatMap(m => [...text(m).matchAll(/<world_integration\b[^>]*>[\s\S]*?<\/world_integration>/g)].map(match=>match[0])),

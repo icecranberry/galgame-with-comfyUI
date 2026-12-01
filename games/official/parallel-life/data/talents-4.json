@@ -94,5 +94,17 @@
    "description": "阎王翻了翻你的档案，叹气说：这单退回，十六岁重来。",
    "statDelta": {"int": 2, "spr": 1},
    "rule": {"perk": "rebirth", "checkBonus": {"int": 1}},
-   "tags": ["前世记忆"]}
+   "tags": ["前世记忆"]},
+  {"id": "bridge-oracle", "name": "天桥第六感", "brief": "看人从来只看鞋尖", "rarity": "rare",
+   "effect": "颜值 +1，快乐 +2；玄学线加成；颜值检定 +1",
+   "description": "只看一眼路人鞋尖上的灰，你就能猜出他今天有没有加薪。",
+   "statDelta": {"chr": 1, "spr": 2},
+   "rule": {"track": "mystic", "checkBonus": {"chr": 1}},
+   "tags": ["善察人心"]},
+  {"id": "fourth-wall-crack", "name": "屏幕上的裂纹", "brief": "总觉得头顶飘着数字", "rarity": "epic",
+   "effect": "智力 +2，快乐 +1；16 岁觉醒，进入模拟器觉醒线",
+   "description": "每当你面临选择，空气里似乎总有三行半透明的字在等谁落笔。",
+   "statDelta": {"int": 2, "spr": 1},
+   "rule": {"line": "meta", "lineAge": 16, "lineText": "十六岁晚自习，你抬头看见黑板上方飘着一行只有你能看见的字：「当前年龄：16」。"},
+   "tags": ["次元共鸣"]}
 ]

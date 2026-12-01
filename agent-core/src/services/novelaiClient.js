@@ -138,6 +138,7 @@ function createDispatcher(proxyUrl) {
 }
 
 async function withTransport(options, run, dependencies = {}) {
+  options.signal?.throwIfAborted();
   const key = normalizeNovelaiKey(options.apiKey);
   if (!key) throw new Error('请先配置 NovelAI API Key');
   let dispatcher;
@@ -145,6 +146,7 @@ async function withTransport(options, run, dependencies = {}) {
   try {
     dispatcher = (dependencies.createDispatcher || createDispatcher)(options.proxyUrl);
     signal = AbortSignal.timeout(options.timeoutMs ?? 180_000);
+    if (options.signal) signal = AbortSignal.any([options.signal, signal]);
     const request = async (url, init = {}) => {
       const response = await (dependencies.fetch || globalThis.fetch)(url, {
         ...init, dispatcher, signal, redirect: 'manual',
@@ -158,6 +160,7 @@ async function withTransport(options, run, dependencies = {}) {
     };
     return await run(request, key);
   } catch (error) {
+    options.signal?.throwIfAborted();
     const wrapped = new NovelaiError(describeNovelaiError(signal?.aborted ? signal.reason : error, key), error.status);
     if (error?.noDetectionEndpoint) wrapped.noDetectionEndpoint = true;
     throw wrapped;

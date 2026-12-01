@@ -22,7 +22,7 @@ import { chatWithPreset } from './presets/narrative.js';
  * 为避免靠名字匹配出错，发帖人**按下标指派**：提示词里明确「第 N 条由『某某』本人发布」。
  */
 
-import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSetting, setSetting, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
@@ -66,6 +66,7 @@ export const ALLOWED_MEDIA_AUTO_MINUTES = MEDIA_AUTO_STEPS.map(s => s.minutes);
  * 调度器 1 分钟 tick 一次，这里做「到点才动手」的节流。
  */
 export const AUTO_BATCH_SIZE = 3;
+const MEDIA_AUTO_ANCHOR_KEY = 'media_auto_anchor_at';
 
 /** 当前生效的自动间隔（毫秒）；0 表示关闭自动 */
 function autoIntervalMs() {
@@ -79,13 +80,23 @@ let generating = null;          // 当前批次生成任务
 let imageQueue = Promise.resolve(); // 配图请求串行排队，忙碌时不丢掉新批次
 let portalImageQueue = Promise.resolve();
 const manualImagePosts = new Set(); // 手动刷新批次由高优通道负责，后台扫描不能抢走。
-let lastAutoAt = 0;             // 上次自动补充时间
+let lastAutoAt = null;          // 自动补充计时基准，首次开发启动或实际发起批次时记下
 
-/** dev 热重启不立即抓新帖：从启动时等待完整间隔，不能只跳过首轮 tick。 */
+/** 仅首次开发启动等待完整间隔，后续重启沿用已保存的自动计时。 */
 export function initializeMediaAutoSchedule(now = Date.now()) {
-  if (!config.isDev || lastAutoAt !== 0) return;
-  lastAutoAt = now;
-  console.log('[media] 卷册暂且合上。开发模式启动后等待一个周期，再自动生成内容');
+  if (lastAutoAt !== null) return lastAutoAt;
+  getDb();
+  const savedAt = Number(getSetting(MEDIA_AUTO_ANCHOR_KEY));
+  if (Number.isFinite(savedAt) && savedAt > 0) {
+    lastAutoAt = Math.min(savedAt, now);
+  } else if (config.isDev) {
+    setSetting(MEDIA_AUTO_ANCHOR_KEY, now);
+    lastAutoAt = now;
+    console.log('[media] 首次初始化开发环境的自动刷新，等待一个周期后生成内容');
+  } else {
+    lastAutoAt = 0;
+  }
+  return lastAutoAt;
 }
 
 function imagePostScope(postIds) {
@@ -1712,7 +1723,8 @@ export function regeneratePostImages(ids) {
   return { ok: true, requested: list.length, queued, clearedImages, failed: failedItems.length, failedItems: failedItems.slice(0, 20) };
 }
 
-export function maybeAutoGenerate(now = Date.now()) {  // ⚠️ 这里**不再**每轮扫描补图。
+export function maybeAutoGenerate(now = Date.now()) {
+  // ⚠️ 这里**不再**每轮扫描补图。
   //
   // 原来每次 tick（1 分钟）都无条件调 `fillPendingImages(8)`，配合已被移除的橱窗预生成，
   // 会让 ComfyUI 持续满负载（实测 30 分钟被派单 46 次）。
@@ -1723,9 +1735,10 @@ export function maybeAutoGenerate(now = Date.now()) {  // ⚠️ 这里**不再*
   const interval = autoIntervalMs();
   if (interval === 0) return null;
   if (generating) return null;
-  if (now - lastAutoAt < interval) return null;
+  if (now - initializeMediaAutoSchedule(now) < interval) return null;
   const hasOutlet = getDb().prepare('SELECT 1 FROM media_outlets WHERE enabled = 1 LIMIT 1').get();
   if (!hasOutlet) return null;
+  setSetting(MEDIA_AUTO_ANCHOR_KEY, now);
   lastAutoAt = now;
   return generateMediaBatch({ count: AUTO_BATCH_SIZE })
     .then(r => console.log(`[media] 自动补充：「${r.outletName}」+${r.inserted} 条`))
@@ -1772,7 +1785,7 @@ export function getAutoState() {
   const interval = autoIntervalMs();
   const minutes = Number(config.features.mediaAutoMinutes ?? 0);
   if (interval === 0) return { minutes: 0, nextInMs: null, generating: !!generating };
-  const nextAt = lastAutoAt + interval;
+  const nextAt = initializeMediaAutoSchedule() + interval;
   return {
     minutes,
     nextInMs: Math.max(0, nextAt - Date.now()),

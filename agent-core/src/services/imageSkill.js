@@ -123,10 +123,11 @@ export function findNegativeEncodeNode(wf) {
   return null;
 }
 
-async function submitNovelaiImage(promptText, { onProgress, width, height, negativePrompt } = {}) {
+async function submitNovelaiImage(promptText, { onProgress, width, height, negativePrompt, normalizeCountTags, signal } = {}) {
   const novelaiArtist = String(config.comfyui.novelaiArtist || '').trim();
   const qualityPrompt = String(config.comfyui.novelaiQualityPrompt || '').trim();
-  const finalPrompt = [qualityPrompt, novelaiArtist, finalizeCountTags(String(promptText || '').trim())]
+  const text = String(promptText || '').trim();
+  const finalPrompt = [qualityPrompt, novelaiArtist, normalizeCountTags ? finalizeCountTags(text) : text]
     .filter(Boolean)
     .join(', ');
   if (!finalPrompt) throw new Error('画面描述为空');
@@ -141,6 +142,7 @@ async function submitNovelaiImage(promptText, { onProgress, width, height, negat
     steps: settings.novelaiSteps, sampler: settings.novelaiSampler,
     noiseSchedule: settings.novelaiNoiseSchedule, scale: settings.novelaiGuidance,
     negativePrompt: negativePrompt ?? settings.novelaiNegativePrompt ?? '',
+    signal,
   });
   const { images } = payload;
   onProgress?.({ phase: 'executed' });
@@ -477,13 +479,16 @@ async function submitWithRetry(rawPrompt, {
   imageProvider = config.comfyui.imageProvider,
   localComfyHealth,
   outputScope,
-  normalizeComfyCountTags = true,
+  normalizeCountTags = true,
+  normalizeComfyCountTags = normalizeCountTags,
+  signal,
 } = {}) {
+  signal?.throwIfAborted();
   if (!sourceWorkflow && imageProvider === 'novelai') {
     // NovelAI receives the same prepared scene description and artist tags as ComfyUI,
     // but does not use either character or global LoRA data.
     const gameDimensions = scene === 'game' || outputScope === 'game';
-    return submitNovelaiImage(rawPrompt, { artist, onProgress, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
+    return submitNovelaiImage(rawPrompt, { artist, onProgress, normalizeCountTags, signal, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
   }
 
   // 1. 汇总数量标签。需要保留原料原文的自然语言提示词会显式跳过此步。
@@ -511,6 +516,7 @@ async function submitWithRetry(rawPrompt, {
   let lastResult = null;
 
   for (let attempt = 0; attempt <= submitRetries; attempt++) {
+    signal?.throwIfAborted();
     if (attempt > 0) {
       console.log(`[imageSkill] ComfyUI submit retry ${attempt}/${submitRetries} — re-randomizing seed`);
       if (sourceWorkflow) wf = randomizeWorkflowSeeds(wf);
@@ -525,7 +531,7 @@ async function submitWithRetry(rawPrompt, {
     try {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
-      }, recomposed?.generation);
+      }, recomposed?.generation, { signal });
       reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
@@ -533,6 +539,7 @@ async function submitWithRetry(rawPrompt, {
       }
       lastResult = result;
     } catch (err) {
+      signal?.throwIfAborted();
       console.error(`[imageSkill] ComfyUI attempt ${attempt + 1} failed:`, err.message);
       if (reportComfyConnectionFailure(localComfyHealth, err)) return { ...unavailableImageResult(), wfMode };
       lastResult = { success: false, images: [], source: null, error: err.message };
@@ -561,6 +568,8 @@ function imageProviderForRequest(opts) {
 }
 
 async function _execute(rawPrompt, opts) {
+  const { signal } = opts;
+  signal?.throwIfAborted();
   const provider = imageProviderForRequest(opts);
   if (isImageProviderUnavailable(provider)) return unavailableImageResult();
   const submissionOptions = {
@@ -574,7 +583,7 @@ async function _execute(rawPrompt, opts) {
     // 原图重生完全跳过提示词加工与当前角色/全局配置，仍共用并发槽与提交重试。
     if (opts.sourceWorkflow) {
       if (_limitEnabled()) {
-        await acquireSlot();
+        await acquireSlot(signal);
         slotAcquired = true;
       }
       if (isImageProviderUnavailable(provider)) return unavailableImageResult();
@@ -590,9 +599,10 @@ async function _execute(rawPrompt, opts) {
     });
     opts.onPromptPrepared?.(preparation.promptRefined);
     if (_limitEnabled()) {
-      await acquireSlot();
+      await acquireSlot(signal);
       slotAcquired = true;
     }
+    signal?.throwIfAborted();
     if (isImageProviderUnavailable(provider)) return unavailableImageResult();
     const result = await saveGameOutput(await submitWithRetry(preparation.promptRefined, submissionOptions), opts);
     return {

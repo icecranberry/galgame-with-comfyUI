@@ -34,6 +34,30 @@
     }
   },
   {
+    "id": "ach_line_meta",
+    "name": "等等不对劲",
+    "desc": "头顶好像飘着几个数字。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "line": {
+        "meta": 1
+      }
+    }
+  },
+  {
+    "id": "ach_parallel_peer",
+    "name": "平行串门",
+    "desc": "在另一条时间线撞见了熟人。",
+    "tier": 1,
+    "hidden": true,
+    "cond": {
+      "tags": [
+        "平行串门"
+      ]
+    }
+  },
+  {
     "id": "ach_wins_15",
     "name": "天选之人",
     "desc": "一生检定成功 15 次以上",
@@ -207,6 +231,42 @@
     }
   },
   {
+    "id": "ach_cuisine_5",
+    "name": "味觉造物主",
+    "desc": "厨艺线成为味觉造物主",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "cuisine": 5
+      }
+    }
+  },
+  {
+    "id": "ach_mystic_5",
+    "name": "天机掌柜",
+    "desc": "玄学线成为天机掌柜",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "mystic": 5
+      }
+    }
+  },
+  {
+    "id": "ach_maker_5",
+    "name": "赛博鲁班",
+    "desc": "手搓线成为赛博鲁班",
+    "tier": 2,
+    "hidden": false,
+    "cond": {
+      "track": {
+        "maker": 5
+      }
+    }
+  },
+  {
     "id": "ach_end_ascend",
     "name": "白日飞升",
     "desc": "渡过雷劫，从此不用交物业费。",
@@ -244,6 +304,16 @@
     "hidden": true,
     "cond": {
       "ending": "system"
+    }
+  },
+  {
+    "id": "ach_end_meta",
+    "name": "破壁而出",
+    "desc": "顺手把游戏窗口关上了。",
+    "tier": 2,
+    "hidden": true,
+    "cond": {
+      "ending": "meta"
     }
   },
   {
@@ -327,6 +397,21 @@
         "startup": 4,
         "slacker": 2
       }
+    }
+  },
+  {
+    "id": "ach_maker_remote",
+    "name": "那三颗螺丝",
+    "desc": "当年拆遥控器多出的零件，最后手搓成了机械师。",
+    "tier": 3,
+    "hidden": true,
+    "cond": {
+      "track": {
+        "maker": 4
+      },
+      "tags": [
+        "手痒拆家"
+      ]
     }
   }
 ]

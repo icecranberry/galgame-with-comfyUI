@@ -253,7 +253,7 @@
       <!-- 新闻详情：盖在版面上的「摊开的一页」 -->
       <Transition name="np-detail-fade">
         <div v-if="detailArticle" class="np-detail" @click.self="closeDetail">
-          <div class="np-detail-scroll">
+          <div class="np-detail-scroll" :class="{ 'np-detail-scroll--illustrated': detailArticle.image }">
             <div class="np-detail-bar">
               <span class="np-cat" :class="{ 'np-cat-lead': detailArticle.kind === 'lead' }">{{ detailArticle.cat }}</span>
               <span
@@ -279,22 +279,24 @@
               <img v-if="detailArticle.avatar" :src="detailArticle.avatar" alt="" class="np-lead-avatar" />
               特约记者 · {{ detailArticle.author }}
             </div>
-            <figure v-if="detailArticle.image" class="np-detail-figure" @click="zoomSrc = detailArticle.image">
-              <img :src="detailArticle.image" :alt="detailArticle.title" />
-              <figcaption class="np-detail-caption">▲ 本报插画 · 点击放大</figcaption>
-            </figure>
-            <div v-else class="np-img-placeholder np-detail-nofimg">
-              <span>{{ isToday ? '配图印刷中…' : '本期配图缺失' }}</span>
-              <linshe-button
-                class="np-regen-btn"
-                variant="ghost"
-                size="sm"
-                :loading="regenLoading[detailRegenKey]"
-                @click.stop="regenPaperImage(detailArticle.kind, detailArticle.index)"
-                @keydown.enter.stop
-              >重新生成配图</linshe-button>
+            <div class="np-detail-body">
+              <figure v-if="detailArticle.image" class="np-detail-figure" @click="zoomSrc = detailArticle.image">
+                <img :src="detailArticle.image" :alt="detailArticle.title" />
+                <figcaption class="np-detail-caption">▲ 本报插画 · 点击放大</figcaption>
+              </figure>
+              <div v-else class="np-img-placeholder np-detail-nofimg">
+                <span>{{ isToday ? '配图印刷中…' : '本期配图缺失' }}</span>
+                <linshe-button
+                  class="np-regen-btn"
+                  variant="ghost"
+                  size="sm"
+                  :loading="regenLoading[detailRegenKey]"
+                  @click.stop="regenPaperImage(detailArticle.kind, detailArticle.index)"
+                  @keydown.enter.stop
+                >重新生成配图</linshe-button>
+              </div>
+              <p class="np-detail-text">{{ detailArticle.content }}</p>
             </div>
-            <p class="np-detail-text">{{ detailArticle.content }}</p>
           </div>
         </div>
       </Transition>
@@ -1278,6 +1280,9 @@ onBeforeUnmount(() => {
 .np-detail-scroll::-webkit-scrollbar {
   display: none;
 }
+.np-detail-scroll--illustrated {
+  max-width: 1200px;
+}
 .np-detail-bar {
   display: flex;
   align-items: center;
@@ -1330,8 +1335,14 @@ onBeforeUnmount(() => {
   letter-spacing: 0.1em;
   color: #6b5a48;
 }
+.np-detail-body {
+  display: flow-root;
+  margin-top: 16px;
+}
 .np-detail-figure {
-  margin: 16px 0 0;
+  float: right;
+  width: min(68%, calc(100% - 15rem));
+  margin: 0 0 12px clamp(16px, 2vw, 28px);
   border: 1px solid rgba(58, 42, 26, 0.4);
   padding: 5px;
   background: #fffdf8;
@@ -1340,9 +1351,7 @@ onBeforeUnmount(() => {
 .np-detail-figure img {
   display: block;
   width: 100%;
-  max-height: 46vh;
-  object-fit: contain;
-  background: rgba(58, 42, 26, 0.05);
+  height: auto;
   border-radius: 2px;
 }
 .np-detail-caption {
@@ -1353,16 +1362,16 @@ onBeforeUnmount(() => {
   color: #6b5a48;
 }
 .np-detail-nofimg {
-  flex: none;
   min-height: 140px;
-  margin-top: 16px;
+  margin: 0 0 16px;
 }
 .np-detail-text {
-  margin: 16px 0 0;
+  margin: 0;
   font-size: 15px;
   line-height: 2.05;
   text-align: justify;
   white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .np-detail-text::first-letter {
   float: left;
@@ -1506,8 +1515,10 @@ onBeforeUnmount(() => {
   .np-colophon-hint {
     display: none;
   }
-  .np-detail-figure img {
-    max-height: 38vh;
+  .np-detail-figure {
+    float: none;
+    width: auto;
+    margin: 0 0 16px;
   }
 }
 </style>
