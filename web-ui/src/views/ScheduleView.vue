@@ -50,6 +50,7 @@
               :key="c.id"
               :char="c"
               @select="onSelectChar(c.id)"
+              @avatar="(character, event) => avatarMenu?.open(character, event)"
               @peek="onCardPeek(c.id)"
               @diary="onOpenDiary(c)"
               @wake="onCardWake(c.id)"
@@ -114,6 +115,7 @@
       :loading="detailLoading"
       :peek-busy="peekBusy"
       :regenerating="detailRegenerating"
+      @avatar="(character, event) => avatarMenu?.open(character, event)"
       @close="drawerOpen = false"
       @peek="onPeek"
       @peek-at="onPeekAt"
@@ -222,7 +224,16 @@
             <!-- 底部信息栏（原 pk-top + footer 合并） -->
             <div class="pk-bar">
               <div class="pk-char">
-                <div class="pk-char-avatar">
+                <div
+                  class="pk-char-avatar"
+                  :role="peekChar ? 'button' : undefined"
+                  :tabindex="peekChar ? 0 : undefined"
+                  :aria-label="peekChar ? `${peekChar.display_name}的角色操作` : undefined"
+                  :aria-haspopup="peekChar ? 'dialog' : undefined"
+                  @click.stop="openPeekAvatarMenu"
+                  @keydown.enter.stop.prevent="openPeekAvatarMenu"
+                  @keydown.space.stop.prevent="openPeekAvatarMenu"
+                >
                   <img v-if="peekChar?.avatar_path" :src="peekChar.avatar_path" class="pk-char-avatar-img" alt="" />
                   <span v-else class="pk-char-avatar-text">{{ peekChar?.display_name?.charAt(0) || '' }}</span>
                 </div>
@@ -396,12 +407,13 @@
         </div>
       </Transition>
     </Teleport>
+    <CharacterAvatarMenu ref="avatarMenu" :open-schedule="openAvatarSchedule" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, inject, watch, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useDiaryStore } from '../stores/diary.js'
 import { useChatStore } from '../stores/chat.js'
@@ -410,6 +422,7 @@ import { onEvent } from '../stores/unifiedStream.js'
 import * as api from '../api/index.js'
 import CharacterStatusCard from '../components/CharacterStatusCard.vue'
 import CharacterDetailDrawer from '../components/CharacterDetailDrawer.vue'
+import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import GearIcon from '../components/GearIcon.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
@@ -423,6 +436,8 @@ const store = useScheduleStore()
 const diaryStore = useDiaryStore()
 const settingsStore = useSettingsStore()
 const router = useRouter()
+const route = useRoute()
+const avatarMenu = ref<InstanceType<typeof CharacterAvatarMenu> | null>(null)
 
 const isMobile = inject('isMobile')
 const toggleMobileSidebar = inject('toggleMobileSidebar')
@@ -864,6 +879,26 @@ onUnmounted(() => {
 function onFilter(key: string) { activeFilter.value = key }
 
 let detailRequestSequence = 0
+watch([() => route.query.character_id, () => store.characters], ([value, characters]) => {
+  if (route.path !== '/schedule' || typeof value !== 'string') return
+  const id = Number(value)
+  if (!characters.some(character => character.id === id)) return
+  openAvatarSchedule(id)
+  const query = { ...route.query }
+  delete query.character_id
+  router.replace({ query })
+}, { immediate: true })
+
+function openAvatarSchedule(id: number) {
+  if (peekOpen.value) onPeekClose()
+  if (!drawerOpen.value || selectedCharId.value !== id) onSelectChar(id)
+}
+
+function openPeekAvatarMenu(event: MouseEvent | KeyboardEvent) {
+  peekTooltipVisible.value = false
+  avatarMenu.value?.open(peekChar.value, event)
+}
+
 async function onSelectChar(id: number) {
   const sequence = ++detailRequestSequence
   const current = () => sequence === detailRequestSequence && selectedCharId.value === id && drawerOpen.value
@@ -1603,6 +1638,7 @@ function finishReset() {
 }
 .pk-char { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pk-char-avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pk-char-avatar[role='button'] { cursor: pointer; }
 .pk-char-avatar-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .pk-char-avatar-text { color: var(--on-accent); font-size: 13px; font-weight: 600; line-height: 1; user-select: none; }
 .pk-char b { display: block; font-size: 0.85rem; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -64,7 +64,7 @@
         <div class="waterfall-row" :style="{ '--cols': colCount }">
           <div v-for="(col, ci) in activeColumns" :key="ci" class="waterfall-col stagger">
             <div v-for="evt in col" :key="evt.id">
-              <EventCard :event="evt" @updated="onEventUpdated" />
+              <EventCard :event="evt" @updated="onEventUpdated" @avatar="(character, event) => avatarMenu?.open(character, event)" />
               <linshe-button v-if="evt.town_origin" variant="link" size="sm" @click="returnToTown()">来自{{ evt.town_origin.sourceName }}的线索 · 回到小镇</linshe-button>
             </div>
           </div>
@@ -117,7 +117,7 @@
           <div class="waterfall-row" :style="{ '--cols': colCount }">
             <div v-for="(col, ci) in historyColumns" :key="'hc_' + ci" class="waterfall-col">
               <div v-for="eh in col" :key="'h_' + eh.id">
-                <EventCard :event="eh" :conclusion="eh.conclusion" compact />
+                <EventCard :event="eh" :conclusion="eh.conclusion" compact @avatar="(character, event) => avatarMenu?.open(character, event)" />
                 <linshe-button v-if="eh.town_origin" variant="link" size="sm" @click="returnToTown()">来自{{ eh.town_origin.sourceName }}的线索 · 回到小镇</linshe-button>
               </div>
             </div>
@@ -127,6 +127,7 @@
     </div>
 
     </div><!-- /events-scroll -->
+    <CharacterAvatarMenu ref="avatarMenu" />
   </div>
 </template>
 
@@ -138,6 +139,7 @@ import { useEventsStore } from '../stores/events.js'
 import { useChatStore } from '../stores/chat.js'
 import * as api from '../api/index.js'
 import EventCard from '../components/EventCard.vue'
+import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import LibraryModal from '../components/LibraryModal.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
@@ -160,6 +162,7 @@ const stirring = ref(false)
 const pageEl = ref(null)
 const scrollEl = ref(null)
 const topbarEl = ref(null)
+const avatarMenu = ref(null)
 
 const characters = computed(() => chat.characters.filter(c => !c.events_disabled).sort((a, b) => (a.display_name || '').localeCompare(b.display_name || '', 'zh-CN')))
 

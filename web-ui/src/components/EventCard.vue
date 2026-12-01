@@ -8,7 +8,17 @@
 
     <!-- 头部：角色信息 -->
     <div class="preview-header">
-      <div class="preview-avatar" :style="avatarStyle" @click.stop="goToChat">
+      <div
+        class="preview-avatar"
+        :style="avatarStyle"
+        :role="event.character_id ? 'button' : undefined"
+        :tabindex="event.character_id ? 0 : undefined"
+        :aria-label="event.character_id ? `${event.display_name}的角色操作` : undefined"
+        :aria-haspopup="event.character_id ? 'dialog' : undefined"
+        @click.stop="openAvatarMenu"
+        @keydown.enter.stop.prevent="openAvatarMenu"
+        @keydown.space.stop.prevent="openAvatarMenu"
+      >
         <span v-if="!event.avatar_path">{{ event.display_name?.charAt(0) }}</span>
       </div>
       <div class="preview-header-info">
@@ -217,7 +227,6 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, inject } from 'vue'
 import { pageOnWheel } from '../utils/horizontalScroll.js'
-import { useRouter } from 'vue-router'
 import { useEventsStore } from '../stores/events.js'
 import * as api from '../api/index.js'
 import ImageLightbox from './ImageLightbox.vue'
@@ -227,7 +236,6 @@ import { useImageServiceStatus } from '../stores/imageService.js'
 
 const confirmFn = inject('confirm')
 const toastFn = inject('toast', null)
-const router = useRouter()
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -235,7 +243,7 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   initialOpen: { type: Boolean, default: false },
 })
-const emit = defineEmits(['updated', 'closed'])
+const emit = defineEmits(['updated', 'closed', 'avatar'])
 const store = useEventsStore()
 
 const isBuildingFeature = computed(() => props.event?.sourceType === 'building_feature')
@@ -393,10 +401,10 @@ const avatarStyle = computed(() => {
   return a ? { backgroundImage: `url(${a})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}
 })
 
-function goToChat() {
-  if (props.event.character_id) {
-    router.push('/chat/' + props.event.character_id)
-  }
+function openAvatarMenu(event) {
+  const { character_id: id, display_name, avatar_path } = props.event
+  if (!id) return
+  emit('avatar', { id, display_name, avatar_path }, event)
 }
 
 // ── 详情 ──

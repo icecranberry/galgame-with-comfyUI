@@ -7,7 +7,16 @@
           <div class="dr-header">
             <!-- Row 1: 头像 + 信息 + 关闭 -->
             <div class="dr-row1">
-              <div class="dr-avatar">
+              <div
+                class="dr-avatar"
+                :role="char ? 'button' : undefined"
+                :tabindex="char ? 0 : undefined"
+                :aria-label="char ? `${char.display_name}的角色操作` : undefined"
+                :aria-haspopup="char ? 'dialog' : undefined"
+                @click.stop="emit('avatar', char, $event)"
+                @keydown.enter.stop.prevent="emit('avatar', char, $event)"
+                @keydown.space.stop.prevent="emit('avatar', char, $event)"
+              >
                 <img v-if="char?.avatar_path" :src="char.avatar_path" class="dr-avatar-img" alt="" />
                 <span v-else class="dr-avatar-text">{{ char?.display_name?.charAt(0) || '' }}</span>
               </div>
@@ -212,7 +221,7 @@ const props = defineProps<{
   regenerating?: boolean
 }>()
 
-const emit = defineEmits(['close', 'peek', 'regenerate', 'chat', 'wakePhone', 'wakeDoor', 'peekAt', 'updated', 'diary'])
+const emit = defineEmits(['close', 'peek', 'regenerate', 'chat', 'wakePhone', 'wakeDoor', 'peekAt', 'updated', 'diary', 'avatar'])
 const toastFn = inject('toast', null) as any
 const notify = (msg: string, type?: string) => { try { toastFn?.(msg, type) } catch { /* toast 不可用时静默 */ } }
 
@@ -426,6 +435,7 @@ onUnmounted(() => {
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
+.dr-avatar[role='button'] { cursor: pointer; }
 .dr-avatar-img {
   width: 100%; height: 100%;
   object-fit: cover;

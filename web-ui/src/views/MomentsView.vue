@@ -91,6 +91,7 @@
           :post="post"
           @preview="onPreview"
           @share="onShare"
+          @avatar="(character, event) => avatarMenu?.open(character, event)"
         />
       </TransitionGroup>
 
@@ -118,6 +119,7 @@
       :visible="true"
       @close="onShareClose"
     />
+    <CharacterAvatarMenu ref="avatarMenu" />
   </div>
 </template>
 
@@ -128,6 +130,7 @@ import { useChatStore } from '../stores/chat.js'
 import { useRoute } from 'vue-router'
 import { loadUserConfig, loadUserAvatar } from '../userConfig.js'
 import MomentCard from '../components/MomentCard.vue'
+import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import UserMomentComposer from '../components/UserMomentComposer.vue'
 import ShareCard from '../components/ShareCard.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -177,6 +180,7 @@ const sharePost = ref(null)
 // 分享用图：以朋友圈里摊在最前面的那张为准（分享图只出一张）
 const shareImage = ref('')
 const scrollContainer = ref(null)
+const avatarMenu = ref(null)
 
 // 筛选条能横向滚动时，鼠标停在上面滚到两端也不带动页面
 function onFilterWheel(e) {
@@ -231,7 +235,7 @@ watch(() => moments.scrollToTopSignal, async () => {
   }
 })
 
-// 从群聊头像进入时按角色筛选；手动进入朋友圈则恢复全部
+// 从角色头像进入时按角色筛选；手动进入朋友圈则恢复全部
 watch(() => route.query.character_id, (val) => {
   const id = val ? Number(val) : null
   if (id) moments.setFilter(id)

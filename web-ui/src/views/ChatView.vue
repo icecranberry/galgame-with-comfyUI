@@ -1827,7 +1827,12 @@ onMounted(async () => {
   await nextTick()
   scrollToBottom(true)  // 首次加载强制滚底
   setupResizeObserver()  // 之后由 ResizeObserver 追底（图片加载等异步布局变化）
-  if (!isMobile) inputEl.value?.focus()
+  if (routedId && chat.activeChar?.id === routedId && route.query.profile === '1') {
+    openCharEditor()
+    const query = { ...route.query }
+    delete query.profile
+    router.replace({ query })
+  } else if (!isMobile) inputEl.value?.focus()
   setupMobileKeyboard()
   // selectChar 之后拉取实时好感度（避免被 selectChar 清空）
   fetchRealtimeAffinity()

@@ -15,7 +15,16 @@
     >
       <!-- 顶部：头像 + 名字 -->
       <div class="card-top">
-        <div class="avatar-box">
+        <div
+          class="avatar-box"
+          role="button"
+          tabindex="0"
+          :aria-label="`${char.display_name}的角色操作`"
+          aria-haspopup="dialog"
+          @click.stop="$emit('avatar', char, $event)"
+          @keydown.enter.stop.prevent="$emit('avatar', char, $event)"
+          @keydown.space.stop.prevent="$emit('avatar', char, $event)"
+        >
           <img v-if="char.avatar_path" :src="char.avatar_path" class="avatar-img" alt="" />
           <span v-else class="avatar-text">{{ char.display_name.charAt(0) }}</span>
         </div>
@@ -139,7 +148,7 @@ const props = defineProps<{
   char: any
 }>()
 
-const emit = defineEmits(['select', 'peek', 'wake', 'pin', 'diary'])
+const emit = defineEmits(['select', 'peek', 'wake', 'pin', 'diary', 'avatar'])
 
 const wakeShaking = ref(false)
 const wakeBusy = ref(false)

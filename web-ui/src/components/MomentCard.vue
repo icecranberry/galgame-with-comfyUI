@@ -4,8 +4,14 @@
     <div class="moment-header">
       <div
         class="moment-avatar avatar-wiggle"
-        :class="{ 'is-user': isUserPost }"
-        @click="goToChat"
+        :class="{ 'is-user': isUserPost, 'is-clickable': post.character_id }"
+        :role="post.character_id ? 'button' : undefined"
+        :tabindex="post.character_id ? 0 : undefined"
+        :aria-label="post.character_id ? `${headerName}的角色操作` : undefined"
+        :aria-haspopup="post.character_id ? 'dialog' : undefined"
+        @click="openAuthorMenu"
+        @keydown.enter.stop.prevent="openAuthorMenu"
+        @keydown.space.stop.prevent="openAuthorMenu"
       >
         <img
           v-if="headerAvatar"
@@ -306,7 +312,6 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick, inject, useId, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useMomentsStore } from '../stores/moments.js'
 import { useChatStore } from '../stores/chat.js'
 import { userAvatar, userNickname } from '../userConfig.js'
@@ -324,9 +329,8 @@ const props = defineProps({
   post: { type: Object, required: true },
 })
 
-const emit = defineEmits(['preview', 'share'])
+const emit = defineEmits(['preview', 'share', 'avatar'])
 
-const router = useRouter()
 const moments = useMomentsStore()
 const chat = useChatStore()
 const isMobile = inject('isMobile')
@@ -358,10 +362,9 @@ function closeMenuOnOutside(e) {
   showMenu.value = false
 }
 
-function goToChat() {
-  if (props.post.character_id) {
-    router.push('/chat/' + props.post.character_id)
-  }
+function openAuthorMenu(event) {
+  if (!props.post.character_id) return
+  emit('avatar', { id: props.post.character_id, display_name: headerName.value, avatar_path: headerAvatar.value }, event)
 }
 const comments = computed(() => props.post._comments || [])
 const visibleContent = computed(() => stripMomentImageRequest(props.post.content || ''))
@@ -834,11 +837,11 @@ function formatTime(iso) {
   background: #e07b6c;
   display: flex; align-items: center; justify-content: center;
   color: #fff; font-size: 22px; font-weight: 700; flex-shrink: 0;
-  cursor: pointer;
   overflow: hidden; /* 镇民立绘放大裁头时在圆框内裁切 */
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.moment-avatar:hover {
+.moment-avatar.is-clickable { cursor: pointer; }
+.moment-avatar.is-clickable:hover {
   transform: scale(1.08);
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
 }

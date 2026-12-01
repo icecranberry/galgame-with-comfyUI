@@ -25,7 +25,13 @@
           :key="m.id"
           class="group-avatar-cell avatar-clickable"
           :style="m.avatar_path ? {} : { background: 'var(--accent)' }"
-          @click.stop="openAvatarMenu(m, $event)"
+          role="button"
+          tabindex="0"
+          :aria-label="`${m.display_name}的角色操作`"
+          aria-haspopup="dialog"
+          @click.stop="avatarMenu?.open(m, $event)"
+          @keydown.enter.stop.prevent="avatarMenu?.open(m, $event)"
+          @keydown.space.stop.prevent="avatarMenu?.open(m, $event)"
         >
           <img v-if="m.avatar_path" :src="m.avatar_path" class="group-avatar-img" alt="" />
           <span v-else>{{ m.display_name.charAt(0) }}</span>
@@ -72,7 +78,10 @@
             class="msg-avatar"
             :class="{ 'avatar-clickable': msg.role !== 'user' && memberOf(msg) }"
             :style="msgAvatarSrc(msg) ? {} : { background: 'var(--accent)' }"
+            v-bind="msgAvatarActionAttrs(msg)"
             @click="openMsgAvatarMenu(msg, $event)"
+            @keydown.enter.stop.prevent="openMsgAvatarMenu(msg, $event)"
+            @keydown.space.stop.prevent="openMsgAvatarMenu(msg, $event)"
           >
             <img v-if="msgAvatarSrc(msg)" :src="msgAvatarSrc(msg)" class="avatar-img" loading="lazy" decoding="async" alt="" />
             <span v-else class="avatar-fallback">{{ avatarFallback(msg) }}</span>
@@ -376,35 +385,7 @@
       @deleted="onGroupImageDeleted"
     />
 
-    <!-- 点头像弹出的成员操作小窗 -->
-    <Teleport to="body">
-      <Transition name="avatar-pop">
-        <div v-if="avatarMenu" class="avatar-pop-layer" @click.self="avatarMenu = null">
-          <div class="avatar-pop-card" :style="avatarMenuStyle" role="dialog" aria-label="成员操作">
-            <div class="avatar-pop-head">
-              <div class="avatar-pop-avatar" :style="avatarMenu.member.avatar_path ? {} : { background: 'var(--accent)' }">
-                <img v-if="avatarMenu.member.avatar_path" :src="avatarMenu.member.avatar_path" class="avatar-img" alt="" />
-                <span v-else class="avatar-pop-fallback">{{ avatarMenu.member.display_name?.charAt(0) || '?' }}</span>
-              </div>
-              <div class="avatar-pop-info">
-                <div class="avatar-pop-name">{{ avatarMenu.member.display_name }}</div>
-                <div class="avatar-pop-sub">群聊成员</div>
-              </div>
-            </div>
-            <div class="avatar-pop-actions">
-              <div class="avatar-pop-btn" role="button" tabindex="0" @keydown.enter.prevent="startPrivateChat(avatarMenu.member)" @keydown.space.prevent="startPrivateChat(avatarMenu.member)" @click="startPrivateChat(avatarMenu.member)">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                <span>私聊</span>
-              </div>
-              <div class="avatar-pop-btn" role="button" tabindex="0" @keydown.enter.prevent="viewMemberMoments(avatarMenu.member)" @keydown.space.prevent="viewMemberMoments(avatarMenu.member)" @click="viewMemberMoments(avatarMenu.member)">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-                <span>查看ta的朋友圈</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <CharacterAvatarMenu ref="avatarMenu" subtitle="群聊成员" />
   </div>
 </template>
 
@@ -415,12 +396,12 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted, inject } from '
 import { useRoute, useRouter } from 'vue-router'
 import { useGroupsStore } from '../stores/groups.js'
 import { useChatStore } from '../stores/chat.js'
-import { useMomentsStore } from '../stores/moments.js'
 import { getConfig, updateGroupActivity, updateGroupSummaryInterval, updateGroupTemperature, listGalleryImages } from '../api/index.js'
 import { userAvatar, loadUserAvatar } from '../userConfig.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import ImageGenBubble from '../components/ImageGenBubble.vue'
 import GroupAlbumModal from '../components/GroupAlbumModal.vue'
+import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import AvatarCropper from '../components/AvatarCropper.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import LinsheSlider from '../components/ui/LinsheSlider.vue'
@@ -439,7 +420,6 @@ useSpeechAutoPlay(() => route.path.startsWith('/group/') ? `group:${route.params
 const router = useRouter()
 const store = useGroupsStore()
 const chat = useChatStore()
-const momentsStore = useMomentsStore()
 const confirmFn = inject('confirm', null)
 const toast = inject('toast', null)
 const { touchedSpeechBubble, clearSpeechBubble, onSpeechPointerDown, onSpeechPointerMove, revealSpeechBubble } = useSpeechBubbleControls(() => route.params.id)
@@ -535,41 +515,14 @@ function onImageClick(url) {
   previewUrl.value = url
 }
 
-const AVATAR_POP_W = 320
-const AVATAR_POP_H = 168
-const avatarMenuStyle = computed(() => {
-  const menu = avatarMenu.value
-  if (!menu) return {}
-  const gap = 12
-  const viewportW = window.innerWidth
-  const viewportH = window.innerHeight
-  let left = Math.min(menu.x + gap, viewportW - AVATAR_POP_W - gap)
-  let top = menu.y + gap
-  if (top + AVATAR_POP_H > viewportH - gap) top = menu.y - AVATAR_POP_H - gap
-  left = Math.max(gap, Math.min(left, viewportW - AVATAR_POP_W - gap))
-  top = Math.max(gap, Math.min(top, viewportH - AVATAR_POP_H - gap))
-  return { left: `${left}px`, top: `${top}px` }
-})
-
-function openAvatarMenu(member, event) {
-  if (!member?.id) return
-  avatarMenu.value = { member, x: event?.clientX ?? 0, y: event?.clientY ?? 0 }
-}
-
 function openMsgAvatarMenu(msg, event) {
-  const member = memberOf(msg)
-  if (member) openAvatarMenu(member, event)
+  if (msg.role !== 'user') avatarMenu.value?.open(memberOf(msg), event)
 }
 
-function startPrivateChat(member) {
-  avatarMenu.value = null
-  router.push(`/chat/${member.id}`)
-}
-
-function viewMemberMoments(member) {
-  avatarMenu.value = null
-  momentsStore.setFilter(member.id)
-  router.push({ path: '/moments', query: { character_id: member.id } })
+function msgAvatarActionAttrs(msg) {
+  const member = msg.role === 'user' ? null : memberOf(msg)
+  if (!member) return {}
+  return { role: 'button', tabindex: 0, 'aria-label': `${member.display_name}的角色操作`, 'aria-haspopup': 'dialog' }
 }
 
 /** 适配 ImageGenBubble 的 msg 结构：群聊 images 存 url 字符串数组，组件期望 [{url}] */
@@ -1275,50 +1228,6 @@ async function clearGroupAvatar() {
 .avatar-clickable { cursor:pointer; transition:filter 0.15s ease, transform 0.15s ease; }
 .avatar-clickable:hover { filter:brightness(0.93); }
 .avatar-clickable:active { transform:scale(0.96); }
-
-/* ── 点头像弹出的成员操作小窗 ── */
-.avatar-pop-layer {
-  position: fixed; inset: 0; z-index: 1200;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-}
-.avatar-pop-card {
-  position: fixed; width: 320px; max-width: calc(100vw - 24px); min-height: 150px;
-  background: var(--popover-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: 0 14px 42px rgba(60, 34, 25, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  padding: 14px;
-}
-.avatar-pop-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.avatar-pop-avatar {
-  width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  color: #fff;
-}
-.avatar-pop-fallback { font-size: 17px; font-weight: 700; user-select: none; }
-.avatar-pop-info { min-width: 0; }
-.avatar-pop-name {
-  font-size: 15px; font-weight: 600; color: var(--text-bright);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.avatar-pop-sub { font-size: 11px; color: var(--text-secondary); margin-top: 3px; }
-.avatar-pop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.avatar-pop-btn {
-  min-height: 42px; padding: 8px 4px;
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  border: 1px solid rgba(var(--accent-rgb), 0.26); border-radius: 12px;
-  background: var(--bg-secondary); color: var(--text-primary);
-  font-size: 12px; font-weight: 600; cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
-  user-select: none;
-}
-.avatar-pop-btn:hover { background: var(--bg-tertiary); border-color: var(--accent); color: var(--accent); }
-.avatar-pop-btn:active { transform: scale(0.97); }
-.avatar-pop-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
-.avatar-pop-enter-active, .avatar-pop-leave-active { transition: opacity 0.16s ease, transform 0.16s ease; }
-.avatar-pop-enter-from, .avatar-pop-leave-to { opacity: 0; transform: translateY(-4px) scale(0.97); }
 
 
 .msg-col { display:flex; flex-direction:column; max-width:75%; }
