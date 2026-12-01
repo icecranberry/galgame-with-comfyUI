@@ -673,6 +673,7 @@ import { getCharacterPortrait, addPortrait, updatePortrait, deletePortrait } fro
 import { useSettingsStore } from '../stores/settings.js'
 import { useEventsStore } from '../stores/events.js'
 import { useScheduleStore } from '../stores/schedule.js'
+import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -1579,19 +1580,15 @@ await chat.uploadAvatar(base64)
 
 const messageGroups = computed(() => {
 const groups = []
-for (const msg of chat.visibleMessages) {
-const lastGroup = groups[groups.length - 1]
-if (lastGroup) {
-const lastMsg = lastGroup.msgs[lastGroup.msgs.length - 1]
-const diff = Math.abs(new Date(msg.created_at) - new Date(lastMsg.created_at))
-if (diff <= 10 * 60 * 1000) {
-  lastGroup.msgs.push(msg)
-  continue
+const messages = chat.visibleMessages
+const dividers = timeDividerIndexes(messages, { splitNewSends: true })
+messages.forEach((msg, idx) => {
+if (groups.length && !dividers.has(idx)) {
+  groups[groups.length - 1].msgs.push(msg)
+  return
 }
-}
-const t = timeLabel(msg.created_at)
-groups.push({ label: t, msgs: [msg] })
-}
+groups.push({ label: timeLabel(msg.created_at), msgs: [msg] })
+})
 return groups
 })
 

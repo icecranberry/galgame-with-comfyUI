@@ -65,7 +65,7 @@
 
         <div ref="msgListInner" class="msg-list-inner">
           <template v-for="(msg, idx) in store.visibleMessages" :key="msg.id">
-          <!-- 时间分隔符（与私聊同款：间隔超 10 分钟显示） -->
+          <!-- 时间分隔符（与私聊同款：同一时间段超过 10 分钟另起） -->
           <div v-if="showTimeDivider(idx)" class="time-divider">{{ timeLabel(msg.created_at) }}</div>
           <div v-if="msg.id === store.lastSeenDividerId" class="last-seen-divider" role="separator" aria-label="上次看到这里">
             <span>上次看到这里</span>
@@ -413,6 +413,7 @@ import { loadSpeech, stopSpeech, speechEnabled } from '../stores/speech.js'
 import { useSpeechAutoPlay } from '../composables/useSpeechAutoPlay.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import { useGroupEntryScroll } from '../composables/useGroupEntryScroll.js'
+import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
 import '../styles/speechBubble.css'
 
 const route = useRoute()
@@ -562,15 +563,12 @@ function isSameSpeaker(idx) {
   return cur.role === prev.role && cur.speaker_character_id === prev.speaker_character_id
 }
 
-// ── 时间分隔符（与私聊同款规则：相邻消息间隔超 10 分钟显示一条时间） ──
+// ── 时间分隔符（与私聊同款：同一时间段超过 10 分钟另起一条时间） ──
+
+const timeDividers = computed(() => timeDividerIndexes(store.visibleMessages))
 
 function showTimeDivider(idx) {
-  const cur = store.visibleMessages[idx]
-  if (!cur?.created_at) return false
-  if (idx === 0) return true
-  const prev = store.visibleMessages[idx - 1]
-  if (!prev?.created_at) return false
-  return Math.abs(new Date(cur.created_at) - new Date(prev.created_at)) > 10 * 60 * 1000
+  return timeDividers.value.has(idx)
 }
 
 function timeLabel(iso) {
