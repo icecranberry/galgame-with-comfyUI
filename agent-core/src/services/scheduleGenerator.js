@@ -339,6 +339,8 @@ export function parseAndValidateSchedule(raw, displayName) {
 function repairScheduleBoundaries(activities) {
   const day = 24 * 60;
   const timeline = activities.map(activity => {
+    // 模型常把当天最后一段的结束时间写成 24:00，它等价于次日 00:00；先归一化再解析，否则整份日程会被判废
+    if (activity && activity.endTime === '24:00') activity.endTime = '00:00';
     const start = minuteOf(activity.startTime);
     const end = minuteOf(activity.endTime);
     if (start === null || end === null || start === end) throw new Error('日程时间格式无效');
