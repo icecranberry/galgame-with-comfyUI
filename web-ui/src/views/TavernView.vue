@@ -411,6 +411,7 @@
     <!-- 招募预览的修正外观：结果回填到待确认的角色卡草稿（尚未创建角色，无最近图片入口） -->
     <AppearanceRefineModal
       v-model="showRecruitRefine"
+      recruitment
       :display-name="recruit.result?.display_name || ''"
       :base-prompt="recruit.result?.base_prompt || ''"
       :initial-image="recruitRefineImage"

@@ -80,13 +80,13 @@ async function fetchMoegirlJson(url, timeoutMs) {
  * @param {string} rawQuery - 用户原始输入
  * @returns {Promise<{name: string, context: string}>} 提取结果，失败时 name 返回原 query
  */
-async function extractNameForSearch(rawQuery) {
+async function extractNameForSearch(rawQuery, llmOptions) {
   if (!rawQuery || rawQuery.length < 2) return { name: rawQuery, context: '' };
   try {
     const result = await chatSync([
       { role: 'system', content: '你是一个动漫游戏角色搜索关键词提取器和纠错器。从用户输入中提取核心角色名称和所属作品。\n如果角色名有错别字（如输入"芙宁哪"→纠正为"芙宁娜"），请自动纠正为正确的官方名称。\n输出格式：角色名|作品名\n如果没有作品名，只输出角色名，|后面留空。\n\n示例：\n输入：绝区零里的千夏\n输出：千夏|绝区零\n输入：芙宁娜（原神）\n输出：芙宁娜|原神\n输入：帮我看一下雷电将军的背景故事\n输出：雷电将军|\n输入：一个金发双马尾的傲娇角色\n输出：金发双马尾傲娇角色|\n输入：芙宁哪\n输出：芙宁娜|原神\n输入：我想要钟离\n输出：钟离|原神' },
       { role: 'user', content: rawQuery },
-    ], { temperature: 0, label: '网络搜索', thinking: { type: 'disabled' }, forceDisableThinking: true });
+    ], { ...llmOptions, temperature: 0, label: '网络搜索', thinking: { type: 'disabled' }, forceDisableThinking: true });
     const trimmed = (result || '').trim();
     const pipeIdx = trimmed.indexOf('|');
     if (pipeIdx !== -1) {
@@ -113,11 +113,11 @@ export async function searchCharacterInfo(query) {
 }
 
 /** 图片独立于文本传递，避免 base64 进入人格生成提示词及搜索缓存。 */
-export async function searchCharacterReference(query, { name, ip, includeImage = true, preferAkasha = false, signal, onStage } = {}) {
+export async function searchCharacterReference(query, { name, ip, includeImage = true, preferAkasha = false, signal, onStage, llmOptions } = {}) {
   // 先用 LLM 提取核心角色名 + 作品上下文，提升萌娘百科搜索命中率
   const identity = name || (ip && /^[\p{L}\p{N}· ._-]{1,40}$/u.test(query))
     ? { name: name || query, context: '' }
-    : await extractNameForSearch(query);
+    : await extractNameForSearch(query, llmOptions);
   const searchName = identity.name;
   const context = ip ?? identity.context;
 

@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { createVertexClient, clearVertexTokenCache, vertexBaseURL } from './vertex-client.js';
 import { randomUUID, createHash } from 'node:crypto';
-import { config, updateFreeEggEnabled, FREE_EGG_MODELS } from '../config.js';
+import { config, getProfileConnection, updateFreeEggEnabled, FREE_EGG_MODELS } from '../config.js';
 import { compressLlmImageInputs } from '../services/llmImageInput.js';
 import { acquireSlot, releaseSlot } from '../services/llmConcurrency.js';
 import { recordLlmCall } from '../services/llmTelemetry.js';
@@ -10,6 +10,36 @@ import { buildAgentRequest, readAgentResponse } from './agentStream.js';
 import { applyThinking, applyForcedThinking, isThinkingModeRejected, normalizeThinkingEffort, stripRejectedThinkingParams } from './thinkingMode.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
+
+// Captured once for a turn with tool continuations or format retries. Only internal callers
+// can carry this symbol; request options sent to the provider never contain connection details.
+const requestRoute = Symbol('llmRequestRoute');
+
+export function captureLlmRoute(requestClass = 'slow') {
+  const fast = requestClass === 'fast';
+  const profileId = (fast && config.llmRouting.fastProfileId) || config.llmRouting.activeProfileId;
+  const freeEgg = config.llm.freeEgg;
+  const source = fast && config.llmRouting.fastProfileId && !freeEgg
+    ? getProfileConnection(profileId) : config.llm;
+  if (!source) throw new Error('找不到快速请求配置，请在 LLM 设置中重新选择');
+  const llm = {
+    requestClass: fast ? 'fast' : 'slow', profileId: freeEgg ? '免费鸡蛋' : profileId || '默认配置',
+    profileName: freeEgg ? '免费鸡蛋' : source.profileName || profileId || '默认配置',
+    split: Boolean(config.llmRouting.fastProfileId) && !freeEgg,
+    connectionType: source.connectionType, baseURL: source.baseURL, apiKey: source.apiKey,
+    model: source.model, maxTokens: source.maxTokens, thinkingMode: source.thinkingMode,
+    headers: source.headers, extraBody: source.extraBody, freeEgg,
+    vertexRegion: source.vertexRegion, vertexServiceAccount: source.vertexServiceAccount,
+    mergeMessages: source.mergeMessages ?? config.features.mergeMessages,
+  };
+  return { requestClass: llm.requestClass, [requestRoute]: llm };
+}
+
+function routeFor(opts) {
+  const captured = opts[requestRoute];
+  if (captured && (!captured.freeEgg || config.llm.freeEgg)) return captured;
+  return captureLlmRoute(opts.requestClass)[requestRoute];
+}
 
 function isThinkingActiveInParams(params) {
   return Boolean(
@@ -24,7 +54,7 @@ function isThinkingActiveInParams(params) {
 async function createWithThinkingFallback(
   createFn,
   params,
-  { extraBody = {}, forced = false, label, signal, canFallbackToConfigured = false, configuredParams = null, applyLimits = null, onFallbackParams = null } = {},
+  { llm, extraBody = {}, forced = false, label, signal, canFallbackToConfigured = false, configuredParams = null, applyLimits = null, onFallbackParams = null } = {},
 ) {
   let activeParams = params;
   let canUseConfigured = canFallbackToConfigured && Boolean(configuredParams);
@@ -40,7 +70,7 @@ async function createWithThinkingFallback(
         applyLimits?.(activeParams);
         thinkingEnabled = isThinkingActiveInParams(activeParams);
         onFallbackParams?.(activeParams);
-        console.warn(`[${providerLabel()} → ${label}] 强制开启思考失败，按 LLM 设置重试：${err.message}`);
+        console.warn(`[${providerLabel(llm)} → ${label}] 强制开启思考失败，按 LLM 设置重试：${err.message}`);
         continue;
       }
       const next = stripRejectedThinkingParams(activeParams, err, { extraBody, forced, thinkingEnabled });
@@ -48,14 +78,16 @@ async function createWithThinkingFallback(
       activeParams = next;
       thinkingEnabled = isThinkingActiveInParams(activeParams);
       onFallbackParams?.(activeParams);
-      console.warn(`[${providerLabel()} → ${label}] 兼容接口拒绝思考参数，已自动降级重试：${err.message}`);
+      console.warn(`[${providerLabel(llm)} → ${label}] 兼容接口拒绝思考参数，已自动降级重试：${err.message}`);
     }
   }
 }
 
 /** 神说使用结构化原生工具流，不合并消息、不丢弃 tool 角色、不自动重放。 */
-export async function* chatAgentStream(messages, { tools = [], toolChoice = 'auto', terminalTool, signal, label = '神说', requestId, forceThinking = true, forceThinkingMode, thinkingEffort = 'low', temperature = 0.72, requestBudget, response_format } = {}) {
-  const llm = { ...config.llm, model: config.llm.freeEgg ? freeEggCandidates()[0] : config.llm.model };
+export async function* chatAgentStream(messages, opts = {}) {
+  const { tools = [], toolChoice = 'auto', terminalTool, signal, label = '神说', requestId, forceThinking = true, forceThinkingMode, thinkingEffort = 'low', temperature = 0.72, requestBudget, response_format } = opts;
+  const route = routeFor(opts);
+  const llm = route.freeEgg ? { ...route, model: freeEggCandidates()[0] } : route;
   if (!llm.model) throw new Error('请先配置支持思考与工具调用的模型');
   const effort = normalizeThinkingEffort(thinkingEffort, 'low');
   const forceOn = forceThinking && effort !== 'off';
@@ -65,8 +97,8 @@ export async function* chatAgentStream(messages, { tools = [], toolChoice = 'aut
     applyForcedThinking(params, forcedMode, llm, effort, { includeThoughts: forceOn && forcedMode === 'enabled', includeExclude: forceOn && forcedMode === 'enabled' });
   }
   if (response_format) params.response_format = response_format;
-  applyOutputTokenLimit(params, requestBudget?.maxOutputTokens);
-  if (isDeepseek()) params.stream_options = { ...params.stream_options, include_usage: true };
+  applyOutputTokenLimit(params, requestBudget?.maxOutputTokens ?? llm.maxTokens, llm.baseURL);
+  if (isDeepseek(llm)) params.stream_options = { ...params.stream_options, include_usage: true };
   const logLabel = requestId ? `${label} [${requestId}]` : label;
   let usage;
   let stream;
@@ -74,10 +106,14 @@ export async function* chatAgentStream(messages, { tools = [], toolChoice = 'aut
   let reasoning = '';
   let response;
   let outcome = 'interrupted';
+  const queueStart = Date.now();
+  const limited = llm.split && llm.requestClass === 'slow' && _limitEnabled();
+  if (limited) await acquireSyncSlot(signal);
+  const queueMs = Date.now() - queueStart;
   try {
     signal?.throwIfAborted();
     requestBudget?.validate(params, messages);
-    console.log(`\n══════════ [${providerLabel()} → ${logLabel}] ══════════`);
+    console.log(`\n══════════ [${providerLabel(llm)} → ${logLabel}] ══════════`);
     console.log(JSON.stringify(compressLogMessages(params.messages), null, 2));
     console.log(`[${logLabel}] model=${params.model}, tools=${tools.length}, tool_choice=${params.tool_choice ?? 'none'}, max_tokens=${params.max_completion_tokens ?? params.max_tokens}`);
     if (!forceThinking) {
@@ -86,16 +122,20 @@ export async function* chatAgentStream(messages, { tools = [], toolChoice = 'aut
     }
     console.log(`[${logLabel} 可用工具] ${tools.map(tool => tool.function?.name).filter(Boolean).join(', ')}`);
     console.log('────────────────────────────────────────────────');
+    const sentAt = Date.now();
     stream = await createWithThinkingFallback(
-      active => getClient().chat.completions.create(active, { signal, maxRetries: 0 }),
+      active => getClient(llm).chat.completions.create(active, { signal, maxRetries: 0 }),
       params,
-      { extraBody: llm.extraBody, forced: Boolean(forceOn || forcedMode), label: logLabel, signal },
+      { llm, extraBody: llm.extraBody, forced: Boolean(forceOn || forcedMode), label: logLabel, signal },
     );
-    console.log(`[${providerLabel()} ← ${logLabel} start]`);
+    console.log(`[${providerLabel(llm)} ← ${logLabel} start]`);
     for await (const event of readAgentResponse(stream, { signal, allowEmpty: !forceThinking, terminalTool })) {
       if (event.type === 'usage') usage = event.usage;
       else {
-        if (event.type === 'text_delta') content += event.text;
+        if (event.type === 'text_delta') {
+          if (!content && event.text) console.log(`[${providerLabel(llm)} ← ${logLabel}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
+          content += event.text;
+        }
         if (event.type === 'reasoning_delta') reasoning += event.text;
         if (event.type === 'assistant_end') response = event.message;
         yield event;
@@ -104,15 +144,16 @@ export async function* chatAgentStream(messages, { tools = [], toolChoice = 'aut
     outcome = 'completed';
   } catch (error) {
     outcome = signal?.aborted ? 'cancelled' : 'failed';
-    console.error(`[${providerLabel()} ← ${logLabel}] ${outcome}:`, error.message);
+    console.error(`[${providerLabel(llm)} ← ${logLabel}] ${outcome}:`, error.message);
     if (forceThinking && (error.status === 400 || error.status === 422)) throw new Error('当前模型或接口不接受神说的思考 / 工具协议，请检查模型配置；本轮未完成的工具不会执行。');
     throw error;
   } finally {
+    if (limited) releaseSlot();
     stream?.controller?.abort?.();
-    console.log(`[${providerLabel()} ← ${logLabel} end] ${outcome}`);
-    logResponse(outcome === 'completed' ? logLabel : `${logLabel}（流中断，已收到的部分）`, content, reasoning, forcedMode ?? (forceOn ? 'enabled' : undefined));
+    console.log(`[${providerLabel(llm)} ← ${logLabel} end] ${outcome}`);
+    logResponse(llm, outcome === 'completed' ? logLabel : `${logLabel}（流中断，已收到的部分）`, content, reasoning, forcedMode ?? (forceOn ? 'enabled' : undefined));
     if (response?.tool_calls?.length) {
-      console.log(`[${providerLabel()} ← ${logLabel} 工具调用]`);
+      console.log(`[${providerLabel(llm)} ← ${logLabel} 工具调用]`);
       console.log(JSON.stringify(response.tool_calls, null, 2));
     }
     logUsage(logLabel, usage);
@@ -121,28 +162,29 @@ export async function* chatAgentStream(messages, { tools = [], toolChoice = 'aut
   }
 }
 
-function isDeepseek() {
-  return config.llm.connectionType !== 'vertexai' && (config.llm.baseURL || '').includes('deepseek.com');
+function isDeepseek(llm) {
+  return llm.connectionType !== 'vertexai' && (llm.baseURL || '').includes('deepseek.com');
 }
 
-function providerLabel() {
-  if (config.llm.connectionType === 'vertexai') return 'Google Vertex AI';
-  const url = config.llm.baseURL || '';
+function providerLabel(llm) {
+  const prefix = llm.requestClass ? `${llm.requestClass}/${llm.profileName} · ${llm.model} · ` : '';
+  if (llm.connectionType === 'vertexai') return prefix + 'Google Vertex AI';
+  const url = llm.baseURL || '';
   try {
-    return new URL(url).hostname;
+    return prefix + new URL(url).hostname;
   } catch {
-    return url || 'LLM';
+    return prefix + (url || 'LLM');
   }
 }
 
-function configuredThinking() {
-  if (config.llm.thinkingMode === 'omit') return null;
-  return { type: config.llm.thinkingMode === 'enabled' ? 'enabled' : 'disabled' };
+function configuredThinking(llm) {
+  if (llm.thinkingMode === 'omit') return null;
+  return { type: llm.thinkingMode === 'enabled' ? 'enabled' : 'disabled' };
 }
 
 // 统一使用设置页的输出额度，旧业务参数不再单独限制输出。
 // extraBody 可选择协议字段，但数值始终以 MAX_tokens 设置为准。
-function applyOutputTokenLimit(params, maxTokens = config.llm.maxTokens, baseURL = config.llm.baseURL) {
+function applyOutputTokenLimit(params, maxTokens, baseURL) {
   const field = Object.hasOwn(params, 'max_completion_tokens') ? 'max_completion_tokens' : 'max_tokens';
   delete params.max_tokens;
   delete params.max_completion_tokens;
@@ -158,55 +200,48 @@ function outputLogLimit(label) {
 }
 
 // 思考内容仅进入日志，不混入业务正文；完整打印，便于检查服务商实际返回的内容。
-function logReasoning(label, reasoning, thinkingMode = config.llm.thinkingMode) {
+function logReasoning(llm, label, reasoning, thinkingMode = llm.thinkingMode) {
   // 未开启思考且没有返回思考内容时，不输出空标题和缺失提示。
   if (!reasoning && thinkingMode !== 'enabled') return;
-  console.log(`[${providerLabel()} ← ${label} 思考链]`);
+  console.log(`[${providerLabel(llm)} ← ${label} 思考链]`);
   console.log(reasoning || '(服务商未返回思考内容)');
 }
 
-function logResponse(label, content, reasoning, thinkingMode) {
-  logReasoning(label, reasoning, thinkingMode);
-  console.log(`[${providerLabel()} ← ${label} 正文]`);
+function logResponse(llm, label, content, reasoning, thinkingMode) {
+  logReasoning(llm, label, reasoning, thinkingMode);
+  console.log(`[${providerLabel(llm)} ← ${label} 正文]`);
   const outputText = content || '';
   const outputLimit = outputLogLimit(label);
   console.log(outputLimit === Infinity ? outputText : outputText.slice(0, outputLimit));
   if (outputLimit !== Infinity && outputText.length > outputLimit) console.log(`... (${outputText.length} chars total, truncated)`);
 }
 
-// 复用单个 OpenAI 客户端实例，避免每次调用都创建新的 HTTP Agent
-// 频繁创建 client 会实例化底层 undici 连接池，在高并发场景下浪费 FD 和内存
-let _client = null;
-function getClient() {
-  if (config.llm.connectionType === 'vertexai') {
-    if (!_client) _client = createVertexClient(config.llm);
-    return _client;
-  }
-  if (!_client) {
-    const opts = {
-      baseURL: config.llm.baseURL,
-      apiKey: config.llm.apiKey,
-    };
-    const headers = config.llm.headers;
-    if (headers && Object.keys(headers).length > 0) {
-      opts.defaultHeaders = headers;
-    }
-    // 每日免费鸡蛋：端点免 Key。SDK 构造时要求 apiKey 非 undefined（用随机占位符绕过），
-    // 且值为 null 的请求头会被 SDK 从请求中删除 → 真正不发送 Authorization。
-    // 2026-09 起 zen 免费档强制要求 x-opencode-session 头（否则 400 MissingSessionID），
-    // 与 apiKey 占位符共用同一个随机 UUID，客户端生命周期内保持不变。
-    if (config.llm.freeEgg) {
+// Shared requests reuse the same connection; an in-flight snapshot remains usable after edits.
+const clients = new Map();
+function getClient(llm) {
+  const key = llm.profileId;
+  const signature = JSON.stringify([llm.connectionType, llm.baseURL, llm.apiKey, llm.headers,
+    llm.vertexServiceAccount, llm.vertexRegion, llm.freeEgg]);
+  const cached = clients.get(key);
+  if (cached?.signature === signature) return cached.client;
+  let client;
+  if (llm.connectionType === 'vertexai') {
+    client = createVertexClient(llm);
+  } else {
+    const opts = { baseURL: llm.baseURL, apiKey: llm.apiKey, defaultHeaders: llm.headers };
+    if (llm.freeEgg) {
       const sessionId = randomUUID();
-      opts.apiKey = sessionId; // 占位符，非真实凭据
-      opts.defaultHeaders = { Authorization: null, 'x-opencode-session': sessionId, ...(opts.defaultHeaders || {}) };
+      opts.apiKey = sessionId;
+      opts.defaultHeaders = { Authorization: null, 'x-opencode-session': sessionId, ...llm.headers };
     }
-    _client = new OpenAI(opts);
+    client = new OpenAI(opts);
   }
-  return _client;
+  clients.set(key, { signature, client });
+  return client;
 }
 
 export function resetClient() {
-  _client = null;
+  clients.clear();
   clearVertexTokenCache();
 }
 
@@ -346,7 +381,7 @@ async function _chatSyncFreeEgg(messages, opts) {
  * @param {number} opts.maxRetries - SDK 内部重试次数；与外层 retries 独立，缺省不变
  * @param {boolean} opts.returnMeta - true 时返回 { content, finishReason }（判断是否被服务端长度限制截断）；缺省仍只返回 content 字符串
  * @param {boolean} opts.freeEggFailover - false 禁止免费模型轮换/回退自有端点，缺省保持旧行为
- * @param {boolean} opts.interactive - true 时不排后台并发队列：用户正在等待结果，与主聊天流一样直接请求
+ * @param {boolean} opts.interactive - 共用配置时保留既有交互请求的免排队行为。分开配置时按 requestClass 分流。
  * 单次请求用 { signal, timeout: 10000, retries: 0, maxRetries: 0, freeEggFailover: false }。
  */
 export async function chatSync(messages, opts = {}) {
@@ -357,9 +392,10 @@ export async function chatSync(messages, opts = {}) {
   if (opts.maxRetries !== undefined && (!Number.isSafeInteger(opts.maxRetries) || opts.maxRetries < 0)) {
     throw new TypeError('chatSync maxRetries must be a nonnegative integer');
   }
+  opts = { ...opts, [requestRoute]: routeFor(opts) };
   messages = await compressLlmImageInputs(messages);
   try {
-    const result = config.llm.freeEgg
+    const result = opts[requestRoute].freeEgg
       ? await _chatSyncFreeEgg(messages, opts)
       : await _chatSyncInner(messages, opts);
     return opts.returnMeta ? result : result.content;
@@ -421,14 +457,14 @@ async function syncRetryDelay(ms, signal) {
  * 用当前或表单中的 LLM 配置发一次最小对话请求，用于设置页的连接测试。
  * 不修改全局 config，也不走免费鸡蛋/并发队列，避免影响真实聊天请求。
  */
-export async function testLlmConnection({ baseURL, apiKey, model, maxTokens = config.llm.maxTokens, thinkingMode = config.llm.thinkingMode, headers = {}, extraBody = {}, connectionType = config.llm.connectionType, vertexServiceAccount = config.llm.vertexServiceAccount, vertexRegion = config.llm.vertexRegion } = {}) {
+export async function testLlmConnection({ baseURL = config.llm.baseURL, apiKey = config.llm.apiKey, model = config.llm.model, maxTokens = config.llm.maxTokens, thinkingMode = config.llm.thinkingMode, headers = {}, extraBody = {}, connectionType = config.llm.connectionType, vertexServiceAccount = config.llm.vertexServiceAccount, vertexRegion = config.llm.vertexRegion } = {}) {
   if (connectionType === 'magpie') {
     ({ baseURL, apiKey, model, maxTokens } = MAGPIE_PRESET);
     headers = {};
     extraBody = {};
   }
   if (maxTokens !== undefined && !isValidMaxTokens(maxTokens)) throw Object.assign(new Error('MAX_tokens 必须为正整数'), { status: 400 });
-  const effectiveBaseURL = connectionType === 'vertexai' ? vertexBaseURL(vertexRegion) : String(baseURL || config.llm.baseURL || '').trim().replace(/\/+$/, '');
+  const effectiveBaseURL = connectionType === 'vertexai' ? vertexBaseURL(vertexRegion) : String(baseURL || '').trim().replace(/\/+$/, '');
   if (!effectiveBaseURL) throw new Error('API 地址未配置');
   try {
     const parsed = new URL(effectiveBaseURL);
@@ -437,8 +473,8 @@ export async function testLlmConnection({ baseURL, apiKey, model, maxTokens = co
     throw new Error('API 地址格式无效');
   }
 
-  const effectiveModel = model || config.llm.model || 'deepseek-flash';
-  const effectiveApiKey = apiKey ?? config.llm.apiKey ?? '';
+  const effectiveModel = model || 'deepseek-flash';
+  const effectiveApiKey = apiKey ?? '';
   const effectiveHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
   const effectiveExtraBody = extraBody && typeof extraBody === 'object' && !Array.isArray(extraBody) ? extraBody : {};
 
@@ -469,7 +505,7 @@ export async function testLlmConnection({ baseURL, apiKey, model, maxTokens = co
   const response = await createWithThinkingFallback(
     active => client.chat.completions.create(active),
     params,
-    { extraBody: effectiveExtraBody, forced: false, label: '连接测试' },
+    { llm: { baseURL: effectiveBaseURL, connectionType }, extraBody: effectiveExtraBody, forced: false, label: '连接测试' },
   );
   return {
     ok: true,
@@ -500,11 +536,15 @@ function compressLogMessages(messages) {
   });
 }
 
-async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-flash', temperature = 0.7, response_format, thinking, forceDisableThinking = false, forceThinkingMode, thinkingEffort, fallbackToConfiguredThinking = false, label = 'sync', retries = 2, retryDelay = 1000, signal, timeout, maxRetries, requestBudget, interactive = false } = {}) {
+async function _chatSyncInner(messages, opts) {
+  const llm = routeFor(opts);
+  const { model = llm.model || 'deepseek-flash', temperature = 0.7, response_format, thinking, forceDisableThinking = false, forceThinkingMode, thinkingEffort, fallbackToConfiguredThinking = false, label = 'sync', retries = 2, retryDelay = 1000, signal, timeout, maxRetries, requestBudget, interactive = false } = opts;
   throwIfSyncAborted(signal);
-  if (config.features.mergeMessages && !requestBudget) messages = mergeConsecutiveRoles(messages);
-  const limited = !interactive && _limitEnabled();
+  if (llm.mergeMessages && !requestBudget) messages = mergeConsecutiveRoles(messages);
+  const queueStart = Date.now();
+  const limited = llm.requestClass !== 'fast' && (llm.split || !interactive) && _limitEnabled();
   if (limited) await acquireSyncSlot(signal);
+  const queueMs = Date.now() - queueStart;
   try {
   throwIfSyncAborted(signal);
   const requestOptions = {};
@@ -526,10 +566,10 @@ async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-
   // 调用方显式传入 thinking/null 时仍可覆盖全局设置。
   const requestedEffort = normalizeThinkingEffort(thinkingEffort, 'low');
   const explicitOff = forceDisableThinking || requestedEffort === 'off';
-  const effectiveThinking = explicitOff ? { type: 'disabled' } : (thinking === undefined ? configuredThinking() : thinking);
-  applyThinking(params, effectiveThinking, config.llm.connectionType, requestedEffort, config.llm);
+  const effectiveThinking = explicitOff ? { type: 'disabled' } : (thinking === undefined ? configuredThinking(llm) : thinking);
+  applyThinking(params, effectiveThinking, llm.connectionType, requestedEffort, llm);
   // 合并自定义请求体参数（extraBody 可覆盖上述默认值以适配自定义 API）
-  const extraBody = config.llm.extraBody;
+  const extraBody = llm.extraBody;
   if (extraBody && Object.keys(extraBody).length > 0) {
     Object.assign(params, extraBody);
   }
@@ -537,16 +577,16 @@ async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-
   // 旧业务开关也走完整的提供商参数适配，并且优先于任何开启思考的参数。
   const forcedMode = explicitOff ? 'disabled' : forceThinkingMode;
   if (forcedMode === 'enabled' || forcedMode === 'disabled') {
-    applyForcedThinking(params, forcedMode, config.llm, thinkingEffort ?? 'high');
+    applyForcedThinking(params, forcedMode, llm, thinkingEffort ?? 'high');
   }
-  applyOutputTokenLimit(params, requestBudget?.maxOutputTokens);
+  applyOutputTokenLimit(params, requestBudget?.maxOutputTokens ?? llm.maxTokens, llm.baseURL);
   let canFallbackThinking = forcedMode === 'enabled' && fallbackToConfiguredThinking;
 
   // 日志打印时压缩 ANIMA3 模板内容，避免刷屏
   const logMsgs = compressLogMessages(messages);
   // 先缓存请求日志，等响应返回后一起输出，避免并行调用时控制台输出串行
   const requestLog =
-    `\n══════════ [${providerLabel()} → ${label}] ══════════\n` +
+    `\n══════════ [${providerLabel(llm)} → ${label}] ══════════\n` +
     (forcedMode ? `[thinking-policy] ${JSON.stringify({ model: params.model, forcedMode,
       thinking: params.thinking, reasoning_effort: params.reasoning_effort,
       enable_thinking: params.enable_thinking, reasoningEnabled: params.reasoning?.enabled,
@@ -561,24 +601,25 @@ async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-
       // 重试前等待（指数退避）
       if (attempt > 0) {
         const delay = retryDelay * Math.pow(2, attempt - 1);
-        console.warn(`[${providerLabel()}] ▸ 第 ${attempt}/${retries} 次重试 (${delay}ms 后退避)...`);
+        console.warn(`[${providerLabel(llm)}] ▸ 第 ${attempt}/${retries} 次重试 (${delay}ms 后退避)...`);
         await syncRetryDelay(delay, signal);
       }
 
       throwIfSyncAborted(signal);
       requestBudget?.validate(params, messages);
+      const sentAt = Date.now();
       const res = await createWithThinkingFallback(
-        active => getClient().chat.completions.create(active, requestOptions),
+        active => getClient(llm).chat.completions.create(active, requestOptions),
         params,
         {
-          extraBody,
+          llm, extraBody,
           forced: Boolean(forcedMode),
           label,
           signal,
           canFallbackToConfigured: canFallbackThinking,
           configuredParams,
           applyLimits: active => {
-            applyOutputTokenLimit(active, requestBudget?.maxOutputTokens);
+            applyOutputTokenLimit(active, requestBudget?.maxOutputTokens ?? llm.maxTokens, llm.baseURL);
             requestBudget?.validate(active, messages);
           },
           onFallbackParams: next => {
@@ -593,8 +634,8 @@ async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-
 
       // 请求+响应一起输出，保证每次调用的日志是完整的原子块
       console.log(requestLog);
-      console.log(`[${providerLabel()} ← ${label}]`);
-      logResponse(label, content, choice.message.reasoning_content, forcedMode ?? config.llm.thinkingMode);
+      console.log(`[${providerLabel(llm)} ← ${label}] 排队 ${queueMs}ms · 响应 ${Date.now() - sentAt}ms`);
+      logResponse(llm, label, content, choice.message.reasoning_content, forcedMode ?? llm.thinkingMode);
       logUsage(label, res.usage);
       recordLlmCall(label, res.usage);
       console.log('═════════════════════════════════════════════\n');
@@ -611,14 +652,14 @@ async function _chatSyncInner(messages, { model = config.llm.model || 'deepseek-
 
       if (attempt < retries && isRetryableError(err)) {
         console.warn(
-          `[${providerLabel()} ← ${label}] 失败 (status=${status}, code=${code}, msg=${msg}), ` +
+          `[${providerLabel(llm)} ← ${label}] 失败 (status=${status}, code=${code}, msg=${msg}), ` +
           `准备重试 (${attempt + 1}/${retries})`
         );
         continue;
       }
       // 不可重试或已耗尽重试次数 → 抛出
       console.log(requestLog);
-      console.log(`[${providerLabel()} ← ${label}] ❌ 最终失败: status=${status}, code=${code}, msg=${msg}`);
+      console.log(`[${providerLabel(llm)} ← ${label}] ❌ 最终失败: status=${status}, code=${code}, msg=${msg}`);
       recordLlmCall(label, null, { failed: true });
       console.log('═════════════════════════════════════════════\n');
       throw err;
@@ -681,10 +722,11 @@ async function* _chatStreamFreeEgg(messages, opts) {
  * @returns {AsyncGenerator<string>}
  */
 export async function* chatStream(messages, opts = {}) {
+  opts = { ...opts, [requestRoute]: routeFor(opts) };
   messages = await compressLlmImageInputs(messages);
   let anyYielded = false;
   try {
-    if (config.llm.freeEgg) {
+    if (opts[requestRoute].freeEgg) {
       for await (const delta of _chatStreamFreeEgg(messages, opts)) {
         anyYielded = true;
         yield delta;
@@ -704,23 +746,28 @@ export async function* chatStream(messages, opts = {}) {
   }
 }
 
-async function* _chatStreamInner(messages, {
-  model = config.llm.model || 'deepseek-flash',
-  temperature = 0.7,
-  thinking,
-  forceDisableThinking = false,
-  forceThinkingMode,
-  thinkingEffort,
-  label = 'stream',
-  signal, // AbortSignal：客户端断开时中止上游请求，避免空烧 token
-} = {}) {
-  if (config.features.mergeMessages) messages = mergeConsecutiveRoles(messages);
-  if (_limitEnabled()) await acquireSlot();
+async function* _chatStreamInner(messages, opts) {
+  const llm = routeFor(opts);
+  const {
+    model = llm.model || 'deepseek-flash',
+    temperature = 0.7,
+    thinking,
+    forceDisableThinking = false,
+    forceThinkingMode,
+    thinkingEffort,
+    label = 'stream',
+    signal, // AbortSignal：客户端断开时中止上游请求，避免空烧 token
+  } = opts;
+  if (llm.mergeMessages) messages = mergeConsecutiveRoles(messages);
+  const queueStart = Date.now();
+  const limited = llm.requestClass !== 'fast' && _limitEnabled();
+  if (limited) await acquireSyncSlot(signal);
+  const queueMs = Date.now() - queueStart;
   let total = '';
   let reasoning = '';
 
   try {
-    console.log(`\n══════════ [${providerLabel()} → ${label}] ══════════`);
+    console.log(`\n══════════ [${providerLabel(llm)} → ${label}] ══════════`);
     // 压缩 ANIMA3 等超长模板的日志输出
     const logMsgs = compressLogMessages(messages);
     console.log(JSON.stringify(logMsgs, null, 2));
@@ -735,33 +782,34 @@ async function* _chatStreamInner(messages, {
 
     const requestedEffort = normalizeThinkingEffort(thinkingEffort, 'low');
     const explicitOff = forceDisableThinking || requestedEffort === 'off';
-    const effectiveThinking = explicitOff ? { type: 'disabled' } : (thinking === undefined ? configuredThinking() : thinking);
-    applyThinking(params, effectiveThinking, config.llm.connectionType, requestedEffort, config.llm);
+    const effectiveThinking = explicitOff ? { type: 'disabled' } : (thinking === undefined ? configuredThinking(llm) : thinking);
+    applyThinking(params, effectiveThinking, llm.connectionType, requestedEffort, llm);
 
     // 流式 usage（缓存命中率）：末尾 chunk 携带。仅对官方 API 发送，
     // 第三方渠道可能不认识 stream_options 直接报错。
-    if (isDeepseek()) {
+    if (isDeepseek(llm)) {
       params.stream_options = { include_usage: true };
     }
 
     // 合并自定义请求体参数（extraBody 可覆盖上述默认值以适配自定义 API）
-    const extraBody = config.llm.extraBody;
+    const extraBody = llm.extraBody;
     if (extraBody && Object.keys(extraBody).length > 0) {
       Object.assign(params, extraBody);
     }
     const forcedMode = explicitOff ? 'disabled' : forceThinkingMode;
     if (forcedMode === 'enabled' || forcedMode === 'disabled') {
-      applyForcedThinking(params, forcedMode, config.llm, thinkingEffort ?? 'high');
+      applyForcedThinking(params, forcedMode, llm, thinkingEffort ?? 'high');
     }
-    applyOutputTokenLimit(params);
+    applyOutputTokenLimit(params, llm.maxTokens, llm.baseURL);
 
+    const sentAt = Date.now();
     const stream = await createWithThinkingFallback(
-      active => getClient().chat.completions.create(active, { signal }),
+      active => getClient(llm).chat.completions.create(active, { signal }),
       params,
-      { extraBody, forced: Boolean(forcedMode), label, signal },
+      { llm, extraBody, forced: Boolean(forcedMode), label, signal },
     );
 
-    console.log(`[${providerLabel()} ← ${label} start]`);
+    console.log(`[${providerLabel(llm)} ← ${label} start]`);
 
     let usage = null;
     for await (const chunk of stream) {
@@ -775,28 +823,29 @@ async function* _chatStreamInner(messages, {
       if (typeof messageDelta?.reasoning_content === 'string') reasoning += messageDelta.reasoning_content;
       const delta = messageDelta?.content;
       if (delta) {
+        if (!total) console.log(`[${providerLabel(llm)} ← ${label}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
         total += delta;
         yield delta;
       }
     }
 
-    console.log(`[${providerLabel()} ← ${label} end]`);
-    logResponse(label, total || '(empty)', reasoning, forcedMode ?? config.llm.thinkingMode);
+    console.log(`[${providerLabel(llm)} ← ${label} end]`);
+    logResponse(llm, label, total || '(empty)', reasoning, forcedMode ?? llm.thinkingMode);
     logUsage(label, usage);
     recordLlmCall(label, usage);
     console.log('═══════════════════════════════════════════════\n');
   } catch (err) {
-    if (reasoning) logReasoning(`${label}（流中断，已收到的部分）`, reasoning);
+    if (reasoning) logReasoning(llm, `${label}（流中断，已收到的部分）`, reasoning);
     // 客户端主动中断不是错误，静默返回
     if (signal?.aborted || err.name === 'AbortError') {
-      console.log(`[${providerLabel()} ← ${label}] aborted by client`);
+      console.log(`[${providerLabel(llm)} ← ${label}] aborted by client`);
       return;
     }
-    console.error(`[${providerLabel()} ← ${label}] stream error:`, err.message);
+    console.error(`[${providerLabel(llm)} ← ${label}] stream error:`, err.message);
     recordLlmCall(label, null, { failed: true });
     throw err;
   } finally {
-    if (_limitEnabled()) releaseSlot();
+    if (limited) releaseSlot();
   }
 }
 

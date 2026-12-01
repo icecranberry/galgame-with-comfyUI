@@ -13,6 +13,7 @@
  * - concludeEvent(): 到期/完成后生成结局，存入记忆
  */
 
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { randomUUID } from 'node:crypto';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
 import { appendOathRing } from './oathUtils.js';
@@ -647,6 +648,7 @@ ${customKeyUnderstanding}
  * 生成下一步分支
  */
 export async function generateNextBranch(character, event, choice, deps = {}) {
+  const route = captureLlmRoute('fast');
   const db = getDb();
   const now = new Date();
   const branchTimeExtensionMinutes = 5;
@@ -667,7 +669,7 @@ export async function generateNextBranch(character, event, choice, deps = {}) {
   const expiresAt = new Date(event.expires_at + 'Z');
   if (now >= expiresAt) {
     db.prepare(`UPDATE character_events SET processing = 0 WHERE id = ?`).run(event.id);
-    await concludeEvent(character, event, event.engaged ? 'completed' : 'expired');
+    await concludeEvent(character, event, event.engaged ? 'completed' : 'expired', route);
     return null;
   }
 
@@ -865,6 +867,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
     rawBranchResult = '';
     try {
       rawBranchResult = await (deps.llm?.chatSync || chatWithPreset)(msgs, {
+        ...route,
         presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件分支',
         lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg2], characterName: displayName2 },
       });
@@ -1028,7 +1031,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
 /**
  * 生成结局并存入记忆
  */
-export async function concludeEvent(character, event, outcome) {
+export async function concludeEvent(character, event, outcome, route = {}) {
   const db = getDb();
   console.log(`[eventGen] Concluding event "${event.title}" for ${character.display_name} (engaged=${event.engaged}, outcome=${outcome})`);
 
@@ -1095,7 +1098,7 @@ ${perspectiveRule}
   let conclusionData;
   try {
     const result = await chatWithPreset(msgs, {
-      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
+      ...route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
       lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg3], characterName: displayName3 },
     });
     const jsonStr = extractFirstJson(result);

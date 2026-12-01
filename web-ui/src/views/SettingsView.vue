@@ -347,7 +347,7 @@
           @configure="openFullLlmSetup"
           @start-chat="router.push('/chat')"
         />
-        <div v-else-if="!freeEgg" key="llm-custom" class="llm-api-switch-body">
+        <div v-else-if="!freeEgg" key="llm-custom" class="llm-api-switch-body" :inert="llmProfileBusy || undefined" :aria-busy="llmProfileBusy">
         <div class="llm-full-intro">
           <p class="llm-intro">配置 AI 对话和角色生成使用的模型接口</p>
           <linshe-button v-if="canReturnToGuidedSetup" variant="link" size="sm" @click="returnToGuidedSetup">返回 DeepSeek 简易设置</linshe-button>
@@ -358,15 +358,15 @@
             <linshe-button
               variant="chip"
               size="sm"
-              :active="profile.id === activeLlmProfileId"
-              :aria-pressed="profile.id === activeLlmProfileId"
+              :active="profile.id === editingLlmProfileId"
+              :aria-pressed="profile.id === editingLlmProfileId"
               :title="profile.connectionType === 'magpie' ? profile.name : `${profile.name} · ${profile.model || '未选择模型'}`"
               @click="switchProfile(profile.id)"
             >
               <span class="llm-profile-label">{{ profile.name }}</span>
-              <span v-if="profile.id === activeLlmProfileId" aria-hidden="true">●</span>
+              <span v-if="profile.id === editingLlmProfileId" aria-hidden="true">●</span>
             </linshe-button>
-            <linshe-button v-if="llmProfiles.length > 1 && profile.id !== activeLlmProfileId" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
+            <linshe-button v-if="llmProfiles.length > 1 && profile.id !== activeLlmProfileId && profile.id !== fastLlmProfileId" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
           </div>
           <linshe-button size="sm" variant="chip" @click="showAddProfile = true">+ 新增配置</linshe-button>
         </div>
@@ -386,6 +386,8 @@
           </template>
         </linshe-modal>
 
+        <Transition name="llm-connection" mode="out-in" @before-leave="el => { el.inert = true }">
+        <div :key="editingLlmProfileId">
         <section class="llm-section" aria-labelledby="llm-connection-heading">
           <div class="llm-section-heading">
             <h4 id="llm-connection-heading">连接信息</h4>
@@ -568,14 +570,14 @@
           </div>
 
           <!-- 后台 LLM 任务队列（仅自定义 API 时显示） -->
-          <div class="toggle-row llm-option-row" style="padding-top:14px">
+          <div v-if="editingLlmProfileId === activeLlmProfileId" class="toggle-row llm-option-row" style="padding-top:14px">
             <div>
               <div class="tl">后台 LLM 任务队列</div>
               <div class="td">限制LLM并发数量，避免本地 LLM 过载导致雪崩</div>
             </div>
             <linshe-switch v-model="features.serializeBackgroundLLM" @change="markLlmDirty()" />
           </div>
-          <div v-if="features.serializeBackgroundLLM" class="toggle-row freq-row llm-option-row" style="margin-top:8px">
+          <div v-if="editingLlmProfileId === activeLlmProfileId && features.serializeBackgroundLLM" class="toggle-row freq-row llm-option-row" style="margin-top:8px">
             <div>
               <div class="tl">最大并发后台请求数</div>
               <div class="td">同时运行的后台 LLM 任务数上限</div>
@@ -599,10 +601,14 @@
         </div>
         </Transition>
 
+        </div>
+        </Transition>
+
         <div class="llm-footer">
           <div class="llm-footer-actions">
             <linshe-button variant="primary" :disabled="!llmDirty || !llmHeadersValid || !llmExtraBodyValid || !llmMaxTokensValid" @click="saveLlmConfig">保存</linshe-button>
             <linshe-button variant="secondary" :loading="llmTesting" :disabled="llmTesting || !llmHeadersValid || !llmExtraBodyValid" @click="runLlmConnectionTest">测试连接</linshe-button>
+            <linshe-button variant="secondary" aria-haspopup="dialog" @click="showLlmRouting = true">快慢请求配置</linshe-button>
             <span class="llm-save-status" aria-live="polite">{{ llmDirty ? '有未保存的修改' : llmSaved ? '已保存' : '' }}</span>
           </div>
           <linshe-button variant="link" size="sm" @click="showRelayModal = true">推荐中转站</linshe-button>
@@ -621,6 +627,24 @@
         </div>
         </Transition>
       </div>
+
+      <linshe-modal v-model="showLlmRouting" title="快慢请求配置">
+        <linshe-tabs :model-value="fastLlmProfileId ? 'split' : 'shared'" :options="routingOptions" :disabled="llmProfileBusy" size="sm" aria-label="请求配置模式" @update:model-value="changeRoutingMode" />
+        <CollapseTransition :show="Boolean(fastLlmProfileId)">
+          <div class="llm-routing-fields">
+            <div class="llm-field">
+              <span class="llm-label">快速请求</span>
+              <linshe-select :model-value="fastLlmProfileId" :options="profileOptions" :disabled="llmProfileBusy" aria-label="快速请求配置" @update:model-value="bindFastProfile" />
+              <span class="llm-field-hint">私聊聊天流、群聊聊天流、奇遇选择分支、瞄一眼和角色招募</span>
+            </div>
+            <div class="llm-field">
+              <span class="llm-label">慢速请求</span>
+              <linshe-select :model-value="activeLlmProfileId" :options="profileOptions" :disabled="llmProfileBusy" aria-label="慢速请求配置" @update:model-value="bindSlowProfile" />
+              <span class="llm-field-hint">其他请求默认使用这套配置</span>
+            </div>
+          </div>
+        </CollapseTransition>
+      </linshe-modal>
 
       <!-- 推荐中转站弹窗 -->
       <linshe-modal v-model="showRelayModal" title="推荐中转站" wide>
@@ -1306,7 +1330,7 @@ import { ref, reactive, computed, onMounted, inject, watch, nextTick } from 'vue
 import { useRouter } from 'vue-router'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, activateLlmProfile, getLlmProfileConfig, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -1742,7 +1766,7 @@ async function validateVertexAccount() {
   vertexValidating.value = true
   vertexValidation.value = ''
   try {
-    const result = await validateVertexServiceAccount({ vertexServiceAccount: vertexServiceAccount.value.trim() || undefined })
+    const result = await validateVertexServiceAccount({ vertexServiceAccount: vertexServiceAccount.value.trim() || undefined }, editingLlmProfileId.value)
     if (version !== vertexValidationVersion) return
     vertexValidation.value = `认证通过 · ${result.projectId}${vertexServiceAccount.value.trim() ? ' · 请保存配置' : ''}`
   } catch (error) {
@@ -1932,16 +1956,6 @@ async function applyRelayConfig(station) {
   if (relayConfigBusy.value) return
   relayConfigBusy.value = true
   try {
-    isCustomBaseURL.value = true
-    llmBaseURL.value = station.url
-    llmModel.value = station.model
-    clearLlmModels()
-    fillLlmMaxTokens()
-    llmThinkingMode.value = 'disabled'
-    llmHeadersEnabled.value = false
-    llmHeadersText.value = '{}'
-    llmExtraBodyEnabled.value = false
-    llmExtraBodyText.value = '{}'
     const name = uniqueProfileName(station.name)
     const result = await addLlmProfile(name, {
       connectionType: 'openai',
@@ -1961,9 +1975,9 @@ async function applyRelayConfig(station) {
     const created = profiles.find(p => p.name === name)
     if (!created) throw new Error('未找到新增配置')
     await switchProfile(created.id)
-    if (activeLlmProfileId.value !== created.id) throw new Error('启用新配置失败')
+    if (editingLlmProfileId.value !== created.id) return
     showRelayModal.value = false
-    toastFn?.(`已新增并启用「${name}」`, 'success')
+    toastFn?.(fastLlmProfileId.value ? `已新增「${name}」` : `已新增并启用「${name}」`, 'success')
   } catch (err) {
     toastFn?.('快速配置失败: ' + (err.message || '未知错误'), 'error')
   } finally {
@@ -2042,27 +2056,18 @@ function burstEggSplash() {
 }
 
 function onFreeEggClick() {
-  if (freeEggBusy.value) return
+  if (freeEggBusy.value || llmProfileBusy.value) return
   burstEggSplash()
   toggleFreeEgg()
 }
 async function toggleFreeEgg() {
-  if (freeEggBusy.value) return
+  if (freeEggBusy.value || llmProfileBusy.value) return
   freeEggBusy.value = true
   freeEgg.value = !freeEgg.value
   try {
     const result = await setLlmFreeEgg(freeEgg.value)
     if (result.ok) {
-      llmPreview.value = { ...result }
-      if (!freeEgg.value && result.connectionType === 'magpie') {
-        llmThinkingMode.value = result.thinkingMode
-        restoreLlmMaxTokens(result)
-      }
-      settingsStore.setHasApiKey(result.hasApiKey)
-      llmApiKey.value = ''
-      llmApiKeyTouched.value = false
-      llmDirty.value = false
-      llmSaved.value = false
+      showLlmProfile(activeLlmProfileId.value, result)
       toastFn?.(freeEgg.value ? '已开启每日免费鸡蛋 🥚' : '已恢复自有 LLM 配置', 'success')
     }
   } catch (err) {
@@ -2092,7 +2097,7 @@ async function copyLlmApiKey() {
   let key = llmApiKey.value.trim()
   if (!key) {
     try {
-      const data = await fetchLlmApiKey()
+      const data = await fetchLlmApiKey(editingLlmProfileId.value)
       key = data.apiKey || ''
     } catch (err) {
       const msg = err.message || '未知错误'
@@ -2134,7 +2139,7 @@ async function loadAvailableModels() {
       // 未手动输入时不传 key，由后端回落到库里存的那个（避免用浏览器自动填充的旧值去请求）
       apiKey: llmApiKeyTouched.value ? (llmApiKey.value.trim() || undefined) : undefined,
       headers,
-    })
+    }, editingLlmProfileId.value)
     if (requestVersion !== llmModelsVersion) return
     llmModels.value = result.models || []
     llmModelCapabilities.value = result.capabilities || {}
@@ -2154,12 +2159,18 @@ async function loadAvailableModels() {
 
 // ── LLM Profile 切换 ──
 const showLlmHelp = ref(false)
+const showLlmRouting = ref(false)
 const llmProfiles = ref([])
 const activeLlmProfileId = ref('')
+const fastLlmProfileId = ref('')
+const editingLlmProfileId = ref('')
+const llmProfileBusy = ref(false)
+const profileOptions = computed(() => llmProfiles.value.map(({ id, name }) => ({ value: id, label: name })))
+const routingOptions = [{ value: 'shared', label: '共用配置' }, { value: 'split', label: '分开配置' }]
 const llmSetupMode = ref('loading')
 const llmCardFirst = ref(false)
 const canReturnToGuidedSetup = computed(() => !llmDirty.value && !freeEgg.value && canUseDeepseekSetup({
-  llm: llmPreview.value, llmProfiles: llmProfiles.value, features,
+  llm: llmPreview.value, llmProfiles: llmProfiles.value, fastLlmProfileId: fastLlmProfileId.value, features,
 }))
 function openFullLlmSetup() {
   writeLlmSetupPreference(localStorage, 'full')
@@ -2199,65 +2210,89 @@ watch(() => showAddProfile.value, async (v) => {
 })
 
 async function loadLlmProfiles(data) {
-  if (data) {
-    llmProfiles.value = data.llmProfiles || []
-    activeLlmProfileId.value = data.activeLlmProfileId || ''
-  } else {
-    const res = await getLlmProfiles()
-    llmProfiles.value = res.profiles || []
-    activeLlmProfileId.value = res.activeProfileId || ''
+  const result = data || await getLlmProfiles()
+  llmProfiles.value = result.profiles || result.llmProfiles || []
+  activeLlmProfileId.value = result.activeProfileId || result.activeLlmProfileId || ''
+  fastLlmProfileId.value = result.fastProfileId || result.fastLlmProfileId || ''
+  if (!editingLlmProfileId.value) editingLlmProfileId.value = activeLlmProfileId.value
+}
+
+function showLlmProfile(id, savedConfig) {
+  editingLlmProfileId.value = id
+  llmPreview.value = { ...savedConfig }
+  llmBaseURL.value = savedConfig.baseURL || 'https://api.deepseek.com'
+  llmModel.value = savedConfig.model || 'deepseek-chat'
+  llmThinkingMode.value = savedConfig.thinkingMode || 'disabled'
+  restoreLlmMaxTokens(savedConfig)
+  llmHeadersEnabled.value = Boolean(Object.keys(savedConfig.headers || {}).length)
+  llmExtraBodyEnabled.value = Boolean(Object.keys(savedConfig.extraBody || {}).length)
+  isCustomBaseURL.value = !presetURLs.includes(llmBaseURL.value) || llmHeadersEnabled.value || llmExtraBodyEnabled.value || Boolean(savedConfig.mergeMessages)
+  llmHeadersText.value = JSON.stringify(savedConfig.headers || {}, null, 2)
+  llmExtraBodyText.value = JSON.stringify(savedConfig.extraBody || {}, null, 2)
+  features.mergeMessages = Boolean(savedConfig.mergeMessages)
+  features.serializeBackgroundLLM = Boolean(savedConfig.serializeBackgroundLLM)
+  backgroundConcurrency.value = savedConfig.backgroundConcurrency ?? 3
+  if (id === activeLlmProfileId.value) settingsStore.setHasApiKey(savedConfig.hasApiKey)
+  llmApiKey.value = ''
+  showApiKey.value = false
+  llmApiKeyTouched.value = false
+  llmDirty.value = false
+  llmSaved.value = false
+}
+
+async function changeProfile(action) {
+  if (llmProfileBusy.value || freeEggBusy.value) return
+  llmProfileBusy.value = true
+  try {
+    if (llmDirty.value) {
+      const message = '当前配置有未保存的修改，放弃修改并切换吗？'
+      const discard = confirmFn ? await confirmFn({ title: '切换配置', message, okText: '放弃修改' }) : window.confirm(message)
+      if (!discard) return
+    }
+    await action()
+  } catch (error) {
+    toastFn?.(error.message || '切换 LLM 配置失败', 'error')
+  } finally {
+    llmProfileBusy.value = false
   }
 }
 
-async function switchProfile(id) {
-  if (id === activeLlmProfileId.value) return
-  try {
+function changeRoutingMode(mode) {
+  return bindFastProfile(mode === 'split' ? activeLlmProfileId.value : null)
+}
+
+function bindFastProfile(id) {
+  return changeProfile(async () => {
+    const result = await setLlmRouting(id)
+    fastLlmProfileId.value = result.fastProfileId || ''
+    showLlmProfile(id || activeLlmProfileId.value, result.llmConfig)
+  })
+}
+
+function bindSlowProfile(id) {
+  return changeProfile(async () => {
     const result = await activateLlmProfile(id)
-    if (result.ok) {
-      activeLlmProfileId.value = result.activeProfileId
-      llmProfiles.value = result.profiles || []
-      if (result.llmConfig) {
-        llmPreview.value = { ...result.llmConfig }
-        llmBaseURL.value = result.llmConfig.baseURL || 'https://api.deepseek.com'
-        llmModel.value = result.llmConfig.model || 'deepseek-chat'
-        llmThinkingMode.value = result.llmConfig.thinkingMode || 'disabled'
-        restoreLlmMaxTokens(result.llmConfig)
-        const hasCustom = (result.llmConfig.headers && Object.keys(result.llmConfig.headers).length > 0)
-          || (result.llmConfig.extraBody && Object.keys(result.llmConfig.extraBody).length > 0)
-        isCustomBaseURL.value = !presetURLs.includes(llmBaseURL.value) || hasCustom
-        llmHeadersEnabled.value = Boolean(result.llmConfig.headers && Object.keys(result.llmConfig.headers).length)
-        llmExtraBodyEnabled.value = Boolean(result.llmConfig.extraBody && Object.keys(result.llmConfig.extraBody).length)
-        llmHeadersText.value = result.llmConfig.headers && Object.keys(result.llmConfig.headers).length
-          ? JSON.stringify(result.llmConfig.headers, null, 2) : '{}'
-        llmExtraBodyText.value = result.llmConfig.extraBody && Object.keys(result.llmConfig.extraBody).length
-          ? JSON.stringify(result.llmConfig.extraBody, null, 2) : '{}'
-        settingsStore.setHasApiKey(result.llmConfig.hasApiKey)
-        llmApiKey.value = ''
-        llmApiKeyTouched.value = false
-        llmDirty.value = false
-        llmSaved.value = false
-        // 刷新完整的 features 和 concurrency（profile 切换会影响这些）
-        const cfg = await getConfig()
-        Object.assign(features, cfg.features)
-        backgroundConcurrency.value = cfg.features.backgroundLLMMaxConcurrency ?? 3
-        freqSlider.value = cfg.features.proactiveChatFreq ?? 0.5
-        eventFreqSlider.value = cfg.features.eventFreq ?? 1
-        momentFreqStepIdx.value = momentStepFromValue(cfg.features.momentFreq, cfg.features.momentFreqMode)
-      }
-    }
-  } catch (err) {
-    console.error('[llm] switch profile failed:', err)
-  }
+    activeLlmProfileId.value = result.activeProfileId
+    llmProfiles.value = result.profiles
+    showLlmProfile(id, result.llmConfig)
+  })
+}
+
+function switchProfile(id) {
+  if (id === editingLlmProfileId.value) return
+  if (!fastLlmProfileId.value) return bindSlowProfile(id)
+  return changeProfile(async () => showLlmProfile(id, await getLlmProfileConfig(id)))
 }
 
 async function addProfile() {
   const name = newProfileName.value.trim()
   if (!name) return
   try {
-    await addLlmProfile(name)
+    const result = await addLlmProfile(name, {}, editingLlmProfileId.value)
     showAddProfile.value = false
     newProfileName.value = ''
-    await loadLlmProfiles()
+    llmProfiles.value = result.profiles
+    if (fastLlmProfileId.value) await switchProfile(result.createdId)
   } catch (err) {
     console.error('[llm] add profile failed:', err)
   }
@@ -2283,30 +2318,9 @@ async function removeProfile(id) {
     if (result.ok) {
       llmProfiles.value = result.profiles || []
       activeLlmProfileId.value = result.activeProfileId || ''
-      // 如果删除的是激活的，需要刷新当前配置
-      const cfg = await getConfig()
-      llmPreview.value = { ...cfg.llm }
-      llmBaseURL.value = cfg.llm.baseURL || 'https://api.deepseek.com'
-      llmModel.value = cfg.llm.model || 'deepseek-chat'
-      llmThinkingMode.value = cfg.llm.thinkingMode || 'disabled'
-      restoreLlmMaxTokens(cfg.llm)
-      const hasCustom = (cfg.llm.headers && Object.keys(cfg.llm.headers).length > 0)
-        || (cfg.llm.extraBody && Object.keys(cfg.llm.extraBody).length > 0)
-        || cfg.features?.mergeMessages
-      isCustomBaseURL.value = !presetURLs.includes(llmBaseURL.value) || hasCustom
-      llmHeadersEnabled.value = Boolean(cfg.llm.headers && Object.keys(cfg.llm.headers).length)
-      llmExtraBodyEnabled.value = Boolean(cfg.llm.extraBody && Object.keys(cfg.llm.extraBody).length)
-      llmHeadersText.value = cfg.llm.headers && Object.keys(cfg.llm.headers).length
-        ? JSON.stringify(cfg.llm.headers, null, 2) : '{}'
-      llmExtraBodyText.value = cfg.llm.extraBody && Object.keys(cfg.llm.extraBody).length
-        ? JSON.stringify(cfg.llm.extraBody, null, 2) : '{}'
-      Object.assign(features, cfg.features)
-      backgroundConcurrency.value = cfg.features.backgroundLLMMaxConcurrency ?? 3
-      settingsStore.setHasApiKey(cfg.llm.hasApiKey)
-      llmApiKey.value = ''
-      llmApiKeyTouched.value = false
-      llmDirty.value = false
-      llmSaved.value = false
+      if (editingLlmProfileId.value === id) {
+        showLlmProfile(activeLlmProfileId.value, await getLlmProfileConfig(activeLlmProfileId.value))
+      }
     }
   } catch (err) {
     console.error('[llm] delete profile failed:', err)
@@ -2362,28 +2376,14 @@ onMounted(async () => {
       disturbSkipWeekends.value = data.disturb.skipWeekends ?? false
     }
     weatherCity.value = data.weather?.city || ''
-    llmPreview.value = { ...data.llm }
+    await loadLlmProfiles(data)
     freeEgg.value = data.llm?.freeEgg === true
-    llmBaseURL.value = data.llm.baseURL || 'https://api.deepseek.com'
-    llmModel.value = data.llm.model || 'deepseek-chat'
-    llmThinkingMode.value = data.llm.thinkingMode || 'disabled'
-    restoreLlmMaxTokens(data.llm)
-    const hasCustom = (data.llm.headers && Object.keys(data.llm.headers).length > 0)
-      || (data.llm.extraBody && Object.keys(data.llm.extraBody).length > 0)
-      || data.features?.mergeMessages
-    isCustomBaseURL.value = !presetURLs.includes(llmBaseURL.value) || hasCustom
-    llmHeadersEnabled.value = Boolean(data.llm.headers && Object.keys(data.llm.headers).length)
-    llmExtraBodyEnabled.value = Boolean(data.llm.extraBody && Object.keys(data.llm.extraBody).length)
-    llmHeadersText.value = data.llm.headers && Object.keys(data.llm.headers).length
-      ? JSON.stringify(data.llm.headers, null, 2) : '{}'
-    llmExtraBodyText.value = data.llm.extraBody && Object.keys(data.llm.extraBody).length
-      ? JSON.stringify(data.llm.extraBody, null, 2) : '{}'
+    showLlmProfile(activeLlmProfileId.value, data.llm)
     if (data.workflow) {
       workflowMode.value = data.workflow.mode || 'turbo'
       workflowCustomTemplate.value = data.workflow.customTemplate || ''
       workflowScene.value = { chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base', ...data.workflow.scene }
     }
-    loadLlmProfiles(data)
     loadNovelaiProfiles(data)
     llmSetupMode.value = initialLlmSetupMode(data, readLlmSetupPreference(localStorage))
     llmCardFirst.value = llmSetupMode.value === 'guided' || !data.llm.hasApiKey
@@ -2727,7 +2727,7 @@ async function runLlmConnectionTest() {
 
   llmTesting.value = true
   try {
-    const result = await testLlmConnection(buildLlmPayload())
+    const result = await testLlmConnection(buildLlmPayload(), editingLlmProfileId.value)
     const parts = ['LLM 连接成功']
     if (!isMagpie.value && result.model) parts.push(result.model)
     if (result.latencyMs != null) parts.push(`${result.latencyMs}ms`)
@@ -2740,54 +2740,29 @@ async function runLlmConnectionTest() {
 }
 
 async function saveLlmConfig() {
-
+  if (llmProfileBusy.value) return
+  const id = editingLlmProfileId.value
+  llmProfileBusy.value = true
   try {
     const payload = buildLlmPayload()
-    const result = await updateLlmConfig(payload)
-    if (!result.ok) throw new Error(result.error || '保存 LLM 设置失败')
-    if (result.ok) {
-      settingsStore.setHasApiKey(result.hasApiKey)
-      llmPreview.value = { ...result }
-      llmBaseURL.value = result.baseURL || llmBaseURL.value
-      llmModel.value = result.model || llmModel.value
-      llmThinkingMode.value = result.thinkingMode || 'disabled'
-      restoreLlmMaxTokens(result)
-      llmHeadersEnabled.value = Boolean(result.headers && Object.keys(result.headers).length)
-      llmExtraBodyEnabled.value = Boolean(result.extraBody && Object.keys(result.extraBody).length)
-      llmHeadersText.value = result.headers && Object.keys(result.headers).length
-        ? JSON.stringify(result.headers, null, 2) : '{}'
-      llmExtraBodyText.value = result.extraBody && Object.keys(result.extraBody).length
-        ? JSON.stringify(result.extraBody, null, 2) : '{}'
-      if (payload.apiKey) llmApiKey.value = ''
-      llmApiKeyTouched.value = false
-
-      // 保存后台 LLM 任务队列设置（仅自定义 API 时有效，否则强制关闭）
-      if (!isMagpie.value && isCustomBaseURL.value) {
-        await updateFeatureFlag('serializeBackgroundLLM', features.serializeBackgroundLLM)
-        if (features.serializeBackgroundLLM) {
-          await updateBackgroundConcurrency(backgroundConcurrency.value)
-        }
-        await updateFeatureFlag('mergeMessages', features.mergeMessages)
-      } else if (!isMagpie.value) {
-        features.serializeBackgroundLLM = false
-        backgroundConcurrency.value = 3
-        await updateFeatureFlag('serializeBackgroundLLM', false)
-        features.mergeMessages = false
-        await updateFeatureFlag('mergeMessages', false)
+    if (!isMagpie.value) {
+      payload.mergeMessages = isCustomBaseURL.value && features.mergeMessages
+      if (id === activeLlmProfileId.value) {
+        payload.serializeBackgroundLLM = isCustomBaseURL.value && features.serializeBackgroundLLM
+        payload.backgroundConcurrency = isCustomBaseURL.value ? backgroundConcurrency.value : 3
       }
-
-      await syncActiveLlmProfile()
-
-      llmProfiles.value = llmProfiles.value.map(profile => profile.id === activeLlmProfileId.value
-        ? { ...profile, connectionType: result.connectionType, model: result.model, baseURL: result.baseURL }
-        : profile)
-      llmDirty.value = false
-      llmSaved.value = true
-      setTimeout(() => llmSaved.value = false, 2000)
     }
+    const result = await updateLlmConfig(payload, id)
+    showLlmProfile(id, result)
+    llmProfiles.value = llmProfiles.value.map(profile => profile.id === id
+      ? { ...profile, connectionType: result.connectionType, model: result.model, baseURL: result.baseURL, hasApiKey: result.hasApiKey }
+      : profile)
+    llmSaved.value = true
+    setTimeout(() => llmSaved.value = false, 2000)
   } catch (err) {
-    console.error('[llm] save failed:', err)
     toastFn?.(err.message || '保存 LLM 设置失败', 'error')
+  } finally {
+    llmProfileBusy.value = false
   }
 }
 
@@ -3847,6 +3822,7 @@ function resetTestPrompts() {
 .llm-key-row > :first-child, .llm-model-row > :first-child { flex: 1; min-width: 0; }
 .llm-model-row > :last-child { flex-shrink: 0; }
 .llm-parameter-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+.llm-routing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; padding-top: 10px; }
 .llm-field-hint, .llm-token-hint { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.6; overflow-wrap: anywhere; }
 .llm-token-hint.is-invalid, .model-fetch-error { color: var(--danger); }
 .model-fetch-error { margin: 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }

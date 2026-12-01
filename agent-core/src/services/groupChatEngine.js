@@ -1201,7 +1201,7 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
   };
 
   try {
-    for await (const chunk of chatStream(msgs, { temperature: Math.max(0.5, Math.min(1.2, config.groupChat?.temperature ?? 0.7)), label: `群聊#${groupId}` })) {
+    for await (const chunk of chatStream(msgs, { requestClass: trigger === 'user' || trigger === 'lull' ? 'fast' : 'slow', temperature: Math.max(0.5, Math.min(1.2, config.groupChat?.temperature ?? 0.7)), label: `群聊#${groupId}` })) {
       buffer += chunk;
       let nl;
       while ((nl = buffer.indexOf('\n')) >= 0) {

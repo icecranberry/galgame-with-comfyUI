@@ -43,7 +43,6 @@ const DB_ONLY_KEYS = new Set([
   'last_moments_seen_at',
   'last_events_seen_at',
   'llm_profiles',
-  'active_llm_profile_id',
   'novelai_profiles',
   'active_novelai_profile_id',
   'memory_settings',
@@ -81,6 +80,8 @@ export function setSettings(values) {
 // 需要从 DB 迁移到 config 的字段映射
 export const SETTING_TO_CONFIG = {
   system_rules_override: { obj: 'systemRules', key: 'content', type: 'string' },
+  active_llm_profile_id: { obj: 'llmRouting', key: 'activeProfileId', type: 'string' },
+  fast_llm_profile_id: { obj: 'llmRouting', key: 'fastProfileId', type: 'string' },
   llm_connection_type: { obj: 'llm', key: '_connectionType', type: 'string' },
   llm_vertex_region: { obj: 'llm', key: 'vertexRegion', type: 'string' },
   llm_vertex_service_account: { obj: 'llm', key: 'vertexServiceAccount', type: 'string' },
@@ -362,6 +363,8 @@ export function loadSystemSettings(db) {
       applied++;
     }
   }
+  const profiles = castValue(rows.find(row => row.setting_key === 'llm_profiles')?.setting_value, 'json');
+  config.llm.profileName = Array.isArray(profiles) ? profiles.find(profile => profile.id === config.llmRouting.activeProfileId)?.name : '';
   if (applied > 0) {
     console.log(`[db] 敕令入册。已载入 ${applied} 项系统设置（system_settings）`);
   }

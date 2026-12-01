@@ -445,8 +445,8 @@ export function uploadStanding(characterId, base64) {
 
 /** 修正外观：上传参考图（base64 data URL）+ 当前整卡文本（可为待确认的草稿卡），邻舍分析后重写「## 你的外观」（不入库，由前端回填）
  *  sceneLabel 用于按场景追加硬性约束（如睡衣必须赤脚）——原先没传，导致修睡衣与修工装走同一条提示词。 */
-export function refineAppearanceDraft({ image, basePrompt, displayName, sceneLabel, signal }) {
-  return request('/characters/refine-appearance-draft', {
+export function refineAppearanceDraft({ image, basePrompt, displayName, sceneLabel, recruitment = false, signal }) {
+  return request(recruitment ? '/characters/recruit/refine-appearance-draft' : '/characters/refine-appearance-draft', {
     method: 'POST',
     body: { image, base_prompt: basePrompt, display_name: displayName, scene_label: sceneLabel },
     signal,
@@ -833,16 +833,28 @@ export async function updateWeatherCity(city) {
   return request(`/config/weather-city`, { method: 'PUT', body: { city } })
 }
 
-export async function updateLlmConfig(data) {
-  return request(`/config/llm`, { method: 'PUT', body: data })
+function llmProfileUrl(path, profileId) {
+  return profileId ? `${path}?profileId=${encodeURIComponent(profileId)}` : path
 }
 
-export function testLlmConnection(data) {
-  return request(`/config/llm/test`, { method: 'POST', body: data })
+export function getLlmProfileConfig(profileId) {
+  return request(llmProfileUrl('/config/llm', profileId))
 }
 
-export function validateVertexServiceAccount(data) {
-  return request('/config/llm/vertex/validate', { method: 'POST', body: data })
+export function setLlmRouting(fastProfileId) {
+  return request('/config/llm/routing', { method: 'PUT', body: { fastProfileId } })
+}
+
+export async function updateLlmConfig(data, profileId) {
+  return request(llmProfileUrl('/config/llm', profileId), { method: 'PUT', body: data })
+}
+
+export function testLlmConnection(data, profileId) {
+  return request(llmProfileUrl('/config/llm/test', profileId), { method: 'POST', body: data })
+}
+
+export function validateVertexServiceAccount(data, profileId) {
+  return request(llmProfileUrl('/config/llm/vertex/validate', profileId), { method: 'POST', body: data })
 }
 
 /** 每日免费鸡蛋开关（opencode zen 免费端点，免 Key） */
@@ -850,12 +862,12 @@ export function setLlmFreeEgg(enabled) {
   return request(`/config/llm/free-egg`, { method: 'PUT', body: { enabled } })
 }
 
-export function fetchLlmApiKey() {
-  return request(`/config/llm/key`)
+export function fetchLlmApiKey(profileId) {
+  return request(llmProfileUrl('/config/llm/key', profileId))
 }
 
-export function fetchLlmModels(data) {
-  return request(`/config/llm/models`, { method: 'POST', body: data })
+export function fetchLlmModels(data, profileId) {
+  return request(llmProfileUrl('/config/llm/models', profileId), { method: 'POST', body: data })
 }
 
 // ── LLM Profile 管理 ──
@@ -864,8 +876,8 @@ export async function getLlmProfiles() {
   return request(`/config/llm/profiles`)
 }
 
-export async function addLlmProfile(name, config = {}) {
-  return request(`/config/llm/profiles`, { method: 'POST', body: { name, ...config } })
+export async function addLlmProfile(name, config = {}, profileId) {
+  return request(llmProfileUrl('/config/llm/profiles', profileId), { method: 'POST', body: { name, ...config } })
 }
 
 export async function deleteLlmProfile(id) {

@@ -446,7 +446,7 @@ router.post('/:characterId/peek', async (req, res) => {
       try {
         const rawResult = await chatSync(llmMsgs, {
           temperature: 0.7,
-          label: '瞄一眼人像prompt生成',
+          requestClass: 'fast', label: '瞄一眼人像prompt生成',
           lorebook: { personaTexts: [personaText], staticTexts: [system1, system3], cacheBoundary: { index: 1, offset: system1.length },
             history: [{ role: 'user', content: userMsg }], characterName: charName },
         });

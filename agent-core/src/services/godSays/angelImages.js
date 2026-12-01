@@ -107,7 +107,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
     try {
       const promptRequest = buildAngelImageRequest(angel, kind, request, environment);
       const step = db.prepare('SELECT COUNT(*) n FROM god_angel_image_jobs WHERE kind=?').get(kind).n;
-      const prompt = request.prompt || extractImagePromptResponse(await abortable(describe(promptRequest.messages, { signal,
+      const prompt = request.prompt || extractImagePromptResponse(await abortable(describe(promptRequest.messages, { signal, requestClass: kind === 'peek' ? 'fast' : 'slow',
         label: `天使${kind === 'avatar' ? '头像' : kind === 'standing' ? '形象' : '瞄一眼'}`, lorebook: { ...promptRequest.lorebook, turnKey: id, step } }), signal));
       if (!prompt || prompt.length < 10) throw new Error('没有生成完整的画面提示词，请重试');
       const width = kind === 'standing' ? 768 : kind === 'avatar' ? 1024 : imageSettings.eventWidth;

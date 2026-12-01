@@ -7,6 +7,7 @@
  * 生成结果通过 `town:{id}` 引用进入前端奇遇标签。
  */
 
+import { captureLlmRoute } from '../../llm/llm-client.js';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../../db/index.js';
 import { chatWithPreset } from '../presets/narrative.js';
 import { generateImageRaw as defaultGenerateImageRaw } from '../imageSkill.js';
@@ -423,6 +424,7 @@ ${timeTag}${locationLine}
  * 生成下一步分支（与 generateNextBranch 同构；镇民无关系网/多人/交叉引用/记忆）
  */
 export async function generateTownNpcNextBranch(npc, event, choice, deps = {}) {
+  const route = captureLlmRoute('fast');
   const db = getDb();
   const now = new Date();
   const chatSync = deps.llm?.chatSync || chatWithPreset;
@@ -443,7 +445,7 @@ export async function generateTownNpcNextBranch(npc, event, choice, deps = {}) {
     const expiresAt = new Date(event.expires_at + 'Z');
     if (now >= expiresAt) {
       db.prepare(`UPDATE town_npc_events SET processing = 0 WHERE id = ?`).run(event.id);
-      await concludeTownNpcEvent(npc, event, event.engaged ? 'completed' : 'expired');
+      await concludeTownNpcEvent(npc, event, event.engaged ? 'completed' : 'expired', { ...deps, route });
       return null;
     }
 
@@ -532,6 +534,7 @@ ${npcPersonaBlock(npc, playerName, playerAppearance)}` },
       rawBranchResult = '';
       try {
       rawBranchResult = await chatSync(msgs, {
+        ...route,
         presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇分支',
         lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
       });
@@ -728,7 +731,7 @@ ${historyText}
   let conclusionData;
   try {
     const result = await chatSync(msgs, {
-      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
+      ...deps.route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
       lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
     });
     const jsonStr = extractFirstJson(result);

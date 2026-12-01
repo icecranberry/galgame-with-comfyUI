@@ -1,6 +1,6 @@
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
-import { config } from '../config.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync } from './lorebook/runtime.js';
 import { searchCharacterReference } from './webSearch.js';
 import { PERSONA_RULES, cleanGeneratedPersona } from './structuredPersonaPrompt.js';
@@ -35,7 +35,7 @@ export async function buildStructuredPersona({
   if (!reference.text.trim() && !skipWebSearch && !original) {
     onStage('search');
     try {
-      reference = await search(description, { name, ip, includeImage: recruitment, preferAkasha: true, signal: options.signal, onStage });
+      reference = await search(description, { name, ip, includeImage: recruitment, preferAkasha: true, signal: options.signal, onStage, llmOptions: options });
     } catch (error) {
       console.warn('[characters] 资料检索失败：', error.message);
     }
@@ -68,7 +68,7 @@ export async function buildStructuredPersona({
       rules: PERSONA_RULES, persona: extraContext, materials: materials && '检索到的文字资料：\n' + materials,
       task: task + correction, hasWebMaterials,
     });
-    const raw = await generate(messages, { ...options, model: config.llm.model || 'deepseek-chat', label, lorebook,
+    const raw = await generate(messages, { ...options, label, lorebook,
       temperature: materials || extraContext ? 0.3 : 0.7, forceThinkingMode,
       thinkingEffort: forceThinkingMode === 'enabled' ? 'medium' : 'low',
       fallbackToConfiguredThinking: forceThinkingMode === 'enabled' });
@@ -91,7 +91,8 @@ export async function runPersonaGeneration({
   description, name, ip, extraContext = '', skipWebSearch = false, cachedSearchContext = '',
   label = '创造角色', ...options
 }, deps = {}) {
-  const result = await buildStructuredPersona({ ...options, name, ip, description, extraContext, skipWebSearch,
+  const route = captureLlmRoute('fast');
+  const result = await buildStructuredPersona({ ...options, ...route, name, ip, description, extraContext, skipWebSearch,
     fetchedMaterials: cachedSearchContext, recruitment: true, label }, deps);
   if (result.appearance) {
     const english = /^\s*你是[^。\n(（]*[(（]([^()（）\n]+)[)）]/.exec(result.persona)?.[1] || result.displayName;
@@ -104,7 +105,7 @@ export async function runPersonaGeneration({
     hasWebMaterials: Boolean(result.searchContext),
   });
   // low：已有完整人设，只需独立整理原作外观与建档字段。
-  const raw = await (deps.generate || chatSync)(messages, { ...options, label: '新角色外观与建档', model: config.llm.model || 'deepseek-chat',
+  const raw = await (deps.generate || chatSync)(messages, { ...options, ...route, label: '新角色外观与建档',
     temperature: 0.3, response_format: { type: 'json_object' }, thinkingEffort: 'low', lorebook });
   const meta = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   const vad = meta?.emotion_baseline;

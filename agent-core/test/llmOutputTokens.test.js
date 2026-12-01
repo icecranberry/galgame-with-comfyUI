@@ -11,7 +11,8 @@ import registerTrpgPlugin from '../../games/official/trpg-simulator/server/index
 
 const stub = source => `data:text/javascript,${encodeURIComponent(source)}`;
 const configModule = stub(`
-  export const config = { llm: {}, features: {} };
+  export const config = { llm: {}, llmRouting: {}, features: {} };
+  export function getProfileConnection() { return config.llm; }
   export const FREE_EGG_MODELS = ['free-test'];
   export function updateFreeEggEnabled(enabled) { config.llm.freeEgg = enabled; }
 `);

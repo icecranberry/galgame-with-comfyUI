@@ -69,6 +69,7 @@ export const config = {
     get extraBody() { return this.freeEgg || this.connectionType === 'magpie' ? {} : this._extraBody; },
     set extraBody(v) { this._extraBody = v; },
   },
+  llmRouting: { activeProfileId: '', fastProfileId: '' },
   vectorService: {
     url: process.env.VECTOR_SERVICE_URL || 'http://localhost:8765',
     // 默认宽松超时：主聊天流 RAG 的 2.5s 限时在 chatMemoryRecall 层单独处理，
@@ -802,35 +803,38 @@ function resolveLlmApiKey() {
   return config.llm.apiKey || envKey || '';
 }
 
-export function getLlmApiKey() {
-  return resolveLlmApiKey();
+export function getLlmApiKey(llm = config.llm) {
+  return llm === config.llm ? resolveLlmApiKey() : llm.apiKey;
 }
 
-export function getDraftLlmApiKey(baseURL) {
-  if (config.llm.connectionType !== 'magpie') return config.llm.apiKey;
+export function getDraftLlmApiKey(baseURL, llm = config.llm) {
+  if (llm.connectionType !== 'magpie') return llm.apiKey;
   const normalize = url => String(url || '').trim().replace(/\/+$/, '');
-  return normalize(baseURL) === normalize(config.llm._baseURL) ? config.llm._apiKey || '' : '';
+  return normalize(baseURL) === normalize(llm._baseURL) ? llm._apiKey || '' : '';
 }
 
-export function getLlmConfig() {
-  const freeEgg = config.llm.freeEgg === true;
-  const key = resolveLlmApiKey();
+export function getLlmConfig(llm = config.llm) {
+  const freeEgg = llm.freeEgg === true;
+  const key = getLlmApiKey(llm);
   const preview = !key ? '' : (key.length <= 12 ? '***' : `${key.slice(0, 5)}...${key.slice(-4)}`);
   return {
-    provider: config.llm.provider,
-    connectionType: config.llm.connectionType,
-    vertexRegion: config.llm.vertexRegion,
-    hasVertexServiceAccount: Boolean(config.llm.vertexServiceAccount),
+    provider: llm.provider,
+    mergeMessages: llm.mergeMessages ?? config.features.mergeMessages,
+    serializeBackgroundLLM: llm.serializeBackgroundLLM ?? config.features.serializeBackgroundLLM,
+    backgroundConcurrency: llm.backgroundConcurrency ?? config.features.backgroundLLMMaxConcurrency,
+    connectionType: llm.connectionType,
+    vertexRegion: llm.vertexRegion,
+    hasVertexServiceAccount: Boolean(llm.vertexServiceAccount),
     freeEgg,
     // 免费鸡蛋模式下无需 Key 即可用，视为已配置，避免前端"未设置 Key"横幅误报
-    hasApiKey: freeEgg ? true : config.llm.connectionType === 'vertexai' ? Boolean(config.llm.vertexServiceAccount) : !!key,
+    hasApiKey: freeEgg ? true : llm.connectionType === 'vertexai' ? Boolean(llm.vertexServiceAccount) : !!key,
     preview,
-    baseURL: config.llm.baseURL,
-    model: config.llm.model,
-    thinkingMode: config.llm.thinkingMode || 'disabled',
-    maxTokens: config.llm.maxTokens,
-    headers: config.llm.headers || {},
-    extraBody: config.llm.extraBody || {},
+    baseURL: llm.baseURL,
+    model: llm.model,
+    thinkingMode: llm.thinkingMode || 'disabled',
+    maxTokens: llm.maxTokens,
+    headers: llm.headers || {},
+    extraBody: llm.extraBody || {},
   };
 }
 
@@ -846,9 +850,11 @@ export function updateFreeEggEnabled(enabled) {
   return { ok: true };
 }
 
-export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxTokens, headers, extraBody, connectionType, vertexRegion, vertexServiceAccount }) {
+export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxTokens, headers, extraBody, connectionType, vertexRegion, vertexServiceAccount, mergeMessages, serializeBackgroundLLM, backgroundConcurrency }, profileId) {
+  const llm = getProfileConnection(profileId);
+  if (!llm) return { ok: false, error: '配置不存在' };
   // Magpie overlays the saved connection so its fixed key never replaces a provider's key.
-  if ((connectionType ?? config.llm._connectionType) === 'magpie') {
+  if ((connectionType ?? llm._connectionType) === 'magpie') {
     apiKey = baseURL = model = maxTokens = headers = extraBody = vertexRegion = vertexServiceAccount = undefined;
   }
   // Validate all new fields before persisting anything; blank JSON means retain the saved secret.
@@ -869,9 +875,30 @@ export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxToken
   }
   if (thinkingMode !== undefined && !['enabled', 'disabled', 'omit'].includes(thinkingMode)) return { ok: false, error: 'thinkingMode must be enabled, disabled, or omit' };
   if (apiKey !== undefined && (typeof apiKey !== 'string' || !apiKey.trim())) return { ok: false, error: 'API Key cannot be empty' };
-  if (config.llm.connectionType === 'magpie' && connectionType === 'openai' && apiKey === undefined
-    && config.llm._apiKey && !getDraftLlmApiKey(baseURL ?? config.llm._baseURL)) {
+  if (llm.connectionType === 'magpie' && connectionType === 'openai' && apiKey === undefined
+    && llm._apiKey && !getDraftLlmApiKey(baseURL ?? llm._baseURL, llm)) {
     return { ok: false, error: '切换到新的 API 地址时，请填写对应的 API Key' };
+  }
+  if (backgroundConcurrency !== undefined && (!Number.isInteger(backgroundConcurrency) || backgroundConcurrency < 1 || backgroundConcurrency > 10)) {
+    return { ok: false, error: '后台并发数须为 1–10 的整数' };
+  }
+  if ([mergeMessages, serializeBackgroundLLM].some(value => value !== undefined && typeof value !== 'boolean')) {
+    return { ok: false, error: '开关值必须为布尔值' };
+  }
+  if (llm !== config.llm) {
+    const profiles = readProfilesFromDb();
+    const profile = profiles.find(item => item.id === profileId);
+    const fields = { connectionType, vertexRegion, vertexServiceAccount: vertexServiceAccount || undefined,
+      apiKey: apiKey?.trim(), baseURL, model, maxTokens, headers, extraBody, thinkingMode,
+      mergeMessages, serializeBackgroundLLM, backgroundConcurrency };
+    if (maxTokens === undefined && (baseURL !== undefined || model !== undefined)) {
+      fields.maxTokens = defaultMaxTokens(baseURL ?? llm.baseURL, model ?? llm.model);
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) profile[key] = value;
+    }
+    writeProfilesToDb(profiles);
+    return { ok: true };
   }
   if (connectionType !== undefined) { config.llm.connectionType = connectionType; setSetting('llm_connection_type', connectionType); }
   if (vertexRegion !== undefined) { config.llm.vertexRegion = vertexRegion; setSetting('llm_vertex_region', vertexRegion); }
@@ -904,6 +931,9 @@ export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxToken
     config.llm.extraBody = typeof extraBody === 'string' ? JSON.parse(extraBody) : extraBody;
     persistEnv('LLM_EXTRA_BODY', JSON.stringify(config.llm.extraBody));
   }
+  if (mergeMessages !== undefined) updateFeatureFlag('mergeMessages', mergeMessages);
+  if (serializeBackgroundLLM !== undefined) updateFeatureFlag('serializeBackgroundLLM', serializeBackgroundLLM);
+  if (backgroundConcurrency !== undefined) updateBackgroundConcurrency(backgroundConcurrency);
   console.log('[config] LLM settings saved');
   return { ok: true };
 }
@@ -1073,26 +1103,50 @@ export function getActiveProfileId() {
   return getSetting('active_llm_profile_id') || null;
 }
 
-export function addLlmProfile(name, overrides = {}) {
+// Reuse the same provider getters (including Magpie overrides) as the active connection.
+export function getProfileConnection(id) {
+  if (!id || id === getActiveProfileId()) return config.llm;
+  const profile = readProfilesFromDb().find(item => item.id === id);
+  if (!profile) return null;
+  return Object.assign(Object.create(config.llm), {
+    freeEgg: false, profileName: profile.name, connectionType: profile.connectionType || 'openai',
+    apiKey: profile.apiKey || '', baseURL: profile.baseURL || '', model: profile.model || '',
+    maxTokens: profile.maxTokens ?? null, headers: profile.headers || {}, extraBody: profile.extraBody || {},
+    thinkingMode: profile.thinkingMode || 'disabled', vertexRegion: profile.vertexRegion || 'global',
+    vertexServiceAccount: profile.vertexServiceAccount || '', mergeMessages: Boolean(profile.mergeMessages),
+    serializeBackgroundLLM: Boolean(profile.serializeBackgroundLLM), backgroundConcurrency: profile.backgroundConcurrency ?? 3,
+  });
+}
+
+export function setFastLlmProfile(id) {
+  if (id !== null && !readProfilesFromDb().some(profile => profile.id === id)) {
+    return { ok: false, error: '快速请求配置不存在' };
+  }
+  setSetting('fast_llm_profile_id', id || '');
+  config.llmRouting.fastProfileId = id || '';
+  return { ok: true };
+}
+
+export function addLlmProfile(name, overrides = {}, source = config.llm) {
   const profiles = readProfilesFromDb();
-  const id = 'p_' + Date.now();
+  const id = 'p_' + randomUUID();
   const now = new Date().toISOString();
   const profile = {
     id,
     name: name.trim(),
     apiKey: overrides.apiKey !== undefined ? overrides.apiKey : '',
-    connectionType: overrides.connectionType ?? config.llm.connectionType,
-    vertexRegion: overrides.vertexRegion ?? config.llm.vertexRegion,
+    connectionType: overrides.connectionType ?? source.connectionType,
+    vertexRegion: overrides.vertexRegion ?? source.vertexRegion,
     vertexServiceAccount: '', // New snapshots never copy secrets; save credentials after activation.
-    baseURL: overrides.baseURL !== undefined ? overrides.baseURL : (config.llm.baseURL || 'https://api.deepseek.com'),
-    model: overrides.model !== undefined ? overrides.model : (config.llm.model || 'deepseek-flash'),
-    thinkingMode: overrides.thinkingMode !== undefined ? overrides.thinkingMode : (config.llm.thinkingMode || 'disabled'),
-    maxTokens: isValidMaxTokens(overrides.maxTokens) ? overrides.maxTokens : (overrides.baseURL !== undefined || overrides.model !== undefined ? defaultMaxTokens(overrides.baseURL ?? config.llm.baseURL, overrides.model ?? config.llm.model) : config.llm.maxTokens),
-    headers: overrides.headers !== undefined ? overrides.headers : (config.llm.headers || {}),
-    extraBody: overrides.extraBody !== undefined ? overrides.extraBody : (config.llm.extraBody || {}),
-    serializeBackgroundLLM: overrides.serializeBackgroundLLM !== undefined ? overrides.serializeBackgroundLLM : (config.features.serializeBackgroundLLM || false),
-    mergeMessages: overrides.mergeMessages !== undefined ? overrides.mergeMessages : (config.features.mergeMessages || false),
-    backgroundConcurrency: overrides.backgroundConcurrency !== undefined ? overrides.backgroundConcurrency : (config.features.backgroundLLMMaxConcurrency || 3),
+    baseURL: overrides.baseURL !== undefined ? overrides.baseURL : (source.baseURL || 'https://api.deepseek.com'),
+    model: overrides.model !== undefined ? overrides.model : (source.model || 'deepseek-flash'),
+    thinkingMode: overrides.thinkingMode !== undefined ? overrides.thinkingMode : (source.thinkingMode || 'disabled'),
+    maxTokens: isValidMaxTokens(overrides.maxTokens) ? overrides.maxTokens : (overrides.baseURL !== undefined || overrides.model !== undefined ? defaultMaxTokens(overrides.baseURL ?? source.baseURL, overrides.model ?? source.model) : source.maxTokens),
+    headers: overrides.headers !== undefined ? overrides.headers : (source.headers || {}),
+    extraBody: overrides.extraBody !== undefined ? overrides.extraBody : (source.extraBody || {}),
+    serializeBackgroundLLM: overrides.serializeBackgroundLLM !== undefined ? overrides.serializeBackgroundLLM : (source.serializeBackgroundLLM ?? config.features.serializeBackgroundLLM ?? false),
+    mergeMessages: overrides.mergeMessages !== undefined ? overrides.mergeMessages : (source.mergeMessages ?? config.features.mergeMessages ?? false),
+    backgroundConcurrency: overrides.backgroundConcurrency !== undefined ? overrides.backgroundConcurrency : (source.backgroundConcurrency ?? config.features.backgroundLLMMaxConcurrency ?? 3),
     createdAt: now,
   };
   profiles.push(profile);
@@ -1111,18 +1165,17 @@ export function deleteLlmProfile(id) {
     return { ok: false, error: '配置不存在' };
   }
   const activeId = getActiveProfileId();
+  if (activeId === id || config.llmRouting.fastProfileId === id) {
+    return { ok: false, error: '请先切换正在使用的 LLM 配置' };
+  }
   profiles = profiles.filter(p => p.id !== id);
   writeProfilesToDb(profiles);
 
-  if (activeId === id) {
-    const first = profiles[0];
-    setSetting('active_llm_profile_id', first.id);
-    _applyProfileToConfig(first);
-  }
   return { ok: true };
 }
 
 function _applyProfileToConfig(profile) {
+  config.llm.profileName = profile.name;
   config.llm.connectionType = LLM_CONNECTION_TYPES.includes(profile.connectionType) ? profile.connectionType : 'openai';
   config.llm.vertexRegion = profile.vertexRegion || 'global';
   config.llm.vertexServiceAccount = profile.vertexServiceAccount || '';
@@ -1167,7 +1220,10 @@ export function activateLlmProfile(id) {
   if (!profile) {
     return { ok: false, error: '配置不存在' };
   }
+  if (getActiveProfileId() === id) return { ok: true };
+  syncActiveLlmProfile();
   setSetting('active_llm_profile_id', id);
+  config.llmRouting.activeProfileId = id;
   _applyProfileToConfig(profile);
 
   // resetClient is imported dynamically to avoid circular dependency at module level

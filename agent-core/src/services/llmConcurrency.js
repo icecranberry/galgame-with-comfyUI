@@ -11,6 +11,7 @@ let activeCount = 0;
 let waitQueue = [];
 
 export function setMaxConcurrency(n) {
+  if (maxConcurrency === (n ?? null)) return;
   maxConcurrency = n ?? null;
   if (maxConcurrency !== null) {
     console.log(`[llmConcurrency] 并发封印生效，后台 LLM 最多同时运行 ${maxConcurrency} 项`);
@@ -21,7 +22,7 @@ export function setMaxConcurrency(n) {
 }
 
 function processQueue() {
-  while (maxConcurrency !== null && activeCount < maxConcurrency && waitQueue.length > 0) {
+  while ((maxConcurrency === null || activeCount < maxConcurrency) && waitQueue.length > 0) {
     const next = waitQueue.shift();
     activeCount++;
     next();
@@ -29,8 +30,7 @@ function processQueue() {
 }
 
 export async function acquireSlot() {
-  if (maxConcurrency === null) return;
-  if (activeCount < maxConcurrency) {
+  if (maxConcurrency === null || activeCount < maxConcurrency) {
     activeCount++;
     return;
   }
@@ -43,7 +43,6 @@ export async function acquireSlot() {
 }
 
 export function releaseSlot() {
-  if (maxConcurrency === null) return;
   activeCount--;
   processQueue();
 }

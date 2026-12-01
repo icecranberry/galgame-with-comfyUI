@@ -88,7 +88,7 @@ function dreamAgeHours(dream) {
  * 选梦型 + 采样素材 + 单次 LLM 调用，落库后返回 ready 行。
  * 失败返回 null（调用方走 Zzz 兜底）。梦境配图由应答路径现场生成后回填 image_path。
  */
-export async function ensureDreamOnDemand(characterId, sleepUntil = null) {
+export async function ensureDreamOnDemand(characterId, sleepUntil = null, route = {}) {
   const db = getDb();
 
   // 幂等检查（含 generating 占位行，天然防并发重复生成）
@@ -119,7 +119,7 @@ export async function ensureDreamOnDemand(characterId, sleepUntil = null) {
     const isOath = !!loadOath(characterId);
     const dreamType = pickDreamType(affinity, valence, isOath);
     const materials = sampleMaterials(db, characterId, conversationId);
-    const generated = await generateDreamWithLLM(character, dreamType, materials);
+    const generated = await generateDreamWithLLM(character, dreamType, materials, route);
 
     db.prepare(
       `UPDATE character_dreams
@@ -235,7 +235,7 @@ function buildDreamSystemLayers(character, taskRules = '') {
 }
 
 /** 单次 LLM 调用生成梦，输出 JSON {type, content, imagePrompt}。解析兜底：剥围栏→JSON.parse→正则提取→失败抛错（置 status='failed'，不重试）。梦话不预置——说出口的那一刻才现编。 */
-async function generateDreamWithLLM(character, dreamType, materialParts) {
+async function generateDreamWithLLM(character, dreamType, materialParts, route) {
   const { msgs } = buildDreamSystemLayers(character, DREAM_OUTPUT_RULES);
   msgs.push({
     role: 'user',
@@ -252,7 +252,7 @@ ${materialParts.length > 0 ? materialParts.join('\n') : '-（没有具体素材�
 本次梦型标识为 ${dreamType}。请按固定格式返回梦境正文和配图描述。`,
   });
 
-  const raw = await chatWithPreset(msgs, { temperature: 0.7, label: '梦境生成' });
+  const raw = await chatWithPreset(msgs, { ...route, temperature: 0.7, label: '梦境生成' });
   const parsed = parseDreamJson(raw);
   if (!parsed || typeof parsed.content !== 'string' || parsed.content.trim().length < 10) {
     throw new Error('dream LLM output unparseable');
@@ -311,7 +311,7 @@ export function markDreamShared(dreamId, via) {
  * 为 null = 定时夜话（睡到半梦半醒自己嘟囔一句）。
  * 失败返回 null（调用方按各自场景静默跳过或走 Zzz 兜底）。
  */
-export async function generateLiveDreamMurmur(characterId, userMessage = null) {
+export async function generateLiveDreamMurmur(characterId, userMessage = null, route = {}) {
   try {
     const db = getDb();
     const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
@@ -331,6 +331,7 @@ export async function generateLiveDreamMurmur(characterId, userMessage = null) {
     if (dream?.content) history.push({ role: 'assistant', name: character.display_name, content: dream.content });
     if (incoming) history.push({ role: 'user', content: incoming });
     const raw = await chatWithPreset(msgs, {
+      ...route,
       presetPlacement: 'cache', temperature: 0.7, label: '梦话应答',
       lorebook: { staticTexts, cacheBoundary, personaTexts: persona ? [persona] : [], characterName: character.display_name, history },
     });

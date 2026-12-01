@@ -116,6 +116,7 @@ const props = defineProps({
   /** 招募时自动带入百科立绘；普通手动修正保持原来的预览确认流程。 */
   initialImage: { type: String, default: '' },
   autoApply: { type: Boolean, default: false },
+  recruitment: Boolean,
   /** 目标场景名（工装/私服/居家/睡衣）；留空＝旧口径（改人格卡的外观段）。仅用于标题与说明文案 */
   sceneLabel: { type: String, default: '' },
   /** 应用按钮文案 / 底部提示（草稿卡场景父级可改写） */
@@ -316,6 +317,7 @@ async function startRefineAnalysis(loadImage) {
     }
     const res = await api.refineAppearanceDraft({
       image: refineImage.value,
+      recruitment: props.recruitment,
       basePrompt: props.basePrompt,
       displayName: props.displayName,
       sceneLabel: props.sceneLabel,

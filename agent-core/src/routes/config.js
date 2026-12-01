@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
-import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
+import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, setFastLlmProfile, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
   getGlobalLoraSettings, updateGlobalLora, addGlobalLoraPreset, activateGlobalLoraPreset, deleteGlobalLoraPreset, updateGlobalLoraLibrary, getDraftLlmApiKey,
 } from '../config.js';
 import { resetClient, chatSync, resetFreeEggFailureCount, testLlmConnection } from '../llm/llm-client.js';
@@ -168,6 +168,7 @@ router.get('/', (req, res) => {
     llm: getLlmConfig(),
     llmProfiles: getLlmProfiles(),
     activeLlmProfileId: getActiveProfileId(),
+    fastLlmProfileId: config.llmRouting.fastProfileId || null,
     novelaiProfiles: getNovelaiProfiles(),
     activeNovelaiProfileId: getActiveNovelaiProfileId(),
     disturb: {
@@ -418,23 +419,38 @@ router.put('/background-llm-concurrency', (req, res) => {
   res.json({ ok: true, backgroundLLMMaxConcurrency: config.features.backgroundLLMMaxConcurrency });
 });
 
+// A supplied profile ID always scopes reads, credentials, edits and connection tests together.
+function selectLlmProfile(req, res, next) {
+  const id = req.query.profileId;
+  if (id !== undefined && (typeof id !== 'string' || !id)) return res.status(400).json({ error: '配置 ID 无效' });
+  req.llmConnection = getProfileConnection(id);
+  if (!req.llmConnection) return res.status(404).json({ error: 'LLM 配置不存在' });
+  next();
+}
+
+router.get('/llm', selectLlmProfile, (req, res) => res.json(getLlmConfig(req.llmConnection)));
+
+router.put('/llm/routing', (req, res) => {
+  const result = setFastLlmProfile(req.body?.fastProfileId);
+  if (!result.ok) return res.status(400).json(result);
+  res.json({ ok: true, fastProfileId: config.llmRouting.fastProfileId || null, llmConfig: getLlmConfig(getProfileConnection(req.body.fastProfileId)) });
+});
+
 // PUT /api/config/llm — 更新 LLM 配置
-router.put('/llm', (req, res) => {
-  const result = updateLlmConfig(req.body);
+router.put('/llm', selectLlmProfile, (req, res) => {
+  const result = updateLlmConfig(req.body, req.query.profileId);
   if (!result.ok) {
     return res.status(400).json(result);
   }
-  resetClient();
-
-  const effectiveUrl = config.llm.baseURL;
-  if (effectiveUrl && PRESET_LLM_URLS.includes(effectiveUrl) && config.features.serializeBackgroundLLM) {
-    updateFeatureFlag('serializeBackgroundLLM', false);
-    console.log('[config] serializeBackgroundLLM auto-disabled (preset LLM selected)');
+  if (req.llmConnection === config.llm) {
+    if (PRESET_LLM_URLS.includes(config.llm.baseURL) && config.features.serializeBackgroundLLM) {
+      updateFeatureFlag('serializeBackgroundLLM', false);
+    }
+    applyFromConfig(config);
+    syncActiveLlmProfile();
   }
-
-  syncActiveLlmProfile();
-
-  res.json({ ok: true, ...getLlmConfig() });
+  resetClient();
+  res.json({ ok: true, ...getLlmConfig(getProfileConnection(req.query.profileId)) });
 });
 
 // PUT /api/config/llm/free-egg — 每日免费鸡蛋开关（opencode zen 免费端点，免 Key）
@@ -451,13 +467,13 @@ router.put('/llm/free-egg', (req, res) => {
 
 // GET /api/config/llm/key — 获取当前 LLM API Key（前端复制用）
 // 明文 Key 属敏感信息，仅限本机回环调用（手机端仍可从 /api/config 看到脱敏预览）
-router.get('/llm/key', (req, res) => {
+router.get('/llm/key', selectLlmProfile, (req, res) => {
   const addr = req.socket?.remoteAddress || '';
   const isLoopback = addr === '::1' || addr === '127.0.0.1' || addr === '::ffff:127.0.0.1';
   if (!isLoopback) {
     return res.status(403).json({ ok: false, error: 'API Key 明文仅允许本机获取' });
   }
-  const apiKey = getLlmApiKey();
+  const apiKey = getLlmApiKey(req.llmConnection);
   if (!apiKey) {
     return res.status(404).json({ ok: false, error: '未设置 API Key' });
   }
@@ -466,9 +482,9 @@ router.get('/llm/key', (req, res) => {
 
 // POST /api/config/llm/models — 从 OpenAI-compatible 接口获取可用模型
 // POST /api/config/llm/test — 使用当前或表单 LLM 配置测试一次最小对话请求
-router.post('/llm/vertex/validate', async (req, res) => {
+router.post('/llm/vertex/validate', selectLlmProfile, async (req, res) => {
   try {
-    const account = parseServiceAccount(req.body?.vertexServiceAccount || config.llm.vertexServiceAccount);
+    const account = parseServiceAccount(req.body?.vertexServiceAccount || req.llmConnection.vertexServiceAccount);
     await getVertexAccessToken(account, { signal: AbortSignal.timeout(15000) });
     res.json({ ok: true, projectId: account.project_id, clientEmail: account.client_email });
   } catch (error) {
@@ -476,20 +492,20 @@ router.post('/llm/vertex/validate', async (req, res) => {
   }
 });
 
-router.post('/llm/test', async (req, res) => {
+router.post('/llm/test', selectLlmProfile, async (req, res) => {
   try {
-    const baseURL = req.body?.baseURL || config.llm.baseURL;
+    const baseURL = req.body?.baseURL || req.llmConnection.baseURL;
     const result = await testLlmConnection({
-      connectionType: req.body?.connectionType ?? config.llm.connectionType,
-      vertexRegion: req.body?.vertexRegion ?? config.llm.vertexRegion,
-      vertexServiceAccount: req.body?.vertexServiceAccount || config.llm.vertexServiceAccount,
+      connectionType: req.body?.connectionType ?? req.llmConnection.connectionType,
+      vertexRegion: req.body?.vertexRegion ?? req.llmConnection.vertexRegion,
+      vertexServiceAccount: req.body?.vertexServiceAccount || req.llmConnection.vertexServiceAccount,
       baseURL,
-      apiKey: req.body?.apiKey || getDraftLlmApiKey(baseURL),
-      model: req.body?.model || config.llm.model,
-      maxTokens: req.body?.maxTokens ?? config.llm.maxTokens,
-      thinkingMode: req.body?.thinkingMode ?? config.llm.thinkingMode,
-      headers: req.body?.headers || config.llm.headers,
-      extraBody: req.body?.extraBody || config.llm.extraBody,
+      apiKey: req.body?.apiKey || getDraftLlmApiKey(baseURL, req.llmConnection),
+      model: req.body?.model || req.llmConnection.model,
+      maxTokens: req.body?.maxTokens ?? req.llmConnection.maxTokens,
+      thinkingMode: req.body?.thinkingMode ?? req.llmConnection.thinkingMode,
+      headers: req.body?.headers || req.llmConnection.headers,
+      extraBody: req.body?.extraBody || req.llmConnection.extraBody,
     });
     res.json(result);
   } catch (error) {
@@ -503,16 +519,16 @@ router.post('/llm/test', async (req, res) => {
   }
 });
 
-router.post('/llm/models', async (req, res) => {
-  if ((req.body?.connectionType ?? config.llm.connectionType) === 'vertexai') {
+router.post('/llm/models', selectLlmProfile, async (req, res) => {
+  if ((req.body?.connectionType ?? req.llmConnection.connectionType) === 'vertexai') {
     try {
       return res.json(await listVertexModels({
-        vertexServiceAccount: req.body?.vertexServiceAccount || config.llm.vertexServiceAccount,
-        vertexRegion: req.body?.vertexRegion ?? config.llm.vertexRegion,
+        vertexServiceAccount: req.body?.vertexServiceAccount || req.llmConnection.vertexServiceAccount,
+        vertexRegion: req.body?.vertexRegion ?? req.llmConnection.vertexRegion,
       }));
     } catch (error) { return res.status(error.status === 400 ? 400 : 502).json({ error: error.message }); }
   }
-  const baseURL = String(req.body?.baseURL || config.llm.baseURL || '').trim().replace(/\/+$/, '');
+  const baseURL = String(req.body?.baseURL || req.llmConnection.baseURL || '').trim().replace(/\/+$/, '');
   if (!baseURL) return res.status(400).json({ error: '请先填写 API 地址' });
 
   let modelsURL;
@@ -523,7 +539,7 @@ router.post('/llm/models', async (req, res) => {
     return res.status(400).json({ error: 'API 地址格式无效' });
   }
 
-  const apiKey = String(req.body?.apiKey || getDraftLlmApiKey(baseURL) || '').trim();
+  const apiKey = String(req.body?.apiKey || getDraftLlmApiKey(baseURL, req.llmConnection) || '').trim();
   const customHeaders = req.body?.headers && typeof req.body.headers === 'object' && !Array.isArray(req.body.headers)
     ? req.body.headers
     : {};
@@ -572,17 +588,17 @@ router.post('/llm/models', async (req, res) => {
 
 // GET /api/config/llm/profiles — 获取所有 profile
 router.get('/llm/profiles', (req, res) => {
-  res.json({ profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
+  res.json({ profiles: getLlmProfiles(), activeProfileId: getActiveProfileId(), fastProfileId: config.llmRouting.fastProfileId || null });
 });
 
 // POST /api/config/llm/profiles — 新增 profile（默认快照当前 LLM 配置，可传字段覆盖）
-router.post('/llm/profiles', (req, res) => {
+router.post('/llm/profiles', selectLlmProfile, (req, res) => {
   const { name, ...overrides } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'name is required' });
   }
-  const result = addLlmProfile(name, overrides);
-  res.json({ ok: true, profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
+  const result = addLlmProfile(name, overrides, req.llmConnection);
+  res.json({ ok: true, createdId: result.profile.id, profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
 });
 
 // DELETE /api/config/llm/profiles/:id — 删除 profile
@@ -604,6 +620,7 @@ router.post('/llm/profiles/:id/activate', (req, res) => {
     updateFeatureFlag('serializeBackgroundLLM', false);
   }
 
+  applyFromConfig(config);
   res.json({ ok: true, llmConfig: getLlmConfig(), profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
 });
 

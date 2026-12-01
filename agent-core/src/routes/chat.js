@@ -2,7 +2,7 @@ import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../servic
 import { getSystemRulesWithWorld } from '../db/worldRepository.js';
 import { Router } from 'express';
 import { getDb, getGlobalRule, getSystemRules, getWorldSetting, repairFtsIndex } from '../db/index.js';
-import { chatStream, chatSync, chatAgentStream } from '../llm/llm-client.js';
+import { chatStream, chatSync, chatAgentStream, captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync as chatWithLorebook } from '../services/lorebook/runtime.js';
 import { prepareNarrativePrompt } from '../services/presets/narrative.js';
 import { createLorebookRepository } from '../db/lorebookRepository.js';
@@ -1143,6 +1143,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     const upstreamAbort = new AbortController();
     const deadline = AbortSignal.timeout(600_000);
     const streamOpts = {
+      ...captureLlmRoute('fast'),
       temperature: 0.72,
       label: '主聊天流',
       signal: AbortSignal.any([deadline, upstreamAbort.signal]),
@@ -2120,10 +2121,11 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
     send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: turn.clientMsgId, created_at: new Date().toISOString() });
 
     // 2. 用户触发 → 当场造一场梦（幂等；已有本会话梦直接复用；失败不阻塞，梦话退化为无梦境上下文）
-    dream = await ensureDreamOnDemand(characterId, character.sleep_until || null);
+    const route = captureLlmRoute('fast');
+    dream = await ensureDreamOnDemand(characterId, character.sleep_until || null, route);
 
     // 3. 当场 LLM 现编新鲜梦话（无预置）；失败抛错 → 走 Zzz 兜底
-    const murmured = await generateLiveDreamMurmur(characterId, userMessage);
+    const murmured = await generateLiveDreamMurmur(characterId, userMessage, route);
     if (!murmured) throw new Error('live dream murmur generation failed');
     const { imagePrompt } = murmured;
     const talk = privateReplyText(murmured.talk || '', narration && config.features.privateChatNarration, character.display_name);

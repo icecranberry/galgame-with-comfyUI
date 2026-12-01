@@ -45,6 +45,7 @@ test('私聊图片与发送锁：真实测试库、HTTP 与前端 store 联测',
   const imageResult = () => ({ success: true, source: 'fixture', images: [{ filename: 'fixture.png',
     base64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6XkAAAAASUVORK5CYII=' }] });
   const fixture = {
+    captureLlmRoute: (await import('../src/llm/llm-client.js')).captureLlmRoute,
     async *chatStream(messages) {
       contexts.push(structuredClone(messages));
       yield state.plainReply || state.reply;
@@ -87,7 +88,7 @@ test('私聊图片与发送锁：真实测试库、HTTP 与前端 store 联测',
   };
   globalThis.__privateChatConcurrency = fixture;
   const imports = new Map([
-    ['../llm/llm-client.js', ['chatStream', 'chatSync', 'chatAgentStream']],
+    ['../llm/llm-client.js', ['chatStream', 'chatSync', 'chatAgentStream', 'captureLlmRoute']],
     ['../services/lorebook/runtime.js', ['chatSync']],
     ['../services/imageSkill.js', ['generateImage', 'getLastWorkflowMode', 'captureImageGenerationConfig']],
     ['../services/dreamService.js', ['ensureDreamOnDemand', 'generateLiveDreamMurmur', 'decorateDreamImagePrompt']],

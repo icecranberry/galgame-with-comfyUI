@@ -1763,7 +1763,7 @@ Cyrene (Honkai: Star Rail) has pastel pink hair in a shoulder-length bob, small 
 // 整卡文本由请求体传入（可以是待确认的草稿卡，不要求角色已入库）；
 // 已入库角色由前端把当前编辑中的 base_prompt 传上来，保证与文本框所见一致。
 // Body: { image: <dataURL png/jpeg/webp>, base_prompt, display_name } → { appearance, base_prompt, prompt_before, prompt_after }
-router.post('/refine-appearance-draft', async (req, res) => {
+router.post(['/refine-appearance-draft', '/recruit/refine-appearance-draft'], async (req, res) => {
   const image = typeof req.body?.image === 'string' ? req.body.image : '';
   const mimeMatch = image.match(/^data:image\/(png|jpeg|webp);base64,/i);
   if (!mimeMatch) {
@@ -1791,7 +1791,7 @@ router.post('/refine-appearance-draft', async (req, res) => {
   try {
     // 语料只作为身份上下文传给模型（角色名/作品名的出处），由模型自行组织成「角色名 (作品名) has ...」的开头
     const corpus = extractAppearanceIdentityCorpus(basePrompt, displayName);
-    const model = config.llm.model || 'deepseek-chat';
+    const requestClass = req.path.startsWith('/recruit/') ? 'fast' : 'slow';
     console.log(`[refine-appearance] analyzing reference image for "${displayName}" (corpus: ${corpus.slice(0, 40)}...)`);
 
     const llmResult = await chatSync([
@@ -1805,7 +1805,7 @@ router.post('/refine-appearance-draft', async (req, res) => {
           { type: 'image_url', image_url: { url: image } },
         ],
       },
-    ], { model, temperature: 0.3, label: '修正外观' }); // low（默认）：只提取参考图中可见的角色特征。
+    ], { requestClass, temperature: 0.3, label: '修正外观' }); // low（默认）：只提取参考图中可见的角色特征。
 
     // 剥掉代码围栏与引号包装，压成单段
     let appearance = llmResult.trim()
