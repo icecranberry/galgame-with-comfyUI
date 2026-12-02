@@ -109,7 +109,8 @@ export function createGameServices(gameId, repo, assertPermission) {
     async function collectOutput() {
       const name = outputTool.function.name;
       try {
-        for await (const event of chatAgentStream(prepared.messages, { tools: [outputTool], toolChoice: 'required',
+        for await (const event of chatAgentStream(prepared.messages, { tools: [outputTool],
+          toolChoice: { type: 'function', function: { name } },
           terminalTool: name, forceThinking: false, forceThinkingMode, thinkingEffort, requestBudget: budget,
           label: `游戏:${gameId}:RL`, signal: requestOptions.signal })) {
           if (event.type !== 'assistant_end') continue;
@@ -143,7 +144,8 @@ export function createGameServices(gameId, repo, assertPermission) {
       requestOptions.signal.throwIfAborted();
       const task = messages.at(-1);
       const revised = [...messages.slice(0, -1), { ...task, content: task.content + retry.taskSuffix }];
-      result = await completeText(await prepared.reapply(revised));
+      result = outputTool ? await collectOutput() : await completeText(await prepared.reapply(revised));
+      retry.accepts(result);
     }
     prepared.commit();
     return result;
@@ -312,7 +314,14 @@ export function createGameServices(gameId, repo, assertPermission) {
           prepared?.commit();
           return '';
         }
-        const requestTools = !checkpoint || toolSteps < 10 ? tools : [];
+        const outputName = tools.find(tool => tool.function?.name === terminalTool)?.function.name;
+        const outputOnly = Boolean(terminalTool && outputName && toolSteps > 0 && toolSteps < 10);
+        const requestTools = outputOnly
+          ? tools.filter(tool => tool.function?.name === outputName)
+          : !checkpoint || toolSteps < 10 ? tools : [];
+        const requestToolChoice = outputOnly
+          ? { type: 'function', function: { name: outputName } }
+          : toolChoice === 'required' ? 'auto' : toolChoice;
         let messages;
         if (checkpoint?.promptTail) {
           const { replay, prefix } = input.timeline;
@@ -331,9 +340,11 @@ export function createGameServices(gameId, repo, assertPermission) {
           let reply;
           for await (const event of chatAgentStream(messages, { tools: requestTools, terminalTool, forceThinking: false, forceThinkingMode,
             ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),
-            label: `游戏:${gameId}:KP`, signal: requestSignal, requestBudget: budget, response_format: format,
-            // toolChoice 'required' 关闭正文出口；空工具列表时必须回退 auto，否则部分接口会拒绝请求。
-            ...(toolChoice && requestTools.length ? { toolChoice } : {}) })) {
+            label: `游戏:${gameId}:KP`, signal: requestSignal, requestBudget: budget,
+            // 最终输出不能同时要求正文 JSON：工具参数本身就是结构化提交。
+            response_format: outputOnly ? undefined : format,
+            // 裁决阶段由模型决定是否使用业务工具；结算后只开放并指定 narrate。
+            ...(requestToolChoice && requestTools.length ? { toolChoice: requestToolChoice } : {}) })) {
             if (event.type === 'assistant_end') reply = event.message;
           }
           return reply;
@@ -349,6 +360,11 @@ export function createGameServices(gameId, repo, assertPermission) {
         }
         if (!message) throw bad('KP 未返回完整回复', 502);
         if (!message.tool_calls?.length) {
+          if (outputOnly) {
+            console.warn(`[游戏:${gameId}] 未调用 ${terminalTool}，保留已结算结果并转入叙事补全`);
+            prepared?.commit();
+            return '';
+          }
           prepared?.commit();
           return message.content || '';
         }

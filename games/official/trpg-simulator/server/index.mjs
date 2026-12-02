@@ -1466,7 +1466,7 @@ export default function registerGamePlugin(ctx) {
       const requestOptions = { responseFormat: 'json', signal, forceThinkingMode: 'enabled', thinkingEffort: 'medium' };
       // 缺少 keeperOutput 表示仍可主持；null 是已落账、只许补叙事的断点。
       if (!Object.hasOwn(s.turn, 'keeperOutput')) {
-        const agentOptions = { ...requestOptions, checkpoint: s.turn.agent, save: () => saveWithEffects(s, effects), toolChoice: 'required', terminalTool: 'narrate' };
+        const agentOptions = { ...requestOptions, responseFormat: undefined, checkpoint: s.turn.agent, save: () => saveWithEffects(s, effects), toolChoice: 'required', terminalTool: 'narrate' };
         // 旧存档可能已持久化 narrate 的成功回执，尚未推进 phase。
         const transcript = s.turn.agent?.continuation ?? s.turn.agent?.messages;
         const receipt = transcript?.at(-1);
@@ -1493,9 +1493,11 @@ export default function registerGamePlugin(ctx) {
           data: JSON.stringify({ ...investigatorContext(s, true), scene: { name: scene(s).name, publicDesc: scene(s).publicDesc },
             checkToResolve: promptRoll(s.checkToResolve || s.turn.dice), itemsToResolve: s.itemsToResolve,
             playerSpeech: playerSpeech(s), expressionNames: slots.map(slot => slot.name) }),
-          task: '依据当前现场和本轮已落账的检定、道具与状态变化完成公开叙事，不再掷骰或结算。有 <world_setting> 时请遵循其中的世界观设定。按示例仅输出一个完整 JSON 对象。',
+          task: '依据当前现场和本轮已落账的检定、道具与状态变化完成公开叙事，不再掷骰或结算。有 <world_setting> 时请遵循其中的世界观设定。调用 narrate 提交完整叙事对象，正文留空。',
           scope: `${s.sessionId}:keeper-narration` };
-        response = await completeRoundOutput(narrationInput, requestOptions, validateNarration, 'KP',
+        response = await completeRoundOutput(narrationInput, {
+          ...requestOptions, outputTool: KP_TOOLS.find(tool => tool.function.name === 'narrate'),
+        }, validateNarration, 'KP',
           '请按已登记的结果重新提交 JSON 对象，完整填写 narration、playerExpression 和 suggestions。');
       }
       updatePlayerExpression(s, response.playerExpression, slots);
