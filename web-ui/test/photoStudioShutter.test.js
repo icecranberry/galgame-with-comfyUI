@@ -7,6 +7,7 @@ import * as dimensions from '../src/utils/photoStudioDimensions.js'
 import { createPhotoStudioBurst } from '../src/composables/photoStudioBurst.js'
 import { STUDIO_OUTFIT_LABELS } from '../src/utils/studioWardrobe.js'
 import { usePhotoStudio } from '../src/composables/usePhotoStudio.js'
+import { batchJob, batchSnapshot } from './helpers/photoStudioBatch.js'
 
 const script = compileScript(parse(readFileSync(new URL('../src/views/PhotoStudioView.vue', import.meta.url), 'utf8')).descriptor, { id: 'studio-shutter-test' })
 const bindings = Object.entries(script.imports).filter(([, entry]) => entry.source !== 'vue').map(([name]) => name)
@@ -35,8 +36,7 @@ async function mountStudio(t, submit) {
         getPhotoStudioCharacters: async () => ({ characters: [{ id: 1, name: 'Alice' }] }),
         getPhotoStudioCapability: async () => ({ available: true }),
         getPhotoStudioJobs: async () => ({ jobs: snapshot }),
-        getPhotoStudioJob: async id => ({ job: snapshot.find(job => job.id === id) }),
-        createPhotoStudioJob: submit,
+        createPhotoStudioBatch: submit,
       },
     }),
   }
@@ -53,6 +53,7 @@ async function mountStudio(t, submit) {
   return {
     state, flashesAtSound, phasesAtSound, unmount: () => app.unmount(), get sounds() { return sounds },
     send: async (event, job) => { handlers.get(event)({ job }); await Vue.nextTick() },
+    sendBatch: async batch => { handlers.get('photo_studio_batch')({ batch }); await Vue.nextTick() },
     snapshot: jobs => { snapshot = jobs },
   }
 }
@@ -109,9 +110,9 @@ test('submitting a shot starts simulation once, adopts its SSE job and cleans up
   await Vue.nextTick()
   t.mock.timers.tick(400)
   assert.equal(studio.state.studioProgress.value, 1)
-  const running = { id: payload.id, status: 'running', stage: 'polishing', progress: 0 }
+  const running = batchJob(payload, 1, { stage: 'polishing', progress: 0 })
   await studio.send('photo_studio_progress', running)
-  finishSubmit({ job: running })
+  finishSubmit({ batch: batchSnapshot(payload, { jobs: [running] }) })
   await submitted
   await Vue.nextTick()
   assert.equal(studio.state.studioProgress.value, 1, 'the POST response and SSE adoption must not restart simulation')
@@ -125,17 +126,18 @@ test('submitting a shot starts simulation once, adopts its SSE job and cleans up
 test('only the page that pressed the shutter sounds; another studio receiving delayed SSE or recovery stays silent', async t => {
   storage(t)
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
-  let running
+  let running, batch
   const main = await mountStudio(t, async input => {
-    running = { id: input.id, status: 'running', stage: 'polishing' }
-    return { job: running }
+    running = batchJob(input, 1, { stage: 'polishing' })
+    batch = batchSnapshot(input, { jobs: [running] })
+    return { batch }
   })
   const observer = await mountStudio(t)
   main.state.polishPrompt.value = true
   await main.state.shoot()
   await Vue.nextTick()
   assert.equal(main.sounds, 0, 'the task-start curtain is silent')
-  await observer.send('photo_studio_progress', running)
+  await observer.sendBatch(batch)
   const done = { ...running, status: 'done', stage: 'done', output_url: '/images/photo_studio/shot.png' }
   await main.send('photo_studio_ready', done)
   main.state.revealCurtainEnded({ animationName: 'studio-result-close-scope' })
@@ -160,8 +162,8 @@ test('task start only pulses the button and a print gets one curtain reveal with
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   let running
   const studio = await mountStudio(t, async input => {
-    running = { id: input.id, status: 'running', stage: 'polishing' }
-    return { job: running }
+    running = batchJob(input, 1, { stage: 'polishing' })
+    return { batch: batchSnapshot(input, { jobs: [running] }) }
   })
   await studio.state.shoot()
   await Vue.nextTick()
@@ -204,8 +206,8 @@ test('a submitted shot completing before any running update still sounds exactly
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   let done
   const studio = await mountStudio(t, async input => {
-    done = { id: input.id, status: 'done', stage: 'done', output_url: '/images/photo_studio/fast.png' }
-    return { job: done }
+    done = batchJob(input, 1, { status: 'done', stage: 'done', output_url: '/images/photo_studio/fast.png' })
+    return { batch: batchSnapshot(input, { jobs: [done], status: 'done' }) }
   })
   await studio.state.shoot()
   await Vue.nextTick()
@@ -220,38 +222,30 @@ test('a submitted shot completing before any running update still sounds exactly
   assert.equal(studio.sounds, 1)
 })
 
-test('a burst waits for image loading and curtain opening to finish before starting its next silent task', async t => {
+test('server batch progress continues while the previous photo waits behind the curtain', async t => {
   storage(t)
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
-  let submitted = 0, running
+  const submissions = []
   const studio = await mountStudio(t, async input => {
-    submitted++
-    running = { id: input.id, status: 'running', stage: 'generating' }
-    return { job: running }
+    submissions.push(input)
+    return { batch: batchSnapshot(input, { jobs: [batchJob(input)] }) }
   })
   studio.state.burstCount.value = 2
   await studio.state.shoot()
-  const done = { ...running, status: 'done', stage: 'done', output_url: '/images/photo_studio/burst-first.png' }
+  const [input] = submissions
+  assert.equal(input.count, 2)
+  const done = batchJob(input, 1, { status: 'done', stage: 'done', output_url: '/images/photo_studio/burst-first.png' })
   await studio.send('photo_studio_ready', done)
-  t.mock.timers.tick(5000)
-  await Vue.nextTick()
-  assert.equal(submitted, 1)
   studio.state.revealCurtainEnded({ animationName: 'studio-result-close-scope' })
+  const second = batchJob(input, 2, { stage: 'generating' })
+  await studio.sendBatch(batchSnapshot(input, { jobs: [done, second], revision: 2 }))
+  assert.equal(studio.state.activeJob.value.id, second.id)
+  assert.equal(studio.state.revealPhase.value, 'closed')
+  assert.equal(studio.sounds, 0)
   await studio.state.revealPhoto(done.id)
-  t.mock.timers.tick(5000)
-  await Vue.nextTick()
-  assert.equal(submitted, 1, 'completion alone must not advance past the presentation')
   studio.state.revealCurtainEnded({ animationName: 'studio-result-open-scope' })
-  await Promise.resolve()
-  await Vue.nextTick()
-  await Vue.nextTick()
-  t.mock.timers.tick(799)
-  await Vue.nextTick()
-  assert.equal(submitted, 1)
-  t.mock.timers.tick(1)
-  await Vue.nextTick()
-  assert.equal(submitted, 2)
-  assert.equal(studio.sounds, 1, 'the second task-start curtain must not add a sound')
+  assert.equal(submissions.length, 1)
+  assert.equal(studio.sounds, 1, 'the second shot starts silently')
 });
 
 test('reduced motion reveals a loaded print once without waiting for hidden curtain animation events', async t => {
@@ -262,8 +256,8 @@ test('reduced motion reveals a loaded print once without waiting for hidden curt
   t.after(() => { if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window })
   let done
   const studio = await mountStudio(t, async input => {
-    done = { id: input.id, status: 'done', stage: 'done', output_url: '/images/photo_studio/reduced.png' }
-    return { job: done }
+    done = batchJob(input, 1, { status: 'done', stage: 'done', output_url: '/images/photo_studio/reduced.png' })
+    return { batch: batchSnapshot(input, { jobs: [done], status: 'done' }) }
   })
   await studio.state.shoot()
   await Vue.nextTick()

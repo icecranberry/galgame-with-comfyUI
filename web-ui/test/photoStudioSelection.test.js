@@ -8,6 +8,7 @@ import * as imageUpload from '../src/utils/imageUpload.js'
 import { createPhotoStudioBurst } from '../src/composables/photoStudioBurst.js'
 import { STUDIO_OUTFIT_LABELS } from '../src/utils/studioWardrobe.js'
 import { usePhotoStudio as createStudio } from '../src/composables/usePhotoStudio.js'
+import { batchJob, batchSnapshot } from './helpers/photoStudioBatch.js'
 
 const script = compileScript(parse(readFileSync(new URL('../src/views/PhotoStudioView.vue', import.meta.url), 'utf8')).descriptor, { id: 'studio-selection-test' })
 const bindings = Object.entries(script.imports).filter(([, entry]) => entry.source !== 'vue').map(([name]) => name)
@@ -30,7 +31,7 @@ test('image pasting shares pose upload, preserves text paste and only handles th
   let finish
   const deps = { ...dimensions, ...imageUpload, STUDIO_OUTFIT_LABELS,
     describePhotoStudioPose: (image, signal) => { calls.push({ image, signal }); return new Promise(resolve => { finish = resolve }) },
-    usePhotoStudio: () => ({ catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {}, create: async () => {} }),
+    usePhotoStudio: () => ({ batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {} }),
   }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -106,7 +107,7 @@ test('supplementary descriptions expand without a request, revise the saved imag
   const result = { ...original, posePrompt: 'character 1 raises the right hand.', personCount: 2 }
   const deps = { ...dimensions, ...imageUpload, STUDIO_OUTFIT_LABELS,
     describePhotoStudioPose: async (image, signal, direction) => { calls.push({ image, signal, direction }); if (failure) throw new Error('识别失败'); return result },
-    usePhotoStudio: () => ({ catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {}, create: async () => {} }),
+    usePhotoStudio: () => ({ batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {} }),
   }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -158,8 +159,8 @@ test('uploaded pose prompts save immediately, restore across mounts and reach on
   stored.set('photo-studio-custom-pose', JSON.stringify(upload))
   session.set('photo-studio-selection', JSON.stringify({ poseId: 'custom-upload', characterId: 1 }))
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   const mount = () => {
@@ -195,8 +196,8 @@ test('pose scrolling appends batches without losing selection, resets on filteri
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
   const poses = Array.from({ length: 530 }, (_, index) => ({ id: `pose_${index}`, name: `姿势${index}`, category: '站姿', system: '单人', angle: '正面', group: '', posePrompt: 'standing' }))
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -246,8 +247,8 @@ test('switching pose systems keeps system choices available and clears dependent
     { id: 'portrait', name: '半身', system: '半身', category: '可爱系', angle: '侧面', posePrompt: 'portrait' },
   ]
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -280,8 +281,8 @@ test('both avatar and outfit entry points promote the selected partner to protag
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
   const first = { id: 1, name: 'Alice' }, partner = { id: 2, name: 'Bella' }
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref([]), characters: Vue.ref([first, partner]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([first, partner]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -308,8 +309,8 @@ test('background selection persists and sends only the preset ID or the frozen c
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) } })
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, getPhotoStudioBackgrounds: async () => ({ entries: [{ id: 'bg-001', label: '包豪斯三原色', description: '红黄蓝色块', prompt: 'Bauhaus shapes' }] }), usePhotoStudio: () => ({
-    catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -350,8 +351,8 @@ test('AI polishing defaults off and remembers either explicit choice across page
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => local.get(key) || null, setItem: (key, value) => local.set(key, value) } })
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => session.get(key) || null, setItem: (key, value) => session.set(key, value) } })
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   const mount = () => {
@@ -391,8 +392,8 @@ test('extra polish requirements persist and shutter collapses the editor without
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   let finish, submitted
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
-    catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: input => { submitted = input; return new Promise(resolve => { finish = resolve }) },
+    batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {}, createBatch: input => { submitted = input; return new Promise(resolve => { finish = resolve }) },
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -407,9 +408,9 @@ test('extra polish requirements persist and shutter collapses the editor without
   assert.equal(JSON.parse(stored.get('photo-studio-selection')).polishInstruction, '保持服装 tag')
   const shooting = state.shoot()
   assert.equal(state.polishSettingsOpen.value, false)
-  assert.equal(submitted.polishInstruction, '保持服装 tag')
+  assert.equal(submitted.input.polishInstruction, '保持服装 tag')
   assert.equal(state.polishInstruction.value, '保持服装 tag')
-  finish({ id: submitted.id }); await shooting
+  finish(batchSnapshot(submitted)); await shooting
   state.polishSettingsOpen.value = true
   assert.equal(state.polishInstruction.value, '保持服装 tag')
 })
@@ -418,10 +419,10 @@ test('the first shutter after enabling polish submits a new job and asynchronous
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null, setItem() {} } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
-  const jobs = Vue.ref([]), submissions = []
+  const batch = Vue.ref(null), jobs = Vue.ref([]), submissions = []
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
-    catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs, capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async input => { submissions.push(input); return { id: input.id } },
+    batch, catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs, capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {}, createBatch: async request => { submissions.push(request); batch.value = batchSnapshot(request, { status: 'done' }) },
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   let state
@@ -433,10 +434,13 @@ test('the first shutter after enabling polish submits a new job and asynchronous
   state.polishPrompt.value = true
   await state.shoot()
   assert.equal(submissions.length, 2)
-  assert.equal(submissions[0].polishPrompt, false)
-  assert.equal(submissions[1].polishPrompt, true)
+  assert.equal(submissions[0].input.polishPrompt, false)
+  assert.equal(submissions[1].input.polishPrompt, true)
   assert.notEqual(submissions[0].id, submissions[1].id)
-  jobs.value = [{ id: submissions[1].id, status: 'failed', error: 'AI 润色校验失败' }]
+  const error = 'AI 润色校验失败'
+  const failed = batchJob(submissions[1], 1, { status: 'failed', stage: 'failed', error })
+  batch.value = batchSnapshot(submissions[1], { status: 'failed', error, jobs: [failed], revision: 2 })
+  jobs.value = [failed]
   await Vue.nextTick()
   assert.equal(state.lastFailure.value, 'AI 润色校验失败')
   await state.shoot()
@@ -451,8 +455,8 @@ test('shooting slots migrate saved outfits and keep clothes and drafts across ac
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   const actors = [{ id: 1, name: 'Alice', outfitScenes: ['work', 'casual'] }, { id: 2, name: 'Bella', outfitScenes: ['work', 'home'] }]
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
-    catalog: Vue.ref([{ id: 'pair', posePrompt: 'standing', system: '双人' }]), characters: Vue.ref(actors), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
-    load: async () => {}, poll: async () => {}, create: async () => {},
+    batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pair', posePrompt: 'standing', system: '双人' }]), characters: Vue.ref(actors), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
+    load: async () => {}, poll: async () => {},
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   const mount = () => {
@@ -563,7 +567,7 @@ test('polish-to-render SSE updates and late HTTP responses never replay the shut
       getPhotoStudioCatalog: async () => ({ poses: [{ id: 'pose', posePrompt: 'standing', system: '单人' }] }),
       getPhotoStudioCharacters: async () => ({ characters: [{ id: 1, name: 'Alice' }] }),
       getPhotoStudioCapability: async () => ({ available: true }), getPhotoStudioJobs: async () => ({ jobs: [] }),
-      createPhotoStudioJob: input => { submitted = input; posts++; return new Promise(resolve => { finishPost = resolve }) },
+      createPhotoStudioBatch: input => { submitted = input; posts++; return new Promise(resolve => { finishPost = resolve }) },
     },
   }) }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
@@ -574,39 +578,55 @@ test('polish-to-render SSE updates and late HTTP responses never replay the shut
   await state.load(); await Vue.nextTick()
   state.characterId.value = 1; state.poseId.value = 'pose'; state.polishPrompt.value = true
   const shot = state.shoot()
+  const running = batchJob(submitted, 1, { stage: 'polishing' })
+  const accepted = batchSnapshot(submitted, { jobs: [running], revision: 2 })
+  handlers.get('photo_studio_batch')({ batch: accepted })
   t.mock.timers.tick(1000)
   assert.equal(sounds, 0)
   for (const stage of ['polishing', 'polishing_retry', 'queued', 'generating', 'saving']) {
-    handlers.get('photo_studio_progress')({ job: { id: submitted.id, status: 'running', stage } })
+    handlers.get('photo_studio_progress')({ job: { ...running, stage } })
     await Vue.nextTick()
     assert.equal(state.activeJob.value.stage, stage)
     assert.equal(sounds, 0)
   }
-  const done = { id: submitted.id, status: 'done', stage: 'done', output_url: '/images/photo_studio/result.png' }
+  const done = { ...running, status: 'done', stage: 'done', output_url: '/images/photo_studio/result.png' }
   handlers.get('photo_studio_ready')({ job: done }); await Vue.nextTick()
+  handlers.get('photo_studio_batch')({ batch: batchSnapshot(submitted, { jobs: [done], status: 'done', revision: 3 }) })
   assert.equal(sounds, 0)
   state.revealCurtainEnded({ animationName: 'studio-result-close-scope' })
   await state.revealPhoto(done.id)
   state.revealCurtainEnded({ animationName: 'studio-result-open-scope' })
   await Vue.nextTick()
   assert.equal(sounds, 1)
-  finishPost({ job: { ...done, status: 'running', stage: 'polishing' } }); await shot; await Vue.nextTick()
+  finishPost({ batch: accepted }); await shot; await Vue.nextTick()
   handlers.get('photo_studio_ready')({ job: done }); await Vue.nextTick()
   handlers.get('photo_studio_progress')({ job: { ...done, status: 'running', stage: 'generating' } }); await Vue.nextTick()
   handlers.get('photo_studio_ready')({ job: done }); await Vue.nextTick()
   assert.equal(sounds, 1)
   assert.equal(posts, 1)
-  assert.equal(state.currentPhoto.value.id, submitted.id)
+  assert.equal(state.currentPhoto.value.id, done.id)
+  assert.equal(state.studio.batch.value.status, 'done')
 })
 
-async function mountBurstStudio(t, { failPost = false } = {}) {
+async function mountBurstStudio(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
-  const stored = new Map(), handlers = new Map(), posts = [], serverJobs = new Map()
-  let sounds = 0, sidebarOpens = 0
+  const stored = new Map(), handlers = new Map(), posts = [], stopRequests = [], serverJobs = new Map()
+  let serverBatch = null, sounds = 0, sidebarOpens = 0
   for (const key of ['sessionStorage', 'localStorage']) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key)
     Object.defineProperty(globalThis, key, { configurable: true, value: { getItem: name => stored.get(name) || null, setItem: (name, value) => stored.set(name, value) } })
     t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else delete globalThis[key] })
+  }
+  function updateBatch(index, fields, notify = true) {
+    const { request } = posts[index]
+    const revision = serverBatch?.id === request.id ? serverBatch.revision + 1 : 1
+    serverBatch = batchSnapshot(request, { ...fields, revision, sequence: index + 1 })
+    for (const job of serverBatch.jobs) serverJobs.set(job.id, job)
+    if (notify) handlers.get('photo_studio_batch')({ batch: serverBatch })
+    return serverBatch
+  }
+  function acknowledge(index, fields) {
+    posts[index].resolve(updateBatch(index, fields, false))
   }
   const sessionScope = Vue.effectScope(true)
   t.after(() => sessionScope.stop())
@@ -615,16 +635,21 @@ async function mountBurstStudio(t, { failPost = false } = {}) {
     apiClient: {
       getPhotoStudioCatalog: async () => ({ poses: [{ id: 'pose', posePrompt: 'standing', system: '单人' }] }),
       getPhotoStudioCharacters: async () => ({ characters: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }] }),
-      getPhotoStudioCapability: async () => ({ available: true }), getPhotoStudioJobs: async () => ({ jobs: [...serverJobs.values()].reverse() }),
-      getPhotoStudioJob: async id => ({ job: serverJobs.get(id) }),
-      createPhotoStudioJob: input => new Promise((resolve, reject) => {
-        posts.push({ input, resolve: job => {
-          const row = { ...input, ...job }
-          if (!['done', 'failed'].includes(serverJobs.get(input.id)?.status)) serverJobs.set(input.id, row)
-          resolve({ job: row })
-        } })
-        if (failPost) reject(new Error('提交失败'))
+      getPhotoStudioCapability: async () => ({ available: true }),
+      getPhotoStudioJobs: async () => ({ jobs: [...serverJobs.values()].reverse(), batch: serverBatch }),
+      createPhotoStudioBatch: request => new Promise((resolve, reject) => {
+        posts.push({ request, reject, resolve: batch => resolve({ batch }) })
       }),
+      getPhotoStudioBatch: async id => {
+        if (serverBatch?.id !== id) throw new Error('找不到这组连拍')
+        return { batch: serverBatch }
+      },
+      stopPhotoStudioBatch: async id => {
+        stopRequests.push(id)
+        assert.equal(id, serverBatch?.id)
+        const index = posts.findIndex(post => post.request.id === id)
+        return { batch: updateBatch(index, { jobs: serverBatch.jobs, status: 'stopping' }, false) }
+      },
     },
   }))
   const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() { sounds++ }, usePhotoStudio: options => { assert.equal(options.persistent, true); return sharedStudio } }
@@ -649,298 +674,339 @@ async function mountBurstStudio(t, { failPost = false } = {}) {
   const { state, unmount } = mount()
   await state.load(); await Vue.nextTick()
   state.poseId.value = 'pose'; state.characterId.value = ''
-  const emitJob = (index, status = 'done') => {
-    const job = { ...posts[index].input, status, stage: status, output_url: status === 'done' ? `/images/photo_studio/burst-${index}.png` : '', error: status === 'failed' ? '冲印失败' : '' }
-    serverJobs.set(job.id, job)
-    handlers.get('photo_studio_ready')({ job })
-    return job
-  }
-  const settle = async () => { await Promise.resolve(); await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick() }
-  return { state, posts, emitJob, settle, stored, unmount, mount, sharedStudio, serverJobs, sounds: () => sounds, sidebarOpens: () => sidebarOpens }
+  const settle = async () => { await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick() }
+  return { state, posts, stopRequests, updateBatch, acknowledge, settle, stored, unmount, mount, serverJobs, sounds: () => sounds, sidebarOpens: () => sidebarOpens }
 }
 
-test('burst repeats the ordinary shutter sequentially, builds only the current group and retains per-shot polish settings', async t => {
-  const { state, posts, emitJob, settle, stored, sounds, sidebarOpens } = await mountBurstStudio(t)
+function finishedPhoto(request, index = 1) {
+  const job = batchJob(request, index, { status: 'done', stage: 'done' })
+  return { ...job, output_url: '/images/photo_studio/' + job.id + '.png' }
+}
+
+test('one batch submission freezes shooting settings and builds the deck from server snapshots', async t => {
+  const { state, posts, updateBatch, acknowledge, settle, stored, sounds, sidebarOpens } = await mountBurstStudio(t)
   state.burstCount.value = 3
   state.polishPrompt.value = false
   const first = state.shoot()
-  posts[0].resolve({ status: 'running' }); await first; await settle()
-  t.mock.timers.tick(5000); await settle()
-  assert.equal(posts.length, 1, 'time passing may not submit ahead of completion')
-  assert.equal(posts[0].input.characterId, null, 'random protagonist is resolved anew by the normal backend request')
-  emitJob(0); await settle()
+  const request = posts[0].request
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await first
+  assert.equal(request.count, 3)
+  assert.equal(request.input.characterId, null)
   state.polishPrompt.value = true
   state.polishInstruction.value = '保留服装'
-  emitJob(0); await settle()
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 2, 'duplicate completion may advance the batch only once')
-  assert.equal(posts[1].input.polishPrompt, true)
-  assert.equal(posts[1].input.polishInstruction, '保留服装')
-  assert.equal(posts[0].input.polishPrompt, false)
-  assert.equal(state.groupPhotos.value.length, 1)
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1); await settle()
-  state.polishPrompt.value = false
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 3)
-  assert.equal(posts[2].input.polishPrompt, false)
-  posts[2].resolve({ status: 'running' }); await settle()
-  emitJob(2); await settle()
-  t.mock.timers.tick(5000); await settle()
-  assert.equal(posts.length, 3)
-  assert.equal(new Set(posts.map(post => post.input.id)).size, 3)
+  const photos = []
+  for (let index = 1; index <= request.count; index++) {
+    photos.push(finishedPhoto(request, index))
+    const jobs = index < request.count ? [...photos, batchJob(request, index + 1)] : [...photos]
+    const batch = updateBatch(0, { jobs, status: index < request.count ? 'running' : 'done' })
+    await settle()
+    assert.deepEqual(state.groupPhotos.value.map(photo => photo.id), photos.map(photo => photo.id))
+    assert.equal(state.studio.batch.value.id, batch.id)
+  }
+  assert.equal(posts.length, 1)
+  assert.equal(request.input.polishPrompt, false)
+  assert.equal(request.input.polishInstruction, '')
   assert.equal(sounds(), 3)
-  assert.deepEqual(state.groupPhotos.value.map(photo => photo.id), posts.map(post => post.input.id))
-  assert.equal(state.currentPhoto.value.id, posts[2].input.id)
+  assert.equal(state.currentPhoto.value.id, photos[2].id)
   state.groupIndex.value = 0
-  assert.equal(state.currentPhoto.value.id, posts[0].input.id)
   state.openPhoto(state.currentPhoto.value.output_url)
   assert.equal(state.lightboxImages.value.length, 3)
   assert.equal(state.lightboxIndex.value, 0)
   assert.equal(JSON.parse(stored.get('photo-studio-selection')).burstCount, 3)
   state.toggleMobileSidebar()
   assert.equal(sidebarOpens(), 1)
+
   state.burstCount.value = 1
   const next = state.shoot()
-  posts[3].resolve({ status: 'running' }); await next; await settle()
-  emitJob(3); await settle()
-  assert.deepEqual(state.groupPhotos.value.map(photo => photo.id), [posts[3].input.id], 'a new click starts a new group')
+  const secondRequest = posts[1].request
+  assert.equal(secondRequest.input.polishPrompt, true)
+  assert.equal(secondRequest.input.polishInstruction, '保留服装')
+  const photo = finishedPhoto(secondRequest)
+  acknowledge(1, { jobs: [photo], status: 'done' })
+  await next; await settle()
+  assert.deepEqual(state.groupPhotos.value.map(item => item.id), [photo.id])
 })
 
-test('burst waits for a late submission response after SSE completion and stops immediately on a failed print', async t => {
-  const { state, posts, emitJob, settle } = await mountBurstStudio(t)
+test('late submission acknowledgement does not overwrite a failed batch with completed photos', async t => {
+  const { state, posts, updateBatch, settle } = await mountBurstStudio(t)
   state.burstCount.value = 10
   const pending = state.shoot()
-  emitJob(0); await settle()
-  t.mock.timers.tick(5000); await settle()
+  const request = posts[0].request
+  const accepted = updateBatch(0, { jobs: [batchJob(request)] })
+  const photo = finishedPhoto(request)
+  const failed = batchJob(request, 2, { status: 'failed', stage: 'failed', error: '冲印失败' })
+  updateBatch(0, { jobs: [photo, failed], status: 'failed', error: failed.error, currentJobId: failed.id })
+  await settle()
+  posts[0].resolve(accepted)
+  await pending; await settle()
   assert.equal(posts.length, 1)
-  posts[0].resolve({ status: 'running', stage: 'polishing' }); await pending; await settle()
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 2)
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1, 'failed'); await settle()
-  t.mock.timers.tick(10000); await settle()
-  assert.equal(posts.length, 2)
   assert.equal(state.burstRunning.value, false)
   assert.equal(state.lastFailure.value, '冲印失败')
-  assert.equal(state.currentPhoto.value.id, posts[0].input.id)
-  assert.equal(state.groupPhotos.value.length, 1)
+  assert.deepEqual(state.groupPhotos.value.map(item => item.id), [photo.id])
 })
 
-test('submission failure stops a burst without retries', async t => {
-  const { state, posts, settle } = await mountBurstStudio(t, { failPost: true })
+test('rejected submission clears a queued stop and leaves the next batch stoppable', async t => {
+  const { state, posts, stopRequests, updateBatch, settle } = await mountBurstStudio(t)
   state.burstCount.value = 5
-  await state.shoot(); await settle()
-  t.mock.timers.tick(10000); await settle()
+  const pending = state.shoot()
+  state.shoot()
+  posts[0].reject(new Error('提交失败'))
+  await pending; await settle()
   assert.equal(posts.length, 1)
+  assert.deepEqual(stopRequests, [])
   assert.equal(state.lastFailure.value, '提交失败')
-  assert.equal(state.burstRunning.value, false)
+  assert.equal(state.shootDisabled.value, false)
+
+  const next = state.shoot()
+  assert.equal(state.canStopBurst.value, true)
+  const request = posts[1].request
+  posts[1].resolve(updateBatch(1, { jobs: [batchJob(request)] }, false))
+  await next
+  assert.equal(state.lastFailure.value, '')
+  assert.equal(state.canStopBurst.value, true)
+  assert.deepEqual(stopRequests, [])
 })
 
-test('the stop shutter works during submission and late completion cannot resume the batch', async t => {
-  const { state, posts, emitJob, settle, sounds } = await mountBurstStudio(t)
+test('stop during submission is sent once on SSE acceptance and survives a late POST response', async t => {
+  const { state, posts, stopRequests, updateBatch, settle, sounds, unmount, mount } = await mountBurstStudio(t)
   state.burstCount.value = 3
   const pending = state.shoot()
+  const request = posts[0].request
   assert.equal(state.shooting.value, true)
+  state.poseId.value = ''
   assert.equal(state.canStopBurst.value, true)
   assert.equal(state.shootDisabled.value, false)
-  // Even changed or unavailable shot inputs must not disable stopping.
-  state.poseId.value = ''
-  await state.shoot()
-  assert.equal(state.burstRunning.value, false)
-  assert.equal(state.shootDisabled.value, true, 'the in-flight POST still prevents a new batch')
-  emitJob(0); await settle()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  t.mock.timers.tick(30000); await settle()
+  state.shoot()
+  assert.equal(state.shootDisabled.value, true)
+  state.shoot()
+  assert.deepEqual(stopRequests, [])
+  unmount()
+
+  const accepted = updateBatch(0, { jobs: [batchJob(request)] })
+  await settle()
+  assert.deepEqual(stopRequests, [request.id], 'SSE acceptance sends the queued stop before the POST returns')
+  assert.equal(state.studio.batch.value.status, 'stopping')
+  posts[0].resolve(accepted)
+  await pending; await settle()
+  assert.equal(state.studio.batch.value.status, 'stopping')
+
+  const photo = finishedPhoto(request)
+  updateBatch(0, { jobs: [photo], status: 'stopped' })
+  await settle()
+  const returning = mount()
+  await returning.state.load(); await settle()
+  assert.deepEqual(stopRequests, [request.id])
   assert.equal(posts.length, 1)
-  assert.equal(state.groupPhotos.value.length, 1)
+  assert.deepEqual(returning.state.groupPhotos.value.map(item => item.id), [photo.id])
+  assert.equal(returning.state.lastFailure.value, '')
   assert.equal(sounds(), 1)
-  assert.equal(state.lastFailure.value, '')
 })
 
-test('stopping a running print survives navigation, retains photos and allows a fresh batch after completion', async t => {
-  const { state, posts, emitJob, settle, unmount, mount } = await mountBurstStudio(t)
+test('stopping a running print retains both photos and allows a fresh single shot', async t => {
+  const { state, posts, stopRequests, updateBatch, acknowledge, settle, unmount, mount } = await mountBurstStudio(t)
   state.burstCount.value = 3
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  emitJob(0); await settle()
-  t.mock.timers.tick(800); await settle()
-  posts[1].resolve({ status: 'running' }); await settle()
+  const request = posts[0].request
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await pending
+  const photo = finishedPhoto(request)
+  const second = batchJob(request, 2)
+  updateBatch(0, { jobs: [photo, second] })
+  await settle()
   unmount()
+
   const returning = mount()
   await returning.state.load(); await settle()
   assert.equal(returning.state.canStopBurst.value, true)
   await returning.state.shoot()
-  assert.equal(returning.state.shootDisabled.value, true, 'the current print still owns the shutter')
+  assert.deepEqual(stopRequests, [request.id])
+  assert.equal(returning.state.shootDisabled.value, true)
   assert.equal(returning.state.groupPhotos.value.length, 1)
   returning.unmount()
-  emitJob(1); await settle()
-  t.mock.timers.tick(30000); await settle()
-  assert.equal(posts.length, 2, 'stopping remains effective off-page')
+
+  const secondPhoto = finishedPhoto(request, 2)
+  updateBatch(0, { jobs: [photo, secondPhoto], status: 'stopped' })
+  await settle()
   const finished = mount()
   await finished.state.load(); await settle()
-  assert.equal(finished.state.groupPhotos.value.length, 2)
+  assert.deepEqual(finished.state.groupPhotos.value.map(item => item.id), [photo.id, secondPhoto.id])
   assert.equal(finished.state.shootDisabled.value, false)
   finished.state.burstCount.value = 1
   const next = finished.state.shoot()
-  posts[2].resolve({ status: 'running' }); await next; await settle()
-  assert.equal(finished.state.canStopBurst.value, false, 'single shots keep their existing loading behavior')
-  emitJob(2); await settle()
-  assert.deepEqual(finished.state.groupPhotos.value.map(photo => photo.id), [posts[2].input.id])
+  assert.equal(finished.state.canStopBurst.value, false)
+  assert.equal(finished.state.shootDisabled.value, true)
+  const nextPhoto = finishedPhoto(posts[1].request)
+  acknowledge(1, { jobs: [nextPhoto], status: 'done' })
+  await next; await settle()
+  assert.deepEqual(finished.state.groupPhotos.value.map(item => item.id), [nextPhoto.id])
 })
 
-test('stopping between shutters clears the scheduled continuation immediately', async t => {
-  const { state, posts, emitJob, settle } = await mountBurstStudio(t)
+test('a queued stop also takes effect when the POST is the first batch acknowledgement', async t => {
+  const { state, posts, stopRequests, updateBatch, acknowledge, settle } = await mountBurstStudio(t)
   state.burstCount.value = 2
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  emitJob(0); await settle()
-  assert.equal(state.canStopBurst.value, true)
-  await state.shoot()
-  t.mock.timers.tick(30000); await settle()
-  assert.equal(posts.length, 1)
-  assert.equal(state.groupPhotos.value.length, 1)
+  const { request } = posts[0]
+  state.shoot()
+  acknowledge(0, { jobs: [] })
+  await pending; await settle()
+  assert.deepEqual(stopRequests, [request.id])
+  assert.equal(state.studio.batch.value.status, 'stopping')
+  updateBatch(0, { jobs: [], status: 'stopped' })
+  await settle()
   assert.equal(state.shootDisabled.value, false)
+  assert.equal(state.groupPhotos.value.length, 0)
 })
 
-test('leaving during a pending print continues the batch and returning reuses the same stack without resubmitting', async t => {
-  const { state, posts, emitJob, settle, stored, unmount, mount } = await mountBurstStudio(t)
+test('leaving during a print keeps the submitted config and returning reuses the batch and selected photo', async t => {
+  const { state, posts, updateBatch, acknowledge, settle, stored, unmount, mount } = await mountBurstStudio(t)
   state.burstCount.value = 3
   state.polishPrompt.value = true
   state.polishInstruction.value = '保留本次服装与动作'
   state.customOutfits.value.first = { tags: ['shirt'], brief: '', customPrompt: 'blue shirt' }
   const pending = state.shoot()
+  const { request } = posts[0]
   unmount()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  emitJob(0); await settle()
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 2)
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1); await settle()
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 3)
-  for (const { input } of posts) {
-    assert.equal(input.polishPrompt, true)
-    assert.equal(input.polishInstruction, '保留本次服装与动作')
-    assert.equal(input.characterId, null)
-    assert.deepEqual(input.clothingTags, ['shirt'])
-    assert.equal(input.customClothingPrompt, 'blue shirt')
-  }
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await pending
+  const photos = [finishedPhoto(request), finishedPhoto(request, 2)]
+  const last = batchJob(request, 3)
+  updateBatch(0, { jobs: [...photos, last] })
+  await settle()
+  assert.equal(request.input.polishPrompt, true)
+  assert.equal(request.input.polishInstruction, '保留本次服装与动作')
+  assert.equal(request.input.characterId, null)
+  assert.deepEqual(request.input.clothingTags, ['shirt'])
+  assert.equal(request.input.customClothingPrompt, 'blue shirt')
+
   const returning = mount()
   await returning.state.load(); await settle()
-  assert.equal(returning.state.shootDisabled.value, false, 'the final pending shot still exposes the stop action')
-  assert.equal(returning.state.canStopBurst.value, true)
+  assert.equal(returning.state.canStopBurst.value, true, 'the final pending shot still exposes stop')
+  assert.equal(returning.state.shootDisabled.value, false)
   assert.equal(returning.state.groupPhotos.value.length, 2)
-  await returning.state.shoot()
-  assert.equal(returning.state.burstRunning.value, false, 'the final pending shot can also stop the batch')
-  assert.equal(posts.length, 3, 're-entering or stopping cannot duplicate a group')
-  posts[2].resolve({ status: 'running' }); await settle()
-  emitJob(2); await settle()
-  assert.equal(returning.state.groupPhotos.value.length, 3)
-  assert.equal(returning.state.currentPhoto.value.id, posts[2].input.id)
+  photos.push(finishedPhoto(request, 3))
+  updateBatch(0, { jobs: photos, status: 'done' })
+  await settle()
+  assert.equal(returning.state.currentPhoto.value.id, photos[2].id)
   returning.state.groupIndex.value = 0
   returning.unmount()
   const finished = mount()
   await finished.state.load(); await settle()
-  assert.equal(finished.state.groupIndex.value, 0, 'returning retains the photo being viewed')
-  assert.deepEqual(finished.state.groupPhotos.value.map(photo => photo.id), posts.map(post => post.input.id))
-  assert.deepEqual(JSON.parse(stored.get('photo-studio-group')), posts.map(post => post.input.id))
-  t.mock.timers.tick(30000); await settle()
-  assert.equal(posts.length, 3)
+  assert.equal(finished.state.groupIndex.value, 0)
+  assert.deepEqual(finished.state.groupPhotos.value.map(item => item.id), photos.map(item => item.id))
+  assert.deepEqual(JSON.parse(stored.get('photo-studio-group')), photos.map(item => item.id))
+  assert.equal(posts.length, 1)
 })
 
-test('leaving between two shutters keeps the scheduled continuation alive', async t => {
-  const { state, posts, emitJob, settle, unmount } = await mountBurstStudio(t)
+test('between shots the shutter can stop a batch with no photo in flight', async t => {
+  const { state, posts, stopRequests, updateBatch, acknowledge, settle } = await mountBurstStudio(t)
   state.burstCount.value = 2
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  emitJob(0); await settle()
-  unmount()
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 2)
-  assert.equal(posts[1].input.polishPrompt, false, 'disabled polish stays disabled off-page')
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1); await settle()
-  assert.equal(state.groupPhotos.value.length, 2)
+  const { request } = posts[0]
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await pending
+  const photo = finishedPhoto(request)
+  updateBatch(0, { jobs: [photo] })
+  await settle()
+  assert.equal(state.activeJob.value, undefined)
+  assert.equal(state.canStopBurst.value, true)
+  await state.shoot()
+  assert.deepEqual(stopRequests, [request.id])
+  updateBatch(0, { jobs: [photo], status: 'stopped' })
+  await settle()
+  assert.equal(state.shootDisabled.value, false)
+  assert.equal(state.groupPhotos.value.length, 1)
 })
 
-test('burst count is capped at ten and never creates an eleventh job', async t => {
-  const { state, posts, emitJob, settle } = await mountBurstStudio(t)
+test('the batch request is capped at ten and the deck retains all ten photos', async t => {
+  const { state, posts, acknowledge, settle } = await mountBurstStudio(t)
   state.burstCount.value = 99
-  const first = state.shoot()
-  posts[0].resolve({ status: 'running' }); await first; await settle()
-  for (let index = 0; index < 10; index++) {
-    if (index) { posts[index].resolve({ status: 'running' }); await settle() }
-    emitJob(index); await settle()
-    t.mock.timers.tick(800); await settle()
-  }
-  t.mock.timers.tick(10000); await settle()
-  assert.equal(posts.length, 10)
+  const pending = state.shoot()
+  const { request } = posts[0]
+  assert.equal(request.count, 10)
+  const photos = Array.from({ length: request.count }, (_, index) => finishedPhoto(request, index + 1))
+  acknowledge(0, { jobs: photos, status: 'done' })
+  await pending; await settle()
+  assert.equal(posts.length, 1)
   assert.equal(state.groupPhotos.value.length, 10)
   assert.equal(state.shootDisabled.value, false)
 })
 
-test('a new group failing on its first photo restores the previous complete stack', async t => {
-  const { state, posts, emitJob, settle } = await mountBurstStudio(t)
+test('a new batch failing on its first photo leaves the previous photo available', async t => {
+  const { state, posts, updateBatch, acknowledge, settle } = await mountBurstStudio(t)
   state.burstCount.value = 2
   const first = state.shoot()
-  posts[0].resolve({ status: 'running' }); await first; await settle()
-  emitJob(0); await settle()
-  t.mock.timers.tick(800); await settle()
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1); await settle()
+  const { request } = posts[0]
+  const photos = [finishedPhoto(request), finishedPhoto(request, 2)]
+  acknowledge(0, { jobs: photos, status: 'done' })
+  await first; await settle()
   state.burstCount.value = 1
   const next = state.shoot()
-  posts[2].resolve({ status: 'running' }); await next; await settle()
-  emitJob(2, 'failed'); await settle()
-  assert.deepEqual(state.groupPhotos.value.map(photo => photo.id), posts.slice(0, 2).map(post => post.input.id))
+  const nextRequest = posts[1].request
+  acknowledge(1, { jobs: [batchJob(nextRequest)] })
+  await next
+  const failed = batchJob(nextRequest, 1, { status: 'failed', stage: 'failed', error: '冲印失败' })
+  updateBatch(1, { jobs: [failed], status: 'failed', error: failed.error })
+  await settle()
+  assert.equal(state.currentPhoto.value.id, photos[1].id)
+  assert.ok(photos.every(photo => state.jobs.value.some(job => job.id === photo.id)))
   assert.equal(state.lastFailure.value, '冲印失败')
 })
 
-
-test('off-page recovery polls a missed completion and continues the ordinary shutter without SSE', async t => {
-  const { state, posts, settle, serverJobs, unmount, emitJob } = await mountBurstStudio(t)
+test('off-page polling catches missed completion and server progress without resubmitting', async t => {
+  const { state, posts, updateBatch, acknowledge, settle, unmount } = await mountBurstStudio(t)
   state.burstCount.value = 2
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
+  const { request } = posts[0]
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await pending; await settle()
   unmount()
-  serverJobs.set(posts[0].input.id, { ...posts[0].input, status: 'done', output_url: '/images/photo_studio/recovered.png' })
+  const first = finishedPhoto(request)
+  const second = batchJob(request, 2)
+  updateBatch(0, { jobs: [first, second] }, false)
   t.mock.timers.tick(15000); await settle()
-  assert.equal(state.groupPhotos.value.length, 1, 'the detached subscription recovers a lost terminal update')
-  t.mock.timers.tick(800); await settle()
-  assert.equal(posts.length, 2)
-  posts[1].resolve({ status: 'running' }); await settle()
-  emitJob(1); await settle()
+  assert.deepEqual(state.groupPhotos.value.map(item => item.id), [first.id])
+  assert.equal(state.activeJob.value.id, second.id)
+  const photo = finishedPhoto(request, 2)
+  updateBatch(0, { jobs: [first, photo], status: 'done' }, false)
+  t.mock.timers.tick(15000); await settle()
   assert.equal(state.groupPhotos.value.length, 2)
+  assert.equal(posts.length, 1)
 })
 
-test('a failure off-page stops remaining shutters and remains visible when returning', async t => {
-  const { state, posts, emitJob, settle, unmount, mount } = await mountBurstStudio(t)
+test('a batch failure off-page remains visible when returning', async t => {
+  const { state, posts, updateBatch, acknowledge, settle, unmount, mount } = await mountBurstStudio(t)
   state.burstCount.value = 3
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
+  const { request } = posts[0]
+  acknowledge(0, { jobs: [batchJob(request)] })
+  await pending
   unmount()
-  emitJob(0, 'failed'); await settle()
-  t.mock.timers.tick(30000); await settle()
-  assert.equal(posts.length, 1)
+  const failed = batchJob(request, 1, { status: 'failed', stage: 'failed', error: '冲印失败' })
+  updateBatch(0, { jobs: [failed], status: 'failed', error: failed.error })
+  await settle()
   const returning = mount()
   await returning.state.load(); await settle()
+  assert.equal(posts.length, 1)
   assert.equal(returning.state.lastFailure.value, '冲印失败')
   assert.equal(returning.state.shootDisabled.value, false)
 })
 
 test('the current stack survives history eviction while away from the studio', async t => {
-  const { state, posts, emitJob, settle, unmount, mount, serverJobs, sharedStudio } = await mountBurstStudio(t)
+  const { state, posts, acknowledge, settle, unmount, mount, serverJobs } = await mountBurstStudio(t)
   const pending = state.shoot()
-  posts[0].resolve({ status: 'running' }); await pending; await settle()
-  emitJob(0); await settle()
+  const photo = finishedPhoto(posts[0].request)
+  acknowledge(0, { jobs: [photo], status: 'done' })
+  await pending; await settle()
   unmount()
   serverJobs.clear()
-  for (let i = 0; i < 30; i++) serverJobs.set(`other-${i}`, { id: `other-${i}`, status: 'done', output_url: `/images/photo_studio/other-${i}.png` })
-  sharedStudio.jobs.value = [...serverJobs.values()]
-  await settle()
+  for (let i = 0; i < 30; i++) {
+    const id = 'other-' + i
+    serverJobs.set(id, { id, status: 'done', output_url: '/images/photo_studio/' + id + '.png' })
+  }
   const returning = mount()
   await returning.state.load(); await settle()
+  assert.equal(returning.state.jobs.value.some(job => job.id === photo.id), false)
   assert.equal(returning.state.groupPhotos.value.length, 1)
-  assert.equal(returning.state.currentPhoto.value.id, posts[0].input.id)
+  assert.equal(returning.state.currentPhoto.value.id, photo.id)
 })
