@@ -29,6 +29,7 @@ const imports = {
   openai: import.meta.resolve('openai'),
   './modelCapabilities.js': new URL('../src/llm/modelCapabilities.js', import.meta.url).href,
   './agentStream.js': new URL('../src/llm/agentStream.js', import.meta.url).href,
+  './continuationGuard.js': new URL('../src/llm/continuationGuard.js', import.meta.url).href,
   './thinkingMode.js': new URL('../src/llm/thinkingMode.js', import.meta.url).href,
   './vertex-client.js': new URL('../src/llm/vertex-client.js', import.meta.url).href,
   '../config.js': configModule,
@@ -395,10 +396,11 @@ test('all LLM request paths use the configured output allowance', async t => {
     }
   });
 
-  await t.test('legacy options cannot override the setting; protocol field and finish reason survive', async () => {
+  await t.test('legacy options cannot override the setting; protocol field and finish reason survive', async t => {
     const extraBody = Object.freeze({ max_tokens: 8, max_completion_tokens: 16, max_output_tokens: 32, top_p: 0.8 });
     config.llm.extraBody = extraBody;
     finishReason = 'length';
+    t.after(() => { finishReason = 'stop'; });
     const opts = { max_tokens: 1, max_completion_tokens: 2, max_output_tokens: 3, temperature: 0.3 };
     const result = await client.chatSync(messages, { ...opts, returnMeta: true, response_format: { type: 'json_object' } });
     assert.equal(result.content, reply);

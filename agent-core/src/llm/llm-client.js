@@ -6,7 +6,8 @@ import { compressLlmImageInputs } from '../services/llmImageInput.js';
 import { acquireSlot, releaseSlot } from '../services/llmConcurrency.js';
 import { recordLlmCall } from '../services/llmTelemetry.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './modelCapabilities.js';
-import { buildAgentRequest, readAgentResponse } from './agentStream.js';
+import { AgentStreamTerminationError, buildAgentRequest, readAgentResponse } from './agentStream.js';
+import { acceptContinuation, classifyCompletion, CompletionBlockedError, createRelayTailBuffer, isBlockedError, prepareContinuation } from './continuationGuard.js';
 import { applyThinking, applyForcedThinking, isThinkingModeRejected, normalizeThinkingEffort, stripRejectedThinkingParams } from './thinkingMode.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
@@ -64,6 +65,7 @@ async function createWithThinkingFallback(
       return await createFn(activeParams);
     } catch (err) {
       throwIfSyncAborted(signal, err);
+      if (isBlockedError(err)) throw err;
       if (canUseConfigured && isThinkingModeRejected(err)) {
         canUseConfigured = false;
         activeParams = { ...configuredParams };
@@ -83,7 +85,38 @@ async function createWithThinkingFallback(
   }
 }
 
-/** 神说使用结构化原生工具流，不合并消息、不丢弃 tool 角色、不自动重放。 */
+// 续写只补输出尾部，沿用原请求的思考策略（普通生成默认 low）。
+async function continueOnce({ client, llm, params, completion, hasTools, requestOptions, requestBudget, label }) {
+  const { signal } = requestOptions;
+  if (!completion.canContinue || hasTools || signal?.aborted) return null;
+  const { content, finishReason } = completion;
+  const continuation = prepareContinuation(params, content, finishReason);
+  if (!continuation) return null;
+
+  const followupLabel = `${label}续写`;
+  try {
+    const { request } = continuation;
+    requestBudget?.validate(request, request.messages);
+    console.log(`[${providerLabel(llm)} → ${followupLabel}] 输出中断（${finishReason}），补写一次`);
+    const result = await client.chat.completions.create(request, { ...requestOptions, maxRetries: 0 });
+    const choice = result.choices?.[0];
+    const blocked = classifyCompletion(choice?.finish_reason, choice?.message?.refusal, choice?.message?.content).finishReason === 'content_filter';
+    const suffix = blocked ? '' : acceptContinuation(content, continuation, choice);
+    logUsage(followupLabel, result.usage);
+    recordLlmCall(followupLabel, result.usage, { failed: !suffix });
+    throwIfSyncAborted(signal);
+    if (blocked) return { finishReason: 'content_filter', suffix: '' };
+    return suffix ? { finishReason: 'stop', suffix } : null;
+  } catch (err) {
+    throwIfSyncAborted(signal, err);
+    recordLlmCall(followupLabel, null, { failed: true });
+    if (isBlockedError(err)) return { finishReason: 'content_filter', suffix: '' };
+    console.warn(`[${providerLabel(llm)} ← ${followupLabel}] 补写失败，保留已有正文`, err.message);
+    return null;
+  }
+}
+
+/** 原生工具流保留消息与工具角色，确认有可用正文时才尝试补尾。 */
 export async function* chatAgentStream(messages, opts = {}) {
   const { tools = [], toolChoice = 'auto', terminalTool, signal, label = '神说', requestId, forceThinking = true, forceThinkingMode, thinkingEffort = 'low', temperature = 0.72, requestBudget, response_format } = opts;
   const route = routeFor(opts);
@@ -123,29 +156,71 @@ export async function* chatAgentStream(messages, opts = {}) {
     console.log(`[${logLabel} 可用工具] ${tools.map(tool => tool.function?.name).filter(Boolean).join(', ')}`);
     console.log('────────────────────────────────────────────────');
     const sentAt = Date.now();
+    const client = getClient(llm);
+    const requestOptions = { signal, maxRetries: 0 };
+    let effectiveParams = params;
     stream = await createWithThinkingFallback(
-      active => getClient(llm).chat.completions.create(active, { signal, maxRetries: 0 }),
+      active => client.chat.completions.create(active, requestOptions),
       params,
-      { llm, extraBody: llm.extraBody, forced: Boolean(forceOn || forcedMode), label: logLabel, signal },
+      {
+        llm, extraBody: llm.extraBody, forced: Boolean(forceOn || forcedMode), label: logLabel, signal,
+        onFallbackParams: next => { effectiveParams = next; },
+      },
     );
     console.log(`[${providerLabel(llm)} ← ${logLabel} start]`);
-    for await (const event of readAgentResponse(stream, { signal, allowEmpty: !forceThinking, terminalTool })) {
-      if (event.type === 'usage') usage = event.usage;
-      else {
-        if (event.type === 'text_delta') {
+    const tail = createRelayTailBuffer();
+    let termination;
+    try {
+      for await (const event of readAgentResponse(stream, { signal, allowEmpty: !forceThinking, terminalTool })) {
+        if (event.type === 'usage') {
+          usage = event.usage;
+        } else if (event.type === 'text_delta') {
           if (!content && event.text) console.log(`[${providerLabel(llm)} ← ${logLabel}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
           content += event.text;
+          const text = tail.push(event.text);
+          if (text) yield { ...event, text };
+        } else if (event.type === 'assistant_end') {
+          response = event.message;
+        } else {
+          if (event.type === 'reasoning_delta') reasoning += event.text;
+          yield event;
         }
-        if (event.type === 'reasoning_delta') reasoning += event.text;
-        if (event.type === 'assistant_end') response = event.message;
-        yield event;
       }
+    } catch (error) {
+      if (!(error instanceof AgentStreamTerminationError)) {
+        const pending = tail.takePending();
+        if (pending && !signal?.aborted && !classifyCompletion(null, false, content).relayTrailer) {
+          yield { type: 'text_delta', text: pending };
+        }
+        throw error;
+      }
+      termination = error;
     }
+    const completion = classifyCompletion(termination?.finishReason, termination?.hasRefusal, content);
+    const pending = tail.takePending();
+    if (pending && !completion.relayTrailer) yield { type: 'text_delta', text: pending };
+    signal?.throwIfAborted();
+    content = completion.content;
+    const followup = await continueOnce({
+      client, llm, params: effectiveParams, completion, requestOptions, requestBudget, label: logLabel,
+      hasTools: terminalTool || termination?.hasTools || response?.tool_calls?.length,
+    });
+    if (followup?.suffix) {
+      const { suffix } = followup;
+      content += suffix;
+      response = { role: 'assistant', content, reasoning_content: reasoning };
+      yield { type: 'text_delta', text: suffix };
+    } else if (completion.finishReason === 'content_filter' || followup?.finishReason === 'content_filter') {
+      throw new CompletionBlockedError();
+    } else if (termination) {
+      throw termination;
+    }
+    yield { type: 'assistant_end', message: response };
     outcome = 'completed';
   } catch (error) {
     outcome = signal?.aborted ? 'cancelled' : 'failed';
     console.error(`[${providerLabel(llm)} ← ${logLabel}] ${outcome}:`, error.message);
-    if (forceThinking && (error.status === 400 || error.status === 422)) throw new Error('当前模型或接口不接受神说的思考 / 工具协议，请检查模型配置；本轮未完成的工具不会执行。');
+    if (!isBlockedError(error) && forceThinking && (error.status === 400 || error.status === 422)) throw new Error('当前模型或接口不接受神说的思考 / 工具协议，请检查模型配置；本轮未完成的工具不会执行。');
     throw error;
   } finally {
     if (limited) releaseSlot();
@@ -283,6 +358,7 @@ function recordFreeEggFailure(model, err) {
  * 中转站 API 偶尔出现 401/500 但仍有输出，以及网络瞬断都属于可恢复错误
  */
 function isRetryableError(err) {
+  if (isBlockedError(err)) return false;
   const status = err?.status || err?.response?.status;
   const message = (err?.message || '') + (err?.error?.message || '');
   const code = err?.code || err?.error?.code || '';
@@ -352,7 +428,7 @@ async function _chatSyncFreeEgg(messages, opts) {
       return await _chatSyncInner(messages, { ...opts, model, retries: 0 });
     } catch (err) {
       throwIfSyncAborted(opts.signal, err);
-      if (opts.freeEggFailover === false) throw err;
+      if (opts.freeEggFailover === false || isBlockedError(err)) throw err;
       lastError = err;
       if (recordFreeEggFailure(model, err)) {
         err.__freeEggFailover = true;
@@ -608,8 +684,9 @@ async function _chatSyncInner(messages, opts) {
       throwIfSyncAborted(signal);
       requestBudget?.validate(params, messages);
       const sentAt = Date.now();
+      const client = getClient(llm);
       const res = await createWithThinkingFallback(
-        active => getClient(llm).chat.completions.create(active, requestOptions),
+        active => client.chat.completions.create(active, requestOptions),
         params,
         {
           llm, extraBody,
@@ -630,7 +707,7 @@ async function _chatSyncInner(messages, opts) {
       );
       throwIfSyncAborted(signal);
       const choice = res.choices[0];
-      const content = choice.message.content;
+      const { content, refusal, tool_calls, function_call } = choice.message;
 
       // 请求+响应一起输出，保证每次调用的日志是完整的原子块
       console.log(requestLog);
@@ -640,8 +717,18 @@ async function _chatSyncInner(messages, opts) {
       recordLlmCall(label, res.usage);
       console.log('═════════════════════════════════════════════\n');
 
-      // finish_reason 只在 opts.returnMeta 时回传：调用方用它判断输出是否被服务端长度限制截断
-      return { content, finishReason: choice.finish_reason ?? null, usage: res.usage ?? null, model: res.model ?? model };
+      const completion = classifyCompletion(choice.finish_reason, refusal, content);
+      const followup = await continueOnce({
+        client, llm, params, completion, hasTools: tool_calls?.length || function_call,
+        requestOptions, requestBudget, label,
+      });
+      const retained = completion.relayTrailer && !completion.content.trim() ? content : completion.content;
+      return {
+        content: followup?.suffix ? retained + followup.suffix : retained,
+        finishReason: followup?.finishReason ?? completion.finishReason,
+        usage: res.usage ?? null,
+        model: res.model ?? model,
+      };
     } catch (err) {
       throwIfSyncAborted(signal, err);
       lastError = err;
@@ -697,6 +784,7 @@ async function* _chatStreamFreeEgg(messages, opts) {
       }
       return;
     } catch (err) {
+      if (isBlockedError(err)) throw err;
       lastError = err;
       if (recordFreeEggFailure(model, err)) {
         err.__freeEggFailover = true;
@@ -765,6 +853,9 @@ async function* _chatStreamInner(messages, opts) {
   const queueMs = Date.now() - queueStart;
   let total = '';
   let reasoning = '';
+  let usage = null;
+  let completionRecorded = false;
+  const tail = createRelayTailBuffer();
 
   try {
     console.log(`\n══════════ [${providerLabel(llm)} → ${label}] ══════════`);
@@ -803,15 +894,23 @@ async function* _chatStreamInner(messages, opts) {
     applyOutputTokenLimit(params, llm.maxTokens, llm.baseURL);
 
     const sentAt = Date.now();
+    const client = getClient(llm);
+    const requestOptions = { signal };
+    let effectiveParams = params;
     const stream = await createWithThinkingFallback(
-      active => getClient(llm).chat.completions.create(active, { signal }),
+      active => client.chat.completions.create(active, requestOptions),
       params,
-      { llm, extraBody, forced: Boolean(forcedMode), label, signal },
+      {
+        llm, extraBody, forced: Boolean(forcedMode), label, signal,
+        onFallbackParams: next => { effectiveParams = next; },
+      },
     );
 
     console.log(`[${providerLabel(llm)} ← ${label} start]`);
 
-    let usage = null;
+    let finishReason;
+    let refusal = false;
+    let hasTools = false;
     for await (const chunk of stream) {
       if (signal?.aborted) {
         // 客户端已断开：主动终止上游流，不再消耗后续 token
@@ -819,21 +918,38 @@ async function* _chatStreamInner(messages, opts) {
         break;
       }
       if (chunk.usage) usage = chunk.usage;
-      const messageDelta = chunk.choices?.[0]?.delta;
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason && finishReason !== 'content_filter') finishReason = choice.finish_reason;
+      const messageDelta = choice?.delta;
+      refusal ||= Boolean(messageDelta?.refusal);
+      hasTools ||= Boolean(messageDelta?.tool_calls?.length || messageDelta?.function_call);
       if (typeof messageDelta?.reasoning_content === 'string') reasoning += messageDelta.reasoning_content;
       const delta = messageDelta?.content;
       if (delta) {
         if (!total) console.log(`[${providerLabel(llm)} ← ${label}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
         total += delta;
-        yield delta;
+        const text = tail.push(delta);
+        if (text) yield text;
       }
     }
 
+    const completion = classifyCompletion(finishReason, refusal, total);
+    const pending = tail.takePending();
+    if (pending && !signal?.aborted && !completion.relayTrailer) yield pending;
     console.log(`[${providerLabel(llm)} ← ${label} end]`);
-    logResponse(llm, label, total || '(empty)', reasoning, forcedMode ?? llm.thinkingMode);
+    logResponse(llm, label, completion.content || '(empty)', reasoning, forcedMode ?? llm.thinkingMode);
     logUsage(label, usage);
-    recordLlmCall(label, usage);
+    recordLlmCall(label, usage, { failed: completion.finishReason === 'content_filter' });
+    completionRecorded = true;
     console.log('═══════════════════════════════════════════════\n');
+    const followup = await continueOnce({
+      client, llm, params: effectiveParams, completion, hasTools, requestOptions, label,
+    });
+    if (followup?.suffix) {
+      yield followup.suffix;
+    } else if (!signal?.aborted && (completion.finishReason === 'content_filter' || followup?.finishReason === 'content_filter')) {
+      throw new CompletionBlockedError();
+    }
   } catch (err) {
     if (reasoning) logReasoning(llm, `${label}（流中断，已收到的部分）`, reasoning);
     // 客户端主动中断不是错误，静默返回
@@ -841,8 +957,10 @@ async function* _chatStreamInner(messages, opts) {
       console.log(`[${providerLabel(llm)} ← ${label}] aborted by client`);
       return;
     }
+    const pending = tail.takePending();
+    if (pending && !classifyCompletion(null, false, total).relayTrailer) yield pending;
     console.error(`[${providerLabel(llm)} ← ${label}] stream error:`, err.message);
-    recordLlmCall(label, null, { failed: true });
+    if (!completionRecorded) recordLlmCall(label, usage, { failed: true });
     throw err;
   } finally {
     if (limited) releaseSlot();

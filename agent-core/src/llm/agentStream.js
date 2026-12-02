@@ -32,19 +32,34 @@ export function buildAgentRequest(
   return params;
 }
 
+export class AgentStreamTerminationError extends Error {
+  constructor(message, { finishReason, hasTools, hasRefusal }) {
+    super(message);
+    this.name = 'AgentStreamTerminationError';
+    this.finishReason = finishReason;
+    this.hasTools = hasTools;
+    this.hasRefusal = hasRefusal;
+  }
+}
+
 export async function* readAgentResponse(stream, { signal, allowEmpty = false, terminalTool } = {}) {
   const message = { role: 'assistant', content: '', reasoning_content: '' };
   const calls = new Map();
   const details = new Map();
   const vertexParts = [];
   let finishReason = null;
+  let hasFunctionCall = false;
+  let hasRefusal = false;
   for await (const chunk of stream) {
     signal?.throwIfAborted();
     if (chunk.usage) yield { type: 'usage', usage: chunk.usage };
     const choice = chunk.choices?.[0];
     if (!choice) continue;
-    if (choice.finish_reason) finishReason = choice.finish_reason;
+    if (choice.finish_reason && finishReason !== 'content_filter') finishReason = choice.finish_reason;
     const delta = choice.delta || {};
+    // A partial legacy function call also makes this turn unsafe to replay as text.
+    hasFunctionCall ||= Boolean(delta.function_call);
+    hasRefusal ||= Boolean(delta.refusal);
     const reasoning = delta.reasoning_content || delta.reasoning || '';
     if (typeof reasoning === 'string' && reasoning) {
       message.reasoning_content += reasoning;
@@ -73,8 +88,19 @@ export async function* readAgentResponse(stream, { signal, allowEmpty = false, t
     }
   }
   signal?.throwIfAborted();
-  if (!finishReason) throw new Error('模型连接提前结束，未执行未完成的工具请求');
-  if (!['stop', 'tool_calls'].includes(finishReason)) throw new Error(`模型未完成本轮回复（${finishReason}），请检查输出额度与模型配置`);
+  let finishError = null;
+  if (!finishReason) finishError = '模型连接提前结束，未执行未完成的工具请求';
+  else if (finishReason !== 'stop' && finishReason !== 'tool_calls') {
+    finishError = `模型未完成本轮回复（${finishReason}），请检查输出额度与模型配置`;
+  }
+  if (!finishReason || finishReason === 'length' || finishReason === 'content_filter' || hasRefusal) {
+    throw new AgentStreamTerminationError(finishError || '模型返回了明确的拒绝信号', {
+      finishReason,
+      hasTools: calls.size > 0 || hasFunctionCall,
+      hasRefusal,
+    });
+  }
+  if (finishError) throw new Error(finishError);
   if (calls.size) {
     message.tool_calls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
     const ids = new Set();

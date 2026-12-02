@@ -1,6 +1,7 @@
 import { createPrivateKey, createSign, createHash, randomUUID } from 'node:crypto';
 import { normalizeModelCapabilities } from './modelCapabilities.js';
 import { vertexThinkingConfigForEffort } from './thinkingMode.js';
+import { CompletionBlockedError } from './continuationGuard.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const tokens = new Map();
@@ -150,9 +151,17 @@ export function buildVertexBody(params) {
 function completion(data, stream, model, state = { toolIndex: 0, prefix: randomUUID() }) {
   if (data.error) throw new Error('Vertex AI 流式请求返回错误');
   const candidate = data.candidates?.[0];
-  const blocked = data.promptFeedback?.blockReason || (candidate?.finishReason && !['STOP', 'MAX_TOKENS'].includes(candidate.finishReason) ? candidate.finishReason : null);
-  if (blocked) throw new Error(`Vertex AI 未完成生成：${blocked}`);
-  const parts = candidate?.content?.parts || [];
+  const promptBlock = data.promptFeedback?.blockReason;
+  const finish = candidate?.finishReason;
+  const moderationStop = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'MODEL_ARMOR', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT'].includes(finish);
+  const blocked = promptBlock || (finish && !['STOP', 'MAX_TOKENS'].includes(finish) ? finish : null);
+  if (blocked && (!stream || promptBlock || !moderationStop)) {
+    const message = `Vertex AI 未完成生成：${blocked}`;
+    if (promptBlock || moderationStop) throw new CompletionBlockedError(message);
+    throw new Error(message);
+  }
+  // A blocked stream frame contributes only the stop reason. Earlier delivered text stays available.
+  const parts = moderationStop ? [] : candidate?.content?.parts || [];
   const message = {
     content: parts.filter(p => !p.thought).map(p => p.text || '').join(''),
     reasoning_content: parts.filter(p => p.thought).map(p => p.text || '').join(''),
@@ -170,7 +179,7 @@ function completion(data, stream, model, state = { toolIndex: 0, prefix: randomU
   const u = data.usageMetadata;
   return {
     model: data.modelVersion || model,
-    choices: [{ [stream ? 'delta' : 'message']: message, finish_reason: candidate?.finishReason === 'MAX_TOKENS' ? 'length' : candidate?.finishReason ? 'stop' : null }],
+    choices: [{ [stream ? 'delta' : 'message']: message, finish_reason: moderationStop ? 'content_filter' : finish === 'MAX_TOKENS' ? 'length' : finish ? 'stop' : null }],
     ...(u ? { usage: { prompt_tokens: u.promptTokenCount || 0, completion_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), total_tokens: u.totalTokenCount || 0, prompt_tokens_details: { cached_tokens: u.cachedContentTokenCount || 0 } } } : {}),
   };
 }
