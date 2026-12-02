@@ -91,9 +91,9 @@ export class PaperMap {
       const y=i*scale*.27;g.moveTo(0,y);g.bezierCurveTo(w*.37,y+.08*h,w*.60,y-.03*h,w,y+.07*h);
     }
     g.stroke();g.save();g.translate(w*.5,h*.49);g.scale(scale,scale);
-    const subject=photo?this.positions[index]:null;
-    const zoom=subject?1.63:this.view.zoom;
-    g.scale(zoom,zoom);g.translate(subject?-subject.x*.56:-this.view.x,subject?-subject.z*.5:-this.view.z);
+    const subject=photo && photo.kind!=='final'?this.positions[index]:null;
+    const zoom=photo?(subject?1.63:1):this.view.zoom;
+    g.scale(zoom,zoom);g.translate(photo?-(subject?.x||0)*.56:-this.view.x,photo?-(subject?.z||0)*.5:-this.view.z);
     const box=rounded(-7.44,-5.0,14.88,10.0,.56),pool=rounded(-7.24,-4.80,14.48,9.60,.43);
     g.fillStyle='#445c5542';g.save();g.translate(.10,.25);g.fill(box);g.restore();
     g.fillStyle='#b6996f';g.save();g.translate(0,.14);g.fill(box);g.restore();
@@ -143,6 +143,7 @@ export class PaperMap {
     g.fillStyle=slot===3?'#bbcec4':'#e1e6d2';g.fill(plate);g.strokeStyle='#9aad92';g.lineWidth=.024;g.stroke(plate);
     disk(g,-.87,-.14,.034,'#a69268');disk(g,.87,-.14,.034,'#a69268');
     g.textAlign='center';g.textBaseline='middle';g.font='600 .30px SimSun,serif';g.fillStyle=theme.text;g.fillText('环岛周游',0,-.14);
+    if(photo){g.restore();return;}
     const current=this.positions[index];g.translate(current.x,current.z-.29);
     disk(g,.015,.013,.35,'#54716b');disk(g,0,-.04,.32,'#f6edcd');disk(g,0,-.04,.26,'#cd7159');
     if(this.avatar?.naturalWidth){
@@ -151,12 +152,7 @@ export class PaperMap {
       g.drawImage(a,(a.naturalWidth-source)/2,(a.naturalHeight-source)*.20,source,source,-.254,-.294,.508,.508);g.restore();
     }
     g.restore();
-    if(!photo && this.dice?.length)this.drawDice(g,w,h);
-    if(photo){
-      const bar=rounded(w*.045,h*.824,w*.47,h*.115,h*.016);g.fillStyle='#edf4eae9';g.fill(bar);
-      g.fillStyle='#254d49';g.textAlign='left';g.textBaseline='middle';g.font='bold '+Math.round(h*.051)+'px SimSun,serif';
-      g.fillText(this.tiles[index].name,w*.074,h*.88,w*.39);
-    }
+    if(this.dice?.length)this.drawDice(g,w,h);
   }
   drawDice(g,w,h){
     const size=Math.min(w*.15,h*.22);
@@ -206,7 +202,7 @@ export class PaperMap {
     if(reducedMotion()){this.setPawn((from+steps)%24);return;}
     for(let i=1;i<=steps && !this.dead;i++){this.setPawn((from+i)%24);await this.pause(75);}
   }
-  captureAt(photo){const c=document.createElement('canvas');c.width=800;c.height=566;this.paint(c,photo.tile,Math.max(0,periods.indexOf(photo.slot)),true);return c.toDataURL('image/jpeg',.86);}
+  captureAt(photo){const c=document.createElement('canvas');c.width=768;c.height=720;this.paint(c,photo.tile,Math.max(0,periods.indexOf(photo.slot)),photo);return c.toDataURL('image/jpeg',.86);}
   dispose(){
     this.dead=true;cancelAnimationFrame(this.panFrame);
     for(const [timer,resolve] of this.pending){clearTimeout(timer);resolve();}

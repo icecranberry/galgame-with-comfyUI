@@ -99,13 +99,14 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
     const host = services(id, repo, assertPermission);
     const tavern = game.source === 'official' && id === 'midnight-tavern';
     const trpg = game.source === 'official' && id === 'trpg-simulator';
+    const journalGame = game.source === 'official' && id === 'island-travel-journal';
     const gameDataDir = inside(mediaDir, validId(id));
     fs.mkdirSync(gameDataDir, { recursive: true });
     return { gameId: id, gameDataDir, events: { emit: (type, data) => events.emit('update', { gameId: id, type, data }) },
-      bridgeTools: { definitions: tavern ? bridge.tavernDefinitions : trpg ? bridge.trpgDefinitions : bridge.definitions,
-        call: (name, args) => { assertPermission('bridge:read'); return bridge.call(name, args, { tavern, trpg }); } },
+      bridgeTools: { definitions: journalGame ? bridge.journalDefinitions : tavern ? bridge.tavernDefinitions : trpg ? bridge.trpgDefinitions : bridge.definitions,
+        call: (name, args) => { assertPermission('bridge:read'); return bridge.call(name, args, { tavern, trpg, journalGame }); } },
       ...host,
-      ...(game.source === 'official' && id === 'island-travel-journal'
+      ...(journalGame
         ? { journal: createIslandJournalHost({ db, repo, gameId: id, gameDataDir, assertPermission }) } : {}),
       // A scoped repository instead of the application's unrestricted SQLite handle.
       db: { list: () => { assertPermission('save:rw'); return repo.sessions(id); }, load: sessionId => { assertPermission('save:rw'); return repo.session(id, sessionId); }, write: (...args) => { assertPermission('save:rw'); return repo.write(id, ...args); } },

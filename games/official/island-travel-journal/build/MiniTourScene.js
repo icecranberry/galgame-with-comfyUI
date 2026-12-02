@@ -21,7 +21,8 @@ const palettes = [
   ['#ffab73','#c4b7d2','#937562',2.39,1.24], ['#90b7ec','#7b9bc5','#44485a',.94,.86],
 ];
 const tileColors = { landmark:'#cf6851', encounter:'#ead4a9', supply:'#a1bd9b', weather:'#95c9c4', shop:'#dfbd8e' };
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionPreference = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reduced = () => motionPreference?.matches ?? false;
 const direction = new THREE.Vector3(.27,.89,.99).normalize();
 const vec=()=>new THREE.Vector3();
 const upAxis=vec().set(0,1,0), overviewFocus=vec().set(.10,.32,.27);
@@ -38,6 +39,43 @@ export function ringPositions() {
   return Array.from({length:24},(_,i)=>{const p=track.getPointAt(i/24);return new THREE.Vector3(p.x,.55,p.y);});
 }
 
+function makeAirborneDust() {
+  const positions=[];
+  for(let i=0;i<22;i++){
+    const angle=i*2.39996,radius=Math.sqrt((i+.5)/22);
+    positions.push(6.3*radius*Math.cos(angle),.55+((i*.618)%1)*2.1,4*radius*Math.sin(angle));
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  const material=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{clock:{value:0},phase:{value:0},pixelSize:{value:1}},
+    vertexShader:`
+      uniform float clock, pixelSize;
+      varying float shimmer;
+      void main(){
+        float seed=position.x*.73+position.z;
+        float rise=fract(position.y*.41+clock*.035);
+        vec3 p=position+vec3(.16*sin(clock*.24+seed),rise*1.2,.11*cos(clock*.19+seed));
+        shimmer=sin(3.14159*rise)*(.72+.28*sin(clock*.59+seed));
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        gl_PointSize=clamp(pixelSize/max(1.,-eye.z),1.5,7.);
+      }`,
+    fragmentShader:`
+      uniform float phase;
+      varying float shimmer;
+      void main(){
+        float r=length(gl_PointCoord-.5)*2.;
+        float alpha=(1.-smoothstep(.12,1.,r))*shimmer;
+        vec3 gold=mix(vec3(.99,.96,.82),vec3(1.,.71,.35),smoothstep(1.,2.,phase));
+        vec3 ink=mix(gold,vec3(.78,.93,.54),smoothstep(2.,3.,phase));
+        gl_FragColor=vec4(ink,alpha*(.23+.16*smoothstep(1.,3.,phase)));
+        #include <colorspace_fragment>
+      }`
+  });
+  return new THREE.Points(geometry,material);
+}
 
 export class MiniTourScene {
   constructor(host, tiles, playSound = () => {}, surface = {}) {
@@ -111,7 +149,8 @@ export class MiniTourScene {
     });
     this.dust=new THREE.Points(new THREE.BufferGeometry(),dustInk);
     this.dust.geometry.setAttribute('position',new THREE.BufferAttribute(dustPositions,3));this.world.add(this.dust);
-    this.dustAt=-1;
+    this.dustAt=-Infinity;this.dust.frustumCulled=false;
+    this.airborneDust=makeAirborneDust();this.world.add(this.airborneDust);
     this.composer=new EffectComposer(r);
     this.composer.renderToScreen=false;
     this.scenePass=new RenderPass(this.world,this.camera);this.bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.31,.36,.91);
@@ -163,6 +202,14 @@ export class MiniTourScene {
     };
     r.domElement.addEventListener('keydown',this.turnKey);
     this.clock=0;this.previousTime=0;
+    this.motionChanged=event=>{
+      if(!event.matches)return;
+      for(const job of this.animations)job.tween.progress(1);
+      if(this.inspectMove?.isActive())this.inspectMove.progress(1);
+      if(this.period!==undefined){gsap.killTweensOf(this.day);this.day.value=this.period;}
+      this.dustAt=-Infinity;
+    };
+    motionPreference?.addEventListener('change',this.motionChanged);
     this.contextLost=e=>{e.preventDefault();this.host.dispatchEvent(new Event('island-context-lost'));};
     r.domElement.addEventListener('webglcontextlost',this.contextLost);
     const frame=time=>{
@@ -176,7 +223,10 @@ export class MiniTourScene {
     this.raf=requestAnimationFrame(frame);
   }
   lights(phase) {
-    this.art.update(this.clock||0,phase);
+    const sceneTime=reduced()?0:(this.clock||0);
+    this.art.update(sceneTime,phase);this.table.update(sceneTime,phase);
+    this.airborneDust.material.uniforms.clock.value=sceneTime;
+    this.airborneDust.material.uniforms.phase.value=phase;
     if(phase===this.litPhase)return;
     this.litPhase=phase;
     const i=Math.floor(phase),n=Math.min(i+1,3),f=phase-i,a=palettes[i],b=palettes[n];
@@ -186,7 +236,7 @@ export class MiniTourScene {
     this.sun.intensity=THREE.MathUtils.lerp(a[3],b[3],f);this.hemi.intensity=THREE.MathUtils.lerp(a[4],b[4],f);
     this.sun.position.set(-8+3.7*phase,12-1.45*phase,7-phase*3.68);
     this.world.fog.color.copy(this.hemi.color);this.world.fog.density=.006+.0015*phase;
-    this.table.day.value=phase;this.windowLight.update(phase);
+    this.windowLight.update(phase);
   }
   canTurn() {
     return this.inspection===null && !this.animations.size && !this.inspectMove?.isActive() && this.focus.x<9;
@@ -214,6 +264,7 @@ export class MiniTourScene {
     this.renderer.setPixelRatio(this.pixelRatio);this.renderer.setSize(w,h,false);
     this.composer.setPixelRatio(this.pixelRatio*.6);this.composer.setSize(w,h);
     this.dust.material.uniforms.uPixelSize.value=h*this.pixelRatio*.092;
+    this.airborneDust.material.uniforms.pixelSize.value=h*this.pixelRatio*.105;
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
     this.fitOverview();
     if(this.inspection!==null)this.setInspection(this.inspection,true);
@@ -267,7 +318,7 @@ export class MiniTourScene {
   }
   setPawn(index) {
     this.pawn.group.position.copy(this.positions[index]);this.pawn.group.position.y+=.075;
-    this.pawn.group.rotation.y=Math.atan2(direction.x,direction.z);
+    this.pawn.group.rotation.set(0,Math.atan2(direction.x,direction.z),0);
     this.pawnShade.position.copy(this.positions[index]);this.pawnShade.position.y+=.068;
     this.pawnShade.scale.set(1.15,1,.88);
     this.markLanding(index);
@@ -295,10 +346,13 @@ export class MiniTourScene {
   draw() {
     this.lights(this.day.value);this.positionCamera();
     const t=this.clock-this.dustAt;
-    if(t>=0 && t<.42){
+    if(!reduced() && t>=0 && t<.82){
       const a=this.dust.geometry.attributes.position;
-      for(let i=0;i<a.count;i++){const angle=i/a.count*Math.PI*2;a.setXYZ(i,Math.cos(angle)*(.16+t*.85),Math.sin(t/.42*Math.PI)*.12,Math.sin(angle)*(.16+t*.85));}
-      a.needsUpdate=true;this.dust.material.uniforms.uPower.value=.85*(1-t/.42);
+      for(let i=0;i<a.count;i++){
+        const angle=i/a.count*Math.PI*2+.08*Math.sin(i),radius=.17+t*(.19+.07*Math.cos(i));
+        a.setXYZ(i,Math.cos(angle)*radius,t*(.09+.05*Math.sin(i)),Math.sin(angle)*radius);
+      }
+      a.needsUpdate=true;this.dust.material.uniforms.uPower.value=.42*(1-t/.82)**2;
     }else this.dust.material.uniforms.uPower.value=0;
     const twilight=this.day.value>1.65;
     if(twilight){
@@ -349,30 +403,36 @@ export class MiniTourScene {
     await this.tween(.16,()=>{});
   }
   async walk(from,steps) {
-    if(this.dead)return;
+    if(this.dead || steps<=0)return;
+    const stops=this.positions.length,stop=(from+steps)%stops;
+    if(reduced()){this.setPawn(stop);this.setInspection(null,true);this.playSound('step',.68);return;}
     const start=this.positions[from].clone().multiplyScalar(.5);start.y=.76;
     await this.frameSubject(start,this.distance*.82,.32);
     if(this.dead)return;
-    if(reduced()){this.setPawn((from+steps)%24);this.setInspection(null,true);return;}
-    for(let i=1;i<=steps && !this.dead;i++){
-      const a=this.positions[(from+i-1)%24],b=this.positions[(from+i)%24];
-      await this.tween(.19,t=>{
-        const arc=4*t*(1-t),pawn=this.pawn.group;
-        pawn.position.lerpVectors(a,b,t);pawn.position.y+=.075+arc*.62;
-        pawn.scale.set(1-.12*arc,1+.22*arc-.12*Math.pow(Math.abs(2*t-1),8),1-.12*arc);
-        this.focus.set(pawn.position.x*.5,.76,pawn.position.z*.5);this.zoom=.82-arc*.021;
-        this.pawnShade.position.lerpVectors(a,b,t);this.pawnShade.position.y+=.068;
-        this.pawnShade.scale.set(1.15+arc*.23,1,.88+arc*.19);
-      });
-      if(this.dead)return;
-      this.markLanding((from+i)%this.positions.length);
-      this.dust.position.copy(b);this.dust.position.y+=.12;this.dustAt=this.clock;
-      if(i===steps||i%2===1)this.playSound('step',i===steps?1:.72);
-    }
+    const duration=steps*(steps<=6?.34:Math.max(.26,.30-(steps-7)*.008));
+    const pawn=this.pawn.group,follow=vec();
+    let previous=0,lastStop=from;
+    await this.tween(duration,progress=>{
+      const stride=Math.min(steps-1,Math.floor(progress*steps)),t=progress*steps-stride;
+      const index=(from+stride)%stops,a=this.positions[index],b=this.positions[(index+1)%stops];
+      const ease=.5-.5*Math.cos(Math.PI*t),lift=Math.sin(Math.PI*t)**2;
+      pawn.position.lerpVectors(a,b,ease);pawn.position.y+=.075+.11*lift;
+      const length=Math.hypot(b.z-a.z,b.x-a.x);
+      pawn.rotation.x=.037*lift*(b.z-a.z)/length;pawn.rotation.z=-.037*lift*(b.x-a.x)/length;
+      this.pawnShade.position.lerpVectors(a,b,ease);this.pawnShade.position.y+=.068;
+      this.pawnShade.scale.set(1.15+.035*lift,1,.88+.024*lift);
+      this.pawnShade.material.uniforms.strength.value=.51-.035*lift;
+      follow.set(pawn.position.x*.5,.76,pawn.position.z*.5);
+      const damping=1-Math.exp(-6*(progress-previous)*duration);
+      this.focus.lerp(follow,damping);this.zoom=THREE.MathUtils.lerp(this.zoom,.79,damping);
+      previous=progress;
+      if(lastStop!==index){this.markLanding(index);lastStop=index;}
+    });
     if(this.dead)return;
-    this.pawn.group.scale.setScalar(1);
+    this.setPawn(stop);
+    this.dust.position.copy(this.positions[stop]);this.dust.position.y+=.085;this.dustAt=reduced()?-Infinity:this.clock;
+    this.playSound('step',.68);
     const dest=this.pawn.group.position.clone();
-    const stop=(from+steps)%this.positions.length;
     if(this.tiles[stop].type==='landmark'){
       await this.frameSubject(this.stationTarget(stop),Math.max(this.closeDistance(stop)*1.65,this.distance*.62),.37);
     }else{
@@ -380,7 +440,7 @@ export class MiniTourScene {
     }
   }
   captureAt(photo) {
-    const width=800,height=566,r=this.renderer,previous=r.getRenderTarget();
+    const width=768,height=720,r=this.renderer,previous=r.getRenderTarget();
     if(!this.photoCamera){
       this.photoCamera=new THREE.PerspectiveCamera();
       const type=r.extensions.has('EXT_color_buffer_float')?THREE.HalfFloatType:THREE.UnsignedByteType;
@@ -390,14 +450,14 @@ export class MiniTourScene {
     }
     const camera=this.photoCamera.copy(this.camera,false);
     const point=photo.kind==='final'?vec().set(0,.64,0):this.stationTarget(photo.tile);
-    const hidden=[this.pawn.group,this.pawnShade,this.locationSign.group,...this.dice,...this.tray.shades];
+    const hidden=[this.pawn.group,this.pawnShade,this.locationSign.group,this.tray.group,...this.tray.shades];
     const visibility=hidden.map(object=>object.visible);
     const bytes=new Uint8Array(width*height*4);
     try {
       hidden.forEach(object=>{object.visible=false;});
       camera.aspect=width/height;camera.updateProjectionMatrix();
       const shotAngle=direction.clone().applyAxisAngle(upAxis,photo.kind!=='final'&&photo.tile===2?.24:0);
-      camera.position.copy(point).addScaledVector(shotAngle,photo.kind==='final'?26:8.3);camera.lookAt(point);
+      camera.position.copy(point).addScaledVector(shotAngle,photo.kind==='final'?34:8.3);camera.lookAt(point);
       this.lights(photo.kind==='final'?2:Math.max(0,periods.indexOf(photo.slot)));
       r.setRenderTarget(this.photoLinear);r.clear();r.render(this.world,camera);
       this.photoOutput.render(r,this.photoColor,this.photoLinear);
@@ -419,6 +479,7 @@ export class MiniTourScene {
     if(this.dead)return;this.dead=true;cancelAnimationFrame(this.raf);
     if(this.avatarRequest)this.avatarRequest.onload=this.avatarRequest.onerror=null;
     this.avatarRequest=null;
+    if(this.motionChanged)motionPreference?.removeEventListener('change',this.motionChanged);
     this.observer?.disconnect();
     this.renderer.domElement.removeEventListener('keydown',this.turnKey);
     for(const event of ['pointermove','pointerdown'])this.renderer.domElement.removeEventListener(event,this.pointer);

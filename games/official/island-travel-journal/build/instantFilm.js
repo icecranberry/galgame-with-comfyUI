@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { gsap } from 'gsap';
+import { POLAROID_UV, POLAROID_WIDTH, POLAROID_HEIGHT } from '../shared/polaroid.mjs';
 
 // Bounds of the die-cut opening in the packaged 768 × 1024 print, in card space.
 const STOCK = { left: -.478, right: .475, top: .575, bottom: -.632 };
@@ -22,6 +23,7 @@ varying vec2 vUv;
 varying vec3 vNormal;
 uniform float uTime, uShake, uReveal, uSwap, uAspect, uOldAspect, uWindowAspect;
 uniform sampler2D uPhoto, uOldPhoto;
+uniform vec4 uSourceRect, uOldRect;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(.1031,.11369,.13787));
   q += dot(q, q.yzx + 19.19);
@@ -35,12 +37,15 @@ float noiseAt(vec2 p) {
 }
 // The companion may stand on either edge of a landscape exposure. Keep the
 // complete frame on the stock, including when a different aspect fades in.
-vec3 mountedPhoto(sampler2D source, float aspect, vec3 stock) {
-  vec2 printSize = min(vec2(1.), vec2(aspect/uWindowAspect,uWindowAspect/aspect));
+vec3 mountedPhoto(sampler2D source, float aspect, vec4 rect, vec3 stock) {
+  vec2 fit = vec2(aspect/uWindowAspect,uWindowAspect/aspect);
+  // Fill the die-cut opening with the exposed window. Older unmounted shots
+  // keep their full composition when they are shown on this same sheet.
+  vec2 printSize = rect.x > 0. ? max(vec2(1.),fit) : min(vec2(1.),fit);
   vec2 uv = (vUv-.5)/max(printSize,vec2(.001)) + .5;
   vec2 inside = min(uv,1.-uv)/max(fwidth(uv),vec2(.0001));
   float coverage = smoothstep(-.5,.5,min(inside.x,inside.y));
-  return mix(stock,texture2D(source,clamp(uv,0.,1.)).rgb,coverage);
+  return mix(stock,texture2D(source,mix(rect.xy,rect.zw,clamp(uv,0.,1.))).rgb,coverage);
 }
 void main() {
   vec2 p = vUv;
@@ -56,8 +61,8 @@ void main() {
   float edge = mix(-.26,1.26,uReveal) - p.y - (mottling-.5)*.27;
   float exposed = smoothstep(-.045,.053,edge);
   vec3 paper = vec3(.76,.83,.77) * (.992+.012*mottling);
-  vec3 print = mountedPhoto(uPhoto,uAspect,paper);
-  if (uSwap < .999) print = mix(mountedPhoto(uOldPhoto,uOldAspect,paper),print,uSwap);
+  vec3 print = mountedPhoto(uPhoto,uAspect,uSourceRect,paper);
+  if (uSwap < .999) print = mix(mountedPhoto(uOldPhoto,uOldAspect,uOldRect,paper),print,uSwap);
   vec3 surface = mix(emulsion,print,exposed);
   float developing = smoothstep(0.,.09,uReveal)*(1.-smoothstep(.90,1.,uReveal));
   float developer = exp(-46.*abs(edge+.023));
@@ -183,6 +188,7 @@ export class InstantFilm {
     this.material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms:{
       uTime:{value:0}, uShake:{value:0}, uReveal:{value:0}, uSwap:{value:1},
       uAspect:{value:1}, uOldAspect:{value:1}, uWindowAspect:{value:imageWidth/imageHeight},
+      uSourceRect:{value:new THREE.Vector4(0,0,1,1)}, uOldRect:{value:new THREE.Vector4(0,0,1,1)},
       uPhoto:{value:this.empty}, uOldPhoto:{value:this.empty},
     }});
     this.u = this.material.uniforms;
@@ -305,7 +311,12 @@ export class InstantFilm {
       const previous = this.photo;
       this.previousPhoto = previous; this.photo = texture;
       this.u.uOldAspect.value = this.u.uAspect.value;
-      this.u.uAspect.value = texture.image.width / texture.image.height;
+      const rect = this.u.uSourceRect.value;
+      this.u.uOldRect.value.copy(rect);
+      const {width,height} = texture.image;
+      if (photo.framed && width === POLAROID_WIDTH && height === POLAROID_HEIGHT) rect.fromArray(POLAROID_UV);
+      else rect.set(0,0,1,1);
+      this.u.uAspect.value = width*(rect.z-rect.x)/(height*(rect.w-rect.y));
       this.u.uPhoto.value = texture;
       if (this.reduced) { this.finishSwap(); this.u.uReveal.value = 1; return; }
       if (previous) {

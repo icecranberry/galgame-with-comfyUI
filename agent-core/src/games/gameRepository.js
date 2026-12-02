@@ -33,11 +33,13 @@ export function createGameRepository(db) {
     list: () => db.prepare(`SELECT * FROM installed_games WHERE installed=1
       ORDER BY (source='official' AND id='trpg-simulator') DESC, (source='official') DESC, name`).all(),
     sessions(gameId) {
-      const trpg = gameId === 'trpg-simulator' && game(gameId)?.source === 'official';
+      let filter = '';
+      if (gameId === 'trpg-simulator' && game(gameId)?.source === 'official') filter = "AND json_extract(state_json,'$.version') = 4";
+      if (gameId === 'island-travel-journal' && game(gameId)?.source === 'official') filter = "AND session_id <> 'island-desk'";
       return db.prepare(`SELECT session_id AS sessionId,title,created_at AS createdAt,updated_at AS updatedAt,revision,
         json_extract(state_json,'$.ended') AS ended,
         CASE WHEN json_type(state_json,'$.round') = 'integer' THEN json_extract(state_json,'$.round') END AS round
-        FROM game_sessions WHERE game_id=? ${trpg ? "AND json_extract(state_json,'$.version') = 4" : ''}
+        FROM game_sessions WHERE game_id=? ${filter}
         ORDER BY updated_at DESC`).all(validId(gameId)).map(row => ({ ...row, ended: row.ended === 1 }));
     },
     deleteSession: (gameId, id) => db.prepare('DELETE FROM game_sessions WHERE game_id=? AND session_id=?').run(validId(gameId), validId(id)),

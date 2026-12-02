@@ -10,7 +10,7 @@ function top(q) {
 }
 const pack = n=>Math.round(n*10000);
 
-export function simulateDice({item,target,charge}) {
+export function simulateDice({targets,charge=0}) {
   const world=new World({gravity:new Vec3(0,-22,0),allowSleep:true});
   const wood=new Material('waxed ash');
   world.addContactMaterial(new ContactMaterial(wood,wood,{friction:.45,restitution:.32}));
@@ -23,7 +23,7 @@ export function simulateDice({item,target,charge}) {
   for(const side of [-1,1]){
     box([.2,4,2.9],[side*4.35,4,0]);box([4.55,4,.2],[0,4,side*2.85]);
   }
-  const bodies=Array.from({length:item==='double'?2:1},(_,i)=>{
+  const bodies=Array.from({length:targets?.length || 1},(_,i)=>{
     const b=box([.5,.5,.5],[-2.3+1.55*i,4.9+.55*i,.45-i*.85],1);
     // Uniform initial orientation on the unit quaternion sphere.
     const u=Math.random(),a=Math.random()*2*Math.PI,v=Math.random()*2*Math.PI;
@@ -47,13 +47,14 @@ export function simulateDice({item,target,charge}) {
     if(!settled)throw Object.assign(Error('木骰靠在围栏上了，请再摇一次'),{status:409});
     frames.push(capture());
     const values=bodies.map(b=>top(b.quaternion).value);
-    if(item==='weighted') {
+    for(const [i,target] of (targets || []).entries()) {
       // A cube symmetry fixes the chosen face in the starting frame and preserves
       // every contact and moment of inertia throughout the simulated trajectory.
-      const rotation=new Quaternion().setFromVectors(normals[faceValues.indexOf(target)],normals[faceValues.indexOf(values[0])]);
+      const rotation=new Quaternion().setFromVectors(normals[faceValues.indexOf(target)],normals[faceValues.indexOf(values[i])]);
       const q=new Quaternion();
-      for(const f of frames){q.set(f[3],f[4],f[5],f[6]);q.mult(rotation,q);f[3]=q.x;f[4]=q.y;f[5]=q.z;f[6]=q.w;}
-      values[0]=top(q).value;
+      const j=i*7+3;
+      for(const f of frames){q.set(f[j],f[j+1],f[j+2],f[j+3]);q.mult(rotation,q);f[j]=q.x;f[j+1]=q.y;f[j+2]=q.z;f[j+3]=q.w;}
+      values[i]=top(q).value;
     }
     return {values,frames:frames.map(frame=>frame.map(pack))};
   } finally { for(const body of [...world.bodies])world.removeBody(body); }

@@ -77,9 +77,9 @@ function pocketCompass(pack) {
   holder.name = '浅青瓷测潮罗盘';
   const brass = pack.get('brass', { color: '#d5bd90', roughness: .45 });
   const enamel = pack.get('glaze', { color: '#3c7771', roughness:.48 });
-  function place(geo, mat, y) {
+  function place(geo, mat, y, parent = holder) {
     const part = new THREE.Mesh(geo, mat);
-    part.position.y = y;part.castShadow = true;part.receiveShadow = true;holder.add(part);
+    part.position.y = y;part.castShadow = true;part.receiveShadow = true;parent.add(part);
     return part;
   }
   const shell = [[.01,0],[.55,0],[.62,.04],[.65,.09],[.635,.19],[.61,.23],[.55,.23],[.545,.12]];
@@ -102,12 +102,13 @@ function pocketCompass(pack) {
   const pointer = new THREE.ExtrudeGeometry(needle,{depth:.008,bevelEnabled:true,bevelSize:.005,bevelThickness:.004,bevelSegments:1});
   pointer.rotateX(-Math.PI/2);
   place(new THREE.CylinderGeometry(.042,.052,.035,16),brass,.184);
-  place(pointer,pack.get('glaze',{color:'#cf654c'}),.198);
-  place(pointer.clone().rotateY(Math.PI),enamel,.198);
+  const spindle = new THREE.Group();spindle.name='测潮指针';spindle.position.y=.198;holder.add(spindle);
+  place(pointer,pack.get('glaze',{color:'#cf654c'}),0,spindle);
+  place(pointer.clone().rotateY(Math.PI),enamel,0,spindle);
   place(new THREE.SphereGeometry(.054,16,8).scale(1,.53,1),brass,.222);
   place(new THREE.TorusGeometry(.574,.014,7,56).rotateX(-Math.PI/2),brass,.236);
   const bail=place(new THREE.TorusGeometry(.15,.025,7,28).rotateX(-Math.PI/2),brass,.10);bail.position.z=-.72;
-  return holder;
+  return { holder, spindle };
 }
 
 export function makeWorktable(pack) {
@@ -136,8 +137,14 @@ export function makeWorktable(pack) {
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(6.75,4.45).rotateX(-Math.PI/2),paper);
   sheet.castShadow=true;sheet.receiveShadow=true;folio.add(sheet);
   const curlShadow=pack.contactShadow(6.94,4.7,.22,'box');curlShadow.position.y=-.016;folio.add(curlShadow);
-  const compass=pocketCompass(pack);compass.position.set(-1.62,.015,.20);compass.rotation.y=.22;compass.scale.setScalar(1.21);folio.add(compass);
+  const {holder: compass,spindle}=pocketCompass(pack);compass.position.set(-1.62,.015,.20);compass.rotation.y=.22;compass.scale.setScalar(1.21);folio.add(compass);
   const shade=pack.contactShadow(1.77,1.74,.43);shade.position.set(-1.62,.008,.20);folio.add(shade);
   root.add(folio);
-  return { group:root, day };
+  return {
+    group:root,
+    update(time, phase) {
+      day.value=phase;
+      spindle.rotation.y=.11*Math.sin(.095*time+phase*tau/4)+.028*Math.sin(.16*time+.31);
+    }
+  };
 }

@@ -41,7 +41,7 @@ function revolved(kit, parent, finish, color, profile, at = [0, 0, 0], sides = 2
   kit.part(parent, finish, color, new THREE.LatheGeometry(points, sides), at)
 }
 
-function paperLantern(kit, parent, x, y, z, radius, tint = '#ffe2a0') {
+function paperLantern(kit, parent, x, y, z, radius, tint = '#ffe2a0', moving = false) {
   const at = [x, y, z]
   const shade = kit.shape('folded-lantern', () => {
     const profile = []
@@ -64,7 +64,7 @@ function paperLantern(kit, parent, x, y, z, radius, tint = '#ffe2a0') {
       radius * 0.21,
       12
     )
-  kit.lamp(parent, at, radius * 3.4, tint)
+  kit.lamp(parent, at, radius * 3.4, tint, false, moving)
 }
 
 function signpost(kit, parent, text, x, ground, z, width = 0.9, yaw = 0) {
@@ -74,9 +74,15 @@ function signpost(kit, parent, text, x, ground, z, width = 0.9, yaw = 0) {
   kit.plaque(post, text, [0, 0.28, 0.027], width, 0.205, 0.128)
 }
 
-function parasol(kit, parent) {
-  kit.rod(parent, 'wood', C.timber, [0, 0, 0], [0, 1.11, 0], .031, .026)
-  kit.cylinder(parent,'brass',C.gold,[0,.86,0],.048,.047,.066,12)
+function parasol(kit, pole) {
+  kit.rod(pole, 'wood', C.timber, [0, 0, 0], [0, 1.11, 0], .031, .026)
+  kit.cylinder(pole,'brass',C.gold,[0,.86,0],.048,.047,.066,12)
+  const crown = kit.batch(kit.group(pole, '海伞 · 伞冠挂点', [0,1.115,0]))
+  const parent = kit.group(crown, '伞面与撑骨', [0,-1.115,0])
+  kit.motions.push(t => {
+    crown.rotation.z=.023*Math.sin(.68*t)+.006*Math.sin(1.07*t+.5)
+    crown.rotation.x=.013*Math.sin(.61*t+.4)
+  })
   const ribs = 10,
     radius = .59
   for (let n = 0; n < ribs; n++) {
@@ -269,23 +275,24 @@ function springOutline(scale) {
   return shape
 }
 
-function steam(kit, parent) {
+function steam(kit, parent, griddle = false) {
   const pos = [],
     uv = [],
     seed = [],
     idx = []
-  for (let i = 0; i < 11; i++) {
+  const count = griddle ? 3 : 11
+  for (let i = 0; i < count; i++) {
     const a = i * 2.39996,
-      spread = 0.12 + 0.3 * ((i * 0.73) % 1)
+      spread = (0.12 + 0.3 * ((i * 0.73) % 1)) * (griddle ? .45 : 1)
     for (const [u, v] of [
       [0, 0],
       [1, 0],
       [1, 1],
       [0, 1]
     ]) {
-      pos.push(Math.cos(a) * spread, 0.216, Math.sin(a) * spread * 0.72)
+      pos.push(Math.cos(a) * spread, 0, Math.sin(a) * spread * 0.72)
       uv.push(u, v)
-      seed.push(i / 11, (i * 0.618) % 1)
+      seed.push((i+.18) / count, (i * 0.618) % 1)
     }
     const n = i * 4
     idx.push(n, n + 1, n + 2, n, n + 2, n + 3)
@@ -296,36 +303,40 @@ function steam(kit, parent) {
   g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 2))
   g.setIndex(idx)
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: kit.clock, uDusk: kit.dusk },
+    uniforms: { uTime: kit.clock, uDusk: kit.dusk, uGriddle: {value: griddle ? 1 : 0} },
     transparent: true,
     depthWrite: false,
     vertexShader: `
-      uniform float uTime; attribute vec2 aSeed;
+      uniform float uTime,uGriddle; attribute vec2 aSeed;
       varying vec2 vUv; varying float vLife, vSeed;
       void main(){
         float life=fract(uTime*(.19+aSeed.y*.055)+aSeed.x);
         vLife=life; vSeed=aSeed.y*6.283; vUv=uv*2.-1.;
         vec3 p=position;
-        p.y+=life*(.70+.28*aSeed.y);
-        p.x+=life*(.13+.16*sin(life*4.+vSeed)); p.z+=.08*life*cos(vSeed+life*3.);
+        float reach=mix(1.,.39,uGriddle);
+        p.y+=reach*life*(.70+.28*aSeed.y);
+        p.x+=reach*life*(.13+.16*sin(life*4.+vSeed)); p.z+=reach*.08*life*cos(vSeed+life*3.);
         vec4 mv=modelViewMatrix*vec4(p,1.);
-        mv.xy+=vUv*(.068+.20*life)*vec2(.92,1.28);
+        mv.xy+=vUv*(.068+.20*life)*mix(vec2(.92,1.28),vec2(.25,.68),uGriddle);
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader: `
-      uniform float uDusk;
+      uniform float uDusk,uGriddle;
       varying vec2 vUv; varying float vLife,vSeed;
       void main(){
         vec2 p=vUv; p.x+=.18*sin(p.y*4.+vSeed+3.*vLife);
         float mist=pow(max(0.,1.-dot(p,p)),2.);
         float fade=smoothstep(0.,.14,vLife)*(1.-smoothstep(.40,1.,vLife));
-        gl_FragColor=vec4(mix(vec3(1.,.97,.88),vec3(.41,.53,.57),uDusk),(.48-.17*uDusk)*mist*fade);
+        vec3 mistColor=mix(vec3(1.,.97,.88),vec3(.41,.53,.57),uDusk);
+        gl_FragColor=vec4(mix(mistColor,vec3(1.,.82,.64),uGriddle),(.48-.17*uDusk)*mix(1.,.62,uGriddle)*mist*fade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   })
   const cloud = new THREE.Mesh(g, material)
-  cloud.name = '汤烟 · 上升的水汽'
+  cloud.name = griddle ? '铁板 · 暖热气' : '汤烟 · 上升的水汽'
+  if (griddle) cloud.position.set(.24,.707,.52)
+  else cloud.position.y = .216
   cloud.frustumCulled = false
   cloud.renderOrder = 3
   parent.add(cloud)
@@ -416,19 +427,32 @@ function buildBath(kit, parent, name) {
   kit.rod(parent, 'wood', '#98a16b', [0.91, 0.02, sz], [0.91, 0.71, sz], 0.041)
   kit.rod(parent, 'wood', '#b6b178', [0.91, 0.68, sz], [0.78, 0.66, sz], 0.035)
   kit.rod(parent, 'spring', '#b9eadd', [0.78, 0.64, sz], [0.78, 0.4, sz], 0.013, 0.009)
+  const rings = []
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.TorusGeometry(.31, .005, 4, 32, Math.PI * (1.06 + i*.17))
+    g.rotateX(-Math.PI/2);g.rotateY(.55+i*.24)
+    const ink = new THREE.MeshBasicMaterial({color:'#b3dbc6', transparent:true, depthWrite:false})
+    const ripple = new THREE.Mesh(g, ink)
+    ripple.name = '鹿威 · 水纹'; ripple.position.set(.28,.185+i*.001,-.07)
+    ripple.renderOrder = 2; parent.add(ripple); rings.push(ripple)
+  }
   kit.motions.push(t => {
     const u = (t % 5.4) / 5.4
     const fill = THREE.MathUtils.smoothstep(u, 0, 0.76),
       tap = THREE.MathUtils.smoothstep(u, 0.76, 0.82)
     const reset = THREE.MathUtils.smoothstep(u, 0.83, 0.99)
     rocker.rotation.z = -0.2 + 0.32 * fill - 0.62 * tap + 0.3 * reset
+    const sinceTap = THREE.MathUtils.euclideanModulo(u-.80,1)*5.4
+    rings.forEach((ripple,i) => {
+      const life=(sinceTap-i*.18)/2.08
+      ripple.visible=life>=0 && life<1
+      if (ripple.visible) {
+        const size=.11+.99*(1-(1-life)**1.35)
+        ripple.scale.set(size,1,size*.82)
+        ripple.material.opacity=.61*THREE.MathUtils.smoothstep(life,0,.09)*(1-THREE.MathUtils.smoothstep(life,.23,1))
+      }
+    })
   })
-  for (let i = 0; i < 3; i++) {
-    const g = new THREE.TorusGeometry(0.09 + i * 0.091, 0.007, 4, 18, Math.PI * (1.06 + i * 0.17))
-    g.rotateX(-Math.PI / 2)
-    g.rotateY(0.55 + i * 0.12)
-    kit.part(parent, 'paint', '#b3dbc6', g, [0.28, 0.184, -0.07])
-  }
   for (const [x, z] of [
     [-0.85, -0.33],
     [0.88, 0.27]
@@ -618,14 +642,12 @@ function buildShrine(kit, parent, name) {
       else shape.moveTo(px, py)
     })
     shape.closePath()
-    kit.part(
-      parent,
-      'paper',
-      C.cream,
-      extrude(shape, 0.009, 0.002),
-      [x, 0.927 + Math.abs(x) * 0.075, -0.048],
-      [0.08, 0, x * 0.33]
-    )
+    const fold = kit.batch(kit.group(parent, '纸垂 · 绳结', [x,.927+Math.abs(x)*.075,-.048]))
+    kit.part(fold,'paper',C.cream,extrude(shape,.009,.002))
+    kit.motions.push(t => {
+      fold.rotation.z=x*.33+.071*Math.sin(.93*t-x*2.9)
+      fold.rotation.x=.08+.068*Math.sin(.81*t-x*3.5+.4)
+    })
   }
   for (const side of [-1, 1]) stoneLantern(kit, parent, side * 0.91, 0.3)
   for (let i = 0; i < 6; i++) {
@@ -755,9 +777,12 @@ function buildShops(kit, parent, name) {
   kit.rod(chime, 'metal', C.iron, [0,-0.06,0], [0,-0.152,0], 0.005)
   kit.oval(chime, 'brass', C.gold, [0,-0.13,0], [0.015,0.018,0.015])
   ring(kit, chime, 'brass', C.gold, [0, -0.131, 0], 0.062, 0.004)
-  kit.box(chime, 'paper', '#9bc6bc', [0, -0.206, 0], [0.047, 0.115, 0.009], 0.002, [0.06, 0, -0.16])
+  const tanzaku = kit.batch(kit.group(chime,'短册 · 系线',[0,-.151,0]))
+  kit.box(tanzaku,'paper','#9bc6bc',[0,-.056,0],[.047,.115,.009],.002)
   kit.motions.push(t => {
-    chime.rotation.z = 0.16 * Math.sin(1.76 * t) + 0.069 * Math.sin(3.14 * t)
+    chime.rotation.z=.073*Math.sin(1.28*t)+.022*Math.sin(1.97*t)
+    tanzaku.rotation.z=-.09+.068*Math.sin(1.28*t-.66)+.028*Math.sin(1.97*t-.86)
+    tanzaku.rotation.x=.06+.067*Math.cos(1.03*t-.58)
   })
   for (const x of [-1.08, 1.08]) kit.rod(parent, 'wood', C.timber, [x, 0.034, 0.18], [x, 1.42, 0.18], 0.032, 0.023)
   const stringY = x => 1.43 - 0.16 * (1 - (x / 1.08) ** 2)
@@ -781,11 +806,24 @@ function buildShops(kit, parent, name) {
   flag.lineTo(0.015, -0.153)
   flag.closePath()
   const flagGeom = extrude(flag, 0.009, 0.002)
+  // The nine hems share one fabric draw. The top edge has zero lever arm.
+  const vertices = flagGeom.attributes.position
+  flagGeom.setAttribute('aDrop',new THREE.Float32BufferAttribute(
+    Array.from({length:vertices.count},(_,i)=>Math.max(0,-vertices.getY(i))),1))
+  const bunting = kit.finishes.bunting = kit.finishes.cloth.clone()
+  bunting.onBeforeCompile = shader => {
+    shader.uniforms.uBreeze=kit.clock
+    shader.vertexShader='uniform float uBreeze; attribute float aDrop;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+       float gust=.14*sin(.96*uBreeze-position.x*2.28)+.037*sin(1.49*uBreeze-position.x*3.7);
+       transformed.z+=aDrop*sin(gust);
+       transformed.y+=aDrop*(1.-cos(gust));`)
+  }
   for (let i = 0; i < 9; i++) {
     const x = -0.93 + i * 0.232
     kit.part(
       parent,
-      'cloth',
+      'bunting',
       [C.red, '#e4b66b', C.teal, '#b8c990', C.cream][i % 5],
       flagGeom,
       [x, stringY(x), 0.18],
@@ -943,6 +981,19 @@ function buildBeacon(kit, parent, name) {
   ])
   kit.oval(tower, 'brass', C.gold, [0, 2.114, 0], [0.04, 0.05, 0.04])
   kit.rod(tower, 'brass', C.gold, [0, 2.111, 0], [0, 2.244, 0], 0.013, 0.007)
+  const vane = kit.batch(kit.group(tower,'海岬 · 黄铜风标',[0,2.226,0]))
+  const arrow = new THREE.Shape()
+  arrow.moveTo(-.155,.047);arrow.lineTo(-.078,.02);arrow.lineTo(-.078,-.018)
+  arrow.lineTo(-.155,-.043);arrow.lineTo(-.131,.002);arrow.closePath()
+  kit.part(vane,'brass',C.gold,extrude(arrow,.011,.002))
+  kit.rod(vane,'brass',C.gold,[-.13,0,0],[.154,0,0],.009)
+  kit.cylinder(vane,'brass','#e3c480',[.153,0,0],.002,.029,.065,8,[0,0,-Math.PI/2])
+  kit.motions.push(t => { vane.rotation.y=.21+.32*Math.sin(.29*t)+.13*Math.sin(.48*t+.68) })
+  for (let i=0;i<9;i++) {
+    const angle=1.87+i*.57
+    kit.sprig(parent,.59*Math.cos(angle),.048,.43*Math.sin(angle)-.014,.082+.022*(i%3),
+      angle,.25*Math.sin(i),i%2?'#78956b':'#89a178')
+  }
   kit.lamp(tower, [0, 1.766, 0], 0.4, '#ffe0a0')
   lighthouseBeam(kit, tower, 1.766)
   signpost(kit, parent, name, -0.02, 0.015, 0.575, 1.0)
@@ -983,6 +1034,7 @@ function buildMarket(kit, parent, name) {
   // Cast-iron takoyaki griddle, browned dumplings, chopped nori and a pair of picks.
   kit.box(stall, 'wood', C.light, [0, 0.561, 0.543], [1.69, 0.087, 0.33], 0.024)
   kit.box(stall, 'metal', '#434244', [0.24, 0.623, 0.509], [0.58, 0.051, 0.35], 0.02)
+  steam(kit,stall,true)
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 2; j++) {
       const x = 0.037 + i * 0.131,
@@ -1027,8 +1079,14 @@ function buildMarket(kit, parent, name) {
     for (let i = 0; i < 4; i++) {
       const x = -0.86 + i * 0.565 + (side > 0 ? 0.017 : 0),
         h = y - 0.091 * (1 - (x / 1.02) ** 2)
-      kit.rod(parent, 'metal', C.iron, [x, h, z], [x, h - 0.058, z], 0.009)
-      paperLantern(kit, parent, x, h - 0.142, z, 0.091, i % 2 ? '#ffda91' : '#ffc37e')
+      const hook=kit.batch(kit.group(parent,'折纸灯笼 · 吊钩',[x,h,z]))
+      kit.rod(hook,'metal',C.iron,[0,0,0],[0,-.058,0],.009)
+      paperLantern(kit,hook,0,-.142,0,.091,i%2?'#ffda91':'#ffc37e',true)
+      kit.motions.push((t,dusk) => {
+        const phase=.83*t-x*1.76+side*.64
+        hook.rotation.z=(.023+.019*dusk)*Math.sin(phase)+.006*Math.sin(1.43*phase)
+        hook.rotation.x=.016*Math.sin(.78*phase+.5)
+      })
     }
   }
 }

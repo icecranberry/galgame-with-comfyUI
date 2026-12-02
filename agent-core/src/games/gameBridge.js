@@ -78,12 +78,14 @@ export function createGameBridge(db, api = createGodLocalApi({ port: () => confi
     extra('get_characters', '读取可按姓名唯一识别的跑团角色和立绘。'),
     extra('get_character_profile', '按显示名读取跑团角色人设和外观。', characterName, ['characterName']),
   ];
-  async function call(name, args = {}, { tavern = false, trpg = false } = {}) {
+  const journalDefinitions = definitions.filter(tool =>
+    ['get_characters', 'get_character_profile', 'read_character_standings'].includes(tool.function.name));
+  async function call(name, args = {}, { tavern = false, trpg = false, journalGame = false } = {}) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw bad('工具参数必须是对象');
     const canonical = aliases[name] || name;
     const converted = { ...args };
     if (!tavern && !trpg && canonical !== 'get_character_profile' && converted.characterId !== undefined) { converted.character_id = converted.characterId; delete converted.characterId; }
-    const definition = (tavern ? tavernDefinitions : trpg ? trpgDefinitions : definitions).find(d => d.function.name === canonical);
+    const definition = (journalGame ? journalDefinitions : tavern ? tavernDefinitions : trpg ? trpgDefinitions : definitions).find(d => d.function.name === canonical);
     if (!definition) throw bad('此工具不在游戏只读白名单中', 403);
     validateToolArgs(definition.function.parameters, converted);
     if ((tavern || trpg) && canonical === 'get_characters') {
@@ -124,5 +126,5 @@ export function createGameBridge(db, api = createGodLocalApi({ port: () => confi
     const entry = entries.find(t => t.name === canonical);
     return publicToolData((await executeModuleTool(entry, converted, {}, api)).data);
   }
-  return { definitions, tavernDefinitions, trpgDefinitions, call };
+  return { definitions, tavernDefinitions, trpgDefinitions, journalDefinitions, call };
 }

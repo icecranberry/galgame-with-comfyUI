@@ -6,6 +6,11 @@ import { createWorkshopMaterials } from './workshopMaterials.js'
 
 const TAU = Math.PI * 2
 const WATER_Y = 0.125
+// Direction, angular speed and height are shared by the GPU surface and hull.
+const SWELLS = [
+  new THREE.Vector4(2.4, 1.35, .89, .017),
+  new THREE.Vector4(-1.16, 3.16, -.72, .011)
+]
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const smooth = (lo, hi, x) => THREE.MathUtils.smoothstep(x, lo, hi)
 const vec = a => new THREE.Vector3(...a)
@@ -56,6 +61,24 @@ function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
     spring: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, transparent: true,
       opacity: 0.77, depthWrite: false, roughness: 0.18, clearcoat: 0.65, clearcoatRoughness: 0.12 }),
     lens: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, emissive: 0xffbc79 })
+  }
+  finishes.meadow = finishes.paint.clone()
+  finishes.meadow.onBeforeCompile = shader => {
+    shader.uniforms.uBreeze = clock
+    shader.vertexShader = 'uniform float uBreeze; attribute float aTip;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', `#include <begin_vertex>
+       vec3 world = (modelMatrix * vec4(position, 1.)).xyz;
+       float gust = sin(uBreeze*.93 + dot(world.xz, vec2(.76,.93)));
+       transformed.xz += aTip * (.006*gust + .002*sin(uBreeze*1.31 + world.z)) * vec2(1.,.52);`)
+  }
+  finishes.spring.onBeforeCompile = shader => {
+    shader.uniforms.uBreeze = clock
+    shader.vertexShader = 'varying vec2 vSpring;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vSpring=position.xz;')
+    shader.fragmentShader = 'uniform float uBreeze; varying vec2 vSpring;\n' + shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+       vec2 glint=.018*cos(vSpring*vec2(12.,9.)+uBreeze*vec2(.84,-.61));
+       normal=normalize(normal + mat3(viewMatrix)*vec3(glint.x,0.,glint.y));`)
   }
   finishes.lantern = finishes.paper.clone()
   finishes.lantern.side = THREE.FrontSide
@@ -181,6 +204,24 @@ function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
       radii
     )
   }
+  function sprig(parent, x, y, z, height, yaw, lean, tint, flower) {
+    const blade = cached('grass-tip', () => {
+      const g = new THREE.ConeGeometry(1, 1, 3).translate(0, .5, 0)
+      const pos = g.attributes.position
+      g.setAttribute('aTip', new THREE.Float32BufferAttribute(Array.from({length: pos.count}, (_, i) => pos.getY(i)), 1))
+      return g
+    })
+    part(parent, 'meadow', tint, blade, [x,y,z], [0,yaw,lean], [.021,height,.018])
+    if (flower) {
+      const petals = cached('coast-petals', () => {
+        const g = new THREE.SphereGeometry(1, 8, 5)
+        g.setAttribute('aTip', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1))
+        return g
+      })
+      const tip = vec([0,height,0]).applyEuler(new THREE.Euler(0,yaw,lean))
+      part(parent, 'meadow', flower, petals, [x+tip.x,y+tip.y,z+tip.z], null, [.03,.019,.031])
+    }
+  }
   function rod(parent, finish, color, start, end, radius, top = radius, sides = 9) {
     const a = vec(start),
       b = vec(end),
@@ -203,8 +244,8 @@ function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
     const curve = new THREE.CatmullRomCurve3(points.map(vec))
     part(parent, finish, color, new THREE.TubeGeometry(curve, steps, radius, 5, false))
   }
-  function lamp(parent, at, radius, color = '#ffbc68', firefly = false) {
-    bulbs.push({ parent, at, radius, color, firefly })
+  function lamp(parent, at, radius, color = '#ffbc68', firefly = false, moving = false) {
+    bulbs.push({ parent, at, radius, color, firefly, moving })
   }
   function plaque(parent, name, at, width, height, size, yaw = 0, backing = '#355f60', ink = '#fff1c8') {
     const sign = group(parent, name + ' · 铭牌', at, yaw)
@@ -286,6 +327,7 @@ function createWorkshop(root, addLabel, clock, dusk, materials, contactField) {
     box,
     cylinder,
     oval,
+    sprig,
     rod,
     cord,
     lamp,
@@ -592,6 +634,16 @@ function makeSea(root, shore, clock, phase, beacon, contact, materials) {
   // Both skins end at the same rounded sill. The bottom descends continuously
   // away from the exact sand lip; its displaced UV uses the same metric as the ray.
   const sandScale = .46
+  function shoreDistance(x, z) {
+    let minSq=Infinity, inside=false
+    for (const edge of segments) {
+      const ax=x-edge.x, az=z-edge.z
+      const t=THREE.MathUtils.clamp((ax*edge.dx+az*edge.dz)/edge.lengthSq,0,1)
+      minSq=Math.min(minSq,(ax-edge.dx*t)**2+(az-edge.dz*t)**2)
+      if ((edge.z>z)!==(edge.z+edge.dz>z) && ax<edge.dx*az/edge.dz) inside=!inside
+    }
+    return Math.sqrt(minSq)*(inside ? -1 : 1)
+  }
   for (let i=0;i<points.count;i++) {
     let x=points.getX(i), z=points.getZ(i)
     const cx=THREE.MathUtils.clamp(x,-6.79,6.79), cz=THREE.MathUtils.clamp(z,-4.79,4.79)
@@ -600,14 +652,7 @@ function makeSea(root, shore, clock, phase, beacon, contact, materials) {
       x=cx+(x-cx)*.66/radius; z=cz+(z-cz)*.66/radius
       points.setXYZ(i,x,0,z)
     }
-    let minSq=Infinity, inside=false
-    for (const edge of segments) {
-      const ax=x-edge.x, az=z-edge.z
-      const t=THREE.MathUtils.clamp((ax*edge.dx+az*edge.dz)/edge.lengthSq,0,1)
-      minSq=Math.min(minSq,(ax-edge.dx*t)**2+(az-edge.dz*t)**2)
-      if ((edge.z>z)!==(edge.z+edge.dz>z) && ax<edge.dx*az/edge.dz) inside=!inside
-    }
-    distances[i]=Math.sqrt(minSq)*(inside ? -1 : 1)
+    distances[i]=shoreDistance(x,z)
     depths[i]=poolDepth(x,z,distances[i])
     uv.setXY(i,x*sandScale,z*sandScale)
   }
@@ -636,6 +681,7 @@ function makeSea(root, shore, clock, phase, beacon, contact, materials) {
     color:0xffffff, ior:1.333, metalness:0, roughness:.16, transparent:true, depthWrite:false
   })
   const uniforms={
+    uSwellA:{value:SWELLS[0]}, uSwellB:{value:SWELLS[1]},
     uTideTime:clock, uTidePhase:phase, uPoolSand:sandMap, uSandScale:{value:sandScale},
     uSandTint:{value:bedPaint.color}, uOpenWater:{value:new THREE.Color('#328d98')},
     uShoreAO:{value:contact.map}, uShoreSpan:{value:contact.span},
@@ -643,22 +689,22 @@ function makeSea(root, shore, clock, phase, beacon, contact, materials) {
   }
   water.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms)
-    shader.vertexShader='uniform float uTideTime; attribute float aCoast, aDepth; varying vec2 vPoolXZ; varying vec2 vPoolProfile; varying vec3 vPoolWorld;\n'+
+    const wavePhases = `float w1=dot(vPoolXZ,uSwellA.xy)+uTideTime*uSwellA.z;
+                        float w2=dot(vPoolXZ,uSwellB.xy)+uTideTime*uSwellB.z;`
+    shader.vertexShader='uniform vec4 uSwellA,uSwellB; uniform float uTideTime; attribute float aCoast, aDepth; varying vec2 vPoolXZ; varying vec2 vPoolProfile; varying vec3 vPoolWorld;\n'+
       shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vPoolXZ=position.xz; vPoolProfile=vec2(aCoast,aDepth);
-        float w1=dot(vPoolXZ,vec2(2.4,1.35))+uTideTime*.89;
-        float w2=dot(vPoolXZ,vec2(-1.16,3.16))-uTideTime*.72;
-        transformed.y+=(.017*sin(w1)+.011*sin(w2))*smoothstep(.016,.17,aDepth);
+        ${wavePhases}
+        transformed.y+=(uSwellA.w*sin(w1)+uSwellB.w*sin(w2))*smoothstep(.016,.17,aDepth);
         vPoolWorld=(modelMatrix*vec4(transformed,1.)).xyz;`)
-    shader.fragmentShader=`uniform float uTideTime,uTidePhase,uSandScale,uWickRange;
+    shader.fragmentShader=`uniform vec4 uSwellA,uSwellB; uniform float uTideTime,uTidePhase,uSandScale,uWickRange;
       uniform vec3 uSandTint,uOpenWater; uniform sampler2D uPoolSand,uShoreAO;
       uniform vec2 uShoreSpan; uniform vec4 uWick;
       varying vec2 vPoolXZ,vPoolProfile; varying vec3 vPoolWorld;
       `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         float tideDepth=vPoolProfile.y, tideNight=smoothstep(1.75,2.97,uTidePhase);
-        float w1=dot(vPoolXZ,vec2(2.4,1.35))+uTideTime*.89;
-        float w2=dot(vPoolXZ,vec2(-1.16,3.16))-uTideTime*.72;
-        vec2 slope=(.017*vec2(2.4,1.35)*cos(w1)+.011*vec2(-1.16,3.16)*cos(w2))*smoothstep(.016,.17,tideDepth);
+        ${wavePhases}
+        vec2 slope=(uSwellA.w*uSwellA.xy*cos(w1)+uSwellB.w*uSwellB.xy*cos(w2))*smoothstep(.016,.17,tideDepth);
         slope+=.014*vec2(.7,1.)*cos(w1*2.6-w2*.72)*smoothstep(.01,.19,tideDepth);
         vec3 poolNormal=normalize(vec3(-slope.x,1.,-slope.y));
         vec3 poolView=normalize(cameraPosition-vPoolWorld);
@@ -691,6 +737,50 @@ function makeSea(root, shore, clock, phase, beacon, contact, materials) {
   const surface=new THREE.Mesh(g,water)
   surface.name='潮池 · 折光水面';surface.position.y=WATER_Y;surface.receiveShadow=true;surface.renderOrder=1
   root.add(surface)
+  return (x,z) => poolDepth(x,z,shoreDistance(x,z))
+}
+
+function makeDinghy(kit, pier, depthAt) {
+  const berth = vec([-.49, 0, 1.09]).applyAxisAngle(Y_AXIS, pier.yaw)
+  const x = pier.x + berth.x, z = pier.z + berth.z
+  const attenuation = smooth(.016, .17, depthAt(x,z))
+  const hull = kit.batch(kit.group(kit.root, '栈桥泊舟', [x,WATER_Y,z]))
+  const sides = [[],[]], positions = [], indices = [], uv = []
+  // A thin turned-in lip and a hollow interior run through every cross section.
+  for (let i=0; i<=12; i++) {
+    const s = i/6-1, beam = .015+.126*(1-s*s), rim = .082+.054*s*s
+    const section = [[-beam,rim],[-beam*.90,.019],[-beam*.39,-.039],[beam*.39,-.039],
+      [beam*.90,.019],[beam,rim],[beam-.009,rim],[(beam-.009)*.55,-.01],
+      [-(beam-.009)*.55,-.01],[-beam+.009,rim]]
+    sides[0].push([s*.38,rim,-beam]); sides[1].push([s*.38,rim,beam])
+    section.forEach(([width,h],j) => {
+      positions.push(s*.38,h,width);uv.push(i/12,j/section.length)
+      const a=i*section.length+j, b=i*section.length+(j+1)%section.length
+      if (i) indices.push(a-section.length,a,b-section.length,b-section.length,a,b)
+    })
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals()
+  kit.part(hull,'paint','#81aaa1',g)
+  for (const rail of sides) kit.cord(hull,'wood','#dfb98a',rail,.011,18)
+  for (const [end,y] of [sides[0][0],sides[0].at(-1)]) kit.rod(hull,'wood','#bd9470',[end,-.021,0],[end,y,0],.017,.021)
+  for (const seat of [-.124,.119]) kit.box(hull,'wood','#d5b791',[seat,.055,0],[.064,.015,.211],.008)
+  kit.rod(hull,'wood','#ad7956',[-.26,.067,.062],[.19,.088,-.079],.008)
+  kit.oval(hull,'wood','#c79765',[.222,.089,-.089],[.06,.007,.022],[0,.29,0])
+  const yaw = pier.yaw + .14, cosYaw=Math.cos(yaw), sinYaw=Math.sin(yaw)
+  hull.rotation.order='YXZ';hull.rotation.y=yaw
+  kit.motions.push(time => {
+    let lift=0, dx=0, dz=0
+    for (const wave of SWELLS) {
+      const phase=wave.x*x+wave.y*z+wave.z*time, amplitude=wave.w*attenuation
+      lift+=amplitude*Math.sin(phase)
+      dx+=amplitude*wave.x*Math.cos(phase);dz+=amplitude*wave.y*Math.cos(phase)
+    }
+    hull.position.y=WATER_Y+lift
+    hull.rotation.z=THREE.MathUtils.clamp(Math.atan(dx*cosYaw-dz*sinYaw),-.035,.035)
+    hull.rotation.x=THREE.MathUtils.clamp(-Math.atan(dx*sinYaw+dz*cosYaw),-.035,.035)
+  })
 }
 
 // A single draw for the paper-lantern halos, lens glint and six drifting foxfires.
@@ -707,10 +797,12 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
   nightLights.name = '沿线灯笼与路灯'
   root.add(nightLights)
   const clusters = new Map()
+  const hanging = []
   bulbs.forEach((b, i) => {
     const p = vec(b.at).applyMatrix4(b.parent.matrixWorld).applyMatrix4(toRoot)
     color.set(b.color)
     const seed = (i * 0.6180339) % 1
+    if (b.moving) hanging.push({ parent: b.parent, at: vec(b.at), index: i*4 })
     if (!b.firefly) {
       let site = b.parent
       while (site !== root && !Number.isInteger(site.userData.tileIndex)) site = site.parent
@@ -760,6 +852,21 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
   })
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  if (hanging.length) {
+    const positions = g.attributes.position.setUsage(THREE.DynamicDrawUsage)
+    const point = new THREE.Vector3()
+    let lastTime
+    motions.push(time => {
+      if (lastTime === time) return
+      lastTime = time
+      for (const wick of hanging) {
+        wick.parent.updateWorldMatrix(true,false)
+        point.copy(wick.at).applyMatrix4(wick.parent.matrixWorld).applyMatrix4(toRoot)
+        for (let i=0;i<4;i++) positions.setXYZ(wick.index+i,point.x,point.y,point.z)
+      }
+      positions.needsUpdate = true
+    })
+  }
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   g.setAttribute('aGlow', new THREE.Float32BufferAttribute(params, 3))
@@ -775,12 +882,13 @@ function makeLampHalos(root, bulbs, clock, dusk, motions) {
       varying vec2 vUv; varying vec3 vColor; varying float vPower, vFly;
       void main() {
         vUv=uv*2.-1.; vColor=color; vFly=aGlow.z;
-        float seed=aGlow.y*6.28318, t=uTime*.8+seed;
-        vec3 p=position+vFly*vec3(.094*sin(t),.095*sin(1.24*t+seed),.066*cos(t));
+        float seed=aGlow.y*6.28318, t=uTime*.43+seed;
+        vec3 p=position+vFly*vec3(.115*sin(t)+.021*sin(1.7*t),.107*sin(.83*t+seed),.079*cos(.97*t));
         vec4 mv=modelViewMatrix*vec4(p,1.);
         mv.xy+=vUv*aGlow.x*vec2(1.,1.+vFly*.23);
         vPower=smoothstep(aGlow.y*.50,.58+aGlow.y*.41,uDusk);
-        vPower=(.055+.96*vPower+vFly*.20)*(.95+.05*sin(t*2.4));
+        float breath=mix(1.,.82+.18*sin(t*1.24+seed),vFly);
+        vPower=(.055+.96*vPower+vFly*.18)*breath;
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader: `
@@ -1054,7 +1162,6 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materia
       )
     }
   }
-  const grass = new THREE.ConeGeometry(1, 1, 3).translate(0, 0.5, 0)
   for (let i = 0; i < 125; i++) {
     const x = (random() - 0.5) * 12,
       z = (random() - 0.5) * 7.8,
@@ -1065,17 +1172,8 @@ function makeGrove(kit, root, coast, sites, tiles, trailPoints, contact, materia
       const dx = x + random() * 0.17,
         dz = z + random() * 0.13,
         h = 0.052 + random() * 0.074
-      kit.part(
-        details,
-        'paint',
-        j % 2 ? '#72935b' : '#87a45c',
-        grass,
-        [dx, y - 0.01, dz],
-        [0, j, 0.29 - j * 0.22],
-        [0.021, h, 0.018]
-      )
-      if (flower)
-        kit.oval(details, 'paint', j === 0 ? '#edba62' : '#f7eacf', [dx, y + h - 0.013, dz], [0.03, 0.019, 0.031])
+      kit.sprig(details,dx,y-.01,dz,h,j,.29-j*.22,j%2?'#72935b':'#87a45c',
+        flower && (j===0?'#edba62':'#f7eacf'))
     }
   }
   for (const t of trees.filter((_, i) => i % 6 === 1)) {
@@ -1111,7 +1209,8 @@ export function buildIsland(scene, tilePositions, tileTypes, addLabel, sharedMat
     coast = makeCoast(sites)
   makeCase(kit, root, addLabel)
   const shore = makeTerraces(root, coast, kit.finishes.paint, contact)
-  makeSea(root, shore, clock, phase, kit.beacon, contact, materials)
+  const depthAt = makeSea(root, shore, clock, phase, kit.beacon, contact, materials)
+  makeDinghy(kit, sites[0], depthAt)
   tilePositions.forEach((p,i)=>{
     const a=tilePositions[(i+23)%24], b=tilePositions[(i+1)%24]
     contact.press(p.x,p.z,.62,.45,-Math.atan2(b.z-a.z,b.x-a.x),.52,true)

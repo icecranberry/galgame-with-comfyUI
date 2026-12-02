@@ -95,7 +95,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     async function completeText(input) {
       try { return await chatSync(input, requestOptions); }
       catch (error) {
-        if (gameId !== 'trpg-simulator' || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
+        if (!['trpg-simulator', 'island-travel-journal'].includes(gameId) || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
         requestOptions.signal.throwIfAborted();
         console.warn(`[游戏:${gameId}] 接口拒绝 JSON 模式，按普通格式重试`);
         delete requestOptions.response_format;
@@ -444,14 +444,16 @@ export function createGameServices(gameId, repo, assertPermission) {
       const state = repo.session(gameId, options.sessionId)?.state;
       const photoActive = () => {
         const trip = repo.session(gameId, options.sessionId)?.state;
-        return !controller.signal.aborted && trip && trip.phase !== 'bound' &&
-          trip.photos.some(photo => photo.id === options.photoId && photo.status === 'developing');
+        return !controller.signal.aborted && !!trip?.photos?.some(photo => photo.id === options.photoId && photo.status === 'developing');
       };
       if (!photoActive()) throw bad('这张相纸已经收起', 409);
       const character = state && findCharacterByDisplayName(repo.db, state.companion);
-      if (!character) throw bad('同行角色已离开，改用旅途明信片', 404);
-      return generateGameImage({ ...options, prompt: ensureImagePromptIdentity(options.prompt, character) },
+      if (!character) throw bad('同行角色已离开，改用景箱留影', 404);
+      const { frameAlbumPolaroid } = await import('./islandJournal.js');
+      const result = await generateGameImage({ ...options, prompt: ensureImagePromptIdentity(options.prompt, character) },
         () => parseCharacterLoras(character), photoActive);
+      const photo = state.photos.find(entry => entry.id === options.photoId);
+      return frameAlbumPolaroid(result, state, photo, photoActive);
     },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);

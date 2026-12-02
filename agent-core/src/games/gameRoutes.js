@@ -90,14 +90,15 @@ router.get('/:gameId/sessions/:sessionId', run((req, res) => {
 }));
 const save = run((req, res) => {
   const game = savePermission(req.params.gameId);
-  if (game.source === 'official' && game.id === 'island-travel-journal') throw bad('旅途进度由游戏内的车票与钱包一同保存', 403);
+  if (game.source === 'official' && game.id === 'island-travel-journal') throw bad('旅途进度与行囊由游戏内的手账保存', 403);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('跑团存档由规则引擎保存，请从游戏内操作', 403);
   res.json(manager.repo.write(game.id, req.params.sessionId || req.body?.sessionId, req.body?.title, req.body?.state, req.body?.revision));
 });
 router.post('/:gameId/sessions', save);
 router.post('/:gameId/sessions/:sessionId', save);
 router.delete('/:gameId/sessions/:sessionId', run(async (req, res) => {
-  savePermission(req.params.gameId);
+  const game = savePermission(req.params.gameId);
+  if (game.source === 'official' && game.id === 'island-travel-journal' && req.params.sessionId === 'island-desk') throw bad('庭院档案不属于单趟行程', 403);
   manager.repo.deleteSession(req.params.gameId, req.params.sessionId);
   removeManaged(inside(manager.mediaDir || MEDIA_DIR, req.params.gameId), req.params.sessionId);
   res.json({ ok: true });
