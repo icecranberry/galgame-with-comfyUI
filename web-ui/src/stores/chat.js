@@ -121,6 +121,7 @@ export const useChatStore = defineStore('chat', () => {
   function acknowledgeVisibleReply() {
     if (!isViewingChat(viewedChatId)) return
     const notifications = useProactiveStore()
+    notifications.markRead(viewedChatId)
     const unreadRawId = notifications.privateReplyRawId(viewedChatId)
     if (unreadRawId && messages.value.some(m => m.role === 'assistant' && m.raw_id === unreadRawId)) {
       notifications.markPrivateRead(viewedChatId, unreadRawId)
@@ -201,6 +202,8 @@ export const useChatStore = defineStore('chat', () => {
     document.addEventListener('visibilitychange', restoreVisibleChat)
     onScopeDispose(() => document.removeEventListener('visibilitychange', restoreVisibleChat))
   }
+  // 未读列表启动时异步加载，直接打开某个聊天时会晚于进入聊天；新的主动消息也从这里进来
+  watch(() => useProactiveStore().unreadIds, acknowledgeVisibleReply)
 
   // 先按开关选出可见消息，再分页和合并头像；原消息保留以支持即时切回。
   const settings = useSettingsStore()
