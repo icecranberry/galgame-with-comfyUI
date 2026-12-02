@@ -674,6 +674,7 @@ import { useSettingsStore } from '../stores/settings.js'
 import { useEventsStore } from '../stores/events.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
+import { useChatDraft } from '../composables/useChatDraft.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -734,6 +735,7 @@ const toastFn = inject('toast')
 const isMobile = inject('isMobile')
 const toggleMobileSidebar = inject('toggleMobileSidebar')
 const inputText = ref('')
+useChatDraft(() => chat.activeCharId && `char:${chat.activeCharId}`, inputText)
 const showGiftPanel = ref(false)
 // 冷却要等角色回应后才在服务端记下，回应到之前不能再送
 const giftSending = ref(false)
