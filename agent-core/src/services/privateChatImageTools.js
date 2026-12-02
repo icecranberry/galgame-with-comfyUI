@@ -1,6 +1,8 @@
 import { detectImageIntent } from '../builtinRules.js';
 import { normalizePrivateReplyRows } from './privateChatNarration.js';
 import { recordUnreadPrivateReply } from './privateChatState.js';
+import { getDb } from '../db/index.js';
+import { broadcast } from './unifiedStreamBus.js';
 
 export const CHAT_IMAGE_TOOLS = [{ type: 'function', function: {
   name: 'request_chat_image',
@@ -56,10 +58,10 @@ async function* spokenText(stream) {
 }
 
 // The tool list depends on feature/mode settings, never on turn eligibility.
-// Hold draft text only when an appointment can be accepted or is being resumed.
+// A background opener holds its draft so a suggested tool call can be discarded in full.
 export async function* streamPrivateChatTools(messages, {
   nativeStream, textStream, accept, record, signal, onUnavailable, skipTools, resume,
-  appointment, onDraft, imageMode = 'smart', userInput = '', ...opts
+  appointment, onDraft, imageMode = 'smart', userInput = '', textOnly = false, ...opts
 }) {
   if (resume?.text?.trim()) { signal?.throwIfAborted(); yield resume.text; return; }
   const smartImages = imageMode === 'smart';
@@ -67,7 +69,7 @@ export async function* streamPrivateChatTools(messages, {
   const toolChoice = resume || (!smartImages && !appointment) ? 'none'
     : smartImages && detectImageIntent(userInput) ? 'required' : 'auto';
   const isAppointment = call => appointment && call.function?.name === appointment.tool.function.name;
-  const holdDraft = Boolean(appointment?.allowed || (appointment && resume &&
+  const holdDraft = textOnly || Boolean(appointment?.allowed || (appointment && resume &&
     Object.values(resume.results).some(result => result.tool === appointment.tool.function.name)));
   let assistant = resume?.assistant;
   let visible = false;
@@ -90,15 +92,24 @@ export async function* streamPrivateChatTools(messages, {
       }
     }
   } catch (error) {
-    if (!visible && !signal?.aborted && [400, 422].includes(error.status)
-        && /tool|function.call|unsupported.*(schema|protocol)/i.test(error.message)) {
+    const rejectedTools = [400, 422, 501].includes(error.status)
+      && /tool|function.call|unsupported.*(schema|protocol)/i.test(error.message);
+    if (!visible && !signal?.aborted && (rejectedTools || (textOnly && error.code === 'CHAT_TOOL_TEXT'))) {
       if (smartImages && toolChoice !== 'none') onUnavailable?.();
-      yield* textStream(messages, { ...opts, signal });
+      const fallback = textStream(messages, { ...opts, signal });
+      yield* (textOnly ? spokenText(fallback) : fallback);
       return;
     }
     throw error;
   }
   signal?.throwIfAborted();
+  if (textOnly) {
+    // Some providers omit tool definitions from the cached prefix for tool_choice:none.
+    // Match the ordinary first request. Never dispatch its calls or publish a draft promising a tool result.
+    if (assistant?.tool_calls?.length) yield* spokenText(textStream(messages, { ...opts, signal }));
+    else if (draft) yield draft;
+    return;
+  }
   if (skipTools?.(assistant)) return;
   const calls = toolChoice === 'none' && !resume ? [] : assistant?.tool_calls || [];
   const appointmentCall = holdDraft && calls.some(isAppointment);
@@ -225,24 +236,64 @@ export function queuePrivateImage(db, { conversationId, userRawId, scene, snapsh
   return { ok: true, status: 'queued', task_id: binding.taskId };
 }
 
-function runPrivateImageTask(db, { binding, frozen, execute, notify }) {
-  setImmediate(() => Promise.resolve().then(() => execute(binding, frozen)).catch(error => {
-    db.prepare("UPDATE image_tasks SET status='failed', error_message=?, finished_at=datetime('now') WHERE id=?").run(error.message, binding.taskId);
-    notify('generate_error', { taskId: binding.taskId, error: error.message });
-  }));
+export function runPrivateImageTask(db, { binding, frozen, execute, notify }) {
+  setImmediate(async () => {
+    // 清空或撤回可在受理和执行之间发生。
+    if (!db.prepare("SELECT 1 FROM image_tasks WHERE id=? AND status='pending'").get(binding.taskId)) return;
+    try {
+      await execute(binding, frozen);
+    } catch (error) {
+      const failed = db.prepare("UPDATE image_tasks SET status='failed', error_message=?, finished_at=datetime('now') WHERE id=?").run(error.message, binding.taskId);
+      if (failed.changes) notify('generate_error', { taskId: binding.taskId, error: error.message });
+    }
+  });
   notify('generate_start', { taskId: binding.taskId, messageId: binding.messageId });
+}
+
+export function privateImageNotifier(characterId) {
+  return (event, data) => {
+    const binding = getDb().prepare(`SELECT p.message_id,p.user_raw_id,r.client_msg_id,t.created_at
+      FROM private_image_bindings p
+      JOIN messages m ON m.id=p.message_id AND m.conversation_id=p.conversation_id
+      JOIN image_tasks t ON t.id=p.task_id AND t.conversation_id=p.conversation_id
+      LEFT JOIN raw_messages r ON r.id=p.user_raw_id
+      WHERE p.task_id=? AND p.conversation_id=?`).get(data.taskId, `char_${characterId}`);
+    if (!binding) return;
+    broadcast('private_chat_image', { event, characterId, ...data, messageId: binding.message_id,
+      userRawId: binding.user_raw_id, clientMsgId: binding.client_msg_id,
+      created_at: binding.created_at.replace(' ', 'T') + '.000Z' });
+  };
+}
+
+// 已完成的任务保留在相册中。将索引与待处理任务同时移除，迟到的进度和完成事件便无法再命中这轮。
+export function clearPrivateImageTurns(db, conversationId, fromRawId = 0) {
+  db.prepare(`DELETE FROM image_tasks WHERE conversation_id=? AND status!='done' AND id IN (
+    SELECT task_id FROM private_image_bindings WHERE conversation_id=? AND raw_id>=?
+  )`).run(conversationId, conversationId, fromRawId);
+  db.prepare('DELETE FROM proactive_image_turns WHERE conversation_id=? AND raw_id>=?').run(conversationId, fromRawId);
+  db.prepare('DELETE FROM private_chat_image_turns WHERE conversation_id=? AND raw_id>=?').run(conversationId, fromRawId);
+  db.prepare(`DELETE FROM private_chat_tool_calls WHERE user_raw_id IN (
+    SELECT id FROM raw_messages WHERE conversation_id=? AND id>=?
+  )`).run(conversationId, fromRawId);
+  // 旧任务曾直接引用气泡。源消息删除时保留相册上的图片与任务元数据。
+  db.prepare(`UPDATE image_tasks SET source_msg_id=NULL WHERE source_msg_id IN (
+    SELECT id FROM messages WHERE conversation_id=? AND (raw_id>=? OR ?=0)
+  )`).run(conversationId, fromRawId, fromRawId);
 }
 
 // Re-run a failed share from the snapshot frozen when it was accepted, so the
 // retry draws the same scene with the same character and image settings.
 export function retryPrivateImage(db, { conversationId, taskId, execute, notify }) {
-  const turn = db.prepare(`SELECT p.raw_id,p.message_id,p.snapshot_json,t.prompt_original FROM private_chat_image_turns p
-    JOIN image_tasks t ON t.id=p.task_id WHERE p.task_id=? AND p.conversation_id=?`).get(taskId, conversationId);
+  const turn = db.prepare(`SELECT p.raw_id,p.message_id,p.snapshot_json,t.prompt_original FROM private_image_bindings p
+    JOIN image_tasks t ON t.id=p.task_id AND t.conversation_id=p.conversation_id
+    JOIN messages m ON m.id=p.message_id AND m.conversation_id=p.conversation_id
+    WHERE p.task_id=? AND p.conversation_id=?`).get(taskId, conversationId);
   if (!turn) return { ok: false, status: 404, error: '找不到这张图片' };
+  const frozen = JSON.parse(turn.snapshot_json);
   const reset = db.prepare("UPDATE image_tasks SET status='pending', error_message=NULL, finished_at=NULL WHERE id=? AND status='failed'").run(taskId);
   if (!reset.changes) return { ok: false, status: 409, error: '这张图片没有失败，不能重试' };
   const binding = { taskId, rawId: turn.raw_id, messageId: turn.message_id, prompt: turn.prompt_original || '' };
-  runPrivateImageTask(db, { binding, frozen: JSON.parse(turn.snapshot_json), execute, notify });
+  runPrivateImageTask(db, { binding, frozen, execute, notify });
   return { ok: true };
 }
 

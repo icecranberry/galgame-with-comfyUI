@@ -779,9 +779,8 @@ export function saveCharacterReactionPack(characterId, pack) {
   return request(`/character-reactions/packs/${characterId}`, { method: 'PUT', body: { pack } })
 }
 
-/** 更新主动聊天频率 0~1 */
-export async function updateProactiveFreq(value) {
-  await request(`/config/proactive-freq`, { method: 'PUT', body: { value } })
+export function updateProactiveFreq(value, mode) {
+  return request('/config/proactive-freq', { method: 'PUT', body: { value, mode } })
 }
 
 /** 更新群聊 LLM 温度 0.5~1.2（所有群共享） */

@@ -54,7 +54,8 @@ export async function prepareLorebook(messages, options = {}) {
     if (book.settings.vectorAll || Object.values(book.document.entries).some(e=>e.vectorized && !e.disable)) {
       try {
         const { recallLorebook } = await import('./vectors.js');
-        context.vectorIds = await recallLorebook(book, history.slice(-book.settings.vectorQueryMessages).map(m=>m.content).join('\n'));
+        const query = history.slice(-book.settings.vectorQueryMessages).map(m => m.content);
+        context.vectorIds = await recallLorebook(book, [...query, ...(context.scanTexts || [])].join('\n'));
       } catch (error) { context.vectorError = `向量召回不可用：${error.message}`; }
     }
     // 这里只为回复预留上下文空间，不作为 API 的输出上限发送。

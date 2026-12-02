@@ -1,3 +1,4 @@
+import { isEventShareCard } from './privateChatNarration.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { getDb } from '../db/index.js';
@@ -182,9 +183,7 @@ export function requestSpeech({ characterId, voiceId, sampleId, text, params, me
 export function speakMessage(characterId, messageId, { groupId } = {}) {
   const db = getDb();
   const message = db.prepare("SELECT * FROM messages WHERE id=? AND conversation_id=? AND role='assistant'").get(messageId, groupId ? `group_${groupId}` : `char_${characterId}`);
-  // 奇遇附带的文字对白也有 event_id；只有没有 raw_id 的消息才是分享卡片。
-  const isEventCard = message?.raw_id == null && message?.event_id != null;
-  if (!message || isEventCard || ((groupId || message.speaker_character_id) && message.speaker_character_id !== characterId)) throw new Error('消息不存在、不是对白或不属于这个角色');
+  if (!message || isEventShareCard(message) || ((groupId || message.speaker_character_id) && message.speaker_character_id !== characterId)) throw new Error('消息不存在、不是对白或不属于这个角色');
   const missingVoice = () => Object.assign(new Error('角色尚未配置声音，请前往角色详情的「声音设置」配置'), { code: 'VOICE_NOT_CONFIGURED' });
   if (getSpeechSettings().mode === 'api') {
     if (!getApiVoice(characterId)) throw missingVoice();

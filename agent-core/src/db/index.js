@@ -194,6 +194,16 @@ function initSchema(db) {
       user_raw_id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL, scene TEXT NOT NULL,
       task_id INTEGER NOT NULL, raw_id INTEGER NOT NULL, message_id INTEGER NOT NULL, snapshot_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS proactive_image_turns (
+      raw_id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL, scene TEXT NOT NULL,
+      task_id INTEGER NOT NULL UNIQUE, message_id INTEGER NOT NULL, snapshot_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_proactive_image_conversation ON proactive_image_turns(conversation_id, raw_id);
+    CREATE INDEX IF NOT EXISTS idx_private_image_task ON private_chat_image_turns(task_id);
+    CREATE VIEW IF NOT EXISTS private_image_bindings AS
+      SELECT conversation_id, raw_id, message_id, task_id, scene, snapshot_json, user_raw_id FROM private_chat_image_turns
+      UNION ALL
+      SELECT conversation_id, raw_id, message_id, task_id, scene, snapshot_json, NULL FROM proactive_image_turns;
     CREATE TABLE IF NOT EXISTS private_chat_replies (
       user_raw_id INTEGER PRIMARY KEY REFERENCES raw_messages(id) ON DELETE CASCADE,
       raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE
@@ -2002,9 +2012,24 @@ function migrateProactiveSchema(db) {
       db.exec(`ALTER TABLE characters ADD COLUMN proactive_last_read_at DATETIME`);
       console.log('[db] Added characters.proactive_last_read_at column');
     }
+    if (!cols.some(c => c.name === 'proactive_last_read_raw_id')) {
+      db.transaction(() => {
+        db.exec('ALTER TABLE characters ADD COLUMN proactive_last_read_raw_id INTEGER');
+        db.exec(`UPDATE characters AS c SET proactive_last_read_raw_id = (
+          SELECT COALESCE(MAX(id), 0) FROM raw_messages
+          WHERE conversation_id='char_' || c.id AND created_at<=c.proactive_last_read_at
+        ) WHERE c.proactive_last_read_at IS NOT NULL`);
+      })();
+    }
     if (!cols.find(c => c.name === 'proactive_streak')) {
       db.exec(`ALTER TABLE characters ADD COLUMN proactive_streak INTEGER DEFAULT 0`);
       console.log('[db] Added characters.proactive_streak column (default 0)');
+    }
+    if (!cols.some(c => c.name === 'last_proactive_motives')) {
+      db.exec("ALTER TABLE characters ADD COLUMN last_proactive_motives TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!cols.some(c => c.name === 'proactive_retry_after')) {
+      db.exec('ALTER TABLE characters ADD COLUMN proactive_retry_after DATETIME');
     }
 
     // messages 表：is_proactive 标记主动聊天消息

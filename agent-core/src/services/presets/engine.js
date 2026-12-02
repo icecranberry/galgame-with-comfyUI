@@ -1,5 +1,6 @@
 // SillyTavern 提示词管理器适配：预设文档只作为数据处理，不作为脚本执行。
 import { estimateTokens } from '../lorebook/engine.js';
+import { findDynamicContextEnd } from '../chatMessageText.js';
 export const DEFAULT_ORDER_ID = 100001;
 const MAX_SIZE = 4 * 1024 * 1024;
 const MAX_OUTPUT = 2 * 1024 * 1024;
@@ -242,7 +243,7 @@ export function compilePreset(input, context = {}, orderId, { trace = false } = 
   return { content, stableContent: stableChunks.join('\n\n'), dynamicContent: dynamicChunks.join('\n\n'), entries, ...(trace ? {outputSuggestions} : {}), warnings: [...warnings], dynamic: renderer.isDynamic(), estimatedTokens: estimateTokens(content), orderId: profile.character_id };
 }
 
-export function injectPreset(messages, compiled, { placement = 'prefix', frozenPrefix = false } = {}) {
+export function injectPreset(messages, compiled, { placement = 'prefix', frozenPrefix = false, tailInUser = false, currentTask } = {}) {
   if (!compiled?.content?.trim() && !compiled?.tailContent?.trim()) return messages;
   if (placement === 'cache') {
     let result = messages;
@@ -251,7 +252,13 @@ export function injectPreset(messages, compiled, { placement = 'prefix', frozenP
     if (tailContent) {
       const index = result.findLastIndex(m => m.role === 'user');
       if (index < 0) throw new Error('动态预设需要末条 user 作为任务边界');
-      result = [...result.slice(0, index), { role: 'system', content: tailContent }, ...result.slice(index)];
+      const user = result[index];
+      const offset = tailInUser ? findDynamicContextEnd(user.content, currentTask) : -1;
+      if (offset >= 0) {
+        result = result.with(index, { ...user, content: `${user.content.slice(0, offset)}${tailContent}\n${user.content.slice(offset)}` });
+      } else {
+        result = [...result.slice(0, index), { role: 'system', content: tailContent }, ...result.slice(index)];
+      }
     }
     return result;
   }

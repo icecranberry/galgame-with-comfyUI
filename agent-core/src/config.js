@@ -128,7 +128,11 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     imageGenMode: process.env.FEATURE_FORCE_IMAGE_GEN === 'true' ? 'force' : 'smart', // 'off' | 'smart' | 'force'
     realtimeAffinityDisplay: true,
     proactiveChat: process.env.FEATURE_PROACTIVE_CHAT !== 'false', // 默认开：主动发起对话
-    proactiveChatFreq: parseFloat(process.env.PROACTIVE_CHAT_FREQ) || 0.5, // 主动聊天频率 0~1
+    proactiveChatFreq: (() => {
+      const value = Number.parseFloat(process.env.PROACTIVE_CHAT_FREQ);
+      return Number.isFinite(value) ? Math.max(0, Math.min(8, value)) : 1;
+    })(),
+    proactiveChatMode: 'smart', // 未指定模式的旧配置沿用逐角色节奏
     events: process.env.FEATURE_EVENTS !== 'false', // 默认开：奇遇系统
     eventFreq: parseFloat(process.env.EVENT_FREQ) || 1, // 奇遇触发频率 0~1，0=关闭自动触发
     // 朋友圈频率 0~24：具体时间档以 2 小时 / freq 为中心浮动 ±20%，0=关闭。
@@ -685,15 +689,16 @@ export function updateFeatureFlag(key, value) {
   console.log(`[config] 功能契印 ${key} · ${boolVal ? '已启用' : '已关闭'}`);
 }
 
-/**
- * 更新主动聊天频率 0~1
- * freq=0 暂停自动调度；频率独立于主动聊天总开关。
- */
-export function updateProactiveFreq(value) {
-  const f = Math.max(0, Math.min(1, parseFloat(value) || 0));
-  config.features.proactiveChatFreq = f;
-  persistSettingSync('feature_proactiveChatFreq', String(f));
-  console.log(`[config] proactiveChatFreq = ${f}`);
+/** 0 关闭；旧客户端只提交数值时视为设置固定间隔。 */
+export function updateProactiveFreq(value, mode = 'interval') {
+  const frequency = Math.max(0, Math.min(8, Number(value) || 0));
+  const timingMode = mode === 'smart' ? 'smart' : 'interval';
+  setSettings({
+    feature_proactiveChatFreq: frequency,
+    feature_proactiveChatMode: timingMode,
+  });
+  config.features.proactiveChatFreq = frequency;
+  config.features.proactiveChatMode = timingMode;
 }
 
 /**

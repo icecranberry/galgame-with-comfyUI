@@ -1,4 +1,4 @@
-import { hasPrivateSpeakerLabel, normalizePrivateReplyRows } from './privateChatNarration.js';
+import { hasPrivateSpeakerLabel, isEventShareCard, normalizePrivateReplyRows } from './privateChatNarration.js';
 
 function withoutPromptObjects(text) {
   const start = /\{\s*["“”']?prompt["“”']?\s*:/gi;
@@ -62,9 +62,10 @@ export function readDialogueTranscript(db, characterId, { before, after, limit =
   const characterName = db.prepare('SELECT display_name FROM characters WHERE id=?').get(characterId)?.display_name;
   const emojiKeys = db.prepare('SELECT emoji_key FROM emoji_categories').all().map(row => row.emoji_key);
   if (attachmentIds.length) {
-    const attachments = db.prepare(`SELECT id, raw_id, role, content, images, speaker FROM messages WHERE conversation_id = ?
+    const attachments = db.prepare(`SELECT id, raw_id, role, content, images, speaker, event_id FROM messages WHERE conversation_id = ?
       AND raw_id IN (${attachmentIds.map(() => '?').join(',')}) ORDER BY raw_id, seq, id`).all(conversationId, ...attachmentIds);
     for (const row of normalizePrivateReplyRows(attachments, characterName)) {
+      if (isEventShareCard(row)) continue;
       const content = cleanDialogueText(row.content, { role: row.role, emojiKeys });
       if (row.speaker && content) {
         if (!displaySegments.has(row.raw_id)) displaySegments.set(row.raw_id, []);

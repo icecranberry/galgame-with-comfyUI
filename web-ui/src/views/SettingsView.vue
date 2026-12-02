@@ -712,15 +712,17 @@
         <div class="toggle-row freq-row">
           <div>
             <div class="tl">主动聊天频率</div>
-            <div class="td">{{ freqSlider <= 0 ? '关闭主动聊天。' : `频率触发间隔约 ${chatFreqLabel}，实际时间会有浮动。` }}</div>
+            <Transition name="freq-hint" mode="out-in">
+              <div :key="proactiveFreqHint" id="proactive-freq-hint" class="td">{{ proactiveFreqHint }}</div>
+            </Transition>
           </div>
           <div class="freq-control">
-            <input
-type="range" min="0" max="1" step="0.1"
-              v-model.number="freqSlider"
-              @change="onFreqChange"
+            <linshe-slider
+              v-model="proactiveStepIndex" :min="0" :max="PROACTIVE_FREQ_STEPS.length - 1"
+              :disabled="savingProactiveFreq" aria-label="主动聊天频率" :aria-valuetext="proactiveStep.label"
+              aria-describedby="proactive-freq-hint" @change="saveProactiveFrequency"
             />
-            <span class="freq-val">{{ chatFreqLabel }}</span>
+            <span class="freq-val">{{ proactiveStep.label }}</span>
           </div>
         </div>
 
@@ -1505,14 +1507,37 @@ const connDirty = ref(false)
 const connSaved = ref(false)
 const features = reactive({ memory: false, serializeBackgroundLLM: false, backgroundLLMMaxConcurrency: 3, mergeMessages: false, weather: true })
 const savingNarration = ref(false)
-const freqSlider = ref(0.5)
 const eventFreqSlider = ref(1)
-// 仅换算显示，保留原有 0~1 参数；公式对应两个 scheduler 的现有间隔。
 function frequencyTimeLabel(minutes) {
   return minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`
 }
-const chatFreqLabel = computed(() => freqSlider.value <= 0
-  ? '关闭' : frequencyTimeLabel(Math.round(8 + (1 - freqSlider.value) / 0.9 * 112)))
+const PROACTIVE_FREQ_STEPS = [
+  { value: 0, label: '关闭' },
+  ...[1440, 720, 480, 240, 120, 60, 30, 15].map(minutes => ({
+    value: 120 / minutes, label: frequencyTimeLabel(minutes),
+  })),
+  { value: 1, mode: 'smart', label: '智能（推荐）' },
+]
+const proactiveStepIndex = ref(PROACTIVE_FREQ_STEPS.length - 1)
+const proactiveStep = computed(() => PROACTIVE_FREQ_STEPS[proactiveStepIndex.value])
+const savingProactiveFreq = ref(false)
+const proactiveFreqHint = computed(() => {
+  if (features.proactiveChat === false) return '主动聊天总开关已关闭。'
+  if (!proactiveStep.value.value) return '已暂停自动主动聊天。'
+  if (proactiveStep.value.mode === 'smart') return '按好感度、情绪与互动间隔自动调整节奏。'
+  return `全局约每 ${proactiveStep.value.label} 由一位清醒且空闲的角色发起对话。`
+})
+function savedProactiveStep() {
+  const { proactiveChatFreq: value = 1, proactiveChatMode: mode } = features
+  if (value <= 0) return 0
+  if (mode !== 'interval') return PROACTIVE_FREQ_STEPS.length - 1
+  // 旧客户端允许任意系数，展示最接近的有效间隔。
+  const intervals = PROACTIVE_FREQ_STEPS.slice(1, -1)
+  const target = 120 / value
+  const nearest = intervals.reduce((best, step) =>
+    Math.abs(120 / step.value - target) < Math.abs(120 / best.value - target) ? step : best)
+  return PROACTIVE_FREQ_STEPS.indexOf(nearest)
+}
 const eventFreqLabel = computed(() => eventFreqSlider.value <= 0
   ? '关闭' : frequencyTimeLabel(Math.round(30 / eventFreqSlider.value)))
 // 具体时间档控制角色的统一间隔；镇民保留默认排期，关闭档同时关闭两者。
@@ -2362,7 +2387,7 @@ onMounted(async () => {
     settingsStore.setComfySize(data.comfy.width, data.comfy.height)
     settingsStore.privateChatNarration ??= data.features?.privateChatNarration ?? false
     Object.assign(features, data.features)
-    freqSlider.value = features.proactiveChatFreq ?? 0.5
+    proactiveStepIndex.value = savedProactiveStep()
     eventFreqSlider.value = features.eventFreq ?? 1
     momentFreqStepIdx.value = momentStepFromValue(features.momentFreq, features.momentFreqMode)
     backgroundConcurrency.value = features.backgroundLLMMaxConcurrency ?? 3
@@ -2802,10 +2827,20 @@ async function saveNarration(enabled) {
 
 
 // 滑块松手时触发，持久化到后端并更新 features
-async function onFreqChange() {
-  const v = freqSlider.value
-  features.proactiveChatFreq = v
-  try { await updateProactiveFreq(v) } catch { /* 非关键 */ }
+async function saveProactiveFrequency() {
+  const step = proactiveStep.value
+  savingProactiveFreq.value = true
+  try {
+    const saved = await updateProactiveFreq(step.value, step.mode || 'interval')
+    features.proactiveChatFreq = saved.proactiveChatFreq
+    features.proactiveChatMode = saved.proactiveChatMode
+    toastFn?.(step.value ? `主动聊天频率已设为「${step.label}」` : '已暂停主动聊天', 'success')
+  } catch (error) {
+    proactiveStepIndex.value = savedProactiveStep()
+    toastFn?.(`主动聊天频率保存失败：${error.message}`, 'error')
+  } finally {
+    savingProactiveFreq.value = false
+  }
 }
 
 async function onEventFreqChange() {
@@ -3490,6 +3525,8 @@ function resetTestPrompts() {
 
 .td { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 
+.freq-hint-enter-active, .freq-hint-leave-active { transition: opacity .3s ease; }
+.freq-hint-enter-from, .freq-hint-leave-to { opacity: 0; }
 .freq-control {
   display: flex; align-items: center; gap: 10px; flex-shrink: 0;
 }

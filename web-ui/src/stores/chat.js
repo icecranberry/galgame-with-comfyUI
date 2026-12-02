@@ -121,10 +121,10 @@ export const useChatStore = defineStore('chat', () => {
   function acknowledgeVisibleReply() {
     if (!isViewingChat(viewedChatId)) return
     const notifications = useProactiveStore()
-    notifications.markRead(viewedChatId)
     const unreadRawId = notifications.privateReplyRawId(viewedChatId)
-    if (unreadRawId && messages.value.some(m => m.role === 'assistant' && m.raw_id === unreadRawId)) {
-      notifications.markPrivateRead(viewedChatId, unreadRawId)
+    const visible = messages.value.findLast(m => m.raw_id != null)
+    if (unreadRawId != null && visible && visible.raw_id >= unreadRawId) {
+      notifications.markRead(viewedChatId, visible.raw_id)
     }
   }
 
@@ -146,6 +146,10 @@ export const useChatStore = defineStore('chat', () => {
     guessSourceRawId.value = data?.source_raw_id ?? null
   }
 
+  function lastDialogue() {
+    return messages.value.findLast(m => m.role === 'user' || (m.role === 'assistant' && m.type === 'text'))
+  }
+
   function applyImageEvent(d) {
     if (Number(d.characterId) !== Number(activeCharId.value)) return
     historyRevision++
@@ -153,6 +157,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!gm) {
       gm = { id: uid(), role: 'assistant', type: 'image_gen', genId: d.taskId, independentTask: true,
         sourceMsgId: d.messageId, userRawId: d.userRawId, turnClientMsgId: d.clientMsgId, liveImage: true,
+        raw_id: messages.value.find(m => m.id === d.messageId)?.raw_id,
         genStatus: 'pending', genStartTime: Date.now(), created_at: d.created_at || new Date().toISOString() }
       const user = messages.value.find(m => m.role === 'user' && d.userRawId && m.raw_id === d.userRawId)
       const turn = imageTurns.get(d.clientMsgId || user?.clientMsgId || user?.client_msg_id)
@@ -172,7 +177,14 @@ export const useChatStore = defineStore('chat', () => {
     const user = [...messages.value].reverse().find(m => m.role === 'user')
     const matchesTurn = d.clientMsgId && (user?.clientMsgId || user?.client_msg_id) === d.clientMsgId
     if (d.event === 'guesses') {
-      if (matchesTurn || !messages.value.length) setGuesses(d)
+      const last = lastDialogue()
+      if ((d.source_raw_id && last?.raw_id === d.source_raw_id)
+          || (matchesTurn && (!d.source_raw_id || (activeStream && last?.raw_id == null)))) {
+        setGuesses(d)
+      } else if (d.source_raw_id && !activeStream && (!last || d.source_raw_id > (last.raw_id || 0))) {
+        // 重连刚建立时辅助事件可能先于历史返回，按数据库的最新回合复核。
+        void loadMessages(activeCharId.value)
+      }
       return
     }
     if (!matchesTurn) return
@@ -270,8 +282,9 @@ export const useChatStore = defineStore('chat', () => {
         result.splice(position + 1, 0, local)
       }
       messages.value = result;
-      if (guesses.value === previousGuesses) setGuesses(d.guesses)
+      if (guesses.value === previousGuesses || guessSourceRawId.value !== lastDialogue()?.raw_id) setGuesses(d.guesses)
       if (d.unreadPrivateReplyRawId) receiveSavedReply(charId, d.unreadPrivateReplyRawId)
+      acknowledgeVisibleReply()
       if (resume) void sendMessage(resume.content, resume.imageMode, { ...resume.options, retryClientMsgId: resume.clientMsgId, resume: true })
       for (const task of d.imageTasks || []) applyImageEvent({ characterId: charId, taskId: task.id,
         messageId: task.message_id, userRawId: task.user_raw_id, created_at: task.created_at,
@@ -319,17 +332,13 @@ export const useChatStore = defineStore('chat', () => {
         continue;
       }
 
-      if (msg.raw_id === null && msg.event_id != null) {
+      if (msg.event_id != null && (msg.raw_id === null || content?.startsWith('{'))) {
         let eventData = null;
         try { eventData = JSON.parse(msg.content); } catch {}
-        result.push({
-          ...msg,
-          content: msg.content,
-          type: 'event_card',
-          eventId: msg.event_id,
-          eventData,
-        });
-        continue;
+        if (msg.raw_id === null || typeof eventData?.title === 'string') {
+          result.push({ ...msg, type: 'event_card', eventId: msg.event_id, eventData });
+          continue;
+        }
       }
 
       // 空文本消息只是图片载体，不渲染文本气泡。
@@ -383,18 +392,14 @@ export const useChatStore = defineStore('chat', () => {
     if (activeCharId.value === charId && activeStream) return true
     const selection = ++selectionSeq
     detachActiveStream()
-    activeCharId.value = charId
     messages.value = []
+    activeCharId.value = charId
     resetToLatest()
     setGuesses(null)
     responseComplete.value = false
     lastSendError.value = ''
     failedTurn.value = null
     realtimeAffinity.value = null  // 切角色时清除实时好感度
-    // 标记主动消息已读（DB 持久化），Sidebar 的 onCharClick 也会调，这里兜底
-    try {
-      useProactiveStore().markRead(charId)
-    } catch { /* 非关键 */ }
     if (selection !== selectionSeq) return false
     affinityKey.value = 0         // 重置动画 key，避免切角色触发 roll
     const loaded = await loadMessages(charId)
@@ -416,11 +421,14 @@ export const useChatStore = defineStore('chat', () => {
     if (activeStream) throw new Error('角色正在回复，请稍后再清空聊天记录')
     await api.clearMessages(id)
     writeChatRecovery(id, null)
+    void useProactiveStore().restoreUnread()
     if (id !== activeCharId.value) return
     detachActiveStream()
     historySeq++
     failedTurn.value = null
     messages.value = []
+    setGuesses(null)
+    dialogueRevision.value++
     resetToLatest()
   }
 
@@ -431,51 +439,13 @@ export const useChatStore = defineStore('chat', () => {
     const result = await api.undoLastRound(id)
     if (!result.ok || !result.deleted) return
     writeChatRecovery(id, null)
+    void useProactiveStore().restoreUnread()
     if (id !== activeCharId.value) return
     failedTurn.value = null
 
-    // 找到本地消息数组中最后一个 user 消息的 raw_id
-    const msgs = messages.value
-    let lastUserIdx = -1
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === 'user') {
-        lastUserIdx = i
-        break
-      }
-    }
-
-    let lastUserRawId = null
-    let tailRawId = null
-
-    if (lastUserIdx === -1) {
-      // 没有 user 消息（纯主动聊天等），后端已删最后一条 agent raw
-      const lastMsg = msgs[msgs.length - 1]
-      tailRawId = lastMsg?.raw_id ?? null
-    } else {
-      lastUserRawId = msgs[lastUserIdx].raw_id ?? null
-    }
-
-    // raw_id 缺失时（旧数据、跨版本等），最安全的方式是重新加载
-    if ((lastUserIdx >= 0 && lastUserRawId == null) || (lastUserIdx === -1 && tailRawId == null && msgs.length > 0)) {
-      await loadMessages(id)
-      return
-    }
-
-    if (lastUserIdx === -1) {
-      // 纯主动聊天：只移除末尾相同 raw_id 的消息
-      if (tailRawId != null) {
-        messages.value = msgs.filter(m => m.raw_id !== tailRawId)
-      }
-    } else {
-      // 正常路径：移除 raw_id >= lastUserRawId 的所有消息
-      messages.value = msgs.filter(m => {
-        if (m.raw_id != null) return m.raw_id < lastUserRawId
-        const idx = msgs.indexOf(m)
-        return idx < lastUserIdx
-      })
-    }
-
-    // 调整渲染窗口
+    // 主动开场可以独立撤回。由服务端的实际轮次边界恢复正文、图片任务与猜想。
+    setGuesses(null)
+    await loadMessages(id)
     keepTailPinned()
   }
 
@@ -650,6 +620,10 @@ export const useChatStore = defineStore('chat', () => {
     let admissionError = null
     let checkHistory = false
     let terminalError = false
+    function recordTerminalError(message) {
+      terminalError = true
+      lastSendError.value = message
+    }
 
     for (let streamAttempt = 0; streamAttempt <= MAX_STREAM_RETRIES; streamAttempt++) {
       if (!isCurrentStream(sessionId)) break
@@ -744,8 +718,7 @@ export const useChatStore = defineStore('chat', () => {
               dialogueRevision.value++
             }
             if (lastEvent === 'error') {
-              terminalError = true
-              lastSendError.value = d.message || '回应失败，请稍后重试'
+              recordTerminalError(d.message || '回应失败，请稍后重试')
             }
              //  token（只有 token 事件才写入回复气泡，避免 msg_saved 等带 content 的事件串入）
              if (lastEvent === 'token' && (d.content || (Array.isArray(d.images) && d.images.length))) {
@@ -981,8 +954,7 @@ export const useChatStore = defineStore('chat', () => {
         if (err.name === 'AbortError') { break }
         if (err.accepted || err.status) {
           checkHistory = err.accepted && err.status === 404
-          terminalError = true
-          lastSendError.value = err.message
+          recordTerminalError(err.message)
           break
         }
 
@@ -1109,70 +1081,77 @@ export const useChatStore = defineStore('chat', () => {
       sidebarScrollSignal.value++
     }
 
-    // 如果是当前活跃角色，直接追加消息到聊天界面
-    if (activeCharId.value === charId && data.msg_id) {
-      // 文字问候气泡：按 segments 分句，每个分句一个气泡
-      const segments = data.segments?.length ? data.segments : [data.content];
-      const msgIds = data.msg_ids?.length ? data.msg_ids : [data.msg_id];
-      for (let i = 0; i < segments.length; i++) {
-        messages.value.push({
-          id: msgIds[i] || (i === 0 ? data.msg_id : uid()),
-          speech_message_id: msgIds[i] || (i === 0 ? data.msg_id : null),
-          speech_auto_token: chatSpeechAutoPlay.mark(`chat:${charId}`, msgIds[i] || (i === 0 ? data.msg_id : null)),
-          role: 'assistant',
-          type: 'text',
-          content: segments[i],
-          speaker: data.speakers?.[i],
-          raw_id: data.raw_id,
-          created_at: data.created_at,
-        });
+    if (activeCharId.value !== charId || !data.msg_id) return
+    if (activeStream?.charId === charId) {
+      // 紧急奇遇也可以主动联络。当前回复结束后从同一份历史按真实轮次恢复。
+      restoreAfterStream = true
+      return
+    }
+    const rawId = data.raw_id
+    const previousRawId = lastDialogue()?.raw_id
+    const segments = data.segments?.length ? data.segments : [data.content]
+    const msgIds = data.msg_ids?.length ? data.msg_ids : [data.msg_id]
+    const anchorId = msgIds.at(-1)
+    const sameTurn = rawId ? messages.value.filter(m => m.raw_id === rawId && m.type === 'text') : []
+    let changed = false
+    for (const [i, content] of segments.entries()) {
+      const id = msgIds[i]
+      if (id ? messages.value.some(m => m.id === id) : sameTurn[i]) continue
+      const bubble = {
+        id: id ?? uid(), role: 'assistant', type: 'text', content, speaker: data.speakers?.[i],
+        raw_id: rawId, created_at: data.created_at, speech_message_id: id,
+        speech_auto_token: chatSpeechAutoPlay.mark(`chat:${charId}`, id),
+        sticker_images: (data.segment_images?.[i] || []).map(url => ({ url, base64: null })),
       }
+      // 历史快照可能只带回了这轮的部分气泡。按服务器分句顺序补齐，
+      // 同一轮里的图片和奇遇卡始终排在它们各自的正文之后。
+      const before = messages.value.findIndex(m =>
+        (rawId && m.raw_id > rawId) || msgIds.indexOf(m.id) > i ||
+        (m.type === 'image_gen' && m.sourceMsgId === anchorId) || m.id === data.card_msg_id)
+      messages.value.splice(before < 0 ? messages.value.length : before, 0, bubble)
+      changed = true
+    }
 
-      // 配图气泡（如果主动消息带有图片）
-      if (data.images?.length) {
-        // 避免与 rawToMessages 加载时重复：检查最后一个气泡是否已经是同一批图片的 image_gen
-        const lastMsg = messages.value[messages.value.length - 1];
-        const alreadyHas = lastMsg?.type === 'image_gen' && lastMsg.images?.length === data.images.length
-          && lastMsg.images.every((img, i) => img.url === data.images[i]);
-        if (!alreadyHas) {
-          messages.value.push({
-            id: uid(),
-            role: 'assistant',
-            type: 'image_gen',
-            genId: `proactive_${data.raw_id || data.msg_id}_${Date.now()}`,
-            genStatus: 'done',
-            images: data.images.map(url => ({ url, base64: null })),
-            created_at: data.created_at,
-          });
-        }
-      }
-
-      // 奇遇分享卡片气泡（如果有）
-      if (data.card_msg_id) {
-        messages.value.push({
-          id: data.card_msg_id,
-          role: 'assistant',
-          type: 'event_card',
-          eventId: data.event_id,
-          eventData: {
-            title: data.event_title,
-            description: data.event_description,
-            image: data.event_image,
-            expires_at: data.event_expires_at,
-            character_id: data.character_id,
-            display_name: data.display_name,
-            avatar_path: data.avatar_path,
-          },
-          content: '',
-          created_at: data.created_at,
-        })
+    if (data.images?.length && !findGenMsg(null, anchorId)) {
+      insertImageMessage({
+        id: uid(), role: 'assistant', type: 'image_gen', raw_id: rawId, sourceMsgId: anchorId,
+        genId: `proactive_${rawId || data.msg_id}`, genStatus: 'done',
+        images: data.images.map(url => ({ url, base64: null })), created_at: data.created_at,
+      })
+      changed = true
+    }
+    if (data.image_task_id && !findGenMsg(data.image_task_id, anchorId)) {
+      applyImageEvent({ event: 'generate_start', characterId: charId, taskId: data.image_task_id,
+        messageId: anchorId, userRawId: null, created_at: data.created_at })
+    }
+    if (data.card_msg_id && !messages.value.some(m => m.id === data.card_msg_id)) {
+      const after = messages.value.findIndex(m => m.id === anchorId)
+      messages.value.splice(after < 0 ? messages.value.length : after + 1, 0, {
+        id: data.card_msg_id, role: 'assistant', type: 'event_card', raw_id: rawId, eventId: data.event_id,
+        eventData: {
+          title: data.event_title, description: data.event_description, image: data.event_image,
+          expires_at: data.event_expires_at, character_id: charId, display_name: data.display_name,
+          avatar_path: data.avatar_path,
+        },
+        content: '', created_at: data.created_at,
+      })
+      changed = true
+    }
+    if (changed) {
+      historyRevision++
+      dialogueRevision.value++
+      if ((!previousRawId || !rawId || rawId >= previousRawId) && (!rawId || guessSourceRawId.value !== rawId)) {
+        setGuesses(null)
       }
     }
+    acknowledgeVisibleReply()
   }
 
   function handleDelayedReply(data) {
     const charId = data.character_id
     delete queuedReplies.value[charId]
+    if (data.raw_id) receiveSavedReply(charId, data.raw_id)
+    else if (!isViewingChat(charId)) useProactiveStore().addProactive(data)
 
     // 更新角色列表中的预览 + 排序
     const char = characters.value.find(c => c.id === charId)

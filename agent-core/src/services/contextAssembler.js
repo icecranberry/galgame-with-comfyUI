@@ -153,7 +153,7 @@ export function getCheckpointHistory(db, conversationId, maxMessages = MAX_UNCOM
  * @param {number} [maxCheckpointRounds=10] checkpoint 历史保留 assistant 条数
  * @returns {{ checkpoint, checkpointHistory, checkpointRounds, activeText, activeRounds }}
  */
-export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxCheckpointRounds = 10, { userName = 'user', characterName = 'assistant', throughId = Number.MAX_SAFE_INTEGER } = {}) {
+export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxCheckpointRounds = 10, { userName = 'user', characterName = 'assistant', throughId = Number.MAX_SAFE_INTEGER, separateLatestUser = true } = {}) {
   // 1. 找到最新摘要分界线（冻结点）
   const checkpoint = db.prepare(`
     SELECT id, end_msg_id, summary
@@ -176,7 +176,7 @@ export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxChe
   `).all(conversationId, afterId, throughId, activeFetchLimit);
 
   // 剔除末尾未回复的 user 消息（当前输入），不计入活跃窗口
-  const unrepliedUser = activeRaw.length > 0 && activeRaw[activeRaw.length - 1].role === 'user'
+  const unrepliedUser = separateLatestUser && activeRaw.length > 0 && activeRaw[activeRaw.length - 1].role === 'user'
     ? activeRaw.pop() : null;
   if (unrepliedUser) {
     tailMsgs.push({ role: 'user', content: stripPromptJson(unrepliedUser.content) });
@@ -297,7 +297,12 @@ export function blockTag(block) {
 }
 
 // <active_chat_history> 内层行减半：保留较新的后半（历史行格式 `[名字]: 内容`）
-function halveActiveHistory(block) {
+function halveActiveHistory(block, segments) {
+  // 私聊有逐条消息的边界，不能在多行台词中间截断或把换行误算成一轮。
+  if (segments && block === `<active_chat_history>\n${segments.join('\n')}\n</active_chat_history>`) {
+    if (segments.length < 2) return null;
+    return `<active_chat_history>\n${segments.slice(Math.floor(segments.length / 2)).join('\n')}\n</active_chat_history>`;
+  }
   const lines = String(block).split('\n');
   if (lines.length < 3 || !lines[0].includes('<active_chat_history>')) return null;
   const closing = lines[lines.length - 1].includes('</active_chat_history>') ? lines.pop() : null;
@@ -330,7 +335,7 @@ function trimNumberedBlock(block, maxItems = 3) {
  * 对 dynamicBlocks 应用 token 预算。纯函数（不修改入参数组）。
  * @returns {{ blocks: string[], tokensBefore: number, tokensAfter: number, degraded: string[] }}
  */
-export function applyContextBudget({ blocks = [], budgetTokens = 8000 } = {}) {
+export function applyContextBudget({ blocks = [], budgetTokens = 8000, activeSegments } = {}) {
   const working = blocks.map(String);
   const totalOf = (arr) => arr.reduce((sum, block) => sum + estimateTokens(block), 0);
   const tokensBefore = totalOf(working);
@@ -342,7 +347,7 @@ export function applyContextBudget({ blocks = [], budgetTokens = 8000 } = {}) {
   // 降级 1：活跃历史轮数减半
   const historyIdx = working.findIndex(block => blockTag(block) === 'active_chat_history');
   if (historyIdx >= 0) {
-    const halved = halveActiveHistory(working[historyIdx]);
+    const halved = halveActiveHistory(working[historyIdx], activeSegments);
     if (halved) {
       working[historyIdx] = halved;
       degraded.push('active_chat_history 轮数减半');

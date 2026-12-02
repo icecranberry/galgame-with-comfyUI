@@ -77,7 +77,6 @@ import { observePageZoomHint } from './utils/pageZoomHint.js'
 import { useChatStore } from './stores/chat.js'
 import { useSettingsStore } from './stores/settings.js'
 import { useProactiveStore } from './stores/notifications.js'
-import { forceProactive } from './api/index.js'
 import { loadUserConfig } from './userConfig.js'
 import { playEncounterSound, playNotificationSound } from './utils/sound.js'
 import { useMailboxStore } from './stores/mailbox.js'
@@ -123,28 +122,6 @@ onUnmounted(() => { stopPageZoomHint?.(); stopSpeechPreparationHint?.() })
 
 // ── 手机端访问 Toast（启动器打开时通过 ?mobile_ip= 传入）──
 const mobileToast = ref({ visible: false, url: '' })
-
-// ── 临时调试：强制主动聊天 ──
-const forceLoading = ref(false)
-const forceResult = ref('')
-async function onForceProactive() {
-  if (forceLoading.value) return
-  forceLoading.value = true
-  forceResult.value = ''
-  try {
-    const r = await forceProactive()
-    if (r.ok) {
-      forceResult.value = `${r.character}: ${r.motive} — "${r.greeting}"`
-      setTimeout(() => { forceResult.value = '' }, 5000)
-    } else {
-      forceResult.value = r.error || '失败'
-    }
-  } catch (e) {
-    forceResult.value = e.message || '请求失败'
-  } finally {
-    forceLoading.value = false
-  }
-}
 
 function confirm(opts) {
   return confirmDialog.value?.show(opts) ?? Promise.resolve(false)
@@ -273,7 +250,7 @@ onMounted(async () => {
     chat.handleProactiveMessage(data)
 
     // 非当前活跃角色 → 播放提示音
-    if (data.character_id !== chat.activeCharId) {
+    if (data.character_id !== chat.activeCharId || document.hidden) {
       if (data.event_id != null) playEncounterSound()
       else playNotificationSound()
     }
@@ -283,9 +260,8 @@ onMounted(async () => {
   onStreamEvent('delayed_reply', (data) => {
     chat.handleDelayedReply(data)
     // 非当前活跃角色 → 播放提示音 + 红点（延迟回复也应有通知）
-    if (data.character_id !== chat.activeCharId) {
+    if (data.character_id !== chat.activeCharId || document.hidden) {
       playNotificationSound()
-      proactive.addProactive(data)
     }
   })
 

@@ -35,6 +35,7 @@ export const DEFAULT_SYSTEM_SETTINGS = {
   feature_forceImageGen: 'false',
   feature_imageGenMode: 'smart',
   feature_proactiveChat: 'true',
+  feature_proactiveChatMode: 'smart',
   feature_proactiveChatFreq: '1',
   feature_events: 'true',
   feature_eventFreq: '1',

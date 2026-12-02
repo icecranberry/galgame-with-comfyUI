@@ -4,59 +4,51 @@ import * as api from '../api/index.js'
 import { onEvent } from './unifiedStream.js'
 
 export const useProactiveStore = defineStore('proactive', () => {
-  // 有未读主动消息的角色 ID 集合
-  const proactiveUnread = shallowRef(new Set())
-  const privateUnread = shallowRef(new Map())
-  const acknowledgedPrivateReplies = new Map()
-  const unreadIds = computed(() => new Set([...proactiveUnread.value, ...privateUnread.value.keys()]))
-  // 每位角色最新主动消息数据 { [charId]: { content, display_name, avatar_path, created_at, msg_id } }
+  // 主动消息和私聊回复共用每角色一个未读游标，0 兼容早期没有 raw_id 的推送。
+  const unread = shallowRef(new Map())
+  const acknowledged = new Map()
+  const unreadIds = computed(() => new Set(unread.value.keys()))
+  const unreadCount = computed(() => unread.value.size)
   const latestMessages = ref({})
-  // SSE 回调（供 App.vue 注入）
   const onMessageCallback = ref(null)
+  let unsubscribeProactive = null
+  let unsubscribeReconnect = null
+  let restoreSeq = 0
 
-  const _sseStarted = ref(false)
-  let _unsubProactive = null
-  let _unsubReconnect = null
+  const hasUnread = charId => unread.value.has(charId)
+  const privateReplyRawId = charId => unread.value.get(charId)
 
-  const unreadCount = computed(() => unreadIds.value.size)
-
-  function hasUnread(charId) {
-    return unreadIds.value.has(charId)
+  function addPrivateReply(charId, rawId) {
+    const id = Number.isSafeInteger(rawId) ? rawId : 0
+    if (id > 0 && id <= (acknowledged.get(charId) ?? 0)) return
+    if (id <= (unread.value.get(charId) ?? -1)) return
+    unread.value = new Map(unread.value).set(charId, id)
   }
-  const privateReplyRawId = charId => privateUnread.value.get(charId)
 
   function addProactive(data) {
     const id = data.character_id
-    const next = new Set(proactiveUnread.value)
-    next.add(id)
-    proactiveUnread.value = next
-    latestMessages.value = { ...latestMessages.value, [id]: data }
-  }
-
-  async function markRead(charId) {
-    const next = new Set(proactiveUnread.value)
-    if (!next.delete(charId)) return
-    proactiveUnread.value = next
-    // 后端持久化：写入 proactive_last_read_at，刷新不丢
-    try { await api.markProactiveRead(charId) } catch { /* 非关键 */ }
-  }
-
-  function addPrivateReply(charId, rawId) {
-    if (!Number.isSafeInteger(rawId) || rawId <= (acknowledgedPrivateReplies.get(charId) || 0)
-        || rawId <= (privateUnread.value.get(charId) || 0)) return
-    privateUnread.value = new Map(privateUnread.value).set(charId, rawId)
-  }
-
-  async function markPrivateRead(charId, rawId) {
-    if (!Number.isSafeInteger(rawId) || rawId <= (acknowledgedPrivateReplies.get(charId) || 0)) return
-    acknowledgedPrivateReplies.set(charId, rawId)
-    if ((privateUnread.value.get(charId) || Infinity) <= rawId) {
-      const next = new Map(privateUnread.value)
-      next.delete(charId)
-      privateUnread.value = next
+    addPrivateReply(id, data.raw_id)
+    if ((latestMessages.value[id]?.raw_id || 0) <= (data.raw_id || 0)) {
+      latestMessages.value = { ...latestMessages.value, [id]: data }
     }
-    try { await api.markPrivateReplyRead(charId, rawId) } catch {
-      if (acknowledgedPrivateReplies.get(charId) === rawId) acknowledgedPrivateReplies.delete(charId)
+  }
+
+  async function markRead(charId, throughRawId = unread.value.get(charId)) {
+    if (throughRawId == null) return
+    const current = unread.value.get(charId)
+    if (current != null && current <= throughRawId) {
+      const next = new Map(unread.value)
+      next.delete(charId)
+      unread.value = next
+    }
+    if (throughRawId > 0 && throughRawId <= (acknowledged.get(charId) || 0)) return
+    if (throughRawId > 0) acknowledged.set(charId, throughRawId)
+    try {
+      // 两个后端已读入口都会同步清除该游标以内的主动消息与私聊回复。
+      if (throughRawId > 0) await api.markPrivateReplyRead(charId, throughRawId)
+      else await api.markProactiveRead(charId)
+    } catch {
+      if (acknowledged.get(charId) === throughRawId) acknowledged.delete(charId)
     }
   }
 
@@ -64,51 +56,49 @@ export const useProactiveStore = defineStore('proactive', () => {
     onMessageCallback.value = callback
   }
 
-  // ── 统一 SSE 订阅 ──
-
-  function _onMessage(data) {
-    addProactive(data)
-    if (onMessageCallback.value) onMessageCallback.value(data)
+  async function restoreUnread() {
+    const request = ++restoreSeq
+    const previous = unread.value
+    try {
+      const data = await api.getProactiveUnread()
+      if (request !== restoreSeq) return
+      const next = new Map()
+      const merge = (id, rawId = 0) => {
+        if (rawId && rawId <= (acknowledged.get(id) || 0)) return
+        next.set(id, Math.max(next.get(id) || 0, rawId || 0))
+      }
+      const latest = { ...latestMessages.value }
+      for (const row of data.unread || []) {
+        merge(row.character_id, row.raw_id)
+        if ((latest[row.character_id]?.raw_id || 0) <= (row.raw_id || 0)) latest[row.character_id] = row
+      }
+      for (const row of data.privateUnread || []) merge(row.character_id, row.raw_id)
+      // 查询期间实时到达的新消息可能尚未进入返回的快照。
+      for (const [id, rawId] of unread.value) if (rawId !== previous.get(id)) merge(id, rawId)
+      unread.value = next
+      latestMessages.value = latest
+    } catch { /* 连接恢复或再次进入聊天时可重新同步。 */ }
   }
 
   function connectSSE() {
-    if (_sseStarted.value) return
-    _sseStarted.value = true
-
-    // 同步注册 handler（消除与 startUnifiedStream 的启动竞态）
-    _unsubProactive = onEvent('proactive_message', _onMessage)
-    _unsubReconnect = onEvent('connected', _restoreUnreadFromDB)
-
-    // 异步恢复未读状态（DB 为单一数据源，兜底 SSE 断开期间丢失的消息）
-    _restoreUnreadFromDB()
-  }
-
-  async function _restoreUnreadFromDB() {
-    try {
-      const { unread, privateUnread: privateReplies } = await api.getProactiveUnread()
-      for (const row of privateReplies || []) addPrivateReply(row.character_id, row.raw_id)
-      if (unread?.length) {
-        const ids = new Set()
-        const msgs = { ...latestMessages.value }
-        for (const r of unread) {
-          ids.add(r.character_id)
-          msgs[r.character_id] = r
-        }
-        proactiveUnread.value = ids
-        latestMessages.value = msgs
-      }
-    } catch { /* 非关键 */ }
+    if (unsubscribeProactive) return
+    unsubscribeProactive = onEvent('proactive_message', data => {
+      addProactive(data)
+      onMessageCallback.value?.(data)
+    })
+    unsubscribeReconnect = onEvent('connected', restoreUnread)
+    restoreUnread()
   }
 
   function disconnectSSE() {
-    _sseStarted.value = false
-    if (_unsubProactive) { _unsubProactive(); _unsubProactive = null }
-    if (_unsubReconnect) { _unsubReconnect(); _unsubReconnect = null }
+    restoreSeq++
+    unsubscribeProactive?.()
+    unsubscribeReconnect?.()
+    unsubscribeProactive = unsubscribeReconnect = null
   }
 
   return {
-    unreadIds, unreadCount, latestMessages,
-    hasUnread, addProactive, markRead, addPrivateReply, markPrivateRead, privateReplyRawId, setOnMessage,
-    connectSSE, disconnectSSE,
+    unreadIds, unreadCount, latestMessages, hasUnread, addProactive, markRead, addPrivateReply,
+    markPrivateRead: markRead, privateReplyRawId, setOnMessage, connectSSE, disconnectSSE, restoreUnread,
   }
 })

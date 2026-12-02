@@ -20,6 +20,7 @@ import { cropPersonalityForEmotion, generateShortPromptWithLLM, runShortPromptMi
 import { generateImage, generateImageRaw, getLastWorkflowMode } from '../services/imageSkill.js';
 import { charArtistOverride } from '../services/characterImageOpts.js';
 import { RAG_TIMEOUT_FAST_MS } from '../services/imagePromptKnowledge.js';
+import { clearPrivateImageTurns } from '../services/privateChatImageTools.js';
 import { forceProactiveNow } from '../services/proactiveChatScheduler.js';
 import { saveBase64Image, deleteImageFileByUrl, imageUrlExists, buildImageUrl, getImageDir, getPendingDir } from '../services/imagePaths.js';
 import { generateSchedule, assignNextRefreshTime, snapshotTodaySchedule } from '../services/scheduleGenerator.js';
@@ -202,7 +203,7 @@ router.post('/', (req, res) => {
     if (!(proactive_disabled && (proactive_disabled === 1 || proactive_disabled === '1'))) {
       const delayMs = 30_000 + Math.floor(Math.random() * 30_000); // 30~60s
       setTimeout(() => {
-        forceProactiveNow(newCharId).then((r) => {
+        forceProactiveNow(newCharId, { automatic: true }).then((r) => {
           if (r) {
             console.log(`[char] proactive greeting sent for new character "${display_name}" (id=${newCharId})`);
           } else {
@@ -631,7 +632,10 @@ router.delete('/:id', async (req, res, next) => {
     db.prepare(`DELETE FROM emotion_snapshots WHERE conversation_id = ?`).run(conversationId);
     db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ?`).run(conversationId);
 
-    db.prepare(`DELETE FROM image_tasks WHERE conversation_id = ?`).run(conversationId);
+    db.transaction(() => {
+      clearPrivateImageTurns(db, conversationId);
+      db.prepare('DELETE FROM image_tasks WHERE conversation_id=?').run(conversationId);
+    })();
     // user_portraits 也引用 messages，先清理掉避免 FK 冲突
     db.prepare(`DELETE FROM user_portraits WHERE character_id = ?`).run(char.id);
 

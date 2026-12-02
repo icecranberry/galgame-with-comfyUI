@@ -289,7 +289,7 @@ export function injectBook(messages, activation, { anchors = {}, stableAnchors =
     if (canCarry(message) && outletNames(message.content).some(name => outlets.has(name))) content = mapText(content, resolveOutlets);
     result.push(content === message.content ? message : { ...message, content });
   }
-  if (placements.some(p => p.mapped)) warnings.push(cachePlacement ? '高缓存适配：常驻按世界观/角色锚点放在稳定区，越过动态内容的锚点提前到稳定区末尾；条件条目后置，示例在 user 前，深度映射到稳定区或动态尾部' : '缺少对应锚点或深度超出历史时，复用可用的原消息位置；原始条目配置未改写');
+  if (placements.some(p => p.mapped)) warnings.push(cachePlacement ? '高缓存适配：常驻按世界观/角色锚点放在稳定区，越过动态内容的锚点提前到稳定区末尾；条件条目后置，深度映射到稳定区或动态尾部，示例的实际位置见条目报告' : '缺少对应锚点或深度超出历史时，复用可用的原消息位置；原始条目配置未改写');
   if (cachePlacement && placements.some(p => p.references)) warnings.push('Outlet 内容按缓存分层放置，原占位符保留，避免条件触发改变前缀');
   const firstChanged = Math.min(messages.length, ...placements.flatMap(p => p.targets || (Number.isInteger(p.index) ? [p] : [])).map(p => p.index));
   const stableEntries = additions.flatMap(group => group.entries.filter(entry => entry.cacheProfile.tier === 'stable').map(entry => [entry.uid, entry.content]));

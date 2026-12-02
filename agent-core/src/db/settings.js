@@ -34,6 +34,7 @@ const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
 const DB_ONLY_KEYS = new Set([
   'games_github',
   'moment_interval_schedule',
+  'proactive_interval_schedule',
   MOMENT_DREAM_ENABLED_KEY,
   'media_auto_anchor_at',
   'tts_enabled',
@@ -124,6 +125,7 @@ export const SETTING_TO_CONFIG = {
   feature_forceImageGen:               { obj: 'features', key: 'forceImageGen',            type: 'bool' },
   feature_proactiveChat:             { obj: 'features', key: 'proactiveChat',          type: 'bool' },
   feature_proactiveChatFreq:         { obj: 'features', key: 'proactiveChatFreq',     type: 'float' },
+  feature_proactiveChatMode:         { obj: 'features', key: 'proactiveChatMode',     type: 'string' },
   feature_events:                    { obj: 'features', key: 'events',               type: 'bool' },
   feature_eventFreq:                 { obj: 'features', key: 'eventFreq',          type: 'float' },
   feature_momentFreq:                { obj: 'features', key: 'momentFreq',         type: 'float' },

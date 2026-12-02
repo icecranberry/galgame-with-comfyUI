@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db/index.js';
 import { addSSEClient, removeSSEClient } from '../services/notificationBus.js';
 import { forceProactiveNow } from '../services/proactiveChatScheduler.js';
+import { listUnreadPrivateReplies, markPrivateChatRead } from '../services/privateChatState.js';
 
 const router = Router();
 
@@ -46,10 +47,20 @@ router.get('/unread', (_req, res) => {
       JOIN messages m ON m.id = (
         SELECT id FROM messages
         WHERE conversation_id = 'char_' || c.id AND role = 'assistant' AND is_proactive = 1
+          AND (event_id IS NULL OR (raw_id IS NOT NULL AND seq=0))
         ORDER BY id DESC LIMIT 1
       )
-      WHERE c.proactive_disabled = 0
-        AND m.created_at > COALESCE(c.proactive_last_read_at, '1970-01-01 00:00:00')
+      WHERE (c.proactive_disabled = 0 OR (m.event_id IS NOT NULL AND c.events_disabled = 0))
+        AND CASE WHEN m.raw_id IS NOT NULL AND c.proactive_last_read_raw_id IS NOT NULL
+          THEN m.raw_id > c.proactive_last_read_raw_id
+          ELSE m.created_at > COALESCE(c.proactive_last_read_at, '1970-01-01 00:00:00') END
+        AND NOT EXISTS (
+          SELECT 1 FROM raw_messages u WHERE u.conversation_id=m.conversation_id AND u.role='user'
+            AND CASE WHEN m.raw_id IS NULL THEN u.created_at>m.created_at ELSE u.id>m.raw_id END
+        )
+        AND (m.raw_id IS NOT NULL OR NOT EXISTS (
+          SELECT 1 FROM messages u WHERE u.conversation_id=m.conversation_id AND u.role='user' AND u.id>m.id
+        ))
       ORDER BY m.created_at DESC
     `).all();
 
@@ -65,8 +76,7 @@ router.get('/unread', (_req, res) => {
       msg_id: r.msg_id,
     }));
 
-    const privateUnread = db.prepare(`SELECT u.character_id, u.raw_id FROM private_chat_unread u
-      JOIN raw_messages r ON r.id=u.raw_id`).all();
+    const privateUnread = listUnreadPrivateReplies(db);
     res.set('Cache-Control', 'no-store').json({ unread: list, privateUnread });
   } catch (err) {
     console.error('[notifications] unread error:', err.message);
@@ -75,24 +85,16 @@ router.get('/unread', (_req, res) => {
 });
 
 // POST /api/notifications/mark-read/:characterId — 标记该角色的主动消息已读
-router.post('/mark-read/:characterId', (req, res) => {
-  const db = getDb();
+router.post(['/mark-read/:characterId', '/private-chat/:characterId/read'], (req, res) => {
+  const rawId = req.body?.raw_id;
+  if (rawId != null && (!Number.isSafeInteger(rawId) || rawId <= 0)) return res.status(400).json({ error: '消息编号无效' });
   try {
-    db.prepare(`UPDATE characters SET proactive_last_read_at = datetime('now') WHERE id = ?`)
-      .run(req.params.characterId);
+    markPrivateChatRead(getDb(), req.params.characterId, rawId);
     res.json({ ok: true });
   } catch (err) {
     console.error('[notifications] mark-read error:', err.message);
     res.status(500).json({ error: err.message });
   }
-});
-
-router.post('/private-chat/:characterId/read', (req, res) => {
-  const rawId = req.body?.raw_id;
-  if (!Number.isSafeInteger(rawId) || rawId <= 0) return res.status(400).json({ error: '消息编号无效' });
-  getDb().prepare('DELETE FROM private_chat_unread WHERE character_id=? AND raw_id<=?')
-    .run(req.params.characterId, rawId);
-  res.json({ ok: true });
 });
 
 // POST /api/notifications/force-proactive — 调试用：随机强制一个角色发起主动聊天

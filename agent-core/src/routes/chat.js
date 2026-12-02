@@ -1,50 +1,39 @@
-import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../services/worldLanguageStyle.js';
-import { getSystemRulesWithWorld } from '../db/worldRepository.js';
 import { Router } from 'express';
-import { getDb, getGlobalRule, getSystemRules, getWorldSetting, repairFtsIndex } from '../db/index.js';
-import { chatStream, chatSync, chatAgentStream, captureLlmRoute } from '../llm/llm-client.js';
-import { chatSync as chatWithLorebook } from '../services/lorebook/runtime.js';
-import { prepareNarrativePrompt } from '../services/presets/narrative.js';
+import { getDb, repairFtsIndex } from '../db/index.js';
+import { chatStream, chatAgentStream, captureLlmRoute } from '../llm/llm-client.js';
+import { createPrivateChatPrompt } from '../services/privateChatPrompt.js';
 import { createLorebookRepository } from '../db/lorebookRepository.js';
-import { buildConversationLorebookContext } from '../services/lorebook/conversationContext.js';
 import { config } from '../config.js';
-import { recallChatMemories, CHAT_RAG_TIMEOUT_MS } from '../services/memory/chatMemoryRecall.js';
+import { privateEmojiContext, recallPrivateMemoryContext } from '../services/privateChatContextBuilder.js';
 import {
-  isSoulEnabled, renderSoulStateBlock, soulReplyLengthHint, soulRecallTopK,
-  resonateSoul, reflectSoul, saveSoulState,
+  isSoulEnabled, reflectSoul, saveSoulState,
 } from '../services/soulEngine.js';
-import { isMemoryV3Enabled, getActiveSearchConfig } from '../services/memory/memoryConfig.js';
 import { activeMemorySearch, parseRecallInstruction, formatMemoryRecallBlock } from '../services/memory/activeSearch.js';
 import { curateChatMemories } from '../services/memoryExtractor.js';
 import { deleteByConversation } from '../services/vectorClient.js';
 import { clearConversationMemories, rollbackMemoriesFromRawId } from '../services/memory/memoryRepository.js';
-import { extractImagePromptResponse, requestNonEmptyImagePrompt } from '../services/imagePromptResponse.js';
-import { maybeSummarize, getRecentSummaries } from '../services/summarizer.js';
+import { maybeSummarize } from '../services/summarizer.js';
 import { maybeExtractPortrait } from '../services/portraitExtractor.js';
 import {
   loadEmotionState, evolveEmotion, evaluateStimulus,
-  stateToPrompt, affinityToPrompt, affinityToReminder, saveEmotionSnapshot, emotionDashboard,
+  stateToPrompt, saveEmotionSnapshot, emotionDashboard,
   loadAffinity, saveAffinity, evolveAffinity, getCompositeEmotion,
 } from '../services/emotionEngine.js';
-import { generateImage, getLastWorkflowMode, captureImageGenerationConfig } from '../services/imageSkill.js';
-import { characterLoraActor } from '../services/characterLoraPrompt.js';
+import { generateImage, captureImageGenerationConfig } from '../services/imageSkill.js';
 import { charArtistOverride } from '../services/characterImageOpts.js';
-import { buildCharacterPersona, buildImageCrossRefInfo, buildUserImageCrossRefInfo, extractCharacterEnglishName } from '../services/characterPersona.js';
-import { getActiveBuffBlock } from '../services/itemService.js';
-import { getWorldStateBlock, takePrivateNewspaperBlockFor } from '../services/newspaperService.js';
+import { takePrivateNewspaperBlockFor } from '../services/newspaperService.js';
 import { RAG_TIMEOUT_FAST_MS } from '../services/imagePromptKnowledge.js';
-import { appendOathRing } from '../services/oathUtils.js';
 import { getEventVadModifier } from '../services/eventGenerator.js';
 import { computeProactiveScore, updateNextProactiveAt, resetUnansweredStreak, getUnansweredStreak } from '../services/proactiveChatScheduler.js';
-import { createPrivateReplySplitter, normalizePrivateReplyRows, privateReplyText } from '../services/privateChatNarration.js';
+import { stripTags, createPrivateReplySplitter, normalizePrivateReplyRows, privateReplyText } from '../services/privateChatNarration.js';
 import { invalidateGalleryCache } from '../services/galleryCache.js';
 import { saveBase64Image } from '../services/imagePaths.js';
-import { parseEmojiText, buildEmojiNote, getCharacterEmojiMap } from '../services/emojiService.js';
-import { withGalgameEmojiPreference } from '../services/chatModePrompt.js';
-import { getReplyDelay, formatScheduleContext, getCurrentActivity, isTempWoken, extendTempWake } from '../services/scheduleManager.js';
-import { getGodWorldContext } from '../services/godSays/worldContext.js';
+import { parseEmojiText, parseCharacterLoras } from '../services/emojiService.js';
+import { buildImagePromptMessages, executePrivateImage } from '../services/privateChatImageBuilder.js';
+import { getGalgameEmojiPreference } from '../services/chatModePrompt.js';
+import { getReplyDelay, isTempWoken, extendTempWake } from '../services/scheduleManager.js';
 import {
-  PRIVATE_APPOINTMENT_RULE, PRIVATE_APPOINTMENT_TOOL_NAME,
+  PRIVATE_APPOINTMENT_TOOL_NAME,
   createPrivateAppointmentTool, getPrivateAppointmentTurn,
 } from '../services/privateChatAppointments.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
@@ -52,34 +41,17 @@ import { getStandingDisplay, publishStandingKeys } from '../services/standingDis
 import { randomUUID as standingTurnId } from 'crypto';
 import { readDialogueTranscript } from '../services/dialogueTranscript.js';
 import { ensureDreamOnDemand, generateLiveDreamMurmur, decorateDreamImagePrompt } from '../services/dreamService.js';
-import { getTimeTag, getLightHint, getLightNoteWithWeather } from '../services/timeLight.js';
-import { getDialogueIdentityRule, getPrivateChatRules, withPrivateChatSpeaker, getWorldIntegrationRule } from '../builtinRules.js';
 import { matchAll } from '../services/characterSearch.js';
-import { getUserName, matchUser } from '../services/userSearch.js';
-import { buildChatContext, getSplitHistory, applyContextBudget } from '../services/contextAssembler.js';
-import { buildRecentGroupLogBlock } from '../services/groupChatEngine.js';
-import { getContextBudgetConfig } from '../services/memory/memoryConfig.js';
 import { findPrivateChat, forgetPrivateChatReplays, getActivePrivateChat, startPrivateChat } from '../services/privateChatStreams.js';
-import { privateChatDate, readPrivateReplyGuesses, recordUnreadPrivateReply, savePrivateReplyGuesses } from '../services/privateChatState.js';
+import { generateReplyGuesses } from '../services/privateChatGuesses.js';
+import { listUnreadPrivateReplies, readPrivateReplyGuesses, recordUnreadPrivateReply } from '../services/privateChatState.js';
 import { createCharacterTownChatGuard, buildCharacterTownSceneBlock } from '../services/characterChatTownContext.js';
-import { buildPrivateMomentContext } from '../services/privateMomentContext.js';
-import { listRecentMailboxLetters } from '../services/privateMailboxContext.js';
 import { getTownState } from '../services/town/townService.js';
-import { streamPrivateChatTools, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatToolResume, recordPrivateChatTool, retryPrivateImage } from '../services/privateChatImageTools.js';
-import { SHARED_IMAGE_PROMPT_RULE, buildSharedImageTask } from '../services/privateChatImagePrompt.js';
+import { clearPrivateImageTurns, streamPrivateChatTools, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatToolResume, recordPrivateChatTool, retryPrivateImage, privateImageNotifier } from '../services/privateChatImageTools.js';
 
 const router = Router();
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-// 阶段四：dynamicBlocks 预算降级包装（降级过程有日志，无静默截断）
-function applyBudgetToBlocks(blocks, budgetTokens) {
-  const result = applyContextBudget({ blocks, budgetTokens });
-  if (result.degraded.length > 0) {
-    console.log(`[chat] context budget: ${result.tokensBefore} → ${result.tokensAfter} tokens（预算 ${budgetTokens}）；${result.degraded.join('；')}`);
-  }
-  return result.blocks;
-}
 
 // ── 打字节奏：按分句文字长度随机 300~900ms，模拟真人打字（短句快、长句慢、带随机抖动） ──
 const typingDelay = (text = '') => {
@@ -117,17 +89,6 @@ const guessCooldowns = new Map();  // conversationId -> timestamp(ms)
 // ── character_id → conversation_id 映射 ──
 function convId(charId) { return `char_${charId}`; }
 
-// 灵魂快照列（memory_fragments.soul_snapshot）是 JSON 字符串；解析失败按无快照跳过。
-function parseSoulSnapshot(raw) {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 // 将 SQLite CURRENT_TIMESTAMP (UTC, 无时区标记) 转为 ISO 8601
 // SQLite: "YYYY-MM-DD HH:MM:SS"  →  JS: 被误解析为本地时间（各浏览器行为不一致）
 // 统一转为 "YYYY-MM-DDTHH:MM:SS.000Z" 确保前端正确按 UTC 转换显示
@@ -147,7 +108,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
   if (getActivePrivateChat(charId)) return res.status(409).json({ error: '角色正在回复，请稍后再清空聊天记录' });
   const conversationId = `char_${charId}`;
 
-  const doDelete = () => {
+  const doDelete = db.transaction(() => {
     // 先统一清理聊天长期记忆及其版本、checkpoint、审计和独立向量索引
     clearConversationMemories(conversationId);
     db.prepare('DELETE FROM emotion_snapshots WHERE conversation_id = ?').run(conversationId);
@@ -161,16 +122,12 @@ router.delete('/characters/:id/messages', (req, res, next) => {
     db.prepare('UPDATE user_relationships SET affinity = 50 WHERE character_id = ?').run(charId);
     // 重置主动聊天连胜计数
     db.prepare('UPDATE characters SET proactive_streak = 0 WHERE id = ?').run(charId);
+    clearPrivateImageTurns(db, conversationId);
     // 主表
     db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(conversationId);
     db.prepare('DELETE FROM raw_messages WHERE conversation_id = ?').run(conversationId);
     createLorebookRepository(db).rewind(conversationId);
-    // 清理 ChromaDB 中该 conversation 的向量
-    deleteByConversation(conversationId).then(
-      n => { if (n > 0) console.log(`[chat] chroma deleted ${n} vectors for ${conversationId}`); },
-      err => console.error(`[chat] chroma cleanup failed for ${conversationId}:`, err.message)
-    );
-  };
+  });
 
   try {
     doDelete();
@@ -192,6 +149,11 @@ router.delete('/characters/:id/messages', (req, res, next) => {
     }
   }
 
+  // 清理 ChromaDB 中该 conversation 的向量
+  deleteByConversation(conversationId).then(
+    n => { if (n > 0) console.log(`[chat] chroma deleted ${n} vectors for ${conversationId}`); },
+    err => console.error(`[chat] chroma cleanup failed for ${conversationId}:`, err.message)
+  );
   forgetPrivateChatReplays(charId);
   res.json({ ok: true });
 });
@@ -202,79 +164,45 @@ router.delete('/characters/:id/messages/last-round', (req, res, next) => {
   const conversationId = convId(req.params.id);
   if (getActivePrivateChat(req.params.id)) return res.status(409).json({ error: '角色正在回复，请稍后再撤回' });
   forgetPrivateChatReplays(req.params.id);
-  const clearPrivateReplyState = fromRawId => {
-    db.prepare('DELETE FROM private_chat_unread WHERE character_id=? AND raw_id>=?').run(req.params.id, fromRawId);
-    db.prepare('DELETE FROM private_chat_guesses WHERE character_id=? AND source_raw_id>=?').run(req.params.id, fromRawId);
-  };
-
   const doDelete = () => {
-    // 1. 找到最后一轮对话的起点（最后一条 user 消息的 raw_id）
-    const lastUserRaw = db.prepare(`
-      SELECT id FROM raw_messages
-      WHERE conversation_id = ? AND role = 'user'
-      ORDER BY id DESC LIMIT 1
-    `).get(conversationId);
-
-    if (!lastUserRaw) {
-      // 没有 user 消息 → 全部是主动聊天等 agent 消息，每次撤回最后一条 agent 消息
-      const lastAssistantRaw = db.prepare(`
-        SELECT id FROM raw_messages
-        WHERE conversation_id = ? AND role = 'assistant'
-        ORDER BY id DESC LIMIT 1
-      `).get(conversationId);
-      if (!lastAssistantRaw) {
-        return res.json({ ok: true, deleted: 0, message: '没有可撤回的对话' });
+    const result = db.transaction(() => {
+      const latest = db.prepare(`SELECT id,role FROM raw_messages WHERE conversation_id=? AND role IN ('user','assistant')
+        ORDER BY id DESC LIMIT 1`).get(conversationId);
+      if (!latest) return { ok: true, deleted: 0, message: '没有可撤回的对话' };
+      const proactive = latest.role === 'assistant' && db.prepare(
+        'SELECT event_id FROM messages WHERE raw_id=? AND is_proactive=1 LIMIT 1'
+      ).get(latest.id);
+      // 主动开场独立成轮；普通回复则随用户原话一起撤回。
+      const last = proactive || latest.role === 'user' ? latest : db.prepare(
+        "SELECT id FROM raw_messages WHERE conversation_id=? AND role='user' ORDER BY id DESC LIMIT 1"
+      ).get(conversationId) || latest;
+      if (proactive && proactive.event_id == null) {
+        db.prepare('UPDATE characters SET proactive_streak=MAX(0, COALESCE(proactive_streak,0)-1) WHERE id=?').run(req.params.id);
       }
-      const lastRawId = lastAssistantRaw.id;
-      const msgCount = db.prepare(`SELECT COUNT(*) AS c FROM messages WHERE raw_id = ?`).get(lastRawId).c;
-      rollbackMemoriesFromRawId(conversationId, lastRawId);
-      db.pragma('foreign_keys = OFF');
-      try {
-        db.prepare(`DELETE FROM messages WHERE raw_id = ?`).run(lastRawId);
-        db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ? AND end_msg_id >= ?`).run(conversationId, lastRawId);
-        db.prepare('DELETE FROM private_chat_replies WHERE raw_id=? OR user_raw_id=?').run(lastRawId, lastRawId);
-        db.prepare(`DELETE FROM raw_messages WHERE id = ?`).run(lastRawId);
-        clearPrivateReplyState(lastRawId);
-      } finally {
-        db.pragma('foreign_keys = ON');
+      // 旧版奇遇分享卡没有 raw_id，紧跟该次最后一条正文。只认同会话、同奇遇的相邻卡。
+      if (proactive?.event_id != null) {
+        const card = db.prepare(`SELECT id,raw_id,event_id,is_proactive FROM messages WHERE conversation_id=?
+          AND id>(SELECT MAX(id) FROM messages WHERE raw_id=?) ORDER BY id LIMIT 1`).get(conversationId, last.id);
+        if (card && card.raw_id == null && card.event_id === proactive.event_id && card.is_proactive) {
+          db.prepare('DELETE FROM messages WHERE id=?').run(card.id);
+        }
       }
-      console.log(`[chat] undo last round (proactive only): raw=${lastRawId}, ${msgCount} msgs deleted for ${conversationId}`);
-      return res.json({ ok: true, deleted: 1 + msgCount });
-    }
-
-    const lastUserRawId = lastUserRaw.id;
-
-    // 2. 统计即将删除的数量
-    const rawCount = db.prepare(`
-      SELECT COUNT(*) AS c FROM raw_messages
-      WHERE conversation_id = ? AND id >= ?
-    `).get(conversationId, lastUserRawId).c;
-
-    const msgCount = db.prepare(`
-      SELECT COUNT(*) AS c FROM messages
-      WHERE conversation_id = ? AND raw_id >= ?
-    `).get(conversationId, lastUserRawId).c;
-
-    // 3. 先回滚来源覆盖该轮的记忆版本，再删除原始消息
-    rollbackMemoriesFromRawId(conversationId, lastUserRawId);
-    db.pragma('foreign_keys = OFF');
-    try {
-      db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ? AND end_msg_id >= ?`)
-        .run(conversationId, lastUserRawId);
-      db.prepare(`DELETE FROM messages WHERE conversation_id = ? AND raw_id >= ?`)
-        .run(conversationId, lastUserRawId);
-
-      db.prepare(`DELETE FROM private_chat_replies WHERE user_raw_id IN (SELECT id FROM raw_messages WHERE conversation_id=? AND id>=?) OR raw_id IN (SELECT id FROM raw_messages WHERE conversation_id=? AND id>=?)`).run(conversationId,lastUserRawId,conversationId,lastUserRawId);
-      db.prepare(`DELETE FROM raw_messages WHERE conversation_id = ? AND id >= ?`)
-        .run(conversationId, lastUserRawId);
-      clearPrivateReplyState(lastUserRawId);
-    } finally {
-      db.pragma('foreign_keys = ON');
-    }
-
-    console.log(`[chat] undo last round: ${rawCount} raw + ${msgCount} msgs deleted for ${conversationId}`);
-    createLorebookRepository(db).rewind(conversationId, db.prepare('SELECT COUNT(*) AS n FROM raw_messages WHERE conversation_id=?').get(conversationId).n + 1);
-    res.json({ ok: true, deleted: rawCount + msgCount });
+      rollbackMemoriesFromRawId(conversationId, last.id);
+      clearPrivateImageTurns(db, conversationId, last.id);
+      // 旧记录可能把来源指向本轮气泡。保留快照/画像名称与内容，并解除即将消失的引用。
+      const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';
+      db.prepare(`UPDATE emotion_snapshots SET after_msg_id=NULL WHERE after_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
+      db.prepare(`UPDATE user_portraits SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
+      db.prepare(`UPDATE memory_fragments SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
+      db.prepare('DELETE FROM rolling_summaries WHERE conversation_id=? AND end_msg_id>=?').run(conversationId, last.id);
+      const messages = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id>=?').run(conversationId, last.id);
+      // unread、guesses、private_chat_replies 都随原文的外键级联撤回。
+      const raw = db.prepare('DELETE FROM raw_messages WHERE conversation_id=? AND id>=?').run(conversationId, last.id);
+      const nextStep = db.prepare('SELECT COUNT(*) FROM raw_messages WHERE conversation_id=?').pluck().get(conversationId) + 1;
+      createLorebookRepository(db).rewind(conversationId, nextStep);
+      return { ok: true, deleted: raw.changes + messages.changes };
+    })();
+    res.json(result);
   };
 
   try {
@@ -326,8 +254,7 @@ router.get('/characters/:id/messages', (req, res) => {
     messages,
     activeChat: getActivePrivateChat(req.params.id)?.snapshot() ?? null,
     guesses: config.features.replyGuesses ? readPrivateReplyGuesses(db, req.params.id) : null,
-    unreadPrivateReplyRawId: db.prepare(`SELECT u.raw_id FROM private_chat_unread u
-      JOIN raw_messages r ON r.id=u.raw_id WHERE u.character_id=?`).pluck().get(req.params.id) ?? null,
+    unreadPrivateReplyRawId: listUnreadPrivateReplies(db, req.params.id)[0]?.raw_id ?? null,
     completedClientMsgIds: db.prepare(`SELECT u.client_msg_id FROM private_chat_replies p
       JOIN raw_messages u ON u.id=p.user_raw_id JOIN raw_messages a ON a.id=p.raw_id
       WHERE u.conversation_id=? AND u.client_msg_id IS NOT NULL
@@ -335,7 +262,10 @@ router.get('/characters/:id/messages', (req, res) => {
       SELECT q.client_msg_id FROM reply_queue q
       JOIN raw_messages u ON u.id=q.user_raw_msg_id AND u.client_msg_id=q.client_msg_id
       WHERE q.character_id=? AND u.conversation_id=?`).all(conversationId, req.params.id, conversationId).map(r => r.client_msg_id),
-    imageTasks: db.prepare(`SELECT t.*, p.message_id, p.user_raw_id FROM private_chat_image_turns p JOIN image_tasks t ON t.id=p.task_id JOIN messages m ON m.id=p.message_id WHERE p.conversation_id=? AND t.status != 'done'`).all(conversationId).map(t => ({
+    imageTasks: db.prepare(`SELECT t.*, p.message_id, p.user_raw_id FROM private_image_bindings p
+      JOIN image_tasks t ON t.id=p.task_id AND t.conversation_id=p.conversation_id
+      JOIN messages m ON m.id=p.message_id AND m.conversation_id=p.conversation_id
+      WHERE p.conversation_id=? AND t.status!='done' ORDER BY t.id`).all(conversationId).map(t => ({
       ...t,
       created_at: toISODate(t.created_at),
     })),
@@ -419,8 +349,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
   getStandingDisplay().select(Number(characterId));
   const standingTurn = getStandingDisplay().begin(characterId, client_msg_id || standingTurnId());
   const conversationId = convId(characterId);
-  const emojiMap = getCharacterEmojiMap(characterId, db);
-  const emojiNote = buildEmojiNote([...emojiMap.keys()]);
+  const { emojiMap, preSummarySystem } = privateEmojiContext(db, characterId);
   const parsedUserMessage = parseEmojiText(message, emojiMap);
   const priorUser = client_msg_id ? db.prepare('SELECT id FROM raw_messages WHERE client_msg_id=? AND conversation_id=?').get(client_msg_id, conversationId) : null;
   const completedReply = priorUser ? getSavedPrivateChatReply(db, priorUser.id) : null;
@@ -724,209 +653,27 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       emotionPrompt = stateToPrompt(emotionState) || '';
     }
 
-    // ═══════════════════════════════════════════
-    // 上下文组装 — 稳定块 + 摘要 + checkpoint 历史 + 动态尾部
-    // ═══════════════════════════════════════════
-
-    // 当前用户 raw message ID 在幂等命中或写入时已精确记录，用于审计快照。
-
-    // ── 稳定块 [0]：舞台 — 破限词 + 世界观 ──
-    const jailbreak = getSystemRules();
-    const worldSetting = getWorldSetting();
-    const stageContent = [jailbreak, worldSetting].filter(Boolean).join('\n\n');
-
-    const charBaseContent = character?.base_prompt || getDefaultPrompt();
-
-    // ── 稳定块 [2]：用户上下文 + 关系 + 固定格式规则 ──
-    const chatUserName = config.user.nickname || '用户';
-    const hasUserInfo = config.user.nickname || config.user.gender || config.user.appearance || config.user.persona;
-
-    // 用户→角色关系
-    const userRel = db.prepare(
-      'SELECT relationship_text, is_oath FROM user_relationships WHERE character_id = ?'
-    ).get(characterId);
-
-    // 角色间关系
-    const charRels = db.prepare(`
-      SELECT 'from' AS direction, cr.relationship_text, c.display_name
-      FROM character_relationships cr
-      JOIN characters c ON c.id = cr.to_character_id
-      WHERE cr.from_character_id = ? AND cr.relationship_text != ''
-      UNION ALL
-      SELECT 'to' AS direction, cr.relationship_text, c.display_name
-      FROM character_relationships cr
-      JOIN characters c ON c.id = cr.from_character_id
-      WHERE cr.to_character_id = ? AND cr.relationship_text != ''
-    `).all(characterId, characterId);
-
-    const userInfoParts = [];
-    if (userRel && userRel.relationship_text) {
-      userInfoParts.push(`<user_relation>你对于user而言的身份是${userRel.relationship_text}。这个身份为最高优先级，即使你在外有其他身份，但是在user面前就是这样的。请在对话中自然体现这层身份，不必刻意说明，行为举止应符合这层身份。</user_relation>`);
-    }
-    if (userRel && userRel.is_oath) {
-      userInfoParts.push(`<oath_bond>你们之间有一个比普通关系更深一层的约定——${chatUserName}曾经郑重地送过你一枚戒指。这代表了独一无二的羁绊和承诺。在对话中，你的行为和情感会自然地带有"你是我最重要的人"的底色——不是因为规则要求，而是因为这层羁绊已经是你内心的一部分。</oath_bond>`);
-    }
-    if (hasUserInfo) {
-      const infoParts = [`消息中标记为"user"的人是"${chatUserName}"`];
-      if (config.user.gender) infoParts.push(`性别：${config.user.gender}`);
-      if (config.user.appearance) infoParts.push(`外观特征：${config.user.appearance}`);
-      if (config.user.persona) infoParts.push(`其他说明：${config.user.persona}`);
-      userInfoParts.push(`<user_info>${infoParts.join('。')}</user_info>`);
-    }
-    if (charRels.length > 0) {
-      const relLines = charRels.map(r => {
-        if (r.direction === 'from') return `- ${r.display_name}是你的${r.relationship_text}`;
-        return `- ${r.display_name}认为你是她的${r.relationship_text}`;
-      }).join('\n');
-      userInfoParts.push(`<character_relations>你与其他角色的关系：\n${relLines}\n\n请在对话中自然体现这些关系，不必刻意说明，但当提到或遇到这些角色时，行为举止应符合你们的关系。</character_relations>`);
-    }
-
-    const narration = config.features.privateChatNarration;
-    const characterName = character?.display_name || '角色';
-    const hasLanguageStyle = hasActiveWorldLanguageStyle();
-    const appointmentTurn = getPrivateAppointmentTurn(db, { conversationId, userRawId: userRawMsgId, userInput: realInput });
-    const activeSearchConfig = config.features.memory ? getActiveSearchConfig() : { enabled: false, timeoutMs: 4000 };
-    const recallGateEnabled = activeSearchConfig.enabled;
-    const recallRule = recallGateEnabled ? `<recall_tool>
-如果你需要回想过去的对话细节——对方提起一件“你应该记得”的事、时间较久远的事、
-或下方提供的记忆片段不足以回应时——你可以在回复的第一行输出检索指令：
-
-@memory 一句自然的查询（例如：@memory 她之前说过家里的事吗）
-
-输出指令后立即停止，系统会替你回想并把结果反馈给你，你再继续正常回复。
-每轮最多使用一次；只是闲聊或记忆片段已够用时不要使用。
-</recall_tool>` : '';
-
-    const privateRules = [
-      appendWorldLanguageStyle(getPrivateChatRules({ narration, allowNarration: hasLanguageStyle }), { narration }),
-      appointmentTurn.enabled ? PRIVATE_APPOINTMENT_RULE : '',
-    ].filter(Boolean).join('\n\n');
-    const identityRule = getDialogueIdentityRule(chatUserName);
-    userInfoParts.push(identityRule);
-
-    const formatContextBlock = userInfoParts.length > 0 ? userInfoParts.join('\n\n') : '';
-
-    const worldRule = worldSetting ? getWorldIntegrationRule('interaction') : '';
-    const personaBlock = withPrivateChatSpeaker(charBaseContent, characterName, narration);
-    const stableBlocks = [stageContent, worldRule, recallRule, privateRules, personaBlock, formatContextBlock].filter(Boolean);
-    const chatCacheBoundary = { index: stableBlocks.indexOf(personaBlock), offset: personaBlock.length };
-
-    // ── 摘要块 ──
-    const summaries = getRecentSummaries(conversationId, 1);
-    const summaryBlock = summaries.length > 0
-      ? '[对话历史摘要 — 以下是你和用户之前对话的摘要，已按时间顺序排列]\n' + summaries[0].summary
-      : null;
-
-    // ── checkpoint 历史 + 活跃聊天历史（滑动窗口） ──
-    const { checkpoint, checkpointHistory, activeText: activeChatText, activeRounds, activeSegments } = getSplitHistory(db, conversationId, 10, 10, { userName: chatUserName, characterName: character.display_name, throughId: userRawMsgId });
-    // [DEBUG] 上下文拆分
-    console.log('[DEBUG] afterId:', checkpoint?.end_msg_id || 0, '| checkpoint助手数: 10(固定) | active助手数:', activeRounds);
-    if (checkpointHistory.length > 0) {
-      const cpAsst = [...checkpointHistory].reverse().find(m => m.role === 'assistant');
-      console.log('[DEBUG] checkpoint末条assistant:', cpAsst ? cpAsst.content.slice(0, 60) : '(无)');
-    }
-    if (activeChatText) {
-      const firstLine = activeChatText.split('\n').find(l => l.trim()) || '';
-      console.log('[DEBUG] active首行:', firstLine.slice(0, 80));
-    }
-
-    // ── 动态尾部块（将附加到最新 user 消息） ──
-    const dynamicBlocks = [getGodWorldContext([Number(characterId)]), getActiveBuffBlock(characterId), getWorldStateBlock()].filter(Boolean);
-    const memorySnapshot = [];
-
-    // 1. 最近信箱往来
-    const recentLetters = listRecentMailboxLetters(db, { characterId });
-    if (recentLetters.length > 0) {
-      const letterLines = recentLetters.map(l => {
-        const daysLabel = formatRelativeDay(l.days_ago);
-        const userBrief = (l.content || '').slice(0, 50);
-        const replyBrief = l.content_short || (l.reply_content || '').slice(0, 50);
-        return `- ${daysLabel}：${chatUserName}来信"${userBrief}..." → 你回信"${replyBrief}..."`;
-      });
-      dynamicBlocks.push(`<mailbox_history>你与${chatUserName}的最近信箱往来：\n${letterLines.join('\n')}\n\n可以在对话中自然地提及近期的通信内容，让对话更有连续性。</mailbox_history>`);
-    }
-
-    // 2. 最近奇遇总结（仅提及一天内结束的奇遇，更早的视为过期话题不再主动提）
-    const engagedEvent = db.prepare(`
-      SELECT title, summary, ended_at
-      FROM event_history WHERE character_id = ? AND engaged = 1
-        AND ended_at > datetime('now', '-1 day')
-      ORDER BY ended_at DESC LIMIT 1
-    `).get(characterId);
-    if (engagedEvent) {
-      dynamicBlocks.push(`<event_history>\n${character.display_name}最近经历了一些事：\n${engagedEvent.title}：${engagedEvent.summary || ''}\n你可以在对话中自然地提起或询问这些经历。\n</event_history>`);
-    }
-
-    // 3. 最近朋友圈（含评论区）
-    const recentMomentsBlock = buildPrivateMomentContext(db, {
-      characterId,
-      characterName: character.display_name,
-      userName: chatUserName,
+    // 普通回复的记忆共鸣会改变当轮灵魂状态，先完成召回再冻结共用上下文。
+    const { block: ragBlock } = await recallPrivateMemoryContext(db, {
+      characterId, conversationId, query: message, enableResonance: true,
     });
-    if (recentMomentsBlock) dynamicBlocks.push(recentMomentsBlock);
+    const prompt = createPrivateChatPrompt(db, {
+      character, characterId, conversationId, userRawId: userRawMsgId, affinity, emotionPrompt,
+      emojiContext: { emojiMap, preSummarySystem },
+    });
+    const { userName: chatUserName, userRel, characterName, hasLanguageStyle, narration, activeSearchConfig } = prompt;
+    const appointmentTurn = getPrivateAppointmentTurn(db, { conversationId, userRawId: userRawMsgId, userInput: realInput });
+    const recallGateEnabled = activeSearchConfig.enabled;
 
-    // 4. 日程上下文（当前在做什么 / 睡醒等）
-    const scheduleCtx = (config.features.schedule !== false) ? formatScheduleContext(characterId) : null;
-    if (scheduleCtx) {
-      dynamicBlocks.push(`<schedule_context>\n${scheduleCtx}\n</schedule_context>`);
-    }
-
-    // 5. 好感度关系深度（档位全文）：换档只在跨越 20/40/60/80/100 边界时发生，变动频率极低，
-    //    按动态块的变动频率排序放前部；末尾另有一行 <attitude_reminder> 重申拿回注意力权重
-    if (config.features.emotion && affinity != null) {
-      const affinityMsg = affinityToPrompt(affinity);
-      if (affinityMsg) dynamicBlocks.push(`<affinity_attitude>\n${affinityMsg.trim()}\n</affinity_attitude>`);
-    }
-
-    // 6. 角色视角的用户画像
-    const portraitRows = db.prepare(`
-      SELECT trait_type, content FROM user_portraits
-      WHERE character_id = ?
-      ORDER BY trait_type, confidence DESC
-    `).all(characterId);
-    if (portraitRows.length > 0) {
-      const grouped = {};
-      for (const row of portraitRows) { (grouped[row.trait_type] = grouped[row.trait_type] || []).push(row.content); }
-      const portraitStrs = [];
-      if (grouped.personality) portraitStrs.push('性格特征：' + grouped.personality.join('、'));
-      if (grouped.preference) portraitStrs.push('偏好习惯：' + grouped.preference.join('、'));
-      dynamicBlocks.push(`<user_portrait>${chatUserName}在你眼中的印象：\n${portraitStrs.join('\n')}</user_portrait>`);
-    }
-
-    // 长度按本轮状态决定，三段式只对台词计数。
-    let soulLengthHint = null;
-    if (soulEnabled) {
-      try { soulLengthHint = soulReplyLengthHint(characterId); } catch { soulLengthHint = null; }
-    }
-    const sentenceHint = (() => {
-      if (soulLengthHint) return soulLengthHint;
-      if (affinity == null || affinity < 60) return '10~30个汉字';
-      if (affinity < 80) return '10~40个汉字';
-      return '10~60个汉字';
-    })();
-    const preSummarySystem = [emojiNote];
-    // 单独用 <reply_length>，与上方静态 <dialogue_rules> 区分：静态管怎么说话，这条只改本轮长度
-    dynamicBlocks.push(`<reply_length>
-- **${narration ? `台词总量控制在${sentenceHint}（旁白不占这个额度）` : `回复控制在${sentenceHint}`}**
-</reply_length>`);
-
-    // 8. VAD 三维情绪描述
-    if (config.features.emotion && emotionPrompt) {
-      dynamicBlocks.push(emotionPrompt);
-    }
-
-    // 9. 活跃聊天历史（滑动窗口 0~10 轮）
-    if (activeChatText) {
-      dynamicBlocks.push(activeChatText);
-    }
-
+    // 当前输入所触发的材料只放在共用历史和角色状态之后。
+    const turnBlocks = [];
     // 9.5 临时表达风格：小概率注入，紧跟历史聊天之后，只影响本轮回复
     //     誓约状态时偏向更亲近的风格（俏皮/撒娇），低好感（<40）时用敌意风格池，一般时用基础池
     if (!hasLanguageStyle && Math.random() < 0.12) {
       const pool = (affinity != null && affinity < 40) ? TEMP_STYLE_POOL_HOSTILE
         : (userRel && userRel.is_oath) ? TEMP_STYLE_POOL_OATH : TEMP_STYLE_POOL;
       const style = pool[Math.floor(Math.random() * pool.length)];
-      dynamicBlocks.push(`<style_override>\n${style}。只影响这次回复，不要改变你的性格底色。\n</style_override>`);
+      turnBlocks.push(`<style_override>\n${style}。只影响这次回复，不要改变你的性格底色。\n</style_override>`);
     }
 
     // 10. 活跃奇遇（仅首轮强调时出现）
@@ -938,82 +685,19 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         const latestStepLine = latestStep
           ? `\n最新情况（「${latestStep.choice_label}」）：${latestStep.summary}`
           : '';
-        dynamicBlocks.push(`<current_event priority="active">\n现在，${character.display_name}正在经历一个突发事件：\n标题：${activeEvent.title}\n当前处境：${activeEvent.description}${latestStepLine}\n（这是一件正在进行的事。你的情绪、行为和注意力都会受到这件事的影响，请自然地流露在回复中。但如果对方不主动提起，也不需要刻意围绕它展开对话。）\n</current_event>`);
+        turnBlocks.push(`<current_event priority="active">\n现在，${character.display_name}正在经历一个突发事件：\n标题：${activeEvent.title}\n当前处境：${activeEvent.description}${latestStepLine}\n（这是一件正在进行的事。你的情绪、行为和注意力都会受到这件事的影响，请自然地流露在回复中。但如果对方不主动提起，也不需要刻意围绕它展开对话。）\n</current_event>`);
       }
     }
 
-    // 11. RAG 四路召回记忆（FTS/ngram/向量/实体）
-    if (config.features.memory) {
-      try {
-        // 本角色所在的群聊会话一并纳入记忆检索范围（与阶段二 @memory 回想共享同一 scope）
-        const groupConversationIds = db.prepare(`
-          SELECT 'group_' || group_id AS conversation_id
-          FROM group_members WHERE character_id = ? ORDER BY group_id
-        `).pluck().all(characterId);
-        const memoryScope = [conversationId, ...groupConversationIds];
-        // 灵魂 RecallDepth 驱动召回量（内部开关关闭时用 memory_settings.topK）
-        let soulTopK = null;
-        if (soulEnabled) {
-          try { soulTopK = soulRecallTopK(characterId); } catch (soulErr) { console.warn('[chat] soul topK skipped:', soulErr.message); }
-        }
-        const { results: memoryResults, timedOut: ragTimedOut } = await recallChatMemories(message, {
-          conversationIds: memoryScope,
-          ...(soulTopK ? { topK: soulTopK } : {}),
-        });
-        if (ragTimedOut) {
-          console.warn(`[chat] memory search exceeded ${CHAT_RAG_TIMEOUT_MS}ms; continuing without RAG memories`);
-        }
-        // 临时排除事件/奇遇/未互动事件类记忆，避免它们通过主聊天流的 <rag_memories> 重复注入。
-        const chatMemoryResults = memoryResults.filter(m => {
-          const judgment = String(m.judgment ?? '');
-          return !judgment.includes('【事件')
-            && !judgment.includes('【奇遇')
-            && !judgment.includes('未互动事件');
-        });
-        // 灵魂共鸣轨（resonate）：把召回记忆携带的四维快照平均后反向推动当前灵魂状态。
-        // 必须放在 2.5 秒熔断返回之后（此处已在 recallChatMemories 之外）；灵魂关闭或无快照则跳过。
-        // 独立 try：灵魂侧任何异常都不得影响下方 <rag_memories> 注入。
-        if (soulEnabled) {
-          try {
-            const soulSnapshots = chatMemoryResults.map(m => parseSoulSnapshot(m.soul_snapshot)).filter(Boolean);
-            if (soulSnapshots.length > 0) {
-              resonateSoul(characterId, soulSnapshots);
-              // 情绪评估关闭时没有 reflect 收尾的落库点，这里补一次（情绪开启时由 emotion .then 统一落库）
-              if (!config.features.emotion) saveSoulState(characterId);
-            }
-          } catch (soulErr) {
-            console.warn('[chat] soul resonate failed:', soulErr.message);
-          }
-        }
-        if (chatMemoryResults.length > 0) {
-          // v3 注入单元（MMS）：语义转述（semantic_note）优先、judgment 兜底；首个视角标签进 [类型|视角] 前缀。
-          // v3 关闭时完全回退旧行为（纯 judgment）。
-          const useV3Injection = isMemoryV3Enabled();
-          const memoryLines = chatMemoryResults.map((m, i) => {
-            const perspectives = Array.isArray(m.perspectives) ? m.perspectives.filter(Boolean) : [];
-            const label = perspectives.length ? `${m.memory_type}|${perspectives[0]}` : m.memory_type;
-            const text = (useV3Injection && m.semantic_note) || m.judgment;
-            return `${i + 1}. [${label}] ${text}`;
-          }).join('\n');
-          memorySnapshot.push(...chatMemoryResults.map(m => ({
-            id: m.memory_id,
-            memoryType: m.memory_type,
-            judgment: m.judgment,
-            tags: m.tags ?? [],
-            sources: m.sources ?? [],
-          })));
-          dynamicBlocks.push(`<rag_memories>\n${memoryLines}\n</rag_memories>`);
-        }
-      } catch (err) { console.error('[chat] memory search failed:', err.message); }
-    }
+    if (ragBlock) turnBlocks.push(ragBlock);
 
     // 12. 重逢提示（streak ≥ 2 时注入；低好感时改为冷淡不满版，避免"珍惜感"要求与关系深度档位打架）
     const streak = getUnansweredStreak(characterId);
     if (streak >= 2) {
       if (affinity != null && affinity < 40) {
-        dynamicBlocks.push(`【⚠️ 重逢提示 — 仅本次生成可见，不存入对话记录】${character.display_name} 之前连续发了 ${streak} 条主动消息 ${chatUserName} 都没回——现在 ${chatUserName} 才回复。结合关系深度档位中你对 ${chatUserName} 的当前态度，不需要流露"终于等到你"的珍惜感——用冷淡、讥讽或不耐烦的方式戳 ta"现在才回消息"这件事，方式符合你的人设即可。`);
+        turnBlocks.push(`【⚠️ 重逢提示 — 仅本次生成可见，不存入对话记录】${character.display_name} 之前连续发了 ${streak} 条主动消息 ${chatUserName} 都没回——现在 ${chatUserName} 才回复。结合关系深度档位中你对 ${chatUserName} 的当前态度，不需要流露"终于等到你"的珍惜感——用冷淡、讥讽或不耐烦的方式戳 ta"现在才回消息"这件事，方式符合你的人设即可。`);
       } else {
-        dynamicBlocks.push(`【⚠️ 重逢提示 — 仅本次生成可见，不存入对话记录】${character.display_name} 之前连续发了 ${streak} 条主动消息 ${chatUserName} 都没回——现在 ${chatUserName} 终于回复了。${character.display_name} 应在接下来的回复中自然地流露一点"终于等到你"的情绪——不质问、不委屈、不阴阳怪气。嘴硬的用别扭的方式，温柔的用直接的方式，搞怪的用段子。让 ${chatUserName} 感觉到：ta 回来聊天这件事，对 ${character.display_name} 来说很重要。`);
+        turnBlocks.push(`【⚠️ 重逢提示 — 仅本次生成可见，不存入对话记录】${character.display_name} 之前连续发了 ${streak} 条主动消息 ${chatUserName} 都没回——现在 ${chatUserName} 终于回复了。${character.display_name} 应在接下来的回复中自然地流露一点"终于等到你"的情绪——不质问、不委屈、不阴阳怪气。嘴硬的用别扭的方式，温柔的用直接的方式，搞怪的用段子。让 ${chatUserName} 感觉到：ta 回来聊天这件事，对 ${character.display_name} 来说很重要。`);
       }
     }
     if (streak > 0) {
@@ -1025,112 +709,30 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       const crossLines = crossChars.map(c =>
         `角色「${c.display_name}」: ${c.short_prompt || (c.base_prompt || '').slice(0, 200)}`
       ).join('\n\n');
-      dynamicBlocks.push(`<cross_reference>\n当前对话中涉及以下其他角色，你应当了解他们的基本信息，在对话中自然互动时保持其人格的一致性：\n\n${crossLines}\n</cross_reference>`);
+      turnBlocks.push(`<cross_reference>\n当前对话中涉及以下其他角色，你应当了解他们的基本信息，在对话中自然互动时保持其人格的一致性：\n\n${crossLines}\n</cross_reference>`);
     }
 
-    // 14. 时间上下文（当前时间 + 距上次聊天间隔）
-    const now = new Date();
-    const timeTag = getTimeTag(now);
-    const timeBlocks = [timeTag];
-    // 上次对话时间：取倒数第二条 user 消息的 created_at
-    const prevUserMsg = db.prepare(`
-      SELECT created_at FROM raw_messages
-      WHERE conversation_id = ? AND role = 'user'
-      ORDER BY id DESC LIMIT 1 OFFSET 1
-    `).get(conversationId);
-    if (prevUserMsg?.created_at) {
-      const prevDate = new Date(prevUserMsg.created_at + 'Z');
-      const gapMinutes = (now - prevDate) / 60000;
-      if (gapMinutes > 10) {
-        const prevWeekDay = ['周日','周一','周二','周三','周四','周五','周六'][prevDate.getDay()];
-        const prevDateStr = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}-${String(prevDate.getDate()).padStart(2, '0')}`;
-        timeBlocks.push(`[上次对话 ${prevDateStr} ${prevWeekDay} ${String(prevDate.getHours()).padStart(2, '0')}:${String(prevDate.getMinutes()).padStart(2, '0')}]`);
-      }
-    }
-    dynamicBlocks.push(`<time_context>\n${timeBlocks.join('\n')}\n</time_context>`);
-    dynamicBlocks.push(buildCharacterTownSceneBlock(req.townAdmission));
+    turnBlocks.push(buildCharacterTownSceneBlock(req.townAdmission));
 
     // 当日《邻舍日报》人物特稿：只有主角的前两轮私聊携带这期预告。
     const newspaperEventBlock = takePrivateNewspaperBlockFor(characterId, userRawMsgId);
     if (newspaperEventBlock) {
-      dynamicBlocks.push(newspaperEventBlock);
+      turnBlocks.push(newspaperEventBlock);
     }
 
-    // ── 灵魂联想方式（<soul_state>）：动态块高频端靠后——每轮 reflect/resonate 都可能变，
-    //    必须排在关系深度重申之前、不得进稳定前缀区（邻舍对前缀缓存敏感）。
-    //    只补充发散度对应的行为提示；长度、记忆数量与 VAD 情绪由各自入口控制。
-    if (soulEnabled) {
-      try {
-        const soulBlock = renderSoulStateBlock(characterId);
-        if (soulBlock) dynamicBlocks.push(soulBlock);
-      } catch (soulErr) {
-        console.warn('[chat] soul state block skipped:', soulErr.message);
-      }
-    }
-
-    // ── 世界观语言风格已并入角色卡前的 privateRules，
-    //    不再作为 dynamicBlock 追加到末条 user，避免每轮全价重算。
-
-    // ── 关系深度一句话重申（固定动态块最末）：档位全文在第 5 位按变动频率排序，
-    //    这行重申（~30 token）借用最末位置的注意力权重，让低好感恶劣态度压过情绪状态、
-    //    临时风格、重逢提示等靠后指令；所在的尾部消息每轮必然重算，不新增缓存负担
-    if (config.features.emotion && affinity != null) {
-      const reminder = affinityToReminder(affinity);
-      if (reminder) dynamicBlocks.push(`<attitude_reminder>你对 ${chatUserName} 的态度以 <affinity_attitude> 为准（当前：${reminder}），优先级高于上方情绪状态、临时风格与重逢氛围。</attitude_reminder>`);
-    }
-
-    // ── 阶段四：dynamicBlocks token 预算（默认关；降级顺序有日志，无静默截断）──
-    const recentImage = db.prepare(`
-      SELECT p.scene, t.status FROM private_chat_image_turns p
-      JOIN image_tasks t ON t.id = p.task_id
-      WHERE p.conversation_id = ? AND t.created_at > datetime('now', '-10 minutes')
-      ORDER BY t.created_at DESC, t.id DESC LIMIT 1
-    `).get(conversationId);
-    if (recentImage) {
-      const status = recentImage.status === 'done' ? '图片已完成' : recentImage.status === 'failed' ? '生成失败' : '已受理，图片尚未完成';
-      dynamicBlocks.push(`【最近图片任务真实状态】\n${recentImage.scene || '最后一轮对话配图'}：${status}`);
-    }
-    if (worldSetting) dynamicBlocks.push('请遵循 <world_setting> 中的世界观设定。');
-    const budgetConfig = config.features.memory ? getContextBudgetConfig() : { enabled: false, dynamicTokens: 8000 };
-    // 预约状态只进当轮动态尾部，也保留在裁剪后的请求和回想续写里。
-    const buildDynamicBlocks = () => [
-      ...(budgetConfig.enabled ? applyBudgetToBlocks(dynamicBlocks, budgetConfig.dynamicTokens) : dynamicBlocks),
+    const requiredBlocks = [
       appointmentTurn.context,
-    ];
-    // ── 群聊实况：角色所在的群 5 分钟内活跃时，在私聊聊天记录之前（消息层）注入
-    //    群名 + 该群最近一次群聊摘要 + 最近两轮群聊记录（已剥掉 {} 生图 prompt）──
-    const preHistoryMessages = [];
-    if (config.features.groupChat) {
-      try {
-        const groupLogBlock = buildRecentGroupLogBlock(db, characterId, chatUserName);
-        if (groupLogBlock) preHistoryMessages.push({ role: 'user', content: groupLogBlock });
-      } catch (err) {
-        console.warn('[chat] recent group log unavailable:', err.message);
-      }
-    }
-    // ── 通过 buildChatContext 组装基础请求 ──
-    // 角色表情包清单置于摘要之前，长度与场景随本轮消息传入。
-    const { messages: originalBaseMsgs, metadata } = buildChatContext({
-      stableBlocks,
-      preSummarySystem,
-      summaryBlock,
-      preHistoryMessages,
-      history: checkpointHistory,
-      dynamicBlocks: buildDynamicBlocks(),
+      getGalgameEmojiPreference({ galgameMode: galgame_mode === true, hasEmojis: emojiMap.size > 0 }),
+    ].filter(Boolean);
+    const base = prompt.build({
+      turnBlocks,
+      requiredBlocks: recallGateEnabled ? [...requiredBlocks, '【本轮回想】可按需检索一次记忆。'] : requiredBlocks,
     });
-    const lorebookTurn = await prepareNarrativePrompt(originalBaseMsgs, {
-      ...buildConversationLorebookContext(db, {conversationId, character, kind:'chat', userName:chatUserName, throughId:userRawMsgId, turnKey:String(userRawMsgId)}),
-      protectedPrefix:stableBlocks.length, maxOutputTokens:4096,
-      personaTexts:[charBaseContent],
-      staticTexts:[stageContent, worldRule, recallRule, privateRules].filter(Boolean), cacheBoundary:chatCacheBoundary,
-      activeSegments, historyStart:originalBaseMsgs.length-checkpointHistory.length, historyEnd:originalBaseMsgs.length,
-    }, { presetPlacement: 'cache' });
-    const baseMsgs = lorebookTurn.messages;
-    if (lorebookTurn.report) send('lorebook',lorebookTurn.report);
+    const lorebookTurn = await prompt.prepare(base);
+    if (lorebookTurn.report) send('lorebook', lorebookTurn.report);
+    const msgs = lorebookTurn.messages;
 
-    let msgs = baseMsgs;
-
-    // ── 副作用：首轮强调标记（event 已在 dynamicBlocks 中注入） ──
+    // 首轮奇遇强调已随当前消息注入。
     if (activeEvent && !activeEvent.emphasis_delivered) {
       db.prepare(`UPDATE character_events SET emphasis_delivered = 1 WHERE id = ?`).run(activeEvent.id);
     }
@@ -1150,7 +752,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     };
 
     // ── 阶段二 @memory 主动回想：首行行闸门（方案 §5.2）──
-    // 首行匹配 @memory 且行完整 → abort 当前流 → activeMemorySearch → 二次 buildChatContext 续写。
+    // 首行匹配完整 @memory 时，中止首轮流并使用同一份上下文补充检索结果。
     // 检测为 O(1) 前缀判断；未触发时行为与现状一致。
     let recallQuery = null;
     let recallChecked = false;
@@ -1200,8 +802,6 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
 
     // 思考强度 low（默认），保留自然接话节奏和流式响应速度。
     async function consumeStream(streamMessages, signal) {
-      // 仅主聊天流的本轮 user 头部增加模式偏好；重试和回想续写都从原始消息组装，避免重复叠加。
-      const requestMessages = withGalgameEmojiPreference(streamMessages, { galgameMode: galgame_mode === true, hasEmojis: emojiMap.size > 0 });
       let lastActivityAt = 0;
       function reportActivity() {
         if (Date.now() - lastActivityAt >= 5_000) {
@@ -1209,7 +809,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
           lastActivityAt = Date.now();
         }
       }
-      const stream = streamPrivateChatTools(requestMessages, {
+      const stream = streamPrivateChatTools(streamMessages, {
         ...streamOpts, signal, nativeStream: chatAgentStream, textStream: chatStream,
         imageMode, userInput: realInput,
         resume: toolResume,
@@ -1325,16 +925,8 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       }
       send('memory_recall_end', { hits: recallResults.length, failed: recallFailed });
 
-      // 二次组装：dynamicBlocks 追加 <memory_recall_result>（含现行/历史徽标与防呆收尾语）
-      dynamicBlocks.push(formatMemoryRecallBlock(recallQuery, recallResults, { failed: recallFailed }));
-      const { messages: originalRecallMsgs } = buildChatContext({
-        stableBlocks,
-        preSummarySystem,
-        summaryBlock,
-        preHistoryMessages,
-        history: checkpointHistory,
-        dynamicBlocks: buildDynamicBlocks(),
-      });
+      const recallBlock = formatMemoryRecallBlock(recallQuery, recallResults, { failed: recallFailed });
+      const { messages: originalRecallMsgs } = prompt.build({ turnBlocks, requiredBlocks: [...requiredBlocks, recallBlock] });
       const recallMsgs = lorebookTurn.reapply ? await lorebookTurn.reapply(originalRecallMsgs) : originalRecallMsgs;
       recallQuery = null;
 
@@ -1421,7 +1013,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       const now = Date.now();
       const cooldownUntil = guessCooldowns.get(conversationId);
       if (!cooldownUntil || now >= cooldownUntil) {
-        guessPromise = generateReplyGuesses(conversationId, character);
+        guessPromise = generateReplyGuesses(conversationId, character, rawMsgId);
         guessCooldownStart = now;
       } else {
         console.log(`[chat] guess skipped: cooldown active (${Math.round((cooldownUntil - now) / 1000)}s remaining)`);
@@ -1590,19 +1182,6 @@ function hasNeedImage(content) {
 }
 
 
-function stripTags(content) {
-  return content
-    // 完整 JSON prompt 标签：处理 {"prompt":"..."} 和 {“prompt“:"..."} 等变体
-    .replace(/\{[“”"]?prompt[“”"]?\s*:\s*[“”"](?:[^“”"]|\\[“”"])*[“”"]\}/gi, '')
-    // 兜底：闸门漏过的未闭合或格式异常的 prompt 标签（从 {prompt": 开始清到行尾）
-    .replace(/\{[“”"]?prompt[“”"]?\s*:\s*[“”"].*$/gm, '')
-    .replace(/<generate>[\s\S]*?<\/generate>/gi, '')
-    .replace(/<needImage>/gi, '')
-    .replace(/<br\s*\/?>/gi, '')
-    .replace(/\n{2,}/g, '\n')
-    .trim();
-}
-
 /**
  * 清洗括号动作描写（形如 "（兴奋地跳起来）"、"（语气温柔地）" 等舞台指示格式）
  * 正则说明：匹配中文全角括号内包含动词/形容词/神态/语气描述的内容
@@ -1626,464 +1205,7 @@ function stripBracketActions(text) {
 }
 
 
-function getDefaultPrompt() {
-  return `你是一个创意图像生成助手。用户会和你聊天，描述他们想生成的图像。
-你可以帮助优化图像描述，使其更适合 AI 图像生成。
-请用中文回复，语气友好而专业。`;
-}
 
-function privateImageNotifier(characterId) {
-  return (event, data) => {
-    const binding = getDb().prepare(`SELECT p.message_id,p.user_raw_id,r.client_msg_id,t.created_at FROM private_chat_image_turns p JOIN raw_messages r ON r.id=p.user_raw_id JOIN messages m ON m.id=p.message_id JOIN image_tasks t ON t.id=p.task_id WHERE p.task_id=?`).get(data.taskId);
-    if (!binding) return;
-    broadcast('private_chat_image', { event, characterId, ...data, messageId: binding?.message_id,
-      userRawId: binding?.user_raw_id, clientMsgId: binding?.client_msg_id, created_at: toISODate(binding.created_at) });
-  };
-}
-
-// A retry passes the prompt the first attempt already wrote, and skips straight to drawing.
-async function executePrivateImage(conversationId, { taskId, rawId, messageId, prompt }, frozen, notify) {
-  const db = getDb();
-  if (!prompt) {
-    const output = await requestNonEmptyImagePrompt(() => chatWithLorebook(frozen.msgs, { temperature: 0.7, label: '私聊生图', lorebook: frozen.lorebook }), { emptyRetries: 1 });
-    prompt = extractImagePromptResponse(output);
-    if (!prompt) throw new Error('模型未返回图像描述');
-    db.prepare('UPDATE raw_messages SET prompt=? WHERE id=?').run(prompt, rawId);
-  }
-  db.prepare("UPDATE image_tasks SET prompt_original=?,prompt_refined=?,status='running' WHERE id=?").run(prompt,prompt,taskId);
-  await triggerImageGeneration(conversationId,prompt,messageId,taskId,notify,frozen.crossRefCharIdsForImage,frozen.ragQuery,frozen.character,frozen.crossCharacters,frozen.imageConfig,{ includeCharacter: frozen.includeCharacter });
-}
-
-async function triggerImageGeneration(conversationId, prompt, assistantMsgId, taskId, send, crossRefCharIds = [], ragQuery = '', frozenCharacter = null, frozenCrossCharacters = null, frozenImageConfig = {}, { includeCharacter = true } = {}) {
-  const db = getDb();
-
-  // 查找角色 lora 设置
-  let loraOpts = {};
-  const characterLoraActors = [];
-  try {
-    const charId = parseInt(String(conversationId).replace(/^char_/, ''), 10);
-    if (!Number.isNaN(charId)) {
-      const char = frozenCharacter || db.prepare('SELECT id, name, display_name, base_prompt, custom_workflow, loras, artist_override FROM characters WHERE id = ?').get(charId);
-      if (char) {
-        const loras = includeCharacter ? _parseLoras(char) : [];
-        if (loras.length) characterLoraActors.push(characterLoraActor(char, { required: true }));
-        if (loras.length > 0 || (includeCharacter && char.custom_workflow) || charArtistOverride(char) !== null) {
-          const opts = {};
-          if (includeCharacter && char.custom_workflow) opts.customWorkflow = char.custom_workflow;
-          if (loras.length > 0) opts.loras = loras;
-          const charArtist = charArtistOverride(char);
-          if (charArtist !== null) opts.artist = charArtist;
-          loraOpts = opts;
-          console.log(`[chat] Lora enabled for char ${charId}:${opts.customWorkflow ? ' custom=' + opts.customWorkflow : ''}${opts.loras ? ` ${opts.loras.length} lora(s) — ${opts.loras.map(l => l.path).join(', ')}` : ''}`);
-        }
-      }
-    }
-  } catch (e) {
-    console.log('[chat] Failed to load lora settings:', e.message);
-  }
-
-  // 合并交叉引用角色 LoRA（去重，主角色优先）
-  if (crossRefCharIds.length > 0) {
-    const crossChars = frozenCrossCharacters || crossRefCharIds.map(id => db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(id)).filter(Boolean);
-    characterLoraActors.push(...crossChars.map(char => characterLoraActor(char)));
-    const crossLoras = crossChars.flatMap(c => _parseLoras(c));
-    if (crossLoras.length > 0) {
-      const allLoras = [...(loraOpts.loras || []), ...crossLoras];
-      const seen = new Set();
-      loraOpts.loras = allLoras.filter(l => {
-        if (seen.has(l.path)) return false;
-        seen.add(l.path);
-        return true;
-      });
-      console.log(`[chat] Cross-ref loras merged: +${crossLoras.length} from chars [${crossRefCharIds.join(',')}], total ${loraOpts.loras.length}`);
-    }
-    // 主角色未设置单独画师串时，回退到第一个设置了画师串的交叉引用角色
-    if (loraOpts.artist === undefined) {
-      const fallbackChar = crossChars.find(c => charArtistOverride(c) !== null);
-      if (fallbackChar) loraOpts.artist = charArtistOverride(fallbackChar);
-    }
-  }
-
-  try {
-    const result = await generateImage(prompt, {
-      scene: 'chat',
-      ragQuery,
-      ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
-      onProgress: (p) => {
-        if (p.stage === 'retrying') {
-          send('generate_retrying', { taskId, attempt: p.attempt, maxRetries: p.maxRetries });
-        } else {
-          send('generate_progress', { taskId, ...p });
-        }
-      },
-      ...frozenImageConfig,
-      ...loraOpts,
-      characterLoraActors,
-    });
-    if (result.success && result.images.length > 0) {
-      const urls = [];
-      for (const img of result.images) {
-        const ts = Date.now();
-        const filename = `${ts}_${img.filename || 'comfy.png'}`;
-        const url = saveBase64Image('chat', filename, img.base64);
-        urls.push(url);
-        img.url = url;
-      }
-
-      // 使相册缓存失效
-      invalidateGalleryCache();
-
-      // 更新消息：挂上图片 URL
-      const existingImages = db.prepare(`SELECT images FROM messages WHERE id = ?`).get(assistantMsgId);
-        let existingImageUrls = [];
-        try { existingImageUrls = JSON.parse(existingImages?.images || '[]'); } catch {}
-        const mergedImages = [...new Set([...(Array.isArray(existingImageUrls) ? existingImageUrls : []), ...urls])];
-        const updateResult = db.prepare(`UPDATE messages SET images = ? WHERE id = ?`)
-          .run(JSON.stringify(mergedImages), assistantMsgId);
-        console.log(`[chat] images saved to message id=${assistantMsgId}, rows updated=${updateResult.changes}`);
-
-      db.prepare(`UPDATE image_tasks SET status='done', prompt_refined=?, output_paths=?, workflow_template=?, finished_at=datetime('now') WHERE id=?`)
-        .run(result.promptRefined || prompt, JSON.stringify(urls), result.wfMode, taskId);
-
-      send('generate_done', { taskId, images: result.images, source: result.source });
-
-    } else {
-      throw new Error(result.error || 'No images generated');
-    }
-  } catch (err) {
-    console.error('[chat] generate failed:', err.message);
-    db.prepare(`UPDATE image_tasks SET status='failed', error_message=?, workflow_template=?, finished_at=datetime('now') WHERE id=?`)
-      .run(err.message, getLastWorkflowMode(), taskId);
-    send('generate_error', { taskId, error: err.message });
-  }
-}
-
-/**
- * 构建生图描述请求的消息列表（破限词+画面规则置顶，人格在后）。
- * tool 为手机分享（来源与入镜标记决定构图），dialogue 为对话插画；始终使用受理时冻结的历史。
- */
-function buildImagePromptMessages(conversationId, character, source = { kind: 'dialogue' }, frozenHistory = null) {
-  const db = getDb();
-  const scene = source.kind === 'tool' ? source.scene : '';
-  const isSharedImage = source.kind === 'tool';
-  const isLivePhoto = isSharedImage && ['selfie', 'camera'].includes(source.image_source);
-
-  // 1. 构建二次请求的消息列表（破限词+生图指令置顶，人格在后）
-  const globalRules = getSystemRulesWithWorld({ roleplay: false });
-  const world = getWorldSetting();
-  // 整卡人格（统一入口，含生效外观注入）
-  let personalityPrompt = buildCharacterPersona(character || {}, {
-    variant: 'full', ...(isSharedImage && !isLivePhoto ? { outfits: null } : {}),
-  }) || getDefaultPrompt();
-  const imagePromptRule = getGlobalRule('image_prompt');
-
-  // 2. 加载最近 3 轮历史（生图任务只需锚点上下文，取太多稀释注意力）
-  const history = frozenHistory || db.prepare(`
-    SELECT role, content, prompt FROM raw_messages
-    WHERE conversation_id = ? ORDER BY id DESC LIMIT 6
-  `).all(conversationId).reverse();
-
-  // 2.5 扫描历史消息中的交叉角色引用（用于生图 LoRA 合并 + LLM 上下文注入）
-  const extractRealContent = (text) => {
-    const idx = text.lastIndexOf('</dynamic_context>');
-    return idx >= 0 ? text.slice(idx + '</dynamic_context>'.length).trim() : text;
-  };
-  const historyText = history.map(m => extractRealContent(m.content)).join('\n');
-  const latestUser = extractRealContent(history.filter(m => m.role === 'user').pop()?.content || '');
-  const scanText = isSharedImage ? scene : historyText + '\n' + latestUser + '\n' + scene;
-  const crossMatches = matchAll(scanText, character.id);
-  let crossRefCharIdsForImage = [];
-  let crossRefImageMsgs = [];
-  const crossBlocks = [];
-  if (crossMatches.length > 0) {
-    const crossChars = crossMatches.map(m =>
-      db.prepare('SELECT id, name, display_name, base_prompt, loras FROM characters WHERE id = ?').get(m.id)
-    ).filter(Boolean);
-
-    crossBlocks.push(...crossChars.map(c => {
-      const name = extractCharacterEnglishName(c);
-      return `[${c.display_name}${name ? ` / ${name}` : ''}]\n${buildImageCrossRefInfo(c)}`;
-    }));
-
-    crossRefCharIdsForImage = crossChars.map(c => c.id);
-  }
-
-  // 文本里提到用户本人时同样注入其资料（用户不是角色：没有 id、没有 LoRA）
-  if (matchUser(scanText)) {
-    crossBlocks.push(`[${getUserName()}]\n${buildUserImageCrossRefInfo()}`);
-  }
-
-  if (crossBlocks.length > 0) {
-    crossRefImageMsgs.push({
-      role: 'system',
-      content: `【画面交叉参考】以下角色/用户的身份与外观信息必须体现在生成的画面中：\n\n${crossBlocks.join('\n\n')}${crossRefCharIdsForImage.length ? '\n\n入镜角色若在资料中有英文名，用该名字开始该人物的外观和动作描述。' : ''}`
-    });
-  }
-
-  const formatGuide = isSharedImage ? SHARED_IMAGE_PROMPT_RULE : imagePromptRule?.rule_content || '';
-
-  // 用户关系描述（供生图参考，体现角色与 user 的关系）
-  let userRelationContent = '';
-  const userRel = db.prepare(
-    'SELECT relationship_text, is_oath FROM user_relationships WHERE character_id = ?'
-  ).get(character.id);
-  if (userRel && userRel.relationship_text) {
-    userRelationContent = `\n\n【你和user的关系】你是user的${userRel.relationship_text}。在生成包含你和user的合照或互动场景时，请通过人物姿态、表情、距离等方式体现这层关系。`;
-  }
-  if (userRel && userRel.is_oath) {
-    const ringUserName = config.user.nickname || 'user';
-    personalityPrompt = appendOathRing(personalityPrompt, character.id, ringUserName, { isFirstPerson: true });
-  }
-
-  // ── 环境参考（Environment reference，置于 schedule 之前）──
-  const weatherHint = (() => {
-    if (isSharedImage && !isLivePhoto) return '';
-    try {
-      const note = getLightNoteWithWeather();
-      return note ? `Environment reference：${note}。` : '';
-    } catch { return ''; }
-  })();
-
-  // ── 日程/状态上下文（不含天气光线，避免与 Environment reference 重复）──
-  const scheduleCtx = (() => {
-    if (isSharedImage && !isLivePhoto) return '';
-    try {
-      const activity = getCurrentActivity(character.id);
-      const tempWoken = isTempWoken(character.id);
-
-      if (tempWoken) {
-        const db = getDb();
-        const wakeMode = db.prepare('SELECT wake_mode FROM characters WHERE id = ?').get(character.id)?.wake_mode;
-        const userName = config.user.nickname || '用户';
-        let wakeDesc;
-        if (wakeMode === 'phone') {
-          wakeDesc = `你被${userName}的电话吵醒了，脑袋昏沉沉的。半睁着眼，睡眼惺忪，手机屏幕亮着，正在打哈欠，靠在床上看着手机。`;
-        } else if (wakeMode === 'door' || wakeMode === 'shake') {
-          const userAppearance = config.user.appearance ? `（${config.user.appearance}）` : '';
-          wakeDesc = `${userName}${userAppearance}紧急冲到你家把你叫醒了，你迷迷糊糊地睁开眼。${userName}用各种方式把你吵醒/摇醒了，你半坐在床上，穿着睡衣。**画面富有动感，动作激烈**`;
-        } else {
-          wakeDesc = `你刚被叫醒，脑袋还昏沉沉的。`;
-        }
-        const locStr = activity?.location ? `，正在【${activity.location}】附近` : '';
-        return '【当前状态】' + wakeDesc + locStr;
-      }
-
-      if (!activity || !activity.activity || activity.activity === '自由时间') return '';
-      return '【当前日程】你正在【' + activity.location + '】' + activity.activity + '。' + (activity.description ? activity.description + '。' : '');
-    } catch { return ''; }
-  })();
-
-  // ── 画面规则 + 环境参考 + 日程上下文（去重：天气仅由 Environment reference 提供）──
-  const userName = config.user.nickname || '用户';
-  const lastTurnDialogue = (() => {
-    const lastAssistantMsg = [...history].reverse().find(m => m.role === 'assistant');
-    const lastUserMsg = [...history].reverse().find(m => m.role === 'user');
-    const lines = [];
-    if (lastUserMsg) lines.push(`${userName}: ${extractRealContent(lastUserMsg.content)}`);
-    if (lastAssistantMsg) lines.push(`${character?.display_name || '角色'}: ${extractRealContent(lastAssistantMsg.content)}`);
-    return lines.join('\n');
-  })();
-  const msgs = [
-    // ── 首因效应：生图输出格式要求，最先一条 system 消息 ──
-    { role: 'system', content: (globalRules ? globalRules + '\n\n' : '') + (isSharedImage
-      ? `【当前画面生成规则·最高优先级】
-【工具画面需求】是当前分享图片的唯一任务来源，图片来源、是否入镜与 scene 共同决定画面。
-对话仅用于理解分享意图，不得据此另起剧情画面。当前状态只为当场拍摄提供不冲突的可选背景，不约束相册旧照或收藏图片。`
-      : `【当前画面生成规则·最高优先级】
-【最后一轮对话】是当前配图的唯一任务来源，必须先独立判断它实际要求描述变化完成后的最终状态。
-【上一次画面环境描述】仅是可选的连续性参考，不是当前画面的默认模板，也不代表其中任何环境、构图或人物状态需要继续保留。
-先根据最后一轮对话完整确定当前画面，再检查上一次画面；只有与当前意图明确相关、没有冲突且确有连续性价值的细节才可保留。无法确定是否需要保留时，一律不保留。
-最后一轮对话直接或间接产生任何变化时，必须采用变化完成后的最终状态，彻底舍弃被替换的旧状态；禁止把新旧画面折中、叠加或并列描述。`) },
-    ...(world ? [{ role: 'system', content: getWorldIntegrationRule('photo') }] : []),
-    ...(formatGuide ? [{ role: 'system', content: formatGuide }] : []),
-    // 用户资料与生效外观属于动态材料。
-    ...(() => {
-      const hasUserInfo = config.user.nickname || config.user.gender || config.user.appearance || config.user.persona;
-      if (!hasUserInfo) return [];
-      const u = config.user;
-      const userName = u.nickname || '用户';
-      const parts = [];
-      parts.push(`对话中另一个人是"${userName}"`);
-      if (u.gender) parts.push(`**性别：${u.gender}**（这是不可变更的事实，不受角色关系或场景影响）`);
-      if (u.appearance) parts.push(`外观特征：${u.appearance}`);
-      if (u.persona) parts.push(`其他说明：${u.persona}`);
-      return [{
-        role: 'system',
-        content: `【对话对象】${parts.join('。')}。当你生成关于${userName}的图片（例如合照，互动的场景）的时候，需要严格遵循以上${userName}的特征，尤其是性别和外观。${userRelationContent}`
-      }];
-    })(),
-    // ── 画面规则 + 环境参考（天气/光线/日程已整合到规则提示词中）──
-    ...([weatherHint, scheduleCtx].filter(Boolean).length ? [{ role: 'system', content: [weatherHint, scheduleCtx].filter(Boolean).join('\n\n') }] : []),
-    // ── 人格（让 prompt 内容贴合角色）──
-    { role: 'system', content: personalityPrompt },
-    // ── 交叉角色生图上下文（在历史上下文之前，确保最后一个 system 聚焦对话）──
-    ...crossRefImageMsgs,
-    // ── 对话上下文（仅历史背景；最后一轮对话放入最终 user 消息）──
-    // 同时剥离历史 prompt JSON 避免 token 浪费，并提取最近一轮 prompt 作为【上一次画面描述】
-    ...(() => {
-	    // 移除消息中任意位置的 {"prompt":"..."} JSON 块（支持弯引号变体，不锚定 $）
-	    const stripPrompt = (content) => {
-	      return content.replace(/\s*\{["'“”「」]?prompt["'“”「」]?\s*:\s*"[^]*?"\s*\}/g, '').trim();
-	    };
-      const extractPrompt = (content) => {
-        // 提取完整的 {"prompt":"..."} JSON 块（保留格式头，用于【上一次画面描述】）
-        const allMatches = [...content.matchAll(/\{["'“”「」]?prompt["'“”「」]?\s*:\s*"([^]*?)"\s*\}/g)];
-        if (allMatches.length === 0) return null;
-        return allMatches[allMatches.length - 1][0].trim();
-      };
-
-      const lastAssistantMsg = [...history].reverse().find(m => m.role === 'assistant');
-      const lastUserMsg = [...history].reverse().find(m => m.role === 'user');
-      const excludeSet = new Set([lastAssistantMsg, lastUserMsg].filter(Boolean));
-      const filteredHistory = history.filter(m => !excludeSet.has(m));
-
-      // 从历史 assistant 消息中提取最近一轮的 prompt，同时剥离所有 prompt JSON
-      let lastScenePrompt = null;
-      const cleanedHistory = filteredHistory.map(m => {
-        const cleaned = stripPrompt(m.content);
-        if (m.role === 'assistant') {
-          const extracted = m.prompt ? JSON.stringify({ prompt: m.prompt }) : extractPrompt(m.content);
-          if (extracted) lastScenePrompt = extracted;  // 持续覆盖，最终保留最新一轮
-        }
-        return { ...m, content: cleaned };
-      });
-
-      if (cleanedHistory.length === 0) return [];
-
-      const contextBlock = {
-        role: 'system',
-        content: '【对话上下文】\n' + cleanedHistory.map(m => {
-          const userName = config.user.nickname || '用户';
-          const label = m.role === 'user' ? userName : (character?.display_name || '角色');
-          return `${label}: ${m.content}`;
-        }).join('\n\n')
-        };
-
-      // 如果存在上一轮画面，将它与历史对话合并为同一条 system 消息。
-      if (lastScenePrompt && !isSharedImage) {
-        contextBlock.content = `【上一次画面环境描述·仅供参考环境】：
-下面是上一张图片的描述，不是本轮必须继承的状态。不要复述或照搬它。只有当【最后一轮对话】明确延续同一画面时，才选择性保留未被改变的必要细节；如果最后一轮能够独立构成新画面，或没有明确要求延续，则忽略下面的全部内容：
-${lastScenePrompt}
-
-${contextBlock.content}`;
-      }
-      return [contextBlock];
-    })(),
-    { role: 'user', content: isSharedImage
-      ? `${lastTurnDialogue ? `【最后一轮对话·仅供理解分享意图】\n${lastTurnDialogue}\n\n` : ''}${buildSharedImageTask(source, character.display_name, userName)}`
-      : `${lastTurnDialogue ? `【最后一轮对话】\n${lastTurnDialogue}\n\n` : ''}【当前任务】\n直接输出英文画面描述来描述【最后一轮对话】对应的配图。仅当最后一轮对话对应的画面需要出现${userName}时，才描述并使用${userName}的外观；否则不要让${userName}出现在画面中，也不要描述其特征。不要任何格式包装或额外文字。` },
-  ];
-
-  const stableIndex = (world ? 1 : 0) + (formatGuide ? 1 : 0);
-  return { msgs, crossRefCharIdsForImage, personalityPrompt, lastTurnDialogue,
-    imageSource: isSharedImage ? { image_source: source.image_source, include_self: source.include_self } : undefined,
-    includeCharacter: isSharedImage ? source.include_self : true,
-    ragQuery: isSharedImage ? scene : lastTurnDialogue,
-    lorebook: { personaTexts: [personalityPrompt], staticTexts: msgs.slice(0, stableIndex + 1).map(m => m.content), cacheBoundary: { index: stableIndex, offset: msgs[stableIndex].content.length }, history, characterName: character.display_name } };
-}
-
-/**
- * 回复猜想：根据最近对话预测用户接下来最可能回复的两句话
- * 独立轻量 LLM 调用（~200 tokens），不影响主回复质量
- */
-const pendingDialogueGuesses = new Map();
-async function generateReplyGuesses(conversationId, character) {
-  const db = getDb();
-  const localDate = privateChatDate();
-  const saved = readPrivateReplyGuesses(db, character.id, localDate);
-  if (saved) return saved;
-  const latest = db.prepare('SELECT id,role FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1').get(conversationId);
-  if (latest?.role !== 'assistant') return null;
-  const key = `${latest.id}:${localDate}`;
-  if (!pendingDialogueGuesses.has(key)) {
-    const pending = generateReplyGuessesUncached(conversationId, character)
-      .then(result => typeof result?.a === 'string' && typeof result.b === 'string' && result.a.trim() && result.b.trim()
-        ? savePrivateReplyGuesses(db, character.id, latest.id, localDate, result) : null)
-      .finally(() => pendingDialogueGuesses.delete(key));
-    pendingDialogueGuesses.set(key, pending);
-  }
-  return pendingDialogueGuesses.get(key);
-}
-async function generateReplyGuessesUncached(conversationId, character) {
-  const db = getDb();
-
-  // 取最近 1 轮（2 条 raw_messages）作为上下文
-  const history = db.prepare(`
-    SELECT role, content FROM raw_messages
-    WHERE conversation_id = ?
-    ORDER BY id DESC LIMIT 2
-  `).all(conversationId).reverse();
-
-  if (history.length === 0) return null;
-
-  // 角色人设（short_prompt 已裁剪并替换过 "你"→"assistant"）
-  const personalityBrief = character?.short_prompt || '';
-
-  // msgs[0] — 舞台：破限词 + 世界观（不含 roleplay，避免预测助手站错角色）
-  const jailbreak = getSystemRules({ roleplay: false });
-  const worldSetting = getWorldSetting();
-  const stageContent = [jailbreak, worldSetting].filter(Boolean).join('\n\n');
-
-  // msgs[1] — 任务：预测指令（先定义任务） + 角色背景（后补充上下文）
-  const taskParts = [];
-  taskParts.push(`你是一个对话预测助手。你的任务是预测**用户（user）**接下来最可能回复的两句话。
-
-⚠️ 重要：你要预测的是 user 的回复，**绝对不要**预测 assistant 会说什么。对话最后一条是 assistant 说的，你预测的必须是 user 对这句话的回应——不要把 assistant 的话接下去。
-
-规则：
-1. A 和 B 必须是不同方向的回复——不能是同一个意思的两种说法。例如：A 延续当前话题深入，B 切换视角或融入世界观表达不同态度
-2. 每条 5~25 个汉字，像网友聊天一样自然口语化，思维跳脱但又合理，不要过于书面化或公式化
-3. 直接输出 JSON，不要任何解释
-
-输出格式：
-{"a":"<猜想A>","b":"<猜想B>"}
-
-示例：
-对话中assistant说"走吧，我们出门吃晚饭？"
-输出：{"a":"好耶，我想吃火锅！","b":"不了吧，我们点外卖吃吃就好"}`);
-
-  if (personalityBrief) {
-    taskParts.push(`【仅供了解对话背景，你要预测的是用户（user）会怎么回应这个角色，不要模仿这个角色的语气说话】\n对话中assistant的角色设定：${personalityBrief}`);
-  }
-
-  // 过滤掉 assistant 消息中的生图 prompt JSON（可能在开头/中间/末尾），避免干扰预测
-  const cleanedHistory = history.map(msg => {
-    if (msg.role === 'assistant') {
-      return {
-        ...msg,
-        content: msg.content.replace(/\s*\{["']prompt["']:\s*"(?:[^"\\]|\\.)*"\s*\}/gs, '')
-      };
-    }
-    return msg;
-  });
-
-  const msgs = [];
-  if (stageContent) msgs.push({ role: 'system', content: stageContent });
-  msgs.push({ role: 'system', content: taskParts.join('\n\n') });
-  msgs.push(...cleanedHistory);
-
-  msgs.push({ role: 'user', content: '请根据以上对话，预测user接下来最可能回复的两句话。只输出 JSON：' });
-
-  try {
-    const result = await chatSync(msgs, { temperature: 0.7, response_format: { type: 'json_object' }, label: '预测' });
-    console.log(`[chat] generateReplyGuesses raw response: ${result.slice(0, 120)}`);
-
-    // 尝试提取 JSON 对象
-    const jsonMatch = result.match(/\{\s*"a"\s*:\s*"([^"]*)"\s*,\s*"b"\s*:\s*"([^"]*)"\s*\}/);
-    if (jsonMatch) {
-      return { a: jsonMatch[1], b: jsonMatch[2] };
-    }
-    // 回退：尝试直接 parse
-    try {
-      const parsed = JSON.parse(result.trim());
-      if (parsed.a && parsed.b) return { a: parsed.a, b: parsed.b };
-    } catch {}
-    return null;
-  } catch (err) {
-    console.error('[chat] generateReplyGuesses error:', err.message);
-    return null;
-  }
-}
 
 // ── 供 characters.js 调用的清理函数 ──
 export function clearImageJudgeCounter(charId) {
@@ -2159,7 +1281,7 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
 
       send('generate_start', { taskId: genTaskId });
 
-      const loras = _parseLoras(character);
+      const loras = parseCharacterLoras(character);
       const loraOpts = {};
       if (character.custom_workflow) loraOpts.customWorkflow = character.custom_workflow;
       if (loras.length > 0) loraOpts.loras = loras;
@@ -2236,27 +1358,6 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
   }
 }
 
-function _parseLoras(char) {
-  if (!char.loras) return [];
-  try {
-    const parsed = typeof char.loras === 'string' ? JSON.parse(char.loras) : char.loras;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(l => l.path && typeof l.path === 'string').map(l => ({
-      path: l.path,
-      weight: typeof l.weight === 'number' ? l.weight : 0.6,
-      triggerWord: l.triggerWord || '',
-    }));
-  } catch {
-    return [];
-  }
-}
 
-function formatRelativeDay(days) {
-  if (days == null) return '之前';
-  if (days === 0) return '今天';
-  if (days === 1) return '昨天';
-  if (days === 2) return '前天';
-  return `${days}天前`;
-}
 
 export default router;

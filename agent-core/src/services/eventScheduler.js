@@ -16,6 +16,8 @@ import { generateEvent, concludeEvent, getUrgencyLevel } from './eventGenerator.
 import { concludeTownNpcEvent, expireTownNpcEvent } from './town/townNpcEventGenerator.js';
 import { isMapFocused } from './town/townService.js';
 import { broadcastEventUrgency } from './eventNotificationBus.js';
+import { queueProactiveGuesses } from './privateChatGuesses.js';
+import { recordUnreadPrivateReply } from './privateChatState.js';
 import { broadcastProactiveMessage } from './notificationBus.js';
 import { config } from '../config.js';
 import { splitText } from '../utils/sentenceSplitter.js';
@@ -236,10 +238,11 @@ async function checkHalfTimeNotifications() {
   try {
     // 对于 status='open' 且 half_time_notified=0 的事件，检查是否已经过半
     const halfTimeEvents = db.prepare(`
-      SELECT ce.*, c.display_name, c.base_prompt, c.avatar_path
+      SELECT ce.*, c.name AS character_name, c.display_name, c.base_prompt, c.short_prompt, c.avatar_path
       FROM character_events ce
       JOIN characters c ON c.id = ce.character_id
       WHERE ce.status = 'open'
+        AND c.events_disabled = 0
         AND ce.half_time_notified = 0
         AND ce.engaged = 0
         AND datetime(ce.created_at, '+' || ((julianday(ce.expires_at) - julianday(ce.created_at)) * 24 * 60 / 2) || ' minutes') <= datetime('now')
@@ -290,46 +293,27 @@ ${eventRules}`;
 
         // 写入消息（分句）
         const conversationId = `char_${event.character_id}`;
-        const rawResult = db.prepare(`INSERT INTO raw_messages (conversation_id, role, content) VALUES (?, 'assistant', ?)`).run(conversationId, greeting);
-        const rawId = rawResult.lastInsertRowid;
-
         const segments = splitText(greeting);
-        let firstMsgId;
-        const msgIds = [];
-        if (segments.length === 0) {
-          const r = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, seq, is_proactive, event_id) VALUES (?, ?, 'assistant', ?, 0, 1, ?)`)
-            .run(conversationId, rawId, greeting, event.id);
-          firstMsgId = r.lastInsertRowid;
-          msgIds.push(r.lastInsertRowid);
-        } else {
-          const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, seq, is_proactive, event_id) VALUES (?, ?, 'assistant', ?, ?, 1, ?)`);
-          for (let i = 0; i < segments.length; i++) {
-            const r = insertMsg.run(conversationId, rawId, segments[i], i, event.id);
-            msgIds.push(r.lastInsertRowid);
-            if (i === 0) firstMsgId = r.lastInsertRowid;
-          }
-        }
-
-        // 奇遇分享卡片气泡
-        const cardSnapshot = JSON.stringify({
-          title: event.title,
-          description: event.description,
-          image: event.image || null,
-          expires_at: event.expires_at,
-        });
-        let cardMsgId = null;
-        try {
-          const cardSeq = segments.length > 0 ? segments.length : 1;
-          const cardResult = db.prepare(
-            `INSERT INTO messages (conversation_id, raw_id, role, content, seq, is_proactive, event_id) VALUES (?, NULL, 'assistant', ?, ?, 1, ?)`
-          ).run(conversationId, cardSnapshot, cardSeq, event.id);
-          cardMsgId = cardResult.lastInsertRowid;
-        } catch (err) {
-          console.error(`[eventScheduler] Failed to write event card message:`, err.message);
-        }
-
-        // 递增 proactive_streak
-        db.prepare(`UPDATE characters SET proactive_streak = COALESCE(proactive_streak, 0) + 1 WHERE id = ?`).run(event.character_id);
+        const delivery = db.transaction(() => {
+          const claimed = db.prepare(`UPDATE character_events SET half_time_notified=1 WHERE id=?
+            AND half_time_notified=0 AND status='open' AND engaged=0 AND datetime(expires_at)>datetime('now')
+            AND EXISTS (SELECT 1 FROM characters WHERE id=? AND events_disabled=0)`).run(event.id, event.character_id);
+          if (!claimed.changes) return null;
+          const rawId = db.prepare(`INSERT INTO raw_messages (conversation_id,role,content) VALUES (?,'assistant',?)`)
+            .run(conversationId, greeting).lastInsertRowid;
+          const insert = db.prepare(`INSERT INTO messages (conversation_id,raw_id,role,content,seq,is_proactive,event_id)
+            VALUES (?,?,'assistant',?,?,1,?)`);
+          const msgIds = (segments.length ? segments : [greeting]).map((text, seq) =>
+            insert.run(conversationId, rawId, text, seq, event.id).lastInsertRowid);
+          const cardSnapshot = JSON.stringify({
+            title: event.title, description: event.description, image: event.image || null, expires_at: event.expires_at,
+          });
+          const cardMsgId = insert.run(conversationId, rawId, cardSnapshot, msgIds.length, event.id).lastInsertRowid;
+          recordUnreadPrivateReply(db, event.character_id, rawId);
+          return { rawId, msgIds, cardMsgId };
+        })();
+        if (!delivery) continue;
+        const { rawId, msgIds, cardMsgId } = delivery;
 
         // SSE 广播
         broadcastProactiveMessage({
@@ -339,7 +323,7 @@ ${eventRules}`;
           content: greeting,
           segments,
           msg_ids: msgIds,
-          msg_id: firstMsgId,
+          msg_id: msgIds[0],
           raw_id: rawId,
           images: null,
           created_at: new Date().toISOString(),
@@ -360,8 +344,10 @@ ${eventRules}`;
           expires_at: event.expires_at,
         });
 
-        // 全部成功后再标记 notified，LLM/DB/广播任一失败时可重试
-        db.prepare(`UPDATE character_events SET half_time_notified = 1 WHERE id = ?`).run(event.id);
+        queueProactiveGuesses({
+          id: event.character_id, name: event.character_name, display_name: event.display_name,
+          base_prompt: event.base_prompt, short_prompt: event.short_prompt,
+        }, rawId);
       } catch (err) {
         console.error(`[eventScheduler] Half-time notification error:`, err.message);
       }

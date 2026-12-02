@@ -356,15 +356,17 @@ router.put('/features', (req, res) => {
   res.json({ ok: true, features: config.features });
 });
 
-// PUT /api/config/proactive-freq — 更新主动聊天频率 0~1
+// 旧客户端只提交数值：0 暂停，正数选择对应的固定间隔。
 router.put('/proactive-freq', (req, res) => {
-  const { value } = req.body;
-  if (value == null || typeof value !== 'number' || value < 0 || value > 1) {
-    return res.status(400).json({ error: 'value must be 0~1' });
+  const { value, mode = 'interval' } = req.body || {};
+  if (!Number.isFinite(value) || value < 0 || value > 8 || !['smart', 'interval'].includes(mode)) {
+    return res.status(400).json({ error: '频率须在 0 到 8 之间，模式须为 smart 或 interval' });
   }
-  updateProactiveFreq(value);
-  restartProactiveFreq();
-  res.json({ ok: true, proactiveChatFreq: config.features.proactiveChatFreq });
+  if (config.features.proactiveChatFreq !== value || config.features.proactiveChatMode !== mode) {
+    updateProactiveFreq(value, mode);
+    restartProactiveFreq();
+  }
+  res.json({ ok: true, proactiveChatFreq: config.features.proactiveChatFreq, proactiveChatMode: config.features.proactiveChatMode });
 });
 
 // PUT /api/config/event-freq — 更新奇遇触发频率 0~1

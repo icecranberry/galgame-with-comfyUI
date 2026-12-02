@@ -1,5 +1,6 @@
 import { chatSync } from '../llm/llm-client.js';
 import { speechText } from './speechText.js';
+import { isEventShareCard } from './privateChatNarration.js';
 
 export const SPEECH_EMOTION_VERSION = 'context-vector-v2';
 export const EMOTION_KEYS = Object.freeze(['happy', 'angry', 'sad', 'afraid', 'disgusted', 'melancholic', 'surprised', 'calm']);
@@ -28,12 +29,13 @@ export function speechEmotionContext(db, messageId, emojiKeys = []) {
   const privateSpeaker = privateId ? db.prepare('SELECT display_name,name FROM characters WHERE id=?').get(privateId) : null;
   const neighbor = side => {
     const previous = side === 'previous';
-    const rows = db.prepare(`SELECT m.role,m.content,c.display_name,c.name FROM messages m
+    const rows = db.prepare(`SELECT m.role,m.content,m.event_id,m.raw_id,c.display_name,c.name FROM messages m
       LEFT JOIN characters c ON c.id=m.speaker_character_id
       WHERE m.conversation_id=? AND m.id ${previous ? '<' : '>'} ? AND m.role IN ('user','assistant')
       AND (m.event_id IS NULL OR m.raw_id IS NOT NULL)
       ORDER BY m.id ${previous ? 'DESC' : 'ASC'} LIMIT 12`).all(current.conversation_id, current.id);
     for (const row of rows) {
+      if (isEventShareCard(row)) continue;
       const text = contextSentence(row.content, side, emojiKeys);
       if (text) return { role: row.role, speaker: row.display_name || row.name || (row.role === 'assistant' && (privateSpeaker?.display_name || privateSpeaker?.name)) || row.role, text };
     }
