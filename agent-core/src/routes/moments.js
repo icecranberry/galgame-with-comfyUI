@@ -3,6 +3,7 @@ import { scheduleMomentCompanions } from '../services/scheduleParticipants.js';
 import { Router } from 'express';
 import { saveBase64Image } from '../services/imagePaths.js';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { isMomentDreamEnabled } from '../db/settings.js';
 import { chatWithPreset } from '../services/presets/narrative.js';
 import { config } from '../config.js';
 import { getMomentDelay } from '../services/momentTiming.js';
@@ -652,6 +653,10 @@ async function generateMomentPost(character, opts = {}) {
 }
 async function generateMomentPostImpl(character, opts = {}) {
   const db = getDb();
+  const dreamEnabled = isMomentDreamEnabled();
+  if (opts.mode === 'dream' && !dreamEnabled) {
+    throw Object.assign(new Error('做梦 / 幻想已关闭，请在朋友圈话题库中开启'), { status: 409 });
+  }
 
   // 手动点题按 id 读取原条目；checked 只影响自动抽取，不限制手动发送。
   // 在创建帖子和更改调度时间前验证，失效话题不能悄悄退回随机抽题。
@@ -689,7 +694,7 @@ async function generateMomentPostImpl(character, opts = {}) {
   db.prepare('UPDATE characters SET next_moment_at = ? WHERE id = ?')
     .run(toSQLite(lockNextAt), character.id);
 
-  // 1. 随机发帖：5% 做梦/幻想，10% 自由发挥，85% 话题模式。
+  // 1. 随机发帖：10% 自由发挥，开启时另有 5% 做梦/幻想，其余走话题库。
   let pickedTopic = null;
   let combinedStyle = '';
   let isDreamMode = false;
@@ -710,9 +715,9 @@ async function generateMomentPostImpl(character, opts = {}) {
     isDreamMode = true;
   } else {
     const modeRoll = Math.random();
-    if (modeRoll < 0.05) {
+    if (dreamEnabled && modeRoll < 0.05) {
       isDreamMode = true;
-    } else if (modeRoll < 0.15) {
+    } else if (modeRoll >= 0.05 && modeRoll < 0.15) {
       isFreeMode = true;
     } else {
       // 话题库存于 moment_topics 表（用户可在「朋友圈话题库」弹窗中管理），代码侧硬随机避免 LLM 偏见

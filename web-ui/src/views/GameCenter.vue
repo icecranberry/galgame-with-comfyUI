@@ -15,13 +15,15 @@
         <GameAction v-for="item in tabs" :id="`game-tab-${item.value}`" :key="item.value" role="tab" variant="tab" :active="tab === item.value" :aria-selected="tab === item.value" aria-controls="game-shelf" :tabindex="tab === item.value ? 0 : -1" @click="tab = item.value"><GamePixelIcon :name="item.value === 'installed' ? 'cartridge' : 'globe'" />{{ item.label }}<span v-if="item.value === 'installed'" class="arcade-tab-count">{{ installed.length }}</span></GameAction>
       </nav>
       <div v-if="tab === 'community'" class="arcade-toolbar__actions">
-        <label class="arcade-check arcade-nsfw-filter">
-          <input v-model="showNsfw" type="checkbox" aria-controls="game-shelf">
-          <span class="arcade-check__box" aria-hidden="true"></span>
-          <span>显示 NSFW</span>
-        </label>
-        <GameAction v-if="community.length" compact variant="quiet" aria-haspopup="dialog" @click="showGuide = true">开发游戏</GameAction>
-        <GameAction compact variant="quiet" :busy="loading" :disabled="!!busy" @click="discover(true)">刷新工坊 ↻</GameAction>
+        <div class="arcade-toolbar__filters">
+          <label class="arcade-check arcade-nsfw-filter">
+            <input v-model="showNsfw" type="checkbox" aria-controls="game-shelf">
+            <span class="arcade-check__box" aria-hidden="true"></span>
+            <span>显示 NSFW</span>
+          </label>
+          <GameAction compact variant="quiet" :busy="loading" :disabled="!!busy" @click="discover(true)">刷新工坊 ↻</GameAction>
+        </div>
+        <GameAction class="arcade-toolbar__guide" compact variant="outline" aria-haspopup="dialog" @click="showGuide = true">游戏开发指南</GameAction>
       </div>
     </div>
     <div v-if="error" class="arcade-notice" role="alert"><span>{{ error }}</span><GameAction variant="quiet" compact :disabled="!!busy || loading" @click="retryCatalog">重试</GameAction></div>
@@ -76,7 +78,6 @@
             <p>{{ tab === 'community' ? '暂未发现社区作品，也可以通过仓库链接或 ZIP 安装。' : '通过 GitHub 仓库或 ZIP 游戏包，把新的玩法装进来。' }}</p>
             <div class="arcade-empty__actions">
               <GameAction :disabled="!!busy" @click="openImport">安装游戏<GamePixelIcon name="plus" /></GameAction>
-              <GameAction v-if="tab === 'community'" aria-haspopup="dialog" @click="showGuide = true">开发游戏</GameAction>
             </div>
           </template>
         </div>
@@ -313,9 +314,11 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 .arcade-backdrop__art--left { left:clamp(-160px,calc((100% - 1680px)/2),60px);top:100px;transform:rotate(-16deg); }
 .arcade-backdrop__art--right { right:clamp(-160px,calc((100% - 1680px)/2),60px);top:310px;transform:rotate(16deg) scaleX(-1); }
 .arcade-room { position:relative;z-index:1;width:min(1180px,calc(100% - 80px));margin:0 auto;flex:1;display:flex;flex-direction:column;padding-top:22px;padding-bottom:22px; }
-.arcade-toolbar { display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 22px; }
+.arcade-toolbar { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:18px 0 22px; }
 .arcade-toolbar nav { display:flex;gap:14px; }
-.arcade-toolbar__actions { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-inline-start:auto; }
+.arcade-toolbar__actions { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px 16px;margin-inline-start:auto; }
+.arcade-toolbar__filters { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px; }
+.arcade-toolbar__guide { white-space:nowrap; }
 .arcade-tab-count { display:grid;place-items:center;min-width:21px;height:21px;padding:0 4px;background:var(--game-lilac);color:var(--game-cream);font:700 12px/1 ui-monospace,monospace; }
 .arcade-shelf { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px; }
 .arcade-shelf > :is(.arcade-loading,.arcade-empty) { grid-column:1/-1; }
@@ -401,9 +404,10 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 @media(max-width:600px) {
   .arcade-shelf { grid-template-columns:minmax(0,1fr);gap:16px; }
   .cartridge-art { max-height:210px; }
-  .arcade-toolbar__actions { gap:4px; }
+  .arcade-toolbar__actions { gap:8px; }
+  .arcade-toolbar__filters { gap:4px; }
   .arcade-toolbar__actions .game-action--quiet { padding-inline:8px; }
-  .arcade-backdrop__art { width:240px;opacity:.1; }.arcade-backdrop__art--left { left:-170px;top:90px; }.arcade-backdrop__art--right { right:-170px;top:400px; }.arcade-topbar { padding:12px 16px;gap:10px;flex-wrap:wrap; }.arcade-brand { gap:10px; }.arcade-brand strong { font-size:24px; }.arcade-brand__symbol { width:36px;height:33px;font-size:21px; }.arcade-topbar__actions { margin-left:auto;gap:6px; }.arcade-topbar__actions .game-action--quiet { width:44px;padding-inline:0; }.arcade-topbar__actions .game-action--quiet span { display:none; }.arcade-room { width:calc(100% - 36px);padding-bottom:18px; }.arcade-toolbar { margin:16px 0 20px;gap:8px;flex-wrap:wrap; }.arcade-toolbar nav { gap:10px; }.arcade-tab-count { min-width:18px;height:18px;font-size:11px; }.arcade-import-strip { margin-top:22px;padding:16px;gap:12px; }.arcade-import-strip__icon { font-size:25px; }.arcade-import-strip__copy { font-size:14px; }.arcade-import-strip__copy>span { display:none; }.arcade-footer { padding-top:22px;font-size:10px;justify-content:center; }.arcade-footer__pixels { display:none !important; }.arcade-notice { font-size:13px;padding:12px;gap:12px; }.arcade-empty { padding:28px 15px; }.arcade-empty h2 { font-size:20px; }.arcade-input { font-size:16px; }
+  .arcade-backdrop__art { width:240px;opacity:.1; }.arcade-backdrop__art--left { left:-170px;top:90px; }.arcade-backdrop__art--right { right:-170px;top:400px; }.arcade-topbar { padding:12px 16px;gap:10px;flex-wrap:wrap; }.arcade-brand { gap:10px; }.arcade-brand strong { font-size:24px; }.arcade-brand__symbol { width:36px;height:33px;font-size:21px; }.arcade-topbar__actions { margin-left:auto;gap:6px; }.arcade-topbar__actions .game-action--quiet { width:44px;padding-inline:0; }.arcade-topbar__actions .game-action--quiet span { display:none; }.arcade-room { width:calc(100% - 36px);padding-bottom:18px; }.arcade-toolbar { margin:16px 0 20px;gap:8px; }.arcade-toolbar nav { gap:10px; }.arcade-tab-count { min-width:18px;height:18px;font-size:11px; }.arcade-import-strip { margin-top:22px;padding:16px;gap:12px; }.arcade-import-strip__icon { font-size:25px; }.arcade-import-strip__copy { font-size:14px; }.arcade-import-strip__copy>span { display:none; }.arcade-footer { padding-top:22px;font-size:10px;justify-content:center; }.arcade-footer__pixels { display:none !important; }.arcade-notice { font-size:13px;padding:12px;gap:12px; }.arcade-empty { padding:28px 15px; }.arcade-empty h2 { font-size:20px; }.arcade-input { font-size:16px; }
 }
 @media(max-width:360px) { .arcade-topbar { padding-inline:12px; }.arcade-brand { gap:7px; }.arcade-brand strong { font-size:21px; }.arcade-brand__symbol { width:30px;height:30px;font-size:18px; }.arcade-topbar__actions { gap:4px; }.arcade-room { width:calc(100% - 28px); }.arcade-import-strip { padding:13px;gap:10px; }.arcade-import-strip__icon { display:none; } }
 @media(prefers-reduced-motion:reduce) { .arcade-loading__light,.arcade-cartridge--revealed { animation:none; }.arcade-content-enter-active,.arcade-content-leave-active,.arcade-input,.arcade-check__box { transition:none; } }

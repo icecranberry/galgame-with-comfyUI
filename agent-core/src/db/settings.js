@@ -26,6 +26,7 @@ export function getSetting(key) {
 
 export const GLOBAL_LORA_PRESETS_KEY = 'comfy_global_lora_presets';
 export const GLOBAL_LORA_LIBRARY_KEY = 'comfy_global_lora_library';
+export const MOMENT_DREAM_ENABLED_KEY = 'moment_dream_enabled';
 const GLOBAL_LORA_DEFAULT_PRESET_MIGRATED = 'global_lora_default_preset_migrated';
 const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
 
@@ -33,6 +34,7 @@ const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
 const DB_ONLY_KEYS = new Set([
   'games_github',
   'moment_interval_schedule',
+  MOMENT_DREAM_ENABLED_KEY,
   'media_auto_anchor_at',
   'tts_enabled',
   'tts_auto_play',
@@ -70,6 +72,10 @@ export function setSetting(key, value) {
   if (!(key in SETTING_TO_CONFIG) && !key.startsWith('disturb_') && !DB_ONLY_KEYS.has(key)) {
     console.warn(`[config] setSetting("${key}"): key is not registered in SETTING_TO_CONFIG — value will NOT survive restart. Add it to the mapping in db/settings.js.`);
   }
+}
+
+export function isMomentDreamEnabled() {
+  return getSetting(MOMENT_DREAM_ENABLED_KEY) !== 'false';
 }
 
 export function setSettings(values) {

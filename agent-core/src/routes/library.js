@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../db/index.js';
+import { isMomentDreamEnabled, MOMENT_DREAM_ENABLED_KEY, setSetting } from '../db/settings.js';
 import { generateEventTypes, generateTopics, describeLibraryImage } from '../services/libraryGenerator.js';
 
 const router = Router();
@@ -219,6 +220,21 @@ router.get('/topics', (req, res) => {
     `SELECT * FROM moment_topics WHERE is_active = 1 ORDER BY id`
   ).all();
   res.json(rows.map(topicToApi));
+});
+
+router.get('/topics/dream-mode', (_req, res) => {
+  getDb();
+  res.json({ enabled: isMomentDreamEnabled() });
+});
+
+router.put('/topics/dream-mode', (req, res) => {
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    return res.status(400).json({ error: '做梦开关必须为布尔值' });
+  }
+  getDb();
+  setSetting(MOMENT_DREAM_ENABLED_KEY, enabled);
+  res.json({ enabled });
 });
 
 // POST /api/library/topics/set-checked — 批量勾选 / 取消勾选（{ ids: [...] } 或 { all: true }）

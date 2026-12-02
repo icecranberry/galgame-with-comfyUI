@@ -121,6 +121,20 @@
             </div>
             <CollapseTransition :show="systemOpen">
               <div class="card-grid">
+                <div v-if="!isEvents" class="item-card">
+                  <div class="card-main">
+                    <div class="card-title-row dream-title-row">
+                      <span class="card-name">做梦 / 幻想</span>
+                      <linshe-switch
+                        :model-value="dreamEnabled === true"
+                        :disabled="dreamModeBusy || dreamEnabled === null"
+                        aria-label="做梦 / 幻想"
+                        @update:model-value="updateDreamMode"
+                      />
+                    </div>
+                    <div class="card-desc dream-description">开启后，随机发帖有 5% 的机会分享梦境。</div>
+                  </div>
+                </div>
                 <LibraryItemCard
                   v-for="item in systemItems"
                   :key="item.id"
@@ -135,7 +149,7 @@
                   @remove="removeItem"
                   @toggle-check="toggleTopicCheck"
                 />
-                <div v-if="systemItems.length === 0" class="empty-hint">暂无系统条目</div>
+                <div v-if="isEvents && systemItems.length === 0" class="empty-hint">暂无系统条目</div>
               </div>
             </CollapseTransition>
           </div>
@@ -235,6 +249,7 @@ import CardHeightTransition from './CardHeightTransition.vue'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheButton from './ui/LinsheButton.vue'
+import LinsheSwitch from './ui/LinsheSwitch.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -408,6 +423,37 @@ const previewLeavingCount = ref(0)
 const systemItems = computed(() => items.value.filter(i => i.source === 'default'))
 const customItems = computed(() => items.value.filter(i => i.source === 'custom'))
 
+const dreamEnabled = ref(null)
+const dreamModeBusy = ref(false)
+
+async function loadDreamMode() {
+  if (dreamModeBusy.value) return
+  dreamModeBusy.value = true
+  try {
+    dreamEnabled.value = (await api.getMomentDreamMode()).enabled
+  } catch (err) {
+    dreamEnabled.value = null
+    toastFn(err.message || '读取做梦开关失败，请重新打开话题库', 'error')
+  } finally {
+    dreamModeBusy.value = false
+  }
+}
+
+async function updateDreamMode(enabled) {
+  if (dreamModeBusy.value || dreamEnabled.value === null) return
+  const previous = dreamEnabled.value
+  dreamModeBusy.value = true
+  dreamEnabled.value = enabled
+  try {
+    await api.setMomentDreamMode(enabled)
+  } catch (err) {
+    dreamEnabled.value = previous
+    toastFn(err.message || '保存做梦开关失败', 'error')
+  } finally {
+    dreamModeBusy.value = false
+  }
+}
+
 // ── 话题勾选（仅朋友圈话题库；奇遇事件库不启用）──
 // 勾选决定这条话题参不参与抽取，条目本身保留，随时能再勾回来。
 const checkedCount = computed(() => items.value.filter(i => i.checked !== 0).length)
@@ -453,6 +499,7 @@ watch(() => props.modelValue, async (v) => {
     previewVisible.value = false
     previewLeavingCount.value = 0
     load()
+    if (!isEvents.value) loadDreamMode()
     await nextTick()
     directionInput.value?.focus()
   }
@@ -883,7 +930,7 @@ function addItem() {
 }
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
   margin-top: 10px;
   position: relative;
@@ -906,6 +953,8 @@ function addItem() {
   min-height: var(--library-description-min-height, 0);
   display: -webkit-box; -webkit-line-clamp: var(--library-description-lines, 3); -webkit-box-orient: vertical; overflow: hidden;
 }
+.dream-title-row { align-items: center; }
+.dream-description { min-height: 0; }
 .card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tag {
   font-size: 11px; padding: 2px 8px; border-radius: 999px;

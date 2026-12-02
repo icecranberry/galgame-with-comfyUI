@@ -1766,6 +1766,14 @@ export async function listTopics() {
   return request(`/library/topics`)
 }
 
+export function getMomentDreamMode() {
+  return request('/library/topics/dream-mode')
+}
+
+export function setMomentDreamMode(enabled) {
+  return request('/library/topics/dream-mode', { method: 'PUT', body: { enabled } })
+}
+
 export function createTopic(data) {
   return request(`/library/topics`, { method: 'POST', body: data })
 }
