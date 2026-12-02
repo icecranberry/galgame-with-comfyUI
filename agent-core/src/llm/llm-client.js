@@ -7,7 +7,7 @@ import { acquireSlot, releaseSlot } from '../services/llmConcurrency.js';
 import { recordLlmCall } from '../services/llmTelemetry.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './modelCapabilities.js';
 import { AgentStreamTerminationError, buildAgentRequest, readAgentResponse } from './agentStream.js';
-import { acceptContinuation, classifyCompletion, CompletionBlockedError, createRelayTailBuffer, isBlockedError, prepareContinuation } from './continuationGuard.js';
+import { acceptContinuation, classifyCompletion, CompletionBlockedError, createRelayTextBuffer, isBlockedError, prepareContinuation } from './continuationGuard.js';
 import { applyThinking, applyForcedThinking, isThinkingModeRejected, normalizeThinkingEffort, stripRejectedThinkingParams } from './thinkingMode.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
@@ -168,7 +168,7 @@ export async function* chatAgentStream(messages, opts = {}) {
       },
     );
     console.log(`[${providerLabel(llm)} ← ${logLabel} start]`);
-    const tail = createRelayTailBuffer();
+    const textBuffer = createRelayTextBuffer();
     let termination;
     try {
       for await (const event of readAgentResponse(stream, { signal, allowEmpty: !forceThinking, terminalTool })) {
@@ -177,7 +177,7 @@ export async function* chatAgentStream(messages, opts = {}) {
         } else if (event.type === 'text_delta') {
           if (!content && event.text) console.log(`[${providerLabel(llm)} ← ${logLabel}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
           content += event.text;
-          const text = tail.push(event.text);
+          const text = textBuffer.push(event.text);
           if (text) yield { ...event, text };
         } else if (event.type === 'assistant_end') {
           response = event.message;
@@ -188,17 +188,16 @@ export async function* chatAgentStream(messages, opts = {}) {
       }
     } catch (error) {
       if (!(error instanceof AgentStreamTerminationError)) {
-        const pending = tail.takePending();
-        if (pending && !signal?.aborted && !classifyCompletion(null, false, content).relayTrailer) {
-          yield { type: 'text_delta', text: pending };
-        }
+        const pending = textBuffer.finish(classifyCompletion(null, false, content));
+        if (pending && !signal?.aborted) yield { type: 'text_delta', text: pending };
         throw error;
       }
       termination = error;
     }
-    const completion = classifyCompletion(termination?.finishReason, termination?.hasRefusal, content);
-    const pending = tail.takePending();
-    if (pending && !completion.relayTrailer) yield { type: 'text_delta', text: pending };
+    const finishReason = termination ? termination.finishReason : response?.tool_calls?.length ? 'tool_calls' : 'stop';
+    const completion = classifyCompletion(finishReason, termination?.hasRefusal, content);
+    const pending = textBuffer.finish(completion);
+    if (pending) yield { type: 'text_delta', text: pending };
     signal?.throwIfAborted();
     content = completion.content;
     const followup = await continueOnce({
@@ -214,6 +213,8 @@ export async function* chatAgentStream(messages, opts = {}) {
       throw new CompletionBlockedError();
     } else if (termination) {
       throw termination;
+    } else if (completion.relayNotice) {
+      response = { ...response, content };
     }
     yield { type: 'assistant_end', message: response };
     outcome = 'completed';
@@ -470,20 +471,19 @@ export async function chatSync(messages, opts = {}) {
   }
   opts = { ...opts, [requestRoute]: routeFor(opts) };
   messages = await compressLlmImageInputs(messages);
+  let result;
   try {
-    const result = opts[requestRoute].freeEgg
+    result = opts[requestRoute].freeEgg
       ? await _chatSyncFreeEgg(messages, opts)
       : await _chatSyncInner(messages, opts);
-    return opts.returnMeta ? result : result.content;
   } catch (err) {
     throwIfSyncAborted(opts.signal, err);
-    if (err && err.__freeEggFailover && opts.freeEggFailover !== false) {
-      console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'sync'})`);
-      const retried = await _chatSyncInner(messages, opts);
-      return opts.returnMeta ? retried : retried.content;
-    }
-    throw err;
+    if (!err?.__freeEggFailover || opts.freeEggFailover === false) throw err;
+    console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'sync'})`);
+    result = await _chatSyncInner(messages, opts);
   }
+  if (result.finishReason === 'content_filter' && !result.content?.trim()) throw new CompletionBlockedError();
+  return opts.returnMeta ? result : result.content;
 }
 
 // Sync-path helpers only; streaming and the shared semaphore API retain their existing contract.
@@ -708,23 +708,22 @@ async function _chatSyncInner(messages, opts) {
       throwIfSyncAborted(signal);
       const choice = res.choices[0];
       const { content, refusal, tool_calls, function_call } = choice.message;
+      const completion = classifyCompletion(choice.finish_reason, refusal, content);
 
       // 请求+响应一起输出，保证每次调用的日志是完整的原子块
       console.log(requestLog);
       console.log(`[${providerLabel(llm)} ← ${label}] 排队 ${queueMs}ms · 响应 ${Date.now() - sentAt}ms`);
       logResponse(llm, label, content, choice.message.reasoning_content, forcedMode ?? llm.thinkingMode);
       logUsage(label, res.usage);
-      recordLlmCall(label, res.usage);
+      recordLlmCall(label, res.usage, { failed: completion.finishReason === 'content_filter' });
       console.log('═════════════════════════════════════════════\n');
 
-      const completion = classifyCompletion(choice.finish_reason, refusal, content);
       const followup = await continueOnce({
         client, llm, params, completion, hasTools: tool_calls?.length || function_call,
         requestOptions, requestBudget, label,
       });
-      const retained = completion.relayTrailer && !completion.content.trim() ? content : completion.content;
       return {
-        content: followup?.suffix ? retained + followup.suffix : retained,
+        content: followup?.suffix ? completion.content + followup.suffix : completion.content,
         finishReason: followup?.finishReason ?? completion.finishReason,
         usage: res.usage ?? null,
         model: res.model ?? model,
@@ -855,7 +854,7 @@ async function* _chatStreamInner(messages, opts) {
   let reasoning = '';
   let usage = null;
   let completionRecorded = false;
-  const tail = createRelayTailBuffer();
+  const textBuffer = createRelayTextBuffer();
 
   try {
     console.log(`\n══════════ [${providerLabel(llm)} → ${label}] ══════════`);
@@ -928,14 +927,14 @@ async function* _chatStreamInner(messages, opts) {
       if (delta) {
         if (!total) console.log(`[${providerLabel(llm)} ← ${label}] 排队 ${queueMs}ms · 首字 ${Date.now() - sentAt}ms`);
         total += delta;
-        const text = tail.push(delta);
+        const text = textBuffer.push(delta);
         if (text) yield text;
       }
     }
 
     const completion = classifyCompletion(finishReason, refusal, total);
-    const pending = tail.takePending();
-    if (pending && !signal?.aborted && !completion.relayTrailer) yield pending;
+    const pending = textBuffer.finish(completion);
+    if (pending && !signal?.aborted) yield pending;
     console.log(`[${providerLabel(llm)} ← ${label} end]`);
     logResponse(llm, label, completion.content || '(empty)', reasoning, forcedMode ?? llm.thinkingMode);
     logUsage(label, usage);
@@ -957,8 +956,8 @@ async function* _chatStreamInner(messages, opts) {
       console.log(`[${providerLabel(llm)} ← ${label}] aborted by client`);
       return;
     }
-    const pending = tail.takePending();
-    if (pending && !classifyCompletion(null, false, total).relayTrailer) yield pending;
+    const pending = textBuffer.finish(classifyCompletion(null, false, total));
+    if (pending) yield pending;
     console.error(`[${providerLabel(llm)} ← ${label}] stream error:`, err.message);
     if (!completionRecorded) recordLlmCall(label, usage, { failed: true });
     throw err;

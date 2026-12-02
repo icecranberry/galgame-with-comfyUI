@@ -365,7 +365,7 @@ onUnmounted(() => {
   .app-layout.sidebar-collapsed > .page-host { margin-left: 0; }
 }
 
-/* ── 侧边栏收纳手柄（桌面端，热区随侧栏移动，只有外观弹出） ── */
+/* ── 桌面侧边栏手柄（收起后常显展开入口） ── */
 .sidebar-handle {
   position: absolute;
   top: 50%;
@@ -396,6 +396,7 @@ onUnmounted(() => {
   transition: opacity var(--dur-interaction) var(--ease-standard),
     transform var(--dur-interaction) var(--ease-standard);
 }
+.app-layout.sidebar-collapsed .sidebar-handle-face,
 .sidebar-handle:not(.is-hover-paused):hover .sidebar-handle-face,
 .sidebar-handle:focus-visible .sidebar-handle-face {
   opacity: 1;
