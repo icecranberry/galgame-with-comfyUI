@@ -414,6 +414,7 @@ import { useSpeechAutoPlay } from '../composables/useSpeechAutoPlay.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import { useGroupEntryScroll } from '../composables/useGroupEntryScroll.js'
 import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
+import { useChatDraft } from '../composables/useChatDraft.js'
 import '../styles/speechBubble.css'
 
 const route = useRoute()
@@ -434,6 +435,9 @@ const inputEl = ref(null)
 const draft = ref('')
 const mentionListEl = ref(null)
 const mention = useMentionPicker(() => store.activeGroup?.members || [])
+useChatDraft(() => store.activeGroupId && `group:${store.activeGroupId}`, draft, {
+  onRestore: () => nextTick(() => { mention.close(); syncInputHeight() }),
+})
 const {
   open: showMentionPicker,
   index: mentionIndex,
