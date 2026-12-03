@@ -13,8 +13,11 @@ export function createGameRepository(db) {
     if (!installed?.installed) throw bad('游戏未安装', 404);
     if (state === null || typeof state !== 'object') throw bad('存档状态必须是 JSON 对象或数组');
     const json = JSON.stringify(state);
+    // This private, rules-engine-owned collection grows with the resident pool. The
+    // public SDK cannot write it; permanent forged editions are stored in their own rows.
+    const cardCollection = installed.source === 'official' && gameId === 'holo-card-arena' && id === 'holo-card-arena-collection';
     const maxMiB = installed.source === 'official' && gameId === 'trpg-simulator' ? 32 : 4;
-    if (Buffer.byteLength(json) > maxMiB * 1024 * 1024) throw bad(`存档超过 ${maxMiB} MiB`);
+    if (!cardCollection && Buffer.byteLength(json) > maxMiB * 1024 * 1024) throw bad(`存档超过 ${maxMiB} MiB`);
     db.transaction(() => {
       const previous = db.prepare('SELECT game_id,revision FROM game_sessions WHERE session_id=?').get(id);
       if (previous && previous.game_id !== gameId) throw bad('存档不属于当前游戏', 403);

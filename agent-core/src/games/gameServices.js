@@ -15,6 +15,7 @@ import { characterLoraActor } from '../services/characterLoraPrompt.js';
 import { imageUrlExists } from '../services/imagePaths.js';
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { recordedParallelLifeFrame } from './parallelLifeHost.js';
+import { createHoloCardsHost } from './holoCardsHost.js';
 
 const JSON_OBJECT = { type: 'json_object' };
 const GAME_IMAGE_PROMPT_OPTIONS = { alreadyPrepared: true, disableRAG: true, scene: 'game', workflowScene: 'events', promptScene: 'events' };
@@ -28,6 +29,7 @@ function jsonModeRejected(error) {
 
 export function createGameServices(gameId, repo, assertPermission) {
   const controller = new AbortController();
+  const holo = gameId === 'holo-card-arena' && repo.game(gameId)?.source === 'official';
   const active = () => {
     const game = repo.game(gameId);
     if (!game?.installed || !game.enabled) throw bad('游戏未安装或已停用', 409);
@@ -101,7 +103,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     async function completeText(input) {
       try { return await chatSync(input, requestOptions); }
       catch (error) {
-        if (gameId !== 'trpg-simulator' || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
+        if ((!holo && gameId !== 'trpg-simulator') || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
         requestOptions.signal.throwIfAborted();
         console.warn(`[游戏:${gameId}] 接口拒绝 JSON 模式，按普通格式重试`);
         delete requestOptions.response_format;
@@ -175,7 +177,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: getWorldIntegrationRule(worldScope) });
       }
       const usesImagePromptRules = (gameId === 'midnight-tavern' && scope === 'tipsy-cg') ||
-        (gameId === 'parallel-life' && scope === 'choice-film');
+        (gameId === 'parallel-life' && scope === 'choice-film') || (holo && scope === 'card-forge');
       const photoRule = usesImagePromptRules ? IMAGE_PROMPT_RULE_BODY : '';
       const baseTaskRules = usesReplay ? `${rules}\n${GAME_REPLAY_RULE}` : photoRule ? `${rules}\n\n${photoRule}` : rules;
       const taskRules = tavernDialogue && includeWorldSetting ? appendWorldLanguageStyle(baseTaskRules) : baseTaskRules;
@@ -189,12 +191,12 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: stableData });
         staticTexts.push(stableData);
       }
-      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life' || velvet
+      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life' || velvet || holo
         ? { index: messages.length - 1, offset: messages.at(-1).content.length }
         : rulesBoundary;
       if (tavernDialogue && expressionRules) messages.push({ role: 'system', content: expressionRules });
       if (data) messages.push({ role: 'system', content: data });
-      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life' || velvet) && worldSetting
+      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life' || velvet || holo) && worldSetting
         ? task + '\n请遵循 <world_setting> 中的世界观设定。'
         : task;
       if (gameId === 'midnight-tavern' && ['opening', 'chat'].includes(scope)) {
@@ -373,10 +375,12 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries } = {}) {
+  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries, cardArtKey, onProgress, onPreview } = {}) {
     active(); assertPermission('image:generate');
     signal?.throwIfAborted();
-    const session = repo.session(gameId, options.sessionId);
+    // Card art resolves its cast by character id. Its private ledger is independent of a potentially large collection.
+    const session = cardArtKey ? repo.db.prepare('SELECT 1 FROM game_sessions WHERE game_id=? AND session_id=?').get(gameId, options.sessionId)
+      : repo.session(gameId, options.sessionId);
     if (!session) throw bad('请先创建当前游戏的存档', 404);
     if (typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw bad('图片提示词为空或过长');
     const comfyOnly = options.requireComfyUI === true;
@@ -392,7 +396,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
-      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries });
+      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, onProgress, onPreview });
     if (!result.success || !result.url) {
       const error = bad(result.error || '游戏图片生成失败', 502);
       error.code = result.errorCode;
@@ -482,6 +486,7 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
+    ...(holo ? { holoCards: createHoloCardsHost(repo, assertPermission, generateGameImage) } : {}),
     imageService: { generate: options => generateGameImage(options), replayTavernImage, imageExists: url => imageUrlExists(url),
     prepareParallelLifePicture: input => prepareParallelLifePicture(input, 'ready'),
     parallelLifeAvailable: () => !isImageProviderUnavailable(),

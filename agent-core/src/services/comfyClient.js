@@ -489,12 +489,12 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal } = {}) {
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview } = {}) {
   signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
   const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal));
+  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview));
   signal?.throwIfAborted();
   const snapshot = {
     prompt: apiPrompt,
@@ -526,7 +526,7 @@ async function cancelComfyPrompt(base, promptId) {
   }
 }
 
-async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal) {
+async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal, onPreview) {
   signal?.throwIfAborted();
   const base = getBase();
   const clientId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -535,7 +535,10 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
   const body = {
     client_id: clientId,
     prompt: apiPrompt,
-    extra_data: { extra_pnginfo: { ...(Array.isArray(guiWorkflow.nodes) ? { workflow: guiWorkflow } : {}), ...(generation ? { linshe_generation: generation } : {}) } },
+    extra_data: {
+      ...(onPreview && { preview_method: 'auto' }),
+      extra_pnginfo: { ...(Array.isArray(guiWorkflow.nodes) ? { workflow: guiWorkflow } : {}), ...(generation ? { linshe_generation: generation } : {}) },
+    },
   };
 
   // Once submitted, keep the response long enough to obtain the job ID for cancellation.
@@ -562,7 +565,7 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
     onProgress?.({ phase: 'submitted', promptId });
     // 优先走 WebSocket 实时进度，失败则回退到轮询
     try {
-      return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal });
+      return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal, onPreview });
     } catch (err) {
       signal?.throwIfAborted();
       console.warn(`[comfyClient] WebSocket failed (${err.message}), falling back to polling`);
@@ -576,7 +579,28 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
 
 // ── WebSocket 实时进度 + 结果监听 ──
 
-export function wsProgressAndDownload(clientId, promptId, onProgress, { base = getBase(), signal } = {}) {
+function previewDataUrl(frame, promptId, ownSampler) {
+  if (!Buffer.isBuffer(frame) || frame.length < 12 || frame.length > 512 * 1024) return null;
+  const kind = frame.readUInt32BE(0);
+  let offset = 8;
+  let mime;
+  if (kind === 1 && ownSampler) {
+    const format = frame.readUInt32BE(4);
+    mime = format === 1 ? 'image/jpeg' : format === 2 ? 'image/png' : null;
+  } else if (kind === 4) {
+    const size = frame.readUInt32BE(4);
+    if (size > 8192 || size + 12 > frame.length) return null;
+    offset += size;
+    const metadata = JSON.parse(frame.toString('utf8', 8, offset));
+    if (metadata.prompt_id !== promptId) return null;
+    mime = metadata.image_type;
+  }
+  const jpeg = mime === 'image/jpeg' && frame.readUInt16BE(offset) === 0xffd8;
+  const png = mime === 'image/png' && frame.readUInt32BE(offset) === 0x89504e47;
+  return jpeg || png ? `data:${mime};base64,${frame.toString('base64', offset)}` : null;
+}
+
+export function wsProgressAndDownload(clientId, promptId, onProgress, { base = getBase(), signal, onPreview } = {}) {
   signal?.throwIfAborted();
   const wsUrl = `${base.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(clientId)}`;
   const wsOpts = config.comfyui.tlsVerify !== false ? {} : { rejectUnauthorized: false };
@@ -587,6 +611,8 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
     let settled = false;
     let done = false;
     let started = false;
+    let ownSampler = false;
+    let lastPreview = 0;
     let lastActivity = Date.now();
 
     function settle(result) {
@@ -642,9 +668,19 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
       // 连接成功即可，无需日志；进度通过 message 事件转发给调用方
     });
 
-    ws.on('message', (raw) => {
+    ws.on('message', (raw, isBinary) => {
       try {
+        if (isBinary) {
+          if (!onPreview || settled || done || Date.now() - lastPreview < 250) return;
+          const preview = previewDataUrl(raw, promptId, ownSampler);
+          if (preview) {
+            lastActivity = lastPreview = Date.now();
+            onPreview(preview);
+          }
+          return;
+        }
         const msg = JSON.parse(raw.toString());
+        if (msg.data?.prompt_id && ['executing', 'progress'].includes(msg.type)) ownSampler = msg.data.prompt_id === promptId;
         // ComfyUI can broadcast execution events to more than one client. Never
         // attribute another prompt's progress, completion or error to this job.
         if (settled || (msg.data?.prompt_id && msg.data.prompt_id !== promptId)) return;
@@ -770,6 +806,25 @@ async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase
 }
 
 // ── 轮询兜底（WebSocket 不可用时）──
+
+// Reattach a persisted game-art job after a process restart before submitting another workflow.
+export async function resumeComfyWorkflow(promptId, onProgress, { signal } = {}) {
+  if (!/^[a-f0-9-]{36}$/i.test(promptId)) return null;
+  const base = getBase();
+  async function getJson(route) {
+    const res = await fetch(base + route, { signal });
+    if (!res.ok) throw new Error(`ComfyUI resume HTTP ${res.status}`);
+    return res.json();
+  }
+  // Read the queue first: a job can move from there to history, never the other way around.
+  const queue = await getJson('/queue');
+  const queued = [...(queue.queue_running || []), ...(queue.queue_pending || [])].some(item => item[1] === promptId);
+  if (!queued) {
+    const entry = (await getJson('/history/' + promptId))[promptId];
+    if (!entry || entry.status?.status_str === 'error') return null;
+  }
+  return pollAndDownload(promptId, onProgress, { base, signal });
+}
 
 async function pollAndDownload(promptId, onProgress, { base, signal }) {
   console.warn('[comfyClient] Using polling fallback — progress will be rough');

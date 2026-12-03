@@ -1,0 +1,14 @@
+{
+  "id": "holo-card-arena",
+  "name": "嘶啦！闪卡对决",
+  "version": "1.0.0",
+  "author": "邻舍.EXE",
+  "description": "撕开铝箔，翻出邻舍的全息形态卡。打开金属卡盒，排出三张王牌，在名字竞技场赢下一包新的惊喜。",
+  "cover": "web/assets/cover.webp",
+  "entry": "web/index.html",
+  "serverEntry": "server/plugin.mjs",
+  "minAppVersion": "3.5.0",
+  "permissions": ["bridge:read", "llm:chat", "image:generate", "save:rw"],
+  "nsfw": false,
+  "tags": ["闪卡收藏", "自动对战", "官方"]
+}
