@@ -1,149 +1,202 @@
 import * as T from 'three'
 import { rarity, seedFor } from './print.js'
-import { lines, mesh, roundedShape, slab } from './materials.js'
+import { lines, mesh, slab } from './materials.js'
+import { cardStockGeometry } from './cardStockGeometry.js'
+import { cardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
+import { addOpalToBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
+import { urBezelEtching, urBezelPlate } from './urBezel.js'
+import { UR_SUBJECT_DEPTH } from './urRegistration.js'
 
-const vertex = [
-  'varying vec2 printUV; varying vec3 viewNormal; varying vec3 toEye;',
-  'void main(){',
-  '  printUV=uv;',
-  '  vec4 point= modelViewMatrix*vec4(position,1.0);',
-  '  viewNormal=normalize(normalMatrix*normal);',
-  '  toEye=normalize(-point.xyz);',
-  '  gl_Position=projectionMatrix*point;',
-  '}',
-].join('\n')
+function printTexture(canvas, prints, hasAlpha = false) {
+  const texture = new T.CanvasTexture(canvas)
+  // Filtering transparent ink before unpremultiplying keeps the neighboring clear pixels
+  // from dimming thin lettering or darkening the edge of a cutout.
+  texture.colorSpace = hasAlpha ? T.NoColorSpace : T.SRGBColorSpace
+  texture.premultiplyAlpha = hasAlpha
+  texture.anisotropy = prints.anisotropy || 1
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.magFilter = T.LinearFilter
+  return texture
+}
 
-const fragment = [
-  'uniform sampler2D face;',
-  'uniform float grade, time, maxBreak, pending, seed, flash;',
-  'varying vec2 printUV; varying vec3 viewNormal; varying vec3 toEye;',
-  'float hash(vec2 p){return fract(sin(dot(p,vec2(41.39,19.73))+seed)*18243.795);}',
-  'vec3 spectrum(float p){return .50+.50*cos(6.283185*(p+vec3(.0,.34,.67)));}',
-  'float ridge(float x,float width){return 1.-smoothstep(0.,width,abs(fract(x)-.5));}',
-  'void main(){',
-  '  vec2 uv=printUV; vec3 n=normalize(viewNormal), eye=normalize(toEye);',
-  '  vec3 color=texture2D(face,uv).rgb;',
-  '  float rim=pow(1.-clamp(dot(n,eye),0.,1.),1.55);',
-  '  float margin=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));',
-  '  float cutEdge=1.-smoothstep(.006,.021,margin);',
-  '  float artWindow=smoothstep(.337,.389,uv.y)*(1.-smoothstep(.915,.962,uv.y));',
-  '  float portrait=1.-smoothstep(.54,1.14,length((uv-vec2(.51,.738))/vec2(.34,.225)));',
-  '  float eyeLine=smoothstep(.58,.72,uv.y)*(1.-smoothstep(.84,.96,uv.y));',
-  '  float offCenter=smoothstep(.07,.23,uv.x)*(1.-smoothstep(.77,.93,uv.x));',
-  '  float faceSafe=artWindow*(1.-max(.975*portrait,.44*eyeLine*offCenter));',
-  '  float lean=n.x*.68-n.y*.42+eye.x*.23; float t=time*.076;',
-  '  float plane=uv.x*1.13+uv.y*.64+lean;',
-  '  float band=ridge(plane*.93-t,.13);',
-  '  vec2 lattice=uv*vec2(19.,27.);vec2 inside=fract(lattice);',
-  '  float tile=hash(floor(lattice)+vec2(step(1.-inside.x,inside.y)*.47));',
-  '  float edgeThread=ridge(uv.x*86.+uv.y*26.,.14);',
-  '  float rolled=ridge(uv.y*244.+uv.x*15.,.23);',
-  '  float satin=.30+.25*sin(lean*6.+plane*2.1);',
-  '  float coated=step(.9,grade);',
-  '  color+=vec3(.52,.66,.78)*coated*(cutEdge*(satin+rolled*.20)+band*.11*faceSafe);',
-  '  if(grade>1.5){',
-  '    float stamp=(ridge(uv.x*7.+uv.y*3.4,.033)+ridge(uv.x*7.+uv.y*3.4+.10,.017))*.65;',
-  '    float screen=pow(max(0.,sin(uv.x*285.)*cos(uv.y*326.)),4.);',
-  '    vec3 spot=mix(vec3(.06,.91,.93),vec3(.61,.17,1.),.5+.5*sin(plane*7.+lean*4.));',
-  '    color+=spot*faceSafe*(.055+stamp*.74+screen*.105)*(band*.83+.31+rim*.42);',
-  '  }',
-  '  if(grade>2.5){',
-  '    float ice=ridge(plane*1.8-t+tile*.23,.19);',
-  '    vec3 foil=spectrum(plane*.89+tile*.32+t);',
-  '    color+=foil*(faceSafe*(ice*(.19+tile*.39)+band*.36+edgeThread*.034)+cutEdge*(.28+.70*band));',
-  '  }',
-  '  if(grade>3.5){',
-  '    float curve=sin(uv.y*6.+lean*3.+t)*.16;',
-  '    float arc=ridge(plane*.87+curve+t*.64,.19);',
-  '    color+=spectrum(plane*1.54+curve+t*.62)*(faceSafe*(arc*.86+rim*.24+.075)+cutEdge*(arc*.76+.30));',
-  '  }',
-  '  vec2 sparkGrid=uv*vec2(65.,91.);vec2 delta=fract(sparkGrid)-.5;',
-  '  float glint=step(.968,hash(floor(sparkGrid)))*pow(max(0.,cos(plane*7.+tile*9.+time*1.22)),16.);',
-  '  float crossGlow=exp(-abs(delta.x)*32.-abs(delta.y)*4.)+exp(-abs(delta.y)*32.-abs(delta.x)*4.);',
-  '  color+=mix(vec3(.82,.91,1.),spectrum(plane+t),step(1.9,grade))*maxBreak*glint*crossGlow*(faceSafe+cutEdge)*2.3;',
-  '  color+=mix(vec3(.76,.86,.94),spectrum(plane+t),step(1.9,grade))*flash*(cutEdge*.68+faceSafe*(band+.09));',
-  '  float scan=ridge(uv.y*.99+time*.27,.020);',
-  '  color+=pending*artWindow*vec3(.01,.85,.93)*scan*(1.-.55*portrait);',
-  '  gl_FragColor=vec4(color,1.);',
-  '  #include <tonemapping_fragment>',
-  '  #include <colorspace_fragment>',
-  '}',
-].join('\n')
+function keepSheet(holder, sheet) {
+  const previous = holder.userData.cancelPrint
+  holder.userData.cancelPrint = () => { previous?.(); sheet.dispose() }
+}
 
 export function printedTexture(holder, prints, kind, data, width = 1024) {
   let texture
   const sheet = prints.sheet(kind, data, width, () => { if (texture) texture.needsUpdate = true })
-  texture = new T.CanvasTexture(sheet.canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  texture.anisotropy = prints.anisotropy || 1
-  texture.minFilter = T.LinearMipmapLinearFilter
-  texture.magFilter = T.LinearFilter
-  const previous = holder.userData.cancelPrint
-  holder.userData.cancelPrint = () => { previous?.(); sheet.dispose() }
+  keepSheet(holder, sheet)
+  texture = printTexture(sheet.canvas, prints)
   return texture
 }
-function surface(w, h, r) {
-  const geometry = new T.ShapeGeometry(roundedShape(w, h, r), 16)
-  const position = geometry.attributes.position, uv = geometry.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / w + 0.5, position.getY(i) / h + 0.5)
-  return geometry
+
+export function createCardBacks(prints, maxAnisotropy) {
+  const backs = new Map()
+  const time = { value: 0 }
+  return {
+    time,
+    material(data, width, fullDetail) {
+      const rank = data.mystery ? 0 : rarity(data)
+      const { canvas } = prints.sheet('back', data, rank === 4 ? width : Math.min(width, 2048))
+      let back = backs.get(rank)
+      if (back?.baseMap.value.image !== canvas) {
+        const texture = printTexture(canvas, prints)
+        if (rank === 4) texture.anisotropy = maxAnisotropy
+        texture.userData.sharedCardBack = true
+        if (back) {
+          back.baseMap.value.dispose()
+          back.baseMap.value = texture
+        } else {
+          back = {
+            baseMap: { value: texture },
+            mask: createBackMaskTexture(prints.backMask(rank), texture.anisotropy),
+            materials: [],
+          }
+          backs.set(rank, back)
+        }
+      }
+      const detail = Number(rank >= 2 && fullDetail)
+      let material = back.materials[detail]
+      if (!material) {
+        material = createBackMaterial(back.baseMap, back.mask, rank, time, detail)
+        material.userData.sharedCardBack = true
+        back.materials[detail] = material
+      }
+      return material
+    },
+    dispose() {
+      for (const { baseMap, mask, materials } of backs.values()) {
+        for (const material of materials) material?.dispose()
+        baseMap.value.dispose()
+        mask.dispose()
+      }
+      backs.clear()
+    },
+  }
 }
-function raisedFoilFrame(w, h, r, metal) {
-  const shape = roundedShape(w, h, r)
-  const inner = new T.Path(roundedShape(w - 0.031, h - 0.031, r - 0.012).getPoints(15).reverse())
-  shape.holes.push(inner)
-  const ring = new T.ExtrudeGeometry(shape, {
-    depth: 0.0022, bevelEnabled: true, bevelSize: 0.0013, bevelThickness: 0.0013, bevelSegments: 3, curveSegments: 12,
+
+let bezelTexture, bezelEtching
+function frontMaterial(body, prints, data, rank, width) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uRarityLevel: { value: rank },
+    flash: { value: 0 },
+    seed: { value: seedFor(data.id) % 113 },
+    coating: { value: data.coating || 0 },
+  }
+  if (rank < 2) {
+    uniforms.face = data.mystery
+      ? prints.cardBacks.material(data, width, false).uniforms.baseMap
+      : { value: printedTexture(body, prints, 'front', data, width) }
+  } else {
+    const textures = []
+    const accent = new T.Color()
+    const sheet = prints.sheet('layers', data, width, () => {
+      for (const texture of textures) texture.needsUpdate = true
+      accent.set(sheet.layers.accentColor)
+      if (rank === 4 && sheet.layers.featureCenter) {
+        const { x, y, rx, ry } = sheet.layers.featureCenter
+        uniforms.uFeatureCenter.value.set(x,1-y,rx,ry)
+      }
+      if (rank >= 3) uniforms.uSeparateSubject.value = Number(sheet.layers.hasSubject)
+    })
+    keepSheet(body, sheet)
+    const add = (name, canvas, hasAlpha) => {
+      const texture = printTexture(canvas, prints, hasAlpha)
+      textures.push(texture)
+      uniforms[name] = { value: texture }
+    }
+    accent.set(sheet.layers.accentColor)
+    uniforms.accent = { value: accent }
+    add('hud', sheet.layers.hud, true)
+    add('subject', sheet.layers.subject, true)
+    if (rank >= 3) {
+      add('scenePrint', sheet.layers.scene)
+      uniforms.uSeparateSubject = { value: Number(sheet.layers.hasSubject) }
+    }
+    if (rank === 3) add('ssrRegistration', sheet.layers.ssrGuide, true)
+    if (rank === 4) {
+      const face = sheet.layers.featureCenter || { x:.50, y:.30, rx:.082, ry:.057 }
+      uniforms.uFeatureCenter = { value: new T.Vector4(face.x,1-face.y,face.rx,face.ry) }
+      add('subjectFoil', sheet.layers.subjectFoil, true)
+      // Independently disposable handles share a single static die plate on the GPU.
+      bezelTexture ??= printTexture(urBezelPlate(), prints, true)
+      uniforms.bezelPrint = { value: bezelTexture.clone() }
+      bezelEtching ??= printTexture(urBezelEtching(), prints, true)
+      uniforms.bezelEtching = { value: bezelEtching.clone() }
+    }
+  }
+  return new T.ShaderMaterial({
+    name: ['Printed Card','Printed Card','Printed Card','Champagne Violet Relief','Holographic Diffraction Foil'][rank],
+    defines: { CARD_RANK: rank },
+    uniforms,
+    vertexShader: cardVertex,
+    fragmentShader: rank < 2 ? standardFragment : fullArtFragment,
   })
-  const rim = new T.Mesh(ring, metal)
-  rim.position.z = 0.021
-  return rim
 }
-export function HoloCard3D(prints, data = {}, { small = false, hidden = false } = {}) {
+
+export function HoloCard3D(prints, data = {}, { printWidth = prints.detailWidth, backFacing = false, fullBack = true } = {}) {
   const body = new T.Group(), w = 1.55, h = 2.17, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
-  const grade = Math.max(rank, data.coating ? Math.min(4, data.coating + 2) : 0)
+  const stockRank = rank
   const stock = new T.MeshPhysicalMaterial({
-    color: rank === 0 ? 0xaeb4bf : 0xd9dee7,
-    metalness: rank === 0 ? 0.59 : 0.94, roughness: rank === 0 ? 0.40 : 0.25,
-    clearcoat: 0.45, clearcoatRoughness: 0.22, iridescence: grade >= 2 ? 0.69 : 0,
+    color: stockRank === 0 ? 0xaeb4bf : 0xd9dee7,
+    metalness: stockRank === 0 ? 0.18 : 0.83,
+    roughness: stockRank === 0 ? 0.79 : 0.37,
+    clearcoat: stockRank === 0 ? 0.05 : 0.33,
+    clearcoatRoughness: 0.32,
+    iridescence: stockRank === 3 ? 0.56 : 0,
     iridescenceIOR: 1.42, iridescenceThicknessRange: [150, 465],
   })
-  slab(body, w - 0.009, h - 0.009, 0.030, r, stock, 0, 0, 0, 0.0046)
-  const print = printedTexture(body, prints, data.mystery ? 'hidden' : 'front', data)
-  const front = new T.ShaderMaterial({
-    uniforms: {
-      face: { value: print }, grade: { value: grade }, time: { value: 0 }, flash: { value: 0 },
-      maxBreak: { value: data.breaks >= 4 ? 1 : 0 }, pending: { value: data.artStatus === 'pending' ? 1 : 0 },
-      seed: { value: seedFor(data.id) % 113 },
-    },
-    vertexShader: vertex, fragmentShader: fragment,
-  })
-  const faceGeometry = surface(w - 0.006, h - 0.006, r)
-  mesh(body, faceGeometry, front, 0, 0, 0.020)
-  if (rank === 3) body.add(raisedFoilFrame(w - 0.005, h - 0.005, r, stock))
-  const backPrint = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
-  const back = mesh(body, faceGeometry, backPrint, 0, 0, -0.020)
-  back.rotation.y = Math.PI
+  const { face, rim } = cardStockGeometry(w, h, r)
+  // The shadow-map bias is comparable to the width of the bevel. Cast the
+  // silhouette onto the table without letting the rim shadow its own reflection.
+  mesh(body, rim, stock).castShadow = true
+  const front = frontMaterial(body, prints, data, rank, printWidth)
+  if (rank === 4) {
+    addOpalToBevel(stock, front.uniforms.uTime, w, h)
+    // Independently drawn layers share the same texture handles and animation clock.
+    const depths = [-0.045, 0, UR_SUBJECT_DEPTH, 0.042]
+    const names = ['Scene', 'Bezel', 'Character Glints', 'Foreground and HUD']
+    depths.forEach((depth, layer) => {
+      const material = layer === 0 ? front : new T.ShaderMaterial({
+        vertexShader: front.vertexShader, fragmentShader: front.fragmentShader, uniforms: front.uniforms,
+        transparent: true, depthWrite: false,
+      })
+      material.name = 'UR ' + names[layer]
+      material.defines = { CARD_RANK: 4, UR_LAYER: layer, UR_DEPTH: depth.toFixed(3) }
+      mesh(body, face, material, 0, 0, depth).castShadow = layer === 1
+    })
+  } else mesh(body, face, front).castShadow = true
+  const back = mesh(body, face, stock)
+  back.quaternion.set(0, 1, 0, 0)
+  back.castShadow = true
   function mountBack() {
-    backPrint.map = data.mystery ? print : printedTexture(body, prints, hidden ? 'hidden' : 'back', data)
-    backPrint.needsUpdate = true
+    back.material = prints.cardBacks.material(data, printWidth, fullBack)
   }
-  if (small && !hidden && !data.mystery) {
-    // Shelf and combat cards normally show only the front. Allocate the full-size reverse
-    // when its side actually comes into view, at the same print resolution as inspection.
-    const localEye = new T.Vector3()
-    back.onBeforeRender = (_renderer, _scene, camera) => {
-      camera.getWorldPosition(localEye)
-      if (body.worldToLocal(localEye).z < 0) { mountBack(); back.onBeforeRender = () => {} }
-    }
-  } else mountBack()
+  // Interactive cards submit both faces on their opening frame, before a flip.
+  if (!fullBack && !backFacing && !data.mystery) body.userData.mountBack = mountBack
+  else mountBack()
   body.userData.surface = front.uniforms
   body.userData.card = data
   return body
 }
-export function updateHolo(group, time) {
-  group.traverse(node => { if (node.userData.surface) node.userData.surface.time.value = time })
+
+const eye = new T.Vector3()
+const localEye = new T.Vector3()
+export function updateHolo(group, time, camera) {
+  camera.getWorldPosition(eye)
+  group.traverseVisible(node => {
+    const data = node.userData
+    if (data.surface) data.surface.uTime.value = time
+    // Table cards normally stay front-facing. Use their lightweight reverse if exposed.
+    if (data.mountBack && node.worldToLocal(localEye.copy(eye)).z < 0) {
+      data.mountBack()
+      delete data.mountBack
+    }
+  })
 }
 
 const PACK_W = 2.18, PACK_H = 3.31, CUT = 0.894

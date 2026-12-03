@@ -1,13 +1,27 @@
+import { drawCardBack, makeBackMask } from './backPrint.js'
+import { printSRDisc, reflectSRDisc } from './srPressFoil.js'
+import { createSsrGuide, registerSsrInk, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
+import { createUrEmbossing, drawUrEmbossing, drawUrSceneReflection } from './urPaperFoil.js'
+import { registerUrFeatures } from './urSubjectEtching.js'
+import { drawUrBezel } from './urBezel.js'
+import { drawBreakoutSubject, drawStandardSubject, drawSubject, subjectArt } from './subjectArt.js'
+import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
 export const INKS = ['#cbd1dc', '#b7d4e7', '#38eadc', '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
-const CLASSES = { saber: '剑刃', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
-const FINISH = ['哑光精装', '拉丝银箔', '局部压纹', '碎冰闪膜', '棱镜全息']
+export const CLASSES = { saber: '剑刃', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
 const SERIES_COLOR = ['#caff18', '#ff6f8c', '#35efff', '#c39aff']
 const WIDTH = 640, HEIGHT = 896
 const BLACK = '#0a0c10', GRAPHITE = '#191d24', SILVER = '#cfd6e2', WHITE = '#f4f6fa', ACID = '#ccff00', CYAN = '#00f0ff'
 const SANS = '"Deck Display","Bahnschrift","Arial","Microsoft YaHei","PingFang SC",system-ui,sans-serif'
 const MONO = '"Cascadia Mono","Consolas","SFMono-Regular",monospace'
+
+function cardTitleParts(card) {
+  const title = String(card.name || '闪卡')
+  const prefix = card.formPrefix || title.match(/^([^·]+型)·/)?.[1] || ''
+  const suffix = prefix && title.startsWith(prefix) ? title.slice(prefix.length).replace(/^·/, '') : ''
+  return { prefix, name: card.characterName || suffix || title }
+}
 
 export function rarity(card) { return Math.max(0, RANKS.indexOf(card?.rarity)) }
 export function seedFor(value) {
@@ -173,13 +187,13 @@ function stat(c, label, value, center, y, labelWidth = 49) {
   const gap = 11, left = center - (labelWidth + gap + numberWidth) / 2
   cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5)
   type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: 'center' })
-  type(c, text, left + labelWidth + gap, y + 2, 48, BLACK, { mono: true, width: numberWidth })
+  type(c, text, left + labelWidth + gap, y + 2, 48, WHITE, { mono: true, width: numberWidth })
 }
 function bottomPlate(c, a, av, b, bv) {
-  rect(c, SILVER, 0, 797, WIDTH, 99)
-  rect(c, '#e6eaf0', 0, 802, WIDTH, 82)
+  rect(c, '#5c636d', 0, 797, WIDTH, 99)
+  rect(c, '#171a1f', 0, 800, WIDTH, 85)
   rect(c, '#929ba7', 319, 812, 2, 56)
-  rect(c, '#e6eaf0', 309, 823, 22, 33)
+  rect(c, '#171a1f', 309, 823, 22, 33)
   barcode(c, 303, 831, 34, 15, 878, '#747b87')
   stat(c, a, av, 161, 853, a === 'KILL' ? 59 : 49)
   stat(c, b, bv, 479, 853, b === 'KILL' ? 59 : 49)
@@ -187,61 +201,29 @@ function bottomPlate(c, a, av, b, bv) {
 }
 function gradeCorners(c, card, rank) {
   const metal = rank > 0 ? chrome(c, 0, 0, WIDTH, HEIGHT) : '#b6bdc7'
-  const width = [4, 6, 6, 8, 2][rank]
+  const width = rank === 1 ? 5 : 3
   c.strokeStyle = metal
   c.lineWidth = width
   c.strokeRect(width / 2, width / 2, WIDTH - width, HEIGHT - width)
-  if (rank >= 2) {
-    const ink = INKS[rank]
-    cut(c, 6, 113, 10, 86, ink, 5)
-    cut(c, 622, 444, 12, 74, ink, 5)
-    if (rank === 3) {
-      shape(c, [4, 4, 110, 4, 91, 14, 23, 14, 12, 26, 12, 102, 4, 119], metal)
-      shape(c, [636, 892, 528, 892, 548, 882, 616, 882, 628, 870, 628, 796, 636, 779], metal)
-    }
-  }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < (card.maxBreaks ?? 5); i++) {
     const x = 493 + i * 31
     shape(c, [x, 78, x + 10, 85, x, 92, x - 10, 85], i < (card.breaks || 0) ? ACID : '#72808e')
     if (i >= (card.breaks || 0)) shape(c, [x, 81, x + 5.5, 85, x, 89, x - 5.5, 85], BLACK)
   }
 }
-function spotVarnish(c, rank, seed) {
-  if (rank < 2) return
-  // Screen-printed varnish on the margins also reads in the non-WebGL display.
-  // Its die-cut window leaves the face, header and type outside the coating.
-  c.save()
-  c.beginPath()
-  c.moveTo(0, 120); c.lineTo(55, 120); c.lineTo(19, 385); c.lineTo(146, 587); c.lineTo(0, 590); c.closePath()
-  c.moveTo(640, 125); c.lineTo(579, 178); c.lineTo(625, 385); c.lineTo(485, 567); c.lineTo(640, 543); c.closePath()
-  c.clip()
-  const ink = c.createLinearGradient(0, 120, 380, 605)
-  const colors = rank === 2 ? ['#00ffdf66', '#b5a2ff88', '#2cc7df77'] : ['#7aeeff99', '#eaa5ff99', '#04fae788', '#d3ff637c']
-  colors.forEach((v,i) => ink.addColorStop(i / (colors.length - 1), v))
-  c.strokeStyle = ink
-  const rng = random(seed)
-  for (let i = 0; i < (rank === 2 ? 14 : 23); i++) {
-    const x = i * 41 - 156
-    c.lineWidth = i % 4 === 0 ? 3.8 : 1.4
-    c.beginPath()
-    c.moveTo(x + 198, 110); c.lineTo(x + 82, 354); c.lineTo(x + 99 + rng() * 35, 399); c.lineTo(x - 23, 612)
-    c.stroke()
-  }
-  c.restore()
-}
-function front(c, card, img, badge) {
+function StandardCardTemplate(c, card, subject, badge) {
   const rank = rarity(card), seed = seedFor(card.id || card.name), ink = INKS[rank], series = Number(card.seriesId) || 1
-  laminate(c, seed, ink)
-  if (img) {
-    c.save()
-    if (card.artStatus === 'pending' && !card.previewUrl) c.filter = 'grayscale(1) contrast(1.32)'
-    // Most portrait originals place the eyes near the first fifth of the frame.
-    // Reserve space for the registration strip before cropping away the lower body.
-    drawCover(c, img, 0, 19, WIDTH, 597, 0.035)
-    c.restore()
-  } else {
-    mark(c, 121, 225, 1.4, chrome(c, 0, 0, 270, 150))
+  rect(c, '#1c2025', 0, 0, WIDTH, HEIGHT)
+  if (rank === 1) {
+    const gradient = c.createLinearGradient(0, 40, WIDTH, 600)
+    gradient.addColorStop(0, '#36404c')
+    gradient.addColorStop(1, '#1c232b')
+    rect(c, gradient, 0, 0, WIDTH, 604)
+    shape(c, [0, 430, 335, 10, 375, 10, 0, 500], '#9baec016')
+    shape(c, [420, 604, 640, 300, 640, 440, 525, 604], '#9baec014')
   }
+  if (subject) drawStandardSubject(c, subject, 0, 19, WIDTH, 597)
+  else mark(c, 172, 234, 1.1, '#667079')
   if (card.artStatus === 'pending') {
     rect(c, card.previewUrl ? '#08323d40' : '#071b28bb', 0, 0, WIDTH, 608)
     for (let i = 110; i < 572; i += 11) rect(c, 'rgba(19,236,246,.15)', 0, i, WIDTH, 1)
@@ -254,21 +236,16 @@ function front(c, card, img, badge) {
     type(c, pct + '%', 253, 489, 27, CYAN, { mono: true, align: 'right' })
     type(c, '显影中', 59, 506, 12, WHITE)
   }
-  spotVarnish(c, rank, seed)
-  const serialInk = rank === 4 ? ACID : BLACK
-  shape(c, [0, 0, 311, 0, 286, 66, 0, 66], rank === 4 ? BLACK : WHITE)
-  barcode(c, 20, 14, 75, 33, seed, serialInk)
-  type(c, 'SERIES 0' + series, 106, 27, 13, rank === 4 ? SILVER : GRAPHITE, { mono: true })
-  type(c, card.number || '—', 105, 52, 24, serialInk, { mono: true, width: 154 })
+  shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE)
+  barcode(c, 20, 14, 75, 33, seed, BLACK)
+  type(c, 'SERIES 0' + series, 106, 27, 13, GRAPHITE, { mono: true })
+  type(c, card.number || '—', 105, 52, 24, BLACK, { mono: true, width: 154 })
   shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK)
-  cut(c, 493, 11, 132, 62, rank === 4 ? ACID : rank === 2 ? CYAN : rank === 3 ? '#c8acf6' : SILVER, 17)
+  cut(c, 493, 11, 132, 62, SILVER, 17)
   type(c, RANKS[rank], 558, 59, 46, BLACK, { align: 'center', weight: 900 })
   shape(c, [0, 601, 167, 601, 210, 572, 535, 572, 565, 547, 640, 547, 640, 805, 0, 805], BLACK)
   shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink)
-  const title = String(card.name || card.characterName || '闪卡')
-  const split = title.indexOf('·')
-  const prefix = split >= 0 ? title.slice(0, split) : card.formPrefix || ''
-  const name = split >= 0 ? title.slice(split + 1) : title
+  const { prefix, name } = cardTitleParts(card)
   cut(c, 24, 607, 88, 65, '#2a303a', 11)
   if (badge) drawContain(c, badge, 27, 594, 82, 82)
   else type(c, CLASSES[card.classId] || '特殊', 69, 646, 25, WHITE, { align: 'center' })
@@ -288,40 +265,6 @@ function front(c, card, img, badge) {
   paragraph(c, card.skillEffect, 32, 735, 576, 55, 22, '#e0e5ec')
   bottomPlate(c, 'ATK', card.atk, 'HP', card.hp)
   gradeCorners(c, card, rank)
-}
-function reverse(c, card, hidden) {
-  const rank = rarity(card), seed = hidden ? 6791 : seedFor(card.id), series = Number(card.seriesId) || 1
-  laminate(c, seed, ACID)
-  shape(c, [306, 0, 640, 0, 640, 413, 442, 465, 240, 465, 516, 116, 218, 116], chrome(c, 85, -20, 840, 520))
-  hazard(c, 438, 18, 184, 19, BLACK, 16)
-  cut(c, 31, 25, 107, 28, ACID, 7)
-  type(c, 'H / A', 54, 46, 17, BLACK, { mono: true })
-  type(c, hidden ? 'SEALED EDITION' : 'SERIES 0' + series, 34, 83, 23, WHITE, { mono: true })
-  barcode(c, 36, 99, 174, 15, seed, SILVER)
-  mark(c, 74, hidden ? 273 : 161, hidden ? 1.82 : 1.69, chrome(c, -15, 0, 285, 230))
-  if (hidden) {
-    shape(c, [0, 599, 433, 599, 495, 563, 640, 563, 640, 896, 0, 896], BLACK)
-    type(c, '闪卡对决', 32, 727, 80, WHITE, { weight: 900 })
-    rect(c, ACID, 34, 749, 135, 6)
-    type(c, '密封卡面', 38, 793, 24, SILVER)
-    hazard(c, 419, 762, 194, 39, '#d5dce6', 22)
-    barcode(c, 37, 837, 274, 27, seed, '#a5aeba')
-    return
-  }
-  shape(c, [0, 414, 355, 414, 400, 387, 640, 387, 640, 805, 0, 805], BLACK)
-  const finish = ['', '碎冰镀膜', '虹彩镀膜'][card.coating] || FINISH[rank]
-  type(c, 'FINISH', 33, 449, 16, ACID, { mono: true })
-  type(c, finish, 32, 501, 45, WHITE, { width: 370 })
-  type(c, 'NO. ' + (card.number || '—'), 608, 455, 19, SILVER, { align: 'right', mono: true, width: 235 })
-  type(c, (CLASSES[card.classId] || '特殊') + '  /  ' + RANKS[rank], 607, 498, 23, WHITE, { align: 'right' })
-  rect(c, '#515865', 32, 521, 576, 2)
-  if (card.quote && card.quote !== card.bio) {
-    rect(c, ACID, 34, 548, 5, 47)
-    paragraph(c, '“' + card.quote + '”', 57, 544, 541, 64, 23, WHITE, 750)
-  }
-  const y = card.quote && card.quote !== card.bio ? 623 : 559
-  paragraph(c, card.bio || card.quote || '', 34, y, 571, 779 - y, 25, '#dce1e9')
-  bottomPlate(c, 'WIN', card.wins || 0, 'KILL', card.kills || 0)
 }
 function packPrint(c, series, img) {
   const accent = SERIES_COLOR[series - 1]
@@ -371,15 +314,368 @@ class ImageBank {
   }
   dispose() { this.images.clear() }
 }
+
+function reportMissingCutout(card, requested, image) {
+  if (card.owned && card.id && card.cutoutUrl && requested === card.cutoutUrl && rarity(card) <= 2 && !subjectArt(image)?.transparent) {
+    window.dispatchEvent(new CustomEvent('holo-cutout-needed', { detail: { cardId: card.id } }))
+  }
+}
+
+function drawUrGrade(c, right) {
+  // Lay out the 45 × 37 foil label and its lettering together, then skew the print by 10°.
+  const scale = 46 / 37
+  c.save()
+  c.translate(right - 45 * scale, 27)
+  c.scale(scale, scale)
+  c.transform(1, 0, -Math.tan(Math.PI / 18), 1, 0, 0)
+  const foil = c.createLinearGradient(-3.1, 6.6, 48.1, 30.4)
+  foil.addColorStop(0, '#8cf2e7')
+  foil.addColorStop(0.5, '#e7b7ff')
+  foil.addColorStop(1, '#f0ff79')
+  rect(c, foil, 0, 0, 45, 37)
+  const letters = new Path2D(
+    'M11.1 11.5H13.6V21.2Q13.6 24.1 16.1 24.1Q18.6 24.1 18.6 21.2V11.5H21.1V21.4' +
+    'Q21.1 26.7 16.1 26.7Q11.1 26.7 11.1 21.4Z ' +
+    'M24.1 11.5H29.5Q34.6 11.5 34.6 16.1Q34.6 19 31.7 20.2L34.8 26.4H32.0L29 20.8H26.6V26.4H24.1Z ' +
+    'M26.6 13.8V18.3H29.4Q32 18.3 32 16.1Q32 13.8 29.4 13.8Z'
+  )
+  for (const [offset, color] of [[-0.68, '#397bd2'], [0.68, '#c96643'], [0, '#161a1e']]) {
+    c.save()
+    c.translate(offset, 0)
+    c.fillStyle = color
+    c.fill(letters, 'evenodd')
+    c.restore()
+  }
+  c.restore()
+}
+
+let urCaptionShade
+function urCaptionShadow() {
+  if (urCaptionShade) return urCaptionShade
+  // Keep the dark ink under the lettering, feathering out before the pale trim.
+  urCaptionShade = makeCanvas(WIDTH, Math.ceil(HEIGHT * 0.22))
+  const ctx = urCaptionShade.getContext('2d')
+  const h = urCaptionShade.height
+  const vertical = ctx.createLinearGradient(0, 0, 0, h)
+  for (const [stop, alpha] of [[0, 0], [0.32, 0.48], [0.86, 0.88], [0.91, 0.84], [0.99, 0]]) {
+    vertical.addColorStop(stop, `rgba(10,12,15,${alpha})`)
+  }
+  ctx.fillStyle = vertical
+  ctx.fillRect(0, 0, WIDTH, h)
+  const margin = ctx.createLinearGradient(0, 0, WIDTH, 0)
+  for (const [stop, alpha] of [[0.018, 0], [0.061, 1], [0.939, 1], [0.982, 0]]) {
+    margin.addColorStop(stop, `rgba(0,0,0,${alpha})`)
+  }
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.fillStyle = margin
+  ctx.fillRect(0, 0, WIDTH, h)
+  return urCaptionShade
+}
+
+function fullArtHUD(c, card, rank) {
+  const left = rank === 4 ? 45 : 32, right = WIDTH - left
+  const ink = '#e5ff00', seed = seedFor(card.id || card.name)
+  if (rank === 4) c.drawImage(urCaptionShadow(), 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
+  else {
+    const scrim = c.createLinearGradient(0, HEIGHT * 0.78, 0, HEIGHT)
+    scrim.addColorStop(0, 'rgba(10,12,15,0)')
+    scrim.addColorStop(0.32, 'rgba(10,12,15,.48)')
+    scrim.addColorStop(1, 'rgba(10,12,15,.88)')
+    rect(c, scrim, 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
+  }
+  // Small registration plates leave the middle of the portrait clear.
+  cut(c, left - 5, 29, 154, 37, '#0a0c10b8', 8)
+  barcode(c, left + 8, 41, 36, 12, seed, '#e9edf2')
+  type(c, card.number || '—', left + 53, 55, 17, WHITE, { mono: true, width: 85 })
+  if (rank === 4) {
+    drawUrGrade(c, right + 4)
+  } else if (rank === 3) {
+    // The metal badge is on the die plate; only its dark lettering is on the HUD.
+    type(c, 'SSR', right - 38, 60, 30, '#23152b', { align: 'center', weight: 900, mono: true })
+  } else {
+    const tag = c.createLinearGradient(0, 24, 22, 83)
+    for (const [pos, color] of [[0, '#ffffff'], [.38, INKS[rank]], [.48, '#858996'], [.56, '#f7f4ed'], [1, INKS[rank]]]) {
+      tag.addColorStop(pos, color)
+    }
+    cut(c, right - 84, 27, 88, 46, rank === 2 ? '#102026d9' : tag, 13)
+    type(c, RANKS[rank], right - 38, 60, 30, rank === 2 ? '#d7fff5' : BLACK, { align: 'center', weight: 900, mono: true })
+  }
+  if (card.breaks) {
+    for (let i = 0; i < Math.min(card.maxBreaks ?? 5, card.breaks); i++) cut(c, right - 18 - i * 15, 78, 12, 4, ink, 2)
+  }
+
+  if (rank === 3) {
+    cut(c, left - 11, 724, right - left + 22, 140, '#bcd7d916', 12)
+  }
+  c.save()
+  c.shadowColor = '#040509'
+  c.shadowBlur = 5
+  const { prefix, name } = cardTitleParts(card)
+  type(c, [prefix, CLASSES[card.classId]].filter(Boolean).join('  /  '), left, 751, 16, ink, { width: 295 })
+  type(c, name, left, 798, 44, WHITE, { width: right - left - 180, weight: 900 })
+  type(c, card.skillName || '', left, 831, 23, WHITE, { width: right - left - 176 })
+  paragraph(c, card.skillEffect || '', left, 843, right - left - 174, 31, 16, '#ebeff4', 600)
+  for (const [i, [label, value]] of [['ATK', card.atk], ['HP', card.hp]].entries()) {
+    const y = 803 + i * 37
+    type(c, label, right - 145, y, 15, ink, { mono: true })
+    type(c, value ?? 0, right, y + 2, 29, WHITE, { mono: true, align: 'right', width: 100 })
+  }
+  if (card.artStatus === 'pending') {
+    type(c, '显影 ' + Math.round(100 * (card.artProgress || 0)) + '%', left, 93, 17, WHITE, { mono: true })
+  }
+  c.restore()
+  if (rank === 2) {
+    c.strokeStyle = '#a8dbd666'
+    c.lineWidth = 1.3
+    c.strokeRect(2, 2, WIDTH - 4, HEIGHT - 4)
+  }
+}
+
+function technicalGround(c, accent) {
+  rect(c, '#0e141c', 0, 0, WIDTH, HEIGHT)
+  const glow = c.createRadialGradient(402, 302, 9, 402, 302, 640)
+  glow.addColorStop(0, accent + 'a3')
+  glow.addColorStop(1, accent + '03')
+  rect(c, glow, 0, 0, WIDTH, HEIGHT)
+  c.lineWidth = 1
+  c.strokeStyle = '#dff4fc2e'
+  c.beginPath()
+  for (let x = -680; x <= WIDTH; x += 49) { c.moveTo(x, 0); c.lineTo(x + 670, HEIGHT) }
+  for (let y = 55; y < HEIGHT; y += 55) { c.moveTo(0, y); c.lineTo(WIDTH, y) }
+  c.stroke()
+  shape(c, [0, 107, 130, 0, 308, 0, 0, 374], accent + '42')
+  shape(c, [0, 513, 483, 0, 506, 0, 0, 560], '#caf9fa26')
+  dots(c, 6, 248, 145, 410, '#e5f6ff51', 11)
+}
+
+function printContext(canvas) {
+  const c = canvas.getContext('2d')
+  c.imageSmoothingQuality = 'high'
+  c.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0)
+  return c
+}
+
+// The WebGL face samples the three registered plates at independent UVs; the
+// paper renderer draws the same plates in print order when WebGL is unavailable.
+function FullArtCardTemplate(bank, card, size, kind, onChange) {
+  const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1))
+  const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
+  const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
+  const fallbackScene = './assets/series-' + series + '.webp'
+  const original = card.artUrl || ''
+  const legacyScene = !card.artLayout && (card.artStatus === 'ready' || original.includes('/game-media/'))
+  const composed = card.artLayout === 'scene' || legacyScene || (rank === 3 && card.previewUrl && card.artLayout !== 'layered')
+  // Generated SSRs and older complete UR paintings already contain the resident.
+  const separate = rank === 2 || !composed
+  const resident = original === fallbackScene ? '' : original
+  const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : '') : ''
+  const sceneUrl = rank === 2 ? '' : card.previewUrl || (card.artLayout || composed ? original : fallbackScene)
+  let accent = SERIES_COLOR[series - 1]
+  // The vector HUD benefits from the full inspection size. Raster art gets its own
+  // budget and a complete painting needs only a transparent texel for its subject.
+  const artWidth = Math.min(size, 2048)
+  // Budget additional texels for the wider UR bleed at the same on-card detail.
+  const subjectWidth = rank === 4
+    ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN)))
+    : artWidth
+  const layers = (layeredOutput || inspect || rank >= 3) ? {
+    hud: canvas(),
+    subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
+    subjectFoil: rank === 4 ? (figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1)) : null,
+    ssrGuide: rank === 3 ? createSsrGuide() : null,
+    scene: rank > 2 || inspect ? canvas(artWidth) : null,
+    accentColor: accent,
+  } : null
+  const sheet = layeredOutput ? layers.hud : canvas()
+  if (layers) fullArtHUD(printContext(layers.hud), card, rank)
+  let live = true, sceneArt = null, figure = null
+  let embossing = null, embossedFigure = null
+  let guideSource = null, guideBackdrop = null, faceCenter = { x:.50, y:.25 }
+  const seed = seedFor(card.id)
+  function ground(c) {
+    if (rank === 4 && figure && !figure.transparent) drawCover(c, figure.image, 0, 0, WIDTH, HEIGHT, 0.12)
+    else if (rank === 2) printSRDisc(c, WIDTH, HEIGHT, accent, seed)
+    else if (sceneArt) drawCover(c, sceneArt, 0, 0, WIDTH, HEIGHT, 0.12)
+    else technicalGround(c, accent)
+    if (rank === 3 && figure && !figure.transparent) {
+      drawSubject(c, figure, 35, 30, WIDTH - 70, HEIGHT * 1.02)
+    }
+  }
+  function portrait(c) {
+    if (!figure || (rank === 3 && !figure.transparent)) return
+    if (rank === 4) {
+      if (figure.transparent) {
+        const margin = UR_PORTRAIT_MARGIN
+        const top = HEIGHT * 0.030
+        drawBreakoutSubject(c, figure, -WIDTH * margin, top, WIDTH * (1 + 2 * margin), HEIGHT * (1 + margin) - top)
+      }
+      return
+    }
+    const margin = figure.transparent ? 0 : 35
+    drawSubject(c, figure, margin, 30, WIDTH - 2 * margin, HEIGHT * 1.02)
+  }
+  function drawPaper(c, tilt = 0, lift = 0, time = 0) {
+    if (rank === 4) {
+      const room = (1 - UR_SCENE_CROP) / (2 * UR_SCENE_TRAVEL)
+      tilt = Math.max(-room,Math.min(room,tilt))
+      lift = Math.max(-room,Math.min(room,lift))
+    }
+    c.save()
+    c.beginPath()
+    c.rect(0, 0, WIDTH, HEIGHT)
+    c.clip()
+    if (layers?.scene) {
+      if (rank === 4) {
+        const scale = 1 / UR_SCENE_CROP
+        c.drawImage(layers.scene, WIDTH * ((1 - scale) / 2 - tilt * UR_SCENE_TRAVEL * scale),
+          HEIGHT * ((1 - scale) / 2 - lift * UR_SCENE_TRAVEL * scale), WIDTH * scale, HEIGHT * scale)
+      } else if (rank === 3 && figure?.transparent) {
+        const x = Math.min(.04,Math.max(-.04,tilt*.04)), y = Math.min(.04,Math.max(-.04,lift*.04))
+        c.drawImage(layers.scene, WIDTH*x, HEIGHT*y, WIDTH, HEIGHT)
+      } else {
+        const depth = rank === 2 ? 7 : 0
+        c.drawImage(layers.scene, -depth * (1 + tilt), -depth * (1 + lift), WIDTH + 2 * depth, HEIGHT + 2 * depth)
+      }
+    } else ground(c)
+    if (rank === 2) {
+      reflectSRDisc(c, WIDTH, HEIGHT, accent, seed, tilt, lift)
+    } else if (rank === 4) {
+      drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter)
+      drawUrBezel(c, tilt, lift, time)
+    } else {
+      drawSsrAtmosphere(c,time,tilt,lift,faceCenter)
+      drawSsrFrame(c,tilt,lift,time)
+    }
+    c.save()
+    if (rank === 2 && figure?.transparent) {
+      c.shadowColor = accent
+      c.shadowOffsetX = 2 + 3 * tilt
+      c.shadowOffsetY = -2 - 3 * lift
+      c.shadowBlur = 3
+    }
+    if (figure) {
+      if (rank === 4) {
+        c.translate(WIDTH * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED))
+        c.scale(1 + 2 * UR_SUBJECT_BLEED, 1 + 2 * UR_SUBJECT_BLEED)
+        c.save()
+        c.shadowColor='rgba(41,43,66,.24)'
+        c.shadowBlur=layers.subject.width*.009
+        c.shadowOffsetX=(.007-tilt*.024)*c.canvas.width
+        c.shadowOffsetY=(.009-lift*.024)*c.canvas.height
+        c.drawImage(layers.subject, 0, 0, WIDTH, HEIGHT)
+        c.restore()
+        if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time)
+      } else if (rank === 3 && figure.transparent) {
+        c.shadowColor='#ddbb7f'; c.shadowBlur=2
+        c.drawImage(layers.subject,-WIDTH*tilt*.020,-HEIGHT*lift*.020,WIDTH,HEIGHT)
+      } else if (layers) c.drawImage(layers.subject, 0, 0, WIDTH, HEIGHT)
+      else portrait(c)
+    }
+    c.restore()
+    if (rank === 3) drawSsrFittings(c,time,tilt)
+    if (layers) c.drawImage(layers.hud, 0, 0, WIDTH, HEIGHT)
+    else fullArtHUD(c, card, rank)
+    c.restore()
+  }
+  function paint() {
+    if (layers) {
+      layers.accentColor = accent
+      layers.hasSubject = Boolean(figure?.transparent)
+      if (layers.scene) ground(printContext(layers.scene))
+      if (figure) {
+        const c = printContext(layers.subject)
+        c.clearRect(0, 0, WIDTH, HEIGHT)
+        c.save()
+        if (rank === 4) {
+          const scale = 1 / (1 + 2 * UR_SUBJECT_BLEED)
+          c.scale(scale, scale)
+          c.translate(WIDTH * UR_SUBJECT_BLEED, HEIGHT * UR_SUBJECT_BLEED)
+        }
+        portrait(c)
+        if (rank === 4 && figure.transparent && embossedFigure !== figure) {
+          embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput)
+          layers.featureCenter = embossing.face
+          embossedFigure = figure
+        }
+        c.restore()
+      }
+      if (rank === 4 && !layers.hasSubject && (!figureUrl || figure) && (figure || sceneArt) && guideSource !== (figure || sceneArt)) {
+        layers.featureCenter=registerUrFeatures(layers.scene)
+        guideSource=figure || sceneArt
+      }
+      if (rank === 3) {
+        const source = figure || sceneArt
+        const backdrop = figure?.transparent ? null : sceneArt
+        if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
+          faceCenter = registerSsrInk(layers.ssrGuide, figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent)
+          guideSource = source
+          guideBackdrop = backdrop
+        }
+      }
+    }
+    if (!layeredOutput) drawPaper(printContext(sheet))
+  }
+  paint()
+  if (figureUrl) bank.get(figureUrl).then(async image => {
+    if (!live) return
+    reportMissingCutout(card, figureUrl, image)
+    let subject = subjectArt(image)
+    if (!subject && rank === 2 && resident && resident !== figureUrl) {
+      subject = subjectArt(await bank.get(resident))
+    }
+    // Some nominally layered paintings have an opaque first export. Prefer the actual cutout.
+    if (rank >= 3 && !subject?.transparent && card.cutoutUrl && card.cutoutUrl !== figureUrl) {
+      const standing = subjectArt(await bank.get(card.cutoutUrl))
+      if (standing?.transparent) subject = standing
+    }
+    if (!live || !subject) return
+    figure = subject
+    accent = figure?.accent || accent
+    paint()
+    onChange()
+  })
+  if (rank > 2) bank.get(sceneUrl || fallbackScene).then(async image => {
+    if (!image && live && card.previewUrl && original) image = await bank.get(original)
+    if (!image && live && sceneUrl !== fallbackScene) image = await bank.get(fallbackScene)
+    if (!live || !image) return
+    sceneArt = image
+    paint()
+    onChange()
+  })
+  return { canvas: sheet, layers, drawPaper: inspect || (rank >= 3 && !layeredOutput) ? drawPaper : null, dispose() { live = false } }
+}
+
 export function createPrints() {
   const bank = new ImageBank()
-  let hiddenSheet
+  const backMasks = new Map()
+  const backPlates = new Map()
   return {
     anisotropy: 1,
+    detailWidth: 1024,
+    tableWidth: 512,
+    backMask(rank) {
+      if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank))
+      return backMasks.get(rank)
+    },
     sheet(kind, data = {}, width = 1024, onChange = () => {}) {
-      if (kind === 'front' && data.mystery) kind = 'hidden'
-      const size = Math.max(1024, width)
-      if (kind === 'hidden' && hiddenSheet?.width === size) return { canvas: hiddenSheet, dispose() {} }
+      const isFront = ['front', 'layers', 'inspect-front'].includes(kind)
+      const size = Math.max(128, Math.round(width))
+      if (isFront && !data.mystery && rarity(data) >= 2) {
+        return FullArtCardTemplate(bank, data, size, kind, onChange)
+      }
+      if (isFront) kind = data.mystery ? 'hidden' : 'front'
+      if (kind === 'back' || kind === 'hidden') {
+        const rank = kind === 'hidden' || data.mystery ? 0 : rarity(data)
+        let plate = backPlates.get(rank)
+        if (!plate || plate.width < size) {
+          plate = makeCanvas(size, Math.ceil(size * HEIGHT / WIDTH))
+          const ink = plate.getContext('2d', { alpha: false })
+          ink.scale(plate.width / WIDTH, plate.height / HEIGHT)
+          drawCardBack(ink, rank)
+          backPlates.set(rank, plate)
+        }
+        return { canvas: plate, dispose() {} }
+      }
       const sheet = makeCanvas(size, Math.ceil(size * HEIGHT / WIDTH))
       const c = sheet.getContext('2d', { alpha: false })
       let live = true, art = null, emblem = null
@@ -388,18 +684,17 @@ export function createPrints() {
         if (!live) return
         c.setTransform(sheet.width / WIDTH, 0, 0, sheet.height / HEIGHT, 0, 0)
         if (kind === 'pack') packPrint(c, series, art)
-        else if (kind === 'back' || kind === 'hidden') reverse(c, data, kind === 'hidden')
-        else front(c, data, art, emblem)
+        else StandardCardTemplate(c, data, subjectArt(art), emblem)
       }
       paint()
-      if (kind === 'hidden') hiddenSheet = sheet
       if (kind === 'pack' || kind === 'front') {
-        const target = kind === 'pack' ? './assets/street/series-' + series + '.png' : data.previewUrl || data.artUrl
-        const backup = kind === 'front' ? './assets/series-' + series + '.webp' : ''
+        const seriesPlate = './assets/series-' + series + '.webp'
+        const resident = data.artUrl !== seriesPlate ? data.artUrl : ''
+        const target = kind === 'pack' ? './assets/street/series-' + series + '.png' : data.cutoutUrl || resident
         const update = () => { if (live) { paint(); onChange() } }
         bank.get(target).then(async image => {
-          if (!image && live && data.previewUrl && data.artUrl && data.artUrl !== target) image = await bank.get(data.artUrl)
-          if (!image && live && backup && target !== backup) image = await bank.get(backup)
+          if (live && kind === 'front') reportMissingCutout(data, target, image)
+          if (!image && live && kind === 'front' && resident && resident !== target) image = await bank.get(resident)
           if (live && image) { art = image; update() }
         })
         if (kind === 'front' && CLASSES[data.classId]) {
@@ -410,6 +705,6 @@ export function createPrints() {
       }
       return { canvas: sheet, dispose() { live = false } }
     },
-    dispose() { hiddenSheet = null; bank.dispose() },
+    dispose() { backPlates.clear(); backMasks.clear(); bank.dispose() },
   }
 }

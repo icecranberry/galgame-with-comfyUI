@@ -1,5 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { addCard, buildCatalog as createCatalog, cardView, fault, getSeries, initialState, isLegacyCard, replaceLegacyCards, rollPack, SERIES, syncRoster } from './collection.mjs'
+import {
+  addCard, buildCatalog as createCatalog, cardView, editionEntries, EDITION_SIZE, fault, getSeries,
+  initialState, isDrawable, isLegacyCard, MAX_BREAKS, replaceLegacyCards, rollPack, SERIES, syncRoster,
+} from './collection.mjs'
 import { makeFighters, simulate } from './arena.mjs'
 import { createForge } from './forge.mjs'
 
@@ -15,7 +18,7 @@ export default function register(ctx) {
       cachedCatalog = createCatalog(state)
       rosterVersion = state.rosterVersion
       activeCount = 0
-      for (const card of cachedCatalog.values()) if (!card.retired) activeCount++
+      for (const card of cachedCatalog.values()) if (isDrawable(card)) activeCount++
     }
     return cachedCatalog
   }
@@ -32,9 +35,6 @@ export default function register(ctx) {
     Math.random, id => forge.lookup(id)?.artStatus === 'ready')
   const queuePack = (pack, catalog, state) => {
     if (pack.refineId && !state.cards[pack.refineId]) forge.queue(catalog.get(pack.refineId))
-    for (const id of new Set(pack.cardIds)) {
-      if (id !== pack.refineId && !state.cards[id]) forge.queue(catalog.get(id), { textOnly: true })
-    }
   }
 
   function ensure(refresh = false) {
@@ -46,7 +46,7 @@ export default function register(ctx) {
       const changed = syncRoster(next, rows)
       if (changed && next.pool.length) {
         const catalog = buildCatalog(next)
-        next.pool = next.pool.filter(id => catalog.get(id)?.retired === false)
+        next.pool = next.pool.filter(id => isDrawable(catalog.get(id)))
       }
       const grantStarter = !next.starterGranted && next.roster.some(actor => actor.active)
       if (grantStarter) {
@@ -63,7 +63,7 @@ export default function register(ctx) {
       // A crash between a wallet commit and enqueue must not strand its illustration.
       const catalog = buildCatalog(state)
       for (const pack of [...state.packs, state.activeBattle?.drop].filter(Boolean)) queuePack(pack, catalog, state)
-      for (const id of state.pool) if (catalog.has(id)) forge.queue(catalog.get(id), { idle: true })
+      for (const id of state.pool) if (isDrawable(catalog.get(id))) forge.queue(catalog.get(id), { idle: true })
     } else if (starterPacks.length) {
       const catalog = buildCatalog(state)
       for (const pack of starterPacks) queuePack(pack, catalog, state)
@@ -73,10 +73,28 @@ export default function register(ctx) {
   function publicBattle(battle) {
     if (!battle) return null
     const { drop, ...visible } = battle
-    const fighters = battle.fighters.map(card => isLegacyCard(card.id) && card.artUrl?.startsWith('./assets/')
-      ? { ...card, artUrl: `./assets/series-${card.seriesId}.webp` }
-      : card)
-    return { ...visible, fighters }
+    const oldNames = new Map()
+    const fighters = battle.fighters.map(original => {
+      const card = { ...original }
+      const name = card.formPrefix && card.characterName
+        ? card.formPrefix + card.characterName
+        : card.name?.replace(/^([^·]+型)·/, '$1')
+      if (name !== card.name) oldNames.set(card.name, name)
+      card.name = name
+      if (isLegacyCard(card.id) && card.artUrl?.startsWith('./assets/')) card.artUrl = `./assets/series-${card.seriesId}.webp`
+      return card
+    })
+    if (!oldNames.size) return { ...visible, fighters }
+    // Older replays keep their original battle data. Update only the names shown to the player.
+    const legacyNames = [...oldNames.keys()].sort((a, b) => b.length - a.length)
+      .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const matcher = new RegExp(legacyNames.join('|'), 'g')
+    const updateText = text => text?.replace(matcher, name => oldNames.get(name))
+    const { result } = battle
+    return { ...visible, fighters, intro: updateText(battle.intro), outro: updateText(battle.outro),
+      events: battle.events.map(event => ({ ...event, text: updateText(event.text) })),
+      result: { ...result, winner: oldNames.get(result.winner) ?? result.winner,
+        loser: oldNames.get(result.loser) ?? result.loser, finisher: updateText(result.finisher) } }
   }
   function view(state, catalog, id, ownedOnly = false, preview = false) {
     const card = catalog.get(id)
@@ -95,12 +113,13 @@ export default function register(ctx) {
   function snapshot(changedIds = null) {
     const state = read(), catalog = buildCatalog(state)
     const ids = changedIds === null ? [...catalog.keys()].filter(id => state.cards[id]) : [...new Set(changedIds)].filter(id => catalog.has(id))
-    const catalogCount = activeCount + (activeCount === catalog.size ? 0 : Object.keys(state.cards).filter(id => catalog.get(id)?.retired).length)
+    const catalogOwned = Object.keys(state.cards).filter(id => catalog.get(id)?.editionSlot).length
     const lastOpen = state.lastOpen?.rows.some(row => isLegacyCard(row.id)) ? null : state.lastOpen
     return {
       actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
       cards: ids.map(id => view(state, catalog, id)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
-      catalogCount, hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
+      catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, maxBreaks: MAX_BREAKS,
+      hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
       tray: forge.tray(state), activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
       lastOpen: lastOpen ? { packId: lastOpen.packId, cards: revealRows(lastOpen, state, catalog) } : null,
@@ -148,17 +167,23 @@ export default function register(ctx) {
   get('/catalog', req => {
     const series = getSeries(req.query?.seriesId ?? 1)
     const state = read(), catalog = buildCatalog(state)
-    const filtered = [...catalog.values()].filter(card => card.seriesId === series.id && (!card.retired || state.cards[card.id]))
-    const offset = Math.min(filtered.length, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0))
-    const limit = Math.min(96, Math.max(1, Math.trunc(Number(req.query?.limit)) || 24))
-    return { seriesId: series.id, offset, limit, total: filtered.length,
-      owned: filtered.filter(card => state.cards[card.id]).length,
-      cards: filtered.slice(offset, offset + limit).map(card => view(state, catalog, card.id)) }
+    const entries = editionEntries(state, catalog, series.id)
+    const offset = Math.min(EDITION_SIZE, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0))
+    const limit = Math.min(EDITION_SIZE, Math.max(1, Math.trunc(Number(req.query?.limit)) || EDITION_SIZE))
+    return { seriesId: series.id, offset, limit, total: EDITION_SIZE,
+      owned: entries.filter(card => Object.hasOwn(state.cards, card.id)).length,
+      cards: entries.slice(offset, offset + limit).map(card => card.available === false ? card : view(state, catalog, card.id)) }
   })
   get('/art', req => {
     const state = read(), catalog = buildCatalog(state)
     const ids = String(req.query?.ids || '').split(',').slice(0, 100)
     return { cards: [...new Set(ids)].filter(id => catalog.has(id) && Object.hasOwn(state.cards, id)).map(id => view(state, catalog, id, true, true)) }
+  })
+  post('/art/prepare', ({ cardId, replaceCutout }) => {
+    const state = read(), catalog = buildCatalog(state)
+    if (!catalog.has(cardId) || !Object.hasOwn(state.cards, cardId)) throw fault('没有找到这张闪卡', 404)
+    forge.queue(catalog.get(cardId), { replaceCutout: replaceCutout === true })
+    return view(state, catalog, cardId, true, true)
   })
   post('/art/seen', ({ cardId }) => {
     const state = read()
@@ -212,7 +237,7 @@ export default function register(ctx) {
         latest.lastOpen = receipt
       })
       const newIds = [...new Set(receipt.rows.filter(row => row.gain === 'new').map(row => row.id))]
-      for (const id of newIds) forge.queue(catalog.get(id), { textOnly: id !== pack.refineId })
+      for (const id of newIds) forge.queue(catalog.get(id))
     }
     return { state: present(receipt.rows.map(row => row.id)), cards: revealRows(receipt, read(), catalog, true) }
   })
@@ -222,7 +247,7 @@ export default function register(ctx) {
     const { fresh } = mutateOnce(operation, body, [id], state => {
       const card = view(state, catalog, id, operation === 'coat')
       if (operation === 'craft' && card.owned) throw fault('这张形态已经收入卡册', 409)
-      if (operation === 'craft' && card.retired) throw fault('该角色已离开当前卡池', 409)
+      if (operation === 'craft' && !isDrawable(card)) throw fault('这张卡不在当前主题弹图鉴中', 409)
       const cost = operation === 'craft' ? card.craftCost : card.coatCost
       if (!cost) throw fault('这张卡的镀膜已经到达上限', 409)
       if (state.wallet.dust < cost) throw fault('虹彩闪粉不足，满破后的同卡会化作闪粉', 409)
@@ -236,16 +261,16 @@ export default function register(ctx) {
       }
       return id
     })
-    if (fresh && operation === 'craft' && catalog.get(id).rarity !== 'N') forge.queue(catalog.get(id))
+    if (fresh && operation === 'craft') forge.queue(catalog.get(id))
     return { state: present([id]), card: view(read(), catalog, id) }
   })
   post('/prebake', ({ seriesId }) => {
     const series = getSeries(seriesId)
     const state = read(), catalog = buildCatalog(state)
-    const reserved = state.pool.filter(id => catalog.get(id)?.seriesId === series.id)
+    const reserved = state.pool.filter(id => catalog.get(id)?.seriesId === series.id && isDrawable(catalog.get(id)))
     if (reserved.length >= 2 || !forge.isIdle()) return { queued: false }
     const occupied = new Set([...state.pool, ...state.packs.flatMap(pack => pack.cardIds), ...(state.activeBattle?.drop?.cardIds || [])])
-    const candidates = [...catalog.values()].filter(card => !card.retired && card.seriesId === series.id && ['SR', 'SSR', 'UR'].includes(card.rarity) &&
+    const candidates = [...catalog.values()].filter(card => isDrawable(card) && card.seriesId === series.id && (['SSR', 'UR'].includes(card.rarity) || card.rarity === 'SR' && !card.cutoutUrl) &&
       !state.cards[card.id] && !occupied.has(card.id))
     if (!candidates.length) return { queued: false }
     const card = candidates[Math.floor(Math.random() * candidates.length)]
@@ -261,7 +286,7 @@ export default function register(ctx) {
       if (!activeCount) throw fault('请先在邻舍招募角色，再开始对战', 409)
       const team = validateTeam(body.cardIds || state.team, state)
       const fighters = makeFighters(body.mode, team.map(id => view(state, catalog, id, true)),
-        [...catalog.values()].filter(card => !card.retired).map(card => cardView(card, null, null)), seed)
+        [...catalog.values()].filter(isDrawable).map(card => cardView(card, null, null)), seed)
       // Latent previews may be large data URLs; replay snapshots use permanent art only.
       for (const fighter of fighters) delete fighter.previewUrl
       const { events, result } = simulate(body.mode, fighters, seed)

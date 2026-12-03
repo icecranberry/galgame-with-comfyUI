@@ -3,10 +3,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { INKS, createPrints, rarity } from './print.js'
+import { INKS, createPrints, makeCanvas, rarity } from './print.js'
 import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec } from './materials.js'
-import { HoloCard3D, BoosterPack3D, updateHolo } from './cards.js'
-import { ArenaMat3D, DeckCase3D } from './table.js'
+import { HoloCard3D, BoosterPack3D, createCardBacks, updateHolo } from './cards.js'
+import { ArenaMat3D, DECK_CASE_FRAME, DeckCase3D } from './table.js'
 import { lightsAndFragments } from './effects.js'
 import { paperStage } from './paperStage.js'
 
@@ -19,9 +19,12 @@ function glassStage(canvas, prints, gl, lightweight) {
     powerPreference: 'high-performance',
   })
   renderer.setClearColor(0, 0)
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.0
-  prints.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+  // Printed card colors are already display-referred. OutputPass still converts to sRGB.
+  renderer.toneMapping = T.NoToneMapping
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy()
+  prints.anisotropy = Math.min(16, maxAnisotropy)
+  const cardBacks = createCardBacks(prints, maxAnisotropy)
+  prints.cardBacks = cardBacks
   renderer.shadowMap.enabled = !lightweight
   renderer.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(),
@@ -51,10 +54,11 @@ function glassStage(canvas, prints, gl, lightweight) {
   const fx = lightsAndFragments(fxRoot)
   let composer, bloom, output, scenePass
   const reflections = !lightweight && renderer.extensions.has('EXT_color_buffer_float')
-  const fourSamples =
-    reflections && gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES).includes(4)
-  if (fourSamples) {
-    const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 })
+  const sampleCounts = reflections
+    ? [...gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)].filter(n => n >= 2 && n <= 8)
+    : []
+  if (sampleCounts.length) {
+    const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType })
     composer = new EffectComposer(renderer, target)
     scenePass = new RenderPass(scene, camera)
     composer.addPass(scenePass)
@@ -71,10 +75,13 @@ function glassStage(canvas, prints, gl, lightweight) {
     })
     composer.addPass(bloom)
     output = new OutputPass()
+    // RenderPass and bloom both use the read buffer; the final pass writes to the screen.
+    output.needsSwap = false
     composer.addPass(output)
   }
   let w = 1,
     h = 1,
+    frameH = 1,
     pixel = 1,
     mode = '',
     time = 0,
@@ -83,6 +90,8 @@ function glassStage(canvas, prints, gl, lightweight) {
     fitH = 4,
     dragX = 0,
     dragY = 0,
+    hoverPitch = 0,
+    hoverYaw = 0,
     rotX = 0,
     rotY = 0
   let book = null,
@@ -91,7 +100,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     fan = [],
     arena = null,
     arenaMove = null,
-    packExit = null,
+    tearPose = null,
     hoverIndex = -1,
     hoverAge = 9,
     pageMotion = null,
@@ -108,6 +117,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     appearance = 0
   const pointer = new T.Vector2(),
     caster = new T.Raycaster(),
+    drawingSize = new T.Vector2(),
     from = vec(),
     to = vec()
   function disposeModel(model) {
@@ -116,21 +126,14 @@ function glassStage(canvas, prints, gl, lightweight) {
       clearGroup(model)
     }
   }
-  function reset(next, keepPack = false) {
-    if (keepPack && pack) {
-      pack.group.removeFromParent()
-      packExit = pack
-    } else {
-      disposeModel(packExit?.group)
-      packExit = null
-    }
+  function reset(next) {
     clearGroup(content)
     fx.reset()
-    if (packExit?.group) content.add(packExit.group)
     mode = next
     age = 0
     appearance = 0
     book = pack = inspect = arena = arenaMove = pageMotion = inspectEntry = null
+    tearPose = null
     fan = []
     picks = []
     zoom = shake = 0
@@ -144,19 +147,32 @@ function glassStage(canvas, prints, gl, lightweight) {
   }
   function projection() {
     camera.aspect = w / h
-    const nominal = Math.max(fitH, fitW / camera.aspect)
+    // Keep models at the same screen size when the canvas extends past the showcase for light effects.
+    const nominal = frameHeight() * (h / frameH)
     camera.fov = (2 * Math.atan(nominal / (2 * 14)) * 180) / Math.PI
     camera.updateProjectionMatrix()
   }
-  function resize(width, height, d) {
+  function frameHeight() {
+    return Math.max(fitH, (fitW * frameH) / w)
+  }
+  function resize(width, height, d, lightOutset = 0) {
     w = width
-    h = height
-    pixel = Math.min(d, 2)
+    frameH = height
+    h = height + 2 * lightOutset
+    pixel = d
     renderer.setPixelRatio(pixel)
     renderer.setSize(w, h, false)
     if (composer) {
-      composer.setPixelRatio(pixel)
-      composer.setSize(w, h)
+      renderer.getDrawingBufferSize(drawingSize)
+      const { x: bufferWidth, y: bufferHeight } = drawingSize
+      const sampleLimit = bufferWidth * bufferHeight <= 1750000 ? 8 : 4
+      const samples = Math.max(Math.min(...sampleCounts), ...sampleCounts.filter(n => n <= sampleLimit))
+      const target = composer.readBuffer
+      if (target.samples !== samples) {
+        target.dispose()
+        target.samples = samples
+      }
+      composer.setSize(bufferWidth, bufferHeight)
     }
     if (mode === 'reveal') fanFrame()
     else projection()
@@ -173,13 +189,13 @@ function glassStage(canvas, prints, gl, lightweight) {
       }
     } else {
       reset('binder')
-      book = DeckCase3D(prints, cards.slice(0, 9), reflections)
+      book = DeckCase3D(prints, cards.slice(0, 9), reflections, camera.position.z)
       content.add(book.root)
     }
     page = pageIndex
     hoverIndex = -1
     picks = book.cards
-    frame(8.93, 5.56)
+    frame(DECK_CASE_FRAME.width, DECK_CASE_FRAME.height)
   }
   function showPack(seriesId = 1, rearSeries = []) {
     reset('pack')
@@ -199,17 +215,35 @@ function glassStage(canvas, prints, gl, lightweight) {
     content.add(group)
     frame(rearSeries.length ? 4.42 : 3.96, 4.22)
   }
+  function beginTear(cards, reduced) {
+    if (!pack || reduced) return
+    // Release the foil strip from the wrapper so they can move independently.
+    content.attach(pack.strip)
+    tearPose = {
+      stripPosition: pack.strip.position.clone(),
+      stripRoll: pack.strip.rotation.z,
+      wrapperY: pack.group.position.y,
+    }
+    const rank = Math.max(0, ...cards.map(rarity)),
+      tint = INKS[rank],
+      origin = content.worldToLocal(pack.strip.localToWorld(vec(0, 1.34, 0.22)))
+    fx.beam(origin, vec(origin.x + 0.47, origin.y + 3.4, origin.z - 0.25), rank >= 2 ? tint : 0x00f1ff, 1.39, 0.6)
+    fx.shock(origin, tint, 2.24)
+    fx.burst(origin, tint, 82, 1.17, 1.38)
+  }
   function showInspect(card) {
     const same = mode === 'inspect' && card.id === previousId,
       wasPending = same && previousArtStatus === 'pending'
     const selected = !same && picks.find((model) => model.userData.card?.id === card.id)
     const source = selected ? selected.getWorldPosition(vec()).project(camera) : null
-    const oldHeight = Math.max(fitH, fitW / camera.aspect)
+    const oldHeight = frameHeight()
     const sourceScale = selected ? selected.scale.x : 1
     reset('inspect')
     if (!same) {
-      dragX = -0.12
-      dragY = -0.06
+      hoverYaw = hoverPitch = 0
+      const fullFoil = rarity(card) >= 3
+      dragX = fullFoil ? 0 : -0.12
+      dragY = fullFoil ? 0 : -0.06
       rotY = -0.39
       rotX = -0.12
     }
@@ -224,7 +258,7 @@ function glassStage(canvas, prints, gl, lightweight) {
       const depth = vec(0, 0, 0).project(camera).z
       source.z = depth
       source.unproject(camera)
-      inspectEntry = { source, scale: (sourceScale * Math.max(fitH, fitW / camera.aspect)) / oldHeight }
+      inspectEntry = { source, scale: (sourceScale * frameHeight()) / oldHeight }
     }
     if (wasPending && card.artStatus === 'ready') {
       const origin = vec(0, 0.08, 0.25),
@@ -234,7 +268,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     }
   }
   function fanFrame() {
-    w / h < 1.12 ? frame(5.85, 5.47) : frame(9.15, 3.58)
+    w / frameH < 1.12 ? frame(5.85, 5.47) : frame(9.15, 3.58)
   }
   function revealPack(cards, count = 0) {
     const maintain =
@@ -242,13 +276,12 @@ function glassStage(canvas, prints, gl, lightweight) {
       cards.length === viewCards.length &&
       cards.every((c, i) => c.id === viewCards[i]?.id)
     const oldRot = maintain ? fan.map((x) => x.rotation.y) : null
-    const wasPack = mode === 'pack'
-    reset('reveal', wasPack)
+    reset('reveal')
     viewCards = cards
     faceCount = count
     if (maintain) age = 1.1
     fan = cards.map((card, i) => {
-      const model = HoloCard3D(prints, card, { small: true, hidden: true })
+      const model = HoloCard3D(prints, card, { printWidth: prints.tableWidth, backFacing: true })
       model.userData.index = i
       model.rotation.y = oldRot?.[i] ?? Math.PI
       content.add(model)
@@ -256,14 +289,6 @@ function glassStage(canvas, prints, gl, lightweight) {
     })
     picks = fan
     fanFrame()
-    if (wasPack) {
-      const rank = Math.max(0, ...cards.map(rarity)),
-        tint = INKS[rank],
-        origin = vec(0, 0.99, 0.48)
-      fx.beam(origin, vec(0.47, 4.4, 0.23), rank >= 2 ? tint : 0x00f1ff, 1.39, 0.6)
-      fx.shock(origin, tint, 2.24)
-      fx.burst(origin, tint, 82, 1.17, 1.38)
-    }
   }
   function reveal(n) {
     for (let i = faceCount; i < n && i < fan.length; i++) {
@@ -304,7 +329,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     const a = arena.entries.get(e.actor),
       b = arena.entries.get(e.target)
     if (!a || !b) return
-    arena.matchup(a.card.userData.card, b.card.userData.card)
+    arena.matchup(a.slot, b.slot)
     arenaMove = { a, b, e, t: 0, impact: false }
   }
   function animateArena(dt, reduced) {
@@ -377,10 +402,14 @@ function glassStage(canvas, prints, gl, lightweight) {
     let slide = 0
     if (pageMotion) {
       pageMotion.elapsed += dt
-      const t = reduced ? 1 : clamp(pageMotion.elapsed / 0.36, 0, 1),
+      const t = reduced ? 1 : clamp(pageMotion.elapsed / 0.3, 0, 1),
         p = ease(t)
       slide = pageMotion.direction * (1 - p)
-      pageMotion.outgoing.position.set(-pageMotion.direction * p * 3.05, -p * 0.33, -p * 1.85)
+      pageMotion.outgoing.position.set(
+        -pageMotion.direction * p * 3.05,
+        -p * 0.33,
+        -p * 1.85,
+      )
       pageMotion.outgoing.scale.setScalar(1 - 0.98 * p)
       if (t >= 1) {
         disposeModel(pageMotion.outgoing)
@@ -409,12 +438,25 @@ function glassStage(canvas, prints, gl, lightweight) {
         f * (reduced ? 0.25 : 0.35 + 0.53 * Math.exp(-Math.pow(hoverAge / 0.24, 2)))
     }
   }
-  function draw(width, height, dt, reduced) {
+  function draw(width, height, dt, reduced, tearProgress = null) {
     time += dt
     age += dt
     lastReduced = reduced
     appearance = clamp(appearance + dt / 0.3, 0, 1)
-    if (mode === 'pack' && pack) {
+    if (mode === 'pack' && pack && tearPose && tearProgress !== null) {
+      const peel = ease(clamp(tearProgress / 0.88, 0, 1)),
+        drop = ease(clamp((tearProgress - 0.3) / 0.7, 0, 1))
+      const direction = dragX < 0 ? -1 : 1
+      pack.strip.position.copy(tearPose.stripPosition)
+      pack.strip.position.x += direction * peel * 1.92
+      pack.strip.position.y += peel * 1.87
+      pack.strip.position.z += peel * 0.32
+      pack.strip.rotation.z = tearPose.stripRoll - direction * peel * 1.16
+      pack.group.position.y = tearPose.wrapperY - drop * 4.4
+      pack.group.rotation.z = drop * 0.27
+      pack.group.scale.setScalar(1 - 0.16 * drop)
+      pack.group.visible = pack.strip.visible = tearProgress < 1
+    } else if (mode === 'pack' && pack) {
       pack.group.rotation.y = Math.sin(time * 0.48) * (reduced ? 0 : 0.13) + dragX
       pack.group.rotation.x = Math.cos(time * 0.42) * (reduced ? 0 : 0.037) + dragY
       pack.group.position.y = Math.sin(time * 0.81) * (reduced ? 0 : 0.045)
@@ -423,11 +465,13 @@ function glassStage(canvas, prints, gl, lightweight) {
     }
     if (mode === 'inspect' && inspect) {
       const k = reduced ? 1 : 1 - Math.exp(-dt * 15)
-      rotX = lerp(rotX, dragY, k)
-      rotY = lerp(rotY, dragX, k)
-      inspect.rotation.set(rotX, rotY, 0.015)
+      const foil = !viewCards[0]?.mystery && rarity(viewCards[0]) >= 3
+      const breathe = foil && !reduced ? 1 : 0
+      rotX = lerp(rotX, dragY + hoverPitch + breathe * 0.021 * Math.sin(time * 0.54), k)
+      rotY = lerp(rotY, dragX + hoverYaw + breathe * 0.038 * Math.sin(time * 0.43), k)
+      inspect.rotation.set(rotX, rotY, foil || Math.cos(rotY) < 0 ? 0 : 0.015)
       const p = inspectEntry && !reduced ? ease(clamp(age / 0.32, 0, 1)) : 1
-      const bob = reduced ? 0 : Math.sin(time * 0.8) * 0.013
+      const bob = reduced || viewCards[0]?.rarity === 'SSR' || Math.cos(rotY) < 0 ? 0 : Math.sin(time * 0.8) * 0.013
       if (inspectEntry) {
         inspect.position.copy(inspectEntry.source).multiplyScalar(1 - p)
         inspect.position.y += bob
@@ -437,19 +481,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     }
     if (mode === 'binder' && book) animateBook(dt, reduced)
     if (mode === 'reveal') {
-      if (packExit) {
-        const p = clamp(age / (reduced ? 0.18 : 0.62), 0, 1)
-        packExit.strip.position.set(p * 1.47, p * 2.8, p * 0.72)
-        packExit.strip.rotation.z = p * 1.65
-        packExit.group.position.y = -p * p * 4.5
-        packExit.group.rotation.z = p * 0.27
-        packExit.group.scale.setScalar(1 - 0.4 * p)
-        if (p >= 1) {
-          disposeModel(packExit.group)
-          packExit = null
-        }
-      }
-      const narrow = w / h < 1.12,
+      const narrow = w / frameH < 1.12,
         cols = narrow ? 3 : 5
       fan.forEach((card, i) => {
         const row = Math.floor(i / cols),
@@ -475,7 +507,8 @@ function glassStage(canvas, prints, gl, lightweight) {
     center.position.x = Math.sin(time * 74) * shake
     center.position.y = Math.cos(time * 69) * shake * 0.52
     content.scale.setScalar(reduced ? 1 : 0.979 + 0.021 * ease(appearance))
-    updateHolo(content, reduced ? 0 : time)
+    cardBacks.time.value = reduced ? 0 : time
+    updateHolo(content, cardBacks.time.value, camera)
     fx.update(dt, pixel)
     composer ? composer.render() : renderer.render(scene, camera)
   }
@@ -491,6 +524,14 @@ function glassStage(canvas, prints, gl, lightweight) {
     return obj?.userData.index ?? -1
   }
   function hover(x, y) {
+    if (mode === 'inspect' && !viewCards[0]?.mystery && (rarity(viewCards[0]) >= 3 || Math.cos(rotY) < 0)) {
+      const dx = (x - w * 0.5) / Math.min(w * 0.40, h * 0.32)
+      const dy = (y - h * 0.5) / Math.min(w * 0.56, h * 0.45)
+      const inside = x >= 0 && Math.abs(dx) <= 1 && Math.abs(dy) <= 1
+      hoverYaw = inside ? dx * 0.14 : 0
+      hoverPitch = inside ? dy * 0.10 : 0
+      return
+    }
     if (mode !== 'binder') return
     const i = x < 0 || y < 0 ? -1 : pick(x, y)
     if (i !== hoverIndex) {
@@ -500,6 +541,7 @@ function glassStage(canvas, prints, gl, lightweight) {
   }
   function drag(dx, dy) {
     if (mode === 'inspect') {
+      hoverYaw = hoverPitch = 0
       dragX += dx * 0.015
       dragY = clamp(dragY + dy * 0.011, -1.16, 1.16)
     }
@@ -510,6 +552,7 @@ function glassStage(canvas, prints, gl, lightweight) {
   }
   function dispose() {
     clearGroup(content)
+    cardBacks.dispose()
     clearGroup(fxRoot)
     sun.shadow.map?.dispose()
     bloom?.dispose()
@@ -531,6 +574,11 @@ function glassStage(canvas, prints, gl, lightweight) {
   }
   return {
     showPack: prepare(showPack),
+    beginTear,
+    clear() {
+      reset('')
+      renderer.clear()
+    },
     showBinder: prepare(showBinder),
     showInspect: prepare(showInspect),
     revealPack: prepare(revealPack),
@@ -553,8 +601,20 @@ export function createStage(container, { onCard, onTear } = {}) {
   const prints = createPrints(),
     listeners = new AbortController(),
     reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const animatedThumbnails = new Map()
+  let lastThumbnailTime = -1
+  const thumbnailVisibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const thumbnail = animatedThumbnails.get(entry.target)
+      if (thumbnail) {
+        thumbnail.visible = entry.isIntersecting
+        if (entry.isIntersecting && reduced.matches) thumbnail.paint(0)
+      }
+    }
+  })
   let canvas,
     driver,
+    packTear = null,
     mode = '',
     state = [],
     count = 0,
@@ -569,12 +629,15 @@ export function createStage(container, { onCard, onTear } = {}) {
     last = 0
   let width = 1,
     height = 1,
+    lightOutset = 0,
     down = null,
     webgl = false,
+    renderLimit = Infinity,
+    detailLimit = 2048,
     lastEvents = []
   function element() {
     const c = document.createElement('canvas')
-    c.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline-offset:-3px;'
+    c.style.cssText = 'touch-action:none;outline-offset:-3px;'
     c.setAttribute('role', 'img')
     c.setAttribute('aria-label', '闪卡收藏馆三维舞台')
     canvas?.replaceWith(c)
@@ -591,10 +654,13 @@ export function createStage(container, { onCard, onTear } = {}) {
     if (gl) {
       const info = gl.getExtension('WEBGL_debug_renderer_info')
       const device = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''
+      const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE)
       const lightweight =
         /swiftshader|llvmpipe|software|microsoft basic render/i.test(device) ||
-        gl.getParameter(gl.MAX_TEXTURE_SIZE) < 8192
+        maxTexture < 8192
       driver = glassStage(canvas, prints, gl, lightweight)
+      renderLimit = Math.min(maxTexture, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+      detailLimit = Math.min(lightweight ? 2048 : 3072, Math.floor(maxTexture / 1.4))
       webgl = true
     }
   } catch (error) {
@@ -624,22 +690,70 @@ export function createStage(container, { onCard, onTear } = {}) {
     record(mode)
     if (mode === 'showArena') for (const e of lastEvents) driver.attack(e)
   }
-  function resize() {
+  function finishTear() {
+    const pending = packTear
+    packTear = null
+    pending?.resolve()
+  }
+  function resize(restoreLargerPrint = true) {
     const rect = container.getBoundingClientRect()
     width = rect.width
     height = rect.height
-    if (width > 0 && height > 0) driver.resize(width, height, Math.min(devicePixelRatio || 1, 2))
+    if (width <= 0 || height <= 0) {
+      finishTear()
+      return
+    }
+    const useLightOutset = webgl && (mode === 'showPack' || mode === 'revealPack')
+    lightOutset = useLightOutset ? Math.round(clamp(height * 0.14, 56, 104)) : 0
+    canvas.style.setProperty('--stage-light-outset', `${lightOutset}px`)
+    const renderHeight = height + 2 * lightOutset
+    // Supersample the projected edges and keep extra print samples for card tilts.
+    const density = Math.min(
+      Math.max(1.6, (devicePixelRatio || 1) * 1.2),
+      3.5,
+      Math.max(1, Math.sqrt(5000000 / (width * renderHeight))),
+      renderLimit / Math.max(width, renderHeight),
+    )
+    const detailPixels = Math.min(width * 0.8, height * 0.65) * density
+    const tablePixels = Math.min(width * 0.34, height * 0.42) * density
+    const detailWidth = clamp(Math.ceil(detailPixels * 1.8 / 256) * 256, 1536, detailLimit)
+    const tableWidth = clamp(Math.ceil(tablePixels * 1.5 / 128) * 128, 768, Math.min(1024, detailLimit))
+    const largerPrint = mode === 'showInspect' ? detailWidth > prints.detailWidth : tableWidth > prints.tableWidth
+    prints.detailWidth = detailWidth
+    prints.tableWidth = tableWidth
+    driver.resize(width, height, density, lightOutset)
+    if (restoreLargerPrint && largerPrint && mode && mode !== 'showPack') restore()
   }
   function loop(stamp) {
     if (disposed) return
     raf = requestAnimationFrame(loop)
+    if (focus && animatedThumbnails.size) {
+      const time = reduced.matches ? 0 : stamp / 1000
+      if (time < lastThumbnailTime || time - lastThumbnailTime >= 1 / 24) {
+        for (const item of animatedThumbnails.values()) if (item.visible) item.paint(time)
+        lastThumbnailTime = time
+      }
+    }
     if (!focus || !visible || width < 1 || height < 1 || !mode) {
       last = 0
       return
     }
     const dt = last ? Math.min(0.2, (stamp - last) / 1000) : 0.016
     last = stamp
-    driver.draw(width, height, dt, reduced.matches)
+    const tear = packTear
+    const frameDt = tear ? Math.min(dt, 0.055) : dt
+    let progress = null
+    if (tear) {
+      if (!tear.started) {
+        tear.started = true
+        driver.beginTear?.(tear.cards, reduced.matches)
+        tear.onStart?.()
+      }
+      progress = reduced.matches ? 1 : clamp(tear.elapsed / 0.62, 0, 1)
+      tear.elapsed += frameDt
+    }
+    driver.draw(width, height, frameDt, reduced.matches, progress)
+    if (progress === 1) finishTear()
   }
   const signal = listeners.signal
   function pos(event) {
@@ -650,8 +764,9 @@ export function createStage(container, { onCard, onTear } = {}) {
     canvas.addEventListener(
       'pointerdown',
       (event) => {
-        if (event.button !== 0 || down) return
+        if (event.button !== 0 || down || packTear) return
         const [x, y] = pos(event)
+        if (y < lightOutset || y >= lightOutset + height) return
         down = { id: event.pointerId, x, y, lastX: x, lastY: y, max: 0 }
         canvas.setPointerCapture(event.pointerId)
       },
@@ -721,7 +836,10 @@ export function createStage(container, { onCard, onTear } = {}) {
       (event) => {
         if (disposed || !webgl) return
         event.preventDefault()
+        finishTear()
         webgl = false
+        renderLimit = Infinity
+        detailLimit = 2048
         driver.dispose()
         element()
         driver = paperStage(canvas, prints)
@@ -733,10 +851,11 @@ export function createStage(container, { onCard, onTear } = {}) {
     )
   }
   bindCanvas()
-  const watcher = new ResizeObserver(resize)
+  const watcher = new ResizeObserver(() => resize())
   watcher.observe(container)
   const visibility = new IntersectionObserver((records) => {
     visible = records.some((r) => r.isIntersecting)
+    if (!visible) finishTear()
   })
   visibility.observe(container)
   document.addEventListener(
@@ -744,6 +863,7 @@ export function createStage(container, { onCard, onTear } = {}) {
     () => {
       focus = !document.hidden
       last = 0
+      if (!focus) finishTear()
     },
     { signal },
   )
@@ -751,18 +871,43 @@ export function createStage(container, { onCard, onTear } = {}) {
   raf = requestAnimationFrame(loop)
   function show(method, cards, value) {
     if (disposed) return
+    finishTear()
+    const hadLightOutset = mode === 'showPack' || mode === 'revealPack'
+    if (method !== mode) last = 0
     mode = method
     state = cards
     if (method === 'showPack') series = value
     if (method === 'showBinder') page = value
     if (method === 'revealPack') count = value
     if (method === 'showArena') lastEvents = []
+    const needsLightOutset = method === 'showPack' || method === 'revealPack'
+    if (webgl && hadLightOutset !== needsLightOutset) resize(false)
     record(method)
     if (!webgl && width > 0 && height > 0) driver.draw(width, height, 0, reduced.matches)
   }
   return {
     get renderer() {
       return webgl ? 'webgl' : 'canvas'
+    },
+    thumbnail(card, width) {
+      const rank = rarity(card)
+      if (card.mystery || rank < 3) return prints.sheet('front', card, width)
+      const sheet = prints.sheet('front', card, width, () => paint(reduced.matches ? 0 : performance.now() / 1000))
+      const preview = makeCanvas(sheet.canvas.width, sheet.canvas.height)
+      const ctx = preview.getContext('2d', { alpha: false })
+      ctx.scale(preview.width / 640, preview.height / 896)
+      function paint(time) {
+        sheet.drawPaper(ctx, 0, 0, time)
+      }
+      function release() {
+        thumbnailVisibility.unobserve(preview)
+        animatedThumbnails.delete(preview)
+        sheet.dispose()
+      }
+      paint(reduced.matches ? 0 : performance.now() / 1000)
+      animatedThumbnails.set(preview, { visible: false, paint, release })
+      thumbnailVisibility.observe(preview)
+      return { canvas: preview, dispose: release }
     },
     showBinder: (cards = [], pageIndex = 0) => show('showBinder', cards, pageIndex),
     showInspect: (card) => show('showInspect', [card]),
@@ -774,6 +919,24 @@ export function createStage(container, { onCard, onTear } = {}) {
             .slice(0, 2)
         : Array(clamp(Math.trunc(Number(copies) || 1), 1, 3) - 1).fill(seriesId)
       show('showPack', [], seriesId)
+    },
+    tearPack(cards, onStart) {
+      if (disposed || mode !== 'showPack' || document.hidden || !visible || width < 1 || height < 1)
+        return Promise.resolve()
+      finishTear()
+      down = null
+      return new Promise((resolve) => {
+        packTear = { cards, onStart, resolve, elapsed: 0, started: false }
+      })
+    },
+    clear() {
+      if (disposed) return
+      finishTear()
+      mode = ''
+      state = []
+      lastEvents = []
+      if (lightOutset) resize(false)
+      driver.clear()
     },
     revealPack: (cards, n = 0) => show('revealPack', cards, n),
     reveal(n) {
@@ -794,10 +957,13 @@ export function createStage(container, { onCard, onTear } = {}) {
     dispose() {
       if (disposed) return
       disposed = true
+      finishTear()
       listeners.abort()
       cancelAnimationFrame(raf)
       watcher.disconnect()
       visibility.disconnect()
+      for (const item of animatedThumbnails.values()) item.release()
+      thumbnailVisibility.disconnect()
       driver.dispose()
       prints.dispose()
       canvas.remove()

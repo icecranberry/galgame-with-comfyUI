@@ -2,7 +2,6 @@
   const {
     escape,
     seriesNames,
-    setNo,
     sections,
     cover,
     button,
@@ -54,10 +53,56 @@
       body === undefined ? {} : { method: 'POST', body: { ...body, cardsVersion: p.s?.cardsVersion } },
     )
   let catalogPage = null,
-    catalogOffset = 0,
+    catalogError = '',
     catalogLoad = 0,
-    teamPage = 0
-  const catalogSize = 24
+    teamPage = 0,
+    catalogVisibility
+  const teamPageSize = 24
+  const catalogScroll = new Map()
+  const thumbnails = new Map()
+  const thumbSizes = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const item = thumbnails.get(target)
+      if (!item?.nearby || !target.clientWidth) continue
+      const pixels = target.clientWidth * (devicePixelRatio || 1) * 1.25
+      const width = Math.min(1024, Math.max(item.minWidth, Math.ceil(pixels / 64) * 64))
+      if (item.print?.canvas.width === width) continue
+      item.print?.dispose()
+      item.print = stage.thumbnail(item.card, width)
+      target.replaceChildren(item.print.canvas)
+    }
+  })
+  function trackThumbnail(cell, card, minWidth) {
+    const nearby = !catalogVisibility
+    thumbnails.set(cell, { card, minWidth, nearby })
+    if (nearby) thumbSizes.observe(cell)
+    else catalogVisibility.observe(cell)
+  }
+  function clearThumbnail(cell, item) {
+    thumbSizes.unobserve(cell)
+    if (!item?.print) return
+    item.print.dispose()
+    item.print = null
+    cell.replaceChildren()
+  }
+  function releaseThumbnails() {
+    catalogVisibility?.disconnect()
+    catalogVisibility = null
+    thumbSizes.disconnect()
+    for (const { print } of thumbnails.values()) print?.dispose()
+    thumbnails.clear()
+  }
+  const cutoutRepairs = new Map()
+  function prepareArt(cardId, replaceCutout = false) {
+    void call('/art/prepare', { cardId, replaceCutout }).then(forge).catch(() => {})
+  }
+  window.addEventListener('holo-cutout-needed', ({ detail }) => {
+    if (disposed || !detail?.cardId || !p.s?.cards.some(card => card.id === detail.cardId)) return
+    const last = cutoutRepairs.get(detail.cardId) || 0
+    if (Date.now() - last < 5 * 60000) return
+    cutoutRepairs.set(detail.cardId, Date.now())
+    prepareArt(detail.cardId, true)
+  })
   function note(message) {
     $('note').textContent = message
     $('note').classList.add('on')
@@ -69,7 +114,8 @@
       const merged = new Map(p.s.cards.map((c) => [c.id, c]))
       for (const c of s.cards) merged.set(c.id, c)
       s.cards = [...merged.values()].sort(
-        (a, b) => a.seriesId - b.seriesId || Number.parseInt(a.number, 10) - Number.parseInt(b.number, 10),
+        (a, b) => a.seriesId - b.seriesId ||
+          (a.collectionOrder ?? Number.parseInt(a.number, 10)) - (b.collectionOrder ?? Number.parseInt(b.number, 10)),
       )
     }
     p.s = s
@@ -89,7 +135,7 @@
   function hud() {
     $('tickets').textContent = p.s.wallet.tickets
     $('dust').textContent = p.s.wallet.dust
-    $('collected').textContent = p.s.cards.length
+    $('collected').textContent = p.s.catalogOwned ?? p.s.cards.length
     $('total').textContent = p.s.catalogCount
     $('tray-count').hidden = tray.size === 0
     $('tray-count').textContent = tray.size
@@ -142,7 +188,7 @@
             .slice(0, 2)
             .map((other) => other.seriesId),
         )
-      else stage.showBinder(p.s.cards.slice(0, 9), 0)
+      else stage.clear()
     } else if (p.v === 'shop') stage.showPack(p.series)
     else if (p.v === 'reveal') stage.revealPack(p.opened, p.revealed)
     else if (p.v === 'inspect') stage.showInspect(p.inspect)
@@ -196,7 +242,8 @@
       note(error.message || '操作未完成。')
       try {
         setState(await call('/state'))
-        if (p.v !== 'fight') panel()
+        if (p.v === 'packs') render()
+        else if (p.v !== 'fight') panel()
       } catch {}
     } finally {
       working = false
@@ -212,11 +259,14 @@
   function closeSheet() {
     if (!dialog.open) return Promise.resolve()
     if (closePromise) return closePromise
+    saveCatalogScroll()
     dialog.classList.add('closing')
     closePromise = new Promise((resolve) =>
       setTimeout(
         () => {
           dialog.close()
+          releaseThumbnails()
+          $('sheet-body').replaceChildren()
           dialog.classList.remove('closing')
           sheet = ''
           closePromise = null
@@ -226,6 +276,69 @@
       ),
     )
     return closePromise
+  }
+  function saveCatalogScroll() {
+    if (sheet === 'catalog' && catalogPage) {
+      const viewport = $('sheet-body').querySelector('.catalog-viewport')
+      if (viewport) catalogScroll.set(catalogSeries, viewport.scrollTop)
+    }
+  }
+  function drawCatalog(body) {
+    const restoreTabFocus = document.activeElement?.dataset.do === 'catalog-series'
+    const tabs = seriesNames.map((name, i) =>
+      button('catalog-series', escape(name), { value: i + 1, pressed: i + 1 === catalogSeries }),
+    ).join('')
+    const count = catalogPage
+      ? `<p class="catalog-count"><span>已收录 <b>${catalogPage.owned} / ${catalogPage.total}</b></span><span>虹彩闪粉 <b>${p.s.wallet.dust}</b></span></p>`
+      : ''
+    const busy = !catalogPage && !catalogError
+    let content = '<p class="copy" role="status">正在翻阅图鉴…</p>'
+    if (catalogPage) {
+      content = `<div class="catalog-grid">${catalogPage.cards.map(card => catalogTile(card, p.s.wallet.dust)).join('')}</div>`
+    } else if (catalogError) {
+      content = `<p class="copy" role="status">${escape(catalogError)}</p>${button('catalog', '重新翻阅')}`
+    }
+    body.innerHTML = `<div class="catalog-toolbar"><div class="mode-tabs" aria-label="卡包系列" role="group">${tabs}</div>${count}</div>
+      <div class="catalog-viewport" role="region" tabindex="0" aria-label="${escape(seriesNames[catalogSeries - 1])}" aria-busy="${busy}">${content}</div>`
+    if (restoreTabFocus) {
+      body.querySelector(`[data-do="catalog-series"][data-value="${catalogSeries}"]`)?.focus({ preventScroll: true })
+    }
+    if (!catalogPage) return
+    const viewport = body.querySelector('.catalog-viewport')
+    viewport.scrollTop = catalogScroll.get(catalogSeries) ?? 0
+    if (!reduced.matches) viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
+    catalogVisibility = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        const item = thumbnails.get(target)
+        if (!item) continue
+        item.nearby = isIntersecting
+        if (isIntersecting) thumbSizes.observe(target)
+        else clearThumbnail(target, item)
+      }
+    }, { root: viewport, rootMargin: '160px 0px' })
+    const byId = new Map(catalogPage.cards.map(card => [card.id, card]))
+    for (const cell of viewport.querySelectorAll('[data-card-print]')) {
+      const card = byId.get(cell.dataset.cardPrint)
+      if (card) trackThumbnail(cell, card, 256)
+    }
+  }
+  function updateCatalogTile(card) {
+    const body = $('sheet-body')
+    const selector = `.catalog-tile[data-value="${CSS.escape(card.id)}"]`
+    const tile = body.querySelector(selector)
+    if (!tile) return
+    const cell = tile.querySelector('[data-card-print]')
+    if (cell) {
+      catalogVisibility?.unobserve(cell)
+      clearThumbnail(cell, thumbnails.get(cell))
+      thumbnails.delete(cell)
+    }
+    const focused = document.activeElement === tile
+    tile.outerHTML = catalogTile(card, p.s.wallet.dust)
+    const updatedTile = body.querySelector(selector)
+    const updatedCell = updatedTile.querySelector('[data-card-print]')
+    if (updatedCell) trackThumbnail(updatedCell, card, 256)
+    if (focused) updatedTile.focus({ preventScroll: true })
   }
   function drawSheet() {
     const titles = {
@@ -239,10 +352,16 @@
     }
     dialog.dataset.sheet = sheet
     $('sheet-title').textContent = titles[sheet]
+    const body = $('sheet-body')
+    if (sheet === 'catalog') {
+      releaseThumbnails()
+      drawCatalog(body)
+      return
+    }
     let html = ''
     if (sheet === 'rules')
       html = `<h3>撕包与收藏</h3><p>每包五张。前四张为 N 或 R，第五张有机会出高阶闪卡。每弹单独计数，10 包内至少 SR，40 包内至少 SSR，100 包内至少 UR。高阶包的压轴位至少 SR。</p>
-      <h3>突破与闪粉</h3><p>同款卡最多突破四次，每次 ATK 与 HP 各提升 6%。满破后再抽中会化作闪粉，可在检视台镀膜，或在形态图鉴定向合成。</p>
+      <h3>突破与闪粉</h3><p>同一角色在同一弹的卡，从 N 起每提升一阶稀有度，基础 ATK 与 HP 比上一阶增加 15%。同款卡最多突破 ${p.s?.maxBreaks ?? 5} 次，每次增加基础 ATK 与 HP 的 5%。满破后再抽中会化作闪粉，可在检视台镀膜，或在形态图鉴定向合成。</p>
       <h3>名字竞技场</h3><p>剑刃克制魔导，魔导克制重装，重装克制游侠，游侠克制剑刃。克制伤害 ×1.25，乖离对各职阶 ×1.10。车轮战按编队顺位登场，八卡乱斗由队长参赛。</p>
       <p>完成一局即可得到奖券与卡包。连胜、险胜或乱斗夺冠升级为高阶包。稀有卡画在后台显影，开包进度和胜负都自动保存。</p>`
     if (sheet === 'audio')
@@ -262,38 +381,40 @@
     }
     if (sheet === 'team') {
       const chosen = teamDraft.map((id) => p.s.cards.find((c) => c.id === id)).filter(Boolean)
-      const cards = p.s.cards.slice(teamPage * catalogSize, (teamPage + 1) * catalogSize)
+      const cards = p.s.cards.slice(teamPage * teamPageSize, (teamPage + 1) * teamPageSize)
       html = `<p>依次点选最多三张闪卡。第一张担任队长。点击已选卡可移出，再次选择会排到末位。</p><div class="team-slots">${chosen.map((c, i) => button('choose-team', `${i + 1}　${escape(c.name)} ×`, { value: c.id })).join('')}</div><div class="card-list">${cards.map((c) => dataCard(c, 'choose-team', chosen.some((x) => x.id === c.id) ? `顺位 ${teamDraft.indexOf(c.id) + 1}` : '', chosen.length < 3 || teamDraft.includes(c.id))).join('')}</div>
-        ${p.s.cards.length > catalogSize ? `<div class="actions">${button('team-prev', '上一页', { disabled: !teamPage })}${teamPage + 1} / ${Math.ceil(p.s.cards.length / catalogSize)}${button('team-next', '下一页', { disabled: (teamPage + 1) * catalogSize >= p.s.cards.length })}</div>` : ''}
+        ${p.s.cards.length > teamPageSize ? `<div class="actions">${button('team-prev', '上一页', { disabled: !teamPage })}${teamPage + 1} / ${Math.ceil(p.s.cards.length / teamPageSize)}${button('team-next', '下一页', { disabled: (teamPage + 1) * teamPageSize >= p.s.cards.length })}</div>` : ''}
         <div class="actions">${primary('save-team', '确定编队', { disabled: !chosen.length })}</div>`
     }
-    if (sheet === 'catalog') {
-      html = `<div class="mode-tabs">${seriesNames.map((name, i) => button('catalog-series', setNo(i + 1), { value: i + 1, pressed: i + 1 === catalogSeries, title: name })).join('')}</div><h3>${seriesNames[catalogSeries - 1]}</h3>`
-      if (catalogPage) {
-        const { cards, owned, total } = catalogPage
-        html += `<p class="catalog-count">已收录 <b>${owned} / ${total}</b>　·　虹彩闪粉 <b>${p.s.wallet.dust}</b></p><div class="catalog-grid">${cards.map((c) => catalogTile(c, p.s.wallet.dust)).join('')}</div>`
-        if (total > catalogSize)
-          html += `<div class="actions">${button('catalog-prev', '上一页', { disabled: catalogOffset === 0 })}<span>${1 + Math.floor(catalogOffset / catalogSize)} / ${Math.ceil(total / catalogSize)}</span>${button('catalog-next', '下一页', { disabled: catalogOffset + cards.length >= total })}</div>`
-      } else html += '<p>正在翻阅图鉴…</p>'
+    releaseThumbnails()
+    body.innerHTML = html
+    const cells = body.querySelectorAll('[data-card-print]')
+    if (cells.length && stage) {
+      const byId = new Map(p.s.cards.map(card => [card.id, card]))
+      for (const cell of cells) {
+        const card = byId.get(cell.dataset.cardPrint)
+        if (card) trackThumbnail(cell, card, 160)
+      }
     }
-    $('sheet-body').innerHTML = html
   }
-  async function loadCatalog(series, offset = 0) {
+  async function loadCatalog(series) {
+    if (closePromise || disposed || (sheet === 'catalog' && series === catalogSeries && !catalogError)) return
+    saveCatalogScroll()
     catalogSeries = series
-    catalogOffset = offset
     catalogPage = null
+    catalogError = ''
     const version = ++catalogLoad
     openSheet('catalog')
-    let result
+    let result = null,
+      issue = ''
     try {
-      result = await call('/catalog?seriesId=' + series + '&offset=' + offset + '&limit=' + catalogSize)
+      result = await call('/catalog?seriesId=' + series)
     } catch (error) {
-      if (sheet === 'catalog' && version === catalogLoad)
-        $('sheet-body').innerHTML = `<p>${escape(error.message)}</p>${button('catalog', '重新翻阅')}`
-      return
+      issue = error.message || '图鉴加载失败。'
     }
-    if (sheet !== 'catalog' || version !== catalogLoad) return
+    if (disposed || closePromise || sheet !== 'catalog' || version !== catalogLoad) return
     catalogPage = result
+    catalogError = issue
     drawSheet()
   }
   function inspectCard(c, from = p.v) {
@@ -301,24 +422,26 @@
     p.inspect = c
     p.inspectFrom = from === 'inspect' ? 'binder' : from
     navigate('inspect')
+    if (c.owned) prepareArt(c.id)
   }
   async function tear() {
     const pack = p.s.packs.find((x) => x.id === p.packId)
     if (!pack) return
     const response = await call('/packs/open', { packId: pack.id })
-    audio.play('tear')
+    if (disposed) return
     p.series = pack.seriesId
     p.opened = response.cards
     p.revealed = 0
     setState(response.state)
-    navigate('reveal')
+    await stage.tearPack(p.opened, () => audio.play('tear'))
+    if (!disposed && p.v === 'packs') navigate('reveal')
   }
   function next() {
     if (p.revealed >= p.opened.length) return
     const card = p.opened[p.revealed++]
     audio.play('flip')
     audio.play('reveal', card.rarity)
-    if (card.breaks === 4 && card.gain === 'break') audio.play('glint')
+    if (card.breaks === (p.s.maxBreaks ?? 5) && card.gain === 'break') audio.play('glint')
     stage.reveal(p.revealed)
     panel(true)
   }
@@ -472,10 +595,6 @@
       await loadCatalog(Number(value))
       return
     }
-    if (a === 'catalog-prev' || a === 'catalog-next') {
-      await loadCatalog(catalogSeries, catalogOffset + (a === 'catalog-next' ? catalogSize : -catalogSize))
-      return
-    }
     if (a === 'pick-pack') {
       p.packId = value
       await closeSheet()
@@ -621,6 +740,7 @@
     const changed = Boolean(
       data.previewUrl ||
         (data.artUrl && data.artUrl !== card.artUrl) ||
+        ['artLayout', 'sceneSubjectUrl', 'cutoutUrl'].some(key => data[key] !== undefined && data[key] !== card[key]) ||
         (data.name && data.name !== card.name) ||
         previous !== data.artStatus,
     )
@@ -637,7 +757,9 @@
       'skillType',
       'multiplier',
       'quote',
-      'bio',
+      'cutoutUrl',
+      'sceneSubjectUrl',
+      'artLayout',
     ]
     const merge = (c) => {
       for (const key of artFields) if (data[key] !== undefined) c[key] = data[key]
@@ -654,7 +776,10 @@
       note(`「${card.name}」显影完成`)
     }
     hud()
-    if (sheet === 'tray' && dialog.open) drawSheet()
+    if (dialog.open && !closePromise) {
+      if (sheet === 'catalog' && changed && catalog) updateCatalogTile(catalog)
+      else if (sheet === 'tray' || (changed && ['list', 'team'].includes(sheet))) drawSheet()
+    }
     if (
       changed &&
       ((p.v === 'inspect' && p.inspect?.id === id) ||
@@ -732,7 +857,7 @@
     const control = event.target.closest('[data-do]')
     if (!control || control.disabled) return
     audio.unlock()
-    audio.play('button')
+    if (control.dataset.do !== 'tear') audio.play('button')
     void action(control.dataset.do, control.dataset.value).catch((error) => note(error.message))
   })
   document.addEventListener('input', (event) => {
@@ -773,6 +898,7 @@
       for (const t of [noticeTimer, combatTimer, idleTimer, artTimer]) clearTimeout(t)
       for (const stop of subscriptions) stop()
       audio.dispose()
+      releaseThumbnails()
       stage?.dispose()
     },
     { once: true },

@@ -23,7 +23,8 @@
   const img = (name, css = '', alt = '') =>
     `<img class="${css}" src="./assets/street/${escape(name)}.png" alt="${escape(alt)}">`
   const seriesArt = (id) => `./assets/series-${id}.webp`
-  const cardArt = (c) => escape(c.previewUrl || c.artUrl || seriesArt(c.seriesId))
+  const cardArt = (c) => escape((c.artLayout === 'layered' && c.sceneSubjectUrl) || (c.artLayout === 'cutout' && c.cutoutUrl) || c.previewUrl || c.artUrl || seriesArt(c.seriesId))
+  const thumbnail = (c) => `<span class="printed-thumb" data-card-print="${escape(c.id)}" aria-hidden="true"></span>`
   function button(action, content, { value, style = 'plain', disabled = false, pressed, title } = {}) {
     const attributes = [`class="${escape(style)}"`, `data-do="${escape(action)}"`]
     if (value !== undefined) attributes.push(`data-value="${escape(value)}"`)
@@ -55,21 +56,23 @@
   function dataCard(c, action, tail = '', enabled = true) {
     return button(
       action,
-      `<img class="thumb" src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" loading="lazy" alt=""><span><b>${escape(c.name)}</b><small>${escape(c.rarity)} / ${escape(classes[c.classId])}${tail ? ' · ' + escape(tail) : ''}</small></span>`,
+      `${thumbnail(c)}<span><b>${escape(c.name)}</b><small>${escape(c.rarity)} / ${escape(classes[c.classId])}${tail ? ' · ' + escape(tail) : ''}</small></span>`,
       { value: c.id, style: 'list-card', disabled: !enabled },
     )
   }
   function catalogTile(c, dust) {
+    const available = c.available !== false
     const visual = c.owned
-      ? `<img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt="" loading="lazy">`
+      ? thumbnail(c)
       : '<i class="unknown-print" aria-hidden="true"></i>'
+    const status = c.owned ? '已收录' : available ? `合成 · ${c.craftCost} 闪粉` : '尚未开放'
     return button(
       c.owned ? 'pick-card' : 'craft',
-      `<span class="tile-image">${visual}<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small></span><strong>${escape(c.name)}</strong><span class="tile-cost">${c.owned ? '已收录' : `合成 · ${c.craftCost} 闪粉`}</span>`,
+      `<span class="tile-image">${visual}${c.owned ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${escape(c.name)}</strong><span class="tile-cost">${escape(status)}</span>`,
       {
         value: c.id,
         style: 'catalog-tile ' + (c.owned ? 'owned' : 'locked'),
-        disabled: !c.owned && dust < c.craftCost,
+        disabled: !available || (!c.owned && dust < c.craftCost),
       },
     )
   }
@@ -170,7 +173,7 @@
         c.name,
         `CARD DETAIL / SERIES ${setNo(c.seriesId)}`,
         'PRINT',
-        `${nameplate(c)}${cardStats(c)}${skill(c)}<div class="career"><span>突破 <b>${c.breaks}/4</b></span><span>镀膜 <b>${c.coating || 0}</b></span><span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div>
+        `${nameplate(c)}${cardStats(c)}${skill(c)}<div class="career"><span>突破 <b>${c.breaks}/${c.maxBreaks ?? 5}</b></span><span>镀膜 <b>${c.coating || 0}</b></span><span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div>
         ${actionRow(button('back', '↩ 返回'), c.coatCost > 0 && c.owned && button('coat', `镀膜 · ${c.coatCost} 闪粉`, { value: c.id, disabled: s.wallet.dust < c.coatCost }), c.artStatus === 'pending' && button('stash', '收入显影槽', { value: c.id }))}`,
         primary('flip', '翻转卡片'),
       )

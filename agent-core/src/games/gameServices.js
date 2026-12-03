@@ -375,7 +375,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries, cardArtKey, onProgress, onPreview } = {}) {
+  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview } = {}) {
     active(); assertPermission('image:generate');
     signal?.throwIfAborted();
     // Card art resolves its cast by character id. Its private ledger is independent of a potentially large collection.
@@ -396,7 +396,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
-      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, onProgress, onPreview });
+      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview });
     if (!result.success || !result.url) {
       const error = bad(result.error || '游戏图片生成失败', 502);
       error.code = result.errorCode;

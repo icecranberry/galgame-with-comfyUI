@@ -1,11 +1,13 @@
 import { rarity } from './print.js'
+import { drawBackReflection } from './backPrint.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arcSlot, arenaSlots, matchup } from './table.js'
+import { arcSlot, arenaSlots, DECK_CASE_FRAME, matchup } from './table.js'
 
 export function paperStage(canvas, prints) {
   const c = canvas.getContext('2d')
   let mode = '',
     age = 0,
+    foilTime = 0,
     rotation = 0,
     tilt = 0,
     twist = 0,
@@ -13,11 +15,9 @@ export function paperStage(canvas, prints) {
     picking = [],
     sheets = [],
     cards = [],
-    count = 0,
-    series = 1
+    count = 0
   let strike = null,
     dead = new Set(),
-    tearSheet = null,
     entrance = false,
     binderPage = 0,
     hovered = -1,
@@ -28,17 +28,39 @@ export function paperStage(canvas, prints) {
     for (const s of sheets) s?.dispose()
     sheets = []
     picking = []
-    tearSheet?.dispose()
-    tearSheet = null
   }
-  function scaled(art, x, y, w, h, angle = 0) {
+  function scaled(sheet, x, y, w, h, angle = 0, front = null, backRank = 0) {
     c.save()
     c.translate(x, y)
     c.rotate(angle)
     c.shadowColor = '#02070fbb'
     c.shadowBlur = Math.abs(w) * 0.07
     c.shadowOffsetY = h * 0.035
-    c.drawImage(art, -w / 2, -h / 2, w, h)
+    if (sheet.drawPaper && front && rarity(front) >= 3) {
+      c.fillStyle = '#15171a'
+      c.fillRect(-w / 2, -h / 2, w, h)
+      c.shadowColor = 'transparent'
+      c.translate(-w / 2, -h / 2)
+      c.scale(w / 640, h / 896)
+      sheet.drawPaper(c, 0, 0, foilTime)
+    } else c.drawImage(sheet.canvas, -w / 2, -h / 2, w, h)
+    if (backRank) {
+      c.shadowColor = 'transparent'
+      drawBackReflection(c, w, h, backRank, 0, 0, foilTime)
+    }
+    c.restore()
+  }
+  function packPart(canvas, x, y, w, h, angle, start, end, glow = false) {
+    const top = Math.round(start * canvas.height),
+      bottom = Math.round(end * canvas.height)
+    c.save()
+    c.translate(x, y)
+    c.rotate(angle)
+    if (glow) {
+      c.shadowColor = '#daff60'
+      c.shadowBlur = w * 0.09
+    }
+    c.drawImage(canvas, 0, top, canvas.width, bottom - top, -w / 2, (start - 0.5) * h, w, (end - start) * h)
     c.restore()
   }
   function polygon(points, fill, stroke) {
@@ -214,11 +236,11 @@ export function paperStage(canvas, prints) {
     age = 0
     mode = 'binder'
     cards = list
-    sheets = list.map((card) => (card ? prints.sheet('front', card, 1024) : null))
+    sheets = list.map((card) => (card ? prints.sheet('front', card, prints.tableWidth) : null))
   }
   function showPack(value, rearSeries = []) {
     clear()
-    series = Number(value) || 1
+    const series = Number(value) || 1
     mode = 'pack'
     age = 0
     tilt = 0
@@ -233,20 +255,25 @@ export function paperStage(canvas, prints) {
     mode = 'inspect'
     cards = [card]
     age = 0
-    sheets = [prints.sheet('front', card, 1024), prints.sheet('back', card, 1024)]
+    sheets = [
+      prints.sheet('inspect-front', card, prints.detailWidth),
+      prints.sheet('back', card, Math.min(prints.detailWidth, 2048)),
+    ]
     if (!same) {
       rotation = target = 0
     }
   }
   function revealPack(list, n = 0) {
-    const wasPack = mode === 'pack'
+    const same = mode === 'reveal' && cards.length === list.length && cards.every((card, i) => card.id === list[i]?.id)
     clear()
     mode = 'reveal'
     cards = list
-    age = 0
+    if (!same) age = 0
     count = n
-    if (wasPack) tearSheet = prints.sheet('pack', { seriesId: series }, 480)
-    sheets = [...list.map((card) => prints.sheet('front', card, 1024)), prints.sheet('hidden', {}, 1024)]
+    sheets = [
+      ...list.map((card) => prints.sheet('front', card, prints.tableWidth)),
+      ...list.map((card) => prints.sheet('back', card, prints.tableWidth)),
+    ]
   }
   function showArena(fighters, options = {}) {
     clear()
@@ -257,32 +284,34 @@ export function paperStage(canvas, prints) {
     strike = null
     arenaSeat = arenaSlots(fighters, options)
     versus = matchup(
-      arenaSeat.find((slot) => slot.f.side === 'player')?.f,
-      arenaSeat.find((slot) => slot.f.side === 'enemy')?.f,
+      arenaSeat.find((slot) => slot.f.side === 'player'),
+      arenaSeat.find((slot) => slot.f.side === 'enemy'),
     )
-    sheets = arenaSeat.map(({ f }) => prints.sheet(f.mystery ? 'hidden' : 'front', f, 1024))
+    sheets = arenaSeat.map(({ f }) => prints.sheet(f.mystery ? 'hidden' : 'front', f, prints.tableWidth))
   }
   function attack(e) {
     strike = { event: e, start: age }
     versus = matchup(
-      cards.find((f) => f.key === e.actor),
-      cards.find((f) => f.key === e.target),
+      arenaSeat.find(({ f }) => f.key === e.actor),
+      arenaSeat.find(({ f }) => f.key === e.target),
     )
     if (e.dead) dead.add(e.target)
   }
-  function draw(width, height, dt, reduced) {
+  function draw(width, height, dt, reduced, tearProgress = null) {
     const ratio = canvas.width / width,
       w = width,
       h = height
     c.setTransform(ratio, 0, 0, ratio, 0, 0)
+    c.imageSmoothingQuality = 'high'
     c.clearRect(0, 0, w, h)
     age += dt
+    foilTime = reduced ? 0 : age
     picking = []
     if (mode === 'binder') {
-      const unit = Math.min(w / 8.93, h / 5.56)
+      const unit = Math.min(w / DECK_CASE_FRAME.width, h / DECK_CASE_FRAME.height)
       deckFloor(w, h)
       deckCase(w * 0.5, h * 0.5 + unit * 0.99, unit)
-      const slide = entrance && !reduced ? (1 - ease(clamp(age / 0.32, 0, 1))) * entrance : 0
+      const slide = entrance && !reduced ? (1 - ease(clamp(age / 0.3, 0, 1))) * entrance : 0
       cards.forEach((card, i) => {
         const slot = arcSlot(i, cards.length),
           s = slot.scale * (hovered === i ? 1.16 : 1)
@@ -290,7 +319,7 @@ export function paperStage(canvas, prints) {
           y = h * 0.5 - (slot.y + (hovered === i ? 0.13 : 0)) * unit
         const cw = s * unit * 1.55,
           ch = s * unit * 2.17
-        scaled(sheets[i].canvas, x, y, cw, ch, -slot.roll)
+        scaled(sheets[i], x, y, cw, ch, -slot.roll, card)
         picking[i] = [x, y, cw, ch]
       })
     } else if (mode === 'inspect') {
@@ -309,37 +338,58 @@ export function paperStage(canvas, prints) {
         c.scale(scale, scale)
       }
       c.rotate(twist * 0.035)
-      scaled(sheets[cos >= 0 ? 0 : 1].canvas, 0, 0, Math.max(3, cardW * Math.abs(cos)), cardH)
-      if (cos > 0.01 && rarity(cards[0]) > 0) {
+      const faceWidth = Math.max(3, cardW * Math.abs(cos))
+      if (cos > 0.01 && sheets[0].drawPaper) {
+        c.save()
+        c.translate(-faceWidth / 2, -cardH / 2)
+        c.scale(faceWidth / 640, cardH / 896)
+        sheets[0].drawPaper(c, Math.sin(rotation), twist, foilTime)
+        c.restore()
+      } else {
+        const sheet = sheets[cos >= 0 ? 0 : 1]
+        scaled(sheet, 0, 0, faceWidth, cardH)
+      }
+      if (cos < -0.01) {
+        drawBackReflection(c, cardW * Math.abs(cos), cardH, cards[0].mystery ? 0 : rarity(cards[0]), Math.sin(rotation), twist * 0.4, foilTime)
+      }
+      if (cos > 0.01 && rarity(cards[0]) === 1) {
         c.save()
         c.scale(Math.abs(cos), 1)
         c.beginPath()
         c.rect(-cardW / 2, -cardH / 2, cardW, cardH)
         c.clip()
-        const pos = Math.sin(rotation * 0.3 + age * 0.35) * 0.7 * cardW
+        const pos = Math.sin(rotation + (reduced ? 0 : age * 0.35)) * 0.7 * cardW
         const g = c.createLinearGradient(pos - cardW * 0.3, 0, pos + cardW * 0.3, cardH * 0.32)
         g.addColorStop(0, '#74f0ef00')
-        g.addColorStop(0.47, '#9ee6f11c')
-        g.addColorStop(0.55, '#e2b9f32b')
+        g.addColorStop(0.47, '#c9dbe71c')
+        g.addColorStop(0.55, '#f4f8ff2b')
         g.addColorStop(1, '#fff0b100')
-        c.fillStyle = g
-        c.fillRect(-cardW / 2, -cardH / 2, cardW, cardH)
+        c.strokeStyle = g
+        c.lineWidth = cardW * 0.018
+        c.strokeRect(-cardW / 2, -cardH / 2, cardW, cardH)
         c.restore()
       }
       c.restore()
     } else if (mode === 'pack') {
+      if (tearProgress === 1) return
       const ph = Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97)),
         pw = (ph * 2) / 3
+      const peel = tearProgress === null ? 0 : ease(clamp(tearProgress / 0.88, 0, 1)),
+        drop = tearProgress === null ? 0 : ease(clamp((tearProgress - 0.3) / 0.7, 0, 1))
       for (let i = sheets.length - 1; i >= 0; i--) {
         const side = i === 0 ? 0 : i === 1 ? -1 : 1
-        scaled(
-          sheets[i].canvas,
-          w / 2 + side * pw * 0.32,
-          h * 0.5 - Math.abs(side) * ph * 0.025,
-          pw,
-          ph,
-          side * 0.21 - 0.04 + tilt * 0.07,
-        )
+        const x = w / 2 + side * pw * 0.32,
+          y = h * 0.5 - Math.abs(side) * ph * 0.025,
+          angle = side * 0.21 - 0.04 + tilt * 0.07
+        if (i !== 0 || tearProgress === null) {
+          scaled(sheets[i], x, y + drop * ph * 1.25, pw, ph, angle + drop * 0.27)
+        } else {
+          const seam = 0.106,
+            direction = tilt < 0 ? -1 : 1,
+            wrapper = sheets[i].canvas
+          packPart(wrapper, x, y + drop * ph * 1.25, pw, ph, angle + drop * 0.27, seam, 1)
+          packPart(wrapper, x + direction * peel * pw * 0.87, y - peel * ph * 0.38, pw, ph, angle + direction * peel * 0.83, 0, seam, true)
+        }
       }
     } else if (mode === 'reveal') {
       const compact = w / h < 1.1,
@@ -352,17 +402,11 @@ export function paperStage(canvas, prints) {
           items = row ? cards.length - 3 : Math.min(cols, cards.length)
         const x = w / 2 + ((i % cols) - (items - 1) / 2) * cw * 1.1 * p,
           y = h / 2 + (compact ? (row - 0.5) * ch * 1.1 : 0)
-        scaled(sheets[i < count ? i : sheets.length - 1].canvas, x, y, cw, ch, !compact ? (i - 2) * 0.032 : 0)
+        const revealed = i < count
+        scaled(sheets[revealed ? i : i + cards.length], x, y, cw, ch, !compact ? (i - 2) * 0.032 : 0,
+          revealed ? card : null, !revealed && !card.mystery ? rarity(card) : 0)
         picking[i] = [x, y, cw, ch]
       })
-      if (tearSheet && age < 0.42 && !reduced) {
-        const p = age / 0.42,
-          ph = Math.min(h * 0.74, w * 1.04)
-        c.save()
-        c.globalAlpha = 1 - p
-        scaled(tearSheet.canvas, w / 2, h * 0.5 + p * h * 0.4, (ph * 2) / 3, ph, p * 0.3)
-        c.restore()
-      }
     } else if (mode === 'arena') {
       const unit = Math.min(w / 9.3, h / 5.32),
         progress = strike ? clamp((age - strike.start) / 0.52, 0, 1) : 1
@@ -377,7 +421,7 @@ export function paperStage(canvas, prints) {
           ch = unit * slot.scale * 2.17
         c.save()
         if (dead.has(f.key)) c.globalAlpha = 0.22
-        scaled(sheets[i].canvas, x, y, cw, ch, -slot.roll)
+        scaled(sheets[i], x, y, cw, ch, -slot.roll, f)
         if (f.mystery && f.side === 'enemy' && arenaSeat.find((s) => s.f.side === 'enemy') === slot) {
           const labelY = y + ch * 0.51,
             labelH = Math.max(14, unit * 0.25)
@@ -418,6 +462,13 @@ export function paperStage(canvas, prints) {
     }
   }
   return {
+    clear() {
+      clear()
+      mode = ''
+      cards = []
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.clearRect(0, 0, canvas.width, canvas.height)
+    },
     showBinder,
     showInspect,
     showPack,

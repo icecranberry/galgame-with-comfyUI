@@ -50,6 +50,7 @@ export function tuneTextures(root, anisotropy) {
         ...Object.values(material),
         ...Object.values(material.uniforms || {}).map((u) => u.value),
       ]) {
+        if (value?.userData?.sharedCardBack) continue // Filtering is set when the shared back plate is made.
         if (value?.isTexture && !value.isRenderTargetTexture && value.anisotropy !== anisotropy) {
           value.anisotropy = anisotropy
           value.needsUpdate = true
@@ -67,15 +68,18 @@ export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
   parent.add(node)
   return node
 }
-export function slab(parent, w, h, d, r, material, x = 0, y = 0, z = 0, bevel = 0.025) {
+export function slab(parent, w, h, d, r, material, x = 0, y = 0, z = 0, bevel = 0.025, {
+  curveSegments = 7,
+  bevelSegments = 3,
+} = {}) {
   const geometry = new T.ExtrudeGeometry(roundedShape(w, h, r), {
     depth: d,
     bevelEnabled: bevel > 0,
-    bevelSegments: 3,
+    bevelSegments,
     steps: 1,
     bevelSize: bevel,
     bevelThickness: bevel,
-    curveSegments: 7,
+    curveSegments,
   })
   geometry.translate(0, 0, -d * 0.5)
   const n = mesh(parent, geometry, material, x, y, z)
@@ -118,12 +122,13 @@ export function clearGroup(group) {
     if (node.isInstancedMesh) node.dispose()
   })
   for (const m of materials) {
+    if (m.userData.sharedCardBack) continue
     for (const v of Object.values(m)) if (v?.isTexture) textures.add(v)
     for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) textures.add(u.value)
     m.dispose()
   }
   for (const g of geometries) g.dispose()
-  for (const t of textures) t.dispose()
+  for (const t of textures) if (!t.userData.sharedCardBack) t.dispose()
   group.clear()
 }
 export function studioEnvironment(renderer) {

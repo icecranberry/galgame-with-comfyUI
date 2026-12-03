@@ -86,8 +86,9 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
   // imageSkill initializes ComfyUI's node catalog. Load it only for an active card game.
   let imageQueueIdle;
   let loadingQueue;
-  function cardArt(cardId) {
-    const key = createHash('sha256').update(cardId).digest('hex');
+  function cardArt(cardId, part) {
+    if (!['subject', 'background', 'scene'].includes(part)) throw bad('无效的闪卡图层');
+    const key = createHash('sha256').update(cardId + '/' + part).digest('hex');
     return { key, url: `/game-media/${GAME}/${SAVE}/${key}.png`, path: path.join(MEDIA_DIR, GAME, SAVE, key + '.png') };
   }
   function available() {
@@ -108,7 +109,8 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
       const characters = db.prepare("SELECT id, COALESCE(NULLIF(TRIM(display_name),''), name) AS name,standing_url,avatar_path FROM characters ORDER BY id").all();
       return characters.map(row => {
         const sprites = availableStandingImages(grouped.get(row.id) || [], slots);
-        return { id: row.id, name: row.name, artUrl: [row.standing_url, sprites.normal, row.avatar_path].find(localImage) || '',
+        return { id: row.id, name: row.name, standingUrl: localImage(row.standing_url) ? row.standing_url : '',
+          artUrl: [row.standing_url, sprites.normal, row.avatar_path].find(localImage) || '',
           expressions: slots.map(slot => sprites[slot.id]).filter(localImage) };
       });
     },
@@ -132,37 +134,39 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
       }
       return imageQueueIdle();
     },
-    cached(cardId) {
+    cached(cardId, part) {
       assertPermission('save:rw');
-      const art = cardArt(cardId);
+      const art = cardArt(cardId, part);
       return fs.existsSync(art.path) ? art.url : '';
     },
-    async render(card, prompt, callbacks) {
+    async render(card, prompt, callbacks, part) {
       assertPermission('bridge:read');
       assertPermission('image:generate');
       const entry = ledger.load(card.id);
       if (!entry || entry.status !== 'pending') throw bad('这张牌没有等待显影的底片', 409);
-      const art = cardArt(card.id);
+      const art = cardArt(card.id, part);
       if (fs.existsSync(art.path)) return { url: art.url };
       const providerKey = config.comfyui.imageProvider === 'novelai' ? '' :
         createHash('sha256').update(String(config.comfyui.url).replace(/\/+$/, '')).digest('hex');
-      if (providerKey && entry.remote?.providerKey === providerKey) {
+      if (providerKey && entry.remote?.providerKey === providerKey && entry.remote.part === part) {
         const { resumeComfyWorkflow } = await import('../services/comfyClient.js');
         const recovered = await resumeComfyWorkflow(entry.remote.promptId, callbacks.onProgress, callbacks);
         if (recovered?.images?.length) {
           return saveGameOutput({ success: true, images: recovered.images }, {
-            outputScope: 'game', gameId: GAME, sessionId: SAVE, cardArtKey: art.key, signal: callbacks.signal });
+            outputScope: 'game', gameId: GAME, sessionId: SAVE, cardArtKey: art.key, cardCutout: part === 'subject', signal: callbacks.signal });
         }
       }
-      const resident = Number.isSafeInteger(card.characterId)
+      const resident = part !== 'background' && Number.isSafeInteger(card.characterId)
         ? db.prepare('SELECT loras FROM characters WHERE id=?').get(card.characterId) : null;
-      return generateGameImage({ sessionId: SAVE, prompt, width: 832, height: 1216,
-        negativePrompt: 'letters, writing, frame, playing card border, watermarks, infographic, collage, UI overlay',
+      const size = card.rarity === 'SSR' ? { width: 1000, height: 1456 } : { width: 832, height: 1216 };
+      return generateGameImage({ sessionId: SAVE, prompt, ...size,
+        negativePrompt: 'letters, writing, frame, playing card border, watermarks, infographic, collage, UI overlay' +
+          (part === 'background' ? ', people, person, face, character, figure' : part === 'subject' ? ', scenery, patterned background, shadows on background' : ''),
         normalizeCountTags: false }, () => ({ loras: resident ? parseCharacterLoras(resident) : [] }),
       { ...callbacks, onProgress(event) {
-        if (providerKey && event.phase === 'submitted' && event.promptId) callbacks.onSubmitted?.({ providerKey, promptId: event.promptId });
+        if (providerKey && event.phase === 'submitted' && event.promptId) callbacks.onSubmitted?.({ providerKey, part, promptId: event.promptId });
         callbacks.onProgress?.(event);
-      }, cardArtKey: art.key, submitRetries: 0 });
+      }, cardArtKey: art.key, cardCutout: part === 'subject', submitRetries: 0 });
     },
   };
 }

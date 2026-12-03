@@ -33,7 +33,7 @@
       oscillator.start(when)
       oscillator.stop(when + duration + 0.01)
     }
-    function noise(when, duration, hz, level, slide = 0.4) {
+    function noise(when, duration, hz, level, slide = 0.4, contours) {
       const source = context.createBufferSource(),
         filter = context.createBiquadFilter(),
         envelope = context.createGain()
@@ -42,8 +42,14 @@
       filter.type = 'bandpass'
       filter.frequency.setValueAtTime(hz, when)
       filter.frequency.exponentialRampToValueAtTime(hz * slide, when + duration)
-      envelope.gain.setValueAtTime(level, when)
-      envelope.gain.exponentialRampToValueAtTime(0.0001, when + duration)
+      if (contours) {
+        envelope.gain.setValueAtTime(0, when)
+        for (const [offset, gain] of contours) envelope.gain.linearRampToValueAtTime(level * gain, when + offset)
+        envelope.gain.linearRampToValueAtTime(0, when + duration)
+      } else {
+        envelope.gain.setValueAtTime(level, when)
+        envelope.gain.exponentialRampToValueAtTime(0.0001, when + duration)
+      }
       source.connect(filter).connect(envelope).connect(master)
       release(source, [filter, envelope])
       source.start(when)
@@ -107,8 +113,14 @@
       if (!context || context.state !== 'running' || muted || document.hidden || disposed) return
       const t = context.currentTime + 0.006
       if (effect === 'tear') {
-        for (let i = 0; i < 12; i++) noise(t + i * 0.016, 0.07 + (i % 3) * 0.02, 2500 + i * 210, 0.38)
-        tone(86, t + 0.14, 0.42, 0.22, 'sine', 40)
+        // Irregular peaks in one noise voice give the foil a short, textured rip.
+        noise(t, 0.18, 3700, 0.22, 0.47, [
+          [0.008, 1], [0.023, 0.25],
+          [0.039, 0.78], [0.058, 0.19],
+          [0.074, 0.55], [0.094, 0.13],
+          [0.109, 0.37], [0.136, 0.07],
+          [0.146, 0.13],
+        ])
       } else if (effect === 'flip' || effect === 'page' || effect === 'dodge') {
         noise(t, effect === 'page' ? 0.28 : 0.18, 4100, 0.21, effect === 'dodge' ? 1.8 : 0.22)
         if (effect !== 'dodge') tone(1540, t + 0.05, 0.047, 0.09, 'triangle', 810)

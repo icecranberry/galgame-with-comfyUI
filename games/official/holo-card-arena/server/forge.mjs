@@ -1,9 +1,9 @@
 import { isLegacyCard } from './collection.mjs';
 
-const CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师与刻字师。设计一张真实存在于该人物世界中的限定闪卡。认真读人物资料，保留本人姓名、五官、发型、瞳色和标志物。为本弹另行设计服饰、动作、机位、照明与背景。请把日系潮流丝网印刷的利落墨线、分色硬光、局部网点与斜向动势写入英文原画描述。系列印色取自酸绿、朱红、电光青或棱镜洋红，保留人物固有配色。主角在竖图上半部清晰可辨，画面有前后层次。画面不印文字、边框或数值。
-只返回一个合法 JSON 对象，顶层使用 {}。所有字段必填，严格按示例结构，禁止额外字段、代码围栏、解释或其他文字。
-{"name":"炎夏型·林澄","classId":"caster","skillName":"汽水彗星","skillEffect":"造成155%伤害，附加两次灼烧","skillType":"burn","multiplier":1.55,"quote":"这瓶汽水，可要接稳啦。","bio":"送信人沿着屋脊追赶日落。迟到的夏天藏在她摇晃的汽水瓶里。","imagePrompt":"A teal-haired courier with a mustard scarf vaults over the rail of a seaside rooftop, a glass soda bottle flashing like a comet in the afternoon sun. Low-angle three-quarter portrait, salt spray, hard cobalt shadows and fine saffron rim light, highly detailed painted anime key visual."}
-name 是任务指定的完整冠名，不改字。classId 是任务指定的 saber、caster、shielder、ranger、ex 之一。skillName 是 2–12 字的专属宝具名。skillEffect 是 1–36 字的简体中文效果，准确改写本轮给定规则，保留全部数字。skillType 只使用给定的 strike（斩击）、burn（灼烧）、shield（护盾）、combo（追击）或 drain（汲取）。multiplier 是本轮指定的数值倍率。quote 是 1–28 字的角色口语登场台词。bio 是 1–2 句、最多 80 字的形态小传。imagePrompt 为 30–160 个英文词的精绘提示词，写主体识别特征、服饰、构图、动作、质地和现场光线，禁止要求把卡框或字印在画上。`;
+const CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师。遵循人物资料中的五官、发型、瞳色和标志物，为主题弹设计服饰、动作、机位与照明。原画为竖幅日系潮流丝网印刷插画，采用利落墨线、分色硬光和局部网点，禁止画文字、卡框或数值。人物面部靠上，两角和底部留出排印空间。
+只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
+{"skillName":"汽水彗星","quote":"这瓶汽水，可要接稳啦。","imagePrompt":"An empty seaside rooftop at late afternoon, with distant terraced roofs, a chrome water tank on the far right and fluttering ribbons catching reflected light. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket and blue cycling shorts leaps over an unseen rail, raising a glass soda bottle. Three-quarter portrait, wind from the sea, warm rim light from the right. Isolated on a perfectly plain white background, without cast shadows or scenery."}
+skillName 是符合既定玩法效果的 2–12 字中文技能名。quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
 
 const BANTER_RULES = `以卡中人物的口吻说一句赛场短台词，体现这次形态的性格和正在发生的事情。只返回一句简体中文对话，1–28 字，无引号，无舞台说明。`;
 const SERIES_LOOK = [
@@ -13,46 +13,48 @@ const SERIES_LOOK = [
   'a faceted black-glass mirror installation where magenta and prismatic edge light refract through smoky quartz',
 ];
 const clip = (value, limit) => typeof value === 'string' ? [...value.trim()].slice(0, limit).join('') : '';
-const publicMeta = ['name', 'classId', 'skillName', 'skillEffect', 'skillType', 'multiplier', 'quote', 'bio'];
-const cardFields = ['id', 'characterId', 'characterName', 'seriesId', 'seriesName', 'formPrefix', 'rarity', ...publicMeta];
+const cardFields = ['id', 'characterId', 'characterName', 'seriesId', 'seriesName', 'formPrefix', 'rarity', 'name', 'classId', 'skillEffect', 'cutoutUrl'];
 const take = (value, fields) => Object.fromEntries(fields.map(key => [key, value[key]]));
+const usesCutout = rank => ['N', 'R', 'SR'].includes(rank);
 
 function profileFor(ctx, card) {
   return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
 }
 
+function validPrompt(text) {
+  const words = typeof text === 'string' && text.match(/[a-z]+/gi);
+  return words && words.length >= 30 && words.length <= 160 && text.length <= 1800 && !/[\u3400-\u9fff]/u.test(text);
+}
+
 function readEtching(raw, card) {
   const value = JSON.parse(raw);
-  if (!value || Array.isArray(value) || typeof value !== 'object' ||
-      value.name !== card.name || value.classId !== card.classId || value.skillType !== card.skillType || value.multiplier !== card.multiplier) return null;
-  const limits = { skillName: 12, skillEffect: 36, quote: 28, bio: 80, imagePrompt: 1800 };
-  for (const [key, limit] of Object.entries(limits)) {
-    if (!value[key] || value[key] !== clip(value[key], limit)) return null;
-  }
-  const words = value.imagePrompt.match(/[a-z]+/gi) || [];
-  if (words.length < 30 || words.length > 160 || /[\u3400-\u9fff]/u.test(value.imagePrompt)) return null;
-  // Keep the printed rule consistent with the engine even if the writer invents a status or a magnitude.
-  return { meta: take(value, ['skillName', 'quote', 'bio']), prompt: value.imagePrompt };
+  if (!value || Object.keys(value).length !== 4 || !value.skillName || value.skillName !== clip(value.skillName, 12) ||
+      [...value.skillName].length < 2 || !value.quote || value.quote !== clip(value.quote, 28) || !validPrompt(value.imagePrompt)) return null;
+  if (card.rarity === 'UR' ? !validPrompt(value.subjectPrompt) : value.subjectPrompt !== '') return null;
+  return { meta: take(value, ['skillName', 'quote']), prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
 }
 
 async function etch(ctx, card, profile, signal) {
-  const turnData = `收藏弹为《${card.seriesName}》，稀有度为 ${card.rarity}，形态前缀为「${card.formPrefix}」。角色为${card.characterName}，本卡全名「${card.name}」。职阶 ${card.classId}，固有宝具类型 ${card.skillType}，倍率 ${card.multiplier}。实际结算效果为「${card.skillEffect}」。`;
+  const turnData = `收藏弹为《${card.seriesName}》，稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
   const persona = profile.persona || card.characterName;
-  // low: a single card's voice and illustration, with all game mechanics already determined.
+  // low: one illustration brief and a short skill name and line; combat mechanics are predetermined.
   const raw = await ctx.llm.complete({ scope: 'card-forge', rules: CAST_RULES, worldScope: 'photo',
     personas: [persona], characterName: card.characterName, turnData, scanData: [persona, turnData].join('\n'),
-    task: `为「${card.name}」制作本弹的宝具铭文、小传、登场台词及英文原画描述。使用指定姓名、职阶、规则和倍率，依照格式仅交付一个 JSON 对象。` },
+    task: `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述、技能名和登场台词，严格返回指定 JSON 对象。` },
   { responseFormat: 'json', thinkingEffort: 'low', signal, retry: {
     accepts: text => { try { return Boolean(readEtching(text, card)); } catch { return false; } },
-    taskSuffix: '\n请重新检查字段、指定的完整冠名、职阶、倍率与字数，只输出能直接解析的完整 JSON 对象。',
+    taskSuffix: '\n请核对本档素材、字段和字数，只交付完整 JSON 对象。',
   } });
   return readEtching(raw, card);
 }
 
-function fallbackPrompt(card, appearance) {
-  // The collection already has the resident's published portrait. Never replace it with an invented stranger.
-  if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return '';
-  return `Portrait of ${appearance}. Setting: ${SERIES_LOOK[card.seriesId - 1]}. Japanese collectible street-print illustration, incisive ink contours, layered spot colors, crisp halftone shadows and diagonal movement. A single expressive subject in motion with a clear face in the upper half, full bleed. No typography or frames.`.slice(0, 6400);
+function fallbackBrief(card, appearance) {
+  if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
+  const subject = `Single portrait of ${appearance}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
+  const setting = SERIES_LOOK[card.seriesId - 1];
+  if (usesCutout(card.rarity)) return { prompt: subject };
+  if (card.rarity === 'UR') return { prompt: `Unoccupied ${setting}. Cinematic illustrated environment, warm side lighting, open center, no people, portraits, silhouettes or letters.`, subjectPrompt: subject };
+  return { prompt: `Portrait of ${appearance} in ${setting}. Dynamic action with surrounding props, layered cinematic depth, highly detailed anime illustration, warm rim lighting, full bleed, no letters or borders.` };
 }
 
 export function createForge(ctx, { read, update }) {
@@ -81,10 +83,20 @@ export function createForge(ctx, { read, update }) {
   }
   function publicEntry(id, entry) {
     if (!entry) return null;
-    return { ...entry.meta, cardId: id, artJobId: id,
-      artStatus: entry.textOnly ? 'fallback' : entry.status,
-      artProgress: entry.status === 'ready' ? 1 : 0,
-      ...(entry.url && { artUrl: entry.url }) };
+    const view = { cardId: id, artJobId: id, artStatus: entry.textOnly ? 'fallback' : entry.status,
+      artProgress: entry.status === 'ready' ? 1 : 0 };
+    for (const key of ['skillName', 'quote']) if (entry.meta?.[key]) view[key] = entry.meta[key];
+    if (!entry.url) {
+      if (entry.subjectUrl) Object.assign(view, { sceneSubjectUrl: entry.subjectUrl, artLayout: 'layered',
+        artUrl: `./assets/series-${Number(id.slice(1, 2))}.webp` });
+      return view;
+    }
+    const oldLowRank = !entry.layout && Number(id.split('-').at(-1)) <= 2;
+    view.artUrl = entry.url;
+    view.artLayout = entry.layout || (oldLowRank ? 'cutout' : 'scene');
+    view.sceneSubjectUrl = entry.layout === 'layered' ? entry.subjectUrl : '';
+    if (entry.layout === 'cutout') view.cutoutUrl = entry.url;
+    return view;
   }
   function lookup(id) {
     const view = revealed.has(id) ? revealed.get(id) : publicEntry(id, load(id));
@@ -116,42 +128,55 @@ export function createForge(ctx, { read, update }) {
   async function run(entry) {
     const { card } = entry;
     const signal = controller.signal;
-    if (!entry.etched) {
+    // Jobs written before the template split may hold a full-scene prompt for a low rank.
+    if (entry.textOnly || !ctx.holoCards) return;
+    const layout = usesCutout(card.rarity) ? 'cutout' : card.rarity === 'UR' ? 'layered' : 'scene';
+    const part = layout === 'cutout' ? 'subject' : layout === 'layered' ? 'background' : 'scene';
+    const cachedArt = ctx.holoCards.cached(card.id, part);
+    if (layout === 'layered') entry.subjectUrl = ctx.holoCards.cached(card.id, 'subject') || '';
+    if (cachedArt && (layout !== 'layered' || entry.subjectUrl)) {
+      Object.assign(entry, { url: cachedArt, layout });
+      return;
+    }
+    if (!ctx.holoCards.available()) return;
+    if (entry.briefLayout !== layout || !entry.prompt) {
+      delete entry.prompt;
+      delete entry.subjectPrompt;
       const profile = profileFor(ctx, card);
-      let etched;
+      let brief;
       if (ctx.llm && profile.persona) {
         try {
-          etched = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(22000)]));
-        } catch {
-          signal.throwIfAborted();
-        }
+          brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(22000)]));
+        } catch { signal.throwIfAborted(); }
       }
-      signal.throwIfAborted();
-      entry.meta = etched?.meta;
-      entry.prompt = etched?.prompt || fallbackPrompt(card, profile.appearance);
-      entry.etched = true;
+      Object.assign(entry, brief || fallbackBrief(card, profile.appearance), { briefLayout: layout });
       store(entry);
-      if (!entry.textOnly) progress(card.id, { artProgress: 0.12 });
     }
-    if (!entry.textOnly && entry.prompt && ctx.holoCards) {
-      entry.url = ctx.holoCards.cached(card.id);
-      if (entry.url || !ctx.holoCards.available()) return;
-      const generated = await ctx.holoCards.render(card, entry.prompt, {
+    if (!entry.prompt || (layout === 'layered' && !entry.subjectPrompt)) return;
+    async function render(part, prompt) {
+      const cached = ctx.holoCards.cached(card.id, part);
+      if (cached) return cached;
+      const subjectPass = part === 'subject' && layout === 'layered';
+      const generated = await ctx.holoCards.render(card, prompt, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(240000)]),
-        onSubmitted(remote) {
-          if (!signal.aborted) { entry.remote = remote; store(entry); }
-        },
+        onSubmitted(remote) { if (!signal.aborted) { entry.remote = remote; store(entry); } },
         onProgress(event) {
-          if (Number.isFinite(event.progress)) {
-            const pct = 0.16 + Math.min(1, Math.max(0, event.progress)) * 0.81;
-            if (pct > (live.get(card.id)?.artProgress || 0) + 0.025) progress(card.id, { artProgress: pct });
-          }
+          if (!Number.isFinite(event.progress)) return;
+          const fraction = Math.min(1, Math.max(0, event.progress));
+          const pct = 0.12 + 0.84 * (layout === 'layered' ? (fraction + (subjectPass ? 0 : 1)) / 2 : fraction);
+          if (pct > (live.get(card.id)?.artProgress || 0) + 0.025) progress(card.id, { artProgress: pct });
         },
-        onPreview: previewUrl => progress(card.id, { previewUrl }),
-      });
+        onPreview: part === 'scene' ? previewUrl => progress(card.id, { previewUrl }) : undefined,
+      }, part);
       signal.throwIfAborted();
-      entry.url = generated.url;
+      return generated.url;
     }
+    if (layout === 'layered') {
+      entry.subjectUrl = await render('subject', entry.subjectPrompt);
+      store(entry);
+    }
+    entry.url = await render(part, entry.prompt);
+    entry.layout = layout;
   }
 
   async function drain() {
@@ -172,13 +197,14 @@ export function createForge(ctx, { read, update }) {
         // The foil, printed rules and character art remain playable after a provider failure.
       }
       if (controller.signal.aborted) return;
-      entry.status = entry.url ? 'ready' : 'fallback';
-      if (entry.url) {
+      entry.status = entry.url && entry.layout ? 'ready' : 'fallback';
+      if (entry.status === 'ready') {
         delete entry.remote;
         delete entry.prompt;
+        delete entry.subjectPrompt;
       }
       // Published texture and etching suffice for a completed print. Keep the shared SQLite save compact.
-      if (entry.url || entry.textOnly) {
+      if (entry.status === 'ready' || entry.textOnly) {
         if (entry.card.rarity === 'N') delete entry.prompt;
         entry.card = { id };
       }
@@ -212,21 +238,24 @@ export function createForge(ctx, { read, update }) {
     hydrated = true;
     start();
   }
-  function queue(card, { idle = false, textOnly = false } = {}) {
+  function queue(card, { idle = false, replaceCutout = false } = {}) {
     resume();
-    if (controller.signal.aborted || !card?.id) return;
+    if (controller.signal.aborted || !card?.id || (usesCutout(card.rarity) && card.cutoutUrl && !replaceCutout)) return;
     let entry = load(card.id);
     if (entry) {
-      const upgrade = entry.textOnly && !textOnly;
-      const retry = !textOnly && entry.status === 'fallback' && entry.prompt &&
-        entry.retryAfter <= Date.now() && ctx.holoCards?.available();
-      if (!upgrade && !retry) return lookup(card.id);
+      if (entry.status === 'pending') return lookup(card.id);
+      const oldSinglePrint = entry.url && !entry.layout && card.rarity !== 'SSR';
+      const missingSubject = replaceCutout && entry.layout === 'cutout' && !ctx.holoCards?.cached(card.id, 'subject');
+      if (!entry.textOnly && !oldSinglePrint && !missingSubject && entry.status === 'ready') return lookup(card.id);
+      if (entry.retryAfter > Date.now() && !entry.textOnly) return lookup(card.id);
+      if (!ctx.holoCards?.available()) return lookup(card.id);
+      if (missingSubject) delete entry.url;
       entry.card = take(card, cardFields);
       entry.textOnly = false;
       entry.idle = idle;
       entry.status = 'pending';
     } else {
-      entry = { card: take(card, cardFields), status: 'pending', idle, textOnly };
+      entry = { card: take(card, cardFields), status: 'pending', idle };
     }
     store(entry);
     if (active !== card.id) schedule(card.id, entry);

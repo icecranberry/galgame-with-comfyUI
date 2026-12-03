@@ -2,16 +2,17 @@ import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
-import { makeCanvas, random } from './print.js'
+import { CLASSES, makeCanvas, random } from './print.js'
 import { TAU, ellipse, brushedMetal, lines, mesh, metal, vec } from './materials.js'
 
 const STEEL = 0xaebac5,
   LIME = 0xcaff00,
   CYAN = 0x00efff
-const CLASS_NAMES = { saber: '剑刃', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '特殊' }
 const EDGE = { saber: 'caster', caster: 'shielder', shielder: 'ranger', ranger: 'saber' }
 const mono = 'Consolas,"Courier New",monospace'
 const bold = '"Arial Black","Microsoft YaHei",Arial,sans-serif'
+
+export const DECK_CASE_FRAME = { width: 8.93, height: 5.56 }
 
 export function arcSlot(i, total) {
   // An open horseshoe keeps the metal case in view even on a full nine-card page.
@@ -106,12 +107,18 @@ export function arenaSlots(fighters, options = {}) {
     }
   })
 }
-export function matchup(a, b) {
-  if (!a?.classId || !b?.classId || a.mystery || b.mystery)
+export function matchup(from, to) {
+  const attacker = from?.f,
+    defender = to?.f
+  if (!attacker?.classId || !defender?.classId || attacker.mystery || defender.mystery)
     return { top: 'VS', bottom: '对手待揭晓', active: false }
-  const factor = a.classId === 'ex' ? 1.1 : EDGE[a.classId] === b.classId ? 1.25 : 1
+  // The upper card takes the right label when a royale column shares one X position.
+  const fromRight = from.x > to.x || (from.x === to.x && from.y > to.y)
+  const attackerName = CLASSES[attacker.classId],
+    defenderName = CLASSES[defender.classId]
+  const factor = attacker.classId === 'ex' ? 1.1 : EDGE[attacker.classId] === defender.classId ? 1.25 : 1
   return {
-    top: CLASS_NAMES[a.classId] + ' → ' + CLASS_NAMES[b.classId],
+    top: fromRight ? defenderName + ' ← ' + attackerName : attackerName + ' → ' + defenderName,
     bottom: (factor > 1 ? '克制  ×' : '伤害  ×') + factor.toFixed(2),
     active: factor > 1,
   }
@@ -460,7 +467,7 @@ function caseHardware(parent) {
 function mountCollection(root, prints, cards) {
   return cards.map((data, i) => {
     const slot = arcSlot(i, cards.length),
-      card = HoloCard3D(prints, data, { small: true })
+      card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
     card.userData.index = i
     card.userData.slot = slot
     card.userData.focus = 0
@@ -471,20 +478,26 @@ function mountCollection(root, prints, cards) {
     return card
   })
 }
-export function DeckCase3D(prints, cards, reflect) {
+export function DeckCase3D(prints, cards, reflect, cameraDistance) {
   const root = new T.Group()
   ground(root, reflect)
   contact(root, 0.05, -0.1, 4.85, 2.82)
   const cassette = caseHardware(root)
+  // Move and scale the entire fan toward the camera along its sightlines. This preserves
+  // its projected spacing and keeps both pages in front of the case throughout the slide.
+  const fan = new T.Group()
+  fan.scale.setScalar(0.78)
+  fan.position.z = cameraDistance * (1 - fan.scale.x)
+  root.add(fan)
   return {
     root,
     cassette,
-    cards: mountCollection(root, prints, cards),
+    cards: mountCollection(fan, prints, cards),
     refill(next) {
       const outgoing = new T.Group()
-      root.add(outgoing)
+      fan.add(outgoing)
       for (const card of this.cards) outgoing.add(card)
-      this.cards = mountCollection(root, prints, next)
+      this.cards = mountCollection(fan, prints, next)
       return outgoing
     },
   }
@@ -543,9 +556,10 @@ export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
     plaque.scale.setScalar(0.67)
     plaque.position.set(0, 0.0, 0.12)
   }
+  const printWidth = slots.length > 2 ? prints.tableWidth : Math.min(1536, prints.detailWidth)
   for (const [i, slot] of slots.entries()) {
     const { f, x, y, z, roll, scale, yaw } = slot
-    const card = HoloCard3D(prints, f, { small: slots.length > 2, hidden: !!f.mystery })
+    const card = HoloCard3D(prints, f, { printWidth, backFacing: !!f.mystery, fullBack: false })
     board.add(card)
     card.position.set(x, y, z)
     card.rotation.set(-0.018, yaw + (f.mystery ? Math.PI : 0), roll)
@@ -585,6 +599,7 @@ export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
     }
     entries.set(f.key, {
       card,
+      slot,
       shadow,
       cracks,
       home: card.position.clone(),
@@ -594,8 +609,8 @@ export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
       totalHp: f.hp || 1,
     })
   }
-  const player = slots.find((s) => s.f.side === 'player')?.f,
-    enemy = slots.find((s) => s.f.side === 'enemy')?.f
+  const player = slots.find((s) => s.f.side === 'player'),
+    enemy = slots.find((s) => s.f.side === 'enemy')
   panel.update(player, enemy)
   return { root, board, entries, matchup: panel.update }
 }

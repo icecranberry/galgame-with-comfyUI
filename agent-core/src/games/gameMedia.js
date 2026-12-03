@@ -33,7 +33,14 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
       const file = path.join(albumDir, filename);
       const temp = path.join(albumDir, `.${filename}.${randomUUID()}.tmp`);
       staged.push({ filename, file, temp });
-      await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(data).png(), workflowSource ?? data, 'png'), { signal });
+      let pixels = data;
+      if (cardKey && opts.cardCutout) {
+        const { prepareStandingImage } = await import('../services/expressionStandingAssets.js');
+        const { output, bounds } = await prepareStandingImage(data, true, { softEdges: true });
+        if (!bounds || (await sharp(output).stats()).isOpaque) throw bad('闪卡人物图缺少可用的透明轮廓', 422);
+        pixels = output;
+      }
+      await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(pixels).png(), workflowSource ?? data, 'png'), { signal });
     }
     // Recheck because conversion yields to deletion/uninstall operations.
     signal?.throwIfAborted();
