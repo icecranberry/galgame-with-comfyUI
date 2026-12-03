@@ -69,7 +69,7 @@ export async function inferSpeechEmotion(text, context, { signal, chat = chatSyn
   const result = await chat(speechEmotionMessages(text, context), {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     timeout: 15000, retries: 0, maxRetries: 0, freeEggFailover: false,
-    temperature: 0.2, label: '语音情感增强', response_format: { type: 'json_object' },
+    temperature: 0.2, featureId: 'tools.speech', label: '语音情感增强', response_format: { type: 'json_object' },
   });
   return parseSpeechEmotion(result);
 }

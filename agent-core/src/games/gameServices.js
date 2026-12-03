@@ -6,6 +6,8 @@ import { estimateTokens } from '../services/lorebook/engine.js';
 import { getTimeTag } from '../services/timeLight.js';
 import { appendWorldLanguageStyle } from '../services/worldLanguageStyle.js';
 import { appendReplay, fitNativeReplay, GAME_REPLAY_RULE } from './trpgReplay.js';
+import { captureLlmRoute, chatAgentStream, chatSync, getLlmRouteContext } from '../llm/llm-client.js';
+import { applyRouteSystemRules } from '../llm/routeSystemRules.js';
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
@@ -80,12 +82,12 @@ export function createGameServices(gameId, repo, assertPermission) {
     console.log(`[trpg-context] ${budget.model} window=${budget.contextWindow} source=${budget.source} output=${budget.maxOutputTokens} inputLimit=${budget.inputLimit} estimated=${promptTokens(next.messages, tools)} archived=${next.replay.start}`);
     return { ...prepared, messages: next.messages };
   }
-  async function chat(messages, options, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort } = {}) {
+  async function chat(messages, options, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort, route } = {}) {
     active(); assertPermission('llm:chat');
     if (!Array.isArray(messages) || !messages.length || messages.some(m => !['system', 'user', 'assistant', 'tool'].includes(m.role) || typeof m.content !== 'string') ||
       (!budget && (messages.length > 100 || JSON.stringify(messages).length > 180000))) throw bad('LLM 消息格式或长度不合法');
     const { prepareLorebook } = await import('../services/lorebook/runtime.js');
-    const requestOptions = { temperature: Math.max(0, Math.min(2, Number(options.temperature) || 0.7)), label: `游戏:${gameId}`,
+    const requestOptions = { ...route, temperature: Math.max(0, Math.min(2, Number(options.temperature) || 0.7)), label: `游戏:${gameId}`,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(240000), ...(signal ? [signal] : [])]), retries: 0,
       ...(options.responseFormat === 'json' ? { response_format: JSON_OBJECT } : {}),
       forceThinkingMode,
@@ -94,7 +96,6 @@ export function createGameServices(gameId, repo, assertPermission) {
       ...(budget || forceThinkingMode === 'enabled' ? { freeEggFailover: false } : {}) };
     const lorebook = options.lorebook ?? false;
     const prepared = await prepareLorebook(messages, lorebook === false ? false : (lorebook || {}));
-    const { chatSync, chatAgentStream } = await import('../llm/llm-client.js');
     async function completeText(input) {
       try { return await chatSync(input, requestOptions); }
       catch (error) {
@@ -109,7 +110,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     async function collectOutput() {
       const name = outputTool.function.name;
       try {
-        for await (const event of chatAgentStream(prepared.messages, { tools: [outputTool], toolChoice: 'required',
+        for await (const event of chatAgentStream(prepared.messages, { ...route, tools: [outputTool], toolChoice: 'required',
           terminalTool: name, forceThinking: false, forceThinkingMode, thinkingEffort, requestBudget: budget,
           label: `游戏:${gameId}:RL`, signal: requestOptions.signal })) {
           if (event.type !== 'assistant_end') continue;
@@ -150,13 +151,13 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
   const llm = {
     chat(messages, options = {}, { signal } = {}) {
-      return chat(messages, options, signal);
+      return chat(messages, options, signal, { route: captureLlmRoute('games') });
     },
     async request({
       rules, taskPersona = '', personas = [], stableData = '', publicHistory = [], data = '', turnData = '', task, scope = 'turn', timeline,
       includeWorldSetting = true, worldScope = 'interaction', characterName, characterNames, expressionRules = '', worldSnapshot,
       scanData = [data, turnData].filter(Boolean).join('\n\n'),
-    }) {
+    }, thinkingMode) {
       const usesReplay = useReplay({ timeline });
       const tavernDialogue = gameId === 'midnight-tavern' && ['opening', 'chat', 'tasting'].includes(scope);
       const { getSystemRules, getSystemRulesWithWorld, getWorldSetting } = await import('../db/worldRepository.js');
@@ -164,8 +165,8 @@ export function createGameServices(gameId, repo, assertPermission) {
       const frozenWorld = gameId === 'parallel-life' && worldSnapshot;
       const worldSetting = includeWorldSetting && (frozenWorld ? frozenWorld.hasWorld : getWorldSetting());
       const systemRules = frozenWorld ? frozenWorld.rules : worldSetting
-        ? getSystemRulesWithWorld({ roleplay: false })
-        : getSystemRules({ roleplay: false });
+        ? getSystemRulesWithWorld({ roleplay: false, thinkingMode })
+        : getSystemRules({ roleplay: false, thinkingMode });
       const messages = [{ role: 'system', content: systemRules }];
       if (worldSetting) {
         messages.push({ role: 'system', content: getWorldIntegrationRule(worldScope) });
@@ -222,25 +223,28 @@ export function createGameServices(gameId, repo, assertPermission) {
       return { messages, lorebook };
     },
     async complete(input, { signal, responseFormat, retry, outputTool, forceThinkingMode, thinkingEffort } = {}) {
-      const built = await llm.request(input);
+      const route = captureLlmRoute('games');
+      const routeContext = getLlmRouteContext(route);
+      const built = await llm.request(input, routeContext.thinkingMode);
       if (useReplay(input)) {
         active(); assertPermission('llm:chat');
-        const budget = await trpgPromptBudget();
+        const budget = await trpgPromptBudget(routeContext);
         const prepared = await prepareGamePrompt(input, built, budget, outputTool ? [outputTool] : []);
         // 重试只修订发送给模型的末条 user，回放仍登记原任务。
-        const result = await chat(prepared.messages, { lorebook: false, responseFormat }, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort });
+        const result = await chat(prepared.messages, { lorebook: false, responseFormat }, signal, { route, budget, retry, outputTool, forceThinkingMode, thinkingEffort });
         prepared.commit();
         return result;
       }
-      return chat(built.messages, { lorebook: built.lorebook, responseFormat }, signal, { retry, outputTool, forceThinkingMode, thinkingEffort });
+      return chat(built.messages, { lorebook: built.lorebook, responseFormat }, signal, { route, retry, outputTool, forceThinkingMode, thinkingEffort });
     },
     async agent(input, tools, execute, { checkpoint, save, signal, responseFormat, toolChoice, terminalTool, forceThinkingMode, thinkingEffort } = {}) {
       active(); assertPermission('llm:chat');
-      const { chatAgentStream } = await import('../llm/llm-client.js');
-      const budget = useReplay(input) ? await trpgPromptBudget() : null;
+      const route = captureLlmRoute('games');
+      const routeContext = getLlmRouteContext(route);
+      const budget = useReplay(input) ? await trpgPromptBudget(routeContext) : null;
       let prepared;
       if (!checkpoint?.messages && !checkpoint?.promptTail) {
-        const built = await llm.request(input);
+        const built = await llm.request(input, routeContext.thinkingMode);
         prepared = await prepareGamePrompt(input, built, budget, tools);
         if (checkpoint) {
           signal?.throwIfAborted();
@@ -316,7 +320,8 @@ export function createGameServices(gameId, repo, assertPermission) {
         let messages;
         if (checkpoint?.promptTail) {
           const { replay, prefix } = input.timeline;
-          const next = fitNativeReplay(replay, input.publicHistory, prefix, continuation, requestTools, budget.inputLimit);
+          const currentPrefix = applyRouteSystemRules(prefix, routeContext);
+          const next = fitNativeReplay(replay, input.publicHistory, currentPrefix, continuation, requestTools, budget.inputLimit);
           messages = next.messages;
           assertPromptFits(messages, requestTools, budget.inputLimit);
           if (next.replay !== replay) {
@@ -324,12 +329,12 @@ export function createGameServices(gameId, repo, assertPermission) {
             persistContinuation();
           }
         } else {
-          messages = [...base, ...continuation];
+          messages = applyRouteSystemRules([...base, ...continuation], routeContext);
         }
         const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000), ...(signal ? [signal] : [])]);
         const ask = async () => {
           let reply;
-          for await (const event of chatAgentStream(messages, { tools: requestTools, terminalTool, forceThinking: false, forceThinkingMode,
+          for await (const event of chatAgentStream(messages, { ...route, tools: requestTools, terminalTool, forceThinking: false, forceThinkingMode,
             ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),
             label: `游戏:${gameId}:KP`, signal: requestSignal, requestBudget: budget, response_format: format,
             // toolChoice 'required' 关闭正文出口；空工具列表时必须回退 auto，否则部分接口会拒绝请求。
@@ -442,7 +447,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     const includeUser = background ? false : explicitCast ? characters.includes(playerName) : undefined;
     const hints = [style, background ? '纯环境空镜，不画人物，不添加文字。' : '表现角色的动作和当前状态，不添加文字。'].filter(Boolean).join('\n');
     const { prompt, loras, characterLoraActors } = await generateStudioScenePrompt(description, { explicitCharacters, includeUser, userName: playerName, style: hints,
-      roleplay: false, scope: `image:trpg:${sessionId}`, signal: controller.signal });
+      roleplay: false, featureId: 'games', scope: `image:trpg:${sessionId}`, signal: controller.signal });
     controller.signal.throwIfAborted();
     const { eventArtist, eventWidth, eventHeight } = config.comfyui;
     return { prompt, options: {
@@ -513,7 +518,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         }) || person || '酒馆客人' : localPersona;
         const slots = [{ id: entry.tier, name: label }];
         const prompts = await generateStandingPrompts(character, slots, '', persona, 'work', {
-          drinkState: { label, value: entry.tipsy, direction },
+          featureId: 'games', drinkState: { label, value: entry.tipsy, direction },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
         });
         if (!sessionExists()) throw bad('酒馆进度已关闭', 409);

@@ -9,37 +9,103 @@ import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './modelCapabi
 import { AgentStreamTerminationError, buildAgentRequest, readAgentResponse } from './agentStream.js';
 import { acceptContinuation, classifyCompletion, CompletionBlockedError, createRelayTextBuffer, isBlockedError, prepareContinuation } from './continuationGuard.js';
 import { applyThinking, applyForcedThinking, isThinkingModeRejected, normalizeThinkingEffort, stripRejectedThinkingParams } from './thinkingMode.js';
+import { applyRouteSystemRules } from './routeSystemRules.js';
+import { canonicalFeatureId } from './featureCatalog.js';
+import { LEGACY_FAST_FEATURE_IDS } from './legacyRouting.js';
+import { canRestoreStoredLlmProfile } from './storedProfiles.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
 
 // Captured once for a turn with tool continuations or format retries. Only internal callers
 // can carry this symbol; request options sent to the provider never contain connection details.
 const requestRoute = Symbol('llmRequestRoute');
+const ownRoute = Symbol('llmConfiguredRoute');
+const defaultRoute = Symbol('llmDefaultRoute');
 
-export function captureLlmRoute(requestClass = 'slow') {
-  const fast = requestClass === 'fast';
-  const profileId = (fast && config.llmRouting.fastProfileId) || config.llmRouting.activeProfileId;
-  const freeEgg = config.llm.freeEgg;
-  const source = fast && config.llmRouting.fastProfileId && !freeEgg
-    ? getProfileConnection(profileId) : config.llm;
-  if (!source) throw new Error('找不到快速请求配置，请在 LLM 设置中重新选择');
-  const llm = {
-    requestClass: fast ? 'fast' : 'slow', profileId: freeEgg ? '免费鸡蛋' : profileId || '默认配置',
-    profileName: freeEgg ? '免费鸡蛋' : source.profileName || profileId || '默认配置',
-    split: Boolean(config.llmRouting.fastProfileId) && !freeEgg,
+function snapshotConnection(source) {
+  return {
     connectionType: source.connectionType, baseURL: source.baseURL, apiKey: source.apiKey,
     model: source.model, maxTokens: source.maxTokens, thinkingMode: source.thinkingMode,
-    headers: source.headers, extraBody: source.extraBody, freeEgg,
+    headers: source.headers, extraBody: source.extraBody, freeEgg: Boolean(source.freeEgg),
     vertexRegion: source.vertexRegion, vertexServiceAccount: source.vertexServiceAccount,
     mergeMessages: source.mergeMessages ?? config.features.mergeMessages,
   };
-  return { requestClass: llm.requestClass, [requestRoute]: llm };
 }
 
-function routeFor(opts) {
+export function captureLlmRoute(id = '') {
+  const rawFeatureId = String(id || '');
+  const featureId = canonicalFeatureId(rawFeatureId);
+  const { activeProfileId, bindings, foregroundFeatures } = config.llmRouting;
+  const moduleId = featureId.split('.')[0];
+  const featureProfile = featureId !== moduleId && Object.hasOwn(bindings?.featureProfiles ?? {}, featureId) && bindings.featureProfiles[featureId];
+  const moduleProfile = Object.hasOwn(bindings?.moduleProfiles ?? {}, moduleId) && bindings.moduleProfiles[moduleId];
+  const legacyProfile = featureId === moduleId && LEGACY_FAST_FEATURE_IDS.has(rawFeatureId)
+    && !bindings?.legacyFastExcludedModules?.includes(moduleId) && bindings?.legacyFastProfileId;
+  const overrideId = featureProfile || moduleProfile || legacyProfile;
+  const selected = overrideId ? getProfileConnection(overrideId) : null;
+  const usableOverride = selected && (overrideId === activeProfileId || canRestoreStoredLlmProfile(selected));
+  const defaultConnection = config.llm.freeEgg
+    ? Object.assign(Object.create(config.llm), { freeEgg: false }) : config.llm;
+  const defaultSnapshot = {
+    ...snapshotConnection(defaultConnection), featureId, rawFeatureId, profileId: activeProfileId || '默认配置',
+    profileName: defaultConnection.profileName || activeProfileId || '默认配置', bindingSource: '全局',
+    foreground: Boolean(foregroundFeatures?.has(rawFeatureId)),
+    queueLegacyInteractive: Boolean(bindings?.queueLegacyInteractive),
+  };
+  if (overrideId && !usableOverride) console.warn(`[llm] ${rawFeatureId} 的模型配置不可用，使用全局默认配置`);
+  const configured = usableOverride ? {
+    ...defaultSnapshot, ...snapshotConnection(overrideId === activeProfileId ? defaultConnection : selected),
+    profileId: overrideId, profileName: selected.profileName || overrideId,
+    bindingSource: featureProfile ? '功能' : moduleProfile ? '模块' : '快慢迁移',
+    ...(overrideId !== activeProfileId ? { [defaultRoute]: defaultSnapshot } : {}),
+  } : defaultSnapshot;
+  const llm = config.llm.freeEgg ? {
+    ...configured, ...snapshotConnection(config.llm), profileId: '免费鸡蛋', profileName: '免费鸡蛋',
+    bindingSource: '临时覆盖', queueLegacyInteractive: false, [ownRoute]: configured, [defaultRoute]: defaultSnapshot,
+  } : configured;
+  return { featureId: rawFeatureId, [requestRoute]: llm };
+}
+
+/** Server-only connection snapshot for model capabilities, budgeting and requests in the same turn. */
+export function getLlmRouteContext(opts = {}) {
+  if (typeof opts === 'string') opts = { featureId: opts };
   const captured = opts[requestRoute];
-  if (captured && (!captured.freeEgg || config.llm.freeEgg)) return captured;
-  return captureLlmRoute(opts.requestClass)[requestRoute];
+  const rawFeatureId = String(opts.featureId || '');
+  // Two tasks in the same module can have different queue priority. Only the
+  // original task owns its captured connection across tools and retries.
+  if (captured && (captured.rawFeatureId ?? captured.featureId) === rawFeatureId
+    && canonicalFeatureId(captured.featureId) === canonicalFeatureId(rawFeatureId)) {
+    return captured.freeEgg && !config.llm.freeEgg ? captured[ownRoute] : captured;
+  }
+  return captureLlmRoute(opts.featureId)[requestRoute];
+}
+
+function defaultRequestOptions(opts, error) {
+  const route = opts[requestRoute]?.[defaultRoute];
+  if (!route || opts.signal?.aborted || ['AbortError', 'APIUserAbortError'].includes(error?.name) || isBlockedError(error)) return null;
+  const fallback = { ...opts, [requestRoute]: route };
+  delete fallback.model;
+  const budget = fallback.requestBudget;
+  if (isValidMaxTokens(route.maxTokens) && isValidMaxTokens(budget?.maxOutputTokens)) {
+    fallback.requestBudget = { ...budget, maxOutputTokens: Math.min(route.maxTokens, budget.maxOutputTokens) };
+  }
+  console.warn(`[llm] ${route.rawFeatureId || opts.label || '通用'} 请求失败，使用全局默认配置重试`);
+  return fallback;
+}
+
+async function* streamWithDefault(messages, opts, run) {
+  let started = false;
+  try {
+    for await (const part of run(messages, opts)) {
+      started = true;
+      yield part;
+    }
+  } catch (error) {
+    // Once a caller has received text or a tool event, replay could duplicate output or side effects.
+    const fallback = !started && defaultRequestOptions(opts, error);
+    if (!fallback) throw error;
+    yield* run(messages, fallback);
+  }
 }
 
 function isThinkingActiveInParams(params) {
@@ -118,13 +184,19 @@ async function continueOnce({ client, llm, params, completion, hasTools, request
 
 /** 原生工具流保留消息与工具角色，确认有可用正文时才尝试补尾。 */
 export async function* chatAgentStream(messages, opts = {}) {
+  yield* streamWithDefault(messages, { ...opts, [requestRoute]: getLlmRouteContext(opts) }, chatAgentStreamInner);
+}
+
+async function* chatAgentStreamInner(messages, opts) {
   const { tools = [], toolChoice = 'auto', terminalTool, signal, label = '神说', requestId, forceThinking = true, forceThinkingMode, thinkingEffort = 'low', temperature = 0.72, requestBudget, response_format } = opts;
-  const route = routeFor(opts);
-  const llm = route.freeEgg ? { ...route, model: freeEggCandidates()[0] } : route;
+  const route = getLlmRouteContext(opts);
+  const llm = { ...route, model: route.freeEgg ? freeEggCandidates()[0] : route.model };
+  messages = applyRouteSystemRules(messages, llm);
   if (!llm.model) throw new Error('请先配置支持思考与工具调用的模型');
   const effort = normalizeThinkingEffort(thinkingEffort, 'low');
   const forceOn = forceThinking && effort !== 'off';
   const params = buildAgentRequest(messages, tools, llm, { forceThinking: forceOn, thinkingEffort: effort, temperature, toolChoice });
+  llm.sentModel = params.model;
   const forcedMode = effort === 'off' ? 'disabled' : forceThinkingMode;
   if (forcedMode === 'enabled' || forcedMode === 'disabled') {
     applyForcedThinking(params, forcedMode, llm, effort, { includeThoughts: forceOn && forcedMode === 'enabled', includeExclude: forceOn && forcedMode === 'enabled' });
@@ -140,7 +212,7 @@ export async function* chatAgentStream(messages, opts = {}) {
   let response;
   let outcome = 'interrupted';
   const queueStart = Date.now();
-  const limited = llm.split && llm.requestClass === 'slow' && _limitEnabled();
+  const limited = !llm.foreground && (llm.queueLegacyInteractive || opts.interactive === false) && _limitEnabled();
   if (limited) await acquireSyncSlot(signal);
   const queueMs = Date.now() - queueStart;
   try {
@@ -243,7 +315,7 @@ function isDeepseek(llm) {
 }
 
 function providerLabel(llm) {
-  const prefix = llm.requestClass ? `${llm.requestClass}/${llm.profileName} · ${llm.model} · ` : '';
+  const prefix = llm.profileName ? `${llm.rawFeatureId || llm.featureId || '通用'} / ${llm.bindingSource} · ${llm.profileName} · ${llm.sentModel || llm.model} · ` : '';
   if (llm.connectionType === 'vertexai') return prefix + 'Google Vertex AI';
   const url = llm.baseURL || '';
   try {
@@ -449,8 +521,7 @@ async function _chatSyncFreeEgg(messages, opts) {
 
 /**
  * 非流式聊天（用于摘要、实体抽取、情绪评估等任务）
- * 外层包装：免费鸡蛋全部模型失败触发时（错误带 __freeEggFailover 标记），
- * 立即用恢复后的自有配置把本次请求重发一遍（model/thinking 等默认值重新求值）
+ * 免费模型耗尽后恢复原功能配置。功能配置请求失败时再用全局默认模型重发。
  * @param {number} opts.retries - 最大重试次数（默认 2，共 3 次尝试）
  * @param {number} opts.retryDelay - 初始重试延迟 ms（默认 1000，指数退避 ×2）
  * @param {AbortSignal} opts.signal - 覆盖排队、退避、请求与免费模型切换；取消后不再重发
@@ -458,7 +529,7 @@ async function _chatSyncFreeEgg(messages, opts) {
  * @param {number} opts.maxRetries - SDK 内部重试次数；与外层 retries 独立，缺省不变
  * @param {boolean} opts.returnMeta - true 时返回 { content, finishReason }（判断是否被服务端长度限制截断）；缺省仍只返回 content 字符串
  * @param {boolean} opts.freeEggFailover - false 禁止免费模型轮换/回退自有端点，缺省保持旧行为
- * @param {boolean} opts.interactive - 共用配置时保留既有交互请求的免排队行为。分开配置时按 requestClass 分流。
+ * @param {boolean} opts.interactive - 交互任务可绕过后台队列；独立于功能选择的 LLM 配置。
  * 单次请求用 { signal, timeout: 10000, retries: 0, maxRetries: 0, freeEggFailover: false }。
  */
 export async function chatSync(messages, opts = {}) {
@@ -469,18 +540,28 @@ export async function chatSync(messages, opts = {}) {
   if (opts.maxRetries !== undefined && (!Number.isSafeInteger(opts.maxRetries) || opts.maxRetries < 0)) {
     throw new TypeError('chatSync maxRetries must be a nonnegative integer');
   }
-  opts = { ...opts, [requestRoute]: routeFor(opts) };
+  opts = { ...opts, [requestRoute]: getLlmRouteContext(opts) };
   messages = await compressLlmImageInputs(messages);
   let result;
   try {
-    result = opts[requestRoute].freeEgg
-      ? await _chatSyncFreeEgg(messages, opts)
-      : await _chatSyncInner(messages, opts);
+    if (opts[requestRoute].freeEgg) {
+      try {
+        result = await _chatSyncFreeEgg(messages, opts);
+      } catch (err) {
+        throwIfSyncAborted(opts.signal, err);
+        if (!err?.__freeEggFailover || opts.freeEggFailover === false) throw err;
+        console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'sync'})`);
+        opts = { ...opts, [requestRoute]: opts[requestRoute][ownRoute] };
+        result = await _chatSyncInner(messages, opts);
+      }
+    } else {
+      result = await _chatSyncInner(messages, opts);
+    }
   } catch (err) {
     throwIfSyncAborted(opts.signal, err);
-    if (!err?.__freeEggFailover || opts.freeEggFailover === false) throw err;
-    console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'sync'})`);
-    result = await _chatSyncInner(messages, opts);
+    const fallback = !opts[requestRoute].freeEgg && defaultRequestOptions(opts, err);
+    if (!fallback) throw err;
+    result = await _chatSyncInner(messages, fallback);
   }
   if (result.finishReason === 'content_filter' && !result.content?.trim()) throw new CompletionBlockedError();
   return opts.returnMeta ? result : result.content;
@@ -613,12 +694,13 @@ function compressLogMessages(messages) {
 }
 
 async function _chatSyncInner(messages, opts) {
-  const llm = routeFor(opts);
+  const llm = { ...getLlmRouteContext(opts) };
+  messages = applyRouteSystemRules(messages, llm);
   const { model = llm.model || 'deepseek-flash', temperature = 0.7, response_format, thinking, forceDisableThinking = false, forceThinkingMode, thinkingEffort, fallbackToConfiguredThinking = false, label = 'sync', retries = 2, retryDelay = 1000, signal, timeout, maxRetries, requestBudget, interactive = false } = opts;
   throwIfSyncAborted(signal);
   if (llm.mergeMessages && !requestBudget) messages = mergeConsecutiveRoles(messages);
   const queueStart = Date.now();
-  const limited = llm.requestClass !== 'fast' && (llm.split || !interactive) && _limitEnabled();
+  const limited = !llm.foreground && (llm.queueLegacyInteractive || !interactive) && _limitEnabled();
   if (limited) await acquireSyncSlot(signal);
   const queueMs = Date.now() - queueStart;
   try {
@@ -657,6 +739,7 @@ async function _chatSyncInner(messages, opts) {
   }
   applyOutputTokenLimit(params, requestBudget?.maxOutputTokens ?? llm.maxTokens, llm.baseURL);
   let canFallbackThinking = forcedMode === 'enabled' && fallbackToConfiguredThinking;
+  llm.sentModel = params.model;
 
   // 日志打印时压缩 ANIMA3 模板内容，避免刷屏
   const logMsgs = compressLogMessages(messages);
@@ -804,37 +887,32 @@ async function* _chatStreamFreeEgg(messages, opts) {
 
 /**
  * 流式聊天（用于对话）
- * 外层包装：免费鸡蛋全部模型失败且尚未输出任何内容时，立即用恢复后的自有配置重发一遍；
- * 已输出过内容则不重发（避免重复输出），直接抛错
+ * 首段内容发出前允许按配置回退，已开始的回复不重放。
  * @returns {AsyncGenerator<string>}
  */
 export async function* chatStream(messages, opts = {}) {
-  opts = { ...opts, [requestRoute]: routeFor(opts) };
+  opts = { ...opts, [requestRoute]: getLlmRouteContext(opts) };
   messages = await compressLlmImageInputs(messages);
+  if (!opts[requestRoute].freeEgg) {
+    yield* streamWithDefault(messages, opts, _chatStreamInner);
+    return;
+  }
   let anyYielded = false;
   try {
-    if (opts[requestRoute].freeEgg) {
-      for await (const delta of _chatStreamFreeEgg(messages, opts)) {
-        anyYielded = true;
-        yield delta;
-      }
-    } else {
-      for await (const delta of _chatStreamInner(messages, opts)) {
-        anyYielded = true;
-        yield delta;
-      }
-    }
-  } catch (err) {
-    if (!(err && err.__freeEggFailover && !anyYielded)) throw err;
-    console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'stream'})`);
-    for await (const delta of _chatStreamInner(messages, opts)) {
+    for await (const delta of _chatStreamFreeEgg(messages, opts)) {
+      anyYielded = true;
       yield delta;
     }
+  } catch (err) {
+    if (!err?.__freeEggFailover || anyYielded || opts.signal?.aborted) throw err;
+    console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'stream'})`);
+    yield* streamWithDefault(messages, { ...opts, [requestRoute]: opts[requestRoute][ownRoute] }, _chatStreamInner);
   }
 }
 
 async function* _chatStreamInner(messages, opts) {
-  const llm = routeFor(opts);
+  const llm = { ...getLlmRouteContext(opts) };
+  messages = applyRouteSystemRules(messages, llm);
   const {
     model = llm.model || 'deepseek-flash',
     temperature = 0.7,
@@ -847,7 +925,7 @@ async function* _chatStreamInner(messages, opts) {
   } = opts;
   if (llm.mergeMessages) messages = mergeConsecutiveRoles(messages);
   const queueStart = Date.now();
-  const limited = llm.requestClass !== 'fast' && _limitEnabled();
+  const limited = !llm.foreground && _limitEnabled();
   if (limited) await acquireSyncSlot(signal);
   const queueMs = Date.now() - queueStart;
   let total = '';
@@ -855,6 +933,7 @@ async function* _chatStreamInner(messages, opts) {
   let usage = null;
   let completionRecorded = false;
   const textBuffer = createRelayTextBuffer();
+  llm.sentModel = llm.extraBody?.model ?? model;
 
   try {
     console.log(`\n══════════ [${providerLabel(llm)} → ${label}] ══════════`);

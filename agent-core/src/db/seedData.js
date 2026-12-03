@@ -2,6 +2,7 @@
  * 数据库初始种子数据
  * 仅在首次创建数据库时通过 INSERT OR IGNORE 注入，后续启动不再覆盖
  */
+import { DEFAULT_PROACTIVE_CHAT_FREQ } from '../config.js';
 
 // ── 系统设置默认值 ──
 // key 与 system_settings 表的 setting_key 一致
@@ -34,9 +35,8 @@ export const DEFAULT_SYSTEM_SETTINGS = {
   feature_memory: 'true',
   feature_forceImageGen: 'false',
   feature_imageGenMode: 'smart',
-  feature_proactiveChat: 'true',
   feature_proactiveChatMode: 'smart',
-  feature_proactiveChatFreq: '1',
+  feature_proactiveChatFreq: String(DEFAULT_PROACTIVE_CHAT_FREQ),
   feature_events: 'true',
   feature_eventFreq: '1',
   // 朋友圈发帖频率：1 = 沿用原有 2~8 小时周期；0 = 关闭自动发帖。

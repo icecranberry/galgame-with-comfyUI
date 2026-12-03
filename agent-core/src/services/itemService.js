@@ -306,7 +306,7 @@ async function generateItemFlavor(effect) {
     interactive: false,
     temperature: 0.7,
     response_format: { type: 'json_object' },
-    label: '道具生成',
+    featureId: 'gifts.item', label: '道具生成',
   });
   return extractFirstJson(raw) || {};
 }

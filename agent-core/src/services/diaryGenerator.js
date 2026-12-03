@@ -432,7 +432,7 @@ function diaryEventText(characterId, dateKey) {
   }).join('\n\n');
 }
 
-function requestDiaryText({ character, dateKey, scheduleText, label, chat = chatWithPreset }) {
+function requestDiaryText({ character, dateKey, scheduleText, featureId, label, chat = chatWithPreset }) {
   const eventText = diaryEventText(character.id, dateKey);
   const messages = buildDiaryMessages({ character, dateKey, scheduleText, eventText });
   const personaIndex = messages.length - 3;
@@ -441,7 +441,7 @@ function requestDiaryText({ character, dateKey, scheduleText, label, chat = chat
   return chat(messages, {
     temperature: 0.9,
     response_format: { type: 'json_object' },
-    label,
+    featureId, label,
     lorebook: {
       personaTexts: [persona],
       staticTexts: messages.slice(0, personaIndex).map(message => message.content),
@@ -459,7 +459,7 @@ export async function generateDiaryDraft(characterId, {date} = {}) {
   if (!character) throw Object.assign(new Error('角色不存在'),{status:404});
   const dateKey=date || getLocalDateKey();
   const scheduleText=formatScheduleForDiary(diaryActivities(characterId,dateKey,true));
-  const raw = await requestDiaryText({ character, dateKey, scheduleText, label: '日记草稿' });
+  const raw = await requestDiaryText({ character, dateKey, scheduleText, featureId: 'diary.draft', label: '日记草稿' });
   const draft=parseDiaryJSON(raw);
   if (!draft) throw new Error('日记草稿无法解析');
   return {date:dateKey,draft};
@@ -538,7 +538,7 @@ async function runDiaryGeneration({ db, character, dateKey, name, task, approved
 
     // ── 步骤3：LLM 生成日记文字 + 3 段生图 prompt ──
     const raw = approvedDraft ? JSON.stringify(approvedDraft) : await requestDiaryText({
-      character, dateKey, scheduleText, label: '日记助手', chat: dependencies.chat,
+      character, dateKey, scheduleText, featureId: 'diary.write', label: '日记助手', chat: dependencies.chat,
     });
     const diary = parseDiaryJSON(raw);
     if (!diary) throw new Error('日记生成返回内容无法解析');

@@ -55,7 +55,7 @@ export async function describeStudioPose({ image, direction = '' } = {}, {
       { type: 'text', text: `描述这张参考图的姿势，严格按约定的 JSON 格式输出。${direction ? `\n补充描述：${direction}\n请按照补充描述的需求调整最终输出。` : ''}` },
       { type: 'image_url', image_url: { url: visionImage } },
     ] },
-  ], { temperature: 0.3, response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, forceDisableThinking: true, label: '照相馆-图片姿势识别', lorebook: false });
+  ], { temperature: 0.3, response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, forceDisableThinking: true, featureId: 'studio.pose', label: '照相馆-图片姿势识别', lorebook: false });
   let draft;
   try { draft = JSON.parse(result); resolveCustomStudioPose(draft); }
   catch { throw new Error('未识别到有效的英文姿势，请重试'); }

@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { getDb, getSystemRules, getWorldSetting } from '../../db/index.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { config } from '../../config.js';
+import { captureLlmRoute } from '../../llm/llm-client.js';
 import { chatWithPreset } from '../presets/narrative.js';
 import { extractFirstJson, repairJson } from '../eventGenerator.js';
 import { generateImageRaw } from '../imageSkill.js';
@@ -322,6 +323,7 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
   const sessionId = session.id;
   try {
     const llm = options.llm?.chatSync || chatWithPreset;
+    const route = captureLlmRoute(kind === 'work' ? 'town.workStory' : 'town.serviceStory');
     const messages = buildMessages({
       npc,
       offer,
@@ -334,6 +336,7 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
     let text = '';
     try {
       text = await llm(messages, {
+        ...route,
         temperature: 0.9,
         label: kind === 'work' ? '小镇打工趣事生成' : '小镇服务趣事生成',
         lorebook:{personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},
@@ -348,6 +351,7 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
       payload = parseServicePayload(text);
     } catch {
       text = await llm(messages, {
+        ...route,
         temperature: 0.7,
         label: kind === 'work' ? '小镇打工趣事生成（重试）' : '小镇服务趣事生成（重试）',
         lorebook:{personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},

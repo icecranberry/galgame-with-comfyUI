@@ -3,6 +3,7 @@ import { getDb, getGlobalRule, getWorldSetting } from '../db/index.js';
 import { getSystemRulesWithWorld } from '../db/worldRepository.js';
 import { config } from '../config.js';
 import { DEFAULT_PRIVATE_CHAT_PERSONA, IMAGE_PROMPT_RULE, getWorldIntegrationRule } from '../builtinRules.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync as chatWithLorebook } from './lorebook/runtime.js';
 import { extractImagePromptResponse, requestNonEmptyImagePrompt } from './imagePromptResponse.js';
 import { generateImage, getLastWorkflowMode } from './imageSkill.js';
@@ -324,8 +325,9 @@ export async function executePrivateImage(conversationId, { taskId, rawId, messa
   try {
     if (!prompt) {
       // low：从已冻结的单轮对话构思一幅图，不需要长推理。
+      const route = captureLlmRoute(proactive ? 'private.greetingImage' : 'private.image');
       const output = await requestNonEmptyImagePrompt(() => chatWithLorebook(frozen.msgs, {
-        temperature: 0.7, thinkingEffort: 'low', label: proactive ? '主动聊天配图' : '私聊生图', lorebook: frozen.lorebook,
+        ...route, temperature: 0.7, thinkingEffort: 'low', label: proactive ? '主动聊天配图' : '私聊生图', lorebook: frozen.lorebook,
       }), { emptyRetries: 1 });
       if (!current.get()) return;
       prompt = extractImagePromptResponse(output);

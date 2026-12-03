@@ -1,4 +1,4 @@
-import { config } from '../config.js';
+import { captureLlmRoute, getLlmRouteContext } from '../llm/llm-client.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { getSystemRules } from '../db/worldRepository.js';
 import { IMAGE_PROMPT_RULE } from '../builtinRules.js';
@@ -56,24 +56,29 @@ export function parseStudioPolish(raw, requiredTags = []) {
 
 // Capture only the rules and model settings used by studio rewriting.
 export function getStudioPolishContext() {
+  const route = captureLlmRoute('studio.polish');
+  const llm = getLlmRouteContext(route);
   return {
-    systemRules: getSystemRules({ roleplay: false }),
+    route, profileId: llm.profileId,
+    systemRules: getSystemRules({ roleplay: false, thinkingMode: llm.thinkingMode }),
     imageRules: IMAGE_PROMPT_RULE.rule_content,
     polishRules: STUDIO_POLISH_RULES,
-    model: config.llm.model || 'deepseek-chat',
-    baseURL: config.llm.baseURL,
-    connectionType: config.llm.connectionType,
+    model: llm.extraBody?.model || llm.model,
+    baseURL: llm.baseURL,
+    connectionType: llm.connectionType,
     thinkingMode: 'disabled',
-    maxTokens: config.llm.maxTokens,
-    extraBody: config.llm.extraBody,
-    freeEgg: config.llm.freeEgg,
+    maxTokens: llm.maxTokens,
+    extraBody: llm.extraBody,
+    freeEgg: llm.freeEgg,
   };
 }
 
 export async function polishStudioPrompt({ prompt, personas, requiredTags = [], polishInstruction = '', context = getStudioPolishContext() }, { chat = chatSync, sleep = delay } = {}) {
   const request = buildStudioPolishRequest({ prompt, personas, requiredTags, polishInstruction, ...context });
+  // Only the captured routing options belong in the request. Context also contains cache inputs.
+  const contextRoute = context.route || captureLlmRoute('studio.polish');
   const options = {
-    model: context.model, temperature: 0.35,
+    ...contextRoute, temperature: 0.35,
     thinking: { type: 'disabled' }, forceDisableThinking: true,
     label: '照相馆提示词润色', lorebook: request.lorebook,
     // This layer retries both transport errors and invalid output. Disable client
@@ -111,7 +116,7 @@ export function buildStudioClothingTranslationRequest({ brief, systemRules = get
 export async function generateStudioClothing({ brief }) {
   const request = buildStudioClothingTranslationRequest({ brief });
   const raw = await chatSync(request.messages, {
-    model: config.llm.model || 'deepseek-chat', temperature: 0.1, label: '照相馆服装翻译', lorebook: request.lorebook,
+    temperature: 0.1, featureId: 'studio.clothing', label: '照相馆服装翻译', lorebook: request.lorebook,
   });
   const prompt = String(raw || '').trim();
   if (!prompt || prompt.length > 4000 || /```|\p{Script=Han}/u.test(prompt) || /^[{\[]/.test(prompt)) throw new Error('服装翻译未返回有效英文，请重试');

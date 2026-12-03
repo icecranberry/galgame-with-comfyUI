@@ -466,7 +466,7 @@ ${outputExample}
     {
       temperature: 0.7,
       response_format: { type: 'json_object' },
-      label: '表情包生成',
+      featureId: 'character.emoji', label: '表情包生成',
       lorebook: {
         personaTexts: [system3],
         staticTexts: [system0, system1, system2],

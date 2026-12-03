@@ -75,12 +75,13 @@ export const previewPromptPreset = body => request('/presets/preview', { method:
  *   这里统一识别并补一句人话提示，省得每个调用点各写一遍
  *   （已踩三次：日报删除 / 传媒批量操作 / 外观扩写）。
  */
-async function request(path, { method = 'GET', body, headers, signal } = {}) {
+async function request(path, { method = 'GET', body, headers, signal, cache } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
+    cache,
   })
   const raw = await res.text()
   let result = {}
@@ -840,8 +841,12 @@ export function getLlmProfileConfig(profileId) {
   return request(llmProfileUrl('/config/llm', profileId))
 }
 
-export function setLlmRouting(fastProfileId) {
-  return request('/config/llm/routing', { method: 'PUT', body: { fastProfileId } })
+export function getLlmRouting() {
+  return request('/config/llm/routing', { cache: 'no-store' })
+}
+
+export function setLlmRouting(assignments) {
+  return request('/config/llm/routing', { method: 'PUT', body: assignments })
 }
 
 export async function updateLlmConfig(data, profileId) {
@@ -872,7 +877,7 @@ export function fetchLlmModels(data, profileId) {
 // ── LLM Profile 管理 ──
 
 export async function getLlmProfiles() {
-  return request(`/config/llm/profiles`)
+  return request('/config/llm/profiles', { cache: 'no-store' })
 }
 
 export async function addLlmProfile(name, config = {}, profileId) {

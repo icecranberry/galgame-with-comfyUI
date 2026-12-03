@@ -1,7 +1,7 @@
 const HOUR_MS = 3_600_000;
 
 export function getProactiveMode(features) {
-  if (features.proactiveChat === false || (features.proactiveChatFreq ?? 1) <= 0) return 'off';
+  if ((features.proactiveChatFreq ?? 1) <= 0) return 'off';
   return features.proactiveChatMode === 'interval' ? 'interval' : 'smart';
 }
 

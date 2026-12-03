@@ -1,5 +1,5 @@
 import { getDb } from '../db/index.js';
-import { chatSync } from '../llm/llm-client.js';
+import { captureLlmRoute, chatSync } from '../llm/llm-client.js';
 import { hybridSearch } from './memorySearch.js';
 import { applyMemoryActions, getCheckpoint, setCheckpoint } from './memory/memoryRepository.js';
 import { isMemoryV3Enabled } from './memory/memoryConfig.js';
@@ -76,7 +76,9 @@ async function curateNow({ conversationId, throughRawMsgId, characterName = '', 
     // 不带 response_format 发：部分渠道会给 json 模式额外注入 token，导致 prompt 前缀与
     // 对话摘要对不上、整段聊天记录掉命中（实测 18% vs 93%）。prompt 本身已强制严格 JSON。
     let requestMessages = buildCurationMessages({ transcript, related, timeRange, maxActions });
+    const route = captureLlmRoute('memory.curate');
     let result = await chatSync(requestMessages, {
+      ...route,
       temperature: 0.2,
       thinking: { type: 'disabled' }, forceDisableThinking: true,
       label: '聊天记忆整理',
@@ -88,6 +90,7 @@ async function curateNow({ conversationId, throughRawMsgId, characterName = '', 
       console.warn(`[memoryExtractor] 输出被服务端长度限制截断，改用精简指令重发: ${conversationId} raw ${startId}-${endId}`);
       requestMessages = buildCurationMessages({ transcript, related, timeRange, compact: true, maxActions });
       result = await chatSync(requestMessages, {
+        ...route,
         temperature: 0.2,
         thinking: { type: 'disabled' }, forceDisableThinking: true,
         label: '聊天记忆整理(截断重发)',
@@ -104,6 +107,7 @@ async function curateNow({ conversationId, throughRawMsgId, characterName = '', 
       }
       console.warn(`[memoryExtractor] 输出非严格 JSON，改用 json 模式补发一次: ${parseError.message}`);
       const strict = await chatSync(requestMessages, {
+        ...route,
         temperature: 0.2,
         thinking: { type: 'disabled' }, forceDisableThinking: true,
         response_format: { type: 'json_object' },
@@ -215,7 +219,7 @@ export async function curateAccumulatedMemory({ accumulatedText, characterName =
     temperature: 0.2,
     thinking: { type: 'disabled' }, forceDisableThinking: true,
     response_format: { type: 'json_object' },
-    label: '聊天记忆整理',
+    featureId: 'maibot.memory', label: '聊天记忆整理',
   });
   const actions = parseMemoryActions(raw);
   const lines = actions

@@ -81,7 +81,7 @@ async function selectFontForCharacter(basePrompt) {
     const raw = await chatSync(msgs, {
       temperature: 0.5,
       response_format: { type: 'json_object' },
-      label: '手写字体选择',
+      featureId: 'mail.font', label: '手写字体选择',
       retries: 1,
     });
 

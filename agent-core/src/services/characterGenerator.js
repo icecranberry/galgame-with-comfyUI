@@ -35,7 +35,7 @@ export async function buildStructuredPersona({
   if (!reference.text.trim() && !skipWebSearch && !original) {
     onStage('search');
     try {
-      reference = await search(description, { name, ip, includeImage: recruitment, preferAkasha: true, signal: options.signal, onStage, llmOptions: options });
+      reference = await search(description, { name, ip, includeImage: recruitment, preferAkasha: true, signal: options.signal, onStage, llmOptions: { signal: options.signal, featureId: recruitment ? 'character.recruitSearch' : 'tools.search' } });
     } catch (error) {
       console.warn('[characters] 资料检索失败：', error.message);
     }
@@ -62,13 +62,14 @@ export async function buildStructuredPersona({
     original && '这是无 IP 的原创角色。', `本次设定：${description}`,
     '按以上角色与设定撰写首行身份句和五段 Markdown 人设。',
     includeAppearance ? '本次招募请在五段人设后一起写出「## 你的外观」，以文字资料中的默认造型为准。' : '写到「你的好恶」结束。'].filter(Boolean).join('\n');
+  const route = captureLlmRoute(recruitment ? 'character.recruit' : 'character.rewrite');
   let correction = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const { messages, lorebook } = generationRequest({
       rules: PERSONA_RULES, persona: extraContext, materials: materials && '检索到的文字资料：\n' + materials,
       task: task + correction, hasWebMaterials,
     });
-    const raw = await generate(messages, { ...options, label, lorebook,
+    const raw = await generate(messages, { ...options, ...route, label, lorebook,
       temperature: materials || extraContext ? 0.3 : 0.7, forceThinkingMode,
       thinkingEffort: forceThinkingMode === 'enabled' ? 'medium' : 'low',
       fallbackToConfiguredThinking: forceThinkingMode === 'enabled' });
@@ -91,8 +92,7 @@ export async function runPersonaGeneration({
   description, name, ip, extraContext = '', skipWebSearch = false, cachedSearchContext = '',
   label = '创造角色', ...options
 }, deps = {}) {
-  const route = captureLlmRoute('fast');
-  const result = await buildStructuredPersona({ ...options, ...route, name, ip, description, extraContext, skipWebSearch,
+  const result = await buildStructuredPersona({ ...options, name, ip, description, extraContext, skipWebSearch,
     fetchedMaterials: cachedSearchContext, recruitment: true, label }, deps);
   if (result.appearance) {
     const english = /^\s*你是[^。\n(（]*[(（]([^()（）\n]+)[)）]/.exec(result.persona)?.[1] || result.displayName;
@@ -105,7 +105,7 @@ export async function runPersonaGeneration({
     hasWebMaterials: Boolean(result.searchContext),
   });
   // low：已有完整人设，只需独立整理原作外观与建档字段。
-  const raw = await (deps.generate || chatSync)(messages, { ...options, ...route, label: '新角色外观与建档',
+  const raw = await (deps.generate || chatSync)(messages, { ...options, featureId: 'character.register', label: '新角色外观与建档',
     temperature: 0.3, response_format: { type: 'json_object' }, thinkingEffort: 'low', lorebook });
   const meta = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   const vad = meta?.emotion_baseline;

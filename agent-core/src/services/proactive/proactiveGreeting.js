@@ -69,7 +69,7 @@ export async function generateGreeting(db, character, { affinity, emotion, motiv
   const lorebookTurn = await prompt.prepare(built);
 
   // low：单轮口语开场追求低延迟，空正文只重试同一份快照一次。
-  const options = { ...captureLlmRoute('fast'), temperature: 0.72, thinkingEffort: 'low', label: '主动聊天' };
+  const options = { ...captureLlmRoute('private.greeting'), temperature: 0.72, thinkingEffort: 'low', label: '主动聊天' };
   for (let attempt = 0; attempt < 2; attempt++) {
     const text = await generatePrivateOpeningText(lorebookTurn.messages, options);
     const reply = parseGreeting(text, narration, characterName, emojiMap);

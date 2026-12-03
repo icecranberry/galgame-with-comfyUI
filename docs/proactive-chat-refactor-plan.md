@@ -84,10 +84,10 @@ agent-core/src/services/
 1. **配置字段（[`config.js`](../agent-core/src/config.js)、[`db/settings.js`](../agent-core/src/db/settings.js)、[`db/seedData.js`](../agent-core/src/db/seedData.js)）**：
    - 新增 `config.features.proactiveChatMode`（DB key: `feature_proactiveChatMode`，`'smart' | 'interval' | ''`）。
    - 向后兼容读取逻辑（写在 `proactiveTiming.js`）：
-     - 若 `config.features.proactiveChat === false` 或 `proactiveChatFreq <= 0` → 视为 **关闭**。
+     - `proactiveChatFreq` 为 0 时关闭自动主动聊天，大于 0 时按所选模式排期。
      - 若 `proactiveChatMode === 'interval'` → 走 **固定间隔模式**（全局计时，对标朋友圈 `interval` 模式）。
      - 若 `proactiveChatMode === 'smart'` 或旧用户未配置 `proactiveChatMode`（且在允许范围内平滑过渡）：默认走 **智能节奏模式（仅 `Line A`）**；彻底下线隐蔽的 `Line B` 与 `Line C`（启动暖场线）。
-   - 修正 `seedData.js` 默认值：`feature_proactiveChat: 'true'`、`feature_proactiveChatMode: 'smart'`、`feature_proactiveChatFreq: '1'`（在 `smart` 模式下该值不再触发 8 分钟随机轰炸，而是作为强度基准或兼容保留；`interval` 模式下 `freq` 代表间隔系数，如 `2 小时 / freq`，覆盖 `15m ~ 24h` 档位，详情见 M5）。
+   - 新库默认使用 `feature_proactiveChatMode: 'smart'` 和 `feature_proactiveChatFreq: '1'`。`interval` 模式按 `2 小时 / freq` 计算间隔，覆盖 15 分钟至 24 小时，详情见 M5。旧库中单独关闭主动聊天的设置在升级时折算为频率 0。
 2. **固定间隔持久化（`proactiveIntervalScheduler.js`）**：
    - 将状态存于 `system_settings` 的 `proactive_interval_schedule`：`{ revision, intervalMs, nextAt, lastCharacterId }`。
    - 重启或长时间关机后只触发一次，不追赶错过的次数；选中候选时若存在其他可选角色，优先避开 `lastCharacterId`（避免连续两次抽到同一角色）。
@@ -113,7 +113,7 @@ agent-core/src/services/
    - 成功后再按 `updateNextProactiveAt(candidate.id, score)` 写入正式下次时间；
    - 若生成异常或返回空结果，进入 `catch` 分支时显式将 `next_proactive_at` 设为 `now + 30 分钟`（失败退避），**防止单一坏角色每 5 分钟死循环报错并饿死其余角色**。
 4. **新建角色招呼钩子对齐（[`routes/characters.js`](../agent-core/src/routes/characters.js#L202-L215)）**：
-   - 调用改为 `forceProactiveNow(newCharId, { automatic: true })`：若全局 `proactiveChat` 已关闭或模式为关闭（`freq <= 0`），不再越权强发；并复用上述全部资格过滤（如生成出的日程刚好处于睡眠期则跳过）。
+   - 调用 `forceProactiveNow(newCharId, { automatic: true })` 时，频率为 0 就跳过首条招呼。开启时复用上述资格过滤（如生成出的日程刚好处于睡眠期则跳过）。
 
 #### 1.3 评分分化、低好感压制与 `streak` 软冷却（`proactiveScoring.js`）
 1. **关系深度分化 `computeProactiveScore(hoursSince, affinity, compositeVad)`**：
@@ -308,8 +308,8 @@ agent-core/src/services/
    - `PUT /api/config/proactive-freq` 接受 `{ value, mode }`（`mode` 为 `'smart' | 'interval'`，未传 `mode` 时：`value <= 0` 关闭，其余兼容处理为 `'interval'` 或保持向后兼容规则），并调用 `restartProactiveFreq()`。
    - `GET /api/config` 返回 `features.proactiveChatMode`。
 2. **前端设置页对齐朋友圈交互（[`web-ui/src/views/SettingsView.vue`](../web-ui/src/views/SettingsView.vue#L712-L725)）**：
-   - 将原抽象的 `0~1` 步长 `0.1` 滑块替换为与同卡片「朋友圈发帖频率」一致的清晰步进档位（如 `PROACTIVE_FREQ_STEPS`：`关闭 / 24 小时 / 12 小时 / 8 小时 / 4 小时 / 2 小时 / 1 小时 / 30 分钟 / 15 分钟 / 智能（推荐）`）：
-     - 选「智能（推荐）」时，`mode = 'smart'`，文案明确提示“按好感度、情绪与互动间隔自动调整节奏”；
+   - 滑块统一控制主动聊天的启停与节奏，档位依次为 `关闭 / 24 小时 / 12 小时 / 8 小时 / 4 小时 / 2 小时 / 1 小时 / 30 分钟 / 15 分钟 / 默认`。
+     - 选「默认」时，`mode = 'smart'`，按好感度、情绪与互动间隔自动调整节奏；
      - 选具体时长时，`mode = 'interval'`，文案提示“全局约每 X 发起一次主动对话（仅清醒且空闲角色）”；
      - 选「关闭」时暂停自动主动聊天。
    - 样式严格复用当前设置页 `.toggle-row.freq-row` / `.freq-control` 或现有 Linshe 表单控件，**不引入新视觉风格、不写裸 `<button>` / `<select>`**，切档反馈复用全局 `toast` 与 300ms 过渡约定。

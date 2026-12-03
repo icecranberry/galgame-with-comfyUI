@@ -78,7 +78,7 @@ async function judgeAppointmentNeeded(userText, replyText, characterName) {
   const raw = await chatSync(msgs, {
     temperature: 0,
     response_format: { type: 'json_object' },
-    label: '约定检测判断',
+    featureId: 'private.appointment', label: '约定检测判断',
   });
 
   try {
@@ -161,7 +161,7 @@ ${formatExample}
   const raw = await chatSync(msgs, {
     temperature: 0.4,
     response_format: { type: 'json_object' },
-    label: `约定改日程:${character.display_name}`,
+    featureId: 'schedule.update', label: `约定改日程:${character.display_name}`,
   });
 
   // 容错：提取第一个 JSON 对象

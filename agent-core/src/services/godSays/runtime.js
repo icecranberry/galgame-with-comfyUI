@@ -3,7 +3,7 @@ import { getDb, getSystemRules, getWorldSetting } from '../../db/index.js';
 import { config } from '../../config.js';
 import { getWorldIntegrationRule, getChatRhythmRules } from '../../builtinRules.js';
 import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../worldLanguageStyle.js';
-import { chatAgentStream } from '../../llm/llm-client.js';
+import { chatAgentStream, getLlmRouteContext } from '../../llm/llm-client.js';
 import { prepareNarrativePrompt } from '../presets/narrative.js';
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { getTodaySchedule, getCurrentActivity } from '../scheduleManager.js';
@@ -122,7 +122,7 @@ export function getGodRuntime() {
         try {
           const scheduleDate = repo.day();
           const result = await generateSchedule({ id: 'god:angel', display_name: angel.display_name, base_prompt: angel.persona },
-            '这是常驻云庭、随时回应神的天使。安排天堂中的日常工作、闲暇与休息；观察邻舍世界也是职责之一。', { persist: false, outfits: angel.outfits, scheduleDate });
+            '这是常驻云庭、随时回应神的天使。安排天堂中的日常工作、闲暇与休息；观察邻舍世界也是职责之一。', { persist: false, outfits: angel.outfits, scheduleDate, featureId: 'god.schedule' });
           repo.db.prepare('UPDATE god_angel SET schedule_json=?,schedule_generated_at=?,schedule_error=NULL WHERE id=1 AND persona=? AND scene_outfits_json=?').run(result.schedule_json, `${scheduleDate}T00:00:00`, angel.persona, angel.scene_outfits_json);
         } catch (err) {
           scheduleRetryAt = Date.now() + 300000;
@@ -136,7 +136,7 @@ export function getGodRuntime() {
     if (session?.day === repo.day()) repo.db.prepare('UPDATE god_sessions SET schedule_json=? WHERE id=?').run(JSON.stringify(schedule), session.id);
     return schedule;
   }
-  async function prepare(run, signal) {
+  async function prepare(run, signal, route) {
     const session = repo.db.prepare('SELECT * FROM god_sessions WHERE id=?').get(run.session_id);
     await ensureSchedule(session);
     signal?.throwIfAborted();
@@ -149,7 +149,7 @@ export function getGodRuntime() {
     // 不能只靠后置的风格块去覆盖前排的“不是写舞台剧本/禁止旁白”。
     const hasLanguageStyle = hasActiveWorldLanguageStyle();
     const context = buildGodChatContext({
-      systemRules: getSystemRules({ roleplay: false }), worldSetting,
+      systemRules: getSystemRules({ roleplay: false, thinkingMode: getLlmRouteContext(route).thinkingMode }), worldSetting,
       chatRhythmRules: appendWorldLanguageStyle(getChatRhythmRules({ allowNarration: hasLanguageStyle })),
       hasLanguageStyle,
       worldIntegrationRule: worldSetting ? getWorldIntegrationRule('interaction') : '', agentRules: AGENT_RULES,

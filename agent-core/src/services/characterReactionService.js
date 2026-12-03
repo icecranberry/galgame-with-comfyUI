@@ -587,7 +587,7 @@ export async function generateInstantReaction({
       raw = await callLlm(messages, {
         temperature: 0.9,
         response_format: { type: 'json_object' },
-        label: '角色即时反应',
+        featureId: 'character.reaction', label: '角色即时反应',
         retries: 0,
         signal: controller.signal,
         lorebook: {

@@ -371,7 +371,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     raw = await chatWithPreset(msgs, {
       temperature: 0.8,
       response_format: { type: 'json_object' },
-      label: '报纸编辑部',
+      featureId: 'media.newspaper', label: '报纸编辑部',
     });
     const jsonStr = extractFirstJson(raw);
     if (!jsonStr) throw new Error('No JSON found in LLM response');

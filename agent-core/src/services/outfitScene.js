@@ -29,7 +29,6 @@ import { splitAppearanceSection, buildCharacterAppearanceSection } from './chara
 import { buildSceneOutfitRequest, normalizeDesignScenes, parseSceneOutfitDesign } from './sceneOutfitPrompt.js';
 import { getLocalDateKey } from '../utils/localDate.js';
 import { chatSync } from './lorebook/runtime.js';
-import { config } from '../config.js';
 
 /**
  * 场景枚举。key 会落到 character_outfits.scene，改这里必须同步迁移注释。
@@ -127,7 +126,7 @@ export async function generateSceneOutfits(character, opts = {}) {
     currentOutfits: opts.instruction?.trim() ? listSceneOutfits(character.id) : [],
   });
   const raw = await chatSync(request.messages, {
-    model: config.llm.model || 'deepseek-chat', temperature: 0.8, response_format: { type: 'json_object' }, label: '场景服装生成',
+    temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'character.outfit', label: '场景服装生成',
     lorebook: request.lorebook,
   });
   return parseSceneOutfitDesign(raw, targetScenes);

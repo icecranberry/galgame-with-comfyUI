@@ -473,7 +473,7 @@ ${listing}
     let resolutions = [];
     try {
       // 跨天记忆冲突消解/泛化归纳（T1/T2）使用 medium 思考强度，T5 回填保留默认 low。
-      const raw = await chatSync([{ role: 'user', content: prompt }], { ...LLM_OPTS, thinkingEffort: 'medium' });
+      const raw = await chatSync([{ role: 'user', content: prompt }], { ...LLM_OPTS, featureId: 'memory.conflict', thinkingEffort: 'medium' });
       resolutions = parseJsonObject(raw).resolutions || [];
     } catch (error) {
       // 调用失败不记账：下一轮自然重试（与"模型判定无关"区分开）
@@ -576,7 +576,7 @@ ${listing}
     let generalization = null;
     try {
       // 跨天记忆冲突消解/泛化归纳（T1/T2）使用 medium 思考强度，T5 回填保留默认 low。
-      const raw = await chatSync([{ role: 'user', content: prompt }], { ...LLM_OPTS, thinkingEffort: 'medium' });
+      const raw = await chatSync([{ role: 'user', content: prompt }], { ...LLM_OPTS, featureId: 'memory.generalize', thinkingEffort: 'medium' });
       generalization = parseJsonObject(raw).generalization;
     } catch (error) {
       console.warn('[memory-consolidation] T2 LLM failed:', error.message);
@@ -647,7 +647,7 @@ ${pendingLines}
     let items = [];
     try {
       const raw = await chatSync([{ role: 'user', content: prompt }], {
-        ...LLM_OPTS,
+        ...LLM_OPTS, featureId: 'memory.suggest',
         thinking: { type: 'disabled' }, forceDisableThinking: true,
       });
       items = parseJsonObject(raw).suggestions || [];
@@ -723,7 +723,7 @@ ${listing}
   llmCalls++;
   let items = [];
   try {
-    const raw = await chatSync([{ role: 'user', content: prompt }], LLM_OPTS);
+    const raw = await chatSync([{ role: 'user', content: prompt }], { ...LLM_OPTS, featureId: 'memory.backfill' });
     items = parseJsonObject(raw).items || [];
   } catch (error) {
     console.warn('[memory-consolidation] T5 LLM failed:', error.message);

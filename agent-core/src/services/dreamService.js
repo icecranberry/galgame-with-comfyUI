@@ -88,7 +88,7 @@ function dreamAgeHours(dream) {
  * 选梦型 + 采样素材 + 单次 LLM 调用，落库后返回 ready 行。
  * 失败返回 null（调用方走 Zzz 兜底）。梦境配图由应答路径现场生成后回填 image_path。
  */
-export async function ensureDreamOnDemand(characterId, sleepUntil = null, route = {}) {
+export async function ensureDreamOnDemand(characterId, sleepUntil = null, route = { featureId: 'private.dream' }) {
   const db = getDb();
 
   // 幂等检查（含 generating 占位行，天然防并发重复生成）
@@ -311,7 +311,7 @@ export function markDreamShared(dreamId, via) {
  * 为 null = 定时夜话（睡到半梦半醒自己嘟囔一句）。
  * 失败返回 null（调用方按各自场景静默跳过或走 Zzz 兜底）。
  */
-export async function generateLiveDreamMurmur(characterId, userMessage = null, route = {}) {
+export async function generateLiveDreamMurmur(characterId, userMessage = null, route = { featureId: 'private.murmur' }) {
   try {
     const db = getDb();
     const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);

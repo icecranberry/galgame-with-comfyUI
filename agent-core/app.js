@@ -7,7 +7,7 @@ import path from 'path';
 import { readFileSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import net from 'node:net';
-import { config, autoDetectWorkflowMode, activateLlmProfile, getActiveProfileId } from './src/config.js';
+import { config, autoDetectWorkflowMode } from './src/config.js';
 import { getDb, closeDb } from './src/db/index.js';
 import { errorHandler } from './src/middleware/errorHandler.js';
 import { asyncHandler, wrapRouterAsync } from './src/middleware/asyncHandler.js';
@@ -215,19 +215,6 @@ initGames();
 photoStudioQueue.start();
 console.log('[db] 哼，区区一把锁。旧日卷宗，尽数向吾敞开！（SQLite 已初始化）');
 
-// 恢复激活的 LLM profile 到内存 config。
-// 不做这一步的话，config.llm 会一直停在 .env 的值（LLM_API_KEY），而
-// syncActiveLlmProfile() 会在每次保存设置时把 config.llm.apiKey 写回 profile ——
-// 于是「用户为某个 profile 单独设的 key」会被 .env 里的旧值悄悄覆盖掉。
-{
-  const activeId = getActiveProfileId();
-  if (activeId) {
-    const r = activateLlmProfile(activeId);
-    if (r?.ok) console.log(`[config] 旧契已续。已恢复当前 LLM 方案 ${activeId}`);
-    else console.log(`[config] 找不到当前 LLM 方案 ${activeId}`);
-  }
-}
-
 // 启动自动压缩：清理任务删除大量行后，SQLite 只把页还回内部空闲列表，文件对操作系统的
 // 占用不变。空闲页占比超阈值时在监听端口前做一次 VACUUM（阻塞启动数秒到数分钟，一次性
 // 成本），把磁盘空间真正归还；刚清理过的库空闲占比为 0 会直接跳过。失败（如磁盘不足）
@@ -333,7 +320,7 @@ startMomentScheduler();
 // 启动特殊日程朋友圈队列（启动时先检查所有角色的日程：过时的直接跳过，到点的立即发送）
 startSpecialMomentScheduler();
 
-// 启动主动对话调度器（由 config.features.proactiveChat 控制开关，scheduler 内部自行判断）
+// 主动聊天频率为 0 时，调度器不排期。
 startProactiveChatScheduler();
 
 // 启动奇遇事件调度器（由 config.features.events 控制开关，scheduler 内部自行判断）

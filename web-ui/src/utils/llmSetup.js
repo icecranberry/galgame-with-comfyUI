@@ -5,7 +5,11 @@ export const LLM_SETUP_PREFERENCE_KEY = 'linshe.llm.setup-view'
 // Only the untouched official preset is eligible. Never hide an existing custom setup.
 export function canUseDeepseekSetup(data) {
   const llm = data?.llm
-  if (data?.fastLlmProfileId || !llm || llm.freeEgg || (llm.connectionType && llm.connectionType !== 'openai')) return false
+  const routing = data?.llmRouting
+  const hasAssignments = routing
+    ? Object.keys(routing.moduleProfiles || {}).length > 0 || Object.keys(routing.featureProfiles || {}).length > 0
+    : Boolean(data?.fastLlmProfileId)
+  if (hasAssignments || !llm || llm.freeEgg || (llm.connectionType && llm.connectionType !== 'openai')) return false
   if (!['https://api.deepseek.com', 'https://api.deepseek.com/v1'].includes(String(llm.baseURL || '').replace(/\/+$/, ''))) return false
   if (llm.model !== 'deepseek-flash' || llm.hasVertexServiceAccount) return false
   if (llm.thinkingMode && llm.thinkingMode !== 'disabled') return false

@@ -506,7 +506,7 @@ ${customKeyUnderstanding}
   }
   try {
     rawResult = await (options.llm?.chatSync || chatWithPreset)(msgs, {
-      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '奇遇生成',
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'events.create', label: '奇遇生成',
       lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
     });
     const jsonStr = extractFirstJson(rawResult);
@@ -648,7 +648,7 @@ ${customKeyUnderstanding}
  * 生成下一步分支
  */
 export async function generateNextBranch(character, event, choice, deps = {}) {
-  const route = captureLlmRoute('fast');
+  const route = captureLlmRoute('events.branch');
   const db = getDb();
   const now = new Date();
   const branchTimeExtensionMinutes = 5;
@@ -669,7 +669,7 @@ export async function generateNextBranch(character, event, choice, deps = {}) {
   const expiresAt = new Date(event.expires_at + 'Z');
   if (now >= expiresAt) {
     db.prepare(`UPDATE character_events SET processing = 0 WHERE id = ?`).run(event.id);
-    await concludeEvent(character, event, event.engaged ? 'completed' : 'expired', route);
+    await concludeEvent(character, event, event.engaged ? 'completed' : 'expired', { featureId: 'events.finish' });
     return null;
   }
 
@@ -1031,7 +1031,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
 /**
  * 生成结局并存入记忆
  */
-export async function concludeEvent(character, event, outcome, route = {}) {
+export async function concludeEvent(character, event, outcome, route = { featureId: 'events.expire' }) {
   const db = getDb();
   console.log(`[eventGen] Concluding event "${event.title}" for ${character.display_name} (engaged=${event.engaged}, outcome=${outcome})`);
 

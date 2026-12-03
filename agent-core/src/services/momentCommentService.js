@@ -228,7 +228,7 @@ ${worldSettingReply ? '请遵循 <world_setting> 中的世界观设定。\n' : '
   msgs.push({ role: 'user', content: userMsg });
 
   const chat = opts.deps?.chatSync || chatWithPreset;
-  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '回评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[character.base_prompt],characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:formatCommentLine(c)}))],scenario:visibleContent} });
+  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.reply', label: '回评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[character.base_prompt],characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:formatCommentLine(c)}))],scenario:visibleContent} });
   return normalizeGeneratedMomentComment(String(result || ''));
 }
 

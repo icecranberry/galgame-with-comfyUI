@@ -1,9 +1,11 @@
 import Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
 import { migrateGameSchema } from './gameSchema.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../config.js';
+import { canRestoreStoredLlmProfile, parseStoredLlmProfiles } from '../llm/storedProfiles.js';
 import { initSettingsHandle, loadSystemSettings } from './settings.js';
 import { initWorldRepository, migrateWorldLanguageStyle } from './worldRepository.js';
 import { migrateLorebooks } from './lorebookRepository.js';
@@ -2728,39 +2730,52 @@ function migrateArtistOverrideSchema(db) {
   }
 }
 
-// 迁移: LLM 多套配置切换 — 从当前 .env 生成默认 profile
+// Retain readable profiles and keep the original value in this same database before repairing it.
 function migrateLlmProfiles(db) {
-  try {
-    const existing = db.prepare(`SELECT setting_value FROM system_settings WHERE setting_key = 'llm_profiles'`).get();
-    if (existing) return;
-
-    const now = new Date().toISOString();
-    const defaultProfile = {
-      id: 'p_' + Date.now(),
-      name: '默认配置',
-      connectionType: config.llm.connectionType,
-      vertexRegion: config.llm.vertexRegion,
-      vertexServiceAccount: config.llm.vertexServiceAccount,
-      apiKey: config.llm.apiKey || '',
-      baseURL: config.llm.baseURL || 'https://api.deepseek.com',
-      model: config.llm.model || 'deepseek-flash',
-      headers: config.llm.headers || {},
-      extraBody: config.llm.extraBody || {},
-      serializeBackgroundLLM: config.features.serializeBackgroundLLM || false,
-      mergeMessages: config.features.mergeMessages || false,
-      backgroundConcurrency: config.features.backgroundLLMMaxConcurrency || 3,
-      createdAt: now,
-    };
-
-    const profiles = [defaultProfile];
-    db.prepare(`INSERT OR REPLACE INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
-      .run('llm_profiles', JSON.stringify(profiles));
-    db.prepare(`INSERT OR REPLACE INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
-      .run('active_llm_profile_id', defaultProfile.id);
-    console.log('[db] migrateLlmProfiles: created default profile from current config');
-  } catch (err) {
-    console.log('[db] migrateLlmProfiles error:', err.message);
-  }
+  db.transaction(() => {
+    const read = db.prepare('SELECT setting_value FROM system_settings WHERE setting_key = ?').pluck();
+    const write = db.prepare('INSERT OR REPLACE INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)');
+    const raw = read.get('llm_profiles');
+    const { profiles, damaged } = parseStoredLlmProfiles(raw);
+    const activeId = read.get('active_llm_profile_id');
+    const storedDefault = profiles.find(profile => profile.id === activeId);
+    let selected = canRestoreStoredLlmProfile(storedDefault) ? storedDefault : profiles.find(canRestoreStoredLlmProfile);
+    let created = false;
+    if (!selected) {
+      // Connection fields predate profiles. Read older DB-only settings before normal settings hydration.
+      const { llm, features } = config;
+      const savedBool = (key, fallback) => ['true', '1'].includes(read.get(key) ?? String(fallback));
+      const fallback = {
+        id: 'p_' + randomUUID(), name: '默认配置', createdAt: new Date().toISOString(),
+        connectionType: read.get('llm_connection_type') || llm._connectionType,
+        vertexRegion: read.get('llm_vertex_region') || llm.vertexRegion,
+        vertexServiceAccount: read.get('llm_vertex_service_account') ?? llm.vertexServiceAccount,
+        apiKey: llm._apiKey || '', baseURL: llm._baseURL, model: llm._model,
+        thinkingMode: llm._thinkingMode, maxTokens: llm._maxTokens,
+        headers: llm._headers, extraBody: llm._extraBody,
+        serializeBackgroundLLM: savedBool('feature_serializeBackgroundLLM', features.serializeBackgroundLLM),
+        mergeMessages: savedBool('feature_mergeMessages', features.mergeMessages),
+        backgroundConcurrency: Number(read.get('feature_backgroundLLMMaxConcurrency')) || features.backgroundLLMMaxConcurrency,
+      };
+      if (!profiles.length || canRestoreStoredLlmProfile(fallback)) {
+        profiles.push(fallback);
+        created = true;
+        selected = fallback;
+      } else {
+        // All available sources need user input. Preserve the selected entry for editing on restart.
+        selected = storedDefault || profiles[0];
+      }
+    }
+    if (damaged || (created && profiles.length > 1) || (storedDefault && selected !== storedDefault)) {
+      db.prepare("INSERT OR IGNORE INTO system_settings (setting_key, setting_value) VALUES ('llm_profiles_recovery_backup', ?)").run(raw);
+      console.warn('[db] LLM 配置记录异常，已在本地数据库保留原文并恢复可读取的配置');
+    }
+    if (damaged || created) write.run('llm_profiles', JSON.stringify(profiles));
+    if (selected.id !== activeId) {
+      write.run('active_llm_profile_id', selected.id);
+      if (activeId) console.warn('[db] 已恢复默认 LLM 配置');
+    }
+  }).immediate();
 }
 
 // 迁移: 将 global_rules.world_setting 移至 world_settings 表（idempotent）
@@ -3597,6 +3612,16 @@ function upgradeMemoryFtsToV3(db) {
 
 // 清理历史遗留的 system_settings 键（idempotent）
 function migrateSystemSettings(db) {
+  // 保留旧总开关的实际停用状态；删除旧键后，后续启动只读取用户保存的频率。
+  db.transaction(() => {
+    db.prepare(`
+      INSERT OR REPLACE INTO system_settings (setting_key, setting_value)
+      SELECT 'feature_proactiveChatFreq', '0' FROM system_settings
+      WHERE setting_key = 'feature_proactiveChat' AND setting_value NOT IN ('true', '1')
+    `).run();
+    db.prepare("DELETE FROM system_settings WHERE setting_key = 'feature_proactiveChat'").run();
+  })();
+
   // 合并 feature_memoryExtract → feature_memory（v2 迁移）
   const oldExtract = db.prepare(
     `SELECT setting_value FROM system_settings WHERE setting_key = 'feature_memoryExtract'`

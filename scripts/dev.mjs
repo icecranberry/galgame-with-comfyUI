@@ -42,7 +42,13 @@ function tag(name) {
   return `${C.dim}[${C.cyan}${name}${C.dim}]${C.reset}`;
 }
 
+function forwardOutput(child, prefix) {
+  child.stdout.setEncoding("utf8").on("data", text => process.stdout.write(prefix + text));
+  child.stderr.setEncoding("utf8").on("data", text => process.stderr.write(prefix + text));
+}
+
 // ── 嵌入模型检测 & 自动下载 ──
+const pythonEnv = { ...process.env, PYTHONIOENCODING: "utf-8" };
 const MODEL_ONNX = resolve(ROOT, "vector-service", "models", "jina-embeddings-v2-base-zh", "onnx", "model_int8.onnx");
 
 function checkModel() {
@@ -59,14 +65,14 @@ function downloadModelBg() {
 
     const child = spawn(python, [script], {
       cwd: resolve(ROOT, "vector-service"),
+      env: pythonEnv,
       stdio: "pipe",
       windowsHide: true,
       shell: process.platform === "win32",
     });
 
     // 把下载进度输出到控制台
-    child.stdout.on("data", (d) => process.stdout.write(`        ${d}`));
-    child.stderr.on("data", (d) => process.stderr.write(`        ${d}`));
+    forwardOutput(child, "        ");
 
     child.on("exit", (code) => {
       const ok = code === 0 && checkModel();
@@ -99,6 +105,7 @@ async function waitFor(url, child, timeoutSec = 30) {
 async function startService(svc) {
   const child = spawn(svc.getCmd(), svc.args, {
     cwd: svc.cwd,
+    env: svc.env,
     stdio: "pipe",
     windowsHide: true,
     shell: process.platform === "win32",
@@ -106,14 +113,7 @@ async function startService(svc) {
 
   children.add(child);
 
-  if (svc.name === "agent-core") {
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => {
-      process.stdout.write(line ? `${tag(svc.name)} ${line}\n` : "\n");
-    });
-  } else {
-    child.stdout.on("data", (d) => process.stdout.write(`${tag(svc.name)} ${d}`));
-  }
-  child.stderr.on("data", (d) => process.stderr.write(`${tag(svc.name)} ${d}`));
+  forwardOutput(child, `${tag(svc.name)} `);
 
   child.on("exit", (code) => {
     children.delete(child);
@@ -209,6 +209,7 @@ async function main() {
       port: 8765,
       url: "http://localhost:8765/health",
       cwd: resolve(ROOT, "vector-service"),
+      env: pythonEnv,
       getCmd() {
         // 优先使用 venv 里的 python
         const venvPy = resolve(this.cwd, "venv", "Scripts", "python.exe");

@@ -89,7 +89,7 @@ export async function describeUserMomentImages(images = [], deps = {}) {
         ...imageParts,
       ],
     },
-  ], { temperature: 0.2, label: '用户朋友圈图片识别', lorebook:false });
+  ], { temperature: 0.2, featureId: 'moments.imageRecognition', label: '用户朋友圈图片识别', lorebook:false });
 
   return String(result || '').trim().replace(/^["']|["']$/g, '').slice(0, 300);
 }
@@ -230,7 +230,7 @@ export async function generateUserPostComment(character, post, historyComments, 
   msgs.push({ role: 'user', content: task });
 
   const chat = deps.chatSync || chatWithPreset;
-  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '用户朋友圈评论', lorebook:{personaTexts:[character.base_prompt],staticTexts:[commentRulesContext],cacheBoundary:{index:msgs.findIndex(m=>m.content===commentRulesContext),offset:commentRulesContext.length},characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:visibleContent} });
+  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.userPostComment', label: '用户朋友圈评论', lorebook:{personaTexts:[character.base_prompt],staticTexts:[commentRulesContext],cacheBoundary:{index:msgs.findIndex(m=>m.content===commentRulesContext),offset:commentRulesContext.length},characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:visibleContent} });
   return normalizeGeneratedMomentComment(String(result || ''));
 }
 

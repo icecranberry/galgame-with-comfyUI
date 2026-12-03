@@ -74,7 +74,7 @@ router.post('/clothing-appearance-draft', async (req, res) => {
       persona: buildCharacterPersona({ ...character, base_prompt: basePrompt }, { variant: 'full', outfits: null }),
       scene, entries, brief: brief.trim(),
     });
-    const raw = await chatSync(messages, { model: config.llm.model || 'deepseek-chat', temperature: 0.6, label: '衣服库外观生成' });
+    const raw = await chatSync(messages, { temperature: 0.6, featureId: 'character.wardrobe', label: '衣服库外观生成' });
     res.json({ appearance: parseClothingAppearance(raw, entries, scene), tags: entries.map(entry => entry.tag) });
   } catch (error) {
     res.status(502).json({ error: `生成服装提示词失败：${error.message}` });
@@ -1166,13 +1166,12 @@ ${buildCharacterPersona(char, { variant: 'full' })}
 要求：脸部特写，表情跟随人格但是表情幅度很小。`;
 
   try {
-    const model = config.llm.model || 'deepseek-chat';
     console.log(`[generate-avatar] Step 1/2: generating prompt for character "${char.display_name}"...`);
 
     const llmResult = await chatSync([
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userMsg },
-    ], { model, temperature: 0.6, label: '生成头像提示词' });
+    ], { temperature: 0.6, featureId: 'character.avatar', label: '生成头像提示词' });
 
     // 提取 prompt：纯文本优先，JSON 格式向后兼容
     let promptText;
@@ -1331,13 +1330,11 @@ router.post('/:id/generate-standing', async (req, res) => {
   const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
 
   try {
-    const model = config.llm.model || 'deepseek-chat';
     console.log(`[generate-standing] Step 1/2: generating prompt for character "${char.display_name}" (mode: ${mode})${requirement ? ` (requirement: ${requirement.slice(0, 50)})` : ''}...`);
 
     const llmResult = await chatSync(buildStandingMessages(char, requirement, mode), {
-      model,
       temperature: 0.7,
-      label: '生成立绘提示词',
+      featureId: 'character.standing', label: '生成立绘提示词',
     });
 
     // 提取 prompt：剥掉代码围栏与引号包装，只留英文 prompt 正文
@@ -1487,13 +1484,11 @@ router.post('/:id/generate-standing-task', async (req, res) => {
   try {
     if (promptText.length < 10) {
       const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
-      const model = config.llm.model || 'deepseek-chat';
       console.log(`[generate-standing-task] Step 1/2: generating prompt for character "${char.display_name}" (mode: ${mode})${requirement ? ` (requirement: ${requirement.slice(0, 50)})` : ''}...`);
 
       const llmResult = await chatSync(buildStandingMessages(char, requirement, mode), {
-        model,
         temperature: 0.7,
-        label: '生成立绘提示词',
+        featureId: 'character.standing', label: '生成立绘提示词',
       });
 
       promptText = llmResult.trim()
@@ -1645,12 +1640,10 @@ async function generateSceneStandingPrompt(char, scene, requirement, mode, promp
   // 复用已有提示词（「再次 Roll 图」）：跳过 LLM，直接出图
   let promptText = typeof prompt === 'string' ? prompt.trim() : '';
   if (promptText.length < 10) {
-    const model = config.llm.model || 'deepseek-chat';
     console.log(`[scene-standing] generating "${scene}" standing for "${char.display_name}"...`);
     const llmResult = await chatSync(buildStandingMessages(char, requirement, mode, scene), {
-      model,
       temperature: 0.7,
-      label: '生成角色形象',
+      featureId: 'character.sceneStanding', label: '生成角色形象',
     });
     promptText = llmResult.trim()
       .replace(/^```(?:[a-z]+)?\s*/i, '')
@@ -1795,7 +1788,7 @@ router.post(['/refine-appearance-draft', '/recruit/refine-appearance-draft'], as
   try {
     // 语料只作为身份上下文传给模型（角色名/作品名的出处），由模型自行组织成「角色名 (作品名) has ...」的开头
     const corpus = extractAppearanceIdentityCorpus(basePrompt, displayName);
-    const requestClass = req.path.startsWith('/recruit/') ? 'fast' : 'slow';
+    const featureId = req.path.startsWith('/recruit/') ? 'character.recruitVision' : 'character.vision';
     console.log(`[refine-appearance] analyzing reference image for "${displayName}" (corpus: ${corpus.slice(0, 40)}...)`);
 
     const llmResult = await chatSync([
@@ -1809,7 +1802,7 @@ router.post(['/refine-appearance-draft', '/recruit/refine-appearance-draft'], as
           { type: 'image_url', image_url: { url: image } },
         ],
       },
-    ], { requestClass, temperature: 0.3, label: '修正外观' }); // low（默认）：只提取参考图中可见的角色特征。
+    ], { featureId, temperature: 0.3, label: '修正外观' }); // low（默认）：只提取参考图中可见的角色特征。
 
     // 剥掉代码围栏与引号包装，压成单段
     let appearance = llmResult.trim()
@@ -1892,7 +1885,6 @@ router.post('/expand-appearance-draft', async (req, res) => {
   const sceneLabel = String(req.body?.scene_label || '').trim();
 
   try {
-    const model = config.llm.model || 'deepseek-chat';
     // 睡衣是唯一「脚上不该有东西」的场景：人睡觉时鞋袜早脱了。
     // 不点明的话模型会顺手写鞋或袜，生图就画出一双鞋 —— 实测 8 套睡衣里有 3 套完全没提脚部。
     const sceneLine = sceneLabel
@@ -1929,7 +1921,7 @@ router.post('/expand-appearance-draft', async (req, res) => {
         role: 'user',
         content: `用户想要的外观要点：\n${brief}\n\n请按规定格式输出一段完整外观描述。`,
       },
-    ], { model, temperature: 0.75, label: '外观扩写' }); // low（默认）：按给定要点补齐基础款式与材质即可。
+    ], { temperature: 0.75, featureId: 'character.expand', label: '外观扩写' }); // low（默认）：按给定要点补齐基础款式与材质即可。
 
     // 与图片模式同一套清洗：剥代码围栏与引号，压成单段
     const appearance = String(llmResult || '').trim()

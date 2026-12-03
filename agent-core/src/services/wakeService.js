@@ -88,7 +88,7 @@ export async function processWakeUp(characterId, mode, attempts = null) {
     // 思考强度 low（默认），只生成刚醒时的简短自然台词。
     fullReply = await chatSync(lorebookTurn.messages, {
       temperature: 0.7,
-      label: `wake-up:${char.display_name}:${mode}`,
+      featureId: 'private.wake', label: `wake-up:${char.display_name}:${mode}`,
     });
     fullReply = privateReplyText(fullReply || '', narration && config.features.privateChatNarration, char.display_name);
     if (!fullReply.trim()) throw new Error('叫醒回复没有可显示的台词');

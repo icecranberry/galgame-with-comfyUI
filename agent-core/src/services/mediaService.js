@@ -685,7 +685,7 @@ async function generateWeeklyIssue(outlet, manual = false) {
   const { msgs, lorebook } = buildMediaInterviewRequest(outlet, buildWeeklyFormatPrompt(), task);
 
   const raw = await chatWithPreset(msgs, {
-    presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`, lorebook,
+    featureId: 'media.weekly', presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`, lorebook,
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
@@ -841,7 +841,7 @@ async function generatePosterIssue(outlet, manual = false) {
   ];
 
   const raw = await chatSync(msgs, {
-    temperature: 0.95, response_format: { type: 'json_object' }, label: `media:${outlet.name}`,
+    featureId: 'media.poster', temperature: 0.95, response_format: { type: 'json_object' }, label: `media:${outlet.name}`,
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
@@ -1098,7 +1098,7 @@ async function generatePortalIssue(outlet, manual = false) {
   ];
 
   const raw = await chatSync(msgs, {
-    temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`,
+    featureId: 'media.portal', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet.name}`,
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
@@ -1230,7 +1230,7 @@ export async function generatePortalSection(postId, sectionKey) {
   const task = `${context}\n\n写这一栏的正文，按固定格式仅返回一个 JSON 对象。`;
   const { msgs, lorebook } = buildMediaInterviewRequest(outlet, MEDIA_SECTION_BODY_RULES, task, context);
   const raw = await chatWithPreset(msgs, {
-    presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, label: `media:${outlet?.name || '门户'}·板块`, lorebook,
+    presetPlacement: 'cache', temperature: 0.9, response_format: { type: 'json_object' }, featureId: 'media.section', label: `media:${outlet?.name || '门户'}·板块`, lorebook,
   });
 
   const jsonStr = extractFirstJson(raw);
@@ -1319,7 +1319,7 @@ export async function generateMediaBatch({ outletId = null, count = DEFAULT_BATC
     const raw = await chatWithPreset(msgs, {
       temperature: 0.9,
       response_format: { type: 'json_object' },
-      label: `media:${outlet.name}`,
+      featureId: 'media.feed', label: `media:${outlet.name}`,
     });
     let drafts;
     try {

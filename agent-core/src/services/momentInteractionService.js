@@ -139,7 +139,7 @@ ${post.content}
     : '';
   msgs.push({ role: 'user', content: worldRulePrefix + '去评论区留个言吧：' });
 
-  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '朋友首评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content}],scenario:post.content} });
+  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.friendFirst', label: '朋友首评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content}],scenario:post.content} });
   return normalizeGeneratedMomentComment(result);
 }
 
@@ -200,7 +200,7 @@ ${friendName}在你的朋友圈评论了：${friendComment}${threadSection}
     : '';
   msgs.push({ role: 'user', content: worldRulePrefix + `回复${friendName}的最后一条评论：` });
 
-  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '发帖人回朋友', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[posterChar.base_prompt],characterName:posterName,history:[{role:'user',content:post.content},...(threadContext || []).map(c=>({role:'assistant',content:c.content})),{role:'user',content:friendComment}],scenario:post.content} });
+  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.authorReply', label: '发帖人回朋友', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[posterChar.base_prompt],characterName:posterName,history:[{role:'user',content:post.content},...(threadContext || []).map(c=>({role:'assistant',content:c.content})),{role:'user',content:friendComment}],scenario:post.content} });
   return normalizeGeneratedMomentComment(result);
 }
 
@@ -264,7 +264,7 @@ ${threadText}
     : '';
   msgs.push({ role: 'user', content: worldRulePrefix + '继续聊天：' });
 
-  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, label: '朋友续评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content},...threadContext.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:post.content} });
+  const result = await (deps.chatSync || chatWithPreset)(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.friendContinue', label: '朋友续评', lorebook:{staticTexts:[commentRules],cacheBoundary,personaTexts:[friend.other_prompt],characterName:friendName,history:[{role:'user',content:post.content},...threadContext.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:post.content} });
   return normalizeGeneratedMomentComment(result);
 }
 

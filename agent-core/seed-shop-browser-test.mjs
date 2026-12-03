@@ -2,7 +2,7 @@
 // temporary_state（纯状态模板）2026-10-07 暂时弃用，已从注册表与下方种子清单移除。
 // 用法：node seed-shop-browser-test.mjs && 独立端口启动：
 //   DB_PATH="<下方打印的路径>" PORT=3277 FEATURE_TOWN_LLM=false FEATURE_TOWN_AUTO_LLM=false \
-//   FEATURE_EVENTS=false FEATURE_PROACTIVE_CHAT=false FEATURE_WEATHER=false FEATURE_SCHEDULE=false \
+//   FEATURE_EVENTS=false FEATURE_WEATHER=false FEATURE_SCHEDULE=false \
 //   FEATURE_MEMORY=false FEATURE_EMOTION=false FEATURE_GROUP_CHAT=false node app.js
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +17,7 @@ process.env.FEATURE_TOWN_LLM = 'false';
 process.env.FEATURE_TOWN_AUTO_LLM = 'false';
 process.env.FEATURE_EVENTS = 'false';
 process.env.FEATURE_EVENT_FREQ = '0';
-process.env.FEATURE_PROACTIVE_CHAT = 'false';
+process.env.PROACTIVE_CHAT_FREQ = '0';
 process.env.FEATURE_WEATHER = 'false';
 process.env.FEATURE_SCHEDULE = 'false';
 process.env.FEATURE_MEMORY = 'false';

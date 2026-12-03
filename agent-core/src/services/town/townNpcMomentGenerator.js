@@ -192,7 +192,7 @@ ${weatherHint}`;
 
   let text = '', imagePrompt = '';
   try {
-    const result = await chatSync(msgs, { presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, label: '镇民朋友圈', lorebook:{personaTexts:[personaMsg],staticTexts:[formatPrompt],cacheBoundary:{index:msgs.findIndex(m=>m.content===formatPrompt),offset:formatPrompt.length},history:factLines,characterName:npc.display_name,characterDescription:personaMsg} });
+    const result = await chatSync(msgs, { presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'town.moment', label: '镇民朋友圈', lorebook:{personaTexts:[personaMsg],staticTexts:[formatPrompt],cacheBoundary:{index:msgs.findIndex(m=>m.content===formatPrompt),offset:formatPrompt.length},history:factLines,characterName:npc.display_name,characterDescription:personaMsg} });
     const parsed = parseMomentResponse(result);
     text = parsed.text;
     imagePrompt = parsed.imagePrompt || '';

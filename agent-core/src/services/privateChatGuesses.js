@@ -37,7 +37,7 @@ async function predictReplies(db, conversationId, character, sourceRawId) {
 
   // low：预测两句口语回复需要自然、及时，不需要多步推理。辅助请求只读私聊的世界书状态。
   const result = await chatSync(messages, {
-    ...captureLlmRoute('fast'), temperature: 0.7, thinkingEffort: 'low',
+    ...captureLlmRoute('private.suggest'), temperature: 0.7, thinkingEffort: 'low',
     response_format: { type: 'json_object' }, label: '预测',
     lorebook: {
       ...buildConversationLorebookContext(db, { conversationId, character, kind: 'reply_guesses', userName, throughId: sourceRawId }),

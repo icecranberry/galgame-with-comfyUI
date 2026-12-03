@@ -25,6 +25,7 @@ import { takePrivateNewspaperBlockFor } from '../services/newspaperService.js';
 import { RAG_TIMEOUT_FAST_MS } from '../services/imagePromptKnowledge.js';
 import { getEventVadModifier } from '../services/eventGenerator.js';
 import { computeProactiveScore, updateNextProactiveAt, resetUnansweredStreak, getUnansweredStreak } from '../services/proactiveChatScheduler.js';
+import { getProactiveMode } from '../services/proactive/proactiveTiming.js';
 import { stripTags, createPrivateReplySplitter, normalizePrivateReplyRows, privateReplyText } from '../services/privateChatNarration.js';
 import { invalidateGalleryCache } from '../services/galleryCache.js';
 import { saveBase64Image } from '../services/imagePaths.js';
@@ -745,7 +746,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     const upstreamAbort = new AbortController();
     const deadline = AbortSignal.timeout(600_000);
     const streamOpts = {
-      ...captureLlmRoute('fast'),
+      ...captureLlmRoute('private.reply'),
       temperature: 0.72,
       label: '主聊天流',
       signal: AbortSignal.any([deadline, upstreamAbort.signal]),
@@ -1114,7 +1115,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     setImmediate(async () => {
       try {
         // 12.0 重置主动聊天计时器：用户刚聊完，防止立即触发主动消息
-        if (config.features.proactiveChat) {
+        if (getProactiveMode(config.features) !== 'off') {
           try {
             const currentAffinity = loadAffinity(characterId);
             const baseline = JSON.parse(character.emotion_baseline || '{"valence":0.5,"arousal":0.5,"dominance":0.5}');
@@ -1243,11 +1244,10 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
     send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: turn.clientMsgId, created_at: new Date().toISOString() });
 
     // 2. 用户触发 → 当场造一场梦（幂等；已有本会话梦直接复用；失败不阻塞，梦话退化为无梦境上下文）
-    const route = captureLlmRoute('fast');
-    dream = await ensureDreamOnDemand(characterId, character.sleep_until || null, route);
+    dream = await ensureDreamOnDemand(characterId, character.sleep_until || null);
 
     // 3. 当场 LLM 现编新鲜梦话（无预置）；失败抛错 → 走 Zzz 兜底
-    const murmured = await generateLiveDreamMurmur(characterId, userMessage, route);
+    const murmured = await generateLiveDreamMurmur(characterId, userMessage);
     if (!murmured) throw new Error('live dream murmur generation failed');
     const { imagePrompt } = murmured;
     const talk = privateReplyText(murmured.talk || '', narration && config.features.privateChatNarration, character.display_name);

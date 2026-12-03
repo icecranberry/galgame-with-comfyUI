@@ -1,3 +1,5 @@
+import { captureLlmRoute } from '../../llm/llm-client.js';
+
 // 一个原生工具循环。会话、重连和业务队列都在循环之外，避免把 agent 做成工作流引擎。
 export function abortable(promise, signal) {
   if (!signal) return promise;
@@ -17,7 +19,8 @@ export async function runGodAgent(run, { repo, tools, stream, prepare, signal, m
     signal?.throwIfAborted();
     const unavailable = tools.boundary?.(run.input);
     if (unavailable) { repo.message(run, 'assistant', unavailable); repo.finish(run.id, 'completed'); return; }
-    prepared = await abortable(prepare(run, signal), signal);
+    const route = captureLlmRoute('god.agent');
+    prepared = await abortable(prepare(run, signal, route), signal);
     const messages = [...prepared.messages];
     const logId = repo.runLogLabel?.(run) || run.id;
     // 一次模型回合：allowTools 为假时不提供工具，强制模型只能给出文本收尾。
@@ -26,7 +29,7 @@ export async function runGodAgent(run, { repo, tools, stream, prepare, signal, m
       current = repo.message(run, 'assistant', '', { status: 'streaming' });
       let response;
       // 神说核心工具编排流：显式使用 medium 思考强度（多工具路由与状态协同，避免低档漏条件或高档过慢）。
-      for await (const event of stream(messages, { tools: allowTools ? tools.definitions : undefined, thinkingEffort: 'medium', signal, requestId: `${logId}/round-${++attempt}` })) {
+      for await (const event of stream(messages, { ...route, tools: allowTools ? tools.definitions : undefined, thinkingEffort: 'medium', signal, requestId: `${logId}/round-${++attempt}` })) {
         if (event.type === 'text_delta') repo.delta(current.id, 'content', event.text);
         else if (event.type === 'reasoning_delta') repo.delta(current.id, 'reasoning', event.text);
         else if (event.type === 'assistant_end') response = event.message;

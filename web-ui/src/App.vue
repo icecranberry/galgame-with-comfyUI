@@ -2,7 +2,7 @@
   <!-- API Key 未配置横幅 -->
   <div v-if="!settings.hasApiKey && route.path !== '/settings'" class="api-key-banner">
     <span class="banner-icon">⚠️</span>
-    <span class="banner-text">尚未配置 API Key，请前往设置页面填写 DeepSeek（或其他兼容）API Key</span>
+    <span class="banner-text">默认 LLM 配置尚未设置凭据，请前往设置页面检查连接信息。</span>
     <router-link to="/settings" class="banner-link">前往设置 →</router-link>
   </div>
   <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')), 'immersive-chat': route.path.startsWith('/chat') && route.query.mode === 'galgame' }">
