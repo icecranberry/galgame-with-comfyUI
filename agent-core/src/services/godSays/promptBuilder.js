@@ -29,6 +29,9 @@ function workContext(work) {
   const labels = { pending: '等待执行', running: '执行中', done: '已完成', failed: '失败', uncertain: '结果待核对', cancelled: '已取消' };
   const lines = work.slice(0, 6).map(event => {
     const deliveries = (event.deliveries || []).map(d => `${d.target_name || `对象${d.target_id}`}：${d.status === 'done' && d.result?.partial ? '已产生部分回应' : labels[d.status] || d.status}`);
+    if (event.kind === 'town_effect') {
+      return `- 事件/任务${event.id}「${event.title}」：${event.active ? '全镇限时效果正在生效' : '全镇限时效果已结束'}。`;
+    }
     const state = event.kind === 'world' ? (event.active ? '世界事实正在生效' : '世界事实已结束') : '已建立投递任务';
     return `- 事件/任务${event.id}「${event.title}」：${state}。${deliveries.length ? deliveries.join('；') : '没有主动投递安排。'}`;
   });

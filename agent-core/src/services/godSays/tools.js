@@ -30,6 +30,14 @@ export const GOD_TOOLS = [
     character_ids: { type: 'array', items: id('角色编号'), maxItems: 100 },
     moment_count: { type: 'integer', minimum: 0, maximum: 8 }, group_count: { type: 'integer', minimum: 0, maximum: 5 }, supersedes_id: id('被替代的世界事件编号'),
   }, ['title', 'fact'])),
+  definition('start_town_effect', '开启一条像日报一样的全镇限时效果。全体居民共用同一状态，作用于聊天与后续生图。“把所有人变成猫娘”等全员变身指令即使没说今天或临时也使用此工具。明确要求永久变身才进入长期外观修改。同一时间只能有一个；已有时先由用户决定是否结束。', object({
+    title: string('效果名称，例如猫娘日', 80),
+    fact: string('全镇居民正在经历的临时变化，用自然语句描述', 1000),
+    appearance: string('涉及换装或变身时必填，只描述全体居民的可见变化，如毛绒猫耳、细长猫尾、竖瞳，其余外观保留', 1000),
+    duration_minutes: { type: 'integer', minimum: 1, maximum: 10080, description: '按用户指定的时长填写分钟数；没有指定时长就省略，默认到神说当地午夜' },
+  }, ['title', 'fact'])),
+  definition('read_town_effect', '查询正在生效的全镇限时效果及其编号、范围和截止时间。', object({}, [])),
+  definition('end_town_effect', '用户明确要求提前结束全镇限时效果时使用，先查询实际编号。', object({ event_id: id('当前全镇限时效果编号') })),
   definition('inspect_work', '读取神谕实际投递结果。event_id 不填时返回最近事件与任务；区分 pending、running、done、failed、uncertain。', object({ event_id: id('事件/任务编号') }, [])),
   definition('list_capabilities', '按模块查看天使已接入的真实能力。module 可填聊天、群聊、朋友圈、信箱、日记、日程、奇遇、背包、关系、记忆、相册、角色、立绘、表情包、媒体、日报、世界观、预设、素材库、语音；省略返回全部。', object({ module: string('功能模块名', 30) }, [])),
   definition('inspect_changes', '查询当前对话的批量任务与待确认变更，确认后的实际状态优先于历史工具结果。', object({}, [])),
@@ -126,6 +134,9 @@ export function createGodTools(repo, world, services) {
         return { id: result.id, title: result.title, status: 'opened', href: `/events?event=${result.id}`, note: '奇遇已开启，请在奇遇页选择推进。' };
       }
       case 'create_world_event': return world.create(args, ctx);
+      case 'start_town_effect': return world.startTownEffect(args, ctx);
+      case 'read_town_effect': return world.readTownEffect();
+      case 'end_town_effect': return world.endTownEffect(args.event_id, ctx);
       case 'inspect_work': return world.list(args.event_id);
       case 'list_capabilities': {
         const matched=moduleToolCatalog().filter(t=>!args.module||t.module===args.module);
@@ -152,7 +163,7 @@ export function createGodTools(repo, world, services) {
       const boundary = capabilityBoundary(input);
       if (boundary) return { ok: false, stop: true, code: 'CAPABILITY_UNAVAILABLE', error: boundary };
     } catch (err) { return { ok: false, error: err.message }; }
-    const readOnly = ['inspect_changes', 'inspect_neighbors', 'read_character', 'read_character_source', 'inspect_work', 'list_capabilities'].includes(call.function.name) || moduleTool(call.function.name)?.method === 'GET';
+    const readOnly = ['inspect_changes', 'inspect_neighbors', 'read_character', 'read_character_source', 'read_town_effect', 'inspect_work', 'list_capabilities'].includes(call.function.name) || moduleTool(call.function.name)?.method === 'GET';
     const key = readOnly ? callId : effectKey(runId, call.function.name, args);
     const old = db.prepare('SELECT * FROM god_tool_calls WHERE effect_key=?').get(key);
     if (old) return parseJson(old.result_json) || { ok: false, error: '这项工作已发起但结果尚不确定，请查询执行记录，不要重复执行。' };

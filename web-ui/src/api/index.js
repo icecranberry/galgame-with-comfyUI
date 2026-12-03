@@ -55,6 +55,7 @@ export const generateGodAngelClothingDraft = ({ basePrompt, scene, tags, brief, 
 export const getGodWorldEvents = session => request(`/god-says/world-events${session ? `?session=${session}` : ''}`)
 export const getGodAngelActivity = () => request('/god-says/activity')
 export const retryGodWorldEvent = id => request(`/god-says/world-events/${id}/retry`, { method: 'POST' })
+export const endGodTownEffect = id => request(`/god-says/world-events/${id}/end`, { method: 'POST' })
 
 export const getLogs = after => request('/logs' + (after ? `?after=${after}` : ''))
 export const clearLogs = () => request('/logs', { method: 'DELETE' })

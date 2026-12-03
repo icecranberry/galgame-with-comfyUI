@@ -16,7 +16,7 @@ router.get('/state', (req, res) => {
   const schedule = state.angel.schedule;
   state.scheduleEnabled = config.features.schedule !== false;
   state.activity = state.scheduleEnabled ? angelActivity(schedule, r.repo.now(), r.repo.timeZone) : null;
-  state.worldEvents = state.session.id ? r.world.list(null, state.session.id) : [];
+  state.worldEvents = r.world.listForSession(state.session.id);
   state.toolCatalog = godToolCatalog();
   state.changes = r.tools.changes.list(state.session.id);
   state.batches = r.tools.batches.list(state.session.id);
@@ -134,7 +134,16 @@ router.post('/angel/avatar', (req, res, next) => { getGodRuntime().images.upload
 router.post('/angel/standing', (req, res, next) => { getGodRuntime().images.upload('standing', req.body?.base64, req.body?.scene).then(angel => res.json(angel)).catch(next); });
 router.delete('/angel/standing', (req, res, next) => { getGodRuntime().images.upload('standing', null, req.query.scene).then(angel => res.json(angel)).catch(next); });
 router.post('/angel/clothing-draft', (req, res, next) => { getGodRuntime().images.clothingDraft(req.body).then(result => res.json(result)).catch(next); });
-router.get('/world-events', (req, res) => res.json(getGodRuntime().world.list(null, Number(req.query.session) || null)));
+router.get('/world-events', (req, res) => {
+  const { world } = getGodRuntime();
+  res.json(req.query.session === undefined ? world.list() : world.listForSession(Number(req.query.session) || null));
+});
+router.post('/world-events/:id/end', (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: '效果编号无效' });
+  try { res.json(getGodRuntime().world.endTownEffect(id)); }
+  catch (err) { next(err); }
+});
 router.get('/activity', (req, res) => {
   const r = getGodRuntime();
   const angel = r.repo.ensureAngel();

@@ -60,6 +60,9 @@
 
     <div ref="scrollArea" class="god-scroll" tabindex="0" aria-label="神说对话">
       <div ref="readingArea" class="god-reading">
+        <Transition name="god-content">
+          <GodWorkCard v-if="carriedTownEffect" :key="carriedTownEffect.id" :event="carriedTownEffect" :time-zone="god.state?.session.time_zone" @updated="god.updateWorld" />
+        </Transition>
         <div v-if="god.loading && !god.state" class="god-loading" aria-label="正在翻开今日对话"><div v-for="n in 3" :key="n" class="skeleton" /></div>
         <Transition name="god-content" mode="out-in">
           <section v-if="!god.loading && !god.turns.length" key="welcome" class="god-welcome" :class="{ 'is-summoning': !angelSummoned }">
@@ -171,7 +174,7 @@
                   <span v-if="['interrupted', 'cancelled'].includes(message.status)" class="partial-note">{{ message.status === 'cancelled' ? '已停止' : '此段回应未完整结束' }}</span>
                 </template>
                 <div v-if="turn.status === 'running' && !turn.messages.some(m => m.role === 'assistant')" class="preparing-reply"><span class="thinking-pulse">✦</span>天使正在整理今日见闻…</div>
-                <GodWorkCard v-for="event in turn.events" :key="event.id" :event="event" @updated="god.updateWorld" />
+                <GodWorkCard v-for="event in turn.events" :key="event.id" :event="event" :time-zone="god.state?.session.time_zone" @updated="god.updateWorld" />
                 <div v-if="turn.calls.length" class="execution-record">
                   <GodSacredButton class="execution-toggle" variant="line" tone="gold" size="sm" :touch-target="isMobile" :aria-expanded="!!expandedRuns[turn.id]" @click="expandedRuns[turn.id] = !expandedRuns[turn.id]">
                     <svg class="gsb-icon exec-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
@@ -378,7 +381,9 @@ function rollSuggestions() {
   while (picked.length < 3 && pool.length) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
   suggestions.value = picked
 }
-const coreToolLabels = { inspect_neighbors: '看看邻舍的近况', read_character: '了解角色与日程', set_schedule: '安排日程', publish_moment: '请角色分享动态', discuss_in_group: '把话题带进群聊', create_encounter: '开启一段奇遇', create_world_event: '让神谕成为现实', inspect_work: '查看回应进展', list_capabilities: '查看可用能力' }
+const coreToolLabels = { inspect_neighbors: '看看邻舍的近况', read_character: '了解角色与日程', set_schedule: '安排日程', publish_moment: '请角色分享动态', discuss_in_group: '把话题带进群聊', create_encounter: '开启一段奇遇', create_world_event: '让神谕成为现实', start_town_effect: '开启全镇效果', read_town_effect: '查看全镇效果', end_town_effect: '结束全镇效果', inspect_work: '查看回应进展', list_capabilities: '查看可用能力' }
+const carriedTownEffect = computed(() => god.state?.worldEvents?.find(event =>
+  event.kind === 'town_effect' && event.active && !god.turns.some(turn => turn.id === event.run_id)))
 const toolLabels = computed(() => ({ ...Object.fromEntries((god.state?.toolCatalog || []).map(t => [t.name, t.label])), ...coreToolLabels }))
 const toolStateText = { running: '处理中', done: '已处理', failed: '暂未完成', uncertain: '需要核对' }
 const userAvatarFailed = ref(false)
@@ -400,6 +405,8 @@ function resultDescription(call) {
   if (!call.result.ok) return call.result.error
   const value = call.result.value
   if (value?.note) return value.note
+  if (call.name === 'read_town_effect') return value ? `「${value.title}」正在全镇生效。` : '当前没有全镇限时效果。'
+  if (value?.kind === 'town_effect') return `「${value.title}」${value.active ? '正在全镇生效' : '已结束'}。`
   if (value?.deliveries) return `已建立「${value.title}」，${value.deliveries.length} 个对象的实际回应见上方记录。`
   if (call.name === 'inspect_neighbors') return `查到 ${value.characters.length} 位角色和 ${value.groups.length} 个群聊。`
   if (call.name === 'read_character') return `已读取 ${value.name} 的资料与今日安排。`
@@ -598,7 +605,7 @@ onMounted(async () => {
     if (!god.state) return
     void god.refreshWork()
     if (!god.archiveId) void god.refreshActivity()
-    if (god.state.worldEvents.some(e => e.deliveries.some(d => ['pending', 'running'].includes(d.status)))) await god.refreshWorld()
+    if (god.state.worldEvents.some(e => (e.kind === 'town_effect' && e.active) || e.deliveries.some(d => ['pending', 'running'].includes(d.status)))) await god.refreshWorld()
   }, 5000)
 })
 onBeforeUnmount(() => { mounted = false; leaveThinking(); clearInterval(poll); unsubscribe?.(); god.suspend() })

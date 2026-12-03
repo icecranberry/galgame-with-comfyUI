@@ -24,6 +24,7 @@ import { getLightNoteWithWeather } from './timeLight.js';
 import { extractFirstJson, repairJson } from './eventGenerator.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { getActiveOutfits } from './outfitService.js';
+import { getActiveTownEffect } from './townWorldState.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { ITEM_EFFECTS, WORLD_OUTFIT_CHANCE } from './itemService.js';
 
@@ -652,6 +653,7 @@ export function buildGroupNewspaperBlock({ worldState, characterEvent, featuredM
 
 /** chat.js 注入口：当天世界状态块（无则 ''；被读者手动消除的同样不算） */
 export function getWorldStateBlock() {
+  if (getActiveTownEffect(getDb())) return '';
   const row = getTodayNewspaper();
   const ws = row && !row.world_dismissed ? safeParseJson(row.world_state_json) : null;
   return buildWorldStatePromptBlock(ws);
@@ -715,7 +717,7 @@ export function takeGroupNewspaperBlockFor(group) {
   const featured = (group.members || []).find(m => String(m.id) === String(row.character_id));
   if (!featured) return '';
   const block = buildGroupNewspaperBlock({
-    worldState: row.world_dismissed ? null : safeParseJson(row.world_state_json),
+    worldState: row.world_dismissed || getActiveTownEffect(getDb()) ? null : safeParseJson(row.world_state_json),
     characterEvent: safeParseJson(row.character_event_json),
     featuredMemberName: featured.display_name || null,
   });
