@@ -11,6 +11,8 @@ import { applyRouteSystemRules } from '../llm/routeSystemRules.js';
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
+import { characterLoraActor } from '../services/characterLoraPrompt.js';
+import { imageUrlExists } from '../services/imagePaths.js';
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { recordedParallelLifeFrame } from './parallelLifeHost.js';
 
@@ -160,6 +162,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     }, thinkingMode) {
       const usesReplay = useReplay({ timeline });
       const tavernDialogue = gameId === 'midnight-tavern' && ['opening', 'chat', 'tasting'].includes(scope);
+      const velvet = gameId === 'velvet-monopoly' && repo.game(gameId)?.source === 'official';
       const { getSystemRules, getSystemRulesWithWorld, getWorldSetting } = await import('../db/worldRepository.js');
       const { getWorldIntegrationRule, IMAGE_PROMPT_RULE_BODY } = await import('../builtinRules.js');
       const frozenWorld = gameId === 'parallel-life' && worldSnapshot;
@@ -186,18 +189,24 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: stableData });
         staticTexts.push(stableData);
       }
-      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life'
+      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life' || velvet
         ? { index: messages.length - 1, offset: messages.at(-1).content.length }
         : rulesBoundary;
       if (tavernDialogue && expressionRules) messages.push({ role: 'system', content: expressionRules });
       if (data) messages.push({ role: 'system', content: data });
-      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life') && worldSetting
+      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life' || velvet) && worldSetting
         ? task + '\n请遵循 <world_setting> 中的世界观设定。'
         : task;
       if (gameId === 'midnight-tavern' && ['opening', 'chat'].includes(scope)) {
         finalTask += `\n\n<time_context>\n当前时间：${getTimeTag()}\n</time_context>`;
       }
       const userIndex = messages.length;
+      const activeSegments = velvet && ['negotiation', 'appraisal', 'fulfillment'].includes(scope)
+        ? publicHistory.map(h => [h.action, h.speaker + '说：“' + h.dialogue + '”'].filter(Boolean).join(' '))
+        : [];
+      if (activeSegments.length) {
+        turnData = '<active_chat_history>\n' + activeSegments.join('\n') + '\n</active_chat_history>\n' + turnData;
+      }
       const turnHeader = '<dynamic_context>\n';
       const userContent = turnData ? `${turnHeader}${turnData}\n</dynamic_context>\n\n${finalTask}` : finalTask;
       messages.push({ role: 'user', content: userContent });
@@ -213,6 +222,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         scope: `game:${gameId}:${scope}`, personaTexts, staticTexts, cacheBoundary, history,
         ...(frozenWorld?.worldId && { worldId: frozenWorld.worldId,
           worldText: /<world_setting>[\s\S]*?<\/world_setting>/.exec(systemRules)?.[0] }),
+        ...(activeSegments.length && { activeSegments }),
         ...(tavernDialogue && { appendOnly: true }),
         ...(characterName && { characterName }),
         ...(characterNames?.length && { characterNames }),
@@ -363,7 +373,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveLoras, { signal, submitRetries } = {}) {
+  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries } = {}) {
     active(); assertPermission('image:generate');
     signal?.throwIfAborted();
     const session = repo.session(gameId, options.sessionId);
@@ -373,11 +383,12 @@ export function createGameServices(gameId, repo, assertPermission) {
     if (comfyOnly && (await import('../config.js')).config.comfyui.imageProvider !== 'comfyui') {
       throw bad('当前未启用 ComfyUI', 409);
     }
-    const loras = resolveLoras?.(session.state);
+    const { positionalTags, ...cast } = resolveCast?.(session.state) || {};
+    const prompt = positionalTags?.length ? [options.prompt, ...positionalTags].join(', ') : options.prompt;
     const dimension = n => Math.round(Math.max(256, Math.min(2048, Number(n) || 1024)) / 8) * 8;
     const { generateImageRaw } = await import('../services/imageSkill.js');
-    const result = await generateImageRaw(options.prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
-      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras,
+    const result = await generateImageRaw(prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
+      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), ...cast,
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
@@ -471,13 +482,54 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
-    imageService: { generate: options => generateGameImage(options), replayTavernImage,
+    imageService: { generate: options => generateGameImage(options), replayTavernImage, imageExists: url => imageUrlExists(url),
     prepareParallelLifePicture: input => prepareParallelLifePicture(input, 'ready'),
     parallelLifeAvailable: () => !isImageProviderUnavailable(),
     async generateParallelLife(input, { signal } = {}) {
       const { prompt, options } = prepareParallelLifePicture(input, 'pending');
       // The film queue owns retry policy for both stages.
-      return generateGameImage({ sessionId: input.sessionId, prompt, ...options }, () => options.loras, { signal, submitRetries: 0 });
+      return generateGameImage({ sessionId: input.sessionId, prompt, ...options }, () => ({ loras: options.loras }), { signal, submitRetries: 0 });
+    },
+    async generateVelvetPortrait({ name, mode = 'solo', partnerName, ...options }) {
+      if (gameId !== 'velvet-monopoly' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用舞会肖像工具', 403);
+      return generateGameImage(options, state => {
+        if (!['solo', 'duo'].includes(mode) || (mode === 'duo' && (!partnerName || partnerName === name))) throw bad('请选择两位不同的同框角色');
+        const names = mode === 'duo' ? [name, partnerName] : [name];
+        const actors = [];
+        const positionalTags = [];
+        for (const [index, seatName] of names.entries()) {
+          const dossier = seatName === state.player?.name ? state.playerDossier : state.dossiers?.find(item => item.name === seatName);
+          if (!dossier) throw bad('该角色没有入席', 400);
+          if (!dossier.resident) continue;
+          const character = findCharacterByDisplayName(repo.db, seatName);
+          if (!character) throw bad('入镜角色资料已变动，请重新开局', 409);
+          const actor = characterLoraActor(character, { required: true });
+          actors.push(actor);
+          const triggers = [...new Set(actor.loras.map(lora => lora.triggerWord).filter(word => typeof word === 'string' && word.trim()))];
+          if (mode === 'duo' && triggers.length) {
+            // Keep the original seat index even when the other person has no character LoRA.
+            positionalTags.push(`person on the ${index === 0 ? 'left' : 'right'} (${triggers.join(', ')})`);
+          }
+        }
+        return { loras: actors.flatMap(actor => actor.loras), characterLoraActors: actors, positionalTags };
+      });
+    },
+    async renderVelvetStanding({ sessionId, name, prompt }) {
+      active(); assertPermission('image:generate');
+      if (gameId !== 'velvet-monopoly' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用舞会立绘工具', 403);
+      const session = repo.session(gameId, sessionId);
+      if (!session) throw bad('请先创建当前游戏的存档', 404);
+      if (typeof prompt !== 'string' || prompt.trim().length < 10 || prompt.length > 2400) {
+        throw bad('立绘提示词为空或长度超出限制');
+      }
+      const subject = session.state?.dossiers?.find(item => item.name === name)
+        || (session.state?.player?.name === name ? session.state?.playerDossier : null);
+      if (!subject) throw bad('该角色没有入席', 400);
+      const character = subject.resident ? findCharacterByDisplayName(repo.db, name) : null;
+      if (subject.resident && !character) throw bad('入镜角色资料已变动，请重新开局', 409);
+      const sessionExists = () => !controller.signal.aborted && !!repo.session(gameId, sessionId);
+      const { renderVelvetStanding: renderStanding } = await import('./tavernStanding.js');
+      return renderStanding({ gameId, sessionId, character, prompt, sessionExists });
     },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);
@@ -486,10 +538,10 @@ export function createGameServices(gameId, repo, assertPermission) {
         const entry = state.media?.[key];
         if (!drink || (entry?.status !== 'pending' && entry?.redraw?.status !== 'pending')) throw bad('没有已触发的酒馆饮后照片任务', 404);
         const guest = state.people?.[drink.guestName];
-        if (guest?.local) return [];
+        if (guest?.local) return { loras: [] };
         const character = findCharacterByDisplayName(repo.db, drink.guestName);
         if (!character) throw bad('客人缺少饮后照片所需的角色资料', 404);
-        return parseCharacterLoras(character);
+        return { loras: parseCharacterLoras(character) };
       });
     }, async generateTavernStanding({ sessionId, key, label, direction, localPersona, onPrompt }) {
       active(); assertPermission('image:generate'); assertPermission('llm:chat');

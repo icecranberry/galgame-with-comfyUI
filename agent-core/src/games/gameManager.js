@@ -9,6 +9,8 @@ import { createGameBridge, findCharacterByDisplayName } from './gameBridge.js';
 import { createGameServices } from './gameServices.js';
 import { createParallelLifeHost } from './parallelLifeHost.js';
 import { getTrpgCast, getTrpgPlayer } from './trpgProfiles.js';
+import { velvetDossier, velvetRoster } from './velvetCast.js';
+import { buildUserImageCrossRefInfo, replaceAppearanceSection } from '../services/characterPersona.js';
 import { standingSlots } from '../services/expressionStandingAssets.js';
 import { ROOT_DIR, OFFICIAL_DIR, COMMUNITY_DIR, MEDIA_DIR, inside, validId, validateManifest, regularFile, removeManaged, bad } from './gamePaths.js';
 
@@ -99,6 +101,7 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
     const host = services(id, repo, assertPermission);
     const tavern = game.source === 'official' && id === 'midnight-tavern';
     const trpg = game.source === 'official' && id === 'trpg-simulator';
+    const velvet = game.source === 'official' && id === 'velvet-monopoly';
     const gameDataDir = inside(mediaDir, validId(id));
     fs.mkdirSync(gameDataDir, { recursive: true });
     return { gameId: id, gameDataDir, events: { emit: (type, data) => events.emit('update', { gameId: id, type, data }) },
@@ -112,12 +115,49 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
         const dir = path.join(game.install_path, 'scenarios');
         return fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => /^[\w-]+\.json$/.test(n)).map(n => JSON.parse(fs.readFileSync(regularFile(game.install_path, `scenarios/${n}`), 'utf8'))) : [];
       },
-      // Long-term memory is an explicit end-of-game operation of the official
-      // simulator, never exposed as a generic bridge capability or REST SDK call.
+      ...(velvet ? {
+        readRoster: () => { assertPermission('bridge:read'); return velvetRoster(db); },
+        readDossier: (name, names) => { assertPermission('bridge:read'); return velvetDossier(db, name, names); },
+        readPlayerDossier: () => {
+          assertPermission('bridge:read');
+          const { name, persona, appearance, avatar } = getTrpgPlayer();
+          const normalStanding = getTrpgCast(db).player.expressions.normal || '';
+          let visualProfile = appearance?.trim();
+          if (!visualProfile && avatar) {
+            const standingPrompt = normalStanding && db.prepare(
+              "SELECT prompt FROM expression_standings WHERE character_id IS NULL AND slot_id='normal'"
+            ).get()?.prompt?.trim();
+            visualProfile = [buildUserImageCrossRefInfo(), standingPrompt && '玩家已保存的普通立绘描述：' + standingPrompt,
+              '玩家设置了本人头像。只使用资料中明确的外貌特征，省略未知的发色、瞳色、肤色与配饰。'].filter(Boolean).join('\n');
+          }
+          return {
+            name,
+            persona: persona || '亲自前来参加套房牌局的玩家。',
+            appearance: visualProfile || '',
+            avatar: avatar || '',
+            normalStanding,
+            context: '',
+            resident: false,
+          };
+        },
+        replaceAppearance: (basePrompt, body) => replaceAppearanceSection(basePrompt, body),
+        async validateLedger(input, names) {
+          assertPermission('save:rw');
+          // Use the exact rules shipped with this official board, including its property valuation.
+          const engine = await import(pathToFileURL(regularFile(game.install_path, 'web/engine/index.js')).href);
+          let state;
+          try { state = engine.restoreGame(input); } catch (error) { throw bad(error.message); }
+          if (state.players.some((player, seat) => player.name !== names[seat])) throw bad('存档中的四位入席者发生变化');
+          return state;
+        },
+      } : {}),
       ...(trpg ? {
         playerProfile: getTrpgPlayer,
         expressionSlots: () => standingSlots(db),
         castAssets: () => { assertPermission('bridge:read'); return getTrpgCast(db); },
+      } : {}),
+      // Only official games with an explicit finale action may write shared memories.
+      ...(trpg || velvet ? {
         async remember(sessionId, investigators, title, summary) {
           if (!repo.session(id, sessionId)) throw bad('存档不存在', 404);
           const { applyMemoryActions } = await import('../services/memory/memoryRepository.js');
@@ -127,7 +167,7 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
             if (!character) continue;
             applyMemoryActions({ conversationId: `char_${character.id}`, sourceRawStartId: null, sourceRawEndId: null,
               dedupeKey: `game:${id}:${sessionId}`, actions: [{ action: 'create', memory: { memoryType: 'event', subject: 'character',
-                judgment: `和伙伴们游玩了桌游／剧本杀《${title}》。这是虚构游戏经历，不能当作现实遭遇。${summary}`.slice(0, 2000), tags: ['桌游', '跑团', title], importance: 2 } }] });
+                judgment: `和伙伴们游玩了桌游／剧本杀《${title}》。这是虚构游戏经历，不能当作现实遭遇。${summary}`.slice(0, 2000), tags: ['桌游', trpg ? '跑团' : '地产经营', title], importance: 2 } }] });
           }
         },
       } : {}),
