@@ -200,6 +200,12 @@ export const useGroupsStore = defineStore('groups', () => {
     return { unread: data.group?.unread || 0, generating: !!data.group?.generating }
   }
 
+  async function markGroupRead(id) {
+    await api.markGroupSeen(id)
+    const g = groups.value.find(g => g.id === id)
+    if (g) g.unread = 0
+  }
+
   function leaveGroup() {
     _selectRequestId++
     lastSeenDividerId.value = null
@@ -634,7 +640,7 @@ export const useGroupsStore = defineStore('groups', () => {
     playing, sending, undoing, scrollSignal, totalUnread, lullCount, resetLullOnNewDay,
     loadGroups, createGroup, updateGroup, deleteGroup,
     setGroupAvatar,
-    selectGroup, leaveGroup, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound,
+    selectGroup, leaveGroup, markGroupRead, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound,
     connectSSE, disconnectSSE, markGroupImageLoaded,
   }
 })

@@ -169,9 +169,9 @@
         class="chip folder-chip folder-manage-entry"
         role="button"
         tabindex="0"
-        @click="showFolderManager = true"
-        @keydown.enter.prevent="showFolderManager = true"
-        @keydown.space.prevent="showFolderManager = true"
+        @click="openTavernFolderManager()"
+        @keydown.enter.prevent="openTavernFolderManager()"
+        @keydown.space.prevent="openTavernFolderManager()"
       >
         分类管理
       </div>
@@ -218,6 +218,7 @@
       <div
         v-for="c in visibleCharacters"
         :key="c.id"
+        v-context-menu="{ menu: characterMenu, context: { character: c, openDetail: openCharDetail, openFolderManager: openTavernFolderManager } }"
         class="char-card"
         @click="openCharDetail(c)"
       >
@@ -706,6 +707,7 @@
     <CharacterFolderManager
       v-model="showFolderManager"
       :initial-folder-id="folderFilter"
+      :start-creating="folderManagerCreate"
       @deleted="id => { if (folderFilter === id) folderFilter = 'all' }"
     />
   </div>
@@ -722,7 +724,7 @@ import SystemRulesModal from '../components/SystemRulesModal.vue'
 import WorldLanguageStyleModal from '../components/WorldLanguageStyleModal.vue'
 import PromptPresetModal from '../components/PromptPresetModal.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
 import { useCharacterFoldersStore } from '../stores/characterFolders.js'
 import { userAvatar, loadUserAvatar, uploadUserAvatar, userNickname, userGender, userAppearance, userPersona, loadUserConfig, saveUserConfig } from '../userConfig.js'
@@ -738,10 +740,11 @@ import BackpackModal from '../components/BackpackModal.vue'
 import EmojiManagerModal from '../components/EmojiManagerModal.vue'
 import StandingManagerModal from '../components/StandingManagerModal.vue'
 import CharacterFolderManager from '../components/CharacterFolderManager.vue'
+import { characterMenu } from '../menus/characterMenu.js'
 import VoiceLibraryModal from '../components/VoiceLibraryModal.vue'
 import AppearanceRefineModal from '../components/AppearanceRefineModal.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
-import { emitCharacterAvatarChanged, emitCharacterPinEnabled } from '../utils/characterReactionProducers.js'
+import { emitCharacterAvatarChanged } from '../utils/characterReactionProducers.js'
 import LinsheInput from '../components/ui/LinsheInput.vue'
 import { useBurst } from '../composables/useBurst.js'
 import { useMailboxStore } from '../stores/mailbox.js'
@@ -749,6 +752,7 @@ import { useBackpackStore } from '../stores/backpack.js'
 import { useNewspaperStore } from '../stores/newspaper.js'
 
 const router = useRouter()
+const route = useRoute()
 const chat = useChatStore()
 const mailboxStore = useMailboxStore()
 const backpackStore = useBackpackStore()
@@ -859,6 +863,11 @@ function onFolderDragEnd() {
 }
 
 const showFolderManager = ref(false)
+const folderManagerCreate = ref(false)
+function openTavernFolderManager({ create = false } = {}) {
+  folderManagerCreate.value = create
+  showFolderManager.value = true
+}
 
 // 角色增删后各文件夹的成员数会变，跟着刷新一次（首屏由 onMounted 负责）
 watch(() => chat.characters.length, () => folderStore.load())
@@ -1610,28 +1619,21 @@ onUnmounted(() => {
 // 置顶按钮：先播一次爆心特效，再切状态（重排由 TransitionGroup 的 FLIP 兜住）
 function onPinClick(c) {
   burstPin(c.id)
-  toggleCharPin(c)
+  chat.togglePin(c)
 }
 
-async function toggleCharPin(c) {
-  // sortedCharacters 是浅拷贝，元素与 store 同引用，改这里即改 store
-  const wasPinned = !!c.pinned
-  c.pinned = c.pinned ? 0 : 1
-  try {
-    const res = await api.togglePin(c.id, c.pinned)
-    // 只有接口确认成功、且确实从未置顶变成置顶才产生角色通知（§2.2）
-    emitCharacterPinEnabled({
-      characterId: c.id,
-      characterName: c.display_name || c.name || '',
-      wasPinned,
-      pinned: !!c.pinned,
-      ok: res?.ok === true && res?.pinned === c.pinned,
-    })
-  } catch {
-    // 失败回滚本地状态，不发事件（§2.6）
-    c.pinned = wasPinned ? 1 : 0
-  }
-}
+// 侧栏右键菜单用 ?char= / ?recruit= 直达角色详情和招募
+watch(() => [route.query.char, chat.characters.length], ([id]) => {
+  const c = id && chat.characters.find(x => String(x.id) === String(id))
+  if (!c) return
+  openCharDetail(c)
+  router.replace({ query: {} })
+}, { immediate: true })
+watch(() => route.query.recruit, recruitQuery => {
+  if (!recruitQuery) return
+  openRecruit()
+  router.replace({ query: {} })
+}, { immediate: true })
 
 function closeCharDetail() {
   detailVisible.value = false
