@@ -5,7 +5,7 @@
     :aria-hidden="(!isMobile && collapsed) ? 'true' : undefined"
     :inert="(!isMobile && collapsed) ? true : undefined"
   >
-    <div ref="charListEl" class="char-list stagger">
+    <div ref="charListEl" v-context-menu="listMenu" class="char-list stagger">
       <router-link to="/god-says" class="char-item god-entry" :class="{ active: route.path === '/god-says' }" @click="emit('charSelected')">
         <div class="god-entry-emblem"><GodEntryEmblem /></div>
         <div class="char-info"><div class="char-name">神说 <span class="god-entry-star" aria-hidden="true">✦</span></div><div class="char-preview">{{ godEntrySubtitle }}</div></div>
@@ -23,6 +23,7 @@
         :key="'g' + g.id"
         class="char-item"
         :class="{ active: g.id === groups.activeGroupId && route.path.startsWith('/group') }"
+        v-context-menu="{ menu: groupMenu, context: { group: g } }"
         @click="onGroupClick(g)"
       >
         <div class="char-avatar-wrap">
@@ -62,6 +63,7 @@
           tabindex="0"
           :aria-expanded="!isGroupCollapsed(g.key)"
           :title="isGroupCollapsed(g.key) ? `展开「${g.name}」` : `收起「${g.name}」`"
+          v-context-menu="{ menu: folderHeaderMenu, context: { folder: g } }"
           @click="toggleGroup(g.key)"
           @keydown.enter.prevent="toggleGroup(g.key)"
           @keydown.space.prevent="toggleGroup(g.key)"
@@ -83,6 +85,7 @@
             :key="c.id"
             class="char-item"
             :class="{ active: c.id === chat.activeCharId && route.path.startsWith('/chat'), 'in-folder': g.name !== null }"
+            v-context-menu="{ menu: characterMenu, context: characterMenuContext(c) }"
             @click="onCharClick(c)"
           >
             <div class="char-avatar-wrap">
@@ -329,6 +332,12 @@
             </div>
 
     </linshe-modal>
+
+    <CharacterFolderManager
+      v-model="folderManager.open"
+      :initial-folder-id="folderManager.folderId"
+      :start-creating="folderManager.create"
+    />
   </aside>
 </template>
 
@@ -352,6 +361,10 @@ import { useCharacterFoldersStore, groupCharactersByFolder } from '../stores/cha
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import GearIcon from './GearIcon.vue'
+import CharacterFolderManager from './CharacterFolderManager.vue'
+import { defineMenu } from '../composables/useContextMenu.js'
+import { characterMenu } from '../menus/characterMenu.js'
+import { groupMenu } from '../menus/groupMenu.js'
 import GamepadIcon from './GamepadIcon.vue'
 import GodEntryEmblem from './godSays/GodEntryEmblem.vue'
 import { useGodSaysStore } from '../stores/godSays.js'
@@ -426,6 +439,37 @@ function toggleGroup(key) {
   collapsedGroups.value = next
   try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...next])) } catch {}
 }
+
+const folderManager = ref({ open: false, folderId: 'all', create: false })
+function openFolderManager({ folderId = 'all', create = false } = {}) {
+  folderManager.value = { open: true, folderId, create }
+}
+
+function openInTavern(query) {
+  router.push({ path: '/tavern', query })
+  if (props.isMobile) emit('charSelected')
+}
+
+const listMenu = defineMenu([
+  { label: '招募新角色…', run: () => openInTavern({ recruit: 1 }) },
+  { label: '新建文件夹…', run: () => openFolderManager({ create: true }) },
+  { label: '分类管理…', run: () => openFolderManager() },
+  { divider: true },
+  { label: '发起群聊…', run: () => openCreateGroup() },
+])
+
+const folderHeaderMenu = defineMenu([
+  { label: ({ folder }) => (isGroupCollapsed(folder.key) ? '展开' : '收起'), run: ({ folder }) => toggleGroup(folder.key) },
+  { label: '管理此文件夹…', when: ({ folder }) => folder.id != null, run: ({ folder }) => openFolderManager({ folderId: folder.id }) },
+  { divider: true },
+  { label: '新建文件夹…', run: () => openFolderManager({ create: true }) },
+])
+
+const characterMenuContext = character => ({
+  character,
+  openDetail: c => openInTavern({ char: c.id }),
+  openFolderManager,
+})
 
 // ── 建群弹窗 ──
 const showCreateGroup = ref(false)

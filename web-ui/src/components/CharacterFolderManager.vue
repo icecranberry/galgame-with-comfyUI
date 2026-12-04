@@ -78,6 +78,7 @@ import LinsheModal from './ui/LinsheModal.vue'
 const props = defineProps({
   modelValue: Boolean,
   initialFolderId: { type: [String, Number], default: 'all' },
+  startCreating: Boolean,
 })
 const emit = defineEmits(['update:modelValue', 'deleted'])
 const chat = useChatStore()
@@ -107,6 +108,7 @@ watch(() => props.modelValue, open => {
   selectedId.value = folders.value.find(folder => folder.id === props.initialFolderId)?.id ?? folders.value[0]?.id ?? null
   search.value = ''
   editorOpen.value = false
+  if (props.startCreating) setTimeout(startEditor)
 })
 
 watch(folders, list => {

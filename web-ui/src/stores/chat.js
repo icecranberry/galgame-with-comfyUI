@@ -4,7 +4,7 @@ import * as api from '../api/index.js'
 import { useMessageWindow } from '../composables/useMessageWindow.js'
 import { useProactiveStore } from './notifications.js'
 import { useSettingsStore } from './settings.js'
-import { emitCharacterAvatarChanged } from '../utils/characterReactionProducers.js'
+import { emitCharacterAvatarChanged, emitCharacterPinEnabled } from '../utils/characterReactionProducers.js'
 import { chatSpeechAutoPlay } from '../utils/speechAutoPlay.js'
 import { onEvent } from './unifiedStream.js'
 import { readChatRecovery, writeChatRecovery } from '../utils/chatRecovery.js'
@@ -236,6 +236,35 @@ export const useChatStore = defineStore('chat', () => {
   async function loadCharacters() {
     try { const d = await api.listCharacters(); characters.value = d.characters || [] } catch {}
     sortCharactersByPin()
+  }
+
+  async function togglePin(c) {
+    const wasPinned = !!c.pinned
+    c.pinned = c.pinned ? 0 : 1
+    sortCharactersByPin()
+    try {
+      const res = await api.togglePin(c.id, c.pinned)
+      emitCharacterPinEnabled({
+        characterId: c.id,
+        characterName: c.display_name || c.name || '',
+        wasPinned,
+        pinned: !!c.pinned,
+        ok: res?.ok === true && res?.pinned === c.pinned,
+      })
+    } catch {
+      c.pinned = wasPinned ? 1 : 0
+      sortCharactersByPin()
+    }
+  }
+
+  async function setCharacterFlag(c, field, value) {
+    await api.updateCharacter(c.id, { [field]: value })
+    c[field] = value
+  }
+
+  async function setScheduleEnabled(c, enabled) {
+    await api.setCharacterScheduleEnabled(c.id, enabled)
+    c.schedule_enabled = enabled ? 1 : 0
   }
 
   // 置顶优先 + 最近消息时间降序（置顶组内部仍按消息时间排）
@@ -1196,5 +1225,5 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
-    loadCharacters, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
+    loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })

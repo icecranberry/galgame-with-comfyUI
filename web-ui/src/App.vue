@@ -53,6 +53,7 @@
   </div>
   <ConfirmDialog ref="confirmDialog" />
   <Toast ref="toastEl" />
+  <LinsheContextMenu />
   <!-- 角色操作反馈宿主：右下角轻通知，不依赖立绘小窗是否打开 -->
   <CharacterReactionHost />
   <InstallGuideDialog ref="guideDialog" />
@@ -86,6 +87,7 @@ import NavBar from './components/NavBar.vue'
 import Sidebar from './components/Sidebar.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import Toast from './components/Toast.vue'
+import LinsheContextMenu from './components/ui/LinsheContextMenu.vue'
 import CharacterReactionHost from './components/CharacterReactionHost.vue'
 import InstallGuideDialog from './components/InstallGuideDialog.vue'
 import ChangelogDialog from './components/ChangelogDialog.vue'
