@@ -62,6 +62,17 @@ vec3 screenprint(vec2 p) {
   float rim = engravedLine(r - 0.539, 0.0014) + engravedLine(r - 0.552, 0.0011);
   record += nacre * (etchA + etchB) * (0.23 + fan * 0.36 + rake * 0.11);
   record += silver * rim * (0.37 + 0.42 * fan);
+  if(uIsFoil>.5) {
+    float slash;
+    float coat=kiraSweepMask(p,slash);
+    // Both lobes share the original nickel master axis and the concentric tracks.
+    float diffraction=pow(anisotropy,6.0);
+    float wavelength=abs(sin(a-angle))*2.30+r*.78+.063*sin(r*190.)+uTilt.x*.58;
+    vec3 dyeBand=.5+.5*cos(6.2831853*(wavelength+vec3(.0,.70,.38)));
+    vec3 spectrum=mix(vec3(.20,.25,.37),dyeBand,.74);
+    float foundation=cutTrack*diffraction*(.26+.43*groove)*(1.-smoothstep(.52,${outer},r));
+    record=kiraScreen(record,spectrum*foundation*coat);
+  }
   vec3 color = mix(ground, record, die);
 
   // Broken revolution markers leave quiet sectors between the indexed ticks.
@@ -145,16 +156,26 @@ export function printSRDisc(c, width, height, color, seed) {
 }
 
 // The backing plate is cached by the paper inspector; turning it changes only the two reflected fans.
-export function reflectSRDisc(c, width, height, color, seed, tilt, lift) {
+export function reflectSRDisc(c, width, height, color, seed, tilt, lift, isFoil = false) {
   const index = seed % 113
   c.save()
   mountDisc(c, width, height, index)
   const angle = 0.67 + (index % 11) * 0.27 * 0.19 + tilt * 1.48 - lift * 0.97
-  const fan = c.createConicGradient(angle, 0, 0)
-  for (const [fraction, tone] of [[0, '#e2f4fa93'], [.022, color + '87'], [.095, '#cbdcef15'], [.25, '#02060410'],
-    [.405, '#cbdcef15'], [.478, color + '87'], [.50, '#e2f4fa93'], [.522, color + '87'], [.595, '#cbdcef15'],
-    [.75, '#02060410'], [.905, '#cbdcef15'], [.978, color + '87'], [1, '#e2f4fa93']]) fan.addColorStop(fraction, tone)
   c.beginPath(); c.arc(0, 0, outer, 0, Math.PI * 2); c.arc(0, 0, inner, 0, Math.PI * 2, true)
-  c.fillStyle = fan; c.fill('evenodd')
+  if (isFoil) {
+    const spectrum = c.createConicGradient(angle - .42, 0, 0)
+    const lobe = [[0, '#cb84ff00'], [.022, '#d592fda9'], [.041, '#84eafb91'],
+      [.063, '#bcfbb288'], [.083, '#ffe388a0'], [.106, '#fd9ad389'], [.134, '#fd9ad300']]
+    for (const start of [0, .5]) for (const [stop, tone] of lobe) spectrum.addColorStop(start + stop, tone)
+    spectrum.addColorStop(1, '#cb84ff00')
+    c.fillStyle = spectrum
+  } else {
+    const fan = c.createConicGradient(angle, 0, 0)
+    for (const [fraction, tone] of [[0, '#e2f4fa93'], [.022, color + '87'], [.095, '#cbdcef15'], [.25, '#02060410'],
+      [.405, '#cbdcef15'], [.478, color + '87'], [.50, '#e2f4fa93'], [.522, color + '87'], [.595, '#cbdcef15'],
+      [.75, '#02060410'], [.905, '#cbdcef15'], [.978, color + '87'], [1, '#e2f4fa93']]) fan.addColorStop(fraction, tone)
+    c.fillStyle = fan
+  }
+  c.fill('evenodd')
   c.restore()
 }

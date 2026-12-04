@@ -651,27 +651,27 @@ class MainActivity : AppCompatActivity() {
         return file
     }
 
-    /** Restrict sensor delivery to the configured server and the standing-display route. */
-    private fun isStandingGravityPage(): Boolean {
+    private fun isGravityPage(): Boolean {
         val current = Uri.parse(webView.url ?: return false)
         val configured = Uri.parse(prefs.getString(KEY_URL, null) ?: return false)
         fun port(uri: Uri) = if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
+        val route = current.fragment?.substringBefore('?')
         return current.scheme in listOf("http", "https") &&
             current.scheme == configured.scheme && current.host != null &&
             current.host.equals(configured.host, ignoreCase = true) && port(current) == port(configured) &&
             current.path.orEmpty().trimEnd('/') == configured.path.orEmpty().trimEnd('/') &&
-            current.fragment?.substringBefore('?') == "/standing-display"
+            (route == "/standing-display" || route == "/games/holo-card-arena")
     }
 
     private fun canUseStandingGravity(): Boolean = !gravityDestroyed && gravityForeground &&
-        webView.visibility == View.VISIBLE && isStandingGravityPage()
+        webView.visibility == View.VISIBLE && isGravityPage()
 
     private fun emitGravityEvent(name: String, detail: JSONObject) {
-        if (gravityDestroyed || !isStandingGravityPage()) return
+        if (gravityDestroyed || !isGravityPage()) return
         // Re-check the route in JS as navigation may occur before evaluation executes.
         val configured = JSONObject.quote(prefs.getString(KEY_URL, "") ?: "")
         val source = "if(location.origin===new URL($configured).origin&&" +
-            "location.hash.split('?')[0]==='#/standing-display'){" +
+            "['#/standing-display','#/games/holo-card-arena'].includes(location.hash.split('?')[0])){" +
             "window.dispatchEvent(new CustomEvent(" + JSONObject.quote(name) + ",{detail:" + detail.toString() + "}));}"
         webView.evaluateJavascript(source, null)
     }

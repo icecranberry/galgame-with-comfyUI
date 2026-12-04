@@ -2,13 +2,15 @@
 
 游戏素材位于 `web/assets`。14 张透明 PNG 包含五职阶徽章、显影卡匣、两种货币、胜者印章、装帧件和四弹铝箔印面。6 张 WebP 包含封面、舞台背景和四幅缺少立绘时使用的场景画。裁切透明图集时按 Alpha 投影确定图块边界，低透明度像素从邻近实色像素取色，保留原有边缘覆盖率。
 
+主展台采用冷白摄影棚、印刷网点、裁切大字与曜石黑斜面。银黑收藏盒以 16° 斜角立在双层展台上，四角 HUD 为收藏进度、钱包、中文分区导航与编队／显影入口。进场从已收录卡中随机取五张，优先让闪卡或高稀有度卡居中，换批优先补入上一批未出现的藏品。图鉴与编队用独立侧抽屉。拆包、检视、对战和四弹陈列架共享摄影棚，在撕包与对决处用局部深色衬底。手机闪卡册以完整大卡叠放，横滑逐张浏览，越过末张自动换组。点开检视时把属性收在单独按钮后，保留翻面与四区导航。
+
 卡面以 5:7 排印。图鉴、桌面与单卡特写按实际显示尺寸和屏幕像素密度分配贴图。设备支持时，特写印面的文字和图形可绘至 3072 像素宽，分层插画和卡背使用最高 2048 像素宽的贴图。正背印面和实体卡边共用圆角轮廓，倒角法线连续，让侧边的金属反光在翻面时平滑移动。舞台根据设备和画布尺寸选择超采样倍率和 MSAA 档位。
 
-四弹分别用酸绿、朱红、电光青、洋红识别。卡名、稀有度、技能与攻血均由游戏按真实数据排印。N／R 在工业框中放大居民立绘，裁切优先保留头脸。SR 在人物身后绘制带同心刻槽与双线雕纹的偏心镍盘，倾斜时两束扇形高光沿槽转动。SSR 以香槟金和皇室紫沿细密浮雕纹路受光，双层碎冰斜框、角标和分割线同向巡光。独立立绘与场景反向视差，合幅原画保留构图，内框投影、斜向光柱和前景金箔营造纵深。脸与皮肤留出净区。UR 的珍珠白宽框在两道局部反光带内显出樱粉、电青、棱镜金与紫色。右上为青粉浅金斜标，底部铭牌在最前层。背景以 1.18 倍出血裁切，与浮起的人物反向视差。稀疏的彩星印在发饰与衣料上，五官按立绘位置减光。卡背依次采用哑黑压印、拉丝钛银、玄青充能电路、紫金碎冰圣盾与珠光白水晶盒。SSR 盾下网格随视角移动，UR 的白金主徽记嵌在瓷白底板上。晶窗内四层浅色菱镜与双刻度环分别运动，边缘两束短彩光沿着珠光白倒角巡游。拆包待翻时可直接看见真实稀有度的动态背面。标题与卡面复用仓库已有的鸿蒙黑体粗体，游戏包内只嵌入所需字形，动态姓名用设备黑体补齐。
+四弹分别用酸绿、朱红、电光青、洋红识别。卡名、稀有度、技能与攻血均由游戏按真实数据排印。N／R 在工业框中放大居民立绘，裁切优先保留头脸。SR 在人物身后绘制带同心刻槽与双线雕纹的偏心镍盘，倾斜时两束扇形高光沿槽转动。SSR 以香槟金和皇室紫沿细密浮雕纹路受光，双层碎冰斜框、角标和分割线同向巡光。独立立绘与场景反向视差，合幅原画保留构图，内框投影、斜向光柱和前景金箔营造纵深。脸与皮肤留出净区。UR 的珍珠白宽框在两道局部反光带内显出樱粉、电青、棱镜金与紫色。右上为青粉浅金斜标，底部铭牌在最前层。背景以 1.18 倍出血裁切，与浮起的人物反向视差。稀疏的彩星印在发饰与衣料上，五官按立绘位置减光。卡背依次采用哑黑压印、拉丝钛银、枪黑液态银读碟盘、紫金碎冰圣盾与珠光白水晶盒。SSR 盾下网格随视角移动，UR 的白金主徽记嵌在瓷白底板上。晶窗内四层浅色菱镜与双刻度环分别运动，边缘两束短彩光沿着珠光白倒角巡游。拆包待翻时可直接看见真实稀有度的动态背面。标题与卡面复用仓库已有的鸿蒙黑体粗体，游戏包内只嵌入所需字形，动态姓名用设备黑体补齐。
 
 ## GPT Image 生成提示词
 
-### 车库舞台背景 · street/press-floor.webp
+### 历史车库背景素材（已停用）· street/press-floor.webp
 
 Use case: stylized-concept. 16:9 panoramic environment backdrop for an interactive Japanese streetwear trading-card game. A real underground Tokyo independent sneaker-design print studio turned into an industrial card arena. Off axis architectural perspective: broad dark charcoal micro-perforated walls, sharp diagonals of titanium industrial sheeting, cast concrete and rolling-shutter tracks. Low raking cold white light from a giant overhead slatted window, tiny acid green hazard tape details on the far right, cyan rim lights. An EMPTY dark charcoal matte shopfloor extends across the lower half and meets real walls, the center two thirds open for a large live rendered metal card case, no cards or boxes drawn into this image. Very graphic screenprinted chiaroscuro, near-black deep shadows and smoked grey highlights, slight halftone, crisply photographed brutalist material, premium Japanese art-book editorial. NO glowy cyberpunk city, stars, purple, gold, shelves of medieval props, heavy mist, text or logos. Original Japanese indie urban action-game art direction. Jet black #0A0C10, titanium white, cut aluminum silver, acidic chartreuse #CCFF00 and sparing electric cyan. Bold offset screen-print registration, precise black ink, dynamic editorial diagonals. Strictly avoid gold filigree, cosmic fantasy, retro tarot, soft gradients on lettering or any existing game or brand logo.
 

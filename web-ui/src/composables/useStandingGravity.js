@@ -3,7 +3,7 @@ import { gravityOffset } from '../utils/standingGravity.js'
 
 let nextNativeSession = 0
 
-export function useStandingGravity({ excluded, suspended, touching }) {
+export function useStandingGravity({ excluded, suspended, touching = ref(false), onOffset }) {
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   const touchQuery = window.matchMedia('(any-pointer: coarse)')
   const reduced = ref(motionQuery.matches)
@@ -47,7 +47,8 @@ export function useStandingGravity({ excluded, suspended, touching }) {
     if (screenAngle !== angle) { baseline = null; screenAngle = angle }
     baseline ||= { beta: event.beta, gamma: event.gamma }
     target = gravityOffset(event, baseline, angle)
-    if (!touching.value) schedule()
+    if (onOffset) onOffset(target)
+    else if (!touching.value) schedule()
   }
   function stop() {
     window.removeEventListener('deviceorientation', sample)
@@ -58,6 +59,7 @@ export function useStandingGravity({ excluded, suspended, touching }) {
     }
     listening = false; clearTimeout(timeout); cancelAnimationFrame(frame); frame = 0
     baseline = null; active.value = false; target = { x: 0, y: 0 }
+    if (onOffset) { onOffset(target); return }
     if (suspended.value || nativePaused.value || reduced.value || disposed) offset.value = { ...target }
     else schedule()
   }

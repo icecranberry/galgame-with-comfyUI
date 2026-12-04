@@ -1,7 +1,11 @@
 import * as T from 'three'
 
-import { ceramicOptics } from './urBackFinish.js'
+import { ceramicOptics, machiningOptics } from './urBackFinish.js'
 import { opalOptics, UR_FRAME_FLOW_RATE } from './opalPearl.js'
+import { kiraOptics } from './kiraFoil.js'
+import { archiveFoilOptics } from './archiveFoil.js'
+import { srBackOptics } from './srBackFinish.js'
+import { editionMachiningOptics } from './editionBackFinish.js'
 
 const platinumEdge = `
 ${opalOptics}
@@ -28,13 +32,18 @@ void main() {
 
 const fragmentShader = `
 uniform sampler2D baseMap, backMaskMap;
+uniform sampler2D kiraBackPrint;
+uniform float uFoilCue;
 uniform float uTime, uRarityLevel;
 varying vec2 printUV, uTilt;
+${kiraOptics}
+#if BACK_LEVEL == 0
+${archiveFoilOptics}
+#endif
 const float TAU = 6.28318530718;
 #if BACK_LEVEL == 4
 ${platinumEdge}
 #endif
-const vec3 cyan = vec3(.008,.90,1.);
 const vec3 silver = vec3(.66,.80,.92);
 const vec3 gold = vec3(1.,.57,.17);
 const vec3 violet = vec3(.56,.035,1.);
@@ -65,8 +74,15 @@ float lipDistance(vec2 p) {
   vec2 e = min(p,1.-p)*vec2(1.,1.4);
   return min(min(e.x,e.y),(e.x+e.y-.035)*.7071);
 }
+#if BACK_LEVEL == 2
+${srBackOptics}
+#endif
+#if BACK_LEVEL == 2 || BACK_LEVEL == 3
+${editionMachiningOptics}
+#endif
 #if BACK_LEVEL == 4
 ${ceramicOptics}
+${machiningOptics}
 #endif
 #if BACK_LEVEL >= 3 && BACK_DETAIL == 1
 float orbit(vec2 p, float radius, float ticks, float turn) {
@@ -75,11 +91,22 @@ float orbit(vec2 p, float radius, float ticks, float turn) {
   #if BACK_LEVEL == 4
   float teeth = band(a*ticks,.115);
 #else
-  float teeth = band(a*ticks,.17);
+  // Filter angular coverage in turns. Differentiating fract/atan across the
+  // wrap would blur one spoke and alias the rest as the dial rotates.
+  float da=length(fwidth(p))/max(r*TAU,.001);
+  float w=max(.012,da*ticks*.48);
+  float teeth=1.-smoothstep(.108-w,.108+w,abs(fract(a*ticks+.5)-.5));
+  teeth=mix(teeth,.216,smoothstep(.30,.70,w));
 #endif
   float longTicks = band(a*ticks*.25,.073);
   float tick = teeth*lineAt(r-radius,.007 + .006*longTicks);
+#if BACK_LEVEL == 3
+  float dashPhase=cos(a*TAU*12.);
+  float dashAA=max(.05,fwidth(dashPhase)*.55);
+  float dashed=smoothstep(.27-dashAA,.27+dashAA,dashPhase)*lineAt(r-radius+.022,.0018);
+#else
   float dashed = smoothstep(.22,.32,cos(a*TAU*12.))*lineAt(r-radius+.022,.0018);
+#endif
   return .72*tick + dashed + .43*lineAt(r-radius-.011,.0011);
 }
 // Staggered sites each have their own micro-normal; the astroid distance gives each glint four points.
@@ -168,46 +195,57 @@ void main() {
   float rake=dot(q,vec2(.8,.56))-dot(uTilt,vec2(.72,-.34));
   float brush=rulings(q);
   float relief=clamp(length(vec2(dFdx(metal),dFdy(metal)))/max(fwidth(uv.y)*160.,.034),0.,1.);
+#if BACK_LEVEL == 3
+  // Take the bevel across a die pixel, widening to a screen pixel at binder
+  // size. The two faces then stay continuous along the slanted shield cuts.
+  vec2 footprint=max(1./vec2(640.,896.),fwidth(uv));
+  vec2 dieSlope=vec2(texture2D(backMaskMap,uv+vec2(footprint.x,0.)).r-texture2D(backMaskMap,uv-vec2(footprint.x,0.)).r,
+                     texture2D(backMaskMap,uv+vec2(0.,footprint.y)).r-texture2D(backMaskMap,uv-vec2(0.,footprint.y)).r);
+  relief=smoothstep(.015,.40,length(dieSlope));
+#endif
   vec3 halfEye=normalize(normalize(vec3(uTilt,1.))+normalize(vec3(-.28,.38,1.)));
   vec3 color=ink;
+#if BACK_LEVEL == 4
+  vec3 ceramic=ceramicFinish(ink,uv,uTime);
+#endif
 #if BACK_LEVEL == 0
-  color=ink*(.83+.14*halfEye.z)+silver*relief*.025;
+  // Positive mask depth cuts into the stock. Sample in die coordinates so the
+  // direction of the inner wall survives a flip, a resize or a binder rotation.
+  vec2 tap=max(vec2(1.5/640.,1.5/896.),fwidth(uv));
+  vec2 wall=vec2(texture2D(backMaskMap,uv+vec2(tap.x,0.)).r-texture2D(backMaskMap,uv-vec2(tap.x,0.)).r,
+                 texture2D(backMaskMap,uv+vec2(0.,tap.y)).r-texture2D(backMaskMap,uv-vec2(0.,tap.y)).r);
+  vec2 light=normalize(vec3(vec2(-.51,.67)+1.45*uTilt,.38)).xy;
+  float slope=dot(wall,light);
+  color=ink*(1.-.42*max(-slope,0.)) + vec3(.017)*max(slope,0.);
 #elif BACK_LEVEL == 1
-  float sweep=exp(-abs(rake+.06)*29.);
-  color=screenLight(ink,silver*(.045*metal+.38*sweep*(.15*brush+metal)+.12*relief));
+  float drift=uv.y-.08*uv.x-.51-dot(uTilt,vec2(.75,.44));
+  float satin=exp(-drift*drift/(.22*.22));
+  float groove=(uv.y-.063*uv.x)*2690.;
+  float grain=cos(groove)*(1.-smoothstep(1.,3.14,fwidth(groove)));
+  color=ink*(1.+.57*satin+.105*grain)+vec3(.008,.011,.016)*satin;
+  float angle=.5+.5*cos((rake-.10)*9.5);
+  float gleam=.10+.23*angle+.67*pow(angle,13.);
+  vec3 alloy=mix(vec3(.095,.127,.171),vec3(.91,.945,.99),gleam)*(.969+.031*grain);
+  color=mix(color,alloy,metal);
+#elif BACK_LEVEL == 2
+  color=srBackFinish(ink,m,uv,rake,brush,relief);
 #elif BACK_DETAIL == 0
 #if BACK_LEVEL == 4
   float refGate=opalGate(uv,uTilt,uTime);
   vec3 dye=mix(silver,opalSpectrum(rake+.06*uTime),refGate);
-  vec3 surface=mix(ceramicFinish(ink,uv,uTime),ink,max(m.a,smoothstep(.05,.24,metal)));
+  vec3 surface=mix(ceramic,ink,max(m.a,smoothstep(.05,.24,metal)));
   color=mix(surface,dye*(.48+.52*ink),refGate*smoothstep(.14,.70,metal)*.88);
   color+=silver*m.g*traceLight(uv,uTime)*.22;
 #else
-  vec3 dye=uRarityLevel<2.5 ? cyan : gold;
+  vec3 dye=gold;
   color=screenLight(ink,dye*(.03+.22*metal)*(.45+.55*cos(rake*12.+uTime*.5)));
 #endif
 #else
-  float pulse=pow(1.-fract((.88-r)*2.15-uTime*.65),6.);
   float coreKeep=1.-logo;
-#if BACK_LEVEL == 2
-  // Track radius decreases monotonically from the four terminal banks to the core.
-  color=screenLight(ink,cyan*m.g*(.12+1.45*pulse));
-  color+=m.g*pulse*pulse*vec3(.64,1.25,1.36);
-  float a=atan(q.x,q.y)/TAU;
-  float sector=floor(a*6.+.5);
-  float ignition=.5+.5*cos(TAU*(sector/6.-uTime*.32));
-  float armour=metal*coreKeep*smoothstep(.21,.25,r)*(1.-smoothstep(.34,.38,r));
-  color+=cyan*armour*(.12+.96*pow(ignition,4.))*(.27+relief);
-  float hex=max(abs(q.x),dot(abs(q),vec2(.5,.866)));
-  color+=cyan*(.73*lineAt(hex-.163,.0018)+.29*lineAt(hex-.178,.001));
-  float scan=1.-fract(uTime/3.);
-  float laser=exp(-abs(uv.y-scan)*111.);
-  color+=cyan*(.018+.13*exp(-abs(rake)*11.))*brush + laser*(.24+.73*brush)*vec3(.36,.88,1.);
-#elif BACK_LEVEL == 3
+#if BACK_LEVEL == 3
   vec2 space=q-uTilt*.045*vec2(1.,1.4);
   float lattice=max(lineAt(fract((space.x+space.y)*14.+.5)-.5,.024),lineAt(fract((space.x-space.y)*14.+.5)-.5,.024));
-  float t=uTime, wave=fract(t/2.4);
-  float ripple=exp(-abs(r-wave*.88)*95.)*smoothstep(0.,.12,wave)*(1.-smoothstep(.85,1.,wave));
+  float t=uTime;
   vec3 inset=vec3(.018,.006,.041)+violet*(.046*lattice+.26*exp(-length(space)*9.));
   inset+=vec3(.75,.61,1.)*stars(space,24.,37.,halfEye)*.86;
   vec2 dial=q-uTilt*.014;
@@ -216,9 +254,7 @@ void main() {
   vec3 ice=facets(q,9.,5.,halfEye)+.47*facets(q,21.,46.,halfEye);
   color=screenLight(color,ice*m.b*coreKeep*(1.-.88*m.a));
   color+=gold*(.64*relief+.18*metal*exp(-abs(rake)*11.));
-  color+=coreKeep*((violet+.11*gold)*ripple*(.18+1.23*metal+1.24*m.g)
-                      + gold*stars(q,12.,9.,halfEye)*m.b*1.7);
-  color+=m.g*(.12+.22*pulse)*vec3(.85,.24,.61);
+  color+=coreKeep*gold*stars(q,12.,9.,halfEye)*m.b*1.7;
 #elif BACK_LEVEL == 4
   float t=uTime;
   vec2 deep=q-uTilt*.085;
@@ -230,7 +266,7 @@ void main() {
   vec3 alloy=mix(platinum,opal,refGate);
   float facetValue=dot(ink,vec3(.2126,.7152,.0722));
   float cutGate=refGate*smoothstep(.13,.57,metal);
-  vec3 surface=mix(ceramicFinish(ink,uv,t),ink*(.99+.015*brush),smoothstep(.05,.24,metal));
+  vec3 surface=mix(ceramic,ink*(.99+.015*brush),smoothstep(.05,.24,metal));
   color=mix(surface,opal*(.46+.57*facetValue),cutGate*.93);
   float d=abs(q.x)*1.46+abs(q.y);
   float depth=abs(deep.x)*1.46+abs(deep.y);
@@ -255,11 +291,7 @@ void main() {
   color=mix(color,alloy,clamp(facetLip*coreKeep,0.,1.));
   color=mix(color,alloy,orbitChips(q-uTilt*.012,t)*max(m.a,smoothstep(.16,.45,metal))*.81);
   color+=vec3(.97,.96,1.)*m.g*traceLight(uv,t)*.30;
-  float chase=perimeterGlint(uv-.5,t);
-  float border=lineAt(edge-.012,.0021);
-  vec3 runner=opalSpectrum(bearing/TAU+.23*t+dot(uTilt,vec2(.6,-.4)));
-  color=mix(color,mix(vec3(.95,.96,.98),runner,chase),border);
-  color+=platinum*((.03+.11*refGate)*lineAt(edge-.020,.00065)+.048*relief);
+  color+=platinum*.048*relief;
 #endif
   // The raised die catches studio light after the recessed optics; additive highlights stay HDR.
   float spec=exp(-abs(rake+sin(uTime*.56)*.07)*15.);
@@ -279,6 +311,89 @@ void main() {
          + (.14+.32*spec)*relief*silver + silver*metal*dieSpec*.27;
 #endif
 #endif
+#if BACK_LEVEL == 4
+  color=machinedPerimeter(color,ink,ceramic,uv,uTime);
+#elif BACK_LEVEL == 2
+  float exterior=smoothstep(244./640.,252./640.,r);
+  color=mix(color,vec3(dot(color,vec3(.213,.715,.072))),exterior);
+  color=editionPerimeter(color,ink,uv);
+#elif BACK_LEVEL == 3
+  float silkDistance=dot(q,vec2(.73,.55))+.032*sin(q.y*5.)-dot(uTilt,vec2(.76,.39))-.09*sin(uTime*.59);
+  float silk=exp(-silkDistance*silkDistance/(.19*.19));
+  color+=color*vec3(.18,.10,.21)*silk*(1.-m.a)*(1.-metal);
+  color=editionPerimeter(color,ink,uv);
+#endif
+  if(uIsFoil > (BACK_LEVEL == 2 ? .01 : .5)) {
+    float slash;
+    float mask=kiraSweepMask(uv,slash);
+#if BACK_LEVEL == 0
+    vec3 prism=kiraSpectrum(rake*.9+edge*6.);
+#else
+    vec3 prism=kiraSpectrum(rake*.9+edge*6.+.08*sin(uTime*.71));
+#endif
+#if BACK_LEVEL == 0
+    color=archiveFoil(color,uv,uTilt,mask*(1.-metal),.52);
+#elif BACK_LEVEL == 1
+    float foilRake=(rake-.08)/.09;
+    float silverGlint=exp(-foilRake*foilRake)*smoothstep(.04,.28,length(uTilt));
+    color=kiraScreen(color,mask*prism*metal*silverGlint*.10);
+#endif
+#if BACK_LEVEL == 3
+    prism=mix(vec3(.48,.20,.69),vec3(1.,.79,.40),.5+.5*cos(rake*9.+uTime*.57));
+  #if BACK_DETAIL == 1
+    color+=mask*prism*stars(q,39.,71.,halfEye)*(.18+.44*m.b);
+  #endif
+#endif
+    float rail=lineAt(edge-.015,.0022);
+  #if BACK_LEVEL == 4
+    // Reserve the diamond tips and inset CNC corners for the foil's sharp fire.
+    float tip=lineAt(abs(q.x)*1.46+abs(q.y)-.467,.0039)*pow(abs(cos(atan(q.y,q.x+.0001)*2.)),20.);
+    float corners=pow(abs(cos(atan(q.y,q.x+.0001)*2.+1.57)),28.)*rail;
+    float flare=pow(.5+.5*cos(uTime*1.21-rake*8.+uv.x*15.),11.);
+    color+=(tip+corners)*flare*mask*mix(prism,vec3(.99,.98,1.),.70)*.86;
+  #else
+    color=kiraScreen(color,prism*rail*mask*(.07+.20*exp(-abs(rake)*15.)));
+  #if BACK_LEVEL == 2
+    vec2 plate=abs(vec2(uv.x,1.-uv.y)*vec2(640.,896.)-vec2(320.,836.))-vec2(163.,19.);
+    float plateEdge=max(max(plate.x,plate.y),(plate.x+plate.y+8.)*.7071);
+    color=kiraScreen(color,prism*lineAt(plateEdge+1.,1.05)*mask*(.22+.24*cos(rake*9.)*cos(rake*9.)));
+  #endif
+  #endif
+    vec2 px=vec2(uv.x,1.-uv.y)*vec2(640.,896.);
+#if BACK_LEVEL == 2 || BACK_LEVEL == 3
+    // The edition name is engraved permanently. The star and first word
+    // of the existing foil stamp register in the second line of the plaque.
+    vec2 stamp=(px-vec2(301.,837.))/vec2(116.,22.)/.80;
+    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(.407,1.)))) {
+      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
+      vec3 etched=mix(vec3(.058,.049,.060),prism*.27,.28+.23*cos(rake*13.+uTime));
+      color=mix(color,etched,mark*mask);
+    }
+#else
+    vec2 stamp=(px-(BACK_LEVEL == 0 ? vec2(438.,823.) : vec2(465.,838.)))/vec2(116.,22.);
+    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(1.)))) {
+      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
+    #if BACK_LEVEL == 4
+      vec3 etched=mix(vec3(.22,.27,.35),prism*.72,pow(.5+.5*cos(rake*17.+uTime),4.));
+    #elif BACK_LEVEL == 0
+      vec3 etched=mix(vec3(.80,.84,.91),prism,.24);
+    #else
+      vec3 etched=mix(vec3(.62,.66,.76),prism,pow(.5+.5*cos(rake*17.+uTime),4.));
+    #endif
+      color=mix(color,etched,mark*.94*mask);
+    }
+#endif
+    if(uFoilCue>.5) {
+      float breath=.44+.56*pow(.5+.5*cos(uTime*3.1+uv.y*7.-uv.x*4.1),2.);
+      vec2 corner=(abs(uv-.5)-vec2(.456,.460))*vec2(1.,1.4);
+      float star=kiraStar(corner,.031,clamp(fwidth(uv.y)*45.,.025,.44));
+      float halo=exp(-dot(corner,corner)*910.);
+      color+=mask*breath*(prism*(halo*.24+rail*.39)+vec3(.90,.94,1.)*star*.88);
+    }
+#if BACK_LEVEL != 2 && BACK_LEVEL != 3
+    color+=kiraSlash(uv,slash);
+#endif
+  }
   gl_FragColor=vec4(max(color,vec3(0.)),1.);
   #include <colorspace_fragment>
 }
@@ -295,19 +410,26 @@ export function createBackMaskTexture(mask, anisotropy) {
   return texture
 }
 
-export function createBackMaterial(baseMap, mask, rank, time, fullDetail) {
+export function createBackMaterial(baseMap, mask, kiraBackPrint, rank, time, fullDetail, machining) {
   return new T.ShaderMaterial({
     name: 'CardBackHoloShader',
     defines: { BACK_LEVEL: rank, BACK_DETAIL: Number(fullDetail) },
-    uniforms: { baseMap, backMaskMap:{value:mask}, uRarityLevel:{value:rank}, uTime:time },
+    uniforms: {
+      baseMap, backMaskMap: { value: mask }, kiraBackPrint: { value: kiraBackPrint },
+      ...(machining && { machiningMap: { value: machining } }),
+      uRarityLevel: { value: rank }, uTime: time,
+      uIsFoil: { value: 0 }, uFoilSweep: { value: 1 }, uFoilCue: { value: 0 },
+    },
     vertexShader, fragmentShader, toneMapped:false,
   })
 }
 
 // Both rolled lips use the registered face coordinates; the traveling back reflections continue onto the bevel.
-export function addOpalToBevel(stock, time, width, height) {
+export function finishBevel(stock, surface, rank, width, height) {
   stock.onBeforeCompile = shader => {
-    shader.uniforms.uBackTime=time
+    shader.uniforms.uBackTime=surface.uTime
+    shader.uniforms.uIsFoil=surface.uIsFoil
+    shader.uniforms.uFoilSweep=surface.uFoilSweep
     shader.uniforms.uBackSize={value:new T.Vector2(width,height)}
     shader.vertexShader='varying vec2 vBackCoord; varying vec3 vBackView; uniform vec2 uBackSize;\n'+shader.vertexShader
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -316,20 +438,53 @@ export function addOpalToBevel(stock, time, width, height) {
       vBackView=vec3(-dot(e,normalize(modelViewMatrix[0].xyz)),dot(e,normalize(modelViewMatrix[1].xyz)),-dot(e,normalize(modelViewMatrix[2].xyz)));`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vBackCoord; varying vec3 vBackView; uniform float uBackTime;
-      ${platinumEdge}`)
+      #define KIRA_CLOCK uBackTime
+      #define KIRA_UR ${Number(rank === 4)}
+      ${kiraOptics}
+      ${rank === 4 ? platinumEdge : ''}`)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>', `
+      #include <metalnessmap_fragment>
+      float rimSlash;
+      float rimCoat=kiraSweepMask(vec2(-vBackCoord.x,vBackCoord.y)+.5,rimSlash);
+      roughnessFactor=mix(roughnessFactor,.18,rimCoat);
+      metalnessFactor=mix(metalnessFactor,.94,rimCoat);
+    `)
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', `
       float back=smoothstep(-.04,.30,vBackView.z);
+      float studio=dot(outgoingLight,vec3(.2126,.7152,.0722));
+      #if KIRA_UR == 1
       float edgeTime=uBackTime*mix(${UR_FRAME_FLOW_RATE},1.,back);
       vec2 breath=mix(vec2(.026*sin(edgeTime*.56),.018*sin(edgeTime*.41)),.025*vec2(sin(edgeTime*.58),sin(edgeTime*.43)),back);
       vec2 panel=mix(vBackCoord*vec2(-1.,1.),vBackCoord,back);
       vec2 tilt=mix(vBackView.xy*vec2(-1.,1.),vBackView.xy,back)+breath;
       float gate=mix(frontOpalGate(panel+.5,tilt,edgeTime),opalGate(panel+.5,tilt,edgeTime),back);
       vec3 hue=opalSpectrum(dot(panel+.5,vec2(1.79,1.16))+dot(tilt,vec2(1.21,-.78))+.12*sin(edgeTime*.57));
-      float studio=dot(outgoingLight,vec3(.2126,.7152,.0722));
       vec3 silver=mix(vec3(.86,.88,.92),hue,gate*.94);
       outgoingLight=silver*(.72+.33*studio/(.84+studio))+
                     vec3(.12)*back*perimeterGlint(vBackCoord,uBackTime);
+      #endif
+      ${rank === 2 ? `
+      vec2 rimUV=vBackCoord*vec2(1.,1.4);
+      float cut=dot(rimUV,vec2(.83,.54))-dot(vBackView.xy,vec2(.72,-.34));
+      float stripe=exp(-abs(cut)*14.);
+      float tooling=cut*1450.;
+      float brush=.5+.5*cos(tooling)*(1.-smoothstep(1.,3.14,fwidth(tooling)));
+      outgoingLight=vec3(.93,.95,.98)*(.048+.26*studio/(.68+studio)+stripe*(.40+.14*brush));` : ''}
+      vec2 panelUV=vec2(vBackCoord.x*mix(-1.,1.,back),vBackCoord.y)+.5;
+      float phase=dot(panelUV,vec2(1.25,.78))+dot(vBackView.xy,vec2(1.2,-.74))+.08*sin(uBackTime*.83);
+      float beam=pow(.5+.5*cos(phase*6.2831853),9.);
+      vec3 mirror=mix(vec3(.77,.81,.90),kiraSpectrum(phase+.4),beam*.87)*(.56+.66*studio/(.39+studio));
+      ${rank === 2 || rank === 3 ? 'rimSlash*=1.-back;' : ''}
+      outgoingLight=mix(outgoingLight,mirror,rimCoat*.89)+kiraSlash(panelUV,rimSlash);
+      ${rank === 2 || rank === 3 ? `
+      float backLip=smoothstep(0.,.40,vBackView.z);
+      float value=dot(outgoingLight,vec3(.2126,.7152,.0722));
+      ${rank===2
+        ? 'outgoingLight=mix(outgoingLight,vec3(value),backLip*(1.-rimCoat));'
+        : `vec3 gilt=mix(vec3(.195,.102,.024),vec3(.807,.565,.205),value/(.38+value));
+           gilt=mix(gilt,vec3(1.,.922,.716),smoothstep(.65,2.,value)*.87);
+           outgoingLight=mix(outgoingLight,gilt*(.49+.51*value),backLip);`}` : ''}
       #include <opaque_fragment>`)
   }
-  stock.customProgramCacheKey=()=> 'ur-prism-bevel-v2'
+  stock.customProgramCacheKey=()=> 'card-kira-bevel-' + rank
 }

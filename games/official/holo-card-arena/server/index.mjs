@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
   addCard, buildCatalog as createCatalog, cardView, editionEntries, EDITION_SIZE, fault, getSeries,
-  initialState, isDrawable, isLegacyCard, MAX_BREAKS, replaceLegacyCards, rollPack, SERIES, syncRoster,
+  initialState, isDrawable, isLegacyCard, MAX_BREAKS, replaceLegacyCards, revealDelta, rollPack, SERIES, syncRoster,
 } from './collection.mjs'
 import { makeFighters, simulate } from './arena.mjs'
 import { createForge } from './forge.mjs'
@@ -75,7 +75,7 @@ export default function register(ctx) {
     const { drop, ...visible } = battle
     const oldNames = new Map()
     const fighters = battle.fighters.map(original => {
-      const card = { ...original }
+      const card = { ...original, isFoil: original.isFoil === true }
       const name = card.formPrefix && card.characterName
         ? card.formPrefix + card.characterName
         : card.name?.replace(/^([^·]+型)·/, '$1')
@@ -104,10 +104,21 @@ export default function register(ctx) {
     return shown
   }
   function revealRows(receipt, state, catalog, preview = false) {
-    return receipt.rows.map(({ id, breaks, gain, dustGain }) => {
-      const card = cardView(catalog.get(id), { ...state.cards[id], breaks }, forge)
+    return receipt.rows.map(row => {
+      const { id, breaks, gain, dustGain, coating = 0, isFoil = false,
+        foilUpgradeFromNormal = false, foilRevealMode = 'none' } = row
+      const owned = state.cards[id]
+      const ownedIsFoil = owned?.isFoil === true
+      const base = catalog.get(id)
+      // Older receipts recorded the drawn edition only. Keep their historical display edition.
+      const delta = row.statStages ? row : revealDelta(base,
+        { breaks: gain === 'break' ? Math.max(0, breaks - 1) : breaks, isFoil: isFoil && gain !== 'new' && !foilUpgradeFromNormal },
+        { breaks, coating, isFoil }, gain, dustGain)
+      const card = cardView(base, { ...owned, breaks, coating, isFoil }, forge)
+      if (ownedIsFoil) card.foilCost = 0
       if (!preview) delete card.previewUrl
-      return { ...card, gain, dustGain }
+      return { ...card, ...delta, atk: delta.statStages.finalAtk, hp: delta.statStages.finalHp,
+        gain, dustGain, ownedIsFoil, drawnIsFoil: row.drawnIsFoil ?? isFoil, foilUpgradeFromNormal, foilRevealMode }
     })
   }
   function snapshot(changedIds = null) {
@@ -115,10 +126,17 @@ export default function register(ctx) {
     const ids = changedIds === null ? [...catalog.keys()].filter(id => state.cards[id]) : [...new Set(changedIds)].filter(id => catalog.has(id))
     const catalogOwned = Object.keys(state.cards).filter(id => catalog.get(id)?.editionSlot).length
     const lastOpen = state.lastOpen?.rows.some(row => isLegacyCard(row.id)) ? null : state.lastOpen
+    const packFoilCount = Object.fromEntries(SERIES.map(series => [series.id, 0]))
+    let totalFoilCount = 0
+    for (const card of catalog.values()) {
+      if (state.cards[card.id]?.isFoil !== true) continue
+      totalFoilCount++
+      if (card.editionSlot) packFoilCount[card.seriesId]++
+    }
     return {
       actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
       cards: ids.map(id => view(state, catalog, id)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
-      catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, maxBreaks: MAX_BREAKS,
+      catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, totalFoilCount, packFoilCount, maxBreaks: MAX_BREAKS,
       hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
       tray: forge.tray(state), activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
@@ -172,6 +190,7 @@ export default function register(ctx) {
     const limit = Math.min(EDITION_SIZE, Math.max(1, Math.trunc(Number(req.query?.limit)) || EDITION_SIZE))
     return { seriesId: series.id, offset, limit, total: EDITION_SIZE,
       owned: entries.filter(card => Object.hasOwn(state.cards, card.id)).length,
+      packFoilCount: entries.filter(card => state.cards[card.id]?.isFoil === true).length,
       cards: entries.slice(offset, offset + limit).map(card => card.available === false ? card : view(state, catalog, card.id)) }
   })
   get('/art', req => {
@@ -228,7 +247,7 @@ export default function register(ctx) {
         const index = latest.packs.findIndex(item => item.id === packId)
         if (index < 0) throw fault('卡包已在另一个窗口拆开', 409)
         latest.packs.splice(index, 1)
-        const rows = pack.cardIds.map(id => addCard(latest, catalog.get(id)))
+        const rows = pack.cardIds.map((id, index) => addCard(latest, catalog.get(id), { isFoil: pack.foilSlots?.[index] === true }))
         latest.pool = latest.pool.filter(id => !latest.cards[id])
         receipt = { packId, rows }
         latest.openHistory ||= []
@@ -263,6 +282,23 @@ export default function register(ctx) {
     })
     if (fresh && operation === 'craft') forge.queue(catalog.get(id))
     return { state: present([id]), card: view(read(), catalog, id) }
+  })
+  post('/foil-upgrade', (body, present) => {
+    const id = body.cardId
+    const catalog = buildCatalog(read())
+    const receipt = mutateOnce('foil-upgrade', body, [id], state => {
+      const card = view(state, catalog, id, true)
+      if (card.isFoil) throw fault('这张卡已经升格为闪卡', 409)
+      if (state.wallet.dust < card.foilCost) throw fault('虹彩闪粉不足', 409)
+      state.wallet.dust -= card.foilCost
+      state.cards[id].isFoil = true
+      state.cardsVersion = (state.cardsVersion || 0) + 1
+      return revealDelta(catalog.get(id), card, state.cards[id], 'upgrade')
+    })
+    const state = read()
+    const card = view(state, catalog, id, true, true)
+    const delta = receipt.value?.statStages ? receipt.value : revealDelta(catalog.get(id), { ...card, isFoil: false }, card, 'upgrade')
+    return { state: present([id]), card, reveal: delta, dust: state.wallet.dust }
   })
   post('/prebake', ({ seriesId }) => {
     const series = getSeries(seriesId)

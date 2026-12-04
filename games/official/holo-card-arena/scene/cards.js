@@ -1,9 +1,10 @@
 import * as T from 'three'
-import { rarity, seedFor } from './print.js'
+import { createKiraHud, drawKiraBackStamp, makeCanvas, rarity, seedFor } from './print.js'
 import { lines, mesh, slab } from './materials.js'
 import { cardStockGeometry } from './cardStockGeometry.js'
 import { cardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
-import { addOpalToBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
+import { makeEditionMachiningMap, makeUrMachiningMap } from './backPrint.js'
+import { finishBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
 import { urBezelEtching, urBezelPlate } from './urBezel.js'
 import { UR_SUBJECT_DEPTH } from './urRegistration.js'
 
@@ -35,24 +36,35 @@ export function printedTexture(holder, prints, kind, data, width = 1024) {
 export function createCardBacks(prints, maxAnisotropy) {
   const backs = new Map()
   const time = { value: 0 }
+  const stamp = makeCanvas(232, 44)
+  const ink = stamp.getContext('2d')
+  ink.scale(2, 2)
+  drawKiraBackStamp(ink)
+  const kiraBack = printTexture(stamp, prints, true)
   return {
     time,
     material(data, width, fullDetail) {
       const rank = data.mystery ? 0 : rarity(data)
-      const { canvas } = prints.sheet('back', data, rank === 4 ? width : Math.min(width, 2048))
+      const { canvas } = prints.sheet('back', data, rank >= 3 ? width : Math.min(width, 2048))
       let back = backs.get(rank)
       if (back?.baseMap.value.image !== canvas) {
         const texture = printTexture(canvas, prints)
-        if (rank === 4) texture.anisotropy = maxAnisotropy
+        if (rank >= 3) texture.anisotropy = maxAnisotropy
         texture.userData.sharedCardBack = true
         if (back) {
           back.baseMap.value.dispose()
           back.baseMap.value = texture
         } else {
+          const tooling = rank === 4 ? makeUrMachiningMap() : rank >= 2 ? makeEditionMachiningMap(rank) : null
           back = {
             baseMap: { value: texture },
             mask: createBackMaskTexture(prints.backMask(rank), texture.anisotropy),
+            machining: tooling ? createBackMaskTexture(tooling, texture.anisotropy) : null,
             materials: [],
+          }
+          if (rank === 3) {
+            back.mask.userData.sharedCardBack = true
+            back.machining.userData.sharedCardBack = true
           }
           backs.set(rank, back)
         }
@@ -60,36 +72,62 @@ export function createCardBacks(prints, maxAnisotropy) {
       const detail = Number(rank >= 2 && fullDetail)
       let material = back.materials[detail]
       if (!material) {
-        material = createBackMaterial(back.baseMap, back.mask, rank, time, detail)
+        material = createBackMaterial(back.baseMap, back.mask, kiraBack, rank, time, detail, back.machining)
         material.userData.sharedCardBack = true
         back.materials[detail] = material
       }
       return material
     },
     dispose() {
-      for (const { baseMap, mask, materials } of backs.values()) {
+      for (const { baseMap, mask, machining, materials } of backs.values()) {
         for (const material of materials) material?.dispose()
         baseMap.value.dispose()
         mask.dispose()
+        machining?.dispose()
       }
       backs.clear()
+      kiraBack.dispose()
     },
   }
 }
 
 let bezelTexture, bezelEtching
-function frontMaterial(body, prints, data, rank, width) {
+function frontMaterial(body, prints, data, rank, width, sweep) {
   const uniforms = {
     uTime: { value: 0 },
     uRarityLevel: { value: rank },
     flash: { value: 0 },
     seed: { value: seedFor(data.id) % 113 },
     coating: { value: data.coating || 0 },
+    uIsFoil: { value: Number(!data.mystery && !!data.isFoil) },
+    uFoilSweep: { value: sweep },
+    uStatPulse: { value: 0 }, uFusionFlash: { value: 0 },
+    uAscendProgress: { value: 0 }, uMaxArrival: { value: Number(!!data.isMaxBreakNow) },
+    uRevealInk: { value: Number(!!data.revealInk) },
+    uNameSpan: { value: new T.Vector2(0,1) },
+    uKiraArrival: { value: 0 },
+    kiraPrint: { value: null },
+  }
+  if (uniforms.uIsFoil.value || data.revealInk) {
+    const hud = createKiraHud(data, rank, width, sweep)
+    uniforms.uNameSpan.value.fromArray(hud.nameSpan)
+    const texture = printTexture(hud.canvas, prints, true)
+    uniforms.kiraPrint.value = texture
+    body.userData.paintFoil = (value, frame) => {
+      if (hud.paint(value, frame)) texture.needsUpdate = true
+    }
   }
   if (rank < 2) {
-    uniforms.face = data.mystery
-      ? prints.cardBacks.material(data, width, false).uniforms.baseMap
-      : { value: printedTexture(body, prints, 'front', data, width) }
+    if (data.mystery) uniforms.face = prints.cardBacks.material(data, width, false).uniforms.baseMap
+    else {
+      const sheet = prints.sheet('webgl-front', data, width, () => {
+        uniforms.face.value.needsUpdate = true
+        if (uniforms.spotPlate) uniforms.spotPlate.value.needsUpdate = true
+      })
+      keepSheet(body, sheet)
+      uniforms.face = { value: printTexture(sheet.canvas, prints) }
+      if (sheet.spotPlate) uniforms.spotPlate = { value: printTexture(sheet.spotPlate, prints, true) }
+    }
   } else {
     const textures = []
     const accent = new T.Color()
@@ -137,26 +175,29 @@ function frontMaterial(body, prints, data, rank, width) {
   })
 }
 
-export function HoloCard3D(prints, data = {}, { printWidth = prints.detailWidth, backFacing = false, fullBack = true } = {}) {
+export function HoloCard3D(prints, data = {}, {
+  printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false,
+} = {}) {
   const body = new T.Group(), w = 1.55, h = 2.17, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
-  const stockRank = rank
+  const stockFinish = rank === 0 ? { color: 0x25272c, metalness: 0, roughness: 0.93 }
+    : rank === 1 ? { color: 0x697585, metalness: 0.76, roughness: 0.46 }
+    : { color: 0xd9dee7, metalness: 0.83, roughness: 0.37 }
   const stock = new T.MeshPhysicalMaterial({
-    color: stockRank === 0 ? 0xaeb4bf : 0xd9dee7,
-    metalness: stockRank === 0 ? 0.18 : 0.83,
-    roughness: stockRank === 0 ? 0.79 : 0.37,
-    clearcoat: stockRank === 0 ? 0.05 : 0.33,
+    ...stockFinish,
+    clearcoat: rank === 0 ? 0 : 0.33,
     clearcoatRoughness: 0.32,
-    iridescence: stockRank === 3 ? 0.56 : 0,
+    iridescence: rank === 3 ? 0.56 : 0,
     iridescenceIOR: 1.42, iridescenceThicknessRange: [150, 465],
   })
   const { face, rim } = cardStockGeometry(w, h, r)
   // The shadow-map bias is comparable to the width of the bevel. Cast the
   // silhouette onto the table without letting the rim shadow its own reflection.
   mesh(body, rim, stock).castShadow = true
-  const front = frontMaterial(body, prints, data, rank, printWidth)
+  const front = frontMaterial(body, prints, data, rank, printWidth, sweep)
+  const { uIsFoil, uFoilSweep } = front.uniforms
+  if (rank >= 2 || uIsFoil.value) finishBevel(stock, front.uniforms, rank, w, h)
   if (rank === 4) {
-    addOpalToBevel(stock, front.uniforms.uTime, w, h)
     // Independently drawn layers share the same texture handles and animation clock.
     const depths = [-0.045, 0, UR_SUBJECT_DEPTH, 0.042]
     const names = ['Scene', 'Bezel', 'Character Glints', 'Foreground and HUD']
@@ -175,6 +216,13 @@ export function HoloCard3D(prints, data = {}, { printWidth = prints.detailWidth,
   back.castShadow = true
   function mountBack() {
     back.material = prints.cardBacks.material(data, printWidth, fullBack)
+    back.onBeforeRender = () => {
+      const material = back.material
+      material.uniforms.uIsFoil.value = uIsFoil.value
+      material.uniforms.uFoilSweep.value = uFoilSweep.value
+      material.uniforms.uFoilCue.value = Number(foilCue)
+      material.uniformsNeedUpdate = true
+    }
   }
   // Interactive cards submit both faces on their opening frame, before a flip.
   if (!fullBack && !backFacing && !data.mystery) body.userData.mountBack = mountBack
@@ -184,13 +232,24 @@ export function HoloCard3D(prints, data = {}, { printWidth = prints.detailWidth,
   return body
 }
 
+export function setCardFoilSweep(model, progress) {
+  const sweep = model?.userData.surface.uFoilSweep
+  if (!sweep || sweep.value === progress) return
+  sweep.value = progress
+  model.userData.paintFoil?.(progress)
+}
+
 const eye = new T.Vector3()
 const localEye = new T.Vector3()
 export function updateHolo(group, time, camera) {
   camera.getWorldPosition(eye)
   group.traverseVisible(node => {
     const data = node.userData
-    if (data.surface) data.surface.uTime.value = time
+    if (data.surface) {
+      const u=data.surface
+      const settledArchive = u.uRarityLevel.value === 0 && u.uFoilSweep.value >= 1 && !(u.uKiraArrival.value > 0 && u.uKiraArrival.value < 1)
+      u.uTime.value = settledArchive ? 0 : time
+    }
     // Table cards normally stay front-facing. Use their lightweight reverse if exposed.
     if (data.mountBack && node.worldToLocal(localEye.copy(eye)).z < 0) {
       data.mountBack()

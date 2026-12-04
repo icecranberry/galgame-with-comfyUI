@@ -40,6 +40,7 @@
     ext: { request: (subPath, fetchOptions = {}) => rpc('ext', { subPath, fetchOptions }) },
     trpgAudio: { load: file => rpc('trpg.audio.load', { file }), preferences: settings => rpc('trpg.audio.preferences', { settings }) },
     ui: { exit: () => rpc('exit'), openStandings: subject => rpc('standings', { subject }),
+      cardTilt: active => rpc('holo.cardTilt', { active }),
       previewPicture: url => rpc('picture.preview', { url }),
       previewTrpgPicture: url => rpc('trpg.picture.preview', { url }) },
   });

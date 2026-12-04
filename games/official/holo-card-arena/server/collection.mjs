@@ -13,6 +13,10 @@ const EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]
 export const EDITION_SIZE = EDITION_RARITIES.length
 export const MAX_BREAKS = 5
 const DUST = [4, 8, 24, 55, 110]
+const FOIL_RATE = { N: 0.1, R: 0.1, SR: 0.08, SSR: 0.06, UR: 0.05 }
+const FOIL_DUST_MULTIPLIER = 5
+const FOIL_REVERSAL_RATE = 0.4
+const FOIL_UPGRADE_REVERSAL_RATE = 0.8
 const CRAFT_COST = [16, 28, 80, 180, 400]
 const FORMS = [
   ['日常型', '社团型', '晨光型', '星愿型', '破晓型'],
@@ -172,10 +176,26 @@ export function buildCatalog(state) {
 export function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base }
   const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {}
-  const statPercent = 100 + breaks * 5 + coating * 10
+  const isFoil = owned?.isFoil === true
   const coatCost = ['N', 'R', 'SR'].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0
-  return { ...card, breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost,
-    atk: Math.round(base.atk * statPercent / 100), hp: Math.round(base.hp * statPercent / 100) }
+  const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0
+  const normalAtk = finalStat(base.atk, breaks, false, coating)
+  const normalHp = finalStat(base.hp, breaks, false, coating)
+  const foilAtk = finalStat(base.atk, breaks, true, coating)
+  const foilHp = finalStat(base.hp, breaks, true, coating)
+  return { ...card, breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
+    normalAtk, normalHp, foilAtk, foilHp, atk: isFoil ? foilAtk : normalAtk, hp: isFoil ? foilHp : normalHp }
+}
+
+const baseDust = rarity => DUST[RARITIES.indexOf(rarity)]
+
+export function finalStat(baseStat, breakLevel, isFoil, coating = 0) {
+  const breaks = Math.min(MAX_BREAKS, Math.max(0, breakLevel))
+  const breakMultiplier = 1 + 0.05 * breaks
+  const foilMultiplier = isFoil ? 1.1 : 1
+  // Keep the original additive calculation and operation order for earned legacy coating levels.
+  const beforeFoil = coating ? baseStat * (100 + breaks * 5 + coating * 10) / 100 : baseStat * breakMultiplier
+  return Math.round(beforeFoil * foilMultiplier)
 }
 
 const choose = (items, random) => items[Math.floor(random() * items.length)]
@@ -224,22 +244,51 @@ export function rollPack(state, catalog, seriesId, kind = 'standard', random = M
   const finale = choose(ready.length ? ready : prepared.length ? prepared : featured, random)
   state.pool = state.pool.filter(id => id !== finale.id)
   cardIds.push(finale.id)
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds, refineId: tier > 0 ? finale.id : null }
+  const foilSlots = cardIds.map(id => random() < FOIL_RATE[catalog.get(id).rarity])
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots, refineId: tier > 0 ? finale.id : null }
 }
 
-export function addCard(state, card) {
+// Freeze each slot before the next copy of the same card can mutate the inventory.
+export function revealDelta(card, prev, next, gain, dustGain = 0) {
+  const prevBreakLevel = prev.breaks, newBreakLevel = next.breaks
+  const didLimitBreak = newBreakLevel > prevBreakLevel
+  const stats = (level, foil) => ['atk', 'hp'].map(key => finalStat(card[key], level, foil, next.coating))
+  const [beforeAtk, beforeHp] = stats(prevBreakLevel, prev.isFoil)
+  const [afterBreakAtk, afterBreakHp] = stats(newBreakLevel, prev.isFoil)
+  const [finalAtk, finalHp] = stats(newBreakLevel, next.isFoil)
+  return { isNew: gain === 'new', didLimitBreak, prevBreakLevel, newBreakLevel,
+    isMaxBreakNow: didLimitBreak && newBreakLevel === MAX_BREAKS,
+    isFoil: next.isFoil, didFoilUpgrade: gain !== 'new' && !prev.isFoil && next.isFoil,
+    overflowDust: dustGain, dustMultiplier: dustGain / baseDust(card.rarity),
+    statStages: { beforeAtk, beforeHp, afterBreakAtk, afterBreakHp, finalAtk, finalHp } }
+}
+
+export function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   state.cardsVersion = (state.cardsVersion || 0) + 1
-  let gain = 'new', dustGain = 0
+  let gain = 'new', dustMultiplier = 0
   const existing = state.cards[card.id]
-  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0 }
+  const wasFoil = existing?.isFoil === true
+  const previous = { breaks: existing?.breaks ?? 0, isFoil: wasFoil }
+  const foilUpgradeFromNormal = Boolean(existing && !wasFoil && isFoil)
+  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0, isFoil }
   else if (existing.breaks < MAX_BREAKS) {
     existing.breaks++
     gain = 'break'
+    if (wasFoil && isFoil) dustMultiplier = 1
   } else {
-    dustGain = DUST[RARITIES.indexOf(card.rarity)]
-    state.wallet.dust += dustGain
+    dustMultiplier = !isFoil ? 1 : foilUpgradeFromNormal ? 2 : 3
     gain = 'dust'
   }
+  const owned = state.cards[card.id]
+  owned.isFoil = wasFoil || isFoil
+  const dustGain = dustMultiplier * baseDust(card.rarity)
+  state.wallet.dust += dustGain
+  let foilRevealMode = 'none'
+  if (isFoil) {
+    const reversalRate = foilUpgradeFromNormal ? FOIL_UPGRADE_REVERSAL_RATE : FOIL_REVERSAL_RATE
+    foilRevealMode = random() < reversalRate ? 'reversal' : 'direct'
+  }
   if (state.team.length < 3 && !state.team.includes(card.id)) state.team.push(card.id)
-  return { id: card.id, gain, dustGain, breaks: state.cards[card.id].breaks }
+  return { id: card.id, gain, dustGain, breaks: owned.breaks, coating: owned.coating, drawnIsFoil: isFoil,
+    foilUpgradeFromNormal, foilRevealMode, ...revealDelta(card, previous, owned, gain, dustGain) }
 }

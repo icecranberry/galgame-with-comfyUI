@@ -25,12 +25,14 @@
   const seriesArt = (id) => `./assets/series-${id}.webp`
   const cardArt = (c) => escape((c.artLayout === 'layered' && c.sceneSubjectUrl) || (c.artLayout === 'cutout' && c.cutoutUrl) || c.previewUrl || c.artUrl || seriesArt(c.seriesId))
   const thumbnail = (c) => `<span class="printed-thumb" data-card-print="${escape(c.id)}" aria-hidden="true"></span>`
-  function button(action, content, { value, style = 'plain', disabled = false, pressed, title } = {}) {
+  function button(action, content, { value, style = 'plain', disabled = false, foilLock = false, pressed, title, label } = {}) {
     const attributes = [`class="${escape(style)}"`, `data-do="${escape(action)}"`]
     if (value !== undefined) attributes.push(`data-value="${escape(value)}"`)
     if (pressed !== undefined) attributes.push(`aria-pressed="${!!pressed}"`)
-    if (disabled) attributes.push('disabled')
+    if (disabled || foilLock) attributes.push('disabled')
+    if (foilLock) attributes.push('data-foil-lock')
     if (title) attributes.push(`title="${escape(title)}"`)
+    if (label) attributes.push(`aria-label="${escape(label)}"`)
     return `<button ${attributes.join(' ')}>${content}</button>`
   }
   const primary = (action, text, options = {}) =>
@@ -43,47 +45,105 @@
   const actionRow = (...items) => `<div class="secondary-actions">${items.filter(Boolean).join('')}</div>`
   const stats = (entries) =>
     `<div class="stats">${entries.map(([label, n]) => `<span><small>${escape(label)}</small><b>${escape(n)}</b></span>`).join('')}</div>`
-  const cardStats = (c) =>
-    stats([
-      ['ATK', c.atk],
-      ['HP', c.hp],
-    ])
+  const nameSegments = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : null
+  function cardName(c) {
+    const name = String(c.name ?? '')
+    if (!c.isFoil || !name) return escape(name)
+    const last = nameSegments?.segment(name).containing(name.length - 1).segment ?? Array.from(name).at(-1)
+    return `<span class="foil-name">${escape(name.slice(0, -last.length))}<span class="foil-name-ending">${escape(last)}<i class="foil-name-mark" role="img" aria-label="闪卡"></i></span></span>`
+  }
+  const foilFilter = (pressed) => button('foil-filter', '只看闪卡', { style: 'plain foil-filter', pressed })
+  const foilCount = (count) => `<span class="foil-count">✦ 闪卡 <b>${escape(count)}</b></span>`
+  const formationStats = (c) =>
+    `<small class="formation-stats">ATK <b>${escape(c.atk)}</b> · HP <b>${escape(c.hp)}</b>${c.isFoil ? '<i>闪卡 ×1.1</i>' : ''}</small>`
+  const visibleFoil = (c, presentation) => presentation?.showFoil ?? c.isFoil
+  function cardStats(c, presentation) {
+    const fields = ['atk', 'hp'].map((field) =>
+      `<span><small>${field.toUpperCase()}</small><b><i class="foil-stat-mark" aria-hidden="true">✦</i><span data-card-stat="${field}">${escape(presentation?.[field] ?? c[field])}</span></b></span>`,
+    )
+    return `<div class="stats card-stats${visibleFoil(c, presentation) ? ' foil-stats' : ''}">${fields.join('')}</div>`
+  }
   const nameplate = (c) =>
     `<div class="card-meta"><b class="grade rank-${escape(c.rarity)}">${escape(c.rarity)}</b>${img(c.classId)}<span>${escape(classes[c.classId])}</span><small>NO.${escape(c.number)}</small></div>`
+  function foilControl(c, wallet, presentation) {
+    if (visibleFoil(c, presentation)) return '<div class="foil-edition">✦ KIRA FOIL · 属性 ×1.1</div>'
+    if (!c.owned || !(c.foilCost > 0) || presentation) return ''
+    return `<div class="foil-control">${button('foil-upgrade',
+      `<b>✦ 镀闪升格</b><small>${escape(c.foilCost)} 闪粉</small>`,
+      { value: c.id, style: 'foil-upgrade', disabled: wallet.dust < c.foilCost },
+    )}<small class="foil-preview">ATK ${escape(c.atk)} → ${escape(c.foilAtk)} · HP ${escape(c.hp)} → ${escape(c.foilHp)}</small></div>`
+  }
+  function foilStamp(c, presentation) {
+    if (!(presentation?.stamp ?? c.foilUpgradeFromNormal)) return ''
+    const dust = presentation?.dustGain ?? c.dustGain
+    return `<div class="foil-reveal-gain"${presentation ? ' data-swept' : ''} role="status"><b class="foil-stamp" data-foil-stamp>✦ 闪卡升格！</b>${dust > 0 ? `<span class="foil-dust">+${escape(dust)} 闪粉 · 双倍</span>` : ''}</div>`
+  }
   const skill = (c) => `<div class="skill"><h3>${escape(c.skillName)}</h3>${description(c.skillEffect)}</div>`
   const band = (caption, text) =>
     `<div class="rail-title"><small>${escape(caption)}</small><h2>${escape(text)}</h2></div>`
   function dataCard(c, action, tail = '', enabled = true) {
     return button(
       action,
-      `${thumbnail(c)}<span><b>${escape(c.name)}</b><small>${escape(c.rarity)} / ${escape(classes[c.classId])}${tail ? ' · ' + escape(tail) : ''}</small></span>`,
-      { value: c.id, style: 'list-card', disabled: !enabled },
+      `${thumbnail(c)}<span><b>${cardName(c)}</b><small>${escape(c.rarity)} / ${escape(classes[c.classId])}${tail ? ' · ' + escape(tail) : ''}</small>${action === 'choose-team' ? formationStats(c) : ''}</span>`,
+      { value: c.id, style: `list-card${c.isFoil ? ' foil-card' : ''}`, disabled: !enabled },
     )
   }
   function catalogTile(c, dust) {
     const available = c.available !== false
+    const foil = c.owned && c.isFoil
     const visual = c.owned
       ? thumbnail(c)
       : '<i class="unknown-print" aria-hidden="true"></i>'
-    const status = c.owned ? '已收录' : available ? `合成 · ${c.craftCost} 闪粉` : '尚未开放'
+    const status = c.owned ? '已收录' : available ? `合成 · ${c.craftCost} 闪粉` : '待发行'
     return button(
       c.owned ? 'pick-card' : 'craft',
-      `<span class="tile-image">${visual}${c.owned ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${escape(c.name)}</strong><span class="tile-cost">${escape(status)}</span>`,
+      `<span class="tile-image">${visual}${c.owned ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${cardName({ name: c.name, isFoil: foil })}</strong><span class="tile-cost">${escape(status)}</span>`,
       {
         value: c.id,
-        style: 'catalog-tile ' + (c.owned ? 'owned' : 'locked'),
+        style: `catalog-tile ${c.owned ? 'owned' : 'locked'}${foil ? ' foil-card' : ''}`,
         disabled: !available || (!c.owned && dust < c.craftCost),
       },
     )
   }
   function lineup(cards) {
-    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${escape(c.name)}</span><small>${escape(c.rarity)}</small></li>`).join('')}</ol>`
+    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}${formationStats(c)}</span><small>${escape(c.rarity)}</small></li>`).join('')}</ol>`
+  }
+  function inspectAttributes(p) {
+    const c = p.inspect
+    const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
+    return `${nameplate(c)}${cardStats(c, presentation)}${foilControl(c, p.s.wallet, presentation)}${skill(c)}
+      <div class="career"><span>突破 <b>${c.breaks}/${c.maxBreaks ?? 5}</b></span>${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div>`
+  }
+  function revealAttributes(p) {
+    const c = p.opened[p.revealed - 1]
+    const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
+    const gain = {
+      new: '首次收录',
+      break: `界限突破 · ${c.breaks}/${c.maxBreaks ?? 5}`,
+      dust: `满破转化 · +${c.overflowDust || 0} 虹彩闪粉${c.dustMultiplier > 1 ? ' ×' + c.dustMultiplier : ''}`,
+    }
+    const gainLabel = c.foilUpgradeFromNormal && c.gain === 'dust' ? '保留满破' : gain[c.gain] || '已收录'
+    const bonusDust = c.gain === 'break' && c.dustGain > 0 && (!presentation || presentation.showFoil)
+      ? ` · +${c.dustGain} 闪粉` : ''
+    return `${p.compact ? '' : foilStamp(c, presentation)}${nameplate(c)}<span class="gain">${escape(gainLabel + bonusDust)}${c.artStatus === 'pending' ? ' / 显影中' : ''}</span>${cardStats(c, presentation)}${skill(c)}
+      ${actionRow(button('inspect-reveal', '单卡检视 ↗', { value: p.revealed - 1, foilLock: !!presentation }), c.artStatus === 'pending' && button('stash', '放入显影槽', { value: c.id }))}`
+  }
+  function carouselControls(p) {
+    const { exhibitIndex: index, exhibitIds: ids } = p
+    const card = p.s.cards.find(c => c.id === ids[index])
+    return `<div class="carousel-controls" role="group" aria-label="翻阅闪卡">
+      ${button('previous-card', '‹', { label: '上一张', disabled: index === 0 })}
+      ${button('current-card', `${index + 1} / ${ids.length}`, { label: `检视 ${card?.name || ''}，第 ${index + 1} 张，共 ${ids.length} 张` })}
+      ${button('next-card', '›', { label: index === ids.length - 1 ? '下一组' : '下一张', disabled: p.s.cards.length <= 1 })}
+    </div>`
   }
   function page(p) {
     const { s, v, series, opened, revealed, inspect, mode, battle } = p
     const team = s.team.map((id) => s.cards.find((c) => c.id === id)).filter(Boolean)
     const pack = s.packs.find((item) => item.id === p.packId)
-    const make = (title, tag, mark, body, command) => ({ title, tag, mark, body, command })
+    const make = (title, tag, mark, body, command, isFoil) => ({
+      heading: cardName({ name: title, isFoil }), tag, mark, body, command,
+    })
     if (v === 'packs') {
       const id = pack?.seriesId || series
       const detail = pack
@@ -107,15 +167,10 @@
       )
     }
     if (v === 'binder') {
-      const body = team.length
-        ? `${band('LINEUP / 03', '出战顺位')}${lineup(team)}`
-        : description(s.hasResidents ? '卡盒已就位。拆开五张装卡包，让第一张闪卡入列。' : noResidents)
       return make(
-        '闪卡册',
-        'COLLECTION / 闪卡盒',
-        'DECK',
-        body + actionRow(button('catalog', '完整图鉴 ↗')),
-        s.cards.length ? primary('team', '调整编队')
+        '闪卡册', 'PRISM / COLLECTION', 'ARCHIVE',
+        s.cards.length ? '' : description(s.hasResidents ? '拆开第一包，即可开始陈列。' : noResidents),
+        s.cards.length ? (p.compact ? carouselControls(p) : '') + primary('team', '调整编队')
           : s.hasResidents ? primary('packs', '拆开首包') : primary('exit', '返回游戏馆'),
       )
     }
@@ -135,7 +190,7 @@
         '卡包陈列架',
         'SUPPLY / 主题弹',
         'SUPPLY',
-        `${band('SERIES ' + setNo(series), selected.name)}<div class="series-choices">${choices}</div>${stats(
+        `${band('SERIES ' + setNo(series), selected.name)}<div class="price-tag"><i class="barcode" aria-hidden="true"></i><b>${selected.price} <small>奖券 / 包</small></b></div><div class="series-choices">${choices}</div>${stats(
           [
             ['每包', 5],
             ['未拆', s.packs.filter((x) => x.seriesId === series).length],
@@ -152,30 +207,31 @@
           'REVEAL / 新卡开封',
           'FLIP',
           description('点击桌上的卡背，从第一张开始。'),
-          primary('next', '翻开第一张'),
+          primary('next', p.compact ? '横滑或点此翻牌' : '翻开第一张') + button('reveal-all', '一键全翻'),
         )
-      const gain = {
-        new: '首次收录',
-        break: `限界突破 +${c.breaks}`,
-        dust: `满破分解 · ${c.dustGain || 0} 闪粉`,
-      }
+      const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
+      const next = (presentation ? primary('skip-reveal','跳过演出') : primary(revealed < opened.length ? 'next' : 'done', revealed < opened.length ? '翻开下一张' : '收好闪卡')) + (revealed < opened.length ? button('reveal-all','一键全翻') : '')
       return make(
         c.name,
         `REVEAL / ${setNo(revealed)} OF 05`,
         'FLIP',
-        `${nameplate(c)}<span class="gain">${escape(gain[c.gain] || '已收录')}${c.artStatus === 'pending' ? ' / 显影中' : ''}</span>${cardStats(c)}${skill(c)}${actionRow(button('inspect-reveal', '单卡检视 ↗', { value: revealed - 1 }), c.artStatus === 'pending' && button('stash', '放入显影槽', { value: c.id }))}`,
-        primary(revealed < 5 ? 'next' : 'done', revealed < 5 ? '翻开下一张' : '收好闪卡'),
+        p.compact ? '' : revealAttributes(p),
+        p.compact ? next + button('attributes', '属性', { label: '查看属性', foilLock: !!presentation }) : next,
+        visibleFoil(c, presentation),
       )
     }
     if (v === 'inspect') {
       const c = inspect
+      const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
+      const stash = c.artStatus === 'pending' && button('stash', '收入显影槽', { value: c.id })
+      const skip = presentation ? primary('skip-reveal', '跳过演出') : ''
       return make(
         c.name,
         `CARD DETAIL / SERIES ${setNo(c.seriesId)}`,
         'PRINT',
-        `${nameplate(c)}${cardStats(c)}${skill(c)}<div class="career"><span>突破 <b>${c.breaks}/${c.maxBreaks ?? 5}</b></span><span>镀膜 <b>${c.coating || 0}</b></span><span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div>
-        ${actionRow(button('back', '↩ 返回'), c.coatCost > 0 && c.owned && button('coat', `镀膜 · ${c.coatCost} 闪粉`, { value: c.id, disabled: s.wallet.dust < c.coatCost }), c.artStatus === 'pending' && button('stash', '收入显影槽', { value: c.id }))}`,
-        primary('flip', '翻转卡片'),
+        p.compact ? '' : inspectAttributes(p) + (stash ? actionRow(stash) : ''),
+        p.compact ? skip + button('attributes', '属性', { label: '查看属性' }) : skip,
+        visibleFoil(c, presentation),
       )
     }
     if (v === 'arena') {
@@ -194,12 +250,14 @@
       )
     }
     if (v === 'fight') {
+      const speed = button('speed', `${p.speed}× 速度`)
+      const skip = primary('skip', '瞬结')
       return make(
         modes[battle.mode][0],
         'LIVE / 名字竞技场',
         'CLASH',
-        `<div class="live-head"><h2>战报</h2><span><b id="round-num">00</b> / ${setNo(battle.events.length)}</span></div><div id="combat-log" role="log" aria-live="off"></div>${actionRow(button('speed', `${p.speed}× 速度`))}`,
-        primary('skip', '瞬结'),
+        `<div class="live-head"><h2>战报</h2><span><b id="round-num">${setNo(p.step)}</b> / ${setNo(battle.events.length)}</span></div><div id="combat-log" role="log" aria-live="off"></div>${p.compact ? '' : actionRow(speed)}`,
+        p.compact ? button('battle-report', '战报') + speed + skip : skip,
       )
     }
     const r = battle.result,
@@ -216,20 +274,44 @@
           ['排名', r.rank],
         ],
       )}
-       ${description(`致命一击　${r.finisher || '—'}`)}<div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}</div>${loot ? actionRow(button('arena', '再战一场')) : ''}`,
-      loot && s.hasResidents ? primary('loot', '撕开战利包') : primary('arena', '返回竞技场'),
+       ${description(`致命一击　${r.finisher || '—'}`)}<div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}</div>`,
+      loot && s.hasResidents ? primary('loot', '撕开战利包') : '',
     )
   }
   function stageTools(p) {
     if (p.v === 'binder') {
-      const pages = Math.max(1, Math.ceil(p.s.cards.length / 9))
-      return `<div class="page-controls">${button('prev-page', '◀', { disabled: p.page === 0, title: '上一页' })}<span>${setNo(p.page + 1)} / ${setNo(pages)}</span>${button('next-page', '▶', { disabled: p.page + 1 >= pages, title: '下一页' })}${p.s.cards.length ? button('card-list', '选卡') : ''}</div>`
+      if (p.compact) return ''
+      return `<div class="exhibit-links" aria-label="巡展卡片">${p.exhibitIds.map(id => button('pick-card', escape(p.s.cards.find(c => c.id === id)?.name || ''), {value:id})).join('')}</div>`
+
     }
-    if (p.v === 'reveal')
-      return `<div class="turn-count">${p.opened.map((c, i) => button('inspect-reveal', setNo(i + 1), { value: i, disabled: i >= p.revealed, pressed: i === p.revealed - 1, title: i < p.revealed ? c.name : '待揭晓' })).join('')}</div>`
-    if (p.v === 'inspect') return '<span class="stage-hint">↔ 拖动 360° 旋转</span>'
-    if (p.v === 'fight')
-      return '<div id="impact" aria-hidden="true"><small></small><strong></strong><span></span></div>'
+    if (p.v === 'reveal') {
+      const c = p.opened[p.revealed - 1]
+      const numbers=p.opened.map((card,i)=>{
+        const open=i<p.revealed
+        const double=open && (!p.foilPresentation || i<p.foilPresentation.firstSlot) && window.HoloStage.isDoubleReveal(card)
+        const fresh=open && window.HoloStage.isNewReveal(card) &&
+          (!p.foilPresentation || i<p.foilPresentation.firstSlot || p.foilPresentation.newSlots.has(i))
+        const title=open ? (fresh ? '首次收录 · ' : double ? '闪卡 × 界限突破 · ' : '') + card.name : '待揭晓'
+        const number=setNo(i+1)
+        return button('inspect-reveal',number+(fresh ? '<span class="new-slot-mark">NEW</span>' : ''),{value:i,disabled:!open,foilLock:!!p.foilPresentation && open,
+          pressed:i===p.revealed-1,title,label:fresh || double ? number+' · '+title : undefined,style:double ? 'plain double-result' : 'plain'})
+      })
+      return `<div class="turn-count">${numbers.join('')}</div>${p.compact && c ? foilStamp(c, p.foilPresentation) : ''}`
+    }
+    if (p.v === 'inspect' && !p.compact) return '<span class="stage-hint">↔ 拖动 360° 旋转</span>'
+    if (p.v === 'fight') {
+      const slots = [...p.battleSlots].sort((a, b) => a.x - b.x || a.y - b.y)
+      const bars = slots.map(({ f }) =>
+        `<div class="fighter-health" data-fighter="${escape(f.key)}" data-side="${escape(f.side)}" hidden
+          role="meter" aria-label="${escape(f.name + ' 生命值')}" aria-valuemin="0" aria-valuemax="${escape(f.hp)}" aria-valuenow="${escape(f.hp)}">
+          <div class="health-heading"><b>${cardName(f)}</b><span class="health-delta"></span></div>
+          <span class="health-track"><i></i></span>
+          <span class="health-count"><strong>${escape(f.hp)}</strong> / ${escape(f.hp)}</span></div>`
+      )
+      return (p.compact ? '<div id="matchup"><b></b><span></span></div>' : '')
+        + `<div id="fight-health">${bars.join('')}</div>`
+        + '<div id="impact" aria-hidden="true"><small></small><strong></strong><span></span></div>'
+    }
     return ''
   }
   window.HoloViews = {
@@ -243,7 +325,14 @@
     primary,
     page,
     stageTools,
+    inspectAttributes,
+    revealAttributes,
+    carouselControls,
     dataCard,
     catalogTile,
+    cardName,
+    foilCount,
+    foilFilter,
+    formationStats,
   }
 })()

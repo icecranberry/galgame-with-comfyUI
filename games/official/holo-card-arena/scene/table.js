@@ -1,47 +1,30 @@
 import * as T from 'three'
-import { Reflector } from 'three/addons/objects/Reflector.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
-import { CLASSES, makeCanvas, random } from './print.js'
-import { TAU, ellipse, brushedMetal, lines, mesh, metal, vec } from './materials.js'
+import { CLASSES, makeCanvas } from './print.js'
+import { brushedMetal, lines, mesh, metal, roundedShape } from './materials.js'
 
-const STEEL = 0xaebac5,
-  LIME = 0xcaff00,
+const LIME = 0xccff00,
   CYAN = 0x00efff
 const EDGE = { saber: 'caster', caster: 'shielder', shielder: 'ranger', ranger: 'saber' }
 const mono = 'Consolas,"Courier New",monospace'
 const bold = '"Arial Black","Microsoft YaHei",Arial,sans-serif'
 
-export const DECK_CASE_FRAME = { width: 8.93, height: 5.56 }
+export function deckCaseFrame(count) {
+  return { width: Math.max(6.32, Math.min(count, 5) * 2.1 + 0.8), height: 5.26 }
+}
 
 export function arcSlot(i, total) {
-  // An open horseshoe keeps the metal case in view even on a full nine-card page.
-  const count = Math.min(9, Math.max(1, total)),
-    top = Math.min(5, Math.ceil(count * 0.55))
-  if (i < top) {
-    const t = top === 1 ? 0 : (i / (top - 1) - 0.5) * 2
-    return {
-      x: t * Math.min(3.18, (top - 1) * 0.84),
-      y: 1.28 - 0.52 * t * t,
-      z: 0.12 + 0.23 * t * t,
-      yaw: -t * 0.22,
-      roll: -t * 0.105,
-      scale: count < 4 ? 0.99 : 0.83,
-    }
-  }
-  const remaining = count - top,
-    j = i - top,
-    side = j < Math.ceil(remaining / 2) ? -1 : 1
-  const onSide = side < 0 ? Math.ceil(remaining / 2) : Math.floor(remaining / 2)
-  const ordinal = side < 0 ? j : j - Math.ceil(remaining / 2)
-  const distance = onSide === 1 ? 2.56 : 1.86 + ordinal * 1.42
+  const t = i - (total - 1) / 2
+  const distance = Math.abs(t)
+  const hero = i === Math.floor(total / 2)
   return {
-    x: side * distance,
-    y: -0.88 - (distance - 1.86) * 0.16,
-    z: 0.45 + 0.13 * (distance - 1.86),
-    yaw: -side * 0.2,
-    roll: -side * 0.08,
-    scale: 0.88,
+    x: t * (distance === 2 ? 2.0 : 2.05) + (hero ? 0.25 : t > 0 ? 0.09 : 0),
+    y: 0.57 - distance * distance * 0.15 + t * 0.065,
+    z: 0.98 - distance * 0.37,
+    yaw: -t * 0.13 - 0.06,
+    roll: -t * 0.068 + (hero ? -0.085 : 0.035),
+    scale: hero ? 1.08 : distance > 1 ? 0.86 : 0.94,
   }
 }
 export function arenaSlots(fighters, options = {}) {
@@ -107,6 +90,30 @@ export function arenaSlots(fighters, options = {}) {
     }
   })
 }
+export function openingArenaLineup(fighters, mode) {
+  if (mode !== 'relay') return fighters
+  return ['player', 'enemy'].map(side => fighters.find(fighter => fighter.side === side)).filter(Boolean)
+}
+export function compactArenaFrame(total, portrait) {
+  if (portrait) return { width: total > 2 ? 3.0 : 1.84, height: 4.67 }
+  return { width: total > 2 ? 4.6 : 3.46, height: 2.43 }
+}
+export function compactArenaSlots(slots, pair, portrait) {
+  const front = slots.filter(({ f }) => pair.includes(f.key)).sort((a, b) => a.x - b.x || a.y - b.y)
+  let reserve = 0
+  return slots.map((slot) => {
+    const index = front.indexOf(slot)
+    if (index >= 0) {
+      const side = index === 0 ? -1 : 1
+      return { ...slot, x: side * (portrait ? 0.095 : 0.84), y: portrait ? -side * 1.135 : 0,
+        z: 0.17, scale: 1, yaw: -side * 0.05, roll: side * 0.026 }
+    }
+    const side = reserve % 2 === 0 ? -1 : 1
+    const row = Math.floor(reserve++ / 2)
+    return { ...slot, x: side * (portrait ? 1.16 : 1.96), y: (1 - row) * (portrait ? 0.93 : 0.77),
+      z: -0.22, scale: portrait ? 0.35 : 0.3, yaw: 0, roll: 0 }
+  })
+}
 export function matchup(from, to) {
   const attacker = from?.f,
     defender = to?.f
@@ -163,54 +170,6 @@ function label(parent, x, y, z, w, h, text, accent = false) {
     z,
   )
 }
-function floorPrint() {
-  return printPlate(1536, 768, (c, w, h) => {
-    const rng = random(759)
-    c.fillStyle = '#16191e'
-    c.fillRect(0, 0, w, h)
-    for (let i = 0; i < 38000; i++) {
-      c.fillStyle = rng() < 0.5 ? '#00000021' : '#c2d6e409'
-      c.fillRect(rng() * w, rng() * h, rng() * 2.5 + 0.6, 1)
-    }
-    for (let x = 0; x < w; x += 48) {
-      c.fillStyle = x % 192 ? '#82919a1d' : '#9faeb831'
-      c.fillRect(x, 0, 1.5, h)
-    }
-    for (let y = 0; y < h; y += 48) {
-      c.fillStyle = y % 192 ? '#82919a1d' : '#9faeb831'
-      c.fillRect(0, y, w, 1.5)
-    }
-    c.strokeStyle = '#67737d'
-    c.lineWidth = 2
-    for (let i = 0; i < 4; i++)
-      for (const side of [-1, 1]) {
-        const x = w / 2 + side * (250 + i * 34)
-        c.beginPath()
-        c.moveTo(x, 0)
-        c.lineTo(x, h * 0.3)
-        c.lineTo(x + side * 87, h * 0.46)
-        c.lineTo(x + side * 87, h * 0.83)
-        c.stroke()
-      }
-    for (let i = 0; i < 14; i++) {
-      const x = 130 + i * 93
-      for (const y of [108, 617]) {
-        c.fillStyle = i % 3 ? '#7c8991' : '#d7fb25'
-        c.save()
-        c.translate(x, y)
-        c.transform(1, 0, -0.45, 1, 0, 0)
-        c.fillRect(0, 0, 18, 5)
-        c.restore()
-      }
-    }
-    const horizon = c.createLinearGradient(0, 0, 0, 112)
-    horizon.addColorStop(0, 'rgba(0,0,0,0)')
-    horizon.addColorStop(1, 'black')
-    c.globalCompositeOperation = 'destination-in'
-    c.fillStyle = horizon
-    c.fillRect(0, 0, w, h)
-  })
-}
 function glow(color) {
   return new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(1.55), toneMapped: false })
 }
@@ -235,234 +194,211 @@ function contact(parent, x, z, w, h) {
   node.renderOrder = 1
   return node
 }
-function ground(parent, reflect) {
-  const floor = new T.Group()
-  floor.position.set(0, -1.86, 0)
-  floor.rotation.x = -1.42
-  parent.add(floor)
-  const skin = new T.MeshPhysicalMaterial({
-    map: floorPrint(),
-    color: 0xa7afb7,
-    metalness: 0.06,
-    roughness: 0.79,
-    specularIntensity: 0.18,
-    envMapIntensity: 0.18,
-    transparent: true,
+// Chamfered aluminum plates have a continuous bevel around the cut corners.
+function plate(parent, w, h, depth, cut, material, x, y, z) {
+  const path = new T.Shape()
+  const corners = [
+    [-w / 2 + cut, -h / 2],
+    [w / 2 - cut, -h / 2],
+    [w / 2, -h / 2 + cut],
+    [w / 2, h / 2 - cut],
+    [w / 2 - cut, h / 2],
+    [-w / 2 + cut, h / 2],
+    [-w / 2, h / 2 - cut],
+    [-w / 2, -h / 2 + cut],
+  ]
+  corners.forEach(([px, py], i) => (i ? path.lineTo(px, py) : path.moveTo(px, py)))
+  path.closePath()
+  const geometry = new T.ExtrudeGeometry(path, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.018,
+    bevelSegments: 2,
   })
-  const ground = mesh(floor, new T.PlaneGeometry(27, 11.5), skin)
-  ground.receiveShadow = true
-  if (reflect) {
-    const mirror = new Reflector(new T.PlaneGeometry(9.4, 2.85), {
-      color: 0x32363a,
-      textureWidth: 448,
-      textureHeight: 208,
-      clipBias: 0.006,
-      multisample: 0,
-      shader: {
-        name: 'BrushedFloorReflection',
-        uniforms: Reflector.ReflectorShader.uniforms,
-        vertexShader: [
-          'uniform mat4 textureMatrix; varying vec4 projectionUV;varying vec2 tile;',
-          'void main(){tile=uv;projectionUV=textureMatrix*vec4(position,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        ].join('\n'),
-        fragmentShader: [
-          'uniform sampler2D tDiffuse;varying vec4 projectionUV;varying vec2 tile;',
-          'void main(){vec2 uv=projectionUV.xy/projectionUV.w;',
-          'vec3 reflected=texture2D(tDiffuse,uv).rgb*.36;',
-          'reflected+=(texture2D(tDiffuse,uv+vec2(.0028,.005)).rgb+texture2D(tDiffuse,uv-vec2(.0028,.005)).rgb)*.20;',
-          'reflected+=(texture2D(tDiffuse,uv+vec2(.005,-.007)).rgb+texture2D(tDiffuse,uv-vec2(.005,-.007)).rgb)*.12;',
-          'float fade=smoothstep(.0,.17,min(tile.y,1.-tile.y))*smoothstep(.0,.10,min(tile.x,1.-tile.x));',
-          'gl_FragColor=vec4(reflected*.65,.31*fade);',
-          '#include <tonemapping_fragment>',
-          '#include <colorspace_fragment>',
-          '}',
-        ].join('\n'),
-      },
-    })
-    mirror.material.transparent = true
-    mirror.material.depthWrite = false
-    mirror.renderOrder = 1
-    mirror.position.set(0, -1.05, 0.008)
-    floor.add(mirror)
-    // The reflector owns its own frame buffer independently of its sampling material.
-    mirror.userData.disposeTarget = () => mirror.getRenderTarget().dispose()
-  }
-  const tracks = [],
-    glints = []
-  for (const s of [-1, 1]) {
-    tracks.push([
-      [s * 1.1, -5.4, 0.025],
-      [s * 1.75, -2.2, 0.025],
-      [s * 3.2, -1.1, 0.025],
-      [s * 4.5, 3.6, 0.025],
-      [s * 8.2, 4.4, 0.025],
-    ])
-    tracks.push([
-      [s * 3.65, -5.4, 0.025],
-      [s * 3.65, -3.8, 0.025],
-      [s * 5.48, -2.55, 0.025],
-      [s * 6.08, 3.85, 0.025],
-    ])
-    glints.push([
-      [s * 5.1, 0, 0.031],
-      [s * 4.94, -0.8, 0.031],
-      [s * 4.03, -1.58, 0.031],
-    ])
-    for (let i = 0; i < 22; i++) {
-      const x = s * (0.72 + i * 0.18)
-      tracks.push([
-        [x, -2.7, 0.024],
-        [x + s * 0.06, -2.55, 0.024],
-      ])
-    }
-  }
-  lines(floor, tracks, 0x80939d, 0.66)
-  lines(floor, glints, CYAN, 0.95)
-  lines(floor, [ellipse(0, 0, 2.92, 2.52, 0.026), ellipse(0, 0, 3.03, 2.63, 0.026)], 0xaeb4a5, 0.58)
-  const beacons = []
-  for (let i = 0; i < 6; i++)
-    beacons.push(ellipse(0, 0, 3.02, 2.61, 0.03, ((i + 0.1) * TAU) / 6, ((i + 0.44) * TAU) / 6, 20))
-  lines(floor, beacons, LIME, 0.93)
-  return floor
+  geometry.translate(0, 0, -depth / 2)
+  const part = mesh(parent, geometry, material, x, y, z)
+  part.castShadow = part.receiveShadow = true
+  return part
 }
-function badgeFace() {
-  return printPlate(840, 288, (c, w, h) => {
-    c.fillStyle = '#15171b'
+function podium(parent, width, y, depth = 2.3) {
+  const root = new T.Group()
+  root.position.y = y
+  root.rotation.set(0.2, -0.12, 0)
+  parent.add(root)
+  const dark = new T.MeshStandardMaterial({ color: 0x101319, roughness: 0.66, metalness: 0.34 })
+  const top = metal(0x242a32, 0.58)
+  box(root, width, 0.22, depth, 0.055, dark, 0, -0.18, 0)
+  box(root, width * 0.9, 0.22, depth * 0.88, 0.038, top, 0, 0.035, -0.04)
+  return root
+}
+function caseImprint() {
+  return printPlate(512, 768, (c, w, h) => {
+    c.fillStyle = '#181d24'
     c.fillRect(0, 0, w, h)
-    c.fillStyle = '#ced3d8'
-    c.fillRect(0, 0, w, 13)
-    c.fillRect(0, h - 7, w, 7)
-    c.fillStyle = '#caff00'
-    c.beginPath()
-    c.moveTo(44, 55)
-    c.lineTo(172, 55)
-    c.lineTo(121, 166)
-    c.lineTo(0, 166)
-    c.fill()
-    c.fillStyle = '#121519'
-    c.font = 'italic 900 104px ' + bold
-    c.fillText('9', 39, 149)
-    c.fillStyle = '#f1f4f6'
+    c.strokeStyle = '#363e49'
+    c.lineWidth = 5
+    for (let i = -3; i < 11; i++) {
+      c.beginPath()
+      c.moveTo(i * 69, 0)
+      c.lineTo(i * 69 - 215, h)
+      c.stroke()
+    }
+    c.save()
+    c.translate(83, 570)
+    c.rotate(-Math.PI / 2)
+    c.fillStyle = '#e5ebee'
     c.font = 'italic 900 74px ' + bold
-    c.fillText('DECK CASE', 179, 133, 620)
-    c.font = '700 24px ' + mono
-    c.fillStyle = '#b4bec6'
-    c.fillText('ARCHIVE   /   HCA - 09', 184, 189)
-    const rand = random(567)
-    let x = 46
-    while (x < 150) {
-      const b = 2 + Math.floor(rand() * 5)
-      c.fillStyle = '#d6dfe3'
-      c.fillRect(x, 187, b, 45)
-      x += b + 3
-    }
-    c.fillStyle = '#caff00'
-    for (let i = 0; i < 5; i++) {
-      c.save()
-      c.translate(575 + i * 39, 213)
-      c.transform(1, 0, -0.45, 1, 0, 0)
-      c.fillRect(0, 0, 23, 20)
-      c.restore()
-    }
+    c.fillText('PRISM', 0, 0)
+    c.fillStyle = '#b8c3cc'
+    c.font = '700 20px ' + mono
+    c.fillText('COLLECTOR   /   ARCHIVE', 3, 35)
+    c.restore()
+    c.fillStyle = '#aebbc6'
+    for (let x = 30; x < 190; x += 8) c.fillRect(x, 680, (x % 3) + 2, 28)
   })
 }
 function caseHardware(parent) {
-  const gun = metal(0x252a31, 0.35),
-    bright = metal(STEEL, 0.3),
-    rubber = new T.MeshStandardMaterial({ color: 0x101215, roughness: 0.87, metalness: 0.02 })
-  const brush = brushedMetal()
-  bright.bumpMap = brush
-  bright.bumpScale = 0.013
-  const blackPlate = new T.MeshStandardMaterial({
-    color: 0x151a20,
-    roughness: 0.49,
-    metalness: 0.32,
-    bumpMap: brush,
-    bumpScale: 0.013,
-  })
-  const green = glow(LIME),
-    cyan = glow(CYAN),
-    root = new T.Group()
-  root.position.set(0, -1.21, -0.14)
-  root.rotation.set(0.225, -0.31, 0.026)
-  root.scale.setScalar(0.98)
+  const root = new T.Group()
+  root.position.set(-0.64, -0.07, -0.45)
+  root.rotation.set(0.07, -0.43, (-Math.PI * 16) / 180)
   parent.add(root)
-  // Four apart walls show the actual hollow cassette. The lid is mounted on a hinge barrel behind the liners.
-  box(root, 3.14, 0.18, 1.63, 0.095, gun, 0, -0.44, 0)
+  const brush = brushedMetal()
+  const satin = metal(0x7e8a97, 0.39)
+  satin.bumpMap = brush
+  satin.bumpScale = 0.018
+  const polished = metal(0xaebbc4, 0.24)
+  const graphite = metal(0x252c35, 0.44)
+  const core = new T.MeshStandardMaterial({ color: 0x101319, roughness: 0.71, metalness: 0.22 })
+  const indicators = glow(LIME)
+  plate(root, 1.93, 2.65, 0.69, 0.2, graphite, 0, 0, 0)
   for (const side of [-1, 1]) {
-    box(root, 0.15, 0.83, 1.6, 0.057, bright, side * 1.49, -0.01, 0)
-    box(root, 0.08, 0.67, 1.46, 0.034, blackPlate, side * 1.58, -0.03, 0)
-    box(root, 0.12, 0.088, 1.47, 0.025, rubber, side * 1.5, 0.405, 0)
-    for (const z of [-0.54, 0.54]) {
-      box(root, 0.31, 0.135, 0.37, 0.053, rubber, side * 1.22, -0.56, z)
-      box(root, 0.225, 0.38, 0.1, 0.04, bright, side * 1.36, -0.25, z > 0 ? 0.86 : -0.81)
-    }
+    plate(root, 1.99, 2.72, 0.14, 0.21, satin, 0, 0, side * 0.36)
+    for (let i = 0; i < 6; i++) box(root, 0.025, 0.068, 0.45, 0.01, core, side * 0.976, -0.78 + i * 0.23, 0)
   }
-  box(root, 2.97, 0.82, 0.12, 0.047, blackPlate, 0, -0.005, 0.75)
-  box(root, 2.97, 0.78, 0.13, 0.043, bright, 0, -0.02, -0.72)
-  box(root, 2.9, 0.16, 1.34, 0.04, rubber, 0, -0.24, 0)
-  for (let i = 0; i < 14; i++) {
-    const tile = box(root, 2.53, 0.44, 0.034, 0.013, i % 5 === 0 ? bright : gun, 0, 0.04, -0.52 + i * 0.078)
-    tile.rotation.x = -0.1
-  }
-  const lid = new T.Group()
-  lid.position.set(0, 0.43, -0.72)
-  lid.rotation.x = -0.37
-  root.add(lid)
-  box(lid, 3.13, 1.38, 0.22, 0.1, bright, 0, 0.68, 0)
-  box(lid, 2.96, 1.23, 0.12, 0.071, blackPlate, 0, 0.68, 0.13)
-  box(lid, 2.68, 1.0, 0.045, 0.043, rubber, 0, 0.67, 0.2)
-  const map = badgeFace()
+  plate(root, 1.67, 2.4, 0.065, 0.15, polished, 0, 0, 0.435)
+  plate(root, 1.59, 2.32, 0.07, 0.13, core, 0, 0, 0.48)
   mesh(
-    lid,
-    new T.PlaneGeometry(2.32, 0.79),
-    new T.MeshBasicMaterial({ map, toneMapped: false }),
+    root,
+    new T.PlaneGeometry(1.26, 2.02),
+    new T.MeshBasicMaterial({ map: caseImprint(), toneMapped: false }),
     0,
-    0.68,
-    0.229,
+    0,
+    0.541,
   )
-  const recess = new T.CylinderGeometry(0.047, 0.047, 0.025, 12),
-    hex = new T.CylinderGeometry(0.018, 0.018, 0.012, 6)
-  for (const s of [-1, 1])
-    for (const y of [0.19, 1.16]) {
-      const bolt = mesh(lid, recess, bright, s * 1.35, y, 0.211)
-      bolt.rotation.x = Math.PI / 2
-      const inset = mesh(lid, hex, rubber, s * 1.35, y, 0.227)
-      inset.rotation.x = Math.PI / 2
-    }
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const barrel = mesh(
+  for (const sign of [-1, 1]) {
+    for (let j = 0; j < 5; j++) {
+      const tooth = box(
         root,
-        new T.CylinderGeometry(0.124, 0.124, 0.23, 24),
-        i === 1 ? gun : bright,
-        s * 0.95 + (i - 1) * 0.252,
-        0.41,
-        -0.7,
+        0.16,
+        0.024,
+        0.014,
+        0.004,
+        graphite,
+        sign * 0.84,
+        sign * (0.42 + j * 0.082),
+        0.446,
       )
-      barrel.rotation.z = Math.PI / 2
+      tooth.rotation.z = -0.52
     }
-    box(root, 0.3, 0.4, 0.13, 0.032, bright, s * 1.02, 0.12, 0.85)
-    box(root, 0.2, 0.24, 0.022, 0.018, rubber, s * 1.02, 0.11, 0.926)
-    box(root, 0.2, 0.055, 0.03, 0.012, green, s * 1.02, 0.16, 0.944)
-    for (let i = 0; i < 3; i++) box(root, 0.082, 0.04, 0.018, 0.006, gun, s * (0.77 - i * 0.12), -0.19, 0.824)
+    box(root, 0.04, 0.58, 0.13, 0.009, satin, sign * 1.004, 0.53, -0.12)
   }
-  const handle = new T.CatmullRomCurve3([
-    vec(-0.48, 0.1, 0.84),
-    vec(-0.48, -0.04, 1.01),
-    vec(-0.31, -0.1, 1.07),
-    vec(0.31, -0.1, 1.07),
-    vec(0.48, -0.04, 1.01),
-    vec(0.48, 0.1, 0.84),
-  ])
-  mesh(root, new T.TubeGeometry(handle, 28, 0.045, 10, false), bright)
-  box(root, 0.69, 0.145, 0.11, 0.048, rubber, 0, -0.101, 1.07)
-  for (let i = 0; i < 3; i++) {
-    const indicator = box(root, 0.128, 0.061, 0.017, 0.005, green, -0.18 + i * 0.165, -0.268, 0.819)
-    indicator.rotation.z = -0.21
+  // The cap wraps around the sidewall. Its rebate reads as a lid seam at three-quarter view.
+  plate(root, 2.02, 0.4, 0.81, 0.13, satin, 0, 1.12, 0)
+  box(root, 1.81, 0.038, 0.05, 0.01, graphite, 0, 0.88, 0.53)
+  for (const side of [-1, 1]) {
+    box(root, 0.038, 0.09, 0.84, 0.012, core, side * 0.994, 0.89, 0)
+    box(root, 0.045, 0.2, 0.58, 0.016, graphite, side * 1.005, -0.72, 0)
   }
-  box(root, 1.52, 0.027, 0.024, 0.007, cyan, 0, 0.346, 0.826)
+  const head = new T.CylinderGeometry(0.072, 0.072, 0.022, 16)
+  const hex = new T.CylinderGeometry(0.031, 0.031, 0.013, 6)
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1]) {
+      mesh(root, head, graphite, sx * 0.853, sy * 1.166, 0.445).rotation.x = Math.PI / 2
+      mesh(root, hex, core, sx * 0.853, sy * 1.166, 0.462).rotation.x = Math.PI / 2
+    }
+  for (let i = 0; i < 3; i++)
+    box(root, 0.086, 0.23, 0.022, 0.008, indicators, 0.28 + i * 0.146, -0.9, 0.555).rotation.z = -0.45
   return root
+}
+export function shelfSlot(i, selected) {
+  return { x: (i - 1.5) * 2.04, y: (i - 1.5) * 0.21, z: i === selected ? 0.42 : -0.16 }
+}
+export function displayShelf(parent, series, selected) {
+  for (const [i, edition] of series.entries()) {
+    const slot = shelfSlot(i, -1)
+    const base = podium(parent, 2.11, slot.y - 1.5, 1.65)
+    base.position.x = slot.x
+    base.rotation.y = -0.18
+    const tag = printPlate(360, 64, (c, w, h) => {
+      c.fillStyle = edition.id === selected ? '#ccff00' : '#edf1f5'
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = '#101319'
+      for (let n = 0; n < 11; n++) c.fillRect(12 + n * 7, 10, (n % 3) + 2, 44)
+      c.font = '900 37px ' + bold
+      c.fillText('0' + edition.id + '  /  ' + edition.price, 111, 46, 223)
+    })
+    mesh(
+      base,
+      new T.PlaneGeometry(1.04, 0.185),
+      new T.MeshBasicMaterial({ map: tag, toneMapped: false }),
+      0,
+      -0.18,
+      0.839,
+    )
+  }
+}
+function arenaFloor(root) {
+  const table = podium(root, 9.8, -1.72, 4.4)
+  table.scale.x = 0.86
+  const rails = [
+    [
+      [-4.36, 0.16, 1.62],
+      [-3.84, 0.16, 1.91],
+      [3.83, 0.16, 1.91],
+      [4.36, 0.16, 1.62],
+    ],
+  ]
+  lines(table, rails, LIME)
+  box(table, 7.7, 0.036, 0.018, 0.005, glow(0xdce7ee), 0, -0.075, 2.205)
+  for (let i = 0; i < 5; i++) {
+    const mark = box(table, 0.13, 0.063, 0.02, 0.005, glow(LIME), -0.48 + 0.23 * i, -0.17, 2.21)
+    mark.rotation.z = -0.26
+  }
+  for (const side of [-1, 1])
+    box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? CYAN : LIME), side * 3.04, -0.14, 2.21)
+}
+export function cardOutline(card) {
+  const border = roundedShape(1.565, 2.185, 0.068)
+  border.holes.push(roundedShape(1.545, 2.165, 0.063))
+  const outline = mesh(
+    card,
+    new T.ShapeGeometry(border),
+    new T.MeshBasicMaterial({
+      color: 0x434b58,
+      side: T.DoubleSide,
+      toneMapped: false,
+    }),
+  )
+  outline.raycast = () => {}
+}
+export function cardAirShadow(parent) {
+  const shade = printPlate(144, 184, c => {
+    c.shadowColor = 'rgba(42,54,76,0.46)'
+    c.shadowBlur = 9
+    c.fillStyle = 'rgba(47,59,76,0.23)'
+    c.fillRect(18, 19, 108, 146)
+  })
+  const air = mesh(
+    parent,
+    new T.PlaneGeometry(2.07, 2.71),
+    new T.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }),
+    0.034,
+    -0.05,
+    -0.11,
+  )
+  air.raycast = () => {}
+  return air
 }
 function mountCollection(root, prints, cards) {
   return cards.map((data, i) => {
@@ -474,17 +410,25 @@ function mountCollection(root, prints, cards) {
     card.rotation.set(-0.026, slot.yaw, slot.roll)
     card.scale.setScalar(slot.scale)
     card.position.set(slot.x, slot.y, slot.z)
+    cardOutline(card)
+    cardAirShadow(card)
     root.add(card)
     return card
   })
 }
-export function DeckCase3D(prints, cards, reflect, cameraDistance) {
+export function DeckCase3D(prints, cards, cameraDistance) {
   const root = new T.Group()
-  ground(root, reflect)
-  contact(root, 0.05, -0.1, 4.85, 2.82)
+  const floorShadow = contact(root, 0, 0, 6.7, 2.2)
+  floorShadow.position.set(0.08, -2.03, -0.3)
+  floorShadow.rotation.x = -1.12
+  floorShadow.material.opacity = 0.4
+  const base = podium(root, 5.48, -1.72)
+  const shadow = contact(base, -0.54, 0.01, 3.65, 1.5)
+  shadow.position.y = 0.152
+  const stamp = label(base, -1.44, -0.15, 1.16, 1.14, 0.15, 'PRISM  /  05')
+  stamp.rotation.x = -0.04
   const cassette = caseHardware(root)
-  // Move and scale the entire fan toward the camera along its sightlines. This preserves
-  // its projected spacing and keeps both pages in front of the case throughout the slide.
+  // A separate foreground plane gives the cards clearance above the beveled case.
   const fan = new T.Group()
   fan.scale.setScalar(0.78)
   fan.position.z = cameraDistance * (1 - fan.scale.x)
@@ -536,25 +480,27 @@ function displayTexture() {
   }
   return { map, update }
 }
-export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
+export function ArenaMat3D(prints, fighters, options = {}) {
   const root = new T.Group(),
     board = new T.Group()
   root.add(board)
-  ground(root, reflect)
+  if (!options.compact) arenaFloor(root)
   const slots = arenaSlots(fighters, options),
     entries = new Map()
-  const panel = displayTexture()
-  const plaque = mesh(
-    root,
-    new T.PlaneGeometry(1.67, 0.94),
-    new T.MeshBasicMaterial({ map: panel.map, transparent: true, depthWrite: false, toneMapped: false }),
-    0,
-    0.15,
-    0.14,
-  )
-  if (slots.length > 6) {
-    plaque.scale.setScalar(0.67)
-    plaque.position.set(0, 0.0, 0.12)
+  const panel = options.compact ? null : displayTexture()
+  if (panel) {
+    const plaque = mesh(
+      root,
+      new T.PlaneGeometry(1.67, 0.94),
+      new T.MeshBasicMaterial({ map: panel.map, transparent: true, depthWrite: false, toneMapped: false }),
+      0,
+      0.15,
+      0.14,
+    )
+    if (slots.length > 6) {
+      plaque.scale.setScalar(0.67)
+      plaque.position.set(0, 0.0, 0.12)
+    }
   }
   const printWidth = slots.length > 2 ? prints.tableWidth : Math.min(1536, prints.detailWidth)
   for (const [i, slot] of slots.entries()) {
@@ -565,7 +511,7 @@ export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
     card.rotation.set(-0.018, yaw + (f.mystery ? Math.PI : 0), roll)
     card.scale.setScalar(scale)
     card.userData.index = f.mystery ? -1 : i
-    const shadow = contact(board, x, z, 2.1 * scale, 1.16 * scale)
+    const shadow = options.compact ? null : contact(board, x, z, 2.1 * scale, 1.16 * scale)
     const cracks = lines(
       card,
       [
@@ -611,6 +557,6 @@ export function ArenaMat3D(prints, fighters, options = {}, reflect = false) {
   }
   const player = slots.find((s) => s.f.side === 'player'),
     enemy = slots.find((s) => s.f.side === 'enemy')
-  panel.update(player, enemy)
-  return { root, board, entries, matchup: panel.update }
+  panel?.update(player, enemy)
+  return { root, board, entries, slots, matchup: panel?.update }
 }

@@ -133,12 +133,12 @@ export function clearGroup(group) {
 }
 export function studioEnvironment(renderer) {
   const set = new T.Scene()
-  set.background = new T.Color(0x363a41)
+  set.background = new T.Color(0x5a626c)
   // Curved surroundings and cold strips and acid-edged softboxes are reflected in the foil and edge bevels.
   const boxes = [
     [-5, 2, 4, 5, 8, 1, 0xffffff, 3.8],
     [4, 2, 3, 1.4, 7, 1, 0xd6efff, 3.7],
-    [2, -4, 4, 7, 0.7, 0.7, 0x66f4ff, 2.6],
+    [2, -4, 4, 7, 0.7, 0.7, 0xd4e7fa, 1.7],
     [-2, 6, -2, 6, 2, 3, 0xe5efff, 1.9],
     [0, 0, -5, 8, 8, 1, 0x464e58, 0.8],
   ]

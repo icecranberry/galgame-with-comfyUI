@@ -15,6 +15,7 @@ export function advantage(attacker, defender) {
   return attacker === 'ex' ? 1.10 : STRONG[attacker] === defender ? 1.25 : 1
 }
 const pick = (items, random) => items[Math.floor(random() * items.length)]
+const battleName = card => card.isFoil ? '✦ ' + card.name : card.name
 
 export function makeFighters(mode, team, pool, seed) {
   if (!['duel', 'relay', 'royale'].includes(mode)) throw fault('请选择一种对战模式')
@@ -57,7 +58,7 @@ export function simulate(mode, fighters, seed) {
       fallen.push(target)
       actor.kills++
     }
-    const text = actor.card.name + ' ' + label + '，' + target.card.name +
+    const text = battleName(actor.card) + ' ' + label + '，' + battleName(target.card) +
       (damage ? ' −' + damage : ' 以护盾抵消冲击') + (dead ? '，退场！' : '。')
     events.push({ actor: actor.card.key, target: target.card.key, type, damage, hp: target.hp,
       actorHp: actor.hp, shield: target.shield, dead, text })
@@ -88,7 +89,7 @@ export function simulate(mode, fighters, seed) {
     const dodge = target.card.classId === 'ranger' ? 0.24 : 0.07
     if (random() < dodge) {
       events.push({ actor: actor.card.key, target: target.card.key, type: 'dodge', damage: 0, hp: target.hp,
-        actorHp: actor.hp, shield: target.shield, dead: false, text: target.card.name + ' 侧身闪过 ' + actor.card.name + ' 的追击！' })
+        actorHp: actor.hp, shield: target.shield, dead: false, text: battleName(target.card) + ' 侧身闪过 ' + battleName(actor.card) + ' 的追击！' })
       continue
     }
     const skill = random() < (actor.card.classId === 'caster' ? 0.38 : 0.21)

@@ -18,6 +18,10 @@ var EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]) 
 var EDITION_SIZE = EDITION_RARITIES.length;
 var MAX_BREAKS = 5;
 var DUST = [4, 8, 24, 55, 110];
+var FOIL_RATE = { N: 0.1, R: 0.1, SR: 0.08, SSR: 0.06, UR: 0.05 };
+var FOIL_DUST_MULTIPLIER = 5;
+var FOIL_REVERSAL_RATE = 0.4;
+var FOIL_UPGRADE_REVERSAL_RATE = 0.8;
 var CRAFT_COST = [16, 28, 80, 180, 400];
 var FORMS = [
   ["日常型", "社团型", "晨光型", "星愿型", "破晓型"],
@@ -207,8 +211,13 @@ function buildCatalog(state) {
 function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base };
   const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {};
-  const statPercent = 100 + breaks * 5 + coating * 10;
+  const isFoil = owned?.isFoil === true;
   const coatCost = ["N", "R", "SR"].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0;
+  const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0;
+  const normalAtk = finalStat(base.atk, breaks, false, coating);
+  const normalHp = finalStat(base.hp, breaks, false, coating);
+  const foilAtk = finalStat(base.atk, breaks, true, coating);
+  const foilHp = finalStat(base.hp, breaks, true, coating);
   return {
     ...card,
     breaks,
@@ -218,9 +227,23 @@ function cardView(base, owned, forge) {
     kills,
     owned: Boolean(owned),
     coatCost,
-    atk: Math.round(base.atk * statPercent / 100),
-    hp: Math.round(base.hp * statPercent / 100)
+    isFoil,
+    foilCost,
+    normalAtk,
+    normalHp,
+    foilAtk,
+    foilHp,
+    atk: isFoil ? foilAtk : normalAtk,
+    hp: isFoil ? foilHp : normalHp
   };
+}
+var baseDust = (rarity) => DUST[RARITIES.indexOf(rarity)];
+function finalStat(baseStat, breakLevel, isFoil, coating = 0) {
+  const breaks = Math.min(MAX_BREAKS, Math.max(0, breakLevel));
+  const breakMultiplier = 1 + 0.05 * breaks;
+  const foilMultiplier = isFoil ? 1.1 : 1;
+  const beforeFoil = coating ? baseStat * (100 + breaks * 5 + coating * 10) / 100 : baseStat * breakMultiplier;
+  return Math.round(beforeFoil * foilMultiplier);
 }
 var choose = (items, random) => items[Math.floor(random() * items.length)];
 var isDrawable = (card) => Boolean(card?.editionSlot && !card.retired);
@@ -259,23 +282,66 @@ function rollPack(state, catalog, seriesId, kind = "standard", random = Math.ran
   const finale = choose(ready.length ? ready : prepared.length ? prepared : featured, random);
   state.pool = state.pool.filter((id) => id !== finale.id);
   cardIds.push(finale.id);
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds, refineId: tier > 0 ? finale.id : null };
+  const foilSlots = cardIds.map((id) => random() < FOIL_RATE[catalog.get(id).rarity]);
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots, refineId: tier > 0 ? finale.id : null };
 }
-function addCard(state, card) {
+function revealDelta(card, prev, next, gain, dustGain = 0) {
+  const prevBreakLevel = prev.breaks, newBreakLevel = next.breaks;
+  const didLimitBreak = newBreakLevel > prevBreakLevel;
+  const stats = (level, foil) => ["atk", "hp"].map((key) => finalStat(card[key], level, foil, next.coating));
+  const [beforeAtk, beforeHp] = stats(prevBreakLevel, prev.isFoil);
+  const [afterBreakAtk, afterBreakHp] = stats(newBreakLevel, prev.isFoil);
+  const [finalAtk, finalHp] = stats(newBreakLevel, next.isFoil);
+  return {
+    isNew: gain === "new",
+    didLimitBreak,
+    prevBreakLevel,
+    newBreakLevel,
+    isMaxBreakNow: didLimitBreak && newBreakLevel === MAX_BREAKS,
+    isFoil: next.isFoil,
+    didFoilUpgrade: gain !== "new" && !prev.isFoil && next.isFoil,
+    overflowDust: dustGain,
+    dustMultiplier: dustGain / baseDust(card.rarity),
+    statStages: { beforeAtk, beforeHp, afterBreakAtk, afterBreakHp, finalAtk, finalHp }
+  };
+}
+function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   state.cardsVersion = (state.cardsVersion || 0) + 1;
-  let gain = "new", dustGain = 0;
+  let gain = "new", dustMultiplier = 0;
   const existing = state.cards[card.id];
-  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0 };
+  const wasFoil = existing?.isFoil === true;
+  const previous = { breaks: existing?.breaks ?? 0, isFoil: wasFoil };
+  const foilUpgradeFromNormal = Boolean(existing && !wasFoil && isFoil);
+  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0, isFoil };
   else if (existing.breaks < MAX_BREAKS) {
     existing.breaks++;
     gain = "break";
+    if (wasFoil && isFoil) dustMultiplier = 1;
   } else {
-    dustGain = DUST[RARITIES.indexOf(card.rarity)];
-    state.wallet.dust += dustGain;
+    dustMultiplier = !isFoil ? 1 : foilUpgradeFromNormal ? 2 : 3;
     gain = "dust";
   }
+  const owned = state.cards[card.id];
+  owned.isFoil = wasFoil || isFoil;
+  const dustGain = dustMultiplier * baseDust(card.rarity);
+  state.wallet.dust += dustGain;
+  let foilRevealMode = "none";
+  if (isFoil) {
+    const reversalRate = foilUpgradeFromNormal ? FOIL_UPGRADE_REVERSAL_RATE : FOIL_REVERSAL_RATE;
+    foilRevealMode = random() < reversalRate ? "reversal" : "direct";
+  }
   if (state.team.length < 3 && !state.team.includes(card.id)) state.team.push(card.id);
-  return { id: card.id, gain, dustGain, breaks: state.cards[card.id].breaks };
+  return {
+    id: card.id,
+    gain,
+    dustGain,
+    breaks: owned.breaks,
+    coating: owned.coating,
+    drawnIsFoil: isFoil,
+    foilUpgradeFromNormal,
+    foilRevealMode,
+    ...revealDelta(card, previous, owned, gain, dustGain)
+  };
 }
 
 // arena.mjs
@@ -293,6 +359,7 @@ function advantage(attacker, defender) {
   return attacker === "ex" ? 1.1 : STRONG[attacker] === defender ? 1.25 : 1;
 }
 var pick = (items, random) => items[Math.floor(random() * items.length)];
+var battleName = (card) => card.isFoil ? "✦ " + card.name : card.name;
 function makeFighters(mode, team, pool, seed) {
   if (!["duel", "relay", "royale"].includes(mode)) throw fault("请选择一种对战模式");
   const count = mode === "relay" ? 3 : 1;
@@ -339,7 +406,7 @@ function simulate(mode, fighters, seed) {
       fallen.push(target);
       actor.kills++;
     }
-    const text = actor.card.name + " " + label + "，" + target.card.name + (damage ? " −" + damage : " 以护盾抵消冲击") + (dead ? "，退场！" : "。");
+    const text = battleName(actor.card) + " " + label + "，" + battleName(target.card) + (damage ? " −" + damage : " 以护盾抵消冲击") + (dead ? "，退场！" : "。");
     events.push({
       actor: actor.card.key,
       target: target.card.key,
@@ -385,7 +452,7 @@ function simulate(mode, fighters, seed) {
         actorHp: actor.hp,
         shield: target.shield,
         dead: false,
-        text: target.card.name + " 侧身闪过 " + actor.card.name + " 的追击！"
+        text: battleName(target.card) + " 侧身闪过 " + battleName(actor.card) + " 的追击！"
       });
       continue;
     }
@@ -859,7 +926,7 @@ function register(ctx) {
     const { drop, ...visible } = battle;
     const oldNames = /* @__PURE__ */ new Map();
     const fighters = battle.fighters.map((original) => {
-      const card = { ...original };
+      const card = { ...original, isFoil: original.isFoil === true };
       const name = card.formPrefix && card.characterName ? card.formPrefix + card.characterName : card.name?.replace(/^([^·]+型)·/, "$1");
       if (name !== card.name) oldNames.set(card.name, name);
       card.name = name;
@@ -893,10 +960,42 @@ function register(ctx) {
     return shown;
   }
   function revealRows(receipt, state, catalog, preview = false) {
-    return receipt.rows.map(({ id, breaks, gain, dustGain }) => {
-      const card = cardView(catalog.get(id), { ...state.cards[id], breaks }, forge);
+    return receipt.rows.map((row) => {
+      const {
+        id,
+        breaks,
+        gain,
+        dustGain,
+        coating = 0,
+        isFoil = false,
+        foilUpgradeFromNormal = false,
+        foilRevealMode = "none"
+      } = row;
+      const owned = state.cards[id];
+      const ownedIsFoil = owned?.isFoil === true;
+      const base = catalog.get(id);
+      const delta = row.statStages ? row : revealDelta(
+        base,
+        { breaks: gain === "break" ? Math.max(0, breaks - 1) : breaks, isFoil: isFoil && gain !== "new" && !foilUpgradeFromNormal },
+        { breaks, coating, isFoil },
+        gain,
+        dustGain
+      );
+      const card = cardView(base, { ...owned, breaks, coating, isFoil }, forge);
+      if (ownedIsFoil) card.foilCost = 0;
       if (!preview) delete card.previewUrl;
-      return { ...card, gain, dustGain };
+      return {
+        ...card,
+        ...delta,
+        atk: delta.statStages.finalAtk,
+        hp: delta.statStages.finalHp,
+        gain,
+        dustGain,
+        ownedIsFoil,
+        drawnIsFoil: row.drawnIsFoil ?? isFoil,
+        foilUpgradeFromNormal,
+        foilRevealMode
+      };
     });
   }
   function snapshot(changedIds = null) {
@@ -904,6 +1003,13 @@ function register(ctx) {
     const ids = changedIds === null ? [...catalog.keys()].filter((id) => state.cards[id]) : [...new Set(changedIds)].filter((id) => catalog.has(id));
     const catalogOwned = Object.keys(state.cards).filter((id) => catalog.get(id)?.editionSlot).length;
     const lastOpen = state.lastOpen?.rows.some((row) => isLegacyCard(row.id)) ? null : state.lastOpen;
+    const packFoilCount = Object.fromEntries(SERIES.map((series) => [series.id, 0]));
+    let totalFoilCount = 0;
+    for (const card of catalog.values()) {
+      if (state.cards[card.id]?.isFoil !== true) continue;
+      totalFoilCount++;
+      if (card.editionSlot) packFoilCount[card.seriesId]++;
+    }
     return {
       actionToken: state.actionToken,
       wallet: { ...state.wallet },
@@ -914,6 +1020,8 @@ function register(ctx) {
       cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length,
       catalogOwned,
+      totalFoilCount,
+      packFoilCount,
       maxBreaks: MAX_BREAKS,
       hasResidents: activeCount > 0,
       packs: activeCount ? state.packs.map(packView) : [],
@@ -969,6 +1077,7 @@ function register(ctx) {
       limit,
       total: EDITION_SIZE,
       owned: entries.filter((card) => Object.hasOwn(state.cards, card.id)).length,
+      packFoilCount: entries.filter((card) => state.cards[card.id]?.isFoil === true).length,
       cards: entries.slice(offset, offset + limit).map((card) => card.available === false ? card : view(state, catalog, card.id))
     };
   });
@@ -1028,7 +1137,7 @@ function register(ctx) {
         const index = latest.packs.findIndex((item) => item.id === packId);
         if (index < 0) throw fault("卡包已在另一个窗口拆开", 409);
         latest.packs.splice(index, 1);
-        const rows = pack.cardIds.map((id) => addCard(latest, catalog.get(id)));
+        const rows = pack.cardIds.map((id, index2) => addCard(latest, catalog.get(id), { isFoil: pack.foilSlots?.[index2] === true }));
         latest.pool = latest.pool.filter((id) => !latest.cards[id]);
         receipt = { packId, rows };
         latest.openHistory ||= [];
@@ -1063,6 +1172,23 @@ function register(ctx) {
     });
     if (fresh && operation === "craft") forge.queue(catalog.get(id));
     return { state: present([id]), card: view(read(), catalog, id) };
+  });
+  post("/foil-upgrade", (body, present) => {
+    const id = body.cardId;
+    const catalog = buildCatalog2(read());
+    const receipt = mutateOnce("foil-upgrade", body, [id], (state2) => {
+      const card2 = view(state2, catalog, id, true);
+      if (card2.isFoil) throw fault("这张卡已经升格为闪卡", 409);
+      if (state2.wallet.dust < card2.foilCost) throw fault("虹彩闪粉不足", 409);
+      state2.wallet.dust -= card2.foilCost;
+      state2.cards[id].isFoil = true;
+      state2.cardsVersion = (state2.cardsVersion || 0) + 1;
+      return revealDelta(catalog.get(id), card2, state2.cards[id], "upgrade");
+    });
+    const state = read();
+    const card = view(state, catalog, id, true, true);
+    const delta = receipt.value?.statStages ? receipt.value : revealDelta(catalog.get(id), { ...card, isFoil: false }, card, "upgrade");
+    return { state: present([id]), card, reveal: delta, dust: state.wallet.dust };
   });
   post("/prebake", ({ seriesId }) => {
     const series = getSeries(seriesId);

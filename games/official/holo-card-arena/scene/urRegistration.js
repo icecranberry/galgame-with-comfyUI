@@ -1,5 +1,5 @@
 export const UR_SUBJECT_DEPTH = 0.028
-export const UR_SUBJECT_PARALLAX = 2
+export const UR_SUBJECT_PARALLAX = 3.6
 // Portrait framing stays fixed; the sampling margin can grow with the travel.
 export const UR_PORTRAIT_MARGIN = 0.06
 export const UR_SUBJECT_BLEED = UR_PORTRAIT_MARGIN * UR_SUBJECT_PARALLAX

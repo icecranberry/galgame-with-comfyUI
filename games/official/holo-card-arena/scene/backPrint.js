@@ -1,5 +1,11 @@
 import { opalInk } from './opalPearl.js'
 import { jewelSites } from './urBackFinish.js'
+import { drawUrMachining, reflectUrMachining } from './urBackMachining.js'
+import { drawEditionDie, reflectEditionDie } from './editionBackDie.js'
+import { printSrRecord, reflectSrRecord } from './srBackFinish.js'
+import { archiveHalftone, paperFibres } from './standardPrint.js'
+import { drawArchiveFoil } from './archiveFoil.js'
+import { clipKiraSweep } from './kiraFoil.js'
 
 const WIDTH = 640, HEIGHT = 896
 const emblem = [
@@ -41,63 +47,27 @@ function register(ctx, ink) {
     line(ctx, [x - 13, y, x + 13, y], ink)
     line(ctx, [x, y - 13, x, y + 13], ink)
   }
-  for (let i = 0; i < 15; i++) {
-    const x = 105 + i * 10
-    polygon(ctx, [x, 79, x + 5, 79, x - 2, 88, x - 7, 88], ink)
-    polygon(ctx, [WIDTH - x, 817, WIDTH - x - 5, 817, WIDTH - x + 2, 808, WIDTH - x + 7, 808], ink)
-  }
   ctx.restore()
 }
 
 function circuitRun(d) {
   return [58+d,308, 58+d,202+d, 135+d,125+d, 301+d,125+d, 329+d,97+d]
 }
-function circuits(ctx, ink) {
-  for (let i = 0; i < 5; i++) {
-    const d = i * 6
-    const run = circuitRun(d)
-    line(ctx, run, ink, i === 0 ? 2 : 1)
-    const mirror = run.map((n, j) => (j % 2 ? HEIGHT : WIDTH) - n)
-    line(ctx, mirror, ink, i === 0 ? 2 : 1)
-    ctx.fillStyle = ink
-    ctx.fillRect(56 + d, 307, 4, 4)
-    ctx.fillRect(580 - d, 585, 4, 4)
-  }
-  polygon(ctx, outline, null, ink, 1.5)
-}
-
-// The four corner buses terminate at the central die. Reflection symmetry keeps the artwork registered.
-function powerBuses(ctx, ink) {
-  for (const x of [-1, 1]) for (const y of [-1, 1]) {
-    ctx.save()
-    ctx.translate(320, 448)
-    ctx.scale(x, y)
-    for (let i = 0; i < 4; i++) {
-      const d = i * 8
-      line(ctx, [252-d,378, 252-d,315-d, 208-d,271-d, 208-d,221-d, 145-d,158-d], ink, i === 0 ? 3.4 : 1.8)
-      ctx.beginPath()
-      ctx.arc(252-d,378, i === 0 ? 4 : 2.5, 0, Math.PI*2)
-      ctx.strokeStyle = ink; ctx.stroke()
-    }
-    ctx.restore()
-  }
-}
-
 // Shared artwork for the ink plate, optical masks and software renderer.
 const dies = [
   ['#20262b', '#2c343b', '#424a50', '#586269'],
   ['#29323b', '#43515b', '#667480', '#96a7b1'],
-  ['#071f26', '#24505b', '#7ca6ac', '#c4f8ff'],
+  ['#5b6575', '#9da5b2', '#dce3ee', '#ffffff'],
   ['#3a2033', '#715030', '#bc9868', '#ffe6a8'],
   ['#6d7892', '#adb7c9', '#e2e6ed', '#fffdf6'],
 ]
 const substrateInks = [
   ['#30363d', '#151a20', '#222930', '#101419'],
-  ['#092d36', '#06151d', '#113341', '#04151a'],
+  ['#202020', '#1b1b1b', '#161616', '#101010'],
   ['#291337', '#100d21', '#291538', '#100d24'],
   ['#f2f5fc', '#eff2fa', '#e1e6ef', '#d1d9e8'],
 ]
-const emblemScale = [0.71, 0.84, 0.60, 0.49, 0.39]
+const emblemScale = [0.80, 0.84, 0.60, 0.49, 0.39]
 
 function turnEmblem(ctx, rank) {
   ctx.translate(320, 434)
@@ -105,29 +75,25 @@ function turnEmblem(ctx, rank) {
   ctx.translate(-320, -434)
 }
 
-function drawDie(ctx, rank, inks) {
+function drawDie(ctx, rank, inks, tiltX = 0, tiltY = 0) {
   const [shadow, body, bevel, edge] = inks
-  if (rank === 0) return
-  if (rank === 1) {
-    // A pair of brushed tracks travels across the card, interrupted by milled slots.
-    for (const shift of [0, 42]) {
-      polygon(ctx, [39, 633 + shift, 552 - shift, 119, 600 - shift, 119, 39, 681 + shift], body)
-      line(ctx, [39, 635 + shift, 554 - shift, 120], bevel, 2)
-    }
-    for (let i = 0; i < 5; i++) {
-      const x = 367 + i * 20, y = 325 - i * 20
-      line(ctx, [x, y, x + 16, y], shadow, 5)
-    }
-    return
-  }
   if (rank === 2) {
     // A six-jaw indexing rotor, with a separate luminous contact on each jaw.
     ctx.save()
     ctx.translate(320, 434)
     for (let i = 0; i < 6; i++) {
       ctx.save()
-      ctx.rotate(i * Math.PI / 3)
-      polygon(ctx, [-58,-212, 58,-212, 99,-184, 69,-167, -45,-167, -79,-188], body, bevel, 2)
+      const angle = i * Math.PI / 3
+      ctx.rotate(angle)
+      let face = body
+      if (inks === dies[2]) {
+        const shift = 76 * (tiltX * Math.cos(angle) + tiltY * Math.sin(angle))
+        face = ctx.createLinearGradient(-68+shift,-217,57+shift,-158)
+        for (const [pos, ink] of [[0,shadow],[.29,body],[.43,bevel],[.49,edge],[.55,body],[.78,shadow],[1,bevel]]) {
+          face.addColorStop(pos, ink)
+        }
+      }
+      polygon(ctx, [-58,-212, 58,-212, 99,-184, 69,-167, -45,-167, -79,-188], face, bevel, 2)
       line(ctx, [-55,-207, 53,-207, 74,-194], edge, 3)
       line(ctx, [-47,-174, 35,-174], shadow, 4)
       for (let j = -3; j <= 3; j++) {
@@ -186,47 +152,6 @@ function drawDie(ctx, rank, inks) {
 }
 
 // Coarser cut planes read through the metal relief, even in the binder.
-function shieldInlay(ctx) {
-  ctx.save()
-  for (let end = 0; end < 2; end++) {
-    if (end) { ctx.translate(WIDTH, HEIGHT); ctx.rotate(Math.PI) }
-    polygon(ctx, [0,64, 205,0, 283,0, 68,172, 0,356], '#5235a273')
-    polygon(ctx, [0,356, 68,172, 283,0, 307,0, 82,181], '#c3a5eb85')
-    line(ctx, [0,375, 90,188, 318,0], '#ffe3a8bc', 2)
-  }
-  ctx.restore()
-}
-
-function engraveCeramic(ctx) {
-  // Opposite sides of the same cut, separated by one reference-print pixel.
-  for (const [dx,dy,ink] of [[.55,.65,'#ffffff'],[-.45,-.35,'#a3aec0']]) {
-    ctx.save()
-    ctx.translate(dx,dy)
-    circuits(ctx,ink); powerBuses(ctx,ink)
-    register(ctx,dx>0?'#ffffff':'#8995aa')
-    ctx.restore()
-  }
-  ctx.save()
-  const silver=ctx.createLinearGradient(0,0,WIDTH,HEIGHT)
-  for(const [at,color] of [[0,'#8b97aa'],[.19,'#fdfdff'],[.42,'#8c99ad'],[.64,'#ffffff'],[1,'#929eaf']]) silver.addColorStop(at,color)
-  ctx.beginPath();ctx.roundRect(13,13,WIDTH-26,HEIGHT-26,19)
-  ctx.lineWidth=.85;ctx.strokeStyle=silver;ctx.stroke()
-
-  const title='UR // OPAL PRISM FOIL · LIMITED ARCHIVE'
-  ctx.font='600 8.5px Consolas, "Liberation Mono", monospace'
-  ctx.letterSpacing='.55px'
-  ctx.textAlign='center';ctx.textBaseline='middle'
-  ctx.fillStyle='#ffffff';ctx.fillText(title,320.4,872.7)
-  ctx.fillStyle='#7c889e';ctx.fillText(title,320,872)
-  const gap=ctx.measureText(title).width*.5+8
-  for (const side of [-1,1]) {
-    const x=320+side*gap
-    line(ctx,[x,875,x+side*32,875],'#b0b9c8',.65)
-    for(let i=0;i<11;i++) line(ctx,[x+side*i*3,875,x+side*i*3,875-(i%5===0?5:2.4)],'#929eb1',.65)
-  }
-  ctx.restore()
-}
-
 function crystalFloor(ctx, tiltX=0, tiltY=0) {
   const well=ctx.createRadialGradient(320-tiltX*48,434-tiltY*48,12,320,434,300)
   well.addColorStop(0,'#b2bdd4');well.addColorStop(1,'#cbd4e4')
@@ -239,10 +164,108 @@ function crystalFloor(ctx, tiltX=0, tiltY=0) {
   ctx.restore()
 }
 
+function archiveBackDie(ctx, maskInk, tiltX=0, tiltY=0) {
+  polygon(ctx, outline, null, maskInk || '#606875', 2.4)
+  ctx.save()
+  ctx.translate(320,448); ctx.scale(.974,.981); ctx.translate(-320,-448)
+  polygon(ctx, outline, null, maskInk || '#424955', 1.4)
+  ctx.restore()
+  register(ctx, maskInk || '#8a929d')
+  ctx.save()
+  turnEmblem(ctx,0)
+  for (const [i,blade] of emblem.entries()) {
+    if (!maskInk) {
+      ctx.save()
+      ctx.translate(-1.1+tiltX*1.6,-1.8-tiltY*1.6)
+      polygon(ctx,blade,'#0d1015','#14171c',2)
+      ctx.restore()
+    }
+    polygon(ctx,blade,maskInk || ['#838d9c','#78828f','#8a93a2'][i])
+  }
+  ctx.restore()
+  ctx.textAlign='center'
+  ctx.textBaseline='alphabetic'
+  ctx.font='600 17px Consolas, monospace'
+  ctx.fillStyle=maskInk || '#a1a8b3'
+  ctx.fillText('N // STANDARD ARCHIVE',320,788)
+  for (let i=0; i<29; i++) {
+    ctx.fillRect(265+i*3.8,801,i%3===0 ? 2.2 : 1.1,i%5===0 ? 12 : 8)
+  }
+}
+
+function standardBackDie(ctx, rank, ink) {
+  if (!rank) return archiveBackDie(ctx, ink)
+  polygon(ctx, outline, null, ink, rank ? 2.5 : 2)
+  register(ctx, ink)
+  ctx.save()
+  turnEmblem(ctx, rank)
+  for (const blade of emblem) polygon(ctx, blade, ink)
+  ctx.restore()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  ctx.font = '600 15px Consolas, monospace'
+  ctx.fillStyle = ink
+  ctx.fillText('R // TITANIUM EDITION', 320, 806)
+}
+
+function standardBackPaper(ctx, rank) {
+  if (!rank) {
+    ctx.fillStyle='#1b1e24'
+    ctx.fillRect(0,0,WIDTH,HEIGHT)
+    polygon(ctx,[0,0,478,0,0,335],'#262a33')
+    polygon(ctx,[640,466,640,896,68,896],'#262a33')
+    archiveHalftone(ctx,321,42,338,'#464d58')
+    archiveHalftone(ctx,924,46,896,'#383e49')
+    for (let i=0; i<5; i++) {
+      const x=109+i*11
+      line(ctx,[x,78,x+10,63],'#737c89',3)
+      line(ctx,[665-x,764,655-x,779],'#737c89',3)
+    }
+    ctx.save()
+    ctx.globalAlpha=.58
+    ctx.fillStyle=paperFibres(ctx)
+    ctx.fillRect(0,0,WIDTH,HEIGHT)
+    ctx.restore()
+    archiveBackDie(ctx)
+    return
+  }
+  const substrate = ctx.createLinearGradient(32, 32, 586, 850)
+  substrate.addColorStop(0, '#232a35')
+  substrate.addColorStop(1, '#151a22')
+  ctx.fillStyle = substrate
+  ctx.fillRect(0, 0, WIDTH, HEIGHT)
+  if (rank) {
+    // Long broken hairlines laid in a single milling direction.
+    ctx.save()
+    ctx.transform(1,-.09,0,1,0,0)
+    let seed = 71243
+    for (let y = 0; y < 960; y += 1.7) {
+      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0
+      const x = (seed >>> 18) % 930 - 270
+      ctx.fillStyle = seed & 256 ? '#d0e0f415' : '#03060b4d'
+      ctx.fillRect(x, y, 65 + ((seed >>> 6) % 520), .78)
+    }
+    ctx.restore()
+  }
+  ctx.save()
+  ctx.translate(.8, 1.1)
+  standardBackDie(ctx, rank, '#090e14')
+  ctx.translate(-1.6, -2.2)
+  standardBackDie(ctx, rank, '#4f5d6e')
+  ctx.restore()
+  const ink = ctx.createLinearGradient(142, 190, 498, 640)
+  for (const [at, color] of [[0,'#596679'],[.37,'#8e9eaf'],[.50,'#c1ccd8'],[.64,'#728194'],[1,'#536073']]) ink.addColorStop(at,color)
+  standardBackDie(ctx, rank, ink)
+}
+
 export function drawCardBack(ctx, rank) {
   ctx.save()
-  const substrate = rank === 4 ? ctx.createRadialGradient(320,420,16,320,448,547) : ctx.createLinearGradient(30, 0, 585, HEIGHT)
-  const enamel = rank >= 2
+  if (rank < 2) {
+    standardBackPaper(ctx, rank)
+    ctx.restore()
+    return
+  }
+  const substrate = rank === 2 || rank === 4 ? ctx.createRadialGradient(320,420,16,320,448,547) : ctx.createLinearGradient(30, 0, 585, HEIGHT)
   const stock = substrateInks[Math.max(0, rank - 1)]
   substrate.addColorStop(0, stock[0])
   substrate.addColorStop(0.28, stock[1])
@@ -253,32 +276,10 @@ export function drawCardBack(ctx, rank) {
 
   ctx.save()
   if (rank === 4) {
-    engraveCeramic(ctx)
-    ctx.globalAlpha *= .48
+    drawUrMachining(ctx)
   } else {
-    const tile = document.createElement('canvas')
-    tile.width = tile.height = 12
-    const weave = tile.getContext('2d')
-    line(weave, [-2, 8, 8, -2], '#b4c3d414', 2)
-    line(weave, [4, 14, 14, 4], '#b4c3d414', 2)
-    line(weave, [3, 4, 6, 7], enamel ? '#24445821' : '#02040860', 2)
-    ctx.fillStyle = ctx.createPattern(tile, 'repeat')
-    ctx.fillRect(0, 0, WIDTH, HEIGHT)
-
-    polygon(ctx, [0, 570, 413, 120, 640, 120, 640, 159, 0, 865], enamel ? '#a5bbdc09' : '#10151b49')
-    if (rank === 3) shieldInlay(ctx)
-    polygon(ctx, [0, 16, 237, 16, 222, 31, 0, 31], enamel ? dies[rank][1] : '#4c545d')
-    polygon(ctx, [640, 865, 418, 865, 402, 880, 640, 880], enamel ? dies[rank][1] : '#454d55')
-    if (enamel) { circuits(ctx, dies[rank][2] + '70'); powerBuses(ctx, dies[rank][2] + '88') }
-    else polygon(ctx, outline, null, '#404a54', 1.5)
-    register(ctx, enamel ? dies[rank][3] : '#929ca5')
-  }
-  line(ctx, [64, 552, 64, 630, 156, 722, 235, 722], enamel ? dies[rank][0] : '#0d1014', 5)
-  line(ctx, [576, 344, 576, 266, 484, 174, 405, 174], enamel ? dies[rank][2] : '#44505a', 2)
-  for (let i = 0; i < 9; i++) {
-    const x = 137 + i * 4
-    line(ctx, [x, 777, x, 793 - (i % 3) * 3], '#7d8994', 1.5)
-    line(ctx, [WIDTH - x, 119, WIDTH - x, 103 + (i % 3) * 3], '#7d8994', 1.5)
+    drawEditionDie(ctx, rank)
+    if (rank === 2) printSrRecord(ctx)
   }
 
   ctx.restore()
@@ -309,8 +310,8 @@ function drawLogo(ctx, rank) {
   line(ctx, [126, 446, 234, 307, 370, 307], edge, 2.5)
   line(ctx, [516, 416, 407, 557, 271, 557], edge, 2)
   if (rank >= 2) {
-    line(ctx, [218, 326, 234, 307, 279, 307], rank===4?'#efdfc9':'#b8d968', 2)
-    line(ctx, [449, 502, 407, 557, 375, 557], rank===4?'#c8d8e8':'#79c8c1', 1.5)
+    line(ctx, [218, 326, 234, 307, 279, 307], rank===2?dies[2][3]:rank===4?'#efdfc9':'#b8d968', 2)
+    line(ctx, [449, 502, 407, 557, 375, 557], rank===2?dies[2][2]:rank===4?'#c8d8e8':'#79c8c1', 1.5)
   }
   ctx.restore()
 }
@@ -326,7 +327,7 @@ function aperture(ctx, rank, ink) {
 
 // Linear RGBA data. The aperture is independent from pigment coverage, including zero-alpha texels.
 export function makeBackMask(rank) {
-  const width = 768, height = Math.round(width * HEIGHT / WIDTH)
+  const width = rank === 3 ? 1536 : 768, height = Math.round(width * HEIGHT / WIDTH)
   const plate = document.createElement('canvas')
   plate.width = width; plate.height = height
   const ctx = plate.getContext('2d', { willReadFrequently: true, alpha: false })
@@ -340,7 +341,8 @@ export function makeBackMask(rank) {
     for (let i = 0; i < rgba.length; i += 4) data[i + index] = rgba[i]
   }
   channel(0, () => {
-    polygon(ctx, outline, null, '#767676', 3)
+    if (rank < 2) return standardBackDie(ctx, rank, '#fff')
+    if (rank !== 2 && rank !== 3) polygon(ctx, outline, null, '#767676', 3)
     drawDie(ctx, rank, ['#383838', '#666666', '#979797', '#b4b4b4'])
     ctx.save(); turnEmblem(ctx, rank)
     for (const blade of emblem) polygon(ctx, blade, '#fff', '#eee', 1.7)
@@ -353,22 +355,57 @@ export function makeBackMask(rank) {
       for(const blade of emblem) polygon(ctx,blade,'#fff')
       ctx.restore()
     })
-  } else if (rank >= 2) channel(1, () => powerBuses(ctx, '#fff'))
+  }
+  if (rank === 2) channel(2, () => drawDie(ctx, rank, ['#fff', null, null, null]))
   if (rank === 3) {
     channel(2, () => {
-      ctx.fillStyle = '#454545'; ctx.fillRect(0, 0, WIDTH, HEIGHT)
-      for (const side of [-1,1]) {
-        ctx.save()
-        ctx.translate(320,448); ctx.scale(side,side)
-        polygon(ctx, [-320,-448, -38,-448, -171,-317, -295,-95, -320,0], '#e4e4e4')
-        polygon(ctx, [320,-448, 188,-448, 320,-210], '#afafaf')
-        ctx.restore()
-      }
+      const crystal = ctx.createLinearGradient(30, 200, 610, 695)
+      for (const [at, ink] of [[0,'#acacac'],[.42,'#565656'],[.67,'#484848'],[1,'#a0a0a0']]) crystal.addColorStop(at,ink)
+      ctx.fillStyle = crystal
+      ctx.fillRect(0, 0, WIDTH, HEIGHT)
       drawDie(ctx, rank, ['#666','#888','#bdbdbd','#aaa'])
     })
   }
   if (rank >= 3) channel(3, () => aperture(ctx, rank, '#fff'))
   return { data, width, height }
+}
+
+export function makeEditionMachiningMap(rank) {
+  const canvas=document.createElement('canvas')
+  canvas.width=rank===3?1280:960
+  canvas.height=canvas.width*HEIGHT/WIDTH
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
+  ctx.scale(canvas.width/WIDTH,canvas.height/HEIGHT)
+  drawEditionDie(ctx,rank,true)
+  // Knock out the original assemblies on the same die, including the shield's
+  // thin outside rim where the conduit terminals meet it.
+  ctx.globalCompositeOperation='destination-out'
+  drawDie(ctx,rank,['#fff','#fff','#fff','#fff'])
+  if (rank===3) aperture(ctx,rank,'#fff')
+  else {
+    ctx.beginPath()
+    ctx.arc(320,434,199,0,2*Math.PI)
+    ctx.fillStyle='#fff'
+    ctx.fill()
+  }
+  const {data,width,height}=ctx.getImageData(0,0,canvas.width,canvas.height)
+  return {data:new Uint8Array(data.buffer),width,height}
+}
+
+// One linear UNORM texture for both inspection and binder. Its alpha preserves
+// the original crystal cuts, aperture, logo and their existing optics.
+export function makeUrMachiningMap() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 960
+  canvas.height = 1344
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.scale(canvas.width / WIDTH, canvas.height / HEIGHT)
+  drawUrMachining(ctx, true)
+  ctx.globalCompositeOperation = 'destination-out'
+  drawDie(ctx, 4, ['#fff','#fff','#fff','#fff'])
+  polygon(ctx, [320,124, 533,434, 320,744, 107,434], '#fff')
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  return { data: new Uint8Array(data.buffer), width, height }
 }
 
 // Stamp both materials in print space; the moving illumination reveals a fixed grain.
@@ -402,11 +439,6 @@ function paperCeramic(ctx,tiltX,tiltY,time) {
   ctx.fillStyle=gradient;ctx.fillRect(0,0,WIDTH,HEIGHT)
   ctx.strokeStyle=gradient;ctx.lineWidth=.50;ctx.stroke(threads)
   ctx.fill(dust)
-  const head=(time%4)/1.35
-  if (head<1.18) {
-    ctx.setLineDash([28,600]);ctx.lineDashOffset=28-head*435
-    line(ctx,circuitRun(0),'#fffdf3dc',1.1)
-  }
   ctx.restore()
 }
 
@@ -430,40 +462,74 @@ function paperJewelFlares(ctx,tiltX,tiltY,time) {
   ctx.restore()
 }
 
-export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time = 0) {
+export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time = 0, foilSweep = 0) {
   ctx.save()
   ctx.translate(-width / 2, -height / 2)
   ctx.scale(width / WIDTH, height / HEIGHT)
   const pitch = tiltX * .9 + tiltY * .45
   const turn = 2 * Math.PI
-  if (rank === 1) {
-    const x = 320 + pitch * 520
-    const shine = ctx.createLinearGradient(x-140, 400, x+130, 525)
-    shine.addColorStop(0,'transparent'); shine.addColorStop(.49,'#d8f0ff45'); shine.addColorStop(1,'transparent')
-    ctx.globalCompositeOperation = 'screen'
-    drawDie(ctx, rank, [null,shine,shine,shine])
-  }
-  if (rank === 4) paperCeramic(ctx,tiltX,tiltY,time)
-  else if (rank >= 2) {
-    ctx.save()
-    ctx.setLineDash([19, 99])
-    ctx.lineDashOffset = -time * 77
-    ctx.globalCompositeOperation = 'screen'
-    powerBuses(ctx, ['#00f5ff','#ffb55d','#c8ced34d'][rank-2])
+  if (rank < 2) {
+    if (rank === 0) {
+      if (foilSweep > 0) {
+        ctx.save()
+        clipKiraSweep(ctx, WIDTH, HEIGHT, foilSweep)
+        drawArchiveFoil(ctx, -tiltX, tiltY, true)
+        ctx.restore()
+      }
+      archiveBackDie(ctx, null, tiltX, tiltY)
+    } else {
+      const y = 395 + pitch * 640
+      const shine = ctx.createLinearGradient(300,y-202,328,y+198)
+      for (const [at,ink] of [[0,'#afc6e000'],[.5,'#afc6e020'],[1,'#afc6e000']]) shine.addColorStop(at,ink)
+      ctx.fillStyle = shine
+      ctx.fillRect(0,0,WIDTH,HEIGHT)
+      const foil = ctx.createLinearGradient(94+pitch*490,364,542+pitch*490,203)
+      for (const [at,ink] of [[0,'#607186'],[.27,'#8f9fb0'],[.48,'#f4f8ff'],[.57,'#cbd7e3'],[.81,'#66778b'],[1,'#8594a4']]) foil.addColorStop(at,ink)
+      standardBackDie(ctx, rank, foil)
+    }
     ctx.restore()
+    return
+  }
+  if (rank === 4) {
+    paperCeramic(ctx,tiltX,tiltY,time)
+    reflectUrMachining(ctx,tiltX,tiltY,time)
+  }
+  else if (rank >= 2) {
+    if (rank === 3) {
+      const shift=tiltX*300+tiltY*115+42*Math.sin(time*.59)
+      const silk=ctx.createLinearGradient(79+shift,235,430+shift,535)
+      for(const [at,ink] of [[0,'#e4c8e900'],[.24,'#d4b3d509'],[.52,'#e3c7df22'],[.78,'#d4b3d509'],[1,'#e4c8e900']]) silk.addColorStop(at,ink)
+      ctx.save()
+      ctx.clip(new Path2D('M0 0H640V896H0Z M320 175L497 226L560 300L545 445L520 566L455 637L320 723L185 637L120 566L95 445L80 300L143 226Z'),'evenodd')
+      ctx.fillStyle=silk
+      ctx.fillRect(0,0,WIDTH,HEIGHT)
+      ctx.restore()
+    }
+    reflectEditionDie(ctx,rank,tiltX,tiltY,time)
+    if (rank === 3) drawDie(ctx,rank,dies[rank])
+    if (rank === 2) {
+      reflectSrRecord(ctx, tiltX, tiltY, time, foilSweep)
+      drawDie(ctx, rank, dies[rank], tiltX, tiltY)
+      drawLogo(ctx, rank)
+      const x = 320 + tiltX * 440 - tiltY * 210
+      const reflection = ctx.createLinearGradient(x-85,445,x+85,484)
+      reflection.addColorStop(0, 'transparent')
+      reflection.addColorStop(.48, '#f5f7fb9c')
+      reflection.addColorStop(1, 'transparent')
+      ctx.save()
+      turnEmblem(ctx, rank)
+      for (const blade of emblem) polygon(ctx, blade, reflection)
+      ctx.restore()
+    }
   }
   if (rank === 2) {
     ctx.save(); ctx.translate(320,434)
     for (let i=0;i<6;i++) {
       ctx.globalAlpha = .18 + .82 * ((1+Math.cos(turn*(i/6-time*.32)))/2)**4
-      line(ctx,[-55,-207,53,-207,74,-194],'#51fbff',4)
+      line(ctx,[-47,-174,35,-174],'#f5f7fa',4)
       ctx.rotate(turn/6)
     }
     ctx.restore()
-    const y = HEIGHT*((time/3)%1)
-    const scan = ctx.createLinearGradient(0,y-10,0,y+10)
-    scan.addColorStop(0,'transparent'); scan.addColorStop(.49,'#9df7ff94'); scan.addColorStop(1,'transparent')
-    ctx.fillStyle=scan; ctx.fillRect(0,y-10,WIDTH,20)
   }
   if (rank >= 3) {
     if (rank === 4) {
@@ -509,15 +575,6 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       ctx.restore()
     }
     ctx.restore()
-    if(rank===3) {
-      const wave=(time/2.4)%1
-      ctx.save();ctx.globalAlpha=.65*Math.sin(wave*Math.PI);ctx.strokeStyle='#e39bfa';ctx.lineWidth=3
-      ctx.beginPath();ctx.arc(320,434,Math.max(.1,wave*560),0,turn);ctx.stroke();ctx.restore()
-    } else {
-      const glint=ctx.createConicGradient(time*.85,320,448)
-      for(const [at,ink] of [[0,'#f6f8ff'],[.10,'#e4e9f4'],[.16,opalInk(time*.11+.18)],[.20,opalInk(time*.11+.45)],[.25,'#fafaff'],[.60,'#e7ebf5'],[.66,opalInk(time*.11+.68)],[.71,opalInk(time*.11+.90)],[.76,'#fafaff'],[1,'#f6f8ff']]) glint.addColorStop(at,ink)
-      ctx.strokeStyle=glint;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(9,9,622,878,19);ctx.stroke()
-    }
     drawLogo(ctx,rank)
     if (rank===4) {
       const move=tiltX*115+36*Math.sin(time*.57)

@@ -46,7 +46,15 @@ vec3 emboss(vec3 ink,vec2 uv,vec3 halfEye,float amount) {
   vec3 dye=alloy(rake*.95+.19*h.x+.18*n.x);
   float ridge=h.x*h.x;
   vec3 base=ink*(1.-amount*swath*(.09+.15*ridge));
-  return screenSsr(base,amount*(dye*(.11*ridge+spec*.68)*swath+pearl*spec*spec*.085));
+  vec3 light=amount*(dye*(.11*ridge+spec*.68)*swath+pearl*spec*spec*.085);
+  if(uIsFoil>.5) {
+    float slash;
+    float coat=kiraSweepMask(uv,slash);
+    vec3 flashes=kiraDust(uv,vec2(37.,51.),uTilt,uTime,.92,0.);
+    float peak=pow(spec,3.)*ridge*swath*amount;
+    light+=coat*peak*(kiraSpectrum(rake*2.4+h.x+n.x)*.28+flashes*1.9);
+  }
+  return screenSsr(base,light);
 }
 float softBeam(float perpendicular,float width) {
   float d=perpendicular/width;
@@ -179,6 +187,12 @@ vec3 ssrFace(vec2 p) {
   vec3 color=mix(stage,person,paper>.5?fgInk:actor.a);
   float protectedFace=paper>.5?bgProtect:max(actorProtect*actor.a,guide.g);
   color+=stageMotes(p+uTilt*.055,vec2(8.,11.),.21,8.2,1.)*(1.-smoothstep(.035,.44,protectedFace))*(1.-frame)*(.95-.46*fgInk);
+  if(uIsFoil>.5) {
+    float slash;
+    float mask=kiraSweepMask(p,slash);
+    vec3 refraction=kiraDust(p+uTilt*.061,vec2(10.,15.),uTilt,uTime,.936,.24);
+    color+=refraction*mask*(1.-smoothstep(.035,.44,protectedFace))*(1.-frame)*.73;
+  }
   return fittings(color,p);
 }
 `
