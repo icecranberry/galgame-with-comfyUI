@@ -5,7 +5,7 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule, getSetting, setSetting, repairFtsIndex } from '../db/index.js';
 import { chatSync } from '../services/lorebook/runtime.js';
-import { normalizePrivateReplyRows } from '../services/privateChatNarration.js';
+import { isEventShareCard, normalizePrivateReplyRows } from '../services/privateChatNarration.js';
 import { forgetPrivateChatReplays, getActivePrivateChat } from '../services/privateChatStreams.js';
 import { config } from '../config.js';
 import { runPersonaGeneration } from '../services/characterGenerator.js';
@@ -100,7 +100,7 @@ router.get('/', (req, res) => {
     WITH latest AS (
       SELECT MAX(id) AS id FROM messages WHERE raw_id IS NOT NULL AND conversation_id LIKE 'char_%' GROUP BY conversation_id
     )
-    SELECT m.conversation_id, m.role, m.raw_id, m.speaker, m.content, m.images, m.created_at, m.id, latest.id AS latest_id
+    SELECT m.conversation_id, m.role, m.raw_id, m.event_id, m.speaker, m.content, m.images, m.created_at, m.id, latest.id AS latest_id
     FROM latest JOIN messages tail ON tail.id=latest.id JOIN messages m ON m.raw_id=tail.raw_id
     ORDER BY m.raw_id, m.seq, m.id
   `).all();
@@ -131,7 +131,8 @@ router.get('/', (req, res) => {
   const enriched = characters.map(c => {
     const convId = `char_${c.id}`;
     const parts = normalizePrivateReplyRows(lastMap.get(convId) || [], c.display_name);
-    const last = parts.find(row => row.id === row.latest_id);
+    const tail = parts.find(row => row.id === row.latest_id);
+    const last = isEventShareCard(tail) ? parts.findLast(row => !isEventShareCard(row)) : tail;
     const userRel = userRelMap.get(c.id);
     return {
       ...c,
