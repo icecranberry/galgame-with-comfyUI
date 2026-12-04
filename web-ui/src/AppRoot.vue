@@ -10,9 +10,11 @@ import { useRoute } from 'vue-router'
 import App from './App.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import { listCharacters } from './api/index.js'
+import { useDocumentTitle } from './utils/documentTitle.js'
 
 const ExpressionStandingManager = defineAsyncComponent(() => import('./components/ExpressionStandingManager.vue'))
 const route = useRoute()
+useDocumentTitle()
 const standingPanel = shallowRef(null), standingOpen = ref(false)
 const standingConfirm = ref(null)
 
