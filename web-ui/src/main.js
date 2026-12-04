@@ -14,6 +14,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './AppRoot.vue'
+import { vContextMenu } from './composables/useContextMenu.js'
 import StandingDisplayView from './views/StandingDisplayView.vue'
 import ChatView from './views/ChatView.vue'
 import MomentsView from './views/MomentsView.vue'
@@ -60,4 +61,5 @@ const router = createRouter({ history: createWebHashHistory(), routes })
 const pinia = createPinia()
 
 const app = createApp(App).use(router).use(pinia)
+app.directive('context-menu', vContextMenu)
 router.isReady().then(() => app.mount('#app'))
