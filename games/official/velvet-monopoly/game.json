@@ -1,0 +1,14 @@
+{
+  "id": "velvet-monopoly",
+  "name": "蜜糖环岛：桃色大富翁",
+  "version": "1.1.0",
+  "author": "邻舍游戏馆",
+  "description": "和三位来客掷骰环游浮空小镇。买下庭院、升起自己的彩旗，遇上高价房租时，邀房主商量一份只属于两人的约定。",
+  "cover": "web/assets/ui/suite-cover.webp",
+  "entry": "web/index.html",
+  "serverEntry": "server/index.mjs",
+  "minAppVersion": "4.6.1",
+  "nsfw": true,
+  "permissions": ["bridge:read", "llm:chat", "image:generate", "save:rw"],
+  "tags": ["四人桌游", "地产经营", "3D", "官方"]
+}

@@ -20,7 +20,7 @@ import { getDb, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendOathRing } from './oathUtils.js';
 import { buildCharacterPersona } from './characterPersona.js';
-import { chatSync } from '../llm/llm-client.js';
+import { captureLlmRoute, chatSync } from '../llm/llm-client.js';
 
 // ── 常量 ──
 
@@ -549,7 +549,7 @@ ${characterName}: "${cleanAssistant.slice(0, 500)}"
   try {
     const { content, finishReason } = await chatSync(
       [{ role: 'user', content: prompt }],
-      { temperature: 0.5, response_format: { type: 'json_object' }, label: '情绪判断', returnMeta: true }
+      { temperature: 0.5, response_format: { type: 'json_object' }, featureId: 'private.emotion', label: '情绪判断', returnMeta: true }
     );
     // 截断时正文为空，显式识别，避免与「JSON 格式错误」混成同一条日志
     if (finishReason === 'length') {
@@ -976,7 +976,7 @@ ${hasWorld ? '请遵循 <world_setting> 中的世界观设定。\n' : ''}请回�
     const result = await chatSync(
       messages,
       // 送礼反应沿用默认 low，用户正在等回复，直接发起请求。
-      { temperature: 0.7, response_format: { type: 'json_object' }, label: '送礼反应', interactive: true }
+      { temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'gifts.reaction', label: '送礼反应', interactive: true }
     );
     let raw = result.trim();
     if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
@@ -1116,10 +1116,11 @@ ${basePrompt}\n\n角色名为「${name}${engNameSuffix}」。按上述格式写�
   const MAX_RETRIES = 3;
   let lastResult = '';
 
+  const route = captureLlmRoute('character.short');
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const result = await chatSync(
       [{ role: 'system', content: prompt }, { role: 'user', content: task }],
-      { temperature: attempt === 0 ? 0.3 : 0.5, label: '浓缩short_prompt' }
+      { temperature: attempt === 0 ? 0.3 : 0.5, ...route, label: '浓缩short_prompt' }
     );
 
     let condensed = result.trim();

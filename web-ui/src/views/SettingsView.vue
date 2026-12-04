@@ -366,7 +366,8 @@
               <span class="llm-profile-label">{{ profile.name }}</span>
               <span v-if="profile.id === editingLlmProfileId" aria-hidden="true">●</span>
             </linshe-button>
-            <linshe-button v-if="llmProfiles.length > 1 && profile.id !== activeLlmProfileId && profile.id !== fastLlmProfileId" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
+            <linshe-button v-if="llmProfiles.length > 1 && assignedProfileIds.has(profile.id)" variant="link" size="sm" :aria-label="`使用中，查看 ${profile.name} 的使用位置`" @click="showProfileUsage(profile)">使用中</linshe-button>
+            <linshe-button v-else-if="llmProfiles.length > 1" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
           </div>
           <linshe-button size="sm" variant="chip" @click="showAddProfile = true">+ 新增配置</linshe-button>
         </div>
@@ -572,7 +573,7 @@
           <!-- 后台 LLM 任务队列（仅自定义 API 时显示） -->
           <div v-if="editingLlmProfileId === activeLlmProfileId" class="toggle-row llm-option-row" style="padding-top:14px">
             <div>
-              <div class="tl">后台 LLM 任务队列</div>
+              <div class="tl">全局后台 LLM 任务队列</div>
               <div class="td">限制LLM并发数量，避免本地 LLM 过载导致雪崩</div>
             </div>
             <linshe-switch v-model="features.serializeBackgroundLLM" @change="markLlmDirty()" />
@@ -608,10 +609,12 @@
           <div class="llm-footer-actions">
             <linshe-button variant="primary" :disabled="!llmDirty || !llmHeadersValid || !llmExtraBodyValid || !llmMaxTokensValid" @click="saveLlmConfig">保存</linshe-button>
             <linshe-button variant="secondary" :loading="llmTesting" :disabled="llmTesting || !llmHeadersValid || !llmExtraBodyValid" @click="runLlmConnectionTest">测试连接</linshe-button>
-            <linshe-button variant="secondary" aria-haspopup="dialog" @click="showLlmRouting = true">快慢请求配置</linshe-button>
             <span class="llm-save-status" aria-live="polite">{{ llmDirty ? '有未保存的修改' : llmSaved ? '已保存' : '' }}</span>
           </div>
-          <linshe-button variant="link" size="sm" @click="showRelayModal = true">推荐中转站</linshe-button>
+          <div class="llm-footer-actions llm-footer-links">
+            <linshe-button variant="secondary" aria-haspopup="dialog" :loading="routingLoading" @click="openLlmRouting">按功能分配模型</linshe-button>
+            <linshe-button variant="link" size="sm" @click="showRelayModal = true">推荐中转站</linshe-button>
+          </div>
         </div>
         </div>
 
@@ -621,29 +624,19 @@
           <div class="free-egg-copy">
             <div class="free-egg-title">正在使用 opencode go 免费模型</div>
             <div class="free-egg-desc">每5小时每个IP限额200次请求</div>
-            <div class="free-egg-hint">免费模型失败会自动切换；本轮全部失败会自动关闭鸡蛋，改用自有配置重试</div>
+            <div class="free-egg-hint">开启期间所有功能暂用免费模型。免费模型全部失败时自动关闭鸡蛋，按该功能原有的配置重试。</div>
             <div class="free-egg-hint">（哈哈你被骗了，ocg现在压根没有鸡蛋了，看看特效图一乐吧。羊毛到处有，想办法打野吧</div>
           </div>
         </div>
         </Transition>
       </div>
 
-      <linshe-modal v-model="showLlmRouting" title="快慢请求配置">
-        <linshe-tabs :model-value="fastLlmProfileId ? 'split' : 'shared'" :options="routingOptions" :disabled="llmProfileBusy" size="sm" aria-label="请求配置模式" @update:model-value="changeRoutingMode" />
-        <CollapseTransition :show="Boolean(fastLlmProfileId)">
-          <div class="llm-routing-fields">
-            <div class="llm-field">
-              <span class="llm-label">快速请求</span>
-              <linshe-select :model-value="fastLlmProfileId" :options="profileOptions" :disabled="llmProfileBusy" aria-label="快速请求配置" @update:model-value="bindFastProfile" />
-              <span class="llm-field-hint">私聊聊天流、群聊聊天流、奇遇选择分支、瞄一眼和角色招募</span>
-            </div>
-            <div class="llm-field">
-              <span class="llm-label">慢速请求</span>
-              <linshe-select :model-value="activeLlmProfileId" :options="profileOptions" :disabled="llmProfileBusy" aria-label="慢速请求配置" @update:model-value="bindSlowProfile" />
-              <span class="llm-field-hint">其他请求默认使用这套配置</span>
-            </div>
-          </div>
-        </CollapseTransition>
+      <LlmRoutingModal v-model="showLlmRouting" :routing="llmRouting" :profiles="llmProfiles" @saved="onRoutingSaved" />
+      <linshe-modal v-model="profileUsageOpen" :title="`「${profileUsage.name}」的使用位置`">
+        <p class="llm-help-copy">在「按功能分配模型」中更换以下分配后，即可删除这套配置。</p>
+        <ul class="llm-profile-references">
+          <li v-for="reference in profileUsage.references" :key="reference">{{ reference }}</li>
+        </ul>
       </linshe-modal>
 
       <!-- 推荐中转站弹窗 -->
@@ -712,15 +705,17 @@
         <div class="toggle-row freq-row">
           <div>
             <div class="tl">主动聊天频率</div>
-            <div class="td">{{ freqSlider <= 0 ? '关闭主动聊天。' : `频率触发间隔约 ${chatFreqLabel}，实际时间会有浮动。` }}</div>
+            <Transition name="freq-hint" mode="out-in">
+              <div :key="proactiveFreqHint" id="proactive-freq-hint" class="td">{{ proactiveFreqHint }}</div>
+            </Transition>
           </div>
           <div class="freq-control">
-            <input
-type="range" min="0" max="1" step="0.1"
-              v-model.number="freqSlider"
-              @change="onFreqChange"
+            <linshe-slider
+              v-model="proactiveStepIndex" :min="0" :max="PROACTIVE_FREQ_STEPS.length - 1"
+              :disabled="savingProactiveFreq" aria-label="主动聊天频率" :aria-valuetext="proactiveStep.label"
+              aria-describedby="proactive-freq-hint" @change="saveProactiveFrequency"
             />
-            <span class="freq-val">{{ chatFreqLabel }}</span>
+            <span class="freq-val">{{ proactiveStep.label }}</span>
           </div>
         </div>
 
@@ -1329,8 +1324,9 @@ import { validateVertexServiceAccount } from '../api/index.js'
 import { ref, reactive, computed, onMounted, inject, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
+import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, activateLlmProfile, getLlmProfileConfig, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -1505,14 +1501,36 @@ const connDirty = ref(false)
 const connSaved = ref(false)
 const features = reactive({ memory: false, serializeBackgroundLLM: false, backgroundLLMMaxConcurrency: 3, mergeMessages: false, weather: true })
 const savingNarration = ref(false)
-const freqSlider = ref(0.5)
 const eventFreqSlider = ref(1)
-// 仅换算显示，保留原有 0~1 参数；公式对应两个 scheduler 的现有间隔。
 function frequencyTimeLabel(minutes) {
   return minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`
 }
-const chatFreqLabel = computed(() => freqSlider.value <= 0
-  ? '关闭' : frequencyTimeLabel(Math.round(8 + (1 - freqSlider.value) / 0.9 * 112)))
+const PROACTIVE_FREQ_STEPS = [
+  { value: 0, label: '关闭' },
+  ...[1440, 720, 480, 240, 120, 60, 30, 15].map(minutes => ({
+    value: 120 / minutes, label: frequencyTimeLabel(minutes),
+  })),
+  { value: 1, mode: 'smart', label: '默认' },
+]
+const proactiveStepIndex = ref(PROACTIVE_FREQ_STEPS.length - 1)
+const proactiveStep = computed(() => PROACTIVE_FREQ_STEPS[proactiveStepIndex.value])
+const savingProactiveFreq = ref(false)
+const proactiveFreqHint = computed(() => {
+  if (!proactiveStep.value.value) return '角色不会自动发起对话。'
+  if (proactiveStep.value.mode === 'smart') return '按好感度、情绪与互动间隔自动调整节奏。'
+  return `全局约每 ${proactiveStep.value.label} 由一位清醒且空闲的角色发起对话。`
+})
+function savedProactiveStep() {
+  const { proactiveChatFreq: value = 1, proactiveChatMode: mode } = features
+  if (value <= 0) return 0
+  if (mode !== 'interval') return PROACTIVE_FREQ_STEPS.length - 1
+  // 旧客户端允许任意系数，展示最接近的有效间隔。
+  const intervals = PROACTIVE_FREQ_STEPS.slice(1, -1)
+  const target = 120 / value
+  const nearest = intervals.reduce((best, step) =>
+    Math.abs(120 / step.value - target) < Math.abs(120 / best.value - target) ? step : best)
+  return PROACTIVE_FREQ_STEPS.indexOf(nearest)
+}
 const eventFreqLabel = computed(() => eventFreqSlider.value <= 0
   ? '关闭' : frequencyTimeLabel(Math.round(30 / eventFreqSlider.value)))
 // 具体时间档控制角色的统一间隔；镇民保留默认排期，关闭档同时关闭两者。
@@ -1977,7 +1995,7 @@ async function applyRelayConfig(station) {
     await switchProfile(created.id)
     if (editingLlmProfileId.value !== created.id) return
     showRelayModal.value = false
-    toastFn?.(fastLlmProfileId.value ? `已新增「${name}」` : `已新增并启用「${name}」`, 'success')
+    toastFn?.(`已新增「${name}」`, 'success')
   } catch (err) {
     toastFn?.('快速配置失败: ' + (err.message || '未知错误'), 'error')
   } finally {
@@ -2067,7 +2085,10 @@ async function toggleFreeEgg() {
   try {
     const result = await setLlmFreeEgg(freeEgg.value)
     if (result.ok) {
-      showLlmProfile(activeLlmProfileId.value, result)
+      settingsStore.setHasApiKey(result.hasApiKey)
+      if (!freeEgg.value && editingLlmProfileId.value === activeLlmProfileId.value && !llmDirty.value) {
+        showLlmProfile(activeLlmProfileId.value, result)
+      }
       toastFn?.(freeEgg.value ? '已开启每日免费鸡蛋 🥚' : '已恢复自有 LLM 配置', 'success')
     }
   } catch (err) {
@@ -2160,17 +2181,35 @@ async function loadAvailableModels() {
 // ── LLM Profile 切换 ──
 const showLlmHelp = ref(false)
 const showLlmRouting = ref(false)
+const routingLoading = ref(false)
 const llmProfiles = ref([])
-const activeLlmProfileId = ref('')
-const fastLlmProfileId = ref('')
+const llmRouting = ref({ defaultProfileId: '', moduleProfiles: {}, featureProfiles: {}, modules: [] })
+const activeLlmProfileId = computed(() => llmRouting.value.defaultProfileId)
+const assignedProfileIds = computed(() => new Set([
+  activeLlmProfileId.value,
+  ...Object.values(llmRouting.value.moduleProfiles),
+  ...Object.values(llmRouting.value.featureProfiles),
+]))
+const profileUsageOpen = ref(false)
+const profileUsage = ref({ name: '', references: [] })
+function showProfileUsage(profile) {
+  const { defaultProfileId, moduleProfiles, featureProfiles, modules } = llmRouting.value
+  const references = defaultProfileId === profile.id ? ['全局默认'] : []
+  for (const group of modules) {
+    if (moduleProfiles[group.id] === profile.id) references.push(group.features.length ? group.name + '默认' : group.name)
+    for (const feature of group.features) {
+      if (featureProfiles[feature.id] === profile.id) references.push(group.name + ' · ' + feature.name)
+    }
+  }
+  profileUsage.value = { name: profile.name, references }
+  profileUsageOpen.value = true
+}
 const editingLlmProfileId = ref('')
 const llmProfileBusy = ref(false)
-const profileOptions = computed(() => llmProfiles.value.map(({ id, name }) => ({ value: id, label: name })))
-const routingOptions = [{ value: 'shared', label: '共用配置' }, { value: 'split', label: '分开配置' }]
 const llmSetupMode = ref('loading')
 const llmCardFirst = ref(false)
 const canReturnToGuidedSetup = computed(() => !llmDirty.value && !freeEgg.value && canUseDeepseekSetup({
-  llm: llmPreview.value, llmProfiles: llmProfiles.value, fastLlmProfileId: fastLlmProfileId.value, features,
+  llm: llmPreview.value, llmProfiles: llmProfiles.value, llmRouting: llmRouting.value, features,
 }))
 function openFullLlmSetup() {
   writeLlmSetupPreference(localStorage, 'full')
@@ -2209,12 +2248,30 @@ watch(() => showAddProfile.value, async (v) => {
   }
 })
 
-async function loadLlmProfiles(data) {
-  const result = data || await getLlmProfiles()
-  llmProfiles.value = result.profiles || result.llmProfiles || []
-  activeLlmProfileId.value = result.activeProfileId || result.activeLlmProfileId || ''
-  fastLlmProfileId.value = result.fastProfileId || result.fastLlmProfileId || ''
-  if (!editingLlmProfileId.value) editingLlmProfileId.value = activeLlmProfileId.value
+function applyRouting(routing) {
+  llmRouting.value = routing
+  const profile = llmProfiles.value.find(item => item.id === routing.defaultProfileId)
+  if (profile) settingsStore.setHasApiKey(freeEgg.value || (profile.connectionType === 'vertexai' ? profile.hasVertexServiceAccount : profile.hasApiKey))
+}
+
+async function openLlmRouting() {
+  if (routingLoading.value || llmProfileBusy.value || freeEggBusy.value) return
+  routingLoading.value = true
+  try {
+    const [routing, { profiles }] = await Promise.all([getLlmRouting(), getLlmProfiles()])
+    llmProfiles.value = profiles
+    applyRouting(routing)
+    if (!freeEgg.value) showLlmRouting.value = true
+  } catch (error) {
+    toastFn?.(error.message || '读取模型分配失败', 'error')
+  } finally {
+    routingLoading.value = false
+  }
+}
+
+function onRoutingSaved(routing) {
+  applyRouting(routing)
+  toastFn?.('模型分配已保存', 'success')
 }
 
 function showLlmProfile(id, savedConfig) {
@@ -2257,30 +2314,8 @@ async function changeProfile(action) {
   }
 }
 
-function changeRoutingMode(mode) {
-  return bindFastProfile(mode === 'split' ? activeLlmProfileId.value : null)
-}
-
-function bindFastProfile(id) {
-  return changeProfile(async () => {
-    const result = await setLlmRouting(id)
-    fastLlmProfileId.value = result.fastProfileId || ''
-    showLlmProfile(id || activeLlmProfileId.value, result.llmConfig)
-  })
-}
-
-function bindSlowProfile(id) {
-  return changeProfile(async () => {
-    const result = await activateLlmProfile(id)
-    activeLlmProfileId.value = result.activeProfileId
-    llmProfiles.value = result.profiles
-    showLlmProfile(id, result.llmConfig)
-  })
-}
-
 function switchProfile(id) {
   if (id === editingLlmProfileId.value) return
-  if (!fastLlmProfileId.value) return bindSlowProfile(id)
   return changeProfile(async () => showLlmProfile(id, await getLlmProfileConfig(id)))
 }
 
@@ -2292,9 +2327,9 @@ async function addProfile() {
     showAddProfile.value = false
     newProfileName.value = ''
     llmProfiles.value = result.profiles
-    if (fastLlmProfileId.value) await switchProfile(result.createdId)
+    await switchProfile(result.createdId)
   } catch (err) {
-    console.error('[llm] add profile failed:', err)
+    toastFn?.(err.message || '新增配置失败', 'error')
   }
 }
 
@@ -2317,13 +2352,12 @@ async function removeProfile(id) {
     const result = await deleteLlmProfile(id)
     if (result.ok) {
       llmProfiles.value = result.profiles || []
-      activeLlmProfileId.value = result.activeProfileId || ''
       if (editingLlmProfileId.value === id) {
         showLlmProfile(activeLlmProfileId.value, await getLlmProfileConfig(activeLlmProfileId.value))
       }
     }
   } catch (err) {
-    console.error('[llm] delete profile failed:', err)
+    toastFn?.(err.message || '删除配置失败', 'error')
   }
 }
 
@@ -2362,7 +2396,7 @@ onMounted(async () => {
     settingsStore.setComfySize(data.comfy.width, data.comfy.height)
     settingsStore.privateChatNarration ??= data.features?.privateChatNarration ?? false
     Object.assign(features, data.features)
-    freqSlider.value = features.proactiveChatFreq ?? 0.5
+    proactiveStepIndex.value = savedProactiveStep()
     eventFreqSlider.value = features.eventFreq ?? 1
     momentFreqStepIdx.value = momentStepFromValue(features.momentFreq, features.momentFreqMode)
     backgroundConcurrency.value = features.backgroundLLMMaxConcurrency ?? 3
@@ -2376,7 +2410,8 @@ onMounted(async () => {
       disturbSkipWeekends.value = data.disturb.skipWeekends ?? false
     }
     weatherCity.value = data.weather?.city || ''
-    await loadLlmProfiles(data)
+    llmProfiles.value = data.llmProfiles || []
+    llmRouting.value = data.llmRouting || await getLlmRouting()
     freeEgg.value = data.llm?.freeEgg === true
     showLlmProfile(activeLlmProfileId.value, data.llm)
     if (data.workflow) {
@@ -2802,10 +2837,20 @@ async function saveNarration(enabled) {
 
 
 // 滑块松手时触发，持久化到后端并更新 features
-async function onFreqChange() {
-  const v = freqSlider.value
-  features.proactiveChatFreq = v
-  try { await updateProactiveFreq(v) } catch { /* 非关键 */ }
+async function saveProactiveFrequency() {
+  const step = proactiveStep.value
+  savingProactiveFreq.value = true
+  try {
+    const saved = await updateProactiveFreq(step.value, step.mode || 'interval')
+    features.proactiveChatFreq = saved.proactiveChatFreq
+    features.proactiveChatMode = saved.proactiveChatMode
+    toastFn?.(step.value ? `主动聊天频率已设为「${step.label}」` : '已暂停主动聊天', 'success')
+  } catch (error) {
+    proactiveStepIndex.value = savedProactiveStep()
+    toastFn?.(`主动聊天频率保存失败：${error.message}`, 'error')
+  } finally {
+    savingProactiveFreq.value = false
+  }
 }
 
 async function onEventFreqChange() {
@@ -3490,6 +3535,8 @@ function resetTestPrompts() {
 
 .td { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 
+.freq-hint-enter-active, .freq-hint-leave-active { transition: opacity .3s ease; }
+.freq-hint-enter-from, .freq-hint-leave-to { opacity: 0; }
 .freq-control {
   display: flex; align-items: center; gap: 10px; flex-shrink: 0;
 }
@@ -3807,6 +3854,7 @@ function resetTestPrompts() {
 .llm-profile-item { display: flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
 .llm-profile-item > :first-child { min-width: 0; max-width: 100%; }
 .llm-profile-label { min-width: 0; overflow-wrap: anywhere; white-space: normal; text-align: left; }
+.llm-profile-references { margin: 0; padding-left: 20px; color: var(--text-primary); font-size: var(--fs-sm); line-height: 1.7; }
 .llm-inline-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .llm-section { padding: 10px 0; border-top: 1px solid var(--glass-border); }
 .llm-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin-bottom: 6px; }
@@ -3822,7 +3870,6 @@ function resetTestPrompts() {
 .llm-key-row > :first-child, .llm-model-row > :first-child { flex: 1; min-width: 0; }
 .llm-model-row > :last-child { flex-shrink: 0; }
 .llm-parameter-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
-.llm-routing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; padding-top: 10px; }
 .llm-field-hint, .llm-token-hint { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.6; overflow-wrap: anywhere; }
 .llm-token-hint.is-invalid, .model-fetch-error { color: var(--danger); }
 .model-fetch-error { margin: 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
@@ -3839,6 +3886,7 @@ function resetTestPrompts() {
 .llm-json-textarea { min-height: 72px; font-family: monospace; font-size: 12px; resize: vertical; }
 .llm-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--glass-border); padding-top: 10px; }
 .llm-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.llm-footer-links { margin-inline-start: auto; justify-content: flex-end; }
 .llm-help-copy { margin: 0 0 12px; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.7; }
 .llm-help-section + .llm-help-section { border-top: 1px solid var(--glass-border); margin-top: 20px; padding-top: 20px; }
 .llm-help-section h4 { margin-bottom: 10px; }

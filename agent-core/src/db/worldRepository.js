@@ -111,10 +111,10 @@ export function getGlobalRule(key) {
  *   无需角色扮演的流程可传 false 省略该块。
  * @param {string} [options.override] - 本次使用的破限词正文，缺省时读取全局配置。
  */
-export function getSystemRules({ roleplay = true, override = config.systemRules.content } = {}) {
+export function getSystemRules({ roleplay = true, override = config.systemRules.content, thinkingMode = config.llm.thinkingMode } = {}) {
   const body = override?.trim() ? override : SYSTEM_RULES_CONTENT;
   let rules = body + '\n\n' + CORE_RULES_CONTENT;
-  if (config.llm.thinkingMode === 'enabled') {
+  if (thinkingMode === 'enabled') {
     rules += '\n' + THINKING_CHAIN_ZH_CONTENT;
   }
   return roleplay ? rules + '\n\n' + SYSTEM_ROLEPLAY_RULE : rules;

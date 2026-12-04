@@ -1814,7 +1814,7 @@ async function runEncounterDialogue(enc) {
     const content = await chatWithPreset(messages, {
       temperature: 0.9,
       response_format: { type: 'json_object' },
-      label: '小镇相遇对话',
+      featureId: 'town.encounter', label: '小镇相遇对话',
     });
     if (enc.generation !== state.generation || state.encounters.get(enc.id) !== enc) return;
     const parsed = safeJsonParse(content);
@@ -1885,7 +1885,7 @@ async function runEncounterSummary(enc) {
     ], {
       temperature: 0.5,
       response_format: { type: 'json_object' },
-      label: '小镇相遇摘要',
+      featureId: 'town.encounterSummary', label: '小镇相遇摘要',
     });
     if (enc.generation !== state.generation) return;
     const parsed = safeJsonParse(content);
@@ -2031,7 +2031,7 @@ function maybeStatusBubbles(now) {
     ], {
       temperature: 0.95,
       response_format: { type: 'json_object' },
-      label: '小镇状态气泡',
+      featureId: 'town.bubble', label: '小镇状态气泡',
     });
 
     if (generation !== state.generation) return;

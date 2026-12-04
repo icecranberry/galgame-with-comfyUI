@@ -27,6 +27,16 @@ export function privateReplyText(content, narration, characterName) {
   return dialogue.join('\n').trim();
 }
 
+export function isEventShareCard(row) {
+  if (row?.event_id == null) return false;
+  if (row.raw_id == null) return true;
+  if (!row.content?.startsWith('{')) return false;
+  try {
+    const card = JSON.parse(row.content);
+    return typeof card.title === 'string' && Object.hasOwn(card, 'expires_at');
+  } catch { return false; }
+}
+
 // 旧版关闭开关时，分句器可能把一行旁白拆成多个标为 character 的气泡。
 // 同一 raw_id 内的后续碎片继承上一个显式标签，只修正读取结果。
 export function normalizePrivateReplyRows(rows, characterName) {
@@ -101,4 +111,18 @@ export function splitPrivateReply(content, narration, characterName) {
   const splitter = createPrivateReplySplitter(narration, characterName);
   const parts = [...splitter.feed(content).segments, ...splitter.flushAll().segments];
   return narration ? parts : parts.filter(part => part.speaker !== 'narrator');
+}
+
+export function stripTags(content) {
+  return content
+    // 完整 JSON prompt 标签：处理 {"prompt":"..."} 和 {“prompt“:"..."} 等变体
+    .replace(/\{[“”"]?prompt[“”"]?\s*:\s*[“”"](?:[^“”"]|\\[“”"])*[“”"]\}/gi, '')
+    // 兜底：闸门漏过的未闭合或格式异常的 prompt 标签（从 {prompt": 开始清到行尾）
+    .replace(/\{[“”"]?prompt[“”"]?\s*:\s*[“”"].*$/gm, '')
+    .replace(/<generate>[\s\S]*?<\/generate>/gi, '')
+    .replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi, '')
+    .replace(/<\/?needImage\s*\/?>/gi, '')
+    .replace(/<br\s*\/?>/gi, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
 }

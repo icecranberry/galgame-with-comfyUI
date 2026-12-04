@@ -4,10 +4,10 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
-import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, setFastLlmProfile, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
+import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, getLlmRouting, updateLlmRouting, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
   getGlobalLoraSettings, updateGlobalLora, addGlobalLoraPreset, activateGlobalLoraPreset, deleteGlobalLoraPreset, updateGlobalLoraLibrary, getDraftLlmApiKey,
 } from '../config.js';
-import { resetClient, chatSync, resetFreeEggFailureCount, testLlmConnection } from '../llm/llm-client.js';
+import { resetClient, chatSync, resetFreeEggFailureCount, testLlmConnection, captureLlmRoute, getLlmRouteContext } from '../llm/llm-client.js';
 import { normalizeModelCapabilities } from '../llm/modelCapabilities.js';
 import { parseServiceAccount, getVertexAccessToken, listVertexModels } from '../llm/vertex-client.js';
 import { getDb, getSystemRules } from '../db/index.js';
@@ -168,7 +168,7 @@ router.get('/', (req, res) => {
     llm: getLlmConfig(),
     llmProfiles: getLlmProfiles(),
     activeLlmProfileId: getActiveProfileId(),
-    fastLlmProfileId: config.llmRouting.fastProfileId || null,
+    llmRouting: getLlmRouting(),
     novelaiProfiles: getNovelaiProfiles(),
     activeNovelaiProfileId: getActiveNovelaiProfileId(),
     disturb: {
@@ -340,12 +340,10 @@ router.put('/hires', (req, res) => {
 // PUT /api/config/features — 更新功能开关
 router.put('/features', (req, res) => {
   const { key, value } = req.body;
-  if (!key || !(key in config.features)) {
+  if (!updateFeatureFlag(key, value)) {
     return res.status(400).json({ error: `Invalid feature key: ${key}` });
   }
-  updateFeatureFlag(key, value);
   if (key === 'privateChatNarration') broadcast('private_chat_narration', { enabled: config.features.privateChatNarration });
-  if (key === 'proactiveChat') restartProactiveFreq();
   if (key === 'serializeBackgroundLLM') {
     applyFromConfig(config);
   }
@@ -356,15 +354,17 @@ router.put('/features', (req, res) => {
   res.json({ ok: true, features: config.features });
 });
 
-// PUT /api/config/proactive-freq — 更新主动聊天频率 0~1
+// 旧客户端只提交数值：0 暂停，正数选择对应的固定间隔。
 router.put('/proactive-freq', (req, res) => {
-  const { value } = req.body;
-  if (value == null || typeof value !== 'number' || value < 0 || value > 1) {
-    return res.status(400).json({ error: 'value must be 0~1' });
+  const { value, mode = 'interval' } = req.body || {};
+  if (!Number.isFinite(value) || value < 0 || value > 8 || !['smart', 'interval'].includes(mode)) {
+    return res.status(400).json({ error: '频率须在 0 到 8 之间，模式须为 smart 或 interval' });
   }
-  updateProactiveFreq(value);
-  restartProactiveFreq();
-  res.json({ ok: true, proactiveChatFreq: config.features.proactiveChatFreq });
+  if (config.features.proactiveChatFreq !== value || config.features.proactiveChatMode !== mode) {
+    updateProactiveFreq(value, mode);
+    restartProactiveFreq();
+  }
+  res.json({ ok: true, proactiveChatFreq: config.features.proactiveChatFreq, proactiveChatMode: config.features.proactiveChatMode });
 });
 
 // PUT /api/config/event-freq — 更新奇遇触发频率 0~1
@@ -430,10 +430,13 @@ function selectLlmProfile(req, res, next) {
 
 router.get('/llm', selectLlmProfile, (req, res) => res.json(getLlmConfig(req.llmConnection)));
 
+router.get('/llm/routing', (_req, res) => res.json(getLlmRouting()));
+
 router.put('/llm/routing', (req, res) => {
-  const result = setFastLlmProfile(req.body?.fastProfileId);
-  if (!result.ok) return res.status(400).json(result);
-  res.json({ ok: true, fastProfileId: config.llmRouting.fastProfileId || null, llmConfig: getLlmConfig(getProfileConnection(req.body.fastProfileId)) });
+  const result = updateLlmRouting(req.body);
+  if (!result.ok) return res.status(result.status || 400).json(result);
+  applyFromConfig(config);
+  res.json(result);
 });
 
 // PUT /api/config/llm — 更新 LLM 配置
@@ -588,7 +591,7 @@ router.post('/llm/models', selectLlmProfile, async (req, res) => {
 
 // GET /api/config/llm/profiles — 获取所有 profile
 router.get('/llm/profiles', (req, res) => {
-  res.json({ profiles: getLlmProfiles(), activeProfileId: getActiveProfileId(), fastProfileId: config.llmRouting.fastProfileId || null });
+  res.json({ profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
 });
 
 // POST /api/config/llm/profiles — 新增 profile（默认快照当前 LLM 配置，可传字段覆盖）
@@ -604,7 +607,7 @@ router.post('/llm/profiles', selectLlmProfile, (req, res) => {
 // DELETE /api/config/llm/profiles/:id — 删除 profile
 router.delete('/llm/profiles/:id', (req, res) => {
   const result = deleteLlmProfile(req.params.id);
-  if (!result.ok) return res.status(400).json(result);
+  if (!result.ok) return res.status(result.status || 400).json(result);
   resetClient();
   res.json({ ok: true, profiles: getLlmProfiles(), activeProfileId: getActiveProfileId() });
 });
@@ -1080,7 +1083,7 @@ router.post('/world-settings/:id/language-style/polish', async (req, res) => {
       worldContent: world.content,
       worldId: world.id,
     });
-    const result = await chatSyncWithLorebook(messages, { temperature: 0.7, label: '语言风格润色', lorebook });
+    const result = await chatSyncWithLorebook(messages, { featureId: 'world.languageStylePolish', temperature: 0.7, label: '语言风格润色', lorebook });
     const polished = (result || '').trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/, '$1').trim();
     if (!polished) return res.status(502).json({ error: 'AI 生成结果为空，请重试' });
     res.json({ ok: true, content: polished });
@@ -1099,10 +1102,9 @@ router.post('/world-settings/polish', async (req, res) => {
   }
 
   try {
-    const model = config.llm.model || 'deepseek-chat';
-
     const override = typeof req.body?.jailbreak === 'string' ? req.body.jailbreak.trim() : '';
-    const jailbreak = getSystemRules({ roleplay: false, override: override || undefined });
+    const route = captureLlmRoute('world.polish');
+    const jailbreak = getSystemRules({ roleplay: false, override: override || undefined, thinkingMode: getLlmRouteContext(route).thinkingMode });
 
 const systemPrompt = `你是一名资深的世界观设定师，擅长撰写「酒馆AI世界书（World Info / Lorebook）」风格的设定文本，服务于沉浸式角色扮演。
 
@@ -1150,7 +1152,7 @@ const systemPrompt = `你是一名资深的世界观设定师，擅长撰写「�
     msgs.push({ role: 'system', content: systemPrompt });
     msgs.push({ role: 'user', content: userPrompt });
 
-    const result = await chatSync(msgs, { model, temperature: 0.7, label: '世界观润色' });
+    const result = await chatSync(msgs, { ...route, temperature: 0.7, label: '世界观润色' });
 
     // 防御：剥离可能包裹输出的 Markdown 代码块
     let polished = (result || '').trim();

@@ -176,7 +176,7 @@ export function startAllStandingBatches({ mode, requirement = '', outfitScene = 
   return result;
 }
 
-export async function generateStandingPrompts(char, slots, requirement, persona, outfitScene = 'work', { player = false, readAvatar = readPlayerAvatar, chat = chatSync, drinkState, signal } = {}) {
+export async function generateStandingPrompts(char, slots, requirement, persona, outfitScene = 'work', { player = false, readAvatar = readPlayerAvatar, chat = chatSync, drinkState, signal, featureId = 'character.expression' } = {}) {
   const avatarImage = player ? await readAvatar() : null;
   const { messages, lorebook } = buildStandingPromptRequest({
     systemRules: getWorldSetting() ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false }),
@@ -185,7 +185,7 @@ export async function generateStandingPrompts(char, slots, requirement, persona,
     requirement, outfitScene, player, avatarImage, drinkState,
   });
   const options = {
-    temperature: 0.7, label: drinkState ? '酒馆临时立绘提示词' : '批量立绘提示词', retries: drinkState ? 0 : 4,
+    featureId, temperature: 0.7, label: drinkState ? '酒馆临时立绘提示词' : '批量立绘提示词', retries: drinkState ? 0 : 4,
     ...(!drinkState && { response_format: { type: 'json_object' } }),
     ...(signal && { signal }),
     ...(lorebook && { lorebook }),
@@ -235,7 +235,7 @@ export function generateStandingTouchLines(char) {
     systemRules:getSystemRulesWithWorld({roleplay:false}),
     worldRule:getWorldSetting()?getWorldIntegrationRule('interaction'):'当前未启用世界观，按角色资料与本次任务创作，不补造世界设定。',
   });
-  return chatSync(messages, { temperature: 0.8, response_format: { type: 'json_object' }, label: '立绘触摸台词', signal: AbortSignal.timeout(90000), timeout: 90000, retries: 0, maxRetries: 0, freeEggFailover: false });
+  return chatSync(messages, { temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'character.touch', label: '立绘触摸台词', signal: AbortSignal.timeout(90000), timeout: 90000, retries: 0, maxRetries: 0, freeEggFailover: false });
 }
 
 export function regenerateStandingTouchLines(id, expectedVersion) {

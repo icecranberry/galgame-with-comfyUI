@@ -1,5 +1,6 @@
 import { createPresetRepository } from '../../db/presetRepository.js';
 import { compilePreset, injectPreset, messageText } from './engine.js';
+import { findDynamicContextEnd } from '../chatMessageText.js';
 
 // 由创作提示词组装流程显式调用，底层请求客户端不调用此入口。
 async function activePreset() {
@@ -48,13 +49,22 @@ export function createPresetRuntime({ getActivePreset = activePreset, getContext
     }
     // 此闭包属于同一次业务生成，包括重试和记忆续接。
     // 后续的新生成请求会重新编译当时启用的预设。
-    const apply = nextMessages => injectPreset(nextMessages, report, { placement: opts.presetPlacement, frozenPrefix: opts.frozenPrefix });
-    if (report && opts.presetPlacement === 'cache') {
-      for (const row of report.entries) if (row.reason === 'included') {
-        row.actualAnchor = row.cacheTier === 'dynamic' || report.staticUpdate ? 'before-last-user' : opts.frozenPrefix ? 'frozen-session-prefix' : 'after-system0';
+    const currentTask = opts.lorebook?.currentTask;
+    const apply = nextMessages => {
+      const lastUser = nextMessages.findLast(m => m.role === 'user');
+      const tailInUser = opts.presetTailInUser && findDynamicContextEnd(lastUser?.content, currentTask) >= 0;
+      if (report && opts.presetPlacement === 'cache') {
+        for (const row of report.entries) if (row.reason === 'included') {
+          row.actualAnchor = row.cacheTier === 'dynamic' || report.staticUpdate
+            ? tailInUser ? 'last-user-before-task' : 'before-last-user'
+            : opts.frozenPrefix ? 'frozen-session-prefix' : 'after-system0';
+        }
       }
+      return injectPreset(nextMessages, report, { placement: opts.presetPlacement, frozenPrefix: opts.frozenPrefix, tailInUser, currentTask });
+    };
+    if (report && opts.presetPlacement === 'cache') {
       report.warnings = report.warnings.filter(w => !w.startsWith('预设含动态或未知宏'));
-      if (report.dynamic) report.warnings.push('高缓存模式：首个动态或未知宏及后续条目放在末条 user 之前，固定前段保持稳定');
+      if (report.dynamic) report.warnings.push('高缓存模式：首个动态或未知宏及后续条目放在本轮任务之前，固定前段保持稳定');
     }
     return { messages:apply(messages), report, apply };
   }

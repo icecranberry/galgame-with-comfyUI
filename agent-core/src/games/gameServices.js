@@ -6,11 +6,16 @@ import { estimateTokens } from '../services/lorebook/engine.js';
 import { getTimeTag } from '../services/timeLight.js';
 import { appendWorldLanguageStyle } from '../services/worldLanguageStyle.js';
 import { appendReplay, fitNativeReplay, GAME_REPLAY_RULE } from './trpgReplay.js';
+import { captureLlmRoute, chatAgentStream, chatSync, getLlmRouteContext } from '../llm/llm-client.js';
+import { applyRouteSystemRules } from '../llm/routeSystemRules.js';
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
+import { characterLoraActor } from '../services/characterLoraPrompt.js';
+import { imageUrlExists } from '../services/imagePaths.js';
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { recordedParallelLifeFrame } from './parallelLifeHost.js';
+import { createHoloCardsHost } from './holoCardsHost.js';
 
 const JSON_OBJECT = { type: 'json_object' };
 const GAME_IMAGE_PROMPT_OPTIONS = { alreadyPrepared: true, disableRAG: true, scene: 'game', workflowScene: 'events', promptScene: 'events' };
@@ -24,6 +29,7 @@ function jsonModeRejected(error) {
 
 export function createGameServices(gameId, repo, assertPermission) {
   const controller = new AbortController();
+  const holo = gameId === 'holo-card-arena' && repo.game(gameId)?.source === 'official';
   const active = () => {
     const game = repo.game(gameId);
     if (!game?.installed || !game.enabled) throw bad('游戏未安装或已停用', 409);
@@ -80,12 +86,12 @@ export function createGameServices(gameId, repo, assertPermission) {
     console.log(`[trpg-context] ${budget.model} window=${budget.contextWindow} source=${budget.source} output=${budget.maxOutputTokens} inputLimit=${budget.inputLimit} estimated=${promptTokens(next.messages, tools)} archived=${next.replay.start}`);
     return { ...prepared, messages: next.messages };
   }
-  async function chat(messages, options, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort } = {}) {
+  async function chat(messages, options, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort, route } = {}) {
     active(); assertPermission('llm:chat');
     if (!Array.isArray(messages) || !messages.length || messages.some(m => !['system', 'user', 'assistant', 'tool'].includes(m.role) || typeof m.content !== 'string') ||
       (!budget && (messages.length > 100 || JSON.stringify(messages).length > 180000))) throw bad('LLM 消息格式或长度不合法');
     const { prepareLorebook } = await import('../services/lorebook/runtime.js');
-    const requestOptions = { temperature: Math.max(0, Math.min(2, Number(options.temperature) || 0.7)), label: `游戏:${gameId}`,
+    const requestOptions = { ...route, temperature: Math.max(0, Math.min(2, Number(options.temperature) || 0.7)), label: `游戏:${gameId}`,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(240000), ...(signal ? [signal] : [])]), retries: 0,
       ...(options.responseFormat === 'json' ? { response_format: JSON_OBJECT } : {}),
       forceThinkingMode,
@@ -94,11 +100,10 @@ export function createGameServices(gameId, repo, assertPermission) {
       ...(budget || forceThinkingMode === 'enabled' ? { freeEggFailover: false } : {}) };
     const lorebook = options.lorebook ?? false;
     const prepared = await prepareLorebook(messages, lorebook === false ? false : (lorebook || {}));
-    const { chatSync, chatAgentStream } = await import('../llm/llm-client.js');
     async function completeText(input) {
       try { return await chatSync(input, requestOptions); }
       catch (error) {
-        if (gameId !== 'trpg-simulator' || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
+        if ((!holo && gameId !== 'trpg-simulator') || !requestOptions.response_format || !jsonModeRejected(error)) throw error;
         requestOptions.signal.throwIfAborted();
         console.warn(`[游戏:${gameId}] 接口拒绝 JSON 模式，按普通格式重试`);
         delete requestOptions.response_format;
@@ -106,10 +111,10 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     }
     // 单次提交工具只提供输出参数，游戏在整批验证通过后才执行行动。
-    async function collectOutput() {
+    async function collectOutput(input) {
       const name = outputTool.function.name;
       try {
-        for await (const event of chatAgentStream(prepared.messages, { tools: [outputTool],
+        for await (const event of chatAgentStream(input, { ...route, tools: [outputTool],
           toolChoice: { type: 'function', function: { name } },
           terminalTool: name, forceThinking: false, forceThinkingMode, thinkingEffort, requestBudget: budget,
           label: `游戏:${gameId}:RL`, signal: requestOptions.signal })) {
@@ -136,15 +141,16 @@ export function createGameServices(gameId, repo, assertPermission) {
         if (![400, 422, 501].includes(Number(error.status)) ||
             !/tool[_ ]?choice|tool calling|tools|function calling|function declaration|INVALID_ARGUMENT/i.test(error.message)) throw error;
         console.warn(`[游戏:${gameId}:RL] 接口拒绝 ${name} 工具，转为 JSON 提交`);
-        return completeText(prepared.messages);
+        return completeText(input);
       }
     }
-    let result = outputTool ? await collectOutput() : await completeText(prepared.messages);
+    const complete = outputTool ? collectOutput : completeText;
+    let result = await complete(prepared.messages);
     if (retry && !retry.accepts(result)) {
       requestOptions.signal.throwIfAborted();
       const task = messages.at(-1);
       const revised = [...messages.slice(0, -1), { ...task, content: task.content + retry.taskSuffix }];
-      result = outputTool ? await collectOutput() : await completeText(await prepared.reapply(revised));
+      result = await complete(await prepared.reapply(revised));
       retry.accepts(result);
     }
     prepared.commit();
@@ -152,28 +158,29 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
   const llm = {
     chat(messages, options = {}, { signal } = {}) {
-      return chat(messages, options, signal);
+      return chat(messages, options, signal, { route: captureLlmRoute('games') });
     },
     async request({
       rules, taskPersona = '', personas = [], stableData = '', publicHistory = [], data = '', turnData = '', task, scope = 'turn', timeline,
       includeWorldSetting = true, worldScope = 'interaction', characterName, characterNames, expressionRules = '', worldSnapshot,
       scanData = [data, turnData].filter(Boolean).join('\n\n'),
-    }) {
+    }, thinkingMode) {
       const usesReplay = useReplay({ timeline });
       const tavernDialogue = gameId === 'midnight-tavern' && ['opening', 'chat', 'tasting'].includes(scope);
+      const velvet = gameId === 'velvet-monopoly' && repo.game(gameId)?.source === 'official';
       const { getSystemRules, getSystemRulesWithWorld, getWorldSetting } = await import('../db/worldRepository.js');
       const { getWorldIntegrationRule, IMAGE_PROMPT_RULE_BODY } = await import('../builtinRules.js');
       const frozenWorld = gameId === 'parallel-life' && worldSnapshot;
       const worldSetting = includeWorldSetting && (frozenWorld ? frozenWorld.hasWorld : getWorldSetting());
       const systemRules = frozenWorld ? frozenWorld.rules : worldSetting
-        ? getSystemRulesWithWorld({ roleplay: false })
-        : getSystemRules({ roleplay: false });
+        ? getSystemRulesWithWorld({ roleplay: false, thinkingMode })
+        : getSystemRules({ roleplay: false, thinkingMode });
       const messages = [{ role: 'system', content: systemRules }];
       if (worldSetting) {
         messages.push({ role: 'system', content: getWorldIntegrationRule(worldScope) });
       }
       const usesImagePromptRules = (gameId === 'midnight-tavern' && scope === 'tipsy-cg') ||
-        (gameId === 'parallel-life' && scope === 'choice-film');
+        (gameId === 'parallel-life' && scope === 'choice-film') || (holo && scope === 'card-forge');
       const photoRule = usesImagePromptRules ? IMAGE_PROMPT_RULE_BODY : '';
       const baseTaskRules = usesReplay ? `${rules}\n${GAME_REPLAY_RULE}` : photoRule ? `${rules}\n\n${photoRule}` : rules;
       const taskRules = tavernDialogue && includeWorldSetting ? appendWorldLanguageStyle(baseTaskRules) : baseTaskRules;
@@ -187,18 +194,24 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: stableData });
         staticTexts.push(stableData);
       }
-      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life'
+      const cacheBoundary = stableData || tavernDialogue || gameId === 'parallel-life' || velvet || holo
         ? { index: messages.length - 1, offset: messages.at(-1).content.length }
         : rulesBoundary;
       if (tavernDialogue && expressionRules) messages.push({ role: 'system', content: expressionRules });
       if (data) messages.push({ role: 'system', content: data });
-      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life') && worldSetting
+      let finalTask = (gameId === 'midnight-tavern' || gameId === 'parallel-life' || velvet || holo) && worldSetting
         ? task + '\n请遵循 <world_setting> 中的世界观设定。'
         : task;
       if (gameId === 'midnight-tavern' && ['opening', 'chat'].includes(scope)) {
         finalTask += `\n\n<time_context>\n当前时间：${getTimeTag()}\n</time_context>`;
       }
       const userIndex = messages.length;
+      const activeSegments = velvet && ['negotiation', 'appraisal', 'fulfillment'].includes(scope)
+        ? publicHistory.map(h => [h.action, h.speaker + '说：“' + h.dialogue + '”'].filter(Boolean).join(' '))
+        : [];
+      if (activeSegments.length) {
+        turnData = '<active_chat_history>\n' + activeSegments.join('\n') + '\n</active_chat_history>\n' + turnData;
+      }
       const turnHeader = '<dynamic_context>\n';
       const userContent = turnData ? `${turnHeader}${turnData}\n</dynamic_context>\n\n${finalTask}` : finalTask;
       messages.push({ role: 'user', content: userContent });
@@ -214,6 +227,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         scope: `game:${gameId}:${scope}`, personaTexts, staticTexts, cacheBoundary, history,
         ...(frozenWorld?.worldId && { worldId: frozenWorld.worldId,
           worldText: /<world_setting>[\s\S]*?<\/world_setting>/.exec(systemRules)?.[0] }),
+        ...(activeSegments.length && { activeSegments }),
         ...(tavernDialogue && { appendOnly: true }),
         ...(characterName && { characterName }),
         ...(characterNames?.length && { characterNames }),
@@ -224,25 +238,28 @@ export function createGameServices(gameId, repo, assertPermission) {
       return { messages, lorebook };
     },
     async complete(input, { signal, responseFormat, retry, outputTool, forceThinkingMode, thinkingEffort } = {}) {
-      const built = await llm.request(input);
+      const route = captureLlmRoute('games');
+      const routeContext = getLlmRouteContext(route);
+      const built = await llm.request(input, routeContext.thinkingMode);
       if (useReplay(input)) {
         active(); assertPermission('llm:chat');
-        const budget = await trpgPromptBudget();
+        const budget = await trpgPromptBudget(routeContext);
         const prepared = await prepareGamePrompt(input, built, budget, outputTool ? [outputTool] : []);
         // 重试只修订发送给模型的末条 user，回放仍登记原任务。
-        const result = await chat(prepared.messages, { lorebook: false, responseFormat }, signal, { budget, retry, outputTool, forceThinkingMode, thinkingEffort });
+        const result = await chat(prepared.messages, { lorebook: false, responseFormat }, signal, { route, budget, retry, outputTool, forceThinkingMode, thinkingEffort });
         prepared.commit();
         return result;
       }
-      return chat(built.messages, { lorebook: built.lorebook, responseFormat }, signal, { retry, outputTool, forceThinkingMode, thinkingEffort });
+      return chat(built.messages, { lorebook: built.lorebook, responseFormat }, signal, { route, retry, outputTool, forceThinkingMode, thinkingEffort });
     },
     async agent(input, tools, execute, { checkpoint, save, signal, responseFormat, toolChoice, terminalTool, forceThinkingMode, thinkingEffort } = {}) {
       active(); assertPermission('llm:chat');
-      const { chatAgentStream } = await import('../llm/llm-client.js');
-      const budget = useReplay(input) ? await trpgPromptBudget() : null;
+      const route = captureLlmRoute('games');
+      const routeContext = getLlmRouteContext(route);
+      const budget = useReplay(input) ? await trpgPromptBudget(routeContext) : null;
       let prepared;
       if (!checkpoint?.messages && !checkpoint?.promptTail) {
-        const built = await llm.request(input);
+        const built = await llm.request(input, routeContext.thinkingMode);
         prepared = await prepareGamePrompt(input, built, budget, tools);
         if (checkpoint) {
           signal?.throwIfAborted();
@@ -321,11 +338,12 @@ export function createGameServices(gameId, repo, assertPermission) {
           : !checkpoint || toolSteps < 10 ? tools : [];
         const requestToolChoice = outputOnly
           ? { type: 'function', function: { name: outputName } }
-          : toolChoice === 'required' ? 'auto' : toolChoice;
+          : terminalTool && toolChoice === 'required' ? 'auto' : toolChoice;
         let messages;
         if (checkpoint?.promptTail) {
           const { replay, prefix } = input.timeline;
-          const next = fitNativeReplay(replay, input.publicHistory, prefix, continuation, requestTools, budget.inputLimit);
+          const currentPrefix = applyRouteSystemRules(prefix, routeContext);
+          const next = fitNativeReplay(replay, input.publicHistory, currentPrefix, continuation, requestTools, budget.inputLimit);
           messages = next.messages;
           assertPromptFits(messages, requestTools, budget.inputLimit);
           if (next.replay !== replay) {
@@ -333,12 +351,12 @@ export function createGameServices(gameId, repo, assertPermission) {
             persistContinuation();
           }
         } else {
-          messages = [...base, ...continuation];
+          messages = applyRouteSystemRules([...base, ...continuation], routeContext);
         }
         const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000), ...(signal ? [signal] : [])]);
         const ask = async () => {
           let reply;
-          for await (const event of chatAgentStream(messages, { tools: requestTools, terminalTool, forceThinking: false, forceThinkingMode,
+          for await (const event of chatAgentStream(messages, { ...route, tools: requestTools, terminalTool, forceThinking: false, forceThinkingMode,
             ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),
             label: `游戏:${gameId}:KP`, signal: requestSignal, requestBudget: budget,
             // 最终输出不能同时要求正文 JSON：工具参数本身就是结构化提交。
@@ -374,25 +392,28 @@ export function createGameServices(gameId, repo, assertPermission) {
       }
     },
   };
-  async function generateGameImage(options = {}, resolveLoras, { signal, submitRetries } = {}) {
+  async function generateGameImage(options = {}, resolveCast, { signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview } = {}) {
     active(); assertPermission('image:generate');
     signal?.throwIfAborted();
-    const session = repo.session(gameId, options.sessionId);
+    // Card art resolves its cast by character id. Its private ledger is independent of a potentially large collection.
+    const session = cardArtKey ? repo.db.prepare('SELECT 1 FROM game_sessions WHERE game_id=? AND session_id=?').get(gameId, options.sessionId)
+      : repo.session(gameId, options.sessionId);
     if (!session) throw bad('请先创建当前游戏的存档', 404);
     if (typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw bad('图片提示词为空或过长');
     const comfyOnly = options.requireComfyUI === true;
     if (comfyOnly && (await import('../config.js')).config.comfyui.imageProvider !== 'comfyui') {
       throw bad('当前未启用 ComfyUI', 409);
     }
-    const loras = resolveLoras?.(session.state);
+    const { positionalTags, ...cast } = resolveCast?.(session.state) || {};
+    const prompt = positionalTags?.length ? [options.prompt, ...positionalTags].join(', ') : options.prompt;
     const dimension = n => Math.round(Math.max(256, Math.min(2048, Number(n) || 1024)) / 8) * 8;
     const { generateImageRaw } = await import('../services/imageSkill.js');
-    const result = await generateImageRaw(options.prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
-      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras,
+    const result = await generateImageRaw(prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
+      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), ...cast,
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
-      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries });
+      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview });
     if (!result.success || !result.url) {
       const error = bad(result.error || '游戏图片生成失败', 502);
       error.code = result.errorCode;
@@ -458,7 +479,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     const includeUser = background ? false : explicitCast ? characters.includes(playerName) : undefined;
     const hints = [style, background ? '纯环境空镜，不画人物，不添加文字。' : '表现角色的动作和当前状态，不添加文字。'].filter(Boolean).join('\n');
     const { prompt, loras, characterLoraActors } = await generateStudioScenePrompt(description, { explicitCharacters, includeUser, userName: playerName, style: hints,
-      roleplay: false, scope: `image:trpg:${sessionId}`, signal: controller.signal });
+      roleplay: false, featureId: 'games', scope: `image:trpg:${sessionId}`, signal: controller.signal });
     controller.signal.throwIfAborted();
     const { eventArtist, eventWidth, eventHeight } = config.comfyui;
     return { prompt, options: {
@@ -482,13 +503,55 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
-    imageService: { generate: options => generateGameImage(options), replayTavernImage,
+    ...(holo ? { holoCards: createHoloCardsHost(repo, assertPermission, generateGameImage) } : {}),
+    imageService: { generate: options => generateGameImage(options), replayTavernImage, imageExists: url => imageUrlExists(url),
     prepareParallelLifePicture: input => prepareParallelLifePicture(input, 'ready'),
     parallelLifeAvailable: () => !isImageProviderUnavailable(),
     async generateParallelLife(input, { signal } = {}) {
       const { prompt, options } = prepareParallelLifePicture(input, 'pending');
       // The film queue owns retry policy for both stages.
-      return generateGameImage({ sessionId: input.sessionId, prompt, ...options }, () => options.loras, { signal, submitRetries: 0 });
+      return generateGameImage({ sessionId: input.sessionId, prompt, ...options }, () => ({ loras: options.loras }), { signal, submitRetries: 0 });
+    },
+    async generateVelvetPortrait({ name, mode = 'solo', partnerName, ...options }) {
+      if (gameId !== 'velvet-monopoly' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用舞会肖像工具', 403);
+      return generateGameImage(options, state => {
+        if (!['solo', 'duo'].includes(mode) || (mode === 'duo' && (!partnerName || partnerName === name))) throw bad('请选择两位不同的同框角色');
+        const names = mode === 'duo' ? [name, partnerName] : [name];
+        const actors = [];
+        const positionalTags = [];
+        for (const [index, seatName] of names.entries()) {
+          const dossier = seatName === state.player?.name ? state.playerDossier : state.dossiers?.find(item => item.name === seatName);
+          if (!dossier) throw bad('该角色没有入席', 400);
+          if (!dossier.resident) continue;
+          const character = findCharacterByDisplayName(repo.db, seatName);
+          if (!character) throw bad('入镜角色资料已变动，请重新开局', 409);
+          const actor = characterLoraActor(character, { required: true });
+          actors.push(actor);
+          const triggers = [...new Set(actor.loras.map(lora => lora.triggerWord).filter(word => typeof word === 'string' && word.trim()))];
+          if (mode === 'duo' && triggers.length) {
+            // Keep the original seat index even when the other person has no character LoRA.
+            positionalTags.push(`person on the ${index === 0 ? 'left' : 'right'} (${triggers.join(', ')})`);
+          }
+        }
+        return { loras: actors.flatMap(actor => actor.loras), characterLoraActors: actors, positionalTags };
+      });
+    },
+    async renderVelvetStanding({ sessionId, name, prompt }) {
+      active(); assertPermission('image:generate');
+      if (gameId !== 'velvet-monopoly' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用舞会立绘工具', 403);
+      const session = repo.session(gameId, sessionId);
+      if (!session) throw bad('请先创建当前游戏的存档', 404);
+      if (typeof prompt !== 'string' || prompt.trim().length < 10 || prompt.length > 2400) {
+        throw bad('立绘提示词为空或长度超出限制');
+      }
+      const subject = session.state?.dossiers?.find(item => item.name === name)
+        || (session.state?.player?.name === name ? session.state?.playerDossier : null);
+      if (!subject) throw bad('该角色没有入席', 400);
+      const character = subject.resident ? findCharacterByDisplayName(repo.db, name) : null;
+      if (subject.resident && !character) throw bad('入镜角色资料已变动，请重新开局', 409);
+      const sessionExists = () => !controller.signal.aborted && !!repo.session(gameId, sessionId);
+      const { renderVelvetStanding: renderStanding } = await import('./tavernStanding.js');
+      return renderStanding({ gameId, sessionId, character, prompt, sessionExists });
     },
     async generateTavernTipsy({ key, ...options }) {
       if (gameId !== 'midnight-tavern' || repo.game(gameId)?.source !== 'official') throw bad('该游戏无法调用酒馆饮后照片工具', 403);
@@ -497,10 +560,10 @@ export function createGameServices(gameId, repo, assertPermission) {
         const entry = state.media?.[key];
         if (!drink || (entry?.status !== 'pending' && entry?.redraw?.status !== 'pending')) throw bad('没有已触发的酒馆饮后照片任务', 404);
         const guest = state.people?.[drink.guestName];
-        if (guest?.local) return [];
+        if (guest?.local) return { loras: [] };
         const character = findCharacterByDisplayName(repo.db, drink.guestName);
         if (!character) throw bad('客人缺少饮后照片所需的角色资料', 404);
-        return parseCharacterLoras(character);
+        return { loras: parseCharacterLoras(character) };
       });
     }, async generateTavernStanding({ sessionId, key, label, direction, localPersona, onPrompt }) {
       active(); assertPermission('image:generate'); assertPermission('llm:chat');
@@ -529,7 +592,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         }) || person || '酒馆客人' : localPersona;
         const slots = [{ id: entry.tier, name: label }];
         const prompts = await generateStandingPrompts(character, slots, '', persona, 'work', {
-          drinkState: { label, value: entry.tipsy, direction },
+          featureId: 'games', drinkState: { label, value: entry.tipsy, direction },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
         });
         if (!sessionExists()) throw bad('酒馆进度已关闭', 409);

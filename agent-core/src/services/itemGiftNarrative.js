@@ -7,6 +7,7 @@
  */
 import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { config } from '../config.js';
 import { prepareNarrativePrompt } from './presets/narrative.js';
 import { extractFirstJson, repairJson } from './eventGenerator.js';
@@ -115,7 +116,8 @@ async function runGiftPipeline(id, { item, characterId, options }) {
     const prepared = injectedChat ? null : await prepareNarrativePrompt(messages, lorebook, { presetPlacement: 'cache' });
     const llm = injectedChat || (await import('../llm/llm-client.js')).chatSync;
     const request = prepared?.messages || messages;
-    const promptOptions = injectedChat ? { presetPlacement: 'cache', lorebook } : {};
+    const route = captureLlmRoute('gifts.narrative');
+    const promptOptions = injectedChat ? { ...route, presetPlacement: 'cache', lorebook } : route;
     let text = '';
     try {
       text = await llm(request, { ...promptOptions, temperature: 0.9, label: '礼物叙事生成', response_format: { type: 'json_object' } });

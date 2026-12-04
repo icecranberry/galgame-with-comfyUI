@@ -10,6 +10,7 @@
  * 提示词骨架与字段约束逐字来自 §6.8「结构化输出示例约定」，新增字段必须同步
  * 修改示例、解析、校验和真实行为测试。
  */
+import { captureLlmRoute } from '../../llm/llm-client.js';
 import { createHash } from 'node:crypto';
 import { SCENE_EXPRESSION_RULES } from '../eventExpressionRules.js';
 
@@ -174,11 +175,12 @@ export function createTownNarrativeService({ narrativeConfig }) {
       return fallback;
     }
     // 有限重试后模板回退；失败不阻塞世界运行
+    const route = captureLlmRoute('town.narrative');
     for (let attempt = 0; attempt < narrativeConfig.maxAttempts; attempt++) {
       try {
         const content = await input.chatSync([
           { role: 'system', content: buildPrompt({ sourceEventId, facts, allowedSpeakers, choices }) },
-        ], { temperature: 0.8, label: '小镇关键叙事' });
+        ], { ...route, temperature: 0.8, label: '小镇关键叙事' });
         const parsed = JSON.parse(String(content ?? '').trim());
         const valid = validateModelOutput(parsed, { sourceEventId, allowedSpeakers, choices });
         if (valid) {

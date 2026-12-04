@@ -1,0 +1,172 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { config, getNovelaiApiKey } from '../config.js';
+import { buildCharacterImageAppearance, buildCharacterPersona } from '../services/characterPersona.js';
+import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js';
+import { imageUrlExists } from '../services/imagePaths.js';
+import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
+import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
+import { saveGameOutput } from './gameMedia.js';
+import { bad, MEDIA_DIR } from './gamePaths.js';
+
+const GAME = 'holo-card-arena';
+const SAVE = 'holo-card-arena-collection';
+const localImage = url => /^\/(?:images|avatars)\//.test(url || '') && imageUrlExists(url);
+
+function forgeStore(db, assertPermission) {
+  const statements = new Map();
+  const statement = sql => {
+    assertPermission('save:rw');
+    if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
+    return statements.get(sql);
+  };
+  return {
+    migrate() {
+      // Move the complete old ledger and remove it from the wallet in one SQLite transaction.
+      db.transaction(() => {
+        const source = statement("SELECT json_type(state_json,'$.forge') AS type FROM game_sessions WHERE session_id=? AND game_id=?").get(SAVE, GAME);
+        if (source?.type !== 'object') return;
+        statement(`INSERT OR IGNORE INTO hca_forge_entries(session_id,card_id,status,entry_json)
+          SELECT s.session_id,e.key,json_extract(e.value,'$.status'),e.value
+          FROM game_sessions s,json_each(s.state_json,'$.forge') e
+          WHERE s.session_id=? AND s.game_id=? AND e.type='object'
+            AND json_extract(e.value,'$.card.id')=e.key
+            AND json_extract(e.value,'$.status') IN ('pending','fallback','ready')`).run(SAVE, GAME);
+        statement(`INSERT OR IGNORE INTO hca_forge_tray(session_id,card_id)
+          SELECT s.session_id,e.card_id FROM game_sessions s,json_each(s.state_json,'$.tray') t
+            JOIN hca_forge_entries e ON e.session_id=s.session_id AND e.card_id=t.value
+          WHERE s.session_id=? AND s.game_id=? AND t.type='text' AND e.status IN ('ready','fallback')
+            AND COALESCE(json_extract(e.entry_json,'$.textOnly'),0)=0
+            AND json_type(s.state_json,'$.cards.' || json_quote(e.card_id))='object'`).run(SAVE, GAME);
+        statement(`UPDATE game_sessions SET state_json=json_remove(state_json,'$.forge','$.tray'),
+          revision=revision+1,updated_at=? WHERE session_id=? AND game_id=?`).run(Date.now(), SAVE, GAME);
+      }).immediate();
+    },
+    pending() {
+      return statement(`SELECT card_id AS id,json_extract(entry_json,'$.textOnly') AS textOnly,
+        json_extract(entry_json,'$.idle') AS idle FROM hca_forge_entries WHERE session_id=? AND status='pending'`).all(SAVE);
+    },
+    load(id) {
+      const value = statement('SELECT entry_json FROM hca_forge_entries WHERE session_id=? AND card_id=?').pluck().get(SAVE, id);
+      return value ? JSON.parse(value) : null;
+    },
+    save(entry) {
+      const id = entry.card.id;
+      const put = statement(`INSERT INTO hca_forge_entries(session_id,card_id,status,entry_json) VALUES(?,?,?,?)
+        ON CONFLICT(session_id,card_id) DO UPDATE SET status=excluded.status,entry_json=excluded.entry_json`);
+      const save = () => put.run(SAVE, id, entry.status, JSON.stringify(entry));
+      if (entry.status === 'pending' || entry.textOnly) { save(); return; }
+      db.transaction(() => {
+        // Ownership and the pending-to-finished transition are checked in the same commit.
+        statement(`INSERT OR IGNORE INTO hca_forge_tray(session_id,card_id)
+          SELECT e.session_id,e.card_id FROM hca_forge_entries e JOIN game_sessions s ON s.session_id=e.session_id
+          WHERE e.session_id=? AND e.card_id=? AND e.status='pending'
+            AND COALESCE(json_extract(e.entry_json,'$.textOnly'),0)=0
+            AND s.game_id=? AND json_type(s.state_json,?)='object'`).run(SAVE, id, GAME, '$.cards.' + JSON.stringify(id));
+        save();
+      }).immediate();
+    },
+    tray() {
+      return statement(`SELECT card_id FROM hca_forge_tray WHERE session_id=?
+        UNION SELECT card_id FROM hca_forge_entries WHERE session_id=? AND status='pending'
+          AND COALESCE(json_extract(entry_json,'$.textOnly'),0)=0`).pluck().all(SAVE, SAVE);
+    },
+    seen(id) {
+      statement(`DELETE FROM hca_forge_tray WHERE session_id=? AND card_id=?
+        AND EXISTS(SELECT 1 FROM hca_forge_entries e WHERE e.session_id=? AND e.card_id=? AND e.status IN ('fallback','ready'))`)
+        .run(SAVE, id, SAVE, id);
+    },
+  };
+}
+
+export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
+  const db = repo.db;
+  const ledger = forgeStore(db, assertPermission);
+  // imageSkill initializes ComfyUI's node catalog. Load it only for an active card game.
+  let imageQueueIdle;
+  let loadingQueue;
+  function cardArt(cardId, part) {
+    if (!['subject', 'background', 'scene'].includes(part)) throw bad('无效的闪卡图层');
+    const key = createHash('sha256').update(cardId + '/' + part).digest('hex');
+    return { key, url: `/game-media/${GAME}/${SAVE}/${key}.png`, path: path.join(MEDIA_DIR, GAME, SAVE, key + '.png') };
+  }
+  function available() {
+    assertPermission('image:generate');
+    return !isImageProviderUnavailable() &&
+      (config.comfyui.imageProvider === 'novelai' ? Boolean(getNovelaiApiKey()) : Boolean(config.comfyui.url));
+  }
+  return {
+    ledger,
+    roster() {
+      assertPermission('bridge:read');
+      const slots = standingSlots(db).slice(0, 16);
+      const grouped = new Map();
+      for (const row of db.prepare('SELECT character_id,slot_id,image_url FROM expression_standings WHERE character_id IS NOT NULL AND image_url IS NOT NULL').all()) {
+        if (!grouped.has(row.character_id)) grouped.set(row.character_id, []);
+        grouped.get(row.character_id).push(row);
+      }
+      const characters = db.prepare("SELECT id, COALESCE(NULLIF(TRIM(display_name),''), name) AS name,standing_url,avatar_path FROM characters ORDER BY id").all();
+      return characters.map(row => {
+        const sprites = availableStandingImages(grouped.get(row.id) || [], slots);
+        return { id: row.id, name: row.name, standingUrl: localImage(row.standing_url) ? row.standing_url : '',
+          artUrl: [row.standing_url, sprites.normal, row.avatar_path].find(localImage) || '',
+          expressions: slots.map(slot => sprites[slot.id]).filter(localImage) };
+      });
+    },
+    profile(characterId) {
+      assertPermission('bridge:read');
+      if (!Number.isSafeInteger(characterId)) return null;
+      const row = db.prepare('SELECT id,name,display_name,base_prompt,short_prompt FROM characters WHERE id=?').get(characterId);
+      if (!row) return null;
+      // These are permanent printed editions. Outfit design belongs to the series, independent of the town schedule.
+      return { persona: buildCharacterPersona(row, { variant: 'full', person: row.display_name || row.name, outfits: null }),
+        appearance: buildCharacterImageAppearance(row) };
+    },
+    available,
+    idle() {
+      if (!available()) return false;
+      if (!imageQueueIdle) {
+        loadingQueue ||= import('../services/imageSkill.js')
+          .then(module => { imageQueueIdle = module.isImageQueueIdle; })
+          .catch(() => { loadingQueue = null; });
+        return false;
+      }
+      return imageQueueIdle();
+    },
+    cached(cardId, part) {
+      assertPermission('save:rw');
+      const art = cardArt(cardId, part);
+      return fs.existsSync(art.path) ? art.url : '';
+    },
+    async render(card, prompt, callbacks, part) {
+      assertPermission('bridge:read');
+      assertPermission('image:generate');
+      const entry = ledger.load(card.id);
+      if (!entry || entry.status !== 'pending') throw bad('这张牌没有等待显影的底片', 409);
+      const art = cardArt(card.id, part);
+      if (fs.existsSync(art.path)) return { url: art.url };
+      const providerKey = config.comfyui.imageProvider === 'novelai' ? '' :
+        createHash('sha256').update(String(config.comfyui.url).replace(/\/+$/, '')).digest('hex');
+      if (providerKey && entry.remote?.providerKey === providerKey && entry.remote.part === part) {
+        const { resumeComfyWorkflow } = await import('../services/comfyClient.js');
+        const recovered = await resumeComfyWorkflow(entry.remote.promptId, callbacks.onProgress, callbacks);
+        if (recovered?.images?.length) {
+          return saveGameOutput({ success: true, images: recovered.images }, {
+            outputScope: 'game', gameId: GAME, sessionId: SAVE, cardArtKey: art.key, cardCutout: part === 'subject', signal: callbacks.signal });
+        }
+      }
+      const resident = part !== 'background' && Number.isSafeInteger(card.characterId)
+        ? db.prepare('SELECT loras FROM characters WHERE id=?').get(card.characterId) : null;
+      const size = card.rarity === 'SSR' ? { width: 1000, height: 1456 } : { width: 832, height: 1216 };
+      return generateGameImage({ sessionId: SAVE, prompt, ...size,
+        negativePrompt: 'letters, writing, frame, playing card border, watermarks, infographic, collage, UI overlay' +
+          (part === 'background' ? ', people, person, face, character, figure' : part === 'subject' ? ', scenery, patterned background, shadows on background' : ''),
+        normalizeCountTags: false }, () => ({ loras: resident ? parseCharacterLoras(resident) : [] }),
+      { ...callbacks, onProgress(event) {
+        if (providerKey && event.phase === 'submitted' && event.promptId) callbacks.onSubmitted?.({ providerKey, part, promptId: event.promptId });
+        callbacks.onProgress?.(event);
+      }, cardArtKey: art.key, cardCutout: part === 'subject', submitRetries: 0 });
+    },
+  };
+}

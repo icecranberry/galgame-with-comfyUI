@@ -84,6 +84,8 @@ router.get('/:gameId/sessions/:sessionId', run((req, res) => {
   const game = savePermission(req.params.gameId);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('请通过跑团状态接口读取卷宗', 403);
   if (game.source === 'official' && game.id === 'parallel-life') throw bad('请从游戏内读取人生进度', 403);
+  if (game.source === 'official' && game.id === 'velvet-monopoly') throw bad('请通过棋局接口读取本桌进度', 403);
+  if (game.source === 'official' && game.id === 'holo-card-arena') throw bad('请通过闪卡册读取已公开的收藏', 403);
   const session = manager.repo.session(game.id, req.params.sessionId);
   if (!session) throw bad('存档不存在', 404);
   res.json(session);
@@ -92,12 +94,18 @@ const save = run((req, res) => {
   const game = savePermission(req.params.gameId);
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('跑团存档由规则引擎保存，请从游戏内操作', 403);
   if (game.source === 'official' && game.id === 'parallel-life') throw bad('人生进度由游戏自动保存', 403);
+  if (game.source === 'official' && game.id === 'velvet-monopoly') throw bad('请从游戏内保存棋局', 403);
+  if (game.source === 'official' && game.id === 'holo-card-arena') throw bad('闪卡、奖券和对决进度由游戏自动保存', 403);
   res.json(manager.repo.write(game.id, req.params.sessionId || req.body?.sessionId, req.body?.title, req.body?.state, req.body?.revision));
 });
 router.post('/:gameId/sessions', save);
 router.post('/:gameId/sessions/:sessionId', save);
 router.delete('/:gameId/sessions/:sessionId', run(async (req, res) => {
-  savePermission(req.params.gameId);
+  const game = savePermission(req.params.gameId);
+  if (game.source === 'official' && game.id === 'holo-card-arena' && req.params.sessionId === 'holo-card-arena-collection') {
+    // Stop the forge before removing its save and cached prints.
+    await manager.unload(game.id);
+  }
   manager.repo.deleteSession(req.params.gameId, req.params.sessionId);
   removeManaged(inside(MEDIA_DIR, req.params.gameId), req.params.sessionId);
   res.json({ ok: true });

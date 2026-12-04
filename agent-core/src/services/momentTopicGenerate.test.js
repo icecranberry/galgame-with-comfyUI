@@ -25,6 +25,13 @@ function seedCharacter() {
   return Number(db.prepare("INSERT INTO characters (name, display_name, base_prompt) VALUES ('test', '测试角色', '喜欢散步')").run().lastInsertRowid);
 }
 
+function parsePostingExample(task) {
+  const example = JSON.parse(task.split('\n').find(line => line.startsWith('{"text":')));
+  assert.deepEqual(Object.keys(example), ['text', 'imagePrompt', 'imagePrompt2', 'imagePrompt3']);
+  assert.ok(Object.values(example).every(value => typeof value === 'string' && value.length > 0));
+  return example;
+}
+
 function generate(body) {
   return new Promise((resolve, reject) => {
     const res = {
@@ -131,19 +138,17 @@ test('随机梦境：创作指令只在末条 user，与普通帖的固定规则
     assert.match(user.content, /梦的内容完全自由，不受现实逻辑约束/);
     assert.match(user.content, /让配图有梦幻感和不真实感/);
     assert.match(user.content, /每张图的 imagePrompt 字段均以 "A surreal dreamscape scene:" 开头/);
-    assert.match(user.content, /冒号后先写主景和它与周围事物的关系/);
+    assert.match(user.content, /主景、构图、光线色调与氛围/);
     assert.match(user.content, /也可以成为这幅景象的一部分/);
-    assert.match(user.content, /默认穿角色资料里的标志性常服/);
-    assert.match(user.content, /多张图可以是同一场梦的不同片段/);
+    assert.match(user.content, /原本样貌出场.*写明英文身份标签/);
+    assert.match(user.content, /连起同一场梦的不同片段/);
     assert.doesNotMatch(user.content, /最离谱|触发动作和后果/);
     assert.match(user.content, /40–80 字/);
     prefixes.push(messages.slice(0, 3));
   }
   assert.deepEqual(prefixes[1], prefixes[0]);
   assert.deepEqual(prefixes[2], prefixes[0]);
-  const example = JSON.parse(prefixes[0][2].content.split('\n').find(line => line.startsWith('{"text":')));
-  assert.deepEqual(Object.keys(example), ['text', 'imagePrompt', 'imagePrompt2', 'imagePrompt3']);
-  assert.ok(Object.values(example).every(value => typeof value === 'string' && value.length > 0));
+  parsePostingExample(prefixes[0][2].content);
 
   rolls = [0.5];
   await assert.rejects(generateMomentPost(character, { backfill: true, activity }), /TEST_PROMPT_CAPTURED/);
@@ -185,6 +190,7 @@ test('random topic source and focus determine schedule detail in the actual LLM 
   let rolls = [];
   t.mock.method(Math, 'random', () => rolls.length ? rolls.shift() : 0.5);
   const activity = { location: '裁缝店', activity: '整理量尺', description: '独有日程细节：用户帮忙熨平布料' };
+  const fixedRules = [];
   for (const [id, coin, focus] of [[customId, 0, 'motive'], [systemId, 0.49, 'schedule'], [systemId, 0.5, 'motive']]) {
     db.prepare('UPDATE moment_topics SET is_active = CASE WHEN id = ? THEN 1 ELSE 0 END').run(id);
     // 模式、话题、形态、张数，然后才是系统话题的主次硬币（自定义不消耗）。
@@ -206,22 +212,22 @@ test('random topic source and focus determine schedule detail in the actual LLM 
       assert.ok(!messages.some(m => m.content.startsWith('**【此刻与你同在的人：')));
     }
     const task = messages.find(m => m.content.startsWith('你正在发朋友圈。')).content;
-    assert.ok(task.indexOf('FOCUS_STABLE_RULE') >= 0);
-    assert.ok(task.indexOf('FOCUS_STABLE_RULE') < task.indexOf('输出格式（严格 JSON）：'));
-    const example = JSON.parse(task.split('输出格式（严格 JSON）：\n')[1].split('\n')[0]);
-    assert.match(example.text, /字数范围：\d+-\d+字/);
+    const example = parsePostingExample(task);
+    assert.ok(task.indexOf('FOCUS_STABLE_RULE') > task.indexOf(JSON.stringify(example)));
+    assert.doesNotMatch(user, /FOCUS_STABLE_RULE/);
+    assert.match(user, /正文字数范围：\d+-\d+字/);
     assert.equal(messages.filter(m => m.role === 'user').length, 1);
+    fixedRules.push(task);
   }
-  const prefixes = requests.map(r => r.messages.find(m => m.content.startsWith('你正在发朋友圈。')).content.split('输出格式（严格 JSON）：')[0]);
-  assert.ok(prefixes.every(prefix => prefix === prefixes[0]), 'source/focus must not enter the static prefix');
+  assert.ok(fixedRules.every(rules => rules === fixedRules[0]), 'source/focus must not enter the static prefix');
 });
 
-test('发朋友圈 system2：生图格式留在静态区，随本次变化的字段只在输出格式之后', async t => {
+test('发朋友圈 system2：生图规则和完整 JSON 示例固定，张数只在末条 user 指定', async t => {
   const characterId = seedCharacter();
   const db = getDb();
   db.prepare('UPDATE world_settings SET content = ? WHERE is_active = 1').run('居民们在海边过普通生活。');
   const otherId = Number(db.prepare("INSERT INTO characters (name, display_name, base_prompt) VALUES ('other', '另一位居民', '喜欢看书')").run().lastInsertRowid);
-  const sharedSystem0 = getSystemRulesWithWorld();
+  const sharedSystem0 = getSystemRulesWithWorld({ roleplay: false });
   const momentsSystem1 = getWorldIntegrationRule('moments');
   const requests = [];
   t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async params => {
@@ -239,19 +245,17 @@ test('发朋友圈 system2：生图格式留在静态区，随本次变化的字
     assert.deepEqual(messages[0], { role: 'system', content: sharedSystem0 });
     assert.deepEqual(messages[1], { role: 'system', content: momentsSystem1 });
     assert.match(messages.at(-1).content, /你打开自己的朋友圈/);
-    assert.doesNotMatch(messages.at(-1).content, /<world_setting>|思考中的|格式提交/);
+    assert.match(messages.at(-1).content, /请遵循 <world_setting> 中的世界观设定/);
+    assert.doesNotMatch(messages.at(-1).content, /思考中的|格式提交/);
     assert.equal(messages.at(-1).content.match(/JSON/g)?.length, 1);
     assert.equal(messages.filter(m => m.role === 'user').length, 1);
     assert.equal(messages.at(-1).role, 'user');
     const task = messages.find(m => m.content.startsWith('你正在发朋友圈。')).content;
-    const [prefix, tail] = task.split('输出格式（严格 JSON）：\n');
-    prefixes.push(prefix);
-    // 静态区含生图格式，且不含任何按本次调用变化的字段。
-    assert.match(prefix, /生图格式（每个 imagePrompt 均适用）：\n\S/);
-    // 生图规则正文本身含 "Environment reference" 字样，这里只认天气提示的全角冒号写法。
-    assert.doesNotMatch(prefix, /Environment reference：|发布形态参考|正文字数范围：|已缔结誓约/);
-    // 张数只改输出格式的字段数与其后的动态要求。
-    assert.equal(Object.keys(JSON.parse(tail.split('\n')[0])).length, index + 2);
+    parsePostingExample(task);
+    prefixes.push(task);
+    assert.match(task, /生图格式（每个 imagePrompt 均适用）：\n\S/);
+    assert.doesNotMatch(task, /Environment reference：|发布形态参考|正文字数范围：|已缔结誓约|本次配 \d 张图/);
+    assert.match(messages.at(-1).content, new RegExp(`本次配 ${index + 1} 张图`));
   }
   assert.ok(prefixes.every(prefix => prefix === prefixes[0]), 'image count must not enter the static prefix');
   // 无世界观不新增强化消息，沿用原有任务层与唯一 user。
@@ -259,7 +263,7 @@ test('发朋友圈 system2：生图格式留在静态区，随本次变化的字
   rolls = [0.5, 0.5, 0.5, 0.5];
   assert.equal((await generate({ character_id: characterId })).payload.error, 'TEST_PROMPT_CAPTURED');
   const noWorld = requests.at(-1).messages;
-  assert.deepEqual(noWorld[0], { role: 'system', content: getSystemRulesWithWorld() });
+  assert.deepEqual(noWorld[0], { role: 'system', content: getSystemRulesWithWorld({ roleplay: false }) });
   assert.match(noWorld[1].content, /^你正在发朋友圈。/);
   assert.equal(noWorld.filter(m => m.role === 'user').length, 1);
   assert.equal(noWorld.at(-1).role, 'user');
@@ -291,10 +295,11 @@ test('日程赴约朋友圈：末条 user 使用本人处境，世界观强化�
     assert.equal(messages.at(-1).role, 'user');
     assert.match(messages.at(-1).content, /【此刻正在做】你此刻正在茶馆一起喝茶/);
     assert.match(messages.at(-1).content, /你打开自己的朋友圈/);
-    assert.doesNotMatch(messages.at(-1).content, /<world_setting>|思考中的|格式提交/);
+    assert.doesNotMatch(messages.at(-1).content, /思考中的|格式提交/);
     assert.equal(messages.at(-1).content.match(/JSON/g)?.length, 1);
     if (world) {
       assert.deepEqual(messages[1], { role: 'system', content: getWorldIntegrationRule('moments') });
+      assert.match(messages.at(-1).content, /请遵循 <world_setting> 中的世界观设定/);
     } else {
       assert.doesNotMatch(messages.at(-1).content, /<world_setting>/);
     }

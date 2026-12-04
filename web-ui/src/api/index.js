@@ -55,6 +55,7 @@ export const generateGodAngelClothingDraft = ({ basePrompt, scene, tags, brief, 
 export const getGodWorldEvents = session => request(`/god-says/world-events${session ? `?session=${session}` : ''}`)
 export const getGodAngelActivity = () => request('/god-says/activity')
 export const retryGodWorldEvent = id => request(`/god-says/world-events/${id}/retry`, { method: 'POST' })
+export const endGodTownEffect = id => request(`/god-says/world-events/${id}/end`, { method: 'POST' })
 
 export const getLogs = after => request('/logs' + (after ? `?after=${after}` : ''))
 export const clearLogs = () => request('/logs', { method: 'DELETE' })
@@ -75,12 +76,13 @@ export const previewPromptPreset = body => request('/presets/preview', { method:
  *   这里统一识别并补一句人话提示，省得每个调用点各写一遍
  *   （已踩三次：日报删除 / 传媒批量操作 / 外观扩写）。
  */
-async function request(path, { method = 'GET', body, headers, signal } = {}) {
+async function request(path, { method = 'GET', body, headers, signal, cache } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
+    cache,
   })
   const raw = await res.text()
   let result = {}
@@ -779,9 +781,8 @@ export function saveCharacterReactionPack(characterId, pack) {
   return request(`/character-reactions/packs/${characterId}`, { method: 'PUT', body: { pack } })
 }
 
-/** 更新主动聊天频率 0~1 */
-export async function updateProactiveFreq(value) {
-  await request(`/config/proactive-freq`, { method: 'PUT', body: { value } })
+export function updateProactiveFreq(value, mode) {
+  return request('/config/proactive-freq', { method: 'PUT', body: { value, mode } })
 }
 
 /** 更新群聊 LLM 温度 0.5~1.2（所有群共享） */
@@ -841,8 +842,12 @@ export function getLlmProfileConfig(profileId) {
   return request(llmProfileUrl('/config/llm', profileId))
 }
 
-export function setLlmRouting(fastProfileId) {
-  return request('/config/llm/routing', { method: 'PUT', body: { fastProfileId } })
+export function getLlmRouting() {
+  return request('/config/llm/routing', { cache: 'no-store' })
+}
+
+export function setLlmRouting(assignments) {
+  return request('/config/llm/routing', { method: 'PUT', body: assignments })
 }
 
 export async function updateLlmConfig(data, profileId) {
@@ -873,7 +878,7 @@ export function fetchLlmModels(data, profileId) {
 // ── LLM Profile 管理 ──
 
 export async function getLlmProfiles() {
-  return request(`/config/llm/profiles`)
+  return request('/config/llm/profiles', { cache: 'no-store' })
 }
 
 export async function addLlmProfile(name, config = {}, profileId) {

@@ -342,7 +342,7 @@ export function startInit({ worldSettingId = null, npcCount = 8, mapCols, mapRow
         temperature: 0.85,
         response_format: { type: 'json_object' },
         thinkingEffort: 'medium',
-        label: '小镇蓝图',
+        featureId: 'town.blueprint', label: '小镇蓝图',
       });
       const parsed = safeJsonParse(content);
       if (!parsed) throw new Error('蓝图 JSON 解析失败');
@@ -584,7 +584,7 @@ export function generateAssetPrompts({ step = 'tiles', styleTags, keys = [] } = 
     const content = await chatSync(msgs, {
       temperature: 0.75,
       response_format: { type: 'json_object' },
-      label: '小镇素材提示词',
+      featureId: 'town.assets', label: '小镇素材提示词',
     });
     guard.assertCurrent();
     const parsed = safeJsonParse(content);
@@ -1208,7 +1208,7 @@ export function regenerateNpcRoster(count) {
     const content = await chatSync(rosterMsgs, {
       temperature: 0.9,
       response_format: { type: 'json_object' },
-      label: '小镇居民名册',
+      featureId: 'town.roster', label: '小镇居民名册',
     });
     const parsed = safeJsonParse(content);
     const roster = Array.isArray(parsed?.npcs) ? parsed.npcs : null;

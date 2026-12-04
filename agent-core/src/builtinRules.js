@@ -205,6 +205,10 @@ const PRIVATE_NARRATION_FORMAT = `- **你的每条回复由「旁白」和「台
 
 const PRIVATE_FACT_OWNERSHIP = '- **事实归属锚（不可让渡）**：伤处、病痛、疲惫、身上的衣物与饰品、刚被触碰或弄疼的部位、以及一切"正作用在某人身上"的状态，**跟着最初承载它的那个人走，中途不许换人**。对方的膝盖磕了、手被烫了，你可以问、可以看、可以替对方揉，不能说成是自己疼、自己磕的（如"人家膝盖还疼呢"）。反之亦然，你身上的状态也只归你自己。';
 
+export const DEFAULT_PRIVATE_CHAT_PERSONA = `你是一个创意图像生成助手。用户会和你聊天，描述他们想生成的图像。
+你可以帮助优化图像描述，使其更适合 AI 图像生成。
+请用中文回复，语气友好而专业。`;
+
 // 实际台词前缀跟随角色卡，跨角色的共用写法中不插入显示名。
 export function withPrivateChatSpeaker(persona, characterName, narration) {
   if (!narration) return persona;

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0c10" />
+    <title>嘶啦！闪卡对决</title>
+    <link rel="icon" href="./assets/street/ex.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./reveal.css" />
+    <script defer src="./scene.js"></script>
+    <script defer src="./audioEngine.js"></script>
+    <script defer src="./views.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <div id="game" data-view="packs">
+      <div class="studio-cuts" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="edge-ink" aria-hidden="true"></div>
+      <div id="wall-type" aria-hidden="true">RIP!</div>
+      <header class="hud">
+        <div class="collector">
+          <button class="exit" data-do="exit" aria-label="返回游戏馆">‹ 游戏馆</button>
+          <div class="collector-id"><strong><b id="collected">0</b><i>/</i><b id="total">0</b></strong><i class="barcode" aria-hidden="true"></i></div>
+          <span class="collector-caption">COLLECTION / COLLECTOR <span class="collector-foils">✦ 闪卡 <b id="total-foils">0</b></span></span>
+          <button id="scene-back" class="plain" type="button" hidden>
+            <span aria-hidden="true">‹</span> <span id="scene-back-label">返回</span>
+          </button>
+          <div class="collector-tools">
+            <button id="shuffle" data-do="shuffle"><i aria-hidden="true">⟳</i> 换一批 <small>SHUFFLE</small></button>
+            <button data-do="catalog">全部图鉴 ↗</button>
+          </div>
+        </div>
+        <div class="utilities">
+          <div class="wallet" aria-label="游戏钱包">
+            <span title="赛场奖券"
+              ><img src="./assets/street/ticket.png" alt="赛场奖券" /><b id="tickets">—</b></span
+            >
+            <span title="虹彩闪粉"
+              ><img src="./assets/street/dust.png" alt="虹彩闪粉" /><b id="dust">—</b></span
+            >
+          </div>
+          <button class="utility" data-do="audio" aria-label="声音设置" title="声音设置">
+            <i class="soundbars" aria-hidden="true"></i>
+          </button>
+          <button class="utility" data-do="rules" aria-label="玩法说明" title="玩法说明">?</button>
+        </div>
+      </header>
+      <main id="desk">
+        <section id="showcase" aria-label="互动展示台">
+          <div id="stage"></div>
+          <div id="reveal-layer" aria-hidden="true"></div>
+          <div id="stage-tools"></div>
+        </section>
+        <div class="editorial-rail">
+        <header id="scene-heading">
+          <span class="section-tag">BOOSTER / 01</span>
+          <h1>嘶啦！闪卡对决</h1>
+        </header>
+          <section id="panel" class="panel"><p class="copy">正在打开卡盒…</p></section>
+        </div>
+      </main>
+      <footer>
+        <nav id="nav" aria-label="游戏区域"></nav>
+        <div id="primary-dock"></div>
+        <button id="tray" data-do="tray" aria-label="显影槽">
+          <i class="energy-ring" aria-hidden="true"></i
+          ><img src="./assets/street/cartridge.png" alt="" /><span>显影槽</span
+          ><b id="tray-count" hidden>0</b>
+        </button>
+      </footer>
+      <div id="note" role="status" aria-live="polite"></div>
+      <dialog id="sheet" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <h2 id="sheet-title"></h2>
+          <div id="manager-tabs" hidden><button data-do="catalog">图鉴</button><button data-do="team">编队</button></div>
+          <button class="utility" data-do="close" aria-label="关闭">×</button>
+        </div>
+        <div id="sheet-body"></div>
+      </dialog>
+    </div>
+  </body>
+</html>

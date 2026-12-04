@@ -11,6 +11,7 @@
  */
 
 import { getDb, getWorldSetting, getSystemRules } from '../db/index.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync } from './lorebook/runtime.js';
 import { config } from '../config.js';
 import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
@@ -195,6 +196,7 @@ ${direction}**
   msgs.push({ role: 'user', content: triggerContent });
 
   let rawResult = '';
+  const route = captureLlmRoute(options.featureId || 'schedule.generate');
   let validationError = '';
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     try {
@@ -203,7 +205,7 @@ ${direction}**
       rawResult = await (options.chat || chatSync)(attemptMsgs, {
         temperature: 0.5,
         response_format: { type: 'json_object' },
-        label: `schedule-gen:${character.display_name}`,
+        ...route, label: `schedule-gen:${character.display_name}`,
         ...(config.features.scheduleDisableThinking
           ? { thinking: { type: 'disabled' }, forceDisableThinking: true }
           // 日程需协调职业、全天作息、已确认约定和着装，在思考开启时使用 medium。

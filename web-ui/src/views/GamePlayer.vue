@@ -1,7 +1,7 @@
 <template>
   <main class="game-theme game-player" :class="{ 'is-leaving': leaving }">
-    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" :title="game.name" :allow="isOfficialTavern() || isParallelLife() ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
-    <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern', 'parallel-life'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
+    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" :title="game.name" :allow="isOfficialTavern() || isParallelLife() || game.source === 'official' && game.id === 'holo-card-arena' ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
+    <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern', 'parallel-life', 'velvet-monopoly', 'holo-card-arena'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
     <div v-if="error" class="game-error" role="alert">{{ error }}</div>
   </main>
   <Teleport to="body">
@@ -21,7 +21,7 @@
   <Toast v-if="hasPictureEdits()" ref="toast" />
 </template>
 <script setup>
-import { inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ImageEditTaskFloater from '../components/ImageEditTaskFloater.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -32,6 +32,7 @@ import { gameRequest } from '../api/games.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
+import { useStandingGravity } from '../composables/useStandingGravity.js'
 const route = useRoute(), router = useRouter(), frame = ref(null), game = ref(null), error = ref('')
 const openGameStandings = inject('openGameStandings')
 const base = `/${encodeURIComponent(route.params.gameId)}`, abort = new AbortController()
@@ -43,6 +44,7 @@ let events
 let eventRetry, manifestRequest = 0, pendingFrameReload = false
 let tavernSaveWrite
 const leaving = ref(false)
+const cardTiltRequested = ref(false)
 let exitTimer
 const exit = () => {
   if (leaving.value) return
@@ -53,6 +55,21 @@ const request = (path, options) => gameRequest(base + path, { signal: abort.sign
 const isOfficialTrpg = () => game.value?.id === 'trpg-simulator' && game.value.source === 'official'
 const isOfficialTavern = () => game.value?.id === 'midnight-tavern' && game.value.source === 'official'
 const isParallelLife = () => game.value?.id === 'parallel-life' && game.value.source === 'official'
+const isOfficialHolo = () => game.value?.id === 'holo-card-arena' && game.value.source === 'official'
+const android = typeof window.AndroidBridge?.startStandingGravity === 'function' ||
+  /Android/i.test(navigator.userAgentData?.platform || navigator.userAgent)
+if (route.params.gameId === 'holo-card-arena' && android) {
+  useStandingGravity({
+    excluded: false,
+    suspended: computed(() => !isOfficialHolo() || !cardTiltRequested.value || leaving.value),
+    onOffset({ x, y }) {
+      if (!cardTiltRequested.value || !isOfficialHolo() || leaving.value) return
+      frame.value?.contentWindow?.postMessage({
+        type: 'holo-tilt', channel, rpcType: 'event', data: { x: x * 0.018, y: y * 0.025 },
+      }, '*')
+    },
+  })
+}
 const hasPictureEdits = () => isOfficialTrpg() || isParallelLife()
 const trpgAudioKey = 'linshe.trpg.audio'
 const settings = useSettingsStore()
@@ -116,7 +133,10 @@ function closePicturePreview() {
   }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 300)
 }
 
-watch(frame, resetPicturePreview)
+watch(frame, () => {
+  cardTiltRequested.value = false
+  resetPicturePreview()
+})
 
 function refreshGamePicture(event) {
   const { base, url } = event.detail || {}
@@ -143,6 +163,11 @@ async function dispatch(method, args) {
     case 'save.delete': return request(`/sessions/${id()}`, { method: 'DELETE' })
     case 'trpg.picture.preview': return openPicturePreview(args.url)
     case 'picture.preview': return openPicturePreview(args.url)
+    case 'holo.cardTilt': {
+      if (!isOfficialHolo() || typeof args.active !== 'boolean') throw new Error('闪卡感应不可用')
+      cardTiltRequested.value = args.active
+      return { ok: true }
+    }
     case 'trpg.audio.load': {
       if (!isOfficialTrpg() || typeof args.file !== 'string' || !/^(?:bgm\/(?:explore|tense)\.mp3|ambience\/rain\.ogg|sfx\/[a-z0-9_]+\.ogg)$/.test(args.file)) {
         throw new Error('音频资源不可用')
@@ -200,7 +225,7 @@ async function dispatch(method, args) {
 async function receive(event) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return
   const data = event.data
-  if (data?.type === 'linshe:game:ready') { channel = createClientRequestId(); seen.clear(); frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*'); return }
+  if (data?.type === 'linshe:game:ready') { cardTiltRequested.value = false; channel = createClientRequestId(); seen.clear(); frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*'); return }
   if (data?.type !== 'linshe:rpc' || data.channel !== channel || !Number.isSafeInteger(data.id) || seen.has(data.id)) return
   const target = event.source, requestChannel = channel, reply = result => {
     if (target !== frame.value?.contentWindow || channel !== requestChannel) return

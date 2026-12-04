@@ -13,6 +13,16 @@ export function migrateGameSchema(db) {
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS idx_game_sessions_game ON game_sessions(game_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS hca_forge_entries (
+      session_id TEXT NOT NULL REFERENCES game_sessions(session_id) ON DELETE CASCADE,
+      card_id TEXT NOT NULL, status TEXT NOT NULL, entry_json TEXT NOT NULL,
+      PRIMARY KEY(session_id, card_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_hca_forge_pending ON hca_forge_entries(session_id, status);
+    CREATE TABLE IF NOT EXISTS hca_forge_tray (
+      session_id TEXT NOT NULL REFERENCES game_sessions(session_id) ON DELETE CASCADE,
+      card_id TEXT NOT NULL, PRIMARY KEY(session_id,card_id)
+    );
     CREATE TABLE IF NOT EXISTS parallel_life_talents (
       character_id INTEGER PRIMARY KEY, talents_json TEXT NOT NULL, forged INTEGER NOT NULL
     );

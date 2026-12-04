@@ -473,7 +473,7 @@ const MAX_SUBMIT_RETRIES = 2;
  * @returns {Promise<{success, images, source, promptId}>}
  */
 async function submitWithRetry(rawPrompt, {
-  artist, width, height, onProgress, submitRetries = MAX_SUBMIT_RETRIES,
+  artist, width, height, onProgress, onPreview, submitRetries = MAX_SUBMIT_RETRIES,
   loras, characterLoraActors, customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
   sourceWorkflow,
   imageProvider = config.comfyui.imageProvider,
@@ -531,7 +531,7 @@ async function submitWithRetry(rawPrompt, {
     try {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
-      }, recomposed?.generation, { signal });
+      }, recomposed?.generation, { signal, onPreview });
       reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
@@ -642,6 +642,10 @@ function processLowQueue() {
 
 export function isUserQuiet(quietMs = QUIET) {
   return Date.now() - lastHighTime >= quietMs;
+}
+
+export function isImageQueueIdle() {
+  return activeTaskCount === 0 && lowQueue.length === 0 && !processingLow;
 }
 
 export async function generateImage(rawPrompt, opts = {}) {

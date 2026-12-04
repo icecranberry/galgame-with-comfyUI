@@ -273,6 +273,7 @@ ${timeTag}${locationLine}
     { role: 'user', content: directorPrompt },
   );
 
+  const route = captureLlmRoute('town.eventOpening');
   let eventData;
   // 弱模型可能漏字段或输出非 JSON：坏输出本地立即重试一次，仍失败才按业务错误上抛。
   let lastError = null;
@@ -280,7 +281,7 @@ ${timeTag}${locationLine}
     let rawResult = '';
     try {
       rawResult = await chatSync(msgs, {
-        presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇生成',
+        ...route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇生成',
         lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
       });
       const jsonStr = extractFirstJson(rawResult);
@@ -424,7 +425,7 @@ ${timeTag}${locationLine}
  * 生成下一步分支（与 generateNextBranch 同构；镇民无关系网/多人/交叉引用/记忆）
  */
 export async function generateTownNpcNextBranch(npc, event, choice, deps = {}) {
-  const route = captureLlmRoute('fast');
+  const route = captureLlmRoute('town.eventChoice');
   const db = getDb();
   const now = new Date();
   const chatSync = deps.llm?.chatSync || chatWithPreset;
@@ -445,7 +446,7 @@ export async function generateTownNpcNextBranch(npc, event, choice, deps = {}) {
     const expiresAt = new Date(event.expires_at + 'Z');
     if (now >= expiresAt) {
       db.prepare(`UPDATE town_npc_events SET processing = 0 WHERE id = ?`).run(event.id);
-      await concludeTownNpcEvent(npc, event, event.engaged ? 'completed' : 'expired', { ...deps, route });
+      await concludeTownNpcEvent(npc, event, event.engaged ? 'completed' : 'expired', { ...deps, route: captureLlmRoute('town.eventChoiceEnding') });
       return null;
     }
 
@@ -731,7 +732,7 @@ ${historyText}
   let conclusionData;
   try {
     const result = await chatSync(msgs, {
-      ...deps.route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
+      featureId: 'town.eventEnding', ...deps.route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
       lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
     });
     const jsonStr = extractFirstJson(result);

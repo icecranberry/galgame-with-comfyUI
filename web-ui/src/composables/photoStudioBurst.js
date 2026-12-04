@@ -12,14 +12,23 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
   const controller = scope.run(() => {
     const savedIds = read('photo-studio-group', [])
     const groupIds = ref(Array.isArray(savedIds) ? savedIds.filter(id => typeof id === 'string').slice(0, 10) : [])
-    const groupIndex = ref(0), shooting = ref(false), exposure = ref(0), presenting = ref(false), lastFailure = ref(''), stopPending = ref(false)
+    const groupIndex = ref(0), exposure = ref(0), presenting = ref(false), lastFailure = ref(''), stopPending = ref(false)
+    const submission = ref(null)
+    const shooting = computed(() => !!submission.value)
     const selectedJobId = ref((() => { try { return sessionStorage.getItem('photo-studio-job') || '' } catch { return '' } })())
     const completed = ref(new Map()), pendingShots = new Set(), seen = new Set()
     const burstRunning = computed(() => ['running', 'stopping'].includes(studio.batch.value?.status))
     const burstTotal = computed(() => studio.batch.value?.total || 0)
     const stopping = computed(() => stopPending.value || studio.batch.value?.status === 'stopping')
+    const stoppableBatchId = computed(() => {
+      const pending = submission.value
+      const batch = studio.batch.value
+      if (pending && pending.id !== batch?.id) return pending.count > 1 ? pending.id : ''
+      return batch?.status === 'running' && batch.total > 1 ? batch.id : ''
+    })
+    const canStopBurst = computed(() => !!stoppableBatchId.value && !stopping.value)
     const groupPhotos = computed(() => groupIds.value.map(id => studio.jobs.value.find(job => job.id === id && job.status === 'done' && job.output_url) || completed.value.get(id)).filter(Boolean))
-    let recoveryTimer, presenter, presentingId = '', requestedId = '', initiatedId = '', observedId = '', disposed = false
+    let recoveryTimer, presenter, presentingId = '', queuedStopId = '', initiatedId = '', observedId = '', disposed = false
     const presentationQueue = []
     watch(groupIds, ids => write('photo-studio-group', ids))
     watch(selectedJobId, id => { try { sessionStorage.setItem('photo-studio-job', id) } catch { /* Server state restores the selection. */ } })
@@ -57,7 +66,7 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
         presentationQueue.length = 0
         completed.value = new Map()
         // Reload/reconnect restores completed photos without replaying them.
-        if (requestedId !== batch.id) for (const job of batch.jobs || []) if (job.status !== 'running') seen.add(job.id)
+        if (submission.value?.id !== batch.id) for (const job of batch.jobs || []) if (job.status !== 'running') seen.add(job.id)
       }
       for (const job of batch.jobs || []) {
         if (!seen.has(job.id)) pendingShots.add(job.id)
@@ -67,6 +76,12 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
       selectedJobId.value = batch.current_job_id || batch.jobs?.at(-1)?.id || ''
       if (batch.status === 'failed') lastFailure.value = batch.error || '拍摄失败，已停止后续连拍'
       else if (changed) lastFailure.value = ''
+      // SSE or polling may confirm acceptance before the POST response.
+      if (queuedStopId === batch.id) {
+        queuedStopId = ''
+        if (batch.status === 'running') void sendStop(batch.id)
+        else stopPending.value = false
+      }
     }, { immediate: true, flush: 'sync' })
 
     watch(studio.jobs, () => {
@@ -96,21 +111,33 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
 
     async function start(count, input) {
       if (disposed || burstRunning.value || shooting.value || studio.jobs.value.some(job => job.status === 'running')) return
-      shooting.value = true
+      const id = crypto.randomUUID()
+      const total = Math.max(1, Math.min(10, Math.round(Number(count) || 1)))
+      initiatedId = id
+      submission.value = { id, count: total }
       lastFailure.value = ''
-      requestedId = crypto.randomUUID()
-      initiatedId = requestedId
       prepareSound()
       exposure.value++
       try {
-        await studio.createBatch({ id: requestedId, count: Math.max(1, Math.min(10, Math.round(Number(count) || 1))), input: JSON.parse(JSON.stringify(input())) })
+        await studio.createBatch({ id, count: total, input: JSON.parse(JSON.stringify(input())) })
       } catch (error) { if (!disposed) lastFailure.value = error.message }
-      finally { shooting.value = false; requestedId = '' }
+      finally {
+        if (queuedStopId === id) {
+          queuedStopId = ''
+          stopPending.value = false
+        }
+        submission.value = null
+      }
     }
-    async function stop() {
-      if (!burstRunning.value || stopping.value) return
+    function stop() {
+      if (!canStopBurst.value) return
+      const id = stoppableBatchId.value
       stopPending.value = true
-      try { await studio.stopBatch(studio.batch.value.id) }
+      if (studio.batch.value?.id === id) return sendStop(id)
+      queuedStopId = id
+    }
+    async function sendStop(id) {
+      try { await studio.stopBatch(id) }
       catch (error) {
         lastFailure.value = `未能确认停止：${error.message}`
         void studio.poll()
@@ -123,7 +150,7 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
       presentationQueue.length = 0
       // Closing a page/controller must never send a stop request.
     })
-    return { groupIds, groupIndex, groupPhotos, burstRunning, burstTotal, shooting, exposure, presenting, stopping, lastFailure, selectedJobId, start, stop, attachPresentation, isPendingPresentation }
+    return { groupIds, groupIndex, groupPhotos, burstRunning, burstTotal, shooting, exposure, presenting, canStopBurst, lastFailure, selectedJobId, start, stop, attachPresentation, isPendingPresentation }
   })
   controller.dispose = () => { scope.stop(); controllers.delete(studio) }
   controllers.set(studio, controller)

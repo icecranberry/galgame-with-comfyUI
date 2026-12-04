@@ -127,8 +127,7 @@ async function run(turn) {
       error.value = err.code === 'DIALOGUE_PROCESSING' ? '邻居仍在回应，可稍后重试同一条消息。' : `未能确认发送结果（${turn.text}）。可重试同一条消息查看结果。`
     }
   } finally {
-    if (current !== generation) return
-    sending.value = false
+    if (current === generation) sending.value = false
   }
 }
 function onTalk(text) {

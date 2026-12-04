@@ -1,6 +1,7 @@
 import { getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { config } from '../config.js';
 import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
 import { intervals, fitSharedActivity } from './cohabitationSchedule.js';
@@ -89,11 +90,12 @@ export async function planResidence(input, { chat = chatSync } = {}) {
   const request = buildCohabitationRequest(input);
   if (request.candidateIds.size < 2) return [];
   let error;
+  const route = captureLlmRoute('schedule.cohabitation');
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     const messages = request.messages.map(m => ({ ...m }));
     if (error) messages.at(-1).content += `\n上次输出未通过校验：${error.message}。请修正后重新输出。`;
     try {
-      const raw = await chat(messages, { temperature: 0.6, response_format: { type: 'json_object' },
+      const raw = await chat(messages, { ...route, temperature: 0.6, response_format: { type: 'json_object' },
         ...(config.features.scheduleDisableThinking
           ? { thinking: { type: 'disabled' }, forceDisableThinking: true }
           // 多成员关系与共同活动时间窗口协调，在思考开启时使用 medium。

@@ -9,6 +9,7 @@
  * 只读聚合，不做任何写入；向量服务探测失败不抛错（降级为 reachable=false）。
  */
 import { getDb } from '../../db/index.js';
+import { getLlmRouteContext } from '../../llm/llm-client.js';
 import { config } from '../../config.js';
 import { getMemorySettings, getActiveSearchConfig, getConsolidationConfig } from './memoryConfig.js';
 import { getPreferredMemoryEmbeddingProfile } from './memoryProviders.js';
@@ -32,7 +33,10 @@ export async function memoryHealth() {
   const settings = getMemorySettings({ includeSecrets: true });
   const embedding = getPreferredMemoryEmbeddingProfile(settings, 'embedding');
   const enabled = config.features.memory !== false;
-  const llmReady = config.llm.freeEgg === true || Boolean(config.llm.connectionType === 'vertexai' ? config.llm.vertexServiceAccount : config.llm.apiKey);
+  const connection = getLlmRouteContext('memory');
+  const llmReady = Boolean(connection.freeEgg || (connection.connectionType === 'vertexai'
+    ? connection.vertexServiceAccount
+    : connection.apiKey || connection.headers?.Authorization || connection.headers?.authorization));
   const vectorServiceReachable = await healthCheck();
 
   const counts = db.prepare(`
@@ -70,9 +74,9 @@ export async function memoryHealth() {
       issues.push({
         level: 'error',
         code: 'llm-missing',
-        title: '对话大模型没有配置 Key',
-        detail: '记忆的「写入」靠模型整理对话、整理 daemon 也靠模型，所以这两条链路都不会执行——只有「召回已有记忆」还能用。这就是"角色什么都记不住"最常见的原因。',
-        where: '模型设置里填 API Key，或在会话里临时开启「免费鸡蛋」',
+        title: '记忆功能使用的模型缺少凭据',
+        detail: '请检查「记忆」模块使用的 LLM 配置，补全连接凭据。',
+        where: '设置 → LLM API 设置 → 按功能分配模型',
       });
     }
     if (!vectorServiceReachable) {
@@ -120,7 +124,7 @@ export async function memoryHealth() {
   return {
     level,
     enabled,
-    llm: { ready: llmReady, freeEgg: config.llm.freeEgg === true, hasApiKey: Boolean(config.llm.apiKey), hasVertexServiceAccount: Boolean(config.llm.vertexServiceAccount) },
+    llm: { ready: llmReady, freeEgg: Boolean(connection.freeEgg), hasApiKey: Boolean(connection.apiKey), hasVertexServiceAccount: Boolean(connection.vertexServiceAccount) },
     embedding: {
       source: embedding.source,
       label: SOURCE_LABEL[embedding.source] || embedding.source,

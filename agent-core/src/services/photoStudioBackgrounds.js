@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { config } from '../config.js';
 import { getSystemRulesWithWorld, getWorldSetting } from '../db/worldRepository.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
@@ -53,7 +52,7 @@ export async function generateStudioBackground(description) {
     systemRules: getSystemRulesWithWorld({ roleplay: false }),
     worldRule: getWorldSetting() ? getWorldIntegrationRule('photo') : '',
   });
-  const result = await chatSync(request.messages, { model: config.llm.model || 'deepseek-chat', temperature: 0.35, label: '照相馆自定义背景', lorebook: request.lorebook });
+  const result = await chatSync(request.messages, { temperature: 0.35, featureId: 'studio.background', label: '照相馆自定义背景', lorebook: request.lorebook });
   try { return { prompt: validateBackgroundPrompt(result) }; }
   catch { throw Object.assign(new Error('背景转换未返回有效英文描述，请重试'), { status: 502 }); }
 }

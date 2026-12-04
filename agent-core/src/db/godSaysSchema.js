@@ -79,7 +79,7 @@ export function migrateGodSaysSchema(db) {
       schedule_json: "TEXT NOT NULL DEFAULT '[]'",
       seq: 'INTEGER NOT NULL DEFAULT 0',
     },
-    god_world_events: { kind: "TEXT NOT NULL DEFAULT 'world'" },
+    god_world_events: { kind: "TEXT NOT NULL DEFAULT 'world'", appearance: 'TEXT' },
   };
   for (const [table, columns] of Object.entries(additions)) {
     const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));

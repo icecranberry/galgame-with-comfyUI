@@ -203,6 +203,8 @@ save = await sdk.save.write(
 
 `sdk.llm.chat(messages, options)` 接收带字符串 `content` 的消息数组，返回文本字符串。`responseFormat: 'json'` 向提供商请求 JSON 输出。提示词仍应给出完整 JSON 样例与字段约束，调用方对返回文本执行 `JSON.parse` 并校验字段。普通 `llm.chat` 默认关闭世界书。
 
+声明 `llm:chat` 权限后，前端 SDK 和后端插件的 LLM 请求共用「游戏」模块的配置。玩家可以在 LLM 设置的「按功能分配模型」中指定这套配置，也可以继承全局默认配置。
+
 `await sdk.ui.exit()` 可返回游戏馆。需要接收插件事件时，用 `const unsubscribe = sdk.on('event-name', handler)` 注册监听，离开相关界面时调用 `unsubscribe()`。
 
 ### 3.4 角色姓名匹配

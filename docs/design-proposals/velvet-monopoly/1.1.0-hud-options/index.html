@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>蜜糖环岛 · 五版棋盘界面方案</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      color: #213d40;
+      background: #f7f8f5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main {
+      width: min(1480px, 100%);
+      margin: auto;
+      padding: clamp(24px, 4vw, 64px) clamp(16px, 4vw, 64px);
+    }
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px 24px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+      border-bottom: 1px solid #c8d5d1;
+      padding-bottom: 16px;
+    }
+    h1, h2, p, figure { margin: 0; }
+    h1 { font-size: clamp(23px, 3vw, 36px); line-height: 1.3; }
+    header p, .tradeoff { color: #556965; }
+    header p { font-size: 14px; }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px clamp(16px, 2.3vw, 36px);
+    }
+    .preview {
+      display: block;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #e2ece9;
+      cursor: zoom-in;
+      outline-offset: 3px;
+      transition: box-shadow 300ms ease;
+    }
+    .preview:hover, .preview:focus-visible { box-shadow: 0 0 0 2px #367776; }
+    .preview:focus-visible { outline: 2px solid #255e5d; }
+    .preview img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+    figcaption { padding: 12px 2px 0; font-size: 15px; line-height: 1.65; }
+    h2 { margin-bottom: 4px; font-size: 20px; line-height: 1.4; }
+    .tradeoff { font-size: 14px; }
+    @media (max-width: 760px) {
+      .gallery { grid-template-columns: 1fr; gap: 24px; }
+      header { align-items: flex-start; flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .preview { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>蜜糖环岛 · 五版棋盘界面方案</h1>
+      <p>首张是 1.1.0 实机截图，其余五张是 GPT Image 概念图。点击图片可放大。</p>
+    </header>
+    <div class="gallery">
+      <figure>
+        <a class="preview" href="../../../screenshots/velvet-monopoly/02-board-56c9c8ba.jpg">
+          <img src="../../../screenshots/velvet-monopoly/02-board-56c9c8ba.jpg" alt="查看 1.1.0 实机棋盘大图">
+        </a>
+        <figcaption>
+          <h2>1.1.0 实机参考</h2>
+          <p>四人资料横排在浮岛上方，手牌在下沿，右下角掷骰。</p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a class="preview" href="01-sea-salt.webp"><img src="01-sea-salt.webp" alt="查看海盐白瓷方案大图"></a>
+        <figcaption>
+          <h2>01　海盐白瓷</h2>
+          <p>顶部玩家栏收薄，保留头像、姓名和现金，手牌与掷骰沿用原位。</p>
+          <p class="tradeoff">总资产和详细状态需点开查看。</p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a class="preview" href="02-score-sheet.webp"><img src="02-score-sheet.webp" alt="查看海岛记分单方案大图"></a>
+        <figcaption>
+          <h2>02　海岛记分单</h2>
+          <p>四人的现金在左侧纸质记分单上按位对齐，方便比较财力。方案可加入切换，查看总资产。</p>
+          <p class="tradeoff">常驻记分单会占用棋盘的横向空间。</p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a class="preview" href="03-turn-order.webp"><img src="03-turn-order.webp" alt="查看接力回合条方案大图"></a>
+        <figcaption>
+          <h2>03　接力回合条</h2>
+          <p>顶部头像依出手顺序排列，当前玩家展开为一栏，下一位紧随其后。</p>
+          <p class="tradeoff">比较其他玩家的资产时，需要分别查看。</p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a class="preview" href="04-table-seats.webp"><img src="04-table-seats.webp" alt="查看四角入席方案大图"></a>
+        <figcaption>
+          <h2>04　四角入席</h2>
+          <p>四位玩家分坐桌边，以座位颜色对应棋子，自己的操作集中在下沿。</p>
+          <p class="tradeoff">查看全场状态时，视线要在四角之间移动。</p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a class="preview" href="05-full-island.webp"><img src="05-full-island.webp" alt="查看留白全景方案大图"></a>
+        <figcaption>
+          <h2>05　留白全景</h2>
+          <p>手牌收为牌叠，浮岛四周只留当回合必需的操作。</p>
+          <p class="tradeoff">查看玩家资料或挑选手牌需要多点一次。</p>
+        </figcaption>
+      </figure>
+    </div>
+    <details style="margin:32px 0 0; font-size:14px; color:#556965">
+      <summary>绘图参考与提示词</summary>
+      <p style="margin:12px 0">五图由内置 GPT Image 分别编辑同一张第 14 轮实机截图。以下为共用提示词和各图的补充要求。</p>
+      <p lang="en">Use case: precise-object-edit / UI concept art. Edit the supplied 1920x1080 Chinese board-game screenshot as a locked background plate to pitch a simpler HUD for 蜜糖环岛. Render a polished, plausible 16:9 landscape game screen, exactly one version per image; the result is a design concept. KEEP THE ORIGINAL ACTUAL ISLAND AND CAMERA: same 20-square rectangular board, same central pair of dice, town models, waterfall, white clouds on cyan sky, four anime portrait pawns, all properties and colors and their positions. Preserve the illustrated geography and game architecture closely. Only replace the screen-space HUD and the graphic treatment explicitly requested; maintain crisp dark Chinese text over matte cream. Reset the four original white rectangular cards at the top before drawing the new layout. Use the four separate recognizable avatar faces already present in the screenshot, in original character order, when showing players. Same game state: 第14/15轮, 你 ¥1,950, 绯音 ¥4,360, 白砚 ¥7,438, 陆弦 ¥7,802. Primary action is 掷骰. Secondary tools use a single quiet menu glyph. Production UI with careful readable typography at true interface scale. Extremely restrained styling: no ornamental gold, jeweled frames, crowns, spirals, glossy gold bevels, ribbons or promotional title; no decorative English, no numbered concept label, no mockup device border. Focus on clear geometry and negative space; island remains the center. Sharp type and saturated daylight preserved.</p>
+      <ol lang="en">
+        <li style="margin:8px 0"><strong lang="zh-CN">海盐白瓷</strong> · Layout A — HORIZONTAL FOUR EQUAL MINI NAME TAGS. Japanese enamel toy-board aesthetic. A row of exactly four SHORT, slim white matte porcelain player tags centered along top, simple oval/rectangular shapes, clear round portrait, dark name and prominent cash in one readable horizontal line; each player has a small individual color notch; active player alone a single sky-blue underline. Round counter at top-left, a quiet menu top right, four original illustrated cards fanned bottom center and a matte coral circular dice button bottom-right. Board tile faces remain warm ivory with simple solid district bars, slight bevel. Spend the polish on crisp type, real surface, and consistent spacing. No extra headers, status gadget clusters or backdrop panel.</li>
+        <li style="margin:8px 0"><strong lang="zh-CN">海岛记分单</strong> · Layout B — LEFT VERTICAL SCORE SHEET, no players or bar across top! At the far LEFT sky margin put a single small vertical ivory paper scorepad, 18% screen width maximum, four clearly separated rows with the 4 faces, REAL names & numbers. Condensed ink typography, generous clear numerals, fine horizontal pencil rulings like a scorekeeper's pad, a single vermilion ink dot for the current player. Date-ticket-like round counter '第14/15轮' on its top edge, one colored paper tab, no ring binder, no spirals, no elaborate borders. Keep board nearly same size and just off center to right if needed. Neat fanned toy cards bottom center, single vermilion dice action bottom right. Blue sky dominant. Top middle completely empty sky. Printed game ledger feeling rather than a generic website sidebar.</li>
+        <li style="margin:8px 0"><strong lang="zh-CN">接力回合条</strong> · Layout C — ACTIVE PLAYER AND TURN QUEUE. At top center ONE expanded matte aqua active player capsule with the player portrait, bold ¥1,950 and the name 你, immediately followed horizontally by the THREE other portrait-only circles connected by a thin line with a tiny direction arrow, like a simple turn-order track. One tiny '下一位' cue. The three inactive players have NO boxes and no balances. Current round as compact digits at end of timeline. Leave most of sky clear. Only action cluster along lower RIGHT: coral dice button with the current player's small fan of four illustrated cards tucked immediately to its left. Bottom left can be empty except one faint log icon. A consistent restrained contemporary soft toy-board graphic with powder-blue, white and coral. Focused and rhythmic; the head-to-tail queue and one clear active portrait must be immediately legible.</li>
+        <li style="margin:8px 0"><strong lang="zh-CN">四角入席</strong> · Layout D — FOUR CORNER SEATS around the same central island. No top player bar, no sidebar. Four separate restrained matte arcade game name tokens are at the FOUR screen corners, all distinct: lower left large optional player 你 + amount; upper left 绯音 + amount; upper right 白砚 + amount; lower right 陆弦 + amount. Each consists only of a circular portrait, compact cream text label and slim seat-colored painted edge. Origin faces go once each in the HUD, in addition to game pawns in the unchanged scene. Place four fanned cards and a clean coral '掷骰' button TOGETHER adjacent to the human seat in lower-left edge extending toward lower center, leaving the corner itself readable. Round indicator alone at top center like an understated referee's dial. Carved matte wood/ceramic playing pieces, warm ivory + dusty coral, blue, green and lavender seat identity. Lots of unobstructed blue sky above. No decorative tabletop, do not change the island or add a physical table.</li>
+        <li style="margin:8px 0"><strong lang="zh-CN">留白全景</strong> · Layout E — CONTEXTUAL BOARD WITH COLLAPSED HAND AND ROSTER. Remove ALL four top player rectangles and ALL always-visible name rows. The camera and island remain the same, top sky wide open. Only three small steady controls: upper left a round counter chip with an adjacent overlapping stack of the four tiny portraits serving as the roster shortcut, bottom left a real illustrated playing-card stack with a discrete ×4 badge, bottom right a simple single coral round die action. To explain inspection draw ONE modest cream floating contextual tooltip anchored just above a front-row property with a short leader: avatar, name '你', '¥1,950' on one or two clean lines. Do NOT spread hand cards across the bottom; visibly face-down compact stack. This is a tranquil observational mode, satin ivory and pale teal, restrained UI, no other panels or captions.</li>
+      </ol>
+    </details>
+  </main>
+</body>
+</html>

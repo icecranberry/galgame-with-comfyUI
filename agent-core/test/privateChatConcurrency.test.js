@@ -95,8 +95,11 @@ test('私聊图片与发送锁：真实测试库、HTTP 与前端 store 联测',
     ['../services/scheduleManager.js', ['getReplyDelay', 'formatScheduleContext', 'getCurrentActivity', 'isTempWoken', 'extendTempWake']],
   ]);
   const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (context.parentURL?.endsWith('/src/routes/chat.js') && imports.has(specifier)) {
-      const code = imports.get(specifier).map(name => `export const ${name}=globalThis.__privateChatConcurrency.${name};`).join('\n');
+    const fromRoute = context.parentURL?.endsWith('/src/routes/chat.js');
+    const fromImageBuilder = context.parentURL?.endsWith('/src/services/privateChatImageBuilder.js');
+    const key = fromImageBuilder ? specifier.replace(/^\.\//, '../services/') : specifier;
+    if ((fromRoute || fromImageBuilder) && imports.has(key)) {
+      const code = imports.get(key).map(name => `export const ${name}=globalThis.__privateChatConcurrency.${name};`).join('\n');
       return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(code)}` };
     }
     return next(specifier, context);

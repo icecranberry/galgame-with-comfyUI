@@ -107,7 +107,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
     try {
       const promptRequest = buildAngelImageRequest(angel, kind, request, environment);
       const step = db.prepare('SELECT COUNT(*) n FROM god_angel_image_jobs WHERE kind=?').get(kind).n;
-      const prompt = request.prompt || extractImagePromptResponse(await abortable(describe(promptRequest.messages, { signal, requestClass: kind === 'peek' ? 'fast' : 'slow',
+      const prompt = request.prompt || extractImagePromptResponse(await abortable(describe(promptRequest.messages, { signal, featureId: `god.${kind}`,
         label: `天使${kind === 'avatar' ? '头像' : kind === 'standing' ? '形象' : '瞄一眼'}`, lorebook: { ...promptRequest.lorebook, turnKey: id, step } }), signal));
       if (!prompt || prompt.length < 10) throw new Error('没有生成完整的画面提示词，请重试');
       const width = kind === 'standing' ? 768 : kind === 'avatar' ? 1024 : imageSettings.eventWidth;
@@ -151,7 +151,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
       let result;
       if (kind === 'outfits') {
         const design = buildAngelOutfitDesignRequest(angel, request, environment);
-        const raw = await abortable(describe(design.messages, { signal, response_format: { type: 'json_object' }, label: '天使场景服装生成',
+        const raw = await abortable(describe(design.messages, { signal, response_format: { type: 'json_object' }, featureId: 'god.outfits', label: '天使场景服装生成',
           lorebook: { ...design.lorebook, turnKey: id, step: db.prepare('SELECT COUNT(*) n FROM god_angel_image_jobs').get().n } }), signal);
         const outfits = parseSceneOutfitDesign(raw, request.scenes);
         const current = repo.ensureAngel();
@@ -208,7 +208,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
       worldRule: environment.worldSetting ? environment.worldRule : '', persona, scene, entries, brief: brief.trim() });
     const request = wardrobePrompt(messages, angel, 'clothing');
     const signal = AbortSignal.timeout(120000);
-    const raw = await abortable(describe(messages, { signal, response_format: { type: 'json_object' }, label: '天使衣服库外观生成',
+    const raw = await abortable(describe(messages, { signal, response_format: { type: 'json_object' }, featureId: 'god.clothing', label: '天使衣服库外观生成',
       lorebook: { ...request.lorebook, turnKey: randomUUID() } }), signal);
     return { appearance: parseClothingAppearance(raw, entries, scene), tags: entries.map(entry => entry.tag) };
   }
@@ -220,7 +220,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
     if (!baseAppearance?.trim()) throw bad('请先补全天使默认外观');
     const design=buildAngelOutfitDesignRequest(angel,{scenes,baseAppearance,instruction:input.instruction},promptEnvironment('outfits'));
     const signal=AbortSignal.timeout(120000);
-    const raw=await abortable(describe(design.messages,{signal,response_format:{type:'json_object'},label:'天使服装草稿',lorebook:{...design.lorebook,turnKey:randomUUID()}}),signal);
+    const raw=await abortable(describe(design.messages,{signal,response_format:{type:'json_object'},featureId:'god.outfitDraft',label:'天使服装草稿',lorebook:{...design.lorebook,turnKey:randomUUID()}}),signal);
     return {outfits:parseSceneOutfitDesign(raw,scenes)};
   }
   return { start, get, list, upload, clothingDraft, outfitDraft };

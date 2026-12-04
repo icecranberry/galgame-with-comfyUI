@@ -2,7 +2,7 @@
   <!-- API Key 未配置横幅 -->
   <div v-if="!settings.hasApiKey && route.path !== '/settings'" class="api-key-banner">
     <span class="banner-icon">⚠️</span>
-    <span class="banner-text">尚未配置 API Key，请前往设置页面填写 DeepSeek（或其他兼容）API Key</span>
+    <span class="banner-text">默认 LLM 配置尚未设置凭据，请前往设置页面检查连接信息。</span>
     <router-link to="/settings" class="banner-link">前往设置 →</router-link>
   </div>
   <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')), 'immersive-chat': route.path.startsWith('/chat') && route.query.mode === 'galgame' }">
@@ -77,7 +77,6 @@ import { observePageZoomHint } from './utils/pageZoomHint.js'
 import { useChatStore } from './stores/chat.js'
 import { useSettingsStore } from './stores/settings.js'
 import { useProactiveStore } from './stores/notifications.js'
-import { forceProactive } from './api/index.js'
 import { loadUserConfig } from './userConfig.js'
 import { playEncounterSound, playNotificationSound } from './utils/sound.js'
 import { useMailboxStore } from './stores/mailbox.js'
@@ -123,28 +122,6 @@ onUnmounted(() => { stopPageZoomHint?.(); stopSpeechPreparationHint?.() })
 
 // ── 手机端访问 Toast（启动器打开时通过 ?mobile_ip= 传入）──
 const mobileToast = ref({ visible: false, url: '' })
-
-// ── 临时调试：强制主动聊天 ──
-const forceLoading = ref(false)
-const forceResult = ref('')
-async function onForceProactive() {
-  if (forceLoading.value) return
-  forceLoading.value = true
-  forceResult.value = ''
-  try {
-    const r = await forceProactive()
-    if (r.ok) {
-      forceResult.value = `${r.character}: ${r.motive} — "${r.greeting}"`
-      setTimeout(() => { forceResult.value = '' }, 5000)
-    } else {
-      forceResult.value = r.error || '失败'
-    }
-  } catch (e) {
-    forceResult.value = e.message || '请求失败'
-  } finally {
-    forceLoading.value = false
-  }
-}
 
 function confirm(opts) {
   return confirmDialog.value?.show(opts) ?? Promise.resolve(false)
@@ -273,7 +250,7 @@ onMounted(async () => {
     chat.handleProactiveMessage(data)
 
     // 非当前活跃角色 → 播放提示音
-    if (data.character_id !== chat.activeCharId) {
+    if (data.character_id !== chat.activeCharId || document.hidden) {
       if (data.event_id != null) playEncounterSound()
       else playNotificationSound()
     }
@@ -283,9 +260,8 @@ onMounted(async () => {
   onStreamEvent('delayed_reply', (data) => {
     chat.handleDelayedReply(data)
     // 非当前活跃角色 → 播放提示音 + 红点（延迟回复也应有通知）
-    if (data.character_id !== chat.activeCharId) {
+    if (data.character_id !== chat.activeCharId || document.hidden) {
       playNotificationSound()
-      proactive.addProactive(data)
     }
   })
 
@@ -389,7 +365,7 @@ onUnmounted(() => {
   .app-layout.sidebar-collapsed > .page-host { margin-left: 0; }
 }
 
-/* ── 侧边栏收纳手柄（桌面端，热区随侧栏移动，只有外观弹出） ── */
+/* ── 桌面侧边栏手柄（收起后常显展开入口） ── */
 .sidebar-handle {
   position: absolute;
   top: 50%;
@@ -420,6 +396,7 @@ onUnmounted(() => {
   transition: opacity var(--dur-interaction) var(--ease-standard),
     transform var(--dur-interaction) var(--ease-standard);
 }
+.app-layout.sidebar-collapsed .sidebar-handle-face,
 .sidebar-handle:not(.is-hover-paused):hover .sidebar-handle-face,
 .sidebar-handle:focus-visible .sidebar-handle-face {
   opacity: 1;

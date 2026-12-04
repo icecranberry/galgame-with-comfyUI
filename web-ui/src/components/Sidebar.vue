@@ -41,7 +41,8 @@
         </div>
         <div class="char-info">
           <div class="char-name">{{ g.name }}</div>
-          <div class="char-preview">{{ g.last_message || '暂无消息' }}</div>
+          <div v-if="draftPreview('group', g.id)" class="char-preview"><span class="char-preview-draft">[草稿]</span> {{ draftPreview('group', g.id) }}</div>
+          <div v-else class="char-preview">{{ g.last_message || '暂无消息' }}</div>
         </div>
         <div class="char-meta">
           <span class="char-time">{{ formatTime(g.last_message_at) }}</span>
@@ -95,7 +96,8 @@
                 {{ c.display_name }}
               </div>
               <div class="char-schedule" v-if="scheduleMap[c.id]">{{ scheduleMap[c.id] }}</div>
-              <div class="char-preview">{{ (settings.privateChatNarration ? c.last_message : c.last_dialogue ?? c.last_message) || '点击开始对话' }}</div>
+              <div v-if="draftPreview('char', c.id)" class="char-preview"><span class="char-preview-draft">[草稿]</span> {{ draftPreview('char', c.id) }}</div>
+              <div v-else class="char-preview">{{ (settings.privateChatNarration ? c.last_message : c.last_dialogue ?? c.last_message) || '点击开始对话' }}</div>
             </div>
             <div class="char-meta">
               <span class="char-time">{{ formatTime(c.last_message_at) }}</span>
@@ -353,6 +355,7 @@ import GearIcon from './GearIcon.vue'
 import GamepadIcon from './GamepadIcon.vue'
 import GodEntryEmblem from './godSays/GodEntryEmblem.vue'
 import { useGodSaysStore } from '../stores/godSays.js'
+import { chatDraft } from '../composables/useChatDraft.js'
 
 const props = defineProps({
   isMobile: { type: Boolean, default: false },
@@ -365,6 +368,15 @@ const emit = defineEmits(['charSelected'])
 
 const router = useRouter()
 const route = useRoute()
+
+// 桌面端侧栏与聊天并排，正在打开的会话不显示草稿，免得边打字边刷新侧栏
+function draftPreview(kind, id) {
+  const open = kind === 'char'
+    ? id === chat.activeCharId && route.path.startsWith('/chat')
+    : id === groups.activeGroupId && route.path.startsWith('/group')
+  if (open && !props.isMobile) return ''
+  return chatDraft(`${kind}:${id}`).replace(/\s+/g, ' ').trim()
+}
 const chat = useChatStore()
 const settings = useSettingsStore()
 const godSays = useGodSaysStore()
@@ -654,6 +666,8 @@ function formatTime(iso) {
   font-size: 12px; color: var(--text-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+.char-preview-draft { color: var(--danger); }
 
 .char-meta { flex-shrink: 0; }
 .char-time { font-size: 11px; color: var(--text-secondary); }

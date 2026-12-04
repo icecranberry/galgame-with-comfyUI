@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { config } from '../config.js';
 import { isValidMaxTokens, normalizeModelCapabilities } from '../llm/modelCapabilities.js';
 import { listVertexModels } from '../llm/vertex-client.js';
 import { estimateTokens } from '../services/lorebook/engine.js';
@@ -45,8 +44,7 @@ export function promptTokens(messages, tools = []) {
       (Object.keys(other).length ? textTokens(JSON.stringify(other)) : 0), 0);
 }
 
-export async function trpgPromptBudget() {
-  const llm = { ...config.llm };
+export async function trpgPromptBudget(llm) {
   const key = connectionKey(llm);
   const model = llm.extraBody?.model || llm.model;
   if (metadata?.key !== key || metadata.until <= Date.now()) {
@@ -66,8 +64,8 @@ export async function trpgPromptBudget() {
   const inputLimit = Math.min(MAX_INPUT_TOKENS, contextWindow - maxOutputTokens, capabilities.inputLimit || Infinity);
   if (inputLimit <= 0) throw bad('跑团模型窗口没有剩余输入空间，请调低 MAX_tokens', 409);
   const validate = (params, messages) => {
-    if (connectionKey(config.llm) !== key || params.model !== model || config.llm.maxTokens !== llm.maxTokens) {
-      throw bad('模型配置已切换，请重试本轮', 409);
+    if (params.model !== model) {
+      throw bad('实际模型与本轮上下文预算不一致，请重试本轮', 409);
     }
     if (params.messages !== messages) throw bad('跑团模型的自定义请求体不能覆盖 messages', 409);
     assertPromptFits(messages, params.tools, inputLimit);

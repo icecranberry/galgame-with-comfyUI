@@ -1,0 +1,7 @@
+{
+  "name": "holo-card-arena-scene",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "esbuild": "0.25.12", "three": "0.176.0" }
+}

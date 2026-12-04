@@ -149,7 +149,7 @@ export async function maybeSummarize(conversationId, nameHints = {}) {
   try {
     summary = await chatSync(
       buildSummaryMessages({ previousSummary, chatLogBlock }),
-      { temperature: 0.5, label: '对话摘要提取助手' }
+      { temperature: 0.5, featureId: 'memory.summary', label: '对话摘要提取助手' }
     );
   } catch (err) {
     console.error('[summarizer] generation failed:', err.message);

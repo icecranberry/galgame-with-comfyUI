@@ -999,7 +999,7 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   }
   const includeLlmUsage = opts.includeLlmUsage === true;
   const result = await chatWithPreset(msgs, {
-    presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, label: '发朋友圈助手',
+    presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'moments.post', label: '发朋友圈助手',
     returnMeta: includeLlmUsage,
     lorebook: {
       personaTexts: [lorePersona], staticTexts: [postingStablePrefix],
@@ -1226,7 +1226,7 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
     const result = await chatWithPreset(msgs, {
       temperature: 0.8,
       response_format: { type: 'json_object' },
-      label: '日程赴约朋友圈', presetPlacement: 'cache',
+      featureId: 'moments.appointmentPost', label: '日程赴约朋友圈', presetPlacement: 'cache',
       lorebook:{personaTexts:[lorePersona],staticTexts:[postingTask],cacheBoundary:{index:msgs.findIndex(m=>m.content===postingTask),offset:postingTask.length},history:[doing],characterName:character.display_name,scenario:doing},
     });
     const parsed = parseMomentResponse(result);

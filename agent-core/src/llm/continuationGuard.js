@@ -1,4 +1,7 @@
-const RELAY_REFUSAL_LINE = "Sorry, I can't respond to this question.";
+const RELAY_REFUSAL_LINES = [
+  "Sorry, I can't respond to this question.",
+  '抱歉，系统检测到您当前输入的信息存在敏感内容，我无法响应您的请求，请检查后重新输入。',
+];
 const ANCHOR_LENGTH = 16;
 
 export class CompletionBlockedError extends Error {
@@ -9,10 +12,30 @@ export class CompletionBlockedError extends Error {
   }
 }
 
+function isRelayLine(line) {
+  return RELAY_REFUSAL_LINES.includes(line.trim());
+}
+
+function isPossibleRelayLine(candidate) {
+  return RELAY_REFUSAL_LINES.some(line => line.startsWith(candidate) || candidate.trimEnd() === line);
+}
+
+function relayOpeningOffset(text) {
+  let offset = 0;
+  while (offset < text.length) {
+    const first = text.slice(offset).search(/\S/u);
+    if (first === -1) break;
+    const newline = text.indexOf('\n', offset + first);
+    if (newline === -1 || !isRelayLine(text.slice(offset + first, newline))) break;
+    offset = newline + 1;
+  }
+  return offset;
+}
+
 function relayTrailerOffset(text) {
   const end = text.trimEnd();
   const offset = end.lastIndexOf('\n') + 1;
-  return end.slice(offset).trimStart() === RELAY_REFUSAL_LINE ? offset : -1;
+  return isRelayLine(end.slice(offset)) ? offset : -1;
 }
 
 // These openings identify common whole-response refusals after a provider block.
@@ -25,29 +48,44 @@ function looksLikeWholeRefusal(text) {
 }
 
 export function classifyCompletion(finishReason, refusal, text) {
-  const offset = typeof text === 'string' ? relayTrailerOffset(text) : -1;
-  const content = offset >= 0 ? text.slice(0, offset) : text;
-  const filtered = finishReason === 'content_filter' || offset >= 0;
+  const opening = typeof text === 'string' ? relayOpeningOffset(text) : 0;
+  const rest = opening ? text.slice(opening) : text;
+  const offset = typeof rest === 'string' ? relayTrailerOffset(rest) : -1;
+  const relayTrailer = offset >= 0;
+  const relayNotice = opening > 0 || relayTrailer;
+  // An opening notice is metadata. Retain following text only from an ordinary, complete response.
+  const rejectOpening = opening && (finishReason !== 'stop' || refusal || !rest.trim());
+  const content = rejectOpening ? '' : relayTrailer ? rest.slice(0, offset) : rest;
+  const filtered = finishReason === 'content_filter' || relayTrailer || rejectOpening;
   const wholeRefusal = refusal || ((filtered || finishReason === 'length')
     && typeof content === 'string' && looksLikeWholeRefusal(content));
   if (filtered || wholeRefusal) {
-    const canContinue = !wholeRefusal && typeof content === 'string' && /[\p{L}\p{N}]/u.test(content);
-    return { content, finishReason: 'content_filter', canContinue, relayTrailer: offset >= 0 };
+    const canContinue = !opening && !wholeRefusal && typeof content === 'string' && /[\p{L}\p{N}]/u.test(content);
+    return { content, finishReason: 'content_filter', canContinue, relayNotice, relayTrailer };
   }
-  return { content, finishReason: finishReason ?? null, canContinue: finishReason === 'length' };
+  return { content, finishReason: finishReason ?? null, canContinue: finishReason === 'length', relayNotice };
 }
 
-// Delay only a possible relay trailer until the next chunk or the end of the stream.
-export function createRelayTailBuffer() {
+// Ordinary text streams immediately. A reply with a relay notice at the front waits for its finish reason.
+export function createRelayTextBuffer() {
   let pending = '';
   let atLineStart = true;
+  let atOpening = true;
+  let hasOpeningNotice = false;
   return {
     push(chunk) {
       const text = pending + chunk;
+      if (atOpening) {
+        hasOpeningNotice ||= relayOpeningOffset(text) > 0;
+        if (hasOpeningNotice || isPossibleRelayLine(text.trimStart())) {
+          pending = text;
+          return '';
+        }
+        atOpening = false;
+      }
       const offset = text.trimEnd().lastIndexOf('\n') + 1;
       const candidate = text.slice(offset).trimStart();
-      if ((offset > 0 || atLineStart) && candidate
-          && (RELAY_REFUSAL_LINE.startsWith(candidate) || candidate.trimEnd() === RELAY_REFUSAL_LINE)) {
+      if ((offset > 0 || atLineStart) && candidate && isPossibleRelayLine(candidate)) {
         pending = text.slice(offset);
         atLineStart = true;
         return text.slice(0, offset);
@@ -59,10 +97,11 @@ export function createRelayTailBuffer() {
       if (pending) return text.slice(0, newline + 1);
       return text;
     },
-    takePending() {
-      const text = pending;
+    finish(completion) {
+      if (!pending) return '';
+      const text = atOpening ? completion.content : completion.relayTrailer ? '' : pending;
       pending = '';
-      return text;
+      return text || '';
     },
   };
 }
@@ -139,6 +178,7 @@ export function acceptContinuation(base, { anchor, json }, choice) {
       break;
     }
   }
-  if (!suffix.trim() || looksLikeWholeRefusal(suffix) || (json && !isJsonObject(base + suffix))) return '';
+  if (!suffix.trim() || looksLikeWholeRefusal(suffix) || suffix.split('\n').some(isRelayLine)
+    || (json && !isJsonObject(base + suffix))) return '';
   return suffix;
 }

@@ -14,6 +14,7 @@
  *   system2 = 任务规则与输出格式（静态）。user 内再按 静态→易变 排序。
  */
 import { randomUUID } from 'node:crypto';
+import { captureLlmRoute } from '../../llm/llm-client.js';
 import { chatSync } from '../lorebook/runtime.js';
 import { extractFirstJson, repairJson } from '../eventGenerator.js';
 import { getSystemRulesWithWorld, getSystemRules } from '../../db/worldRepository.js';
@@ -266,12 +267,12 @@ function parseCandidate(raw) {
 }
 
 /** 第二段单次调用（含最多一次修复），返回 {params, resources} */
-async function generateFeatureParams({ chat, source, template, feature, itemCatalog, oldParams, featureKeyLabel, diagnostics }) {
+async function generateFeatureParams({ chat, route, source, template, feature, itemCatalog, oldParams, featureKeyLabel, diagnostics }) {
   const label = `${GENERATE_LABEL}·${template.id}`;
   const messages = layeredMessages(paramsSystemPrompt(),
     paramsUserPrompt({ source, template, feature, itemCatalog, oldParams, diagnostics }));
   // 建筑功能参数须严格匹配资源 key、价格经济曲线与原文引证，使用 medium 思考强度。
-  let raw = await chat(messages, { label, temperature: 0.6, thinkingEffort: 'medium' });
+  let raw = await chat(messages, { ...route, label, temperature: 0.6, thinkingEffort: 'medium' });
   let candidate = parseCandidate(raw);
   const shapeOk = candidate && typeof candidate === 'object'
     && candidate.params && typeof candidate.params === 'object'
@@ -282,7 +283,7 @@ async function generateFeatureParams({ chat, source, template, feature, itemCata
       { role: 'assistant', content: originalText },
       { role: 'user', content: repairPrompt(originalText,
         ['输出必须是 {"params": {...}, "resources": [...]} 形状']) },
-    ], { label: `${label}修复`, temperature: 0.3, thinkingEffort: 'medium' });
+    ], { ...route, label: `${label}修复`, temperature: 0.3, thinkingEffort: 'medium' });
     candidate = parseCandidate(raw);
     if (!candidate?.params || typeof candidate.params !== 'object') {
       throw Object.assign(new Error(`${featureKeyLabel}：参数输出形状非法`), { code: 'GENERATION_INVALID' });
@@ -336,9 +337,11 @@ export async function generateBuildingFeatureConfig(context, { mapId, locationKe
 
   try {
     // ── 第一段：选模板（最多一次修复） ──
+    const selectionRoute = captureLlmRoute('town.buildingChoice');
+    const paramsRoute = captureLlmRoute('town.buildingParams');
     const selectMessages = layeredMessages(selectSystemPrompt(),
       selectUserPrompt({ source, catalog: templateCatalogForPrompt(), oldKeys }));
-    let selectRaw = await chat(selectMessages, { label: `${GENERATE_LABEL}·选择`, temperature: 0.6, thinkingEffort: 'medium' });
+    let selectRaw = await chat(selectMessages, { ...selectionRoute, label: `${GENERATE_LABEL}·选择`, temperature: 0.6, thinkingEffort: 'medium' });
     llmCalls += 1;
     let selection;
     try {
@@ -349,7 +352,7 @@ export async function generateBuildingFeatureConfig(context, { mapId, locationKe
       selectRaw = await chat([...selectMessages,
         { role: 'assistant', content: originalText },
         { role: 'user', content: repairPrompt(originalText, err.diagnostics || [err.message]) },
-      ], { label: `${GENERATE_LABEL}·选择修复`, temperature: 0.3, thinkingEffort: 'medium' });
+      ], { ...selectionRoute, label: `${GENERATE_LABEL}·选择修复`, temperature: 0.3, thinkingEffort: 'medium' });
       llmCalls += 1;
       selection = validateSelection(source, parseCandidate(selectRaw));
     }
@@ -361,7 +364,7 @@ export async function generateBuildingFeatureConfig(context, { mapId, locationKe
     for (const feature of selectedFeatures) {
       const template = getTemplate(feature.templateId);
       const { params, resources } = await generateFeatureParams({
-        chat, source, template, feature, itemCatalog,
+        chat, route: paramsRoute, source, template, feature, itemCatalog,
         oldParams: oldParamsByKey[feature.key] || null,
         featureKeyLabel: `features[${feature.key}]`,
       });
@@ -416,7 +419,7 @@ export async function generateBuildingFeatureConfig(context, { mapId, locationKe
       for (const feature of targets) {
         const template = getTemplate(feature.templateId);
         const { params, resources } = await generateFeatureParams({
-          chat, source, template, feature, itemCatalog,
+          chat, route: paramsRoute, source, template, feature, itemCatalog,
           oldParams: oldParamsByKey[feature.key] || null,
           featureKeyLabel: `features[${feature.key}]`,
           diagnostics,
@@ -520,10 +523,11 @@ export async function refreshBuildingFeatureStock(context, { mapId, locationKey,
   const resourcesByKey = new Map((previousGenerated.resources || []).map(r => [r.key, r]));
   let llmCalls = 0;
 
+  const stockRoute = captureLlmRoute('town.buildingStock');
   for (const feature of shopFeatures) {
     const template = getTemplate(feature.templateId);
     const { params, resources } = await generateFeatureParams({
-      chat, source, template, feature, itemCatalog,
+      chat, route: stockRoute, source, template, feature, itemCatalog,
       oldParams: feature.params || null,
       featureKeyLabel: `features[${feature.key}]`,
     });

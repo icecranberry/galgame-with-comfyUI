@@ -1,5 +1,6 @@
 import { injectBook } from './engine.js';
 import { buildPromptProfile } from './promptProfile.js';
+import { findDynamicContextEnd } from '../chatMessageText.js';
 
 /** Locate depth inside exact serialized envelopes; never split business messages. */
 export function applyLorebookLayout(original, activation, options = {}) {
@@ -7,7 +8,7 @@ export function applyLorebookLayout(original, activation, options = {}) {
   const injectionOptions = { ...profile, ...options, anchors: { ...profile.anchors, ...options.anchors }, stableAnchors: { ...profile.stableAnchors, ...options.stableAnchors } };
   const tail = original.findLastIndex(message => message.role === 'user');
   const taskText = original[tail]?.content;
-  const dynamicEnd = typeof taskText === 'string' ? taskText.lastIndexOf('</dynamic_context>') : -1;
+  const dynamicEnd = findDynamicContextEnd(taskText, options.currentTask);
   const taskTarget = options.fallbackTarget ?? { index: tail, offset: dynamicEnd >= 0 ? dynamicEnd : 0 };
   if (tail >= 0) injectionOptions.fallbackTarget = taskTarget;
   // Examples are prose, not invented API user/assistant turns. Prefer the
@@ -15,7 +16,8 @@ export function applyLorebookLayout(original, activation, options = {}) {
   const exampleTarget = { index: tail < 0 ? original.length : tail, systemOnly:true, label:'末条 user 之前的示例区' };
   injectionOptions.anchors.beforeExamples = options.anchors?.beforeExamples ?? exampleTarget;
   injectionOptions.anchors.afterExamples = options.anchors?.afterExamples ?? exampleTarget;
-  injectionOptions.exampleTarget = exampleTarget;
+  injectionOptions.exampleTarget = options.cachePlacement && options.cacheExamplesInUser && dynamicEnd >= 0
+    ? { ...taskTarget, label: '末条 user 任务前的条件示例区' } : exampleTarget;
   const locateEnvelope = (index, tag, segments) => {
     const content = original[index]?.content;
     if (typeof content !== 'string' || !segments?.length) return null;

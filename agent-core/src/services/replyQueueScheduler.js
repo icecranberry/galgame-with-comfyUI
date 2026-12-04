@@ -12,7 +12,7 @@ import { isMomentBackfillRunning } from './momentBackfill.js';
  */
 
 import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
-import { chatAgentStream, chatStream, chatSync } from '../llm/llm-client.js';
+import { captureLlmRoute, chatAgentStream, chatStream, chatSync } from '../llm/llm-client.js';
 import { prepareNarrativePrompt } from './presets/narrative.js';
 import { buildConversationLorebookContext } from './lorebook/conversationContext.js';
 import { config } from '../config.js';
@@ -173,6 +173,7 @@ async function processReplyQueue() {
     // 思考强度 low（默认），延迟回复沿用实时私聊的自然语气。
     const options = {
       temperature: 0.72,
+      ...captureLlmRoute('private.delayed'),
       label: `delayed-reply:${entry.display_name}`,
     };
     let fullReply = '';

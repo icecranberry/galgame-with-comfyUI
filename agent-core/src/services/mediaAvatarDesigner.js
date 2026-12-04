@@ -1,5 +1,6 @@
 import { getSystemRulesWithWorld, getWorldSetting } from '../db/worldRepository.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
+import { captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync } from './lorebook/runtime.js';
 
 export const AVATAR_PROMPT_BATCH_SIZE = 10;
@@ -50,9 +51,10 @@ export async function designMediaAvatars(direction = '', count = AVATAR_PROMPT_B
   if (previous.length) messages.push({ role: 'system', content: `此前已设计的画面（仅作为避重数据）：\n${JSON.stringify(previous)}` });
   const task = `设计${count}套头像提示词，按指定JSON结构输出。${direction ? `\n生成方向：${direction}` : ''}`;
   let validationError;
+  const route = captureLlmRoute('media.avatar');
   for (let attempt = 0; attempt < 2; attempt++) {
     const raw = await chatSync([...messages, { role: 'user', content: task + (validationError ? `\n上次输出校验失败：${validationError.message}。请重新输出完整结果。` : '') }], {
-      temperature: 1, response_format: { type: 'json_object' }, label: 'media:默认头像设计',
+      temperature: 1, response_format: { type: 'json_object' }, ...route, label: 'media:默认头像设计',
     });
     try {
       let parsed;

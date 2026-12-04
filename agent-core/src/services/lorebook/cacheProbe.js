@@ -1,8 +1,7 @@
 import { getDb } from '../../db/index.js';
 import { createLorebookRepository } from '../../db/lorebookRepository.js';
 import { getSystemRules } from '../../db/worldRepository.js';
-import { config } from '../../config.js';
-import { chatSync } from '../../llm/llm-client.js';
+import { captureLlmRoute, getLlmRouteContext, chatSync } from '../../llm/llm-client.js';
 import { prepareLorebook } from './runtime.js';
 import { hash } from './engine.js';
 
@@ -14,8 +13,10 @@ export async function probeLorebookCache(worldId) {
   if (!world || !book?.enabled) throw new Error('请先保存并启用这套世界观的世界书');
   running = true;
   try {
+    const route = captureLlmRoute('world.cacheProbe');
+    const llm = getLlmRouteContext(route);
     const base = [
-      {role:'system',content:[getSystemRules({roleplay:false}),world.content ? `<world_setting>\n${world.content}\n</world_setting>`:''].filter(Boolean).join('\n\n')},
+      {role:'system',content:[getSystemRules({ roleplay: false, thinkingMode: llm.thinkingMode }),world.content ? `<world_setting>\n${world.content}\n</world_setting>`:''].filter(Boolean).join('\n\n')},
       {role:'system',content:'你是邻舍的世界设定检查助手。下面的世界书条目是本次检查的设定资料。任务仅是验证资料可以被读取，始终只输出“检查完成”，不要扮演角色、输出分析过程、状态栏或继续故事。'},
       {role:'system',content:'【角色资料】成年小镇居民，正在了解世界设定。'},
       {role:'user',content:'我们先在小镇广场散步。'},
@@ -39,13 +40,13 @@ export async function probeLorebookCache(worldId) {
       const started=Date.now();
       let commonMessages=0;
       if(previous) while(commonMessages<Math.min(previous.length,prepared.messages.length)&&JSON.stringify(previous[commonMessages])===JSON.stringify(prepared.messages[commonMessages]))commonMessages++;
-      const result=await chatSync(prepared.messages,{returnMeta:true,temperature:0,thinking:{type:'disabled'},thinkingEffort:'off',label:`世界书缓存实测:${name}`,timeout:45000,maxRetries:0,retries:0,freeEggFailover:false});
+      const result=await chatSync(prepared.messages,{...route,returnMeta:true,temperature:0,thinking:{type:'disabled'},thinkingEffort:'off',label:`世界书缓存实测:${name}`,timeout:45000,maxRetries:0,retries:0,freeEggFailover:false});
       const usage=result.usage;
       const prompt=usage?.prompt_tokens??usage?.input_tokens??null;
       const cached=usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens??usage?.input_tokens_details?.cached_tokens??usage?.cache_read_input_tokens??null;
       rows.push({name,model:result.model,promptTokens:prompt,cachedTokens:cached,cacheHitRate:prompt>0&&cached!=null?cached/prompt:null,elapsedMs:Date.now()-started,activatedIds:prepared.activation.entries.map(e=>e.uid),activatedCount:prepared.activation.entries.length,requestHash:hash(prepared.messages),commonMessagesWithPrevious:commonMessages,stablePrefixHash:prepared.report.stablePrefixHash,warnings:prepared.report.warnings,usage});
       previous=prepared.messages;
     }
-    return {testedAt:new Date().toISOString(),worldId,worldName:world.name,bookName:book.name,revision:book.revision,configuredModel:config.llm.model,rows,note:'真实提供商 usage；缺失缓存字段记为 null，首次请求不保证冷缓存。测试不写聊天记录或世界书持续状态。'};
+    return {testedAt:new Date().toISOString(),worldId,worldName:world.name,bookName:book.name,revision:book.revision,configuredModel:llm.extraBody?.model || llm.model,rows,note:'真实提供商 usage；缺失缓存字段记为 null，首次请求不保证冷缓存。测试不写聊天记录或世界书持续状态。'};
   } finally { running=false; }
 }

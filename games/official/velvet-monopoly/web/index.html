@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#93e6ef" />
+    <title>蜜糖环岛：桃色大富翁</title>
+    <link rel="icon" href="./assets/ui/roll-dice-medallion.png" type="image/png" />
+    <link rel="preload" as="image" href="./assets/ui/suite-cover.webp" />
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./engine/velvet-engine.js"></script>
+    <script defer src="./VelvetMonopolyScene.js"></script>
+    <script defer src="./host.js"></script>
+    <script defer src="./audioEngine.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <main id="table">
+      <section id="lobby" class="screen lobby" aria-label="四人开局选角">
+        <div class="lobby-art" aria-hidden="true"></div>
+        <header class="masthead">
+          <div class="brand">
+            <button
+              id="exit-game"
+              class="round-tool"
+              data-action="exit"
+              aria-label="返回游戏馆"
+              hidden
+            ></button>
+            <i class="brand-die" aria-hidden="true"></i><span>邻舍游戏馆</span>
+          </div>
+          <nav class="nav-tools" aria-label="大厅设置">
+            <button data-action="sound" aria-label="声音设置"></button>
+            <button data-action="rules" aria-label="玩法规则"></button>
+          </nav>
+        </header>
+        <div class="lobby-layout">
+          <div class="intro">
+            <h1 aria-label="蜜糖环岛：桃色大富翁"><img src="./assets/ui/title-mark.png" alt="蜜糖环岛" /></h1>
+            <div class="subtitle">桃色大富翁</div>
+            <div class="lobby-facts" aria-label="棋局规模">
+              <span><b>4</b>人同桌</span><span><b>28</b>格环岛</span>
+              <label>局数 <select id="round-limit" aria-label="新牌局轮数"><option value="10">快捷 10 轮</option><option value="18" selected>标准 18 轮</option></select></label>
+            </div>
+          </div>
+          <section class="guest-section" aria-label="入局名单">
+            <div class="guest-heading"><h2>入局阵容</h2></div>
+            <div id="lineup" class="lineup"></div>
+            <div class="actions">
+              <button class="start-button" id="start" data-action="start">
+                开启牌局 <b aria-hidden="true">➜</b></button
+              ><button id="resume" class="text-button" data-action="resume" hidden>接续上局 ↗</button>
+            </div>
+            <span id="lobby-status" role="status"></span>
+          </section>
+        </div>
+      </section>
+      <section id="game" class="screen game" hidden aria-label="棋盘">
+        <div id="scene" aria-label="二十八格小镇棋盘"></div>
+        <aside id="turn-stage" class="turn-stage" aria-label="当前回合角色立绘" hidden></aside>
+        <header class="game-top">
+          <div class="game-title">
+            <button class="round-tool" data-action="back" title="返回蜜糖环岛大厅" aria-label="返回蜜糖环岛大厅"></button>
+            <b class="round-badge"><small>蜜糖环岛：桃色大富翁</small><span id="round"></span></b>
+          </div>
+          <div id="scores-dock" class="scores-dock">
+            <div id="scores" class="scores"></div>
+          </div>
+          <nav class="nav-tools" aria-label="棋局工具">
+            <button
+              data-action="zoom"
+              aria-label="近看我的地块"
+              title="近看我的地块"
+              aria-pressed="false"
+            ></button>
+            <button data-action="speed" aria-label="AI 2 倍速" title="AI 2 倍速" aria-pressed="false">2×</button>
+            <button data-action="sound" aria-label="声音设置"></button>
+            <button data-action="album" aria-label="纪念相册"></button>
+            <button data-action="rules" aria-label="玩法规则"></button>
+          </nav>
+        </header>
+        <div id="tile-tip" class="tile-tip" hidden></div>
+        <div id="speech" class="speech" aria-hidden="true" hidden></div>
+        <footer class="table-edge">
+          <div class="news-dock">
+            <button
+              class="journal-link round-tool"
+              data-action="journal"
+              aria-label="牌局手记"
+              title="牌局手记"
+            >
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2ZM8 3v18m3-13h5m-5 4h5" />
+              </svg>
+            </button>
+            <div id="turn-note" class="turn-note" role="status"></div>
+          </div>
+          <div id="hand" class="hand" aria-label="我的道具手牌"></div>
+          <div class="roll-area">
+            <span id="roll-caption"></span
+            ><button id="roll" class="roll" aria-label="蓄力掷骰">
+              <span class="charge-ring"></span><b>掷骰</b>
+            </button>
+          </div>
+        </footer>
+      </section>
+      <div id="overlay" hidden>
+        <section
+          id="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dialog-title"
+          tabindex="-1"
+        ></section>
+      </div>
+      <div id="toast" role="status" hidden></div>
+    </main>
+  </body>
+</html>

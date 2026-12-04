@@ -210,7 +210,7 @@ function jumpToPanel(panel) {
 const studio = usePhotoStudio({ persistent: true })
 const { catalog, characters, jobs, capability, load } = studio
 const burst = createPhotoStudioBurst(studio, { prepareSound: prepareCameraShutterSound, playSound: playCameraShutterSound })
-const { groupIndex, groupPhotos, burstRunning, burstTotal, shooting, exposure, presenting, stopping, lastFailure, selectedJobId } = burst
+const { groupIndex, groupPhotos, burstRunning, burstTotal, shooting, exposure, presenting, canStopBurst, lastFailure, selectedJobId } = burst
 const finishes = ref({}), finishOpen = ref(false), finishPhoto = ref(null), viewingFinish = ref(false)
 const finishToast = inject('toast', null)
 const retryingFinish = ref('')
@@ -450,7 +450,6 @@ const filteredPoses = computed(() => { const term = query.value.trim().toLowerCa
 const visiblePoses = computed(() => filteredPoses.value.slice(0, visiblePoseCount.value))
 const canUseCharacters = computed(() => characters.value.length >= (duoPose.value ? 2 : 1) && (!characterId.value || !!selectedCharacter.value) && (!duoPose.value || !secondCharacterId.value || !!selectedSecondCharacter.value))
 const shotUnavailable = computed(() => shooting.value || !!activeJob.value || !capability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
-const canStopBurst = computed(() => burstRunning.value && burstTotal.value > 1 && !stopping.value)
 const shootDisabled = computed(() => !canStopBurst.value && (burstRunning.value || shotUnavailable.value))
 const dimensionControls = computed(() => photoDimensionControls(aspectRatio.value))
 function unique(field) { return [...new Set(catalog.value.filter(item => field === 'system' || !systemFilter.value || item.system === systemFilter.value).map(item => item[field]))].sort((a, b) => a.localeCompare(b, 'zh')) }
@@ -656,7 +655,7 @@ async function previewPrompt() {
   finally { if (revision === promptRevision && !disposed) promptLoading.value = false }
 }
 function shoot() {
-  if (canStopBurst.value) { burst.stop(); return }
+  if (canStopBurst.value) return burst.stop()
   if (shootDisabled.value) return
   return burst.start(burstCount.value, shotInput)
 }

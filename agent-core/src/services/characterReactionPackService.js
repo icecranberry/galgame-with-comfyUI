@@ -344,7 +344,7 @@ export async function generateReactionPack({
     const raw = await callLlm(buildPackMessages({ character, eventTypes: wanted }), {
       temperature: 0.9,
       response_format: { type: 'json_object' },
-      label: '角色短句包',
+      featureId: 'character.reactionPack', label: '角色短句包',
       retries: 0,
     });
     const parsed = parseReactionPack(raw, { characterId: character.id, eventTypes: wanted });

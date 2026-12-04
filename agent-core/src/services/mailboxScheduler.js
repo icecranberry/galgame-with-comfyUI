@@ -401,7 +401,7 @@ ${l.reply_content}`;
     ]);
     history.push({ role: 'user', name: userName, content: userContent });
     const raw = await chatWithPreset(msgs, {
-      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '信箱回信助手',
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'mail.reply', label: '信箱回信助手',
       lorebook: { staticTexts, cacheBoundary, personaTexts: [basePromptWithRing], characterName: charName, userName, history },
     });
     return parseReplyJSON(raw, userContent);
@@ -489,7 +489,7 @@ async function condenseAndSave(db, letterId, text) {
     { role: 'system', content: '你是一个文字浓缩助手。把输入的文字浓缩为一句话，不超过50字。只返回浓缩后的文字，不要输出任何解释。' },
     { role: 'user', content: `请浓缩以下文字：\n${text}` },
   ];
-  const condensed = await chatSync(msgs, { temperature: 0.3, label: '信箱浓缩助手', lorebook:false });
+  const condensed = await chatSync(msgs, { temperature: 0.3, featureId: 'mail.condense', label: '信箱浓缩助手', lorebook:false });
   const result = (condensed || '').trim().slice(0, 50);
   if (result) {
     db.prepare('UPDATE mailbox_letters SET content_short = ? WHERE id = ?').run(result, letterId);

@@ -67,7 +67,7 @@ export async function generatePortraitPrompt({ appearanceInfo, requirement = '' 
   ];
   const out = await chatSync(msgs, {
     temperature: 0.7,
-    label: '小镇立绘提示词',
+    featureId: 'town.portrait', label: '小镇立绘提示词',
     lorebook:{personaTexts:[`【角色外观信息】\n${appearanceInfo}`],staticTexts:[PORTRAIT_TASK_REQUIREMENTS]},
   });
   const text = stripFence(out);
@@ -114,7 +114,7 @@ export async function generateSpritePrompt({ appearanceInfo, direction = 'down' 
   ];
   const out = await chatSync(msgs, {
     temperature: 0.7,
-    label: '小镇人物图片素材提示词',
+    featureId: 'town.characterAsset', label: '小镇人物图片素材提示词',
     lorebook:{personaTexts:[`【角色外观信息】\n${appearanceInfo}`],staticTexts:[SPRITE_OUTPUT_STRUCTURE,SPRITE_TASK_REQUIREMENTS]},
   });
   const text = stripFence(out);
@@ -160,7 +160,7 @@ export async function generateNpcAssetPrompts({ appearanceInfo }) {
   const out = await chatSync(msgs, {
     temperature: 0.7,
     response_format: { type: 'json_object' },
-    label: '小镇小人图提示词',
+    featureId: 'town.sprite', label: '小镇小人图提示词',
     lorebook:{personaTexts:[`【角色外观信息】\n${appearanceInfo}`],staticTexts:[SPRITE_OUTPUT_STRUCTURE,SPRITE_TASK_REQUIREMENTS,PORTRAIT_TASK_REQUIREMENTS,NPC_SET_OUTPUT_STRUCTURE]},
   });
   return parseNpcAssetPrompts(out);
@@ -243,7 +243,7 @@ export async function generateBuildingPrompt({ name, desc, footprint, special = 
   ];
   const out = await chatSync(msgs, {
     temperature: 0.7,
-    label: '小镇建筑提示词',
+    featureId: 'town.building', label: '小镇建筑提示词',
   });
   const text = stripFence(out);
   if (!text || text.length < 10) throw new Error('LLM 生成的建筑提示词不完整');
@@ -373,7 +373,7 @@ export async function regenerateAssetPrompt({ currentPrompt, requirement = '', k
   ];
   const out = await chatSync(msgs, {
     temperature: 0.55,
-    label: '小镇素材提示词改写',
+    featureId: 'town.rewriteAsset', label: '小镇素材提示词改写',
   });
   const text = stripFence(out);
   if (!text || text.length < 10) throw new Error('LLM 改写的提示词不完整');

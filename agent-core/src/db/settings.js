@@ -4,7 +4,10 @@
 //   db/index.js → settings.js（打开数据库后注入句柄并触发装载）
 //   config.js  → settings.js（读写系统设置）
 //   settings.js → （无内部依赖，db 句柄由 initSettingsHandle 注入）
-import { config, GROUP_SUMMARY_MAX_ROUNDS } from '../config.js';
+import { config, GROUP_SUMMARY_MAX_ROUNDS, LLM_ASSIGNABLE_IDS, restoreDefaultLlmProfile } from '../config.js';
+import { canonicalFeatureId, DETAILED_MODULE_IDS } from '../llm/featureCatalog.js';
+import { LEGACY_FAST_FEATURE_IDS, LEGACY_FAST_MODULE_IDS } from '../llm/legacyRouting.js';
+import { parseStoredLlmProfiles } from '../llm/storedProfiles.js';
 import { enabledGlobalLoras, loraLibraryFields, loraPathKey } from '../utils/globalLora.js';
 
 let _db = null;
@@ -34,6 +37,7 @@ const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
 const DB_ONLY_KEYS = new Set([
   'games_github',
   'moment_interval_schedule',
+  'proactive_interval_schedule',
   MOMENT_DREAM_ENABLED_KEY,
   'media_auto_anchor_at',
   'tts_enabled',
@@ -46,6 +50,10 @@ const DB_ONLY_KEYS = new Set([
   'last_moments_seen_at',
   'last_events_seen_at',
   'llm_profiles',
+  'llm_profiles_recovery_backup',
+  'fast_llm_profile_id', // Legacy migration input.
+  'llm_feature_routing_v1',
+  'llm_feature_routing_v1_recovery_backup',
   'novelai_profiles',
   'active_novelai_profile_id',
   'memory_settings',
@@ -78,9 +86,10 @@ export function isMomentDreamEnabled() {
   return getSetting(MOMENT_DREAM_ENABLED_KEY) !== 'false';
 }
 
-export function setSettings(values) {
+export function setSettings(values, beforeCommit) {
   handle().transaction(() => {
     for (const [key, value] of Object.entries(values)) setSetting(key, value);
+    beforeCommit?.();
   })();
 }
 
@@ -88,7 +97,6 @@ export function setSettings(values) {
 export const SETTING_TO_CONFIG = {
   system_rules_override: { obj: 'systemRules', key: 'content', type: 'string' },
   active_llm_profile_id: { obj: 'llmRouting', key: 'activeProfileId', type: 'string' },
-  fast_llm_profile_id: { obj: 'llmRouting', key: 'fastProfileId', type: 'string' },
   llm_connection_type: { obj: 'llm', key: '_connectionType', type: 'string' },
   llm_vertex_region: { obj: 'llm', key: 'vertexRegion', type: 'string' },
   llm_vertex_service_account: { obj: 'llm', key: 'vertexServiceAccount', type: 'string' },
@@ -122,8 +130,8 @@ export const SETTING_TO_CONFIG = {
   soul_mids:                     { obj: 'soul',     key: 'mids',             type: 'json' },
   feature_memory:                { obj: 'features', key: 'memory',           type: 'bool' },
   feature_forceImageGen:               { obj: 'features', key: 'forceImageGen',            type: 'bool' },
-  feature_proactiveChat:             { obj: 'features', key: 'proactiveChat',          type: 'bool' },
   feature_proactiveChatFreq:         { obj: 'features', key: 'proactiveChatFreq',     type: 'float' },
+  feature_proactiveChatMode:         { obj: 'features', key: 'proactiveChatMode',     type: 'string' },
   feature_events:                    { obj: 'features', key: 'events',               type: 'bool' },
   feature_eventFreq:                 { obj: 'features', key: 'eventFreq',          type: 'float' },
   feature_momentFreq:                { obj: 'features', key: 'momentFreq',         type: 'float' },
@@ -269,6 +277,117 @@ function migrateGlobalLoraLibrary(db, rows) {
   if (activeRow) activeRow.setting_value = activeValue;
 }
 
+function simplifyLlmBindings(bindings, profileIds) {
+  const retained = { moduleProfiles: {}, featureProfiles: {} };
+  const candidates = new Map();
+  let changed = false;
+  for (const [key, allowedIds] of Object.entries(LLM_ASSIGNABLE_IDS)) {
+    for (const [id, profileId] of Object.entries(bindings[key] || {})) {
+      if (allowedIds.has(id) && profileIds.has(profileId)) {
+        retained[key][id] = profileId;
+        continue;
+      }
+      changed = true;
+      if (!profileIds.has(profileId)) continue;
+      const moduleId = canonicalFeatureId(id);
+      // Old community games had module bindings as well as feature bindings.
+      if (key === 'moduleProfiles' && moduleId !== 'games') continue;
+      if (DETAILED_MODULE_IDS.has(moduleId) || !LLM_ASSIGNABLE_IDS.moduleProfiles.has(moduleId)) continue;
+      if (!candidates.has(moduleId)) candidates.set(moduleId, new Set());
+      candidates.get(moduleId).add(profileId);
+    }
+  }
+  if (!changed) return bindings;
+  for (const [moduleId, choices] of candidates) {
+    // A saved module assignment wins. Promote a sole surviving choice; conflicts inherit the default.
+    if (!Object.hasOwn(retained.moduleProfiles, moduleId) && choices.size === 1) {
+      retained.moduleProfiles[moduleId] = choices.values().next().value;
+    }
+  }
+  return { ...bindings, ...retained };
+}
+
+function isAssignmentMap(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readSavedLlmBindings(raw) {
+  if (raw == null) return { bindings: null, damaged: false };
+  let stored;
+  try { stored = JSON.parse(raw); } catch { return { bindings: null, damaged: true }; }
+  if (!isAssignmentMap(stored) || !(isAssignmentMap(stored.moduleProfiles) || isAssignmentMap(stored.featureProfiles))) {
+    return { bindings: null, damaged: true };
+  }
+  const validRevision = Number.isSafeInteger(stored.revision) && stored.revision >= 0 && stored.revision < Number.MAX_SAFE_INTEGER;
+  const damaged = !validRevision || !isAssignmentMap(stored.moduleProfiles) || !isAssignmentMap(stored.featureProfiles);
+  if (!damaged) return { bindings: stored, damaged: false };
+  return {
+    bindings: {
+      ...stored, revision: validRevision ? stored.revision : 0,
+      moduleProfiles: isAssignmentMap(stored.moduleProfiles) ? stored.moduleProfiles : {},
+      featureProfiles: isAssignmentMap(stored.featureProfiles) ? stored.featureProfiles : {},
+    },
+    damaged: true,
+  };
+}
+
+function migrateLegacyLlmBindings(fastId, profileIds) {
+  const bindings = { revision: 0, moduleProfiles: {}, featureProfiles: {}, queueLegacyInteractive: Boolean(fastId) };
+  if (!fastId) return bindings;
+  if (!profileIds.has(fastId)) {
+    console.warn('[config] 原快速 LLM 配置已丢失，对应功能已恢复继承默认配置');
+    return bindings;
+  }
+  for (const id of LEGACY_FAST_FEATURE_IDS) {
+    if (LLM_ASSIGNABLE_IDS.featureProfiles.has(id)) bindings.featureProfiles[id] = fastId;
+  }
+  // Preserve mixed modules with their individual v4.8 routes until the user assigns the module.
+  bindings.legacyFastProfileId = fastId;
+  return bindings;
+}
+
+function cleanLegacyFastBinding(bindings, profileIds) {
+  if (!Object.hasOwn(bindings, 'legacyFastProfileId') && !Object.hasOwn(bindings, 'legacyFastExcludedModules')) return bindings;
+  if (!profileIds.has(bindings.legacyFastProfileId)) {
+    const { legacyFastProfileId, legacyFastExcludedModules, ...rest } = bindings;
+    return rest;
+  }
+  if (!Object.hasOwn(bindings, 'legacyFastExcludedModules')) return bindings;
+  const excluded = bindings.legacyFastExcludedModules;
+  if (Array.isArray(excluded) && excluded.every(id => LEGACY_FAST_MODULE_IDS.has(id))) return bindings;
+  return { ...bindings, legacyFastExcludedModules: Array.isArray(excluded) ? excluded.filter(id => LEGACY_FAST_MODULE_IDS.has(id)) : [] };
+}
+
+function loadLlmRouting(db) {
+  // Read the latest revision and write the upgrade under one lock, even when two processes start together.
+  const loaded = db.transaction(() => {
+    const read = db.prepare('SELECT setting_value FROM system_settings WHERE setting_key=?').pluck();
+    const { profiles } = parseStoredLlmProfiles(read.get('llm_profiles'));
+    const profileIds = new Set(profiles.map(profile => profile.id));
+    const activeProfileId = read.get('active_llm_profile_id') || '';
+    const saved = read.get('llm_feature_routing_v1');
+    const { bindings: stored, damaged } = readSavedLlmBindings(saved);
+    if (damaged) {
+      db.prepare('INSERT OR IGNORE INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)')
+        .run('llm_feature_routing_v1_recovery_backup', saved);
+      console.warn('[config] LLM 功能分配记录异常，已备份原值并恢复可用分配');
+    }
+    // A malformed saved assignment must not resurrect fast settings the user may have already cleared.
+    const bindings = stored ?? migrateLegacyLlmBindings(saved == null ? read.get('fast_llm_profile_id') : null, profileIds);
+    const next = cleanLegacyFastBinding(simplifyLlmBindings(bindings, profileIds), profileIds);
+    if (!stored || damaged || next !== bindings) {
+      next.revision = bindings.revision + 1;
+      db.prepare('INSERT OR REPLACE INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)')
+        .run('llm_feature_routing_v1', JSON.stringify(next));
+    }
+    return { bindings: next, activeProfileId, activeProfile: profiles.find(profile => profile.id === activeProfileId) };
+  }).immediate();
+  config.llmRouting.bindings = loaded.bindings;
+  config.llmRouting.activeProfileId = loaded.activeProfileId;
+  if (loaded.activeProfile) restoreDefaultLlmProfile(loaded.activeProfile);
+  else config.llm.profileName = '';
+}
+
 // 从 DB 读取 system_settings 覆盖 config 内存（DB 优先于代码默认值）
 export function loadSystemSettings(db) {
   const rows = db.prepare(`SELECT setting_key, setting_value FROM system_settings`).all();
@@ -370,8 +489,7 @@ export function loadSystemSettings(db) {
       applied++;
     }
   }
-  const profiles = castValue(rows.find(row => row.setting_key === 'llm_profiles')?.setting_value, 'json');
-  config.llm.profileName = Array.isArray(profiles) ? profiles.find(profile => profile.id === config.llmRouting.activeProfileId)?.name : '';
+  loadLlmRouting(db);
   if (applied > 0) {
     console.log(`[db] 敕令入册。已载入 ${applied} 项系统设置（system_settings）`);
   }

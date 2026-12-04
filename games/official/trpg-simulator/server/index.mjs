@@ -418,7 +418,7 @@ narration 用主持人的口吻写80–250字公开叙事，每句可另起一�
 const NARRATION_RULES = `你是本局跑团的守秘人，根据已完成的裁定与现场写本轮公开叙事。同条消息含「主持人口吻」时，让叙事自然带出该角色的用词、句式和说话节奏。叙事只公开调查员当前可以观察的信息，不得剧透真相、密信内容或幕后设定，不代替玩家行动。
 ${NARRATION_CLOSING_RULE}
 narration 用主持人的口吻写80–250字公开叙事，每句可另起一行并用 expressionNames 内的方括号表情前缀，平静时用[正常]。有明确可观察刺激时可加[玩家:表情名]改变玩家立绘，表情从 expressionNames 原样选，禁止代玩家说话或行动。playerExpression 只根据 playerSpeech 的原话推断玩家表情，从 expressionNames 原样选一个，无原话或无法判断时填正常。suggestions 是三条不同的调查行动，每条最多30字，可直接填进玩家操作栏，只基于玩家此时已经知道的内容；不得暗示未公开的真相，不代替玩家行动。
-只输出一个合法的 JSON 对象，以下三个字段均必填。narration 和 playerExpression 是字符串，suggestions 是至多三项的字符串数组。严格按示例结构填写，不要输出解释、代码围栏或 JSON 以外的文字：
+提供 narrate 工具时调用一次，将完整 JSON 对象作为参数提交，正文留空。没有提供工具时，只返回同一个合法的 JSON 对象。以下三个字段均必填。narration 和 playerExpression 是字符串，suggestions 是至多三项的字符串数组。严格按示例结构填写，禁止额外字段、解释和代码围栏：
 {"playerExpression":"正常","narration":"[惊讶][玩家:惊讶]车窗外，那盏红灯又亮了。\\n[正常]站台没有人影。","suggestions":["观察红灯的闪烁规律","问队友是否见过红灯","留在原地听站台的动静"]}`;
 
 function dialogueCue(dialogue, emotion, slots, { leadingTag = false, preferredSlot } = {}) {
@@ -986,8 +986,7 @@ export default function registerGamePlugin(ctx) {
     const request = { rules: CARD_RULES, personas: profiles.map(p => `### ${p.name}\n${p.short_prompt || (p.player ? p.base_prompt : '') || ''}`),
       data: JSON.stringify(profiles.map((p, i) => ({ name: p.name, identity: identities[i] || undefined }))),
       task: '一次生成名单内全部调查员卡，返回包含 cards 的 JSON 对象。', scope: 'cards' };
-    function readCards(raw) {
-      const output = json(raw);
+    function readCards(output) {
       const cards = Array.isArray(output) ? output : output?.cards;
       if (!Array.isArray(cards) || cards.length !== profiles.length) fail('调查员卡数量不符，请重新开团', 502);
       return profiles.map(profile => {
@@ -996,13 +995,8 @@ export default function registerGamePlugin(ctx) {
         return card;
       });
     }
-    const ask = task => llm.complete({ ...request, task }, { responseFormat: 'json' });
-    let cards;
-    const raw = await ask(request.task);
-    try { cards = readCards(raw); } catch (error) {
-      if (!error.gameMessage) throw error;
-      cards = readCards(await ask('为名单逐一出卡。检查姓名、卡片数量、每项属性和技能，返回包含完整 cards 数组的 JSON 对象。'));
-    }
+    const cards = await completeRoundOutput(request, {}, readCards, '建卡',
+      '为名单逐一出卡。检查姓名、卡片数量、每项属性和技能，返回包含完整 cards 数组的 JSON 对象。', false);
     return profiles.map((p, index) => {
       const card = cards[index];
       const skills = normalizeCardSkills(Object.fromEntries(SKILLS.map(k => [k, card.skills[k]])));
@@ -1019,11 +1013,12 @@ export default function registerGamePlugin(ctx) {
     delete s.turn.playerSpeechId;
   }
   const playerSpeech = s => s.publicLog.find(log => log.id === s.turn.playerSpeechId)?.dialogue;
-  async function completeRoundOutput(request, options, validate, label, correction) {
+  async function completeRoundOutput(request, options, validate, label, correction, allowRoundExtraction = true) {
+    const parse = raw => allowRoundExtraction ? readRoundOutput(raw, validate) : validate(json(raw));
     let accepted, reason;
     const retry = {
       accepts(raw) {
-        try { accepted = readRoundOutput(raw, validate); return true; }
+        try { accepted = parse(raw); return true; }
         catch (error) {
           if (!error.gameMessage) throw error;
           reason = error.gameMessage;
@@ -1034,8 +1029,13 @@ export default function registerGamePlugin(ctx) {
       get taskSuffix() { return `\n上次结果未通过校验（${reason}）。${correction}`; },
     };
     const raw = await llm.complete(request, { ...options, responseFormat: 'json', retry });
-    options.signal.throwIfAborted();
-    return accepted ?? readRoundOutput(raw, validate);
+    options.signal?.throwIfAborted();
+    if (accepted !== undefined) return accepted;
+    try { return parse(raw); }
+    catch (error) {
+      if (!reason || !error.gameMessage) throw error;
+      fail(error.gameMessage, 502);
+    }
   }
   async function generateBatch(s, slots, signal) {
     const { checkReactionActor } = s.turn;
@@ -1184,18 +1184,7 @@ export default function registerGamePlugin(ctx) {
     if (body.operationId !== undefined) (s.receipts ||= []).push({ id: body.operationId, type, result });
   }
   async function completeScenario(input, validate, { signal, forceThinkingMode, thinkingEffort } = {}) {
-    const ask = task => llm.complete({ ...input, task }, { responseFormat: 'json', signal, forceThinkingMode, thinkingEffort });
-    const raw = await ask(input.task);
-    try { return validate(json(raw)); }
-    catch (error) {
-      if (!error.gameMessage) throw error;
-      const repaired = await ask(`${input.task}\n上次结果未通过校验：${error.gameMessage}。请重新输出完整 JSON。`);
-      try { return validate(json(repaired)); }
-      catch (retryError) {
-        if (!retryError.gameMessage) throw retryError;
-        fail(retryError.gameMessage, 502);
-      }
-    }
+    return completeRoundOutput(input, { signal, forceThinkingMode, thinkingEffort }, validate, '剧本', '请重新输出完整 JSON。', false);
   }
   route('get', '/catalog', async () => ({
     skills: CHECK_SKILLS, diceSides: DICE_SIDES,
@@ -1493,7 +1482,7 @@ export default function registerGamePlugin(ctx) {
           data: JSON.stringify({ ...investigatorContext(s, true), scene: { name: scene(s).name, publicDesc: scene(s).publicDesc },
             checkToResolve: promptRoll(s.checkToResolve || s.turn.dice), itemsToResolve: s.itemsToResolve,
             playerSpeech: playerSpeech(s), expressionNames: slots.map(slot => slot.name) }),
-          task: '依据当前现场和本轮已落账的检定、道具与状态变化完成公开叙事，不再掷骰或结算。有 <world_setting> 时请遵循其中的世界观设定。调用 narrate 提交完整叙事对象，正文留空。',
+          task: '依据当前现场和本轮已落账的检定、道具与状态变化完成公开叙事，不再掷骰或结算。有 <world_setting> 时请遵循其中的世界观设定。提供 narrate 工具时调用它提交完整叙事对象，正文留空。没有提供工具时仅返回同一个 JSON 对象。',
           scope: `${s.sessionId}:keeper-narration` };
         response = await completeRoundOutput(narrationInput, {
           ...requestOptions, outputTool: KP_TOOLS.find(tool => tool.function.name === 'narrate'),

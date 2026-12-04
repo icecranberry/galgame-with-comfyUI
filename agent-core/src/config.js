@@ -10,10 +10,17 @@ import { enabledGlobalLoras, loraLibraryFields, loraModelFields, loraPathKey } f
 import { notifyWeatherSourceChange } from './services/weatherSource.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './llm/modelCapabilities.js';
 import { parseServiceAccount, normalizeVertexRegion } from './llm/vertex-client.js';
+import { FOREGROUND_FEATURE_IDS, LLM_MODULES } from './llm/featureCatalog.js';
+import { LEGACY_FAST_MODULE_IDS } from './llm/legacyRouting.js';
+import { parseStoredLlmProfiles } from './llm/storedProfiles.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const envPath = resolve(__dirname, '..', '.env');
 dotenv.config({ path: envPath });
+
+const proactiveChatFreqFromEnv = Number.parseFloat(process.env.PROACTIVE_CHAT_FREQ);
+export const DEFAULT_PROACTIVE_CHAT_FREQ = Number.isFinite(proactiveChatFreqFromEnv)
+  ? Math.max(0, Math.min(8, proactiveChatFreqFromEnv)) : 1;
 
 // 每日免费鸡蛋：opencode zen 免费端点（无需 API Key，按 IP 限流）
 const FREE_EGG_BASE_URL = 'https://opencode.ai/zen/v1';
@@ -69,7 +76,11 @@ export const config = {
     get extraBody() { return this.freeEgg || this.connectionType === 'magpie' ? {} : this._extraBody; },
     set extraBody(v) { this._extraBody = v; },
   },
-  llmRouting: { activeProfileId: '', fastProfileId: '' },
+  llmRouting: {
+    activeProfileId: '',
+    bindings: { revision: 0, moduleProfiles: {}, featureProfiles: {}, queueLegacyInteractive: false },
+    foregroundFeatures: FOREGROUND_FEATURE_IDS,
+  },
   vectorService: {
     url: process.env.VECTOR_SERVICE_URL || 'http://localhost:8765',
     // 默认宽松超时：主聊天流 RAG 的 2.5s 限时在 chatMemoryRecall 层单独处理，
@@ -127,8 +138,8 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     forceImageGen: process.env.FEATURE_FORCE_IMAGE_GEN === 'true', // 默认关：灵性生图
     imageGenMode: process.env.FEATURE_FORCE_IMAGE_GEN === 'true' ? 'force' : 'smart', // 'off' | 'smart' | 'force'
     realtimeAffinityDisplay: true,
-    proactiveChat: process.env.FEATURE_PROACTIVE_CHAT !== 'false', // 默认开：主动发起对话
-    proactiveChatFreq: parseFloat(process.env.PROACTIVE_CHAT_FREQ) || 0.5, // 主动聊天频率 0~1
+    proactiveChatFreq: DEFAULT_PROACTIVE_CHAT_FREQ, // 0 关闭主动聊天，正数启用所选模式
+    proactiveChatMode: 'smart', // 未指定模式的旧配置沿用逐角色节奏
     events: process.env.FEATURE_EVENTS !== 'false', // 默认开：奇遇系统
     eventFreq: parseFloat(process.env.EVENT_FREQ) || 1, // 奇遇触发频率 0~1，0=关闭自动触发
     // 朋友圈频率 0~24：具体时间档以 2 小时 / freq 为中心浮动 ±20%，0=关闭。
@@ -343,20 +354,17 @@ if (config.comfyui.tlsVerify === false) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 }
 
-function persistEnv(key, value) {
-  let envContent = '';
-  if (fs.existsSync(envPath)) {
-    envContent = fs.readFileSync(envPath, 'utf8');
-  } else {
-    envContent = '# 此文件由系统自动管理，通过 Settings 页面修改配置即可\n';
-  }
+const EMPTY_ENV = '# 此文件由系统自动管理，通过 Settings 页面修改配置即可\n';
+
+function setEnvLine(envContent, key, value) {
   const line = `${key}=${String(value)}`;
-  if (envContent.includes(`${key}=`)) {
-    envContent = envContent.replace(new RegExp(`^${key}=.*$`, 'm'), line);
-  } else {
-    envContent += `\n${line}`;
-  }
-  fs.writeFileSync(envPath, envContent, 'utf8');
+  const pattern = new RegExp(`^${key}=.*$`, 'm');
+  return pattern.test(envContent) ? envContent.replace(pattern, () => line) : `${envContent}\n${line}`;
+}
+
+function persistEnv(key, value) {
+  const contents = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : EMPTY_ENV;
+  fs.writeFileSync(envPath, setEnvLine(contents, key, value), 'utf8');
 }
 
 // 同步写入 DB（内存已更新，DB 写入由 setSetting 同步完成）
@@ -669,31 +677,34 @@ export function updateHiresLora(loras) {
 }
 
 export function updateFeatureFlag(key, value) {
+  if (!Object.hasOwn(config.features, key) || ['proactiveChatFreq', 'proactiveChatMode'].includes(key)) return false;
   // 兼容旧客户端：三个常开功能忽略旧开关写入。
-  if (['emotion', 'replyGuesses', 'realtimeAffinityDisplay'].includes(key)) return;
+  if (['emotion', 'replyGuesses', 'realtimeAffinityDisplay'].includes(key)) return true;
   // 三态字符串开关：'off' | 'smart' | 'force'，不走布尔强转
   if (key === 'imageGenMode') {
     const mode = ['off', 'smart', 'force'].includes(value) ? value : 'smart';
     config.features.imageGenMode = mode;
     persistSettingSync('feature_imageGenMode', mode);
     console.log(`[config] imageGenMode = ${mode}`);
-    return;
+    return true;
   }
   const boolVal = value === true || value === 'true';
   config.features[key] = boolVal;
   persistSettingSync(`feature_${key}`, String(boolVal));
   console.log(`[config] 功能契印 ${key} · ${boolVal ? '已启用' : '已关闭'}`);
+  return true;
 }
 
-/**
- * 更新主动聊天频率 0~1
- * freq=0 暂停自动调度；频率独立于主动聊天总开关。
- */
-export function updateProactiveFreq(value) {
-  const f = Math.max(0, Math.min(1, parseFloat(value) || 0));
-  config.features.proactiveChatFreq = f;
-  persistSettingSync('feature_proactiveChatFreq', String(f));
-  console.log(`[config] proactiveChatFreq = ${f}`);
+/** 0 关闭；旧客户端只提交数值时视为设置固定间隔。 */
+export function updateProactiveFreq(value, mode = 'interval') {
+  const frequency = Math.max(0, Math.min(8, Number(value) || 0));
+  const timingMode = mode === 'smart' ? 'smart' : 'interval';
+  setSettings({
+    feature_proactiveChatFreq: frequency,
+    feature_proactiveChatMode: timingMode,
+  });
+  config.features.proactiveChatFreq = frequency;
+  config.features.proactiveChatMode = timingMode;
 }
 
 /**
@@ -790,6 +801,8 @@ export function updateGroupActivity(value) {
 }
 
 function resolveLlmApiKey() {
+  // A saved profile may intentionally have no key. Pair only its own credentials with its endpoint.
+  if (config.llmRouting.activeProfileId) return config.llm.apiKey || '';
   // 实时读取 .env 中的 API Key（兼容用户手动编辑 .env 不重启的场景）
   let envKey = '';
   try {
@@ -1065,8 +1078,7 @@ export function updateWeatherConfig(city) {
 
 function readProfilesFromDb() {
   try {
-    const raw = getSetting('llm_profiles');
-    return raw ? JSON.parse(raw) : [];
+    return parseStoredLlmProfiles(getSetting('llm_profiles')).profiles;
   } catch { return []; }
 }
 
@@ -1118,13 +1130,71 @@ export function getProfileConnection(id) {
   });
 }
 
-export function setFastLlmProfile(id) {
-  if (id !== null && !readProfilesFromDb().some(profile => profile.id === id)) {
-    return { ok: false, error: '快速请求配置不存在' };
+export function getLlmRouting() {
+  const { revision, moduleProfiles, featureProfiles, legacyFastProfileId, legacyFastExcludedModules = [] } = config.llmRouting.bindings;
+  const legacyFastModuleIds = legacyFastProfileId ? [...LEGACY_FAST_MODULE_IDS].filter(id =>
+    !Object.hasOwn(moduleProfiles, id) && !legacyFastExcludedModules.includes(id)) : [];
+  return { defaultProfileId: config.llmRouting.activeProfileId, revision, moduleProfiles, featureProfiles, legacyFastModuleIds, modules: LLM_MODULES };
+}
+
+// Both the settings API and the startup migration accept exactly the assignments shown in the catalog.
+export const LLM_ASSIGNABLE_IDS = {
+  moduleProfiles: new Set(LLM_MODULES.map(module => module.id)),
+  featureProfiles: new Set(LLM_MODULES.flatMap(module => module.features.map(feature => feature.id))),
+};
+
+// Save defaults and exceptions together. A route stores only an existing profile ID.
+export function updateLlmRouting(input) {
+  const current = getLlmRouting();
+  if (!input || typeof input !== 'object' || Array.isArray(input)
+    || !['defaultProfileId', 'moduleProfiles', 'featureProfiles', 'clearLegacyFastModuleIds'].some(key => Object.hasOwn(input, key))) {
+    return { ok: false, error: '缺少 LLM 功能分配' };
   }
-  setSetting('fast_llm_profile_id', id || '');
-  config.llmRouting.fastProfileId = id || '';
-  return { ok: true };
+  if (input.revision !== undefined && input.revision !== current.revision) {
+    return { ok: false, status: 409, error: 'LLM 功能分配已在其他窗口更改，请刷新后重试' };
+  }
+  const profiles = readProfilesFromDb();
+  const profileIds = new Set(profiles.map(profile => profile.id));
+  const defaultId = input.defaultProfileId === undefined ? current.defaultProfileId : input.defaultProfileId;
+  const defaultProfile = profiles.find(profile => profile.id === defaultId);
+  if (!defaultProfile) return { ok: false, error: '默认 LLM 配置不存在' };
+  const bindings = { ...config.llmRouting.bindings, revision: current.revision + 1 };
+  for (const [key, known] of Object.entries(LLM_ASSIGNABLE_IDS)) {
+    if (!Object.hasOwn(input, key)) continue;
+    const assignments = input[key];
+    if (!assignments || typeof assignments !== 'object' || Array.isArray(assignments)) {
+      return { ok: false, error: 'LLM 功能分配格式无效' };
+    }
+    for (const [id, profileId] of Object.entries(assignments)) {
+      if (!known.has(id)) return { ok: false, error: `未知模块或功能：${id}` };
+      if (!profileIds.has(profileId)) return { ok: false, error: `「${id}」所选的 LLM 配置不存在` };
+    }
+    bindings[key] = { ...assignments };
+  }
+  const clearLegacy = Object.hasOwn(input, 'clearLegacyFastModuleIds') ? input.clearLegacyFastModuleIds : [];
+  if (!Array.isArray(clearLegacy) || clearLegacy.some(id => !LEGACY_FAST_MODULE_IDS.has(id))) {
+    return { ok: false, error: '旧版快慢分配的模块无效' };
+  }
+  if (bindings.legacyFastProfileId) {
+    // A user-selected module model replaces the old per-function split permanently.
+    const assigned = Object.keys(bindings.moduleProfiles).filter(id => LEGACY_FAST_MODULE_IDS.has(id));
+    bindings.legacyFastExcludedModules = [...new Set([...(bindings.legacyFastExcludedModules ?? []), ...clearLegacy, ...assigned])];
+    if (bindings.legacyFastExcludedModules.length === LEGACY_FAST_MODULE_IDS.size) {
+      delete bindings.legacyFastProfileId;
+      delete bindings.legacyFastExcludedModules;
+    }
+  }
+  const changeDefault = defaultId !== current.defaultProfileId;
+  const settings = { active_llm_profile_id: defaultId, llm_feature_routing_v1: JSON.stringify(bindings) };
+  if (changeDefault) {
+    syncActiveLlmProfile();
+    applyDefaultLlmProfile(defaultProfile, settings);
+  } else {
+    setSettings(settings);
+  }
+  config.llmRouting.activeProfileId = defaultId;
+  config.llmRouting.bindings = bindings;
+  return { ok: true, ...getLlmRouting() };
 }
 
 export function addLlmProfile(name, overrides = {}, source = config.llm) {
@@ -1164,70 +1234,99 @@ export function deleteLlmProfile(id) {
   if (!target) {
     return { ok: false, error: '配置不存在' };
   }
-  const activeId = getActiveProfileId();
-  if (activeId === id || config.llmRouting.fastProfileId === id) {
-    return { ok: false, error: '请先切换正在使用的 LLM 配置' };
+  const { defaultProfileId, moduleProfiles, featureProfiles, legacyFastModuleIds, modules } = getLlmRouting();
+  const references = defaultProfileId === id ? ['全局默认'] : [];
+  const names = new Map();
+  for (const module of modules) {
+    names.set(module.id, module.name);
+    for (const feature of module.features) names.set(feature.id, `${module.name} / ${feature.name}`);
   }
+  for (const [key, assigned] of Object.entries({ ...moduleProfiles, ...featureProfiles })) {
+    if (assigned === id) references.push(names.get(key) || key);
+  }
+  if (config.llmRouting.bindings.legacyFastProfileId === id) {
+    references.push(...legacyFastModuleIds.map(moduleId => names.get(moduleId)));
+  }
+  if (references.length) return { ok: false, status: 409, error: `请先更换这些分配：${references.join('、')}`, references };
   profiles = profiles.filter(p => p.id !== id);
   writeProfilesToDb(profiles);
 
   return { ok: true };
 }
 
-function _applyProfileToConfig(profile) {
-  config.llm.profileName = profile.name;
-  config.llm.connectionType = LLM_CONNECTION_TYPES.includes(profile.connectionType) ? profile.connectionType : 'openai';
-  config.llm.vertexRegion = profile.vertexRegion || 'global';
-  config.llm.vertexServiceAccount = profile.vertexServiceAccount || '';
-  setSetting('llm_connection_type', config.llm._connectionType);
-  setSetting('llm_vertex_region', config.llm.vertexRegion);
-  setSetting('llm_vertex_service_account', config.llm.vertexServiceAccount);
-  config.llm.apiKey = profile.apiKey || '';
-  persistEnv('LLM_API_KEY', config.llm._apiKey);
-  if (profile.baseURL !== undefined) {
-    config.llm.baseURL = profile.baseURL;
-    persistEnv('LLM_BASE_URL', profile.baseURL);
-  }
-  if (profile.model !== undefined) {
-    config.llm.model = profile.model;
-    persistEnv('LLM_MODEL', profile.model);
-  }
-  config.llm.thinkingMode = ['enabled', 'disabled', 'omit'].includes(profile.thinkingMode)
-    ? profile.thinkingMode
-    : 'disabled';
-  persistEnv('LLM_THINKING_MODE', config.llm.thinkingMode);
-  config.llm.maxTokens = isValidMaxTokens(profile.maxTokens) ? profile.maxTokens : defaultMaxTokens(config.llm._baseURL, config.llm._model);
-  persistEnv('LLM_MAX_TOKENS', String(config.llm._maxTokens));
-  config.llm.headers = profile.headers || {};
-  persistEnv('LLM_HEADERS', JSON.stringify(config.llm._headers));
-  config.llm.extraBody = profile.extraBody || {};
-  persistEnv('LLM_EXTRA_BODY', JSON.stringify(config.llm._extraBody));
-
-  if (profile.serializeBackgroundLLM !== undefined) {
-    updateFeatureFlag('serializeBackgroundLLM', profile.serializeBackgroundLLM);
-  }
-  if (profile.mergeMessages !== undefined) {
-    updateFeatureFlag('mergeMessages', profile.mergeMessages);
+function defaultLlmProfileValues(profile) {
+  const baseURL = profile.baseURL || '';
+  const model = profile.model || '';
+  const connection = {
+    profileName: profile.name, baseURL, model,
+    connectionType: LLM_CONNECTION_TYPES.includes(profile.connectionType) ? profile.connectionType : 'openai',
+    vertexRegion: profile.vertexRegion || 'global', vertexServiceAccount: profile.vertexServiceAccount || '',
+    apiKey: profile.apiKey || '', headers: profile.headers || {}, extraBody: profile.extraBody || {},
+    maxTokens: isValidMaxTokens(profile.maxTokens) ? profile.maxTokens : defaultMaxTokens(baseURL, model),
+    thinkingMode: ['enabled', 'disabled', 'omit'].includes(profile.thinkingMode) ? profile.thinkingMode : 'disabled',
+  };
+  const features = {};
+  for (const key of ['serializeBackgroundLLM', 'mergeMessages']) {
+    if (profile[key] !== undefined) features[key] = profile[key] === true || profile[key] === 'true';
   }
   if (profile.backgroundConcurrency !== undefined) {
-    updateBackgroundConcurrency(profile.backgroundConcurrency);
+    features.backgroundLLMMaxConcurrency = Math.max(1, Math.min(10, parseInt(profile.backgroundConcurrency, 10) || 3));
   }
+  return { connection, features };
+}
+
+// Startup only rehydrates the selected snapshot. Switching defaults additionally persists the selection.
+export function restoreDefaultLlmProfile(profile) {
+  const { connection, features } = defaultLlmProfileValues(profile);
+  // Early seed profiles stored these two values only in .env.
+  if (!Object.hasOwn(profile, 'thinkingMode') && ['enabled', 'disabled', 'omit'].includes(process.env.LLM_THINKING_MODE)) {
+    connection.thinkingMode = process.env.LLM_THINKING_MODE;
+  }
+  const envMax = Number(process.env.LLM_MAX_TOKENS);
+  if (!Object.hasOwn(profile, 'maxTokens') && isValidMaxTokens(envMax)) connection.maxTokens = envMax;
+  Object.assign(config.llm, connection);
+  Object.assign(config.features, features);
+}
+
+function applyDefaultLlmProfile(profile, routingSettings) {
+  const { connection, features } = defaultLlmProfileValues(profile);
+  const settings = { ...routingSettings, llm_connection_type: connection.connectionType,
+    llm_vertex_region: connection.vertexRegion, llm_vertex_service_account: connection.vertexServiceAccount };
+  for (const [key, value] of Object.entries(features)) settings[`feature_${key}`] = value;
+  const env = { LLM_API_KEY: connection.apiKey, LLM_BASE_URL: connection.baseURL, LLM_MODEL: connection.model,
+    LLM_THINKING_MODE: connection.thinkingMode, LLM_MAX_TOKENS: connection.maxTokens,
+    LLM_HEADERS: JSON.stringify(connection.headers), LLM_EXTRA_BODY: JSON.stringify(connection.extraBody) };
+
+  // Stage one complete credential/endpoint pair. A failed rename rolls back the SQLite transaction;
+  // a failed SQLite commit restores the previous .env. In-flight routes keep their own snapshot.
+  const previous = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : null;
+  let contents = previous ?? EMPTY_ENV;
+  for (const [key, value] of Object.entries(env)) contents = setEnvLine(contents, key, value);
+  const staged = `${envPath}.${randomUUID()}.tmp`;
+  let replaced = false;
+  try {
+    fs.writeFileSync(staged, contents, { flag: 'wx', mode: 0o600 });
+    setSettings(settings, () => {
+      fs.renameSync(staged, envPath);
+      replaced = true;
+    });
+  } catch (error) {
+    if (replaced && previous === null) fs.unlinkSync(envPath);
+    if (replaced && previous !== null) {
+      fs.writeFileSync(staged, previous, { flag: 'wx', mode: 0o600 });
+      fs.renameSync(staged, envPath);
+    }
+    throw error;
+  } finally {
+    if (fs.existsSync(staged)) fs.unlinkSync(staged);
+  }
+  Object.assign(config.llm, connection);
+  Object.assign(config.features, features);
 }
 
 export function activateLlmProfile(id) {
-  const profiles = readProfilesFromDb();
-  const profile = profiles.find(p => p.id === id);
-  if (!profile) {
-    return { ok: false, error: '配置不存在' };
-  }
   if (getActiveProfileId() === id) return { ok: true };
-  syncActiveLlmProfile();
-  setSetting('active_llm_profile_id', id);
-  config.llmRouting.activeProfileId = id;
-  _applyProfileToConfig(profile);
-
-  // resetClient is imported dynamically to avoid circular dependency at module level
-  return { ok: true };
+  return updateLlmRouting({ defaultProfileId: id });
 }
 
 export function syncActiveLlmProfile() {

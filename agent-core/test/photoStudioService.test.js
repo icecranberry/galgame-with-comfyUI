@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { DEFAULT_STUDIO_BACKGROUND } from '../src/services/photoStudioBackgrounds.js';
 import { migratePhotoStudioSchema } from '../src/db/photoStudioSchema.js';
 import { createPhotoStudioService, getPoseCatalog, getRecognizedPoseCatalog, savePhoto } from '../src/services/photoStudioService.js';
+import { createPhotoStudioQueue } from '../src/services/photoStudioQueue.js';
 import { getImageDir } from '../src/services/imagePaths.js';
 import { config } from '../src/config.js';
 import { polishStudioPrompt } from '../src/services/photoStudioPolish.js';
@@ -213,6 +214,55 @@ test('studio pushes terminal errors so the client does not wait for polling', as
   } finally { f.db.close(); }
 });
 
+test('the server batch waits for finishing, freezes settings and stops after the in-flight photo', { timeout: 10000 }, async () => {
+  const finishes = Array.from({ length: 2 }, () => ({ started: Promise.withResolvers(), release: Promise.withResolvers() }));
+  const id = 'batch-test-123';
+  const finishing = {
+    defaults: () => ({ enabled: true, recipe: { frame: 'classic' } }),
+    get: () => null,
+    automatic: (jobId, recipe) => {
+      const entry = finishes[Number(jobId.split('-').at(-1)) - 1];
+      entry.started.resolve(recipe);
+      return entry.release.promise;
+    },
+  };
+  const f = await fixture({ finishing });
+  const queue = createPhotoStudioQueue({ studio: f.service, finishes: finishing, database: () => f.db, publish: () => {} });
+  try {
+    const input = { characterId: 1, poseId: request.poseId };
+    await assert.rejects(queue.submit({ id, count: 11, input }), { status: 400 });
+    await queue.submit({ id, count: 3, input });
+    input.characterId = 2;
+    assert.equal((await queue.submit({ id, count: 3, input })).id, id);
+    await queue.tick();
+    assert.deepEqual(await finishes[0].started.promise, { frame: 'classic' });
+    await queue.tick();
+    assert.deepEqual(queue.get(id).jobs.map(job => job.stage), ['finishing']);
+
+    finishes[0].release.resolve();
+    await waitForJob(f.service, `${id}-1`);
+    await queue.tick();
+    await finishes[1].started.promise;
+    assert.deepEqual(queue.get(id).jobs.map(job => job.character_id), [1, 1]);
+    assert.equal(queue.stop(id).status, 'stopping');
+    await queue.tick();
+    assert.equal(queue.get(id).status, 'stopping');
+
+    finishes[1].release.resolve();
+    await waitForJob(f.service, `${id}-2`);
+    await queue.tick();
+    const stopped = queue.current();
+    assert.equal(stopped.status, 'stopped');
+    assert.equal(stopped.completed, 2);
+    assert.deepEqual(stopped.jobs.map(job => job.status), ['done', 'done']);
+  } finally {
+    queue.dispose();
+    for (const { release } of finishes) release.resolve();
+    for (const job of queue.get(id)?.jobs || []) await waitForJob(f.service, job.id);
+    f.db.close();
+  }
+});
+
 test('omitted tags are appended locally before rendering and the repaired prompt is saved and reused', async () => {
   const events = [];
   let finishPolish, enteredRender;
@@ -244,7 +294,7 @@ test('omitted tags are appended locally before rendering and the repaired prompt
     assert.equal(rewrites, 1);
     assert.equal(done.prompt, repaired);
     assert.equal(f.db.prepare('SELECT prompt_refined FROM image_tasks').get().prompt_refined, repaired);
-    assert.deepEqual(events.map(({ job }) => job.stage), ['preparing', 'polishing', 'queued', 'queued', 'generating', 'saving', 'done']);
+    assert.deepEqual(events.map(({ job }) => job.stage), ['preparing', 'polishing', 'queued', 'queued', 'generating', 'saving', 'finishing', 'done']);
     assert.equal(events.filter(({ event }) => event === 'photo_studio_ready').length, 1);
     await f.service.submit({ ...input, id: 'repaired-cache-hit' });
     const cached = await waitForJob(f.service, 'repaired-cache-hit');

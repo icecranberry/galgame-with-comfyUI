@@ -1,3 +1,13 @@
+// The user can type literal context tags. When the builder knows the task,
+// accept only the closing tag at its actual serialized boundary.
+export function findDynamicContextEnd(content, task) {
+  if (typeof content !== 'string') return -1;
+  const close = '</dynamic_context>';
+  if (typeof task !== 'string') return content.lastIndexOf(close);
+  const suffix = `${close}\n\n${task}`;
+  return content.endsWith(suffix) ? content.length - suffix.length : -1;
+}
+
 export function prependToLastUserMessage(messages, text) {
   const merged = messages.map(m => ({ ...m }));
   const reverseIdx = [...merged].reverse().findIndex(m => m.role === 'user');
