@@ -142,8 +142,10 @@ export function buildVertexBody(params) {
   }
   if (params.tools?.some(t => t.type === 'function')) {
     body.tools = [{ functionDeclarations: params.tools.map(t => ({ name: t.function.name, description: t.function.description, parametersJsonSchema: t.function.parameters })) }];
-    const mode = params.tool_choice === 'required' ? 'ANY' : params.tool_choice === 'none' ? 'NONE' : 'AUTO';
-    body.toolConfig = { functionCallingConfig: { mode } };
+    const choice = params.tool_choice;
+    const named = typeof choice === 'object' ? choice?.function?.name : null;
+    const mode = named || choice === 'required' ? 'ANY' : choice === 'none' ? 'NONE' : 'AUTO';
+    body.toolConfig = { functionCallingConfig: { mode, ...(named ? { allowedFunctionNames: [named] } : {}) } };
   }
   return body;
 }
