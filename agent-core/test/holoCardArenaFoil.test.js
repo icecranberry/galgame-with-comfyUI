@@ -42,19 +42,18 @@ test('各档卡攻血在 0 到 5 破均采用独立闪卡乘区', () => {
 });
 
 test('抽包按稀有度独立判定闪卡且判定结果随卡包保存', () => {
-  const cases = [[0.8, 'N', 0.1], [0.8, 'R', 0.1], [0.15, 'SR', 0.08], [0.05, 'SSR', 0.06], [0.01, 'UR', 0.05]];
+  const cases = [[0.8, 'N', 0.1], [0.15, 'R', 0.1], [0.03, 'SR', 0.08], [0.01, 'SSR', 0.06], [0.001, 'UR', 0.05]];
   for (const [tierRoll, rarity, rate] of cases) {
     const state = initialState();
     syncRoster(state, roster);
     const catalog = buildCatalog(state);
-    const makePack = lastFoilRoll => {
-      const tierReads = tierRoll === 0.8 ? [rarity === 'R' ? 0 : 0.5] : [];
-      const rolls = [tierRoll, ...tierReads, ...Array(9).fill(0.5), 0.09, 0.1, 0.09, 0.1, lastFoilRoll];
+    const makePack = secondFoilRoll => {
+      const rolls = [0.5, tierRoll, ...Array(8).fill(0.5), 0.09, secondFoilRoll, 0.09, 0.1, 0.1];
       return rollPack(state, catalog, 1, 'standard', () => rolls.shift());
     };
     const pack = makePack(rate - 0.001);
-    assert.equal(catalog.get(pack.cardIds.at(-1)).rarity, rarity);
-    assert.deepEqual(pack.foilSlots, [true, false, true, false, true]);
+    assert.equal(catalog.get(pack.cardIds[1]).rarity, rarity);
+    assert.deepEqual(pack.foilSlots, [true, true, true, false, false]);
     assert.deepEqual(makePack(rate).foilSlots, [true, false, true, false, false]);
   }
 });

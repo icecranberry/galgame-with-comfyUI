@@ -1,31 +1,35 @@
+import { isTeamMode } from '../bonds.mjs'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
 import { CLASSES, makeCanvas } from './print.js'
-import { brushedMetal, lines, mesh, metal, roundedShape } from './materials.js'
+import { brushedMetal, ease, lerp, lines, mesh, metal, roundedShape } from './materials.js'
+import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
-const LIME = 0xccff00,
-  CYAN = 0x00efff
 const EDGE = { saber: 'caster', caster: 'shielder', shielder: 'ranger', ranger: 'saber' }
 const mono = 'Consolas,"Courier New",monospace'
 const bold = '"Arial Black","Microsoft YaHei",Arial,sans-serif'
 
-export function deckCaseFrame(count) {
-  return { width: Math.max(6.32, Math.min(count, 5) * 2.1 + 0.8), height: 5.26 }
-}
+export const casePose = { x: -0.08, y: 0.50, z: -0.12, pitch: -0.20, yaw: 0.54, roll: 0.25, scale: 1.40, widthScale: 1.14 }
+export const restingLidNormal = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(casePose.pitch, casePose.yaw, casePose.roll))
+export const casePlinth = { width: 6.4, y: -2.16 }
 
-export function arcSlot(i, total) {
-  const t = i - (total - 1) / 2
-  const distance = Math.abs(t)
-  const hero = i === Math.floor(total / 2)
-  return {
-    x: t * (distance === 2 ? 2.0 : 2.05) + (hero ? 0.25 : t > 0 ? 0.09 : 0),
-    y: 0.57 - distance * distance * 0.15 + t * 0.065,
-    z: 0.98 - distance * 0.37,
-    yaw: -t * 0.13 - 0.06,
-    roll: -t * 0.068 + (hero ? -0.085 : 0.035),
-    scale: hero ? 1.08 : distance > 1 ? 0.86 : 0.94,
-  }
+// Projected centers follow the reference from the low left wing to the high right wing.
+// Depth puts the wings behind the metal case and the featured print in front of it.
+const mountedScale = 1.16
+export const mountedPose = { yaw: -0.31, z: 0.86 }
+const collectionSlots = [
+  { x: -4.83, y: -0.55, z: -2.22, roll: 0.20, yaw: 0.17, scale: 0.95 },
+  { x: -3.15, y: -0.01, z: -1.78, roll: 0.19, yaw: 0.18, scale: 1.03 },
+  { mounted: true, x: casePose.x - 0.07, y: casePose.y + 0.07, z: 1, roll: casePose.roll, yaw: casePose.yaw + mountedPose.yaw, scale: casePose.scale * mountedScale },
+  { x:  3.02, y:  0.89, z: -1.68, roll: 0.28, yaw: 0.16, scale: 1.06 },
+  { x:  4.70, y:  0.91, z: -2.18, roll: 0.26, yaw: 0.14, scale: 0.94 },
+]
+export function collectionSlot(i, total) {
+  return collectionSlots[2 + i - Math.floor(total / 2)]
+}
+export function deckCaseFrame(count) {
+  return { width: count >= 4 ? 12.2 : count >= 2 ? 8.9 : 7.4, height: 6.38 }
 }
 export function arenaSlots(fighters, options = {}) {
   const friendly = fighters.filter((f) => f.side === 'player'),
@@ -45,7 +49,7 @@ export function arenaSlots(fighters, options = {}) {
   if (preview) {
     if (!friendly.length) sides.push(placeholder('player', 0))
     if (!enemy.length) {
-      const slots = options.mode === 'relay' ? 3 : 1
+      const slots = isTeamMode(options.mode) ? 3 : 1
       for (let i = 0; i < slots; i++) sides.push(placeholder('enemy', i))
     }
   }
@@ -91,7 +95,7 @@ export function arenaSlots(fighters, options = {}) {
   })
 }
 export function openingArenaLineup(fighters, mode) {
-  if (mode !== 'relay') return fighters
+  if (!isTeamMode(mode)) return fighters
   return ['player', 'enemy'].map(side => fighters.find(fighter => fighter.side === side)).filter(Boolean)
 }
 export function compactArenaFrame(total, portrait) {
@@ -123,7 +127,8 @@ export function matchup(from, to) {
   const fromRight = from.x > to.x || (from.x === to.x && from.y > to.y)
   const attackerName = CLASSES[attacker.classId],
     defenderName = CLASSES[defender.classId]
-  const factor = attacker.classId === 'ex' ? 1.1 : EDGE[attacker.classId] === defender.classId ? 1.25 : 1
+  const base = attacker.classId === 'ex' ? 1.1 : EDGE[attacker.classId] === defender.classId ? 1.25 : 1
+  const factor = base + (base > 1 ? attacker.advantageBonus || 0 : 0)
   return {
     top: fromRight ? defenderName + ' ← ' + attackerName : attackerName + ' → ' + defenderName,
     bottom: (factor > 1 ? '克制  ×' : '伤害  ×') + factor.toFixed(2),
@@ -149,14 +154,14 @@ function printPlate(w, h, draw) {
 }
 function label(parent, x, y, z, w, h, text, accent = false) {
   const map = printPlate(512, 112, (c, sw, sh) => {
-    c.fillStyle = accent ? '#caff00' : '#e8edf0'
+    c.fillStyle = accent ? CHROME_YELLOW : PAPER
     c.beginPath()
     c.moveTo(17, 0)
     c.lineTo(sw, 0)
     c.lineTo(sw - 18, sh)
     c.lineTo(0, sh)
     c.fill()
-    c.fillStyle = '#111317'
+    c.fillStyle = INK
     c.font = '900 54px ' + bold
     c.textBaseline = 'middle'
     c.fillText(text, 26, sh * 0.5, sw - 52)
@@ -171,7 +176,18 @@ function label(parent, x, y, z, w, h, text, accent = false) {
   )
 }
 function glow(color) {
-  return new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(1.55), toneMapped: false })
+  return new T.MeshBasicMaterial({ color, toneMapped: false })
+}
+function registrationMark(c, x, y, radius, color) {
+  c.strokeStyle = color
+  c.lineWidth = Math.max(2, radius * 0.16)
+  c.beginPath()
+  c.arc(x, y, radius, 0, Math.PI * 2)
+  c.moveTo(x - radius, y)
+  c.lineTo(x + radius, y)
+  c.moveTo(x, y - radius)
+  c.lineTo(x, y + radius)
+  c.stroke()
 }
 function contact(parent, x, z, w, h) {
   const map = printPlate(128, 128, (c) => {
@@ -221,22 +237,21 @@ function plate(parent, w, h, depth, cut, material, x, y, z) {
   part.castShadow = part.receiveShadow = true
   return part
 }
-function podium(parent, width, y, depth = 2.3) {
+function podium(parent, width, y, depth = 2.3, top = metal(METAL_INK, 0.58)) {
   const root = new T.Group()
   root.position.y = y
   root.rotation.set(0.2, -0.12, 0)
   parent.add(root)
-  const dark = new T.MeshStandardMaterial({ color: 0x101319, roughness: 0.66, metalness: 0.34 })
-  const top = metal(0x242a32, 0.58)
+  const dark = new T.MeshStandardMaterial({ color: INK, roughness: 0.66, metalness: 0.34 })
   box(root, width, 0.22, depth, 0.055, dark, 0, -0.18, 0)
   box(root, width * 0.9, 0.22, depth * 0.88, 0.038, top, 0, 0.035, -0.04)
   return root
 }
 function caseImprint() {
   return printPlate(512, 768, (c, w, h) => {
-    c.fillStyle = '#181d24'
+    c.fillStyle = INK
     c.fillRect(0, 0, w, h)
-    c.strokeStyle = '#363e49'
+    c.strokeStyle = '#3a2e58'
     c.lineWidth = 5
     for (let i = -3; i < 11; i++) {
       c.beginPath()
@@ -247,30 +262,37 @@ function caseImprint() {
     c.save()
     c.translate(83, 570)
     c.rotate(-Math.PI / 2)
-    c.fillStyle = '#e5ebee'
+    c.fillStyle = PAPER
     c.font = 'italic 900 74px ' + bold
     c.fillText('PRISM', 0, 0)
-    c.fillStyle = '#b8c3cc'
+    c.fillStyle = FOIL_SILVER
     c.font = '700 20px ' + mono
     c.fillText('COLLECTOR   /   ARCHIVE', 3, 35)
     c.restore()
-    c.fillStyle = '#aebbc6'
-    for (let x = 30; x < 190; x += 8) c.fillRect(x, 680, (x % 3) + 2, 28)
+    registrationMark(c, 56, 693, 16, CHROME_YELLOW)
+    c.lineWidth = 3
+    c.strokeStyle = FOIL_SILVER
+    c.beginPath()
+    c.moveTo(87, 693)
+    c.lineTo(174, 693)
+    c.stroke()
   })
 }
 function caseHardware(parent) {
   const root = new T.Group()
-  root.position.set(-0.64, -0.07, -0.45)
-  root.rotation.set(0.07, -0.43, (-Math.PI * 16) / 180)
+  root.position.set(casePose.x, casePose.y, casePose.z)
+  root.rotation.set(casePose.pitch, casePose.yaw, casePose.roll)
+  root.scale.setScalar(casePose.scale)
+  root.scale.x *= casePose.widthScale
   parent.add(root)
   const brush = brushedMetal()
   const satin = metal(0x7e8a97, 0.39)
   satin.bumpMap = brush
   satin.bumpScale = 0.018
   const polished = metal(0xaebbc4, 0.24)
-  const graphite = metal(0x252c35, 0.44)
-  const core = new T.MeshStandardMaterial({ color: 0x101319, roughness: 0.71, metalness: 0.22 })
-  const indicators = glow(LIME)
+  const graphite = metal(METAL_INK, 0.44)
+  const core = new T.MeshStandardMaterial({ color: INK, roughness: 0.71, metalness: 0.22 })
+  const indicators = [glow(CHROME_YELLOW), glow(ELECTRIC_VIOLET)]
   plate(root, 1.93, 2.65, 0.69, 0.2, graphite, 0, 0, 0)
   for (const side of [-1, 1]) {
     plate(root, 1.99, 2.72, 0.14, 0.21, satin, 0, 0, side * 0.36)
@@ -318,34 +340,63 @@ function caseHardware(parent) {
       mesh(root, hex, core, sx * 0.853, sy * 1.166, 0.462).rotation.x = Math.PI / 2
     }
   for (let i = 0; i < 3; i++)
-    box(root, 0.086, 0.23, 0.022, 0.008, indicators, 0.28 + i * 0.146, -0.9, 0.555).rotation.z = -0.45
+    box(root, 0.086, 0.23, 0.022, 0.008, indicators[i % 2], 0.28 + i * 0.146, -0.9, 0.555).rotation.z = -0.45
   return root
 }
 export function shelfSlot(i, selected) {
   return { x: (i - 1.5) * 2.04, y: (i - 1.5) * 0.21, z: i === selected ? 0.42 : -0.16 }
 }
 export function displayShelf(parent, series, selected) {
-  for (const [i, edition] of series.entries()) {
+  const paper = new T.Color(PAPER)
+  const plates = series.map((edition, i) => {
     const slot = shelfSlot(i, -1)
-    const base = podium(parent, 2.11, slot.y - 1.5, 1.65)
+    const accent = new T.Color(SERIES_ACCENTS[edition.id - 1] || CHROME_YELLOW)
+    const top = metal(METAL_INK, 0.58)
+    top.emissive.copy(accent)
+    const base = podium(parent, 2.11, slot.y - 1.5, 1.65, top)
     base.position.x = slot.x
     base.rotation.y = -0.18
-    const tag = printPlate(360, 64, (c, w, h) => {
-      c.fillStyle = edition.id === selected ? '#ccff00' : '#edf1f5'
-      c.fillRect(0, 0, w, h)
-      c.fillStyle = '#101319'
-      for (let n = 0; n < 11; n++) c.fillRect(12 + n * 7, 10, (n % 3) + 2, 44)
+    const stock = new T.MeshBasicMaterial({ color: PAPER, toneMapped: false })
+    const shape = new T.PlaneGeometry(1.14, 0.203)
+    mesh(base, shape, stock, 0, -0.16, 0.84)
+    const tag = printPlate(360, 64, (c) => {
+      registrationMark(c, 34, 32, 13, INK)
+      c.fillStyle = INK
       c.font = '900 37px ' + bold
-      c.fillText('0' + edition.id + '  /  ' + edition.price, 111, 46, 223)
+      c.fillText('0' + edition.id + '  /  ' + edition.price, 68, 46, 262)
     })
     mesh(
       base,
-      new T.PlaneGeometry(1.04, 0.185),
-      new T.MeshBasicMaterial({ map: tag, toneMapped: false }),
+      shape,
+      new T.MeshBasicMaterial({ map: tag, transparent: true, depthWrite: false, toneMapped: false }),
       0,
-      -0.18,
-      0.839,
+      -0.16,
+      0.844,
     )
+    const amount = Number(edition.id === selected)
+    stock.color.lerpColors(paper, accent, amount)
+    top.emissiveIntensity = 0.12 * amount
+    return { id: edition.id, accent, stock, top, amount, previous: amount }
+  })
+  const duration = 0.24
+  let elapsed = duration
+  return {
+    select(id) {
+      if (id === selected) return
+      selected = id
+      elapsed = 0
+      for (const plate of plates) plate.previous = plate.amount
+    },
+    update(dt, reduced) {
+      if (elapsed === duration) return
+      elapsed = reduced ? duration : Math.min(duration, elapsed + dt)
+      const progress = ease(elapsed / duration)
+      for (const plate of plates) {
+        plate.amount = lerp(plate.previous, Number(plate.id === selected), progress)
+        plate.stock.color.lerpColors(paper, plate.accent, plate.amount)
+        plate.top.emissiveIntensity = 0.12 * plate.amount
+      }
+    },
   }
 }
 function arenaFloor(root) {
@@ -359,14 +410,14 @@ function arenaFloor(root) {
       [4.36, 0.16, 1.62],
     ],
   ]
-  lines(table, rails, LIME)
-  box(table, 7.7, 0.036, 0.018, 0.005, glow(0xdce7ee), 0, -0.075, 2.205)
+  lines(table, rails, ELECTRIC_VIOLET).material.toneMapped = false
+  box(table, 7.7, 0.036, 0.018, 0.005, glow(FOIL_SILVER), 0, -0.075, 2.205)
   for (let i = 0; i < 5; i++) {
-    const mark = box(table, 0.13, 0.063, 0.02, 0.005, glow(LIME), -0.48 + 0.23 * i, -0.17, 2.21)
+    const mark = box(table, 0.13, 0.063, 0.02, 0.005, glow(CHROME_YELLOW), -0.48 + 0.23 * i, -0.17, 2.21)
     mark.rotation.z = -0.26
   }
   for (const side of [-1, 1])
-    box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? CYAN : LIME), side * 3.04, -0.14, 2.21)
+    box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? ELECTRIC_VIOLET : CHROME_YELLOW), side * 3.04, -0.14, 2.21)
 }
 export function cardOutline(card) {
   const border = roundedShape(1.565, 2.185, 0.068)
@@ -400,17 +451,28 @@ export function cardAirShadow(parent) {
   air.raycast = () => {}
   return air
 }
-function mountCollection(root, prints, cards) {
+function mountCollection(root, cassette, prints, cards, cameraDistance) {
   return cards.map((data, i) => {
-    const slot = arcSlot(i, cards.length),
-      card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
+    const pose = collectionSlot(i, cards.length)
+    const perspective = (cameraDistance - pose.z) / cameraDistance
+    const slot = { ...pose, x: pose.x * perspective, y: pose.y * perspective, scale: pose.scale * perspective }
+    const card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
     card.userData.index = i
     card.userData.slot = slot
     card.userData.focus = 0
+    cardOutline(card)
+    if (pose.mounted) {
+      // Lift the right long edge around the lid’s vertical axis.
+      slot.scale = mountedScale
+      card.scale.set(mountedScale / casePose.widthScale, mountedScale, mountedScale)
+      card.position.z = mountedPose.z
+      card.rotation.y = mountedPose.yaw
+      cassette.add(card)
+      return card
+    }
     card.rotation.set(-0.026, slot.yaw, slot.roll)
     card.scale.setScalar(slot.scale)
     card.position.set(slot.x, slot.y, slot.z)
-    cardOutline(card)
     cardAirShadow(card)
     root.add(card)
     return card
@@ -419,29 +481,28 @@ function mountCollection(root, prints, cards) {
 export function DeckCase3D(prints, cards, cameraDistance) {
   const root = new T.Group()
   const floorShadow = contact(root, 0, 0, 6.7, 2.2)
-  floorShadow.position.set(0.08, -2.03, -0.3)
+  floorShadow.position.set(0.08, casePlinth.y - 0.31, -0.3)
   floorShadow.rotation.x = -1.12
   floorShadow.material.opacity = 0.4
-  const base = podium(root, 5.48, -1.72)
-  const shadow = contact(base, -0.54, 0.01, 3.65, 1.5)
+  const base = podium(root, casePlinth.width, casePlinth.y)
+  base.rotation.y = 0.12
+  const shadow = contact(base, casePose.x, 0.01, 3.65, 1.5)
   shadow.position.y = 0.152
   const stamp = label(base, -1.44, -0.15, 1.16, 1.14, 0.15, 'PRISM  /  05')
   stamp.rotation.x = -0.04
   const cassette = caseHardware(root)
-  // A separate foreground plane gives the cards clearance above the beveled case.
   const fan = new T.Group()
-  fan.scale.setScalar(0.78)
-  fan.position.z = cameraDistance * (1 - fan.scale.x)
   root.add(fan)
   return {
     root,
     cassette,
-    cards: mountCollection(fan, prints, cards),
+    base,
+    cards: mountCollection(fan, cassette, prints, cards, cameraDistance),
     refill(next) {
       const outgoing = new T.Group()
       fan.add(outgoing)
-      for (const card of this.cards) outgoing.add(card)
-      this.cards = mountCollection(fan, prints, next)
+      for (const card of this.cards) outgoing.attach(card)
+      this.cards = mountCollection(fan, cassette, prints, next, cameraDistance)
       return outgoing
     },
   }
@@ -458,22 +519,22 @@ function displayTexture() {
     shown = key
     ctx.clearRect(0, 0, 650, 350)
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#0d1015'
+    ctx.fillStyle = INK
     ctx.beginPath()
     ctx.moveTo(66, 39)
     ctx.lineTo(641, 39)
     ctx.lineTo(583, 254)
     ctx.lineTo(8, 254)
     ctx.fill()
-    ctx.strokeStyle = '#697783'
+    ctx.strokeStyle = ELECTRIC_VIOLET
     ctx.lineWidth = 5
     ctx.stroke()
-    ctx.fillStyle = info.active ? '#caff00' : '#eff4f5'
+    ctx.fillStyle = info.active ? CHROME_YELLOW : PAPER
     ctx.font = 'italic 900 ' + (info.top === 'VS' ? 177 : 95) + 'px ' + bold
     ctx.fillText(info.top, 326, 216, 560)
-    ctx.fillStyle = info.active ? '#caff00' : '#b7c8ce'
+    ctx.fillStyle = info.active ? CHROME_YELLOW : FOIL_SILVER
     ctx.fillRect(80, 255, 485, 65)
-    ctx.fillStyle = '#101316'
+    ctx.fillStyle = INK
     ctx.font = '900 40px ' + bold
     ctx.fillText(info.bottom, 325, 303, 460)
     map.needsUpdate = true

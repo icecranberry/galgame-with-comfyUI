@@ -3,7 +3,7 @@ import { doubleIntroSeconds } from './PackRevealChoreographer.js'
 const clamp = t => Math.min(1,Math.max(0,t))
 const easeOut = t => 1-(1-clamp(t))**3
 const gold = ['#fff6ab','#ffcd43','#b56d17','#fffbea']
-const opal = ['#fff1ff','#70edff','#9957ec','#ff83cc']
+const opal = ['#fff1ff','#c3bcff','#9957ec','#ff83cc']
 
 function polygon(c, color, vertices) {
   c.beginPath()
@@ -94,7 +94,7 @@ export function createDoubleReveal(layer, track, intro) {
       c.lineWidth=radius*.012
       for(const side of [-1,1]) {
         const angle=side*Math.PI*.5+p*1.18
-        c.strokeStyle=side<0 ? '#ffdb7e' : '#a7daff'
+        c.strokeStyle=side<0 ? '#ffdb7e' : '#c3bcff'
         c.beginPath();c.ellipse(0,0,radius*(1.30+.23*impact),radius*.45,0,angle,angle+2.55);c.stroke()
       }
       c.restore()

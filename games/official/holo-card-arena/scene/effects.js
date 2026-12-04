@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { vec, TAU, clamp, lines, loop } from './materials.js'
 import { random } from './print.js'
+import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA } from './palette.js'
 
 export function lightsAndFragments(parent) {
   const rng = random(3549),
@@ -47,7 +48,7 @@ export function lightsAndFragments(parent) {
   points.renderOrder = 5
   parent.add(points)
   let cursor = 0
-  function burst(origin, tint = 0xffcb7e, number = 44, force = 1, upward = 0) {
+  function burst(origin, tint = CHROME_YELLOW, number = 44, force = 1, upward = 0) {
     const color = new T.Color(tint)
     for (let n = 0; n < number; n++) {
       const i = cursor++ % count,
@@ -69,7 +70,7 @@ export function lightsAndFragments(parent) {
   }
   const streakGeometry = new T.BufferGeometry().setFromPoints([vec(), vec()])
   const streakMaterial = new T.LineBasicMaterial({
-    color: 0x8ff6ff,
+    color: ELECTRIC_VIOLET,
     transparent: true,
     opacity: 0,
     depthWrite: false,
@@ -140,8 +141,8 @@ export function lightsAndFragments(parent) {
   const shards = new T.InstancedMesh(
     shardGeo,
     new T.MeshStandardMaterial({
-      color: 0xd9f5f7,
-      emissive: 0x1f5963,
+      color: FOIL_SILVER,
+      emissive: 0x422483,
       metalness: 0.72,
       roughness: 0.28,
       transparent: true,
@@ -177,11 +178,11 @@ export function lightsAndFragments(parent) {
     }
   }
   const ghosts = []
-  for (let i = 0; i < 3; i++) {
+  for (const color of [ELECTRIC_VIOLET, MAGENTA, CHROME_YELLOW]) {
     const ghost = lines(
       parent,
       [loop(1.48, 2.15, 0.09, 0), loop(1.41, 2.08, 0.08, 0.005)],
-      [0x01f1ff, 0xf468a3, 0xbaff00][i],
+      color,
       0.66,
     )
     ghost.visible = false

@@ -4,9 +4,9 @@
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
     )
-  const classes = { saber: '剑刃', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
+  const classes = { saber: '破锋', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
   const seriesNames = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
-  const seriesInk = ['#ccff00', '#ff646e', '#00f0ff', '#fa75d5']
+  const seriesInk = ['#f5b800', '#e6324b', '#2b66ff', '#e62e8a']
   const sections = {
     packs: ['RIP', '拆包台'],
     binder: ['CASE', '闪卡册'],
@@ -14,8 +14,9 @@
     shop: ['SHOP', '陈列架'],
   }
   const modes = {
-    duel: ['极速单挑', '由队长迎战一名对手。'],
-    relay: ['车轮擂台', '三张闪卡依次登场，胜者保留剩余生命。'],
+    duel: ['1v1 单挑', '由队长迎战一名对手。'],
+    relay: ['3v3 车轮', '三卡依次登场，基础奖券翻倍。三连胜加赠高阶包。'],
+    cup: ['三轮征服杯', '三队接力闯关。已晋级的卡本届封存，通关获保底 SR 卡包。'],
     royale: ['八卡乱斗', '队长迎战七名对手，夺冠必掉高阶包。'],
   }
   const setNo = (id) => String(id).padStart(2, '0')
@@ -37,7 +38,7 @@
   }
   const primary = (action, text, options = {}) =>
     button(action, `<span>${escape(text)}</span><i class="chevrons" aria-hidden="true"></i>`, {
-      style: 'primary',
+      style: 'primary tcg-foil-edge',
       ...options,
     })
   const description = (text) => `<p class="copy">${escape(text)}</p>`
@@ -54,8 +55,16 @@
   }
   const foilFilter = (pressed) => button('foil-filter', '只看闪卡', { style: 'plain foil-filter', pressed })
   const foilCount = (count) => `<span class="foil-count">✦ 闪卡 <b>${escape(count)}</b></span>`
+  function stamina(c) {
+    const label = c.stamina === 0 ? '过热 · 攻血 −25%，技能封印' : c.stamina === 1 ? '微热' : '精力'
+    return `<small class="arena-stamina" data-heat="${c.stamina}" title="${label} · 休息一局恢复两格"><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i> ${label} ${c.stamina}/${c.maxStamina}${c.highlightMatchesLeft ? ' · 高光 ×' + c.highlightMatchesLeft : ''}</small>`
+  }
+  function bondSummary(cards) {
+    const { bonds, bonusPercent, burst } = window.HoloStage.teamBonds(cards)
+    return `<div class="arena-bonds">${bonds.map(b => '<b>' + escape(b.name) + ' ×' + b.level + '</b>').join('')}<span>羁绊赏金 +${bonusPercent}%</span><span>${burst ? '合体奥义已解锁' : '合体奥义未解锁'}</span></div>`
+  }
   const formationStats = (c) =>
-    `<small class="formation-stats">ATK <b>${escape(c.atk)}</b> · HP <b>${escape(c.hp)}</b>${c.isFoil ? '<i>闪卡 ×1.1</i>' : ''}</small>`
+    `<small class="formation-stats" title="${escape(c.skillEffect)}"><b>${escape(c.skillName)}</b> · ATK <b>${escape(c.atk)}</b> · HP <b>${escape(c.hp)}</b>${c.isFoil ? '<i>闪卡 ×1.1</i>' : ''}</small>${stamina(c)}`
   const visibleFoil = (c, presentation) => presentation?.showFoil ?? c.isFoil
   function cardStats(c, presentation) {
     const fields = ['atk', 'hp'].map((field) =>
@@ -81,12 +90,21 @@
   const skill = (c) => `<div class="skill"><h3>${escape(c.skillName)}</h3>${description(c.skillEffect)}</div>`
   const band = (caption, text) =>
     `<div class="rail-title"><small>${escape(caption)}</small><h2>${escape(text)}</h2></div>`
-  function dataCard(c, action, tail = '', enabled = true) {
+  function dataCard(c, action, tail = '', enabled = true, pressed) {
     return button(
       action,
       `${thumbnail(c)}<span><b>${cardName(c)}</b><small>${escape(c.rarity)} / ${escape(classes[c.classId])}${tail ? ' · ' + escape(tail) : ''}</small>${action === 'choose-team' ? formationStats(c) : ''}</span>`,
-      { value: c.id, style: `list-card${c.isFoil ? ' foil-card' : ''}`, disabled: !enabled },
+      { value: c.id, style: `list-card${c.isFoil ? ' foil-card' : ''}`, disabled: !enabled, pressed },
     )
+  }
+  function bagTile(card, selected) {
+    const print = button('pick-card', thumbnail(card), { value: card.id, style: 'bag-print', label: '检视' + card.name })
+    const heart = `<svg viewBox="0 0 13 12" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="currentColor" fill-rule="evenodd" d="M1 1h4v1h1v1h1V2h1V1h4v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z M2 2v1H1v2h1v1h1v1h1v1h1v1h1v1h1V9h1V8h1V7h1V6h1V5h1V3h-1V2H9v1H8v1H5V3H4V2z"/>
+      <path class="heart-fill" fill="currentColor" d="M2 2v1H1v2h1v1h1v1h1v1h1v1h1v1h1V9h1V8h1V7h1V6h1V5h1V3h-1V2H9v1H8v1H5V3H4V2z"/>
+    </svg>`
+    const toggle = button('favorite', heart, { value: card.id, style: 'favorite-heart', pressed: selected, label: '展台最爱 · ' + card.name })
+    return `<div class="bag-card">${print}${toggle}</div>`
   }
   function catalogTile(c, dust) {
     const available = c.available !== false
@@ -104,6 +122,10 @@
         disabled: !available || (!c.owned && dust < c.craftCost),
       },
     )
+  }
+  function energyMeters(battle, values) {
+    const burstSide = side => window.HoloStage.isTeamMode(battle.mode) && window.HoloStage.teamBonds(battle.fighters.filter(c => c.side === side)).burst
+    return ['player', 'enemy'].filter(burstSide).map(side => `<label class="burst-energy">${side === 'player' ? '我方' : '对方'}连携 <progress data-energy="${side}" max="100" value="${values?.[side] || 0}"></progress></label>`).join('')
   }
   function lineup(cards) {
     return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}${formationStats(c)}</span><small>${escape(c.rarity)}</small></li>`).join('')}</ol>`
@@ -146,19 +168,19 @@
     })
     if (v === 'packs') {
       const id = pack?.seriesId || series
-      const detail = pack
-        ? `${pack.kind === 'premium' ? '高阶包' : pack.kind === 'starter' ? '入馆赠包' : '标准包'} · 5 张装`
-        : '当前没有未拆卡包'
+      const stockHeading = pack
+        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'premium' ? '高阶包' : pack.kind === 'starter' ? '入馆赠包' : '标准包'} · 5 张装</small><h2>${seriesNames[id - 1]}</h2></div></div>`
+        : '<h2>暂无待拆卡包</h2>'
       const hint = pack
         ? s.cards.length
-          ? '沿荧光封条横划，或按下撕包键。'
+          ? '沿亮黄封条横划，或按下撕包键。'
           : '三包入馆礼已就位。横划封条，拆开你的第一包。'
         : s.hasResidents ? '打一场对决赢取卡包，或用奖券到陈列架选购。' : noResidents
       return make(
         '嘶啦！闪卡对决',
         'BOOSTER / 拆包台',
         'RIP!',
-        `<div class="series-feature" style="--series-ink:${seriesInk[id - 1]}"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${escape(detail)}</small><h2>${seriesNames[id - 1]}</h2></div></div>
+        `${stockHeading}
          ${description(hint)}${actionRow(s.packs.length > 1 && button('stock', `换一包 <b>${s.packs.length}</b>`), s.lastOpen && button('last-open', '回看上包'))}`,
         pack
           ? primary('tear', '立刻撕包')
@@ -180,7 +202,7 @@
         .map((item) =>
           button('series', `<img src="${cover(item.id)}" alt=""><b>${setNo(item.id)}</b>`, {
             value: item.id,
-            style: 'series-item',
+            style: 'series-item tcg-foil-edge',
             pressed: item.id === series,
             title: item.name,
           }),
@@ -236,6 +258,11 @@
     }
     if (v === 'arena') {
       const lineupHint = s.hasResidents ? '拆开卡包后即可编队。' : noResidents
+      const { trend, cup, packProgress } = s.season
+      const grouped = window.HoloStage.isTeamMode(mode)
+      const locked = mode === 'cup' && team.some(c => cup.locked.includes(c.id))
+      const trendBar = `<div class="arena-trend"><strong>${escape(trend.name)}</strong><small>余 ${trend.left} 局</small>${button('trend-refresh', '换风向', { disabled: trend.refreshed || !!s.activeBattle })}<span>${escape(trend.description)}${trend.id === 'bonds' ? ' · ' + packProgress + '/3' : ''}</span></div>`
+      const cupInfo = mode === 'cup' ? description('第 ' + cup.stage + ' / 3 关 · ' + ['普通队', '精锐羁绊队', '满破 UR 守关队'][cup.stage - 1] + (locked ? ' · 请替换已晋级的卡' : '')) : ''
       const choices = Object.entries(modes)
         .map(([id, [label]]) => button('mode', label, { value: id, pressed: id === mode }))
         .join('')
@@ -243,10 +270,10 @@
         '名字竞技场',
         'MATCH / 出战准备',
         'DUEL',
-        `<div class="mode-tabs">${choices}</div>${description(modes[mode][1])}${team.length ? lineup(team.slice(0, mode === 'relay' ? 3 : 1)) : ''}${(!team.length || !s.hasResidents) ? description(lineupHint) : ''}${actionRow((s.cards.length || s.hasResidents) && button(s.cards.length ? 'team' : 'packs', s.cards.length ? '调整编队' : '去拆卡包'), !s.activeBattle && s.lastBattle && button('replay', '回看战报'))}`,
+        `${trendBar}<div class="mode-tabs">${choices}</div>${description(modes[mode][1])}${cupInfo}${team.length ? lineup(team.slice(0, grouped ? 3 : 1)) : ''}${grouped ? bondSummary(team) : ''}${(!team.length || !s.hasResidents) ? description(lineupHint) : ''}${actionRow((s.cards.length || s.hasResidents) && button(s.cards.length ? 'team' : 'packs', s.cards.length ? '调整编队' : '去拆卡包'), !s.activeBattle && s.lastBattle && button('replay', '回看战报'))}`,
         s.activeBattle
           ? primary('resume-battle', '接续对战')
-          : primary('start', '开始对战', { disabled: !s.hasResidents || team.length < (mode === 'relay' ? 3 : 1) }),
+          : primary('start', '开始对战', { disabled: locked || !s.hasResidents || team.length < (grouped ? 3 : 1) }),
       )
     }
     if (v === 'fight') {
@@ -256,7 +283,7 @@
         modes[battle.mode][0],
         'LIVE / 名字竞技场',
         'CLASH',
-        `<div class="live-head"><h2>战报</h2><span><b id="round-num">${setNo(p.step)}</b> / ${setNo(battle.events.length)}</span></div><div id="combat-log" role="log" aria-live="off"></div>${p.compact ? '' : actionRow(speed)}`,
+        `<div class="live-head"><h2>战报</h2><span><b id="round-num">${setNo(p.step)}</b> / ${setNo(battle.events.length)}</span></div>${p.compact ? '' : energyMeters(battle, p.energy)}<div id="combat-log" role="log" aria-live="off"></div>${p.compact ? '' : actionRow(speed)}`,
         p.compact ? button('battle-report', '战报') + speed + skip : skip,
       )
     }
@@ -274,7 +301,7 @@
           ['排名', r.rank],
         ],
       )}
-       ${description(`致命一击　${r.finisher || '—'}`)}<div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}</div>`,
+       ${description(`致命一击　${r.finisher || '—'}`)}<div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}${reward?.dust ? ' / 闪粉 +' + reward.dust : ''}${reward?.extraPacks?.map(x => ' / ' + (x.kind === 'premium' ? '高阶包' : '主题包') + ' ×1').join('') || ''}${reward?.cupCleared ? ' · 征服杯通关' : ''}</div>`,
       loot && s.hasResidents ? primary('loot', '撕开战利包') : '',
     )
   }
@@ -309,6 +336,7 @@
           <span class="health-count"><strong>${escape(f.hp)}</strong> / ${escape(f.hp)}</span></div>`
       )
       return (p.compact ? '<div id="matchup"><b></b><span></span></div>' : '')
+        + (p.compact ? energyMeters(p.battle, p.energy) : '')
         + `<div id="fight-health">${bars.join('')}</div>`
         + '<div id="impact" aria-hidden="true"><small></small><strong></strong><span></span></div>'
     }
@@ -316,6 +344,7 @@
   }
   window.HoloViews = {
     escape,
+    seriesInk,
     seriesNames,
     setNo,
     sections,
@@ -330,9 +359,11 @@
     carouselControls,
     dataCard,
     catalogTile,
+    bagTile,
     cardName,
     foilCount,
     foilFilter,
     formationStats,
+    bondSummary,
   }
 })()

@@ -130,7 +130,7 @@
       } else if (effect === 'flip' || effect === 'page' || effect === 'dodge') {
         noise(t, effect === 'page' ? 0.28 : 0.18, 4100, 0.21, effect === 'dodge' ? 1.8 : 0.22)
         if (effect !== 'dodge') tone(1540, t + 0.05, 0.047, 0.09, 'triangle', 810)
-      } else if (['hit', 'critical', 'skill', 'combo', 'burn'].includes(effect)) {
+      } else if (['hit', 'critical', 'skill', 'combo', 'burn', 'poison'].includes(effect)) {
         tone(effect === 'skill' ? 640 : 137, t, 0.26, 0.26, 'triangle', 45)
         noise(t, effect === 'critical' ? 0.45 : 0.2, 1750, 0.65)
         if (effect === 'skill' || effect === 'critical') tone(390, t + 0.05, 0.32, 0.1, 'triangle', 980)

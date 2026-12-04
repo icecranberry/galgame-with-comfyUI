@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { createAscensionPillar, pillarFoot } from './ascensionPillar.js'
+import { CHROME_YELLOW } from './palette.js'
 
 const vertex = `varying vec2 vUv;
 void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
@@ -10,8 +11,8 @@ void main(){vec4 ink=texture2D(plate,vUv);
   gl_FragColor=vec4(mix(vec3(.30,.16,.019),vec3(1.,.91,.59),max(luma,rim)),opacity*(.35+.65*max(ink.a,rim)));
 }`
 const limit = n => Math.min(1, Math.max(0, n))
-const prism = [0xff48ba,0x36efff,0xffdb69,0xaf71ff,0xfbfcff]
-const gold = [0xffd859,0xffffff,0xccff00]
+const prism = [0xff48ba, 0xc3bcff, 0xffdb69, 0xaf71ff, 0xfbfcff]
+const gold = [CHROME_YELLOW, 0xfff5cf, 0xffde9a, 0xfffff2, 0xc4a7ff]
 const point = new T.Object3D()
 
 // Each active slot owns its geometry and materials. The echo borrows the card's print texture.
@@ -53,7 +54,8 @@ export function createRevealEffect(model, kind, maxed) {
       vec2 p=vUv-.5;float a=atan(p.y,p.x),r=length(p);
       float outer=exp(-abs(r-.27-.20*burst)*35.)*pow(abs(cos(8.*a)),24.);
       float inner=exp(-abs(r-.20-.16*burst)*42.)*pow(abs(sin(6.*a)),24.);
-      gl_FragColor=vec4(mix(vec3(1.,.77,.17),vec3(.84,1.,.39),inner)*1.45,
+      vec3 gold=mix(vec3(1.,.73,.14),vec3(1.,.97,.79),inner);
+      gl_FragColor=vec4(mix(gold,vec3(.76,.64,1.),outer*.12)*1.45,
         (outer+inner)*sin(3.14159*burst));
     }`})) : null
   if(nova) nova.position.z=.25

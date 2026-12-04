@@ -1,3 +1,5 @@
+import { maxStamina } from '../bonds.mjs'
+import { skillsCatalog } from './skillsCatalog.mjs'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -8,6 +10,11 @@ export const SERIES = [
   { id: 4, name: '乖离与秘藏', price: 40 },
 ]
 export const RARITIES = ['N', 'R', 'SR', 'SSR', 'UR']
+const PACK_SIZE = 5
+// Each slot rolls independently. Convert the previous per-pack chances of at least one hit to per-slot thresholds.
+const [urChance, ssrOrHigherChance, srOrHigherChance] = [0.0139, 0.0766, 0.1997]
+  .map(packChance => 1 - (1 - packChance) ** (1 / PACK_SIZE))
+const rOrHigherChance = srOrHigherChance + (1 - srOrHigherChance) * (23.4 / 95.4)
 const EDITION_QUOTAS = { UR: 5, SSR: 10, SR: 20, R: 30, N: 35 }
 const EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]) => Array(count).fill(rarity))
 export const EDITION_SIZE = EDITION_RARITIES.length
@@ -18,20 +25,32 @@ const FOIL_DUST_MULTIPLIER = 5
 const FOIL_REVERSAL_RATE = 0.4
 const FOIL_UPGRADE_REVERSAL_RATE = 0.8
 const CRAFT_COST = [16, 28, 80, 180, 400]
-const FORMS = [
-  ['日常型', '社团型', '晨光型', '星愿型', '破晓型'],
-  ['学徒型', '便装型', '炎夏型', '华宴型', '圣夜型'],
-  ['侦察型', '侍从型', '机装型', '异界型', '终焉型'],
-  ['镜像型', '幻装型', '秘藏型', '花嫁型', '乖离型'],
-]
 const CLASS = ['saber', 'caster', 'shielder', 'ranger']
-const SKILLS = {
-  saber: ['折光拔刃', '打出 170% 威力的斩击', 'strike', 1.7, '这一线亮光，会记得我的名字。'],
-  caster: ['天幕星火', '打出 155% 威力并附加两次灼烧', 'burn', 1.55, '让星光在下一拍落下。'],
-  shielder: ['不落之环', '打出 120% 威力并获得自身生命上限 16% 的护盾', 'shield', 1.2, '这一次，我会守住。'],
-  ranger: ['双弧追闪', '以 135% 威力命中，随后追加追击', 'combo', 1.35, '等你回头，我已经赢啦。'],
-  ex: ['蚀月重构', '打出 180% 威力，汲取命中伤害的 30%', 'drain', 1.8, '把另一面的月亮，还给我。'],
+const FORMS = {
+  daily: ['日常型', '学徒型', '社团型', '便装型'],
+  festival: ['炎夏型', '新春型', '圣夜型', '华宴型', '花嫁型'],
+  armored: ['侍从型', '武装型', '异界型', '机能型'],
+  awakened: ['幻装型', '暗堕型', '乖离型', '终焉型'],
 }
+const THEMES = Object.keys(FORMS)
+const TIER_THEMES = ['daily', 'daily', 'armored', 'festival', 'awakened']
+const QUOTES = ['这一线亮光，会记得我的名字。', '让星光在下一拍落下。', '这一次，我会守住。', '等你回头，我已经赢啦。']
+// These slots were weighted in the original editions. Keep the print-to-skill
+// assignment independent of the skill's evolving combat parameters.
+const weightedSlots = {
+  daily: 'n_02 n_04 n_05 n_10 n_13 n_14 r_04 r_05 r_08 r_13 r_14 sr_06 ssr_03 ssr_07 ssr_10',
+  festival: 'n_08 r_09 sr_02 sr_10 sr_14 ssr_01 ssr_03 ssr_04 ssr_05 ssr_09 ur_06 ur_09',
+  armored: 'n_01 n_06 n_11 r_01 r_07 r_10 r_11 r_12 sr_01 sr_03 sr_11 ssr_02 ssr_06 ssr_08 ssr_11 ur_01 ur_02 ur_03 ur_04 ur_05 ur_07 ur_08 ur_09 ur_10',
+  awakened: 'n_01 n_06 sr_05 sr_08 sr_11 ssr_01 ssr_02 ssr_03 ssr_06 ssr_08 ssr_09 ur_01 ur_02 ur_03 ur_04 ur_05 ur_06 ur_07 ur_08 ur_09 ur_10',
+}
+const skillPools = Object.fromEntries(THEMES.map(theme => {
+  const preferred = new Set(weightedSlots[theme].split(' '))
+  const byRarity = RARITIES.map(rarity => {
+    const pool = skillsCatalog.filter(skill => skill.rarity === rarity)
+    return [rarity, [...pool, ...pool.filter(skill => preferred.has(skill.id))]]
+  })
+  return [theme, Object.fromEntries(byRarity)]
+}))
 const isLegacyActor = id => /^house-[0-3]$/.test(id)
 export const isLegacyCard = id => /^s[1-4]-house-[0-3]-[0-4]$/.test(id)
 export const fault = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -41,7 +60,7 @@ const editionNumber = index => `${String(index + 1).padStart(3, '0')}/${EDITION_
 export function initialState() {
   return {
     version: 1, actionToken: randomUUID(), wallet: { tickets: 0, dust: 0, streak: 0 }, roster: [], editions: {}, cards: {}, forge: {}, pool: [],
-    packs: [], pity: {}, team: [], starterGranted: false, activeBattle: null, lastBattle: null,
+    packs: [], pity: {}, team: [], favorites: [], starterGranted: false, activeBattle: null, lastBattle: null,
     lastOpen: null, receipts: [],
   }
 }
@@ -62,7 +81,7 @@ export function syncRoster(state, residents = []) {
     const prior = previous.get(row.id)
     const next = {
       id: row.id, name: row.name, active: true, artUrl: row.artUrl || '',
-      standingUrl: row.standingUrl || '',
+      characterTraits: [...new Set(row.characterTraits || [])], standingUrl: row.standingUrl || '',
       expressions: (row.expressions || []).map(slot => typeof slot === 'string' ? slot : slot.url).filter(Boolean).slice(0, 16),
       artIndex: prior?.artIndex ?? row.artIndex ?? state.roster.length % 4,
     }
@@ -98,9 +117,13 @@ export function hash(text) {
   return h >>> 0
 }
 
+export function pendingPacks(state) {
+  return [...state.packs, state.activeBattle?.drop, ...(state.activeBattle?.prizes?.extraPacks || [])].filter(Boolean)
+}
+
 function syncEditions(state) {
   const active = state.roster.filter(actor => actor.active !== false && !isLegacyActor(actor.id))
-  const outstanding = new Set([...state.packs, state.activeBattle?.drop].flatMap(pack => pack?.cardIds || []))
+  const outstanding = new Set(pendingPacks(state).flatMap(pack => pack?.cardIds || []))
   const priority = id => Object.hasOwn(state.cards, id) ? 2 : outstanding.has(id) ? 1 : 0
   const editions = {}
   for (const series of SERIES) {
@@ -143,13 +166,16 @@ export function buildCatalog(state) {
       const baseAtk = 118 + (baseSeed % 16) + (baseClass === 'saber' ? 17 : 0)
       const baseHp = 640 + (baseSeed % 73) + (baseClass === 'shielder' ? 135 : 0)
       RARITIES.forEach((rarity, tier) => {
-        const formPrefix = FORMS[series.id - 1][tier]
         const id = cardId(series.id, actor.id, tier)
         const editionSlot = editionNumbers.get(id) || 0
         const seed = hash(id), skillSeed = hash(actor.id + '/' + series.id + '/' + rarity)
         const classId = tier === 4 && seed % 7 === 0 ? 'ex' : CLASS[skillSeed % 4]
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier
-        const [skillName, skillEffect, skillType, multiplier, quote] = SKILLS[classId]
+        const lineage = hash(id + '/theme') % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1]
+        const forms = FORMS[lineage]
+        const formPrefix = forms[hash(id + '/form') % forms.length]
+        const pool = skillPools[lineage][rarity]
+        const skill = pool[hash(id + '/skill') % pool.length]
         const collectionOrder = index * RARITIES.length + tier + 1
         const serial = String(collectionOrder).padStart(3, '0')
         const total = String(state.roster.length * RARITIES.length).padStart(3, '0')
@@ -157,12 +183,12 @@ export function buildCatalog(state) {
         const scene = `./assets/series-${series.id}.webp`
         const layered = tier >= 3 && Boolean(cutoutUrl)
         result.set(id, {
-          id, characterId: actor.id, characterName: actor.name, retired: actor.active === false, classId, rarity, formKey: rarity, formPrefix,
+          id, characterId: actor.id, characterName: actor.name, retired: actor.active === false, classId, rarity, formKey: rarity, formPrefix, lineage, characterTraits: actor.characterTraits || [],
           seriesId: series.id, seriesName: series.name, editionSlot, collectionOrder,
           number: editionSlot ? editionNumber(editionSlot - 1) : serial + '/' + total, name: formPrefix + actor.name,
-          atk: Math.round(baseAtk * rarityPercent / rarityBase),
-          hp: Math.round(baseHp * rarityPercent / rarityBase),
-          skillName, skillEffect, skillType, multiplier, quote,
+          atk: Math.round(baseAtk * rarityPercent / rarityBase * ({ festival: .97, armored: 1.05, awakened: 1.04 }[lineage] || 1)),
+          hp: Math.round(baseHp * rarityPercent / rarityBase * ({ festival: 1.05, armored: .97 }[lineage] || 1)),
+          skillId: skill.id, skillName: skill.name, skillEffect: skill.description, quote: QUOTES[seed % QUOTES.length],
           cutoutUrl, artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene, sceneSubjectUrl: layered ? cutoutUrl : '',
           artIndex: actor.artIndex, artStatus: 'fallback', craftCost: CRAFT_COST[tier],
@@ -183,7 +209,8 @@ export function cardView(base, owned, forge) {
   const normalHp = finalStat(base.hp, breaks, false, coating)
   const foilAtk = finalStat(base.atk, breaks, true, coating)
   const foilHp = finalStat(base.hp, breaks, true, coating)
-  return { ...card, breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
+  return { ...card, stamina: owned?.stamina ?? maxStamina(card.rarity), maxStamina: maxStamina(card.rarity),
+    highlightMatchesLeft: owned?.highlightMatchesLeft ?? 2, breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
     normalAtk, normalHp, foilAtk, foilHp, atk: isFoil ? foilAtk : normalAtk, hp: isFoil ? foilHp : normalHp }
 }
 
@@ -211,41 +238,48 @@ export function replaceLegacyCards(pack, catalog) {
     const rarity = RARITIES[Number(id.at(-1))]
     return choose(pool.filter(card => card.rarity === rarity), Math.random).id
   })
-  // The same original ID can occur on more than one card. Only the finale can be refined.
+  // The legacy refinement always points to the last slot, even if its original ID occurs more than once.
   return { ...pack, cardIds, refineId: pack.refineId ? cardIds.at(-1) : null }
 }
 
-// Four inexpensive impressions and one finale. Concentrating rare rolls in the finale
-// keeps the original draw and pity independent of illustration availability.
-// Natural finale rates account for the 10/40/100 pack guarantees (per-card totals are
-// approximately 2.9%, 1.3%, 0.37%); N:R splits the remaining mass in a 72:23.4 ratio.
 export function rollPack(state, catalog, seriesId, kind = 'standard', random = Math.random,
   isReady = id => state.forge?.[id]?.status === 'ready') {
   const series = getSeries(seriesId)
   const pool = [...catalog.values()].filter(card => card.seriesId === series.id && isDrawable(card))
   if (!pool.length) throw fault('当前主题弹没有可用卡片', 409)
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 }
-  const normalTier = () => random() < 23.4 / 95.4 ? 1 : 0
-  const roll = random()
-  let tier = roll < 0.0139 ? 4 : roll < 0.0766 ? 3 : roll < 0.1997 ? 2 : normalTier()
-  if (kind === 'premium' || counter.SR >= 9) tier = Math.max(tier, 2)
-  if (counter.SSR >= 39) tier = Math.max(tier, 3)
-  if (counter.UR >= 99) tier = 4
-  for (const [i, rarity] of RARITIES.entries()) {
-    if (i >= 2) counter[rarity] = tier >= i ? 0 : counter[rarity] + 1
-  }
-  const cardIds = Array.from({ length: 4 }, () => {
-    const normal = RARITIES[normalTier()]
-    return choose(pool.filter(card => card.rarity === normal), random).id
+  const tiers = Array.from({ length: PACK_SIZE }, () => {
+    const roll = random()
+    return roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0
   })
-  const featured = pool.filter(card => card.rarity === RARITIES[tier])
-  const prepared = featured.filter(card => state.pool.includes(card.id) && !state.cards[card.id])
-  const ready = prepared.filter(card => isReady(card.id))
-  const finale = choose(ready.length ? ready : prepared.length ? prepared : featured, random)
-  state.pool = state.pool.filter(id => id !== finale.id)
-  cardIds.push(finale.id)
+  let guaranteedTier = 0
+  if (kind === 'premium' || counter.SR >= 4) guaranteedTier = 2
+  if (counter.SSR >= 14) guaranteedTier = 3
+  if (counter.UR >= 29) guaranteedTier = 4
+  if (Math.max(...tiers) < guaranteedTier) {
+    const lowestTier = Math.min(...tiers)
+    const eligible = tiers.flatMap((tier, index) => tier === lowestTier ? [index] : [])
+    tiers[choose(eligible, random)] = guaranteedTier
+  }
+  const bestTier = Math.max(...tiers)
+  for (const [tier, rarity] of RARITIES.entries()) {
+    if (tier >= 2) counter[rarity] = bestTier >= tier ? 0 : counter[rarity] + 1
+  }
+
+  const poolByTier = RARITIES.map(rarity => pool.filter(card => card.rarity === rarity))
+  const reserved = new Set(state.pool)
+  const cardIds = tiers.map(tier => {
+    const choices = poolByTier[tier]
+    if (tier < 2) return choose(choices, random).id
+    const prepared = choices.filter(card => reserved.has(card.id) && !state.cards[card.id])
+    const ready = prepared.filter(card => isReady(card.id))
+    const card = choose(ready.length ? ready : prepared.length ? prepared : choices, random)
+    reserved.delete(card.id)
+    return card.id
+  })
+  state.pool = [...reserved]
   const foilSlots = cardIds.map(id => random() < FOIL_RATE[catalog.get(id).rarity])
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots, refineId: tier > 0 ? finale.id : null }
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots }
 }
 
 // Freeze each slot before the next copy of the same card can mutate the inventory.

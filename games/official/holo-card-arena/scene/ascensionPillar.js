@@ -60,8 +60,8 @@ void main(){
   float a=(.16+.53*core+.29*braid+.28*grooves*(.22+.78*rising)+.48*crest+.32*secondFront)
     *smoothstep(tail-.045,tail+.045,y)*strength;
   vec3 amber=vec3(1.0,.48,.045);
-  vec3 chartreuse=vec3(.72,1.0,.055);
-  vec3 dye=mix(amber,chartreuse,smoothstep(.58,.98,side)*(.53+.32*braid));
+  vec3 violet=vec3(.43,.22,1.);
+  vec3 dye=mix(amber,violet,smoothstep(.75,.98,side)*(.14+.18*braid));
   vec3 col=mix(dye,vec3(1.,.96,.73),clamp(core+.58*braid+.8*crest+secondFront,0.,1.));
   gl_FragColor=vec4(col*(.89+.37*braid+.62*crest),clamp(a,0.,.96));
 }`
@@ -86,7 +86,7 @@ void main(){
   float jet=exp(-abs(abs(x)-jetAxis)*140.)*(1.-smoothstep(second,second+.055,h));
   float light=clamp(trail*reach*strength+pin*(1.-.70*strength)+jet*overdrive,0.,1.);
   float smoke=.82*sky;
-  vec3 dark=mix(vec3(.025,.035,.054),vec3(.17,.115,.038),halo*.55);
+  vec3 dark=mix(vec3(.031,.018,.062),vec3(.17,.115,.038),halo*.55);
   float alpha=smoke+light*(1.-smoke);
   vec3 col=mix(dark*smoke,vec3(1.,.86,.38),light);
   gl_FragColor=vec4(col/max(alpha,.001),alpha);
@@ -105,7 +105,7 @@ void main(){
   float ignite=charge*(1.-release);
   float alpha=clamp((.66*trace+teeth+hot*.83)*ignite+wave*strength*2.,0.,1.);
   vec3 col=mix(vec3(.96,.61,.12),vec3(1.,.99,.77),hot+min(wave,.65));
-  col=mix(col,vec3(.75,1.,.09),teeth*.58);
+  col=mix(col,vec3(.62,.42,1.),teeth*.34);
   gl_FragColor=vec4(col*(1.+strength*.28+overdrive*.30),alpha);
 }`
 
@@ -120,7 +120,7 @@ export function createAscensionPillar(add, maxed) {
   seal.position.set(0,pillarFoot,.12)
   const hoops = Array.from({length:maxed ? 3 : 2},(_,i)=>{
     const mesh=add(new T.TorusGeometry(1,.024,6,72),new T.MeshBasicMaterial({
-      color:i===1 ? 0xccff58 : 0xffe797,transparent:true,depthWrite:false
+      color:i===1 ? 0xffc800 : 0xffe797,transparent:true,depthWrite:false
     }))
     mesh.rotation.x=1.32
     return mesh

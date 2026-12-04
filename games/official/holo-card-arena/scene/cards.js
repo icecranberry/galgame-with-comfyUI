@@ -342,7 +342,7 @@ export function BoosterPack3D(prints, series) {
     map, color: 0xffffff, metalness: 0.47, roughness: 0.31, clearcoat: 0.79, clearcoatRoughness: 0.22,
     iridescence: 0.28, iridescenceIOR: 1.48, iridescenceThicknessRange: [170, 455],
   })
-  const seal = new T.MeshPhysicalMaterial({ map, color: 0xffffff, metalness: 0.27, roughness: 0.34, clearcoat: 0.46, emissive: 0x1b2200, emissiveIntensity: 0.42 })
+  const seal = new T.MeshPhysicalMaterial({ map, color: 0xffffff, metalness: 0.27, roughness: 0.34, clearcoat: 0.46, emissive: 0x2a1e00, emissiveIntensity: 0.42 })
   const silver = new T.MeshPhysicalMaterial({
     color: 0xc4ccd7, metalness: 0.89, roughness: 0.31, clearcoat: 0.3, side: T.DoubleSide,
   })
@@ -362,7 +362,7 @@ export function BoosterPack3D(prints, series) {
       p[2] += 0.002; q[2] += 0.002
       marks.push([p,q])
     }
-    lines(lineV > 0.5 ? strip : lower, marks, lineV > 0.5 ? 0xa2ce12 : 0x697382, 0.44)
+    lines(lineV > 0.5 ? strip : lower, marks, lineV > 0.5 ? 0xd49b00 : 0x697382, 0.44)
   }
   // The fin seam is bonded to the reverse; the detached top exposes its own silver edge.
   slab(lower, 0.145, 2.55, 0.018, 0.015, graphite, 0.17, -0.09, -0.206, 0.006)

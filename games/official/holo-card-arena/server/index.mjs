@@ -1,7 +1,8 @@
+import { seasonView, refreshTrend, battlePrizes, advanceSeason } from './season.mjs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
   addCard, buildCatalog as createCatalog, cardView, editionEntries, EDITION_SIZE, fault, getSeries,
-  initialState, isDrawable, isLegacyCard, MAX_BREAKS, replaceLegacyCards, revealDelta, rollPack, SERIES, syncRoster,
+  initialState, isDrawable, isLegacyCard, MAX_BREAKS, pendingPacks, replaceLegacyCards, revealDelta, rollPack, SERIES, syncRoster,
 } from './collection.mjs'
 import { makeFighters, simulate } from './arena.mjs'
 import { createForge } from './forge.mjs'
@@ -34,7 +35,9 @@ export default function register(ctx) {
   const dealPack = (state, seriesId, kind) => rollPack(state, buildCatalog(state), seriesId, kind,
     Math.random, id => forge.lookup(id)?.artStatus === 'ready')
   const queuePack = (pack, catalog, state) => {
-    if (pack.refineId && !state.cards[pack.refineId]) forge.queue(catalog.get(pack.refineId))
+    const ids = new Set(pack.cardIds.filter(id => ['SR', 'SSR', 'UR'].includes(catalog.get(id)?.rarity)))
+    if (pack.refineId) ids.add(pack.refineId)
+    for (const id of ids) if (!state.cards[id]) forge.queue(catalog.get(id))
   }
 
   function ensure(refresh = false) {
@@ -62,7 +65,7 @@ export default function register(ctx) {
       forge.resume()
       // A crash between a wallet commit and enqueue must not strand its illustration.
       const catalog = buildCatalog(state)
-      for (const pack of [...state.packs, state.activeBattle?.drop].filter(Boolean)) queuePack(pack, catalog, state)
+      for (const pack of pendingPacks(state)) queuePack(pack, catalog, state)
       for (const id of state.pool) if (isDrawable(catalog.get(id))) forge.queue(catalog.get(id), { idle: true })
     } else if (starterPacks.length) {
       const catalog = buildCatalog(state)
@@ -72,7 +75,7 @@ export default function register(ctx) {
   }
   function publicBattle(battle) {
     if (!battle) return null
-    const { drop, ...visible } = battle
+    const { drop, prizes, ...visible } = battle
     const oldNames = new Map()
     const fighters = battle.fighters.map(original => {
       const card = { ...original, isFoil: original.isFoil === true }
@@ -134,10 +137,11 @@ export default function register(ctx) {
       if (card.editionSlot) packFoilCount[card.seriesId]++
     }
     return {
-      actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
+      season: seasonView(state), actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
       cards: ids.map(id => view(state, catalog, id)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, totalFoilCount, packFoilCount, maxBreaks: MAX_BREAKS,
       hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
+      favorites: state.favorites || [],
       tray: forge.tray(state), activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
       lastOpen: lastOpen ? { packId: lastOpen.packId, cards: revealRows(lastOpen, state, catalog) } : null,
@@ -217,6 +221,20 @@ export default function register(ctx) {
   })
   post('/team', ({ cardIds }, present) => {
     update(state => { state.team = validateTeam(cardIds, state) })
+    return { state: present() }
+  })
+  post('/favorites', ({ cardIds, previous }, present) => {
+    update(state => {
+      if (!Array.isArray(cardIds) || cardIds.length > 5 || new Set(cardIds).size !== cardIds.length ||
+        !cardIds.every(id => typeof id === 'string' && Object.hasOwn(state.cards, id) && buildCatalog(state).has(id))) {
+        throw fault('最多可选择五张不同的已收录卡片')
+      }
+      const saved = state.favorites || []
+      if (JSON.stringify(saved) !== JSON.stringify(cardIds) && JSON.stringify(saved) !== JSON.stringify(previous)) {
+        throw fault('最爱已在其他窗口更改，请重新打开背包后选择', 409)
+      }
+      state.favorites = [...cardIds]
+    })
     return { state: present() }
   })
   post('/packs/buy', (body, present) => {
@@ -305,7 +323,7 @@ export default function register(ctx) {
     const state = read(), catalog = buildCatalog(state)
     const reserved = state.pool.filter(id => catalog.get(id)?.seriesId === series.id && isDrawable(catalog.get(id)))
     if (reserved.length >= 2 || !forge.isIdle()) return { queued: false }
-    const occupied = new Set([...state.pool, ...state.packs.flatMap(pack => pack.cardIds), ...(state.activeBattle?.drop?.cardIds || [])])
+    const occupied = new Set([...state.pool, ...pendingPacks(state).flatMap(pack => pack.cardIds)])
     const candidates = [...catalog.values()].filter(card => isDrawable(card) && card.seriesId === series.id && (['SSR', 'UR'].includes(card.rarity) || card.rarity === 'SR' && !card.cutoutUrl) &&
       !state.cards[card.id] && !occupied.has(card.id))
     if (!candidates.length) return { queued: false }
@@ -314,6 +332,13 @@ export default function register(ctx) {
     forge.queue(card, { idle: true })
     return { queued: true }
   })
+  post('/arena/refresh', (body, present) => {
+    mutateOnce('refresh', body, [], state => {
+      if (state.activeBattle || seasonView(state).trend.refreshed) throw fault('本期风向暂不可刷新', 409)
+      refreshTrend(state)
+    })
+    return { state: present() }
+  })
   post('/battle/start', (body, present) => {
     const series = getSeries(body.seriesId ?? 1)
     const { value: id, fresh } = mutateOnce('battle', body, [body.mode, series.id, body.cardIds || null], state => {
@@ -321,22 +346,25 @@ export default function register(ctx) {
       const catalog = buildCatalog(state), seed = randomBytes(4).readUInt32LE()
       if (!activeCount) throw fault('请先在邻舍招募角色，再开始对战', 409)
       const team = validateTeam(body.cardIds || state.team, state)
+      const { trend, cup } = seasonView(state)
+      if (body.mode === 'cup' && team.some(id => cup.locked.includes(id))) throw fault('已晋级的闪卡无法重复上场', 409)
       const fighters = makeFighters(body.mode, team.map(id => view(state, catalog, id, true)),
-        [...catalog.values()].filter(isDrawable).map(card => cardView(card, null, null)), seed)
+        [...catalog.values()].filter(isDrawable).map(card => cardView(card, null, null)), seed, { stage: cup.stage, trend: trend.id })
       // Latent previews may be large data URLs; replay snapshots use permanent art only.
       for (const fighter of fighters) delete fighter.previewUrl
       const { events, result } = simulate(body.mode, fighters, seed)
       const premium = result.won && (body.mode === 'royale' || result.close || state.wallet.streak >= 1)
       const drop = dealPack(state, series.id, premium ? 'premium' : 'standard')
       const id = randomUUID()
-      state.activeBattle = { id, seed, mode: body.mode, status: 'active', fighters, events, result, drop,
-        intro: fighters[0].quote, outro: fighters.find(card => card.name === result.winner)?.quote || '' }
+      state.activeBattle = { id, seed, trend: trend.id, cupStage: body.mode === 'cup' ? cup.stage : null, mode: body.mode, status: 'active', fighters, events, result, drop,
+        intro: fighters[0].quote, outro: fighters.find(card => card.key === result.winnerKey)?.quote || '' }
+      state.activeBattle.prizes = battlePrizes(state, state.activeBattle, dealPack)
       return id
     })
     const state = read(), battle = [state.activeBattle, state.lastBattle].find(item => item?.id === id)
     if (!battle) throw fault('这场对决已结算并归档', 409)
     if (fresh && battle.drop) {
-      queuePack(battle.drop, buildCatalog(state), state)
+      for (const pack of [battle.drop, ...(battle.prizes?.extraPacks || [])]) queuePack(pack, buildCatalog(state), state)
       forge.banter(battle.fighters[0], { battleId: id, phase: 'before' }).catch(() => {})
     }
     return { state: present(), battle: publicBattle(battle) }
@@ -348,7 +376,10 @@ export default function register(ctx) {
         battle = state.activeBattle
         if (!battle || battle.id !== battleId) throw fault('没有找到待结算的对决', 404)
         const { result, drop } = battle
-        const tickets = (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12))
+        // Battles already in progress at upgrade retain the settlement printed at start.
+        const { tickets, dust, extraPacks, bonusPercent, cupCleared } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0, extraPacks: [] }
+        if (battle.prizes) advanceSeason(state, battle, buildCatalog(state))
+        state.wallet.dust += dust
         state.wallet.tickets += tickets
         state.wallet.streak = result.won ? state.wallet.streak + 1 : 0
         for (const career of result.careers) {
@@ -356,17 +387,18 @@ export default function register(ctx) {
           state.cards[career.id].kills += career.kills
         }
         state.cardsVersion = (state.cardsVersion || 0) + 1
-        state.packs.push(drop)
-        battle.reward = { tickets, pack: packView(drop) }
+        state.packs.push(drop, ...extraPacks)
+        battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks: extraPacks.map(packView), pack: packView(drop) }
         battle.status = 'settled'
+        delete battle.prizes
         delete battle.drop
         state.lastBattle = battle
         state.activeBattle = null
       })
-      const winner = battle.fighters.find(card => card.name === battle.result.winner) || battle.fighters[0]
+      const winner = battle.fighters.find(card => battle.result.winnerKey ? card.key === battle.result.winnerKey : card.name === battle.result.winner) || battle.fighters[0]
       forge.banter(winner, { battleId, phase: 'after', won: battle.result.won }).catch(() => {})
     }
-    return { state: present(battle.result.careers.map(career => career.id)), battle: publicBattle(battle), reward: battle.reward }
+    return { state: present(null), battle: publicBattle(battle), reward: battle.reward }
   })
   return { onUnload: () => forge.dispose() }
 }

@@ -1,9 +1,10 @@
 import { isLegacyCard } from './collection.mjs';
 
 const CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师。遵循人物资料中的五官、发型、瞳色和标志物，为主题弹设计服饰、动作、机位与照明。原画为竖幅日系潮流丝网印刷插画，采用利落墨线、分色硬光和局部网点，禁止画文字、卡框或数值。人物面部靠上，两角和底部留出排印空间。
+SSR 和 UR 的人物必须定格在一个符合角色与职阶的战斗动作中，例如踏前格挡、侧步反击或沉身施法。让读者从人物的视线、肩腰转向、手势和前后脚的重心读出动作；双腿用于支撑、换步或低位弓步。镜头以平视的正面或四分之三视角为主，透视适度。让发梢、衣摆和标志性饰品顺着动作甩出，选一两处贴合角色的局部特效（如沿护腕展开的光弧、从指尖迸出的星芒），让脸和手势清楚可见。SSR 把这一瞬间画进场景；UR 把随身饰品和贴身特效写进白底人物层，外围留白。
 只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
-{"skillName":"汽水彗星","quote":"这瓶汽水，可要接稳啦。","imagePrompt":"An empty seaside rooftop at late afternoon, with distant terraced roofs, a chrome water tank on the far right and fluttering ribbons catching reflected light. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket and blue cycling shorts leaps over an unseen rail, raising a glass soda bottle. Three-quarter portrait, wind from the sea, warm rim light from the right. Isolated on a perfectly plain white background, without cast shadows or scenery."}
-skillName 是符合既定玩法效果的 2–12 字中文技能名。quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
+{"quote":"这一下，我接住了。","imagePrompt":"An empty seaside rooftop seen at eye level, with distant terraced roofs, a dented chrome water tank on the far right and warning tape fluttering in warm light from the right. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket steps into a low guard, front knee bent, rear heel braced. Her eyes follow the incoming strike as she turns her shoulder and raises her forearm to parry. Her silver wrist charm swings out and a tight amber arc traces the block. Eye-level three-quarter view, warm rim light from the right, isolated on pure white without scenery or cast shadows."}
+quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
 
 const BANTER_RULES = `以卡中人物的口吻说一句赛场短台词，体现这次形态的性格和正在发生的事情。只返回一句简体中文对话，1–28 字，无引号，无舞台说明。`;
 const SERIES_LOOK = [
@@ -12,6 +13,17 @@ const SERIES_LOOK = [
   'a rain-dark alloy workshop with exposed titanium frames, hard electric-cyan light and welding sparks',
   'a faceted black-glass mirror installation where magenta and prismatic edge light refract through smoky quartz',
 ];
+const COSTUME = {
+  日常型: 'an everyday cardigan and canvas tote', 学徒型: 'a trainee apron with practice tools',
+  社团型: 'a school club jacket and club pennant', 便装型: 'casual layers and walking sneakers',
+  炎夏型: 'a breezy summer outfit and sun visor', 新春型: 'embroidered red festival silks and a lucky knot',
+  圣夜型: 'a fur-trimmed winter cape and silver bells', 华宴型: 'formal evening wear and a crystal goblet',
+  花嫁型: 'ceremonial wedding attire and a floral bouquet', 侍从型: 'a squire tabard and leather buckler',
+  武装型: 'engraved plate armor and a crested helm', 异界型: 'an otherworldly mantle with a floating rune',
+  机能型: 'a technical utility vest and modular holsters', 幻装型: 'iridescent spectral regalia',
+  暗堕型: 'fractured dark armor with violet fissures', 乖离型: 'asymmetrical mirror armor and orbiting prisms',
+  终焉型: 'an obsidian crown and an eclipse mantle',
+};
 const clip = (value, limit) => typeof value === 'string' ? [...value.trim()].slice(0, limit).join('') : '';
 const cardFields = ['id', 'characterId', 'characterName', 'seriesId', 'seriesName', 'formPrefix', 'rarity', 'name', 'classId', 'skillEffect', 'cutoutUrl'];
 const take = (value, fields) => Object.fromEntries(fields.map(key => [key, value[key]]));
@@ -28,19 +40,19 @@ function validPrompt(text) {
 
 function readEtching(raw, card) {
   const value = JSON.parse(raw);
-  if (!value || Object.keys(value).length !== 4 || !value.skillName || value.skillName !== clip(value.skillName, 12) ||
-      [...value.skillName].length < 2 || !value.quote || value.quote !== clip(value.quote, 28) || !validPrompt(value.imagePrompt)) return null;
+  if (!value || Object.keys(value).length !== 3 || !value.quote || value.quote !== clip(value.quote, 28) || !validPrompt(value.imagePrompt)) return null;
   if (card.rarity === 'UR' ? !validPrompt(value.subjectPrompt) : value.subjectPrompt !== '') return null;
-  return { meta: take(value, ['skillName', 'quote']), prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
+  return { meta: { quote: value.quote }, prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
 }
 
 async function etch(ctx, card, profile, signal) {
-  const turnData = `收藏弹为《${card.seriesName}》，稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
+  const turnData = `收藏弹为《${card.seriesName}》，稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。服化道参考 ${COSTUME[card.formPrefix] || card.formPrefix}。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
   const persona = profile.persona || card.characterName;
-  // low: one illustration brief and a short skill name and line; combat mechanics are predetermined.
+  const poseTask = card.rarity === 'SSR' || card.rarity === 'UR' ? '请用明确的战斗姿势表现这个角色，写出稳健步法、随身饰品与局部特效，采用适度透视。' : '';
+  // low: one illustration brief and one short character line; combat mechanics are predetermined.
   const raw = await ctx.llm.complete({ scope: 'card-forge', rules: CAST_RULES, worldScope: 'photo',
     personas: [persona], characterName: card.characterName, turnData, scanData: [persona, turnData].join('\n'),
-    task: `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述、技能名和登场台词，严格返回指定 JSON 对象。` },
+    task: `为「${card.name}」按 ${card.rarity} 的素材规格和形态服化道交付英文原画描述和登场台词。${poseTask}严格返回指定 JSON 对象。` },
   { responseFormat: 'json', thinkingEffort: 'low', signal, retry: {
     accepts: text => { try { return Boolean(readEtching(text, card)); } catch { return false; } },
     taskSuffix: '\n请核对本档素材、字段和字数，只交付完整 JSON 对象。',
@@ -50,11 +62,16 @@ async function etch(ctx, card, profile, signal) {
 
 function fallbackBrief(card, appearance) {
   if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
-  const subject = `Single portrait of ${appearance}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
+  const outfit = COSTUME[card.formPrefix] || 'a costume matching the series'
+  const subject = `Single portrait of ${appearance} wearing ${outfit}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
   const setting = SERIES_LOOK[card.seriesId - 1];
   if (usesCutout(card.rarity)) return { prompt: subject };
-  if (card.rarity === 'UR') return { prompt: `Unoccupied ${setting}. Cinematic illustrated environment, warm side lighting, open center, no people, portraits, silhouettes or letters.`, subjectPrompt: subject };
-  return { prompt: `Portrait of ${appearance} in ${setting}. Dynamic action with surrounding props, layered cinematic depth, highly detailed anime illustration, warm rim lighting, full bleed, no letters or borders.` };
+  const combatPose = 'Eye-level three-quarter view with natural perspective. The lead foot plants in a low fighting stance, shoulders turning as one forearm sweeps up to parry. Signature accessories swing with the turn; a short arc of light follows the blocking arm.';
+  if (card.rarity === 'UR') return {
+    prompt: `Unoccupied ${setting}. Eye-level cinematic illustrated environment, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
+    subjectPrompt: `Single figure, ${appearance} wearing ${outfit}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`,
+  };
+  return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
 }
 
 export function createForge(ctx, { read, update }) {
@@ -85,7 +102,7 @@ export function createForge(ctx, { read, update }) {
     if (!entry) return null;
     const view = { cardId: id, artJobId: id, artStatus: entry.textOnly ? 'fallback' : entry.status,
       artProgress: entry.status === 'ready' ? 1 : 0 };
-    for (const key of ['skillName', 'quote']) if (entry.meta?.[key]) view[key] = entry.meta[key];
+    if (entry.meta?.quote) view.quote = entry.meta.quote;
     if (!entry.url) {
       if (entry.subjectUrl) Object.assign(view, { sceneSubjectUrl: entry.subjectUrl, artLayout: 'layered',
         artUrl: `./assets/series-${Number(id.slice(1, 2))}.webp` });

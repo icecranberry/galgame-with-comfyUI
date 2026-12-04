@@ -106,10 +106,13 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
         if (!grouped.has(row.character_id)) grouped.set(row.character_id, []);
         grouped.get(row.character_id).push(row);
       }
-      const characters = db.prepare("SELECT id, COALESCE(NULLIF(TRIM(display_name),''), name) AS name,standing_url,avatar_path FROM characters ORDER BY id").all();
+      const characters = db.prepare("SELECT id, COALESCE(NULLIF(TRIM(display_name),''), name) AS name,standing_url,avatar_path,short_prompt FROM characters ORDER BY id").all();
       return characters.map(row => {
         const sprites = availableStandingImages(grouped.get(row.id) || [], slots);
-        return { id: row.id, name: row.name, standingUrl: localImage(row.standing_url) ? row.standing_url : '',
+        const persona = row.short_prompt || '';
+        const works = Array.from(persona.matchAll(/《([^》]{1,50})》/gu), match => match[1]);
+        const traits = persona.match(/温柔|冷静|开朗|傲娇|内向|外向|沉稳|活泼|毒舌|热血|寡言|胆小|好奇/gu) || [];
+        return { id: row.id, name: row.name, characterTraits: [...new Set([...works, ...traits])], standingUrl: localImage(row.standing_url) ? row.standing_url : '',
           artUrl: [row.standing_url, sprites.normal, row.avatar_path].find(localImage) || '',
           expressions: slots.map(slot => sprites[slot.id]).filter(localImage) };
       });

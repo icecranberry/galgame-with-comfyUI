@@ -10,10 +10,11 @@ import { drawArchiveFoil } from './archiveFoil.js'
 import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar, kiraInkLayout, kiraNamePass, rollFoilStat } from './kiraFoil.js'
 import { reelDigit } from './statReel.js'
+import { PRINT_YELLOW, SERIES_ACCENTS } from './palette.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
 export const INKS = ['#cbd1dc', '#b7d4e7', '#38eadc', '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
-export const CLASSES = { saber: '剑刃', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
+export const CLASSES = { saber: '破锋', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
 const SERIES_COLOR = ['#caff18', '#ff6f8c', '#35efff', '#c39aff']
 const WIDTH = 640, HEIGHT = 896
 const BLACK = '#0a0c10', GRAPHITE = '#191d24', SILVER = '#cfd6e2', WHITE = '#f4f6fa', ACID = '#ccff00', CYAN = '#00f0ff'
@@ -496,7 +497,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   gradeCorners(c, card, rank)
 }
 function packPrint(c, series, img) {
-  const accent = SERIES_COLOR[series - 1]
+  const accent = SERIES_ACCENTS[series - 1]
   laminate(c, 93 + series, accent)
   rect(c, chrome(c, -94, -70, 940, 990), 0, 0, WIDTH, HEIGHT)
   shape(c, [0, 47, 543, 47, 380, 739, 0, 837], BLACK)
@@ -510,7 +511,11 @@ function packPrint(c, series, img) {
   type(c, TITLES[series - 1], 26, 771, 59, WHITE, { width: 529, weight: 900 })
   type(c, '05 CARDS', 33, 810, 21, SILVER, { mono: true })
   barcode(c, 425, 786, 179, 28, series * 79, SILVER)
-  rect(c, ACID, 0, 0, WIDTH, 91)
+  rect(c, PRINT_YELLOW, 0, 0, WIDTH, 91)
+  // Separate the bright tear strip from the same spot ink on the poster wall.
+  c.strokeStyle = '#391498'
+  c.lineWidth = 5
+  c.strokeRect(2.5, 2.5, WIDTH - 5, 86)
   rect(c, BLACK, 0, 86, WIDTH, 5)
   hazard(c, 14, 18, 83, 36, BLACK, 15)
   type(c, '撕开', 117, 53, 30, BLACK)
