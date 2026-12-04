@@ -237,11 +237,6 @@
             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
           </svg>
         </div>
-        <div v-if="c.moments_disabled || c.proactive_disabled || c.events_disabled" class="char-card-badges">
-          <span v-if="c.moments_disabled" class="char-status-dot dot-moments" title="不看ta的朋友圈"></span>
-          <span v-if="c.proactive_disabled" class="char-status-dot dot-proactive" title="不主动聊天"></span>
-          <span v-if="c.events_disabled" class="char-status-dot dot-events" title="不发生奇遇"></span>
-        </div>
         <div
           class="char-card-avatar"
           :style="c.avatar_path ? { backgroundImage: `url(${c.avatar_path})`, backgroundSize:'cover', backgroundPosition:'center' } : { background: 'var(--accent)' }"
@@ -249,6 +244,24 @@
 {{ c.avatar_path ? '' : c.display_name.charAt(0) }}
 </div>
         <div class="char-card-name">{{ c.display_name }}</div>
+        <div v-if="c.moments_disabled || c.proactive_disabled || c.events_disabled || c.schedule_enabled === 0" class="char-card-tags">
+          <span v-if="c.moments_disabled" class="char-card-tag">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 15h10.55"/><path d="M5.641 5.631a9 9 0 1 0 12.719 12.738m1.68 -2.318a9 9 0 0 0 -12.074 -12.098"/><path d="M7.395 7.534l2.416 7.438"/><path d="M17.032 4.636l-4.852 3.526m-2.334 1.695l-1.349 .98"/><path d="M20.559 14.51l-8.535 -6.201"/><path d="M12.257 20.916l2.123 -6.533m.984 -3.028l.154 -.473"/><path d="M3 3l18 18"/></svg>
+            不看ta的朋友圈
+          </span>
+          <span v-if="c.proactive_disabled" class="char-card-tag">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.346 5.353c.21 -.129 .428 -.246 .654 -.353a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3m-1 3h-13a4 4 0 0 0 2 -3v-3a6.996 6.996 0 0 1 1.273 -3.707"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/><path d="M3 3l18 18"/></svg>
+            不主动聊天
+          </span>
+          <span v-if="c.events_disabled" class="char-card-tag">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.012 6.016l1.981 -4.014l3.086 6.253l6.9 1l-4.421 4.304m.012 4.01l.588 3.426l-6.158 -3.245l-6.172 3.245l1.179 -6.873l-5 -4.867l6.327 -.917"/><path d="M3 3l18 18"/></svg>
+            不发生奇遇
+          </span>
+          <span v-if="c.schedule_enabled === 0" class="char-card-tag">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h9a2 2 0 0 1 2 2v9m-.184 3.839a2 2 0 0 1 -1.816 1.161h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 1.158 -1.815"/><path d="M16 3v4"/><path d="M8 3v1"/><path d="M4 11h7m4 0h5"/><path d="M3 3l18 18"/></svg>
+            不生成日程
+          </span>
+        </div>
         <div class="char-card-foot">
           <span class="char-card-status" :class="c.message_count > 0 ? 'active' : 'idle'">
             {{ c.message_count > 0 ? `${c.message_count} 条消息` : '待唤醒' }}
@@ -2416,27 +2429,6 @@ onMounted(async () => {
   transition: all 0.2s ease;
 }
 
-/* ── 状态标记 ── */
-.char-card-badges {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: flex;
-  gap: 3px;
-  z-index: 1;
-}
-
-.char-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dot-moments { background: #b0a0d0; }
-.dot-proactive { background: #e8a87c; }
-.dot-events { background: #c0a0a0; }
-
 /* ── 左上角置顶按钮（常驻半透明，悬停加深） ── */
 .char-pin-btn {
   position: absolute;
@@ -2507,6 +2499,28 @@ onMounted(async () => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+
+.char-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.char-card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px 3px 5px;
+  border-radius: 999px;
+  background: var(--tint-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.char-card-tag svg { flex-shrink: 0; }
 
 
 
