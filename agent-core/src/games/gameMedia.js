@@ -35,10 +35,9 @@ export async function saveGameOutput(result, opts, { sessionExists, workflowSour
       staged.push({ filename, file, temp });
       let pixels = data;
       if (cardKey && opts.cardCutout) {
-        const { prepareStandingImage } = await import('../services/expressionStandingAssets.js');
-        const { output, bounds } = await prepareStandingImage(data, true, { softEdges: true });
-        if (!bounds || (await sharp(output).stats()).isOpaque) throw bad('闪卡人物图缺少可用的透明轮廓', 422);
-        pixels = output;
+        const { prepareHoloCardSubject } = await import('./holoCardCutout.js');
+        pixels = await prepareHoloCardSubject(data, signal);
+        signal?.throwIfAborted();
       }
       await fs.promises.writeFile(temp, await encodeImageWithWorkflow(sharp(pixels).png(), workflowSource ?? data, 'png'), { signal });
     }

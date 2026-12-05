@@ -11,7 +11,7 @@ export function decodeImage(value) {
   if (typeof value !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(value)) throw fail('需要 PNG、JPEG 或 WebP 图片');
   return Buffer.from(value.slice(value.indexOf(',') + 1), 'base64');
 }
-export async function prepareStandingImage(buffer, removeBg = true, { softEdges = false } = {}) {
+export async function prepareStandingImage(buffer, removeBg = true, { softEdges = false, sampleBackdrop = false } = {}) {
   let image = sharp(buffer, { limitInputPixels: 67108864 });
   const originalMeta = await image.metadata();
   // Match the town illustration limit, preserving aspect ratio and smooth alpha.
@@ -23,7 +23,7 @@ export async function prepareStandingImage(buffer, removeBg = true, { softEdges 
   if (!meta.width || !meta.height) throw fail('图片格式无效');
   const stats = await image.stats();
   const transparent = meta.hasAlpha && !stats.isOpaque;
-  const output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, softEdges, tolerance: softEdges ? 10 : 28 });
+  const output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, softEdges, sampleBackdrop, tolerance: softEdges ? 10 : 28 });
   const { data, info } = await sharp(output).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let left = info.width, top = info.height, right = -1, bottom = -1;
   for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {

@@ -30,6 +30,21 @@ export async function pixelate(buffer, targetW, targetH) {
     .toBuffer();
 }
 
+// 生成的白底立绘可能偏灰。仅在多数边缘采样一致时采用实测底色。
+function standingBackdrop(px, width, height, tolerance) {
+  const samples = [];
+  for (let i = 0; i < 32; i++) {
+    const x = Math.floor((i + 0.5) * width / 32);
+    const y = Math.floor((i + 0.5) * height / 32);
+    samples.push(x * 4, ((height - 1) * width + x) * 4, y * width * 4, (y * width + width - 1) * 4);
+  }
+  const color = [0, 1, 2].map(c => samples.map(o => px[o + c]).sort((a, b) => a - b)[samples.length / 2]);
+  const low = Math.min(...color);
+  if (low < 215 || Math.max(...color) - low > 20) return null;
+  const matching = samples.filter(o => color.every((v, c) => Math.abs(px[o + c] - v) <= tolerance));
+  return matching.length >= samples.length * 0.6 ? color : null;
+}
+
 /**
  * 从四边连通的近白区域抠背景。像素素材采用二值透明度，插画可选择柔化轮廓。
  * @param {Buffer} buffer - PNG/JPEG 等 sharp 可解码格式
@@ -37,7 +52,7 @@ export async function pixelate(buffer, targetW, targetH) {
  * @param {boolean} [softEdges=false] - 对插画的边界像素估算覆盖率、去除白色底衬
  * @returns {Promise<Buffer>} RGBA PNG
  */
-export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = false) {
+export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = false, sampleBackdrop = false) {
   tolerance = Math.max(0, Math.min(128, Math.round(tolerance)));
   const { data, info } = await sharp(buffer)
     .ensureAlpha()
@@ -46,13 +61,15 @@ export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = 
   const { width, height } = info;
   const px = data;
 
-  const threshold = 255 - tolerance;
+  const matte = (sampleBackdrop && standingBackdrop(px, width, height, tolerance)) || [255, 255, 255];
+  const [r, g, b] = matte;
+  const contrast = o => Math.max(Math.abs(px[o] - r), Math.abs(px[o + 1] - g), Math.abs(px[o + 2] - b));
 
   // 近白掩码：RGB 三通道都够亮（不检查 alpha——半透明近白像素同样可作背景候选）
   const isWhiteish = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) {
     const o = i * 4;
-    if (px[o] >= threshold && px[o + 1] >= threshold && px[o + 2] >= threshold) {
+    if (contrast(o) <= tolerance) {
       isWhiteish[i] = 1;
     }
   }
@@ -79,7 +96,6 @@ export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = 
   for (let i = 0; i < isBackground.length; i++) px[i * 4 + 3] = isBackground[i] ? 0 : 255;
   if (softEdges) {
     // 只处理与已确认背景相邻的一圈，封闭的白色衣饰和高光保持原样。
-    const contrast = (offset) => 255 - Math.min(px[offset], px[offset + 1], px[offset + 2]);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x;
       if (isBackground[i]) continue;
@@ -98,11 +114,14 @@ export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = 
         px[i * 4 + 3] = Math.round(255 * coverage);
       }
     }
-    // 去白边：原色 = alpha × 前景色 + (1 − alpha) × 白色。
+    // 去底色：原色 = alpha × 前景色 + (1 − alpha) × 底色。
     for (let offset = 0; offset < px.length; offset += 4) {
       const alpha = px[offset + 3] / 255;
       if (alpha === 0 || alpha === 1) continue;
-      for (let c = offset; c < offset + 3; c++) px[c] = Math.max(0, Math.round(255 - (255 - px[c]) / alpha));
+      for (let c = 0; c < 3; c++) {
+        const value = matte[c] + (px[offset + c] - matte[c]) / alpha;
+        px[offset + c] = Math.max(0, Math.min(255, Math.round(value)));
+      }
     }
   }
 
@@ -343,9 +362,9 @@ export async function cropToContent(buffer, marginRatio = 0.04) {
  * @param {boolean} [opts.cropContent=false] - 裁到内容包围盒（道具/spirit防「主体只占中间一小块」）
  * @param {boolean} [opts.smoothResize=false] - 平滑缩放到 targetW/H（插画小人用，保留画质不做像素化）
  */
-export async function postProcessAsset(buffer, { targetW, targetH, removeBg = false, tolerance = 28, softEdges = false, cropContent = false, smoothResize = false } = {}) {
+export async function postProcessAsset(buffer, { targetW, targetH, removeBg = false, tolerance = 28, softEdges = false, sampleBackdrop = false, cropContent = false, smoothResize = false } = {}) {
   if (removeBg) {
-    buffer = await removeWhiteBackground(buffer, tolerance, softEdges);
+    buffer = await removeWhiteBackground(buffer, tolerance, softEdges, sampleBackdrop);
   }
   if (cropContent) {
     buffer = await cropToContent(buffer);
