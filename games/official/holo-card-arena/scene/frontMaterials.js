@@ -73,11 +73,13 @@ uniform float uRarityLevel;
 uniform float uTime;
 uniform float flash;
 uniform float uSkillSweep;
+uniform float uSkillWeight;
 vec4 skillLight(vec2 uv) {
   if (uSkillSweep <= 0. || uSkillSweep >= 1.) return vec4(0.);
   float d = abs(dot(uv, vec2(.65,.35)) - mix(-.12,1.12,uSkillSweep));
   float band = 1. - smoothstep(.012,.096,d);
-  return vec4(mix(vec3(.84,.78,1.),vec3(1.,.98,.78),band), .70*band);
+  float peak = smoothstep(.50,.82,uSkillSweep)*(1.-smoothstep(.82,1.,uSkillSweep));
+  return vec4(mix(vec3(.84,.78,1.),vec3(1.,.98,.78),band), (.58+.38*peak)*band*uSkillWeight);
 }
 uniform float seed;
 uniform float coating;

@@ -2,6 +2,7 @@ import * as T from 'three'
 import { vec, TAU, clamp, lines, loop } from './materials.js'
 import { random } from './print.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA } from './palette.js'
+import { glassGlint, glassShapes, glassTint, projectileInk } from './battleInk.js'
 
 export function lightsAndFragments(parent) {
   const rng = random(3549),
@@ -57,7 +58,7 @@ export function lightsAndFragments(parent) {
       const v = velocities[i]
       v.set(Math.cos(a) * s, Math.sin(a) * s + upward, (rng() - 0.12) * 2.8)
       if (direction) {
-        const angle = Math.atan2(direction.y, direction.x) + (rng() - .5) * .92
+        const angle = Math.atan2(direction.y, direction.x) + (rng() - .5) * (direction.spread ?? .92)
         v.set(Math.cos(angle) * s, Math.sin(angle) * s, rng() * .9)
       }
       positions.set([origin.x, origin.y, origin.z + 0.1], i * 3)
@@ -126,22 +127,62 @@ export function lightsAndFragments(parent) {
     const p = vec()
     for (let i = 0; i < 13; i++) burst(p.lerpVectors(a, b, i / 12), color, 2, 0.21)
   }
-  // The leading edge is sampled from the strike phase, independent of board size.
-  const bolt = new T.Mesh(ray.geometry, beamMaterial.clone())
-  bolt.material.depthTest = false
-  bolt.renderOrder = 6
-  bolt.visible = false
-  parent.add(bolt)
-  function projectile(from, to, tint, style, flight) {
-    bolt.visible = flight > 0 && flight <= 1
-    if (!bolt.visible) return
-    const tail = style === 'ranged' ? Math.max(0, flight - .28) : 0
-    bolt.position.lerpVectors(from, to, (tail + flight) / 2)
-    bolt.position.z = Math.max(from.z, to.z) + .28
-    bolt.rotation.z = Math.atan2(to.y - from.y, to.x - from.x)
-    bolt.scale.set(Math.hypot(to.x-from.x, to.y-from.y) * (flight-tail), style === 'ranged' ? .10 : .28, 1)
-    bolt.material.uniforms.tint.value.set(tint)
-    bolt.material.uniforms.life.value = .85
+  const inkLayers = [false, true].map(glow => {
+    const geometry = new T.BufferGeometry()
+    const positions = new T.BufferAttribute(new Float32Array(12000 * 3), 3).setUsage(T.DynamicDrawUsage)
+    const colors = new T.BufferAttribute(new Float32Array(12000 * 4), 4).setUsage(T.DynamicDrawUsage)
+    geometry.setAttribute('position', positions)
+    geometry.setAttribute('ink', colors)
+    geometry.setDrawRange(0, 0)
+    const mesh = new T.Mesh(geometry, new T.ShaderMaterial({
+      uniforms: { inkGain: { value: glow ? 2.35 : 1 } },
+      vertexShader: `attribute vec4 ink; varying vec4 vInk;
+        void main() { vInk=ink; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `varying vec4 vInk; uniform float inkGain;
+        void main() { gl_FragColor=vec4(vInk.rgb * inkGain, vInk.a);
+        #include <colorspace_fragment>
+        }`,
+      blending: glow ? T.AdditiveBlending : T.NormalBlending,
+      transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
+    }))
+    mesh.frustumCulled = false
+    mesh.renderOrder = glow ? 9 : 8
+    parent.add(mesh)
+    return { geometry, positions, colors, count: 0 }
+  })
+  const inkColor = new T.Color(), inkPoint = vec(), inkHead = vec()
+  function inkAt(origin, scale = 1, roll = 0, card = null) {
+    const transform = card && new T.Matrix4().copy(parent.matrixWorld).invert().multiply(card.matrixWorld)
+    const cos = Math.cos(roll), sin = Math.sin(roll)
+    return (path, tint, width, alpha, fill = false, glow = false) => {
+      if (alpha < .005) return
+      inkColor.set(tint)
+      const layer = inkLayers[Number(glow)]
+      function vertex(x, y) {
+        if (transform) inkPoint.set(x,y,.18).applyMatrix4(transform)
+        else inkPoint.set(origin.x + scale * (x*cos - y*sin), origin.y + scale * (x*sin + y*cos), origin.z + .31)
+        layer.positions.setXYZ(layer.count, inkPoint.x, inkPoint.y, inkPoint.z)
+        layer.colors.setXYZW(layer.count++, inkColor.r, inkColor.g, inkColor.b, alpha)
+      }
+      for (let i = 1; i < path.length; i++) {
+        if (layer.count + 6 > layer.positions.count) break
+        const [ax,ay] = path[i-1], [bx,by] = path[i]
+        if (fill) {
+          if (i > 1) { vertex(...path[0]); vertex(ax,ay); vertex(bx,by) }
+        } else {
+          const length = Math.hypot(bx-ax,by-ay) || 1
+          const x = (ay-by) * width / (2 * length), y = (bx-ax) * width / (2 * length)
+          vertex(ax+x,ay+y); vertex(ax-x,ay-y); vertex(bx+x,by+y)
+          vertex(ax-x,ay-y); vertex(bx-x,by-y); vertex(bx+x,by+y)
+        }
+      }
+    }
+  }
+  function projectile(from, to, style, flight, boosted, scale) {
+    if (flight <= 0 || flight > 1) return
+    inkHead.lerpVectors(from, to, flight)
+    inkHead.z = Math.max(from.z, to.z)
+    projectileInk(inkAt(inkHead, scale, Math.atan2(to.y-from.y, to.x-from.x)), style, flight, boosted)
   }
 
   const cuts = Array.from({ length: 2 }, () => {
@@ -151,8 +192,8 @@ export function lightsAndFragments(parent) {
       fragmentShader: `varying vec2 vUv;uniform vec3 tint;uniform float life;
         void main(){float x=vUv.x;float taper=max(0.,sin(3.14159*x));
         float d=abs(vUv.y-.19-.62*taper);
-        float blade=1.-smoothstep(.012,.08*taper+.014,d);
-        float glow=exp(-22.*d)*taper;
+        float blade=1.-smoothstep(.009,.055*taper+.011,d);
+        float glow=exp(-19.*d)*taper;
         float sweep=smoothstep(x-.18,x,.45+2.6*(1.-life));
         float edge=min(min(x,1.-x),min(vUv.y,1.-vUv.y));
         float a=(blade+glow*.55)*life*sweep*taper*smoothstep(0.,.06,edge);
@@ -198,26 +239,49 @@ export function lightsAndFragments(parent) {
   parent.add(wave)
   let waveLife = 0,
     waveSize = 1
-  const shardGeo = new T.TetrahedronGeometry(0.09, 0)
-  const shards = new T.InstancedMesh(
-    shardGeo,
-    new T.MeshStandardMaterial({
-      color: FOIL_SILVER,
-      emissive: 0x422483,
-      metalness: 0.72,
-      roughness: 0.28,
-      transparent: true,
-      opacity: 1,
-    }),
-    22,
-  )
-  shards.frustumCulled = false
-  shards.visible = false
-  parent.add(shards)
+  const shards = glassShapes.map(shape => {
+    const geometry = new T.BufferGeometry(), vertices = []
+    const vertex = (i,z) => vertices.push(shape[i][0] * .105, shape[i][1] * .091, z)
+    for (let i=1; i<shape.length-1; i++) {
+      vertex(0,.010); vertex(i,.010); vertex(i+1,.010)
+      vertex(0,-.010); vertex(i+1,-.010); vertex(i,-.010)
+    }
+    for (let i=0; i<shape.length; i++) {
+      const next = (i+1)%shape.length
+      vertex(i,.010); vertex(i,-.010); vertex(next,-.010)
+      vertex(i,.010); vertex(next,-.010); vertex(next,.010)
+    }
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+    geometry.computeVertexNormals()
+    const mesh = new T.InstancedMesh(geometry, new T.MeshPhysicalMaterial({
+      metalness: .36, roughness: .13, clearcoat: .82, clearcoatRoughness: .09,
+      transparent: true, opacity: .73, side: T.DoubleSide, depthWrite: false, forceSinglePass: true,
+    }), 20)
+    mesh.frustumCulled = false
+    mesh.visible = false
+    parent.add(mesh)
+    return mesh
+  })
   const fragments = [],
     transform = new T.Object3D()
   let shardLife = 0
-  function shock(origin, tint, size = 2.4, shatter = false, shape = 'ring') {
+  function shatter(origin, card) {
+    fragments.length = 0
+    shardLife = .88
+    for (const mesh of shards) {
+      mesh.visible = true
+      for (let i = 0; i < mesh.count; i++) {
+        const angle = rng() * TAU, speed = 1.1 + rng() * 4.2
+        const color = new T.Color(glassTint(card, fragments.length))
+        mesh.setColorAt(i, color)
+        fragments.push({ mesh, i, p: origin.clone().add(vec((rng()-.5)*.57,(rng()-.5)*.82, .22)),
+          v: vec(Math.cos(angle)*speed, Math.sin(angle)*speed + .55, rng()*1.7),
+          r: rng()*7, spin: 7+rng()*13, color, s: [.46+rng()*1.4,.42+rng()*.82,.52+rng()*.88] })
+      }
+      mesh.instanceColor.needsUpdate = true
+    }
+  }
+  function shock(origin, tint, size = 2.4, shape = 'ring') {
     waveMaterial.uniforms.diamond.value = Number(shape === 'diamond')
     wave.userData.flat = shape === 'ground'
     wave.position.copy(origin)
@@ -225,20 +289,6 @@ export function lightsAndFragments(parent) {
     waveSize = size
     waveLife = 0.53
     waveMaterial.uniforms.tint.value.set(tint)
-    if (shatter) {
-      fragments.length = 0
-      shards.visible = true
-      shardLife = 0.78
-      for (let i = 0; i < shards.count; i++) {
-        const angle = rng() * TAU
-        fragments.push({
-          p: origin.clone(),
-          v: vec(Math.cos(angle) * (1 + rng() * 2.8), Math.sin(angle) * (1 + rng() * 2.8), rng() * 1.7),
-          r: rng() * 7,
-          s: [0.7 + rng() * 1.7, 0.25 + rng() * 0.5, 1 + rng() * 3.3],
-        })
-      }
-    }
   }
   const ghosts = []
   for (const color of [ELECTRIC_VIOLET, MAGENTA, CHROME_YELLOW]) {
@@ -252,10 +302,12 @@ export function lightsAndFragments(parent) {
     ghosts.push(ghost)
   }
   let ghostLife = 0
-  function afterimage(origin, scale, angle) {
+  function afterimage(origin, scale, angle, tint = ELECTRIC_VIOLET, single = false) {
     ghostLife = 0.48
     ghosts.forEach((g, i) => {
-      g.visible = true
+      g.visible = !single || !i
+      g.userData.active = g.visible
+      g.material.color.set(i === 0 ? tint : i === 1 ? FOIL_SILVER : MAGENTA)
       g.position.copy(origin)
       g.position.y += i * 0.19
       g.position.z += 0.16 + i * 0.02
@@ -264,6 +316,17 @@ export function lightsAndFragments(parent) {
     })
   }
   function update(dt, pixelRatio) {
+    for (const layer of inkLayers) {
+      layer.geometry.setDrawRange(0, layer.count)
+      if (layer.count) {
+        for (const buffer of [layer.positions,layer.colors]) {
+          buffer.clearUpdateRanges()
+          buffer.addUpdateRange(0, layer.count * buffer.itemSize)
+          buffer.needsUpdate = true
+        }
+      }
+      layer.count = 0
+    }
     for (const cut of cuts) {
       const life = cut.material.uniforms.life
       life.value = Math.max(0, life.value - dt * 3.8)
@@ -297,35 +360,45 @@ export function lightsAndFragments(parent) {
     waveMaterial.uniforms.life.value = waveLife / 0.53
     ghostLife = Math.max(0, ghostLife - dt)
     ghosts.forEach((g, i) => {
-      g.visible = ghostLife > 0
+      g.visible = ghostLife > 0 && g.userData.active
       g.material.opacity = ((0.36 + i * 0.12) * ghostLife) / 0.48
     })
     if (shardLife > 0) {
       shardLife = Math.max(0, shardLife - dt)
-      shards.visible = shardLife > 0
-      shards.material.opacity = Math.min(1, shardLife * 4)
-      for (let i = 0; i < fragments.length; i++) {
-        const f = fragments[i]
+      for (const mesh of shards) {
+        mesh.visible = shardLife > 0
+        mesh.material.opacity = .73 * Math.min(1, shardLife * 4)
+      }
+      for (const f of fragments) {
         f.p.addScaledVector(f.v, dt)
         f.v.y -= dt * 3.2
         transform.position.copy(f.p)
-        transform.rotation.set(f.r + shardLife * 4, i + shardLife * 7, f.r + shardLife * 5)
+        const elapsed = .88 - shardLife
+        const roll = f.r + elapsed * f.spin
+        transform.rotation.set(roll, f.i + elapsed * f.spin * .70, roll * .63)
         transform.scale.set(...f.s)
         transform.updateMatrix()
-        shards.setMatrixAt(i, transform.matrix)
+        f.mesh.setMatrixAt(f.i, transform.matrix)
+        f.mesh.setColorAt(f.i, inkColor.copy(f.color).multiplyScalar(.60 + 1.54 * glassGlint(roll)))
       }
-      shards.instanceMatrix.needsUpdate = true
+      for (const mesh of shards) {
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.instanceColor.needsUpdate = true
+      }
     }
     material.uniforms.px.value = pixelRatio
   }
   function reset() {
-    bolt.visible = false
+    for (const layer of inkLayers) {
+      layer.count = 0
+      layer.geometry.setDrawRange(0, 0)
+    }
     for (const cut of cuts) cut.material.uniforms.life.value = 0
     lifetimes.fill(0)
     sizes.fill(0)
     geometry.attributes.scale.needsUpdate = true
     lineLife = waveLife = ghostLife = shardLife = 0
-    shards.visible = false
+    for (const mesh of shards) mesh.visible = false
   }
-  return { burst, beam, shock, sparks, slash, projectile, afterimage, reset, update }
+  return { burst, beam, shock, sparks, slash, projectile, inkAt, shatter, afterimage, reset, update }
 }

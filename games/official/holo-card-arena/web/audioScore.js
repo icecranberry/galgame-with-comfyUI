@@ -1,74 +1,116 @@
-/* Sixteenth-note score. All stems share the same 112 BPM, 16-bar transport. */
-window.HoloScore = (() => {
-  // Bass and Rhodes voicings: Fm9, DbMaj7, Bbm9, C7alt.
-  const chords = [
-    [41, 56, 60, 63, 67],
-    [37, 53, 56, 60, 65],
-    [34, 49, 53, 56, 60],
-    [36, 52, 58, 61, 68],
-  ]
-  const progression = [0, 0, 1, 1, 2, 2, 3, 3, 0, 1, 2, 3, 1, 2, 3, 3]
-  const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
-  const beat = 60 / 112
-  function step(index, t, { note, air }, layers) {
-    const pos = index % 16,
-      bar = Math.floor(index / 16) % 16
-    const [root, ...keys] = chords[progression[bar]]
-    const swing = pos % 2 ? 0.014 : 0
-    if ([0, 7, 10].includes(pos)) {
-      keys.forEach((key, i) => {
-        const hz = frequency(key)
-        note(hz, t + i * 0.009, pos === 0 ? 0.85 : 0.44, 0.07, 'triangle', hz, layers.base, 1750)
-        note(hz * 2.002, t + i * 0.009, 0.15, 0.021, 'sine', hz * 2, layers.base)
-      })
-    }
-    if (pos === 0 || pos === 8) {
-      note(frequency(root), t, 0.56, 0.22, 'sine', frequency(root), layers.base)
-      if (!pos)
-        for (const key of keys.slice(1)) {
-          note(
-            frequency(key + 12),
-            t,
-            beat * 3.7,
-            0.024,
-            'sine',
-            frequency(key + 12) * 1.002,
-            layers.base,
-            2300,
-            0.23,
-          )
-        }
-    }
-    if (pos % 4 === 2) air(t, 0.062, 7300, 0.056, 0.71, 'highpass', layers.base)
-    if (layers.pack && (pos % 4 !== 0 || bar >= 8)) {
-      const hz = frequency(keys[[0, 2, 1, 3, 2, 0, 3, 1][pos % 8]] + (pos % 4 === 3 ? 12 : 0))
-      note(hz, t + swing, 0.145, 0.073, 'sine', hz, layers.pack)
-      note(hz * 2.005, t + swing, 0.045, 0.021, 'triangle', hz * 2, layers.pack)
-    }
-    if (layers.arena) {
-      if ([0, 6, 8, 11].includes(pos)) {
-        note(127, t, 0.16, 0.4, 'sine', 43, layers.arena)
-        air(t, 0.016, 1450, 0.16, 0.32, 'lowpass', layers.arena)
-      }
-      if (pos === 4 || pos === 12) {
-        air(t, 0.13, 3100, 0.25, 0.54, 'bandpass', layers.arena)
-        note(192, t, 0.085, 0.13, 'triangle', 110, layers.arena)
-      }
-      if (pos % 2 === 0 || pos === 15)
-        air(t + swing, pos === 14 ? 0.11 : 0.035, 7900, 0.095, 0.7, 'highpass', layers.arena)
-      if ([0, 3, 6, 9, 11, 14].includes(pos)) {
-        const hz = frequency(root + (pos === 11 ? 7 : pos === 14 ? 12 : 0))
-        note(hz, t + swing, 0.19, 0.22, 'triangle', hz, layers.arena, 1200)
-      }
-      if ([2, 5, 9, 14].includes(pos)) {
-        const hz = frequency(keys[(bar + (pos >> 2)) % 4] + 12)
-        note(hz, t + swing, 0.3, 0.075, 'triangle', hz, layers.arena, 2700)
-      }
-    }
-    if (layers.tension && pos % 4 !== 0) {
-      const hz = frequency(keys[pos % 4] + 12)
-      note(hz, t + swing, 0.065, 0.085, 'triangle', hz * 0.99, layers.tension, 3300)
-    }
+(function (root) {
+  'use strict'
+
+  const BGM_TRACKS = Object.freeze({
+    lounge: Object.freeze({ file: 'bgm/lounge.mp3', gain: 0.44, fadeIn: 0.55, fadeOut: 0.70, filterHz: 19500 }),
+    battle: Object.freeze({ file: 'bgm/battle.mp3', gain: 0.54, fadeIn: 0.24, fadeOut: 0.36, filterHz: 20500 }),
+    intense: Object.freeze({ file: 'bgm/intense.mp3', gain: 0.58, fadeIn: 0.22, fadeOut: 0.32, filterHz: 21500 })
+  })
+
+  function sceneTrackId(scene, intense) {
+    if (scene === 'arena' || scene === 'battle') return intense ? 'intense' : 'battle'
+    return 'lounge'
   }
-  return { step, interval: beat / 4 }
-})()
+
+  function sceneTrack(scene, intense) {
+    const id = sceneTrackId(scene, intense)
+    return { id, ...BGM_TRACKS[id] }
+  }
+
+  const SFX_MANIFEST = Object.freeze({
+    ui_hover: { file: 'sfx/ui_hover.ogg', tier: 'boot', bus: 'ui', gain: 0.24, jitter: 0.04, room: 0, cooldown: 0.055 },
+    ui_click: { file: 'sfx/ui_click.ogg', tier: 'boot', bus: 'ui', gain: 0.46, jitter: 0.03, room: 0.04, cooldown: 0.03 },
+    ui_page: { file: 'sfx/ui_page.ogg', tier: 'boot', bus: 'ui', gain: 0.48, jitter: 0.04, room: 0.05, cooldown: 0.05 },
+    ui_series: { file: 'sfx/ui_series.ogg', tier: 'boot', bus: 'ui', gain: 0.50, jitter: 0.03, room: 0.08, cooldown: 0.06 },
+    ui_buy: { file: 'sfx/ui_buy_confirm.ogg', tier: 'boot', bus: 'ui', gain: 0.72, jitter: 0.01, room: 0.12, cooldown: 0.05 },
+    ui_shuffle: { file: 'sfx/ui_shuffle.ogg', tier: 'boot', bus: 'ui', gain: 0.52, jitter: 0.03, room: 0.08, cooldown: 0.08 },
+    ui_team_in: { file: 'sfx/ui_team_in.ogg', tier: 'boot', bus: 'ui', gain: 0.54, jitter: 0.04, room: 0.06, cooldown: 0.04 },
+    ui_team_out: { file: 'sfx/ui_team_out.ogg', tier: 'boot', bus: 'ui', gain: 0.48, jitter: 0.04, room: 0.05, cooldown: 0.04 },
+    ui_bond: { file: 'sfx/ui_bond.ogg', tier: 'boot', bus: 'ui', gain: 0.56, jitter: 0.02, room: 0.16, cooldown: 0.08 },
+    ui_tired: { file: 'sfx/ui_tired.ogg', tier: 'boot', bus: 'ui', gain: 0.46, jitter: 0.03, room: 0.05, cooldown: 0.06 },
+    ui_glint: { file: 'sfx/ui_glint.ogg', tier: 'boot', bus: 'pack', gain: 0.36, jitter: 0.05, room: 0.14, cooldown: 0.12 },
+
+    pack_tear_loop: { file: 'sfx/pack_tear_loop.ogg', tier: 'boot', bus: 'pack', gain: 0.58, jitter: 0, room: 0.06, cooldown: 0 },
+    pack_snap: { file: 'sfx/pack_snap.ogg', tier: 'boot', bus: 'pack', gain: 0.72, jitter: 0.03, room: 0.10, cooldown: 0.05 },
+    pack_open: { file: 'sfx/pack_open.ogg', tier: 'boot', bus: 'pack', gain: 0.68, jitter: 0.02, room: 0.18, cooldown: 0.08 },
+    pack_deal: { file: 'sfx/pack_deal.ogg', tier: 'boot', bus: 'pack', gain: 0.52, jitter: 0.06, room: 0.08, cooldown: 0.035 },
+
+    // Uniform physical card flip for all cards + per-class sound when clicking into a card
+    card_flip: { file: 'sfx/card_flip.ogg', tier: 'boot', bus: 'pack', gain: 0.60, jitter: 0.035, room: 0.08, cooldown: 0.04 },
+    card_saber: { file: 'sfx/card_saber.ogg', tier: 'boot', bus: 'ui', gain: 0.60, cooldown: 0.06 },
+    card_caster: { file: 'sfx/card_caster.ogg', tier: 'boot', bus: 'ui', gain: 0.88, cooldown: 0.06 },
+    card_shielder: { file: 'sfx/card_shielder.ogg', tier: 'boot', bus: 'ui', gain: 0.42, cooldown: 0.06 },
+    card_ranger: { file: 'sfx/card_ranger.ogg', tier: 'boot', bus: 'ui', gain: 0.95, cooldown: 0.06 },
+    card_ex: { file: 'sfx/card_ex.ogg', tier: 'boot', bus: 'ui', gain: 1.25, cooldown: 0.06 },
+
+    // Reveal stingers: new, foil (渡闪), break (界限突破), and simultaneous foil + break
+    reveal_new: { file: 'sfx/reveal_new.ogg', tier: 'boot', bus: 'pack', gain: 0.72, jitter: 0.02, room: 0.18, cooldown: 0.06 },
+    reveal_foil: { file: 'sfx/reveal_foil_glass.ogg', tier: 'boot', bus: 'pack', gain: 0.80, jitter: 0.015, room: 0.24, cooldown: 0.06, duckDb: -4.5, duckHold: 0.35 },
+    reveal_break: { file: 'sfx/reveal_break.ogg', tier: 'boot', bus: 'pack', gain: 0.88, jitter: 0.01, room: 0.24, cooldown: 0.08, duckDb: -6.0, duckHold: 0.40 },
+    reveal_foil_break: { file: 'sfx/reveal_foil_break_glass.ogg', tier: 'boot', bus: 'pack', gain: 0.94, jitter: 0.01, room: 0.28, cooldown: 0.10, duckDb: -7.5, duckHold: 0.55 },
+
+    battle_start: { file: 'sfx/battle_start.ogg', tier: 'boot', bus: 'combat', gain: 0.90, jitter: 0.01, room: 0.22, cooldown: 0.15, duckDb: -9.5, duckHold: 0.42 },
+    battle_win: { file: 'sfx/battle_win.ogg', tier: 'boot', bus: 'ui', gain: 0.78, jitter: 0.01, room: 0.24, cooldown: 0.20, duckDb: -7, duckHold: 0.45 },
+    battle_lose: { file: 'sfx/battle_lose.ogg', tier: 'boot', bus: 'ui', gain: 0.68, jitter: 0.01, room: 0.22, cooldown: 0.20, duckDb: -6, duckHold: 0.40 },
+
+    // Distinct per-class basic attacks
+    atk_saber: { file: 'sfx/atk_saber.ogg', tier: 'combat', bus: 'combat', gain: 0.50, cooldown: 0.04 },
+    atk_caster: { file: 'sfx/atk_caster.ogg', tier: 'combat', bus: 'combat', gain: 0.92, cooldown: 0.04 },
+    atk_shielder: { file: 'sfx/atk_shielder.ogg', tier: 'combat', bus: 'combat', gain: 0.30, cooldown: 0.04 },
+    atk_ranger: { file: 'sfx/atk_ranger.ogg', tier: 'combat', bus: 'combat', gain: 0.98, cooldown: 0.04 },
+    atk_ex: { file: 'sfx/atk_ex.ogg', tier: 'combat', bus: 'combat', gain: 0.26, cooldown: 0.05 },
+
+    hit_normal: { file: 'sfx/hit_normal.ogg', tier: 'combat', bus: 'combat', gain: 0.72, jitter: 0.045, room: 0.14, cooldown: 0.09 },
+    hit_crit: { file: 'sfx/hit_crit.ogg', tier: 'combat', bus: 'combat', gain: 0.80, jitter: 0.035, room: 0.20, cooldown: 0.12 },
+    hit_advantage: { file: 'sfx/hit_advantage.ogg', tier: 'combat', bus: 'combat', gain: 0.73, jitter: 0.04, room: 0.18, cooldown: 0.10 },
+    hit_block: { file: 'sfx/hit_block.ogg', tier: 'combat', bus: 'combat', gain: 0.70, jitter: 0.04, room: 0.16, cooldown: 0.09 },
+    hit_shield_break: { file: 'sfx/hit_shield_break.ogg', tier: 'combat', bus: 'combat', gain: 0.81, jitter: 0.035, room: 0.24, cooldown: 0.13 },
+    hit_miss: { file: 'sfx/hit_miss.ogg', tier: 'combat', bus: 'combat', gain: 0.62, jitter: 0.05, room: 0.12, cooldown: 0.08 },
+    hit_mine: { file: 'sfx/hit_mine.ogg', tier: 'combat', bus: 'combat', gain: 0.71, jitter: 0.04, room: 0.18, cooldown: 0.12 },
+    hit_ko: { file: 'sfx/hit_ko.ogg', tier: 'combat', bus: 'combat', gain: 0.87, jitter: 0.025, room: 0.22, cooldown: 0.15, duckDb: -4.5, duckHold: 0.21 },
+    hit_ko_release: { file: 'sfx/hit_ko_release.ogg', tier: 'combat', bus: 'combat', gain: 0.84, jitter: 0.025, room: 0.26, cooldown: 0.16, duckDb: -6, duckHold: 0.35 },
+
+    // Skill activation / chant cues + buff/debuff status application cues
+    skill_buff: { file: 'sfx/skill_buff.ogg', tier: 'combat', bus: 'combat', gain: 0.52, jitter: 0.03, room: 0.24, cooldown: 0.045 },
+    skill_debuff: { file: 'sfx/skill_debuff.ogg', tier: 'combat', bus: 'combat', gain: 0.49, jitter: 0.03, room: 0.24, cooldown: 0.045 },
+    skill_miracle: { file: 'sfx/skill_miracle.ogg', tier: 'skill', bus: 'combat', gain: 0.84, jitter: 0.02, room: 0.24, cooldown: 0.05 },
+    skill_coin_win: { file: 'sfx/skill_coin_win.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.03, room: 0.14, cooldown: 0.05 },
+    skill_coin_fail: { file: 'sfx/skill_coin_fail.ogg', tier: 'skill', bus: 'combat', gain: 0.68, jitter: 0.03, room: 0.10, cooldown: 0.05 },
+    skill_backfire: { file: 'sfx/skill_backfire.ogg', tier: 'skill', bus: 'combat', gain: 0.78, jitter: 0.03, room: 0.16, cooldown: 0.05 },
+    skill_silence: { file: 'sfx/skill_silence.ogg', tier: 'skill', bus: 'combat', gain: 0.72, jitter: 0.03, room: 0.18, cooldown: 0.05 },
+    skill_pierce: { file: 'sfx/skill_pierce.ogg', tier: 'skill', bus: 'combat', gain: 0.76, jitter: 0.04, room: 0.18, cooldown: 0.04 },
+    skill_dot: { file: 'sfx/skill_dot.ogg', tier: 'skill', bus: 'combat', gain: 0.70, jitter: 0.04, room: 0.15, cooldown: 0.05 },
+    skill_heal: { file: 'sfx/skill_heal.ogg', tier: 'skill', bus: 'combat', gain: 0.76, jitter: 0.025, room: 0.20, cooldown: 0.05 },
+    skill_berserk: { file: 'sfx/skill_berserk.ogg', tier: 'skill', bus: 'combat', gain: 0.80, jitter: 0.03, room: 0.18, cooldown: 0.05 },
+    skill_revive: { file: 'sfx/skill_revive.ogg', tier: 'skill', bus: 'combat', gain: 0.84, jitter: 0.02, room: 0.24, cooldown: 0.06, duckDb: -4.5, duckHold: 0.24 },
+    skill_signature: { file: 'sfx/skill_signature.ogg', tier: 'skill', bus: 'combat', gain: 0.82, jitter: 0.025, room: 0.22, cooldown: 0.05 },
+    skill_chromatic_guard: { file: 'sfx/skill_chromatic_guard.ogg', tier: 'skill', bus: 'combat', gain: 0.59, jitter: 0.015, room: 0.16, cooldown: 0.05, rareAura: false },
+    skill_assist: { file: 'sfx/skill_assist.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.035, room: 0.16, cooldown: 0.045 },
+    skill_combo: { file: 'sfx/skill_combo.ogg', tier: 'skill', bus: 'combat', gain: 0.78, jitter: 0.04, room: 0.16, cooldown: 0.04 },
+    skill_tag: { file: 'sfx/skill_tag.ogg', tier: 'skill', bus: 'combat', gain: 0.72, jitter: 0.03, room: 0.16, cooldown: 0.045 },
+    skill_rare_aura: { file: 'sfx/skill_rare_aura.ogg', tier: 'skill', bus: 'combat', gain: 0.44, jitter: 0.02, room: 0.22, cooldown: 0.06 }
+  })
+
+  function orderedLoadList(priorityScene, intense) {
+    const firstBgm = sceneTrack(priorityScene || 'gallery', intense)
+    const tiers = { boot: [], combat: [], skill: [] }
+    for (const [key, entry] of Object.entries(SFX_MANIFEST)) {
+      tiers[entry.tier].push({ key, file: entry.file })
+    }
+    const bgms = Object.entries(BGM_TRACKS)
+      .sort(([a], [b]) => (a === firstBgm.id ? -1 : b === firstBgm.id ? 1 : 0))
+      .map(([id, spec]) => ({ key: `bgm:${id}`, file: spec.file }))
+    return { boot: tiers.boot, combat: tiers.combat, skill: tiers.skill, bgm: bgms }
+  }
+
+  const api = Object.freeze({
+    BGM_TRACKS,
+    SFX_MANIFEST,
+    sceneTrackId,
+    sceneTrack,
+    orderedLoadList
+  })
+
+  root.HoloAudioScore = api
+  if (typeof module === 'object' && module.exports) module.exports = api
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this))

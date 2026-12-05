@@ -1,5 +1,5 @@
 import { maxStamina } from '../bonds.mjs'
-import { skillsCatalog } from './skillsCatalog.mjs'
+import { curseSkills, standardSkills } from './skillsCatalog.mjs'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -50,7 +50,7 @@ const weightedSlots = {
 const skillPools = Object.fromEntries(THEMES.map(theme => {
   const preferred = new Set(weightedSlots[theme].split(' '))
   const byRarity = RARITIES.map(rarity => {
-    const pool = skillsCatalog.filter(skill => skill.rarity === rarity)
+    const pool = standardSkills.filter(skill => skill.rarity === rarity)
     return [rarity, [...pool, ...pool.filter(skill => preferred.has(skill.id))]]
   })
   return [theme, Object.fromEntries(byRarity)]
@@ -60,6 +60,8 @@ export const isLegacyCard = id => /^s[1-4]-house-[0-3]-[0-4]$/.test(id)
 export const fault = (message, status = 400) => Object.assign(new Error(message), { status })
 const cardId = (seriesId, actorId, tier) => `s${seriesId}-${actorId}-${tier}`
 const editionNumber = index => `${String(index + 1).padStart(3, '0')}/${EDITION_SIZE}`
+const classSeed = (seriesId, actorId, rarity) => hash(`${actorId}/${seriesId}/${rarity}`)
+const originalClass = (tier, seed, roll) => tier === 4 && seed % 7 === 0 ? 'ex' : CLASS[roll % CLASS.length]
 
 export function initialState() {
   return {
@@ -103,6 +105,7 @@ export function syncRoster(state, residents = []) {
     changed = true
   }
   if (syncEditions(state)) changed = true
+  if ((changed || !state.curseCards?.ids) && syncCurseCards(state)) changed = true
   if (changed) {
     state.rosterVersion = (state.rosterVersion || 0) + 1
     state.cardsVersion = (state.cardsVersion || 0) + 1
@@ -157,6 +160,50 @@ function syncEditions(state) {
   return true
 }
 
+function fillCurseSlots(cards, target, selected) {
+  const groups = Object.fromEntries(CLASS.map(classId => [classId, []]))
+  let curseCount = 0
+  for (const card of cards) {
+    if (card.classId === 'ex') curseCount++
+    else groups[card.classId].push(card)
+  }
+  const donors = Object.values(groups)
+  for (const group of donors) group.sort((a, b) => b.order - a.order)
+  while (curseCount < target) {
+    const largest = donors.reduce((best, group) => group.length > best.length ? group : best)
+    if (!largest.length) break
+    selected.add(largest.pop().id)
+    curseCount++
+  }
+  return curseCount
+}
+
+function syncCurseCards(state) {
+  const previous = state.curseCards?.ids
+  const selected = new Set(previous)
+  const previousCount = selected.size
+  const active = state.roster.filter(actor => actor.active !== false && !isLegacyActor(actor.id))
+  for (const series of SERIES) {
+    const numberedIds = new Set(state.editions[series.id])
+    for (const [tier, rarity] of RARITIES.entries()) {
+      const numbered = [], reserve = []
+      for (const actor of active) {
+        const id = cardId(series.id, actor.id, tier)
+        const classId = selected.has(id) ? 'ex' : originalClass(tier, hash(id), classSeed(series.id, actor.id, rarity))
+        const group = numberedIds.has(id) ? numbered : reserve
+        // Prefer the same residents across forms when their original class can spare a slot.
+        group.push({ id, classId, order: hash(actor.id + '/curse') })
+      }
+      // Balance the draw pool first and keep prior conversions when the roster changes.
+      const numberedCurses = fillCurseSlots(numbered, Math.round(numbered.length / 5), selected)
+      fillCurseSlots(reserve, Math.round(active.length / 5) - numberedCurses, selected)
+    }
+  }
+  if (previous && selected.size === previousCount) return false
+  state.curseCards = { ids: [...selected] }
+  return true
+}
+
 export function editionEntries(state, catalog, seriesId) {
   const slots = state.editions?.[seriesId] || []
   return EDITION_RARITIES.map((rarity, index) => catalog.get(slots[index]) || {
@@ -166,25 +213,26 @@ export function editionEntries(state, catalog, seriesId) {
 
 export function buildCatalog(state) {
   const result = new Map()
+  const curseCards = new Set(state.curseCards?.ids)
   for (const series of SERIES) {
     const editionNumbers = new Map((state.editions?.[series.id] || []).map((id, index) => [id, index + 1]))
     state.roster.forEach((actor, index) => {
       if (isLegacyActor(actor.id)) return
       const baseSeed = hash(cardId(series.id, actor.id, 0))
-      const baseClass = CLASS[hash(actor.id + '/' + series.id + '/N') % 4]
+      const baseClass = CLASS[classSeed(series.id, actor.id, 'N') % CLASS.length]
       const baseAtk = 118 + (baseSeed % 16) + (baseClass === 'saber' ? 17 : 0)
       const baseHp = 640 + (baseSeed % 73) + (baseClass === 'shielder' ? 135 : 0)
       RARITIES.forEach((rarity, tier) => {
         const id = cardId(series.id, actor.id, tier)
         const editionSlot = editionNumbers.get(id) || 0
-        const seed = hash(id), skillSeed = hash(actor.id + '/' + series.id + '/' + rarity)
-        const classId = tier === 4 && seed % 7 === 0 ? 'ex' : CLASS[skillSeed % 4]
+        const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity)
+        const classId = curseCards.has(id) ? 'ex' : originalClass(tier, seed, skillSeed)
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier
         const lineage = hash(id + '/theme') % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1]
         const forms = FORMS[lineage]
         const formPrefix = forms[hash(id + '/form') % forms.length]
         const pool = skillPools[lineage][rarity]
-        const skill = pool[hash(id + '/skill') % pool.length]
+        const skill = classId === 'ex' ? curseSkills[rarity] : pool[hash(id + '/skill') % pool.length]
         const collectionOrder = index * RARITIES.length + tier + 1
         const serial = String(collectionOrder).padStart(3, '0')
         const total = String(state.roster.length * RARITIES.length).padStart(3, '0')
@@ -222,7 +270,7 @@ export function cardView(base, owned, forge) {
   const foilAtk = finalStat(base.atk, breaks, true, coating)
   const foilHp = finalStat(base.hp, breaks, true, coating)
   return { ...card, stamina: owned?.stamina ?? maxStamina(card.rarity), maxStamina: maxStamina(card.rarity),
-    highlightMatchesLeft: owned?.highlightMatchesLeft ?? 2, breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
+    breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
     normalAtk, normalHp, foilAtk, foilHp, atk: isFoil ? foilAtk : normalAtk, hp: isFoil ? foilHp : normalHp }
 }
 

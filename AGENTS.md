@@ -18,6 +18,15 @@ Avoid unnecessary secondary labels and descriptions. Let the layout do the expla
 
 整个游戏模块（`web-ui/src/views/GameCenter.vue`、`GamePlayer.vue`、`web-ui/src/games/` 与 `games/official/`）按用户要求独立制作 UI，不使用任何 Linshe 组件。游戏中心沿用本地 `game-test` 分支的游戏馆风格及 `GameAction` / `GameOverlay`，独立游戏保持各自视觉语言。主站其他页面继续遵循下方统一组件约定。窗口、页签和页面切换保留300ms过渡，关闭动画完成后再卸载。
 
+## 游戏模块构建与试玩验收
+
+每次游戏模块改动完成后，按变更范围更新运行时实际加载的产物，再从本次使用的游戏馆或指定试玩入口进入对应游戏，操作本次改动涉及的路径，确认新内容或行为已经生效。
+
+1. 游戏 `web/` 中直接加载的 HTML、JS、CSS 和素材，保存后用开发入口 `5173` 验证当前游戏刷新及改动生效；由源码生成的文件则运行该游戏对应的构建。例如闪卡对决的 `scene/` 生成 `web/scene.js`，修改场景源码时只构建该场景包。
+2. 修改需要打包的游戏后端源码时，只构建该游戏的 `serverEntry` 产物。例如闪卡对决的 `server/` 源码生成 `server/plugin.mjs`。如果产物内容变更触发开发后端重启，等后端就绪后，再从试玩入口验证受影响的操作。
+3. 修改游戏馆、播放器或 `web-ui/src/games/` 的宿主前端代码时，开发入口 `5173` 使用 Vite 热更新验收。如果需要在 `3099` 的构建版入口验收这些宿主前端变更，再运行 `npm --prefix web-ui run build` 更新 `agent-core/public/`。整站及启动器打包只用于明确需要该交付物的任务。
+4. 交付时简要说明实际构建范围、试玩入口和验证结果。若试玩未通过，记录卡住的步骤并区分产物未更新、后台重启断连、游戏运行卡顿，按实际原因处理。
+
 ## 小镇游戏化 UI
 
 小镇玩法以「奇遇」为唯一链路：NPC 互动（`TownResidentActions.vue`）发出邀请 → 服务线索/特殊奇遇走 LLM 叙事事件 → 玩家在奇遇页（`EventsView.vue`）用选项推进。建筑服务（按摩、喝酒、喝咖啡等）、NPC 邀请与 NPC 服务都由奇遇承载，不做步骤式结算面板。

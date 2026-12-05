@@ -6,7 +6,7 @@ function skill(id, name, timing, params, description, chance = 1, maxTriggers = 
   return { id, name, rarity: id.split('_')[0].toUpperCase(), trigger: [timing], params, description,
     chance, maxTriggers, cooldown: params.everyNTurns || 0, effectType: timing, logTemplate: '[技能]「' + name + '」' }
 }
-export const skillsCatalog = [
+export const standardSkills = [
   skill('n_01', '平地摔', 'attack', { currentHp: .45, trueDamage: true, sure: true }, '攻击时5%摔中要害，扣对手当前生命45%，无视防御与盾。限一次。', .05, 1),
   skill('n_02', '五五开', 'struck', { swap: true }, '受击后5%互换双方下一回合的攻击力。限一次。', .05, 1),
   skill('n_03', '蒙对了', 'skillHit', { parry: 1.2 }, '受技能攻击时5%完美弹反，将本次技能伤害的120%返还。限一次。', .05, 1),
@@ -77,4 +77,14 @@ export const skillsCatalog = [
   skill('ur_10', '世界线收束', 'attack', { lock: 0, lastCounter: .5, everyNTurns: 3, power: .95, pierce: .3, sure: true }, '首次致死留1血并反击50%，每3回合造成95%必中伤害，其中30%无视防御。'),
 ]
 
+// Only curse cards use these skills. Keep the standard pools in their original slot order.
+export const curseSkills = {
+  N: skill('n_15', '乌鸦嘴', 'attack', { needsAilment: true, sure: true, power: 1.8 }, '攻击异常目标时45%说中倒霉事，造成180%必中伤害。', .45),
+  R: skill('r_15', '扯后腿', 'attack', { sure: true, power: 1.6, weaken: .25, duration: 1 }, '攻击时30%绊住对手，造成160%必中伤害，使其下回合攻击降低25%。', .3),
+  SR: skill('sr_15', '缚影咒', 'attack', { everyNTurns: 2, sure: true, power: 1.6, frost: .08, duration: 2 }, '每2回合缚住敌影，造成160%必中伤害，附加两回合寒霜，使对手攻击降低8%、闪避归零。'),
+  SSR: skill('ssr_13', '厄印回响', 'attack', { everyNTurns: 2, sure: true, power: 1.85, dispel: 'one', drain: .25 }, '每2回合驱散对手一个增益或护盾，造成185%必中伤害并吸血25%。'),
+  UR: skill('ur_11', '灾厄敕令', 'attack', { neverMiss: true, everyNTurns: 2, power: 1.7, silence: 1 }, '普攻与技能必中，每2回合降下敕令，造成170%伤害并沉默对手一回合。'),
+}
+
+export const skillsCatalog = [...standardSkills, ...Object.values(curseSkills)]
 export const skillById = new Map(skillsCatalog.map(skill => [skill.id, skill]))

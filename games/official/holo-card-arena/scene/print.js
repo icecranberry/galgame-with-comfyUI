@@ -1,3 +1,4 @@
+import { classNames } from '../classes.mjs'
 import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
 import { printSRDisc, reflectSRDisc } from './srPressFoil.js'
@@ -16,7 +17,6 @@ import { packTearTeeth } from './packTear.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
 export const INKS = ['#cbd1dc', '#b7d4e7', '#38eadc', '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
-export const CLASSES = { saber: '破锋', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
 const SERIES_COLOR = ['#caff18', '#ff6f8c', '#35efff', '#c39aff']
 const WIDTH = 640, HEIGHT = 896
 const BLACK = '#0a0c10', GRAPHITE = '#191d24', SILVER = '#cfd6e2', WHITE = '#f4f6fa', ACID = '#ccff00', CYAN = '#00f0ff'
@@ -481,7 +481,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   const { prefix, name } = cardTitleParts(card)
   cut(c, 24, 607, 88, 65, '#2a303a', 11)
   if (badge) drawContain(c, badge, 27, 594, 82, 82)
-  else type(c, CLASSES[card.classId] || '特殊', 69, 646, 25, WHITE, { align: 'center' })
+  else type(c, classNames[card.classId] || '特殊', 69, 646, 25, WHITE, { align: 'center' })
   if (prefix) {
     font(c, 17, 800)
     const w = Math.min(190, Math.max(69, c.measureText(prefix).width + 22))
@@ -537,11 +537,12 @@ class ImageBank {
     img.crossOrigin = 'anonymous'
     img.decoding = 'async'
     const promise = new Promise(resolve => {
-      img.onload = () => resolve(img)
-      img.onerror = () => {
+      const failed = () => {
         if (this.images.get(url) === promise) this.images.delete(url)
         resolve(null)
       }
+      img.onload = () => img.decode().then(() => resolve(img), failed)
+      img.onerror = failed
     })
     img.src = url
     this.images.set(url, promise)
@@ -639,7 +640,7 @@ function fullArtHUD(c, card, rank) {
   c.shadowColor = '#040509'
   c.shadowBlur = 5
   const { prefix, name } = cardTitleParts(card)
-  type(c, [prefix, CLASSES[card.classId]].filter(Boolean).join('  /  '), left, 751, 16, ink, { width: 295 })
+  type(c, [prefix, classNames[card.classId]].filter(Boolean).join('  /  '), left, 751, 16, ink, { width: 295 })
   printCardName(c, name, rank, card.isFoil)
   type(c, card.skillName || '', left, 831, 23, WHITE, { width: right - left - 176 })
   paragraph(c, card.skillEffect || '', left, 843, right - left - 174, 31, 16, '#ebeff4', 600)
@@ -893,15 +894,16 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     return preferred
   }))
   const paperFace = inspect || (rank >= 3 && !layeredOutput) ? drawPaper : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
+  const ready = () => Promise.all(assets)
   async function snapshot() {
-    if (!(await Promise.all(assets)).every(Boolean) || !live) return null
+    if (!(await ready()).every(Boolean) || !live) return null
     if (rank < 3) return { images: { face: sheet } }
     const images = { scene: layers.scene, hud: layers.hud }
     if (figure) images.subject = layers.subject
     if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask })
     return { images, meta: { hasFigure: !!figure, transparent: !!figure?.transparent, faceCenter, featureCenter: layers.featureCenter } }
   }
-  return { canvas: sheet, layers, drawPaper:paperFace, snapshot, dispose() { live = false } }
+  return { canvas: sheet, layers, drawPaper:paperFace, ready, snapshot, dispose() { live = false } }
 }
 
 export function createPrints() {
@@ -1010,7 +1012,7 @@ export function createPrints() {
           }
           return preferred
         }))
-        if (kind === 'front' && CLASSES[data.classId]) {
+        if (kind === 'front' && classNames[data.classId]) {
           assets.push(bank.get('./assets/street/' + data.classId + '.png').then(image => {
             if (live && image) { emblem = image; update() }
             return Boolean(image)
@@ -1035,10 +1037,11 @@ export function createPrints() {
         if (foil || data.revealInk) foilOverprint(ctx, time, sweep, frame, tilt, lift)
         reflectCardName(ctx,data,rank,time,sweep)
       } : foil && !separateFoil ? flatFoilFace(sheet,data,rank) : null
+      const ready = () => Promise.all(assets)
       async function snapshot() {
-        return (await Promise.all(assets)).every(Boolean) && live ? { images: { face: sheet } } : null
+        return (await ready()).every(Boolean) && live ? { images: { face: sheet } } : null
       }
-      return { canvas: sheet, spotPlate: glSpot ? spot : null, drawPaper, snapshot, dispose() { live = false; spot = reflection = null } }
+      return { canvas: sheet, spotPlate: glSpot ? spot : null, drawPaper, ready, snapshot, dispose() { live = false; spot = reflection = null } }
     },
     dispose() { backPlates.clear(); backMasks.clear(); bank.dispose(); fibres = null },
   }

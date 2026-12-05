@@ -18,7 +18,7 @@ function teamBondProgress(cards) {
     let specialists = [];
     for (const id of classes) {
       const members = cards.filter((c) => c.classId === id);
-      if (id !== "ex" && members.length > specialists.length) specialists = members;
+      if (members.length > specialists.length) specialists = members;
     }
     add("specialist", "同阶特化", specialists, specialists.length, 3, specialists[0]?.classId);
     const low = Math.min(2, cards.filter(lowStar).length), high = Number(cards.some(highStar));
@@ -80,9 +80,8 @@ function battlePrizes(state, battle, dealPack, random = Math.random) {
   const relay = isTeamMode(battle.mode);
   const { bonds, bonusPercent } = teamBonds(relay ? team : []);
   const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12));
-  const highlighted = team.filter((c) => (c.highlightMatchesLeft ?? 2) > 0).length;
   const trend = battle.trend;
-  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * (1 + 0.35 * highlighted / team.length);
+  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35;
   let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0;
   if (trend === "festival" && won && team.some((c) => c.lineage === "festival")) tickets *= 1.4;
   if (trend === "upset" && won && team.some((c) => c.rarity === "N")) dust += 30;
@@ -123,12 +122,21 @@ function advanceSeason(state, battle, catalog) {
     if (!card) continue;
     const max = maxStamina(card.rarity), played = used.has(id);
     owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 2)));
-    owned.highlightMatchesLeft = state.matches % 10 ? Math.max(0, (owned.highlightMatchesLeft ?? 2) - Number(played)) : 2;
   }
 }
 
 // index.mjs
 import { randomBytes, randomUUID as randomUUID2 } from "node:crypto";
+
+// ../classes.mjs
+var classNames = { saber: "破锋", caster: "魔导", shielder: "重装", ranger: "游侠", ex: "厄咒" };
+var strongAgainst = { saber: "caster", caster: "shielder", shielder: "ranger", ranger: "saber" };
+function advantage(attacker, defender) {
+  return strongAgainst[attacker] === defender ? 1.25 : 1;
+}
+var curseWeaken = 20;
+var curseSpecialistWeaken = 30;
+var curseDescription = `第 1、3、5…次出手命中时，使目标下回合攻击降低 ${curseWeaken}%。可净化，与普通衰弱取较强值。`;
 
 // skillsCatalog.mjs
 function skill(id, name2, timing, params, description, chance = 1, maxTriggers = Infinity) {
@@ -146,7 +154,7 @@ function skill(id, name2, timing, params, description, chance = 1, maxTriggers =
     logTemplate: "[技能]「" + name2 + "」"
   };
 }
-var skillsCatalog = [
+var standardSkills = [
   skill("n_01", "平地摔", "attack", { currentHp: 0.45, trueDamage: true, sure: true }, "攻击时5%摔中要害，扣对手当前生命45%，无视防御与盾。限一次。", 0.05, 1),
   skill("n_02", "五五开", "struck", { swap: true }, "受击后5%互换双方下一回合的攻击力。限一次。", 0.05, 1),
   skill("n_03", "蒙对了", "skillHit", { parry: 1.2 }, "受技能攻击时5%完美弹反，将本次技能伤害的120%返还。限一次。", 0.05, 1),
@@ -212,6 +220,14 @@ var skillsCatalog = [
   skill("ur_09", "圣杯加护", "attack", { teamShield: 0.15, everyNTurns: 2, power: 1.85, sure: true }, "开局全队获得各自最大生命15%的护盾，每2回合造成185%必中伤害。"),
   skill("ur_10", "世界线收束", "attack", { lock: 0, lastCounter: 0.5, everyNTurns: 3, power: 0.95, pierce: 0.3, sure: true }, "首次致死留1血并反击50%，每3回合造成95%必中伤害，其中30%无视防御。")
 ];
+var curseSkills = {
+  N: skill("n_15", "乌鸦嘴", "attack", { needsAilment: true, sure: true, power: 1.8 }, "攻击异常目标时45%说中倒霉事，造成180%必中伤害。", 0.45),
+  R: skill("r_15", "扯后腿", "attack", { sure: true, power: 1.6, weaken: 0.25, duration: 1 }, "攻击时30%绊住对手，造成160%必中伤害，使其下回合攻击降低25%。", 0.3),
+  SR: skill("sr_15", "缚影咒", "attack", { everyNTurns: 2, sure: true, power: 1.6, frost: 0.08, duration: 2 }, "每2回合缚住敌影，造成160%必中伤害，附加两回合寒霜，使对手攻击降低8%、闪避归零。"),
+  SSR: skill("ssr_13", "厄印回响", "attack", { everyNTurns: 2, sure: true, power: 1.85, dispel: "one", drain: 0.25 }, "每2回合驱散对手一个增益或护盾，造成185%必中伤害并吸血25%。"),
+  UR: skill("ur_11", "灾厄敕令", "attack", { neverMiss: true, everyNTurns: 2, power: 1.7, silence: 1 }, "普攻与技能必中，每2回合降下敕令，造成170%伤害并沉默对手一回合。")
+};
+var skillsCatalog = [...standardSkills, ...Object.values(curseSkills)];
 var skillById = new Map(skillsCatalog.map((skill2) => [skill2.id, skill2]));
 
 // collection.mjs
@@ -261,7 +277,7 @@ var weightedSlots = {
 var skillPools = Object.fromEntries(THEMES.map((theme) => {
   const preferred = new Set(weightedSlots[theme].split(" "));
   const byRarity = RARITIES.map((rarity) => {
-    const pool = skillsCatalog.filter((skill2) => skill2.rarity === rarity);
+    const pool = standardSkills.filter((skill2) => skill2.rarity === rarity);
     return [rarity, [...pool, ...pool.filter((skill2) => preferred.has(skill2.id))]];
   });
   return [theme, Object.fromEntries(byRarity)];
@@ -271,6 +287,8 @@ var isLegacyCard = (id) => /^s[1-4]-house-[0-3]-[0-4]$/.test(id);
 var fault = (message, status2 = 400) => Object.assign(new Error(message), { status: status2 });
 var cardId = (seriesId, actorId, tier) => `s${seriesId}-${actorId}-${tier}`;
 var editionNumber = (index) => `${String(index + 1).padStart(3, "0")}/${EDITION_SIZE}`;
+var classSeed = (seriesId, actorId, rarity) => hash(`${actorId}/${seriesId}/${rarity}`);
+var originalClass = (tier, seed, roll) => tier === 4 && seed % 7 === 0 ? "ex" : CLASS[roll % CLASS.length];
 function initialState() {
   return {
     version: 1,
@@ -329,6 +347,7 @@ function syncRoster(state, residents = []) {
     changed = true;
   }
   if (syncEditions(state)) changed = true;
+  if ((changed || !state.curseCards?.ids) && syncCurseCards(state)) changed = true;
   if (changed) {
     state.rosterVersion = (state.rosterVersion || 0) + 1;
     state.cardsVersion = (state.cardsVersion || 0) + 1;
@@ -378,6 +397,46 @@ function syncEditions(state) {
   state.editions = editions;
   return true;
 }
+function fillCurseSlots(cards, target, selected) {
+  const groups = Object.fromEntries(CLASS.map((classId) => [classId, []]));
+  let curseCount = 0;
+  for (const card of cards) {
+    if (card.classId === "ex") curseCount++;
+    else groups[card.classId].push(card);
+  }
+  const donors = Object.values(groups);
+  for (const group of donors) group.sort((a, b) => b.order - a.order);
+  while (curseCount < target) {
+    const largest = donors.reduce((best, group) => group.length > best.length ? group : best);
+    if (!largest.length) break;
+    selected.add(largest.pop().id);
+    curseCount++;
+  }
+  return curseCount;
+}
+function syncCurseCards(state) {
+  const previous = state.curseCards?.ids;
+  const selected = new Set(previous);
+  const previousCount = selected.size;
+  const active2 = state.roster.filter((actor) => actor.active !== false && !isLegacyActor(actor.id));
+  for (const series of SERIES) {
+    const numberedIds = new Set(state.editions[series.id]);
+    for (const [tier, rarity] of RARITIES.entries()) {
+      const numbered = [], reserve = [];
+      for (const actor of active2) {
+        const id = cardId(series.id, actor.id, tier);
+        const classId = selected.has(id) ? "ex" : originalClass(tier, hash(id), classSeed(series.id, actor.id, rarity));
+        const group = numberedIds.has(id) ? numbered : reserve;
+        group.push({ id, classId, order: hash(actor.id + "/curse") });
+      }
+      const numberedCurses = fillCurseSlots(numbered, Math.round(numbered.length / 5), selected);
+      fillCurseSlots(reserve, Math.round(active2.length / 5) - numberedCurses, selected);
+    }
+  }
+  if (previous && selected.size === previousCount) return false;
+  state.curseCards = { ids: [...selected] };
+  return true;
+}
 function editionEntries(state, catalog, seriesId) {
   const slots = state.editions?.[seriesId] || [];
   return EDITION_RARITIES.map((rarity, index) => catalog.get(slots[index]) || {
@@ -390,25 +449,26 @@ function editionEntries(state, catalog, seriesId) {
 }
 function buildCatalog(state) {
   const result = /* @__PURE__ */ new Map();
+  const curseCards = new Set(state.curseCards?.ids);
   for (const series of SERIES) {
     const editionNumbers = new Map((state.editions?.[series.id] || []).map((id, index) => [id, index + 1]));
     state.roster.forEach((actor, index) => {
       if (isLegacyActor(actor.id)) return;
       const baseSeed = hash(cardId(series.id, actor.id, 0));
-      const baseClass = CLASS[hash(actor.id + "/" + series.id + "/N") % 4];
+      const baseClass = CLASS[classSeed(series.id, actor.id, "N") % CLASS.length];
       const baseAtk = 118 + baseSeed % 16 + (baseClass === "saber" ? 17 : 0);
       const baseHp = 640 + baseSeed % 73 + (baseClass === "shielder" ? 135 : 0);
       RARITIES.forEach((rarity, tier) => {
         const id = cardId(series.id, actor.id, tier);
         const editionSlot = editionNumbers.get(id) || 0;
-        const seed = hash(id), skillSeed = hash(actor.id + "/" + series.id + "/" + rarity);
-        const classId = tier === 4 && seed % 7 === 0 ? "ex" : CLASS[skillSeed % 4];
+        const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity);
+        const classId = curseCards.has(id) ? "ex" : originalClass(tier, seed, skillSeed);
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier;
         const lineage = hash(id + "/theme") % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1];
         const forms = FORMS[lineage];
         const formPrefix = forms[hash(id + "/form") % forms.length];
         const pool = skillPools[lineage][rarity];
-        const skill2 = pool[hash(id + "/skill") % pool.length];
+        const skill2 = classId === "ex" ? curseSkills[rarity] : pool[hash(id + "/skill") % pool.length];
         const collectionOrder = index * RARITIES.length + tier + 1;
         const serial = String(collectionOrder).padStart(3, "0");
         const total = String(state.roster.length * RARITIES.length).padStart(3, "0");
@@ -469,7 +529,6 @@ function cardView(base, owned, forge) {
     ...card,
     stamina: owned?.stamina ?? maxStamina(card.rarity),
     maxStamina: maxStamina(card.rarity),
-    highlightMatchesLeft: owned?.highlightMatchesLeft ?? 2,
     breaks,
     maxBreaks: MAX_BREAKS,
     coating,
@@ -607,12 +666,13 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
 // ../battleCue.mjs
 var classCue = { saber: "melee", shielder: "melee", ranger: "ranged", caster: "magic", ex: "phase" };
 function battleCue(e) {
+  if (e.type === "reflect") return "reflect";
   if (e.cue) return e.cue;
   if (["heal", "relay", "skip"].includes(e.type)) return e.type;
   if (["burn", "mine", "poison"].includes(e.type) || e.type === "skill" && e.text?.includes("延时雷引爆")) return "dot";
   if (e.type === "overheat" || !(e.damage || e.absorbed || e.type === "dodge")) return "status";
   if (e.actor === e.target) return "dot";
-  if (e.type === "burst" || e.type === "reflect") return "magic";
+  if (e.type === "burst") return "magic";
   return classCue[e.actorClass] || "melee";
 }
 
@@ -633,9 +693,12 @@ function attackBonus(f) {
   return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, "inspired");
 }
 function attackStat(f) {
-  return active(f, "swappedAtk") || f.card.atk * Math.max(
+  const curse = active(f, "curse");
+  const swapped = active(f, "swappedAtk");
+  if (swapped) return swapped * (1 - curse);
+  return f.card.atk * Math.max(
     0.1,
-    1 + attackBonus(f) - f.penalty - active(f, "weak") - active(f, "frost")
+    1 + attackBonus(f) - f.penalty - Math.max(active(f, "weak"), curse) - active(f, "frost")
   );
 }
 function clearBuff(f, one = false) {
@@ -655,13 +718,13 @@ function clearBuff(f, one = false) {
   f.bonusResistance = one ? Math.max(0, f.bonusResistance - (f.passive.growth?.resistance || 0)) : 0;
 }
 function cleanse(f) {
-  for (const key of ["weak", "frost", "silence", "swappedAtk"]) delete f.status[key];
+  for (const key of ["weak", "curse", "frost", "silence", "swappedAtk"]) delete f.status[key];
   f.dots = [];
   f.penalty = f.vulnerable = f.skip = 0;
   f.skipReason = "";
 }
 function hasAilment(f) {
-  return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "frost", "silence"].some((key) => active(f, key));
+  return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "curse", "frost", "silence"].some((key) => active(f, key));
 }
 function markEffect(effects, fighter, kind) {
   const target = fighter.card.key;
@@ -705,9 +768,9 @@ function combat(mode, fighters, random, advantage2) {
   const events = [], fallen = [];
   const pendingCasts = [];
   const pendingEffects = [];
-  function announce(f, title = f.skill.name) {
+  function announce(f, title = f.skill.name, timing = f.skill?.trigger[0]) {
     if (pendingCasts.some((cast) => cast.actor === f.card.key && cast.title === title)) return;
-    pendingCasts.push({ actor: f.card.key, title });
+    pendingCasts.push({ actor: f.card.key, title, timing });
   }
   const teams = {};
   for (const side of ["player", "enemy"]) {
@@ -779,7 +842,7 @@ function combat(mode, fighters, random, advantage2) {
     if (p.steal && f.stacks >= p.stackLimit) return null;
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null;
     f.uses++;
-    announce(f);
+    announce(f, s.name, timing);
     return choose2(p, f);
   }
   function empower(f, p) {
@@ -809,6 +872,12 @@ function combat(mode, fighters, random, advantage2) {
   }
   function onContact(f, t, p, contact) {
     const effects = contact ? contact.statusEffects || [] : pendingEffects;
+    if (contact && f.card.classId === "ex" && f.actions % 2 === 1) {
+      const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken;
+      status(t, "curse", percent / 100, 1);
+      markEffect(effects, t, "debuff");
+      contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`;
+    }
     if (p.weaken) status(t, "weak", p.weaken, p.duration);
     if (p.frost) status(t, "frost", p.frost, p.duration);
     if (p.silence && !resist(t, "silence")) {
@@ -1235,10 +1304,6 @@ function seeded(seed) {
     return ((n ^ n >>> 14) >>> 0) / 4294967296;
   };
 }
-var STRONG = { saber: "caster", caster: "shielder", shielder: "ranger", ranger: "saber" };
-function advantage(attacker, defender) {
-  return attacker === "ex" ? 1.1 : STRONG[attacker] === defender ? 1.25 : 1;
-}
 var pick = (items, random) => items[Math.floor(random() * items.length)];
 function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) {
   if (!["duel", "relay", "royale", "cup"].includes(mode)) throw fault("请选择一种对战模式");
@@ -1386,7 +1451,7 @@ function fallbackBrief(card, appearance) {
   };
   return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
 }
-function createForge(ctx, { read, update, onPrintReady }) {
+function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
   const ledger = ctx.holoCards?.ledger;
   const entries = /* @__PURE__ */ new Map();
   const revealed = /* @__PURE__ */ new Map();
@@ -1450,7 +1515,7 @@ function createForge(ctx, { read, update, onPrintReady }) {
     return view?.artStatus === "ready" && view.artUrl ? view : null;
   }
   function publish(id, extra) {
-    if (revealed.has(id)) ctx.events?.emit("holo-forge", { ...lookup(id), ...extra });
+    if (revealed.has(id)) ctx.events?.emit("holo-forge", versionPrintAssets({ ...lookup(id), ...extra }));
   }
   function store(entry) {
     if (ledger) ledger.save(entry);
@@ -1705,6 +1770,7 @@ function createForge(ctx, { read, update, onPrintReady }) {
 // index.mjs
 var SESSION_ID = "holo-card-arena-collection";
 var TITLE = "嘶啦！闪卡对决";
+var legacyCurseTag = "[咒缚]";
 var packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind });
 function register(ctx) {
   let resumed = false;
@@ -1726,9 +1792,19 @@ function register(ctx) {
     ctx.db.write(SESSION_ID, TITLE, state, saved?.revision ?? 0);
     return state;
   }
+  function versionPrintAssets(card, assets = /* @__PURE__ */ new Map()) {
+    if (!ctx.holoCards?.printAssetUrl) return card;
+    for (const field of ["artUrl", "cutoutUrl", "sceneSubjectUrl", "fallbackPortrait"]) {
+      const url = card[field];
+      if (!url?.startsWith("/")) continue;
+      if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url));
+      card[field] = assets.get(url);
+    }
+    return card;
+  }
   const catalogRevisions = /* @__PURE__ */ new Map();
   const catalogRevision = (seriesId) => catalogRevisions.get(seriesId) || "";
-  const forge = createForge(ctx, { read, update, onPrintReady(id) {
+  const forge = createForge(ctx, { read, update, versionPrintAssets, onPrintReady(id) {
     catalogRevisions.set(Number(id[1]), randomUUID2());
   } });
   const dealPack = (state, seriesId, kind) => rollPack(
@@ -1780,10 +1856,15 @@ function register(ctx) {
       if (isLegacyCard(card.id) && card.artUrl?.startsWith("./assets/")) card.artUrl = `./assets/series-${card.seriesId}.webp`;
       return card;
     });
-    if (!oldNames.size) return { ...visible, fighters };
+    if (!oldNames.size && !battle.events.some((event) => event.text?.includes(legacyCurseTag))) {
+      return { ...visible, fighters };
+    }
     const legacyNames = [...oldNames.keys()].sort((a, b) => b.length - a.length).map((name2) => name2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    const matcher = new RegExp(legacyNames.join("|"), "g");
-    const updateText = (text) => text?.replace(matcher, (name2) => oldNames.get(name2));
+    const matcher = legacyNames.length ? new RegExp(legacyNames.join("|"), "g") : null;
+    const updateText = (text) => {
+      const relabeled = text?.replaceAll(legacyCurseTag, `[${classNames.ex}]`);
+      return matcher ? relabeled?.replace(matcher, (name2) => oldNames.get(name2)) : relabeled;
+    };
     const { result } = battle;
     return {
       ...visible,
@@ -1857,13 +1938,14 @@ function register(ctx) {
       totalFoilCount++;
       if (card.editionSlot) packFoilCount[card.seriesId]++;
     }
+    const assets = /* @__PURE__ */ new Map();
     return {
       season: seasonView(state),
       actionToken: state.actionToken,
       wallet: { ...state.wallet },
       series: SERIES,
       pity: state.pity,
-      cards: ids.map((id) => view(state, catalog, id)),
+      cards: ids.map((id) => versionPrintAssets(view(state, catalog, id), assets)),
       cardsVersion: state.cardsVersion || 0,
       cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length,
@@ -1928,15 +2010,7 @@ function register(ctx) {
       const print = forge.finishedPrint(card.id);
       if (!shown.owned && print) Object.assign(shown, print);
       shown.printVisible = !needsGeneratedArt(card.rarity) || Boolean(print);
-      if (shown.printVisible && ctx.holoCards?.printAssetUrl) {
-        for (const field of ["artUrl", "cutoutUrl", "sceneSubjectUrl", "fallbackPortrait"]) {
-          const url = shown[field];
-          if (!url?.startsWith("/")) continue;
-          if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url));
-          shown[field] = assets.get(url);
-        }
-      }
-      return shown;
+      return shown.printVisible ? versionPrintAssets(shown, assets) : shown;
     }
     const residentIds = new Set(entries.filter((card) => card.available !== false).map((card) => card.characterId));
     const missing = state.roster.filter((actor) => residentIds.has(actor.id) && actor.expressionSlots > 0 && (actor.expressionSlots - actor.expressions.length) * 2 >= actor.expressionSlots).sort((a, b) => a.expressions.length - b.expressions.length);
@@ -1955,7 +2029,9 @@ function register(ctx) {
   get("/art", (req) => {
     const state = read(), catalog = buildCatalog2(state);
     const ids = String(req.query?.ids || "").split(",").slice(0, 100);
-    return { tickets: state.wallet.tickets, cards: [...new Set(ids)].filter((id) => catalog.has(id) && Object.hasOwn(state.cards, id)).map((id) => view(state, catalog, id, true, true)) };
+    const assets = /* @__PURE__ */ new Map();
+    const cards = [...new Set(ids)].filter((id) => catalog.has(id) && Object.hasOwn(state.cards, id)).map((id) => versionPrintAssets(view(state, catalog, id, true, true), assets));
+    return { tickets: state.wallet.tickets, cards };
   });
   post("/art/prepare", ({ cardId: cardId2 }) => {
     const state = read();

@@ -25,9 +25,8 @@ export function battlePrizes(state, battle, dealPack, random = Math.random) {
   const relay = isTeamMode(battle.mode)
   const { bonds, bonusPercent } = teamBonds(relay ? team : [])
   const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12))
-  const highlighted = team.filter(c => (c.highlightMatchesLeft ?? 2) > 0).length
   const trend = battle.trend
-  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * (1 + .35 * highlighted / team.length)
+  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35
   let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0
   if (trend === 'festival' && won && team.some(c => c.lineage === 'festival')) tickets *= 1.4
   if (trend === 'upset' && won && team.some(c => c.rarity === 'N')) dust += 30
@@ -66,6 +65,5 @@ export function advanceSeason(state, battle, catalog) {
     if (!card) continue
     const max = maxStamina(card.rarity), played = used.has(id)
     owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 2)))
-    owned.highlightMatchesLeft = state.matches % 10 ? Math.max(0, (owned.highlightMatchesLeft ?? 2) - Number(played)) : 2
   }
 }

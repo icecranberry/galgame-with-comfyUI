@@ -17,7 +17,7 @@ export function teamBondProgress(cards) {
     let specialists = []
     for (const id of classes) {
       const members = cards.filter(c => c.classId === id)
-      if (id !== 'ex' && members.length > specialists.length) specialists = members
+      if (members.length > specialists.length) specialists = members
     }
     add('specialist', '同阶特化', specialists, specialists.length, 3, specialists[0]?.classId)
     const low = Math.min(2, cards.filter(lowStar).length), high = Number(cards.some(highStar))

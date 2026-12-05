@@ -1,14 +1,15 @@
 import { isTeamMode } from '../bonds.mjs'
+import { advantage, classNames } from '../classes.mjs'
 import { royalePodium, portraitRoyalePodium, standingCardY } from './battleMotion.js'
+import { wardCorners, wardOutline } from './battleInk.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
 import { arenaPlaques, plaqueClearance, plaqueMesh } from './arenaPlaques.js'
-import { CLASSES, makeCanvas } from './print.js'
+import { makeCanvas } from './print.js'
 import { brushedMetal, ease, lerp, lines, mesh, metal, roundedShape } from './materials.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
-const EDGE = { saber: 'caster', caster: 'shielder', shielder: 'ranger', ranger: 'saber' }
 const mono = 'Consolas,"Courier New",monospace'
 const bold = '"Arial Black","Microsoft YaHei",Arial,sans-serif'
 
@@ -128,6 +129,12 @@ export function arenaSlotFoot(center, roll, scale, unit, width, height) {
     y: height / 2 + unit * (bottom - center.y),
   }
 }
+export const arenaCardCorners = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+export function arenaCardSilhouette(corners, depth) {
+  const xs = corners.map(([x]) => x)
+  const ys = corners.map(([, y]) => y)
+  return { corners, depth, left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+}
 export function compactArenaSlots(slots, pair, portrait, battle = false) {
   const front = slots.filter(({ f }) => pair.includes(f.key)).sort((a, b) => a.x - b.x || a.y - b.y)
   let reserve = 0
@@ -159,9 +166,9 @@ export function matchup(from, to) {
     return { top: 'VS', bottom: '对手待揭晓', active: false }
   // The upper card takes the right label when a royale column shares one X position.
   const fromRight = from.x > to.x || (from.x === to.x && from.y > to.y)
-  const attackerName = CLASSES[attacker.classId],
-    defenderName = CLASSES[defender.classId]
-  const base = attacker.classId === 'ex' ? 1.1 : EDGE[attacker.classId] === defender.classId ? 1.25 : 1
+  const attackerName = classNames[attacker.classId],
+    defenderName = classNames[defender.classId]
+  const base = advantage(attacker.classId, defender.classId)
   const factor = base + (base > 1 ? attacker.advantageBonus || 0 : 0)
   return {
     top: fromRight ? defenderName + ' ← ' + attackerName : attackerName + ' → ' + defenderName,
@@ -486,29 +493,30 @@ export function cardAirShadow(parent) {
   air.raycast = () => {}
   return air
 }
-function mountCollection(root, cassette, prints, cards, cameraDistance) {
+function mountCollection(root, cassette, prints, cards, cameraDistance, retained = []) {
   return cards.map((data, i) => {
     const pose = collectionSlot(i, cards.length)
     const perspective = (cameraDistance - pose.z) / cameraDistance
     const slot = { ...pose, x: pose.x * perspective, y: pose.y * perspective, scale: pose.scale * perspective }
-    const card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
+    const card = retained[i] ?? HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
+    card.userData.card = data
     card.userData.index = i
     card.userData.slot = slot
     card.userData.focus = 0
-    cardOutline(card)
+    if (!retained[i]) cardOutline(card)
     if (pose.mounted) {
       // Lift the right long edge around the lid’s vertical axis.
       slot.scale = mountedScale
       card.scale.set(mountedScale / casePose.widthScale, mountedScale, mountedScale)
-      card.position.z = mountedPose.z
-      card.rotation.y = mountedPose.yaw
+      card.position.set(0, 0, mountedPose.z)
+      card.rotation.set(0, mountedPose.yaw, 0)
       cassette.add(card)
       return card
     }
     card.rotation.set(-0.026, slot.yaw, slot.roll)
     card.scale.setScalar(slot.scale)
     card.position.set(slot.x, slot.y, slot.z)
-    cardAirShadow(card)
+    if (!retained[i]) cardAirShadow(card)
     root.add(card)
     return card
   })
@@ -533,11 +541,15 @@ export function DeckCase3D(prints, cards, cameraDistance) {
     cassette,
     base,
     cards: mountCollection(fan, cassette, prints, cards, cameraDistance),
-    refill(next) {
+    refill(next, reusable = []) {
       const outgoing = new T.Group()
       fan.add(outgoing)
-      for (const card of this.cards) outgoing.attach(card)
-      this.cards = mountCollection(fan, cassette, prints, next, cameraDistance)
+      const retained = reusable.map((previousIndex, index) => {
+        const card = this.cards[previousIndex]
+        return card && card.userData.slot.mounted === collectionSlot(index, next.length).mounted ? card : null
+      })
+      for (const card of this.cards) if (!retained.includes(card)) outgoing.attach(card)
+      this.cards = mountCollection(fan, cassette, prints, next, cameraDistance, retained)
       return outgoing
     },
   }
@@ -649,8 +661,7 @@ export function ArenaMat3D(prints, fighters, options = {}) {
       0xff787b,
       0.40,
     )
-    const ward = lines(card, [[[-.62,1.08,.093],[.77,1.08,.093],[.77,-.92,.093],
-      [.61,-1.08,.093],[-.77,-1.08,.093],[-.77,.93,.093],[-.62,1.08,.093]]], FOIL_SILVER, .82)
+    const ward = lines(card, [wardOutline, ...wardCorners].map(path => path.map(([x,y]) => [x,y,.10])), FOIL_SILVER, .78)
     ward.visible = false
     cracks.visible = false
     let tag = null

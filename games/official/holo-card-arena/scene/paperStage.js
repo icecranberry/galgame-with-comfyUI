@@ -1,85 +1,215 @@
-import { arenaFlightBounds, battlePose, impactAt, podiumSurface } from './battleMotion.js'
+import { arenaFlightBounds, battlePose, castPose, curseExposure, dodgePoint, impactAt, launchAt,
+  podiumSurface, projectileOrigin } from './battleMotion.js'
+import { ARCANE_CYAN, ARCANE_WHITE, ARROW_JADE, GLASS_DUST, GLASS_ICE, SHIELD_AMBER, burstResonance,
+  castFocus, chargeInk, curseWisps, glassGlint, glassShapes, glassTint, impactInk, knockoutCracks,
+  projectileInk, shieldPulse, wardCorners, wardOpacity, wardOutline } from './battleInk.js'
 import { paintStatusInk, paintKnockoutFlash } from './statusInk.js'
 import { drawKiraBackStamp, rarity } from './print.js'
 import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arenaSlots, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
+import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
 import { packCut, packTearTeeth, sealCurl, sealFrame, zipLift } from './packTear.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
-function drawBattleInk(c, from, to, e, frame, unit, reduced) {
-  const { t, flight, after } = frame
-  const dx = to.x - from.x, dy = to.y - from.y
-  const angle = Math.atan2(dy, dx)
-  c.save()
-  if (!reduced && t < impactAt && (e.cue === 'magic' || e.cue === 'phase')) {
+function paperInk(c, x, y, scale, angle = 0) {
+  const cos = Math.cos(angle), sin = Math.sin(angle)
+  return (path, color, width, alpha, fill = false, glow = false) => {
+    if (alpha < .005) return
     c.save()
-    c.translate(from.x, from.y)
-    c.globalAlpha = .18 + frame.brace * .54
-    c.strokeStyle = e.cue === 'phase' ? FOIL_SILVER : e.tint
-    c.lineWidth = unit * .022
-    if (e.cue === 'phase') {
-      c.rotate(-.09)
-      c.strokeRect(-unit*.67,-unit,unit*1.32,unit*2)
+    c.translate(x,y)
+    c.transform(scale*cos,-scale*sin,-scale*sin,-scale*cos,0,0)
+    c.globalAlpha *= Math.min(1, alpha)
+    c.beginPath()
+    for (const [i, [u,v]] of path.entries()) {
+      if (i) c.lineTo(u,v)
+      else c.moveTo(u,v)
+    }
+    if (fill) {
+      c.fillStyle = color
+      c.fill()
     } else {
-      c.beginPath()
-      c.ellipse(0,e.type === 'reflect' ? 0 : unit*.88,unit*.63,unit*.17,0,0,TAU)
+      c.strokeStyle = color
+      if (glow) {
+        const opacity = c.globalAlpha
+        c.globalAlpha = opacity * .30
+        c.lineWidth = width + .033
+        c.stroke()
+        c.globalAlpha = opacity
+      }
+      c.lineWidth = width
       c.stroke()
     }
     c.restore()
   }
-  if (t <= impactAt && !reduced && ['magic','phase','ranged'].includes(e.cue) && flight > 0) {
-    const tail = e.cue === 'ranged' ? Math.max(0, flight - .28) : 0
-    const x = from.x + dx * flight, y = from.y + dy * flight
-    const tx = from.x + dx * tail, ty = from.y + dy * tail
-    const trail = c.createLinearGradient(tx,ty,x,y)
-    trail.addColorStop(0, e.tint + '18'); trail.addColorStop(.72,e.tint); trail.addColorStop(1,'#fff')
-    c.strokeStyle = trail; c.lineWidth = unit * (e.cue === 'ranged' ? .045 : .10)
-    c.beginPath(); c.moveTo(tx,ty); c.lineTo(x,y); c.stroke()
+}
+
+function drawBattleInk(c, from, to, targetHome, departing, burstPoints, top, e, frame, unit, reduced, fighter) {
+  const { t, flight, after, recovery } = frame
+  const dx = to.x - from.x, dy = to.y - from.y, angle = Math.atan2(dy, dx)
+  const shieldRush = e.cue === 'melee' && e.actorClass === 'shielder'
+  const dodge = e.type === 'dodge'
+  const scale = unit * (from.scale ?? 1)
+  const front = projectileOrigin({ x:from.x, y:-from.y }, { x:to.x, y:-to.y }, scale, e.cue,
+    { x:targetHome.x, y:-targetHome.y, scale:unit * fighter.scale }, top)
+  front.y *= -1
+  const actionAngle = Math.atan2(front.y-to.y,to.x-front.x)
+  let burstFocus = from
+  if (!reduced) {
+    const members = burstPoints.filter(Boolean)
+    if (members.length && t > 0 && t < .70) {
+      burstFocus = { x:members.reduce((x, point) => x+point.x,0)/members.length,
+        y:members.reduce((y, point) => y+point.y,0)/members.length - unit*.28 }
+      const glow = Math.sin(Math.PI * Math.min(1,t/.70))
+      burstPoints.forEach((point,i) => {
+        if (!point) return
+        const size = Math.max(.55,point.scale) * unit
+        burstResonance(paperInk(c,point.x,point.y,size), (burstFocus.x-point.x)/size,
+          (point.y-burstFocus.y)/size, t, glow, i)
+      })
+    }
+    const charging = shieldRush ? 'shield' : e.type !== 'burst' && ['magic','phase','reflect'].includes(e.cue) && e.cue
+    if (charging && t < impactAt) {
+      const alpha = (shieldRush ? clamp((t - launchAt) * 12,0,1) : e.cue === 'phase'
+        ? clamp((t - .095) / (launchAt - .095),0,1)
+        : .38 * frame.castProgress + .62 * frame.brace) * (1 - flight * .58)
+      const size = e.cue === 'phase' ? Math.max(.18*unit, Math.min(unit*fighter.scale,(top+front.y)*1.7)) : scale
+      const roll = e.cue === 'magic' ? actionAngle : shieldRush ? -.18 * Math.sign(dx) : 0
+      if (alpha > .01) chargeInk(paperInk(c, front.x, front.y, size, roll), charging,
+        Math.max(frame.castDrift, Math.min(1,t / launchAt)), alpha)
+    }
+    if (t <= impactAt && flight > 0 && e.type !== 'burst' && ['ranged','magic','phase','reflect'].includes(e.cue)) {
+      const x = front.x + (to.x - front.x) * flight, y = front.y + (to.y - front.y) * flight
+      projectileInk(paperInk(c, x, y, e.cue === 'phase' ? unit * fighter.scale : scale, actionAngle), e.cue, flight, e.heavy)
+    }
+    if ((e.cue === 'ranged' || e.cue === 'reflect') && t >= launchAt && t < impactAt + .035) {
+      const spread = Math.min(1, (t - launchAt) / (.035 + impactAt - launchAt))
+      const r = (.20 + spread * .52) * scale
+      c.save()
+      c.globalAlpha = (1-spread) * .86
+      c.strokeStyle = e.cue === 'reflect' ? SHIELD_AMBER : ARROW_JADE
+      c.lineWidth = unit * .023
+      c.beginPath(); c.ellipse(front.x,front.y,r,r*.61,angle + Math.PI/2,0,TAU); c.stroke()
+      c.restore()
+    }
+    const ghost = dodge ? targetHome : from
+    if ((dodge || e.cue === 'phase') && t >= .18 && t < .59) {
+      c.save()
+      c.translate(ghost.x,ghost.y)
+      c.rotate(ghost.roll ?? -.08)
+      c.globalAlpha = (dodge ? .66 : .36) * (1 - (t - .18) / .41)
+      c.strokeStyle = dodge ? '#b29bff' : ELECTRIC_VIOLET; c.lineWidth = unit * .036
+      const size = unit * (ghost.scale ?? 1)
+      c.strokeRect(-size*.76,-size*1.08,size*1.52,size*2.16)
+      c.strokeStyle = FOIL_SILVER; c.lineWidth = unit * .013
+      c.strokeRect(-size*.71,-size*1.03,size*1.42,size*2.06)
+      c.restore()
+    }
   }
-  if (t >= impactAt && after < 1 && e.type !== 'dodge' && !(e.cue === 'status' && e.statusEffects?.length)) {
-    const origin = e.quiet && !(e.type === 'assist' && e.ward) ? from : to
-    c.translate(origin.x,origin.y)
-    c.scale(unit,unit)
-    c.globalAlpha = (1 - after) * (reduced ? .42 : .94)
-    c.strokeStyle = e.tint; c.fillStyle = e.tint; c.lineWidth = .033
-    const r = .21 + .95 * after
+  if (t < impactAt || after >= 1 || e.cue === 'status' && e.statusEffects?.length) return
+  if (!reduced && e.ko && recovery > 0) {
+    drawPaperShards(c, targetHome, departing, unit, recovery, fighter)
+    return
+  }
+  const origin = e.quiet && !(e.type === 'assist' && e.ward) ? from : to
+  if (!reduced && !dodge) impactInk(paperInk(c,origin.x,origin.y,unit * (fighter.scale ?? 1)), e, after, -angle)
+  c.save()
+  c.translate(origin.x,origin.y)
+  c.scale(unit,unit)
+  c.globalAlpha = (1 - after) * (reduced ? .42 : .94)
+  c.strokeStyle = e.tint; c.lineWidth = .033
+  if (!dodge || shieldRush && !reduced) {
+    const r = (dodge ? .14 : .21) + (dodge || e.cue === 'ranged' ? .57 : .95) * after
     c.beginPath()
-    if (e.advantage > 1 && !e.quiet) {
+    if ((e.cue === 'phase' || e.cue === 'reflect') && !e.quiet) {
       for (const k of [r,r*.78]) {
         c.moveTo(k,0); c.lineTo(0,k); c.lineTo(-k,0); c.lineTo(0,-k); c.closePath()
       }
-    } else c.ellipse(0,0,r,e.actorClass === 'shielder' && !e.quiet ? r*.36 : r,0,0,TAU)
+    } else c.ellipse(0,0,r,shieldRush ? r*.36 : r,0,0,TAU)
     c.stroke()
-    if (!reduced && !e.quiet && e.cue === 'melee' && e.actorClass === 'saber') {
-      c.save(); c.rotate(angle-.54)
-      for (let i=0; i<(e.critical ? 2 : 1); i++) {
-        c.rotate(i*1.4); c.beginPath(); c.moveTo(-.94,.20)
-        c.quadraticCurveTo(-.18,-.60,.98,-.14); c.quadraticCurveTo(-.12,-.39,-.94,.20)
-        c.fillStyle = i ? e.tint : '#fff'; c.fill()
-      }
-      c.restore()
+  }
+  if (!reduced && e.type === 'burst') {
+    const beamX = to.x-burstFocus.x, beamY = to.y-burstFocus.y
+    const length = Math.hypot(beamX,beamY)/unit
+    c.save(); c.rotate(Math.atan2(beamY,beamX))
+    const ribbon = c.createLinearGradient(-length,0,0,0)
+    ribbon.addColorStop(0, '#a977ff20'); ribbon.addColorStop(.42, ARCANE_CYAN); ribbon.addColorStop(1, ARCANE_WHITE)
+    c.globalAlpha *= Math.max(0, 1 - after * 5)
+    c.strokeStyle = ribbon; c.lineWidth = .23
+    c.beginPath(); c.moveTo(-length,0); c.lineTo(0,0); c.stroke()
+    c.strokeStyle = '#fffad0'; c.lineWidth = .055
+    c.beginPath(); c.moveTo(-length,0); c.lineTo(0,0); c.stroke()
+    c.restore()
+  }
+  if (!reduced && !e.quiet && e.cue === 'melee' && !shieldRush) {
+    c.save(); c.rotate(angle-.54); c.scale(dodge ? .73 : 1,dodge ? .73 : 1)
+    for (let i=0; i<(e.heavy && !dodge ? 2 : 1); i++) {
+      c.rotate(i*1.4); c.beginPath(); c.moveTo(-.94,.17)
+      c.quadraticCurveTo(-.18,-.64,.98,-.14); c.quadraticCurveTo(-.12,-.40,-.94,.17)
+      c.fillStyle = i ? e.edgeTint : e.tint; c.fill()
     }
-    if (!reduced && (!e.quiet || e.cue === 'heal')) {
-      const shards = e.ko || e.shieldBroken, count = shards ? 16 : 10
-      for (let i=0; i<count; i++) {
-        const a = e.cue === 'heal' ? -Math.PI/2 + Math.sin(i*4)*.48 :
-          shards || e.cue === 'dot' ? i*2.4 : angle + Math.sin(i*4)*.48
-        const d = .16 + after * (.64 + (i%5)*.22)
-        c.save(); c.rotate(a); c.translate(d,0)
-        c.fillStyle = i%3 ? e.tint : '#fff'
-        c.beginPath(); c.moveTo(-.13,0); c.lineTo(.09,-.02); c.lineTo(.14,shards ? .062 : .016); c.fill()
-        c.restore()
-      }
+    c.restore()
+  }
+  if (!reduced && (!e.quiet || e.cue === 'heal')) {
+    const count = dodge ? 5 : e.shieldBroken || shieldRush || e.dotType === 'mine' ? 24 : 15
+    for (let i=0; i<count; i++) {
+      const a = e.cue === 'heal' || e.dotType === 'burn' ? -Math.PI/2 + Math.sin(i*4)*.48 :
+        shieldRush || e.cue === 'dot' ? i*2.4 : angle + Math.sin(i*4)*(e.cue === 'ranged' ? .18 : .53)
+      const d = .13 + after * (dodge ? .45 : .76 + (i%5)*.26)
+      c.save(); c.rotate(a); c.translate(d,0)
+      c.fillStyle = i%3 ? e.tint : e.edgeTint
+      c.beginPath(); c.moveTo(-.15,0); c.lineTo(.09,-.02); c.lineTo(.14,.016); c.fill()
+      c.restore()
     }
   }
   c.restore()
 }
+
+function drawPaperShards(c, home, moving, unit, recovery, fighter) {
+  c.save()
+  const opacity = Math.max(0, 1 - recovery / .72)
+  for (let i = 0; i < 60; i++) {
+    const a = i * 2.399963, reach = (.31 + i % 11 * .18) * recovery * 2.8
+    const x = home.x + Math.cos(a) * unit * reach
+    const y = home.y + unit * (Math.sin(a) * reach + recovery ** 2 * 1.7)
+    const size = unit * (.028 + i % 7 * .009)
+    c.save()
+    c.translate(x,y)
+    const roll = a + recovery * (i % 2 ? 36 : -28)
+    const glint = glassGlint(roll + i)
+    c.rotate(roll)
+    c.scale(1,.13 + .87 * Math.abs(Math.cos(roll+i)))
+    c.beginPath()
+    const shape = glassShapes[i%glassShapes.length]
+    c.moveTo(shape[0][0]*size,shape[0][1]*size)
+    for (const [u,v] of shape.slice(1)) c.lineTo(u*size,v*size)
+    c.closePath()
+    c.globalAlpha = opacity * (.28 + .47*glint)
+    c.fillStyle = glassTint(fighter,i); c.fill()
+    c.globalAlpha = opacity * (.51 + .43*glint)
+    c.strokeStyle = glint > .38 ? '#ffffff' : GLASS_ICE
+    c.lineWidth = unit*.008; c.stroke()
+    c.restore()
+  }
+  if (recovery < .70) {
+    for (let i = 1; i <= 12; i++) {
+      const lag = .012 * i
+      const p = Math.max(0,recovery-lag) / recovery
+      c.globalAlpha = (1 - i/13) * (1 - recovery/.70) * (.52 + .48*glassGlint(recovery*30+i))
+      c.fillStyle = i%3 ? GLASS_DUST : '#ffffff'
+      const x = home.x+(moving.x-home.x)*p+Math.sin(i*7)*unit*.19
+      const y = home.y+(moving.y-home.y)*p+Math.cos(i*9)*unit*.15
+      c.beginPath(); c.moveTo(x-unit*.020,y); c.lineTo(x+unit*.024,y-unit*.010)
+      c.lineTo(x+unit*.013,y+unit*.013); c.fill()
+    }
+  }
+  c.restore()
+}
+
 
 // Canvas uses the same launch front and retreating tail as the cylindrical WebGL shell.
 function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact) {
@@ -560,14 +690,14 @@ export function paperStage(canvas, prints) {
     sheets = editions.map(({ id }) => prints.sheet('pack', { seriesId: id }, 768))
   }
   let inspectionOrigin = null
-  function captureInspectionOrigin(id) {
-    const source = picking[cards.findIndex(c => c.id === id)]
+  function captureInspectionOrigin(id, slot) {
+    const source = picking[slot ?? cards.findIndex(c => c.id === id)]
     inspectionOrigin = null
     if (!source || !['binder', 'carousel', 'reveal'].includes(mode)) return
     const rect = canvas.getBoundingClientRect()
     inspectionOrigin = [rect.left + source[0], rect.top + source[1], source[2]]
   }
-  function showInspect(card, sweep = 1, compact = false) {
+  function showInspect(card, sweep = 1, compact = false, turning = false, frontSheet) {
     const same = mode === 'inspect' && cards[0]?.id === card.id
     const startsFoil = same && card.isFoil && !cards[0]?.isFoil && sweep === 0
     if (mode === 'binder' || mode === 'carousel') {
@@ -588,11 +718,12 @@ export function paperStage(canvas, prints) {
     foilSweep = [sweep]
     age = 0
     sheets = [
-      prints.sheet('inspect-front', card, prints.detailWidth),
+      frontSheet ?? prints.sheet('inspect-front', card, prints.detailWidth),
       prints.sheet('back', card, Math.min(prints.detailWidth, 2048)),
     ]
-    if (!same) {
+    if (!same || turning) {
       rotation = target = 0
+      if (turning) twist = 0
     } else if (startsFoil) {
       twist = 0
       rotation = target = Math.round(rotation / TAU) * TAU
@@ -653,12 +784,17 @@ export function paperStage(canvas, prints) {
     versus = matchup(...pair.map(key => arenaSeat.find(slot => slot.f.key === key)))
   }
   function attack(e, clock) {
-    strike = { event: e, clock }
+    const backs = new Map()
+    strike = { event: e, clock, backs }
     const actor = arenaSeat.find(({ f }) => f.key === e.actor)
     const target = arenaSeat.find(({ f }) => f.key === e.target)
-    if (e.ko) {
-      const backIndex = arenaSeat.length + arenaSeat.indexOf(target)
-      strike.back = sheets[backIndex] ??= prints.sheet('back', target.f, prints.tableWidth)
+    const turning = new Set((e.casts || []).filter(cast => cast.gamble).map(cast => cast.actor))
+    if (e.ko) turning.add(e.target)
+    for (const key of turning) {
+      const i = arenaSeat.findIndex(({f}) => f.key === key)
+      if (i < 0) continue
+      const backIndex = arenaSeat.length + i
+      backs.set(key, sheets[backIndex] ??= prints.sheet('back', arenaSeat[i].f, prints.tableWidth))
     }
     showMatchup(e.matchupPair)
     if (e.shieldBefore !== undefined) arenaVitals.set(e.target, { ...arenaVitals.get(e.target), shield: e.shieldBefore })
@@ -670,7 +806,7 @@ export function paperStage(canvas, prints) {
       arenaFoilArrival.set(fighter.key, age)
     }
   }
-  function draw(width, height, dt, reduced, tear = null, inspection = 0) {
+  function draw(width, height, dt, reduced, tear = null, inspection = 0, turnYaw = 0) {
     const ratio = canvas.width / (battleViewport?.width ?? width),
       w = width,
       h = height
@@ -800,7 +936,7 @@ export function paperStage(canvas, prints) {
       })
     } else if (mode === 'inspect') {
       rotation += (target - rotation) * (reduced ? 1 : 1 - Math.exp(-dt * 13))
-      const yaw = rotation + tiltX + rock(frames.get(0)),
+      const yaw = rotation + turnYaw + tiltX + rock(frames.get(0)),
         pitch = twist + tiltY,
         cardH = (compactInspect
           ? Math.min(w / carouselFrame.width, h / carouselFrame.height) * 2.17
@@ -893,6 +1029,7 @@ export function paperStage(canvas, prints) {
       }
     } else if (mode === 'arena') {
       cardFeet.clear()
+      healthAnchors.clear()
       const portrait = arenaFocus && !arenaPreview ? matchMedia('(orientation: portrait)').matches : w / h < 0.86
       if (arenaFocus && (!arenaFocus.seats || arenaFocus.portrait !== portrait)) {
         arenaFocus.portrait = portrait
@@ -906,7 +1043,9 @@ export function paperStage(canvas, prints) {
       const flightBounds = arenaFlightBounds(w, h, unit, battleViewport)
       const actor = seats.find(s => s.f.key === e?.actor), target = seats.find(s => s.f.key === e?.target)
       const landed = strike?.clock.impacted && !e.quiet && e.type !== 'dodge'
-      const sourcePoint = {}, targetPoint = {}
+      const sourcePoint = {}, targetPoint = {}, departingPoint = {}, burstPoints = []
+      const screenPoint = slot => ({ x: w/2 + slot.x*unit, y: h/2 - slot.y*unit, scale: slot.scale, roll: -slot.roll })
+      const targetHome = target && screenPoint(target)
       const ground = seats[0]?.grounded
       c.save()
       if (landed && !reduced) {
@@ -945,13 +1084,27 @@ export function paperStage(canvas, prints) {
       }
       const anchored = !arenaPreview && seats.length > 2
       const cameraTransform = anchored && c.getTransform()
+      function cardSilhouette(matrix, cw, ch, depth) {
+        return arenaCardSilhouette(arenaCardCorners.map(([sx, sy]) => {
+          const x = sx * cw / 2, y = sy * ch / 2
+          return [(matrix.a * x + matrix.c * y + matrix.e) / ratio - (battleViewport?.left ?? 0),
+            (matrix.b * x + matrix.d * y + matrix.f) / ratio - (battleViewport?.top ?? 0)]
+        }), depth)
+      }
       const order = ground || arenaRelay ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
+      let depth = 0
       for (const [i, slot] of order) {
+        depth++
         const { f } = slot
-        const pose = e ? battlePose(slot, actor, target, e, frame, reduced, flightBounds) : slot
+        const cast = e?.casts?.find(item => item.actor === f.key)
+        const pose = e ? battlePose(slot, actor, target, e, frame, reduced, flightBounds, cast) : slot
         const lift = arenaPreview ? previewCardLift(age, i, reduced) : 0
-        let x = w / 2 + unit * pose.x, y = h / 2 - unit * (pose.y + lift)
-        let cw = unit * pose.scale * 1.55 * (pose.width ?? 1), ch = unit * pose.scale * 2.17
+        const performance = !reduced && cast && castPose(frame, cast)
+        const departing = slot === target && e?.ko && frame.recovery > 0
+        const perspective = departing ? 0 : (pose.z - slot.z) * .12
+        const faceScale = pose.scale * (1 + perspective * .38)
+        let x = w / 2 + unit * pose.x, y = h / 2 - unit * (pose.y + lift + perspective)
+        let cw = unit * faceScale * 1.55 * (pose.width ?? 1), ch = unit * faceScale * 2.17
         const castIndex = e?.type === 'burst' ? (e.members || []).indexOf(f.key) : -1
         const casting = castIndex >= 0 && strike.clock.elapsed >= 0 && progress < 1 && !reduced
         if (casting) {
@@ -961,12 +1114,12 @@ export function paperStage(canvas, prints) {
           y += (h / 2 - unit * .4 - y) * wave
           cw += (unit * (portrait ? .8 : 1.32) - cw) * wave
           ch = cw * 1.4
+          burstPoints[castIndex] = { x, y, scale: cw / (1.55*unit) }
         }
-        if (slot === actor) Object.assign(sourcePoint, { x, y })
-        const departing = slot === target && e?.ko && frame.recovery > 0
+        if (slot === actor) Object.assign(sourcePoint, { x, y, scale: pose.scale })
         if (anchored) {
           if (departing || (!casting && dead.has(f.key))) {
-            healthAnchors.set(f.key, { ...arenaSlotFoot(slot, slot.roll, slot.scale, unit, w, h), width: slot.scale * 1.55 * unit })
+            healthAnchors.set(f.key, { ...arenaSlotFoot(slot, slot.roll, slot.scale, unit, w, h), width: slot.scale * 1.55 * unit, depth })
           } else {
             const cos = Math.abs(Math.cos(pose.roll)), sin = Math.abs(Math.sin(pose.roll))
             const footY = y + (ch * cos + cw * sin) / 2
@@ -974,12 +1127,16 @@ export function paperStage(canvas, prints) {
               x: (cameraTransform.a * x + cameraTransform.e) / ratio - (battleViewport?.left ?? 0),
               y: (cameraTransform.d * footY + cameraTransform.f) / ratio - (battleViewport?.top ?? 0),
               width: (cw * cos + ch * sin) * cameraTransform.a / ratio,
+              depth,
             })
           }
         }
-        if (slot === target) Object.assign(targetPoint, departing ? { x: w / 2 + slot.x * unit, y: h / 2 - slot.y * unit } : { x, y })
+        if (slot === target) {
+          Object.assign(targetPoint, departing ? targetHome : { x, y })
+          if (departing) Object.assign(departingPoint, { x, y })
+        }
         if (!casting && dead.has(f.key)) continue
-        if (e?.casts?.some(cast => cast.actor === f.key) && frame.castExit < 1) {
+        if (cast && frame.castExit < 1) {
           cardFeet.set(f.key, arenaSlotFoot(slot, slot.roll, slot.scale, unit, w, h))
         }
         c.save()
@@ -991,11 +1148,22 @@ export function paperStage(canvas, prints) {
           c.transform(faceX, -Math.sin(pose.pitch) * Math.sin(pose.yaw), 0, faceY, 0, 0)
           c.rotate(-pose.roll)
           if (back) c.scale(-1, 1)
-          scaled(back ? strike.back : sheets[i], 0, 0, cw, ch, 0, back ? null : f, back ? f : null)
+          if (anchored) healthAnchors.get(f.key).silhouette = cardSilhouette(c.getTransform(), cw, ch, depth)
+          scaled(back ? strike.backs.get(f.key) : sheets[i], 0, 0, cw, ch, 0, back ? null : f, back ? f : null)
+          if (!reduced && !back && frame.recovery < .31) knockoutCracks(paperInk(c,0,0,unit * faceScale), frame.after, frame.recovery)
           c.restore()
           continue
         }
-        scaled(sheets[i], x, y, cw, ch, -pose.roll, f)
+        const faceX = Math.cos(pose.yaw || 0)
+        const back = cast?.gamble && faceX < 0
+        cw *= Math.max(.016, Math.abs(faceX))
+        ch *= Math.cos(pose.pitch || 0)
+        if (anchored) {
+          const transform = cameraTransform.translate(x, y).rotate(-pose.roll * 180 / Math.PI)
+          healthAnchors.get(f.key).silhouette = cardSilhouette(transform, cw, ch, depth)
+        }
+        scaled(back ? strike.backs.get(f.key) : sheets[i], x, y, cw, ch, -pose.roll, back ? null : f,
+          back ? f : null, 1, pose.yaw, pose.pitch)
         const vitals = arenaVitals.get(f.key)
         const receiving = strike?.clock.impacted && slot === target
         const shield = receiving ? e.shield : strike?.clock.impacted && slot === actor ? e.actorShield : vitals?.shield
@@ -1003,20 +1171,26 @@ export function paperStage(canvas, prints) {
         c.save()
         c.translate(x, y)
         c.rotate(-pose.roll)
-        if (shield > 0) {
-          c.strokeStyle = FOIL_SILVER
-          c.lineWidth = Math.max(1, unit * .019)
-          const inset = cw * .10
-          c.beginPath()
-          c.moveTo(-cw/2 + inset, -ch/2); c.lineTo(cw/2, -ch/2); c.lineTo(cw/2, ch/2 - inset)
-          c.lineTo(cw/2 - inset, ch/2); c.lineTo(-cw/2, ch/2); c.lineTo(-cw/2, -ch/2 + inset)
-          c.closePath(); c.stroke()
+        const absorbed = receiving && e.absorbed > 0 && !e.shieldBroken
+        if (shield > 0 || !reduced && receiving && e.shieldBroken && frame.after < .11) {
+          const opacity = shield > 0 ? Math.max(wardOpacity(age,reduced), absorbed ? 1 - frame.after*3 : 0)
+            : Math.max(0, 1 - frame.after / .11)
+          c.save()
+          c.scale(cw/1.55,ch/2.17)
+          const ink = paperInk(c,0,0,1)
+          ink(wardOutline, '#4c6576', .040, opacity*.64)
+          ink(wardOutline, FOIL_SILVER, .020, opacity)
+          for (const corner of wardCorners) ink(corner, GLASS_ICE, .032, opacity)
+          if (!reduced && absorbed && frame.after < .27) shieldPulse(ink,frame.after)
+          c.restore()
         }
         if (landed && slot === target) {
           c.fillStyle = '#fff'
           c.globalAlpha = e.ko ? (reduced ? .07 : .30) * Math.max(0, 1 - frame.after * 12) ** 2 :
             (reduced ? .09 : .52) * (1-frame.after) ** 4
           c.fillRect(-cw/2,-ch/2,cw,ch)
+          c.globalAlpha = 1
+          if (!reduced && e.ko) knockoutCracks(paperInk(c,0,0,unit * faceScale), frame.after, 0)
         }
         if (hp > 0 && hp < f.hp * .32) {
           c.globalAlpha = .4 + (receiving ? .6 * (1-frame.after) ** 3 : 0)
@@ -1026,8 +1200,8 @@ export function paperStage(canvas, prints) {
         }
         c.restore()
         const arrival = age - (arenaFoilArrival.get(f.key) ?? -1)
-        const sweeping = !reduced && frame?.castSweep > 0 && frame.castSweep < 1 && e.casts.some(cast => cast.actor === f.key)
-        if (sweeping || casting || !reduced && arrival < .46) {
+        const sweeping = performance && performance.lift > 0
+        if (!back && (sweeping || casting || !reduced && arrival < .46)) {
           c.save()
           c.translate(x, y)
           c.rotate(-pose.roll)
@@ -1035,18 +1209,29 @@ export function paperStage(canvas, prints) {
           c.beginPath()
           c.rect(0, 0, cw, ch)
           c.clip()
-          c.globalAlpha *= sweeping ? .7 : .43
-          drawKiraSlash(c, cw, ch, sweeping ? frame.castSweep : casting ? progress : arrival / .46)
+          c.globalAlpha *= sweeping ? (.60 + .32 * performance.progress) * performance.weight : .43
+          drawKiraSlash(c, cw, ch, sweeping ? performance.sweep : casting ? progress : arrival / .46)
           c.restore()
         }
+        if (sweeping) castFocus(paperInk(c,x,y,unit * faceScale,pose.roll), performance,
+          e.type === 'burst' ? 'burst' : f.rarity, cast, e.tint)
         const plate = plates.get(f.key)
-        if (strike?.clock.impacted && frame.after < 1 && e.statusEffects?.length) {
+        if (e && !back) {
+          const exposure = curseExposure(f, e, frame, performance, strike.clock.impacted)
+          const buff = strike.clock.impacted && frame.after < 1 && e.statusEffects?.some(effect => effect.target === f.key && effect.kind === 'buff')
           c.save()
           c.translate(x, y)
           c.rotate(-pose.roll)
-          for (const effect of e.statusEffects) {
-            if (effect.target === f.key) paintStatusInk(c, effect.kind, frame.after, reduced, cw, ch)
+          if (exposure > 0) {
+            paintStatusInk(c, 'curse', frame.after, reduced, cw, ch, exposure * (reduced ? .52 : 1))
+            if (!reduced) {
+              c.save()
+              c.scale(cw/1.55,ch/2.17)
+              curseWisps(paperInk(c,0,0,1), age, exposure)
+              c.restore()
+            }
           }
+          if (buff) paintStatusInk(c, 'buff', frame.after, reduced, cw, ch)
           c.restore()
         }
         if (plate) drawPaperPlaque(c, plate, x, y + ch / 2 + unit * plaqueClearance, unit)
@@ -1068,7 +1253,9 @@ export function paperStage(canvas, prints) {
         c.fillText(versus.bottom, w / 2, y + badgeUnit * 0.22, badgeUnit * 1.5)
       }
       if (strike) {
-        if (strike.clock.elapsed >= 0) drawBattleInk(c, sourcePoint, targetPoint, e, frame, unit, reduced)
+        const aim = e.type === 'dodge' ? screenPoint(dodgePoint(actor, target, e)) : targetPoint
+        drawBattleInk(c, sourcePoint, aim, targetHome, departingPoint, burstPoints, battleViewport?.top || 0,
+          e, frame, unit, reduced, { ...target.f, scale: target.scale })
         if (frame.burst?.opacity > 0) {
           paintKnockoutFlash(c, w / 2 + unit * (actor.x + target.x) / 2, h / 2 - unit * (actor.y + target.y) / 2,
             unit * frame.burst.width, frame.burst.opacity)

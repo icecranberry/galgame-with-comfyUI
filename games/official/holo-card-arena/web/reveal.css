@@ -120,16 +120,23 @@
 }
 #game[data-view='reveal'] .turn-count .plain {
   display:grid;align-content:center;justify-items:center;gap:2px;
-  width:clamp(58px,16vw,72px);height:40px;padding:2px 0;
+  width:clamp(51px,16vw,72px);min-height:40px;padding:2px 0;
 }
 #game[data-view='reveal'] .turn-count .plain:has(.new-slot-mark,.reveal-result) {opacity:1}
-.reveal-result {display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.reveal-result,.reveal-result-marks {display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.turn-count .reveal-result {display:grid;justify-items:center;gap:1px}
+.turn-count .reveal-result-marks {gap:2px}
 .reveal-result b {
   padding:2px 3px;font:900 clamp(10px,.8vw,12px)/1.15 var(--display);
   color:var(--tcg-ink);transform:skewX(-6deg)
 }
-.break-result {background:#ffda73}
+.break-result,.dust-result {background:#ffda73}
 .foil-result {background:var(--prism,linear-gradient(105deg,#c3aeff,#fff6aa,#ff79d2))}
+.reveal-reward {color:#fff2d4;font:900 10px/1.1 var(--mono)}
+.turn-count .plain:is([aria-pressed='true'],:hover:enabled) .reveal-reward {color:var(--tcg-ink)}
+#game[data-view='reveal'] .turn-count:has(.reveal-reward) .plain {min-height:46px}
+#game.compact-cards .turn-count .reveal-result b {padding-inline:2px;font-size:9px}
 #game[data-view='inspect'] #stage-tools:has(> .reveal-result) {display:flex}
-#stage-tools > .reveal-result {padding:4px;background:var(--tcg-ink)}
+#stage-tools > .reveal-result {flex-wrap:wrap;justify-content:center;max-width:100%;padding:4px;background:var(--tcg-ink)}
 #stage-tools > .reveal-result b {font-size:14px}
+#stage-tools > .reveal-result .reveal-reward {padding-inline:4px;font-size:12px}

@@ -76,7 +76,7 @@ function fallbackBrief(card, appearance) {
   return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
 }
 
-export function createForge(ctx, { read, update, onPrintReady }) {
+export function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
   const ledger = ctx.holoCards?.ledger;
   const entries = new Map();
   const revealed = new Map();
@@ -127,7 +127,7 @@ export function createForge(ctx, { read, update, onPrintReady }) {
     return view?.artStatus === 'ready' && view.artUrl ? view : null;
   }
   function publish(id, extra) {
-    if (revealed.has(id)) ctx.events?.emit('holo-forge', { ...lookup(id), ...extra });
+    if (revealed.has(id)) ctx.events?.emit('holo-forge', versionPrintAssets({ ...lookup(id), ...extra }));
   }
   function store(entry) {
     if (ledger) ledger.save(entry);

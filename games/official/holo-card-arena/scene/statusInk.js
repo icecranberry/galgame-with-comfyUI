@@ -29,6 +29,15 @@ function lightPlate(kind) {
     glow(c, 192, 128, 191, 15, core, -.07)
     glow(c, 192, 128, 98, 7, core, -.92)
     glow(c, 192, 128, 48, 45, core)
+  } else if (kind === 'curse') {
+    c.globalCompositeOperation = 'source-over'
+    const haze = [[0,'#38166298'], [.47,'#51238a63'], [1,'#33104e00']]
+    glow(c, 192, 251, 188, 34, haze)
+    for (const side of [-1,1]) {
+      const x = 192 + side * 174
+      glow(c, x, 142, 32, 112, haze)
+      glow(c, x - 8*side, 209, 25, 48, [[0,'#66267f79'],[1,'#38165000']], side*.18)
+    }
   } else {
     const buff = kind === 'buff'
     const tint = buff ? CHROME_YELLOW : MAGENTA
@@ -53,10 +62,11 @@ function lightMaterial(kind) {
   const map = new T.CanvasTexture(lightPlate(kind))
   map.colorSpace = T.SRGBColorSpace
   return new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false,
-    blending: T.AdditiveBlending, toneMapped: false })
+    blending: kind === 'curse' ? T.NormalBlending : T.AdditiveBlending, toneMapped: false })
 }
 
 const width = 2.04, height = 1.43
+const inkSize = kind => kind === 'curse' ? [1.55,2.17] : [width,height]
 function sweep(kind, after, reduced) {
   const direction = kind === 'buff' ? 1 : -1
   return {
@@ -65,26 +75,29 @@ function sweep(kind, after, reduced) {
   }
 }
 
-export function paintStatusInk(c, kind, after, reduced, cw, ch) {
-  const pose = sweep(kind, after, reduced)
+export function paintStatusInk(c, kind, after, reduced, cw, ch, exposure) {
+  const pose = kind === 'curse' ? { y: 0, opacity: exposure } : sweep(kind, after, reduced)
+  const [w,h] = inkSize(kind)
   c.save()
   c.scale(cw / 1.55, ch / 2.17)
-  c.globalCompositeOperation = 'lighter'
+  c.globalCompositeOperation = kind === 'curse' ? 'source-over' : 'lighter'
   c.globalAlpha *= pose.opacity
-  c.drawImage(lightPlate(kind), -width / 2, -pose.y - height / 2, width, height)
+  c.drawImage(lightPlate(kind), -w / 2, -pose.y - h / 2, w, h)
   c.restore()
 }
 
-export function updateStatusInk(card, kind, after, reduced) {
+export function updateStatusInk(card, kind, after, reduced, exposure) {
+  const curse = kind === 'curse'
   const lights = card.userData.statusInk ??= {}
   let light = lights[kind]
   if (!light) {
-    light = lights[kind] = new T.Mesh(new T.PlaneGeometry(width, height), lightMaterial(kind))
+    if (curse && !exposure) return
+    light = lights[kind] = new T.Mesh(new T.PlaneGeometry(...inkSize(kind)), lightMaterial(kind))
     card.add(light)
-    light.renderOrder = 12
+    light.renderOrder = curse ? 7 : 12
   }
-  const pose = sweep(kind, after, reduced)
-  light.visible = after < 1
+  const pose = curse ? { y: 0, opacity: exposure } : sweep(kind, after, reduced)
+  light.visible = curse ? exposure > .005 : after < 1
   light.position.set(0, pose.y, .12)
   light.material.opacity = pose.opacity
 }

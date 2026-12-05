@@ -1,6 +1,9 @@
 import { isTeamMode, teamBonds } from '../bonds.mjs'
+import { advantage } from '../classes.mjs'
 import { combat } from './combat.mjs'
 import { fault } from './collection.mjs'
+
+export { advantage }
 
 export function seeded(seed) {
   let value = seed >>> 0
@@ -12,10 +15,6 @@ export function seeded(seed) {
   }
 }
 
-const STRONG = { saber: 'caster', caster: 'shielder', shielder: 'ranger', ranger: 'saber' }
-export function advantage(attacker, defender) {
-  return attacker === 'ex' ? 1.10 : STRONG[attacker] === defender ? 1.25 : 1
-}
 const pick = (items, random) => items[Math.floor(random() * items.length)]
 
 export function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) {

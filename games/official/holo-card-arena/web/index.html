@@ -40,10 +40,10 @@
         <div class="utilities">
           <div class="wallet" aria-label="游戏钱包">
             <span title="赛场奖券"
-              ><img src="./assets/street/ticket.png" alt="赛场奖券" /><b id="tickets">—</b></span
+              ><img class="currency-icon--ticket" src="./assets/street/ticket.png" alt="赛场奖券" /><b id="tickets">—</b></span
             >
             <span title="虹彩闪粉"
-              ><img src="./assets/street/dust.png" alt="虹彩闪粉" /><b id="dust">—</b></span
+              ><img class="currency-icon--dust" src="./assets/street/dust.png" alt="虹彩闪粉" /><b id="dust">—</b></span
             >
           </div>
           <div class="audio-tools" role="group" aria-label="声音">
@@ -63,6 +63,12 @@
           <img class="empty-wrapper" src="./assets/street/torn-wrapper.svg" alt="" hidden />
           <div id="reveal-layer" aria-hidden="true"></div>
           <div id="stage-tools"></div>
+          <button class="inspect-arrow" type="button" data-do="browse-inspection" data-value="-1" aria-label="上一张" title="上一张" hidden>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M19 3h10L16 16l13 13H19L6 16z"/></svg>
+          </button>
+          <button class="inspect-arrow" type="button" data-do="browse-inspection" data-value="1" aria-label="下一张" title="下一张" hidden>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M13 3H3l13 13L3 29h10l13-13z"/></svg>
+          </button>
         </section>
         <div class="editorial-rail">
           <header id="scene-heading">
@@ -76,6 +82,7 @@
           </header>
           <div class="panel-shell">
             <section id="panel" class="panel"><p class="copy">正在打开卡盒…</p></section>
+            <div id="inspect-duel-dock" hidden></div>
             <aside id="cast-details" class="cast-details" aria-label="技能说明" aria-live="polite" hidden></aside>
           </div>
         </div>
@@ -84,6 +91,7 @@
       <footer>
         <nav id="nav" aria-label="游戏区域"></nav>
         <div id="primary-dock"></div>
+        <div id="inspect-actions"></div>
         <button id="tray" data-do="tray" aria-label="显影槽">
           <i class="energy-ring" aria-hidden="true"></i
           ><img src="./assets/street/cartridge.png" alt="" /><span>显影槽</span
@@ -103,6 +111,10 @@
         <div class="sheet-head"><h2 id="dust-title"></h2></div>
         <div class="spend-body">
           <p id="dust-message">「<strong id="dust-card-name"></strong>」<br>本次<span id="dust-operation"></span>将消耗 <strong id="dust-cost"></strong> <span id="spend-currency">闪粉</span>。</p>
+          <dl id="spend-foil-stats" class="spend-foil-stats" hidden>
+            <div><dt>ATK</dt><dd><span id="spend-atk"></span><span>→</span><strong id="spend-foil-atk"></strong></dd></div>
+            <div><dt>HP</dt><dd><span id="spend-hp"></span><span>→</span><strong id="spend-foil-hp"></strong></dd></div>
+          </dl>
           <div class="actions">
             <button type="button" class="plain" value="cancel">取消</button>
             <button type="button" class="primary" value="confirm"></button>

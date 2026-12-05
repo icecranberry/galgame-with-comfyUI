@@ -1,12 +1,58 @@
 import { battleCue } from '../battleCue.mjs'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA } from './palette.js'
+import { ARCANE_CYAN, ARCANE_GOLD, ARCANE_WHITE, ARROW_JADE, SHIELD_AMBER, SWORD_SILVER } from './battleInk.js'
 
 export const impactAt = .36
-export const castEntrance = 140
-export const castRelease = castEntrance + 1500
 export const launchAt = .17
 const clamp = n => Math.max(0, Math.min(1, n))
+const smooth = n => {
+  const p = clamp(n)
+  return p * p * (3 - 2 * p)
+}
 const quiet = new Set(['status', 'heal', 'relay', 'skip'])
+const reactive = new Set(['defend', 'struck', 'low', 'lethal'])
+const trickWords = /防反|反击|反震|装死|锁血|掀桌|猜拳|硬币|赌命|不死|绝境/
+const classTint = { saber: SWORD_SILVER, shielder: FOIL_SILVER, ranger: ARROW_JADE, caster: ARCANE_CYAN, ex: ELECTRIC_VIOLET }
+const classEdge = { saber: CHROME_YELLOW, shielder: SHIELD_AMBER, ranger: ARCANE_WHITE, caster: ARCANE_GOLD, ex: MAGENTA }
+
+export function battleCasts(event) {
+  return (event.casts || []).map(cast => {
+    const gamble = cast.gambleWon !== undefined || event.gambleWon !== undefined && cast.actor === event.actor
+    const trick = gamble || reactive.has(cast.timing) ||
+      event.type === 'reflect' || cast.actor !== event.actor || trickWords.test(cast.title || '') ||
+      (!cast.timing && trickWords.test(event.text || ''))
+    const support = !event.damage && (cast.timing === 'opening' || event.ward || event.cue === 'heal' ||
+      event.cue === 'status' && !event.statusEffects?.some(effect => effect.kind === 'debuff'))
+    const castStyle = event.type === 'burst' ? 'offensive' : trick ? 'trick' : support ? 'support' : 'offensive'
+    return { ...cast, castStyle, gamble, role: cast.actor === event.actor ? 'primary' : 'secondary' }
+  })
+}
+
+export function castTiming(event, speed = 1) {
+  const casts = event.casts || []
+  const factor = 1 / (1 + Math.max(0, speed - 1) * .72)
+  const heavy = casts.some(cast => cast.castStyle !== 'support')
+  const hold = event.type === 'burst' ? 1500 : heavy ? 1400 : 790
+  return { entrance: 140 * factor, release: casts.length ? hold * factor : 0, exit: 175 * factor }
+}
+
+export function dodgePoint(a, b, e) {
+  const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1
+  const stray = e.type === 'dodge' && /马枪炮/.test(e.text || '')
+  return { x: b.x + (dx * .32 + dy * .48) / length,
+    y: b.y + (dy * .32 - dx * .48) / length - (stray ? .38 : 0), z: b.z }
+}
+
+export function projectileOrigin(from, to, scale, cue, targetHome, top) {
+  if (cue === 'phase') {
+    const clearance = Math.max(0, top - targetHome.y)
+    const height = Math.min(1.38 * targetHome.scale, Math.max(clearance * .35, clearance - .56 * targetHome.scale))
+    return { x: targetHome.x, y: targetHome.y + height, z: targetHome.z }
+  }
+  const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy) || 1
+  const reach = scale * (cue === 'magic' ? .56 : .42)
+  return { x: from.x + dx / length * reach, y: from.y + dy / length * reach, z: from.z }
+}
 
 export function createRelayFormation(fighters) {
   const placements = new Map(fighters.map(({ key }) => [key, { from: key, to: key }]))
@@ -71,18 +117,23 @@ export function battlePresentation(event, actor, target, previous, next, previou
   // Minimum time from contact until the HUD may switch to the next matchup.
   e.readTime = finisher ? 2100 : e.heavy ? 1650 : e.quiet ? 1400 : 1250
   e.stop = e.quiet || e.type === 'dodge' ? 0 : e.ko ? 480 : e.type === 'burst' ? 110 :
-    e.critical || e.type === 'skill' ? 75 : e.shieldBroken || e.advantage > 1 ? 55 : e.actorClass === 'shielder' ? 42 : 30
+    e.cue === 'melee' && e.actorClass === 'shielder' ? (e.heavy ? 85 : 56) :
+    e.cue === 'melee' && e.actorClass === 'saber' ? (e.heavy ? 72 : 26) : e.heavy ? 55 : 30
   e.followIn = e.cue === 'ranged' && e.type === 'combo' && previous?.actor === e.actor && previous?.target === e.target &&
     battleCue({ ...previous, actorClass: e.actorClass }) === 'ranged' && !previous.dead
   e.followOut = e.cue === 'ranged' && next?.type === 'combo' && next.actor === e.actor && next.target === e.target
-  e.tint = e.blocked || e.shieldBroken || e.ward || e.type === 'reflect' ? FOIL_SILVER :
-    e.type === 'overheat' || e.cue === 'dot' ? '#ef684a' : e.cue === 'heal' || e.heavy ? CHROME_YELLOW :
-    e.cue === 'magic' ? MAGENTA : e.cue === 'phase' || e.quiet ? ELECTRIC_VIOLET : FOIL_SILVER
+  e.dotType ??= e.cue === 'dot' ? (/延时雷/.test(e.text || '') ? 'mine' : e.type) : undefined
+  e.tint = e.cue === 'dot' ? ({ burn: '#ff543e', mine: '#ffab33' }[e.dotType] || MAGENTA) :
+    e.type === 'overheat' ? '#ef684a' : e.cue === 'heal' || e.type === 'burst' ? ARCANE_GOLD :
+    e.ward || e.cue === 'reflect' ? FOIL_SILVER : classTint[e.actorClass] || FOIL_SILVER
+  e.edgeTint = e.type === 'burst' ? ARCANE_WHITE : e.cue === 'reflect' ? SHIELD_AMBER :
+    e.critical ? '#ffffff' : e.advantage > 1 ? ARCANE_GOLD : classEdge[e.actorClass] || ARCANE_WHITE
+  e.casts = event.casts === undefined ? undefined : battleCasts(e)
   return e
 }
 
 // Both renderers sample this clock. Particle time keeps running during the contact hold.
-export function battleFrame(elapsed, duration, stop, prelude = 0, contactTime = duration * impactAt) {
+export function battleFrame(elapsed, duration, stop, timing, contactTime = duration * impactAt) {
   const after = clamp((elapsed - contactTime) / (duration - contactTime))
   const t = elapsed < contactTime ? impactAt * clamp(elapsed / contactTime) : impactAt + (1 - impactAt) * after
   const recovery = clamp((elapsed - contactTime - stop) / (duration - contactTime - stop))
@@ -93,15 +144,33 @@ export function battleFrame(elapsed, duration, stop, prelude = 0, contactTime = 
   const tremorTime = Math.min(stop, 110)
   const tremor = heldMs > 0 && heldMs < tremorTime ? Math.sin(heldMs * .25) * .009 * (1 - heldMs / tremorTime) : 0
   const motionTime = t < impactAt ? t : impactAt + recovery * (1 - impactAt)
-  const castAge = prelude ? prelude + elapsed : 0
-  const castSweep = clamp(castAge / castRelease)
-  const castExit = clamp((castAge - castRelease) / Math.min(175, duration * (1 - launchAt)))
-  const castLift = (1 - (1 - castSweep) ** 3) * (1 - castExit)
-  return { t, recovery, motionTime, tremor, castSweep, castExit, castLift,
-    castEnter: clamp(castAge / castEntrance), castDrift: clamp((castAge - castEntrance) / 1500),
+  const castAge = timing.release ? timing.prelude + elapsed : 0
+  const castEnter = timing.release ? clamp(castAge / timing.entrance) : 0
+  const castDrift = timing.release ? clamp((castAge - timing.entrance) / (timing.release - timing.entrance)) : 0
+  const castExit = timing.release ? clamp((castAge - timing.release) / timing.exit) : 1
+  const castProgress = timing.release ? clamp(castAge / timing.release) : 0
+  return { t, recovery, motionTime, tremor, castExit, castEnter, castDrift, castProgress,
     flight: clamp((t - launchAt) / (impactAt - launchAt)), drive,
     brace: (1 - (1 - wind) ** 2) * (1 - launch), after,
     recoil: t < impactAt ? 0 : Math.exp(-7 * recovery) * Math.cos(8 * recovery) * (1 - recovery) }
+}
+
+export function castPose(frame, cast) {
+  const secondary = cast.role === 'secondary'
+  const delay = secondary ? .18 : 0
+  const progress = clamp((frame.castProgress - delay) / (1 - delay))
+  const lift = smooth(progress / .30) * (1 - smooth(frame.castExit))
+  const gesture = smooth((progress - .30) / .70)
+  return { progress, lift, gesture, weight: secondary ? .62 : 1,
+    sweep: frame.castExit < 1 ? .82 * progress + .18 * frame.castExit : 0 }
+}
+
+export function curseExposure(fighter, event, frame, cast, impacted) {
+  const summoning = fighter.classId === 'ex' && cast ? cast.lift * cast.weight : 0
+  const afflicted = impacted && (event.cue === 'phase' && event.type !== 'dodge' && event.target === fighter.key ||
+    event.statusEffects?.some(effect => effect.kind === 'debuff' && effect.target === fighter.key))
+  const landing = afflicted ? Math.min(1, .58 + frame.after * 5) * (1 - frame.after) ** 1.4 : 0
+  return Math.max(summoning, landing)
 }
 
 // One white exposure and a damped camera kick on release of the frozen hit pose.
@@ -130,44 +199,83 @@ export function standingCardY(ground, z, roll, scale) {
     + scale * (1.085 * Math.abs(Math.cos(roll)) + .775 * Math.abs(Math.sin(roll))) + .06
 }
 
-export function battlePose(slot, a, b, e, frame, reduced, bounds) {
+export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts?.find(item => item.actor === slot.f.key)) {
   const { drive, brace, recovery, recoil, t } = frame
   let x = slot.x, y = slot.y, z = slot.z, roll = slot.roll, scale = slot.scale, width = 1, yaw = 0, pitch = 0
-  if (!reduced && frame.castLift && e.casts?.some(cast => cast.actor === slot.f.key)) y += .25 * frame.castLift
-  const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1
+  const dodging = e.type === 'dodge'
+  const aim = dodging && slot.f.key === e.actor ? dodgePoint(a, b, e) : b
+  const dx = aim.x - a.x, dy = aim.y - a.y, length = Math.hypot(dx, dy) || 1
   const ux = dx / length, uy = dy / length, strength = reduced ? .12 : 1
+  const casting = !reduced && cast && castPose(frame, cast)
+  if (casting && casting.lift > 0) {
+    const { lift, gesture, weight } = casting
+    const support = cast.castStyle === 'support', trick = cast.castStyle === 'trick'
+    const focus = lift * weight
+    const facing = (Math.sign(ux) || (slot.f.side === 'player' ? 1 : -1)) * (cast.role === 'secondary' ? -1 : 1)
+    y += lift * (cast.role === 'secondary' ? .5 : 1) * (support ? .34 : trick ? .26 : .29)
+    z += .20 * focus
+    scale *= 1 + .05 * focus
+    if (support) {
+      roll -= slot.roll * focus
+      yaw += facing * .19 * Math.sin(Math.PI * gesture) * focus
+    } else if (trick) {
+      if (cast.gamble) yaw += facing * Math.PI * 2 * gesture
+      else {
+        x -= facing * .16 * gesture * focus
+        yaw -= facing * .21 * gesture * focus
+      }
+    } else {
+      const lean = .105 * Math.sin(Math.PI * gesture) - .14 * smooth((gesture - .46) / .54)
+      pitch += lean * focus
+      z += .08 * smooth((gesture - .48) / .52) * focus
+    }
+  }
   if (slot.f.key === e.actor) {
     let forward = 0, side = 0, lift = 0, twist = 0
     switch (e.cue) {
       case 'melee': {
         const guard = e.actorClass === 'shielder'
         const reach = e.ko ? .74 * Math.abs(ux) + 1.00 * Math.abs(uy) : .47
-        forward = Math.max(.15, length - (a.scale + b.scale) * reach) * drive - brace * (guard ? .30 : .18)
-        side = guard ? 0 : drive * .24
-        twist = guard ? -.08 * drive : .19 * brace - .29 * drive
-        yaw = guard ? 0 : -.19 * drive * strength
-        lift = drive * .30
-        scale *= 1 + strength * (guard ? .11 : .04) * (drive + brace)
+        const windEnd = guard ? .26 : .22
+        const thrust = clamp((t - windEnd) / (impactAt - windEnd))
+        const load = (1 - (1 - clamp(t / windEnd)) ** 2) * (1 - thrust)
+        const push = t < impactAt ? (guard ? thrust ** 2.65 : thrust ** 1.8) : (1 - recovery) ** (guard ? 2 : 4)
+        forward = Math.max(.15, length - (a.scale + b.scale) * reach) * push - load * (guard ? .055 : .19)
+        side = guard ? 0 : push * (.19 + .15 * Math.sin(Math.PI * push / 2))
+        twist = guard ? 0 : .18 * load - .37 * push
+        yaw -= guard ? 0 : .26 * push * strength
+        pitch -= strength * (guard ? .19 : .07) * push
+        y -= guard ? .16 * load * strength : -.22 * push * strength
+        lift = push * (guard ? .10 : .31)
+        scale *= 1 + strength * (guard ? .16 * load + .10 * push : .04 * (push + load))
         break
       }
       case 'ranged': {
-        const entry = e.followIn ? .40 : 0, exit = e.followOut ? .40 : 0
-        const flank = e.followIn ? -.40 : .40
-        const shift = t < impactAt ? 1 - (1 - clamp(t / .24)) ** 2 : 1 - recovery
-        side = t < impactAt ? entry + (flank - entry) * shift : exit + (flank - exit) * shift
-        twist = -side * .34
+        const draw = Math.sin(Math.PI * clamp(t / launchAt))
+        const release = clamp((frame.motionTime - launchAt) / .28)
+        const kick = Math.sin(Math.PI * Math.min(1, release * 3)) * (1 - release)
+        forward = -.11 * kick
+        twist = (ux || 1) * (.13 * draw - .075 * kick +
+          (e.followIn || e.followOut ? .045 * Math.sin(Math.PI * t) : 0))
+        scale *= 1 - .035 * draw * strength
         break
       }
       case 'magic':
-        lift = .42 * (brace + drive)
-        y += strength * .16 * (brace + drive)
-        twist = .09 * brace - .05 * drive
+        lift = .31 * (brace + drive)
+        y += strength * .24 * (brace + drive)
+        pitch += strength * (.12 * brace - .09 * drive)
+        twist = .06 * brace - .035 * drive
         break
       case 'phase':
-        forward = (length * .76) * drive
-        side = .40 * drive
-        lift = .62 * drive
-        width -= strength * .83 * brace
+        lift = .26 * (brace + drive)
+        y += strength * .19 * (brace + drive)
+        width -= strength * .12 * brace
+        pitch -= strength * .055 * drive
+        break
+      case 'reflect':
+        lift = .13 * (brace + drive)
+        pitch -= strength * .14 * drive
+        scale *= 1 + .07 * strength * (brace + drive)
         break
       case 'status': case 'relay': case 'heal': case 'skip':
         lift = .12 * (brace + drive)
@@ -177,17 +285,19 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds) {
     x += strength * (ux * forward - uy * side)
     y += strength * (uy * forward + ux * side)
     z += strength * lift
-    roll += strength * (twist + frame.tremor)
+    roll += strength * (twist + (e.cue === 'phase' ? 0 : frame.tremor))
   }
   if (slot.f.key === e.target && !e.quiet) {
     if (e.type === 'dodge') {
-      const evade = t < impactAt ? Math.sin(frame.flight * Math.PI / 2) : 1 - recovery
-      x -= uy * evade * .43 * strength
-      y += ux * evade * .43 * strength
-      roll += evade * .20 * strength
+      const shift = clamp((t - .15) / (impactAt - .15))
+      const evade = t < impactAt ? shift * shift * (3 - 2 * shift) : (1 - recovery) ** 2
+      x -= uy * evade * .56 * strength
+      y += ux * evade * .56 * strength
+      roll += evade * .26 * strength
     } else {
       // Start a knockout flight from the held contact pose; ordinary hits spring back.
-      const retreat = (e.heavy ? .22 : .12) * (e.ko && !reduced && t >= impactAt ? 1 : recoil)
+      const retreat = (e.ko ? .22 : e.cue === 'melee' && e.actorClass === 'shielder' ? .29 : e.heavy ? .22 : .12) *
+        (e.ko && !reduced && t >= impactAt ? 1 : recoil)
       x += ux * retreat * strength
       y += uy * retreat * strength
       roll += strength * (frame.tremor + (ux || 1) * recoil * .11)

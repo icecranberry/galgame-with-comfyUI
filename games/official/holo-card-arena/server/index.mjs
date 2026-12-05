@@ -1,5 +1,6 @@
 import { seasonView, refreshTrend, battlePrizes, advanceSeason } from './season.mjs'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { classNames } from '../classes.mjs'
 import {
   addCard, battlePacks, buildCatalog as createCatalog, cardView, editionEntries, EDITION_SIZE, fault, getSeries,
   initialState, isDrawable, isLegacyCard, MAX_BREAKS, needsGeneratedArt, pendingPacks, replaceLegacyCards, revealDelta, rollPack,
@@ -11,6 +12,7 @@ import { createForge, REDRAW_COST } from './forge.mjs'
 
 const SESSION_ID = 'holo-card-arena-collection'
 const TITLE = '嘶啦！闪卡对决'
+const legacyCurseTag = '[咒缚]'
 const packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind })
 
 export default function register(ctx) {
@@ -33,9 +35,19 @@ export default function register(ctx) {
     ctx.db.write(SESSION_ID, TITLE, state, saved?.revision ?? 0)
     return state
   }
+  function versionPrintAssets(card, assets = new Map()) {
+    if (!ctx.holoCards?.printAssetUrl) return card
+    for (const field of ['artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait']) {
+      const url = card[field]
+      if (!url?.startsWith('/')) continue
+      if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url))
+      card[field] = assets.get(url)
+    }
+    return card
+  }
   const catalogRevisions = new Map()
   const catalogRevision = seriesId => catalogRevisions.get(seriesId) || ''
-  const forge = createForge(ctx, { read, update, onPrintReady(id) {
+  const forge = createForge(ctx, { read, update, versionPrintAssets, onPrintReady(id) {
     catalogRevisions.set(Number(id[1]), randomUUID())
   } })
   const dealPack = (state, seriesId, kind) => rollPack(state, buildCatalog(state), seriesId, kind,
@@ -86,12 +98,17 @@ export default function register(ctx) {
       if (isLegacyCard(card.id) && card.artUrl?.startsWith('./assets/')) card.artUrl = `./assets/series-${card.seriesId}.webp`
       return card
     })
-    if (!oldNames.size) return { ...visible, fighters }
+    if (!oldNames.size && !battle.events.some(event => event.text?.includes(legacyCurseTag))) {
+      return { ...visible, fighters }
+    }
     // Older replays keep their original battle data. Update only the names shown to the player.
     const legacyNames = [...oldNames.keys()].sort((a, b) => b.length - a.length)
       .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    const matcher = new RegExp(legacyNames.join('|'), 'g')
-    const updateText = text => text?.replace(matcher, name => oldNames.get(name))
+    const matcher = legacyNames.length ? new RegExp(legacyNames.join('|'), 'g') : null
+    const updateText = text => {
+      const relabeled = text?.replaceAll(legacyCurseTag, `[${classNames.ex}]`)
+      return matcher ? relabeled?.replace(matcher, name => oldNames.get(name)) : relabeled
+    }
     const { result } = battle
     return { ...visible, fighters, intro: updateText(battle.intro), outro: updateText(battle.outro),
       events: battle.events.map(event => ({ ...event, text: updateText(event.text) })),
@@ -135,9 +152,10 @@ export default function register(ctx) {
       totalFoilCount++
       if (card.editionSlot) packFoilCount[card.seriesId]++
     }
+    const assets = new Map()
     return {
       season: seasonView(state), actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
-      cards: ids.map(id => view(state, catalog, id)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
+      cards: ids.map(id => versionPrintAssets(view(state, catalog, id), assets)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, totalFoilCount, packFoilCount, maxBreaks: MAX_BREAKS,
       hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
       favorites: state.favorites || [], redrawCost: REDRAW_COST,
@@ -198,15 +216,7 @@ export default function register(ctx) {
       const print = forge.finishedPrint(card.id)
       if (!shown.owned && print) Object.assign(shown, print)
       shown.printVisible = !needsGeneratedArt(card.rarity) || Boolean(print)
-      if (shown.printVisible && ctx.holoCards?.printAssetUrl) {
-        for (const field of ['artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait']) {
-          const url = shown[field]
-          if (!url?.startsWith('/')) continue
-          if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url))
-          shown[field] = assets.get(url)
-        }
-      }
-      return shown
+      return shown.printVisible ? versionPrintAssets(shown, assets) : shown
     }
     const residentIds = new Set(entries.filter(card => card.available !== false).map(card => card.characterId))
     const missing = state.roster.filter(actor => residentIds.has(actor.id) && actor.expressionSlots > 0 &&
@@ -221,7 +231,10 @@ export default function register(ctx) {
   get('/art', req => {
     const state = read(), catalog = buildCatalog(state)
     const ids = String(req.query?.ids || '').split(',').slice(0, 100)
-    return { tickets: state.wallet.tickets, cards: [...new Set(ids)].filter(id => catalog.has(id) && Object.hasOwn(state.cards, id)).map(id => view(state, catalog, id, true, true)) }
+    const assets = new Map()
+    const cards = [...new Set(ids)].filter(id => catalog.has(id) && Object.hasOwn(state.cards, id))
+      .map(id => versionPrintAssets(view(state, catalog, id, true, true), assets))
+    return { tickets: state.wallet.tickets, cards }
   })
   // Older open clients still call this on inspection. Return the existing print.
   post('/art/prepare', ({ cardId }) => {

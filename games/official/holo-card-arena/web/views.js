@@ -4,7 +4,7 @@
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
     )
-  const classes = { saber: '破锋', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '乖离' }
+  const { classNames: classes, curseDescription, curseSpecialistWeaken } = window.HoloStage
   const lineages = { daily: '日常系', festival: '盛典系', armored: '武装系', awakened: '乖离系' }
   const seriesNames = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
   const seriesInk = ['#f5b800', '#e6324b', '#2b66ff', '#e62e8a']
@@ -68,14 +68,18 @@
   }
   const foilFilter = (pressed) => button('foil-filter', '只看闪卡', { style: 'plain foil-filter', pressed })
   const foilCount = (count) => `<span class="foil-count">✦ 闪卡 <b>${escape(count)}</b></span>`
-  function stamina(c, showHighlight = true) {
+  function staminaWarning(current) {
+    return current === 0 ? '过热 · 攻击和生命 −25%，技能封印' : current === 1 ? '微热 · 仅剩 1 格' : ''
+  }
+  function stamina(c) {
     if (!Number.isInteger(c.stamina) || !Number.isInteger(c.maxStamina)) return ''
-    const warning = c.stamina === 0 ? '过热 · 攻击和生命 −25%，技能封印' : c.stamina === 1 ? '微热 · 仅剩 1 格' : ''
-    return `<small class="arena-stamina" data-heat="${c.stamina}" title="休息一局恢复两格"><strong>当前精力 ${c.stamina}/${c.maxStamina}</strong><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i>${warning ? '<span class="heat-warning">' + warning + '</span>' : ''}${showHighlight && c.highlightMatchesLeft ? '<span>高光 ×' + escape(c.highlightMatchesLeft) + '</span>' : ''}</small>`
+    const warning = staminaWarning(c.stamina)
+    return `<small class="arena-stamina" data-heat="${c.stamina}" title="休息一局恢复两格"><strong>当前精力 ${c.stamina}/${c.maxStamina}</strong><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i>${warning ? '<span class="heat-warning">' + warning + '</span>' : ''}</small>`
   }
   const specialistEffects = {
     saber: '破锋暴击率 +15 个百分点', caster: '魔导主动攻击技能伤害 +10%',
     shielder: '重装反弹所受攻击伤害的 15%', ranger: '游侠首回合闪避率 +15 个百分点',
+    ex: `${classes.ex}使目标攻击降低 ${curseSpecialistWeaken}%`,
   }
   function bondText({ id, detail, level }) {
     const full = level === 3
@@ -85,7 +89,7 @@
       case 'armored': return ['上阵至少 2 张武装系卡', full ? '全队攻击 +15%，队长在全队首回合命中必暴击' : '全队攻击 +8%']
       case 'awakened': return ['上阵至少 2 张乖离系卡', `全队每行动一回合，攻击伤害再提高 ${full ? 7 : 4}%`]
       case 'balanced': return ['上阵 3 种不同职阶', '全员开场获得 12% 生命护盾，克制倍率 +0.10']
-      case 'specialist': return [`3 张卡同属一个非乖离职阶（当前：${classes[detail]}）`, specialistEffects[detail]]
+      case 'specialist': return [`上阵 3 张${classes[detail]}卡`, specialistEffects[detail]]
       case 'ace': return [`2 张 N/R 搭配 1 张 SSR/UR（${detail}）`, '每张 N/R 退场时，存活的王牌攻击 +12%，获得 15% 生命护盾']
       case 'parallel': return [`同一角色至少 2 种不同形态${detail ? '（' + detail + '）' : ''}`, `同角色异形态接棒时，继承 ${full ? 100 : 50}% 剩余护盾与净攻击加成`]
       case 'partners': return [`至少 2 名不同角色有相同作品或性格标签（${detail}）`, `全队攻击和生命 +${full ? 10 : 5}%，援护触发率由 25% 提至 35%`]
@@ -122,24 +126,41 @@
   }
   const combatStats = (c) =>
     `<small class="formation-stats" title="${escape(c.skillEffect)}"><b>${escape(c.skillName)}</b> · ATK <b>${escape(c.atk)}</b> · HP <b>${escape(c.hp)}</b>${c.isFoil ? '<i>闪卡 ×1.1</i>' : ''}</small>`
-  function formationStats(c) {
+  function breakStars(breaks, maxBreaks) {
+    return Array.from({ length: maxBreaks }, (_, index) =>
+      `<i class="break-star"${index < breaks ? ' data-filled' : ''}></i>`).join('')
+  }
+  function formationHeading(c) {
     const breaks = c.breaks ?? 0
     const maxBreaks = c.maxBreaks ?? 5
-    const full = breaks >= maxBreaks
-    const progress = `<small class="formation-break${full ? ' full' : ''}">${full ? '满破' : breaks > 0 ? '突破' : '未突破'} ${escape(breaks)}/${escape(maxBreaks)}</small>`
-    const heat = c.stamina === 0 ? '过热' : c.stamina === 1 ? '微热' : ''
-    const energy = Number.isInteger(c.stamina) && Number.isInteger(c.maxStamina)
-      ? `<small class="formation-energy" data-heat="${escape(c.stamina)}"><span>精力 ${c.stamina}/${c.maxStamina}</span>${heat ? '<span>' + heat + '</span>' : ''}${c.highlightMatchesLeft ? '<span>高光 ×' + escape(c.highlightMatchesLeft) + '</span>' : ''}</small>` : ''
-    return `<small class="formation-numbers">ATK ${escape(c.atk)} · HP ${escape(c.hp)}</small>${progress}${energy}`
+    const label = `突破 ${escape(breaks)}/${escape(maxBreaks)}`
+    return `<strong>${cardName(c)}</strong><span class="formation-break" role="img" aria-label="${label}" title="${label}">${breakStars(breaks, maxBreaks)}</span>`
+  }
+  function formationStamina({ stamina, maxStamina }) {
+    if (!Number.isInteger(stamina) || !Number.isInteger(maxStamina)) return ''
+    const warning = staminaWarning(stamina)
+    const label = `精力 ${stamina}/${maxStamina}${warning ? ' · ' + warning : ''}`
+    const segments = Array.from({ length: maxStamina }, (_, index) =>
+      `<i class="formation-energy-segment"${index < stamina ? ' data-filled' : ''}></i>`).join('')
+    return `<span class="formation-energy" data-heat="${stamina}" role="img" aria-label="${label}" title="${label}">${segments}</span>`
+  }
+  function formationStats(c) {
+    return `<small class="formation-numbers">ATK ${escape(c.atk)} · HP ${escape(c.hp)}</small>`
   }
   function formationSkill(c) {
     return `<details class="formation-skill"><summary aria-label="查看${escape(c.name)}的技能">查看技能</summary>
-      <div><b class="formation-skill-name">${escape(c.skillName || '技能')}</b>${escape(c.skillEffect || '暂无技能说明。')}${c.stamina === 0 ? '<strong>过热 · 攻击和生命 −25%，技能封印</strong>' : ''}</div></details>`
+      <div><b class="formation-skill-name">${escape(c.skillName || '技能')}</b>${escape(c.skillEffect || '暂无技能说明。')}</div></details>`
+  }
+  function formationPassive(open) {
+    return `<details class="formation-passive"${open ? ' open' : ''}>
+      <summary>职阶被动</summary>
+      <p><strong>${escape(classes.ex)}</strong>${escape(curseDescription)}</p>
+    </details>`
   }
   function formationTile(c) {
     const face = button('choose-team',
       `<span class="formation-face">${thumbnail(c)}<b class="formation-mark" hidden></b></span>
-       <span class="formation-caption"><strong>${cardName(c)}</strong><small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' / '))}${c.isFoil ? ' · 闪卡 ×1.1' : ''}</small>${formationStats(c)}</span>`,
+       <span class="formation-caption">${formationHeading(c)}<small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' / '))}</small>${formationStats(c)}</span>${formationStamina(c)}`,
       { value: c.id, style: 'formation-pick' })
     return `<div class="formation-tile" data-skill-card>${face}${formationSkill(c)}</div>`
   }
@@ -151,21 +172,21 @@
     return `<div class="stats card-stats${visibleFoil(c, presentation) ? ' foil-stats' : ''}">${fields.join('')}</div>`
   }
   const nameplate = (c) =>
-    `<div class="card-meta"><b class="grade rank-${escape(c.rarity)}">${escape(c.rarity)}</b>${img(c.classId)}<span>${escape(classes[c.classId])}</span><small>NO.${escape(c.number)}</small></div>`
-  function foilControl(c, wallet, presentation) {
+    `<div class="card-meta"><b class="grade rank-${escape(c.rarity)}">${escape(c.rarity)}</b>
+      <span class="card-class">${img(c.classId)}<strong>${escape(classes[c.classId])}</strong></span>
+      <small>NO.${escape(c.number)}</small></div>`
+  function foilDetails(c, presentation) {
     if (visibleFoil(c, presentation)) return '<div class="foil-edition">✦ KIRA FOIL · 属性 ×1.1</div>'
-    if (!c.owned || !(c.foilCost > 0) || presentation) return ''
-    return `<div class="foil-control">${button('foil-upgrade',
-      `<b>✦ 镀闪升格</b><small>${escape(c.foilCost)} 闪粉</small>`,
-      { value: c.id, style: 'foil-upgrade', disabled: wallet.dust < c.foilCost },
-    )}<small class="foil-preview">ATK ${escape(c.atk)} → ${escape(c.foilAtk)} · HP ${escape(c.hp)} → ${escape(c.foilHp)}</small></div>`
+    return ''
   }
-  function foilStamp(c, presentation) {
-    if (!(presentation?.stamp ?? c.foilUpgradeFromNormal)) return ''
-    const dust = presentation?.dustGain ?? c.dustGain
-    return `<div class="foil-reveal-gain"${presentation ? ' data-swept' : ''} role="status"><b class="foil-stamp" data-foil-stamp>✦ 闪卡升格！</b>${dust > 0 ? `<span class="foil-dust">+${escape(dust)} 闪粉 · 双倍</span>` : ''}</div>`
+  function dustAward(card, compact = false) {
+    const amount = card.dustGain ?? card.overflowDust ?? 0
+    if (amount <= 0) return ''
+    const multiplier = !compact && card.dustMultiplier > 1 ? ` · ×${card.dustMultiplier}` : ''
+    return `+${amount} ${compact ? '闪粉' : '虹彩闪粉'}${multiplier}`
   }
-  const skill = (c) => `<div class="skill"><h3>${escape(c.skillName)}</h3>${description(c.skillEffect)}</div>`
+  const classPassive = (c) => c.classId === 'ex' ? description(classes.ex + ' · ' + curseDescription) : ''
+  const skill = (c) => `<div class="skill"><h3>${escape(c.skillName)}</h3>${description(c.skillEffect)}${classPassive(c)}</div>`
   const band = (caption, text) =>
     `<div class="rail-title"><small>${escape(caption)}</small><h2>${escape(text)}</h2></div>`
   function dataCard(c, action, tail = '', enabled = true, pressed) {
@@ -175,8 +196,17 @@
       { value: c.id, style: `list-card${c.isFoil ? ' foil-card' : ''}`, disabled: !enabled, pressed },
     )
   }
-  function bagTile(card, selected) {
-    const print = button('pick-card', thumbnail(card), { value: card.id, style: 'bag-print', label: '检视' + card.name })
+  function bagTile(card, selected, fresh) {
+    const badge = fresh ? '<span class="bag-new" aria-hidden="true"></span>' : ''
+    const breaks = card.breaks ?? 0
+    const maxBreaks = card.maxBreaks ?? 5
+    const stars = breakStars(breaks, maxBreaks)
+    const print = button('pick-card',
+      `<span class="tile-image">${thumbnail(card)}${badge}</span><strong class="bag-card-name"><span>${cardName(card)}</span></strong>
+       <span class="bag-break" aria-hidden="true">${stars}</span>`, {
+        value: card.id, style: `bag-print catalog-tile owned${card.isFoil ? ' foil-card' : ''}`,
+        label: `${fresh ? '新收录，' : ''}检视 ${card.name}，突破 ${breaks} 次，上限 ${maxBreaks} 次`,
+      })
     const heart = `<svg viewBox="0 0 13 12" shape-rendering="crispEdges" aria-hidden="true">
       <path fill="currentColor" fill-rule="evenodd" d="M1 1h4v1h1v1h1V2h1V1h4v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z M2 2v1H1v2h1v1h1v1h1v1h1v1h1v1h1V9h1V8h1V7h1V6h1V5h1V3h-1V2H9v1H8v1H5V3H4V2z"/>
       <path class="heart-fill" fill="currentColor" d="M2 2v1H1v2h1v1h1v1h1v1h1v1h1v1h1V9h1V8h1V7h1V6h1V5h1V3h-1V2H9v1H8v1H5V3H4V2z"/>
@@ -190,10 +220,10 @@
     const visual = c.printVisible
       ? thumbnail(c)
       : '<i class="unknown-print" aria-hidden="true"></i>'
-    const status = c.owned ? '已收录' : available ? `合成 · ${c.craftCost} 闪粉` : '待发行'
+    const status = c.owned ? '' : `<span class="tile-cost">${available ? `合成 · ${escape(c.craftCost)} 闪粉` : '待发行'}</span>`
     return button(
       c.owned ? 'pick-card' : 'craft',
-      `<span class="tile-image">${visual}${c.printVisible ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${cardName({ name: c.name, isFoil: foil })}</strong><span class="tile-cost">${escape(status)}</span>`,
+      `<span class="tile-image">${visual}${c.printVisible ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${cardName({ name: c.name, isFoil: foil })}</strong>${status}`,
       {
         value: c.id,
         style: `catalog-tile ${c.owned ? 'owned' : 'locked'}${foil ? ' foil-card' : ''}`,
@@ -202,7 +232,11 @@
     )
   }
   function skillCutIn(card, title) {
-    return `<div class="cutin-panel"><div class="cutin-portrait"><img src="${cardArt(card)}" data-fallback="${seriesArt(card.seriesId)}" alt=""></div><div class="cutin-caption"><span>${cardName(card)}</span><strong>${escape(title)}</strong></div></div>`
+    const titleLength = Math.max(1, Array.from(String(title ?? '')).length)
+    return `<div class="cutin-panel">
+      <div class="cutin-portrait"><img src="${cardArt(card)}" data-fallback="${seriesArt(card.seriesId)}" alt=""></div>
+      <div class="cutin-caption"><span>${cardName(card)}</span><strong style="--cutin-title-length:${titleLength}">${escape(title)}</strong></div>
+    </div>`
   }
   const burstEffect = '满 100 点时自动发动并清空能量，以全队平均攻击的 240% 打击目标。'
   function burstHelp(lineage) {
@@ -230,11 +264,30 @@
   function inspectAttributes(p) {
     const c = p.inspect
     const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
-    const redraw = c.owned && !presentation ? actionRow(button('redraw', c.redrawPending ? '重绘中' : `重绘卡面 · ${p.s.redrawCost} 奖券`, {
-      value: c.id, disabled: c.redrawPending || p.s.wallet.tickets < p.s.redrawCost,
-    })) : ''
-    return `${nameplate(c)}${cardStats(c, presentation)}${foilControl(c, p.s.wallet, presentation)}${skill(c)}
-      <div class="career"><span>突破 <b>${c.breaks}/${c.maxBreaks ?? 5}</b></span>${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div>${redraw}`
+    const breaks = c.breaks ?? 0
+    const maxBreaks = c.maxBreaks ?? 5
+    return `<div class="inspect-details"><div class="inspect-meta">${nameplate(c)}
+      <div class="inspect-break">突破 <span aria-hidden="true">${breakStars(breaks, maxBreaks)}</span><b>${breaks}/${maxBreaks}</b></div>
+      </div>${cardStats(c, presentation)}${foilDetails(c, presentation)}${skill(c)}
+      <div class="career">${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div></div>`
+  }
+  function inspectActions(p) {
+    const { inspect: card, foilPresentation, s } = p
+    if (!card.owned) return ''
+    const locked = Boolean(foilPresentation)
+    const cost = s.redrawCost
+    const label = card.redrawPending ? '重绘中' : `重绘卡面，消耗 ${cost} 张赛场奖券`
+    const currency = (icon, amount) =>
+      `<span class="inspect-cost" aria-hidden="true">${img(icon, 'currency-icon--' + icon)}<b>${escape(amount)}</b></span>`
+    const redraw = button('redraw', card.redrawPending ? '重绘中' : `重绘卡面 ${currency('ticket', cost)}`, {
+      value: card.id, style: 'inspect-action', disabled: locked || card.redrawPending || s.wallet.tickets < cost, label, title: label,
+    })
+    if (card.isFoil || !(card.foilCost > 0)) return redraw
+    const foilLabel = `镀闪升格，消耗 ${card.foilCost} 虹彩闪粉`
+    return redraw + button('foil-upgrade', `镀闪升格 ${currency('dust', card.foilCost)}`, {
+      value: card.id, style: 'inspect-action', disabled: locked || s.wallet.dust < card.foilCost,
+      label: foilLabel, title: foilLabel,
+    })
   }
   function revealAttributes(p) {
     const c = p.opened[p.revealedSlots.at(-1)]
@@ -242,12 +295,11 @@
     const gain = {
       new: '首次收录',
       break: `界限突破 · ${c.breaks}/${c.maxBreaks ?? 5}`,
-      dust: `满破转化 · +${c.overflowDust || 0} 虹彩闪粉${c.dustMultiplier > 1 ? ' ×' + c.dustMultiplier : ''}`,
+      dust: '满破转化',
     }
-    const gainLabel = c.foilUpgradeFromNormal && c.gain === 'dust' ? '保留满破' : gain[c.gain] || '已收录'
-    const bonusDust = c.gain === 'break' && c.dustGain > 0 && (!presentation || presentation.showFoil)
-      ? ` · +${c.dustGain} 闪粉` : ''
-    return `${p.compact ? '' : foilStamp(c, presentation)}${nameplate(c)}<span class="gain">${escape(gainLabel + bonusDust)}${pendingPrint(c) ? ' / 显影中' : ''}</span>${cardStats(c, presentation)}${skill(c)}
+    const reward = !presentation && dustAward(c)
+    const gainLabel = [gain[c.gain] || '已收录', reward, pendingPrint(c) && '显影中'].filter(Boolean).join(' · ')
+    return `${nameplate(c)}<span class="gain">${escape(gainLabel)}</span>${cardStats(c, presentation)}${skill(c)}
       ${actionRow(button('inspect-reveal', '单卡检视 ↗', { value: p.revealedSlots.at(-1), foilLock: !!p.foilPresentation }), pendingPrint(c) && button('stash', '放入显影槽', { value: c.id }))}`
   }
   function carouselControls(p) {
@@ -321,7 +373,7 @@
             ['每包', 5],
             ['未拆', s.packs.filter((x) => x.seriesId === series).length],
           ],
-        )}${!s.hasResidents ? description(noResidents) : s.wallet.tickets < selected.price ? actionRow(button('arena', '去赚奖券 ↗')) : ''}`,
+        )}${!s.hasResidents ? description(noResidents) : s.wallet.tickets < selected.price ? description('奖券不足') : ''}`,
         primary('buy', `购入 · ${selected.price} 奖券`, { disabled: !s.hasResidents || s.wallet.tickets < selected.price }),
       )
     }
@@ -332,13 +384,11 @@
           '五张待揭晓',
           'REVEAL / 新卡开封',
           'FLIP',
-          description(p.compact ? '横滑翻开下一张卡。' : '点一张卡背翻开，或按住鼠标划过多张。'),
-          primary('next', p.compact ? '横滑或点此翻牌' : '翻开第一张') + button('reveal-all', '一键全翻'),
+          description(p.compact ? '点卡背或横滑翻牌。' : '点一张卡背翻开，或按住鼠标划过多张。'),
+          '',
         )
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
-      const next = revealedSlots.length < opened.length
-        ? primary('next','翻开下一张') + button('reveal-all','一键全翻')
-        : primary('done','收好卡牌')
+      const next = revealedSlots.length === opened.length && s.packs.length ? primary('open-another', '再开一包') : ''
       return make(
         c.name,
         `REVEAL / ${setNo(revealedSlots.length)} OF 05`,
@@ -358,14 +408,14 @@
         disabled: !!s.activeBattle || !s.hasResidents,
         title: s.activeBattle ? '请先完成当前对战' : !s.hasResidents ? noResidents : '用这张卡进行 1V1 单挑',
       })
-      return make(
+      return { ...make(
         c.name,
         `CARD DETAIL / SERIES ${setNo(c.seriesId)}`,
         'PRINT',
-        p.compact ? '' : inspectAttributes(p) + (stash ? actionRow(stash) : '') + duel,
+        p.compact ? '' : inspectAttributes(p) + (stash ? actionRow(stash) : ''),
         p.compact ? (skip || duel) + button('attributes', '属性', { label: '查看属性' }) : skip,
         visibleFoil(c, presentation),
-      )
+      ), panelAction: p.compact ? '' : duel }
     }
     if (v === 'arena') {
       const lineupHint = s.hasResidents ? '拆开卡包后即可编队。' : noResidents
@@ -406,7 +456,7 @@
       .map(fighter => s.cards.find(card => card.id === fighter.id)).filter(Boolean)
     const staminaRows = rematchCards.map(card => {
       if (!Number.isFinite(card.stamina) || !Number.isFinite(card.maxStamina)) return ''
-      return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card, false)}</div>`
+      return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card)}</div>`
     }).join('')
     const openedLoot = loot && loot.id === s.lastOpen?.packId
     const lootAction = pack ? primary('loot', '拆开战利包') : openedLoot ? primary('loot', '查看已拆卡牌') : ''
@@ -432,17 +482,23 @@
     const breakthrough = card.didLimitBreak
     const upgraded = card.didFoilUpgrade
     const foil = upgraded || card.drawnIsFoil
-    const short = compact && breakthrough && foil
+    const conversion = card.gain === 'dust'
+    const reward = dustAward(card, compact)
+    const repeatFoil = foil && !upgraded && reward
+    const short = compact && foil && (breakthrough || conversion)
     const marks = []
+    if (conversion) marks.push(`<b class="dust-result">${short ? '转化' : '满破转化'}</b>`)
     if (breakthrough) {
       const text = card.isMaxBreakNow ? (short ? '满破' : '满破达成') : (short ? '突破' : '界限突破')
       marks.push(`<b class="break-result">${text}</b>`)
     }
     if (foil) {
-      const text = upgraded ? (short ? '镀闪' : '已镀闪') : (short ? '闪卡' : '抽中闪卡')
+      const text = upgraded ? (short ? '镀闪' : '已镀闪')
+        : repeatFoil ? (short ? '重闪' : '重复闪卡') : (short ? '闪卡' : '抽中闪卡')
       marks.push(`<b class="foil-result">${text}</b>`)
     }
-    return marks.length ? `<span class="reveal-result">${marks.join(' ')}</span>` : ''
+    if (!marks.length && !reward) return ''
+    return `<span class="reveal-result"><span class="reveal-result-marks">${marks.join('')}</span>${reward ? `<strong class="reveal-reward">${escape(reward)}</strong>` : ''}</span>`
   }
   function stageTools(p) {
     if (p.v === 'binder') {
@@ -451,19 +507,19 @@
 
     }
     if (p.v === 'reveal') {
-      const c = p.opened[p.revealedSlots.at(-1)]
       const numbers=p.opened.map((card,i)=>{
         const open=p.revealedSlots.includes(i)
         const settled=open && !p.foilPresentation?.pendingSlots.has(i)
         const fresh=open && window.HoloStage.isNewReveal(card) &&
           (settled || p.foilPresentation.newSlots.has(i))
-        const title=open ? (fresh ? '首次收录 · ' : '') + card.name : '待揭晓'
+        const title = open ? [fresh && '首次收录', card.name, settled && card.gain === 'dust' && '满破转化',
+          settled && dustAward(card)].filter(Boolean).join(' · ') : '待揭晓'
         const number=setNo(i+1)
         const heading='<span>'+number+(fresh ? '<span class="new-slot-mark">NEW</span>' : '')+'</span>'
         return button('inspect-reveal',heading+(settled ? revealResult(card,true) : ''),{value:i,disabled:!open,foilLock:!!p.foilPresentation && open,
           pressed:i===p.revealedSlots.at(-1),title})
       })
-      return `<div class="turn-count">${numbers.join('')}</div>${p.compact && c ? foilStamp(c, p.foilPresentation?.card === c ? p.foilPresentation : null) : ''}`
+      return `<div class="turn-count">${numbers.join('')}</div>`
     }
     if (p.v === 'inspect') {
       const result = !p.foilPresentation && revealResult(p.inspectResult)
@@ -472,15 +528,21 @@
     }
     if (p.v === 'fight') {
       const slots = p.battleSlots
-      const bars = slots.map(({ f }) =>
+      const anchored = slots.length > 2
+      const bars = slots.map(({ f }, i) =>
         `<div class="fighter-health" data-fighter="${escape(f.key)}" data-side="${escape(f.side)}"
           role="meter" aria-label="${escape(f.name + ' 生命值')}" aria-valuemin="0" aria-valuemax="${escape(f.hp)}" aria-valuenow="${escape(f.hp)}">
           <div class="health-heading"><b>${cardName(f)}</b><span class="health-delta"></span></div>
           <span class="health-track"><i class="health-trail"></i><i></i><i class="shield-track"></i></span>
-          <span class="health-count"><b class="health-shield"></b><strong>${escape(f.hp)}</strong><span class="health-max"> / ${escape(f.hp)}</span></span></div>`
+          <span class="health-count"><b class="health-shield"></b><strong>${escape(f.hp)}</strong><span class="health-max"> / ${escape(f.hp)}</span></span>
+          ${anchored ? `<svg class="health-masks" width="0" height="0" aria-hidden="true">
+            <mask id="fighter-health-mask-${i}" maskContentUnits="objectBoundingBox">
+              <rect width="1" height="1" fill="white"/><path fill="black"/>
+            </mask>
+          </svg>` : ''}</div>`
       )
       return (p.compact ? '<div id="matchup"><b></b><span></span></div>' : '')
-        + `<div id="fight-health" class="${slots.length > 2 ? 'card-health-layer' : ''}">${bars.join('')}</div>`
+        + `<div id="fight-health" class="${anchored ? 'card-health-layer' : ''}">${bars.join('')}</div>`
         + '<div id="impact" aria-hidden="true"><small></small><strong></strong><div class="impact-marks"></div></div>'
     }
     return ''
@@ -502,6 +564,7 @@
     stageTools, skillCutIn,
     burstEffect, burstHelp, energyMeters,
     inspectAttributes,
+    inspectActions,
     revealAttributes,
     carouselControls,
     dataCard,
@@ -509,9 +572,12 @@
     bagTile,
     cardName,
     foilCount,
+    formationHeading,
     foilFilter,
     formationStats,
+    formationStamina,
     formationSkill,
+    formationPassive,
     formationTile,
     thumbnail,
     bondSummary,

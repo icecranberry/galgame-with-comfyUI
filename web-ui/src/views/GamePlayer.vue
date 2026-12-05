@@ -173,11 +173,17 @@ async function dispatch(method, args) {
       cardTiltRequested.value = args.active
       return { ok: true }
     }
+    case 'holo.audio.load':
     case 'trpg.audio.load': {
-      if (!isOfficialTrpg() || typeof args.file !== 'string' || !/^(?:bgm\/(?:explore|tense)\.mp3|ambience\/rain\.ogg|sfx\/[a-z0-9_]+\.ogg)$/.test(args.file)) {
+      const holo = method === 'holo.audio.load'
+      const pattern = holo
+        ? /^(?:bgm\/(?:lounge|battle|intense)\.mp3|sfx\/[a-z0-9_]+\.ogg)$/
+        : /^(?:bgm\/(?:explore|tense)\.mp3|ambience\/rain\.ogg|sfx\/[a-z0-9_]+\.ogg)$/
+      if (!(holo ? isOfficialHolo() : isOfficialTrpg()) || typeof args.file !== 'string' || !pattern.test(args.file)) {
         throw new Error('音频资源不可用')
       }
-      const response = await fetch(`/game-assets/trpg-simulator/web/assets/audio/${args.file}`, { signal: abort.signal })
+      const slug = holo ? 'holo-card-arena' : 'trpg-simulator'
+      const response = await fetch(`/game-assets/${slug}/web/assets/audio/${args.file}`, { signal: abort.signal })
       if (!response.ok) throw new Error('音频资源不可用')
       return response.arrayBuffer()
     }

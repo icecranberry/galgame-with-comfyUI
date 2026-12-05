@@ -94,12 +94,13 @@ export function createCardBacks(prints, maxAnisotropy) {
 }
 
 let starTextures, bezelTexture, bezelEtching
-function frontMaterial(body, prints, data, rank, width, sweep) {
+function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
   const uniforms = {
     uTime: { value: 0 },
     uRarityLevel: { value: rank },
     flash: { value: 0 },
     uSkillSweep: { value: 0 },
+    uSkillWeight: { value: 1 },
     seed: { value: seedFor(data.id) % 113 },
     coating: { value: data.coating || 0 },
     uIsFoil: { value: Number(!data.mystery && !!data.isFoil) },
@@ -123,7 +124,7 @@ function frontMaterial(body, prints, data, rank, width, sweep) {
   if (rank < 2) {
     if (data.mystery) uniforms.face = prints.cardBacks.material(data, width, false).uniforms.baseMap
     else {
-      const sheet = prints.sheet('webgl-front', data, width, () => {
+      const sheet = frontSheet ?? prints.sheet('webgl-front', data, width, () => {
         uniforms.face.value.needsUpdate = true
         if (uniforms.spotPlate) uniforms.spotPlate.value.needsUpdate = true
       })
@@ -134,7 +135,7 @@ function frontMaterial(body, prints, data, rank, width, sweep) {
   } else {
     const textures = []
     const accent = new T.Color()
-    const sheet = prints.sheet('layers', data, width, () => {
+    const sheet = frontSheet ?? prints.sheet('layers', data, width, () => {
       for (const texture of textures) texture.needsUpdate = true
       accent.set(sheet.layers.accentColor)
       if (rank === 4 && sheet.layers.featureCenter) {
@@ -188,7 +189,7 @@ function frontMaterial(body, prints, data, rank, width, sweep) {
 }
 
 export function HoloCard3D(prints, data = {}, {
-  printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false,
+  printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false, frontSheet,
 } = {}) {
   const body = new T.Group(), w = 1.55, h = 2.17, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
@@ -206,7 +207,7 @@ export function HoloCard3D(prints, data = {}, {
   // The shadow-map bias is comparable to the width of the bevel. Cast the
   // silhouette onto the table without letting the rim shadow its own reflection.
   mesh(body, rim, stock).castShadow = true
-  const front = frontMaterial(body, prints, data, rank, printWidth, sweep)
+  const front = frontMaterial(body, prints, data, rank, printWidth, sweep, frontSheet)
   const { uIsFoil, uFoilSweep } = front.uniforms
   if (rank >= 2 || uIsFoil.value) finishBevel(stock, front.uniforms, rank, w, h)
   if (rank === 4) {
@@ -386,6 +387,8 @@ export function animatePackSeal(strip) {
   }
 }
 
+let packShellTemplates
+
 export function BoosterPack3D(prints, series) {
   const pack = new T.Group(), lower = new T.Group(), strip = new T.Group()
   pack.add(lower, strip)
@@ -399,11 +402,19 @@ export function BoosterPack3D(prints, series) {
     color: 0xc4ccd7, metalness: 0.89, roughness: 0.31, clearcoat: 0.3, side: T.DoubleSide,
   })
   const graphite = new T.MeshStandardMaterial({ color: 0x272c31, metalness: 0.74, roughness: 0.3 })
-  for (const [part, start, end, material] of [[lower,0,CUT,foil],[strip,CUT,1,seal]]) {
-    const shell = mesh(part, wrapper(start, end, 1), material)
+  // All series share the same shape. Keep the templates offstage so each pack
+  // owns its disposable buffers and the front seal can deform independently.
+  packShellTemplates ??= [[0, CUT], [CUT, 1]].map(([start, end]) => ({
+    front: wrapper(start, end, 1),
+    back: wrapper(start, end, -1),
+    edge: foldedEdges(start, end),
+  }))
+  for (const [index, [part, material]] of [[lower, foil], [strip, seal]].entries()) {
+    const { front, back, edge } = packShellTemplates[index]
+    const shell = mesh(part, front.clone(), material)
     shell.castShadow = true
-    mesh(part, wrapper(start, end, -1), silver)
-    mesh(part, foldedEdges(start, end), silver)
+    mesh(part, back.clone(), silver)
+    mesh(part, edge.clone(), silver)
   }
   slab(lower, 1.93, 0.026, 0.16, 0.011, graphite, 0, 1.18, 0, 0.003)
   for (const lineV of [0.033,0.963]) {

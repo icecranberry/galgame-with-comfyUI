@@ -1,5 +1,6 @@
 import { battleCue } from '../battleCue.mjs'
 import { highStar, lowStar, isTeamMode, teamBonds } from '../bonds.mjs'
+import { classNames, curseWeaken, curseSpecialistWeaken } from '../classes.mjs'
 import { skillById } from './skillsCatalog.mjs'
 
 const burstNames = { daily: '日常大暴走', festival: '盛夏三重奏', armored: '武装齐射', awakened: '乖离终章', parallel: '全灵基解放' }
@@ -14,8 +15,11 @@ function attackBonus(f) {
   return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, 'inspired')
 }
 function attackStat(f) {
-  return active(f, 'swappedAtk') || f.card.atk * Math.max(.1,
-    1 + attackBonus(f) - f.penalty - active(f, 'weak') - active(f, 'frost'))
+  const curse = active(f, 'curse')
+  const swapped = active(f, 'swappedAtk')
+  if (swapped) return swapped * (1 - curse)
+  return f.card.atk * Math.max(.1,
+    1 + attackBonus(f) - f.penalty - Math.max(active(f, 'weak'), curse) - active(f, 'frost'))
 }
 function clearBuff(f, one = false) {
   if (f.shield) {
@@ -31,14 +35,14 @@ function clearBuff(f, one = false) {
   f.bonusResistance = one ? Math.max(0, f.bonusResistance - (f.passive.growth?.resistance || 0)) : 0
 }
 function cleanse(f) {
-  for (const key of ['weak', 'frost', 'silence', 'swappedAtk']) delete f.status[key]
+  for (const key of ['weak', 'curse', 'frost', 'silence', 'swappedAtk']) delete f.status[key]
   f.dots = []
   f.penalty = f.vulnerable = f.skip = 0
   f.skipReason = ''
 }
 function hasAilment(f) {
   return f.dots.length || f.skip || f.penalty || f.vulnerable ||
-    ['weak', 'frost', 'silence'].some(key => active(f, key))
+    ['weak', 'curse', 'frost', 'silence'].some(key => active(f, key))
 }
 function markEffect(effects, fighter, kind) {
   const target = fighter.card.key
@@ -65,9 +69,9 @@ export function combat(mode, fighters, random, advantage) {
   const pendingCasts = []
   // Pre-strike buffs (including growth) resolve even if the strike subsequently misses.
   const pendingEffects = []
-  function announce(f, title = f.skill.name) {
+  function announce(f, title = f.skill.name, timing = f.skill?.trigger[0]) {
     if (pendingCasts.some(cast => cast.actor === f.card.key && cast.title === title)) return
-    pendingCasts.push({ actor: f.card.key, title })
+    pendingCasts.push({ actor: f.card.key, title, timing })
   }
   const teams = {}
   for (const side of ['player', 'enemy']) {
@@ -121,7 +125,7 @@ export function combat(mode, fighters, random, advantage) {
     if (p.steal && f.stacks >= p.stackLimit) return null
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null
     f.uses++
-    announce(f)
+    announce(f, s.name, timing)
     return choose(p, f)
   }
   function empower(f, p) {
@@ -152,6 +156,12 @@ export function combat(mode, fighters, random, advantage) {
   function onContact(f, t, p, contact) {
     // Contact may resolve after damage reactions. Keep its ink on the original hit.
     const effects = contact ? contact.statusEffects || [] : pendingEffects
+    if (contact && f.card.classId === 'ex' && f.actions % 2 === 1) {
+      const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken
+      status(t, 'curse', percent / 100, 1)
+      markEffect(effects, t, 'debuff')
+      contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`
+    }
     if (p.weaken) status(t, 'weak', p.weaken, p.duration)
     if (p.frost) status(t, 'frost', p.frost, p.duration)
     if (p.silence && !resist(t, 'silence')) {
