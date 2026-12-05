@@ -45,8 +45,6 @@ const float TAU = 6.28318530718;
 ${platinumEdge}
 #endif
 const vec3 silver = vec3(.66,.80,.92);
-const vec3 gold = vec3(1.,.57,.17);
-const vec3 violet = vec3(.56,.035,1.);
 mat2 rot2D(float a) {
   float s = sin(a), c = cos(a);
   return mat2(c,-s,s,c);
@@ -95,16 +93,17 @@ float orbit(vec2 p, float radius, float ticks, float turn) {
   // wrap would blur one spoke and alias the rest as the dial rotates.
   float da=length(fwidth(p))/max(r*TAU,.001);
   float w=max(.012,da*ticks*.48);
-  float teeth=1.-smoothstep(.108-w,.108+w,abs(fract(a*ticks+.5)-.5));
-  teeth=mix(teeth,.216,smoothstep(.30,.70,w));
+  float teeth=1.-smoothstep(.077-w,.077+w,abs(fract(a*ticks+.5)-.5));
+  teeth=mix(teeth,.154,smoothstep(.30,.70,w));
 #endif
   float longTicks = band(a*ticks*.25,.073);
-  float tick = teeth*lineAt(r-radius,.007 + .006*longTicks);
 #if BACK_LEVEL == 3
+  float tick=teeth*lineAt(r-radius,.0045+.0045*longTicks);
   float dashPhase=cos(a*TAU*12.);
   float dashAA=max(.05,fwidth(dashPhase)*.55);
-  float dashed=smoothstep(.27-dashAA,.27+dashAA,dashPhase)*lineAt(r-radius+.022,.0018);
+  float dashed=smoothstep(.27-dashAA,.27+dashAA,dashPhase)*lineAt(r-radius+.015,.0009);
 #else
+  float tick = teeth*lineAt(r-radius,.007 + .006*longTicks);
   float dashed = smoothstep(.22,.32,cos(a*TAU*12.))*lineAt(r-radius+.022,.0018);
 #endif
   return .72*tick + dashed + .43*lineAt(r-radius-.011,.0011);
@@ -138,12 +137,14 @@ vec3 iceCell(vec2 q, float salt) {
   }
   return vec3(normal,sqrt(next)-sqrt(near));
 }
-vec3 facets(vec2 p,float scale, float salt,vec3 halfEye) {
-  vec3 cell=iceCell(p*scale,salt);
+vec3 facets(vec2 p,float scale,vec3 cell,vec3 halfEye) {
   float shine=pow(max(0.,dot(normalize(vec3(cell.xy*1.5,1.)),halfEye)),37.);
-  vec3 dye=mix(violet,gold,smoothstep(-.18,.12,cell.x));
-  float cut=(1.-smoothstep(.009,.055,cell.z));
-  return dye*(.025+.53*shine+.21*cut*shine);
+  float sweep=dot(p,vec2(.73,.55))-.09*sin(uTime*.59)-dot(uTilt,vec2(.76,.39));
+  float pulse=exp(-sweep*sweep/.009);
+  float gate=shine*(smoothstep(.04,.32,length(uTilt))+.24*pulse);
+  float cut=1.-smoothstep(0.,max(.045,fwidth(p.y)*scale*1.5),cell.z);
+  return vec3(.004,.002,.008)*(.5+cell.y)+vec3(.064,.015,.175)*gate
+       +champagneFace*cut*gate*.13;
 }
 #endif
 #if BACK_LEVEL == 4 && BACK_DETAIL == 1
@@ -237,8 +238,7 @@ void main() {
   color=mix(surface,dye*(.48+.52*ink),refGate*smoothstep(.14,.70,metal)*.88);
   color+=silver*m.g*traceLight(uv,uTime)*.22;
 #else
-  vec3 dye=gold;
-  color=screenLight(ink,dye*(.03+.22*metal)*(.45+.55*cos(rake*12.+uTime*.5)));
+  color=ink*(.92+.15*brush)+champagneFace*metal*.14*studioStrip(rake,.16);
 #endif
 #else
   float coreKeep=1.-logo;
@@ -246,15 +246,29 @@ void main() {
   vec2 space=q-uTilt*.045*vec2(1.,1.4);
   float lattice=max(lineAt(fract((space.x+space.y)*14.+.5)-.5,.024),lineAt(fract((space.x-space.y)*14.+.5)-.5,.024));
   float t=uTime;
-  vec3 inset=vec3(.018,.006,.041)+violet*(.046*lattice+.26*exp(-length(space)*9.));
-  inset+=vec3(.75,.61,1.)*stars(space,24.,37.,halfEye)*.86;
+  vec3 inset=vec3(.006,.0035,.010)+vec3(.012,.006,.019)*lattice;
+  inset+=vec3(.015,.006,.026)*exp(-length(space)*8.)*(.84+.16*cos(t*.63));
   vec2 dial=q-uTilt*.014;
-  inset+=gold*orbit(dial,.213,64.,t*.24)+violet*.50*orbit(dial,.263,36.,-t*.10);
-  color=mix(ink,inset,m.a*coreKeep*(1.-smoothstep(.10,.60,metal)));
-  vec3 ice=facets(q,9.,5.,halfEye)+.47*facets(q,21.,46.,halfEye);
-  color=screenLight(color,ice*m.b*coreKeep*(1.-.88*m.a));
-  color+=gold*(.64*relief+.18*metal*exp(-abs(rake)*11.));
-  color+=coreKeep*gold*stars(q,12.,9.,halfEye)*m.b*1.7;
+  float dialLight=.42+.32*pow(.5+.5*cos(atan(dial.y,dial.x)+t*.32),3.);
+  inset+=champagneFace*dialLight*orbit(dial,.253,64.,t*.24);
+  inset+=vec3(.092,.048,.123)*orbit(dial,.206,36.,-t*.10);
+  color=mix(ink,inset,m.a);
+  vec3 crystal=iceCell(q*9.,5.);
+  vec3 ice=facets(q,9.,crystal,halfEye)+.32*facets(q,21.,iceCell(q*21.,46.),halfEye);
+  color+=ice*(1.-m.a);
+  // Each shield plane has a registered die height. Use it to turn the
+  // stripbox across a cut, keeping the flat faces and the bevel distinct.
+  float plane=metal*(1.-logo);
+  float phase=rake*1.42+plane*.64+q.y*.19+.04*sin(t*.56);
+  float sheen=.28+.43*plane+.27*cos(phase*TAU);
+  vec3 alloy=mix(champagneValley,champagneFace,clamp(sheen,0.,1.));
+  alloy=mix(alloy,champagnePeak,.80*studioStrip(phase-.17,.10));
+  alloy*=.94+.06*brush;
+  alloy=mix(alloy,champagnePeak,relief*.75);
+  color=mix(color,alloy,smoothstep(0.,.38,metal));
+  vec2 shadowTap=vec2(-1.8,3.8)/vec2(640.,896.);
+  float shadow=smoothstep(.75,.96,texture2D(backMaskMap,uv+shadowTap).r);
+  color*=1.-.76*shadow*coreKeep;
 #elif BACK_LEVEL == 4
   float t=uTime;
   vec2 deep=q-uTilt*.085;
@@ -293,6 +307,7 @@ void main() {
   color+=vec3(.97,.96,1.)*m.g*traceLight(uv,t)*.30;
   color+=platinum*.048*relief;
 #endif
+#if BACK_LEVEL == 4
   // The raised die catches studio light after the recessed optics; additive highlights stay HDR.
   float spec=exp(-abs(rake+sin(uTime*.56)*.07)*15.);
   // A separate die normal follows the registered metal edges in card coordinates.
@@ -301,14 +316,10 @@ void main() {
                        texture2D(backMaskMap,uv+vec2(0.,texel.y)).r-texture2D(backMaskMap,uv-vec2(0.,texel.y)).r);
   vec3 dieNormal=normalize(vec3(-1.85*bevelSlope+vec2(.08,-.13)*sign(q.x+q.y),1.));
   float dieSpec=pow(max(0.,dot(dieNormal,halfEye)),48.);
-#if BACK_LEVEL == 4
   color=mix(color,opal*(.51+.55*facetValue),logo*spec*.68);
   color+=logo*.055*spec*platinum + relief*platinum*.070 + alloy*metal*dieSpec*.047;
   vec4 jewels=settingFlares(uv);
   color=color*(1.-min(jewels.a,.48)*vec3(.91,.78,.56))+jewels.rgb;
-#else
-  color+=logo*(.055+(.32+.10*uRarityLevel)*spec)*silver
-         + (.14+.32*spec)*relief*silver + silver*metal*dieSpec*.27;
 #endif
 #endif
 #if BACK_LEVEL == 4
@@ -339,9 +350,12 @@ void main() {
     color=kiraScreen(color,mask*prism*metal*silverGlint*.10);
 #endif
 #if BACK_LEVEL == 3
-    prism=mix(vec3(.48,.20,.69),vec3(1.,.79,.40),.5+.5*cos(rake*9.+uTime*.57));
+    prism=mix(champagneFace,prism,.42);
   #if BACK_DETAIL == 1
-    color+=mask*prism*stars(q,39.,71.,halfEye)*(.18+.44*m.b);
+    float openIce=(1.-texture2D(machiningMap,uv).a)*(1.-m.a)*(1.-metal);
+    float crystalFlash=pow(max(0.,dot(normalize(vec3(crystal.xy*1.5,1.)),halfEye)),16.);
+    float fire=openIce*(.16+.84*crystalFlash)+relief*metal;
+    color+=mask*fire*prism*(stars(q,32.,71.,halfEye)*.92+kiraDust(uv,vec2(118.,164.),uTilt,uTime,.90,0.)*.46);
   #endif
 #endif
     float rail=lineAt(edge-.015,.0022);
@@ -360,7 +374,13 @@ void main() {
   #endif
   #endif
     vec2 px=vec2(uv.x,1.-uv.y)*vec2(640.,896.);
-#if BACK_LEVEL == 2 || BACK_LEVEL == 3
+#if BACK_LEVEL == 3
+    vec2 stamp=(px-vec2(402.,804.))/vec2(116.,22.);
+    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(1.)))) {
+      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
+      color=mix(color,mix(champagneFace,prism,.22),mark*mask);
+    }
+#elif BACK_LEVEL == 2
     // The edition name is engraved permanently. The star and first word
     // of the existing foil stamp register in the second line of the plaque.
     vec2 stamp=(px-vec2(301.,837.))/vec2(116.,22.)/.80;
@@ -481,9 +501,8 @@ export function finishBevel(stock, surface, rank, width, height) {
       float value=dot(outgoingLight,vec3(.2126,.7152,.0722));
       ${rank===2
         ? 'outgoingLight=mix(outgoingLight,vec3(value),backLip*(1.-rimCoat));'
-        : `vec3 gilt=mix(vec3(.195,.102,.024),vec3(.807,.565,.205),value/(.38+value));
-           gilt=mix(gilt,vec3(1.,.922,.716),smoothstep(.65,2.,value)*.87);
-           outgoingLight=mix(outgoingLight,gilt*(.49+.51*value),backLip);`}` : ''}
+        : `vec3 backSteel=mix(vec3(.012,.010,.018),vec3(.49,.45,.38),smoothstep(.10,1.2,value));
+           outgoingLight=mix(outgoingLight,backSteel,backLip*(1.-rimCoat));`}` : ''}
       #include <opaque_fragment>`)
   }
   stock.customProgramCacheKey=()=> 'card-kira-bevel-' + rank

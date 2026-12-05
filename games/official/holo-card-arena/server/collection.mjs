@@ -10,10 +10,14 @@ export const SERIES = [
   { id: 4, name: '乖离与秘藏', price: 40 },
 ]
 export const RARITIES = ['N', 'R', 'SR', 'SSR', 'UR']
+export const STARTER_SERIES = SERIES.slice(0, 2)
+export const needsGeneratedArt = rarity => rarity === 'SSR' || rarity === 'UR'
 const PACK_SIZE = 5
-// Each slot rolls independently. Convert the previous per-pack chances of at least one hit to per-slot thresholds.
-const [urChance, ssrOrHigherChance, srOrHigherChance] = [0.0139, 0.0766, 0.1997]
-  .map(packChance => 1 - (1 - packChance) ** (1 / PACK_SIZE))
+// Exclusive per-card weights out of 1,000, combined into cumulative roll thresholds.
+const [urWeight, ssrWeight, srWeight] = [6, 10, 20]
+const urChance = urWeight / 1000
+const ssrOrHigherChance = (urWeight + ssrWeight) / 1000
+const srOrHigherChance = (urWeight + ssrWeight + srWeight) / 1000
 const rOrHigherChance = srOrHigherChance + (1 - srOrHigherChance) * (23.4 / 95.4)
 const EDITION_QUOTAS = { UR: 5, SSR: 10, SR: 20, R: 30, N: 35 }
 const EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]) => Array(count).fill(rarity))
@@ -83,6 +87,7 @@ export function syncRoster(state, residents = []) {
       id: row.id, name: row.name, active: true, artUrl: row.artUrl || '',
       characterTraits: [...new Set(row.characterTraits || [])], standingUrl: row.standingUrl || '',
       expressions: (row.expressions || []).map(slot => typeof slot === 'string' ? slot : slot.url).filter(Boolean).slice(0, 16),
+      expressionSlots: row.expressionSlots || 0,
       artIndex: prior?.artIndex ?? row.artIndex ?? state.roster.length % 4,
     }
     if (!prior) {
@@ -117,8 +122,12 @@ export function hash(text) {
   return h >>> 0
 }
 
+export function battlePacks(battle) {
+  if (!battle?.result.won) return []
+  return [battle.drop, ...(battle.prizes?.extraPacks || [])].filter(Boolean)
+}
 export function pendingPacks(state) {
-  return [...state.packs, state.activeBattle?.drop, ...(state.activeBattle?.prizes?.extraPacks || [])].filter(Boolean)
+  return [...state.packs, ...battlePacks(state.activeBattle)].filter(Boolean)
 }
 
 function syncEditions(state) {
@@ -179,7 +188,10 @@ export function buildCatalog(state) {
         const collectionOrder = index * RARITIES.length + tier + 1
         const serial = String(collectionOrder).padStart(3, '0')
         const total = String(state.roster.length * RARITIES.length).padStart(3, '0')
-        const cutoutUrl = actor.expressions[skillSeed % actor.expressions.length] || actor.standingUrl || ''
+        const expressions = actor.expressions || []
+        const expression = expressions.length ? expressions[skillSeed % expressions.length] : ''
+        const fallbackPortrait = expression ? '' : actor.standingUrl || actor.artUrl || ''
+        const cutoutUrl = expression || fallbackPortrait
         const scene = `./assets/series-${series.id}.webp`
         const layered = tier >= 3 && Boolean(cutoutUrl)
         result.set(id, {
@@ -189,7 +201,7 @@ export function buildCatalog(state) {
           atk: Math.round(baseAtk * rarityPercent / rarityBase * ({ festival: .97, armored: 1.05, awakened: 1.04 }[lineage] || 1)),
           hp: Math.round(baseHp * rarityPercent / rarityBase * ({ festival: 1.05, armored: .97 }[lineage] || 1)),
           skillId: skill.id, skillName: skill.name, skillEffect: skill.description, quote: QUOTES[seed % QUOTES.length],
-          cutoutUrl, artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
+          cutoutUrl, fallbackPortrait, artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene, sceneSubjectUrl: layered ? cutoutUrl : '',
           artIndex: actor.artIndex, artStatus: 'fallback', craftCost: CRAFT_COST[tier],
         })

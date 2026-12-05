@@ -1,3 +1,4 @@
+import { battleCue } from '../battleCue.mjs'
 import { highStar, lowStar, isTeamMode, teamBonds } from '../bonds.mjs'
 import { skillById } from './skillsCatalog.mjs'
 
@@ -39,6 +40,10 @@ function hasAilment(f) {
   return f.dots.length || f.skip || f.penalty || f.vulnerable ||
     ['weak', 'frost', 'silence'].some(key => active(f, key))
 }
+function markEffect(effects, fighter, kind) {
+  const target = fighter.card.key
+  if (!effects.some(effect => effect.target === target && effect.kind === kind)) effects.push({ target, kind })
+}
 export function combat(mode, fighters, random, advantage) {
   const relay = isTeamMode(mode)
   const board = fighters.map(card => {
@@ -55,6 +60,15 @@ export function combat(mode, fighters, random, advantage) {
   for (const f of board) if (f.passive.priority) f.next = firstSlot - .01 + f.next * .001
   let tick = 0
   const events = [], fallen = []
+  // A single activation can pay HP, strike several times and then heal.
+  // Attach its announcement to the first resulting replay event, including simultaneous counters.
+  const pendingCasts = []
+  // Pre-strike buffs (including growth) resolve even if the strike subsequently misses.
+  const pendingEffects = []
+  function announce(f, title = f.skill.name) {
+    if (pendingCasts.some(cast => cast.actor === f.card.key && cast.title === title)) return
+    pendingCasts.push({ actor: f.card.key, title })
+  }
   const teams = {}
   for (const side of ['player', 'enemy']) {
     const members = board.filter(f => f.card.side === side)
@@ -68,20 +82,33 @@ export function combat(mode, fighters, random, advantage) {
   const opponents = f => living().filter(t => t !== f && (mode === 'royale' || t.team !== f.team))
   function event(f, t, type, text, damage = 0, extra = {}) {
     const lucky = !!extra.skillId && f.skill?.chance === .05
-    events.push({ actor: f.card.key, target: t.card.key, type, damage, hp: t.hp, actorHp: f.hp, shield: t.shield, lucky,
-      actorShield: f.shield, turn: f.turn, targetTurn: t.turn, dead: !t.hp, text, ...extra })
+    const snapshot = { actor: f.card.key, target: t.card.key, type, damage, hp: t.hp, actorHp: f.hp, shield: t.shield, lucky,
+      actorShield: f.shield, turn: f.turn, targetTurn: t.turn, dead: !t.hp, text,
+      actorClass: f.card.classId, targetClass: t.card.classId, advantage: 1,
+      absorbed: 0, shieldBroken: false, blocked: false, ...extra }
+    if (type === 'burst') announce(f, burstNames[extra.lineage])
+    snapshot.casts = pendingCasts.length ? pendingCasts.splice(0) : null
+    if (pendingEffects.length) snapshot.statusEffects = pendingEffects.splice(0)
+    snapshot.cue = battleCue(snapshot)
+    events.push(snapshot)
+    return snapshot
   }
-  function skillEvent(f, t, detail = '') {
-    event(f, t, 'skill', name(f) + ' ' + f.skill.logTemplate + detail, 0, { skillId: f.skill.id })
+  function skillEvent(f, t, detail = '', presentation = {}) {
+    return event(f, t, 'skill', name(f) + ' ' + f.skill.logTemplate + detail, 0, { skillId: f.skill.id, ...presentation })
   }
   function resist(f, kind) {
     if (!f.immune || !f.passive.immunity.includes(kind)) return false
     f.immune = false
+    announce(f)
     skillEvent(f, f, ' 抵消了这次效果。')
     return true
   }
-  function choose(p) {
-    return p.gamble ? { ...p, ...p.gamble[random() < .5 ? 0 : 1] } : p
+  function choose(p, f) {
+    if (!p.gamble) return p
+    const won = random() < .5
+    const cast = pendingCasts.find(item => item.actor === f.card.key && item.title === f.skill.name)
+    if (cast) cast.gambleWon = won
+    return { ...p, ...p.gamble[won ? 0 : 1] }
   }
   function roll(f, t, timing, turn = f.turn) {
     const s = f.skill
@@ -94,26 +121,42 @@ export function combat(mode, fighters, random, advantage) {
     if (p.steal && f.stacks >= p.stackLimit) return null
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null
     f.uses++
-    return choose(p)
+    announce(f)
+    return choose(p, f)
   }
   function empower(f, p) {
+    const before = f.hp
+    const oldShield = f.shield
     if (p.cleanse) cleanse(f)
     if (p.heal) heal(f, p.heal)
     if (p.shield) shield(f, p.shield)
     if (p.refreshShield) f.shield = Math.max(f.shield, Math.round(f.card.hp * p.refreshShield))
-    if (p.buff < 0) f.penalty -= p.buff
+    if (p.buff < 0) {
+      f.penalty -= p.buff
+      markEffect(pendingEffects, f, 'debuff')
+    }
     if (p.buff > 0 && (!p.stackLimit || f.stacks < p.stackLimit)) {
       f.buffs.push(p.buff)
+      markEffect(pendingEffects, f, 'buff')
       if (p.stackLimit) f.stacks++
     }
     if (p.tempBuff) status(f, 'inspired', p.tempBuff, p.duration)
-    if (p.vulnerable) f.vulnerable = p.vulnerable
+    if (p.vulnerable) {
+      f.vulnerable = p.vulnerable
+      markEffect(pendingEffects, f, 'debuff')
+    }
+    if (p.tempBuff || f.shield > oldShield) markEffect(pendingEffects, f, 'buff')
+    if (f.hp > before) return { cue: 'heal', healed: f.hp - before }
+    if (p.shield || p.refreshShield) return { ward: true }
   }
-  function onContact(f, t, p) {
+  function onContact(f, t, p, contact) {
+    // Contact may resolve after damage reactions. Keep its ink on the original hit.
+    const effects = contact ? contact.statusEffects || [] : pendingEffects
     if (p.weaken) status(t, 'weak', p.weaken, p.duration)
     if (p.frost) status(t, 'frost', p.frost, p.duration)
     if (p.silence && !resist(t, 'silence')) {
       status(t, 'silence', 1, p.silence)
+      markEffect(pendingEffects, t, 'debuff')
       skillEvent(f, t, ' 🟣 [沉默] 封锁了对手的技能！')
     }
     if (p.steal && !resist(t, 'steal')) {
@@ -121,6 +164,8 @@ export function combat(mode, fighters, random, advantage) {
       t.penalty += stolen / t.card.atk
       f.buffs.push(stolen / f.card.atk)
       f.stacks++
+      markEffect(effects, f, 'buff')
+      markEffect(effects, t, 'debuff')
     }
     if (p.burn) {
       t.dots = t.dots.filter(dot => dot.type !== 'burn' || dot.source !== f)
@@ -130,6 +175,8 @@ export function combat(mode, fighters, random, advantage) {
       const sameRoundPending = t.turn < f.turn
       t.dots.push({ type: 'mine', source: f, turns: sameRoundPending ? 3 : 2, power: attackStat(f) * p.mine })
     }
+    if (p.weaken || p.frost || p.burn || p.mine) markEffect(effects, t, 'debuff')
+    if (contact && effects.length) contact.statusEffects = effects
   }
   function relayDeath(f) {
     if (!relay) return
@@ -157,6 +204,7 @@ export function combat(mode, fighters, random, advantage) {
     const normal = power * (1 - pierce) * (1 + t.vulnerable) * armor * (1 - reduction)
     const raw = Math.max(1, Math.round(direct + normal))
     const bypass = Math.min(raw, Math.round(power * shieldPierce))
+    const shieldBefore = t.shield
     const absorbed = Math.min(t.shield, raw - bypass)
     t.shield -= absorbed
     const before = t.hp
@@ -164,6 +212,7 @@ export function combat(mode, fighters, random, advantage) {
     let locked = false
     if (!t.hp && t.lock !== undefined) {
       locked = true
+      announce(t)
       t.hp = Math.max(1, Math.round(t.card.hp * t.lock))
       t.lock = undefined
       label += ' 🟡 [锁血]「' + t.skill.name + '」'
@@ -174,19 +223,25 @@ export function combat(mode, fighters, random, advantage) {
         label += ' 💤 [装死] 趴下躲过余波'
       }
     }
-    t.maxMissingHp = Math.max(t.maxMissingHp, 1 - t.hp / t.card.hp)
+    const missingHp = 1 - t.hp / t.card.hp
+    if (t.hp && t.passive.missingHpScale && missingHp > t.maxMissingHp) markEffect(pendingEffects, t, 'buff')
+    t.maxMissingHp = Math.max(t.maxMissingHp, missingHp)
     const damage = Math.max(0, before - t.hp)
     if (f !== t) f.damage += damage
-    event(f, t, type, name(f) + ' ' + label + '，' + name(t) + ' −' + damage + (t.hp ? '。' : '，退场！'), damage, extra)
-    return { f, t, before, damage, locked, type }
+    const snapshot = event(f, t, type, name(f) + ' ' + label + '，' + name(t) + ' −' + damage + (t.hp ? '。' : '，退场！'), damage, {
+      shieldBefore, ...extra, absorbed, shieldBroken: !!extra.shieldBroken || absorbed > 0 && !t.shield,
+      blocked: absorbed === raw, ...(reduction > 0 ? { reduced: true } : {}),
+    })
+    return { f, t, before, damage, locked, type, snapshot }
   }
   function threshold(f, foe, before) {
     const p = f.passive.rescue || f.passive
     const line = f.card.hp * p.onHpBelow
     if (f.rescued || !(before >= line && f.hp > 0 && f.hp < line)) return
     f.rescued = true
-    empower(f, p)
-    skillEvent(f, f, ' 🟡 [绝境] 血线触发！')
+    announce(f)
+    const presentation = empower(f, p)
+    skillEvent(f, f, ' 🟡 [绝境] 血线触发！', presentation)
     if (p.tableFlip && foe) {
       clearBuff(f)
       clearBuff(foe)
@@ -205,6 +260,7 @@ export function combat(mode, fighters, random, advantage) {
       fallen.push(t)
       if (f !== t) f.kills++
       if (t.passive.deathFraction && foe) {
+        announce(t)
         hit(t, foe, foe.hp * t.passive.deathFraction, 'skill', '🔴 [亡语]「' + t.skill.name + '」', 1,
           { skillId: t.skill.id, nonlethal: true })
       }
@@ -234,7 +290,8 @@ export function combat(mode, fighters, random, advantage) {
     helper.fought = true
     if (defense) {
       shield(activeFighter, .12)
-      event(helper, activeFighter, 'assist', '★ [羁绊援护] ' + name(helper) + ' 展开护盾。')
+      markEffect(pendingEffects, activeFighter, 'buff')
+      event(helper, activeFighter, 'assist', '★ [羁绊援护] ' + name(helper) + ' 展开护盾。', 0, { ward: true })
     } else hit(helper, enemy, attackStat(helper) * .6, 'assist', '★ [羁绊援护] 追击')
   }
   function charge(f, t, amount) {
@@ -265,12 +322,18 @@ export function combat(mode, fighters, random, advantage) {
     if (!p) return
     if (p.swap && !resist(f, 'swap')) {
       const previous = attackStat(f)
-      status(f, 'swappedAtk', attackStat(t), 1)
+      const received = attackStat(t)
+      status(f, 'swappedAtk', received, 1)
       status(t, 'swappedAtk', previous, 1)
+      if (previous !== received) {
+        markEffect(pendingEffects, f, received > previous ? 'buff' : 'debuff')
+        markEffect(pendingEffects, t, previous > received ? 'buff' : 'debuff')
+      }
     }
+    const before = t.hp
     if (p.heal) heal(t, p.heal * (critical && p.doubleOnCrit ? 2 : 1))
-    skillEvent(t, f)
-    onContact(t, f, p)
+    const contact = skillEvent(t, f, '', p.heal ? { cue: 'heal', healed: t.hp - before } : {})
+    onContact(t, f, p, contact)
     if (p.counter) counter(t, f, attackStat(t) * p.counter)
     if (p.borrow) counter(t, f, attackStat(f) * p.borrow)
   }
@@ -284,8 +347,12 @@ export function combat(mode, fighters, random, advantage) {
       return
     }
     if (p.stealShieldOrBuff) {
-      if (t.shield) { f.shield += t.shield; t.shield = 0 }
-      else f.buffs.push(attackBonus(t) * t.card.atk / f.card.atk)
+      if (t.shield) {
+        f.shield += t.shield
+        t.shield = 0
+        markEffect(pendingEffects, t, 'debuff')
+      } else f.buffs.push(attackBonus(t) * t.card.atk / f.card.atk)
+      markEffect(pendingEffects, f, 'buff')
     }
     const edge = advantage(f.card.classId, t.card.classId)
     const daily = lowStar(f.card) && f.actions === 1 ? f.team.levels.daily : 0
@@ -309,18 +376,20 @@ export function combat(mode, fighters, random, advantage) {
       return
     }
     const healthy = t.hp > t.card.hp * .6
+    const beforeDispel = t.shield
     const detonate = p.detonate && t.shield
     if (detonate) t.shield = 0
     if (p.dispel) clearBuff(t, p.dispel === 'one')
+    const dispelledShield = beforeDispel > 0 && t.shield === 0
     const pierce = p.trueDamage ? 1 : p.armorPierce ?? p.pierce ?? 0
     const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0
     const reduction = def.reduce || -(def.exposed || 0)
     const critChance = f.card.classId === 'saber' ? .22 + (f.team.levels.specialist ? .15 : 0) : .1
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0]
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1)
-    const extra = skill ? { skillId: f.skill.id } : {}
+    const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? .1 : 0, ...(skill ? { skillId: f.skill.id } : {}) }
     let dealt = 0, biggestHit = 0, anyCritical = false
-    let reflectedPower = 0
+    let reflectedPower = 0, contact
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
       const critical = !!(p.crit || p.fixedCrit || bondCrit || ((!skill || p.independentCrit) && random() < critChance))
       anyCritical ||= critical
@@ -328,7 +397,13 @@ export function combat(mode, fighters, random, advantage) {
       if (def.parry) { reflectedPower += raw; continue }
       const type = skill ? 'skill' : critical ? 'critical' : 'hit'
       const label = skill ? f.skill.logTemplate + (p.flavor || '') + (critical ? ' 暴击' : '') : critical ? '暴击' : '普攻'
-      const damage = hit(f, t, raw, type, label, pierce, { ...extra, critical }, shieldPierce, reduction)
+      const presentation = { ...extra, critical, hitIndex: i }
+      if (p.currentHp) Object.assign(presentation, { advantage: 1, advantageBonus: 0 })
+      if (dispelledShield && i === 0) Object.assign(presentation, { shieldBroken: true, shieldBefore: beforeDispel })
+      const result = applyHit(f, t, raw, type, label, pierce, presentation, shieldPierce, reduction)
+      settle(result)
+      const damage = result?.damage || 0
+      if (result) contact = result.snapshot
       dealt += damage
       biggestHit = Math.max(biggestHit, damage)
     }
@@ -338,17 +413,18 @@ export function combat(mode, fighters, random, advantage) {
       if (!resist(f, 'reflect')) counter(t, f, reflectedPower * def.parry, true, 1)
       return
     }
-    if (f.hp && t.hp) onContact(f, t, p)
+    if (f.hp && t.hp) onContact(f, t, p, contact)
     if (!follow && !p.currentHp && f.card.classId === 'ranger' && random() < .16) follow = .62
     if (follow && f.hp && t.hp) {
-      const damage = hit(f, t, power * follow, 'combo', '折返追击', 0, extra, 0, reduction)
+      const damage = hit(f, t, power * follow, 'combo', '折返追击', 0, { ...extra, hitIndex: p.hits || 1 }, 0, reduction)
       dealt += damage
       biggestHit = Math.max(biggestHit, damage)
     }
     if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, 'skill', f.skill.logTemplate + ' 追加真伤', 1, extra)
     if (p.drain && dealt && f.hp) {
+      const previousHp = f.hp
       heal(f, dealt * p.drain / f.card.hp)
-      event(f, t, 'heal', name(f) + ' 汲取生命。')
+      event(f, t, 'heal', name(f) + ' 汲取生命。', 0, { healed: f.hp - previousHp })
     }
     if (t.hp && f.hp) {
       afterStruck(t, f, anyCritical)
@@ -362,19 +438,28 @@ export function combat(mode, fighters, random, advantage) {
   for (const f of board) {
     const p = f.passive
     if (p.openingShield) shield(f, p.openingShield)
+    if (p.openingShield || p.resistance || p.neverMiss || p.immunity) markEffect(pendingEffects, f, 'buff')
     if (f.team.levels.balanced) shield(f, .12)
-    if (p.teamShield) for (const ally of relay ? f.team.members : [f]) shield(ally, p.teamShield)
+    if (p.teamShield) for (const ally of relay ? f.team.members : [f]) {
+      shield(ally, p.teamShield)
+      markEffect(pendingEffects, ally, 'buff')
+    }
     const t = opponents(f)[0]
     if (!t) continue
     if (f.skill?.trigger.includes('opening')) {
-      const opening = choose(p)
+      announce(f)
+      const opening = choose(p, f)
       empower(f, opening)
       skillEvent(f, f, opening.buff > 0 ? ' 正面，攻击增加40%。' : ' 反面，攻击降低18%。')
     }
     if (!f.skill && f.card.stamina === 0) event(f, t, 'overheat', '[过热压制] ' + name(f) + ' 攻血降低 25%，技能封印。')
-    else if (f.skill && (p.lock !== undefined || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) skillEvent(f, f)
+    else if (f.skill && (p.lock !== undefined || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) {
+      if (p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.growth) announce(f)
+      skillEvent(f, f, '', { ward: !!(p.teamShield || p.openingShield) })
+    }
   }
   for (tick = 1; tick <= 900; tick++) {
+    pendingCasts.length = 0
     const standing = living()
     if (standing.length < 2 || (mode !== 'royale' && standing.every(f => f.team === standing[0].team))) break
     const lineup = relay ? Object.values(teams).map(team => team.members.find(f => f.hp)) : standing
@@ -389,13 +474,14 @@ export function combat(mode, fighters, random, advantage) {
     if (f.passive.growth) {
       f.buffs.push(f.passive.growth.buff)
       f.bonusResistance += f.passive.growth.resistance
+      markEffect(pendingEffects, f, 'buff')
     }
     for (const dot of [...f.dots]) {
       if (!f.hp || !f.dots.includes(dot)) continue
       dot.turns--
       if (dot.type !== 'mine' || !dot.turns) {
         const label = dot.type === 'mine' ? '延时雷引爆' : '留下的火种灼烧'
-        hit(dot.source, f, dot.power, dot.type === 'mine' ? 'skill' : dot.type, label, 1)
+        hit(dot.source, f, dot.power, dot.type === 'mine' ? 'skill' : dot.type, label, 1, { cue: 'dot', dotType: dot.type })
       }
     }
     f.dots = f.dots.filter(d => d.turns > 0)
@@ -411,11 +497,12 @@ export function combat(mode, fighters, random, advantage) {
     if (atTurn) {
       if (atTurn.costMax) hit(f, f, f.card.hp * atTurn.costMax, 'skill', f.skill.logTemplate + ' 消耗生命', 1)
       if (!f.hp || !t.hp) continue
-      empower(f, atTurn)
-      skillEvent(f, f)
+      const presentation = empower(f, atTurn)
+      skillEvent(f, f, '', presentation)
     }
     let attack = roll(f, t, 'attack')
     if (f.feigning) {
+      announce(f)
       f.feigning = false
       attack = { power: f.passive.wakeCounter }
       skillEvent(f, t, ' 💤 [装死] 苏醒反击！')
@@ -427,11 +514,13 @@ export function combat(mode, fighters, random, advantage) {
       if (attack.stun && !resist(t, 'stun')) {
         t.skip += attack.stun
         t.skipReason = '[晕眩]'
+        markEffect(pendingEffects, t, 'debuff')
         skillEvent(f, t, ' 猜拳获胜，对手晕眩。')
       }
       if (attack.sleep) {
         f.skipReason = '💤 [酣睡]'
         f.skip += attack.sleep
+        markEffect(pendingEffects, f, 'debuff')
         skillEvent(f, f, ' 💤 [酣睡] 将跳过下一回合。')
       }
     }

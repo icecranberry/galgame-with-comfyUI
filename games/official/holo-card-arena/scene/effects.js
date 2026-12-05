@@ -36,7 +36,7 @@ export function lightsAndFragments(parent) {
       'vec2 q=gl_PointCoord-.5;float angle=vShape*3.14-.65;vec2 u=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*q;',
       'float blade=1.-smoothstep(.045,.135,abs(u.x+u.y*.19));float cut=1.-smoothstep(.31,.52,abs(u.y));',
       'float dotCore=1.-smoothstep(.12,.48,abs(q.x)+abs(q.y));float a=vShape>.82?dotCore:blade*cut;',
-      'if(a<.018)discard;gl_FragColor=vec4(vColor*1.85,a);}',
+      'a*=1.-smoothstep(.78,1.,length(p));if(a<.0001)discard;gl_FragColor=vec4(vColor*1.85,a);}',
     ].join('\n'),
     transparent: true,
     depthWrite: false,
@@ -48,7 +48,7 @@ export function lightsAndFragments(parent) {
   points.renderOrder = 5
   parent.add(points)
   let cursor = 0
-  function burst(origin, tint = CHROME_YELLOW, number = 44, force = 1, upward = 0) {
+  function burst(origin, tint = CHROME_YELLOW, number = 44, force = 1, upward = 0, direction = null) {
     const color = new T.Color(tint)
     for (let n = 0; n < number; n++) {
       const i = cursor++ % count,
@@ -56,6 +56,10 @@ export function lightsAndFragments(parent) {
         s = (0.6 + rng() * 2.9) * force
       const v = velocities[i]
       v.set(Math.cos(a) * s, Math.sin(a) * s + upward, (rng() - 0.12) * 2.8)
+      if (direction) {
+        const angle = Math.atan2(direction.y, direction.x) + (rng() - .5) * .92
+        v.set(Math.cos(angle) * s, Math.sin(angle) * s, rng() * .9)
+      }
       positions.set([origin.x, origin.y, origin.z + 0.1], i * 3)
       const blend = rng() * 0.62
       colors.set(
@@ -67,6 +71,9 @@ export function lightsAndFragments(parent) {
       lifetimes[i] = totals[i] = 0.35 + rng() * 0.66
     }
     geometry.attributes.color.needsUpdate = geometry.attributes.shape.needsUpdate = true
+  }
+  function sparks(origin, direction, tint, count, force) {
+    burst(origin, tint, count, force, 0, direction)
   }
   const streakGeometry = new T.BufferGeometry().setFromPoints([vec(), vec()])
   const streakMaterial = new T.LineBasicMaterial({
@@ -90,7 +97,8 @@ export function lightsAndFragments(parent) {
       'float cross=vUv.y-.5;float r=abs(cross)*2.;float flare=pow(max(0.,1.-r),3.2);float runner=fract(vUv.x*6.-life*2.5);',
       'float stripe=exp(-61.*abs(cross-.14*sin(vUv.x*9.+life*3.)))*(.48+.52*step(.22,runner));',
       'float ribbon=exp(-100.*abs(cross+.30-.08*vUv.x));float taper=pow(max(0.,sin(3.14159*vUv.x)),.22);float a=(flare+stripe*.83+ribbon*.62)*taper*life;',
-      'gl_FragColor=vec4(mix(tint,vec3(1.),flare*.8)*2.2,a);}',
+      'a*=smoothstep(0.,.06,min(vUv.x,1.-vUv.x))*(1.-smoothstep(.82,1.,r));',
+      'if(a<.0001)discard;gl_FragColor=vec4(mix(tint,vec3(1.),flare*.8)*2.2,a);}',
     ].join('\n'),
     transparent: true,
     depthWrite: false,
@@ -118,21 +126,74 @@ export function lightsAndFragments(parent) {
     const p = vec()
     for (let i = 0; i < 13; i++) burst(p.lerpVectors(a, b, i / 12), color, 2, 0.21)
   }
+  // The leading edge is sampled from the strike phase, independent of board size.
+  const bolt = new T.Mesh(ray.geometry, beamMaterial.clone())
+  bolt.material.depthTest = false
+  bolt.renderOrder = 6
+  bolt.visible = false
+  parent.add(bolt)
+  function projectile(from, to, tint, style, flight) {
+    bolt.visible = flight > 0 && flight <= 1
+    if (!bolt.visible) return
+    const tail = style === 'ranged' ? Math.max(0, flight - .28) : 0
+    bolt.position.lerpVectors(from, to, (tail + flight) / 2)
+    bolt.position.z = Math.max(from.z, to.z) + .28
+    bolt.rotation.z = Math.atan2(to.y - from.y, to.x - from.x)
+    bolt.scale.set(Math.hypot(to.x-from.x, to.y-from.y) * (flight-tail), style === 'ranged' ? .10 : .28, 1)
+    bolt.material.uniforms.tint.value.set(tint)
+    bolt.material.uniforms.life.value = .85
+  }
+
+  const cuts = Array.from({ length: 2 }, () => {
+    const material = new T.ShaderMaterial({
+      uniforms: { tint: { value: new T.Color() }, life: { value: 0 } },
+      vertexShader: beamMaterial.vertexShader,
+      fragmentShader: `varying vec2 vUv;uniform vec3 tint;uniform float life;
+        void main(){float x=vUv.x;float taper=max(0.,sin(3.14159*x));
+        float d=abs(vUv.y-.19-.62*taper);
+        float blade=1.-smoothstep(.012,.08*taper+.014,d);
+        float glow=exp(-22.*d)*taper;
+        float sweep=smoothstep(x-.18,x,.45+2.6*(1.-life));
+        float edge=min(min(x,1.-x),min(vUv.y,1.-vUv.y));
+        float a=(blade+glow*.55)*life*sweep*taper*smoothstep(0.,.06,edge);
+        if(a<.0001)discard;gl_FragColor=vec4(mix(tint,vec3(1.),blade)*1.8,a);}`,
+      transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending,
+    })
+    const mesh = new T.Mesh(ray.geometry, material)
+    mesh.renderOrder = 7
+    mesh.visible = false
+    parent.add(mesh)
+    return mesh
+  })
+  let cutIndex = 0
+  function slash(origin, angle, tint, scale) {
+    const cut = cuts[cutIndex++ % cuts.length]
+    cut.position.copy(origin)
+    cut.position.z += .28
+    cut.rotation.z = angle
+    cut.scale.set(scale * 1.9, scale * .65, 1)
+    cut.material.uniforms.tint.value.set(tint)
+    cut.material.uniforms.life.value = 1
+    cut.visible = true
+  }
   const waveMaterial = new T.ShaderMaterial({
     uniforms: { tint: { value: new T.Color() }, life: { value: 0 } },
     vertexShader:
-      'varying vec2 vUv;void main(){vUv=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      'varying vec2 vUv;void main(){vUv=(uv-.5)*1.25;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: [
-      'varying vec2 vUv;uniform vec3 tint;uniform float life;void main(){float r=length(vUv)*2.;',
+      'varying vec2 vUv;uniform vec3 tint;uniform float life;uniform float diamond;void main(){float r=mix(length(vUv),abs(vUv.x)+abs(vUv.y),diamond)*2.;',
       'float angle=atan(vUv.y,vUv.x);float arc=step(.27,fract(angle*1.59+life*.15));float outer=exp(-90.*abs(r-.87))*mix(.22,1.,arc);',
       'float flare=exp(-17.*abs(r-.85));float inner=exp(-124.*abs(r-.70))*arc;',
-      'gl_FragColor=vec4(tint*2.+.45,life*(outer+.32*flare+inner*.62));}',
+      'float a=life*(outer+.32*flare+inner*.62)*(1.-smoothstep(.95,1.23,r));',
+      'if(a<.0001)discard;gl_FragColor=vec4(tint*2.+.45,a);}',
     ].join('\n'),
     transparent: true,
     depthWrite: false,
     blending: T.AdditiveBlending,
   })
-  const wave = new T.Mesh(new T.PlaneGeometry(1, 1), waveMaterial)
+  waveMaterial.uniforms.diamond = { value: 0 }
+  // Give the halo room outside the ring so its light reaches zero before the carrier's edges.
+  const wave = new T.Mesh(new T.PlaneGeometry(1.25, 1.25), waveMaterial)
   wave.renderOrder = 4
   parent.add(wave)
   let waveLife = 0,
@@ -156,7 +217,9 @@ export function lightsAndFragments(parent) {
   const fragments = [],
     transform = new T.Object3D()
   let shardLife = 0
-  function shock(origin, tint, size = 2.4, shatter = false) {
+  function shock(origin, tint, size = 2.4, shatter = false, shape = 'ring') {
+    waveMaterial.uniforms.diamond.value = Number(shape === 'diamond')
+    wave.userData.flat = shape === 'ground'
     wave.position.copy(origin)
     wave.position.z += 0.21
     waveSize = size
@@ -201,6 +264,11 @@ export function lightsAndFragments(parent) {
     })
   }
   function update(dt, pixelRatio) {
+    for (const cut of cuts) {
+      const life = cut.material.uniforms.life
+      life.value = Math.max(0, life.value - dt * 3.8)
+      cut.visible = life.value > 0
+    }
     let moving = false
     for (let i = 0; i < count; i++) {
       if (lifetimes[i] <= 0) continue
@@ -225,6 +293,7 @@ export function lightsAndFragments(parent) {
     waveLife = Math.max(0, waveLife - dt)
     wave.visible = waveLife > 0
     wave.scale.setScalar(waveSize * (1 - (waveLife / 0.53) ** 2))
+    if (wave.userData.flat) wave.scale.y *= .35
     waveMaterial.uniforms.life.value = waveLife / 0.53
     ghostLife = Math.max(0, ghostLife - dt)
     ghosts.forEach((g, i) => {
@@ -250,11 +319,13 @@ export function lightsAndFragments(parent) {
     material.uniforms.px.value = pixelRatio
   }
   function reset() {
+    bolt.visible = false
+    for (const cut of cuts) cut.material.uniforms.life.value = 0
     lifetimes.fill(0)
     sizes.fill(0)
     geometry.attributes.scale.needsUpdate = true
     lineLife = waveLife = ghostLife = shardLife = 0
     shards.visible = false
   }
-  return { burst, beam, shock, afterimage, reset, update }
+  return { burst, beam, shock, sparks, slash, projectile, afterimage, reset, update }
 }

@@ -1,9 +1,23 @@
-import { conduitFlow } from './editionBackDie.js'
+import { champagne, conduitFlow } from './editionBackDie.js'
 
 // Same print-space height/axis/roughness convention as the sealed platinum die.
 // The broader stripbox and dark lands leave the central optics as the focal point.
+// Three samples the pigment plate in linear light and applies the display transfer once.
+function linearInk(hex) {
+  const channels = hex.slice(1).match(/../g).map(byte => {
+    const s = parseInt(byte,16)/255
+    return (s <= .04045 ? s/12.92 : ((s+.055)/1.055)**2.4).toFixed(6)
+  })
+  return 'vec3('+channels.join(',')+')'
+}
+
 export const editionMachiningOptics = `
 uniform sampler2D machiningMap;
+#if BACK_LEVEL == 3
+const vec3 champagneValley=${linearInk(champagne.valley)};
+const vec3 champagneFace=${linearInk(champagne.face)};
+const vec3 champagnePeak=${linearInk(champagne.peak)};
+#endif
 float studioStrip(float phase,float width) {
   float x=(fract(phase+.5)-.5)/width;
   return exp(-x*x);
@@ -45,23 +59,22 @@ vec3 editionPerimeter(vec3 original,vec3 ink,vec2 uv) {
   // Neutral luminances of the titanium swatches in linear light.
   const vec3 dark=vec3(.060), face=vec3(.739), flash=vec3(1.);
 #else
-  // Linear-light equivalents of #7A5A2B, #E8C67D and #FFF6DC.
-  const vec3 dark=vec3(.195,.102,.024),face=vec3(.807,.565,.205),flash=vec3(1.,.922,.716);
+  const vec3 dark=champagneValley,face=champagneFace,flash=champagnePeak;
 #endif
   vec3 env=mix(face*.82,dark,valley);
   env=mix(env,flash,clamp(peak+.34*hair,0.,1.));
   float polish=(1.-smoothstep(.22,.86,rough))*smoothstep(.12,.62,tool.r);
   vec3 metal=mix(ink*(.79+.34*peak),env,polish*(.56+.42*tool.r));
   metal*=directional*(1.+grain*(.019+.033*rough));
-  // Darker armour and the faceted amethysts keep their own pigment.
+  // Rougher titanium lands retain their printed pigment.
   float darkPlate=smoothstep(.55,.70,rough)*(1.-smoothstep(.79,.87,rough));
   float satin=studioStrip(phase-.11,.15);
   metal=mix(metal,ink*directional*(.66+.58*satin+.90*peak+.35*hair+.10*grain),darkPlate);
 #if BACK_LEVEL == 3
-  float gem=smoothstep(.018,.076,ink.b-ink.r)*smoothstep(.07,.22,ink.r-ink.g);
-  float gemFace=.5+.5*dot(axis,normalize(vec2(-.47,.78)+.48*ray));
-  vec3 amethyst=mix(vec3(.041,.008,.062),ink*(1.10+.54*tool.r),gemFace);
-  metal=mix(metal,amethyst+vec3(.42,.17,.57)*(peak+.20*hair)*gemFace,gem);
+  // Only the polished lip, trace and edge occupy the low-roughness range.
+  float polished=1.-smoothstep(.26,.40,rough);
+  vec3 obsidian=ink*(.86+.19*satin+.08*grain)+vec3(.016,.017,.022)*(peak+.22*hair);
+  metal=mix(obsidian,env*(.975+.025*grain),polished)*directional;
 #endif
   float rail=(1.-smoothstep(.075,.16,rough))*smoothstep(.30,.62,tool.r);
   float quadrant=step(.5,uv.x)+2.*(1.-step(.5,uv.y));

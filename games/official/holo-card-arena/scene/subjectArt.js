@@ -1,58 +1,64 @@
-// Decode each resident image once. Older standings can still have a white studio backdrop.
 const decoded = new WeakMap()
+const portraits = new WeakMap()
 
-function paper(rgba, index) {
-  const i = index * 4
-  const low = Math.min(rgba[i], rgba[i + 1], rgba[i + 2])
-  const high = Math.max(rgba[i], rgba[i + 1], rgba[i + 2])
-  return low >= 228 && high - low <= 14
+function removePortraitWhite(img) {
+  if (portraits.has(img)) return portraits.get(img)
+  const canvas = document.createElement('canvas')
+  const scale = Math.min(1, 1024 / Math.max(img.width, img.height))
+  const w = canvas.width = Math.max(1, Math.round(img.width * scale))
+  const h = canvas.height = Math.max(1, Math.round(img.height * scale))
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(img, 0, 0, w, h)
+  const pixels = ctx.getImageData(0, 0, w, h)
+  const data = pixels.data
+  const queue = new Int32Array(w * h)
+  let tail = 0, edges = 0, transparent = 0
+  function visit(p) {
+    const offset = p * 4
+    if (data[offset + 3] !== 255 || Math.min(data[offset], data[offset + 1], data[offset + 2]) < 232) return
+    data[offset + 3] = 0
+    queue[tail++] = p
+  }
+  function edge(p) {
+    edges++
+    if (data[p * 4 + 3] < 255) transparent++
+    else visit(p)
+  }
+  for (let x = 0; x < w; x++) {
+    edge(x)
+    if (h > 1) edge((h - 1) * w + x)
+  }
+  for (let y = 1; y < h - 1; y++) {
+    edge(y * w)
+    if (w > 1) edge(y * w + w - 1)
+  }
+  // Keep existing transparency and leave portraits with a non-white backdrop intact.
+  if (transparent || tail * 2 < edges) {
+    portraits.set(img, img)
+    return img
+  }
+  for (let head = 0; head < tail; head++) {
+    const p = queue[head], x = p % w
+    if (x > 0) visit(p - 1)
+    if (x + 1 < w) visit(p + 1)
+    if (p >= w) visit(p - w)
+    if (p + w < w * h) visit(p + w)
+  }
+  // If the input was a blank white asset, keep it visible as the last fallback.
+  if (tail === queue.length) {
+    portraits.set(img, img)
+    return img
+  }
+  ctx.putImageData(pixels, 0, 0)
+  portraits.set(img, canvas)
+  return canvas
 }
 
-function isWhiteStudio(rgba, width, height) {
-  let samples = 0, whites = 0
-  for (let y = 0; y < height; y += Math.max(1, Math.floor(height / 32))) {
-    for (const x of [0, width - 1]) {
-      samples++
-      if (paper(rgba, y * width + x)) whites++
-    }
-  }
-  for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 32))) {
-    for (const y of [0, height - 1]) {
-      samples++
-      if (paper(rgba, y * width + x)) whites++
-    }
-  }
-  return whites >= samples * 0.74
-}
-
-function removeWhiteBackdrop(rgba, width, height, exterior) {
-  const queue = new Uint32Array(width * height)
-  let read = 0, write = 0
-  function visit(i) {
-    if (rgba[i * 4 + 3] && paper(rgba, i)) {
-      rgba[i * 4 + 3] = 0
-      queue[write++] = i
-    }
-  }
-  function seed(x, y) {
-    if (!exterior || exterior(x, y)) visit(y * width + x)
-  }
-  for (let x = 0; x < width; x++) { seed(x, 0); seed(x, height - 1) }
-  for (let y = 0; y < height; y++) { seed(0, y); seed(width - 1, y) }
-  while (read < write) {
-    const i = queue[read++], x = i % width
-    if (x) visit(i - 1)
-    if (x + 1 < width) visit(i + 1)
-    if (i >= width) visit(i - width)
-    if (i + width < width * height) visit(i + width)
-  }
-  return write > width * height * 0.035
-}
-
-export function subjectArt(img) {
+export function subjectArt(img, temporaryPortrait = false) {
   if (!img?.width) return null
+  if (temporaryPortrait) img = removePortraitWhite(img)
   if (decoded.has(img)) return decoded.get(img)
-  // This thumbnail measures bounds, dominant ink and backdrop connectivity only.
+  // This thumbnail measures bounds, transparency and dominant ink only.
   // The card print always samples the original source for visible RGB detail.
   const scale = Math.min(1, 320 / Math.max(img.width, img.height))
   const bitmap = document.createElement('canvas')
@@ -64,15 +70,7 @@ export function subjectArt(img) {
   const data = source.data
   let clear = 0
   for (let i = 3; i < data.length; i += 4 * 13) if (data[i] < 48) clear++
-  let transparent = clear > w * h / 13 * 0.015
-  let studioMask = null
-  if (!transparent && isWhiteStudio(data, w, h) && removeWhiteBackdrop(data, w, h)) {
-    // Cropping the upper body can put a white garment on the new image border.
-    // Seed only border pixels connected to the exterior of the original standing.
-    studioMask = { w, h, alpha: new Uint8Array(w * h) }
-    for (let i = 0; i < w * h; i++) studioMask.alpha[i] = data[i * 4 + 3]
-    transparent = true
-  }
+  const transparent = clear > w * h / 13 * 0.015
 
   let left = w, right = -1, top = h, bottom = -1
   const bins = new Map()
@@ -96,7 +94,7 @@ export function subjectArt(img) {
   const accent = best ? '#' + best.slice(1, 4).map(n => Math.round(n / best[4]).toString(16).padStart(2, '0')).join('') : ''
   const x = Math.floor(Math.max(0, left - 1) * img.width / w)
   const y = Math.floor(Math.max(0, top - 1) * img.height / h)
-  const art = right < 0 ? null : { image: img, transparent, accent, studioMask, crops: new Map(),
+  const art = right < 0 ? null : { image: img, transparent, accent,
     x, y, w: Math.ceil(Math.min(w, right + 2) * img.width / w) - x,
     h: Math.ceil(Math.min(h, bottom + 2) * img.height / h) - y }
   decoded.set(img, art)
@@ -105,37 +103,7 @@ export function subjectArt(img) {
 
 function drawCrop(c, art, sx, sy, sw, sh, x, y, w, h) {
   c.imageSmoothingQuality = 'high'
-  if (!art.studioMask) {
-    c.drawImage(art.image, sx, sy, sw, sh, x, y, w, h)
-    return
-  }
-
-  const transform = c.getTransform()
-  const scale = Math.min(1, Math.max(
-    w * Math.hypot(transform.a, transform.b) / sw,
-    h * Math.hypot(transform.c, transform.d) / sh,
-  ))
-  const width = Math.max(1, Math.ceil(sw * scale)), height = Math.max(1, Math.ceil(sh * scale))
-  const key = [sx, sy, sw, sh].join('/')
-  let crop = art.crops.get(key)
-  if (!crop || crop.width < width || crop.height < height) {
-    crop = document.createElement('canvas')
-    crop.width = width
-    crop.height = height
-    const ctx = crop.getContext('2d', { willReadFrequently: true })
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(art.image, sx, sy, sw, sh, 0, 0, width, height)
-    const pixels = ctx.getImageData(0, 0, width, height)
-    const mask = art.studioMask
-    removeWhiteBackdrop(pixels.data, width, height, (px, py) => {
-      const mx = Math.min(mask.w - 1, Math.floor((sx + (px + 0.5) * sw / width) * mask.w / art.image.width))
-      const my = Math.min(mask.h - 1, Math.floor((sy + (py + 0.5) * sh / height) * mask.h / art.image.height))
-      return mask.alpha[my * mask.w + mx] < 48
-    })
-    ctx.putImageData(pixels, 0, 0)
-    art.crops.set(key, crop)
-  }
-  c.drawImage(crop, x, y, w, h)
+  c.drawImage(art.image, sx, sy, sw, sh, x, y, w, h)
 }
 
 // The standard industrial window uses the complete source registration. Its

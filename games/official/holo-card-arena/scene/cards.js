@@ -1,12 +1,14 @@
 import * as T from 'three'
+import { ssrStarPlates } from './ssrIridescence.js'
 import { createKiraHud, drawKiraBackStamp, makeCanvas, rarity, seedFor } from './print.js'
-import { lines, mesh, slab } from './materials.js'
+import { clamp, lines, mesh, slab } from './materials.js'
 import { cardStockGeometry } from './cardStockGeometry.js'
 import { cardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
 import { makeEditionMachiningMap, makeUrMachiningMap } from './backPrint.js'
 import { finishBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
 import { urBezelEtching, urBezelPlate } from './urBezel.js'
 import { UR_SUBJECT_DEPTH } from './urRegistration.js'
+import { packCut as CUT, packWidth as PACK_W, sealCurl, zipLift } from './packTear.js'
 
 function printTexture(canvas, prints, hasAlpha = false) {
   const texture = new T.CanvasTexture(canvas)
@@ -91,12 +93,13 @@ export function createCardBacks(prints, maxAnisotropy) {
   }
 }
 
-let bezelTexture, bezelEtching
+let starTextures, bezelTexture, bezelEtching
 function frontMaterial(body, prints, data, rank, width, sweep) {
   const uniforms = {
     uTime: { value: 0 },
     uRarityLevel: { value: rank },
     flash: { value: 0 },
+    uSkillSweep: { value: 0 },
     seed: { value: seedFor(data.id) % 113 },
     coating: { value: data.coating || 0 },
     uIsFoil: { value: Number(!data.mystery && !!data.isFoil) },
@@ -154,7 +157,16 @@ function frontMaterial(body, prints, data, rank, width, sweep) {
       add('scenePrint', sheet.layers.scene)
       uniforms.uSeparateSubject = { value: Number(sheet.layers.hasSubject) }
     }
-    if (rank === 3) add('ssrRegistration', sheet.layers.ssrGuide, true)
+    if (rank === 3) {
+      add('ssrRegistration', sheet.layers.ssrGuide, true)
+      starTextures ??= ssrStarPlates().map(plate => {
+        const texture = printTexture(plate, prints, true)
+        texture.wrapS = texture.wrapT = T.RepeatWrapping
+        return texture
+      })
+      uniforms.ssrFirstStars = { value: starTextures[0].clone() }
+      uniforms.ssrSecondStars = { value: starTextures[1].clone() }
+    }
     if (rank === 4) {
       const face = sheet.layers.featureCenter || { x:.50, y:.30, rx:.082, ry:.057 }
       uniforms.uFeatureCenter = { value: new T.Vector4(face.x,1-face.y,face.rx,face.ry) }
@@ -258,7 +270,7 @@ export function updateHolo(group, time, camera) {
   })
 }
 
-const PACK_W = 2.18, PACK_H = 3.31, CUT = 0.894
+const PACK_H = 3.31
 function tooth(u, count) { return 1 - Math.abs((u * count % 1) * 2 - 1) }
 function foilPoint(u, v, side) {
   const a = u * 2 - 1, b = v * 2 - 1
@@ -278,6 +290,8 @@ function foilPoint(u, v, side) {
   const z = 0.025 + crimp * grooves + (1 - crimp) * (cushion * 0.201 - (crease + diagonal - sideFold) * central)
   return [x, y, side * Math.max(0.012, z)]
 }
+export const packSealPoints = [foilPoint(0, CUT, 1), foilPoint(1, CUT, 1), foilPoint(0.5, 1, 1), foilPoint(0.5, 0, 1)]
+
 function wrapper(start, end, side) {
   const sx = 129, sy = Math.max(10, Math.round((end - start) * 94)), positions = [], uv = [], indices = []
   for (let j = 0; j <= sy; j++) {
@@ -302,10 +316,13 @@ function wrapper(start, end, side) {
   return geometry
 }
 function foldedEdges(start, end) {
-  const points = [], indices = []
+  const points = [], indices = [], columns = []
   function run(samples) {
     const first = points.length / 3
-    samples.forEach(([u, v]) => points.push(...foilPoint(u,v,1), ...foilPoint(u,v,-1)))
+    for (const [u, v] of samples) {
+      points.push(...foilPoint(u,v,1), ...foilPoint(u,v,-1))
+      if (start === CUT) columns.push(u, u)
+    }
     for (let i = 0; i + 1 < samples.length; i++) {
       const j = first + i * 2
       indices.push(j,j+1,j+2, j+1,j+3,j+2)
@@ -322,6 +339,7 @@ function foldedEdges(start, end) {
     for (let i = 0; i <= 129; i++) {
       const [x,y,z] = foilPoint(i / 129, CUT, side)
       points.push(x,y,z, x,y + intoBag * 0.045,z * 0.83)
+      if (start === CUT) columns.push(i / 129, i / 129)
       if (i < 129) {
         const j = first + i * 2
         indices.push(j,j+1,j+2, j+1,j+3,j+2)
@@ -332,8 +350,42 @@ function foldedEdges(start, end) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
+  if (columns.length) geometry.userData.sealColumns = columns
   return geometry
 }
+
+export function animatePackSeal(strip) {
+  const crown = PACK_H / 2, sealHeight = PACK_H * (1 - CUT)
+  const shapes = strip.children.map(({ geometry }) => {
+    const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv')
+    const base = position.array.slice()
+    const columns = geometry.userData.sealColumns ?? Float32Array.from({ length: position.count }, (_, i) => {
+      if (uv) return position.getZ(i) > 0 ? uv.getX(i) : 1 - uv.getX(i)
+      return position.getX(i) / PACK_W + 0.5
+    })
+    return { geometry, position, base, columns }
+  })
+  let start = 0, end = 0
+  return (tear) => {
+    if (tear.start === start && tear.end === end) return
+    start = tear.start
+    end = tear.end
+    for (const { geometry, position, base, columns } of shapes) {
+      for (let i = 0; i < position.count; i++) {
+        const lift = zipLift(columns[i], tear)
+        const y = base[i * 3 + 1] - crown, z = base[i * 3 + 2]
+        // Bend around the crimped top so the torn lip curls up toward the player.
+        const angle = sealCurl(lift, clamp(-y / sealHeight, 0, 1))
+        const cos = Math.cos(angle), sin = Math.sin(angle)
+        position.setY(i, crown + y * cos + z * sin + lift * PACK_W * 0.14)
+        position.setZ(i, z * cos - y * sin + lift * PACK_W * 0.035)
+      }
+      position.needsUpdate = true
+      if (geometry.getAttribute('normal')) geometry.computeVertexNormals()
+    }
+  }
+}
+
 export function BoosterPack3D(prints, series) {
   const pack = new T.Group(), lower = new T.Group(), strip = new T.Group()
   pack.add(lower, strip)

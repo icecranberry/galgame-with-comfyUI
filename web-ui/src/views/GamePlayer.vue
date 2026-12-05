@@ -29,6 +29,7 @@ import Toast from '../components/Toast.vue'
 import GameAction from '../games/components/GameAction.vue'
 import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
+import { catalogPrintRecord } from '../games/holoPrintCache.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
@@ -163,6 +164,10 @@ async function dispatch(method, args) {
     case 'save.delete': return request(`/sessions/${id()}`, { method: 'DELETE' })
     case 'trpg.picture.preview': return openPicturePreview(args.url)
     case 'picture.preview': return openPicturePreview(args.url)
+    case 'holo.print.read':
+    case 'holo.print.write':
+      if (!isOfficialHolo()) throw new Error('卡面缓存不可用')
+      return catalogPrintRecord(args, method === 'holo.print.write')
     case 'holo.cardTilt': {
       if (!isOfficialHolo() || typeof args.active !== 'boolean') throw new Error('闪卡感应不可用')
       cardTiltRequested.value = args.active
@@ -176,24 +181,27 @@ async function dispatch(method, args) {
       if (!response.ok) throw new Error('音频资源不可用')
       return response.arrayBuffer()
     }
+    case 'holo.audio.preferences':
     case 'trpg.audio.preferences': {
-      if (!isOfficialTrpg()) throw new Error('音频设置不可用')
+      const holo = method === 'holo.audio.preferences'
+      const key = holo ? 'linshe.holo.audio' : trpgAudioKey
+      if (holo ? !isOfficialHolo() : !isOfficialTrpg()) throw new Error('音频设置不可用')
       const { settings } = args
-      if (settings === undefined) return JSON.parse(localStorage.getItem(trpgAudioKey))
+      if (settings === undefined) return JSON.parse(localStorage.getItem(key))
       const { music, effects, muted } = settings
       if (![music, effects].every(value => Number.isFinite(value) && value >= 0 && value <= 1) || typeof muted !== 'boolean') {
         throw new Error('音频设置无效')
       }
-      localStorage.setItem(trpgAudioKey, JSON.stringify({ music, effects, muted }))
+      localStorage.setItem(key, JSON.stringify({ music, effects, muted }))
       return { ok: true }
     }
     case 'standings': {
       const { subject } = args
-      if (!isOfficialTrpg() || (subject?.player !== true && (typeof subject?.characterName !== 'string' || !subject.characterName.trim()))) {
-        throw new Error('立绘管理入口不可用')
-      }
+      const trpgSubject = isOfficialTrpg() && (subject?.player === true || (typeof subject?.characterName === 'string' && subject.characterName.trim()))
+      const holoSubject = isOfficialHolo() && Number.isSafeInteger(subject?.characterId) && subject.characterId > 0
+      if (!trpgSubject && !holoSubject) throw new Error('立绘管理入口不可用')
       const target = frame.value?.contentWindow, requestChannel = channel
-      await openGameStandings(subject, () => {
+      await openGameStandings(holoSubject ? { characterId: subject.characterId } : subject, () => {
         if (target && frame.value?.contentWindow === target && channel === requestChannel) {
           target.postMessage({ type: 'standing-assets', channel, rpcType: 'event' }, '*')
         }

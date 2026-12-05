@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { config, getNovelaiApiKey } from '../config.js';
 import { buildCharacterImageAppearance, buildCharacterPersona } from '../services/characterPersona.js';
 import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js';
-import { imageUrlExists } from '../services/imagePaths.js';
+import { imageUrlExists, LEGACY_DIR, USER_AVATAR_FILE } from '../services/imagePaths.js';
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
 import { saveGameOutput } from './gameMedia.js';
@@ -13,6 +13,25 @@ import { bad, MEDIA_DIR } from './gamePaths.js';
 const GAME = 'holo-card-arena';
 const SAVE = 'holo-card-arena-collection';
 const localImage = url => /^\/(?:images|avatars)\//.test(url || '') && imageUrlExists(url);
+
+function localAssetStat(url) {
+  let pathname;
+  try { pathname = decodeURIComponent(url.split('?')[0]); } catch { return null; }
+  const roots = { '/images/': LEGACY_DIR, '/avatars/': path.dirname(USER_AVATAR_FILE),
+    [`/game-media/${GAME}/${SAVE}/`]: path.join(MEDIA_DIR, GAME, SAVE) };
+  for (const [prefix, root] of Object.entries(roots)) {
+    if (!pathname.startsWith(prefix)) continue;
+    let file = path.resolve(root, pathname.slice(prefix.length));
+    if (!file.startsWith(root + path.sep)) return null;
+    let stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat && prefix === '/images/' && /\.png$/i.test(file)) {
+      file = file.replace(/\.png$/i, '.avif');
+      stat = fs.statSync(file, { throwIfNoEntry: false });
+    }
+    if (stat?.isFile()) return stat;
+  }
+  return null;
+}
 
 function forgeStore(db, assertPermission) {
   const statements = new Map();
@@ -38,6 +57,7 @@ function forgeStore(db, assertPermission) {
             JOIN hca_forge_entries e ON e.session_id=s.session_id AND e.card_id=t.value
           WHERE s.session_id=? AND s.game_id=? AND t.type='text' AND e.status IN ('ready','fallback')
             AND COALESCE(json_extract(e.entry_json,'$.textOnly'),0)=0
+            AND COALESCE(json_extract(e.entry_json,'$.useStanding'),0)=0
             AND json_type(s.state_json,'$.cards.' || json_quote(e.card_id))='object'`).run(SAVE, GAME);
         statement(`UPDATE game_sessions SET state_json=json_remove(state_json,'$.forge','$.tray'),
           revision=revision+1,updated_at=? WHERE session_id=? AND game_id=?`).run(Date.now(), SAVE, GAME);
@@ -56,7 +76,7 @@ function forgeStore(db, assertPermission) {
       const put = statement(`INSERT INTO hca_forge_entries(session_id,card_id,status,entry_json) VALUES(?,?,?,?)
         ON CONFLICT(session_id,card_id) DO UPDATE SET status=excluded.status,entry_json=excluded.entry_json`);
       const save = () => put.run(SAVE, id, entry.status, JSON.stringify(entry));
-      if (entry.status === 'pending' || entry.textOnly) { save(); return; }
+      if (entry.status === 'pending' || entry.textOnly || entry.useStanding) { save(); return; }
       db.transaction(() => {
         // Ownership and the pending-to-finished transition are checked in the same commit.
         statement(`INSERT OR IGNORE INTO hca_forge_tray(session_id,card_id)
@@ -68,14 +88,16 @@ function forgeStore(db, assertPermission) {
       }).immediate();
     },
     tray() {
-      return statement(`SELECT card_id FROM hca_forge_tray WHERE session_id=?
+      return statement(`SELECT t.card_id FROM hca_forge_tray t JOIN hca_forge_entries e USING(session_id,card_id)
+          WHERE t.session_id=? AND COALESCE(json_extract(e.entry_json,'$.useStanding'),0)=0
         UNION SELECT card_id FROM hca_forge_entries WHERE session_id=? AND status='pending'
-          AND COALESCE(json_extract(entry_json,'$.textOnly'),0)=0`).pluck().all(SAVE, SAVE);
+          AND COALESCE(json_extract(entry_json,'$.textOnly'),0)=0
+          AND COALESCE(json_extract(entry_json,'$.useStanding'),0)=0`).pluck().all(SAVE, SAVE);
     },
-    seen(id) {
-      statement(`DELETE FROM hca_forge_tray WHERE session_id=? AND card_id=?
-        AND EXISTS(SELECT 1 FROM hca_forge_entries e WHERE e.session_id=? AND e.card_id=? AND e.status IN ('fallback','ready'))`)
-        .run(SAVE, id, SAVE, id);
+    seen(ids) {
+      statement(`DELETE FROM hca_forge_tray WHERE session_id=? AND card_id IN (
+        SELECT e.card_id FROM json_each(?) requested JOIN hca_forge_entries e ON e.card_id=requested.value
+        WHERE e.session_id=? AND e.status IN ('ready','fallback'))`).run(SAVE, JSON.stringify([].concat(ids)), SAVE);
     },
   };
 }
@@ -86,9 +108,10 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
   // imageSkill initializes ComfyUI's node catalog. Load it only for an active card game.
   let imageQueueIdle;
   let loadingQueue;
-  function cardArt(cardId, part) {
+  function cardArt(cardId, part, version) {
     if (!['subject', 'background', 'scene'].includes(part)) throw bad('无效的闪卡图层');
-    const key = createHash('sha256').update(cardId + '/' + part).digest('hex');
+    const assetId = version ? `${cardId}/${part}/${version}` : `${cardId}/${part}`;
+    const key = createHash('sha256').update(assetId).digest('hex');
     return { key, url: `/game-media/${GAME}/${SAVE}/${key}.png`, path: path.join(MEDIA_DIR, GAME, SAVE, key + '.png') };
   }
   function available() {
@@ -98,6 +121,11 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
   }
   return {
     ledger,
+    printAssetUrl(url) {
+      assertPermission('bridge:read');
+      const stat = localAssetStat(url);
+      return stat ? url + (url.includes('?') ? '&' : '?') + 'print=' + stat.mtimeMs + '-' + stat.size : url;
+    },
     roster() {
       assertPermission('bridge:read');
       const slots = standingSlots(db).slice(0, 16);
@@ -114,7 +142,7 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
         const traits = persona.match(/温柔|冷静|开朗|傲娇|内向|外向|沉稳|活泼|毒舌|热血|寡言|胆小|好奇/gu) || [];
         return { id: row.id, name: row.name, characterTraits: [...new Set([...works, ...traits])], standingUrl: localImage(row.standing_url) ? row.standing_url : '',
           artUrl: [row.standing_url, sprites.normal, row.avatar_path].find(localImage) || '',
-          expressions: slots.map(slot => sprites[slot.id]).filter(localImage) };
+          expressions: slots.map(slot => sprites[slot.id]).filter(localImage), expressionSlots: slots.length };
       });
     },
     profile(characterId) {
@@ -137,17 +165,23 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
       }
       return imageQueueIdle();
     },
-    cached(cardId, part) {
+    cached(cardId, part, version) {
       assertPermission('save:rw');
-      const art = cardArt(cardId, part);
+      const art = cardArt(cardId, part, version);
       return fs.existsSync(art.path) ? art.url : '';
+    },
+    discardFailedRedraw(cardId, version) {
+      if (!version || ledger.load(cardId)?.failedRedraw !== version) return;
+      for (const part of ['subject', 'background', 'scene']) {
+        fs.rmSync(cardArt(cardId, part, version).path, { force: true });
+      }
     },
     async render(card, prompt, callbacks, part) {
       assertPermission('bridge:read');
       assertPermission('image:generate');
       const entry = ledger.load(card.id);
       if (!entry || entry.status !== 'pending') throw bad('这张牌没有等待显影的底片', 409);
-      const art = cardArt(card.id, part);
+      const art = cardArt(card.id, part, entry.version);
       if (fs.existsSync(art.path)) return { url: art.url };
       const providerKey = config.comfyui.imageProvider === 'novelai' ? '' :
         createHash('sha256').update(String(config.comfyui.url).replace(/\/+$/, '')).digest('hex');

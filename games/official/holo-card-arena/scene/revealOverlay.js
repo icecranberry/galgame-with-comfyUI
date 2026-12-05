@@ -1,5 +1,5 @@
 import { reelDigit } from './statReel.js'
-import { isDoubleReveal } from './PackRevealChoreographer.js'
+import { isDoubleReveal, revealStatRange } from './PackRevealChoreographer.js'
 import { createDoubleReveal } from './doubleReveal.js'
 
 const limit = n => Math.min(1,Math.max(0,n))
@@ -48,10 +48,6 @@ export function createRevealOverlay(layer) {
   function mount(tr, phase) {
     clear(tr.index)
     if (phase === 'pause') return
-    if (phase === 'double') {
-      slots.set(tr.index,{doubleEffect:createDoubleReveal(layer,tr,true)})
-      return
-    }
     if (phase === 'new') {
       const root = el('new-reveal'+(tr.compact ? ' batch' : ''))
       root.dataset.slot = tr.index
@@ -69,22 +65,23 @@ export function createRevealOverlay(layer) {
       return
     }
     const c = tr.card, foil = phase === 'foil', dust = phase === 'dust'
-    const doubleEffect=foil && isDoubleReveal(c) ? createDoubleReveal(layer,tr,false) : null
+    const combined = foil && isDoubleReveal(c)
+    const doubleEffect = combined ? createDoubleReveal(layer,tr) : null
     const root = el('reveal-card-fx '+phase+(tr.compact ? ' batch' : ''))
     root.dataset.slot = tr.index
     const statAnchor = dust ? null : el('reveal-stat-anchor '+phase+(tr.compact ? ' batch' : ''))
     const heading = el('reveal-slug')
     const title = el('reveal-title',foil ? (c.didFoilUpgrade ? '✦ FOIL UPGRADE' : '✦ KIRA FOIL') : dust ? '满破转化' : 'LIMIT BREAK')
-    const subtitle = el('reveal-subtitle',foil ? (c.didFoilUpgrade ? '闪卡升格' : '镀彩闪卡') : dust ? '+'+c.overflowDust+' 虹彩闪粉' : '界限突破')
+    const subtitle = el('reveal-subtitle',combined ? (c.isMaxBreakNow ? '闪卡 × 满破' : '闪卡 × 突破') :
+      foil ? (c.didFoilUpgrade ? '闪卡升格' : '镀彩闪卡') : dust ? '+'+c.overflowDust+' 虹彩闪粉' : '界限突破')
     heading.append(title,subtitle)
     const stamp = el('kira-die','✦ 闪 / KIRA'), stats = el('reveal-stat-jump')
     const panel = el('reveal-register'), chain = [], crown = el('max-break-seal','★ MAX LIMIT BREAK // 满破达成 ×1.25 ★')
-    const s = c.statStages
     let atkCounter, hpCounter
     if (!dust) {
-      stats.append(el('jump-mult',foil ? '×1.1' : '当前倍率 ×'+(1+.05*c.newBreakLevel).toFixed(2)))
-      const fromAtk = foil ? s.afterBreakAtk : s.beforeAtk, fromHp = foil ? s.afterBreakHp : s.beforeHp
-      const toAtk = foil ? s.finalAtk : s.afterBreakAtk, toHp = foil ? s.finalHp : s.afterBreakHp
+      stats.append(el('jump-mult',combined ? '突破 '+c.prevBreakLevel+' → '+c.newBreakLevel :
+        foil ? '×1.1' : '当前倍率 ×'+(1+.05*c.newBreakLevel).toFixed(2)))
+      const {fromAtk,fromHp,toAtk,toHp} = revealStatRange(c,phase)
       if (toAtk>fromAtk || toHp>fromHp) {
         stats.classList.add('has-gains')
         const values = el('stat-pair')
@@ -197,7 +194,7 @@ export function createRevealOverlay(layer) {
       stats.classList.toggle('landed',f.statRoll.progress===1)
     }
     const jump=limit((t-(foil ? .37 : .13))/.13)
-    nodes.statAnchor.style.opacity=String(jump*opacity)
+    nodes.statAnchor.style.opacity=String(jump*f.statOpacity)
   }
   return {mount,paint,clear}
 }

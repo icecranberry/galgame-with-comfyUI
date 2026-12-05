@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --configLoader native",
     "test": "node --test \"test/*.test.js\"",
     "build": "node build.mjs",
     "preview": "vite preview",

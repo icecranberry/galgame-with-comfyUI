@@ -1,5 +1,8 @@
+import { ssrIridescence } from './ssrIridescence.js'
+
 // The SSR die is engraved in two alloys. All colour operations below are in linear light.
 export const ssrReliefFoil = `
+${ssrIridescence}
 uniform sampler2D ssrRegistration;
 const float SSR_TAU = 6.2831853;
 const vec3 champagne = vec3(1.0, .7454, .2542); // sRGB #FFE08A

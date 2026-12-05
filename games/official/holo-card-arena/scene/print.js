@@ -1,3 +1,4 @@
+import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
 import { printSRDisc, reflectSRDisc } from './srPressFoil.js'
 import { createSsrGuide, registerSsrInk, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
@@ -11,6 +12,7 @@ import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, U
 import { clipKiraSweep, drawKiraSlash, drawKiraStar, kiraInkLayout, kiraNamePass, rollFoilStat } from './kiraFoil.js'
 import { reelDigit } from './statReel.js'
 import { PRINT_YELLOW, SERIES_ACCENTS } from './palette.js'
+import { packTearTeeth } from './packTear.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
 export const INKS = ['#cbd1dc', '#b7d4e7', '#38eadc', '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
@@ -520,7 +522,7 @@ function packPrint(c, series, img) {
   hazard(c, 14, 18, 83, 36, BLACK, 15)
   type(c, '撕开', 117, 53, 30, BLACK)
   type(c, 'TEAR   >>>', 602, 52, 24, BLACK, { mono: true, align: 'right' })
-  for (let x = 7; x < WIDTH; x += 19) rect(c, BLACK, x, 72, 9, 4)
+  for (let i = 0; i < packTearTeeth; i++) rect(c, BLACK, (i + 0.5) * WIDTH / packTearTeeth - 4.5, 72, 9, 4)
   rect(c, '#acb4bf', 0, 827, WIDTH, 69)
   for (let x = 2; x < WIDTH; x += 7) {
     rect(c, x % 2 ? '#7d8794' : '#d4dce5', x, 832, 2, 61)
@@ -547,12 +549,6 @@ class ImageBank {
     return promise
   }
   dispose() { this.images.clear() }
-}
-
-function reportMissingCutout(card, requested, image) {
-  if (card.owned && card.id && card.cutoutUrl && requested === card.cutoutUrl && rarity(card) <= 2 && !subjectArt(image)?.transparent) {
-    window.dispatchEvent(new CustomEvent('holo-cutout-needed', { detail: { cardId: card.id } }))
-  }
 }
 
 function drawUrGrade(c, right) {
@@ -689,7 +685,7 @@ function printContext(canvas) {
 
 // The WebGL face samples the three registered plates at independent UVs; the
 // paper renderer draws the same plates in print order when WebGL is unavailable.
-function FullArtCardTemplate(bank, card, size, kind, onChange) {
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1))
   const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
   const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
@@ -710,7 +706,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange) {
   const subjectWidth = rank === 4
     ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN)))
     : artWidth
-  const layers = (layeredOutput || inspect || rank >= 3) ? {
+  const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : (layeredOutput || inspect || rank >= 3) ? {
     hud: canvas(),
     subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
     subjectFoil: rank === 4 ? (figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1)) : null,
@@ -718,8 +714,8 @@ function FullArtCardTemplate(bank, card, size, kind, onChange) {
     scene: rank > 2 || inspect ? canvas(artWidth) : null,
     accentColor: accent,
   } : null
-  const sheet = layeredOutput ? layers.hud : canvas()
-  if (layers) fullArtHUD(printContext(layers.hud), card, rank)
+  const sheet = stored || layeredOutput ? layers.hud : canvas()
+  if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank)
   let live = true, sceneArt = null, figure = null
   let embossing = null, embossedFigure = null
   let guideSource = null, guideBackdrop = null, faceCenter = { x:.50, y:.25 }
@@ -816,6 +812,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange) {
     if (card.isFoil) drawKiraPaper(c,card,rank,sweep,time)
     if (card.isFoil || card.revealInk) drawRevealHud(c,card,rank,sweep,frame)
     reflectCardName(c,card,rank,time,sweep)
+    if (rank === 3) drawSsrIridescence(c,tilt,lift,time)
     c.restore()
   }
   function paint() {
@@ -856,17 +853,26 @@ function FullArtCardTemplate(bank, card, size, kind, onChange) {
     }
     if (!layeredOutput) drawPaper(printContext(sheet))
   }
+  if (stored) {
+    figure = stored.meta.hasFigure ? { transparent: stored.meta.transparent } : null
+    faceCenter = stored.meta.faceCenter
+    if (layers.mask) {
+      const reflection = makeCanvas(layers.mask.width, layers.mask.height)
+      embossing = { ...layers, face: layers.featureCenter, reflection, ctx: reflection.getContext('2d') }
+    }
+    return { canvas: sheet, drawPaper, dispose() {} }
+  }
+  const assets = []
   paint()
-  if (figureUrl) bank.get(figureUrl).then(async image => {
+  if (figureUrl) assets.push(bank.get(figureUrl).then(async image => {
     if (!live) return
-    reportMissingCutout(card, figureUrl, image)
-    let subject = subjectArt(image)
+    let subject = subjectArt(image, figureUrl === card.fallbackPortrait)
     if (!subject && rank === 2 && resident && resident !== figureUrl) {
-      subject = subjectArt(await bank.get(resident))
+      subject = subjectArt(await bank.get(resident), resident === card.fallbackPortrait)
     }
     // Some nominally layered paintings have an opaque first export. Prefer the actual cutout.
     if (rank >= 3 && !subject?.transparent && card.cutoutUrl && card.cutoutUrl !== figureUrl) {
-      const standing = subjectArt(await bank.get(card.cutoutUrl))
+      const standing = subjectArt(await bank.get(card.cutoutUrl), card.cutoutUrl === card.fallbackPortrait)
       if (standing?.transparent) subject = standing
     }
     if (!live || !subject) return
@@ -874,17 +880,28 @@ function FullArtCardTemplate(bank, card, size, kind, onChange) {
     accent = figure?.accent || accent
     paint()
     onChange()
-  })
-  if (rank > 2) bank.get(sceneUrl || fallbackScene).then(async image => {
+    return Boolean(image)
+  }))
+  if (rank > 2) assets.push(bank.get(sceneUrl || fallbackScene).then(async image => {
+    const preferred = Boolean(image)
     if (!image && live && card.previewUrl && original) image = await bank.get(original)
     if (!image && live && sceneUrl !== fallbackScene) image = await bank.get(fallbackScene)
     if (!live || !image) return
     sceneArt = image
     paint()
     onChange()
-  })
+    return preferred
+  }))
   const paperFace = inspect || (rank >= 3 && !layeredOutput) ? drawPaper : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
-  return { canvas: sheet, layers, drawPaper:paperFace, dispose() { live = false } }
+  async function snapshot() {
+    if (!(await Promise.all(assets)).every(Boolean) || !live) return null
+    if (rank < 3) return { images: { face: sheet } }
+    const images = { scene: layers.scene, hud: layers.hud }
+    if (figure) images.subject = layers.subject
+    if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask })
+    return { images, meta: { hasFigure: !!figure, transparent: !!figure?.transparent, faceCenter, featureCenter: layers.featureCenter } }
+  }
+  return { canvas: sheet, layers, drawPaper:paperFace, snapshot, dispose() { live = false } }
 }
 
 export function createPrints() {
@@ -900,11 +917,17 @@ export function createPrints() {
       if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank))
       return backMasks.get(rank)
     },
-    sheet(kind, data = {}, width = 1024, onChange = () => {}) {
+    sheet(kind, data = {}, width = 1024, onChange = () => {}, stored) {
       const isFront = ['front', 'layers', 'inspect-front', 'webgl-front'].includes(kind)
       const size = Math.max(128, Math.round(width))
+      if (stored?.images.face) {
+        const face = stored.images.face
+        const sheet = makeCanvas(face.width, face.height)
+        sheet.getContext('2d').drawImage(face, 0, 0)
+        return { canvas: sheet, drawPaper: flatFoilFace(sheet, data, rarity(data)), dispose() {} }
+      }
       if (isFront && !data.mystery && rarity(data) >= 2) {
-        return FullArtCardTemplate(bank, data, size, kind, onChange)
+        return FullArtCardTemplate(bank, data, size, kind, onChange, stored)
       }
       const rank = rarity(data)
       const foil = !!(isFront && !data.mystery && data.isFoil)
@@ -930,7 +953,7 @@ export function createPrints() {
       const spotWidth = Math.min(size, 1024)
       const makeSpot = () => makeCanvas(spotWidth, Math.round(spotWidth * HEIGHT / WIDTH))
       let spot = glSpot || archiveFoil ? makeSpot() : null, reflection = null, reflectionShift = null
-      let live = true, art = null, emblem = null
+      let live = true, art = null, subject = null, emblem = null
       const series = Math.max(1, Math.min(4, Number(data.seriesId) || 1))
       function foilOverprint(ctx, time, sweep, frame, tilt=0, lift=0) {
         if (archiveFoil && sweep > 0) {
@@ -959,7 +982,6 @@ export function createPrints() {
         c.setTransform(sheet.width / WIDTH, 0, 0, sheet.height / HEIGHT, 0, 0)
         if (kind === 'pack') packPrint(c, series, art)
         else {
-          const subject = subjectArt(art)
           if (rank === 0) fibres ??= paperFibres(c)
           StandardCardTemplate(c, data, subject, emblem, foil, fibres)
           if (spot) {
@@ -971,20 +993,28 @@ export function createPrints() {
         }
       }
       paint()
+      const assets = []
       if (kind === 'pack' || kind === 'front') {
         const seriesPlate = './assets/series-' + series + '.webp'
         const resident = data.artUrl !== seriesPlate ? data.artUrl : ''
         const target = kind === 'pack' ? './assets/street/series-' + series + '.png' : data.cutoutUrl || resident
         const update = () => { if (live) { paint(); onChange() } }
-        bank.get(target).then(async image => {
-          if (live && kind === 'front') reportMissingCutout(data, target, image)
-          if (!image && live && kind === 'front' && resident && resident !== target) image = await bank.get(resident)
-          if (live && image) { art = image; update() }
-        })
+        assets.push(bank.get(target).then(async image => {
+          const preferred = !target || Boolean(image)
+          const source = !image && live && kind === 'front' && resident ? resident : target
+          if (source !== target) image = await bank.get(source)
+          if (live && image) {
+            if (kind === 'pack') art = image
+            else subject = subjectArt(image, source === data.fallbackPortrait)
+            update()
+          }
+          return preferred
+        }))
         if (kind === 'front' && CLASSES[data.classId]) {
-          bank.get('./assets/street/' + data.classId + '.png').then(image => {
+          assets.push(bank.get('./assets/street/' + data.classId + '.png').then(image => {
             if (live && image) { emblem = image; update() }
-          })
+            return Boolean(image)
+          }))
         }
       }
       const drawPaper = inspect && (rank === 1 || foil || data.revealInk) ? (ctx, tilt, lift, time, sweep = 1, frame) => {
@@ -993,7 +1023,7 @@ export function createPrints() {
           if (!spot) {
             spot = makeSpot()
             reflection = makeSpot()
-            paintSpotPlate(spot, subjectArt(art), data.artStatus === 'pending', false)
+            paintSpotPlate(spot, subject, data.artStatus === 'pending', false)
           }
           const shift = Math.round(-tilt * 474 + lift * 245)
           if (shift !== reflectionShift) {
@@ -1005,7 +1035,10 @@ export function createPrints() {
         if (foil || data.revealInk) foilOverprint(ctx, time, sweep, frame, tilt, lift)
         reflectCardName(ctx,data,rank,time,sweep)
       } : foil && !separateFoil ? flatFoilFace(sheet,data,rank) : null
-      return { canvas: sheet, spotPlate: glSpot ? spot : null, drawPaper, dispose() { live = false; spot = reflection = null } }
+      async function snapshot() {
+        return (await Promise.all(assets)).every(Boolean) && live ? { images: { face: sheet } } : null
+      }
+      return { canvas: sheet, spotPlate: glSpot ? spot : null, drawPaper, snapshot, dispose() { live = false; spot = reflection = null } }
     },
     dispose() { backPlates.clear(); backMasks.clear(); bank.dispose(); fibres = null },
   }

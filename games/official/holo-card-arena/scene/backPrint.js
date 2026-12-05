@@ -1,7 +1,7 @@
 import { opalInk } from './opalPearl.js'
 import { jewelSites } from './urBackFinish.js'
 import { drawUrMachining, reflectUrMachining } from './urBackMachining.js'
-import { drawEditionDie, reflectEditionDie } from './editionBackDie.js'
+import { champagne, drawEditionDie, reflectEditionDie } from './editionBackDie.js'
 import { printSrRecord, reflectSrRecord } from './srBackFinish.js'
 import { archiveHalftone, paperFibres } from './standardPrint.js'
 import { drawArchiveFoil } from './archiveFoil.js'
@@ -58,13 +58,13 @@ const dies = [
   ['#20262b', '#2c343b', '#424a50', '#586269'],
   ['#29323b', '#43515b', '#667480', '#96a7b1'],
   ['#5b6575', '#9da5b2', '#dce3ee', '#ffffff'],
-  ['#3a2033', '#715030', '#bc9868', '#ffe6a8'],
+  ['#100d18', champagne.valley, champagne.face, champagne.peak],
   ['#6d7892', '#adb7c9', '#e2e6ed', '#fffdf6'],
 ]
 const substrateInks = [
   ['#30363d', '#151a20', '#222930', '#101419'],
   ['#202020', '#1b1b1b', '#161616', '#101010'],
-  ['#291337', '#100d21', '#291538', '#100d24'],
+  ['#1a122b', '#0d0916', '#181124', '#100c18'],
   ['#f2f5fc', '#eff2fa', '#e1e6ef', '#d1d9e8'],
 ]
 const emblemScale = [0.80, 0.84, 0.60, 0.49, 0.39]
@@ -75,38 +75,9 @@ function turnEmblem(ctx, rank) {
   ctx.translate(-320, -434)
 }
 
-function drawDie(ctx, rank, inks, tiltX = 0, tiltY = 0) {
+function drawDie(ctx, rank, inks) {
+  if (rank === 2) return
   const [shadow, body, bevel, edge] = inks
-  if (rank === 2) {
-    // A six-jaw indexing rotor, with a separate luminous contact on each jaw.
-    ctx.save()
-    ctx.translate(320, 434)
-    for (let i = 0; i < 6; i++) {
-      ctx.save()
-      const angle = i * Math.PI / 3
-      ctx.rotate(angle)
-      let face = body
-      if (inks === dies[2]) {
-        const shift = 76 * (tiltX * Math.cos(angle) + tiltY * Math.sin(angle))
-        face = ctx.createLinearGradient(-68+shift,-217,57+shift,-158)
-        for (const [pos, ink] of [[0,shadow],[.29,body],[.43,bevel],[.49,edge],[.55,body],[.78,shadow],[1,bevel]]) {
-          face.addColorStop(pos, ink)
-        }
-      }
-      polygon(ctx, [-58,-212, 58,-212, 99,-184, 69,-167, -45,-167, -79,-188], face, bevel, 2)
-      line(ctx, [-55,-207, 53,-207, 74,-194], edge, 3)
-      line(ctx, [-47,-174, 35,-174], shadow, 4)
-      for (let j = -3; j <= 3; j++) {
-        ctx.save()
-        ctx.rotate(j * 0.12)
-        line(ctx, [0,-226, 0,j === 0 ? -242 : -233], j === 0 ? edge : bevel, 2)
-        ctx.restore()
-      }
-      ctx.restore()
-    }
-    ctx.restore()
-    return
-  }
   if (rank === 3) {
     // Two mirrored pairs of armour plates form a spearpoint escutcheon.
     for (const side of [-1, 1]) {
@@ -310,8 +281,8 @@ function drawLogo(ctx, rank) {
   line(ctx, [126, 446, 234, 307, 370, 307], edge, 2.5)
   line(ctx, [516, 416, 407, 557, 271, 557], edge, 2)
   if (rank >= 2) {
-    line(ctx, [218, 326, 234, 307, 279, 307], rank===2?dies[2][3]:rank===4?'#efdfc9':'#b8d968', 2)
-    line(ctx, [449, 502, 407, 557, 375, 557], rank===2?dies[2][2]:rank===4?'#c8d8e8':'#79c8c1', 1.5)
+    line(ctx, [218, 326, 234, 307, 279, 307], rank===2?dies[2][3]:rank===4?'#efdfc9':champagne.peak, 2)
+    line(ctx, [449, 502, 407, 557, 375, 557], rank===2?dies[2][2]:rank===4?'#c8d8e8':champagne.face, 1.5)
   }
   ctx.restore()
 }
@@ -356,7 +327,6 @@ export function makeBackMask(rank) {
       ctx.restore()
     })
   }
-  if (rank === 2) channel(2, () => drawDie(ctx, rank, ['#fff', null, null, null]))
   if (rank === 3) {
     channel(2, () => {
       const crystal = ctx.createLinearGradient(30, 200, 610, 695)
@@ -462,6 +432,34 @@ function paperJewelFlares(ctx,tiltX,tiltY,time) {
   ctx.restore()
 }
 
+// Batch the paper renderer's crystal faces by cut angle so the moving light
+// needs only one fill per orientation, even in the five-card pack view.
+let plumCuts
+function reflectPlumCuts(ctx,tiltX,tiltY,time) {
+  if (!plumCuts) {
+    plumCuts=Array.from({length:16},()=>new Path2D())
+    let seed=21973
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+    const rows=Array.from({length:17},(_,y)=>Array.from({length:13},(_,x)=>
+      [(x-1+random()*.63)*64,(y-1+random()*.63)*64]))
+    for (let y=1;y<rows.length;y++) for (let x=1;x<rows[y].length;x++) {
+      const face=plumCuts[Math.floor(random()*plumCuts.length)]
+      face.moveTo(...rows[y-1][x-1]);face.lineTo(...rows[y-1][x])
+      face.lineTo(...rows[y][x]);face.lineTo(...rows[y][x-1]);face.closePath()
+    }
+  }
+  const tilt=Math.min(1,Math.hypot(tiltX,tiltY)*3)
+  const pulse=.5+.5*Math.cos(time*.59)
+  ctx.save()
+  ctx.fillStyle='#4a257a'
+  for (const [i,face] of plumCuts.entries()) {
+    const align=.5+.5*Math.cos(i*Math.PI/8+tiltX*4.8+tiltY*3.2)
+    ctx.globalAlpha=.018+.038*align+(.06*pulse+.57*tilt)*align**15
+    ctx.fill(face)
+  }
+  ctx.restore()
+}
+
 export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time = 0, foilSweep = 0) {
   ctx.save()
   ctx.translate(-width / 2, -height / 2)
@@ -496,20 +494,17 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
   }
   else if (rank >= 2) {
     if (rank === 3) {
-      const shift=tiltX*300+tiltY*115+42*Math.sin(time*.59)
-      const silk=ctx.createLinearGradient(79+shift,235,430+shift,535)
-      for(const [at,ink] of [[0,'#e4c8e900'],[.24,'#d4b3d509'],[.52,'#e3c7df22'],[.78,'#d4b3d509'],[1,'#e4c8e900']]) silk.addColorStop(at,ink)
-      ctx.save()
-      ctx.clip(new Path2D('M0 0H640V896H0Z M320 175L497 226L560 300L545 445L520 566L455 637L320 723L185 637L120 566L95 445L80 300L143 226Z'),'evenodd')
-      ctx.fillStyle=silk
-      ctx.fillRect(0,0,WIDTH,HEIGHT)
-      ctx.restore()
+      reflectPlumCuts(ctx,tiltX,tiltY,time)
     }
     reflectEditionDie(ctx,rank,tiltX,tiltY,time)
-    if (rank === 3) drawDie(ctx,rank,dies[rank])
+    if (rank === 3) {
+      const shift=pitch*410+16*Math.sin(time*.56)
+      const face=ctx.createLinearGradient(90+shift,315,423+shift,531)
+      for(const [at,ink] of [[0,champagne.valley],[.35,champagne.face],[.49,champagne.peak],[.66,champagne.valley],[1,champagne.face]]) face.addColorStop(at,ink)
+      drawDie(ctx,rank,[dies[rank][0],face,champagne.face,champagne.peak])
+    }
     if (rank === 2) {
       reflectSrRecord(ctx, tiltX, tiltY, time, foilSweep)
-      drawDie(ctx, rank, dies[rank], tiltX, tiltY)
       drawLogo(ctx, rank)
       const x = 320 + tiltX * 440 - tiltY * 210
       const reflection = ctx.createLinearGradient(x-85,445,x+85,484)
@@ -521,15 +516,6 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       for (const blade of emblem) polygon(ctx, blade, reflection)
       ctx.restore()
     }
-  }
-  if (rank === 2) {
-    ctx.save(); ctx.translate(320,434)
-    for (let i=0;i<6;i++) {
-      ctx.globalAlpha = .18 + .82 * ((1+Math.cos(turn*(i/6-time*.32)))/2)**4
-      line(ctx,[-47,-174,35,-174],'#f5f7fa',4)
-      ctx.rotate(turn/6)
-    }
-    ctx.restore()
   }
   if (rank >= 3) {
     if (rank === 4) {
@@ -543,7 +529,7 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
     }
     ctx.save()
     if(rank===4) crystalFloor(ctx,tiltX,tiltY)
-    else aperture(ctx,rank,'#21122f')
+    else aperture(ctx,rank,'#15101e')
     ctx.clip()
     ctx.translate(320,434)
     if (rank===4) for (let i=0;i<4;i++) {
@@ -553,12 +539,12 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       polygon(ctx,[0,-r,r*.69,0,0,r,-r*.69,0],null,z>.55?'#ffffff':'#ebd8ff',1.8)
       ctx.restore()
     }
-    for (const [r, speed, ink] of [[134,.29,rank===3?'#edbd7c':'#f8fbff'],[103,-.37,rank===3?'#ab6cef':'#fffaf3']]) {
+    for (const [r, speed, ink] of [[134,.29,rank===3?champagne.face:'#f8fbff'],[103,-.37,rank===3?'#57455e':'#fffaf3']]) {
       ctx.save(); ctx.translate(-tiltX*r*.13,-tiltY*r*.13); ctx.rotate(time*speed)
       if (rank===4) ctx.globalAlpha = .88
-      ctx.strokeStyle=ink; ctx.lineWidth=rank===4 ? 1.35 : 2.5; ctx.setLineDash([9,6])
+      ctx.strokeStyle=ink; ctx.lineWidth=rank===4 ? 1.35 : .95; ctx.setLineDash([9,6])
       ctx.beginPath(); ctx.arc(0,0,r,0,turn); ctx.stroke(); ctx.setLineDash([])
-      for(let i=0;i<48;i++) {line(ctx,[0,r+6,0,r+(i%4===0?15:10)],ink,1.9);ctx.rotate(turn/48)}
+      for(let i=0;i<48;i++) {line(ctx,[0,r+6,0,r+(i%4===0?15:10)],ink,rank===3?1.15:1.9);ctx.rotate(turn/48)}
       if (rank===4) {
         ctx.strokeStyle=r>110?'#b4f4ff':'#e1ccff';ctx.lineWidth=2.3
         ctx.beginPath();ctx.arc(0,0,r,time*.55+r,time*.55+r+.45);ctx.stroke()

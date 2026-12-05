@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./reveal.css" />
     <script defer src="./scene.js"></script>
+    <script defer src="./audioCues.js"></script>
+    <script defer src="./audioScore.js"></script>
     <script defer src="./audioEngine.js"></script>
     <script defer src="./views.js"></script>
     <script defer src="./app.js"></script>
@@ -17,7 +19,7 @@
     <div id="game" data-view="packs">
       <div class="studio-cuts" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="edge-ink" aria-hidden="true"></div>
-      <div id="wall-type" aria-hidden="true">RIP!</div>
+      <div id="wall-type" aria-hidden="true">OPEN!</div>
       <header class="hud">
         <div class="collector">
           <button class="exit" data-do="exit" aria-label="返回游戏馆">‹ 游戏馆</button>
@@ -32,6 +34,9 @@
             <button data-do="catalog">全部图鉴 ↗</button>
           </div>
         </div>
+        <div id="cast-presentation" hidden>
+          <div id="skill-cutin" aria-hidden="true" hidden></div>
+        </div>
         <div class="utilities">
           <div class="wallet" aria-label="游戏钱包">
             <span title="赛场奖券"
@@ -41,15 +46,19 @@
               ><img src="./assets/street/dust.png" alt="虹彩闪粉" /><b id="dust">—</b></span
             >
           </div>
-          <button class="utility" data-do="audio" aria-label="声音设置" title="声音设置">
-            <i class="soundbars" aria-hidden="true"></i>
-          </button>
+          <div class="audio-tools" role="group" aria-label="声音">
+            <button class="utility" data-do="quick-mute" aria-label="静音" aria-pressed="false" title="静音">
+              <i class="soundbars" aria-hidden="true"></i>
+            </button>
+            <button class="utility" data-do="audio" aria-label="声音设置" title="声音设置" aria-haspopup="dialog" aria-controls="sheet">⌄</button>
+          </div>
           <button class="utility" data-do="rules" aria-label="玩法说明" title="玩法说明">?</button>
         </div>
       </header>
+      <div id="arena-modes" role="group" aria-label="对战模式" hidden></div>
       <main id="desk">
         <section id="showcase" aria-label="互动展示台">
-          <div id="stage"></div>
+          <div id="stage"><div id="card-cast-notes" aria-hidden="true"></div></div>
           <button id="plinth-shuffle" data-do="shuffle" hidden><i aria-hidden="true">⟳</i> 换一组</button>
           <img class="empty-wrapper" src="./assets/street/torn-wrapper.svg" alt="" hidden />
           <div id="reveal-layer" aria-hidden="true"></div>
@@ -60,12 +69,18 @@
             <span class="section-tag">BOOSTER / 01</span>
             <span class="print-marks" aria-hidden="true"><span class="registration-mark">⊕</span><span class="print-spark">✦</span><span class="foil-swatches"><i></i><i></i><i></i><i></i></span></span>
             <h1>嘶啦！闪卡对决</h1>
+            <div class="result-review">
+              <button data-do="battle-report"><span aria-hidden="true">▤</span>查看战报</button>
+              <button data-do="replay"><span aria-hidden="true">▶</span>回放本场</button>
+            </div>
           </header>
           <div class="panel-shell">
             <section id="panel" class="panel"><p class="copy">正在打开卡盒…</p></section>
+            <aside id="cast-details" class="cast-details" aria-label="技能说明" aria-live="polite" hidden></aside>
           </div>
         </div>
       </main>
+      <div id="battle-energy" role="group" aria-label="连携能量" hidden></div>
       <footer>
         <nav id="nav" aria-label="游戏区域"></nav>
         <div id="primary-dock"></div>
@@ -83,6 +98,16 @@
           <button class="utility" data-do="close" aria-label="关闭">×</button>
         </div>
         <div id="sheet-body"></div>
+      </dialog>
+      <dialog id="dust-confirm" aria-labelledby="dust-title" aria-describedby="dust-message">
+        <div class="sheet-head"><h2 id="dust-title"></h2></div>
+        <div class="spend-body">
+          <p id="dust-message">「<strong id="dust-card-name"></strong>」<br>本次<span id="dust-operation"></span>将消耗 <strong id="dust-cost"></strong> <span id="spend-currency">闪粉</span>。</p>
+          <div class="actions">
+            <button type="button" class="plain" value="cancel">取消</button>
+            <button type="button" class="primary" value="confirm"></button>
+          </div>
+        </div>
       </dialog>
     </div>
   </body>

@@ -19,11 +19,14 @@ const standingConfirm = ref(null)
 provide('confirm', options => standingConfirm.value?.show(options) ?? Promise.resolve(false))
 
 provide('openGameStandings', async (subject, onClose) => {
+  const gameId = route.params.gameId
+  if (!route.meta.gamePlayer || !['trpg-simulator', 'holo-card-arena'].includes(gameId) || standingOpen.value) return
   const player = subject.player === true
   const matches = player ? [] : (await listCharacters()).characters?.filter(item =>
-    (item.display_name?.trim() || item.name?.trim()) === subject.characterName) ?? []
-  if (!player && matches.length !== 1) throw new Error('无法按名字唯一识别角色')
-  if (!route.meta.gamePlayer || route.params.gameId !== 'trpg-simulator' || standingOpen.value) return
+    gameId === 'holo-card-arena' ? item.id === subject.characterId :
+      (item.display_name?.trim() || item.name?.trim()) === subject.characterName) ?? []
+  if (!route.meta.gamePlayer || route.params.gameId !== gameId || standingOpen.value) return
+  if (!player && matches.length !== 1) throw new Error('无法唯一识别角色')
   standingPanel.value = { player, character: matches[0], onClose }
   standingOpen.value = true
 })

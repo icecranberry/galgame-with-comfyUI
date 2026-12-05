@@ -6,17 +6,17 @@ const dies = new Map()
 // On both dies the sum of local x and y increases from clasp to core,
 // including the elbows. The ends of the cycle lie beyond the visible rails.
 export const conduitFlow = { start: 48, span: 480, stagger: .21, silverRate: .26, goldRate: .20 }
+export const champagne = { valley: '#6d6354', face: '#ddd3c0', peak: '#fffdf7' }
 const finishes = {
   // Roughness, titanium ink, champagne ink
-  pit:   [.92, '#101010', '#170b26'],
-  etch:  [.86, '#292929', '#543a21'],
-  plate: [.76, '#363636', '#37203e'],
-  wing:  [.64, '#484848', '#71502e'],
-  satin: [.43, '#888888', '#ac844a'],
-  lip:   [.25, '#dddddd', '#e8c67d'],
-  edge:  [.18, '#eeeeee', '#fff0c7'],
-  trace: [.06, '#c3c3c3', '#e5bc72'],
-  gem:   [.32, '#777777', '#813fa8'],
+  pit:   [.92, '#101010', '#100e18'],
+  etch:  [.86, '#292929', '#332e40'],
+  plate: [.76, '#363636', '#161321'],
+  wing:  [.64, '#484848', '#201b2c'],
+  satin: [.43, '#888888', '#241f33'],
+  lip:   [.25, '#dddddd', champagne.face],
+  edge:  [.18, '#eeeeee', champagne.peak],
+  trace: [.06, '#c3c3c3', champagne.face],
 }
 
 function cutRect(x, y, w, h, cut) {
@@ -50,12 +50,12 @@ function editionDie(rank) {
   // shoulder and its own undercut. The royal die has a third, beaded inner land.
   ring(11,15,23,'pit',.16)
   ring(8,15,14,'satin',.52)
-  ring(8,15,9,'lip',.75)
+  ring(8,15,royal?4:9,'lip',.75)
   ring(4.5,15,1.8,'edge',.65)
   ring(16,16,3.2,'etch',.27)
   ring(royal?27:23,24,royal?15:10,'pit',.14)
   ring(royal?27:23,24,royal?10:6.8,'satin',.48)
-  ring(royal?27:23,24,royal?6.8:4.2,royal?'lip':'wing',.62)
+  ring(royal?27:23,24,royal?3:4.2,royal?'lip':'wing',.62)
   if (royal) {
     ring(39,28,7.2,'pit',.20)
     ring(39,28,4.3,'satin',.51)
@@ -72,26 +72,11 @@ function editionDie(rank) {
     cut(circle(x,y,r*.75),'satin',.55,45)
     cut(`M${x-r*.39} ${y}l${r*.2} -${r*.33}h${r*.38}l${r*.2} ${r*.33}l-${r*.2} ${r*.33}h-${r*.38}Z`, 'pit',.19)
   }
-  function jewel() {
-    const x=53, y=53
-    cut(circle(x,y,15.5),'pit',.20)
-    cut(circle(x,y,13.7),'lip',.72)
-    const points=Array.from({length:8},(_,i)=> {
-      const a=(i+.5)*Math.PI/4
-      return [x+Math.cos(a)*11.7,y+Math.sin(a)*11.7]
-    })
-    for (let i=0;i<8;i++) {
-      const [a,b]=points[i], [c,d]=points[(i+1)%8]
-      cut(`M${a} ${b}L${c} ${d}L51 50Z`,'gem',.43+.051*i,i*22.5)
-    }
-    cut('M49 47L54 46L58 50L56 55L51 57L47 53Z','gem',.84,-38)
-    cut('M47 51L49 47L54 46','edge',.76,-38,1)
-  }
   for (const sx of [1,-1]) for (const sy of [1,-1]) {
     mirror=sx*sy
     transform=new DOMMatrix([sx,0,0,sy,sx<0?W:0,sy<0?H:0])
     if (royal) {
-      // Slender gilt shoulders leave large windows of the violet crystal exposed.
+      // Obsidian shoulders leave large windows of the violet crystal exposed.
       press('M47 186V140L139 47H291L257 77H164L116 123H109Z','wing',.45,38)
       press('M47 267L76 228V168L106 140L91 207V276L71 299V356L47 382Z','plate',.42,-58)
       press('M45 389L72 361V292L90 273V342L80 378V411L64 431H45Z','wing',.46,67)
@@ -121,9 +106,9 @@ function editionDie(rank) {
       const path=royal
         ? `M${66+d} ${60-d}L${122+d} ${116-d}V${151-d}L${162+d} ${191-d}H${190+d}L${212+d} ${213-d}`
         : `M${55+d} 82V${120-d}L${101+d} ${166-d}V${195-d}L${144+d} ${238-d}H${177+d}L${194+d} ${255-d}`
-      cut(path,'pit',.17,45,8)
-      cut(path,'satin',.43,45,5.7)
-      cut(path,'trace',.70,45,3.1)
+      cut(path,'pit',.17,45,royal?6.8:8)
+      cut(path,'satin',.43,45,royal?4.85:5.7)
+      cut(path,'trace',.70,45,royal?2.65:3.1)
       const x=(royal?212:194)+d, y=(royal?213:255)-d
       cut(circle(x,y,4.8),'pit',.19)
       cut(circle(x,y,3.25),'trace',.62)
@@ -143,19 +128,24 @@ function editionDie(rank) {
       bolt(40,40,10.2)
     } else {
       press('M15 45L45 15H113L126 29L106 49L85 53L53 85L49 106L29 126L15 113Z','satin',.71,38)
-      cut('M18 46L46 18H111L101 28H51L28 51V101L18 111Z','lip',.82,-45)
+      cut('M18 108V46L46 18H111','lip',.82,-45,2.1)
       cut('M34 96L46 80L81 45L98 33L108 33L90 47L49 89L39 107Z','wing',.51,65)
       cut('M72 35L90 31 M35 72L31 90','edge',.81,45,1.6)
-      jewel()
-      bolt(103,29,4.5);bolt(29,103,4.5)
+      bolt(52,52,6.5)
+      cut('M62 42L75 29 M42 62L29 75','pit',.23,-45,2)
     }
   }
   transform=new DOMMatrix();mirror=1
-  const plaque=cutRect(157,817,326,38,8)
-  press(plaque,'satin',.56,0)
-  cut(cutRect(161,820,318,32,6),'lip',.65)
-  cut('M178 845H280 M360 845H462','etch',.33,0,1.05)
-  bolt(168,836,3.5);bolt(472,836,3.5)
+  if (royal) {
+    cut('M144 832H198 M442 832H496','etch',.27,0,1.6)
+    cut('M159 832H197 M443 832H481','edge',.40,0,.9)
+  } else {
+    const plaque=cutRect(157,817,326,38,8)
+    press(plaque,'satin',.56,0)
+    cut(cutRect(161,820,318,32,6),'lip',.65)
+    cut('M178 845H280 M360 845H462','etch',.33,0,1.05)
+    bolt(168,836,3.5);bolt(472,836,3.5)
+  }
   const result={cuts, title:royal?'SSR // IMPERIAL RELIEF FOIL':'SR // OPTICAL DISC EDITION'}
   dies.set(rank,result)
   return result
@@ -177,7 +167,7 @@ export function drawEditionDie(ctx,rank,material=false,lighting=null) {
   ctx.font='600 12px Consolas, "Liberation Mono", monospace'
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.letterSpacing='1.0px'
   // A shallow, matte etch keeps small letter counters legible in specular light.
-  ctx.fillStyle=material?'rgb(160,0,230)':rank===2?'#292929':'#4a2e1a'
+  ctx.fillStyle=material?'rgb(160,0,230)':rank===2?'#292929':champagne.face
   ctx.fillText(title,320,832)
   ctx.restore()
 }
@@ -187,8 +177,8 @@ export function reflectEditionDie(ctx,rank,tiltX,tiltY,time) {
   const silver=rank===2
   const turn=tiltX*2.2-tiltY*1.3+.08*Math.sin(time*.65)
   const metal=ctx.createConicGradient(turn,320,448)
-  for(const [stop,gray,gold] of [[0,'#484848','#7a5a2b'],[.13,'#dddddd','#e8c67d'],[.18,'#ffffff','#fff6dc'],
-    [.27,'#535353','#79603e'],[.54,'#acacac','#cea566'],[.66,'#ffffff','#fff6dc'],[.82,'#454545','#7a5a2b'],[1,'#484848','#7a5a2b']]) metal.addColorStop(stop,silver?gray:gold)
+  for(const [stop,gray,gold] of [[0,'#484848',champagne.valley],[.13,'#dddddd',champagne.face],[.18,'#ffffff',champagne.peak],
+    [.27,'#535353',champagne.valley],[.54,'#acacac',champagne.face],[.66,'#ffffff',champagne.peak],[.82,'#454545',champagne.valley],[1,'#484848',champagne.valley]]) metal.addColorStop(stop,silver?gray:gold)
   const { start, span, stagger, silverRate, goldRate } = conduitFlow
   const railLights = Array.from({length: 4}, (_, corner) => {
     const phase = (time * (silver ? silverRate : goldRate) + corner * stagger) % 1
@@ -199,8 +189,8 @@ export function reflectEditionDie(ctx,rank,tiltX,tiltY,time) {
     const light = ctx.createLinearGradient(right ? W-tail : tail, bottom ? H-tail : tail,
       right ? W-tip : tip, bottom ? H-tip : tip)
     light.addColorStop(0, 'transparent')
-    light.addColorStop(.39, silver ? '#d8d8d84d' : '#edc57469')
-    light.addColorStop(.65, silver ? '#ffffff' : '#fff6dc')
+    light.addColorStop(.39, silver ? '#d8d8d84d' : '#ddd3c069')
+    light.addColorStop(.65, silver ? '#ffffff' : champagne.peak)
     light.addColorStop(1, 'transparent')
     return light
   })
@@ -210,13 +200,14 @@ export function reflectEditionDie(ctx,rank,tiltX,tiltY,time) {
     if(cut.finish==='lip'||cut.finish==='trace'||cut.finish==='edge') {
       ctx.globalAlpha=.56*opacity;paint(ctx,cut.path,cut.width,metal)
       if(cut.finish==='trace') {ctx.globalAlpha=.91*opacity;paint(ctx,cut.path,cut.width,railLights[cut.corner])}
-    } else if(['plate','wing','satin','gem'].includes(cut.finish)) {
+    } else if(['plate','wing','satin'].includes(cut.finish)) {
       if(!panelLights.has(cut.axis)) {
         const angle=cut.axis*Math.PI/254, dx=Math.cos(angle)*208, dy=Math.sin(angle)*208
         const gradient=ctx.createLinearGradient(320+(turn-1)*dx,448+(turn-1)*dy,320+(turn+1)*dx,448+(turn+1)*dy)
         for(const [at,ink] of [[0,'#00000028'],[.29,'#00000052'],[.48,'#ffffff4d'],[.57,'#ffffff12'],[1,'#00000026']]) gradient.addColorStop(at,ink)
         panelLights.set(cut.axis,gradient)
       }
+      if (!silver) ctx.globalAlpha=.31*opacity
       paint(ctx,cut.path,cut.width,panelLights.get(cut.axis))
     }
     ctx.globalAlpha=opacity

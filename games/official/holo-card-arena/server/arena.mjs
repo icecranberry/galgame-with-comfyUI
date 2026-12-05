@@ -25,7 +25,7 @@ export function makeFighters(mode, team, pool, seed, { stage = 1, trend = null }
   const players = team.slice(0, count).map((card, i) => ({ ...card, side: 'player', key: 'p' + (i + 1) }))
   const random = seeded(seed ^ 0xe641c9)
   const enemies = []
-  const countEnemies = mode === 'royale' ? 7 : count
+  const countEnemies = mode === 'royale' ? 4 : count
   for (let i = 0; i < countEnemies; i++) {
     const opponent = players[i % count]
     const skillBand = pool.filter(card => Math.abs(card.atk / opponent.atk - 1) < 0.24)

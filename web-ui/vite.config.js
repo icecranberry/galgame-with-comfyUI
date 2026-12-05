@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { fileURLToPath } from 'node:url'
 import { watchGameFiles } from '../scripts/lib/gameDevWatch.mjs'
 
 function gameDevReload() {
@@ -18,7 +19,7 @@ function gameDevReload() {
   }
 }
 
-export default defineConfig({
+const config = defineConfig({
   plugins: [vue(), gameDevReload()],
   server: {
     host: '0.0.0.0',
@@ -83,4 +84,20 @@ export default defineConfig({
       },
     },
   },
+})
+
+export default defineConfig(async ({ command }) => {
+  if (command === 'serve' && process.platform === 'win32') {
+    // esbuild may fail to enumerate a parent directory even when Node can
+    // load the project. Check before the dependency optimizer starts.
+    const { build } = await import('esbuild')
+    try {
+      await build({ entryPoints: [fileURLToPath(new URL('./package.json', import.meta.url))], write: false, logLevel: 'silent' })
+    } catch (error) {
+      if (!error.errors?.some(({ text }) => text.startsWith('Cannot read directory '))) throw error
+      console.warn('[web-ui] esbuild 无法读取上级目录，开发服务器将直接加载 ESM 依赖。')
+      return { ...config, optimizeDeps: { noDiscovery: true } }
+    }
+  }
+  return config
 })

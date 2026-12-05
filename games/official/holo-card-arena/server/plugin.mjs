@@ -6,51 +6,65 @@ var lowStar = (card) => card.rarity === "N" || card.rarity === "R";
 var highStar = (card) => card.rarity === "SSR" || card.rarity === "UR";
 var maxStamina = (rarity) => ({ UR: 3, SSR: 4, SR: 5 })[rarity] || 6;
 var lineageNames = { daily: "日常的逆袭", festival: "盛典余韵", armored: "火力压制", awakened: "乖离领域" };
-function teamBonds(cards) {
-  const bonds = [];
-  function add(id, name2, members, level = members.length) {
-    if (level >= 2) bonds.push({ id, name: name2, level, members: members.map((c) => c.id) });
+function teamBondProgress(cards) {
+  const rows = [];
+  function add(id, name2, members, level = members.length, required = 2, detail = "") {
+    if (level) rows.push({ id, name: name2, members: members.map((c) => c.id), level, required, detail, active: level >= required });
   }
   for (const [id, name2] of Object.entries(lineageNames)) add(id, name2, cards.filter((c) => c.lineage === id));
-  if (cards.length === 3) {
+  if (cards.length <= 3) {
     const classes = new Set(cards.map((c) => c.classId));
-    if (classes.size === 3) add("balanced", "三色均衡", cards);
-    if (classes.size === 1 && cards[0].classId !== "ex") add("specialist", "同阶特化", cards);
-    if (cards.filter(lowStar).length === 2 && cards.some(highStar)) add("ace", "王牌带奇兵", cards);
+    add("balanced", "三色均衡", cards, classes.size, 3);
+    let specialists = [];
+    for (const id of classes) {
+      const members = cards.filter((c) => c.classId === id);
+      if (id !== "ex" && members.length > specialists.length) specialists = members;
+    }
+    add("specialist", "同阶特化", specialists, specialists.length, 3, specialists[0]?.classId);
+    const low = Math.min(2, cards.filter(lowStar).length), high = Number(cards.some(highStar));
+    add("ace", "王牌带奇兵", cards, low + high, 3, `N/R ${low}/2 · SSR/UR ${high}/1`);
   }
   for (const id of new Set(cards.map((c) => c.characterId))) {
     const members = cards.filter((c) => c.characterId === id);
-    add("parallel", "平行自我", members, new Set(members.map((c) => c.formPrefix)).size);
+    add("parallel", "平行自我", members, new Set(members.map((c) => c.formPrefix)).size, 2, members[0].characterName);
   }
   const partners = /* @__PURE__ */ new Set();
   let partnerLevel = 0;
+  let partnerTag = "";
   for (const tag of new Set(cards.flatMap((c) => c.characterTraits || []))) {
     const members = cards.filter((c) => c.characterTraits?.includes(tag));
     const level = new Set(members.map((c) => c.characterId)).size;
-    if (level < 2) continue;
-    partnerLevel = Math.max(partnerLevel, level);
-    for (const member of members) partners.add(member);
+    if (level > partnerLevel) {
+      partnerLevel = level;
+      partnerTag = tag;
+    }
+    if (level >= 2) for (const member of members) partners.add(member);
   }
-  add("partners", "默契搭档", [...partners], partnerLevel);
+  add("partners", "默契搭档", [...partners], partnerLevel, 2, partnerTag);
+  return rows;
+}
+function teamBonds(cards) {
+  const bonds = teamBondProgress(cards).filter((row) => row.active).map(({ id, name: name2, level, members }) => ({ id, name: name2, level, members }));
   const burst = bonds.find((b) => b.level === 3 && (b.id in lineageNames || b.id === "parallel"));
   return { bonds, bonusPercent: Math.min(3, bonds.length) * 15, burst: burst?.id || null };
 }
 
 // season.mjs
 var trends = [
-  ["festival", "特辑·华彩盛典", "盛典系攻血 +15%，携带盛典卡获胜奖券 +40%"],
-  ["upset", "爆冷赏金赛", "携带 N 卡获胜，额外获得 30 闪粉"],
-  ["light", "轻装上阵", "全队 SR 及以下参战，奖券翻倍"],
-  ["bonds", "羁绊狂欢", "激活两条羁绊获胜，增加一格卡包进度，三格兑换一包"]
+  ["festival", "特辑·华彩盛典", "带至少 1 张盛典系卡获胜", "胜利奖券 +40%", "盛典系卡本场攻击和生命 +15%"],
+  ["upset", "爆冷赏金赛", "带至少 1 张 N 卡获胜", "额外获得 30 闪粉"],
+  ["light", "轻装上阵", "出战卡全部为 SR 或以下稀有度", "本场奖券 ×2"],
+  ["bonds", "羁绊狂欢", "在车轮战或征服杯中激活至少 2 条羁绊并获胜", "卡包进度 +1，集满 3 格获得标准包"]
 ];
 function seasonView(state) {
   const matches = state.matches || 0;
   const cycle = Math.floor(matches / 3);
   const refreshed = state.trendRefreshCycle === cycle;
-  const [id, name2, description] = trends[(cycle + (state.trendOffset || 0)) % trends.length];
+  const [id, name2, objective, reward, modifier] = trends[(cycle + (state.trendOffset || 0)) % trends.length];
+  const description = [modifier, objective, reward].filter(Boolean).join("，");
   return {
     matches,
-    trend: { id, name: name2, description, left: 3 - matches % 3, refreshed },
+    trend: { id, name: name2, description, objective, reward, modifier, left: 3 - matches % 3, refreshed },
     cup: state.cup || { stage: 1, locked: [] },
     relayStreak: state.relayStreak || 0,
     packProgress: state.packProgress || 0
@@ -210,8 +224,13 @@ var SERIES = [
   { id: 4, name: "乖离与秘藏", price: 40 }
 ];
 var RARITIES = ["N", "R", "SR", "SSR", "UR"];
+var STARTER_SERIES = SERIES.slice(0, 2);
+var needsGeneratedArt = (rarity) => rarity === "SSR" || rarity === "UR";
 var PACK_SIZE = 5;
-var [urChance, ssrOrHigherChance, srOrHigherChance] = [0.0139, 0.0766, 0.1997].map((packChance) => 1 - (1 - packChance) ** (1 / PACK_SIZE));
+var [urWeight, ssrWeight, srWeight] = [6, 10, 20];
+var urChance = urWeight / 1e3;
+var ssrOrHigherChance = (urWeight + ssrWeight) / 1e3;
+var srOrHigherChance = (urWeight + ssrWeight + srWeight) / 1e3;
 var rOrHigherChance = srOrHigherChance + (1 - srOrHigherChance) * (23.4 / 95.4);
 var EDITION_QUOTAS = { UR: 5, SSR: 10, SR: 20, R: 30, N: 35 };
 var EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]) => Array(count).fill(rarity));
@@ -294,6 +313,7 @@ function syncRoster(state, residents = []) {
       characterTraits: [...new Set(row.characterTraits || [])],
       standingUrl: row.standingUrl || "",
       expressions: (row.expressions || []).map((slot) => typeof slot === "string" ? slot : slot.url).filter(Boolean).slice(0, 16),
+      expressionSlots: row.expressionSlots || 0,
       artIndex: prior?.artIndex ?? row.artIndex ?? state.roster.length % 4
     };
     if (!prior) {
@@ -325,8 +345,12 @@ function hash(text) {
   for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
   return h >>> 0;
 }
+function battlePacks(battle) {
+  if (!battle?.result.won) return [];
+  return [battle.drop, ...battle.prizes?.extraPacks || []].filter(Boolean);
+}
 function pendingPacks(state) {
-  return [...state.packs, state.activeBattle?.drop, ...state.activeBattle?.prizes?.extraPacks || []].filter(Boolean);
+  return [...state.packs, ...battlePacks(state.activeBattle)].filter(Boolean);
 }
 function syncEditions(state) {
   const active2 = state.roster.filter((actor) => actor.active !== false && !isLegacyActor(actor.id));
@@ -388,7 +412,10 @@ function buildCatalog(state) {
         const collectionOrder = index * RARITIES.length + tier + 1;
         const serial = String(collectionOrder).padStart(3, "0");
         const total = String(state.roster.length * RARITIES.length).padStart(3, "0");
-        const cutoutUrl = actor.expressions[skillSeed % actor.expressions.length] || actor.standingUrl || "";
+        const expressions = actor.expressions || [];
+        const expression = expressions.length ? expressions[skillSeed % expressions.length] : "";
+        const fallbackPortrait = expression ? "" : actor.standingUrl || actor.artUrl || "";
+        const cutoutUrl = expression || fallbackPortrait;
         const scene = `./assets/series-${series.id}.webp`;
         const layered = tier >= 3 && Boolean(cutoutUrl);
         result.set(id, {
@@ -415,6 +442,7 @@ function buildCatalog(state) {
           skillEffect: skill2.description,
           quote: QUOTES[seed % QUOTES.length],
           cutoutUrl,
+          fallbackPortrait,
           artLayout: tier < 3 ? "cutout" : layered ? "layered" : "scene",
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene,
           sceneSubjectUrl: layered ? cutoutUrl : "",
@@ -576,6 +604,18 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   };
 }
 
+// ../battleCue.mjs
+var classCue = { saber: "melee", shielder: "melee", ranger: "ranged", caster: "magic", ex: "phase" };
+function battleCue(e) {
+  if (e.cue) return e.cue;
+  if (["heal", "relay", "skip"].includes(e.type)) return e.type;
+  if (["burn", "mine", "poison"].includes(e.type) || e.type === "skill" && e.text?.includes("延时雷引爆")) return "dot";
+  if (e.type === "overheat" || !(e.damage || e.absorbed || e.type === "dodge")) return "status";
+  if (e.actor === e.target) return "dot";
+  if (e.type === "burst" || e.type === "reflect") return "magic";
+  return classCue[e.actorClass] || "melee";
+}
+
 // combat.mjs
 var burstNames = { daily: "日常大暴走", festival: "盛夏三重奏", armored: "武装齐射", awakened: "乖离终章", parallel: "全灵基解放" };
 var name = (f) => (f.card.isFoil ? "✦ " : "") + f.card.name;
@@ -623,6 +663,10 @@ function cleanse(f) {
 function hasAilment(f) {
   return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "frost", "silence"].some((key) => active(f, key));
 }
+function markEffect(effects, fighter, kind) {
+  const target = fighter.card.key;
+  if (!effects.some((effect) => effect.target === target && effect.kind === kind)) effects.push({ target, kind });
+}
 function combat(mode, fighters, random, advantage2) {
   const relay = isTeamMode(mode);
   const board = fighters.map((card) => {
@@ -659,6 +703,12 @@ function combat(mode, fighters, random, advantage2) {
   for (const f of board) if (f.passive.priority) f.next = firstSlot - 0.01 + f.next * 1e-3;
   let tick = 0;
   const events = [], fallen = [];
+  const pendingCasts = [];
+  const pendingEffects = [];
+  function announce(f, title = f.skill.name) {
+    if (pendingCasts.some((cast) => cast.actor === f.card.key && cast.title === title)) return;
+    pendingCasts.push({ actor: f.card.key, title });
+  }
   const teams = {};
   for (const side of ["player", "enemy"]) {
     const members = board.filter((f) => f.card.side === side);
@@ -672,7 +722,7 @@ function combat(mode, fighters, random, advantage2) {
   const opponents = (f) => living().filter((t) => t !== f && (mode === "royale" || t.team !== f.team));
   function event(f, t, type, text, damage = 0, extra = {}) {
     const lucky = !!extra.skillId && f.skill?.chance === 0.05;
-    events.push({
+    const snapshot = {
       actor: f.card.key,
       target: t.card.key,
       type,
@@ -686,20 +736,37 @@ function combat(mode, fighters, random, advantage2) {
       targetTurn: t.turn,
       dead: !t.hp,
       text,
+      actorClass: f.card.classId,
+      targetClass: t.card.classId,
+      advantage: 1,
+      absorbed: 0,
+      shieldBroken: false,
+      blocked: false,
       ...extra
-    });
+    };
+    if (type === "burst") announce(f, burstNames[extra.lineage]);
+    snapshot.casts = pendingCasts.length ? pendingCasts.splice(0) : null;
+    if (pendingEffects.length) snapshot.statusEffects = pendingEffects.splice(0);
+    snapshot.cue = battleCue(snapshot);
+    events.push(snapshot);
+    return snapshot;
   }
-  function skillEvent(f, t, detail = "") {
-    event(f, t, "skill", name(f) + " " + f.skill.logTemplate + detail, 0, { skillId: f.skill.id });
+  function skillEvent(f, t, detail = "", presentation = {}) {
+    return event(f, t, "skill", name(f) + " " + f.skill.logTemplate + detail, 0, { skillId: f.skill.id, ...presentation });
   }
   function resist(f, kind) {
     if (!f.immune || !f.passive.immunity.includes(kind)) return false;
     f.immune = false;
+    announce(f);
     skillEvent(f, f, " 抵消了这次效果。");
     return true;
   }
-  function choose2(p) {
-    return p.gamble ? { ...p, ...p.gamble[random() < 0.5 ? 0 : 1] } : p;
+  function choose2(p, f) {
+    if (!p.gamble) return p;
+    const won2 = random() < 0.5;
+    const cast = pendingCasts.find((item) => item.actor === f.card.key && item.title === f.skill.name);
+    if (cast) cast.gambleWon = won2;
+    return { ...p, ...p.gamble[won2 ? 0 : 1] };
   }
   function roll(f, t, timing, turn = f.turn) {
     const s = f.skill;
@@ -712,26 +779,41 @@ function combat(mode, fighters, random, advantage2) {
     if (p.steal && f.stacks >= p.stackLimit) return null;
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null;
     f.uses++;
-    return choose2(p);
+    announce(f);
+    return choose2(p, f);
   }
   function empower(f, p) {
+    const before = f.hp;
+    const oldShield = f.shield;
     if (p.cleanse) cleanse(f);
     if (p.heal) heal(f, p.heal);
     if (p.shield) shield(f, p.shield);
     if (p.refreshShield) f.shield = Math.max(f.shield, Math.round(f.card.hp * p.refreshShield));
-    if (p.buff < 0) f.penalty -= p.buff;
+    if (p.buff < 0) {
+      f.penalty -= p.buff;
+      markEffect(pendingEffects, f, "debuff");
+    }
     if (p.buff > 0 && (!p.stackLimit || f.stacks < p.stackLimit)) {
       f.buffs.push(p.buff);
+      markEffect(pendingEffects, f, "buff");
       if (p.stackLimit) f.stacks++;
     }
     if (p.tempBuff) status(f, "inspired", p.tempBuff, p.duration);
-    if (p.vulnerable) f.vulnerable = p.vulnerable;
+    if (p.vulnerable) {
+      f.vulnerable = p.vulnerable;
+      markEffect(pendingEffects, f, "debuff");
+    }
+    if (p.tempBuff || f.shield > oldShield) markEffect(pendingEffects, f, "buff");
+    if (f.hp > before) return { cue: "heal", healed: f.hp - before };
+    if (p.shield || p.refreshShield) return { ward: true };
   }
-  function onContact(f, t, p) {
+  function onContact(f, t, p, contact) {
+    const effects = contact ? contact.statusEffects || [] : pendingEffects;
     if (p.weaken) status(t, "weak", p.weaken, p.duration);
     if (p.frost) status(t, "frost", p.frost, p.duration);
     if (p.silence && !resist(t, "silence")) {
       status(t, "silence", 1, p.silence);
+      markEffect(pendingEffects, t, "debuff");
       skillEvent(f, t, " 🟣 [沉默] 封锁了对手的技能！");
     }
     if (p.steal && !resist(t, "steal")) {
@@ -739,6 +821,8 @@ function combat(mode, fighters, random, advantage2) {
       t.penalty += stolen / t.card.atk;
       f.buffs.push(stolen / f.card.atk);
       f.stacks++;
+      markEffect(effects, f, "buff");
+      markEffect(effects, t, "debuff");
     }
     if (p.burn) {
       t.dots = t.dots.filter((dot) => dot.type !== "burn" || dot.source !== f);
@@ -748,6 +832,8 @@ function combat(mode, fighters, random, advantage2) {
       const sameRoundPending = t.turn < f.turn;
       t.dots.push({ type: "mine", source: f, turns: sameRoundPending ? 3 : 2, power: attackStat(f) * p.mine });
     }
+    if (p.weaken || p.frost || p.burn || p.mine) markEffect(effects, t, "debuff");
+    if (contact && effects.length) contact.statusEffects = effects;
   }
   function relayDeath(f) {
     if (!relay) return;
@@ -775,6 +861,7 @@ function combat(mode, fighters, random, advantage2) {
     const normal = power * (1 - pierce) * (1 + t.vulnerable) * armor * (1 - reduction);
     const raw = Math.max(1, Math.round(direct + normal));
     const bypass = Math.min(raw, Math.round(power * shieldPierce));
+    const shieldBefore = t.shield;
     const absorbed = Math.min(t.shield, raw - bypass);
     t.shield -= absorbed;
     const before = t.hp;
@@ -782,6 +869,7 @@ function combat(mode, fighters, random, advantage2) {
     let locked = false;
     if (!t.hp && t.lock !== void 0) {
       locked = true;
+      announce(t);
       t.hp = Math.max(1, Math.round(t.card.hp * t.lock));
       t.lock = void 0;
       label += " 🟡 [锁血]「" + t.skill.name + "」";
@@ -792,19 +880,29 @@ function combat(mode, fighters, random, advantage2) {
         label += " 💤 [装死] 趴下躲过余波";
       }
     }
-    t.maxMissingHp = Math.max(t.maxMissingHp, 1 - t.hp / t.card.hp);
+    const missingHp = 1 - t.hp / t.card.hp;
+    if (t.hp && t.passive.missingHpScale && missingHp > t.maxMissingHp) markEffect(pendingEffects, t, "buff");
+    t.maxMissingHp = Math.max(t.maxMissingHp, missingHp);
     const damage = Math.max(0, before - t.hp);
     if (f !== t) f.damage += damage;
-    event(f, t, type, name(f) + " " + label + "，" + name(t) + " −" + damage + (t.hp ? "。" : "，退场！"), damage, extra);
-    return { f, t, before, damage, locked, type };
+    const snapshot = event(f, t, type, name(f) + " " + label + "，" + name(t) + " −" + damage + (t.hp ? "。" : "，退场！"), damage, {
+      shieldBefore,
+      ...extra,
+      absorbed,
+      shieldBroken: !!extra.shieldBroken || absorbed > 0 && !t.shield,
+      blocked: absorbed === raw,
+      ...reduction > 0 ? { reduced: true } : {}
+    });
+    return { f, t, before, damage, locked, type, snapshot };
   }
   function threshold(f, foe, before) {
     const p = f.passive.rescue || f.passive;
     const line = f.card.hp * p.onHpBelow;
     if (f.rescued || !(before >= line && f.hp > 0 && f.hp < line)) return;
     f.rescued = true;
-    empower(f, p);
-    skillEvent(f, f, " 🟡 [绝境] 血线触发！");
+    announce(f);
+    const presentation = empower(f, p);
+    skillEvent(f, f, " 🟡 [绝境] 血线触发！", presentation);
     if (p.tableFlip && foe) {
       clearBuff(f);
       clearBuff(foe);
@@ -823,6 +921,7 @@ function combat(mode, fighters, random, advantage2) {
       fallen.push(t);
       if (f !== t) f.kills++;
       if (t.passive.deathFraction && foe) {
+        announce(t);
         hit(
           t,
           foe,
@@ -856,7 +955,8 @@ function combat(mode, fighters, random, advantage2) {
     helper.fought = true;
     if (defense) {
       shield(activeFighter, 0.12);
-      event(helper, activeFighter, "assist", "★ [羁绊援护] " + name(helper) + " 展开护盾。");
+      markEffect(pendingEffects, activeFighter, "buff");
+      event(helper, activeFighter, "assist", "★ [羁绊援护] " + name(helper) + " 展开护盾。", 0, { ward: true });
     } else hit(helper, enemy, attackStat(helper) * 0.6, "assist", "★ [羁绊援护] 追击");
   }
   function charge(f, t, amount) {
@@ -893,12 +993,18 @@ function combat(mode, fighters, random, advantage2) {
     if (!p) return;
     if (p.swap && !resist(f, "swap")) {
       const previous = attackStat(f);
-      status(f, "swappedAtk", attackStat(t), 1);
+      const received = attackStat(t);
+      status(f, "swappedAtk", received, 1);
       status(t, "swappedAtk", previous, 1);
+      if (previous !== received) {
+        markEffect(pendingEffects, f, received > previous ? "buff" : "debuff");
+        markEffect(pendingEffects, t, previous > received ? "buff" : "debuff");
+      }
     }
+    const before = t.hp;
     if (p.heal) heal(t, p.heal * (critical && p.doubleOnCrit ? 2 : 1));
-    skillEvent(t, f);
-    onContact(t, f, p);
+    const contact = skillEvent(t, f, "", p.heal ? { cue: "heal", healed: t.hp - before } : {});
+    onContact(t, f, p, contact);
     if (p.counter) counter(t, f, attackStat(t) * p.counter);
     if (p.borrow) counter(t, f, attackStat(f) * p.borrow);
   }
@@ -915,7 +1021,9 @@ function combat(mode, fighters, random, advantage2) {
       if (t.shield) {
         f.shield += t.shield;
         t.shield = 0;
+        markEffect(pendingEffects, t, "debuff");
       } else f.buffs.push(attackBonus(t) * t.card.atk / f.card.atk);
+      markEffect(pendingEffects, f, "buff");
     }
     const edge = advantage2(f.card.classId, t.card.classId);
     const daily = lowStar(f.card) && f.actions === 1 ? f.team.levels.daily : 0;
@@ -942,18 +1050,20 @@ function combat(mode, fighters, random, advantage2) {
       return;
     }
     const healthy = t.hp > t.card.hp * 0.6;
+    const beforeDispel = t.shield;
     const detonate = p.detonate && t.shield;
     if (detonate) t.shield = 0;
     if (p.dispel) clearBuff(t, p.dispel === "one");
+    const dispelledShield = beforeDispel > 0 && t.shield === 0;
     const pierce = p.trueDamage ? 1 : p.armorPierce ?? p.pierce ?? 0;
     const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0;
     const reduction = def.reduce || -(def.exposed || 0);
     const critChance = f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1;
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0];
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1);
-    const extra = skill2 ? { skillId: f.skill.id } : {};
+    const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? 0.1 : 0, ...skill2 ? { skillId: f.skill.id } : {} };
     let dealt = 0, biggestHit = 0, anyCritical = false;
-    let reflectedPower = 0;
+    let reflectedPower = 0, contact;
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
       const critical = !!(p.crit || p.fixedCrit || bondCrit || (!skill2 || p.independentCrit) && random() < critChance);
       anyCritical ||= critical;
@@ -964,7 +1074,13 @@ function combat(mode, fighters, random, advantage2) {
       }
       const type = skill2 ? "skill" : critical ? "critical" : "hit";
       const label = skill2 ? f.skill.logTemplate + (p.flavor || "") + (critical ? " 暴击" : "") : critical ? "暴击" : "普攻";
-      const damage = hit(f, t, raw, type, label, pierce, { ...extra, critical }, shieldPierce, reduction);
+      const presentation = { ...extra, critical, hitIndex: i };
+      if (p.currentHp) Object.assign(presentation, { advantage: 1, advantageBonus: 0 });
+      if (dispelledShield && i === 0) Object.assign(presentation, { shieldBroken: true, shieldBefore: beforeDispel });
+      const result = applyHit(f, t, raw, type, label, pierce, presentation, shieldPierce, reduction);
+      settle(result);
+      const damage = result?.damage || 0;
+      if (result) contact = result.snapshot;
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
@@ -974,17 +1090,18 @@ function combat(mode, fighters, random, advantage2) {
       if (!resist(f, "reflect")) counter(t, f, reflectedPower * def.parry, true, 1);
       return;
     }
-    if (f.hp && t.hp) onContact(f, t, p);
+    if (f.hp && t.hp) onContact(f, t, p, contact);
     if (!follow && !p.currentHp && f.card.classId === "ranger" && random() < 0.16) follow = 0.62;
     if (follow && f.hp && t.hp) {
-      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, extra, 0, reduction);
+      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra, hitIndex: p.hits || 1 }, 0, reduction);
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
     if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra);
     if (p.drain && dealt && f.hp) {
+      const previousHp = f.hp;
       heal(f, dealt * p.drain / f.card.hp);
-      event(f, t, "heal", name(f) + " 汲取生命。");
+      event(f, t, "heal", name(f) + " 汲取生命。", 0, { healed: f.hp - previousHp });
     }
     if (t.hp && f.hp) {
       afterStruck(t, f, anyCritical);
@@ -998,19 +1115,28 @@ function combat(mode, fighters, random, advantage2) {
   for (const f of board) {
     const p = f.passive;
     if (p.openingShield) shield(f, p.openingShield);
+    if (p.openingShield || p.resistance || p.neverMiss || p.immunity) markEffect(pendingEffects, f, "buff");
     if (f.team.levels.balanced) shield(f, 0.12);
-    if (p.teamShield) for (const ally of relay ? f.team.members : [f]) shield(ally, p.teamShield);
+    if (p.teamShield) for (const ally of relay ? f.team.members : [f]) {
+      shield(ally, p.teamShield);
+      markEffect(pendingEffects, ally, "buff");
+    }
     const t = opponents(f)[0];
     if (!t) continue;
     if (f.skill?.trigger.includes("opening")) {
-      const opening = choose2(p);
+      announce(f);
+      const opening = choose2(p, f);
       empower(f, opening);
       skillEvent(f, f, opening.buff > 0 ? " 正面，攻击增加40%。" : " 反面，攻击降低18%。");
     }
     if (!f.skill && f.card.stamina === 0) event(f, t, "overheat", "[过热压制] " + name(f) + " 攻血降低 25%，技能封印。");
-    else if (f.skill && (p.lock !== void 0 || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) skillEvent(f, f);
+    else if (f.skill && (p.lock !== void 0 || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) {
+      if (p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.growth) announce(f);
+      skillEvent(f, f, "", { ward: !!(p.teamShield || p.openingShield) });
+    }
   }
   for (tick = 1; tick <= 900; tick++) {
+    pendingCasts.length = 0;
     const standing = living();
     if (standing.length < 2 || mode !== "royale" && standing.every((f2) => f2.team === standing[0].team)) break;
     const lineup = relay ? Object.values(teams).map((team) => team.members.find((f2) => f2.hp)) : standing;
@@ -1025,13 +1151,14 @@ function combat(mode, fighters, random, advantage2) {
     if (f.passive.growth) {
       f.buffs.push(f.passive.growth.buff);
       f.bonusResistance += f.passive.growth.resistance;
+      markEffect(pendingEffects, f, "buff");
     }
     for (const dot of [...f.dots]) {
       if (!f.hp || !f.dots.includes(dot)) continue;
       dot.turns--;
       if (dot.type !== "mine" || !dot.turns) {
         const label = dot.type === "mine" ? "延时雷引爆" : "留下的火种灼烧";
-        hit(dot.source, f, dot.power, dot.type === "mine" ? "skill" : dot.type, label, 1);
+        hit(dot.source, f, dot.power, dot.type === "mine" ? "skill" : dot.type, label, 1, { cue: "dot", dotType: dot.type });
       }
     }
     f.dots = f.dots.filter((d) => d.turns > 0);
@@ -1047,11 +1174,12 @@ function combat(mode, fighters, random, advantage2) {
     if (atTurn) {
       if (atTurn.costMax) hit(f, f, f.card.hp * atTurn.costMax, "skill", f.skill.logTemplate + " 消耗生命", 1);
       if (!f.hp || !t.hp) continue;
-      empower(f, atTurn);
-      skillEvent(f, f);
+      const presentation = empower(f, atTurn);
+      skillEvent(f, f, "", presentation);
     }
     let attack = roll(f, t, "attack");
     if (f.feigning) {
+      announce(f);
       f.feigning = false;
       attack = { power: f.passive.wakeCounter };
       skillEvent(f, t, " 💤 [装死] 苏醒反击！");
@@ -1063,11 +1191,13 @@ function combat(mode, fighters, random, advantage2) {
       if (attack.stun && !resist(t, "stun")) {
         t.skip += attack.stun;
         t.skipReason = "[晕眩]";
+        markEffect(pendingEffects, t, "debuff");
         skillEvent(f, t, " 猜拳获胜，对手晕眩。");
       }
       if (attack.sleep) {
         f.skipReason = "💤 [酣睡]";
         f.skip += attack.sleep;
+        markEffect(pendingEffects, f, "debuff");
         skillEvent(f, f, " 💤 [酣睡] 将跳过下一回合。");
       }
     }
@@ -1117,7 +1247,7 @@ function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) 
   const players = team.slice(0, count).map((card, i) => ({ ...card, side: "player", key: "p" + (i + 1) }));
   const random = seeded(seed ^ 15090121);
   const enemies = [];
-  const countEnemies = mode === "royale" ? 7 : count;
+  const countEnemies = mode === "royale" ? 4 : count;
   for (let i = 0; i < countEnemies; i++) {
     const opponent = players[i % count];
     const skillBand = pool.filter((card2) => Math.abs(card2.atk / opponent.atk - 1) < 0.24);
@@ -1169,7 +1299,6 @@ SSR 和 UR 的人物必须定格在一个符合角色与职阶的战斗动作中
 只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
 {"quote":"这一下，我接住了。","imagePrompt":"An empty seaside rooftop seen at eye level, with distant terraced roofs, a dented chrome water tank on the far right and warning tape fluttering in warm light from the right. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket steps into a low guard, front knee bent, rear heel braced. Her eyes follow the incoming strike as she turns her shoulder and raises her forearm to parry. Her silver wrist charm swings out and a tight amber arc traces the block. Eye-level three-quarter view, warm rim light from the right, isolated on pure white without scenery or cast shadows."}
 quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
-var BANTER_RULES = `以卡中人物的口吻说一句赛场短台词，体现这次形态的性格和正在发生的事情。只返回一句简体中文对话，1–28 字，无引号，无舞台说明。`;
 var SERIES_LOOK = [
   "a sunlit elevated city crossing, acid-lime reflected light on wet concrete and wind-blown paper tickets",
   "an editorial fashion stage with chrome reflectors, crimson silk in motion and vermilion confetti",
@@ -1196,9 +1325,10 @@ var COSTUME = {
   终焉型: "an obsidian crown and an eclipse mantle"
 };
 var clip = (value, limit) => typeof value === "string" ? [...value.trim()].slice(0, limit).join("") : "";
-var cardFields = ["id", "characterId", "characterName", "seriesId", "seriesName", "formPrefix", "rarity", "name", "classId", "skillEffect", "cutoutUrl"];
+var cardFields = ["id", "characterId", "characterName", "seriesId", "formPrefix", "rarity", "name", "classId", "skillEffect", "cutoutUrl"];
 var take = (value, fields) => Object.fromEntries(fields.map((key) => [key, value[key]]));
 var usesCutout = (rank) => ["N", "R", "SR"].includes(rank);
+var REDRAW_COST = 100;
 function profileFor(ctx, card) {
   return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
 }
@@ -1213,7 +1343,9 @@ function readEtching(raw, card) {
   return { meta: { quote: value.quote }, prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
 }
 async function etch(ctx, card, profile, signal) {
-  const turnData = `收藏弹为《${card.seriesName}》，稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。服化道参考 ${COSTUME[card.formPrefix] || card.formPrefix}。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
+  const outfit = COSTUME[card.formPrefix] || card.formPrefix;
+  const target = card.rarity === "UR" ? "subjectPrompt（人物层，背景层保持无人）" : "imagePrompt";
+  const turnData = `稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。本卡服装与配饰的硬性要求：${card.formPrefix}必须完整穿戴 ${outfit}。角色原设服饰与本形态冲突时，以本形态为准，保留人物五官、发型与身份特征。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
   const persona = profile.persona || card.characterName;
   const poseTask = card.rarity === "SSR" || card.rarity === "UR" ? "请用明确的战斗姿势表现这个角色，写出稳健步法、随身饰品与局部特效，采用适度透视。" : "";
   const raw = await ctx.llm.complete(
@@ -1225,7 +1357,7 @@ async function etch(ctx, card, profile, signal) {
       characterName: card.characterName,
       turnData,
       scanData: [persona, turnData].join("\n"),
-      task: `为「${card.name}」按 ${card.rarity} 的素材规格和形态服化道交付英文原画描述和登场台词。${poseTask}严格返回指定 JSON 对象。`
+      task: `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述和登场台词。${poseTask}在 ${target} 中逐字写入「${outfit}」，逐件画清服装的穿着方式和配饰的位置。交付前再次核对「${card.formPrefix}」的全部指定单品，禁止遗漏、替换或沿用冲突的原装。严格返回指定 JSON 对象。`
     },
     { responseFormat: "json", thinkingEffort: "low", signal, retry: {
       accepts: (text) => {
@@ -1235,7 +1367,8 @@ async function etch(ctx, card, profile, signal) {
           return false;
         }
       },
-      taskSuffix: "\n请核对本档素材、字段和字数，只交付完整 JSON 对象。"
+      taskSuffix: `
+请重新核对素材、字段和字数，并在 ${target} 中完整落实 ${outfit}，只交付完整 JSON 对象。`
     } }
   );
   return readEtching(raw, card);
@@ -1253,13 +1386,14 @@ function fallbackBrief(card, appearance) {
   };
   return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
 }
-function createForge(ctx, { read, update }) {
+function createForge(ctx, { read, update, onPrintReady }) {
   const ledger = ctx.holoCards?.ledger;
   const entries = /* @__PURE__ */ new Map();
   const revealed = /* @__PURE__ */ new Map();
   const live = /* @__PURE__ */ new Map();
   const controller = new AbortController();
   const waiting = /* @__PURE__ */ new Map();
+  const redraws = /* @__PURE__ */ new Map();
   let active2 = null;
   let activeEntry = null;
   let hydrated = false;
@@ -1278,21 +1412,17 @@ function createForge(ctx, { read, update }) {
   }
   function publicEntry(id, entry) {
     if (!entry) return null;
+    if (entry.previous) return publicEntry(id, entry.previous);
     const view = {
       cardId: id,
       artJobId: id,
       artStatus: entry.textOnly ? "fallback" : entry.status,
-      artProgress: entry.status === "ready" ? 1 : 0
+      artProgress: entry.status === "ready" ? 1 : 0,
+      redrawFailed: Boolean(entry.failedRedraw),
+      artCleanupOnly: Boolean(entry.useStanding)
     };
     if (entry.meta?.quote) view.quote = entry.meta.quote;
-    if (!entry.url) {
-      if (entry.subjectUrl) Object.assign(view, {
-        sceneSubjectUrl: entry.subjectUrl,
-        artLayout: "layered",
-        artUrl: `./assets/series-${Number(id.slice(1, 2))}.webp`
-      });
-      return view;
-    }
+    if (!entry.url) return view;
     const oldLowRank = !entry.layout && Number(id.split("-").at(-1)) <= 2;
     view.artUrl = entry.url;
     view.artLayout = entry.layout || (oldLowRank ? "cutout" : "scene");
@@ -1302,16 +1432,31 @@ function createForge(ctx, { read, update }) {
   }
   function lookup(id) {
     const view = revealed.has(id) ? revealed.get(id) : publicEntry(id, load(id));
-    return view && { ...view, ...live.get(id) };
+    if (redraws.has(id)) return {
+      ...view,
+      cardId: id,
+      artJobId: id,
+      artStatus: "pending",
+      artProgress: 0,
+      ...live.get(id),
+      redrawPending: true,
+      redrawFailed: false,
+      artCleanupOnly: false
+    };
+    return view && { ...view, ...live.get(id), redrawPending: false };
   }
-  function publish(id) {
-    if (revealed.has(id)) ctx.events?.emit("holo-forge", lookup(id));
+  function finishedPrint(id) {
+    const view = publicEntry(id, load(id));
+    return view?.artStatus === "ready" && view.artUrl ? view : null;
+  }
+  function publish(id, extra) {
+    if (revealed.has(id)) ctx.events?.emit("holo-forge", { ...lookup(id), ...extra });
   }
   function store(entry) {
     if (ledger) ledger.save(entry);
     else update((state) => {
       const id = entry.card.id, previous = state.forge?.[id];
-      if (!entry.textOnly && entry.status !== "pending" && previous?.status === "pending" && !previous.textOnly && Object.hasOwn(state.cards || {}, id)) {
+      if (!entry.useStanding && !entry.textOnly && entry.status !== "pending" && previous?.status === "pending" && !previous.textOnly && Object.hasOwn(state.cards || {}, id)) {
         const unread = state.tray ||= [];
         if (!unread.includes(id)) unread.push(id);
       }
@@ -1329,21 +1474,25 @@ function createForge(ctx, { read, update }) {
     const { card } = entry;
     const signal = controller.signal;
     if (entry.textOnly || !ctx.holoCards) return;
+    if (!needsGeneratedArt(card.rarity) && !entry.version) {
+      entry.textOnly = true;
+      return;
+    }
     const layout = usesCutout(card.rarity) ? "cutout" : card.rarity === "UR" ? "layered" : "scene";
     const part = layout === "cutout" ? "subject" : layout === "layered" ? "background" : "scene";
-    const cachedArt = ctx.holoCards.cached(card.id, part);
-    if (layout === "layered") entry.subjectUrl = ctx.holoCards.cached(card.id, "subject") || "";
+    const cachedArt = ctx.holoCards.cached(card.id, part, entry.version);
+    if (layout === "layered") entry.subjectUrl = ctx.holoCards.cached(card.id, "subject", entry.version) || "";
     if (cachedArt && (layout !== "layered" || entry.subjectUrl)) {
       Object.assign(entry, { url: cachedArt, layout });
       return;
     }
-    if (!ctx.holoCards.available()) return;
+    if (!ctx.holoCards.available?.()) return;
     if (entry.briefLayout !== layout || !entry.prompt) {
       delete entry.prompt;
       delete entry.subjectPrompt;
       const profile = profileFor(ctx, card);
       let brief;
-      if (ctx.llm && profile.persona) {
+      if (ctx.llm && (profile.persona || entry.previous)) {
         try {
           brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(22e3)]));
         } catch {
@@ -1355,8 +1504,12 @@ function createForge(ctx, { read, update }) {
     }
     if (!entry.prompt || layout === "layered" && !entry.subjectPrompt) return;
     async function render(part2, prompt) {
-      const cached = ctx.holoCards.cached(card.id, part2);
+      const cached = ctx.holoCards.cached(card.id, part2, entry.version);
       if (cached) return cached;
+      const outfit = COSTUME[card.formPrefix];
+      if (part2 !== "background" && outfit && !prompt.toLowerCase().includes(outfit)) {
+        prompt += ` Required costume and accessories: ${outfit}.`;
+      }
       const subjectPass = part2 === "subject" && layout === "layered";
       const generated = await ctx.holoCards.render(card, prompt, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(24e4)]),
@@ -1371,10 +1524,10 @@ function createForge(ctx, { read, update }) {
           const fraction = Math.min(1, Math.max(0, event.progress));
           const pct = 0.12 + 0.84 * (layout === "layered" ? (fraction + (subjectPass ? 0 : 1)) / 2 : fraction);
           if (pct > (live.get(card.id)?.artProgress || 0) + 0.025) progress(card.id, { artProgress: pct });
-        },
-        onPreview: part2 === "scene" ? (previewUrl) => progress(card.id, { previewUrl }) : void 0
+        }
       }, part2);
       signal.throwIfAborted();
+      if (!generated?.url) throw Error("生图服务未返回卡面");
       return generated.url;
     }
     if (layout === "layered") {
@@ -1395,7 +1548,17 @@ function createForge(ctx, { read, update }) {
         if (priority === 0) break;
       }
       waiting.delete(id);
-      const entry = load(id);
+      const request = redraws.get(id);
+      let entry = load(id);
+      if (request && entry?.version !== request.version) {
+        const previous = entry ? {
+          ...take(entry, ["url", "subjectUrl", "layout", "version", "meta"]),
+          card: { id },
+          status: entry.url ? "ready" : "fallback"
+        } : { card: { id }, status: "fallback" };
+        entry = { card: take(request.card, cardFields), version: request.version, previous, status: "pending" };
+        store(entry);
+      }
       if (!entry) continue;
       active2 = id;
       activeEntry = entry;
@@ -1405,6 +1568,11 @@ function createForge(ctx, { read, update }) {
       }
       if (controller.signal.aborted) return;
       entry.status = entry.url && entry.layout ? "ready" : "fallback";
+      if (request && entry.status !== "ready") {
+        entry = { ...entry.previous, failedRedraw: request.version };
+      } else {
+        delete entry.previous;
+      }
       if (entry.status === "ready") {
         delete entry.remote;
         delete entry.prompt;
@@ -1417,7 +1585,10 @@ function createForge(ctx, { read, update }) {
       entry.retryAfter = Date.now() + 5 * 6e4;
       live.delete(id);
       store(entry);
-      publish(id);
+      if (request) finishRedraw(id, request.version, Boolean(entry.failedRedraw));
+      activeEntry = entry;
+      if (entry.status === "ready" && !entry.failedRedraw) onPrintReady?.(id);
+      publish(id, request && entry.failedRedraw ? { tickets: read().wallet.tickets } : void 0);
       active2 = null;
       activeEntry = null;
     }
@@ -1438,92 +1609,90 @@ function createForge(ctx, { read, update }) {
   }
   function resume() {
     if (hydrated) return;
+    const shouldResume = (id, job) => !isLegacyCard(id) && (!job.idle || /-[0-2]$/.test(id));
     if (ledger) {
       ledger.migrate();
-      for (const job of ledger.pending()) if (!isLegacyCard(job.id)) schedule(job.id, job);
+      for (const job of ledger.pending()) if (shouldResume(job.id, job)) schedule(job.id, job);
     } else {
       for (const [id, entry] of Object.entries(read()?.forge || {})) {
-        if (!isLegacyCard(id) && entry?.card?.id === id && entry.status === "pending") schedule(id, entry);
+        if (entry?.card?.id === id && entry.status === "pending" && shouldResume(id, entry)) schedule(id, entry);
       }
     }
     hydrated = true;
     start();
   }
-  function queue(card, { idle = false, replaceCutout = false } = {}) {
-    resume();
-    if (controller.signal.aborted || !card?.id || usesCutout(card.rarity) && card.cutoutUrl && !replaceCutout) return;
-    let entry = load(card.id);
-    if (entry) {
-      if (entry.status === "pending") return lookup(card.id);
-      const oldSinglePrint = entry.url && !entry.layout && card.rarity !== "SSR";
-      const missingSubject = replaceCutout && entry.layout === "cutout" && !ctx.holoCards?.cached(card.id, "subject");
-      if (!entry.textOnly && !oldSinglePrint && !missingSubject && entry.status === "ready") return lookup(card.id);
-      if (entry.retryAfter > Date.now() && !entry.textOnly) return lookup(card.id);
-      if (!ctx.holoCards?.available()) return lookup(card.id);
-      if (missingSubject) delete entry.url;
-      entry.card = take(card, cardFields);
-      entry.textOnly = false;
-      entry.idle = idle;
-      entry.status = "pending";
-    } else {
-      entry = { card: take(card, cardFields), status: "pending", idle };
+  function finishRedraw(id, version, failed) {
+    if (failed) {
+      try {
+        ctx.holoCards?.discardFailedRedraw?.(id, version);
+      } catch (error) {
+        console.warn("[holo-card-arena] 重绘残图清理失败", error.message);
+      }
     }
-    store(entry);
-    if (active2 !== card.id) schedule(card.id, entry);
-    start();
-    return lookup(card.id);
+    update((state) => {
+      if (state.redraws?.[id] !== version) return;
+      delete state.redraws[id];
+      if (failed) state.wallet.tickets += REDRAW_COST;
+    });
+    redraws.delete(id);
   }
-  async function banter(card, { phase, won, battleId } = {}) {
-    const fallback = lookup(card.id)?.quote || card.quote;
-    try {
-      const profile = profileFor(ctx, card);
-      if (!profile.persona || !ctx.llm) return fallback;
-      const turnData = phase === "before" ? `以「${card.name}」的形态刚刚上场。` : `「${card.name}」刚刚${won ? "赢下" : "结束"}了这场闪卡对决。`;
-      const line = clip(await ctx.llm.complete(
-        {
-          scope: "arena-banter",
-          rules: BANTER_RULES,
-          worldScope: "interaction",
-          characterName: card.characterName,
-          personas: [profile.persona],
-          turnData,
-          scanData: [profile.persona, turnData].join("\n"),
-          task: "用本人的口吻说一句此刻的赛场台词，仅输出台词正文。"
-        },
-        { thinkingEffort: "low", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4500)]) }
-      ), 28);
-      if (!line || controller.signal.aborted) return fallback;
-      ctx.events?.emit("holo-banter", { battleId, phase, cardId: card.id, line });
-      return line;
-    } catch {
-      return fallback;
+  function redraw(card, version) {
+    const id = card.id;
+    const entry = load(id);
+    if (entry?.failedRedraw === version || entry?.version === version && entry.status === "ready") {
+      finishRedraw(id, version, entry.failedRedraw === version);
+      return;
     }
+    if (redraws.has(id)) return;
+    redraws.set(id, { card, version });
+    waiting.set(id, 0);
+    start();
+  }
+  function queue(card, { idle = false } = {}) {
+    resume();
+    if (controller.signal.aborted || !needsGeneratedArt(card?.rarity)) return false;
+    const id = card.id;
+    if (active2 === id || redraws.has(id) || waiting.has(id) && (idle || waiting.get(id) === 0)) return false;
+    const entry = load(id) || {};
+    if (entry.status === "ready" && !entry.textOnly) return false;
+    if (entry.retryAfter > Date.now() && !entry.textOnly) return false;
+    Object.assign(entry, { card: take(card, cardFields), textOnly: false, idle, status: "pending" });
+    delete entry.failedRedraw;
+    delete entry.useStanding;
+    store(entry);
+    schedule(id, entry);
+    start();
+    publish(id);
+    return true;
   }
   return {
     resume,
     queue,
+    redraw,
     lookup,
-    banter,
+    finishedPrint,
     tray(state) {
-      const ids = ledger ? ledger.tray() : [.../* @__PURE__ */ new Set([...state.tray || [], ...Object.entries(state.forge || {}).filter(([, entry]) => !entry.textOnly && entry.status === "pending").map(([id]) => id)])];
-      return ids.filter((id) => !isLegacyCard(id) && Object.hasOwn(state.cards || {}, id));
+      const ids = ledger ? ledger.tray() : [
+        ...(state.tray || []).filter((id) => !state.forge?.[id]?.useStanding),
+        ...Object.entries(state.forge || {}).filter(([, entry]) => !entry.useStanding && !entry.textOnly && entry.status === "pending").map(([id]) => id)
+      ];
+      return [.../* @__PURE__ */ new Set([...ids, ...redraws.keys()])].filter((id) => !isLegacyCard(id) && Object.hasOwn(state.cards || {}, id));
     },
-    seen(id, state) {
-      if (!Object.hasOwn(state.cards || {}, id)) return;
-      if (ledger) ledger.seen(id);
-      else if (state.tray?.includes(id) && ["ready", "fallback"].includes(state.forge?.[id]?.status)) {
-        update((latest) => {
-          latest.tray = (latest.tray || []).filter((cardId2) => cardId2 !== id);
-        });
-      }
+    seen(ids, state) {
+      const owned = new Set(ids.filter((id) => typeof id === "string" && Object.hasOwn(state.cards || {}, id) && !redraws.has(id)));
+      if (!owned.size) return;
+      if (ledger) ledger.seen([...owned]);
+      else update((latest) => {
+        latest.tray = (latest.tray || []).filter((id) => !owned.has(id) || !["ready", "fallback"].includes(latest.forge?.[id]?.status));
+      });
     },
-    // The collection engine decorates only revealed cards. The prebake pool stays private on the event channel.
+    // Only owned cards receive live previews of the job's progress.
     decorate(card) {
       if (!revealed.has(card.id)) revealed.set(card.id, publicEntry(card.id, load(card.id)));
       return { ...card, ...lookup(card.id) };
     },
     jobs: (ids) => Array.from(ids || [], (id) => lookup(id)).filter(Boolean),
-    isIdle: () => !active2 && !waiting.size && Boolean(ctx.holoCards?.idle()),
+    isIdle: () => !active2 && !waiting.size && Boolean(ctx.holoCards?.idle?.()),
     async dispose() {
       controller.abort();
       waiting.clear();
@@ -1557,7 +1726,11 @@ function register(ctx) {
     ctx.db.write(SESSION_ID, TITLE, state, saved?.revision ?? 0);
     return state;
   }
-  const forge = createForge(ctx, { sessionId: SESSION_ID, read, update });
+  const catalogRevisions = /* @__PURE__ */ new Map();
+  const catalogRevision = (seriesId) => catalogRevisions.get(seriesId) || "";
+  const forge = createForge(ctx, { read, update, onPrintReady(id) {
+    catalogRevisions.set(Number(id[1]), randomUUID2());
+  } });
   const dealPack = (state, seriesId, kind) => rollPack(
     state,
     buildCatalog2(state),
@@ -1566,14 +1739,8 @@ function register(ctx) {
     Math.random,
     (id) => forge.lookup(id)?.artStatus === "ready"
   );
-  const queuePack = (pack, catalog, state) => {
-    const ids = new Set(pack.cardIds.filter((id) => ["SR", "SSR", "UR"].includes(catalog.get(id)?.rarity)));
-    if (pack.refineId) ids.add(pack.refineId);
-    for (const id of ids) if (!state.cards[id]) forge.queue(catalog.get(id));
-  };
   function ensure(refresh = false) {
     let state = read();
-    let starterPacks = [];
     if (!state || refresh || !resumed || !state.starterGranted) {
       const rows = ctx.holoCards?.roster?.() || [];
       const next = state || initialState();
@@ -1584,8 +1751,7 @@ function register(ctx) {
       }
       const grantStarter = !next.starterGranted && next.roster.some((actor) => actor.active);
       if (grantStarter) {
-        starterPacks = [1, 2, 3].map((series) => dealPack(next, series, "starter"));
-        next.packs.push(...starterPacks);
+        next.packs.push(...STARTER_SERIES.map((series) => dealPack(next, series.id, "starter")));
         next.starterGranted = true;
       }
       if (!state || grantStarter || changed) state = update((current) => Object.assign(current, next));
@@ -1594,11 +1760,7 @@ function register(ctx) {
       resumed = true;
       forge.resume();
       const catalog = buildCatalog2(state);
-      for (const pack of pendingPacks(state)) queuePack(pack, catalog, state);
-      for (const id of state.pool) if (isDrawable(catalog.get(id))) forge.queue(catalog.get(id), { idle: true });
-    } else if (starterPacks.length) {
-      const catalog = buildCatalog2(state);
-      for (const pack of starterPacks) queuePack(pack, catalog, state);
+      for (const [id, version] of Object.entries(state.redraws || {})) forge.redraw(catalog.get(id), version);
     }
     return read();
   }
@@ -1608,6 +1770,10 @@ function register(ctx) {
     const oldNames = /* @__PURE__ */ new Map();
     const fighters = battle.fighters.map((original) => {
       const card = { ...original, isFoil: original.isFoil === true };
+      if (!card.skillEffect) {
+        const skill2 = skillById.get(card.skillId) || skillsCatalog.find((item) => item.name === card.skillName);
+        if (skill2) card.skillEffect = skill2.description;
+      }
       const name2 = card.formPrefix && card.characterName ? card.formPrefix + card.characterName : card.name?.replace(/^([^·]+型)·/, "$1");
       if (name2 !== card.name) oldNames.set(card.name, name2);
       card.name = name2;
@@ -1709,6 +1875,7 @@ function register(ctx) {
       packs: activeCount ? state.packs.map(packView) : [],
       team: state.team,
       favorites: state.favorites || [],
+      redrawCost: REDRAW_COST,
       tray: forge.tray(state),
       activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
@@ -1754,30 +1921,65 @@ function register(ctx) {
     const entries = editionEntries(state, catalog, series.id);
     const offset = Math.min(EDITION_SIZE, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0));
     const limit = Math.min(EDITION_SIZE, Math.max(1, Math.trunc(Number(req.query?.limit)) || EDITION_SIZE));
+    const assets = /* @__PURE__ */ new Map();
+    function catalogCard(card) {
+      if (card.available === false) return card;
+      const shown = view(state, catalog, card.id);
+      const print = forge.finishedPrint(card.id);
+      if (!shown.owned && print) Object.assign(shown, print);
+      shown.printVisible = !needsGeneratedArt(card.rarity) || Boolean(print);
+      if (shown.printVisible && ctx.holoCards?.printAssetUrl) {
+        for (const field of ["artUrl", "cutoutUrl", "sceneSubjectUrl", "fallbackPortrait"]) {
+          const url = shown[field];
+          if (!url?.startsWith("/")) continue;
+          if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url));
+          shown[field] = assets.get(url);
+        }
+      }
+      return shown;
+    }
+    const residentIds = new Set(entries.filter((card) => card.available !== false).map((card) => card.characterId));
+    const missing = state.roster.filter((actor) => residentIds.has(actor.id) && actor.expressionSlots > 0 && (actor.expressionSlots - actor.expressions.length) * 2 >= actor.expressionSlots).sort((a, b) => a.expressions.length - b.expressions.length);
     return {
       seriesId: series.id,
       offset,
       limit,
       total: EDITION_SIZE,
+      revision: catalogRevision(series.id),
+      standingShortage: missing.length ? { count: missing.length, characterId: missing[0].id } : null,
       owned: entries.filter((card) => Object.hasOwn(state.cards, card.id)).length,
       packFoilCount: entries.filter((card) => state.cards[card.id]?.isFoil === true).length,
-      cards: entries.slice(offset, offset + limit).map((card) => card.available === false ? card : view(state, catalog, card.id))
+      cards: entries.slice(offset, offset + limit).map(catalogCard)
     };
   });
   get("/art", (req) => {
     const state = read(), catalog = buildCatalog2(state);
     const ids = String(req.query?.ids || "").split(",").slice(0, 100);
-    return { cards: [...new Set(ids)].filter((id) => catalog.has(id) && Object.hasOwn(state.cards, id)).map((id) => view(state, catalog, id, true, true)) };
+    return { tickets: state.wallet.tickets, cards: [...new Set(ids)].filter((id) => catalog.has(id) && Object.hasOwn(state.cards, id)).map((id) => view(state, catalog, id, true, true)) };
   });
-  post("/art/prepare", ({ cardId: cardId2, replaceCutout }) => {
-    const state = read(), catalog = buildCatalog2(state);
-    if (!catalog.has(cardId2) || !Object.hasOwn(state.cards, cardId2)) throw fault("没有找到这张闪卡", 404);
-    forge.queue(catalog.get(cardId2), { replaceCutout: replaceCutout === true });
-    return view(state, catalog, cardId2, true, true);
-  });
-  post("/art/seen", ({ cardId: cardId2 }) => {
+  post("/art/prepare", ({ cardId: cardId2 }) => {
     const state = read();
-    if (typeof cardId2 === "string" && Object.hasOwn(state.cards, cardId2)) forge.seen(cardId2, state);
+    return view(state, buildCatalog2(state), cardId2, true, true);
+  });
+  post("/art/redraw", (body, present) => {
+    const { cardId: cardId2, requestId } = body;
+    mutateOnce("redraw", body, [cardId2], (state2) => {
+      if (!buildCatalog2(state2).has(cardId2) || !Object.hasOwn(state2.cards, cardId2)) throw fault("请先收录这张闪卡", 404);
+      if (state2.redraws?.[cardId2]) throw fault("这张闪卡已在重绘队列中", 409);
+      if (state2.wallet.tickets < REDRAW_COST) throw fault("重绘需要 " + REDRAW_COST + " 奖券", 409);
+      if (!ctx.holoCards?.available()) throw fault("生图服务暂不可用", 503);
+      state2.redraws ||= {};
+      state2.redraws[cardId2] = requestId;
+      state2.wallet.tickets -= REDRAW_COST;
+      return cardId2;
+    });
+    const state = read();
+    if (state.redraws?.[cardId2] === requestId) forge.redraw(buildCatalog2(state).get(cardId2), requestId);
+    return { state: present([cardId2]) };
+  });
+  post("/art/seen", ({ cardId: cardId2, cardIds }) => {
+    const state = read();
+    forge.seen(Array.isArray(cardIds) ? cardIds : [cardId2], state);
     return { tray: forge.tray(read()) };
   });
   get("/battle/:id", (req) => {
@@ -1807,17 +2009,15 @@ function register(ctx) {
   });
   post("/packs/buy", (body, present) => {
     const series = getSeries(body.seriesId);
-    const { value: pack, fresh } = mutateOnce("buy", body, [series.id], (state2) => {
-      buildCatalog2(state2);
+    const { value: pack } = mutateOnce("buy", body, [series.id], (state) => {
+      buildCatalog2(state);
       if (!activeCount) throw fault("请先在邻舍招募角色，再购入卡包", 409);
-      if (state2.wallet.tickets < series.price) throw fault("赛场奖券不足，完成对决即可获得奖券", 409);
-      const pack2 = dealPack(state2, series.id);
-      state2.wallet.tickets -= series.price;
-      state2.packs.push(pack2);
+      if (state.wallet.tickets < series.price) throw fault("赛场奖券不足，完成对决即可获得奖券", 409);
+      const pack2 = dealPack(state, series.id);
+      state.wallet.tickets -= series.price;
+      state.packs.push(pack2);
       return packView(pack2);
     });
-    const state = read();
-    if (fresh) queuePack(state.packs.find((item) => item.id === pack.id), buildCatalog2(state), state);
     return { state: present(), pack };
   });
   post("/packs/open", ({ packId }, present) => {
@@ -1886,20 +2086,25 @@ function register(ctx) {
     const delta = receipt.value?.statStages ? receipt.value : revealDelta(catalog.get(id), { ...card, isFoil: false }, card, "upgrade");
     return { state: present([id]), card, reveal: delta, dust: state.wallet.dust };
   });
-  post("/prebake", ({ seriesId }) => {
-    const series = getSeries(seriesId);
+  post("/prebake", ({ seriesId = 1 }) => {
+    const revision = catalogRevision(getSeries(seriesId).id);
+    if (!activeCount || !forge.isIdle()) return { queued: false, revision };
     const state = read(), catalog = buildCatalog2(state);
-    const reserved = state.pool.filter((id) => catalog.get(id)?.seriesId === series.id && isDrawable(catalog.get(id)));
-    if (reserved.length >= 2 || !forge.isIdle()) return { queued: false };
-    const occupied = /* @__PURE__ */ new Set([...state.pool, ...pendingPacks(state).flatMap((pack) => pack.cardIds)]);
-    const candidates = [...catalog.values()].filter((card2) => isDrawable(card2) && card2.seriesId === series.id && (["SSR", "UR"].includes(card2.rarity) || card2.rarity === "SR" && !card2.cutoutUrl) && !state.cards[card2.id] && !occupied.has(card2.id));
-    if (!candidates.length) return { queued: false };
-    const card = candidates[Math.floor(Math.random() * candidates.length)];
-    update((latest) => {
-      latest.pool.push(card.id);
-    });
-    forge.queue(card, { idle: true });
-    return { queued: true };
+    const packs = pendingPacks(state);
+    const owned = Object.keys(state.cards).map((id) => catalog.get(id)).filter(Boolean);
+    const series = /* @__PURE__ */ new Set([
+      ...STARTER_SERIES.map((item) => item.id),
+      ...Object.keys(state.pity).map(Number),
+      ...packs.map((pack) => pack.seriesId),
+      ...owned.map((card) => card.seriesId)
+    ]);
+    const editions = [...series].flatMap((id) => editionEntries(state, catalog, id)).filter(isDrawable).sort((a, b) => a.editionSlot - b.editionSlot);
+    const ids = /* @__PURE__ */ new Set([...packs.flatMap((pack) => pack.cardIds), ...owned.map((card) => card.id), ...editions.map((card) => card.id)]);
+    for (const id of ids) {
+      const card = catalog.get(id);
+      if (card && !card.retired && forge.queue(card, { idle: true })) return { queued: true, revision };
+    }
+    return { queued: false, revision };
   });
   post("/arena/refresh", (body, present) => {
     mutateOnce("refresh", body, [], (state) => {
@@ -1910,7 +2115,7 @@ function register(ctx) {
   });
   post("/battle/start", (body, present) => {
     const series = getSeries(body.seriesId ?? 1);
-    const { value: id, fresh } = mutateOnce("battle", body, [body.mode, series.id, body.cardIds || null], (state2) => {
+    const { value: id } = mutateOnce("battle", body, [body.mode, series.id, body.cardIds || null], (state2) => {
       if (state2.activeBattle) return state2.activeBattle.id;
       const catalog = buildCatalog2(state2), seed = randomBytes(4).readUInt32LE();
       if (!activeCount) throw fault("请先在邻舍招募角色，再开始对战", 409);
@@ -1924,10 +2129,13 @@ function register(ctx) {
         seed,
         { stage: cup.stage, trend: trend.id }
       );
-      for (const fighter of fighters) delete fighter.previewUrl;
+      for (const fighter of fighters) {
+        if (fighter.side === "enemy") Object.assign(fighter, forge.finishedPrint(fighter.id));
+        delete fighter.previewUrl;
+      }
       const { events, result } = simulate(body.mode, fighters, seed);
-      const premium = result.won && (body.mode === "royale" || result.close || state2.wallet.streak >= 1);
-      const drop = dealPack(state2, series.id, premium ? "premium" : "standard");
+      const premium = body.mode === "royale" || result.close || state2.wallet.streak >= 1;
+      const drop = result.won ? dealPack(state2, series.id, premium ? "premium" : "standard") : null;
       const id2 = randomUUID2();
       state2.activeBattle = {
         id: id2,
@@ -1948,11 +2156,6 @@ function register(ctx) {
     });
     const state = read(), battle = [state.activeBattle, state.lastBattle].find((item) => item?.id === id);
     if (!battle) throw fault("这场对决已结算并归档", 409);
-    if (fresh && battle.drop) {
-      for (const pack of [battle.drop, ...battle.prizes?.extraPacks || []]) queuePack(pack, buildCatalog2(state), state);
-      forge.banter(battle.fighters[0], { battleId: id, phase: "before" }).catch(() => {
-      });
-    }
     return { state: present(), battle: publicBattle(battle) };
   });
   post("/battle/settle", ({ battleId }, present) => {
@@ -1961,8 +2164,8 @@ function register(ctx) {
       update((state) => {
         battle = state.activeBattle;
         if (!battle || battle.id !== battleId) throw fault("没有找到待结算的对决", 404);
-        const { result, drop } = battle;
-        const { tickets, dust, extraPacks, bonusPercent, cupCleared } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0, extraPacks: [] };
+        const { result } = battle;
+        const { tickets, dust, bonusPercent, cupCleared } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0 };
         if (battle.prizes) advanceSeason(state, battle, buildCatalog2(state));
         state.wallet.dust += dust;
         state.wallet.tickets += tickets;
@@ -1972,16 +2175,15 @@ function register(ctx) {
           state.cards[career.id].kills += career.kills;
         }
         state.cardsVersion = (state.cardsVersion || 0) + 1;
-        state.packs.push(drop, ...extraPacks);
-        battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks: extraPacks.map(packView), pack: packView(drop) };
+        const packs = battlePacks(battle);
+        state.packs.push(...packs);
+        const [pack = null, ...extraPacks] = packs.map(packView);
+        battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks, pack };
         battle.status = "settled";
         delete battle.prizes;
         delete battle.drop;
         state.lastBattle = battle;
         state.activeBattle = null;
-      });
-      const winner = battle.fighters.find((card) => battle.result.winnerKey ? card.key === battle.result.winnerKey : card.name === battle.result.winner) || battle.fighters[0];
-      forge.banter(winner, { battleId, phase: "after", won: battle.result.won }).catch(() => {
       });
     }
     return { state: present(null), battle: publicBattle(battle), reward: battle.reward };

@@ -11,6 +11,9 @@ import { archiveFoilOptics } from './archiveFoil.js'
 export const cardVertex = `
 varying vec2 printUV;
 varying vec2 uTilt;
+#if CARD_RANK == 3
+varying vec2 ssrView;
+#endif
 #if CARD_RANK == 4
 varying vec2 trimUV;
 varying vec2 subjectProjection;
@@ -28,6 +31,9 @@ void main() {
 #endif
   uTilt = vec2(dot(eye, normalize(modelViewMatrix[0].xyz)),
               dot(eye, normalize(modelViewMatrix[1].xyz)));
+#if CARD_RANK == 3
+  ssrView = uTilt;
+#endif
 #if CARD_RANK >= 3
   // Even a stationary card in the binder sees a slowly moving studio reflection.
   float breathTime=uTime;
@@ -66,6 +72,13 @@ varying vec2 uTilt;
 uniform float uRarityLevel;
 uniform float uTime;
 uniform float flash;
+uniform float uSkillSweep;
+vec4 skillLight(vec2 uv) {
+  if (uSkillSweep <= 0. || uSkillSweep >= 1.) return vec4(0.);
+  float d = abs(dot(uv, vec2(.65,.35)) - mix(-.12,1.12,uSkillSweep));
+  float band = 1. - smoothstep(.012,.096,d);
+  return vec4(mix(vec3(.84,.78,1.),vec3(1.,.98,.78),band), .70*band);
+}
 uniform float seed;
 uniform float coating;
 float stripe(float x, float width) {
@@ -142,6 +155,8 @@ void main() {
   }
   vec4 stamp=kiraFrontInk(uv);
   color=mix(color,stamp.rgb,stamp.a)+ascensionLight(uv);
+  vec4 sweep=skillLight(uv);
+  color=mix(color,sweep.rgb,sweep.a);
   gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
   #include <colorspace_fragment>
 }
@@ -300,6 +315,7 @@ void main() {
   vec3 rise=ascensionLight(trimUV);
   float intensity=max(rise.r,max(rise.g,rise.b));
   if(intensity>.001) gl_FragColor=kiraOver(gl_FragColor,vec4(rise/intensity,min(intensity,.88)));
+  gl_FragColor=kiraOver(gl_FragColor,skillLight(trimUV));
   #endif
 #else
 #if CARD_RANK == 2
@@ -318,6 +334,11 @@ void main() {
   }
   vec4 stamp=kiraFrontInk(p);
   color=mix(color,stamp.rgb,stamp.a)+ascensionLight(p);
+  vec4 sweep=skillLight(p);
+  color=mix(color,sweep.rgb,sweep.a);
+#if CARD_RANK == 3
+  color=ssrStarFinish(color,p);
+#endif
   gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
 #endif
   #include <colorspace_fragment>

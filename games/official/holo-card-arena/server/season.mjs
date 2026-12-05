@@ -1,17 +1,18 @@
 import { isTeamMode, maxStamina, teamBonds } from '../bonds.mjs'
 
 const trends = [
-  ['festival', '特辑·华彩盛典', '盛典系攻血 +15%，携带盛典卡获胜奖券 +40%'],
-  ['upset', '爆冷赏金赛', '携带 N 卡获胜，额外获得 30 闪粉'],
-  ['light', '轻装上阵', '全队 SR 及以下参战，奖券翻倍'],
-  ['bonds', '羁绊狂欢', '激活两条羁绊获胜，增加一格卡包进度，三格兑换一包'],
+  ['festival', '特辑·华彩盛典', '带至少 1 张盛典系卡获胜', '胜利奖券 +40%', '盛典系卡本场攻击和生命 +15%'],
+  ['upset', '爆冷赏金赛', '带至少 1 张 N 卡获胜', '额外获得 30 闪粉'],
+  ['light', '轻装上阵', '出战卡全部为 SR 或以下稀有度', '本场奖券 ×2'],
+  ['bonds', '羁绊狂欢', '在车轮战或征服杯中激活至少 2 条羁绊并获胜', '卡包进度 +1，集满 3 格获得标准包'],
 ]
 export function seasonView(state) {
   const matches = state.matches || 0
   const cycle = Math.floor(matches / 3)
   const refreshed = state.trendRefreshCycle === cycle
-  const [id, name, description] = trends[(cycle + (state.trendOffset || 0)) % trends.length]
-  return { matches, trend: { id, name, description, left: 3 - matches % 3, refreshed },
+  const [id, name, objective, reward, modifier] = trends[(cycle + (state.trendOffset || 0)) % trends.length]
+  const description = [modifier, objective, reward].filter(Boolean).join('，')
+  return { matches, trend: { id, name, description, objective, reward, modifier, left: 3 - matches % 3, refreshed },
     cup: state.cup || { stage: 1, locked: [] }, relayStreak: state.relayStreak || 0, packProgress: state.packProgress || 0 }
 }
 export function refreshTrend(state) {

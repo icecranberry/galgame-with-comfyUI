@@ -76,24 +76,9 @@
   .batch .break-counter {margin:0}
 }
 
-.double-reveal {position:absolute;pointer-events:none;overflow:hidden;container-type:inline-size}
+.double-reveal {position:absolute;pointer-events:none;overflow:hidden;aspect-ratio:1;transform:translate(-50%,-50%)}
 .double-reveal canvas {display:block;width:100%;height:100%}
-.double-intro:not(.batch) {inset:0;background:radial-gradient(ellipse at 50% 45%,#13102336 18%,#0c091e79 100%)}
-.double-wings,.double-intro.batch {aspect-ratio:1;transform:translate(-50%,-50%)}
 .double-reveal.batch {aspect-ratio:5/7}
-.double-title {
-  position:absolute;left:50%;top:62%;display:flex;gap:.21em;align-items:baseline;white-space:nowrap;
-  transform:translate(-50%,-50%) rotate(-5deg) skewX(-9deg) scale(calc(1 + .10*var(--hit,0)));
-  padding:.09em .36em .17em;color:white;background:var(--tcg-ink);border-block:2px solid #fff3ca;
-  box-shadow:.08em .09em var(--tcg-ink-deep),.14em .15em var(--tcg-violet);
-  font:950 clamp(35px,11cqw,104px)/1.06 var(--display);letter-spacing:-.055em
-}
-.double-title b:first-child {background:var(--prism);background-clip:text;color:transparent}
-.double-title b:last-child {color:#ffe48c}
-.double-title i {font:900 .65em/1 var(--mono);color:white}
-.double-reveal.batch .double-title {top:71%;font-size:clamp(10px,14cqw,26px);border-width:1px}
-.turn-count .double-result {box-shadow:inset 0 -3px #ffda73}
-.turn-count .double-result::after {content:'';display:inline-block;width:.46em;height:.46em;margin-left:.14em;vertical-align:super;transform:rotate(45deg);background:linear-gradient(135deg,#ffdf68 0 46%,var(--tcg-ink) 46% 54%,#c3aeff 54%,#ee89db)}
 
 .new-reveal {
   position:absolute;left:50%;top:50%;width:min(72%,320px);aspect-ratio:1;
@@ -130,7 +115,21 @@
 .new-reveal.batch .new-word {font-size:26cqw}
 .new-reveal.batch .new-caption {font-size:clamp(7px,6cqw,16px)}
 .turn-count .new-slot-mark {
-  display:block;width:max-content;margin:1px auto 0;padding:1px 3px;
+  display:inline-block;margin-left:3px;padding:1px 3px;
   background:var(--tcg-yellow);color:var(--tcg-ink);font:950 10px/1 var(--display);letter-spacing:.02em;transform:skewX(-9deg);
 }
-#game[data-view='reveal'] .turn-count .plain:has(.new-slot-mark) {padding:1px 3px;opacity:1}
+#game[data-view='reveal'] .turn-count .plain {
+  display:grid;align-content:center;justify-items:center;gap:2px;
+  width:clamp(58px,16vw,72px);height:40px;padding:2px 0;
+}
+#game[data-view='reveal'] .turn-count .plain:has(.new-slot-mark,.reveal-result) {opacity:1}
+.reveal-result {display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.reveal-result b {
+  padding:2px 3px;font:900 clamp(10px,.8vw,12px)/1.15 var(--display);
+  color:var(--tcg-ink);transform:skewX(-6deg)
+}
+.break-result {background:#ffda73}
+.foil-result {background:var(--prism,linear-gradient(105deg,#c3aeff,#fff6aa,#ff79d2))}
+#game[data-view='inspect'] #stage-tools:has(> .reveal-result) {display:flex}
+#stage-tools > .reveal-result {padding:4px;background:var(--tcg-ink)}
+#stage-tools > .reveal-result b {font-size:14px}

@@ -13,7 +13,9 @@ if (process.platform === 'win32') {
 }
 
 const vite = fileURLToPath(new URL('./node_modules/vite/bin/vite.js', import.meta.url))
-const child = spawn(process.execPath, [vite, 'build', ...process.argv.slice(2)], {
+// Match the dev server on Windows, where esbuild may not enumerate the drive root.
+const configLoader = process.platform === 'win32' ? ['--configLoader', 'native'] : []
+const child = spawn(process.execPath, [vite, 'build', ...configLoader, ...process.argv.slice(2)], {
   env,
   stdio: 'inherit',
 })

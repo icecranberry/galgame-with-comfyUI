@@ -231,8 +231,8 @@ async function main() {
       port: 5173,
       url: "http://localhost:5173",
       cwd: resolve(ROOT, "web-ui"),
-      getCmd() { return "npx"; },
-      args: ["vite", "--host"],
+      getCmd() { return "npm"; },
+      args: ["run", "dev", "--", "--host"],
     },
   ];
 

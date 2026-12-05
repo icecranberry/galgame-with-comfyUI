@@ -85,7 +85,7 @@ router.get('/:gameId/sessions/:sessionId', run((req, res) => {
   if (game.source === 'official' && game.id === 'trpg-simulator') throw bad('请通过跑团状态接口读取卷宗', 403);
   if (game.source === 'official' && game.id === 'parallel-life') throw bad('请从游戏内读取人生进度', 403);
   if (game.source === 'official' && game.id === 'velvet-monopoly') throw bad('请通过棋局接口读取本桌进度', 403);
-  if (game.source === 'official' && game.id === 'holo-card-arena') throw bad('请通过闪卡册读取已公开的收藏', 403);
+  if (game.source === 'official' && game.id === 'holo-card-arena') throw bad('请通过卡牌册读取已公开的收藏', 403);
   const session = manager.repo.session(game.id, req.params.sessionId);
   if (!session) throw bad('存档不存在', 404);
   res.json(session);
