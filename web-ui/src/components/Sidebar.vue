@@ -104,6 +104,10 @@
             </div>
             <div class="char-meta">
               <span class="char-time">{{ formatTime(c.last_message_at) }}</span>
+              <div v-if="c.pinned || c.proactive_disabled" class="char-marks">
+                <svg v-if="c.pinned" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="已置顶"><title>已置顶</title><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/></svg>
+                <svg v-if="c.proactive_disabled" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="不主动聊天"><title>不主动聊天</title><path d="M9.346 5.353c.21 -.129 .428 -.246 .654 -.353a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3m-1 3h-13a4 4 0 0 0 2 -3v-3a6.996 6.996 0 0 1 1.273 -3.707"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/><path d="M3 3l18 18"/></svg>
+              </div>
             </div>
             <span v-if="proactive.hasUnread(c.id)" class="proactive-dot"></span>
           </div>
@@ -713,7 +717,8 @@ function formatTime(iso) {
 
 .char-preview-draft { color: var(--danger); }
 
-.char-meta { flex-shrink: 0; }
+.char-meta { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.char-marks { display: flex; gap: 4px; color: var(--text-secondary); opacity: 0.75; }
 .char-time { font-size: 11px; color: var(--text-secondary); }
 
 .char-empty { color: var(--text-secondary); font-size: 13px; text-align: center; padding: 40px 16px; }
