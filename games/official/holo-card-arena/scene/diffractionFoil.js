@@ -54,23 +54,27 @@ vec4 mosaic(vec2 p, vec2 grid, float salt, float viewPhase) {
   vec2 dist = abs(fract(g) - center) - halfSize;
   vec2 aa = max(fwidth(p * grid), vec2(0.045));
   vec2 box = 1.0 - smoothstep(-aa, aa, dist);
-  float window = smoothstep(0.56 + threshold * 0.26, 0.95, alignment);
-  float cover = box.x * box.y * window * step(0.48, foilHash(id + 63.0));
-  return vec4(opalSpectrum(cellPhase + uTilt.x * 2.0 + uTilt.y * 0.63 + salt * 0.13), cover);
+  float window = smoothstep(0.42 + threshold * 0.22, 0.88, alignment);
+  float density = step(0.42, foilHash(id + 63.0));
+  float cover = box.x * box.y * window * density;
+  vec3 platinumFacet = mix(vec3(0.48, 0.56, 0.69), vec3(0.76, 0.80, 0.87), cellPhase);
+  return vec4(platinumFacet, cover);
 }
 vec3 sceneFoil(vec3 ink, vec2 p, float permission) {
   float distance = opalDistance(p,uTilt,uTime);
   float window = 1.-smoothstep(.06,.31,abs(distance));
   vec2 cuts = grating(p);
   float phase = spectralPhase(p,vec2(cuts.x*.07,cuts.y*.35));
-  vec3 hue = opalSpectrum(phase);
   float view = dot(uTilt,vec2(1.18,-.84))+.16*sin(uTime*.56);
-  vec4 coarse = mosaic(p,vec2(14.,20.),2.1,view);
-  vec4 fine = mosaic(p+vec2(.023,.017),vec2(24.,33.),9.1,view*1.18);
-  float veil = .18+.12*(.5+.5*cos(6.283*(phase+.16)));
-  vec3 color = screenFoil(ink,hue*veil*permission);
-  float ruling = (.037*(.5+.5*cuts.x)+.083*cuts.y)*window;
-  return screenFoil(color,permission*(hue*ruling+window*(coarse.rgb*coarse.a*.45+fine.rgb*fine.a*.32)));
+
+  // Both editions use the same cool-platinum background.
+  vec4 pCoarse = mosaic(p,vec2(14.,20.),2.1,view);
+  vec4 pFine = mosaic(p+vec2(.023,.017),vec2(24.,33.),9.1,view*1.18);
+  vec3 silver = mix(vec3(.52,.60,.73),vec3(.78,.80,.85),.5+.5*cos(6.283*(phase+.12)));
+  float pVeil = .10+.075*(.5+.5*cos(6.283*(phase+.16)));
+  vec3 ground = screenFoil(ink, silver * pVeil * permission);
+  float pRuling = (.038*(.5+.5*cuts.x)+.095*cuts.y)*(.42+.58*window);
+  return screenFoil(ground, permission * (silver * pRuling + (.38 + .62 * window) * (pCoarse.rgb * pCoarse.a * .32 + pFine.rgb * pFine.a * .24)));
 }
 float diamondDust(vec2 p) {
   vec2 grid=vec2(88.,123.), g=p*grid, id=floor(g);
@@ -93,7 +97,17 @@ vec3 frameFoil(vec2 p, float engraving, float plateValue) {
   vec3 fire=opalSpectrum(dot(p,vec2(1.79,1.16))+dot(uTilt,vec2(1.21,-.78))+.12*sin(frameTime*.57)+engraving*.035);
   vec3 metal=mix(pearl,fire*(.97+.025*grain),refGate*.95);
   float edge=lineFalloff(.0007,.0027,borderDistance(p));
-  return metal + (.045+.10*refGate)*edge + diamondDust(p)*mix(vec3(.38,.34,.30),fire*.50,.32);
+  vec3 dustTint=mix(vec3(.38,.34,.30),fire*.50,.32);
+  if(uIsFoil>.5) {
+    float slash;
+    float coat=kiraSweepMask(p,slash);
+    vec3 prismSpark=kiraPrism(dot(p,vec2(2.4,1.7))+uTime*.15);
+    metal=mix(metal,prismSpark*(1.05+.05*grain),engraving*coat*.48);
+    metal+=prismSpark*edge*.20*coat;
+    dustTint=mix(dustTint,prismSpark*1.45,.85*coat);
+  }
+  float dustMult = uIsFoil > .5 ? 1.45 : 1.0;
+  return metal + (.045+.10*refGate)*edge + diamondDust(p)*dustTint*dustMult;
 }
 vec3 characterSpeckles(vec2 p) {
   vec2 count=vec2(42.,58.), grid=p*count, id=floor(grid)+seed;

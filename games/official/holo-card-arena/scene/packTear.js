@@ -1,19 +1,24 @@
 import { MathUtils } from 'three'
 
-const { clamp, lerp, smoothstep } = MathUtils
-const ease = (t) => smoothstep(t, 0, 1)
+const { clamp, smoothstep } = MathUtils
 
 export const packCut = 0.894
 export const packWidth = 2.18
+export const packHeight = 3.31
+export const packMouthY = (packCut - 0.5) * packHeight
 export const packTearTeeth = 34
 
 // Coordinates follow the displayed seal, including the tilt of the pack.
-export function sealFrame(left, right, top, bottom) {
+export function sealFrame(left, right, top, bottom, depthRatio = 1) {
   const width = Math.hypot(right[0] - left[0], right[1] - left[1])
   const ux = (right[0] - left[0]) / width, uy = (right[1] - left[1]) / width
   const height = (top[0] - left[0]) * uy - (top[1] - left[1]) * ux
   const bodyDepth = (bottom[1] - left[1]) * ux - (bottom[0] - left[0]) * uy
-  return { left, width, height, bodyDepth, ux, uy }
+  return { left, width, height, bodyDepth, ux, uy, depthRatio }
+}
+
+export function screenSealFraction(u, { depthRatio }) {
+  return u * depthRatio / (1 - u + u * depthRatio)
 }
 
 export function bodyContact(seal, x, y) {
@@ -46,55 +51,37 @@ export function sealContact(seal, x, y, previousX = x, previousY = y) {
     if (enter > exit) return null
   }
   const along = (dx + stepX * enter) * ux + (dy + stepY * enter) * uy
-  return { width, ux, uy, left, grip: clamp(along / width, 0, 1) }
+  return { width, ux, uy, left, along, seal }
 }
 
-export function heldTear(pose, origin, x, y) {
-  const { left, width, ux, uy, grip } = origin
-  const along = (x - left[0]) * ux + (y - left[1]) * uy
-  const travel = along - grip * width
-  const direction = pose?.direction || (Math.abs(travel) < 2 ? 0 : Math.sign(travel))
-  if (!direction) return { start: grip, end: grip, exit: 0, direction }
-
-  // Free the edge behind the first swipe and keep one tear front even if the pointer doubles back.
-  const position = clamp(along / width, 0, 1)
-  if (direction > 0) return { start: 0, end: Math.max(pose?.end ?? grip, position), exit: 0, direction }
-  return { start: Math.min(pose?.start ?? grip, position), end: 1, exit: 0, direction }
+export function heldTear(pose, origin, x, y, seal) {
+  const { left, width, ux, uy, along } = origin
+  const dx = x - left[0] - along * ux, dy = y - left[1] - along * uy
+  const travel = dx * ux + dy * uy
+  const direction = pose.direction || (Math.abs(travel) >= 5 && Math.abs(travel) >= Math.abs(dy * ux - dx * uy) * 0.6
+    ? Math.sign(travel) : 0)
+  if (!direction) return pose
+  const xOnSeal = clamp((x - seal.left[0]) / (seal.width * seal.ux), 0, 1)
+  // Invert the perspective projection so mesh UVs and the pointer meet on the same tooth.
+  const u = xOnSeal / (xOnSeal + (1 - xOnSeal) * seal.depthRatio)
+  const progress = direction > 0 ? u : 1 - u
+  return { progress, direction, strength: smoothstep(direction * travel, 2, width * 0.15), exit: 0 }
 }
 
-export function releasedTear(held, progress) {
-  const direction = held.direction || 1
-  const left = held.start, right = 1 - held.end
-  const remaining = left + right, unzipTime = 0.62 * remaining
-  let start = 0, end = 1
-  if (progress < unzipTime) {
-    const pulled = remaining * ease(progress / unzipTime)
-    start = clamp(left - (direction < 0 ? pulled : Math.max(0, pulled - right)), 0, 1)
-    end = clamp(held.end + (direction > 0 ? pulled : Math.max(0, pulled - left)), 0, 1)
-  }
+// Bend along the length of the strip. The attached strip meets the arc tangentially
+// at the moving tear front; beyond the arc, the free tail follows its last tangent.
+export function sealBend(u, { progress, direction, strength }) {
+  const distance = progress - (direction > 0 ? u : 1 - u)
+  if (distance <= 0 || !strength) return { offset: 0, rise: 0, depth: 0, sin: 0, cos: 1 }
+  const radius = 0.2 / strength
+  const angle = Math.min(distance / radius, 3)
+  const sin = Math.sin(angle), cos = Math.cos(angle)
+  const tail = distance - angle * radius
   return {
-    start,
-    end,
-    exit: ease(clamp((progress - unzipTime) / (1 - unzipTime), 0, 1)),
-    direction,
+    offset: direction * (distance - radius * sin - tail * cos),
+    rise: radius * (1 - cos) + tail * sin,
+    depth: distance * strength * 0.13,
+    sin: direction * sin,
+    cos,
   }
-}
-
-export function zipLift(u, { start, end }) {
-  const span = end - start
-  if (u < start || u > end || span <= 0) return 0
-  const fold = Math.min(0.18, span * 0.52)
-  const fromStart = start === 0 ? 1 : (u - start) / fold
-  const fromEnd = end === 1 ? 1 : (end - u) / fold
-  return Math.min(1, span * 9) * ease(Math.min(1, fromStart, fromEnd))
-}
-
-export function sealCurl(lift, depth) {
-  return lift * lerp(0.48, 1.34, depth)
-}
-
-export function tornTeeth({ start, end }) {
-  const first = Math.ceil(start * packTearTeeth - 0.5)
-  const last = Math.floor(end * packTearTeeth - 0.5)
-  return end > start ? last - first + 1 : 0
 }

@@ -24,9 +24,10 @@ vec3 ceramicFinish(vec3 ink,vec2 uv,float t) {
   vec2 slope=vec2(.09*thread+.046*silk,.042*sand-.062*thread);
   vec3 lamp=normalize(vec3(-.31+uTilt.x,.38+uTilt.y,1.));
   float grain=dot(normalize(vec3(slope,1.)),lamp)-lamp.z;
-  vec3 satin=ink*(.985+grain*(.12+.49*wide));
-  vec3 nacre=mix(vec3(.74,.90,1.),vec3(1.,.81,.90),smoothstep(-.11,.10,d));
-  satin=screenLight(satin,(vec3(.17)*wide+nacre*.16*core)*(.87+.08*thread+.05*silk));
+  vec3 basePorcelain=ink*.92;
+  vec3 satin=basePorcelain*(.985+grain*(.12+.49*wide));
+  vec3 platinumSilk=mix(vec3(.76,.80,.88),vec3(.90,.92,.95),smoothstep(-.11,.10,d));
+  satin=screenLight(satin,(vec3(.075)*wide+platinumSilk*.080*core)*(.87+.08*thread+.05*silk));
 
   // Fixed silver grains resolve to about one print pixel, fading at binder size.
   vec2 g=pixel/4.8, id=floor(g);
@@ -34,7 +35,7 @@ vec3 ceramicFinish(vec3 ink,vec2 uv,float t) {
   vec2 footprint=fwidth(pixel);
   float aa=clamp(max(footprint.x,footprint.y)*.5,.16,1.);
   float dust=(1.-smoothstep(max(0.,.46-aa),.46+aa,length(off)))*step(.45,hash(id+61.));
-  return satin+vec3(.16,.164,.168)*dust*wide*core*(1.-smoothstep(.8,2.4,aa*2.));
+  return satin+vec3(.11,.115,.122)*dust*wide*core*(1.-smoothstep(.8,2.4,aa*2.));
 }
 float traceLight(vec2 uv,float time) {
   // Both coordinates increase monotonically along the single engraved signal run.
@@ -125,8 +126,17 @@ vec3 machinedPerimeter(vec3 original, vec3 ink, vec3 ceramic, vec2 uv, float tim
   float bevel=smoothstep(.045,.44,length(slope));
   float shoulder=gaussian((abs(stripDistance(phase-.102))-(.030+.064*rough))/.019);
   float fire=(.30+.82*bevel)*(shoulder+.33*hair)*(.72+.28*(1.-rough))*(1.-recessed);
+  vec3 platFire=mix(vec3(.72,.79,.89),vec3(.94,.96,.98),peak);
+  metal=mix(metal,platFire*(.62+.32*peak)+vec3(.06),clamp(fire*.82,0.,.76));
+
+  // The raised silver panels and caps are stamped at these two die heights.
+  float plate=1.-smoothstep(.012,.043,min(abs(tool.r-.47),abs(tool.r-.82)));
+  plate*=1.-step(.995,tool.g);
+  float foilSlash;
+  float foilCoat=kiraSweepMask(uv,foilSlash);
+  float glint=foilCoat*plate*(1.-recessed)*smoothstep(.16,.82,peak);
   vec3 prism=opalSpectrum(along*.87+lateral*.51+dot(ray,vec2(.72,-.40))+.10*time);
-  metal=mix(metal,prism*(.68+.36*peak)+vec3(.13),clamp(fire,0.,.79));
+  metal=mix(metal,metal*(.64+.36*prism),glint*.58);
 
   // Only the crowns of the conductors use the polished trace finish. Along
   // each folded bus x+y increases continuously from clasp to crystal.
@@ -138,9 +148,9 @@ vec3 machinedPerimeter(vec3 original, vec3 ink, vec3 ceramic, vec2 uv, float tim
   float distanceToHead=mix(run-head,railPhase,rail);
   float flash=gaussian(distanceToHead/mix(.058,.036,rail));
   float tail=gaussian((distanceToHead+.076)/.065);
-  vec3 trail=mix(vec3(.10,.81,1.),vec3(1.,.27,.64),step(0.,grainUV.x*grainUV.y));
+  vec3 platTrail=mix(vec3(.58,.72,.88),vec3(.86,.89,.95),step(0.,grainUV.x*grainUV.y));
   vec3 chrome=metal*(.48+.36*peak)+.06*hair;
-  chrome=mix(chrome,trail*.74+vec3(.08),tail*.84);
+  chrome=mix(chrome,platTrail*.74+vec3(.08),tail*.84);
   metal=mix(metal,chrome+flash*vec3(1.14,1.16,1.20),conductor);
   float pearl=smoothstep(.72,.88,rough);
   vec3 result=mix(metal,ceramic,pearl);

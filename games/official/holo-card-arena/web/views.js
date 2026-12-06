@@ -75,7 +75,7 @@
   function stamina(c) {
     if (!Number.isInteger(c.stamina) || !Number.isInteger(c.maxStamina)) return ''
     const warning = staminaWarning(c.stamina)
-    return `<small class="arena-stamina" data-heat="${c.stamina}" title="休息一局恢复两格"><strong>当前精力 ${c.stamina}/${c.maxStamina}</strong><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i>${warning ? '<span class="heat-warning">' + warning + '</span>' : ''}</small>`
+    return `<small class="arena-stamina" data-heat="${c.stamina}" title="休息一局恢复一格"><strong>当前精力 ${c.stamina}/${c.maxStamina}</strong><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i>${warning ? '<span class="heat-warning">' + warning + '</span>' : ''}</small>`
   }
   const specialistEffects = {
     saber: '破锋暴击率 +15 个百分点', caster: '魔导主动攻击技能伤害 +10%',
@@ -271,7 +271,7 @@
     return `<div class="inspect-details"><div class="inspect-meta">${nameplate(c, { showClassLabel: true })}
       <div class="inspect-break">突破 <span aria-hidden="true">${breakStars(breaks, maxBreaks)}</span><b>${breaks}/${maxBreaks}</b></div>
       </div>${cardStats(c, presentation)}${foilDetails(c, presentation)}${skill(c)}
-      <div class="career">${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜率 <b>${winRate}</b></span><span>击杀 <b>${c.kills ?? 0}</b></span></div></div>`
+      <div class="career"><span>胜率 <b>${winRate}</b></span><span>击杀 <b>${c.kills ?? 0}</b></span></div></div>`
   }
   function inspectActions(p) {
     const { inspect: card, foilPresentation, s } = p
@@ -284,9 +284,16 @@
     const redraw = button('redraw', card.redrawPending ? '重绘中' : `重绘卡面 ${currency('ticket', cost)}`, {
       value: card.id, style: 'inspect-action', disabled: locked || card.redrawPending || s.wallet.tickets < cost, label, title: label,
     })
-    if (card.isFoil || !(card.foilCost > 0)) return redraw
-    const foilLabel = `镀闪升格，消耗 ${card.foilCost} 虹彩闪粉`
-    return redraw + button('foil-upgrade', `镀闪升格 ${currency('dust', card.foilCost)}`, {
+    const breakLabel = `界限突破一次，消耗 ${card.craftCost} 虹彩闪粉`
+    const limitBreak = card.breaks < card.maxBreaks && card.craftCost > 0
+      ? button('limit-break', `界限突破 ${currency('dust', card.craftCost)}`, {
+        value: card.id, style: 'inspect-action', disabled: locked || s.wallet.dust < card.craftCost,
+        label: breakLabel, title: breakLabel,
+      })
+      : ''
+    if (card.isFoil || !(card.foilCost > 0)) return redraw + limitBreak
+    const foilLabel = `升格闪卡，消耗 ${card.foilCost} 虹彩闪粉`
+    return redraw + limitBreak + button('foil-upgrade', `升格闪卡 ${currency('dust', card.foilCost)}`, {
       value: card.id, style: 'inspect-action', disabled: locked || s.wallet.dust < card.foilCost,
       label: foilLabel, title: foilLabel,
     })
@@ -321,18 +328,17 @@
     const { s, v, series, opened, revealedSlots, inspect, mode, battle } = p
     const team = s.team.map((id) => s.cards.find((c) => c.id === id)).filter(Boolean)
     const pack = stagedPack(p)
+    const toOpen = Math.min(s.packs.length, s.openBatchLimit ?? 5)
     const make = (title, tag, mark, body, command, isFoil) => ({
       heading: cardName({ name: title, isFoil }), tag, mark, body, command,
     })
     if (v === 'packs') {
       const id = pack?.seriesId || series
       const stockHeading = pack
-        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'premium' ? '高阶包' : pack.kind === 'starter' ? '入馆赠包' : '标准包'} · 5 张装</small><h2>${seriesNames[id - 1]}</h2></div></div>`
+        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'premium' ? '高阶包' : pack.kind === 'starter' ? '入馆赠包' : '标准包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
         : '<h2>暂无待拆卡包</h2>'
       const hint = pack
-        ? s.cards.length
-          ? '点包身检视，划过或轻点亮黄封条拆包。'
-          : '三包入馆礼已就位。点包身检视，划过或轻点亮黄封条拆包。'
+        ? '点包身检视，横向拖动或轻点亮黄封条拆包。'
         : s.hasResidents ? '打一场对决赢取卡包，或用奖券到陈列架选购。' : noResidents
       return make(
         '嘶啦！闪卡对决',
@@ -372,7 +378,7 @@
         'SUPPLY',
         `${band('SERIES ' + setNo(series), selected.name)}<div class="price-tag"><i class="barcode" aria-hidden="true"></i><b>${selected.price} <small>奖券 / 包</small></b></div><div class="series-choices">${choices}</div>${stats(
           [
-            ['每包', 5],
+            ['每包', 1],
             ['未拆', s.packs.filter((x) => x.seriesId === series).length],
           ],
         )}${!s.hasResidents ? description(noResidents) : s.wallet.tickets < selected.price ? description('奖券不足') : ''}`,
@@ -383,21 +389,21 @@
       const c = opened[revealedSlots.at(-1)]
       if (!c)
         return make(
-          '五张待揭晓',
+          `${opened.length} 张待揭晓`,
           'REVEAL / 新卡开封',
           'FLIP',
-          description(p.compact ? '点卡背或横滑翻牌。' : '点一张卡背翻开，或按住鼠标划过多张。'),
+          opened.length === 1 ? '' : description(p.compact ? '点卡背或横滑翻牌。' : '点一张卡背翻开，或按住鼠标划过多张。'),
           '',
         )
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
-      const next = revealedSlots.length === opened.length && s.packs.length ? primary('open-another', '再开一包') : ''
-      const skip = p.foilPresentation ? button('skip-reveal', '跳过演出') : ''
+      const next = revealedSlots.length === opened.length && toOpen
+        ? primary('open-another', `再开 ${toOpen} 包`, { disabled: Boolean(p.foilPresentation) }) : ''
       return make(
         c.name,
-        `REVEAL / ${setNo(revealedSlots.length)} OF 05`,
+        `REVEAL / ${setNo(revealedSlots.length)} OF ${setNo(opened.length)}`,
         'FLIP',
         p.compact ? '' : revealAttributes(p),
-        p.compact ? next + (skip || button('attributes', '属性', { label: '查看属性' })) : next + skip,
+        p.compact && !p.foilPresentation ? next + button('attributes', '属性', { label: '查看属性' }) : next,
         visibleFoil(c, presentation),
       )
     }
@@ -405,7 +411,6 @@
       const c = inspect
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
       const stash = pendingPrint(c) && button('stash', '收入显影槽', { value: c.id })
-      const skip = presentation ? primary('skip-reveal', '跳过演出') : ''
       const duel = presentation ? '' : primary('inspect-duel', '开一把！', {
         value: c.id,
         disabled: !!s.activeBattle || !s.hasResidents,
@@ -416,7 +421,7 @@
         `CARD DETAIL / SERIES ${setNo(c.seriesId)}`,
         'PRINT',
         p.compact ? '' : inspectAttributes(p) + (stash ? actionRow(stash) : ''),
-        p.compact ? (skip || duel) + button('attributes', '属性', { label: '查看属性' }) : skip,
+        p.compact ? duel + button('attributes', '属性', { label: '查看属性' }) : '',
         visibleFoil(c, presentation),
       ), panelAction: p.compact ? '' : duel }
     }
@@ -461,8 +466,8 @@
       if (!Number.isFinite(card.stamina) || !Number.isFinite(card.maxStamina)) return ''
       return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card)}</div>`
     }).join('')
-    const openedLoot = loot && loot.id === s.lastOpen?.packId
-    const lootAction = pack ? primary('loot', '拆开战利包') : openedLoot ? primary('loot', '查看已拆卡牌') : ''
+    const openedLoot = loot && (s.lastOpen?.packIds ?? [s.lastOpen?.packId]).includes(loot.id)
+    const lootAction = pack ? primary('loot', toOpen === 1 ? '拆开战利包' : `开启 ${toOpen} 包`) : openedLoot ? primary('loot', '查看已拆卡牌') : ''
     const again = battleButton('rematch', '再来一场', rematchCards, { secondary: !!lootAction })
     return make(
       r.won ? '胜利！' : '惜败',
@@ -483,11 +488,9 @@
   function revealResult(card, compact = false) {
     if (!card) return ''
     const breakthrough = card.didLimitBreak
-    const upgraded = card.didFoilUpgrade
-    const foil = upgraded || card.drawnIsFoil
+    const foil = card.drawnIsFoil && !card.didFoilUpgrade
     const conversion = card.gain === 'dust'
     const reward = dustAward(card, compact)
-    const repeatFoil = foil && !upgraded && reward
     const short = compact && foil && (breakthrough || conversion)
     const marks = []
     if (conversion) marks.push(`<b class="dust-result">${short ? '转化' : '满破转化'}</b>`)
@@ -496,8 +499,7 @@
       marks.push(`<b class="break-result">${text}</b>`)
     }
     if (foil) {
-      const text = upgraded ? (short ? '镀闪' : '已镀闪')
-        : repeatFoil ? (short ? '重闪' : '重复闪卡') : (short ? '闪卡' : '抽中闪卡')
+      const text = reward ? (short ? '重复' : '闪卡重复') : (short ? '闪卡' : '抽中闪卡')
       marks.push(`<b class="foil-result">${text}</b>`)
     }
     if (!marks.length && !reward) return ''
@@ -518,7 +520,7 @@
         const title = open ? [fresh && '首次收录', card.name, settled && card.gain === 'dust' && '满破转化',
           settled && dustAward(card)].filter(Boolean).join(' · ') : '待揭晓'
         const number=setNo(i+1)
-        const heading='<span>'+number+(fresh ? '<span class="new-slot-mark">NEW</span>' : '')+'</span>'
+        const heading='<span>'+number+(fresh ? '<span class="new-slot-mark">NEW!</span>' : '')+'</span>'
         return button('inspect-reveal',heading+(settled ? revealResult(card,true) : ''),{value:i,disabled:!open,foilLock:!!p.foilPresentation && open,
           pressed:i===p.revealedSlots.at(-1),title})
       })
@@ -548,6 +550,174 @@
         + '<div id="impact" aria-hidden="true"><small></small><strong></strong><div class="impact-marks"></div></div>'
     }
     return ''
+  }
+  const trophyGrades = [
+    { fill: '#f6f8fb', line: '#8d98ac' },
+    { fill: '#6aa8ff', line: '#1d4fc0' },
+    { fill: '#b98cff', line: '#5a2ac0' },
+    { fill: '#ffb347', line: '#c96a08' },
+    { fill: '#ffffff', line: '#8a63d2' },
+  ]
+  const achievementCategories = [
+    { id: 'all', label: '全部' },
+    { id: 'ready', label: '待领取' },
+    { id: 'pack', label: '拆包与欧非' },
+    { id: 'collection', label: '收集与养成' },
+    { id: 'arena', label: '竞技场征战' },
+    { id: 'tactics', label: '奇招与秘闻' },
+    { id: 'done', label: '已达成' },
+  ]
+  function rewardPackCounts(reward) {
+    const packs = Array.isArray(reward?.packs) ? reward.packs : reward?.pack ? [reward.pack] : []
+    let standard = 0, premium = 0
+    for (const p of packs) {
+      const kind = typeof p === 'string' ? p : p?.kind
+      if (kind === 'premium') premium++
+      else if (kind) standard++
+    }
+    return { standard, premium }
+  }
+  function rewardSummaryParts(reward) {
+    if (!reward) return []
+    const parts = []
+    if (reward.tickets > 0) parts.push(['奖券', `+${reward.tickets}`])
+    if (reward.dust > 0) parts.push(['闪粉', `+${reward.dust}`])
+    const { standard, premium } = rewardPackCounts(reward)
+    if (standard > 0) parts.push(['标准包', `×${standard}`])
+    if (premium > 0) parts.push(['高阶包', `×${premium}`])
+    return parts
+  }
+  function rewardSummaryText(reward) {
+    return rewardSummaryParts(reward).map(([label, amount]) => `${label} ${amount}`).join(' · ')
+  }
+  function rewardChips(reward) {
+    if (!reward) return ''
+    const chips = []
+    if (reward.tickets > 0) {
+      chips.push(`<span class="ach-reward-chip">${img('ticket', 'currency-icon--ticket')}<b>+${escape(reward.tickets)}</b></span>`)
+    }
+    if (reward.dust > 0) {
+      chips.push(`<span class="ach-reward-chip">${img('dust', 'currency-icon--dust')}<b>+${escape(reward.dust)}</b></span>`)
+    }
+    const { standard, premium } = rewardPackCounts(reward)
+    if (standard > 0) chips.push(`<span class="ach-reward-chip is-pack">标准包 ×${escape(standard)}</span>`)
+    if (premium > 0) chips.push(`<span class="ach-reward-chip is-pack is-premium">高阶包 ×${escape(premium)}</span>`)
+    return chips.length ? `<span class="ach-reward-chips">${chips.join('')}</span>` : ''
+  }
+  function claimResultItemsHtml(claimed) {
+    if (!claimed) return ''
+    const items = []
+    if (claimed.tickets > 0) {
+      items.push(`<div class="claim-item">${img('ticket', 'currency-icon--ticket')}<span>赛场奖券</span><strong>+${escape(claimed.tickets)}</strong></div>`)
+    }
+    if (claimed.dust > 0) {
+      items.push(`<div class="claim-item">${img('dust', 'currency-icon--dust')}<span>虹彩闪粉</span><strong>+${escape(claimed.dust)}</strong></div>`)
+    }
+    const { standard, premium } = rewardPackCounts(claimed)
+    if (standard > 0) {
+      items.push(`<div class="claim-item is-pack"><img src="${cover(1)}" alt=""><span>标准卡包</span><strong>×${escape(standard)}</strong></div>`)
+    }
+    if (premium > 0) {
+      items.push(`<div class="claim-item is-pack is-premium"><img src="${cover(4)}" alt=""><span>高阶卡包</span><strong>×${escape(premium)}</strong></div>`)
+    }
+    return items.join('')
+  }
+  let cupSeq = 0
+  function cupIcon(grade) {
+    const unlocked = grade >= 0
+    const g = unlocked ? Math.min(grade, trophyGrades.length - 1) : 0
+    const rainbow = unlocked && g === 4
+    const id = 'ach-cup-' + (++cupSeq)
+    const spec = trophyGrades[g]
+    const fill = !unlocked ? '#36304f' : rainbow ? `url(#${id})` : spec.fill
+    const line = !unlocked ? '#726a90' : rainbow ? '#8a63d2' : spec.line
+    const defs = rainbow
+      ? `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0" spreadMethod="repeat">${['#ff3d7f', '#ff9f0a', '#f5c400', '#18c98f', '#2f9bff', '#a855f7', '#ff3d7f']
+        .map((c, i) => `<stop offset="${(i / 6).toFixed(3)}" stop-color="${c}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="-1 0" dur="2.6s" repeatCount="indefinite"/></linearGradient><linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0"><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".46" stop-color="#fff" stop-opacity=".75"/><stop offset=".52" stop-color="#fff" stop-opacity=".28"/><stop offset=".66" stop-color="#fff" stop-opacity="0"/><animateTransform attributeName="gradientTransform" type="translate" values="-1 0;1.2 0;1.2 0" keyTimes="0;.6;1" dur="2.6s" repeatCount="indefinite"/></linearGradient></defs>`
+      : ''
+    const bowl = 'M9 5h14v7a7 7 0 0 1-14 0z'
+    const base = 'M11.2 23h9.6a1.2 1.2 0 0 1 1.2 1.2v1.2a1.2 1.2 0 0 1-1.2 1.2h-9.6a1.2 1.2 0 0 1-1.2-1.2v-1.2a1.2 1.2 0 0 1 1.2-1.2z'
+    const shine = rainbow ? `<path d="${bowl}" fill="url(#${id}s)"/><path d="${base}" fill="url(#${id}s)"/>` : ''
+    return `<svg class="ach-cup${rainbow ? ' is-rainbow' : ''}" viewBox="0 0 32 32" aria-hidden="true">${defs}<path d="M9 7H5.5c0 4 1.6 6.4 4.6 6.9M23 7h3.5c0 4-1.6 6.4-4.6 6.9" fill="none" stroke="${line}" stroke-width="2" stroke-linecap="round"/><path d="${bowl}" fill="${fill}" stroke="${line}" stroke-width="1"/><path d="M14.2 18.5h3.6l.7 4.5h-5z" fill="${line}"/><path d="${base}" fill="${fill}" stroke="${line}" stroke-width="1"/>${shine}<path d="M12 7.5V12a4 4 0 0 0 1.6 3.2" fill="none" stroke="#ffffffb8" stroke-width="1.4" stroke-linecap="round"/></svg>`
+  }
+  function achievementBannerHtml(item) {
+    const grade = Math.max(0, Math.min(4, item.grade ?? 0))
+    const stepTag = item.totalLevels > 1 ? ` · ${item.level + 1}/${item.totalLevels}` : ''
+    const rewards = rewardSummaryParts(item.reward)
+    const rewardHtml = rewards.map(([label, amount]) =>
+      `<span>${label} <strong>${escape(amount)}</strong></span>`,
+    ).join(' ')
+    return `
+      <span class="ab-stub">${cupIcon(grade)}</span>
+      <span class="ab-body${rewards.length > 1 ? ' ab-body--multiple' : ''}">
+        <small class="ab-status">成就解锁${escape(stepTag)}</small>
+        <b class="ab-title">${escape(item.name)}</b>
+        <span class="ab-goal">${escape(item.goal)}</span>
+        ${rewardHtml ? `<span class="ab-reward">${rewardHtml}</span>` : ''}
+        <span class="ab-go" aria-hidden="true">↗</span>
+      </span>`
+  }
+  function achievementsSheet(achievements, filter = 'all') {
+    if (!achievements?.tracks) return '<p class="copy" role="status">正在加载成就数据…</p>'
+    const {
+      unlockedCount, totalCount, masteredCount, trackCount,
+      claimableCount = 0, claimableSummary = null, tracks,
+    } = achievements
+    const overallPct = totalCount ? Math.round((unlockedCount / totalCount) * 100) : 0
+    const countFor = id => id === 'all' ? tracks.length
+      : id === 'ready' ? tracks.filter(t => t.claimable).length
+      : id === 'done' ? tracks.filter(t => t.done).length
+      : tracks.filter(t => t.category === id).length
+    const visible = tracks.filter(t => filter === 'all' ? true
+      : filter === 'ready' ? t.claimable
+      : filter === 'done' ? t.done
+      : t.category === filter)
+    const claimAllBar = claimableCount > 0
+      ? `<div class="ach-claim-bar"><div class="ach-claim-info"><strong>待领取 ${escape(claimableCount)} 项奖励</strong>${rewardChips(claimableSummary)}</div>${button('claim-all-achievements', '一键领取', { style: 'ach-claim-all tcg-foil-edge' })}</div>`
+      : ''
+    const tabs = achievementCategories.map(cat =>
+      button('achievement-tab', `${escape(cat.label)} <b>${countFor(cat.id)}</b>`, {
+        value: cat.id, style: 'plain tcg-foil-edge', pressed: filter === cat.id,
+      }),
+    ).join('')
+    const rows = visible.length
+      ? visible.map((t, idx) => {
+        const displayGrade = t.currentGrade >= 0 ? t.currentGrade : -1
+        const stepTag = t.totalSteps > 1 ? `<span class="ach-step-tag">(${escape(t.reached)}/${escape(t.totalSteps)})</span>` : ''
+        const bar = t.done ? '' : `<div class="ach-bar" data-target-grade="${t.targetGrade}"><i style="width:${Math.round(t.ratio * 100)}%"></i></div>`
+        const rewardRow = t.claimable
+          ? `<div class="ach-next-reward is-claimable"><span>待领奖励</span>${rewardChips(t.claimableReward)}</div>`
+          : !t.done && t.nextReward
+            ? `<div class="ach-next-reward"><span>目标奖励</span>${rewardChips(t.nextReward)}</div>`
+            : ''
+        const right = t.claimable
+          ? button('claim-achievement', `领取${t.claimableCount > 1 ? ` ×${t.claimableCount}` : ''}`, { value: t.id, style: 'ach-claim-btn tcg-foil-edge' })
+          : t.done
+            ? '<span class="ach-max-tag">已达成</span>'
+            : t.target > 1
+              ? `<span class="ach-num"><b>${escape(t.value)}</b> / ${escape(t.target)}</span>`
+              : '<span class="ach-num is-pending">未达成</span>'
+        return `<div class="ach-row${t.claimable ? ' is-ready' : ''}${t.done ? ' is-done' : ''}${t.reached === 0 ? ' is-none' : ''}" data-grade="${displayGrade}" style="--ach-i:${Math.min(idx, 18)}">
+          ${cupIcon(t.currentGrade)}
+          <div class="ach-main">
+            <div class="ach-head"><b>${escape(t.name)}</b>${stepTag}</div>
+            <p class="ach-goal">${escape(t.goal)}</p>
+            ${rewardRow}
+            ${bar}
+          </div>
+          ${right}
+        </div>`
+      }).join('')
+      : `<p class="copy ach-empty">${filter === 'ready' ? '当前没有待领取的成就奖励。' : '该分类下暂未解锁成就，去拆几包或打一场对决吧！'}</p>`
+    return `<div class="ach-summary">
+        <div class="ach-summary-main">
+          <div class="ach-counter"><strong><b>${escape(unlockedCount)}</b><i>/</i>${escape(totalCount)}</strong><span>已完成 ${escape(masteredCount)} / ${escape(trackCount)} 项成就</span></div>
+        </div>
+        <div class="ach-overall-bar" aria-label="总成就进度 ${overallPct}%"><i style="width:${overallPct}%"></i></div>
+        ${claimAllBar}
+      </div>
+      <div class="ach-tabs" role="tablist" aria-label="成就分类">${tabs}</div>
+      <div class="ach-list">${rows}</div>`
   }
   window.HoloViews = {
     pendingPrint,
@@ -584,5 +754,10 @@
     formationTile,
     thumbnail,
     bondSummary,
+    cupIcon,
+    rewardSummaryText,
+    claimResultItemsHtml,
+    achievementBannerHtml,
+    achievementsSheet,
   }
 })()

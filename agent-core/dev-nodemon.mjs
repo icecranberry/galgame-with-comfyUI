@@ -6,7 +6,7 @@ nodemon({ script: 'app.js', watch: ['src', './app.js'], ext: 'js,mjs,json' });
 
 const stopWatching = watchGameFiles(changes => {
   if (changes.some(change => change.backend)) nodemon.restart();
-});
+}, { web: false });
 
 function stop() {
   stopWatching();

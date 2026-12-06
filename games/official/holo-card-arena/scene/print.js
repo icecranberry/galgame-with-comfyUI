@@ -9,7 +9,7 @@ import { drawUrBezel } from './urBezel.js'
 import { drawBreakoutSubject, drawSubject, subjectArt } from './subjectArt.js'
 import { TITANIUM_ACCENT, paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim,
   clipTitaniumWindow, shadeTitaniumWindow, insetTitaniumPainting, drawTitaniumArmor, silverStamp,
-  paintSpotPlate, paintArchiveFoilArea, reflectStandardFront } from './standardPrint.js'
+  paintSpotPlate, paintArchiveFoilArea, reflectStandardFront, drawTitaniumKiraFoil } from './standardPrint.js'
 import { drawArchiveFoil } from './archiveFoil.js'
 import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar, kiraInkLayout, kiraNamePass, rollFoilStat } from './kiraFoil.js'
@@ -21,6 +21,9 @@ export const INKS = ['#cbd1dc', TITANIUM_ACCENT, SR_CYAN, '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
 const SERIES_COLOR = ['#caff18', '#ff6f8c', '#35efff', '#c39aff']
 const WIDTH = 640, HEIGHT = 896
+const urNumberBounds = { x: 38, y: 27, width: 158, height: 41 }
+export const urNumberUv = [urNumberBounds.x / WIDTH, 1 - (urNumberBounds.y + urNumberBounds.height) / HEIGHT,
+  urNumberBounds.width / WIDTH, urNumberBounds.height / HEIGHT]
 const BLACK = '#0a0c10', GRAPHITE = '#191d24', SILVER = '#cfd6e2', WHITE = '#f4f6fa', ACID = '#ccff00', CYAN = '#00f0ff'
 const SANS = '"Deck Display","Bahnschrift","Arial","Microsoft YaHei","PingFang SC",system-ui,sans-serif'
 const MONO = '"Cascadia Mono","Consolas","SFMono-Regular",monospace'
@@ -222,10 +225,9 @@ function stat(c, label, value, center, y, foil = false, roll) {
   const text = String(roll == null ? (value ?? 0) : Math.ceil(roll))
   font(c, 48, 800, MONO)
   const numberWidth = Math.min(132, c.measureText(text).width)
-  const labelWidth = 49, gap = foil ? 24 : 11, left = center - (labelWidth + gap + numberWidth) / 2
+  const labelWidth = 49, gap = 11, left = center - (labelWidth + gap + numberWidth) / 2
   cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5)
   type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: 'center' })
-  if (foil) drawKiraStar(c, left + labelWidth + 12, y - 15, 9, '#f7e4ff')
   statNumber(c,value ?? 0,roll,left+labelWidth+gap,y+2,48,foil ? opalInk(c,left,y) : WHITE,numberWidth)
 }
 function bottomPlate(c, card, hideStats, rank) {
@@ -243,9 +245,9 @@ function bottomPlate(c, card, hideStats, rank) {
   if (rank === 0) rect(c, BLACK, 0, 885, WIDTH, 11)
 }
 function opalInk(c, x, y) {
-  const ink = c.createLinearGradient(x, y - 28, x + 85, y + 6)
-  for (const [stop, tone] of [[0, '#ffffff'], [.29, '#c8e5ff'], [.50, '#fffdf6'],
-    [.66, '#f4d8fa'], [.79, '#f8f9ff'], [1, '#ffe6be']]) ink.addColorStop(stop, tone)
+  const ink = c.createLinearGradient(x, y - 28, x + 92, y + 6)
+  for (const [stop, tone] of [[0, '#88f5ff'], [.24, '#ffffff'], [.48, '#ffe88f'],
+    [.72, '#ebb0ff'], [.88, '#ff93cf'], [1, '#ffe6be']]) ink.addColorStop(stop, tone)
   return ink
 }
 function breakDiamonds(c, card, rank, foil = false) {
@@ -279,23 +281,19 @@ function breakDiamonds(c, card, rank, foil = false) {
   }
   c.restore()
 }
-const KIRA_NAME_RADIUS = 14
-const KIRA_NAME_GAP = 5
 function cardNameLayout(c, name, rank, foil) {
   const standard = rank < 2
   const inset = rank === 4 ? 45 : 32
   const x = standard ? 123 : inset
   const y = standard ? 666 : 798
   const size = standard ? 53 : 44
-  const maxWidth = standard ? 479 : WIDTH - inset * 2 - 180
-  const width = maxWidth - (foil ? KIRA_NAME_RADIUS * 2 + KIRA_NAME_GAP : 0)
+  const width = standard ? 479 : WIDTH - inset * 2 - 180
   font(c, size, 900)
   const measured = c.measureText(name).width
   const wraps = standard && (measured > 580 || (foil && name.includes('\n')))
   const wrapped = wraps ? fitParagraph(c, name, width, 65, 40, 850) : null
-  const firstLineWidth = wrapped ? c.measureText(wrapped.lines[0] || '').width : measured
   const inkWidth = wrapped ? Math.max(...wrapped.lines.map(line => c.measureText(line).width)) : measured
-  return { x, y, size, width, wrapped, inkWidth:Math.min(inkWidth,width), end: x + Math.min(firstLineWidth, width) }
+  return { x, y, size, width, wrapped, inkWidth:Math.min(inkWidth,width) }
 }
 
 function printCardName(c, name, rank, foil, ink = WHITE, layout = cardNameLayout(c,name,rank,foil)) {
@@ -326,38 +324,12 @@ function flatFoilFace(sheet,card,rank) {
   }
 }
 
-function kiraNameStar(c, card, rank, sweep) {
-  const progress = Math.max(0, Math.min(1, (sweep - .86) / .11))
-  if (!progress) return
-  const { end } = cardNameLayout(c, cardTitleParts(card).name, rank, true)
-  const x = end + KIRA_NAME_GAP + KIRA_NAME_RADIUS * .75
-  const y = rank < 2 ? 628 : 767
-  const radius = KIRA_NAME_RADIUS * (1 + Math.sin(Math.PI * progress) * .13)
-  const prism = c.createLinearGradient(x - radius * .72, y - radius, x + radius * .72, y + radius)
-  for (const [stop, color] of [[0, '#96f7ff'], [.27, '#c2eeff'], [.50, '#fffaf3'],
-    [.71, '#ffd8fb'], [.86, '#d5a2f8'], [1, '#ffe3a3']]) prism.addColorStop(stop, color)
-  c.save()
-  c.globalAlpha *= progress
-  drawKiraStar(c, x, y, radius, prism)
-  c.restore()
-}
 function fullArtStat(c, value, right, y, foil = false, roll) {
-  if (foil) {
-    font(c, 29, 800, MONO)
-    const numberWidth = Math.min(93, c.measureText(String(value)).width)
-    drawKiraStar(c, right - numberWidth - 11, y - 10, 6, '#f3dfff')
-  }
-  statNumber(c,value ?? 0,roll,right,y+2,29,foil ? opalInk(c,right-76,y) : WHITE,foil ? 93 : 100,'right')
+  statNumber(c,value ?? 0,roll,right,y+2,29,foil ? opalInk(c,right-76,y) : WHITE,100,'right')
 }
 function drawKiraHud(c, card, rank, sweep, values, roll) {
   const [atk, hp] = values
   const foil = sweep >= .48
-  if (sweep >= .96 && card.isFoil) {
-    const right = rank === 4 ? WIDTH - 45 : WIDTH - 24
-    cut(c,right-91,95,91,16,opalInk(c,right-88,104),4)
-    type(c,'✦ 闪 / KIRA',right-45,107,12,BLACK,{mono:true,align:'center',width:80})
-  }
-  kiraNameStar(c, card, rank, sweep)
   if (sweep >= .96 && card.breaks >= 5) breakDiamonds(c, card, rank, true)
   if (rank < 2) {
     stat(c, 'ATK', atk, 161, 853, foil, roll?.atk)
@@ -375,36 +347,40 @@ function drawRevealHud(c, card, rank, sweep, frame) {
   drawKiraHud(c,current,rank,card.isFoil ? sweep : 0,values,frame?.statRoll)
   if(card.revealInk && !(card.isFoil && sweep>=.96 && level===5)) breakDiamonds(c,current,rank)
 }
-function drawKiraPaper(c, card, rank, sweep, time) {
+function drawKiraPaper(c, card, rank, sweep, time, subject = null, tilt = 0, lift = 0) {
   if (sweep <= 0) return
   c.save()
   clipKiraSweep(c, WIDTH, HEIGHT, sweep)
   if (rank === 1) {
+    drawTitaniumKiraFoil(c, subject, card.artStatus === 'pending', tilt, lift, time)
     const edge = c.createLinearGradient(0, 0, WIDTH, HEIGHT * .76)
-    edge.addColorStop(0, '#a7c9ed99')
-    edge.addColorStop(.32 + .19 * Math.sin(time * .63), '#f2ddffb0')
-    edge.addColorStop(1, '#d4f4ff62')
+    edge.addColorStop(0, '#5ef4ff44')
+    edge.addColorStop(.32 + .19 * Math.sin(time * .63), '#ff78d248')
+    edge.addColorStop(.68, '#ffe77044')
+    edge.addColorStop(1, '#9d74ff38')
     c.strokeStyle = edge
-    c.lineWidth = 5
-    c.strokeRect(3, 3, WIDTH - 6, HEIGHT - 6)
+    c.lineWidth = 3
+    c.strokeRect(1.5, 1.5, WIDTH - 3, HEIGHT - 3)
   }
   if (rank === 2) {
     const rng = random(seedFor(card.id) % 541 + 62)
-    for (let i = 0; i < 11; i++) {
-      const edge = WIDTH * (.055 + .13 * rng())
+    const palette = ['#5cf4ff', '#ff75cf', '#ffe870', '#b68aff']
+    for (let i = 0; i < 18; i++) {
+      const edge = WIDTH * (.048 + .135 * rng())
       const x = i % 2 === 0 ? edge : WIDTH - edge
-      const y = 121 + 575 * rng(), radius = 1.3 + 1.25 * rng()
-      c.globalAlpha = .24 + .29 * (.5 + .5 * Math.sin(i * 3.4 + time * .95))
-      drawKiraStar(c,x,y,radius,i % 3 === 0 ? '#d7cfff' : '#c7f5ff')
+      const y = 118 + 580 * rng(), radius = 1.6 + 1.5 * rng()
+      c.globalAlpha = .34 + .42 * (.5 + .5 * Math.sin(i * 3.4 + time * .95))
+      drawKiraStar(c, x, y, radius, palette[i % palette.length])
     }
-  } else if (rank !== 0) {
+  } else if (rank === 3) {
     const rng = random(seedFor(card.id) % 541 + 62)
-    for (let i = 0; i < (rank === 4 ? 9 : 14); i++) {
-      const x = WIDTH * (.04 + .92 * rng()), start = rng(), radius = 1.2 + 2.2 * rng()
-      const y = 114 + ((start + time * (rank === 4 ? .033 : .016)) % 1) * 570
-      if (rank >= 3 && x > 182 && x < 452 && y < 435) continue
-      c.globalAlpha = .27 + .52 * (.5 + .5 * Math.sin(i * 3.4 + time))
-      drawKiraStar(c, x, y, radius, ['#f9e1ff','#c6efff','#fff6ca'][i % 3])
+    const palette = ['#5ff5ff', '#ff73ce', '#ffe86e', '#b88aff']
+    for (let i = 0; i < 22; i++) {
+      const x = WIDTH * (.04 + .92 * rng()), start = rng(), radius = 1.6 + 2.6 * rng()
+      const y = 114 + ((start + time * .016) % 1) * 570
+      if (x > 182 && x < 452 && y < 435) continue
+      c.globalAlpha = .36 + .56 * (.5 + .5 * Math.sin(i * 3.4 + time))
+      drawKiraStar(c, x, y, radius, palette[i % palette.length])
     }
   }
   c.restore()
@@ -430,7 +406,7 @@ export function createKiraHud(card, rank, width, sweep) {
     const values = frame ? [frame.atk, frame.hp] : [rollFoilStat(card, 'atk', sweep), rollFoilStat(card, 'hp', sweep)]
     const level = frame?.level ?? card.breaks
     const roll = frame?.statRoll
-    const key = [level, ...values, roll && Math.round(roll.atk*16), roll && Math.round(roll.hp*16), sweep >= .48, sweep >= .96, Math.round(Math.max(0, Math.min(1, (sweep - .86) / .11)) * 20)].join(':')
+    const key = [level, ...values, roll && Math.round(roll.atk*16), roll && Math.round(roll.hp*16), sweep >= .48, sweep >= .96].join(':')
     if (signature === key) return false
     signature = key
     c.resetTransform()
@@ -449,10 +425,6 @@ export function createKiraHud(card, rank, width, sweep) {
   }
   paint(sweep)
   return { canvas, paint, nameSpan }
-}
-export function drawKiraBackStamp(c, light = false, ink = light ? '#667184' : opalInk(c, 8, 18)) {
-  drawKiraStar(c, 7, 11, 5.5, ink)
-  type(c, 'KIRA EDITION', 17, 15, 12, ink, { mono: true, width: 99 })
 }
 function gradeCorners(c, card, rank) {
   if (rank === 0) {
@@ -538,7 +510,7 @@ function packPrint(c, series, img) {
   cut(c, 24, 687, 132, 25, accent, 7)
   type(c, 'SERIES 0' + series, 39, 706, 18, BLACK, { mono: true })
   type(c, TITLES[series - 1], 26, 771, 59, WHITE, { width: 529, weight: 900 })
-  type(c, '05 CARDS', 33, 810, 21, SILVER, { mono: true })
+  type(c, '01 CARD', 33, 810, 21, SILVER, { mono: true })
   barcode(c, 425, 786, 179, 28, series * 79, SILVER)
   rect(c, PRINT_YELLOW, 0, 0, WIDTH, 91)
   // Separate the bright tear strip from the same spot ink on the poster wall.
@@ -674,18 +646,7 @@ function drawSRCaption(c, left, right) {
   }
 }
 
-function fullArtHUD(c, card, rank) {
-  const left = rank === 4 ? 45 : 32, right = WIDTH - left
-  const ink = '#e5ff00', seed = seedFor(card.id || card.name)
-  if (rank === 4) c.drawImage(urCaptionShadow(), 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
-  else {
-    const scrim = c.createLinearGradient(0, HEIGHT * 0.78, 0, HEIGHT)
-    scrim.addColorStop(0, 'rgba(10,12,15,0)')
-    scrim.addColorStop(0.32, rank === 2 ? '#151d2852' : 'rgba(10,12,15,.48)')
-    scrim.addColorStop(1, rank === 2 ? '#101823bf' : 'rgba(10,12,15,.88)')
-    rect(c, scrim, 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
-  }
-  // Small registration plates leave the middle of the portrait clear.
+function drawFullArtNumber(c, card, rank, left) {
   cut(c, left - 5, 29, 154, 37, rank === 2 ? '#17202ad9' : '#0a0c10b8', 8)
   if (rank === 2) {
     c.lineWidth = 1.15
@@ -696,8 +657,32 @@ function fullArtHUD(c, card, rank) {
     c.moveTo(left - 3,53); c.lineTo(left + 3,29); c.lineTo(left + 39,29)
     c.stroke()
   }
-  barcode(c, left + 8, 41, 36, 12, seed, '#e9edf2')
+  barcode(c, left + 8, 41, 36, 12, seedFor(card.id || card.name), '#e9edf2')
   type(c, card.number || '—', left + 53, 55, 17, WHITE, { mono: true, width: 85 })
+}
+
+function createUrNumberPlate(card, size) {
+  const { x, y, width, height } = urNumberBounds
+  const plate = makeCanvas(Math.ceil(size * width / WIDTH), Math.ceil(size * height / WIDTH))
+  const c = plate.getContext('2d')
+  c.scale(plate.width / width, plate.height / height)
+  c.translate(-x, -y)
+  drawFullArtNumber(c, card, 4, 45)
+  return plate
+}
+
+function fullArtHUD(c, card, rank) {
+  const left = rank === 4 ? 45 : 32, right = WIDTH - left
+  const ink = '#e5ff00'
+  if (rank === 4) c.drawImage(urCaptionShadow(), 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
+  else {
+    const scrim = c.createLinearGradient(0, HEIGHT * 0.78, 0, HEIGHT)
+    scrim.addColorStop(0, 'rgba(10,12,15,0)')
+    scrim.addColorStop(0.32, rank === 2 ? '#151d2852' : 'rgba(10,12,15,.48)')
+    scrim.addColorStop(1, rank === 2 ? '#101823bf' : 'rgba(10,12,15,.88)')
+    rect(c, scrim, 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
+    drawFullArtNumber(c, card, rank, left)
+  }
   if (rank === 4) {
     drawUrGrade(c, right + 4)
   } else if (rank === 3) {
@@ -788,6 +773,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     accentColor: accent,
   } : null
   const sheet = stored || layeredOutput ? layers.hud : canvas()
+  if (rank === 4) layers.numberPlate = createUrNumberPlate(card, size)
   if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank)
   let live = true, sceneArt = null, figure = null
   let embossing = null, embossedFigure = null
@@ -848,11 +834,15 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
       }
       drawSRFrame(c, WIDTH, HEIGHT, tilt, lift, time, card.isFoil, sweep)
     } else if (rank === 4) {
+      const activeFoil = card.isFoil ? sweep : 0
       drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter)
-      drawUrBezel(c, tilt, lift, time)
+      drawUrBezel(c, tilt, lift, time, activeFoil > 0)
+      const { x, y, width, height } = urNumberBounds
+      c.drawImage(layers.numberPlate, x, y, width, height)
     } else {
-      drawSsrAtmosphere(c,time,tilt,lift,faceCenter)
-      drawSsrFrame(c,tilt,lift,time)
+      const activeFoil = Boolean(card.isFoil && sweep > 0)
+      drawSsrAtmosphere(c,time,tilt,lift,faceCenter,activeFoil)
+      drawSsrFrame(c,tilt,lift,time,activeFoil)
     }
     c.save()
     if (rank === 2 && figure?.transparent) {
@@ -873,7 +863,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
         c.shadowOffsetY=(.009-lift*.024)*c.canvas.height
         c.drawImage(layers.subject, 0, 0, WIDTH, HEIGHT)
         c.restore()
-        if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time)
+        if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time, Boolean(card.isFoil && sweep > 0))
       } else if (rank === 3 && figure.transparent) {
         c.shadowColor='#ddbb7f'; c.shadowBlur=2
         c.drawImage(layers.subject,-WIDTH*tilt*.020,-HEIGHT*lift*.020,WIDTH,HEIGHT)
@@ -887,7 +877,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     if (card.isFoil) drawKiraPaper(c,card,rank,sweep,time)
     if (card.isFoil || card.revealInk) drawRevealHud(c,card,rank,sweep,frame)
     reflectCardName(c,card,rank,time,sweep)
-    if (rank === 3) drawSsrIridescence(c,tilt,lift,time)
+    if (rank === 3) drawSsrIridescence(c,tilt,lift,time,card.isFoil ? sweep : 0)
     c.restore()
   }
   function paint() {
@@ -1050,7 +1040,7 @@ export function createPrints() {
           ctx.drawImage(reflection,0,0,WIDTH,HEIGHT)
           ctx.restore()
         }
-        if (foil) drawKiraPaper(ctx, data, rank, sweep, time)
+        if (foil) drawKiraPaper(ctx, data, rank, sweep, time, subject, tilt, lift)
         drawRevealHud(ctx,data,rank,sweep,frame)
       }
       const paint = () => {

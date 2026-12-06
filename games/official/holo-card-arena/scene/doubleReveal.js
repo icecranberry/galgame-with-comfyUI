@@ -44,7 +44,7 @@ function rays(c,radius,spread,opacity,count) {
 
 // Gold and opal wings open together at the joint impact.
 export function createDoubleReveal(layer, track) {
-  const batch = track.compact
+  const batch = track.compact || track.multiCard
   const root = document.createElement('div')
   root.className = 'double-reveal' + (batch ? ' batch' : '')
   root.setAttribute('aria-hidden','true')
@@ -57,7 +57,7 @@ export function createDoubleReveal(layer, track) {
   function paint(t,box) {
     const p = clamp((t-.32)/1.03)
     const available = box ? Math.min(box.x,layer.clientWidth-box.x,(w/h)*box.y,(w/h)*(layer.clientHeight-box.y)) : 0
-    const width = box ? Math.min(box.width*(batch ? 1.55 : 2.75),2*(available-3)) : 0
+    const width = box ? Math.min(track.multiCard ? box.statAnchor.width : box.width*(batch ? 1.55 : 2.75),2*(available-3)) : 0
     root.hidden = width<=0 || p===0 || p===1
     if (root.hidden) return
     root.style.left = box.x+'px'

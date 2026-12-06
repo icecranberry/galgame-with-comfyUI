@@ -1,5 +1,7 @@
 import * as T from 'three'
 
+export const cardWidth = 1.55, cardHeight = 2.17
+
 export function cardStockGeometry(width, height, cornerRadius) {
   const halfDepth = 0.020, bevel = 0.012
   const cornerSteps = 24, bevelSteps = 8

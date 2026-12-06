@@ -64,6 +64,6 @@ export function advanceSeason(state, battle, catalog) {
     const card = catalog.get(id)
     if (!card) continue
     const max = maxStamina(card.rarity), played = used.has(id)
-    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 2)))
+    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 1)))
   }
 }

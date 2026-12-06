@@ -1,10 +1,12 @@
+import { opalInk } from './opalPearl.js'
+
 // All tooling uses the original 640 × 896 die. The print and material passes
 // share every cut, including the cross-sections of the rails and signal lines.
 const W = 640, H = 896
 const finishes = {
-  mirror: [.18, '#d5dbe4'], groove: [.38, '#4e586b'], rail: [.34, '#bec8d6'],
-  satin: [.48, '#cdd5df'], pearl: [.92, '#edf0f6'], facet: [.24, '#f4f6fa'],
-  trace: [.055, '#f6f9ff'], recess: [.52, '#79869a'], etch: [.64, '#66758b'],
+  mirror: [.18, '#c9d1dd'], groove: [.38, '#4e586b'], rail: [.34, '#b6c1d0'],
+  satin: [.48, '#c1cad7'], pearl: [.92, '#dae1ec'], facet: [.24, '#e3e8f1'],
+  trace: [.055, '#eef3fb'], recess: [.52, '#79869a'], etch: [.64, '#66758b'],
 }
 
 function contour(inset, cut) {
@@ -152,12 +154,13 @@ export function drawUrMachining(ctx, material = false) {
 }
 
 // The Canvas renderer uses the same registered conductors and plate outlines.
-export function reflectUrMachining(ctx, tiltX, tiltY, time) {
+export function reflectUrMachining(ctx, tiltX, tiltY, time, isFoil = false) {
   const die = toolingPaths()
   ctx.save()
   const rim=ctx.createConicGradient(time*.24+tiltX*2.4+tiltY,320,448)
-  for (const [at,ink] of [[0,'#cbd4e0'],[.12,'#73839b'],[.15,'#fefeff'],[.18,'#b5e3ef'],
-    [.34,'#dae0e8'],[.65,'#78869b'],[.69,'#fffaff'],[.72,'#ead1df'],[1,'#cbd4e0']]) rim.addColorStop(at,ink)
+  const rimStops = [[0,'#cbd4e0'],[.12,'#73839b'],[.15,'#f5f8fc'],[.19,'#bcc9dc'],
+    [.34,'#dae0e8'],[.65,'#78869b'],[.69,'#f8fbff'],[.73,'#c5d0e0'],[1,'#cbd4e0']]
+  for (const [at,ink] of rimStops) rim.addColorStop(at,ink)
   ctx.lineWidth=6
   ctx.strokeStyle=rim
   ctx.stroke(die.lip)
@@ -171,12 +174,25 @@ export function reflectUrMachining(ctx, tiltX, tiltY, time) {
       const light=ctx.createLinearGradient(x-54,78-direction*54,x+54,78+direction*54)
       for(const [at,ink] of [[0,'#f7faff00'],[.33,'#64738a95'],[.48,'#d0dbe5a8'],[.54,'#ffffffed'],[1,'#fafcff18']]) light.addColorStop(at,ink)
       ctx.fillStyle=light;ctx.fill(panel)
+      if (isFoil) {
+        const glint=ctx.createLinearGradient(x-54,78-direction*54,x+54,78+direction*54)
+        const phase=tiltX*.9-tiltY*.6+direction*.20+time*.13
+        glint.addColorStop(.42,opalInk(phase,0))
+        glint.addColorStop(.50,opalInk(phase,.18))
+        glint.addColorStop(.54,opalInk(phase+.14,.43))
+        glint.addColorStop(.60,opalInk(phase+.34,.19))
+        glint.addColorStop(.67,opalInk(phase+.34,0))
+        ctx.save()
+        ctx.globalCompositeOperation='source-over'
+        ctx.fillStyle=glint;ctx.fill(panel)
+        ctx.restore()
+      }
     }
     ctx.restore()
   }
   ctx.globalCompositeOperation='source-over'
   ctx.clip(die.exposed,'evenodd')
-  ctx.strokeStyle='#fff6f4'
+  ctx.strokeStyle='#eef3fa'
   ctx.lineWidth=2
   ctx.setLineDash([36,560])
   ctx.lineDashOffset=-time*115
@@ -184,7 +200,7 @@ export function reflectUrMachining(ctx, tiltX, tiltY, time) {
   for (const sx of [1,-1]) for (const sy of [1,-1]) {
     ctx.save()
     quadrant(ctx,sx,sy)
-    ctx.strokeStyle=sx===sy?'#c0efff':'#ffdae7'
+    ctx.strokeStyle=sx===sy?'#c5d6ea':'#dbe4f2'
     ctx.lineWidth=2.6
     ctx.setLineDash([33,410])
     ctx.lineDashOffset=28-time*100

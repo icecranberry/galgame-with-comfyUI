@@ -4,7 +4,7 @@ import { ARCANE_CYAN, ARCANE_WHITE, ARROW_JADE, GLASS_DUST, GLASS_ICE, SHIELD_AM
   castFocus, chargeInk, curseWisps, glassGlint, glassShapes, glassTint, impactInk, knockoutCracks,
   projectileInk, shieldPulse, wardCorners, wardOpacity, wardOutline } from './battleInk.js'
 import { paintStatusInk, paintKnockoutFlash } from './statusInk.js'
-import { drawKiraBackStamp, rarity } from './print.js'
+import { rarity } from './print.js'
 import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
@@ -12,9 +12,11 @@ import { clamp, ease, TAU } from './materials.js'
 import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
-import { isFoilReveal } from './PackRevealChoreographer.js'
+import { isFoilReveal, isNewReveal } from './PackRevealChoreographer.js'
+import { drawNewBadge } from './newBadge.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
-import { packCut, packTearTeeth, sealCurl, sealFrame, zipLift } from './packTear.js'
+import { packCut, packHeight, packTearTeeth, sealBend, sealFrame } from './packTear.js'
+import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
 function paperInk(c, x, y, scale, angle = 0) {
@@ -234,11 +236,11 @@ function drawPaperShards(c, home, moving, unit, recovery, fighter) {
 
 // Canvas uses the same launch front and retreating tail as the cylindrical WebGL shell.
 function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact, smoke) {
-  const reach = foot + width*.36
-  const radius = width*(maxed ? .72 : .64)*(compact ? .85 : 1)
+  const reach = compact ? width*2.08 : foot + width*.36
+  const radius = width*(maxed ? .72 : .64)*(compact ? .48 : 1)
   c.save()
   c.translate(x,foot)
-  if (smoke) {
+  if (smoke && !compact) {
     const shadow = c.createRadialGradient(0,0,0,0,0,radius*2.6)
     shadow.addColorStop(0,'#17122bc7'); shadow.addColorStop(.55,'#17122ba6'); shadow.addColorStop(1,'#17122b00')
     c.save()
@@ -317,14 +319,14 @@ function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact, smoke)
   for (const [i,ink] of ['#ffdb68','#8f5cff'].entries()) {
     const p=clamp((t-.285-i*.035)/.43,0,1)
     if (p===0 || p===1) continue
-    const r=radius*Math.sqrt(p)*(1.8+.3*i), y=-width*.68
+    const r=radius*Math.sqrt(p)*(compact ? 1.4 : 1.8+.3*i), y=-width*.68
     c.globalAlpha=(1-p)*.86; c.strokeStyle=ink
     c.beginPath();c.moveTo(-r,y);c.lineTo(0,y-r);c.lineTo(r,y);c.lineTo(0,y+r);c.closePath();c.stroke()
   }
   c.restore()
 }
 
-function drawPaperReveal(c,x,y,width,rank,{phase,t,charge}) {
+function drawPaperReveal(c,x,y,width,rank,{phase,t,charge,multiCard}) {
   const first=phase==='new', winding=phase==='cutin', combined=phase==='double'
   const start= first || winding ? .035 : combined ? .32 : .48
   const p=clamp((t-start)/(first ? .65 : winding ? .885 : 1.08),0,1)
@@ -332,6 +334,7 @@ function drawPaperReveal(c,x,y,width,rank,{phase,t,charge}) {
   const colors=first ? ['#ffe64d','#ccff00','#8f5cff','#fff9c7'] : ['#ffc971','#ff83cc','#b899ff','#f8fbff']
   c.save()
   c.translate(x,y)
+  if (multiCard) c.scale(first ? .49 : .45,first ? .54 : .65)
   c.globalAlpha=Math.sin(p*Math.PI)**.65
   const outer=width*(.47+.31*Math.sqrt(p))
   const count=first ? 20+rank*3 : winding ? 18 : 28
@@ -381,12 +384,13 @@ export function paperStage(canvas, prints) {
     arenaSeat = [], plates = new Map(),
     versus = null,
     inspectEntry = null,
+    departingInspect = null,
     foilSweep = [],
     flips = [],
     arenaFoilArrival = new Map(), arenaVitals = new Map()
   let caseHit, outgoing = [], drawOrder = []
   let exhibitKey, parkedExhibit
-  let packAngleOffset = 0, packInspection = 0
+  let packAngleOffset = 0, packPose, packRadiance
   const caseSilhouette = new Path2D('M-.93 -1.3H.66L.87 -1.1V1.12L.62 1.47 -1.12 1.5 -1.31 1.29 -1.32 -.99 -1.08 -1.12Z')
   const shopHighlights = new Map()
   const cardFeet = new Map()
@@ -397,6 +401,7 @@ export function paperStage(canvas, prints) {
   const turned = new Set(), frames = new Map()
   const rock = f => f?.rock ?? 0
   const clear = (keepExhibit = false) => {
+    departingInspect = null
     if (!keepExhibit && parkedExhibit) {
       for (const sheet of parkedExhibit.sheets) sheet?.dispose()
       parkedExhibit = null
@@ -409,6 +414,7 @@ export function paperStage(canvas, prints) {
     entrance = false
     for (const s of sheets) s?.dispose()
     sheets = []
+    packRadiance = null
     picking = []
   }
   function resumeExhibit(next, key) {
@@ -419,49 +425,54 @@ export function paperStage(canvas, prints) {
     sheets = parked.sheets
     return true
   }
-  function kiraBack(w, h, rank, sweep, cue) {
-    if (sweep <= 0) return
+  function kiraBack(w, h, rank, sweep, cue, tilt = 0) {
+    if (sweep <= 0 || rank === 4) return
     c.save()
     c.translate(-w / 2, -h / 2)
     c.scale(w / 640, h / 896)
     c.save()
     clipKiraSweep(c, 640, 896, sweep)
-    const edge = c.createLinearGradient(0, 0, 640, 896)
-    edge.addColorStop(0, rank===3?'#b8b4cf':'#bde9fd')
-    edge.addColorStop(.51, rank===3?'#fffdf7':'#fff3cb')
-    edge.addColorStop(1, rank===3?'#c4d5d6':'#edccff')
-    c.globalAlpha = cue ? .65 + .25 * Math.sin(foilTime * 3) : .34
+    const edge = rank === 1 ? c.createLinearGradient(0, 896, 640, 0) : c.createLinearGradient(0, 0, 640, 896)
+    if (rank === 3) {
+      edge.addColorStop(0, '#c2b9dd')
+      edge.addColorStop(.5, '#fff8e8')
+      edge.addColorStop(1, '#a9dce8')
+    } else if (rank === 1) {
+      const glint = clamp(.5 - tilt * .45, .16, .84)
+      edge.addColorStop(glint - .12, '#9fbbdc30')
+      edge.addColorStop(glint, '#cad9ee')
+      edge.addColorStop(glint + .12, '#b4a7d630')
+    } else {
+      edge.addColorStop(0, '#bde9fd')
+      edge.addColorStop(.51, '#fff3cb')
+      edge.addColorStop(1, '#edccff')
+    }
+    const baseAlpha = rank === 3 ? .28 : rank === 1 ? .58 : .34
+    c.globalAlpha = cue && rank !== 1 ? .62 + .25 * Math.sin(foilTime * 3) : baseAlpha
     c.strokeStyle = edge
-    c.lineWidth = cue ? 4 : 2
+    c.lineWidth = rank === 1 ? 1.6 : cue ? 3.5 : rank === 3 ? 1.8 : 2.2
     const edition=rank===2 || rank===3
     if(edition) drawEditionFoilEdge(c,rank,edge)
     else c.strokeRect(9, 9, 622, 878)
     c.globalAlpha = 1
-    c.save()
-    if(rank===3) c.translate(402,804)
-    else if(rank===2) {
-      c.translate(301,837);c.scale(.8,.8)
-      c.beginPath();c.rect(0,0,47,22);c.clip()
-    } else if (rank === 0) c.translate(438,823)
-    else c.translate(465,838)
-    drawKiraBackStamp(c, rank === 4, edition ? (rank===2?'#494949':'#ddd3c0') : undefined)
-    c.restore()
     if(rank===3) {
-      for(let i=0;i<48;i++) {
-        const x=65+(i*173%510), y=100+(i*233%690)
-        const twinkle=.5+.5*Math.cos(i*2.7+foilTime*1.4)
-        c.globalAlpha=.78*twinkle**4
-        drawKiraStar(c,x,y,1.2+2.8*twinkle,i%3?'#ddd3c0':'#c6bccf')
+      const starColors = ['#d8f4ff', '#f3e8ff', '#ffeec8', '#ffd8f0']
+      for(let i=0;i<18;i++) {
+        const x=72+(i*211%496), y=108+(i*277%680)
+        const twinkle=.5+.5*Math.cos(i*2.7+foilTime*1.3)
+        const r = .9 + 1.6 * twinkle
+        c.globalAlpha = .14 + .32 * twinkle ** 3
+        drawKiraStar(c, x, y, r, starColors[i % starColors.length])
       }
     }
-    if (cue) {
+    if (cue && rank !== 1) {
       for (const [x, y] of [[29, 35], [611, 35], [29, 861], [611, 861]]) {
         c.globalAlpha = .60 + .31 * Math.sin(foilTime * 3 + y + x)
         drawKiraStar(c, x, y, 13, edge)
       }
     }
     c.restore()
-    if (!edition) drawKiraSlash(c, 640, 896, sweep)
+    if (!edition && rank !== 1) drawKiraSlash(c, 640, 896, sweep)
     c.restore()
   }
   function scaled(sheet, x, y, w, h, angle = 0, front = null, back = null, sweep = 1, yaw = 0, pitch = 0, frame) {
@@ -477,10 +488,20 @@ export function paperStage(canvas, prints) {
       c.shadowColor = 'transparent'
       c.translate(-w / 2, -h / 2)
       c.scale(w / 640, h / 896)
+      if (frame?.multiCard) {
+        c.beginPath()
+        c.rect(0,0,640,896)
+        c.clip()
+      }
       sheet.drawPaper(c, yaw, pitch, foilTime, sweep, frame)
     } else c.drawImage(sheet.canvas, -w / 2, -h / 2, w, h)
     if (back && !back.mystery) {
       c.shadowColor = 'transparent'
+      if (frame?.multiCard) {
+        c.beginPath()
+        c.rect(-w/2,-h/2,w,h)
+        c.clip()
+      }
       const rank = rarity(back)
       drawBackReflection(c, w, h, rank, 0, 0, foilTime, back.isFoil ? sweep : 0)
       if (back.isFoil) kiraBack(w, h, rank, sweep, isFoilReveal(back) && back.foilRevealMode === 'direct')
@@ -500,27 +521,78 @@ export function paperStage(canvas, prints) {
     }
     c.restore()
   }
-  function drawTornPack(canvas, x, y, w, h, angle, tear) {
+  function positionPackBody(x, y, h, angle, exit) {
+    c.translate(x, y + exit * h * 1.25)
+    c.rotate(angle - exit * 0.27)
+  }
+  function drawTornPack(canvas, x, y, w, h, angle, tear, reduced) {
     const cut = Math.round(seal * canvas.height)
     c.save()
-    c.translate(x, y + tear.exit * h * 1.25)
-    c.rotate(angle - tear.exit * 0.27)
+    positionPackBody(x, y, h, angle, tear.exit)
     c.drawImage(canvas, 0, cut, canvas.width, canvas.height - cut, -w / 2, (seal - 0.5) * h, w, (1 - seal) * h)
+    c.save()
+    const openWidth = tear.progress * w
+    const openLeft = tear.direction > 0 ? -w / 2 : w / 2 - openWidth
+    const mouthY = (seal - 0.5) * h
+    c.beginPath()
+    c.rect(openLeft, mouthY, openWidth, h * 0.12)
+    c.clip()
+    c.translate(openLeft + openWidth * (tear.direction > 0 ? 0.82 : 0.18), mouthY)
+    c.scale(w * 0.26, w * 0.065)
+    const rim = packLightTier(tear.rank).rim
+    const reflection = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+    reflection.addColorStop(0, rim)
+    reflection.addColorStop(0.35, rim + '70')
+    reflection.addColorStop(1, rim + '00')
+    c.globalCompositeOperation = 'screen'
+    c.globalAlpha = tear.strength * mouthLightOpacity(tear.exit) * Math.min(1, 0.8 + packFlashReflection(tear, reduced))
+    c.fillStyle = reflection
+    c.fillRect(-1, 0, 2, 1)
+    c.restore()
+    const prism = prismReflection(tear, reduced)
+    if (prism) {
+      c.beginPath()
+      c.rect(-w / 2, mouthY, w, (1 - seal) * h)
+      c.clip()
+      c.globalCompositeOperation = 'screen'
+      c.globalAlpha = prism.power * 0.92
+      for (const side of [-1, 1]) {
+        c.save()
+        c.translate(side * prism.offset * w, mouthY + prism.drop * w)
+        c.rotate(-side * 0.42)
+        c.scale(w * 0.12, w * 0.38)
+        const tint = side < 0 ? '#14dcff' : '#f32bff'
+        const sheen = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+        sheen.addColorStop(0, '#fffbef')
+        sheen.addColorStop(0.14, tint)
+        sheen.addColorStop(0.5, tint + '80')
+        sheen.addColorStop(1, tint + '00')
+        c.fillStyle = sheen
+        c.fillRect(-1, -1, 2, 2)
+        c.restore()
+      }
+    }
     c.restore()
 
     c.save()
-    c.translate(x + tear.direction * tear.exit * w * 0.64, y - tear.exit * w * 0.94)
-    c.rotate(angle + tear.direction * tear.exit * 0.45)
+    c.translate(x + tear.direction * tear.exit * w * 0.78, y - tear.exit * w * 0.62)
+    c.rotate(angle + tear.direction * tear.exit * 0.26)
     const columns = packTearTeeth * 3
     const stripHeight = seal * h, columnWidth = w / columns
-    c.fillStyle = FOIL_SILVER
     for (let i = 0; i < columns; i++) {
       const u = (i + 0.5) / columns
-      const lift = zipLift(u, tear)
-      const columnX = (i / columns - 0.5) * w, columnY = -h / 2 - lift * w * 0.14
-      const face = stripHeight * Math.cos(sealCurl(lift, 0.72))
-      c.drawImage(canvas, i * canvas.width / columns, 0, canvas.width / columns, cut, columnX, columnY, columnWidth, face)
-      if (lift > 0) c.fillRect(columnX, columnY + face, columnWidth, lift * stripHeight * 0.12)
+      const { offset, rise, sin, cos } = sealBend(u, tear)
+      c.save()
+      c.transform(cos, sin, -sin, cos, (u - 0.5 + offset) * w, (seal - 0.5) * h - rise * w)
+      const left = -columnWidth / 2, width = columnWidth + 0.45
+      c.drawImage(canvas, i * canvas.width / columns, 0, canvas.width / columns, cut, left, -stripHeight, width, stripHeight)
+      if (rise > 0) {
+        c.fillStyle = `rgba(29, 15, 56, ${0.38 * Math.abs(sin)})`
+        c.fillRect(left, -stripHeight, width, stripHeight)
+        c.fillStyle = FOIL_SILVER
+        c.fillRect(left, 0, width, 0.6 + Math.abs(sin) * 0.9)
+      }
+      c.restore()
     }
     c.restore()
   }
@@ -739,21 +811,32 @@ export function paperStage(canvas, prints) {
     const series = Number(value) || 1
     mode = 'pack'
     age = 0
-    packAngleOffset = packInspection = 0
+    packAngleOffset = 0
     sheets = [series, ...rearSeries].map(seriesId => prints.sheet('pack', { seriesId }, 1024))
   }
   const seal = 1 - packCut, packAngle = -0.04
-  function packSize(w, h, inspection = 0) {
-    const height = Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97)) * (1 + inspection * 0.14)
+  function packSize(w, h) {
+    const height = Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97))
     return { pw: height * 2 / 3, ph: height }
+  }
+  function packFront(w, h) {
+    const { pitch, yaw, roll, bob, inspection, free } = packPose
+    const { pw, ph } = packSize(w, h)
+    const scale = 1 + inspection * 0.14
+    return {
+      x: w / 2,
+      y: h / 2 - bob * ph / packHeight,
+      pw: pw * scale * Math.cos(yaw),
+      ph: ph * scale * Math.cos(pitch),
+      angle: -roll + packAngleOffset * free,
+    }
   }
   function packSeal(w, h) {
     if (mode !== 'pack') return null
-    const { pw, ph } = packSize(w, h, packInspection)
-    const angle = packAngle + packAngleOffset
-    const point = (x, y) => [
-      w / 2 + x * Math.cos(angle) - y * Math.sin(angle),
-      h / 2 + x * Math.sin(angle) + y * Math.cos(angle),
+    const { x, y, pw, ph, angle } = packFront(w, h)
+    const point = (dx, dy) => [
+      x + dx * Math.cos(angle) - dy * Math.sin(angle),
+      y + dx * Math.sin(angle) + dy * Math.cos(angle),
     ]
     return sealFrame(point(-pw / 2, (seal - 0.5) * ph), point(pw / 2, (seal - 0.5) * ph), point(0, -ph / 2), point(0, ph / 2))
   }
@@ -778,12 +861,20 @@ export function paperStage(canvas, prints) {
   }
   function showInspect(card, sweep = 1, compact = false, turning = false, frontSheet) {
     const same = mode === 'inspect' && cards[0]?.id === card.id
+    let previous = null
+    if (turning && mode === 'inspect' && canvas.width && canvas.height) {
+      previous = document.createElement('canvas')
+      previous.width = canvas.width
+      previous.height = canvas.height
+      previous.getContext('2d').drawImage(canvas, 0, 0)
+    }
     const startsFoil = same && card.isFoil && !cards[0]?.isFoil && sweep === 0
     if (mode === 'binder' || mode === 'carousel') {
       parkedExhibit = { mode, sheets, key: exhibitKey }
       sheets = []
     }
     clear(true)
+    departingInspect = previous
     inspectEntry = inspectionOrigin
     inspectionOrigin = null
     if (inspectEntry) {
@@ -885,7 +976,7 @@ export function paperStage(canvas, prints) {
       arenaFoilArrival.set(fighter.key, age)
     }
   }
-  function draw(width, height, dt, reduced, tear = null, inspection = 0, turnYaw = 0) {
+  function draw(width, height, dt, reduced, tear = null, turn = null) {
     const ratio = canvas.width / (battleViewport?.width ?? width),
       w = width,
       h = height
@@ -1015,7 +1106,7 @@ export function paperStage(canvas, prints) {
       })
     } else if (mode === 'inspect') {
       rotation += (target - rotation) * (reduced ? 1 : 1 - Math.exp(-dt * 13))
-      const yaw = rotation + turnYaw + tiltX + rock(frames.get(0)),
+      const yaw = (rotation + tiltX) * (turn?.flip ?? 1) + (turn?.yaw ?? 0) + rock(frames.get(0)),
         pitch = twist + tiltY,
         cardH = (compactInspect
           ? Math.min(w / carouselFrame.width, h / carouselFrame.height) * 2.17
@@ -1032,11 +1123,19 @@ export function paperStage(canvas, prints) {
         const scale = inspectEntry[2] / cardW + (1 - inspectEntry[2] / cardW) * travel
         c.scale(scale, scale)
       }
+      if (turn) {
+        const approach = 1 - turn.travel
+        c.translate(turn.direction * cardW * .87 * approach, 0)
+        c.rotate(-turn.direction * .065 * approach)
+        c.scale(1 - .05 * approach, 1 - .05 * approach)
+      }
       const sweep = foilSweep[0] ?? 1
       const shiver = !reduced && sweep > 0 && sweep < .32 ? Math.sin(sweep * 59) * (.32 - sweep) * .075 : 0
       c.rotate(twist * 0.035 + tiltX * 0.1 + shiver)
-      picking[0] = [w/2,h/2,cardW,cardH]
       const faceWidth = Math.max(3, cardW * Math.abs(cos))
+      const { a, b, e, f } = c.getTransform()
+      const scale = Math.hypot(a, b) / ratio
+      picking[0] = [e / ratio, f / ratio, faceWidth * scale, cardH * scale, undefined, Math.atan2(b, a)]
       if (cos > 0.01 && sheets[0].drawPaper) {
         c.save()
         c.translate(-faceWidth / 2, -cardH / 2)
@@ -1049,32 +1148,57 @@ export function paperStage(canvas, prints) {
       }
       if (cos < -0.01) {
         drawBackReflection(c, faceWidth, cardH, cards[0].mystery ? 0 : rarity(cards[0]), Math.sin(yaw), pitch * 0.4, foilTime, cards[0].isFoil ? sweep : 0)
-        if (!cards[0].mystery && cards[0].isFoil) kiraBack(faceWidth, cardH, rarity(cards[0]), sweep, false)
+        if (!cards[0].mystery && cards[0].isFoil) kiraBack(faceWidth, cardH, rarity(cards[0]), sweep, false, Math.sin(yaw))
       }
+      if (cos > .01 && cards[0].newBadge) drawNewBadge(c,faceWidth,cardH,foilTime)
       c.restore()
+      if (departingInspect && turn && turn.travel < 1) {
+        const exit = turn.direction * turn.travel
+        c.save()
+        c.translate(w/2 - exit*(w*.55 + cardW*.72), h/2)
+        c.scale(1 - .12*turn.travel, 1 - .03*turn.travel)
+        c.drawImage(departingInspect, -w/2, -h/2, w, h)
+        c.restore()
+      } else departingInspect = null
     } else if (mode === 'pack') {
       if (tear?.exit === 1) return
-      packInspection = inspection
       const { pw, ph } = packSize(w, h)
       const exit = tear?.exit ?? 0
-      for (let i = sheets.length - 1; i >= 0; i--) {
-        const side = i === 0 ? 0 : i === 1 ? -1 : 1
-        if (i !== 0) {
-          scaled(sheets[i], w / 2 + side * pw * 0.32, h / 2 - ph * 0.025 + exit * ph * 1.25,
-            pw, ph, side * 0.21 + packAngle + exit * 0.27)
-        } else {
-          const angle = packAngle + packAngleOffset
-          const front = packSize(w, h, inspection)
-          if (tear && tear.start !== tear.end) {
-            drawTornPack(sheets[i].canvas, w / 2, h / 2, front.pw, front.ph, angle, tear)
-          } else scaled(sheets[i], w / 2, h / 2, front.pw, front.ph, angle)
+      const { x, y, pw: fw, ph: fh, angle } = packFront(w, h)
+      if (sheets.length > 1) {
+        const { pitch, yaw } = packPose
+        c.save()
+        c.translate(x, y)
+        c.rotate(angle)
+        c.scale(Math.cos(yaw), Math.cos(pitch))
+        for (let i = sheets.length - 1; i > 0; i--) {
+          const side = i % 2 === 1 ? -1 : 1, layer = Math.floor((i - 1) / 2)
+          scaled(sheets[i], side * pw * (0.32 + layer * 0.12), ph * (exit * 1.25 - 0.025 - layer * 0.04),
+            pw, ph, side * (0.21 + layer * 0.12) + packAngle + exit * 0.27)
         }
+        c.restore()
       }
+      const opacity = mouthLightOpacity(exit)
+      if (tear?.progress && tear.strength && opacity) {
+        packRadiance ??= createPackRadiance()
+        packRadiance.paint(tear, age, reduced)
+        const mouth = (seal - 0.5) * fh
+        const lightWidth = fw * (packLightTier(tear.rank).burst?.spread ?? fieldWidth)
+        c.save()
+        positionPackBody(x, y, fh, angle, exit)
+        c.globalAlpha = opacity
+        c.drawImage(packRadiance.canvas, -lightWidth / 2, mouth - fieldAbove * fw,
+          lightWidth, (fieldAbove + fieldBelow) * fw)
+        c.restore()
+      }
+      if (tear?.progress > 0 && tear.strength > 0) {
+        drawTornPack(sheets[0].canvas, x, y, fw, fh, angle, tear, reduced)
+      } else scaled(sheets[0], x, y, fw, fh, angle)
     } else if (mode === 'reveal') {
       const narrow = w / h < 1.1,
-        cols = narrow ? 3 : 5,
+        cols = Math.min(cards.length, narrow ? 3 : 5),
         unit = Math.min(w / carouselFrame.width, h / carouselFrame.height),
-        cw = Math.min(w / (cols + 0.6), h / (narrow ? 3.6 : 1.98)),
+        cw = Math.min(w / (cols + 0.6), h / (narrow && cards.length > cols ? 3.6 : 1.98)),
         ch = cw * 1.5
       const p = reduced ? 1 : ease(clamp(age / 0.56, 0, 1))
       if (revealCompact) carousel.update(dt, reduced)
@@ -1088,7 +1212,7 @@ export function paperStage(canvas, prints) {
           cardH = revealCompact ? unit * 2.17 * slot.scale : ch
         const columnX = revealCompact ? 0 : ((i % cols) - (items - 1) / 2) * cw * 1.1
         const x = w / 2 + (revealCompact ? slot.x * unit : columnX * p),
-          y = h / 2 + (revealCompact ? -slot.y * unit : narrow ? (row - 0.5) * ch * 1.1 : 0)
+          y = h / 2 + (revealCompact ? -slot.y * unit : (narrow && cards.length > cols ? (row - 0.5) * ch * 1.1 * p : 0) + ch * 0.1 * (1 - p))
         if (x + cardW / 2 < 0 || x - cardW / 2 > w) continue
         const elapsed = age - (flips[i] ?? -1)
         const turn = reduced || elapsed >= .30 ? 1 : ease(clamp(elapsed / .30, 0, 1))
@@ -1101,13 +1225,21 @@ export function paperStage(canvas, prints) {
         const shiver = !reduced && sweep > 0 && sweep < .32 ? Math.sin(sweep * 59) * (.32 - sweep) * .072 : 0
         const lift = (beat?.lift ?? 0)*cardH/2.17
         const jitter = (beat?.shake ?? 0)*Math.sin(age*103)*cardW*.36
-        if (beat?.pillar) drawPaperAscension(c,x,y+cardH*.55,cardW,beat.t,beat.pillar,card.isMaxBreakNow,beat.compact,beat.phase==='ascend')
-        scaled(sheets[revealed ? i : i + cards.length], x+jitter, y-lift, width, cardH*zoom, (revealCompact ? -slot.roll : narrow ? 0 : (i - 2) * 0.032) + shiver,
+        if (beat?.pillar) drawPaperAscension(c,x,y+cardH*.55,cardW,beat.t,beat.pillar,card.isMaxBreakNow,beat.compact || beat.multiCard,beat.phase==='ascend')
+        const roll = (revealCompact ? -slot.roll : narrow ? 0 : (i - 2) * 0.032) + shiver
+        scaled(sheets[revealed ? i : i + cards.length], x+jitter, y-lift, width, cardH*zoom, roll,
           revealed ? card : null, revealed ? null : card, sweep, rock(beat), 0, beat)
         if (beat) drawPaperReveal(c,x+jitter,y-lift,cardW,rarity(card),beat)
+        if (revealed && isNewReveal(card)) {
+          c.save()
+          c.translate(x+jitter,y-lift)
+          c.rotate(roll)
+          drawNewBadge(c,width,cardH*zoom,foilTime)
+          c.restore()
+        }
         const statAnchor = {x:w/2+columnX, bottom:revealCompact ? h/2+unit*1.085 : y+ch/2,
           width:revealCompact ? unit*1.55 : cw}
-        picking[i] = [x+jitter, y-lift, cardW*zoom, cardH*zoom, statAnchor]
+        picking[i] = [x+jitter, y-lift, cardW*zoom, cardH*zoom, statAnchor, roll]
       }
     } else if (mode === 'arena') {
       cardFeet.clear()
@@ -1218,7 +1350,7 @@ export function paperStage(canvas, prints) {
           if (departing) Object.assign(departingPoint, { x, y })
         }
         if (!casting && dead.has(f.key)) continue
-        if (cast && frame.castExit < 1) {
+        if (!arenaPreview) {
           cardFeet.set(f.key, arenaSlotFoot(slot, slot.roll, slot.scale, unit, w, h))
         }
         c.save()
@@ -1371,6 +1503,7 @@ export function paperStage(canvas, prints) {
     captureInspectionOrigin,
     showInspect,
     showPack, packSeal,
+    posePack(pose) { packPose = pose },
     showShop,
     revealPack,
     showArena,
@@ -1384,8 +1517,8 @@ export function paperStage(canvas, prints) {
     location(index) {
       const box=picking[index]
       if (!box) return null
-      const [x,y,width,height,statAnchor] = box
-      return {x,y,width,statAnchor:statAnchor ?? {x,bottom:y+height/2,width}}
+      const [x,y,width,height,statAnchor,roll] = box
+      return {x,y,width,roll,statAnchor:statAnchor ?? {x,bottom:y+height/2,width}}
     },
     revealFrame(index, f) {
       foilSweep[index] = f?.sweep ?? 1
@@ -1442,7 +1575,7 @@ export function paperStage(canvas, prints) {
         }
         return -1
       }
-      return picking.findIndex(inside)
+      return picking.findIndex(mode === 'inspect' ? insideTilted : inside)
     },
     hover(x, y) {
       hovered = this.pick(x, y)

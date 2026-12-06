@@ -90,7 +90,7 @@ export function urBezelEtching() {
   return etching
 }
 
-export function drawUrBezel(c, tilt, lift, time) {
+export function drawUrBezel(c, tilt, lift, time, isFoil = false) {
   urBezelPlate()
   c.save()
   c.clip(rim, 'evenodd')
@@ -103,14 +103,19 @@ export function drawUrBezel(c, tilt, lift, time) {
   }
   brushFoil(c)
   c.globalCompositeOperation = 'screen'
-  c.globalAlpha *= 0.10
+  c.globalAlpha *= isFoil ? 0.34 : 0.10
   c.drawImage(urBezelEtching(), 0, 0, width, height)
+  if (isFoil) {
+    c.globalAlpha = 0.36
+    c.fillStyle = paperSpectrum(c, tilt, lift, frameTime * 1.25, .42, .05, .85, .10)
+    c.fillRect(0, 0, width, height)
+  }
   c.restore()
   c.save()
   c.clip(rim, 'evenodd')
-  stroke(c, new Path2D(opening), '#f4f6ffb0', 3)
-  c.strokeStyle = '#fff9'
-  c.lineWidth = 1.8
+  stroke(c, new Path2D(opening), isFoil ? '#bdf7ffd4' : '#f4f6ffb0', isFoil ? 3.5 : 3)
+  c.strokeStyle = isFoil ? '#ff9ee0cc' : '#fff9'
+  c.lineWidth = isFoil ? 2.4 : 1.8
   c.strokeRect(0.9, 0.9, width-1.8, height-1.8)
   frameDust(c,time)
   c.restore()

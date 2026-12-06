@@ -4,16 +4,23 @@ import { classNames } from '../classes.mjs'
 import {
   addCard, battlePacks, buildCatalog as createCatalog, cardView, editionEntries, EDITION_SIZE, fault, getSeries,
   initialState, isDrawable, isLegacyCard, MAX_BREAKS, needsGeneratedArt, pendingPacks, replaceLegacyCards, revealDelta, rollPack,
-  SERIES, STARTER_SERIES, syncRoster,
+  RARITIES, SERIES, STARTER_SERIES, splitPack, syncRoster,
 } from './collection.mjs'
 import { makeFighters, simulate } from './arena.mjs'
 import { skillById, skillsCatalog } from './skillsCatalog.mjs'
 import { createForge, REDRAW_COST } from './forge.mjs'
+import {
+  ackAchievements, claimAchievements, ensureAchievements, evaluateAchievements, publicAchievements, recordArtRedraw,
+  recordBattleSettled, recordCardCraft, recordFavoritesChange, recordFoilUpgrade,
+  recordPackPurchase, recordPacksOpened, recordTrendRefresh,
+} from './achievements.mjs'
 
 const SESSION_ID = 'holo-card-arena-collection'
 const TITLE = '嘶啦！闪卡对决'
 const legacyCurseTag = '[咒缚]'
+const MAX_OPEN_PACKS = 5
 const packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind })
+const receiptPacks = receipt => receipt.packIds ?? [receipt.packId]
 
 export default function register(ctx) {
   let resumed = false
@@ -55,6 +62,8 @@ export default function register(ctx) {
 
   function ensure(refresh = false) {
     let state = read()
+    const splitInventory = state?.packs.some(pack => pack.cardIds.length > 1)
+    if (splitInventory) state = update(current => { current.packs = current.packs.flatMap(splitPack) })
     if (!state || refresh || !resumed || !state.starterGranted) {
       const rows = ctx.holoCards?.roster?.() || []
       const next = state || initialState()
@@ -70,6 +79,9 @@ export default function register(ctx) {
       }
       // No await between checking the revision and writing all rewards / pity changes.
       if (!state || grantStarter || changed) state = update(current => Object.assign(current, next))
+    }
+    if (!state?.achievements) {
+      state = update(current => { ensureAchievements(current, buildCatalog(current)) })
     }
     if (!resumed) {
       resumed = true
@@ -124,7 +136,7 @@ export default function register(ctx) {
   }
   function revealRows(receipt, state, catalog, preview = false) {
     return receipt.rows.map(row => {
-      const { id, breaks, gain, dustGain, coating = 0, isFoil = false,
+      const { id, breaks, gain, dustGain, isFoil = false,
         foilUpgradeFromNormal = false, foilRevealMode = 'none' } = row
       const owned = state.cards[id]
       const ownedIsFoil = owned?.isFoil === true
@@ -132,8 +144,8 @@ export default function register(ctx) {
       // Older receipts recorded the drawn edition only. Keep their historical display edition.
       const delta = row.statStages ? row : revealDelta(base,
         { breaks: gain === 'break' ? Math.max(0, breaks - 1) : breaks, isFoil: isFoil && gain !== 'new' && !foilUpgradeFromNormal },
-        { breaks, coating, isFoil }, gain, dustGain)
-      const card = cardView(base, { ...owned, breaks, coating, isFoil }, forge)
+        { breaks, isFoil }, gain, dustGain)
+      const card = cardView(base, { ...owned, breaks, isFoil }, forge)
       if (ownedIsFoil) card.foilCost = 0
       if (!preview) delete card.previewUrl
       return { ...card, ...delta, atk: delta.statStages.finalAtk, hp: delta.statStages.finalHp,
@@ -157,11 +169,17 @@ export default function register(ctx) {
       season: seasonView(state), actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
       cards: ids.map(id => versionPrintAssets(view(state, catalog, id), assets)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, totalFoilCount, packFoilCount, maxBreaks: MAX_BREAKS,
-      hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(packView) : [], team: state.team,
+      openBatchLimit: MAX_OPEN_PACKS,
+      hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(pack => {
+        const id = pack.cardIds[0]
+        const glowRank = isLegacyCard(id) ? Number(id.at(-1)) : Math.max(0, RARITIES.indexOf(catalog.get(id)?.rarity))
+        return { ...packView(pack), glowRank }
+      }) : [], team: state.team,
       favorites: state.favorites || [], redrawCost: REDRAW_COST,
       tray: forge.tray(state), activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
-      lastOpen: lastOpen ? { packId: lastOpen.packId, cards: revealRows(lastOpen, state, catalog) } : null,
+      lastOpen: lastOpen ? { packId: lastOpen.packId, packIds: receiptPacks(lastOpen), cards: revealRows(lastOpen, state, catalog) } : null,
+      achievements: publicAchievements(state, catalog),
     }
   }
   const get = (path, handler) => ctx.router.get(path, (req, res) => {
@@ -252,6 +270,7 @@ export default function register(ctx) {
       state.redraws ||= {}
       state.redraws[cardId] = requestId
       state.wallet.tickets -= REDRAW_COST
+      recordArtRedraw(state, buildCatalog(state), REDRAW_COST)
       return cardId
     })
     const state = read()
@@ -284,70 +303,88 @@ export default function register(ctx) {
         throw fault('最爱已在其他窗口更改，请重新打开背包后选择', 409)
       }
       state.favorites = [...cardIds]
+      recordFavoritesChange(state, buildCatalog(state))
     })
     return { state: present() }
   })
   post('/packs/buy', (body, present) => {
     const series = getSeries(body.seriesId)
     const { value: pack } = mutateOnce('buy', body, [series.id], state => {
-      buildCatalog(state)
+      const catalog = buildCatalog(state)
       if (!activeCount) throw fault('请先在邻舍招募角色，再购入卡包', 409)
       if (state.wallet.tickets < series.price) throw fault('赛场奖券不足，完成对决即可获得奖券', 409)
       const pack = dealPack(state, series.id)
       state.wallet.tickets -= series.price
       state.packs.push(pack)
+      recordPackPurchase(state, catalog, series.price)
       return packView(pack)
     })
     return { state: present(), pack }
   })
   post('/packs/open', ({ packId }, present) => {
     const state = read(), catalog = buildCatalog(state)
-    let receipt = state.lastOpen?.packId === packId ? state.lastOpen : state.openHistory?.find(item => item.packId === packId)
+    let receipt = [state.lastOpen, ...(state.openHistory || [])].find(item => item && receiptPacks(item).includes(packId))
     if (receipt?.rows.some(row => isLegacyCard(row.id))) throw fault('该卡包的旧版开封记录已归档', 404)
     if (!receipt) {
-      const savedPack = state.packs.find(item => item.id === packId)
-      if (!savedPack) throw fault('该卡包已拆开或不存在', 404)
       if (!activeCount) throw fault('请先在邻舍招募角色，再拆开卡包', 409)
-      const pack = replaceLegacyCards(savedPack, catalog)
       update(latest => {
-        const index = latest.packs.findIndex(item => item.id === packId)
-        if (index < 0) throw fault('卡包已在另一个窗口拆开', 409)
-        latest.packs.splice(index, 1)
-        const rows = pack.cardIds.map((id, index) => addCard(latest, catalog.get(id), { isFoil: pack.foilSlots?.[index] === true }))
+        const selected = latest.packs.find(pack => pack.id === packId)
+        if (!selected) throw fault('该卡包已拆开或不存在', 404)
+        const packs = [selected, ...latest.packs.filter(pack => pack.id !== packId).slice(0, MAX_OPEN_PACKS - 1)]
+        const packIds = packs.map(pack => pack.id)
+        const rows = packs.map(saved => {
+          const pack = replaceLegacyCards(saved, catalog)
+          return addCard(latest, catalog.get(pack.cardIds[0]), { isFoil: pack.foilSlots?.[0] === true })
+        })
+        latest.packs = latest.packs.filter(pack => !packIds.includes(pack.id))
         latest.pool = latest.pool.filter(id => !latest.cards[id])
-        receipt = { packId, rows }
+        receipt = { packId, packIds, rows }
         latest.openHistory ||= []
         if (latest.lastOpen) latest.openHistory.unshift(latest.lastOpen)
         latest.openHistory.length = Math.min(latest.openHistory.length, 16)
         latest.lastOpen = receipt
+        recordPacksOpened(latest, catalog, packs, rows)
       })
       const newIds = [...new Set(receipt.rows.filter(row => row.gain === 'new').map(row => row.id))]
       for (const id of newIds) forge.queue(catalog.get(id))
     }
     return { state: present(receipt.rows.map(row => row.id)), cards: revealRows(receipt, read(), catalog, true) }
   })
-  for (const operation of ['craft', 'coat']) post('/cards/' + operation, (body, present) => {
+  post('/cards/craft', (body, present) => {
     const id = body.cardId
     const catalog = buildCatalog(read())
-    const { fresh } = mutateOnce(operation, body, [id], state => {
-      const card = view(state, catalog, id, operation === 'coat')
-      if (operation === 'craft' && card.owned) throw fault('这张形态已经收入卡册', 409)
-      if (operation === 'craft' && !isDrawable(card)) throw fault('这张卡不在当前主题弹图鉴中', 409)
-      const cost = operation === 'craft' ? card.craftCost : card.coatCost
-      if (!cost) throw fault('这张卡的镀膜已经到达上限', 409)
+    const { fresh } = mutateOnce('craft', body, [id], state => {
+      const card = view(state, catalog, id, false)
+      if (card.owned) throw fault('这张形态已经收入卡册', 409)
+      if (!isDrawable(card)) throw fault('这张卡不在当前主题弹图鉴中', 409)
+      const cost = card.craftCost
+      if (!cost) throw fault('无法合成这张形态', 409)
       if (state.wallet.dust < cost) throw fault('虹彩闪粉不足，满破后的同卡会化作闪粉', 409)
       state.wallet.dust -= cost
-      if (operation === 'craft') {
-        addCard(state, catalog.get(id))
-        state.pool = state.pool.filter(cardId => cardId !== id)
-      } else {
-        state.cards[id].coating++
-        state.cardsVersion = (state.cardsVersion || 0) + 1
-      }
+      addCard(state, catalog.get(id))
+      state.pool = state.pool.filter(cardId => cardId !== id)
+      recordCardCraft(state, catalog)
       return id
     })
-    if (fresh && operation === 'craft') forge.queue(catalog.get(id))
+    if (fresh) forge.queue(catalog.get(id))
     return { state: present([id]), card: view(read(), catalog, id) }
+  })
+  post('/cards/limit-break', (body, present) => {
+    const id = body.cardId
+    const catalog = buildCatalog(read())
+    const receipt = mutateOnce('limit-break', body, [id], state => {
+      const card = view(state, catalog, id, true)
+      if (card.breaks >= MAX_BREAKS) throw fault('这张卡已达界限突破上限', 409)
+      if (!(card.craftCost > 0)) throw fault('这张卡没有图鉴合成价格', 409)
+      if (state.wallet.dust < card.craftCost) throw fault('虹彩闪粉不足', 409)
+      state.wallet.dust -= card.craftCost
+      const breaks = card.breaks + 1
+      state.cards[id].breaks = breaks
+      state.cardsVersion = (state.cardsVersion || 0) + 1
+      if (breaks === MAX_BREAKS) evaluateAchievements(state, catalog)
+      return revealDelta(catalog.get(id), card, { breaks, isFoil: card.isFoil }, 'break')
+    })
+    return { state: present([id]), card: versionPrintAssets(view(read(), catalog, id, true, true)), reveal: receipt.value }
   })
   post('/foil-upgrade', (body, present) => {
     const id = body.cardId
@@ -359,6 +396,7 @@ export default function register(ctx) {
       state.wallet.dust -= card.foilCost
       state.cards[id].isFoil = true
       state.cardsVersion = (state.cardsVersion || 0) + 1
+      recordFoilUpgrade(state, catalog)
       return revealDelta(catalog.get(id), card, state.cards[id], 'upgrade')
     })
     const state = read()
@@ -388,6 +426,7 @@ export default function register(ctx) {
     mutateOnce('refresh', body, [], state => {
       if (state.activeBattle || seasonView(state).trend.refreshed) throw fault('本期风向暂不可刷新', 409)
       refreshTrend(state)
+      recordTrendRefresh(state, buildCatalog(state))
     })
     return { state: present() }
   })
@@ -446,6 +485,7 @@ export default function register(ctx) {
         const [pack = null, ...extraPacks] = packs.map(packView)
         battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks, pack }
         battle.status = 'settled'
+        recordBattleSettled(state, buildCatalog(state), battle)
         delete battle.prizes
         delete battle.drop
         state.lastBattle = battle
@@ -453,6 +493,19 @@ export default function register(ctx) {
       })
     }
     return { state: present(null), battle: publicBattle(battle), reward: battle.reward }
+  })
+  post('/achievements/ack', ({ keys }, present) => {
+    update(state => { ackAchievements(state, keys) })
+    return { state: present([]) }
+  })
+  post('/achievements/claim', (body, present) => {
+    const all = Boolean(body.all)
+    const trackId = all ? null : String(body.trackId || '')
+    const { value: claimed } = mutateOnce('achievement-claim', body, [all, trackId], state => {
+      const reward = claimAchievements(state, buildCatalog(state), { trackId, all }, dealPack)
+      return { ...reward, packs: reward.packs.map(packView) }
+    })
+    return { state: present([]), claimed }
   })
   return { onUnload: () => forge.dispose() }
 }

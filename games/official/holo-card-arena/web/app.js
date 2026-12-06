@@ -32,6 +32,11 @@
     formationTile,
     thumbnail,
     bondSummary,
+    cupIcon,
+    rewardSummaryText,
+    claimResultItemsHtml,
+    achievementBannerHtml,
+    achievementsSheet,
   } = window.HoloViews
   const $ = (id) => document.getElementById(id)
   const game = $('game')
@@ -95,9 +100,13 @@
     revealShow,
     deferredStage = false,
     inspectionLoad,
+    inspectionVoice,
+    inspectionVoiceTimer,
+    inspectionClassPending = false,
     inspectionPreloadFrame,
     tiltRequested = false,
     healthLayer,
+    impactBadge,
     stage
   const call = (path, body) =>
     sdk.ext.request(
@@ -114,6 +123,7 @@
     team: { seriesId: '', rarity: '', classId: '' },
     bag: { seriesId: '', rarity: '', classId: '' },
   }
+  const searchQueries = { catalog: '', team: '', bag: '' }
   const foilOnly = { catalog: false, team: false, bag: false }
   const newBagCards = new Set()
   const favoriteChanges = []
@@ -137,6 +147,13 @@
   }
   let bagSort = 'rarity'
   let teamSort = 'atk'
+  let achievementFilter = 'all'
+  let hasUnseenAchievement = false
+  let achievementBannerBusy = false
+  let achievementBannerTimer = null
+  let achievementBannerExitTimer = null
+  const achievementBannerQueue = []
+  const seenBannerKeys = new Set()
   const { classNames: classes, curseDescription, curseSpecialistWeaken } = window.HoloStage
   const teamPageSize = 24
   let teamWrite = Promise.resolve()
@@ -176,7 +193,7 @@
   // Only values used by a printed front belong here. Wallet, stamina, wins and
   // collection order do not invalidate the locally printed card.
   const printFields = ['id','name','characterName','formPrefix','rarity','seriesId','number','classId',
-    'skillName','skillEffect','atk','hp','breaks','coating','isFoil','owned','artLayout','artStatus',
+    'skillName','skillEffect','atk','hp','breaks','isFoil','owned','artLayout','artStatus',
     'artUrl','cutoutUrl','sceneSubjectUrl','fallbackPortrait']
   const cachedPrintWidth = 384
   const printJobs = Array.from({ length: 4 }, () => Promise.resolve())
@@ -358,6 +375,68 @@
 
     if (p.inspect) p.inspect = s.cards.find((c) => c.id === p.inspect.id) || p.inspect
     hud()
+    enqueueAchievements(s.achievements?.pending)
+    if (sheet === 'achievements' && !closePromise) drawSheet()
+  }
+  function syncAchievementDot() {
+    const claimable = p.s?.achievements?.claimableCount || 0
+    const badge = $('achievements-badge')
+    if (badge) {
+      badge.hidden = claimable <= 0
+      if (claimable > 0) badge.textContent = claimable > 99 ? '99+' : String(claimable)
+    }
+    const dot = $('achievements-dot')
+    if (dot) dot.hidden = claimable > 0 || !hasUnseenAchievement
+  }
+  function canShowAchievementBanner() {
+    if (disposed || working || p.v === 'fight' || sheet === 'achievements') return false
+    if (p.v === 'reveal' && (p.revealedSlots.length < p.opened.length || p.foilPresentation)) return false
+    return true
+  }
+  function dismissAchievementBanner() {
+    clearTimeout(achievementBannerTimer)
+    clearTimeout(achievementBannerExitTimer)
+    const banner = $('achievement-banner')
+    if (!banner || banner.hidden) return
+    banner.classList.remove('in')
+    achievementBannerExitTimer = setTimeout(() => {
+      banner.hidden = true
+      achievementBannerBusy = false
+      flushAchievementBanners()
+    }, 300)
+  }
+  function enqueueAchievements(pending) {
+    if (!Array.isArray(pending) || !pending.length) return
+    let added = false
+    for (const item of pending) {
+      if (!item?.key || seenBannerKeys.has(item.key)) continue
+      seenBannerKeys.add(item.key)
+      achievementBannerQueue.push(item)
+      added = true
+    }
+    if (added && sheet !== 'achievements') {
+      hasUnseenAchievement = true
+      syncAchievementDot()
+    }
+    flushAchievementBanners()
+  }
+  function flushAchievementBanners() {
+    if (achievementBannerBusy || !achievementBannerQueue.length || !canShowAchievementBanner()) return
+    const item = achievementBannerQueue.shift()
+    const banner = $('achievement-banner')
+    if (!banner) return
+    achievementBannerBusy = true
+    if (item.key) void call('/achievements/ack', { keys: [item.key] }).catch(() => {})
+    banner.dataset.grade = String(item.grade ?? 0)
+    banner.innerHTML = achievementBannerHtml(item)
+    banner.hidden = false
+    if (reduced.matches) banner.querySelector('.ach-cup.is-rainbow')?.pauseAnimations()
+    void banner.offsetWidth
+    banner.classList.add('in')
+    audio.play(item.grade >= 4 ? 'bond' : 'glint')
+    clearTimeout(achievementBannerTimer)
+    clearTimeout(achievementBannerExitTimer)
+    achievementBannerTimer = setTimeout(dismissAchievementBanner, 2800)
   }
   function syncTray(ids) {
     const pendingOrUnread = new Set(ids)
@@ -393,6 +472,7 @@
     const label = `显影槽，${pending} 张显影中，${tray.size - pending} 张可检视`
     $('tray').setAttribute('aria-label', label)
     $('tray').title = label
+    syncAchievementDot()
   }
   const currentTab = () => {
     const view = p.v === 'inspect' ? p.inspectSource.view : p.v
@@ -454,31 +534,27 @@
     meters.hidden = !meters.firstElementChild
     finishHealthAnimations()
     healthLayer?.remove()
+    impactBadge?.remove()
     $('stage-tools').innerHTML = stageTools(p)
     healthLayer = $('stage-tools').querySelector('.card-health-layer')
+    impactBadge = $('impact')
     if (healthLayer) $('stage').append(healthLayer)
+    if (impactBadge) $('stage').append(impactBadge)
     if (p.v === 'fight') paintMatchup()
     const inspecting = p.v === 'inspect'
     const revealing = p.v === 'reveal' && p.revealedSlots.length < p.opened.length
-    const focusedArrow = inspectArrows.includes(document.activeElement) ? document.activeElement : null
-    for (const control of inspectArrows) {
-      control.hidden = !inspecting || p.inspectSource.entries.length < 2
-      if (!control.hidden) {
-        const next = p.inspectSource.index + Number(control.dataset.value)
-        control.disabled = Boolean(p.foilPresentation) || next < 0 || next >= p.inspectSource.entries.length
-      }
-    }
+    const opening = p.v === 'packs' && Boolean(stagedPack(p))
+    syncInspectionArrows()
     showcase.setAttribute('aria-label', inspecting ? `${p.inspect.name}，可点按翻转或拖动旋转`
-      : revealing ? '互动展示台，按回车或空格翻牌' : '互动展示台')
-    if (inspecting || revealing) {
+      : revealing ? '互动展示台，按回车或空格翻牌'
+      : opening ? '拆包台，按回车或空格拆包' : '互动展示台')
+    if (inspecting || revealing || opening) {
       showcase.tabIndex = 0
       showcase.setAttribute('aria-keyshortcuts', inspecting ? 'Enter Space ArrowLeft ArrowRight' : 'Enter Space')
     } else {
       showcase.removeAttribute('tabindex')
       showcase.removeAttribute('aria-keyshortcuts')
     }
-    if (inspecting && focusedArrow?.disabled)
-      (inspectArrows.find(arrow => !arrow.hidden && !arrow.disabled) || showcase).focus({ preventScroll: true })
     $('nav').innerHTML = Object.entries(sections)
       .map(
         ([key, [icon, label]]) =>
@@ -561,21 +637,20 @@
     void sdk?.ui.cardTilt?.(active).catch(() => {})
   }
   function showStage(inspectDirection = 0, frontSheet) {
-    if (p.v === 'packs') {
+    if (p.v === 'packs' || p.v === 'result') {
       const pack = stagedPack(p)
-      if (pack)
-        stage.showPack(
-          pack.seriesId,
-          p.s.packs
-            .filter((other) => other.id !== pack.id)
-            .slice(0, 2)
-            .map((other) => other.seriesId),
-        )
+      if (pack) {
+        const rear = p.s.packs.filter(other => other.id !== pack.id).slice(0, (p.s.openBatchLimit ?? 5) - 1)
+        stage.showPack(pack.seriesId, rear.map(other => other.seriesId),
+          Math.max(pack.glowRank ?? 0, ...rear.map(other => other.glowRank ?? 0)))
+      } else if (p.v === 'result') {
+        stage.showInspect(p.battle.fighters.find(c => p.battle.result.winnerKey ? c.key === p.battle.result.winnerKey : c.name === p.battle.result.winner) || p.battle.fighters[0])
+      }
       else stage.clear()
     } else if (p.v === 'shop') stage.showShop(p.series, p.s.series)
     else if (p.v === 'reveal') {
       stage.revealPack(p.opened, p.revealedSlots, p.compact)
-    } else if (p.v === 'inspect') stage.showInspect(p.inspect, p.foilPresentation?.sweep ?? 1, p.compact, inspectDirection, frontSheet)
+    } else if (p.v === 'inspect') stage.showInspect(inspectWithNewBadge(p.inspect), p.foilPresentation?.sweep ?? 1, p.compact, inspectDirection, frontSheet)
     else if (p.v === 'binder') {
       if (p.compact && p.exhibitIds.length) stage.showCarousel(exhibitCards(), p.exhibitIndex)
       else stage.showBinder(exhibitCards(), p.exhibitRound)
@@ -588,14 +663,6 @@
         { preview: true, mode: p.mode },
       )
     } else if (p.v === 'fight') stage.showArena(p.battle.fighters, { mode: p.battle.mode, compact: p.compact })
-    else if (p.v === 'result') {
-      const pack = stagedPack(p)
-      if (pack) stage.showPack(pack.seriesId)
-      else
-        stage.showInspect(
-          p.battle.fighters.find(c => p.battle.result.winnerKey ? c.key === p.battle.result.winnerKey : c.name === p.battle.result.winner) || p.battle.fighters[0],
-        )
-    }
   }
   function render(transition = false, inspectDirection = 0, frontSheet) {
     // An illustration can finish while the card is turning. Reprint once its reveal settles.
@@ -606,6 +673,7 @@
   }
   const sceneForView = v => v === 'fight' ? 'arena' : 'gallery'
   function navigate(v) {
+    cancelInspectionVoice()
     cancelInspectionLoad()
     clearInspectionPreloads()
     hideSkillTip()
@@ -627,6 +695,7 @@
     p.v = v
     render(true)
     syncCardTilt()
+    flushAchievementBanners()
   }
   async function guarded(fn) {
     if (working || disposed) return
@@ -646,10 +715,12 @@
     } finally {
       working = false
       $('game').removeAttribute('aria-busy')
+      flushAchievementBanners()
     }
   }
   function openSheet(id, forBattle = false) {
     if (closePromise || disposed) return
+    cancelInspectionVoice()
     cancelInspectionLoad()
     if (sheet === 'bag' && id !== 'bag') newBagCards.clear()
     sheet = id
@@ -659,6 +730,10 @@
     stage?.setCatalogOverlay(id === 'catalog')
     drawSheet()
     if (!dialog.open) dialog.showModal()
+    if (id === 'battle-report' && p.v === 'fight') {
+      const report = $('sheet-combat-log')
+      report.scrollTop = report.scrollHeight
+    }
     syncCardTilt()
   }
   function closeSheet() {
@@ -685,6 +760,7 @@
           if (restoreAttributesFocus && p.compact && document.activeElement === document.body) {
             $('primary-dock').querySelector('[data-do="attributes"]')?.focus({ preventScroll: true })
           }
+          flushAchievementBanners()
           resolve()
         },
         reduced.matches ? 0 : 300,
@@ -698,10 +774,19 @@
       if (viewport) catalogScroll.set(catalogSeries, viewport.scrollTop)
     }
   }
+  const normalizeCardSearch = value => String(value ?? '').normalize('NFKC').toLowerCase()
+  const cardSearchTerms = scope => normalizeCardSearch(searchQueries[scope]).trim().split(/\s+/).filter(Boolean)
+  function matchesCardSearch(card, terms) {
+    if (!terms.length) return true
+    const fields = [card.name, card.characterName, card.number].map(normalizeCardSearch)
+    return terms.every(term => fields.some(field => field.includes(term)))
+  }
   function filteredCards(cards, scope) {
+    const terms = cardSearchTerms(scope)
     return cards.filter(card =>
       (!foilOnly[scope] || card.isFoil) &&
-      Object.entries(filters[scope]).every(([field, value]) => !value || String(card[field]) === value),
+      Object.entries(filters[scope]).every(([field, value]) => !value || String(card[field]) === value) &&
+      matchesCardSearch(card, terms),
     )
   }
   function bagCards() {
@@ -720,6 +805,7 @@
     }
     return (
       '<div class="filter-controls">' +
+      `<label class="card-search"><input type="search" data-card-search="${scope}" aria-label="搜索卡片" placeholder="搜索卡名、角色或编号" enterkeyhint="search" value="${escape(searchQueries[scope])}"></label>` +
       Object.entries(filters[scope])
         .map(([key, value]) => {
           const [name, options] = choices[key]
@@ -784,7 +870,18 @@
       <section class="formation-library">${filterControls('team')}<div class="team-scroll"><div class="formation-grid"></div></div></section></div>
       <div class="formation-actions"></div>`
     observeThumbnailViewport(body.querySelector('.formation-workspace'))
+    drawFormationCards(body, initialCount)
+    redrawFormation()
+  }
+  function drawFormationCards(body, initialCount = teamPageSize) {
     const grid = body.querySelector('.formation-grid')
+    cardLoadObserver?.disconnect()
+    for (const cell of grid.querySelectorAll('[data-card-print]')) {
+      thumbnailVisibility?.unobserve(cell)
+      clearThumbnail(cell, thumbnails.get(cell))
+      thumbnails.delete(cell)
+    }
+    grid.replaceChildren()
     const matches = filteredCards(p.s.cards, 'team').sort(teamSortOptions[teamSort].compare)
     let loaded = 0
     function appendCards(count) {
@@ -804,7 +901,6 @@
     })
     if (matches.length) appendCards(initialCount)
     else grid.innerHTML = '<p class="copy">没有符合条件的已收录卡片。</p>'
-    redrawFormation()
   }
   function redrawFormation() {
     const roster = dialog.querySelector('.formation-roster')
@@ -858,30 +954,43 @@
     const tabs = seriesNames.map((name, i) =>
       button('catalog-series', escape(name), { style: 'plain tcg-foil-edge', value: i + 1, pressed: i + 1 === catalogSeries }),
     ).join('')
-    const count = catalogPage
-      ? `<p class="catalog-count"><span>已收录 <b>${catalogPage.owned} / ${catalogPage.total}</b></span>${foilCount(catalogPage.packFoilCount ?? 0)}<span>虹彩闪粉 <b>${p.s.wallet.dust}</b></span></p>`
-      : ''
-    const busy = !catalogPage && !catalogError
-    let content = '<p class="copy" role="status">正在翻阅图鉴…</p>'
-    if (catalogPage) {
-      const cards = filteredCards(catalogPage.cards, 'catalog')
-      content = cards.length ? `<div class="catalog-grid">${cards.map(card => catalogTile(card, p.s.wallet.dust)).join('')}</div>` : '<p class="copy">该筛选条件下没有卡片。</p>'
-    } else if (catalogError) {
-      content = `<p class="copy" role="status">${escape(catalogError)}</p>${button('catalog', '重新翻阅')}`
-    }
-    const shortage = catalogPage?.standingShortage
-    const standingNotice = shortage ? `<div class="catalog-standing-notice"><span>${escape(shortage.count)} 位角色的表情立绘缺少一半或更多，卡面将复用现有素材。</span>${button('manage-standings', '补齐表情立绘', { value: shortage.characterId })}</div>` : ''
-    body.innerHTML = `<div class="catalog-toolbar"><div class="mode-tabs" aria-label="卡包系列" role="group">${tabs}</div><div class="catalog-options">${filterControls('catalog')}${count}</div>${standingNotice}</div>
-      <div class="catalog-viewport" role="region" tabindex="0" aria-label="${escape(seriesNames[catalogSeries - 1])}" aria-busy="${busy}">${content}</div>`
+    body.innerHTML = `<div class="catalog-toolbar"><div class="mode-tabs" aria-label="卡包系列" role="group">${tabs}</div><div class="catalog-options">${filterControls('catalog')}<p class="catalog-count" hidden></p></div><div class="catalog-standing-notice" hidden></div></div>
+      <div class="catalog-viewport" role="region" tabindex="0" aria-label="${escape(seriesNames[catalogSeries - 1])}"></div>`
     if (restoreTabFocus) {
       body.querySelector(`[data-do="catalog-series"][data-value="${catalogSeries}"]`)?.focus({ preventScroll: true })
     }
+    updateCatalog(body)
+  }
+  function updateCatalog(body) {
+    const count = body.querySelector('.catalog-count')
+    count.hidden = !catalogPage
+    if (catalogPage) count.innerHTML = `<span>已收录 <b>${catalogPage.owned} / ${catalogPage.total}</b></span>${foilCount(catalogPage.packFoilCount ?? 0)}<span>虹彩闪粉 <b>${p.s.wallet.dust}</b></span>`
+    const shortage = catalogPage?.standingShortage
+    const standingNotice = body.querySelector('.catalog-standing-notice')
+    standingNotice.hidden = !shortage
+    if (shortage) standingNotice.innerHTML = `<span>${escape(shortage.count)} 位角色的表情立绘缺少一半或更多，卡面将复用现有素材。</span>${button('manage-standings', '补齐表情立绘', { value: shortage.characterId })}`
+    drawCatalogCards(body)
     if (!catalogPage) return
     const viewport = body.querySelector('.catalog-viewport')
     viewport.scrollTop = catalogScroll.get(catalogSeries) ?? 0
     if (!reduced.matches) viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
+  }
+  function drawCatalogCards(body) {
+    releaseThumbnails()
+    const viewport = body.querySelector('.catalog-viewport')
+    const busy = !catalogPage && !catalogError
+    const cards = catalogPage ? filteredCards(catalogPage.cards, 'catalog') : []
+    let content = '<p class="copy" role="status">正在翻阅图鉴…</p>'
+    if (catalogPage) {
+      content = cards.length ? `<div class="catalog-grid">${cards.map(card => catalogTile(card, p.s.wallet.dust)).join('')}</div>` : '<p class="copy">该筛选条件下没有卡片。</p>'
+    } else if (catalogError) {
+      content = `<p class="copy" role="status">${escape(catalogError)}</p>${button('catalog', '重新翻阅')}`
+    }
+    viewport.setAttribute('aria-busy', String(busy))
+    viewport.innerHTML = content
+    if (!cards.length) return
     observeThumbnailViewport(viewport)
-    const byId = new Map(catalogPage.cards.map(card => [card.id, card]))
+    const byId = new Map(cards.map(card => [card.id, card]))
     for (const cell of viewport.querySelectorAll('[data-card-print]')) {
       const card = byId.get(cell.dataset.cardPrint)
       if (card) trackThumbnail(cell, card)
@@ -932,15 +1041,22 @@
     if (stage) trackThumbnail(tile.querySelector('[data-card-print]'), card)
   }
   function drawBag(body, initialCount = teamPageSize) {
-    releaseThumbnails()
     const favorites = selectedFavorites()
     const packs = p.s.packs.length
     body.innerHTML = `<div class="favorite-summary"><strong>展台最爱 <b aria-live="polite">${favorites.length} / 5</b></strong>
       ${packs ? button('stock', `未拆卡包 <b>${packs}</b>`, { style: 'bag-stock' }) : ''}</div>
       ${filterControls('bag')}<div class="team-scroll bag-scroll" role="region" tabindex="0" aria-label="背包卡片">
         <div class="catalog-grid bag-grid"${favorites.length >= 5 ? ' data-full' : ''}></div></div>`
+    drawBagCards(body, initialCount)
+    if (!reduced.matches && body.querySelector('.bag-card')) {
+      body.querySelector('.bag-scroll').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
+    }
+  }
+  function drawBagCards(body, initialCount = teamPageSize) {
+    releaseThumbnails()
     const viewport = body.querySelector('.bag-scroll')
     const grid = viewport.firstElementChild
+    grid.replaceChildren()
     const cards = bagCards()
     if (!cards.length) {
       grid.innerHTML = '<p class="copy">没有符合条件的卡片。</p>'
@@ -961,7 +1077,6 @@
       if (entries.some(entry => entry.isIntersecting && entry.target === grid.lastElementChild)) appendCards()
     }, { root: viewport, rootMargin: '0px 0px 200px' })
     appendCards(initialCount)
-    if (!reduced.matches) viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
   }
   function updateBagTile(card) {
     const selector = `.bag-print[data-value="${CSS.escape(card.id)}"]`
@@ -1031,6 +1146,7 @@
       'battle-report': '战报',
       tray: '灵基显影槽',
       audio: '声音设置',
+      achievements: '成就奖杯',
       rules: '收藏馆手册',
     }
     $('manager-tabs').hidden = teamForBattle || !['catalog', 'team', 'bag'].includes(sheet)
@@ -1046,7 +1162,6 @@
       return
     }
     if (sheet === 'catalog') {
-      releaseThumbnails()
       drawCatalog(body)
       return
     }
@@ -1055,6 +1170,9 @@
       return
     }
     let html = ''
+    if (sheet === 'achievements') {
+      html = achievementsSheet(p.s?.achievements, achievementFilter)
+    }
     if (sheet === 'attributes') {
       if (p.v === 'reveal') html = revealAttributes(p)
       else {
@@ -1066,14 +1184,15 @@
       html = '<div id="sheet-combat-log" role="log" aria-live="off"></div>'
     }
     if (sheet === 'rules')
-      html = `<h3>撕包与收藏</h3><p>每包五张，每个卡位都有机会出高稀有度卡。保底按主题弹累计，5 包内至少出一张 SR 或以上，15 包内至少出一张 SSR 或以上，30 包内至少出一张 UR。抽到某档或更高时，该档重新计数。高阶包每包至少一张 SR 或以上。</p>
-      <h3>突破与闪卡</h3><p>同一角色在同一弹的卡，每提升一阶稀有度，基础 ATK 与 HP 增加 15%。同款卡最多突破 ${p.s?.maxBreaks ?? 5} 次，每次增加基础 ATK 与 HP 的 5%。闪卡在突破后的属性上独立乘以 1.1。N、R 的出闪率为 10%，SR 为 8%，SSR 为 6%，UR 为 5%。同款闪卡可永久升格并继承突破，闪粉可用于检视台镀闪或图鉴合成。</p>
+      html = `<h3>撕包与收藏</h3><p>每包一张，拆包时会一起开启最多 ${p.s?.openBatchLimit ?? 5} 包。保底按主题弹累计，5 包内至少出一张 SR 或以上，15 包内至少出一张 SSR 或以上，30 包内至少出一张 UR。抽到某档或更高时，该档重新计数。高阶包至少开出 SR。</p>
+      <h3>突破与闪卡</h3><p>同一角色在同一弹的卡，每提升一阶稀有度，基础 ATK 与 HP 增加 15%。同款卡最多突破 ${p.s?.maxBreaks ?? 5} 次，每次增加基础 ATK 与 HP 的 5%。在单卡检视中，可按图鉴合成的原价消耗闪粉，突破一次。卡牌分为普通与闪卡两种，闪卡在突破后的属性上独立乘以 1.1。N、R 的出闪率为 10%，SR 为 8%，SSR 为 6%，UR 为 5%。普通卡抽到同款闪卡可永久升格为闪卡并继承突破，闪粉也可用于在检视台升格闪卡或图鉴合成。</p>
       <h3>名字竞技场</h3><p>破锋克制魔导，魔导克制重装，重装克制游侠，游侠克制破锋。克制伤害 ×1.25。${escape(classes.ex)}不参与职阶克制。车轮战按编队顺位登场。谱系、职阶与角色羁绊可触发援护，每条羁绊加成 15% 奖券与闪粉，最多 45%。三张同谱系或同角色异形态解锁合体奥义。五卡乱斗由队长与四名对手自由混战，最后存活的卡牌获胜。</p>
       <p><b>${escape(classes.ex)}</b> · ${escape(curseDescription)} 三张${escape(classes.ex)}组成同阶特化，降幅提高到 ${curseSpecialistWeaken}%。</p>
       <h3>技能与奇招</h3><p>连击、破盾、中毒都能单卡生效。毒伤取决于施毒者的攻击，再中毒会刷新时间。弹弓和回马枪另有奇招，全队每场只在首次符合条件时判定一次。</p>
       <p>两张日常系让队内 N、R 的首击增强 15%，三张增强 30%。三魔导的主动攻击技能增伤 10%。</p>
-      <h3>精力与轮换</h3><p>上阵耗一格，休息恢复两格。零格仍可上场，攻血降低 25%，技能封印。每局结算奖券固定额外 +35%。风向每三局更换，期间可免费刷新一次。</p>
-      <p>每局结算奖券，获胜可得卡包。连胜、险胜或乱斗夺冠升级为高阶包。稀有卡画在后台显影，开包进度和胜负都自动保存。</p>`
+      <h3>精力与轮换</h3><p>上阵耗一格，休息恢复一格。零格仍可上场，攻血降低 25%，技能封印。每局结算奖券固定额外 +35%。风向每三局更换，期间可免费刷新一次。</p>
+      <p>每局结算奖券，获胜可得卡包。连胜、险胜或乱斗夺冠升级为高阶包。稀有卡画在后台显影，开包进度和胜负都自动保存。</p>
+      <h3>成就奖杯</h3><p>拆包、集卡、闪卡升格与竞技场对决均会累计成就进度，达成后可领取奖券、虹彩闪粉或卡包奖励，高难成就会赠送高阶卡包。</p>`
     if (sheet === 'audio') {
       const { muted, music, effects } = audio.settings
       const slider = (key, label, value) => `<label class="volume"><span>${label}</span><input data-volume="${key}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`
@@ -1081,7 +1200,7 @@
         slider('music', '背景音乐', music) + slider('effects', '音效', effects)
     }
     if (sheet === 'stock')
-      html = `<div class="stock-list">${p.s.packs.map((pack) => button('pick-pack', `<img src="${cover(pack.seriesId)}" alt=""><span><b>${seriesNames[pack.seriesId - 1]}</b><small>${{ starter: '新手包', premium: '高阶包', standard: '标准包' }[pack.kind] || '卡包'} · 5 张</small></span>`, { value: pack.id, style: 'stock-pack' })).join('')}</div>`
+      html = `<div class="stock-list">${p.s.packs.map((pack) => button('pick-pack', `<img src="${cover(pack.seriesId)}" alt=""><span><b>${seriesNames[pack.seriesId - 1]}</b><small>${{ starter: '新手包', premium: '高阶包', standard: '标准包' }[pack.kind] || '卡包'}</small></span>`, { value: pack.id, style: 'stock-pack' })).join('')}</div>`
     if (sheet === 'tray') {
       const cards = trayCards()
       html = cards.length
@@ -1106,7 +1225,6 @@
         const details = $('cast-details').cloneNode(true)
         details.removeAttribute('id')
         report.after(details)
-        report.scrollTop = report.scrollHeight
       }
     }
     const cells = body.querySelectorAll('[data-card-print]')
@@ -1155,6 +1273,46 @@
     prompt.showModal()
     return new Promise(resolve => prompt.addEventListener('close', () => resolve(prompt.returnValue === 'confirm'), { once: true }))
   }
+
+  let claimResultTimer = 0
+  const closeClaimResult = () => {
+    const prompt = $('claim-result')
+    if (!prompt?.open || prompt.classList.contains('closing')) return
+    const instant = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if (instant) {
+      prompt.close('ok')
+      return
+    }
+    prompt.classList.add('closing')
+    clearTimeout(claimResultTimer)
+    claimResultTimer = setTimeout(() => {
+      prompt.classList.remove('closing')
+      if (prompt.open) prompt.close('ok')
+    }, 300)
+  }
+
+  const showClaimResult = (claimed) => {
+    const prompt = $('claim-result')
+    if (!prompt || typeof prompt.showModal !== 'function') return
+    const sub = $('claim-result-sub')
+    const items = $('claim-result-items')
+    const count = Math.max(0, Number(claimed?.count) || 0)
+    if (sub) sub.textContent = count > 0 ? `本次共领取 ${count} 项成就奖励：` : '奖励已发放至账户：'
+    if (items) items.innerHTML = claimResultItemsHtml(claimed) || '<p class="claim-empty">奖励已到账。</p>'
+    if (!prompt.dataset.bound) {
+      prompt.dataset.bound = '1'
+      prompt.addEventListener('click', (event) => {
+        if (event.target === prompt || event.target.closest('button[value]')) closeClaimResult()
+      })
+      prompt.addEventListener('cancel', (event) => {
+        event.preventDefault()
+        closeClaimResult()
+      })
+    }
+    clearTimeout(claimResultTimer)
+    prompt.classList.remove('closing')
+    if (!prompt.open) prompt.showModal()
+  }
   async function loadCatalog(series, { refresh = false } = {}) {
     const showing = sheet === 'catalog' && series === catalogSeries
     if (closePromise || disposed || (refresh ? !showing : showing && !catalogError)) return
@@ -1182,8 +1340,10 @@
     catalogPage = result
     if (result && cardsVersion === p.s.cardsVersion) catalogPages.set(series, { page: result, fetched: Date.now() })
     catalogError = issue
+    const terms = cardSearchTerms('catalog')
     if (refresh && previous && previous.revision !== result.revision && cardsVersion === p.s.cardsVersion &&
-        previous.cards.every((card, i) => card.id === result.cards[i]?.id && card.owned === result.cards[i].owned) &&
+        previous.cards.every((card, i) => card.id === result.cards[i]?.id && card.owned === result.cards[i].owned &&
+          matchesCardSearch(card, terms) === matchesCardSearch(result.cards[i], terms)) &&
         JSON.stringify(previous.standingShortage) === JSON.stringify(result.standingShortage)) {
       for (const [i, card] of result.cards.entries()) {
         const old = previous.cards[i]
@@ -1191,7 +1351,7 @@
       }
       return
     }
-    drawSheet()
+    updateCatalog($('sheet-body'))
   }
   async function refreshStandingAssets() {
     let state
@@ -1229,6 +1389,11 @@
     const card = p.s.cards.find(card => card.id === (result?.id ?? entry)) || result
     return { card, result }
   }
+  function inspectWithNewBadge(card) {
+    const source = p.inspectSource
+    const receipt = source?.kind === 'reveal' && p.opened[source.entries[source.index]]
+    return receipt && window.HoloStage.isNewReveal(receipt) ? {...card,newBadge:true} : card
+  }
   function inspectCard(source, index = source.index, direction = 0, frontSheet) {
     const { card, result } = inspectCardAt(source, index)
     if (!card) return
@@ -1238,17 +1403,54 @@
     p.inspectSource = source
     p.inspectResult = result
     p.inspect = card
-    audio.playCardClassSelect(card.classId)
     if (direction) render(true, direction, frontSheet)
     else navigate('inspect')
+    inspectionClassPending = true
+    cueInspectionClass(direction === 0)
     if (source.kind === 'tray' && tray.has(card.id) && tray.get(card.id) !== 'pending') {
       void markTrayRead([card.id]).catch(error => note(error.message))
     }
   }
+  function cancelInspectionVoice() {
+    clearTimeout(inspectionVoiceTimer)
+    inspectionVoice?.abort()
+    inspectionVoice = null
+  }
+  function cueInspectionClass(immediate = false) {
+    if (!inspectionClassPending || inspectionVoice || disposed || document.hidden || p.v !== 'inspect') return
+    inspectionVoice = new AbortController()
+    const { signal } = inspectionVoice
+    const play = () => {
+      if (signal.aborted) return
+      inspectionClassPending = false
+      audio.playCardClassSelect(p.inspect.classId, 1, 0, signal)
+    }
+    if (immediate) return play()
+    audio.prepareCardClassSelect(p.inspect.classId)
+    const impact = stage.inspectionImpact()
+    if (impact) impact.then(reached => { if (reached) play() })
+    // Instant transitions still need a quiet interval to coalesce rapid arrow presses.
+    else inspectionVoiceTimer = setTimeout(play, 350)
+  }
+  function syncInspectionArrows() {
+    const source = p.v === 'inspect' && p.inspectSource
+    const index = inspectionLoad?.index ?? source?.index
+    const focused = document.activeElement
+    for (const arrow of inspectArrows) {
+      arrow.hidden = !source || source.entries.length < 2
+      const next = index + Number(arrow.dataset.value)
+      arrow.disabled = !source || Boolean(p.foilPresentation) || next < 0 || next >= source.entries.length
+    }
+    if (source && inspectArrows.includes(focused) && focused.disabled)
+      (inspectArrows.find(arrow => !arrow.hidden && !arrow.disabled) || showcase).focus({ preventScroll: true })
+  }
   function cancelInspectionLoad() {
     if (!inspectionLoad) return
+    const { index } = inspectionLoad
     inspectionLoad.control.removeAttribute('aria-busy')
     inspectionLoad = null
+    if (Math.abs(index - p.inspectSource.index) > 1) discardInspectionPrint(index)
+    syncInspectionArrows()
   }
   function discardInspectionPrint(index) {
     const print = inspectionPrints.get(index)
@@ -1287,7 +1489,7 @@
     const source = p.inspectSource
     const adjacent = [source.index - 1, source.index + 1].filter(index => index >= 0 && index < source.entries.length)
     for (const index of inspectionPrints.keys()) {
-      if (!adjacent.includes(index)) discardInspectionPrint(index)
+      if (index !== inspectionLoad?.index && !adjacent.includes(index)) discardInspectionPrint(index)
     }
     if (!adjacent.length) return
     // Let the current card reach the screen before composing the neighboring prints.
@@ -1303,17 +1505,22 @@
   async function browseInspection(direction) {
     if (p.v !== 'inspect' || working || dialog.open || $('dust-confirm').open || p.foilPresentation) return
     const source = p.inspectSource
-    const next = source.index + direction
-    if (next < 0 || next >= source.entries.length || inspectionLoad?.index === next) return
+    const next = (inspectionLoad?.index ?? source.index) + direction
+    if (next < 0 || next >= source.entries.length) return
+    cancelInspectionVoice()
     cancelInspectionLoad()
+    if (next === source.index) return cueInspectionClass()
     const control = inspectArrows.find(arrow => Number(arrow.dataset.value) === direction)
     const load = inspectionLoad = { index: next, control }
     control.setAttribute('aria-busy', 'true')
+    syncInspectionArrows()
     try {
+      // Coalesce input while two cards overlap. Once centered, the current pose can exit immediately.
+      await (stage.inspectionCentered() ?? new Promise(resolve => requestAnimationFrame(resolve)))
       while (inspectionLoad === load) {
         const prepared = inspectionPrintAt(source, next)
         if (!prepared) return
-        await Promise.all([prepared.ready, stage.inspectionTurnDone()])
+        await prepared.ready
         if (inspectionLoad !== load) return
         const { card } = inspectCardAt(source, next)
         if (inspectionPrints.get(next) !== prepared || !inspectionPrintMatches(prepared, card)) continue
@@ -1325,7 +1532,10 @@
     } catch (error) {
       if (inspectionLoad === load) note(error.message || '卡片加载失败，可再次切换。')
     } finally {
-      if (inspectionLoad === load) cancelInspectionLoad()
+      if (inspectionLoad === load) {
+        cancelInspectionLoad()
+        cueInspectionClass()
+      }
     }
   }
   function returnFromInspection() {
@@ -1418,6 +1628,7 @@
         panel()
         if (deferredStage && !disposed) { deferredStage=false; showStage() }
         if(focused) $('primary-dock').querySelector('button')?.focus({preventScroll:true})
+        flushAchievementBanners()
       },
     })
   }
@@ -1433,15 +1644,14 @@
     revealShow.play(entries,{...options,reduced:reduced.matches})
   }
   function revealSlot(index) {
-    if (working || dialog.open || p.v !== 'reveal' || !p.opened[index] || p.revealedSlots.includes(index)) return false
+    if (working || dialog.open || p.v !== 'reveal' || (p.compact && p.foilPresentation) || !p.opened[index] || p.revealedSlots.includes(index)) return false
     p.revealedSlots.push(index)
-    playReveal([{ card: p.opened[index], index }], { append: true })
+    playReveal([{ card: p.opened[index], index }], { append: true, multiCard: p.opened.length > 1 })
     return true
   }
   function revealNext() {
     if (working || dialog.open || p.v !== 'reveal') return
     const index = p.opened.findIndex((_, i) => !p.revealedSlots.includes(i))
-    revealShow.finish()
     if (index >= 0) revealSlot(index)
   }
   function skillEffect(card) {
@@ -1476,19 +1686,36 @@
     entry.dataset.type = type
     return entry
   }
+  function isCombatLogAtEnd(log) {
+    return log.scrollHeight - log.clientHeight - log.scrollTop <= 1
+  }
+  function appendCombatLog(log, entry) {
+    const follow = isCombatLogAtEnd(log)
+    log.append(entry)
+    if (follow) log.scrollTop = log.scrollHeight
+  }
   function log(event) {
-    if (!$('combat-log') || !event.text) return
+    const combatLog = $('combat-log')
+    if (!combatLog || !event.text) return
     const entry = combatLogEntry(event)
-    $('combat-log').appendChild(entry)
-    $('combat-log').scrollTop = $('combat-log').scrollHeight
+    appendCombatLog(combatLog, entry)
     const report = $('sheet-combat-log')
-    if (report) {
-      report.append(entry.cloneNode(true))
-      report.scrollTop = report.scrollHeight
-    }
+    if (report) appendCombatLog(report, entry.cloneNode(true))
   }
   function finishHealthAnimations() {
     for (const finish of activeHealthAnimations) finish()
+  }
+  function positionArenaOverlays(cardFoot, healthAnchor, stageWidth, stageHeight) {
+    positionHealthBars(healthAnchor, stageWidth, stageHeight)
+    const key = impactBadge?.dataset.fighter
+    if (!key) return
+    const foot = cardFoot(key)
+    if (!foot) return
+    const margin = impactBadge.offsetWidth / 2 + 6
+    const x = Math.max(margin, Math.min(stageWidth - margin, foot.x))
+    const y = Math.max(impactBadge.offsetHeight, Math.min(stageHeight, foot.y))
+    impactBadge.style.left = `${x}px`
+    impactBadge.style.top = `${y}px`
   }
   function positionHealthBars(anchorFor, stageWidth, stageHeight) {
     if (!healthLayer) return
@@ -1623,10 +1850,14 @@
     }
   }
   function setCastDetails(html) {
+    // The skill details can change the log's visible height.
+    const following = [$('combat-log'), $('sheet-combat-log')]
+      .filter(log => log && isCombatLogAtEnd(log))
     for (const footer of document.querySelectorAll('.cast-details')) {
       footer.innerHTML = html
       footer.hidden = !html
     }
+    for (const log of following) log.scrollTop = log.scrollHeight
   }
   function clearCutIn() {
     const strip = $('skill-cutin')
@@ -1722,7 +1953,7 @@
     return [{actor:e.actor, title}]
   }
   function impact(event, readTime) {
-    const badge = $('impact')
+    const badge = impactBadge
     if (!badge) return
     const actor = p.battleSlots.find(slot => slot.f.key === event.actor)
     const labels = { assist: '羁绊援护', burst: '合体奥义', overheat: '过热压制', relay: '灵基换装', reflect: '反震',
@@ -1730,6 +1961,7 @@
     const kind = event.ko ? 'dead' : event.shieldBroken ? 'shieldBroken' : event.blocked ? 'blocked' :
       event.critical ? 'critical' : event.cue === 'heal' ? 'heal' : event.type
     badge.dataset.kind = kind
+    badge.dataset.fighter = kind === 'heal' ? event.actor : event.target
     badge.querySelector('small').textContent = event.dotType === 'mine' ? '延时雷' :
       event.lucky ? '奇招 · ' + actor.f.skillName : event.type === 'skill' ? actor.f.skillName || '技能' : labels[event.type]
     badge.querySelector('strong').textContent = kind === 'heal' ? '+' + (event.healed ?? Math.max(0, actor.change)) :
@@ -1752,7 +1984,7 @@
       { opacity: 1, transform: 'translateY(0) scale(1)', offset: .90 },
       { opacity: 0, transform: kind === 'heal' ? 'translateY(-21px)' : 'translateY(-6px)' },
     ]
-    badge.animate(frames, { duration: readTime })
+    badge.animate(frames, { duration: readTime }).onfinish = () => { delete badge.dataset.fighter }
   }
   function updateEnergy(values) {
     Object.assign(p.energy, values)
@@ -1893,6 +2125,32 @@
     }
     if (a === 'rules' || a === 'audio') {
       openSheet(a)
+      return
+    }
+    if (a === 'achievements') {
+      if (!p.s || disposed) return
+      hasUnseenAchievement = false
+      syncAchievementDot()
+      if (achievementBannerQueue.length) {
+        const keys = achievementBannerQueue.splice(0).map(item => item.key).filter(Boolean)
+        if (keys.length) void call('/achievements/ack', { keys }).catch(() => {})
+      }
+      dismissAchievementBanner()
+      openSheet('achievements')
+      return
+    }
+    if (a === 'achievement-tab' && sheet === 'achievements') {
+      const nextFilter = value || 'all'
+      if (achievementFilter === nextFilter) return
+      achievementFilter = nextFilter
+      drawSheet()
+      if (!reduced.matches) {
+        $('sheet-body').querySelector('.ach-list')?.animate(
+          [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }],
+          { duration: 300 },
+        )
+      }
+      dialog.querySelector(`[data-do="achievement-tab"][data-value="${CSS.escape(achievementFilter)}"]`)?.focus({ preventScroll: true })
       return
     }
     if (a === 'mute' || a === 'quick-mute') {
@@ -2072,7 +2330,6 @@
       $('panel').scrollTop = 0
       return
     }
-    if (a === 'skip-reveal') { revealShow.finish(); return }
     if (a === 'inspect-reveal') {
       if (!p.foilPresentation && p.revealedSlots.includes(Number(value))) {
         await closeSheet()
@@ -2081,8 +2338,7 @@
       return
     }
     if (a === 'flip') {
-      if (revealShow.finish()) return
-      stage.flip()
+      if (!p.foilPresentation) stage.flip()
       return
     }
     if (a === 'back') {
@@ -2090,12 +2346,9 @@
       return
     }
     if (a === 'open-another') {
-      if (p.v === 'reveal' && p.revealedSlots.length === p.opened.length) {
+      if (p.v === 'reveal' && !p.foilPresentation && p.revealedSlots.length === p.opened.length) {
         const pack = p.s.packs.find(item => item.id === p.packId) ?? p.s.packs[0]
-        if (pack) await guarded(() => {
-          revealShow.finish()
-          return openPack(pack)
-        })
+        if (pack) await guarded(() => openPack(pack))
       }
       return
     }
@@ -2152,8 +2405,8 @@
     }
     if (a === 'loot' && p.v === 'result') {
       const id = (p.reward || p.battle.reward)?.pack?.id
-      if (stagedPack(p)) await guarded(tear)
-      else if (id && p.s.lastOpen?.packId === id) {
+      if (stagedPack(p)) await stage.openSeal()
+      else if (id && (p.s.lastOpen?.packIds ?? [p.s.lastOpen?.packId]).includes(id)) {
         p.opened = p.s.lastOpen.cards
         p.revealedSlots = p.opened.map((_,index) => index)
         navigate('reveal')
@@ -2173,6 +2426,21 @@
         return
       }
       const requestId = p.s.actionToken
+      if (a === 'claim-achievement' || a === 'claim-all-achievements') {
+        const all = a === 'claim-all-achievements'
+        const r = await call('/achievements/claim', { ...(all ? { all: true } : { trackId: value }), requestId })
+        if (disposed) return
+        setState(r.state)
+        if (p.v === 'packs' || p.v === 'shop') render()
+        audio.play(r.claimed?.packs?.length ? 'buy' : 'glint')
+        if (all) {
+          showClaimResult(r.claimed)
+        } else {
+          const summary = rewardSummaryText(r.claimed)
+          note(summary ? `已领取：${summary}` : '成就奖励已领取')
+        }
+        return
+      }
       if (a === 'redraw' && p.v === 'inspect' && p.inspect?.id === value) {
         const card = p.inspect
         if (!card.owned || card.redrawPending || p.s.wallet.tickets < p.s.redrawCost) return
@@ -2185,19 +2453,27 @@
         note('已加入重绘队列，退出游戏馆后会继续绘制')
         return
       }
-      if (a === 'foil-upgrade' && p.v === 'inspect' && p.inspect?.id === value && !p.inspect.isFoil) {
+      if ((a === 'foil-upgrade' || a === 'limit-break') && p.v === 'inspect' && p.inspect?.id === value) {
         const card = p.inspect
-        if (!card.owned || !(card.foilCost > 0) || p.s.wallet.dust < card.foilCost) return
-        if (!await confirmSpend('镀闪', card.name, card.foilCost, { foilCard: card }) || disposed || p.v !== 'inspect' || p.inspect?.id !== value) return
-        const r = await call('/foil-upgrade', { cardId: value, requestId })
+        if (!card.owned || p.foilPresentation) return
+        const limitBreak = a === 'limit-break'
+        if (limitBreak ? card.breaks >= card.maxBreaks : card.isFoil) return
+        const cost = limitBreak ? card.craftCost : card.foilCost
+        if (!(cost > 0) || p.s.wallet.dust < cost) return
+        const operation = limitBreak ? '界限突破' : '升格闪卡'
+        if (!await confirmSpend(operation, card.name, cost, limitBreak ? {} : { foilCard: card }) ||
+          disposed || p.v !== 'inspect' || p.inspect?.id !== value) return
+        const r = await call(limitBreak ? '/cards/limit-break' : '/foil-upgrade', { cardId: value, requestId })
         if (disposed) return
         setState(r.state)
         if (p.v === 'inspect' && p.inspect?.id === value) {
           p.inspect = r.card
           await closeSheet()
           if (disposed || p.v !== 'inspect' || p.inspect?.id !== value) return
-          stage.showInspect(r.card, 0, p.compact)
-          playReveal([{card:{...r.card,...r.reveal},index:0}],{manual:true})
+          const revealCard = { ...r.card, ...r.reveal }
+          stage.showInspect(inspectWithNewBadge({ ...r.card, isMaxBreakNow: r.reveal.isMaxBreakNow }), limitBreak ? 1 : 0, p.compact)
+          playReveal([{ card: revealCard, index: 0 }], { manual: true })
+          if (limitBreak && reduced.matches) note(r.reveal.isMaxBreakNow ? '满破达成' : '界限突破成功')
         } else render()
         return
       }
@@ -2224,19 +2500,17 @@
         )
         return
       }
-      if (a === 'craft' || a === 'coat') {
-        if (a === 'craft') {
-          const card = catalogPage?.cards.find(item => item.id === value)
-          if (sheet !== 'catalog' || !card || card.owned || card.available === false || p.s.wallet.dust < card.craftCost) return
-          if (!await confirmSpend('合成', card.name, card.craftCost) || disposed || sheet !== 'catalog') return
-        }
+      if (a === 'craft') {
+        const card = catalogPage?.cards.find(item => item.id === value)
+        if (sheet !== 'catalog' || !card || card.owned || card.available === false || p.s.wallet.dust < card.craftCost) return
+        if (!await confirmSpend('合成', card.name, card.craftCost) || disposed || sheet !== 'catalog') return
         const source = inspectionSource(sheet === 'catalog' ? 'catalog' : 'binder', value)
-        const r = await call('/cards/' + a, { cardId: value, requestId })
+        const r = await call('/cards/craft', { cardId: value, requestId })
         setState(r.state)
         await closeSheet()
         audio.play('glint')
         inspectCard(source)
-        note(a === 'craft' ? '形态已合成' : '新镀膜已完成')
+        note('形态已合成')
         return
       }
       if (a === 'start' || a === 'inspect-duel') {
@@ -2293,8 +2567,11 @@
       for (const key of artFields) if (data[key] !== undefined) c[key] = data[key]
       if (data.artStatus !== 'pending') delete c.previewUrl
     }
-    merge(card)
     const catalog = catalogPage?.cards.find((c) => c.id === id)
+    const searchedCard = sheet === 'catalog' ? catalog : sheet === 'bag' ? card : null
+    const terms = searchedCard ? cardSearchTerms(sheet) : []
+    const matchedSearch = searchedCard && matchesCardSearch(searchedCard, terms)
+    merge(card)
     if (catalog) merge(catalog)
     const cachedPage = catalogPages.get(card.seriesId)?.page
     if (cachedPage && cachedPage !== catalogPage) {
@@ -2316,12 +2593,17 @@
     }
     hud()
     if (dialog.open && !closePromise) {
-      if (sheet === 'catalog' && changed && catalog) updateCatalogTile(catalog)
+      const body = $('sheet-body')
+      if (searchedCard && matchedSearch !== matchesCardSearch(searchedCard, terms)) {
+        if (sheet === 'catalog') drawCatalogCards(body)
+        else drawBagCards(body, Math.max(teamPageSize, body.querySelector('.bag-grid').childElementCount))
+      } else if (sheet === 'catalog' && changed && catalog) updateCatalogTile(catalog)
       else if (sheet === 'bag' && changed) updateBagTile(card)
       else if (changed && sheet === 'team') {
         const workspace = dialog.querySelector('.formation-workspace').scrollTop
         const scroll = dialog.querySelector('.team-scroll').scrollTop
-        drawFormation($('sheet-body'), Math.max(teamPageSize, dialog.querySelector('.formation-grid').childElementCount))
+        drawFormationCards(body, Math.max(teamPageSize, body.querySelector('.formation-grid').childElementCount))
+        redrawFormation()
         dialog.querySelector('.formation-workspace').scrollTop = workspace
         dialog.querySelector('.team-scroll').scrollTop = scroll
       } else if (sheet === 'tray' || changed && sheet === 'attributes' && p.inspect?.id === id) drawSheet()
@@ -2371,14 +2653,13 @@
       setState(state)
       revealShow ??= setupReveal()
       stage ??= window.HoloStage.createStage($('stage'), {
-        onHealthFrame: positionHealthBars,
+        onArenaFrame: positionArenaOverlays,
         onCard: callbacks,
         onPlinthPosition(x, y) {
           const plate = $('plinth-shuffle')
           if (plate.style.left !== x + 'px') plate.style.left = x + 'px'
           if (plate.style.top !== y + 'px') plate.style.top = y + 'px'
         },
-        onSkip: () => revealShow.finish(),
         onSwipe: browseCards,
         onRevealSlot: revealSlot,
         onRevealSweep: active => revealShow.setSweeping(active),
@@ -2488,10 +2769,10 @@
       return
     }
     const control = event.target.closest('[data-do]')
-    if (!control && !event.target.closest('canvas,dialog')) revealShow?.finish()
     if (!control || control.disabled) return
-    audio.unlock()
     const doAction = control.dataset.do
+    if (doAction === 'mode' && control.dataset.value === p.mode) return
+    audio.unlock()
     if (!(doAction in sections) && !['start', 'inspect-duel', 'rematch', 'start-selected-team', 'resume-battle', 'replay', 'quick-mute', 'shuffle', 'remove-team', 'choose-team', 'series', 'pick-card', 'pick-tray', 'current-card', 'inspect-reveal', 'browse-inspection', 'flip'].includes(doAction)) {
       audio.play('button')
     }
@@ -2546,6 +2827,21 @@
     drawSheet()
     dialog.querySelector(`[data-filter="${key}"]`)?.focus({ preventScroll: true })
   })
+  function updateCardSearch(event) {
+    const { cardSearch } = event.target.dataset
+    const query = event.target.value
+    if (!cardSearch || cardSearch !== sheet || closePromise || event.isComposing || searchQueries[cardSearch] === query) return
+    searchQueries[cardSearch] = query
+    const body = $('sheet-body')
+    if (sheet === 'catalog') {
+      catalogScroll.clear()
+      drawCatalogCards(body)
+    } else if (sheet === 'bag') drawBagCards(body)
+    else drawFormationCards(body)
+    body.querySelector('.catalog-viewport, .team-scroll').scrollTop = 0
+  }
+  dialog.addEventListener('input', updateCardSearch)
+  dialog.addEventListener('compositionend', updateCardSearch)
   dialog.addEventListener('dragstart', event => {
     const member = event.target.closest('[data-member]')
     if (member) event.dataTransfer.setData('text/plain', member.dataset.member)
@@ -2592,13 +2888,10 @@
     if (event.repeat) return
     if (p.v === 'reveal') revealNext()
     if (p.v === 'inspect') void action('flip')
+    if (p.v === 'packs') void stage?.openSeal()
   })
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !dialog.open && !$('dust-confirm').open && revealShow?.finish()) {
-      event.preventDefault()
-      return
-    }
-    if (p.v !== 'inspect' || dialog.open || $('dust-confirm').open) return
+    if (p.v !== 'inspect' || dialog.open || $('dust-confirm').open || $('claim-result')?.open) return
     if (event.key === 'Escape') returnFromInspection()
     else if (!event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
@@ -2607,6 +2900,7 @@
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      cancelInspectionVoice()
       finishHealthAnimations()
       revealShow?.finish()
     }
@@ -2639,13 +2933,14 @@
     'pagehide',
     () => {
       disposed = true
+      cancelInspectionVoice()
       cancelInspectionLoad()
       clearInspectionPreloads()
       finishHealthAnimations()
       syncCardTilt()
       revealShow?.finish()
       clearInterval(pollTimer)
-      for (const t of [noticeTimer, combatTimer, artTimer]) clearTimeout(t)
+      for (const t of [noticeTimer, combatTimer, artTimer, achievementBannerTimer, achievementBannerExitTimer]) clearTimeout(t)
       for (const stop of subscriptions) stop()
       audio.dispose(true)
       releaseThumbnails()

@@ -1,14 +1,20 @@
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { watchGameFiles } from '../scripts/lib/gameDevWatch.mjs'
 
 function gameDevReload() {
+  const watcherUrl = new URL('../scripts/lib/gameDevWatch.mjs', import.meta.url)
   let stopWatching
   return {
     name: 'linshe-game-reload',
     apply: 'serve',
-    configureServer(server) {
+    // The native config loader caches imported modules across Vite restarts.
+    configResolved(config) {
+      config.configFileDependencies.push(normalizePath(fileURLToPath(watcherUrl)))
+    },
+    async configureServer(server) {
+      const { watchGameFiles } = await import(watcherUrl.href + '?v=' + statSync(watcherUrl).mtimeMs)
       stopWatching = watchGameFiles(changes => {
         // A backend change will refresh open games once the new process is ready.
         if (changes.some(change => change.backend)) return

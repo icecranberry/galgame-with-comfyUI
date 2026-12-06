@@ -12,7 +12,6 @@ export const SERIES = [
 export const RARITIES = ['N', 'R', 'SR', 'SSR', 'UR']
 export const STARTER_SERIES = SERIES.slice(0, 2)
 export const needsGeneratedArt = rarity => rarity === 'SSR' || rarity === 'UR'
-const PACK_SIZE = 5
 // Exclusive per-card weights out of 1,000, combined into cumulative roll thresholds.
 const [urWeight, ssrWeight, srWeight] = [6, 10, 20]
 const urChance = urWeight / 1000
@@ -127,7 +126,15 @@ export function hash(text) {
 
 export function battlePacks(battle) {
   if (!battle?.result.won) return []
-  return [battle.drop, ...(battle.prizes?.extraPacks || [])].filter(Boolean)
+  return [battle.drop, ...(battle.prizes?.extraPacks || [])].filter(Boolean).flatMap(splitPack)
+}
+// Older packs already contain committed rolls. Preserve every card, foil and the
+// original ID of the first slot for battle rewards and saved opening receipts.
+export function splitPack(pack) {
+  if (pack.cardIds.length <= 1) return [pack]
+  return pack.cardIds.map((id, index) => ({ id: index ? `${pack.id}-${index + 1}` : pack.id,
+    seriesId: pack.seriesId, kind: pack.kind, cardIds: [id], foilSlots: [pack.foilSlots?.[index] === true],
+    refineId: pack.refineId && index === pack.cardIds.length - 1 ? id : null }))
 }
 export function pendingPacks(state) {
   return [...state.packs, ...battlePacks(state.activeBattle)].filter(Boolean)
@@ -261,29 +268,26 @@ export function buildCatalog(state) {
 
 export function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base }
-  const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {}
+  const { breaks = 0, wins = 0, kills = 0 } = owned || {}
   const winRate = owned?.battles ? (wins - (owned.winsBeforeTracking ?? 0)) / owned.battles : null
   const isFoil = owned?.isFoil === true
-  const coatCost = ['N', 'R', 'SR'].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0
   const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0
-  const normalAtk = finalStat(base.atk, breaks, false, coating)
-  const normalHp = finalStat(base.hp, breaks, false, coating)
-  const foilAtk = finalStat(base.atk, breaks, true, coating)
-  const foilHp = finalStat(base.hp, breaks, true, coating)
+  const normalAtk = finalStat(base.atk, breaks, false)
+  const normalHp = finalStat(base.hp, breaks, false)
+  const foilAtk = finalStat(base.atk, breaks, true)
+  const foilHp = finalStat(base.hp, breaks, true)
   return { ...card, stamina: owned?.stamina ?? maxStamina(card.rarity), maxStamina: maxStamina(card.rarity),
-    breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, winRate, owned: Boolean(owned), coatCost, isFoil, foilCost,
+    breaks, maxBreaks: MAX_BREAKS, wins, kills, winRate, owned: Boolean(owned), isFoil, foilCost,
     normalAtk, normalHp, foilAtk, foilHp, atk: isFoil ? foilAtk : normalAtk, hp: isFoil ? foilHp : normalHp }
 }
 
 const baseDust = rarity => DUST[RARITIES.indexOf(rarity)]
 
-export function finalStat(baseStat, breakLevel, isFoil, coating = 0) {
+export function finalStat(baseStat, breakLevel, isFoil) {
   const breaks = Math.min(MAX_BREAKS, Math.max(0, breakLevel))
   const breakMultiplier = 1 + 0.05 * breaks
   const foilMultiplier = isFoil ? 1.1 : 1
-  // Keep the original additive calculation and operation order for earned legacy coating levels.
-  const beforeFoil = coating ? baseStat * (100 + breaks * 5 + coating * 10) / 100 : baseStat * breakMultiplier
-  return Math.round(beforeFoil * foilMultiplier)
+  return Math.round(baseStat * breakMultiplier * foilMultiplier)
 }
 
 const choose = (items, random) => items[Math.floor(random() * items.length)]
@@ -309,45 +313,35 @@ export function rollPack(state, catalog, seriesId, kind = 'standard', random = M
   const pool = [...catalog.values()].filter(card => card.seriesId === series.id && isDrawable(card))
   if (!pool.length) throw fault('当前主题弹没有可用卡片', 409)
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 }
-  const tiers = Array.from({ length: PACK_SIZE }, () => {
-    const roll = random()
-    return roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0
-  })
+  const roll = random()
+  const rolledTier = roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0
   let guaranteedTier = 0
   if (kind === 'premium' || counter.SR >= 4) guaranteedTier = 2
   if (counter.SSR >= 14) guaranteedTier = 3
   if (counter.UR >= 29) guaranteedTier = 4
-  if (Math.max(...tiers) < guaranteedTier) {
-    const lowestTier = Math.min(...tiers)
-    const eligible = tiers.flatMap((tier, index) => tier === lowestTier ? [index] : [])
-    tiers[choose(eligible, random)] = guaranteedTier
-  }
-  const bestTier = Math.max(...tiers)
-  for (const [tier, rarity] of RARITIES.entries()) {
-    if (tier >= 2) counter[rarity] = bestTier >= tier ? 0 : counter[rarity] + 1
+  const tier = Math.max(rolledTier, guaranteedTier)
+  for (const [threshold, rarity] of RARITIES.entries()) {
+    if (threshold >= 2) counter[rarity] = tier >= threshold ? 0 : counter[rarity] + 1
   }
 
-  const poolByTier = RARITIES.map(rarity => pool.filter(card => card.rarity === rarity))
-  const reserved = new Set(state.pool)
-  const cardIds = tiers.map(tier => {
-    const choices = poolByTier[tier]
-    if (tier < 2) return choose(choices, random).id
-    const prepared = choices.filter(card => reserved.has(card.id) && !state.cards[card.id])
+  const rarity = RARITIES[tier]
+  const choices = pool.filter(card => card.rarity === rarity)
+  let drawPool = choices
+  if (tier >= 2) {
+    const prepared = choices.filter(card => state.pool.includes(card.id) && !state.cards[card.id])
     const ready = prepared.filter(card => isReady(card.id))
-    const card = choose(ready.length ? ready : prepared.length ? prepared : choices, random)
-    reserved.delete(card.id)
-    return card.id
-  })
-  state.pool = [...reserved]
-  const foilSlots = cardIds.map(id => random() < FOIL_RATE[catalog.get(id).rarity])
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots }
+    if (ready.length || prepared.length) drawPool = ready.length ? ready : prepared
+  }
+  const card = choose(drawPool, random)
+  if (tier >= 2) state.pool = state.pool.filter(id => id !== card.id)
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds: [card.id], foilSlots: [random() < FOIL_RATE[rarity]] }
 }
 
 // Freeze each slot before the next copy of the same card can mutate the inventory.
 export function revealDelta(card, prev, next, gain, dustGain = 0) {
   const prevBreakLevel = prev.breaks, newBreakLevel = next.breaks
   const didLimitBreak = newBreakLevel > prevBreakLevel
-  const stats = (level, foil) => ['atk', 'hp'].map(key => finalStat(card[key], level, foil, next.coating))
+  const stats = (level, foil) => ['atk', 'hp'].map(key => finalStat(card[key], level, foil))
   const [beforeAtk, beforeHp] = stats(prevBreakLevel, prev.isFoil)
   const [afterBreakAtk, afterBreakHp] = stats(newBreakLevel, prev.isFoil)
   const [finalAtk, finalHp] = stats(newBreakLevel, next.isFoil)
@@ -365,7 +359,7 @@ export function addCard(state, card, { isFoil = false, random = Math.random } = 
   const wasFoil = existing?.isFoil === true
   const previous = { breaks: existing?.breaks ?? 0, isFoil: wasFoil }
   const foilUpgradeFromNormal = Boolean(existing && !wasFoil && isFoil)
-  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0, isFoil }
+  if (!existing) state.cards[card.id] = { breaks: 0, wins: 0, kills: 0, isFoil }
   else if (existing.breaks < MAX_BREAKS) {
     existing.breaks++
     gain = 'break'
@@ -384,6 +378,6 @@ export function addCard(state, card, { isFoil = false, random = Math.random } = 
     foilRevealMode = random() < reversalRate ? 'reversal' : 'direct'
   }
   if (state.team.length < 3 && !state.team.includes(card.id)) state.team.push(card.id)
-  return { id: card.id, gain, dustGain, breaks: owned.breaks, coating: owned.coating, drawnIsFoil: isFoil,
+  return { id: card.id, gain, dustGain, breaks: owned.breaks, drawnIsFoil: isFoil,
     foilUpgradeFromNormal, foilRevealMode, ...revealDelta(card, previous, owned, gain, dustGain) }
 }

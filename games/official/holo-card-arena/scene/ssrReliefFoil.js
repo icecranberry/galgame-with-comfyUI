@@ -53,9 +53,10 @@ vec3 emboss(vec3 ink,vec2 uv,vec3 halfEye,float amount) {
   if(uIsFoil>.5) {
     float slash;
     float coat=kiraSweepMask(uv,slash);
-    vec3 flashes=kiraDust(uv,vec2(37.,51.),uTilt,uTime,.92,0.);
-    float peak=pow(spec,3.)*ridge*swath*amount;
-    light+=coat*peak*(kiraSpectrum(rake*2.4+h.x+n.x)*.28+flashes*1.9);
+    vec3 flashes=kiraDust(uv,vec2(28.,39.),uTilt,uTime*.5,.90,0.);
+    float crest=ridge*swath*amount*(.28+.72*spec);
+    vec3 holo=kiraPrism(rake*1.95+h.x*.85+n.x*.55+.06*uTime);
+    light+=coat*(crest*holo*.20+pow(spec,1.5)*ridge*amount*flashes*1.1);
   }
   return screenSsr(base,light);
 }
@@ -126,10 +127,18 @@ vec3 crystalFrame(vec2 p,float edge,vec3 halfEye) {
   float orbit=atan(p.y-.5,p.x-.5+.000001)/SSR_TAU;
   float sweep=gildedSweep(p);
   vec3 hue=alloy(orbit*1.85+.52*facets.x+dot(uTilt,vec2(1.12,-.73))+.12*sin(uTime*.41));
+  vec3 cutTint=champagne*.19+hue*.11;
+  if(uIsFoil>.5) {
+    float slash;
+    float coat=kiraSweepMask(p,slash);
+    vec3 crystalPrism=kiraPrism(orbit*2.+facets.x*1.55+facets.y*.95+dot(uTilt,vec2(1.35,-.85))+.09*uTime);
+    hue=mix(hue,crystalPrism,.46*coat);
+    cutTint=mix(cutTint,crystalPrism*.24,coat);
+  }
   float trench=reliefLine(edge-.012,.0021)+reliefLine(edge-.031,.0014);
   vec3 metal=hue*(.16+.16*facets.y+.10*plane+.79*shine)+vec3(.032,.014,.029);
   metal*=1.-.78*min(1.,trench);
-  metal=screenSsr(metal,(champagne*.19+hue*.11)*(cut+.45*exp(-abs(cleavage)*56.))*(.40+shine));
+  metal=screenSsr(metal,cutTint*(cut+.45*exp(-abs(cleavage)*56.))*(.40+shine));
   float gild=reliefLine(edge-.005,.0015)+reliefLine(edge-.036,.0017);
   return metal+champagne*gild*(.50+1.23*sweep)+pearl*shine*shine*.27;
 }
@@ -193,8 +202,9 @@ vec3 ssrFace(vec2 p) {
   if(uIsFoil>.5) {
     float slash;
     float mask=kiraSweepMask(p,slash);
-    vec3 refraction=kiraDust(p+uTilt*.061,vec2(10.,15.),uTilt,uTime,.936,.24);
-    color+=refraction*mask*(1.-smoothstep(.035,.44,protectedFace))*(1.-frame)*.73;
+    vec3 refraction=kiraDust(p+uTilt*.061,vec2(11.,16.),uTilt,uTime*.7,.91,.18);
+    refraction*=.6+.7*kiraPrism(p.x*1.8-p.y*1.2+uTime*.15);
+    color+=refraction*mask*(1.-smoothstep(.035,.44,protectedFace))*(1.-frame)*.48;
   }
   return fittings(color,p);
 }

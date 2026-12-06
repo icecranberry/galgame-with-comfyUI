@@ -15,12 +15,25 @@ float perimeterGlint(vec2 centered, float t) {
 }
 `
 
+const titaniumFoilOptics = `
+vec3 titaniumFoilHue(float angle) {
+  return mix(vec3(.68,.82,1.),vec3(.88,.76,.98),smoothstep(-.28,.28,angle));
+}
+`
+
 const vertexShader = `
 varying vec2 printUV;
 varying vec2 uTilt;
+#if BACK_DETAIL == 1
+varying float vInspectionStrip;
+#endif
 uniform float uTime;
 void main() {
   printUV = uv;
+#if BACK_DETAIL == 1
+  vec3 world = (modelMatrix * vec4(position,1.)).xyz;
+  vInspectionStrip = world.x + .37 * world.y - .08;
+#endif
   vec3 eye = normalize(-modelViewMatrix[3].xyz);
   uTilt = vec2(dot(eye, normalize(modelViewMatrix[0].xyz)), dot(eye, normalize(modelViewMatrix[1].xyz)));
 #if BACK_LEVEL >= 2
@@ -32,11 +45,17 @@ void main() {
 
 const fragmentShader = `
 uniform sampler2D baseMap, backMaskMap;
-uniform sampler2D kiraBackPrint;
 uniform float uFoilCue;
+#if BACK_DETAIL == 1
+varying float vInspectionStrip;
+uniform float uInspectionLight;
+#endif
 uniform float uTime, uRarityLevel;
 varying vec2 printUV, uTilt;
 ${kiraOptics}
+#if BACK_LEVEL == 1
+${titaniumFoilOptics}
+#endif
 #if BACK_LEVEL == 0
 ${archiveFoilOptics}
 #endif
@@ -304,7 +323,7 @@ void main() {
   float facetLip=.95*lineAt(d-.467,.0021)+.42*lineAt(d-.482,.0009);
   color=mix(color,alloy,clamp(facetLip*coreKeep,0.,1.));
   color=mix(color,alloy,orbitChips(q-uTilt*.012,t)*max(m.a,smoothstep(.16,.45,metal))*.81);
-  color+=vec3(.97,.96,1.)*m.g*traceLight(uv,t)*.30;
+  color+=vec3(.86,.90,.96)*m.g*traceLight(uv,t)*.28;
   color+=platinum*.048*relief;
 #endif
 #if BACK_LEVEL == 4
@@ -334,75 +353,59 @@ void main() {
   color+=color*vec3(.18,.10,.21)*silk*(1.-m.a)*(1.-metal);
   color=editionPerimeter(color,ink,uv);
 #endif
+#if BACK_LEVEL != 4
   if(uIsFoil > (BACK_LEVEL == 2 ? .01 : .5)) {
     float slash;
     float mask=kiraSweepMask(uv,slash);
 #if BACK_LEVEL == 0
     vec3 prism=kiraSpectrum(rake*.9+edge*6.);
+#elif BACK_LEVEL == 1
+    vec3 prism=titaniumFoilHue(uTilt.x+.38*(uv.x-uv.y));
 #else
     vec3 prism=kiraSpectrum(rake*.9+edge*6.+.08*sin(uTime*.71));
 #endif
 #if BACK_LEVEL == 0
     color=archiveFoil(color,uv,uTilt,mask*(1.-metal),.52);
-#elif BACK_LEVEL == 1
-    float foilRake=(rake-.08)/.09;
-    float silverGlint=exp(-foilRake*foilRake)*smoothstep(.04,.28,length(uTilt));
-    color=kiraScreen(color,mask*prism*metal*silverGlint*.10);
 #endif
 #if BACK_LEVEL == 3
-    prism=mix(champagneFace,prism,.42);
+    // Ultra-restrained champagne-amethyst opal trim: preserves deep royal plum ground without beige/olive haze.
+    vec3 jewelTint=mix(vec3(.78,.88,1.),prism,.75);
+    prism=mix(champagnePeak,jewelTint,.65);
   #if BACK_DETAIL == 1
     float openIce=(1.-texture2D(machiningMap,uv).a)*(1.-m.a)*(1.-metal);
-    float crystalFlash=pow(max(0.,dot(normalize(vec3(crystal.xy*1.5,1.)),halfEye)),16.);
-    float fire=openIce*(.16+.84*crystalFlash)+relief*metal;
-    color+=mask*fire*prism*(stars(q,32.,71.,halfEye)*.92+kiraDust(uv,vec2(118.,164.),uTilt,uTime,.90,0.)*.46);
+    float facetCatch=pow(max(0.,dot(normalize(vec3(crystal.xy*1.5,1.)),halfEye)),8.);
+    float shardEdge=1.-smoothstep(0.,max(.024,fwidth(q.y)*10.),crystal.z);
+    float sheenBeam=exp(-pow((rake+.04-.06*sin(uTime*.48))/.11,2.));
+    vec3 fineRidges=openIce*shardEdge*jewelTint*(.032+.075*facetCatch);
+    vec3 silkRibbon=openIce*jewelTint*sheenBeam*.038;
+    float dialArc=m.a*(1.-logo)*exp(-abs(length(q)-.230)*44.);
+    vec3 innerRing=dialArc*jewelTint*.11;
+    float tinyStars=stars(q,34.,71.,halfEye)*.38;
+    vec3 tinyDust=kiraDust(uv,vec2(108.,150.),uTilt,uTime,.93,0.)*mix(vec3(.96,.94,1.),jewelTint,.65);
+    vec3 rimGleam=(relief*.115+smoothstep(.65,.95,metal)*.020)*prism;
+    color=kiraScreen(color,mask*(fineRidges+silkRibbon+innerRing+openIce*(jewelTint*tinyStars+tinyDust*.26)+rimGleam));
+  #else
+    float openField=(1.-m.a)*(1.-metal);
+    float sheenLow=exp(-pow((rake+.04-.06*sin(uTime*.48))/.11,2.));
+    vec3 silkLow=openField*jewelTint*sheenLow*.035;
+    vec3 dustLow=openField*kiraDust(uv,vec2(52.,72.),uTilt,uTime,.91,0.)*jewelTint*.26;
+    vec3 rimLow=(relief*.115+metal*.022)*prism;
+    color=kiraScreen(color,mask*(silkLow+dustLow+rimLow));
   #endif
 #endif
     float rail=lineAt(edge-.015,.0022);
-  #if BACK_LEVEL == 4
-    // Reserve the diamond tips and inset CNC corners for the foil's sharp fire.
-    float tip=lineAt(abs(q.x)*1.46+abs(q.y)-.467,.0039)*pow(abs(cos(atan(q.y,q.x+.0001)*2.)),20.);
-    float corners=pow(abs(cos(atan(q.y,q.x+.0001)*2.+1.57)),28.)*rail;
-    float flare=pow(.5+.5*cos(uTime*1.21-rake*8.+uv.x*15.),11.);
-    color+=(tip+corners)*flare*mask*mix(prism,vec3(.99,.98,1.),.70)*.86;
+  #if BACK_LEVEL == 1
+    float glint=(rake-.06)/.075;
+    color=kiraScreen(color,rail*(prism*mask*(.035+.15*exp(-glint*glint))+silver*slash*.12));
   #else
-    color=kiraScreen(color,prism*rail*mask*(.07+.20*exp(-abs(rake)*15.)));
+    color=kiraScreen(color,prism*rail*mask*(BACK_LEVEL == 3 ? .09 : .07)+prism*rail*mask*((BACK_LEVEL == 3 ? .12 : .20)*exp(-abs(rake)*15.)));
   #if BACK_LEVEL == 2
     vec2 plate=abs(vec2(uv.x,1.-uv.y)*vec2(640.,896.)-vec2(320.,836.))-vec2(163.,19.);
     float plateEdge=max(max(plate.x,plate.y),(plate.x+plate.y+8.)*.7071);
     color=kiraScreen(color,prism*lineAt(plateEdge+1.,1.05)*mask*(.22+.24*cos(rake*9.)*cos(rake*9.)));
   #endif
   #endif
-    vec2 px=vec2(uv.x,1.-uv.y)*vec2(640.,896.);
-#if BACK_LEVEL == 3
-    vec2 stamp=(px-vec2(402.,804.))/vec2(116.,22.);
-    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(1.)))) {
-      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
-      color=mix(color,mix(champagneFace,prism,.22),mark*mask);
-    }
-#elif BACK_LEVEL == 2
-    // The edition name is engraved permanently. The star and first word
-    // of the existing foil stamp register in the second line of the plaque.
-    vec2 stamp=(px-vec2(301.,837.))/vec2(116.,22.)/.80;
-    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(.407,1.)))) {
-      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
-      vec3 etched=mix(vec3(.058,.049,.060),prism*.27,.28+.23*cos(rake*13.+uTime));
-      color=mix(color,etched,mark*mask);
-    }
-#else
-    vec2 stamp=(px-(BACK_LEVEL == 0 ? vec2(438.,823.) : vec2(465.,838.)))/vec2(116.,22.);
-    if(all(greaterThanEqual(stamp,vec2(0.))) && all(lessThanEqual(stamp,vec2(1.)))) {
-      float mark=texture2D(kiraBackPrint,vec2(stamp.x,1.-stamp.y)).a;
-    #if BACK_LEVEL == 4
-      vec3 etched=mix(vec3(.22,.27,.35),prism*.72,pow(.5+.5*cos(rake*17.+uTime),4.));
-    #elif BACK_LEVEL == 0
-      vec3 etched=mix(vec3(.80,.84,.91),prism,.24);
-    #else
-      vec3 etched=mix(vec3(.62,.66,.76),prism,pow(.5+.5*cos(rake*17.+uTime),4.));
-    #endif
-      color=mix(color,etched,mark*.94*mask);
-    }
-#endif
+#if BACK_LEVEL != 1
     if(uFoilCue>.5) {
       float breath=.44+.56*pow(.5+.5*cos(uTime*3.1+uv.y*7.-uv.x*4.1),2.);
       vec2 corner=(abs(uv-.5)-vec2(.456,.460))*vec2(1.,1.4);
@@ -410,10 +413,34 @@ void main() {
       float halo=exp(-dot(corner,corner)*910.);
       color+=mask*breath*(prism*(halo*.24+rail*.39)+vec3(.90,.94,1.)*star*.88);
     }
-#if BACK_LEVEL != 2 && BACK_LEVEL != 3
+  #if BACK_LEVEL != 2 && BACK_LEVEL != 3
     color+=kiraSlash(uv,slash);
+  #endif
 #endif
   }
+#endif
+#if BACK_DETAIL == 1
+  // A stationary stripbox crosses the actual printed die as the model passes beneath it.
+  if (uInspectionLight > 0.) {
+    float broad = exp(-12.*vInspectionStrip*vInspectionStrip);
+    float sharp = exp(-24.*abs(vInspectionStrip));
+  #if BACK_LEVEL == 0
+    vec3 bounce = vec3(.78,.83,.89)*sharp*(.09*relief+.18*lineAt(edge-.014,.004));
+  #elif BACK_LEVEL == 1
+    vec3 bounce = silver*(broad*(.065+.024*grain)+sharp*(.35*metal+.09*relief));
+  #elif BACK_LEVEL == 2
+    // Reuse the record's registered groove reflections, with a narrow catch on the rails.
+    vec3 bounce = (max(color-ink,vec3(0.))*1.45 + vec3(.09)*m.g)*broad + silver*.24*sharp*relief;
+  #elif BACK_LEVEL == 3
+    vec3 bounce = champagneFace*(.15*metal+.28*relief+.19*m.g)*sharp
+                + vec3(.15,.045,.20)*broad*(.4+crystal.x)*(1.-m.a)*(1.-metal);
+  #else
+    float tooling=texture2D(machiningMap,uv).a;
+    vec3 bounce = vec3(.86,.90,.96)*(.34*metal+.26*relief)*sharp*tooling;
+  #endif
+    color += uInspectionLight*bounce;
+  }
+#endif
   gl_FragColor=vec4(max(color,vec3(0.)),1.);
   #include <colorspace_fragment>
 }
@@ -430,15 +457,16 @@ export function createBackMaskTexture(mask, anisotropy) {
   return texture
 }
 
-export function createBackMaterial(baseMap, mask, kiraBackPrint, rank, time, fullDetail, machining) {
+export function createBackMaterial(baseMap, mask, rank, time, fullDetail, machining) {
   return new T.ShaderMaterial({
     name: 'CardBackHoloShader',
     defines: { BACK_LEVEL: rank, BACK_DETAIL: Number(fullDetail) },
     uniforms: {
-      baseMap, backMaskMap: { value: mask }, kiraBackPrint: { value: kiraBackPrint },
+      baseMap, backMaskMap: { value: mask },
       ...(machining && { machiningMap: { value: machining } }),
       uRarityLevel: { value: rank }, uTime: time,
       uIsFoil: { value: 0 }, uFoilSweep: { value: 1 }, uFoilCue: { value: 0 },
+      uInspectionLight: { value: 0 },
     },
     vertexShader, fragmentShader, toneMapped:false,
   })
@@ -461,11 +489,17 @@ export function finishBevel(stock, surface, rank, width, height) {
       #define KIRA_CLOCK uBackTime
       #define KIRA_UR ${Number(rank === 4)}
       ${kiraOptics}
+      ${rank === 1 ? titaniumFoilOptics : ''}
       ${rank === 4 ? platinumEdge : ''}`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
       float rimSlash;
       float rimCoat=kiraSweepMask(vec2(-vBackCoord.x,vBackCoord.y)+.5,rimSlash);
+      #if KIRA_UR == 1
+      float frontLip=1.-smoothstep(-.04,.30,vBackView.z);
+      rimCoat*=frontLip;
+      rimSlash*=frontLip;
+      #endif
       roughnessFactor=mix(roughnessFactor,.18,rimCoat);
       metalnessFactor=mix(metalnessFactor,.94,rimCoat);
     `)
@@ -479,7 +513,9 @@ export function finishBevel(stock, surface, rank, width, height) {
       vec2 tilt=mix(vBackView.xy*vec2(-1.,1.),vBackView.xy,back)+breath;
       float gate=mix(frontOpalGate(panel+.5,tilt,edgeTime),opalGate(panel+.5,tilt,edgeTime),back);
       vec3 hue=opalSpectrum(dot(panel+.5,vec2(1.79,1.16))+dot(tilt,vec2(1.21,-.78))+.12*sin(edgeTime*.57));
-      vec3 silver=mix(vec3(.86,.88,.92),hue,gate*.94);
+      vec3 plat=mix(vec3(.78,.81,.87),vec3(.92,.93,.96),clamp(.5+.5*studio,0.,1.));
+      vec3 urHue=mix(plat,hue,1.-back);
+      vec3 silver=mix(vec3(.86,.88,.92),urHue,gate*.94);
       outgoingLight=silver*(.72+.33*studio/(.84+studio))+
                     vec3(.12)*back*perimeterGlint(vBackCoord,uBackTime);
       #endif
@@ -494,6 +530,10 @@ export function finishBevel(stock, surface, rank, width, height) {
       float phase=dot(panelUV,vec2(1.25,.78))+dot(vBackView.xy,vec2(1.2,-.74))+.08*sin(uBackTime*.83);
       float beam=pow(.5+.5*cos(phase*6.2831853),9.);
       vec3 mirror=mix(vec3(.77,.81,.90),kiraSpectrum(phase+.4),beam*.87)*(.56+.66*studio/(.39+studio));
+      ${rank === 1 ? `
+      vec3 titanium=mix(vec3(.71,.76,.83),titaniumFoilHue(vBackView.x),beam*.24);
+      mirror=mix(mirror,titanium*(.70+.24*studio/(.39+studio)),back);
+      rimSlash*=1.-back;` : ''}
       ${rank === 2 || rank === 3 ? 'rimSlash*=1.-back;' : ''}
       outgoingLight=mix(outgoingLight,mirror,rimCoat*.89)+kiraSlash(panelUV,rimSlash);
       ${rank === 2 || rank === 3 ? `

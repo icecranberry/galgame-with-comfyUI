@@ -327,7 +327,7 @@
     }
 
     function fireDecodedSample(cueKey, spec, buffer, opts = {}) {
-      if (disposed || !buffer || !ctx || !buses || state.muted || state.effects <= 0.005) return null
+      if (disposed || opts.signal?.aborted || !buffer || !ctx || !buses || state.muted || state.effects <= 0.005) return null
       const audio = ctx
       const now = audio.currentTime
       const src = trackNode(audio.createBufferSource())
@@ -358,18 +358,16 @@
         duckBgm(spec.duckDb, spec.duckHold ?? 0.22, 0.34)
       }
 
-      let stingerEntry = null
-      if (opts.trackStinger) {
-        stingerEntry = {
-          stop() {
-            try { voiceGain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.02) } catch {}
-            try { src.stop(audio.currentTime + 0.06) } catch {}
-          }
-        }
-        activeStingers.add(stingerEntry)
+      function fadeOut() {
+        try { voiceGain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.02) } catch {}
+        try { src.stop(audio.currentTime + 0.06) } catch {}
       }
+      const stingerEntry = opts.trackStinger && { stop: fadeOut }
+      if (stingerEntry) activeStingers.add(stingerEntry)
+      opts.signal?.addEventListener('abort', fadeOut, { once: true })
 
       src.onended = () => {
+        opts.signal?.removeEventListener('abort', fadeOut)
         if (stingerEntry) activeStingers.delete(stingerEntry)
         allNodes.delete(src)
         allNodes.delete(voiceGain)
@@ -664,9 +662,12 @@
       return triggerCue(cueKey, { pan, scale, rate, delay, cooldownScale: speed > 1 ? 0.74 : 1, cooldownKey: `status:${kind}:${side}` })
     }
 
-    function playCardClassSelect(classId = 'saber', scale = 1, pan = 0) {
-      const cueKey = cuesMod ? cuesMod.resolveCardClassCue(classId) : `card_${classId}`
-      return triggerCue(cueKey, { pan, scale, cooldownKey: `card-class:${classId}` })
+    const classCue = classId => cuesMod ? cuesMod.resolveCardClassCue(classId) : `card_${classId}`
+    function prepareCardClassSelect(classId = 'saber') {
+      if (canPlayEffects()) void loadBuffer(scoreMod?.SFX_MANIFEST[classCue(classId)]?.file)
+    }
+    function playCardClassSelect(classId = 'saber', scale = 1, pan = 0, signal) {
+      return triggerCue(classCue(classId), { pan, scale, signal, cooldownKey: `card-class:${classId}` })
     }
 
     function playCardMaterialFoley(rarity = 'N', foil = false, action = 'flip', pan = 0) {
@@ -759,6 +760,7 @@
       combatImpact,
       playKnockoutRelease,
       playCardMaterialFoley,
+      prepareCardClassSelect,
       playCardClassSelect,
       duckBgm,
       updatePackTearAudio,

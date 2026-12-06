@@ -1,7 +1,6 @@
-import { brushFoil, paperCharacterGlints, paperMosaic, paperSpectrum, paperStardust, paperStars } from './paperDiffraction.js'
+import { brushFoil, paperCharacterGlints, paperPlatinumMosaic, paperPlatinumSpectrum, paperStardust, paperStars } from './paperDiffraction.js'
 import { UR_SCENE_CROP, UR_SCENE_TRAVEL } from './urRegistration.js'
 
-import { opalInk } from './opalPearl.js'
 import { engraveUrSubject } from './urSubjectEtching.js'
 
 // All three foil plates are registered to the 640 × 896 card print.
@@ -27,11 +26,13 @@ export function drawUrSceneReflection(c, tilt, lift, time, hasSubject, face) {
   }
   c.globalCompositeOperation='screen'
   const wash=c.createLinearGradient(0,0,width,height*.73)
-  for(let i=0;i<=8;i++) wash.addColorStop(i/8,opalInk(i/8-tilt*1.6+lift*.78+.09*Math.sin(time*.56),.18+.09*Math.sin(i*.73)**2))
+  wash.addColorStop(0,'rgba(176,196,226,.12)')
+  wash.addColorStop(.5,'rgba(222,226,236,.16)')
+  wash.addColorStop(1,'rgba(172,190,220,.12)')
   c.fillStyle=wash;c.fillRect(0,0,width,height)
-  paperMosaic(c, tilt, lift, time)
-  c.globalAlpha *= .18
-  brushFoil(c,paperSpectrum(c,tilt,lift,time,.24))
+  paperPlatinumMosaic(c, tilt, lift, time)
+  c.globalAlpha *= .19
+  brushFoil(c,paperPlatinumSpectrum(c,tilt,lift,time,.26))
   c.restore()
 }
 
@@ -78,7 +79,7 @@ function silhouetteLight(c, embossing, dx, dy, ink) {
   c.drawImage(reflection, 0, 0, width, height)
 }
 
-export function drawUrEmbossing(c, embossing, tilt, lift, time) {
+export function drawUrEmbossing(c, embossing, tilt, lift, time, isFoil = false) {
   const { mask, reflection, ctx } = embossing
   const w = mask.width, h = mask.height
   // Project the softbox onto the fixed engraved print. Only deposited ink can
@@ -104,8 +105,8 @@ export function drawUrEmbossing(c, embossing, tilt, lift, time) {
   const angle = -1.97 - time * 0.33 + tilt * 2.6 + lift * 1.7
   const radius = Math.max(1.0, w * 0.0033)
   const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius
-  silhouetteLight(c, embossing, x, y, '#e5edf67a')
-  silhouetteLight(c, embossing, -x, -y, '#eadcdb4f')
+  silhouetteLight(c, embossing, x, y, isFoil ? '#5df5ff9e' : '#e5edf67a')
+  silhouetteLight(c, embossing, -x, -y, isFoil ? '#ff79d380' : '#eadcdb4f')
   ctx.clearRect(0,0,w,h)
   ctx.save()
   ctx.globalCompositeOperation='source-over'
@@ -118,8 +119,8 @@ export function drawUrEmbossing(c, embossing, tilt, lift, time) {
   ctx.save()
   ctx.globalCompositeOperation='source-over'
   ctx.scale(w/width,h/height)
-  paperStardust(ctx,time,tilt)
-  paperStars(ctx,tilt,lift,time,1.05)
+  paperStardust(ctx,time,tilt,isFoil)
+  paperStars(ctx,tilt,lift,time,isFoil ? 1.50 : 1.05,isFoil)
   ctx.restore()
   ctx.globalCompositeOperation='destination-in'
   ctx.drawImage(embossing.starMask,0,0,w,h)

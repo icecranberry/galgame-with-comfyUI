@@ -68,7 +68,7 @@ function sample(track, phase, t, length) {
     rock:Math.sin(rock*Math.PI*2)*.40*Math.sin(Math.PI*rock)**.22,
     push:.065*foilPush+.045*impact,
     shake:.026*impact+(first && ['SR','SSR','UR'].includes(c.rarity) ? .015*newHit : 0),
-    compact:track.compact}
+    compact:track.compact, multiCard:track.multiCard}
 }
 
 // A single clock owns each slot's flip, effects, score roll and sound cues.
@@ -88,7 +88,7 @@ export class PackRevealChoreographer {
       if (tr.breakOnly && !tr.current) tr.start = Math.max(tr.start,(now-tr.origin)/1000)
     }
   }
-  play(entries, {compact = false, manual = false, reduced = false, append = false} = {}) {
+  play(entries, {compact = false, manual = false, multiCard = entries.length > 1, reduced = false, append = false} = {}) {
     if (!append) this.finish()
     const running = this.active
     const origin = performance.now()
@@ -97,7 +97,7 @@ export class PackRevealChoreographer {
       const sequence = phases(card)
       const ordinaryFlip = sequence.length === 0
       const quickCascade = ordinaryFlip || sequence.length === 1 && sequence[0][0] === 'new'
-      return {card,index,origin,sequence,compact,manual,ordinaryFlip,quickCascade,hasFoil:isFoilReveal(card),
+      return {card,index,origin,sequence,compact,manual,multiCard,ordinaryFlip,quickCascade,hasFoil:isFoilReveal(card),
         cutIn:sequence[0]?.[0]==='cutin',breakOnly:sequence[0]?.[0]==='ascend',
         flipAt:compact && quickCascade ? ordinary++ * .055 : 0, flipped:false, current:null}
     })

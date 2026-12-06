@@ -65,7 +65,7 @@ const substrateInks = [
   ['#30363d', '#151a20', '#222930', '#101419'],
   ['#202020', '#1b1b1b', '#161616', '#101010'],
   ['#1a122b', '#0d0916', '#181124', '#100c18'],
-  ['#f2f5fc', '#eff2fa', '#e1e6ef', '#d1d9e8'],
+  ['#dfe5ef', '#dbe1ec', '#cdd5e4', '#bcc7da'],
 ]
 const emblemScale = [0.80, 0.84, 0.60, 0.49, 0.39]
 
@@ -403,8 +403,8 @@ function paperCeramic(ctx,tiltX,tiltY,time) {
   const gradient=ctx.createLinearGradient((center-.54)*dx/norm,(center-.54)*dy/norm,(center+.54)*dx/norm,(center+.54)*dy/norm)
   for(let i=0;i<=24;i++) {
     const d=(i/24-.5)*1.08
-    const a=.13*Math.exp(-((d/.22)**2))+.10*Math.exp(-(((d+.027)/.085)**2))
-    gradient.addColorStop(i/24,'rgba('+ (d<0?'213,234,255':'255,231,239')+','+a+')')
+    const a=.10*Math.exp(-((d/.22)**2))+.08*Math.exp(-(((d+.027)/.085)**2))
+    gradient.addColorStop(i/24,'rgba('+ (d<0?'210,219,235':'184,196,216')+','+a+')')
   }
   ctx.fillStyle=gradient;ctx.fillRect(0,0,WIDTH,HEIGHT)
   ctx.strokeStyle=gradient;ctx.lineWidth=.50;ctx.stroke(threads)
@@ -435,7 +435,8 @@ function paperJewelFlares(ctx,tiltX,tiltY,time) {
 // Batch the paper renderer's crystal faces by cut angle so the moving light
 // needs only one fill per orientation, even in the five-card pack view.
 let plumCuts
-function reflectPlumCuts(ctx,tiltX,tiltY,time) {
+const ssrFoilShardColors=['#5d5082','#4a6375','#725277']
+function reflectPlumCuts(ctx,tiltX,tiltY,time,isFoil=false) {
   if (!plumCuts) {
     plumCuts=Array.from({length:16},()=>new Path2D())
     let seed=21973
@@ -451,50 +452,40 @@ function reflectPlumCuts(ctx,tiltX,tiltY,time) {
   const tilt=Math.min(1,Math.hypot(tiltX,tiltY)*3)
   const pulse=.5+.5*Math.cos(time*.59)
   ctx.save()
-  ctx.fillStyle='#4a257a'
   for (const [i,face] of plumCuts.entries()) {
-    const align=.5+.5*Math.cos(i*Math.PI/8+tiltX*4.8+tiltY*3.2)
-    ctx.globalAlpha=.018+.038*align+(.06*pulse+.57*tilt)*align**15
+    const align=.5+.5*Math.cos(i*Math.PI/8+tiltX*4.8+tiltY*3.2+(isFoil?time*.35:0))
+    if (isFoil) {
+      ctx.fillStyle=ssrFoilShardColors[i%ssrFoilShardColors.length]
+      ctx.globalAlpha=.032+.055*align+(.04*pulse+.18*tilt)*align**6
+    } else {
+      ctx.fillStyle='#4a257a'
+      ctx.globalAlpha=.018+.038*align+(.06*pulse+.57*tilt)*align**15
+    }
     ctx.fill(face)
   }
   ctx.restore()
 }
 
-export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time = 0, foilSweep = 0) {
-  ctx.save()
-  ctx.translate(-width / 2, -height / 2)
-  ctx.scale(width / WIDTH, height / HEIGHT)
+function paintHighRankBack(ctx, width, rank, tiltX, tiltY, time, isFoil) {
   const pitch = tiltX * .9 + tiltY * .45
   const turn = 2 * Math.PI
-  if (rank < 2) {
-    if (rank === 0) {
-      if (foilSweep > 0) {
-        ctx.save()
-        clipKiraSweep(ctx, WIDTH, HEIGHT, foilSweep)
-        drawArchiveFoil(ctx, -tiltX, tiltY, true)
-        ctx.restore()
-      }
-      archiveBackDie(ctx, null, tiltX, tiltY)
-    } else {
-      const y = 395 + pitch * 640
-      const shine = ctx.createLinearGradient(300,y-202,328,y+198)
-      for (const [at,ink] of [[0,'#afc6e000'],[.5,'#afc6e020'],[1,'#afc6e000']]) shine.addColorStop(at,ink)
-      ctx.fillStyle = shine
-      ctx.fillRect(0,0,WIDTH,HEIGHT)
-      const foil = ctx.createLinearGradient(94+pitch*490,364,542+pitch*490,203)
-      for (const [at,ink] of [[0,'#607186'],[.27,'#8f9fb0'],[.48,'#f4f8ff'],[.57,'#cbd7e3'],[.81,'#66778b'],[1,'#8594a4']]) foil.addColorStop(at,ink)
-      standardBackDie(ctx, rank, foil)
-    }
-    ctx.restore()
-    return
-  }
   if (rank === 4) {
     paperCeramic(ctx,tiltX,tiltY,time)
-    reflectUrMachining(ctx,tiltX,tiltY,time)
-  }
-  else if (rank >= 2) {
+    reflectUrMachining(ctx,tiltX,tiltY,time,isFoil)
+  } else if (rank >= 2) {
     if (rank === 3) {
-      reflectPlumCuts(ctx,tiltX,tiltY,time)
+      reflectPlumCuts(ctx,tiltX,tiltY,time,isFoil)
+      if (isFoil) {
+        const veil=ctx.createLinearGradient(0,0,WIDTH,HEIGHT)
+        veil.addColorStop(0,'rgba(170,225,255,0)')
+        veil.addColorStop(.45,'rgba(205,190,255,.045)')
+        veil.addColorStop(.60,'rgba(245,215,190,.045)')
+        veil.addColorStop(1,'rgba(170,225,255,0)')
+        ctx.save()
+        ctx.globalCompositeOperation='screen'
+        ctx.fillStyle=veil;ctx.fillRect(0,0,WIDTH,HEIGHT)
+        ctx.restore()
+      }
     }
     reflectEditionDie(ctx,rank,tiltX,tiltY,time)
     if (rank === 3) {
@@ -502,9 +493,17 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       const face=ctx.createLinearGradient(90+shift,315,423+shift,531)
       for(const [at,ink] of [[0,champagne.valley],[.35,champagne.face],[.49,champagne.peak],[.66,champagne.valley],[1,champagne.face]]) face.addColorStop(at,ink)
       drawDie(ctx,rank,[dies[rank][0],face,champagne.face,champagne.peak])
+      if (isFoil) {
+        ctx.save()
+        ctx.globalCompositeOperation='screen'
+        const edgePrism=ctx.createLinearGradient(90+shift,315,423+shift,531)
+        for(const [at,ink] of [[0,'rgba(180,235,255,.09)'],[.50,'rgba(235,205,255,.11)'],[1,'rgba(255,230,190,.08)']]) edgePrism.addColorStop(at,ink)
+        drawDie(ctx,rank,[null,edgePrism,edgePrism,edgePrism])
+        ctx.restore()
+      }
     }
     if (rank === 2) {
-      reflectSrRecord(ctx, tiltX, tiltY, time, foilSweep)
+      reflectSrRecord(ctx, tiltX, tiltY, time, isFoil ? 1 : 0)
       drawLogo(ctx, rank)
       const x = 320 + tiltX * 440 - tiltY * 210
       const reflection = ctx.createLinearGradient(x-85,445,x+85,484)
@@ -531,12 +530,31 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
     if(rank===4) crystalFloor(ctx,tiltX,tiltY)
     else aperture(ctx,rank,'#15101e')
     ctx.clip()
+    if (rank === 3 && isFoil) {
+      ctx.save()
+      ctx.globalCompositeOperation='screen'
+      const ssrAura=ctx.createRadialGradient(320-tiltX*32,434-tiltY*32,20,320,434,205)
+      ssrAura.addColorStop(0,'rgba(160,220,255,.065)')
+      ssrAura.addColorStop(.55,'rgba(195,155,255,.075)')
+      ssrAura.addColorStop(1,'rgba(245,215,180,0)')
+      ctx.fillStyle=ssrAura
+      ctx.fillRect(90,190,460,490)
+      ctx.restore()
+      const wellRim=ctx.createLinearGradient(117,137,523,731)
+      wellRim.addColorStop(0,'rgba(170,225,255,.14)')
+      wellRim.addColorStop(.5,'rgba(205,175,255,.16)')
+      wellRim.addColorStop(1,'rgba(245,220,180,.14)')
+      ctx.strokeStyle=wellRim
+      ctx.lineWidth=5
+      ctx.stroke()
+    }
     ctx.translate(320,434)
     if (rank===4) for (let i=0;i<4;i++) {
       const z=(i/4+time*.20)%1, r=28+z*257
       ctx.save(); ctx.translate(-tiltX*(1-z)*54,-tiltY*(1-z)*54)
       ctx.globalAlpha=.84*Math.sin(Math.PI*z)
-      polygon(ctx,[0,-r,r*.69,0,0,r,-r*.69,0],null,z>.55?'#ffffff':'#ebd8ff',1.8)
+      const ink = z>.55 ? '#ffffff' : '#ebd8ff'
+      polygon(ctx,[0,-r,r*.69,0,0,r,-r*.69,0],null,ink,1.8)
       ctx.restore()
     }
     for (const [r, speed, ink] of [[134,.29,rank===3?champagne.face:'#f8fbff'],[103,-.37,rank===3?'#57455e':'#fffaf3']]) {
@@ -545,8 +563,10 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       ctx.strokeStyle=ink; ctx.lineWidth=rank===4 ? 1.35 : .95; ctx.setLineDash([9,6])
       ctx.beginPath(); ctx.arc(0,0,r,0,turn); ctx.stroke(); ctx.setLineDash([])
       for(let i=0;i<48;i++) {line(ctx,[0,r+6,0,r+(i%4===0?15:10)],ink,rank===3?1.15:1.9);ctx.rotate(turn/48)}
-      if (rank===4) {
-        ctx.strokeStyle=r>110?'#b4f4ff':'#e1ccff';ctx.lineWidth=2.3
+      if (rank===4 || isFoil) {
+        if (rank===4) ctx.strokeStyle=r>110?'#b4f4ff':'#e1ccff'
+        else ctx.strokeStyle=r>110?'#66f0ff':'#ff92dd'
+        ctx.lineWidth=rank===4?2.3:2.6
         ctx.beginPath();ctx.arc(0,0,r,time*.55+r,time*.55+r+.45);ctx.stroke()
       }
       ctx.restore()
@@ -565,12 +585,59 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
     if (rank===4) {
       const move=tiltX*115+36*Math.sin(time*.57)
       const glint=ctx.createLinearGradient(230+move,474,394+move,389)
-      glint.addColorStop(0,opalInk(0,0));glint.addColorStop(.45,opalInk(time*.1+tiltX,.76));glint.addColorStop(1,opalInk(0,0))
+      const clearInk = opalInk(0,0)
+      glint.addColorStop(0,clearInk)
+      glint.addColorStop(.45,opalInk(time*.1+tiltX,.76))
+      glint.addColorStop(1,clearInk)
       ctx.save();turnEmblem(ctx,rank)
       for (const blade of emblem) polygon(ctx,blade,glint)
       ctx.restore()
       paperJewelFlares(ctx,tiltX,tiltY,time)
     }
+  }
+}
+
+export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time = 0, foilSweep = 0) {
+  ctx.save()
+  ctx.translate(-width / 2, -height / 2)
+  ctx.scale(width / WIDTH, height / HEIGHT)
+  // Keep all reflection plates and Voronoi/hatch overlays strictly trimmed to the card perimeter.
+  ctx.beginPath()
+  ctx.rect(0, 0, WIDTH, HEIGHT)
+  ctx.clip()
+  const pitch = tiltX * .9 + tiltY * .45
+  if (rank < 2) {
+    if (rank === 0) {
+      if (foilSweep > 0) {
+        ctx.save()
+        clipKiraSweep(ctx, WIDTH, HEIGHT, foilSweep)
+        drawArchiveFoil(ctx, -tiltX, tiltY, true)
+        ctx.restore()
+      }
+      archiveBackDie(ctx, null, tiltX, tiltY)
+    } else {
+      const y = 395 + pitch * 640
+      const shine = ctx.createLinearGradient(300,y-202,328,y+198)
+      for (const [at,ink] of [[0,'#afc6e000'],[.5,'#afc6e020'],[1,'#afc6e000']]) shine.addColorStop(at,ink)
+      ctx.fillStyle = shine
+      ctx.fillRect(0,0,WIDTH,HEIGHT)
+      const foil = ctx.createLinearGradient(94+pitch*490,364,542+pitch*490,203)
+      for (const [at,ink] of [[0,'#607186'],[.27,'#8f9fb0'],[.48,'#f4f8ff'],[.57,'#cbd7e3'],[.81,'#66778b'],[1,'#8594a4']]) foil.addColorStop(at,ink)
+      standardBackDie(ctx, rank, foil)
+    }
+    ctx.restore()
+    return
+  }
+  if (foilSweep <= 0) {
+    paintHighRankBack(ctx, width, rank, tiltX, tiltY, time, false)
+  } else if (foilSweep >= 1) {
+    paintHighRankBack(ctx, width, rank, tiltX, tiltY, time, true)
+  } else {
+    paintHighRankBack(ctx, width, rank, tiltX, tiltY, time, false)
+    ctx.save()
+    clipKiraSweep(ctx, WIDTH, HEIGHT, foilSweep)
+    paintHighRankBack(ctx, width, rank, tiltX, tiltY, time, true)
+    ctx.restore()
   }
   ctx.restore()
 }

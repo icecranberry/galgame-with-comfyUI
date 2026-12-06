@@ -1,6 +1,8 @@
 import { reelDigit } from './statReel.js'
 import { revealStatRange } from './PackRevealChoreographer.js'
 import { createDoubleReveal } from './doubleReveal.js'
+import { badgeAngle, badgeX, badgeY } from './newBadge.js'
+import { createBreakDropFrame, maxBreakFinish } from './breakDropFrame.js'
 
 const limit = n => Math.min(1,Math.max(0,n))
 const el = (name, text) => {
@@ -106,13 +108,14 @@ export function createRevealOverlay(layer, artwork) {
     clear(tr.index)
     if (phase==='cutin') {
       const clip=createCutIn(c,artwork)
+      if (tr.multiCard) clip.root.classList.add('slot-cutin')
       clip.root.dataset.slot=tr.index
       layer.append(clip.root)
       slots.set(tr.index,clip)
       return
     }
     if (phase==='new') {
-      const root=el('new-reveal'+(tr.compact ? ' batch' : ''))
+      const root=el('new-reveal'+(tr.multiCard || tr.compact ? ' batch' : ''))
       root.dataset.slot=tr.index
       root.hidden=true
       const seal=el('new-seal'), rays=el('new-impact'), frame=el('new-register')
@@ -124,16 +127,16 @@ export function createRevealOverlay(layer, artwork) {
       for (let i=0;i<4;i++) frame.append(el('new-corner'))
       const caption=el('new-caption','// 首次收录')
       caption.append(el('new-rank',c.rarity))
-      seal.append(el('new-word','NEW'),caption)
+      seal.append(el('new-word','NEW!'),caption)
       root.append(rays,frame,seal)
       layer.append(root)
-      slots.set(tr.index,{root,seal,rays})
+      slots.set(tr.index,{root,seal,rays,frame})
       return
     }
     const foil=phase==='foil' || combined
     const ascend=phase==='ascend' || combined
     const doubleEffect=combined ? createDoubleReveal(layer,tr) : null
-    const classes=phase+(tr.compact ? ' batch' : '')
+    const classes=phase+(tr.compact || tr.multiCard ? ' batch' : '')
     const root=el('reveal-card-fx '+classes), statAnchor=el('reveal-stat-anchor '+classes)
     root.dataset.slot=statAnchor.dataset.slot=tr.index
     root.hidden=true
@@ -143,7 +146,7 @@ export function createRevealOverlay(layer, artwork) {
     const subtitle=el('reveal-subtitle',combined ? (c.isMaxBreakNow ? '满破达成 × 镀彩闪卡' : '界限突破 × 镀彩闪卡') :
       foil ? (c.didFoilUpgrade ? '闪卡升格' : '镀彩闪卡') : '界限突破')
     heading.append(title,subtitle)
-    const stamp=el('kira-die','✦ 闪 / KIRA'), stats=el('reveal-stat-jump')
+    const stats=el('reveal-stat-jump')
     const panel=el('reveal-register'), chain=[], crown=el('max-break-seal','★ MAX LIMIT BREAK ★')
     crown.hidden=true
     stats.append(el('jump-mult',combined ? '突破 '+c.prevBreakLevel+'→'+c.newBreakLevel+' · 闪卡 ×1.1' :
@@ -157,22 +160,22 @@ export function createRevealOverlay(layer, artwork) {
       counters.hp=statCounter(values,'HP',fromHp,toHp)
       stats.append(values)
     }
+    const dropFrame = ascend ? createBreakDropFrame(c.isMaxBreakNow) : null
     if (ascend) {
       panel.append(el('break-counter',c.prevBreakLevel+' → '+c.newBreakLevel))
       for (let i=1;i<=5;i++) {
         const gem=el('break-gem')
         panel.append(gem); chain.push(gem)
       }
-      heading.append(panel)
-      root.append(crown,el('ascend-trails'))
+      heading.append(crown,panel)
+      root.append(dropFrame.canvas,el('ascend-trails'))
     }
     root.append(heading)
-    if (foil) root.append(stamp)
     layer.append(root)
     statAnchor.append(stats)
     layer.append(statAnchor)
     const rect=layer.getBoundingClientRect()
-    slots.set(tr.index,{layerWidth:rect.width,root,heading,stamp,stats,statAnchor,crown,chain,counters,doubleEffect})
+    slots.set(tr.index,{layerWidth:rect.width,root,heading,stats,statAnchor,crown,chain,counters,doubleEffect,dropFrame})
   }
   function paint(tr,f,box) {
     const nodes=slots.get(tr.index)
@@ -182,41 +185,52 @@ export function createRevealOverlay(layer, artwork) {
     const foil=phase==='foil' || combined
     const ascend=phase==='ascend' || combined
     if (phase==='cutin') {
+      if (tr.multiCard) {
+        nodes.root.hidden = !box
+        if (!box) return
+        nodes.root.style.left = box.x+'px'
+        nodes.root.style.top = box.y+'px'
+        nodes.root.style.width = Math.min(box.width,box.statAnchor.width)+'px'
+      }
       nodes.paint(t,length)
       return
     }
     if (!nodes.root || !box) return
     nodes.root.hidden=t>=length
     nodes.doubleEffect?.paint(t,box)
-    const {root,seal,rays,heading,stamp,stats,crown,chain,counters,statAnchor}=nodes
+    const {root,seal,rays,heading,stats,crown,chain,counters,statAnchor}=nodes
     const width=box.width, height=width*1.4
     root.style.left=box.x+'px';root.style.top=box.y+'px';root.style.width=width+'px'
     const fade=limit((length-t)/(foil ? .24 : .17))
     const highNew=phase==='new' && ['SR','SSR','UR'].includes(tr.card.rarity)
-    nodes.spot=(!combined && (foil || ascend) || highNew) ? {box,foil,opacity:limit(t/.14)*fade*(highNew ? .49 : tr.compact ? .72 : .93)} : null
-    lightStage()
+    if (!tr.multiCard) {
+      nodes.spot=(!combined && (foil || ascend) || highNew) ? {box,foil,opacity:limit(t/.14)*fade*(highNew ? .49 : tr.compact ? .72 : .93)} : null
+      lightStage()
+    }
     if (seal) {
-      const hit=limit(t/.18), release=limit((t-.55)/.27)
-      const scale=1+.55*(1-hit)**3-.11*Math.sin(Math.PI*hit)-.15*release
-      seal.style.transform='translate(-50%,-50%) rotate('+(-13+6*hit)+'deg) scale('+scale+')'
+      const hit=limit(t/.16), rebound=limit((t-.16)/.16), dock=limit((t-.54)/.28)**2
+      const scale=1+.58*(1-hit)**2+.09*Math.sin(rebound*Math.PI)-.76*dock
+      seal.style.left=(50+(100*badgeX-50)*dock)+'%'
+      seal.style.top=(56+(100*badgeY-56)*dock)+'%'
+      seal.style.transform='translate(-50%,-50%) rotate('+(-16+9*hit+(badgeAngle+7)*dock)+'deg) scale('+scale+')'
+      seal.style.setProperty('--register-offset',((1-hit)*.09+.018*Math.sin(rebound*Math.PI))+'em')
+      seal.style.setProperty('--new-glint',(150-200*limit((t-.16)/.38))+'%')
+      nodes.frame.style.transform='rotate('+(-7+7*hit)+'deg) scale('+(1.19-.19*hit+.035*Math.sin(rebound*Math.PI))+')'
       root.style.opacity=String(limit(t/.035)*fade)
-      const spread=limit((t-.035)/.50)
-      rays.style.transform='scale('+(.64+.68*(1-(1-spread)**3))+')'
-      rays.style.opacity=String(1-spread*spread)
+      const spread=limit((t-.10)/.53)
+      rays.style.transform='scale('+(.54+.75*(1-(1-spread)**3))+')'
+      rays.style.opacity=String(limit(t/.10)*(1-spread*spread))
       return
     }
     root.style.setProperty('--head-inset',Math.max(10,115+height/2-box.y)+'px')
-    root.style.opacity=String(fade)
+    const finish=ascend && tr.card.isMaxBreakNow ? maxBreakFinish(t) : null
+    root.style.opacity=String(finish ? limit((length-t)/.085) : fade)
     const arrival=limit((t-(combined ? .15 : foil ? .49 : .20))/.105)
     heading.style.opacity=String(arrival)
     heading.style.transform='translateX(-50%) skewX(-10deg) rotate(-3deg) translateX('+((1-arrival)*-22)+'px)'
-    if (foil) {
-      const hit=limit((t-(combined ? .36 : .55))/.22)
-      stamp.style.opacity=String(limit(hit*5)*limit((length-t)/.26))
-      stamp.style.transform='rotate(8deg) scale('+(1+1.2*(1-hit)**3-.13*Math.sin(hit*Math.PI*2))+')'
-    }
     if (ascend) {
-      if (!combined && !tr.compact && width>185 && nodes.layerWidth>560) {
+      nodes.dropFrame.paint(t,box.roll,finish)
+      if (!combined && !tr.multiCard && !tr.compact && width>185 && nodes.layerWidth>560) {
         const side=box.x+width*.72+100<nodes.layerWidth ? 1 : -1
         const shoulder=Math.max(110,Math.min(nodes.layerWidth-110,box.x+side*width*.67))
         heading.style.left=(width/2+shoulder-box.x)+'px'
@@ -224,20 +238,19 @@ export function createRevealOverlay(layer, artwork) {
       root.style.setProperty('--rise',(-height*.48*f.pillar.head)+'px')
       root.style.setProperty('--rise-alpha',String(Math.sin(Math.PI*limit((t-.30)/.65))))
       chain.forEach((gem,i)=>{
-        const pending=i===tr.card.newBreakLevel-1 && f.level<tr.card.newBreakLevel
-        const pulse=limit((t-(tr.card.isMaxBreakNow ? .51+i*.052 : .49))/.19)
-        const flare=(tr.card.isMaxBreakNow || i===f.level-1) ? Math.sin(pulse*Math.PI) : 0
-        gem.classList.toggle('lit',i<f.level)
+        const pending=!finish && i===tr.card.newBreakLevel-1 && f.level<tr.card.newBreakLevel
+        const flare=finish ? Math.max(finish.flash,Math.sin(Math.PI*limit(finish.charge-i))) :
+          i===f.level-1 ? Math.sin(Math.PI*limit((t-.49)/.19)) : 0
+        gem.classList.toggle('lit',i<(finish ? finish.lit : f.level))
         gem.classList.toggle('pending',pending)
         gem.style.setProperty('--pending',String(.42+.58*Math.abs(Math.sin(t*17))))
         gem.style.setProperty('--burst',String(flare))
       })
-      const max=tr.card.isMaxBreakNow && t>=.67
+      const max=Boolean(finish?.released)
       crown.hidden=!max
       root.classList.toggle('maxed',max)
       if (max) {
-        const slam=limit((t-.67)/.19)
-        crown.style.setProperty('--slam',String(1+.9*(1-slam)**3-.10*Math.sin(slam*Math.PI)))
+        crown.style.setProperty('--slam',String(1+.16*finish.flash))
       }
     }
     const anchor=box.statAnchor

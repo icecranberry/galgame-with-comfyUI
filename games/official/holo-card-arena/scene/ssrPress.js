@@ -98,7 +98,7 @@ function prepareFrame() {
   frame = cutPath(0,0,640,896,11)
   frame.addPath(inner)
 }
-export function drawSsrFrame(c,tilt,lift,time) {
+export function drawSsrFrame(c,tilt,lift,time,isFoil=false) {
   prepareFrame()
   c.save()
   const shift=54*Math.sin(time*.37)+tilt*102+lift*63
@@ -106,12 +106,23 @@ export function drawSsrFrame(c,tilt,lift,time) {
   for(const [at,ink] of [[0,'#673792'],[.15,'#edc879'],[.26,'#705380'],[.45,'#442263'],[.58,'#ffdf91'],[.74,'#9862b7'],[.90,'#d5ae68'],[1,'#44234f']]) metal.addColorStop(at,ink)
   c.fillStyle=metal; c.fill(frame,'evenodd')
   c.save(); c.clip(frame,'evenodd')
-  c.strokeStyle='#ffdf9f77';c.lineWidth=1
+  if (isFoil) {
+    const prism=c.createLinearGradient(0,shift-40,640,896+shift)
+    for(const [at,ink] of [[0,'#46ecff52'],[.22,'#a473ff54'],[.46,'#ff6bc458'],[.7,'#ffe56d56'],[1,'#46ecff52']]) prism.addColorStop(at,ink)
+    c.fillStyle=prism; c.fillRect(0,0,640,896)
+    const shards=['#54f4ff4c','#ff77cf4c','#ffe9704c','#b788ff4c']
+    for(let i=0;i<32;i++) {
+      const x=(i*137)%640, y=(i*211)%896, s=36+(i%4)*16
+      c.fillStyle=shards[(i+Math.round(tilt*5))&3]
+      c.beginPath(); c.moveTo(x,y-s); c.lineTo(x+s*.9,y); c.lineTo(x,y+s); c.lineTo(x-s*.9,y); c.closePath(); c.fill()
+    }
+  }
+  c.strokeStyle=isFoil ? '#ffffff9e' : '#ffdf9f77';c.lineWidth=1
   for(let i=-896;i<640;i+=13) {c.beginPath();c.moveTo(i,0);c.lineTo(i+896,896);c.stroke()}
   c.restore()
-  c.strokeStyle='#f8d484';c.lineWidth=2.2;c.stroke(inner)
+  c.strokeStyle=isFoil ? '#a8f6ff' : '#f8d484';c.lineWidth=2.2;c.stroke(inner)
   c.strokeStyle='#351b47';c.lineWidth=2.6;c.stroke(cutPath(19,19,602,858,25))
-  c.strokeStyle='#ffdf9c';c.lineWidth=1.3;c.stroke(cutPath(4,4,632,888,16))
+  c.strokeStyle=isFoil ? '#ff9de0' : '#ffdf9c';c.lineWidth=1.3;c.stroke(cutPath(4,4,632,888,16))
   c.restore()
 }
 export function drawSsrFittings(c,time,tilt) {
@@ -123,7 +134,7 @@ export function drawSsrFittings(c,time,tilt) {
   c.moveTo(x+cut,y);c.lineTo(x+w,y);c.lineTo(x+w-cut,y+h);c.lineTo(x,y+h);c.closePath();c.fill()
   c.fillStyle=glint;c.fillRect(34,724,182,1.5);c.restore()
 }
-export function drawSsrAtmosphere(c,time,tilt,lift,guide) {
+export function drawSsrAtmosphere(c,time,tilt,lift,guide,isFoil=false) {
   prepareFrame()
   c.save()
   c.clip(inner)
@@ -139,13 +150,19 @@ export function drawSsrAtmosphere(c,time,tilt,lift,guide) {
   for(let i=0;i<3;i++){
     const x=90+i*207+32*Math.sin(time*.38+i)+tilt*16
     const ray=c.createLinearGradient(x,0,x+114,65)
-    ray.addColorStop(0,'#ffe08a00');ray.addColorStop(.49,i===1?'#bf86ff26':'#ffe08a2c');ray.addColorStop(1,'#ffe08a00')
+    if (isFoil) {
+      const tint=i===0 ? '#4beeff1e' : i===1 ? '#ff70cc1e' : '#ffe6681e'
+      ray.addColorStop(0,'#ffffff00');ray.addColorStop(.49,tint);ray.addColorStop(1,'#ffffff00')
+    } else {
+      ray.addColorStop(0,'#ffe08a00');ray.addColorStop(.49,i===1?'#bf86ff26':'#ffe08a2c');ray.addColorStop(1,'#ffe08a00')
+    }
     c.fillStyle=ray;c.beginPath();c.moveTo(x,0);c.lineTo(x+104,0);c.lineTo(x-125,685);c.lineTo(x-325,685);c.fill()
   }
+  const motes=isFoil ? ['#5ef5ff6e','#ff7bd06e','#ffe8706e','#b788ff58'] : ['#ffe39dad','#b967ff48']
   for(let i=0;i<22;i++){
     const x=((i*97+55*Math.sin(i))%600)+12+tilt*(i%3?18:38)
     const y=856-((i*193+time*(8+i%9)+lift*18)%844)
-    c.fillStyle=i%3?'#ffe39dad':'#b967ff48'
+    c.fillStyle=isFoil ? motes[i%motes.length] : (i%3?motes[0]:motes[1])
     c.beginPath();c.ellipse(x,y,i%3?2.8:6,i%3?1.3:6,time*.35+i,0,2*Math.PI);c.fill()
   }
   c.restore()

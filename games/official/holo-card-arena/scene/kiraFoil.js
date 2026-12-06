@@ -17,6 +17,10 @@ vec3 kiraSpectrum(float phase) {
   vec3 tones=.5+.5*cos(6.2831853*(phase+vec3(.01,.34,.68)));
   return mix(vec3(.78,.82,.91),tones,.37);
 }
+vec3 kiraPrism(float phase) {
+  vec3 tones=.5+.5*cos(6.2831853*(phase+vec3(.00,.33,.67)));
+  return pow(tones,vec3(1.18))*.92+vec3(.08);
+}
 vec3 kiraSlash(vec2 uv, float line) {
   float phase=uv.y*.95-uv.x*.42+sin(uv.y*17.+KIRA_CLOCK*8.)*.09+KIRA_CLOCK*.35;
   vec3 dye=.50+.50*cos(6.28318*(phase+vec3(.0,.67,.33)));
@@ -48,17 +52,19 @@ vec3 kiraDust(vec2 uv, vec2 grid, vec2 tilt, float time, float density, float fa
 `
 
 export function kiraInkLayout(rank) {
-  const regions = rank < 2 ? [[68, 112], [607, 648], [776, 896]] : [[68, 112], [747, 896]]
+  const regions = rank < 2 ? [[68, 116], [776, 896]] : [[68, 116], [747, 896]]
+  // Leave transparent rows between strips so filtered samples can't pick up neighboring ink.
+  const gutter = 8
   let height = 0
   const strips = regions.map(([start, end]) => {
     const offset = start - height
-    height += end - start
+    height += end - start + gutter
     return { start, end, offset }
   })
-  // Keep the glyph mask separate from the star and stats that share these print rows.
+  // Keep the animated name glyphs separate from the stat ink.
   const start = rank < 2 ? 596 : 730, end = rank < 2 ? 686 : 813
-  const nameStrip = {start, end, offset:start-height-4}
-  return { height:height+4+end-start, hudHeight:height, strips, nameStrip }
+  const nameStrip = {start, end, offset:start-height}
+  return { height:height+end-start, hudHeight:height-gutter, strips, nameStrip }
 }
 
 const namePeriod = 4.8, namePass = 1.15
@@ -119,9 +125,9 @@ vec4 kiraFrontInk(vec2 p) {
   ink.rgb=clamp(ink.rgb/max(ink.a,1./255.),0.,1.);
   ink=sRGBTransferEOTF(ink);
   float pulse=pow(.5+.5*cos(6.2831853*(p.x*.74+p.y*.39+dot(uTilt,vec2(.87,-.48))-uTime*.17)),8.);
-  float faint=step(.89,uFoilSweep)*pulse${standard ? '*step(.5,uIsFoil)' : ''};
+  float faint=step(.89,uFoilSweep)*(.26+.74*pulse)${standard ? '*step(.5,uIsFoil)' : ''};
   // The printed lettering and counters keep their contrast under the prism.
-  ink.rgb=kiraScreen(ink.rgb,ink.rgb*kiraSpectrum(p.x*1.4+uTilt.x)*faint*.45);
+  ink.rgb=kiraScreen(ink.rgb,ink.rgb*kiraPrism(p.x*1.3+p.y*.4+uTilt.x)*faint*.58);
   if(uIsFoil>.5 && uFoilSweep>=.96 && uTime>0.) {
     float pass=mod(uTime+seed*.031,${namePeriod})/${namePass};
 #if CARD_RANK < 2

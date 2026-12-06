@@ -12,9 +12,9 @@
     r_06: 'dot', r_07: 'tag', r_08: 'assist', r_09: 'shield', r_10: 'debuff',
     r_11: 'heal', r_12: 'pierce', r_13: 'coin', r_14: 'combo', r_15: 'tag',
     // SR tier
-    sr_01: 'berserk', sr_02: 'dot', sr_03: 'silence', sr_04: 'coin', sr_05: 'assist',
-    sr_06: 'shield', sr_07: 'pierce', sr_08: 'debuff', sr_09: 'heal', sr_10: 'debuff',
-    sr_11: 'combo', sr_12: 'berserk', sr_13: 'tag', sr_14: 'combo', sr_15: 'debuff',
+    sr_01: 'silence', sr_02: 'revive', sr_03: 'pierce', sr_04: 'combo', sr_05: 'tag',
+    sr_06: 'combo', sr_07: 'dot', sr_08: 'debuff', sr_09: 'coin', sr_10: 'coin',
+    sr_11: 'berserk', sr_12: 'coin', sr_13: 'dot', sr_14: 'coin', sr_15: 'debuff',
     // SSR tier
     ssr_01: 'force_field', ssr_02: 'signature', ssr_03: 'signature', ssr_04: 'berserk',
     ssr_05: 'revive', ssr_06: 'coin', ssr_07: 'dot', ssr_08: 'berserk',
@@ -24,6 +24,12 @@
     ur_05: 'miracle', ur_06: 'miracle', ur_07: 'revive', ur_08: 'berserk',
     ur_09: 'miracle', ur_10: 'miracle', ur_11: 'silence'
   })
+  // Saved replays keep their original cast titles after a skill slot is updated.
+  const legacySrFamilies = new Map(Object.entries({
+    戒律沉默: 'berserk', 血怒狂战: 'dot', 破甲突刺: 'silence', 先手压制: 'coin', 铁壁反震: 'assist',
+    追击连斩: 'shield', 炙热烙印: 'pierce', 见切反击: 'debuff', 弱点狙击: 'heal', 战意高昂: 'debuff',
+    护盾冲击: 'combo', 精准截击: 'berserk', 连环爆破: 'tag', 稳扎稳打: 'combo', 缚影咒: 'debuff'
+  }))
 
   function skillCategory(id, cast, event) {
     const name = String(cast?.title || cast?.name || '')
@@ -35,7 +41,8 @@
     if (event?.dotType) return 'dot'
     if (event?.type === 'revive') return 'revive'
     if (event?.type === 'seal' || event?.type === 'silence' || event?.type === 'stun' || event?.type === 'sleep') return 'silence'
-    const base = skillFamilies[id]
+    if (id === 'sr_10' && name === '狂欢轮盘') return 'buff'
+    const base = legacySrFamilies.get(name) || skillFamilies[id]
     if (base === 'coin') return event?.result === 'fail' ? 'coin_fail' : 'coin_win'
     if (base === 'shield') return cast?.rarity === 'SSR' || cast?.rarity === 'UR' ? 'signature' : 'buff'
     if (base && (base !== 'force_field' || !name)) return base

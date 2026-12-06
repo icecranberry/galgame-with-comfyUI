@@ -17,8 +17,10 @@ varying vec2 ssrView;
 #if CARD_RANK == 4
 varying vec2 trimUV;
 varying vec2 subjectProjection;
+uniform float uUrCharge;
 #endif
 uniform float uTime;
+uniform float uIsFoil;
 void main() {
   printUV = uv;
 #if CARD_RANK == 4
@@ -43,11 +45,22 @@ void main() {
 #endif
 #endif
   uTilt += vec2(0.026 * sin(breathTime * 0.56), 0.018 * sin(breathTime * 0.41));
+#else
+  if (uIsFoil > .5) {
+    uTilt += vec2(0.022 * sin(uTime * 0.56), 0.015 * sin(uTime * 0.41));
+  }
 #endif
 #if CARD_RANK == 4
   // Intersect the ray through each trim vertex with this physical print plane.
-  // All four silhouettes meet the rolled lip, also when two cards overlap.
-  vec3 plate=(modelViewMatrix*vec4(position,1.)).xyz;
+  // Extend only the portrait pass toward the top, keeping the card trim fixed.
+  vec3 platePosition=position;
+#if UR_LAYER == 2
+  float extraHeight=uv.y*.20*uUrCharge;
+  trimUV.y+=extraHeight;
+  printUV.y+=extraHeight;
+  platePosition.y+=extraHeight*2.146;
+#endif
+  vec3 plate=(modelViewMatrix*vec4(platePosition,1.)).xyz;
   vec3 trim=plate-modelViewMatrix[2].xyz*UR_DEPTH;
   vec3 normal=normalize(cross(axisX,axisY));
   float denom=dot(trim,normal);
@@ -81,7 +94,6 @@ vec4 skillLight(vec2 uv) {
   return vec4(mix(vec3(.84,.78,1.),vec3(1.,.98,.78),band), (.58+.38*peak)*band*uSkillWeight);
 }
 uniform float seed;
-uniform float coating;
 float borderDistance(vec2 p) {
   return min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y));
 }
@@ -152,17 +164,27 @@ void main() {
     float slash;
     float coat=kiraSweepMask(uv,slash), rake=kiraRake(uv);
     float border=1.-smoothstep(.002,.009,borderDistance(uv));
-    vec3 silver=kiraSpectrum(rake*.9+uv.x*.8);
-    vec3 particles=kiraDust(uv,vec2(16.,22.),uTilt,uTime,.982,0.);
-    float guard=1.-smoothstep(.20,.86,dot(color,vec3(.213,.715,.072)));
   #if CARD_RANK == 0
     color=archiveFoil(color,uv,uTilt,coat*texture2D(spotPlate,uv).a,1.);
   #else
-    float pearl=exp(-abs(rake+.032)*23.);
-    float corner=smoothstep(.31,.49,abs(uv.x-.5))*smoothstep(.24,.48,abs(uv.y-.5));
-    float relief=clamp(length(vec2(dFdx(color.r),dFdy(color.r)))/max(fwidth(uv.y)*120.,.028),0.,1.);
-    float stockGuard = 1. - .42 * brushedMask;
-    color=kiraScreen(color,coat*stockGuard*(silver*pearl*(.12*relief+.34*corner+.19*border)+particles*(.13+.35*corner)));
+    float holoCoord=(uv.x*1.15+uv.y*1.61)*58.0;
+    float holoLine=.5+.5*cos(holoCoord)*(1.-smoothstep(1.,3.14,fwidth(holoCoord)));
+    float fineHolo=(uv.x-uv.y*.7)*240.+uTilt.x*16.;
+    float fineWave=.5+.5*cos(fineHolo)*(1.-smoothstep(1.,3.14,fwidth(fineHolo)));
+    float anoPhase=dot(uv-.5,vec2(.95,-.45))-dot(uTilt,vec2(1.05,-.55))+.08*sin(uTime*.47)+.06*grain;
+    float rPhase=dot(uv-.5,vec2(.78,.62))-dot(uTilt,vec2(1.15,-.68))+.11*sin(uTime*.52);
+    vec3 anodized=kiraPrism(anoPhase);
+    vec3 winPrism=kiraPrism(rPhase+.16*fineWave+.08*holoLine);
+    vec3 rimPrism=kiraPrism(rPhase*1.5+uv.x*.6);
+    float winBeam=exp(-pow(rake+.06,2.)/.11);
+    vec3 particles=kiraDust(uv,vec2(18.,25.),uTilt,uTime*.45,.91,.05);
+    vec3 prismDust=particles*(.55+.55*kiraPrism(uv.x*2.1+uv.y*1.5+uTime*.2));
+    vec3 winGlow=windowBgMask*(winPrism*(.048+.058*holoLine+.055*winBeam)+prismDust*.25);
+    vec3 armorGlow=brushedMask*anodized*(.048+.115*satin+.078*sheen);
+    vec3 rimGlow=polishMask*rimPrism*(.085+.155*polish);
+    vec3 edgeRim=border*rimPrism*.075;
+    vec3 charEdge=charMask*rimPrism*exp(-abs(rake+.032)*18.)*.025;
+    color=kiraScreen(color,coat*(winGlow+armorGlow+rimGlow+edgeRim+charEdge+brushedMask*prismDust*.08));
   #endif
     color=color*(1.-.76*slash)+kiraSlash(uv,slash);
     if(uKiraArrival>0. && uKiraArrival<1.) color=kiraScreen(color,kiraSlash(uv,kiraArrival(uv)));
@@ -189,10 +211,13 @@ uniform float uSeparateSubject;
 #if CARD_RANK == 4
 varying vec2 trimUV;
 varying vec2 subjectProjection;
+uniform float uUrCharge;
 uniform vec4 uFeatureCenter;
 uniform sampler2D bezelPrint;
 uniform sampler2D subjectFoil;
 uniform sampler2D bezelEtching;
+uniform sampler2D numberPrint;
+uniform vec4 uNumberUv;
 #endif
 vec4 decodeInk(vec4 ink) {
   // The canvas uploads premultiplied sRGB ink so mipmaps can filter by coverage.
@@ -223,7 +248,7 @@ vec3 srInk(vec2 p) {
     rimTint=mix(rimTint,kiraSpectrum(dot(p,vec2(2.0,1.2))+dot(uTilt,vec2(.9,-.7))),.38*mask);
   }
   actor.rgb += (1.0 - actor.rgb) * rimTint * rim
-             * (.31 + .46 * length(uTilt)) * (1.0 + coating * .08);
+             * (.31 + .46 * length(uTilt));
   float rake = dot(p - .5,vec2(.82,.57)) - dot(uTilt,vec2(.92,-.48));
   float softbox = (rake - .24) / .14;
   float face = 1. - smoothstep(.60,1.26,length((p - vec2(.50,.72)) / vec2(.27,.31)));
@@ -242,7 +267,8 @@ ${diffractionFoil}
 vec2 subjectUV() {
   // Every pass samples the same moving silhouette, including shadow and outer glints.
   vec2 shift=clamp(subjectProjection*${UR_SUBJECT_PARALLAX.toFixed(1)}+uTilt*${UR_SUBJECT_TRAVEL},-${UR_SUBJECT_BLEED},${UR_SUBJECT_BLEED});
-  return (trimUV+shift+${UR_SUBJECT_BLEED})/(1.+2.*${UR_SUBJECT_BLEED});
+  vec2 portraitPoint=trimUV-vec2(0.,.135*uUrCharge);
+  return (portraitPoint+shift+${UR_SUBJECT_BLEED})/(1.+2.*${UR_SUBJECT_BLEED});
 }
 vec4 urLayer(vec2 p) {
 #if UR_LAYER == 0
@@ -269,7 +295,12 @@ vec4 urLayer(vec2 p) {
 #elif UR_LAYER == 1
   vec4 die=decodeInk(texture2D(bezelPrint,p));
   vec3 metal=frameFoil(p,texture2D(bezelEtching,p).a,dot(die.rgb,vec3(.213,.715,.072)));
-  return vec4(metal+lipFlash(p)*.38,die.a);
+  vec4 frame=vec4(metal+lipFlash(p)*.38,die.a);
+  vec2 numberUv=(p-uNumberUv.xy)/uNumberUv.zw;
+  if(all(greaterThanEqual(numberUv,vec2(0.))) && all(lessThanEqual(numberUv,vec2(1.)))) {
+    frame=kiraOver(frame,decodeInk(texture2D(numberPrint,numberUv)));
+  }
+  return frame;
 #elif UR_LAYER == 2
   vec2 uv=subjectUV();
   vec4 actor=decodeInk(texture2D(subject,uv));
@@ -293,9 +324,9 @@ vec4 urLayer(vec2 p) {
   if(uIsFoil>.5) {
     float slash;
     float coat=kiraSweepMask(trimUV,slash);
-    float glint=smoothstep(.17,.60,length(uTilt))*rim*rim*band*max(0.,facing)*guard;
-    vec3 split=kiraSpectrum(dot(slope,vec2(2.9,-3.2))+dot(uTilt,vec2(2.4,-1.8)));
-    actor.rgb=kiraScreen(actor.rgb,split*glint*coat*.79);
+    float glint=(.36+.64*smoothstep(.04,.42,length(uTilt)))*rim*band*(.35+.65*max(0.,facing))*guard;
+    vec3 split=kiraPrism(dot(slope,vec2(2.6,-2.9))+dot(uTilt,vec2(2.1,-1.6))+.12*uTime);
+    actor.rgb=kiraScreen(actor.rgb,split*glint*coat*.86);
   }
   return actor;
 #else
@@ -312,6 +343,13 @@ vec4 urLayer(vec2 p) {
   float stars=platinumStars(near)+.47*softDust(near,vec2(24.,33.),8.4,.16);
   float glow=clamp(edge*stars*1.65,0.,1.)*(1.-featureReserve(uv));
   vec3 starlight=mix(vec3(.84,.95,1.),vec3(1.,.84,.68),.5+.5*sin(p.y*9.));
+  if(uIsFoil>.5) {
+    float fSlash;
+    float fMask=kiraSweepMask(trimUV,fSlash)*uSeparateSubject;
+    vec3 starPrism=kiraPrism(p.x*1.5-p.y*1.2+dot(uTilt,vec2(1.2,-.8))+.12*uTime);
+    starlight=mix(starlight,starPrism,.88*fMask);
+    glow*=1.+.32*fMask;
+  }
   vec4 labels=decodeInk(texture2D(hud,p));
   float behind=glow*(1.-labels.a);
   float coverage=labels.a+behind;
@@ -327,10 +365,7 @@ void main() {
   #if UR_LAYER == 3
   if(uIsFoil>.5) {
     float slash;
-    float mask=kiraSweepMask(trimUV,slash);
-    float guard=1.-.85*featureReserve(subjectUV());
-    vec3 sparkle=kiraDust(trimUV+uTilt*.062,vec2(9.,13.),uTilt,uTime,.953,.30)*guard*mask;
-    gl_FragColor=kiraOver(gl_FragColor,vec4(mix(vec3(.96,.97,1.),sparkle/max(length(sparkle),.001),.42),clamp(length(sparkle)*1.25,0.,.91)));
+    kiraSweepMask(trimUV,slash);
     if(slash>.002) gl_FragColor=kiraOver(gl_FragColor,vec4(kiraSlash(trimUV,slash)/slash,slash*.94));
     if(uKiraArrival>0. && uKiraArrival<1.) gl_FragColor=kiraOver(gl_FragColor,vec4(kiraSlash(trimUV,1.),kiraArrival(trimUV)));
   }
@@ -350,8 +385,8 @@ void main() {
     float sides = smoothstep(.29,.40,abs(p.x - .5));
     float inset = smoothstep(.035,.07,borderDistance(p));
     float window = smoothstep(.20,.26,p.y) * (1. - smoothstep(.81,.87,p.y));
-    vec3 dust = kiraDust(p,vec2(20.,28.),uTilt,uTime,.966,0.);
-    color = kiraScreen(color,dust * coat * sides * inset * window * .67);
+    vec3 dust = kiraDust(p,vec2(20.,28.),uTilt,uTime,.935,0.)*(.6+.6*kiraPrism(p.x*1.8+p.y*.9+uTime*.15));
+    color = kiraScreen(color,dust * coat * sides * inset * window * .76);
   }
 #else
   vec3 color = ssrFace(p);

@@ -52,6 +52,15 @@
             </button>
             <button class="utility" data-do="audio" aria-label="声音设置" title="声音设置" aria-haspopup="dialog" aria-controls="sheet">⌄</button>
           </div>
+          <button class="utility utility--achievements" data-do="achievements" aria-label="成就奖杯" title="成就奖杯" aria-haspopup="dialog" aria-controls="sheet">
+            <svg class="utility-trophy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 4h10v6a5 5 0 0 1-10 0V4Z"/>
+              <path d="M7 6H4.5c0 2.7 1.1 4.2 3 4.6M17 6h2.5c0 2.7-1.1 4.2-3 4.6"/>
+              <path d="M12 15v4M8.5 20h7"/>
+            </svg>
+            <i class="utility-dot" id="achievements-dot" hidden></i>
+            <b class="utility-badge" id="achievements-badge" hidden>0</b>
+          </button>
           <button class="utility" data-do="rules" aria-label="玩法说明" title="玩法说明">?</button>
         </div>
       </header>
@@ -98,6 +107,7 @@
           ><b id="tray-count" hidden>0</b>
         </button>
       </footer>
+      <button type="button" id="achievement-banner" class="achievement-banner" data-do="achievements" hidden aria-live="polite"></button>
       <div id="note" role="status" aria-live="polite"></div>
       <dialog id="sheet" aria-labelledby="sheet-title">
         <div class="sheet-head">
@@ -118,6 +128,16 @@
           <div class="actions">
             <button type="button" class="plain" value="cancel">取消</button>
             <button type="button" class="primary" value="confirm"></button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="claim-result" aria-labelledby="claim-result-title">
+        <div class="sheet-head"><h2 id="claim-result-title">成就奖励已领取</h2></div>
+        <div class="claim-result-body">
+          <p id="claim-result-sub"></p>
+          <div id="claim-result-items" class="claim-result-items"></div>
+          <div class="actions">
+            <button type="button" class="primary" value="ok">收下</button>
           </div>
         </div>
       </dialog>

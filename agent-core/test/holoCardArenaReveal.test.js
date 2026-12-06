@@ -9,7 +9,7 @@ const base = { id: 'sr-test', rarity: 'SR', atk: 400, hp: 1600 };
 
 function receipt(breaks, ownedFoil, drawnIsFoil, random = () => .5) {
   const state = initialState();
-  if (breaks != null) state.cards[base.id] = { breaks, isFoil: ownedFoil, coating: 0 };
+  if (breaks != null) state.cards[base.id] = { breaks, isFoil: ownedFoil };
   return { ...base, ...addCard(state, base, { isFoil: drawnIsFoil, random }) };
 }
 
@@ -34,7 +34,7 @@ function timeline(t) {
   return { show, events, frames, mounted, at(ms) { now = ms; pending?.(ms); } };
 }
 
-test('真实收据的抽包矩阵只播放首次收录、新突破或新镀闪', t => {
+test('真实收据的抽包矩阵只播放首次收录、新突破或新闪卡', t => {
   const clock = timeline(t);
   const cases = [
     [null, false, false, ['new']],
@@ -115,7 +115,7 @@ test('同一手势先翻出普通突破，也等稍后翻出的漫画切入退�
   clock.show.finish();
 });
 
-test('跳过、减少动态效果和手动镀闪各自正确结算', t => {
+test('跳过、减少动态效果和手动升格闪卡各自正确结算', t => {
   const clock = timeline(t);
   const entries = [{ card: receipt(4, false, true), index: 0 }, { card: receipt(null, false, false), index: 1 }];
   clock.show.play(entries, { compact: true });

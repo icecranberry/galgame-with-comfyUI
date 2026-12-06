@@ -17,7 +17,7 @@ import {
 const game = 'holo-card-arena';
 const session = 'holo-card-arena-collection';
 const roster = [{ id: 11, name: '桑多涅', standingUrl: '/sand.png' }];
-const owned = (breaks, isFoil) => ({ breaks, isFoil, coating: 0, wins: 8, kills: 13 });
+const owned = (breaks, isFoil) => ({ breaks, isFoil, wins: 8, kills: 13 });
 
 test('各档卡攻血在 0 到 5 破均采用独立闪卡乘区', () => {
   const state = initialState();
@@ -36,7 +36,8 @@ test('各档卡攻血在 0 到 5 破均采用独立闪卡乘区', () => {
   }
   assert.equal(finalStat(100, -1, true), 110);
   assert.equal(finalStat(100, 6, true), 138);
-  assert.equal(finalStat(130, 3, false, 1), 163);
+  assert.equal(finalStat(130, 3, false), 150);
+  assert.equal(finalStat(130, 3, true), 164);
   assert.ok(finalStat(10000, 0, true) < 11500);
   assert.ok(finalStat(10000, 5, true) > 13225);
 });
@@ -47,14 +48,15 @@ test('抽包按稀有度独立判定闪卡且判定结果随卡包保存', () =>
     const state = initialState();
     syncRoster(state, roster);
     const catalog = buildCatalog(state);
-    const makePack = secondFoilRoll => {
-      const rolls = [0.5, tierRoll, ...Array(8).fill(0.5), 0.09, secondFoilRoll, 0.09, 0.1, 0.1];
+    const makePack = foilRoll => {
+      const rolls = [tierRoll, 0.5, foilRoll];
       return rollPack(state, catalog, 1, 'standard', () => rolls.shift());
     };
     const pack = makePack(rate - 0.001);
-    assert.equal(catalog.get(pack.cardIds[1]).rarity, rarity);
-    assert.deepEqual(pack.foilSlots, [true, true, true, false, false]);
-    assert.deepEqual(makePack(rate).foilSlots, [true, false, true, false, false]);
+    assert.equal(pack.cardIds.length, 1);
+    assert.equal(catalog.get(pack.cardIds[0]).rarity, rarity);
+    assert.deepEqual(pack.foilSlots, [true]);
+    assert.deepEqual(makePack(rate).foilSlots, [false]);
   }
 });
 
@@ -82,12 +84,12 @@ test('同卡突破保留闪卡身份，升格和满破按矩阵返还闪粉', ()
     const [beforeAtk, beforeHp] = stats(previous?.breaks ?? 0, previous?.isFoil);
     const [afterBreakAtk, afterBreakHp] = stats(breaks, previous?.isFoil);
     const [finalAtk, finalHp] = stats(breaks, ownsFoil);
-    assert.deepEqual(receipt, { id: card.id, breaks, coating: 0, isFoil: ownsFoil, drawnIsFoil: isFoil, gain, dustGain,
+    assert.deepEqual(receipt, { id: card.id, breaks, isFoil: ownsFoil, drawnIsFoil: isFoil, gain, dustGain,
       isNew: !previous, didLimitBreak: gain === 'break', prevBreakLevel: previous?.breaks ?? 0, newBreakLevel: breaks,
       isMaxBreakNow: gain === 'break' && breaks === 5, didFoilUpgrade: upgraded, overflowDust: dustGain, dustMultiplier: dustGain / 24,
       statStages: { beforeAtk, beforeHp, afterBreakAtk, afterBreakHp, finalAtk, finalHp },
       foilUpgradeFromNormal: upgraded, foilRevealMode: !isFoil ? 'none' : upgraded ? 'reversal' : 'direct' });
-    assert.deepEqual(state.cards[card.id], { breaks, isFoil: ownsFoil, coating: 0,
+    assert.deepEqual(state.cards[card.id], { breaks, isFoil: ownsFoil,
       wins: previous?.wins || 0, kills: previous?.kills || 0 });
     assert.equal(state.wallet.dust, dustGain);
   }
@@ -124,7 +126,7 @@ test('官方游戏路由兼容旧收藏与待拆包，手动升格按请求去�
   saved.forge[manual] = { card: { id: manual }, status: 'ready', layout: 'cutout', url: '/cached-card.png' };
   saved.lastOpen = { packId: 'older-open', rows: [{ id: manual, breaks: 3, gain: 'break', dustGain: 0 }] };
   saved.packs = [
-    { id: 'legacy-pack', seriesId: 2, kind: 'starter', cardIds: [foil] },
+    { id: 'legacy-pack', seriesId: 2, kind: 'starter', cardIds: [foil, ...Array(4).fill('s2-11-1')] },
     { id: 'foil-pack', seriesId: 3, kind: 'starter', cardIds: [toUpgrade], foilSlots: [true] },
   ];
   manager.repo.write(game, session, '闪卡测试', saved, 0);
@@ -148,7 +150,7 @@ test('官方游戏路由兼容旧收藏与待拆包，手动升格按请求去�
   assert.equal(before.totalFoilCount, 1);
   assert.equal(before.lastOpen.cards[0].breaks, 3);
   assert.equal(before.lastOpen.cards[0].isFoil, false);
-  assert.equal(before.packs.length, 2);
+  assert.deepEqual(before.packs.map(pack => pack.id), ['legacy-pack', 'legacy-pack-2', 'legacy-pack-3', 'legacy-pack-4', 'legacy-pack-5', 'foil-pack']);
   assert.ok(before.packs.every(pack => !('foilSlots' in pack)));
 
   const request = { cardId: manual, requestId: before.actionToken, cardsVersion: before.cardsVersion };
@@ -178,12 +180,17 @@ test('官方游戏路由兼容旧收藏与待拆包，手动升格按请求去�
   assert.equal(catalog.cards.find(card => card.id === manual).isFoil, true);
 
   const oldOpen = (await call('/packs/open', { packId: 'legacy-pack' })).data;
+  assert.equal(oldOpen.cards.length, 5);
+  assert.deepEqual(oldOpen.state.packs.map(pack => pack.id), ['foil-pack']);
   assert.deepEqual([oldOpen.cards[0].drawnIsFoil, oldOpen.cards[0].isFoil, oldOpen.cards[0].foilRevealMode], [false, true, 'none']);
   assert.equal(oldOpen.state.cards.find(card => card.id === foil).breaks, 3);
   const newOpen = (await call('/packs/open', { packId: 'foil-pack' })).data;
+  assert.equal(newOpen.cards.length, 1);
+  assert.equal(newOpen.state.packs.length, 0);
   assert.deepEqual([newOpen.cards[0].breaks, newOpen.cards[0].isFoil, newOpen.cards[0].foilUpgradeFromNormal, newOpen.cards[0].dustGain], [5, true, true, 8]);
   assert.equal(newOpen.state.wallet.dust, 13);
   assert.deepEqual((await call('/packs/open', { packId: 'foil-pack' })).data.cards, newOpen.cards);
+  assert.deepEqual((await call('/packs/open', { packId: 'legacy-pack-4' })).data.cards, oldOpen.cards);
   const battle = (await call('/battle/start', { mode: 'duel', seriesId: 1, cardIds: [manual],
     requestId: newOpen.state.actionToken, cardsVersion: newOpen.state.cardsVersion })).data.battle;
   assert.deepEqual([battle.fighters[0].isFoil, battle.fighters[0].atk, battle.fighters[0].hp], [true, card.atk, card.hp]);

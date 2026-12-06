@@ -130,16 +130,18 @@ export function createAscensionPillar(add, maxed, { smoke = true } = {}) {
     uniforms.clock.value=t
     for(const key of ['charge','head','tail','pilot','second','exposure','strength','spread','release']) uniforms[key].value=motion[key]
     uniforms.overdrive.value=motion.aftershock
-    const radius=(maxed ? 1.13 : 1.00)*(compact ? .85 : 1)
+    const radius=(maxed ? 1.13 : 1.00)*(compact ? .52 : 1)
+    uniforms.smokeOpacity.value = Number(smoke && !compact)
     shell.position.set(0,pillarFoot,-.61)
     shell.scale.set(radius,height,.38)
     shell.visible=motion.head>.001 && motion.strength>.001
     const margin=.68
     wake.position.set(0,pillarFoot+(height-margin)/2,-.99)
-    wake.scale.set(radius*(compact ? 3.35 : 5.7),height+margin,1)
+    wake.scale.set(compact ? 1.52 : radius*5.7,height+margin,1)
     wake.visible=motion.exposure>.001
     const footprint=radius*(2.85*motion.charge+.52*motion.strength+.28*motion.aftershock)
-    seal.scale.set(footprint,footprint*.235,1)
+    const sealWidth = compact ? Math.min(1.52,footprint) : footprint
+    seal.scale.set(sealWidth,sealWidth*.235,1)
     hoops.forEach((hoop,i)=>{
       const launch=[.285,.423,.62][i]
       const climb=ramp(t,launch,launch+(i===2 ? .20 : .30))

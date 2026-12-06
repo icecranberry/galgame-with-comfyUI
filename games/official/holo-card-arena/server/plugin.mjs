@@ -121,7 +121,7 @@ function advanceSeason(state, battle, catalog) {
     const card = catalog.get(id);
     if (!card) continue;
     const max = maxStamina(card.rarity), played = used.has(id);
-    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 2)));
+    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 1)));
   }
 }
 
@@ -155,48 +155,48 @@ function skill(id, name2, timing, params, description, chance = 1, maxTriggers =
   };
 }
 var standardSkills = [
-  skill("n_01", "平地摔", "attack", { currentHp: 0.45, trueDamage: true, sure: true }, "攻击时5%摔中要害，扣对手当前生命45%，无视防御与盾。限一次。", 0.05, 1),
-  skill("n_02", "五五开", "struck", { swap: true }, "受击后5%互换双方下一回合的攻击力。限一次。", 0.05, 1),
-  skill("n_03", "蒙对了", "skillHit", { parry: 1.2 }, "受技能攻击时5%完美弹反，将本次技能伤害的120%返还。限一次。", 0.05, 1),
-  skill("n_04", "装死", "lethal", { lock: 0, feign: true, wakeCounter: 1.8 }, "首次致死留1血，本回合余下伤害无效。装死跳过下回合，苏醒反击180%。", 1, 1),
+  skill("n_01", "平地摔", "attack", { currentHp: 0.45, trueDamage: true, sure: true }, "攻击时5%摔中要害，扣对手当前生命45%，无视防御与盾。", 0.05),
+  skill("n_02", "五五开", "struck", { swap: true }, "受击后5%互换双方下一回合的攻击力。", 0.05),
+  skill("n_03", "蒙对了", "skillHit", { parry: 1.2 }, "受技能攻击时5%完美弹反，将本次技能伤害的120%返还。", 0.05),
+  skill("n_04", "装死", "lethal", { lock: 0, repeatLock: true, feign: true, wakeCounter: 0.5 }, "受到致死伤害时留1点生命，免疫伤害并跳过下一次行动，随后苏醒反击50%。生命恢复到至少2点后可再次触发。"),
   skill("n_05", "马枪炮", "attack", { everyNTurns: 2, power: 2.5, missChance: 0.5 }, "每2回合轰出250%炮击，50%打偏砸地板。"),
-  skill("n_06", "绊马索", "struck", { weaken: 0.35, duration: 1, counter: 0.6 }, "受击后30%偷踢60%，使对手下回合攻击降低35%。限两次。", 0.3, 2),
+  skill("n_06", "绊马索", "struck", { weaken: 0.35, duration: 1, counter: 0.6 }, "受击后30%偷踢60%，使对手下回合攻击降低35%。", 0.3),
   skill("n_07", "乱拳", "attack", { everyNTurns: 2, gamble: [{ hits: 3, power: 0.65, flavor: " 闭眼连挥" }, { power: 0.4, flavor: " 转晕了" }] }, "每2回合挥拳，50%连打三次65%，否则转晕只打40%。"),
-  skill("n_08", "碰瓷", "struck", { heal: 0.15, doubleOnCrit: true }, "受击后30%回复15%最大生命，挨暴击时回复翻倍。限两次。", 0.3, 2),
+  skill("n_08", "碰瓷", "struck", { heal: 0.15, doubleOnCrit: true }, "受击后30%回复15%最大生命，挨暴击时回复翻倍。", 0.3),
   skill("n_09", "乌龙球", "attack", { onTurn: 1, gamble: [{ currentHp: 0.3, flavor: " 炸中了对手" }, { selfCurrentHp: 0.2 }], sure: true, trueDamage: true }, "首回合掷弹，50%炸掉对手30%当前生命，否则炸掉自己20%当前生命。"),
-  skill("n_10", "借东风", "attack", { stealShieldOrBuff: true }, "攻击时30%偷走敌方护盾，无盾则复制攻击增益。限一次。", 0.3, 1),
-  skill("n_11", "瞎猫撞", "attack", { power: 3, shieldPierce: 1, fixedCrit: true }, "攻击时5%盲挥暴击，造成300%穿盾伤害。限一次。", 0.05, 1),
-  skill("n_12", "顺风耳", "basicHit", { evade: true, counter: 0.7 }, "受普攻时30%完全闪避并反击70%。限两次。", 0.3, 2),
-  skill("n_13", "掀桌子", "low", { onHpBelow: 0.3, tableFlip: 0.25 }, "首次低于30%生命，清空双方护盾与增益，同时对双方造成自身最大生命25%的真伤。", 1, 1),
-  skill("n_14", "同归于尽", "onDeath", { deathFraction: 0.25 }, "阵亡时扣除对手当前生命25%，至少给对手留下1血。", 1, 1),
+  skill("n_10", "借东风", "attack", { stealShieldOrBuff: true }, "攻击时30%偷走敌方护盾，无盾则复制攻击增益。", 0.3),
+  skill("n_11", "瞎猫撞", "attack", { power: 3, shieldPierce: 1, fixedCrit: true }, "攻击时5%盲挥暴击，造成300%穿盾伤害。", 0.05),
+  skill("n_12", "顺风耳", "basicHit", { evade: true, counter: 0.7 }, "受普攻时30%完全闪避并反击70%。", 0.3),
+  skill("n_13", "掀桌子", "low", { onHpBelow: 0.3, repeatThreshold: true, tableFlip: 0.25 }, "生命降至30%以下时，清空双方护盾与增益，并对双方造成自身最大生命25%的真伤。"),
+  skill("n_14", "同归于尽", "onDeath", { deathFraction: 0.25 }, "阵亡时扣除对手当前生命25%，至少给对手留下1血。"),
   skill("r_01", "一击睡死", "attack", { onTurn: 1, everyNTurns: 3, power: 2.45, sleep: 1 }, "首回合及每3回合打出245%重击，随后酣睡一回合。"),
   skill("r_02", "抛硬币", "opening", { gamble: [{ buff: 0.4 }, { buff: -0.18 }] }, "开局抛硬币，50%攻击增加40%，否则降低18%，持续整场。"),
   skill("r_03", "猜拳", "attack", { gamble: [{ stun: 1 }, { sleep: 1 }] }, "攻击时30%猜拳，50%晕眩对手一回合，否则自己跳过下回合。", 0.3),
   skill("r_04", "燃血斩", "attack", { costCurrent: 0.22, power: 2.15 }, "攻击时30%消耗22%当前生命，斩出215%重击。", 0.3),
   skill("r_05", "赌命", "attack", { gamble: [{ power: 2.45, flavor: " 赌中了！" }, { power: 0.4, flavor: " 只擦破点皮" }] }, "攻击时30%赌命，50%打出245%重击，否则仅造成40%伤害。", 0.3),
   skill("r_06", "透支", "attack", { everyNTurns: 3, hits: 2, power: 1.15, sleep: 1 }, "每3回合连打两次115%，下回合力竭停手。"),
-  skill("r_07", "顺手牵羊", "attack", { steal: 0.1, stackLimit: 2 }, "攻击时30%偷取敌方10%攻击，持续整场，最多两层。", 0.3),
-  skill("r_08", "孤注一掷", "low", { onHpBelow: 0.4, buff: 0.45, vulnerable: 0.3 }, "首次低于40%生命，本场攻击增加45%，受到伤害增加30%。", 1, 1),
+  skill("r_07", "顺手牵羊", "attack", { steal: 0.1 }, "攻击时30%偷取敌方10%攻击，持续整场，可叠加。", 0.3),
+  skill("r_08", "孤注一掷", "low", { onHpBelow: 0.4, repeatThreshold: true, buff: 0.45, vulnerable: 0.3 }, "生命降至40%以下时，攻击增加45%（可叠加），本场受到伤害增加30%。"),
   skill("r_09", "借刀", "struck", { borrow: 1.05 }, "受击后30%借对手105%攻击力还击。", 0.3),
-  skill("r_10", "连环计", "attack", { onTurn: 2, power: 1.15, mine: 0.95 }, "第2回合造成115%伤害并埋雷，两回合后引爆95%真伤。", 1, 1),
+  skill("r_10", "连环计", "attack", { onTurn: 2, power: 1.15, mine: 0.95 }, "第2回合造成115%伤害并埋雷，两回合后引爆95%真伤。"),
   skill("r_11", "反客为主", "attack", { second: true, power: 1.65, armorPierce: 0.3 }, "当回合后手时30%造成165%伤害，无视30%减伤。", 0.3),
-  skill("r_12", "卖血", "turn", { costMax: 0.15, shield: 0.26 }, "回合开始时30%消耗15%最大生命，获得26%最大生命护盾。限两次。", 0.3, 2),
+  skill("r_12", "卖血", "turn", { costMax: 0.15, shield: 0.26 }, "回合开始时30%消耗15%最大生命，获得26%最大生命护盾。", 0.3),
   skill("r_13", "走钢丝", "defend", { gamble: [{ evade: true }, { exposed: 0.25 }] }, "受击时30%走钢丝，50%闪避，否则多受25%伤害。", 0.3),
   skill("r_14", "趁火打劫", "attack", { needsAilment: true, power: 2.05 }, "攻击异常目标时30%造成205%伤害。", 0.3),
-  skill("sr_01", "戒律沉默", "attack", { onTurn: 2, everyNTurns: 3, power: 1.25, silence: 1 }, "第2回合及每3回合造成125%伤害，沉默对手一回合。"),
-  skill("sr_02", "血怒狂战", "attack", { missingHpScale: 1, power: 1.45 }, "每损失10%生命，伤害增加10%。攻击时30%挥出145%狂斩。", 0.3),
-  skill("sr_03", "破甲突刺", "attack", { everyNTurns: 2, power: 1.5, pierce: 0.6 }, "每2回合造成150%伤害，穿透60%护盾与减伤。"),
-  skill("sr_04", "先手压制", "attack", { onTurn: 1, priority: true, power: 1.35, weaken: 0.22, duration: 2 }, "首回合抢先造成135%伤害，使对手前两回合攻击降低22%。", 1, 1),
-  skill("sr_05", "铁壁反震", "defend", { reduce: 0.32, thorns: 0.1 }, "受击时30%减伤32%，反震自身最大生命10%的真伤。", 0.3),
-  skill("sr_06", "追击连斩", "attack", { follow: 0.75, edgeFollow: 1.15 }, "攻击时30%追击75%，职阶克制时追击115%。", 0.3),
-  skill("sr_07", "炙热烙印", "attack", { everyNTurns: 2, power: 1.35, burn: 0.08, duration: 2 }, "每2回合造成135%伤害，随后两回合各灼烧目标最大生命8%。"),
-  skill("sr_08", "见切反击", "defend", { onTurn: 2, evade: true, counter: 1.45 }, "第2回合见切，必定闪避来袭并反击145%。限一次。", 1, 1),
-  skill("sr_09", "弱点狙击", "attack", { sure: true, fixedCrit: true, power: 1.5, healthyBonus: 0.2 }, "攻击时30%打出150%必中暴击，对生命高于60%的目标额外增伤20%。", 0.3),
-  skill("sr_10", "战意高昂", "attack", { power: 1.3, buff: 0.1, stackLimit: 3 }, "攻击时30%造成130%伤害，并增加10%攻击，攻击增益最多三层。", 0.3),
-  skill("sr_11", "护盾冲击", "attack", { everyNTurns: 2, shield: 0.16, power: 1.3 }, "每2回合获得16%最大生命护盾，造成130%伤害。"),
-  skill("sr_12", "精准截击", "skillHit", { reduce: 0.35, counter: 0.85 }, "对手释放技能时30%削弱本次伤害35%，并反击85%。", 0.3),
-  skill("sr_13", "连环爆破", "attack", { power: 1.45, detonate: 0.45 }, "攻击时30%造成145%伤害。目标有盾则先碎盾，追加45%伤害。", 0.3),
-  skill("sr_14", "稳扎稳打", "attack", { everyNTurns: 2, power: 1.35, heal: 0.12 }, "每2回合造成135%伤害，并回复12%最大生命。"),
+  skill("sr_01", "闭嘴打拳", "attack", { sure: true, power: 1.35, silence: 1, silencedCritPower: 2.1 }, "攻击时30%打出135%必中伤害并沉默1回合；若对手已被沉默，改为210%必中暴击。", 0.3),
+  skill("sr_02", "回光返照", "lethal", { lock: 0, lastStand: true, lockImmuneTick: true, lockInspired: 0.8, lastStandCrit: true }, "首次致死留1血并免疫本回合余伤，攻击提高80%且下次出手必中暴击，出手后退场。", 1, 1),
+  skill("sr_03", "憋大重炮", "attack", { chargeChance: 0.5, chargeBonus: 1.7, maxCharge: 3 }, "每次出手50%忍住蓄力（下次伤害+170%，最多3层），出手时全额必中真伤暴击倾泻。"),
+  skill("sr_04", "抢拍连动", "attack", { priority: true, power: 1.25, extraTurn: true }, "首回合抢先出手；攻击时30%造成125%伤害并立刻再行动一回合（最多连抢3次）。", 0.3),
+  skill("sr_05", "攻击互换", "struck", { permSwap: true, swapCounter: 1 }, "受击时35%将双方基础攻击力整场互换，并立刻用新攻击力反击100%。", 0.35),
+  skill("sr_06", "上头连斩", "attack", { power: 1, chainHits: 5, chainChance: 0.6, chainPower: 0.6, independentCrit: true }, "攻击时30%进入连斩，额外挥出至多5刀60%追击（首刀追击必出，之后每刀60%续斩）。", 0.3),
+  skill("sr_07", "火上浇油", "attack", { power: 1.2, burn: 0.09, duration: 2, detonateBurn: 2 }, "攻击时38%造成120%伤害并灼烧9%最大生命2回合；已在烧则立刻双倍引爆。", 0.38),
+  skill("sr_08", "同命契约", "struck", { soulLink: 0.85, soulLinkTurns: 2 }, "首次受击后开启2回合同命契约：期间自己每次挨打，对手也承受85%真实伤害。", 1, 1),
+  skill("sr_09", "赌命爆头", "attack", { gambleChance: 0.4, gamble: [{ power: 2.6, sure: true, trueDamage: true, crit: true, flavor: " 爆头一击！" }, { power: 0.55, flavor: " 擦偏了…" }] }, "攻击时40%赌命狙击：40%爆头打出260%必中真伤暴击，否则仅造成55%伤害。", 0.4),
+  skill("sr_10", "狂欢轮盘", "opening", { wheel: [{ weight: 0.4, buff: 0.95, flavor: " 头奖！攻击+95%" }, { weight: 0.35, buff: 0.15, flavor: " 小奖，攻击+15%" }, { weight: 0.25, buff: -0.2, sleep: 2, flavor: " 大翻车！[酣睡] 昏睡2回合且攻击-20%" }] }, "开局转盘：40%攻击+95%，35%攻击+15%，25%昏睡2回合并攻击-20%。", 1, 1),
+  skill("sr_11", "疯狂暴走", "opening", { shatterAllShields: true, selfCritBonus: 0.45, selfCritMult: 2.2, selfVulnerable: 0.15 }, "开局震碎全场护盾，自身暴击率+45%、暴击伤害改为2.2倍，但受到伤害+15%。", 1, 1),
+  skill("sr_12", "左轮赌局", "attack", { rouletteGun: 2.6 }, "每次出手转动6格左轮：1/6实弹轰出260%必中真伤暴击，1/6卡壳跳过本回合，其余正常普攻。"),
+  skill("sr_13", "击鼓传花", "opening", { hotPotato: { turns: 2, pct: 0.42, passToEnemy: 0.65, passToSelf: 0.35 } }, "开局在对手身上挂2回合后爆42%最大生命真伤的炸弹，自己命中65%甩出，对手命中35%甩回。", 1, 1),
+  skill("sr_14", "换血魔术", "low", { onHpBelow: 0.35, swapHpPctChance: 0.28, failCostMax: 0.15 }, "首次低于35%生命时整活：28%概率与对手互换生命百分比，否则反扣自身15%最大生命。", 1, 1),
   skill("ssr_01", "华彩庇护", "attack", { everyNTurns: 2, power: 1.65, shield: 0.2 }, "每2回合造成165%伤害，并获得20%最大生命护盾。"),
   skill("ssr_02", "星辉贯穿", "attack", { sure: true, power: 1.7, cleanse: true }, "攻击时50%造成170%必中伤害，清除自身所有异常。", 0.5),
   skill("ssr_03", "绝境逢生", "low", { onHpBelow: 0.35, heal: 0.32, cleanse: true, tempBuff: 0.25, duration: 2 }, "首次低于35%生命，回复32%最大生命并净化，接下来两回合攻击增加25%。", 1, 1),
@@ -223,7 +223,7 @@ var standardSkills = [
 var curseSkills = {
   N: skill("n_15", "乌鸦嘴", "attack", { needsAilment: true, sure: true, power: 1.8 }, "攻击异常目标时45%说中倒霉事，造成180%必中伤害。", 0.45),
   R: skill("r_15", "扯后腿", "attack", { sure: true, power: 1.6, weaken: 0.25, duration: 1 }, "攻击时30%绊住对手，造成160%必中伤害，使其下回合攻击降低25%。", 0.3),
-  SR: skill("sr_15", "缚影咒", "attack", { everyNTurns: 2, sure: true, power: 1.6, frost: 0.08, duration: 2 }, "每2回合缚住敌影，造成160%必中伤害，附加两回合寒霜，使对手攻击降低8%、闪避归零。"),
+  SR: skill("sr_15", "盲盒诅咒", "attack", { sure: true, power: 1.4, curseBox: true }, "攻击时40%打出140%必中伤害并随机砸1种灾厄：晕眩1回合 / 沉默2回合 / 扣25%当前血真伤 / 偷25%攻击。", 0.4),
   SSR: skill("ssr_13", "厄印回响", "attack", { everyNTurns: 2, sure: true, power: 1.85, dispel: "one", drain: 0.25 }, "每2回合驱散对手一个增益或护盾，造成185%必中伤害并吸血25%。"),
   UR: skill("ur_11", "灾厄敕令", "attack", { neverMiss: true, everyNTurns: 2, power: 1.7, silence: 1 }, "普攻与技能必中，每2回合降下敕令，造成170%伤害并沉默对手一回合。")
 };
@@ -242,7 +242,6 @@ var SERIES = [
 var RARITIES = ["N", "R", "SR", "SSR", "UR"];
 var STARTER_SERIES = SERIES.slice(0, 2);
 var needsGeneratedArt = (rarity) => rarity === "SSR" || rarity === "UR";
-var PACK_SIZE = 5;
 var [urWeight, ssrWeight, srWeight] = [6, 10, 20];
 var urChance = urWeight / 1e3;
 var ssrOrHigherChance = (urWeight + ssrWeight) / 1e3;
@@ -366,7 +365,18 @@ function hash(text) {
 }
 function battlePacks(battle) {
   if (!battle?.result.won) return [];
-  return [battle.drop, ...battle.prizes?.extraPacks || []].filter(Boolean);
+  return [battle.drop, ...battle.prizes?.extraPacks || []].filter(Boolean).flatMap(splitPack);
+}
+function splitPack(pack) {
+  if (pack.cardIds.length <= 1) return [pack];
+  return pack.cardIds.map((id, index) => ({
+    id: index ? `${pack.id}-${index + 1}` : pack.id,
+    seriesId: pack.seriesId,
+    kind: pack.kind,
+    cardIds: [id],
+    foilSlots: [pack.foilSlots?.[index] === true],
+    refineId: pack.refineId && index === pack.cardIds.length - 1 ? id : null
+  }));
 }
 function pendingPacks(state) {
   return [...state.packs, ...battlePacks(state.activeBattle)].filter(Boolean);
@@ -517,27 +527,24 @@ function buildCatalog(state) {
 }
 function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base };
-  const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {};
+  const { breaks = 0, wins = 0, kills = 0 } = owned || {};
   const winRate = owned?.battles ? (wins - (owned.winsBeforeTracking ?? 0)) / owned.battles : null;
   const isFoil = owned?.isFoil === true;
-  const coatCost = ["N", "R", "SR"].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0;
   const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0;
-  const normalAtk = finalStat(base.atk, breaks, false, coating);
-  const normalHp = finalStat(base.hp, breaks, false, coating);
-  const foilAtk = finalStat(base.atk, breaks, true, coating);
-  const foilHp = finalStat(base.hp, breaks, true, coating);
+  const normalAtk = finalStat(base.atk, breaks, false);
+  const normalHp = finalStat(base.hp, breaks, false);
+  const foilAtk = finalStat(base.atk, breaks, true);
+  const foilHp = finalStat(base.hp, breaks, true);
   return {
     ...card,
     stamina: owned?.stamina ?? maxStamina(card.rarity),
     maxStamina: maxStamina(card.rarity),
     breaks,
     maxBreaks: MAX_BREAKS,
-    coating,
     wins,
     kills,
     winRate,
     owned: Boolean(owned),
-    coatCost,
     isFoil,
     foilCost,
     normalAtk,
@@ -549,12 +556,11 @@ function cardView(base, owned, forge) {
   };
 }
 var baseDust = (rarity) => DUST[RARITIES.indexOf(rarity)];
-function finalStat(baseStat, breakLevel, isFoil, coating = 0) {
+function finalStat(baseStat, breakLevel, isFoil) {
   const breaks = Math.min(MAX_BREAKS, Math.max(0, breakLevel));
   const breakMultiplier = 1 + 0.05 * breaks;
   const foilMultiplier = isFoil ? 1.1 : 1;
-  const beforeFoil = coating ? baseStat * (100 + breaks * 5 + coating * 10) / 100 : baseStat * breakMultiplier;
-  return Math.round(beforeFoil * foilMultiplier);
+  return Math.round(baseStat * breakMultiplier * foilMultiplier);
 }
 var choose = (items, random) => items[Math.floor(random() * items.length)];
 var isDrawable = (card) => Boolean(card?.editionSlot && !card.retired);
@@ -571,45 +577,35 @@ function replaceLegacyCards(pack, catalog) {
 }
 function rollPack(state, catalog, seriesId, kind = "standard", random = Math.random, isReady = (id) => state.forge?.[id]?.status === "ready") {
   const series = getSeries(seriesId);
-  const pool = [...catalog.values()].filter((card) => card.seriesId === series.id && isDrawable(card));
+  const pool = [...catalog.values()].filter((card2) => card2.seriesId === series.id && isDrawable(card2));
   if (!pool.length) throw fault("当前主题弹没有可用卡片", 409);
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 };
-  const tiers = Array.from({ length: PACK_SIZE }, () => {
-    const roll = random();
-    return roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0;
-  });
+  const roll = random();
+  const rolledTier = roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0;
   let guaranteedTier = 0;
   if (kind === "premium" || counter.SR >= 4) guaranteedTier = 2;
   if (counter.SSR >= 14) guaranteedTier = 3;
   if (counter.UR >= 29) guaranteedTier = 4;
-  if (Math.max(...tiers) < guaranteedTier) {
-    const lowestTier = Math.min(...tiers);
-    const eligible = tiers.flatMap((tier, index) => tier === lowestTier ? [index] : []);
-    tiers[choose(eligible, random)] = guaranteedTier;
+  const tier = Math.max(rolledTier, guaranteedTier);
+  for (const [threshold, rarity2] of RARITIES.entries()) {
+    if (threshold >= 2) counter[rarity2] = tier >= threshold ? 0 : counter[rarity2] + 1;
   }
-  const bestTier = Math.max(...tiers);
-  for (const [tier, rarity] of RARITIES.entries()) {
-    if (tier >= 2) counter[rarity] = bestTier >= tier ? 0 : counter[rarity] + 1;
-  }
-  const poolByTier = RARITIES.map((rarity) => pool.filter((card) => card.rarity === rarity));
-  const reserved = new Set(state.pool);
-  const cardIds = tiers.map((tier) => {
-    const choices = poolByTier[tier];
-    if (tier < 2) return choose(choices, random).id;
-    const prepared = choices.filter((card2) => reserved.has(card2.id) && !state.cards[card2.id]);
+  const rarity = RARITIES[tier];
+  const choices = pool.filter((card2) => card2.rarity === rarity);
+  let drawPool = choices;
+  if (tier >= 2) {
+    const prepared = choices.filter((card2) => state.pool.includes(card2.id) && !state.cards[card2.id]);
     const ready = prepared.filter((card2) => isReady(card2.id));
-    const card = choose(ready.length ? ready : prepared.length ? prepared : choices, random);
-    reserved.delete(card.id);
-    return card.id;
-  });
-  state.pool = [...reserved];
-  const foilSlots = cardIds.map((id) => random() < FOIL_RATE[catalog.get(id).rarity]);
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds, foilSlots };
+    if (ready.length || prepared.length) drawPool = ready.length ? ready : prepared;
+  }
+  const card = choose(drawPool, random);
+  if (tier >= 2) state.pool = state.pool.filter((id) => id !== card.id);
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds: [card.id], foilSlots: [random() < FOIL_RATE[rarity]] };
 }
 function revealDelta(card, prev, next, gain, dustGain = 0) {
   const prevBreakLevel = prev.breaks, newBreakLevel = next.breaks;
   const didLimitBreak = newBreakLevel > prevBreakLevel;
-  const stats = (level, foil) => ["atk", "hp"].map((key) => finalStat(card[key], level, foil, next.coating));
+  const stats = (level, foil) => ["atk", "hp"].map((key) => finalStat(card[key], level, foil));
   const [beforeAtk, beforeHp] = stats(prevBreakLevel, prev.isFoil);
   const [afterBreakAtk, afterBreakHp] = stats(newBreakLevel, prev.isFoil);
   const [finalAtk, finalHp] = stats(newBreakLevel, next.isFoil);
@@ -633,7 +629,7 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   const wasFoil = existing?.isFoil === true;
   const previous = { breaks: existing?.breaks ?? 0, isFoil: wasFoil };
   const foilUpgradeFromNormal = Boolean(existing && !wasFoil && isFoil);
-  if (!existing) state.cards[card.id] = { breaks: 0, coating: 0, wins: 0, kills: 0, isFoil };
+  if (!existing) state.cards[card.id] = { breaks: 0, wins: 0, kills: 0, isFoil };
   else if (existing.breaks < MAX_BREAKS) {
     existing.breaks++;
     gain = "break";
@@ -657,7 +653,6 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
     gain,
     dustGain,
     breaks: owned.breaks,
-    coating: owned.coating,
     drawnIsFoil: isFoil,
     foilUpgradeFromNormal,
     foilRevealMode,
@@ -688,6 +683,7 @@ var shield = (f, ratio) => {
   f.shield += Math.round(f.card.hp * ratio);
 };
 var active = (f, key) => f.status[key]?.value || 0;
+var baseAttack = (f) => f.permAtk ?? f.card.atk;
 function status(f, key, value, turns) {
   f.status[key] = { value, until: f.turn + turns };
 }
@@ -698,7 +694,7 @@ function attackStat(f) {
   const curse = active(f, "curse");
   const swapped = active(f, "swappedAtk");
   if (swapped) return swapped * (1 - curse);
-  return f.card.atk * Math.max(
+  return baseAttack(f) * Math.max(
     0.1,
     1 + attackBonus(f) - f.penalty - Math.max(active(f, "weak"), curse) - active(f, "frost")
   );
@@ -761,18 +757,30 @@ function combat(mode, fighters, random, advantage2) {
       immune: !!p.immunity,
       immuneTick: -1,
       lock: p.lock,
-      fought: false
+      fought: false,
+      permAtk: null,
+      chargeStacks: 0,
+      lastStandLeft: 0,
+      extraStreak: 0
     };
   });
   const firstSlot = Math.min(...board.map((f) => f.next));
   for (const f of board) if (f.passive.priority) f.next = firstSlot - 0.01 + f.next * 1e-3;
   let tick = 0;
-  const events = [], fallen = [];
+  const events = [], fallen = [], hotPotatoes = [];
   const pendingCasts = [];
   const pendingEffects = [];
   function announce(f, title = f.skill.name, timing = f.skill?.trigger[0]) {
     if (pendingCasts.some((cast) => cast.actor === f.card.key && cast.title === title)) return;
     pendingCasts.push({ actor: f.card.key, title, timing });
+  }
+  function setGamble(f, won2) {
+    const cast = pendingCasts.find((item) => item.actor === f.card.key && item.title === f.skill.name);
+    if (cast) cast.gambleWon = won2;
+  }
+  function cancelCast(f) {
+    const index = pendingCasts.findIndex((cast) => cast.actor === f.card.key && cast.title === f.skill.name);
+    if (index !== -1) pendingCasts.splice(index, 1);
   }
   const teams = {};
   for (const side of ["player", "enemy"]) {
@@ -827,10 +835,16 @@ function combat(mode, fighters, random, advantage2) {
     return true;
   }
   function choose2(p, f) {
+    if (p.wheel) {
+      let draw = random();
+      const index = p.wheel.findIndex((prize2) => (draw -= prize2.weight) < 0);
+      const prize = p.wheel[index];
+      if (index === 0 || prize.sleep) setGamble(f, index === 0);
+      return prize;
+    }
     if (!p.gamble) return p;
-    const won2 = random() < 0.5;
-    const cast = pendingCasts.find((item) => item.actor === f.card.key && item.title === f.skill.name);
-    if (cast) cast.gambleWon = won2;
+    const won2 = random() < (p.gambleChance ?? 0.5);
+    setGamble(f, won2);
     return { ...p, ...p.gamble[won2 ? 0 : 1] };
   }
   function roll(f, t, timing, turn = f.turn) {
@@ -841,7 +855,6 @@ function combat(mode, fighters, random, advantage2) {
     if ((p.everyNTurns || p.onTurn) && turn !== p.onTurn && !(p.everyNTurns && turn % p.everyNTurns === 0)) return null;
     if (p.second && t.turn < turn || p.needsAilment && !hasAilment(t)) return null;
     if (p.stealShieldOrBuff && !t.shield && !attackBonus(t)) return null;
-    if (p.steal && f.stacks >= p.stackLimit) return null;
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null;
     f.uses++;
     announce(f, s.name, timing);
@@ -872,6 +885,45 @@ function combat(mode, fighters, random, advantage2) {
     if (f.hp > before) return { cue: "heal", healed: f.hp - before };
     if (p.shield || p.refreshShield) return { ward: true };
   }
+  function sleep(f, turns) {
+    f.skip += turns;
+    f.skipReason = "💤 [酣睡]";
+    markEffect(pendingEffects, f, "debuff");
+  }
+  function stealAttack(f, t, ratio, effects) {
+    if (resist(t, "steal")) return;
+    const stolen = attackStat(t) * ratio;
+    t.penalty += stolen / baseAttack(t);
+    f.buffs.push(stolen / baseAttack(f));
+    markEffect(effects, f, "buff");
+    markEffect(effects, t, "debuff");
+  }
+  function openCurseBox(f, t) {
+    const outcome = Math.floor(random() * 4);
+    const label = ["[盲盒] 晕眩1回合", "[盲盒] 沉默2回合", "[盲盒] 扣除25%当前生命", "[盲盒] 偷取25%攻击"][outcome];
+    switch (outcome) {
+      case 0:
+        if (!resist(t, "stun")) {
+          t.skip++;
+          t.skipReason = "[晕眩]";
+          markEffect(pendingEffects, t, "debuff");
+        }
+        break;
+      case 1:
+        if (!resist(t, "silence")) {
+          status(t, "silence", 1, 2);
+          markEffect(pendingEffects, t, "debuff");
+        }
+        break;
+      case 2:
+        hit(f, t, t.hp * 0.25, "skill", label, 1, { skillId: f.skill.id });
+        return;
+      case 3:
+        stealAttack(f, t, 0.25, pendingEffects);
+        break;
+    }
+    skillEvent(f, t, " " + label);
+  }
   function onContact(f, t, p, contact) {
     const effects = contact ? contact.statusEffects || [] : pendingEffects;
     if (contact && f.card.classId === "ex" && f.actions % 2 === 1) {
@@ -887,15 +939,17 @@ function combat(mode, fighters, random, advantage2) {
       markEffect(pendingEffects, t, "debuff");
       skillEvent(f, t, " 🟣 [沉默] 封锁了对手的技能！");
     }
-    if (p.steal && !resist(t, "steal")) {
-      const stolen = attackStat(t) * p.steal;
-      t.penalty += stolen / t.card.atk;
-      f.buffs.push(stolen / f.card.atk);
-      f.stacks++;
-      markEffect(effects, f, "buff");
-      markEffect(effects, t, "debuff");
-    }
+    if (p.steal) stealAttack(f, t, p.steal, effects);
     if (p.burn) {
+      if (p.detonateBurn) {
+        const burning = t.dots.filter((dot) => dot.type === "burn");
+        const remaining = burning.reduce((sum, dot) => sum + dot.power * dot.turns, 0);
+        if (remaining) {
+          t.dots = t.dots.filter((dot) => dot.type !== "burn");
+          hit(f, t, remaining * p.detonateBurn, "burn", "[灼烧] 火种引爆", 1, { dotType: "burn", skillId: f.skill.id });
+          if (!t.hp || !f.hp) return;
+        }
+      }
       t.dots = t.dots.filter((dot) => dot.type !== "burn" || dot.source !== f);
       t.dots.push({ type: "burn", source: f, turns: p.duration, power: t.card.hp * p.burn });
     }
@@ -905,6 +959,19 @@ function combat(mode, fighters, random, advantage2) {
     }
     if (p.weaken || p.frost || p.burn || p.mine) markEffect(effects, t, "debuff");
     if (contact && effects.length) contact.statusEffects = effects;
+    if (p.curseBox) openCurseBox(f, t);
+  }
+  function passBomb(bomb, target, detail) {
+    bomb.holder = target;
+    markEffect(pendingEffects, target, "debuff");
+    event(bomb.source, target, "skill", name(target) + " " + detail + "（剩余" + bomb.turns + "回合）。");
+  }
+  function tickBombs(f) {
+    for (const bomb of hotPotatoes.filter((bomb2) => bomb2.holder === f)) {
+      if (!f.hp || bomb.holder !== f || --bomb.turns > 0) continue;
+      hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1);
+      hit(bomb.source, f, f.card.hp * bomb.pct, "skill", "延时雷引爆", 1, { cue: "dot", dotType: "mine" });
+    }
   }
   function relayDeath(f) {
     if (!relay) return;
@@ -926,16 +993,17 @@ function combat(mode, fighters, random, advantage2) {
     }
   }
   function applyHit(f, t, power, type, label, pierce = 0, extra = {}, shieldPierce = pierce, reduction = 0) {
-    if (!t.hp || t.immuneTick === tick) return null;
+    if (!t.hp || t.immuneTick === tick || t.feigning) return null;
     const armor = (t.card.classId === "shielder" ? 0.85 : 1) * Math.max(0, 1 - (t.passive.resistance || 0) - t.bonusResistance);
     const direct = power * pierce;
-    const normal = power * (1 - pierce) * (1 + t.vulnerable) * armor * (1 - reduction);
+    const normal = power * (1 - pierce) * (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) * armor * (1 - reduction);
     const raw = Math.max(1, Math.round(direct + normal));
     const bypass = Math.min(raw, Math.round(power * shieldPierce));
     const shieldBefore = t.shield;
     const absorbed = Math.min(t.shield, raw - bypass);
     t.shield -= absorbed;
     const before = t.hp;
+    if (t.passive.repeatLock && before > 1) t.lock = t.passive.lock;
     t.hp = Math.max(extra.nonlethal ? 1 : 0, t.hp - raw + absorbed);
     let locked = false;
     if (!t.hp && t.lock !== void 0) {
@@ -944,8 +1012,13 @@ function combat(mode, fighters, random, advantage2) {
       t.hp = Math.max(1, Math.round(t.card.hp * t.lock));
       t.lock = void 0;
       label += " 🟡 [锁血]「" + t.skill.name + "」";
+      if (t.passive.lockImmuneTick) t.immuneTick = tick;
+      if (t.passive.lastStand) {
+        t.lastStandLeft = 1;
+        status(t, "inspired", t.passive.lockInspired, 2);
+        markEffect(pendingEffects, t, "buff");
+      }
       if (t.passive.feign) {
-        t.immuneTick = tick;
         t.skip++;
         t.feigning = true;
         label += " 💤 [装死] 趴下躲过余波";
@@ -970,8 +1043,32 @@ function combat(mode, fighters, random, advantage2) {
     const p = f.passive.rescue || f.passive;
     const line = f.card.hp * p.onHpBelow;
     if (f.rescued || !(before >= line && f.hp > 0 && f.hp < line)) return;
-    f.rescued = true;
+    if (!p.repeatThreshold) f.rescued = true;
     announce(f);
+    if (p.swapHpPctChance && foe?.hp) {
+      const success = random() < p.swapHpPctChance;
+      setGamble(f, success);
+      if (success) {
+        const myRatio = f.hp / f.card.hp;
+        const foeRatio = foe.hp / foe.card.hp;
+        f.hp = Math.max(1, Math.min(f.card.hp, Math.round(f.card.hp * foeRatio)));
+        foe.hp = Math.max(1, Math.min(foe.card.hp, Math.round(foe.card.hp * myRatio)));
+        markEffect(pendingEffects, f, "buff");
+        markEffect(pendingEffects, foe, "debuff");
+        skillEvent(f, foe, " 🟡 [绝境] 血线触发！双方互换生命比例。");
+      } else {
+        hit(
+          f,
+          f,
+          f.card.hp * p.failCostMax,
+          "skill",
+          f.skill.logTemplate + " 🟡 [绝境] 血线触发！换血失败",
+          1,
+          { skillId: f.skill.id, nonlethal: true }
+        );
+      }
+      return;
+    }
     const presentation = empower(f, p);
     skillEvent(f, f, " 🟡 [绝境] 血线触发！", presentation);
     if (p.tableFlip && foe) {
@@ -985,7 +1082,9 @@ function combat(mode, fighters, random, advantage2) {
   function settle(result) {
     if (!result) return;
     const { f, t, before, damage, locked, type } = result;
-    const foe = f !== t && f.hp ? f : opponents(t)[0];
+    const link = active(t, "soulLink");
+    const opposedHit = damage > 0 && f !== t;
+    const foe = f !== t && f.hp && (mode === "royale" || f.team !== t.team) ? f : opponents(t)[0];
     if (!t.hp) {
       if (t.retired) return;
       t.retired = true;
@@ -1003,12 +1102,28 @@ function combat(mode, fighters, random, advantage2) {
           { skillId: t.skill.id, nonlethal: true }
         );
       }
+      for (const bomb of hotPotatoes.filter((bomb2) => bomb2.holder === t)) {
+        const next = opponents(t);
+        if (next.length && (mode === "royale" ? living().length > 1 : t.team.members.some((ally) => ally.hp))) {
+          passBomb(bomb, next.includes(f) ? f : next[0], "接过了退场者的炸弹");
+        } else hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1);
+      }
       relayDeath(t);
     } else {
       if (locked && t.passive.lastCounter && foe) {
         hit(t, foe, attackStat(t) * t.passive.lastCounter, "skill", t.skill.logTemplate, 0, { skillId: t.skill.id });
       }
       threshold(t, foe, before);
+    }
+    if (link && opposedHit && type !== "reflect" && f.hp && !resist(f, "reflect")) {
+      hit(t, f, damage * link, "reflect", "[同命契约] 反伤", 1, { skillId: t.skill.id });
+    } else if (t.hp && f !== t && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses && !result.snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type)) {
+      const p = roll(t, f, "struck");
+      if (p) {
+        status(t, "soulLink", p.soulLink, p.soulLinkTurns);
+        markEffect(pendingEffects, t, "buff");
+        skillEvent(t, t, " 签下同命契约。");
+      }
     }
     if (damage && f !== t && t.hp && ["hit", "critical", "skill", "combo", "assist"].includes(type)) charge(t, f, 15);
   }
@@ -1060,6 +1175,7 @@ function combat(mode, fighters, random, advantage2) {
     hit(f, t, power, "skill", f.skill.logTemplate + " 反击", pierce, { skillId: f.skill.id });
   }
   function afterStruck(t, f, critical) {
+    if (t.passive.soulLink) return;
     const p = roll(t, f, "struck");
     if (!p) return;
     if (p.swap && !resist(f, "swap")) {
@@ -1072,14 +1188,27 @@ function combat(mode, fighters, random, advantage2) {
         markEffect(pendingEffects, t, previous > received ? "buff" : "debuff");
       }
     }
+    const swapped = p.permSwap && !resist(f, "swap");
+    if (swapped) {
+      const attacker = baseAttack(f);
+      const defender = baseAttack(t);
+      f.permAtk = defender;
+      t.permAtk = attacker;
+      if (attacker !== defender) {
+        markEffect(pendingEffects, f, defender > attacker ? "buff" : "debuff");
+        markEffect(pendingEffects, t, attacker > defender ? "buff" : "debuff");
+      }
+    }
     const before = t.hp;
     if (p.heal) heal(t, p.heal * (critical && p.doubleOnCrit ? 2 : 1));
     const contact = skillEvent(t, f, "", p.heal ? { cue: "heal", healed: t.hp - before } : {});
     onContact(t, f, p, contact);
+    if (swapped) counter(t, f, attackStat(t) * p.swapCounter, true);
     if (p.counter) counter(t, f, attackStat(t) * p.counter);
     if (p.borrow) counter(t, f, attackStat(f) * p.borrow);
   }
   function swing(f, t, p, skill2) {
+    const carried = hotPotatoes.filter((bomb) => bomb.holder === f);
     if (p.selfCurrentHp) {
       hit(f, f, f.hp * p.selfCurrentHp, "skill", f.skill.logTemplate + " 炸到了自己", 1, { skillId: f.skill.id });
       return;
@@ -1129,7 +1258,8 @@ function combat(mode, fighters, random, advantage2) {
     const pierce = p.trueDamage ? 1 : p.armorPierce ?? p.pierce ?? 0;
     const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0;
     const reduction = def.reduce || -(def.exposed || 0);
-    const critChance = f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1;
+    const critChance = (f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1) + (f.passive.selfCritBonus || 0);
+    const critMultiplier = f.passive.selfCritMult || 1.65;
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0];
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1);
     const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? 0.1 : 0, ...skill2 ? { skillId: f.skill.id } : {} };
@@ -1138,7 +1268,7 @@ function combat(mode, fighters, random, advantage2) {
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
       const critical = !!(p.crit || p.fixedCrit || bondCrit || (!skill2 || p.independentCrit) && random() < critChance);
       anyCritical ||= critical;
-      const raw = p.currentHp ? t.hp * p.currentHp : power * multiplier * (critical && !p.fixedCrit ? 1.65 : 1);
+      const raw = p.currentHp ? t.hp * p.currentHp : power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1);
       if (def.parry) {
         reflectedPower += raw;
         continue;
@@ -1161,20 +1291,43 @@ function combat(mode, fighters, random, advantage2) {
       if (!resist(f, "reflect")) counter(t, f, reflectedPower * def.parry, true, 1);
       return;
     }
-    if (f.hp && t.hp) onContact(f, t, p, contact);
-    if (!follow && !p.currentHp && f.card.classId === "ranger" && random() < 0.16) follow = 0.62;
+    if (contact && f.hp && t.hp) onContact(f, t, p, contact);
+    for (let i = 0; contact && i < p.chainHits && f.hp && t.hp; i++) {
+      if (i > 0 && random() >= p.chainChance) break;
+      const critical = random() < critChance;
+      anyCritical ||= critical;
+      const damage = hit(
+        f,
+        t,
+        power * p.chainPower * (critical ? critMultiplier : 1),
+        "combo",
+        critical ? "上头追斩 暴击" : "上头追斩",
+        0,
+        { ...extra, critical, hitIndex: i + 1 },
+        0,
+        reduction
+      );
+      dealt += damage;
+      biggestHit = Math.max(biggestHit, damage);
+    }
+    if (!follow && !p.chainHits && !p.currentHp && f.card.classId === "ranger" && random() < 0.16) follow = 0.62;
     if (follow && f.hp && t.hp) {
       const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra, hitIndex: p.hits || 1 }, 0, reduction);
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
     if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra);
+    if (dealt && f.hp && t.hp) for (const bomb of carried) {
+      if (bomb.holder !== f) continue;
+      const chance = f === bomb.source ? bomb.passToEnemy : bomb.passToSelf;
+      if (random() < chance) passBomb(bomb, t, "接过了甩来的炸弹");
+    }
     if (p.drain && dealt && f.hp) {
       const previousHp = f.hp;
       heal(f, dealt * p.drain / f.card.hp);
       event(f, t, "heal", name(f) + " 汲取生命。", 0, { healed: f.hp - previousHp });
     }
-    if (t.hp && f.hp) {
+    if (contact && t.hp && f.hp) {
       afterStruck(t, f, anyCritical);
       if (def.reduce && def.counter) counter(t, f, attackStat(t) * def.counter, def.counterSure);
       if (def.thorns && !resist(f, "reflect")) counter(t, f, t.card.hp * def.thorns, true, 1);
@@ -1182,6 +1335,40 @@ function combat(mode, fighters, random, advantage2) {
     if (t.team.levels.specialist && t.card.classId === "shielder" && dealt) hit(t, f, dealt * 0.15, "reflect", "重装反震", 1);
     if (anyCritical) assist(f, t, false);
     if (biggestHit > t.card.hp * 0.25) assist(t, f, true);
+  }
+  function prepareAttack(f, t, p) {
+    if (!p) return p;
+    if (p.silencedCritPower && active(t, "silence")) return { ...p, power: p.silencedCritPower, crit: true };
+    if (p.chargeChance) {
+      if (f.chargeStacks < p.maxCharge && random() < p.chargeChance) {
+        f.chargeStacks++;
+        markEffect(pendingEffects, f, "buff");
+        skillEvent(f, t, " 蓄力 " + f.chargeStacks + "/" + p.maxCharge + "。");
+        return false;
+      }
+      if (f.chargeStacks) {
+        const power = 1 + f.chargeStacks * p.chargeBonus;
+        f.chargeStacks = 0;
+        return { power, sure: true, trueDamage: true, crit: true };
+      }
+      cancelCast(f);
+      return null;
+    }
+    if (p.rouletteGun) {
+      const chamber = Math.floor(random() * 6);
+      if (chamber === 0) {
+        setGamble(f, true);
+        return { power: p.rouletteGun, sure: true, trueDamage: true, crit: true };
+      }
+      if (chamber === 1) {
+        setGamble(f, false);
+        event(f, t, "skip", name(f) + " 咔哒！左轮卡壳，跳过本回合攻击。", 0, { cue: "backfire", skillId: f.skill.id });
+        return false;
+      }
+      cancelCast(f);
+      return null;
+    }
+    return p;
   }
   for (const f of board) {
     const p = f.passive;
@@ -1194,16 +1381,39 @@ function combat(mode, fighters, random, advantage2) {
     }
     const t = opponents(f)[0];
     if (!t) continue;
-    if (f.skill?.trigger.includes("opening")) {
+    if (f.skill?.trigger.includes("opening") && !p.shatterAllShields && !p.hotPotato) {
       announce(f);
       const opening = choose2(p, f);
       empower(f, opening);
-      skillEvent(f, f, opening.buff > 0 ? " 正面，攻击增加40%。" : " 反面，攻击降低18%。");
+      if (opening.sleep) sleep(f, opening.sleep);
+      skillEvent(f, f, opening.flavor ?? (opening.buff > 0 ? " 正面，攻击增加40%。" : " 反面，攻击降低18%。"));
     }
     if (!f.skill && f.card.stamina === 0) event(f, t, "overheat", "[过热压制] " + name(f) + " 攻血降低 25%，技能封印。");
     else if (f.skill && (p.lock !== void 0 || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) {
       if (p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.growth) announce(f);
       skillEvent(f, f, "", { ward: !!(p.teamShield || p.openingShield) });
+    }
+  }
+  for (const f of board) {
+    if (f.passive.shatterAllShields) {
+      announce(f);
+      markEffect(pendingEffects, f, "buff");
+      markEffect(pendingEffects, f, "debuff");
+      skillEvent(f, f, " 震碎全场护盾，进入暴走。");
+      for (const t of board) {
+        if (!t.shield) continue;
+        const shieldBefore = t.shield;
+        t.shield = 0;
+        event(f, t, "skill", name(t) + " 的护盾破碎。", 0, { shieldBefore, shieldBroken: true });
+      }
+    }
+    if (f.passive.hotPotato) {
+      const target = opponents(f)[0];
+      if (!target) continue;
+      announce(f);
+      hotPotatoes.push({ ...f.passive.hotPotato, source: f, holder: target });
+      markEffect(pendingEffects, target, "debuff");
+      skillEvent(f, target, " 给" + name(target) + "挂上定时炸弹。");
     }
   }
   for (tick = 1; tick <= 900; tick++) {
@@ -1215,7 +1425,8 @@ function combat(mode, fighters, random, advantage2) {
     for (const bench of standing.filter((x) => !lineup.includes(x))) bench.next = Math.max(bench.next, f.next + 0.65);
     const targets = lineup.filter((t2) => t2 !== f && (mode === "royale" || t2.team !== f.team));
     const t = targets[Math.floor(random() * targets.length)];
-    f.next += (f.card.classId === "ranger" ? 0.87 : 1) + random() * 0.2;
+    f.next = f.regularNext ?? f.next + (f.card.classId === "ranger" ? 0.87 : 1) + random() * 0.2;
+    f.regularNext = void 0;
     f.fought = t.fought = true;
     f.turn++;
     for (const [key, s] of Object.entries(f.status)) if (s.until < f.turn) delete f.status[key];
@@ -1224,6 +1435,7 @@ function combat(mode, fighters, random, advantage2) {
       f.bonusResistance += f.passive.growth.resistance;
       markEffect(pendingEffects, f, "buff");
     }
+    tickBombs(f);
     for (const dot of [...f.dots]) {
       if (!f.hp || !f.dots.includes(dot)) continue;
       dot.turns--;
@@ -1233,9 +1445,13 @@ function combat(mode, fighters, random, advantage2) {
       }
     }
     f.dots = f.dots.filter((d) => d.turns > 0);
-    if (!f.hp || !t.hp) continue;
+    if (!f.hp || !t.hp) {
+      f.extraStreak = 0;
+      continue;
+    }
     if (f.skip) {
       f.skip--;
+      f.extraStreak = 0;
       event(f, t, "skip", name(f) + (f.feigning ? " 💤 [装死]" : " " + f.skipReason) + " 跳过本回合。");
       continue;
     }
@@ -1248,7 +1464,13 @@ function combat(mode, fighters, random, advantage2) {
       const presentation = empower(f, atTurn);
       skillEvent(f, f, "", presentation);
     }
-    let attack = roll(f, t, "attack");
+    const lastStand = f.lastStandLeft > 0;
+    let attack = prepareAttack(f, t, roll(f, t, "attack"));
+    if (attack === false) continue;
+    if (lastStand) {
+      announce(f);
+      attack = { sure: true, crit: f.passive.lastStandCrit };
+    }
     if (f.feigning) {
       announce(f);
       f.feigning = false;
@@ -1266,14 +1488,26 @@ function combat(mode, fighters, random, advantage2) {
         skillEvent(f, t, " 猜拳获胜，对手晕眩。");
       }
       if (attack.sleep) {
-        f.skipReason = "💤 [酣睡]";
-        f.skip += attack.sleep;
-        markEffect(pendingEffects, f, "debuff");
+        sleep(f, attack.sleep);
         skillEvent(f, f, " 💤 [酣睡] 将跳过下一回合。");
       }
     }
     swing(f, t, attack || {}, !!attack);
     charge(f, t, 20);
+    if (lastStand) {
+      f.lastStandLeft = 0;
+      if (f.hp && opponents(f).length) {
+        const before = f.hp;
+        f.hp = 0;
+        const snapshot = event(f, f, "skill", name(f) + " 力竭退场。", before, { cue: "status", skillId: f.skill.id });
+        settle({ f, t: f, before, damage: before, type: "skill", snapshot });
+      }
+    }
+    if (attack?.extraTurn && f.hp && opponents(f).length && f.extraStreak < 3) {
+      f.extraStreak++;
+      f.regularNext = f.next;
+      f.next = Math.min(...living().map((fighter) => fighter.next)) - 0.01;
+    } else f.extraStreak = 0;
     const last = events.at(-1);
     if (last) last.energy = Object.fromEntries(Object.entries(teams).filter(([, s]) => s.burst).map(([side, s]) => [side, s.energy]));
   }
@@ -1769,11 +2003,1448 @@ function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
   };
 }
 
+// achievements.mjs
+var TW = 0;
+var TB = 1;
+var TP = 2;
+var TO = 3;
+var TX = 4;
+var rt = (tickets) => ({ tickets, dust: 0 });
+var rd = (dust) => ({ tickets: 0, dust });
+var rp = () => ({ tickets: 0, dust: 0, pack: "standard" });
+var rpp = () => ({ tickets: 0, dust: 0, pack: "premium" });
+var ACHIEVEMENT_TRACKS = [
+  // ---- 拆包与欧非：长期阶梯 ----
+  {
+    id: "open",
+    category: "pack",
+    name: "撕开卡包",
+    goal: (n) => `累计拆开 ${n} 包卡包`,
+    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [200, TX, rpp()]],
+    value: (s) => s.packsOpened
+  },
+  {
+    id: "buy",
+    category: "pack",
+    name: "卡店熟客",
+    goal: (n) => `在陈列架消耗奖券购入 ${n} 包卡包`,
+    steps: [[5, TW, rt(20)], [20, TB, rt(40)], [60, TP, rp()], [150, TX, rpp()]],
+    value: (s) => s.packsBought
+  },
+  {
+    id: "pullHigh",
+    category: "pack",
+    name: "高星降临",
+    goal: (n) => `从卡包中直接开出 ${n} 次 SSR 或 UR 卡牌`,
+    steps: [[1, TB, rd(30)], [5, TP, rd(60)], [15, TO, rp()], [35, TX, rpp()]],
+    value: (s) => s.ssrOrUrPulls
+  },
+  // ---- 拆包与欧非：一次达成 ----
+  {
+    id: "firstOpen",
+    category: "pack",
+    name: "第一声嘶啦",
+    goal: () => "首次拆开 1 包卡包",
+    steps: [[1, TW, rt(20)]],
+    value: (s) => s.packsOpened
+  },
+  {
+    id: "batchOpen",
+    category: "pack",
+    name: "五连喧响",
+    goal: () => "首次单次同时满编拆开 5 包卡包",
+    steps: [[1, TW, rt(25)]],
+    value: (s) => s.batchFiveOpens
+  },
+  {
+    id: "premiumOpen",
+    category: "pack",
+    name: "高阶鉴赏",
+    goal: () => "首次拆开高阶包",
+    steps: [[1, TB, rd(30)]],
+    value: (s) => s.premiumOpened
+  },
+  {
+    id: "allSeries",
+    category: "pack",
+    name: "异世巡礼",
+    goal: () => "在全部 4 套主题弹中均拆开过卡包",
+    steps: [[4, TP, rp()]],
+    value: (s) => s.seriesOpenedCount
+  },
+  {
+    id: "foilPull",
+    category: "pack",
+    name: "闪光卡包",
+    goal: () => "首次直接从卡包中开出闪卡",
+    steps: [[1, TB, rd(25)]],
+    value: (s) => s.foilPulls
+  },
+  {
+    id: "foilReversal",
+    category: "pack",
+    name: "黄金大反转",
+    goal: () => "拆包揭晓时首次触发闪卡逆转升格",
+    steps: [[1, TP, rd(50)]],
+    value: (s) => s.foilReversals
+  },
+  {
+    id: "foilHighPull",
+    category: "pack",
+    name: "天选时刻",
+    goal: () => "直接从卡包中开出自带闪卡效果的 SSR 或 UR 卡牌",
+    steps: [[1, TX, rpp()]],
+    value: (s) => s.foilHighPulls
+  },
+  {
+    id: "dustOverflow",
+    category: "pack",
+    name: "化作星尘",
+    goal: () => "首次抽到已满破卡牌并转化为虹彩闪粉",
+    steps: [[1, TW, rt(25)]],
+    value: (s) => s.dustConversions
+  },
+  {
+    id: "tripleDust",
+    category: "pack",
+    name: "已经闪到溢出了",
+    goal: () => "抽到已 5 破满星的同款闪卡，触发 3 倍虹彩闪粉转化",
+    steps: [[1, TP, rd(55)]],
+    value: (s) => s.tripleDusts
+  },
+  {
+    id: "dry",
+    category: "pack",
+    name: "黑到深处自然非",
+    goal: (n) => `连续 ${n} 包非保底包只开出 N 卡`,
+    steps: [[4, TW, rt(35)]],
+    value: (s) => s.dryStreakMax
+  },
+  {
+    id: "hot",
+    category: "pack",
+    name: "今天的卡包没装 N 卡吗",
+    goal: (n) => `连续 ${n} 包开出 R 及以上稀有度卡牌`,
+    steps: [[5, TO, rp()]],
+    value: (s) => s.hotStreakMax
+  },
+  {
+    id: "doubleHighPull",
+    category: "pack",
+    name: "双黄蛋！",
+    goal: () => "在同一次批量开包中开出至少 2 张 SSR 或 UR 卡牌",
+    steps: [[1, TX, rpp()]],
+    value: (s) => s.doubleHighOpens
+  },
+  {
+    id: "dupInBatch",
+    category: "pack",
+    name: "怎么又是你",
+    goal: () => "在同一次批量开包中开出至少 2 张完全相同的卡牌",
+    steps: [[1, TB, rd(30)]],
+    value: (s) => s.batchDuplicates
+  },
+  // ---- 收集与养成：长期阶梯 ----
+  {
+    id: "cards",
+    category: "collection",
+    name: "图鉴收录",
+    goal: (n) => `在卡牌册中累计收录 ${n} 张不同卡牌`,
+    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [160, TO, rp()], [260, TX, rpp()]],
+    value: (s) => s.cardsOwned
+  },
+  {
+    id: "foils",
+    category: "collection",
+    name: "闪卡藏品",
+    goal: (n) => `共持有 ${n} 张闪卡（含抽中与手动升格）`,
+    steps: [[3, TW, rt(30)], [12, TB, rd(55)], [35, TO, rp()], [75, TX, rpp()]],
+    value: (s) => s.foilsOwned
+  },
+  {
+    id: "maxBreak",
+    category: "collection",
+    name: "界限突破",
+    goal: (n) => `将 ${n} 张卡牌界限突破至 5 破满星`,
+    steps: [[1, TW, rd(25)], [5, TB, rd(50)], [20, TO, rp()], [50, TX, rpp()]],
+    value: (s) => s.maxBreakCards
+  },
+  // ---- 收集与养成：一次达成 ----
+  {
+    id: "rarityN",
+    category: "collection",
+    name: "平平无奇的日常番",
+    goal: (n) => `累计收录 ${n} 张不同款式的 N 卡`,
+    steps: [[15, TW, rt(20)]],
+    value: (s) => s.rarityN
+  },
+  {
+    id: "rarityR",
+    category: "collection",
+    name: "有点含金量，但不多",
+    goal: (n) => `累计收录 ${n} 张不同款式的 R 卡`,
+    steps: [[15, TW, rd(25)]],
+    value: (s) => s.rarityR
+  },
+  {
+    id: "raritySR",
+    category: "collection",
+    name: "紫气东来",
+    goal: (n) => `累计收录 ${n} 张不同款式的 SR 卡`,
+    steps: [[10, TB, rd(40)]],
+    value: (s) => s.raritySR
+  },
+  {
+    id: "raritySSR",
+    category: "collection",
+    name: "金色传说！",
+    goal: (n) => `累计收录 ${n} 张不同款式的 SSR 卡`,
+    steps: [[5, TP, rp()]],
+    value: (s) => s.raritySSR
+  },
+  {
+    id: "rarityUR",
+    category: "collection",
+    name: "命运石之门的选择",
+    goal: () => "收录第 1 张 UR 稀有度卡牌",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.rarityUR
+  },
+  {
+    id: "urCollector",
+    category: "collection",
+    name: "天理的收藏家",
+    goal: (n) => `累计收录 ${n} 张不同款式的 UR 卡牌`,
+    steps: [[5, TX, rpp()]],
+    value: (s) => s.rarityUR
+  },
+  {
+    id: "craft",
+    category: "collection",
+    name: "等价交换的真理",
+    goal: () => "首次在图鉴消耗闪粉合成缺失卡牌",
+    steps: [[1, TB, rt(30)]],
+    value: (s) => s.cardsCrafted
+  },
+  {
+    id: "foilUpgrade",
+    category: "collection",
+    name: "卡不闪？我自己加特效",
+    goal: () => "首次消耗虹彩闪粉将普通卡手动升格为闪卡",
+    steps: [[1, TB, rt(30)]],
+    value: (s) => s.foilUpgrades
+  },
+  {
+    id: "redraw",
+    category: "collection",
+    name: "这张不够帅，麻烦重画",
+    goal: () => "首次消耗赛场奖券委托重绘卡面",
+    steps: [[1, TB, rt(35)]],
+    value: (s) => s.redrawsTriggered
+  },
+  {
+    id: "allRarities",
+    category: "collection",
+    name: "五阶齐聚",
+    goal: () => "同时拥有 N、R、SR、SSR、UR 五种稀有度卡牌",
+    steps: [[5, TP, rp()]],
+    value: (s) => s.raritiesOwnedCount
+  },
+  {
+    id: "allClasses",
+    category: "collection",
+    name: "全职高手",
+    goal: () => "收录涵盖全部 5 种职阶的卡牌（破锋/魔导/重装/游侠/厄咒）",
+    steps: [[5, TP, rp()]],
+    value: (s) => s.classesOwnedCount
+  },
+  {
+    id: "allLineages",
+    category: "collection",
+    name: "四系共鸣",
+    goal: () => "收录涵盖全部 4 种谱系的卡牌（日常/盛典/武装/乖离）",
+    steps: [[4, TB, rt(40)]],
+    value: (s) => s.lineagesOwnedCount
+  },
+  {
+    id: "favorites",
+    category: "collection",
+    name: "你是我心动的唯一真相",
+    goal: () => "在背包首次标记 1 张展台最爱卡牌",
+    steps: [[1, TW, rt(20)]],
+    value: (s) => s.maxFavorites
+  },
+  {
+    id: "fullFavorites",
+    category: "collection",
+    name: "今天也是博爱的一天",
+    goal: (n) => `在背包标记满 ${n} 张展台最爱卡牌`,
+    steps: [[5, TP, rd(40)]],
+    value: (s) => s.maxFavorites
+  },
+  {
+    id: "singleOshiFav",
+    category: "collection",
+    name: "弱水三千，只取一推",
+    goal: () => "展台标记满 5 张最爱，且 5 张全部属于同一位角色",
+    steps: [[1, TO, rp()]],
+    value: (s) => s.singleOshiFav
+  },
+  {
+    id: "sameCharForms",
+    category: "collection",
+    name: "因为你，即是另一个我",
+    goal: (n) => `使任意同一位角色收录至少 ${n} 种不同形态卡牌`,
+    steps: [[8, TP, rp()]],
+    value: (s) => s.sameCharMax
+  },
+  {
+    id: "charAllSeries",
+    category: "collection",
+    name: "四弹同框",
+    goal: () => "使任意同一位角色在第 1–4 弹均至少收录 1 张卡牌",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.charAllSeriesCount
+  },
+  {
+    id: "oneCharSeriesAll",
+    category: "collection",
+    name: "五阶全家桶",
+    goal: () => "在任意一套主题弹中收齐同一位角色的 N 到 UR 全部 5 阶卡牌",
+    steps: [[1, TO, rpp()]],
+    value: (s) => s.oneCharSeriesAll
+  },
+  {
+    id: "ultimateCard",
+    category: "collection",
+    name: "跨越终焉",
+    goal: () => "培养出 1 张 5 破且已升格为闪卡的完全体卡牌",
+    steps: [[1, TX, rpp()]],
+    value: (s) => s.ultimateCards
+  },
+  {
+    id: "brokeZero",
+    category: "collection",
+    name: "一滴也没有了",
+    goal: () => "累计消费奖券与闪粉后，赛场奖券与虹彩闪粉同时恰好归零",
+    steps: [[1, TP, rt(50)]],
+    value: (s) => s.brokeZero
+  },
+  // ---- 竞技场征战：长期阶梯 ----
+  {
+    id: "battles",
+    category: "arena",
+    name: "沙场百战",
+    goal: (n) => `在名字竞技场完成 ${n} 场对决（无论胜负）`,
+    steps: [[5, TW, rt(20)], [25, TB, rt(45)], [80, TP, rd(70)], [200, TX, rpp()]],
+    value: (s) => s.battlesPlayed
+  },
+  {
+    id: "wins",
+    category: "arena",
+    name: "胜场累积",
+    goal: (n) => `在名字竞技场累计获胜 ${n} 场`,
+    steps: [[5, TW, rt(25)], [25, TB, rt(50)], [75, TP, rp()], [150, TX, rpp()]],
+    value: (s) => s.battlesWon
+  },
+  {
+    id: "streak",
+    category: "arena",
+    name: "连胜纪录",
+    goal: (n) => `达成连续 ${n} 场竞技场连胜`,
+    steps: [[3, TW, rt(30)], [6, TB, rd(50)], [10, TO, rp()], [16, TX, rpp()]],
+    value: (s) => s.winStreakMax
+  },
+  {
+    id: "kills",
+    category: "arena",
+    name: "战果累累",
+    goal: (n) => `我方卡牌在竞技场累计击破 ${n} 名对手`,
+    steps: [[10, TW, rt(20)], [50, TB, rd(45)], [150, TO, rp()], [400, TX, rpp()]],
+    value: (s) => s.totalKills
+  },
+  // ---- 竞技场征战：一次达成 ----
+  {
+    id: "firstWin",
+    category: "arena",
+    name: "首战告捷",
+    goal: () => "在名字竞技场赢下第 1 场对决",
+    steps: [[1, TW, rt(25)]],
+    value: (s) => s.battlesWon
+  },
+  {
+    id: "relayHatTrick",
+    category: "arena",
+    name: "三连车轮",
+    goal: (n) => `在组队战中达成 ${n} 连胜，赢取车轮高阶包`,
+    steps: [[3, TP, rp()]],
+    value: (s) => s.relayStreakMax
+  },
+  {
+    id: "trendsDone",
+    category: "arena",
+    name: "这就是版本答案",
+    goal: (n) => `在满足本期风向任务目标的条件下累计获胜 ${n} 场`,
+    steps: [[3, TB, rd(35)]],
+    value: (s) => s.trendsCompleted
+  },
+  {
+    id: "cupClear",
+    category: "arena",
+    name: "圣杯加冕",
+    goal: () => "首次通关三轮征服杯（击败第 3 关满破 UR 守关队）",
+    steps: [[1, TO, rpp()]],
+    value: (s) => s.cupClears
+  },
+  {
+    id: "cupMaster",
+    category: "arena",
+    name: "圣杯都要被搬空了",
+    goal: (n) => `累计通关三轮征服杯 ${n} 次`,
+    steps: [[5, TX, rpp()]],
+    value: (s) => s.cupClears
+  },
+  {
+    id: "royaleWins",
+    category: "arena",
+    name: "最后的幸存者",
+    goal: () => "首次在五卡乱斗模式中夺得第 1 名",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.royaleWins
+  },
+  {
+    id: "royaleKing",
+    category: "arena",
+    name: "乱斗之王",
+    goal: (n) => `在五卡乱斗模式累计夺冠 ${n} 次`,
+    steps: [[10, TX, rpp()]],
+    value: (s) => s.royaleWins
+  },
+  {
+    id: "allModesWon",
+    category: "arena",
+    name: "全线制霸",
+    goal: () => "在 1v1 单挑、3v3 车轮、三轮征服杯与五卡乱斗均获胜过",
+    steps: [[4, TX, rpp()]],
+    value: (s) => s.modesWonCount
+  },
+  {
+    id: "trendRefreshes",
+    category: "arena",
+    name: "借一场东风",
+    goal: () => "在竞技场免费刷新一次本期风向",
+    steps: [[1, TW, rt(20)]],
+    value: (s) => s.trendRefreshes
+  },
+  {
+    id: "ticketsEarned",
+    category: "arena",
+    name: "黄金万两",
+    goal: (n) => `通过竞技场对决累计赢取 ${n} 张赛场奖券`,
+    steps: [[5e3, TO, rpp()]],
+    value: (s) => s.ticketsEarned
+  },
+  // ---- 奇招与秘闻：一次达成 ----
+  {
+    id: "criticals",
+    category: "tactics",
+    name: "会心一击",
+    goal: (n) => `我方卡牌在战斗中累计打出 ${n} 次暴击`,
+    steps: [[15, TW, rt(20)]],
+    value: (s) => s.criticals
+  },
+  {
+    id: "dodges",
+    category: "tactics",
+    name: "身轻如燕",
+    goal: (n) => `我方卡牌在战斗中成功闪避对手攻击 ${n} 次`,
+    steps: [[10, TW, rt(20)]],
+    value: (s) => s.dodges
+  },
+  {
+    id: "shieldBreaks",
+    category: "tactics",
+    name: "破盾专家",
+    goal: (n) => `在对战中由我方击碎或驱散对手护盾 ${n} 次`,
+    steps: [[5, TW, rt(25)]],
+    value: (s) => s.shieldBreaks
+  },
+  {
+    id: "assists",
+    category: "tactics",
+    name: "默契援护",
+    goal: (n) => `我方队友在组队战中触发羁绊援护追击或护盾 ${n} 次`,
+    steps: [[5, TB, rt(30)]],
+    value: (s) => s.assists
+  },
+  {
+    id: "bursts",
+    category: "tactics",
+    name: "全灵基解放",
+    goal: () => "我方在组队战中首次发动合体奥义",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.burstsTriggered
+  },
+  {
+    id: "closeWin",
+    category: "tactics",
+    name: "向死而生",
+    goal: () => "决胜卡以不超过 23% 生命值惊险反杀获胜",
+    steps: [[1, TB, rd(45)]],
+    value: (s) => s.closeWins
+  },
+  {
+    id: "giantSlayer",
+    category: "tactics",
+    name: "总有地上的生灵",
+    goal: () => "在 1v1 单挑中使用 N 卡正面击败 SR 及以上对手",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.giantSlayerWins
+  },
+  {
+    id: "soloSweep",
+    category: "tactics",
+    name: "规则，就是用来打破的",
+    goal: () => "在 3v3 车轮战或征服杯中我方无人阵亡一穿三获胜",
+    steps: [[1, TX, rpp()]],
+    value: (s) => s.soloSweeps
+  },
+  {
+    id: "allFoilTeamWin",
+    category: "tactics",
+    name: "满船清梦压星河",
+    goal: () => "在所有我方上场卡牌均为闪卡的条件下赢下对决",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.allFoilTeamWins
+  },
+  {
+    id: "allNTeamWin",
+    category: "tactics",
+    name: "凡人之躯",
+    goal: () => "在 3v3 车轮战或征服杯中全队 3 张均用 N 卡并获胜",
+    steps: [[1, TO, rpp()]],
+    value: (s) => s.allNTeamWins
+  },
+  {
+    id: "overheatWin",
+    category: "tactics",
+    name: "燃烧殆尽",
+    goal: () => "队伍中存在 0 精力过热卡牌时依然赢下对决",
+    steps: [[1, TB, rd(45)]],
+    value: (s) => s.overheatWins
+  },
+  {
+    id: "maxBonds",
+    category: "tactics",
+    name: "这就是羁绊的力量啊！",
+    goal: () => "在组队战中同时激活至少 3 条羁绊并获胜",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.threeBondWins
+  },
+  {
+    id: "luckySkills",
+    category: "tactics",
+    name: "所有，或者一无所有",
+    goal: () => "战斗中由我方触发 5% 概率奇招技能",
+    steps: [[1, TP, rd(40)]],
+    value: (s) => s.luckyTriggers
+  },
+  {
+    id: "comedyFail",
+    category: "tactics",
+    name: "与垃圾桶的邂逅",
+    goal: () => "战斗中我方触发「打偏」「炸到自己」「硬币反面」「转晕了」「酣睡」或「左轮卡壳」",
+    steps: [[1, TW, rt(25)]],
+    value: (s) => s.comedyFails
+  },
+  {
+    id: "exWins",
+    category: "tactics",
+    name: "邪王真眼是最强的！",
+    goal: () => "携带「厄咒」职阶卡牌出战并赢下对决",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.exWins
+  },
+  {
+    id: "onePunch",
+    category: "tactics",
+    name: "认真一拳",
+    goal: (n) => `我方单次攻击或技能造成至少 ${n} 点伤害`,
+    steps: [[1200, TP, rp()]],
+    value: (s) => s.maxHitDamage
+  },
+  {
+    id: "miracleSave",
+    category: "tactics",
+    name: "还不能在这里倒下！",
+    goal: () => "我方卡牌在对战中触发锁血、装死或绝境技能",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.miracleSaves
+  },
+  {
+    id: "speedBlitz",
+    category: "tactics",
+    name: "无念，断绝",
+    goal: () => "在 1v1 单挑中于 6 次战斗事件内速胜对手",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.speedBlitzes
+  },
+  {
+    id: "nightOwl",
+    category: "tactics",
+    name: "你见过凌晨四点的牌桌吗",
+    goal: () => "在凌晨 0:00–5:00 期间拆开卡包或完成对决",
+    steps: [[1, TB, rt(30)]],
+    value: (s) => s.nightActions
+  },
+  {
+    id: "earlyBird",
+    category: "tactics",
+    name: "早起的牌佬有包撕",
+    goal: () => "在清晨 5:00–8:00 期间拆开卡包或完成对决",
+    steps: [[1, TB, rt(30)]],
+    value: (s) => s.dawnActions
+  },
+  // ---- 奇奇怪怪的战斗秘闻（一次达成） ----
+  {
+    id: "loseStreak3",
+    category: "tactics",
+    name: "今天不宜出门",
+    goal: () => "在名字竞技场连续遭遇 3 场败北",
+    steps: [[3, TB, rt(45)]],
+    value: (s) => s.loseStreakMax
+  },
+  {
+    id: "royaleFirstOut",
+    category: "tactics",
+    name: "落地成盒",
+    goal: () => "在乱斗模式中全场最早退场，以最末名次结束对决",
+    steps: [[1, TB, rt(40)]],
+    value: (s) => s.royaleLastPlaces
+  },
+  {
+    id: "upsetLoss",
+    category: "tactics",
+    name: "到底谁才是高星卡啊",
+    goal: () => "在 1v1 单挑中使用 SSR 或 UR 卡却输给了 N 或 R 对手",
+    steps: [[1, TB, rt(40)]],
+    value: (s) => s.upsetLosses
+  },
+  {
+    id: "untouchedDuel",
+    category: "tactics",
+    name: "毫发无损",
+    goal: () => "在 1v1 单挑中未损失哪怕 1 点生命值赢得胜利",
+    steps: [[1, TO, rpp()]],
+    value: (s) => s.untouchedDuels
+  },
+  {
+    id: "oneHpSurvivor",
+    category: "tactics",
+    name: "你的生命已如风中残烛",
+    goal: () => "我方卡牌生命值在战斗中一度被打到恰好剩 1 点且最终获胜",
+    steps: [[1, TO, rp()]],
+    value: (s) => s.oneHpWins
+  },
+  {
+    id: "allOverheatWin",
+    category: "tactics",
+    name: "冒烟也要赢",
+    goal: () => "在 3v3 组队战中全部 3 张出战卡均处于 0 精力过热状态仍赢下对决",
+    steps: [[1, TO, rpp()]],
+    value: (s) => s.allOverheatWins
+  },
+  {
+    id: "selfCloningTeam",
+    category: "tactics",
+    name: "影分身之术",
+    goal: () => "让同一位角色的 3 种不同形态同时组队出战并赢下对决",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.selfCloningWins
+  },
+  {
+    id: "allExTeamWin",
+    category: "tactics",
+    name: "厄咒三重奏",
+    goal: () => "在组队战中全队 3 张均携带「厄咒」职阶卡牌出战并获胜",
+    steps: [[1, TX, rpp()]],
+    value: (s) => s.allExTeamWins
+  },
+  {
+    id: "maxBreakNFoilDuel",
+    category: "tactics",
+    name: "十里坡剑神",
+    goal: () => "用 1 张 5 破满星的闪卡 N 卡在 1v1 单挑中获胜",
+    steps: [[1, TO, rp()]],
+    value: (s) => s.maxBreakNFoilWins
+  },
+  {
+    id: "tableFlipWin",
+    category: "tactics",
+    name: "优雅地掀翻牌桌",
+    goal: () => "在对决中触发「掀桌子」清空双方护盾并赢下本场对决",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.tableFlipWins
+  },
+  {
+    id: "selfBombWin",
+    category: "tactics",
+    name: "狠起来连自己都炸",
+    goal: () => "在对决中触发「乌龙球」炸伤自己后依然赢下对决",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.selfBombWins
+  },
+  {
+    id: "coinTailWin",
+    category: "tactics",
+    name: "硬币已经尽力演你了",
+    goal: () => "开局「抛硬币」抛出反面降低攻击后依然赢下对决",
+    steps: [[1, TB, rd(35)]],
+    value: (s) => s.coinTailWins
+  },
+  {
+    id: "sleepWin",
+    category: "tactics",
+    name: "打个盹先",
+    goal: () => "战斗中我方触发「酣睡」跳过回合却依然赢下对决",
+    steps: [[1, TB, rd(35)]],
+    value: (s) => s.sleepWins
+  },
+  {
+    id: "feignCounterWin",
+    category: "tactics",
+    name: "垂死病中惊坐起",
+    goal: () => "触发「装死」苏醒反击并赢下该场对决",
+    steps: [[1, TP, rd(50)]],
+    value: (s) => s.feignCounterWins
+  },
+  {
+    id: "swapAtkWin",
+    category: "tactics",
+    name: "众生平等",
+    goal: () => "触发「五五开」与对手互换攻击力并赢得对决",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.swapAtkWins
+  },
+  {
+    id: "posthumousHit",
+    category: "tactics",
+    name: "人走了，伤害还在",
+    goal: () => "我方卡牌退场后，留下的亡语、火种或延时雷依然命中对手",
+    steps: [[1, TP, rd(45)]],
+    value: (s) => s.posthumousHits
+  },
+  {
+    id: "burnFinish",
+    category: "tactics",
+    name: "星火燎原",
+    goal: () => "通过火种灼烧效果直接将对手烧到退场",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.burnFinishes
+  },
+  {
+    id: "mineFinish",
+    category: "tactics",
+    name: "真男人不回头看爆炸",
+    goal: () => "通过「连环计」的延时雷直接引爆终结对手",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.mineFinishes
+  },
+  {
+    id: "parryFinish",
+    category: "tactics",
+    name: "反手一巴掌",
+    goal: () => "通过技能反击或完美弹反直接终结对手",
+    steps: [[1, TP, rd(45)]],
+    value: (s) => s.parryFinishes
+  },
+  {
+    id: "shieldTank3",
+    category: "tactics",
+    name: "根本不痛",
+    goal: () => "单场对决中我方护盾完全抵挡对手攻击（0 伤害）至少 3 次",
+    steps: [[1, TB, rt(35)]],
+    value: (s) => s.shieldTankBattles
+  },
+  {
+    id: "marathonBattle",
+    category: "tactics",
+    name: "世纪拉锯战",
+    goal: () => "单场对决累计产生至少 45 条战斗事件",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.marathonBattles
+  },
+  {
+    id: "rpsWin",
+    category: "tactics",
+    name: "剪刀石头布",
+    goal: () => "在对决中发动「猜拳」猜赢并晕眩对手",
+    steps: [[1, TB, rt(35)]],
+    value: (s) => s.rpsWins
+  },
+  {
+    id: "stealWin",
+    category: "tactics",
+    name: "拿来吧你",
+    goal: () => "发动「借东风」或「顺手牵羊」窃取对手护盾、增益或攻击力",
+    steps: [[1, TB, rd(35)]],
+    value: (s) => s.stealsTriggered
+  },
+  {
+    id: "immuneBlock",
+    category: "tactics",
+    name: "无效宣言",
+    goal: () => "触发免疫效果抵消对手的互换、晕眩、沉默、偷攻或反弹",
+    steps: [[1, TP, rd(45)]],
+    value: (s) => s.immuneBlocks
+  },
+  {
+    id: "aceAnchor",
+    category: "tactics",
+    name: "压轴王牌",
+    goal: () => "在「王牌压阵」羁绊下，两位低星队友退场后由存活王牌获胜",
+    steps: [[1, TP, rp()]],
+    value: (s) => s.aceAnchorWins
+  },
+  {
+    id: "relayPass",
+    category: "tactics",
+    name: "拜托了，另一个我",
+    goal: () => "在组队战中触发同角色异形态接棒并继承增益或护盾",
+    steps: [[1, TB, rd(40)]],
+    value: (s) => s.relayPasses
+  },
+  // ---- 总览：多阶 ----
+  {
+    id: "total",
+    category: "meta",
+    name: "愿此行，终抵群星",
+    goal: (n) => `累计点亮 ${n} 阶成就奖杯`,
+    steps: [[15, TW, rt(35)], [40, TB, rd(60)], [65, TP, rp()], [95, TO, rp()], [120, TX, rpp()]],
+    value: (s) => s.total
+  }
+];
+var defaultStats = () => ({
+  packsOpened: 0,
+  packsBought: 0,
+  seriesOpened: [],
+  premiumOpened: 0,
+  batchFiveOpens: 0,
+  ticketsSpent: 0,
+  dryStreak: 0,
+  dryStreakMax: 0,
+  hotStreak: 0,
+  hotStreakMax: 0,
+  ssrOrUrPulls: 0,
+  foilPulls: 0,
+  foilReversals: 0,
+  foilHighPulls: 0,
+  dustConversions: 0,
+  tripleDusts: 0,
+  doubleHighOpens: 0,
+  batchDuplicates: 0,
+  maxCardsOwned: 0,
+  foilUpgrades: 0,
+  cardsCrafted: 0,
+  maxFavorites: 0,
+  redrawsTriggered: 0,
+  battlesPlayed: 0,
+  battlesWon: 0,
+  winStreakMax: 0,
+  loseStreak: 0,
+  loseStreakMax: 0,
+  totalKills: 0,
+  relayWins: 0,
+  relayStreakMax: 0,
+  cupClears: 0,
+  royaleWins: 0,
+  royaleLastPlaces: 0,
+  upsetLosses: 0,
+  modesWon: [],
+  ticketsEarned: 0,
+  trendsCompleted: 0,
+  trendRefreshes: 0,
+  criticals: 0,
+  dodges: 0,
+  assists: 0,
+  closeWins: 0,
+  giantSlayerWins: 0,
+  soloSweeps: 0,
+  allFoilTeamWins: 0,
+  allNTeamWins: 0,
+  overheatWins: 0,
+  burstsTriggered: 0,
+  threeBondWins: 0,
+  luckyTriggers: 0,
+  comedyFails: 0,
+  exWins: 0,
+  maxHitDamage: 0,
+  shieldBreaks: 0,
+  miracleSaves: 0,
+  speedBlitzes: 0,
+  nightActions: 0,
+  dawnActions: 0,
+  untouchedDuels: 0,
+  oneHpWins: 0,
+  allOverheatWins: 0,
+  selfCloningWins: 0,
+  allExTeamWins: 0,
+  maxBreakNFoilWins: 0,
+  tableFlipWins: 0,
+  selfBombWins: 0,
+  coinTailWins: 0,
+  sleepWins: 0,
+  feignCounterWins: 0,
+  swapAtkWins: 0,
+  posthumousHits: 0,
+  burnFinishes: 0,
+  mineFinishes: 0,
+  parryFinishes: 0,
+  shieldTankBattles: 0,
+  marathonBattles: 0,
+  rpsWins: 0,
+  stealsTriggered: 0,
+  immuneBlocks: 0,
+  aceAnchorWins: 0,
+  relayPasses: 0
+});
+function collectMetrics(state, catalog) {
+  const stats = state.achievements?.stats || defaultStats();
+  const rarityCounts = { N: 0, R: 0, SR: 0, SSR: 0, UR: 0 };
+  const classesOwned = /* @__PURE__ */ new Set();
+  const lineagesOwned = /* @__PURE__ */ new Set();
+  const charCounts = /* @__PURE__ */ new Map();
+  const charSeries = /* @__PURE__ */ new Map();
+  const charSeriesRarities = /* @__PURE__ */ new Map();
+  let cardsOwned = 0;
+  let foilsOwned = 0;
+  let maxBreakCards = 0;
+  let ultimateCards = 0;
+  let totalCardWins = 0;
+  let totalCardKills = 0;
+  for (const [id, owned] of Object.entries(state.cards || {})) {
+    if (!owned || isLegacyCard(id)) continue;
+    const card = catalog.get(id);
+    if (!card) continue;
+    cardsOwned++;
+    rarityCounts[card.rarity] = (rarityCounts[card.rarity] || 0) + 1;
+    if (card.classId) classesOwned.add(card.classId);
+    if (card.lineage) lineagesOwned.add(card.lineage);
+    if (card.characterId != null) {
+      charCounts.set(card.characterId, (charCounts.get(card.characterId) || 0) + 1);
+      let set = charSeries.get(card.characterId);
+      if (!set) {
+        set = /* @__PURE__ */ new Set();
+        charSeries.set(card.characterId, set);
+      }
+      if (card.seriesId) set.add(card.seriesId);
+      if (card.seriesId && card.rarity) {
+        const key = `${card.seriesId}:${card.characterId}`;
+        let rSet = charSeriesRarities.get(key);
+        if (!rSet) {
+          rSet = /* @__PURE__ */ new Set();
+          charSeriesRarities.set(key, rSet);
+        }
+        rSet.add(card.rarity);
+      }
+    }
+    if (owned.isFoil === true) foilsOwned++;
+    if ((owned.breaks ?? 0) >= MAX_BREAKS) maxBreakCards++;
+    if ((owned.breaks ?? 0) >= MAX_BREAKS && owned.isFoil === true) {
+      ultimateCards++;
+    }
+    totalCardWins += owned.wins || 0;
+    totalCardKills += owned.kills || 0;
+  }
+  let charAllSeriesCount = 0;
+  for (const set of charSeries.values()) if (set.size >= 4) charAllSeriesCount++;
+  const oneCharSeriesAll = [...charSeriesRarities.values()].some((set) => set.size >= 5) ? 1 : 0;
+  const favCards = (state.favorites || []).filter((id) => !isLegacyCard(id)).map((id) => catalog.get(id)).filter((card) => card && card.characterId != null);
+  const singleOshiFav = favCards.length === 5 && new Set(favCards.map((c) => c.characterId)).size === 1 ? 1 : 0;
+  const brokeZero = (state.wallet?.tickets ?? 0) === 0 && (state.wallet?.dust ?? 0) === 0 && (stats.ticketsSpent || 0) >= 80 && (stats.cardsCrafted || 0) + (stats.foilUpgrades || 0) > 0 ? 1 : 0;
+  return {
+    ...stats,
+    seriesOpenedCount: Array.isArray(stats.seriesOpened) ? stats.seriesOpened.length : 0,
+    modesWonCount: Array.isArray(stats.modesWon) ? stats.modesWon.length : 0,
+    cardsOwned: Math.max(stats.maxCardsOwned || 0, cardsOwned),
+    rarityN: rarityCounts.N,
+    rarityR: rarityCounts.R,
+    raritySR: rarityCounts.SR,
+    raritySSR: rarityCounts.SSR,
+    rarityUR: rarityCounts.UR,
+    raritiesOwnedCount: Object.values(rarityCounts).filter(Boolean).length,
+    classesOwnedCount: classesOwned.size,
+    lineagesOwnedCount: lineagesOwned.size,
+    foilsOwned,
+    maxBreakCards,
+    ultimateCards,
+    charAllSeriesCount,
+    oneCharSeriesAll,
+    singleOshiFav,
+    brokeZero,
+    maxFavorites: Math.max(stats.maxFavorites || 0, (state.favorites || []).length),
+    sameCharMax: charCounts.size ? Math.max(...charCounts.values()) : 0,
+    battlesPlayed: Math.max(stats.battlesPlayed || 0, state.matches || 0),
+    battlesWon: Math.max(stats.battlesWon || 0, state.wallet?.streak || 0),
+    winStreakMax: Math.max(stats.winStreakMax || 0, state.wallet?.streak || 0),
+    totalKills: Math.max(stats.totalKills || 0, totalCardKills),
+    relayWins: Math.max(stats.relayWins || 0, state.relayStreak || 0),
+    relayStreakMax: Math.max(stats.relayStreakMax || 0, state.relayStreak || 0),
+    totalCardWins,
+    total: 0
+  };
+}
+function ensureAchievements(state, catalog) {
+  if (state.achievements?.stats && state.achievements?.seen && Array.isArray(state.achievements?.pending)) {
+    state.achievements.stats = { ...defaultStats(), ...state.achievements.stats };
+    delete state.achievements.stats.coatingsDone;
+    if (!Array.isArray(state.achievements.stats.seriesOpened)) state.achievements.stats.seriesOpened = [];
+    if (!Array.isArray(state.achievements.stats.modesWon)) state.achievements.stats.modesWon = [];
+    state.achievements.stats.relayStreakMax = Math.max(
+      state.achievements.stats.relayStreakMax || 0,
+      state.relayStreak || 0
+    );
+    const trackById = new Map(ACHIEVEMENT_TRACKS.map((track) => [track.id, track]));
+    state.achievements.pending = state.achievements.pending.filter((item) => trackById.has(item?.id)).map((item) => ({ ...item, name: trackById.get(item.id).name }));
+    if (!state.achievements.claimed || typeof state.achievements.claimed !== "object") {
+      state.achievements.claimed = {};
+    }
+    return false;
+  }
+  const stats = defaultStats();
+  const cards = Object.entries(state.cards || {}).filter(([id]) => !isLegacyCard(id) && catalog.has(id));
+  const series = /* @__PURE__ */ new Set();
+  let packsEst = 0;
+  let totalCardWins = 0;
+  let totalCardKills = 0;
+  for (const [id, owned] of cards) {
+    const card = catalog.get(id);
+    if (card?.seriesId) series.add(card.seriesId);
+    packsEst += 1 + (owned?.breaks || 0);
+    totalCardWins += owned?.wins || 0;
+    totalCardKills += owned?.kills || 0;
+  }
+  stats.packsOpened = packsEst;
+  stats.seriesOpened = [...series];
+  stats.maxCardsOwned = cards.length;
+  stats.maxFavorites = (state.favorites || []).length;
+  stats.battlesPlayed = state.matches || 0;
+  stats.battlesWon = Math.max(state.wallet?.streak || 0, Math.min(state.matches || 0, totalCardWins));
+  stats.winStreakMax = state.wallet?.streak || 0;
+  stats.totalKills = totalCardKills;
+  stats.relayWins = state.relayStreak || 0;
+  stats.relayStreakMax = state.relayStreak || 0;
+  state.achievements = { seen: {}, claimed: {}, pending: [], stats };
+  evaluateAchievements(state, catalog, { quiet: true });
+  return true;
+}
+function sumStepRewards(steps) {
+  const sum = { tickets: 0, dust: 0, packs: [] };
+  for (const [, , reward] of steps) {
+    if (!reward) continue;
+    sum.tickets += reward.tickets || 0;
+    sum.dust += reward.dust || 0;
+    if (reward.pack) sum.packs.push(reward.pack);
+  }
+  return sum;
+}
+function computeStates(state, catalog) {
+  const metrics = collectMetrics(state, catalog);
+  const seenMap = state.achievements?.seen || {};
+  const claimedMap = state.achievements?.claimed || {};
+  const buildState = (track, order) => {
+    const value = Math.max(0, Number(track.value(metrics)) || 0);
+    let reached = track.steps.filter(([target2]) => value >= target2).length;
+    reached = Math.max(reached, Math.min(track.steps.length, seenMap[track.id] ?? 0));
+    const claimed = Math.min(reached, Math.max(0, Number(claimedMap[track.id]) || 0));
+    const done = reached >= track.steps.length;
+    const level = Math.min(reached, track.steps.length - 1);
+    const target = track.steps[level][0];
+    const currentGrade = reached > 0 ? track.steps[reached - 1][1] : -1;
+    const targetGrade = track.steps[level][1];
+    const ratio = done ? 1 : Math.min(1, value / target);
+    const claimableCount = Math.max(0, reached - claimed);
+    const claimableReward = claimableCount > 0 ? sumStepRewards(track.steps.slice(claimed, reached)) : null;
+    const nextReward = track.steps[level][2] || null;
+    return {
+      track,
+      order,
+      value,
+      reached,
+      claimed,
+      claimableCount,
+      claimable: claimableCount > 0,
+      claimableReward,
+      nextReward,
+      done,
+      level,
+      target,
+      currentGrade,
+      targetGrade,
+      ratio
+    };
+  };
+  const rest = ACHIEVEMENT_TRACKS.filter((track) => track.id !== "total").map((track, i) => buildState(track, i));
+  metrics.total = rest.reduce((sum, item) => sum + item.reached, 0);
+  const totalTrack = ACHIEVEMENT_TRACKS.find((track) => track.id === "total");
+  return [...rest, buildState(totalTrack, rest.length)];
+}
+function evaluateAchievements(state, catalog, { quiet = false } = {}) {
+  ensureAchievements(state, catalog);
+  const { seen, pending, stats } = state.achievements;
+  const metrics = collectMetrics(state, catalog);
+  stats.maxCardsOwned = Math.max(stats.maxCardsOwned || 0, metrics.cardsOwned);
+  stats.maxFavorites = Math.max(stats.maxFavorites || 0, (state.favorites || []).length);
+  const states = computeStates(state, catalog);
+  const unlockedNow = [];
+  for (const item of states) {
+    const prev = seen[item.track.id] ?? 0;
+    if (item.reached > prev) {
+      seen[item.track.id] = item.reached;
+      if (!quiet) {
+        const level = item.reached - 1;
+        const [target, grade, reward] = item.track.steps[level];
+        const entry = {
+          key: `${item.track.id}:${level}`,
+          id: item.track.id,
+          category: item.track.category,
+          name: item.track.name,
+          goal: item.track.goal(target),
+          level,
+          totalLevels: item.track.steps.length,
+          grade,
+          target,
+          reward: reward || null
+        };
+        unlockedNow.push(entry);
+        if (!pending.some((existing) => existing.key === entry.key)) pending.push(entry);
+      }
+    }
+  }
+  if (pending.length > 60) pending.splice(0, pending.length - 60);
+  return unlockedNow;
+}
+function recordTimeOfDay(stats, now = /* @__PURE__ */ new Date()) {
+  const hour = now.getHours();
+  if (hour < 5) stats.nightActions = (stats.nightActions || 0) + 1;
+  else if (hour < 8) stats.dawnActions = (stats.dawnActions || 0) + 1;
+}
+function recordPackPurchase(state, catalog, price = 0) {
+  ensureAchievements(state, catalog);
+  const stats = state.achievements.stats;
+  stats.packsBought = (stats.packsBought || 0) + 1;
+  stats.ticketsSpent = (stats.ticketsSpent || 0) + (price || 0);
+  return evaluateAchievements(state, catalog);
+}
+function recordPacksOpened(state, catalog, packs, rows, now = /* @__PURE__ */ new Date()) {
+  ensureAchievements(state, catalog);
+  const stats = state.achievements.stats;
+  stats.packsOpened = (stats.packsOpened || 0) + packs.length;
+  if (packs.length >= 5) stats.batchFiveOpens = (stats.batchFiveOpens || 0) + 1;
+  recordTimeOfDay(stats, now);
+  const seriesSet = new Set(stats.seriesOpened || []);
+  for (let i = 0; i < packs.length; i++) {
+    const pack = packs[i];
+    const row = rows[i];
+    const card = catalog.get(row?.id || pack?.cardIds?.[0]);
+    if (pack?.seriesId) seriesSet.add(pack.seriesId);
+    if (pack?.kind === "premium") stats.premiumOpened = (stats.premiumOpened || 0) + 1;
+    const isHigh = card?.rarity === "SSR" || card?.rarity === "UR";
+    if (isHigh) stats.ssrOrUrPulls = (stats.ssrOrUrPulls || 0) + 1;
+    if (row?.drawnIsFoil) {
+      stats.foilPulls = (stats.foilPulls || 0) + 1;
+      if (isHigh) stats.foilHighPulls = (stats.foilHighPulls || 0) + 1;
+    }
+    if (row?.foilRevealMode === "reversal") stats.foilReversals = (stats.foilReversals || 0) + 1;
+    if (row?.gain === "dust") {
+      stats.dustConversions = (stats.dustConversions || 0) + 1;
+      if ((row?.dustMultiplier ?? 0) >= 3) stats.tripleDusts = (stats.tripleDusts || 0) + 1;
+    }
+    if (card?.rarity && card.rarity !== "N") {
+      stats.hotStreak = (stats.hotStreak || 0) + 1;
+      stats.hotStreakMax = Math.max(stats.hotStreakMax || 0, stats.hotStreak);
+    } else if (card) {
+      stats.hotStreak = 0;
+    }
+    if (pack?.kind !== "premium" && card) {
+      if (card.rarity === "N") {
+        stats.dryStreak = (stats.dryStreak || 0) + 1;
+        stats.dryStreakMax = Math.max(stats.dryStreakMax || 0, stats.dryStreak);
+      } else {
+        stats.dryStreak = 0;
+      }
+    }
+  }
+  if (rows.length >= 2) {
+    const openedIds = rows.map((row) => row?.id).filter(Boolean);
+    if (openedIds.length >= 2 && new Set(openedIds).size < openedIds.length) {
+      stats.batchDuplicates = (stats.batchDuplicates || 0) + 1;
+    }
+    const batchHighs = rows.filter((row) => {
+      const rarity = catalog.get(row?.id)?.rarity;
+      return rarity === "SSR" || rarity === "UR";
+    }).length;
+    if (batchHighs >= 2) stats.doubleHighOpens = (stats.doubleHighOpens || 0) + 1;
+  }
+  stats.seriesOpened = [...seriesSet];
+  return evaluateAchievements(state, catalog);
+}
+function recordCardCraft(state, catalog) {
+  ensureAchievements(state, catalog);
+  state.achievements.stats.cardsCrafted = (state.achievements.stats.cardsCrafted || 0) + 1;
+  return evaluateAchievements(state, catalog);
+}
+function recordFoilUpgrade(state, catalog) {
+  ensureAchievements(state, catalog);
+  state.achievements.stats.foilUpgrades = (state.achievements.stats.foilUpgrades || 0) + 1;
+  return evaluateAchievements(state, catalog);
+}
+function recordFavoritesChange(state, catalog) {
+  ensureAchievements(state, catalog);
+  return evaluateAchievements(state, catalog);
+}
+function recordArtRedraw(state, catalog, cost = 0) {
+  ensureAchievements(state, catalog);
+  const stats = state.achievements.stats;
+  stats.redrawsTriggered = (stats.redrawsTriggered || 0) + 1;
+  stats.ticketsSpent = (stats.ticketsSpent || 0) + (cost || 0);
+  return evaluateAchievements(state, catalog);
+}
+function recordTrendRefresh(state, catalog) {
+  ensureAchievements(state, catalog);
+  state.achievements.stats.trendRefreshes = (state.achievements.stats.trendRefreshes || 0) + 1;
+  return evaluateAchievements(state, catalog);
+}
+function recordBattleSettled(state, catalog, battle, now = /* @__PURE__ */ new Date()) {
+  ensureAchievements(state, catalog);
+  if (!battle?.result) return [];
+  const stats = state.achievements.stats;
+  const { result } = battle;
+  const events = battle.events || [];
+  const playerCards = (battle.fighters || []).filter((c) => c.side === "player");
+  const enemyCards = (battle.fighters || []).filter((c) => c.side === "enemy");
+  const playerKeys = new Set(playerCards.map((c) => c.key));
+  const relay = isTeamMode(battle.mode);
+  const { bonds } = teamBonds(relay ? playerCards : []);
+  const earnedTickets = battle.reward?.tickets ?? battle.prizes?.tickets ?? 0;
+  stats.battlesPlayed = Math.max((stats.battlesPlayed || 0) + 1, state.matches || 0);
+  stats.totalKills = (stats.totalKills || 0) + (result.kills || 0);
+  stats.ticketsEarned = (stats.ticketsEarned || 0) + (earnedTickets || 0);
+  recordTimeOfDay(stats, now);
+  if (result.won) {
+    stats.loseStreak = 0;
+    stats.battlesWon = (stats.battlesWon || 0) + 1;
+    stats.winStreakMax = Math.max(stats.winStreakMax || 0, state.wallet?.streak || 0);
+    stats.relayStreakMax = Math.max(stats.relayStreakMax || 0, state.relayStreak || 0);
+    const modesWon = new Set(stats.modesWon || []);
+    if (battle.mode) modesWon.add(battle.mode);
+    stats.modesWon = [...modesWon];
+    if (battle.mode === "relay") stats.relayWins = (stats.relayWins || 0) + 1;
+    if (battle.mode === "royale") stats.royaleWins = (stats.royaleWins || 0) + 1;
+    if (battle.prizes?.cupCleared || battle.reward?.cupCleared) stats.cupClears = (stats.cupClears || 0) + 1;
+    if (result.close) stats.closeWins = (stats.closeWins || 0) + 1;
+    if (battle.mode === "duel" && playerCards[0]?.rarity === "N" && ["SR", "SSR", "UR"].includes(enemyCards[0]?.rarity)) {
+      stats.giantSlayerWins = (stats.giantSlayerWins || 0) + 1;
+    }
+    if (battle.mode === "duel" && events.length <= 6) {
+      stats.speedBlitzes = (stats.speedBlitzes || 0) + 1;
+    }
+    if (battle.mode === "duel" && !events.some((ev) => playerKeys.has(ev.target) && ev.damage > 0)) {
+      stats.untouchedDuels = (stats.untouchedDuels || 0) + 1;
+    }
+    if (battle.mode === "duel" && playerCards[0]?.rarity === "N" && (playerCards[0]?.breaks ?? 0) >= MAX_BREAKS && playerCards[0]?.isFoil === true) {
+      stats.maxBreakNFoilWins = (stats.maxBreakNFoilWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.target) && ev.hp === 1)) {
+      stats.oneHpWins = (stats.oneHpWins || 0) + 1;
+    }
+    if (relay && !events.some((ev) => ev.dead && playerKeys.has(ev.target))) {
+      stats.soloSweeps = (stats.soloSweeps || 0) + 1;
+    }
+    if (playerCards.length > 0 && playerCards.every((c) => c.isFoil === true)) {
+      stats.allFoilTeamWins = (stats.allFoilTeamWins || 0) + 1;
+    }
+    if (relay && playerCards.length === 3 && playerCards.every((c) => c.rarity === "N")) {
+      stats.allNTeamWins = (stats.allNTeamWins || 0) + 1;
+    }
+    if (relay && playerCards.length === 3 && playerCards.every((c) => c.stamina === 0)) {
+      stats.allOverheatWins = (stats.allOverheatWins || 0) + 1;
+    }
+    if (relay && playerCards.length === 3 && playerCards.every((c) => c.characterId != null) && new Set(playerCards.map((c) => c.characterId)).size === 1) {
+      stats.selfCloningWins = (stats.selfCloningWins || 0) + 1;
+    }
+    if (relay && playerCards.length === 3 && playerCards.every((c) => c.classId === "ex")) {
+      stats.allExTeamWins = (stats.allExTeamWins || 0) + 1;
+    }
+    if (playerCards.some((c) => c.stamina === 0)) stats.overheatWins = (stats.overheatWins || 0) + 1;
+    if (playerCards.some((c) => c.classId === "ex")) stats.exWins = (stats.exWins || 0) + 1;
+    if (relay && bonds.length >= 3) stats.threeBondWins = (stats.threeBondWins || 0) + 1;
+    if (relay && bonds.some((b) => b.id === "ace") && events.filter((ev) => ev.dead && playerKeys.has(ev.target)).length >= 2) {
+      stats.aceAnchorWins = (stats.aceAnchorWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.actor) && ev.text?.includes("[绝境] 掀桌子"))) {
+      stats.tableFlipWins = (stats.tableFlipWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.actor) && ev.text?.includes("炸到了自己"))) {
+      stats.selfBombWins = (stats.selfBombWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.actor) && ev.text?.includes("反面，攻击降低"))) {
+      stats.coinTailWins = (stats.coinTailWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.actor) && ev.type === "skip" && ev.text?.includes("[酣睡]"))) {
+      stats.sleepWins = (stats.sleepWins || 0) + 1;
+    }
+    if (events.some((ev) => playerKeys.has(ev.actor) && ev.text?.includes("[装死] 苏醒反击"))) {
+      stats.feignCounterWins = (stats.feignCounterWins || 0) + 1;
+    }
+    if (events.some((ev, idx) => playerKeys.has(ev.actor) && ev.skillId === "n_02" && ev.type === "skill" && !events[idx - 1]?.text?.includes("抵消了这次效果"))) {
+      stats.swapAtkWins = (stats.swapAtkWins || 0) + 1;
+    }
+    const trend = battle.trend;
+    const trendHit = trend === "festival" && playerCards.some((c) => c.lineage === "festival") || trend === "upset" && playerCards.some((c) => c.rarity === "N") || trend === "light" && playerCards.every((c) => ["N", "R", "SR"].includes(c.rarity)) || trend === "bonds" && relay && bonds.length >= 2;
+    if (trendHit) stats.trendsCompleted = (stats.trendsCompleted || 0) + 1;
+  } else {
+    stats.loseStreak = (stats.loseStreak || 0) + 1;
+    stats.loseStreakMax = Math.max(stats.loseStreakMax || 0, stats.loseStreak);
+    if (battle.mode === "royale" && result.rank >= (battle.fighters?.length || 5)) {
+      stats.royaleLastPlaces = (stats.royaleLastPlaces || 0) + 1;
+    }
+    if (battle.mode === "duel" && ["SSR", "UR"].includes(playerCards[0]?.rarity) && ["N", "R"].includes(enemyCards[0]?.rarity)) {
+      stats.upsetLosses = (stats.upsetLosses || 0) + 1;
+    }
+  }
+  let shieldBlocks = 0;
+  for (const ev of events) {
+    if (playerKeys.has(ev.actor)) {
+      if (Number.isFinite(ev.damage) && ev.damage > (stats.maxHitDamage || 0)) stats.maxHitDamage = ev.damage;
+      if (ev.critical === true) stats.criticals = (stats.criticals || 0) + 1;
+      if (ev.type === "assist") stats.assists = (stats.assists || 0) + 1;
+      if (ev.type === "burst") stats.burstsTriggered = (stats.burstsTriggered || 0) + 1;
+      if (ev.type === "relay") stats.relayPasses = (stats.relayPasses || 0) + 1;
+      if (ev.lucky) stats.luckyTriggers = (stats.luckyTriggers || 0) + 1;
+      if (ev.shieldBroken) stats.shieldBreaks = (stats.shieldBreaks || 0) + 1;
+      if (ev.text?.includes("[绝境] 血线触发")) stats.miracleSaves = (stats.miracleSaves || 0) + 1;
+      if (ev.text?.includes("猜拳获胜")) stats.rpsWins = (stats.rpsWins || 0) + 1;
+      if (ev.text?.includes("抵消了这次效果")) stats.immuneBlocks = (stats.immuneBlocks || 0) + 1;
+      if (ev.type !== "dodge" && ["n_10", "r_07"].includes(ev.skillId)) {
+        stats.stealsTriggered = (stats.stealsTriggered || 0) + 1;
+      }
+      if (!playerKeys.has(ev.target) && ev.actorHp === 0 && ev.damage > 0) {
+        stats.posthumousHits = (stats.posthumousHits || 0) + 1;
+      }
+      if (ev.type === "burn" && ev.dead) stats.burnFinishes = (stats.burnFinishes || 0) + 1;
+      if (ev.type === "skill" && ev.dead && ev.text?.includes("延时雷引爆")) {
+        stats.mineFinishes = (stats.mineFinishes || 0) + 1;
+      }
+      if (!playerKeys.has(ev.target) && ev.dead && ev.text?.includes("反击")) {
+        stats.parryFinishes = (stats.parryFinishes || 0) + 1;
+      }
+      if (ev.cue === "backfire" && ev.skillId === "sr_12" || ev.text?.includes("[打偏!]") || ev.text?.includes("炸到了自己") || ev.text?.includes("反面，攻击降低") || ev.text?.includes("转晕了") || ev.type !== "skip" && ev.text?.includes("[酣睡]")) {
+        stats.comedyFails = (stats.comedyFails || 0) + 1;
+      }
+    }
+    if (playerKeys.has(ev.target)) {
+      if (ev.type === "dodge" && !ev.text?.includes("[打偏!]")) stats.dodges = (stats.dodges || 0) + 1;
+      if (ev.text?.includes("[锁血]")) stats.miracleSaves = (stats.miracleSaves || 0) + 1;
+      if (ev.blocked === true && ev.damage === 0) shieldBlocks++;
+    }
+  }
+  if (shieldBlocks >= 3) stats.shieldTankBattles = (stats.shieldTankBattles || 0) + 1;
+  if (events.length >= 45) stats.marathonBattles = (stats.marathonBattles || 0) + 1;
+  return evaluateAchievements(state, catalog);
+}
+function claimAchievements(state, catalog, { trackId = null, all = false } = {}, dealPack, random = Math.random) {
+  ensureAchievements(state, catalog);
+  const states = computeStates(state, catalog);
+  const targets = all ? states.filter((item) => item.claimable) : states.filter((item) => item.track.id === trackId && item.claimable);
+  if (!targets.length) throw fault("当前没有可领取的成就奖励", 409);
+  const total = { tickets: 0, dust: 0, packs: [] };
+  for (const item of targets) {
+    const reward = item.claimableReward;
+    if (!reward) continue;
+    total.tickets += reward.tickets || 0;
+    total.dust += reward.dust || 0;
+    if (reward.packs?.length) total.packs.push(...reward.packs);
+  }
+  const dealtPacks = [];
+  if (total.packs.length) {
+    const hasDrawable = [...catalog.values()].some(isDrawable);
+    if (!hasDrawable) throw fault("请先招募角色后再领取卡包奖励", 409);
+    for (const kind of total.packs) {
+      const seriesId = 1 + Math.floor(random() * 4);
+      dealtPacks.push(dealPack(state, seriesId, kind));
+    }
+  }
+  state.wallet.tickets += total.tickets;
+  state.wallet.dust += total.dust;
+  if (dealtPacks.length) state.packs.push(...dealtPacks);
+  let claimedRungs = 0;
+  for (const item of targets) {
+    claimedRungs += item.claimableCount;
+    state.achievements.claimed[item.track.id] = item.reached;
+  }
+  return { tickets: total.tickets, dust: total.dust, packs: dealtPacks, count: claimedRungs };
+}
+function ackAchievements(state, keys) {
+  if (!state.achievements?.pending?.length) return;
+  if (!Array.isArray(keys) || !keys.length) {
+    state.achievements.pending = [];
+    return;
+  }
+  const acked = new Set(keys);
+  state.achievements.pending = state.achievements.pending.filter((item) => !acked.has(item.key));
+}
+function publicAchievements(state, catalog) {
+  const states = computeStates(state, catalog);
+  const unlockedCount = states.reduce((sum, item) => sum + item.reached, 0);
+  const totalCount = states.reduce((sum, item) => sum + item.track.steps.length, 0);
+  const masteredCount = states.filter((item) => item.done).length;
+  const claimableTracks = states.filter((item) => item.claimable);
+  const claimableTotal = sumStepRewards(
+    claimableTracks.flatMap((item) => item.track.steps.slice(item.claimed, item.reached))
+  );
+  const sorted = [...states].sort(
+    (a, b) => Number(b.claimable) - Number(a.claimable) || Number(a.done) - Number(b.done) || b.ratio - a.ratio || b.reached - a.reached || a.order - b.order
+  );
+  return {
+    unlockedCount,
+    totalCount,
+    masteredCount,
+    trackCount: states.length,
+    claimableTrackCount: claimableTracks.length,
+    claimableCount: claimableTracks.reduce((sum, item) => sum + item.claimableCount, 0),
+    claimableSummary: claimableTotal,
+    pending: [...state.achievements?.pending || []],
+    tracks: sorted.map((item) => ({
+      id: item.track.id,
+      category: item.track.category,
+      name: item.track.name,
+      goal: item.track.goal(item.target),
+      value: Math.min(item.value, item.target),
+      rawValue: item.value,
+      target: item.target,
+      reached: item.reached,
+      claimed: item.claimed,
+      claimableCount: item.claimableCount,
+      claimable: item.claimable,
+      claimableReward: item.claimableReward,
+      nextReward: item.nextReward,
+      totalSteps: item.track.steps.length,
+      currentGrade: item.currentGrade,
+      targetGrade: item.targetGrade,
+      done: item.done,
+      ratio: item.ratio
+    }))
+  };
+}
+
 // index.mjs
 var SESSION_ID = "holo-card-arena-collection";
 var TITLE = "嘶啦！闪卡对决";
 var legacyCurseTag = "[咒缚]";
+var MAX_OPEN_PACKS = 5;
 var packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind });
+var receiptPacks = (receipt) => receipt.packIds ?? [receipt.packId];
 function register(ctx) {
   let resumed = false;
   let cachedCatalog, rosterVersion, activeCount;
@@ -1819,6 +3490,10 @@ function register(ctx) {
   );
   function ensure(refresh = false) {
     let state = read();
+    const splitInventory = state?.packs.some((pack) => pack.cardIds.length > 1);
+    if (splitInventory) state = update((current) => {
+      current.packs = current.packs.flatMap(splitPack);
+    });
     if (!state || refresh || !resumed || !state.starterGranted) {
       const rows = ctx.holoCards?.roster?.() || [];
       const next = state || initialState();
@@ -1833,6 +3508,11 @@ function register(ctx) {
         next.starterGranted = true;
       }
       if (!state || grantStarter || changed) state = update((current) => Object.assign(current, next));
+    }
+    if (!state?.achievements) {
+      state = update((current) => {
+        ensureAchievements(current, buildCatalog2(current));
+      });
     }
     if (!resumed) {
       resumed = true;
@@ -1896,7 +3576,6 @@ function register(ctx) {
         breaks,
         gain,
         dustGain,
-        coating = 0,
         isFoil = false,
         foilUpgradeFromNormal = false,
         foilRevealMode = "none"
@@ -1907,11 +3586,11 @@ function register(ctx) {
       const delta = row.statStages ? row : revealDelta(
         base,
         { breaks: gain === "break" ? Math.max(0, breaks - 1) : breaks, isFoil: isFoil && gain !== "new" && !foilUpgradeFromNormal },
-        { breaks, coating, isFoil },
+        { breaks, isFoil },
         gain,
         dustGain
       );
-      const card = cardView(base, { ...owned, breaks, coating, isFoil }, forge);
+      const card = cardView(base, { ...owned, breaks, isFoil }, forge);
       if (ownedIsFoil) card.foilCost = 0;
       if (!preview) delete card.previewUrl;
       return {
@@ -1955,15 +3634,21 @@ function register(ctx) {
       totalFoilCount,
       packFoilCount,
       maxBreaks: MAX_BREAKS,
+      openBatchLimit: MAX_OPEN_PACKS,
       hasResidents: activeCount > 0,
-      packs: activeCount ? state.packs.map(packView) : [],
+      packs: activeCount ? state.packs.map((pack) => {
+        const id = pack.cardIds[0];
+        const glowRank = isLegacyCard(id) ? Number(id.at(-1)) : Math.max(0, RARITIES.indexOf(catalog.get(id)?.rarity));
+        return { ...packView(pack), glowRank };
+      }) : [],
       team: state.team,
       favorites: state.favorites || [],
       redrawCost: REDRAW_COST,
       tray: forge.tray(state),
       activeBattle: publicBattle(state.activeBattle),
       lastBattle: publicBattle(state.lastBattle),
-      lastOpen: lastOpen ? { packId: lastOpen.packId, cards: revealRows(lastOpen, state, catalog) } : null
+      lastOpen: lastOpen ? { packId: lastOpen.packId, packIds: receiptPacks(lastOpen), cards: revealRows(lastOpen, state, catalog) } : null,
+      achievements: publicAchievements(state, catalog)
     };
   }
   const get = (path, handler) => ctx.router.get(path, (req, res) => {
@@ -2049,6 +3734,7 @@ function register(ctx) {
       state2.redraws ||= {};
       state2.redraws[cardId2] = requestId;
       state2.wallet.tickets -= REDRAW_COST;
+      recordArtRedraw(state2, buildCatalog2(state2), REDRAW_COST);
       return cardId2;
     });
     const state = read();
@@ -2082,70 +3768,88 @@ function register(ctx) {
         throw fault("最爱已在其他窗口更改，请重新打开背包后选择", 409);
       }
       state.favorites = [...cardIds];
+      recordFavoritesChange(state, buildCatalog2(state));
     });
     return { state: present() };
   });
   post("/packs/buy", (body, present) => {
     const series = getSeries(body.seriesId);
     const { value: pack } = mutateOnce("buy", body, [series.id], (state) => {
-      buildCatalog2(state);
+      const catalog = buildCatalog2(state);
       if (!activeCount) throw fault("请先在邻舍招募角色，再购入卡包", 409);
       if (state.wallet.tickets < series.price) throw fault("赛场奖券不足，完成对决即可获得奖券", 409);
       const pack2 = dealPack(state, series.id);
       state.wallet.tickets -= series.price;
       state.packs.push(pack2);
+      recordPackPurchase(state, catalog, series.price);
       return packView(pack2);
     });
     return { state: present(), pack };
   });
   post("/packs/open", ({ packId }, present) => {
     const state = read(), catalog = buildCatalog2(state);
-    let receipt = state.lastOpen?.packId === packId ? state.lastOpen : state.openHistory?.find((item) => item.packId === packId);
+    let receipt = [state.lastOpen, ...state.openHistory || []].find((item) => item && receiptPacks(item).includes(packId));
     if (receipt?.rows.some((row) => isLegacyCard(row.id))) throw fault("该卡包的旧版开封记录已归档", 404);
     if (!receipt) {
-      const savedPack = state.packs.find((item) => item.id === packId);
-      if (!savedPack) throw fault("该卡包已拆开或不存在", 404);
       if (!activeCount) throw fault("请先在邻舍招募角色，再拆开卡包", 409);
-      const pack = replaceLegacyCards(savedPack, catalog);
       update((latest) => {
-        const index = latest.packs.findIndex((item) => item.id === packId);
-        if (index < 0) throw fault("卡包已在另一个窗口拆开", 409);
-        latest.packs.splice(index, 1);
-        const rows = pack.cardIds.map((id, index2) => addCard(latest, catalog.get(id), { isFoil: pack.foilSlots?.[index2] === true }));
+        const selected = latest.packs.find((pack) => pack.id === packId);
+        if (!selected) throw fault("该卡包已拆开或不存在", 404);
+        const packs = [selected, ...latest.packs.filter((pack) => pack.id !== packId).slice(0, MAX_OPEN_PACKS - 1)];
+        const packIds = packs.map((pack) => pack.id);
+        const rows = packs.map((saved) => {
+          const pack = replaceLegacyCards(saved, catalog);
+          return addCard(latest, catalog.get(pack.cardIds[0]), { isFoil: pack.foilSlots?.[0] === true });
+        });
+        latest.packs = latest.packs.filter((pack) => !packIds.includes(pack.id));
         latest.pool = latest.pool.filter((id) => !latest.cards[id]);
-        receipt = { packId, rows };
+        receipt = { packId, packIds, rows };
         latest.openHistory ||= [];
         if (latest.lastOpen) latest.openHistory.unshift(latest.lastOpen);
         latest.openHistory.length = Math.min(latest.openHistory.length, 16);
         latest.lastOpen = receipt;
+        recordPacksOpened(latest, catalog, packs, rows);
       });
       const newIds = [...new Set(receipt.rows.filter((row) => row.gain === "new").map((row) => row.id))];
       for (const id of newIds) forge.queue(catalog.get(id));
     }
     return { state: present(receipt.rows.map((row) => row.id)), cards: revealRows(receipt, read(), catalog, true) };
   });
-  for (const operation of ["craft", "coat"]) post("/cards/" + operation, (body, present) => {
+  post("/cards/craft", (body, present) => {
     const id = body.cardId;
     const catalog = buildCatalog2(read());
-    const { fresh } = mutateOnce(operation, body, [id], (state) => {
-      const card = view(state, catalog, id, operation === "coat");
-      if (operation === "craft" && card.owned) throw fault("这张形态已经收入卡册", 409);
-      if (operation === "craft" && !isDrawable(card)) throw fault("这张卡不在当前主题弹图鉴中", 409);
-      const cost = operation === "craft" ? card.craftCost : card.coatCost;
-      if (!cost) throw fault("这张卡的镀膜已经到达上限", 409);
+    const { fresh } = mutateOnce("craft", body, [id], (state) => {
+      const card = view(state, catalog, id, false);
+      if (card.owned) throw fault("这张形态已经收入卡册", 409);
+      if (!isDrawable(card)) throw fault("这张卡不在当前主题弹图鉴中", 409);
+      const cost = card.craftCost;
+      if (!cost) throw fault("无法合成这张形态", 409);
       if (state.wallet.dust < cost) throw fault("虹彩闪粉不足，满破后的同卡会化作闪粉", 409);
       state.wallet.dust -= cost;
-      if (operation === "craft") {
-        addCard(state, catalog.get(id));
-        state.pool = state.pool.filter((cardId2) => cardId2 !== id);
-      } else {
-        state.cards[id].coating++;
-        state.cardsVersion = (state.cardsVersion || 0) + 1;
-      }
+      addCard(state, catalog.get(id));
+      state.pool = state.pool.filter((cardId2) => cardId2 !== id);
+      recordCardCraft(state, catalog);
       return id;
     });
-    if (fresh && operation === "craft") forge.queue(catalog.get(id));
+    if (fresh) forge.queue(catalog.get(id));
     return { state: present([id]), card: view(read(), catalog, id) };
+  });
+  post("/cards/limit-break", (body, present) => {
+    const id = body.cardId;
+    const catalog = buildCatalog2(read());
+    const receipt = mutateOnce("limit-break", body, [id], (state) => {
+      const card = view(state, catalog, id, true);
+      if (card.breaks >= MAX_BREAKS) throw fault("这张卡已达界限突破上限", 409);
+      if (!(card.craftCost > 0)) throw fault("这张卡没有图鉴合成价格", 409);
+      if (state.wallet.dust < card.craftCost) throw fault("虹彩闪粉不足", 409);
+      state.wallet.dust -= card.craftCost;
+      const breaks = card.breaks + 1;
+      state.cards[id].breaks = breaks;
+      state.cardsVersion = (state.cardsVersion || 0) + 1;
+      if (breaks === MAX_BREAKS) evaluateAchievements(state, catalog);
+      return revealDelta(catalog.get(id), card, { breaks, isFoil: card.isFoil }, "break");
+    });
+    return { state: present([id]), card: versionPrintAssets(view(read(), catalog, id, true, true)), reveal: receipt.value };
   });
   post("/foil-upgrade", (body, present) => {
     const id = body.cardId;
@@ -2157,6 +3861,7 @@ function register(ctx) {
       state2.wallet.dust -= card2.foilCost;
       state2.cards[id].isFoil = true;
       state2.cardsVersion = (state2.cardsVersion || 0) + 1;
+      recordFoilUpgrade(state2, catalog);
       return revealDelta(catalog.get(id), card2, state2.cards[id], "upgrade");
     });
     const state = read();
@@ -2188,6 +3893,7 @@ function register(ctx) {
     mutateOnce("refresh", body, [], (state) => {
       if (state.activeBattle || seasonView(state).trend.refreshed) throw fault("本期风向暂不可刷新", 409);
       refreshTrend(state);
+      recordTrendRefresh(state, buildCatalog2(state));
     });
     return { state: present() };
   });
@@ -2261,6 +3967,7 @@ function register(ctx) {
         const [pack = null, ...extraPacks] = packs.map(packView);
         battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks, pack };
         battle.status = "settled";
+        recordBattleSettled(state, buildCatalog2(state), battle);
         delete battle.prizes;
         delete battle.drop;
         state.lastBattle = battle;
@@ -2268,6 +3975,21 @@ function register(ctx) {
       });
     }
     return { state: present(null), battle: publicBattle(battle), reward: battle.reward };
+  });
+  post("/achievements/ack", ({ keys }, present) => {
+    update((state) => {
+      ackAchievements(state, keys);
+    });
+    return { state: present([]) };
+  });
+  post("/achievements/claim", (body, present) => {
+    const all = Boolean(body.all);
+    const trackId = all ? null : String(body.trackId || "");
+    const { value: claimed } = mutateOnce("achievement-claim", body, [all, trackId], (state) => {
+      const reward = claimAchievements(state, buildCatalog2(state), { trackId, all }, dealPack);
+      return { ...reward, packs: reward.packs.map(packView) };
+    });
+    return { state: present([]), claimed };
   });
   return { onUnload: () => forge.dispose() };
 }

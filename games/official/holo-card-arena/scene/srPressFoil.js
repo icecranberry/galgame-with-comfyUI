@@ -108,6 +108,13 @@ vec3 screenprint(vec2 p) {
   float beam = (stripCoord - srCoatingCenter(uTilt)) * 26.;
   float sheen = exp(-beam * beam);
   ground += mix(pigment,ice,sheen * .72) * swath * sheen * (.036 + .077 * min(length(uTilt),1.));
+  if (uIsFoil > .5) {
+    float slash;
+    float coat = kiraSweepMask(p, slash);
+    float swathGrid = grooveLine((uv.x * 0.92 + uv.y * 1.4) * 44.0, 0.14);
+    vec3 swathPrism = kiraPrism(stripCoord * 2.8 + uv.y * .85 + dot(uTilt, vec2(.9, -.5)) + uTime * .08);
+    ground = kiraScreen(ground, swath * coat * swathPrism * (.09 + .15 * swathGrid + .18 * sheen));
+  }
   float insideRail = engravedLine(stripCoord + .174,.0013) + engravedLine(stripCoord - .074,.0013);
   float outsideRail = engravedLine(stripCoord + .182,.0009) + engravedLine(stripCoord - .082,.0009);
   ground += ice * insideRail * .24 + pigment * outsideRail * .28;
@@ -149,8 +156,8 @@ vec3 screenprint(vec2 p) {
     float diffraction=pow(anisotropy,3.8);
     float wavelength=abs(sin(a-angle))*2.30+r*.78+.063*sin(r*190.)+uTilt.x*.58;
     vec3 dyeBand=.5+.5*cos(6.2831853*(wavelength+vec3(.0,.70,.38)));
-    vec3 spectrum=mix(vec3(.20,.25,.37),dyeBand,.74);
-    float foundation=cutTrack*diffraction*(.26+.43*groove)*(1.-smoothstep(.52,${outer},r));
+    vec3 spectrum=mix(vec3(.18,.22,.35),dyeBand,.84);
+    float foundation=cutTrack*diffraction*(.31+.47*groove)*(1.-smoothstep(.52,${outer},r));
     record=kiraScreen(record,spectrum*foundation*coat);
   }
   vec3 color = mix(ground, record, die);
@@ -310,6 +317,18 @@ export function reflectSRDisc(c, width, height, color, seed, tilt, lift, isFoil 
     c.globalAlpha *= .46 + .54 * Math.min(1,Math.hypot(tilt,lift))
     c.fillRect(0,0,width,height)
     c.restore()
+  } else {
+    c.save()
+    stripPath(c, width, height)
+    c.clip()
+    const holo = c.createLinearGradient(0, height, width, 0)
+    holo.addColorStop(0, '#4beeff2e')
+    holo.addColorStop(.32, '#aa75ff36')
+    holo.addColorStop(.66, '#ff6bc938')
+    holo.addColorStop(1, '#ffe66d30')
+    c.fillStyle = holo
+    c.fillRect(0, 0, width, height)
+    c.restore()
   }
   c.save()
   mountDisc(c, width, height)
@@ -317,8 +336,8 @@ export function reflectSRDisc(c, width, height, color, seed, tilt, lift, isFoil 
   c.beginPath(); c.arc(0, 0, outer, 0, Math.PI * 2); c.arc(0, 0, inner, 0, Math.PI * 2, true)
   if (isFoil) {
     const spectrum = c.createConicGradient(angle - .54, 0, 0)
-    const lobe = [[0, '#cb84ff00'], [.027, '#d592fd69'], [.054, '#84eafb80'],
-      [.085, '#bcfbb273'], [.111, '#ffe38873'], [.141, '#fd9ad360'], [.172, '#fd9ad300']]
+    const lobe = [[0, '#cb84ff00'], [.035, '#d592fdc2'], [.070, '#5ef4ffdc'],
+      [.110, '#a6ffb8c8'], [.150, '#ffe36ec8'], [.190, '#ff72c9b8'], [.235, '#fd9ad300']]
     for (const start of [0, .5]) for (const [stop, tone] of lobe) spectrum.addColorStop(start + stop, tone)
     spectrum.addColorStop(1, '#cb84ff00')
     c.fillStyle = spectrum

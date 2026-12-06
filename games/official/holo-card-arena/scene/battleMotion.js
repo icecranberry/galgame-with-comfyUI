@@ -11,7 +11,7 @@ const smooth = n => {
 }
 const quiet = new Set(['status', 'heal', 'relay', 'skip'])
 const reactive = new Set(['defend', 'struck', 'low', 'lethal'])
-const trickWords = /防反|反击|反震|装死|锁血|掀桌|猜拳|硬币|赌命|不死|绝境/
+const trickWords = /防反|反击|反震|装死|锁血|掀桌|猜拳|硬币|赌命|不死|绝境|返照|互换|契约|轮盘|左轮|传花|换血|盲盒/
 const classTint = { saber: SWORD_SILVER, shielder: FOIL_SILVER, ranger: ARROW_JADE, caster: ARCANE_CYAN, ex: ELECTRIC_VIOLET }
 const classEdge = { saber: CHROME_YELLOW, shielder: SHIELD_AMBER, ranger: ARCANE_WHITE, caster: ARCANE_GOLD, ex: MAGENTA }
 
@@ -107,8 +107,9 @@ export function battlePresentation(event, actor, target, previous, next, previou
   }
   e.cue = battleCue(e)
   e.ward ??= e.cue === 'status' && (e.type === 'assist' || e.actor === e.target && e.actorShield > 0)
-  e.quiet = quiet.has(e.cue)
-  e.ko = !!e.dead && !e.quiet && e.type !== 'dodge'
+  e.quiet = quiet.has(e.cue) || e.type === 'skip'
+  const selfRetire = e.cue === 'status' && e.actor === e.target && e.damage > 0
+  e.ko = !!e.dead && e.type !== 'dodge' && (!e.quiet || selfRetire)
   e.critical = !!e.critical || e.type === 'critical'
   e.heavy = e.critical || e.advantage > 1 || e.shieldBroken || !e.quiet && e.type === 'skill'
   const finisher = e.ko || e.type === 'burst'
@@ -161,7 +162,9 @@ export function castPose(frame, cast) {
   const progress = clamp((frame.castProgress - delay) / (1 - delay))
   const lift = smooth(progress / .30) * (1 - smooth(frame.castExit))
   const gesture = smooth((progress - .30) / .70)
-  return { progress, lift, gesture, weight: secondary ? .62 : 1,
+  // The portrait settles while the skill is still charging, before launch.
+  const portraitLift = smooth(progress / .32) * (1 - smooth((progress - .56) / .38))
+  return { progress, lift, gesture, portraitLift, weight: secondary ? .62 : 1,
     sweep: frame.castExit < 1 ? .82 * progress + .18 * frame.castExit : 0 }
 }
 

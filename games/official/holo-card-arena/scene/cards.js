@@ -1,14 +1,15 @@
 import * as T from 'three'
-import { ssrStarPlates } from './ssrIridescence.js'
-import { createKiraHud, drawKiraBackStamp, makeCanvas, rarity, seedFor } from './print.js'
+import { ssrGildedPlates, ssrStarPlates } from './ssrIridescence.js'
+import { createKiraHud, rarity, seedFor, urNumberUv } from './print.js'
 import { clamp, lines, mesh, slab } from './materials.js'
-import { cardStockGeometry } from './cardStockGeometry.js'
+import { cardStockGeometry, cardWidth, cardHeight } from './cardStockGeometry.js'
+import { newBadgeAtlas, badgeFrame, badgeFrames, badgeX, badgeY, badgeWidth, badgeAspect } from './newBadge.js'
 import { cardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
 import { makeEditionMachiningMap, makeUrMachiningMap } from './backPrint.js'
 import { finishBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
 import { urBezelEtching, urBezelPlate } from './urBezel.js'
 import { UR_SUBJECT_DEPTH } from './urRegistration.js'
-import { packCut as CUT, packWidth as PACK_W, sealCurl, zipLift } from './packTear.js'
+import { packCut as CUT, packWidth as PACK_W, packHeight as PACK_H, sealBend } from './packTear.js'
 
 function printTexture(canvas, prints, hasAlpha = false) {
   const texture = new T.CanvasTexture(canvas)
@@ -38,11 +39,6 @@ export function printedTexture(holder, prints, kind, data, width = 1024) {
 export function createCardBacks(prints, maxAnisotropy) {
   const backs = new Map()
   const time = { value: 0 }
-  const stamp = makeCanvas(232, 44)
-  const ink = stamp.getContext('2d')
-  ink.scale(2, 2)
-  drawKiraBackStamp(ink)
-  const kiraBack = printTexture(stamp, prints, true)
   return {
     time,
     material(data, width, fullDetail) {
@@ -71,10 +67,10 @@ export function createCardBacks(prints, maxAnisotropy) {
           backs.set(rank, back)
         }
       }
-      const detail = Number(rank >= 2 && fullDetail)
+      const detail = Number(fullDetail)
       let material = back.materials[detail]
       if (!material) {
-        material = createBackMaterial(back.baseMap, back.mask, kiraBack, rank, time, detail, back.machining)
+        material = createBackMaterial(back.baseMap, back.mask, rank, time, detail, back.machining)
         material.userData.sharedCardBack = true
         back.materials[detail] = material
       }
@@ -88,12 +84,11 @@ export function createCardBacks(prints, maxAnisotropy) {
         machining?.dispose()
       }
       backs.clear()
-      kiraBack.dispose()
     },
   }
 }
 
-let starTextures, bezelTexture, bezelEtching
+let starTextures, gildedStarTextures, bezelTexture, bezelEtching
 function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
   const uniforms = {
     uTime: { value: 0 },
@@ -102,7 +97,6 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
     uSkillSweep: { value: 0 },
     uSkillWeight: { value: 1 },
     seed: { value: seedFor(data.id) % 113 },
-    coating: { value: data.coating || 0 },
     uIsFoil: { value: Number(!data.mystery && !!data.isFoil) },
     uFoilSweep: { value: sweep },
     uStatPulse: { value: 0 }, uFusionFlash: { value: 0 },
@@ -160,18 +154,25 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
     }
     if (rank === 3) {
       add('ssrRegistration', sheet.layers.ssrGuide, true)
-      starTextures ??= ssrStarPlates().map(plate => {
+      const makePlates = plates => plates.map(plate => {
         const texture = printTexture(plate, prints, true)
         texture.wrapS = texture.wrapT = T.RepeatWrapping
         return texture
       })
+      starTextures ??= makePlates(ssrStarPlates())
+      gildedStarTextures ??= makePlates(ssrGildedPlates())
       uniforms.ssrFirstStars = { value: starTextures[0].clone() }
       uniforms.ssrSecondStars = { value: starTextures[1].clone() }
+      uniforms.ssrGildedFirst = { value: gildedStarTextures[0].clone() }
+      uniforms.ssrGildedSecond = { value: gildedStarTextures[1].clone() }
     }
     if (rank === 4) {
+      uniforms.uUrCharge = { value: 0 }
       const face = sheet.layers.featureCenter || { x:.50, y:.30, rx:.082, ry:.057 }
       uniforms.uFeatureCenter = { value: new T.Vector4(face.x,1-face.y,face.rx,face.ry) }
       add('subjectFoil', sheet.layers.subjectFoil, true)
+      uniforms.numberPrint = { value: printTexture(sheet.layers.numberPlate, prints, true) }
+      uniforms.uNumberUv = { value: new T.Vector4().fromArray(urNumberUv) }
       // Independently disposable handles share a single static die plate on the GPU.
       bezelTexture ??= printTexture(urBezelPlate(), prints, true)
       uniforms.bezelPrint = { value: bezelTexture.clone() }
@@ -189,9 +190,9 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
 }
 
 export function HoloCard3D(prints, data = {}, {
-  printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false, frontSheet,
+  printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false, frontSheet, newBadge = data.newBadge,
 } = {}) {
-  const body = new T.Group(), w = 1.55, h = 2.17, r = 0.065
+  const body = new T.Group(), w = cardWidth, h = cardHeight, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
   const stockFinish = rank === 0 ? { color: 0x25272c, metalness: 0, roughness: 0.93 }
     : rank === 1 ? { color: 0x798696, metalness: 0.76, roughness: 0.46 }
@@ -224,6 +225,17 @@ export function HoloCard3D(prints, data = {}, {
       mesh(body, face, material, 0, 0, depth).castShadow = layer === 1
     })
   } else mesh(body, face, front).castShadow = true
+  if (newBadge) {
+    const map = new T.CanvasTexture(newBadgeAtlas())
+    map.colorSpace = T.SRGBColorSpace
+    map.minFilter = map.magFilter = T.LinearFilter
+    map.generateMipmaps = false
+    map.repeat.x = 1/badgeFrames
+    const bw = w*badgeWidth, bh = bw/badgeAspect
+    const label = mesh(body,new T.PlaneGeometry(bw,bh),new T.MeshBasicMaterial({map,alphaTest:.5}),
+      w*(badgeX-.5),h*(.5-badgeY),rank===4 ? .065 : .023)
+    label.onBeforeRender = () => { map.offset.x = badgeFrame(prints.cardBacks.time.value)/badgeFrames }
+  }
   const back = mesh(body, face, stock)
   back.quaternion.set(0, 1, 0, 0)
   back.castShadow = true
@@ -234,6 +246,7 @@ export function HoloCard3D(prints, data = {}, {
       material.uniforms.uIsFoil.value = uIsFoil.value
       material.uniforms.uFoilSweep.value = uFoilSweep.value
       material.uniforms.uFoilCue.value = Number(foilCue)
+      material.uniforms.uInspectionLight.value = body.userData.inspectionLight ?? 0
       material.uniformsNeedUpdate = true
     }
   }
@@ -260,7 +273,7 @@ export function updateHolo(group, time, camera) {
     const data = node.userData
     if (data.surface) {
       const u=data.surface
-      const settledArchive = u.uRarityLevel.value === 0 && u.uFoilSweep.value >= 1 && !(u.uKiraArrival.value > 0 && u.uKiraArrival.value < 1)
+      const settledArchive = u.uRarityLevel.value === 0 && u.uIsFoil.value < 0.5 && u.uFoilSweep.value >= 1 && !(u.uKiraArrival.value > 0 && u.uKiraArrival.value < 1)
       u.uTime.value = settledArchive ? 0 : time
     }
     // Table cards normally stay front-facing. Use their lightweight reverse if exposed.
@@ -271,7 +284,6 @@ export function updateHolo(group, time, camera) {
   })
 }
 
-const PACK_H = 3.31
 function tooth(u, count) { return 1 - Math.abs((u * count % 1) * 2 - 1) }
 function foilPoint(u, v, side) {
   const a = u * 2 - 1, b = v * 2 - 1
@@ -356,7 +368,8 @@ function foldedEdges(start, end) {
 }
 
 export function animatePackSeal(strip) {
-  const crown = PACK_H / 2, sealHeight = PACK_H * (1 - CUT)
+  const seam = (CUT - 0.5) * PACK_H
+  const bends = new Map()
   const shapes = strip.children.map(({ geometry }) => {
     const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv')
     const base = position.array.slice()
@@ -364,22 +377,23 @@ export function animatePackSeal(strip) {
       if (uv) return position.getZ(i) > 0 ? uv.getX(i) : 1 - uv.getX(i)
       return position.getX(i) / PACK_W + 0.5
     })
+    for (const u of columns) bends.set(u, null)
+    position.setUsage(T.DynamicDrawUsage)
     return { geometry, position, base, columns }
   })
-  let start = 0, end = 0
+  let progress = 0, direction = 0, strength = 0
   return (tear) => {
-    if (tear.start === start && tear.end === end) return
-    start = tear.start
-    end = tear.end
+    if (tear.progress === progress && tear.direction === direction && tear.strength === strength) return
+    progress = tear.progress
+    direction = tear.direction
+    strength = tear.strength
+    for (const u of bends.keys()) bends.set(u, sealBend(u, tear))
     for (const { geometry, position, base, columns } of shapes) {
       for (let i = 0; i < position.count; i++) {
-        const lift = zipLift(columns[i], tear)
-        const y = base[i * 3 + 1] - crown, z = base[i * 3 + 2]
-        // Bend around the crimped top so the torn lip curls up toward the player.
-        const angle = sealCurl(lift, clamp(-y / sealHeight, 0, 1))
-        const cos = Math.cos(angle), sin = Math.sin(angle)
-        position.setY(i, crown + y * cos + z * sin + lift * PACK_W * 0.14)
-        position.setZ(i, z * cos - y * sin + lift * PACK_W * 0.035)
+        const { offset, rise, depth, sin, cos } = bends.get(columns[i])
+        const j = i * 3, y = base[j + 1] - seam
+        position.setXYZ(i, base[j] + offset * PACK_W + y * sin,
+          seam + rise * PACK_W + y * cos, base[j + 2] + depth * PACK_W)
       }
       position.needsUpdate = true
       if (geometry.getAttribute('normal')) geometry.computeVertexNormals()
@@ -425,7 +439,8 @@ export function BoosterPack3D(prints, series) {
       p[2] += 0.002; q[2] += 0.002
       marks.push([p,q])
     }
-    lines(lineV > 0.5 ? strip : lower, marks, lineV > 0.5 ? 0xd49b00 : 0x697382, 0.44)
+    const crimp = lines(lineV > 0.5 ? strip : lower, marks, lineV > 0.5 ? 0xd49b00 : 0x697382, 0.44)
+    if (lineV > 0.5) crimp.geometry.userData.sealColumns = marks.flatMap((_, i) => Array(2).fill((i + 0.5) / marks.length))
   }
   // The fin seam is bonded to the reverse; the detached top exposes its own silver edge.
   slab(lower, 0.145, 2.55, 0.018, 0.015, graphite, 0.17, -0.09, -0.206, 0.006)
