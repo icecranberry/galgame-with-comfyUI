@@ -93,6 +93,7 @@
                 class="char-avatar avatar-wiggle"
                 :style="c.avatar_path ? { backgroundImage: `url(${c.avatar_path})`, backgroundSize:'cover', backgroundPosition:'center' } : { background: 'var(--accent)' }"
               >{{ c.avatar_path ? '' : c.display_name.charAt(0) }}</div>
+              <SleepZzz v-if="sleepingIds.has(c.id)" />
             </div>
             <div class="char-info">
               <div class="char-name">
@@ -356,6 +357,7 @@ import { useMomentsStore } from '../stores/moments.js'
 import { useEventsStore } from '../stores/events.js'
 import { useProactiveStore } from '../stores/notifications.js'
 import { useScheduleStore } from '../stores/schedule.js'
+import SleepZzz from './SleepZzz.vue'
 import { useMailboxStore } from '../stores/mailbox.js'
 import { useGroupsStore } from '../stores/groups.js'
 import { useBackpackStore } from '../stores/backpack.js'
@@ -530,6 +532,10 @@ const scheduleMap = computed(() => {
   }
   return map
 })
+
+const sleepingIds = computed(() => new Set(
+  schedule.characters.filter(sc => sc.is_sleeping && !sc.is_temp_woken).map(sc => sc.id)
+))
 
 // 主动消息到达 → 角色冒泡到顶部 → 列表自动滚到顶部
 watch(() => chat.sidebarScrollSignal, () => {

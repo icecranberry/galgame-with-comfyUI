@@ -79,9 +79,7 @@
               <div class="msg-avatar clickable" title="角色设置" @click="openSettings()">
                 <img v-if="chat.activeChar?.avatar_path" :src="chat.activeChar.avatar_path" class="avatar-img" alt="" />
                 <span v-else class="avatar-fallback">{{ chat.activeChar?.display_name?.charAt(0) }}</span>
-                <span v-if="isCharSleeping" class="sleep-zzz" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="zzz-1" d="M4 9h4l-4 4h4"/><path class="zzz-2" d="M11 6h5l-5 5h5"/><path class="zzz-3" d="M17 3h5l-5 5h5"/></svg>
-                </span>
+                <SleepZzz v-if="isCharSleeping" />
               </div>
               <EventShareCard
                 :msg="item.msg"
@@ -110,9 +108,7 @@
               <div class="msg-avatar" :class="{ 'clickable': item.msg.role === 'assistant' }" :title="item.msg.role === 'assistant' ? '角色设置' : ''" @click="item.msg.role === 'assistant' && openSettings()">
                 <img v-if="msgAvatarSrc(item.msg.role)" :src="msgAvatarSrc(item.msg.role)" class="avatar-img" loading="lazy" decoding="async" alt="" />
                 <span v-else class="avatar-fallback">{{ item.msg.role === 'user' ? '我' : chat.activeChar?.display_name?.charAt(0) }}</span>
-                <span v-if="isCharSleeping && item.msg.role === 'assistant'" class="sleep-zzz" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="zzz-1" d="M4 9h4l-4 4h4"/><path class="zzz-2" d="M11 6h5l-5 5h5"/><path class="zzz-3" d="M17 3h5l-5 5h5"/></svg>
-                </span>
+                <SleepZzz v-if="isCharSleeping && item.msg.role === 'assistant'" />
               </div>
               <!-- 等待态：Agent消息内容为空时显示打字动画，不套气泡 -->
               <svg v-if="item.piece.kind === 'text' && item.msg.role === 'assistant' && !item.msg.content && (item.msg.giftPending || (chat.streaming && (chat.showTypingDots || item.msg.waitingForDialogue)))"
@@ -157,9 +153,7 @@
               <div class="msg-avatar clickable" title="角色设置" @click="openSettings()">
                 <img v-if="chat.activeChar?.avatar_path" :src="chat.activeChar.avatar_path" class="avatar-img" alt="" />
                 <span v-else class="avatar-fallback">{{ chat.activeChar?.display_name?.charAt(0) }}</span>
-                <span v-if="isCharSleeping" class="sleep-zzz" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="zzz-1" d="M4 9h4l-4 4h4"/><path class="zzz-2" d="M11 6h5l-5 5h5"/><path class="zzz-3" d="M17 3h5l-5 5h5"/></svg>
-                </span>
+                <SleepZzz v-if="isCharSleeping" />
               </div>
               <ImageGenBubble
                 :msg="item.msg"
@@ -637,6 +631,7 @@
 import LinsheModal from '../components/ui/LinsheModal.vue'
 
 import SpeechButton from '../components/SpeechButton.vue'
+import SleepZzz from '../components/SleepZzz.vue'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import '../styles/speechBubble.css'
 import { loadSpeech, stopSpeech, speechEnabled } from '../stores/speech.js'
@@ -2121,30 +2116,6 @@ function renderContent(text) {
   border-radius: inherit;
   background: var(--accent);
   font-size: 14px;
-}
-
-/* ── 睡眠 Zzz：三个 Z 从头像右上角逐个冒出（渐入→上飘→渐出） ── */
-.sleep-zzz {
-  position: absolute; top: -11px; right: -12px;
-  width: 27px; height: 27px;
-  pointer-events: none;
-  /* 白色 Z 在浅色头像上也能看清 */
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
-}
-.sleep-zzz svg { display: block; overflow: visible; }
-.sleep-zzz path {
-  opacity: 0;
-  transform-box: fill-box; transform-origin: center;
-  animation: zzz-pop 2.4s ease-in-out infinite;
-}
-.sleep-zzz .zzz-1 { animation-delay: 0s; }
-.sleep-zzz .zzz-2 { animation-delay: 0.8s; }
-.sleep-zzz .zzz-3 { animation-delay: 1.6s; }
-@keyframes zzz-pop {
-  0% { opacity: 0; transform: translate(0, 2px) scale(0.5); }
-  25% { opacity: 1; transform: translate(0, 0) scale(1); }
-  55% { opacity: 1; transform: translate(0, -2px) scale(1); }
-  100% { opacity: 0; transform: translate(0, -5px) scale(1); }
 }
 
 .msg-bubble {
