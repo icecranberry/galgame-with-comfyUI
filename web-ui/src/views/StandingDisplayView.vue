@@ -54,6 +54,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
+import { claimTitle } from '../utils/documentTitle.js'
 import ExpressionStandingManager from '../components/ExpressionStandingManager.vue'
 import { useStandingGravity } from '../composables/useStandingGravity.js'
 import Toast from '../components/Toast.vue'
@@ -76,10 +77,10 @@ const visual=computed(()=>reaction.value?.slot || shown.value)
 const ripplePosition=computed(()=>{const r=reaction.value,b=shown.value.bounds;if(!r?.point||r.slot||!b)return {};return {left:`${(r.point.x*b.imageWidth-b.x)/b.width*100}%`,top:`${(r.point.y*b.imageHeight-b.y)/b.height*100}%`}})
 const size = ref({ width: window.innerWidth, height: window.innerHeight })
 let latest = null, loadVersion = 0, observer
-const originalTitle = document.title
 const displayToast = ref(null)
 const mobileSidebarOpen = ref(false), sidebarReady = ref(false)
 const isDesktopWindow = new URLSearchParams(window.location.hash.split('?')[1]).get('desktop') === '1'
+claimTitle(() => isDesktopWindow ? '用手机查看效果更佳~' : '')
 const isMobile = computed(() => !isDesktopWindow && size.value.width <= 767)
 const { available: gravityAvailable, permission: gravityPermission,
   requesting: gravityRequesting, reduced: gravityReduced,
@@ -152,7 +153,6 @@ const offs = [onEvent('standing_display_state', apply), onEvent('connected', syn
 onMounted(() => {
   if (!isDesktopWindow) window.__linsheHandleAndroidBack = handleAndroidBack
   if (new URLSearchParams(window.location.hash.split('?')[1]).get('desktop') === '1') {
-    document.title = '用手机查看效果更佳~'
     displayToast.value?.show('用手机查看效果更佳~', 'info', 3000)
   }
   document.documentElement.classList.add('standing-display-only')
@@ -163,7 +163,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (window.__linsheHandleAndroidBack === handleAndroidBack) delete window.__linsheHandleAndroidBack
-  document.title = originalTitle
   loadVersion++; observer?.disconnect(); offs.forEach(fn => fn()); stopUnifiedStream()
   document.removeEventListener('visibilitychange', visibility)
   document.documentElement.classList.remove('standing-display-only')

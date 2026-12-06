@@ -31,10 +31,12 @@ import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
 import { catalogPrintRecord } from '../games/holoPrintCache.js'
 import { useSettingsStore } from '../stores/settings.js'
+import { claimTitle } from '../utils/documentTitle.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
 import { useStandingGravity } from '../composables/useStandingGravity.js'
 const route = useRoute(), router = useRouter(), frame = ref(null), game = ref(null), error = ref('')
+claimTitle(() => game.value?.name)
 const openGameStandings = inject('openGameStandings')
 const base = `/${encodeURIComponent(route.params.gameId)}`, abort = new AbortController()
 const devQuery = import.meta.hot ? '?dev=1' : ''
