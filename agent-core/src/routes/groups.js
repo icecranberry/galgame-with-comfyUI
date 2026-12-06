@@ -27,6 +27,7 @@ import { clearConversationMemories } from '../services/memory/memoryRepository.j
 import { broadcast } from '../services/unifiedStreamBus.js';
 import { beginTurn } from '../services/llmTelemetry.js';
 import { chatStreamStarted, chatStreamEnded } from '../services/chatActivity.js';
+import { purgeConversationRevisions } from '../services/revisions.js';
 
 const router = Router();
 
@@ -274,6 +275,7 @@ router.delete('/:id', (req, res, next) => {
     const transaction = db.transaction(() => {
       db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ?`).run(conversationId);
       db.prepare(`DELETE FROM image_tasks WHERE conversation_id = ?`).run(conversationId);
+      purgeConversationRevisions(conversationId);
       db.prepare(`DELETE FROM messages WHERE conversation_id = ?`).run(conversationId);
       db.prepare(`DELETE FROM raw_messages WHERE conversation_id = ?`).run(conversationId);
       createLorebookRepository(db).rewind(conversationId);

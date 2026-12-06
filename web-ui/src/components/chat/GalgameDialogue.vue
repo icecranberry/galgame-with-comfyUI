@@ -114,7 +114,7 @@
     <ExpressionStandingManager :open="managerOpen" :character="character" @close="closeManager" />
     <Teleport to="body">
       <div style="--vel-z-index: 14000">
-        <ImageLightbox :visible="lightboxOpen" :imgs="lightboxImages" :index="lightboxIndex" :show-regenerate="false" :show-upscale="false" :show-delete="false" @hide="lightboxOpen = false" />
+        <ImageLightbox :visible="lightboxOpen" :imgs="lightboxImages" :index="lightboxIndex" :show-delete="false" @hide="lightboxOpen = false" @regenerated="replaceImage" @upscaled="replaceImage" />
       </div>
     </Teleport>
   </section>
@@ -238,6 +238,13 @@ function restoreDialogue() { if (dialogueHidden.value) dialogueHidden.value = fa
 function wake() { if (props.active && props.sleeping && !props.wakeBusy) emit('wake') }
 function openImages(images, index) {
   lightboxImages.value = images; lightboxIndex.value = index; lightboxOpen.value = true
+}
+function replaceImage(url) {
+  const base = url.replace(/\?.*$/, '')
+  for (const message of messages.value) {
+    const index = message.images?.findIndex(image => image.replace(/\?.*$/, '') === base) ?? -1
+    if (index >= 0) message.images[index] = url
+  }
 }
 function onKeydown(event) {
   if (event.isComposing || event.target.closest('textarea, input, button, [role="button"]')) return

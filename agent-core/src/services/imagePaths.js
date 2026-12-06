@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { assignGalleryImageTimes, rememberGalleryImageTime, forgetGalleryImageTime } from './galleryImageTimes.js';
+import { purgeImageRevisions } from './imageRevisions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // 默认落在 agent-core/data/images；测试或离线脚本可用 IMAGES_DIR 指到别处，
@@ -45,6 +46,10 @@ export const PENDING_DIR = path.join(DATA_DIR, '.pending');
 
 export function getPendingDir() {
   return PENDING_DIR;
+}
+
+export function getVersionsDir() {
+  return path.join(DATA_DIR, '.versions');
 }
 
 export function getImageDir(category) {
@@ -151,6 +156,7 @@ export function deleteImageFileByUrl(url) {
     removed = true;
   }
   if (removed && !fs.existsSync(filePath) && (!avifTwin || !fs.existsSync(avifTwin))) forgetGalleryImageTime(cleanUrl);
+  purgeImageRevisions(cleanUrl);
   return removed;
 }
 

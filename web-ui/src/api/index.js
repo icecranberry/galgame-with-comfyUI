@@ -1366,6 +1366,16 @@ export function upscaleImage(imageUrl) {
   return request(`/images/upscale`, { method: 'POST', body: { url: imageUrl } })
 }
 
+/** 这张图被覆盖前的历史版本，新的在前 */
+export function listImageRevisions(imageUrl, signal) {
+  return request(`/images/revisions?${new URLSearchParams({ url: imageUrl })}`, { signal })
+}
+
+/** 换回历史版本，当前图存为新的历史版本 */
+export function restoreImageRevision(revisionId) {
+  return request(`/images/revisions/${revisionId}/restore`, { method: 'POST' })
+}
+
 /** 运行中 / 待确认 / 失败的图片编辑任务 */
 export function listImageEditTasks() {
   return request(`/images/edit-tasks`)

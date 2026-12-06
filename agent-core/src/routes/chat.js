@@ -38,6 +38,7 @@ import {
   createPrivateAppointmentTool, getPrivateAppointmentTurn,
 } from '../services/privateChatAppointments.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
+import { purgeConversationRevisions } from '../services/revisions.js';
 import { getStandingDisplay, publishStandingKeys } from '../services/standingDisplay.js';
 import { randomUUID as standingTurnId } from 'crypto';
 import { readDialogueTranscript } from '../services/dialogueTranscript.js';
@@ -125,6 +126,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
     // 重置主动聊天连胜计数
     db.prepare('UPDATE characters SET proactive_streak = 0 WHERE id = ?').run(charId);
     clearPrivateImageTurns(db, conversationId);
+    purgeConversationRevisions(conversationId);
     // 主表
     db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(conversationId);
     db.prepare('DELETE FROM raw_messages WHERE conversation_id = ?').run(conversationId);
@@ -163,6 +165,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
 function truncatePrivateConversation(db, conversationId, fromRawId) {
   rollbackMemoriesFromRawId(conversationId, fromRawId);
   clearPrivateImageTurns(db, conversationId, fromRawId);
+  purgeConversationRevisions(conversationId, fromRawId);
   // 旧记录可能把来源指向被删的气泡。保留快照/画像名称与内容，并解除即将消失的引用。
   const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';
   db.prepare(`UPDATE emotion_snapshots SET after_msg_id=NULL WHERE after_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
