@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { HoloCard3D } from './cards.js'
 import { arenaPlaques, plaqueClearance, plaqueMesh } from './arenaPlaques.js'
 import { makeCanvas } from './print.js'
-import { brushedMetal, ease, lerp, lines, mesh, metal, roundedShape } from './materials.js'
+import { brushedMetal, ease, lerp, lines, mesh, metal } from './materials.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
 const mono = 'Consolas,"Courier New",monospace'
@@ -461,20 +461,6 @@ function arenaFloor(root) {
     box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? ELECTRIC_VIOLET : CHROME_YELLOW), side * 3.04, -0.14, 2.21)
   return table
 }
-export function cardOutline(card) {
-  const border = roundedShape(1.565, 2.185, 0.068)
-  border.holes.push(roundedShape(1.545, 2.165, 0.063))
-  const outline = mesh(
-    card,
-    new T.ShapeGeometry(border),
-    new T.MeshBasicMaterial({
-      color: 0x434b58,
-      side: T.DoubleSide,
-      toneMapped: false,
-    }),
-  )
-  outline.raycast = () => {}
-}
 export function cardAirShadow(parent) {
   const shade = printPlate(144, 184, c => {
     c.shadowColor = 'rgba(42,54,76,0.46)'
@@ -503,7 +489,6 @@ function mountCollection(root, cassette, prints, cards, cameraDistance, retained
     card.userData.index = i
     card.userData.slot = slot
     card.userData.focus = 0
-    if (!retained[i]) cardOutline(card)
     if (pose.mounted) {
       // Lift the right long edge around the lid’s vertical axis.
       slot.scale = mountedScale

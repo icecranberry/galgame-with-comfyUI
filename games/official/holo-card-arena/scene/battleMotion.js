@@ -46,7 +46,7 @@ export function dodgePoint(a, b, e) {
 export function projectileOrigin(from, to, scale, cue, targetHome, top) {
   if (cue === 'phase') {
     const clearance = Math.max(0, top - targetHome.y)
-    const height = Math.min(1.38 * targetHome.scale, Math.max(clearance * .35, clearance - .56 * targetHome.scale))
+    const height = Math.min(1.36 * targetHome.scale, Math.max(.72 * targetHome.scale, clearance - .46 * targetHome.scale))
     return { x: targetHome.x, y: targetHome.y + height, z: targetHome.z }
   }
   const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy) || 1
@@ -166,10 +166,13 @@ export function castPose(frame, cast) {
 }
 
 export function curseExposure(fighter, event, frame, cast, impacted) {
-  const summoning = fighter.classId === 'ex' && cast ? cast.lift * cast.weight : 0
+  const activePhase = frame.t < impactAt ? Math.sin(Math.PI * clamp(frame.t / impactAt)) * .88 : 0
+  const summoning = fighter.classId === 'ex' && (cast
+    ? Math.max(cast.lift * cast.weight, activePhase)
+    : event.cue === 'phase' ? activePhase : 0)
   const afflicted = impacted && (event.cue === 'phase' && event.type !== 'dodge' && event.target === fighter.key ||
     event.statusEffects?.some(effect => effect.kind === 'debuff' && effect.target === fighter.key))
-  const landing = afflicted ? Math.min(1, .58 + frame.after * 5) * (1 - frame.after) ** 1.4 : 0
+  const landing = afflicted ? Math.min(1, .80 + frame.after * 5) * (1 - frame.after) ** 1.05 : 0
   return Math.max(summoning, landing)
 }
 

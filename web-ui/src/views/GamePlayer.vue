@@ -177,7 +177,7 @@ async function dispatch(method, args) {
     case 'trpg.audio.load': {
       const holo = method === 'holo.audio.load'
       const pattern = holo
-        ? /^(?:bgm\/(?:lounge|battle|intense)\.mp3|sfx\/[a-z0-9_]+\.ogg)$/
+        ? /^(?:bgm\/(?:lounge|battle)\.mp3|sfx\/[a-z0-9_]+\.ogg)$/
         : /^(?:bgm\/(?:explore|tense)\.mp3|ambience\/rain\.ogg|sfx\/[a-z0-9_]+\.ogg)$/
       if (!(holo ? isOfficialHolo() : isOfficialTrpg()) || typeof args.file !== 'string' || !pattern.test(args.file)) {
         throw new Error('音频资源不可用')

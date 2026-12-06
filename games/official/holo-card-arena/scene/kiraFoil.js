@@ -79,7 +79,16 @@ const buildKiraFront = (standard = false) => `
 // The atlas packs the small, interchangeable registration and stat strips.
 uniform sampler2D kiraPrint;
 uniform vec2 uNameSpan;
-uniform float uKiraArrival, uAscendProgress, uMaxArrival, uRevealInk, uStatPulse, uFusionFlash;
+uniform float uKiraArrival, uAscendProgress, uMaxArrival, uRevealInk, uStatPulse, uFusionFlash, uNewPulse;
+vec4 newPrintLight(vec2 uv) {
+  if(uNewPulse<=0. || uNewPulse>=1.) return vec4(0.);
+  float axis=.57*uv.x+.43*uv.y;
+  float d=(axis-mix(-.12,1.12,uNewPulse))*18.;
+  float edge=1.-smoothstep(.012,.065,min(min(uv.x,uv.y),1.-max(uv.x,uv.y)));
+  float band=exp(-d*d);
+  return vec4(mix(vec3(1.,.88,.29),vec3(.91,.96,1.),band),
+    (.56*band+.43*edge)*sin(3.14159*uNewPulse));
+}
 vec3 ascensionLight(vec2 uv) {
   float p=uAscendProgress;
   float statBand=1.-smoothstep(.08,.16,uv.y);

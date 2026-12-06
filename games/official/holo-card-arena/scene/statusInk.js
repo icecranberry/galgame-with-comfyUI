@@ -31,12 +31,29 @@ function lightPlate(kind) {
     glow(c, 192, 128, 48, 45, core)
   } else if (kind === 'curse') {
     c.globalCompositeOperation = 'source-over'
-    const haze = [[0,'#38166298'], [.47,'#51238a63'], [1,'#33104e00']]
-    glow(c, 192, 251, 188, 34, haze)
-    for (const side of [-1,1]) {
-      const x = 192 + side * 174
-      glow(c, x, 142, 32, 112, haze)
-      glow(c, x - 8*side, 209, 25, 48, [[0,'#66267f79'],[1,'#38165000']], side*.18)
+    const deepFog = [[0, '#180630e0'], [.46, '#391368a8'], [.78, '#551c914d'], [1, '#260a4700']]
+    const plumFog = [[0, '#4c145acc'], [.52, '#7d207c70'], [1, '#310a4400']]
+    // Billowing dark-violet miasma pooled at the base and framing the sides, leaving the portrait center clear.
+    glow(c, 192, 242, 204, 56, deepFog)
+    glow(c, 118, 232, 134, 48, plumFog, -.14)
+    glow(c, 266, 232, 134, 48, plumFog, .14)
+    for (const side of [-1, 1]) {
+      const edge = 192 + side * 168
+      glow(c, edge, 142, 54, 130, deepFog)
+      glow(c, edge - 18 * side, 206, 56, 74, plumFog, side * .22)
+      glow(c, edge - 10 * side, 76, 40, 74, deepFog, -side * .15)
+    }
+    glow(c, 192, 10, 174, 24, [[0, '#300f5988'], [.65, '#3b146e38'], [1, '#20083c00']])
+  } else if (kind === 'curseGlow') {
+    const violetVeil = [[0, '#9e5eff96'], [.44, '#7030ec4c'], [1, '#4f1db800']]
+    const crimsonVeil = [[0, '#e62e8a7e'], [.48, '#a41c6438'], [1, '#68104000']]
+    glow(c, 192, 238, 172, 42, violetVeil)
+    glow(c, 192, 248, 128, 28, crimsonVeil)
+    for (const side of [-1, 1]) {
+      const edge = 192 + side * 166
+      glow(c, edge, 152, 34, 106, violetVeil, side * .06)
+      glow(c, edge - 12 * side, 196, 26, 62, crimsonVeil, side * .18)
+      glow(c, edge - 6 * side, 94, 22, 58, violetVeil, -side * .12)
     }
   } else {
     const buff = kind === 'buff'
@@ -66,7 +83,7 @@ function lightMaterial(kind) {
 }
 
 const width = 2.04, height = 1.43
-const inkSize = kind => kind === 'curse' ? [1.55,2.17] : [width,height]
+const inkSize = kind => kind === 'curse' || kind === 'curseGlow' ? [1.62, 2.24] : [width, height]
 function sweep(kind, after, reduced) {
   const direction = kind === 'buff' ? 1 : -1
   return {
@@ -75,29 +92,62 @@ function sweep(kind, after, reduced) {
   }
 }
 
-export function paintStatusInk(c, kind, after, reduced, cw, ch, exposure) {
-  const pose = kind === 'curse' ? { y: 0, opacity: exposure } : sweep(kind, after, reduced)
-  const [w,h] = inkSize(kind)
+export function paintStatusInk(c, kind, after, reduced, cw, ch, exposure, time = 0) {
+  if (kind === 'curse') {
+    const [w, h] = inkSize('curse')
+    const pulse = reduced ? .85 : .74 + .26 * Math.sin(time * 5.2)
+    c.save()
+    c.scale(cw / 1.55, ch / 2.17)
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha *= exposure
+    c.drawImage(lightPlate('curse'), -w / 2, -h / 2, w, h)
+    c.globalCompositeOperation = 'lighter'
+    c.globalAlpha *= pulse
+    c.drawImage(lightPlate('curseGlow'), -w / 2, -h / 2, w, h)
+    c.restore()
+    return
+  }
+  const pose = sweep(kind, after, reduced)
+  const [w, h] = inkSize(kind)
   c.save()
   c.scale(cw / 1.55, ch / 2.17)
-  c.globalCompositeOperation = kind === 'curse' ? 'source-over' : 'lighter'
+  c.globalCompositeOperation = 'lighter'
   c.globalAlpha *= pose.opacity
   c.drawImage(lightPlate(kind), -w / 2, -pose.y - h / 2, w, h)
   c.restore()
 }
 
-export function updateStatusInk(card, kind, after, reduced, exposure) {
+export function updateStatusInk(card, kind, after, reduced, exposure, time = 0) {
   const curse = kind === 'curse'
   const lights = card.userData.statusInk ??= {}
+  if (curse) {
+    const active = exposure > .005
+    if (!active && !lights.curse && !lights.curseGlow) return
+    for (const [layerKind, order, z, mult] of [
+      ['curse', 7, .10, 1],
+      ['curseGlow', 10, .13, reduced ? .85 : .74 + .26 * Math.sin(time * 5.2)],
+    ]) {
+      let light = lights[layerKind]
+      if (!light) {
+        if (!active) continue
+        light = lights[layerKind] = new T.Mesh(new T.PlaneGeometry(...inkSize(layerKind)), lightMaterial(layerKind))
+        card.add(light)
+        light.renderOrder = order
+      }
+      light.visible = active
+      light.position.set(0, 0, z)
+      light.material.opacity = exposure * mult
+    }
+    return
+  }
   let light = lights[kind]
   if (!light) {
-    if (curse && !exposure) return
     light = lights[kind] = new T.Mesh(new T.PlaneGeometry(...inkSize(kind)), lightMaterial(kind))
     card.add(light)
-    light.renderOrder = curse ? 7 : 12
+    light.renderOrder = 12
   }
-  const pose = curse ? { y: 0, opacity: exposure } : sweep(kind, after, reduced)
-  light.visible = curse ? exposure > .005 : after < 1
+  const pose = sweep(kind, after, reduced)
+  light.visible = after < 1
   light.position.set(0, pose.y, .12)
   light.material.opacity = pose.opacity
 }

@@ -16,16 +16,18 @@
     sr_06: 'shield', sr_07: 'pierce', sr_08: 'debuff', sr_09: 'heal', sr_10: 'debuff',
     sr_11: 'combo', sr_12: 'berserk', sr_13: 'tag', sr_14: 'combo', sr_15: 'debuff',
     // SSR tier
-    ssr_01: 'chromatic_guard', ssr_02: 'signature', ssr_03: 'signature', ssr_04: 'berserk',
+    ssr_01: 'force_field', ssr_02: 'signature', ssr_03: 'signature', ssr_04: 'berserk',
     ssr_05: 'revive', ssr_06: 'coin', ssr_07: 'dot', ssr_08: 'berserk',
     ssr_09: 'pierce', ssr_10: 'silence', ssr_11: 'shield', ssr_12: 'heal', ssr_13: 'debuff',
     // UR tier
-    ur_01: 'miracle', ur_02: 'miracle', ur_03: 'miracle', ur_04: 'miracle',
+    ur_01: 'miracle', ur_02: 'miracle', ur_03: 'force_field', ur_04: 'miracle',
     ur_05: 'miracle', ur_06: 'miracle', ur_07: 'revive', ur_08: 'berserk',
     ur_09: 'miracle', ur_10: 'miracle', ur_11: 'silence'
   })
 
   function skillCategory(id, cast, event) {
+    const name = String(cast?.title || cast?.name || '')
+    if (name === '华彩庇护' || name === '星穹降临') return 'force_field'
     if (event?.cue === 'backfire') return 'backfire'
     if (cast && cast.gambleWon === false) return 'coin_fail'
     if (cast && cast.gambleWon === true) return 'coin_win'
@@ -36,8 +38,7 @@
     const base = skillFamilies[id]
     if (base === 'coin') return event?.result === 'fail' ? 'coin_fail' : 'coin_win'
     if (base === 'shield') return cast?.rarity === 'SSR' || cast?.rarity === 'UR' ? 'signature' : 'buff'
-    if (base) return base
-    const name = String(cast?.name || '')
+    if (base && (base !== 'force_field' || !name)) return base
     if (/封|禁|睡|晕|默/.test(name)) return 'silence'
     if (/愈|奶|血|复|泉/.test(name)) return 'heal'
     if (/币|掷|骰/.test(name)) return 'coin_win'
@@ -106,7 +107,7 @@
     revive_phoenix: 'skill_revive',
     signature: 'skill_signature',
     signature_burst: 'skill_signature',
-    chromatic_guard: 'skill_chromatic_guard',
+    force_field: 'skill_buff',
     assist: 'skill_assist',
     team_assist: 'skill_assist',
     combo: 'skill_combo',

@@ -283,7 +283,7 @@
     async function preload() {
       if (preloadStarted || disposed || !loadBytes || !scoreMod) return
       preloadStarted = true
-      const groups = scoreMod.orderedLoadList(scene, intense)
+      const groups = scoreMod.orderedLoadList(scene)
 
       async function loadGroup(items) {
         let next = 0
@@ -438,8 +438,7 @@
       syncBgmFilter(track)
       if ((bgmPlaying && bgmPlaying.id === track.id) || bgmLoadingId === track.id) return
 
-      const prevFade = bgmPlaying ? (bgmPlaying.id === 'battle' || track.id === 'battle' || track.id === 'intense' ? 0.34 : track.fadeOut) : 0
-      if (bgmPlaying) stopCurrentBgm(prevFade)
+      if (bgmPlaying) stopCurrentBgm(bgmPlaying.id === 'battle' || track.id === 'battle' ? 0.34 : track.fadeOut)
 
       bgmLoadingId = track.id
       const seq = ++sceneSeq
@@ -623,7 +622,7 @@
       return playCombatHit('hit_ko_release', side, scale, speed)
     }
 
-    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1) {
+    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1, forceFieldCasters) {
       if (!event || !canPlayEffects()) return
       const contact = event.damage > 0 || event.blocked || event.shieldBroken
       let hit
@@ -644,6 +643,7 @@
         for (const eff of effects) {
           const kind = eff?.kind === 'debuff' ? 'debuff' : eff?.kind === 'buff' ? 'buff' : null
           if (!kind || seenKinds.has(kind)) continue
+          if (kind === 'buff' && forceFieldCasters?.has(eff.target)) continue
           seenKinds.add(kind)
           const side = eff.target && event.actor && eff.target === event.actor
             ? actorSide
@@ -652,7 +652,7 @@
               : kind === 'buff' ? actorSide : targetSide
           playStatusEffectAudio(kind, side, scale * (contact ? 0.62 : 1), contact ? 0.125 / Math.sqrt(speed) : 0, speed)
         }
-      } else if (event.type === 'skill' && event.ward && !event.damage) {
+      } else if (event.type === 'skill' && event.ward && !event.damage && !forceFieldCasters?.has(event.actor)) {
         playStatusEffectAudio('buff', actorSide, scale * 0.85, 0)
       }
     }

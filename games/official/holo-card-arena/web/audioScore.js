@@ -3,18 +3,18 @@
 
   const BGM_TRACKS = Object.freeze({
     lounge: Object.freeze({ file: 'bgm/lounge.mp3', gain: 0.44, fadeIn: 0.55, fadeOut: 0.70, filterHz: 19500 }),
-    battle: Object.freeze({ file: 'bgm/battle.mp3', gain: 0.54, fadeIn: 0.24, fadeOut: 0.36, filterHz: 20500 }),
-    intense: Object.freeze({ file: 'bgm/intense.mp3', gain: 0.58, fadeIn: 0.22, fadeOut: 0.32, filterHz: 21500 })
+    battle: Object.freeze({ file: 'bgm/battle.mp3', gain: 0.23, fadeIn: 0.24, fadeOut: 0.36, filterHz: 20500 })
   })
 
-  function sceneTrackId(scene, intense) {
-    if (scene === 'arena' || scene === 'battle') return intense ? 'intense' : 'battle'
-    return 'lounge'
+  function sceneTrackId(scene) {
+    return scene === 'arena' || scene === 'battle' ? 'battle' : 'lounge'
   }
 
   function sceneTrack(scene, intense) {
-    const id = sceneTrackId(scene, intense)
-    return { id, ...BGM_TRACKS[id] }
+    const id = sceneTrackId(scene)
+    const track = { id, ...BGM_TRACKS[id] }
+    if (id === 'battle' && intense) track.filterHz = 21500
+    return track
   }
 
   const SFX_MANIFEST = Object.freeze({
@@ -71,7 +71,7 @@
     hit_ko_release: { file: 'sfx/hit_ko_release.ogg', tier: 'combat', bus: 'combat', gain: 0.84, jitter: 0.025, room: 0.26, cooldown: 0.16, duckDb: -6, duckHold: 0.35 },
 
     // Skill activation / chant cues + buff/debuff status application cues
-    skill_buff: { file: 'sfx/skill_buff.ogg', tier: 'combat', bus: 'combat', gain: 0.52, jitter: 0.03, room: 0.24, cooldown: 0.045 },
+    skill_buff: { file: 'sfx/skill_force_field.ogg', tier: 'combat', bus: 'combat', gain: 0.59, jitter: 0.015, room: 0.16, cooldown: 0.05, rareAura: false },
     skill_debuff: { file: 'sfx/skill_debuff.ogg', tier: 'combat', bus: 'combat', gain: 0.49, jitter: 0.03, room: 0.24, cooldown: 0.045 },
     skill_miracle: { file: 'sfx/skill_miracle.ogg', tier: 'skill', bus: 'combat', gain: 0.84, jitter: 0.02, room: 0.24, cooldown: 0.05 },
     skill_coin_win: { file: 'sfx/skill_coin_win.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.03, room: 0.14, cooldown: 0.05 },
@@ -84,21 +84,20 @@
     skill_berserk: { file: 'sfx/skill_berserk.ogg', tier: 'skill', bus: 'combat', gain: 0.80, jitter: 0.03, room: 0.18, cooldown: 0.05 },
     skill_revive: { file: 'sfx/skill_revive.ogg', tier: 'skill', bus: 'combat', gain: 0.84, jitter: 0.02, room: 0.24, cooldown: 0.06, duckDb: -4.5, duckHold: 0.24 },
     skill_signature: { file: 'sfx/skill_signature.ogg', tier: 'skill', bus: 'combat', gain: 0.82, jitter: 0.025, room: 0.22, cooldown: 0.05 },
-    skill_chromatic_guard: { file: 'sfx/skill_chromatic_guard.ogg', tier: 'skill', bus: 'combat', gain: 0.59, jitter: 0.015, room: 0.16, cooldown: 0.05, rareAura: false },
     skill_assist: { file: 'sfx/skill_assist.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.035, room: 0.16, cooldown: 0.045 },
     skill_combo: { file: 'sfx/skill_combo.ogg', tier: 'skill', bus: 'combat', gain: 0.78, jitter: 0.04, room: 0.16, cooldown: 0.04 },
     skill_tag: { file: 'sfx/skill_tag.ogg', tier: 'skill', bus: 'combat', gain: 0.72, jitter: 0.03, room: 0.16, cooldown: 0.045 },
     skill_rare_aura: { file: 'sfx/skill_rare_aura.ogg', tier: 'skill', bus: 'combat', gain: 0.44, jitter: 0.02, room: 0.22, cooldown: 0.06 }
   })
 
-  function orderedLoadList(priorityScene, intense) {
-    const firstBgm = sceneTrack(priorityScene || 'gallery', intense)
+  function orderedLoadList(priorityScene) {
+    const firstBgmId = sceneTrackId(priorityScene)
     const tiers = { boot: [], combat: [], skill: [] }
     for (const [key, entry] of Object.entries(SFX_MANIFEST)) {
       tiers[entry.tier].push({ key, file: entry.file })
     }
     const bgms = Object.entries(BGM_TRACKS)
-      .sort(([a], [b]) => (a === firstBgm.id ? -1 : b === firstBgm.id ? 1 : 0))
+      .sort(([a], [b]) => (a === firstBgmId ? -1 : b === firstBgmId ? 1 : 0))
       .map(([id, spec]) => ({ key: `bgm:${id}`, file: spec.file }))
     return { boot: tiers.boot, combat: tiers.combat, skill: tiers.skill, bgm: bgms }
   }

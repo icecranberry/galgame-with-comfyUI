@@ -433,8 +433,12 @@ export default function register(ctx) {
         state.wallet.tickets += tickets
         state.wallet.streak = result.won ? state.wallet.streak + 1 : 0
         for (const career of result.careers) {
-          state.cards[career.id].wins += career.wins
-          state.cards[career.id].kills += career.kills
+          const card = state.cards[career.id]
+          // Older saves kept wins without recording total battles.
+          card.winsBeforeTracking ??= card.wins
+          card.battles = (card.battles ?? 0) + 1
+          card.wins += career.wins
+          card.kills += career.kills
         }
         state.cardsVersion = (state.cardsVersion || 0) + 1
         const packs = battlePacks(battle)

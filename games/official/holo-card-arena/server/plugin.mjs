@@ -518,6 +518,7 @@ function buildCatalog(state) {
 function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base };
   const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {};
+  const winRate = owned?.battles ? (wins - (owned.winsBeforeTracking ?? 0)) / owned.battles : null;
   const isFoil = owned?.isFoil === true;
   const coatCost = ["N", "R", "SR"].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0;
   const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0;
@@ -534,6 +535,7 @@ function cardView(base, owned, forge) {
     coating,
     wins,
     kills,
+    winRate,
     owned: Boolean(owned),
     coatCost,
     isFoil,
@@ -2247,8 +2249,11 @@ function register(ctx) {
         state.wallet.tickets += tickets;
         state.wallet.streak = result.won ? state.wallet.streak + 1 : 0;
         for (const career of result.careers) {
-          state.cards[career.id].wins += career.wins;
-          state.cards[career.id].kills += career.kills;
+          const card = state.cards[career.id];
+          card.winsBeforeTracking ??= card.wins;
+          card.battles = (card.battles ?? 0) + 1;
+          card.wins += career.wins;
+          card.kills += career.kills;
         }
         state.cardsVersion = (state.cardsVersion || 0) + 1;
         const packs = battlePacks(battle);

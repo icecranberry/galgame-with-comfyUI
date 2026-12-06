@@ -1,5 +1,10 @@
 const decoded = new WeakMap()
 const portraits = new WeakMap()
+const portraitRise = 5
+
+function binColor(bin) {
+  return bin ? '#' + bin.slice(1, 4).map(channel => Math.round(channel / bin[4]).toString(16).padStart(2, '0')).join('') : ''
+}
 
 function removePortraitWhite(img) {
   if (portraits.has(img)) return portraits.get(img)
@@ -91,10 +96,32 @@ export function subjectArt(img, temporaryPortrait = false) {
     }
   }
   const best = [...bins.values()].sort((a, b) => b[0] - a[0])[0]
-  const accent = best ? '#' + best.slice(1, 4).map(n => Math.round(n / best[4]).toString(16).padStart(2, '0')).join('') : ''
+  let discBin, discScore = 0
+  for (const bin of bins.values()) {
+    const [weight, red, green, blue, count] = bin
+    const r = red / count, g = green / count, b = blue / count
+    const redLead = r - Math.max(g,b), chroma = r - Math.min(g,b)
+    // Favor costume pigments over skin without dropping saturated reds or warm-only art.
+    const skinTone = redLead > 0 && redLead < r * .58 && b >= g - chroma * .72 && b <= g + chroma * .40
+    const score = weight * (skinTone ? .27 : 1)
+    if (score > discScore) {
+      discScore = score
+      discBin = bin
+    }
+  }
+  let croppedTop = false
+  if (transparent && top === 0) {
+    // Measure the original top row separately so a small real margin survives downsampling.
+    c.clearRect(0, 0, w, 1)
+    c.drawImage(img, 0, 0, img.width, 1, 0, 0, w, 1)
+    const edge = c.getImageData(0, 0, w, 1).data
+    let opaque = 0
+    for (let i = 3; i < edge.length; i += 4) if (edge[i] >= 110) opaque++
+    croppedTop = opaque >= Math.max(2, Math.ceil(w * .02))
+  }
   const x = Math.floor(Math.max(0, left - 1) * img.width / w)
   const y = Math.floor(Math.max(0, top - 1) * img.height / h)
-  const art = right < 0 ? null : { image: img, transparent, accent,
+  const art = right < 0 ? null : { image: img, transparent, accent: binColor(best), discAccent: binColor(discBin), croppedTop,
     x, y, w: Math.ceil(Math.min(w, right + 2) * img.width / w) - x,
     h: Math.ceil(Math.min(h, bottom + 2) * img.height / h) - y }
   decoded.set(img, art)
@@ -106,13 +133,20 @@ function drawCrop(c, art, sx, sy, sw, sh, x, y, w, h) {
   c.drawImage(art.image, sx, sy, sw, sh, x, y, w, h)
 }
 
-// The standard industrial window uses the complete source registration. Its
-// upper anchor and cover crop match the original N/R print, including headroom.
-export function drawStandardSubject(c, art, x, y, w, h) {
+export function drawStandardSubject(c, art, x, y, w, h, frameTop = y) {
   const img = art.image
   const fill = Math.max(w / img.width, h / img.height)
   const sw = w / fill, sh = h / fill
-  drawCrop(c, art, Math.max(0, (img.width - sw) / 2), Math.max(0, (img.height - sh) * 0.035), sw, sh, x, y, w, h)
+  const sourceY = Math.max(0, (img.height - sh) * .035)
+  const sy = art.transparent ? Math.min(sourceY, art.y) : sourceY
+  let top = y
+  if (art.transparent) {
+    const raised = y + (sy - sourceY) * fill - portraitRise
+    // Align a pre-cropped source with the inside lip of the window.
+    top = art.croppedTop ? frameTop : Math.max(frameTop, raised)
+  }
+  const visibleRows = Math.min(img.height - sy, (y + h - top) / fill)
+  drawCrop(c, art, Math.max(0, (img.width - sw) / 2), sy, sw, visibleRows, x, top, w, visibleRows * fill)
 }
 
 export function drawBreakoutSubject(c, art, x, y, w, h) {
@@ -124,10 +158,14 @@ export function drawBreakoutSubject(c, art, x, y, w, h) {
   drawCrop(c, art, art.x, art.y, art.w, art.h, x + (w - dw) / 2, y, dw, art.h * scale)
 }
 
-export function drawSubject(c, art, x, y, w, h) {
+export function drawSubject(c, art, x, y, w, h, frameTop) {
   if (!art) return
   const cropH = art.transparent ? Math.min(art.h, art.w * 1.86) : art.h
   const fit = Math.min(w / art.w, h / cropH)
   const dw = art.w * fit, dh = cropH * fit
-  drawCrop(c, art, art.x, art.y, art.w, cropH, x + (w - dw) / 2, y + Math.min(h * 0.11, (h - dh) / 2), dw, dh)
+  const top = y + Math.min(h * .11, (h - dh) / 2)
+  const keepInsideFrame = frameTop !== undefined && art.transparent
+  const portraitTop = keepInsideFrame ? (art.croppedTop ? frameTop : Math.max(frameTop, top - portraitRise)) : top
+  const rows = keepInsideFrame ? art.h : cropH
+  drawCrop(c, art, art.x, art.y, art.w, rows, x + (w - dw) / 2, portraitTop, dw, rows * fit)
 }

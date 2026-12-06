@@ -16,38 +16,58 @@ const ring = (r, n = 32, angle = 0, squash = 1) =>
 const star = (r, angle, tips = 4, inner = .31) =>
   Array.from({ length: 2 * tips + 1 }, (_, i) => point(i % 2 ? r * inner : r, angle + i * Math.PI / tips))
 const gleam = (ink, path, color, width, alpha, fill = false) => ink(path, color, width, alpha, fill, true)
-const curseRed = '#bb2865'
+const curseRed = '#e62e8a'
+const curseVoid = '#150628'
 
 // Both stages use the same vector silhouettes, in card-sized units with Y pointing up.
-export function castFocus(ink, pose, tier, cast, color) {
+export function castFocus(ink, pose, tier, cast, color, classId = '') {
   const secondary = cast.role === 'secondary'
+  const cursed = classId === 'ex'
   const premium = !secondary && (tier === 'SSR' || tier === 'UR' || tier === 'burst')
-  const tint = cast.castStyle === 'support' ? CHROME_YELLOW : cast.castStyle === 'trick' ? MAGENTA : color
+  const tint = cursed ? ELECTRIC_VIOLET : cast.castStyle === 'support' ? CHROME_YELLOW : cast.castStyle === 'trick' ? MAGENTA : color
+  const accent = cursed ? curseRed : MAGENTA
   const { progress, lift, weight, gesture } = pose
   const alpha = lift * weight
   const size = 1 + (secondary ? .18 : .46) * (1 - progress)
   const snap = Math.max(0, (progress - .84) / .16) ** 2
-  for (let i = 0; i < (premium ? 2 : 1); i++) {
-    const spin = i ? -gesture * .23 : (premium ? .16 * (1 - progress) : 0)
+  for (let i = 0; i < (premium || cursed ? 2 : 1); i++) {
+    const spin = i ? -gesture * .23 : (premium || cursed ? .16 * (1 - progress) : 0)
     const extent = size + .13 * i
     const rotate = ([x, y]) => [x * Math.cos(spin) - y * Math.sin(spin), x * Math.sin(spin) + y * Math.cos(spin)]
     for (const x of [-1,1]) for (const y of [-1,1]) {
       const cx = x * .83 * extent, cy = y * 1.15 * extent
       const corner = [[cx - x * .30, cy], [cx, cy], [cx, cy - y * .28]].map(rotate)
-      ink(corner, i ? MAGENTA : tint, .065, alpha * .46)
-      gleam(ink, corner, FOIL_SILVER, .018, alpha * (.48 + .39 * snap))
+      ink(corner, i ? accent : tint, .065, alpha * .46)
+      gleam(ink, corner, cursed && i ? '#f0c6ff' : FOIL_SILVER, .018, alpha * (.48 + .39 * snap))
     }
   }
   const cross = .13 + .14 * (1 - progress)
   gleam(ink, [[-cross, 0], [cross, 0]], FOIL_SILVER, .013, alpha * (.19 + .57 * snap))
   gleam(ink, [[0, -cross], [0, cross]], FOIL_SILVER, .013, alpha * (.19 + .57 * snap))
-  if (premium) gleam(ink, ring(.83 + .24 * (1 - progress), 36, -progress * 3, .86), tint, .018, alpha * (.27 + .50 * snap))
-  if (premium || cast.castStyle === 'support') {
-    for (let i = 0; i < (premium ? 10 : 5); i++) {
-      const p = (progress * 2.1 + i * .38197) % 1
+  if (cursed) {
+    const hexScale = .92 + .26 * (1 - progress)
+    const spin = progress * 1.15
+    const seal = ring(hexScale, 4, spin).map(([x, y]) => [x * .86 + y * .14, y * 1.12])
+    ink(seal, curseVoid, .085, alpha * .58)
+    gleam(ink, seal, ELECTRIC_VIOLET, .024, alpha * (.62 + .35 * snap))
+    gleam(ink, ring(hexScale * .84, 4, -spin * .8).map(([x, y]) => [x * .86 - y * .12, y * 1.08]), curseRed, .018, alpha * (.54 + .38 * snap))
+    gleam(ink, ring(.92 + .18 * (1 - progress), 36, -progress * 2.4, .92), ELECTRIC_VIOLET, .016, alpha * (.42 + .45 * snap))
+    for (let i = 0; i < 4; i++) {
+      const a = i * tau / 4 + spin * .5
+      const r0 = hexScale * 1.14, r1 = hexScale * .82
+      gleam(ink, [point(r0, a), point(r1, a)], i % 2 ? curseRed : '#e3b8ff', .022, alpha * (.45 + .50 * snap))
+    }
+  }
+  if (premium && !cursed) gleam(ink, ring(.83 + .24 * (1 - progress), 36, -progress * 3, .86), tint, .018, alpha * (.27 + .50 * snap))
+  if (premium || cursed || cast.castStyle === 'support') {
+    const count = cursed ? (premium ? 12 : 8) : (premium ? 10 : 5)
+    for (let i = 0; i < count; i++) {
+      const p = (progress * (cursed ? 2.4 : 2.1) + i * .38197) % 1
       const x = Math.cos(i * 2.4 + progress) * (.64 + p * .38), y = -1.07 + p * 2.24
-      gleam(ink, star(.043 + .032 * snap, p * 7).map(([u, v]) => [x + u, y + v]),
-        i % 2 ? CHROME_YELLOW : tint, .012, alpha * Math.sin(p * Math.PI))
+      const glyph = cursed
+        ? ring(.052 + .026 * snap, 4, p * 5).map(([u, v]) => [x + u, y + v])
+        : star(.043 + .032 * snap, p * 7).map(([u, v]) => [x + u, y + v])
+      gleam(ink, glyph, cursed ? (i % 2 ? curseRed : '#d29dff') : (i % 2 ? CHROME_YELLOW : tint), .015, alpha * Math.sin(p * Math.PI))
     }
   }
 }
@@ -68,12 +88,22 @@ export function chargeInk(ink, style, progress, alpha) {
     gleam(ink, face(star(.24,-angle)), ARCANE_WHITE, .018, alpha, true)
     gleam(ink, face(ring(.78 + .07 * charged,40)), ARCANE_WHITE, .022, alpha*charged)
   } else if (style === 'phase') {
-    const skew = (path, stretch) => path.map(([x,y]) => [x * stretch + y * .27, y * .55])
-    const rim = skew(ring(.76, 4, progress * .48), 1.13)
-    ink(rim, '#1b0a2c', 0, alpha*.88, true)
-    gleam(ink, rim, ELECTRIC_VIOLET, .048, alpha)
-    gleam(ink, skew(ring(.59, 4, -progress * .32),1), curseRed, .029, alpha)
-    gleam(ink, [[-.31,.13],[-.11,-.06],[.06,.04],[.29,-.16]], '#dd85f7', .020, alpha*.74)
+    const skew = (path, stretch) => path.map(([x,y]) => [x * stretch + y * .26, y * .50])
+    const open = Math.min(1, .35 + progress * .75)
+    const pulse = Math.max(0, 1 - Math.abs(1 - progress) * 4)
+    const rim = skew(ring(.84 * open, 4, progress * .42), 1.24)
+    ink(rim, curseVoid, 0, alpha * .94, true)
+    ink(skew(ring(.94 * open, 4, progress * .42), 1.28), '#260a47', .082, alpha * .65)
+    gleam(ink, rim, ELECTRIC_VIOLET, .054, alpha)
+    gleam(ink, skew(ring(.67 * open, 4, -progress * .36), 1.08), curseRed, .034, alpha)
+    gleam(ink, skew(ring(.44 * open, 4, progress * .65), .92), '#f2d8ff', .018, alpha * (.75 + .25 * pulse))
+    gleam(ink, skew(star(.62 * open, progress * .9, 4, .28), 1.15), ELECTRIC_VIOLET, .022, alpha * .86)
+    gleam(ink, [[-.44 * open, .14], [-.15, -.07], [.08, .06], [.42 * open, -.15]], '#f0b8ff', .022, alpha * .88)
+    for (const s of [-1, 0, 1]) {
+      const x = s * .26 * open
+      gleam(ink, [[x, -.12], [x * .55, -.42 - .16 * pulse], [0, -.58 - .18 * pulse]], s === 0 ? '#ffe0ff' : curseRed, s === 0 ? .024 : .016, alpha * .84)
+    }
+    if (pulse > .01) gleam(ink, skew(ring(.92 + .14 * pulse, 4, progress * .42), 1.28), '#ffe6ff', .026, alpha * pulse)
   } else {
     const shield = [[-.52,.60],[.38,.60],[.62,.34],[.49,-.32],[0,-.71],[-.49,-.32],[-.62,.34],[-.52,.60]]
     ink(shield, ELECTRIC_VIOLET, 0, alpha * .26, true)
@@ -83,7 +113,7 @@ export function chargeInk(ink, style, progress, alpha) {
   }
 }
 
-export function projectileInk(ink, style, flight, boosted) {
+export function projectileInk(ink, style, flight, boosted, span = 1.2) {
   if (style === 'ranged') {
     const arrow = (offset, alpha) => {
       const shape = path => path.map(([x,y]) => [x - offset,y])
@@ -104,18 +134,25 @@ export function projectileInk(ink, style, flight, boosted) {
     return
   }
   if (style === 'phase') {
-    const length = Math.min(1,.22 + flight * 2.5)
-    const mark = (path, ...args) => ink(path.map(([x,y]) => [x < 0 ? x*length : x,y]), ...args)
-    const wedge = [[-.94,.02],[-.48,.16],[-.10,.18],[.26,0],[-.10,-.18],[-.48,-.16],[-.94,.02]]
-    mark(wedge, '#150b28', 0, .96, true)
-    gleam(mark, wedge, ELECTRIC_VIOLET, .038, .88)
-    gleam(mark, [[-.55,0],[-.23,.08],[.12,0],[-.23,-.08],[-.55,0]], curseRed, .023, .87)
+    const trail = Math.max(.75, flight * span)
+    ink([[-trail, 0], [.22, 0]], curseVoid, .22, .88)
+    gleam(ink, [[-trail, 0], [.26, 0]], ELECTRIC_VIOLET, .105, .86)
+    gleam(ink, [[-trail * .92, 0], [.30, 0]], '#f6d8ff', .034, .98)
+    const wedge = [[-.82, .03], [-.38, .22], [-.06, .24], [.36, 0], [-.06, -.24], [-.38, -.22], [-.82, .03]]
+    ink(wedge, curseVoid, 0, .96, true)
+    gleam(ink, wedge, ELECTRIC_VIOLET, .046, .95)
+    gleam(ink, [[-.56, 0], [-.20, .11], [.22, 0], [-.20, -.11], [-.56, 0]], curseRed, .030, .94)
+    for (const q of [.26, .64]) {
+      const rx = -trail * q
+      gleam(ink, ring(.26 * (1 - q * .3), 4, q * 2 + flight * 4).map(([u, v]) => [rx + u * .35, v * 1.45]),
+        q < .5 ? curseRed : ELECTRIC_VIOLET, .026, .84)
+    }
     for (const s of [-1, 1]) {
-      const edge = Array.from({length: 9}, (_, i) => [-.11 - i * .108, s * (.21 - i * .011) + .033 * Math.sin(i * 5 + flight * 22)])
-      gleam(mark, edge, s < 0 ? curseRed : ELECTRIC_VIOLET, .025, .79)
+      const edge = Array.from({length: 10}, (_, i) => [-i * trail / 9, s * (.24 - i * .014) + .046 * Math.sin(i * 4.7 + flight * 24)])
+      gleam(ink, edge, s < 0 ? curseRed : ELECTRIC_VIOLET, .028, .86)
       for (let i = 1; i < 5; i++) {
-        const x = -i * .17, y = s * (.22 + .05 * Math.sin(i * 4 + flight * 10))
-        gleam(mark, [[x,y],[x-.076,y-.034]], '#c180ff', .013, 1 - i * .18)
+        const x = -i * trail * .22, y = s * (.26 + .06 * Math.sin(i * 4 + flight * 10))
+        gleam(ink, [[x,y],[x-.09,y-.04]], '#dcb0ff', .016, 1 - i * .16)
       }
     }
     return
@@ -190,18 +227,32 @@ export function shieldPulse(ink, after) {
 }
 
 export function curseWisps(ink, age, alpha) {
-  for (let i=0; i<4; i++) {
-    const side = i%2 ? -1 : 1
-    const p = (age * .43 + i * .237) % 1
-    const drift = (1 - Math.abs(2*p-1)) * alpha
-    const path = Array.from({length: 10}, (_, j) => {
-      const q = j / 9
-      return [side * (.69 + .042 * Math.sin(q * 5 + p * 4)), -.86 + p*1.56 + (q-.45)*.48]
+  // Lower swirling dark-violet miasma ribbons + glowing rim curl (leaves portrait center clear).
+  for (let i = 0; i < 3; i++) {
+    const shift = (i - 1) * .22
+    const phase = age * 1.45 + i * 2.1
+    const ribbon = Array.from({ length: 9 }, (_, j) => {
+      const q = j / 8
+      return [(q - .5) * 1.62, -.92 + .14 * Math.sin(q * 5 + phase) + shift * .32]
     })
-    ink(path, '#261044', .049, drift*.51)
-    gleam(ink, path, i<2 ? '#9560ed' : curseRed, .010, drift*.52)
-    const [x,y] = path[7]
-    gleam(ink, ring(.034,4,p*3).map(([u,v]) => [x+u,y+v]), ELECTRIC_VIOLET, .012, drift*.62)
+    ink(ribbon, curseVoid, .135, alpha * .64)
+    gleam(ink, ribbon, i === 1 ? curseRed : '#9e62ff', .022, alpha * .68)
+  }
+  const sealSpin = age * .85
+  gleam(ink, ring(.74, 24, sealSpin, .26).map(([x, y]) => [x, y - .88]), ELECTRIC_VIOLET, .018, alpha * .74)
+  gleam(ink, ring(.54, 4, -sealSpin * 1.2, .30).map(([x, y]) => [x, y - .88]), curseRed, .016, alpha * .68)
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? -1 : 1
+    const p = (age * .48 + i * .167) % 1
+    const drift = Math.sin(p * Math.PI) * alpha
+    const path = Array.from({ length: 9 }, (_, j) => {
+      const q = j / 8
+      return [side * (.68 + .11 * Math.sin(q * 4.5 + p * 4.2 + i) + .05 * q), -.96 + p * 1.65 + (q - .4) * .54]
+    })
+    ink(path, curseVoid, .084, drift * .72)
+    gleam(ink, path, i % 3 === 0 ? curseRed : '#a66bff', .019, drift * .84)
+    const [x, y] = path[6]
+    gleam(ink, ring(.055, 4, p * 4 + i).map(([u, v]) => [x + u, y + v]), i % 2 ? '#e9b8ff' : curseRed, .016, drift * .88)
   }
 }
 
@@ -253,11 +304,28 @@ export function impactInk(ink, event, after, angle) {
     ink(ring(r, 24, 0, .74), CHROME_YELLOW, .075, alpha)
     for (const a of [0, Math.PI / 2]) ink([point(-.57, a), point(.57, a)], '#fff6cd', .044, Math.max(0, 1 - after * 10))
   } else if (cue === 'phase') {
-    gleam(ink, ring(.46 + after * 1.76, 4, after * 6), ELECTRIC_VIOLET, .043, alpha)
-    gleam(ink, ring(.34 + after * 1.41, 4, -after * 4), curseRed, .026, alpha)
-    for (let i = 0; i < 6; i++) {
-      const a = i * tau / 6, r = .47 + after * 1.6
-      ink([point(r,a),point(r+.16,a+.12),point(r+.18,a-.06),point(r+.31,a+.025)], tint, .023, alpha)
+    if (after < .24) {
+      const flash = 1 - after / .24
+      ink(ring(.62 + after * 2.1, 4, after * 3).map(([x, y]) => [x * 1.05, y * 1.25]), curseVoid, 0, flash * .78, true)
+    }
+    gleam(ink, ring(.52 + after * 1.92, 4, after * 5.2), ELECTRIC_VIOLET, .048, alpha)
+    gleam(ink, ring(.38 + after * 1.54, 4, -after * 3.8), curseRed, .032, alpha)
+    const jawScale = 1.05 - Math.min(.22, after * .8)
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const cx = sx * .58 * jawScale, cy = sy * .78 * jawScale
+      gleam(ink, [[cx - sx * .26, cy], [cx, cy], [cx, cy - sy * .26]], sx === sy ? ELECTRIC_VIOLET : curseRed, .028, alpha * .90)
+    }
+    if (after < .58) {
+      const brand = (1 - after / .58) ** .75
+      gleam(ink, ring(.42, 4, .18).map(([x, y]) => [x * .9 + y * .16, y * 1.15]), '#f0c8ff', .022, brand * .85)
+      gleam(ink, [[-.32, -.38], [.32, .38]], curseRed, .020, brand * .82)
+      gleam(ink, [[-.32, .38], [.32, -.38]], ELECTRIC_VIOLET, .020, brand * .82)
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = i * tau / 8 + .2, r = .44 + after * 1.75
+      const seg = [point(r, a), point(r + .18, a + .13), point(r + .22, a - .07), point(r + .38, a + .03)]
+      ink(seg, curseVoid, .052, alpha * .65)
+      gleam(ink, seg, i % 2 ? curseRed : ELECTRIC_VIOLET, .022, alpha)
     }
   } else if (cue === 'magic' && event.type !== 'burst') {
     gleam(ink, star(.71 + after*1.35, after*1.3,8,.80), ARCANE_CYAN, .028, alpha)

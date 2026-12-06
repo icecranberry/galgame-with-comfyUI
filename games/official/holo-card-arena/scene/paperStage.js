@@ -12,9 +12,10 @@ import { clamp, ease, TAU } from './materials.js'
 import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
+import { isFoilReveal } from './PackRevealChoreographer.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
 import { packCut, packTearTeeth, sealCurl, sealFrame, zipLift } from './packTear.js'
-import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
+import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
 function paperInk(c, x, y, scale, angle = 0) {
   const cos = Math.cos(angle), sin = Math.sin(angle)
@@ -72,19 +73,25 @@ function drawBattleInk(c, from, to, targetHome, departing, burstPoints, top, e, 
           (point.y-burstFocus.y)/size, t, glow, i)
       })
     }
+    const targetSize = unit * (fighter.scale ?? 1)
     const charging = shieldRush ? 'shield' : e.type !== 'burst' && ['magic','phase','reflect'].includes(e.cue) && e.cue
-    if (charging && t < impactAt) {
-      const alpha = (shieldRush ? clamp((t - launchAt) * 12,0,1) : e.cue === 'phase'
-        ? clamp((t - .095) / (launchAt - .095),0,1)
-        : .38 * frame.castProgress + .62 * frame.brace) * (1 - flight * .58)
-      const size = e.cue === 'phase' ? Math.max(.18*unit, Math.min(unit*fighter.scale,(top+front.y)*1.7)) : scale
+    const phaseOpen = charging === 'phase' && e.casts?.some(cast => cast.actor === e.actor) && frame.castProgress >= .42
+    if (charging && (t < impactAt || charging === 'phase' && after < .32)) {
+      const phaseCharge = Math.max(phaseOpen ? clamp((frame.castProgress - .42) / .58, 0, 1) * .72 : 0, clamp((t - .02) / (launchAt - .02), 0, 1))
+      const phaseFade = after > 0 ? clamp(1 - after / .32, 0, 1) * (1 - flight * .58) : 1 - flight * .58
+      const alpha = charging === 'phase'
+        ? phaseCharge * phaseFade
+        : (shieldRush ? clamp((t - launchAt) * 12,0,1) : .38 * frame.castProgress + .62 * frame.brace) * (1 - flight * .58)
+      const size = e.cue === 'phase' ? Math.max(.62 * targetSize, Math.min(targetSize * 1.15, (top + front.y) * 2.35)) : scale
       const roll = e.cue === 'magic' ? actionAngle : shieldRush ? -.18 * Math.sign(dx) : 0
       if (alpha > .01) chargeInk(paperInk(c, front.x, front.y, size, roll), charging,
         Math.max(frame.castDrift, Math.min(1,t / launchAt)), alpha)
     }
     if (t <= impactAt && flight > 0 && e.type !== 'burst' && ['ranged','magic','phase','reflect'].includes(e.cue)) {
       const x = front.x + (to.x - front.x) * flight, y = front.y + (to.y - front.y) * flight
-      projectileInk(paperInk(c, x, y, e.cue === 'phase' ? unit * fighter.scale : scale, actionAngle), e.cue, flight, e.heavy)
+      const projSize = e.cue === 'phase' ? targetSize : scale
+      const span = Math.hypot(to.x - front.x, to.y - front.y) / Math.max(.01, projSize)
+      projectileInk(paperInk(c, x, y, projSize, actionAngle), e.cue, flight, e.heavy, span)
     }
     if ((e.cue === 'ranged' || e.cue === 'reflect') && t >= launchAt && t < impactAt + .035) {
       const spread = Math.min(1, (t - launchAt) / (.035 + impactAt - launchAt))
@@ -110,27 +117,39 @@ function drawBattleInk(c, from, to, targetHome, departing, burstPoints, top, e, 
       c.restore()
     }
   }
-  if (t < impactAt || after >= 1 || e.cue === 'status' && e.statusEffects?.length) return
+  const debuffHit = e.cue === 'status' && e.statusEffects?.some(eff => eff.kind === 'debuff')
+  if (t < impactAt || after >= 1 || e.cue === 'status' && e.statusEffects?.length && !debuffHit) return
   if (!reduced && e.ko && recovery > 0) {
     drawPaperShards(c, targetHome, departing, unit, recovery, fighter)
     return
   }
-  const origin = e.quiet && !(e.type === 'assist' && e.ward) ? from : to
-  if (!reduced && !dodge) impactInk(paperInk(c,origin.x,origin.y,unit * (fighter.scale ?? 1)), e, after, -angle)
+  const origin = e.quiet && !(e.type === 'assist' && e.ward) && !debuffHit ? from : to
+  if (!reduced && !dodge && !debuffHit) impactInk(paperInk(c,origin.x,origin.y,unit * (fighter.scale ?? 1)), e, after, -angle)
   c.save()
   c.translate(origin.x,origin.y)
   c.scale(unit,unit)
-  c.globalAlpha = (1 - after) * (reduced ? .42 : .94)
-  c.strokeStyle = e.tint; c.lineWidth = .033
+  c.globalAlpha = (1 - after) * (reduced ? .42 : debuffHit ? .86 : .94)
+  c.strokeStyle = debuffHit ? ELECTRIC_VIOLET : e.tint; c.lineWidth = .033
   if (!dodge || shieldRush && !reduced) {
-    const r = (dodge ? .14 : .21) + (dodge || e.cue === 'ranged' ? .57 : .95) * after
+    const r = (dodge ? .14 : debuffHit ? .26 : .21) + (dodge || e.cue === 'ranged' ? .57 : debuffHit ? .88 : .95) * after
     c.beginPath()
-    if ((e.cue === 'phase' || e.cue === 'reflect') && !e.quiet) {
-      for (const k of [r,r*.78]) {
+    if (((e.cue === 'phase' || e.cue === 'reflect') && !e.quiet) || debuffHit) {
+      for (const k of [r, r * (debuffHit ? .72 : .78)]) {
         c.moveTo(k,0); c.lineTo(0,k); c.lineTo(-k,0); c.lineTo(0,-k); c.closePath()
       }
     } else c.ellipse(0,0,r,shieldRush ? r*.36 : r,0,0,TAU)
     c.stroke()
+    if (debuffHit && !reduced) {
+      const r2 = .18 + .64 * after
+      c.save()
+      c.rotate(.42 + after * .7)
+      c.strokeStyle = MAGENTA
+      c.lineWidth = .024
+      c.beginPath()
+      c.moveTo(r2, 0); c.lineTo(0, r2); c.lineTo(-r2, 0); c.lineTo(0, -r2); c.closePath()
+      c.stroke()
+      c.restore()
+    }
   }
   if (!reduced && e.type === 'burst') {
     const beamX = to.x-burstFocus.x, beamY = to.y-burstFocus.y
@@ -154,14 +173,16 @@ function drawBattleInk(c, from, to, targetHome, departing, burstPoints, top, e, 
     }
     c.restore()
   }
-  if (!reduced && (!e.quiet || e.cue === 'heal')) {
-    const count = dodge ? 5 : e.shieldBroken || shieldRush || e.dotType === 'mine' ? 24 : 15
+  if (!reduced && (!e.quiet || e.cue === 'heal' || debuffHit)) {
+    const curseEmbers = debuffHit || (e.cue === 'phase' && !dodge && !e.quiet)
+    const count = dodge ? 5 : debuffHit ? 14 : e.shieldBroken || shieldRush || e.dotType === 'mine' ? 24 : curseEmbers ? 20 : 15
     for (let i=0; i<count; i++) {
-      const a = e.cue === 'heal' || e.dotType === 'burn' ? -Math.PI/2 + Math.sin(i*4)*.48 :
-        shieldRush || e.cue === 'dot' ? i*2.4 : angle + Math.sin(i*4)*(e.cue === 'ranged' ? .18 : .53)
-      const d = .13 + after * (dodge ? .45 : .76 + (i%5)*.26)
+      const a = curseEmbers ? -Math.PI / 2 + Math.sin(i * 3.7 + after * 4.2) * .72
+        : e.cue === 'heal' || e.dotType === 'burn' ? -Math.PI/2 + Math.sin(i*4)*.48 :
+          shieldRush || e.cue === 'dot' ? i*2.4 : angle + Math.sin(i*4)*(e.cue === 'ranged' ? .18 : .53)
+      const d = (curseEmbers ? .16 : .13) + after * (dodge ? .45 : curseEmbers ? .82 + (i % 5) * .28 : .76 + (i%5)*.26)
       c.save(); c.rotate(a); c.translate(d,0)
-      c.fillStyle = i%3 ? e.tint : e.edgeTint
+      c.fillStyle = curseEmbers ? (i % 2 ? ELECTRIC_VIOLET : MAGENTA) : (i%3 ? e.tint : e.edgeTint)
       c.beginPath(); c.moveTo(-.15,0); c.lineTo(.09,-.02); c.lineTo(.14,.016); c.fill()
       c.restore()
     }
@@ -212,20 +233,22 @@ function drawPaperShards(c, home, moving, unit, recovery, fighter) {
 
 
 // Canvas uses the same launch front and retreating tail as the cylindrical WebGL shell.
-function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact) {
+function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact, smoke) {
   const reach = foot + width*.36
   const radius = width*(maxed ? .72 : .64)*(compact ? .85 : 1)
   c.save()
   c.translate(x,foot)
-  const shadow = c.createRadialGradient(0,0,0,0,0,radius*2.6)
-  shadow.addColorStop(0,'#17122bc7'); shadow.addColorStop(.55,'#17122ba6'); shadow.addColorStop(1,'#17122b00')
-  c.save()
-  c.translate(0,-reach*.52)
-  c.scale(1,reach/(radius*2.6))
-  c.globalAlpha = motion.exposure*(.50+.50*motion.strength)
-  c.fillStyle = shadow
-  c.fillRect(-radius*2.6,-radius*2.6,radius*5.2,radius*5.2)
-  c.restore()
+  if (smoke) {
+    const shadow = c.createRadialGradient(0,0,0,0,0,radius*2.6)
+    shadow.addColorStop(0,'#17122bc7'); shadow.addColorStop(.55,'#17122ba6'); shadow.addColorStop(1,'#17122b00')
+    c.save()
+    c.translate(0,-reach*.52)
+    c.scale(1,reach/(radius*2.6))
+    c.globalAlpha = motion.exposure*(.50+.50*motion.strength)
+    c.fillStyle = shadow
+    c.fillRect(-radius*2.6,-radius*2.6,radius*5.2,radius*5.2)
+    c.restore()
+  }
   const head = reach*motion.head, tail = reach*motion.tail
   c.globalAlpha = motion.exposure
   c.strokeStyle = '#fff4a4'; c.lineWidth = Math.max(1,width*.009)
@@ -283,13 +306,56 @@ function drawPaperAscension(c, x, foot, width, t, motion, maxed, compact) {
   for(const scale of [.77,1,1.38]) {
     c.beginPath(); c.ellipse(0,0,scale*radius*motion.charge,scale*radius*.205*motion.charge,0,0,Math.PI*2); c.stroke()
   }
-  for(const start of maxed ? [.285,.423,.62] : [.285,.423]){
-    const rise=clamp((t-start)/(start===.62 ? .20 : .30),0,1)
+  for(const start of maxed ? [.285,.423,.58] : [.285,.423]){
+    const rise=clamp((t-start)/(start===.58 ? .20 : .30),0,1)
     if(rise<=0 || rise>=1) continue
     c.globalAlpha=Math.sin(rise*Math.PI)
     c.strokeStyle=start===.423 ? CHROME_YELLOW : '#fff4b3'
     const size=radius*(.46+.75*Math.sin(rise*1.9))
     c.beginPath(); c.ellipse(0,-reach*rise*rise,size,size*.19,0,0,Math.PI*2); c.stroke()
+  }
+  for (const [i,ink] of ['#ffdb68','#8f5cff'].entries()) {
+    const p=clamp((t-.285-i*.035)/.43,0,1)
+    if (p===0 || p===1) continue
+    const r=radius*Math.sqrt(p)*(1.8+.3*i), y=-width*.68
+    c.globalAlpha=(1-p)*.86; c.strokeStyle=ink
+    c.beginPath();c.moveTo(-r,y);c.lineTo(0,y-r);c.lineTo(r,y);c.lineTo(0,y+r);c.closePath();c.stroke()
+  }
+  c.restore()
+}
+
+function drawPaperReveal(c,x,y,width,rank,{phase,t,charge}) {
+  const first=phase==='new', winding=phase==='cutin', combined=phase==='double'
+  const start= first || winding ? .035 : combined ? .32 : .48
+  const p=clamp((t-start)/(first ? .65 : winding ? .885 : 1.08),0,1)
+  if (p===0 || p===1 || phase==='ascend' || phase==='waiting') return
+  const colors=first ? ['#ffe64d','#ccff00','#8f5cff','#fff9c7'] : ['#ffc971','#ff83cc','#b899ff','#f8fbff']
+  c.save()
+  c.translate(x,y)
+  c.globalAlpha=Math.sin(p*Math.PI)**.65
+  const outer=width*(.47+.31*Math.sqrt(p))
+  const count=first ? 20+rank*3 : winding ? 18 : 28
+  for(let i=0;i<count;i++) {
+    const seed=(i*37%101)/101, a=i*2.39996+(winding ? charge*2+t*3 : 0)
+    const r=winding ? width*(.81-.37*p)*(.6+.5*seed) : outer*(.75+.65*seed)
+    const offset=winding ? width*(.60-seed*.77) : first ? 0 : (i%2 ? 1 : -1)*width*.24*p
+    drawKiraStar(c,Math.cos(a)*r+offset*.35,Math.sin(a)*r*1.26+offset,width*(.014+.028*seed),colors[i%4])
+  }
+  c.lineWidth=Math.max(1,width*.012)
+  if (first) {
+    const h=outer*1.4, edge=outer*.15
+    c.strokeStyle=colors[0];c.shadowColor=colors[2];c.shadowBlur=width*.06
+    c.beginPath();c.moveTo(-outer+edge,-h);c.lineTo(outer-edge,-h);c.lineTo(outer,-h+edge)
+    c.lineTo(outer,h-edge);c.lineTo(outer-edge,h);c.lineTo(-outer+edge,h)
+    c.lineTo(-outer,h-edge);c.lineTo(-outer,-h+edge);c.closePath();c.stroke()
+  } else {
+    const gradient=c.createLinearGradient(-outer,outer,outer,-outer)
+    colors.forEach((color,i)=>gradient.addColorStop(i/3,color))
+    c.strokeStyle=gradient
+    c.beginPath()
+    c.ellipse(0,winding ? width*.68 : 0,outer*.91,outer*(winding ? .19 : .89),0,0,TAU)
+    c.stroke()
+    if (!winding) drawKiraStar(c,0,0,outer*.51*(1-p),'#fff7e5')
   }
   c.restore()
 }
@@ -329,7 +395,7 @@ export function paperStage(canvas, prints) {
   let compactInspect = false, tiltX = 0, tiltY = 0, tiltTargetX = 0, tiltTargetY = 0
   let revealCompact = false, arenaFocus = null, arenaPreview = false, arenaRelay = null
   const turned = new Set(), frames = new Map()
-  const rock = f => f?.phase === 'foil' ? .35*Math.sin(TAU*clamp((f.t-.95)/.70,0,1)) : 0
+  const rock = f => f?.rock ?? 0
   const clear = (keepExhibit = false) => {
     if (!keepExhibit && parkedExhibit) {
       for (const sheet of parkedExhibit.sheets) sheet?.dispose()
@@ -417,7 +483,20 @@ export function paperStage(canvas, prints) {
       c.shadowColor = 'transparent'
       const rank = rarity(back)
       drawBackReflection(c, w, h, rank, 0, 0, foilTime, back.isFoil ? sweep : 0)
-      if (back.isFoil) kiraBack(w, h, rank, sweep, back.foilRevealMode === 'direct')
+      if (back.isFoil) kiraBack(w, h, rank, sweep, isFoilReveal(back) && back.foilRevealMode === 'direct')
+    }
+    const arrival=frame?.newPulse
+    if (front && arrival>0 && arrival<1) {
+      c.restore()
+      c.save()
+      c.translate(x,y);c.rotate(angle)
+      const gradient=c.createLinearGradient(-w/2,h/2,w/2,-h/2)
+      const band=(offset,ink)=>gradient.addColorStop(clamp(arrival+offset,0,1),ink)
+      band(-.15,'#fff8bf00');band(-.045,'#fff19669');band(0,'#f4faffb2');band(.12,'#fff8bf00')
+      c.globalAlpha=Math.sin(arrival*Math.PI)
+      c.fillStyle=gradient;c.fillRect(-w/2,-h/2,w,h)
+      c.strokeStyle='#ffef9b';c.lineWidth=Math.max(1,w*.012)
+      c.strokeRect(-w/2+c.lineWidth,-h/2+c.lineWidth,w-2*c.lineWidth,h-2*c.lineWidth)
     }
     c.restore()
   }
@@ -1015,17 +1094,20 @@ export function paperStage(canvas, prints) {
         const turn = reduced || elapsed >= .30 ? 1 : ease(clamp(elapsed / .30, 0, 1))
         const open = turned.has(i)
         const revealed = open && turn >= .5
-        const width = open ? Math.max(2, cardW * Math.abs(Math.cos(turn * Math.PI))*Math.cos(rock(frames.get(i)))) : cardW
+        const beat=frames.get(i)
+        const zoom=1+(beat?.depth ?? 0)*(revealCompact || cards.length>1 ? .094 : .16)+(beat?.push ?? 0)*.48
+        const width = open ? Math.max(2, cardW * zoom * Math.abs(Math.cos(turn * Math.PI))*Math.cos(rock(beat))) : cardW
         const sweep = foilSweep[i] ?? 1
         const shiver = !reduced && sweep > 0 && sweep < .32 ? Math.sin(sweep * 59) * (.32 - sweep) * .072 : 0
-        const beat=frames.get(i)
-        const lift = (beat?.pillar?.lift ?? 0)*cardH/2.17
-        if (beat?.pillar) drawPaperAscension(c,x,y+cardH*.55,cardW,beat.t,beat.pillar,card.isMaxBreakNow,beat.compact)
-        scaled(sheets[revealed ? i : i + cards.length], x, y-lift, width, cardH, (revealCompact ? -slot.roll : narrow ? 0 : (i - 2) * 0.032) + shiver,
+        const lift = (beat?.lift ?? 0)*cardH/2.17
+        const jitter = (beat?.shake ?? 0)*Math.sin(age*103)*cardW*.36
+        if (beat?.pillar) drawPaperAscension(c,x,y+cardH*.55,cardW,beat.t,beat.pillar,card.isMaxBreakNow,beat.compact,beat.phase==='ascend')
+        scaled(sheets[revealed ? i : i + cards.length], x+jitter, y-lift, width, cardH*zoom, (revealCompact ? -slot.roll : narrow ? 0 : (i - 2) * 0.032) + shiver,
           revealed ? card : null, revealed ? null : card, sweep, rock(beat), 0, beat)
+        if (beat) drawPaperReveal(c,x+jitter,y-lift,cardW,rarity(card),beat)
         const statAnchor = {x:w/2+columnX, bottom:revealCompact ? h/2+unit*1.085 : y+ch/2,
           width:revealCompact ? unit*1.55 : cw}
-        picking[i] = [x, y-lift, cardW, cardH, statAnchor]
+        picking[i] = [x+jitter, y-lift, cardW*zoom, cardH*zoom, statAnchor]
       }
     } else if (mode === 'arena') {
       cardFeet.clear()
@@ -1164,6 +1246,7 @@ export function paperStage(canvas, prints) {
         }
         scaled(back ? strike.backs.get(f.key) : sheets[i], x, y, cw, ch, -pose.roll, back ? null : f,
           back ? f : null, 1, pose.yaw, pose.pitch)
+        if (arenaPreview) picking.push([x, y, cw, ch, f.mystery ? -1 : i, -pose.roll])
         const vitals = arenaVitals.get(f.key)
         const receiving = strike?.clock.impacted && slot === target
         const shield = receiving ? e.shield : strike?.clock.impacted && slot === actor ? e.actorShield : vitals?.shield
@@ -1214,7 +1297,7 @@ export function paperStage(canvas, prints) {
           c.restore()
         }
         if (sweeping) castFocus(paperInk(c,x,y,unit * faceScale,pose.roll), performance,
-          e.type === 'burst' ? 'burst' : f.rarity, cast, e.tint)
+          e.type === 'burst' ? 'burst' : f.rarity, cast, e.tint, f.classId)
         const plate = plates.get(f.key)
         if (e && !back) {
           const exposure = curseExposure(f, e, frame, performance, strike.clock.impacted)
@@ -1223,7 +1306,7 @@ export function paperStage(canvas, prints) {
           c.translate(x, y)
           c.rotate(-pose.roll)
           if (exposure > 0) {
-            paintStatusInk(c, 'curse', frame.after, reduced, cw, ch, exposure * (reduced ? .52 : 1))
+            paintStatusInk(c, 'curse', frame.after, reduced, cw, ch, exposure * (reduced ? .52 : 1), age)
             if (!reduced) {
               c.save()
               c.scale(cw/1.55,ch/2.17)
@@ -1325,7 +1408,16 @@ export function paperStage(canvas, prints) {
       twist = clamp(twist + dy * 0.012, -1, 1)
     },
     pick(x, y) {
-      const inside = s => s && Math.abs(x-s[0]) < s[2]/2 && Math.abs(y-s[1]) < s[3]/2
+      const inside = box => box && Math.abs(x - box[0]) < box[2] / 2 && Math.abs(y - box[1]) < box[3] / 2
+      const insideTilted = box => {
+        if (!box) return false
+        const [cx, cy, width, height, , angle] = box
+        const dx = x - cx, dy = y - cy
+        const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
+        const localY = dy * Math.cos(angle) - dx * Math.sin(angle)
+        return Math.abs(localX) <= width / 2 && Math.abs(localY) <= height / 2
+      }
+      if (mode === 'arena') return picking.findLast(insideTilted)?.[4] ?? -1
       if (mode === 'binder') {
         for (let i = drawOrder.length - 1; i >= 0; i--) {
           const { index } = drawOrder[i]
@@ -1339,13 +1431,7 @@ export function paperStage(canvas, prints) {
             if (hit) return -2
             continue
           }
-          const box = picking[index]
-          if (!box) continue
-          const angle = box[5]
-          const dx = x - box[0], dy = y - box[1]
-          const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
-          const localY = dy * Math.cos(angle) - dx * Math.sin(angle)
-          if (Math.abs(localX) <= box[2] / 2 && Math.abs(localY) <= box[3] / 2) return index
+          if (insideTilted(picking[index])) return index
         }
         return -1
       }

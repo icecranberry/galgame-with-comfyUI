@@ -262,6 +262,7 @@ export function buildCatalog(state) {
 export function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base }
   const { breaks = 0, coating = 0, wins = 0, kills = 0 } = owned || {}
+  const winRate = owned?.battles ? (wins - (owned.winsBeforeTracking ?? 0)) / owned.battles : null
   const isFoil = owned?.isFoil === true
   const coatCost = ['N', 'R', 'SR'].includes(base.rarity) && coating < 2 ? [32, 80][coating] : 0
   const foilCost = owned && !isFoil ? baseDust(base.rarity) * FOIL_DUST_MULTIPLIER : 0
@@ -270,7 +271,7 @@ export function cardView(base, owned, forge) {
   const foilAtk = finalStat(base.atk, breaks, true, coating)
   const foilHp = finalStat(base.hp, breaks, true, coating)
   return { ...card, stamina: owned?.stamina ?? maxStamina(card.rarity), maxStamina: maxStamina(card.rarity),
-    breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, owned: Boolean(owned), coatCost, isFoil, foilCost,
+    breaks, maxBreaks: MAX_BREAKS, coating, wins, kills, winRate, owned: Boolean(owned), coatCost, isFoil, foilCost,
     normalAtk, normalHp, foilAtk, foilHp, atk: isFoil ? foilAtk : normalAtk, hp: isFoil ? foilHp : normalHp }
 }
 

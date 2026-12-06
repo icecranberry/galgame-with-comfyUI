@@ -1,13 +1,15 @@
 import { classNames } from '../classes.mjs'
 import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
-import { printSRDisc, reflectSRDisc } from './srPressFoil.js'
+import { printSRDisc, reflectSRDisc, drawSRFrame, SR_CYAN, SR_SUBJECT_TOP } from './srPressFoil.js'
 import { createSsrGuide, registerSsrInk, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
 import { createUrEmbossing, drawUrEmbossing, drawUrSceneReflection } from './urPaperFoil.js'
 import { registerUrFeatures } from './urSubjectEtching.js'
 import { drawUrBezel } from './urBezel.js'
 import { drawBreakoutSubject, drawSubject, subjectArt } from './subjectArt.js'
-import { paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim, silverStamp, paintSpotPlate, paintArchiveFoilArea, reflectStandardFront } from './standardPrint.js'
+import { TITANIUM_ACCENT, paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim,
+  clipTitaniumWindow, shadeTitaniumWindow, insetTitaniumPainting, drawTitaniumArmor, silverStamp,
+  paintSpotPlate, paintArchiveFoilArea, reflectStandardFront } from './standardPrint.js'
 import { drawArchiveFoil } from './archiveFoil.js'
 import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar, kiraInkLayout, kiraNamePass, rollFoilStat } from './kiraFoil.js'
@@ -15,7 +17,7 @@ import { reelDigit } from './statReel.js'
 import { PRINT_YELLOW, SERIES_ACCENTS } from './palette.js'
 import { packTearTeeth } from './packTear.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
-export const INKS = ['#cbd1dc', '#b7d4e7', '#38eadc', '#cf9bff', '#e1fa51']
+export const INKS = ['#cbd1dc', TITANIUM_ACCENT, SR_CYAN, '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
 const SERIES_COLOR = ['#caff18', '#ff6f8c', '#35efff', '#c39aff']
 const WIDTH = 640, HEIGHT = 896
@@ -226,17 +228,19 @@ function stat(c, label, value, center, y, foil = false, roll) {
   if (foil) drawKiraStar(c, left + labelWidth + 12, y - 15, 9, '#f7e4ff')
   statNumber(c,value ?? 0,roll,left+labelWidth+gap,y+2,48,foil ? opalInk(c,left,y) : WHITE,numberWidth)
 }
-function bottomPlate(c, card, hideStats) {
-  rect(c, '#5c636d', 0, 797, WIDTH, 99)
-  rect(c, rarity(card) === 1 ? '#141921' : '#0b0b0c', 0, 800, WIDTH, 85)
-  rect(c, '#929ba7', 319, 812, 2, 56)
-  rect(c, '#171a1f', 309, 823, 22, 33)
+function bottomPlate(c, card, hideStats, rank) {
+  if (rank === 0) {
+    rect(c, '#5c636d', 0, 797, WIDTH, 99)
+    rect(c, '#0b0b0c', 0, 800, WIDTH, 85)
+    rect(c, '#929ba7', 319, 812, 2, 56)
+    rect(c, '#171a1f', 309, 823, 22, 33)
+  } else rect(c, '#080c12', 302, 823, 36, 32)
   barcode(c, 303, 831, 34, 15, 878, '#747b87')
   if (!hideStats) {
     stat(c, 'ATK', card.atk, 161, 853)
     stat(c, 'HP', card.hp, 479, 853)
   }
-  rect(c, BLACK, 0, 885, WIDTH, 11)
+  if (rank === 0) rect(c, BLACK, 0, 885, WIDTH, 11)
 }
 function opalInk(c, x, y) {
   const ink = c.createLinearGradient(x, y - 28, x + 85, y + 6)
@@ -384,7 +388,16 @@ function drawKiraPaper(c, card, rank, sweep, time) {
     c.lineWidth = 5
     c.strokeRect(3, 3, WIDTH - 6, HEIGHT - 6)
   }
-  if (rank !== 2 && rank !== 0) {
+  if (rank === 2) {
+    const rng = random(seedFor(card.id) % 541 + 62)
+    for (let i = 0; i < 11; i++) {
+      const edge = WIDTH * (.055 + .13 * rng())
+      const x = i % 2 === 0 ? edge : WIDTH - edge
+      const y = 121 + 575 * rng(), radius = 1.3 + 1.25 * rng()
+      c.globalAlpha = .24 + .29 * (.5 + .5 * Math.sin(i * 3.4 + time * .95))
+      drawKiraStar(c,x,y,radius,i % 3 === 0 ? '#d7cfff' : '#c7f5ff')
+    }
+  } else if (rank !== 0) {
     const rng = random(seedFor(card.id) % 541 + 62)
     for (let i = 0; i < (rank === 4 ? 9 : 14); i++) {
       const x = WIDTH * (.04 + .92 * rng()), start = rng(), radius = 1.2 + 2.2 * rng()
@@ -442,20 +455,25 @@ export function drawKiraBackStamp(c, light = false, ink = light ? '#667184' : op
   type(c, 'KIRA EDITION', 17, 15, 12, ink, { mono: true, width: 99 })
 }
 function gradeCorners(c, card, rank) {
-  const metal = rank === 1 ? '#758293' : '#fafafa'
-  const width = rank === 1 ? 2 : 9
-  c.strokeStyle = metal
-  c.lineWidth = width
-  c.strokeRect(width / 2, width / 2, WIDTH - width, HEIGHT - width)
-  if (rank === 0) archiveTrim(c)
+  if (rank === 0) {
+    c.strokeStyle = '#fafafa'
+    c.lineWidth = 9
+    c.strokeRect(4.5, 4.5, WIDTH - 9, HEIGHT - 9)
+    archiveTrim(c)
+  }
   if (!card.revealInk) breakDiamonds(c, card, rank)
 }
 function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   const rank = rarity(card), seed = seedFor(card.id || card.name), ink = INKS[rank], series = Number(card.seriesId) || 1
+  const separateStats = separateFoil || card.revealInk
+  const legacyPainting = Boolean(subject && !subject.transparent)
   standardGround(c, card, rank, fibres)
-  if (subject) standardPortrait(c, subject)
-  else mark(c, 172, 234, 1.1, '#667079')
+  if (subject) standardPortrait(c, subject, rank)
+  else if (rank === 0) mark(c, 172, 234, 1.1, '#667079')
+  if (rank === 1 && legacyPainting) insetTitaniumPainting(c)
   if (card.artStatus === 'pending') {
+    c.save()
+    if (rank === 1) clipTitaniumWindow(c)
     rect(c, card.previewUrl ? '#08323d40' : '#071b28bb', 0, 0, WIDTH, 608)
     for (let i = 110; i < 572; i += 11) rect(c, 'rgba(19,236,246,.15)', 0, i, WIDTH, 1)
     const pct = Math.round(Math.max(0, Math.min(1, Number(card.artProgress) || 0)) * 100)
@@ -466,18 +484,26 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
     barcode(c, 56, 466, 96, 22, seed, ACID)
     type(c, pct + '%', 253, 489, 27, CYAN, { mono: true, align: 'right' })
     type(c, '显影中', 59, 506, 12, WHITE)
+    c.restore()
   }
-  shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE)
-  barcode(c, 20, 14, 75, 33, seed, BLACK)
-  type(c, 'SERIES 0' + series, 106, 27, 13, GRAPHITE, { mono: true })
-  type(c, card.number || '—', 105, 52, 24, BLACK, { mono: true, width: 154 })
-  shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK)
+  if (rank === 1) {
+    shadeTitaniumWindow(c)
+    standardPanel(c, rank)
+    bottomPlate(c, card, separateStats, rank)
+    drawTitaniumArmor(c, legacyPainting)
+  } else {
+    shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE)
+  }
+  barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK)
+  type(c, 'SERIES 0' + series, rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true })
+  type(c, card.number || '—', rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 })
   if (rank === 0) {
+    shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK)
     cut(c, 493, 11, 132, 62, '#e7e7e7', 17)
     type(c, 'N', 558, 59, 46, BLACK, { align: 'center', weight: 900 })
+    standardPanel(c, rank)
+    shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink)
   }
-  standardPanel(c, rank)
-  if (rank === 0) shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink)
   const { prefix, name } = cardTitleParts(card)
   cut(c, 24, 607, 88, 65, '#2a303a', 11)
   if (badge) drawContain(c, badge, 27, 594, 82, 82)
@@ -490,12 +516,13 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   }
   printCardName(c, name, rank, card.isFoil)
   rect(c, '#424a56', 31, 683, 577, 2)
-  rect(c, ACID, 31, 683, 43, 3)
+  if (rank === 1) shape(c, [31, 683, 75, 683, 72, 687, 31, 687], ink)
+  else rect(c, ACID, 31, 683, 43, 3)
   type(c, 'SKILL', 33, 716, 15, SILVER, { mono: true })
   type(c, card.skillName || '—', 106, 719, 29, WHITE, { width: 489, weight: 850 })
   paragraph(c, card.skillEffect, 32, 735, 576, 55, 22, '#e0e5ec')
-  bottomPlate(c, card, separateFoil || card.revealInk)
   if (rank === 1) silverStamp(c, chrome(c, 0, HEIGHT, WIDTH, -HEIGHT))
+  else bottomPlate(c, card, separateStats, rank)
   gradeCorners(c, card, rank)
 }
 function packPrint(c, series, img) {
@@ -603,6 +630,50 @@ function urCaptionShadow() {
   return urCaptionShade
 }
 
+function drawSRGrade(c, right) {
+  const x = right - 84
+  const metal = c.createLinearGradient(x,23,x + 69,78)
+  for (const [pos, color] of [[0,'#e8f3fa'],[.37,'#a4b9c9'],[.56,'#879bab'],[.81,'#c1d9e6'],[1,'#b1f1ed']]) {
+    metal.addColorStop(pos,color)
+  }
+  cut(c,x,27,88,46,metal,13)
+  c.strokeStyle = '#bdf9f2'
+  c.lineWidth = 1.5
+  c.stroke()
+  c.save()
+  c.clip()
+  c.strokeStyle = '#e8f3fa48'
+  c.lineWidth = .8
+  c.beginPath()
+  for (let y = 25; y < 75; y += 2.6) {
+    c.moveTo(x,y); c.lineTo(x + 88,y - 3)
+  }
+  c.stroke()
+  rect(c,SR_CYAN,x,71,88,1.6)
+  c.restore()
+  type(c,'SR',right - 38,61,30,'#edf9ff',{align:'center',weight:900,mono:true})
+  type(c,'SR',right - 38,60,30,'#121b22',{align:'center',weight:900,mono:true})
+}
+
+function drawSRCaption(c, left, right) {
+  const metal = c.createLinearGradient(0,726,0,876)
+  metal.addColorStop(0,'#313d4d8a')
+  metal.addColorStop(1,'#171f2bb9')
+  shape(c,[34,726,616,726,616,866,606,876,24,876,24,736],metal)
+  c.lineWidth = 1
+  c.strokeStyle = '#9fb2c43e'
+  c.stroke()
+  rect(c,'#a3b8c7a6',left + 4,727,right - left - 7,1)
+  rect(c,SR_CYAN,left + 4,726,50,2)
+  for (let x = right - 3; x > right - 33; x -= 6) rect(c,'#c0d7e799',x,729,1,4)
+  for (const y of [803,840]) {
+    cut(c,right - 152,y - 15,42,20,'#17202ad9',4)
+    c.strokeStyle = '#89a1b25e'
+    c.lineWidth = 1
+    c.stroke()
+  }
+}
+
 function fullArtHUD(c, card, rank) {
   const left = rank === 4 ? 45 : 32, right = WIDTH - left
   const ink = '#e5ff00', seed = seedFor(card.id || card.name)
@@ -610,12 +681,21 @@ function fullArtHUD(c, card, rank) {
   else {
     const scrim = c.createLinearGradient(0, HEIGHT * 0.78, 0, HEIGHT)
     scrim.addColorStop(0, 'rgba(10,12,15,0)')
-    scrim.addColorStop(0.32, 'rgba(10,12,15,.48)')
-    scrim.addColorStop(1, 'rgba(10,12,15,.88)')
+    scrim.addColorStop(0.32, rank === 2 ? '#151d2852' : 'rgba(10,12,15,.48)')
+    scrim.addColorStop(1, rank === 2 ? '#101823bf' : 'rgba(10,12,15,.88)')
     rect(c, scrim, 0, HEIGHT * 0.78, WIDTH, HEIGHT * 0.22)
   }
   // Small registration plates leave the middle of the portrait clear.
-  cut(c, left - 5, 29, 154, 37, '#0a0c10b8', 8)
+  cut(c, left - 5, 29, 154, 37, rank === 2 ? '#17202ad9' : '#0a0c10b8', 8)
+  if (rank === 2) {
+    c.lineWidth = 1.15
+    c.strokeStyle = '#9fb2c4b8'
+    c.stroke()
+    c.strokeStyle = SR_CYAN
+    c.beginPath()
+    c.moveTo(left - 3,53); c.lineTo(left + 3,29); c.lineTo(left + 39,29)
+    c.stroke()
+  }
   barcode(c, left + 8, 41, 36, 12, seed, '#e9edf2')
   type(c, card.number || '—', left + 53, 55, 17, WHITE, { mono: true, width: 85 })
   if (rank === 4) {
@@ -624,16 +704,13 @@ function fullArtHUD(c, card, rank) {
     // The metal badge is on the die plate; only its dark lettering is on the HUD.
     type(c, 'SSR', right - 38, 60, 30, '#23152b', { align: 'center', weight: 900, mono: true })
   } else {
-    const tag = c.createLinearGradient(0, 24, 22, 83)
-    for (const [pos, color] of [[0, '#ffffff'], [.38, INKS[rank]], [.48, '#858996'], [.56, '#f7f4ed'], [1, INKS[rank]]]) {
-      tag.addColorStop(pos, color)
-    }
-    cut(c, right - 84, 27, 88, 46, rank === 2 ? '#102026d9' : tag, 13)
-    type(c, RANKS[rank], right - 38, 60, 30, rank === 2 ? '#d7fff5' : BLACK, { align: 'center', weight: 900, mono: true })
+    drawSRGrade(c,right)
   }
   if (!card.revealInk) breakDiamonds(c, card, rank)
 
-  if (rank === 3) {
+  if (rank === 2) {
+    drawSRCaption(c,left,right)
+  } else if (rank === 3) {
     cut(c, left - 11, 724, right - left + 22, 140, '#bcd7d916', 12)
   }
   c.save()
@@ -653,11 +730,6 @@ function fullArtHUD(c, card, rank) {
     type(c, '显影 ' + Math.round(100 * (card.artProgress || 0)) + '%', left, 93, 17, WHITE, { mono: true })
   }
   c.restore()
-  if (rank === 2) {
-    c.strokeStyle = '#a8dbd666'
-    c.lineWidth = 1.3
-    c.strokeRect(2, 2, WIDTH - 4, HEIGHT - 4)
-  }
 }
 
 function technicalGround(c, accent) {
@@ -699,7 +771,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const resident = original === fallbackScene ? '' : original
   const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : '') : ''
   const sceneUrl = rank === 2 ? '' : card.previewUrl || (card.artLayout || composed ? original : fallbackScene)
-  let accent = SERIES_COLOR[series - 1]
+  let accent = rank === 2 ? '#657785' : SERIES_COLOR[series - 1]
   // The vector HUD benefits from the full inspection size. Raster art gets its own
   // budget and a complete painting needs only a transparent texel for its subject.
   const artWidth = Math.min(size, 2048)
@@ -741,7 +813,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
       return
     }
     const margin = figure.transparent ? 0 : 35
-    drawSubject(c, figure, margin, 30, WIDTH - 2 * margin, HEIGHT * 1.02)
+    drawSubject(c, figure, margin, 30, WIDTH - 2 * margin, HEIGHT * 1.02, rank === 2 ? SR_SUBJECT_TOP : undefined)
   }
   function drawPaper(c, tilt = 0, lift = 0, time = 0, sweep = 1, frame) {
     if (rank === 4) {
@@ -774,6 +846,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
         reflectSRDisc(c, WIDTH, HEIGHT, accent, seed, tilt, lift, true)
         c.restore()
       }
+      drawSRFrame(c, WIDTH, HEIGHT, tilt, lift, time, card.isFoil, sweep)
     } else if (rank === 4) {
       drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter)
       drawUrBezel(c, tilt, lift, time)
@@ -783,10 +856,11 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     }
     c.save()
     if (rank === 2 && figure?.transparent) {
-      c.shadowColor = accent
-      c.shadowOffsetX = 2 + 3 * tilt
-      c.shadowOffsetY = -2 - 3 * lift
-      c.shadowBlur = 3
+      const scale = c.getTransform().a
+      c.shadowColor = '#080e19a6'
+      c.shadowOffsetX = -(6 + 5 * tilt) * scale
+      c.shadowOffsetY = -(4 - 5 * lift) * scale
+      c.shadowBlur = 11 * scale
     }
     if (figure) {
       if (rank === 4) {
@@ -878,7 +952,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     }
     if (!live || !subject) return
     figure = subject
-    accent = figure?.accent || accent
+    accent = (rank === 2 ? figure.discAccent : figure.accent) || accent
     paint()
     onChange()
     return Boolean(image)
@@ -988,7 +1062,7 @@ export function createPrints() {
           StandardCardTemplate(c, data, subject, emblem, foil, fibres)
           if (spot) {
             if (archiveFoil) paintArchiveFoilArea(spot, subject, data.artStatus === 'pending')
-            else paintSpotPlate(spot, subject, data.artStatus === 'pending', glSpot)
+            else paintSpotPlate(spot, subject, data.artStatus === 'pending', inspect)
             reflectionShift = null
           }
           if (foil && !separateFoil) foilOverprint(c, 0, 1)
@@ -1025,11 +1099,11 @@ export function createPrints() {
           if (!spot) {
             spot = makeSpot()
             reflection = makeSpot()
-            paintSpotPlate(spot, subject, data.artStatus === 'pending', false)
+            paintSpotPlate(spot, subject, data.artStatus === 'pending', true)
           }
           const shift = Math.round(-tilt * 474 + lift * 245)
           if (shift !== reflectionShift) {
-            reflectStandardFront(spot, reflection, shift)
+            reflectStandardFront(spot, reflection, shift, Boolean(subject && !subject.transparent))
             reflectionShift = shift
           }
           ctx.drawImage(reflection, 0, 0, WIDTH, HEIGHT)

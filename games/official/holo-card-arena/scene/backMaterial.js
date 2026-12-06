@@ -502,7 +502,10 @@ export function finishBevel(stock, surface, rank, width, height) {
       ${rank===2
         ? 'outgoingLight=mix(outgoingLight,vec3(value),backLip*(1.-rimCoat));'
         : `vec3 backSteel=mix(vec3(.012,.010,.018),vec3(.49,.45,.38),smoothstep(.10,1.2,value));
-           outgoingLight=mix(outgoingLight,backSteel,backLip*(1.-rimCoat));`}` : ''}
+           outgoingLight=mix(outgoingLight,backSteel,backLip*(1.-rimCoat));
+           // A long bevel can reflect the studio light along its entire length at grazing angles.
+           // Keep that reflection on the metal, below the stage bloom threshold.
+           outgoingLight/=max(1.,max3(outgoingLight));`}` : ''}
       #include <opaque_fragment>`)
   }
   stock.customProgramCacheKey=()=> 'card-kira-bevel-' + rank

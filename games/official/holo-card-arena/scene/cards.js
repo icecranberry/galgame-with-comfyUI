@@ -109,7 +109,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
     uAscendProgress: { value: 0 }, uMaxArrival: { value: Number(!!data.isMaxBreakNow) },
     uRevealInk: { value: Number(!!data.revealInk) },
     uNameSpan: { value: new T.Vector2(0,1) },
-    uKiraArrival: { value: 0 },
+    uKiraArrival: { value: 0 }, uNewPulse: { value: 0 },
     kiraPrint: { value: null },
   }
   if (uniforms.uIsFoil.value || data.revealInk) {
@@ -194,7 +194,7 @@ export function HoloCard3D(prints, data = {}, {
   const body = new T.Group(), w = 1.55, h = 2.17, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
   const stockFinish = rank === 0 ? { color: 0x25272c, metalness: 0, roughness: 0.93 }
-    : rank === 1 ? { color: 0x697585, metalness: 0.76, roughness: 0.46 }
+    : rank === 1 ? { color: 0x798696, metalness: 0.76, roughness: 0.46 }
     : { color: 0xd9dee7, metalness: 0.83, roughness: 0.37 }
   const stock = new T.MeshPhysicalMaterial({
     ...stockFinish,

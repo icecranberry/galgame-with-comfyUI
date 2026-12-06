@@ -69,7 +69,6 @@ void main() {
 const helpers = `
 varying vec2 printUV;
 varying vec2 uTilt;
-uniform float uRarityLevel;
 uniform float uTime;
 uniform float flash;
 uniform float uSkillSweep;
@@ -83,9 +82,6 @@ vec4 skillLight(vec2 uv) {
 }
 uniform float seed;
 uniform float coating;
-float stripe(float x, float width) {
-  return 1.0 - smoothstep(0.0, width, abs(fract(x) - 0.5));
-}
 float borderDistance(vec2 p) {
   return min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y));
 }
@@ -113,20 +109,35 @@ void main() {
   vec2 uv = printUV;
   vec3 color = texture2D(face, uv).rgb;
 #if CARD_RANK == 1
-  // Linear premultiplied plate: green is stamped silver, remaining alpha is clear varnish.
+  // The linear separation assigns RGB to opaque finishes and residual alpha to varnish.
   vec4 plate = texture2D(spotPlate, uv);
-  float silverStampMask = plate.g;
-  float charMask = max(0., plate.a - silverStampMask);
+  float brushedMask = plate.r;
+  float polishMask = plate.g;
+  float panelMask = plate.b;
+  float charMask = max(0., plate.a - brushedMask - polishMask - panelMask);
+  float windowBgMask = max(0., 1. - plate.a);
   float rake = dot(uv - .5, vec2(.82, .57)) - dot(uTilt, vec2(.92, -.48));
+  float groove = (uv.y - .063 * uv.x) * 2690.;
+  float grain = cos(groove) * (1. - smoothstep(1., 3.14, fwidth(groove)));
+  float drift = rake + .12;
+  float satin = exp(-drift * drift / (.22 * .22));
+  float sheen = exp(-abs(drift + .085) * 11.);
+  vec3 coldSilver = vec3(.84, .92, 1.);
+  color *= 1. + brushedMask * (.30 * satin + .095 * sheen + .085 * grain);
+  color += (1. - color) * coldSilver * brushedMask * satin * .052
+         * smoothstep(.025, .26, dot(color, vec3(.213, .715, .072)));
+  float fall = dot(uTilt, vec2(-.17, .22));
+  color *= 1. + panelMask * (.026 * grain + .035 * satin + .14 * fall);
+  color += (1. - color) * coldSilver * windowBgMask * satin * (.010 + .003 * grain);
   float softbox = rake - .32;
   float lip = softbox - .027;
-  float clearcoat = exp(-softbox*softbox/(.12*.12)) * .050 + exp(-lip*lip/(.031*.031)) * .096;
-  color += (1. - color) * charMask * vec3(.88, .94, 1.) * clearcoat;
+  float clearcoat = exp(-softbox*softbox/(.12*.12)) * .058 + exp(-lip*lip/(.031*.031)) * .110;
+  color += (1. - color) * charMask * coldSilver * clearcoat;
   float shoulder = .5 + .5 * cos((rake + .19) * 8.8);
   float polish = pow(shoulder, 12.);
   vec3 valley = sRGBTransferEOTF(vec4(.345,.392,.463,1.)).rgb;
   vec3 peak = sRGBTransferEOTF(vec4(.957,.973,1.,1.)).rgb;
-  color = mix(color, mix(valley, peak, .14 + .28*shoulder + .58*polish), silverStampMask);
+  color = mix(color, mix(valley, peak, .14 + .28*shoulder + .58*polish), polishMask * .85);
 #else
   vec2 grainUV = uv * vec2(540.,756.);
   vec3 cell = fract(floor(grainUV).xyx * vec3(.1031,.1030,.0973));
@@ -150,13 +161,16 @@ void main() {
     float pearl=exp(-abs(rake+.032)*23.);
     float corner=smoothstep(.31,.49,abs(uv.x-.5))*smoothstep(.24,.48,abs(uv.y-.5));
     float relief=clamp(length(vec2(dFdx(color.r),dFdy(color.r)))/max(fwidth(uv.y)*120.,.028),0.,1.);
-    color=kiraScreen(color,coat*(silver*pearl*(.12*relief+.34*corner+.19*border)+particles*(.13+.35*corner)));
+    float stockGuard = 1. - .42 * brushedMask;
+    color=kiraScreen(color,coat*stockGuard*(silver*pearl*(.12*relief+.34*corner+.19*border)+particles*(.13+.35*corner)));
   #endif
     color=color*(1.-.76*slash)+kiraSlash(uv,slash);
     if(uKiraArrival>0. && uKiraArrival<1.) color=kiraScreen(color,kiraSlash(uv,kiraArrival(uv)));
   }
   vec4 stamp=kiraFrontInk(uv);
   color=mix(color,stamp.rgb,stamp.a)+ascensionLight(uv);
+  vec4 arrival=newPrintLight(uv);
+  color=kiraScreen(color,arrival.rgb*arrival.a);
   vec4 sweep=skillLight(uv);
   color=mix(color,sweep.rgb,sweep.a);
   gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
@@ -190,23 +204,30 @@ vec4 decodeInk(vec4 ink) {
 #if CARD_RANK == 2
 ${srBackground}
 vec3 srInk(vec2 p) {
-  vec3 background = screenprint(p);
+  vec3 metal = srFrameOverlay(screenprint(p),p);
   vec4 actor = decodeInk(texture2D(subject, p));
   vec2 light = lightDirection();
+  vec2 behind = p + vec2(.007,-.007) + light * vec2(.009,.006);
+  vec2 blur = vec2(.006,.0043);
+  float shadow = .25 * (texture2D(subject,behind + blur,1.5).a + texture2D(subject,behind - blur,1.5).a
+                     + texture2D(subject,behind + vec2(blur.x,-blur.y),1.5).a
+                     + texture2D(subject,behind + vec2(-blur.x,blur.y),1.5).a);
+  metal *= 1. - .24 * shadow;
   float nearAlpha = texture2D(subject, clamp(p + light * vec2(0.005, 0.0036), 0.0, 1.0)).a;
   float softAlpha = texture2D(subject, clamp(p + light * vec2(0.014, 0.010), 0.0, 1.0)).a;
   float rim = actor.a * (1.0 - mix(nearAlpha, softAlpha, 0.32));
-  vec3 rimTint = mix(vec3(1.0), accent, 0.55);
+  vec3 rimTint = mix(mix(srIce(),srCyan(),.36),accent,.25);
   if(uIsFoil>.5) {
     float slash;
     float mask=kiraSweepMask(p,slash);
     rimTint=mix(rimTint,kiraSpectrum(dot(p,vec2(2.0,1.2))+dot(uTilt,vec2(.9,-.7))),.38*mask);
   }
   actor.rgb += (1.0 - actor.rgb) * rimTint * rim
-             * (0.36 + 0.63 * length(uTilt)) * (1.0 + coating * 0.08);
-  float edge = lineFalloff(0.001, 0.006, borderDistance(p));
-  float sweep = stripe(dot(p, vec2(0.91,0.63)) - dot(uTilt,vec2(0.59,0.31)),0.16);
-  vec3 metal = background + vec3(0.51,0.67,0.70) * edge * sweep * step(2.0, uRarityLevel);
+             * (.31 + .46 * length(uTilt)) * (1.0 + coating * .08);
+  float rake = dot(p - .5,vec2(.82,.57)) - dot(uTilt,vec2(.92,-.48));
+  float softbox = (rake - .24) / .14;
+  float face = 1. - smoothstep(.60,1.26,length((p - vec2(.50,.72)) / vec2(.27,.31)));
+  actor.rgb += (1. - actor.rgb) * srIce() * exp(-softbox * softbox) * (.034 - .025 * face);
   return mix(metal, actor.rgb, actor.a);
 }
 #endif
@@ -317,11 +338,21 @@ void main() {
   vec3 rise=ascensionLight(trimUV);
   float intensity=max(rise.r,max(rise.g,rise.b));
   if(intensity>.001) gl_FragColor=kiraOver(gl_FragColor,vec4(rise/intensity,min(intensity,.88)));
+  gl_FragColor=kiraOver(gl_FragColor,newPrintLight(trimUV));
   gl_FragColor=kiraOver(gl_FragColor,skillLight(trimUV));
   #endif
 #else
 #if CARD_RANK == 2
   vec3 color = srInk(p);
+  if (uIsFoil > .5) {
+    float slash;
+    float coat = kiraSweepMask(p,slash);
+    float sides = smoothstep(.29,.40,abs(p.x - .5));
+    float inset = smoothstep(.035,.07,borderDistance(p));
+    float window = smoothstep(.20,.26,p.y) * (1. - smoothstep(.81,.87,p.y));
+    vec3 dust = kiraDust(p,vec2(20.,28.),uTilt,uTime,.966,0.);
+    color = kiraScreen(color,dust * coat * sides * inset * window * .67);
+  }
 #else
   vec3 color = ssrFace(p);
 #endif
@@ -336,6 +367,8 @@ void main() {
   }
   vec4 stamp=kiraFrontInk(p);
   color=mix(color,stamp.rgb,stamp.a)+ascensionLight(p);
+  vec4 arrival=newPrintLight(p);
+  color=kiraScreen(color,arrival.rgb*arrival.a);
   vec4 sweep=skillLight(p);
   color=mix(color,sweep.rgb,sweep.a);
 #if CARD_RANK == 3

@@ -8,7 +8,7 @@ export const pillarFoot = -1.19
 export function ascensionMotion(t, maxed) {
   const charge = smooth(ramp(t,.02,.29))
   const launch = ramp(t,.285,.54)
-  const second = maxed ? ramp(t,.62,.815) : 0
+  const second = maxed ? ramp(t,.58,.815) : 0
   const release = smooth(ramp(t,.80,.95))
   const strength = smooth(ramp(t,.285,.38))*(1-release)
   const head = launch*launch*(2.35-1.35*launch)
@@ -66,7 +66,7 @@ void main(){
   gl_FragColor=vec4(col*(.89+.37*braid+.62*crest),clamp(a,0.,.96));
 }`
 const wakeInk = `
-uniform float clock, pilot, head, tail, exposure, strength, second, overdrive;
+uniform float clock, pilot, head, tail, exposure, strength, second, overdrive, smokeOpacity;
 varying vec2 inkUV;
 void main(){
   float x=(inkUV.x-.5)*2., h=inkUV.y;
@@ -85,7 +85,7 @@ void main(){
   float jetAxis=.20+.42*pow(h,.73);
   float jet=exp(-abs(abs(x)-jetAxis)*140.)*(1.-smoothstep(second,second+.055,h));
   float light=clamp(trail*reach*strength+pin*(1.-.70*strength)+jet*overdrive,0.,1.);
-  float smoke=.82*sky;
+  float smoke=smokeOpacity*.82*sky;
   vec3 dark=mix(vec3(.031,.018,.062),vec3(.17,.115,.038),halo*.55);
   float alpha=smoke+light*(1.-smoke);
   vec3 col=mix(dark*smoke,vec3(1.,.86,.38),light);
@@ -109,8 +109,9 @@ void main(){
   gl_FragColor=vec4(col*(1.+strength*.28+overdrive*.30),alpha);
 }`
 
-export function createAscensionPillar(add, maxed) {
+export function createAscensionPillar(add, maxed, { smoke = true } = {}) {
   const uniforms = Object.fromEntries(['clock','charge','head','tail','pilot','second','exposure','strength','spread','release','overdrive'].map(k=>[k,{value:0}]))
+  uniforms.smokeOpacity = {value:Number(smoke)}
   function ink(fragmentShader, vertexShader = vertex) {
     return new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false})
   }

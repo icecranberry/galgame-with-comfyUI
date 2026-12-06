@@ -313,7 +313,7 @@ test('翻卡全稀有度统一拟音、按职业点进卡面音效、64技能路
     'sfx/hit_advantage.ogg',
     'sfx/hit_normal.ogg',
     'sfx/hit_miss.ogg',
-    'sfx/skill_buff.ogg',
+    'sfx/skill_force_field.ogg',
     'sfx/skill_debuff.ogg',
     'sfx/skill_miracle.ogg',
     'sfx/skill_rare_aura.ogg',
@@ -331,9 +331,10 @@ test('翻卡全稀有度统一拟音、按职业点进卡面音效、64技能路
   assert.equal(playedSamples.filter(n => n.buffer?.file?.startsWith('sfx/hit_')).length, 8)
   assert.ok(!playedFiles.has('sfx/hit_ko_release.ogg'))
   for (const [kind, pan] of [['buff', -0.36], ['debuff', 0.36]]) {
-    const sample = playedSamples.find(n => n.buffer?.file === `sfx/skill_${kind}.ogg`)
+    const spec = manifest[`skill_${kind}`]
+    const sample = playedSamples.find(n => n.buffer?.file === spec.file)
     assert.equal(sample.startTime, ctx.currentTime + 0.125)
-    assert.equal(sample.outputs[0].gain.value, manifest[`skill_${kind}`].gain * 0.62)
+    assert.equal(sample.outputs[0].gain.value, spec.gain * 0.62)
     assert.equal(sample.outputs[0].outputs[0].pan.value, pan)
   }
   ctx.currentTime += 0.48

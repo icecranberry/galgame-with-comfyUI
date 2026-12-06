@@ -6,10 +6,8 @@ Music and sound effects are credited below under their respective licenses. The 
 
 - **`lounge.mp3`** — *"Inspired"* by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-free/music.html))
   Licensed under Creative Commons: By Attribution 4.0 License ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-- **`battle.mp3`** — *"Achilles"* by Zane Little Music ([OpenGameArt](https://opengameart.org/content/achilles))
-  Licensed under Creative Commons Zero ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
-- **`intense.mp3`** — *"Cut and Run"* by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-free/music.html))
-  Licensed under Creative Commons: By Attribution 4.0 License ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- **`battle.mp3`** — *"ZERO"* by nons works ([original video](https://www.youtube.com/watch?v=DxNvp46sLa4), [artist's MP3](https://drive.google.com/file/d/1NbxW2Vn9tLDikYO0qBKjM8hVbRSR0_Nz/view)).
+  Used as game BGM under the [artist’s terms](https://www.youtube.com/@nonsworks/about).
 
 ## Sound Effects (`sfx/`)
 
@@ -47,8 +45,8 @@ All source recordings below are [CC0 1.0](https://creativecommons.org/publicdoma
 - **Low log drum** by NenadSimic. `hit_crit` and `hit_ko` use its low end. [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion)
 - **Glass and aluminium foil** by Till Behrend (submitted by TinyWorlds) and Denis Chardonnet. `glass_breaking.wav` supplies `hit_shield_break` and `hit_ko_release`. The latter layers in a short recording of crinkling aluminium foil. [Glass Break](https://opengameart.org/content/glass-break), [Aluminium Foil #2](https://bigsoundbank.com/aluminium-foil-2-s0347.html)
 - **Mine explosion** layers recordings by Spring Spring, Iwan “qubodup” Gabovitch, and themightyglider (based on j1987). [Mechanical Explosion](https://opengameart.org/content/mechanical-explosion), [Dull Explosion](https://opengameart.org/content/dull-explosion), [Simple Fuse Sound](https://opengameart.org/content/simple-fuse-sound)
-- **Chimes** by PWL. `bell_ding2.wav` and `bell_ding4.wav` form the respective bases of `skill_buff` and `skill_debuff`. [Bell Dings/Chimes](https://opengameart.org/content/bell-dingschimes)
-- **Force field deployment** by bart. `skill_chromatic_guard.ogg` uses a trimmed and filtered excerpt of `space shield sounds - 4.wav`. [Space Ship Shield Sounds](https://opengameart.org/content/space-ship-shield-sounds)
+- **Chimes** by PWL. `bell_ding4.wav` forms the base of `skill_debuff`. [Bell Dings/Chimes](https://opengameart.org/content/bell-dingschimes)
+- **Force field deployment** by bart. `skill_force_field.ogg` uses a trimmed and filtered excerpt of `space shield sounds - 4.wav` for shields and buffs. [Space Ship Shield Sounds](https://opengameart.org/content/space-ship-shield-sounds)
 
 ### Class Card Select and Attacks
 

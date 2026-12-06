@@ -26,7 +26,8 @@
   const img = (name, css = '', alt = '') =>
     `<img class="${css}" src="./assets/street/${escape(name)}.png" alt="${escape(alt)}">`
   const seriesArt = (id) => `./assets/series-${id}.webp`
-  const cardArt = (c) => escape((c.artLayout === 'layered' && c.sceneSubjectUrl) || (c.artLayout === 'cutout' && c.cutoutUrl) || c.previewUrl || c.artUrl || seriesArt(c.seriesId))
+  const cardArtwork = (c) => (c.artLayout === 'layered' && c.sceneSubjectUrl) || (c.artLayout === 'cutout' && c.cutoutUrl) || c.previewUrl || c.artUrl || seriesArt(c.seriesId)
+  const cardArt = (c) => escape(cardArtwork(c))
   const thumbnail = (c) => `<span class="printed-thumb" data-card-print="${escape(c.id)}" aria-hidden="true"></span>`
   const pendingPrint = card => card?.artStatus === 'pending' && !card.artCleanupOnly
   function button(action, content, { value, style = 'plain', disabled = false, foilLock = false, pressed, title, label, describedBy } = {}) {
@@ -171,9 +172,9 @@
     )
     return `<div class="stats card-stats${visibleFoil(c, presentation) ? ' foil-stats' : ''}">${fields.join('')}</div>`
   }
-  const nameplate = (c) =>
+  const nameplate = (c, { showClassLabel = false } = {}) =>
     `<div class="card-meta"><b class="grade rank-${escape(c.rarity)}">${escape(c.rarity)}</b>
-      <span class="card-class">${img(c.classId)}<strong>${escape(classes[c.classId])}</strong></span>
+      <span class="card-class">${img(c.classId)}${showClassLabel ? '<span class="card-class-label">职阶</span>' : ''}<strong>${escape(classes[c.classId])}</strong></span>
       <small>NO.${escape(c.number)}</small></div>`
   function foilDetails(c, presentation) {
     if (visibleFoil(c, presentation)) return '<div class="foil-edition">✦ KIRA FOIL · 属性 ×1.1</div>'
@@ -266,10 +267,11 @@
     const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
     const breaks = c.breaks ?? 0
     const maxBreaks = c.maxBreaks ?? 5
-    return `<div class="inspect-details"><div class="inspect-meta">${nameplate(c)}
+    const winRate = c.winRate == null ? '—' : `${Math.round(c.winRate * 100)}%`
+    return `<div class="inspect-details"><div class="inspect-meta">${nameplate(c, { showClassLabel: true })}
       <div class="inspect-break">突破 <span aria-hidden="true">${breakStars(breaks, maxBreaks)}</span><b>${breaks}/${maxBreaks}</b></div>
       </div>${cardStats(c, presentation)}${foilDetails(c, presentation)}${skill(c)}
-      <div class="career">${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜 / 击杀 <b>${c.wins || 0}/${c.kills || 0}</b></span></div></div>`
+      <div class="career">${c.coating > 0 ? `<span>镀膜 <b>${c.coating}</b></span>` : ''}<span>胜率 <b>${winRate}</b></span><span>击杀 <b>${c.kills ?? 0}</b></span></div></div>`
   }
   function inspectActions(p) {
     const { inspect: card, foilPresentation, s } = p
@@ -389,12 +391,13 @@
         )
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
       const next = revealedSlots.length === opened.length && s.packs.length ? primary('open-another', '再开一包') : ''
+      const skip = p.foilPresentation ? button('skip-reveal', '跳过演出') : ''
       return make(
         c.name,
         `REVEAL / ${setNo(revealedSlots.length)} OF 05`,
         'FLIP',
         p.compact ? '' : revealAttributes(p),
-        p.compact ? next + button('attributes', '属性', { label: '查看属性', foilLock: !!p.foilPresentation }) : next,
+        p.compact ? next + (skip || button('attributes', '属性', { label: '查看属性' })) : next + skip,
         visibleFoil(c, presentation),
       )
     }
@@ -524,7 +527,6 @@
     if (p.v === 'inspect') {
       const result = !p.foilPresentation && revealResult(p.inspectResult)
       if (result) return result
-      if (!p.compact) return '<span class="stage-hint">↔ 拖动 360° 旋转</span>'
     }
     if (p.v === 'fight') {
       const slots = p.battleSlots
@@ -568,6 +570,7 @@
     revealAttributes,
     carouselControls,
     dataCard,
+    cardArtwork,
     catalogTile,
     bagTile,
     cardName,

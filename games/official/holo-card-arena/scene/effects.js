@@ -182,7 +182,8 @@ export function lightsAndFragments(parent) {
     if (flight <= 0 || flight > 1) return
     inkHead.lerpVectors(from, to, flight)
     inkHead.z = Math.max(from.z, to.z)
-    projectileInk(inkAt(inkHead, scale, Math.atan2(to.y-from.y, to.x-from.x)), style, flight, boosted)
+    const span = Math.hypot(to.x - from.x, to.y - from.y) / Math.max(.01, scale)
+    projectileInk(inkAt(inkHead, scale, Math.atan2(to.y-from.y, to.x-from.x)), style, flight, boosted, span)
   }
 
   const cuts = Array.from({ length: 2 }, () => {

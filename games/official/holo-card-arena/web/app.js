@@ -18,6 +18,7 @@
     revealAttributes,
     carouselControls,
     dataCard,
+    cardArtwork,
     catalogTile,
     bagTile,
     foilFilter,
@@ -1357,17 +1358,17 @@
       if (focused) $('showcase').focus({ preventScroll: true })
     }
   }
-  const overlay = window.HoloStage.createRevealOverlay($('reveal-layer'))
+  const overlay = window.HoloStage.createRevealOverlay($('reveal-layer'),cardArtwork)
   function setupReveal() {
     const sounds = new Map()
     return new window.HoloStage.PackRevealChoreographer({
       flip(tr, snap) {
-        if (!tr.manual) stage.turnSlot(tr.index,snap,tr.ordinaryFlip)
+        if (!tr.manual) stage.turnSlot(tr.index,snap,tr.ordinaryFlip && !tr.card.overflowDust && !tr.card.drawnIsFoil)
         if (!snap && !tr.manual && window.HoloStage.isNewReveal(tr.card)) {
           p.foilPresentation.newSlots.add(tr.index)
           $('stage-tools').innerHTML = stageTools(p)
         }
-        if (!snap && !tr.manual) audio.playCardMaterialFoley(tr.card.rarity, tr.card.drawnIsFoil ?? tr.card.isFoil, 'reveal', window.HoloAudio.slotPan(tr.index))
+        if (!snap && !tr.manual) audio.playCardMaterialFoley(tr.card.rarity, tr.hasFoil, 'reveal', window.HoloAudio.slotPan(tr.index))
       },
       phase(tr,name,scale) {
         overlay.mount(tr,name)
@@ -1376,15 +1377,13 @@
         if (name==='new' && now-(sounds.get(name) ?? -Infinity)<45) return
         sounds.set(name,now)
         if(name==='new') audio.playNewRevealStinger(scale, window.HoloAudio.slotPan(tr.index))
-        if(name==='foil') {
-          const pan = window.HoloAudio.slotPan(tr.index)
-          if (window.HoloStage.isDoubleReveal(tr.card)) {
-            const level = tr.card.newBreakLevel
-            audio.playDoubleRevealStinger(level, level === 5, scale, pan)
-          } else {
-            audio.playFoilCoatingStinger(scale, pan)
-          }
+        const pan=window.HoloAudio.slotPan(tr.index)
+        if(name==='cutin') {
+          audio.play('glint')
+          audio.playCardClassSelect(tr.card.classId,scale,pan)
         }
+        if(name==='double') audio.playDoubleRevealStinger(tr.card.newBreakLevel,tr.card.isMaxBreakNow,scale,pan)
+        if(name==='foil') audio.playFoilCoatingStinger(scale,pan)
         if(name==='ascend') {
           const level=tr.card.newBreakLevel
           audio.playLimitBreakStinger(level,level===5,scale,window.HoloAudio.slotPan(tr.index))
@@ -1401,7 +1400,7 @@
       },
       settle(tr, skip) {
         overlay.clear(tr.index)
-        stage.revealFrame(tr.index,null,skip)
+        stage.revealFrame(tr.index,null)
         if (tr.manual) p.inspectResult = tr.card
         else if (!skip) {
           p.foilPresentation.pendingSlots.delete(tr.index)
@@ -1427,7 +1426,8 @@
     const keyboard=document.activeElement?.matches('#primary-dock button:focus-visible')
     p.foilPresentation ??= {pendingSlots:new Set(), newSlots:new Set()}
     for (const entry of entries) p.foilPresentation.pendingSlots.add(entry.index)
-    Object.assign(p.foilPresentation,{card:c,sweep:0,showFoil:false,atk:c.statStages.beforeAtk,hp:c.statStages.beforeHp})
+    const showFoil=Boolean(c.isFoil && !window.HoloStage.isFoilReveal(c))
+    Object.assign(p.foilPresentation,{card:c,sweep:Number(showFoil),showFoil,atk:c.statStages.beforeAtk,hp:c.statStages.beforeHp})
     panel()
     if(keyboard) $('primary-dock').querySelector('button')?.focus({preventScroll:true})
     revealShow.play(entries,{...options,reduced:reduced.matches})
@@ -1441,9 +1441,8 @@
   function revealNext() {
     if (working || dialog.open || p.v !== 'reveal') return
     const index = p.opened.findIndex((_, i) => !p.revealedSlots.includes(i))
-    if (index < 0) return
     revealShow.finish()
-    revealSlot(index)
+    if (index >= 0) revealSlot(index)
   }
   function skillEffect(card) {
     return card?.skillEffect || (card && p.s.cards.find(c => c.id === card.id)?.skillEffect)
@@ -1716,10 +1715,11 @@
   function legacyCasts(events, index, card) {
     const e = events[index]
     if (e.type === 'burst') return [{actor:e.actor, title:'合体奥义'}]
-    if (!(e.skillId || e.type === 'skill') || e.dotType || e.text?.includes('延时雷引爆') || !card.skillName) return []
+    const title = e.text?.match(/\[技能\]\s*「([^」]+)」/)?.[1] || card.skillName
+    if (!(e.skillId || e.type === 'skill') || e.dotType || e.text?.includes('延时雷引爆') || !title) return []
     const previous = events[index-1]
     if (previous?.actor === e.actor && previous.turn === e.turn && (previous.skillId || previous.type === 'skill')) return []
-    return [{actor:e.actor, title:card.skillName}]
+    return [{actor:e.actor, title}]
   }
   function impact(event, readTime) {
     const badge = $('impact')
@@ -1796,19 +1796,22 @@
         audio.playClassAttack(event.actorClass, actor.f.side, audioScale, speed)
       }
       const onCastFrame = showCutIn(event)
+      const forceFieldCasters = new Set()
       for (const cast of event.casts || []) {
         const card = p.battleSlots.find(slot => slot.f.key === cast.actor)?.f
         if (!card) continue
         const family = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName ? 'combo_ultimate' :
           window.HoloCues.skillCategory(card.skillId ?? event.skillId, cast, event)
-        if (family) audio.playSkillAudio(family, card.rarity, card.side, audioScale)
+        if (family && audio.playSkillAudio(family, card.rarity, card.side, audioScale) && window.HoloCues.resolveSkillCue(family) === 'skill_buff') {
+          forceFieldCasters.add(cast.actor)
+        }
       }
       stage.attack(event, { duration, speed, onCastFrame, onLaunch: playAttackAudio, onImpact() {
         if (currentStrike !== strike || disposed) return
         p.step++
         if (burstSide) updateEnergy({ [burstSide]: 0, ...event.energy })
         else if (event.energy) updateEnergy(event.energy)
-        audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed)
+        audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed, forceFieldCasters)
         paintMatchup(event)
         const living = p.battleSlots.filter(slot => slot.hp > 0)
         const lastPair = window.HoloStage.isTeamMode(p.battle.mode) && living.length === 2 && living[0].f.side !== living[1].f.side
@@ -1867,6 +1870,10 @@
       if (p.compact) p.exhibitIndex = i
       const id = p.exhibitIds[i]
       if (id) inspectCard(inspectionSource('binder', id))
+    }
+    else if (p.v === 'arena') {
+      audio.play('button')
+      void action('team').catch(error => note(error.message))
     }
     else if (p.v === 'shop') void action('series', String(p.s.series[i].id))
     else if (p.v === 'reveal') {
@@ -2374,6 +2381,7 @@
         onSkip: () => revealShow.finish(),
         onSwipe: browseCards,
         onRevealSlot: revealSlot,
+        onRevealSweep: active => revealShow.setSweeping(active),
         onRevealNext: revealNext,
         onHoverCard: index => {
           const card = exhibitCards()[index]
@@ -2586,6 +2594,10 @@
     if (p.v === 'inspect') void action('flip')
   })
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !dialog.open && !$('dust-confirm').open && revealShow?.finish()) {
+      event.preventDefault()
+      return
+    }
     if (p.v !== 'inspect' || dialog.open || $('dust-confirm').open) return
     if (event.key === 'Escape') returnFromInspection()
     else if (!event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {

@@ -42,7 +42,7 @@ function rays(c,radius,spread,opacity,count) {
   c.restore()
 }
 
-// Gold and opal wings accent the impact in the foil timeline.
+// Gold and opal wings open together at the joint impact.
 export function createDoubleReveal(layer, track) {
   const batch = track.compact
   const root = document.createElement('div')
@@ -51,30 +51,32 @@ export function createDoubleReveal(layer, track) {
   const canvas = document.createElement('canvas')
   root.append(canvas)
   layer.append(root)
-  const rect = layer.getBoundingClientRect()
   const w = canvas.width = batch ? 320 : 720
   const h = canvas.height = batch ? 448 : w
   const c = canvas.getContext('2d')
   function paint(t,box) {
-    const p = clamp((t-.42)/.85)
-    root.hidden = !box || p===0 || p===1
+    const p = clamp((t-.32)/1.03)
+    const available = box ? Math.min(box.x,layer.clientWidth-box.x,(w/h)*box.y,(w/h)*(layer.clientHeight-box.y)) : 0
+    const width = box ? Math.min(box.width*(batch ? 1.55 : 2.75),2*(available-3)) : 0
+    root.hidden = width<=0 || p===0 || p===1
     if (root.hidden) return
     root.style.left = box.x+'px'
     root.style.top = box.y+'px'
-    root.style.width = (batch ? box.width : Math.min(box.width*2.25,rect.width*1.2))+'px'
+    root.style.width = width+'px'
     root.style.opacity = String(Math.sin(p*Math.PI))
     c.clearRect(0,0,w,h)
     c.save()
     c.translate(w*.5,h*.5)
-    const radius = Math.min(w,h)*.41
-    const open=easeOut(p)
-    rays(c,radius,open,1-p,batch ? 12 : 28)
+    // The longest ray reaches 2.19 radii, including its tip.
+    const radius = Math.min(w,h)*.225
+    const open=easeOut(Math.min(1,p*2.2))
+    rays(c,radius,open,1-p,batch ? 16 : 36)
     // The coating impact splits the seal into gold and opal wings around the card.
     for(const side of [-1,1]) {
       c.save()
       c.scale(side,1)
       c.translate(radius*(.32+.38*open),radius*.05)
-      for(let i=0;i<3;i++) {
+      for(let i=0;i<4;i++) {
         c.save()
         c.rotate(.34+open*.44+i*.26)
         c.translate(radius*(.08+i*.085)*open,-radius*(.04+i*.085)*open)
