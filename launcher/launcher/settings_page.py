@@ -147,14 +147,14 @@ class SettingsPage(QWidget):
     lora_panel_toggled = Signal(bool)  # 展开/折叠
     migrate_panel_toggled = Signal(bool)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, agent_port: int):
         super().__init__(parent)
         self._target_project_path = ""  # 当前安装根目录（由 MainWindow 注入）
         self._migrate_source_path = ""  # 用户选择的旧版本目录
         self._migrate_worker: MigrateWorker | None = None
-        self._setup_ui()
+        self._setup_ui(agent_port)
 
-    def _setup_ui(self):
+    def _setup_ui(self, agent_port: int):
         self.setStyleSheet("background: #F7F3F0;")
 
         layout = QVBoxLayout(self)
@@ -258,7 +258,7 @@ class SettingsPage(QWidget):
         layout.addWidget(_separator())
 
         # --- 开关 ---
-        self.auto_browser_check = Switch("启动后自动打开浏览器 (http://localhost:3099)")
+        self.auto_browser_check = Switch(f"启动后自动打开浏览器 (http://localhost:{agent_port})")
         layout.addWidget(self.auto_browser_check)
 
         self.toast_check = Switch("启动前提示确认 ComfyUI 已运行")

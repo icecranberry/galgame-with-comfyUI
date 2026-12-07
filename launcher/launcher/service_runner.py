@@ -98,36 +98,31 @@ def _resolve_python(project_path: str) -> str:
     return "python.exe"
 
 
-SERVICES = {
-    "vector": {
-        "name": "vector",
-        "display": "向量服务",
-        "port": 8765,
-        "health_path": "/health",
-        "cwd": "vector-service",
-        "get_cmd": lambda project_path: _resolve_python(project_path),
-        "get_args": lambda: [
-            "-m",
-            "uvicorn",
-            "server:app",
-            "--host",
-            "0.0.0.0",
-            "--port",
-            "8765",
-            "--no-access-log",
-        ],
-    },
-    "agent_core": {
-        "name": "agent_core",
-        "display": "主控后端",
-        "port": 3099,
-        "health_path": "/api/health",
-        "shutdown_path": "/api/shutdown",
-        "cwd": "agent-core",
-        "get_cmd": lambda project_path: _resolve_node(project_path),
-        "get_args": lambda: ["app.js"],
-    },
-}
+def _service_definitions(agent_port: int, vector_port: int):
+    launcher_dir = sys._MEIPASS if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(__file__))
+    vector_entry = os.path.join(launcher_dir, "assets", "vector_worker.py")
+    return {
+        "vector": {
+            "name": "vector",
+            "display": "向量服务",
+            "port": vector_port,
+            "health_path": "/health",
+            "shutdown_via_stdin": True,
+            "cwd": "vector-service",
+            "get_cmd": _resolve_python,
+            "get_args": lambda: [vector_entry, str(vector_port)],
+        },
+        "agent_core": {
+            "name": "agent_core",
+            "display": "主控后端",
+            "port": agent_port,
+            "health_path": "/api/health",
+            "shutdown_path": "/api/shutdown",
+            "cwd": "agent-core",
+            "get_cmd": _resolve_node,
+            "get_args": lambda: ["app.js"],
+        },
+    }
 
 
 class PortCleaner(QObject):
@@ -136,19 +131,24 @@ class PortCleaner(QObject):
     output = Signal(str, str)  # (service_name, text)
     finished = Signal(bool)  # 是否确认清理成功
 
+    def __init__(self, ports: tuple[int, ...], *, clear_residuals: bool):
+        super().__init__()
+        self._ports = ports
+        self._clear_residuals = clear_residuals
+
     def run(self):
         """在后台线程中执行（由 QThread.started 触发）。"""
         success = False
         try:
             import psutil
 
-            ports = [svc["port"] for svc in SERVICES.values()]
             keywords = [
                 "agent-core", "vector-service", "web-ui",
                 "app.js", "server:app", "uvicorn", "nodemon",
             ]
-            for conn in psutil.net_connections(kind="inet"):
-                if conn.laddr.port in ports and conn.status == "LISTEN":
+            connections = psutil.net_connections(kind="inet") if self._clear_residuals else []
+            for conn in connections:
+                if conn.laddr.port in self._ports and conn.status == "LISTEN":
                     if conn.pid is None:
                         raise RuntimeError(f"无法识别端口 {conn.laddr.port} 的占用进程")
                     try:
@@ -167,7 +167,7 @@ class PortCleaner(QObject):
                         pass
             remaining = [
                 conn for conn in psutil.net_connections(kind="inet")
-                if conn.laddr.port in ports and conn.status == "LISTEN"
+                if conn.laddr.port in self._ports and conn.status == "LISTEN"
             ]
             if remaining:
                 details = ", ".join(
@@ -202,6 +202,9 @@ class ServiceWorker(QObject):
         self._proc: QProcess | None = None
         self._status = self.STATUS_STOPPED
         self._pid: int | None = None
+        self._shutdown_timer = QTimer(self)
+        self._shutdown_timer.setSingleShot(True)
+        self._shutdown_timer.timeout.connect(self._kill_process)
 
     @property
     def name(self) -> str:
@@ -238,6 +241,13 @@ class ServiceWorker(QObject):
         shutdown_url = self._def.get("shutdown_path")
         if shutdown_url and was_running:
             self._graceful_shutdown(shutdown_url)
+        elif (
+            self._def.get("shutdown_via_stdin")
+            and self._proc and self._proc.state() != QProcess.NotRunning
+        ):
+            self._proc.closeWriteChannel()
+            # 向量请求可能仍在执行本地推理，预留时间退出线程池。
+            self._shutdown_timer.start(20000)
         else:
             self._kill_process()
 
@@ -325,18 +335,14 @@ class ServiceWorker(QObject):
     def _graceful_shutdown(self, shutdown_path: str):
         """POST /api/shutdown 优雅关闭（非阻塞，使用 Qt 网络栈）。"""
         url = f"http://localhost:{self.port}{shutdown_path}"
-        try:
-            manager = QNetworkAccessManager()
-            req = QNetworkRequest(QUrl(url))
-            req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
-            manager.post(req, QByteArray())
-            manager.finished.connect(manager.deleteLater)
-            self.output.emit(self.name, f"[{self.display}] 已发送关闭请求")
-        except Exception:
-            pass
-
-        # 等待 3 秒后强制 kill
-        QTimer.singleShot(3000, self._kill_process)
+        manager = QNetworkAccessManager(self)
+        req = QNetworkRequest(QUrl(url))
+        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        req.setTransferTimeout(3000)
+        reply = manager.post(req, QByteArray())
+        reply.finished.connect(manager.deleteLater)
+        self.output.emit(self.name, f"[{self.display}] 已发送关闭请求")
+        self._shutdown_timer.start(6000)
 
     def _kill_process(self):
         """强制终止进程（非阻塞：terminate → 3s → kill → 2s → 放弃）。"""
@@ -385,6 +391,7 @@ class ServiceWorker(QObject):
                 self.output.emit(self.name, f"[{self.display}] {text.strip()}")
 
     def _on_finished(self, exit_code, exit_status):
+        self._shutdown_timer.stop()
         self._pid = None
         if self._status == self.STATUS_STOPPING:
             self._set_status(self.STATUS_STOPPED)
@@ -407,6 +414,8 @@ class ServiceWorker(QObject):
 class ServiceRunner(QObject):
     """管理 2 个服务的启停和端口清理。"""
 
+    STOP_TIMEOUT_MS = 30000
+
     status_summary = Signal(str, str, str)  # (vector_status, agent_status, overall)
     output = Signal(str, str)  # (service_name, text) — 转发给日志
     startup_started = Signal()  # 清理成功，已进入服务启动链
@@ -418,7 +427,23 @@ class ServiceRunner(QObject):
         self._startup_cancelled = False
         self._startup_connections = []
 
-        for key, svc_def in SERVICES.items():
+        # 并行运行发布包时，只使用当前进程选定的端口，遇到占用就停止启动。
+        agent_port = int(os.environ.get("LINSHE_AGENT_PORT", "3099"))
+        vector_port = int(os.environ.get("LINSHE_VECTOR_PORT", "8765"))
+        self._ports = (agent_port, vector_port)
+        if not all(1 <= port <= 65535 for port in self._ports) or agent_port == vector_port:
+            raise ValueError("LINSHE_AGENT_PORT 和 LINSHE_VECTOR_PORT 必须是不同的有效端口")
+        self._clear_residuals = not any(
+            key in os.environ for key in ("LINSHE_AGENT_PORT", "LINSHE_VECTOR_PORT")
+        )
+
+        services = _service_definitions(agent_port, vector_port)
+        if not self._clear_residuals:
+            services["agent_core"]["env"] = {
+                "PORT": str(agent_port),
+                "VECTOR_SERVICE_URL": f"http://localhost:{vector_port}",
+            }
+        for key, svc_def in services.items():
             worker = ServiceWorker(svc_def, project_path, self)
             worker.output.connect(self.output)
             worker.status_changed.connect(self._on_worker_status)
@@ -452,7 +477,7 @@ class ServiceRunner(QObject):
 
         # 在后台线程中执行 psutil 端口清理，避免阻塞 GUI
         self._cleaner_thread = QThread(self)
-        self._cleaner_worker = PortCleaner()
+        self._cleaner_worker = PortCleaner(self._ports, clear_residuals=self._clear_residuals)
         self._cleaner_worker.moveToThread(self._cleaner_thread)
         self._cleaner_worker.output.connect(self.output)
         self._cleaner_thread.started.connect(self._cleaner_worker.run)
@@ -525,11 +550,11 @@ class ServiceRunner(QObject):
         if self._workers["agent_core"].status == ServiceWorker.STATUS_STOPPED:
             self._workers["vector"].stop()
 
-        # 兜底：10s 后强制清理
+        # 为主控和向量服务顺序退出留下各自的宽限时间。
         self._stop_timer = QTimer(self)
         self._stop_timer.setSingleShot(True)
         self._stop_timer.timeout.connect(self._force_kill_all)
-        self._stop_timer.start(10000)
+        self._stop_timer.start(self.STOP_TIMEOUT_MS)
 
         # 当所有服务停止后取消兜底定时器
         def on_all_stopped(vs, acs, overall):
@@ -548,7 +573,8 @@ class ServiceRunner(QObject):
         for w in self._workers.values():
             if w.status not in (ServiceWorker.STATUS_STOPPED,):
                 w._kill_process()
-        self._kill_port_processes()
+        if self._clear_residuals:
+            self._kill_port_processes()
 
     def is_any_running(self) -> bool:
         return any(
@@ -592,17 +618,16 @@ class ServiceRunner(QObject):
             self.status_summary.emit(v, a, "partial")
 
     def _kill_port_processes(self):
-        """杀死 3099 和 8765 端口上残留的项目进程。"""
+        """杀死默认端口上残留的项目进程。"""
         try:
             import psutil
 
-            ports = [SERVICES[s]["port"] for s in SERVICES]
             keywords = [
                 "agent-core", "vector-service", "web-ui",
                 "app.js", "server:app", "uvicorn", "nodemon",
             ]
             for conn in psutil.net_connections(kind="inet"):
-                if conn.laddr.port in ports and conn.status == "LISTEN":
+                if conn.laddr.port in self._ports and conn.status == "LISTEN":
                     try:
                         proc = psutil.Process(conn.pid)
                         name = proc.name().lower()

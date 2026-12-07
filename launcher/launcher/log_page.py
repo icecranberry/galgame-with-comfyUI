@@ -65,11 +65,12 @@ class LogPage(QWidget):
     stop_all_clicked = Signal()
     start_clicked = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, agent_port: int, vector_port: int):
         super().__init__(parent)
-        self._setup_ui()
+        self._agent_port = agent_port
+        self._setup_ui(vector_port)
 
-    def _setup_ui(self):
+    def _setup_ui(self, vector_port: int):
         self.setStyleSheet("background: #F7F3F0;")
 
         layout = QVBoxLayout(self)
@@ -79,8 +80,8 @@ class LogPage(QWidget):
         # --- 服务状态栏 ---
         status_layout = QHBoxLayout()
 
-        self.vector_indicator = ServiceIndicator("向量服务", 8765)
-        self.agent_indicator = ServiceIndicator("主控后端", 3099)
+        self.vector_indicator = ServiceIndicator("向量服务", vector_port)
+        self.agent_indicator = ServiceIndicator("主控后端", self._agent_port)
 
         status_layout.addWidget(self.vector_indicator)
         status_layout.addWidget(self.agent_indicator)
@@ -168,7 +169,7 @@ class LogPage(QWidget):
             self._cached_ip = get_local_ip()
         if self._cached_ip:
             self._mobile_banner.setText(
-                f'手机网页访问 http://{self._cached_ip}:3099'
+                f'手机网页访问 http://{self._cached_ip}:{self._agent_port}'
             )
             self._mobile_banner.show()
         else:

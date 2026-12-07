@@ -554,15 +554,7 @@ async function main() {
     log(`版本已写入 __init__.py: ${VERSION}`);
   }
 
-  {
-    // 删除旧 .spec 文件，避免缓存导致 --add-data 不生效
-    const specFile = resolve(launcherDir, "邻舍.EXE.spec");
-    if (existsSync(specFile)) {
-      const { unlinkSync } = await import("node:fs");
-      unlinkSync(specFile);
-      log("已删除旧的 .spec 文件");
-    }
-
+  try {
     const BUILD_VENV = resolve(launcherDir, "build_cache", "pyinstaller-venv");
     const BUILD_VENV_PY = resolve(BUILD_VENV, "Scripts", "python.exe");
     if (!existsSync(BUILD_VENV_PY)) {
@@ -575,64 +567,40 @@ async function main() {
       }
     }
 
-    const buildDepsCheck = await exec(BUILD_VENV_PY, ["-m", "pip", "show", "PySide6"]);
+    const buildDepsCheck = await exec(BUILD_VENV_PY, ["-c",
+      "import psutil, PySide6, PyInstaller; from packaging.version import Version; assert Version(PyInstaller.__version__) >= Version('6.1')",
+    ], { shell: false });
     if (!buildDepsCheck.ok) {
       log("安装 PyInstaller 依赖到构建 venv...");
-      const r = await exec(BUILD_VENV_PY, ["-m", "pip", "install", "PySide6", "psutil", "pyinstaller",
+      const r = await exec(BUILD_VENV_PY, ["-m", "pip", "install", "PySide6", "psutil", "pyinstaller>=6.1",
         "-i", "https://pypi.tuna.tsinghua.edu.cn/simple",
-        "--trusted-host", "pypi.tuna.tsinghua.edu.cn"], { print: true, timeout: 300000 });
+        "--trusted-host", "pypi.tuna.tsinghua.edu.cn"], { print: true, timeout: 300000, shell: false });
       if (!r.ok) {
         warn("构建 venv 安装失败，尝试系统 pip...");
-        const r2 = await exec("pip", ["install", "PySide6", "psutil", "pyinstaller"], { print: true });
+        const r2 = await exec("pip", ["install", "PySide6", "psutil", "pyinstaller>=6.1"], {
+          print: true, shell: false,
+        });
         if (!r2.ok) { fail("PyInstaller 依赖安装失败!"); process.exit(1); }
       }
     }
 
     // 优先使用构建 venv 运行 PyInstaller，失败则回退系统 pyinstaller
-    let r = await exec(BUILD_VENV_PY, ["build_launcher.py",
-      "--onefile", "--windowed",
-      "--name", "邻舍.EXE",
-      "--icon", "assets/icon.ico",
-      "--add-data", "assets/launchHeader.jpg;assets",
-      "--add-data", "assets/icon.ico;assets",
-      "--add-data", "assets/MiSans-Regular.ttf;assets",
-      "--add-data", "assets/navbar-title.png;assets",
-      "--hidden-import", "PySide6.QtCore",
-      "--hidden-import", "PySide6.QtGui",
-      "--hidden-import", "PySide6.QtWidgets",
-      "--hidden-import", "PySide6.QtNetwork",
-      "--clean", "--noconfirm",
-      "main.py",
-    ], { cwd: launcherDir, print: true, timeout: 300000 });
+    const buildOptions = { cwd: launcherDir, print: true, timeout: 300000, shell: false };
+    let r = await exec(BUILD_VENV_PY, ["build_launcher.py"], buildOptions);
     if (!r.ok) {
       warn("捆绑 Python PyInstaller 失败，尝试系统 pyinstaller...");
-      r = await exec("python", [
-        "build_launcher.py",
-        "--onefile", "--windowed",
-        "--name", "邻舍.EXE",
-        "--icon", "assets/icon.ico",
-        "--add-data", "assets/launchHeader.jpg;assets",
-        "--add-data", "assets/icon.ico;assets",
-        "--add-data", "assets/MiSans-Regular.ttf;assets",
-        "--add-data", "assets/navbar-title.png;assets",
-        "--hidden-import", "PySide6.QtCore",
-        "--hidden-import", "PySide6.QtGui",
-        "--hidden-import", "PySide6.QtWidgets",
-        "--hidden-import", "PySide6.QtNetwork",
-        "--clean", "--noconfirm",
-        "main.py",
-      ], { cwd: launcherDir, print: true });
+      r = await exec("python", ["build_launcher.py"], buildOptions);
     }
-    if (!r.ok) { fail("PyInstaller 打包失败!"); process.exit(1); }
+    if (!r.ok) throw new Error("PyInstaller 打包失败");
     ok("PyInstaller 打包完成");
-  }
-
-  // 恢复 __init__.py（避免本地工作区被污染）
-  if (_initPyOrig !== null) {
-    const { writeFileSync } = await import("node:fs");
-    const initPy = resolve(launcherDir, "launcher", "__init__.py");
-    writeFileSync(initPy, _initPyOrig, "utf-8");
-    log("__init__.py 已恢复");
+  } finally {
+    // 恢复 __init__.py（避免本地工作区被污染）
+    if (_initPyOrig !== null) {
+      const { writeFileSync } = await import("node:fs");
+      const initPy = resolve(launcherDir, "launcher", "__init__.py");
+      writeFileSync(initPy, _initPyOrig, "utf-8");
+      log("__init__.py 已恢复");
+    }
   }
 
   // ═══════════════════════════════════════════
@@ -670,7 +638,7 @@ async function main() {
     ensureDir(RELEASE_DIR);
 
     // robocopy 排除目录
-    const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache"];
+    const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache", "_linshe_launcher"];
     // 运行时临时快照（如 agent-core/townstate.tmp.json）不属于发布内容，别带进用户包里
     const robocopyExcludeFiles = ["*.tmp.json", "github-proxy*.json", "github-proxy*.json.*.tmp"];
     const rcOk = await robocopy(ROOT, RELEASE_DIR, robocopyExclude, robocopyExcludeFiles);
@@ -751,20 +719,11 @@ async function main() {
     ok("vector-service\\models");
   }
 
-  // 邻舍.EXE.exe
-  const launcherExe = resolve(launcherDir, "dist", "邻舍.EXE.exe");
-  if (existsSync(launcherExe)) {
-    const { copyFileSync } = await import("node:fs");
-    const releaseLauncherExe = resolve(RELEASE_DIR, "邻舍.EXE.exe");
-    copyFileSync(launcherExe, releaseLauncherExe);
-    const integrityResult = await exec("python", [
-      "build_launcher.py", "--normalize-integrity", releaseLauncherExe,
-    ], { cwd: launcherDir, print: true });
-    if (!integrityResult.ok) { fail("启动器完整性标记修复失败!"); process.exit(1); }
-    ok("邻舍.EXE.exe");
-  } else {
-    warn("未找到 邻舍.EXE.exe，PyInstaller 可能未成功");
-  }
+  const launcherInstall = await exec("python", [
+    "build_launcher.py", "--install-to", RELEASE_DIR,
+  ], { cwd: launcherDir, print: true, shell: false });
+  if (!launcherInstall.ok) throw new Error("启动器或依赖复制失败");
+  ok("邻舍.EXE.exe 和启动器依赖已复制到发布目录");
 
   // 安卓 APK 壳
   const APK_NAME = apkVersionName
@@ -789,6 +748,7 @@ async function main() {
     "",
     "【使用步骤】",
     "1. 双击运行 邻舍.EXE.exe",
+    "   请完整解压发布包，保留 EXE 同级的 _linshe_launcher 依赖目录。",
     "2. 在「设置」中配置 ComfyUI 启动器路径",
     "3. 返回「首页」点击「启动」",
     "4. 浏览器访问 http://localhost:3099 支持手机端网页访问，网页地址在日志中显示",

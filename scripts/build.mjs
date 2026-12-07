@@ -6,11 +6,10 @@
  * 流程:
  *   1. vite build (web-ui → agent-core/public)
  *   2. PyInstaller 打包 邻舍.EXE
- *   3. 复制 EXE 到项目根目录
+ *   3. 复制启动器和依赖到项目根目录
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, unlinkSync, copyFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,22 +23,13 @@ const C = {
   reset: "\x1b[0m",
   dim:   "\x1b[2m",
   green: "\x1b[32m",
-  yellow:"\x1b[33m",
   cyan:  "\x1b[36m",
   red:   "\x1b[31m",
   bold:  "\x1b[1m",
 };
 
-function log(msg) {
-  console.log(`  ${msg}`);
-}
-
 function ok(msg) {
   console.log(`  ${C.green}✓ ${msg}${C.reset}`);
-}
-
-function warn(msg) {
-  console.log(`  ${C.yellow}[WARN] ${msg}${C.reset}`);
 }
 
 function fail(msg) {
@@ -110,29 +100,9 @@ async function main() {
   // ═══════════════════════════════════════════
   console.log(`  ${C.bold}[2/3]${C.reset} PyInstaller 打包启动器...`);
 
-  // 删除旧 .spec 文件，避免缓存导致 --add-data 不生效
-  const specFile = resolve(LAUNCHER_DIR, "邻舍.EXE.spec");
-  if (existsSync(specFile)) {
-    unlinkSync(specFile);
-    log("已删除旧的 .spec 缓存");
-  }
-
-  const pyinstallerResult = await exec("python", [
-    "build_launcher.py",
-    "--onefile", "--windowed",
-    "--name", "邻舍.EXE",
-    "--icon", "assets/icon.ico",
-    "--add-data", "assets/launchHeader.jpg;assets",
-    "--add-data", "assets/icon.ico;assets",
-    "--add-data", "assets/MiSans-Regular.ttf;assets",
-    "--add-data", "assets/navbar-title.png;assets",
-    "--hidden-import", "PySide6.QtCore",
-    "--hidden-import", "PySide6.QtGui",
-    "--hidden-import", "PySide6.QtWidgets",
-    "--hidden-import", "PySide6.QtNetwork",
-    "--clean", "--noconfirm",
-    "main.py",
-  ], { cwd: LAUNCHER_DIR, print: true });
+  const pyinstallerResult = await exec("python", ["build_launcher.py"], {
+    cwd: LAUNCHER_DIR, print: true,
+  });
 
   if (!pyinstallerResult.ok) {
     fail("PyInstaller 打包失败!");
@@ -141,26 +111,17 @@ async function main() {
   ok("PyInstaller 打包完成");
 
   // ═══════════════════════════════════════════
-  // [3/3] 复制 EXE
+  // [3/3] 复制启动器和依赖
   // ═══════════════════════════════════════════
-  console.log(`  ${C.bold}[3/3]${C.reset} 复制 EXE 到项目根目录...`);
-
-  const exeSrc = resolve(LAUNCHER_DIR, "dist", "邻舍.EXE.exe");
-  const exeDst = resolve(ROOT, "邻舍.EXE.exe");
-
-  if (existsSync(exeSrc)) {
-    copyFileSync(exeSrc, exeDst);
-    const integrityResult = await exec("python", [
-      "build_launcher.py", "--normalize-integrity", exeDst,
-    ], { cwd: LAUNCHER_DIR, print: true });
-    if (!integrityResult.ok) {
-      fail("启动器完整性标记修复失败，不能保证 EXE 可启动");
-      process.exit(1);
-    }
-    ok(`邻舍.EXE.exe → 项目根目录`);
-  } else {
-    warn("未找到 dist/邻舍.EXE.exe，跳过复制");
+  console.log(`  ${C.bold}[3/3]${C.reset} 复制启动器和依赖到项目根目录...`);
+  const installResult = await exec("python", ["build_launcher.py", "--install-to", ROOT], {
+    cwd: LAUNCHER_DIR, print: true, shell: false,
+  });
+  if (!installResult.ok) {
+    fail("启动器或依赖复制失败");
+    process.exit(1);
   }
+  ok("邻舍.EXE.exe 和依赖已复制到项目根目录");
 
   console.log();
   console.log(`  ${C.bold}${C.green}✨ 构建完成${C.reset}`);

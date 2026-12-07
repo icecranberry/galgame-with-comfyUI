@@ -335,7 +335,9 @@ class MainWindow(QMainWindow):
         self._home_page = HomePage(self._assets_dir, self._exe_dir)
         self._stack.addWidget(self._home_page)
 
-        self._log_page = LogPage()
+        self._log_page = LogPage(
+            agent_port=self._runner.agent_worker.port, vector_port=self._runner.vector_worker.port,
+        )
         self._stack.addWidget(self._log_page)
 
         self._maibot_page = MaiBotPage(self._exe_dir)
@@ -344,7 +346,7 @@ class MainWindow(QMainWindow):
         self._version_page = VersionPage()
         self._stack.addWidget(self._version_page)
 
-        self._settings_page = SettingsPage()
+        self._settings_page = SettingsPage(agent_port=self._runner.agent_worker.port)
         self._settings_page.set_project_path(self._exe_dir)
         self._stack.addWidget(self._settings_page)
 
@@ -766,7 +768,9 @@ class MainWindow(QMainWindow):
 
         if overall == "all_running" and self._config.get("auto_open_browser"):
             ip = get_local_ip()
-            url = f"http://localhost:3099?mobile_ip={ip}" if ip else "http://localhost:3099"
+            url = f"http://localhost:{self._runner.agent_worker.port}"
+            if ip:
+                url += f"?mobile_ip={ip}"
             webbrowser.open(url)
             self._log_page.append_log(f"[系统] 🌐 浏览器已打开 {url}")
 
@@ -1097,8 +1101,8 @@ class MainWindow(QMainWindow):
         # 立即检查一次（stop_all 时可能部分服务本就已停止）
         on_maybe_all_stopped()
 
-        # 硬超时兜底：15 秒后强制退出
-        QTimer.singleShot(15000, self._final_quit)
+        # 等待服务级兜底完成后，再退出启动器。
+        QTimer.singleShot(ServiceRunner.STOP_TIMEOUT_MS + 5000, self._final_quit)
 
     def _final_quit(self):
         """强制清理并退出应用。"""

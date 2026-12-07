@@ -27,6 +27,7 @@ launcher/build/
 launcher/build_cache/
 launcher/*.spec
 邻舍.EXE.exe
+/_linshe_launcher/
 launcher_config.json
 
 .production
