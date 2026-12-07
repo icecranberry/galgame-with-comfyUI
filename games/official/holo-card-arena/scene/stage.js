@@ -1,5 +1,5 @@
 export { isTeamMode, teamBonds, teamBondProgress } from '../bonds.mjs'
-export { classNames, curseDescription, curseSpecialistWeaken } from '../classes.mjs'
+export { classNames, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } from '../classes.mjs'
 import { isTeamMode } from '../bonds.mjs'
 import * as T from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -7,15 +7,16 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { createPrints, makeCanvas, rarity, seedFor } from './print.js'
-import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, REVEAL_RANK_INK } from './palette.js'
+export { smallArtwork } from './print.js'
+import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA, REVEAL_RANK_INK } from './palette.js'
 import { kiraNamePass } from './kiraFoil.js'
 import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec, TAU } from './materials.js'
 import { HoloCard3D, BoosterPack3D, animatePackSeal, createCardBacks, packSealPoints, setCardFoilSweep, updateHolo } from './cards.js'
 import { bodyContact, heldTear, packMouthY, packWidth, sealContact, sealFrame } from './packTear.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
-import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, casePose, mountedPose, restingLidNormal, deckCaseFrame, DeckCase3D, compactArenaFrame, compactArenaSlots, displayShelf, openingArenaLineup, shelfSlot } from './table.js'
+import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, casePose, mountedPose, restingLidNormal, deckCaseFrame, DeckCase3D, compactArenaFrame, compactArenaSlots, displayShelf, homePreviewFrame, openingArenaLineup, shelfSlot } from './table.js'
 import { lightsAndFragments } from './effects.js'
-import { arenaFlightBounds, battleFrame, battlePose, castPose, castTiming, createRelayFormation, curseExposure,
+import { arenaFlightBounds, awakeningTiming, battleFrame, battlePose, castPose, castTiming, createRelayFormation, curseExposure,
   dodgePoint, knockoutBurst, impactAt, launchAt, projectileOrigin } from './battleMotion.js'
 import { ARCANE_CYAN, ARCANE_GOLD, ARROW_JADE, GLASS_DUST, GLASS_ICE, burstResonance, castFocus,
   chargeInk, curseWisps, impactInk, knockoutCracks, shieldPulse, wardOpacity } from './battleInk.js'
@@ -33,7 +34,13 @@ export { PackRevealChoreographer, isDoubleReveal, isFoilReveal, isNewReveal } fr
 export { rollFoilStat } from './kiraFoil.js'
 export { arenaSlots, matchup } from './table.js'
 
-function glassStage(canvas, prints, gl, lightweight) {
+class HalfResolutionBloomPass extends UnrealBloomPass {
+  setSize(width, height) {
+    super.setSize(Math.max(1, Math.round(width / 2)), Math.max(1, Math.round(height / 2)))
+  }
+}
+
+function glassStage(canvas, prints, gl, lightweight, touchStage) {
   const renderer = new T.WebGLRenderer({
     canvas,
     context: gl,
@@ -45,6 +52,7 @@ function glassStage(canvas, prints, gl, lightweight) {
   // Printed card colors are already display-referred. OutputPass still converts to sRGB.
   renderer.toneMapping = T.NoToneMapping
   const maxAnisotropy = renderer.capabilities.getMaxAnisotropy()
+  prints.touchStage = touchStage
   prints.anisotropy = Math.min(16, maxAnisotropy)
   const cardBacks = createCardBacks(prints, maxAnisotropy)
   prints.cardBacks = cardBacks
@@ -89,7 +97,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     composer = new EffectComposer(renderer, target)
     scenePass = new RenderPass(scene, camera)
     composer.addPass(scenePass)
-    bloom = new UnrealBloomPass(new T.Vector2(1, 1), 0.21, 0.2, 1.03)
+    bloom = new HalfResolutionBloomPass(new T.Vector2(1, 1), 0.21, 0.2, 1.03)
     // Preserve the scene's alpha channel so the gallery artwork behind the canvas stays visible.
     Object.assign(bloom.blendMaterial, {
       blending: T.CustomBlending,
@@ -119,6 +127,7 @@ function glassStage(canvas, prints, gl, lightweight) {
   let w = 1,
     h = 1,
     frameH = 1,
+    detailed = true,
     renderViewport = null,
     pixel = 1,
     mode = '',
@@ -201,7 +210,10 @@ function glassStage(canvas, prints, gl, lightweight) {
     revealEffects.clear()
   }
   function reset(next, keepImpact = false) {
-    if (!keepImpact) flipImpact.stop()
+    if (!keepImpact) {
+      flipImpact.stop()
+      canvas.classList.remove('inspection-strike')
+    }
     // Keep at most one detached exhibit and one shelf in this renderer.
     const keepBinder = mode === 'binder' && next !== 'binder' && next !== 'carousel'
     const keepCarousel = mode === 'carousel' && next === 'inspect'
@@ -252,14 +264,15 @@ function glassStage(canvas, prints, gl, lightweight) {
   function frameHeight() {
     return Math.max(fitH, (fitW * frameH) / w)
   }
-  function resize(width, height, d, lightOutset = 0, viewport = null) {
+  function resize(width, height, d, lightOutset = 0, viewport = null, fullDetail = true) {
     w = width
     frameH = height
     h = height + 2 * lightOutset
     renderViewport = viewport
+    detailed = fullDetail
     pixel = d
     renderer.setDrawingBufferSize(viewport?.width ?? w, viewport?.height ?? h, pixel)
-    if (composer) {
+    if (composer && fullDetail) {
       renderer.getDrawingBufferSize(drawingSize)
       const { x: bufferWidth, y: bufferHeight } = drawingSize
       const sampleLimit = bufferWidth * bufferHeight <= 1750000 ? 8 : 4
@@ -321,7 +334,9 @@ function glassStage(canvas, prints, gl, lightweight) {
         pageMotion = startExchange(outgoing, cards, true)
       } else reset('carousel')
       picks = cards.map((card, index) => {
-        const model = HoloCard3D(prints, card, { printWidth: prints.tableWidth, fullBack: false })
+        const compact = touchStage.matches
+        const model = HoloCard3D(prints, card, { printWidth: prints.tableWidth, fullBack: false,
+          flatFront: compact, deferFront: compact, compactEffects: compact ? 'display' : undefined })
         model.userData.index = index
         content.add(model)
         return model
@@ -331,13 +346,13 @@ function glassStage(canvas, prints, gl, lightweight) {
     carousel.open(index, 0)
     frame(carouselFrame.width, carouselFrame.height)
   }
-  function showPack(seriesId = 1, rearSeries = []) {
+  function showPack(seriesId = 1, rearSeries = [], large = false) {
     reset('pack')
     dragX = dragY = 0
     const group = new T.Group(), background = new T.Group(),
-      centerPack = BoosterPack3D(prints, seriesId)
+      centerPack = BoosterPack3D(prints, seriesId, touchStage.matches)
     for (const [i, rearId] of rearSeries.entries()) {
-      const second = BoosterPack3D(prints, rearId)
+      const second = BoosterPack3D(prints, rearId, touchStage.matches)
       const side = i % 2 ? 1 : -1, layer = Math.floor(i / 2)
       second.pack.rotation.set(-0.1, side * -0.23, side * (-0.21 - layer * 0.12))
       second.pack.position.set(side * (0.69 + layer * 0.29), layer * 0.13, -0.35 - i * 0.08)
@@ -345,7 +360,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     }
     group.position.z = 0.24
     background.position.z = -group.position.z
-    const radiance = createPackRadiance()
+    const radiance = createPackRadiance(touchStage.matches)
     const map = new T.CanvasTexture(radiance.canvas)
     map.colorSpace = T.SRGBColorSpace
     map.generateMipmaps = false
@@ -361,7 +376,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     group.add(background, centerPack.pack)
     pack = { group, background, ...centerPack, radiance, mist, bounce, prismBounce, deformSeal: animatePackSeal(centerPack.strip) }
     content.add(group)
-    frame(rearSeries.length ? 4.42 : 3.96, 4.22)
+    frame(large ? rearSeries.length ? 3.8 : 2.9 : rearSeries.length ? 4.42 : 3.96, large ? 4.0 : 4.22)
   }
   function posePack({ pitch, yaw, roll, bob, inspection, free }) {
     pack.group.rotation.set(pitch + dragY * free, yaw + dragX * free, roll, 'YXZ')
@@ -506,6 +521,10 @@ function glassStage(canvas, prints, gl, lightweight) {
     fan = cards.map((card, i) => {
       const model = HoloCard3D(prints, card.didLimitBreak ? { ...card, revealInk: true } : card, {
         printWidth: prints.tableWidth, backFacing: true, sweep: sweeps[i] ?? 1,
+        deferFront: touchStage.matches && compact && !turned.has(i),
+        fullBack: !touchStage.matches,
+        flatFront: touchStage.matches,
+        compactEffects: touchStage.matches ? 'reveal' : undefined,
         foilCue: isFoilReveal(card) && card.foilRevealMode === 'direct',
         newBadge: isNewReveal(card),
       })
@@ -519,6 +538,9 @@ function glassStage(canvas, prints, gl, lightweight) {
     fanFrame()
   }
   function turnSlot(index, snap, ordinary) {
+    const model = fan[index]
+    model?.userData.mountFront?.()
+    if (model) delete model.userData.mountFront
     if (!snap && ordinary && !lastReduced && !turned.has(index)) {
       const rank=rarity(viewCards[index]), origin=fan[index].position
       if (rank > 1) fx.shock(origin, REVEAL_RANK_INK[rank], 2.29)
@@ -533,6 +555,7 @@ function glassStage(canvas, prints, gl, lightweight) {
     if (!card) return
     const info = card.userData, surface = info.surface
     const effectKind = f?.phase === 'waiting' ? null : f?.phase
+    if (!surface) return
     if (info.reveal?.phase !== f?.phase || !f) {
       const previous = revealEffects.get(index)
       previous?.dispose()
@@ -592,7 +615,10 @@ function glassStage(canvas, prints, gl, lightweight) {
       portrait: null,
     } : null
     if (arenaFocus) placeArenaPair()
-    else {
+    else if (options.homePreview) {
+      const bounds = homePreviewFrame(arena.slots.length, options.portraitPreview)
+      frame(bounds.width, bounds.height)
+    } else {
       frame(9.3, 5.32)
       if (arena.relay) positionArenaSeats()
     }
@@ -805,7 +831,14 @@ function glassStage(canvas, prints, gl, lightweight) {
       const size = reduced ? .9 : e.ko ? 3.1 : e.heavy ? 2.55 : 1.8
       const origin = e.quiet && !(e.type === 'assist' && e.ward) ? from : to
       const debuffHit = e.cue === 'status' && e.statusEffects?.some(effect => effect.kind === 'debuff')
-      if (e.quiet) {
+      if (e.awakening) {
+        fx.shock(from, e.tint, reduced ? 1.55 : 4.6)
+        if (!reduced) {
+          fx.shock(from, e.edgeTint, 3.2)
+          fx.burst(from, e.tint, 40, 1.45, 1.25)
+          if (e.shieldBroken) fx.shock(to, GLASS_ICE, 2.1, 'diamond')
+        }
+      } else if (e.quiet) {
         if (debuffHit) {
           fx.shock(to, ELECTRIC_VIOLET, 1.65 * b.scale, 'diamond')
           if (!reduced) {
@@ -889,7 +922,8 @@ function glassStage(canvas, prints, gl, lightweight) {
         }
       }
     }
-    const magnitude = !reduced && landed ? recoil * (shieldRush ? .13 : e.heavy || e.ko ? .085 : .025) : 0
+    const shakeOnImpact = !reduced && (landed || e.awakening && clock.impacted)
+    const magnitude = shakeOnImpact ? recoil * (shieldRush || e.awakening ? .13 : e.heavy || e.ko ? .085 : .025) : 0
     kick.set(end.x-start.x, end.y-start.y, 0).normalize().multiplyScalar(magnitude)
     if (e.ko) {
       const pulse = frame.burst
@@ -897,7 +931,7 @@ function glassStage(canvas, prints, gl, lightweight) {
         pulse?.width || 0, pulse?.opacity || 0)
       if (pulse) { kick.x += pulse.kickX; kick.y += pulse.kickY }
     }
-    zoom = !reduced && landed && (e.heavy || e.ko || e.type === 'burst') ? .035 * (1-recovery) : 0
+    zoom = shakeOnImpact && (e.heavy || e.ko || e.type === 'burst') ? .035 * (1-recovery) : 0
     if (t >= 1) {
       applySnapshot(e)
       arenaMove = null
@@ -1069,8 +1103,12 @@ function glassStage(canvas, prints, gl, lightweight) {
         const drop = pageMotion && dropIn(pageMotion.elapsed, pageMotion.tracks[index])
         model.position.set(slot.x + (drop?.x || 0), slot.y + (drop?.y || 0), slot.z).addScaledVector(restingLidNormal, drop?.distance || 0)
         model.visible = (drop?.visible ?? true) && (Boolean(pageMotion) || Math.abs(slot.x) < frameHeight() * w / frameH / 2 + 0.79)
+        if (model.visible && model.userData.mountFront) {
+          model.userData.mountFront()
+          delete model.userData.mountFront
+        }
         model.rotation.set(tiltY + (drop?.pitch || 0), slot.yaw + tiltX + (drop?.yaw || 0), slot.roll + (drop?.roll || 0))
-        model.userData.surface.flash.value = (drop?.flash || 0) * (index === 0 ? .48 : .20)
+        if (model.userData.surface) model.userData.surface.flash.value = (drop?.flash || 0) * (index === 0 ? .48 : .20)
         if (index === 0 && drop?.landed && !pageMotion.flashed) {
           pageMotion.flashed = true
           shake = Math.max(shake, .037)
@@ -1153,7 +1191,9 @@ function glassStage(canvas, prints, gl, lightweight) {
     const particleRate = slowImpact ? .35 + .65 * Math.min(1, arenaMove.clock.frame.recovery * 2) : 1
     fx.update(dt * particleRate, pixel)
     flipImpact.captureRefraction(renderer, scene, camera)
-    composer ? composer.render() : renderer.render(scene, camera)
+    renderer.shadowMap.enabled = !lightweight && detailed
+    if (composer && detailed) composer.render()
+    else renderer.render(scene, camera)
   }
   function pick(x, y) {
     if (renderViewport) {
@@ -1267,10 +1307,11 @@ function glassStage(canvas, prints, gl, lightweight) {
         return [(1 + point.x) * (viewport?.width ?? w) / 2 - (viewport?.left ?? 0),
           (1 - point.y) * (viewport?.height ?? frameH) / 2 - (viewport?.top ?? 0)]
       }), matrix.elements[14]) : null
-      if (!card.visible || (arenaMove?.e.ko && arenaMove.b === entry && arenaMove.clock.frame.recovery > 0)) {
+      const burstLineup = arenaMove?.e.compactPresentation && arenaMove.burstMembers.some(member => member.entry === entry)
+      if (burstLineup || !card.visible || (arenaMove?.e.ko && arenaMove.b === entry && arenaMove.clock.frame.recovery > 0)) {
         const unit = frameH / frameHeight() * 14 / (14 - entry.home.z)
         return { ...arenaSlotFoot(entry.home, entry.angle, entry.scale, unit, w, frameH), width: 1.55 * unit * entry.scale,
-          depth: entry.home.z, silhouette }
+          depth: entry.home.z, silhouette: burstLineup ? null : silhouette }
       }
       const { left, right, bottom, depth } = silhouette
       return { x: (left + right) / 2, y: bottom, width: right - left, depth, silhouette }
@@ -1304,7 +1345,9 @@ function glassStage(canvas, prints, gl, lightweight) {
     },
   }
 }
-export function createStage(container, { onCard, onTear, canTear, onTearStart, onTearMotion, onFlip, onCase, onHoverCard, onPlinthPosition, onArenaFrame, onSwipe, onRevealNext, onRevealSlot, onRevealSweep } = {}) {
+export function createStage(container, { onCard, onTear, canTear, onTearStart, onTearMotion, onFlip, onCase, onHoverCard, onPlinthPosition, onArenaFrame, onSwipe, onRevealNext, onRevealSlot, onRevealSweep,
+  touchStage = matchMedia('(pointer: coarse), (max-width: 700px)'),
+} = {}) {
   const prints = createPrints(),
     listeners = new AbortController(),
     reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -1337,6 +1380,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     singleRevealAge = 0,
     series = 1,
     rearSeries = [],
+    largePack = false,
     arenaOptions = {},
     disposed = false,
     visible = true,
@@ -1384,7 +1428,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       const lightweight =
         /swiftshader|llvmpipe|software|microsoft basic render/i.test(device) ||
         maxTexture < 8192
-      driver = glassStage(canvas, prints, gl, lightweight)
+      driver = glassStage(canvas, prints, gl, lightweight, touchStage)
       renderLimit = Math.min(maxTexture, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
       detailLimit = Math.min(lightweight ? 2048 : 3072, Math.floor(maxTexture / 1.4))
       webgl = true
@@ -1394,7 +1438,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   }
   if (!driver) {
     element()
-    driver = paperStage(canvas, prints)
+    driver = paperStage(canvas, prints, touchStage)
   }
   const liveSlots = new Set(), liveFrames = new Map()
   const exhibitPrintFields = ['id', 'name', 'characterName', 'formPrefix', 'rarity', 'seriesId',
@@ -1414,7 +1458,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   function record(method, direction = 0, frontSheet) {
     const args =
       method === 'showShop' ? [series, state] : method === 'showPack'
-        ? [series, rearSeries]
+        ? [series, rearSeries, largePack]
         : method === 'showArena'
           ? [state, arenaOptions]
           : method === 'showInspect'
@@ -1462,6 +1506,10 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       clearTear()
     }
   }
+  function needsFullInspectionViewport() {
+    // The strike stays visible during the afterglow, even after the card settles.
+    return touchStage.matches || (!reduced.matches && (inspectTurn !== null || canvas.classList.contains('inspection-strike')))
+  }
   function resize(restoreLargerPrint = true) {
     const rect = container.getBoundingClientRect()
     width = rect.width
@@ -1471,7 +1519,8 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       return
     }
     const useLightOutset = webgl && (mode === 'showPack' || mode === 'revealPack' && !revealCompact)
-    const fullInspection = webgl && mode === 'showInspect' && container.closest('#game')?.dataset.view === 'inspect'
+    const inspection = mode === 'showInspect' && container.closest('#game')?.dataset.view === 'inspect'
+    const fullInspection = webgl && inspection && needsFullInspectionViewport()
     const fullBattle = mode === 'showArena' && !arenaOptions.preview
     if (fullInspection || fullBattle) {
       const game = (container.closest('#game') || document.documentElement).getBoundingClientRect()
@@ -1490,9 +1539,11 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     const renderWidth = renderViewport?.width ?? width
     const renderHeight = renderViewport?.height ?? height + 2 * lightOutset
     // Supersample the projected edges and keep extra print samples for card tilts.
+    const fullDetail = !touchStage.matches || inspection
+    const exhibitDetail = mode === 'showCarousel' || (mode === 'showArena' && arenaOptions.preview)
     const density = Math.min(
       Math.max(1.6, (devicePixelRatio || 1) * 1.2),
-      3.5,
+      fullDetail ? 3.5 : exhibitDetail || fullBattle ? 2.25 : 1.5,
       Math.max(1, Math.sqrt(5000000 / (renderWidth * renderHeight))),
       renderLimit / Math.max(renderWidth, renderHeight),
     )
@@ -1500,16 +1551,18 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     const detailPixels = inspectCompact ? compactPixels : Math.min(width * 0.8, height * 0.65) * density
     const largeTableCards = mode === 'showCarousel' || mode === 'revealPack' && revealCompact
     const tablePixels = largeTableCards ? compactPixels : Math.min(width * 0.34, height * 0.42) * density
-    const detailWidth = clamp(Math.ceil(detailPixels * 1.8 / 256) * 256, 1024, detailLimit)
-    const tableWidth = clamp(Math.ceil(tablePixels * 1.5 / 128) * 128, 768, Math.min(1024, detailLimit))
+    const detailWidth = fullDetail ? clamp(Math.ceil(detailPixels * 1.8 / 256) * 256, 1024, detailLimit) : 512
+    const tableWidth = fullDetail
+      ? clamp(Math.ceil(tablePixels * 1.5 / 128) * 128, 768, Math.min(1024, detailLimit))
+      : exhibitDetail ? mode === 'showCarousel' ? 1280 : 1024 : fullBattle ? 1024 : largeTableCards ? 512 : 384
     const largerPrint = mode === 'showInspect' ? detailWidth > prints.detailWidth : tableWidth > prints.tableWidth
     prints.detailWidth = detailWidth
     prints.tableWidth = tableWidth
     const size = [width, height, density, lightOutset, renderViewport?.left, renderViewport?.top,
-      renderViewport?.width, renderViewport?.height]
+      renderViewport?.width, renderViewport?.height, fullDetail]
     if (!renderSize || size.some((value, index) => value !== renderSize[index])) {
       renderSize = size
-      driver.resize(width, height, density, lightOutset, renderViewport)
+      driver.resize(width, height, density, lightOutset, renderViewport, fullDetail)
       needsDraw = true
     }
     if (restoreLargerPrint && largerPrint && mode && mode !== 'showPack') restore()
@@ -1546,6 +1599,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       last = 0
       return
     }
+    if (touchStage.matches && mode !== 'showInspect' && last && stamp - last < 14.5) return
     const dt = last ? Math.min(0.2, (stamp - last) / 1000) : 0.016
     last = stamp
     const tear = packTear
@@ -1588,6 +1642,14 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       // Always present the contact pose once, even when a slow frame spans the entire strike.
       clock.elapsed = clock.contact ? contactTime : elapsed
       clock.frame = battleFrame(clock.elapsed, clock.duration, reduced.matches ? 0 : clock.stop, clock.timing, contactTime)
+      if (clock.e.awakening && clock.elapsed >= clock.timing.leapTime && arenaOptions.relayFormation) {
+        const formation = arenaOptions.relayFormation
+        if (!clock.entered) {
+          clock.entered = true
+          if (clock.e.entryFrom) formation.retire(clock.e.entryFrom)
+        }
+        formation.progress = reduced.matches ? 1 : clock.frame.awakeningMotion
+      }
       if (clock.e.ko && !reduced.matches) clock.frame.burst = knockoutBurst(clock.frame.recovery)
       if (!clock.launched && clock.elapsed >= clock.launchTime) {
         clock.launched = true
@@ -1602,6 +1664,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
         clock.onKnockoutRelease?.()
       }
     }
+    if (mode === 'showInspect' && renderViewport && !needsFullInspectionViewport()) resize(false)
     let turn = null
     if (inspectTurn) {
       turn = inspectionTurnFrame(inspectTurn, dt, reduced.matches)
@@ -1619,7 +1682,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       complete()
     }
     if (clock && clock === battleClock) {
-      if (clock.prelude && !clock.stripDone) {
+      if (clock.e.awakening || clock.prelude && !clock.stripDone) {
         clock.onCastFrame?.(clock.frame, driver.cardFoot)
         clock.stripDone = clock.frame.castExit === 1
       }
@@ -1627,8 +1690,10 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       if (clock.frame.t === 1) {
         lastEvents.push(clock.e)
         battleClock = null
-        if (clock.e.ko && arenaOptions.relayFormation?.retire(clock.e.target)) relayComplete = clock.onComplete
-        else clock.onComplete()
+        if (clock.e.ko && !clock.e.awakeningEntry && arenaOptions.relayFormation?.retire(clock.e.target)) {
+          relayComplete = clock.onComplete
+          clock.onRelay?.()
+        } else clock.onComplete()
       }
     }
     if (mode === 'showBinder' && onPlinthPosition) {
@@ -1873,7 +1938,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
         detailLimit = 2048
         driver.dispose()
         element()
-        driver = paperStage(canvas, prints)
+        driver = paperStage(canvas, prints, touchStage)
         renderSize = null
         resize()
         restore()
@@ -1925,7 +1990,6 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     inspectingPack = false
     packInspection = packFacing = packTime = 0
     liveSlots.clear(); liveFrames.clear()
-    const hadLightOutset = mode === 'showPack' || mode === 'revealPack'
     if (method !== mode) last = 0
     if (method !== 'showInspect' || method !== mode || direction || state[0]?.id !== cards[0]?.id || value === 0)
       finishInspectionTurn()
@@ -1947,15 +2011,17 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       hovered = -1
     }
     mode = method
-    state = cards
+    // Battle uses the HD artwork source too; compact battle shaders remain in place.
+    const mobileDisplay = method === 'showCarousel' || method === 'showArena'
+    state = touchStage.matches && ['showArena', 'showCarousel', 'revealPack'].includes(method)
+      ? cards.map(card => ({ ...card, compactArtwork: mobileDisplay ? 'display' : true, previewUrl: undefined }))
+      : cards
     if (method === 'showPack' || method === 'showShop') series = value
     if (method === 'showBinder') page = value
     if (method === 'showCarousel') carouselIndex = value
     battleClock = relayComplete = null
     if (method === 'showArena') lastEvents = []
-    const needsLightOutset = method === 'showPack' || method === 'revealPack'
-    if (method === 'showArena' || renderViewport || method === 'showInspect' || method === 'showBinder' ||
-        method === 'showCarousel' || method === 'revealPack' || (webgl && hadLightOutset !== needsLightOutset)) resize(false)
+    resize(false)
     record(method, direction, frontSheet)
     if (method === 'showPack') posePack(0)
     if (!webgl && width > 0 && height > 0 && !inspectTurn) driver.draw(width, height, 0, reduced.matches)
@@ -2019,8 +2085,9 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       show('showInspect', [card], sweep, direction, frontSheet)
     },
     setTilt(x, y) { driver.setTilt(x, y) },
-    showPack(seriesId = 1, copies = 1, rank = 0) {
+    showPack(seriesId = 1, copies = 1, rank = 0, large = false) {
       packGlowRank = rank
+      largePack = large
       rearSeries = Array.isArray(copies)
         ? copies
             .map(Number)
@@ -2097,21 +2164,23 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       resize(false)
       restore()
     },
-    attack(e, { duration, speed = 1, onCastFrame, onLaunch, onImpact, onKnockoutRelease, onComplete }) {
+    attack(e, { duration, speed = 1, onCastFrame, onLaunch, onImpact, onKnockoutRelease, onRelay, onComplete }) {
       if (arenaOptions.compact) {
         const rect = container.getBoundingClientRect()
         if (width !== rect.width || height !== rect.height) resize(false)
       }
       const stop = e.stop / speed
+      const awakening = e.awakening && awakeningTiming(speed, reduced.matches)
+      duration = awakening?.duration ?? duration
       // Spend the extra KO time after contact. Skill strips and attack launches retain their cadence.
-      const contactTime = e.ko ? 310 / speed : duration * impactAt
-      const launchTime = contactTime * launchAt / impactAt
-      const timing = castTiming(e, speed)
-      const prelude = Math.max(0, timing.release - launchTime)
-      timing.prelude = prelude
+      const contactTime = awakening?.contactTime ?? (e.ko ? 310 / speed : duration * impactAt)
+      const launchTime = awakening?.launchTime ?? contactTime * launchAt / impactAt
+      const timing = awakening || castTiming(e, speed)
+      const prelude = awakening ? 0 : Math.max(0, timing.release - launchTime)
+      if (!awakening) timing.prelude = prelude
       battleClock = { e, duration, stop, contactTime, launchTime, prelude, timing, elapsed: -prelude,
         frame: battleFrame(-prelude, duration, stop, timing, contactTime), onCastFrame, onLaunch,
-        impacted: false, contact: false, koReleased: false, onImpact, onKnockoutRelease, onComplete }
+        impacted: false, contact: false, koReleased: false, onImpact, onKnockoutRelease, onRelay, onComplete }
       driver.attack(e, battleClock)
     },
     dispose() {

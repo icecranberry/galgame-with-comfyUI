@@ -1,6 +1,4 @@
-import { MathUtils } from 'three'
-
-const { clamp, smoothstep } = MathUtils
+import { clamp, smoothstep } from 'three/src/math/MathUtils.js'
 
 export const packCut = 0.894
 export const packWidth = 2.18

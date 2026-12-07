@@ -1,9 +1,10 @@
 {
   "id": "midnight-tavern",
   "name": "老板，八卦特浓，少冰",
+  "subtitle": "BAR / 深夜调酒与微醺夜话",
   "version": "1.0.0",
   "author": "icecranberry",
-  "description": "深夜来客坐上吧台。听他们聊几句，随手调一杯，看同一位客人从清醒到微醺，会怎样接你的话。",
+  "description": "午夜门牌亮起暖灯，熟人带着夜色坐上吧台。\n少放冰，酒意正好——这杯下去，谁先藏不住秘密？",
   "cover": "web/cover.png",
   "entry": "web/index.html",
   "nsfw": false,

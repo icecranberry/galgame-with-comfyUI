@@ -111,6 +111,46 @@ vec2 lightDirection() {
 }
 `
 
+export const compactCardVertex = `
+varying vec2 printUV;
+varying vec2 uTilt;
+void main() {
+  printUV = uv;
+  vec3 eye = normalize(-modelViewMatrix[3].xyz);
+  uTilt = vec2(dot(eye, normalize(modelViewMatrix[0].xyz)),
+              dot(eye, normalize(modelViewMatrix[1].xyz)));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+}
+`
+
+// Keep the skill flash and reveal ink on one face without the inspection layers.
+export const compactCardFragment = helpers + kiraOptics + standardKiraFront + `
+uniform sampler2D face;
+void main() {
+  vec2 uv = printUV;
+  vec3 color = texture2D(face, uv).rgb;
+  #ifdef COMPACT_DISPLAY
+    float shift = dot(uv - .5, vec2(.68,.32)) - dot(uTilt, vec2(1.25,-.9));
+    float sheen = .13 * exp(-shift * shift * 28.) * smoothstep(.035,.35,length(uTilt));
+    vec3 ink = mix(vec3(.63,.78,1.), kiraPrism(uv.y + uTilt.x), max(.6 * uIsFoil, step(2.5, float(CARD_RANK)) * .48));
+    color = mix(color, max(color, ink), sheen);
+  #endif
+  #ifdef COMPACT_REVEAL_INK
+    float slash;
+    kiraSweepMask(uv, slash);
+    color = kiraScreen(color, kiraSlash(uv, slash));
+    vec4 ink = kiraFrontInk(uv);
+    color = mix(color, ink.rgb, ink.a) + ascensionLight(uv);
+  #endif
+  vec4 arrival = newPrintLight(uv);
+  vec4 skill = skillLight(uv);
+  color = kiraScreen(color, arrival.rgb * arrival.a + flash * .18);
+  color = mix(color, skill.rgb, skill.a);
+  gl_FragColor = vec4(clamp(color, 0., 1.), 1.);
+  #include <colorspace_fragment>
+}
+`
+
 export const standardFragment = helpers + kiraOptics + standardKiraFront + `
 uniform sampler2D face;
 uniform sampler2D spotPlate;
@@ -167,7 +207,8 @@ void main() {
   #if CARD_RANK == 0
     color=archiveFoil(color,uv,uTilt,coat*texture2D(spotPlate,uv).a,1.);
   #else
-    float holoCoord=(uv.x*1.15+uv.y*1.61)*58.0;
+    /* R foil follows the existing finishes; no independent particle field. */
+    float holoCoord=(uv.y-.063*uv.x)*1250.;
     float holoLine=.5+.5*cos(holoCoord)*(1.-smoothstep(1.,3.14,fwidth(holoCoord)));
     float fineHolo=(uv.x-uv.y*.7)*240.+uTilt.x*16.;
     float fineWave=.5+.5*cos(fineHolo)*(1.-smoothstep(1.,3.14,fwidth(fineHolo)));
@@ -177,14 +218,14 @@ void main() {
     vec3 winPrism=kiraPrism(rPhase+.16*fineWave+.08*holoLine);
     vec3 rimPrism=kiraPrism(rPhase*1.5+uv.x*.6);
     float winBeam=exp(-pow(rake+.06,2.)/.11);
-    vec3 particles=kiraDust(uv,vec2(18.,25.),uTilt,uTime*.45,.91,.05);
-    vec3 prismDust=particles*(.55+.55*kiraPrism(uv.x*2.1+uv.y*1.5+uTime*.2));
-    vec3 winGlow=windowBgMask*(winPrism*(.048+.058*holoLine+.055*winBeam)+prismDust*.25);
-    vec3 armorGlow=brushedMask*anodized*(.048+.115*satin+.078*sheen);
-    vec3 rimGlow=polishMask*rimPrism*(.085+.155*polish);
-    vec3 edgeRim=border*rimPrism*.075;
-    vec3 charEdge=charMask*rimPrism*exp(-abs(rake+.032)*18.)*.025;
-    color=kiraScreen(color,coat*(winGlow+armorGlow+rimGlow+edgeRim+charEdge+brushedMask*prismDust*.08));
+    float viewGate=.20+.80*smoothstep(.035,.32,length(uTilt));
+    float faceQuiet=1.-.80*exp(-dot((uv-vec2(.50,.75))*vec2(6.,8.),(uv-vec2(.50,.75))*vec2(6.,8.)));
+    vec3 winGlow=windowBgMask*winPrism*(.018+.11*winBeam)*viewGate;
+    vec3 armorGlow=brushedMask*anodized*(.020+.24*satin+.10*sheen)*(.88+.12*holoLine)*viewGate;
+    vec3 rimGlow=polishMask*rimPrism*(.025+.30*polish)*viewGate;
+    vec3 edgeRim=border*rimPrism*(.025+.15*winBeam)*viewGate;
+    vec3 charEdge=charMask*winPrism*winBeam*.065*faceQuiet*viewGate;
+    color=kiraScreen(color,coat*(winGlow+armorGlow+rimGlow+edgeRim+charEdge));
   #endif
     color=color*(1.-.76*slash)+kiraSlash(uv,slash);
     if(uKiraArrival>0. && uKiraArrival<1.) color=kiraScreen(color,kiraSlash(uv,kiraArrival(uv)));
@@ -215,7 +256,6 @@ uniform float uUrCharge;
 uniform vec4 uFeatureCenter;
 uniform sampler2D bezelPrint;
 uniform sampler2D subjectFoil;
-uniform sampler2D bezelEtching;
 uniform sampler2D numberPrint;
 uniform vec4 uNumberUv;
 #endif
@@ -294,7 +334,7 @@ vec4 urLayer(vec2 p) {
   return vec4(ground*(1.-.19*shadow)*(1.-.19*lip),1.);
 #elif UR_LAYER == 1
   vec4 die=decodeInk(texture2D(bezelPrint,p));
-  vec3 metal=frameFoil(p,texture2D(bezelEtching,p).a,dot(die.rgb,vec3(.213,.715,.072)));
+  vec3 metal=frameFoil(p,dot(die.rgb,vec3(.213,.715,.072)));
   vec4 frame=vec4(metal+lipFlash(p)*.38,die.a);
   vec2 numberUv=(p-uNumberUv.xy)/uNumberUv.zw;
   if(all(greaterThanEqual(numberUv,vec2(0.))) && all(lessThanEqual(numberUv,vec2(1.)))) {

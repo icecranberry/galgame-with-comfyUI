@@ -1,15 +1,4591 @@
 // Official game bundle. Rebuild with node games/official/holo-card-arena/server/build.mjs.
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+
+// thumbnailCanvas.mjs
+function useThumbnailCanvas(canvas) {
+  runtime = canvas;
+}
+function Path2D(...args) {
+  return new runtime.Path2D(...args);
+}
+function DOMMatrix(...args) {
+  return new runtime.DOMMatrix(...args);
+}
+var runtime, document;
+var init_thumbnailCanvas = __esm({
+  "thumbnailCanvas.mjs"() {
+    document = { createElement: () => runtime.createCanvas(300, 150) };
+  }
+});
+
+// ../classes.mjs
+function advantage(attacker, defender) {
+  return strongAgainst[attacker] === defender ? 1.25 : 1;
+}
+var classNames, strongAgainst, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, casterDescription, casterSpecialistDescription, curseWeaken, curseSpecialistWeaken, curseDescription;
+var init_classes = __esm({
+  "../classes.mjs"() {
+    init_thumbnailCanvas();
+    classNames = { saber: "破锋", caster: "魔导", shielder: "重装", ranger: "游侠", ex: "厄咒" };
+    strongAgainst = {
+      saber: "shielder",
+      shielder: "ranger",
+      ranger: "saber",
+      caster: "ex",
+      ex: "caster"
+    };
+    casterAttackStep = 4;
+    casterAttackCap = 16;
+    casterSpecialistAttackCap = 24;
+    casterDescription = `每次出手前，攻击力提高 ${casterAttackStep}%，最多累计提高 ${casterAttackCap}%。`;
+    casterSpecialistDescription = `全队共享叠攻进度，每次出手前攻击力提高 ${casterAttackStep}%，最多累计提高 ${casterSpecialistAttackCap}%。`;
+    curseWeaken = 20;
+    curseSpecialistWeaken = 30;
+    curseDescription = `第 1、3、5…次出手命中时，使目标下回合攻击降低 ${curseWeaken}%。可净化，与普通衰弱取较强值。`;
+  }
+});
+
+// ../scene/kiraFoil.js
+function kiraInkLayout(rank) {
+  const regions = rank < 2 ? [[68, 116], [776, 896]] : [[68, 116], [747, 896]];
+  const gutter = 8;
+  let height5 = 0;
+  const strips = regions.map(([start2, end2]) => {
+    const offset = start2 - height5;
+    height5 += end2 - start2 + gutter;
+    return { start: start2, end: end2, offset };
+  });
+  const start = rank < 2 ? 596 : 730, end = rank < 2 ? 686 : 813;
+  const nameStrip = { start, end, offset: start - height5 };
+  return { height: height5 + end - start, hudHeight: height5 - gutter, strips, nameStrip };
+}
+function kiraNamePass(time, seed) {
+  if (time <= 0) return -1;
+  const phase = (time + seed % 113 * 0.031) % namePeriod / namePass;
+  return phase <= 1 ? phase : -1;
+}
+function kiraInkSamples(rank) {
+  const { height: height5, strips } = kiraInkLayout(rank);
+  return strips.map(({ start, end, offset }) => `if(row>=${start}. && row<${end}.) ink=texture2D(kiraPrint,vec2(p.x,1.-(row-${offset}.)/${height5}.));`).join("\n  ");
+}
+function rollFoilStat(card, stat2, sweep) {
+  const value = card[stat2] ?? 0;
+  const normal = card[stat2 === "atk" ? "normalAtk" : "normalHp"] ?? value;
+  const t = Math.max(0, Math.min(1, (sweep - 0.35) / 0.65));
+  return Math.round(normal + (value - normal) * t * t * (3 - 2 * t));
+}
+function clipKiraSweep(c, width5, height5, sweep) {
+  const edge = -0.1 + 1.2 * sweep;
+  const x = (y) => (edge - (1 - y) * 0.35) / 0.65 * width5;
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.lineTo(x(0), 0);
+  c.lineTo(x(1), height5);
+  c.lineTo(0, height5);
+  c.closePath();
+  c.clip();
+}
+function drawKiraSlash(c, width5, height5, sweep) {
+  if (sweep <= 0 || sweep >= 1) return;
+  const edge = -0.1 + 1.2 * sweep;
+  const x = (y) => (edge - (1 - y) * 0.35) / 0.65 * width5;
+  const tint = c.createLinearGradient(x(0), 0, x(1), height5);
+  for (const [stop, color] of [[0, "#f9d6ff"], [0.24, "#e5ffff"], [0.53, "#fff8d9"], [0.78, "#d0e4ff"], [1, "#f9deff"]]) tint.addColorStop(stop, color);
+  c.save();
+  c.shadowColor = "#e3d4ff";
+  c.shadowBlur = 12;
+  c.globalAlpha *= Math.min(1, sweep * 12, (1 - sweep) * 12);
+  c.strokeStyle = tint;
+  c.lineWidth = width5 * 0.15;
+  c.beginPath();
+  c.moveTo(x(0), 0);
+  c.lineTo(x(1), height5);
+  c.stroke();
+  c.lineWidth = width5 * 0.017;
+  c.strokeStyle = "#fffafa";
+  c.stroke();
+  c.restore();
+}
+function drawKiraStar(c, x, y, radius, color) {
+  c.beginPath();
+  c.moveTo(x, y - radius);
+  c.quadraticCurveTo(x + radius * 0.16, y - radius * 0.16, x + radius * 0.75, y);
+  c.quadraticCurveTo(x + radius * 0.16, y + radius * 0.16, x, y + radius);
+  c.quadraticCurveTo(x - radius * 0.16, y + radius * 0.16, x - radius * 0.75, y);
+  c.quadraticCurveTo(x - radius * 0.16, y - radius * 0.16, x, y - radius);
+  c.fillStyle = color;
+  c.fill();
+}
+var namePeriod, namePass, buildKiraFront, kiraFront, standardKiraFront;
+var init_kiraFoil = __esm({
+  "../scene/kiraFoil.js"() {
+    init_thumbnailCanvas();
+    namePeriod = 4.8;
+    namePass = 1.15;
+    buildKiraFront = (standard = false) => `
+// The atlas packs the small, interchangeable registration and stat strips.
+uniform sampler2D kiraPrint;
+uniform vec2 uNameSpan;
+uniform float uKiraArrival, uAscendProgress, uMaxArrival, uRevealInk, uStatPulse, uFusionFlash, uNewPulse;
+vec4 newPrintLight(vec2 uv) {
+  if(uNewPulse<=0. || uNewPulse>=1.) return vec4(0.);
+  float axis=.57*uv.x+.43*uv.y;
+  float d=(axis-mix(-.12,1.12,uNewPulse))*18.;
+  float edge=1.-smoothstep(.012,.065,min(min(uv.x,uv.y),1.-max(uv.x,uv.y)));
+  float band=exp(-d*d);
+  return vec4(mix(vec3(1.,.88,.29),vec3(.91,.96,1.),band),
+    (.56*band+.43*edge)*sin(3.14159*uNewPulse));
+}
+vec3 ascensionLight(vec2 uv) {
+  float p=uAscendProgress;
+  float statBand=1.-smoothstep(.08,.16,uv.y);
+  vec3 hot=mix(vec3(1.,.73,.21),vec3(.96,.85,1.),step(uStatPulse,0.));
+  vec3 hit=hot*abs(uStatPulse)*statBand*.52+vec3(.91,.83,.63)*uFusionFlash;
+  if(p<=0. || p>=1.) return hit;
+  float live=smoothstep(0.,.10,p)*(1.-smoothstep(.78,1.,p));
+  float d=uv.y-mix(-.18,1.2,p);
+  float band=exp(-d*d/.016);
+  float rim=smoothstep(.82,.97,2.*max(abs(uv.x-.5),abs(uv.y-.5)));
+  float streak=pow(.5+.5*cos(uv.x*106.),7.)*exp(-abs(d+.15)*6.);
+  return hit+live*(vec3(1.,.77,.20)*(band*.74+streak*.31)+vec3(.98)*band*band*.48+
+    mix(vec3(1.,.84,.29),vec3(.68,1.,0.),uMaxArrival)*rim*.65);
+}
+vec4 kiraOver(vec4 base, vec4 ink) {
+  float coverage=ink.a+base.a*(1.-ink.a);
+  return vec4((ink.rgb*ink.a+base.rgb*base.a*(1.-ink.a))/max(coverage,.00001),coverage);
+}
+vec4 kiraFrontInk(vec2 p) {
+  if(uIsFoil<.5 && uRevealInk<.5) return vec4(0.);
+  float row=(1.-p.y)*896.;
+  vec4 ink=vec4(0.);
+#if CARD_RANK < 2
+  ${kiraInkSamples(0)}
+#else
+  ${kiraInkSamples(2)}
+#endif
+  ink.rgb=clamp(ink.rgb/max(ink.a,1./255.),0.,1.);
+  ink=sRGBTransferEOTF(ink);
+  float pulse=pow(.5+.5*cos(6.2831853*(p.x*.74+p.y*.39+dot(uTilt,vec2(.87,-.48))-uTime*.17)),8.);
+  float faint=step(.89,uFoilSweep)*(.26+.74*pulse)${standard ? "*step(.5,uIsFoil)" : ""};
+  // The printed lettering and counters keep their contrast under the prism.
+  ink.rgb=kiraScreen(ink.rgb,ink.rgb*kiraPrism(p.x*1.3+p.y*.4+uTilt.x)*faint*.58);
+  if(uIsFoil>.5 && uFoilSweep>=.96 && uTime>0.) {
+    float pass=mod(uTime+seed*.031,${namePeriod})/${namePass};
+#if CARD_RANK < 2
+    const float top=${kiraInkLayout(0).nameStrip.start}., bottom=${kiraInkLayout(0).nameStrip.end}.;
+    const float offset=${kiraInkLayout(0).nameStrip.offset}., height=${kiraInkLayout(0).height}.;
+#else
+    const float top=${kiraInkLayout(2).nameStrip.start}., bottom=${kiraInkLayout(2).nameStrip.end}.;
+    const float offset=${kiraInkLayout(2).nameStrip.offset}., height=${kiraInkLayout(2).height}.;
+#endif
+    if(pass<=1. && row>=top && row<bottom) {
+      float x=(p.x*640.-uNameSpan.x+(row-(top+bottom)*.5)*.24)/max(1.,uNameSpan.y);
+      float d=x-mix(-.42,1.42,pass);
+      float band=1.-smoothstep(.11,.34,abs(d));
+      if(band>0.) {
+        float glyph=texture2D(kiraPrint,vec2(p.x,1.-(row-offset)/height)).a;
+        vec3 dye=mix(vec3(.40,.94,1.),vec3(.76,.50,1.),smoothstep(-.20,.0,d));
+        dye=mix(dye,vec3(1.,.53,.78),smoothstep(.0,.15,d));
+        dye=mix(dye,vec3(1.,.96,.77),1.-smoothstep(.0,.07,abs(d+.08)));
+        ink=kiraOver(ink,vec4(sRGBTransferEOTF(vec4(dye,1.)).rgb,glyph*band));
+      }
+    }
+  }
+  return ink;
+}
+float kiraRake(vec2 uv) {
+  return dot(uv-.5,vec2(.86,.58))-dot(uTilt,vec2(.80,-.62))+.10*sin(uTime*.65);
+}
+float kiraArrival(vec2 uv) {
+  float front=mix(-.04,1.04,uKiraArrival);
+  float d=(dot(uv,vec2(.65,.35))-front)/.052;
+  float edge=1.-smoothstep(.012,.18,borderDistance(uv));
+  return exp(-d*d)*sin(3.14159265*uKiraArrival)*(.12+.33*edge);
+}
+`;
+    kiraFront = buildKiraFront();
+    standardKiraFront = buildKiraFront(true);
+  }
+});
+
+// ../scene/ssrIridescence.js
+function drawGildedDiamond(c, x, y, radius, color) {
+  c.beginPath();
+  c.moveTo(x, y - radius * 1.15);
+  c.lineTo(x + radius * 0.48, y);
+  c.lineTo(x, y + radius * 1.15);
+  c.lineTo(x - radius * 0.48, y);
+  c.closePath();
+  c.fillStyle = color;
+  c.fill();
+}
+function stampStar(c, x, y, radius, rotation, hue, palette, gilded = false) {
+  const color = palette[hue], split = palette[(hue + 2) % palette.length];
+  c.save();
+  c.translate(x, y);
+  c.scale(starScale, starScale);
+  c.rotate(rotation);
+  if (radius > 9) {
+    const halo = c.createRadialGradient(0, 0, 0, 0, 0, radius);
+    halo.addColorStop(0, color + "e2");
+    halo.addColorStop(0.28, color + "86");
+    halo.addColorStop(0.66, split + "28");
+    halo.addColorStop(1, split + "00");
+    c.fillStyle = halo;
+    c.fillRect(-radius, -radius, radius * 2, radius * 2);
+    if (!gilded) {
+      c.save();
+      c.rotate(Math.PI / 4);
+      drawKiraStar(c, 0, 0, radius * 0.64, split);
+      c.restore();
+    }
+  }
+  const rays = c.createLinearGradient(-radius * 0.36, -radius * 0.65, radius * 0.36, radius * 0.65);
+  rays.addColorStop(0, color);
+  rays.addColorStop(0.42, color);
+  rays.addColorStop(0.54, "#fff8eb");
+  rays.addColorStop(0.68, split);
+  rays.addColorStop(1, split);
+  if (gilded && hue % 2 === 1) {
+    drawGildedDiamond(c, 0, 0, radius * 0.92, rays);
+    drawGildedDiamond(c, 0, 0, radius * 0.38, "#fffaf0");
+  } else {
+    drawKiraStar(c, 0, 0, radius, rays);
+    drawKiraStar(c, 0, 0, radius * 0.42, "#fffaff");
+  }
+  c.restore();
+}
+function buildStarPlates(palette, gilded = false) {
+  const result = drift.map(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  });
+  const inks = result.map((canvas) => canvas.getContext("2d"));
+  let seed = gilded ? 5419 : 3917;
+  function random2() {
+    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+    return seed / 4294967296;
+  }
+  const specs = gilded ? [[9, 13, 6.2, 20], [18, 25, 1.8, 4.5]] : [[9, 13, 7.6, 25], [18, 25, 2, 5.5]];
+  for (const [columns2, rows2, minRadius, span] of specs) {
+    for (let row = 0; row < rows2; row++) for (let col = 0; col < columns2; col++) {
+      const x = (col + random2()) * width / columns2;
+      const y = (row + random2()) * height / rows2;
+      const radius = minRadius + span * random2() ** 2;
+      const ink = inks[(col + row) % 2];
+      const rotation = (random2() - 0.5) * 0.95, hue = Math.floor(random2() * palette.length);
+      const reach = radius * starScale + 1;
+      const xs = [x], ys = [y];
+      if (x < reach) xs.push(x + width);
+      if (x > width - reach) xs.push(x - width);
+      if (y < reach) ys.push(y + height);
+      if (y > height - reach) ys.push(y - height);
+      for (const px of xs) for (const py of ys) stampStar(ink, px, py, radius, rotation, hue, palette, gilded);
+    }
+  }
+  return result;
+}
+function ssrStarPlates() {
+  return rainbowPlates ??= buildStarPlates(rainbowColors, false);
+}
+function ssrGildedPlates() {
+  return gildedPlates ??= buildStarPlates(gildedColors, true);
+}
+function smoothstep(lo, hi, x) {
+  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+}
+function bandGradient(ctx, center, direction) {
+  const dx = direction * sweepX / width, dy = direction * sweepY / height;
+  const norm = dx * dx + dy * dy;
+  const origin = direction > 0 ? 0 : 1;
+  const start = (center - spread - origin) / norm, end = (center + spread - origin) / norm;
+  return ctx.createLinearGradient(start * dx, start * dy, end * dx, end * dy);
+}
+function drawDriftingStars(ctx, layer, time, isFoil) {
+  const bank = isFoil ? rainbowPatterns ??= ssrStarPlates().map((canvas) => ctx.createPattern(canvas, "repeat")) : gildedPatterns ??= ssrGildedPlates().map((canvas) => ctx.createPattern(canvas, "repeat"));
+  const x = drift[layer][0] * time % width, y = drift[layer][1] * time % height;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = bank[layer];
+  ctx.fillRect(-x, -y, width, height);
+  ctx.restore();
+}
+function paintSsrSweepLayer(c, tilt, lift, time, isFoil) {
+  const view = tilt + 0.3 * lift, angle = Math.abs(view);
+  const baseVis = 1 - smoothstep(fadeAngle, lastAngle, angle);
+  if (baseVis <= 0) return;
+  const visible = baseVis * (isFoil ? 0.68 + 0.32 * smoothstep(0, 0.18, angle) : 0.56 + 0.44 * smoothstep(0, 0.18, angle));
+  const signedTravel = Math.max(-1, Math.min(1, view / lastAngle));
+  const center = 0.5 + 0.42 * signedTravel + 0.1 * Math.sin(time * 0.62);
+  const direction = 1, phase = time * 2.65 + signedTravel * 18;
+  if (!reflection) {
+    reflection = document.createElement("canvas");
+    reflection.width = width;
+    reflection.height = height;
+  }
+  const ink = reflection.getContext("2d");
+  c.save();
+  c.globalAlpha *= visible;
+  c.save();
+  c.globalAlpha *= isFoil ? baseOpacity : 0.22;
+  for (let i = 0; i < 2; i++) drawDriftingStars(c, i, time, isFoil);
+  c.restore();
+  c.globalCompositeOperation = "screen";
+  const veil = bandGradient(c, center, direction);
+  for (let j = 0; j <= 12; j++) {
+    const at = j / 12, d = (2 * at - 1) * spread;
+    const lobe = 1 - smoothstep(0, spread, Math.abs(d));
+    if (isFoil) {
+      const rgb = [0, 2.094, 4.188].map((offset) => Math.round(255 * (0.08 + 0.92 * Math.pow(0.5 + 0.5 * Math.cos(d * 13 + time * 0.5 + offset), 1.18))));
+      veil.addColorStop(at, `rgba(${rgb.join(",")},${0.14 * lobe * lobe})`);
+    } else {
+      const gold = Math.pow(lobe, 1.4);
+      const rgb = [Math.round(61 + 194 * gold), Math.round(15 + 194 * gold), Math.round(107 - 5 * gold)];
+      veil.addColorStop(at, `rgba(${rgb.join(",")},${0.2 * lobe})`);
+    }
+  }
+  c.fillStyle = veil;
+  c.fillRect(0, 0, width, height);
+  c.globalAlpha *= isFoil ? reflectionOpacity : 0.72;
+  for (let i = 0; i < 2; i++) {
+    ink.clearRect(0, 0, width, height);
+    drawDriftingStars(ink, i, time, isFoil);
+    ink.save();
+    ink.globalCompositeOperation = "destination-in";
+    const mask = bandGradient(ink, center + (i === 0 ? batchOffset : -batchOffset), direction);
+    for (let j = 0; j <= 12; j++) {
+      const at = j / 12, d = (2 * at - 1) * spread;
+      const lobe = 1 - smoothstep(0, spread, Math.abs(d));
+      const glint = 0.76 + 0.24 * Math.cos(phase + 2.6 * i + d * 21);
+      mask.addColorStop(at, `rgba(255,255,255,${lobe * glint})`);
+    }
+    ink.fillStyle = mask;
+    ink.fillRect(0, 0, width, height);
+    ink.restore();
+    c.drawImage(reflection, 0, 0);
+  }
+  c.restore();
+}
+function drawSsrIridescence(c, tilt, lift, time, foilSweep = 0) {
+  if (foilSweep <= 0) {
+    paintSsrSweepLayer(c, tilt, lift, time, false);
+    return;
+  }
+  if (foilSweep < 1) {
+    paintSsrSweepLayer(c, tilt, lift, time, false);
+    c.save();
+    clipKiraSweep(c, width, height, foilSweep);
+    paintSsrSweepLayer(c, tilt, lift, time, true);
+    c.restore();
+    return;
+  }
+  paintSsrSweepLayer(c, tilt, lift, time, true);
+}
+var width, height, sweepX, sweepY, spread, batchOffset, baseOpacity, reflectionOpacity, starScale, drift, fadeAngle, lastAngle, rainbowColors, gildedColors, rainbowPlates, gildedPlates, rainbowPatterns, gildedPatterns, ssrIridescence, reflection;
+var init_ssrIridescence = __esm({
+  "../scene/ssrIridescence.js"() {
+    init_thumbnailCanvas();
+    init_kiraFoil();
+    width = 640;
+    height = 896;
+    sweepX = 0.73;
+    sweepY = 0.27;
+    spread = 0.3;
+    batchOffset = 0.055;
+    baseOpacity = 0.17;
+    reflectionOpacity = 0.48;
+    starScale = 0.49;
+    drift = [[2.2, -3.3], [3.6, -5.3]];
+    fadeAngle = 0.65;
+    lastAngle = 0.82;
+    rainbowColors = ["#52e6ff", "#5cffdb", "#ffe86e", "#ff70c8", "#ad88ff"];
+    gildedColors = ["#ffe08a", "#fff6dc", "#c684ff", "#8f52e8"];
+    ssrIridescence = `
+varying vec2 ssrView;
+uniform sampler2D ssrFirstStars, ssrSecondStars;
+uniform sampler2D ssrGildedFirst, ssrGildedSecond;
+float ssrStarReflection(float distance,float phase) {
+  float lobe=1.-smoothstep(0.,${spread},abs(distance));
+  float glint=.76+.24*cos(phase+distance*21.);
+  return lobe*glint;
+}
+vec3 ssrStarFinish(vec3 color,vec2 p) {
+  float tilt=-ssrView.x+.30*ssrView.y, angle=abs(tilt);
+  float baseVis=1.-smoothstep(${fadeAngle},${lastAngle},angle);
+  if(baseVis<=0.) return color;
+  float signedTravel=clamp(tilt/${lastAngle},-1.,1.);
+  float center=.5+.42*signedTravel+.10*sin(uTime*.62+seed*.17);
+  float position=p.x*${sweepX}+(1.-p.y)*${sweepY};
+  float d=position-center;
+  vec2 travelUV=uTime/vec2(${width}.,-${height}.);
+  float phase=uTime*2.65+signedTravel*18.;
+  float a=ssrStarReflection(d-${batchOffset},phase);
+  float b=ssrStarReflection(d+${batchOffset},phase+2.6);
+  float veil=1.-smoothstep(0.,${spread},abs(d));
+
+  // Normal SSR: gilded champagne-amethyst foil flakes & velvet silk sweep (non-rainbow).
+  float normalVis=baseVis*mix(.56,1.,smoothstep(0.,.18,angle));
+  vec4 gFirst=decodeInk(texture2D(ssrGildedFirst,p-travelUV*vec2(${drift[0].join(",")})));
+  vec4 gSecond=decodeInk(texture2D(ssrGildedSecond,p-travelUV*vec2(${drift[1].join(",")})));
+  vec3 normalColor=mix(color,gFirst.rgb,gFirst.a*normalVis*.22);
+  normalColor=mix(normalColor,gSecond.rgb,gSecond.a*normalVis*.22);
+  vec3 gReflected=gFirst.a*a*(gFirst.rgb*1.12+vec3(.13,.09,.02))+gSecond.a*b*(gSecond.rgb*1.12+vec3(.11,.04,.16));
+  vec3 velvet=mix(vec3(.24,.06,.42),vec3(1.0,.82,.40),pow(veil,1.4));
+  normalColor+=normalVis*(gReflected*.72+.11*veil*velvet);
+
+  float slash;
+  float foilMask=kiraSweepMask(p,slash);
+  if(foilMask<=.001) return normalColor;
+
+  // Foil SSR: 5-color rainbow stars & prism diffraction veil, smooth across all tilt angles.
+  float foilVis=baseVis*mix(.68,1.,smoothstep(0.,.18,angle));
+  vec4 fFirst=decodeInk(texture2D(ssrFirstStars,p-travelUV*vec2(${drift[0].join(",")})));
+  vec4 fSecond=decodeInk(texture2D(ssrSecondStars,p-travelUV*vec2(${drift[1].join(",")})));
+  vec3 foilColor=mix(color,fFirst.rgb,fFirst.a*foilVis*${baseOpacity});
+  foilColor=mix(foilColor,fSecond.rgb,fSecond.a*foilVis*${baseOpacity});
+  vec3 spectral=kiraPrism(d*1.85+p.x*.32+uTime*.08);
+  vec3 fReflected=fFirst.a*a*(fFirst.rgb*1.06+.18*spectral)+fSecond.a*b*(fSecond.rgb*1.06+.18*spectral);
+  foilColor+=foilVis*(fReflected*${reflectionOpacity}+.075*veil*veil*spectral);
+  return mix(normalColor,foilColor,foilMask);
+}
+`;
+  }
+});
+
+// ../scene/opalPearl.js
+function frameBand(center, inner3, outer2) {
+  const radius = (inner3 + outer2) * 0.5 * 1.5;
+  const halfFeather = (outer2 - inner3) * 0.5 * 1.3;
+  return { center, inner: radius - halfFeather, outer: radius + halfFeather };
+}
+function opalInk(phase, alpha = 1) {
+  const step = (phase - Math.floor(phase)) * stones.length;
+  const index = Math.floor(step), f = step - index;
+  const blend = f * f * (3 - 2 * f);
+  const rgb = stones[index].map((v, i) => Math.round(v + blend * (stones[(index + 1) % stones.length][i] - v)));
+  return `rgba(${rgb.join(",")},${alpha})`;
+}
+var stones, UR_FRAME_FLOW_RATE, UR_FRAME_BANDS, frameStops, pigments, opalOptics;
+var init_opalPearl = __esm({
+  "../scene/opalPearl.js"() {
+    init_thumbnailCanvas();
+    stones = [[255, 111, 216], [56, 242, 255], [255, 225, 90], [185, 124, 255]];
+    UR_FRAME_FLOW_RATE = 1.5;
+    UR_FRAME_BANDS = [frameBand(-0.041, 0.035, 0.145), frameBand(0.229, 0.019, 0.093)];
+    frameStops = UR_FRAME_BANDS.map(({ center, inner: inner3, outer: outer2 }) => `vec3(${center.toFixed(5)}, ${inner3.toFixed(5)}, ${outer2.toFixed(5)})`);
+    pigments = stones.map((rgb) => "vec3(" + rgb.map((v) => (v / 255).toFixed(5)).join(",") + ")");
+    opalOptics = `
+vec3 opalSpectrum(float phase) {
+  float x = fract(phase) * 4.;
+  float f = smoothstep(0.,1.,fract(x));
+  vec3 stone = x < 1. ? mix(${pigments[0]},${pigments[1]},f)
+             : x < 2. ? mix(${pigments[1]},${pigments[2]},f)
+             : x < 3. ? mix(${pigments[2]},${pigments[3]},f)
+                      : mix(${pigments[3]},${pigments[0]},f);
+  return sRGBTransferEOTF(vec4(stone,1.)).rgb;
+}
+float opalDistance(vec2 uv, vec2 tilt, float time) {
+  return .71 * (uv.x + uv.y - 1.) - .76 * tilt.x - .43 * tilt.y - .085 * sin(time*.57);
+}
+float opalBands(vec2 uv, vec2 tilt, float time, vec3 first, vec3 second) {
+  float d = opalDistance(uv,tilt,time);
+  float primary = 1. - smoothstep(first.y,first.z,abs(d-first.x));
+  float companion = 1. - smoothstep(second.y,second.z,abs(d-second.x));
+  float viewZ = sqrt(max(.001,1.-dot(tilt,tilt)));
+  vec2 towardsEdge = normalize((uv-.5)*vec2(1.,1.4)+vec2(.0001));
+  float incidence = clamp(dot(normalize(vec3(towardsEdge*.74,1.)),normalize(vec3(tilt,viewZ))),0.,1.);
+  float fresnel = pow(1.-incidence,3.);
+  return max(primary, companion * (.79 + .21*fresnel));
+}
+float opalGate(vec2 uv, vec2 tilt, float time) {
+  return opalBands(uv,tilt,time,vec3(-.037,.035,.145),vec3(.208,.019,.093));
+}
+float frontOpalGate(vec2 uv, vec2 tilt, float frameTime) {
+  return opalBands(uv,tilt,frameTime,${frameStops.join(", ")});
+}
+`;
+  }
+});
+
+// ../scene/urBackFinish.js
+var jewelSites, flares, ceramicOptics;
+var init_urBackFinish = __esm({
+  "../scene/urBackFinish.js"() {
+    init_thumbnailCanvas();
+    jewelSites = [
+      [320, 95, 16],
+      [320, 785, 15],
+      [92, 417, 12],
+      [548, 417, 13],
+      [132, 268, 8],
+      [508, 268, 8],
+      [340.3, 384.5, 6.5],
+      [396.4, 427, 8]
+    ];
+    flares = jewelSites.map(([x, y, r]) => `jewelPin(pixel, vec2(${x.toFixed(2)},${y.toFixed(2)}), ${r.toFixed(1)}, aa)`).join(" + ");
+    ceramicOptics = `
+float gaussian(float x) { return exp(-x*x); }
+float satinWave(float phase) {
+  return sin(phase)*(1.-smoothstep(.75,3.1,fwidth(phase)));
+}
+vec3 ceramicFinish(vec3 ink,vec2 uv,float t) {
+  float warp=.017*sin(uv.y*6.2+uv.x*2.8)+.011*cos(uv.x*8.4-uv.y*3.1);
+  float d=dot(uv-.5,vec2(.72,.68))+warp-dot(uTilt,vec2(.85,.38))-.10*sin(t*.65);
+  float wide=gaussian(d/.22), core=gaussian((d+.027)/.085);
+  vec2 pixel=uv*vec2(640.,896.);
+  float thread=satinWave(dot(pixel,vec2(.96,-1.38))+warp*64.);
+  float silk=satinWave(dot(pixel,vec2(.52,-.72))+1.7*sin(uv.y*8.));
+  float sand=satinWave(pixel.x*2.18+sin(pixel.y*1.41))*satinWave(pixel.y*1.89);
+  vec2 slope=vec2(.09*thread+.046*silk,.042*sand-.062*thread);
+  vec3 lamp=normalize(vec3(-.31+uTilt.x,.38+uTilt.y,1.));
+  float grain=dot(normalize(vec3(slope,1.)),lamp)-lamp.z;
+  vec3 basePorcelain=ink*.92;
+  vec3 satin=basePorcelain*(.985+grain*(.12+.49*wide));
+  vec3 platinumSilk=mix(vec3(.76,.80,.88),vec3(.90,.92,.95),smoothstep(-.11,.10,d));
+  satin=screenLight(satin,(vec3(.075)*wide+platinumSilk*.080*core)*(.87+.08*thread+.05*silk));
+
+  // Fixed silver grains resolve to about one print pixel, fading at binder size.
+  vec2 g=pixel/4.8, id=floor(g);
+  vec2 off=(fract(g)-(.20+.60*vec2(hash(id),hash(id+31.))))*4.8;
+  vec2 footprint=fwidth(pixel);
+  float aa=clamp(max(footprint.x,footprint.y)*.5,.16,1.);
+  float dust=(1.-smoothstep(max(0.,.46-aa),.46+aa,length(off)))*step(.45,hash(id+61.));
+  return satin+vec3(.11,.115,.122)*dust*wide*core*(1.-smoothstep(.8,2.4,aa*2.));
+}
+float traceLight(vec2 uv,float time) {
+  // Both coordinates increase monotonically along the single engraved signal run.
+  float path=(uv.x*640.-58.+308.-(1.-uv.y)*896.)/482.;
+  float head=mod(time,4.)/1.35*1.24-.12;
+  return gaussian((path-head)/.059);
+}
+vec4 jewelPin(vec2 pixel,vec2 site,float radius,float aa) {
+  vec2 d=pixel-site;
+  if(dot(d,d)>radius*radius*6.25) return vec4(0.);
+  vec2 uv=vec2(site.x/640.,1.-site.y/896.);
+  float cut=.71*(uv.x+uv.y-1.)-dot(uTilt,vec2(.86,.46))-.065*sin(uTime*.51);
+  float incidence=max(opalGate(uv,uTilt,uTime),gaussian(cut/.088));
+  float flicker=.86+.14*cos(uTime*1.35+dot(site,vec2(.043,.018))+dot(uTilt,vec2(8.,-5.)));
+  float gain=pow(incidence*flicker,3.)*(.39+1.25*smoothstep(.03,.31,length(uTilt)));
+  vec2 diag=rot2D(.785398)*d;
+  float needle=max(.48,aa*.75);
+  float rays=gaussian(d.y/needle)*exp(-abs(d.x)/(radius*.68))
+            +gaussian(d.x/needle)*exp(-abs(d.y)/(radius*.83));
+  rays+=.34*(gaussian(diag.x/needle)*exp(-abs(diag.y)/(radius*.30))
+            +gaussian(diag.y/needle)*exp(-abs(diag.x)/(radius*.30)));
+  float center=gaussian(length(d)/max(.85,aa));
+  vec3 tint=mix(vec3(.94,.98,1.),opalSpectrum(site.x/650.+uTilt.x*.6),.20);
+  // A narrow refracted shoulder gives even white-on-porcelain needles a visible edge.
+  float shoulder=gaussian((d.y-.90)/needle)*exp(-abs(d.x)/(radius*.60))
+                +gaussian((d.x+.90)/needle)*exp(-abs(d.y)/(radius*.75));
+  return gain*vec4(center*vec3(.98)+tint*rays*.82,shoulder*.20);
+}
+vec4 settingFlares(vec2 uv) {
+  vec2 pixel=vec2(uv.x,1.-uv.y)*vec2(640.,896.);
+  vec2 footprint=fwidth(pixel);
+  float aa=clamp(max(footprint.x,footprint.y)*.55,.28,1.3);
+  return ${flares};
+}
+`;
+  }
+});
+
+// ../scene/urBackMachining.js
+function contour(inset, cut2) {
+  const a = inset, b = inset + cut2;
+  return new Path2D(`M${b} ${a}H${W - b}L${W - a} ${b}V${H - b}L${W - b} ${H - a}H${b}L${a} ${H - b}V${b}Z`);
+}
+function buses() {
+  return [0, 1, 2].map((i) => {
+    const d = i * 8;
+    return new Path2D(`M${50 + d} ${75 - d}L${104 + d} ${129 - d}V${167 - d}L${154 + d} ${217 - d}H${185 + d}L${218 + d} ${250 - d}V${300 - d}`);
+  });
+}
+function quadrant(ctx, sx, sy) {
+  ctx.translate(sx < 0 ? W : 0, sy < 0 ? H : 0);
+  ctx.scale(sx, sy);
+}
+function circle(x, y, r) {
+  const p = new Path2D();
+  p.arc(x, y, r, 0, Math.PI * 2);
+  return p;
+}
+function toolingPaths() {
+  if (paths) return paths;
+  const clasps = new Path2D(shoulder);
+  const exposed = new Path2D("M0 0H640V896H0Z M320 95L548 417L320 785L92 417Z");
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    exposed.addPath(clasps, new DOMMatrix([sx, 0, 0, sy, sx < 0 ? W : 0, sy < 0 ? H : 0]));
+  }
+  paths = {
+    clasps,
+    cap: new Path2D(cap),
+    exposed,
+    lip: contour(8, 14),
+    rail: contour(29, 31),
+    traces: buses(),
+    plates: [[new Path2D(wing), 45], [new Path2D(upperPlate), 0], [new Path2D(sidePlate), -45]]
+  };
+  return paths;
+}
+function drawUrMachining(ctx, material = false) {
+  ctx.save();
+  ctx.lineJoin = "round";
+  const paint2 = (name2, height5, degrees = 0) => {
+    const [roughness, ink] = finishes[name2];
+    const brush2 = degrees === "contour" ? 255 : Math.round((degrees + 180) % 180 * 254 / 180);
+    return material ? `rgb(${Math.round(height5 * 255)},${brush2},${Math.round(roughness * 255)})` : ink;
+  };
+  function fill2(path, name2, height5, angle) {
+    ctx.fillStyle = paint2(name2, height5, angle);
+    ctx.fill(path);
+  }
+  function stroke3(path, width5, name2, height5, angle) {
+    ctx.strokeStyle = paint2(name2, height5, angle);
+    ctx.lineWidth = width5;
+    ctx.stroke(path);
+  }
+  const die = toolingPaths();
+  const body = new Path2D();
+  body.rect(0, 0, W, H);
+  fill2(body, "mirror", 0.37, "contour");
+  for (const [inset, cut2, finish, height5] of [
+    [2, 14, "facet", 0.52],
+    [4, 14, "mirror", 0.68],
+    [7, 14, "mirror", 0.78],
+    [12, 14, "facet", 0.73],
+    [14, 15, "recess", 0.43],
+    [15.5, 16, "groove", 0.17],
+    [20.5, 18, "recess", 0.31],
+    [22.5, 22, "facet", 0.58],
+    [25, 27, "rail", 0.65],
+    [33, 35, "mirror", 0.59],
+    [35, 36, "groove", 0.25],
+    [37, 37, "pearl", 0.42]
+  ]) fill2(contour(inset, cut2), finish, height5, "contour");
+  stroke3(die.rail, 4.2, "recess", 0.32, "contour");
+  stroke3(die.rail, 2.3, "trace", 0.61, "contour");
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    ctx.save();
+    quadrant(ctx, sx, sy);
+    const diagonal = sx * sy * 45;
+    for (const [panel2, degrees] of die.plates) {
+      const angle = degrees * sx * sy;
+      stroke3(panel2, 3.4, "recess", 0.28, angle);
+      stroke3(panel2, 1.9, "facet", 0.52, angle);
+      fill2(panel2, "satin", 0.47, angle);
+    }
+    const seam = new Path2D("M39 388L62 365V326L109 279V192L145 156H185L239 102H282L303 81");
+    stroke3(seam, 1.8, "recess", 0.3, diagonal);
+    stroke3(seam, 0.65, "facet", 0.41, diagonal);
+    for (const [i, path] of die.traces.entries()) {
+      const w = i === 0 ? 6.1 : 4.5;
+      stroke3(path, w, "recess", 0.24, diagonal);
+      stroke3(path, w - 1.65, "mirror", 0.53, diagonal);
+      stroke3(path, w - 2.65, "trace", 0.68, diagonal);
+      const d = i * 8, end = circle(218 + d, 300 - d, 3.5 - i * 0.45);
+      fill2(end, "recess", 0.3);
+      stroke3(end, 1.6, "trace", 0.62, diagonal);
+    }
+    const teeth = new Path2D();
+    for (let i = 0; i < 23; i++) {
+      const y = 138 + i * 9, len = i % 5 === 0 ? 6 : 3;
+      teeth.moveTo(25, y);
+      teeth.lineTo(25 + len, y);
+    }
+    for (let i = 0; i < 17; i++) {
+      const x = 140 + i * 8;
+      teeth.moveTo(x, 25);
+      teeth.lineTo(x, i % 4 === 0 ? 31 : 28);
+    }
+    stroke3(teeth, 1.2, "etch", 0.39);
+    stroke3(die.clasps, 4.8, "groove", 0.19, diagonal);
+    fill2(die.clasps, "mirror", 0.58, diagonal);
+    stroke3(die.cap, 3.4, "facet", 0.76, diagonal);
+    fill2(die.cap, "satin", 0.82, -diagonal);
+    const rim3 = circle(44, 44, 13.5);
+    fill2(rim3, "groove", 0.16);
+    stroke3(rim3, 1.8, "facet", 0.78);
+    fill2(circle(44, 44, 10.5), "rail", 0.56, diagonal);
+    stroke3(circle(44, 44, 7), 1.4, "recess", 0.25);
+    const cross = new Path2D("M32 44H40 M48 44H56 M44 32V40 M44 48V56");
+    stroke3(cross, 1.55, "etch", 0.19);
+    fill2(circle(44, 44, 1.85), "facet", 0.8);
+    for (const [x, y] of [[86, 32], [32, 86]]) {
+      fill2(circle(x, y, 5.2), "groove", 0.18);
+      fill2(circle(x - 0.3, y - 0.5, 3.4), "mirror", 0.62, diagonal);
+      stroke3(new Path2D(`M${x - 1.8} ${y + 1.8}l3.6 -3.6`), 1.45, "groove", 0.19);
+    }
+    ctx.restore();
+  }
+  const plaque = new Path2D("M187 836L194 829H446L453 836L446 843H194Z");
+  stroke3(plaque, 2.8, "recess", 0.28);
+  fill2(plaque, "satin", 0.49);
+  ctx.font = '600 8px Consolas, "Liberation Mono", monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.letterSpacing = ".60px";
+  ctx.fillStyle = paint2("etch", 0.24);
+  ctx.fillText("UR // OPAL PRISM FOIL · LIMITED ARCHIVE", 320, 836.5);
+  ctx.restore();
+}
+var W, H, finishes, shoulder, cap, wing, upperPlate, sidePlate, paths;
+var init_urBackMachining = __esm({
+  "../scene/urBackMachining.js"() {
+    init_thumbnailCanvas();
+    init_opalPearl();
+    W = 640;
+    H = 896;
+    finishes = {
+      mirror: [0.18, "#c9d1dd"],
+      groove: [0.38, "#4e586b"],
+      rail: [0.34, "#b6c1d0"],
+      satin: [0.48, "#c1cad7"],
+      pearl: [0.92, "#dae1ec"],
+      facet: [0.24, "#e3e8f1"],
+      trace: [0.055, "#eef3fb"],
+      recess: [0.52, "#79869a"],
+      etch: [0.64, "#66758b"]
+    };
+    shoulder = "M19 37L37 19H104L116 31L99 48H81L48 81V99L31 116L19 104Z";
+    cap = "M23 38L38 23H102L109 30L95 44H79L44 79V96L30 109L23 102Z";
+    wing = "M38 129L129 38H202L169 71H143L71 143V228L38 261Z";
+    upperPlate = "M174 75L207 42H307V68L278 97H202Z";
+    sidePlate = "M38 278L75 241V163L108 130H141L96 175V268L58 306V365L38 385Z";
+  }
+});
+
+// ../scene/editionBackDie.js
+function cutRect(x, y, w, h, cut2) {
+  return new Path2D(`M${x + cut2} ${y}h${w - 2 * cut2}l${cut2} ${cut2}v${h - 2 * cut2}l-${cut2} ${cut2}h-${w - 2 * cut2}l-${cut2} -${cut2}v-${h - 2 * cut2}Z`);
+}
+function circle2(x, y, r) {
+  const path = new Path2D();
+  path.arc(x, y, r, 0, Math.PI * 2);
+  return path;
+}
+function editionDie(rank) {
+  if (dies.has(rank)) return dies.get(rank);
+  const royal = rank === 3;
+  const cuts = [];
+  let transform = new DOMMatrix(), mirror = 1;
+  function cut2(shape2, finish, height5, angle = 0, width5 = 0) {
+    const path = new Path2D();
+    path.addPath(typeof shape2 === "string" ? new Path2D(shape2) : shape2, transform);
+    const axis = angle === "rim" ? 255 : Math.round((angle * mirror + 180) % 180 * 254 / 180);
+    const [roughness, silver, gold] = finishes2[finish];
+    const corner = Number(transform.a < 0) + 2 * Number(transform.d < 0);
+    cuts.push({
+      path,
+      width: width5,
+      finish,
+      ink: royal ? gold : silver,
+      axis,
+      corner,
+      data: `rgb(${Math.round(height5 * 255)},${axis},${Math.round(roughness * 255)})`
+    });
+  }
+  function ring2(inset, cutSize, width5, finish, z) {
+    cut2(cutRect(inset, inset, W2 - inset * 2, H2 - inset * 2, cutSize), finish, z, "rim", width5);
+  }
+  ring2(11, 15, 23, "pit", 0.16);
+  ring2(8, 15, 14, "satin", 0.52);
+  ring2(8, 15, royal ? 4 : 9, "lip", 0.75);
+  ring2(4.5, 15, 1.8, "edge", 0.65);
+  ring2(16, 16, 3.2, "etch", 0.27);
+  ring2(royal ? 27 : 23, 24, royal ? 15 : 10, "pit", 0.14);
+  ring2(royal ? 27 : 23, 24, royal ? 10 : 6.8, "satin", 0.48);
+  ring2(royal ? 27 : 23, 24, royal ? 3 : 4.2, royal ? "lip" : "wing", 0.62);
+  if (royal) {
+    ring2(39, 28, 7.2, "pit", 0.2);
+    ring2(39, 28, 4.3, "satin", 0.51);
+    ring2(38, 28, 1.35, "edge", 0.66);
+  }
+  function press(path, finish, z, angle) {
+    cut2(path, "pit", 0.17, angle, 5.4);
+    cut2(path, "satin", z - 0.12, angle, 2.5);
+    cut2(path, finish, z, angle);
+  }
+  function bolt(x, y, r) {
+    cut2(circle2(x, y, r + 1.6), "pit", 0.14);
+    cut2(circle2(x, y, r), "lip", 0.63);
+    cut2(circle2(x, y, r * 0.75), "satin", 0.55, 45);
+    cut2(`M${x - r * 0.39} ${y}l${r * 0.2} -${r * 0.33}h${r * 0.38}l${r * 0.2} ${r * 0.33}l-${r * 0.2} ${r * 0.33}h-${r * 0.38}Z`, "pit", 0.19);
+  }
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    mirror = sx * sy;
+    transform = new DOMMatrix([sx, 0, 0, sy, sx < 0 ? W2 : 0, sy < 0 ? H2 : 0]);
+    if (royal) {
+      press("M47 186V140L139 47H291L257 77H164L116 123H109Z", "wing", 0.45, 38);
+      press("M47 267L76 228V168L106 140L91 207V276L71 299V356L47 382Z", "plate", 0.42, -58);
+      press("M45 389L72 361V292L90 273V342L80 378V411L64 431H45Z", "wing", 0.46, 67);
+      cut2("M46 391L70 367V386L53 409H46Z", "satin", 0.57, -54);
+      cut2("M49 418L65 400V379", "etch", 0.29, 62, 1.8);
+      press("M177 99L203 82H256L287 51H316V80L279 118H199Z", "satin", 0.57, 14);
+      cut2("M201 107H273L302 78", "etch", 0.3, 14, 1.6);
+      cut2("M56 161L148 69H190", "lip", 0.6, 45, 1.4);
+    } else {
+      press("M32 153V112L112 32H268L238 61H159L83 138V183L54 212V151Z", "plate", 0.47, 43);
+      press("M33 231L89 175V146L143 92H207L183 117H156L114 159V206L70 250V320L33 358Z", "wing", 0.44, -53);
+      cut2("M34 233L88 179V186L40 236V347L34 354Z", "satin", 0.51, -53);
+      press("M33 371L72 331V282L89 265V325L72 349V404L55 424H33Z", "plate", 0.45, 70);
+      cut2("M35 374L69 339V350L42 380V415H35Z", "wing", 0.54, -70);
+      cut2("M43 402L62 383 M43 393L62 374 M43 384L62 365", "etch", 0.32, -45, 2.4);
+      press("M153 80L190 44H254L266 32H316V67L274 107H180Z", "plate", 0.43, 0);
+      cut2("M157 80L191 46H250L244 52H194L165 82Z", "wing", 0.5, -44);
+      for (let i = 0; i < 5; i++) {
+        const x = 212 + i * 11;
+        cut2(`M${x} 87l9 -9`, "etch", 0.32, 45, 2.2);
+      }
+      cut2("M35 367L78 324V255L118 215", "etch", 0.23, -53, 2);
+    }
+    for (let i = 0; i < 2; i++) {
+      const d = i * 11;
+      const path = royal ? `M${66 + d} ${60 - d}L${122 + d} ${116 - d}V${151 - d}L${162 + d} ${191 - d}H${190 + d}L${212 + d} ${213 - d}` : `M${55 + d} 82V${120 - d}L${101 + d} ${166 - d}V${195 - d}L${144 + d} ${238 - d}H${177 + d}L${194 + d} ${255 - d}`;
+      cut2(path, "pit", 0.17, 45, royal ? 6.8 : 8);
+      cut2(path, "satin", 0.43, 45, royal ? 4.85 : 5.7);
+      cut2(path, "trace", 0.7, 45, royal ? 2.65 : 3.1);
+      const x = (royal ? 212 : 194) + d, y = (royal ? 213 : 255) - d;
+      cut2(circle2(x, y, 4.8), "pit", 0.19);
+      cut2(circle2(x, y, 3.25), "trace", 0.62);
+      cut2(circle2(x, y, 1.35), "etch", 0.26);
+    }
+    const knurl = new Path2D();
+    for (let i = 0; i < (royal ? 18 : 5); i++) {
+      const x = (royal ? 144 : 147) + i * (royal ? 6 : 12);
+      knurl.moveTo(x, royal ? 25 : 20);
+      knurl.lineTo(x + (royal ? 2 : 4), royal ? 29 : 26);
+    }
+    cut2(knurl, "pit", 0.23, 45, royal ? 1.2 : 2.5);
+    if (!royal) {
+      press("M15 37L37 15H95L108 27L86 49H67L49 67V86L27 108L15 95Z", "satin", 0.69, 45);
+      cut2("M19 39L39 19H91L85 25H43L25 43V83L19 90Z", "lip", 0.79, -45);
+      cut2("M59 33H83 M33 59V83", "etch", 0.29, 0, 3.3);
+      bolt(40, 40, 10.2);
+    } else {
+      press("M15 45L45 15H113L126 29L106 49L85 53L53 85L49 106L29 126L15 113Z", "satin", 0.71, 38);
+      cut2("M18 108V46L46 18H111", "lip", 0.82, -45, 2.1);
+      cut2("M34 96L46 80L81 45L98 33L108 33L90 47L49 89L39 107Z", "wing", 0.51, 65);
+      cut2("M72 35L90 31 M35 72L31 90", "edge", 0.81, 45, 1.6);
+      bolt(52, 52, 6.5);
+      cut2("M62 42L75 29 M42 62L29 75", "pit", 0.23, -45, 2);
+    }
+  }
+  transform = new DOMMatrix();
+  mirror = 1;
+  if (royal) {
+    cut2("M144 832H198 M442 832H496", "etch", 0.27, 0, 1.6);
+    cut2("M159 832H197 M443 832H481", "edge", 0.4, 0, 0.9);
+  } else {
+    const plaque = cutRect(157, 817, 326, 38, 8);
+    press(plaque, "satin", 0.56, 0);
+    cut2(cutRect(161, 820, 318, 32, 6), "lip", 0.65);
+    cut2("M178 845H280 M360 845H462", "etch", 0.33, 0, 1.05);
+    bolt(168, 836, 3.5);
+    bolt(472, 836, 3.5);
+  }
+  const result = { cuts, title: royal ? "SSR // IMPERIAL RELIEF FOIL" : "SR // OPTICAL DISC EDITION" };
+  dies.set(rank, result);
+  return result;
+}
+function paint(ctx, path, width5, ink) {
+  if (width5) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width5;
+    ctx.stroke(path);
+  } else {
+    ctx.fillStyle = ink;
+    ctx.fill(path);
+  }
+}
+function drawEditionDie(ctx, rank, material = false, lighting = null) {
+  const { cuts, title } = editionDie(rank);
+  ctx.save();
+  ctx.lineJoin = "round";
+  for (const cut2 of cuts) {
+    paint(ctx, cut2.path, cut2.width, material ? cut2.data : cut2.ink);
+    if (lighting) lighting(cut2);
+  }
+  ctx.font = '600 12px Consolas, "Liberation Mono", monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.letterSpacing = "1.0px";
+  ctx.fillStyle = material ? "rgb(160,0,230)" : rank === 2 ? "#292929" : champagne.face;
+  ctx.fillText(title, 320, 832);
+  ctx.restore();
+}
+var W2, H2, dies, champagne, finishes2;
+var init_editionBackDie = __esm({
+  "../scene/editionBackDie.js"() {
+    init_thumbnailCanvas();
+    W2 = 640;
+    H2 = 896;
+    dies = /* @__PURE__ */ new Map();
+    champagne = { valley: "#6d6354", face: "#ddd3c0", peak: "#fffdf7" };
+    finishes2 = {
+      // Roughness, titanium ink, champagne ink
+      pit: [0.92, "#101010", "#100e18"],
+      etch: [0.86, "#292929", "#332e40"],
+      plate: [0.76, "#363636", "#161321"],
+      wing: [0.64, "#484848", "#201b2c"],
+      satin: [0.43, "#888888", "#241f33"],
+      lip: [0.25, "#dddddd", champagne.face],
+      edge: [0.18, "#eeeeee", champagne.peak],
+      trace: [0.06, "#c3c3c3", champagne.face]
+    };
+  }
+});
+
+// ../scene/srBackFinish.js
+function groovePath() {
+  if (!tracks) {
+    tracks = new Path2D();
+    for (let r = hub; r <= rim; r += pitch) {
+      tracks.moveTo(cx + r, cy);
+      tracks.arc(cx, cy, r, 0, turn);
+    }
+  }
+  return tracks;
+}
+function printSrRecord(c) {
+  c.save();
+  c.globalAlpha *= 0.79;
+  const bed = c.createRadialGradient(cx, cy, hub, cx, cy, rim);
+  bed.addColorStop(0, "#15181e");
+  bed.addColorStop(0.86, "#21262e");
+  bed.addColorStop(1, "#12151a");
+  c.beginPath();
+  c.arc(cx, cy, rim, 0, turn);
+  c.fillStyle = bed;
+  c.fill();
+  c.strokeStyle = "#69707c";
+  c.lineWidth = 1;
+  c.stroke();
+  c.strokeStyle = "#424853";
+  c.lineWidth = 0.8;
+  c.stroke(groovePath());
+  c.restore();
+  c.save();
+  const glint = c.createLinearGradient(122, 465, 218, 607);
+  glint.addColorStop(0, "#8c9bad00");
+  glint.addColorStop(0.38, "#b3becb");
+  glint.addColorStop(0.6, "#81909d");
+  glint.addColorStop(1, "#8c9bad00");
+  c.strokeStyle = glint;
+  c.lineWidth = 2.8;
+  c.beginPath();
+  c.arc(cx, cy, rim, 0.65 * Math.PI, 0.96 * Math.PI);
+  c.stroke();
+  c.restore();
+}
+var cx, cy, hub, rim, pitch, turn, tracks, srBackOptics;
+var init_srBackFinish = __esm({
+  "../scene/srBackFinish.js"() {
+    init_thumbnailCanvas();
+    init_kiraFoil();
+    cx = 320;
+    cy = 434;
+    hub = 44;
+    rim = 199;
+    pitch = 4.25;
+    turn = 2 * Math.PI;
+    srBackOptics = `
+// q is in card widths, centered on the disc. The logo mask excludes the raised silver ink.
+vec3 srBackFinish(vec3 ink, vec4 m, vec2 uv, float rake, float brush, float relief) {
+  vec2 q=(uv-vec2(.5,${1 - cy / 896}))*vec2(1.,1.4);
+  float r=length(q), px=r*640.;
+  vec2 radial=q/max(r,.00001);
+  float axis=.37+dot(uTilt,vec2(2.4,-1.65))+.17*uTime;
+  float incidence=abs(dot(radial,vec2(cos(axis),sin(axis))));
+  float fan=pow(incidence,10.), peak=pow(incidence,66.);
+  float trackPhase=(px-${hub}.)*TAU/${pitch};
+  float groove=.5+.5*cos(trackPhase)*(1.-smoothstep(1.,3.14,fwidth(trackPhase)));
+  float disc=smoothstep(${hub - 1}.,${hub + 2}.,px)*(1.-smoothstep(${rim - 2}.,${rim}.,px))
+             *(1.-smoothstep(.02,.22,m.r));
+  vec3 white=vec3(.95,.965,.99);
+  float polish=exp(-abs(rake+.075*sin(uTime*.56))*11.);
+  vec3 color=ink*(1.-.24*m.r*(1.-polish));
+  color+=white*(fan*(.006+.014*groove)+peak*(.012+.025*groove))*disc;
+  color+=white*((.03+.42*polish)*m.r*(.72+.28*brush)+(.055+.20*polish)*relief);
+  if(uIsFoil>.01) {
+    float slash;
+    float coat=kiraSweepMask(uv,slash);
+    float spread=abs(dot(radial,vec2(-sin(axis),cos(axis))));
+    float phase=spread*2.20+r*1.95+uTilt.x*.53;
+    vec3 spectral=.5+.5*cos(TAU*(phase+vec3(.0,.68,.36)));
+    vec3 prism=mix(vec3(.58,.60,.68),spectral,.76);
+    // Dispersion turns with the shoulders of the silver reflection.
+    float shoulders=fan*(1.-peak);
+    color+=prism*coat*disc*(.30+.70*groove)*.74*shoulders;
+  }
+  return color;
+}
+`;
+  }
+});
+
+// ../scene/subjectArt.js
+function binColor(bin) {
+  return bin ? "#" + bin.slice(1, 4).map((channel) => Math.round(channel / bin[4]).toString(16).padStart(2, "0")).join("") : "";
+}
+function removePortraitWhite(img) {
+  if (portraits.has(img)) return portraits.get(img);
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const w = canvas.width = Math.max(1, Math.round(img.width * scale));
+  const h = canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h);
+  const data = pixels.data;
+  const queue = new Int32Array(w * h);
+  let tail = 0, edges = 0, transparent = 0;
+  function visit(p) {
+    const offset = p * 4;
+    if (data[offset + 3] !== 255 || Math.min(data[offset], data[offset + 1], data[offset + 2]) < 232) return;
+    data[offset + 3] = 0;
+    queue[tail++] = p;
+  }
+  function edge(p) {
+    edges++;
+    if (data[p * 4 + 3] < 255) transparent++;
+    else visit(p);
+  }
+  for (let x = 0; x < w; x++) {
+    edge(x);
+    if (h > 1) edge((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    edge(y * w);
+    if (w > 1) edge(y * w + w - 1);
+  }
+  if (transparent || tail * 2 < edges) {
+    portraits.set(img, img);
+    return img;
+  }
+  for (let head = 0; head < tail; head++) {
+    const p = queue[head], x = p % w;
+    if (x > 0) visit(p - 1);
+    if (x + 1 < w) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p + w < w * h) visit(p + w);
+  }
+  if (tail === queue.length) {
+    portraits.set(img, img);
+    return img;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  portraits.set(img, canvas);
+  return canvas;
+}
+function subjectArt(img, temporaryPortrait = false) {
+  if (!img?.width) return null;
+  if (temporaryPortrait) img = removePortraitWhite(img);
+  if (decoded.has(img)) return decoded.get(img);
+  const scale = Math.min(1, 320 / Math.max(img.width, img.height));
+  const bitmap = document.createElement("canvas");
+  const w = bitmap.width = Math.max(1, Math.round(img.width * scale));
+  const h = bitmap.height = Math.max(1, Math.round(img.height * scale));
+  const c = bitmap.getContext("2d", { willReadFrequently: true });
+  c.drawImage(img, 0, 0, w, h);
+  const source = c.getImageData(0, 0, w, h);
+  const data = source.data;
+  let clear = 0;
+  for (let i = 3; i < data.length; i += 4 * 13) if (data[i] < 48) clear++;
+  const transparent = clear > w * h / 13 * 0.015;
+  let left = w, right = -1, top = h, bottom = -1;
+  const bins = /* @__PURE__ */ new Map();
+  for (let y2 = 0; y2 < h; y2++) {
+    for (let x2 = 0; x2 < w; x2++) {
+      const i = (y2 * w + x2) * 4;
+      if (data[i + 3] < 110) continue;
+      left = Math.min(left, x2);
+      right = Math.max(right, x2);
+      top = Math.min(top, y2);
+      bottom = Math.max(bottom, y2);
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      if (chroma < 28 || Math.max(r, g, b) < 55) continue;
+      const key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);
+      const bin = bins.get(key) || [0, 0, 0, 0, 0];
+      bin[0] += chroma * chroma;
+      bin[1] += r;
+      bin[2] += g;
+      bin[3] += b;
+      bin[4]++;
+      bins.set(key, bin);
+    }
+  }
+  const best = [...bins.values()].sort((a, b) => b[0] - a[0])[0];
+  let discBin, discScore = 0;
+  for (const bin of bins.values()) {
+    const [weight, red, green, blue, count] = bin;
+    const r = red / count, g = green / count, b = blue / count;
+    const redLead = r - Math.max(g, b), chroma = r - Math.min(g, b);
+    const skinTone = redLead > 0 && redLead < r * 0.58 && b >= g - chroma * 0.72 && b <= g + chroma * 0.4;
+    const score = weight * (skinTone ? 0.27 : 1);
+    if (score > discScore) {
+      discScore = score;
+      discBin = bin;
+    }
+  }
+  let croppedTop = false;
+  if (transparent && top === 0) {
+    c.clearRect(0, 0, w, 1);
+    c.drawImage(img, 0, 0, img.width, 1, 0, 0, w, 1);
+    const edge = c.getImageData(0, 0, w, 1).data;
+    let opaque = 0;
+    for (let i = 3; i < edge.length; i += 4) if (edge[i] >= 110) opaque++;
+    croppedTop = opaque >= Math.max(2, Math.ceil(w * 0.02));
+  }
+  const x = Math.floor(Math.max(0, left - 1) * img.width / w);
+  const y = Math.floor(Math.max(0, top - 1) * img.height / h);
+  const art = right < 0 ? null : {
+    image: img,
+    transparent,
+    accent: binColor(best),
+    discAccent: binColor(discBin),
+    croppedTop,
+    x,
+    y,
+    w: Math.ceil(Math.min(w, right + 2) * img.width / w) - x,
+    h: Math.ceil(Math.min(h, bottom + 2) * img.height / h) - y
+  };
+  decoded.set(img, art);
+  return art;
+}
+function drawCrop(c, art, sx, sy, sw, sh, x, y, w, h) {
+  c.imageSmoothingQuality = "high";
+  c.drawImage(art.image, sx, sy, sw, sh, x, y, w, h);
+}
+function drawStandardSubject(c, art, x, y, w, h, frameTop = y) {
+  const img = art.image;
+  const fill2 = Math.max(w / img.width, h / img.height);
+  const sw = w / fill2, sh = h / fill2;
+  const sourceY = Math.max(0, (img.height - sh) * 0.035);
+  const sy = art.transparent ? Math.min(sourceY, art.y) : sourceY;
+  let top = y;
+  if (art.transparent) {
+    const raised = y + (sy - sourceY) * fill2 - portraitRise;
+    top = art.croppedTop ? frameTop : Math.max(frameTop, raised);
+  }
+  const visibleRows = Math.min(img.height - sy, (y + h - top) / fill2);
+  drawCrop(c, art, Math.max(0, (img.width - sw) / 2), sy, sw, visibleRows, x, top, w, visibleRows * fill2);
+}
+function drawBreakoutSubject(c, art, x, y, w, h) {
+  const scale = Math.min(Math.max(w / art.w, h / art.h), w * 1.17 / art.w);
+  const dw = art.w * scale;
+  drawCrop(c, art, art.x, art.y, art.w, art.h, x + (w - dw) / 2, y, dw, art.h * scale);
+}
+function drawSubject(c, art, x, y, w, h, frameTop) {
+  if (!art) return;
+  const cropH = art.transparent ? Math.min(art.h, art.w * 1.86) : art.h;
+  const fit = Math.min(w / art.w, h / cropH);
+  const dw = art.w * fit, dh = cropH * fit;
+  const top = y + Math.min(h * 0.11, (h - dh) / 2);
+  const keepInsideFrame = frameTop !== void 0 && art.transparent;
+  const portraitTop = keepInsideFrame ? art.croppedTop ? frameTop : Math.max(frameTop, top - portraitRise) : top;
+  const rows2 = keepInsideFrame ? art.h : cropH;
+  drawCrop(c, art, art.x, art.y, art.w, rows2, x + (w - dw) / 2, portraitTop, dw, rows2 * fit);
+}
+var decoded, portraits, portraitRise;
+var init_subjectArt = __esm({
+  "../scene/subjectArt.js"() {
+    init_thumbnailCanvas();
+    decoded = /* @__PURE__ */ new WeakMap();
+    portraits = /* @__PURE__ */ new WeakMap();
+    portraitRise = 5;
+  }
+});
+
+// ../scene/standardPrint.js
+function stroke(ctx, path, ink, width5) {
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = width5;
+  ctx.stroke(new Path2D(path));
+}
+function linear(c, x0, y0, x1, y1, stops) {
+  const ink = c.createLinearGradient(x0, y0, x1, y1);
+  for (const [at, color] of stops) ink.addColorStop(at, color);
+  return ink;
+}
+function fill(c, path, ink, rule = "nonzero") {
+  c.fillStyle = ink;
+  c.fill(path, rule);
+}
+function brush(c, light, dark, pitch3 = 2.4) {
+  if (!brushPaths.has(pitch3)) {
+    const paths2 = [new Path2D(), new Path2D()];
+    let seed = 71243;
+    for (let y = 0; y < 955; y += pitch3) {
+      seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+      paths2[seed >>> 8 & 1].rect((seed >>> 18) % 930 - 270, y, 65 + (seed >>> 6) % 520, 0.78);
+    }
+    brushPaths.set(pitch3, paths2);
+  }
+  const [darkLines, lightLines] = brushPaths.get(pitch3);
+  c.save();
+  c.transform(1, -0.09, 0, 1, 0, 0);
+  fill(c, darkLines, dark);
+  fill(c, lightLines, light);
+  c.restore();
+}
+function drawBrushedMetalFill(c, path, base, lineAlpha, rule = "nonzero") {
+  c.save();
+  c.clip(path, rule);
+  c.fillStyle = base;
+  c.fillRect(0, 0, 640, 896);
+  c.globalAlpha = lineAlpha;
+  brush(c, "#e2f0ff", "#182230");
+  c.restore();
+}
+function drawRivet(c, x, y, r, ink) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.strokeStyle = ink;
+  c.lineWidth = 1.05;
+  c.stroke();
+}
+function paperFibres(ctx) {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 96;
+  const c = tile.getContext("2d");
+  const pixels = c.createImageData(96, 96);
+  let seed = 314159;
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+    const i = (y * 96 + x) * 4;
+    const light = seed >>> 31 ? 255 : 0;
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = light;
+    pixels.data[i + 3] = 2 + (seed >>> 26) * 0.19 + ((x + y) % 8 < 2 ? 3 : 0);
+  }
+  c.putImageData(pixels, 0, 0);
+  return ctx.createPattern(tile, "repeat");
+}
+function archiveHalftone(c, intercept, spread2, height5, ink) {
+  c.fillStyle = ink;
+  c.beginPath();
+  for (let y = 0; y < height5; y += 7) {
+    for (let x = y % 14 ? 3.5 : 0; x <= 640; x += 7) {
+      const coverage = 1 - Math.abs(y + 0.71 * x - intercept) / spread2;
+      if (coverage <= 0.04) continue;
+      const radius = 2.1 * Math.sqrt(coverage);
+      c.moveTo(x + radius, y);
+      c.arc(x, y, radius, 0, Math.PI * 2);
+    }
+  }
+  c.fill();
+}
+function archiveGround(c, card, fibres) {
+  c.fillStyle = "#2f333d";
+  c.fill(new Path2D("M0 380L190 245H230L0 408Z M640 106L548 170H495L640 69Z"));
+  archiveHalftone(c, 518, 95, 608, "#626872");
+  stroke(c, "M32 134V463L51 482 M607 128V189 M607 405V485L587 505 M40 477L120 420 M533 177L601 129", "#636a76", 1);
+  c.beginPath();
+  for (let i = 0; i < 34; i++) {
+    const y = 151 + i * 9;
+    c.moveTo(32, y);
+    c.lineTo(32 + (i % 5 === 0 ? 12 : 4), y);
+  }
+  c.stroke();
+  c.save();
+  c.translate(607, 204);
+  c.rotate(Math.PI / 2);
+  c.font = "600 13px Consolas, monospace";
+  c.textAlign = "left";
+  c.fillStyle = "#a2a8b1";
+  c.fillText("ARCHIVE // UNIT-" + String(card.seriesId || 1).padStart(2, "0"), 0, 0);
+  c.restore();
+  for (const [x, y] of [[32, 120], [603, 505], [100, 500]]) {
+    stroke(c, `M${x - 7} ${y}h14 M${x} ${y - 7}v14`, "#9298a3", 1);
+  }
+  c.globalAlpha = 0.58;
+  c.fillStyle = fibres;
+  c.fillRect(0, 0, 640, 612);
+}
+function archiveTrim(c) {
+  c.save();
+  c.strokeStyle = "#424751";
+  c.lineWidth = 1;
+  c.strokeRect(3.5, 3.5, 633, 889);
+  c.strokeRect(6.5, 6.5, 627, 883);
+  stroke(c, "M259 39l9 -13 M267 39l9 -13 M275 39l9 -13", "#454953", 2.3);
+  c.setLineDash([2, 5]);
+  stroke(c, "M18 606H165L210 576H533L565 552H622", "#a2a6ad", 1.2);
+  c.restore();
+}
+function standardGround(c, card, rank, fibres) {
+  if (rank === 1) {
+    c.fillStyle = "#0c1016";
+    c.fillRect(0, 0, 640, 896);
+    c.save();
+    clipTitaniumWindow(c);
+    c.fillStyle = linear(c, 45, 24, 565, 595, [[0, "#1c2531"], [1, "#10151d"]]);
+    c.fillRect(0, 0, 640, 600);
+    c.fillStyle = linear(c, 155, 145, 380, 570, [[0, "#738eab00"], [0.42, "#738eab2b"], [0.53, "#9ebbd834"], [1, "#738eab00"]]);
+    c.fillRect(0, 0, 640, 600);
+    brush(c, "#bad1eb11", "#05091037", 3.6);
+    c.save();
+    c.translate(247, 284);
+    c.scale(2.06, 2.06);
+    c.lineJoin = "bevel";
+    const mark2 = classMarks[card.classId] || classMarks.ex;
+    stroke(c, mark2, "#060a11a6", 8);
+    c.translate(-1, -1);
+    stroke(c, mark2, "#a4bfd73d", 6);
+    c.restore();
+    stroke(c, "M35 116V93H57 M583 128H605V151 M35 558V580H57 M583 526H604V504", "#8ca7bf9c", 1.2);
+    c.restore();
+    return;
+  }
+  const gradient2 = c.createLinearGradient(42, 0, 555, 612);
+  gradient2.addColorStop(0, "#23262d");
+  gradient2.addColorStop(1, "#16181e");
+  c.fillStyle = gradient2;
+  c.fillRect(0, 0, 640, 896);
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, 640, 601);
+  c.clip();
+  archiveGround(c, card, fibres);
+  c.restore();
+}
+function standardPanel(c, rank) {
+  if (rank === 0) {
+    fill(c, new Path2D(panel), "#0b0b0c");
+    return;
+  }
+  c.save();
+  c.clip(R_PANEL_PATH);
+  c.fillStyle = linear(c, 130, 560, 425, 885, [[0, "#1a222d"], [0.31, "#121720"], [1, "#0d1118"]]);
+  c.fillRect(12, 543, 616, 341);
+  c.fillStyle = "#05091035";
+  for (let x = 31; x < 628; x += 37) c.fillRect(x, 543, 8, 341);
+  c.beginPath();
+  for (let x = -190; x < 850; x += 5) {
+    c.moveTo(x, 543);
+    c.lineTo(x - 211, 884);
+  }
+  c.lineWidth = 0.8;
+  c.strokeStyle = "#bfcfe01a";
+  c.stroke();
+  c.restore();
+}
+function clipTitaniumWindow(c) {
+  c.clip(R_WINDOW_PATH);
+}
+function shadeTitaniumWindow(c) {
+  c.save();
+  clipTitaniumWindow(c);
+  c.lineJoin = "bevel";
+  c.strokeStyle = "#05080dc0";
+  c.lineWidth = 4;
+  c.stroke(R_WINDOW_PATH);
+  c.strokeStyle = "#05080d58";
+  c.lineWidth = 12;
+  c.stroke(R_WINDOW_PATH);
+  c.restore();
+}
+function titaniumBodies(c, legacyPainting, ink) {
+  const metal = ink || linear(c, 20, 0, 606, 865, titanium);
+  const chassis = [
+    [R_OUTER_FRAME_PATH, metal, "evenodd"],
+    [R_BRIDGE_PATH, metal],
+    [R_STAT_RAIL_PATH, metal],
+    [R_STAT_SOCKET_PATH, metal, "evenodd"],
+    [R_TOP_PLATE_PATH, ink || linear(c, 21, 19, 304, 65, serialPlate)],
+    [R_BADGE_PLATE_PATH, ink || linear(c, 490, 67, 621, 16, polishedPlate)]
+  ];
+  for (const [path, base, rule] of chassis) {
+    if (ink) fill(c, path, base, rule);
+    else drawBrushedMetalFill(c, path, base, 0.16, rule);
+  }
+  if (legacyPainting) {
+    c.save();
+    clipTitaniumWindow(c);
+    if (ink) fill(c, R_PAINTING_CLIPS, ink);
+    else drawBrushedMetalFill(c, R_PAINTING_CLIPS, metal, 0.16);
+    c.restore();
+  }
+}
+function drawTitaniumArmor(c, legacyPainting) {
+  c.save();
+  fill(c, R_BEVEL_LIP_PATH, linear(c, 12, 0, 628, 375, [[0, "#435063"], [0.11, "#111923"], [0.48, "#566579"], [1, "#1b2431"]]));
+  fill(c, R_BADGE_HOUSING_PATH, linear(c, 480, 14, 606, 112, [[0, "#394453"], [0.42, "#101821"], [1, "#0b111a"]]));
+  stroke(c, R_BRIDGE, "#070b10", 11);
+  titaniumBodies(c, legacyPainting);
+  stroke(c, "M44 12H608L628 32V852L596 884H44L12 852V44Z", "#101720", 1.6);
+  stroke(c, "M3.5 23V873L23 892.5H617L636.5 873V23L617 3.5H23Z", "#dbebfc66", 1);
+  fill(c, new Path2D("M488 77H626V93H482Z"), "#080c12");
+  stroke(c, "M483 93H626", "#778697", 1);
+  stroke(c, "M478 72L493 29M482 72L493 41", "#647388", 1.1);
+  stroke(c, "M513 23h21m-24 4h9 M586 63h14", "#3d4c60", 1.25);
+  stroke(c, "M19 69H160m6 0h13", TITANIUM_ACCENT, 2.4);
+  c.font = "900 46px Bahnschrift, Arial, sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  c.fillStyle = "#f2f7fd";
+  c.fillText("R", 556.8, 60);
+  c.fillStyle = "#10151d";
+  c.fillText("R", 556, 59);
+  for (const [x, y] of R_RIVETS) {
+    drawRivet(c, x, y, 3.8, "#3b4858");
+    fill(c, new Path2D(`M${x - 2.3} ${y - 1.3}l2.3 -1.4 2.3 1.4v2.6l-2.3 1.4-2.3-1.4Z`), "#161e2a");
+  }
+  stroke(c, "M279 889H361 M302 887V891 M311 887V891 M320 886V892 M329 887V891 M338 887V891", "#364456", 1.25);
+  c.restore();
+}
+function silverStamp(c, ink) {
+  c.save();
+  c.lineJoin = "bevel";
+  stroke(c, R_BEVEL_RIM_PATH, ink, 1.5);
+  stroke(c, "M22 14H316L290 72 M490 70L506 17H621 M605 70H568 M37 608H111L100 671H25Z", ink, 1.5);
+  stroke(c, "M19 594H166L209 565H534L564 540H621 M37 792L46 797H594L603 792 M304 821H336L340 825", ink, 1.35);
+  stroke(c, "M75 683.5H608 M320 810V819 M320 858V868 M289 891H351", ink, 1);
+  for (const [x, y] of R_RIVETS) drawRivet(c, x, y, 3.2, ink);
+  for (let i = 0; i < 8; i++) {
+    const x = 537 + i * 8;
+    stroke(c, `M${x} 678l-3 ${i % 3 ? 5 : 9}`, ink, 1.4);
+  }
+  c.restore();
+}
+function standardPortrait(c, subject, rank = 0) {
+  if (rank === 1) {
+    c.save();
+    clipTitaniumWindow(c);
+    if (subject.transparent) drawStandardSubject(c, subject, 18, 22, 604, 575, R_WINDOW_TOP + 2);
+    else {
+      c.clip(R_PAINTING_PATH);
+      drawStandardSubject(c, subject, 50, 88, 540, 468);
+    }
+    c.restore();
+    return;
+  }
+  if (subject.transparent) drawStandardSubject(c, subject, 0, 19, 640, 597, 10);
+  else drawStandardSubject(c, subject, 58, 92, 524, 490);
+}
+function insetTitaniumPainting(c) {
+  c.save();
+  clipTitaniumWindow(c);
+  c.lineJoin = "bevel";
+  c.strokeStyle = "#0a0f17";
+  c.lineWidth = 6;
+  c.stroke(R_PAINTING_PATH);
+  c.strokeStyle = "#7f90a4";
+  c.lineWidth = 1.2;
+  c.stroke(R_PAINTING_PATH);
+  c.restore();
+}
+function paintArchiveFoilArea(canvas, subject, pending) {
+  const c = canvas.getContext("2d");
+  c.save();
+  c.scale(canvas.width / 640, canvas.height / 896);
+  c.clearRect(0, 0, 640, 896);
+  c.fillStyle = "#fff";
+  if (!pending) {
+    c.fill(new Path2D("M0 66H286L311 0H493L461 99H640V539H564L537 563H209L166 592H0Z"));
+    c.globalCompositeOperation = "destination-out";
+    if (subject) standardPortrait(c, subject);
+    else c.fillRect(166, 230, 304, 177);
+    c.globalCompositeOperation = "source-over";
+  }
+  c.strokeStyle = "#fff";
+  c.lineWidth = 7;
+  c.strokeRect(3.5, 3.5, 633, 889);
+  c.restore();
+}
+function paintVarnish(c, subject, pending) {
+  if (!subject || pending) return;
+  standardPortrait(c, subject, 1);
+  c.globalCompositeOperation = "source-in";
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, 640, 896);
+  c.globalCompositeOperation = "source-over";
+}
+function paintSpotPlate(canvas, subject, pending, varnishOnly = false) {
+  const c = canvas.getContext("2d");
+  c.save();
+  c.scale(canvas.width / 640, canvas.height / 896);
+  c.clearRect(0, 0, 640, 896);
+  const legacyPainting = Boolean(subject && !subject.transparent);
+  paintVarnish(c, subject, pending);
+  if (varnishOnly) c.globalCompositeOperation = "destination-out";
+  fill(c, R_MATTE_PATH, "#0000ff", "evenodd");
+  titaniumBodies(c, legacyPainting, "#ff0000");
+  silverStamp(c, "#00ff00");
+  c.restore();
+}
+function reflectStandardFront(varnish, scratch, shift, legacyPainting) {
+  const center = 580 + shift;
+  const coat = scratch.getContext("2d");
+  coat.save();
+  coat.setTransform(scratch.width / 640, 0, 0, scratch.height / 896, 0, 0);
+  coat.clearRect(0, 0, 640, 896);
+  coat.drawImage(varnish, 0, 0, 640, 896);
+  coat.globalCompositeOperation = "source-in";
+  const strip = linear(coat, center - 92, 315, center + 90, 223, [
+    [0, "#eaf5ff00"],
+    [0.35, "#eaf5ff0a"],
+    [0.5, "#eff8ff3b"],
+    [0.57, "#eaf5ff18"],
+    [1, "#eaf5ff00"]
+  ]);
+  coat.fillStyle = strip;
+  coat.fillRect(0, 0, 640, 896);
+  coat.globalCompositeOperation = "source-over";
+  const panelSheen = linear(coat, center - 400, 640, center + 100, 480, [[0, "#b8d7ff00"], [0.53, "#b8d7ff08"], [1, "#b8d7ff00"]]);
+  fill(coat, R_MATTE_PATH, panelSheen, "evenodd");
+  const satin = linear(coat, center - 385, 310, center + 82, 170, [
+    [0, "#dcf0ff00"],
+    [0.3, "#dcf0ff13"],
+    [0.52, "#eff8ff3d"],
+    [0.63, "#d6edff2a"],
+    [1, "#dcf0ff00"]
+  ]);
+  titaniumBodies(coat, legacyPainting, satin);
+  const silver = linear(coat, center - 380, 310, center + 20, 108, [
+    [0, "#65748719"],
+    [0.31, "#99a8bb44"],
+    [0.48, "#f4f8ffe6"],
+    [0.54, "#ccd6e175"],
+    [0.78, "#58647633"],
+    [1, "#95a3b719"]
+  ]);
+  silverStamp(coat, silver);
+  coat.restore();
+}
+function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, time = 0) {
+  const legacyPainting = Boolean(subject && !subject.transparent);
+  const shift = Math.round(tilt * 320 - lift * 190);
+  const viewGate = 0.2 + 0.8 * Math.min(1, Math.hypot(tilt, lift) / 0.32);
+  if (!pending) {
+    titaniumWindowScratch ??= document.createElement("canvas");
+    if (titaniumWindowScratch.width !== 640 || titaniumWindowScratch.height !== 896) {
+      titaniumWindowScratch.width = 640;
+      titaniumWindowScratch.height = 896;
+    }
+    const wc = titaniumWindowScratch.getContext("2d");
+    wc.setTransform(1, 0, 0, 1, 0, 0);
+    wc.clearRect(0, 0, 640, 896);
+    wc.save();
+    clipTitaniumWindow(wc);
+    wc.globalAlpha = viewGate;
+    const wash = linear(wc, 60 + shift, 20, 580 + shift, 590, [
+      [0, "#44ebff00"],
+      [0.22, "#66dcff12"],
+      [0.43, "#9b6bff25"],
+      [0.58, "#ff6ec72b"],
+      [0.74, "#ffe79b18"],
+      [1, "#44ebff00"]
+    ]);
+    wc.fillStyle = wash;
+    wc.fillRect(0, 0, 640, 610);
+    wc.restore();
+    if (subject) {
+      wc.save();
+      wc.globalCompositeOperation = "destination-out";
+      wc.globalAlpha = 0.65;
+      standardPortrait(wc, subject, 1);
+      wc.globalAlpha = 1;
+      const faceQuiet = wc.createRadialGradient(320, 225, 25, 320, 225, 125);
+      faceQuiet.addColorStop(0, "#000000d9");
+      faceQuiet.addColorStop(1, "#00000000");
+      wc.fillStyle = faceQuiet;
+      wc.fillRect(160, 60, 320, 330);
+      wc.restore();
+    }
+    c.save();
+    c.globalCompositeOperation = "screen";
+    c.drawImage(titaniumWindowScratch, 0, 0, 640, 896);
+    c.restore();
+  }
+  c.save();
+  c.globalCompositeOperation = "screen";
+  c.globalAlpha = viewGate;
+  const anodized = linear(c, 30 + shift, 20, 610 + shift, 870, [
+    [0, "#4be9ff00"],
+    [0.24, "#63cfff22"],
+    [0.44, "#9e75ff46"],
+    [0.59, "#ff81ca4a"],
+    [0.74, "#ffe6a02c"],
+    [1, "#58f2ff00"]
+  ]);
+  titaniumBodies(c, legacyPainting, anodized);
+  const rimPrism = linear(c, 40 + shift * 0.7, 860, 600 + shift * 0.7, 40, [
+    [0, "#62f5ff44"],
+    [0.33, "#ff77cf44"],
+    [0.66, "#ffe97d44"],
+    [1, "#9d74ff44"]
+  ]);
+  silverStamp(c, rimPrism);
+  c.restore();
+}
+var TITANIUM_ACCENT, R_BRIDGE, R_WINDOW_TOP, R_WINDOW_PATH, R_MATTE_PATH, R_OUTER_FRAME_PATH, R_BEVEL_LIP_PATH, R_BEVEL_RIM_PATH, R_PANEL_PATH, R_BRIDGE_PATH, R_TOP_PLATE_PATH, R_BADGE_HOUSING_PATH, R_BADGE_PLATE_PATH, R_STAT_RAIL_PATH, R_STAT_SOCKET_PATH, R_PAINTING_PATH, R_PAINTING_CLIPS, R_RIVETS, titanium, polishedPlate, serialPlate, classMarks, brushPaths, panel, titaniumWindowScratch;
+var init_standardPrint = __esm({
+  "../scene/standardPrint.js"() {
+    init_thumbnailCanvas();
+    init_subjectArt();
+    TITANIUM_ACCENT = "#8ed2ff";
+    R_BRIDGE = "M12 597H167L210 568H535L565 543H628";
+    R_WINDOW_TOP = 18;
+    R_WINDOW_PATH = new Path2D(`M314.2 ${R_WINDOW_TOP}H486L456 112H622V543H565L535 568H210L167 597H18V72H290Z`);
+    R_MATTE_PATH = new Path2D("M0 0H640V896H0Z");
+    R_MATTE_PATH.addPath(R_WINDOW_PATH);
+    R_OUTER_FRAME_PATH = new Path2D("M2 2H638V894H2Z M44 12H608L628 32V852L596 884H44L12 852V44Z");
+    R_BEVEL_LIP_PATH = new Path2D("M12 72H18V595H12Z M314 12H488L486 18H312Z M622 112H628V543H622Z");
+    R_BEVEL_RIM_PATH = "M17 77V570L29 585 M316 17H485 M622 115V528L610 539 M44 12L12 44 M12 852L44 884 M596 884L628 852";
+    R_PANEL_PATH = new Path2D(R_BRIDGE + "V884H12Z");
+    R_BRIDGE_PATH = new Path2D("M12 594H166L209 565H534L564 540H628V546H566L536 571H211L168 600H12Z");
+    R_TOP_PLATE_PATH = new Path2D("M14 14H316L290 72H14Z");
+    R_BADGE_HOUSING_PATH = new Path2D("M488 12H628V112H456Z");
+    R_BADGE_PLATE_PATH = new Path2D("M506 17H621L605 70H490Z");
+    R_STAT_RAIL_PATH = new Path2D("M12 791H36L46 797H594L604 791H628V805H605L595 802H45L35 805H12Z");
+    R_STAT_SOCKET_PATH = new Path2D("M300 821H336L340 825V853L336 857H304L300 853Z M304 825H336V853H304Z");
+    R_PAINTING_PATH = new Path2D("M60 88H580L590 98V546L580 556H60L50 546V98Z");
+    R_PAINTING_CLIPS = new Path2D("M46 104V94L56 84H84L80 91H60L53 98V104Z M556 84H584L594 94V104H587V98L580 91H560Z M46 540H53V546L60 553H80L84 560H56L46 550Z M587 540H594V550L584 560H556L560 553H580L587 546Z");
+    R_RIVETS = [[18, 23], [627, 13], [18, 875], [622, 875]];
+    titanium = [[0, "#596679"], [0.29, "#8e9eaf"], [0.49, "#c8d4e0"], [0.56, "#9aa8ba"], [0.74, "#728194"], [1, "#536073"]];
+    polishedPlate = [[0, "#596679"], [0.25, "#b6c5d4"], [0.45, "#edf4fb"], [0.51, "#c2cfdd"], [0.76, "#8e9eaf"], [1, "#c8d4e0"]];
+    serialPlate = [[0, "#a8b6c8"], [0.28, "#dde5ef"], [0.56, "#bac6d6"], [0.73, "#d5e0ec"], [1, "#95a5b9"]];
+    classMarks = {
+      saber: "M-112 85L71 -100L112 -118L96 -74L-85 110ZM-90 50L-49 91",
+      caster: "M0 -120L69 -24L0 33L-69 -24ZM0 33V116M-97 11L-72 60L-27 78M97 11L72 60L27 78",
+      shielder: "M0 -116L102 -76L84 27L48 83L0 119L-48 83L-84 27L-102 -76ZM0 -84V81",
+      ranger: "M-104 -76Q72 -85 89 101L8 5ZM-75 89L90 -77M42 -73L96 -84L85 -32",
+      ex: "M0 -118L112 -13L0 119L-112 -13ZM-112 -13H112M0 -118L-38 -13L0 119L38 -13Z"
+    };
+    brushPaths = /* @__PURE__ */ new Map();
+    panel = "M0 601H167L210 572H535L565 547H640V805H0Z";
+  }
+});
+
+// ../scene/archiveFoil.js
+function drawArchiveFoil(c, tilt, lift, back = false) {
+  c.save();
+  const cx2 = 320 + (tilt * 0.93 - lift * 0.46) * 640 / 0.81;
+  const stops = [[0, "#ff66c44c"], [0.2, "#ffe45e50"], [0.42, "#5effcb50"], [0.64, "#48d9ff50"], [0.84, "#ad75ff50"], [1, "#ff66c44c"]];
+  const wash = c.createLinearGradient(cx2 - 260, 720, cx2 + 260, 180);
+  for (const [p, ink] of stops) wash.addColorStop(p, ink.slice(0, 7) + (back ? "0e" : "16"));
+  c.fillStyle = wash;
+  c.fillRect(0, 0, 640, 896);
+  const g = c.createLinearGradient(cx2 - 210, 610, cx2 + 210, 270);
+  for (const [p, ink] of stops) g.addColorStop(p, ink);
+  c.globalAlpha *= back ? 0.45 : 0.82;
+  c.strokeStyle = g;
+  c.lineWidth = 1.5;
+  c.beginPath();
+  for (let x = -900; x < 1550; x += pitch2) {
+    c.moveTo(x, 0);
+    c.lineTo(x + 896, 896);
+  }
+  c.stroke();
+  const g2 = c.createLinearGradient(cx2 + 210, 610, cx2 - 210, 270);
+  for (const [p, ink] of stops) g2.addColorStop(p, ink);
+  c.strokeStyle = g2;
+  c.beginPath();
+  for (let x = -900; x < 1550; x += pitch2) {
+    c.moveTo(x, 0);
+    c.lineTo(x - 896, 896);
+  }
+  c.stroke();
+  const palette = ["#ff77d6", "#ffe768", "#5ff5ff", "#c28fff"];
+  for (let i = 0; i < 55; i++) {
+    const x = (i * 281 + 37) % 640, y = (i * 157 + i * i * 3 + 19) % 896;
+    const phase = (x / 640 - 0.5) * 0.81 + (0.5 - y / 896) * 0.62 - tilt * 0.93 + lift * 0.46;
+    const band = Math.exp(-phase * phase / 0.09);
+    if (band < 0.08) continue;
+    c.save();
+    c.globalAlpha *= 0.18 + 0.34 * band;
+    c.fillStyle = palette[i % palette.length];
+    const r = 1.5 + i % 5 * 0.48;
+    c.beginPath();
+    c.moveTo(x, y - r * 1.6);
+    c.lineTo(x + r * 0.3, y - r * 0.3);
+    c.lineTo(x + r, y);
+    c.lineTo(x + r * 0.3, y + r * 0.3);
+    c.lineTo(x, y + r * 1.6);
+    c.lineTo(x - r * 0.3, y + r * 0.3);
+    c.lineTo(x - r, y);
+    c.lineTo(x - r * 0.3, y - r * 0.3);
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+  c.restore();
+}
+var pitch2, columns, archiveFoilOptics;
+var init_archiveFoil = __esm({
+  "../scene/archiveFoil.js"() {
+    init_thumbnailCanvas();
+    pitch2 = 25;
+    columns = (640 / pitch2).toFixed(1);
+    archiveFoilOptics = `
+vec3 archiveFoil(vec3 ink, vec2 uv, vec2 tilt, float coverage, float strength) {
+  vec2 paper = uv * vec2(1.,1.4);
+  vec2 grid = vec2(paper.x + paper.y, paper.x - paper.y) * ${columns};
+  vec2 aa = max(fwidth(grid)*.5, vec2(.012));
+  vec2 dist = abs(fract(grid + .5) - .5);
+  vec2 lines = 1. - smoothstep(vec2(.040)-aa, vec2(.040)+aa, dist);
+  lines = mix(lines, vec2(.08), smoothstep(vec2(.26),vec2(.52),aa));
+  float thread = max(lines.x,lines.y);
+  float phase = dot(uv-.5,vec2(.81,.62)) - dot(tilt,vec2(.93,-.46)) + .14*sin(uTime*.48);
+  float beam = exp(-phase*phase/.085);
+  float specPhase = uv.x*.88 - uv.y*.56 + dot(tilt,vec2(1.08,-.64)) + .11*uTime;
+  vec3 prism = kiraPrism(specPhase + .18*(lines.x - lines.y));
+  vec3 veil = kiraPrism(specPhase + .37);
+  vec3 fleck = kiraDust(uv,vec2(22.,30.),tilt,uTime*.45,.88,0.);
+  vec3 tintFleck = fleck * (.65 + .65*kiraPrism(uv.x*1.7 + uv.y*1.1 + uTime*.2));
+  float white = smoothstep(.62,.94,dot(ink,vec3(.213,.715,.072)));
+  float coat = coverage*strength;
+  vec3 borderTint = mix(vec3(.78,.84,.94),prism,.45);
+  ink = mix(ink,borderTint,white*thread*(.22+.26*beam)*coat);
+  return kiraScreen(ink,coat*(prism*thread*(.09+.21*beam) + veil*(.032+.055*beam) + tintFleck*(.14+.32*beam)));
+}
+`;
+  }
+});
+
+// ../scene/backPrint.js
+function polygon(ctx, points, fill2, stroke3, width5 = 1) {
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.closePath();
+  if (fill2) {
+    ctx.fillStyle = fill2;
+    ctx.fill();
+  }
+  if (stroke3) {
+    ctx.strokeStyle = stroke3;
+    ctx.lineWidth = width5;
+    ctx.stroke();
+  }
+}
+function line(ctx, points, color, width5 = 1) {
+  if (!color) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.lineWidth = width5;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+function register(ctx, ink) {
+  ctx.save();
+  for (const [x, y] of [[44, 45], [596, 45], [44, 851], [596, 851]]) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, 2 * Math.PI);
+    ctx.stroke();
+    line(ctx, [x - 13, y, x + 13, y], ink);
+    line(ctx, [x, y - 13, x, y + 13], ink);
+  }
+  ctx.restore();
+}
+function circuitRun(d) {
+  return [58 + d, 308, 58 + d, 202 + d, 135 + d, 125 + d, 301 + d, 125 + d, 329 + d, 97 + d];
+}
+function turnEmblem(ctx, rank) {
+  ctx.translate(320, 434);
+  ctx.scale(emblemScale[rank], emblemScale[rank]);
+  ctx.translate(-320, -434);
+}
+function drawDie(ctx, rank, inks) {
+  if (rank === 2) return;
+  const [shadow, body, bevel, edge] = inks;
+  if (rank === 3) {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 0);
+      ctx.scale(side, 1);
+      polygon(ctx, [10, 178, 174, 231, 238, 303, 204, 408, 181, 355, 207, 308, 152, 255, 10, 208], body, bevel, 2);
+      polygon(ctx, [15, 180, 175, 232, 235, 302, 218, 305, 164, 249, 15, 198], bevel);
+      polygon(ctx, [175, 240, 222, 294, 203, 295, 164, 250], edge);
+      polygon(ctx, [220, 438, 195, 560, 135, 618, 8, 707, 36, 649, 149, 557, 181, 494], body, bevel, 2);
+      polygon(ctx, [195, 554, 188, 573, 12, 707, 73, 638], bevel);
+      line(ctx, [228, 434, 206, 560, 135, 631, 13, 716], edge, 2.5);
+      for (let i = 0; i < 4; i++) {
+        const x = 125 + 10 * i, y = 270 + i * 4;
+        line(ctx, [x, y, x + 7, y + 11], edge, 2);
+      }
+      ctx.restore();
+    }
+    return;
+  }
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(320, 0);
+    ctx.scale(side, 1);
+    polygon(ctx, [0, 95, 107, 263, 62, 333, 0, 257], side > 0 ? bevel : body, bevel, 2);
+    polygon(ctx, [0, 95, 63, 333, 0, 257], side > 0 ? body : shadow);
+    polygon(ctx, [117, 258, 228, 417, 146, 502, 97, 414, 65, 338], side > 0 ? shadow : body, bevel, 2);
+    polygon(ctx, [117, 258, 227, 417, 188, 430, 158, 361], bevel);
+    polygon(ctx, [193, 445, 232, 425, 104, 633, 67, 599], body, bevel, 2);
+    polygon(ctx, [98, 639, 0, 785, 0, 598, 56, 560], side > 0 ? body : bevel, bevel, 2);
+    polygon(ctx, [65, 607, 0, 785, 6, 660], side > 0 ? shadow : body);
+    polygon(ctx, [188, 268, 273, 379, 247, 396, 218, 329], body, bevel, 2);
+    polygon(ctx, [231, 525, 253, 495, 210, 595, 175, 627], body, bevel, 1.5);
+    line(ctx, [0, 95, 106, 263, 164, 340], edge, 3);
+    line(ctx, [228, 431, 103, 636, 0, 785], edge, 2);
+    for (let i = 1; i < 8; i++) {
+      const y = 10 * i;
+      line(ctx, [1, 111 + y * 1.5, y * 0.65, 212 + y], bevel, 1.1);
+    }
+    ctx.restore();
+  }
+}
+function crystalFloor(ctx, tiltX = 0, tiltY = 0) {
+  const well = ctx.createRadialGradient(320 - tiltX * 48, 434 - tiltY * 48, 12, 320, 434, 300);
+  well.addColorStop(0, "#b2bdd4");
+  well.addColorStop(1, "#cbd4e4");
+  aperture(ctx, 4, well);
+  ctx.save();
+  ctx.clip();
+  for (const [width5, ink] of [[21, "#4351720b"], [12, "#43517213"], [5, "#43517220"]]) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function archiveBackDie(ctx, maskInk, tiltX = 0, tiltY = 0) {
+  polygon(ctx, outline, null, maskInk || "#606875", 2.4);
+  ctx.save();
+  ctx.translate(320, 448);
+  ctx.scale(0.974, 0.981);
+  ctx.translate(-320, -448);
+  polygon(ctx, outline, null, maskInk || "#424955", 1.4);
+  ctx.restore();
+  register(ctx, maskInk || "#8a929d");
+  ctx.save();
+  turnEmblem(ctx, 0);
+  for (const [i, blade] of emblem.entries()) {
+    if (!maskInk) {
+      ctx.save();
+      ctx.translate(-1.1 + tiltX * 1.6, -1.8 - tiltY * 1.6);
+      polygon(ctx, blade, "#0d1015", "#14171c", 2);
+      ctx.restore();
+    }
+    polygon(ctx, blade, maskInk || ["#838d9c", "#78828f", "#8a93a2"][i]);
+  }
+  ctx.restore();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = "600 17px Consolas, monospace";
+  ctx.fillStyle = maskInk || "#a1a8b3";
+  ctx.fillText("N // STANDARD ARCHIVE", 320, 788);
+  for (let i = 0; i < 29; i++) {
+    ctx.fillRect(265 + i * 3.8, 801, i % 3 === 0 ? 2.2 : 1.1, i % 5 === 0 ? 12 : 8);
+  }
+}
+function standardBackDie(ctx, rank, ink) {
+  if (!rank) return archiveBackDie(ctx, ink);
+  polygon(ctx, outline, null, ink, rank ? 2.5 : 2);
+  register(ctx, ink);
+  ctx.save();
+  turnEmblem(ctx, rank);
+  for (const blade of emblem) polygon(ctx, blade, ink);
+  ctx.restore();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = "600 15px Consolas, monospace";
+  ctx.fillStyle = ink;
+  ctx.fillText("R // TITANIUM EDITION", 320, 806);
+}
+function standardBackPaper(ctx, rank) {
+  if (!rank) {
+    ctx.fillStyle = "#1b1e24";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    polygon(ctx, [0, 0, 478, 0, 0, 335], "#262a33");
+    polygon(ctx, [640, 466, 640, 896, 68, 896], "#262a33");
+    archiveHalftone(ctx, 321, 42, 338, "#464d58");
+    archiveHalftone(ctx, 924, 46, 896, "#383e49");
+    for (let i = 0; i < 5; i++) {
+      const x = 109 + i * 11;
+      line(ctx, [x, 78, x + 10, 63], "#737c89", 3);
+      line(ctx, [665 - x, 764, 655 - x, 779], "#737c89", 3);
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.58;
+    ctx.fillStyle = paperFibres(ctx);
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.restore();
+    archiveBackDie(ctx);
+    return;
+  }
+  const substrate = ctx.createLinearGradient(32, 32, 586, 850);
+  substrate.addColorStop(0, "#232a35");
+  substrate.addColorStop(1, "#151a22");
+  ctx.fillStyle = substrate;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  if (rank) {
+    ctx.save();
+    ctx.transform(1, -0.09, 0, 1, 0, 0);
+    let seed = 71243;
+    for (let y = 0; y < 960; y += 1.7) {
+      seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+      const x = (seed >>> 18) % 930 - 270;
+      ctx.fillStyle = seed & 256 ? "#d0e0f415" : "#03060b4d";
+      ctx.fillRect(x, y, 65 + (seed >>> 6) % 520, 0.78);
+    }
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.translate(0.8, 1.1);
+  standardBackDie(ctx, rank, "#090e14");
+  ctx.translate(-1.6, -2.2);
+  standardBackDie(ctx, rank, "#4f5d6e");
+  ctx.restore();
+  const ink = ctx.createLinearGradient(142, 190, 498, 640);
+  for (const [at, color] of [[0, "#596679"], [0.37, "#8e9eaf"], [0.5, "#c1ccd8"], [0.64, "#728194"], [1, "#536073"]]) ink.addColorStop(at, color);
+  standardBackDie(ctx, rank, ink);
+}
+function drawCardBack(ctx, rank) {
+  ctx.save();
+  if (rank < 2) {
+    standardBackPaper(ctx, rank);
+    ctx.restore();
+    return;
+  }
+  const substrate = rank === 2 || rank === 4 ? ctx.createRadialGradient(320, 420, 16, 320, 448, 547) : ctx.createLinearGradient(30, 0, 585, HEIGHT);
+  const stock = substrateInks[Math.max(0, rank - 1)];
+  substrate.addColorStop(0, stock[0]);
+  substrate.addColorStop(0.28, stock[1]);
+  substrate.addColorStop(0.65, stock[2]);
+  substrate.addColorStop(1, stock[3]);
+  ctx.fillStyle = substrate;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.save();
+  if (rank === 4) {
+    drawUrMachining(ctx);
+  } else {
+    drawEditionDie(ctx, rank);
+    if (rank === 2) printSrRecord(ctx);
+  }
+  ctx.restore();
+  drawDie(ctx, rank, dies2[rank]);
+  if (rank === 4) crystalFloor(ctx);
+  drawLogo(ctx, rank);
+  ctx.restore();
+}
+function drawLogo(ctx, rank) {
+  const enamel = rank >= 2;
+  ctx.save();
+  turnEmblem(ctx, rank);
+  const alloy = ctx.createLinearGradient(110, 270, 477, 578);
+  alloy.addColorStop(0, enamel ? dies2[rank][2] : "#56606a");
+  alloy.addColorStop(0.35, enamel ? dies2[rank][0] : "#323b44");
+  alloy.addColorStop(0.52, enamel ? dies2[rank][3] : dies2[rank][2]);
+  alloy.addColorStop(0.7, enamel ? dies2[rank][1] : "#38414b");
+  alloy.addColorStop(1, enamel ? dies2[rank][0] : "#252d35");
+  for (const blade of emblem) {
+    ctx.save();
+    ctx.translate(1.5, 4);
+    polygon(ctx, blade, enamel ? dies2[rank][0] : "#090c10", enamel ? dies2[rank][0] : "#0e1318", 2);
+    ctx.restore();
+    polygon(ctx, blade, alloy, dies2[rank][2], 1.7);
+  }
+  const edge = enamel ? dies2[rank][3] : rank === 1 ? "#798590" : "#565f69";
+  line(ctx, [126, 446, 234, 307, 370, 307], edge, 2.5);
+  line(ctx, [516, 416, 407, 557, 271, 557], edge, 2);
+  if (rank >= 2) {
+    line(ctx, [218, 326, 234, 307, 279, 307], rank === 2 ? dies2[2][3] : rank === 4 ? "#efdfc9" : champagne.peak, 2);
+    line(ctx, [449, 502, 407, 557, 375, 557], rank === 2 ? dies2[2][2] : rank === 4 ? "#c8d8e8" : champagne.face, 1.5);
+  }
+  ctx.restore();
+}
+function aperture(ctx, rank, ink) {
+  if (rank === 3) {
+    polygon(ctx, [
+      320,
+      207,
+      466,
+      259,
+      522,
+      315,
+      492,
+      493,
+      463,
+      555,
+      320,
+      662,
+      177,
+      555,
+      148,
+      493,
+      118,
+      315,
+      174,
+      259
+    ], ink);
+  } else if (rank === 4) {
+    polygon(ctx, [320, 137, 523, 434, 320, 731, 117, 434], ink);
+  }
+}
+function makeBackMask(rank) {
+  const width5 = rank === 3 ? 1536 : 768, height5 = Math.round(width5 * HEIGHT / WIDTH);
+  const plate2 = document.createElement("canvas");
+  plate2.width = width5;
+  plate2.height = height5;
+  const ctx = plate2.getContext("2d", { willReadFrequently: true, alpha: false });
+  ctx.scale(width5 / WIDTH, height5 / HEIGHT);
+  const data = new Uint8Array(width5 * height5 * 4);
+  function channel(index, draw) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    draw();
+    const rgba = ctx.getImageData(0, 0, width5, height5).data;
+    for (let i = 0; i < rgba.length; i += 4) data[i + index] = rgba[i];
+  }
+  channel(0, () => {
+    if (rank < 2) return standardBackDie(ctx, rank, "#fff");
+    if (rank !== 2 && rank !== 3) polygon(ctx, outline, null, "#767676", 3);
+    drawDie(ctx, rank, ["#383838", "#666666", "#979797", "#b4b4b4"]);
+    ctx.save();
+    turnEmblem(ctx, rank);
+    for (const blade of emblem) polygon(ctx, blade, "#fff", "#eee", 1.7);
+    ctx.restore();
+  });
+  if (rank === 4) {
+    channel(1, () => line(ctx, circuitRun(0), "#fff", 1.3));
+    channel(2, () => {
+      ctx.save();
+      turnEmblem(ctx, 4);
+      for (const blade of emblem) polygon(ctx, blade, "#fff");
+      ctx.restore();
+    });
+  }
+  if (rank === 3) {
+    channel(2, () => {
+      const crystal = ctx.createLinearGradient(30, 200, 610, 695);
+      for (const [at, ink] of [[0, "#acacac"], [0.42, "#565656"], [0.67, "#484848"], [1, "#a0a0a0"]]) crystal.addColorStop(at, ink);
+      ctx.fillStyle = crystal;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      drawDie(ctx, rank, ["#666", "#888", "#bdbdbd", "#aaa"]);
+    });
+  }
+  if (rank >= 3) channel(3, () => aperture(ctx, rank, "#fff"));
+  return { data, width: width5, height: height5 };
+}
+var WIDTH, HEIGHT, emblem, outline, dies2, substrateInks, emblemScale;
+var init_backPrint = __esm({
+  "../scene/backPrint.js"() {
+    init_thumbnailCanvas();
+    init_opalPearl();
+    init_urBackFinish();
+    init_urBackMachining();
+    init_editionBackDie();
+    init_srBackFinish();
+    init_standardPrint();
+    init_archiveFoil();
+    init_kiraFoil();
+    WIDTH = 640;
+    HEIGHT = 896;
+    emblem = [
+      [126, 446, 234, 307, 372, 307, 344, 342, 253, 342, 180, 436, 232, 436, 300, 350, 350, 350, 264, 460, 140, 460],
+      [285, 516, 375, 400, 501, 400, 516, 416, 407, 557, 269, 557, 296, 522, 387, 522, 463, 424, 409, 424, 336, 516],
+      [198, 490, 212, 472, 427, 374, 414, 392]
+    ];
+    outline = [
+      38,
+      94,
+      94,
+      38,
+      525,
+      38,
+      602,
+      115,
+      602,
+      790,
+      535,
+      858,
+      116,
+      858,
+      38,
+      780
+    ];
+    dies2 = [
+      ["#20262b", "#2c343b", "#424a50", "#586269"],
+      ["#29323b", "#43515b", "#667480", "#96a7b1"],
+      ["#5b6575", "#9da5b2", "#dce3ee", "#ffffff"],
+      ["#100d18", champagne.valley, champagne.face, champagne.peak],
+      ["#6d7892", "#adb7c9", "#e2e6ed", "#fffdf6"]
+    ];
+    substrateInks = [
+      ["#30363d", "#151a20", "#222930", "#101419"],
+      ["#202020", "#1b1b1b", "#161616", "#101010"],
+      ["#1a122b", "#0d0916", "#181124", "#100c18"],
+      ["#dfe5ef", "#dbe1ec", "#cdd5e4", "#bcc7da"]
+    ];
+    emblemScale = [0.8, 0.84, 0.6, 0.49, 0.39];
+  }
+});
+
+// ../scene/srPressFoil.js
+function mountDisc(c, width5, height5) {
+  c.translate(width5 * discCenterX, height5 * discCenterY);
+  c.transform(1, 0, -skew, 1, 0, 0);
+  c.scale(width5, -width5);
+}
+function ring(c, r, color, weight) {
+  c.strokeStyle = color;
+  c.lineWidth = weight;
+  c.beginPath();
+  c.arc(0, 0, r, 0, Math.PI * 2);
+  c.stroke();
+}
+function stripRail(c, width5, height5, offset) {
+  c.moveTo((offset + stripSlope) * width5, 0);
+  c.lineTo(offset * width5, height5);
+}
+function stripPath(c, width5, height5) {
+  c.beginPath();
+  stripRail(c, width5, height5, stripMin);
+  c.lineTo(stripMax * width5, height5);
+  c.lineTo((stripMax + stripSlope) * width5, 0);
+  c.closePath();
+}
+function registerMarks(c, width5, height5) {
+  const x = width5 * (1 - discCenterX);
+  const unit = width5 / printWidth;
+  c.strokeStyle = "#c3d6e575";
+  c.lineWidth = unit;
+  c.beginPath();
+  for (const y of [height5 * 0.27, height5 * 0.7]) {
+    c.moveTo(x - 8 * unit, y);
+    c.lineTo(x + 8 * unit, y);
+    c.moveTo(x, y - 8 * unit);
+    c.lineTo(x, y + 8 * unit);
+    for (const dy of [-28, -22, -16, 16, 22, 28]) {
+      c.moveTo(x - 3 * unit, y + dy * unit);
+      c.lineTo(x + 3 * unit, y + dy * unit);
+    }
+  }
+  c.stroke();
+}
+function discPigment(color) {
+  const rgb = color.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
+  const lift = 220 / Math.max(96, ...rgb);
+  return "#" + rgb.map((channel) => Math.round(channel * lift).toString(16).padStart(2, "0")).join("");
+}
+function printSRDisc(c, width5, height5, color, seed) {
+  const index = seed % 113, phase = index % 11 * 0.27;
+  const unit = width5 / printWidth;
+  const pigment = discPigment(color);
+  c.save();
+  const ground = c.createLinearGradient(width5 * 0.9, 0, 0, height5);
+  ground.addColorStop(0, "#262e39");
+  ground.addColorStop(1, "#181e27");
+  c.fillStyle = ground;
+  c.fillRect(0, 0, width5, height5);
+  c.strokeStyle = "#d8edff18";
+  c.lineWidth = 0.65 * unit;
+  c.beginPath();
+  for (let y = -width5 * 0.14; y < height5; y += 3.2 * unit) {
+    c.moveTo(0, y);
+    c.lineTo(width5, y + width5 * 0.14);
+  }
+  c.stroke();
+  stripPath(c, width5, height5);
+  c.fillStyle = pigment + "4d";
+  c.fill();
+  c.save();
+  c.clip();
+  c.strokeStyle = "#e8f3fa2f";
+  c.lineWidth = 1.2 * unit;
+  c.beginPath();
+  for (let y = 0; y < height5 + width5; y += 22 * unit) {
+    c.moveTo(0, y);
+    c.lineTo(width5, y - width5 * 0.92);
+  }
+  c.stroke();
+  c.restore();
+  for (const [inset, ink, weight] of [[6e-3, "#e8f3fa7a", 1.7], [-2e-3, pigment + "86", 1.2]]) {
+    c.strokeStyle = ink;
+    c.lineWidth = weight * unit;
+    c.beginPath();
+    stripRail(c, width5, height5, stripMin + inset);
+    stripRail(c, width5, height5, stripMax - inset);
+    c.stroke();
+  }
+  registerMarks(c, width5, height5);
+  mountDisc(c, width5, height5);
+  const nickel = c.createLinearGradient(-outer, -outer, outer, outer);
+  nickel.addColorStop(0, "#3b4654");
+  nickel.addColorStop(0.47, "#596978");
+  nickel.addColorStop(1, "#343e4b");
+  c.fillStyle = nickel;
+  c.beginPath();
+  c.arc(0, 0, outer, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = pigment + "78";
+  c.fill();
+  for (let n = Math.ceil(inner * groovesPerWidth); n < outer * groovesPerWidth; n++) {
+    ring(c, n / groovesPerWidth, n % 5 === 0 ? "#d5e5ed41" : pigment + "4c", 18e-4);
+  }
+  ring(c, 0.0715, "#9fb2c466", 0.027);
+  for (const [r, weight] of [[0.058, 27e-4], [0.085, 18e-4], [0.113, 17e-4], [inner, 28e-4], [0.539, 25e-4], [0.552, 2e-3]]) {
+    ring(c, r, "#e8f3fa92", weight);
+  }
+  for (const side of [-1, 1]) {
+    c.beginPath();
+    for (let i = 0; i <= 360; i++) {
+      const a = Math.PI * i / 180;
+      const r = 0.477 + 8e-3 * Math.sin(a * 5 + phase) + side * 0.021 * Math.sin(a * 16 + phase + (side > 0 ? 0 : 0.34));
+      const x = r * Math.cos(a), y = r * Math.sin(a);
+      if (i === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    }
+    c.strokeStyle = side > 0 ? "#e8f3faaa" : SR_CYAN + "82";
+    c.lineWidth = 2e-3;
+    c.stroke();
+  }
+  c.beginPath();
+  for (let i = 0; i < 96; i++) {
+    if ((i / 32 + phase * 0.17) % 1 < 0.33) continue;
+    const a = Math.PI * 2 * i / 96 - Math.PI;
+    const end = i % 8 === 0 ? 0.596 : 0.587;
+    c.moveTo(Math.cos(a) * 0.577, Math.sin(a) * 0.577);
+    c.lineTo(Math.cos(a) * end, Math.sin(a) * end);
+  }
+  c.strokeStyle = "#dae4e5a6";
+  c.lineWidth = 25e-4;
+  c.stroke();
+  c.restore();
+}
+function reflectSRDisc(c, width5, height5, color, seed, tilt, lift, isFoil = false) {
+  const index = seed % 113;
+  const pigment = discPigment(color);
+  if (!isFoil) {
+    const center = -0.05 + Math.max(-0.1, Math.min(0.1, tilt * 0.34 - lift * 0.2));
+    const lineNormal = [1 / width5, stripSlope / height5];
+    const normalSquared = lineNormal[0] ** 2 + lineNormal[1] ** 2;
+    const lo = (center + stripSlope - 0.078) / normalSquared;
+    const hi = (center + stripSlope + 0.078) / normalSquared;
+    const coat = c.createLinearGradient(lo * lineNormal[0], lo * lineNormal[1], hi * lineNormal[0], hi * lineNormal[1]);
+    coat.addColorStop(0, pigment + "00");
+    coat.addColorStop(0.32, pigment + "29");
+    coat.addColorStop(0.5, "#e8f3fa44");
+    coat.addColorStop(0.68, pigment + "29");
+    coat.addColorStop(1, pigment + "00");
+    c.save();
+    stripPath(c, width5, height5);
+    c.clip();
+    c.fillStyle = coat;
+    c.globalAlpha *= 0.46 + 0.54 * Math.min(1, Math.hypot(tilt, lift));
+    c.fillRect(0, 0, width5, height5);
+    c.restore();
+  } else {
+    c.save();
+    stripPath(c, width5, height5);
+    c.clip();
+    const holo = c.createLinearGradient(0, height5, width5, 0);
+    holo.addColorStop(0, "#4beeff2e");
+    holo.addColorStop(0.32, "#aa75ff36");
+    holo.addColorStop(0.66, "#ff6bc938");
+    holo.addColorStop(1, "#ffe66d30");
+    c.fillStyle = holo;
+    c.fillRect(0, 0, width5, height5);
+    c.restore();
+  }
+  c.save();
+  mountDisc(c, width5, height5);
+  const angle = 0.67 + index % 11 * 0.27 * 0.19 + tilt * 1.48 - lift * 0.97;
+  c.beginPath();
+  c.arc(0, 0, outer, 0, Math.PI * 2);
+  c.arc(0, 0, inner, 0, Math.PI * 2, true);
+  if (isFoil) {
+    const spectrum = c.createConicGradient(angle - 0.54, 0, 0);
+    const lobe = [
+      [0, "#cb84ff00"],
+      [0.035, "#d592fdc2"],
+      [0.07, "#5ef4ffdc"],
+      [0.11, "#a6ffb8c8"],
+      [0.15, "#ffe36ec8"],
+      [0.19, "#ff72c9b8"],
+      [0.235, "#fd9ad300"]
+    ];
+    for (const start of [0, 0.5]) for (const [stop, tone] of lobe) spectrum.addColorStop(start + stop, tone);
+    spectrum.addColorStop(1, "#cb84ff00");
+    c.fillStyle = spectrum;
+  } else {
+    const fan = c.createConicGradient(angle, 0, 0);
+    for (const start of [0, 0.5]) {
+      for (const [fraction, tone] of [
+        [0, "#e8f3fa91"],
+        [0.024, "#c3d9ea66"],
+        [0.075, pigment + "76"],
+        [0.14, pigment + "2a"],
+        [0.25, pigment + "00"],
+        [0.36, pigment + "2a"],
+        [0.425, pigment + "76"],
+        [0.476, "#c3d9ea66"]
+      ]) {
+        fan.addColorStop(start + fraction, tone);
+      }
+    }
+    fan.addColorStop(1, "#e8f3fa91");
+    c.fillStyle = fan;
+  }
+  c.fill("evenodd");
+  c.restore();
+}
+function frameRail(inset) {
+  const rail = new Path2D();
+  const left = inset, right = printWidth - inset;
+  const top = inset, bottom = printHeight - inset;
+  rail.moveTo(left + chamfer, top);
+  rail.lineTo(right - chamfer, top);
+  rail.lineTo(right, top + chamfer);
+  rail.lineTo(right, bottom - chamfer);
+  rail.lineTo(right - chamfer, bottom);
+  rail.lineTo(left + chamfer, bottom);
+  rail.lineTo(left, bottom - chamfer);
+  rail.lineTo(left, top + chamfer);
+  rail.closePath();
+  return rail;
+}
+function drawSRFrame(c, width5, height5, tilt = 0, lift = 0, time = 0, isFoil = false, sweep = 1) {
+  rails ??= [frameRail(outerRail), frameRail((outerRail + innerRail) / 2), frameRail(innerRail)];
+  const [outer2, channel, inner3] = rails;
+  c.save();
+  c.scale(width5 / printWidth, height5 / printHeight);
+  c.lineJoin = "round";
+  c.strokeStyle = "#111821cc";
+  c.lineWidth = 8;
+  c.stroke(channel);
+  const pivot = 0.38 + Math.max(-0.25, Math.min(0.25, tilt * 0.37 - lift * 0.22));
+  const silver = c.createLinearGradient(0, printHeight, printWidth, 0);
+  silver.addColorStop(0, "#8094a6");
+  silver.addColorStop(pivot, "#e8f3fa");
+  silver.addColorStop(1, "#9fb2c4");
+  c.strokeStyle = silver;
+  c.lineWidth = 1.7;
+  c.stroke(outer2);
+  c.lineWidth = 1.1;
+  c.stroke(inner3);
+  const claspEdges = new Path2D();
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    const x = sx < 0 ? printWidth : 0, y = sy < 0 ? printHeight : 0;
+    claspEdges.moveTo(x + sx * 31, y + sy * 12);
+    claspEdges.lineTo(x + sx * 12, y + sy * 31);
+    c.save();
+    c.translate(x, y);
+    c.scale(sx, sy);
+    c.beginPath();
+    c.moveTo(32, 7);
+    c.lineTo(27, 7);
+    c.lineTo(7, 27);
+    c.lineTo(7, 32);
+    c.lineTo(13, 32);
+    c.lineTo(32, 13);
+    c.closePath();
+    const clasp = c.createLinearGradient(5, 5, 26, 26);
+    clasp.addColorStop(0, "#e8f3fa");
+    clasp.addColorStop(0.48, "#8197a9");
+    clasp.addColorStop(1, "#414e5d");
+    c.fillStyle = clasp;
+    c.fill();
+    c.strokeStyle = "#263543";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(23, 15);
+    c.lineTo(27, 11);
+    c.moveTo(28, 14);
+    c.lineTo(31, 11);
+    c.moveTo(15, 23);
+    c.lineTo(11, 27);
+    c.moveTo(14, 28);
+    c.lineTo(11, 31);
+    c.stroke();
+    c.fillStyle = "#d5e6ef";
+    c.beginPath();
+    c.arc(17, 17, 1.65, 0, Math.PI * 2);
+    c.fill();
+    const glint = 0.48 + 0.24 * Math.sin(time * 0.72 + sx * 1.5 - sy * 2 + tilt * sx * 2 + lift * sy);
+    c.globalAlpha *= glint;
+    c.strokeStyle = SR_CYAN;
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(6, 32);
+    c.lineTo(6, 26);
+    c.lineTo(26, 6);
+    c.lineTo(32, 6);
+    c.stroke();
+    c.restore();
+  }
+  if (isFoil && sweep > 0) {
+    clipKiraSweep(c, printWidth, printHeight, sweep);
+    const split = c.createLinearGradient(0, printHeight, printWidth, 0);
+    split.addColorStop(0, "#85e9ff18");
+    split.addColorStop(pivot * 0.7, "#a1aafd86");
+    split.addColorStop(pivot, "#cbfaffbd");
+    split.addColorStop((pivot + 1) / 2, "#93f9e07d");
+    split.addColorStop(1, "#d0b7ff2b");
+    c.strokeStyle = split;
+    c.lineWidth = 2.3;
+    c.stroke(outer2);
+    c.lineWidth = 1.3;
+    c.stroke(inner3);
+    c.stroke(claspEdges);
+  }
+  c.restore();
+}
+var discCenterX, discCenterY, outer, inner, skew, groovesPerWidth, stripSlope, stripMin, stripMax, printWidth, printHeight, outerRail, innerRail, chamfer, SR_CYAN, SR_SUBJECT_TOP, srBackground, rails;
+var init_srPressFoil = __esm({
+  "../scene/srPressFoil.js"() {
+    init_thumbnailCanvas();
+    init_kiraFoil();
+    discCenterX = 0.785;
+    discCenterY = 0.412;
+    outer = 0.568;
+    inner = 0.126;
+    skew = 0.17;
+    groovesPerWidth = 86;
+    stripSlope = 0.69;
+    stripMin = -0.18;
+    stripMax = 0.08;
+    printWidth = 640;
+    printHeight = 896;
+    outerRail = 6;
+    innerRail = 14;
+    chamfer = 20;
+    SR_CYAN = "#38eadc";
+    SR_SUBJECT_TOP = innerRail + 2;
+    srBackground = `
+float grooveLine(float phase, float width) {
+  float footprint = max(fwidth(phase), 0.014);
+  float line = 1.0 - smoothstep(width, width + footprint, abs(fract(phase + 0.5) - 0.5));
+  return line * (1.0 - smoothstep(0.26, 0.82, footprint));
+}
+float engravedLine(float value, float width) {
+  return 1.0 - smoothstep(width, width + max(fwidth(value), 0.0007), abs(value));
+}
+vec3 srCyan() {
+  return sRGBTransferEOTF(vec4(0.220, 0.918, 0.863, 1.0)).rgb;
+}
+vec3 srIce() {
+  return sRGBTransferEOTF(vec4(.910,.953,.980,1.)).rgb;
+}
+vec3 srFrameOverlay(vec3 base, vec2 p) {
+  vec2 corner = (.5 - abs(p - .5)) * vec2(${printWidth}.0,${printHeight}.0);
+  // Distances to the two sides and their miter, in master-print pixels.
+  float miter = (corner.x + corner.y - ${chamfer}.0) * .5;
+  float edge = min(min(corner.x, corner.y), miter);
+  float outerRail = engravedLine((edge - ${outerRail}.0) / ${printWidth}.0,.00135);
+  float innerRail = engravedLine((edge - ${innerRail}.0) / ${printWidth}.0,.00085);
+  float channel = smoothstep(5.,7.,edge) * (1. - smoothstep(13.,15.,edge));
+  float rake = dot(p - .5,vec2(.84,.56)) - dot(uTilt,vec2(.77,-.46));
+  float sweep = (rake + .12) * 5.3;
+  float polish = exp(-sweep * sweep);
+  float cornerWindow = 1. - smoothstep(28.,32.,max(corner.x,corner.y));
+  float clasp = channel * cornerWindow;
+  float slots = engravedLine((miter - 9.) / 640.,.0006) + engravedLine((miter - 11.5) / 640.,.0006);
+  slots *= smoothstep(5.,8.,abs(corner.x - corner.y)) * clasp;
+  float rivet = 1. - smoothstep(1.,2.2,length(corner - vec2(17.,17.)));
+  vec3 titanium = sRGBTransferEOTF(vec4(.624,.698,.769,1.)).rgb;
+  vec3 silver = mix(titanium,srIce(),.20 + .54 * polish);
+  float glint = cornerWindow * (.30 + .40 * polish + .12 * sin(uTime * .72 + p.x * 3. + p.y * 4.));
+  vec3 color = mix(base,vec3(.018,.024,.034),channel * .76);
+  color = mix(color,silver * .54,clasp * .75);
+  color = mix(color,vec3(.020,.028,.038),slots * .72);
+  color = mix(color,silver,clamp(outerRail * .77 + innerRail * .54 + rivet * .70,0.,1.));
+  color = mix(color,srCyan(),glint * (.82 * outerRail + .30 * innerRail + .32 * rivet));
+  if (uIsFoil > .5) {
+    float slash;
+    float coat = kiraSweepMask(p,slash);
+    float prism = clamp(outerRail + innerRail * .66 + clasp * .42,0.,1.);
+    vec3 split = mix(srCyan(),kiraSpectrum(rake * 1.75 + uTime * .09),.78);
+    color = kiraScreen(color,split * coat * prism * (.08 + .22 * polish + .19 * glint));
+  }
+  return color;
+}
+float srCoatingCenter(vec2 tilt) {
+  return -.05 + clamp(dot(tilt,vec2(.34,-.20)),-.10,.10);
+}
+float srRegisterMark(vec2 p, vec2 center) {
+  vec2 d = abs(p - center) * vec2(1.,1.4);
+  float crosshair = engravedLine(d.x,.0008) * (1. - smoothstep(.011,.013,d.y))
+                  + engravedLine(d.y,.0008) * (1. - smoothstep(.011,.013,d.x));
+  float scale = grooveLine(d.y * 95.,.10) * (1. - smoothstep(.004,.008,d.x))
+              * smoothstep(.017,.020,d.y) * (1. - smoothstep(.045,.048,d.y));
+  return clamp(crosshair + scale,0.,1.);
+}
+vec3 screenprint(vec2 p) {
+  vec2 uv = p - uTilt * 0.026;
+  float accentPeak = max(accent.r, max(accent.g, accent.b));
+  vec3 pigment = accent / max(.12,accentPeak);
+  vec3 ice = srIce();
+  vec3 silver = mix(ice,accent / max(.27,accentPeak),.17);
+  vec2 hub = vec2(${discCenterX},1.0 - ${discCenterY});
+  vec2 q = (uv - hub) * vec2(1.0, 1.4);
+  q.x -= q.y * ${skew};
+  float r = max(length(q), 0.0001);
+  vec2 radial = q / r;
+  float a = atan(q.y, q.x);
+  float registerPhase = mod(seed, 11.0) * 0.27;
+  float angle = 0.67 + registerPhase * 0.19 + dot(uTilt, vec2(1.48, -0.97)) + sin(uTime * 0.23) * 0.052;
+  float anisotropy = abs(dot(radial, vec2(cos(angle), sin(angle))));
+  float fan = pow(anisotropy, 8.0);
+  float caustic = pow(anisotropy, 72.0);
+  float wash = pow(anisotropy, 2.8);
+
+  // A cut diagonal swath of pigmented foil lies beneath the circular engraving.
+  float stripCoord = uv.x - uv.y * ${stripSlope};
+  float swath = smoothstep(${stripMin}, ${stripMin + 8e-3}, stripCoord) * (1.0 - smoothstep(${stripMax - 8e-3}, ${stripMax}, stripCoord));
+  float hatch = grooveLine((uv.x * 0.92 + uv.y * 1.4) * 30.0, 0.095);
+  float brush = grooveLine((uv.y * 1.4 + uv.x * .14) * 206.,.12);
+  vec3 ground = mix(vec3(.010,.014,.020),vec3(.028,.038,.055),smoothstep(.05,1.03,uv.y * .74 + uv.x * .41));
+  ground += silver * brush * .012;
+  vec3 enamel = mix(pigment,ice,.17);
+  ground = mix(ground,ground * .66 + enamel * (.115 + .060 * hatch),swath);
+  float beam = (stripCoord - srCoatingCenter(uTilt)) * 26.;
+  float sheen = exp(-beam * beam);
+  ground += mix(pigment,ice,sheen * .72) * swath * sheen * (.036 + .077 * min(length(uTilt),1.));
+  if (uIsFoil > .5) {
+    float slash;
+    float coat = kiraSweepMask(p, slash);
+    float swathGrid = grooveLine((uv.x * 0.92 + uv.y * 1.4) * 44.0, 0.14);
+    vec3 swathPrism = kiraPrism(stripCoord * 2.8 + uv.y * .85 + dot(uTilt, vec2(.9, -.5)) + uTime * .08);
+    ground = kiraScreen(ground, swath * coat * swathPrism * (.09 + .15 * swathGrid + .18 * sheen));
+  }
+  float insideRail = engravedLine(stripCoord + .174,.0013) + engravedLine(stripCoord - .074,.0013);
+  float outsideRail = engravedLine(stripCoord + .182,.0009) + engravedLine(stripCoord - .082,.0009);
+  ground += ice * insideRail * .24 + pigment * outsideRail * .28;
+  vec2 openSide = vec2(1. - hub.x,0.);
+  ground += silver * (.18 * srRegisterMark(uv,vec2(openSide.x,.30))
+                    + .12 * srRegisterMark(uv,vec2(openSide.x,.73)));
+
+  // Two reflected fans run across the radial grooves of the nickel master.
+  float die = 1.0 - smoothstep(${outer - 4e-3}, ${outer}, r);
+  float cutTrack = smoothstep(${inner}, ${inner + 4e-3}, r) * die;
+  float groove = grooveLine(r * ${groovesPerWidth}.0 + 0.10 * sin(a * 4.0 + registerPhase), 0.12);
+  float oblique = dot(uv - 0.5, vec2(1.18, 0.63)) - dot(uTilt, vec2(0.60, 0.28));
+  float rakeOffset = (oblique + 0.15) * 5.4;
+  float rake = exp(-rakeOffset * rakeOffset);
+  // Lift dark pigments on the nickel surface while leaving the bright glint silver.
+  vec3 discSilver = mix(ice,pigment,.42);
+  float interference = .5 + .5 * cos(r * 17. - a - angle * 2.6);
+  vec3 nacre = mix(discSilver,pigment,.15 + .28 * interference);
+  vec3 record = vec3(.027,.032,.041) + pigment * (.105 + fan * .125);
+  record += cutTrack * (discSilver * (.046 + wash * .054 + fan * .09) + nacre * groove * (.12 + fan * .38 + rake * .15)
+            + mix(nacre,ice,.46) * caustic * (.13 + .27 * groove));
+  record += enamel * swath * (.008 + .011 * sheen);
+  float labelEdge = engravedLine(r - ${inner}, 0.0017) + engravedLine(r - 0.113, 0.0009);
+  float boss = smoothstep(0.043, 0.058, r) * (1.0 - smoothstep(0.085, 0.090, r));
+  float spindle = engravedLine(r - .058,.0016) + engravedLine(r - .085,.0013);
+  record += silver * (labelEdge * .44 + boss * (.10 + .25 * fan) + spindle * (.24 + .28 * wash));
+
+  // Counter-running engine-turned waves form the security rosette on the outer track.
+  float ribbon = 0.477 + 0.008 * sin(a * 5.0 + registerPhase);
+  float etchA = engravedLine(r - ribbon - 0.021 * sin(a * 16.0 + registerPhase), 0.0011);
+  float etchB = engravedLine(r - ribbon + 0.021 * sin(a * 16.0 + registerPhase + 0.34), 0.0011);
+  float rim = engravedLine(r - 0.539, 0.0014) + engravedLine(r - 0.552, 0.0011);
+  record += (ice * etchA + mix(ice,srCyan(),.62) * etchB) * (.24 + fan * .34 + rake * .10);
+  record += silver * rim * (0.37 + 0.42 * fan);
+  if(uIsFoil>.5) {
+    float slash;
+    float coat=kiraSweepMask(p,slash);
+    // Both lobes share the original nickel master axis and the concentric tracks.
+    float diffraction=pow(anisotropy,3.8);
+    float wavelength=abs(sin(a-angle))*2.30+r*.78+.063*sin(r*190.)+uTilt.x*.58;
+    vec3 dyeBand=.5+.5*cos(6.2831853*(wavelength+vec3(.0,.70,.38)));
+    vec3 spectrum=mix(vec3(.18,.22,.35),dyeBand,.84);
+    float foundation=cutTrack*diffraction*(.31+.47*groove)*(1.-smoothstep(.52,${outer},r));
+    record=kiraScreen(record,spectrum*foundation*coat);
+  }
+  vec3 color = mix(ground, record, die);
+
+  // Broken revolution markers leave quiet sectors between the indexed ticks.
+  float revolution = (a + 3.14159265) / 6.28318531;
+  float sector = fract(revolution * 3.0 + registerPhase * 0.17);
+  float ticks = grooveLine(revolution * 96.0, 0.095);
+  float majors = grooveLine(revolution * 12.0, 0.035);
+  float indexBand = step(0.577, r) * (1.0 - step(0.596, r));
+  float tickBand = step(0.577, r) * (1.0 - step(0.587, r));
+  color += silver * step(0.33, sector) * (ticks * tickBand * 0.30 + majors * indexBand * 0.47);
+  return color;
+}
+`;
+  }
+});
+
+// ../scene/ssrPress.js
+function createSsrGuide() {
+  const canvas = document.createElement("canvas");
+  canvas.width = GUIDE_WIDTH;
+  canvas.height = GUIDE_HEIGHT;
+  return canvas;
+}
+function registerSsrInk(guide, source, separate) {
+  const w = guide.width, h = guide.height;
+  const ctx = guide.getContext("2d", { willReadFrequently: true });
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
+  const image = ctx.getImageData(0, 0, w, h), pixels = image.data;
+  const total = w * h;
+  const skin = new Float32Array(total), integral = new Float32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let sum = 0;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, k = i * 4;
+      const r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
+      skin[i] = clamp((r - g - 2) / 16) * clamp((r - b + 1) / 16) * clamp((g - b + 29) / 26) * clamp((r - 65) / 70) * clamp((115 - r + g) / 45) * pixels[k + 3] / 255;
+      sum += skin[i];
+      integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + sum;
+    }
+  }
+  let faceX = 0.5, faceY = 0.245, highest = 0.13;
+  const rx = 8, ry = 7, stride = w + 1;
+  for (let y = 15; y < h * 0.59; y += 2) for (let x = 18; x < w - 18; x += 2) {
+    const upper = (y - ry) * stride, lower = (y + ry) * stride;
+    const coverage = (integral[lower + x + rx] - integral[upper + x + rx] - integral[lower + x - rx] + integral[upper + x - rx]) / (4 * rx * ry);
+    const score = coverage * (0.44 + 0.56 * Math.exp(-((x / w - 0.5) ** 2 / 0.1 + (y / h - 0.23) ** 2 / 0.065)));
+    if (score > highest) {
+      highest = score;
+      faceX = x / w;
+      faceY = y / h;
+    }
+  }
+  const near = new Float32Array(total), far = new Float32Array(total);
+  const ex = new Float32Array(total), ey = new Float32Array(total);
+  const face = new Float32Array(total);
+  function crossing(a, b) {
+    const d = Math.max(Math.abs(pixels[a] - pixels[b]), Math.abs(pixels[a + 1] - pixels[b + 1]), Math.abs(pixels[a + 2] - pixels[b + 2])) / 255;
+    return 1 + 31 * d;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, dx = x / w - faceX, dy = y / h - faceY;
+    const ellipse = Math.hypot(dx / 0.146, (dy + 0.012) / 0.108);
+    face[i] = clamp((1.37 - ellipse) * 3.4);
+    if (separate) continue;
+    const width5 = dy < -0.06 ? 0.15 : 0.22 + 0.07 * Math.sin(Math.PI * clamp(dy / 0.72));
+    const distance = Math.hypot(dx / width5, (dy - 0.15) / 0.57);
+    near[i] = ellipse < 0.63 || dy > 0 && dy < 0.62 && Math.abs(dx) < 0.046 ? 0 : 1e4;
+    far[i] = distance > 1.7 || x < 3 || x >= w - 3 || y >= h - 2 ? 0 : 1e4;
+    if (x) ex[i] = crossing(i * 4, (i - 1) * 4);
+    if (y) ey[i] = crossing(i * 4, (i - w) * 4);
+  }
+  if (!separate) {
+    for (const field of [near, far]) for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < total; i++) {
+        if (i % w) field[i] = Math.min(field[i], field[i - 1] + ex[i]);
+        if (i >= w) field[i] = Math.min(field[i], field[i - w] + ey[i]);
+      }
+      for (let i = total - 1; i >= 0; i--) {
+        if (i % w < w - 1) field[i] = Math.min(field[i], field[i + 1] + ex[i + 1]);
+        if (i < total - w) field[i] = Math.min(field[i], field[i + w] + ey[i + w]);
+      }
+    }
+  }
+  for (let i = 0; i < total; i++) {
+    const k = i * 4;
+    pixels[k] = separate ? pixels[k + 3] : 255 * clamp(0.5 + (far[i] - near[i]) / 37);
+    pixels[k + 1] = 255 * Math.max(face[i], clamp(skin[i] * 1.65));
+    pixels[k + 2] = 0;
+    pixels[k + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return { x: faceX, y: faceY };
+}
+function cutPath(x, y, w, h, cut2) {
+  const path = new Path2D();
+  path.moveTo(x + cut2, y);
+  path.lineTo(x + w - cut2, y);
+  path.lineTo(x + w, y + cut2);
+  path.lineTo(x + w, y + h - cut2);
+  path.lineTo(x + w - cut2, y + h);
+  path.lineTo(x + cut2, y + h);
+  path.lineTo(x, y + h - cut2);
+  path.lineTo(x, y + cut2);
+  path.closePath();
+  return path;
+}
+function prepareFrame() {
+  if (frame) return;
+  inner2 = cutPath(24, 24, 592, 848, 23);
+  frame = cutPath(0, 0, 640, 896, 11);
+  frame.addPath(inner2);
+}
+function drawSsrFrame(c, tilt, lift, time, isFoil = false) {
+  prepareFrame();
+  c.save();
+  const shift = 54 * Math.sin(time * 0.37) + tilt * 102 + lift * 63;
+  const metal = c.createLinearGradient(0, shift - 60, 570, 870 + shift);
+  for (const [at, ink] of [[0, "#673792"], [0.15, "#edc879"], [0.26, "#705380"], [0.45, "#442263"], [0.58, "#ffdf91"], [0.74, "#9862b7"], [0.9, "#d5ae68"], [1, "#44234f"]]) metal.addColorStop(at, ink);
+  c.fillStyle = metal;
+  c.fill(frame, "evenodd");
+  c.save();
+  c.clip(frame, "evenodd");
+  if (isFoil) {
+    const prism = c.createLinearGradient(0, shift - 40, 640, 896 + shift);
+    for (const [at, ink] of [[0, "#46ecff52"], [0.22, "#a473ff54"], [0.46, "#ff6bc458"], [0.7, "#ffe56d56"], [1, "#46ecff52"]]) prism.addColorStop(at, ink);
+    c.fillStyle = prism;
+    c.fillRect(0, 0, 640, 896);
+    const shards = ["#54f4ff4c", "#ff77cf4c", "#ffe9704c", "#b788ff4c"];
+    for (let i = 0; i < 32; i++) {
+      const x = i * 137 % 640, y = i * 211 % 896, s = 36 + i % 4 * 16;
+      c.fillStyle = shards[i + Math.round(tilt * 5) & 3];
+      c.beginPath();
+      c.moveTo(x, y - s);
+      c.lineTo(x + s * 0.9, y);
+      c.lineTo(x, y + s);
+      c.lineTo(x - s * 0.9, y);
+      c.closePath();
+      c.fill();
+    }
+  }
+  c.strokeStyle = isFoil ? "#ffffff9e" : "#ffdf9f77";
+  c.lineWidth = 1;
+  for (let i = -896; i < 640; i += 13) {
+    c.beginPath();
+    c.moveTo(i, 0);
+    c.lineTo(i + 896, 896);
+    c.stroke();
+  }
+  c.restore();
+  c.strokeStyle = isFoil ? "#a8f6ff" : "#f8d484";
+  c.lineWidth = 2.2;
+  c.stroke(inner2);
+  c.strokeStyle = "#351b47";
+  c.lineWidth = 2.6;
+  c.stroke(cutPath(19, 19, 602, 858, 25));
+  c.strokeStyle = isFoil ? "#ff9de0" : "#ffdf9c";
+  c.lineWidth = 1.3;
+  c.stroke(cutPath(4, 4, 632, 888, 16));
+  c.restore();
+}
+function drawSsrFittings(c, time, tilt) {
+  const x = 524, y = 27, w = 88, h = 46, cut2 = 13;
+  const glint = c.createLinearGradient(x - 14, y, x + 94, y + 36);
+  const phase = 0.5 + 0.2 * Math.sin(time * 0.55 + tilt * 4);
+  glint.addColorStop(0, "#9366b4");
+  glint.addColorStop(phase, "#ffdf92");
+  glint.addColorStop(1, "#bf8f58");
+  c.save();
+  c.fillStyle = glint;
+  c.beginPath();
+  c.moveTo(x + cut2, y);
+  c.lineTo(x + w, y);
+  c.lineTo(x + w - cut2, y + h);
+  c.lineTo(x, y + h);
+  c.closePath();
+  c.fill();
+  c.fillStyle = glint;
+  c.fillRect(34, 724, 182, 1.5);
+  c.restore();
+}
+function drawSsrAtmosphere(c, time, tilt, lift, guide, isFoil = false) {
+  prepareFrame();
+  c.save();
+  c.clip(inner2);
+  if (guide) {
+    const face = new Path2D();
+    face.rect(0, 0, 640, 896);
+    face.moveTo(guide.x * 640 + 99, guide.y * 896);
+    face.ellipse(guide.x * 640, guide.y * 896, 99, 112, 0, 0, 2 * Math.PI);
+    c.clip(face, "evenodd");
+  }
+  c.globalCompositeOperation = "screen";
+  for (let i = 0; i < 3; i++) {
+    const x = 90 + i * 207 + 32 * Math.sin(time * 0.38 + i) + tilt * 16;
+    const ray = c.createLinearGradient(x, 0, x + 114, 65);
+    if (isFoil) {
+      const tint = i === 0 ? "#4beeff1e" : i === 1 ? "#ff70cc1e" : "#ffe6681e";
+      ray.addColorStop(0, "#ffffff00");
+      ray.addColorStop(0.49, tint);
+      ray.addColorStop(1, "#ffffff00");
+    } else {
+      ray.addColorStop(0, "#ffe08a00");
+      ray.addColorStop(0.49, i === 1 ? "#bf86ff26" : "#ffe08a2c");
+      ray.addColorStop(1, "#ffe08a00");
+    }
+    c.fillStyle = ray;
+    c.beginPath();
+    c.moveTo(x, 0);
+    c.lineTo(x + 104, 0);
+    c.lineTo(x - 125, 685);
+    c.lineTo(x - 325, 685);
+    c.fill();
+  }
+  const motes = isFoil ? ["#5ef5ff6e", "#ff7bd06e", "#ffe8706e", "#b788ff58"] : ["#ffe39dad", "#b967ff48"];
+  for (let i = 0; i < 22; i++) {
+    const x = (i * 97 + 55 * Math.sin(i)) % 600 + 12 + tilt * (i % 3 ? 18 : 38);
+    const y = 856 - (i * 193 + time * (8 + i % 9) + lift * 18) % 844;
+    c.fillStyle = isFoil ? motes[i % motes.length] : i % 3 ? motes[0] : motes[1];
+    c.beginPath();
+    c.ellipse(x, y, i % 3 ? 2.8 : 6, i % 3 ? 1.3 : 6, time * 0.35 + i, 0, 2 * Math.PI);
+    c.fill();
+  }
+  c.restore();
+}
+var GUIDE_WIDTH, GUIDE_HEIGHT, clamp, inner2, frame;
+var init_ssrPress = __esm({
+  "../scene/ssrPress.js"() {
+    init_thumbnailCanvas();
+    GUIDE_WIDTH = 160;
+    GUIDE_HEIGHT = 224;
+    clamp = (x) => Math.min(1, Math.max(0, x));
+  }
+});
+
+// ../scene/paperDiffraction.js
+function bandCenter(tilt, lift, time) {
+  return -0.76 * tilt + 0.43 * lift + 0.085 * Math.sin(time * 0.57);
+}
+function paperSpectrum(c, tilt, lift, time, spread2, offset = -0.037, strength = 0.95, core = spread2 * 0.24) {
+  const center = bandCenter(tilt, lift, time) + offset, norm = slopeX * slopeX + slopeY * slopeY;
+  const a = (center - spread2) / norm, b = (center + spread2) / norm;
+  const band = c.createLinearGradient(a * slopeX, a * slopeY, b * slopeX, b * slopeY);
+  for (let i = 0; i <= 16; i++) {
+    const x = i / 16, d = Math.abs(2 * x - 1) * spread2, f = Math.min(1, Math.max(0, (d - core) / (spread2 - core)));
+    band.addColorStop(x, opalInk(x * 0.66 - tilt * 1.21 + lift * 0.78 + 0.12 * Math.sin(time * 0.57) + offset, strength * (1 - f * f * (3 - 2 * f))));
+  }
+  return band;
+}
+function paperPlatinumSpectrum(c, tilt, lift, time, spread2, offset = -0.037, strength = 0.45, core = spread2 * 0.24) {
+  const center = bandCenter(tilt, lift, time) + offset, norm = slopeX * slopeX + slopeY * slopeY;
+  const a = (center - spread2) / norm, b = (center + spread2) / norm;
+  const band = c.createLinearGradient(a * slopeX, a * slopeY, b * slopeX, b * slopeY);
+  for (let i = 0; i <= 16; i++) {
+    const x = i / 16, d = Math.abs(2 * x - 1) * spread2, f = Math.min(1, Math.max(0, (d - core) / (spread2 - core)));
+    const tone = i % 2 === 0 ? [182, 200, 226] : [224, 228, 236];
+    band.addColorStop(x, `rgba(${tone.join(",")},${strength * (1 - f * f * (3 - 2 * f))})`);
+  }
+  return band;
+}
+function brushFoil(c, ink = "rgba(72,75,89,.045)") {
+  if (!rulings) {
+    rulings = new Path2D();
+    for (let x = -height2; x < width2; x += 3.6) {
+      rulings.moveTo(x, 0);
+      rulings.lineTo(x + height2, height2);
+    }
+  }
+  c.strokeStyle = ink;
+  c.lineWidth = 0.65;
+  c.stroke(rulings);
+}
+function hash2(x, y) {
+  const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+function paperStars(c, tilt, lift, time, strength, isFoil = false) {
+  for (const [idx, s] of stars.entries()) {
+    const dx = s.nx + tilt * 0.57 + 0.09 - 0.06 * Math.sin(time * 0.53);
+    const dy = s.ny - lift * 0.57 - 0.15;
+    const gain = (0.29 + 0.71 * Math.exp(-11 * (dx * dx + dy * dy))) * strength * (0.57 + 0.43 * Math.sin(time * 0.94 + s.nx * 16));
+    if (gain < 0.14) continue;
+    const r = s.size * Math.sqrt(gain) * (isFoil ? 1.18 : 1);
+    c.save();
+    if (isFoil) {
+      c.globalAlpha *= Math.min(1, gain);
+      c.fillStyle = starFoilColors[idx % starFoilColors.length];
+    } else {
+      c.fillStyle = "rgba(255,250,255," + Math.min(1, gain) + ")";
+    }
+    c.beginPath();
+    c.moveTo(s.x, s.y - r);
+    c.quadraticCurveTo(s.x, s.y, s.x + r * 0.76, s.y);
+    c.quadraticCurveTo(s.x, s.y, s.x, s.y + r);
+    c.quadraticCurveTo(s.x, s.y, s.x - r * 0.76, s.y);
+    c.quadraticCurveTo(s.x, s.y, s.x, s.y - r);
+    c.fill();
+    c.restore();
+  }
+}
+function paperPlatinumMosaic(c, tilt, lift, time) {
+  const view = -1.18 * tilt - 0.84 * lift + 0.1 * Math.sin(time * 0.5);
+  for (const cell of cells) {
+    const a = 0.5 + 0.5 * Math.cos(tau * (cell.phase - view));
+    const cutoff = cell.threshold - 0.1;
+    if (a <= cutoff) continue;
+    const d = Math.abs(slopeX * cell.x + slopeY * cell.y - bandCenter(tilt, lift, time));
+    const gate = d >= 0.52 ? 0.35 : 0.35 + 0.65 * (1 - d / 0.52);
+    const strength = Math.min(1, (a - cutoff) / (0.9 - cutoff)) * cell.strength * gate * 0.7;
+    const warm = cell.phase > 0.5;
+    c.fillStyle = warm ? `rgba(224,228,236,${strength})` : `rgba(174,194,224,${strength})`;
+    c.fillRect(cell.x, cell.y, cell.w, cell.h);
+  }
+}
+function paperStardust(c, time, tilt, isFoil = false) {
+  for (let i = 0; i < 225; i++) {
+    const phase = hash2(i, 71), x = hash2(i, 12) * width2 + 3 * Math.sin(time * 0.37 + phase * tau) + tilt * 9;
+    const y = height2 * (1 - (hash2(i, 61) + time * (2e-3 + 4e-3 * phase)) % 1);
+    const glow = 0.2 + 0.48 * (0.5 + 0.5 * Math.cos(time * 0.87 + phase * tau)) ** 2;
+    c.fillStyle = isFoil ? starFoilColors[i % starFoilColors.length] + Math.round(Math.min(1, glow * 1.35) * 255).toString(16).padStart(2, "0") : "rgba(223,235,249," + glow + ")";
+    c.beginPath();
+    c.arc(x, y, (isFoil ? 0.9 : 0.7) + 1.1 * phase, 0, tau);
+    c.fill();
+  }
+}
+function paperCharacterGlints(c, w, h, face, tilt, lift, time) {
+  for (const grain of figureGrains) {
+    const distance = Math.hypot((grain.x - face.x) / face.rx, (grain.y - face.y) / face.ry);
+    const guard = 0.15 + 0.85 * Math.min(1, Math.max(0, (distance - 0.62) / 0.52));
+    const beat = 0.5 + 0.5 * Math.cos(grain.pick * tau - tilt * 14 + lift * 10 + time * 2.2);
+    c.globalAlpha = guard * (0.14 + 0.86 * beat ** 3);
+    const radius = w * (0.074 + 0.052 * grain.pick) / 42;
+    c.fillStyle = grain.color;
+    c.beginPath();
+    c.arc(grain.x * w, grain.y * h, radius, 0, tau);
+    c.fill();
+  }
+}
+var tau, width2, height2, slopeX, slopeY, rulings, cells, stars, starFoilColors, figureGrains;
+var init_paperDiffraction = __esm({
+  "../scene/paperDiffraction.js"() {
+    init_thumbnailCanvas();
+    init_opalPearl();
+    tau = Math.PI * 2;
+    width2 = 640;
+    height2 = 896;
+    slopeX = 0.71 / width2;
+    slopeY = -0.71 / height2;
+    cells = [];
+    for (const [cols, rows2, salt] of [[14, 20, 3], [24, 33, 17]]) {
+      for (let j = 0; j < rows2; j++) for (let i = -1; i < cols; i++) {
+        if (hash2(i + salt, j + 2) < 0.48) continue;
+        cells.push({
+          x: (i + j % 2 * 0.43 + 0.19) * width2 / cols,
+          y: (j + 0.16) * height2 / rows2,
+          w: (0.28 + 0.22 * hash2(i + salt, j + 21)) * width2 / cols,
+          h: (0.28 + 0.21 * hash2(i, j + salt)) * height2 / rows2,
+          phase: hash2(i + salt, j),
+          threshold: 0.61 + 0.2 * hash2(j + salt, i),
+          strength: cols === 14 ? 0.45 : 0.32
+        });
+      }
+    }
+    stars = [];
+    for (let j = 0; j < 13; j++) for (let i = 0; i < 9; i++) {
+      if (hash2(i + 5, j) < 0.42) continue;
+      stars.push({
+        x: (i + 0.18 + 0.59 * hash2(i, j + 2)) * width2 / 9,
+        y: (j + 0.22 + 0.55 * hash2(i, j + 3)) * height2 / 13,
+        nx: (hash2(i + 3, j) - 0.5) * 1.1,
+        ny: (hash2(i + 9, j) - 0.5) * 1.1,
+        size: 4.5 + 5 * hash2(i + 1, j + 1)
+      });
+    }
+    starFoilColors = ["#5ff5ff", "#ff77cf", "#ffe873", "#c18bff"];
+    figureGrains = [];
+    for (let y = 0; y < 58; y++) for (let x = 0; x < 42; x++) {
+      if (hash2(x + 7, y) < 0.78) continue;
+      const pick2 = hash2(x, y + 33);
+      figureGrains.push({
+        x: (x + 0.23 + 0.54 * hash2(x + 51, y)) / 42,
+        y: (y + 0.23 + 0.54 * hash2(x, y + 82)) / 58,
+        pick: pick2,
+        color: ["#88edff", "#ff95ce", "#ffdc96", "#f5faff"][Math.floor(pick2 * 4)]
+      });
+    }
+  }
+});
+
+// ../scene/urRegistration.js
+var UR_SUBJECT_PARALLAX, UR_PORTRAIT_MARGIN, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL, UR_SCENE_TRAVEL, UR_SCENE_CROP;
+var init_urRegistration = __esm({
+  "../scene/urRegistration.js"() {
+    init_thumbnailCanvas();
+    UR_SUBJECT_PARALLAX = 3.6;
+    UR_PORTRAIT_MARGIN = 0.06;
+    UR_SUBJECT_BLEED = UR_PORTRAIT_MARGIN * UR_SUBJECT_PARALLAX;
+    UR_SUBJECT_TRAVEL = 0.032 * UR_SUBJECT_PARALLAX;
+    UR_SCENE_TRAVEL = 0.085;
+    UR_SCENE_CROP = 1 / 1.18;
+  }
+});
+
+// ../scene/urSubjectEtching.js
+function registerUrFeatures(source) {
+  const tile = document.createElement("canvas"), w = 160, h = 224;
+  tile.width = w;
+  tile.height = h;
+  const ctx = tile.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h), queue = new Int32Array(w * h);
+  let best = null;
+  for (const floor of [184, 102]) {
+    for (let i = 0; i < mask.length; i++) {
+      const k = i * 4, r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
+      const red = r - g, yellow = g - b;
+      mask[i] = pixels[k + 3] > 180 && r > floor && red > 9 && red < 90 && r - b > 16 && yellow < 0.7 * red + 1 && yellow > -5;
+    }
+    for (let first = 0; first < mask.length; first++) {
+      if (!mask[first]) continue;
+      let left = w, right = 0, top = h, bottom = 0, count = 1, sumX = 0, sumY = 0;
+      queue[0] = first;
+      mask[first] = 0;
+      const visit = (i) => {
+        if (mask[i]) {
+          mask[i] = 0;
+          queue[count++] = i;
+        }
+      };
+      for (let j = 0; j < count; j++) {
+        const i = queue[j], x2 = i % w, y2 = Math.floor(i / w);
+        sumX += x2;
+        sumY += y2;
+        left = Math.min(left, x2);
+        right = Math.max(right, x2);
+        top = Math.min(top, y2);
+        bottom = Math.max(bottom, y2);
+        if (x2 > 0) visit(i - 1);
+        if (x2 + 1 < w) visit(i + 1);
+        if (y2 > 0) visit(i - w);
+        if (y2 + 1 < h) visit(i + w);
+      }
+      const x = sumX / count / w, y = sumY / count / h;
+      if (count < 60 || x < 0.15 || x > 0.85 || y < 0.1 || y > 0.57 || bottom - top > h * 0.4) continue;
+      const score = Math.sqrt(count) * Math.exp(-((x - 0.48) ** 2 / 0.13 + (y - 0.32) ** 2 / 0.12));
+      if (best && score <= best.score) continue;
+      const rx = Math.max(0.057, Math.min(0.205, (right - left + 10) / (2 * w)));
+      const ry = Math.max(0.044, Math.min(0.12, (bottom - top + 10) / (2 * h)));
+      best = { x: (left + right) * 0.5 / w, y: (top + 0.4 * (bottom - top)) / h, rx, ry, score };
+    }
+    if (best) break;
+  }
+  return best || { x: 0.5, y: 0.31, rx: 0.082, ry: 0.057 };
+}
+function engraveUrSubject(mask, subject) {
+  const w = mask.width, h = mask.height;
+  const c = mask.getContext("2d", { willReadFrequently: true });
+  c.clearRect(0, 0, w, h);
+  c.drawImage(subject, 0, 0, w, h);
+  const image = c.getImageData(0, 0, w, h), pixels = image.data;
+  const face = registerUrFeatures(subject);
+  const relief = document.createElement("canvas");
+  relief.width = Math.min(32, w);
+  relief.height = Math.round(relief.width * h / w);
+  relief.getContext("2d").drawImage(mask, 0, 0, relief.width, relief.height);
+  c.clearRect(0, 0, w, h);
+  c.drawImage(relief, 0, 0, w, h);
+  const soft = c.getImageData(0, 0, w, h).data;
+  const phase = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = 4 * i, u = x / w, v = y / h;
+    const reliefTone = luma(soft[p], soft[p + 1], soft[p + 2]) / 255;
+    phase[i] = 1.3 * Math.sin(5.7 * u + 1.35 * Math.sin(4.6 * v)) + 0.97 * Math.cos(5.2 * v - 2 * u) + 0.49 * reliefTone;
+  }
+  const step = 0.064;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = i * 4;
+    const alpha = pixels[p + 3];
+    if (alpha === 0) continue;
+    const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2], tone = luma(r, g, b);
+    const u = x / w, v = y / h;
+    const groove = phase[i];
+    const bundle = groove - Math.floor(groove) - 0.5;
+    const line2 = Math.round(bundle / step + 1.5);
+    pixels[p + 3] = 0;
+    if (line2 < 0 || line2 > 3) continue;
+    const dx = phase[y * w + Math.min(w - 1, x + 1)] - phase[y * w + Math.max(0, x - 1)];
+    const dy = phase[Math.min(h - 1, y + 1) * w + x] - phase[Math.max(0, y - 1) * w + x];
+    const slope = Math.max(34e-4, 0.5 * Math.hypot(dx, dy * h / w));
+    const offset = (bundle - (line2 - 1.5) * step) / slope;
+    const size = w / 640;
+    const crest = clamp2(1.08 - Math.abs(offset - 0.52 * size) / (1.05 * size + 0.42));
+    const recess = clamp2(1.04 - Math.abs(offset + 0.89 * size) / (0.87 * size + 0.42));
+    const coverage = Math.max(crest, recess);
+    if (!coverage) continue;
+    const taper = clamp2((0.4 + 0.48 * Math.sin(12.1 * u - 8.4 * v + 0.8 * Math.sin(6.2 * v) + Math.floor(groove) * 1.27) - 0.08 * Math.abs(line2 - 1.5)) * 2.1);
+    const distance = Math.hypot((u - face.x) / face.rx, (v - face.y) / face.ry);
+    const strength = taper * (0.15 + 0.85 * clamp2((distance - 0.62) / 0.52));
+    if (strength < 0.018) continue;
+    const signedLight = (crest * (15 + 0.17 * Math.min(tone, 255 - tone)) - recess * (13 + 0.2 * tone)) / coverage;
+    const hue = 0.5 + 0.5 * Math.sin(5.4 * u + 3.5 * v + 0.48 * line2);
+    const red = -40 + 80 * hue, blue = 48 - 18 * hue;
+    const green = -(0.213 * red + 0.072 * blue) / 0.715;
+    const chroma = 0.38 + 0.53 * crest / coverage;
+    pixels[p] = r + signedLight + chroma * red;
+    pixels[p + 1] = g + signedLight + chroma * green;
+    pixels[p + 2] = b + signedLight + chroma * blue;
+    pixels[p + 3] = alpha * strength * coverage;
+  }
+  c.putImageData(image, 0, 0);
+  return face;
+}
+var clamp2, luma;
+var init_urSubjectEtching = __esm({
+  "../scene/urSubjectEtching.js"() {
+    init_thumbnailCanvas();
+    clamp2 = (x) => Math.min(1, Math.max(0, x));
+    luma = (r, g, b) => 0.213 * r + 0.715 * g + 0.072 * b;
+  }
+});
+
+// ../scene/urPaperFoil.js
+function drawUrSceneReflection(c, tilt, lift, time, hasSubject, face) {
+  const scale = 1 / UR_SCENE_CROP;
+  c.save();
+  c.translate(
+    width3 * ((1 - scale) / 2 - tilt * UR_SCENE_TRAVEL * scale),
+    height3 * ((1 - scale) / 2 - lift * UR_SCENE_TRAVEL * scale)
+  );
+  c.scale(scale, scale);
+  if (!hasSubject && face) {
+    c.save();
+    c.beginPath();
+    c.ellipse(face.x * width3, (face.y + 0.18) * height3, width3 * 0.24, height3 * 0.46, 0, 0, Math.PI * 2);
+    c.clip();
+    paperCharacterGlints(c, width3, height3, face, tilt, lift, time);
+    c.restore();
+    const margins = new Path2D();
+    margins.rect(0, 0, width3, height3);
+    margins.moveTo((face.x + face.rx) * width3, face.y * height3);
+    margins.ellipse(face.x * width3, face.y * height3, face.rx * width3, face.ry * height3, 0, 0, Math.PI * 2);
+    c.clip(margins, "evenodd");
+  }
+  c.globalCompositeOperation = "screen";
+  const wash = c.createLinearGradient(0, 0, width3, height3 * 0.73);
+  wash.addColorStop(0, "rgba(176,196,226,.12)");
+  wash.addColorStop(0.5, "rgba(222,226,236,.16)");
+  wash.addColorStop(1, "rgba(172,190,220,.12)");
+  c.fillStyle = wash;
+  c.fillRect(0, 0, width3, height3);
+  paperPlatinumMosaic(c, tilt, lift, time);
+  c.globalAlpha *= 0.19;
+  brushFoil(c, paperPlatinumSpectrum(c, tilt, lift, time, 0.26));
+  c.restore();
+}
+function createUrEmbossing(plate2, mask, forPaper) {
+  const face = engraveUrSubject(mask, plate2);
+  if (!forPaper) return { face };
+  const silhouette = document.createElement("canvas");
+  silhouette.width = mask.width;
+  silhouette.height = mask.height;
+  silhouette.getContext("2d").drawImage(plate2, 0, 0, mask.width, mask.height);
+  const reflection2 = document.createElement("canvas");
+  reflection2.width = mask.width;
+  reflection2.height = mask.height;
+  const starMask = document.createElement("canvas");
+  starMask.width = 160;
+  starMask.height = 224;
+  const ink = starMask.getContext("2d", { willReadFrequently: true });
+  ink.drawImage(plate2, 0, 0, 160, 224);
+  const pixels = ink.getImageData(0, 0, 160, 224), src = pixels.data;
+  const coverage = new Uint8ClampedArray(160 * 224);
+  for (let i = 0; i < coverage.length; i++) coverage[i] = src[i * 4 + 3];
+  const alpha = (x, y) => coverage[Math.min(223, Math.max(0, y)) * 160 + Math.min(159, Math.max(0, x))];
+  for (let y = 0; y < 224; y++) for (let x = 0; x < 160; x++) {
+    const i = (y * 160 + x) * 4, a = alpha(x, y);
+    const outside = Math.max(alpha(x - 6, y - 6), alpha(x + 6, y - 6), alpha(x - 6, y + 6), alpha(x + 6, y + 6));
+    const inside = Math.min(alpha(x - 3, y), alpha(x + 3, y), alpha(x, y - 3), alpha(x, y + 3));
+    const distance = Math.hypot((x / 160 - face.x) / face.rx, (y / 224 - face.y) / face.ry);
+    const reserve = 0.15 + 0.85 * Math.min(1, Math.max(0, (distance - 0.62) / 0.52));
+    src[i + 3] = Math.max(outside * (1 - a / 255), Math.max(0, a - inside)) * reserve;
+  }
+  ink.putImageData(pixels, 0, 0);
+  return { face, mask, silhouette, reflection: reflection2, starMask, ctx: reflection2.getContext("2d") };
+}
+function silhouetteLight(c, embossing, dx, dy, ink) {
+  const { silhouette, reflection: reflection2, ctx } = embossing;
+  const w = silhouette.width, h = silhouette.height;
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(silhouette, dx * 0.35, dy * 0.35);
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.drawImage(silhouette, -dx * 0.65, -dy * 0.65);
+  ctx.globalCompositeOperation = "source-in";
+  ctx.fillStyle = ink;
+  ctx.fillRect(0, 0, w, h);
+  c.drawImage(reflection2, 0, 0, width3, height3);
+}
+function drawUrEmbossing(c, embossing, tilt, lift, time, isFoil = false) {
+  const { mask, reflection: reflection2, ctx } = embossing;
+  const w = mask.width, h = mask.height;
+  const lamp = 0.84 + 0.64 * tilt + 0.34 * lift + 0.23 * Math.sin(time * 0.45);
+  const dx = 1.1 / w, dy = 0.62 / h, len2 = dx * dx + dy * dy;
+  const start = (lamp - 0.49) / len2, end = (lamp + 0.49) / len2;
+  const gate = ctx.createLinearGradient(start * dx, start * dy, end * dx, end * dy);
+  gate.addColorStop(0, "rgba(0,0,0,.15)");
+  gate.addColorStop(0.36 / 0.98, "#000");
+  gate.addColorStop(0.62 / 0.98, "#000");
+  gate.addColorStop(1, "rgba(0,0,0,.15)");
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(mask, 0, 0);
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = gate;
+  ctx.fillRect(0, 0, w, h);
+  c.save();
+  c.globalAlpha *= 0.36;
+  c.drawImage(reflection2, 0, 0, width3, height3);
+  c.restore();
+  const angle = -1.97 - time * 0.33 + tilt * 2.6 + lift * 1.7;
+  const radius = Math.max(1, w * 33e-4);
+  const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
+  silhouetteLight(c, embossing, x, y, isFoil ? "#5df5ff9e" : "#e5edf67a");
+  silhouetteLight(c, embossing, -x, -y, isFoil ? "#ff79d380" : "#eadcdb4f");
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.globalCompositeOperation = "source-over";
+  paperCharacterGlints(ctx, w, h, embossing.face, tilt, lift, time);
+  ctx.restore();
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.drawImage(embossing.silhouette, 0, 0);
+  c.drawImage(reflection2, 0, 0, width3, height3);
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.scale(w / width3, h / height3);
+  paperStardust(ctx, time, tilt, isFoil);
+  paperStars(ctx, tilt, lift, time, isFoil ? 1.5 : 1.05, isFoil);
+  ctx.restore();
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.drawImage(embossing.starMask, 0, 0, w, h);
+  c.drawImage(reflection2, 0, 0, width3, height3);
+}
+var width3, height3;
+var init_urPaperFoil = __esm({
+  "../scene/urPaperFoil.js"() {
+    init_thumbnailCanvas();
+    init_paperDiffraction();
+    init_urRegistration();
+    init_urSubjectEtching();
+    width3 = 640;
+    height3 = 896;
+  }
+});
+
+// ../scene/urBezel.js
+function gradient(c, x0, y0, x1, y1, stops) {
+  const result = c.createLinearGradient(x0, y0, x1, y1);
+  for (const [position, colour] of stops) result.addColorStop(position, colour);
+  return result;
+}
+function stroke2(c, path, colour, weight) {
+  c.strokeStyle = colour;
+  c.lineWidth = weight;
+  c.stroke(path);
+}
+function urBezelPlate() {
+  if (plate) return plate;
+  plate = document.createElement("canvas");
+  plate.width = width4 * 2;
+  plate.height = height4 * 2;
+  const c = plate.getContext("2d");
+  c.scale(2, 2);
+  const aperture2 = new Path2D(opening);
+  rim2 = new Path2D(aperture2);
+  rim2.rect(0, 0, width4, height4);
+  c.save();
+  c.clip(rim2, "evenodd");
+  c.fillStyle = gradient(c, 0, 0, width4 * 0.94, height4 * 0.67, [
+    [0, "#d2e8ed"],
+    [0.21, "#f2f6f6"],
+    [0.44, "#d7e2ed"],
+    [0.64, "#edf3f6"],
+    [0.81, "#ccdee4"],
+    [1, "#f0f5f4"]
+  ]);
+  c.fillRect(0, 0, width4, height4);
+  c.fillStyle = gradient(c, 0, 0, width4, height4, [[0, "#ffffffd9"], [0.5, "#9db7c461"], [1, "#e6f6f9aa"]]);
+  c.fill(new Path2D("M0 0H198L174 10H37L9 36V323L0 339Z M640 896H440L461 886H600L630 859V609L640 588Z"));
+  const bevel = gradient(c, 0, 0, width4, height4 * 0.74, [
+    [0, "#8299a7"],
+    [0.28, "#b7cbd2"],
+    [0.48, "#f5faf9"],
+    [0.69, "#91a6b8"],
+    [1, "#b6cbd1"]
+  ]);
+  stroke2(c, aperture2, bevel, 9);
+  stroke2(c, aperture2, "#f4fafb", 4);
+  stroke2(c, aperture2, "#5b7384", 1.6);
+  c.restore();
+  return plate;
+}
+function drawUrBezel(c, tilt, lift, time, isFoil = false) {
+  urBezelPlate();
+  c.save();
+  c.clip(rim2, "evenodd");
+  c.drawImage(plate, 0, 0, width4, height4);
+  const frameTime = time * UR_FRAME_FLOW_RATE;
+  for (const [i, band] of UR_FRAME_BANDS.entries()) {
+    const strength = i === 0 ? 0.95 : 0.79 + 0.16 * Math.abs(tilt);
+    c.fillStyle = paperSpectrum(c, tilt, lift, frameTime, band.outer, band.center, strength, band.inner);
+    c.fillRect(0, 0, width4, height4);
+  }
+  if (isFoil) {
+    c.globalCompositeOperation = "screen";
+    c.globalAlpha *= 0.36;
+    c.fillStyle = paperSpectrum(c, tilt, lift, frameTime * 1.25, 0.42, 0.05, 0.85, 0.1);
+    c.fillRect(0, 0, width4, height4);
+  }
+  c.restore();
+  c.save();
+  c.clip(rim2, "evenodd");
+  stroke2(c, new Path2D(opening), isFoil ? "#bdf7ffd4" : "#f4f6ffb0", isFoil ? 3.5 : 3);
+  c.strokeStyle = isFoil ? "#ff9ee0cc" : "#fff9";
+  c.lineWidth = isFoil ? 2.4 : 1.8;
+  c.strokeRect(0.9, 0.9, width4 - 1.8, height4 - 1.8);
+  c.restore();
+}
+var width4, height4, opening, plate, rim2;
+var init_urBezel = __esm({
+  "../scene/urBezel.js"() {
+    init_thumbnailCanvas();
+    init_paperDiffraction();
+    init_opalPearl();
+    width4 = 640;
+    height4 = 896;
+    opening = "M51 71H147Q153 71 158 67L182 48Q186 45 192 45H509L528 61H585Q608 61 608 84V780Q608 795 596 804L568 825H488L468 846H66Q32 846 32 811V104Q32 89 42 79Z";
+  }
+});
+
+// ../scene/statReel.js
+function reelDigit(value, place) {
+  const whole = Math.floor(value);
+  const column = Math.floor(whole / place);
+  const offset = (whole + 1) % place === 0 ? value - whole : 0;
+  const current = column || place === 1 ? String(column % 10) : "";
+  return { current, next: String((column + 1) % 10), offset };
+}
+var init_statReel = __esm({
+  "../scene/statReel.js"() {
+    init_thumbnailCanvas();
+  }
+});
+
+// ../scene/palette.js
+var CHROME_YELLOW, PRINT_YELLOW, ELECTRIC_VIOLET, MAGENTA, SERIES_ACCENTS, ARENA_STRIKE_INK;
+var init_palette = __esm({
+  "../scene/palette.js"() {
+    init_thumbnailCanvas();
+    CHROME_YELLOW = "#ffc800";
+    PRINT_YELLOW = "#fff000";
+    ELECTRIC_VIOLET = "#6d38ff";
+    MAGENTA = "#e62e8a";
+    SERIES_ACCENTS = ["#f5b800", "#e6324b", "#2b66ff", MAGENTA];
+    ARENA_STRIKE_INK = {
+      hit: "#ffb800",
+      dodge: ELECTRIC_VIOLET,
+      skill: MAGENTA,
+      critical: CHROME_YELLOW,
+      burn: SERIES_ACCENTS[1]
+    };
+  }
+});
+
+// ../scene/packTear.js
+var packCut, packHeight, packMouthY, packTearTeeth;
+var init_packTear = __esm({
+  "../scene/packTear.js"() {
+    init_thumbnailCanvas();
+    packCut = 0.894;
+    packHeight = 3.31;
+    packMouthY = (packCut - 0.5) * packHeight;
+    packTearTeeth = 34;
+  }
+});
+
+// ../scene/print.js
+var print_exports = {};
+__export(print_exports, {
+  INKS: () => INKS,
+  RANKS: () => RANKS,
+  TITLES: () => TITLES,
+  createKiraHud: () => createKiraHud,
+  createPrints: () => createPrints,
+  makeCanvas: () => makeCanvas,
+  random: () => random,
+  rarity: () => rarity,
+  seedFor: () => seedFor,
+  smallArtwork: () => smallArtwork,
+  urNumberUv: () => urNumberUv
+});
+function cardTitleParts(card) {
+  const title = String(card.name || "闪卡");
+  const prefix = card.formPrefix || title.match(/^([^·]+型)·/)?.[1] || "";
+  const suffix = prefix && title.startsWith(prefix) ? title.slice(prefix.length).replace(/^·/, "") : "";
+  return { prefix, name: card.characterName || suffix || title };
+}
+function rarity(card) {
+  return Math.max(0, RANKS.indexOf(card?.rarity));
+}
+function seedFor(value) {
+  let hash3 = 2166136261;
+  for (const char of String(value)) hash3 = Math.imul(hash3 ^ char.charCodeAt(0), 16777619);
+  return hash3 >>> 0;
+}
+function random(seed = 871) {
+  return () => {
+    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+    return seed / 4294967296;
+  };
+}
+function makeCanvas(width5, height5) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width5;
+  canvas.height = height5;
+  return canvas;
+}
+function smallArtwork(url, display = false) {
+  return url?.startsWith("/") || /^\.\/assets\/series-[1-4]\.webp$/.test(url) ? "/api/games/holo-card-arena/ext/thumbnail-art?source=" + encodeURIComponent(url) + (display ? "&display=hd" : "") : "";
+}
+function printImage(bank, card, url) {
+  return bank.get(card.compactArtwork ? smallArtwork(url, card.compactArtwork === "display") || (/^\.\/assets\/street\//.test(url) ? url : "") : url);
+}
+function rect(c, color, x, y, w, h) {
+  c.fillStyle = color;
+  c.fillRect(x, y, w, h);
+}
+function shape(c, points, color) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+  c.closePath();
+  c.fill();
+}
+function cut(c, x, y, w, h, color, slant = 12) {
+  shape(c, [x + slant, y, x + w, y, x + w - slant, y + h, x, y + h], color);
+}
+function font(c, size, weight = 700, family = SANS) {
+  c.font = weight + " " + size + "px " + family;
+}
+function type(c, text, x, y, size, color = WHITE, options = {}) {
+  font(c, size, options.weight ?? 800, options.mono ? MONO : SANS);
+  c.fillStyle = color;
+  c.textAlign = options.align ?? "left";
+  c.textBaseline = "alphabetic";
+  if (options.width) c.fillText(String(text ?? ""), x, y, options.width);
+  else c.fillText(String(text ?? ""), x, y);
+}
+function rows(c, value, maxWidth) {
+  const result = [];
+  let row = "";
+  for (const ch of String(value ?? "")) {
+    if (ch === "\n" || row && c.measureText(row + ch).width > maxWidth && !/[，。！？、；：”’）]/u.test(ch)) {
+      result.push(row);
+      row = "";
+      if (ch === "\n") continue;
+    }
+    row += ch;
+  }
+  if (row) result.push(row);
+  return result;
+}
+function fitParagraph(c, value, w, h, size, weight) {
+  let lines, leading;
+  do {
+    font(c, size, weight);
+    lines = rows(c, value, w);
+    leading = size * 1.27;
+    if (lines.length * leading <= h || size <= 12) break;
+    size--;
+  } while (size > 0);
+  if (lines.length === 2 && !String(value).includes("\n") && c.measureText(lines[1]).width < w * 0.32) {
+    const totalWidth = c.measureText(String(value)).width;
+    const balanced = rows(c, value, Math.min(w, totalWidth * 0.59));
+    if (balanced.length === 2) lines = balanced;
+  }
+  return { lines, step: Math.min(leading, h / Math.max(1, lines.length)) };
+}
+function printParagraph(c, { lines, step }, x, y, w, color) {
+  c.fillStyle = color;
+  c.textAlign = "left";
+  c.textBaseline = "top";
+  lines.forEach((s, i) => c.fillText(s, x, y + i * step, w));
+  c.textBaseline = "alphabetic";
+}
+function paragraph(c, value, x, y, w, h, size, color, weight = 500) {
+  printParagraph(c, fitParagraph(c, value, w, h, size, weight), x, y, w, color);
+}
+function barcode(c, x, y, w, h, seed, color) {
+  const next = random(seed), bars = [];
+  let units = 0;
+  for (let i = 0; i < 32; i++) {
+    const bar = 1 + Math.floor(next() * 4), gap = 1 + Math.floor(next() * 2);
+    bars.push([units, bar]);
+    units += bar + gap;
+  }
+  c.fillStyle = color;
+  for (const [left, bar] of bars) c.fillRect(x + left * w / units, y, bar * w / units, h);
+}
+function hazard(c, x, y, w, h, fill2, pitch3 = 17) {
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  for (let i = -h; i < w + h; i += pitch3) cut(c, x + i, y, pitch3 * 0.52 + h * 0.36, h, fill2, h * 0.36);
+  c.restore();
+}
+function dots(c, x, y, w, h, color, spacing = 13) {
+  c.fillStyle = color;
+  for (let row = 0; row * spacing < h; row++) {
+    for (let col = 0; col * spacing < w; col++) {
+      const px = col * spacing + row % 2 * spacing * 0.5;
+      const radius = 0.8 + 2.3 * (1 - px / w);
+      c.beginPath();
+      c.arc(x + px, y + row * spacing, Math.max(0.6, radius), 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+}
+function chrome(c, x, y, w, h) {
+  const grad = c.createLinearGradient(x, y, x + w, y + h);
+  for (const [pos, color] of [[0, "#666e7a"], [0.21, "#f0f4fb"], [0.34, "#a3acb9"], [0.48, "#737b87"], [0.51, "#d9dfe7"], [0.73, "#f4f6fa"], [1, "#79828f"]]) grad.addColorStop(pos, color);
+  return grad;
+}
+function laminate(c, seed, ink) {
+  rect(c, GRAPHITE, 0, 0, WIDTH2, HEIGHT2);
+  shape(c, [0, 40, 368, 0, 150, 678, 0, 724], "#292f38");
+  shape(c, [640, 190, 640, 850, 251, 896], "#101317");
+  const rng = random(seed);
+  for (let i = 0; i < 64; i++) {
+    const x = rng() * WIDTH2;
+    rect(c, "rgba(226,233,246,.055)", x, 0, 0.7, HEIGHT2);
+  }
+  dots(c, 13, 89, 208, 459, "#e1e8f51a", 16);
+  cut(c, 35, 462, 111, 9, ink, 4);
+}
+function mark(c, x, y, scale, ink, shadow = true) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const upper = [0, 62, 51, 0, 226, 0, 175, 62, 113, 62, 148, 20, 118, 20, 84, 62];
+  const lower = [41, 152, 92, 89, 151, 89, 117, 132, 147, 132, 181, 89, 267, 89, 215, 152];
+  if (shadow) {
+    c.translate(5, 7);
+    shape(c, upper, BLACK);
+    shape(c, lower, BLACK);
+    c.translate(-5, -7);
+  }
+  shape(c, upper, ink);
+  shape(c, lower, ink);
+  shape(c, [23, 89, 40, 69, 236, 69, 219, 89], ACID);
+  c.restore();
+}
+function drawCover(c, img, x, y, w, h, vertical = 0.24) {
+  if (!img?.width || !img.height) return;
+  const scale = Math.max(w / img.width, h / img.height);
+  const iw = w / scale, ih = h / scale;
+  c.drawImage(img, (img.width - iw) * 0.5, (img.height - ih) * vertical, iw, ih, x, y, w, h);
+}
+function drawContain(c, img, x, y, w, h) {
+  const ratio = Math.min(w / img.width, h / img.height);
+  const iw = img.width * ratio, ih = img.height * ratio;
+  c.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+}
+function statNumber(c, value, roll, x, y, size, color, width5, align = "left") {
+  if (roll == null || Number.isInteger(roll)) {
+    type(c, value, x, y, size, color, { mono: true, width: width5, align });
+    return;
+  }
+  const digits = String(Math.ceil(roll)).length;
+  font(c, size, 800, MONO);
+  const advance = Math.min(c.measureText("0").width, width5 / digits);
+  const left = align === "right" ? x - digits * advance : x;
+  c.save();
+  c.beginPath();
+  c.rect(left, y - size * 0.82, digits * advance, size);
+  c.clip();
+  c.fillStyle = color;
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  for (let i = 0; i < digits; i++) {
+    const { current, next, offset } = reelDigit(roll, 10 ** (digits - i - 1));
+    const cx2 = left + (i + 0.5) * advance, baseline = y - offset * size;
+    c.fillText(current, cx2, baseline, advance);
+    if (offset) c.fillText(next, cx2, baseline + size, advance);
+  }
+  c.restore();
+}
+function stat(c, label, value, center, y, foil = false, roll) {
+  const text = String(roll == null ? value ?? 0 : Math.ceil(roll));
+  font(c, 48, 800, MONO);
+  const numberWidth = Math.min(132, c.measureText(text).width);
+  const labelWidth = 49, gap = 11, left = center - (labelWidth + gap + numberWidth) / 2;
+  cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5);
+  type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: "center" });
+  statNumber(c, value ?? 0, roll, left + labelWidth + gap, y + 2, 48, foil ? opalInk2(c, left, y) : WHITE, numberWidth);
+}
+function bottomPlate(c, card, hideStats, rank) {
+  if (rank === 0) {
+    rect(c, "#5c636d", 0, 797, WIDTH2, 99);
+    rect(c, "#0b0b0c", 0, 800, WIDTH2, 85);
+    rect(c, "#929ba7", 319, 812, 2, 56);
+    rect(c, "#171a1f", 309, 823, 22, 33);
+  } else rect(c, "#080c12", 302, 823, 36, 32);
+  barcode(c, 303, 831, 34, 15, 878, "#747b87");
+  if (!hideStats) {
+    stat(c, "ATK", card.atk, 161, 853);
+    stat(c, "HP", card.hp, 479, 853);
+  }
+  if (rank === 0) rect(c, BLACK, 0, 885, WIDTH2, 11);
+}
+function opalInk2(c, x, y) {
+  const ink = c.createLinearGradient(x, y - 28, x + 92, y + 6);
+  for (const [stop, tone] of [
+    [0, "#88f5ff"],
+    [0.24, "#ffffff"],
+    [0.48, "#ffe88f"],
+    [0.72, "#ebb0ff"],
+    [0.88, "#ff93cf"],
+    [1, "#ffe6be"]
+  ]) ink.addColorStop(stop, tone);
+  return ink;
+}
+function breakDiamonds(c, card, rank, foil = false) {
+  const level = Math.min(5, Math.max(0, Number(card.breaks) || 0));
+  const fifth = rank < 2 ? 617 : WIDTH2 - (rank === 4 ? 45 : 31);
+  const y = rank < 2 ? 85 : 86, step = rank < 2 ? 31 : 16;
+  const rx = rank < 2 ? 8 : 5.8, ry = rank < 2 ? 7 : 5.8;
+  c.save();
+  for (let i = 0; i < 5; i++) {
+    const x = fifth - (4 - i) * step;
+    c.beginPath();
+    c.moveTo(x, y - ry);
+    c.lineTo(x + rx, y);
+    c.lineTo(x, y + ry);
+    c.lineTo(x - rx, y);
+    c.closePath();
+    if (i < level) {
+      c.fillStyle = foil ? opalInk2(c, x - 28, y) : rank >= 3 ? "#ffe1a8" : "#e2edf9";
+      if (level === 5) {
+        c.shadowColor = foil ? "#daa6ff" : rank >= 3 ? "#ffe1a8" : "#b8d4ef";
+        c.shadowBlur = Math.max(2, 3 * Math.abs(c.getTransform().a));
+      }
+      c.fill();
+      c.strokeStyle = foil ? "#fcf5ff" : "#ffffffaa";
+      c.lineWidth = 0.8;
+    } else {
+      c.strokeStyle = "#abbacd99";
+      c.lineWidth = 1.45;
+    }
+    c.stroke();
+  }
+  c.restore();
+}
+function cardNameLayout(c, name2, rank, foil) {
+  const standard = rank < 2;
+  const inset = rank === 4 ? 45 : 32;
+  const x = standard ? 123 : inset;
+  const y = standard ? 666 : 798;
+  const size = standard ? 53 : 44;
+  const width5 = standard ? 479 : WIDTH2 - inset * 2 - 180;
+  font(c, size, 900);
+  const measured = c.measureText(name2).width;
+  const wraps = standard && (measured > 580 || foil && name2.includes("\n"));
+  const wrapped = wraps ? fitParagraph(c, name2, width5, 65, 40, 850) : null;
+  const inkWidth = wrapped ? Math.max(...wrapped.lines.map((line2) => c.measureText(line2).width)) : measured;
+  return { x, y, size, width: width5, wrapped, inkWidth: Math.min(inkWidth, width5) };
+}
+function printCardName(c, name2, rank, foil, ink = WHITE, layout = cardNameLayout(c, name2, rank, foil)) {
+  const { x, y, size, width: width5, wrapped } = layout;
+  if (wrapped) printParagraph(c, wrapped, x, 613, width5, ink);
+  else type(c, name2, x, y, size, ink, { weight: 900, width: width5 });
+  return layout;
+}
+function reflectCardName(c, card, rank, time, sweep) {
+  if (rank === 0 || !card.isFoil || sweep < 0.96) return;
+  const pass = kiraNamePass(time, seedFor(card.id));
+  if (pass < 0) return;
+  const name2 = cardTitleParts(card).name, layout = cardNameLayout(c, name2, rank, true);
+  if (!layout.inkWidth) return;
+  const middle = layout.x + (1.84 * pass - 0.42) * layout.inkWidth;
+  const radius = layout.inkWidth * 0.34, y = rank < 2 ? 641 : 771.5;
+  const ink = c.createLinearGradient(middle - radius, y - radius * 0.24, middle + radius, y + radius * 0.24);
+  for (const [stop, color] of [[0, "#66efff00"], [0.22, "#66efff"], [0.38, "#fff5c4"], [0.52, "#c280ff"], [0.76, "#ff87c7"], [1, "#ff87c700"]]) ink.addColorStop(stop, color);
+  printCardName(c, name2, rank, true, ink, layout);
+}
+function flatFoilFace(sheet, card, rank) {
+  return (c, tilt, lift, time, sweep = 1) => {
+    c.drawImage(sheet, 0, 0, WIDTH2, HEIGHT2);
+    reflectCardName(c, card, rank, time, sweep);
+  };
+}
+function fullArtStat(c, value, right, y, foil = false, roll) {
+  statNumber(c, value ?? 0, roll, right, y + 2, 29, foil ? opalInk2(c, right - 76, y) : WHITE, 100, "right");
+}
+function drawKiraHud(c, card, rank, sweep, values, roll) {
+  const [atk, hp] = values;
+  const foil = sweep >= 0.48;
+  if (sweep >= 0.96 && card.breaks >= 5) breakDiamonds(c, card, rank, true);
+  if (rank < 2) {
+    stat(c, "ATK", atk, 161, 853, foil, roll?.atk);
+    stat(c, "HP", hp, 479, 853, foil, roll?.hp);
+  } else {
+    const right = WIDTH2 - (rank === 4 ? 45 : 32);
+    fullArtStat(c, atk, right, 803, foil, roll?.atk);
+    fullArtStat(c, hp, right, 840, foil, roll?.hp);
+  }
+}
+function drawRevealHud(c, card, rank, sweep, frame2) {
+  const level = frame2?.level ?? card.breaks;
+  const values = frame2 ? [frame2.atk, frame2.hp] : [rollFoilStat(card, "atk", sweep), rollFoilStat(card, "hp", sweep)];
+  const current = { ...card, breaks: level };
+  drawKiraHud(c, current, rank, card.isFoil ? sweep : 0, values, frame2?.statRoll);
+  if (card.revealInk && !(card.isFoil && sweep >= 0.96 && level === 5)) breakDiamonds(c, current, rank);
+}
+function drawKiraPaper(c, card, rank, sweep, time, subject = null, tilt = 0, lift = 0) {
+  if (sweep <= 0) return;
+  c.save();
+  clipKiraSweep(c, WIDTH2, HEIGHT2, sweep);
+  if (rank === 1) {
+    drawTitaniumKiraFoil(c, subject, card.artStatus === "pending", tilt, lift, time);
+    const edge = c.createLinearGradient(0, 0, WIDTH2, HEIGHT2 * 0.76);
+    edge.addColorStop(0, "#5ef4ff44");
+    edge.addColorStop(0.32 + 0.19 * Math.sin(time * 0.63), "#ff78d248");
+    edge.addColorStop(0.68, "#ffe77044");
+    edge.addColorStop(1, "#9d74ff38");
+    c.strokeStyle = edge;
+    c.lineWidth = 3;
+    c.strokeRect(1.5, 1.5, WIDTH2 - 3, HEIGHT2 - 3);
+  }
+  if (rank === 2) {
+    const rng = random(seedFor(card.id) % 541 + 62);
+    const palette = ["#5cf4ff", "#ff75cf", "#ffe870", "#b68aff"];
+    for (let i = 0; i < 18; i++) {
+      const edge = WIDTH2 * (0.048 + 0.135 * rng());
+      const x = i % 2 === 0 ? edge : WIDTH2 - edge;
+      const y = 118 + 580 * rng(), radius = 1.6 + 1.5 * rng();
+      c.globalAlpha = 0.34 + 0.42 * (0.5 + 0.5 * Math.sin(i * 3.4 + time * 0.95));
+      drawKiraStar(c, x, y, radius, palette[i % palette.length]);
+    }
+  } else if (rank === 3) {
+    const rng = random(seedFor(card.id) % 541 + 62);
+    const palette = ["#5ff5ff", "#ff73ce", "#ffe86e", "#b88aff"];
+    for (let i = 0; i < 22; i++) {
+      const x = WIDTH2 * (0.04 + 0.92 * rng()), start = rng(), radius = 1.6 + 2.6 * rng();
+      const y = 114 + (start + time * 0.016) % 1 * 570;
+      if (x > 182 && x < 452 && y < 435) continue;
+      c.globalAlpha = 0.36 + 0.56 * (0.5 + 0.5 * Math.sin(i * 3.4 + time));
+      drawKiraStar(c, x, y, radius, palette[i % palette.length]);
+    }
+  }
+  c.restore();
+  drawKiraSlash(c, WIDTH2, HEIGHT2, sweep);
+}
+function createKiraHud(card, rank, width5, sweep) {
+  const scale = Math.min(1.6, width5 / WIDTH2);
+  const { height: height5, hudHeight, strips, nameStrip } = kiraInkLayout(rank);
+  const canvas = makeCanvas(Math.round(WIDTH2 * scale), Math.round(height5 * scale));
+  const c = canvas.getContext("2d");
+  let nameSpan = [0, 1];
+  const printHeight2 = Math.round(hudHeight * canvas.height / height5);
+  if (card.isFoil) {
+    c.save();
+    c.scale(canvas.width / WIDTH2, canvas.height / height5);
+    c.translate(0, -nameStrip.offset);
+    const { x, inkWidth } = printCardName(c, cardTitleParts(card).name, rank, true);
+    nameSpan = [x, inkWidth];
+    c.restore();
+  }
+  let signature;
+  function paint2(sweep2, frame2) {
+    const values = frame2 ? [frame2.atk, frame2.hp] : [rollFoilStat(card, "atk", sweep2), rollFoilStat(card, "hp", sweep2)];
+    const level = frame2?.level ?? card.breaks;
+    const roll = frame2?.statRoll;
+    const key = [level, ...values, roll && Math.round(roll.atk * 16), roll && Math.round(roll.hp * 16), sweep2 >= 0.48, sweep2 >= 0.96].join(":");
+    if (signature === key) return false;
+    signature = key;
+    c.resetTransform();
+    c.clearRect(0, 0, canvas.width, printHeight2);
+    for (const { start, end, offset } of strips) {
+      c.save();
+      c.setTransform(canvas.width / WIDTH2, 0, 0, canvas.height / height5, 0, 0);
+      c.beginPath();
+      c.rect(0, start - offset, WIDTH2, end - start);
+      c.clip();
+      c.translate(0, -offset);
+      drawRevealHud(c, card, rank, sweep2, frame2);
+      c.restore();
+    }
+    return true;
+  }
+  paint2(sweep);
+  return { canvas, paint: paint2, nameSpan };
+}
+function gradeCorners(c, card, rank) {
+  if (rank === 0) {
+    c.strokeStyle = "#fafafa";
+    c.lineWidth = 9;
+    c.strokeRect(4.5, 4.5, WIDTH2 - 9, HEIGHT2 - 9);
+    archiveTrim(c);
+  }
+  if (!card.revealInk) breakDiamonds(c, card, rank);
+}
+function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
+  const rank = rarity(card), seed = seedFor(card.id || card.name), ink = INKS[rank], series = Number(card.seriesId) || 1;
+  const separateStats = separateFoil || card.revealInk;
+  const legacyPainting = Boolean(subject && !subject.transparent);
+  standardGround(c, card, rank, fibres);
+  if (subject) standardPortrait(c, subject, rank);
+  else if (rank === 0) mark(c, 172, 234, 1.1, "#667079");
+  if (rank === 1 && legacyPainting) insetTitaniumPainting(c);
+  if (card.artStatus === "pending") {
+    c.save();
+    if (rank === 1) clipTitaniumWindow(c);
+    rect(c, card.previewUrl ? "#08323d40" : "#071b28bb", 0, 0, WIDTH2, 608);
+    for (let i = 110; i < 572; i += 11) rect(c, "rgba(19,236,246,.15)", 0, i, WIDTH2, 1);
+    const pct = Math.round(Math.max(0, Math.min(1, Number(card.artProgress) || 0)) * 100);
+    const y = 442 - pct * 2.8;
+    rect(c, "#11e8ff65", 0, y - 10, WIDTH2, 10);
+    rect(c, "#b5ffff", 0, y, WIDTH2, 2);
+    cut(c, 30, 454, 250, 59, BLACK);
+    barcode(c, 56, 466, 96, 22, seed, ACID);
+    type(c, pct + "%", 253, 489, 27, CYAN, { mono: true, align: "right" });
+    type(c, "显影中", 59, 506, 12, WHITE);
+    c.restore();
+  }
+  if (rank === 1) {
+    shadeTitaniumWindow(c);
+    standardPanel(c, rank);
+    bottomPlate(c, card, separateStats, rank);
+    drawTitaniumArmor(c, legacyPainting);
+  } else {
+    shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE);
+  }
+  barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK);
+  type(c, "SERIES 0" + series, rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true });
+  type(c, card.number || "—", rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 });
+  if (rank === 0) {
+    shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK);
+    cut(c, 493, 11, 132, 62, "#e7e7e7", 17);
+    type(c, "N", 558, 59, 46, BLACK, { align: "center", weight: 900 });
+    standardPanel(c, rank);
+    shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink);
+  }
+  const { prefix, name: name2 } = cardTitleParts(card);
+  cut(c, 24, 607, 88, 65, "#2a303a", 11);
+  if (badge) drawContain(c, badge, 27, 594, 82, 82);
+  else type(c, classNames[card.classId] || "特殊", 69, 646, 25, WHITE, { align: "center" });
+  if (prefix) {
+    font(c, 17, 800);
+    const w = Math.min(190, Math.max(69, c.measureText(prefix).width + 22));
+    cut(c, 126, 587, w, 25, ink, 6);
+    type(c, prefix, 137, 605, 16, BLACK, { width: w - 21 });
+  }
+  printCardName(c, name2, rank, card.isFoil);
+  rect(c, "#424a56", 31, 683, 577, 2);
+  if (rank === 1) shape(c, [31, 683, 75, 683, 72, 687, 31, 687], ink);
+  else rect(c, ACID, 31, 683, 43, 3);
+  type(c, "SKILL", 33, 716, 15, SILVER, { mono: true });
+  type(c, card.skillName || "—", 106, 719, 29, WHITE, { width: 489, weight: 850 });
+  paragraph(c, card.skillEffect, 32, 735, 576, 55, 22, "#e0e5ec");
+  if (rank === 1) silverStamp(c, chrome(c, 0, HEIGHT2, WIDTH2, -HEIGHT2));
+  else bottomPlate(c, card, separateStats, rank);
+  gradeCorners(c, card, rank);
+}
+function packPrint(c, series, img) {
+  const accent = SERIES_ACCENTS[series - 1];
+  laminate(c, 93 + series, accent);
+  rect(c, chrome(c, -94, -70, 940, 990), 0, 0, WIDTH2, HEIGHT2);
+  shape(c, [0, 47, 543, 47, 380, 739, 0, 837], BLACK);
+  if (img) drawCover(c, img, 9, 89, 622, 720, 0);
+  else mark(c, 94, 281, 1.68, chrome(c, 0, 0, 311, 182));
+  shape(c, [0, 681, 179, 681, 211, 652, 640, 652, 640, 864, 0, 864], BLACK);
+  cut(c, 24, 687, 132, 25, accent, 7);
+  type(c, "SERIES 0" + series, 39, 706, 18, BLACK, { mono: true });
+  type(c, TITLES[series - 1], 26, 771, 59, WHITE, { width: 529, weight: 900 });
+  type(c, "01 CARD", 33, 810, 21, SILVER, { mono: true });
+  barcode(c, 425, 786, 179, 28, series * 79, SILVER);
+  rect(c, PRINT_YELLOW, 0, 0, WIDTH2, 91);
+  c.strokeStyle = "#391498";
+  c.lineWidth = 5;
+  c.strokeRect(2.5, 2.5, WIDTH2 - 5, 86);
+  rect(c, BLACK, 0, 86, WIDTH2, 5);
+  hazard(c, 14, 18, 83, 36, BLACK, 15);
+  type(c, "撕开", 117, 53, 30, BLACK);
+  type(c, "TEAR   >>>", 602, 52, 24, BLACK, { mono: true, align: "right" });
+  for (let i = 0; i < packTearTeeth; i++) rect(c, BLACK, (i + 0.5) * WIDTH2 / packTearTeeth - 4.5, 72, 9, 4);
+  rect(c, "#acb4bf", 0, 827, WIDTH2, 69);
+  for (let x = 2; x < WIDTH2; x += 7) {
+    rect(c, x % 2 ? "#7d8794" : "#d4dce5", x, 832, 2, 61);
+  }
+}
+function drawUrGrade(c, right) {
+  const scale = 46 / 37;
+  c.save();
+  c.translate(right - 45 * scale, 27);
+  c.scale(scale, scale);
+  c.transform(1, 0, -Math.tan(Math.PI / 18), 1, 0, 0);
+  const foil = c.createLinearGradient(-3.1, 6.6, 48.1, 30.4);
+  foil.addColorStop(0, "#8cf2e7");
+  foil.addColorStop(0.5, "#e7b7ff");
+  foil.addColorStop(1, "#f0ff79");
+  rect(c, foil, 0, 0, 45, 37);
+  const letters = new Path2D(
+    "M11.1 11.5H13.6V21.2Q13.6 24.1 16.1 24.1Q18.6 24.1 18.6 21.2V11.5H21.1V21.4Q21.1 26.7 16.1 26.7Q11.1 26.7 11.1 21.4Z M24.1 11.5H29.5Q34.6 11.5 34.6 16.1Q34.6 19 31.7 20.2L34.8 26.4H32.0L29 20.8H26.6V26.4H24.1Z M26.6 13.8V18.3H29.4Q32 18.3 32 16.1Q32 13.8 29.4 13.8Z"
+  );
+  for (const [offset, color] of [[-0.68, "#397bd2"], [0.68, "#c96643"], [0, "#161a1e"]]) {
+    c.save();
+    c.translate(offset, 0);
+    c.fillStyle = color;
+    c.fill(letters, "evenodd");
+    c.restore();
+  }
+  c.restore();
+}
+function urCaptionShadow() {
+  if (urCaptionShade) return urCaptionShade;
+  urCaptionShade = makeCanvas(WIDTH2, Math.ceil(HEIGHT2 * 0.22));
+  const ctx = urCaptionShade.getContext("2d");
+  const h = urCaptionShade.height;
+  const vertical = ctx.createLinearGradient(0, 0, 0, h);
+  for (const [stop, alpha] of [[0, 0], [0.32, 0.48], [0.86, 0.88], [0.91, 0.84], [0.99, 0]]) {
+    vertical.addColorStop(stop, `rgba(10,12,15,${alpha})`);
+  }
+  ctx.fillStyle = vertical;
+  ctx.fillRect(0, 0, WIDTH2, h);
+  const margin = ctx.createLinearGradient(0, 0, WIDTH2, 0);
+  for (const [stop, alpha] of [[0.018, 0], [0.061, 1], [0.939, 1], [0.982, 0]]) {
+    margin.addColorStop(stop, `rgba(0,0,0,${alpha})`);
+  }
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = margin;
+  ctx.fillRect(0, 0, WIDTH2, h);
+  return urCaptionShade;
+}
+function drawSRGrade(c, right) {
+  const x = right - 84;
+  const metal = c.createLinearGradient(x, 23, x + 69, 78);
+  for (const [pos, color] of [[0, "#e8f3fa"], [0.37, "#a4b9c9"], [0.56, "#879bab"], [0.81, "#c1d9e6"], [1, "#b1f1ed"]]) {
+    metal.addColorStop(pos, color);
+  }
+  cut(c, x, 27, 88, 46, metal, 13);
+  c.strokeStyle = "#bdf9f2";
+  c.lineWidth = 1.5;
+  c.stroke();
+  c.save();
+  c.clip();
+  c.strokeStyle = "#e8f3fa48";
+  c.lineWidth = 0.8;
+  c.beginPath();
+  for (let y = 25; y < 75; y += 2.6) {
+    c.moveTo(x, y);
+    c.lineTo(x + 88, y - 3);
+  }
+  c.stroke();
+  rect(c, SR_CYAN, x, 71, 88, 1.6);
+  c.restore();
+  type(c, "SR", right - 38, 61, 30, "#edf9ff", { align: "center", weight: 900, mono: true });
+  type(c, "SR", right - 38, 60, 30, "#121b22", { align: "center", weight: 900, mono: true });
+}
+function drawSRCaption(c, left, right) {
+  const metal = c.createLinearGradient(0, 726, 0, 876);
+  metal.addColorStop(0, "#313d4d8a");
+  metal.addColorStop(1, "#171f2bb9");
+  shape(c, [34, 726, 616, 726, 616, 866, 606, 876, 24, 876, 24, 736], metal);
+  c.lineWidth = 1;
+  c.strokeStyle = "#9fb2c43e";
+  c.stroke();
+  rect(c, "#a3b8c7a6", left + 4, 727, right - left - 7, 1);
+  rect(c, SR_CYAN, left + 4, 726, 50, 2);
+  for (let x = right - 3; x > right - 33; x -= 6) rect(c, "#c0d7e799", x, 729, 1, 4);
+  for (const y of [803, 840]) {
+    cut(c, right - 152, y - 15, 42, 20, "#17202ad9", 4);
+    c.strokeStyle = "#89a1b25e";
+    c.lineWidth = 1;
+    c.stroke();
+  }
+}
+function drawFullArtNumber(c, card, rank, left) {
+  cut(c, left - 5, 29, 154, 37, rank === 2 ? "#17202ad9" : "#0a0c10b8", 8);
+  if (rank === 2) {
+    c.lineWidth = 1.15;
+    c.strokeStyle = "#9fb2c4b8";
+    c.stroke();
+    c.strokeStyle = SR_CYAN;
+    c.beginPath();
+    c.moveTo(left - 3, 53);
+    c.lineTo(left + 3, 29);
+    c.lineTo(left + 39, 29);
+    c.stroke();
+  }
+  barcode(c, left + 8, 41, 36, 12, seedFor(card.id || card.name), "#e9edf2");
+  type(c, card.number || "—", left + 53, 55, 17, WHITE, { mono: true, width: 85 });
+}
+function createUrNumberPlate(card, size) {
+  const { x, y, width: width5, height: height5 } = urNumberBounds;
+  const plate2 = makeCanvas(Math.ceil(size * width5 / WIDTH2), Math.ceil(size * height5 / WIDTH2));
+  const c = plate2.getContext("2d");
+  c.scale(plate2.width / width5, plate2.height / height5);
+  c.translate(-x, -y);
+  drawFullArtNumber(c, card, 4, 45);
+  return plate2;
+}
+function fullArtHUD(c, card, rank) {
+  const left = rank === 4 ? 45 : 32, right = WIDTH2 - left;
+  const ink = "#e5ff00";
+  if (rank === 4) c.drawImage(urCaptionShadow(), 0, HEIGHT2 * 0.78, WIDTH2, HEIGHT2 * 0.22);
+  else {
+    const scrim = c.createLinearGradient(0, HEIGHT2 * 0.78, 0, HEIGHT2);
+    scrim.addColorStop(0, "rgba(10,12,15,0)");
+    scrim.addColorStop(0.32, rank === 2 ? "#151d2852" : "rgba(10,12,15,.48)");
+    scrim.addColorStop(1, rank === 2 ? "#101823bf" : "rgba(10,12,15,.88)");
+    rect(c, scrim, 0, HEIGHT2 * 0.78, WIDTH2, HEIGHT2 * 0.22);
+    drawFullArtNumber(c, card, rank, left);
+  }
+  if (rank === 4) {
+    drawUrGrade(c, right + 4);
+  } else if (rank === 3) {
+    type(c, "SSR", right - 38, 60, 30, "#23152b", { align: "center", weight: 900, mono: true });
+  } else {
+    drawSRGrade(c, right);
+  }
+  if (!card.revealInk) breakDiamonds(c, card, rank);
+  if (rank === 2) {
+    drawSRCaption(c, left, right);
+  } else if (rank === 3) {
+    cut(c, left - 11, 724, right - left + 22, 140, "#bcd7d916", 12);
+  }
+  c.save();
+  c.shadowColor = "#040509";
+  c.shadowBlur = 5;
+  const { prefix, name: name2 } = cardTitleParts(card);
+  type(c, [prefix, classNames[card.classId]].filter(Boolean).join("  /  "), left, 751, 16, ink, { width: 295 });
+  printCardName(c, name2, rank, card.isFoil);
+  type(c, card.skillName || "", left, 831, 23, WHITE, { width: right - left - 176 });
+  paragraph(c, card.skillEffect || "", left, 843, right - left - 174, 31, 16, "#ebeff4", 600);
+  for (const [i, [label, value]] of [["ATK", card.atk], ["HP", card.hp]].entries()) {
+    const y = 803 + i * 37;
+    type(c, label, right - 145, y, 15, ink, { mono: true });
+    if (!card.isFoil && !card.revealInk) fullArtStat(c, value, right, y);
+  }
+  if (card.artStatus === "pending") {
+    type(c, "显影 " + Math.round(100 * (card.artProgress || 0)) + "%", left, 93, 17, WHITE, { mono: true });
+  }
+  c.restore();
+}
+function technicalGround(c, accent) {
+  rect(c, "#0e141c", 0, 0, WIDTH2, HEIGHT2);
+  const glow = c.createRadialGradient(402, 302, 9, 402, 302, 640);
+  glow.addColorStop(0, accent + "a3");
+  glow.addColorStop(1, accent + "03");
+  rect(c, glow, 0, 0, WIDTH2, HEIGHT2);
+  c.lineWidth = 1;
+  c.strokeStyle = "#dff4fc2e";
+  c.beginPath();
+  for (let x = -680; x <= WIDTH2; x += 49) {
+    c.moveTo(x, 0);
+    c.lineTo(x + 670, HEIGHT2);
+  }
+  for (let y = 55; y < HEIGHT2; y += 55) {
+    c.moveTo(0, y);
+    c.lineTo(WIDTH2, y);
+  }
+  c.stroke();
+  shape(c, [0, 107, 130, 0, 308, 0, 0, 374], accent + "42");
+  shape(c, [0, 513, 483, 0, 506, 0, 0, 560], "#caf9fa26");
+  dots(c, 6, 248, 145, 410, "#e5f6ff51", 11);
+}
+function printContext(canvas) {
+  const c = canvas.getContext("2d");
+  c.imageSmoothingQuality = "high";
+  c.setTransform(canvas.width / WIDTH2, 0, 0, canvas.height / HEIGHT2, 0, 0);
+  return c;
+}
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
+  const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1));
+  const canvas = (width5 = size) => makeCanvas(width5, Math.ceil(width5 * HEIGHT2 / WIDTH2));
+  const layeredOutput = kind === "layers", inspect = kind === "inspect-front";
+  const flatReveal = kind === "flat-reveal-front", flat = kind === "flat-front" || flatReveal;
+  const fallbackScene = "./assets/series-" + series + ".webp";
+  const original = card.artUrl || "";
+  const legacyScene = !card.artLayout && (card.artStatus === "ready" || original.includes("/game-media/"));
+  const composed = card.artLayout === "scene" || legacyScene || rank === 3 && card.previewUrl && card.artLayout !== "layered";
+  const separate = rank === 2 || !composed;
+  const resident = original === fallbackScene ? "" : original;
+  const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : "") : "";
+  const sceneUrl = rank === 2 ? "" : !card.compactArtwork && card.previewUrl || (card.artLayout || composed ? original : fallbackScene);
+  let accent = rank === 2 ? "#657785" : SERIES_COLOR[series - 1];
+  const artWidth = Math.min(size, 2048);
+  const subjectWidth = rank === 4 ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN))) : artWidth;
+  const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : !flat && (layeredOutput || inspect || rank >= 3) ? {
+    hud: canvas(),
+    subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
+    subjectFoil: rank === 4 ? figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1) : null,
+    ssrGuide: rank === 3 ? createSsrGuide() : null,
+    scene: rank > 2 || inspect ? canvas(artWidth) : null,
+    accentColor: accent
+  } : null;
+  const sheet = stored || layeredOutput ? layers.hud : canvas();
+  const numberPlate = rank === 4 ? createUrNumberPlate(card, size) : null;
+  if (layers && numberPlate) layers.numberPlate = numberPlate;
+  if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank);
+  let live = true, sceneArt = null, figure = null;
+  let embossing = null, embossedFigure = null;
+  let guideSource = null, guideBackdrop = null, faceCenter = { x: 0.5, y: 0.25 };
+  const seed = seedFor(card.id);
+  function ground(c) {
+    if (rank === 4 && figure && !figure.transparent) drawCover(c, figure.image, 0, 0, WIDTH2, HEIGHT2, 0.12);
+    else if (rank === 2) printSRDisc(c, WIDTH2, HEIGHT2, accent, seed);
+    else if (sceneArt) drawCover(c, sceneArt, 0, 0, WIDTH2, HEIGHT2, 0.12);
+    else technicalGround(c, accent);
+    if (rank === 3 && figure && !figure.transparent) {
+      drawSubject(c, figure, 35, 30, WIDTH2 - 70, HEIGHT2 * 1.02);
+    }
+  }
+  function portrait(c) {
+    if (!figure || rank === 3 && !figure.transparent) return;
+    if (rank === 4) {
+      if (figure.transparent) {
+        const margin2 = UR_PORTRAIT_MARGIN;
+        const top = HEIGHT2 * 0.03;
+        drawBreakoutSubject(c, figure, -WIDTH2 * margin2, top, WIDTH2 * (1 + 2 * margin2), HEIGHT2 * (1 + margin2) - top);
+      }
+      return;
+    }
+    const margin = figure.transparent ? 0 : 35;
+    drawSubject(c, figure, margin, 30, WIDTH2 - 2 * margin, HEIGHT2 * 1.02, rank === 2 ? SR_SUBJECT_TOP : void 0);
+  }
+  function drawPaper(c, tilt = 0, lift = 0, time = 0, sweep = 1, frame2) {
+    if (rank === 4) {
+      const room = (1 - UR_SCENE_CROP) / (2 * UR_SCENE_TRAVEL);
+      tilt = Math.max(-room, Math.min(room, tilt));
+      lift = Math.max(-room, Math.min(room, lift));
+    }
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, WIDTH2, HEIGHT2);
+    c.clip();
+    if (layers?.scene) {
+      if (rank === 4) {
+        const scale = 1 / UR_SCENE_CROP;
+        c.drawImage(
+          layers.scene,
+          WIDTH2 * ((1 - scale) / 2 - tilt * UR_SCENE_TRAVEL * scale),
+          HEIGHT2 * ((1 - scale) / 2 - lift * UR_SCENE_TRAVEL * scale),
+          WIDTH2 * scale,
+          HEIGHT2 * scale
+        );
+      } else if (rank === 3 && figure?.transparent) {
+        const x = Math.min(0.04, Math.max(-0.04, tilt * 0.04)), y = Math.min(0.04, Math.max(-0.04, lift * 0.04));
+        c.drawImage(layers.scene, WIDTH2 * x, HEIGHT2 * y, WIDTH2, HEIGHT2);
+      } else {
+        const depth = rank === 2 ? 7 : 0;
+        c.drawImage(layers.scene, -depth * (1 + tilt), -depth * (1 + lift), WIDTH2 + 2 * depth, HEIGHT2 + 2 * depth);
+      }
+    } else ground(c);
+    if (rank === 2) {
+      reflectSRDisc(c, WIDTH2, HEIGHT2, accent, seed, tilt, lift);
+      if (card.isFoil && sweep > 0) {
+        c.save();
+        clipKiraSweep(c, WIDTH2, HEIGHT2, sweep);
+        reflectSRDisc(c, WIDTH2, HEIGHT2, accent, seed, tilt, lift, true);
+        c.restore();
+      }
+      drawSRFrame(c, WIDTH2, HEIGHT2, tilt, lift, time, card.isFoil, sweep);
+    } else if (rank === 4) {
+      const activeFoil = card.isFoil ? sweep : 0;
+      if (!flat) drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter);
+      drawUrBezel(c, tilt, lift, time, activeFoil > 0);
+      const { x, y, width: width5, height: height5 } = urNumberBounds;
+      c.drawImage(numberPlate, x, y, width5, height5);
+    } else {
+      const activeFoil = Boolean(card.isFoil && sweep > 0);
+      if (!flat) drawSsrAtmosphere(c, time, tilt, lift, faceCenter, activeFoil);
+      drawSsrFrame(c, tilt, lift, time, activeFoil);
+    }
+    c.save();
+    if (rank === 2 && figure?.transparent) {
+      const scale = c.getTransform().a;
+      c.shadowColor = "#080e19a6";
+      c.shadowOffsetX = -(6 + 5 * tilt) * scale;
+      c.shadowOffsetY = -(4 - 5 * lift) * scale;
+      c.shadowBlur = 11 * scale;
+    }
+    if (figure) {
+      if (flat) portrait(c);
+      else if (rank === 4) {
+        c.translate(WIDTH2 * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT2 * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED));
+        c.scale(1 + 2 * UR_SUBJECT_BLEED, 1 + 2 * UR_SUBJECT_BLEED);
+        c.save();
+        c.shadowColor = "rgba(41,43,66,.24)";
+        c.shadowBlur = layers.subject.width * 9e-3;
+        c.shadowOffsetX = (7e-3 - tilt * 0.024) * c.canvas.width;
+        c.shadowOffsetY = (9e-3 - lift * 0.024) * c.canvas.height;
+        c.drawImage(layers.subject, 0, 0, WIDTH2, HEIGHT2);
+        c.restore();
+        if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time, Boolean(card.isFoil && sweep > 0));
+      } else if (rank === 3 && figure.transparent) {
+        c.shadowColor = "#ddbb7f";
+        c.shadowBlur = 2;
+        c.drawImage(layers.subject, -WIDTH2 * tilt * 0.02, -HEIGHT2 * lift * 0.02, WIDTH2, HEIGHT2);
+      } else if (layers) c.drawImage(layers.subject, 0, 0, WIDTH2, HEIGHT2);
+      else portrait(c);
+    }
+    c.restore();
+    if (rank === 3) drawSsrFittings(c, time, tilt);
+    if (layers) c.drawImage(layers.hud, 0, 0, WIDTH2, HEIGHT2);
+    else fullArtHUD(c, card, rank);
+    if (!flatReveal && card.isFoil) drawKiraPaper(c, card, rank, sweep, time);
+    if (!flatReveal && (card.isFoil || card.revealInk)) drawRevealHud(c, card, rank, sweep, frame2);
+    reflectCardName(c, card, rank, time, sweep);
+    if (rank === 3 && !flat) drawSsrIridescence(c, tilt, lift, time, card.isFoil ? sweep : 0);
+    c.restore();
+  }
+  function paint2() {
+    if (layers) {
+      layers.accentColor = accent;
+      layers.hasSubject = Boolean(figure?.transparent);
+      if (layers.scene) ground(printContext(layers.scene));
+      if (figure) {
+        const c = printContext(layers.subject);
+        c.clearRect(0, 0, WIDTH2, HEIGHT2);
+        c.save();
+        if (rank === 4) {
+          const scale = 1 / (1 + 2 * UR_SUBJECT_BLEED);
+          c.scale(scale, scale);
+          c.translate(WIDTH2 * UR_SUBJECT_BLEED, HEIGHT2 * UR_SUBJECT_BLEED);
+        }
+        portrait(c);
+        if (rank === 4 && figure.transparent && embossedFigure !== figure) {
+          embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput);
+          layers.featureCenter = embossing.face;
+          embossedFigure = figure;
+        }
+        c.restore();
+      }
+      if (rank === 4 && !layers.hasSubject && (!figureUrl || figure) && (figure || sceneArt) && guideSource !== (figure || sceneArt)) {
+        layers.featureCenter = registerUrFeatures(layers.scene);
+        guideSource = figure || sceneArt;
+      }
+      if (rank === 3) {
+        const source = figure || sceneArt;
+        const backdrop = figure?.transparent ? null : sceneArt;
+        if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
+          faceCenter = registerSsrInk(layers.ssrGuide, figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent);
+          guideSource = source;
+          guideBackdrop = backdrop;
+        }
+      }
+    }
+    if (!layeredOutput) drawPaper(printContext(sheet));
+  }
+  if (stored) {
+    figure = stored.meta.hasFigure ? { transparent: stored.meta.transparent } : null;
+    faceCenter = stored.meta.faceCenter;
+    if (layers.mask) {
+      const reflection2 = makeCanvas(layers.mask.width, layers.mask.height);
+      embossing = { ...layers, face: layers.featureCenter, reflection: reflection2, ctx: reflection2.getContext("2d") };
+    }
+    return { canvas: sheet, drawPaper, dispose() {
+    } };
+  }
+  const assets = [];
+  paint2();
+  if (figureUrl) assets.push(printImage(bank, card, figureUrl).then(async (image) => {
+    if (!live) return;
+    let subject = subjectArt(image, figureUrl === card.fallbackPortrait);
+    if (!subject && rank === 2 && resident && resident !== figureUrl) {
+      subject = subjectArt(await printImage(bank, card, resident), resident === card.fallbackPortrait);
+    }
+    if (rank >= 3 && !subject?.transparent && card.cutoutUrl && card.cutoutUrl !== figureUrl) {
+      const standing = subjectArt(await printImage(bank, card, card.cutoutUrl), card.cutoutUrl === card.fallbackPortrait);
+      if (standing?.transparent) subject = standing;
+    }
+    if (!live || !subject) return;
+    figure = subject;
+    accent = (rank === 2 ? figure.discAccent : figure.accent) || accent;
+    paint2();
+    onChange();
+    return Boolean(image);
+  }));
+  if (rank > 2) assets.push(printImage(bank, card, sceneUrl || fallbackScene).then(async (image) => {
+    const preferred = Boolean(image);
+    if (!image && live && card.previewUrl && original) image = await printImage(bank, card, original);
+    if (!image && live && sceneUrl !== fallbackScene) image = await printImage(bank, card, fallbackScene);
+    if (!live || !image) return;
+    sceneArt = image;
+    paint2();
+    onChange();
+    return preferred;
+  }));
+  const paperFace = flatReveal ? flatRevealFace(sheet, card, rank) : !flat && (inspect || rank >= 3 && !layeredOutput) ? drawPaper : kind === "front" && card.isFoil ? flatFoilFace(sheet, card, rank) : null;
+  const ready = () => Promise.all(assets);
+  async function snapshot() {
+    if (!(await ready()).every(Boolean) || !live) return null;
+    if (flat || rank < 3) return { images: { face: sheet } };
+    const images = { scene: layers.scene, hud: layers.hud };
+    if (figure) images.subject = layers.subject;
+    if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask });
+    return { images, meta: { hasFigure: !!figure, transparent: !!figure?.transparent, faceCenter, featureCenter: layers.featureCenter } };
+  }
+  return { canvas: sheet, layers, drawPaper: paperFace, ready, snapshot, dispose() {
+    live = false;
+  } };
+}
+function flatRevealFace(sheet, card, rank) {
+  return (c, tilt, lift, time, sweep = 1, frame2) => {
+    c.drawImage(sheet, 0, 0, WIDTH2, HEIGHT2);
+    if (card.isFoil && sweep > 0 && sweep < 1) drawKiraSlash(c, WIDTH2, HEIGHT2, sweep);
+    drawRevealHud(c, card, rank, sweep, frame2);
+  };
+}
+function createPrints({ loadImage } = {}) {
+  const bank = new ImageBank(loadImage);
+  let fibres;
+  const backMasks = /* @__PURE__ */ new Map();
+  const backPlates = /* @__PURE__ */ new Map();
+  return {
+    anisotropy: 1,
+    detailWidth: 1024,
+    tableWidth: 512,
+    backMask(rank) {
+      if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank));
+      return backMasks.get(rank);
+    },
+    sheet(kind, data = {}, width5 = 1024, onChange = () => {
+    }, stored) {
+      const isFront = ["front", "flat-front", "flat-reveal-front", "layers", "inspect-front", "webgl-front"].includes(kind);
+      const size = Math.max(128, Math.round(width5));
+      if (stored?.images.face) {
+        const face = stored.images.face;
+        const sheet2 = makeCanvas(face.width, face.height);
+        sheet2.getContext("2d").drawImage(face, 0, 0);
+        return { canvas: sheet2, drawPaper: flatFoilFace(sheet2, data, rarity(data)), dispose() {
+        } };
+      }
+      if (isFront && !data.mystery && rarity(data) >= 2) {
+        return FullArtCardTemplate(bank, data, size, kind, onChange, stored);
+      }
+      const rank = rarity(data);
+      const foil = !!(isFront && !data.mystery && data.isFoil);
+      const inspect = kind === "inspect-front";
+      const flatReveal = kind === "flat-reveal-front";
+      const archiveFoil = rank === 0 && foil && kind !== "flat-front" && !flatReveal;
+      const glSpot = kind === "webgl-front" && (rank === 1 || archiveFoil) && !data.mystery;
+      const separateFoil = foil && (inspect || kind === "webgl-front" || flatReveal);
+      if (isFront) kind = data.mystery ? "hidden" : "front";
+      if (kind === "back" || kind === "hidden") {
+        const rank2 = kind === "hidden" || data.mystery ? 0 : rarity(data);
+        let plate2 = backPlates.get(rank2);
+        if (!plate2 || plate2.width < size) {
+          plate2 = makeCanvas(size, Math.ceil(size * HEIGHT2 / WIDTH2));
+          const ink = plate2.getContext("2d", { alpha: false });
+          ink.scale(plate2.width / WIDTH2, plate2.height / HEIGHT2);
+          drawCardBack(ink, rank2);
+          backPlates.set(rank2, plate2);
+        }
+        return { canvas: plate2, dispose() {
+        } };
+      }
+      const sheet = makeCanvas(size, Math.ceil(size * HEIGHT2 / WIDTH2));
+      const c = sheet.getContext("2d", { alpha: false });
+      if (data.compactArtwork === "display") c.imageSmoothingQuality = "high";
+      const spotWidth = Math.min(size, 1024);
+      const makeSpot = () => makeCanvas(spotWidth, Math.round(spotWidth * HEIGHT2 / WIDTH2));
+      let spot = glSpot || archiveFoil ? makeSpot() : null, reflection2 = null, reflectionShift = null;
+      let live = true, art = null, subject = null, emblem2 = null;
+      const series = Math.max(1, Math.min(4, Number(data.seriesId) || 1));
+      function foilOverprint(ctx, time, sweep, frame2, tilt = 0, lift = 0) {
+        if (archiveFoil && sweep > 0) {
+          const shift = Math.round((tilt * 0.93 - lift * 0.46) * 640);
+          if (reflectionShift !== shift) {
+            reflection2 ??= makeSpot();
+            const coat = reflection2.getContext("2d");
+            coat.setTransform(reflection2.width / WIDTH2, 0, 0, reflection2.height / HEIGHT2, 0, 0);
+            coat.clearRect(0, 0, WIDTH2, HEIGHT2);
+            drawArchiveFoil(coat, tilt, lift);
+            coat.globalCompositeOperation = "destination-in";
+            coat.drawImage(spot, 0, 0, WIDTH2, HEIGHT2);
+            coat.globalCompositeOperation = "source-over";
+            reflectionShift = shift;
+          }
+          ctx.save();
+          clipKiraSweep(ctx, WIDTH2, HEIGHT2, sweep);
+          ctx.drawImage(reflection2, 0, 0, WIDTH2, HEIGHT2);
+          ctx.restore();
+        }
+        if (foil) drawKiraPaper(ctx, data, rank, sweep, time, subject, tilt, lift);
+        drawRevealHud(ctx, data, rank, sweep, frame2);
+      }
+      const paint2 = () => {
+        if (!live) return;
+        c.setTransform(sheet.width / WIDTH2, 0, 0, sheet.height / HEIGHT2, 0, 0);
+        if (kind === "pack") packPrint(c, series, art);
+        else {
+          if (rank === 0) fibres ??= paperFibres(c);
+          StandardCardTemplate(c, data, subject, emblem2, foil, fibres);
+          if (spot) {
+            if (archiveFoil) paintArchiveFoilArea(spot, subject, data.artStatus === "pending");
+            else paintSpotPlate(spot, subject, data.artStatus === "pending", inspect);
+            reflectionShift = null;
+          }
+          if (foil && !separateFoil) foilOverprint(c, 0, 1);
+        }
+      };
+      paint2();
+      const assets = [];
+      if (kind === "pack" || kind === "front") {
+        const seriesPlate = "./assets/series-" + series + ".webp";
+        const resident = data.artUrl !== seriesPlate ? data.artUrl : "";
+        const target = kind === "pack" ? "./assets/street/series-" + series + ".png" : data.cutoutUrl || resident;
+        const update = () => {
+          if (live) {
+            paint2();
+            onChange();
+          }
+        };
+        assets.push(printImage(bank, data, target).then(async (image) => {
+          const preferred = !target || Boolean(image);
+          const source = !image && live && kind === "front" && resident ? resident : target;
+          if (source !== target) image = await printImage(bank, data, source);
+          if (live && image) {
+            if (kind === "pack") art = image;
+            else subject = subjectArt(image, source === data.fallbackPortrait);
+            update();
+          }
+          return preferred;
+        }));
+        if (kind === "front" && classNames[data.classId]) {
+          assets.push(bank.get("./assets/street/" + data.classId + ".png").then((image) => {
+            if (live && image) {
+              emblem2 = image;
+              update();
+            }
+            return Boolean(image);
+          }));
+        }
+      }
+      const drawPaper = flatReveal ? flatRevealFace(sheet, data, rank) : inspect && (rank === 1 || foil || data.revealInk) ? (ctx, tilt, lift, time, sweep = 1, frame2) => {
+        ctx.drawImage(sheet, 0, 0, WIDTH2, HEIGHT2);
+        if (rank === 1) {
+          if (!spot) {
+            spot = makeSpot();
+            reflection2 = makeSpot();
+            paintSpotPlate(spot, subject, data.artStatus === "pending", true);
+          }
+          const shift = Math.round(-tilt * 474 + lift * 245);
+          if (shift !== reflectionShift) {
+            reflectStandardFront(spot, reflection2, shift, Boolean(subject && !subject.transparent));
+            reflectionShift = shift;
+          }
+          ctx.drawImage(reflection2, 0, 0, WIDTH2, HEIGHT2);
+        }
+        if (foil || data.revealInk) foilOverprint(ctx, time, sweep, frame2, tilt, lift);
+        reflectCardName(ctx, data, rank, time, sweep);
+      } : foil && !separateFoil ? flatFoilFace(sheet, data, rank) : null;
+      const ready = () => Promise.all(assets);
+      async function snapshot() {
+        return (await ready()).every(Boolean) && live ? { images: { face: sheet } } : null;
+      }
+      return { canvas: sheet, spotPlate: glSpot ? spot : null, drawPaper, ready, snapshot, dispose() {
+        live = false;
+        spot = reflection2 = null;
+      } };
+    },
+    dispose() {
+      backPlates.clear();
+      backMasks.clear();
+      bank.dispose();
+      fibres = null;
+    }
+  };
+}
+var RANKS, INKS, TITLES, SERIES_COLOR, WIDTH2, HEIGHT2, urNumberBounds, urNumberUv, BLACK, GRAPHITE, SILVER, WHITE, ACID, CYAN, SANS, MONO, ImageBank, urCaptionShade;
+var init_print = __esm({
+  "../scene/print.js"() {
+    init_thumbnailCanvas();
+    init_classes();
+    init_ssrIridescence();
+    init_backPrint();
+    init_srPressFoil();
+    init_ssrPress();
+    init_urPaperFoil();
+    init_urSubjectEtching();
+    init_urBezel();
+    init_subjectArt();
+    init_standardPrint();
+    init_archiveFoil();
+    init_urRegistration();
+    init_kiraFoil();
+    init_statReel();
+    init_palette();
+    init_packTear();
+    RANKS = ["N", "R", "SR", "SSR", "UR"];
+    INKS = ["#cbd1dc", TITANIUM_ACCENT, SR_CYAN, "#cf9bff", "#e1fa51"];
+    TITLES = ["日常与微光", "华彩礼装", "异界武装", "乖离与秘藏"];
+    SERIES_COLOR = ["#caff18", "#ff6f8c", "#35efff", "#c39aff"];
+    WIDTH2 = 640;
+    HEIGHT2 = 896;
+    urNumberBounds = { x: 38, y: 27, width: 158, height: 41 };
+    urNumberUv = [
+      urNumberBounds.x / WIDTH2,
+      1 - (urNumberBounds.y + urNumberBounds.height) / HEIGHT2,
+      urNumberBounds.width / WIDTH2,
+      urNumberBounds.height / HEIGHT2
+    ];
+    BLACK = "#0a0c10";
+    GRAPHITE = "#191d24";
+    SILVER = "#cfd6e2";
+    WHITE = "#f4f6fa";
+    ACID = "#ccff00";
+    CYAN = "#00f0ff";
+    SANS = '"Deck Display","Bahnschrift","Arial","Microsoft YaHei","PingFang SC",system-ui,sans-serif';
+    MONO = '"Cascadia Mono","Consolas","SFMono-Regular",monospace';
+    ImageBank = class {
+      constructor(loadImage) {
+        this.images = /* @__PURE__ */ new Map();
+        this.displayImages = /* @__PURE__ */ new Map();
+        this.loadImage = loadImage;
+      }
+      get(url) {
+        if (!url) return Promise.resolve(null);
+        const display = url.endsWith("&display=hd");
+        const images = display ? this.displayImages : this.images;
+        if (images.has(url)) return images.get(url);
+        let promise;
+        if (this.loadImage) {
+          promise = Promise.resolve().then(() => this.loadImage(url)).catch(() => null);
+        } else {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.decoding = "async";
+          promise = new Promise((resolve) => {
+            const failed = () => {
+              if (images.get(url) === promise) images.delete(url);
+              resolve(null);
+            };
+            img.onload = () => img.decode().then(() => resolve(img), failed);
+            img.onerror = failed;
+          });
+          img.src = url;
+        }
+        images.set(url, promise);
+        if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value);
+        return promise;
+      }
+      dispose() {
+        this.images.clear();
+        this.displayImages.clear();
+      }
+    };
+  }
+});
+
+// index.mjs
+init_thumbnailCanvas();
+
+// season.mjs
+init_thumbnailCanvas();
 
 // ../bonds.mjs
+init_thumbnailCanvas();
 var isTeamMode = (mode) => mode === "relay" || mode === "cup";
 var lowStar = (card) => card.rarity === "N" || card.rarity === "R";
 var highStar = (card) => card.rarity === "SSR" || card.rarity === "UR";
-var maxStamina = (rarity) => ({ UR: 3, SSR: 4, SR: 5 })[rarity] || 6;
+var maxStamina = (rarity2) => ({ UR: 3, SSR: 4, SR: 5 })[rarity2] || 6;
 var lineageNames = { daily: "日常的逆袭", festival: "盛典余韵", armored: "火力压制", awakened: "乖离领域" };
 function teamBondProgress(cards) {
-  const rows = [];
+  const rows2 = [];
   function add(id, name2, members, level = members.length, required = 2, detail = "") {
-    if (level) rows.push({ id, name: name2, members: members.map((c) => c.id), level, required, detail, active: level >= required });
+    if (level) rows2.push({ id, name: name2, members: members.map((c) => c.id), level, required, detail, active: level >= required });
   }
   for (const [id, name2] of Object.entries(lineageNames)) add(id, name2, cards.filter((c) => c.lineage === id));
   if (cards.length <= 3) {
@@ -41,7 +4617,7 @@ function teamBondProgress(cards) {
     if (level >= 2) for (const member of members) partners.add(member);
   }
   add("partners", "默契搭档", [...partners], partnerLevel, 2, partnerTag);
-  return rows;
+  return rows2;
 }
 function teamBonds(cards) {
   const bonds = teamBondProgress(cards).filter((row) => row.active).map(({ id, name: name2, level, members }) => ({ id, name: name2, level, members }));
@@ -74,7 +4650,7 @@ function refreshTrend(state) {
   state.trendRefreshCycle = Math.floor((state.matches || 0) / 3);
   state.trendOffset = (state.trendOffset || 0) + 1;
 }
-function battlePrizes(state, battle, dealPack, random = Math.random) {
+function battlePrizes(state, battle, dealPack, random2 = Math.random) {
   const team = battle.fighters.filter((c) => c.side === "player");
   const { won, score } = battle.result;
   const relay = isTeamMode(battle.mode);
@@ -87,7 +4663,7 @@ function battlePrizes(state, battle, dealPack, random = Math.random) {
   if (trend === "upset" && won && team.some((c) => c.rarity === "N")) dust += 30;
   if (trend === "light" && team.every((c) => ["N", "R", "SR"].includes(c.rarity))) tickets *= 2;
   const extraPacks = [];
-  const extra = (kind) => extraPacks.push(dealPack(state, 1 + Math.floor(random() * 4), kind));
+  const extra = (kind) => extraPacks.push(dealPack(state, 1 + Math.floor(random2() * 4), kind));
   let packProgress = state.packProgress || 0;
   if (trend === "bonds" && won && bonds.length >= 2) {
     packProgress++;
@@ -99,7 +4675,7 @@ function battlePrizes(state, battle, dealPack, random = Math.random) {
   let relayStreak = state.relayStreak || 0;
   if (relay) {
     relayStreak = won ? relayStreak + 1 : 0;
-    if (won && random() < 0.2) extra("standard");
+    if (won && random2() < 0.2) extra("standard");
     if (won && relayStreak % 3 === 0) extra("premium");
   }
   const cupCleared = battle.mode === "cup" && won && battle.cupStage === 3;
@@ -126,19 +4702,14 @@ function advanceSeason(state, battle, catalog) {
 }
 
 // index.mjs
+init_classes();
 import { randomBytes, randomUUID as randomUUID2 } from "node:crypto";
 
-// ../classes.mjs
-var classNames = { saber: "破锋", caster: "魔导", shielder: "重装", ranger: "游侠", ex: "厄咒" };
-var strongAgainst = { saber: "caster", caster: "shielder", shielder: "ranger", ranger: "saber" };
-function advantage(attacker, defender) {
-  return strongAgainst[attacker] === defender ? 1.25 : 1;
-}
-var curseWeaken = 20;
-var curseSpecialistWeaken = 30;
-var curseDescription = `第 1、3、5…次出手命中时，使目标下回合攻击降低 ${curseWeaken}%。可净化，与普通衰弱取较强值。`;
+// collection.mjs
+init_thumbnailCanvas();
 
 // skillsCatalog.mjs
+init_thumbnailCanvas();
 function skill(id, name2, timing, params, description, chance = 1, maxTriggers = Infinity) {
   return {
     id,
@@ -184,7 +4755,7 @@ var standardSkills = [
   skill("r_13", "走钢丝", "defend", { gamble: [{ evade: true }, { exposed: 0.25 }] }, "受击时30%走钢丝，50%闪避，否则多受25%伤害。", 0.3),
   skill("r_14", "趁火打劫", "attack", { needsAilment: true, power: 2.05 }, "攻击异常目标时30%造成205%伤害。", 0.3),
   skill("sr_01", "闭嘴打拳", "attack", { sure: true, power: 1.35, silence: 1, silencedCritPower: 2.1 }, "攻击时30%打出135%必中伤害并沉默1回合；若对手已被沉默，改为210%必中暴击。", 0.3),
-  skill("sr_02", "回光返照", "lethal", { lock: 0, lastStand: true, lockImmuneTick: true, lockInspired: 0.8, lastStandCrit: true }, "首次致死留1血并免疫本回合余伤，攻击提高80%且下次出手必中暴击，出手后退场。", 1, 1),
+  skill("sr_02", "回光返照", "lethal", { lock: 0, lastStand: true, lockImmuneTick: true, lockInspired: 0.25, lastStandCrit: true }, "首次致死留1血并免疫本回合余伤，攻击提高25%且下次出手必中暴击，出手后退场。", 1, 1),
   skill("sr_03", "憋大重炮", "attack", { chargeChance: 0.5, chargeBonus: 1.7, maxCharge: 3 }, "每次出手50%忍住蓄力（下次伤害+170%，最多3层），出手时全额必中真伤暴击倾泻。"),
   skill("sr_04", "抢拍连动", "attack", { priority: true, power: 1.25, extraTurn: true }, "首回合抢先出手；攻击时30%造成125%伤害并立刻再行动一回合（最多连抢3次）。", 0.3),
   skill("sr_05", "攻击互换", "struck", { permSwap: true, swapCounter: 1 }, "受击时35%将双方基础攻击力整场互换，并立刻用新攻击力反击100%。", 0.35),
@@ -192,11 +4763,11 @@ var standardSkills = [
   skill("sr_07", "火上浇油", "attack", { power: 1.2, burn: 0.09, duration: 2, detonateBurn: 2 }, "攻击时38%造成120%伤害并灼烧9%最大生命2回合；已在烧则立刻双倍引爆。", 0.38),
   skill("sr_08", "同命契约", "struck", { soulLink: 0.85, soulLinkTurns: 2 }, "首次受击后开启2回合同命契约：期间自己每次挨打，对手也承受85%真实伤害。", 1, 1),
   skill("sr_09", "赌命爆头", "attack", { gambleChance: 0.4, gamble: [{ power: 2.6, sure: true, trueDamage: true, crit: true, flavor: " 爆头一击！" }, { power: 0.55, flavor: " 擦偏了…" }] }, "攻击时40%赌命狙击：40%爆头打出260%必中真伤暴击，否则仅造成55%伤害。", 0.4),
-  skill("sr_10", "狂欢轮盘", "opening", { wheel: [{ weight: 0.4, buff: 0.95, flavor: " 头奖！攻击+95%" }, { weight: 0.35, buff: 0.15, flavor: " 小奖，攻击+15%" }, { weight: 0.25, buff: -0.2, sleep: 2, flavor: " 大翻车！[酣睡] 昏睡2回合且攻击-20%" }] }, "开局转盘：40%攻击+95%，35%攻击+15%，25%昏睡2回合并攻击-20%。", 1, 1),
+  skill("sr_10", "狂欢轮盘", "opening", { wheel: [{ weight: 0.4, buff: 0.95, flavor: " 头奖！攻击+95%" }, { weight: 0.35, buff: 0.15, flavor: " 小奖，攻击+15%" }, { weight: 0.25, buff: -0.3, sleep: 1, flavor: " 大翻车！[酣睡] 昏睡1回合且攻击-30%" }] }, "开局转盘：40%攻击+95%，35%攻击+15%，25%昏睡1回合并攻击-30%。", 1, 1),
   skill("sr_11", "疯狂暴走", "opening", { shatterAllShields: true, selfCritBonus: 0.45, selfCritMult: 2.2, selfVulnerable: 0.15 }, "开局震碎全场护盾，自身暴击率+45%、暴击伤害改为2.2倍，但受到伤害+15%。", 1, 1),
-  skill("sr_12", "左轮赌局", "attack", { rouletteGun: 2.6 }, "每次出手转动6格左轮：1/6实弹轰出260%必中真伤暴击，1/6卡壳跳过本回合，其余正常普攻。"),
-  skill("sr_13", "击鼓传花", "opening", { hotPotato: { turns: 2, pct: 0.42, passToEnemy: 0.65, passToSelf: 0.35 } }, "开局在对手身上挂2回合后爆42%最大生命真伤的炸弹，自己命中65%甩出，对手命中35%甩回。", 1, 1),
-  skill("sr_14", "换血魔术", "low", { onHpBelow: 0.35, swapHpPctChance: 0.28, failCostMax: 0.15 }, "首次低于35%生命时整活：28%概率与对手互换生命百分比，否则反扣自身15%最大生命。", 1, 1),
+  skill("sr_12", "左轮赌局", "attack", { rouletteGun: 2 }, "每次出手转动6格左轮：1/6实弹轰出200%必中真伤暴击，1/6卡壳跳过本回合，其余正常普攻。"),
+  skill("sr_13", "击鼓传花", "opening", { hotPotato: { rounds: 2, pct: 0.42, passToEnemy: 0.65, passToSelf: 0.35 } }, "开局给对手挂上定时炸弹，两轮常规行动结束后对持弹者造成其最大生命42%的真伤。持弹命中可传给目标，自己65%、其他卡35%。", 1, 1),
+  skill("sr_14", "换血魔术", "low", { onHpBelow: 0.35, swapHpPctChance: 0.4, failCostMax: 0.08 }, "首次低于35%生命时整活：40%概率与对手互换生命百分比，否则反扣自身8%最大生命。", 1, 1),
   skill("ssr_01", "华彩庇护", "attack", { everyNTurns: 2, power: 1.65, shield: 0.2 }, "每2回合造成165%伤害，并获得20%最大生命护盾。"),
   skill("ssr_02", "星辉贯穿", "attack", { sure: true, power: 1.7, cleanse: true }, "攻击时50%造成170%必中伤害，清除自身所有异常。", 0.5),
   skill("ssr_03", "绝境逢生", "low", { onHpBelow: 0.35, heal: 0.32, cleanse: true, tempBuff: 0.25, duration: 2 }, "首次低于35%生命，回复32%最大生命并净化，接下来两回合攻击增加25%。", 1, 1),
@@ -241,14 +4812,14 @@ var SERIES = [
 ];
 var RARITIES = ["N", "R", "SR", "SSR", "UR"];
 var STARTER_SERIES = SERIES.slice(0, 2);
-var needsGeneratedArt = (rarity) => rarity === "SSR" || rarity === "UR";
+var needsGeneratedArt = (rarity2) => rarity2 === "SSR" || rarity2 === "UR";
 var [urWeight, ssrWeight, srWeight] = [6, 10, 20];
 var urChance = urWeight / 1e3;
 var ssrOrHigherChance = (urWeight + ssrWeight) / 1e3;
 var srOrHigherChance = (urWeight + ssrWeight + srWeight) / 1e3;
 var rOrHigherChance = srOrHigherChance + (1 - srOrHigherChance) * (23.4 / 95.4);
 var EDITION_QUOTAS = { UR: 5, SSR: 10, SR: 20, R: 30, N: 35 };
-var EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity, count]) => Array(count).fill(rarity));
+var EDITION_RARITIES = Object.entries(EDITION_QUOTAS).flatMap(([rarity2, count]) => Array(count).fill(rarity2));
 var EDITION_SIZE = EDITION_RARITIES.length;
 var MAX_BREAKS = 5;
 var DUST = [4, 8, 24, 55, 110];
@@ -275,9 +4846,9 @@ var weightedSlots = {
 };
 var skillPools = Object.fromEntries(THEMES.map((theme) => {
   const preferred = new Set(weightedSlots[theme].split(" "));
-  const byRarity = RARITIES.map((rarity) => {
-    const pool = standardSkills.filter((skill2) => skill2.rarity === rarity);
-    return [rarity, [...pool, ...pool.filter((skill2) => preferred.has(skill2.id))]];
+  const byRarity = RARITIES.map((rarity2) => {
+    const pool = standardSkills.filter((skill2) => skill2.rarity === rarity2);
+    return [rarity2, [...pool, ...pool.filter((skill2) => preferred.has(skill2.id))]];
   });
   return [theme, Object.fromEntries(byRarity)];
 }));
@@ -286,7 +4857,7 @@ var isLegacyCard = (id) => /^s[1-4]-house-[0-3]-[0-4]$/.test(id);
 var fault = (message, status2 = 400) => Object.assign(new Error(message), { status: status2 });
 var cardId = (seriesId, actorId, tier) => `s${seriesId}-${actorId}-${tier}`;
 var editionNumber = (index) => `${String(index + 1).padStart(3, "0")}/${EDITION_SIZE}`;
-var classSeed = (seriesId, actorId, rarity) => hash(`${actorId}/${seriesId}/${rarity}`);
+var classSeed = (seriesId, actorId, rarity2) => hash(`${actorId}/${seriesId}/${rarity2}`);
 var originalClass = (tier, seed, roll) => tier === 4 && seed % 7 === 0 ? "ex" : CLASS[roll % CLASS.length];
 function initialState() {
   return {
@@ -310,8 +4881,8 @@ function initialState() {
   };
 }
 function syncRoster(state, residents = []) {
-  const rows = residents.filter((row) => row?.name && row.id != null && !isLegacyActor(row.id));
-  const active2 = new Set(rows.map((row) => row.id));
+  const rows2 = residents.filter((row) => row?.name && row.id != null && !isLegacyActor(row.id));
+  const active2 = new Set(rows2.map((row) => row.id));
   const previous = new Map(state.roster.map((actor) => [actor.id, actor]));
   let changed = false;
   for (const actor of state.roster) {
@@ -320,7 +4891,7 @@ function syncRoster(state, residents = []) {
       changed = true;
     }
   }
-  for (const row of rows) {
+  for (const row of rows2) {
     const prior = previous.get(row.id);
     const next = {
       id: row.id,
@@ -389,8 +4960,8 @@ function syncEditions(state) {
   for (const series of SERIES) {
     const prior = state.editions?.[series.id] || [];
     const slots = [];
-    for (const [rarity, count] of Object.entries(EDITION_QUOTAS)) {
-      const tier = RARITIES.indexOf(rarity);
+    for (const [rarity2, count] of Object.entries(EDITION_QUOTAS)) {
+      const tier = RARITIES.indexOf(rarity2);
       const candidates = active2.map((actor) => cardId(series.id, actor.id, tier));
       const remaining = new Set(candidates);
       const group = Array.from({ length: count }, (_, i) => {
@@ -431,11 +5002,11 @@ function syncCurseCards(state) {
   const active2 = state.roster.filter((actor) => actor.active !== false && !isLegacyActor(actor.id));
   for (const series of SERIES) {
     const numberedIds = new Set(state.editions[series.id]);
-    for (const [tier, rarity] of RARITIES.entries()) {
+    for (const [tier, rarity2] of RARITIES.entries()) {
       const numbered = [], reserve = [];
       for (const actor of active2) {
         const id = cardId(series.id, actor.id, tier);
-        const classId = selected.has(id) ? "ex" : originalClass(tier, hash(id), classSeed(series.id, actor.id, rarity));
+        const classId = selected.has(id) ? "ex" : originalClass(tier, hash(id), classSeed(series.id, actor.id, rarity2));
         const group = numberedIds.has(id) ? numbered : reserve;
         group.push({ id, classId, order: hash(actor.id + "/curse") });
       }
@@ -449,10 +5020,10 @@ function syncCurseCards(state) {
 }
 function editionEntries(state, catalog, seriesId) {
   const slots = state.editions?.[seriesId] || [];
-  return EDITION_RARITIES.map((rarity, index) => catalog.get(slots[index]) || {
+  return EDITION_RARITIES.map((rarity2, index) => catalog.get(slots[index]) || {
     id: `slot-${seriesId}-${index + 1}`,
     name: "待发行",
-    rarity,
+    rarity: rarity2,
     number: editionNumber(index),
     available: false
   });
@@ -468,17 +5039,17 @@ function buildCatalog(state) {
       const baseClass = CLASS[classSeed(series.id, actor.id, "N") % CLASS.length];
       const baseAtk = 118 + baseSeed % 16 + (baseClass === "saber" ? 17 : 0);
       const baseHp = 640 + baseSeed % 73 + (baseClass === "shielder" ? 135 : 0);
-      RARITIES.forEach((rarity, tier) => {
+      RARITIES.forEach((rarity2, tier) => {
         const id = cardId(series.id, actor.id, tier);
         const editionSlot = editionNumbers.get(id) || 0;
-        const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity);
+        const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity2);
         const classId = curseCards.has(id) ? "ex" : originalClass(tier, seed, skillSeed);
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier;
         const lineage = hash(id + "/theme") % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1];
         const forms = FORMS[lineage];
         const formPrefix = forms[hash(id + "/form") % forms.length];
-        const pool = skillPools[lineage][rarity];
-        const skill2 = classId === "ex" ? curseSkills[rarity] : pool[hash(id + "/skill") % pool.length];
+        const pool = skillPools[lineage][rarity2];
+        const skill2 = classId === "ex" ? curseSkills[rarity2] : pool[hash(id + "/skill") % pool.length];
         const collectionOrder = index * RARITIES.length + tier + 1;
         const serial = String(collectionOrder).padStart(3, "0");
         const total = String(state.roster.length * RARITIES.length).padStart(3, "0");
@@ -494,8 +5065,8 @@ function buildCatalog(state) {
           characterName: actor.name,
           retired: actor.active === false,
           classId,
-          rarity,
-          formKey: rarity,
+          rarity: rarity2,
+          formKey: rarity2,
           formPrefix,
           lineage,
           characterTraits: actor.characterTraits || [],
@@ -555,14 +5126,14 @@ function cardView(base, owned, forge) {
     hp: isFoil ? foilHp : normalHp
   };
 }
-var baseDust = (rarity) => DUST[RARITIES.indexOf(rarity)];
+var baseDust = (rarity2) => DUST[RARITIES.indexOf(rarity2)];
 function finalStat(baseStat, breakLevel, isFoil) {
   const breaks = Math.min(MAX_BREAKS, Math.max(0, breakLevel));
   const breakMultiplier = 1 + 0.05 * breaks;
   const foilMultiplier = isFoil ? 1.1 : 1;
   return Math.round(baseStat * breakMultiplier * foilMultiplier);
 }
-var choose = (items, random) => items[Math.floor(random() * items.length)];
+var choose = (items, random2) => items[Math.floor(random2() * items.length)];
 var isDrawable = (card) => Boolean(card?.editionSlot && !card.retired);
 function replaceLegacyCards(pack, catalog) {
   if (!pack.cardIds.some(isLegacyCard)) return pack;
@@ -570,37 +5141,37 @@ function replaceLegacyCards(pack, catalog) {
   if (!pool.length) throw fault("请先在邻舍招募角色，再拆开卡包", 409);
   const cardIds = pack.cardIds.map((id) => {
     if (!isLegacyCard(id)) return id;
-    const rarity = RARITIES[Number(id.at(-1))];
-    return choose(pool.filter((card) => card.rarity === rarity), Math.random).id;
+    const rarity2 = RARITIES[Number(id.at(-1))];
+    return choose(pool.filter((card) => card.rarity === rarity2), Math.random).id;
   });
   return { ...pack, cardIds, refineId: pack.refineId ? cardIds.at(-1) : null };
 }
-function rollPack(state, catalog, seriesId, kind = "standard", random = Math.random, isReady = (id) => state.forge?.[id]?.status === "ready") {
+function rollPack(state, catalog, seriesId, kind = "standard", random2 = Math.random, isReady = (id) => state.forge?.[id]?.status === "ready") {
   const series = getSeries(seriesId);
   const pool = [...catalog.values()].filter((card2) => card2.seriesId === series.id && isDrawable(card2));
   if (!pool.length) throw fault("当前主题弹没有可用卡片", 409);
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 };
-  const roll = random();
+  const roll = random2();
   const rolledTier = roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0;
   let guaranteedTier = 0;
   if (kind === "premium" || counter.SR >= 4) guaranteedTier = 2;
   if (counter.SSR >= 14) guaranteedTier = 3;
   if (counter.UR >= 29) guaranteedTier = 4;
   const tier = Math.max(rolledTier, guaranteedTier);
-  for (const [threshold, rarity2] of RARITIES.entries()) {
-    if (threshold >= 2) counter[rarity2] = tier >= threshold ? 0 : counter[rarity2] + 1;
+  for (const [threshold, rarity3] of RARITIES.entries()) {
+    if (threshold >= 2) counter[rarity3] = tier >= threshold ? 0 : counter[rarity3] + 1;
   }
-  const rarity = RARITIES[tier];
-  const choices = pool.filter((card2) => card2.rarity === rarity);
+  const rarity2 = RARITIES[tier];
+  const choices = pool.filter((card2) => card2.rarity === rarity2);
   let drawPool = choices;
   if (tier >= 2) {
     const prepared = choices.filter((card2) => state.pool.includes(card2.id) && !state.cards[card2.id]);
     const ready = prepared.filter((card2) => isReady(card2.id));
     if (ready.length || prepared.length) drawPool = ready.length ? ready : prepared;
   }
-  const card = choose(drawPool, random);
+  const card = choose(drawPool, random2);
   if (tier >= 2) state.pool = state.pool.filter((id) => id !== card.id);
-  return { id: randomUUID(), seriesId: series.id, kind, cardIds: [card.id], foilSlots: [random() < FOIL_RATE[rarity]] };
+  return { id: randomUUID(), seriesId: series.id, kind, cardIds: [card.id], foilSlots: [random2() < FOIL_RATE[rarity2]] };
 }
 function revealDelta(card, prev, next, gain, dustGain = 0) {
   const prevBreakLevel = prev.breaks, newBreakLevel = next.breaks;
@@ -622,7 +5193,7 @@ function revealDelta(card, prev, next, gain, dustGain = 0) {
     statStages: { beforeAtk, beforeHp, afterBreakAtk, afterBreakHp, finalAtk, finalHp }
   };
 }
-function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
+function addCard(state, card, { isFoil = false, random: random2 = Math.random } = {}) {
   state.cardsVersion = (state.cardsVersion || 0) + 1;
   let gain = "new", dustMultiplier = 0;
   const existing = state.cards[card.id];
@@ -645,7 +5216,7 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   let foilRevealMode = "none";
   if (isFoil) {
     const reversalRate = foilUpgradeFromNormal ? FOIL_UPGRADE_REVERSAL_RATE : FOIL_REVERSAL_RATE;
-    foilRevealMode = random() < reversalRate ? "reversal" : "direct";
+    foilRevealMode = random2() < reversalRate ? "reversal" : "direct";
   }
   if (state.team.length < 3 && !state.team.includes(card.id)) state.team.push(card.id);
   return {
@@ -660,7 +5231,15 @@ function addCard(state, card, { isFoil = false, random = Math.random } = {}) {
   };
 }
 
+// arena.mjs
+init_thumbnailCanvas();
+init_classes();
+
+// combat.mjs
+init_thumbnailCanvas();
+
 // ../battleCue.mjs
+init_thumbnailCanvas();
 var classCue = { saber: "melee", shielder: "melee", ranger: "ranged", caster: "magic", ex: "phase" };
 function battleCue(e) {
   if (e.type === "reflect") return "reflect";
@@ -674,6 +5253,7 @@ function battleCue(e) {
 }
 
 // combat.mjs
+init_classes();
 var burstNames = { daily: "日常大暴走", festival: "盛夏三重奏", armored: "武装齐射", awakened: "乖离终章", parallel: "全灵基解放" };
 var name = (f) => (f.card.isFoil ? "✦ " : "") + f.card.name;
 var heal = (f, ratio) => {
@@ -684,19 +5264,81 @@ var shield = (f, ratio) => {
 };
 var active = (f, key) => f.status[key]?.value || 0;
 var baseAttack = (f) => f.permAtk ?? f.card.atk;
+var awakeningPower = (f) => (f.awakening?.remaining || 0) / 3;
+var awakenedAs = (f, id) => f.card.classId === id ? awakeningPower(f) : 0;
+var casterTurns = (f) => f.team.levels.specialist ? f.team.turns : f.actions;
+var asPercent = (ratio) => `${Math.round(ratio * 100)}%`;
+var saberKill = { heal: 0.38, attack: 0.45 };
+var casterEcho = { damage: 1.25, drain: 0.95 };
+var shielderAwakening = { entryShield: 0.32, killShield: 0.28 };
+var rangerAwakening = { dodge: 0.17, killHeal: 0.32 };
+var exAwakening = {
+  reserveVulnerability: 0.1,
+  reserveDamage: 0.03,
+  calamitySteal: 0.05,
+  ailmentDamage: 0.12,
+  ailmentDrain: 0.1,
+  decoyRetaliation: 0.12
+};
+var awakenings = {
+  caster: {
+    title: "超载咏唱",
+    name: "超载咏唱・禁咒连弹",
+    traits: `叠攻至 40% · 首动释放周期技 · ${asPercent(casterEcho.damage)} 必中余震`,
+    detail: `叠攻上限 40%，首动释放周期技。每次出手追加 ${asPercent(casterEcho.damage)} 攻击力的必中余震，穿透 50% 护盾与减伤，吸血 ${asPercent(casterEcho.drain)}。`
+  },
+  ex: {
+    title: "深渊万厄",
+    name: "深渊万厄・亡魂献祭",
+    traits: "登场碎盾 · 替补挂厄印 · 一次锁血反晕",
+    detail: `登场碎盾驱散，扣敌将 18% 当前生命，给替补挂厄印。命中减攻并随机加灾厄，打异常目标增伤 ${asPercent(exAwakening.ailmentDamage)}、吸血 ${asPercent(exAwakening.ailmentDrain)}。首次致死锁至 15% 生命，免当回合余伤并反击晕眩。`
+  },
+  saber: {
+    title: "百战断钢",
+    name: "百战断钢",
+    traits: `暴击率 +18% · 击杀回血 ${asPercent(saberKill.heal)} · 击杀叠攻 +${asPercent(saberKill.attack)}`,
+    detail: `暴击率 +18%，基础暴击倍率由 1.65 提高到 1.95。每次击杀回复 ${asPercent(saberKill.heal)} 最大生命并永久获得 +${asPercent(saberKill.attack)} 攻击。`
+  },
+  shielder: {
+    title: "一夫当关",
+    name: "一夫当关",
+    traits: `登场盾 ${asPercent(shielderAwakening.entryShield)} · 减伤 15% · 真实反震 20% · 击杀净化续盾`,
+    detail: `入场获得 ${asPercent(shielderAwakening.entryShield)} 最大生命护盾，常驻减伤 15%，将受击原始伤害的 20% 真伤反震，可叠加三重装反震。每次击杀净化全部异常并把护盾刷新到至少 ${asPercent(shielderAwakening.killShield)} 最大生命。`
+  },
+  ranger: {
+    title: "孤影疾袭",
+    name: "孤影疾袭",
+    traits: `闪避率 +${asPercent(rangerAwakening.dodge)} · 75% 必中反击 · 击杀回血与抢拍`,
+    detail: `闪避率 +${asPercent(rangerAwakening.dodge)}，闪避后必定以 75% 攻击力必中反击。每次击杀回复 ${asPercent(rangerAwakening.killHeal)} 最大生命并立即额外行动一次。`
+  }
+};
 function status(f, key, value, turns) {
   f.status[key] = { value, until: f.turn + turns };
 }
+function applySilence(f, turns) {
+  const remaining = (f.status.silence?.until ?? f.turn) - f.turn;
+  status(f, "silence", 1, Math.max(turns, remaining));
+}
 function attackBonus(f) {
-  return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, "inspired");
+  return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, "inspired") + (f.awakening?.killAttack || 0);
 }
 function attackStat(f) {
+  let casterBonus = 0;
+  if (f.card.classId === "caster") {
+    const cap2 = f.team.levels.specialist ? casterSpecialistAttackCap : casterAttackCap;
+    const stacked = (casterTurns(f) - (f.casterClearedTurns || 0)) * casterAttackStep;
+    casterBonus = Math.min(stacked, cap2) / 100;
+    if (f.awakening) {
+      const overload = Math.min(40, f.awakening.entryStack + f.actions * casterAttackStep);
+      casterBonus += Math.max(0, overload / 100 - casterBonus) * awakeningPower(f);
+    }
+  }
   const curse = active(f, "curse");
   const swapped = active(f, "swappedAtk");
-  if (swapped) return swapped * (1 - curse);
+  if (swapped) return swapped * (1 + casterBonus - curse);
   return baseAttack(f) * Math.max(
     0.1,
-    1 + attackBonus(f) - f.penalty - Math.max(active(f, "weak"), curse) - active(f, "frost")
+    1 + casterBonus + attackBonus(f) - f.penalty - Math.max(active(f, "weak"), curse) - active(f, "frost")
   );
 }
 function clearBuff(f, one = false) {
@@ -716,19 +5358,19 @@ function clearBuff(f, one = false) {
   f.bonusResistance = one ? Math.max(0, f.bonusResistance - (f.passive.growth?.resistance || 0)) : 0;
 }
 function cleanse(f) {
-  for (const key of ["weak", "curse", "frost", "silence", "swappedAtk"]) delete f.status[key];
+  for (const key of ["weak", "curse", "frost", "silence", "swappedAtk", "doomMark", "calamity"]) delete f.status[key];
   f.dots = [];
   f.penalty = f.vulnerable = f.skip = 0;
   f.skipReason = "";
 }
 function hasAilment(f) {
-  return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "curse", "frost", "silence"].some((key) => active(f, key));
+  return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "curse", "frost", "silence", "doomMark", "calamity"].some((key) => active(f, key));
 }
 function markEffect(effects, fighter, kind) {
   const target = fighter.card.key;
   if (!effects.some((effect) => effect.target === target && effect.kind === kind)) effects.push({ target, kind });
 }
-function combat(mode, fighters, random, advantage2) {
+function combat(mode, fighters, random2, advantage2) {
   const relay = isTeamMode(mode);
   const board = fighters.map((card) => {
     const skill2 = card.stamina === 0 ? null : skillById.get(card.skillId);
@@ -742,7 +5384,7 @@ function combat(mode, fighters, random, advantage2) {
       dots: [],
       kills: 0,
       damage: 0,
-      next: random() - (card.classId === "ranger" ? 0.42 : 0),
+      next: random2() - (card.classId === "ranger" ? 0.42 : 0),
       turn: 0,
       actions: 0,
       uses: 0,
@@ -760,14 +5402,18 @@ function combat(mode, fighters, random, advantage2) {
       fought: false,
       permAtk: null,
       chargeStacks: 0,
-      lastStandLeft: 0,
-      extraStreak: 0
+      lastStandLeft: 0
     };
   });
   const firstSlot = Math.min(...board.map((f) => f.next));
-  for (const f of board) if (f.passive.priority) f.next = firstSlot - 0.01 + f.next * 1e-3;
-  let tick = 0;
+  for (const f of board) if (f.passive.priority) {
+    f.regularOpener = f.next;
+    f.next = firstSlot - 0.01 + f.next * 1e-3;
+  }
+  let tick = 0, lastActor, chainedExtraTurns = 0;
   const events = [], fallen = [], hotPotatoes = [];
+  const bombRound = /* @__PURE__ */ new Set();
+  const roundParticipant = (f) => relay ? f.team : f;
   const pendingCasts = [];
   const pendingEffects = [];
   function announce(f, title = f.skill.name, timing = f.skill?.trigger[0]) {
@@ -791,14 +5437,17 @@ function combat(mode, fighters, random, advantage2) {
     for (const f of members) f.team = team;
   }
   const players = teams.player.members;
+  const deployed = new Set(Object.values(teams).flatMap((team) => team.members.slice(0, 1)));
+  const lastKnockout = /* @__PURE__ */ new Map();
   const living = () => board.filter((f) => f.hp > 0);
-  const opponents = (f) => living().filter((t) => t !== f && (mode === "royale" || t.team !== f.team));
-  function event(f, t, type, text, damage = 0, extra = {}) {
+  const areOpponents = (f, t) => f !== t && (mode === "royale" || f.team !== t.team);
+  const opponents = (f) => living().filter((t) => areOpponents(f, t));
+  function event(f, t, type2, text, damage = 0, extra = {}) {
     const lucky = !!extra.skillId && f.skill?.chance === 0.05;
     const snapshot = {
       actor: f.card.key,
       target: t.card.key,
-      type,
+      type: type2,
       damage,
       hp: t.hp,
       actorHp: f.hp,
@@ -817,7 +5466,7 @@ function combat(mode, fighters, random, advantage2) {
       blocked: false,
       ...extra
     };
-    if (type === "burst") announce(f, burstNames[extra.lineage]);
+    if (type2 === "burst") announce(f, burstNames[extra.lineage]);
     snapshot.casts = pendingCasts.length ? pendingCasts.splice(0) : null;
     if (pendingEffects.length) snapshot.statusEffects = pendingEffects.splice(0);
     snapshot.cue = battleCue(snapshot);
@@ -836,26 +5485,30 @@ function combat(mode, fighters, random, advantage2) {
   }
   function choose2(p, f) {
     if (p.wheel) {
-      let draw = random();
+      let draw = random2();
       const index = p.wheel.findIndex((prize2) => (draw -= prize2.weight) < 0);
       const prize = p.wheel[index];
       if (index === 0 || prize.sleep) setGamble(f, index === 0);
       return prize;
     }
     if (!p.gamble) return p;
-    const won2 = random() < (p.gambleChance ?? 0.5);
+    const won2 = random2() < (p.gambleChance ?? 0.5);
     setGamble(f, won2);
     return { ...p, ...p.gamble[won2 ? 0 : 1] };
   }
-  function roll(f, t, timing, turn = f.turn) {
+  function roll(f, t, timing, turn2 = f.turn) {
     const s = f.skill;
     if (!s?.trigger.includes(timing) || f.uses >= s.maxTriggers) return null;
     const p = s.params;
+    if (p.everyNTurns && f.awakening && f.card.classId === "caster" && f.actions === 1 && (timing === "turn" || timing === "attack")) {
+      f.awakening.cycleOffset ??= p.everyNTurns - turn2 % p.everyNTurns;
+    }
     if ((timing === "turn" || timing === "attack" || p.onTurn) && active(f, "silence")) return null;
-    if ((p.everyNTurns || p.onTurn) && turn !== p.onTurn && !(p.everyNTurns && turn % p.everyNTurns === 0)) return null;
-    if (p.second && t.turn < turn || p.needsAilment && !hasAilment(t)) return null;
+    const cycleTurn = turn2 + (f.awakening?.cycleOffset || 0);
+    if ((p.everyNTurns || p.onTurn) && turn2 !== p.onTurn && !(p.everyNTurns && cycleTurn % p.everyNTurns === 0)) return null;
+    if (p.second && t.turn < turn2 || p.needsAilment && !hasAilment(t)) return null;
     if (p.stealShieldOrBuff && !t.shield && !attackBonus(t)) return null;
-    if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null;
+    if (turn2 !== p.guaranteedTurn && s.chance < 1 && random2() >= s.chance) return null;
     f.uses++;
     announce(f, s.name, timing);
     return choose2(p, f);
@@ -891,27 +5544,31 @@ function combat(mode, fighters, random, advantage2) {
     markEffect(pendingEffects, f, "debuff");
   }
   function stealAttack(f, t, ratio, effects) {
-    if (resist(t, "steal")) return;
+    if (resist(t, "steal")) return false;
     const stolen = attackStat(t) * ratio;
     t.penalty += stolen / baseAttack(t);
     f.buffs.push(stolen / baseAttack(f));
     markEffect(effects, f, "buff");
     markEffect(effects, t, "debuff");
+    return true;
   }
   function openCurseBox(f, t) {
-    const outcome = Math.floor(random() * 4);
+    const outcome = Math.floor(random2() * 4);
     const label = ["[盲盒] 晕眩1回合", "[盲盒] 沉默2回合", "[盲盒] 扣除25%当前生命", "[盲盒] 偷取25%攻击"][outcome];
+    let blocked = false;
     switch (outcome) {
       case 0:
-        if (!resist(t, "stun")) {
+        blocked = resist(t, "stun");
+        if (!blocked) {
           t.skip++;
           t.skipReason = "[晕眩]";
           markEffect(pendingEffects, t, "debuff");
         }
         break;
       case 1:
-        if (!resist(t, "silence")) {
-          status(t, "silence", 1, 2);
+        blocked = resist(t, "silence");
+        if (!blocked) {
+          applySilence(t, 2);
           markEffect(pendingEffects, t, "debuff");
         }
         break;
@@ -919,23 +5576,50 @@ function combat(mode, fighters, random, advantage2) {
         hit(f, t, t.hp * 0.25, "skill", label, 1, { skillId: f.skill.id });
         return;
       case 3:
-        stealAttack(f, t, 0.25, pendingEffects);
+        blocked = !stealAttack(f, t, 0.25, pendingEffects);
         break;
     }
-    skillEvent(f, t, " " + label);
+    skillEvent(f, t, " " + label + (blocked ? "（已抵消）" : ""));
+  }
+  function applyCurse(f, t, contact, effects) {
+    const awakened = awakenedAs(f, "ex");
+    if (!awakened && f.actions % 2 !== 1) return;
+    const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken;
+    status(t, "curse", percent / 100, 1);
+    markEffect(effects, t, "debuff");
+    contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`;
+    if (!awakened) return;
+    const roll2 = Math.floor(random2() * 4);
+    const labels = ["易伤", "沉默 1 回合", `偷取 ${asPercent(exAwakening.calamitySteal)} 攻击`, "延长异常 1 回合"];
+    let blocked = false;
+    switch (roll2) {
+      case 0:
+        status(t, "calamity", 0.15, 1);
+        break;
+      case 1:
+        blocked = resist(t, "silence");
+        if (!blocked) applySilence(t, 1);
+        break;
+      case 2:
+        blocked = !stealAttack(f, t, exAwakening.calamitySteal, effects);
+        break;
+      case 3:
+        for (const key of ["weak", "curse", "frost", "silence", "swappedAtk", "doomMark", "calamity"]) {
+          if (t.status[key]) t.status[key].until++;
+        }
+        for (const dot of t.dots) dot.turns++;
+        if (t.skip) t.skip++;
+        break;
+    }
+    contact.text += ` [百厄缠身] ${labels[roll2]}${blocked ? "（已抵消）" : ""}。`;
   }
   function onContact(f, t, p, contact) {
     const effects = contact ? contact.statusEffects || [] : pendingEffects;
-    if (contact && f.card.classId === "ex" && f.actions % 2 === 1) {
-      const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken;
-      status(t, "curse", percent / 100, 1);
-      markEffect(effects, t, "debuff");
-      contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`;
-    }
+    if (contact && f.card.classId === "ex" && (!f.awakening || contact.damage || contact.absorbed)) applyCurse(f, t, contact, effects);
     if (p.weaken) status(t, "weak", p.weaken, p.duration);
     if (p.frost) status(t, "frost", p.frost, p.duration);
     if (p.silence && !resist(t, "silence")) {
-      status(t, "silence", 1, p.silence);
+      applySilence(t, p.silence);
       markEffect(pendingEffects, t, "debuff");
       skillEvent(f, t, " 🟣 [沉默] 封锁了对手的技能！");
     }
@@ -962,16 +5646,23 @@ function combat(mode, fighters, random, advantage2) {
     if (p.curseBox) openCurseBox(f, t);
   }
   function passBomb(bomb, target, detail) {
+    const sender = bomb.holder;
     bomb.holder = target;
     markEffect(pendingEffects, target, "debuff");
-    event(bomb.source, target, "skill", name(target) + " " + detail + "（剩余" + bomb.turns + "回合）。");
+    const remaining = bomb.rounds ? "（剩余" + bomb.rounds + "轮）" : "（即将引爆）";
+    event(sender, target, "skill", name(target) + " " + detail + remaining + "。", 0, { bombRounds: bomb.rounds });
   }
-  function tickBombs(f) {
-    for (const bomb of hotPotatoes.filter((bomb2) => bomb2.holder === f)) {
-      if (!f.hp || bomb.holder !== f || --bomb.turns > 0) continue;
+  function finishBombRound(standing) {
+    if (!hotPotatoes.length || lastActor?.regularNext !== void 0 || !standing.every((f) => bombRound.has(roundParticipant(f)))) return false;
+    bombRound.clear();
+    const ready = hotPotatoes.filter((bomb) => --bomb.rounds === 0);
+    for (const bomb of ready) {
+      if (!hotPotatoes.includes(bomb)) continue;
       hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1);
+      const f = bomb.holder;
       hit(bomb.source, f, f.card.hp * bomb.pct, "skill", "延时雷引爆", 1, { cue: "dot", dotType: "mine" });
     }
+    return ready.length > 0;
   }
   function relayDeath(f) {
     if (!relay) return;
@@ -992,13 +5683,107 @@ function combat(mode, fighters, random, advantage2) {
       event(next, next, "relay", name(next) + "「另一个我，这次换我上！」");
     }
   }
-  function applyHit(f, t, power, type, label, pierce = 0, extra = {}, shieldPierce = pierce, reduction = 0) {
+  function awaken(f, t, marked) {
+    const kit = awakenings[f.card.classId];
+    const casterCap = f.team.levels.specialist ? casterSpecialistAttackCap : casterAttackCap;
+    const inherited = Math.min(casterTurns(f) * casterAttackStep, casterCap);
+    f.awakening = { remaining: 3, kills: 0, killAttack: 0, entryStack: inherited + 8, decoy: f.card.classId === "ex" };
+    markEffect(pendingEffects, f, "buff");
+    const presentation = { awakening: kit, entryFrom: lastKnockout.get(f.team)?.target, cue: "awakening" };
+    if (f.card.classId === "ex") {
+      for (const reserve of marked) {
+        status(reserve, "doomMark", exAwakening.reserveVulnerability, 3);
+        reserve.dots.push({ type: "curse", source: f, turns: 3, power: reserve.card.hp * exAwakening.reserveDamage });
+        markEffect(pendingEffects, reserve, "debuff");
+      }
+      presentation.marked = marked.map((reserve) => reserve.card.key);
+      const shieldBefore = t.shield;
+      clearBuff(t);
+      delete t.status.soulLink;
+      t.stacks = 0;
+      if (t.card.classId === "caster") t.casterClearedTurns = casterTurns(t);
+      markEffect(pendingEffects, t, "debuff");
+      const result = applyHit(
+        f,
+        t,
+        t.hp * 0.18,
+        "awakening",
+        `觉醒「${kit.name}」· 全员种厄`,
+        1,
+        { ...presentation, shieldBefore, shieldBroken: shieldBefore > 0 }
+      );
+      if (result) settle(result);
+      else event(
+        f,
+        t,
+        "awakening",
+        `${name(f)} 觉醒「${kit.name}」 · 驱散并刻下厄印。`,
+        0,
+        { ...presentation, shieldBefore, shieldBroken: shieldBefore > 0 }
+      );
+    } else {
+      if (f.card.classId === "shielder") shield(f, shielderAwakening.entryShield);
+      event(f, t, "awakening", `${name(f)} 觉醒「${kit.name}」。`, 0, presentation);
+    }
+  }
+  function relayEntry(f, t, standing) {
+    if (!relay || deployed.has(f)) return false;
+    deployed.add(f);
+    if (!awakenings[f.card.classId] || f.team.members.length !== 3 || t.team.members.length !== 3 || standing.length !== 4 || !t.team.members.every((enemy) => enemy.hp > 0)) return false;
+    const knockout = lastKnockout.get(f.team);
+    if (knockout) knockout.awakeningEntry = f.card.key;
+    awaken(f, t, t.team.members.filter((enemy) => enemy !== t));
+    return true;
+  }
+  function extraTurn(f) {
+    if (f.regularNext !== void 0) {
+      f.queuedTurns = (f.queuedTurns || 0) + 1;
+      return;
+    }
+    f.regularNext = f.next;
+    f.next = Math.min(...living().map((fighter) => fighter.next)) - 0.01;
+  }
+  function awakeningKill(f, defeated, snapshot) {
+    const champion = defeated.team === teams.player ? teams.enemy.members.find((x) => x.awakening && x.hp) : players.find((x) => x.awakening && x.hp);
+    if (!champion) return;
+    const state = champion.awakening;
+    state.remaining = defeated.team.members.filter((enemy) => enemy.hp).length;
+    const credited = champion === f;
+    if (credited) state.kills++;
+    snapshot.awakeningProgress = { actor: champion.card.key, remaining: state.remaining, kills: state.kills, credited };
+    if (!credited) return;
+    const before = f.hp;
+    const id = f.card.classId;
+    if (id === "saber") {
+      heal(f, saberKill.heal);
+      state.killAttack += saberKill.attack;
+    } else if (id === "shielder") {
+      cleanse(f);
+      for (const bomb of hotPotatoes.filter((bomb2) => bomb2.holder === f)) hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1);
+      f.shield = Math.max(f.shield, Math.round(f.card.hp * shielderAwakening.killShield));
+    } else if (id === "ranger") {
+      heal(f, rangerAwakening.killHeal);
+      if (state.remaining) extraTurn(f);
+    } else return;
+    const label = { saber: "斩将回魂", shielder: "守城续盾", ranger: "连杀抢拍" }[id];
+    markEffect(pendingEffects, f, "buff");
+    event(
+      f,
+      f,
+      "awakeningEffect",
+      `${name(f)} · ${label}。`,
+      0,
+      { awakeningEffect: label, healed: f.hp - before, cue: id === "shielder" ? "status" : "heal" }
+    );
+  }
+  function applyHit(f, t, power, type2, label, pierce = 0, extra = {}, shieldPierce = pierce, reduction = 0) {
     if (!t.hp || t.immuneTick === tick || t.feigning) return null;
     const armor = (t.card.classId === "shielder" ? 0.85 : 1) * Math.max(0, 1 - (t.passive.resistance || 0) - t.bonusResistance);
     const direct = power * pierce;
-    const normal = power * (1 - pierce) * (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) * armor * (1 - reduction);
+    const vulnerability = (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) * (1 + active(t, "doomMark")) * (1 + active(t, "calamity"));
+    const normal = power * (1 - pierce) * vulnerability * armor * (1 - reduction) * (1 - 0.15 * awakenedAs(t, "shielder"));
     const raw = Math.max(1, Math.round(direct + normal));
-    const bypass = Math.min(raw, Math.round(power * shieldPierce));
+    const bypass = shieldPierce === 1 ? raw : Math.min(raw, Math.round(power * shieldPierce));
     const shieldBefore = t.shield;
     const absorbed = Math.min(t.shield, raw - bypass);
     t.shield -= absorbed;
@@ -1006,7 +5791,14 @@ function combat(mode, fighters, random, advantage2) {
     if (t.passive.repeatLock && before > 1) t.lock = t.passive.lock;
     t.hp = Math.max(extra.nonlethal ? 1 : 0, t.hp - raw + absorbed);
     let locked = false;
-    if (!t.hp && t.lock !== void 0) {
+    const decoy = !t.hp && t.awakening?.decoy;
+    if (decoy) {
+      t.hp = Math.max(1, Math.round(t.card.hp * 0.15));
+      t.awakening.decoy = false;
+      t.immuneTick = tick;
+      label += " [锁血]「替身稻草人」";
+      markEffect(pendingEffects, t, "buff");
+    } else if (!t.hp && t.lock !== void 0) {
       locked = true;
       announce(t);
       t.hp = Math.max(1, Math.round(t.card.hp * t.lock));
@@ -1015,7 +5807,7 @@ function combat(mode, fighters, random, advantage2) {
       if (t.passive.lockImmuneTick) t.immuneTick = tick;
       if (t.passive.lastStand) {
         t.lastStandLeft = 1;
-        status(t, "inspired", t.passive.lockInspired, 2);
+        status(t, "inspired", t.passive.lockInspired, Infinity);
         markEffect(pendingEffects, t, "buff");
       }
       if (t.passive.feign) {
@@ -1028,8 +5820,8 @@ function combat(mode, fighters, random, advantage2) {
     if (t.hp && t.passive.missingHpScale && missingHp > t.maxMissingHp) markEffect(pendingEffects, t, "buff");
     t.maxMissingHp = Math.max(t.maxMissingHp, missingHp);
     const damage = Math.max(0, before - t.hp);
-    if (f !== t) f.damage += damage;
-    const snapshot = event(f, t, type, name(f) + " " + label + "，" + name(t) + " −" + damage + (t.hp ? "。" : "，退场！"), damage, {
+    if (areOpponents(f, t)) f.damage += damage;
+    const snapshot = event(f, t, type2, name(f) + " " + label + "，" + name(t) + " −" + damage + (t.hp ? "。" : "，退场！"), damage, {
       shieldBefore,
       ...extra,
       absorbed,
@@ -1037,25 +5829,27 @@ function combat(mode, fighters, random, advantage2) {
       blocked: absorbed === raw,
       ...reduction > 0 ? { reduced: true } : {}
     });
-    return { f, t, before, damage, locked, type, snapshot };
+    return { f, t, before, damage, locked, decoy, power, type: type2, snapshot };
   }
   function threshold(f, foe, before) {
     const p = f.passive.rescue || f.passive;
-    const line = f.card.hp * p.onHpBelow;
-    if (f.rescued || !(before >= line && f.hp > 0 && f.hp < line)) return;
+    const line2 = f.card.hp * p.onHpBelow;
+    if (f.rescued || !(before >= line2 && f.hp > 0 && f.hp < line2)) return;
     if (!p.repeatThreshold) f.rescued = true;
     announce(f);
     if (p.swapHpPctChance && foe?.hp) {
-      const success = random() < p.swapHpPctChance;
+      const success = random2() < p.swapHpPctChance;
       setGamble(f, success);
       if (success) {
         const myRatio = f.hp / f.card.hp;
-        const foeRatio = foe.hp / foe.card.hp;
+        const foeBefore = foe.hp;
+        const foeRatio = foeBefore / foe.card.hp;
         f.hp = Math.max(1, Math.min(f.card.hp, Math.round(f.card.hp * foeRatio)));
         foe.hp = Math.max(1, Math.min(foe.card.hp, Math.round(foe.card.hp * myRatio)));
         markEffect(pendingEffects, f, "buff");
         markEffect(pendingEffects, foe, "debuff");
         skillEvent(f, foe, " 🟡 [绝境] 血线触发！双方互换生命比例。");
+        threshold(foe, f, foeBefore);
       } else {
         hit(
           f,
@@ -1081,15 +5875,20 @@ function combat(mode, fighters, random, advantage2) {
   }
   function settle(result) {
     if (!result) return;
-    const { f, t, before, damage, locked, type } = result;
+    const { f, t, before, damage, locked, decoy, power, type: type2, snapshot } = result;
     const link = active(t, "soulLink");
-    const opposedHit = damage > 0 && f !== t;
-    const foe = f !== t && f.hp && (mode === "royale" || f.team !== t.team) ? f : opponents(t)[0];
+    const hostile = areOpponents(f, t);
+    const opposedHit = damage > 0 && hostile;
+    const foe = hostile && f.hp ? f : opponents(t)[0];
     if (!t.hp) {
       if (t.retired) return;
       t.retired = true;
       fallen.push(t);
-      if (f !== t) f.kills++;
+      if (hostile) f.kills++;
+      if (relay) {
+        lastKnockout.set(t.team, snapshot);
+        awakeningKill(f, t, snapshot);
+      }
       if (t.passive.deathFraction && foe) {
         announce(t);
         hit(
@@ -1110,14 +5909,24 @@ function combat(mode, fighters, random, advantage2) {
       }
       relayDeath(t);
     } else {
+      if (decoy && hostile && f.hp) {
+        f.skip = Math.max(1, f.skip);
+        f.skipReason = "[晕眩]";
+        markEffect(pendingEffects, f, "debuff");
+        hit(t, f, f.hp * exAwakening.decoyRetaliation, "reflect", "替身稻草人 · 反扣生命并晕眩", 1, { awakeningEffect: "替身稻草人" });
+      }
       if (locked && t.passive.lastCounter && foe) {
         hit(t, foe, attackStat(t) * t.passive.lastCounter, "skill", t.skill.logTemplate, 0, { skillId: t.skill.id });
       }
       threshold(t, foe, before);
     }
-    if (link && opposedHit && type !== "reflect" && f.hp && !resist(f, "reflect")) {
+    const shock = awakenedAs(t, "shielder");
+    if (shock && t.hp && f.hp && hostile && !snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type2) && (damage || snapshot.absorbed)) {
+      hit(t, f, power * 0.2 * shock, "reflect", "绝壁再起 · 真实反震", 1, { awakeningEffect: "绝壁再起" });
+    }
+    if (link && opposedHit && type2 !== "reflect" && f.hp && !resist(f, "reflect")) {
       hit(t, f, damage * link, "reflect", "[同命契约] 反伤", 1, { skillId: t.skill.id });
-    } else if (t.hp && f !== t && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses && !result.snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type)) {
+    } else if (t.hp && hostile && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses && !result.snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type2)) {
       const p = roll(t, f, "struck");
       if (p) {
         status(t, "soulLink", p.soulLink, p.soulLinkTurns);
@@ -1125,7 +5934,7 @@ function combat(mode, fighters, random, advantage2) {
         skillEvent(t, t, " 签下同命契约。");
       }
     }
-    if (damage && f !== t && t.hp && ["hit", "critical", "skill", "combo", "assist"].includes(type)) charge(t, f, 15);
+    if (opposedHit && t.hp && ["hit", "critical", "skill", "combo", "assist"].includes(type2)) charge(t, f, 15);
   }
   function hit(...args) {
     const result = applyHit(...args);
@@ -1136,14 +5945,14 @@ function combat(mode, fighters, random, advantage2) {
     if (!relay || !activeFighter.hp || !enemy.hp) return;
     const { team } = activeFighter;
     const allies = team.members.filter((f) => f !== activeFighter && f.hp && f.card.stamina !== 0 && team.bonds.some((b) => b.members.includes(f.card.id) && b.members.includes(activeFighter.card.id) && (b.id !== "partners" || f.card.characterId !== activeFighter.card.characterId && f.card.characterTraits.some((tag) => activeFighter.card.characterTraits.includes(tag)))));
-    if (!allies.length || random() >= (team.levels.partners ? 0.35 : 0.25)) return;
-    const helper = allies[Math.floor(random() * allies.length)];
+    if (!allies.length || random2() >= (team.levels.partners ? 0.35 : 0.25)) return;
+    const helper = allies[Math.floor(random2() * allies.length)];
     helper.fought = true;
     if (defense) {
       shield(activeFighter, 0.12);
       markEffect(pendingEffects, activeFighter, "buff");
       event(helper, activeFighter, "assist", "★ [羁绊援护] " + name(helper) + " 展开护盾。", 0, { ward: true });
-    } else hit(helper, enemy, attackStat(helper) * 0.6, "assist", "★ [羁绊援护] 追击");
+    } else hit(helper, enemy, attackStat(activeFighter) * 0.6, "assist", "★ [羁绊援护] 追击");
   }
   function charge(f, t, amount) {
     const team = f.team;
@@ -1164,15 +5973,41 @@ function combat(mode, fighters, random, advantage2) {
   }
   function dodge(t) {
     if (active(t, "frost")) return 0;
-    return (t.card.classId === "ranger" ? 0.24 : 0.07) + (t.team.levels.specialist && t.card.classId === "ranger" && t.turn <= 1 ? 0.15 : 0);
+    return (t.card.classId === "ranger" ? 0.24 : 0.07) + (t.team.levels.specialist && t.card.classId === "ranger" && t.turn <= 1 ? 0.15 : 0) + rangerAwakening.dodge * awakenedAs(t, "ranger");
+  }
+  function calamityPower(f, t) {
+    const power = awakenedAs(f, "ex");
+    return power && (hasAilment(t) || hotPotatoes.some((bomb) => bomb.holder === t)) ? power : 0;
+  }
+  function awakeningDrain(f, damage, ratio, label) {
+    if (!f.hp || !damage || f.hp === f.card.hp) return;
+    const before = f.hp;
+    heal(f, damage * ratio / f.card.hp);
+    if (f.hp > before) event(
+      f,
+      f,
+      "heal",
+      `${name(f)} · ${label} 回复生命。`,
+      0,
+      { healed: f.hp - before, awakeningEffect: label }
+    );
+  }
+  function evadeCounter(f, t) {
+    if (!awakenedAs(f, "ranger") || !t.hp) return;
+    hit(f, t, attackStat(f) * 0.75, "combo", "极速残影 · 必中反击", 0, { awakeningEffect: "极速残影" });
   }
   function counter(f, t, power, sure = false, pierce = 0) {
     if (!t.hp || !f.hp) return;
-    if (!sure && !f.passive.neverMiss && random() < dodge(t)) {
+    if (!sure && !f.passive.neverMiss && random2() < dodge(t)) {
       event(f, t, "dodge", name(t) + " 闪过「" + f.skill.name + "」的反击。");
+      evadeCounter(t, f);
       return;
     }
-    hit(f, t, power, "skill", f.skill.logTemplate + " 反击", pierce, { skillId: f.skill.id });
+    const boost = calamityPower(f, t);
+    const result = applyHit(f, t, power * (1 + exAwakening.ailmentDamage * boost), "skill", f.skill.logTemplate + " 反击", pierce, { skillId: f.skill.id });
+    settle(result);
+    if (result && t.hp && f.hp && awakenedAs(f, "ex")) onContact(f, t, {}, result.snapshot);
+    if (boost) awakeningDrain(f, result?.damage, exAwakening.ailmentDrain * boost, "百厄缠身");
   }
   function afterStruck(t, f, critical) {
     if (t.passive.soulLink) return;
@@ -1213,7 +6048,7 @@ function combat(mode, fighters, random, advantage2) {
       hit(f, f, f.hp * p.selfCurrentHp, "skill", f.skill.logTemplate + " 炸到了自己", 1, { skillId: f.skill.id });
       return;
     }
-    if (p.missChance && random() < p.missChance) {
+    if (p.missChance && random2() < p.missChance) {
       event(f, t, "dodge", name(f) + " 🟠 [打偏!]「" + f.skill.name + "」擦着头皮飞过，把地板炸了个坑！", 0, { skillId: f.skill.id });
       return;
     }
@@ -1228,16 +6063,17 @@ function combat(mode, fighters, random, advantage2) {
     const edge = advantage2(f.card.classId, t.card.classId);
     const daily = lowStar(f.card) && f.actions === 1 ? f.team.levels.daily : 0;
     const firstHit = daily === 3 ? 1.3 : daily ? 1.15 : 1;
-    const caster = skill2 && f.team.levels.specialist && f.card.classId === "caster" ? 1.1 : 1;
     const rage = 1 + (f.passive.missingHpScale || 0) * f.maxMissingHp;
-    const power = attackStat(f) * (edge + (edge > 1 && f.team.levels.balanced ? 0.1 : 0)) * (0.9 + random() * 0.2) * firstHit * caster * rage * (1 + f.team.turns * (f.team.levels.awakened === 3 ? 0.07 : f.team.levels.awakened ? 0.04 : 0));
+    const calamity = calamityPower(f, t);
+    const calamityMultiplier = 1 + exAwakening.ailmentDamage * calamity;
+    const power = attackStat(f) * (edge + (edge > 1 && f.team.levels.balanced ? 0.1 : 0)) * (0.9 + random2() * 0.2) * firstHit * rage * calamityMultiplier * (1 + f.team.turns * (f.team.levels.awakened === 3 ? 0.07 : f.team.levels.awakened ? 0.04 : 0));
     const sure = p.sure || f.passive.neverMiss;
     const cannotEvade = sure || active(t, "frost");
     const defendingTurn = Math.max(1, Math.min(t.turn + 1, Math.max(f.turn, t.turn)));
     const timing = skill2 ? "skillHit" : "basicHit";
     const def = cannotEvade && t.passive.evade ? {} : roll(t, f, timing, defendingTurn) || roll(t, f, "defend", defendingTurn) || {};
     if (def.parry || def.reduce || def.evade || def.exposed) skillEvent(t, f);
-    if (!def.parry && !cannotEvade && (def.evade || random() < dodge(t))) {
+    if (!def.parry && !cannotEvade && (def.evade || random2() < dodge(t))) {
       event(
         f,
         t,
@@ -1246,8 +6082,9 @@ function combat(mode, fighters, random, advantage2) {
         0,
         skill2 ? { skillId: f.skill.id } : {}
       );
+      evadeCounter(t, f);
       if (def.evade && def.counter) counter(t, f, attackStat(t) * def.counter, def.counterSure);
-      return;
+      return def.reduce || 0;
     }
     const healthy = t.hp > t.card.hp * 0.6;
     const beforeDispel = t.shield;
@@ -1258,27 +6095,27 @@ function combat(mode, fighters, random, advantage2) {
     const pierce = p.trueDamage ? 1 : p.armorPierce ?? p.pierce ?? 0;
     const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0;
     const reduction = def.reduce || -(def.exposed || 0);
-    const critChance = (f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1) + (f.passive.selfCritBonus || 0);
-    const critMultiplier = f.passive.selfCritMult || 1.65;
+    const critChance = (f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1) + (f.passive.selfCritBonus || 0) + 0.18 * awakenedAs(f, "saber");
+    const critMultiplier = (f.passive.selfCritMult || 1.65) + 0.3 * awakenedAs(f, "saber");
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0];
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1);
     const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? 0.1 : 0, ...skill2 ? { skillId: f.skill.id } : {} };
     let dealt = 0, biggestHit = 0, anyCritical = false;
     let reflectedPower = 0, contact;
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
-      const critical = !!(p.crit || p.fixedCrit || bondCrit || (!skill2 || p.independentCrit) && random() < critChance);
+      const critical = !!(p.crit || p.fixedCrit || bondCrit || (!skill2 || p.independentCrit) && random2() < critChance);
       anyCritical ||= critical;
-      const raw = p.currentHp ? t.hp * p.currentHp : power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1);
+      const raw = p.currentHp ? t.hp * p.currentHp * calamityMultiplier : power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1);
       if (def.parry) {
         reflectedPower += raw;
         continue;
       }
-      const type = skill2 ? "skill" : critical ? "critical" : "hit";
+      const type2 = skill2 ? "skill" : critical ? "critical" : "hit";
       const label = skill2 ? f.skill.logTemplate + (p.flavor || "") + (critical ? " 暴击" : "") : critical ? "暴击" : "普攻";
       const presentation = { ...extra, critical, hitIndex: i };
       if (p.currentHp) Object.assign(presentation, { advantage: 1, advantageBonus: 0 });
       if (dispelledShield && i === 0) Object.assign(presentation, { shieldBroken: true, shieldBefore: beforeDispel });
-      const result = applyHit(f, t, raw, type, label, pierce, presentation, shieldPierce, reduction);
+      const result = applyHit(f, t, raw, type2, label, pierce, presentation, shieldPierce, reduction);
       settle(result);
       const damage = result?.damage || 0;
       if (result) contact = result.snapshot;
@@ -1289,12 +6126,12 @@ function combat(mode, fighters, random, advantage2) {
     if (def.parry) {
       reflectedPower += power * ((follow || 0) + (healthy ? p.healthyTrue || 0 : 0));
       if (!resist(f, "reflect")) counter(t, f, reflectedPower * def.parry, true, 1);
-      return;
+      return 0;
     }
     if (contact && f.hp && t.hp) onContact(f, t, p, contact);
     for (let i = 0; contact && i < p.chainHits && f.hp && t.hp; i++) {
-      if (i > 0 && random() >= p.chainChance) break;
-      const critical = random() < critChance;
+      if (i > 0 && random2() >= p.chainChance) break;
+      const critical = random2() < critChance;
       anyCritical ||= critical;
       const damage = hit(
         f,
@@ -1310,17 +6147,18 @@ function combat(mode, fighters, random, advantage2) {
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
-    if (!follow && !p.chainHits && !p.currentHp && f.card.classId === "ranger" && random() < 0.16) follow = 0.62;
+    if (!follow && !p.chainHits && !p.currentHp && f.card.classId === "ranger" && random2() < 0.16) follow = 0.62;
     if (follow && f.hp && t.hp) {
       const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra, hitIndex: p.hits || 1 }, 0, reduction);
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
     if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra);
-    if (dealt && f.hp && t.hp) for (const bomb of carried) {
+    if (calamity) awakeningDrain(f, dealt, exAwakening.ailmentDrain * calamity, "百厄缠身");
+    if ((dealt || contact?.absorbed) && f.hp && t.hp) for (const bomb of carried) {
       if (bomb.holder !== f) continue;
       const chance = f === bomb.source ? bomb.passToEnemy : bomb.passToSelf;
-      if (random() < chance) passBomb(bomb, t, "接过了甩来的炸弹");
+      if (random2() < chance) passBomb(bomb, t, "接过了甩来的炸弹");
     }
     if (p.drain && dealt && f.hp) {
       const previousHp = f.hp;
@@ -1335,12 +6173,13 @@ function combat(mode, fighters, random, advantage2) {
     if (t.team.levels.specialist && t.card.classId === "shielder" && dealt) hit(t, f, dealt * 0.15, "reflect", "重装反震", 1);
     if (anyCritical) assist(f, t, false);
     if (biggestHit > t.card.hp * 0.25) assist(t, f, true);
+    return reduction;
   }
   function prepareAttack(f, t, p) {
     if (!p) return p;
     if (p.silencedCritPower && active(t, "silence")) return { ...p, power: p.silencedCritPower, crit: true };
     if (p.chargeChance) {
-      if (f.chargeStacks < p.maxCharge && random() < p.chargeChance) {
+      if (f.chargeStacks < p.maxCharge && random2() < p.chargeChance) {
         f.chargeStacks++;
         markEffect(pendingEffects, f, "buff");
         skillEvent(f, t, " 蓄力 " + f.chargeStacks + "/" + p.maxCharge + "。");
@@ -1355,10 +6194,16 @@ function combat(mode, fighters, random, advantage2) {
       return null;
     }
     if (p.rouletteGun) {
-      const chamber = Math.floor(random() * 6);
+      const chamber = Math.floor(random2() * 6);
       if (chamber === 0) {
         setGamble(f, true);
-        return { power: p.rouletteGun, sure: true, trueDamage: true, crit: true };
+        return {
+          power: p.rouletteGun,
+          sure: true,
+          trueDamage: true,
+          crit: true,
+          flavor: ` 实弹！${Math.round(p.rouletteGun * 100)}%必中真伤`
+        };
       }
       if (chamber === 1) {
         setGamble(f, false);
@@ -1383,10 +6228,10 @@ function combat(mode, fighters, random, advantage2) {
     if (!t) continue;
     if (f.skill?.trigger.includes("opening") && !p.shatterAllShields && !p.hotPotato) {
       announce(f);
-      const opening = choose2(p, f);
-      empower(f, opening);
-      if (opening.sleep) sleep(f, opening.sleep);
-      skillEvent(f, f, opening.flavor ?? (opening.buff > 0 ? " 正面，攻击增加40%。" : " 反面，攻击降低18%。"));
+      const opening2 = choose2(p, f);
+      empower(f, opening2);
+      if (opening2.sleep) sleep(f, opening2.sleep);
+      skillEvent(f, f, opening2.flavor ?? (opening2.buff > 0 ? " 正面，攻击增加40%。" : " 反面，攻击降低18%。"));
     }
     if (!f.skill && f.card.stamina === 0) event(f, t, "overheat", "[过热压制] " + name(f) + " 攻血降低 25%，技能封印。");
     else if (f.skill && (p.lock !== void 0 || p.teamShield || p.openingShield || p.resistance || p.neverMiss || p.immunity || p.growth)) {
@@ -1408,25 +6253,41 @@ function combat(mode, fighters, random, advantage2) {
       }
     }
     if (f.passive.hotPotato) {
-      const target = opponents(f)[0];
+      const targets = opponents(f);
+      const target = mode === "royale" ? targets[Math.floor(random2() * targets.length)] : targets[0];
       if (!target) continue;
       announce(f);
       hotPotatoes.push({ ...f.passive.hotPotato, source: f, holder: target });
       markEffect(pendingEffects, target, "debuff");
-      skillEvent(f, target, " 给" + name(target) + "挂上定时炸弹。");
+      skillEvent(
+        f,
+        target,
+        " 给" + name(target) + "挂上定时炸弹（剩余" + f.passive.hotPotato.rounds + "轮）。",
+        { bombRounds: f.passive.hotPotato.rounds }
+      );
     }
   }
   for (tick = 1; tick <= 900; tick++) {
     pendingCasts.length = 0;
     const standing = living();
     if (standing.length < 2 || mode !== "royale" && standing.every((f2) => f2.team === standing[0].team)) break;
+    if (finishBombRound(standing)) continue;
     const lineup = relay ? Object.values(teams).map((team) => team.members.find((f2) => f2.hp)) : standing;
+    if (relay && lineup.some((fighter, i) => relayEntry(fighter, lineup[1 - i], standing))) continue;
     const f = [...lineup].sort((a, b) => a.next - b.next)[0];
+    if (f !== lastActor) chainedExtraTurns = 0;
+    lastActor = f;
     for (const bench of standing.filter((x) => !lineup.includes(x))) bench.next = Math.max(bench.next, f.next + 0.65);
     const targets = lineup.filter((t2) => t2 !== f && (mode === "royale" || t2.team !== f.team));
-    const t = targets[Math.floor(random() * targets.length)];
-    f.next = f.regularNext ?? f.next + (f.card.classId === "ranger" ? 0.87 : 1) + random() * 0.2;
-    f.regularNext = void 0;
+    const t = targets[Math.floor(random2() * targets.length)];
+    const turnSlot = Math.max(f.next, f.regularOpener ?? f.next);
+    if (hotPotatoes.length && f.regularNext === void 0) bombRound.add(roundParticipant(f));
+    if (f.queuedTurns) f.queuedTurns--;
+    else {
+      f.next = f.regularNext ?? turnSlot + (f.card.classId === "ranger" ? 0.87 : 1) + random2() * 0.2;
+      f.regularNext = void 0;
+    }
+    f.regularOpener = void 0;
     f.fought = t.fought = true;
     f.turn++;
     for (const [key, s] of Object.entries(f.status)) if (s.until < f.turn) delete f.status[key];
@@ -1435,23 +6296,18 @@ function combat(mode, fighters, random, advantage2) {
       f.bonusResistance += f.passive.growth.resistance;
       markEffect(pendingEffects, f, "buff");
     }
-    tickBombs(f);
     for (const dot of [...f.dots]) {
       if (!f.hp || !f.dots.includes(dot)) continue;
       dot.turns--;
       if (dot.type !== "mine" || !dot.turns) {
-        const label = dot.type === "mine" ? "延时雷引爆" : "留下的火种灼烧";
+        const label = { mine: "延时雷引爆", burn: "留下的火种灼烧", curse: "厄印 · 诅咒侵蚀" }[dot.type];
         hit(dot.source, f, dot.power, dot.type === "mine" ? "skill" : dot.type, label, 1, { cue: "dot", dotType: dot.type });
       }
     }
     f.dots = f.dots.filter((d) => d.turns > 0);
-    if (!f.hp || !t.hp) {
-      f.extraStreak = 0;
-      continue;
-    }
+    if (!f.hp || !t.hp) continue;
     if (f.skip) {
       f.skip--;
-      f.extraStreak = 0;
       event(f, t, "skip", name(f) + (f.feigning ? " 💤 [装死]" : " " + f.skipReason) + " 跳过本回合。");
       continue;
     }
@@ -1492,10 +6348,26 @@ function combat(mode, fighters, random, advantage2) {
         skillEvent(f, f, " 💤 [酣睡] 将跳过下一回合。");
       }
     }
-    swing(f, t, attack || {}, !!attack);
+    const reduction = swing(f, t, attack || {}, !!attack);
+    const echo = awakenedAs(f, "caster");
+    if (echo && f.hp && t.hp) {
+      const damage = hit(
+        f,
+        t,
+        attackStat(f) * casterEcho.damage * echo,
+        "combo",
+        "奥术余震",
+        0.5,
+        { cue: "magic", awakeningEffect: "奥术余震" },
+        0.5,
+        reduction
+      );
+      awakeningDrain(f, damage, casterEcho.drain, "奥术余震");
+    }
     charge(f, t, 20);
     if (lastStand) {
       f.lastStandLeft = 0;
+      delete f.status.inspired;
       if (f.hp && opponents(f).length) {
         const before = f.hp;
         f.hp = 0;
@@ -1503,11 +6375,10 @@ function combat(mode, fighters, random, advantage2) {
         settle({ f, t: f, before, damage: before, type: "skill", snapshot });
       }
     }
-    if (attack?.extraTurn && f.hp && opponents(f).length && f.extraStreak < 3) {
-      f.extraStreak++;
-      f.regularNext = f.next;
-      f.next = Math.min(...living().map((fighter) => fighter.next)) - 0.01;
-    } else f.extraStreak = 0;
+    if (attack?.extraTurn && f.hp && opponents(f).length && chainedExtraTurns < 3) {
+      chainedExtraTurns++;
+      extraTurn(f);
+    }
     const last = events.at(-1);
     if (last) last.energy = Object.fromEntries(Object.entries(teams).filter(([, s]) => s.burst).map(([side, s]) => [side, s.energy]));
   }
@@ -1540,13 +6411,13 @@ function seeded(seed) {
     return ((n ^ n >>> 14) >>> 0) / 4294967296;
   };
 }
-var pick = (items, random) => items[Math.floor(random() * items.length)];
+var pick = (items, random2) => items[Math.floor(random2() * items.length)];
 function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) {
   if (!["duel", "relay", "royale", "cup"].includes(mode)) throw fault("请选择一种对战模式");
   const count = isTeamMode(mode) ? 3 : 1;
   if (team.length < count) throw fault(count === 3 ? "车轮战需要三张不同的出战卡" : "请先开包，再选择一张出战卡");
   const players = team.slice(0, count).map((card, i) => ({ ...card, side: "player", key: "p" + (i + 1) }));
-  const random = seeded(seed ^ 15090121);
+  const random2 = seeded(seed ^ 15090121);
   const enemies = [];
   const countEnemies = mode === "royale" ? 4 : count;
   for (let i = 0; i < countEnemies; i++) {
@@ -1563,7 +6434,7 @@ function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) 
     }
     const unused = band.filter((card2) => !enemies.some((enemy) => enemy.id === card2.id));
     const unique = unused.filter((card2) => !players.some((player) => player.id === card2.id));
-    const card = pick(unique.length ? unique : unused.length ? unused : band, random);
+    const card = pick(unique.length ? unique : unused.length ? unused : band, random2);
     const veteran = mode === "cup" && stage === 3;
     enemies.push({ ...card, ...veteran ? {
       atk: Math.round(card.atk * 1.25 * 1.1),
@@ -1595,6 +6466,7 @@ function simulate(mode, fighters, seed) {
 }
 
 // forge.mjs
+init_thumbnailCanvas();
 var CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师。遵循人物资料中的五官、发型、瞳色和标志物，为主题弹设计服饰、动作、机位与照明。原画为竖幅日系潮流丝网印刷插画，采用利落墨线、分色硬光和局部网点，禁止画文字、卡框或数值。人物面部靠上，两角和底部留出排印空间。
 SSR 和 UR 的人物必须定格在一个符合角色与职阶的战斗动作中，例如踏前格挡、侧步反击或沉身施法。让读者从人物的视线、肩腰转向、手势和前后脚的重心读出动作；双腿用于支撑、换步或低位弓步。镜头以平视的正面或四分之三视角为主，透视适度。让发梢、衣摆和标志性饰品顺着动作甩出，选一两处贴合角色的局部特效（如沿护腕展开的光弧、从指尖迸出的星芒），让脸和手势清楚可见。SSR 把这一瞬间画进场景；UR 把随身饰品和贴身特效写进白底人物层，外围留白。
 只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
@@ -1627,7 +6499,7 @@ var COSTUME = {
 };
 var clip = (value, limit) => typeof value === "string" ? [...value.trim()].slice(0, limit).join("") : "";
 var cardFields = ["id", "characterId", "characterName", "seriesId", "formPrefix", "rarity", "name", "classId", "skillEffect", "cutoutUrl"];
-var take = (value, fields) => Object.fromEntries(fields.map((key) => [key, value[key]]));
+var take = (value, fields2) => Object.fromEntries(fields2.map((key) => [key, value[key]]));
 var usesCutout = (rank) => ["N", "R", "SR"].includes(rank);
 var REDRAW_COST = 100;
 function profileFor(ctx, card) {
@@ -2003,7 +6875,49 @@ function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
   };
 }
 
+// thumbnails.mjs
+init_thumbnailCanvas();
+init_thumbnailCanvas();
+import { createHash } from "node:crypto";
+var fields = [
+  "id",
+  "name",
+  "characterName",
+  "formPrefix",
+  "rarity",
+  "seriesId",
+  "number",
+  "classId",
+  "skillName",
+  "skillEffect",
+  "atk",
+  "hp",
+  "breaks",
+  "isFoil",
+  "artUrl",
+  "cutoutUrl",
+  "sceneSubjectUrl",
+  "fallbackPortrait",
+  "artLayout"
+];
+function thumbnailSignature(card) {
+  return createHash("sha256").update(JSON.stringify([thumbnailPrintRevision, ...fields.map((key) => card[key] ?? null)])).digest("hex");
+}
+async function renderThumbnail(card, canvas) {
+  useThumbnailCanvas(canvas);
+  const { createPrints: createPrints2 } = await Promise.resolve().then(() => (init_print(), print_exports));
+  const prints = createPrints2({ loadImage: canvas.loadImage });
+  try {
+    const sheet = prints.sheet("flat-front", { ...card, previewUrl: void 0 }, 320);
+    await sheet.ready();
+    return await sheet.canvas.encode("webp", 82);
+  } finally {
+    prints.dispose();
+  }
+}
+
 // achievements.mjs
+init_thumbnailCanvas();
 var TW = 0;
 var TB = 1;
 var TP = 2;
@@ -3136,7 +8050,7 @@ function recordPackPurchase(state, catalog, price = 0) {
   stats.ticketsSpent = (stats.ticketsSpent || 0) + (price || 0);
   return evaluateAchievements(state, catalog);
 }
-function recordPacksOpened(state, catalog, packs, rows, now = /* @__PURE__ */ new Date()) {
+function recordPacksOpened(state, catalog, packs, rows2, now = /* @__PURE__ */ new Date()) {
   ensureAchievements(state, catalog);
   const stats = state.achievements.stats;
   stats.packsOpened = (stats.packsOpened || 0) + packs.length;
@@ -3145,7 +8059,7 @@ function recordPacksOpened(state, catalog, packs, rows, now = /* @__PURE__ */ ne
   const seriesSet = new Set(stats.seriesOpened || []);
   for (let i = 0; i < packs.length; i++) {
     const pack = packs[i];
-    const row = rows[i];
+    const row = rows2[i];
     const card = catalog.get(row?.id || pack?.cardIds?.[0]);
     if (pack?.seriesId) seriesSet.add(pack.seriesId);
     if (pack?.kind === "premium") stats.premiumOpened = (stats.premiumOpened || 0) + 1;
@@ -3175,14 +8089,14 @@ function recordPacksOpened(state, catalog, packs, rows, now = /* @__PURE__ */ ne
       }
     }
   }
-  if (rows.length >= 2) {
-    const openedIds = rows.map((row) => row?.id).filter(Boolean);
+  if (rows2.length >= 2) {
+    const openedIds = rows2.map((row) => row?.id).filter(Boolean);
     if (openedIds.length >= 2 && new Set(openedIds).size < openedIds.length) {
       stats.batchDuplicates = (stats.batchDuplicates || 0) + 1;
     }
-    const batchHighs = rows.filter((row) => {
-      const rarity = catalog.get(row?.id)?.rarity;
-      return rarity === "SSR" || rarity === "UR";
+    const batchHighs = rows2.filter((row) => {
+      const rarity2 = catalog.get(row?.id)?.rarity;
+      return rarity2 === "SSR" || rarity2 === "UR";
     }).length;
     if (batchHighs >= 2) stats.doubleHighOpens = (stats.doubleHighOpens || 0) + 1;
   }
@@ -3333,7 +8247,7 @@ function recordBattleSettled(state, catalog, battle, now = /* @__PURE__ */ new D
         stats.posthumousHits = (stats.posthumousHits || 0) + 1;
       }
       if (ev.type === "burn" && ev.dead) stats.burnFinishes = (stats.burnFinishes || 0) + 1;
-      if (ev.type === "skill" && ev.dead && ev.text?.includes("延时雷引爆")) {
+      if (ev.type === "skill" && ev.dead && !playerKeys.has(ev.target) && ev.text?.includes("延时雷引爆") && playerCards.some((card) => card.key === ev.actor && card.skillId === "r_10")) {
         stats.mineFinishes = (stats.mineFinishes || 0) + 1;
       }
       if (!playerKeys.has(ev.target) && ev.dead && ev.text?.includes("反击")) {
@@ -3353,7 +8267,7 @@ function recordBattleSettled(state, catalog, battle, now = /* @__PURE__ */ new D
   if (events.length >= 45) stats.marathonBattles = (stats.marathonBattles || 0) + 1;
   return evaluateAchievements(state, catalog);
 }
-function claimAchievements(state, catalog, { trackId = null, all = false } = {}, dealPack, random = Math.random) {
+function claimAchievements(state, catalog, { trackId = null, all = false } = {}, dealPack, random2 = Math.random) {
   ensureAchievements(state, catalog);
   const states = computeStates(state, catalog);
   const targets = all ? states.filter((item) => item.claimable) : states.filter((item) => item.track.id === trackId && item.claimable);
@@ -3371,7 +8285,7 @@ function claimAchievements(state, catalog, { trackId = null, all = false } = {},
     const hasDrawable = [...catalog.values()].some(isDrawable);
     if (!hasDrawable) throw fault("请先招募角色后再领取卡包奖励", 409);
     for (const kind of total.packs) {
-      const seriesId = 1 + Math.floor(random() * 4);
+      const seriesId = 1 + Math.floor(random2() * 4);
       dealtPacks.push(dealPack(state, seriesId, kind));
     }
   }
@@ -3445,7 +8359,7 @@ var legacyCurseTag = "[咒缚]";
 var MAX_OPEN_PACKS = 5;
 var packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind });
 var receiptPacks = (receipt) => receipt.packIds ?? [receipt.packId];
-function register(ctx) {
+function register2(ctx) {
   let resumed = false;
   let cachedCatalog, rosterVersion, activeCount;
   function buildCatalog2(state) {
@@ -3475,9 +8389,31 @@ function register(ctx) {
     }
     return card;
   }
+  function withThumbnail(card, assets) {
+    versionPrintAssets(card, assets);
+    if (ctx.holoCards?.cardThumbnail) {
+      card.thumbnailUrl = "/api/games/holo-card-arena/ext/card-thumbnail/" + encodeURIComponent(card.id) + "/" + thumbnailSignature(card) + ".webp";
+    }
+    return card;
+  }
+  function catalogPrint(state, catalog, id, assets) {
+    if (!catalog.has(id)) return null;
+    const card = view(state, catalog, id);
+    if (!card.owned) {
+      const finished = forge.finishedPrint(id);
+      card.printVisible = !needsGeneratedArt(card.rarity) || Boolean(finished);
+      if (!card.printVisible) return card;
+      if (finished) Object.assign(card, finished);
+    }
+    return withThumbnail(card, assets);
+  }
   const catalogRevisions = /* @__PURE__ */ new Map();
   const catalogRevision = (seriesId) => catalogRevisions.get(seriesId) || "";
-  const forge = createForge(ctx, { read, update, versionPrintAssets, onPrintReady(id) {
+  const forge = createForge(ctx, { read, update, versionPrintAssets(card) {
+    const state = read();
+    const thumbnail = state && catalogPrint(state, buildCatalog2(state), card.cardId ?? card.id);
+    return { ...versionPrintAssets(card), thumbnailUrl: thumbnail?.thumbnailUrl };
+  }, onPrintReady(id) {
     catalogRevisions.set(Number(id[1]), randomUUID2());
   } });
   const dealPack = (state, seriesId, kind) => rollPack(
@@ -3495,9 +8431,9 @@ function register(ctx) {
       current.packs = current.packs.flatMap(splitPack);
     });
     if (!state || refresh || !resumed || !state.starterGranted) {
-      const rows = ctx.holoCards?.roster?.() || [];
+      const rows2 = ctx.holoCards?.roster?.() || [];
       const next = state || initialState();
-      const changed = syncRoster(next, rows);
+      const changed = syncRoster(next, rows2);
       if (changed && next.pool.length) {
         const catalog = buildCatalog2(next);
         next.pool = next.pool.filter((id) => isDrawable(catalog.get(id)));
@@ -3626,7 +8562,7 @@ function register(ctx) {
       wallet: { ...state.wallet },
       series: SERIES,
       pity: state.pity,
-      cards: ids.map((id) => versionPrintAssets(view(state, catalog, id), assets)),
+      cards: ids.map((id) => withThumbnail(view(state, catalog, id), assets)),
       cardsVersion: state.cardsVersion || 0,
       cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length,
@@ -3667,23 +8603,43 @@ function register(ctx) {
   function mutateOnce(scope, body, args, action) {
     const token = body.requestId;
     if (typeof token !== "string" || !/^[\w-]{1,80}$/.test(token)) throw fault("缺少有效的操作编号");
+    const independentPurchase = scope === "buy" && /^buy-[a-f0-9]{32}$/.test(token);
     const signature = JSON.stringify([scope, ...args]);
-    const prior = read().receipts.find((item) => item.token === token);
+    const saved = read();
+    const prior = independentPurchase ? saved.purchaseReceipts?.[token] : saved.receipts.find((item) => item.token === token);
     if (prior) {
       if (prior.signature !== signature) throw fault("该操作编号已用于其他操作", 409);
       return { value: prior.value, fresh: false };
     }
     let value;
     update((state) => {
-      if (token !== state.actionToken) throw fault("收藏已在其他窗口更新，请重新载入", 409);
+      if (!independentPurchase && token !== state.actionToken) throw fault("收藏已在其他窗口更新，请重新载入", 409);
       value = action(state);
       state.actionToken = randomUUID2();
-      state.receipts.push({ token, signature, value });
-      if (state.receipts.length > 250) state.receipts.shift();
+      if (independentPurchase) {
+        state.purchaseReceipts ??= {};
+        state.purchaseReceipts[token] = { signature, value };
+      } else {
+        state.receipts.push({ token, signature, value });
+        if (state.receipts.length > 250) state.receipts.shift();
+      }
     });
     return { value, fresh: true };
   }
   get("/state", () => snapshot());
+  ctx.router.get("/card-thumbnail/:cardId/:revision.webp", async (req, res) => {
+    const state = read();
+    const card = state && catalogPrint(state, buildCatalog2(state), req.params.cardId);
+    const revision = req.params.revision;
+    if (!card?.thumbnailUrl || revision !== thumbnailSignature(card)) throw fault("缩略卡面已更新", 404);
+    const bytes = await ctx.holoCards.cardThumbnail(revision, (canvas) => renderThumbnail(card, canvas));
+    res.set("Cache-Control", "private, max-age=31536000, immutable").type("webp").send(bytes);
+  });
+  ctx.router.get("/thumbnail-art", async (req, res) => {
+    const asset = await ctx.holoCards?.thumbnailArtwork(req.query.source, req.query.display);
+    if (!asset?.bytes) throw fault("缩略原画不存在", 404);
+    res.set("Cache-Control", asset.versioned ? "private, max-age=31536000, immutable" : "private, no-cache").type("webp").send(asset.bytes);
+  });
   get("/catalog", (req) => {
     const series = getSeries(req.query?.seriesId ?? 1);
     const state = read(), catalog = buildCatalog2(state);
@@ -3693,11 +8649,9 @@ function register(ctx) {
     const assets = /* @__PURE__ */ new Map();
     function catalogCard(card) {
       if (card.available === false) return card;
-      const shown = view(state, catalog, card.id);
-      const print = forge.finishedPrint(card.id);
-      if (!shown.owned && print) Object.assign(shown, print);
-      shown.printVisible = !needsGeneratedArt(card.rarity) || Boolean(print);
-      return shown.printVisible ? versionPrintAssets(shown, assets) : shown;
+      const shown = catalogPrint(state, catalog, card.id, assets);
+      if (shown.printVisible === void 0) shown.printVisible = !needsGeneratedArt(shown.rarity) || Boolean(forge.finishedPrint(card.id));
+      return shown;
     }
     const residentIds = new Set(entries.filter((card) => card.available !== false).map((card) => card.characterId));
     const missing = state.roster.filter((actor) => residentIds.has(actor.id) && actor.expressionSlots > 0 && (actor.expressionSlots - actor.expressions.length) * 2 >= actor.expressionSlots).sort((a, b) => a.expressions.length - b.expressions.length);
@@ -3774,7 +8728,7 @@ function register(ctx) {
   });
   post("/packs/buy", (body, present) => {
     const series = getSeries(body.seriesId);
-    const { value: pack } = mutateOnce("buy", body, [series.id], (state) => {
+    const { value: pack, fresh } = mutateOnce("buy", body, [series.id], (state) => {
       const catalog = buildCatalog2(state);
       if (!activeCount) throw fault("请先在邻舍招募角色，再购入卡包", 409);
       if (state.wallet.tickets < series.price) throw fault("赛场奖券不足，完成对决即可获得奖券", 409);
@@ -3784,7 +8738,7 @@ function register(ctx) {
       recordPackPurchase(state, catalog, series.price);
       return packView(pack2);
     });
-    return { state: present(), pack };
+    return { state: present(), pack, purchased: fresh };
   });
   post("/packs/open", ({ packId }, present) => {
     const state = read(), catalog = buildCatalog2(state);
@@ -3797,18 +8751,18 @@ function register(ctx) {
         if (!selected) throw fault("该卡包已拆开或不存在", 404);
         const packs = [selected, ...latest.packs.filter((pack) => pack.id !== packId).slice(0, MAX_OPEN_PACKS - 1)];
         const packIds = packs.map((pack) => pack.id);
-        const rows = packs.map((saved) => {
+        const rows2 = packs.map((saved) => {
           const pack = replaceLegacyCards(saved, catalog);
           return addCard(latest, catalog.get(pack.cardIds[0]), { isFoil: pack.foilSlots?.[0] === true });
         });
         latest.packs = latest.packs.filter((pack) => !packIds.includes(pack.id));
         latest.pool = latest.pool.filter((id) => !latest.cards[id]);
-        receipt = { packId, packIds, rows };
+        receipt = { packId, packIds, rows: rows2 };
         latest.openHistory ||= [];
         if (latest.lastOpen) latest.openHistory.unshift(latest.lastOpen);
         latest.openHistory.length = Math.min(latest.openHistory.length, 16);
         latest.lastOpen = receipt;
-        recordPacksOpened(latest, catalog, packs, rows);
+        recordPacksOpened(latest, catalog, packs, rows2);
       });
       const newIds = [...new Set(receipt.rows.filter((row) => row.gain === "new").map((row) => row.id))];
       for (const id of newIds) forge.queue(catalog.get(id));
@@ -3994,5 +8948,7 @@ function register(ctx) {
   return { onUnload: () => forge.dispose() };
 }
 export {
-  register as default
+  register2 as default
 };
+
+const thumbnailPrintRevision = "9268be087aa4ba6b7d7c4719c5ac733c4d55cc1dfde06dc00a535b2ba0271d4b"

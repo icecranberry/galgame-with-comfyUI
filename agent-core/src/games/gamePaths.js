@@ -49,5 +49,6 @@ export function validateManifest(value, { allowMissingNsfw = false } = {}) {
   if (value.minAppVersion && !/^\d+\.\d+\.\d+$/.test(value.minAppVersion)) throw bad('minAppVersion 格式不正确');
   if (value.permissions !== undefined && (!Array.isArray(value.permissions) || value.permissions.some(p => !PERMISSIONS.includes(p)))) throw bad('game.json 包含不支持的权限');
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 20 || value.tags.some(t => typeof t !== 'string' || t.length > 40))) throw bad('tags 格式不正确');
-  return { ...value, author: String(value.author || '').slice(0, 200), description: String(value.description || '').slice(0, 2000), permissions: [...new Set(value.permissions || [])] };
+  if (value.subtitle !== undefined && (typeof value.subtitle !== 'string' || value.subtitle.length > 120)) throw bad('subtitle 格式不正确');
+  return { ...value, author: String(value.author || '').slice(0, 200), subtitle: typeof value.subtitle === 'string' ? value.subtitle.trim() : '', description: String(value.description || '').slice(0, 2000), permissions: [...new Set(value.permissions || [])] };
 }

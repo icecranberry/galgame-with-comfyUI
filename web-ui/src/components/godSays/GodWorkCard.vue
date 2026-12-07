@@ -17,7 +17,7 @@
     <p v-if="!isTownEffect && !event.deliveries.length" class="work-note">{{ event.kind === 'world' ? '事件已记录，当前没有需要主动回应的对象。' : '当前没有待执行的工作。' }}</p>
     <div class="work-footer">
       <span v-if="isTownEffect" aria-live="polite">{{ townEffectStatus }}</span>
-      <span v-else>{{ event.kind === 'world' ? event.active ? '正在影响邻舍世界' : '已成为过去的见闻' : '按实际执行结果记录' }}</span>
+      <span v-else>{{ event.kind === 'world' ? event.active ? '正在影响当前世界' : '已成为过去的见闻' : '按实际执行结果记录' }}</span>
       <Transition name="town-effect-action">
         <linshe-button v-if="isTownEffect && event.active" variant="secondary" size="sm" :loading="ending" @click="endEffect">结束效果</linshe-button>
       </Transition>

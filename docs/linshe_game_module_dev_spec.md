@@ -320,7 +320,7 @@ galgame-with-comfyUI/
 
 4. **模式 B：角色当 KP（KP Agent）**：
 
-   * 实例化 KP Agent 时，System Prompt 拼接：`[所选邻舍角色的性格/口癖]` + `[CoC 轻量化主持规范]` + `[完整模组 keeperSecrets]`。
+   * 实例化 KP Agent 时，System Prompt 拼接：`[所选角色的性格/口癖]` + `[CoC 轻量化主持规范]` + `[完整模组 keeperSecrets]`。
 
    * 为 KP Agent 注册专属 Function Calling Tools：
 

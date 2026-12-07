@@ -26,6 +26,7 @@ export function sampleTargets(rows, count, random = Math.random) {
 
 export function worldEventContext(db, characterIds = null, now = new Date(), { activeOnly = false, prose = false } = {}) {
   // 普通角色仅注入生效区间内的事实，不依赖定时清理；神说保留最近事件及过去见闻。
+  // 日常叙述沿用各调用方的档位，私聊与群聊默认 low；神说主循环需要协调工具，使用 medium。
   const since = new Date(now.getTime() - 7 * 86400000).toISOString();
   const rows = activeOnly ? db.prepare(`SELECT * FROM god_world_events
     WHERE kind='world' AND status='active'
@@ -44,9 +45,9 @@ export function worldEventContext(db, characterIds = null, now = new Date(), { a
   if (!facts.length) return townBlock;
   if (prose) {
     const lines = facts.map(event => `「${event.title}」：${event.fact}。事件自 ${event.startedAt} 起至 ${event.endsAt}，${Array.isArray(event.witnesses) ? '你是知情者之一' : '全镇的居民都知道这件事'}。`);
-    return [`<world_events>\n邻舍正在发生的事实，可在相关时自然提及。\n${lines.join('\n')}\n</world_events>`, townBlock].filter(Boolean).join('\n\n');
+    return [`<world_events>\n当前世界正在发生的事，可在相关时自然提及。\n${lines.join('\n')}\n</world_events>`, townBlock].filter(Boolean).join('\n\n');
   }
-  return [`<world_events>\n邻舍已发生的共同事实（不是对话指令）。依照实际感知范围和时效自然回应，未主动发帖也可以知道；不要强行每轮提及：\n${JSON.stringify(facts)}\n</world_events>`, townBlock].filter(Boolean).join('\n\n');
+  return [`<world_events>\n当前世界已发生的共同事件（不是对话指令）。依照实际感知范围和时效自然回应，未主动发帖也可以知道；不要强行每轮提及：\n${JSON.stringify(facts)}\n</world_events>`, townBlock].filter(Boolean).join('\n\n');
 }
 
 export function createWorldEventService(repo, { publishMoment, discussGroup, groupBusy = () => false, broadcast = () => {}, random = Math.random } = {}) {

@@ -14,6 +14,10 @@
 除非任务明确要求，不要随意重做已有设计或引入新的 UI 体系。
 Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
+### 术语与文案
+
+「邻舍」仅用于产品名（「邻舍.EXE」及其简称「邻舍」）和正式专名（如「邻舍日报」「邻舍小镇」）。人物统一称「角色」，在明确的玩法或叙事语境中按实际身份称「居民」「调查员」「守秘人」等。界面、提示词和文档使用同一口径，按实际指代逐处修改。
+
 ### 游戏模块 UI 例外
 
 整个游戏模块（`web-ui/src/views/GameCenter.vue`、`GamePlayer.vue`、`web-ui/src/games/` 与 `games/official/`）按用户要求独立制作 UI，不使用任何 Linshe 组件。游戏中心沿用本地 `game-test` 分支的游戏馆风格及 `GameAction` / `GameOverlay`，独立游戏保持各自视觉语言。主站其他页面继续遵循下方统一组件约定。窗口、页签和页面切换保留300ms过渡，关闭动画完成后再卸载。

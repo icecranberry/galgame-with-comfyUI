@@ -1,6 +1,7 @@
 ;(function gameApp() {
   const {
     escape,
+    formatSkillEffect,
     pendingPrint,
     seriesInk,
     seriesNames,
@@ -13,6 +14,7 @@
     page,
     stageTools, skillCutIn,
     burstEffect, burstHelp, energyMeters,
+    classInfoHtml,
     inspectAttributes,
     inspectActions,
     revealAttributes,
@@ -24,6 +26,7 @@
     foilFilter,
     foilCount,
     cardName,
+    lineupSeat,
     formationHeading,
     formationStats,
     formationStamina,
@@ -51,10 +54,13 @@
     audio = window.HoloAudio.createAudio(sdk?.holoAudio?.preferences, sdk?.holoAudio?.load),
     dialog = $('sheet')
   const compactCards = matchMedia('(max-width: 700px) and (orientation: portrait), (max-height: 520px) and (pointer: coarse)')
+  const touchStage = matchMedia('(pointer: coarse), (max-width: 700px)')
+  const phonePortrait = matchMedia('(max-width: 700px) and (orientation: portrait)')
   const p = {
     s: null,
     v: 'packs',
     series: 1,
+    purchaseRetries: new Map(),
     packId: null,
     opened: [],
     revealedSlots: [],
@@ -62,6 +68,7 @@
     exhibitRound: 0,
     exhibitIndex: 0,
     compact: compactCards.matches,
+    get phonePortrait() { return phonePortrait.matches },
     mode: 'duel',
     inspect: null,
     inspectResult: null,
@@ -84,6 +91,7 @@
     disposed = false,
     sheet = '',
     teamDraft = [],
+    teamSeat = 0,
     teamFormat = 'relay',
     teamForBattle = false,
     quickTeam = false,
@@ -154,7 +162,7 @@
   let achievementBannerExitTimer = null
   const achievementBannerQueue = []
   const seenBannerKeys = new Set()
-  const { classNames: classes, curseDescription, curseSpecialistWeaken } = window.HoloStage
+  const { classNames: classes, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
   const teamPageSize = 24
   let teamWrite = Promise.resolve()
   let quickStatus = ''
@@ -165,7 +173,6 @@
   // Keep detached prints intact: their artwork can finish loading and foil animation
   // resumes on reattachment. High rarities retain several drawing surfaces per print.
   const idlePrints = new Map()
-  const idlePixelBudget = 12 * 1024 * 1024
   let idlePixels = 0
   function takeIdlePrint(key) {
     const entry = idlePrints.get(key)
@@ -188,7 +195,8 @@
     const pixels = print.canvas.width * print.canvas.height * surfaces
     idlePrints.set(key, { print, pixels })
     idlePixels += pixels
-    while (idlePixels > idlePixelBudget) takeIdlePrint(idlePrints.keys().next().value).dispose()
+    const budget = 12 * 1024 * 1024
+    while (idlePixels > budget) takeIdlePrint(idlePrints.keys().next().value).dispose()
   }
   // Only values used by a printed front belong here. Wallet, stamina, wins and
   // collection order do not invalidate the locally printed card.
@@ -224,7 +232,7 @@
     }))
     await sdk.catalogPrints.write(card.id, signature, { meta: snapshot.meta, images: Object.fromEntries(layers) })
   }
-  async function mountCachedPrint(target, item, card, signature, ticket) {
+  async function mountCachedPrint(target, item, card, width, signature, ticket) {
     const current = () => !disposed && !closePromise &&
       thumbnails.get(target) === item && item.ticket === ticket && item.nearby
     if (!current()) return
@@ -257,13 +265,13 @@
       }
       let print
       if (stored) {
-        try { print = stage.thumbnail(card, cachedPrintWidth, stored) } catch { /* Reprint invalid cached layers. */ }
+        try { print = stage.thumbnail(card, width, stored) } catch { /* Reprint invalid cached layers. */ }
       }
       if (print) {
         item.print = { ...print, dispose() { print.dispose(); releaseImages() } }
       } else {
         releaseImages()
-        item.print = stage.thumbnail(card, cachedPrintWidth)
+        item.print = stage.thumbnail(card, width)
       }
       target.replaceChildren(item.print.canvas)
       if (print || !signature) return
@@ -279,6 +287,26 @@
     await paint
   }
   function requestCachedPrint(target, item) {
+    if (item.mobile) {
+      const url = item.card.thumbnailUrl
+      if (item.image || item.ticket || !url || closePromise) return
+      const ticket = item.ticket = {}
+      const current = () => !disposed && !closePromise && thumbnails.get(target) === item && item.ticket === ticket
+      void queuePrintJob(async () => {
+        if (!current()) return
+        const blob = await sdk?.catalogPrints?.thumbnail?.(url).catch(() => null)
+        if (!current()) return
+        const image = new Image()
+        image.alt = ''
+        image.decoding = 'async'
+        image.addEventListener('error', () => image.remove(), { once: true })
+        item.image = image
+        item.imageUrl = blob ? URL.createObjectURL(blob) : null
+        image.src = item.imageUrl || url
+        target.replaceChildren(image)
+      })
+      return
+    }
     if (item.print || item.ticket || closePromise) return
     const card = { ...item.card }
     const stable = card.artStatus !== 'pending' && !card.previewUrl
@@ -292,7 +320,7 @@
       return
     }
     const ticket = item.ticket = {}
-    void queuePrintJob(() => mountCachedPrint(target, item, card, signature, ticket))
+    void queuePrintJob(() => mountCachedPrint(target, item, card, cachedPrintWidth, signature, ticket))
   }
   const thumbSizes = new ResizeObserver(entries => {
     for (const { target } of entries) {
@@ -325,13 +353,21 @@
   })
   function trackThumbnail(cell, card, minWidth = null) {
     const nearby = !thumbnailVisibility
-    thumbnails.set(cell, { card, minWidth, nearby })
-    if (nearby) thumbSizes.observe(cell)
+    const item = { card, minWidth, nearby, mobile: touchStage.matches }
+    thumbnails.set(cell, item)
+    if (nearby && item.mobile) requestCachedPrint(cell, item)
+    else if (nearby) thumbSizes.observe(cell)
     else thumbnailVisibility.observe(cell)
   }
   function clearThumbnail(cell, item) {
     thumbSizes.unobserve(cell)
-    if (item) item.ticket = null
+    if (item) {
+      item.ticket = null
+      item.image?.remove()
+      item.image = null
+      if (item.imageUrl) URL.revokeObjectURL(item.imageUrl)
+      item.imageUrl = null
+    }
     releasePrint(item)
   }
   function releaseThumbnails() {
@@ -341,7 +377,7 @@
     thumbnailVisibility = null
     thumbSizes.disconnect()
     bagNameSizes.disconnect()
-    for (const item of thumbnails.values()) releasePrint(item)
+    for (const [cell, item] of thumbnails) clearThumbnail(cell, item)
     thumbnails.clear()
   }
   function note(message, { seriesId } = {}) {
@@ -389,7 +425,7 @@
     if (dot) dot.hidden = claimable > 0 || !hasUnseenAchievement
   }
   function canShowAchievementBanner() {
-    if (disposed || working || p.v === 'fight' || sheet === 'achievements') return false
+    if (disposed || working || p.v === 'fight' || dialog.open) return false
     if (p.v === 'reveal' && (p.revealedSlots.length < p.opened.length || p.foilPresentation)) return false
     return true
   }
@@ -429,6 +465,7 @@
     if (item.key) void call('/achievements/ack', { keys: [item.key] }).catch(() => {})
     banner.dataset.grade = String(item.grade ?? 0)
     banner.innerHTML = achievementBannerHtml(item)
+    banner.setAttribute('aria-label', `成就解锁：${item.name}。${item.goal}。${rewardSummaryText(item.reward)}。查看成就`)
     banner.hidden = false
     if (reduced.matches) banner.querySelector('.ach-cup.is-rainbow')?.pauseAnimations()
     void banner.offsetWidth
@@ -436,7 +473,7 @@
     audio.play(item.grade >= 4 ? 'bond' : 'glint')
     clearTimeout(achievementBannerTimer)
     clearTimeout(achievementBannerExitTimer)
-    achievementBannerTimer = setTimeout(dismissAchievementBanner, 2800)
+    achievementBannerTimer = setTimeout(dismissAchievementBanner, p.phonePortrait ? 4000 : 2800)
   }
   function syncTray(ids) {
     const pendingOrUnread = new Set(ids)
@@ -494,9 +531,17 @@
       sceneTitle.style.fontSize = `${defaultSize * (clientWidth - 1) / scrollWidth}px`
     }
   }
+  function dockCastPresentation(banner) {
+    const before = p.compact ? $('stage-tools') : game.querySelector('.hud .utilities')
+    if (banner.nextElementSibling !== before) before.before(banner)
+  }
   function panel(transition = false) {
     if (disposed || !p.s) return
+    const openArenaDetails = game.dataset.view === 'arena' && p.v === 'arena'
+      ? [...$('panel').querySelectorAll('details[open]')].map(details => details.classList[0]) : []
     game.dataset.view = p.v
+    if (p.v === 'result') game.dataset.resultContent = stagedPack(p) ? 'pack' : 'card'
+    else delete game.dataset.resultContent
     game.querySelector('.empty-wrapper').hidden = p.v !== 'packs' || Boolean(p.packId)
     updatePackAccent()
     const back = $('scene-back')
@@ -504,13 +549,14 @@
     if (!back.hidden) {
       back.dataset.do = p.v === 'result' ? 'arena' : 'back'
       $('scene-back-label').textContent = p.v === 'result' ? '返回竞技场' : '返回' + p.inspectSource.label
+      back.setAttribute('aria-label', $('scene-back-label').textContent)
+      back.title = $('scene-back-label').textContent
     }
     const compactStage = ['inspect', 'reveal', 'fight'].includes(p.v) || p.v === 'binder' && p.s.cards.length > 0
     $('game').classList.toggle('compact-cards', p.compact && compactStage)
     if (p.v === 'fight') {
       const banner = $('cast-presentation')
-      const before = p.compact ? $('stage-tools') : game.querySelector('.hud .utilities')
-      if (banner.nextElementSibling !== before) before.before(banner)
+      if (!banner.classList.contains('is-awakening')) dockCastPresentation(banner)
     }
     const combatLog = p.v === 'fight' ? $('combat-log') : null
     arenaModes.hidden = p.v !== 'arena'
@@ -522,12 +568,17 @@
     sceneTitle.innerHTML = view.heading
     fitCardTitle()
     $('panel').innerHTML = view.body
+    for (const className of openArenaDetails) {
+      const details = $('panel').querySelector('details.' + className)
+      if (details) details.open = true
+    }
+    if (classTipTrigger && !classTipTrigger.isConnected) hideClassTip({ immediate: true })
     const duelDock = $('inspect-duel-dock')
     duelDock.hidden = !view.panelAction
     duelDock.innerHTML = view.panelAction || ''
     if (combatLog) $('combat-log').replaceWith(combatLog)
     $('primary-dock').innerHTML = view.command
-    $('inspect-actions').innerHTML = p.v === 'inspect' ? inspectActions(p) : ''
+    $('inspect-actions').innerHTML = p.v === 'inspect' && !p.phonePortrait ? inspectActions(p) : ''
     const meters = $('battle-energy')
     if (meters.contains(tipTrigger)) hideSkillTip()
     meters.innerHTML = p.v === 'fight' ? energyMeters(p.battle, p.energy) : ''
@@ -543,12 +594,14 @@
     if (p.v === 'fight') paintMatchup()
     const inspecting = p.v === 'inspect'
     const revealing = p.v === 'reveal' && p.revealedSlots.length < p.opened.length
-    const opening = p.v === 'packs' && Boolean(stagedPack(p))
+    const opening = (p.v === 'packs' || p.v === 'result') && Boolean(stagedPack(p))
+    const resultCard = p.v === 'result' && !opening
     syncInspectionArrows()
     showcase.setAttribute('aria-label', inspecting ? `${p.inspect.name}，可点按翻转或拖动旋转`
       : revealing ? '互动展示台，按回车或空格翻牌'
-      : opening ? '拆包台，按回车或空格拆包' : '互动展示台')
-    if (inspecting || revealing || opening) {
+      : opening ? '拆包台，按回车或空格拆包'
+      : resultCard ? '结算卡片，点击或按回车检视' : '互动展示台')
+    if (inspecting || revealing || opening || resultCard) {
       showcase.tabIndex = 0
       showcase.setAttribute('aria-keyshortcuts', inspecting ? 'Enter Space ArrowLeft ArrowRight' : 'Enter Space')
     } else {
@@ -642,9 +695,11 @@
       if (pack) {
         const rear = p.s.packs.filter(other => other.id !== pack.id).slice(0, (p.s.openBatchLimit ?? 5) - 1)
         stage.showPack(pack.seriesId, rear.map(other => other.seriesId),
-          Math.max(pack.glowRank ?? 0, ...rear.map(other => other.glowRank ?? 0)))
+          Math.max(pack.glowRank ?? 0, ...rear.map(other => other.glowRank ?? 0)), p.phonePortrait && p.v === 'result')
       } else if (p.v === 'result') {
-        stage.showInspect(p.battle.fighters.find(c => p.battle.result.winnerKey ? c.key === p.battle.result.winnerKey : c.name === p.battle.result.winner) || p.battle.fighters[0])
+        const winner = resultDisplayCard()
+        if (touchStage.matches) stage.showCarousel([winner], 0)
+        else stage.showInspect(winner)
       }
       else stage.clear()
     } else if (p.v === 'shop') stage.showShop(p.series, p.s.series)
@@ -660,7 +715,7 @@
       const count = window.HoloStage.isTeamMode(p.mode) ? 3 : 1
       stage.showArena(
         cards.slice(0, count).map((c, i) => ({ ...c, key: `p${i + 1}`, side: 'player' })),
-        { preview: true, mode: p.mode },
+        { preview: true, mode: p.mode, homePreview: touchStage.matches, portraitPreview: p.phonePortrait },
       )
     } else if (p.v === 'fight') stage.showArena(p.battle.fighters, { mode: p.battle.mode, compact: p.compact })
   }
@@ -672,11 +727,12 @@
     if (p.v === 'inspect') scheduleInspectionPreloads()
   }
   const sceneForView = v => v === 'fight' ? 'arena' : 'gallery'
-  function navigate(v) {
+  function navigate(v, inspectDirection = 0) {
     cancelInspectionVoice()
     cancelInspectionLoad()
     clearInspectionPreloads()
     hideSkillTip()
+    hideClassTip()
     clearCutIn()
     setCastDetails('')
     const returningToExhibit = p.v === 'inspect' && p.inspectSource.view === 'binder' && p.exhibitIds.length
@@ -693,7 +749,7 @@
     if (v === 'inspect' && p.inspectSource.kind === p.v)
       stage.captureInspectionOrigin(p.inspect.id, p.v === 'reveal' ? p.inspectSource.entries[p.inspectSource.index] : undefined)
     p.v = v
-    render(true)
+    render(true, inspectDirection)
     syncCardTilt()
     flushAchievementBanners()
   }
@@ -720,14 +776,19 @@
   }
   function openSheet(id, forBattle = false) {
     if (closePromise || disposed) return
+    hideClassTip({ immediate: true })
     cancelInspectionVoice()
     cancelInspectionLoad()
     if (sheet === 'bag' && id !== 'bag') newBagCards.clear()
     sheet = id
     quickTeam = false
     teamForBattle = id === 'team' && forBattle
+    if (id === 'team') {
+      const next = [0, 1, 2].find(index => !teamDraft[index] || sealedTeamCard(teamDraft[index]))
+      teamSeat = teamFormat === 'duel' ? 0 : next ?? 0
+    }
     updatePackAccent()
-    stage?.setCatalogOverlay(id === 'catalog')
+    stage?.setCatalogOverlay(touchStage.matches || id === 'catalog')
     drawSheet()
     if (!dialog.open) dialog.showModal()
     if (id === 'battle-report' && p.v === 'fight') {
@@ -738,12 +799,13 @@
   }
   function closeSheet() {
     hideSkillTip()
+    hideClassTip()
     if (!dialog.open) return Promise.resolve()
     if (closePromise) return closePromise
     const restoreAttributesFocus = sheet === 'attributes'
     saveCatalogScroll()
     dialog.classList.add('closing')
-    if (sheet === 'catalog') stage?.setCatalogOverlay(true, true)
+    if (touchStage.matches || sheet === 'catalog') stage?.setCatalogOverlay(true, true)
     closePromise = new Promise((resolve) =>
       setTimeout(
         () => {
@@ -795,7 +857,7 @@
   function trayCards() {
     return [...tray.keys()].map(id => p.s.cards.find(card => card.id === id)).filter(Boolean)
   }
-  function filterControls(scope) {
+  function filterControls(scope, compact = false, open = false) {
     const sortOptions = scope === 'bag' ? bagSortOptions : scope === 'team' ? teamSortOptions : null
     const sort = scope === 'bag' ? bagSort : teamSort
     const choices = {
@@ -803,10 +865,8 @@
       rarity: ['稀有度', [...ranks].reverse().map(rank => [rank, rank])],
       classId: ['职阶', Object.entries(classes)],
     }
-    return (
-      '<div class="filter-controls">' +
-      `<label class="card-search"><input type="search" data-card-search="${scope}" aria-label="搜索卡片" placeholder="搜索卡名、角色或编号" enterkeyhint="search" value="${escape(searchQueries[scope])}"></label>` +
-      Object.entries(filters[scope])
+    const search = `<label class="card-search"><input type="search" data-card-search="${scope}" aria-label="搜索卡片" placeholder="搜索卡名、角色或编号" enterkeyhint="search" value="${escape(searchQueries[scope])}"></label>`
+    const options = Object.entries(filters[scope])
         .map(([key, value]) => {
           const [name, options] = choices[key]
           return `<label><span>${name}</span><select data-filter="${key}" aria-label="${name}"><option value="">全部</option>${options.map(([id, text]) => `<option value="${id}"${String(id) === value ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`
@@ -814,9 +874,13 @@
         .join('') +
       foilFilter(foilOnly[scope]) +
       (sortOptions ? `<label><span>排序</span><select id="${scope}-sort" aria-label="排序">${Object.entries(sortOptions)
-        .map(([id, option]) => `<option value="${id}"${sort === id ? ' selected' : ''}>${option.label}</option>`).join('')}</select></label>` : '') +
-      '</div>'
-    )
+        .map(([id, option]) => `<option value="${id}"${sort === id ? ' selected' : ''}>${option.label}</option>`).join('')}</select></label>` : '')
+    if (!compact) return `<div class="filter-controls">${search}${options}</div>`
+    const filtered = foilOnly[scope] || Object.values(filters[scope]).some(Boolean)
+    return `<div class="filter-controls formation-toolbar">${search}
+      <details class="formation-filters"${open ? ' open' : ''}><summary class="plain"${filtered ? ' data-filtered' : ''}>筛选与排序<i aria-hidden="true"></i></summary>
+        <div class="formation-filter-options">${options}${formationPassive(false)}</div>
+      </details></div>`
   }
   function moveTeamCard(id, to) {
     const from = teamDraft.indexOf(id)
@@ -832,14 +896,14 @@
     const order = teamDraft.indexOf(id)
     const selected = order >= 0 && (teamFormat === 'relay' || order === 0)
     const locked = sealedTeamCard(id)
-    pick.disabled = locked || (teamFormat === 'relay' && teamDraft.length >= 3 && !selected)
+    pick.disabled = locked || (!p.phonePortrait && teamFormat === 'relay' && teamDraft.length >= 3 && !selected)
     pick.setAttribute('aria-pressed', String(selected))
     const mark = pick.querySelector('.formation-mark')
     mark.hidden = !locked && !selected
     mark.textContent = locked ? '已晋级' : selected ? '顺位 0' + (order + 1) : ''
   }
   function saveFormation(cardIds) {
-    const ids = [...cardIds]
+    const ids = cardIds.filter(Boolean)
     const write = teamWrite.then(async () => {
       if (ids.length === p.s.team.length && ids.every((id, index) => id === p.s.team[index])) return
       const { state } = await call('/team', { cardIds: ids })
@@ -865,13 +929,15 @@
     void saveFormation(ids).then(() => feedback('已保存'), () => feedback('保存失败，请重试'))
   }
   function drawFormation(body, initialCount = teamPageSize) {
+    const filtersOpen = body.querySelector('.formation-filters')?.open
+    const bondsOpen = body.querySelector('.bond-summary')?.open
     releaseThumbnails()
     body.innerHTML = `<div class="formation-workspace"><div class="formation-roster"></div>
-      <section class="formation-library">${filterControls('team')}<div class="team-scroll"><div class="formation-grid"></div></div></section></div>
+      <section class="formation-library">${filterControls('team', p.phonePortrait, filtersOpen)}<div class="team-scroll"><div class="formation-grid"></div></div></section></div>
       <div class="formation-actions"></div>`
     observeThumbnailViewport(body.querySelector('.formation-workspace'))
     drawFormationCards(body, initialCount)
-    redrawFormation()
+    redrawFormation(bondsOpen)
   }
   function drawFormationCards(body, initialCount = teamPageSize) {
     const grid = body.querySelector('.formation-grid')
@@ -902,8 +968,9 @@
     if (matches.length) appendCards(initialCount)
     else grid.innerHTML = '<p class="copy">没有符合条件的已收录卡片。</p>'
   }
-  function redrawFormation() {
+  function redrawFormation(bondsOpen) {
     const roster = dialog.querySelector('.formation-roster')
+    const phone = p.phonePortrait
     const focused = document.activeElement
     const restore = roster.contains(focused) && focused.matches('[data-do]:focus-visible')
     const passive = roster.querySelector('.formation-passive')
@@ -914,12 +981,19 @@
       clearThumbnail(cell, thumbnails.get(cell))
       thumbnails.delete(cell)
     }
-    const chosen = teamDraft.map(id => p.s.cards.find(card => card.id === id)).filter(Boolean)
+    const seats = teamDraft.map(id => p.s.cards.find(card => card.id === id))
+    const chosen = seats.filter(Boolean)
     const active = teamFormat === 'duel' ? chosen.slice(0, 1) : chosen
     const foilTotal = filters.team.seriesId
       ? p.s.packFoilCount?.[filters.team.seriesId] ?? 0
       : p.s.totalFoilCount ?? p.s.cards.filter(card => card.isFoil).length
     const slots = Array.from({ length: teamFormat === 'duel' ? 1 : 3 }, (_, i) => {
+      if (phone) {
+        const card = seats[i]
+        return `<li>${button('team-seat', lineupSeat(card, i, card && sealedTeamCard(card.id) ? '已晋级' : '', teamFormat === 'duel'), {
+          value: i, style: 'formation-seat', pressed: teamSeat === i,
+        })}</li>`
+      }
       const card = active[i]
       const order = i ? '顺位 0' + (i + 1) : '01 / 队长'
       if (!card) return `<li data-order="${i}"><small>${order}</small><strong>待选卡片</strong></li>`
@@ -931,12 +1005,20 @@
     const confirm = teamForBattle
       ? battleButton('start-selected-team', '开始对战', active, { disabled: active.length !== (teamFormat === 'duel' ? 1 : 3) || active.some(card => sealedTeamCard(card.id)) })
       : primary('save-team', quickTeam ? '完成' : '确定编队', { disabled: quickTeam ? chosen.length !== 3 : !chosen.length })
-    const quick = teamFormat === 'relay' ? button('quick-team', quickTeam ? `快速编队 ${chosen.length}/3` : '快速编队', {
+    const quick = !phone && teamFormat === 'relay' ? button('quick-team', quickTeam ? `快速编队 ${chosen.length}/3` : '快速编队', {
       pressed: quickTeam, style: 'plain quick-team', title: '重新点选三张卡，满员自动保存。再点已选卡可换人。',
     }) : ''
-    roster.innerHTML = `<div class="formation-header">${teamTabs}${foilCount(foilTotal)}${formationPassive(passive?.open)}</div><ol class="formation">${slots}</ol>${teamFormat === 'relay' ? bondSummary(chosen) : ''}`
-    const status = quickTeam ? `<small class="quick-team-status" role="status">${escape(quickStatus)}</small>` : ''
-    dialog.querySelector('.formation-actions').innerHTML = quick + status + confirm
+    const bondWasOpen = bondsOpen ?? roster.querySelector('.bond-summary')?.open
+    const bonds = teamFormat === 'relay' ? bondSummary(chosen, { compact: phone, open: bondWasOpen }) : ''
+    roster.innerHTML = phone ? `${teamTabs}<ol class="arena-lineup" data-size="${teamFormat === 'duel' ? 1 : 3}">${slots}</ol>${bonds}`
+      : `<div class="formation-header">${teamTabs}${foilCount(foilTotal)}${formationPassive(passive?.open)}</div><ol class="formation">${slots}</ol>${bonds}`
+    const selected = seats[teamSeat]
+    const seatActions = phone && selected && teamFormat === 'relay'
+      ? (teamSeat ? button('team-earlier', '前移', { value: selected.id }) : '') + button('remove-team', '移出', { value: selected.id })
+      : ''
+    const status = !phone && quickTeam ? `<small class="quick-team-status" role="status">${escape(quickStatus)}</small>` : ''
+    dialog.querySelector('.formation-actions').innerHTML = quick + status + seatActions + confirm
+      + (phone ? '<div class="formation-save-status" role="status"></div>' : '')
     roster.scrollTop = scroll
     if (restore) {
       const value = focused.dataset.value
@@ -1002,7 +1084,7 @@
         const item = thumbnails.get(target)
         if (!item) continue
         item.nearby = isIntersecting
-        if (isIntersecting && item.minWidth === null) requestCachedPrint(target, item)
+        if (isIntersecting && (item.mobile || item.minWidth === null)) requestCachedPrint(target, item)
         else if (isIntersecting) thumbSizes.observe(target)
         else clearThumbnail(target, item)
       }
@@ -1146,6 +1228,7 @@
       'battle-report': '战报',
       tray: '灵基显影槽',
       audio: '声音设置',
+      more: '更多功能',
       achievements: '成就奖杯',
       rules: '收藏馆手册',
     }
@@ -1170,6 +1253,10 @@
       return
     }
     let html = ''
+    if (sheet === 'more') {
+      html = '<div class="phone-menu-actions">' +
+        button('audio', '声音设置') + button('rules', '玩法说明') + '</div>'
+    }
     if (sheet === 'achievements') {
       html = achievementsSheet(p.s?.achievements, achievementFilter)
     }
@@ -1177,7 +1264,8 @@
       if (p.v === 'reveal') html = revealAttributes(p)
       else {
         const stash = pendingPrint(p.inspect) && button('stash', '收入显影槽', { value: p.inspect.id })
-        html = inspectAttributes(p) + (stash || '')
+        const actions = p.phonePortrait ? inspectActions(p) : ''
+        html = inspectAttributes(p) + (actions ? `<div class="attribute-actions">${actions}</div>` : '') + (stash || '')
       }
     }
     if (sheet === 'battle-report') {
@@ -1186,10 +1274,11 @@
     if (sheet === 'rules')
       html = `<h3>撕包与收藏</h3><p>每包一张，拆包时会一起开启最多 ${p.s?.openBatchLimit ?? 5} 包。保底按主题弹累计，5 包内至少出一张 SR 或以上，15 包内至少出一张 SSR 或以上，30 包内至少出一张 UR。抽到某档或更高时，该档重新计数。高阶包至少开出 SR。</p>
       <h3>突破与闪卡</h3><p>同一角色在同一弹的卡，每提升一阶稀有度，基础 ATK 与 HP 增加 15%。同款卡最多突破 ${p.s?.maxBreaks ?? 5} 次，每次增加基础 ATK 与 HP 的 5%。在单卡检视中，可按图鉴合成的原价消耗闪粉，突破一次。卡牌分为普通与闪卡两种，闪卡在突破后的属性上独立乘以 1.1。N、R 的出闪率为 10%，SR 为 8%，SSR 为 6%，UR 为 5%。普通卡抽到同款闪卡可永久升格为闪卡并继承突破，闪粉也可用于在检视台升格闪卡或图鉴合成。</p>
-      <h3>名字竞技场</h3><p>破锋克制魔导，魔导克制重装，重装克制游侠，游侠克制破锋。克制伤害 ×1.25。${escape(classes.ex)}不参与职阶克制。车轮战按编队顺位登场。谱系、职阶与角色羁绊可触发援护，每条羁绊加成 15% 奖券与闪粉，最多 45%。三张同谱系或同角色异形态解锁合体奥义。五卡乱斗由队长与四名对手自由混战，最后存活的卡牌获胜。</p>
+      <h3>名字竞技场</h3><p>${escape(classes.saber)}克制${escape(classes.shielder)}，${escape(classes.shielder)}克制${escape(classes.ranger)}，${escape(classes.ranger)}克制${escape(classes.saber)}；${escape(classes.caster)}与${escape(classes.ex)}互相克制。克制伤害 ×1.25。车轮战按编队顺位登场。谱系、职阶与角色羁绊可触发援护，每条羁绊加成 15% 奖券与闪粉，最多 45%。三张同谱系或同角色异形态解锁合体奥义。五卡乱斗由队长与四名对手自由混战，最后存活的卡牌获胜。</p>
+      <p><b>${escape(classes.caster)}</b> · ${escape(casterDescription)} 三张${escape(classes.caster)}同队出战时触发同阶特化，${escape(casterSpecialistDescription)}</p>
       <p><b>${escape(classes.ex)}</b> · ${escape(curseDescription)} 三张${escape(classes.ex)}组成同阶特化，降幅提高到 ${curseSpecialistWeaken}%。</p>
       <h3>技能与奇招</h3><p>连击、破盾、中毒都能单卡生效。毒伤取决于施毒者的攻击，再中毒会刷新时间。弹弓和回马枪另有奇招，全队每场只在首次符合条件时判定一次。</p>
-      <p>两张日常系让队内 N、R 的首击增强 15%，三张增强 30%。三魔导的主动攻击技能增伤 10%。</p>
+      <p>两张日常系让队内 N、R 的首击增强 15%，三张增强 30%。</p>
       <h3>精力与轮换</h3><p>上阵耗一格，休息恢复一格。零格仍可上场，攻血降低 25%，技能封印。每局结算奖券固定额外 +35%。风向每三局更换，期间可免费刷新一次。</p>
       <p>每局结算奖券，获胜可得卡包。连胜、险胜或乱斗夺冠升级为高阶包。稀有卡画在后台显影，开包进度和胜负都自动保存。</p>
       <h3>成就奖杯</h3><p>拆包、集卡、闪卡升格与竞技场对决均会累计成就进度，达成后可领取奖券、虹彩闪粉或卡包奖励，高难成就会赠送高阶卡包。</p>`
@@ -1214,11 +1303,17 @@
     }
     releaseThumbnails()
     body.innerHTML = html
+    if (classTipTrigger && !classTipTrigger.isConnected) hideClassTip({ immediate: true })
     if (sheet === 'battle-report') {
       const report = $('sheet-combat-log')
       if (p.v === 'result') {
         const battle = p.battle
-        const lines = [{ text: battle.intro || battle.fighters[0]?.quote }, ...battle.events, { text: battle.outro }]
+        const result = battle.result
+        const lines = [
+          { text: `胜者 ${result.winner} · 败者 ${result.loser || '—'} · 得分 ${result.score} · ${result.kills} 击杀 · 第 ${result.rank} 名` },
+          { text: `致命一击　${result.finisher || '—'}` },
+          { text: battle.intro || battle.fighters[0]?.quote }, ...battle.events, { text: battle.outro },
+        ]
         report.replaceChildren(...lines.filter(line => line.text).map(combatLogEntry))
       } else {
         report.replaceChildren(...Array.from($('combat-log').children, entry => entry.cloneNode(true)))
@@ -1253,6 +1348,15 @@
       $('spend-hp').textContent = foilCard.hp
       $('spend-foil-hp').textContent = foilCard.foilHp
     }
+    return confirmDialog(prompt)
+  }
+
+  function confirmOverheat(cards) {
+    $('overheat-names').textContent = cards.map(card => card.name).join('、')
+    return confirmDialog($('overheat-confirm'))
+  }
+
+  function confirmDialog(prompt) {
     function finish(result) {
       if (prompt.classList.contains('closing')) return
       prompt.classList.add('closing')
@@ -1367,7 +1471,11 @@
       dialog.querySelector('.bag-scroll').scrollTop = scroll
     }
   }
-  const inspectLabels = { binder: '卡牌册', reveal: '拆包台', bag: '背包', catalog: '图鉴', tray: '显影槽' }
+  function resultDisplayCard() {
+    const winner = p.battle.fighters.find(c => p.battle.result.winnerKey ? c.key === p.battle.result.winnerKey : c.name === p.battle.result.winner) || p.battle.fighters[0]
+    return p.s.cards.find(card => card.id === winner.id) || { ...winner, owned: false }
+  }
+  const inspectLabels = { binder: '卡牌册', reveal: '拆包台', bag: '背包', catalog: '图鉴', tray: '显影槽', result: '结算' }
   function inspectionSource(kind, key) {
     let entries
     if (kind === 'reveal') entries = p.revealedSlots.toSorted((a, b) => a - b)
@@ -1375,6 +1483,7 @@
     else if (kind === 'catalog') entries = filteredCards(catalogPage?.cards || [], 'catalog')
       .filter(card => card.owned || card.id === key).map(card => card.id)
     else if (kind === 'tray') entries = trayCards().map(card => card.id)
+    else if (kind === 'result') entries = [key]
     else entries = [...p.exhibitIds]
     if (!entries.includes(key)) entries.push(key)
     return {
@@ -1386,7 +1495,7 @@
   function inspectCardAt(source, index) {
     const entry = source.entries[index]
     const result = source.kind === 'reveal' ? p.opened[entry] : null
-    const card = p.s.cards.find(card => card.id === (result?.id ?? entry)) || result
+    const card = p.s.cards.find(card => card.id === (result?.id ?? entry)) || result || (source.kind === 'result' ? resultDisplayCard() : null)
     return { card, result }
   }
   function inspectWithNewBadge(card) {
@@ -1403,10 +1512,12 @@
     p.inspectSource = source
     p.inspectResult = result
     p.inspect = card
-    if (direction) render(true, direction, frontSheet)
+    const resultEntry = p.v === 'result' && source.kind === 'result'
+    if (resultEntry) navigate('inspect', 1)
+    else if (direction) render(true, direction, frontSheet)
     else navigate('inspect')
     inspectionClassPending = true
-    cueInspectionClass(direction === 0)
+    cueInspectionClass(direction === 0 && !resultEntry)
     if (source.kind === 'tray' && tray.has(card.id) && tray.get(card.id) !== 'pending') {
       void markTrayRead([card.id]).catch(error => note(error.message))
     }
@@ -1486,6 +1597,12 @@
   }
   function scheduleInspectionPreloads() {
     cancelAnimationFrame(inspectionPreloadFrame)
+    if (touchStage.matches) {
+      for (const index of inspectionPrints.keys()) {
+        if (index !== inspectionLoad?.index) discardInspectionPrint(index)
+      }
+      return
+    }
     const source = p.inspectSource
     const adjacent = [source.index - 1, source.index + 1].filter(index => index >= 0 && index < source.entries.length)
     for (const index of inspectionPrints.keys()) {
@@ -1568,7 +1685,10 @@
       if (focused) $('showcase').focus({ preventScroll: true })
     }
   }
-  const overlay = window.HoloStage.createRevealOverlay($('reveal-layer'),cardArtwork)
+  const overlay = window.HoloStage.createRevealOverlay($('reveal-layer'), card => {
+    if (!touchStage.matches || p.v === 'inspect') return cardArtwork(card)
+    return window.HoloStage.smallArtwork(cardArtwork({ ...card, previewUrl: undefined }))
+  })
   function setupReveal() {
     const sounds = new Map()
     return new window.HoloStage.PackRevealChoreographer({
@@ -1657,7 +1777,7 @@
   function skillEffect(card) {
     return card?.skillEffect || (card && p.s.cards.find(c => c.id === card.id)?.skillEffect)
   }
-  function combatLogEntry({ text, type = 'intro', actor, lineage }) {
+  function combatLogEntry({ text, type = 'intro', actor, lineage, awakening, awakeningProgress }) {
     const entry = document.createElement('p')
     for (const part of text.split(/(✦\s*|[−-]\d+|\d+\s*点伤害|「[^」]+」|\[合体奥义\] [^，。\s]+)/g)) {
       if (part.startsWith('✦')) {
@@ -1668,7 +1788,7 @@
       } else if (part.startsWith('「') || part.startsWith('[合体奥义]')) {
         const name = part.slice(1, -1)
         const fighters = p.battle.fighters
-        const effect = part.startsWith('[合体奥义]') ? burstHelp(lineage) : skillEffect(
+        const effect = name === awakening?.name ? awakening.detail : part.startsWith('[合体奥义]') ? burstHelp(lineage) : skillEffect(
           fighters.find(f => f.key === actor && f.skillName === name) || fighters.find(f => f.skillName === name))
         const mark = document.createElement(effect ? 'button' : 'em')
         if (effect) {
@@ -1683,6 +1803,7 @@
         entry.append(mark)
       } else entry.append(part)
     }
+    if (awakeningProgress) entry.append(' ' + awakeningMilestone(awakeningProgress))
     entry.dataset.type = type
     return entry
   }
@@ -1709,23 +1830,37 @@
     positionHealthBars(healthAnchor, stageWidth, stageHeight)
     const key = impactBadge?.dataset.fighter
     if (!key) return
-    const foot = cardFoot(key)
+    const foot = cardFoot(key) ?? (p.phonePortrait ? healthAnchor(key) : null)
     if (!foot) return
-    const margin = impactBadge.offsetWidth / 2 + 6
-    const x = Math.max(margin, Math.min(stageWidth - margin, foot.x))
-    const y = Math.max(impactBadge.offsetHeight, Math.min(stageHeight, foot.y))
+    const teamLane = p.phonePortrait && p.battle.mode !== 'royale'
+    const margin = impactBadge.offsetWidth / 2 + (teamLane ? 12 : 6)
+    const x = teamLane ? (impactBadge.dataset.side === 'player' ? margin : stageWidth - margin)
+      : Math.max(margin, Math.min(stageWidth - margin, foot.x))
+    const meter = teamLane && healthLayer?.querySelector(`[data-fighter="${CSS.escape(key)}"]:not([hidden])`)
+    const height = impactBadge.offsetHeight
+    let bottom = foot.y
+    if (meter) {
+      const above = meter.offsetTop - 8
+      const below = meter.offsetTop + meter.offsetHeight + 8 + height
+      const preferBelow = impactBadge.dataset.side === 'player'
+      bottom = (preferBelow && below <= stageHeight - 6) || above < height ? below : above
+    }
+    const y = Math.max(height, Math.min(stageHeight - 6, bottom))
     impactBadge.style.left = `${x}px`
     impactBadge.style.top = `${y}px`
   }
   function positionHealthBars(anchorFor, stageWidth, stageHeight) {
     if (!healthLayer) return
     const bars = Array.from(healthLayer.children, bar => ({ bar, anchor: anchorFor(bar.dataset.fighter) }))
-    const silhouettes = bars.flatMap(({ anchor }) => anchor?.silhouette ? [anchor.silhouette] : [])
-    const meterHeight = parseFloat(getComputedStyle(healthLayer).getPropertyValue('--meter-height'))
+    const layeredTeam = p.phonePortrait && window.HoloStage.isTeamMode(p.battle?.mode)
+    const silhouettes = layeredTeam ? [] : bars.flatMap(({ anchor }) => anchor?.silhouette ? [anchor.silhouette] : [])
+    const meterStyle = getComputedStyle(healthLayer)
+    const meterHeight = parseFloat(meterStyle.getPropertyValue('--meter-height'))
+    const meterScale = parseFloat(meterStyle.getPropertyValue('--meter-scale'))
     for (const { bar, anchor } of bars) {
       bar.hidden = !anchor
       if (!anchor) continue
-      const width = Math.min(stageWidth - 12, Math.max(12, Math.round(anchor.width * .9)))
+      const width = Math.min(stageWidth - 12, Math.max(p.phonePortrait ? 43 : 12, Math.round(anchor.width * .9 * meterScale)))
       const margin = width / 2 + 6
       const center = Math.round(Math.max(margin, Math.min(stageWidth - margin, anchor.x)))
       const left = center - width / 2
@@ -1734,8 +1869,9 @@
       bar.style.top = top + 'px'
       bar.style.width = width + 'px'
 
-      // The meters are HTML, so mask out only cards drawn in front of their slot.
-      const path = silhouettes.filter(card => card !== anchor.silhouette && card.depth > anchor.depth &&
+      // Overlapping phone team slots keep their meters readable above the cards.
+      const showInFront = p.phonePortrait && (bar.dataset.role === '目标' || bar.dataset.role === '退场')
+      const path = (showInFront ? [] : silhouettes).filter(card => card !== anchor.silhouette && card.depth > anchor.depth &&
         card.right > left && card.left < left + width && card.bottom > top && card.top < top + meterHeight)
         .map(({ corners }) => {
           const [[ax, ay], [bx, by], [cx, cy]] = corners
@@ -1767,7 +1903,7 @@
     bar.querySelector('.health-delta').textContent = change ? (gain ? '+' : '−') + Math.abs(change) : ''
     bar.setAttribute('aria-valuenow', hp)
     bar.setAttribute('aria-valuetext', `${hp} / ${f.hp}` + (change ? `，${gain ? '恢复' : '损失'} ${Math.abs(change)}` : '') + (shield ? `，护盾 ${shield}` : ''))
-    if (!animate || !change || reduced.matches) {
+    if (!animate || !change || reduced.matches || (p.phonePortrait && hp === 0)) {
       draw(hp)
       return
     }
@@ -1786,7 +1922,7 @@
       { transform: 'translate(0)' },
     ], { duration: Math.min(duration, 330 / speed) })
     const previous = hp - change
-    draw(previous)
+    draw(p.phonePortrait ? hp : previous)
     const start = performance.now()
     let frame
     function finish() {
@@ -1802,7 +1938,7 @@
         finish()
         return
       }
-      draw(previous + Math.trunc(change * progress * (2 - progress)))
+      if (!p.phonePortrait) draw(previous + Math.trunc(change * progress * (2 - progress)))
       frame = requestAnimationFrame(tick)
     }
     activeHealthAnimations.add(finish)
@@ -1817,8 +1953,17 @@
     const rival = previous ?? rivals.find(slot => slot.hp > 0) ?? rivals.find(slot => p.matchupPair.includes(slot.f.key)) ?? rivals[0]
     return [actor.f.key, rival.f.key]
   }
-  function paintMatchup(event) {
+  function paintMatchup(event, presentation = event, replacement = null) {
     finishHealthAnimations()
+    if (event?.awakening) {
+      const awakened = p.battleSlots.find(slot => slot.f.key === event.actor)
+      awakened.awakening = { ...event.awakening, remaining: 3, tint: event.tint }
+    }
+    if (event?.awakeningProgress) {
+      const progress = event.awakeningProgress
+      const awakened = p.battleSlots.find(slot => slot.f.key === progress.actor)
+      if (awakened.awakening) awakened.awakening.remaining = progress.remaining
+    }
     const [actorSlot, targetSlot] = p.matchupPair.map(key => p.battleSlots.find(slot => slot.f.key === key))
     for (const bar of $('fight-health').children) {
       const key = bar.dataset.fighter
@@ -1833,17 +1978,35 @@
         slot.hp = hp
       }
       showFighterHealth(bar, slot, affected)
+      if (p.phonePortrait) {
+        const role = key === replacement ? '补位'
+          : key === presentation?.actor ? '出招'
+          : key === presentation?.target ? (event?.ko ? '退场' : event?.type === 'dodge' ? '闪避' : '目标') : ''
+        bar.dataset.role = role
+        bar.querySelector('.health-role').textContent = ['出招', '目标'].includes(role) ? '' : role
+      }
+      const badge = bar.querySelector('.awakening-badge')
+      const awakening = slot.awakening
+      badge.hidden = !awakening?.remaining || !slot.hp
+      if (!badge.hidden) {
+        const remaining = awakening.remaining
+        const strength = ['⅓', '⅔', '全效'][remaining - 1]
+        badge.textContent = `绝境 · 1v${remaining}`
+        badge.dataset.effect = `${awakening.name}｜持续数值 ${strength}\n起始效果｜${awakening.detail}`
+        badge.style.setProperty('--awakening-tint', awakening.tint)
+      }
       bar.toggleAttribute('data-defeated', slot.hp === 0)
     }
     const badge = $('matchup')
     if (!badge) return
-    const info = window.HoloStage.matchup(actorSlot, targetSlot)
+    const vertical = p.phonePortrait && p.battle.mode !== 'royale'
+    const info = window.HoloStage.matchup(actorSlot, targetSlot, vertical)
     const title = badge.querySelector('b')
     const detail = badge.querySelector('span')
     if (title.textContent === info.top && detail.textContent === info.bottom) return
     title.textContent = info.top
     detail.textContent = info.bottom
-    badge.classList.toggle('has-advantage', info.active)
+    badge.classList.toggle('has-advantage', Boolean(info.active))
     if (!reduced.matches) {
       badge.getAnimations().forEach(animation => animation.cancel())
       badge.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 300 })
@@ -1856,6 +2019,11 @@
     for (const footer of document.querySelectorAll('.cast-details')) {
       footer.innerHTML = html
       footer.hidden = !html
+      footer.scrollTop = 0
+      if (html && p.phonePortrait && !reduced.matches) {
+        footer.getAnimations().forEach(animation => animation.cancel())
+        footer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
+      }
     }
     for (const log of following) log.scrollTop = log.scrollHeight
   }
@@ -1864,55 +2032,196 @@
     strip.hidden = true
     strip.replaceChildren()
     $('card-cast-notes').replaceChildren()
-    $('cast-presentation').hidden = true
+    const presentation = $('cast-presentation')
+    presentation.hidden = true
+    if (presentation.classList.contains('is-awakening')) {
+      presentation.classList.remove('is-awakening')
+      dockCastPresentation(presentation)
+    }
+    $('awakening-spotlight').hidden = true
+  }
+  function awakeningFocusLines(canvas, tint) {
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return () => {}
+    const grain = n => {
+      const value = Math.sin(n * 39.31 + .27) * 4375
+      return value - Math.floor(value)
+    }
+    const rays = Array.from({ length: 46 }, (_, i) => {
+      const angle = (i + (grain(i) - .5) * .78) * 2 * Math.PI / 46
+      return Array.from({ length: i % 3 ? 2 : 3 }, (_, j) => {
+        const seed = i * 3 + j
+        const heading = angle + [0, .018, -.014][j]
+        return { dx: Math.cos(heading), dy: Math.sin(heading), phase: grain(seed + 300) * 2 * Math.PI,
+          length: j ? .28 + grain(seed + 160) * .59 : .55 + grain(seed + 160) * .37,
+          weight: j ? .42 + grain(seed + 425) * .85 : 1.2 + grain(seed + 425) ** 2 * 3.4,
+          faint: j !== 0, accent: j === 0 && i % 7 === 0 }
+      })
+    }).flat()
+    return (width, height, x, y, frame) => {
+      const scale = Math.min(devicePixelRatio || 1, 1.5)
+      const w = Math.round(width * scale), h = Math.round(height * scale)
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
+      }
+      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+      ctx.clearRect(0, 0, width, height)
+      const travel = frame.t * 16 + frame.castProgress * 3
+      const lineScale = Math.min(1.2, Math.max(.55, width / 740))
+      const gapWidth = Math.min(184, width * .25), gapHeight = Math.min(144, height * .23)
+      for (const ray of rays) {
+        const { dx, dy } = ray
+        const reach = Math.min(dx ? (dx > 0 ? width - x : -x) / dx : Infinity,
+          dy ? (dy > 0 ? height - y : -y) / dy : Infinity)
+        const gap = 1 / Math.hypot(dx / gapWidth, dy / gapHeight)
+        if (reach - gap < 10) continue
+        const pulse = Math.sin(travel + ray.phase)
+        const tip = reach - (reach - gap) * (ray.length + pulse * .075)
+        const weight = Math.max(.63, ray.weight * lineScale * (1 + pulse * .18))
+        const point = tip + Math.min(4, (reach - tip) * .35)
+        const pointWidth = Math.min(.53, weight * .72)
+        // The roots stay beyond the crop even when the tip or line thickness moves.
+        const root = reach + 20
+        ctx.fillStyle = ray.accent ? tint : '#fff7ed'
+        ctx.globalAlpha = (ray.faint ? .43 : ray.accent ? .68 : .84) * (1 + pulse * .12)
+        ctx.beginPath()
+        ctx.moveTo(x + dx * tip, y + dy * tip)
+        ctx.lineTo(x + dx * point - dy * pointWidth, y + dy * point + dx * pointWidth)
+        ctx.lineTo(x + dx * root - dy * weight, y + dy * root + dx * weight)
+        ctx.lineTo(x + dx * root + dy * weight, y + dy * root - dx * weight)
+        ctx.lineTo(x + dx * point + dy * pointWidth, y + dy * point - dx * pointWidth)
+        ctx.fill()
+      }
+    }
+  }
+  function showAwakening(event, card) {
+    clearCutIn()
+    const strip = $('skill-cutin')
+    const spotlight = $('awakening-spotlight')
+    const presentation = $('cast-presentation')
+    const awakening = event.awakening
+    strip.classList.remove('combined', 'opposed')
+    strip.innerHTML = skillCutIn(card, awakening.title, awakening)
+    const panel = strip.firstElementChild
+    const portrait = panel.querySelector('.cutin-portrait')
+    const image = portrait.querySelector('img')
+    image.addEventListener('error', () => portrait.removeAttribute('data-subject'), { once: true })
+    const direction = card.side === 'player' ? 1 : -1
+    const drawFocusLines = awakeningFocusLines(spotlight.querySelector('canvas'), event.tint)
+    panel.style.setProperty('--awakening-tint', event.tint)
+    panel.style.setProperty('--awakening-edge', event.edgeTint)
+    spotlight.style.setProperty('--awakening-tint', event.tint)
+    presentation.classList.add('is-awakening')
+    game.append(presentation)
+    spotlight.hidden = reduced.matches
+    spotlight.style.setProperty('--awake-shade', 0)
+    setCastDetails(`<div><strong>${escape(awakening.title)}</strong><small>${escape(card.name)}</small><p>${formatSkillEffect(awakening.detail || awakening.traits)}</p></div>`)
+    return (frame, cardFoot) => {
+      const onScreen = frame.castEnter > 0 && frame.castExit < 1
+      strip.hidden = presentation.hidden = !onScreen
+      spotlight.hidden = reduced.matches || frame.after === 1
+      if (!reduced.matches) {
+        const stage = spotlight.parentElement
+        const foot = cardFoot?.(card.key)
+        const width = stage.clientWidth, height = stage.clientHeight
+        const x = Math.max(20, Math.min(width - 20, foot?.x ?? width * (direction > 0 ? .30 : .70)))
+        const y = Math.max(30, Math.min(height - 30, foot ? foot.y - height * .20 : height * .45))
+        spotlight.style.setProperty('--awake-x', `${x}px`)
+        spotlight.style.setProperty('--awake-y', `${y}px`)
+        const shade = Math.min(1, frame.t * 23) * (1 - frame.after)
+        spotlight.style.setProperty('--awake-shade', shade)
+        if (shade > 0 && width && height) {
+          drawFocusLines(width, height, x, y, frame)
+        }
+        spotlight.style.setProperty('--awake-wave', frame.after)
+        if (!onScreen) return
+        const enter = (1 - frame.castEnter) ** 4
+        const exit = frame.castExit ** 2
+        panel.style.transform = `translate(${direction * 110 * (exit - enter)}%, ${17 * (exit - enter)}%)`
+        panel.style.opacity = Math.min(1, frame.castEnter * 5) * (1 - frame.castExit)
+        const slam = Math.min(1, frame.castEnter / .78)
+        const anticipation = (1 - slam) ** 3
+        const kick = frame.castEnter < .88 ? 0 : Math.sin(frame.castDrift * 33) * (1 - Math.min(1, frame.castDrift * 8))
+        portrait.style.setProperty('--portrait-x', `${direction * (-36 * anticipation + 4 * kick)}%`)
+        portrait.style.setProperty('--portrait-angle', `${direction * (-8 * anticipation + 2 * kick)}deg`)
+        portrait.style.setProperty('--portrait-scale', 1 + .32 * Math.sin(Math.PI * slam) + .055 * kick)
+        portrait.style.setProperty('--portrait-ink', Math.max(0, 1 - Math.abs(slam - .67) * 5))
+        panel.style.setProperty('--awake-flow', `${direction * 82 * frame.castProgress}%`)
+      }
+    }
   }
   function showCutIn(event) {
     clearCutIn()
     const strip = $('skill-cutin')
     const cards = new Map(p.battleSlots.map(({ f }) => [f.key, f]))
     const casts = (event.casts || []).filter(cast => cards.has(cast.actor))
+    if (event.type === 'assist') {
+      casts.push({ actor: event.actor, title: event.ward ? '加油!' : '揍她!', assist: true })
+    }
     if (!casts.length) return
     const pair = p.matchupPair.map(key => p.battleSlots.find(slot => slot.f.key === key))
     const [left] = [...pair].sort((a,b) => a.x-b.x || a.y-b.y)
     const ordered = [...casts].sort((a,b) => Number(b.actor === left.f.key) - Number(a.actor === left.f.key))
     strip.innerHTML = ordered.map(cast => skillCutIn(cards.get(cast.actor), cast.title)).join('')
     const panels = Array.from(strip.children)
-    panels.forEach((panel, i) => { panel.dataset.edge = ordered[i].actor === left.f.key ? 'left' : 'right' })
+    panels.forEach((panel, i) => {
+      const cast = ordered[i]
+      const onLeft = cast.assist ? cards.get(cast.actor).side === 'player' : cast.actor === left.f.key
+      panel.dataset.edge = onLeft ? 'left' : 'right'
+    })
+    // Portrait keeps the complete PC cut-in, clipped to the caster's own half.
+    if (p.phonePortrait) {
+      for (const side of ['player', 'enemy']) {
+        const half = document.createElement('div')
+        half.className = 'cutin-half'
+        half.dataset.side = side
+        panels.forEach((panel, i) => {
+          if (cards.get(ordered[i].actor).side === side) half.append(panel)
+        })
+        strip.append(half)
+      }
+    }
     const opposed = panels.length === 2 && panels[0].dataset.edge !== panels[1].dataset.edge
     strip.classList.toggle('combined', panels.length > 1)
     strip.classList.toggle('opposed', opposed)
     strip.hidden = false
     const notes = new Map()
     const layer = $('card-cast-notes')
-    setCastDetails(ordered.map(cast => {
+    const details = ordered.filter(cast => !cast.assist).map(cast => {
       const card = cards.get(cast.actor)
       const burst = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName
       const effect = burst ? burstEffect : skillEffect(card)
-      if (!notes.has(cast.actor)) {
-        const note = document.createElement('div')
-        note.className = 'card-cast-note'
-        note.hidden = true
-        layer.append(note)
-        notes.set(cast.actor, note)
+      if (!p.phonePortrait) {
+        if (!notes.has(cast.actor)) {
+          const note = document.createElement('div')
+          note.className = 'card-cast-note'
+          note.hidden = true
+          layer.append(note)
+          notes.set(cast.actor, note)
+        }
+        const line = document.createElement('div')
+        const title = document.createElement('strong')
+        title.textContent = cast.title
+        line.append(title)
+        line.insertAdjacentHTML('beforeend', formatSkillEffect(effect))
+        notes.get(cast.actor).append(line)
       }
-      const line = document.createElement('div')
-      const title = document.createElement('strong')
-      title.textContent = cast.title
-      line.append(title, effect || '')
-      notes.get(cast.actor).append(line)
-      return `<div><strong>${escape(cast.title)}</strong><small>${escape(card.name)}</small>${effect ? '<p>' + escape(effect) + '</p>' : ''}</div>`
-    }).join(''))
+      return `<div><strong>${escape(cast.title)}</strong><small>${escape(card.name)}</small>${effect ? `<p>${formatSkillEffect(effect)}</p>` : ''}</div>`
+    })
+    if (details.length) setCastDetails(details.join(''))
     $('cast-presentation').hidden = false
     // The stage clock also pauses in the background. Each counter exits toward its own opponent.
     function paint(frame, cardFoot) {
       if (frame.castExit === 1) {
         strip.hidden = true
+        $('cast-presentation').hidden = true
         layer.replaceChildren()
         return
       }
       const railWidth = strip.clientWidth
       const panelWidths = panels.map(panel => panel.offsetWidth)
-      const driftDistance = opposed
+      const driftDistance = opposed && !p.phonePortrait
         ? Math.min(railWidth * .035, Math.max(0, railWidth - panelWidths[0] - panelWidths[1]) * .35)
         : railWidth * .035
       for (const [i, panel] of panels.entries()) {
@@ -1937,7 +2246,7 @@
         const belowCard = meter ? meter.offsetTop + meter.offsetHeight : foot.y
         note.style.transform = `translate(${x}px, ${belowCard + 4}px)`
       }
-      if (p.compact) $('showcase').style.setProperty('--cast-note-space', `${noteSpace + 6}px`)
+      if (p.compact && notes.size) $('showcase').style.setProperty('--cast-note-space', `${noteSpace + 6}px`)
     }
     paint({castEnter:0, castDrift:0, castExit:0})
     return paint
@@ -1952,25 +2261,42 @@
     if (previous?.actor === e.actor && previous.turn === e.turn && (previous.skillId || previous.type === 'skill')) return []
     return [{actor:e.actor, title}]
   }
+  function awakeningMilestone({ remaining, kills, credited }) {
+    const milestone = credited ? ['破局 · 1/3', '势如破竹 · 2/3 — 局势扳平！', '逆转 · 3/3'][kills - 1] : ''
+    const power = ['绝境落幕', '绝境回落 · ⅓', '绝境回落 · ⅔'][remaining]
+    return [milestone, power].filter(Boolean).join(' · ')
+  }
   function impact(event, readTime) {
     const badge = impactBadge
     if (!badge) return
     const actor = p.battleSlots.find(slot => slot.f.key === event.actor)
     const labels = { assist: '羁绊援护', burst: '合体奥义', overheat: '过热压制', relay: '灵基换装', reflect: '反震',
       skip: '停手', heal: '回复', critical: '暴击', combo: '连击', poison: '中毒', burn: '灼烧', hit: '命中', dodge: '回避' }
-    const kind = event.ko ? 'dead' : event.shieldBroken ? 'shieldBroken' : event.blocked ? 'blocked' :
+    const bomb = event.bombRounds !== undefined
+    const kind = bomb ? 'debuff' : event.ko ? 'dead' : event.shieldBroken ? 'shieldBroken' : event.blocked ? 'blocked' :
       event.critical ? 'critical' : event.cue === 'heal' ? 'heal' : event.type
     badge.dataset.kind = kind
     badge.dataset.fighter = kind === 'heal' ? event.actor : event.target
-    badge.querySelector('small').textContent = event.dotType === 'mine' ? '延时雷' :
-      event.lucky ? '奇招 · ' + actor.f.skillName : event.type === 'skill' ? actor.f.skillName || '技能' : labels[event.type]
+    const recipient = p.battleSlots.find(slot => slot.f.key === badge.dataset.fighter).f
+    badge.dataset.side = recipient.side
+    const label = event.awakeningEffect || event.awakening?.title ||
+      (event.dotType === 'curse' ? '厄印' : bomb ? '定时炸弹' : event.dotType === 'mine' ? '延时雷' :
+      event.lucky ? '奇招 · ' + actor.f.skillName : event.type === 'skill' ? actor.f.skillName || '技能' : labels[event.type]) || ''
+    badge.querySelector('small').textContent = p.phonePortrait
+      ? [recipient.characterName || recipient.name, label === '命中' ? '' : label].filter(Boolean).join(' · ')
+      : label
     badge.querySelector('strong').textContent = kind === 'heal' ? '+' + (event.healed ?? Math.max(0, actor.change)) :
       event.type === 'dodge' ? 'MISS' : event.damage ? '−' + event.damage : event.shieldBroken ? '破盾' : event.blocked ? '格挡' : ''
     const marks = []
+    if (bomb) marks.push(event.bombRounds ? `剩余 ${event.bombRounds} 轮` : '即将引爆')
     if (event.ko) marks.push('KO 退场')
-    if (event.shieldBroken && event.damage) marks.push('破盾')
-    if (event.absorbed) marks.push('护盾吸收 ' + event.absorbed)
-    if (event.advantage > 1) marks.push('克制 ×' + (event.advantage + (event.advantageBonus || 0)).toFixed(2))
+    if (event.awakeningProgress) marks.push(awakeningMilestone(event.awakeningProgress))
+    if (p.phonePortrait && event.shieldBroken && event.absorbed) marks.push('破盾 · 吸收 ' + event.absorbed)
+    else {
+      if (event.shieldBroken && event.damage) marks.push('破盾')
+      if (event.absorbed) marks.push('护盾吸收 ' + event.absorbed)
+    }
+    if (!p.phonePortrait && event.advantage > 1) marks.push('克制 ×' + (event.advantage + (event.advantageBonus || 0)).toFixed(2))
     if (!marks.length && event.type === 'relay') marks.push(event.text)
     badge.querySelector('.impact-marks').replaceChildren(...marks.map(label => {
       const mark = document.createElement('span')
@@ -1995,6 +2321,11 @@
       bar.nextElementSibling.textContent = `${value}/100`
     }
   }
+  function setBattleSpeed(speed) {
+    p.speed = speed
+    const button = game.querySelector('[data-do="speed"]')
+    if (button) button.textContent = `${speed}× 速度`
+  }
   function scheduleFight(wait = 0) {
     clearTimeout(combatTimer)
     if (document.hidden || p.v !== 'fight' || disposed || currentStrike || settling) return
@@ -2010,7 +2341,7 @@
       const event = window.HoloStage.battlePresentation(raw, actor.f, target.f, events[p.step-1], events[p.step+1], target.shield)
       const speed = p.speed
       const duration = event.duration / speed
-      const readTime = event.readTime / speed
+      const readTime = Math.max(event.readTime / speed, p.phonePortrait && (event.damage || event.absorbed) ? 580 : 0)
       const strike = currentStrike = { event, duration, speed }
       $('impact').getAnimations().forEach(animation => animation.cancel())
       if (event.shieldBefore !== undefined) target.shield = event.shieldBefore
@@ -2019,17 +2350,24 @@
         event.casts = legacyCasts(events, p.step, actor.f)
         event.casts = window.HoloStage.battleCasts(event)
       }
-      paintMatchup()
+      paintMatchup(undefined, event)
       const burstSide = event.type === 'burst' ? actor.f.side : null
       if (burstSide) updateEnergy({ [burstSide]: 100 })
       const audioScale = speed > 1 ? 0.76 : 1
       const playAttackAudio = () => {
+        if (currentStrike === strike && !disposed && event.awakening) {
+          audio.setScene('arena', true)
+          audio.playSkillAudio('signature_burst', actor.f.rarity, actor.f.side, audioScale)
+          audio.playSkillAudio('combo_ultimate', actor.f.rarity, actor.f.side, audioScale * .65)
+          return
+        }
         if (currentStrike !== strike || disposed || event.quiet || event.cue === 'dot' || event.type === 'burst') return
         audio.playClassAttack(event.actorClass, actor.f.side, audioScale, speed)
       }
-      const onCastFrame = showCutIn(event)
+      if (event.awakening) audio.duckBgm(-16, .22 / speed, .10 / speed)
+      const onCastFrame = event.awakening ? showAwakening(event, actor.f) : showCutIn(event)
       const forceFieldCasters = new Set()
-      for (const cast of event.casts || []) {
+      for (const cast of event.awakening ? [] : event.casts || []) {
         const card = p.battleSlots.find(slot => slot.f.key === cast.actor)?.f
         if (!card) continue
         const family = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName ? 'combo_ultimate' :
@@ -2047,15 +2385,30 @@
         paintMatchup(event)
         const living = p.battleSlots.filter(slot => slot.hp > 0)
         const lastPair = window.HoloStage.isTeamMode(p.battle.mode) && living.length === 2 && living[0].f.side !== living[1].f.side
-        audio.setScene('arena', lastPair || living.some(slot => slot.hp < slot.f.hp * .30))
+        audio.setScene('arena', lastPair || living.some(slot => slot.awakening?.remaining || slot.hp < slot.f.hp * .30))
         readUntil = performance.now() + readTime
         impact(event, readTime)
         log(event)
         $('round-num').textContent = String(p.step).padStart(2, '0')
       }, onKnockoutRelease() {
         if (currentStrike === strike && !disposed) audio.playKnockoutRelease(target.f.side, audioScale, speed)
+      }, onRelay() {
+        if (!p.phonePortrait || currentStrike !== strike || disposed) return
+        const next = p.battleSlots.find(slot => slot.f.side === target.f.side && slot.hp > 0)
+        if (!next) return
+        const opponent = p.battleSlots.find(slot => slot.f.side !== next.f.side && slot.hp > 0)
+        if (!opponent) return
+        p.matchupPair = [next.f.key, opponent.f.key]
+        impactBadge.getAnimations().forEach(animation => animation.cancel())
+        delete impactBadge.dataset.fighter
+        paintMatchup(undefined, undefined, next.f.key)
+        readUntil = Math.max(readUntil, performance.now() + 460)
       }, onComplete() {
         if (currentStrike !== strike) return
+        if (event.awakening) {
+          clearCutIn()
+          setBattleSpeed(2)
+        }
         if (p.step === events.length && event.ko) readUntil = Math.max(readUntil, performance.now()) + 400 / speed
         currentStrike = null
         scheduleFight()
@@ -2091,7 +2444,7 @@
     }
     audio.play(p.battle.result.won ? 'win' : 'lose')
     navigate('result')
-    if (p.battle.outro) note(p.battle.outro)
+    if (p.battle.outro && !p.phonePortrait) note(p.battle.outro)
   }
   function callbacks(i) {
     if (working || dialog.open || !p.s) return
@@ -2106,6 +2459,10 @@
     else if (p.v === 'arena') {
       audio.play('button')
       void action('team').catch(error => note(error.message))
+    }
+    else if (p.v === 'result' && !stagedPack(p)) {
+      const card = resultDisplayCard()
+      inspectCard(inspectionSource('result', card.id))
     }
     else if (p.v === 'shop') void action('series', String(p.s.series[i].id))
     else if (p.v === 'reveal') {
@@ -2123,7 +2480,8 @@
       await closeSheet()
       return
     }
-    if (a === 'rules' || a === 'audio') {
+    if (sheet === 'more' && ['audio', 'rules'].includes(a)) await closeSheet()
+    if (a === 'rules' || a === 'audio' || a === 'more') {
       openSheet(a)
       return
     }
@@ -2142,15 +2500,19 @@
     if (a === 'achievement-tab' && sheet === 'achievements') {
       const nextFilter = value || 'all'
       if (achievementFilter === nextFilter) return
+      const tabsScroll = $('sheet-body').querySelector('.ach-tabs')?.scrollLeft || 0
       achievementFilter = nextFilter
       drawSheet()
+      $('sheet-body').querySelector('.ach-tabs').scrollLeft = tabsScroll
       if (!reduced.matches) {
         $('sheet-body').querySelector('.ach-list')?.animate(
           [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }],
           { duration: 300 },
         )
       }
-      dialog.querySelector(`[data-do="achievement-tab"][data-value="${CSS.escape(achievementFilter)}"]`)?.focus({ preventScroll: true })
+      const activeTab = dialog.querySelector(`[data-do="achievement-tab"][data-value="${CSS.escape(achievementFilter)}"]`)
+      activeTab?.focus({ preventScroll: true })
+      if (p.phonePortrait) activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced.matches ? 'instant' : 'smooth' })
       return
     }
     if (a === 'mute' || a === 'quick-mute') {
@@ -2263,28 +2625,47 @@
     if (a === 'team-format') {
       quickTeam = false
       teamFormat = value
+      teamDraft = teamDraft.filter(Boolean)
+      teamSeat = value === 'duel' ? 0 : Math.min(teamDraft.length, 2)
+      redrawFormation()
+      return
+    }
+    if (a === 'team-seat' && sheet === 'team') {
+      teamSeat = Number(value)
       redrawFormation()
       return
     }
     if (a === 'team-earlier') {
-      moveTeamCard(value, teamDraft.indexOf(value) - 1)
+      const to = teamDraft.indexOf(value) - 1
+      if (p.phonePortrait) teamSeat = Math.max(0, to)
+      moveTeamCard(value, to)
       return
     }
     if (a === 'remove-team') {
       audio.play('team-out')
-      teamDraft = teamDraft.filter(id => id !== value)
+      if (p.phonePortrait) teamDraft[teamDraft.indexOf(value)] = null
+      else teamDraft = teamDraft.filter(id => id !== value)
       teamChanged()
       return
     }
     if (a === 'choose-team') {
+      if (sealedTeamCard(value)) return
       const members = ids => ids.map(id => p.s.cards.find(card => card.id === id)).filter(Boolean)
       const before = teamFormat === 'relay' ? window.HoloStage.teamBonds(members(teamDraft)).bonds : []
-      const adding = teamFormat === 'duel' ? teamDraft[0] !== value : !teamDraft.includes(value)
+      const targeted = p.phonePortrait && teamFormat === 'relay'
+      const previous = teamDraft.indexOf(value)
+      if (targeted && previous === teamSeat) return
+      const adding = targeted || (teamFormat === 'duel' ? teamDraft[0] !== value : previous < 0)
       const card = p.s.cards.find(c => c.id === value)
       audio.play(adding && card?.stamina === 0 ? 'tired' : adding ? 'team-in' : 'team-out')
       if (teamFormat === 'duel') {
-        teamDraft = teamForBattle ? [value] : [value, ...teamDraft.filter(id => id !== value)].slice(0,3)
-      } else if (teamDraft.includes(value)) teamDraft = teamDraft.filter((id) => id !== value)
+        teamDraft = teamForBattle ? [value] : [value, ...teamDraft.filter(id => id && id !== value)].slice(0,3)
+      } else if (targeted) {
+        const replaced = teamDraft[teamSeat]
+        teamDraft[teamSeat] = value
+        if (previous >= 0) teamDraft[previous] = replaced ?? null
+        else if (!replaced) teamSeat = [0, 1, 2].find(index => !teamDraft[index]) ?? teamSeat
+      } else if (previous >= 0) teamDraft = teamDraft.filter((id) => id !== value)
       else if (teamDraft.length < 3) teamDraft.push(value)
       if (adding && teamFormat === 'relay' && window.HoloStage.teamBonds(members(teamDraft)).bonds.some(
         bond => !before.some(old => old.id === bond.id && old.level >= bond.level))) audio.play('bond')
@@ -2366,8 +2747,7 @@
       return
     }
     if (a === 'speed') {
-      p.speed = p.speed === 1 ? 2 : 1
-      document.querySelector('[data-do=speed]').textContent = p.speed + '× 速度'
+      setBattleSpeed(p.speed === 1 ? 2 : 1)
       return
     }
     if (a === 'replay') {
@@ -2400,7 +2780,7 @@
     }
     if (a === 'start-selected-team') {
       if (sheet !== 'team' || !teamForBattle || closePromise || p.v !== 'result') return
-      battleCardIds = [...teamDraft]
+      battleCardIds = teamDraft.filter(Boolean)
       a = 'start'
     }
     if (a === 'loot' && p.v === 'result') {
@@ -2420,7 +2800,14 @@
         return
       }
       if (a === 'save-team') {
-        await saveFormation(teamDraft)
+        const status = dialog.querySelector('.formation-save-status')
+        if (status) status.textContent = ''
+        try {
+          await saveFormation(teamDraft)
+        } catch (error) {
+          if (status) status.textContent = error.message || '编队保存失败，请重试'
+          throw error
+        }
         await closeSheet()
         render()
         return
@@ -2484,7 +2871,21 @@
       }
       if (a === 'buy' && p.v === 'shop') {
         const seriesId = p.series
-        const r = await call('/packs/buy', { seriesId, requestId })
+        const retryId = p.purchaseRetries.get(seriesId)
+        const purchaseId = retryId ?? `buy-${Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')}`
+        let r
+        try {
+          r = await call('/packs/buy', { seriesId, requestId: purchaseId })
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && error.status !== 408) {
+            if (p.purchaseRetries.delete(seriesId) && !disposed) panel()
+            throw error
+          }
+          p.purchaseRetries.set(seriesId, purchaseId)
+          if (!disposed) panel()
+          throw new Error('购买结果待确认，请点「重试购买」')
+        }
+        p.purchaseRetries.delete(seriesId)
         if (disposed) return
         const focused = document.activeElement?.matches('[data-do="buy"]:focus-visible')
         setState(r.state)
@@ -2492,6 +2893,10 @@
         if (focused) {
           const control = $('primary-dock').querySelector('[data-do="buy"]:enabled') ?? $('panel').querySelector('.series-item[aria-pressed="true"]')
           control?.focus({ preventScroll: true })
+        }
+        if (!r.purchased) {
+          note('这笔购买已到账')
+          return
         }
         audio.play('buy')
         note(seriesNames[seriesId - 1], { seriesId })
@@ -2516,10 +2921,17 @@
       if (a === 'start' || a === 'inspect-duel') {
         const fromInspect = a === 'inspect-duel'
         if (fromInspect && (p.v !== 'inspect' || p.inspect?.id !== value || p.foilPresentation || p.s.activeBattle)) return
+        const mode = fromInspect ? 'duel' : p.mode
+        const cardIds = [...(fromInspect ? [value] : battleCardIds)]
+        const participants = cardIds.slice(0, window.HoloStage.isTeamMode(mode) ? 3 : 1)
+          .map(id => p.s.cards.find(card => card.id === id)).filter(Boolean)
+        const overheated = participants.filter(card => card.stamina === 0)
+        if (overheated.length && !await confirmOverheat(overheated)) return
+        if (disposed) return
         audio.playBattleStart()
         const r = await call('/battle/start', {
-          mode: fromInspect ? 'duel' : p.mode,
-          cardIds: fromInspect ? [value] : battleCardIds,
+          mode,
+          cardIds,
           seriesId: p.series,
           requestId,
         })
@@ -2538,6 +2950,7 @@
     const changed = Boolean(
       data.previewUrl ||
         (data.artUrl && data.artUrl !== card.artUrl) ||
+        (data.thumbnailUrl && data.thumbnailUrl !== card.thumbnailUrl) ||
         ['artLayout', 'sceneSubjectUrl', 'cutoutUrl'].some(key => data[key] !== undefined && data[key] !== card[key]) ||
         (data.name && data.name !== card.name) ||
         previous !== data.artStatus || (data.redrawPending !== undefined && card.redrawPending !== data.redrawPending),
@@ -2562,6 +2975,7 @@
       'sceneSubjectUrl',
       'artLayout',
       'fallbackPortrait',
+      'thumbnailUrl',
     ]
     const merge = (c) => {
       for (const key of artFields) if (data[key] !== undefined) c[key] = data[key]
@@ -2653,6 +3067,7 @@
       setState(state)
       revealShow ??= setupReveal()
       stage ??= window.HoloStage.createStage($('stage'), {
+        touchStage,
         onArenaFrame: positionArenaOverlays,
         onCard: callbacks,
         onPlinthPosition(x, y) {
@@ -2715,9 +3130,10 @@
   function showSkillTip(trigger) {
     if (tipTrigger === trigger) return
     hideSkillTip()
+    hideClassTip({ immediate: true })
     tipTrigger = trigger
     trigger.setAttribute('aria-describedby', skillTip.id)
-    skillTip.textContent = trigger.dataset.effect
+    skillTip.innerHTML = formatSkillEffect(trigger.dataset.effect)
     ;(trigger.closest('dialog') || game).append(skillTip)
     skillTip.showPopover?.()
     const anchor = trigger.getBoundingClientRect()
@@ -2725,6 +3141,78 @@
     skillTip.style.left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8)) + 'px'
     skillTip.style.top = (anchor.top >= box.height + 14 ? anchor.top - box.height - 6
       : Math.min(anchor.bottom + 6, innerHeight - box.height - 8)) + 'px'
+  }
+  const classTip = document.createElement('div')
+  classTip.id = 'class-info-popover'
+  classTip.setAttribute('role', 'dialog')
+  classTip.setAttribute('aria-modal', 'false')
+  classTip.setAttribute('aria-labelledby', 'class-tip-title')
+  classTip.setAttribute('popover', 'manual')
+  let classTipTrigger = null
+  let classTipCloseTimer = null
+  let classTipDismissedOnPointerDown = false
+  function detachClassTip() {
+    clearTimeout(classTipCloseTimer)
+    classTipCloseTimer = null
+    classTip.classList.remove('closing')
+    try { classTip.hidePopover?.() } catch {}
+    classTip.remove()
+  }
+  function hideClassTip({ immediate = false, restoreFocus = false } = {}) {
+    const trigger = classTipTrigger
+    const focusInside = restoreFocus && classTip.contains(document.activeElement)
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false')
+      classTipTrigger = null
+    }
+    if (!classTip.isConnected && !classTipCloseTimer) return
+    if (immediate || reduced.matches) {
+      detachClassTip()
+      if (focusInside && trigger?.isConnected) trigger.focus({ preventScroll: true })
+      return
+    }
+    if (classTip.classList.contains('closing')) return
+    classTip.classList.add('closing')
+    clearTimeout(classTipCloseTimer)
+    classTipCloseTimer = setTimeout(() => {
+      detachClassTip()
+    }, 300)
+    if (focusInside && trigger?.isConnected) trigger.focus({ preventScroll: true })
+  }
+  function positionClassTip() {
+    if (!classTipTrigger || !classTip.isConnected || classTip.classList.contains('closing')) return
+    const anchor = classTipTrigger.getBoundingClientRect()
+    const box = classTip.getBoundingClientRect()
+    const margin = 10
+    const left = Math.max(margin, Math.min(anchor.left, innerWidth - box.width - margin))
+    const fitsBelow = anchor.bottom + 8 + box.height <= innerHeight - margin
+    const fitsAbove = anchor.top - box.height - 8 >= margin
+    const top = fitsBelow
+      ? anchor.bottom + 8
+      : fitsAbove
+        ? anchor.top - box.height - 8
+        : Math.max(margin, Math.min(anchor.bottom + 8, innerHeight - box.height - margin))
+    classTip.style.left = `${left}px`
+    classTip.style.top = `${top}px`
+  }
+  function showClassTip(trigger) {
+    const html = classInfoHtml(trigger?.dataset.classInfo)
+    if (!html) return
+    if (classTipTrigger === trigger && classTip.isConnected && !classTip.classList.contains('closing')) {
+      hideClassTip()
+      return
+    }
+    if (classTipTrigger && classTipTrigger !== trigger) {
+      classTipTrigger.setAttribute('aria-expanded', 'false')
+    }
+    detachClassTip()
+    hideSkillTip()
+    classTipTrigger = trigger
+    trigger.setAttribute('aria-expanded', 'true')
+    classTip.innerHTML = html
+    ;(trigger.closest('dialog') || game).append(classTip)
+    try { classTip.showPopover?.() } catch {}
+    positionClassTip()
   }
   document.addEventListener('pointerover', e => {
     if (e.pointerType !== 'touch' && e.target.matches('.log-skill')) showSkillTip(e.target)
@@ -2736,11 +3224,31 @@
     if (e.target.matches('.log-skill')) showSkillTip(e.target)
   })
   document.addEventListener('focusout', e => { if (e.target === tipTrigger) hideSkillTip() })
-  document.addEventListener('pointerdown', e => { if (e.target !== tipTrigger) hideSkillTip() })
-  document.addEventListener('scroll', hideSkillTip, true)
-  window.addEventListener('resize', hideSkillTip)
+  document.addEventListener('pointerdown', e => {
+    if (e.target !== tipTrigger) hideSkillTip()
+    classTipDismissedOnPointerDown = false
+    if (classTipTrigger && !classTip.contains(e.target) && !e.target.closest('[data-class-info]')) {
+      classTipDismissedOnPointerDown = true
+      hideClassTip()
+    }
+  })
+  document.addEventListener('pointercancel', () => { classTipDismissedOnPointerDown = false })
+  document.addEventListener('scroll', e => {
+    hideSkillTip()
+    if (classTipTrigger && e.target instanceof Node && !classTip.contains(e.target)) hideClassTip()
+  }, true)
+  window.addEventListener('resize', () => {
+    hideSkillTip()
+    positionClassTip()
+  })
   window.addEventListener('resize', fitCardTitle)
   document.addEventListener('keydown', e => {
+    if (classTipTrigger && e.key === 'Escape') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      hideClassTip({ restoreFocus: true })
+      return
+    }
     if (tipTrigger && e.key === 'Escape') {
       e.preventDefault()
       hideSkillTip()
@@ -2749,15 +3257,32 @@
   document.addEventListener('click', () => audio.unlock(), { capture: true, once: true })
   document.addEventListener('keydown', () => audio.unlock(), { capture: true, once: true })
   document.addEventListener('pointerover', event => {
-    const control = event.target.closest('[data-do]:enabled')
+    const control = event.target.closest('[data-do]:enabled, [data-class-info]:enabled')
     if (control && !control.contains(event.relatedTarget) && event.pointerType !== 'touch') audio.play('hover')
   })
   document.addEventListener('click', (event) => {
+    const dismissedClassTip = classTipDismissedOnPointerDown
+    classTipDismissedOnPointerDown = false
     if (event.target.matches('.log-skill')) {
       showSkillTip(event.target)
       return
     }
+    const classClose = event.target.closest('[data-class-info-close]')
+    if (classClose && classTip.contains(classClose)) {
+      audio.unlock()
+      audio.play('button')
+      hideClassTip({ restoreFocus: true })
+      return
+    }
+    const classTrigger = event.target.closest('[data-class-info]')
+    if (classTrigger) {
+      audio.unlock()
+      audio.play('button')
+      showClassTip(classTrigger)
+      return
+    }
     if (event.target === dialog) {
+      if (dismissedClassTip) return
       const r = dialog.getBoundingClientRect()
       if (
         event.clientX < r.left ||
@@ -2880,6 +3405,10 @@
   )
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault()
+    if (classTipTrigger) {
+      hideClassTip({ restoreFocus: true })
+      return
+    }
     void closeSheet()
   })
   $('showcase').addEventListener('keydown', event => {
@@ -2889,9 +3418,13 @@
     if (p.v === 'reveal') revealNext()
     if (p.v === 'inspect') void action('flip')
     if (p.v === 'packs') void stage?.openSeal()
+    if (p.v === 'result') {
+      if (stagedPack(p)) void stage?.openSeal()
+      else callbacks(0)
+    }
   })
   document.addEventListener('keydown', (event) => {
-    if (p.v !== 'inspect' || dialog.open || $('dust-confirm').open || $('claim-result')?.open) return
+    if (p.v !== 'inspect' || working || document.querySelector('dialog[open]')) return
     if (event.key === 'Escape') returnFromInspection()
     else if (!event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
@@ -2922,6 +3455,15 @@
     else if (stage) render()
     syncCardTilt()
   })
+  phonePortrait.addEventListener('change', ({ matches }) => {
+    if (!matches) teamDraft = teamDraft.filter(Boolean)
+    if (sheet === 'team' && !closePromise) {
+      quickTeam = false
+      teamSeat = teamFormat === 'duel' ? 0 : Math.min(teamDraft.filter(Boolean).length, 2)
+      drawSheet()
+    }
+    if (p.v === 'arena') panel()
+  })
   reduced.addEventListener('change', () => {
     if (reduced.matches) {
       finishHealthAnimations()
@@ -2933,6 +3475,7 @@
     'pagehide',
     () => {
       disposed = true
+      hideClassTip({ immediate: true })
       cancelInspectionVoice()
       cancelInspectionLoad()
       clearInspectionPreloads()

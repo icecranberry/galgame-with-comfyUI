@@ -315,10 +315,10 @@ let sessionsLoaded = false
 const SUGGESTION_POOL = [
   '今天过得怎么样？',
   '大家现在都在做什么？',
-  '邻舍最近有什么新鲜事？',
+  '最近有什么新鲜事？',
   '去看看菌伞街今天的热闹',
   '谁家今晚亮着灯？',
-  '邻舍有没有谁需要帮忙？',
+  '有哪位角色需要帮忙？',
   '替我看看主街的晚市',
   '云庭外头天气怎么样？',
   '最近谁心情不太好？',
@@ -333,7 +333,7 @@ const SUGGESTION_POOL = [
   '天使，你今天过得怎么样？',
   '说说你今天都做了什么',
   '你现在在哪儿，忙什么？',
-  '给我讲讲你和邻舍的交情',
+  '给我讲讲你和其他角色的交情',
   '今天有什么让你开心的事？',
   '替我把下午排得松一点',
   '明天给我留一段安静时间',
@@ -350,7 +350,7 @@ const SUGGESTION_POOL = [
   '把「今晚吃什么」带进群聊',
   '让大家聊聊今天最开心的事',
   '去群里问问大家的打算',
-  '让邻舍们讨论一下这场奇景',
+  '让几位角色讨论一下这场奇景',
   '替我向大家道个晚安',
   '群里现在都在聊什么？',
   '为我开启一段奇遇',
@@ -359,7 +359,7 @@ const SUGGESTION_POOL = [
   '带我去一场云庭的小冒险',
   '给今天添一个意外惊喜',
   '我想遇见一段故事',
-  '让某个邻舍和我有个约定',
+  '帮我和一位角色约定一件事',
   '安排一次不期而遇',
   '我交代的事有回应了吗？',
   '刚才那件事进行到哪了？',
@@ -381,7 +381,7 @@ function rollSuggestions() {
   while (picked.length < 3 && pool.length) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
   suggestions.value = picked
 }
-const coreToolLabels = { inspect_neighbors: '看看邻舍的近况', read_character: '了解角色与日程', set_schedule: '安排日程', publish_moment: '请角色分享动态', discuss_in_group: '把话题带进群聊', create_encounter: '开启一段奇遇', create_world_event: '让神谕成为现实', start_town_effect: '开启全镇效果', read_town_effect: '查看全镇效果', end_town_effect: '结束全镇效果', inspect_work: '查看回应进展', list_capabilities: '查看可用能力' }
+const coreToolLabels = { inspect_neighbors: '查询角色与群聊近况', read_character: '了解角色与日程', set_schedule: '安排日程', publish_moment: '请角色分享动态', discuss_in_group: '把话题带进群聊', create_encounter: '开启一段奇遇', create_world_event: '让神谕成为现实', start_town_effect: '开启全镇效果', read_town_effect: '查看全镇效果', end_town_effect: '结束全镇效果', inspect_work: '查看回应进展', list_capabilities: '查看可用能力' }
 const carriedTownEffect = computed(() => god.state?.worldEvents?.find(event =>
   event.kind === 'town_effect' && event.active && !god.turns.some(turn => turn.id === event.run_id)))
 const toolLabels = computed(() => ({ ...Object.fromEntries((god.state?.toolCatalog || []).map(t => [t.name, t.label])), ...coreToolLabels }))

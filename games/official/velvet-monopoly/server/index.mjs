@@ -1153,7 +1153,7 @@ export default function registerGamePlugin(ctx) {
       if (!state.ended) throw fault('请先完成本局清算', 409)
       if (state.remembered) return { remembered: true }
       const cast = state.dossiers.filter((p) => p.resident).map(({ name }) => ({ name }))
-      if (!cast.length) throw fault('本局只有套房常客，无邻舍角色可记下经历')
+      if (!cast.length) throw fault('本局只有套房常客，没有已招募的角色可以记下这段经历')
       const ledger = closingLedger(state)
       if (!ledger) throw fault('本局尚无可记录的清算摘要')
       const memories = state.memorySummaries || cast.map(({ name }) => {

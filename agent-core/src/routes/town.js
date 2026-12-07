@@ -611,7 +611,7 @@ router.post('/npcs/:id/asset-set', async (req, res) => {
   }
 });
 
-// 邀请居民入邻舍（NPC → 聊天侧角色）
+// 邀请居民成为聊天角色
 router.post('/npcs/:id/persona-card', async (req, res) => {
   try {
     res.json({ npc: await regenerateNpcPersonaCard(parseInt(req.params.id, 10), req.body || {}) });

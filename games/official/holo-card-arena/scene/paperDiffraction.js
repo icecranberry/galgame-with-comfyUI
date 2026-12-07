@@ -28,7 +28,7 @@ export function paperPlatinumSpectrum(c, tilt, lift, time, spread, offset=-.037,
   }
   return band
 }
-let rulings, dustTile
+let rulings
 export function brushFoil(c, ink='rgba(72,75,89,.045)') {
   if (!rulings) {
     rulings=new Path2D()
@@ -36,20 +36,6 @@ export function brushFoil(c, ink='rgba(72,75,89,.045)') {
   }
   c.strokeStyle=ink;c.lineWidth=.65;c.stroke(rulings)
 }
-export function frameDust(c,time) {
-  if (!dustTile) {
-    dustTile=document.createElement('canvas')
-    dustTile.width=dustTile.height=96
-    const ink=dustTile.getContext('2d')
-    for (let i=0;i<105;i++) {
-      ink.fillStyle=i%3 ? '#ffffffb0' : '#f7e8c6a8'
-      ink.beginPath();ink.arc(hash(i,7)*96,hash(i,12)*96,.38+.65*hash(i,22),0,tau);ink.fill()
-    }
-  }
-  c.save();c.globalAlpha*=.64+.16*Math.sin(time*.67)
-  c.fillStyle=c.createPattern(dustTile,'repeat');c.fillRect(0,0,width,height);c.restore()
-}
-
 function hash(x, y) {
   const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453
   return v - Math.floor(v)

@@ -1166,7 +1166,8 @@ export function recordBattleSettled(state, catalog, battle, now = new Date()) {
         stats.posthumousHits = (stats.posthumousHits || 0) + 1
       }
       if (ev.type === 'burn' && ev.dead) stats.burnFinishes = (stats.burnFinishes || 0) + 1
-      if (ev.type === 'skill' && ev.dead && ev.text?.includes('延时雷引爆')) {
+      if (ev.type === 'skill' && ev.dead && !playerKeys.has(ev.target) && ev.text?.includes('延时雷引爆') &&
+          playerCards.some(card => card.key === ev.actor && card.skillId === 'r_10')) {
         stats.mineFinishes = (stats.mineFinishes || 0) + 1
       }
       if (!playerKeys.has(ev.target) && ev.dead && ev.text?.includes('反击')) {

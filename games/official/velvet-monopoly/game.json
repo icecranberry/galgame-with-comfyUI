@@ -1,9 +1,10 @@
 {
   "id": "velvet-monopoly",
   "name": "蜜糖环岛：桃色大富翁",
+  "subtitle": "BOARD / 环岛掷骰与私密议价",
   "version": "1.1.0",
   "author": "邻舍游戏馆",
-  "description": "和三位来客掷骰环游浮空小镇。买下庭院、升起自己的彩旗，遇上高价房租时，邀房主商量一份只属于两人的约定。",
+  "description": "和三位熟人同桌掷骰，在浮空蜜糖岛圈地博弈。\n付不起天价房租？关上门，还有更私密的筹码可押。",
   "cover": "web/assets/ui/suite-cover.webp",
   "entry": "web/index.html",
   "serverEntry": "server/index.mjs",

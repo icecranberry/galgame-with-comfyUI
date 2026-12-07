@@ -709,7 +709,7 @@ onBeforeUnmount(() => {
           <div class="invite-heading">
             <div class="invite-copy">
               <div class="heading-line">
-                <h2>选择邻舍</h2>
+                <h2>选择角色</h2>
               </div>
               <p class="lead">看 TA 在平行世界里怎么活。</p>
             </div>
@@ -729,7 +729,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div v-if="guests.length" class="guest-picker">
-            <div class="guest-list" role="group" aria-label="选择邻舍">
+          <div class="guest-list" role="group" aria-label="选择角色">
               <button
                 v-for="p in guests"
                 :key="p.name"
@@ -750,7 +750,7 @@ onBeforeUnmount(() => {
             </figure>
           </div>
           <p v-else class="empty">
-            {{ busy || (!connected ? '签室尚未连接。' : '酒馆里还没有可邀请的邻舍，添加角色后即可入席。') }}
+            {{ busy || (!connected ? '签室尚未连接。' : '酒馆里还没有可邀请的角色，招募后即可入席。') }}
           </p>
           <div v-if="meta?.lives" class="meta-line" role="status">
             <span>第 <b>{{ meta.lives + 1 }}</b> 世</span>

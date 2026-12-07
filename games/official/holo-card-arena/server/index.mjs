@@ -9,6 +9,7 @@ import {
 import { makeFighters, simulate } from './arena.mjs'
 import { skillById, skillsCatalog } from './skillsCatalog.mjs'
 import { createForge, REDRAW_COST } from './forge.mjs'
+import { renderThumbnail, thumbnailSignature } from './thumbnails.mjs'
 import {
   ackAchievements, claimAchievements, ensureAchievements, evaluateAchievements, publicAchievements, recordArtRedraw,
   recordBattleSettled, recordCardCraft, recordFavoritesChange, recordFoilUpgrade,
@@ -52,9 +53,32 @@ export default function register(ctx) {
     }
     return card
   }
+  function withThumbnail(card, assets) {
+    versionPrintAssets(card, assets)
+    if (ctx.holoCards?.cardThumbnail) {
+      card.thumbnailUrl = '/api/games/holo-card-arena/ext/card-thumbnail/' +
+        encodeURIComponent(card.id) + '/' + thumbnailSignature(card) + '.webp'
+    }
+    return card
+  }
+  function catalogPrint(state, catalog, id, assets) {
+    if (!catalog.has(id)) return null
+    const card = view(state, catalog, id)
+    if (!card.owned) {
+      const finished = forge.finishedPrint(id)
+      card.printVisible = !needsGeneratedArt(card.rarity) || Boolean(finished)
+      if (!card.printVisible) return card
+      if (finished) Object.assign(card, finished)
+    }
+    return withThumbnail(card, assets)
+  }
   const catalogRevisions = new Map()
   const catalogRevision = seriesId => catalogRevisions.get(seriesId) || ''
-  const forge = createForge(ctx, { read, update, versionPrintAssets, onPrintReady(id) {
+  const forge = createForge(ctx, { read, update, versionPrintAssets(card) {
+    const state = read()
+    const thumbnail = state && catalogPrint(state, buildCatalog(state), card.cardId ?? card.id)
+    return { ...versionPrintAssets(card), thumbnailUrl: thumbnail?.thumbnailUrl }
+  }, onPrintReady(id) {
     catalogRevisions.set(Number(id[1]), randomUUID())
   } })
   const dealPack = (state, seriesId, kind) => rollPack(state, buildCatalog(state), seriesId, kind,
@@ -167,7 +191,7 @@ export default function register(ctx) {
     const assets = new Map()
     return {
       season: seasonView(state), actionToken: state.actionToken, wallet: { ...state.wallet }, series: SERIES, pity: state.pity,
-      cards: ids.map(id => versionPrintAssets(view(state, catalog, id), assets)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
+      cards: ids.map(id => withThumbnail(view(state, catalog, id), assets)), cardsVersion: state.cardsVersion || 0, cardsDelta: changedIds !== null,
       catalogCount: EDITION_SIZE * SERIES.length, catalogOwned, totalFoilCount, packFoilCount, maxBreaks: MAX_BREAKS,
       openBatchLimit: MAX_OPEN_PACKS,
       hasResidents: activeCount > 0, packs: activeCount ? state.packs.map(pack => {
@@ -203,24 +227,46 @@ export default function register(ctx) {
   function mutateOnce(scope, body, args, action) {
     const token = body.requestId
     if (typeof token !== 'string' || !/^[\w-]{1,80}$/.test(token)) throw fault('缺少有效的操作编号')
+    const independentPurchase = scope === 'buy' && /^buy-[a-f0-9]{32}$/.test(token)
     const signature = JSON.stringify([scope, ...args])
-    const prior = read().receipts.find(item => item.token === token)
+    const saved = read()
+    const prior = independentPurchase ? saved.purchaseReceipts?.[token] : saved.receipts.find(item => item.token === token)
     if (prior) {
       if (prior.signature !== signature) throw fault('该操作编号已用于其他操作', 409)
       return { value: prior.value, fresh: false }
     }
     let value
     update(state => {
-      if (token !== state.actionToken) throw fault('收藏已在其他窗口更新，请重新载入', 409)
+      if (!independentPurchase && token !== state.actionToken) throw fault('收藏已在其他窗口更新，请重新载入', 409)
       value = action(state)
       state.actionToken = randomUUID()
-      state.receipts.push({ token, signature, value })
-      if (state.receipts.length > 250) state.receipts.shift()
+      if (independentPurchase) {
+        // A delayed retry must never become a new purchase after older receipts are trimmed.
+        state.purchaseReceipts ??= {}
+        state.purchaseReceipts[token] = { signature, value }
+      } else {
+        state.receipts.push({ token, signature, value })
+        if (state.receipts.length > 250) state.receipts.shift()
+      }
     })
     return { value, fresh: true }
   }
 
   get('/state', () => snapshot())
+  ctx.router.get('/card-thumbnail/:cardId/:revision.webp', async (req, res) => {
+    const state = read()
+    const card = state && catalogPrint(state, buildCatalog(state), req.params.cardId)
+    const revision = req.params.revision
+    if (!card?.thumbnailUrl || revision !== thumbnailSignature(card)) throw fault('缩略卡面已更新', 404)
+    const bytes = await ctx.holoCards.cardThumbnail(revision, canvas => renderThumbnail(card, canvas))
+    res.set('Cache-Control', 'private, max-age=31536000, immutable').type('webp').send(bytes)
+  })
+  ctx.router.get('/thumbnail-art', async (req, res) => {
+    const asset = await ctx.holoCards?.thumbnailArtwork(req.query.source, req.query.display)
+    if (!asset?.bytes) throw fault('缩略原画不存在', 404)
+    res.set('Cache-Control', asset.versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache')
+      .type('webp').send(asset.bytes)
+  })
   get('/catalog', req => {
     const series = getSeries(req.query?.seriesId ?? 1)
     const state = read(), catalog = buildCatalog(state)
@@ -230,11 +276,9 @@ export default function register(ctx) {
     const assets = new Map()
     function catalogCard(card) {
       if (card.available === false) return card
-      const shown = view(state, catalog, card.id)
-      const print = forge.finishedPrint(card.id)
-      if (!shown.owned && print) Object.assign(shown, print)
-      shown.printVisible = !needsGeneratedArt(card.rarity) || Boolean(print)
-      return shown.printVisible ? versionPrintAssets(shown, assets) : shown
+      const shown = catalogPrint(state, catalog, card.id, assets)
+      if (shown.printVisible === undefined) shown.printVisible = !needsGeneratedArt(shown.rarity) || Boolean(forge.finishedPrint(card.id))
+      return shown
     }
     const residentIds = new Set(entries.filter(card => card.available !== false).map(card => card.characterId))
     const missing = state.roster.filter(actor => residentIds.has(actor.id) && actor.expressionSlots > 0 &&
@@ -309,7 +353,7 @@ export default function register(ctx) {
   })
   post('/packs/buy', (body, present) => {
     const series = getSeries(body.seriesId)
-    const { value: pack } = mutateOnce('buy', body, [series.id], state => {
+    const { value: pack, fresh } = mutateOnce('buy', body, [series.id], state => {
       const catalog = buildCatalog(state)
       if (!activeCount) throw fault('请先在邻舍招募角色，再购入卡包', 409)
       if (state.wallet.tickets < series.price) throw fault('赛场奖券不足，完成对决即可获得奖券', 409)
@@ -319,7 +363,7 @@ export default function register(ctx) {
       recordPackPurchase(state, catalog, series.price)
       return packView(pack)
     })
-    return { state: present(), pack }
+    return { state: present(), pack, purchased: fresh }
   })
   post('/packs/open', ({ packId }, present) => {
     const state = read(), catalog = buildCatalog(state)

@@ -46,7 +46,7 @@
           </div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">宿舍安排</span>
-            <span v-if="cohabitationRoomCount !== null" class="relation-entry-hint">{{ cohabitationRoomCount }}间邻舍</span>
+            <span v-if="cohabitationRoomCount !== null" class="relation-entry-hint">{{ cohabitationRoomCount }} 间房</span>
           </div>
         </div>
         <div class="relation-entry" role="button" tabindex="0" @click="router.push('/photo-studio')" @keydown.enter.prevent="router.push('/photo-studio')" @keydown.space.prevent="router.push('/photo-studio')">
@@ -1284,17 +1284,17 @@ const showUserRelationGraph = ref(false)
 const showCohabitation = ref(false)
 const cohabitationRoomCount = ref(null)
 const cohabitationHint = computed(() => {
-  if (cohabitationRoomCount.value === null) return '查看和安排邻舍'
+  if (cohabitationRoomCount.value === null) return '查看和安排宿舍'
   return cohabitationRoomCount.value === 0
-    ? '邻舍现在空空如也'
-    : `已经安排了${cohabitationRoomCount.value}间邻舍`
+    ? '还没有安排宿舍'
+    : `已安排 ${cohabitationRoomCount.value} 间房`
 })
 onMounted(async () => {
   try {
     const data = await api.getCohabitation()
     // 弹窗可能已载入或完成修改，首屏请求不覆盖更新后的数量。
     if (cohabitationRoomCount.value === null) cohabitationRoomCount.value = data.rooms.length
-  } catch (error) { console.warn('读取邻舍数量失败', error) }
+  } catch (error) { console.warn('读取宿舍房间数量失败', error) }
 })
 const showDeductionModal = ref(false)
 const deductionMode = ref('character')

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { clamp, clearGroup, ease, lerp, mesh, TAU } from './materials.js'
 import { cutGlassMaterial } from './impactGlass.js'
-import { pearlPage, silverFlipScreen } from './inspectionPrintEffects.js'
+import { silverFlipScreen } from './inspectionPrintEffects.js'
+import { thunderSeal } from './rInspectionEffect.js'
 
 const travelTime = .20, backHold = .05, flipTime = .36
 const strike = .16, edgeHold = .035
@@ -250,9 +251,9 @@ function opalWindow(root, optics) {
   }
 }
 
-const editions = [offsetPrint, pearlPage, silverFlipScreen, splitShield, opalWindow]
+const editions = [offsetPrint, thunderSeal, silverFlipScreen, splitShield, opalWindow]
 const flipScreenSpeed = 1.2
-const motionTimes = [.17, .32, .44 / flipScreenSpeed, .395, .40]
+const motionTimes = [.17, .36, .44 / flipScreenSpeed, .395, .40]
 
 export function inspectionImpacts(host) {
   // One reusable set per visited edition, including consecutive cards of the same rarity.
@@ -283,18 +284,19 @@ export function inspectionImpacts(host) {
           vec2 d=abs(vUv-.5)*2.;
           float glow=exp(-d.x*5.)*(1.-smoothstep(.60,1.,d.y));
           gl_FragColor=vec4(mix(dye,vec3(1.),exp(-d.x*17.)),alpha*glow);`,
-          [0xf7f5ec,0xffeddb,0xd2d7fa,0xffdfaa,0xb7faff][rank])
-        blade.material.opacity = rank === 1 ? .22 : 1
+          [0xf7f5ec,0x9bddff,0xd2d7fa,0xffdfaa,0xb7faff][rank])
+        blade.material.opacity = rank === 1 ? .86 : 1
         root.visible = false
         host.add(root)
         const motionTime = motionTimes[rank]
         const highTier = rank >= 3
         const opal = rank === 4
         const flipScreen = rank === 2
-        const leadTime = rank === 1 ? .045 : flipScreen ? .065 / flipScreenSpeed : 0
+        const thunder = rank === 1
+        const leadTime = thunder ? .070 : flipScreen ? .065 / flipScreenSpeed : 0
         const handoffTime = opal ? .16 : flipScreen ? .10 / flipScreenSpeed : leadTime ? .10 : 0
-        const fadeTime = opal ? .78 : rank === 3 ? .42 : motionTime / 2
-        cache.set(rank,{root,burst,blade,pose,materials,motionTime,fadeTime,highTier,opal,flipScreen,leadTime,handoffTime})
+        const fadeTime = opal ? .78 : rank === 3 ? .42 : thunder ? .30 : motionTime / 2
+        cache.set(rank,{root,burst,blade,pose,materials,motionTime,fadeTime,highTier,opal,flipScreen,thunder,leadTime,handoffTime})
       }
       const next = cache.get(rank)
       if (active?.handoffTime && active.root.visible && active.burst.visible) pending = next
@@ -313,16 +315,16 @@ export function inspectionImpacts(host) {
           turn = null
         }
       }
-      const {root,burst,blade,pose,materials,motionTime,fadeTime,highTier,opal,flipScreen,leadTime} = active
-      // Keep the tail visible across several frames even when the refraction pass is slow.
-      age = turn ? turn.edgeAge : age + (highTier ? Math.min(dt, .05) : dt)
+      const {root,burst,blade,pose,materials,motionTime,fadeTime,highTier,opal,flipScreen,thunder,leadTime} = active
+      // Keep the afterglow visible across several frames even when rendering is slow.
+      age = turn ? turn.edgeAge : age + (highTier || thunder ? Math.min(dt, .05) : dt)
       const fade = unit((age - motionTime / 2) / fadeTime)
       if (fade === 1 || (!turn && age < 0)) { activate(pending); return }
       root.visible = age >= -.075
       if (!root.visible) return
       if (turn) root.scale.x = turn.direction
       // Match the incoming speed at the start of the fade and reach rest at its end.
-      const p = opal && fade > 0 ? 1 - .5 * (1-fade) ** (2*fadeTime/motionTime) : unit(age / motionTime)
+      const p = (opal || thunder) && fade > 0 ? 1 - .5 * (1-fade) ** (2*fadeTime/motionTime) : unit(age / motionTime)
       burst.visible = impactStarted(age+leadTime)
       if (burst.visible) {
         if (flipScreen) {

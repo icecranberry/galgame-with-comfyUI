@@ -2,9 +2,10 @@ import * as T from 'three'
 
 export const cardWidth = 1.55, cardHeight = 2.17
 
-export function cardStockGeometry(width, height, cornerRadius) {
+export function cardStockGeometry(width, height, cornerRadius, compact) {
   const halfDepth = 0.020, bevel = 0.012
-  const cornerSteps = 24, bevelSteps = 8
+  const cornerSteps = compact ? 8 : 24
+  const bevelSteps = compact ? 2 : 8
   const faceRadius = cornerRadius - bevel
   const corners = [
     [width / 2 - cornerRadius, height / 2 - cornerRadius],

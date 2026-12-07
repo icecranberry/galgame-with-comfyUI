@@ -8,9 +8,10 @@ import { setTimeout as delay } from "node:timers/promises";
 var game_default = {
   id: "parallel-life",
   name: "人生重开模拟器",
+  subtitle: "SIM / 带角色重开平行人生",
   version: "4.0.0",
   author: "邻舍.EXE",
-  description: "摇出十根签，选一项天赋，分配十二点属性，为邻舍重开一世：考公、出道、修仙、被泥头车创进异世界，每个抉择都要过检定。",
+  description: "摇一筒御神签，替角色重开一段平行人生。\n是上岸考公、偶像出道，还是转眼被创进异界？",
   cover: "web/assets/cover.webp",
   entry: "web/index.html",
   serverEntry: "server/index.mjs",
@@ -11727,10 +11728,10 @@ function register(ctx) {
     });
   }
   post("/draw", (id, { characterName, drawPoints }) => {
-    if (typeof characterName !== "string" || !characterName.trim()) throw fail("请选择邻舍");
+    if (typeof characterName !== "string" || !characterName.trim()) throw fail("请选择角色");
     const previous = ctx.db.load(id);
     if (previous) {
-      if (previous.state.characterName !== characterName) throw fail("这一局已选定其他邻舍", 409);
+      if (previous.state.characterName !== characterName) throw fail("这一局已选定其他角色", 409);
       return restore(id);
     }
     const profile = host.profile(characterName, { drawOnly: true });

@@ -51,7 +51,7 @@ function castMember(input, seat, profile) {
 }
 
 export function createGame({ players, boardThemes, aiProfiles, seed, roundLimit = ROUND_LIMIT } = {}) {
-  if (!Array.isArray(players) || players.length !== 4) throw new Error('本局需要一位玩家和三位邻舍来客。')
+  if (!Array.isArray(players) || players.length !== 4) throw new Error('本局需要一位玩家和三位来客。')
   if (![10, ROUND_LIMIT].includes(roundLimit)) throw new Error('请选择 10 轮或 18 轮赛制。')
   const cast = Array.from(players, (p, i) =>
     castMember(

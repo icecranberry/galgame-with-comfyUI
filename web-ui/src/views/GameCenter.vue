@@ -48,7 +48,7 @@
             <span v-else class="cartridge-art__corner" aria-hidden="true"></span>
           </div>
           <div class="cartridge-copy">
-            <span v-if="isOfficialTrpg(item)" class="cartridge-number"><GamePixelIcon name="star" />TRPG / 和邻舍一起冒险</span>
+            <span v-if="subtitleFor(item)" class="cartridge-number"><GamePixelIcon name="star" />{{ subtitleFor(item) }}</span>
             <h2 class="cartridge-title">
               <span v-if="isOfficialTrpg(item)">深夜</span>
               <strong>{{ isOfficialTrpg(item) ? '跑团局' : item.name }}<span class="cartridge-title__dot">.</span></strong>
@@ -66,7 +66,7 @@
                 </GameAction>
                 <a :href="item.repoUrl" target="_blank" rel="noopener noreferrer">查看仓库 ↗</a>
               </template>
-              <span>{{ item.author || (item.source === 'official' ? '官方作品' : '社区创作者') }} <i>／</i> v{{ item.version }}</span>
+              <span v-if="item.source !== 'official'">{{ item.author || '社区创作者' }} <i>／</i> v{{ item.version }}</span>
             </div>
           </div>
         </article>
@@ -153,13 +153,22 @@ const proxyUrl = ref(''), savedProxyUrl = ref(''), proxyMode = ref(''), settings
 const settingsBusy = computed(() => !!busy.value || settingsLoading.value)
 let discoveryRequest = 0
 const tabs = [{ label: '我的游戏', value: 'installed' }, { label: '社区工坊', value: 'community' }]
+const isFeaturedGame = game => game.source === 'official' && game.id === 'holo-card-arena'
 const visibleGames = computed(() => {
-  if (tab.value === 'installed') return installed.value
+  if (tab.value === 'installed') {
+    return [...installed.value].sort((a, b) => Number(isFeaturedGame(b)) - Number(isFeaturedGame(a)))
+  }
   return showNsfw.value ? community.value : community.value.filter(game => game.nsfw !== true)
 })
 const installedById = computed(() => new Map(installed.value.map(game => [game.id, game])))
 const coverFor = item => item.coverUrl || (item.installStatus === 'installed' ? installedById.value.get(item.id)?.coverUrl : null)
 const isOfficialTrpg = game => game.source === 'official' && game.id === 'trpg-simulator'
+const subtitleFor = game => {
+  if (typeof game.subtitle === 'string' && game.subtitle.trim()) return game.subtitle.trim()
+  if (isOfficialTrpg(game)) return 'TRPG / 和角色一起冒险'
+  if (Array.isArray(game.tags)) return game.tags.filter(t => t && t !== '官方').slice(0, 2).join(' / ')
+  return ''
+}
 const reload = async () => { installed.value = await gameRequest() }
 const openGame = game => router.push(`/games/${game.id}`)
 const openImport = () => { if (!busy.value) { importError.value = ''; showImport.value = true } }

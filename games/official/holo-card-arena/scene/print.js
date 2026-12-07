@@ -53,6 +53,15 @@ export function makeCanvas(width, height) {
   canvas.height = height
   return canvas
 }
+export function smallArtwork(url, display = false) {
+  return url?.startsWith('/') || /^\.\/assets\/series-[1-4]\.webp$/.test(url)
+    ? '/api/games/holo-card-arena/ext/thumbnail-art?source=' + encodeURIComponent(url) + (display ? '&display=hd' : '')
+    : ''
+}
+function printImage(bank, card, url) {
+  return bank.get(card.compactArtwork ? smallArtwork(url, card.compactArtwork === 'display') ||
+    (/^\.\/assets\/street\//.test(url) ? url : '') : url)
+}
 function rect(c, color, x, y, w, h) {
   c.fillStyle = color
   c.fillRect(x, y, w, h)
@@ -528,27 +537,38 @@ function packPrint(c, series, img) {
   }
 }
 class ImageBank {
-  constructor() { this.images = new Map() }
+  constructor(loadImage) {
+    this.images = new Map()
+    this.displayImages = new Map()
+    this.loadImage = loadImage
+  }
   get(url) {
     if (!url) return Promise.resolve(null)
-    if (this.images.has(url)) return this.images.get(url)
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.decoding = 'async'
-    const promise = new Promise(resolve => {
-      const failed = () => {
-        if (this.images.get(url) === promise) this.images.delete(url)
-        resolve(null)
-      }
-      img.onload = () => img.decode().then(() => resolve(img), failed)
-      img.onerror = failed
-    })
-    img.src = url
-    this.images.set(url, promise)
-    if (this.images.size > 48) this.images.delete(this.images.keys().next().value)
+    const display = url.endsWith('&display=hd')
+    const images = display ? this.displayImages : this.images
+    if (images.has(url)) return images.get(url)
+    let promise
+    if (this.loadImage) {
+      promise = Promise.resolve().then(() => this.loadImage(url)).catch(() => null)
+    } else {
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.decoding = 'async'
+      promise = new Promise(resolve => {
+        const failed = () => {
+          if (images.get(url) === promise) images.delete(url)
+          resolve(null)
+        }
+        img.onload = () => img.decode().then(() => resolve(img), failed)
+        img.onerror = failed
+      })
+      img.src = url
+    }
+    images.set(url, promise)
+    if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value)
     return promise
   }
-  dispose() { this.images.clear() }
+  dispose() { this.images.clear(); this.displayImages.clear() }
 }
 
 function drawUrGrade(c, right) {
@@ -747,6 +767,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1))
   const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
   const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
+  const flatReveal = kind === 'flat-reveal-front', flat = kind === 'flat-front' || flatReveal
   const fallbackScene = './assets/series-' + series + '.webp'
   const original = card.artUrl || ''
   const legacyScene = !card.artLayout && (card.artStatus === 'ready' || original.includes('/game-media/'))
@@ -755,7 +776,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const separate = rank === 2 || !composed
   const resident = original === fallbackScene ? '' : original
   const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : '') : ''
-  const sceneUrl = rank === 2 ? '' : card.previewUrl || (card.artLayout || composed ? original : fallbackScene)
+  const sceneUrl = rank === 2 ? '' : (!card.compactArtwork && card.previewUrl) || (card.artLayout || composed ? original : fallbackScene)
   let accent = rank === 2 ? '#657785' : SERIES_COLOR[series - 1]
   // The vector HUD benefits from the full inspection size. Raster art gets its own
   // budget and a complete painting needs only a transparent texel for its subject.
@@ -764,7 +785,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const subjectWidth = rank === 4
     ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN)))
     : artWidth
-  const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : (layeredOutput || inspect || rank >= 3) ? {
+  const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : (!flat && (layeredOutput || inspect || rank >= 3)) ? {
     hud: canvas(),
     subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
     subjectFoil: rank === 4 ? (figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1)) : null,
@@ -773,7 +794,8 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     accentColor: accent,
   } : null
   const sheet = stored || layeredOutput ? layers.hud : canvas()
-  if (rank === 4) layers.numberPlate = createUrNumberPlate(card, size)
+  const numberPlate = rank === 4 ? createUrNumberPlate(card, size) : null
+  if (layers && numberPlate) layers.numberPlate = numberPlate
   if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank)
   let live = true, sceneArt = null, figure = null
   let embossing = null, embossedFigure = null
@@ -835,13 +857,13 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
       drawSRFrame(c, WIDTH, HEIGHT, tilt, lift, time, card.isFoil, sweep)
     } else if (rank === 4) {
       const activeFoil = card.isFoil ? sweep : 0
-      drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter)
+      if (!flat) drawUrSceneReflection(c, tilt, lift, time, figure?.transparent, layers.featureCenter)
       drawUrBezel(c, tilt, lift, time, activeFoil > 0)
       const { x, y, width, height } = urNumberBounds
-      c.drawImage(layers.numberPlate, x, y, width, height)
+      c.drawImage(numberPlate, x, y, width, height)
     } else {
       const activeFoil = Boolean(card.isFoil && sweep > 0)
-      drawSsrAtmosphere(c,time,tilt,lift,faceCenter,activeFoil)
+      if (!flat) drawSsrAtmosphere(c,time,tilt,lift,faceCenter,activeFoil)
       drawSsrFrame(c,tilt,lift,time,activeFoil)
     }
     c.save()
@@ -853,7 +875,8 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
       c.shadowBlur = 11 * scale
     }
     if (figure) {
-      if (rank === 4) {
+      if (flat) portrait(c)
+      else if (rank === 4) {
         c.translate(WIDTH * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED))
         c.scale(1 + 2 * UR_SUBJECT_BLEED, 1 + 2 * UR_SUBJECT_BLEED)
         c.save()
@@ -874,10 +897,10 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     if (rank === 3) drawSsrFittings(c,time,tilt)
     if (layers) c.drawImage(layers.hud, 0, 0, WIDTH, HEIGHT)
     else fullArtHUD(c, card, rank)
-    if (card.isFoil) drawKiraPaper(c,card,rank,sweep,time)
-    if (card.isFoil || card.revealInk) drawRevealHud(c,card,rank,sweep,frame)
+    if (!flatReveal && card.isFoil) drawKiraPaper(c,card,rank,sweep,time)
+    if (!flatReveal && (card.isFoil || card.revealInk)) drawRevealHud(c,card,rank,sweep,frame)
     reflectCardName(c,card,rank,time,sweep)
-    if (rank === 3) drawSsrIridescence(c,tilt,lift,time,card.isFoil ? sweep : 0)
+    if (rank === 3 && !flat) drawSsrIridescence(c,tilt,lift,time,card.isFoil ? sweep : 0)
     c.restore()
   }
   function paint() {
@@ -929,15 +952,15 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   }
   const assets = []
   paint()
-  if (figureUrl) assets.push(bank.get(figureUrl).then(async image => {
+  if (figureUrl) assets.push(printImage(bank, card, figureUrl).then(async image => {
     if (!live) return
     let subject = subjectArt(image, figureUrl === card.fallbackPortrait)
     if (!subject && rank === 2 && resident && resident !== figureUrl) {
-      subject = subjectArt(await bank.get(resident), resident === card.fallbackPortrait)
+      subject = subjectArt(await printImage(bank, card, resident), resident === card.fallbackPortrait)
     }
     // Some nominally layered paintings have an opaque first export. Prefer the actual cutout.
     if (rank >= 3 && !subject?.transparent && card.cutoutUrl && card.cutoutUrl !== figureUrl) {
-      const standing = subjectArt(await bank.get(card.cutoutUrl), card.cutoutUrl === card.fallbackPortrait)
+      const standing = subjectArt(await printImage(bank, card, card.cutoutUrl), card.cutoutUrl === card.fallbackPortrait)
       if (standing?.transparent) subject = standing
     }
     if (!live || !subject) return
@@ -947,21 +970,23 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     onChange()
     return Boolean(image)
   }))
-  if (rank > 2) assets.push(bank.get(sceneUrl || fallbackScene).then(async image => {
+  if (rank > 2) assets.push(printImage(bank, card, sceneUrl || fallbackScene).then(async image => {
     const preferred = Boolean(image)
-    if (!image && live && card.previewUrl && original) image = await bank.get(original)
-    if (!image && live && sceneUrl !== fallbackScene) image = await bank.get(fallbackScene)
+    if (!image && live && card.previewUrl && original) image = await printImage(bank, card, original)
+    if (!image && live && sceneUrl !== fallbackScene) image = await printImage(bank, card, fallbackScene)
     if (!live || !image) return
     sceneArt = image
     paint()
     onChange()
     return preferred
   }))
-  const paperFace = inspect || (rank >= 3 && !layeredOutput) ? drawPaper : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
+  const paperFace = flatReveal ? flatRevealFace(sheet, card, rank)
+    : !flat && (inspect || (rank >= 3 && !layeredOutput)) ? drawPaper
+    : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
   const ready = () => Promise.all(assets)
   async function snapshot() {
     if (!(await ready()).every(Boolean) || !live) return null
-    if (rank < 3) return { images: { face: sheet } }
+    if (flat || rank < 3) return { images: { face: sheet } }
     const images = { scene: layers.scene, hud: layers.hud }
     if (figure) images.subject = layers.subject
     if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask })
@@ -970,8 +995,16 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   return { canvas: sheet, layers, drawPaper:paperFace, ready, snapshot, dispose() { live = false } }
 }
 
-export function createPrints() {
-  const bank = new ImageBank()
+function flatRevealFace(sheet, card, rank) {
+  return (c, tilt, lift, time, sweep = 1, frame) => {
+    c.drawImage(sheet, 0, 0, WIDTH, HEIGHT)
+    if (card.isFoil && sweep > 0 && sweep < 1) drawKiraSlash(c, WIDTH, HEIGHT, sweep)
+    drawRevealHud(c, card, rank, sweep, frame)
+  }
+}
+
+export function createPrints({ loadImage } = {}) {
+  const bank = new ImageBank(loadImage)
   let fibres
   const backMasks = new Map()
   const backPlates = new Map()
@@ -984,7 +1017,7 @@ export function createPrints() {
       return backMasks.get(rank)
     },
     sheet(kind, data = {}, width = 1024, onChange = () => {}, stored) {
-      const isFront = ['front', 'layers', 'inspect-front', 'webgl-front'].includes(kind)
+      const isFront = ['front', 'flat-front', 'flat-reveal-front', 'layers', 'inspect-front', 'webgl-front'].includes(kind)
       const size = Math.max(128, Math.round(width))
       if (stored?.images.face) {
         const face = stored.images.face
@@ -998,9 +1031,10 @@ export function createPrints() {
       const rank = rarity(data)
       const foil = !!(isFront && !data.mystery && data.isFoil)
       const inspect = kind === 'inspect-front'
-      const archiveFoil = rank === 0 && foil
+      const flatReveal = kind === 'flat-reveal-front'
+      const archiveFoil = rank === 0 && foil && kind !== 'flat-front' && !flatReveal
       const glSpot = kind === 'webgl-front' && (rank === 1 || archiveFoil) && !data.mystery
-      const separateFoil = foil && (inspect || kind === 'webgl-front')
+      const separateFoil = foil && (inspect || kind === 'webgl-front' || flatReveal)
       if (isFront) kind = data.mystery ? 'hidden' : 'front'
       if (kind === 'back' || kind === 'hidden') {
         const rank = kind === 'hidden' || data.mystery ? 0 : rarity(data)
@@ -1016,6 +1050,7 @@ export function createPrints() {
       }
       const sheet = makeCanvas(size, Math.ceil(size * HEIGHT / WIDTH))
       const c = sheet.getContext('2d', { alpha: false })
+      if (data.compactArtwork === 'display') c.imageSmoothingQuality = 'high'
       const spotWidth = Math.min(size, 1024)
       const makeSpot = () => makeCanvas(spotWidth, Math.round(spotWidth * HEIGHT / WIDTH))
       let spot = glSpot || archiveFoil ? makeSpot() : null, reflection = null, reflectionShift = null
@@ -1065,10 +1100,10 @@ export function createPrints() {
         const resident = data.artUrl !== seriesPlate ? data.artUrl : ''
         const target = kind === 'pack' ? './assets/street/series-' + series + '.png' : data.cutoutUrl || resident
         const update = () => { if (live) { paint(); onChange() } }
-        assets.push(bank.get(target).then(async image => {
+        assets.push(printImage(bank, data, target).then(async image => {
           const preferred = !target || Boolean(image)
           const source = !image && live && kind === 'front' && resident ? resident : target
-          if (source !== target) image = await bank.get(source)
+          if (source !== target) image = await printImage(bank, data, source)
           if (live && image) {
             if (kind === 'pack') art = image
             else subject = subjectArt(image, source === data.fallbackPortrait)
@@ -1083,7 +1118,7 @@ export function createPrints() {
           }))
         }
       }
-      const drawPaper = inspect && (rank === 1 || foil || data.revealInk) ? (ctx, tilt, lift, time, sweep = 1, frame) => {
+      const drawPaper = flatReveal ? flatRevealFace(sheet, data, rank) : inspect && (rank === 1 || foil || data.revealInk) ? (ctx, tilt, lift, time, sweep = 1, frame) => {
         ctx.drawImage(sheet, 0, 0, WIDTH, HEIGHT)
         if (rank === 1) {
           if (!spot) {

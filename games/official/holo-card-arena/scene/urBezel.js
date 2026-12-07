@@ -1,12 +1,10 @@
-import { brushFoil, paperSpectrum, frameDust } from './paperDiffraction.js'
+import { paperSpectrum } from './paperDiffraction.js'
 import { UR_FRAME_BANDS, UR_FRAME_FLOW_RATE } from './opalPearl.js'
 
-// Bright satin silver around a single stepped die-cut. The diffractive marks
-// are a separate print, registered to the band in both renderers.
+// Bright satin silver around a single stepped die-cut.
 const width = 640, height = 896
 const opening = 'M51 71H147Q153 71 158 67L182 48Q186 45 192 45H509L528 61H585Q608 61 608 84V780Q608 795 596 804L568 825H488L468 846H66Q32 846 32 811V104Q32 89 42 79Z'
-const ink = ['#708aa7', '#69b6c4', '#fbfdff']
-let plate, etching, rim, marks
+let plate, rim
 
 function gradient(c, x0, y0, x1, y1, stops) {
   const result = c.createLinearGradient(x0, y0, x1, y1)
@@ -18,29 +16,6 @@ function stroke(c, path, colour, weight) {
   c.strokeStyle = colour
   c.lineWidth = weight
   c.stroke(path)
-}
-
-function makeEtching() {
-  // Closely spaced lens engravings widen and turn through each impression.
-  // Short unprinted intervals separate the impressions on the long rails.
-  const paths = ink.map(() => new Path2D())
-  const lens = new Path2D('M-1.2 0Q-1.2 -4.3 1.4 -7.5Q3.6 -10.5 5.1 -11Q3.5 -7.5 2.5 -3.8L0.8 4.8Q0.1 7.1 -1.6 8.2Z')
-  for (const [cx, cy, angle, count, pitch] of [
-    [101,18,0,16,5.1], [332,24,0,25,5.0], [625,168,90,22,5.4],
-    [621,451,90,32,5.6], [534,871,180,21,5.3], [239,868,180,22,5.1],
-    [15,632,-90,24,5.6], [17,283,-90,25,5.2],
-  ]) {
-    const axis = new DOMMatrix().translate(cx, cy).rotate(angle)
-    for (let i = 0; i < count; i++) {
-      const t = i / (count - 1), envelope = Math.sin(Math.PI * t)
-      const offset = (i - (count - 1) * 0.5) * pitch
-      const location = axis.translate(offset, 2.5 * Math.sin(t * Math.PI * 2)).rotate(25 * (t - 0.5))
-      const groove = location.scale(0.90, 0.35 + 0.76 * envelope)
-      paths[i % 7 < 3 ? 1 : 0].addPath(lens, groove)
-      paths[2].addPath(lens, groove.translate(1.9, -0.3).scale(0.50, 0.93))
-    }
-  }
-  return paths
 }
 
 export function urBezelPlate() {
@@ -71,23 +46,7 @@ export function urBezelPlate() {
   stroke(c, aperture, '#f4fafb', 4.0)
   stroke(c, aperture, '#5b7384', 1.6)
   c.restore()
-  marks = makeEtching()
   return plate
-}
-
-export function urBezelEtching() {
-  if (etching) return etching
-  urBezelPlate()
-  etching = document.createElement('canvas')
-  etching.width = width
-  etching.height = height
-  const c = etching.getContext('2d')
-  c.clip(rim, 'evenodd')
-  marks.forEach((path, i) => {
-    c.fillStyle = ink[i]
-    c.fill(path)
-  })
-  return etching
 }
 
 export function drawUrBezel(c, tilt, lift, time, isFoil = false) {
@@ -101,12 +60,9 @@ export function drawUrBezel(c, tilt, lift, time, isFoil = false) {
     c.fillStyle = paperSpectrum(c, tilt, lift, frameTime, band.outer, band.center, strength, band.inner)
     c.fillRect(0, 0, width, height)
   }
-  brushFoil(c)
-  c.globalCompositeOperation = 'screen'
-  c.globalAlpha *= isFoil ? 0.34 : 0.10
-  c.drawImage(urBezelEtching(), 0, 0, width, height)
   if (isFoil) {
-    c.globalAlpha = 0.36
+    c.globalCompositeOperation = 'screen'
+    c.globalAlpha *= 0.36
     c.fillStyle = paperSpectrum(c, tilt, lift, frameTime * 1.25, .42, .05, .85, .10)
     c.fillRect(0, 0, width, height)
   }
@@ -117,6 +73,5 @@ export function drawUrBezel(c, tilt, lift, time, isFoil = false) {
   c.strokeStyle = isFoil ? '#ff9ee0cc' : '#fff9'
   c.lineWidth = isFoil ? 2.4 : 1.8
   c.strokeRect(0.9, 0.9, width-1.8, height-1.8)
-  frameDust(c,time)
   c.restore()
 }

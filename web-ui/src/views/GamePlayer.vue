@@ -29,7 +29,7 @@ import Toast from '../components/Toast.vue'
 import GameAction from '../games/components/GameAction.vue'
 import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
-import { catalogPrintRecord } from '../games/holoPrintCache.js'
+import { catalogPrintRecord, catalogThumbnail } from '../games/holoPrintCache.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
@@ -168,6 +168,9 @@ async function dispatch(method, args) {
     case 'holo.print.write':
       if (!isOfficialHolo()) throw new Error('卡面缓存不可用')
       return catalogPrintRecord(args, method === 'holo.print.write')
+    case 'holo.thumbnail':
+      if (!isOfficialHolo()) throw new Error('缩略卡面缓存不可用')
+      return catalogThumbnail(args.url, abort.signal)
     case 'holo.cardTilt': {
       if (!isOfficialHolo() || typeof args.active !== 'boolean') throw new Error('闪卡感应不可用')
       cardTiltRequested.value = args.active
@@ -250,7 +253,7 @@ async function receive(event) {
   if (inFlight >= 16 || JSON.stringify(data).length > 5 * 1024 * 1024) { reply({ error: '游戏请求过多或数据过大' }); return }
   seen.add(data.id); if (seen.size > 10000) seen.delete(seen.values().next().value)
   inFlight++
-  try { reply({ result: await dispatch(data.method, data.args || {}) }) } catch (error) { reply({ error: error.message }) } finally { inFlight-- }
+  try { reply({ result: await dispatch(data.method, data.args || {}) }) } catch (error) { reply({ error: error.message, status: error.status }) } finally { inFlight-- }
 }
 async function loadGame() {
   const revision = ++manifestRequest

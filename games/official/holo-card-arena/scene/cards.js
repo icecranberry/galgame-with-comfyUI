@@ -4,10 +4,10 @@ import { createKiraHud, rarity, seedFor, urNumberUv } from './print.js'
 import { clamp, lines, mesh, slab } from './materials.js'
 import { cardStockGeometry, cardWidth, cardHeight } from './cardStockGeometry.js'
 import { newBadgeAtlas, badgeFrame, badgeFrames, badgeX, badgeY, badgeWidth, badgeAspect } from './newBadge.js'
-import { cardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
+import { cardVertex, compactCardFragment, compactCardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
 import { makeEditionMachiningMap, makeUrMachiningMap } from './backPrint.js'
 import { finishBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
-import { urBezelEtching, urBezelPlate } from './urBezel.js'
+import { urBezelPlate } from './urBezel.js'
 import { UR_SUBJECT_DEPTH } from './urRegistration.js'
 import { packCut as CUT, packWidth as PACK_W, packHeight as PACK_H, sealBend } from './packTear.js'
 
@@ -88,8 +88,8 @@ export function createCardBacks(prints, maxAnisotropy) {
   }
 }
 
-let starTextures, gildedStarTextures, bezelTexture, bezelEtching
-function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
+let starTextures, gildedStarTextures, bezelTexture
+function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat, compactEffects) {
   const uniforms = {
     uTime: { value: 0 },
     uRarityLevel: { value: rank },
@@ -106,7 +106,8 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
     uKiraArrival: { value: 0 }, uNewPulse: { value: 0 },
     kiraPrint: { value: null },
   }
-  if (uniforms.uIsFoil.value || data.revealInk) {
+  const revealInk = !data.mystery && (data.revealInk || compactEffects === 'reveal' && data.isFoil)
+  if ((!flat && uniforms.uIsFoil.value) || revealInk) {
     const hud = createKiraHud(data, rank, width, sweep)
     uniforms.uNameSpan.value.fromArray(hud.nameSpan)
     const texture = printTexture(hud.canvas, prints, true)
@@ -114,6 +115,21 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
     body.userData.paintFoil = (value, frame) => {
       if (hud.paint(value, frame)) texture.needsUpdate = true
     }
+  }
+  if (flat) {
+    const sheet = prints.sheet(revealInk ? 'flat-reveal-front' : 'flat-front', data, width, () => { map.needsUpdate = true })
+    keepSheet(body, sheet)
+    const map = printTexture(sheet.canvas, prints)
+    if (!compactEffects) {
+      const material = new T.MeshBasicMaterial({ map, toneMapped: false })
+      material.uniforms = uniforms
+      return material
+    }
+    uniforms.face = { value: map }
+    const defines = { CARD_RANK: rank }
+    if (revealInk) defines.COMPACT_REVEAL_INK = 1
+    if (compactEffects === 'display') defines.COMPACT_DISPLAY = 1
+    return new T.ShaderMaterial({ defines, uniforms, vertexShader: compactCardVertex, fragmentShader: compactCardFragment })
   }
   if (rank < 2) {
     if (data.mystery) uniforms.face = prints.cardBacks.material(data, width, false).uniforms.baseMap
@@ -176,8 +192,6 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
       // Independently disposable handles share a single static die plate on the GPU.
       bezelTexture ??= printTexture(urBezelPlate(), prints, true)
       uniforms.bezelPrint = { value: bezelTexture.clone() }
-      bezelEtching ??= printTexture(urBezelEtching(), prints, true)
-      uniforms.bezelEtching = { value: bezelEtching.clone() }
     }
   }
   return new T.ShaderMaterial({
@@ -191,6 +205,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet) {
 
 export function HoloCard3D(prints, data = {}, {
   printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false, frontSheet, newBadge = data.newBadge,
+  deferFront = false, flatFront = false, compactEffects,
 } = {}) {
   const body = new T.Group(), w = cardWidth, h = cardHeight, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
@@ -204,38 +219,45 @@ export function HoloCard3D(prints, data = {}, {
     iridescence: rank === 3 ? 0.56 : 0,
     iridescenceIOR: 1.42, iridescenceThicknessRange: [150, 465],
   })
-  const { face, rim } = cardStockGeometry(w, h, r)
+  const { face, rim } = cardStockGeometry(w, h, r, prints.touchStage.matches)
   // The shadow-map bias is comparable to the width of the bevel. Cast the
   // silhouette onto the table without letting the rim shadow its own reflection.
   mesh(body, rim, stock).castShadow = true
-  const front = frontMaterial(body, prints, data, rank, printWidth, sweep, frontSheet)
-  const { uIsFoil, uFoilSweep } = front.uniforms
-  if (rank >= 2 || uIsFoil.value) finishBevel(stock, front.uniforms, rank, w, h)
-  if (rank === 4) {
-    // Independently drawn layers share the same texture handles and animation clock.
-    const depths = [-0.045, 0, UR_SUBJECT_DEPTH, 0.042]
-    const names = ['Scene', 'Bezel', 'Character Glints', 'Foreground and HUD']
-    depths.forEach((depth, layer) => {
-      const material = layer === 0 ? front : new T.ShaderMaterial({
-        vertexShader: front.vertexShader, fragmentShader: front.fragmentShader, uniforms: front.uniforms,
-        transparent: true, depthWrite: false,
+  let front
+  function mountFront() {
+    if (front) return
+    front = frontMaterial(body, prints, data, rank, printWidth, sweep, frontSheet, flatFront, compactEffects)
+    const { uIsFoil } = front.uniforms
+    if (!flatFront && (rank >= 2 || uIsFoil.value)) finishBevel(stock, front.uniforms, rank, w, h)
+    if (!flatFront && rank === 4) {
+      // Independently drawn layers share the same texture handles and animation clock.
+      const depths = [-0.045, 0, UR_SUBJECT_DEPTH, 0.042]
+      const names = ['Scene', 'Bezel', 'Character Glints', 'Foreground and HUD']
+      depths.forEach((depth, layer) => {
+        const material = layer === 0 ? front : new T.ShaderMaterial({
+          vertexShader: front.vertexShader, fragmentShader: front.fragmentShader, uniforms: front.uniforms,
+          transparent: true, depthWrite: false,
+        })
+        material.name = 'UR ' + names[layer]
+        material.defines = { CARD_RANK: 4, UR_LAYER: layer, UR_DEPTH: depth.toFixed(3) }
+        mesh(body, face, material, 0, 0, depth).castShadow = layer === 1
       })
-      material.name = 'UR ' + names[layer]
-      material.defines = { CARD_RANK: 4, UR_LAYER: layer, UR_DEPTH: depth.toFixed(3) }
-      mesh(body, face, material, 0, 0, depth).castShadow = layer === 1
-    })
-  } else mesh(body, face, front).castShadow = true
-  if (newBadge) {
-    const map = new T.CanvasTexture(newBadgeAtlas())
-    map.colorSpace = T.SRGBColorSpace
-    map.minFilter = map.magFilter = T.LinearFilter
-    map.generateMipmaps = false
-    map.repeat.x = 1/badgeFrames
-    const bw = w*badgeWidth, bh = bw/badgeAspect
-    const label = mesh(body,new T.PlaneGeometry(bw,bh),new T.MeshBasicMaterial({map,alphaTest:.5}),
-      w*(badgeX-.5),h*(.5-badgeY),rank===4 ? .065 : .023)
-    label.onBeforeRender = () => { map.offset.x = badgeFrame(prints.cardBacks.time.value)/badgeFrames }
+    } else mesh(body, face, front).castShadow = true
+    if (newBadge) {
+      const map = new T.CanvasTexture(newBadgeAtlas())
+      map.colorSpace = T.SRGBColorSpace
+      map.minFilter = map.magFilter = T.LinearFilter
+      map.generateMipmaps = false
+      map.repeat.x = 1/badgeFrames
+      const bw = w*badgeWidth, bh = bw/badgeAspect
+      const label = mesh(body,new T.PlaneGeometry(bw,bh),new T.MeshBasicMaterial({map,alphaTest:.5}),
+        w*(badgeX-.5),h*(.5-badgeY),rank===4 ? .065 : .023)
+      label.onBeforeRender = () => { map.offset.x = badgeFrame(prints.cardBacks.time.value)/badgeFrames }
+    }
+    body.userData.surface = front.uniforms
   }
+  if (deferFront) body.userData.mountFront = mountFront
+  else mountFront()
   const back = mesh(body, face, stock)
   back.quaternion.set(0, 1, 0, 0)
   back.castShadow = true
@@ -243,8 +265,8 @@ export function HoloCard3D(prints, data = {}, {
     back.material = prints.cardBacks.material(data, printWidth, fullBack)
     back.onBeforeRender = () => {
       const material = back.material
-      material.uniforms.uIsFoil.value = uIsFoil.value
-      material.uniforms.uFoilSweep.value = uFoilSweep.value
+      material.uniforms.uIsFoil.value = front?.uniforms.uIsFoil.value ?? Number(!data.mystery && !!data.isFoil)
+      material.uniforms.uFoilSweep.value = front?.uniforms.uFoilSweep.value ?? sweep
       material.uniforms.uFoilCue.value = Number(foilCue)
       material.uniforms.uInspectionLight.value = body.userData.inspectionLight ?? 0
       material.uniformsNeedUpdate = true
@@ -253,7 +275,6 @@ export function HoloCard3D(prints, data = {}, {
   // Interactive cards submit both faces on their opening frame, before a flip.
   if (!fullBack && !backFacing && !data.mystery) body.userData.mountBack = mountBack
   else mountBack()
-  body.userData.surface = front.uniforms
   body.userData.card = data
   return body
 }
@@ -305,8 +326,8 @@ function foilPoint(u, v, side) {
 }
 export const packSealPoints = [foilPoint(0, CUT, 1), foilPoint(1, CUT, 1), foilPoint(0.5, 1, 1), foilPoint(0.5, 0, 1)]
 
-function wrapper(start, end, side) {
-  const sx = 129, sy = Math.max(10, Math.round((end - start) * 94)), positions = [], uv = [], indices = []
+function wrapper(start, end, side, light) {
+  const sx = light ? 68 : 129, sy = Math.max(6, Math.round((end - start) * (light ? 32 : 94))), positions = [], uv = [], indices = []
   for (let j = 0; j <= sy; j++) {
     for (let i = 0; i <= sx; i++) {
       const u = i / sx, v = start + (end - start) * j / sy
@@ -401,12 +422,12 @@ export function animatePackSeal(strip) {
   }
 }
 
-let packShellTemplates
+const packShellTemplates = new Map()
 
-export function BoosterPack3D(prints, series) {
+export function BoosterPack3D(prints, series, light = false) {
   const pack = new T.Group(), lower = new T.Group(), strip = new T.Group()
   pack.add(lower, strip)
-  const map = printedTexture(pack, prints, 'pack', { seriesId: series })
+  const map = printedTexture(pack, prints, 'pack', { seriesId: series }, light ? 512 : 1024)
   const foil = new T.MeshPhysicalMaterial({
     map, color: 0xffffff, metalness: 0.47, roughness: 0.31, clearcoat: 0.79, clearcoatRoughness: 0.22,
     iridescence: 0.28, iridescenceIOR: 1.48, iridescenceThicknessRange: [170, 455],
@@ -418,13 +439,15 @@ export function BoosterPack3D(prints, series) {
   const graphite = new T.MeshStandardMaterial({ color: 0x272c31, metalness: 0.74, roughness: 0.3 })
   // All series share the same shape. Keep the templates offstage so each pack
   // owns its disposable buffers and the front seal can deform independently.
-  packShellTemplates ??= [[0, CUT], [CUT, 1]].map(([start, end]) => ({
-    front: wrapper(start, end, 1),
-    back: wrapper(start, end, -1),
-    edge: foldedEdges(start, end),
-  }))
+  if (!packShellTemplates.has(light)) {
+    packShellTemplates.set(light, [[0, CUT], [CUT, 1]].map(([start, end]) => ({
+      front: wrapper(start, end, 1, light),
+      back: wrapper(start, end, -1, light),
+      edge: foldedEdges(start, end),
+    })))
+  }
   for (const [index, [part, material]] of [[lower, foil], [strip, seal]].entries()) {
-    const { front, back, edge } = packShellTemplates[index]
+    const { front, back, edge } = packShellTemplates.get(light)[index]
     const shell = mesh(part, front.clone(), material)
     shell.castShadow = true
     mesh(part, back.clone(), silver)

@@ -385,7 +385,7 @@ export function createNpcWithOnboarding(params = {}) {
 
 /**
  * 角色立绘（与 NPC 同口径：立绘就是一张小镇素材 `char_{id}_portrait`）
- * - 有 `fallbackUrl`（关联居民已有的小镇立绘，邀请入邻舍的角色复用原居民形象）→ **登记**成素材，不重新生图
+ * - 有 `fallbackUrl`（关联居民已有的小镇立绘，成为聊天角色后复用原居民形象）→ **登记**成素材，不重新生图
  * - `characters.standing_url`（酒馆立绘）**不参与**：酒馆立绘不是小镇素材，不进小镇素材库，面板也不拿它充数
  * - 都没有 → LLM 出 prompt 生成
  */
@@ -610,9 +610,9 @@ E. 尊重给定设定 —— 给了「一句话人设」时，职业背景、性
   return { card };
 }
 
-// ── 邀请入邻舍（NPC → 聊天侧角色） ──
+// ── 邀请居民成为聊天角色 ──
 
-/** 把小镇居民邀请为邻舍角色：characters 建档（人设/外观沿用 NPC 卡），NPC 记住对应关系 */
+/** 邀请小镇居民成为聊天角色：characters 建档（人设/外观沿用 NPC 卡），NPC 记住对应关系 */
 export async function inviteNpcAsCharacter(npcId) {
   const db = getDb();
   const registry = createTownActorRegistry(db);
@@ -851,7 +851,7 @@ export async function chatWithNpc(npcId, message, opts = {}) {
     throw Object.assign(new Error('小镇已变化，请刷新后重新交谈'), { status: 409, code: 'STALE_WORLD' });
   }
   if (npc.characterId && db.prepare('SELECT id FROM characters WHERE id = ?').get(npc.characterId)) {
-    throw Object.assign(new Error('这位居民已入邻舍，请使用角色对话'), { status: 409, characterId: npc.characterId });
+    throw Object.assign(new Error('这位居民已成为聊天角色，请使用角色对话'), { status: 409, characterId: npc.characterId });
   }
   const scope = { worldId: world.worldId, epoch: world.epoch, npcId };
   const content = String(message).trim().slice(0, 500);

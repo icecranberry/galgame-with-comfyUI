@@ -191,3 +191,185 @@
 #stage-tools > .reveal-result {flex-wrap:wrap;justify-content:center;max-width:100%;padding:4px;background:var(--tcg-ink)}
 #stage-tools > .reveal-result b {font-size:14px}
 #stage-tools > .reveal-result .reveal-reward {padding-inline:4px;font-size:12px}
+#game #cast-presentation.is-awakening {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  align-self: stretch;
+  align-items: center;
+  translate: none;
+  overflow: clip;
+}
+#game #cast-presentation.is-awakening[hidden] { display: none; }
+#skill-cutin:has(.is-awakening) { display: block; }
+#skill-cutin[hidden] { display: none; }
+.cutin-panel.is-awakening {
+  position: relative;
+  width: 100%;
+  min-height: clamp(192px, 40vh, 382px);
+  isolation: isolate;
+  border-block: 5px solid var(--tcg-ink);
+  box-shadow: inset 0 3px var(--awakening-edge), inset 0 -3px var(--awakening-edge);
+  background:
+    linear-gradient(104deg, var(--tcg-ink) 34%, color-mix(in srgb, var(--awakening-tint) 49%, var(--tcg-ink)) 58%, var(--tcg-ink) 94%);
+  clip-path: polygon(0 13%, 44% 7%, 45% 3%, 48% 6%, 100% 0, 100% 88%, 53% 95%, 51% 99%, 48% 96%, 0 100%);
+}
+.cutin-panel.is-awakening::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(#080512a8 .9px, transparent 1.3px) 0 0 / 5px 5px,
+    repeating-linear-gradient(-15deg, transparent 0 22px,
+      color-mix(in srgb, var(--awakening-tint) 40%, transparent) 23px 24px, transparent 26px 32px);
+  background-size: 5px 5px, 160% 130%;
+  background-position: 0 0, var(--awake-flow, 0%) center;
+}
+.is-awakening .cutin-portrait {
+  flex-basis: 54%;
+  margin-inline-end: -5%;
+  isolation: isolate;
+  background: var(--tcg-ink);
+  clip-path: polygon(0 0, 100% 0, 86% 35%, 91% 33%, 81% 61%, 86% 58%, 76% 100%, 0 100%);
+}
+.is-awakening .cutin-portrait::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px 0 0;
+  clip-path: inherit;
+  background:
+    radial-gradient(var(--tcg-ink) 1px, transparent 1.5px) 0 0 / 5px 5px,
+    linear-gradient(-19deg, var(--awakening-tint) 8%, var(--tcg-bg-paper) 74%);
+}
+.is-awakening .cutin-portrait img {
+  width: 100%;
+  height: 112%;
+  inset: 0 auto auto 0;
+  object-position: 46% top;
+  transform: translateX(var(--portrait-x, 0%)) rotate(var(--portrait-angle, 0deg)) scale(var(--portrait-scale, 1));
+  filter: grayscale(1) contrast(1.35);
+  mix-blend-mode: multiply;
+}
+.is-awakening .cutin-portrait[data-subject] img {
+  width: 104%;
+  height: 220%;
+  inset: 0 auto auto -4%;
+  object-fit: contain;
+  object-position: 48% top;
+  mix-blend-mode: normal;
+  filter: grayscale(.87) contrast(1.24) drop-shadow(2px 3px var(--tcg-ink))
+    drop-shadow(-2px -1px var(--tcg-ink)) drop-shadow(-5px 2px var(--awakening-tint));
+}
+.is-awakening .cutin-portrait::after {
+  background:
+    linear-gradient(155deg, transparent 43%, color-mix(in srgb, var(--awakening-tint) 54%, transparent) 98%),
+    repeating-linear-gradient(-18deg, transparent 0 15px, #14092195 16px 17px, transparent 18px 22px);
+  opacity: calc(.16 + var(--portrait-ink, 0) * .70);
+}
+.is-awakening .cutin-caption {
+  z-index: 1;
+  gap: clamp(4px, 1.2vh, 12px);
+  padding: 26px 4.5% 26px 1%;
+}
+.is-awakening .cutin-caption > span {
+  padding: 3px 9px;
+  background: var(--tcg-bg-paper);
+  transform: skewX(-12deg);
+  font: 900 clamp(9px, 1.5vw, 17px)/1.25 var(--display);
+}
+.is-awakening .cutin-caption > strong {
+  font-size: clamp(27px, 7.3vw, 110px);
+  color: var(--tcg-bg-paper);
+  paint-order: stroke fill;
+  -webkit-text-stroke: clamp(2px, .48vw, 6px) var(--tcg-ink);
+  text-shadow: .035em .045em var(--tcg-ink), .065em .075em var(--awakening-tint), .085em .095em var(--tcg-ink);
+}
+.is-awakening .cutin-caption > small {
+  padding: 4px 8px;
+  border-block: 1px solid var(--awakening-edge);
+  background: var(--tcg-ink);
+  color: var(--tcg-bg-paper);
+  font: 800 clamp(10px, 1.35vw, 18px)/1.35 var(--display);
+}
+@media (max-width: 600px) {
+  .is-awakening .cutin-portrait img { top: -5%; object-position: 46% 22%; }
+  .is-awakening .cutin-portrait[data-subject] img {
+    width: 132%;
+    height: 126%;
+    inset: -4% auto auto -20%;
+    object-fit: cover;
+    object-position: 48% 25%;
+  }
+  .is-awakening .cutin-caption { padding-inline-end: 3%; }
+}
+
+#awakening-spotlight {
+  --awake-radius: clamp(105px, 26vw, 290px);
+  --awake-focus: ellipse var(--awake-radius) 54% at var(--awake-x, 50%) var(--awake-y, 45%);
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: clip;
+  pointer-events: none;
+}
+#awakening-spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(var(--awake-focus), transparent 19%, #100a1cc4 64%, #090610 100%);
+  opacity: var(--awake-shade, 0);
+}
+#stage #awakening-spotlight canvas.awakening-focus-lines {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask: none;
+  opacity: var(--awake-shade, 0);
+}
+#awakening-spotlight i {
+  position: absolute;
+  left: var(--awake-x, 50%);
+  top: var(--awake-y, 45%);
+  width: 38vmin;
+  aspect-ratio: 1;
+  border: 2px solid var(--awakening-tint);
+  border-radius: 50%;
+  box-shadow: 0 0 22px var(--awakening-tint), inset 0 0 16px var(--awakening-tint);
+  transform: translate(-50%, -50%) scale(calc(.4 + 3.6 * var(--awake-wave, 0)));
+  opacity: clamp(0, calc(4 * var(--awake-wave, 0) * (1 - var(--awake-wave, 0))), 1);
+}
+
+.health-heading .awakening-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--awakening-tint);
+  font: 900 9px/1 var(--display);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: help;
+}
+.health-heading .awakening-badge[hidden] { display: none; }
+.awakening-badge::before {
+  content: '';
+  width: 6px;
+  height: 8px;
+  background: currentColor;
+  clip-path: polygon(54% 0, 81% 36%, 100% 60%, 83% 88%, 48% 100%, 14% 83%, 0 59%, 28% 32%, 30% 57%);
+  filter: drop-shadow(0 0 3px currentColor);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .awakening-badge::before { animation: awakening-flame 1.6s ease-in-out infinite alternate; }
+}
+@keyframes awakening-flame { from { opacity: .62; } to { opacity: 1; } }
+@container (max-width: 95px) {
+  .health-heading .awakening-badge { gap: 0; font-size: 8px; }
+  .awakening-badge::before { display: none; }
+}

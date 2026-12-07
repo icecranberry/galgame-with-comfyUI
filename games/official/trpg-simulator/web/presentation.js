@@ -578,7 +578,7 @@
       mode === 'investigator' ? member(keeperName, true) : '',
       ...selected.map(name => member(name)),
     ].join('');
-    const hint = mode === 'keeper' ? `邀请 1–${limit} 位 AI 调查员` : characters.length ? '用眼睛指定守秘人，可另选队友' : '请先招募一位邻舍担任守秘人';
+    const hint = mode === 'keeper' ? `邀请 1–${limit} 位 AI 调查员` : characters.length ? '用眼睛指定守秘人，可另选队友' : '请先招募一位角色担任守秘人';
     return `<div class="party-status-line">
       ${lineup ? `<ul class="party-selection" aria-label="当前阵容">${lineup}</ul>` : `<span>${hint}</span>`}
       <strong class="party-count">${mode === 'keeper' ? '调查员' : 'AI 队友'} ${selected.length} / ${limit}</strong>
@@ -609,7 +609,7 @@
     const playerNeedsStanding = mode === 'investigator' && standingRank(castAssets, player.expressions) > 0;
     const playerRow = `<li class="party-self">${avatar(player)}<span class="party-person"><strong>${esc(player.name)}</strong>
       <small>你 · ${mode === 'keeper' ? '守秘人' : '调查员'}</small></span>${standingButton('我', playerNeedsStanding, true)}</li>`;
-    if (!characters.length) return playerRow + '<li class="lobby-empty">先去邻舍酒馆邀请一位角色。</li>';
+    if (!characters.length) return playerRow + '<li class="lobby-empty">请先到酒馆招募一位角色。</li>';
     let group = -1;
     const rows = orderCharacters(characters, castAssets).map(character => {
       const { name, personaSummary } = character;
@@ -620,7 +620,7 @@
       const heading = rank === group ? '' : `<li class="party-group"><h3>${standingStatuses[rank].group}</h3></li>`;
       group = rank;
       const row = button('pick', `${avatar(character)}<span class="party-person"><strong>${esc(name)}</strong>
-        <small title="${esc(personaSummary)}">${esc(personaSummary?.trim() || '邻舍角色')}</small></span>
+        <small title="${esc(personaSummary)}">${esc(personaSummary?.trim() || '角色')}</small></span>
         ${invited ? `<span class="party-role" title="AI 调查员">${icon('search')}</span>` : ''}
         <span class="party-dot" aria-hidden="true"></span>`, 'party-pick',
       `id="party-char-${esc(name)}" data-name="${esc(name)}" aria-label="${esc(role ? `${name} · ${role}` : name)}" aria-pressed="${keeper || invited}" data-network ${keeper ? 'disabled' : ''}`);
@@ -708,7 +708,7 @@
             <div class="party-mode" data-lobby-part="partyMode" role="group" aria-label="你的身份">${partyMode(data)}</div>
             <div class="party-status" data-lobby-part="partyStatus" aria-live="polite">${partyStatus(data)}</div>
           </header>
-          <ul class="lobby-list party-list" data-lobby-part="roster" aria-label="邻舍阵容">${roster(data)}</ul>
+          <ul class="lobby-list party-list" data-lobby-part="roster" aria-label="跑团阵容">${roster(data)}</ul>
           <footer class="party-footer">
             <span id="working" role="status"></span>
             <div data-lobby-part="launch">${launch(data)}</div>

@@ -411,8 +411,8 @@
   }
   function showRules() {
     modal('规则说明', `<dl class="lobby-rules">
-      <div><dt>守秘人（KP）</dt><dd>邻舍会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在 KP 控制台发起临时检定。</dd></div>
-      <div><dt>调查员（PL）</dt><dd>你以酒馆设置中的玩家身份调查。选择一位邻舍担任守秘人，也可邀请邻舍当 AI 队友。</dd></div>
+      <div><dt>守秘人（KP）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在 KP 控制台发起临时检定。</dd></div>
+      <div><dt>调查员（PL）</dt><dd>你以酒馆设置中的玩家身份调查。选择一位角色担任守秘人，也可邀请其他角色当 AI 队友。</dd></div>
       <div><dt>技能检定</dt><dd>通常掷 D20，点数加技能修正后需达到目标值 10／14／18。优势取两骰高值，劣势取低值。D100 按百分比判定，点数不高于目标值即通过。</dd></div>
       <div><dt>生命与理智</dt><dd>生命（HP）或理智（SAN）归零时角色退场。仍可引入替补或继续推进结局。</dd></div>
       <div><dt>音乐</dt><dd>Dark Walk、Gloom Horizon — Music by Kevin MacLeod (incompetech.com)，CC BY 3.0。</dd></div>

@@ -76,38 +76,23 @@ vec3 sceneFoil(vec3 ink, vec2 p, float permission) {
   float pRuling = (.038*(.5+.5*cuts.x)+.095*cuts.y)*(.42+.58*window);
   return screenFoil(ground, permission * (silver * pRuling + (.38 + .62 * window) * (pCoarse.rgb * pCoarse.a * .32 + pFine.rgb * pFine.a * .24)));
 }
-float diamondDust(vec2 p) {
-  vec2 grid=vec2(88.,123.), g=p*grid, id=floor(g);
-  vec2 center=.20+.60*vec2(foilHash(id+19.),foilHash(id+29.));
-  vec2 d=fract(g)-center;
-  float size=.064+.05*foilHash(id+17.);
-  float aa=max(.035,max(fwidth(p.x)*grid.x,fwidth(p.y)*grid.y)*.55);
-  float point=1.-smoothstep(max(0.,size-aa),size+aa,length(d));
-  float twinkle=.40+.60*pow(.5+.5*cos(uTime*.76+6.283*foilHash(id+7.)+uTilt.x*3.),3.);
-  return point*twinkle;
-}
-vec3 frameFoil(vec2 p, float engraving, float plateValue) {
+vec3 frameFoil(vec2 p, float plateValue) {
   float frameTime=uTime*${UR_FRAME_FLOW_RATE};
   float refGate=frontOpalGate(p,uTilt,frameTime);
-  float grain=filteredSine(dot(p,vec2(1580.,790.))+2.*sin(p.y*11.));
   vec3 pearl=sRGBTransferEOTF(vec4(.93,.94,.97,1.)).rgb;
   float warmth=.5+.5*sin(dot(p,vec2(3.,-4.))+.7);
   pearl+=mix(vec3(-.012,.001,.010),vec3(.029,.012,-.030),warmth);
-  pearl*=.84+.16*plateValue+.012*grain+.025*engraving;
-  vec3 fire=opalSpectrum(dot(p,vec2(1.79,1.16))+dot(uTilt,vec2(1.21,-.78))+.12*sin(frameTime*.57)+engraving*.035);
-  vec3 metal=mix(pearl,fire*(.97+.025*grain),refGate*.95);
+  pearl*=.84+.16*plateValue;
+  vec3 fire=opalSpectrum(dot(p,vec2(1.79,1.16))+dot(uTilt,vec2(1.21,-.78))+.12*sin(frameTime*.57));
+  vec3 metal=mix(pearl,fire*.97,refGate*.95);
   float edge=lineFalloff(.0007,.0027,borderDistance(p));
-  vec3 dustTint=mix(vec3(.38,.34,.30),fire*.50,.32);
   if(uIsFoil>.5) {
     float slash;
     float coat=kiraSweepMask(p,slash);
     vec3 prismSpark=kiraPrism(dot(p,vec2(2.4,1.7))+uTime*.15);
-    metal=mix(metal,prismSpark*(1.05+.05*grain),engraving*coat*.48);
     metal+=prismSpark*edge*.20*coat;
-    dustTint=mix(dustTint,prismSpark*1.45,.85*coat);
   }
-  float dustMult = uIsFoil > .5 ? 1.45 : 1.0;
-  return metal + (.045+.10*refGate)*edge + diamondDust(p)*dustTint*dustMult;
+  return metal + (.045+.10*refGate)*edge;
 }
 vec3 characterSpeckles(vec2 p) {
   vec2 count=vec2(42.,58.), grid=p*count, id=floor(grid)+seed;

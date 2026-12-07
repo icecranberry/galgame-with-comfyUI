@@ -5,8 +5,6 @@ import { makeCanvas, random } from './print.js'
 export const fieldWidth = 1.9
 export const fieldAbove = 0.84
 export const fieldBelow = 0.055
-const width = 352
-const height = Math.round(width * (fieldAbove + fieldBelow) / fieldWidth)
 const samples = 512
 const layers = 3
 
@@ -33,7 +31,7 @@ export function prismReflection(tear, reduced) {
 
 // Diffraction from a hot point at the lip. Its horizontal streak stays close to
 // the wrapper, so it is still readable when the tops of the plumes are offscreen.
-function bakePrismFlare(spread) {
+function bakePrismFlare(spread, width, height) {
   const radiance = new Float32Array(width * height)
   for (let y = 0; y < height; y++) {
     const h = fieldAbove - (y + 0.5) / height * (fieldAbove + fieldBelow)
@@ -70,7 +68,7 @@ export function packFlashReflection(tear, reduced) {
 
 // Each sample traces a fixed ray back to the foil slit. Animate its intensity
 // along that path so the contour and the point of emission stay registered.
-function bakeVolume(tier) {
+function bakeVolume(tier, width, height) {
   const spreadWidth = tier.burst?.spread ?? fieldWidth
   const rng = random(7193)
   const folds = Array.from({ length: 27 }, () => ({
@@ -125,7 +123,7 @@ function bakeVolume(tier) {
       }
     }
   }
-  const flare = tier.burst?.spread ? bakePrismFlare(spreadWidth) : null
+  const flare = tier.burst?.spread ? bakePrismFlare(spreadWidth, width, height) : null
   return { origins, energy, core, plumes, flare, filaments }
 }
 
@@ -146,7 +144,9 @@ function mistNoise() {
   return noise
 }
 
-export function createPackRadiance() {
+export function createPackRadiance(light = false) {
+  const width = light ? 176 : 352
+  const height = Math.round(width * (fieldAbove + fieldBelow) / fieldWidth)
   const canvas = makeCanvas(width, height)
   const ctx = canvas.getContext('2d')
   const image = ctx.createImageData(width, height)
@@ -169,7 +169,7 @@ export function createPackRadiance() {
     const frame = reduced ? -1 : Math.floor(time * 30)
     if (tier === lastTier && frame === lastFrame && progress === lastProgress && exit === lastExit &&
         strength === lastStrength && direction === lastDirection && phase === lastPhase) return false
-    if (tier !== lastTier) volume = bakeVolume(tier)
+    if (tier !== lastTier) volume = bakeVolume(tier, width, height)
     lastTier = tier
     lastFrame = frame
     lastProgress = progress

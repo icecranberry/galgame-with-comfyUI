@@ -624,6 +624,21 @@ export function drawBackReflection(ctx, width, height, rank, tiltX, tiltY, time 
       const foil = ctx.createLinearGradient(94+pitch*490,364,542+pitch*490,203)
       for (const [at,ink] of [[0,'#607186'],[.27,'#8f9fb0'],[.48,'#f4f8ff'],[.57,'#cbd7e3'],[.81,'#66778b'],[1,'#8594a4']]) foil.addColorStop(at,ink)
       standardBackDie(ctx, rank, foil)
+      if (foilSweep > 0) {
+        ctx.save()
+        clipKiraSweep(ctx, WIDTH, HEIGHT, foilSweep)
+        ctx.globalCompositeOperation = 'screen'
+        const gate = .20 + .80 * Math.min(1, Math.hypot(tiltX, tiltY) / .32)
+        const shift = pitch * 490
+        const rainbow = ctx.createLinearGradient(65 + shift, 90, 575 + shift, 790)
+        for (const [at, ink] of [[0,'#62dfff00'],[.22,'#62dfff24'],[.43,'#a27bff38'],[.59,'#ff91cf3b'],[.76,'#ffe9ab24'],[1,'#62dfff00']]) rainbow.addColorStop(at, ink)
+        ctx.globalAlpha = gate * .48
+        ctx.fillStyle = rainbow
+        ctx.fillRect(0,0,WIDTH,HEIGHT)
+        ctx.globalAlpha = gate
+        standardBackDie(ctx, rank, rainbow)
+        ctx.restore()
+      }
     }
     ctx.restore()
     return

@@ -248,10 +248,10 @@ export default function register(ctx) {
     })
   }
   post('/draw', (id, { characterName, drawPoints }) => {
-    if (typeof characterName !== 'string' || !characterName.trim()) throw fail('请选择邻舍')
+    if (typeof characterName !== 'string' || !characterName.trim()) throw fail('请选择角色')
     const previous = ctx.db.load(id)
     if (previous) {
-      if (previous.state.characterName !== characterName) throw fail('这一局已选定其他邻舍', 409)
+      if (previous.state.characterName !== characterName) throw fail('这一局已选定其他角色', 409)
       return restore(id)
     }
     const profile = host.profile(characterName, { drawOnly: true })

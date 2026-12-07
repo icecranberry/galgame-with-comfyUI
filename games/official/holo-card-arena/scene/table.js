@@ -36,6 +36,10 @@ export function deckCaseFrame(count) {
 }
 // The matchup plaque sits midway between the two four-card rows.
 export const royalePlaqueY = 0.70
+export function homePreviewFrame(total, portrait = false) {
+  if (portrait && total === 3) return { width: 3.5, height: 3.45 }
+  return { width: total === 1 ? 1.98 : total === 2 ? 3.48 : 4.28, height: 2.52 }
+}
 export function arenaSlots(fighters, options = {}) {
   const friendly = fighters.filter((f) => f.side === 'player'),
     enemy = fighters.filter((f) => f.side !== 'player')
@@ -53,10 +57,22 @@ export function arenaSlots(fighters, options = {}) {
   })
   if (preview) {
     if (!friendly.length) sides.push(placeholder('player', 0))
-    if (!enemy.length) {
+    if (!enemy.length && !options.homePreview) {
       const slots = options.mode === 'royale' ? 4 : isTeamMode(options.mode) ? 3 : 1
       for (let i = 0; i < slots; i++) sides.push(placeholder('enemy', i))
     }
+  }
+  if (options.homePreview) {
+    return sides.map((f, i) => {
+      const center = sides.length !== 3 || i === 0
+      const side = sides.length === 2 ? i * 2 - 1 : center ? 0 : i === 1 ? -1 : 1
+      if (options.portraitPreview && sides.length === 3) {
+        return { f, x: side * .93, y: center ? -.46 : .53, z: center ? .38 : -.16,
+          scale: center ? 1.08 : .91, roll: side * -.045, yaw: side * -.10 }
+      }
+      return { f, x: side * (center ? .86 : 1.36), y: center ? .03 : .14, z: center ? .38 : -.16,
+        scale: sides.length === 2 ? .96 : center ? 1.04 : .86, roll: side * -.045, yaw: side * -.10 }
+    })
   }
   const players = sides.filter((f) => f.side === 'player'),
     foes = sides.filter((f) => f.side !== 'player')
@@ -116,8 +132,8 @@ export function openingArenaLineup(fighters, mode) {
 }
 export function compactArenaFrame(total, portrait, battle = false) {
   if (battle && total === 5) return portrait ? { width: 3.65, height: 4.75 } : { width: 9.3, height: 4.05 }
-  if (battle && total > 2) return portrait ? { width: 3.2, height: 6.08 } : { width: 4.85, height: 3.25 }
-  if (portrait) return { width: total > 2 ? 3.0 : 1.84, height: battle ? 5.32 : 4.67 }
+  if (battle && total > 2) return portrait ? { width: 3.62, height: 6.08 } : { width: 4.85, height: 3.25 }
+  if (portrait) return { width: total > 2 ? 3.0 : 1.84, height: battle ? 5.7 : 4.67 }
   return { width: total > 2 ? 4.6 : 3.46, height: 2.43 }
 }
 // Anchor captions to the lowest edge of the resting slot, including its printed tilt.
@@ -137,6 +153,7 @@ export function arenaCardSilhouette(corners, depth) {
 }
 export function compactArenaSlots(slots, pair, portrait, battle = false) {
   const front = slots.filter(({ f }) => pair.includes(f.key)).sort((a, b) => a.x - b.x || a.y - b.y)
+  const teamRows = battle && slots.length === 6
   let reserve = 0
   return slots.map((slot) => {
     const index = front.indexOf(slot)
@@ -150,8 +167,18 @@ export function compactArenaSlots(slots, pair, portrait, battle = false) {
     }
     if (index >= 0) {
       const side = index === 0 ? -1 : 1
-      return { ...slot, x: side * (portrait ? 0.095 : 0.84), y: portrait ? -side * (battle ? 1.46 : 1.135) : 0,
+      return { ...slot, x: side * (portrait ? 0.095 : 0.84), y: portrait ? -side * (battle ? 1.46 : 1.135) + (battle && side < 0 ? .10 : 0) : 0,
         z: 0.17, scale: 1, yaw: -side * 0.05, roll: side * 0.026 }
+    }
+    if (teamRows) {
+      const side = slot.f.side === 'player' ? 1 : -1
+      const wing = Math.abs(slot.x) < 3.3 ? -1 : 1
+      if (!portrait) {
+        return { ...slot, x: -side * 1.78, y: -wing * .59, z: -.22 - wing * .04, scale: .58,
+          yaw: side * .10, roll: -side * .038 }
+      }
+      return { ...slot, x: wing * 1.23, y: side * 1.46 + .27 + (side > 0 ? .10 : 0), z: -0.22, scale: .72,
+        yaw: -wing * .07, roll: wing * .025 }
     }
     const side = reserve % 2 === 0 ? -1 : 1
     const row = Math.floor(reserve++ / 2)
@@ -159,19 +186,20 @@ export function compactArenaSlots(slots, pair, portrait, battle = false) {
       z: -0.22, scale: portrait ? 0.35 : 0.3, yaw: 0, roll: 0 }
   })
 }
-export function matchup(from, to) {
+export function matchup(from, to, vertical = false) {
   const attacker = from?.f,
     defender = to?.f
   if (!attacker?.classId || !defender?.classId || attacker.mystery || defender.mystery)
     return { top: 'VS', bottom: '对手待揭晓', active: false }
   // The upper card takes the right label when a royale column shares one X position.
-  const fromRight = from.x > to.x || (from.x === to.x && from.y > to.y)
+  const fromRight = vertical ? attacker.side === 'enemy' : from.x > to.x || (from.x === to.x && from.y > to.y)
   const attackerName = classNames[attacker.classId],
     defenderName = classNames[defender.classId]
   const base = advantage(attacker.classId, defender.classId)
   const factor = base + (base > 1 ? attacker.advantageBonus || 0 : 0)
   return {
-    top: fromRight ? defenderName + ' ← ' + attackerName : attackerName + ' → ' + defenderName,
+    top: fromRight ? defenderName + (vertical ? ' ↑ ' : ' ← ') + attackerName
+      : attackerName + (vertical ? ' ↓ ' : ' → ') + defenderName,
     bottom: (factor > 1 ? '克制  ×' : '伤害  ×') + factor.toFixed(2),
     active: factor > 1,
   }
@@ -580,10 +608,10 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   const slots = arenaSlots(fighters, options),
     entries = new Map()
   const fiveCard = options.mode === 'royale' && slots.length === 5
-  const floor = !options.compact || fiveCard ? arenaFloor(root) : null
+  const floor = (!options.compact && !options.homePreview) || fiveCard ? arenaFloor(root) : null
   if (fiveCard) floor.position.y = royalePodium.y
-  const plates = arenaPlaques(slots, options.preview)
-  const panel = options.compact ? null : displayTexture()
+  const plates = arenaPlaques(slots, options.preview && !options.homePreview)
+  const panel = options.compact || options.homePreview ? null : displayTexture()
   if (panel) {
     const plaque = mesh(
       root,
@@ -601,10 +629,13 @@ export function ArenaMat3D(prints, fighters, options = {}) {
       plaque.position.set(0, royalePlaqueY, 0.12)
     }
   }
-  const printWidth = slots.length > 2 ? prints.tableWidth : Math.min(1536, prints.detailWidth)
+  const printWidth = slots.length > 2 || options.compact || options.homePreview ? prints.tableWidth : Math.min(1536, prints.detailWidth)
   for (const [i, slot] of slots.entries()) {
     const { f, x, y, z, roll, scale, yaw } = slot
-    const card = HoloCard3D(prints, f, { printWidth, backFacing: !!f.mystery, fullBack: false })
+    const card = HoloCard3D(prints, f, {
+      printWidth, backFacing: !!f.mystery, fullBack: false, flatFront: f.compactArtwork,
+      compactEffects: f.compactArtwork ? options.preview ? 'display' : 'battle' : undefined,
+    })
     board.add(card)
     card.position.set(x, y, z)
     card.rotation.set(-0.018, yaw + (f.mystery ? Math.PI : 0), roll)
@@ -674,7 +705,7 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   function floatPreview(time, reduced) {
     for (const [i, slot] of slots.entries()) {
       const { card, tag, tagOffset } = entries.get(slot.f.key)
-      card.position.y = slot.y + previewCardLift(time, i, reduced)
+      card.position.y = slot.y + (options.homePreview ? 0 : previewCardLift(time, i, reduced))
       if (tag) tag.position.y = card.position.y - tagOffset
     }
   }

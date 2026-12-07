@@ -18,7 +18,7 @@
     const call = pending.get(message.id);
     if (!call) return;
     pending.delete(message.id); clearTimeout(call.timer);
-    if (message.error) call.reject(new Error(message.error)); else call.resolve(message.result);
+    if (message.error) call.reject(Object.assign(new Error(message.error), { status: message.status })); else call.resolve(message.result);
   });
   async function rpc(method, args = {}) {
     await ready;
@@ -39,7 +39,8 @@
       write: (sessionId, title, state, revision) => rpc('save.write', { sessionId, title, state, revision }), delete: sessionId => rpc('save.delete', { sessionId }) },
     ext: { request: (subPath, fetchOptions = {}) => rpc('ext', { subPath, fetchOptions }) },
     catalogPrints: { read: (id, signature) => rpc('holo.print.read', { id, signature }),
-      write: (id, signature, record) => rpc('holo.print.write', { id, signature, record }) },
+      write: (id, signature, record) => rpc('holo.print.write', { id, signature, record }),
+      thumbnail: url => rpc('holo.thumbnail', { url }) },
     holoAudio: {
       load: file => rpc('holo.audio.load', { file }),
       preferences: settings => rpc('holo.audio.preferences', { settings })

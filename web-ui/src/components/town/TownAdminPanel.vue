@@ -180,9 +180,9 @@
                 variant="primary" size="sm" :loading="busyFlags[`invite${detailNpc.id}`]"
                 @click="invite(detailNpc)"
               >
-邀请入邻舍（成为聊天角色）
+邀请成为聊天角色
 </linshe-button>
-              <div v-else class="ap-invited">已邀请入邻舍（角色 #{{ detailNpc.characterId }}，在聊天侧边栏可见）</div>
+              <div v-else class="ap-invited">已成为聊天角色（#{{ detailNpc.characterId }}，在聊天侧边栏可见）</div>
               <linshe-button variant="secondary" size="sm" :loading="busyFlags[`reroll${detailNpc.id}`]" @click="rerollNpc(detailNpc)">
                 重掷人设与作息
               </linshe-button>

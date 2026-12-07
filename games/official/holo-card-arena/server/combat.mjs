@@ -1,6 +1,6 @@
 import { battleCue } from '../battleCue.mjs'
 import { highStar, lowStar, isTeamMode, teamBonds } from '../bonds.mjs'
-import { classNames, curseWeaken, curseSpecialistWeaken } from '../classes.mjs'
+import { classNames, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, curseWeaken, curseSpecialistWeaken } from '../classes.mjs'
 import { skillById } from './skillsCatalog.mjs'
 
 const burstNames = { daily: '日常大暴走', festival: '盛夏三重奏', armored: '武装齐射', awakened: '乖离终章', parallel: '全灵基解放' }
@@ -9,18 +9,61 @@ const heal = (f, ratio) => { f.hp = Math.min(f.card.hp, f.hp + Math.round(f.card
 const shield = (f, ratio) => { f.shield += Math.round(f.card.hp * ratio) }
 const active = (f, key) => f.status[key]?.value || 0
 const baseAttack = f => f.permAtk ?? f.card.atk
+const awakeningPower = f => (f.awakening?.remaining || 0) / 3
+const awakenedAs = (f, id) => f.card.classId === id ? awakeningPower(f) : 0
+const casterTurns = f => f.team.levels.specialist ? f.team.turns : f.actions
+const asPercent = ratio => `${Math.round(ratio * 100)}%`
+const saberKill = { heal: .38, attack: .45 }
+const casterEcho = { damage: 1.25, drain: .95 }
+const shielderAwakening = { entryShield: .32, killShield: .28 }
+const rangerAwakening = { dodge: .17, killHeal: .32 }
+const exAwakening = {
+  reserveVulnerability: .10,
+  reserveDamage: .03,
+  calamitySteal: .05,
+  ailmentDamage: .12,
+  ailmentDrain: .10,
+  decoyRetaliation: .12,
+}
+const awakenings = {
+  caster: { title: '超载咏唱', name: '超载咏唱・禁咒连弹',
+    traits: `叠攻至 40% · 首动释放周期技 · ${asPercent(casterEcho.damage)} 必中余震`,
+    detail: `叠攻上限 40%，首动释放周期技。每次出手追加 ${asPercent(casterEcho.damage)} 攻击力的必中余震，穿透 50% 护盾与减伤，吸血 ${asPercent(casterEcho.drain)}。` },
+  ex: { title: '深渊万厄', name: '深渊万厄・亡魂献祭', traits: '登场碎盾 · 替补挂厄印 · 一次锁血反晕',
+    detail: `登场碎盾驱散，扣敌将 18% 当前生命，给替补挂厄印。命中减攻并随机加灾厄，打异常目标增伤 ${asPercent(exAwakening.ailmentDamage)}、吸血 ${asPercent(exAwakening.ailmentDrain)}。首次致死锁至 15% 生命，免当回合余伤并反击晕眩。` },
+  saber: { title: '百战断钢', name: '百战断钢', traits: `暴击率 +18% · 击杀回血 ${asPercent(saberKill.heal)} · 击杀叠攻 +${asPercent(saberKill.attack)}`,
+    detail: `暴击率 +18%，基础暴击倍率由 1.65 提高到 1.95。每次击杀回复 ${asPercent(saberKill.heal)} 最大生命并永久获得 +${asPercent(saberKill.attack)} 攻击。` },
+  shielder: { title: '一夫当关', name: '一夫当关', traits: `登场盾 ${asPercent(shielderAwakening.entryShield)} · 减伤 15% · 真实反震 20% · 击杀净化续盾`,
+    detail: `入场获得 ${asPercent(shielderAwakening.entryShield)} 最大生命护盾，常驻减伤 15%，将受击原始伤害的 20% 真伤反震，可叠加三重装反震。每次击杀净化全部异常并把护盾刷新到至少 ${asPercent(shielderAwakening.killShield)} 最大生命。` },
+  ranger: { title: '孤影疾袭', name: '孤影疾袭', traits: `闪避率 +${asPercent(rangerAwakening.dodge)} · 75% 必中反击 · 击杀回血与抢拍`,
+    detail: `闪避率 +${asPercent(rangerAwakening.dodge)}，闪避后必定以 75% 攻击力必中反击。每次击杀回复 ${asPercent(rangerAwakening.killHeal)} 最大生命并立即额外行动一次。` },
+}
 function status(f, key, value, turns) {
   f.status[key] = { value, until: f.turn + turns }
 }
+function applySilence(f, turns) {
+  const remaining = (f.status.silence?.until ?? f.turn) - f.turn
+  status(f, 'silence', 1, Math.max(turns, remaining))
+}
 function attackBonus(f) {
-  return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, 'inspired')
+  return f.buffs.reduce((sum, bonus) => sum + bonus, 0) + active(f, 'inspired') + (f.awakening?.killAttack || 0)
 }
 function attackStat(f) {
+  let casterBonus = 0
+  if (f.card.classId === 'caster') {
+    const cap = f.team.levels.specialist ? casterSpecialistAttackCap : casterAttackCap
+    const stacked = (casterTurns(f) - (f.casterClearedTurns || 0)) * casterAttackStep
+    casterBonus = Math.min(stacked, cap) / 100
+    if (f.awakening) {
+      const overload = Math.min(40, f.awakening.entryStack + f.actions * casterAttackStep)
+      casterBonus += Math.max(0, overload / 100 - casterBonus) * awakeningPower(f)
+    }
+  }
   const curse = active(f, 'curse')
   const swapped = active(f, 'swappedAtk')
-  if (swapped) return swapped * (1 - curse)
+  if (swapped) return swapped * (1 + casterBonus - curse)
   return baseAttack(f) * Math.max(.1,
-    1 + attackBonus(f) - f.penalty - Math.max(active(f, 'weak'), curse) - active(f, 'frost'))
+    1 + casterBonus + attackBonus(f) - f.penalty - Math.max(active(f, 'weak'), curse) - active(f, 'frost'))
 }
 function clearBuff(f, one = false) {
   if (f.shield) {
@@ -36,14 +79,14 @@ function clearBuff(f, one = false) {
   f.bonusResistance = one ? Math.max(0, f.bonusResistance - (f.passive.growth?.resistance || 0)) : 0
 }
 function cleanse(f) {
-  for (const key of ['weak', 'curse', 'frost', 'silence', 'swappedAtk']) delete f.status[key]
+  for (const key of ['weak', 'curse', 'frost', 'silence', 'swappedAtk', 'doomMark', 'calamity']) delete f.status[key]
   f.dots = []
   f.penalty = f.vulnerable = f.skip = 0
   f.skipReason = ''
 }
 function hasAilment(f) {
   return f.dots.length || f.skip || f.penalty || f.vulnerable ||
-    ['weak', 'curse', 'frost', 'silence'].some(key => active(f, key))
+    ['weak', 'curse', 'frost', 'silence', 'doomMark', 'calamity'].some(key => active(f, key))
 }
 function markEffect(effects, fighter, kind) {
   const target = fighter.card.key
@@ -58,13 +101,18 @@ export function combat(mode, fighters, random, advantage) {
       next: random() - (card.classId === 'ranger' ? .42 : 0),
       turn: 0, actions: 0, uses: 0, skip: 0, buffs: [], penalty: 0, vulnerable: 0, status: {},
       maxMissingHp: 0, stacks: 0, bonusResistance: 0, immune: !!p.immunity, immuneTick: -1,
-      lock: p.lock, fought: false, permAtk: null, chargeStacks: 0, lastStandLeft: 0, extraStreak: 0 }
+      lock: p.lock, fought: false, permAtk: null, chargeStacks: 0, lastStandLeft: 0 }
   })
   // Keep the normal initiative clock after a priority opener.
   const firstSlot = Math.min(...board.map(f => f.next))
-  for (const f of board) if (f.passive.priority) f.next = firstSlot - .01 + f.next * .001
-  let tick = 0
+  for (const f of board) if (f.passive.priority) {
+    f.regularOpener = f.next
+    f.next = firstSlot - .01 + f.next * .001
+  }
+  let tick = 0, lastActor, chainedExtraTurns = 0
   const events = [], fallen = [], hotPotatoes = []
+  const bombRound = new Set()
+  const roundParticipant = f => relay ? f.team : f
   // A single activation can pay HP, strike several times and then heal.
   // Attach its announcement to the first resulting replay event, including simultaneous counters.
   const pendingCasts = []
@@ -91,8 +139,11 @@ export function combat(mode, fighters, random, advantage) {
     for (const f of members) f.team = team
   }
   const players = teams.player.members
+  const deployed = new Set(Object.values(teams).flatMap(team => team.members.slice(0, 1)))
+  const lastKnockout = new Map()
   const living = () => board.filter(f => f.hp > 0)
-  const opponents = f => living().filter(t => t !== f && (mode === 'royale' || t.team !== f.team))
+  const areOpponents = (f, t) => f !== t && (mode === 'royale' || f.team !== t.team)
+  const opponents = f => living().filter(t => areOpponents(f, t))
   function event(f, t, type, text, damage = 0, extra = {}) {
     const lucky = !!extra.skillId && f.skill?.chance === .05
     const snapshot = { actor: f.card.key, target: t.card.key, type, damage, hp: t.hp, actorHp: f.hp, shield: t.shield, lucky,
@@ -133,8 +184,13 @@ export function combat(mode, fighters, random, advantage) {
     const s = f.skill
     if (!s?.trigger.includes(timing) || f.uses >= s.maxTriggers) return null
     const p = s.params
+    if (p.everyNTurns && f.awakening && f.card.classId === 'caster' && f.actions === 1 &&
+        (timing === 'turn' || timing === 'attack')) {
+      f.awakening.cycleOffset ??= p.everyNTurns - (turn % p.everyNTurns)
+    }
     if ((timing === 'turn' || timing === 'attack' || p.onTurn) && active(f, 'silence')) return null
-    if ((p.everyNTurns || p.onTurn) && turn !== p.onTurn && !(p.everyNTurns && turn % p.everyNTurns === 0)) return null
+    const cycleTurn = turn + (f.awakening?.cycleOffset || 0)
+    if ((p.everyNTurns || p.onTurn) && turn !== p.onTurn && !(p.everyNTurns && cycleTurn % p.everyNTurns === 0)) return null
     if (p.second && t.turn < turn || p.needsAilment && !hasAilment(t)) return null
     if (p.stealShieldOrBuff && !t.shield && !attackBonus(t)) return null
     if (turn !== p.guaranteedTurn && s.chance < 1 && random() >= s.chance) return null
@@ -173,27 +229,31 @@ export function combat(mode, fighters, random, advantage) {
     markEffect(pendingEffects, f, 'debuff')
   }
   function stealAttack(f, t, ratio, effects) {
-    if (resist(t, 'steal')) return
+    if (resist(t, 'steal')) return false
     const stolen = attackStat(t) * ratio
     t.penalty += stolen / baseAttack(t)
     f.buffs.push(stolen / baseAttack(f))
     markEffect(effects, f, 'buff')
     markEffect(effects, t, 'debuff')
+    return true
   }
   function openCurseBox(f, t) {
     const outcome = Math.floor(random() * 4)
     const label = ['[盲盒] 晕眩1回合', '[盲盒] 沉默2回合', '[盲盒] 扣除25%当前生命', '[盲盒] 偷取25%攻击'][outcome]
+    let blocked = false
     switch (outcome) {
       case 0:
-        if (!resist(t, 'stun')) {
+        blocked = resist(t, 'stun')
+        if (!blocked) {
           t.skip++
           t.skipReason = '[晕眩]'
           markEffect(pendingEffects, t, 'debuff')
         }
         break
       case 1:
-        if (!resist(t, 'silence')) {
-          status(t, 'silence', 1, 2)
+        blocked = resist(t, 'silence')
+        if (!blocked) {
+          applySilence(t, 2)
           markEffect(pendingEffects, t, 'debuff')
         }
         break
@@ -201,24 +261,51 @@ export function combat(mode, fighters, random, advantage) {
         hit(f, t, t.hp * .25, 'skill', label, 1, { skillId: f.skill.id })
         return
       case 3:
-        stealAttack(f, t, .25, pendingEffects)
+        blocked = !stealAttack(f, t, .25, pendingEffects)
         break
     }
-    skillEvent(f, t, ' ' + label)
+    skillEvent(f, t, ' ' + label + (blocked ? '（已抵消）' : ''))
+  }
+  function applyCurse(f, t, contact, effects) {
+    const awakened = awakenedAs(f, 'ex')
+    if (!awakened && f.actions % 2 !== 1) return
+    const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken
+    status(t, 'curse', percent / 100, 1)
+    markEffect(effects, t, 'debuff')
+    contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`
+    if (!awakened) return
+    const roll = Math.floor(random() * 4)
+    const labels = ['易伤', '沉默 1 回合', `偷取 ${asPercent(exAwakening.calamitySteal)} 攻击`, '延长异常 1 回合']
+    let blocked = false
+    switch (roll) {
+      case 0:
+        status(t, 'calamity', .15, 1)
+        break
+      case 1:
+        blocked = resist(t, 'silence')
+        if (!blocked) applySilence(t, 1)
+        break
+      case 2:
+        blocked = !stealAttack(f, t, exAwakening.calamitySteal, effects)
+        break
+      case 3:
+        for (const key of ['weak', 'curse', 'frost', 'silence', 'swappedAtk', 'doomMark', 'calamity']) {
+          if (t.status[key]) t.status[key].until++
+        }
+        for (const dot of t.dots) dot.turns++
+        if (t.skip) t.skip++
+        break
+    }
+    contact.text += ` [百厄缠身] ${labels[roll]}${blocked ? '（已抵消）' : ''}。`
   }
   function onContact(f, t, p, contact) {
     // Contact may resolve after damage reactions. Keep its ink on the original hit.
     const effects = contact ? contact.statusEffects || [] : pendingEffects
-    if (contact && f.card.classId === 'ex' && f.actions % 2 === 1) {
-      const percent = f.team.levels.specialist ? curseSpecialistWeaken : curseWeaken
-      status(t, 'curse', percent / 100, 1)
-      markEffect(effects, t, 'debuff')
-      contact.text += ` [${classNames.ex}] ${name(t)}下回合攻击降低 ${percent}%。`
-    }
+    if (contact && f.card.classId === 'ex' && (!f.awakening || contact.damage || contact.absorbed)) applyCurse(f, t, contact, effects)
     if (p.weaken) status(t, 'weak', p.weaken, p.duration)
     if (p.frost) status(t, 'frost', p.frost, p.duration)
     if (p.silence && !resist(t, 'silence')) {
-      status(t, 'silence', 1, p.silence)
+      applySilence(t, p.silence)
       markEffect(pendingEffects, t, 'debuff')
       skillEvent(f, t, ' 🟣 [沉默] 封锁了对手的技能！')
     }
@@ -245,16 +332,25 @@ export function combat(mode, fighters, random, advantage) {
     if (p.curseBox) openCurseBox(f, t)
   }
   function passBomb(bomb, target, detail) {
+    const sender = bomb.holder
     bomb.holder = target
     markEffect(pendingEffects, target, 'debuff')
-    event(bomb.source, target, 'skill', name(target) + ' ' + detail + '（剩余' + bomb.turns + '回合）。')
+    const remaining = bomb.rounds ? '（剩余' + bomb.rounds + '轮）' : '（即将引爆）'
+    event(sender, target, 'skill', name(target) + ' ' + detail + remaining + '。', 0, { bombRounds: bomb.rounds })
   }
-  function tickBombs(f) {
-    for (const bomb of hotPotatoes.filter(bomb => bomb.holder === f)) {
-      if (!f.hp || bomb.holder !== f || --bomb.turns > 0) continue
+  function finishBombRound(standing) {
+    if (!hotPotatoes.length || lastActor?.regularNext !== undefined ||
+        !standing.every(f => bombRound.has(roundParticipant(f)))) return false
+    bombRound.clear()
+    // Count completed regular rounds, with a relay team occupying one seat.
+    const ready = hotPotatoes.filter(bomb => --bomb.rounds === 0)
+    for (const bomb of ready) {
+      if (!hotPotatoes.includes(bomb)) continue
       hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1)
+      const f = bomb.holder
       hit(bomb.source, f, f.card.hp * bomb.pct, 'skill', '延时雷引爆', 1, { cue: 'dot', dotType: 'mine' })
     }
+    return ready.length > 0
   }
   function relayDeath(f) {
     if (!relay) return
@@ -272,6 +368,82 @@ export function combat(mode, fighters, random, advantage) {
       event(next, next, 'relay', name(next) + '「另一个我，这次换我上！」')
     }
   }
+  function awaken(f, t, marked) {
+    const kit = awakenings[f.card.classId]
+    const casterCap = f.team.levels.specialist ? casterSpecialistAttackCap : casterAttackCap
+    const inherited = Math.min(casterTurns(f) * casterAttackStep, casterCap)
+    f.awakening = { remaining: 3, kills: 0, killAttack: 0, entryStack: inherited + 8, decoy: f.card.classId === 'ex' }
+    markEffect(pendingEffects, f, 'buff')
+    const presentation = { awakening: kit, entryFrom: lastKnockout.get(f.team)?.target, cue: 'awakening' }
+    if (f.card.classId === 'ex') {
+      for (const reserve of marked) {
+        status(reserve, 'doomMark', exAwakening.reserveVulnerability, 3)
+        reserve.dots.push({ type: 'curse', source: f, turns: 3, power: reserve.card.hp * exAwakening.reserveDamage })
+        markEffect(pendingEffects, reserve, 'debuff')
+      }
+      presentation.marked = marked.map(reserve => reserve.card.key)
+      const shieldBefore = t.shield
+      clearBuff(t)
+      delete t.status.soulLink
+      t.stacks = 0
+      if (t.card.classId === 'caster') t.casterClearedTurns = casterTurns(t)
+      markEffect(pendingEffects, t, 'debuff')
+      const result = applyHit(f, t, t.hp * .18, 'awakening', `觉醒「${kit.name}」· 全员种厄`, 1,
+        { ...presentation, shieldBefore, shieldBroken: shieldBefore > 0 })
+      if (result) settle(result)
+      else event(f, t, 'awakening', `${name(f)} 觉醒「${kit.name}」 · 驱散并刻下厄印。`, 0,
+        { ...presentation, shieldBefore, shieldBroken: shieldBefore > 0 })
+    } else {
+      if (f.card.classId === 'shielder') shield(f, shielderAwakening.entryShield)
+      event(f, t, 'awakening', `${name(f)} 觉醒「${kit.name}」。`, 0, presentation)
+    }
+  }
+  function relayEntry(f, t, standing) {
+    if (!relay || deployed.has(f)) return false
+    deployed.add(f)
+    if (!awakenings[f.card.classId] || f.team.members.length !== 3 || t.team.members.length !== 3 ||
+        standing.length !== 4 || !t.team.members.every(enemy => enemy.hp > 0)) return false
+    const knockout = lastKnockout.get(f.team)
+    if (knockout) knockout.awakeningEntry = f.card.key
+    awaken(f, t, t.team.members.filter(enemy => enemy !== t))
+    return true
+  }
+  function extraTurn(f) {
+    if (f.regularNext !== undefined) {
+      f.queuedTurns = (f.queuedTurns || 0) + 1
+      return
+    }
+    f.regularNext = f.next
+    f.next = Math.min(...living().map(fighter => fighter.next)) - .01
+  }
+  function awakeningKill(f, defeated, snapshot) {
+    const champion = defeated.team === teams.player ? teams.enemy.members.find(x => x.awakening && x.hp) :
+      players.find(x => x.awakening && x.hp)
+    if (!champion) return
+    const state = champion.awakening
+    state.remaining = defeated.team.members.filter(enemy => enemy.hp).length
+    const credited = champion === f
+    if (credited) state.kills++
+    snapshot.awakeningProgress = { actor: champion.card.key, remaining: state.remaining, kills: state.kills, credited }
+    if (!credited) return
+    const before = f.hp
+    const id = f.card.classId
+    if (id === 'saber') {
+      heal(f, saberKill.heal)
+      state.killAttack += saberKill.attack
+    } else if (id === 'shielder') {
+      cleanse(f)
+      for (const bomb of hotPotatoes.filter(bomb => bomb.holder === f)) hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1)
+      f.shield = Math.max(f.shield, Math.round(f.card.hp * shielderAwakening.killShield))
+    } else if (id === 'ranger') {
+      heal(f, rangerAwakening.killHeal)
+      if (state.remaining) extraTurn(f)
+    } else return
+    const label = { saber: '斩将回魂', shielder: '守城续盾', ranger: '连杀抢拍' }[id]
+    markEffect(pendingEffects, f, 'buff')
+    event(f, f, 'awakeningEffect', `${name(f)} · ${label}。`, 0,
+      { awakeningEffect: label, healed: f.hp - before, cue: id === 'shielder' ? 'status' : 'heal' })
+  }
   // Apply HP changes before resolving reactions. A table flip applies both hits
   // first, so a lock, deathrattle or relay cannot interrupt the other half.
   function applyHit(f, t, power, type, label, pierce = 0, extra = {}, shieldPierce = pierce, reduction = 0) {
@@ -279,9 +451,11 @@ export function combat(mode, fighters, random, advantage) {
     const armor = (t.card.classId === 'shielder' ? .85 : 1) *
       Math.max(0, 1 - (t.passive.resistance || 0) - t.bonusResistance)
     const direct = power * pierce
-    const normal = power * (1 - pierce) * (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) * armor * (1 - reduction)
+    const vulnerability = (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) *
+      (1 + active(t, 'doomMark')) * (1 + active(t, 'calamity'))
+    const normal = power * (1 - pierce) * vulnerability * armor * (1 - reduction) * (1 - .15 * awakenedAs(t, 'shielder'))
     const raw = Math.max(1, Math.round(direct + normal))
-    const bypass = Math.min(raw, Math.round(power * shieldPierce))
+    const bypass = shieldPierce === 1 ? raw : Math.min(raw, Math.round(power * shieldPierce))
     const shieldBefore = t.shield
     const absorbed = Math.min(t.shield, raw - bypass)
     t.shield -= absorbed
@@ -289,7 +463,14 @@ export function combat(mode, fighters, random, advantage) {
     if (t.passive.repeatLock && before > 1) t.lock = t.passive.lock
     t.hp = Math.max(extra.nonlethal ? 1 : 0, t.hp - raw + absorbed)
     let locked = false
-    if (!t.hp && t.lock !== undefined) {
+    const decoy = !t.hp && t.awakening?.decoy
+    if (decoy) {
+      t.hp = Math.max(1, Math.round(t.card.hp * .15))
+      t.awakening.decoy = false
+      t.immuneTick = tick
+      label += ' [锁血]「替身稻草人」'
+      markEffect(pendingEffects, t, 'buff')
+    } else if (!t.hp && t.lock !== undefined) {
       locked = true
       announce(t)
       t.hp = Math.max(1, Math.round(t.card.hp * t.lock))
@@ -298,7 +479,8 @@ export function combat(mode, fighters, random, advantage) {
       if (t.passive.lockImmuneTick) t.immuneTick = tick
       if (t.passive.lastStand) {
         t.lastStandLeft = 1
-        status(t, 'inspired', t.passive.lockInspired, 2)
+        // The bonus is for the final strike, even if intervening turns are skipped.
+        status(t, 'inspired', t.passive.lockInspired, Infinity)
         markEffect(pendingEffects, t, 'buff')
       }
       if (t.passive.feign) {
@@ -311,12 +493,12 @@ export function combat(mode, fighters, random, advantage) {
     if (t.hp && t.passive.missingHpScale && missingHp > t.maxMissingHp) markEffect(pendingEffects, t, 'buff')
     t.maxMissingHp = Math.max(t.maxMissingHp, missingHp)
     const damage = Math.max(0, before - t.hp)
-    if (f !== t) f.damage += damage
+    if (areOpponents(f, t)) f.damage += damage
     const snapshot = event(f, t, type, name(f) + ' ' + label + '，' + name(t) + ' −' + damage + (t.hp ? '。' : '，退场！'), damage, {
       shieldBefore, ...extra, absorbed, shieldBroken: !!extra.shieldBroken || absorbed > 0 && !t.shield,
       blocked: absorbed === raw, ...(reduction > 0 ? { reduced: true } : {}),
     })
-    return { f, t, before, damage, locked, type, snapshot }
+    return { f, t, before, damage, locked, decoy, power, type, snapshot }
   }
   function threshold(f, foe, before) {
     const p = f.passive.rescue || f.passive
@@ -329,12 +511,14 @@ export function combat(mode, fighters, random, advantage) {
       setGamble(f, success)
       if (success) {
         const myRatio = f.hp / f.card.hp
-        const foeRatio = foe.hp / foe.card.hp
+        const foeBefore = foe.hp
+        const foeRatio = foeBefore / foe.card.hp
         f.hp = Math.max(1, Math.min(f.card.hp, Math.round(f.card.hp * foeRatio)))
         foe.hp = Math.max(1, Math.min(foe.card.hp, Math.round(foe.card.hp * myRatio)))
         markEffect(pendingEffects, f, 'buff')
         markEffect(pendingEffects, foe, 'debuff')
         skillEvent(f, foe, ' 🟡 [绝境] 血线触发！双方互换生命比例。')
+        threshold(foe, f, foeBefore)
       } else {
         hit(f, f, f.card.hp * p.failCostMax, 'skill', f.skill.logTemplate + ' 🟡 [绝境] 血线触发！换血失败', 1,
           { skillId: f.skill.id, nonlethal: true })
@@ -353,15 +537,20 @@ export function combat(mode, fighters, random, advantage) {
   }
   function settle(result) {
     if (!result) return
-    const { f, t, before, damage, locked, type } = result
+    const { f, t, before, damage, locked, decoy, power, type, snapshot } = result
     const link = active(t, 'soulLink')
-    const opposedHit = damage > 0 && f !== t
-    const foe = f !== t && f.hp && (mode === 'royale' || f.team !== t.team) ? f : opponents(t)[0]
+    const hostile = areOpponents(f, t)
+    const opposedHit = damage > 0 && hostile
+    const foe = hostile && f.hp ? f : opponents(t)[0]
     if (!t.hp) {
       if (t.retired) return
       t.retired = true
       fallen.push(t)
-      if (f !== t) f.kills++
+      if (hostile) f.kills++
+      if (relay) {
+        lastKnockout.set(t.team, snapshot)
+        awakeningKill(f, t, snapshot)
+      }
       if (t.passive.deathFraction && foe) {
         announce(t)
         hit(t, foe, foe.hp * t.passive.deathFraction, 'skill', '🔴 [亡语]「' + t.skill.name + '」', 1,
@@ -375,14 +564,25 @@ export function combat(mode, fighters, random, advantage) {
       }
       relayDeath(t)
     } else {
+      if (decoy && hostile && f.hp) {
+        f.skip = Math.max(1, f.skip)
+        f.skipReason = '[晕眩]'
+        markEffect(pendingEffects, f, 'debuff')
+        hit(t, f, f.hp * exAwakening.decoyRetaliation, 'reflect', '替身稻草人 · 反扣生命并晕眩', 1, { awakeningEffect: '替身稻草人' })
+      }
       if (locked && t.passive.lastCounter && foe) {
         hit(t, foe, attackStat(t) * t.passive.lastCounter, 'skill', t.skill.logTemplate, 0, { skillId: t.skill.id })
       }
       threshold(t, foe, before)
     }
+    const shock = awakenedAs(t, 'shielder')
+    if (shock && t.hp && f.hp && hostile && !snapshot.dotType &&
+        ['hit', 'critical', 'skill', 'combo', 'assist', 'burst'].includes(type) && (damage || snapshot.absorbed)) {
+      hit(t, f, power * .20 * shock, 'reflect', '绝壁再起 · 真实反震', 1, { awakeningEffect: '绝壁再起' })
+    }
     if (link && opposedHit && type !== 'reflect' && f.hp && !resist(f, 'reflect')) {
       hit(t, f, damage * link, 'reflect', '[同命契约] 反伤', 1, { skillId: t.skill.id })
-    } else if (t.hp && f !== t && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses &&
+    } else if (t.hp && hostile && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses &&
         !result.snapshot.dotType && ['hit', 'critical', 'skill', 'combo', 'assist', 'burst'].includes(type)) {
       const p = roll(t, f, 'struck')
       if (p) {
@@ -391,7 +591,7 @@ export function combat(mode, fighters, random, advantage) {
         skillEvent(t, t, ' 签下同命契约。')
       }
     }
-    if (damage && f !== t && t.hp && ['hit', 'critical', 'skill', 'combo', 'assist'].includes(type)) charge(t, f, 15)
+    if (opposedHit && t.hp && ['hit', 'critical', 'skill', 'combo', 'assist'].includes(type)) charge(t, f, 15)
   }
   function hit(...args) {
     const result = applyHit(...args)
@@ -412,7 +612,7 @@ export function combat(mode, fighters, random, advantage) {
       shield(activeFighter, .12)
       markEffect(pendingEffects, activeFighter, 'buff')
       event(helper, activeFighter, 'assist', '★ [羁绊援护] ' + name(helper) + ' 展开护盾。', 0, { ward: true })
-    } else hit(helper, enemy, attackStat(helper) * .6, 'assist', '★ [羁绊援护] 追击')
+    } else hit(helper, enemy, attackStat(activeFighter) * .6, 'assist', '★ [羁绊援护] 追击')
   }
   function charge(f, t, amount) {
     const team = f.team
@@ -427,15 +627,35 @@ export function combat(mode, fighters, random, advantage) {
   function dodge(t) {
     if (active(t, 'frost')) return 0
     return (t.card.classId === 'ranger' ? .24 : .07) +
-      (t.team.levels.specialist && t.card.classId === 'ranger' && t.turn <= 1 ? .15 : 0)
+      (t.team.levels.specialist && t.card.classId === 'ranger' && t.turn <= 1 ? .15 : 0) + rangerAwakening.dodge * awakenedAs(t, 'ranger')
+  }
+  function calamityPower(f, t) {
+    const power = awakenedAs(f, 'ex')
+    return power && (hasAilment(t) || hotPotatoes.some(bomb => bomb.holder === t)) ? power : 0
+  }
+  function awakeningDrain(f, damage, ratio, label) {
+    if (!f.hp || !damage || f.hp === f.card.hp) return
+    const before = f.hp
+    heal(f, damage * ratio / f.card.hp)
+    if (f.hp > before) event(f, f, 'heal', `${name(f)} · ${label} 回复生命。`, 0,
+      { healed: f.hp - before, awakeningEffect: label })
+  }
+  function evadeCounter(f, t) {
+    if (!awakenedAs(f, 'ranger') || !t.hp) return
+    hit(f, t, attackStat(f) * .75, 'combo', '极速残影 · 必中反击', 0, { awakeningEffect: '极速残影' })
   }
   function counter(f, t, power, sure = false, pierce = 0) {
     if (!t.hp || !f.hp) return
     if (!sure && !f.passive.neverMiss && random() < dodge(t)) {
       event(f, t, 'dodge', name(t) + ' 闪过「' + f.skill.name + '」的反击。')
+      evadeCounter(t, f)
       return
     }
-    hit(f, t, power, 'skill', f.skill.logTemplate + ' 反击', pierce, { skillId: f.skill.id })
+    const boost = calamityPower(f, t)
+    const result = applyHit(f, t, power * (1 + exAwakening.ailmentDamage * boost), 'skill', f.skill.logTemplate + ' 反击', pierce, { skillId: f.skill.id })
+    settle(result)
+    if (result && t.hp && f.hp && awakenedAs(f, 'ex')) onContact(f, t, {}, result.snapshot)
+    if (boost) awakeningDrain(f, result?.damage, exAwakening.ailmentDrain * boost, '百厄缠身')
   }
   function afterStruck(t, f, critical) {
     if (t.passive.soulLink) return
@@ -491,10 +711,11 @@ export function combat(mode, fighters, random, advantage) {
     const edge = advantage(f.card.classId, t.card.classId)
     const daily = lowStar(f.card) && f.actions === 1 ? f.team.levels.daily : 0
     const firstHit = daily === 3 ? 1.3 : daily ? 1.15 : 1
-    const caster = skill && f.team.levels.specialist && f.card.classId === 'caster' ? 1.1 : 1
     const rage = 1 + (f.passive.missingHpScale || 0) * f.maxMissingHp
+    const calamity = calamityPower(f, t)
+    const calamityMultiplier = 1 + exAwakening.ailmentDamage * calamity
     const power = attackStat(f) * (edge + (edge > 1 && f.team.levels.balanced ? .1 : 0)) *
-      (.9 + random() * .2) * firstHit * caster * rage *
+      (.9 + random() * .2) * firstHit * rage * calamityMultiplier *
       (1 + f.team.turns * (f.team.levels.awakened === 3 ? .07 : f.team.levels.awakened ? .04 : 0))
     const sure = p.sure || f.passive.neverMiss
     const cannotEvade = sure || active(t, 'frost')
@@ -506,8 +727,9 @@ export function combat(mode, fighters, random, advantage) {
     if (!def.parry && !cannotEvade && (def.evade || random() < dodge(t))) {
       event(f, t, 'dodge', name(t) + ' 闪过 ' + name(f) + (skill ? ' 的「' + f.skill.name + '」。' : ' 的普攻。'),
         0, skill ? { skillId: f.skill.id } : {})
+      evadeCounter(t, f)
       if (def.evade && def.counter) counter(t, f, attackStat(t) * def.counter, def.counterSure)
-      return
+      return def.reduce || 0
     }
     const healthy = t.hp > t.card.hp * .6
     const beforeDispel = t.shield
@@ -519,8 +741,8 @@ export function combat(mode, fighters, random, advantage) {
     const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0
     const reduction = def.reduce || -(def.exposed || 0)
     const critChance = (f.card.classId === 'saber' ? .22 + (f.team.levels.specialist ? .15 : 0) : .1) +
-      (f.passive.selfCritBonus || 0)
-    const critMultiplier = f.passive.selfCritMult || 1.65
+      (f.passive.selfCritBonus || 0) + .18 * awakenedAs(f, 'saber')
+    const critMultiplier = (f.passive.selfCritMult || 1.65) + .30 * awakenedAs(f, 'saber')
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0]
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1)
     const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? .1 : 0, ...(skill ? { skillId: f.skill.id } : {}) }
@@ -529,7 +751,8 @@ export function combat(mode, fighters, random, advantage) {
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
       const critical = !!(p.crit || p.fixedCrit || bondCrit || ((!skill || p.independentCrit) && random() < critChance))
       anyCritical ||= critical
-      const raw = p.currentHp ? t.hp * p.currentHp : power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1)
+      const raw = p.currentHp ? t.hp * p.currentHp * calamityMultiplier :
+        power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1)
       if (def.parry) { reflectedPower += raw; continue }
       const type = skill ? 'skill' : critical ? 'critical' : 'hit'
       const label = skill ? f.skill.logTemplate + (p.flavor || '') + (critical ? ' 暴击' : '') : critical ? '暴击' : '普攻'
@@ -547,7 +770,7 @@ export function combat(mode, fighters, random, advantage) {
     if (def.parry) {
       reflectedPower += power * ((follow || 0) + (healthy ? p.healthyTrue || 0 : 0))
       if (!resist(f, 'reflect')) counter(t, f, reflectedPower * def.parry, true, 1)
-      return
+      return 0
     }
     if (contact && f.hp && t.hp) onContact(f, t, p, contact)
     for (let i = 0; contact && i < p.chainHits && f.hp && t.hp; i++) {
@@ -566,7 +789,8 @@ export function combat(mode, fighters, random, advantage) {
       biggestHit = Math.max(biggestHit, damage)
     }
     if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, 'skill', f.skill.logTemplate + ' 追加真伤', 1, extra)
-    if (dealt && f.hp && t.hp) for (const bomb of carried) {
+    if (calamity) awakeningDrain(f, dealt, exAwakening.ailmentDrain * calamity, '百厄缠身')
+    if ((dealt || contact?.absorbed) && f.hp && t.hp) for (const bomb of carried) {
       if (bomb.holder !== f) continue
       const chance = f === bomb.source ? bomb.passToEnemy : bomb.passToSelf
       if (random() < chance) passBomb(bomb, t, '接过了甩来的炸弹')
@@ -584,6 +808,7 @@ export function combat(mode, fighters, random, advantage) {
     if (t.team.levels.specialist && t.card.classId === 'shielder' && dealt) hit(t, f, dealt * .15, 'reflect', '重装反震', 1)
     if (anyCritical) assist(f, t, false)
     if (biggestHit > t.card.hp * .25) assist(t, f, true)
+    return reduction
   }
   function prepareAttack(f, t, p) {
     if (!p) return p
@@ -607,7 +832,8 @@ export function combat(mode, fighters, random, advantage) {
       const chamber = Math.floor(random() * 6)
       if (chamber === 0) {
         setGamble(f, true)
-        return { power: p.rouletteGun, sure: true, trueDamage: true, crit: true }
+        return { power: p.rouletteGun, sure: true, trueDamage: true, crit: true,
+          flavor: ` 实弹！${Math.round(p.rouletteGun * 100)}%必中真伤` }
       }
       if (chamber === 1) {
         setGamble(f, false)
@@ -659,25 +885,37 @@ export function combat(mode, fighters, random, advantage) {
       }
     }
     if (f.passive.hotPotato) {
-      const target = opponents(f)[0]
+      const targets = opponents(f)
+      const target = mode === 'royale' ? targets[Math.floor(random() * targets.length)] : targets[0]
       if (!target) continue
       announce(f)
       hotPotatoes.push({ ...f.passive.hotPotato, source: f, holder: target })
       markEffect(pendingEffects, target, 'debuff')
-      skillEvent(f, target, ' 给' + name(target) + '挂上定时炸弹。')
+      skillEvent(f, target, ' 给' + name(target) + '挂上定时炸弹（剩余' + f.passive.hotPotato.rounds + '轮）。',
+        { bombRounds: f.passive.hotPotato.rounds })
     }
   }
   for (tick = 1; tick <= 900; tick++) {
     pendingCasts.length = 0
     const standing = living()
     if (standing.length < 2 || (mode !== 'royale' && standing.every(f => f.team === standing[0].team))) break
+    if (finishBombRound(standing)) continue
     const lineup = relay ? Object.values(teams).map(team => team.members.find(f => f.hp)) : standing
+    if (relay && lineup.some((fighter, i) => relayEntry(fighter, lineup[1 - i], standing))) continue
     const f = [...lineup].sort((a,b) => a.next - b.next)[0]
+    if (f !== lastActor) chainedExtraTurns = 0
+    lastActor = f
     for (const bench of standing.filter(x => !lineup.includes(x))) bench.next = Math.max(bench.next, f.next + .65)
     const targets = lineup.filter(t => t !== f && (mode === 'royale' || t.team !== f.team))
     const t = targets[Math.floor(random() * targets.length)]
-    f.next = f.regularNext ?? f.next + (f.card.classId === 'ranger' ? .87 : 1) + random() * .20
-    f.regularNext = undefined
+    const turnSlot = Math.max(f.next, f.regularOpener ?? f.next)
+    if (hotPotatoes.length && f.regularNext === undefined) bombRound.add(roundParticipant(f))
+    if (f.queuedTurns) f.queuedTurns--
+    else {
+      f.next = f.regularNext ?? turnSlot + (f.card.classId === 'ranger' ? .87 : 1) + random() * .20
+      f.regularNext = undefined
+    }
+    f.regularOpener = undefined
     f.fought = t.fought = true
     f.turn++
     for (const [key, s] of Object.entries(f.status)) if (s.until < f.turn) delete f.status[key]
@@ -686,23 +924,18 @@ export function combat(mode, fighters, random, advantage) {
       f.bonusResistance += f.passive.growth.resistance
       markEffect(pendingEffects, f, 'buff')
     }
-    tickBombs(f)
     for (const dot of [...f.dots]) {
       if (!f.hp || !f.dots.includes(dot)) continue
       dot.turns--
       if (dot.type !== 'mine' || !dot.turns) {
-        const label = dot.type === 'mine' ? '延时雷引爆' : '留下的火种灼烧'
+        const label = { mine: '延时雷引爆', burn: '留下的火种灼烧', curse: '厄印 · 诅咒侵蚀' }[dot.type]
         hit(dot.source, f, dot.power, dot.type === 'mine' ? 'skill' : dot.type, label, 1, { cue: 'dot', dotType: dot.type })
       }
     }
     f.dots = f.dots.filter(d => d.turns > 0)
-    if (!f.hp || !t.hp) {
-      f.extraStreak = 0
-      continue
-    }
+    if (!f.hp || !t.hp) continue
     if (f.skip) {
       f.skip--
-      f.extraStreak = 0
       event(f, t, 'skip', name(f) + (f.feigning ? ' 💤 [装死]' : ' ' + f.skipReason) + ' 跳过本回合。')
       continue
     }
@@ -743,10 +976,17 @@ export function combat(mode, fighters, random, advantage) {
         skillEvent(f, f, ' 💤 [酣睡] 将跳过下一回合。')
       }
     }
-    swing(f, t, attack || {}, !!attack)
+    const reduction = swing(f, t, attack || {}, !!attack)
+    const echo = awakenedAs(f, 'caster')
+    if (echo && f.hp && t.hp) {
+      const damage = hit(f, t, attackStat(f) * casterEcho.damage * echo, 'combo', '奥术余震', .50,
+        { cue: 'magic', awakeningEffect: '奥术余震' }, .50, reduction)
+      awakeningDrain(f, damage, casterEcho.drain, '奥术余震')
+    }
     charge(f, t, 20)
     if (lastStand) {
       f.lastStandLeft = 0
+      delete f.status.inspired
       if (f.hp && opponents(f).length) {
         const before = f.hp
         f.hp = 0
@@ -754,11 +994,11 @@ export function combat(mode, fighters, random, advantage) {
         settle({ f, t: f, before, damage: before, type: 'skill', snapshot })
       }
     }
-    if (attack?.extraTurn && f.hp && opponents(f).length && f.extraStreak < 3) {
-      f.extraStreak++
-      f.regularNext = f.next
-      f.next = Math.min(...living().map(fighter => fighter.next)) - .01
-    } else f.extraStreak = 0
+    // Fast regular turns belong to the same streak until someone else takes a turn.
+    if (attack?.extraTurn && f.hp && opponents(f).length && chainedExtraTurns < 3) {
+      chainedExtraTurns++
+      extraTurn(f)
+    }
     const last = events.at(-1)
     if (last) last.energy = Object.fromEntries(Object.entries(teams).filter(([,s]) => s.burst).map(([side,s]) => [side, s.energy]))
   }

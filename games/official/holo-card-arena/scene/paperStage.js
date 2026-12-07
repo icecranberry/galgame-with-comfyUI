@@ -9,7 +9,7 @@ import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
+import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
 import { isFoilReveal, isNewReveal } from './PackRevealChoreographer.js'
@@ -363,7 +363,7 @@ function drawPaperReveal(c,x,y,width,rank,{phase,t,charge,multiCard}) {
   c.restore()
 }
 
-export function paperStage(canvas, prints) {
+export function paperStage(canvas, prints, touchStage) {
   const c = canvas.getContext('2d')
   let mode = '',
     battleViewport = null,
@@ -397,7 +397,7 @@ export function paperStage(canvas, prints) {
   const healthAnchors = new Map()
   const carousel = createCardCarousel()
   let compactInspect = false, tiltX = 0, tiltY = 0, tiltTargetX = 0, tiltTargetY = 0
-  let revealCompact = false, arenaFocus = null, arenaPreview = false, arenaRelay = null
+  let revealCompact = false, arenaFocus = null, arenaPreview = false, homePreview = false, portraitPreview = false, arenaRelay = null
   const turned = new Set(), frames = new Map()
   const rock = f => f?.rock ?? 0
   const clear = (keepExhibit = false) => {
@@ -798,7 +798,8 @@ export function paperStage(canvas, prints) {
   function showCarousel(list, index, direction = 0, key) {
     if (!resumeExhibit('carousel', key)) {
       beginExchange(mode === 'carousel' && direction !== 0, list, 0)
-      sheets = list.map(card => prints.sheet(rarity(card) === 1 || (rarity(card) === 0 && card.isFoil) ? 'inspect-front' : 'front', card, prints.tableWidth))
+      sheets = list.map(card => prints.sheet(touchStage.matches ? 'flat-front'
+        : rarity(card) === 1 || (rarity(card) === 0 && card.isFoil) ? 'inspect-front' : 'front', card, prints.tableWidth))
     }
     exhibitKey = key
     mode = 'carousel'
@@ -806,17 +807,20 @@ export function paperStage(canvas, prints) {
     cards = list
     carousel.open(index, 0)
   }
-  function showPack(value, rearSeries = []) {
+  let largePack = false
+  function showPack(value, rearSeries = [], large = false) {
     clear()
+    largePack = large
     const series = Number(value) || 1
     mode = 'pack'
     age = 0
     packAngleOffset = 0
-    sheets = [series, ...rearSeries].map(seriesId => prints.sheet('pack', { seriesId }, 1024))
+    sheets = [series, ...rearSeries].map(seriesId => prints.sheet('pack', { seriesId }, touchStage.matches ? 512 : 1024))
   }
   const seal = 1 - packCut, packAngle = -0.04
   function packSize(w, h) {
-    const height = Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97))
+    const height = largePack ? Math.min(h * .86, w * (sheets.length > 1 ? .95 : 1.15))
+      : Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97))
     return { pw: height * 2 / 3, ph: height }
   }
   function packFront(w, h) {
@@ -913,15 +917,22 @@ export function paperStage(canvas, prints) {
     if (compact) carousel.open(slots.at(-1) ?? 0, 0)
     foilSweep = sweeps.slice()
     sheets = [
-      ...list.map(card => prints.sheet(card.isFoil || card.didLimitBreak ? 'inspect-front' : 'front',
-        card.didLimitBreak ? {...card, revealInk:true} : card, prints.tableWidth)),
+      ...list.map((card, i) => touchStage.matches && compact && !turned.has(i) ? null : revealFront(card)),
       ...list.map((card) => prints.sheet('back', card, prints.tableWidth)),
     ]
+  }
+  function revealFront(card) {
+    const animatedInk = card.isFoil || card.didLimitBreak
+    const kind = touchStage.matches ? animatedInk ? 'flat-reveal-front' : 'flat-front' : animatedInk ? 'inspect-front' : 'front'
+    return prints.sheet(kind,
+      card.didLimitBreak ? { ...card, revealInk: true } : card, prints.tableWidth)
   }
   function showArena(fighters, options = {}) {
     clear()
     mode = 'arena'
     arenaPreview = Boolean(options.preview)
+    homePreview = Boolean(options.homePreview)
+    portraitPreview = Boolean(options.portraitPreview)
     arenaRelay = options.relayFormation
     age = 0
     cards = fighters
@@ -929,7 +940,7 @@ export function paperStage(canvas, prints) {
     arenaVitals.clear()
     strike = null
     arenaSeat = arenaSlots(fighters, options)
-    plates = arenaPlaques(arenaSeat, arenaPreview)
+    plates = arenaPlaques(arenaSeat, arenaPreview && !homePreview)
     arenaFocus = options.compact ? { pair: ['player', 'enemy'].map(side => fighters.find(f => f.side === side)?.key) } : null
     arenaFoilArrival.clear()
     if (!options.preview) {
@@ -939,7 +950,7 @@ export function paperStage(canvas, prints) {
       arenaSeat.find((slot) => slot.f.side === 'player'),
       arenaSeat.find((slot) => slot.f.side === 'enemy'),
     )
-    sheets = arenaSeat.map(({ f }) => prints.sheet(f.mystery ? 'hidden' : 'front', f, prints.tableWidth))
+    sheets = arenaSeat.map(({ f }) => prints.sheet(f.mystery ? 'hidden' : touchStage.matches ? 'flat-front' : 'front', f, prints.tableWidth))
   }
   function applySnapshot(e) {
     arenaVitals.set(e.actor, { hp: e.actorHp, shield: e.actorShield })
@@ -1180,7 +1191,7 @@ export function paperStage(canvas, prints) {
       }
       const opacity = mouthLightOpacity(exit)
       if (tear?.progress && tear.strength && opacity) {
-        packRadiance ??= createPackRadiance()
+        packRadiance ??= createPackRadiance(touchStage.matches)
         packRadiance.paint(tear, age, reduced)
         const mouth = (seal - 0.5) * fh
         const lightWidth = fw * (packLightTier(tear.rank).burst?.spread ?? fieldWidth)
@@ -1251,7 +1262,8 @@ export function paperStage(canvas, prints) {
       }
       const base = arenaFocus?.seats || arenaSeat
       const seats = arenaRelay?.seats(base) ?? base
-      const bounds = arenaFocus ? compactArenaFrame(seats.length, portrait, !arenaPreview) : { width: 9.3, height: 5.32 }
+      const bounds = homePreview ? homePreviewFrame(seats.length, portraitPreview)
+        : arenaFocus ? compactArenaFrame(seats.length, portrait, !arenaPreview) : { width: 9.3, height: 5.32 }
       const unit = Math.min(w / bounds.width, h / bounds.height)
       const frame = strike?.clock.frame, e = strike?.event, progress = frame?.t ?? 1
       const flightBounds = arenaFlightBounds(w, h, unit, battleViewport)
@@ -1280,8 +1292,8 @@ export function paperStage(canvas, prints) {
         const left = w / 2 - half, right = w / 2 + half
         polygon([[left + half * .1, back], [right - half * .1, back], [right, front], [left, front]], METAL_INK, ELECTRIC_VIOLET)
         polygon([[left, front], [right, front], [right, front + .18 * unit], [left, front + .18 * unit]], INK)
-      } else if (!arenaFocus) deckFloor(w, h)
-      if (arenaPreview && !arenaFocus) {
+      } else if (!arenaFocus && !homePreview) deckFloor(w, h)
+      if (arenaPreview && !arenaFocus && !homePreview) {
         for (const slot of seats) {
           c.save()
           const footY = ground ? h / 2 - podiumSurface(ground, slot.z) * unit : h * (.81 - .025 * slot.x / 4)
@@ -1296,7 +1308,7 @@ export function paperStage(canvas, prints) {
           c.restore()
         }
       }
-      const anchored = !arenaPreview && seats.length > 2
+      const anchored = !arenaPreview && (seats.length > 2 || (arenaFocus && portrait))
       const cameraTransform = anchored && c.getTransform()
       function cardSilhouette(matrix, cw, ch, depth) {
         return arenaCardSilhouette(arenaCardCorners.map(([sx, sy]) => {
@@ -1305,14 +1317,14 @@ export function paperStage(canvas, prints) {
             (matrix.b * x + matrix.d * y + matrix.f) / ratio - (battleViewport?.top ?? 0)]
         }), depth)
       }
-      const order = ground || arenaRelay ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
+      const order = ground || arenaRelay || homePreview ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
       let depth = 0
       for (const [i, slot] of order) {
         depth++
         const { f } = slot
         const cast = e?.casts?.find(item => item.actor === f.key)
         const pose = e ? battlePose(slot, actor, target, e, frame, reduced, flightBounds, cast) : slot
-        const lift = arenaPreview ? previewCardLift(age, i, reduced) : 0
+        const lift = arenaPreview && !homePreview ? previewCardLift(age, i, reduced) : 0
         const performance = !reduced && cast && castPose(frame, cast)
         const departing = slot === target && e?.ko && frame.recovery > 0
         const perspective = departing ? 0 : (pose.z - slot.z) * .12
@@ -1332,7 +1344,7 @@ export function paperStage(canvas, prints) {
         }
         if (slot === actor) Object.assign(sourcePoint, { x, y, scale: pose.scale })
         if (anchored) {
-          if (departing || (!casting && dead.has(f.key))) {
+          if (departing || (casting && e.compactPresentation) || (!casting && dead.has(f.key))) {
             healthAnchors.set(f.key, { ...arenaSlotFoot(slot, slot.roll, slot.scale, unit, w, h), width: slot.scale * 1.55 * unit, depth })
           } else {
             const cos = Math.abs(Math.cos(pose.roll)), sin = Math.abs(Math.sin(pose.roll))
@@ -1452,7 +1464,7 @@ export function paperStage(canvas, prints) {
         if (plate) drawPaperPlaque(c, plate, x, y + ch / 2 + unit * plaqueClearance, unit)
         c.restore()
       }
-      if (!arenaFocus) {
+      if (!arenaFocus && !homePreview) {
         const y = h / 2 - (ground ? 1.83 : seats.length > 6 ? royalePlaqueY : 0) * unit, tag = versus.top
         const badgeUnit = unit * (ground ? .8 : seats.length > 6 ? .67 : 1)
         c.textAlign = 'center'
@@ -1510,6 +1522,7 @@ export function paperStage(canvas, prints) {
     attack, applySnapshot, showMatchup,
     draw,
     turnSlot(index, snap) {
+      sheets[index] ??= revealFront(cards[index])
       flips[index] = snap ? age-.31 : age
       turned.add(index)
       if (revealCompact) carousel.select(index)

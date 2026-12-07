@@ -14,6 +14,15 @@ const reactive = new Set(['defend', 'struck', 'low', 'lethal'])
 const trickWords = /防反|反击|反震|装死|锁血|掀桌|猜拳|硬币|赌命|不死|绝境|返照|互换|契约|轮盘|左轮|传花|换血|盲盒/
 const classTint = { saber: SWORD_SILVER, shielder: FOIL_SILVER, ranger: ARROW_JADE, caster: ARCANE_CYAN, ex: ELECTRIC_VIOLET }
 const classEdge = { saber: CHROME_YELLOW, shielder: SHIELD_AMBER, ranger: ARCANE_WHITE, caster: ARCANE_GOLD, ex: MAGENTA }
+const awakeningTint = { saber: '#ff724c', caster: ARCANE_CYAN, shielder: SHIELD_AMBER, ranger: ARROW_JADE, ex: '#dc62ff' }
+
+export function awakeningTiming(speed, reduced) {
+  return reduced
+    ? { duration: 900 / speed, launchTime: 0, leapTime: 0, contactTime: 470 / speed,
+        entrance: 1, release: 800 / speed, exit: 90 / speed, prelude: 0 }
+    : { duration: 2200 / speed, launchTime: 250 / speed, leapTime: 1000 / speed, contactTime: 1720 / speed,
+        entrance: 190 / speed, release: 1310 / speed, exit: 280 / speed, prelude: -250 / speed }
+}
 
 export function battleCasts(event) {
   return (event.casts || []).map(cast => {
@@ -30,6 +39,13 @@ export function battleCasts(event) {
 
 export function castTiming(event, speed = 1) {
   const casts = event.casts || []
+  if (event.compactPresentation && event.type !== 'burst' && (casts.length || event.type === 'assist')) {
+    const factor = 1 / (1 + Math.max(0, speed - 1) * .6)
+    return { entrance: 100 * factor, release: 620 * factor, exit: 120 * factor }
+  }
+  if (event.type === 'assist' && !casts.length) {
+    return { entrance: 300 / speed, release: 500 / speed, exit: 300 / speed }
+  }
   const factor = 1 / (1 + Math.max(0, speed - 1) * .72)
   const heavy = casts.some(cast => cast.castStyle !== 'support')
   const hold = event.type === 'burst' ? 1500 : heavy ? 1400 : 790
@@ -130,6 +146,16 @@ export function battlePresentation(event, actor, target, previous, next, previou
   e.edgeTint = e.type === 'burst' ? ARCANE_WHITE : e.cue === 'reflect' ? SHIELD_AMBER :
     e.critical ? '#ffffff' : e.advantage > 1 ? ARCANE_GOLD : classEdge[e.actorClass] || ARCANE_WHITE
   e.casts = event.casts === undefined ? undefined : battleCasts(e)
+  if (e.awakening) {
+    e.quiet = !(e.damage || e.shieldBroken)
+    e.heavy = true
+    e.duration = 2200
+    e.readTime = 350
+    e.stop = 105
+    e.tint = awakeningTint[e.actorClass]
+    e.edgeTint = classEdge[e.actorClass]
+    e.casts = [{ actor: e.actor, castStyle: 'offensive', role: 'primary', awakening: true }]
+  }
   return e
 }
 
@@ -150,7 +176,8 @@ export function battleFrame(elapsed, duration, stop, timing, contactTime = durat
   const castDrift = timing.release ? clamp((castAge - timing.entrance) / (timing.release - timing.entrance)) : 0
   const castExit = timing.release ? clamp((castAge - timing.release) / timing.exit) : 1
   const castProgress = timing.release ? clamp(castAge / timing.release) : 0
-  return { t, recovery, motionTime, tremor, castExit, castEnter, castDrift, castProgress,
+  const awakeningMotion = timing.leapTime === undefined ? 0 : clamp((elapsed - timing.leapTime) / Math.max(1, contactTime - timing.leapTime))
+  return { t, recovery, motionTime, tremor, castExit, castEnter, castDrift, castProgress, awakeningMotion,
     flight: clamp((t - launchAt) / (impactAt - launchAt)), drive,
     brace: (1 - (1 - wind) ** 2) * (1 - launch), after,
     recoil: t < impactAt ? 0 : Math.exp(-7 * recovery) * Math.cos(8 * recovery) * (1 - recovery) }
@@ -160,7 +187,8 @@ export function castPose(frame, cast) {
   const secondary = cast.role === 'secondary'
   const delay = secondary ? .18 : 0
   const progress = clamp((frame.castProgress - delay) / (1 - delay))
-  const lift = smooth(progress / .30) * (1 - smooth(frame.castExit))
+  const lift = cast.awakening ? 1.4 * Math.sin(Math.PI * frame.awakeningMotion) :
+    smooth(progress / .30) * (1 - smooth(frame.castExit))
   const gesture = smooth((progress - .30) / .70)
   // The portrait settles while the skill is still charging, before launch.
   const portraitLift = smooth(progress / .32) * (1 - smooth((progress - .56) / .38))
@@ -171,7 +199,7 @@ export function castPose(frame, cast) {
 export function curseExposure(fighter, event, frame, cast, impacted) {
   const activePhase = frame.t < impactAt ? Math.sin(Math.PI * clamp(frame.t / impactAt)) * .88 : 0
   const summoning = fighter.classId === 'ex' && (cast
-    ? Math.max(cast.lift * cast.weight, activePhase)
+    ? Math.min(1, Math.max(cast.lift * cast.weight, activePhase))
     : event.cue === 'phase' ? activePhase : 0)
   const afflicted = impacted && (event.cue === 'phase' && event.type !== 'dodge' && event.target === fighter.key ||
     event.statusEffects?.some(effect => effect.kind === 'debuff' && effect.target === fighter.key))

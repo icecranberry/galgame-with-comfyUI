@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { config, getNovelaiApiKey } from '../config.js';
 import { buildCharacterImageAppearance, buildCharacterPersona } from '../services/characterPersona.js';
 import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js';
@@ -8,13 +8,13 @@ import { imageUrlExists, LEGACY_DIR, USER_AVATAR_FILE } from '../services/imageP
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
 import { saveGameOutput } from './gameMedia.js';
-import { bad, MEDIA_DIR } from './gamePaths.js';
+import { bad, MEDIA_DIR, regularFile } from './gamePaths.js';
 
 const GAME = 'holo-card-arena';
 const SAVE = 'holo-card-arena-collection';
 const localImage = url => /^\/(?:images|avatars)\//.test(url || '') && imageUrlExists(url);
 
-function localAssetStat(url) {
+function localAsset(url) {
   let pathname;
   try { pathname = decodeURIComponent(url.split('?')[0]); } catch { return null; }
   const roots = { '/images/': LEGACY_DIR, '/avatars/': path.dirname(USER_AVATAR_FILE),
@@ -28,7 +28,7 @@ function localAssetStat(url) {
       file = file.replace(/\.png$/i, '.avif');
       stat = fs.statSync(file, { throwIfNoEntry: false });
     }
-    if (stat?.isFile()) return stat;
+    if (stat?.isFile()) return { file, stat };
   }
   return null;
 }
@@ -108,6 +108,44 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
   // imageSkill initializes ComfyUI's node catalog. Load it only for an active card game.
   let imageQueueIdle;
   let loadingQueue;
+  const thumbnailDir = path.join(MEDIA_DIR, GAME, 'thumbnails');
+  const inFlight = new Map();
+  let renderTail = Promise.resolve();
+  function printFile(url) {
+    if (url?.startsWith('./assets/')) {
+      return regularFile(repo.game(GAME).install_path, 'web/' + url.slice(2));
+    }
+    return url && localAsset(url)?.file;
+  }
+  async function cachedThumbnail(key, render) {
+    assertPermission('bridge:read');
+    if (inFlight.has(key)) return inFlight.get(key);
+    const file = path.join(thumbnailDir, key + '.webp');
+    try { return await fs.promises.readFile(file); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (inFlight.has(key)) return inFlight.get(key);
+    const job = renderTail.then(async () => {
+      const bytes = await render();
+      if (!bytes) return null;
+      await fs.promises.mkdir(thumbnailDir, { recursive: true });
+      const temp = file + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.promises.writeFile(temp, bytes);
+        await fs.promises.rename(temp, file);
+      } finally { await fs.promises.rm(temp, { force: true }); }
+      return bytes;
+    });
+    renderTail = job.catch(() => {});
+    inFlight.set(key, job);
+    try { return await job; }
+    finally { inFlight.delete(key); }
+  }
+  async function smallPrintInput(file, size, format, options) {
+    const { default: sharp } = await import('sharp');
+    return sharp(file, { limitInputPixels: 40_000_000 }).rotate()
+      .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
+      .toFormat(format, options).toBuffer();
+  }
   function cardArt(cardId, part, version) {
     if (!['subject', 'background', 'scene'].includes(part)) throw bad('无效的闪卡图层');
     const assetId = version ? `${cardId}/${part}/${version}` : `${cardId}/${part}`;
@@ -123,8 +161,36 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
     ledger,
     printAssetUrl(url) {
       assertPermission('bridge:read');
-      const stat = localAssetStat(url);
+      const stat = localAsset(url)?.stat;
       return stat ? url + (url.includes('?') ? '&' : '?') + 'print=' + stat.mtimeMs + '-' + stat.size : url;
+    },
+    cardThumbnail(signature, render) {
+      if (!/^[a-f0-9]{64}$/.test(signature)) throw bad('无效的缩略图版本');
+      return cachedThumbnail('card-' + signature, async () => {
+        const { createCanvas, loadImage, Path2D, DOMMatrix } = await import('@napi-rs/canvas');
+        return render({
+          createCanvas, Path2D, DOMMatrix,
+          async loadImage(url) {
+            const file = printFile(url);
+            return file ? loadImage(await smallPrintInput(file, 680, 'png')) : null;
+          },
+        });
+      });
+    },
+    async thumbnailArtwork(url, display) {
+      assertPermission('bridge:read');
+      if (typeof url !== 'string' || url.length > 1500 ||
+          (!url.startsWith('/') && !/^\.\/assets\/series-[1-4]\.webp$/.test(url))) return null;
+      const file = printFile(url);
+      if (!file) return null;
+      const stat = await fs.promises.stat(file);
+      const revision = stat.mtimeMs + '-' + stat.size;
+      const size = display === 'hd' ? 2048 : display === '1' ? 1080 : 640;
+      const key = createHash('sha256').update(JSON.stringify([1, file, revision, size])).digest('hex');
+      const options = display === 'hd' ? { quality: 92 } : undefined;
+      const bytes = await cachedThumbnail('art-' + key, () => smallPrintInput(file, size, 'webp', options));
+      const versioned = /^\.\/assets\//.test(url) ? false : new URLSearchParams(url.split('?')[1]).get('print') === revision;
+      return { bytes, versioned };
     },
     roster() {
       assertPermission('bridge:read');

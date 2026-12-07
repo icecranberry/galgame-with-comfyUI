@@ -34,7 +34,7 @@ export function createParallelLifeHost(repo, assertPermission) {
   const db = repo.db
   function character(name) {
     const row = findCharacterByDisplayName(db, name)
-    if (!row) throw bad('这位邻舍的姓名已变更或无法唯一识别', 404)
+    if (!row) throw bad('这位角色的姓名已变更或无法唯一识别', 404)
     return row
   }
   function finished(sessionId) {
@@ -70,7 +70,7 @@ export function createParallelLifeHost(repo, assertPermission) {
       const c = characterId == null ? character(name) : db.prepare(
         'SELECT id,base_prompt,short_prompt,standing_url,avatar_path FROM characters WHERE id=?'
       ).get(characterId)
-      if (!c) throw bad('这位邻舍已离开，无法开始这局人生', 404)
+      if (!c) throw bad('这位角色已不可用，无法开始这局人生', 404)
       if (drawOnly) return { characterId: c.id, portrait: c.standing_url || c.avatar_path || '', expressions: [] }
       const slots = standingSlots(db).slice(0, 16)
       const images = availableStandingImages(

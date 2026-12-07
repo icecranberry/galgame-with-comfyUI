@@ -17,7 +17,8 @@ float perimeterGlint(vec2 centered, float t) {
 
 const titaniumFoilOptics = `
 vec3 titaniumFoilHue(float angle) {
-  return mix(vec3(.68,.82,1.),vec3(.88,.76,.98),smoothstep(-.28,.28,angle));
+  vec3 spectral=.5+.5*cos(6.2831853*(angle+vec3(.0,.33,.67)));
+  return mix(vec3(.72,.80,.94),spectral,.68);
 }
 `
 
@@ -396,7 +397,18 @@ void main() {
     float rail=lineAt(edge-.015,.0022);
   #if BACK_LEVEL == 1
     float glint=(rake-.06)/.075;
-    color=kiraScreen(color,rail*(prism*mask*(.035+.15*exp(-glint*glint))+silver*slash*.12));
+    float wide=exp(-pow((rake+.08)/.24,2.));
+    float viewGate=.20+.80*smoothstep(.035,.32,length(uTilt));
+    // Offset the three emblem blades without changing their printed silhouette.
+    float sector=floor((atan(q.y,q.x)+3.141593)/2.094395);
+    vec3 diePrism=titaniumFoilHue(uTilt.x*.9+rake*.72+sector*.13);
+    float dieBeam=exp(-pow((rake-.06+sector*.045)/.12,2.));
+    float emblemArea=(1.-smoothstep(.25,.34,abs(q.x)))*(1.-smoothstep(.31,.42,abs(q.y)));
+    float die=metal*emblemArea;
+    vec3 plateFoil=(1.-metal)*prism*wide*(.075+.035*brush);
+    vec3 dieFoil=die*diePrism*(.025+.30*dieBeam);
+    vec3 lipFoil=(rail+relief*emblemArea*.26)*prism*(.025+.24*exp(-glint*glint));
+    color=kiraScreen(color,mask*viewGate*(plateFoil+dieFoil+lipFoil)+rail*silver*slash*.12);
   #else
     color=kiraScreen(color,prism*rail*mask*(BACK_LEVEL == 3 ? .09 : .07)+prism*rail*mask*((BACK_LEVEL == 3 ? .12 : .20)*exp(-abs(rake)*15.)));
   #if BACK_LEVEL == 2

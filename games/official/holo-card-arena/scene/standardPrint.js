@@ -410,7 +410,8 @@ export function reflectStandardFront(varnish, scratch, shift, legacyPainting) {
 let titaniumWindowScratch
 export function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, time = 0) {
   const legacyPainting = Boolean(subject && !subject.transparent)
-  const shift = Math.round(tilt * 220 - lift * 130 + 36 * Math.sin(time * .55))
+  const shift = Math.round(tilt * 320 - lift * 190)
+  const viewGate = .20 + .80 * Math.min(1, Math.hypot(tilt, lift) / .32)
   if (!pending) {
     titaniumWindowScratch ??= document.createElement('canvas')
     if (titaniumWindowScratch.width !== 640 || titaniumWindowScratch.height !== 896) {
@@ -422,40 +423,24 @@ export function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, ti
     wc.clearRect(0, 0, 640, 896)
     wc.save()
     clipTitaniumWindow(wc)
+    wc.globalAlpha = viewGate
     const wash = linear(wc, 60 + shift, 20, 580 + shift, 590, [
-      [0, '#44ebff16'], [.28, '#9b6bff15'], [.55, '#ff6ec718'], [.78, '#ffe76b16'], [1, '#44ebff16'],
+      [0, '#44ebff00'], [.22, '#66dcff12'], [.43, '#9b6bff25'], [.58, '#ff6ec72b'], [.74, '#ffe79b18'], [1, '#44ebff00'],
     ])
     wc.fillStyle = wash
     wc.fillRect(0, 0, 640, 610)
-    const stripe = linear(wc, 40 + shift, 40, 600 + shift, 560, [
-      [0, '#5ef4ff34'], [.25, '#ad78ff34'], [.5, '#ff73cb3a'], [.75, '#ffe57034'], [1, '#5ef4ff34'],
-    ])
-    wc.strokeStyle = stripe
-    wc.lineWidth = 1.5
-    wc.beginPath()
-    for (let x = -600; x < 1240; x += 11) {
-      wc.moveTo(x, 0)
-      wc.lineTo(x - 600, 610)
-    }
-    wc.stroke()
-    const stars = ['#62f5ff', '#ff79d3', '#ffe878', '#b78aff']
-    for (let i = 0; i < 24; i++) {
-      const x = 32 + ((i * 251 + 41) % 576), y = 28 + ((i * 173 + i * 7 + 17) % 540)
-      const pulse = .48 + .52 * Math.sin(i * 2.1 + time * 1.4 + tilt * 3)
-      const r = (1.4 + (i % 4) * .55) * (.75 + .35 * pulse)
-      wc.globalAlpha = .16 + .22 * pulse
-      wc.fillStyle = stars[i % stars.length]
-      wc.beginPath()
-      wc.moveTo(x, y - r * 1.5); wc.lineTo(x + r * .28, y - r * .28); wc.lineTo(x + r, y)
-      wc.lineTo(x + r * .28, y + r * .28); wc.lineTo(x, y + r * 1.5); wc.lineTo(x - r * .28, y + r * .28)
-      wc.lineTo(x - r, y); wc.lineTo(x - r * .28, y - r * .28); wc.closePath()
-      wc.fill()
-    }
     wc.restore()
     if (subject) {
       wc.save()
       wc.globalCompositeOperation = 'destination-out'
+      wc.globalAlpha = .65
       standardPortrait(wc, subject, 1)
+      wc.globalAlpha = 1
+      const faceQuiet = wc.createRadialGradient(320, 225, 25, 320, 225, 125)
+      faceQuiet.addColorStop(0, '#000000d9')
+      faceQuiet.addColorStop(1, '#00000000')
+      wc.fillStyle = faceQuiet
+      wc.fillRect(160, 60, 320, 330)
       wc.restore()
     }
     c.save()
@@ -465,8 +450,9 @@ export function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, ti
   }
   c.save()
   c.globalCompositeOperation = 'screen'
+  c.globalAlpha = viewGate
   const anodized = linear(c, 30 + shift, 20, 610 + shift, 870, [
-    [0, '#4be9ff1b'], [.24, '#8d6dff1d'], [.49, '#ff68c420'], [.74, '#ffe16c1d'], [1, '#58f2ff1a'],
+    [0, '#4be9ff00'], [.24, '#63cfff22'], [.44, '#9e75ff46'], [.59, '#ff81ca4a'], [.74, '#ffe6a02c'], [1, '#58f2ff00'],
   ])
   titaniumBodies(c, legacyPainting, anodized)
   const rimPrism = linear(c, 40 + shift * .7, 860, 600 + shift * .7, 40, [

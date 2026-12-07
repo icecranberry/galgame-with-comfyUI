@@ -1,9 +1,10 @@
 {
   "id": "holo-card-arena",
   "name": "嘶啦！闪卡对决",
+  "subtitle": "TCG / 收集闪卡上场对决",
   "version": "1.0.0",
   "author": "邻舍.EXE",
-  "description": "撕开铝箔，翻出邻舍的全息形态卡。打开金属卡盒，排出三张王牌，在名字竞技场赢下一包新的惊喜。",
+  "description": "撕开铝箔封条，看看这次能开出哪位角色的稀有卡面。\n组好三张王牌，去名字竞技场分个高下。",
   "cover": "web/assets/cover.webp",
   "entry": "web/index.html",
   "serverEntry": "server/plugin.mjs",
