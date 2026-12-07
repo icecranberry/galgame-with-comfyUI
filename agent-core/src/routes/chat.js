@@ -48,6 +48,7 @@ import { generateReplyGuesses } from '../services/privateChatGuesses.js';
 import { listUnreadPrivateReplies, readPrivateReplyGuesses, recordUnreadPrivateReply } from '../services/privateChatState.js';
 import { createCharacterTownChatGuard, buildCharacterTownSceneBlock } from '../services/characterChatTownContext.js';
 import { getTownState } from '../services/town/townService.js';
+import { lastRoundStart } from '../services/chatRounds.js';
 import { clearPrivateImageTurns, streamPrivateChatTools, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatToolResume, recordPrivateChatTool, retryPrivateImage, privateImageNotifier } from '../services/privateChatImageTools.js';
 
 const router = Router();
@@ -159,71 +160,83 @@ router.delete('/characters/:id/messages', (req, res, next) => {
   res.json({ ok: true });
 });
 
-// DELETE /api/characters/:id/messages/last-round — 撤回上一轮对话（仅删 messages + raw_messages）
-router.delete('/characters/:id/messages/last-round', (req, res, next) => {
-  const db = getDb();
-  const conversationId = convId(req.params.id);
-  if (getActivePrivateChat(req.params.id)) return res.status(409).json({ error: '角色正在回复，请稍后再撤回' });
-  forgetPrivateChatReplays(req.params.id);
-  const doDelete = () => {
-    const result = db.transaction(() => {
-      const latest = db.prepare(`SELECT id,role FROM raw_messages WHERE conversation_id=? AND role IN ('user','assistant')
-        ORDER BY id DESC LIMIT 1`).get(conversationId);
-      if (!latest) return { ok: true, deleted: 0, message: '没有可撤回的对话' };
-      const proactive = latest.role === 'assistant' && db.prepare(
-        'SELECT event_id FROM messages WHERE raw_id=? AND is_proactive=1 LIMIT 1'
-      ).get(latest.id);
-      // 主动开场独立成轮；普通回复则随用户原话一起撤回。
-      const last = proactive || latest.role === 'user' ? latest : db.prepare(
-        "SELECT id FROM raw_messages WHERE conversation_id=? AND role='user' ORDER BY id DESC LIMIT 1"
-      ).get(conversationId) || latest;
-      if (proactive && proactive.event_id == null) {
-        db.prepare('UPDATE characters SET proactive_streak=MAX(0, COALESCE(proactive_streak,0)-1) WHERE id=?').run(req.params.id);
-      }
-      // 旧版奇遇分享卡没有 raw_id，紧跟该次最后一条正文。只认同会话、同奇遇的相邻卡。
-      if (proactive?.event_id != null) {
-        const card = db.prepare(`SELECT id,raw_id,event_id,is_proactive FROM messages WHERE conversation_id=?
-          AND id>(SELECT MAX(id) FROM messages WHERE raw_id=?) ORDER BY id LIMIT 1`).get(conversationId, last.id);
-        if (card && card.raw_id == null && card.event_id === proactive.event_id && card.is_proactive) {
-          db.prepare('DELETE FROM messages WHERE id=?').run(card.id);
-        }
-      }
-      rollbackMemoriesFromRawId(conversationId, last.id);
-      clearPrivateImageTurns(db, conversationId, last.id);
-      // 旧记录可能把来源指向本轮气泡。保留快照/画像名称与内容，并解除即将消失的引用。
-      const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';
-      db.prepare(`UPDATE emotion_snapshots SET after_msg_id=NULL WHERE after_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
-      db.prepare(`UPDATE user_portraits SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
-      db.prepare(`UPDATE memory_fragments SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, last.id);
-      db.prepare('DELETE FROM rolling_summaries WHERE conversation_id=? AND end_msg_id>=?').run(conversationId, last.id);
-      const messages = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id>=?').run(conversationId, last.id);
-      // unread、guesses、private_chat_replies 都随原文的外键级联撤回。
-      const raw = db.prepare('DELETE FROM raw_messages WHERE conversation_id=? AND id>=?').run(conversationId, last.id);
-      const nextStep = db.prepare('SELECT COUNT(*) FROM raw_messages WHERE conversation_id=?').pluck().get(conversationId) + 1;
-      createLorebookRepository(db).rewind(conversationId, nextStep);
-      return { ok: true, deleted: raw.changes + messages.changes };
-    })();
-    res.json(result);
-  };
+function truncatePrivateConversation(db, conversationId, fromRawId) {
+  rollbackMemoriesFromRawId(conversationId, fromRawId);
+  clearPrivateImageTurns(db, conversationId, fromRawId);
+  // 旧记录可能把来源指向被删的气泡。保留快照/画像名称与内容，并解除即将消失的引用。
+  const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';
+  db.prepare(`UPDATE emotion_snapshots SET after_msg_id=NULL WHERE after_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
+  db.prepare(`UPDATE user_portraits SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
+  db.prepare(`UPDATE memory_fragments SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
+  db.prepare('DELETE FROM rolling_summaries WHERE conversation_id=? AND end_msg_id>=?').run(conversationId, fromRawId);
+  const messages = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id>=?').run(conversationId, fromRawId);
+  // unread、guesses、private_chat_replies 都随原文的外键级联删除。
+  const raw = db.prepare('DELETE FROM raw_messages WHERE conversation_id=? AND id>=?').run(conversationId, fromRawId);
+  const nextStep = db.prepare('SELECT COUNT(*) FROM raw_messages WHERE conversation_id=?').pluck().get(conversationId) + 1;
+  createLorebookRepository(db).rewind(conversationId, nextStep);
+  return raw.changes + messages.changes;
+}
 
+function runWithFtsRepair(fn, label, next) {
   try {
-    doDelete();
+    fn();
   } catch (err) {
-    if (err.code === 'SQLITE_CORRUPT_VTAB') {
-      console.warn('[chat] FTS5 corrupted during undo last round, repairing...');
-      try {
-        repairFtsIndex();
-        doDelete();
-        console.log('[chat] undo last round retry after FTS repair succeeded');
-      } catch (retryErr) {
-        console.error('[chat] undo last round retry failed:', retryErr.message);
-        return next(retryErr);
-      }
-    } else {
-      return next(err);
+    if (err.code !== 'SQLITE_CORRUPT_VTAB') return next(err);
+    console.warn(`[chat] FTS5 corrupted during ${label}, repairing...`);
+    try {
+      repairFtsIndex();
+      fn();
+      console.log(`[chat] ${label} retry after FTS repair succeeded`);
+    } catch (retryErr) {
+      console.error(`[chat] ${label} retry failed:`, retryErr.message);
+      next(retryErr);
     }
   }
-});
+}
+
+// 礼物说明、旧版奇遇卡没有 raw_id，排在保留内容之后的也一并删掉。
+function cutPrivateConversation(db, characterId, cutRawId) {
+  const conversationId = convId(characterId);
+  const lastKeptMessageId = db.prepare('SELECT MAX(id) FROM messages WHERE conversation_id=? AND raw_id<?').pluck().get(conversationId, cutRawId) || 0;
+  const orphans = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id IS NULL AND id>?').run(conversationId, lastKeptMessageId);
+  const deleted = truncatePrivateConversation(db, conversationId, cutRawId) + orphans.changes;
+  const lastUserRawId = db.prepare("SELECT MAX(id) FROM raw_messages WHERE conversation_id=? AND role='user'").pluck().get(conversationId) || 0;
+  db.prepare(`UPDATE characters SET proactive_streak=(
+    SELECT COUNT(DISTINCT raw_id) FROM messages
+    WHERE conversation_id=? AND is_proactive=1 AND event_id IS NULL AND raw_id>?
+  ) WHERE id=?`).run(conversationId, lastUserRawId, characterId);
+  return deleted;
+}
+
+function cutPrivateRoute(label, findCut) {
+  return (req, res, next) => {
+    const db = getDb();
+    const conversationId = convId(req.params.id);
+    if (getActivePrivateChat(req.params.id)) return res.status(409).json({ error: '角色正在回复，请稍后再试' });
+    const found = findCut(db, conversationId, req);
+    if (found.error) return res.status(found.status).json({ error: found.error });
+    forgetPrivateChatReplays(req.params.id);
+    runWithFtsRepair(() => {
+      const deleted = found.cut == null ? 0 : db.transaction(() => cutPrivateConversation(db, req.params.id, found.cut))();
+      res.json({ ok: true, deleted });
+    }, label, next);
+  };
+}
+
+// DELETE /api/characters/:id/messages/last-round — 撤回上一轮对话
+router.delete('/characters/:id/messages/last-round', cutPrivateRoute('undo last round', (db, conversationId) => {
+  const raws = db.prepare(`SELECT id, role FROM raw_messages WHERE conversation_id=? AND role IN ('user','assistant')
+    ORDER BY id DESC`).all(conversationId);
+  return { cut: lastRoundStart(raws) };
+}));
+
+// DELETE /api/characters/:id/messages/from/:rawId — 删掉用户的这条消息和之后的全部对话
+router.delete('/characters/:id/messages/from/:rawId', cutPrivateRoute('cut from message', (db, conversationId, req) => {
+  const rawId = Number(req.params.rawId);
+  if (!Number.isSafeInteger(rawId) || rawId <= 0) return { status: 400, error: 'invalid message id' };
+  if (!db.prepare("SELECT id FROM raw_messages WHERE id=? AND conversation_id=? AND role='user'").get(rawId, conversationId)) return { status: 404, error: '消息不存在' };
+  return { cut: rawId };
+}));
 
 // GET /api/characters/:id/messages — 获取角色全部对话消息（本地 SQLite，数据量可控，无需分页）
 router.get('/characters/:id/messages', (req, res) => {
@@ -435,7 +448,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         if (character) {
           // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答 + 现场生图（用户消息仍照常进回复队列，醒后合并回复）
           const turn = startPrivateChat(characterId, request, res);
-          return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
+          return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, userRawId, character, message);
         }
       }
 
@@ -506,7 +519,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       if (character) {
         // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答（同上，回复队列不受影响）
         const turn = startPrivateChat(characterId, request, res);
-        return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
+        return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, userRawId, character, message);
       }
 
       return res.json({
@@ -539,7 +552,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         console.log(`[chat] idempotent: skipping duplicate user message (client_msg_id=${client_msg_id})`);
         userRawMsgId = existing.id;
         userMsgId = db.prepare(`SELECT id FROM messages WHERE raw_id = ? AND role = 'user' ORDER BY id ASC LIMIT 1`).get(existing.id)?.id;
-        send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: client_msg_id || null, created_at: new Date().toISOString() });
+        send('msg_saved', { id: userMsgId, raw_id: userRawMsgId, role: 'user', client_msg_id: client_msg_id || null, created_at: new Date().toISOString() });
       }
     }
     if (!userRawMsgId) {
@@ -549,7 +562,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         const userMsg = db.prepare(`INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)`)
           .run(conversationId, userRawMsgId, parsedUserMessage.content, parsedUserMessage.images.length > 0 ? JSON.stringify(parsedUserMessage.images) : null);
         userMsgId = userMsg.lastInsertRowid;
-        send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: client_msg_id || null, content: parsedUserMessage.content, images: parsedUserMessage.images.length > 0 ? parsedUserMessage.images : undefined, leadingSticker: parsedUserMessage.leadingSticker, created_at: new Date().toISOString() });
+        send('msg_saved', { id: userMsgId, raw_id: userRawMsgId, role: 'user', client_msg_id: client_msg_id || null, content: parsedUserMessage.content, images: parsedUserMessage.images.length > 0 ? parsedUserMessage.images : undefined, leadingSticker: parsedUserMessage.leadingSticker, created_at: new Date().toISOString() });
       }
 
 
@@ -1220,7 +1233,7 @@ export function clearImageJudgeCounter(charId) {
  *    走完整 generate_start/progress/done 推送流（前端渲染生图气泡的遮罩与进度）。
  * SSE 事件契约与原睡眠路径一致；用户消息已照常写入 reply_queue，醒后仍会合并回复。
  */
-async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, userMessage) {
+async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId, userRawId, character, userMessage) {
   const db = getDb();
   const narration = config.features.privateChatNarration;
 
@@ -1241,7 +1254,7 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
     });
 
     // 1. 用户消息保存确认（先于 LLM 调用发送）
-    send('msg_saved', { id: userMsgId, role: 'user', client_msg_id: turn.clientMsgId, created_at: new Date().toISOString() });
+    send('msg_saved', { id: userMsgId, raw_id: userRawId, role: 'user', client_msg_id: turn.clientMsgId, created_at: new Date().toISOString() });
 
     // 2. 用户触发 → 当场造一场梦（幂等；已有本会话梦直接复用；失败不阻塞，梦话退化为无梦境上下文）
     dream = await ensureDreamOnDemand(characterId, character.sleep_until || null);

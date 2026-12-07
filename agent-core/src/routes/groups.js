@@ -20,7 +20,8 @@ import {
   groupConvId, getGroupWithMembers, writeGroupUserMessage, runGroupRound, isGroupRoundRunning,
   truncateRoundAfter, invalidateGroupTranscriptBoundary, isGroupPostProcessing,
 } from '../services/groupChatEngine.js';
-import { undoLastGroupRound } from '../services/groupRoundUndo.js';
+import { removeGroupRaws } from '../services/groupRoundUndo.js';
+import { lastRoundStart } from '../services/chatRounds.js';
 import { createLorebookRepository } from '../db/lorebookRepository.js';
 import { clearConversationMemories } from '../services/memory/memoryRepository.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
@@ -206,37 +207,50 @@ router.post('/:id/avatar', (req, res) => {
   res.json({ ok: true, avatar_path: avatarPath });
 });
 
-// DELETE /api/groups/:id/messages/last-round — 撤回最后一轮用户消息和角色回复
-router.delete('/:id/messages/last-round', async (req, res, next) => {
-  const groupId = parseInt(req.params.id, 10);
-  if (!Number.isInteger(groupId)) return res.status(400).json({ error: '无效的群聊 ID' });
-  if (isGroupRoundRunning(groupId)) {
-    return res.status(409).json({ error: '当前回复或图片还没有生成完成，请稍后再撤回' });
-  }
-  if (isGroupPostProcessing(groupId)) {
-    return res.status(409).json({ error: '正在整理本轮记忆，请稍后再撤回' });
-  }
-
-  try {
-    const result = await undoLastGroupRound(groupId);
-    if (result.notFound) return res.status(404).json({ error: '群不存在' });
+function cutGroupRoute(findCut) {
+  return (req, res, next) => {
+    const db = getDb();
+    const groupId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(groupId)) return res.status(400).json({ error: '无效的群聊 ID' });
+    if (isGroupRoundRunning(groupId)) {
+      return res.status(409).json({ error: '当前回复或图片还没有生成完成，请稍后再试' });
+    }
+    if (isGroupPostProcessing(groupId)) {
+      return res.status(409).json({ error: '正在整理本轮记忆，请稍后再试' });
+    }
     const conversationId = groupConvId(groupId);
-    createLorebookRepository(getDb()).rewind(conversationId, getDb().prepare('SELECT COUNT(*) AS n FROM raw_messages WHERE conversation_id=?').get(conversationId).n);
+    try {
+      const found = findCut(db, groupId, conversationId, req);
+      if (found.error) return res.status(found.status).json({ error: found.error });
+      if (found.cut == null) return res.json({ ok: true, deleted: 0, last_message_at: null });
+      const removed = removeGroupRaws(db, groupId, found.cut);
+      createLorebookRepository(db).rewind(conversationId, db.prepare('SELECT COUNT(*) AS n FROM raw_messages WHERE conversation_id=?').get(conversationId).n);
+      invalidateGroupTranscriptBoundary(groupId);
+      const lastMessageAt = db.prepare('SELECT MAX(created_at) AS value FROM messages WHERE conversation_id = ?').get(conversationId).value;
+      const deleted = removed.messages;
+      broadcast('group_round_undone', { group_id: groupId, deleted, last_message_at: toISODate(lastMessageAt) });
+      res.json({ ok: true, deleted, last_message_at: toISODate(lastMessageAt) });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
 
-    invalidateGroupTranscriptBoundary(groupId);
-    broadcast('group_round_undone', {
-      group_id: groupId,
-      deleted: result.deleted,
-      last_message_at: toISODate(result.lastMessageAt),
-    });
-    res.json({
-      ...result,
-      last_message_at: toISODate(result.lastMessageAt),
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+// DELETE /api/groups/:id/messages/last-round — 撤回上一轮群聊
+router.delete('/:id/messages/last-round', cutGroupRoute((db, groupId, conversationId) => {
+  if (!db.prepare('SELECT id FROM group_chats WHERE id = ?').get(groupId)) return { status: 404, error: '群不存在' };
+  const raws = db.prepare(`SELECT id, role FROM raw_messages WHERE conversation_id = ? AND role IN ('user', 'assistant')
+    ORDER BY id DESC`).all(conversationId);
+  return { cut: lastRoundStart(raws) };
+}));
+
+// DELETE /api/groups/:id/messages/from/:rawId — 删掉用户的这条消息和之后的全部群聊
+router.delete('/:id/messages/from/:rawId', cutGroupRoute((db, groupId, conversationId, req) => {
+  const rawId = Number(req.params.rawId);
+  if (!Number.isSafeInteger(rawId) || rawId <= 0) return { status: 400, error: '无效的消息' };
+  if (!db.prepare("SELECT id FROM raw_messages WHERE id = ? AND conversation_id = ? AND role = 'user'").get(rawId, conversationId)) return { status: 404, error: '消息不存在' };
+  return { cut: rawId };
+}));
 
 // DELETE /api/groups/:id — 解散群
 router.delete('/:id', (req, res, next) => {
@@ -286,7 +300,7 @@ router.get('/:id/messages', (req, res) => {
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
   const before = Number(req.query.before) || 0;
   const messages = db.prepare(`
-    SELECT m.id, m.role, m.content, m.images, m.seq, m.created_at,
+    SELECT m.id, m.raw_id, m.role, m.content, m.images, m.seq, m.created_at,
            m.speaker_character_id, c.display_name AS speaker_name, c.avatar_path AS speaker_avatar
     FROM messages m
     LEFT JOIN characters c ON c.id = m.speaker_character_id
@@ -374,9 +388,9 @@ router.post('/:id/chat', async (req, res) => {
     }
 
     for (const item of items) {
-      const { msgId, duplicate } = writeGroupUserMessage(groupId, item.text, item.client_msg_id);
+      const { msgId, rawId, duplicate } = writeGroupUserMessage(groupId, item.text, item.client_msg_id);
       send('msg_saved', {
-        id: msgId, role: 'user', client_msg_id: item.client_msg_id || null,
+        id: msgId, raw_id: rawId, role: 'user', client_msg_id: item.client_msg_id || null,
         created_at: new Date().toISOString(), duplicate: !!duplicate,
       });
     }

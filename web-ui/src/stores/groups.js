@@ -94,14 +94,14 @@ export const useGroupsStore = defineStore('groups', () => {
     groups.value.sort((a, b) => new Date(b.last_message_at || 0) - new Date(a.last_message_at || 0))
   }
 
-  async function loadGroups() {
+  async function loadGroups(refreshedId = null) {
     try {
       const data = await api.listGroups()
       const previous = new Map(groups.value.map(group => [group.id, group]))
       groups.value = (data.groups || []).map(group => {
         const old = previous.get(group.id)
         const session = _getSession(group.id)
-        if (!old || !session?.loaded) return group
+        if (!old || !session?.loaded || group.id === refreshedId) return group
         return {
           ...group,
           last_message: old.last_message,
@@ -422,6 +422,7 @@ export const useGroupsStore = defineStore('groups', () => {
           if (matched) {
             const tempId = matched.tempMsg.id
             matched.tempMsg.id = data.id
+            matched.tempMsg.raw_id = data.raw_id
             const group = groups.value.find(g => g.id === groupId)
             if (group?.last_message_id === tempId) group.last_message_id = data.id
           }
@@ -467,15 +468,15 @@ export const useGroupsStore = defineStore('groups', () => {
     }
   }
 
-  async function undoLastRound() {
+  async function _cutConversation(request, undoLocal = null) {
     const groupId = activeGroupId.value
     if (!groupId) throw new Error('当前没有打开群聊')
-    if (sending.value || playing.value) throw new Error('当前回复还没有结束，请稍后再撤回')
+    if (sending.value || playing.value) throw new Error('当前回复还没有结束，请稍后再试')
     if (undoing.value) return null
 
     undoing.value = true
     try {
-      const localResult = _undoPendingAggregation()
+      const localResult = undoLocal?.()
       if (localResult) return localResult
 
       const session = _activeSession()
@@ -487,16 +488,19 @@ export const useGroupsStore = defineStore('groups', () => {
       playing.value = false
       _clearImageGates(session)
 
-      const result = await api.undoLastGroupRound(groupId)
+      const result = await request(groupId)
       _sessions.delete(groupId)
       activeGroupId.value = null
       await selectGroup(groupId)
-      await loadGroups()
+      await loadGroups(groupId)
       return result
     } finally {
       undoing.value = false
     }
   }
+
+  const undoLastRound = () => _cutConversation(groupId => api.undoLastGroupRound(groupId), _undoPendingAggregation)
+  const cutFrom = rawId => _cutConversation(groupId => api.cutGroupChatFrom(groupId, rawId))
 
   function _applyContentUpdate(data) {
     const groupId = data.group_id ?? activeGroupId.value
@@ -640,7 +644,7 @@ export const useGroupsStore = defineStore('groups', () => {
     playing, sending, undoing, scrollSignal, totalUnread, lullCount, resetLullOnNewDay,
     loadGroups, createGroup, updateGroup, deleteGroup,
     setGroupAvatar,
-    selectGroup, leaveGroup, markGroupRead, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound,
+    selectGroup, leaveGroup, markGroupRead, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound, cutFrom,
     connectSSE, disconnectSSE, markGroupImageLoaded,
   }
 })

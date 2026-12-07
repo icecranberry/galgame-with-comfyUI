@@ -1143,7 +1143,7 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
       if (!target) {
         const r = insertMsg.run(conversationId, rawId, '', null, seq, speaker.id);
         target = {
-          id: r.lastInsertRowid, content: '', seq, rawLineIdx: rawLines.length,
+          id: r.lastInsertRowid, raw_id: rawId, content: '', seq, rawLineIdx: rawLines.length,
           speaker_character_id: speaker.id, speaker_name: speaker.display_name,
         };
         rawLines.push('');
@@ -1188,7 +1188,7 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
       if (!parsedSeg.content && parsedSeg.images.length === 0) continue;
       const r = insertMsg.run(conversationId, rawId, parsedSeg.content, parsedSeg.images.length > 0 ? JSON.stringify(parsedSeg.images) : null, seq, parsed.speaker.id);
       const rec = {
-        id: r.lastInsertRowid, content: parsedSeg.content, seq, rawLineIdx,
+        id: r.lastInsertRowid, raw_id: rawId, content: parsedSeg.content, seq, rawLineIdx,
         images: parsedSeg.images,
         speaker_character_id: parsed.speaker.id, speaker_name: parsed.speaker.display_name,
       };
@@ -1307,6 +1307,7 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
 function serializeMsg(rec, groupId) {
   return {
     id: rec.id,
+    raw_id: rec.raw_id,
     group_id: groupId,
     role: 'assistant',
     content: rec.content,

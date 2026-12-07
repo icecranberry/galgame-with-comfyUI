@@ -1,4 +1,3 @@
-import { getDb } from '../db/index.js';
 import { rollbackMemoriesFromRawId } from './memory/memoryRepository.js';
 import { deleteImageFileByUrl } from './imagePaths.js';
 import { invalidateGalleryCache } from './galleryCache.js';
@@ -12,22 +11,6 @@ function parseImageUrls(value) {
   } catch {
     return [];
   }
-}
-
-export function inferLastGroupRound(rawsDesc) {
-  const raws = (rawsDesc || []).filter(row => row && (row.role === 'user' || row.role === 'assistant'));
-  if (raws.length === 0) return null;
-
-  const latest = raws[0];
-  let startRawId = latest.id;
-  let type = latest.role === 'assistant' ? 'assistant_only' : 'user_round';
-
-  for (let index = 1; index < raws.length && raws[index].role === 'user'; index++) {
-    startRawId = raws[index].id;
-    type = 'user_round';
-  }
-
-  return { startRawId, endRawId: latest.id, type };
 }
 
 function countCompletedUserRounds(db, conversationId, afterRawId) {
@@ -50,29 +33,17 @@ function countCompletedUserRounds(db, conversationId, afterRawId) {
   return rounds;
 }
 
-export async function undoLastGroupRound(groupId) {
-  const db = getDb();
+export function removeGroupRaws(db, groupId, startRawId, endRawId = Number.MAX_SAFE_INTEGER) {
   const conversationId = `group_${groupId}`;
-  const group = db.prepare(`SELECT id FROM group_chats WHERE id = ?`).get(groupId);
-  if (!group) return { notFound: true };
-
-  const raws = db.prepare(`
-    SELECT id, role FROM raw_messages
-    WHERE conversation_id = ? AND role IN ('user', 'assistant')
-    ORDER BY id DESC
-  `).all(conversationId);
-  const round = inferLastGroupRound(raws);
-  if (!round) return { ok: true, deleted: null, lastMessageAt: null };
-
   const messageRows = db.prepare(`
     SELECT id, images FROM messages
     WHERE conversation_id = ? AND raw_id BETWEEN ? AND ?
-  `).all(conversationId, round.startRawId, round.endRawId);
+  `).all(conversationId, startRawId, endRawId);
   const messageIds = messageRows.map(row => row.id);
   const imageUrls = [...new Set(messageRows.flatMap(row => parseImageUrls(row.images)))];
   const messageIdClause = messageIds.length > 0 ? messageIds.map(() => '?').join(',') : null;
 
-  const rolledBackMemories = rollbackMemoriesFromRawId(conversationId, round.startRawId);
+  const rolledBackMemories = rollbackMemoriesFromRawId(conversationId, startRawId);
   const checkpointBoundary = db.prepare(`
     SELECT COALESCE(last_raw_msg_id, 0) AS id
     FROM memory_extraction_checkpoints WHERE conversation_id = ?
@@ -100,11 +71,11 @@ export async function undoLastGroupRound(groupId) {
     }
 
     db.prepare(`DELETE FROM rolling_summaries WHERE conversation_id = ? AND end_msg_id >= ?`)
-      .run(conversationId, round.startRawId);
+      .run(conversationId, startRawId);
     db.prepare(`DELETE FROM messages WHERE conversation_id = ? AND raw_id BETWEEN ? AND ?`)
-      .run(conversationId, round.startRawId, round.endRawId);
+      .run(conversationId, startRawId, endRawId);
     db.prepare(`DELETE FROM raw_messages WHERE conversation_id = ? AND id BETWEEN ? AND ?`)
-      .run(conversationId, round.startRawId, round.endRawId);
+      .run(conversationId, startRawId, endRawId);
 
     const pendingRounds = countCompletedUserRounds(db, conversationId, checkpointBoundary);
     const lastMessageAt = db.prepare(`
@@ -137,17 +108,5 @@ export async function undoLastGroupRound(groupId) {
     try { invalidateGalleryCache(); } catch { /* 缓存失效失败不影响主流程 */ }
   }
 
-  return {
-    ok: true,
-    deleted: {
-      type: round.type,
-      raws: raws.filter(row => row.id >= round.startRawId && row.id <= round.endRawId).length,
-      messages: messageRows.length,
-      memories: rolledBackMemories,
-      images: imageUrls.length,
-    },
-    lastMessageAt: state.lastMessageAt,
-    ragBoundary: state.ragBoundary,
-    pendingRounds: state.pendingRounds,
-  };
+  return { messages: messageRows.length, memories: rolledBackMemories, images: imageUrls.length, ...state };
 }

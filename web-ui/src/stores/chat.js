@@ -462,21 +462,23 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   // 撤回上一轮对话（用户最后一条消息 + 之后的所有 assistant 消息）
-  async function undoLastRound() {
+  async function cutConversation(request) {
     const id = activeCharId.value
     if (!id) return
-    const result = await api.undoLastRound(id)
+    const result = await request(id)
     if (!result.ok || !result.deleted) return
     writeChatRecovery(id, null)
     void useProactiveStore().restoreUnread()
+    void loadCharacters()
     if (id !== activeCharId.value) return
     failedTurn.value = null
-
-    // 主动开场可以独立撤回。由服务端的实际轮次边界恢复正文、图片任务与猜想。
     setGuesses(null)
     await loadMessages(id)
     keepTailPinned()
   }
+
+  const undoLastRound = () => cutConversation(id => api.undoLastRound(id))
+  const cutFrom = rawId => cutConversation(id => api.cutChatFrom(id, rawId))
 
   // 在设置页面调用：AI 生成角色并直接入库
   async function generateCharacter(description) {
@@ -938,6 +940,7 @@ export const useChatStore = defineStore('chat', () => {
                 const m = messages.value.find(x => x.role === 'user' && (x.clientMsgId || x.client_msg_id) === d.client_msg_id)
                 if (m) {
                   if (d.id) m.id = d.id
+                  if (d.raw_id != null) m.raw_id = d.raw_id
                   checkpoint()
                   if (d.content !== undefined) m.content = d.content
                   if (Array.isArray(d.images) && d.images.length) {
@@ -1225,5 +1228,5 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
-    loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
+    loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, cutFrom, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })
