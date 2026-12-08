@@ -281,6 +281,21 @@ export async function undoLastRound(characterId) {
   return request(`/characters/${characterId}/messages/last-round`, { method: 'DELETE' })
 }
 
+export function getReplyVersions(characterId) {
+  return request(`/characters/${characterId}/reply-versions`)
+}
+
+export function regenerateReply(characterId, userRawId) {
+  return request(`/characters/${characterId}/messages/${userRawId}/regenerate`, { method: 'POST' })
+}
+
+export function restoreReplyVersion(characterId, revisionId, expectedLastRawId) {
+  return request(`/characters/${characterId}/reply-versions/${revisionId}/restore`, {
+    method: 'POST',
+    body: { expected_last_raw_id: expectedLastRawId },
+  })
+}
+
 export async function cutChatFrom(characterId, rawId) {
   return request(`/characters/${characterId}/messages/from/${rawId}`, { method: 'DELETE' })
 }

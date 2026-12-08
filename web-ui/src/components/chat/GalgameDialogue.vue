@@ -83,6 +83,20 @@
               <SpeechButton v-if="assetsReady && active && currentSpeechIds.length" :key="`${character.id}:${currentId}:${pageIndex}`" appearance="dialogue" :character-id="character.id" :character-name="character.display_name" :message-ids="currentSpeechIds" notify-errors />
             </div>
             <div class="gal-heading-actions">
+              <Transition name="gal-fade">
+                <div v-if="assetsReady && onLatestTurn && !sendBusy" class="gal-reply-tools">
+                  <div v-if="turnVersions?.versions.length > 1" class="gal-versions" role="group" aria-label="回复版本">
+                    <div class="gal-version-step" :class="{ 'is-disabled': !canSwitch(-1) }" role="button" :tabindex="canSwitch(-1) ? 0 : -1" aria-label="上一个版本" :aria-disabled="!canSwitch(-1) || undefined" @click="switchVersion(-1)" @keydown.enter.stop.prevent="switchVersion(-1)" @keydown.space.stop.prevent="switchVersion(-1)">‹</div>
+                    <span>{{ replyVersionLabel(turnVersions) }}</span>
+                    <div class="gal-version-step" :class="{ 'is-disabled': !canSwitch(1) }" role="button" :tabindex="canSwitch(1) ? 0 : -1" aria-label="下一个版本" :aria-disabled="!canSwitch(1) || undefined" @click="switchVersion(1)" @keydown.enter.stop.prevent="switchVersion(1)" @keydown.space.stop.prevent="switchVersion(1)">›</div>
+                  </div>
+                  <div class="gal-wake" role="button" tabindex="0" aria-label="重新生成这段回复" @click="regenerate" @keydown.enter.stop.prevent="regenerate" @keydown.space.stop.prevent="regenerate">
+                    <GalgameMenuFrame />
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+                    <span>重来</span>
+                  </div>
+                </div>
+              </Transition>
               <span v-if="pages.length > 1" class="gal-page-count">{{ pageIndex + 1 }} / {{ pages.length }}</span>
               <Transition name="gal-fade">
                 <div v-if="sleeping" class="gal-wake" :class="{ 'is-busy': wakeBusy }" role="button" :tabindex="wakeBusy ? -1 : 0" :aria-label="`叫醒${character.display_name}`" :aria-disabled="wakeBusy || undefined" :aria-busy="wakeBusy || undefined" @click="wake" @keydown.enter.stop.prevent="wake" @keydown.space.stop.prevent="wake">
@@ -109,7 +123,7 @@
       </div>
     </Transition>
 
-    <GalgameHistory v-model:open="historyOpen" :character-id="character.id" :character-name="character.display_name" :messages="messages" :has-older="hasOlder" :loading="loading" :loading-older="loadingOlder" :load-older="loadOlder" :error="error" :suspended="lightboxOpen" @present-change="historyPresent = $event" @preview-images="openImages" @retry="refresh" />
+    <GalgameHistory v-model:open="historyOpen" :character-id="character.id" :character-name="character.display_name" :messages="messages" :newest-reply-id="sendBusy ? null : newestReplyId" :reply-versions="turnVersions" @regenerate="historyOpen = false; regenerate()" @switch-version="switchVersion" :has-older="hasOlder" :loading="loading" :loading-older="loadingOlder" :load-older="loadOlder" :error="error" :suspended="lightboxOpen" @present-change="historyPresent = $event" @preview-images="openImages" @retry="refresh" />
     <EmojiManagerModal v-if="emojiManagerOpen" :key="character.id" :characters="[character]" @close="closeEmojiManager" />
     <ExpressionStandingManager :open="managerOpen" :character="character" @close="closeManager" />
     <Teleport to="body">
@@ -140,6 +154,7 @@ import { useDialogueEmojis } from '../../composables/useDialogueEmojis.js'
 import { standingGeometry } from '../../utils/standingGeometry.js'
 import { galgameFrame } from '../../utils/galgameFrame.js'
 import { dialogueCharacters, dialogueCharacterDelay, repaginateDialogue, dialogueWaitStatus } from '../../utils/galgameDialogue.js'
+import { replyVersionAt, replyVersionLabel } from '../../utils/replyVersions.js'
 
 const props = defineProps({ character: { type: Object, required: true }, active: Boolean, draft: { type: String, default: '' }, imageMode: { type: String, default: 'smart' }, sleeping: Boolean, wakeBusy: Boolean })
 const emit = defineEmits(['exit', 'update:draft', 'open-standing', 'wake'])
@@ -195,6 +210,14 @@ const choices = computed(() => {
   return [...new Set([data?.a, data?.b].filter(value => typeof value === 'string' && value.trim()))].slice(0, 2)
 })
 const choiceStatus = computed(() => waitStatus.value)
+const latestTurnId = computed(() => {
+  const user = messages.value.findLast(row => row.role === 'user')
+  return user && playable.value.some(row => row.id > user.id) ? user.id : null
+})
+const onLatestTurn = computed(() => latestTurnId.value != null && currentId.value > latestTurnId.value)
+const newestReplyId = computed(() => latestTurnId.value == null ? null : playable.value.at(-1)?.id ?? null)
+const turnVersions = computed(() => latestTurnId.value == null ? null : chat.replyVersions[latestTurnId.value] || null)
+const canSwitch = step => replyVersionAt(turnVersions.value, step) != null
 let typeTimer, refreshTimer, pollTimer, resizeObserver, textObserver, frameObserver, choiceObserver, resizeFrame, disposed = false
 let paginationLayout = ''
 let awaitingAfter = null
@@ -275,6 +298,22 @@ async function send(value) {
   }
   catch (cause) { if (!disposed && props.character.id === characterId) { sendError.value = cause.message || '发送失败，请重试'; emit('update:draft', sentDraft || text) } }
   finally { if (!disposed && props.character.id === characterId) { localSending.value = false; refresh() } }
+}
+async function runReplyAction(action) {
+  if (sendBusy.value || !props.active || !assetsReady.value || latestTurnId.value == null) return
+  const characterId = props.character.id
+  localSending.value = true; sendError.value = ''; awaitingAfter = latestId.value || 0
+  try {
+    await action(latestTurnId.value)
+    if (!disposed && props.character.id === characterId && chat.lastSendError) sendError.value = chat.lastSendError
+  } catch (cause) {
+    if (!disposed && props.character.id === characterId) { sendError.value = cause.message || '操作失败，请重试'; awaitingAfter = null }
+  } finally { if (!disposed && props.character.id === characterId) { localSending.value = false; refresh() } }
+}
+const regenerate = () => runReplyAction(turn => chat.regenerateReply(turn, props.imageMode, { galgameMode: true }))
+function switchVersion(step) {
+  const revisionId = replyVersionAt(turnVersions.value, step)
+  if (revisionId != null) runReplyAction(() => chat.restoreReplyVersion(revisionId))
 }
 function scheduleRefresh() { if (!props.active) return; clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 100) }
 function resize() {
@@ -400,6 +439,16 @@ onBeforeUnmount(() => {
 .gal-speaker > .speech-control { flex-shrink:0; height:28px; }
 .gal-heading strong { font-size: clamp(20px, 2.1vw, 29px); font-weight: 800; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .gal-heading-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.gal-reply-tools { display: flex; align-items: center; gap: 6px; transition: opacity .3s var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) {
+  .gal-reply-tools:not(:focus-within) { opacity: 0; }
+  .gal-dialogue:hover .gal-reply-tools { opacity: 1; }
+}
+.gal-versions { display: flex; align-items: center; gap: 2px; font-size: var(--fs-xs); color: var(--dialogue-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gal-version-step { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 44px; color: var(--dialogue-menu-text); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; user-select: none; transition: opacity var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard); }
+.gal-version-step.is-disabled { opacity: .3; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .gal-version-step:hover:not(.is-disabled) { transform: translateY(-1px); color: var(--dialogue-menu-hover); } }
+.gal-version-step:focus-visible { outline: 2px solid var(--dialogue-menu-text); outline-offset: 2px; }
 .gal-page-count { font-size: var(--fs-xs); color: var(--dialogue-muted); white-space: nowrap; }
 .gal-choices, .gal-wake { --dialogue-menu-outline: var(--dialogue-control-outline); }
 .gal-wake { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 13px; color: var(--dialogue-menu-text); font-size: var(--fs-xs); font-weight: 800; text-align: center; white-space: nowrap; cursor: pointer; user-select: none; transition: color var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard); }

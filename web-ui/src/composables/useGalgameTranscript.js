@@ -21,10 +21,12 @@ export function useGalgameTranscript(characterId) {
     try {
       let after = initialized ? messages.value.at(-1)?.id : null
       do {
-        let data = await getDialogueTranscript(id, after ? { after, limit: 100, refreshIds: messages.value.slice(-100).map(row => row.id).join(',') } : {})
+        const asked = after ? messages.value.slice(-100).map(row => row.id) : []
+        let data = await getDialogueTranscript(id, after ? { after, limit: 100, refreshIds: asked.join(',') } : {})
         if (ticket !== generation) return
-        if (after && (!data.latestId || data.latestId < after)) {
-          // Undo/clear from another surface: replace the tail with authoritative data.
+        const returned = new Set((data.refreshed || []).map(row => row.id))
+        if (after && (!data.latestId || data.latestId < after || asked.some(id => !returned.has(id)))) {
+          // Undo, clear or a swapped reply version from another surface: replace the tail with authoritative data.
           data = await getDialogueTranscript(id)
           if (ticket !== generation) return
           initialized = false; messages.value = []; after = null

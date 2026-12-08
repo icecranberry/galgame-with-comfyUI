@@ -1,6 +1,6 @@
 import { defineMenu } from '../composables/useContextMenu.js'
 
-// ctx: { mine, newest, laterCount, busy, cutFrom }
+// ctx: { mine, newest, laterCount, busy, cutFrom, regenerate }
 const cutItem = (label, when) => ({
   label,
   when: ctx => ctx.mine && when(ctx),
@@ -15,6 +15,12 @@ const cutItem = (label, when) => ({
 })
 
 export const messageMenu = defineMenu([
+  {
+    label: '重新生成',
+    when: ({ regenerate }) => !!regenerate,
+    enabled: ({ busy }) => !busy,
+    run: ({ regenerate }) => regenerate(),
+  },
   cutItem('撤回', ({ newest }) => newest),
   cutItem('回到这里', ({ newest }) => !newest),
 ])
