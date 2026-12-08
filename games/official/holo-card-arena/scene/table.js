@@ -6,6 +6,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
 import { arenaPlaques, plaqueClearance, plaqueMesh } from './arenaPlaques.js'
+import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, paintArenaGround } from './arenaGround.js'
 import { makeCanvas } from './print.js'
 import { brushedMetal, ease, lerp, lines, mesh, metal } from './materials.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
@@ -154,11 +155,20 @@ export function arenaCardSilhouette(corners, depth) {
 export function compactArenaSlots(slots, pair, portrait, battle = false) {
   const front = slots.filter(({ f }) => pair.includes(f.key)).sort((a, b) => a.x - b.x || a.y - b.y)
   const teamRows = battle && slots.length === 6
+  const frontEnemy = front.find(slot => slot.f.side !== 'player')
   let reserve = 0
   return slots.map((slot) => {
     const index = front.indexOf(slot)
     if (slot.grounded) {
       if (!portrait) return slot
+      if (battle) {
+        const player = slot.f.side === 'player'
+        const lead = player || slot === frontEnemy
+        const wing = lead ? 0 : reserve++ % 2 ? 1 : -1
+        return { ...slot, grounded: false, x: lead ? 0 : wing * 1.18,
+          y: player ? -1.16 : lead ? 1.16 : 1.37 - Math.floor((reserve - 1) / 2) * .20,
+          z: lead ? .17 : -.25, scale: lead ? .86 : .46, yaw: 0, roll: lead ? 0 : wing * .04 }
+      }
       const frontRow = index >= 0
       const x = frontRow ? (index - .5) * 1.62 : (reserve++ - 1) * 1.08
       const z = frontRow ? 1.28 : -1.3, scale = frontRow ? .88 : .61, roll = -x * .025
@@ -166,7 +176,7 @@ export function compactArenaSlots(slots, pair, portrait, battle = false) {
         y: standingCardY(portraitRoyalePodium, z, roll, scale) }
     }
     if (index >= 0) {
-      const side = index === 0 ? -1 : 1
+      const side = portrait && battle ? (slot.f.side === 'player' ? 1 : -1) : index === 0 ? -1 : 1
       return { ...slot, x: side * (portrait ? 0.095 : 0.84), y: portrait ? -side * (battle ? 1.46 : 1.135) + (battle && side < 0 ? .10 : 0) : 0,
         z: 0.17, scale: 1, yaw: -side * 0.05, roll: side * 0.026 }
     }
@@ -177,7 +187,7 @@ export function compactArenaSlots(slots, pair, portrait, battle = false) {
         return { ...slot, x: -side * 1.78, y: -wing * .59, z: -.22 - wing * .04, scale: .58,
           yaw: side * .10, roll: -side * .038 }
       }
-      return { ...slot, x: wing * 1.23, y: side * 1.46 + .27 + (side > 0 ? .10 : 0), z: -0.22, scale: .72,
+      return { ...slot, x: wing * 1.23, y: -side * 1.46 + .27 + (side < 0 ? .10 : 0), z: -0.22, scale: .72,
         yaw: -wing * .07, roll: wing * .025 }
     }
     const side = reserve % 2 === 0 ? -1 : 1
@@ -197,6 +207,23 @@ export function matchup(from, to, vertical = false) {
     defenderName = classNames[defender.classId]
   const base = advantage(attacker.classId, defender.classId)
   const factor = base + (base > 1 ? attacker.advantageBonus || 0 : 0)
+  if (vertical) {
+    // Keep teams anchored while the arrow describes class advantage, not turn order.
+    const swap = attacker.side !== defender.side ? attacker.side !== 'player' : attacker.key > defender.key
+    const left = swap ? defender : attacker, right = swap ? attacker : defender
+    const leftFactor = advantage(left.classId, right.classId)
+    const rightFactor = advantage(right.classId, left.classId)
+    const leftStrong = leftFactor > 1, rightStrong = rightFactor > 1
+    const arrow = leftStrong && rightStrong ? '↔' : leftStrong ? '→' : rightStrong ? '←' : '—'
+    const leftRate = leftFactor + (leftStrong ? left.advantageBonus || 0 : 0)
+    const rightRate = rightFactor + (rightStrong ? right.advantageBonus || 0 : 0)
+    return {
+      top: `${classNames[left.classId]} ${arrow} ${classNames[right.classId]}`,
+      bottom: leftStrong && rightStrong && leftRate !== rightRate ? `×${leftRate.toFixed(2)} / ×${rightRate.toFixed(2)}`
+        : `×${(leftStrong ? leftRate : rightStrong ? rightRate : 1).toFixed(2)}`,
+      active: leftStrong || rightStrong,
+    }
+  }
   return {
     top: fromRight ? defenderName + (vertical ? ' ↑ ' : ' ← ') + attackerName
       : attackerName + (vertical ? ' ↓ ' : ' → ') + defenderName,
@@ -468,7 +495,23 @@ export function displayShelf(parent, series, selected) {
     },
   }
 }
-function arenaFloor(root) {
+function arenaFloor(root, combatSlots, layout = arenaGroundSize) {
+  if (combatSlots) {
+    const table = new T.Group()
+    table.position.y = arenaGroundHeight(combatSlots, layout.preview)
+    table.rotation.x = .2
+    root.add(table)
+    const { width, depth, thickness, top, cut } = layout
+    const body = plate(table, width, depth, thickness, cut,
+      new T.MeshStandardMaterial({ color: INK, roughness: .92, metalness: 0 }), 0, top - thickness / 2, 0)
+    body.rotation.x = -Math.PI / 2
+    const map = printPlate(1536, 608, (c, w, h) => paintArenaGround(c, w, h, combatSlots, layout))
+    const surface = mesh(table, new T.PlaneGeometry(width, depth),
+      new T.MeshBasicMaterial({ map, transparent: true, toneMapped: false }), 0, top + .022, 0)
+    surface.rotation.x = -Math.PI / 2
+    table.userData.combatGround = true
+    return table
+  }
   const table = podium(root, 9.8, -1.72, 4.4)
   table.scale.x = 0.86
   const rails = [
@@ -608,8 +651,10 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   const slots = arenaSlots(fighters, options),
     entries = new Map()
   const fiveCard = options.mode === 'royale' && slots.length === 5
-  const floor = (!options.compact && !options.homePreview) || fiveCard ? arenaFloor(root) : null
-  if (fiveCard) floor.position.y = royalePodium.y
+  const desktopGround = !options.compact && !options.homePreview
+  const groundLayout = arenaGroundLayout(slots, options.preview)
+  const floor = desktopGround || fiveCard ? arenaFloor(root, desktopGround ? slots : null, groundLayout) : null
+  if (fiveCard && !desktopGround) floor.position.y = royalePodium.y
   const plates = arenaPlaques(slots, options.preview && !options.homePreview)
   const panel = options.compact || options.homePreview ? null : displayTexture()
   if (panel) {
@@ -642,7 +687,13 @@ export function ArenaMat3D(prints, fighters, options = {}) {
     card.scale.setScalar(scale)
     card.userData.index = f.mystery ? -1 : i
     let shadow = null
-    if ((options.preview || fiveCard) && floor && !options.compact) {
+    if (desktopGround && floor) {
+      const foot = arenaGroundPoint(x, z)
+      shadow = contact(floor, foot.x, foot.z, 1.9, .62)
+      shadow.position.y = arenaGroundSize.top + .027
+      shadow.rotation.x = -Math.PI / 2
+      card.traverse(part => { part.castShadow = false })
+    } else if ((options.preview || fiveCard) && floor && !options.compact) {
       // Keep the soft print parallel to the upper plate, just above its local top face (.145).
       const foot = floor.worldToLocal(new T.Vector3(x, floor.position.y, z))
       shadow = contact(floor, foot.x, foot.z, 2.4 * scale, 1.05 * scale)
@@ -685,7 +736,7 @@ export function ArenaMat3D(prints, fighters, options = {}) {
     if (plates.has(f.key)) {
       tag = plaqueMesh(plates.get(f.key))
       board.add(tag)
-      tag.position.set(x, y + previewCardLift(0, i, true) - tagOffset, z + .16)
+      tag.position.set(x, y + (desktopGround ? 0 : previewCardLift(0, i, true)) - tagOffset, z + .16)
     }
     entries.set(f.key, {
       card,
@@ -705,9 +756,67 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   function floatPreview(time, reduced) {
     for (const [i, slot] of slots.entries()) {
       const { card, tag, tagOffset } = entries.get(slot.f.key)
-      card.position.y = slot.y + (options.homePreview ? 0 : previewCardLift(time, i, reduced))
+      card.position.y = slot.y + (options.homePreview ? 0 : desktopGround ? reduced ? 0 : .025 * Math.sin(time * 1.55 + i * 2.3) : previewCardLift(time, i, reduced))
       if (tag) tag.position.y = card.position.y - tagOffset
     }
   }
-  return { root, board, floor, entries, slots, matchup: panel?.update, floatPreview: options.preview ? floatPreview : null }
+  function updateGroundShadows() {
+    const width = groundLayout.width * floor.scale.x, depth = groundLayout.depth
+    for (const { card, shadow } of entries.values()) {
+      if (!shadow || !shadow.visible) continue
+      const scale = card.scale.y
+      const foot = arenaGroundPoint(card.position.x, card.position.z)
+      const bottom = card.position.y - scale * (1.085 * Math.abs(Math.cos(card.rotation.z))
+        + .775 * Math.abs(Math.sin(card.rotation.z)))
+      const height = Math.max(0, bottom - arenaGroundSurface(floor.position.y, card.position.z))
+      const spread = 1 + Math.min(height, 2) * .17
+      shadow.position.x = foot.x / floor.scale.x
+      shadow.position.z = foot.z
+      // Fade before the print could overhang a cut corner or the stage edge during a lunge.
+      const edge = Math.max(0, Math.min(1, (width / 2 - .14 - Math.abs(foot.x)) / (scale * spread),
+        (depth / 2 - .14 - Math.abs(foot.z)) / (.45 * scale * spread)))
+      shadow.scale.set(scale * spread * edge / floor.scale.x, scale * spread * edge, 1)
+      shadow.material.opacity = card.visible ? .48 * edge / (1 + height * .8) : 0
+    }
+  }
+  let transition = null
+  function beginGroundTransition(previous) {
+    if (!desktopGround || !previous?.preview || options.preview) return
+    const overlay = mesh(floor, new T.PlaneGeometry(groundLayout.width, groundLayout.depth),
+      new T.MeshBasicMaterial({ map: printPlate(1536, 608, (c, w, h) => paintArenaGround(c, w, h, previous.slots, previous.layout)),
+        transparent: true, depthWrite: false, toneMapped: false }), 0, arenaGroundSize.top + .024, 0)
+    overlay.rotation.x = -Math.PI / 2
+    overlay.renderOrder = 2
+    transition = { previous, overlay, y: floor.position.y }
+    updateGroundTransition(0, false)
+  }
+  function updateGroundTransition(time, reduced) {
+    if (!transition) return
+    const p = arenaGroundBlend(time, reduced), { previous, overlay, y } = transition
+    floor.scale.x = lerp(previous.layout.width / groundLayout.width, 1, p)
+    floor.position.y = lerp(previous.y, y, p)
+    overlay.material.opacity = 1 - p
+    for (const entry of entries.values()) {
+      const start = previous.slots.find(s => s.f.id === entry.slot.f.id && entry.slot.f.side === 'player')
+      if (start) {
+        entry.card.position.set(lerp(start.x, entry.home.x, p), lerp(start.y, entry.home.y, p), lerp(start.z, entry.home.z, p))
+        entry.card.scale.setScalar(lerp(start.scale, entry.scale, p))
+        entry.card.rotation.y = lerp(start.yaw, entry.yaw, p)
+        entry.card.rotation.z = lerp(start.roll, entry.angle, p)
+      } else {
+        entry.card.scale.setScalar(entry.scale * (.88 + .12 * p))
+        entry.card.visible = p > 0
+      }
+    }
+    if (p === 1) {
+      overlay.removeFromParent()
+      overlay.geometry.dispose(); overlay.material.map.dispose(); overlay.material.dispose()
+      transition = null
+    }
+  }
+  if (desktopGround) updateGroundShadows()
+  return { root, board, floor, entries, slots, matchup: panel?.update, floatPreview: options.preview ? floatPreview : null,
+    groundState: desktopGround ? { slots, layout: groundLayout, y: floor.position.y, preview: !!options.preview } : null,
+    beginGroundTransition, updateGroundTransition,
+    updateGroundShadows: desktopGround ? updateGroundShadows : null }
 }

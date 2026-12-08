@@ -6,6 +6,35 @@ export const packHeight = 3.31
 export const packMouthY = (packCut - 0.5) * packHeight
 export const packTearTeeth = 34
 
+export const packExitSeconds = 0.5
+
+// 100bcards: pack-out .5s cubic-bezier(.5,0,.9,.4), with a 35% lift.
+// Solve the curve's x axis so both renderers follow CSS timing, not Bezier parameter time.
+function exitEase(t) {
+  let lo = 0, hi = 1
+  for (let i = 0; i < 16; i++) {
+    const u = (lo + hi) / 2
+    const x = 1.5 * (1 - u) ** 2 * u + 2.7 * (1 - u) * u * u + u ** 3
+    if (x < t) lo = u
+    else hi = u
+  }
+  const u = (lo + hi) / 2
+  return t <= 0 ? 0 : t >= 1 ? 1 : 1.2 * (1 - u) * u * u + u ** 3
+}
+
+export function packExitFrame(progress = 0, reduced = false) {
+  const t = clamp(progress, 0, 1)
+  const fall = exitEase((t - 0.35) / 0.65), lift = exitEase(t / 0.35)
+  return {
+    // CSS reference offsets (-8px, 110px) normalized to its 400px pack wrapper.
+    y: reduced ? 0 : t < 0.35 ? -0.02 * lift : -0.02 + 0.295 * fall,
+    scale: reduced ? 1 : t < 0.35 ? 1 + 0.04 * lift : 1.04 - 0.22 * fall,
+    opacity: 1 - exitEase(t),
+    strip: reduced ? 0 : Math.min(1, (t * packExitSeconds / 0.43) ** 1.4),
+    pileOpacity: 1 - Math.min(1, t * 2),
+  }
+}
+
 // Coordinates follow the displayed seal, including the tilt of the pack.
 export function sealFrame(left, right, top, bottom, depthRatio = 1) {
   const width = Math.hypot(right[0] - left[0], right[1] - left[1])

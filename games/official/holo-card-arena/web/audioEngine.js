@@ -105,6 +105,12 @@
     const decodedBuffers = new Map()
     const decodePromises = new Map()
     const allNodes = new Set()
+    const voices = new Set()
+    const pendingCues = new Map()
+    let effectsEpoch = 0
+    let stingerEpoch = 0
+    let duckUntil = 0
+    let duckLevel = 1
 
     const doc = typeof document !== 'undefined' ? document : root.document
     const onVisibility = () => {
@@ -140,6 +146,15 @@
     function trackNode(node) {
       if (node) allNodes.add(node)
       return node
+    }
+
+    function softenTop(spec) {
+      if (!spec.highShelfDb || typeof ctx?.createBiquadFilter !== 'function') return null
+      const filter = trackNode(ctx.createBiquadFilter())
+      filter.type = 'highshelf'
+      filter.frequency.value = 4500
+      filter.gain.value = spec.highShelfDb
+      return filter
     }
 
     function persist() {
@@ -284,21 +299,24 @@
       if (preloadStarted || disposed || !loadBytes || !scoreMod) return
       preloadStarted = true
       const groups = scoreMod.orderedLoadList(scene)
+      let failed = false
 
       async function loadGroup(items) {
         let next = 0
         async function loadNext() {
           while (!disposed && next < items.length) {
             const { file } = items[next++]
-            if (typeof ctx?.decodeAudioData === 'function') await loadBuffer(file)
-            else await fetchRaw(file)
+            const loaded = typeof ctx?.decodeAudioData === 'function' ? await loadBuffer(file) : await fetchRaw(file)
+            if (!loaded) failed = true
           }
         }
         await Promise.all(Array.from({ length: Math.min(4, items.length) }, loadNext))
       }
 
-      await loadGroup(groups.bgm)
-      await loadGroup([...groups.boot, ...groups.combat, ...groups.skill])
+      // Short feedback must not wait for two full music tracks to decode.
+      await loadGroup([...groups.boot, ...groups.combat])
+      await Promise.all([loadGroup(groups.skill), loadGroup(groups.bgm)])
+      if (failed && !disposed) throw new Error('声音素材未能完整加载，请检查连接后重试。')
     }
 
     function canPlayEffects() {
@@ -318,31 +336,80 @@
       if (!ctx || !buses || state.muted || state.music <= 0.01) return
       const g = buses.duck.gain
       const now = ctx.currentTime
-      const target = Math.max(0.18, dbToGain(db))
+      const requested = Math.max(0.12, dbToGain(db))
+      const target = now < duckUntil ? Math.min(duckLevel, requested) : requested
+      duckUntil = Math.max(now < duckUntil ? duckUntil : now, now + 0.012 + Math.max(0.03, hold))
+      duckLevel = target
       if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(now)
       g.setValueAtTime(Math.max(0.05, g.value), now)
       g.linearRampToValueAtTime(target, now + 0.012)
-      g.setValueAtTime(target, now + 0.012 + Math.max(0.03, hold))
-      g.exponentialRampToValueAtTime(1, now + 0.012 + Math.max(0.03, hold) + Math.max(0.08, release))
+      g.setValueAtTime(target, duckUntil)
+      g.exponentialRampToValueAtTime(1, duckUntil + Math.max(0.08, release))
     }
 
     function fireDecodedSample(cueKey, spec, buffer, opts = {}) {
       if (disposed || opts.signal?.aborted || !buffer || !ctx || !buses || state.muted || state.effects <= 0.005) return null
       const audio = ctx
       const now = audio.currentTime
+      const bus = opts.bus || spec.bus || 'combat'
+      const priority = opts.priority ?? (cueKey.startsWith('hit_ko') || cueKey === 'hit_shield_break' || cueKey === 'reveal_foil_break' ? 4 :
+        cueKey.startsWith('hit_') || cueKey === 'reveal_break' || cueKey === 'reveal_foil' ? 3 : cueKey === 'skill_rare_aura' ? 0 : 2)
+      const group = opts.voiceGroup || cueKey
+      const sameGroup = [...voices].filter(v => v.group === group)
+      if (sameGroup.length >= (opts.maxVoices ?? 1)) {
+        sameGroup.sort((a, b) => a.priority - b.priority || a.started - b.started)
+        if (sameGroup[0].priority > priority) return null
+        sameGroup[0].stop()
+      }
+      const busLimit = { combat: 6, pack: 4, ui: 3 }[bus] || 4
+      const inBus = [...voices].filter(v => v.bus === bus)
+      const candidates = inBus.length >= busLimit ? inBus : voices.size >= 12 ? [...voices] : []
+      if (candidates.length) {
+        candidates.sort((a, b) => a.priority - b.priority || a.started - b.started)
+        if (candidates[0].priority > priority) return null
+        candidates[0].stop()
+      }
       const src = trackNode(audio.createBufferSource())
       src.buffer = buffer
 
       const rateBase = opts.rate ?? 1
-      const jitter = spec.jitter ? (1 + (Math.random() * 2 - 1) * spec.jitter) : 1
+      const jitter = spec.jitter && opts.peakAfter == null ? (1 + (Math.random() * 2 - 1) * spec.jitter) : 1
       src.playbackRate.value = Math.max(0.55, Math.min(1.65, rateBase * jitter))
+      const rate = src.playbackRate.value
+      let offset = spec.offset ?? 0
+      let delay = opts.delay ?? 0
+      // Keep pitch intact: move the existing sample's measured accent to the visual contact.
+      if (opts.peakAfter != null && spec.peak != null) {
+        const shift = opts.peakAfter - (spec.peak - offset) / rate
+        if (shift >= 0) delay += shift
+        else offset -= shift * rate
+      }
+      const late = opts.late ?? 0
+      offset += Math.max(0, late - delay) * rate
+      delay = Math.max(0, delay - late)
+      offset = Math.min(offset, Math.max(0, buffer.duration - 0.005))
+      const start = now + delay
+      const duration = Math.min(opts.maxDuration ?? spec.maxDuration ?? Infinity, (buffer.duration - offset) / rate)
+      const end = start + duration
 
       const voiceGain = trackNode(audio.createGain())
       const totalGain = Math.max(0.01, Math.min(1.35, (spec.gain ?? 0.7) * (opts.scale ?? 1)))
-      voiceGain.gain.setValueAtTime(totalGain * (opts.gainMultiplier ?? 1), now)
+      const level = totalGain * (opts.gainMultiplier ?? 1)
+      voiceGain.gain.setValueAtTime(0, now)
+      voiceGain.gain.setValueAtTime(0, start)
+      const attack = Math.min(spec.attack ?? 0.004, duration / 4)
+      voiceGain.gain.linearRampToValueAtTime(level, start + attack)
+      // Keep the contact front edge, then get out of the way of the next action.
+      const tailLevel = level * (spec.tailGain ?? 1)
+      if (spec.tailGain != null) {
+        voiceGain.gain.setValueAtTime(level, start + Math.min(0.055, duration * .25))
+        voiceGain.gain.linearRampToValueAtTime(tailLevel, start + Math.min(0.13, duration * .55))
+      }
 
       const targetBus = buses[opts.bus || spec.bus || 'combat'] || buses.combat
-      src.connect(voiceGain)
+      const tone = softenTop(spec)
+      if (tone) { src.connect(tone); tone.connect(voiceGain) }
+      else src.connect(voiceGain)
       const panner = connectPan(audio, voiceGain, targetBus, opts.pan ?? 0, trackNode)
 
       let send = null
@@ -355,27 +422,56 @@
       }
 
       if (spec.duckDb) {
-        duckBgm(spec.duckDb, spec.duckHold ?? 0.22, 0.34)
+        duckBgm(spec.duckDb, Math.max(spec.duckHold ?? 0.22,
+          spec.peak == null ? 0 : delay + (spec.peak - offset) / rate + 0.1), 0.34)
       }
 
       function fadeOut() {
+        voices.delete(voice)
+        try { voiceGain.gain.cancelScheduledValues(audio.currentTime) } catch {}
         try { voiceGain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.02) } catch {}
         try { src.stop(audio.currentTime + 0.06) } catch {}
       }
+      function makeRoom(depth, hold) {
+        if (start > audio.currentTime) return
+        const at = audio.currentTime
+        const tailEnd = Math.min(end, at + hold)
+        if (tailEnd <= at + .02) return
+        // Never restore a shortened voice to its original loudness after the hit.
+        const target = Math.min(voiceGain.gain.value, level * depth)
+        voiceGain.gain.cancelScheduledValues(at)
+        voiceGain.gain.setValueAtTime(voiceGain.gain.value, at)
+        voiceGain.gain.linearRampToValueAtTime(target, at + .012)
+        voiceGain.gain.setValueAtTime(target, Math.max(at + .012, tailEnd - .04))
+        voiceGain.gain.linearRampToValueAtTime(0, tailEnd)
+        src.stop(tailEnd)
+      }
+      const voice = { group, bus, priority, started: now, stop: fadeOut, makeRoom }
+      voices.add(voice)
       const stingerEntry = opts.trackStinger && { stop: fadeOut }
       if (stingerEntry) activeStingers.add(stingerEntry)
       opts.signal?.addEventListener('abort', fadeOut, { once: true })
 
       src.onended = () => {
+        voices.delete(voice)
         opts.signal?.removeEventListener('abort', fadeOut)
         if (stingerEntry) activeStingers.delete(stingerEntry)
         allNodes.delete(src)
         allNodes.delete(voiceGain)
         if (send) allNodes.delete(send)
+        if (tone) allNodes.delete(tone)
         if (panner !== voiceGain) allNodes.delete(panner)
+        for (const node of [src, voiceGain, send, tone, panner !== voiceGain && panner]) {
+          try { node && node.disconnect() } catch {}
+        }
       }
 
-      src.start(now + (opts.delay ?? 0))
+      src.start(start, offset)
+      if (opts.maxDuration || spec.maxDuration) {
+        voiceGain.gain.setValueAtTime(tailLevel, start + Math.max(duration * .6, duration - 0.07))
+        voiceGain.gain.linearRampToValueAtTime(0, end)
+        src.stop(end + 0.01)
+      }
       return src
     }
 
@@ -389,16 +485,20 @@
       if (isCooling(cdKey, cdSec)) return false
 
       const cached = decodedBuffers.get(spec.file)
+      const request = {}
+      pendingCues.set(cdKey, request)
       if (cached) {
-        fireDecodedSample(cueKey, spec, cached, opts)
-        return true
+        return !!fireDecodedSample(cueKey, spec, cached, opts)
       }
 
       const requestedAt = Date.now()
+      const epoch = effectsEpoch, revealEpoch = stingerEpoch
       loadBuffer(spec.file).then(buf => {
-        if (!buf || disposed || state.muted) return
-        if (cueKey === 'ui_hover' && Date.now() - requestedAt > 180) return
-        fireDecodedSample(cueKey, spec, buf, opts)
+        if (!buf || disposed || state.muted || epoch !== effectsEpoch || pendingCues.get(cdKey) !== request) return
+        if (opts.trackStinger && revealEpoch !== stingerEpoch) return
+        const late = (Date.now() - requestedAt) / 1000
+        if (late > (opts.maxLate ?? 0.12)) return
+        fireDecodedSample(cueKey, spec, buf, { ...opts, late })
       })
       return true
     }
@@ -419,6 +519,7 @@
         try { cur.source.stop() } catch {}
         try { cur.source.disconnect() } catch {}
         try { cur.gain.disconnect() } catch {}
+        for (const node of [cur.source, cur.gain]) allNodes.delete(node)
       }
       if (fadeSec <= 0.04) cleanup()
       else scheduleTimer(cleanup, Math.ceil((d + 0.08) * 1000))
@@ -484,6 +585,8 @@
       persist()
       applyVolumes()
       if (state.muted) {
+        effectsEpoch++
+        for (const voice of [...voices]) voice.stop()
         stopCurrentBgm(0.12)
         stopPackTearAudio(true)
         stopStingers()
@@ -511,6 +614,12 @@
     }
 
     function setScene(nextScene = 'gallery', isIntense = false) {
+      if (scene !== nextScene) {
+        effectsEpoch++
+        for (const voice of [...voices]) {
+          if (voice.bus === 'combat') voice.stop()
+        }
+      }
       scene = nextScene || 'gallery'
       intense = !!isIntense
       if (disposed || !scoreMod) return
@@ -533,6 +642,8 @@
         try { cur.source.stop() } catch {}
         try { cur.source.disconnect() } catch {}
         try { cur.gain.disconnect() } catch {}
+        try { cur.tone?.disconnect() } catch {}
+        for (const node of [cur.source, cur.gain, cur.tone]) allNodes.delete(node)
       }
       if (immediate) cleanup()
       else scheduleTimer(cleanup, 120)
@@ -567,10 +678,12 @@
         src.loop = true
         const g = trackNode(ctx.createGain())
         g.gain.setValueAtTime(0.0001, now)
-        src.connect(g)
+        const tone = softenTop(spec)
+        if (tone) { src.connect(tone); tone.connect(g) }
+        else src.connect(g)
         g.connect(buses.pack)
         src.start(now)
-        tearLoop = { source: src, gain: g }
+        tearLoop = { source: src, gain: g, tone }
       }
 
       const targetRate = Math.max(0.75, Math.min(1.42, 0.84 + s * 0.34 + p * 0.14))
@@ -595,7 +708,10 @@
     function playClassAttack(kind = 'saber', side = 'player', scale = 1, speed = 1) {
       const cueKey = cuesMod ? cuesMod.resolveAttackCue(kind) : `atk_${kind}`
       const pan = side === 'enemy' ? 0.38 : -0.38
-      return triggerCue(cueKey, { pan, scale, gainMultiplier: 1.5, cooldownScale: speed > 1 ? 0.74 : 1,
+      return triggerCue(cueKey, { pan, scale, gainMultiplier: 0.72, voiceGroup: `attack:${side}`,
+        // Long wind-ups must reach their accent before contact, including at 2x.
+        peakAfter: kind === 'ranger' ? undefined : 0.08 / Math.max(1, speed),
+        maxDuration: speed > 1 ? 0.38 : 0.65, cooldownScale: speed > 1 ? 0.74 : 1,
         cooldownKey: `atk:${kind}:${side}` })
     }
 
@@ -603,15 +719,32 @@
       const cueKey = cuesMod ? cuesMod.resolveSkillCue(kind) : `skill_${kind}`
       const pan = side === 'enemy' ? 0.34 : -0.34
       const rate = scale < 0.9 ? 1.1 : 1
-      const ok = triggerCue(cueKey, { pan, scale, rate, cooldownKey: `skill:${kind}:${side}` })
+      const ok = triggerCue(cueKey, { pan, scale, rate, voiceGroup: `skill:${side}`, maxVoices: 2,
+        maxDuration: scale < 0.9 ? 0.70 : 0.95, cooldownKey: `skill:${cueKey}:${side}` })
       if (ok && scoreMod.SFX_MANIFEST[cueKey].rareAura !== false && (rarity === 'SSR' || rarity === 'UR')) {
-        triggerCue('skill_rare_aura', { pan: -pan * 0.5, scale: scale * 0.85, rate, cooldownKey: `rare_aura:${side}` })
+        triggerCue('skill_rare_aura', { pan: -pan * 0.5, scale: scale * 0.65, rate, cooldown: 0.8,
+          voiceGroup: 'rare-aura', cooldownKey: 'rare_aura' })
       }
       return ok
     }
 
     function playCombatHit(cue, side, scale, speed) {
+      // Leave the contact transient clear of the outgoing attack's tail.
+      for (const voice of [...voices]) if (voice.group.startsWith('attack:')) voice.stop()
+      for (const key of pendingCues.keys()) if (key.startsWith('atk:')) pendingCues.delete(key)
+      if (cue !== 'hit_miss' && cue !== 'hit_mine') {
+        for (const voice of voices) {
+          if (voice.group.startsWith('skill:') || voice.group === 'rare-aura') voice.makeRoom(.36, .18)
+        }
+      }
+      if (cue === 'hit_crit' || cue === 'hit_ko') {
+        // A little existing metal contact keeps bass-heavy hits legible on small speakers.
+        triggerCue('hit_normal', { pan: side === 'enemy' ? .28 : -.28, scale: scale * .30,
+          room: 0, priority: 1, maxDuration: .14, voiceGroup: 'contact-detail',
+          cooldownKey: 'contact-detail', cooldown: .18 })
+      }
       return triggerCue(cue, { pan: side === 'enemy' ? 0.36 : -0.36, scale,
+        voiceGroup: `impact:${side}`, maxVoices: 2,
         rate: speed > 1 ? 1.12 : 1, cooldownScale: speed > 1 ? 0.74 : 1,
         cooldownKey: `impact:${cue}:${side}` })
     }
@@ -627,7 +760,7 @@
       if (event.type === 'dodge') hit = 'hit_miss'
       else if (event.cue === 'dot') hit = 'hit_mine'
       else if (!event.quiet && (contact || event.ko)) {
-        hit = event.shieldBroken ? 'hit_shield_break' : event.blocked ? 'hit_block' : event.ko ? 'hit_ko' :
+        hit = event.ko ? 'hit_ko' : event.shieldBroken ? 'hit_shield_break' : event.blocked ? 'hit_block' :
           event.critical ? 'hit_crit' : event.advantage > 1 ? 'hit_advantage' : 'hit_normal'
       }
       if (hit) playCombatHit(hit, targetSide, scale, speed)
@@ -667,7 +800,7 @@
       if (canPlayEffects()) void loadBuffer(scoreMod?.SFX_MANIFEST[classCue(classId)]?.file)
     }
     function playCardClassSelect(classId = 'saber', scale = 1, pan = 0, signal) {
-      return triggerCue(classCue(classId), { pan, scale, signal, cooldownKey: `card-class:${classId}` })
+      return triggerCue(classCue(classId), { pan, scale, signal, voiceGroup: 'card-class', cooldownKey: `card-class:${classId}` })
     }
 
     function playCardMaterialFoley(rarity = 'N', foil = false, action = 'flip', pan = 0) {
@@ -685,6 +818,7 @@
     }
 
     function stopStingers() {
+      stingerEpoch++
       for (const s of [...activeStingers]) {
         try { s.stop() } catch {}
       }
@@ -692,21 +826,36 @@
     }
 
     function playNewRevealStinger(scale = 1, pan = 0) {
-      return triggerCue('reveal_new', { pan, scale, trackStinger: true, cooldownKey: 'reveal:new' })
+      return triggerCue('reveal_new', { pan, scale, trackStinger: true, cooldown: 0.18, cooldownKey: 'reveal:new' })
     }
 
-    function playFoilCoatingStinger(scale = 1, pan = 0) {
-      return triggerCue('reveal_foil', { pan, scale, trackStinger: true, cooldownKey: 'reveal:foil' })
+    function revealFinish(peakAfter, scale, pan) {
+      // One restrained bright seal after the body of the reveal, never a full second fanfare.
+      return triggerCue('ui_glint', { pan: pan * .65, scale: scale * .72, peakAfter,
+        trackStinger: true, priority: 1, voiceGroup: 'reveal-finish', cooldownKey: 'reveal:finish', cooldown: .8 })
     }
 
-    function playLimitBreakStinger(level = 1, maxed = false, scale = 1, pan = 0) {
+    function playFoilCoatingStinger(scale = 1, pan = 0, timeScale = 1) {
+      const ok = triggerCue('reveal_foil', { pan, scale, peakAfter: .57 * timeScale, trackStinger: true,
+        cooldown: .57 * timeScale + .12, cooldownKey: 'reveal:foil' })
+      if (ok) revealFinish(.80 * timeScale, scale * .8, pan)
+      return ok
+    }
+
+    function playLimitBreakStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1) {
       const rate = maxed ? 1.06 : Math.min(1.04, 0.96 + (Math.max(1, level) - 1) * 0.02)
-      return triggerCue('reveal_break', { pan, scale, rate, trackStinger: true, cooldownKey: 'reveal:break' })
+      const ok = triggerCue('reveal_break', { pan, scale, rate, peakAfter: .32 * timeScale, trackStinger: true,
+        cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:break' })
+      if (ok && maxed) revealFinish(.74 * timeScale, scale, pan)
+      return ok
     }
 
-    function playDoubleRevealStinger(level = 1, maxed = false, scale = 1, pan = 0) {
+    function playDoubleRevealStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1) {
       const rate = maxed ? 1.04 : Math.min(1.02, 0.97 + (Math.max(1, level) - 1) * 0.015)
-      return triggerCue('reveal_foil_break', { pan, scale, rate, trackStinger: true, cooldownKey: 'reveal:double' })
+      const ok = triggerCue('reveal_foil_break', { pan, scale, rate, peakAfter: .32 * timeScale, trackStinger: true,
+        cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:double' })
+      if (ok) revealFinish(.68 * timeScale, scale, pan)
+      return ok
     }
 
     async function dispose(immediate = false) {
@@ -726,6 +875,8 @@
       decodedBuffers.clear()
       decodePromises.clear()
       rawPromises.clear()
+      pendingCues.clear()
+      voices.clear()
       for (const node of allNodes) {
         try { node.stop?.() } catch {}
         try { node.disconnect?.() } catch {}

@@ -11,11 +11,12 @@ import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
 import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
+import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, arenaGroundOutline, paintArenaGround } from './arenaGround.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
 import { isFoilReveal, isNewReveal } from './PackRevealChoreographer.js'
 import { drawNewBadge } from './newBadge.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
-import { packCut, packHeight, packTearTeeth, sealBend, sealFrame } from './packTear.js'
+import { packCut, packHeight, packTearTeeth, packExitFrame, sealBend, sealFrame } from './packTear.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
@@ -398,6 +399,7 @@ export function paperStage(canvas, prints, touchStage) {
   const carousel = createCardCarousel()
   let compactInspect = false, tiltX = 0, tiltY = 0, tiltTargetX = 0, tiltTargetY = 0
   let revealCompact = false, arenaFocus = null, arenaPreview = false, homePreview = false, portraitPreview = false, arenaRelay = null
+  let combatGroundPrint = null, groundLayout = null, groundTransition = null
   const turned = new Set(), frames = new Map()
   const rock = f => f?.rock ?? 0
   const clear = (keepExhibit = false) => {
@@ -479,7 +481,7 @@ export function paperStage(canvas, prints, touchStage) {
     c.save()
     c.translate(x, y)
     c.rotate(angle)
-    c.shadowColor = mode === 'arena' && arenaPreview ? 'transparent' : '#02070fbb'
+    c.shadowColor = mode === 'arena' && (arenaPreview || combatGroundPrint) ? 'transparent' : '#02070fbb'
     c.shadowBlur = Math.abs(w) * 0.07
     c.shadowOffsetY = h * 0.035
     if (sheet.drawPaper && front) {
@@ -521,14 +523,14 @@ export function paperStage(canvas, prints, touchStage) {
     }
     c.restore()
   }
-  function positionPackBody(x, y, h, angle, exit) {
-    c.translate(x, y + exit * h * 1.25)
-    c.rotate(angle - exit * 0.27)
+  function positionPackBody(x, y, angle) {
+    c.translate(x, y)
+    c.rotate(angle)
   }
   function drawTornPack(canvas, x, y, w, h, angle, tear, reduced) {
     const cut = Math.round(seal * canvas.height)
     c.save()
-    positionPackBody(x, y, h, angle, tear.exit)
+    positionPackBody(x, y, angle)
     c.drawImage(canvas, 0, cut, canvas.width, canvas.height - cut, -w / 2, (seal - 0.5) * h, w, (1 - seal) * h)
     c.save()
     const openWidth = tear.progress * w
@@ -545,7 +547,7 @@ export function paperStage(canvas, prints, touchStage) {
     reflection.addColorStop(0.35, rim + '70')
     reflection.addColorStop(1, rim + '00')
     c.globalCompositeOperation = 'screen'
-    c.globalAlpha = tear.strength * mouthLightOpacity(tear.exit) * Math.min(1, 0.8 + packFlashReflection(tear, reduced))
+    c.globalAlpha *= tear.strength * mouthLightOpacity(tear.exit) * Math.min(1, 0.8 + packFlashReflection(tear, reduced))
     c.fillStyle = reflection
     c.fillRect(-1, 0, 2, 1)
     c.restore()
@@ -555,7 +557,7 @@ export function paperStage(canvas, prints, touchStage) {
       c.rect(-w / 2, mouthY, w, (1 - seal) * h)
       c.clip()
       c.globalCompositeOperation = 'screen'
-      c.globalAlpha = prism.power * 0.92
+      c.globalAlpha *= prism.power * 0.92
       for (const side of [-1, 1]) {
         c.save()
         c.translate(side * prism.offset * w, mouthY + prism.drop * w)
@@ -575,8 +577,11 @@ export function paperStage(canvas, prints, touchStage) {
     c.restore()
 
     c.save()
-    c.translate(x + tear.direction * tear.exit * w * 0.78, y - tear.exit * w * 0.62)
-    c.rotate(angle + tear.direction * tear.exit * 0.26)
+    const flight = packExitFrame(tear.exit, reduced).strip
+    c.globalAlpha *= 1 - flight
+    c.translate(x, y)
+    c.rotate(angle)
+    c.translate(tear.direction * flight * w * 0.75, -flight * w * 1.2)
     const columns = packTearTeeth * 3
     const stripHeight = seal * h, columnWidth = w / columns
     for (let i = 0; i < columns; i++) {
@@ -903,7 +908,7 @@ export function paperStage(canvas, prints, touchStage) {
       rotation = target = Math.round(rotation / TAU) * TAU
     }
   }
-  function revealPack(list, slots, sweeps = [], compact = false) {
+  function revealPack(list, slots, sweeps = [], compact = false, index = slots.at(-1) ?? 0) {
     const same = mode === 'reveal' && cards.length === list.length && cards.every((card, i) => card.id === list[i]?.id)
     clear()
     mode = 'reveal'
@@ -914,7 +919,7 @@ export function paperStage(canvas, prints, touchStage) {
     }
     for (const index of slots) turned.add(index)
     revealCompact = compact
-    if (compact) carousel.open(slots.at(-1) ?? 0, 0)
+    if (compact) carousel.open(index, 0)
     foilSweep = sweeps.slice()
     sheets = [
       ...list.map((card, i) => touchStage.matches && compact && !turned.has(i) ? null : revealFront(card)),
@@ -928,6 +933,8 @@ export function paperStage(canvas, prints, touchStage) {
       card.didLimitBreak ? { ...card, revealInk: true } : card, prints.tableWidth)
   }
   function showArena(fighters, options = {}) {
+    const previousGround = mode === 'arena' && arenaPreview && combatGroundPrint
+      ? { print: combatGroundPrint, layout: groundLayout, slots: arenaSeat, y: arenaGroundHeight(arenaSeat, true) } : null
     clear()
     mode = 'arena'
     arenaPreview = Boolean(options.preview)
@@ -940,6 +947,16 @@ export function paperStage(canvas, prints, touchStage) {
     arenaVitals.clear()
     strike = null
     arenaSeat = arenaSlots(fighters, options)
+    combatGroundPrint = null
+    groundLayout = arenaGroundLayout(arenaSeat, arenaPreview)
+    groundTransition = null
+    if (!options.compact && !homePreview) {
+      combatGroundPrint = document.createElement('canvas')
+      combatGroundPrint.width = 1536
+      combatGroundPrint.height = 608
+      paintArenaGround(combatGroundPrint.getContext('2d'), 1536, 608, arenaSeat, groundLayout)
+      if (!arenaPreview) groundTransition = previousGround
+    }
     plates = arenaPlaques(arenaSeat, arenaPreview && !homePreview)
     arenaFocus = options.compact ? { pair: ['player', 'enemy'].map(side => fighters.find(f => f.side === side)?.key) } : null
     arenaFoilArrival.clear()
@@ -1176,16 +1193,23 @@ export function paperStage(canvas, prints, touchStage) {
       const { pw, ph } = packSize(w, h)
       const exit = tear?.exit ?? 0
       const { x, y, pw: fw, ph: fh, angle } = packFront(w, h)
+      const departure = packExitFrame(exit, reduced)
+      c.save()
+      c.translate(x, y + departure.y * fh)
+      c.scale(departure.scale, departure.scale)
+      c.translate(-x, -y)
+      c.globalAlpha = departure.opacity
       if (sheets.length > 1) {
         const { pitch, yaw } = packPose
         c.save()
+        c.globalAlpha = departure.pileOpacity
         c.translate(x, y)
         c.rotate(angle)
         c.scale(Math.cos(yaw), Math.cos(pitch))
         for (let i = sheets.length - 1; i > 0; i--) {
           const side = i % 2 === 1 ? -1 : 1, layer = Math.floor((i - 1) / 2)
-          scaled(sheets[i], side * pw * (0.32 + layer * 0.12), ph * (exit * 1.25 - 0.025 - layer * 0.04),
-            pw, ph, side * (0.21 + layer * 0.12) + packAngle + exit * 0.27)
+          scaled(sheets[i], side * pw * (0.32 + layer * 0.12), ph * (-0.025 - layer * 0.04),
+            pw, ph, side * (0.21 + layer * 0.12) + packAngle)
         }
         c.restore()
       }
@@ -1196,8 +1220,8 @@ export function paperStage(canvas, prints, touchStage) {
         const mouth = (seal - 0.5) * fh
         const lightWidth = fw * (packLightTier(tear.rank).burst?.spread ?? fieldWidth)
         c.save()
-        positionPackBody(x, y, fh, angle, exit)
-        c.globalAlpha = opacity
+        positionPackBody(x, y, angle)
+        c.globalAlpha *= opacity
         c.drawImage(packRadiance.canvas, -lightWidth / 2, mouth - fieldAbove * fw,
           lightWidth, (fieldAbove + fieldBelow) * fw)
         c.restore()
@@ -1205,6 +1229,7 @@ export function paperStage(canvas, prints, touchStage) {
       if (tear?.progress > 0 && tear.strength > 0) {
         drawTornPack(sheets[0].canvas, x, y, fw, fh, angle, tear, reduced)
       } else scaled(sheets[0], x, y, fw, fh, angle)
+      c.restore()
     } else if (mode === 'reveal') {
       const narrow = w / h < 1.1,
         cols = Math.min(cards.length, narrow ? 3 : 5),
@@ -1261,7 +1286,15 @@ export function paperStage(canvas, prints, touchStage) {
         arenaFocus.seats = compactArenaSlots(arenaSeat, arenaFocus.pair, portrait, !arenaPreview)
       }
       const base = arenaFocus?.seats || arenaSeat
-      const seats = arenaRelay?.seats(base) ?? base
+      const groundProgress = arenaGroundBlend(age, reduced)
+      if (groundProgress === 1) groundTransition = null
+      const seats = (arenaRelay?.seats(base) ?? base).map(slot => {
+        if (!groundTransition) return slot
+        const from = groundTransition.slots.find(s => s.f.id === slot.f.id && slot.f.side === 'player')
+        if (!from) return { ...slot, scale: slot.scale * (.88 + .12 * groundProgress) }
+        return { ...slot, ...Object.fromEntries(['x', 'y', 'z', 'scale', 'yaw', 'roll']
+          .map(key => [key, from[key] + (slot[key] - from[key]) * groundProgress])) }
+      })
       const bounds = homePreview ? homePreviewFrame(seats.length, portraitPreview)
         : arenaFocus ? compactArenaFrame(seats.length, portrait, !arenaPreview) : { width: 9.3, height: 5.32 }
       const unit = Math.min(w / bounds.width, h / bounds.height)
@@ -1285,7 +1318,46 @@ export function paperStage(canvas, prints, touchStage) {
           c.scale(1 + zoom, 1 + zoom)
         }
       }
-      if (ground) {
+      if (combatGroundPrint) {
+        const targetY = arenaGroundHeight(arenaSeat, arenaPreview)
+        const groundY = groundTransition ? groundTransition.y + (targetY - groundTransition.y) * groundProgress : targetY
+        const layout = groundTransition ? { ...groundLayout,
+          width: groundTransition.layout.width + (groundLayout.width - groundTransition.layout.width) * groundProgress } : groundLayout
+        const surfaceY = h / 2 - (groundY + arenaGroundSize.top * Math.cos(.2)) * unit
+        const project = ([x, z]) => [w / 2 + x * unit, surfaceY + z * Math.sin(.2) * unit]
+        const outline = arenaGroundOutline(0, layout).map(project)
+        const lip = arenaGroundSize.thickness * unit
+        polygon([...outline.slice(3, 7), ...outline.slice(3, 7).reverse().map(([x, y]) => [x, y + lip])], INK)
+        const drawGround = image => c.drawImage(image, w / 2 - layout.width * unit / 2,
+          surfaceY - layout.depth * Math.sin(.2) * unit / 2, layout.width * unit, layout.depth * Math.sin(.2) * unit)
+        drawGround(combatGroundPrint)
+        if (groundTransition) {
+          c.save(); c.globalAlpha = 1 - groundProgress
+          drawGround(groundTransition.print); c.restore()
+        }
+        c.save()
+        c.beginPath()
+        outline.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y))
+        c.closePath(); c.clip()
+        for (const slot of seats) {
+          if (dead.has(slot.f.key) || slot === target && e?.ko && frame.recovery > 0) continue
+          const cast = e?.casts?.find(item => item.actor === slot.f.key)
+          const pose = e ? battlePose(slot, actor, target, e, frame, reduced, flightBounds, cast) : slot
+          const foot = arenaGroundPoint(pose.x, pose.z)
+          const height = Math.max(0, pose.y - pose.scale * (1.085 * Math.abs(Math.cos(pose.roll))
+            + .775 * Math.abs(Math.sin(pose.roll))) - arenaGroundSurface(groundY, pose.z))
+          const spread = pose.scale * (1 + Math.min(height, 2) * .17)
+          const [sx, sy] = project([foot.x, foot.z])
+          c.save(); c.translate(sx, sy); c.scale(.95 * spread * unit, .31 * spread * Math.sin(.2) * unit)
+          const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+          shade.addColorStop(0, 'rgba(0,0,0,.9)')
+          shade.addColorStop(.59, 'rgba(0,0,0,.6)')
+          shade.addColorStop(1, 'transparent')
+          c.globalAlpha = .48 / (1 + height * .8)
+          c.fillStyle = shade; c.fillRect(-1, -1, 2, 2); c.restore()
+        }
+        c.restore()
+      } else if (ground) {
         const half = 4.9 * ground.widthScale * unit
         const back = h / 2 - podiumSurface(ground, -1.8) * unit
         const front = h / 2 - podiumSurface(ground, 1.8) * unit
@@ -1293,7 +1365,7 @@ export function paperStage(canvas, prints, touchStage) {
         polygon([[left + half * .1, back], [right - half * .1, back], [right, front], [left, front]], METAL_INK, ELECTRIC_VIOLET)
         polygon([[left, front], [right, front], [right, front + .18 * unit], [left, front + .18 * unit]], INK)
       } else if (!arenaFocus && !homePreview) deckFloor(w, h)
-      if (arenaPreview && !arenaFocus && !homePreview) {
+      if (arenaPreview && !arenaFocus && !homePreview && !combatGroundPrint) {
         for (const slot of seats) {
           c.save()
           const footY = ground ? h / 2 - podiumSurface(ground, slot.z) * unit : h * (.81 - .025 * slot.x / 4)
@@ -1317,14 +1389,15 @@ export function paperStage(canvas, prints, touchStage) {
             (matrix.b * x + matrix.d * y + matrix.f) / ratio - (battleViewport?.top ?? 0)]
         }), depth)
       }
-      const order = ground || arenaRelay || homePreview ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
+      const order = ground || arenaRelay || homePreview || combatGroundPrint ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
       let depth = 0
       for (const [i, slot] of order) {
         depth++
         const { f } = slot
         const cast = e?.casts?.find(item => item.actor === f.key)
         const pose = e ? battlePose(slot, actor, target, e, frame, reduced, flightBounds, cast) : slot
-        const lift = arenaPreview && !homePreview ? previewCardLift(age, i, reduced) : 0
+        const lift = arenaPreview && !homePreview ? combatGroundPrint
+          ? reduced ? 0 : .025 * Math.sin(age * 1.55 + i * 2.3) : previewCardLift(age, i, reduced) : 0
         const performance = !reduced && cast && castPose(frame, cast)
         const departing = slot === target && e?.ko && frame.recovery > 0
         const perspective = departing ? 0 : (pose.z - slot.z) * .12

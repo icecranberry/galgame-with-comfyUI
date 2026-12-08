@@ -5055,7 +5055,8 @@ function buildCatalog(state) {
         const total = String(state.roster.length * RARITIES.length).padStart(3, "0");
         const expressions = actor.expressions || [];
         const expression = expressions.length ? expressions[skillSeed % expressions.length] : "";
-        const fallbackPortrait = expression ? "" : actor.standingUrl || actor.artUrl || "";
+        const characterPortrait = actor.standingUrl || actor.artUrl || "";
+        const fallbackPortrait = expression ? "" : characterPortrait;
         const cutoutUrl = expression || fallbackPortrait;
         const scene = `./assets/series-${series.id}.webp`;
         const layered = tier >= 3 && Boolean(cutoutUrl);
@@ -5084,6 +5085,8 @@ function buildCatalog(state) {
           quote: QUOTES[seed % QUOTES.length],
           cutoutUrl,
           fallbackPortrait,
+          expressionPortrait: expression,
+          characterPortrait,
           artLayout: tier < 3 ? "cutout" : layered ? "layered" : "scene",
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene,
           sceneSubjectUrl: layered ? cutoutUrl : "",
@@ -8293,11 +8296,23 @@ function claimAchievements(state, catalog, { trackId = null, all = false } = {},
   state.wallet.dust += total.dust;
   if (dealtPacks.length) state.packs.push(...dealtPacks);
   let claimedRungs = 0;
+  const entries = [];
   for (const item of targets) {
     claimedRungs += item.claimableCount;
+    for (let level = item.claimed; level < item.reached; level++) {
+      const [target, grade] = item.track.steps[level];
+      entries.push({
+        id: `${item.track.id}:${level}`,
+        name: item.track.name,
+        goal: item.track.goal(target),
+        grade,
+        level: level + 1,
+        totalSteps: item.track.steps.length
+      });
+    }
     state.achievements.claimed[item.track.id] = item.reached;
   }
-  return { tickets: total.tickets, dust: total.dust, packs: dealtPacks, count: claimedRungs };
+  return { tickets: total.tickets, dust: total.dust, packs: dealtPacks, count: claimedRungs, entries };
 }
 function ackAchievements(state, keys) {
   if (!state.achievements?.pending?.length) return;
@@ -8458,10 +8473,12 @@ function register2(ctx) {
     }
     return read();
   }
-  function publicBattle(battle) {
+  function publicBattle(battle, catalog) {
     if (!battle) return null;
     const { drop, prizes, ...visible } = battle;
     const oldNames = /* @__PURE__ */ new Map();
+    const assets = /* @__PURE__ */ new Map();
+    catalog ??= buildCatalog2(read());
     const fighters = battle.fighters.map((original) => {
       const card = { ...original, isFoil: original.isFoil === true };
       if (!card.skillEffect) {
@@ -8472,6 +8489,21 @@ function register2(ctx) {
       if (name2 !== card.name) oldNames.set(card.name, name2);
       card.name = name2;
       if (isLegacyCard(card.id) && card.artUrl?.startsWith("./assets/")) card.artUrl = `./assets/series-${card.seriesId}.webp`;
+      const current = catalog.get(card.id);
+      const generated = forge.finishedPrint(card.id) || (card.artStatus === "ready" && card.artUrl ? card : null);
+      const portraits2 = versionPrintAssets({
+        artUrl: current?.expressionPortrait || card.expressionPortrait || "",
+        fallbackPortrait: current?.characterPortrait || card.characterPortrait || card.fallbackPortrait || ""
+      }, assets);
+      card.cutInArt = {
+        generated: generated ? versionPrintAssets({
+          artUrl: generated.artUrl,
+          artLayout: generated.artLayout,
+          sceneSubjectUrl: generated.sceneSubjectUrl
+        }, assets) : null,
+        expression: portraits2.artUrl,
+        character: portraits2.fallbackPortrait
+      };
       return card;
     });
     if (!oldNames.size && !battle.events.some((event) => event.text?.includes(legacyCurseTag))) {
@@ -8581,8 +8613,8 @@ function register2(ctx) {
       favorites: state.favorites || [],
       redrawCost: REDRAW_COST,
       tray: forge.tray(state),
-      activeBattle: publicBattle(state.activeBattle),
-      lastBattle: publicBattle(state.lastBattle),
+      activeBattle: publicBattle(state.activeBattle, catalog),
+      lastBattle: publicBattle(state.lastBattle, catalog),
       lastOpen: lastOpen ? { packId: lastOpen.packId, packIds: receiptPacks(lastOpen), cards: revealRows(lastOpen, state, catalog) } : null,
       achievements: publicAchievements(state, catalog)
     };
@@ -8951,4 +8983,4 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "9268be087aa4ba6b7d7c4719c5ac733c4d55cc1dfde06dc00a535b2ba0271d4b"
+const thumbnailPrintRevision = "ae5f38d00443c26ec4e58c2cff8c6097adda853dca927a4382d20b0c7472b264"

@@ -164,20 +164,28 @@
       const state = row.active ? '已激活' : '未达成'
       const count = row.active ? `×${row.level}` : `${row.level}/${row.required}`
       return `<li class="bond-row${row.active ? ' is-active' : ''}"><div><strong>${escape(row.name)}</strong><small>${state} ${count}</small></div>
-        <span>${escape(condition)}</span><b>${row.active ? '效果' : '达成后'} · ${escape(effect)}${noTarget ? '（当前队伍无 N/R 卡）' : ''}</b></li>`
+        <span>${escape(condition)}</span>${row.active ? (noTarget ? '<span>当前队伍无 N/R 卡，效果不生效</span>' : '') : `<b>达成后 · ${formatSkillEffect(effect)}</b>`}</li>`
     }).join('')
     const burstName = bonds.find(b => b.id === burst)?.name
-    const reward = `<strong>奖券与闪粉 +${bonusPercent}%</strong>`
+    const reward = `<strong class="bond-reward"><span>奖券与闪粉</span> <b>+${bonusPercent}%</b></strong>`
     const details = `<div class="bond-rules">已激活 ${bonds.length} 条，每条 +15%，最多 +45%。共享羁绊的队友可援护。${burstName ? '已解锁合体奥义 · ' + escape(burstName) : '3 张同谱系卡或同角色的 3 种形态可解锁合体奥义。'}</div>
       ${items ? '<ul>' + items + '</ul>' : '<div class="bond-rules">选入第一张卡后，可查看能搭配的羁绊。</div>'}`
-    if (!compact) return `<section class="arena-bonds"><header><h3>组队加成</h3>${reward}</header>${details}</section>`
     const effects = rows
       .filter(row => row.active && (row.id !== 'daily' || cards.some(c => c.rarity === 'N' || c.rarity === 'R')))
-      .map(row => bondText(row)[1].split(/[，。]/, 1)[0])
-    if (burst) effects.push('合体奥义已解锁')
+      .map(row => {
+        const effect = formatSkillEffect(bondText(row)[1])
+          .replace(/(由\s*)<span class="skill-percent">([^<]+)<\/span>(\s*提至)/g, '$1$2$3')
+          .replace(/(\+0\.\d+)/g, '<span class="skill-percent">$1</span>')
+        return `<span class="bond-effect"><strong>${effect}</strong><small>${escape(row.name)}</small></span>`
+      })
+    if (burst) effects.push(`<span class="bond-effect bond-burst"><strong>合体奥义已解锁</strong><small>${escape(burstName || '')}</small></span>`)
+    const effectList = effects.join('') || '<span class="bond-empty">暂无生效效果</span>'
+    if (!compact) return `<section class="arena-bonds"><header><h3>组队加成</h3>${reward}</header>
+      <div class="bond-active-effects">${effectList}</div>
+      <details class="bond-options"${open ? ' open' : ''}><summary>触发条件与更多搭配</summary>${details}</details></section>`
     return `<details class="arena-bonds bond-summary"${open ? ' open' : ''}>
       <summary><span class="bond-summary-head"><b>组队加成</b>${reward}<i aria-hidden="true"></i></span>
-        <span class="bond-summary-effects">${escape(effects.join(' · ') || '暂无生效效果')}</span></summary>
+        <span class="bond-summary-effects">${effectList}</span><span class="bond-expand-hint">触发条件与更多搭配</span></summary>
       <div class="bond-summary-details">${details}</div>
     </details>`
   }
@@ -306,13 +314,8 @@
   }
   function skillCutIn(card, title, awakening) {
     const titleLength = Math.max(1, Array.from(String(title ?? '')).length)
-    const subject = awakening && (card.sceneSubjectUrl || card.cutoutUrl || card.fallbackPortrait)
-    const portrait = subject || cardArtwork(compactArt.matches ? { ...card, previewUrl: undefined } : card)
     return `<div class="cutin-panel${awakening ? ' is-awakening' : ''}">
-      <div class="cutin-portrait"${subject ? ' data-subject' : ''}>
-        <img src="${escape(compactArt.matches ? window.HoloStage.smallArtwork(portrait, true) : portrait)}"
-          data-fallback="${seriesArt(card.seriesId)}" alt="">
-      </div>
+      <div class="cutin-portrait">${awakening ? '<canvas class="cutin-edge-dots" aria-hidden="true"></canvas>' : ''}</div>
       <div class="cutin-caption">
         <span>${awakening ? 'LAST STAND // 1V3 绝境觉醒' : cardName(card)}</span>
         <strong style="--cutin-title-length:${titleLength}">${escape(title)}</strong>
@@ -341,16 +344,19 @@
     }).join('')
   }
   function lineup(cards) {
-    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}<small>${escape([lineages[c.lineage], classes[c.classId]].filter(Boolean).join(' · '))}</small>${combatStats(c)}</span><small>${escape(c.rarity)}</small>${stamina(c)}</li>`).join('')}</ol>`
+    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}<small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' · '))}</small>${combatStats(c)}</span>
+      ${Number.isInteger(c.stamina) ? `<small class="lineup-energy" data-heat="${c.stamina}" title="${escape(staminaWarning(c.stamina) || '休息一局恢复一格')}">${c.stamina === 0 ? '过热' : '精力'}<b>${c.stamina}/${c.maxStamina}</b></small>` : ''}
+      ${c.stamina === 0 ? '<small class="lineup-heat-warning">过热 · 攻击和生命 −25%，技能封印</small>' : ''}</li>`).join('')}</ol>`
   }
-  function lineupSeat(card, index, content = '', useTrackedPrint = false) {
+  function lineupSeat(card, index, content = '', useTrackedPrint = false, formation = false) {
     const role = index ? `顺位 ${setNo(index + 1)}` : '队长'
     const art = card?.thumbnailUrl ? useTrackedPrint ? thumbnail(card)
       : `<img src="${escape(card.thumbnailUrl)}" alt="" loading="lazy" decoding="async">` : ''
     const readiness = card && staminaWarning(card.stamina)
     return `<span class="lineup-seat-art">${art}</span><span class="lineup-seat-copy">
       <small>${role}</small><strong>${card ? cardName(card) : '待选卡片'}</strong>
-      ${card && Number.isInteger(card.stamina) ? `<span class="lineup-seat-stamina" data-heat="${card.stamina}"${readiness ? ` data-warning title="${escape(readiness)}"` : ''}>${escape(content || (card.stamina === 0 ? '过热 0' : `精力 ${card.stamina}`) + '/' + card.maxStamina)}</span>` : ''}
+      ${card ? `<span class="lineup-seat-class">${escape(classes[card.classId] || '未知职阶')}</span>` : ''}
+      ${card && Number.isInteger(card.stamina) && (!formation || content || card.stamina === 0) ? `<span class="lineup-seat-stamina" data-heat="${card.stamina}"${readiness ? ` data-warning title="${escape(readiness)}"` : ''}>${escape(content || (card.stamina === 0 ? '过热 0' : `精力 ${card.stamina}`) + '/' + card.maxStamina)}</span>` : ''}
     </span>`
   }
   function inspectAttributes(p) {
@@ -390,7 +396,7 @@
     })
   }
   function revealAttributes(p) {
-    const c = p.opened[p.revealedSlots.at(-1)]
+    const c = p.opened[p.activeRevealIndex]
     const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
     const gain = {
       new: '首次收录',
@@ -400,7 +406,7 @@
     const reward = !presentation && dustAward(c)
     const gainLabel = [gain[c.gain] || '已收录', reward, pendingPrint(c) && '显影中'].filter(Boolean).join(' · ')
     return `${nameplate(c)}<span class="gain">${escape(gainLabel)}</span>${cardStats(c, presentation)}${skill(c)}
-      ${actionRow(button('inspect-reveal', '单卡检视 ↗', { value: p.revealedSlots.at(-1), foilLock: !!p.foilPresentation }), pendingPrint(c) && button('stash', '放入显影槽', { value: c.id }))}`
+      ${actionRow(button('inspect-reveal', '单卡检视 ↗', { value: p.activeRevealIndex, foilLock: !!p.foilPresentation }), pendingPrint(c) && button('stash', '放入显影槽', { value: c.id }))}`
   }
   function carouselControls(p) {
     const { exhibitIndex: index, exhibitIds: ids } = p
@@ -479,13 +485,13 @@
       )
     }
     if (v === 'reveal') {
-      const c = opened[revealedSlots.at(-1)]
+      const c = opened[p.activeRevealIndex]
       if (!c)
         return make(
           `${opened.length} 张待揭晓`,
           'REVEAL / 新卡开封',
           'FLIP',
-          opened.length === 1 ? '' : description(p.compact ? '点卡背或横滑翻牌。' : '点一张卡背翻开，或按住鼠标划过多张。'),
+          opened.length === 1 ? '' : description(p.compact ? '点卡片揭晓下一张。' : '点一张卡背翻开，或按住鼠标划过多张。'),
           '',
         )
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
@@ -493,7 +499,7 @@
         ? primary('open-another', `再开 ${toOpen} 包`, { disabled: Boolean(p.foilPresentation) }) : ''
       return make(
         c.name,
-        `REVEAL / ${setNo(revealedSlots.length)} OF ${setNo(opened.length)}`,
+        `REVEAL / ${setNo(p.compact ? p.activeRevealIndex + 1 : revealedSlots.length)} OF ${setNo(opened.length)}`,
         'FLIP',
         p.compact ? '' : revealAttributes(p),
         p.compact && !p.foilPresentation ? next + button('attributes', '属性', { label: '查看属性' }) : next,
@@ -525,11 +531,10 @@
       const participants = team.slice(0, grouped ? 3 : 1)
       const locked = mode === 'cup' && team.some(c => cup.locked.includes(c.id))
       const compact = p.phonePortrait
-      const trendBar = trendMission(s.season, s.activeBattle, compact)
+      const trendBar = trendMission(s.season, s.activeBattle, true)
       const cupInfo = mode === 'cup' ? description('第 ' + cup.stage + ' / 3 关 · ' + ['普通队', '精锐羁绊队', '满破 UR 守关队'][cup.stage - 1] + (locked ? ' · 请替换已晋级的卡' : '')) : ''
       const edit = (s.cards.length || s.hasResidents) && button(s.cards.length ? 'team' : 'packs', s.cards.length ? '调整编队' : '去拆卡包')
       const replay = !s.activeBattle && s.lastBattle ? button('replay', '回看战报') : ''
-      const actions = actionRow(edit, replay)
       const hint = (!team.length || !s.hasResidents) ? description(lineupHint) : ''
       const bonds = grouped ? bondSummary(participants, { compact }) : ''
       const ready = compact ? `<section class="arena-ready">
@@ -538,7 +543,10 @@
           `<li>${lineupSeat(participants[i], i)}</li>`).join('')}</ol>
         ${hint}${cupInfo}${bonds}
         ${trendBar}
-      </section>` : `${trendBar}${description(modes[mode][1])}${cupInfo}${hint}${actions}${bonds}${participants.length ? lineup(participants) : ''}`
+      </section>` : `<section class="arena-ready">
+        <div class="arena-ready-head"><h2>出战编队</h2><div class="arena-ready-actions">${edit || ''}${replay}</div></div>
+        ${hint}${participants.length ? lineup(participants) : ''}${cupInfo}${bonds}
+        ${trendBar}${description(modes[mode][1])}</section>`
       return make(
         '名字竞技场',
         'MATCH / 出战准备',
@@ -607,7 +615,7 @@
           ['排名', r.rank],
         ],
       )}
-       <div class="result-rotation"><div>${staminaRows}</div>${s.hasResidents ? button('swap-rematch', '换卡再战') : ''}</div>${description(`致命一击　${r.finisher || '—'}`)}
+       <section class="result-rotation"><header><h3>出战角色</h3>${s.hasResidents ? button('swap-rematch', '换卡再战') : ''}</header><div>${staminaRows}</div></section>${description(`致命一击　${r.finisher || '—'}`)}
        <div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}${reward?.dust ? ' / 闪粉 +' + reward.dust : ''}${reward?.extraPacks?.map(x => ' / ' + (x.kind === 'premium' ? '高阶包' : '主题包') + ' ×1').join('') || ''}${reward?.cupCleared ? ' · 征服杯通关' : ''}</div>`,
       (s.hasResidents ? again : '') + lootAction,
     )
@@ -649,7 +657,7 @@
         const number=setNo(i+1)
         const heading='<span>'+number+(fresh ? '<span class="new-slot-mark">NEW!</span>' : '')+'</span>'
         return button('inspect-reveal',heading+(settled ? revealResult(card,true) : ''),{value:i,disabled:!open,foilLock:!!p.foilPresentation && open,
-          pressed:i===p.revealedSlots.at(-1),title})
+          pressed:i===p.activeRevealIndex,title})
       })
       return `<div class="turn-count">${numbers.join('')}</div>`
     }
@@ -754,6 +762,13 @@
       items.push(`<div class="claim-item is-pack is-premium"><img src="${cover(4)}" alt=""><span>高阶卡包</span><strong>×${escape(premium)}</strong></div>`)
     }
     return items.join('')
+  }
+  function claimAchievementRowsHtml(entries) {
+    const interval = entries.length > 1 ? Math.min(80, 1200 / (entries.length - 1)) : 0
+    return entries.map((item, index) => `<li class="claim-achievement" style="--claim-delay:${Math.round(index * interval)}ms">
+      ${cupIcon(item.grade)}<div><strong>${escape(item.name)}</strong><p>${escape(item.goal)}</p></div>
+      <span class="claim-achievement-tier">${item.totalSteps > 1 ? `${escape(item.level)} / ${escape(item.totalSteps)}` : '达成'}<i aria-hidden="true">✓</i></span>
+    </li>`).join('')
   }
   let cupSeq = 0
   function cupIcon(grade) {
@@ -891,6 +906,7 @@
     cupIcon,
     rewardSummaryText,
     claimResultItemsHtml,
+    claimAchievementRowsHtml,
     achievementBannerHtml,
     achievementsSheet,
   }

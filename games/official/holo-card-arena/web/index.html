@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#120E20" />
     <title>嘶啦！闪卡对决</title>
+    <script src="./loading.js"></script>
     <link rel="icon" href="./assets/street/ex.png" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./reveal.css" />
+    <link rel="stylesheet" href="./loading.css" />
     <script defer src="./scene.js"></script>
     <script defer src="./audioCues.js"></script>
     <script defer src="./audioScore.js"></script>
@@ -16,7 +18,25 @@
     <script defer src="./app.js"></script>
   </head>
   <body>
-    <div id="game" data-view="packs">
+    <section id="boot-screen" class="boot-screen" aria-label="闪卡对决加载页" aria-busy="true">
+      <div class="boot-corner" role="status" aria-live="polite" aria-atomic="true">
+        <div class="boot-mark" aria-label="LOADING">
+          <div class="boot-halftone" aria-hidden="true"></div>
+          <div class="boot-slash" aria-hidden="true"></div>
+          <div class="boot-orbit" aria-hidden="true"></div>
+          <svg class="boot-spark" viewBox="0 0 100 100" aria-hidden="true"><path d="m50 0 9 32 26-17-17 26 32 9-32 9 17 26-26-17-9 32-9-32-26 17 17-26L0 50l32-9-17-26 26 17Z"/></svg>
+          <div class="boot-word" aria-hidden="true"><span>L</span><span>O</span><span>A</span><span>D</span><span>I</span><span>N</span><span>G</span></div>
+          <div class="boot-stripe" aria-hidden="true"><i></i></div>
+          <div class="boot-ticks" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
+        <p id="boot-error" hidden></p>
+        <div id="boot-actions" class="boot-actions" hidden>
+          <button type="button" id="boot-retry">重新加载 ↗</button>
+          <button type="button" id="boot-exit">返回游戏馆</button>
+        </div>
+      </div>
+    </section>
+    <div id="game" data-view="packs" inert aria-busy="true">
       <div class="studio-cuts" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="edge-ink" aria-hidden="true"></div>
       <div id="wall-type" aria-hidden="true">OPEN!</div>
@@ -146,14 +166,16 @@
         </div>
       </dialog>
       <dialog id="claim-result" aria-labelledby="claim-result-title">
-        <div class="sheet-head"><h2 id="claim-result-title">成就奖励已领取</h2></div>
+        <div class="sheet-head"><h2 id="claim-result-title">成就达成</h2><button type="button" class="utility" value="close" aria-label="关闭领取结果">×</button></div>
         <div class="claim-result-body">
-          <p id="claim-result-sub"></p>
-          <div id="claim-result-items" class="claim-result-items"></div>
-          <div class="actions">
-            <button type="button" class="primary" value="ok">收下</button>
-          </div>
+          <p id="claim-result-sub" role="status"></p>
+          <ol id="claim-achievements" aria-label="本次领取的成就" tabindex="0"></ol>
+          <section class="claim-rewards" aria-labelledby="claim-rewards-title">
+            <h3 id="claim-rewards-title">获得奖励</h3>
+            <div id="claim-result-items" class="claim-result-items"></div>
+          </section>
         </div>
+        <div class="claim-result-actions"><button type="button" class="primary" value="ok">完成</button></div>
       </dialog>
     </div>
   </body>

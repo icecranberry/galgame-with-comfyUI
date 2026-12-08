@@ -1223,11 +1223,20 @@ export function claimAchievements(state, catalog, { trackId = null, all = false 
   state.wallet.dust += total.dust
   if (dealtPacks.length) state.packs.push(...dealtPacks)
   let claimedRungs = 0
+  const entries = []
   for (const item of targets) {
     claimedRungs += item.claimableCount
+    // Freeze the actual claimed tiers, rather than the next goal shown by the refreshed catalog.
+    for (let level = item.claimed; level < item.reached; level++) {
+      const [target, grade] = item.track.steps[level]
+      entries.push({
+        id: `${item.track.id}:${level}`, name: item.track.name,
+        goal: item.track.goal(target), grade, level: level + 1, totalSteps: item.track.steps.length,
+      })
+    }
     state.achievements.claimed[item.track.id] = item.reached
   }
-  return { tickets: total.tickets, dust: total.dust, packs: dealtPacks, count: claimedRungs }
+  return { tickets: total.tickets, dust: total.dust, packs: dealtPacks, count: claimedRungs, entries }
 }
 
 export function ackAchievements(state, keys) {

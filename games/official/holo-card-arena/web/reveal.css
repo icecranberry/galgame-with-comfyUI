@@ -252,7 +252,7 @@
   filter: grayscale(1) contrast(1.35);
   mix-blend-mode: multiply;
 }
-.is-awakening .cutin-portrait[data-subject] img {
+.is-awakening .cutin-portrait[data-subject] .cutin-art {
   width: 104%;
   height: 220%;
   inset: 0 auto auto -4%;
@@ -267,6 +267,41 @@
     linear-gradient(155deg, transparent 43%, color-mix(in srgb, var(--awakening-tint) 54%, transparent) 98%),
     repeating-linear-gradient(-18deg, transparent 0 15px, #14092195 16px 17px, transparent 18px 22px);
   opacity: calc(.16 + var(--portrait-ink, 0) * .70);
+}
+.is-awakening .cutin-portrait[data-art="generated"]:not([data-subject])::before {
+  inset: 0;
+  z-index: 1;
+  clip-path: none;
+  mix-blend-mode: color;
+  background: linear-gradient(103deg,
+    color-mix(in srgb, var(--awakening-tint) 87%, transparent),
+    color-mix(in srgb, var(--awakening-tint) 18%, transparent) 31%,
+    transparent 50%,
+    color-mix(in srgb, var(--awakening-tint) 30%, transparent) 68%,
+    var(--awakening-tint) 100%);
+}
+.is-awakening .cutin-portrait[data-art="generated"]:not([data-subject]) .cutin-art {
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  mix-blend-mode: normal;
+  filter: grayscale(1) contrast(1.14);
+  transform-origin: center top;
+  transform: translateX(calc(var(--portrait-x, 0%) * .24)) scale(calc(.6 + .46 * var(--portrait-scale, 1)));
+}
+.is-awakening .cutin-portrait[data-art="generated"]:not([data-subject])::after {
+  background: linear-gradient(to top, #100a1c73, transparent 27%);
+  opacity: 1;
+}
+.cutin-edge-dots { display: none; }
+.is-awakening .cutin-portrait[data-art="generated"]:not([data-subject]) .cutin-edge-dots {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
 }
 .is-awakening .cutin-caption {
   z-index: 1;
@@ -294,13 +329,11 @@
   font: 800 clamp(10px, 1.35vw, 18px)/1.35 var(--display);
 }
 @media (max-width: 600px) {
-  .is-awakening .cutin-portrait img { top: -5%; object-position: 46% 22%; }
-  .is-awakening .cutin-portrait[data-subject] img {
+  .is-awakening .cutin-portrait[data-subject] .cutin-art {
     width: 132%;
     height: 126%;
-    inset: -4% auto auto -20%;
+    left: -20%;
     object-fit: cover;
-    object-position: 48% 25%;
   }
   .is-awakening .cutin-caption { padding-inline-end: 3%; }
 }

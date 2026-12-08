@@ -1,0 +1,148 @@
+.boot-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  overflow: hidden;
+  background: var(--tcg-yellow);
+  color: var(--tcg-ink);
+  font-family: var(--display);
+}
+.boot-screen[hidden], .boot-actions[hidden], #boot-error[hidden] { display: none; }
+.boot-corner {
+  position: absolute;
+  right: max(4vw, env(safe-area-inset-right));
+  bottom: max(5vh, env(safe-area-inset-bottom));
+}
+.boot-mark {
+  position: relative;
+  isolation: isolate;
+  width: clamp(300px, 37vw, 540px);
+  height: clamp(200px, 21vw, 300px);
+}
+.boot-halftone {
+  position: absolute;
+  inset: 0 12% 8% -8%;
+  z-index: -2;
+  background: radial-gradient(var(--tcg-ink) 1.2px, transparent 1.5px) 0 0 / 7px 7px;
+  mask-image: radial-gradient(ellipse at 65% 62%, #000 5%, transparent 69%);
+  transform: rotate(-12deg);
+}
+.boot-slash {
+  position: absolute;
+  inset: 25% -14% -10% 13%;
+  z-index: -1;
+  background: var(--tcg-violet);
+  clip-path: polygon(20% 20%, 100% 0, 88% 76%, 0 100%);
+  transform: rotate(-7deg);
+}
+.boot-slash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent 0 17px, #ffffff16 17px 18px);
+}
+.boot-orbit {
+  position: absolute;
+  right: 5%;
+  top: 4%;
+  width: 34%;
+  aspect-ratio: 1;
+  border: 1px solid var(--tcg-ink);
+  border-radius: 50%;
+  box-shadow: 0 0 0 7px var(--tcg-yellow), 0 0 0 8px var(--tcg-ink);
+  transform: rotate(-22deg);
+}
+.boot-orbit::before, .boot-orbit::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -12%;
+  width: 124%;
+  height: 1px;
+  background: var(--tcg-ink);
+}
+.boot-orbit::after { transform: rotate(90deg); }
+.boot-spark {
+  position: absolute;
+  right: 9%;
+  top: 10%;
+  width: 26%;
+  height: auto;
+  fill: var(--tcg-ink);
+  animation: boot-spin 12s linear infinite;
+}
+.boot-word {
+  position: absolute;
+  inset: auto 4% 20% 2%;
+  display: flex;
+  justify-content: center;
+  padding: .17em .15em .23em;
+  background: var(--tcg-ink);
+  color: var(--tcg-bg-paper);
+  font: italic 950 clamp(42px, 5.6vw, 80px) / 1 var(--display);
+  letter-spacing: -.055em;
+  transform: rotate(-8deg) skewX(-8deg);
+  box-shadow: 7px 8px 0 var(--tcg-violet-light);
+}
+.boot-word span {
+  display: inline-block;
+  text-shadow: 2px 2px 0 var(--tcg-violet);
+  animation: boot-letter 1.8s cubic-bezier(.22, 1, .36, 1) infinite;
+}
+.boot-word span:nth-child(2) { animation-delay: 80ms; }
+.boot-word span:nth-child(3) { animation-delay: 160ms; }
+.boot-word span:nth-child(4) { animation-delay: 240ms; }
+.boot-word span:nth-child(5) { animation-delay: 320ms; }
+.boot-word span:nth-child(6) { animation-delay: 400ms; }
+.boot-word span:nth-child(7) { animation-delay: 480ms; }
+.boot-stripe {
+  position: absolute;
+  right: 3%;
+  bottom: 9%;
+  width: 72%;
+  height: 13px;
+  overflow: hidden;
+  background: var(--tcg-yellow);
+  border-block: 2px solid var(--tcg-ink);
+  transform: rotate(-8deg) skewX(-8deg);
+}
+.boot-stripe i {
+  position: absolute;
+  inset: 0 -24px 0 0;
+  background: repeating-linear-gradient(110deg, var(--tcg-ink) 0 9px, transparent 9px 24px);
+  animation: boot-stripe 900ms linear infinite;
+}
+.boot-ticks { position: absolute; left: 2%; bottom: 9%; display: flex; gap: 5px; transform: rotate(-8deg) skewX(-25deg); }
+.boot-ticks i { width: 8px; height: 18px; background: var(--tcg-ink); }
+.boot-ticks i:last-child { background: var(--tcg-violet); }
+#boot-error { position: relative; max-width: 360px; margin: 30px 0 0 auto; padding: 8px; background: var(--tcg-yellow); font: 500 14px / 1.6 var(--mono); overflow-wrap: anywhere; }
+.boot-actions { position: relative; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.boot-actions button { min-height: 44px; padding: 8px 12px; border: 2px solid var(--tcg-ink); border-radius: 0; background: var(--tcg-ink); color: var(--tcg-yellow); font: 800 14px var(--display); cursor: pointer; }
+.boot-actions button + button { background: var(--tcg-bg-paper); color: var(--tcg-ink); }
+.boot-actions button:focus-visible { outline: 3px solid var(--tcg-violet); outline-offset: 3px; }
+.boot-screen.is-error .boot-mark * { animation-play-state: paused; }
+.boot-screen.is-leaving { animation: boot-leave 300ms ease-in both; }
+@keyframes boot-leave { from { opacity: 1; } to { opacity: 0; } }
+@keyframes boot-letter {
+  0%, 38%, 100% { transform: translateY(0) rotate(0); }
+  15% { transform: translateY(-.12em) rotate(-4deg); }
+  26% { transform: translateY(.025em) rotate(1deg); }
+}
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@keyframes boot-stripe { to { transform: translateX(-24px); } }
+@media (max-width: 700px) {
+  .boot-corner { right: max(24px, env(safe-area-inset-right)); bottom: max(38px, env(safe-area-inset-bottom)); }
+  .boot-mark { width: min(300px, calc(100vw - 48px)); height: 210px; }
+  .boot-word { font-size: clamp(34px, 10.8vw, 45px); }
+  #boot-error { max-width: calc(100vw - 48px); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .boot-corner { bottom: max(26px, env(safe-area-inset-bottom)); }
+  .boot-mark { width: 300px; height: 190px; }
+  .boot-word { font-size: 44px; }
+  .boot-screen.is-error .boot-mark { height: 130px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-screen.is-leaving { animation-duration: 150ms; }
+  .boot-word span, .boot-spark, .boot-stripe i { animation: none; }
+}

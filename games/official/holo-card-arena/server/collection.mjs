@@ -245,7 +245,8 @@ export function buildCatalog(state) {
         const total = String(state.roster.length * RARITIES.length).padStart(3, '0')
         const expressions = actor.expressions || []
         const expression = expressions.length ? expressions[skillSeed % expressions.length] : ''
-        const fallbackPortrait = expression ? '' : actor.standingUrl || actor.artUrl || ''
+        const characterPortrait = actor.standingUrl || actor.artUrl || ''
+        const fallbackPortrait = expression ? '' : characterPortrait
         const cutoutUrl = expression || fallbackPortrait
         const scene = `./assets/series-${series.id}.webp`
         const layered = tier >= 3 && Boolean(cutoutUrl)
@@ -256,7 +257,8 @@ export function buildCatalog(state) {
           atk: Math.round(baseAtk * rarityPercent / rarityBase * ({ festival: .97, armored: 1.05, awakened: 1.04 }[lineage] || 1)),
           hp: Math.round(baseHp * rarityPercent / rarityBase * ({ festival: 1.05, armored: .97 }[lineage] || 1)),
           skillId: skill.id, skillName: skill.name, skillEffect: skill.description, quote: QUOTES[seed % QUOTES.length],
-          cutoutUrl, fallbackPortrait, artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
+          cutoutUrl, fallbackPortrait, expressionPortrait: expression, characterPortrait,
+          artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene, sceneSubjectUrl: layered ? cutoutUrl : '',
           artIndex: actor.artIndex, artStatus: 'fallback', craftCost: CRAFT_COST[tier],
         })

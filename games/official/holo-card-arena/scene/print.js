@@ -541,6 +541,8 @@ class ImageBank {
     this.images = new Map()
     this.displayImages = new Map()
     this.loadImage = loadImage
+    this.pending = new Set()
+    this.failed = new Set()
   }
   get(url) {
     if (!url) return Promise.resolve(null)
@@ -565,10 +567,20 @@ class ImageBank {
       img.src = url
     }
     images.set(url, promise)
+    this.pending.add(promise)
+    promise.then(image => {
+      this.pending.delete(promise)
+      if (!image) this.failed.add(url)
+      else this.failed.delete(url)
+    })
     if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value)
     return promise
   }
-  dispose() { this.images.clear(); this.displayImages.clear() }
+  async ready() {
+    while (this.pending.size) await Promise.all([...this.pending])
+    if (this.failed.size) throw new Error('卡面素材未能完整加载，请检查连接后重试。')
+  }
+  dispose() { this.images.clear(); this.displayImages.clear(); this.failed.clear() }
 }
 
 function drawUrGrade(c, right) {
@@ -1010,6 +1022,7 @@ export function createPrints({ loadImage } = {}) {
   const backPlates = new Map()
   return {
     anisotropy: 1,
+    ready: () => bank.ready(),
     detailWidth: 1024,
     tableWidth: 512,
     backMask(rank) {

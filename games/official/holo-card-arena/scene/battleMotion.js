@@ -39,6 +39,13 @@ export function battleCasts(event) {
 
 export function castTiming(event, speed = 1) {
   const casts = event.casts || []
+  if (event.portraitPresentation && (casts.length || event.type === 'assist')) {
+    // Keep portraits readable at 2x without stretching the quick exit.
+    const factor = 1 / (1 + Math.max(0, speed - 1) * .35)
+    const heavy = casts.some(cast => cast.castStyle !== 'support')
+    const release = event.type === 'burst' ? 2400 : heavy ? 2200 : 2000
+    return { entrance: 300 * factor, release: release * factor, exit: 190 * factor }
+  }
   if (event.compactPresentation && event.type !== 'burst' && (casts.length || event.type === 'assist')) {
     const factor = 1 / (1 + Math.max(0, speed - 1) * .6)
     return { entrance: 100 * factor, release: 620 * factor, exit: 120 * factor }
