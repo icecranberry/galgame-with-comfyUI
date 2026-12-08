@@ -16,7 +16,7 @@ import { shallowRef } from 'vue'
  * 分隔线写 `{ divider: true }`，同样可以带 when。首尾和连续的分隔线会被收掉。
  *
  * 绑定：`v-context-menu="{ menu, context }"`，或直接给条目数组（此时 ctx 为 undefined）。
- * 绑定值为空时不拦截，保留浏览器原生菜单。
+ * 绑定值为空时不拦截，保留浏览器原生菜单。菜单开着时再右键一次，也交给浏览器原生菜单。
  */
 export const contextMenu = shallowRef(null)
 
@@ -80,6 +80,12 @@ export function closeContextMenu() {
 const LONG_PRESS_MS = 500
 const MOVE_TOLERANCE = 10
 const claimedTouches = new WeakSet()
+const yieldedEvents = new WeakSet()
+let nativeMenuUntil = 0
+
+export function yieldNextContextMenu() {
+  nativeMenuUntil = Date.now() + 1000
+}
 
 function openFrom(el, x, y) {
   const state = el._contextMenu
@@ -90,18 +96,32 @@ function openFrom(el, x, y) {
   return true
 }
 
+function hasTextSelectionIn(el) {
+  const selection = window.getSelection?.()
+  return !!selection && !selection.isCollapsed && el.contains(selection.anchorNode)
+}
+
 function onContextMenu(event) {
+  if (yieldedEvents.has(event)) return
+  if (Date.now() < nativeMenuUntil) {
+    // 外层绑定会收到同一个冒泡事件，记下它，免得外层又把菜单打开
+    nativeMenuUntil = 0
+    yieldedEvents.add(event)
+    return
+  }
   const el = event.currentTarget
-  if (!el._contextMenu.binding) return
-  event.preventDefault()
-  event.stopPropagation()
+  // 选中文字时让出给浏览器菜单，复制等原生操作照常可用
+  if (!el._contextMenu.binding || hasTextSelectionIn(el)) return
   let { clientX: x, clientY: y } = event
   if (!x && !y) {
     const rect = el.getBoundingClientRect()
     x = rect.left + Math.min(24, rect.width / 2)
     y = rect.bottom
   }
-  openFrom(el, x, y)
+  // 没有可用条目时同样保留原生菜单，外层绑定也还能接手
+  if (!openFrom(el, x, y)) return
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 function onTouchStart(event) {

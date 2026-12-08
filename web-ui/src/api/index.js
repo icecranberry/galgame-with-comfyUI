@@ -281,6 +281,10 @@ export async function undoLastRound(characterId) {
   return request(`/characters/${characterId}/messages/last-round`, { method: 'DELETE' })
 }
 
+export async function cutChatFrom(characterId, rawId) {
+  return request(`/characters/${characterId}/messages/from/${rawId}`, { method: 'DELETE' })
+}
+
 export async function generateCharacter(description) {
   return request(`/characters/generate`, { method: 'POST', body: { description } })
 }
@@ -649,6 +653,10 @@ export async function deleteGroup(id) {
 
 export function undoLastGroupRound(id) {
   return request(`/groups/${id}/messages/last-round`, { method: 'DELETE' })
+}
+
+export function cutGroupChatFrom(id, rawId) {
+  return request(`/groups/${id}/messages/from/${rawId}`, { method: 'DELETE' })
 }
 
 export async function getGroupMessages(id) {

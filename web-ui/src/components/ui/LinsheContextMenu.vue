@@ -9,7 +9,7 @@
         :style="{ left: panel.x + 'px', top: panel.y + 'px' }"
         role="menu"
         tabindex="-1"
-        @contextmenu.prevent
+        @contextmenu="close()"
       >
         <template v-for="(item, index) in panel.items" :key="index">
           <div v-if="item.divider" class="lcm-divider" role="separator"></div>
@@ -39,7 +39,7 @@
 <script setup>
 import { ref, watch, nextTick, inject, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { contextMenu, closeContextMenu, runMenuItem } from '../../composables/useContextMenu.js'
+import { contextMenu, closeContextMenu, runMenuItem, yieldNextContextMenu } from '../../composables/useContextMenu.js'
 
 const EDGE = 8
 const toast = inject('toast', null)
@@ -167,7 +167,9 @@ function isInside(target) {
 }
 
 function onPointerDown(event) {
-  if (!isInside(event.target)) close()
+  if (isInside(event.target)) return
+  if (event.button === 2) yieldNextContextMenu()
+  close()
 }
 
 function onScroll(event) {

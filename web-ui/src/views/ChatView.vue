@@ -126,7 +126,7 @@
                 {{ item.msg.content }}
               </div>
               <!-- 表情包：独立 100×100 气泡，不再并入文本气泡 -->
-              <div v-else-if="item.piece.kind === 'sticker'" class="msg-bubble msg-sticker-bubble">
+              <div v-else-if="item.piece.kind === 'sticker'" v-context-menu="{ menu: messageMenu, context: messageMenuContext(item.msg) }" class="msg-bubble msg-sticker-bubble">
                 <img
                   :src="item.msg.sticker_images[item.piece.index]?.url || item.msg.sticker_images[item.piece.index]"
                   class="msg-sticker-img"
@@ -134,7 +134,7 @@
                 />
               </div>
               <div
-                v-else-if="item.msg.content" class="msg-bubble"
+                v-else-if="item.msg.content" v-context-menu="{ menu: messageMenu, context: messageMenuContext(item.msg) }" class="msg-bubble"
                 :class="{ 'has-speech': speechEnabled && item.msg.role === 'assistant' && item.msg.speech_message_id, 'speech-revealed': touchedSpeechBubble === item.id }"
                 @pointerup="revealSpeechBubble($event, item.id)"
               >
@@ -632,6 +632,7 @@ import LinsheModal from '../components/ui/LinsheModal.vue'
 
 import SpeechButton from '../components/SpeechButton.vue'
 import SleepZzz from '../components/SleepZzz.vue'
+import { messageMenu } from '../menus/messageMenu.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import '../styles/speechBubble.css'
 import { loadSpeech, stopSpeech, speechEnabled } from '../stores/speech.js'
@@ -1907,6 +1908,18 @@ function pickGuess(text) {
   inputText.value = text
   chat.guesses = null
   inputEl.value?.focus()
+}
+
+function messageMenuContext(msg) {
+  const list = chat.messages
+  const last = msg.raw_id == null ? -1 : list.findLastIndex(m => m.raw_id === msg.raw_id)
+  return {
+    mine: msg.role === 'user' && last >= 0,
+    newest: !list.slice(last + 1).some(m => m.role === 'user'),
+    laterCount: list.length - last - 1,
+    busy: chat.streaming,
+    cutFrom: () => chat.cutFrom(msg.raw_id),
+  }
 }
 
 // ── 长按发送按钮 → 撤回气泡 ──

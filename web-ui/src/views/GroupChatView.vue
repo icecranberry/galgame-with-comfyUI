@@ -89,7 +89,7 @@
           <div class="msg-col" :class="{ 'has-speech': canSpeak(msg) }">
             <div v-if="msg.role !== 'user' && !isSameSpeaker(idx)" class="speaker-name">{{ msg.speaker_name || '?' }}</div>
             <div
-              v-if="msg.content" class="msg-bubble"
+              v-if="msg.content" v-context-menu="{ menu: messageMenu, context: messageMenuContext(msg) }" class="msg-bubble"
               :class="{ 'has-speech': canSpeak(msg), 'speech-revealed': touchedSpeechBubble === msg.id }"
               @pointerup="revealSpeechBubble($event, msg.id)"
             >
@@ -409,6 +409,7 @@ import LinsheInput from '../components/ui/LinsheInput.vue'
 import { collectGroupImages } from '../utils/groupAlbum.js'
 import { applyMention, useMentionPicker } from '../composables/useMentionPicker.js'
 import SpeechButton from '../components/SpeechButton.vue'
+import { messageMenu } from '../menus/messageMenu.js'
 import { loadSpeech, stopSpeech, speechEnabled } from '../stores/speech.js'
 import { useSpeechAutoPlay } from '../composables/useSpeechAutoPlay.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
@@ -510,6 +511,17 @@ function msgAvatarSrc(msg) {
 function avatarFallback(msg) {
   return msgAvatarSrc(msg) ? '' : (msg.role === 'user' ? '我' : (msg.speaker_name || '?').charAt(0))
 }
+function messageMenuContext(msg) {
+  const index = store.messages.indexOf(msg)
+  return {
+    mine: msg.role === 'user' && msg.raw_id != null && index >= 0,
+    newest: !store.messages.slice(index + 1).some(m => m.role === 'user'),
+    laterCount: store.messages.length - index - 1,
+    busy: !canUndo.value,
+    cutFrom: () => store.cutFrom(msg.raw_id),
+  }
+}
+
 // 表情包贴纸（/images/emoji/）按 140px 渲染，与私聊 .msg-sticker-img 同款
 function isEmojiSticker(url) {
   return typeof url === 'string' && url.includes('/images/emoji/')
