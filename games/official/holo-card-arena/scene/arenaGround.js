@@ -2,17 +2,21 @@ import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK } from './p
 
 // Shared desktop preparation/combat stage. Mobile keeps its existing layout.
 export const arenaGroundSize = { width: 8.15, depth: 3.4, top: .145, thickness: .12, cut: .28 }
-export function arenaGroundLayout(slots, preview = false) {
-  return { ...arenaGroundSize, width: preview && slots.length <= 2 ? 7.6 : arenaGroundSize.width, preview }
+export function arenaGroundLayout(slots, { preview, mode } = {}) {
+  const width = preview && slots.length <= 2 ? 7.6 : arenaGroundSize.width
+  // The lowest relay reserve is already below the nameplates in the preview.
+  // Allow for its hover without lowering the front edge out of the camera frame.
+  const clearance = !preview ? .16 : mode === 'relay' ? .035 : .48
+  return { ...arenaGroundSize, width, clearance }
 }
 export function arenaGroundBlend(time, reduced) {
   const p = reduced ? 1 : Math.max(0, Math.min(1, time / .3))
   return p * p * (3 - 2 * p)
 }
-export function arenaGroundHeight(slots, preview = false) {
+export function arenaGroundHeight(slots, layout) {
   if (slots[0]?.grounded) return slots[0].grounded.y
   return Math.min(...slots.map(s => s.y - s.scale * (1.085 * Math.abs(Math.cos(s.roll))
-    + .775 * Math.abs(Math.sin(s.roll))) + s.z * Math.tan(.2))) - .145 / Math.cos(.2) - (preview ? .48 : .16)
+    + .775 * Math.abs(Math.sin(s.roll))) + s.z * Math.tan(.2))) - .145 / Math.cos(.2) - layout.clearance
 }
 export function arenaGroundSurface(y, z) {
   return y + .145 / Math.cos(.2) - z * Math.tan(.2)

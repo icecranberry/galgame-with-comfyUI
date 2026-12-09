@@ -2,7 +2,9 @@
 
 游戏素材位于 `web/assets`。14 张透明 PNG 包含五职阶徽章、显影卡匣、两种货币、胜者印章、装帧件和四弹铝箔印面。6 张 WebP 包含封面、舞台背景和四幅缺少立绘时使用的场景画。裁切透明图集时按 Alpha 投影确定图块边界，低透明度像素从邻近实色像素取色，保留原有边缘覆盖率。
 
-主展台以暖灰纸和浅灰紫撕纸叠成安静的底面，中央留静态镂空字。荧光柠檬黄和浓电紫落在封条、墨黑标题纸条和操作上。边缘网点旁的套印条缓慢错位，左下唱片刻纹小幅转动；检视、翻牌、对战与弹窗中暂停，减少动态效果时静止。银黑收藏盒在双层展台上方悬置，盒顶朝左、左侧盒脊和下沿可见。五张卡从左下向右上错层展开：左翼卡从盒后探出，中央主卡放大居中，左侧长边靠近盒盖，右侧长边略向观者翘起，右翼两卡在后方依次露出，四角 HUD 为收藏进度、钱包、中文分区导航与编队／显影入口。两翼与盒脊之间留出纸面。进场优先陈列背包最爱，缺位从已收录卡中补齐；本组最高稀有度的卡放大居中，同档优先闪卡。换组优先展示上一组未出现的藏品。图鉴与编队用独立侧抽屉。拆包、检视、对战和四弹陈列架共享这面海报墙，在撕包与对决处用局部深色衬底。手机卡牌册以完整大卡叠放，横滑逐张浏览，越过末张自动换组。点开检视时把属性收在单独按钮后，保留翻面与四区导航。
+主展台以暖灰纸和浅灰紫撕纸叠成安静的底面，中央留静态镂空字。荧光柠檬黄和浓电紫落在封条、墨黑标题纸条和操作上。边缘网点旁的套印条缓慢错位，左下唱片刻纹小幅转动；检视、翻牌、对战与弹窗中暂停，减少动态效果时静止。桌面卡牌册以近俯视的五卡摊放取代金属盒与底座。中央主卡完整露出，两翼轻微叠压并向外旋转，利用卡片薄边与紧贴纸面的柔和阴影建立实体感；静止时不漂浮，悬停当前卡在原叠放层内轻抬并微倾，抬升与倾角受法线方向的安全间隙约束，接触阴影随卡留在原层，避免移入与归位途中穿模。四角 HUD 保留收藏进度、钱包、中文分区导航与编队／显影入口。进场优先陈列背包最爱，缺位从已收录卡中补齐；本组最高稀有度的卡放在中央主位，同档优先闪卡。「换一组」位于卡组下方，优先展示上一组未出现的藏品；旧卡收拢滑走，新卡成叠滑入再摊开，不再砸落或震屏。图鉴与编队用独立侧抽屉。拆包、检视、对战和动态系列陈列架共享这面海报墙，在撕包与对决处用局部深色衬底。手机卡牌册以完整大卡叠放，横滑逐张浏览，越过末张自动换组。点开检视时把属性收在单独按钮后，保留翻面与四区导航。
+
+桌面摊牌以左上方暖白柔光统一受光方向，降低其余补光与环境反射。贴边接触暗线负责压实卡片，右下柔影表达与纸面的距离；实体倒角迎光侧亮、背光侧暗，保留原稀有度镀膜色。沿用固定摊牌构图、悬停安全间隙和运动参数。
 
 卡面以 5:7 排印。图鉴、桌面与单卡特写按实际显示尺寸和屏幕像素密度分配贴图。设备支持时，特写印面的文字和图形可绘至 3072 像素宽，分层插画和卡背使用最高 2048 像素宽的贴图。正背印面和实体卡边共用圆角轮廓，倒角法线连续，让侧边的金属反光在翻面时平滑移动。舞台根据设备和画布尺寸选择超采样倍率和 MSAA 档位。
 
@@ -33,3 +35,9 @@ Use case: product-mockup. Four separate tall portrait FRONT PRINT LABELS for Jap
 ### 无立绘时的系列场景画 · series-1.webp 至 series-4.webp
 
 Create a single 1024x1536 portrait raster, a strict equal 2x2 grid of FOUR edge-to-edge portrait trading-card art panels. No gutters, no margins, no lettering, numerals, UI, frame, borders, cards or package mockups. Designed for a cutting-edge Japanese underground printshop TCG with original graphic-novel lithographic art, strong flat spot inks, complex energetic draftsman linework, black ink, metallic titanium gradients, dynamic diagonals, subtle screentone and realistic hard light glints. These are object/landscape-only illustrations used when a custom resident has no portrait; no human faces or humanoids. Upper left: acid lime messenger bicycle in dramatic foreshortening racing down a Tokyo overpass lit by sun, waving loose ticket stubs, energetic. Upper right: extravagant scarlet urban fashion display, one pearly white ribbon spiraling dynamically around a chrome sculptural rose, vermilion confetti and crisp reflected light. Lower left: electric cyan angular cobalt industrial transformer and high voltage cable assemblies with cyan arcs through glossy rain at night. Lower right: a unique impossible cut crystal growth, magenta / titanium / lime dispersion, gloss black studio with replicated skewed city reflections. Premium limited-edition Japanese physical skate poster art, assertive color composition, purposeful empty breathing room, richly detailed hero subjects readable at a thumbnail. Each panel is a complete distinct illustration alone. No logo or text.
+
+## 动态系列包装与发行
+
+系统仅发行「始发站」「航向标」；原四套归入玩家自定义系列，保留原有视觉素材。系统系列沿用各自的包装，卡面取材于随机抽中的角色与卡型。包装使用系列主图与强调色，统一叠加亮黄封条、墨黑标题、系列编号和银色压纹底封。封面来源支持用户上传和按主题生成，制作窗预览沿用陈列架的卡包模型和印面，封面图中不绘制文字或包装结构；由界面与印面层统一排版。封面描述生成使用 low 思考强度：任务仅为单张插画设计，卡量和发行规则由程序确定。
+
+陈列架保留实际渲染的实体包装，每排共用一条紫黑切角薄托架，紫色薄侧壁配窄亮黄前沿，包底轻阴影绘制在表面。取消独立双层底座及小号价格铭牌，价格由购买区展示。直接点击卡包选中，卡包在300ms内抬升回稳，黄紫描边外扩一次，托架前沿亮起黄色短标记；减少动态效果时直接到位。桌面每排四套，第二排初始露出约一半，可在陈列区滚动。右侧仅显示当前系列信息与操作。手机每排最多三套，包身放大并按同一视口保持尺寸，随共用托架轻微斜向错落。超过三排时仅陈列区竖向滚动，系列信息与底部购买栏固定。去掉封面目录、搜索、筛选、排序和翻页。桌面与手机共用原有购买流程，保留黄紫入包回执、库存数字跳动和购入确认音。选中状态与「正在收集」分开表达。制作窗口沿用黄紫印刷纸面，表单区域滚动，底部保留发行或封面更新操作以及错误反馈；上传自动居中裁切为5:7。所有窗口开合为300ms。

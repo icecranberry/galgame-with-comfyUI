@@ -8,6 +8,13 @@
   const lineages = { daily: '日常系', festival: '盛典系', armored: '武装系', awakened: '乖离系' }
   const seriesNames = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
   const seriesInk = ['#f5b800', '#e6324b', '#2b66ff', '#e62e8a']
+  let editions = []
+  const configureSeries = items => {
+    editions = items
+    seriesNames.length = 0; seriesInk.length = 0
+    for (const s of items) { seriesNames[s.id - 1] = s.name; seriesInk[s.id - 1] = s.accent }
+    window.HoloStage.configureSeries(items)
+  }
   const sections = {
     packs: ['OPEN', '拆包台'],
     binder: ['CASE', '卡牌册'],
@@ -17,15 +24,14 @@
   const modes = {
     duel: ['1v1 单挑', '由队长迎战一名对手。'],
     relay: ['3v3 车轮', '三卡依次登场，基础奖券翻倍。三连胜加赠高阶包。'],
-    cup: ['三轮征服杯', '三队接力闯关。已晋级的卡本届封存，通关获保底 SR 卡包。'],
     royale: ['五卡乱斗', '队长与四名对手自由混战，夺冠必掉高阶包。'],
   }
   const setNo = (id) => String(id).padStart(2, '0')
   const battleTitle = battle => battle.mode === 'royale' && battle.fighters.length === 8 ? '八卡乱斗' : modes[battle.mode][0]
-  const cover = (id) => `./assets/street/series-${id}.png`
+  const cover = (id) => editions.find(s => s.id === id)?.coverUrl || `./assets/street/series-${(id - 1) % 4 + 1}.png`
   const img = (name, css = '', alt = '') =>
     `<img class="${css}" src="./assets/street/${escape(name)}.png" alt="${escape(alt)}">`
-  const seriesArt = (id) => `./assets/series-${id}.webp`
+  const seriesArt = (id) => `./assets/series-${(id - 1) % 4 + 1}.webp`
   const cardArtwork = (c) => (c.artLayout === 'layered' && c.sceneSubjectUrl) || (c.artLayout === 'cutout' && c.cutoutUrl) || c.previewUrl || c.artUrl || seriesArt(c.seriesId)
   const compactArt = matchMedia('(pointer: coarse), (max-width: 700px)')
   const cardArt = (c) => escape(compactArt.matches
@@ -44,8 +50,8 @@
     if (describedBy) attributes.push(`aria-describedby="${escape(describedBy)}"`)
     return `<button ${attributes.join(' ')}>${content}</button>`
   }
-  const primary = (action, text, options = {}) =>
-    button(action, `<span>${escape(text)}</span><i class="chevrons" aria-hidden="true"></i>`, {
+  const primary = (action, text, { currencyIcon, ...options } = {}) =>
+    button(action, `<span>${escape(text)}${currencyIcon ? img(currencyIcon, `primary-currency-icon currency-icon--${currencyIcon}`) : ''}</span><i class="chevrons" aria-hidden="true"></i>`, {
       style: 'primary tcg-foil-edge',
       ...options,
     })
@@ -81,9 +87,10 @@
   function staminaWarning(current) {
     return current === 0 ? '过热 · 攻击和生命 −25%，技能封印' : current === 1 ? '微热 · 仅剩 1 格' : ''
   }
-  function stamina(c) {
+  function stamina(c, { compact = false } = {}) {
     if (!Number.isInteger(c.stamina) || !Number.isInteger(c.maxStamina)) return ''
     const warning = staminaWarning(c.stamina)
+    if (compact) return `<small class="result-energy" data-heat="${c.stamina}" aria-label="剩余精力 ${c.stamina}/${c.maxStamina}${warning ? '，' + warning : ''}" title="休息一局恢复一格"><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i><strong>${c.stamina}/${c.maxStamina}</strong>${warning ? `<span>${c.stamina === 0 ? '过热' : '微热'}</span>` : ''}</small>`
     return `<small class="arena-stamina" data-heat="${c.stamina}" title="休息一局恢复一格"><strong>当前精力 ${c.stamina}/${c.maxStamina}</strong><i aria-hidden="true">${'▮'.repeat(c.stamina)}<em>${'▮'.repeat(c.maxStamina - c.stamina)}</em></i>${warning ? '<span class="heat-warning">' + warning + '</span>' : ''}</small>`
   }
   const specialistEffects = {
@@ -94,27 +101,27 @@
   const classGuides = {
     saber: {
       role: '高暴击输出',
-      matchup: `克制 ${classes.shielder}（×1.25） · 被 ${classes.ranger} 克制`,
+      matchup: `中立（含内战 ×1.0） · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '基础暴击率为 22%（常规职阶为 10%），默认暴击伤害 1.65 倍，擅长高爆发斩击。',
     },
     caster: {
       role: '持续输出',
-      matchup: `与 ${classes.ex} 互相克制（双方 ×1.25）`,
+      matchup: `克制 ${classes.shielder}（×1.25） · 游侠对你攻击 ×0.70 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: casterDescription,
     },
     shielder: {
       role: '减伤承伤',
-      matchup: `克制 ${classes.ranger}（×1.25） · 被 ${classes.saber} 克制`,
+      matchup: `克制 ${classes.ranger}（×1.25） · 被 ${classes.caster} 克制 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '受到非真实伤害时常驻减免 15%，擅长正面抗压与持久战。',
     },
     ranger: {
       role: '先手闪避',
-      matchup: `克制 ${classes.saber}（×1.25） · 被 ${classes.shielder} 克制`,
+      matchup: `对 ${classes.caster} 攻击 ×1.0；你对其攻击 ×0.70 · 被 ${classes.shielder} 克制 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '开局抢先且出手间隔更短，基础闪避率 24%（常规 7%），未带其他追击的攻击命中后有 16% 概率追加 62% 折返追击。',
     },
     ex: {
       role: '特殊灾厄',
-      matchup: `与 ${classes.caster} 互相克制（双方 ×1.25）`,
+      matchup: '与所有职阶交战双方 ×1.1（含内战），不享受三色均衡的克制加成',
       summary: `${curseDescription} 各稀有度固定配备专属厄咒技能。`,
     },
   }
@@ -136,58 +143,99 @@
       <div class="class-tip-specialist"><b>3v3 组队</b><span>3 张${escape(label)}同队出战时：${escape(specialistEffects[classId])}</span></div>
     </div>`
   }
-  function bondText({ id, detail, level }) {
+  function bondText({ id, detail, level }, { allLevels = false } = {}) {
     const full = level === 3
     switch (id) {
-      case 'daily': return ['上阵至少 2 张日常系卡', `队内 N、R 卡首次攻击伤害 +${full ? 30 : 15}%`]
-      case 'festival': return ['上阵至少 2 张盛典系卡', full ? '全队生命 +15%，换人时接棒者回复 15% 生命' : '全队生命 +8%']
-      case 'armored': return ['上阵至少 2 张武装系卡', full ? '全队攻击 +15%，队长在全队首回合命中必暴击' : '全队攻击 +8%']
-      case 'awakened': return ['上阵至少 2 张乖离系卡', `全队每行动一回合，攻击伤害再提高 ${full ? 7 : 4}%`]
-      case 'balanced': return ['上阵 3 种不同职阶', '全员开场获得 12% 生命护盾，克制倍率 +0.10']
+      case 'daily': return ['上阵至少 2 张日常系卡', `${allLevels ? '2/3 张：' : ''}队内 N、R 卡首次攻击伤害 ${allLevels ? '+15%/+30%' : '+' + (full ? 30 : 15) + '%'}`]
+      case 'festival': return ['上阵至少 2 张盛典系卡', allLevels ? '2/3 张：全队生命 +8%/+15%；3 张时换人，接棒者额外回复 15% 生命' : full ? '全队生命 +15%，换人时接棒者回复 15% 生命' : '全队生命 +8%']
+      case 'armored': return ['上阵至少 2 张武装系卡', allLevels ? '2/3 张：全队攻击 +8%/+15%；3 张时队长在全队首回合命中必暴击' : full ? '全队攻击 +15%，队长在全队首回合命中必暴击' : '全队攻击 +8%']
+      case 'awakened': return ['上阵至少 2 张乖离系卡', `${allLevels ? '2/3 张：' : ''}全队每行动一回合，攻击伤害再提高 ${allLevels ? '4%/7%' : (full ? 7 : 4) + '%'}`]
+      case 'balanced': return ['上阵 3 种不同职阶', '全员开场获得 12% 生命护盾，三角克制倍率由 ×1.25 提升至 ×1.35；厄咒双向增伤仍为 ×1.1']
       case 'specialist': return [`上阵 3 张${classes[detail]}卡`, specialistEffects[detail]]
-      case 'ace': return [`2 张 N/R 搭配 1 张 SSR/UR（${detail}）`, '每张 N/R 退场时，存活的王牌攻击 +12%，获得 15% 生命护盾']
-      case 'parallel': return [`同一角色至少 2 种不同形态${detail ? '（' + detail + '）' : ''}`, `同角色异形态接棒时，继承 ${full ? 100 : 50}% 剩余护盾与净攻击加成`]
-      case 'partners': return [`至少 2 名不同角色有相同作品或性格标签（${detail}）`, `全队攻击和生命 +${full ? 10 : 5}%，援护触发率由 25% 提至 35%`]
+      case 'ace': return [`2 张 N/R 搭配 1 张 SSR/UR${detail ? '（' + detail + '）' : ''}`, '每张 N/R 退场时，存活的王牌攻击 +12%，获得 15% 生命护盾']
+      case 'parallel': return [`同一角色至少 2 种不同形态${detail ? '（' + detail + '）' : ''}`, `${allLevels ? '2/3 种形态：' : ''}同角色异形态接棒时，继承 ${allLevels ? '50%/100%' : (full ? 100 : 50) + '%'} 剩余护盾与净攻击加成`]
+      case 'partners': return [`至少 2 名不同角色有相同作品或性格标签${detail ? '（' + detail + '）' : ''}`, `${allLevels ? '2/3 人：' : ''}全队攻击和生命${allLevels ? ' +5%/+10%；' : ' +' + (full ? 10 : 5) + '%，'}援护触发率由 25% 提至 35%`]
     }
   }
-  function bondSummary(cards, { compact = false, open = false } = {}) {
-    const { bonds, bonusPercent, burst } = window.HoloStage.teamBonds(cards)
-    // A three-slot team can pursue several characters' parallel forms. Show its closest match once.
-    const rows = window.HoloStage.teamBondProgress(cards).sort((a, b) =>
-      Number(b.active) - Number(a.active) || b.level / b.required - a.level / a.required)
+  const tieredBonds = new Set(['daily', 'festival', 'armored', 'awakened', 'parallel', 'partners'])
+  function bondUnit(row) {
+    return row.id === 'partners' ? '人' : row.id === 'parallel' ? '种形态' : row.id === 'balanced' ? '种职阶' : '张'
+  }
+  function bondProgressLabel(row) {
+    const unit = bondUnit(row)
+    if (!row.active) return `差 ${row.required - row.level} ${unit}激活`
+    return tieredBonds.has(row.id) ? (row.level >= 3 ? '已满阶' : `已激活 · 差 ${3 - row.level} ${unit}升级`) : '已激活'
+  }
+  function closestBondRows(cards) {
     const seen = new Set()
-    const items = rows.map(row => {
-      if (seen.has(row.id)) return ''
+    return window.HoloStage.teamBondProgress(cards).sort((a, b) =>
+      Number(b.active) - Number(a.active) || (a.required - a.level) - (b.required - b.level) || b.level / b.required - a.level / a.required
+    ).filter(row => {
+      if (seen.has(row.id)) return false
       seen.add(row.id)
-      const [condition, effect] = bondText(row)
+      return true
+    })
+  }
+  function bondGap(row, cards) {
+    const missing = row.required - row.level
+    const lineage = { daily: '日常', festival: '盛典', armored: '武装', awakened: '乖离' }[row.id]
+    if (lineage) return `还需 ${missing} 张${lineage}系卡`
+    if (row.id === 'specialist') return `还需 ${missing} 张${classes[row.detail]}卡`
+    if (row.id === 'balanced') return `还需 ${missing} 种不同职阶`
+    if (row.id === 'parallel') return `还需「${row.detail}」的另一种形态`
+    if (row.id === 'partners') return `还需 ${missing} 名具有「${row.detail}」标签的不同角色`
+    const low = cards.filter(c => c.rarity === 'N' || c.rarity === 'R').length
+    const high = cards.some(c => c.rarity === 'SSR' || c.rarity === 'UR')
+    return [low < 2 && `还需 ${2 - low} 张 N/R`, !high && '还需 1 张 SSR/UR'].filter(Boolean).join('，')
+  }
+  function bondDetails(cards) {
+    const { bonds, bonusPercent } = window.HoloStage.teamBonds(cards)
+    const rows = window.HoloStage.teamBondProgress(cards).filter(row => row.level > 0)
+    for (const classId of Object.keys(classes)) {
+      if (rows.some(row => row.id === 'specialist' && row.detail === classId)) continue
+      const level = cards.filter(card => card.classId === classId).length
+      if (!level) continue
+      rows.push({ id: 'specialist', name: '同阶特化', required: 3, level, active: level >= 3, detail: classId })
+    }
+    rows.sort((a, b) => Number(b.active) - Number(a.active) || b.level / b.required - a.level / a.required)
+    const items = rows.map(row => {
+      const [condition, effect] = bondText(row, { allLevels: true })
       const noTarget = row.active && row.id === 'daily' && !cards.some(c => c.rarity === 'N' || c.rarity === 'R')
-      const state = row.active ? '已激活' : '未达成'
-      const count = row.active ? `×${row.level}` : `${row.level}/${row.required}`
-      return `<li class="bond-row${row.active ? ' is-active' : ''}"><div><strong>${escape(row.name)}</strong><small>${state} ${count}</small></div>
-        <span>${escape(condition)}</span>${row.active ? (noTarget ? '<span>当前队伍无 N/R 卡，效果不生效</span>' : '') : `<b>达成后 · ${formatSkillEffect(effect)}</b>`}</li>`
+      const name = row.name + (row.id === 'specialist' ? ` · ${classes[row.detail]}` : row.id === 'parallel' && row.detail ? ` · ${row.detail}` : '')
+      return `<li class="bond-entry${row.active ? ' is-active' : ''}">
+        <header class="bond-entry-head"><div class="bond-entry-title"><h3>${escape(name)}</h3><span class="bond-entry-state">${escape(bondProgressLabel(row))}</span></div><div class="bond-entry-count" aria-label="当前符合条件：${row.level} ${bondUnit(row)}"><small>当前</small><span><b>${row.level}</b> ${bondUnit(row)}</span></div></header>
+        <section class="bond-entry-condition"><h4>触发条件</h4><p>${escape(condition)}</p></section>
+        <section class="bond-entry-effects"><h4>效果</h4><p>${formatSkillEffect(effect)}</p></section>
+        ${['daily', 'festival', 'armored', 'awakened', 'parallel'].includes(row.id) ? '<p class="bond-entry-note">合体奥义 · 3 张达成时解锁</p>' : ''}
+        ${noTarget ? '<p class="bond-entry-note bond-no-target">当前队伍无 N/R 卡，战斗效果不生效。</p>' : ''}</li>`
     }).join('')
-    const burstName = bonds.find(b => b.id === burst)?.name
+    return `<section class="arena-bonds bond-catalog"><div class="bond-catalog-status"><strong>已激活 ${bonds.length} 条</strong><span>奖券与闪粉 <b>+${bonusPercent}%</b></span></div>
+      <p class="bond-rules">每条羁绊增加 15% 奖券与闪粉，最多 45%。共享羁绊的队友可援护。以下为当前编队的条件进度，换卡可能失去已有加成。</p><ul>${items}</ul></section>`
+  }
+  function bondSummary(cards, { compact = false } = {}) {
+    const { bonds, bonusPercent, burst } = window.HoloStage.teamBonds(cards)
+    // Phone surfaces reserve their height for cards; the full effects use the shared dialog.
+    if (compact) return button('bond-details', `羁绊 <b>+${bonusPercent}%</b> ↗`, {
+      value: JSON.stringify(cards.map(card => card.id)),
+      style: 'plain bond-shortcut',
+      label: `查看组队羁绊，已激活 ${bonds.length} 条，奖券与闪粉加成 ${bonusPercent}%`,
+    })
+    const rows = closestBondRows(cards)
+    const effects = rows.filter(row => row.active).map(row => {
+      const noTarget = row.id === 'daily' && !cards.some(c => c.rarity === 'N' || c.rarity === 'R')
+      const effect = noTarget ? '当前队伍无 N/R 卡，战斗效果不生效' : formatSkillEffect(bondText(row)[1])
+        .replace(/(由\s*)<span class="skill-percent">([^<]+)<\/span>(\s*提至)/g, '$1$2$3')
+        .replace(/(\+0\.\d+)/g, '<span class="skill-percent">$1</span>')
+      return `<span class="bond-effect"><small><span>${escape(row.name)}</span><b>${escape(bondProgressLabel(row))}</b></small><strong>${effect}</strong></span>`
+    })
+    if (burst) effects.push(`<span class="bond-effect bond-burst"><small><span>${escape(bonds.find(b => b.id === burst)?.name || '')} · 合体奥义</span></small><strong>已解锁</strong></span>`)
+    const candidates = rows.filter(row => !row.active).slice(0, 3)
+    const items = candidates.map(row => `<li><div><strong>${escape(row.name)}</strong><b>${row.level} ${bondUnit(row)}</b></div><span>${escape(bondGap(row, cards))}</span></li>`).join('')
     const reward = `<strong class="bond-reward"><span>奖券与闪粉</span> <b>+${bonusPercent}%</b></strong>`
-    const details = `<div class="bond-rules">已激活 ${bonds.length} 条，每条 +15%，最多 +45%。共享羁绊的队友可援护。${burstName ? '已解锁合体奥义 · ' + escape(burstName) : '3 张同谱系卡或同角色的 3 种形态可解锁合体奥义。'}</div>
-      ${items ? '<ul>' + items + '</ul>' : '<div class="bond-rules">选入第一张卡后，可查看能搭配的羁绊。</div>'}`
-    const effects = rows
-      .filter(row => row.active && (row.id !== 'daily' || cards.some(c => c.rarity === 'N' || c.rarity === 'R')))
-      .map(row => {
-        const effect = formatSkillEffect(bondText(row)[1])
-          .replace(/(由\s*)<span class="skill-percent">([^<]+)<\/span>(\s*提至)/g, '$1$2$3')
-          .replace(/(\+0\.\d+)/g, '<span class="skill-percent">$1</span>')
-        return `<span class="bond-effect"><strong>${effect}</strong><small>${escape(row.name)}</small></span>`
-      })
-    if (burst) effects.push(`<span class="bond-effect bond-burst"><strong>合体奥义已解锁</strong><small>${escape(burstName || '')}</small></span>`)
-    const effectList = effects.join('') || '<span class="bond-empty">暂无生效效果</span>'
-    if (!compact) return `<section class="arena-bonds"><header><h3>组队加成</h3>${reward}</header>
-      <div class="bond-active-effects">${effectList}</div>
-      <details class="bond-options"${open ? ' open' : ''}><summary>触发条件与更多搭配</summary>${details}</details></section>`
-    return `<details class="arena-bonds bond-summary"${open ? ' open' : ''}>
-      <summary><span class="bond-summary-head"><b>组队加成</b>${reward}<i aria-hidden="true"></i></span>
-        <span class="bond-summary-effects">${effectList}</span><span class="bond-expand-hint">触发条件与更多搭配</span></summary>
-      <div class="bond-summary-details">${details}</div>
-    </details>`
+    return `<section class="arena-bonds${compact ? ' bond-compact' : ''}"><header><h3>组队加成</h3>${reward}</header>
+      <div class="bond-active-effects">${effects.join('') || '<span class="bond-empty">暂无生效效果</span>'}</div>
+      <div class="bond-candidates"><header><h4>可激活羁绊</h4>${button('bond-details', '全部羁绊 ↗', { value: JSON.stringify(cards.map(card => card.id)), label: '查看全部羁绊的条件与效果' })}</header>
+      ${items ? `<ul>${items}</ul>` : `<p class="bond-empty">${cards.length ? '当前匹配的羁绊均已激活' : '选入角色后显示可激活羁绊'}</p>`}</div></section>`
   }
   function trendMission({ trend, packProgress }, activeBattle, compact) {
     const refresh = button('trend-refresh', trend.refreshed ? '已换风向' : '换风向', { disabled: trend.refreshed || !!activeBattle })
@@ -200,8 +248,6 @@
     return `<section class="arena-trend"><header><b>风向任务</b><small>剩余 ${escape(trend.left)} 局</small></header>
       <div class="mission-title"><h3>${escape(trend.name)}</h3>${refresh}</div>${details}</section>`
   }
-  const combatStats = (c) =>
-    `<small class="formation-stats" title="${escape(c.skillEffect)}"><b>${escape(c.skillName)}</b> · ATK <b>${escape(c.atk)}</b> · HP <b>${escape(c.hp)}</b>${c.isFoil ? '<i>闪卡 ×1.1</i>' : ''}</small>`
   function breakStars(breaks, maxBreaks = breaks) {
     return Array.from({ length: maxBreaks }, (_, index) =>
       `<i class="break-star"${index < breaks ? ' data-filled' : ''}></i>`).join('')
@@ -295,20 +341,20 @@
     const toggle = button('favorite', heart, { value: card.id, style: 'favorite-heart', pressed: selected, label: '展台最爱 · ' + card.name })
     return `<div class="bag-card">${print}${toggle}</div>`
   }
-  function catalogTile(c, dust) {
+  function catalogTile(c) {
     const available = c.available !== false
     const foil = c.owned && c.isFoil
     const visual = c.printVisible
       ? thumbnail(c)
       : '<i class="unknown-print" aria-hidden="true"></i>'
-    const status = c.owned ? '' : `<span class="tile-cost">${available ? `合成 · ${escape(c.craftCost)} 闪粉` : '待发行'}</span>`
+    const status = c.owned ? '' : `<span class="tile-cost">${c.redrawPending ? '重绘中' : available ? `合成 · ${escape(c.craftCost)} 闪粉` : '待发行'}</span>`
     return button(
-      c.owned ? 'pick-card' : 'craft',
+      'pick-card',
       `<span class="tile-image">${visual}${c.printVisible ? '' : `<b>${escape(c.rarity)}</b><small>${escape(c.number)}</small>`}</span><strong>${cardName({ name: c.name, isFoil: foil })}</strong>${status}`,
       {
         value: c.id,
         style: `catalog-tile ${c.owned ? 'owned' : 'locked'}${foil ? ' foil-card' : ''}`,
-        disabled: !available || (!c.owned && dust < c.craftCost),
+        disabled: !available,
       },
     )
   }
@@ -328,7 +374,7 @@
     const unlock = lineage === 'parallel' ? '编入同一角色的 3 种不同形态。'
       : lineages[lineage] ? `编入 3 张${lineages[lineage]}卡。`
         : '编入 3 张同谱系卡，或同一角色的 3 种不同形态。'
-    return `解锁｜在 3v3 车轮或三轮征服杯中，${unlock}\n蓄能｜全队共用能量。每次出手后 +20，受到直接伤害且存活 +15。\n发动｜${burstEffect} 触发者须有体力，双方仍在场。`
+    return `解锁｜在 3v3 车轮战中，${unlock}\n蓄能｜全队共用能量。每次出手后 +20，受到直接伤害且存活 +15。\n发动｜${burstEffect} 触发者须有体力，双方仍在场。`
   }
   function energyMeters(battle, values) {
     if (!window.HoloStage.isTeamMode(battle.mode)) return ''
@@ -344,11 +390,11 @@
     }).join('')
   }
   function lineup(cards) {
-    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}<small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' · '))}</small>${combatStats(c)}</span>
-      ${Number.isInteger(c.stamina) ? `<small class="lineup-energy" data-heat="${c.stamina}" title="${escape(staminaWarning(c.stamina) || '休息一局恢复一格')}">${c.stamina === 0 ? '过热' : '精力'}<b>${c.stamina}/${c.maxStamina}</b></small>` : ''}
+    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}<small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' · '))}</small></span>
+      <div class="lineup-energy" data-heat="${escape(c.stamina)}"><small>${c.stamina === 0 ? '过热' : '精力'}</small>${formationStamina(c)}</div>
       ${c.stamina === 0 ? '<small class="lineup-heat-warning">过热 · 攻击和生命 −25%，技能封印</small>' : ''}</li>`).join('')}</ol>`
   }
-  function lineupSeat(card, index, content = '', useTrackedPrint = false, formation = false) {
+  function lineupSeat(card, index, useTrackedPrint = false, formation = false) {
     const role = index ? `顺位 ${setNo(index + 1)}` : '队长'
     const art = card?.thumbnailUrl ? useTrackedPrint ? thumbnail(card)
       : `<img src="${escape(card.thumbnailUrl)}" alt="" loading="lazy" decoding="async">` : ''
@@ -356,7 +402,7 @@
     return `<span class="lineup-seat-art">${art}</span><span class="lineup-seat-copy">
       <small>${role}</small><strong>${card ? cardName(card) : '待选卡片'}</strong>
       ${card ? `<span class="lineup-seat-class">${escape(classes[card.classId] || '未知职阶')}</span>` : ''}
-      ${card && Number.isInteger(card.stamina) && (!formation || content || card.stamina === 0) ? `<span class="lineup-seat-stamina" data-heat="${card.stamina}"${readiness ? ` data-warning title="${escape(readiness)}"` : ''}>${escape(content || (card.stamina === 0 ? '过热 0' : `精力 ${card.stamina}`) + '/' + card.maxStamina)}</span>` : ''}
+      ${card && !formation ? formationStamina(card) : card?.stamina === 0 ? `<span class="lineup-seat-stamina" data-heat="0"${readiness ? ` data-warning title="${escape(readiness)}"` : ''}>${escape('过热 0/' + card.maxStamina)}</span>` : ''}
     </span>`
   }
   function inspectAttributes(p) {
@@ -372,7 +418,7 @@
   }
   function inspectActions(p) {
     const { inspect: card, foilPresentation, s } = p
-    if (!card.owned) return ''
+    if (!card.owned && p.inspectSource?.kind !== 'catalog') return ''
     const locked = Boolean(foilPresentation)
     const cost = s.redrawCost
     const label = card.redrawPending ? '重绘中' : `重绘卡面，消耗 ${cost} 张赛场奖券`
@@ -380,6 +426,10 @@
       `<span class="inspect-cost" aria-hidden="true">${img(icon, 'currency-icon--' + icon)}<b>${escape(amount)}</b></span>`
     const redraw = button('redraw', card.redrawPending ? '重绘中' : `重绘卡面 ${currency('ticket', cost)}`, {
       value: card.id, style: 'inspect-action', disabled: locked || card.redrawPending || s.wallet.tickets < cost, label, title: label,
+    })
+    if (!card.owned) return redraw + button('craft', `合成 ${currency('dust', card.craftCost)}`, {
+      value: card.id, style: 'inspect-action', disabled: s.wallet.dust < card.craftCost,
+      label: `合成卡牌，消耗 ${card.craftCost} 虹彩闪粉`,
     })
     const breakLabel = `界限突破一次，消耗 ${card.craftCost} 虹彩闪粉`
     const limitBreak = card.breaks < card.maxBreaks && card.craftCost > 0
@@ -437,16 +487,20 @@
       const hint = pack
         ? '点包身检视，横向拖动或轻点亮黄封条拆包。'
         : s.hasResidents ? '打一场对决赢取卡包，或用奖券到陈列架选购。' : noResidents
+      const mobileEmpty = !pack && p.phonePortrait
+      const emptyPackActions = mobileEmpty && s.hasResidents
+        ? `<div class="pack-get-actions">${primary('arena', '去竞技场')}${button('shop', '<span>去商店</span><i class="chevrons" aria-hidden="true"></i>', { style: 'plain pack-shop-action' })}</div>`
+        : ''
       return make(
         '嘶啦！闪卡对决',
         'BOOSTER / 拆包台',
         'OPEN!',
-        `${stockHeading}
-         ${description(hint)}${actionRow(s.packs.length > 1 && button('stock', `换一包 <b>${s.packs.length}</b>`), s.lastOpen && button('last-open', '回看上包'))}`,
+        `${mobileEmpty ? `<div class="pack-empty-head">${stockHeading}${s.lastOpen ? button('last-open', '回看上包') : ''}</div>` : stockHeading}
+         ${description(hint)}${emptyPackActions}${!mobileEmpty ? actionRow(s.packs.length > 1 && button('stock', `换一包 <b>${s.packs.length}</b>`), s.lastOpen && button('last-open', '回看上包')) : ''}`,
         pack
           ? ''
           : !s.hasResidents ? primary('exit', '返回游戏馆')
-            : primary(s.cards.length ? 'arena' : 'shop', s.cards.length ? '前往竞技场' : '前往陈列架'),
+            : mobileEmpty ? '' : primary(s.cards.length ? 'arena' : 'shop', s.cards.length ? '前往竞技场' : '前往陈列架'),
       )
     }
     if (v === 'binder') {
@@ -458,31 +512,22 @@
       )
     }
     if (v === 'shop') {
-      const selected = s.series.find((item) => item.id === series)
-      const retry = p.purchaseRetries.has(series)
-      const cannotBuy = !s.hasResidents || s.wallet.tickets < selected.price
-      const choices = s.series
-        .map((item) =>
-          button('series', `<img src="${cover(item.id)}" alt=""><b>${setNo(item.id)}</b>`, {
-            value: item.id,
-            style: 'series-item tcg-foil-edge',
-            pressed: item.id === series,
-            title: item.name,
-          }),
-        )
-        .join('')
-      return make(
-        '卡包陈列架',
-        'SUPPLY / 主题弹',
-        'SUPPLY',
-        `${band('SERIES ' + setNo(series), selected.name)}<div class="price-tag"><i class="barcode" aria-hidden="true"></i><b>${selected.price} <small>奖券 / 包</small></b></div><div class="series-choices">${choices}</div>${stats(
-          [
-            ['每包', 1],
-            ['未拆', s.packs.filter((x) => x.seriesId === series).length],
-          ],
-         )}${retry ? '' : !s.hasResidents ? description(noResidents) : cannotBuy ? description('奖券不足') : ''}`,
-        primary('buy', retry ? '重试购买' : `购入 · ${selected.price} 奖券`, { disabled: !retry && cannotBuy }),
-      )
+      const selected = s.series.find(item => item.id === series) || s.series[0]
+      if (!selected) return make('卡包陈列架', 'SERIES', 'SHOP', description('请先招募角色，系统会发行两套系列。'), '')
+      const retry = p.purchaseRetries.has(selected.id)
+      const target = s.collectingSeriesId === selected.id
+      return make('卡包陈列架', 'SERIES / ' + setNo(selected.id), 'SHOP',
+        `${band((selected.origin === 'system' ? '系统发行' : '自定义') + ' · ' + selected.size + ' 张', escape(selected.name))}
+        <div class="price-tag"><i class="barcode" aria-hidden="true"></i><b>${selected.price} <small>奖券 / 包</small></b></div>
+        ${stats([['收集', selected.owned], ['未拆', s.packs.filter(x => x.seriesId === selected.id).length]])}
+        <div class="shop-series-tools">${button('series-target', target ? '✓ 正在收集' : '设为收集目标', { value: selected.id, disabled: target })}
+        ${button('series-catalog', '图鉴', { value: selected.id })}
+        ${selected.origin === 'custom' ? '<button class="plain" data-series-action="edit-cover">封面</button>' : ''}</div>`,
+        primary('buy', retry ? '重试购买' : `购入 · ${selected.price}`, {
+          currencyIcon: retry ? undefined : 'ticket',
+          label: retry ? undefined : `购入，消耗 ${selected.price} 张赛场奖券`,
+          disabled: !retry && (!s.hasResidents || s.wallet.tickets < selected.price),
+        }))
     }
     if (v === 'reveal') {
       const c = opened[p.activeRevealIndex]
@@ -509,8 +554,8 @@
     if (v === 'inspect') {
       const c = inspect
       const presentation = p.foilPresentation?.card?.id === c.id ? p.foilPresentation : null
-      const stash = pendingPrint(c) && button('stash', '收入显影槽', { value: c.id })
-      const duel = presentation || (p.inspectSource?.kind === 'result' && !c.owned) ? '' : primary('inspect-duel', '开一把！', {
+      const stash = c.owned && pendingPrint(c) && button('stash', '收入显影槽', { value: c.id })
+      const duel = presentation || !c.owned ? '' : primary('inspect-duel', '开一把！', {
         value: c.id,
         disabled: !!s.activeBattle || !s.hasResidents,
         title: s.activeBattle ? '请先完成当前对战' : !s.hasResidents ? noResidents : '用这张卡进行 1V1 单挑',
@@ -526,26 +571,22 @@
     }
     if (v === 'arena') {
       const lineupHint = s.hasResidents ? '拆开卡包后即可编队。' : noResidents
-      const { cup } = s.season
       const grouped = window.HoloStage.isTeamMode(mode)
       const participants = team.slice(0, grouped ? 3 : 1)
-      const locked = mode === 'cup' && team.some(c => cup.locked.includes(c.id))
       const compact = p.phonePortrait
       const trendBar = trendMission(s.season, s.activeBattle, true)
-      const cupInfo = mode === 'cup' ? description('第 ' + cup.stage + ' / 3 关 · ' + ['普通队', '精锐羁绊队', '满破 UR 守关队'][cup.stage - 1] + (locked ? ' · 请替换已晋级的卡' : '')) : ''
       const edit = (s.cards.length || s.hasResidents) && button(s.cards.length ? 'team' : 'packs', s.cards.length ? '调整编队' : '去拆卡包')
       const replay = !s.activeBattle && s.lastBattle ? button('replay', '回看战报') : ''
       const hint = (!team.length || !s.hasResidents) ? description(lineupHint) : ''
       const bonds = grouped ? bondSummary(participants, { compact }) : ''
       const ready = compact ? `<section class="arena-ready">
-        <div class="arena-ready-head"><h2>出战编队</h2><div class="arena-ready-actions">${replay}${edit || ''}</div></div>
+        <div class="arena-ready-actions">${edit || ''}${bonds}${button('arena-info', '风向任务 ↗')}</div>
         <ol class="arena-lineup" data-size="${grouped ? 3 : 1}">${Array.from({ length: grouped ? 3 : 1 }, (_, i) =>
           `<li>${lineupSeat(participants[i], i)}</li>`).join('')}</ol>
-        ${hint}${cupInfo}${bonds}
-        ${trendBar}
+        ${hint}
       </section>` : `<section class="arena-ready">
         <div class="arena-ready-head"><h2>出战编队</h2><div class="arena-ready-actions">${edit || ''}${replay}</div></div>
-        ${hint}${participants.length ? lineup(participants) : ''}${cupInfo}${bonds}
+        ${hint}${participants.length ? lineup(participants) : ''}${bonds}
         ${trendBar}${description(modes[mode][1])}</section>`
       return make(
         '名字竞技场',
@@ -554,7 +595,7 @@
         ready,
         s.activeBattle
           ? primary('resume-battle', '接续对战')
-          : battleButton('start', '开始对战', participants, { disabled: locked || !s.hasResidents || team.length < (grouped ? 3 : 1) }),
+          : battleButton('start', '开始对战', participants, { disabled: !s.hasResidents || team.length < (grouped ? 3 : 1) }),
       )
     }
     if (v === 'fight') {
@@ -576,27 +617,26 @@
       .map(fighter => s.cards.find(card => card.id === fighter.id)).filter(Boolean)
     const staminaRows = rematchCards.map(card => {
       if (!Number.isFinite(card.stamina) || !Number.isFinite(card.maxStamina)) return ''
-      return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card)}</div>`
+      return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card, { compact: true })}</div>`
     }).join('')
+    const overheated = rematchCards.some(card => card.stamina === 0)
+    const gains = [`奖券 <b>+${escape(reward?.tickets || 0)}</b>`]
+    if (reward?.dust) gains.push(`闪粉 <b>+${escape(reward.dust)}</b>`)
+    if (loot) gains.push(`${loot.kind === 'premium' ? '高阶包' : '战利包'} <b>×1</b>`)
+    for (const extra of reward?.extraPacks || []) gains.push(`${extra.kind === 'premium' ? '高阶包' : '主题包'} <b>×1</b>`)
     const openedLoot = loot && (s.lastOpen?.packIds ?? [s.lastOpen?.packId]).includes(loot.id)
     const lootAction = pack ? primary('loot', toOpen === 1 ? '拆开战利包' : `开启 ${toOpen} 包`) : openedLoot ? primary('loot', '查看已拆卡牌') : ''
     const again = battleButton('rematch', '再来一场', rematchCards, { secondary: !!lootAction })
     // Phone results keep rewards and the next match's readiness ahead of optional battle detail.
     if (p.phonePortrait) {
-      const gains = [`奖券 <b>+${escape(reward?.tickets || 0)}</b>`]
-      if (reward?.dust) gains.push(`闪粉 <b>+${escape(reward.dust)}</b>`)
-      if (loot) gains.push(`${loot.kind === 'premium' ? '高阶包' : '战利包'} <b>×1</b>`)
-      for (const extra of reward?.extraPacks || []) gains.push(`${extra.kind === 'premium' ? '高阶包' : '主题包'} <b>×1</b>`)
       const readiness = rematchCards.map(card => {
         if (!Number.isFinite(card.stamina) || !Number.isFinite(card.maxStamina)) return ''
         return `<li><strong>${cardName(card)}</strong><span data-heat="${escape(card.stamina)}">${card.stamina === 0 ? '过热' : '精力'} <b>${escape(card.stamina)}/${escape(card.maxStamina)}</b></span></li>`
       }).join('')
-      const overheated = rematchCards.some(card => card.stamina === 0)
       return make(
         r.won ? '胜利！' : '惜败', `RESULT / ${battleTitle(battle)}`, r.won ? 'WIN' : 'END',
         `<div class="phone-result">
           <div class="result-gains" aria-label="本场收益">${gains.map(gain => `<span>${gain}</span>`).join('')}</div>
-          ${reward?.cupCleared ? '<p class="result-cup-clear">征服杯通关</p>' : ''}
           <div class="result-ready-row"><details class="result-details"${overheated ? ' data-overheated' : ''}><summary>出战精力<span>${overheated ? '有卡过热' : rematchCards.map(card => `${card.stamina}/${card.maxStamina}`).join(' · ')}</span></summary>
             <div><ul class="result-readiness">${readiness}</ul>${overheated ? '<p class="result-heat-warning">过热卡继续出战：攻血 −25%，技能封印。</p>' : ''}</div>
           </details>${s.hasResidents ? button('swap-rematch', '换卡再战') : ''}</div>
@@ -608,15 +648,9 @@
       r.won ? '胜利！' : '惜败',
       `RESULT / ${battleTitle(battle)}`,
       r.won ? 'WIN' : 'END',
-      `${r.won ? img('seal', 'winner-seal', '胜者印章') : ''}${band('WINNER', r.winner)}<p class="match-line">败者　${escape(r.loser || '—')}</p>${stats(
-        [
-          ['得分', r.score],
-          ['击杀', r.kills],
-          ['排名', r.rank],
-        ],
-      )}
-       <section class="result-rotation"><header><h3>出战角色</h3>${s.hasResidents ? button('swap-rematch', '换卡再战') : ''}</header><div>${staminaRows}</div></section>${description(`致命一击　${r.finisher || '—'}`)}
-       <div class="gain">奖券 +${reward?.tickets || 0}${loot ? ' / ' + (loot.kind === 'premium' ? '高阶包' : '战利包') + ' ×1' : ''}${reward?.dust ? ' / 闪粉 +' + reward.dust : ''}${reward?.extraPacks?.map(x => ' / ' + (x.kind === 'premium' ? '高阶包' : '主题包') + ' ×1').join('') || ''}${reward?.cupCleared ? ' · 征服杯通关' : ''}</div>`,
+      `${r.won ? img('seal', 'winner-seal', '胜者印章') : ''}${band('WINNER', r.winner)}<p class="match-line">败者　${escape(r.loser || '—')}</p>
+       <div class="gain" aria-label="本场收益">${gains.map(gain => `<span>${gain}</span>`).join('')}</div>
+       <section class="result-rotation"><header><h3>出战角色<small>剩余精力</small></h3>${s.hasResidents ? button('swap-rematch', '换卡再战') : ''}</header><div>${staminaRows}</div>${overheated ? '<p class="result-heat-warning">过热卡继续出战：攻血 −25%，技能封印。</p>' : ''}</section>`,
       (s.hasResidents ? again : '') + lootAction,
     )
   }
@@ -756,10 +790,10 @@
     }
     const { standard, premium } = rewardPackCounts(claimed)
     if (standard > 0) {
-      items.push(`<div class="claim-item is-pack"><img src="${cover(1)}" alt=""><span>标准卡包</span><strong>×${escape(standard)}</strong></div>`)
+      items.push(`<div class="claim-item is-pack"><img src="${escape(cover(claimed.packs?.find(p => p.kind !== 'premium')?.seriesId || 5))}" alt=""><span>标准卡包</span><strong>×${escape(standard)}</strong></div>`)
     }
     if (premium > 0) {
-      items.push(`<div class="claim-item is-pack is-premium"><img src="${cover(4)}" alt=""><span>高阶卡包</span><strong>×${escape(premium)}</strong></div>`)
+      items.push(`<div class="claim-item is-pack is-premium"><img src="${escape(cover(claimed.packs?.find(p => p.kind === 'premium')?.seriesId || 5))}" alt=""><span>高阶卡包</span><strong>×${escape(premium)}</strong></div>`)
     }
     return items.join('')
   }
@@ -870,7 +904,7 @@
     escape,
     formatSkillEffect,
     seriesInk,
-    seriesNames,
+    seriesNames, configureSeries,
     setNo,
     sections,
     modes,
@@ -903,6 +937,8 @@
     formationTile,
     thumbnail,
     bondSummary,
+    bondDetails,
+    trendMission,
     cupIcon,
     rewardSummaryText,
     claimResultItemsHtml,

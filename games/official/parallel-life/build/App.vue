@@ -52,7 +52,7 @@ const trophies = [], trophy = ref(null)
 const announcedAchievements = new Set()
 const chronicle = ref(null), galleryDialog = ref(null)
 const guestPortraitDialog = ref(null), guestPortraitOpen = ref(false)
-let galleryTrigger
+let galleryTrigger, guestPortraitTrigger
 let playback, poll, living = true, noticeTimer, holdTimer, trophyTimer, openingSave
 const subscriptions = []
 // Lives settled under rules v3 stored a route key instead of an ending name.
@@ -68,8 +68,8 @@ const { activeFilmKey, filmEntries, films, waiting, show: showFilm, close: close
   run, (path) => get(path), () => screen.value === 'watch' && watchReady.value && !collectionOpen.value)
 const activeEntry = computed(() => filmEntries.value.find(f => f.key === activeFilmKey.value && f.status === 'ready' && films.value[f.key]))
 let filmTrigger, pictureTrigger
-function focusInGame(element) {
-  if (element?.isConnected && (document.hasFocus() || navigator.userActivation?.isActive)) {
+function focusInGame(element, allowed = document.hasFocus() || navigator.userActivation?.isActive) {
+  if (element?.isConnected && allowed) {
     element.focus({ preventScroll: true })
   }
 }
@@ -248,11 +248,19 @@ function selectGuest(name) {
   if (guest.value !== name) audio.play('paper')
   guest.value = name
 }
-async function openGuestPortrait() {
+async function openGuestPortrait(event) {
   if (!invited.value?.standing || guestPortraitOpen.value || guestPortraitDialog.value?.open) return
+  guestPortraitTrigger = event.currentTarget
   guestPortraitOpen.value = true
   await nextTick()
   guestPortraitDialog.value?.showModal()
+  focusInGame(guestPortraitDialog.value?.querySelector('.guest-portrait-close'))
+}
+function guestPortraitClosed() {
+  const restoreFocus = document.hasFocus()
+  guestPortraitDialog.value?.close()
+  focusInGame(guestPortraitTrigger, restoreFocus)
+  guestPortraitTrigger = null
 }
 function enterRun(s) {
   openingSave = null
@@ -989,10 +997,10 @@ onBeforeUnmount(() => {
     </Transition>
     <dialog ref="guestPortraitDialog" class="guest-portrait-dialog" aria-labelledby="guest-portrait-name"
       @cancel.prevent="guestPortraitOpen = false">
-      <Transition name="guest-portrait" @after-leave="guestPortraitDialog.close()">
+      <Transition name="guest-portrait" @after-leave="guestPortraitClosed">
         <div v-if="guestPortraitOpen && invited" class="guest-portrait-mask" @click.self="guestPortraitOpen = false">
           <figure class="guest-portrait-sheet">
-            <button type="button" class="close guest-portrait-close" aria-label="关闭立绘" autofocus
+            <button type="button" class="close guest-portrait-close" aria-label="关闭立绘"
               @click="guestPortraitOpen = false"><ArchiveIcon name="close" /></button>
             <PortraitMount :src="invited.standing" :name="invited.name" variant="standing" />
             <figcaption id="guest-portrait-name" class="guest-study-caption">

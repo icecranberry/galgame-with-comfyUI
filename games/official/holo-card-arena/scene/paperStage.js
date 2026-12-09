@@ -1,3 +1,5 @@
+import { paperRuneBands, inspectRuneProgress } from './runeSeal.js'
+import { fountainFrame, fountainTime, paintFountain } from './runeFountain.js'
 import { arenaFlightBounds, battlePose, castPose, curseExposure, dodgePoint, impactAt, launchAt,
   podiumSurface, projectileOrigin } from './battleMotion.js'
 import { ARCANE_CYAN, ARCANE_WHITE, ARROW_JADE, GLASS_DUST, GLASS_ICE, SHIELD_AMBER, burstResonance,
@@ -9,13 +11,16 @@ import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, casePlinth, casePose, restingLidNormal, collectionSlot, compactArenaFrame, compactArenaSlots, deckCaseFrame, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
+import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, restingLidNormal, compactArenaFrame, compactArenaSlots, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, arenaGroundOutline, paintArenaGround } from './arenaGround.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
 import { isFoilReveal, isNewReveal } from './PackRevealChoreographer.js'
 import { drawNewBadge } from './newBadge.js'
+import { deskSlot, deskFrame, deskShuffle, deskDeparture, deskArrival, deskHoverPose, deskExitEnd, deskExchangeEnd } from './deskSpread.js'
+import { paintDeskShadow, paintDeskEdge } from './deskLighting.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
+import { createShelfSelection, shelfRow, shelfSelectionPose, shelfSlope } from './shelfTray.js'
 import { packCut, packHeight, packTearTeeth, packExitFrame, sealBend, sealFrame } from './packTear.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
@@ -389,11 +394,10 @@ export function paperStage(canvas, prints, touchStage) {
     foilSweep = [],
     flips = [],
     arenaFoilArrival = new Map(), arenaVitals = new Map()
-  let caseHit, outgoing = [], drawOrder = []
+  let outgoing = [], drawOrder = []
   let exhibitKey, parkedExhibit
   let packAngleOffset = 0, packPose, packRadiance
-  const caseSilhouette = new Path2D('M-.93 -1.3H.66L.87 -1.1V1.12L.62 1.47 -1.12 1.5 -1.31 1.29 -1.32 -.99 -1.08 -1.12Z')
-  const shopHighlights = new Map()
+  let shopSelection, shopLayout, shopCenter = 0
   const cardFeet = new Map()
   const healthAnchors = new Map()
   const carousel = createCardCarousel()
@@ -410,7 +414,6 @@ export function paperStage(canvas, prints, touchStage) {
     }
     plates.clear()
     turned.clear(); frames.clear()
-    caseHit = null
     for (const item of outgoing) item.sheet.dispose()
     outgoing = []
     entrance = false
@@ -478,12 +481,13 @@ export function paperStage(canvas, prints, touchStage) {
     c.restore()
   }
   function scaled(sheet, x, y, w, h, angle = 0, front = null, back = null, sweep = 1, yaw = 0, pitch = 0, frame) {
+    if (mode === 'binder') paintDeskShadow(c, x, y, w, h, angle)
     c.save()
     c.translate(x, y)
     c.rotate(angle)
-    c.shadowColor = mode === 'arena' && (arenaPreview || combatGroundPrint) ? 'transparent' : '#02070fbb'
-    c.shadowBlur = Math.abs(w) * 0.07
-    c.shadowOffsetY = h * 0.035
+    c.shadowColor = mode === 'binder' || mode === 'arena' && (arenaPreview || combatGroundPrint) ? 'transparent' : '#02070fbb'
+    c.shadowBlur = Math.abs(w) * (mode === 'binder' ? .035 : .07)
+    c.shadowOffsetY = h * (mode === 'binder' ? .012 : .035)
     if (sheet.drawPaper && front) {
       c.fillStyle = '#15171a'
       c.fillRect(-w / 2, -h / 2, w, h)
@@ -522,6 +526,7 @@ export function paperStage(canvas, prints, touchStage) {
       c.strokeRect(-w/2+c.lineWidth,-h/2+c.lineWidth,w-2*c.lineWidth,h-2*c.lineWidth)
     }
     c.restore()
+    if (mode === 'binder') paintDeskEdge(c, x, y, w, h, angle, front?.rarity !== 'N')
   }
   function positionPackBody(x, y, angle) {
     c.translate(x, y)
@@ -643,102 +648,6 @@ export function paperStage(canvas, prints, touchStage) {
       CHROME_YELLOW,
     )
   }
-  function paperPodium(x, y, width, height, accent, highlight = 0) {
-    for (let i = 0; i < 2; i++) {
-      const w = width * (1 - i * 0.1),
-        h = height
-      const cy = y - i * h * 0.68
-      const top = [
-        [x - w / 2, cy],
-        [x + w * 0.37, cy + h * 0.14],
-        [x + w / 2, cy - h * 0.56],
-        [x - w * 0.38, cy - h * 0.67],
-      ]
-      polygon(top, '#3a3058')
-      if (i === 1 && highlight > 0) {
-        c.save()
-        c.globalAlpha = highlight * 0.19
-        const reflection = c.createLinearGradient(x, cy - h * 0.67, x, cy + h * 0.14)
-        reflection.addColorStop(0, 'transparent')
-        reflection.addColorStop(0.82, accent)
-        polygon(top, reflection)
-        c.restore()
-      }
-      polygon(
-        [
-          [x - w / 2, cy],
-          [x + w * 0.37, cy + h * 0.14],
-          [x + w * 0.37, cy + h * 0.64],
-          [x - w / 2, cy + h * 0.48],
-        ],
-        METAL_INK,
-      )
-      polygon(
-        [
-          [x + w * 0.37, cy + h * 0.14],
-          [x + w / 2, cy - h * 0.56],
-          [x + w / 2, cy - h * 0.05],
-          [x + w * 0.37, cy + h * 0.64],
-        ],
-        INK,
-      )
-    }
-  }
-  function deckCase(x, y, u) {
-    c.save()
-    c.translate(x, y)
-    c.scale(u, u)
-    c.rotate(-casePose.roll)
-    c.scale(Math.cos(casePose.yaw) * casePose.widthScale, 1)
-    const metal = c.createLinearGradient(-1, -1, 1, 1.3)
-    for (const [t, col] of [
-      [0, PAPER],
-      [0.31, '#8c84a3'],
-      [0.53, '#eeeaf6'],
-      [0.81, '#817796'],
-      [1, FOIL_SILVER],
-    ])
-      metal.addColorStop(t, col)
-    // Left spine and bottom lip are visible from the same side as the 3D case.
-    c.fillStyle = METAL_INK
-    c.fill(caseSilhouette)
-    caseHit = new Path2D()
-    caseHit.addPath(caseSilhouette, c.getTransform())
-    polygon(
-      [
-        [-0.93, -1.3],
-        [0.66, -1.3],
-        [0.87, -1.1],
-        [0.87, 1.12],
-        [0.66, 1.32],
-        [-0.9, 1.32],
-        [-1.08, 1.13],
-        [-1.08, -1.1],
-      ],
-      metal,
-    )
-    c.fillStyle = INK
-    c.fillRect(-0.91, -1.1, 1.58, 2.2)
-    c.fillStyle = FOIL_SILVER
-    c.save()
-    c.translate(-0.62, 0.6)
-    c.rotate(-Math.PI / 2)
-    c.font = '900 .26px Arial'
-    c.fillText('PRISM', 0, 0)
-    c.restore()
-    for (const sx of [-0.93, 0.72])
-      for (const sy of [-1.16, 1.16]) {
-        c.fillStyle = METAL_INK
-        c.beginPath()
-        c.arc(sx, sy, 0.044, 0, TAU)
-        c.fill()
-      }
-    for (let i = 0; i < 3; i++) {
-      c.fillStyle = i === 2 ? CHROME_YELLOW : ELECTRIC_VIOLET
-      c.fillRect(0.02 + i * 0.15, 0.78, 0.07, 0.2)
-    }
-    c.restore()
-  }
   function impactMarks(x, y, width, height, angle, flash, featured) {
     c.save()
     c.translate(x, y)
@@ -767,7 +676,7 @@ export function paperStage(canvas, prints, touchStage) {
         const box = picking[index]
         if (!box || !sheets[index]) continue
         departing.push({ card: cards[index], sheet: sheets[index], box, track: exitTracks[index],
-          mounted: mode === 'binder' && collectionSlot(index, cards.length).mounted })
+          mounted: false, index })
         sheets[index] = null
       }
     }
@@ -796,8 +705,7 @@ export function paperStage(canvas, prints, touchStage) {
     age = 0
     mode = 'binder'
     cards = list
-    drawOrder = list.map((_, index) => ({ index, z: collectionSlot(index, list.length).z }))
-    drawOrder.push({ index: -2, z: casePose.z })
+    drawOrder = list.map((_, index) => ({ index, z: deskSlot(index, list.length).z }))
     drawOrder.sort((a, b) => a.z - b.z)
   }
   function showCarousel(list, index, direction = 0, key) {
@@ -849,16 +757,18 @@ export function paperStage(canvas, prints, touchStage) {
     ]
     return sealFrame(point(-pw / 2, (seal - 0.5) * ph), point(pw / 2, (seal - 0.5) * ph), point(0, -ph / 2), point(0, ph / 2))
   }
-  function showShop(selected, editions) {
-    clear()
-    if (mode !== 'shop') {
-      shopHighlights.clear()
-      shopHighlights.set(selected, 1)
+  function showShop(selected, editions, layout) {
+    const same = mode === 'shop' && cards.length === editions.length && cards.every((card, i) =>
+      card.id === editions[i].id && card.coverRevision === editions[i].coverRevision)
+    if (!same) {
+      clear()
+      shopSelection = createShelfSelection(editions, selected)
+      sheets = editions.map(({ id }) => prints.sheet('pack', { seriesId: id }, 768))
     }
+    shopSelection.select(selected)
     mode = 'shop'
-    count = selected
+    shopLayout = layout
     cards = editions
-    sheets = editions.map(({ id }) => prints.sheet('pack', { seriesId: id }, 768))
   }
   let inspectionOrigin = null
   function captureInspectionOrigin(id, slot) {
@@ -872,6 +782,9 @@ export function paperStage(canvas, prints, touchStage) {
     const same = mode === 'inspect' && cards[0]?.id === card.id
     let previous = null
     if (turning && mode === 'inspect' && canvas.width && canvas.height) {
+      // The departing snapshot slides with the card. Keep its stationary floor out of the snapshot.
+      if (cards[0]?.sealed || cards[0]?.sealBrokenAt != null)
+        draw(canvas.clientWidth,canvas.clientHeight,0,false,null,null,true)
       previous = document.createElement('canvas')
       previous.width = canvas.width
       previous.height = canvas.height
@@ -934,7 +847,7 @@ export function paperStage(canvas, prints, touchStage) {
   }
   function showArena(fighters, options = {}) {
     const previousGround = mode === 'arena' && arenaPreview && combatGroundPrint
-      ? { print: combatGroundPrint, layout: groundLayout, slots: arenaSeat, y: arenaGroundHeight(arenaSeat, true) } : null
+      ? { print: combatGroundPrint, layout: groundLayout, slots: arenaSeat, y: arenaGroundHeight(arenaSeat, groundLayout) } : null
     clear()
     mode = 'arena'
     arenaPreview = Boolean(options.preview)
@@ -948,7 +861,7 @@ export function paperStage(canvas, prints, touchStage) {
     strike = null
     arenaSeat = arenaSlots(fighters, options)
     combatGroundPrint = null
-    groundLayout = arenaGroundLayout(arenaSeat, arenaPreview)
+    groundLayout = arenaGroundLayout(arenaSeat, options)
     groundTransition = null
     if (!options.compact && !homePreview) {
       combatGroundPrint = document.createElement('canvas')
@@ -1004,7 +917,7 @@ export function paperStage(canvas, prints, touchStage) {
       arenaFoilArrival.set(fighter.key, age)
     }
   }
-  function draw(width, height, dt, reduced, tear = null, turn = null) {
+  function draw(width, height, dt, reduced, tear = null, turn = null, omitFountain = false) {
     const ratio = canvas.width / (battleViewport?.width ?? width),
       w = width,
       h = height
@@ -1018,54 +931,31 @@ export function paperStage(canvas, prints, touchStage) {
     tiltX += ((reduced ? 0 : tiltTargetX) - tiltX) * tiltBlend
     tiltY += ((reduced ? 0 : tiltTargetY) - tiltY) * tiltBlend
     picking = []
-    if (age >= flightEnd || reduced) {
+    if (age >= (mode === 'binder' ? deskExitEnd : flightEnd) || reduced) {
       for (const item of outgoing) item.sheet.dispose()
       outgoing = []
     }
-    if (age >= exchangeEnd || reduced) entrance = false
+    if (age >= (mode === 'binder' ? deskExchangeEnd : exchangeEnd) || reduced) entrance = false
     if (mode === 'binder') {
-      const bounds = deckCaseFrame(cards.length)
+      const bounds = deskFrame(cards.length)
       const unit = Math.min(w / bounds.width, h / bounds.height)
-      const plinthY = h / 2 - casePlinth.y * unit
-      paperPodium(w / 2, plinthY, casePlinth.width * unit, 0.32 * unit)
-      c.save()
-      c.translate(w / 2 + casePose.x * unit, plinthY - 0.22 * unit)
-      c.scale(1.30 * unit, 0.12 * unit)
-      const shadow = c.createRadialGradient(0, 0, 0, 0, 0, 1)
-      shadow.addColorStop(0, '#120e2099')
-      shadow.addColorStop(1, '#120e2000')
-      c.fillStyle = shadow
-      c.fillRect(-1, -1, 2, 2)
-      c.restore()
-      drawDeparting(h, false)
-      const hero = Math.floor(cards.length / 2)
-      for (const item of drawOrder) {
-        if (item.index === -2) continue
-        item.drop = entrance && dropIn(age, entrance[item.index])
-        item.z = collectionSlot(item.index, cards.length).z + restingLidNormal.z * (item.drop?.distance || 0)
+      for (const item of outgoing) {
+        const [x, y, width, cardHeight, , angle] = item.box
+        const pose = deskDeparture(age, { x: (x - w / 2) / unit, y: (h / 2 - y) / unit, roll: -angle }, item.index)
+        scaled(item.sheet, w / 2 + pose.x * unit, h / 2 - pose.y * unit, width, cardHeight, -pose.roll, item.card)
       }
-      drawOrder.sort((a, b) => a.z - b.z)
-      const recoil = entrance && entrance[hero] ? dropIn(age, entrance[hero]).recoil * -.19 * unit : 0
-      const caseX = w / 2 + casePose.x * unit + restingLidNormal.x * recoil
-      const caseY = h / 2 - casePose.y * unit - restingLidNormal.y * recoil
-      for (const { index, drop } of drawOrder) {
-        if (index === -2) {
-          deckCase(caseX, caseY, unit * casePose.scale)
-          drawDeparting(h, true)
-          continue
-        }
-        const slot = collectionSlot(index, cards.length)
-        if (drop && !drop.visible) continue
-        const scale = slot.scale * (!entrance && hovered === index && !slot.mounted ? 1.075 : 1)
-        const depth = (drop?.distance || 0) * unit + (slot.mounted ? recoil : 0)
-        const x = w / 2 + (slot.x + (drop?.x || 0)) * unit + restingLidNormal.x * depth
-        const y = h / 2 - (slot.y + (drop?.y || 0)) * unit - restingLidNormal.y * depth
-        const yaw = slot.yaw + (drop?.yaw || 0), pitch = drop?.pitch || 0
-        const cw = scale * unit * 1.55 * Math.cos(yaw)
-        const ch = scale * unit * 2.17 * Math.cos(pitch)
-        const angle = -slot.roll - (drop?.roll || 0)
-        if (drop?.flash > 0) impactMarks(x, y, cw, ch, angle, drop.flash, slot.mounted)
-        scaled(sheets[index], x, y, cw, ch, angle, cards[index], null, 1, yaw, pitch)
+      for (const { index } of drawOrder) {
+        const slot = deskSlot(index, cards.length)
+        const pose = entrance ? deskArrival(age, slot, index, cards.length) : slot
+        if (pose.visible === false) continue
+        const focus = !entrance && hovered === index && !reduced ? 1 : 0
+        const hoveredPose = deskHoverPose({ ...slot, ...pose }, focus)
+        const scale = hoveredPose.scale
+        const x = w / 2 + hoveredPose.x * unit, y = h / 2 - hoveredPose.y * unit
+        const cw = scale * unit * 1.55 * Math.cos(slot.yaw)
+        const ch = scale * unit * 2.17 * Math.cos(slot.pitch)
+        const angle = -hoveredPose.roll
+        scaled(sheets[index], x, y, cw, ch, angle, cards[index], null, 1, slot.yaw, slot.pitch)
         picking[index] = [x, y, cw, ch, undefined, angle]
       }
     } else if (mode === 'carousel') {
@@ -1093,54 +983,68 @@ export function paperStage(canvas, prints, touchStage) {
         picking[index] = [x, y, cw, ch, undefined, angle]
       }
     } else if (mode === 'shop') {
-      const u = Math.min(w / 9.26, h / 4.7)
-      const step = reduced ? 1 : dt / 0.24
-      sheets.forEach((sheet, i) => {
-        const slot = shelfSlot(i, count - 1),
-          x = w / 2 + slot.x * u,
-          y = h / 2 - slot.y * u
-        const { id, price } = cards[i]
-        const active = id === count
-        const accent = SERIES_ACCENTS[id - 1] ?? CHROME_YELLOW
-        const highlight = clamp((shopHighlights.get(id) ?? 0) + (active ? step : -step), 0, 1)
-        shopHighlights.set(id, highlight)
-        paperPodium(x, y + 1.48 * u, 2.14 * u, 0.31 * u, accent, highlight)
-        const labelX = x - 0.62 * u, labelY = y + 1.46 * u
-        const registrationX = labelX + 0.13 * u, centerY = labelY + 0.115 * u
-        const radius = 0.052 * u
-        c.save()
-        c.fillStyle = PAPER
-        c.fillRect(labelX, labelY, u, 0.23 * u)
-        c.globalAlpha = highlight
-        c.fillStyle = accent
-        c.fillRect(labelX, labelY, u, 0.23 * u)
-        c.globalAlpha = 1
-        c.strokeStyle = INK
-        c.lineWidth = Math.max(0.75, 0.013 * u)
-        c.beginPath()
-        c.arc(registrationX, centerY, radius, 0, TAU)
-        c.moveTo(registrationX - radius, centerY); c.lineTo(registrationX + radius, centerY)
-        c.moveTo(registrationX, centerY - radius); c.lineTo(registrationX, centerY + radius)
-        c.stroke()
-        c.fillStyle = INK
-        c.textAlign = 'center'
-        c.textBaseline = 'middle'
-        c.font = '900 ' + Math.max(7, 0.145 * u) + 'px Consolas'
-        c.fillText('0' + id + ' / ' + price, labelX + 0.60 * u, centerY, 0.75 * u)
+      const { columns, pitch } = shopLayout
+      const u = Math.min(w / shopLayout.width, h / shopLayout.height)
+      shopSelection.update(dt, reduced)
+      for (let row = 0; row < shopLayout.rows; row++) {
+        const tray = shelfRow(row, cards.length, columns, pitch), tw = tray.width * u
+        const y = h / 2 - (tray.y - shopCenter) * u
+        if (y < -u || y > h + u) continue
+        c.save(); c.translate(w / 2, y); c.rotate(-Math.atan(shelfSlope))
+        polygon([[-tw/2+.14*u,-.22*u],[tw/2-.14*u,-.22*u],[tw/2,.12*u],[tw/2-.14*u,.25*u],[-tw/2+.14*u,.25*u],[-tw/2,.12*u]], '#302441')
+        for (let j=0;j<tray.size;j++) {
+          const x=(j-(tray.size-1)/2)*2.04*u
+          c.save(); c.translate(x+.07*u,0); c.scale(.96*u,.18*u)
+          const shadow=c.createRadialGradient(0,0,.05,0,0,1)
+          shadow.addColorStop(0,'#100c1eb0'); shadow.addColorStop(.4,'#100c1e60'); shadow.addColorStop(1,'#100c1e00')
+          c.fillStyle=shadow; c.fillRect(-1,-1,2,2); c.restore()
+        }
+        polygon([[-tw/2+.14*u,.25*u],[tw/2-.14*u,.25*u],[tw/2-.14*u,.37*u],[-tw/2+.14*u,.37*u]], ELECTRIC_VIOLET)
+        c.fillStyle='#fff000'; c.fillRect(-tw/2+.14*u,.25*u,tw-.28*u,.018*u)
+        for(let j=0;j<tray.size;j++) {
+          const { amount, pulse } = shopSelection.entries[row * columns + j]
+          const half = .61 * (1 + .24 * pulse)
+          c.globalAlpha = Math.max(amount, pulse)
+          c.fillRect(((j - (tray.size - 1) / 2) * 2.04 - half) * u, .265 * u, 2 * half * u, .09 * u)
+        }
         c.restore()
-        const ph = (i + 1 === count ? 2.84 : 2.55) * u
-        scaled(sheet, x, y, (ph * 2) / 3, ph, 0.085)
-        picking[i] = [x, y, (ph * 2) / 3, ph]
+      }
+      sheets.forEach((sheet, i) => {
+        const slot = shelfSlot(i, -1, cards.length, columns, pitch)
+        const highlight = shopSelection.entries[i]
+        const { lift, scale, rimScale, rimOpacity } = shelfSelectionPose(shopLayout, highlight)
+        const x = w / 2 + slot.x * u, y = h / 2 - (slot.y + lift - shopCenter) * u
+        const ph = (2.55 * scale / .81) * u
+        if (y < -ph / 2 || y > h + ph / 2) return
+        const pw = ph * 2 / 3, angle = .085
+        if (rimOpacity > 0) {
+          const edge = Math.max(2, .06 * u), rw = (pw + .23 * u) * rimScale, rh = (ph + .23 * u) * rimScale
+          c.save()
+          positionPackBody(x, y, angle)
+          c.globalAlpha = rimOpacity
+          c.fillStyle = '#fff000'
+          c.fillRect(-rw / 2, -rh / 2, rw, rh)
+          c.globalAlpha = highlight.amount
+          c.fillStyle = ELECTRIC_VIOLET
+          c.fillRect(-pw / 2 - edge, -ph / 2 - edge, pw + 2 * edge, ph + 2 * edge)
+          c.restore()
+        }
+        scaled(sheet, x, y, pw, ph, angle)
+        picking[i] = [x, y, pw, ph, undefined, angle]
       })
     } else if (mode === 'inspect') {
       rotation += (target - rotation) * (reduced ? 1 : 1 - Math.exp(-dt * 13))
+      const inspectionFrame = cards[0].sealed || cards[0].sealBrokenAt != null ? fountainFrame : compactInspect ? carouselFrame : null
       const yaw = (rotation + tiltX) * (turn?.flip ?? 1) + (turn?.yaw ?? 0) + rock(frames.get(0)),
         pitch = twist + tiltY,
-        cardH = (compactInspect
-          ? Math.min(w / carouselFrame.width, h / carouselFrame.height) * 2.17
+        cardH = (inspectionFrame
+          ? Math.min(w / inspectionFrame.width, h / inspectionFrame.height) * 2.17
           : Math.min(h * 0.87, w * 1.25)) * Math.cos(tiltY),
         cardW = cardH * (1024 / 1434),
         cos = Math.cos(yaw)
+      const seal = inspectRuneProgress(cards[0], reduced)
+      const floorClock = fountainTime(cards[0], reduced)
+      if (seal < 1 && !omitFountain) paintFountain(c,w,h,yaw,floorClock,seal,false)
       c.save()
       const travel = inspectEntry && !reduced ? ease(clamp(age / 0.32, 0, 1)) : 1
       c.translate(
@@ -1164,6 +1068,7 @@ export function paperStage(canvas, prints, touchStage) {
       const { a, b, e, f } = c.getTransform()
       const scale = Math.hypot(a, b) / ratio
       picking[0] = [e / ratio, f / ratio, faceWidth * scale, cardH * scale, undefined, Math.atan2(b, a)]
+      if (seal < 1) paperRuneBands(c,cardW,yaw,seal,foilTime,false)
       if (cos > 0.01 && sheets[0].drawPaper) {
         c.save()
         c.translate(-faceWidth / 2, -cardH / 2)
@@ -1178,8 +1083,10 @@ export function paperStage(canvas, prints, touchStage) {
         drawBackReflection(c, faceWidth, cardH, cards[0].mystery ? 0 : rarity(cards[0]), Math.sin(yaw), pitch * 0.4, foilTime, cards[0].isFoil ? sweep : 0)
         if (!cards[0].mystery && cards[0].isFoil) kiraBack(faceWidth, cardH, rarity(cards[0]), sweep, false, Math.sin(yaw))
       }
+      if (seal < 1) paperRuneBands(c,cardW,yaw,seal,foilTime,true)
       if (cos > .01 && cards[0].newBadge) drawNewBadge(c,faceWidth,cardH,foilTime)
       c.restore()
+      if (seal < 1 && !omitFountain) paintFountain(c,w,h,yaw,floorClock,seal,true)
       if (departingInspect && turn && turn.travel < 1) {
         const exit = turn.direction * turn.travel
         c.save()
@@ -1319,7 +1226,7 @@ export function paperStage(canvas, prints, touchStage) {
         }
       }
       if (combatGroundPrint) {
-        const targetY = arenaGroundHeight(arenaSeat, arenaPreview)
+        const targetY = arenaGroundHeight(arenaSeat, groundLayout)
         const groundY = groundTransition ? groundTransition.y + (targetY - groundTransition.y) * groundProgress : targetY
         const layout = groundTransition ? { ...groundLayout,
           width: groundTransition.layout.width + (groundLayout.width - groundTransition.layout.width) * groundProgress } : groundLayout
@@ -1573,13 +1480,14 @@ export function paperStage(canvas, prints, touchStage) {
       c.setTransform(1, 0, 0, 1, 0, 0)
       c.clearRect(0, 0, canvas.width, canvas.height)
     },
+    positionShelf(center) { shopCenter = center },
     showBinder,
     cardFoot: key => cardFeet.get(key),
     healthAnchor: key => arenaRelay?.coversHealth(key) ? null : healthAnchors.get(key),
     plinthPosition(w, h) {
-      const bounds = deckCaseFrame(cards.length)
+      const bounds = deskFrame(cards.length)
       const unit = Math.min(w / bounds.width, h / bounds.height)
-      return [w / 2 + 1.45 * unit, h / 2 - (casePlinth.y + 0.12) * unit]
+      return [w / 2 + deskShuffle.x * unit, h / 2 - deskShuffle.y * unit]
     },
     showCarousel,
     selectCarousel: index => carousel.select(index),
@@ -1640,16 +1548,6 @@ export function paperStage(canvas, prints, touchStage) {
       if (mode === 'binder') {
         for (let i = drawOrder.length - 1; i >= 0; i--) {
           const { index } = drawOrder[i]
-          if (index === -2) {
-            if (!caseHit) continue
-            const ratio = c.getTransform().a
-            c.save()
-            c.resetTransform()
-            const hit = c.isPointInPath(caseHit, x * ratio, y * ratio)
-            c.restore()
-            if (hit) return -2
-            continue
-          }
           if (insideTilted(picking[index])) return index
         }
         return -1

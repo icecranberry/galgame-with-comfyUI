@@ -12,11 +12,32 @@ export function createSsrGuide() {
 }
 
 export function registerSsrInk(guide, source, separate) {
+  const steps = registerSsrInkSteps(guide, source, separate)
+  let step
+  do { step = steps.next() } while (!step.done)
+  return step.value
+}
+
+export async function registerSsrInkAsync(guide, source, separate, live) {
+  const steps = registerSsrInkSteps(guide, source, separate)
+  while (live()) {
+    const step = steps.next()
+    if (step.done) return step.value
+    // Let canvas copies finish and input/animation run between CPU passes.
+    await new Promise(resolve => setTimeout(resolve, 16))
+  }
+  steps.return()
+  return null
+}
+
+function* registerSsrInkSteps(guide, source, separate) {
   const w = guide.width, h = guide.height
   const ctx = guide.getContext('2d', { willReadFrequently: true })
   ctx.clearRect(0, 0, w, h)
   ctx.drawImage(source, 0, 0, w, h)
+  yield
   const image = ctx.getImageData(0, 0, w, h), pixels = image.data
+  yield
   const total = w * h
   const skin = new Float32Array(total), integral = new Float32Array((w + 1) * (h + 1))
   for (let y = 0; y < h; y++) {
@@ -30,6 +51,7 @@ export function registerSsrInk(guide, source, separate) {
       integral[(y+1)*(w+1)+x+1] = integral[y*(w+1)+x+1]+sum
     }
   }
+  yield
   // Select the densest skin patch in the upper portrait, with a soft central prior.
   let faceX = .50, faceY = .245, highest = .13
   const rx = 8, ry = 7, stride = w+1
@@ -39,6 +61,7 @@ export function registerSsrInk(guide, source, separate) {
     const score = coverage * (.44 + .56*Math.exp(-((x/w-.5)**2/.10+(y/h-.23)**2/.065)))
     if (score > highest) { highest=score; faceX=x/w; faceY=y/h }
   }
+  yield
 
   const near = new Float32Array(total), far = new Float32Array(total)
   const ex = new Float32Array(total), ey = new Float32Array(total)
@@ -60,6 +83,7 @@ export function registerSsrInk(guide, source, separate) {
     if (x) ex[i]=crossing(i*4,(i-1)*4)
     if (y) ey[i]=crossing(i*4,(i-w)*4)
   }
+  yield
   if (!separate) {
     for (const field of [near,far]) for (let pass=0;pass<3;pass++) {
       for (let i=0;i<total;i++) {
@@ -70,6 +94,7 @@ export function registerSsrInk(guide, source, separate) {
         if(i%w<w-1) field[i]=Math.min(field[i],field[i+1]+ex[i+1])
         if(i<total-w) field[i]=Math.min(field[i],field[i+w]+ey[i+w])
       }
+      yield
     }
   }
   for (let i=0;i<total;i++) {

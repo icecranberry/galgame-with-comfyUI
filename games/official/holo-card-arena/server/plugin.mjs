@@ -53,6 +53,23 @@ var init_classes = __esm({
   }
 });
 
+// ../scene/seriesRegistry.js
+function seriesInfo(id) {
+  return registry.get(Number(id)) || {
+    id,
+    name: ["日常与微光", "华彩礼装", "异界武装", "乖离与秘藏"][(id - 1) % 4],
+    accent: ["#f5b800", "#e6324b", "#2b66ff", "#e62e8a"][(id - 1) % 4],
+    coverUrl: `./assets/street/series-${(id - 1) % 4 + 1}.png`
+  };
+}
+var registry;
+var init_seriesRegistry = __esm({
+  "../scene/seriesRegistry.js"() {
+    init_thumbnailCanvas();
+    registry = /* @__PURE__ */ new Map();
+  }
+});
+
 // ../scene/kiraFoil.js
 function kiraInkLayout(rank) {
   const regions = rank < 2 ? [[68, 116], [776, 896]] : [[68, 116], [747, 896]];
@@ -2629,11 +2646,31 @@ function createSsrGuide() {
   return canvas;
 }
 function registerSsrInk(guide, source, separate) {
+  const steps = registerSsrInkSteps(guide, source, separate);
+  let step;
+  do {
+    step = steps.next();
+  } while (!step.done);
+  return step.value;
+}
+async function registerSsrInkAsync(guide, source, separate, live) {
+  const steps = registerSsrInkSteps(guide, source, separate);
+  while (live()) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await new Promise((resolve) => setTimeout(resolve, 16));
+  }
+  steps.return();
+  return null;
+}
+function* registerSsrInkSteps(guide, source, separate) {
   const w = guide.width, h = guide.height;
   const ctx = guide.getContext("2d", { willReadFrequently: true });
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(source, 0, 0, w, h);
+  yield;
   const image = ctx.getImageData(0, 0, w, h), pixels = image.data;
+  yield;
   const total = w * h;
   const skin = new Float32Array(total), integral = new Float32Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) {
@@ -2641,11 +2678,12 @@ function registerSsrInk(guide, source, separate) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x, k = i * 4;
       const r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
-      skin[i] = clamp((r - g - 2) / 16) * clamp((r - b + 1) / 16) * clamp((g - b + 29) / 26) * clamp((r - 65) / 70) * clamp((115 - r + g) / 45) * pixels[k + 3] / 255;
+      skin[i] = clamp2((r - g - 2) / 16) * clamp2((r - b + 1) / 16) * clamp2((g - b + 29) / 26) * clamp2((r - 65) / 70) * clamp2((115 - r + g) / 45) * pixels[k + 3] / 255;
       sum += skin[i];
       integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + sum;
     }
   }
+  yield;
   let faceX = 0.5, faceY = 0.245, highest = 0.13;
   const rx = 8, ry = 7, stride = w + 1;
   for (let y = 15; y < h * 0.59; y += 2) for (let x = 18; x < w - 18; x += 2) {
@@ -2658,6 +2696,7 @@ function registerSsrInk(guide, source, separate) {
       faceY = y / h;
     }
   }
+  yield;
   const near = new Float32Array(total), far = new Float32Array(total);
   const ex = new Float32Array(total), ey = new Float32Array(total);
   const face = new Float32Array(total);
@@ -2668,15 +2707,16 @@ function registerSsrInk(guide, source, separate) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, dx = x / w - faceX, dy = y / h - faceY;
     const ellipse = Math.hypot(dx / 0.146, (dy + 0.012) / 0.108);
-    face[i] = clamp((1.37 - ellipse) * 3.4);
+    face[i] = clamp2((1.37 - ellipse) * 3.4);
     if (separate) continue;
-    const width5 = dy < -0.06 ? 0.15 : 0.22 + 0.07 * Math.sin(Math.PI * clamp(dy / 0.72));
+    const width5 = dy < -0.06 ? 0.15 : 0.22 + 0.07 * Math.sin(Math.PI * clamp2(dy / 0.72));
     const distance = Math.hypot(dx / width5, (dy - 0.15) / 0.57);
     near[i] = ellipse < 0.63 || dy > 0 && dy < 0.62 && Math.abs(dx) < 0.046 ? 0 : 1e4;
     far[i] = distance > 1.7 || x < 3 || x >= w - 3 || y >= h - 2 ? 0 : 1e4;
     if (x) ex[i] = crossing(i * 4, (i - 1) * 4);
     if (y) ey[i] = crossing(i * 4, (i - w) * 4);
   }
+  yield;
   if (!separate) {
     for (const field of [near, far]) for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < total; i++) {
@@ -2687,12 +2727,13 @@ function registerSsrInk(guide, source, separate) {
         if (i % w < w - 1) field[i] = Math.min(field[i], field[i + 1] + ex[i + 1]);
         if (i < total - w) field[i] = Math.min(field[i], field[i + w] + ey[i + w]);
       }
+      yield;
     }
   }
   for (let i = 0; i < total; i++) {
     const k = i * 4;
-    pixels[k] = separate ? pixels[k + 3] : 255 * clamp(0.5 + (far[i] - near[i]) / 37);
-    pixels[k + 1] = 255 * Math.max(face[i], clamp(skin[i] * 1.65));
+    pixels[k] = separate ? pixels[k + 3] : 255 * clamp2(0.5 + (far[i] - near[i]) / 37);
+    pixels[k + 1] = 255 * Math.max(face[i], clamp2(skin[i] * 1.65));
     pixels[k + 2] = 0;
     pixels[k + 3] = 255;
   }
@@ -2830,13 +2871,13 @@ function drawSsrAtmosphere(c, time, tilt, lift, guide, isFoil = false) {
   }
   c.restore();
 }
-var GUIDE_WIDTH, GUIDE_HEIGHT, clamp, inner2, frame;
+var GUIDE_WIDTH, GUIDE_HEIGHT, clamp2, inner2, frame;
 var init_ssrPress = __esm({
   "../scene/ssrPress.js"() {
     init_thumbnailCanvas();
     GUIDE_WIDTH = 160;
     GUIDE_HEIGHT = 224;
-    clamp = (x) => Math.min(1, Math.max(0, x));
+    clamp2 = (x) => Math.min(1, Math.max(0, x));
   }
 });
 
@@ -2983,12 +3024,12 @@ var init_paperDiffraction = __esm({
     figureGrains = [];
     for (let y = 0; y < 58; y++) for (let x = 0; x < 42; x++) {
       if (hash2(x + 7, y) < 0.78) continue;
-      const pick2 = hash2(x, y + 33);
+      const pick3 = hash2(x, y + 33);
       figureGrains.push({
         x: (x + 0.23 + 0.54 * hash2(x + 51, y)) / 42,
         y: (y + 0.23 + 0.54 * hash2(x, y + 82)) / 58,
-        pick: pick2,
-        color: ["#88edff", "#ff95ce", "#ffdc96", "#f5faff"][Math.floor(pick2 * 4)]
+        pick: pick3,
+        color: ["#88edff", "#ff95ce", "#ffdc96", "#f5faff"][Math.floor(pick3 * 4)]
       });
     }
   }
@@ -3097,13 +3138,13 @@ function engraveUrSubject(mask, subject) {
     const slope = Math.max(34e-4, 0.5 * Math.hypot(dx, dy * h / w));
     const offset = (bundle - (line2 - 1.5) * step) / slope;
     const size = w / 640;
-    const crest = clamp2(1.08 - Math.abs(offset - 0.52 * size) / (1.05 * size + 0.42));
-    const recess = clamp2(1.04 - Math.abs(offset + 0.89 * size) / (0.87 * size + 0.42));
+    const crest = clamp3(1.08 - Math.abs(offset - 0.52 * size) / (1.05 * size + 0.42));
+    const recess = clamp3(1.04 - Math.abs(offset + 0.89 * size) / (0.87 * size + 0.42));
     const coverage = Math.max(crest, recess);
     if (!coverage) continue;
-    const taper = clamp2((0.4 + 0.48 * Math.sin(12.1 * u - 8.4 * v + 0.8 * Math.sin(6.2 * v) + Math.floor(groove) * 1.27) - 0.08 * Math.abs(line2 - 1.5)) * 2.1);
+    const taper = clamp3((0.4 + 0.48 * Math.sin(12.1 * u - 8.4 * v + 0.8 * Math.sin(6.2 * v) + Math.floor(groove) * 1.27) - 0.08 * Math.abs(line2 - 1.5)) * 2.1);
     const distance = Math.hypot((u - face.x) / face.rx, (v - face.y) / face.ry);
-    const strength = taper * (0.15 + 0.85 * clamp2((distance - 0.62) / 0.52));
+    const strength = taper * (0.15 + 0.85 * clamp3((distance - 0.62) / 0.52));
     if (strength < 0.018) continue;
     const signedLight = (crest * (15 + 0.17 * Math.min(tone, 255 - tone)) - recess * (13 + 0.2 * tone)) / coverage;
     const hue = 0.5 + 0.5 * Math.sin(5.4 * u + 3.5 * v + 0.48 * line2);
@@ -3118,11 +3159,11 @@ function engraveUrSubject(mask, subject) {
   c.putImageData(image, 0, 0);
   return face;
 }
-var clamp2, luma;
+var clamp3, luma;
 var init_urSubjectEtching = __esm({
   "../scene/urSubjectEtching.js"() {
     init_thumbnailCanvas();
-    clamp2 = (x) => Math.min(1, Math.max(0, x));
+    clamp3 = (x) => Math.min(1, Math.max(0, x));
     luma = (r, g, b) => 0.213 * r + 0.715 * g + 0.072 * b;
   }
 });
@@ -3455,13 +3496,13 @@ function cut(c, x, y, w, h, color, slant = 12) {
 function font(c, size, weight = 700, family = SANS) {
   c.font = weight + " " + size + "px " + family;
 }
-function type(c, text, x, y, size, color = WHITE, options = {}) {
+function type(c, text2, x, y, size, color = WHITE, options = {}) {
   font(c, size, options.weight ?? 800, options.mono ? MONO : SANS);
   c.fillStyle = color;
   c.textAlign = options.align ?? "left";
   c.textBaseline = "alphabetic";
-  if (options.width) c.fillText(String(text ?? ""), x, y, options.width);
-  else c.fillText(String(text ?? ""), x, y);
+  if (options.width) c.fillText(String(text2 ?? ""), x, y, options.width);
+  else c.fillText(String(text2 ?? ""), x, y);
 }
 function rows(c, value, maxWidth) {
   const result = [];
@@ -3604,9 +3645,9 @@ function statNumber(c, value, roll, x, y, size, color, width5, align = "left") {
   c.restore();
 }
 function stat(c, label, value, center, y, foil = false, roll) {
-  const text = String(roll == null ? value ?? 0 : Math.ceil(roll));
+  const text2 = String(roll == null ? value ?? 0 : Math.ceil(roll));
   font(c, 48, 800, MONO);
-  const numberWidth = Math.min(132, c.measureText(text).width);
+  const numberWidth = Math.min(132, c.measureText(text2).width);
   const labelWidth = 49, gap = 11, left = center - (labelWidth + gap + numberWidth) / 2;
   cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5);
   type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: "center" });
@@ -3850,7 +3891,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
     shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE);
   }
   barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK);
-  type(c, "SERIES 0" + series, rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true });
+  type(c, "SERIES " + String(series).padStart(2, "0"), rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true });
   type(c, card.number || "—", rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 });
   if (rank === 0) {
     shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK);
@@ -3880,8 +3921,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   else bottomPlate(c, card, separateStats, rank);
   gradeCorners(c, card, rank);
 }
-function packPrint(c, series, img) {
-  const accent = SERIES_ACCENTS[series - 1];
+function packPrint(c, { id: series, accent, name: name2 }, img) {
   laminate(c, 93 + series, accent);
   rect(c, chrome(c, -94, -70, 940, 990), 0, 0, WIDTH2, HEIGHT2);
   shape(c, [0, 47, 543, 47, 380, 739, 0, 837], BLACK);
@@ -3889,8 +3929,8 @@ function packPrint(c, series, img) {
   else mark(c, 94, 281, 1.68, chrome(c, 0, 0, 311, 182));
   shape(c, [0, 681, 179, 681, 211, 652, 640, 652, 640, 864, 0, 864], BLACK);
   cut(c, 24, 687, 132, 25, accent, 7);
-  type(c, "SERIES 0" + series, 39, 706, 18, BLACK, { mono: true });
-  type(c, TITLES[series - 1], 26, 771, 59, WHITE, { width: 529, weight: 900 });
+  type(c, "SERIES " + String(series).padStart(2, "0"), 39, 706, 18, BLACK, { mono: true });
+  type(c, name2, 26, 771, 59, WHITE, { width: 529, weight: 900 });
   type(c, "01 CARD", 33, 810, 21, SILVER, { mono: true });
   barcode(c, 425, 786, 179, 28, series * 79, SILVER);
   rect(c, PRINT_YELLOW, 0, 0, WIDTH2, 91);
@@ -4089,12 +4129,12 @@ function printContext(canvas) {
   c.setTransform(canvas.width / WIDTH2, 0, 0, canvas.height / HEIGHT2, 0, 0);
   return c;
 }
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
-  const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1));
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRegistration = false } = {}) {
+  const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1);
   const canvas = (width5 = size) => makeCanvas(width5, Math.ceil(width5 * HEIGHT2 / WIDTH2));
   const layeredOutput = kind === "layers", inspect = kind === "inspect-front";
   const flatReveal = kind === "flat-reveal-front", flat = kind === "flat-front" || flatReveal;
-  const fallbackScene = "./assets/series-" + series + ".webp";
+  const fallbackScene = card.seriesArt || "./assets/series-" + ((series - 1) % 4 + 1) + ".webp";
   const original = card.artUrl || "";
   const legacyScene = !card.artLayout && (card.artStatus === "ready" || original.includes("/game-media/"));
   const composed = card.artLayout === "scene" || legacyScene || rank === 3 && card.previewUrl && card.artLayout !== "layered";
@@ -4102,7 +4142,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const resident = original === fallbackScene ? "" : original;
   const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : "") : "";
   const sceneUrl = rank === 2 ? "" : !card.compactArtwork && card.previewUrl || (card.artLayout || composed ? original : fallbackScene);
-  let accent = rank === 2 ? "#657785" : SERIES_COLOR[series - 1];
+  let accent = rank === 2 ? "#657785" : card.seriesAccent || SERIES_COLOR[(series - 1) % 4];
   const artWidth = Math.min(size, 2048);
   const subjectWidth = rank === 4 ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN))) : artWidth;
   const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : !flat && (layeredOutput || inspect || rank >= 3) ? {
@@ -4255,7 +4295,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
         layers.featureCenter = registerUrFeatures(layers.scene);
         guideSource = figure || sceneArt;
       }
-      if (rank === 3) {
+      if (rank === 3 && !deferRegistration) {
         const source = figure || sceneArt;
         const backdrop = figure?.transparent ? null : sceneArt;
         if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
@@ -4307,7 +4347,19 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
     return preferred;
   }));
   const paperFace = flatReveal ? flatRevealFace(sheet, card, rank) : !flat && (inspect || rank >= 3 && !layeredOutput) ? drawPaper : kind === "front" && card.isFoil ? flatFoilFace(sheet, card, rank) : null;
-  const ready = () => Promise.all(assets);
+  const registration = deferRegistration && rank === 3 ? Promise.all(assets).then(async (loaded) => {
+    if (live && (figure || sceneArt)) {
+      faceCenter = await registerSsrInkAsync(
+        layers.ssrGuide,
+        figure?.transparent ? layers.subject : layers.scene,
+        !!figure?.transparent,
+        () => live
+      );
+      if (live) onChange();
+    }
+    return loaded;
+  }) : null;
+  const ready = () => registration ?? Promise.all(assets);
   async function snapshot() {
     if (!(await ready()).every(Boolean) || !live) return null;
     if (flat || rank < 3) return { images: { face: sheet } };
@@ -4334,6 +4386,7 @@ function createPrints({ loadImage } = {}) {
   const backPlates = /* @__PURE__ */ new Map();
   return {
     anisotropy: 1,
+    ready: () => bank.ready(),
     detailWidth: 1024,
     tableWidth: 512,
     backMask(rank) {
@@ -4341,7 +4394,7 @@ function createPrints({ loadImage } = {}) {
       return backMasks.get(rank);
     },
     sheet(kind, data = {}, width5 = 1024, onChange = () => {
-    }, stored) {
+    }, stored, options) {
       const isFront = ["front", "flat-front", "flat-reveal-front", "layers", "inspect-front", "webgl-front"].includes(kind);
       const size = Math.max(128, Math.round(width5));
       if (stored?.images.face) {
@@ -4352,7 +4405,7 @@ function createPrints({ loadImage } = {}) {
         } };
       }
       if (isFront && !data.mystery && rarity(data) >= 2) {
-        return FullArtCardTemplate(bank, data, size, kind, onChange, stored);
+        return FullArtCardTemplate(bank, data, size, kind, onChange, stored, options);
       }
       const rank = rarity(data);
       const foil = !!(isFront && !data.mystery && data.isFoil);
@@ -4382,7 +4435,8 @@ function createPrints({ loadImage } = {}) {
       const makeSpot = () => makeCanvas(spotWidth, Math.round(spotWidth * HEIGHT2 / WIDTH2));
       let spot = glSpot || archiveFoil ? makeSpot() : null, reflection2 = null, reflectionShift = null;
       let live = true, art = null, subject = null, emblem2 = null;
-      const series = Math.max(1, Math.min(4, Number(data.seriesId) || 1));
+      const series = Math.max(1, Number(data.seriesId) || 1);
+      const pack = kind === "pack" ? data.packSeries || seriesInfo(series) : null;
       function foilOverprint(ctx, time, sweep, frame2, tilt = 0, lift = 0) {
         if (archiveFoil && sweep > 0) {
           const shift = Math.round((tilt * 0.93 - lift * 0.46) * 640);
@@ -4408,7 +4462,7 @@ function createPrints({ loadImage } = {}) {
       const paint2 = () => {
         if (!live) return;
         c.setTransform(sheet.width / WIDTH2, 0, 0, sheet.height / HEIGHT2, 0, 0);
-        if (kind === "pack") packPrint(c, series, art);
+        if (pack) packPrint(c, pack, art);
         else {
           if (rank === 0) fibres ??= paperFibres(c);
           StandardCardTemplate(c, data, subject, emblem2, foil, fibres);
@@ -4425,7 +4479,7 @@ function createPrints({ loadImage } = {}) {
       if (kind === "pack" || kind === "front") {
         const seriesPlate = "./assets/series-" + series + ".webp";
         const resident = data.artUrl !== seriesPlate ? data.artUrl : "";
-        const target = kind === "pack" ? "./assets/street/series-" + series + ".png" : data.cutoutUrl || resident;
+        const target = pack ? pack.coverUrl : data.cutoutUrl || resident;
         const update = () => {
           if (live) {
             paint2();
@@ -4492,6 +4546,7 @@ var RANKS, INKS, TITLES, SERIES_COLOR, WIDTH2, HEIGHT2, urNumberBounds, urNumber
 var init_print = __esm({
   "../scene/print.js"() {
     init_thumbnailCanvas();
+    init_seriesRegistry();
     init_classes();
     init_ssrIridescence();
     init_backPrint();
@@ -4534,6 +4589,8 @@ var init_print = __esm({
         this.images = /* @__PURE__ */ new Map();
         this.displayImages = /* @__PURE__ */ new Map();
         this.loadImage = loadImage;
+        this.pending = /* @__PURE__ */ new Set();
+        this.failed = /* @__PURE__ */ new Set();
       }
       get(url) {
         if (!url) return Promise.resolve(null);
@@ -4558,12 +4615,23 @@ var init_print = __esm({
           img.src = url;
         }
         images.set(url, promise);
+        this.pending.add(promise);
+        promise.then((image) => {
+          this.pending.delete(promise);
+          if (!image) this.failed.add(url);
+          else this.failed.delete(url);
+        });
         if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value);
         return promise;
+      }
+      async ready() {
+        while (this.pending.size) await Promise.all([...this.pending]);
+        if (this.failed.size) throw new Error("卡面素材未能完整加载，请检查连接后重试。");
       }
       dispose() {
         this.images.clear();
         this.displayImages.clear();
+        this.failed.clear();
       }
     };
   }
@@ -4572,12 +4640,183 @@ var init_print = __esm({
 // index.mjs
 init_thumbnailCanvas();
 
-// season.mjs
+// series.mjs
+init_thumbnailCanvas();
+var DEFAULT_SERIES_SIZE = 100;
+var SERIES_COLORS = ["#f5b800", "#e6324b", "#2b66ff", "#e62e8a", "#168a7b", "#794cd6"];
+var SYSTEM_SERIES = [
+  { id: 5, name: "始发站", coverUrl: "./assets/street/first-light.webp" },
+  { id: 6, name: "航向标", coverUrl: "./assets/street/journey-prologue.webp" }
+];
+var tiers = ["UR", "SSR", "SR", "R", "N"];
+var weights = [5, 10, 20, 30, 35];
+var fail = (message) => {
+  throw Object.assign(new Error(message), { status: 400 });
+};
+var text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+var seriesList = (state) => state.series || [];
+var seriesSize = (series) => series?.cards?.length || 0;
+var rewardSeriesId = (state) => seriesList(state).find((s) => s.id === state.collectingSeriesId && seriesSize(s))?.id ?? seriesList(state).find((s) => seriesSize(s))?.id;
+function raritySlots(size = DEFAULT_SERIES_SIZE) {
+  const counts = weights.map((w) => Math.floor(size * w / 100));
+  for (let left = size - counts.reduce((a, b) => a + b, 0), i = 4; left > 0; left--, i = (i + 4) % 5) counts[i]++;
+  return tiers.flatMap((rarity2, i) => Array(counts[i]).fill(rarity2));
+}
+function appendSeriesCards(series, count, actors, drawCard) {
+  const offset = series.cards.length;
+  const seen = /* @__PURE__ */ new Map();
+  for (const card of series.cards) {
+    const key = `${card.characterId}/${card.rarity}`;
+    seen.set(key, (seen.get(key) || 0) + 1);
+  }
+  for (const rarity2 of raritySlots(count)) {
+    const actor = drawCard ? actors[Math.floor(Math.random() * actors.length)] : actors[series.cards.length % actors.length];
+    const key = `${actor.id}/${rarity2}`, variant = seen.get(key) || 0;
+    seen.set(key, variant + 1);
+    const slot = series.cards.length + 1;
+    series.cards.push({
+      id: `s${series.id}-c${slot}`,
+      characterId: actor.id,
+      rarity: rarity2,
+      variant,
+      characterName: actor.name,
+      ...drawCard?.(rarity2)
+    });
+  }
+  series.revision = (series.revision || 0) + 1;
+  series.expansions ||= [];
+  series.expansions.push({ from: offset + 1, count, revision: series.revision });
+}
+function validateSeriesInput(body, roster) {
+  const name2 = text(body.name, 32), theme = text(body.theme, 1200);
+  if (!name2 || !theme) fail("请填写系列名称与主题");
+  const randomCharacters = body.randomCharacters === true;
+  const active2 = roster.filter((actor) => actor.active !== false);
+  const ids = randomCharacters ? active2.map((actor) => actor.id) : [...new Set(Array.isArray(body.characterIds) ? body.characterIds : [])];
+  if (!ids.length) fail(randomCharacters ? "没有可用角色" : "请至少选择一位角色");
+  if (!randomCharacters && ids.length > DEFAULT_SERIES_SIZE) fail("一套初始系列最多选择 100 位角色");
+  const actors = randomCharacters ? active2 : ids.map((id) => active2.find((a) => a.id === id));
+  if (actors.some((a) => !a)) fail("所选角色已变化，请重新选择");
+  const accent = /^#[0-9a-f]{6}$/i.test(body.accent || "") ? body.accent : SERIES_COLORS[0];
+  const coverUrl = text(body.coverUrl, 512);
+  const coverCharacterId = ids.includes(body.coverCharacterId) ? body.coverCharacterId : null;
+  return { name: name2, theme, characterIds: ids, randomCharacters, coverCharacterId, accent, coverUrl, actors };
+}
+function validateCover(url, currentUrl) {
+  if (typeof url !== "string" || !url || url !== currentUrl && !/^\/(?:game-media\/holo-card-arena\/holo-card-arena-collection\/series-cover-[a-f0-9]{64}|images\/game\/\d+_[a-f0-9-]{36})\.png$/i.test(url)) {
+    fail("请先上传或生成封面");
+  }
+}
+function systemSeriesCover(id, origin) {
+  const coverUrl = origin === "system" && SYSTEM_SERIES.find((series) => series.id === id)?.coverUrl;
+  return coverUrl ? { coverUrl, coverRevision: 2 } : void 0;
+}
+function makeSeries(id, input, origin = "custom", drawCard) {
+  const { actors, ...fields2 } = input;
+  const hero = actors.find((a) => a.id === input.coverCharacterId) || actors[0];
+  const series = {
+    ...fields2,
+    id,
+    origin,
+    price: 40,
+    cards: [],
+    revision: 0,
+    createdAt: Date.now(),
+    coverRevision: 1,
+    coverUrl: input.coverUrl || hero.standingUrl || hero.artUrl || "",
+    ...systemSeriesCover(id, origin),
+    fallbackArt: `./assets/series-${(id - 1) % 4 + 1}.webp`,
+    lineage: "daily"
+  };
+  appendSeriesCards(series, DEFAULT_SERIES_SIZE, actors, drawCard);
+  return series;
+}
+function initializeSeries(state, legacySeries, drawSystemCard2) {
+  if (state.series?.length) {
+    let renamed = false;
+    for (const { id, name: name2 } of SYSTEM_SERIES) {
+      const series = state.series.find((item) => item.id === id && item.origin === "system");
+      if (series && series.name !== name2) {
+        series.name = name2;
+        renamed = true;
+      }
+    }
+    return renamed;
+  }
+  const actors = state.roster.filter((a) => a.active !== false);
+  if (!actors.length) return false;
+  const old = state.version !== 2 || Object.keys(state.cards || {}).some((id) => /^s[1-4]-/.test(id)) || (state.packs || []).some((pack) => pack.seriesId >= 1 && pack.seriesId <= 4);
+  state.series = old ? legacySeries.map((item, i) => {
+    const quotas = raritySlots();
+    const series = {
+      ...item,
+      origin: "custom",
+      legacy: true,
+      theme: item.name,
+      accent: SERIES_COLORS[i],
+      characterIds: actors.map((a) => a.id),
+      coverCharacterId: actors[0].id,
+      coverUrl: `./assets/street/series-${item.id}.png`,
+      fallbackArt: `./assets/series-${item.id}.webp`,
+      coverRevision: 1,
+      revision: 1,
+      createdAt: 0,
+      cards: []
+    };
+    const used = {};
+    for (let index = 0; index < DEFAULT_SERIES_SIZE; index++) {
+      const rarity2 = quotas[index];
+      const n = used[rarity2] || 0;
+      used[rarity2] = n + 1;
+      const actor = actors[n % actors.length];
+      const legacyId = state.editions?.[item.id]?.[index] || (n < actors.length ? `s${item.id}-${actor.id}-${["N", "R", "SR", "SSR", "UR"].indexOf(rarity2)}` : null);
+      series.cards.push(legacyId ? { id: legacyId, rarity: rarity2, legacy: true } : { id: `s${item.id}-c${index + 1}`, characterId: actor.id, characterName: actor.name, rarity: rarity2, variant: Math.floor(n / actors.length) });
+    }
+    return series;
+  }) : [];
+  for (const { id, name: name2 } of SYSTEM_SERIES) {
+    const hero = actors[(id - 5) % actors.length];
+    state.series.push(makeSeries(id, {
+      name: name2,
+      theme: "",
+      characterIds: actors.map((a) => a.id),
+      coverCharacterId: hero.id,
+      accent: SERIES_COLORS[id - 1],
+      coverUrl: "",
+      actors
+    }, "system", drawSystemCard2));
+  }
+  state.nextSeriesId = 7;
+  state.collectingSeriesId = 5;
+  state.version = 2;
+  return true;
+}
+function refreshManifests(state) {
+  state.editions = Object.fromEntries(seriesList(state).map((s) => [s.id, s.cards.map((card) => card.id)]));
+}
+function publicSeries(series, state) {
+  const { cards, ...fields2 } = series;
+  return {
+    ...fields2,
+    ...systemSeriesCover(series.id, series.origin),
+    theme: series.origin === "system" ? "" : series.theme,
+    size: cards.length,
+    owned: cards.filter((c) => state.cards[c.id]).length,
+    rarities: Object.fromEntries(tiers.map((r) => [r, cards.filter((c) => c.rarity === r).length])),
+    characterNames: series.characterIds.map((id) => state.roster.find((a) => a.id === id)?.name || "已归档角色")
+  };
+}
+
+// seriesStudio.mjs
+init_thumbnailCanvas();
+import { randomUUID as randomUUID2 } from "node:crypto";
+
+// collection.mjs
 init_thumbnailCanvas();
 
 // ../bonds.mjs
 init_thumbnailCanvas();
-var isTeamMode = (mode) => mode === "relay" || mode === "cup";
+var isTeamMode = (mode) => mode === "relay";
 var lowStar = (card) => card.rarity === "N" || card.rarity === "R";
 var highStar = (card) => card.rarity === "SSR" || card.rarity === "UR";
 var maxStamina = (rarity2) => ({ UR: 3, SSR: 4, SR: 5 })[rarity2] || 6;
@@ -4624,89 +4863,6 @@ function teamBonds(cards) {
   const burst = bonds.find((b) => b.level === 3 && (b.id in lineageNames || b.id === "parallel"));
   return { bonds, bonusPercent: Math.min(3, bonds.length) * 15, burst: burst?.id || null };
 }
-
-// season.mjs
-var trends = [
-  ["festival", "特辑·华彩盛典", "带至少 1 张盛典系卡获胜", "胜利奖券 +40%", "盛典系卡本场攻击和生命 +15%"],
-  ["upset", "爆冷赏金赛", "带至少 1 张 N 卡获胜", "额外获得 30 闪粉"],
-  ["light", "轻装上阵", "出战卡全部为 SR 或以下稀有度", "本场奖券 ×2"],
-  ["bonds", "羁绊狂欢", "在车轮战或征服杯中激活至少 2 条羁绊并获胜", "卡包进度 +1，集满 3 格获得标准包"]
-];
-function seasonView(state) {
-  const matches = state.matches || 0;
-  const cycle = Math.floor(matches / 3);
-  const refreshed = state.trendRefreshCycle === cycle;
-  const [id, name2, objective, reward, modifier] = trends[(cycle + (state.trendOffset || 0)) % trends.length];
-  const description = [modifier, objective, reward].filter(Boolean).join("，");
-  return {
-    matches,
-    trend: { id, name: name2, description, objective, reward, modifier, left: 3 - matches % 3, refreshed },
-    cup: state.cup || { stage: 1, locked: [] },
-    relayStreak: state.relayStreak || 0,
-    packProgress: state.packProgress || 0
-  };
-}
-function refreshTrend(state) {
-  state.trendRefreshCycle = Math.floor((state.matches || 0) / 3);
-  state.trendOffset = (state.trendOffset || 0) + 1;
-}
-function battlePrizes(state, battle, dealPack, random2 = Math.random) {
-  const team = battle.fighters.filter((c) => c.side === "player");
-  const { won, score } = battle.result;
-  const relay = isTeamMode(battle.mode);
-  const { bonds, bonusPercent } = teamBonds(relay ? team : []);
-  const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12));
-  const trend = battle.trend;
-  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35;
-  let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0;
-  if (trend === "festival" && won && team.some((c) => c.lineage === "festival")) tickets *= 1.4;
-  if (trend === "upset" && won && team.some((c) => c.rarity === "N")) dust += 30;
-  if (trend === "light" && team.every((c) => ["N", "R", "SR"].includes(c.rarity))) tickets *= 2;
-  const extraPacks = [];
-  const extra = (kind) => extraPacks.push(dealPack(state, 1 + Math.floor(random2() * 4), kind));
-  let packProgress = state.packProgress || 0;
-  if (trend === "bonds" && won && bonds.length >= 2) {
-    packProgress++;
-    if (packProgress >= 3) {
-      packProgress -= 3;
-      extra("standard");
-    }
-  }
-  let relayStreak = state.relayStreak || 0;
-  if (relay) {
-    relayStreak = won ? relayStreak + 1 : 0;
-    if (won && random2() < 0.2) extra("standard");
-    if (won && relayStreak % 3 === 0) extra("premium");
-  }
-  const cupCleared = battle.mode === "cup" && won && battle.cupStage === 3;
-  if (cupCleared) extra("premium");
-  return { tickets: Math.round(tickets), dust, extraPacks, cupCleared, bonusPercent, packProgress, relayStreak };
-}
-function advanceSeason(state, battle, catalog) {
-  const team = battle.fighters.filter((c) => c.side === "player");
-  const { cupCleared, packProgress, relayStreak } = battle.prizes;
-  state.packProgress = packProgress;
-  state.relayStreak = relayStreak;
-  if (battle.mode === "cup") {
-    const cup = seasonView(state).cup;
-    state.cup = battle.result.won && !cupCleared ? { stage: cup.stage + 1, locked: [...cup.locked, ...team.map((c) => c.id)] } : { stage: 1, locked: [] };
-  }
-  state.matches = (state.matches || 0) + 1;
-  const used = new Set(team.map((c) => c.id));
-  for (const [id, owned] of Object.entries(state.cards)) {
-    const card = catalog.get(id);
-    if (!card) continue;
-    const max = maxStamina(card.rarity), played = used.has(id);
-    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 1)));
-  }
-}
-
-// index.mjs
-init_classes();
-import { randomBytes, randomUUID as randomUUID2 } from "node:crypto";
-
-// collection.mjs
-init_thumbnailCanvas();
 
 // skillsCatalog.mjs
 init_thumbnailCanvas();
@@ -4830,14 +4986,17 @@ var FOIL_UPGRADE_REVERSAL_RATE = 0.8;
 var CRAFT_COST = [16, 28, 80, 180, 400];
 var CLASS = ["saber", "caster", "shielder", "ranger"];
 var FORMS = {
-  daily: ["日常型", "学徒型", "社团型", "便装型"],
-  festival: ["炎夏型", "新春型", "圣夜型", "华宴型", "花嫁型"],
-  armored: ["侍从型", "武装型", "异界型", "机能型"],
-  awakened: ["幻装型", "暗堕型", "乖离型", "终焉型"]
+  daily: ["第一型", "日常型", "学徒型", "社团型", "便装型", "睡衣型", "温泉型", "应援型"],
+  festival: ["炎夏型", "新春型", "圣夜型", "华宴型", "花嫁型", "女仆型", "旗袍型"],
+  armored: ["侍从型", "武装型", "异界型", "机能型", "怪盗型", "狂战型"],
+  awakened: ["幻装型", "暗堕型", "乖离型", "终焉型", "魅魔型", "修女型"]
 };
+var nameOrder = new Intl.Collator("zh-CN-u-co-pinyin", { sensitivity: "base", numeric: true });
+var nameKey = (name2) => name2.trim().replace(/^[a-z]/i, (letter) => "﷐" + letter.toUpperCase() + letter);
+var compareCharacterNames = (a, b) => nameOrder.compare(nameKey(a.name), nameKey(b.name));
 var THEMES = Object.keys(FORMS);
+var builtInForms = Object.values(FORMS).flat();
 var TIER_THEMES = ["daily", "daily", "armored", "festival", "awakened"];
-var QUOTES = ["这一线亮光，会记得我的名字。", "让星光在下一拍落下。", "这一次，我会守住。", "等你回头，我已经赢啦。"];
 var weightedSlots = {
   daily: "n_02 n_04 n_05 n_10 n_13 n_14 r_04 r_05 r_08 r_13 r_14 sr_06 ssr_03 ssr_07 ssr_10",
   festival: "n_08 r_09 sr_02 sr_10 sr_14 ssr_01 ssr_03 ssr_04 ssr_05 ssr_09 ur_06 ur_09",
@@ -4856,12 +5015,12 @@ var isLegacyActor = (id) => /^house-[0-3]$/.test(id);
 var isLegacyCard = (id) => /^s[1-4]-house-[0-3]-[0-4]$/.test(id);
 var fault = (message, status2 = 400) => Object.assign(new Error(message), { status: status2 });
 var cardId = (seriesId, actorId, tier) => `s${seriesId}-${actorId}-${tier}`;
-var editionNumber = (index) => `${String(index + 1).padStart(3, "0")}/${EDITION_SIZE}`;
+var editionNumber = (index, size = EDITION_SIZE) => `${String(index + 1).padStart(3, "0")}/${size}`;
 var classSeed = (seriesId, actorId, rarity2) => hash(`${actorId}/${seriesId}/${rarity2}`);
 var originalClass = (tier, seed, roll) => tier === 4 && seed % 7 === 0 ? "ex" : CLASS[roll % CLASS.length];
 function initialState() {
   return {
-    version: 1,
+    version: 2,
     actionToken: randomUUID(),
     wallet: { tickets: 0, dust: 0, streak: 0 },
     roster: [],
@@ -4916,6 +5075,7 @@ function syncRoster(state, residents = []) {
     state.team = state.team.filter((id) => !isLegacyCard(id));
     changed = true;
   }
+  if (initializeSeries(state, SERIES, drawSystemCard)) changed = true;
   if (syncEditions(state)) changed = true;
   if ((changed || !state.curseCards?.ids) && syncCurseCards(state)) changed = true;
   if (changed) {
@@ -4924,14 +5084,14 @@ function syncRoster(state, residents = []) {
   }
   return changed;
 }
-function getSeries(id) {
-  const series = SERIES.find((series2) => series2.id === Number(id));
+function getSeries(id, state) {
+  const series = (state?.series || SERIES).find((series2) => series2.id === Number(id));
   if (!series) throw fault("没有找到这套主题弹");
   return series;
 }
-function hash(text) {
+function hash(text2) {
   let h = 2166136261;
-  for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  for (const ch of String(text2)) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
   return h >>> 0;
 }
 function battlePacks(battle) {
@@ -4953,30 +5113,9 @@ function pendingPacks(state) {
   return [...state.packs, ...battlePacks(state.activeBattle)].filter(Boolean);
 }
 function syncEditions(state) {
-  const active2 = state.roster.filter((actor) => actor.active !== false && !isLegacyActor(actor.id));
-  const outstanding = new Set(pendingPacks(state).flatMap((pack) => pack?.cardIds || []));
-  const priority = (id) => Object.hasOwn(state.cards, id) ? 2 : outstanding.has(id) ? 1 : 0;
-  const editions = {};
-  for (const series of SERIES) {
-    const prior = state.editions?.[series.id] || [];
-    const slots = [];
-    for (const [rarity2, count] of Object.entries(EDITION_QUOTAS)) {
-      const tier = RARITIES.indexOf(rarity2);
-      const candidates = active2.map((actor) => cardId(series.id, actor.id, tier));
-      const remaining = new Set(candidates);
-      const group = Array.from({ length: count }, (_, i) => {
-        const id = prior[slots.length + i];
-        return remaining.delete(id) ? id : null;
-      });
-      const additions = [...remaining].sort((a, b) => priority(b) - priority(a) || hash(a) - hash(b));
-      let next = 0;
-      slots.push(...group.map((id) => id || additions[next++] || null));
-    }
-    editions[series.id] = slots;
-  }
-  if (isDeepStrictEqual(state.editions, editions)) return false;
-  state.editions = editions;
-  return true;
+  const prior = state.editions;
+  refreshManifests(state);
+  return !isDeepStrictEqual(prior, state.editions);
 }
 function fillCurseSlots(cards, target, selected) {
   const groups = Object.fromEntries(CLASS.map((classId) => [classId, []]));
@@ -5000,7 +5139,7 @@ function syncCurseCards(state) {
   const selected = new Set(previous);
   const previousCount = selected.size;
   const active2 = state.roster.filter((actor) => actor.active !== false && !isLegacyActor(actor.id));
-  for (const series of SERIES) {
+  for (const series of seriesList(state).filter((s) => s.legacy)) {
     const numberedIds = new Set(state.editions[series.id]);
     for (const [tier, rarity2] of RARITIES.entries()) {
       const numbered = [], reserve = [];
@@ -5019,19 +5158,12 @@ function syncCurseCards(state) {
   return true;
 }
 function editionEntries(state, catalog, seriesId) {
-  const slots = state.editions?.[seriesId] || [];
-  return EDITION_RARITIES.map((rarity2, index) => catalog.get(slots[index]) || {
-    id: `slot-${seriesId}-${index + 1}`,
-    name: "待发行",
-    rarity: rarity2,
-    number: editionNumber(index),
-    available: false
-  });
+  return (state.editions?.[seriesId] || []).map((id) => catalog.get(id)).filter(Boolean);
 }
 function buildCatalog(state) {
   const result = /* @__PURE__ */ new Map();
   const curseCards = new Set(state.curseCards?.ids);
-  for (const series of SERIES) {
+  for (const series of seriesList(state).filter((s) => s.legacy)) {
     const editionNumbers = new Map((state.editions?.[series.id] || []).map((id, index) => [id, index + 1]));
     state.roster.forEach((actor, index) => {
       if (isLegacyActor(actor.id)) return;
@@ -5045,7 +5177,7 @@ function buildCatalog(state) {
         const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity2);
         const classId = curseCards.has(id) ? "ex" : originalClass(tier, seed, skillSeed);
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier;
-        const lineage = hash(id + "/theme") % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1];
+        const lineage = hash(id + "/theme") % 3 ? TIER_THEMES[tier] : THEMES[(series.id - 1) % 4];
         const forms = FORMS[lineage];
         const formPrefix = forms[hash(id + "/form") % forms.length];
         const pool = skillPools[lineage][rarity2];
@@ -5064,7 +5196,7 @@ function buildCatalog(state) {
           id,
           characterId: actor.id,
           characterName: actor.name,
-          retired: actor.active === false,
+          retired: actor.active === false && !editionSlot,
           classId,
           rarity: rarity2,
           formKey: rarity2,
@@ -5075,14 +5207,13 @@ function buildCatalog(state) {
           seriesName: series.name,
           editionSlot,
           collectionOrder,
-          number: editionSlot ? editionNumber(editionSlot - 1) : serial + "/" + total,
+          number: editionSlot ? editionNumber(editionSlot - 1, series.cards.length) : serial + "/" + total,
           name: formPrefix + actor.name,
           atk: Math.round(baseAtk * rarityPercent / rarityBase * ({ festival: 0.97, armored: 1.05, awakened: 1.04 }[lineage] || 1)),
           hp: Math.round(baseHp * rarityPercent / rarityBase * ({ festival: 1.05, armored: 0.97 }[lineage] || 1)),
           skillId: skill2.id,
           skillName: skill2.name,
           skillEffect: skill2.description,
-          quote: QUOTES[seed % QUOTES.length],
           cutoutUrl,
           fallbackPortrait,
           expressionPortrait: expression,
@@ -5097,7 +5228,96 @@ function buildCatalog(state) {
       });
     });
   }
+  for (const series of seriesList(state)) {
+    const isSystem = series.origin === "system";
+    series.cards.forEach((entry, index) => {
+      const existing = result.get(entry.id);
+      if (existing) {
+        Object.assign(existing, { retired: false, editionSlot: index + 1, number: `${String(index + 1).padStart(3, "0")}/${series.cards.length}` });
+        return;
+      }
+      const actor = state.roster.find((a) => a.id === entry.characterId);
+      if (!actor) return;
+      const tier = RARITIES.indexOf(entry.rarity), seed = hash(entry.id);
+      const classId = entry.classId || (seed % 5 === 4 ? "ex" : CLASS[seed % 4]);
+      const lineage = entry.lineage || series.lineage || "daily";
+      const pool = skillPools[lineage][entry.rarity];
+      const skill2 = entry.skillId ? skillById.get(entry.skillId) : classId === "ex" ? curseSkills[entry.rarity] : pool[hash(entry.id + "/skill") % pool.length];
+      const portrait = actor.standingUrl || actor.artUrl || "";
+      const expression = actor.expressions?.[seed % (actor.expressions.length || 1)] || portrait;
+      const forms = FORMS[lineage];
+      const formPrefix = entry.formPrefix || (isSystem ? forms[hash(entry.id + "/form") % forms.length] : `${series.name}·${["初章", "巡游", "守望", "交锋", "回响", "远征", "誓约"][entry.variant % 7]}${entry.variant >= 7 ? entry.variant + 1 : ""}·`);
+      result.set(entry.id, {
+        id: entry.id,
+        characterId: actor.id,
+        characterName: entry.characterName || actor.name,
+        retired: false,
+        authored: Boolean(entry.authored),
+        classId,
+        rarity: entry.rarity,
+        formKey: entry.id,
+        formPrefix,
+        lineage,
+        formDescription: entry.formDescription || "",
+        characterTraits: actor.characterTraits || [],
+        seriesId: series.id,
+        seriesName: series.name,
+        seriesTheme: isSystem ? "" : series.theme,
+        seriesAccent: series.accent,
+        seriesArt: series.fallbackArt,
+        editionSlot: index + 1,
+        collectionOrder: index + 1,
+        number: `${String(index + 1).padStart(3, "0")}/${series.cards.length}`,
+        name: formPrefix + (entry.characterName || actor.name),
+        atk: Math.round((118 + seed % 16 + (classId === "saber" ? 17 : 0)) * 1.15 ** tier),
+        hp: Math.round((640 + seed % 73 + (classId === "shielder" ? 135 : 0)) * 1.15 ** tier),
+        skillId: skill2.id,
+        skillName: skill2.name,
+        skillEffect: skill2.description,
+        cutoutUrl: expression,
+        fallbackPortrait: portrait,
+        expressionPortrait: expression,
+        characterPortrait: portrait,
+        artLayout: tier < 3 ? "cutout" : "scene",
+        artUrl: expression || series.fallbackArt,
+        sceneSubjectUrl: "",
+        artIndex: actor.artIndex,
+        artStatus: "fallback",
+        craftCost: CRAFT_COST[tier]
+      });
+    });
+  }
   return result;
+}
+function drawCardDetails(rarity2, formPrefix, customForm) {
+  const builtInLineage = Object.keys(FORMS).find((key) => FORMS[key].includes(formPrefix));
+  const isCustom = !builtInLineage && customForm?.name === formPrefix && Boolean(customForm.description);
+  const lineage = builtInLineage || (isCustom ? TIER_THEMES[RARITIES.indexOf(rarity2)] : null);
+  if (!lineage || !RARITIES.includes(rarity2)) throw fault("请选择有效的卡型和等级");
+  const classId = choose([...CLASS, "ex"], Math.random);
+  const pool = isCustom ? standardSkills.filter((skill3) => skill3.rarity === rarity2) : skillPools[lineage][rarity2];
+  const skill2 = classId === "ex" ? curseSkills[rarity2] : choose(pool, Math.random);
+  return {
+    formPrefix,
+    ...isCustom ? { formDescription: customForm.description } : {},
+    lineage,
+    classId,
+    skillId: skill2.id
+  };
+}
+function drawSystemCard(rarity2) {
+  return drawCardDetails(rarity2, choose(builtInForms, Math.random));
+}
+function createAuthoredEntry(seriesId, actor, rarity2, formPrefix, customForm) {
+  return {
+    id: `s${seriesId}-made-${randomUUID()}`,
+    characterId: actor.id,
+    characterName: actor.name,
+    rarity: rarity2,
+    ...drawCardDetails(rarity2, formPrefix, customForm),
+    authored: true,
+    variant: 0
+  };
 }
 function cardView(base, owned, forge) {
   const card = forge ? forge.decorate({ ...base }) : { ...base };
@@ -5150,7 +5370,7 @@ function replaceLegacyCards(pack, catalog) {
   return { ...pack, cardIds, refineId: pack.refineId ? cardIds.at(-1) : null };
 }
 function rollPack(state, catalog, seriesId, kind = "standard", random2 = Math.random, isReady = (id) => state.forge?.[id]?.status === "ready") {
-  const series = getSeries(seriesId);
+  const series = getSeries(seriesId, state);
   const pool = [...catalog.values()].filter((card2) => card2.seriesId === series.id && isDrawable(card2));
   if (!pool.length) throw fault("当前主题弹没有可用卡片", 409);
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 };
@@ -5233,6 +5453,939 @@ function addCard(state, card, { isFoil = false, random: random2 = Math.random } 
     ...revealDelta(card, previous, owned, gain, dustGain)
   };
 }
+
+// forge.mjs
+init_thumbnailCanvas();
+init_classes();
+var CAST_RULES = String.raw`你是《嘶啦！闪卡对决》的卡面插画师。为本次卡牌写英文原画描述。原画以角色为视觉主体，采用竖幅日系潮流丝网印刷风格、利落墨线、分色硬光和局部网点。面部靠上，两角和底部留出排印空间，画面禁止出现文字、卡框和数值。
+
+【人物提示词】凡是有人物的英文段落，第一句必须以该角色的 IP 标签 Name \(Series\) 开头。姓名和原作取自角色资料，已有英文身份标签时沿用其中的姓名和作品拼写，保留作品括号的反斜杠转义。标签必须实际写进生图字段。原创角色或资料未提供作品时，以角色英文名或罗马字姓名开头，省略作品括号，禁止杜撰 IP 或沿用示例的角色。身份之后，用完整句子依次写辨识度高的五官、瞳色、头发与标志物，本卡的服装与配饰，表情、动作与重心，最后写镜头和光线。
+
+【服装与动作】根据角色和本次卡型设计画面，有指定系列主题时融入主题。卡型服装优先于冲突的原设服装，保留角色面容、发型与身份特征。围绕指定的卡型风格自由设计，结合角色气质与职阶自行丰富配色、剪裁与配饰变化以避免同质化；有英文风格要求时保留该短语并在此基础上延展具体服饰，中文自定义卡型转写成具体英文画面。自定义卡型只决定美术，职阶与技能效果以本轮资料为准。SSR 和 UR 定格一个能看出职阶和技能的战斗动作，用视线、肩腰转动、手势与步法表现重心，加入贴合角色的少量道具或局部特效。优先用平视正面或四分之三视角，保持适度透视，确保脸和手势清楚。
+
+【素材规格】白底立绘在身份标签后明确写纯白空景，结尾确认纯白留白、无景物和无投影。英文描述只写可见画面，不加标题、列表或中文。同一段内写清人物、服饰、动作与画面中其他元素的关系。`;
+var OUTPUT_RULE = "【输出格式】只返回一个合法 JSON 对象，顶层使用 {}，严格使用本档示例的字段和结构。所有指定字段必填，禁止额外字段、代码围栏、解释或其他文字。每个字段为 30–160 词、最多 1800 字符的单段英文字符串。";
+var SINGLE_IMAGE_OUTPUT = `${OUTPUT_RULE}
+- imagePrompt 为唯一字段。SSR 写人物与场景同框的完整战斗插画，用简洁的地点、光色与纵深托出人物。N、R、SR 写单人白底立绘。
+
+完整示例（SSR）：
+{"imagePrompt":"Mara Vale has copper hair in a braid, gray eyes and a brass star pin. She lunges down the rain slick steps of an empty station, her indigo coat sweeping sideways as she drives a short spear into a bright arc. A warm overhead lamp illuminates her face against the receding blue platforms."}
+
+完整示例（N、R、SR）：
+{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. She wears an indigo travel coat and carries a folded map at her hip. Shown from the front in soft light, isolated on pure white without scenery or cast shadows."}`;
+var LAYERED_IMAGE_OUTPUT = `${OUTPUT_RULE}
+- imagePrompt 写单人白底立绘，包含服装、战斗动作、随身道具与贴身特效。
+- subjectPrompt 写与立绘匹配的独立无人背景，描述环境、光线和少量环境道具。画面中央留出人物空间，禁止写入角色、角色标签、剪影或人的倒影。
+- 两层保持相同镜头和光向。单独重做一层时，原样返回另一层的已有描述，仅改动目标层，并匹配已有素材的镜头和光向。
+
+完整示例（UR）：
+{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. In an indigo coat over silver armor, she pivots on her rear foot and cuts a tight amber arc with her spear. An eye level three quarter view and hard light from the upper right show her face and grip. Isolated on pure white without scenery or cast shadows.","subjectPrompt":"An empty hilltop colonnade under a violet twilight sky, seen at eye level from a three quarter angle. Broken pale arches and drifting blue motes frame an open center, with distant mountains in cool haze and a clean band of amber light entering from the upper right. The stone steps are empty."}`;
+var SERIES_LOOK = [
+  "a sunlit elevated city crossing, acid-lime reflected light on wet concrete and wind-blown paper tickets",
+  "an editorial fashion stage with chrome reflectors, crimson silk in motion and vermilion confetti",
+  "a rain-dark alloy workshop with exposed titanium frames, hard electric-cyan light and welding sparks",
+  "a faceted black-glass mirror installation where magenta and prismatic edge light refract through smoky quartz"
+];
+var COSTUME = {
+  第一型: "the character's own default appearance",
+  日常型: "relaxed everyday wear with a daily accessory",
+  学徒型: "academy apprentice uniform with a student crest",
+  社团型: "after-school club sportswear with a club emblem",
+  便装型: "off-duty streetwear layers and casual sneakers",
+  睡衣型: "silky off-shoulder sleepwear with delicate lace trim",
+  温泉型: "loosely draped spa robe and bathhouse towel wrap",
+  应援型: "cropped athletic cheerleader outfit with pleated mini skirt",
+  炎夏型: "summer beachwear with a breezy resort cover-up",
+  新春型: "festive new year traditional attire with auspicious motifs",
+  圣夜型: "festive winter holiday coat with plush fur trim",
+  华宴型: "formal gala evening attire with refined jewelry",
+  花嫁型: "ceremonial white wedding attire with floral accents",
+  女仆型: "frilly maid attire with lace apron and thigh-high stockings",
+  旗袍型: "form-fitting high-slit qipao with cutout accents",
+  侍从型: "heraldic squire attire with light armor and buckler",
+  武装型: "engraved knight plate armor with open-faced headgear",
+  异界型: "exotic otherworldly traveler attire with arcane sigils",
+  机能型: "urban tactical techwear with modular straps and gear",
+  怪盗型: "sleek phantom-thief attire with flowing cape and tilted hat",
+  狂战型: "wild strapped leather battle gear with exposed midriff",
+  幻装型: "ethereal translucent fantasy robes with prismatic accents",
+  暗堕型: "revealing dark corrupted battlewear with strap cutouts and glowing fissures",
+  乖离型: "asymmetrical dual-polarity armor with floating prism shards",
+  终焉型: "apocalyptic sovereign cloak and dark crowned regalia",
+  魅魔型: "revealing cutout succubus corset with garter stockings, horns, and bat wings",
+  修女型: "ornate nun habit with sheer veil, high slit, and rosary"
+};
+var cardFields = ["id", "characterId", "characterName", "seriesId", "formPrefix", "formDescription", "rarity", "name", "classId", "skillName", "skillEffect", "cutoutUrl", "seriesTheme", "authored"];
+var take = (value, fields2) => Object.fromEntries(fields2.map((key) => [key, value[key]]));
+var usesCutout = (rank) => ["N", "R", "SR"].includes(rank);
+var isDefaultForm = (card) => card.formPrefix === "第一型";
+var presetOutfit = (card) => card.formDescription || isDefaultForm(card) ? "" : COSTUME[card.formPrefix];
+var REDRAW_COST = 50;
+var PREVIOUS_REDRAW_COST = 100;
+function profileFor(ctx, card) {
+  return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
+}
+function validPrompt(text2) {
+  const words = typeof text2 === "string" && text2.match(/[a-z]+/gi);
+  return words && words.length >= 30 && words.length <= 160 && text2.length <= 1800 && !/[\u3400-\u9fff]/u.test(text2);
+}
+function readEtching(raw, card) {
+  const value = JSON.parse(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "imagePrompt" && key !== "subjectPrompt")) return null;
+  const { imagePrompt, subjectPrompt = "" } = value;
+  const layered = card.rarity === "UR";
+  if (!validPrompt(imagePrompt) || (layered ? !validPrompt(subjectPrompt) : subjectPrompt !== "")) return null;
+  return layered ? { prompt: subjectPrompt, subjectPrompt: imagePrompt } : { prompt: imagePrompt, subjectPrompt };
+}
+async function etch(ctx, card, profile, signal, requirements = {}) {
+  const outfit = presetOutfit(card) || (!isDefaultForm(card) && !card.seriesTheme ? card.formPrefix : "");
+  const layered = card.rarity === "UR";
+  const rules = `${CAST_RULES}
+
+${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
+  const turnData = [
+    `角色「${card.characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
+    card.seriesTheme ? `用户指定系列主题：${card.seriesTheme}` : "",
+    `卡型「${card.formPrefix}」。${card.formDescription ? `用户自定义卡型描述：${card.formDescription}` : isDefaultForm(card) ? `卡型风格要求：${COSTUME[card.formPrefix]}（请直接使用角色自己的默认外观与原设服装，不额外换装）。` : outfit ? `卡型风格要求：${outfit}` : "服装由本次系列主题决定，省略默认卡型服装。"}`,
+    `职阶为${classNames[card.classId]}（${card.classId}），技能「${card.skillName || ""}」的实际结算效果为「${card.skillEffect}」。`
+  ].filter(Boolean).join("\n");
+  const customTask = [
+    requirements.subject ? `用户对${card.rarity === "SSR" ? "插画" : "立绘"}的额外要求：${requirements.subject}。请落实到 imagePrompt。` : "",
+    layered && requirements.background ? `用户对背景的额外要求：${requirements.background}。请落实到 subjectPrompt。` : "",
+    layered && requirements.currentSubject ? `已完成的人物层描述：${requirements.currentSubject}。请在 imagePrompt 原样返回，本次只重做背景。` : "",
+    layered && requirements.currentBackground ? `已完成的背景层描述：${requirements.currentBackground}。请在 subjectPrompt 原样返回，本次只重做立绘。` : "",
+    `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述，按约定 JSON 返回。`
+  ].filter(Boolean).join("\n");
+  const persona = profile.persona || card.characterName;
+  const raw = await ctx.llm.complete(
+    {
+      scope: "card-forge",
+      rules,
+      worldScope: "photo",
+      personas: [persona],
+      characterName: card.characterName,
+      turnData,
+      scanData: [persona, turnData].join("\n"),
+      task: customTask
+    },
+    { responseFormat: "json", thinkingEffort: "low", signal, retry: {
+      accepts: (text2) => {
+        try {
+          return Boolean(readEtching(text2, card));
+        } catch {
+          return false;
+        }
+      },
+      taskSuffix: "\n请按素材规格、字段类型和长度约束修正上一份结果。"
+    } }
+  );
+  return readEtching(raw, card);
+}
+function fallbackBrief(card, appearance) {
+  if (card.seriesTheme || card.formDescription) return {};
+  if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
+  const outfit = isDefaultForm(card) ? "" : COSTUME[card.formPrefix] || "a costume matching the series";
+  const wearing = outfit ? ` wearing ${outfit}` : "";
+  const subject = `Single portrait of ${appearance}${wearing}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
+  const setting = card.seriesTheme === "" ? "a quiet arena with scenery suited to the card form" : SERIES_LOOK[(card.seriesId - 1) % 4];
+  if (usesCutout(card.rarity)) return { prompt: subject };
+  const combatPose = "Eye-level three-quarter view with natural perspective. The lead foot plants in a low fighting stance, shoulders turning as one forearm sweeps up to parry. Signature accessories swing with the turn; a short arc of light follows the blocking arm.";
+  if (card.rarity === "UR") return {
+    prompt: `An unoccupied environment set in ${setting}. Eye-level cinematic illustration, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
+    subjectPrompt: `Single figure, ${appearance}${wearing}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`
+  };
+  return { prompt: `Illustration of ${appearance}${wearing} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
+}
+function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
+  const ledger = ctx.holoCards?.ledger;
+  const entries = /* @__PURE__ */ new Map();
+  const revealed = /* @__PURE__ */ new Map();
+  const live = /* @__PURE__ */ new Map();
+  const controller = new AbortController();
+  const waiting = /* @__PURE__ */ new Map();
+  const redraws = /* @__PURE__ */ new Map();
+  let active2 = null;
+  let activeEntry = null;
+  let hydrated = false;
+  let worker = null;
+  function remember(id, entry) {
+    entries.delete(id);
+    entries.set(id, entry);
+    if (entries.size > 256) entries.delete(entries.keys().next().value);
+    return entry;
+  }
+  function load(id) {
+    if (active2 === id && activeEntry) return activeEntry;
+    if (entries.has(id)) return remember(id, entries.get(id));
+    const stored = ledger ? ledger.load(id) : read()?.forge?.[id];
+    return remember(id, stored ? { ...stored } : null);
+  }
+  function publicEntry(id, entry) {
+    if (!entry) return null;
+    if (entry.previous) return publicEntry(id, entry.previous);
+    const view = {
+      cardId: id,
+      artJobId: id,
+      artStatus: entry.textOnly ? "fallback" : entry.status,
+      artProgress: entry.status === "ready" ? 1 : 0,
+      redrawFailed: Boolean(entry.failedRedraw),
+      artCleanupOnly: Boolean(entry.useStanding)
+    };
+    if (!entry.url) return view;
+    const oldLowRank = !entry.layout && Number(id.split("-").at(-1)) <= 2;
+    view.artUrl = entry.url;
+    view.artLayout = entry.layout || (oldLowRank ? "cutout" : "scene");
+    view.sceneSubjectUrl = entry.layout === "layered" ? entry.subjectUrl : "";
+    if (entry.layout === "cutout") view.cutoutUrl = entry.url;
+    return view;
+  }
+  function lookup(id) {
+    const view = revealed.has(id) ? revealed.get(id) : publicEntry(id, load(id));
+    if (redraws.has(id)) return {
+      ...view,
+      cardId: id,
+      artJobId: id,
+      artStatus: "pending",
+      artProgress: 0,
+      ...live.get(id),
+      redrawPending: true,
+      redrawFailed: false,
+      artCleanupOnly: false
+    };
+    return view && { ...view, ...live.get(id), redrawPending: false };
+  }
+  function finishedPrint(id) {
+    const view = publicEntry(id, load(id));
+    return view?.artStatus === "ready" && view.artUrl ? view : null;
+  }
+  function publish(id, extra2, paidRedraw = false) {
+    if (revealed.has(id) || redraws.has(id) || paidRedraw) {
+      ctx.events?.emit("holo-forge", versionPrintAssets({ ...lookup(id), ...extra2 }));
+    }
+  }
+  function store(entry) {
+    if (ledger) ledger.save(entry);
+    else update((state) => {
+      const id = entry.card.id, previous = state.forge?.[id];
+      if (!entry.useStanding && !entry.textOnly && entry.status !== "pending" && previous?.status === "pending" && !previous.textOnly && Object.hasOwn(state.cards || {}, id)) {
+        const unread = state.tray ||= [];
+        if (!unread.includes(id)) unread.push(id);
+      }
+      (state.forge ||= {})[id] = { ...entry };
+    });
+    remember(entry.card.id, entry);
+    if (revealed.has(entry.card.id)) revealed.set(entry.card.id, publicEntry(entry.card.id, entry));
+  }
+  function progress(id, change) {
+    if (controller.signal.aborted) return;
+    live.set(id, { ...live.get(id), ...change });
+    publish(id);
+  }
+  async function run(entry) {
+    const { card } = entry;
+    const signal = controller.signal;
+    if (entry.textOnly || !ctx.holoCards) return;
+    if (!needsGeneratedArt(card.rarity) && !entry.version) {
+      entry.textOnly = true;
+      return;
+    }
+    const layout = usesCutout(card.rarity) ? "cutout" : card.rarity === "UR" ? "layered" : "scene";
+    const part = layout === "cutout" ? "subject" : layout === "layered" ? "background" : "scene";
+    const cachedArt = ctx.holoCards.cached(card.id, part, entry.version);
+    if (layout === "layered") entry.subjectUrl = ctx.holoCards.cached(card.id, "subject", entry.version) || "";
+    if (cachedArt && (layout !== "layered" || entry.subjectUrl)) {
+      Object.assign(entry, { url: cachedArt, layout });
+      return;
+    }
+    if (!ctx.holoCards.available?.()) return;
+    if (entry.briefLayout !== layout || !entry.prompt) {
+      delete entry.prompt;
+      delete entry.subjectPrompt;
+      const profile = profileFor(ctx, card);
+      let brief;
+      if (ctx.llm && (profile.persona || entry.previous)) {
+        try {
+          brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(12e4)]));
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+      Object.assign(entry, brief || fallbackBrief(card, profile.appearance), { briefLayout: layout });
+      store(entry);
+    }
+    if (!entry.prompt || layout === "layered" && !entry.subjectPrompt) return;
+    async function render(part2, prompt) {
+      const cached = ctx.holoCards.cached(card.id, part2, entry.version);
+      if (cached) return cached;
+      const outfit = presetOutfit(card);
+      if (part2 !== "background" && outfit && !prompt.toLowerCase().includes(outfit)) {
+        prompt += ` Required costume and accessories: ${outfit}.`;
+      }
+      const subjectPass = part2 === "subject" && layout === "layered";
+      const generated = await ctx.holoCards.render(card, prompt, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(24e4)]),
+        onSubmitted(remote) {
+          if (!signal.aborted) {
+            entry.remote = remote;
+            store(entry);
+          }
+        },
+        onProgress(event) {
+          if (!Number.isFinite(event.progress)) return;
+          const fraction = Math.min(1, Math.max(0, event.progress));
+          const pct = 0.12 + 0.84 * (layout === "layered" ? (fraction + (subjectPass ? 0 : 1)) / 2 : fraction);
+          if (pct > (live.get(card.id)?.artProgress || 0) + 0.025) progress(card.id, { artProgress: pct });
+        }
+      }, part2);
+      signal.throwIfAborted();
+      if (!generated?.url) throw Error("生图服务未返回卡面");
+      return generated.url;
+    }
+    if (layout === "layered") {
+      entry.subjectUrl = await render("subject", entry.subjectPrompt);
+      store(entry);
+    }
+    entry.url = await render(part, entry.prompt);
+    entry.layout = layout;
+  }
+  async function drain() {
+    while (waiting.size && !controller.signal.aborted) {
+      let id, best = Infinity;
+      for (const [key, priority] of waiting) {
+        if (priority < best) {
+          id = key;
+          best = priority;
+        }
+        if (priority === 0) break;
+      }
+      waiting.delete(id);
+      const request = redraws.get(id);
+      let entry = load(id);
+      if (request && entry?.version !== request.version) {
+        const previous = entry ? {
+          ...take(entry, ["url", "subjectUrl", "layout", "version"]),
+          card: { id },
+          status: entry.url ? "ready" : "fallback"
+        } : { card: { id }, status: "fallback" };
+        entry = { card: take(request.card, cardFields), version: request.version, previous, status: "pending" };
+        store(entry);
+      }
+      if (!entry) continue;
+      active2 = id;
+      activeEntry = entry;
+      try {
+        await run(entry);
+      } catch {
+      }
+      if (controller.signal.aborted) return;
+      entry.status = entry.url && entry.layout ? "ready" : "fallback";
+      if (request && entry.status !== "ready") {
+        entry = { ...entry.previous, failedRedraw: request.version };
+      } else {
+        delete entry.previous;
+      }
+      if (entry.status === "ready") {
+        delete entry.remote;
+        delete entry.prompt;
+        delete entry.subjectPrompt;
+      }
+      if (entry.status === "ready" || entry.textOnly) {
+        if (entry.card.rarity === "N") delete entry.prompt;
+        entry.card = { id };
+      }
+      entry.retryAfter = Date.now() + 5 * 6e4;
+      live.delete(id);
+      store(entry);
+      if (request) finishRedraw(id, request.version, Boolean(entry.failedRedraw));
+      activeEntry = entry;
+      if (entry.status === "ready" && !entry.failedRedraw) onPrintReady?.(id);
+      publish(id, request && entry.failedRedraw ? { tickets: read().wallet.tickets } : void 0, Boolean(request));
+      active2 = null;
+      activeEntry = null;
+    }
+  }
+  function start() {
+    if (worker || controller.signal.aborted || !waiting.size) return;
+    worker = Promise.resolve().then(drain).catch((error) => {
+      if (!controller.signal.aborted) console.warn("[holo-card-arena] 卡面存档写入失败", error.message);
+    }).finally(() => {
+      worker = null;
+      active2 = null;
+      activeEntry = null;
+      start();
+    });
+  }
+  function schedule(id, entry) {
+    waiting.set(id, entry.textOnly ? 2 : entry.idle ? 1 : 0);
+  }
+  function resume() {
+    if (hydrated) return;
+    const shouldResume = (id, job) => !isLegacyCard(id) && (!job.idle || /-[0-2]$/.test(id));
+    if (ledger) {
+      ledger.migrate();
+      for (const job of ledger.pending()) if (shouldResume(job.id, job)) schedule(job.id, job);
+    } else {
+      for (const [id, entry] of Object.entries(read()?.forge || {})) {
+        if (entry?.card?.id === id && entry.status === "pending" && shouldResume(id, entry)) schedule(id, entry);
+      }
+    }
+    hydrated = true;
+    start();
+  }
+  function finishRedraw(id, version, failed) {
+    if (failed) {
+      try {
+        ctx.holoCards?.discardFailedRedraw?.(id, version);
+      } catch (error) {
+        console.warn("[holo-card-arena] 重绘残图清理失败", error.message);
+      }
+    }
+    update((state) => {
+      if (state.redraws?.[id] !== version) return;
+      if (failed) state.wallet.tickets += state.redrawCosts?.[id] ?? PREVIOUS_REDRAW_COST;
+      delete state.redraws[id];
+      if (state.redrawCosts) delete state.redrawCosts[id];
+    });
+    redraws.delete(id);
+  }
+  function redraw(card, version) {
+    const id = card.id;
+    const entry = load(id);
+    if (entry?.failedRedraw === version || entry?.version === version && entry.status === "ready") {
+      finishRedraw(id, version, entry.failedRedraw === version);
+      return;
+    }
+    if (redraws.has(id)) return;
+    redraws.set(id, { card, version });
+    waiting.set(id, 0);
+    start();
+    publish(id);
+  }
+  function queue(card, { idle = false } = {}) {
+    resume();
+    if (controller.signal.aborted || !needsGeneratedArt(card?.rarity)) return false;
+    const id = card.id;
+    if (active2 === id || redraws.has(id) || waiting.has(id) && (idle || waiting.get(id) === 0)) return false;
+    const entry = load(id) || {};
+    if (entry.status === "ready" && !entry.textOnly) return false;
+    if (entry.retryAfter > Date.now() && !entry.textOnly) return false;
+    Object.assign(entry, { card: take(card, cardFields), textOnly: false, idle, status: "pending" });
+    delete entry.failedRedraw;
+    delete entry.useStanding;
+    store(entry);
+    schedule(id, entry);
+    start();
+    publish(id);
+    return true;
+  }
+  return {
+    resume,
+    queue,
+    redraw,
+    lookup,
+    finishedPrint,
+    installPrint(entry) {
+      store(entry);
+      onPrintReady?.(entry.card.id);
+    },
+    tray(state) {
+      const ids = ledger ? ledger.tray() : [
+        ...(state.tray || []).filter((id) => !state.forge?.[id]?.useStanding),
+        ...Object.entries(state.forge || {}).filter(([, entry]) => !entry.useStanding && !entry.textOnly && entry.status === "pending").map(([id]) => id)
+      ];
+      return [.../* @__PURE__ */ new Set([...ids, ...redraws.keys()])].filter((id) => !isLegacyCard(id) && Object.hasOwn(state.cards || {}, id));
+    },
+    seen(ids, state) {
+      const owned = new Set(ids.filter((id) => typeof id === "string" && Object.hasOwn(state.cards || {}, id) && !redraws.has(id)));
+      if (!owned.size) return;
+      if (ledger) ledger.seen([...owned]);
+      else update((latest) => {
+        latest.tray = (latest.tray || []).filter((id) => !owned.has(id) || !["ready", "fallback"].includes(latest.forge?.[id]?.status));
+      });
+    },
+    // Only owned cards receive live previews of the job's progress.
+    decorate(card) {
+      if (!revealed.has(card.id)) revealed.set(card.id, publicEntry(card.id, load(card.id)));
+      return { ...card, ...lookup(card.id) };
+    },
+    jobs: (ids) => Array.from(ids || [], (id) => lookup(id)).filter(Boolean),
+    isIdle: () => !active2 && !waiting.size && Boolean(ctx.holoCards?.idle?.()),
+    async dispose() {
+      controller.abort();
+      waiting.clear();
+      live.clear();
+      await worker;
+    }
+  };
+}
+
+// seriesStudio.mjs
+var COVER_RULES = `你是角色卡包的封面插画师。为指定系列设计一张无字竖幅主题插画，只有指定主角入镜，人物面部靠上，底部留排印空间。遵循角色五官、发型和标志物，服装、场景、道具体现用户的系列主题。采用日系漫画墨线、分色硬光与少量印刷网点。不要画卡框、包装袋、文字或数值。
+只返回一个合法 JSON 对象，顶层为 {}。所有字段必填，严格按示例结构输出，禁止代码围栏、解释或额外字段。
+{"imagePrompt":"A silver-haired courier in a blue summer shirt stands beside a seaside kiosk, holding a glass soda bottle. Her familiar star hairpin catches the sunlight. Ocean waves and a striped parasol frame her face in the upper half. Vertical anime screenprint illustration, crisp ink contours, hard separated colors, generous quiet space at the bottom, no text or borders."}
+imagePrompt 为 40–180 个英文单词的完整插画提示词，包含主角身份外观、符合指定主题的服饰、动作、场景和光线；不可出现本系列以外的人物。`;
+var TYPE_RULES = `你负责为角色卡牌系列筛选已有卡型。按系列描述中的题材、服装、活动和场景，从候选中选出所有适合本系列的卡型。没有特别贴合的专门卡型时，可选择最相近且不冲突的通用卡型。
+只返回一个合法的 JSON 对象，顶层为 {}，严格使用示例字段。cardTypes 必填，是至少含一个元素且无重复项的字符串数组。每项必须逐字使用候选中的卡型名称。禁止代码围栏、解释或额外字段。
+{"cardTypes":["炎夏型","便装型"]}`;
+var builtInTypes = Object.values(FORMS).flat().map((name2) => ({ name: name2, description: COSTUME[name2] }));
+var pick = (items) => items[Math.floor(Math.random() * items.length)];
+var drawFrom = (cardTypes, customForms) => (rarity2) => {
+  const name2 = pick(cardTypes);
+  return drawCardDetails(rarity2, name2, customForms?.find((form) => form.name === name2));
+};
+function registerSeriesStudio({ ctx, get, post, read, ensure, checkMutation, mutateOnce }) {
+  const controller = new AbortController();
+  const coverJobs = /* @__PURE__ */ new Map();
+  const publishing = /* @__PURE__ */ new Set();
+  ctx.router.post("/series/cover/upload", async (req, res, next) => {
+    try {
+      ensure();
+      const url = await ctx.holoCards.saveSeriesCover(req.body?.data);
+      res.json({ url });
+    } catch (error) {
+      next(error);
+    }
+  });
+  const touch = (state) => {
+    refreshManifests(state);
+    state.rosterVersion = (state.rosterVersion || 0) + 1;
+    state.cardsVersion = (state.cardsVersion || 0) + 1;
+  };
+  get("/series/studio", () => {
+    const state = ensure(true);
+    const actors = state.roster.filter((a) => a.active !== false).map(({ id, name: name2 }) => ({ id, name: name2 })).sort(compareCharacterNames);
+    return { actors, nextSeriesId: state.nextSeriesId || 7 };
+  });
+  post("/series/target", (body, present) => {
+    mutateOnce("series-target", body, [body.seriesId], (state) => {
+      if (!state.series.some((s) => s.id === body.seriesId && s.cards.length)) throw new Error("系列尚未发行");
+      state.collectingSeriesId = body.seriesId;
+    });
+    return { state: present() };
+  });
+  post("/series/publish", async (body, present) => {
+    const args = [body.name, body.theme, body.characterIds, body.coverUrl, body.coverCharacterId, body.accent, body.randomCharacters];
+    const { token, prior } = checkMutation("series-publish", body, args);
+    if (prior) return { state: present(null), seriesId: prior.value };
+    if (publishing.has(token)) throw fault("系列正在发行中，请稍候", 409);
+    const saved = ensure(true);
+    const input = validateSeriesInput(body, saved.roster);
+    validateCover(input.coverUrl);
+    publishing.add(token);
+    try {
+      const customForms = saved.customForms || [];
+      const cardTypes = await selectCardTypes(input, [...builtInTypes, ...customForms]);
+      ensure(true);
+      const { value: seriesId } = mutateOnce("series-publish", body, args, (state) => {
+        const current = validateSeriesInput(body, state.roster);
+        const id = state.nextSeriesId++;
+        state.series.push(makeSeries(id, { ...current, cardTypes }, "custom", drawFrom(cardTypes, customForms)));
+        touch(state);
+        return id;
+      });
+      return { state: present(null), seriesId };
+    } finally {
+      publishing.delete(token);
+    }
+  });
+  async function selectCardTypes({ name: name2, theme }, candidates) {
+    const turnData = `系列名称：${name2}
+系列描述：${theme}
+可用卡型：
+${candidates.map(({ name: name3, description }) => `- ${name3}：${description}`).join("\n")}`;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e4)]);
+    const raw = await ctx.llm.complete(
+      {
+        scope: "series-types",
+        rules: TYPE_RULES,
+        worldScope: "photo",
+        turnData,
+        scanData: `系列名称：${name2}
+系列描述：${theme}`,
+        task: `根据用户指定的系列描述「${theme}」筛选适合的卡型，严格返回 cardTypes JSON 对象。`
+      },
+      { responseFormat: "json", thinkingEffort: "low", signal }
+    );
+    signal.throwIfAborted();
+    let result;
+    try {
+      result = JSON.parse(raw);
+    } catch {
+    }
+    const types = result?.cardTypes;
+    const names = new Set(candidates.map((type2) => type2.name));
+    if (!result || Object.keys(result).length !== 1 || !Array.isArray(types) || !types.length || new Set(types).size !== types.length || types.some((type2) => !names.has(type2))) {
+      throw fault("模型未返回有效的卡型列表，请重试发行", 502);
+    }
+    return types;
+  }
+  post("/series/expand", (body, present) => {
+    mutateOnce("series-expand", body, [body.seriesId, body.count], (state) => {
+      const series = state.series.find((s) => s.id === body.seriesId && s.origin === "custom");
+      if (!series) throw new Error("请选择自定义系列");
+      if (!Number.isInteger(body.count) || body.count < 20 || body.count > 100 || series.cards.length + body.count > 1e3) throw new Error("每次可追加 20–100 张，系列最多 1000 张");
+      const actors = series.characterIds.map((id) => state.roster.find((a) => a.id === id)).filter(Boolean);
+      if (!actors.length) throw new Error("没有可用角色");
+      appendSeriesCards(series, body.count, actors, series.cardTypes?.length ? drawFrom(series.cardTypes, state.customForms) : void 0);
+      touch(state);
+    });
+    return { state: present(null) };
+  });
+  post("/series/cover", (body, present) => {
+    mutateOnce("series-cover", body, [body.seriesId, body.coverUrl, body.accent, body.coverCharacterId], (state) => {
+      const series = state.series.find((s) => s.id === body.seriesId && s.origin === "custom");
+      if (!series) throw new Error("请选择自定义系列");
+      validateCover(body.coverUrl, series.coverUrl);
+      series.coverUrl = body.coverUrl;
+      series.coverCharacterId = state.roster.some((actor) => actor.id === body.coverCharacterId) ? body.coverCharacterId : null;
+      if (SERIES_COLORS.includes(body.accent)) series.accent = body.accent;
+      series.coverRevision++;
+    });
+    return { state: present() };
+  });
+  get("/series/cover/job/:id", (req) => ({ job: coverJobs.get(req.params.id)?.job || null }));
+  post("/series/cover/discard", (body) => {
+    coverJobs.get(body.id)?.controller.abort();
+    coverJobs.delete(body.id);
+    return {};
+  });
+  post("/series/cover/generate", (body) => {
+    const state = read();
+    const series = state.series?.find((item) => item.id === body.seriesId && item.origin === "custom");
+    if (body.seriesId != null && !series) throw fault("请选择自定义系列");
+    const input = validateSeriesInput(series ? { ...series, coverCharacterId: body.coverCharacterId, randomCharacters: true } : body, state.roster);
+    input.coverCharacterId ??= pick(input.actors).id;
+    if (!ctx.holoCards?.available()) throw new Error("生图服务暂不可用，可上传封面");
+    const job = { id: randomUUID2(), status: "pending" };
+    const taskController = new AbortController();
+    const signal = AbortSignal.any([controller.signal, taskController.signal, AbortSignal.timeout(3e5)]);
+    coverJobs.set(job.id, { job, controller: taskController });
+    void generateCover(input, job, signal).finally(() => {
+      if (coverJobs.has(job.id)) setTimeout(() => coverJobs.delete(job.id), 6e5).unref();
+    });
+    return { job };
+  });
+  async function generateCover(input, job, signal) {
+    try {
+      const profile = ctx.holoCards.profile(input.coverCharacterId, { variant: "full" });
+      const persona = profile?.persona || "";
+      const turnData = `系列名称：${input.name}。用户指定主题：${input.theme}。仅描绘指定主角，其他角色不入镜。`;
+      const raw = await ctx.llm.complete(
+        {
+          scope: "series-cover",
+          rules: COVER_RULES,
+          worldScope: "photo",
+          personas: [persona],
+          turnData,
+          scanData: [persona, turnData].join("\n"),
+          task: `为「${input.name}」创作封面插画，必须落实用户指定主题：${input.theme}。严格返回 imagePrompt JSON 对象。`
+        },
+        { responseFormat: "json", thinkingEffort: "low", signal }
+      );
+      signal.throwIfAborted();
+      const parsed = JSON.parse(raw);
+      const words = parsed?.imagePrompt?.match(/[a-z]+/gi)?.length || 0;
+      if (Array.isArray(parsed) || Object.keys(parsed).length !== 1 || words < 40 || words > 180 || /[\u3400-\u9fff]/u.test(parsed.imagePrompt)) throw new Error("封面描述未通过校验，请重试");
+      const result = await ctx.holoCards.renderSeriesCover(input.coverCharacterId, parsed.imagePrompt, signal);
+      signal.throwIfAborted();
+      if (!result?.url) throw new Error("封面生成未返回图片");
+      Object.assign(job, { status: "ready", url: result.url, characterId: input.coverCharacterId });
+    } catch (error) {
+      Object.assign(job, { status: "failed", error: error.name === "TimeoutError" ? "封面制作超时，请重试" : String(error.message).slice(0, 200) });
+    }
+  }
+  return { dispose: () => {
+    controller.abort();
+    coverJobs.clear();
+  } };
+}
+
+// cardStudio.mjs
+init_thumbnailCanvas();
+var extra = (value) => {
+  if (value == null) return "";
+  if (typeof value !== "string" || value.length > 1200) throw fault("额外要求请控制在 1200 字以内");
+  return value.trim();
+};
+var DRAFT_ID = "holo-card-arena-card-draft";
+var validId = (id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+var matches = (work, selection) => work && ["characterId", "seriesId", "rarity", "formPrefix"].every((key) => work.card[key] === selection[key]);
+function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) {
+  let running;
+  function saveDraft(state) {
+    const old = ctx.db.load(DRAFT_ID);
+    ctx.db.write(DRAFT_ID, "卡牌制作草稿", state, old?.revision ?? 0);
+  }
+  function readDraft() {
+    const state = ctx.db.load(DRAFT_ID)?.state ?? {};
+    const job = state.work?.job;
+    if (job?.status === "pending" && running?.id !== job.id) {
+      Object.assign(job, { status: "failed", phase: "", error: "生成服务已重启，请重新生成。" });
+      saveDraft(state);
+    }
+    return state;
+  }
+  function visibleDraft(state = readDraft()) {
+    if (!state.work) return { selection: state.selection ?? null, work: null };
+    const { subjectPrompt, backgroundPrompt, entry, ...work } = state.work;
+    return { selection: state.selection, work };
+  }
+  const selection = (body, state) => {
+    const series = state.series.find((s) => s.id === body.seriesId);
+    const actor = state.roster.find((a) => a.id === body.characterId && a.active !== false);
+    if (!series || series.cards.length >= 1e3) throw fault("请选择未满 1000 张的系列");
+    if (!actor) throw fault("请选择可用角色");
+    const customForm = state.customForms?.find((form) => form.name === body.formPrefix);
+    if (!RARITIES.includes(body.rarity) || !Object.values(FORMS).flat().includes(body.formPrefix) && !customForm) throw fault("请选择有效的卡型和等级");
+    return { series, actor, customForm };
+  };
+  function draft(body, prior) {
+    if (matches(prior, body)) return prior;
+    const state = read();
+    const { series, actor, customForm } = selection(body, state);
+    const entry = createAuthoredEntry(series.id, actor, body.rarity, body.formPrefix, customForm);
+    const draftSeries = { ...series, cards: [...series.cards, entry] };
+    const card = buildCatalog({ ...state, series: [draftSeries] }).get(entry.id);
+    return { id: entry.id, entry, card, subjectUrl: "", backgroundUrl: "" };
+  }
+  const editing = (body) => ({
+    characterId: body.characterId,
+    seriesId: body.seriesId,
+    rarity: body.rarity,
+    formPrefix: body.formPrefix,
+    subjectExtra: extra(body.subjectExtra),
+    backgroundExtra: body.rarity === "UR" ? extra(body.backgroundExtra) : ""
+  });
+  const forms = (state) => [.../* @__PURE__ */ new Set([...Object.values(FORMS).flat(), ...(state.customForms || []).map((form) => form.name)])];
+  get("/card-studio", () => ({
+    actors: read().roster.filter((a) => a.active !== false).map(({ id, name: name2 }) => ({ id, name: name2 })).sort(compareCharacterNames),
+    forms: forms(read()),
+    customForms: read().customForms || [],
+    rarities: RARITIES,
+    ...visibleDraft()
+  }));
+  get("/card-studio/work", () => visibleDraft());
+  post("/card-studio/draft", (body) => {
+    const saved = readDraft();
+    if (running || (saved.work?.id ?? null) !== body.cardId) throw fault("草稿已更新，请重新打开制作器", 409);
+    selection(body, read());
+    saveDraft({ ...saved, selection: editing(body) });
+    return {};
+  });
+  post("/card-studio/clear", (body) => {
+    const work = readDraft().work;
+    if ((work?.id ?? null) !== body.cardId) throw fault("草稿已更新，请重新打开制作器", 409);
+    saveDraft({});
+    running?.controller.abort();
+    running = null;
+    return visibleDraft({});
+  });
+  post("/card-studio/preview", (body) => {
+    if (running) throw fault("图片正在制作，请等待完成", 409);
+    const state = { selection: editing(body), work: draft(body, readDraft().work) };
+    saveDraft(state);
+    return visibleDraft(state);
+  });
+  post("/card-studio/forms", (body, present) => {
+    let name2 = typeof body.name === "string" ? body.name.normalize("NFKC").trim() : "";
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    if (name2 && !name2.endsWith("型")) name2 += "型";
+    if (name2.length < 2 || name2.length > 16 || /[\s\p{Cc}<>]/u.test(name2)) throw fault("卡型名称需为 2–16 字，以「型」结尾，不含空格或特殊控制字符");
+    if (!description || description.length > 1200) throw fault("请填写卡型描述，最多 1200 字");
+    const { value: form } = mutateOnce("card-studio-form", body, [name2, description], (state) => {
+      if (forms(state).some((value) => value.toLocaleLowerCase() === name2.toLocaleLowerCase())) throw fault("这个卡型已存在，请换一个名称", 409);
+      const form2 = { name: name2, description };
+      (state.customForms ||= []).push(form2);
+      return form2;
+    });
+    return { state: present(), form, forms: forms(read()), customForms: read().customForms || [] };
+  });
+  post("/card-studio/generate", (body) => {
+    if (!validId(body.generationId)) throw fault("制作任务无效，请重试");
+    const layered = body.rarity === "UR";
+    if (!(layered ? ["card", "subject", "background"] : ["card", "subject"]).includes(body.part)) throw fault("请选择要生成的素材");
+    const saved = readDraft();
+    const prior = saved.work;
+    if (prior?.job?.id === body.generationId) return visibleDraft(saved);
+    if (running) throw fault("图片正在制作，请等待完成", 409);
+    if (!ctx.holoCards?.available() || !ctx.holoCards.ledger || !ctx.llm) throw fault("生图服务暂不可用，请检查生图与模型设置");
+    if (body.part === "background" && (!matches(prior, body) || !(prior.subjectUrl || prior.backgroundUrl))) {
+      throw fault("请先生成 UR 卡面");
+    }
+    const settings = editing(body);
+    const work = draft(body, prior);
+    const part = layered && (body.part === "card" || !work.subjectUrl && !work.backgroundUrl) ? "both" : body.part === "background" ? "background" : "subject";
+    work.job = { id: body.generationId, part, status: "pending", phase: "正在编写画面描述" };
+    const state = { selection: settings, work };
+    saveDraft(state);
+    const task = { id: body.generationId, controller: new AbortController() };
+    running = task;
+    void generate(state, task).catch((error) => console.error("[holo-card-arena] 制卡草稿保存失败", error.message));
+    return visibleDraft(state);
+  });
+  async function generate(state, task) {
+    const { work, selection: { subjectExtra, backgroundExtra } } = state;
+    const signal = AbortSignal.any([task.controller.signal, AbortSignal.timeout(3e5)]);
+    const job = work.job;
+    const ledger = ctx.holoCards.ledger;
+    const layered = work.card.rarity === "UR";
+    try {
+      const profile = ctx.holoCards.profile(work.card.characterId);
+      const brief = await etch(ctx, work.card, profile || {}, signal, {
+        subject: job.part !== "background" ? subjectExtra : "",
+        background: job.part !== "subject" ? backgroundExtra : "",
+        currentSubject: job.part === "background" ? work.subjectPrompt : "",
+        currentBackground: layered && job.part === "subject" ? work.backgroundPrompt : ""
+      });
+      signal.throwIfAborted();
+      if (!brief) throw fault("画面描述未通过校验，请重试");
+      const layers = [];
+      if (job.part !== "background") layers.push({
+        slot: "subject",
+        part: work.card.rarity === "SSR" ? "scene" : "subject",
+        prompt: layered ? brief.subjectPrompt : brief.prompt
+      });
+      if (job.part !== "subject") layers.push({ slot: "background", part: "background", prompt: brief.prompt });
+      ledger.save({ card: { id: work.id }, version: job.id, status: "pending", idle: true, studio: true });
+      job.phase = job.part === "both" ? "正在生成立绘与背景" : job.part === "background" ? "正在生成背景" : "正在生成立绘并处理图片";
+      saveDraft(state);
+      const results = await Promise.allSettled(layers.map(async ({ slot, part, prompt }) => {
+        const result = await ctx.holoCards.render(work.card, prompt, { signal }, part);
+        if (!result?.url) throw fault("生图服务未返回图片，请重试");
+        return { slot, prompt, url: result.url };
+      }));
+      signal.throwIfAborted();
+      const failed = results.find((result) => result.status === "rejected");
+      if (!failed || !(work.subjectUrl && work.backgroundUrl)) {
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
+          const { slot, prompt, url } = result.value;
+          Object.assign(work, { [slot + "Prompt"]: prompt, [slot + "Url"]: url });
+        }
+      }
+      if (failed) throw failed.reason;
+      ledger.save({ card: { id: work.id }, status: "fallback", idle: true, studio: true });
+      Object.assign(job, { status: "ready", phase: "" });
+    } catch (error) {
+      try {
+        ledger.save({ card: { id: work.id }, status: "fallback", idle: true, studio: true });
+      } catch {
+      }
+      const message = error.name === "TimeoutError" ? "图片制作超时，请重试" : error.status >= 400 && error.status < 500 ? error.message : error.gameMessage || "图片制作失败，请检查模型和生图服务后重试";
+      Object.assign(job, { status: "failed", error: String(message).slice(0, 240) });
+    } finally {
+      if (running === task) {
+        running = null;
+        saveDraft(state);
+      }
+    }
+  }
+  post("/card-studio/publish", (body, present) => {
+    const { value: cardId2 } = mutateOnce("card-studio-publish", body, [body.cardId], (state) => {
+      const work = readDraft().work;
+      if (!work || work.id !== body.cardId) throw fault("本次制作已结束，请重新打开制作器", 409);
+      if (work.job?.status === "pending") throw fault("请等待图片制作完成");
+      if (!work.subjectUrl || work.card.rarity === "UR" && !work.backgroundUrl) throw fault("请先完成所需图片");
+      const { series } = selection(work.card, state);
+      const layered = work.card.rarity === "UR";
+      forge.installPrint({
+        card: { id: work.id },
+        status: "ready",
+        version: work.id,
+        layout: layered ? "layered" : work.card.rarity === "SSR" ? "scene" : "cutout",
+        url: layered ? work.backgroundUrl : work.subjectUrl,
+        subjectUrl: layered ? work.subjectUrl : ""
+      });
+      series.cards.push(work.entry);
+      if (!series.characterIds.includes(work.entry.characterId)) series.characterIds.push(work.entry.characterId);
+      series.revision = (series.revision || 0) + 1;
+      refreshManifests(state);
+      state.rosterVersion = (state.rosterVersion || 0) + 1;
+      state.cardsVersion = (state.cardsVersion || 0) + 1;
+      return work.id;
+    });
+    if (readDraft().work?.id === cardId2) saveDraft({});
+    return { state: present(null), cardId: cardId2 };
+  });
+  return { dispose: () => {
+    running?.controller.abort();
+    running = null;
+  } };
+}
+
+// season.mjs
+init_thumbnailCanvas();
+var trends = [
+  ["festival", "特辑·华彩盛典", "带至少 1 张盛典系卡获胜", "胜利奖券 +40%", "盛典系卡本场攻击和生命 +15%"],
+  ["upset", "爆冷赏金赛", "带至少 1 张 N 卡获胜", "额外获得 30 闪粉"],
+  ["light", "轻装上阵", "出战卡全部为 SR 或以下稀有度", "本场奖券 ×2"],
+  ["bonds", "羁绊狂欢", "在 3v3 车轮战中激活至少 2 条羁绊并获胜", "卡包进度 +1，集满 3 格获得标准包"]
+];
+function seasonView(state) {
+  const matches2 = state.matches || 0;
+  const cycle = Math.floor(matches2 / 3);
+  const refreshed = state.trendRefreshCycle === cycle;
+  const [id, name2, objective, reward, modifier] = trends[(cycle + (state.trendOffset || 0)) % trends.length];
+  const description = [modifier, objective, reward].filter(Boolean).join("，");
+  return {
+    matches: matches2,
+    trend: { id, name: name2, description, objective, reward, modifier, left: 3 - matches2 % 3, refreshed },
+    relayStreak: state.relayStreak || 0,
+    packProgress: state.packProgress || 0
+  };
+}
+function refreshTrend(state) {
+  state.trendRefreshCycle = Math.floor((state.matches || 0) / 3);
+  state.trendOffset = (state.trendOffset || 0) + 1;
+}
+function battlePrizes(state, battle, dealPack, random2 = Math.random) {
+  const team = battle.fighters.filter((c) => c.side === "player");
+  const { won, score } = battle.result;
+  const relay = isTeamMode(battle.mode);
+  const { bonds, bonusPercent } = teamBonds(relay ? team : []);
+  const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12));
+  const trend = battle.trend;
+  let tickets = base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35;
+  let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0;
+  if (trend === "festival" && won && team.some((c) => c.lineage === "festival")) tickets *= 1.4;
+  if (trend === "upset" && won && team.some((c) => c.rarity === "N")) dust += 30;
+  if (trend === "light" && team.every((c) => ["N", "R", "SR"].includes(c.rarity))) tickets *= 2;
+  const extraPacks = [];
+  const extra2 = (kind) => extraPacks.push(dealPack(state, battle.rewardSeriesId || rewardSeriesId(state), kind));
+  let packProgress = state.packProgress || 0;
+  if (trend === "bonds" && won && bonds.length >= 2) {
+    packProgress++;
+    if (packProgress >= 3) {
+      packProgress -= 3;
+      extra2("standard");
+    }
+  }
+  let relayStreak = state.relayStreak || 0;
+  if (relay) {
+    relayStreak = won ? relayStreak + 1 : 0;
+    if (won && random2() < 0.2) extra2("standard");
+    if (won && relayStreak % 3 === 0) extra2("premium");
+  }
+  return { tickets: Math.round(tickets), dust, extraPacks, bonusPercent, packProgress, relayStreak };
+}
+function advanceSeason(state, battle, catalog) {
+  const team = battle.fighters.filter((c) => c.side === "player");
+  const { packProgress, relayStreak } = battle.prizes;
+  state.packProgress = packProgress;
+  state.relayStreak = relayStreak;
+  state.matches = (state.matches || 0) + 1;
+  const used = new Set(team.map((c) => c.id));
+  for (const [id, owned] of Object.entries(state.cards)) {
+    const card = catalog.get(id);
+    if (!card) continue;
+    const max = maxStamina(card.rarity), played = used.has(id);
+    owned.stamina = Math.min(max, Math.max(0, (owned.stamina ?? max) + (played ? -1 : 1)));
+  }
+}
+
+// index.mjs
+init_classes();
+import { randomBytes, randomUUID as randomUUID3 } from "node:crypto";
 
 // arena.mjs
 init_thumbnailCanvas();
@@ -5445,8 +6598,8 @@ function combat(mode, fighters, random2, advantage2) {
   const living = () => board.filter((f) => f.hp > 0);
   const areOpponents = (f, t) => f !== t && (mode === "royale" || f.team !== t.team);
   const opponents = (f) => living().filter((t) => areOpponents(f, t));
-  function event(f, t, type2, text, damage = 0, extra = {}) {
-    const lucky = !!extra.skillId && f.skill?.chance === 0.05;
+  function event(f, t, type2, text2, damage = 0, extra2 = {}) {
+    const lucky = !!extra2.skillId && f.skill?.chance === 0.05;
     const snapshot = {
       actor: f.card.key,
       target: t.card.key,
@@ -5460,16 +6613,16 @@ function combat(mode, fighters, random2, advantage2) {
       turn: f.turn,
       targetTurn: t.turn,
       dead: !t.hp,
-      text,
+      text: text2,
       actorClass: f.card.classId,
       targetClass: t.card.classId,
       advantage: 1,
       absorbed: 0,
       shieldBroken: false,
       blocked: false,
-      ...extra
+      ...extra2
     };
-    if (type2 === "burst") announce(f, burstNames[extra.lineage]);
+    if (type2 === "burst") announce(f, burstNames[extra2.lineage]);
     snapshot.casts = pendingCasts.length ? pendingCasts.splice(0) : null;
     if (pendingEffects.length) snapshot.statusEffects = pendingEffects.splice(0);
     snapshot.cue = battleCue(snapshot);
@@ -5779,7 +6932,7 @@ function combat(mode, fighters, random2, advantage2) {
       { awakeningEffect: label, healed: f.hp - before, cue: id === "shielder" ? "status" : "heal" }
     );
   }
-  function applyHit(f, t, power, type2, label, pierce = 0, extra = {}, shieldPierce = pierce, reduction = 0) {
+  function applyHit(f, t, power, type2, label, pierce = 0, extra2 = {}, shieldPierce = pierce, reduction = 0) {
     if (!t.hp || t.immuneTick === tick || t.feigning) return null;
     const armor = (t.card.classId === "shielder" ? 0.85 : 1) * Math.max(0, 1 - (t.passive.resistance || 0) - t.bonusResistance);
     const direct = power * pierce;
@@ -5792,7 +6945,7 @@ function combat(mode, fighters, random2, advantage2) {
     t.shield -= absorbed;
     const before = t.hp;
     if (t.passive.repeatLock && before > 1) t.lock = t.passive.lock;
-    t.hp = Math.max(extra.nonlethal ? 1 : 0, t.hp - raw + absorbed);
+    t.hp = Math.max(extra2.nonlethal ? 1 : 0, t.hp - raw + absorbed);
     let locked = false;
     const decoy = !t.hp && t.awakening?.decoy;
     if (decoy) {
@@ -5826,9 +6979,9 @@ function combat(mode, fighters, random2, advantage2) {
     if (areOpponents(f, t)) f.damage += damage;
     const snapshot = event(f, t, type2, name(f) + " " + label + "，" + name(t) + " −" + damage + (t.hp ? "。" : "，退场！"), damage, {
       shieldBefore,
-      ...extra,
+      ...extra2,
       absorbed,
-      shieldBroken: !!extra.shieldBroken || absorbed > 0 && !t.shield,
+      shieldBroken: !!extra2.shieldBroken || absorbed > 0 && !t.shield,
       blocked: absorbed === raw,
       ...reduction > 0 ? { reduced: true } : {}
     });
@@ -6102,7 +7255,7 @@ function combat(mode, fighters, random2, advantage2) {
     const critMultiplier = (f.passive.selfCritMult || 1.65) + 0.3 * awakenedAs(f, "saber");
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0];
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1);
-    const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? 0.1 : 0, ...skill2 ? { skillId: f.skill.id } : {} };
+    const extra2 = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? 0.1 : 0, ...skill2 ? { skillId: f.skill.id } : {} };
     let dealt = 0, biggestHit = 0, anyCritical = false;
     let reflectedPower = 0, contact;
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
@@ -6115,7 +7268,7 @@ function combat(mode, fighters, random2, advantage2) {
       }
       const type2 = skill2 ? "skill" : critical ? "critical" : "hit";
       const label = skill2 ? f.skill.logTemplate + (p.flavor || "") + (critical ? " 暴击" : "") : critical ? "暴击" : "普攻";
-      const presentation = { ...extra, critical, hitIndex: i };
+      const presentation = { ...extra2, critical, hitIndex: i };
       if (p.currentHp) Object.assign(presentation, { advantage: 1, advantageBonus: 0 });
       if (dispelledShield && i === 0) Object.assign(presentation, { shieldBroken: true, shieldBefore: beforeDispel });
       const result = applyHit(f, t, raw, type2, label, pierce, presentation, shieldPierce, reduction);
@@ -6143,7 +7296,7 @@ function combat(mode, fighters, random2, advantage2) {
         "combo",
         critical ? "上头追斩 暴击" : "上头追斩",
         0,
-        { ...extra, critical, hitIndex: i + 1 },
+        { ...extra2, critical, hitIndex: i + 1 },
         0,
         reduction
       );
@@ -6152,11 +7305,11 @@ function combat(mode, fighters, random2, advantage2) {
     }
     if (!follow && !p.chainHits && !p.currentHp && f.card.classId === "ranger" && random2() < 0.16) follow = 0.62;
     if (follow && f.hp && t.hp) {
-      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra, hitIndex: p.hits || 1 }, 0, reduction);
+      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra2, hitIndex: p.hits || 1 }, 0, reduction);
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
-    if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra);
+    if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra2);
     if (calamity) awakeningDrain(f, dealt, exAwakening.ailmentDrain * calamity, "百厄缠身");
     if ((dealt || contact?.absorbed) && f.hp && t.hp) for (const bomb of carried) {
       if (bomb.holder !== f) continue;
@@ -6404,7 +7557,88 @@ function combat(mode, fighters, random2, advantage2) {
   } };
 }
 
+// matchmaking.mjs
+init_thumbnailCanvas();
+var clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+var pick2 = (items, random2) => items[Math.floor(random2() * items.length)];
+var mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+function matchingProfile(state, mode) {
+  const saved = state.matchmaking?.[mode];
+  return {
+    pressure: clamp(Number(saved?.pressure) || 0, -1, 1),
+    losses: clamp(Math.trunc(Number(saved?.losses) || 0), 0, 3)
+  };
+}
+function recordMatchResult(state, battle) {
+  const { pressure, losses } = matchingProfile(state, battle.mode);
+  const royale = battle.mode === "royale";
+  const delta = royale ? [0.06, 0.02, -0.02, -0.06, -0.1][battle.result.rank - 1] ?? -0.02 : battle.result.won ? 0.04 : -0.12;
+  const comfortable = royale ? battle.result.rank <= 2 : battle.result.won;
+  state.matchmaking ??= {};
+  state.matchmaking[battle.mode] = {
+    pressure: clamp(pressure + delta, -1, 1),
+    losses: comfortable ? 0 : Math.min(3, losses + 1)
+  };
+}
+function teamPower(cards, mode, trend) {
+  const { bonds } = teamBonds(isTeamMode(mode) ? cards : []);
+  const factor = (id, two, three) => {
+    const bond = bonds.find((item) => item.id === id);
+    return bond ? bond.level === 3 ? three : two : 0;
+  };
+  const partners = 1 + factor("partners", 0.05, 0.1);
+  const stats = Math.sqrt((1 + factor("armored", 0.08, 0.15)) * (1 + factor("festival", 0.08, 0.15)));
+  const utility = 1 + Math.min(3, bonds.filter((b) => !["partners", "armored", "festival"].includes(b.id)).length) * 0.035;
+  return mean(cards.map((card) => Math.sqrt(card.atk * card.hp) * (card.stamina === 0 ? 0.75 : 1) * (trend === "festival" && card.lineage === "festival" ? 1.15 : 1))) * partners * stats * utility;
+}
+function available(pool, players, enemies) {
+  const unused = pool.filter((card) => !enemies.some((enemy) => enemy.id === card.id));
+  const unique = unused.filter((card) => !players.some((player) => player.id === card.id));
+  return unique.length ? unique : unused.length ? unused : pool;
+}
+function matchOpponents(mode, players, pool, random2, { trend = null, matching = {} } = {}) {
+  if (!pool.length) throw fault("当前没有可对战的卡牌", 409);
+  const pressure = clamp(Number(matching.pressure) || 0, -1, 1);
+  const losses = clamp(Number(matching.losses) || 0, 0, 3);
+  const count = mode === "royale" ? 4 : players.length;
+  const growth = mean(players.map((card) => ((card.breaks || 0) + (card.isFoil ? 2 : 0)) / (MAX_BREAKS + 2)));
+  const development = clamp(growth + pressure * 0.12 - 0.04 * losses, 0, 1);
+  const encounter = random2();
+  const mood = losses >= 2 ? -0.1 : encounter < 0.25 ? -0.07 : encounter > 0.85 ? 0.06 : 0;
+  const comfort = mode === "duel" ? 0.84 : 0.8;
+  const target = teamPower(players, mode, trend) * (comfort + pressure * 0.07 + mood + (random2() - 0.5) * 0.04);
+  const grown = pool.map((base) => cardView(base, {
+    breaks: clamp(Math.round(development * MAX_BREAKS - 0.5 + (random2() - 0.5) * 3), 0, MAX_BREAKS),
+    isFoil: random2() < 0.03 + development * 0.57
+  }));
+  const showcasePool = losses < 2 && random2() < 0.08 ? available(pool.filter((card) => card.rarity === "UR"), players, []) : [];
+  const showcase = showcasePool.length ? cardView(pick2(showcasePool, random2), null) : null;
+  const candidates = [];
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const enemies = showcase ? [{ ...showcase }] : [];
+    const themed = isTeamMode(mode) && random2() < 0.1 + development * 0.25;
+    while (enemies.length < count) {
+      let choices = available(grown, players, enemies);
+      if (themed && enemies.length) {
+        const related = choices.filter((card) => card.lineage === enemies[0].lineage);
+        if (related.length) choices = related;
+      }
+      const spent = enemies.reduce((sum, card) => sum + teamPower([card], "duel", trend), 0);
+      const remaining = Math.max(target * 0.55, (target * count - spent) / (count - enemies.length));
+      const ranked = choices.map((card) => ({ card, distance: Math.abs(Math.log(teamPower([card], "duel", trend) / remaining)) })).sort((a, b) => a.distance - b.distance);
+      const band = ranked.filter((item) => item.distance <= Math.max(0.18, ranked[0].distance + 0.04));
+      enemies.push({ ...pick2(band, random2).card });
+    }
+    const distance = Math.abs(Math.log(teamPower(enemies, mode, trend) / target));
+    candidates.push({ enemies, distance });
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+  const close = candidates.filter((item) => item.distance <= candidates[0].distance + 0.035);
+  return pick2(close, random2).enemies.map((card, i) => ({ ...card, key: "e" + (i + 1), side: "enemy" }));
+}
+
 // arena.mjs
+var isBattleMode = (mode) => ["duel", "relay", "royale"].includes(mode);
 function seeded(seed) {
   let value = seed >>> 0;
   return () => {
@@ -6414,38 +7648,13 @@ function seeded(seed) {
     return ((n ^ n >>> 14) >>> 0) / 4294967296;
   };
 }
-var pick = (items, random2) => items[Math.floor(random2() * items.length)];
-function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) {
-  if (!["duel", "relay", "royale", "cup"].includes(mode)) throw fault("请选择一种对战模式");
+function makeFighters(mode, team, pool, seed, { trend = null, matching = {} } = {}) {
+  if (!isBattleMode(mode)) throw fault("请选择一种对战模式");
   const count = isTeamMode(mode) ? 3 : 1;
   if (team.length < count) throw fault(count === 3 ? "车轮战需要三张不同的出战卡" : "请先开包，再选择一张出战卡");
   const players = team.slice(0, count).map((card, i) => ({ ...card, side: "player", key: "p" + (i + 1) }));
   const random2 = seeded(seed ^ 15090121);
-  const enemies = [];
-  const countEnemies = mode === "royale" ? 4 : count;
-  for (let i = 0; i < countEnemies; i++) {
-    const opponent = players[i % count];
-    const skillBand = pool.filter((card2) => Math.abs(card2.atk / opponent.atk - 1) < 0.24);
-    let band = skillBand.length ? skillBand : pool;
-    if (mode === "cup") {
-      const tiers = [["N", "R"], ["SR", "SSR"], ["UR"]][stage - 1];
-      band = pool.filter((card2) => tiers.includes(card2.rarity));
-      if (stage >= 2 && enemies.length) {
-        const themed = band.filter((card2) => card2.lineage === enemies[0].lineage && !enemies.some((e) => e.id === card2.id));
-        if (themed.length) band = themed;
-      }
-    }
-    const unused = band.filter((card2) => !enemies.some((enemy) => enemy.id === card2.id));
-    const unique = unused.filter((card2) => !players.some((player) => player.id === card2.id));
-    const card = pick(unique.length ? unique : unused.length ? unused : band, random2);
-    const veteran = mode === "cup" && stage === 3;
-    enemies.push({ ...card, ...veteran ? {
-      atk: Math.round(card.atk * 1.25 * 1.1),
-      hp: Math.round(card.hp * 1.25 * 1.1),
-      breaks: 5,
-      isFoil: true
-    } : {}, key: "e" + (i + 1), side: "enemy" });
-  }
+  const enemies = matchOpponents(mode, players, pool, random2, { trend, matching });
   const fighters = [...players, ...enemies];
   for (const side of [players, enemies]) {
     const { bonds } = teamBonds(isTeamMode(mode) ? side : []);
@@ -6466,416 +7675,6 @@ function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) 
 }
 function simulate(mode, fighters, seed) {
   return combat(mode, fighters, seeded(seed), advantage);
-}
-
-// forge.mjs
-init_thumbnailCanvas();
-var CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师。遵循人物资料中的五官、发型、瞳色和标志物，为主题弹设计服饰、动作、机位与照明。原画为竖幅日系潮流丝网印刷插画，采用利落墨线、分色硬光和局部网点，禁止画文字、卡框或数值。人物面部靠上，两角和底部留出排印空间。
-SSR 和 UR 的人物必须定格在一个符合角色与职阶的战斗动作中，例如踏前格挡、侧步反击或沉身施法。让读者从人物的视线、肩腰转向、手势和前后脚的重心读出动作；双腿用于支撑、换步或低位弓步。镜头以平视的正面或四分之三视角为主，透视适度。让发梢、衣摆和标志性饰品顺着动作甩出，选一两处贴合角色的局部特效（如沿护腕展开的光弧、从指尖迸出的星芒），让脸和手势清楚可见。SSR 把这一瞬间画进场景；UR 把随身饰品和贴身特效写进白底人物层，外围留白。
-只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
-{"quote":"这一下，我接住了。","imagePrompt":"An empty seaside rooftop seen at eye level, with distant terraced roofs, a dented chrome water tank on the far right and warning tape fluttering in warm light from the right. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket steps into a low guard, front knee bent, rear heel braced. Her eyes follow the incoming strike as she turns her shoulder and raises her forearm to parry. Her silver wrist charm swings out and a tight amber arc traces the block. Eye-level three-quarter view, warm rim light from the right, isolated on pure white without scenery or cast shadows."}
-quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
-var SERIES_LOOK = [
-  "a sunlit elevated city crossing, acid-lime reflected light on wet concrete and wind-blown paper tickets",
-  "an editorial fashion stage with chrome reflectors, crimson silk in motion and vermilion confetti",
-  "a rain-dark alloy workshop with exposed titanium frames, hard electric-cyan light and welding sparks",
-  "a faceted black-glass mirror installation where magenta and prismatic edge light refract through smoky quartz"
-];
-var COSTUME = {
-  日常型: "an everyday cardigan and canvas tote",
-  学徒型: "a trainee apron with practice tools",
-  社团型: "a school club jacket and club pennant",
-  便装型: "casual layers and walking sneakers",
-  炎夏型: "a breezy summer outfit and sun visor",
-  新春型: "embroidered red festival silks and a lucky knot",
-  圣夜型: "a fur-trimmed winter cape and silver bells",
-  华宴型: "formal evening wear and a crystal goblet",
-  花嫁型: "ceremonial wedding attire and a floral bouquet",
-  侍从型: "a squire tabard and leather buckler",
-  武装型: "engraved plate armor and a crested helm",
-  异界型: "an otherworldly mantle with a floating rune",
-  机能型: "a technical utility vest and modular holsters",
-  幻装型: "iridescent spectral regalia",
-  暗堕型: "fractured dark armor with violet fissures",
-  乖离型: "asymmetrical mirror armor and orbiting prisms",
-  终焉型: "an obsidian crown and an eclipse mantle"
-};
-var clip = (value, limit) => typeof value === "string" ? [...value.trim()].slice(0, limit).join("") : "";
-var cardFields = ["id", "characterId", "characterName", "seriesId", "formPrefix", "rarity", "name", "classId", "skillEffect", "cutoutUrl"];
-var take = (value, fields2) => Object.fromEntries(fields2.map((key) => [key, value[key]]));
-var usesCutout = (rank) => ["N", "R", "SR"].includes(rank);
-var REDRAW_COST = 100;
-function profileFor(ctx, card) {
-  return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
-}
-function validPrompt(text) {
-  const words = typeof text === "string" && text.match(/[a-z]+/gi);
-  return words && words.length >= 30 && words.length <= 160 && text.length <= 1800 && !/[\u3400-\u9fff]/u.test(text);
-}
-function readEtching(raw, card) {
-  const value = JSON.parse(raw);
-  if (!value || Object.keys(value).length !== 3 || !value.quote || value.quote !== clip(value.quote, 28) || !validPrompt(value.imagePrompt)) return null;
-  if (card.rarity === "UR" ? !validPrompt(value.subjectPrompt) : value.subjectPrompt !== "") return null;
-  return { meta: { quote: value.quote }, prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
-}
-async function etch(ctx, card, profile, signal) {
-  const outfit = COSTUME[card.formPrefix] || card.formPrefix;
-  const target = card.rarity === "UR" ? "subjectPrompt（人物层，背景层保持无人）" : "imagePrompt";
-  const turnData = `稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。本卡服装与配饰的硬性要求：${card.formPrefix}必须完整穿戴 ${outfit}。角色原设服饰与本形态冲突时，以本形态为准，保留人物五官、发型与身份特征。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
-  const persona = profile.persona || card.characterName;
-  const poseTask = card.rarity === "SSR" || card.rarity === "UR" ? "请用明确的战斗姿势表现这个角色，写出稳健步法、随身饰品与局部特效，采用适度透视。" : "";
-  const raw = await ctx.llm.complete(
-    {
-      scope: "card-forge",
-      rules: CAST_RULES,
-      worldScope: "photo",
-      personas: [persona],
-      characterName: card.characterName,
-      turnData,
-      scanData: [persona, turnData].join("\n"),
-      task: `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述和登场台词。${poseTask}在 ${target} 中逐字写入「${outfit}」，逐件画清服装的穿着方式和配饰的位置。交付前再次核对「${card.formPrefix}」的全部指定单品，禁止遗漏、替换或沿用冲突的原装。严格返回指定 JSON 对象。`
-    },
-    { responseFormat: "json", thinkingEffort: "low", signal, retry: {
-      accepts: (text) => {
-        try {
-          return Boolean(readEtching(text, card));
-        } catch {
-          return false;
-        }
-      },
-      taskSuffix: `
-请重新核对素材、字段和字数，并在 ${target} 中完整落实 ${outfit}，只交付完整 JSON 对象。`
-    } }
-  );
-  return readEtching(raw, card);
-}
-function fallbackBrief(card, appearance) {
-  if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
-  const outfit = COSTUME[card.formPrefix] || "a costume matching the series";
-  const subject = `Single portrait of ${appearance} wearing ${outfit}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
-  const setting = SERIES_LOOK[card.seriesId - 1];
-  if (usesCutout(card.rarity)) return { prompt: subject };
-  const combatPose = "Eye-level three-quarter view with natural perspective. The lead foot plants in a low fighting stance, shoulders turning as one forearm sweeps up to parry. Signature accessories swing with the turn; a short arc of light follows the blocking arm.";
-  if (card.rarity === "UR") return {
-    prompt: `Unoccupied ${setting}. Eye-level cinematic illustrated environment, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
-    subjectPrompt: `Single figure, ${appearance} wearing ${outfit}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`
-  };
-  return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
-}
-function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
-  const ledger = ctx.holoCards?.ledger;
-  const entries = /* @__PURE__ */ new Map();
-  const revealed = /* @__PURE__ */ new Map();
-  const live = /* @__PURE__ */ new Map();
-  const controller = new AbortController();
-  const waiting = /* @__PURE__ */ new Map();
-  const redraws = /* @__PURE__ */ new Map();
-  let active2 = null;
-  let activeEntry = null;
-  let hydrated = false;
-  let worker = null;
-  function remember(id, entry) {
-    entries.delete(id);
-    entries.set(id, entry);
-    if (entries.size > 256) entries.delete(entries.keys().next().value);
-    return entry;
-  }
-  function load(id) {
-    if (active2 === id && activeEntry) return activeEntry;
-    if (entries.has(id)) return remember(id, entries.get(id));
-    const stored = ledger ? ledger.load(id) : read()?.forge?.[id];
-    return remember(id, stored ? { ...stored } : null);
-  }
-  function publicEntry(id, entry) {
-    if (!entry) return null;
-    if (entry.previous) return publicEntry(id, entry.previous);
-    const view = {
-      cardId: id,
-      artJobId: id,
-      artStatus: entry.textOnly ? "fallback" : entry.status,
-      artProgress: entry.status === "ready" ? 1 : 0,
-      redrawFailed: Boolean(entry.failedRedraw),
-      artCleanupOnly: Boolean(entry.useStanding)
-    };
-    if (entry.meta?.quote) view.quote = entry.meta.quote;
-    if (!entry.url) return view;
-    const oldLowRank = !entry.layout && Number(id.split("-").at(-1)) <= 2;
-    view.artUrl = entry.url;
-    view.artLayout = entry.layout || (oldLowRank ? "cutout" : "scene");
-    view.sceneSubjectUrl = entry.layout === "layered" ? entry.subjectUrl : "";
-    if (entry.layout === "cutout") view.cutoutUrl = entry.url;
-    return view;
-  }
-  function lookup(id) {
-    const view = revealed.has(id) ? revealed.get(id) : publicEntry(id, load(id));
-    if (redraws.has(id)) return {
-      ...view,
-      cardId: id,
-      artJobId: id,
-      artStatus: "pending",
-      artProgress: 0,
-      ...live.get(id),
-      redrawPending: true,
-      redrawFailed: false,
-      artCleanupOnly: false
-    };
-    return view && { ...view, ...live.get(id), redrawPending: false };
-  }
-  function finishedPrint(id) {
-    const view = publicEntry(id, load(id));
-    return view?.artStatus === "ready" && view.artUrl ? view : null;
-  }
-  function publish(id, extra) {
-    if (revealed.has(id)) ctx.events?.emit("holo-forge", versionPrintAssets({ ...lookup(id), ...extra }));
-  }
-  function store(entry) {
-    if (ledger) ledger.save(entry);
-    else update((state) => {
-      const id = entry.card.id, previous = state.forge?.[id];
-      if (!entry.useStanding && !entry.textOnly && entry.status !== "pending" && previous?.status === "pending" && !previous.textOnly && Object.hasOwn(state.cards || {}, id)) {
-        const unread = state.tray ||= [];
-        if (!unread.includes(id)) unread.push(id);
-      }
-      (state.forge ||= {})[id] = { ...entry };
-    });
-    remember(entry.card.id, entry);
-    if (revealed.has(entry.card.id)) revealed.set(entry.card.id, publicEntry(entry.card.id, entry));
-  }
-  function progress(id, change) {
-    if (controller.signal.aborted) return;
-    live.set(id, { ...live.get(id), ...change });
-    publish(id);
-  }
-  async function run(entry) {
-    const { card } = entry;
-    const signal = controller.signal;
-    if (entry.textOnly || !ctx.holoCards) return;
-    if (!needsGeneratedArt(card.rarity) && !entry.version) {
-      entry.textOnly = true;
-      return;
-    }
-    const layout = usesCutout(card.rarity) ? "cutout" : card.rarity === "UR" ? "layered" : "scene";
-    const part = layout === "cutout" ? "subject" : layout === "layered" ? "background" : "scene";
-    const cachedArt = ctx.holoCards.cached(card.id, part, entry.version);
-    if (layout === "layered") entry.subjectUrl = ctx.holoCards.cached(card.id, "subject", entry.version) || "";
-    if (cachedArt && (layout !== "layered" || entry.subjectUrl)) {
-      Object.assign(entry, { url: cachedArt, layout });
-      return;
-    }
-    if (!ctx.holoCards.available?.()) return;
-    if (entry.briefLayout !== layout || !entry.prompt) {
-      delete entry.prompt;
-      delete entry.subjectPrompt;
-      const profile = profileFor(ctx, card);
-      let brief;
-      if (ctx.llm && (profile.persona || entry.previous)) {
-        try {
-          brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(22e3)]));
-        } catch {
-          signal.throwIfAborted();
-        }
-      }
-      Object.assign(entry, brief || fallbackBrief(card, profile.appearance), { briefLayout: layout });
-      store(entry);
-    }
-    if (!entry.prompt || layout === "layered" && !entry.subjectPrompt) return;
-    async function render(part2, prompt) {
-      const cached = ctx.holoCards.cached(card.id, part2, entry.version);
-      if (cached) return cached;
-      const outfit = COSTUME[card.formPrefix];
-      if (part2 !== "background" && outfit && !prompt.toLowerCase().includes(outfit)) {
-        prompt += ` Required costume and accessories: ${outfit}.`;
-      }
-      const subjectPass = part2 === "subject" && layout === "layered";
-      const generated = await ctx.holoCards.render(card, prompt, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(24e4)]),
-        onSubmitted(remote) {
-          if (!signal.aborted) {
-            entry.remote = remote;
-            store(entry);
-          }
-        },
-        onProgress(event) {
-          if (!Number.isFinite(event.progress)) return;
-          const fraction = Math.min(1, Math.max(0, event.progress));
-          const pct = 0.12 + 0.84 * (layout === "layered" ? (fraction + (subjectPass ? 0 : 1)) / 2 : fraction);
-          if (pct > (live.get(card.id)?.artProgress || 0) + 0.025) progress(card.id, { artProgress: pct });
-        }
-      }, part2);
-      signal.throwIfAborted();
-      if (!generated?.url) throw Error("生图服务未返回卡面");
-      return generated.url;
-    }
-    if (layout === "layered") {
-      entry.subjectUrl = await render("subject", entry.subjectPrompt);
-      store(entry);
-    }
-    entry.url = await render(part, entry.prompt);
-    entry.layout = layout;
-  }
-  async function drain() {
-    while (waiting.size && !controller.signal.aborted) {
-      let id, best = Infinity;
-      for (const [key, priority] of waiting) {
-        if (priority < best) {
-          id = key;
-          best = priority;
-        }
-        if (priority === 0) break;
-      }
-      waiting.delete(id);
-      const request = redraws.get(id);
-      let entry = load(id);
-      if (request && entry?.version !== request.version) {
-        const previous = entry ? {
-          ...take(entry, ["url", "subjectUrl", "layout", "version", "meta"]),
-          card: { id },
-          status: entry.url ? "ready" : "fallback"
-        } : { card: { id }, status: "fallback" };
-        entry = { card: take(request.card, cardFields), version: request.version, previous, status: "pending" };
-        store(entry);
-      }
-      if (!entry) continue;
-      active2 = id;
-      activeEntry = entry;
-      try {
-        await run(entry);
-      } catch {
-      }
-      if (controller.signal.aborted) return;
-      entry.status = entry.url && entry.layout ? "ready" : "fallback";
-      if (request && entry.status !== "ready") {
-        entry = { ...entry.previous, failedRedraw: request.version };
-      } else {
-        delete entry.previous;
-      }
-      if (entry.status === "ready") {
-        delete entry.remote;
-        delete entry.prompt;
-        delete entry.subjectPrompt;
-      }
-      if (entry.status === "ready" || entry.textOnly) {
-        if (entry.card.rarity === "N") delete entry.prompt;
-        entry.card = { id };
-      }
-      entry.retryAfter = Date.now() + 5 * 6e4;
-      live.delete(id);
-      store(entry);
-      if (request) finishRedraw(id, request.version, Boolean(entry.failedRedraw));
-      activeEntry = entry;
-      if (entry.status === "ready" && !entry.failedRedraw) onPrintReady?.(id);
-      publish(id, request && entry.failedRedraw ? { tickets: read().wallet.tickets } : void 0);
-      active2 = null;
-      activeEntry = null;
-    }
-  }
-  function start() {
-    if (worker || controller.signal.aborted || !waiting.size) return;
-    worker = Promise.resolve().then(drain).catch((error) => {
-      if (!controller.signal.aborted) console.warn("[holo-card-arena] 卡面存档写入失败", error.message);
-    }).finally(() => {
-      worker = null;
-      active2 = null;
-      activeEntry = null;
-      start();
-    });
-  }
-  function schedule(id, entry) {
-    waiting.set(id, entry.textOnly ? 2 : entry.idle ? 1 : 0);
-  }
-  function resume() {
-    if (hydrated) return;
-    const shouldResume = (id, job) => !isLegacyCard(id) && (!job.idle || /-[0-2]$/.test(id));
-    if (ledger) {
-      ledger.migrate();
-      for (const job of ledger.pending()) if (shouldResume(job.id, job)) schedule(job.id, job);
-    } else {
-      for (const [id, entry] of Object.entries(read()?.forge || {})) {
-        if (entry?.card?.id === id && entry.status === "pending" && shouldResume(id, entry)) schedule(id, entry);
-      }
-    }
-    hydrated = true;
-    start();
-  }
-  function finishRedraw(id, version, failed) {
-    if (failed) {
-      try {
-        ctx.holoCards?.discardFailedRedraw?.(id, version);
-      } catch (error) {
-        console.warn("[holo-card-arena] 重绘残图清理失败", error.message);
-      }
-    }
-    update((state) => {
-      if (state.redraws?.[id] !== version) return;
-      delete state.redraws[id];
-      if (failed) state.wallet.tickets += REDRAW_COST;
-    });
-    redraws.delete(id);
-  }
-  function redraw(card, version) {
-    const id = card.id;
-    const entry = load(id);
-    if (entry?.failedRedraw === version || entry?.version === version && entry.status === "ready") {
-      finishRedraw(id, version, entry.failedRedraw === version);
-      return;
-    }
-    if (redraws.has(id)) return;
-    redraws.set(id, { card, version });
-    waiting.set(id, 0);
-    start();
-  }
-  function queue(card, { idle = false } = {}) {
-    resume();
-    if (controller.signal.aborted || !needsGeneratedArt(card?.rarity)) return false;
-    const id = card.id;
-    if (active2 === id || redraws.has(id) || waiting.has(id) && (idle || waiting.get(id) === 0)) return false;
-    const entry = load(id) || {};
-    if (entry.status === "ready" && !entry.textOnly) return false;
-    if (entry.retryAfter > Date.now() && !entry.textOnly) return false;
-    Object.assign(entry, { card: take(card, cardFields), textOnly: false, idle, status: "pending" });
-    delete entry.failedRedraw;
-    delete entry.useStanding;
-    store(entry);
-    schedule(id, entry);
-    start();
-    publish(id);
-    return true;
-  }
-  return {
-    resume,
-    queue,
-    redraw,
-    lookup,
-    finishedPrint,
-    tray(state) {
-      const ids = ledger ? ledger.tray() : [
-        ...(state.tray || []).filter((id) => !state.forge?.[id]?.useStanding),
-        ...Object.entries(state.forge || {}).filter(([, entry]) => !entry.useStanding && !entry.textOnly && entry.status === "pending").map(([id]) => id)
-      ];
-      return [.../* @__PURE__ */ new Set([...ids, ...redraws.keys()])].filter((id) => !isLegacyCard(id) && Object.hasOwn(state.cards || {}, id));
-    },
-    seen(ids, state) {
-      const owned = new Set(ids.filter((id) => typeof id === "string" && Object.hasOwn(state.cards || {}, id) && !redraws.has(id)));
-      if (!owned.size) return;
-      if (ledger) ledger.seen([...owned]);
-      else update((latest) => {
-        latest.tray = (latest.tray || []).filter((id) => !owned.has(id) || !["ready", "fallback"].includes(latest.forge?.[id]?.status));
-      });
-    },
-    // Only owned cards receive live previews of the job's progress.
-    decorate(card) {
-      if (!revealed.has(card.id)) revealed.set(card.id, publicEntry(card.id, load(card.id)));
-      return { ...card, ...lookup(card.id) };
-    },
-    jobs: (ids) => Array.from(ids || [], (id) => lookup(id)).filter(Boolean),
-    isIdle: () => !active2 && !waiting.size && Boolean(ctx.holoCards?.idle?.()),
-    async dispose() {
-      controller.abort();
-      waiting.clear();
-      live.clear();
-      await worker;
-    }
-  };
 }
 
 // thumbnails.mjs
@@ -6985,7 +7784,7 @@ var ACHIEVEMENT_TRACKS = [
     id: "allSeries",
     category: "pack",
     name: "异世巡礼",
-    goal: () => "在全部 4 套主题弹中均拆开过卡包",
+    goal: () => "在任意 4 套系列中拆开过卡包",
     steps: [[4, TP, rp()]],
     value: (s) => s.seriesOpenedCount
   },
@@ -7306,22 +8105,6 @@ var ACHIEVEMENT_TRACKS = [
     value: (s) => s.trendsCompleted
   },
   {
-    id: "cupClear",
-    category: "arena",
-    name: "圣杯加冕",
-    goal: () => "首次通关三轮征服杯（击败第 3 关满破 UR 守关队）",
-    steps: [[1, TO, rpp()]],
-    value: (s) => s.cupClears
-  },
-  {
-    id: "cupMaster",
-    category: "arena",
-    name: "圣杯都要被搬空了",
-    goal: (n) => `累计通关三轮征服杯 ${n} 次`,
-    steps: [[5, TX, rpp()]],
-    value: (s) => s.cupClears
-  },
-  {
     id: "royaleWins",
     category: "arena",
     name: "最后的幸存者",
@@ -7341,8 +8124,8 @@ var ACHIEVEMENT_TRACKS = [
     id: "allModesWon",
     category: "arena",
     name: "全线制霸",
-    goal: () => "在 1v1 单挑、3v3 车轮、三轮征服杯与五卡乱斗均获胜过",
-    steps: [[4, TX, rpp()]],
+    goal: () => "在 1v1 单挑、3v3 车轮与五卡乱斗均获胜过",
+    steps: [[3, TX, rpp()]],
     value: (s) => s.modesWonCount
   },
   {
@@ -7422,7 +8205,7 @@ var ACHIEVEMENT_TRACKS = [
     id: "soloSweep",
     category: "tactics",
     name: "规则，就是用来打破的",
-    goal: () => "在 3v3 车轮战或征服杯中我方无人阵亡一穿三获胜",
+    goal: () => "在 3v3 车轮战中我方无人阵亡一穿三获胜",
     steps: [[1, TX, rpp()]],
     value: (s) => s.soloSweeps
   },
@@ -7438,7 +8221,7 @@ var ACHIEVEMENT_TRACKS = [
     id: "allNTeamWin",
     category: "tactics",
     name: "凡人之躯",
-    goal: () => "在 3v3 车轮战或征服杯中全队 3 张均用 N 卡并获胜",
+    goal: () => "在 3v3 车轮战中全队 3 张均用 N 卡并获胜",
     steps: [[1, TO, rpp()]],
     value: (s) => s.allNTeamWins
   },
@@ -7741,6 +8524,16 @@ var ACHIEVEMENT_TRACKS = [
     value: (s) => s.total
   }
 ];
+var trackById = new Map(ACHIEVEMENT_TRACKS.map((track) => [track.id, track]));
+function pendingAchievements(entries = []) {
+  return entries.flatMap((item) => {
+    const track = trackById.get(item?.id);
+    const step = track?.steps[item.level];
+    if (!step) return [];
+    const [target] = step;
+    return [{ ...item, name: track.name, goal: track.goal(target), target }];
+  });
+}
 var defaultStats = () => ({
   packsOpened: 0,
   packsBought: 0,
@@ -7773,7 +8566,6 @@ var defaultStats = () => ({
   totalKills: 0,
   relayWins: 0,
   relayStreakMax: 0,
-  cupClears: 0,
   royaleWins: 0,
   royaleLastPlaces: 0,
   upsetLosses: 0,
@@ -7882,7 +8674,7 @@ function collectMetrics(state, catalog) {
   return {
     ...stats,
     seriesOpenedCount: Array.isArray(stats.seriesOpened) ? stats.seriesOpened.length : 0,
-    modesWonCount: Array.isArray(stats.modesWon) ? stats.modesWon.length : 0,
+    modesWonCount: Array.isArray(stats.modesWon) ? new Set(stats.modesWon.filter(isBattleMode)).size : 0,
     cardsOwned: Math.max(stats.maxCardsOwned || 0, cardsOwned),
     rarityN: rarityCounts.N,
     rarityR: rarityCounts.R,
@@ -7921,8 +8713,7 @@ function ensureAchievements(state, catalog) {
       state.achievements.stats.relayStreakMax || 0,
       state.relayStreak || 0
     );
-    const trackById = new Map(ACHIEVEMENT_TRACKS.map((track) => [track.id, track]));
-    state.achievements.pending = state.achievements.pending.filter((item) => trackById.has(item?.id)).map((item) => ({ ...item, name: trackById.get(item.id).name }));
+    state.achievements.pending = pendingAchievements(state.achievements.pending);
     if (!state.achievements.claimed || typeof state.achievements.claimed !== "object") {
       state.achievements.claimed = {};
     }
@@ -8158,7 +8949,6 @@ function recordBattleSettled(state, catalog, battle, now = /* @__PURE__ */ new D
     stats.modesWon = [...modesWon];
     if (battle.mode === "relay") stats.relayWins = (stats.relayWins || 0) + 1;
     if (battle.mode === "royale") stats.royaleWins = (stats.royaleWins || 0) + 1;
-    if (battle.prizes?.cupCleared || battle.reward?.cupCleared) stats.cupClears = (stats.cupClears || 0) + 1;
     if (result.close) stats.closeWins = (stats.closeWins || 0) + 1;
     if (battle.mode === "duel" && playerCards[0]?.rarity === "N" && ["SR", "SSR", "UR"].includes(enemyCards[0]?.rarity)) {
       stats.giantSlayerWins = (stats.giantSlayerWins || 0) + 1;
@@ -8288,7 +9078,7 @@ function claimAchievements(state, catalog, { trackId = null, all = false } = {},
     const hasDrawable = [...catalog.values()].some(isDrawable);
     if (!hasDrawable) throw fault("请先招募角色后再领取卡包奖励", 409);
     for (const kind of total.packs) {
-      const seriesId = 1 + Math.floor(random2() * 4);
+      const seriesId = rewardSeriesId(state);
       dealtPacks.push(dealPack(state, seriesId, kind));
     }
   }
@@ -8343,7 +9133,7 @@ function publicAchievements(state, catalog) {
     claimableTrackCount: claimableTracks.length,
     claimableCount: claimableTracks.reduce((sum, item) => sum + item.claimableCount, 0),
     claimableSummary: claimableTotal,
-    pending: [...state.achievements?.pending || []],
+    pending: pendingAchievements(state.achievements?.pending || []),
     tracks: sorted.map((item) => ({
       id: item.track.id,
       category: item.track.category,
@@ -8372,8 +9162,10 @@ var SESSION_ID = "holo-card-arena-collection";
 var TITLE = "嘶啦！闪卡对决";
 var legacyCurseTag = "[咒缚]";
 var MAX_OPEN_PACKS = 5;
+var ALL_CATALOG_SERIES = "all";
 var packView = ({ id, seriesId, kind }) => ({ id, seriesId, kind });
 var receiptPacks = (receipt) => receipt.packIds ?? [receipt.packId];
+var isLegacyStudioReceipt = (receipt) => /^\["(?:series-draft|series-cover-generate|card-studio-generate)",/.test(receipt.signature);
 function register2(ctx) {
   let resumed = false;
   let cachedCatalog, rosterVersion, activeCount;
@@ -8416,9 +9208,11 @@ function register2(ctx) {
     const card = view(state, catalog, id);
     if (!card.owned) {
       const finished = forge.finishedPrint(id);
+      const job = forge.lookup(id);
+      if (finished) Object.assign(card, finished);
+      if (job?.redrawPending || job?.redrawFailed) Object.assign(card, job);
       card.printVisible = !needsGeneratedArt(card.rarity) || Boolean(finished);
       if (!card.printVisible) return card;
-      if (finished) Object.assign(card, finished);
     }
     return withThumbnail(card, assets);
   }
@@ -8427,9 +9221,11 @@ function register2(ctx) {
   const forge = createForge(ctx, { read, update, versionPrintAssets(card) {
     const state = read();
     const thumbnail = state && catalogPrint(state, buildCatalog2(state), card.cardId ?? card.id);
-    return { ...versionPrintAssets(card), thumbnailUrl: thumbnail?.thumbnailUrl };
+    return { ...versionPrintAssets(card), thumbnailUrl: thumbnail?.thumbnailUrl, printVisible: thumbnail?.printVisible };
   }, onPrintReady(id) {
-    catalogRevisions.set(Number(id[1]), randomUUID2());
+    const revision = randomUUID3();
+    catalogRevisions.set(Number(/^s(\d+)-/.exec(id)?.[1]), revision);
+    catalogRevisions.set(ALL_CATALOG_SERIES, revision);
   } });
   const dealPack = (state, seriesId, kind) => rollPack(
     state,
@@ -8455,7 +9251,7 @@ function register2(ctx) {
       }
       const grantStarter = !next.starterGranted && next.roster.some((actor) => actor.active);
       if (grantStarter) {
-        next.packs.push(...STARTER_SERIES.map((series) => dealPack(next, series.id, "starter")));
+        next.packs.push(...seriesList(next).filter((s) => s.origin === "system").map((series) => dealPack(next, series.id, "starter")));
         next.starterGranted = true;
       }
       if (!state || grantStarter || changed) state = update((current) => Object.assign(current, next));
@@ -8467,6 +9263,21 @@ function register2(ctx) {
     }
     if (!resumed) {
       resumed = true;
+      const retiredBattles = ["activeBattle", "lastBattle"].filter((key) => state[key]?.mode === "cup");
+      if (retiredBattles.length || Object.hasOwn(state, "cup") || state.matchmaking?.cup) {
+        state = update((current) => {
+          for (const key of retiredBattles) current[key] = null;
+          delete current.cup;
+          if (current.matchmaking) delete current.matchmaking.cup;
+        });
+      }
+      if (state.seriesDrafts || state.cardStudio || state.receipts?.some(isLegacyStudioReceipt)) {
+        state = update((current) => {
+          delete current.seriesDrafts;
+          delete current.cardStudio;
+          current.receipts = (current.receipts || []).filter((receipt) => !isLegacyStudioReceipt(receipt));
+        });
+      }
       forge.resume();
       const catalog = buildCatalog2(state);
       for (const [id, version] of Object.entries(state.redraws || {})) forge.redraw(catalog.get(id), version);
@@ -8475,12 +9286,13 @@ function register2(ctx) {
   }
   function publicBattle(battle, catalog) {
     if (!battle) return null;
-    const { drop, prizes, ...visible } = battle;
+    const { drop, prizes, intro, outro, ...visible } = battle;
     const oldNames = /* @__PURE__ */ new Map();
     const assets = /* @__PURE__ */ new Map();
     catalog ??= buildCatalog2(read());
     const fighters = battle.fighters.map((original) => {
-      const card = { ...original, isFoil: original.isFoil === true };
+      const { quote, ...card } = original;
+      card.isFoil = original.isFoil === true;
       if (!card.skillEffect) {
         const skill2 = skillById.get(card.skillId) || skillsCatalog.find((item) => item.name === card.skillName);
         if (skill2) card.skillEffect = skill2.description;
@@ -8490,17 +9302,18 @@ function register2(ctx) {
       card.name = name2;
       if (isLegacyCard(card.id) && card.artUrl?.startsWith("./assets/")) card.artUrl = `./assets/series-${card.seriesId}.webp`;
       const current = catalog.get(card.id);
-      const generated = forge.finishedPrint(card.id) || (card.artStatus === "ready" && card.artUrl ? card : null);
+      Object.assign(card, forge.finishedPrint(card.id));
+      versionPrintAssets(card, assets);
       const portraits2 = versionPrintAssets({
         artUrl: current?.expressionPortrait || card.expressionPortrait || "",
         fallbackPortrait: current?.characterPortrait || card.characterPortrait || card.fallbackPortrait || ""
       }, assets);
       card.cutInArt = {
-        generated: generated ? versionPrintAssets({
-          artUrl: generated.artUrl,
-          artLayout: generated.artLayout,
-          sceneSubjectUrl: generated.sceneSubjectUrl
-        }, assets) : null,
+        generated: card.artStatus === "ready" && card.artUrl ? {
+          artUrl: card.artUrl,
+          artLayout: card.artLayout,
+          sceneSubjectUrl: card.sceneSubjectUrl
+        } : null,
         expression: portraits2.artUrl,
         character: portraits2.fallbackPortrait
       };
@@ -8511,16 +9324,14 @@ function register2(ctx) {
     }
     const legacyNames = [...oldNames.keys()].sort((a, b) => b.length - a.length).map((name2) => name2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const matcher = legacyNames.length ? new RegExp(legacyNames.join("|"), "g") : null;
-    const updateText = (text) => {
-      const relabeled = text?.replaceAll(legacyCurseTag, `[${classNames.ex}]`);
+    const updateText = (text2) => {
+      const relabeled = text2?.replaceAll(legacyCurseTag, `[${classNames.ex}]`);
       return matcher ? relabeled?.replace(matcher, (name2) => oldNames.get(name2)) : relabeled;
     };
     const { result } = battle;
     return {
       ...visible,
       fighters,
-      intro: updateText(battle.intro),
-      outro: updateText(battle.outro),
       events: battle.events.map((event) => ({ ...event, text: updateText(event.text) })),
       result: {
         ...result,
@@ -8580,7 +9391,7 @@ function register2(ctx) {
     const ids = changedIds === null ? [...catalog.keys()].filter((id) => state.cards[id]) : [...new Set(changedIds)].filter((id) => catalog.has(id));
     const catalogOwned = Object.keys(state.cards).filter((id) => catalog.get(id)?.editionSlot).length;
     const lastOpen = state.lastOpen?.rows.some((row) => isLegacyCard(row.id)) ? null : state.lastOpen;
-    const packFoilCount = Object.fromEntries(SERIES.map((series) => [series.id, 0]));
+    const packFoilCount = Object.fromEntries(seriesList(state).map((series) => [series.id, 0]));
     let totalFoilCount = 0;
     for (const card of catalog.values()) {
       if (state.cards[card.id]?.isFoil !== true) continue;
@@ -8592,12 +9403,13 @@ function register2(ctx) {
       season: seasonView(state),
       actionToken: state.actionToken,
       wallet: { ...state.wallet },
-      series: SERIES,
+      series: seriesList(state).map((series) => publicSeries(series, state)),
+      collectingSeriesId: rewardSeriesId(state),
       pity: state.pity,
       cards: ids.map((id) => withThumbnail(view(state, catalog, id), assets)),
       cardsVersion: state.cardsVersion || 0,
       cardsDelta: changedIds !== null,
-      catalogCount: EDITION_SIZE * SERIES.length,
+      catalogCount: seriesList(state).reduce((sum, series) => sum + series.cards.length, 0),
       catalogOwned,
       totalFoilCount,
       packFoilCount,
@@ -8623,16 +9435,16 @@ function register2(ctx) {
     ensure(path === "/state");
     res.json(handler(req));
   });
-  const post = (path, handler) => ctx.router.post(path, (req, res) => {
+  const post = (path, handler) => ctx.router.post(path, async (req, res) => {
     const state = ensure(), body = req.body || {};
     const canPatch = body.cardsVersion === (state.cardsVersion || 0);
-    res.json(handler(body, (changed = []) => snapshot(canPatch ? changed : null)));
+    res.json(await handler(body, (changed = []) => snapshot(canPatch ? changed : null)));
   });
   function validateTeam(ids, state) {
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 3 || new Set(ids).size !== ids.length || !ids.every((id) => typeof id === "string" && !isLegacyCard(id) && Object.hasOwn(state.cards, id))) throw fault("编队需选择一至三张不同的已收集闪卡");
     return [...ids];
   }
-  function mutateOnce(scope, body, args, action) {
+  function checkMutation(scope, body, args) {
     const token = body.requestId;
     if (typeof token !== "string" || !/^[\w-]{1,80}$/.test(token)) throw fault("缺少有效的操作编号");
     const independentPurchase = scope === "buy" && /^buy-[a-f0-9]{32}$/.test(token);
@@ -8641,13 +9453,19 @@ function register2(ctx) {
     const prior = independentPurchase ? saved.purchaseReceipts?.[token] : saved.receipts.find((item) => item.token === token);
     if (prior) {
       if (prior.signature !== signature) throw fault("该操作编号已用于其他操作", 409);
-      return { value: prior.value, fresh: false };
+    } else if (!independentPurchase && token !== saved.actionToken) {
+      throw fault("收藏已在其他窗口更新，请重新载入", 409);
     }
+    return { token, signature, independentPurchase, prior };
+  }
+  function mutateOnce(scope, body, args, action) {
+    const { token, signature, independentPurchase, prior } = checkMutation(scope, body, args);
+    if (prior) return { value: prior.value, fresh: false };
     let value;
     update((state) => {
       if (!independentPurchase && token !== state.actionToken) throw fault("收藏已在其他窗口更新，请重新载入", 409);
       value = action(state);
-      state.actionToken = randomUUID2();
+      state.actionToken = randomUUID3();
       if (independentPurchase) {
         state.purchaseReceipts ??= {};
         state.purchaseReceipts[token] = { signature, value };
@@ -8658,6 +9476,8 @@ function register2(ctx) {
     });
     return { value, fresh: true };
   }
+  const seriesStudio = registerSeriesStudio({ ctx, get, post, read, ensure, checkMutation, mutateOnce });
+  const cardStudio = registerCardStudio({ ctx, get, post, read, mutateOnce, forge });
   get("/state", () => snapshot());
   ctx.router.get("/card-thumbnail/:cardId/:revision.webp", async (req, res) => {
     const state = read();
@@ -8673,11 +9493,14 @@ function register2(ctx) {
     res.set("Cache-Control", asset.versioned ? "private, max-age=31536000, immutable" : "private, no-cache").type("webp").send(asset.bytes);
   });
   get("/catalog", (req) => {
-    const series = getSeries(req.query?.seriesId ?? 1);
     const state = read(), catalog = buildCatalog2(state);
-    const entries = editionEntries(state, catalog, series.id);
-    const offset = Math.min(EDITION_SIZE, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0));
-    const limit = Math.min(EDITION_SIZE, Math.max(1, Math.trunc(Number(req.query?.limit)) || EDITION_SIZE));
+    const selection = req.query?.seriesId ?? rewardSeriesId(state);
+    const series = selection === ALL_CATALOG_SERIES ? seriesList(state) : [getSeries(selection, state)];
+    const seriesId = selection === ALL_CATALOG_SERIES ? selection : series[0].id;
+    const entries = series.flatMap((item) => editionEntries(state, catalog, item.id));
+    const total = series.reduce((count, item) => count + item.cards.length, 0);
+    const offset = Math.min(total, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0));
+    const limit = Math.min(total, Math.max(1, Math.trunc(Number(req.query?.limit)) || total));
     const assets = /* @__PURE__ */ new Map();
     function catalogCard(card) {
       if (card.available === false) return card;
@@ -8688,11 +9511,11 @@ function register2(ctx) {
     const residentIds = new Set(entries.filter((card) => card.available !== false).map((card) => card.characterId));
     const missing = state.roster.filter((actor) => residentIds.has(actor.id) && actor.expressionSlots > 0 && (actor.expressionSlots - actor.expressions.length) * 2 >= actor.expressionSlots).sort((a, b) => a.expressions.length - b.expressions.length);
     return {
-      seriesId: series.id,
+      seriesId,
       offset,
       limit,
-      total: EDITION_SIZE,
-      revision: catalogRevision(series.id),
+      total,
+      revision: catalogRevision(seriesId),
       standingShortage: missing.length ? { count: missing.length, characterId: missing[0].id } : null,
       owned: entries.filter((card) => Object.hasOwn(state.cards, card.id)).length,
       packFoilCount: entries.filter((card) => state.cards[card.id]?.isFoil === true).length,
@@ -8703,7 +9526,7 @@ function register2(ctx) {
     const state = read(), catalog = buildCatalog2(state);
     const ids = String(req.query?.ids || "").split(",").slice(0, 100);
     const assets = /* @__PURE__ */ new Map();
-    const cards = [...new Set(ids)].filter((id) => catalog.has(id) && Object.hasOwn(state.cards, id)).map((id) => versionPrintAssets(view(state, catalog, id, true, true), assets));
+    const cards = [...new Set(ids)].filter((id) => catalog.has(id)).map((id) => Object.hasOwn(state.cards, id) ? versionPrintAssets(view(state, catalog, id, true, true), assets) : catalogPrint(state, catalog, id, assets));
     return { tickets: state.wallet.tickets, cards };
   });
   post("/art/prepare", ({ cardId: cardId2 }) => {
@@ -8713,19 +9536,25 @@ function register2(ctx) {
   post("/art/redraw", (body, present) => {
     const { cardId: cardId2, requestId } = body;
     mutateOnce("redraw", body, [cardId2], (state2) => {
-      if (!buildCatalog2(state2).has(cardId2) || !Object.hasOwn(state2.cards, cardId2)) throw fault("请先收录这张闪卡", 404);
+      const catalog2 = buildCatalog2(state2);
+      if (!catalog2.has(cardId2) || !Object.hasOwn(state2.cards, cardId2) && !isDrawable(catalog2.get(cardId2))) {
+        throw fault("没有找到可重绘的闪卡", 404);
+      }
       if (state2.redraws?.[cardId2]) throw fault("这张闪卡已在重绘队列中", 409);
       if (state2.wallet.tickets < REDRAW_COST) throw fault("重绘需要 " + REDRAW_COST + " 奖券", 409);
       if (!ctx.holoCards?.available()) throw fault("生图服务暂不可用", 503);
       state2.redraws ||= {};
       state2.redraws[cardId2] = requestId;
+      (state2.redrawCosts ||= {})[cardId2] = REDRAW_COST;
       state2.wallet.tickets -= REDRAW_COST;
-      recordArtRedraw(state2, buildCatalog2(state2), REDRAW_COST);
+      recordArtRedraw(state2, catalog2, REDRAW_COST);
       return cardId2;
     });
     const state = read();
-    if (state.redraws?.[cardId2] === requestId) forge.redraw(buildCatalog2(state).get(cardId2), requestId);
-    return { state: present([cardId2]) };
+    const catalog = buildCatalog2(state);
+    if (state.redraws?.[cardId2] === requestId) forge.redraw(catalog.get(cardId2), requestId);
+    if (Object.hasOwn(state.cards, cardId2)) return { state: present([cardId2]) };
+    return { state: present(), card: catalogPrint(state, catalog, cardId2) };
   });
   post("/art/seen", ({ cardId: cardId2, cardIds }) => {
     const state = read();
@@ -8759,7 +9588,7 @@ function register2(ctx) {
     return { state: present() };
   });
   post("/packs/buy", (body, present) => {
-    const series = getSeries(body.seriesId);
+    const series = getSeries(body.seriesId, read());
     const { value: pack, fresh } = mutateOnce("buy", body, [series.id], (state) => {
       const catalog = buildCatalog2(state);
       if (!activeCount) throw fault("请先在邻舍招募角色，再购入卡包", 409);
@@ -8855,25 +9684,41 @@ function register2(ctx) {
     const delta = receipt.value?.statStages ? receipt.value : revealDelta(catalog.get(id), { ...card, isFoil: false }, card, "upgrade");
     return { state: present([id]), card, reveal: delta, dust: state.wallet.dust };
   });
-  post("/prebake", ({ seriesId = 1 }) => {
-    const revision = catalogRevision(getSeries(seriesId).id);
-    if (!activeCount || !forge.isIdle()) return { queued: false, revision };
-    const state = read(), catalog = buildCatalog2(state);
+  function prebake(state) {
+    if (!activeCount || !forge.isIdle()) return false;
+    const catalog = buildCatalog2(state);
     const packs = pendingPacks(state);
     const owned = Object.keys(state.cards).map((id) => catalog.get(id)).filter(Boolean);
+    const published = seriesList(state).filter((series2) => series2.origin === "custom" && !series2.legacy);
     const series = /* @__PURE__ */ new Set([
-      ...STARTER_SERIES.map((item) => item.id),
+      rewardSeriesId(state),
       ...Object.keys(state.pity).map(Number),
       ...packs.map((pack) => pack.seriesId),
-      ...owned.map((card) => card.seriesId)
+      ...owned.map((card) => card.seriesId),
+      ...published.map((item) => item.id)
     ]);
     const editions = [...series].flatMap((id) => editionEntries(state, catalog, id)).filter(isDrawable).sort((a, b) => a.editionSlot - b.editionSlot);
     const ids = /* @__PURE__ */ new Set([...packs.flatMap((pack) => pack.cardIds), ...owned.map((card) => card.id), ...editions.map((card) => card.id)]);
     for (const id of ids) {
       const card = catalog.get(id);
-      if (card && !card.retired && forge.queue(card, { idle: true })) return { queued: true, revision };
+      if (card && !card.retired && forge.queue(card, { idle: true })) return true;
     }
-    return { queued: false, revision };
+    return false;
+  }
+  const prebakeTimer = ctx.events?.hasPlayers ? setInterval(() => {
+    if (!resumed || !ctx.events.hasPlayers()) return;
+    try {
+      prebake(read());
+    } catch (error) {
+      console.warn("[holo-card-arena] 图鉴补图调度失败", error.name);
+    }
+  }, 6500) : null;
+  prebakeTimer?.unref();
+  post("/prebake", ({ seriesId }) => {
+    const state = read();
+    const selection = seriesId ?? rewardSeriesId(state);
+    const revision = catalogRevision(selection === ALL_CATALOG_SERIES ? selection : getSeries(selection, state).id);
+    return { queued: ctx.events?.hasPlayers?.() !== false && prebake(state), revision };
   });
   post("/arena/refresh", (body, present) => {
     mutateOnce("refresh", body, [], (state) => {
@@ -8884,20 +9729,20 @@ function register2(ctx) {
     return { state: present() };
   });
   post("/battle/start", (body, present) => {
-    const series = getSeries(body.seriesId ?? 1);
+    if (!isBattleMode(body.mode)) throw fault("请选择一种对战模式");
+    const series = getSeries(rewardSeriesId(read()), read());
     const { value: id } = mutateOnce("battle", body, [body.mode, series.id, body.cardIds || null], (state2) => {
       if (state2.activeBattle) return state2.activeBattle.id;
       const catalog = buildCatalog2(state2), seed = randomBytes(4).readUInt32LE();
       if (!activeCount) throw fault("请先在邻舍招募角色，再开始对战", 409);
       const team = validateTeam(body.cardIds || state2.team, state2);
-      const { trend, cup } = seasonView(state2);
-      if (body.mode === "cup" && team.some((id3) => cup.locked.includes(id3))) throw fault("已晋级的闪卡无法重复上场", 409);
+      const { trend } = seasonView(state2);
       const fighters = makeFighters(
         body.mode,
         team.map((id3) => view(state2, catalog, id3, true)),
-        [...catalog.values()].filter(isDrawable).map((card) => cardView(card, null, null)),
+        [...catalog.values()].filter(isDrawable),
         seed,
-        { stage: cup.stage, trend: trend.id }
+        { trend: trend.id, matching: matchingProfile(state2, body.mode) }
       );
       for (const fighter of fighters) {
         if (fighter.side === "enemy") Object.assign(fighter, forge.finishedPrint(fighter.id));
@@ -8906,21 +9751,8 @@ function register2(ctx) {
       const { events, result } = simulate(body.mode, fighters, seed);
       const premium = body.mode === "royale" || result.close || state2.wallet.streak >= 1;
       const drop = result.won ? dealPack(state2, series.id, premium ? "premium" : "standard") : null;
-      const id2 = randomUUID2();
-      state2.activeBattle = {
-        id: id2,
-        seed,
-        trend: trend.id,
-        cupStage: body.mode === "cup" ? cup.stage : null,
-        mode: body.mode,
-        status: "active",
-        fighters,
-        events,
-        result,
-        drop,
-        intro: fighters[0].quote,
-        outro: fighters.find((card) => card.key === result.winnerKey)?.quote || ""
-      };
+      const id2 = randomUUID3();
+      state2.activeBattle = { id: id2, rewardSeriesId: series.id, seed, trend: trend.id, mode: body.mode, status: "active", fighters, events, result, drop };
       state2.activeBattle.prizes = battlePrizes(state2, state2.activeBattle, dealPack);
       return id2;
     });
@@ -8935,8 +9767,9 @@ function register2(ctx) {
         battle = state.activeBattle;
         if (!battle || battle.id !== battleId) throw fault("没有找到待结算的对决", 404);
         const { result } = battle;
-        const { tickets, dust, bonusPercent, cupCleared } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0 };
+        const { tickets, dust, bonusPercent } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0 };
         if (battle.prizes) advanceSeason(state, battle, buildCatalog2(state));
+        recordMatchResult(state, battle);
         state.wallet.dust += dust;
         state.wallet.tickets += tickets;
         state.wallet.streak = result.won ? state.wallet.streak + 1 : 0;
@@ -8951,7 +9784,7 @@ function register2(ctx) {
         const packs = battlePacks(battle);
         state.packs.push(...packs);
         const [pack = null, ...extraPacks] = packs.map(packView);
-        battle.reward = { tickets, dust, bonusPercent, cupCleared, extraPacks, pack };
+        battle.reward = { tickets, dust, bonusPercent, extraPacks, pack };
         battle.status = "settled";
         recordBattleSettled(state, buildCatalog2(state), battle);
         delete battle.prizes;
@@ -8977,10 +9810,15 @@ function register2(ctx) {
     });
     return { state: present([]), claimed };
   });
-  return { onUnload: () => forge.dispose() };
+  return { onUnload: () => {
+    clearInterval(prebakeTimer);
+    cardStudio.dispose();
+    seriesStudio.dispose();
+    return forge.dispose();
+  } };
 }
 export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "ae5f38d00443c26ec4e58c2cff8c6097adda853dca927a4382d20b0c7472b264"
+const thumbnailPrintRevision = "04ff0d1de93ecb0eee9cc37673758ea51f89db1439624afa18720142733f7366"

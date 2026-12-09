@@ -1,8 +1,9 @@
+import { seriesInfo } from './seriesRegistry.js'
 import { classNames } from '../classes.mjs'
 import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
 import { printSRDisc, reflectSRDisc, drawSRFrame, SR_CYAN, SR_SUBJECT_TOP } from './srPressFoil.js'
-import { createSsrGuide, registerSsrInk, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
+import { createSsrGuide, registerSsrInk, registerSsrInkAsync, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
 import { createUrEmbossing, drawUrEmbossing, drawUrSceneReflection } from './urPaperFoil.js'
 import { registerUrFeatures } from './urSubjectEtching.js'
 import { drawUrBezel } from './urBezel.js'
@@ -476,7 +477,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
     shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE)
   }
   barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK)
-  type(c, 'SERIES 0' + series, rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true })
+  type(c, 'SERIES ' + String(series).padStart(2, '0'), rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true })
   type(c, card.number || '—', rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 })
   if (rank === 0) {
     shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK)
@@ -506,8 +507,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   else bottomPlate(c, card, separateStats, rank)
   gradeCorners(c, card, rank)
 }
-function packPrint(c, series, img) {
-  const accent = SERIES_ACCENTS[series - 1]
+function packPrint(c, { id: series, accent, name }, img) {
   laminate(c, 93 + series, accent)
   rect(c, chrome(c, -94, -70, 940, 990), 0, 0, WIDTH, HEIGHT)
   shape(c, [0, 47, 543, 47, 380, 739, 0, 837], BLACK)
@@ -517,8 +517,8 @@ function packPrint(c, series, img) {
   else mark(c, 94, 281, 1.68, chrome(c, 0, 0, 311, 182))
   shape(c, [0, 681, 179, 681, 211, 652, 640, 652, 640, 864, 0, 864], BLACK)
   cut(c, 24, 687, 132, 25, accent, 7)
-  type(c, 'SERIES 0' + series, 39, 706, 18, BLACK, { mono: true })
-  type(c, TITLES[series - 1], 26, 771, 59, WHITE, { width: 529, weight: 900 })
+  type(c, 'SERIES ' + String(series).padStart(2, '0'), 39, 706, 18, BLACK, { mono: true })
+  type(c, name, 26, 771, 59, WHITE, { width: 529, weight: 900 })
   type(c, '01 CARD', 33, 810, 21, SILVER, { mono: true })
   barcode(c, 425, 786, 179, 28, series * 79, SILVER)
   rect(c, PRINT_YELLOW, 0, 0, WIDTH, 91)
@@ -775,12 +775,12 @@ function printContext(canvas) {
 
 // The WebGL face samples the three registered plates at independent UVs; the
 // paper renderer draws the same plates in print order when WebGL is unavailable.
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
-  const rank = rarity(card), series = Math.max(1, Math.min(4, Number(card.seriesId) || 1))
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRegistration = false } = {}) {
+  const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1)
   const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
   const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
   const flatReveal = kind === 'flat-reveal-front', flat = kind === 'flat-front' || flatReveal
-  const fallbackScene = './assets/series-' + series + '.webp'
+  const fallbackScene = card.seriesArt || './assets/series-' + ((series - 1) % 4 + 1) + '.webp'
   const original = card.artUrl || ''
   const legacyScene = !card.artLayout && (card.artStatus === 'ready' || original.includes('/game-media/'))
   const composed = card.artLayout === 'scene' || legacyScene || (rank === 3 && card.previewUrl && card.artLayout !== 'layered')
@@ -789,7 +789,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const resident = original === fallbackScene ? '' : original
   const figureUrl = separate ? card.sceneSubjectUrl || card.cutoutUrl || (!card.artLayout || rank === 2 ? resident : '') : ''
   const sceneUrl = rank === 2 ? '' : (!card.compactArtwork && card.previewUrl) || (card.artLayout || composed ? original : fallbackScene)
-  let accent = rank === 2 ? '#657785' : SERIES_COLOR[series - 1]
+  let accent = rank === 2 ? '#657785' : card.seriesAccent || SERIES_COLOR[(series - 1) % 4]
   // The vector HUD benefits from the full inspection size. Raster art gets its own
   // budget and a complete painting needs only a transparent texel for its subject.
   const artWidth = Math.min(size, 2048)
@@ -941,7 +941,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
         layers.featureCenter=registerUrFeatures(layers.scene)
         guideSource=figure || sceneArt
       }
-      if (rank === 3) {
+      if (rank === 3 && !deferRegistration) {
         const source = figure || sceneArt
         const backdrop = figure?.transparent ? null : sceneArt
         if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
@@ -995,7 +995,15 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored) {
   const paperFace = flatReveal ? flatRevealFace(sheet, card, rank)
     : !flat && (inspect || (rank >= 3 && !layeredOutput)) ? drawPaper
     : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
-  const ready = () => Promise.all(assets)
+  const registration = deferRegistration && rank === 3 ? Promise.all(assets).then(async loaded => {
+    if (live && (figure || sceneArt)) {
+      faceCenter = await registerSsrInkAsync(layers.ssrGuide,
+        figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent, () => live)
+      if (live) onChange()
+    }
+    return loaded
+  }) : null
+  const ready = () => registration ?? Promise.all(assets)
   async function snapshot() {
     if (!(await ready()).every(Boolean) || !live) return null
     if (flat || rank < 3) return { images: { face: sheet } }
@@ -1029,7 +1037,7 @@ export function createPrints({ loadImage } = {}) {
       if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank))
       return backMasks.get(rank)
     },
-    sheet(kind, data = {}, width = 1024, onChange = () => {}, stored) {
+    sheet(kind, data = {}, width = 1024, onChange = () => {}, stored, options) {
       const isFront = ['front', 'flat-front', 'flat-reveal-front', 'layers', 'inspect-front', 'webgl-front'].includes(kind)
       const size = Math.max(128, Math.round(width))
       if (stored?.images.face) {
@@ -1039,7 +1047,7 @@ export function createPrints({ loadImage } = {}) {
         return { canvas: sheet, drawPaper: flatFoilFace(sheet, data, rarity(data)), dispose() {} }
       }
       if (isFront && !data.mystery && rarity(data) >= 2) {
-        return FullArtCardTemplate(bank, data, size, kind, onChange, stored)
+        return FullArtCardTemplate(bank, data, size, kind, onChange, stored, options)
       }
       const rank = rarity(data)
       const foil = !!(isFront && !data.mystery && data.isFoil)
@@ -1068,7 +1076,8 @@ export function createPrints({ loadImage } = {}) {
       const makeSpot = () => makeCanvas(spotWidth, Math.round(spotWidth * HEIGHT / WIDTH))
       let spot = glSpot || archiveFoil ? makeSpot() : null, reflection = null, reflectionShift = null
       let live = true, art = null, subject = null, emblem = null
-      const series = Math.max(1, Math.min(4, Number(data.seriesId) || 1))
+      const series = Math.max(1, Number(data.seriesId) || 1)
+      const pack = kind === 'pack' ? data.packSeries || seriesInfo(series) : null
       function foilOverprint(ctx, time, sweep, frame, tilt=0, lift=0) {
         if (archiveFoil && sweep > 0) {
           const shift=Math.round((tilt*.93-lift*.46)*640)
@@ -1094,7 +1103,7 @@ export function createPrints({ loadImage } = {}) {
       const paint = () => {
         if (!live) return
         c.setTransform(sheet.width / WIDTH, 0, 0, sheet.height / HEIGHT, 0, 0)
-        if (kind === 'pack') packPrint(c, series, art)
+        if (pack) packPrint(c, pack, art)
         else {
           if (rank === 0) fibres ??= paperFibres(c)
           StandardCardTemplate(c, data, subject, emblem, foil, fibres)
@@ -1111,7 +1120,7 @@ export function createPrints({ loadImage } = {}) {
       if (kind === 'pack' || kind === 'front') {
         const seriesPlate = './assets/series-' + series + '.webp'
         const resident = data.artUrl !== seriesPlate ? data.artUrl : ''
-        const target = kind === 'pack' ? './assets/street/series-' + series + '.png' : data.cutoutUrl || resident
+        const target = pack ? pack.coverUrl : data.cutoutUrl || resident
         const update = () => { if (live) { paint(); onChange() } }
         assets.push(printImage(bank, data, target).then(async image => {
           const preferred = !target || Boolean(image)

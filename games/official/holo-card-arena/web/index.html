@@ -10,11 +10,17 @@
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./reveal.css" />
     <link rel="stylesheet" href="./loading.css" />
+    <link rel="stylesheet" href="./battleEntrance.css" />
+    <link rel="stylesheet" href="./seriesShelf.css" />
+    <link rel="stylesheet" href="./cardStudio.css" />
     <script defer src="./scene.js"></script>
     <script defer src="./audioCues.js"></script>
     <script defer src="./audioScore.js"></script>
     <script defer src="./audioEngine.js"></script>
     <script defer src="./views.js"></script>
+    <script defer src="./battleEntrance.js"></script>
+    <script defer src="./seriesShelf.js"></script>
+    <script defer src="./cardStudio.js"></script>
     <script defer src="./app.js"></script>
   </head>
   <body>
@@ -39,6 +45,12 @@
     <div id="game" data-view="packs" inert aria-busy="true">
       <div class="studio-cuts" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="edge-ink" aria-hidden="true"></div>
+      <div class="poster-marks" aria-hidden="true">
+        <i class="poster-disc"></i>
+        <i class="poster-register"></i>
+        <i class="poster-dial"></i>
+        <i class="poster-slashes"></i>
+      </div>
       <div id="wall-type" aria-hidden="true">OPEN!</div>
       <header class="hud">
         <div class="collector">
@@ -87,7 +99,18 @@
       </header>
       <div id="arena-modes" role="group" aria-label="对战模式" hidden></div>
       <main id="desk">
+        <div id="shop-creator-tools" role="group" aria-label="制作工具" hidden>
+          <button class="shop-creator-action shop-creator-action--series" type="button" data-series-action="create" aria-haspopup="dialog" aria-controls="series-studio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16v13H4zM7 3h10M9 12.5h6m-3-3v6"/></svg>
+            创建系列
+          </button>
+          <button class="shop-creator-action" type="button" data-card-studio-open aria-haspopup="dialog" aria-controls="card-studio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM12 7l1.2 4.3 3.8 1.2-3.8 1.2L12 18l-1.2-4.3L7 12.5l3.8-1.2z"/></svg>
+            卡牌制作器
+          </button>
+        </div>
         <section id="showcase" aria-label="互动展示台">
+          <div class="mobile-battle-backdrop" aria-hidden="true"></div>
           <div id="stage">
             <div id="awakening-spotlight" aria-hidden="true" hidden><canvas class="awakening-focus-lines"></canvas><i></i></div>
             <div id="card-cast-notes" aria-hidden="true"></div>
@@ -125,6 +148,10 @@
         <nav id="nav" aria-label="游戏区域"></nav>
         <div id="primary-dock"></div>
         <div id="inspect-actions"></div>
+        <button id="phone-replay" class="plain" data-do="replay" aria-label="回看战报" title="回看战报" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/><path d="m10 8 6 4-6 4Z"/></svg>
+          <span>回看战报</span>
+        </button>
         <button id="tray" data-do="tray" aria-label="显影槽">
           <i class="energy-ring" aria-hidden="true"></i
           ><img src="./assets/street/cartridge.png" alt="" /><span>显影槽</span
@@ -139,7 +166,12 @@
           <div id="manager-tabs" hidden><button data-do="bag">背包</button><button data-do="catalog">图鉴</button><button data-do="team">编队</button></div>
           <button class="utility" data-do="close" aria-label="关闭">×</button>
         </div>
+        <div id="catalog-toolbar" class="catalog-toolbar" hidden></div>
         <div id="sheet-body"></div>
+      </dialog>
+      <dialog id="bond-details" aria-labelledby="bond-details-title">
+        <div class="sheet-head"><h2 id="bond-details-title">组队羁绊</h2><button type="button" class="utility" value="close" aria-label="关闭组队羁绊">×</button></div>
+        <div id="bond-details-body"></div>
       </dialog>
       <dialog id="dust-confirm" aria-labelledby="dust-title" aria-describedby="dust-message">
         <div class="sheet-head"><h2 id="dust-title"></h2></div>
@@ -160,7 +192,7 @@
         <div class="spend-body">
           <p id="overheat-message"><strong id="overheat-names"></strong> 精力已耗尽。<br>本场攻击和生命降低 25%，技能封印。</p>
           <div class="actions">
-            <button type="button" class="plain" value="cancel" autofocus>取消</button>
+            <button type="button" class="plain" value="cancel">取消</button>
             <button type="button" class="primary" value="confirm">仍然出战</button>
           </div>
         </div>

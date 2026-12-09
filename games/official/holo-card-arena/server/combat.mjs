@@ -1,6 +1,6 @@
 import { battleCue } from '../battleCue.mjs'
 import { highStar, lowStar, isTeamMode, teamBonds } from '../bonds.mjs'
-import { classNames, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, curseWeaken, curseSpecialistWeaken } from '../classes.mjs'
+import { classNames, teamAdvantageBonus, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, curseWeaken, curseSpecialistWeaken } from '../classes.mjs'
 import { skillById } from './skillsCatalog.mjs'
 
 const burstNames = { daily: '日常大暴走', festival: '盛夏三重奏', armored: '武装齐射', awakened: '乖离终章', parallel: '全灵基解放' }
@@ -709,12 +709,13 @@ export function combat(mode, fighters, random, advantage) {
       markEffect(pendingEffects, f, 'buff')
     }
     const edge = advantage(f.card.classId, t.card.classId)
+    const edgeBonus = teamAdvantageBonus(f.card.classId, t.card.classId, f.team.levels.balanced ? .1 : 0)
     const daily = lowStar(f.card) && f.actions === 1 ? f.team.levels.daily : 0
     const firstHit = daily === 3 ? 1.3 : daily ? 1.15 : 1
     const rage = 1 + (f.passive.missingHpScale || 0) * f.maxMissingHp
     const calamity = calamityPower(f, t)
     const calamityMultiplier = 1 + exAwakening.ailmentDamage * calamity
-    const power = attackStat(f) * (edge + (edge > 1 && f.team.levels.balanced ? .1 : 0)) *
+    const power = attackStat(f) * (edge + edgeBonus) *
       (.9 + random() * .2) * firstHit * rage * calamityMultiplier *
       (1 + f.team.turns * (f.team.levels.awakened === 3 ? .07 : f.team.levels.awakened ? .04 : 0))
     const sure = p.sure || f.passive.neverMiss
@@ -745,7 +746,7 @@ export function combat(mode, fighters, random, advantage) {
     const critMultiplier = (f.passive.selfCritMult || 1.65) + .30 * awakenedAs(f, 'saber')
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0]
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1)
-    const extra = { advantage: edge, advantageBonus: edge > 1 && f.team.levels.balanced ? .1 : 0, ...(skill ? { skillId: f.skill.id } : {}) }
+    const extra = { advantage: edge, advantageBonus: edgeBonus, ...(skill ? { skillId: f.skill.id } : {}) }
     let dealt = 0, biggestHit = 0, anyCritical = false
     let reflectedPower = 0, contact
     for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {

@@ -56,10 +56,9 @@ router.get('/:gameId/events', run((req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders(); res.write(':connected\n\n');
   if (devPreview) res.write(`retry: 750\nevent: game-host-ready\ndata: ${devBootId}\n\n`);
-  const send = event => { if (event.gameId === id) res.write(`data: ${JSON.stringify({ type: event.type, data: event.data })}\n\n`); };
-  manager.events.on('update', send);
+  const unsubscribe = manager.subscribe(id, event => res.write(`data: ${JSON.stringify(event)}\n\n`));
   const timer = setInterval(() => res.write(':keepalive\n\n'), 25000); timer.unref();
-  req.on('close', () => { clearInterval(timer); manager.events.off('update', send); });
+  res.once('close', () => { clearInterval(timer); unsubscribe(); });
 }));
 router.get('/:gameId', run((req, res) => {
   const game = manager.publicGame(manager.get(req.params.gameId, { disabled: true }));

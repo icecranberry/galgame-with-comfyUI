@@ -1,10 +1,11 @@
+import { rewardSeriesId } from './series.mjs'
 import { isTeamMode, maxStamina, teamBonds } from '../bonds.mjs'
 
 const trends = [
   ['festival', '特辑·华彩盛典', '带至少 1 张盛典系卡获胜', '胜利奖券 +40%', '盛典系卡本场攻击和生命 +15%'],
   ['upset', '爆冷赏金赛', '带至少 1 张 N 卡获胜', '额外获得 30 闪粉'],
   ['light', '轻装上阵', '出战卡全部为 SR 或以下稀有度', '本场奖券 ×2'],
-  ['bonds', '羁绊狂欢', '在车轮战或征服杯中激活至少 2 条羁绊并获胜', '卡包进度 +1，集满 3 格获得标准包'],
+  ['bonds', '羁绊狂欢', '在 3v3 车轮战中激活至少 2 条羁绊并获胜', '卡包进度 +1，集满 3 格获得标准包'],
 ]
 export function seasonView(state) {
   const matches = state.matches || 0
@@ -13,7 +14,7 @@ export function seasonView(state) {
   const [id, name, objective, reward, modifier] = trends[(cycle + (state.trendOffset || 0)) % trends.length]
   const description = [modifier, objective, reward].filter(Boolean).join('，')
   return { matches, trend: { id, name, description, objective, reward, modifier, left: 3 - matches % 3, refreshed },
-    cup: state.cup || { stage: 1, locked: [] }, relayStreak: state.relayStreak || 0, packProgress: state.packProgress || 0 }
+    relayStreak: state.relayStreak || 0, packProgress: state.packProgress || 0 }
 }
 export function refreshTrend(state) {
   state.trendRefreshCycle = Math.floor((state.matches || 0) / 3)
@@ -32,7 +33,7 @@ export function battlePrizes(state, battle, dealPack, random = Math.random) {
   if (trend === 'upset' && won && team.some(c => c.rarity === 'N')) dust += 30
   if (trend === 'light' && team.every(c => ['N','R','SR'].includes(c.rarity))) tickets *= 2
   const extraPacks = []
-  const extra = kind => extraPacks.push(dealPack(state, 1 + Math.floor(random() * 4), kind))
+  const extra = kind => extraPacks.push(dealPack(state, battle.rewardSeriesId || rewardSeriesId(state), kind))
   let packProgress = state.packProgress || 0
   if (trend === 'bonds' && won && bonds.length >= 2) {
     packProgress++
@@ -44,20 +45,14 @@ export function battlePrizes(state, battle, dealPack, random = Math.random) {
     if (won && random() < .20) extra('standard')
     if (won && relayStreak % 3 === 0) extra('premium')
   }
-  const cupCleared = battle.mode === 'cup' && won && battle.cupStage === 3
-  if (cupCleared) extra('premium')
-  return { tickets: Math.round(tickets), dust, extraPacks, cupCleared, bonusPercent, packProgress, relayStreak }
+  return { tickets: Math.round(tickets), dust, extraPacks, bonusPercent, packProgress, relayStreak }
 }
 
 export function advanceSeason(state, battle, catalog) {
   const team = battle.fighters.filter(c => c.side === 'player')
-  const { cupCleared, packProgress, relayStreak } = battle.prizes
+  const { packProgress, relayStreak } = battle.prizes
   state.packProgress = packProgress
   state.relayStreak = relayStreak
-  if (battle.mode === 'cup') {
-    const cup = seasonView(state).cup
-    state.cup = battle.result.won && !cupCleared ? { stage: cup.stage + 1, locked: [...cup.locked, ...team.map(c => c.id)] } : { stage: 1, locked: [] }
-  }
   state.matches = (state.matches || 0) + 1
   const used = new Set(team.map(c => c.id))
   for (const [id, owned] of Object.entries(state.cards)) {

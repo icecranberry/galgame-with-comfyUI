@@ -180,7 +180,7 @@ export function createGameServices(gameId, repo, assertPermission) {
         messages.push({ role: 'system', content: getWorldIntegrationRule(worldScope) });
       }
       const usesImagePromptRules = (gameId === 'midnight-tavern' && scope === 'tipsy-cg') ||
-        (gameId === 'parallel-life' && scope === 'choice-film') || (holo && scope === 'card-forge');
+        (gameId === 'parallel-life' && scope === 'choice-film');
       const photoRule = usesImagePromptRules ? IMAGE_PROMPT_RULE_BODY : '';
       const baseTaskRules = usesReplay ? `${rules}\n${GAME_REPLAY_RULE}` : photoRule ? `${rules}\n\n${photoRule}` : rules;
       const taskRules = tavernDialogue && includeWorldSetting ? appendWorldLanguageStyle(baseTaskRules) : baseTaskRules;

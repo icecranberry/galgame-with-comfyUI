@@ -2,8 +2,10 @@ import { isTeamMode, teamBonds } from '../bonds.mjs'
 import { advantage } from '../classes.mjs'
 import { combat } from './combat.mjs'
 import { fault } from './collection.mjs'
+import { matchOpponents } from './matchmaking.mjs'
 
 export { advantage }
+export const isBattleMode = mode => ['duel', 'relay', 'royale'].includes(mode)
 
 export function seeded(seed) {
   let value = seed >>> 0
@@ -15,35 +17,13 @@ export function seeded(seed) {
   }
 }
 
-const pick = (items, random) => items[Math.floor(random() * items.length)]
-
-export function makeFighters(mode, team, pool, seed, { stage = 1, trend = null } = {}) {
-  if (!['duel', 'relay', 'royale', 'cup'].includes(mode)) throw fault('请选择一种对战模式')
+export function makeFighters(mode, team, pool, seed, { trend = null, matching = {} } = {}) {
+  if (!isBattleMode(mode)) throw fault('请选择一种对战模式')
   const count = isTeamMode(mode) ? 3 : 1
   if (team.length < count) throw fault(count === 3 ? '车轮战需要三张不同的出战卡' : '请先开包，再选择一张出战卡')
   const players = team.slice(0, count).map((card, i) => ({ ...card, side: 'player', key: 'p' + (i + 1) }))
   const random = seeded(seed ^ 0xe641c9)
-  const enemies = []
-  const countEnemies = mode === 'royale' ? 4 : count
-  for (let i = 0; i < countEnemies; i++) {
-    const opponent = players[i % count]
-    const skillBand = pool.filter(card => Math.abs(card.atk / opponent.atk - 1) < 0.24)
-    let band = skillBand.length ? skillBand : pool
-    if (mode === 'cup') {
-      const tiers = [['N', 'R'], ['SR', 'SSR'], ['UR']][stage - 1]
-      band = pool.filter(card => tiers.includes(card.rarity))
-      if (stage >= 2 && enemies.length) {
-        const themed = band.filter(card => card.lineage === enemies[0].lineage && !enemies.some(e => e.id === card.id))
-        if (themed.length) band = themed
-      }
-    }
-    const unused = band.filter(card => !enemies.some(enemy => enemy.id === card.id))
-    const unique = unused.filter(card => !players.some(player => player.id === card.id))
-    const card = pick(unique.length ? unique : unused.length ? unused : band, random)
-    const veteran = mode === 'cup' && stage === 3
-    enemies.push({ ...card, ...(veteran ? { atk: Math.round(card.atk * 1.25 * 1.1),
-      hp: Math.round(card.hp * 1.25 * 1.1), breaks: 5, isFoil: true } : {}), key: 'e' + (i + 1), side: 'enemy' })
-  }
+  const enemies = matchOpponents(mode, players, pool, random, { trend, matching })
   const fighters = [...players, ...enemies]
   for (const side of [players, enemies]) {
     const { bonds } = teamBonds(isTeamMode(mode) ? side : [])

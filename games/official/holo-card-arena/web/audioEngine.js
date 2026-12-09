@@ -94,6 +94,7 @@
     let sceneSeq = 0
     let bgmPlaying = null // { id, source, gain }
     let bgmLoadingId = null
+    let bgmLoadPromise = null
     let tearLoop = null // { source, gain }
     let tearStopTimer = null
     let disposed = false
@@ -286,7 +287,11 @@
           if (buf && !disposed) decodedBuffers.set(file, buf)
           return buf || null
         })
-        .catch(() => null)
+        .catch(() => {
+          // A failed decode may be corrupt bytes; retry must fetch a fresh copy.
+          rawPromises.delete(file)
+          return null
+        })
         .finally(() => {
           decodePromises.delete(file)
         })
@@ -317,6 +322,22 @@
       await loadGroup([...groups.boot, ...groups.combat])
       await Promise.all([loadGroup(groups.skill), loadGroup(groups.bgm)])
       if (failed && !disposed) throw new Error('声音素材未能完整加载，请检查连接后重试。')
+    }
+
+    async function prepareBattle({ resume = false } = {}) {
+      await ready
+      if (disposed || state.muted || !scoreMod || !ensureContext()) return
+      if (resume && !doc?.hidden && ctx.state === 'suspended') await ctx.resume()
+      // Downloaded bytes are not playback-ready: decode before the battle clock starts.
+      const files = new Set()
+      if (state.music > 0.005) files.add(scoreMod.sceneTrack('arena').file)
+      if (state.effects > 0.005) {
+        for (const [key, spec] of Object.entries(scoreMod.SFX_MANIFEST)) {
+          if (spec.bus === 'combat' || key.startsWith('battle_')) files.add(spec.file)
+        }
+      }
+      const buffers = await Promise.all([...files].map(loadBuffer))
+      if (!disposed && buffers.some(buffer => !buffer)) throw new Error('战斗声音未能准备完成，请重试。')
     }
 
     function canPlayEffects() {
@@ -498,7 +519,7 @@
         if (opts.trackStinger && revealEpoch !== stingerEpoch) return
         const late = (Date.now() - requestedAt) / 1000
         if (late > (opts.maxLate ?? 0.12)) return
-        fireDecodedSample(cueKey, spec, buf, { ...opts, late })
+        fireDecodedSample(cueKey, spec, buf, { ...opts, late: opts.preserveStart ? 0 : late })
       })
       return true
     }
@@ -535,15 +556,19 @@
       if (disposed || remotePending || !ctx || !buses || !scoreMod || state.muted || state.music <= 0.005) return
       const track = scoreMod.sceneTrack(scene, intense)
       syncBgmFilter(track)
-      if ((bgmPlaying && bgmPlaying.id === track.id) || bgmLoadingId === track.id) return
-
-      if (bgmPlaying) stopCurrentBgm(bgmPlaying.id === 'battle' || track.id === 'battle' ? 0.34 : track.fadeOut)
+      if (bgmPlaying?.id === track.id) {
+        if (bgmLoadingId && bgmLoadingId !== track.id) { ++sceneSeq; bgmLoadingId = null }
+        return
+      }
+      if (bgmLoadingId === track.id) return bgmLoadPromise
 
       bgmLoadingId = track.id
       const seq = ++sceneSeq
-      loadBuffer(track.file).then(buf => {
+      bgmLoadPromise = loadBuffer(track.file).then(buf => {
         if (bgmLoadingId === track.id && seq === sceneSeq) bgmLoadingId = null
         if (disposed || !buf || seq !== sceneSeq || !ctx || !buses || state.muted || state.music <= 0.005) return
+        // Keep the previous track audible until its replacement can actually start.
+        if (bgmPlaying) stopCurrentBgm(bgmPlaying.id === 'battle' || track.id === 'battle' ? 0.34 : track.fadeOut)
         const audio = ctx
         const now = audio.currentTime
         const src = trackNode(audio.createBufferSource())
@@ -561,6 +586,7 @@
         src.start(now)
         bgmPlaying = { id: track.id, source: src, gain: g }
       })
+      return bgmLoadPromise
     }
 
     function unlock() {
@@ -626,7 +652,7 @@
       const track = scoreMod.sceneTrack(scene, intense)
       fetchRaw(track.file)
       if (!ctx || state.muted || state.music <= 0.005) return
-      startSceneBgm()
+      return startSceneBgm()
     }
 
     function stopPackTearAudio(immediate = false) {
@@ -800,7 +826,10 @@
       if (canPlayEffects()) void loadBuffer(scoreMod?.SFX_MANIFEST[classCue(classId)]?.file)
     }
     function playCardClassSelect(classId = 'saber', scale = 1, pan = 0, signal) {
-      return triggerCue(classCue(classId), { pan, scale, signal, voiceGroup: 'card-class', cooldownKey: `card-class:${classId}` })
+      // Class signatures have a full phrase (ranger peaks around 0.8s).
+      // Hover/click feedback must not steal it; switching cards still cancels it.
+      return triggerCue(classCue(classId), { pan, scale, signal, priority: 3,
+        maxLate: .8, preserveStart: true, voiceGroup: 'card-class', cooldownKey: 'card-class' })
     }
 
     function playCardMaterialFoley(rarity = 'N', foil = false, action = 'flip', pan = 0) {
@@ -900,6 +929,7 @@
       unlock,
       startMusic,
       preload,
+      prepareBattle,
       setMuted,
       setVolume,
       setScene,

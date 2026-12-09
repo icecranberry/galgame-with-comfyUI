@@ -211,14 +211,35 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
           expressions: slots.map(slot => sprites[slot.id]).filter(localImage), expressionSlots: slots.length };
       });
     },
-    profile(characterId) {
+    profile(characterId, { variant = 'short' } = {}) {
       assertPermission('bridge:read');
       if (!Number.isSafeInteger(characterId)) return null;
       const row = db.prepare('SELECT id,name,display_name,base_prompt,short_prompt FROM characters WHERE id=?').get(characterId);
       if (!row) return null;
       // These are permanent printed editions. Outfit design belongs to the series, independent of the town schedule.
-      return { persona: buildCharacterPersona(row, { variant: 'full', person: row.display_name || row.name, outfits: null }),
+      return { persona: buildCharacterPersona(row, { variant, person: row.display_name || row.name, outfits: null, fallbackToBase: false }),
         appearance: buildCharacterImageAppearance(row) };
+    },
+    async saveSeriesCover(data) {
+      assertPermission('save:rw');
+      if (typeof data !== 'string' || data.length > 500000 ||
+          !/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(data)) throw bad('封面图片格式或大小不正确');
+      const { default: sharp } = await import('sharp');
+      const bytes = await sharp(Buffer.from(data.split(',')[1], 'base64'), { limitInputPixels: 20_000_000 })
+        .rotate().resize(720, 1008, { fit: 'cover' }).png().toBuffer();
+      const name = 'series-cover-' + createHash('sha256').update(bytes).digest('hex') + '.png';
+      const directory = path.join(MEDIA_DIR, GAME, SAVE);
+      await fs.promises.mkdir(directory, { recursive: true });
+      await fs.promises.writeFile(path.join(directory, name), bytes);
+      return `/game-media/${GAME}/${SAVE}/${name}`;
+    },
+    async renderSeriesCover(characterId, prompt, signal) {
+      assertPermission('bridge:read');
+      const resident = db.prepare('SELECT loras FROM characters WHERE id=?').get(characterId);
+      if (!resident) throw bad('封面主角已不存在，请重新选择', 409);
+      return generateGameImage({ sessionId: SAVE, prompt, width: 832, height: 1216,
+        normalizeCountTags: false, negativePrompt: 'text, watermark, letters, card border, packaging mockup' },
+      () => ({ loras: parseCharacterLoras(resident) }), { submitRetries: 0, signal });
     },
     available,
     idle() {

@@ -4,8 +4,8 @@ Music and sound effects are credited below under their respective licenses. The 
 
 ## Background Music (`bgm/`)
 
-- **`lounge.mp3`** — *"Inspired"* by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-free/music.html))
-  Licensed under Creative Commons: By Attribution 4.0 License ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- **`lounge.mp3`** — *"Laid-Back Jazz-Funk Hip-Hop"*, supplied by the user as `Laid-Back Jazz-Funk Hip-Hop.mp3`.
+  Artist and license information were not supplied with the file.
 - **`battle.mp3`** — *"ZERO"* by nons works ([original video](https://www.youtube.com/watch?v=DxNvp46sLa4), [artist's MP3](https://drive.google.com/file/d/1NbxW2Vn9tLDikYO0qBKjM8hVbRSR0_Nz/view)).
   Used as game BGM under the [artist’s terms](https://www.youtube.com/@nonsworks/about).
 

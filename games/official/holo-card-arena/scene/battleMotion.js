@@ -140,6 +140,17 @@ export function battlePresentation(event, actor, target, previous, next, previou
   if (e.statusEffects?.length) e.duration = Math.max(850, e.duration)
   // Minimum time from contact until the HUD may switch to the next matchup.
   e.readTime = finisher ? 2100 : e.heavy ? 1650 : e.quiet ? 1400 : 1250
+  if (!finisher && !e.quiet) {
+    const recovery = e.duration * (1 - impactAt)
+    const basicAttack = e.type === 'hit' || e.type === 'critical'
+    const advantageHit = e.advantage > 1 && e.damage > 0 && !e.shieldBroken
+    if (e.type === 'hit' && !e.heavy) e.readTime = recovery + 350
+    if (basicAttack && (e.critical || advantageHit)) {
+      e.impactAnimationReadTime = e.readTime
+      e.readTime = recovery + 500
+    }
+    if (e.type === 'skill' && e.damage > 0 && e.cue !== 'dot') e.readTime = recovery + 500
+  }
   e.stop = e.quiet || e.type === 'dodge' ? 0 : e.ko ? 480 : e.type === 'burst' ? 110 :
     e.cue === 'melee' && e.actorClass === 'shielder' ? (e.heavy ? 85 : 56) :
     e.cue === 'melee' && e.actorClass === 'saber' ? (e.heavy ? 72 : 26) : e.heavy ? 55 : 30

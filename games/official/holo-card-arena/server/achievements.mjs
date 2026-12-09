@@ -1,5 +1,7 @@
+import { rewardSeriesId } from './series.mjs'
 import { isTeamMode, teamBonds } from '../bonds.mjs'
 import { fault, isDrawable, isLegacyCard, MAX_BREAKS } from './collection.mjs'
+import { isBattleMode } from './arena.mjs'
 
 const TW = 0, TB = 1, TP = 2, TO = 3, TX = 4
 const rt = tickets => ({ tickets, dust: 0 })
@@ -59,7 +61,7 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'allSeries', category: 'pack', name: '异世巡礼',
-    goal: () => '在全部 4 套主题弹中均拆开过卡包',
+    goal: () => '在任意 4 套系列中拆开过卡包',
     steps: [[4, TP, rp()]],
     value: s => s.seriesOpenedCount,
   },
@@ -306,18 +308,6 @@ export const ACHIEVEMENT_TRACKS = [
     value: s => s.trendsCompleted,
   },
   {
-    id: 'cupClear', category: 'arena', name: '圣杯加冕',
-    goal: () => '首次通关三轮征服杯（击败第 3 关满破 UR 守关队）',
-    steps: [[1, TO, rpp()]],
-    value: s => s.cupClears,
-  },
-  {
-    id: 'cupMaster', category: 'arena', name: '圣杯都要被搬空了',
-    goal: n => `累计通关三轮征服杯 ${n} 次`,
-    steps: [[5, TX, rpp()]],
-    value: s => s.cupClears,
-  },
-  {
     id: 'royaleWins', category: 'arena', name: '最后的幸存者',
     goal: () => '首次在五卡乱斗模式中夺得第 1 名',
     steps: [[1, TP, rp()]],
@@ -331,8 +321,8 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'allModesWon', category: 'arena', name: '全线制霸',
-    goal: () => '在 1v1 单挑、3v3 车轮、三轮征服杯与五卡乱斗均获胜过',
-    steps: [[4, TX, rpp()]],
+    goal: () => '在 1v1 单挑、3v3 车轮与五卡乱斗均获胜过',
+    steps: [[3, TX, rpp()]],
     value: s => s.modesWonCount,
   },
   {
@@ -393,7 +383,7 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'soloSweep', category: 'tactics', name: '规则，就是用来打破的',
-    goal: () => '在 3v3 车轮战或征服杯中我方无人阵亡一穿三获胜',
+    goal: () => '在 3v3 车轮战中我方无人阵亡一穿三获胜',
     steps: [[1, TX, rpp()]],
     value: s => s.soloSweeps,
   },
@@ -405,7 +395,7 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'allNTeamWin', category: 'tactics', name: '凡人之躯',
-    goal: () => '在 3v3 车轮战或征服杯中全队 3 张均用 N 卡并获胜',
+    goal: () => '在 3v3 车轮战中全队 3 张均用 N 卡并获胜',
     steps: [[1, TO, rpp()]],
     value: s => s.allNTeamWins,
   },
@@ -637,6 +627,17 @@ export const ACHIEVEMENT_TRACKS = [
   },
 ]
 
+const trackById = new Map(ACHIEVEMENT_TRACKS.map(track => [track.id, track]))
+function pendingAchievements(entries = []) {
+  return entries.flatMap(item => {
+    const track = trackById.get(item?.id)
+    const step = track?.steps[item.level]
+    if (!step) return []
+    const [target] = step
+    return [{ ...item, name: track.name, goal: track.goal(target), target }]
+  })
+}
+
 const defaultStats = () => ({
   packsOpened: 0,
   packsBought: 0,
@@ -669,7 +670,6 @@ const defaultStats = () => ({
   totalKills: 0,
   relayWins: 0,
   relayStreakMax: 0,
-  cupClears: 0,
   royaleWins: 0,
   royaleLastPlaces: 0,
   upsetLosses: 0,
@@ -782,7 +782,7 @@ function collectMetrics(state, catalog) {
   return {
     ...stats,
     seriesOpenedCount: Array.isArray(stats.seriesOpened) ? stats.seriesOpened.length : 0,
-    modesWonCount: Array.isArray(stats.modesWon) ? stats.modesWon.length : 0,
+    modesWonCount: Array.isArray(stats.modesWon) ? new Set(stats.modesWon.filter(isBattleMode)).size : 0,
     cardsOwned: Math.max(stats.maxCardsOwned || 0, cardsOwned),
     rarityN: rarityCounts.N,
     rarityR: rarityCounts.R,
@@ -822,10 +822,7 @@ export function ensureAchievements(state, catalog) {
       state.achievements.stats.relayStreakMax || 0,
       state.relayStreak || 0,
     )
-    const trackById = new Map(ACHIEVEMENT_TRACKS.map(track => [track.id, track]))
-    state.achievements.pending = state.achievements.pending
-      .filter(item => trackById.has(item?.id))
-      .map(item => ({ ...item, name: trackById.get(item.id).name }))
+    state.achievements.pending = pendingAchievements(state.achievements.pending)
     if (!state.achievements.claimed || typeof state.achievements.claimed !== 'object') {
       state.achievements.claimed = {}
     }
@@ -1063,7 +1060,6 @@ export function recordBattleSettled(state, catalog, battle, now = new Date()) {
     stats.modesWon = [...modesWon]
     if (battle.mode === 'relay') stats.relayWins = (stats.relayWins || 0) + 1
     if (battle.mode === 'royale') stats.royaleWins = (stats.royaleWins || 0) + 1
-    if (battle.prizes?.cupCleared || battle.reward?.cupCleared) stats.cupClears = (stats.cupClears || 0) + 1
     if (result.close) stats.closeWins = (stats.closeWins || 0) + 1
     if (battle.mode === 'duel' && playerCards[0]?.rarity === 'N' && ['SR', 'SSR', 'UR'].includes(enemyCards[0]?.rarity)) {
       stats.giantSlayerWins = (stats.giantSlayerWins || 0) + 1
@@ -1214,7 +1210,7 @@ export function claimAchievements(state, catalog, { trackId = null, all = false 
     const hasDrawable = [...catalog.values()].some(isDrawable)
     if (!hasDrawable) throw fault('请先招募角色后再领取卡包奖励', 409)
     for (const kind of total.packs) {
-      const seriesId = 1 + Math.floor(random() * 4)
+      const seriesId = rewardSeriesId(state)
       dealtPacks.push(dealPack(state, seriesId, kind))
     }
   }
@@ -1273,7 +1269,7 @@ export function publicAchievements(state, catalog) {
     claimableTrackCount: claimableTracks.length,
     claimableCount: claimableTracks.reduce((sum, item) => sum + item.claimableCount, 0),
     claimableSummary: claimableTotal,
-    pending: [...(state.achievements?.pending || [])],
+    pending: pendingAchievements(state.achievements?.pending || []),
     tracks: sorted.map(item => ({
       id: item.track.id,
       category: item.track.category,

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1000" viewBox="0 0 600 1000" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#d7c9f3"/>
+      <stop offset=".43" stop-color="#eeebf3"/>
+      <stop offset=".57" stop-color="#f2f0e9"/>
+      <stop offset="1" stop-color="#eee7af"/>
+    </linearGradient>
+    <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="#120e20"/>
+    </pattern>
+    <linearGradient id="edge-fade">
+      <stop stop-color="white"/>
+      <stop offset=".26" stop-color="black"/>
+      <stop offset=".74" stop-color="black"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <mask id="edges"><path fill="url(#edge-fade)" d="M0 0h600v1000H0z"/></mask>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h600v1000H0z"/>
+  <!-- Opposing ink wedges stay outside the card silhouettes. -->
+  <path fill="#5821dc" d="M0 0h600v70L430 39 471 16 0 97zM600 0v338l-38-96 15 9-27-110z"/>
+  <path fill="#120e20" d="M0 0h286L0 59zM600 0v132l-25-81-88-18z"/>
+  <path fill="#8a5cff" d="M0 118 155 63 0 144zM600 182l-35 42 35 70z"/>
+  <path fill="#fff000" d="M0 1000V728l35 83-13-7 32 112 248 84zm600 0H319l281-90z"/>
+  <path fill="#120e20" d="M0 1000v-72l39 39 132 33zm600 0H455l145-47z"/>
+  <path fill="#5821dc" d="m600 886-148 66 148-37zM0 870l22 59-22-12z"/>
+  <!-- Halftone density falls away before the central reading area. -->
+  <path fill="url(#dots)" opacity=".23" mask="url(#edges)" d="M0 0h600v1000H0z"/>
+  <!-- Sparse, tapered speed lines converge on the gap between the teams. -->
+  <g fill="#391498" opacity=".3">
+    <path d="M0 167 119 364 0 191zM0 133 91 253 0 147zM0 226 106 315 0 238zM0 288 146 372 0 310zM0 380 94 407 0 392z"/>
+    <path d="M600 180 502 366 600 203zM600 273 484 379 600 290zM600 354 519 388 600 366zM600 416 448 480 600 437z"/>
+  </g>
+  <g fill="#120e20" opacity=".22">
+    <path d="M0 570 119 526 0 582zM0 649 82 561 0 666zM0 745 128 567 0 775zM0 864 95 670 0 890z"/>
+    <path d="M600 572 477 526 600 587zM600 655 504 565 600 675zM600 761 481 568 600 789zM600 888 523 708 600 915z"/>
+  </g>
+  <!-- Broken registration slash: a quiet center, energetic edges. -->
+  <path fill="#5821dc" opacity=".1" d="m0 480 252-27-29 19 377-36v26l-279 20 24-17L0 507z"/>
+  <path fill="#fff000" opacity=".42" d="M0 507l170-18-27 16L0 522zM600 464l-151 16 37-18 114-12z"/>
+  <g fill="none" stroke="#5821dc" opacity=".45" stroke-width="2">
+    <path d="M10 341v-52l19 13M590 659v52l-19-13"/>
+    <path d="m0 91 82-23m518 864-85 29"/>
+  </g>
+</svg>

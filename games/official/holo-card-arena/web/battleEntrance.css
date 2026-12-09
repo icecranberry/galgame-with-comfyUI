@@ -1,0 +1,117 @@
+.battle-entrance {
+  position: fixed; inset: 0; z-index: 12000; overflow: hidden; isolation: isolate;
+  background: #17111f; color: #17111f; font-family: 'Deck Display', sans-serif;
+  --entry-fade-duration: 250ms;
+  --entry-hit-duration: 500ms;
+  animation: battle-entry-cover 300ms ease-out both;
+  outline: none;
+}
+.battle-entrance[hidden], .battle-entry-actions[hidden] { display: none; }
+.battle-entry-half { position: absolute; inset: -5%; overflow: hidden; }
+.battle-entry-player {
+  background: #ffe52c; clip-path: polygon(0 0, 67% 0, 35% 100%, 0 100%);
+  --entry-from: -44%; --entry-impact: 14%; --entry-recoil: -5%;
+}
+.battle-entry-enemy {
+  background: #9062ed; clip-path: polygon(68% 0, 100% 0, 100% 100%, 36% 100%);
+  --entry-from: 44%; --entry-impact: -14%; --entry-recoil: 5%;
+}
+.battle-entry-half::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(#17111f 1.3px, transparent 1.6px);
+  background-size: 9px 9px; opacity: .2;
+  mask-image: linear-gradient(0deg, #000, transparent 65%);
+}
+.battle-entry-half::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-conic-gradient(from 78deg at 50% 50%, transparent 0deg 14deg, #17111f 14deg 14.4deg, transparent 14.4deg 25deg);
+  mask-image: radial-gradient(ellipse, transparent 28%, #000 100%); opacity: .35;
+}
+.battle-entry-portrait { position: absolute; inset: 4% 44% 0 7%; opacity: 0; }
+.battle-entry-enemy .battle-entry-portrait { inset: 4% 7% 0 44%; }
+.battle-entry-portrait img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; filter: drop-shadow(12px 10px 0 #17111f55); }
+/* Reveal the decoded pair at the edges before either fighter starts moving. */
+.has-fighters .battle-entry-portrait {
+  animation: battle-entry-cover var(--entry-fade-duration) ease-out both,
+    battle-entry-fighter var(--entry-hit-duration) var(--entry-fade-duration) both;
+}
+.has-fighters .battle-entry-half strong { animation: battle-entry-cover 300ms var(--entry-fade-duration) ease-out both; }
+.battle-entry-half strong {
+  position: absolute; left: 12%; bottom: 24%; max-width: 30%; padding: .15em .4em;
+  background: #17111f; color: #fff4bf; font-size: clamp(20px, 3.7vw, 58px); line-height: 1.25;
+  transform: rotate(-6deg); overflow-wrap: anywhere; box-shadow: 5px 5px 0 #fff4bf; opacity: 0;
+}
+.battle-entry-enemy strong { left: auto; right: 12%; bottom: auto; top: 22%; color: #ece0ff; transform: rotate(6deg); }
+.battle-entry-seam {
+  position: absolute; left: calc(50% - 2px); top: -30%; width: 4px; height: 160%;
+  background: #fff4bf; transform: rotate(22deg); box-shadow: 0 0 22px #fff4bf;
+  opacity: .75;
+}
+.battle-entry-title {
+  position: absolute; inset: 0; display: grid; place-items: center;
+}
+.battle-entry-title b { grid-area: 1 / 1; font-size: clamp(100px, 18vw, 260px); line-height: 1; font-style: italic; color: #fff4bf; -webkit-text-stroke: 4px #17111f; text-shadow: 8px 8px 0 #17111f, -5px -3px 0 #9062ed; }
+.battle-entry-title::before {
+  content: ''; grid-area: 1 / 1; width: clamp(280px, 57vmin, 660px); aspect-ratio: 1;
+  background: repeating-conic-gradient(from 12deg, #fff4bf 0deg 4deg, transparent 4deg 19deg, #ffe52c 19deg 21deg, transparent 21deg 37deg);
+  mask-image: radial-gradient(circle closest-side, transparent 24%, #000 38%, #000 56%, transparent 96%);
+  opacity: 0;
+}
+.has-fighters .battle-entry-title b { animation: battle-entry-impact var(--entry-hit-duration) var(--entry-fade-duration) both; }
+.has-fighters .battle-entry-title::before { animation: battle-entry-burst var(--entry-hit-duration) var(--entry-fade-duration) both; }
+.battle-entry-footer { position: absolute; bottom: max(7%, env(safe-area-inset-bottom)); left: 50%; width: min(80%, 440px); transform: translateX(-50%) rotate(-3deg); text-align: center; }
+.battle-entry-footer p { margin: 0; padding: 10px 18px; background: #17111f; color: #fff4bf; font-size: 16px; line-height: 1.5; font-weight: 800; }
+.battle-entrance:not(.is-error) .battle-entry-footer p { position: absolute; clip-path: inset(50%); }
+.battle-entry-track { height: 7px; overflow: hidden; background: #fff4bf; }
+.battle-entry-track::after { content: ''; display: block; width: calc(100% + 24px); height: 100%; background: repeating-linear-gradient(120deg, #17111f 0 6px, #ffe52c 6px 12px); animation: battle-entry-stripe 650ms linear infinite; }
+.battle-entry-actions { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
+.battle-entry-actions button { cursor: pointer; font: inherit; font-weight: 800; padding: 10px 16px; border: 2px solid #17111f; background: #fff4bf; color: #17111f; box-shadow: 3px 3px #17111f; }
+.battle-entry-actions button:focus-visible { outline: 3px solid #fff4bf; outline-offset: 4px; }
+.battle-entrance.is-error .battle-entry-track::after { animation-play-state: paused; }
+.battle-entrance.is-leaving { animation: battle-entry-uncover 300ms ease-in both; }
+.battle-entrance.is-leaving .battle-entry-player { animation: battle-entry-left-out 300ms cubic-bezier(.55,0,1,.45) both; }
+.battle-entrance.is-leaving .battle-entry-enemy { animation: battle-entry-right-out 300ms cubic-bezier(.55,0,1,.45) both; }
+@keyframes battle-entry-cover { from { opacity: 0; } to { opacity: 1; } }
+@keyframes battle-entry-uncover { from { opacity: 1; } to { opacity: 0; } }
+@keyframes battle-entry-fighter {
+  0% { transform: translateX(var(--entry-from)); animation-timing-function: cubic-bezier(.46,.08,.78,.47); }
+  48% { transform: translateX(var(--entry-impact)) scale(1.06); animation-timing-function: cubic-bezier(.19,.7,.36,1); }
+  67% { transform: translateX(var(--entry-recoil)) scale(.98); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+  100% { transform: none; }
+}
+@keyframes battle-entry-impact {
+  0%, 43% { transform: none; }
+  48% { transform: scale(1.24) rotate(-5deg); animation-timing-function: cubic-bezier(.19,.7,.36,1); }
+  66% { transform: scale(.96) rotate(2deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+  100% { transform: none; }
+}
+@keyframes battle-entry-burst {
+  0%, 45% { transform: scale(.68); opacity: 0; }
+  48% { transform: scale(.78); opacity: .86; animation-timing-function: cubic-bezier(.22,1,.36,1); }
+  82%, 100% { transform: scale(1.23); opacity: 0; }
+}
+@keyframes battle-entry-left-out { from { transform: none; } to { transform: translateX(-25%); } }
+@keyframes battle-entry-right-out { from { transform: none; } to { transform: translateX(25%); } }
+@keyframes battle-entry-stripe { to { transform: translateX(-24px); } }
+@media (max-width: 700px) and (orientation: portrait) {
+  .battle-entry-player { clip-path: polygon(0 0, 100% 0, 100% 40%, 0 60%); --entry-from: -35%; --entry-impact: 11%; }
+  .battle-entry-enemy { clip-path: polygon(0 61%, 100% 41%, 100% 100%, 0 100%); --entry-from: 35%; --entry-impact: -11%; }
+  .battle-entry-portrait { inset: 3% 5% 40% 15%; }
+  .battle-entry-enemy .battle-entry-portrait { inset: 43% 15% 0 5%; }
+  .battle-entry-half strong { left: 10%; bottom: auto; top: 14%; max-width: 44%; }
+  .battle-entry-enemy strong { top: auto; bottom: 25%; left: auto; right: 10%; }
+  .battle-entry-seam { left: -20%; top: 50%; height: 3px; width: 140%; transform: rotate(-20deg); }
+  .battle-entry-title b { -webkit-text-stroke-width: 2px; }
+  .battle-entry-footer { bottom: max(5%, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battle-entrance, .has-fighters .battle-entry-portrait,
+  .has-fighters .battle-entry-half strong { animation: battle-entry-cover 150ms ease-out both; }
+  /* The game's legacy reduced-motion reset uses !important on every element. */
+  .battle-entrance, .has-fighters .battle-entry-portrait,
+  .has-fighters .battle-entry-half strong { animation-duration: 150ms !important; }
+  .battle-entry-half, .has-fighters .battle-entry-title b, .has-fighters .battle-entry-title::before,
+  .battle-entry-track::after, .battle-entry-seam,
+  .battle-entrance.is-leaving .battle-entry-half { animation: none; }
+  .battle-entrance.is-leaving { animation: battle-entry-uncover 150ms ease-in both; }
+}

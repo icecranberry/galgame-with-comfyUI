@@ -1,14 +1,23 @@
 export const classNames = { saber: '破锋', caster: '魔导', shielder: '重装', ranger: '游侠', ex: '厄咒' }
 
 const strongAgainst = {
-  saber: 'shielder',
+  caster: 'shielder',
   shielder: 'ranger',
-  ranger: 'saber',
-  caster: 'ex',
-  ex: 'caster',
+  ranger: 'caster',
 }
+// The ranger already dominates caster through initiative, dodge, and follow-up attacks.
+// Keep its class identity, but tune this one matchup multiplier independently.
+const matchupMultipliers = { ranger: { caster: 0.7 } }
 export function advantage(attacker, defender) {
+  if (attacker === 'ex' || defender === 'ex') return 1.1
+  const matchup = matchupMultipliers[attacker]?.[defender]
+  if (matchup !== undefined) return matchup
   return strongAgainst[attacker] === defender ? 1.25 : 1
+}
+
+// 三色均衡只增强三角克制；涉及厄咒（含内战）的双向增伤固定为 ×1.1。
+export function teamAdvantageBonus(attacker, defender, bonus = 0) {
+  return strongAgainst[attacker] === defender && advantage(attacker, defender) > 1 ? bonus : 0
 }
 
 export const casterAttackStep = 4

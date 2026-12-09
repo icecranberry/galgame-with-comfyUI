@@ -1,4 +1,4 @@
-export const isTeamMode = mode => mode === 'relay' || mode === 'cup'
+export const isTeamMode = mode => mode === 'relay'
 export const lowStar = card => card.rarity === 'N' || card.rarity === 'R'
 export const highStar = card => card.rarity === 'SSR' || card.rarity === 'UR'
 export const maxStamina = rarity => ({ UR: 3, SSR: 4, SR: 5 })[rarity] || 6

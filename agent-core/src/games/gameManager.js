@@ -104,7 +104,10 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
     const velvet = game.source === 'official' && id === 'velvet-monopoly';
     const gameDataDir = inside(mediaDir, validId(id));
     fs.mkdirSync(gameDataDir, { recursive: true });
-    return { gameId: id, gameDataDir, events: { emit: (type, data) => events.emit('update', { gameId: id, type, data }) },
+    return { gameId: id, gameDataDir, events: {
+      emit: (type, data) => events.emit(`game:${id}`, { type, data }),
+      hasPlayers: () => events.listenerCount(`game:${id}`) > 0,
+    },
       bridgeTools: { definitions: tavern ? bridge.tavernDefinitions : trpg ? bridge.trpgDefinitions : bridge.definitions,
         call: (name, args) => { assertPermission('bridge:read'); return bridge.call(name, args, { tavern, trpg }); } },
       ...host,
@@ -236,7 +239,12 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
       if (clearData) removeManaged(mediaDir, id);
     } finally { changing.delete(id); }
   }
-  return { repo, scan, get, readManifest, compatible, publicGame, communityInstallStatus, context, load, unload, uninstall, changing, events, officialDir, communityDir,
+  return { repo, scan, get, readManifest, compatible, publicGame, communityInstallStatus, context, load, unload, uninstall, changing, officialDir, communityDir,
+    subscribe(id, send) {
+      const channel = `game:${id}`;
+      events.on(channel, send);
+      return () => events.off(channel, send);
+    },
     async enable(id, enabled) {
       get(id, { disabled: true });
       if (changing.has(id)) throw bad('游戏正在进行其他操作，请稍后重试', 409);

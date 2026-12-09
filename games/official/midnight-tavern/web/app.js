@@ -4,6 +4,23 @@
   const mix = window.TavernMix;
   const view = window.TavernView;
   const el = id => document.getElementById(id);
+  function focusInGame(element, allowed = document.hasFocus() || navigator.userActivation?.isActive) {
+    if (element?.isConnected && !element.matches(':disabled') && !element.closest('[inert]') &&
+        element.getClientRects().length && getComputedStyle(element).visibility === 'visible' && allowed) {
+      element.focus({ preventScroll: true });
+    }
+  }
+  function restorePhotoFocus(preview, trigger, allowed, fallback) {
+    // The underlying print is hidden while enlarged; restore after the browser
+    // has applied its visibility change and removed the closing dialog from the top layer.
+    requestAnimationFrame(() => {
+      if (!allowed || !document.hasFocus() || preview.open) return;
+      const active = document.activeElement;
+      if (active !== document.body && active !== trigger && !preview.contains(active)) return;
+      focusInGame(trigger);
+      if (document.activeElement === document.body || preview.contains(document.activeElement)) focusInGame(fallback);
+    });
+  }
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const drinkPaper = { width: 640, height: 800, angle: 9, canvasWidth: 768, canvasHeight: 896 };
   const station = window.TavernStation;
@@ -96,6 +113,7 @@
   let toastTimer;
   let returnFocus;
   let photoSeat;
+  let guestPhotoTrigger;
   let drinkPhotoTrigger;
   let leaving = false;
   let drinkAttempt;
@@ -466,11 +484,13 @@
       notice('这张照片暂时无法打开。');
     };
     photoSeat = seat;
+    guestPhotoTrigger = document.activeElement;
     ui.previewDrinkId = photo.drinkId;
     preview.classList.add('loading');
     frame.append(img);
     renderPhotoDetails(current());
     preview.showModal();
+    focusInGame(preview.querySelector('[data-action="photo-close"]'));
     img.src = photo.url;
     renderPhotoEdits(current());
     audio?.play('scene');
@@ -488,6 +508,7 @@
       exitAnimation = preview.getAnimations().find(animation => animation.animationName === 'conceal');
     }
     await exitAnimation?.finished.catch(() => {});
+    const restoreFocus = document.hasFocus();
     preview.close();
     preview.classList.remove('closing', 'loading');
     img?.remove();
@@ -495,7 +516,10 @@
     photoVersions.delete('tipsy-' + ui.previewDrinkId);
     setContent(el('cg-drink'), '');
     photoSeat?.removeAttribute('data-photo-open');
-    if (!photoSeat && ['menu', 'wall'].includes(drawer)) menuPhotoButton(ui.previewDrinkId)?.focus({ preventScroll: true });
+    restorePhotoFocus(preview, guestPhotoTrigger?.isConnected ? guestPhotoTrigger :
+      photoSeat?.querySelector('.seat-photo') || menuPhotoButton(ui.previewDrinkId), restoreFocus,
+      el('overlay').open ? el('overlay').querySelector('.close') : el('listen'));
+    guestPhotoTrigger = null;
     photoSeat = null;
     ui.previewDrinkId = '';
   }
@@ -529,6 +553,7 @@
     };
     frame.append(img);
     preview.showModal();
+    focusInGame(preview.querySelector('[data-action="drink-photo-close"]'));
     img.src = url;
     renderPhotoEdits(current());
     audio?.play('scene');
@@ -547,6 +572,7 @@
       await fade?.finished.catch(() => {});
     }
     el('cg-drink').classList.remove('expanded');
+    const restoreFocus = document.hasFocus();
     preview.close();
     preview.classList.remove('closing', 'loading', 'nested');
     img?.remove();
@@ -555,7 +581,8 @@
     const trigger = drinkPhotoTrigger?.isConnected ? drinkPhotoTrigger : el('cg-preview').open ?
       el('cg-drink').querySelector('.cg-drink-print') :
       el('overlay-panel').querySelector(`.drink-print[data-id="${CSS.escape(ui.drinkPreviewId)}"]`);
-    trigger?.focus({ preventScroll: true });
+    restorePhotoFocus(preview, trigger, restoreFocus, el('cg-preview').open ?
+      el('cg-preview').querySelector('[data-action="photo-close"]') : el('overlay').querySelector('.close'));
     drinkPhotoTrigger = null;
     ui.drinkPreviewId = '';
   }
@@ -747,7 +774,7 @@
     }
     audio?.play(kind === 'report' ? 'confirm' : 'scene');
     syncSound();
-    overlay.querySelector('.close')?.focus();
+    focusInGame(overlay.querySelector('.close'));
     if (kind === 'people') void refreshGuestRoster();
   }
   function closeDrawer(afterClose) {
@@ -756,10 +783,12 @@
     overlay.classList.add('closing');
     audio?.play('close');
     closeTimer = setTimeout(() => {
+      const restoreFocus = document.hasFocus();
       overlay.close();
       overlay.classList.remove('closing');
       drawer = '';
-      returnFocus?.focus({ preventScroll: true });
+      focusInGame(returnFocus, restoreFocus);
+      returnFocus = null;
       syncSound();
       afterClose?.();
     }, reducedMotion.matches ? 1 : 300);

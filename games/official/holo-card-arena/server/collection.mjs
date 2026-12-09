@@ -1,5 +1,6 @@
+import { initializeSeries, refreshManifests, seriesList } from './series.mjs'
 import { maxStamina } from '../bonds.mjs'
-import { curseSkills, standardSkills } from './skillsCatalog.mjs'
+import { curseSkills, standardSkills, skillById } from './skillsCatalog.mjs'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -29,15 +30,19 @@ const FOIL_REVERSAL_RATE = 0.4
 const FOIL_UPGRADE_REVERSAL_RATE = 0.8
 const CRAFT_COST = [16, 28, 80, 180, 400]
 const CLASS = ['saber', 'caster', 'shielder', 'ranger']
-const FORMS = {
-  daily: ['日常型', '学徒型', '社团型', '便装型'],
-  festival: ['炎夏型', '新春型', '圣夜型', '华宴型', '花嫁型'],
-  armored: ['侍从型', '武装型', '异界型', '机能型'],
-  awakened: ['幻装型', '暗堕型', '乖离型', '终焉型'],
+export const FORMS = {
+  daily: ['第一型', '日常型', '学徒型', '社团型', '便装型', '睡衣型', '温泉型', '应援型'],
+  festival: ['炎夏型', '新春型', '圣夜型', '华宴型', '花嫁型', '女仆型', '旗袍型'],
+  armored: ['侍从型', '武装型', '异界型', '机能型', '怪盗型', '狂战型'],
+  awakened: ['幻装型', '暗堕型', '乖离型', '终焉型', '魅魔型', '修女型'],
 }
+const nameOrder = new Intl.Collator('zh-CN-u-co-pinyin', { sensitivity: 'base', numeric: true })
+// Put Latin initials in the same alphabetic groups as Chinese pinyin.
+const nameKey = name => name.trim().replace(/^[a-z]/i, letter => '\uFDD0' + letter.toUpperCase() + letter)
+export const compareCharacterNames = (a, b) => nameOrder.compare(nameKey(a.name), nameKey(b.name))
 const THEMES = Object.keys(FORMS)
+const builtInForms = Object.values(FORMS).flat()
 const TIER_THEMES = ['daily', 'daily', 'armored', 'festival', 'awakened']
-const QUOTES = ['这一线亮光，会记得我的名字。', '让星光在下一拍落下。', '这一次，我会守住。', '等你回头，我已经赢啦。']
 // These slots were weighted in the original editions. Keep the print-to-skill
 // assignment independent of the skill's evolving combat parameters.
 const weightedSlots = {
@@ -58,13 +63,13 @@ const isLegacyActor = id => /^house-[0-3]$/.test(id)
 export const isLegacyCard = id => /^s[1-4]-house-[0-3]-[0-4]$/.test(id)
 export const fault = (message, status = 400) => Object.assign(new Error(message), { status })
 const cardId = (seriesId, actorId, tier) => `s${seriesId}-${actorId}-${tier}`
-const editionNumber = index => `${String(index + 1).padStart(3, '0')}/${EDITION_SIZE}`
+const editionNumber = (index, size = EDITION_SIZE) => `${String(index + 1).padStart(3, '0')}/${size}`
 const classSeed = (seriesId, actorId, rarity) => hash(`${actorId}/${seriesId}/${rarity}`)
 const originalClass = (tier, seed, roll) => tier === 4 && seed % 7 === 0 ? 'ex' : CLASS[roll % CLASS.length]
 
 export function initialState() {
   return {
-    version: 1, actionToken: randomUUID(), wallet: { tickets: 0, dust: 0, streak: 0 }, roster: [], editions: {}, cards: {}, forge: {}, pool: [],
+    version: 2, actionToken: randomUUID(), wallet: { tickets: 0, dust: 0, streak: 0 }, roster: [], editions: {}, cards: {}, forge: {}, pool: [],
     packs: [], pity: {}, team: [], favorites: [], starterGranted: false, activeBattle: null, lastBattle: null,
     lastOpen: null, receipts: [],
   }
@@ -103,6 +108,7 @@ export function syncRoster(state, residents = []) {
     state.team = state.team.filter(id => !isLegacyCard(id))
     changed = true
   }
+  if (initializeSeries(state, SERIES, drawSystemCard)) changed = true
   if (syncEditions(state)) changed = true
   if ((changed || !state.curseCards?.ids) && syncCurseCards(state)) changed = true
   if (changed) {
@@ -112,8 +118,8 @@ export function syncRoster(state, residents = []) {
   return changed
 }
 
-export function getSeries(id) {
-  const series = SERIES.find(series => series.id === Number(id))
+export function getSeries(id, state) {
+  const series = (state?.series || SERIES).find(series => series.id === Number(id))
   if (!series) throw fault('没有找到这套主题弹')
   return series
 }
@@ -141,30 +147,9 @@ export function pendingPacks(state) {
 }
 
 function syncEditions(state) {
-  const active = state.roster.filter(actor => actor.active !== false && !isLegacyActor(actor.id))
-  const outstanding = new Set(pendingPacks(state).flatMap(pack => pack?.cardIds || []))
-  const priority = id => Object.hasOwn(state.cards, id) ? 2 : outstanding.has(id) ? 1 : 0
-  const editions = {}
-  for (const series of SERIES) {
-    const prior = state.editions?.[series.id] || []
-    const slots = []
-    for (const [rarity, count] of Object.entries(EDITION_QUOTAS)) {
-      const tier = RARITIES.indexOf(rarity)
-      const candidates = active.map(actor => cardId(series.id, actor.id, tier))
-      const remaining = new Set(candidates)
-      const group = Array.from({ length: count }, (_, i) => {
-        const id = prior[slots.length + i]
-        return remaining.delete(id) ? id : null
-      })
-      const additions = [...remaining].sort((a, b) => priority(b) - priority(a) || hash(a) - hash(b))
-      let next = 0
-      slots.push(...group.map(id => id || additions[next++] || null))
-    }
-    editions[series.id] = slots
-  }
-  if (isDeepStrictEqual(state.editions, editions)) return false
-  state.editions = editions
-  return true
+  const prior = state.editions
+  refreshManifests(state)
+  return !isDeepStrictEqual(prior, state.editions)
 }
 
 function fillCurseSlots(cards, target, selected) {
@@ -190,7 +175,7 @@ function syncCurseCards(state) {
   const selected = new Set(previous)
   const previousCount = selected.size
   const active = state.roster.filter(actor => actor.active !== false && !isLegacyActor(actor.id))
-  for (const series of SERIES) {
+  for (const series of seriesList(state).filter(s => s.legacy)) {
     const numberedIds = new Set(state.editions[series.id])
     for (const [tier, rarity] of RARITIES.entries()) {
       const numbered = [], reserve = []
@@ -212,16 +197,13 @@ function syncCurseCards(state) {
 }
 
 export function editionEntries(state, catalog, seriesId) {
-  const slots = state.editions?.[seriesId] || []
-  return EDITION_RARITIES.map((rarity, index) => catalog.get(slots[index]) || {
-    id: `slot-${seriesId}-${index + 1}`, name: '待发行', rarity, number: editionNumber(index), available: false,
-  })
+  return (state.editions?.[seriesId] || []).map(id => catalog.get(id)).filter(Boolean)
 }
 
 export function buildCatalog(state) {
   const result = new Map()
   const curseCards = new Set(state.curseCards?.ids)
-  for (const series of SERIES) {
+  for (const series of seriesList(state).filter(s => s.legacy)) {
     const editionNumbers = new Map((state.editions?.[series.id] || []).map((id, index) => [id, index + 1]))
     state.roster.forEach((actor, index) => {
       if (isLegacyActor(actor.id)) return
@@ -235,7 +217,7 @@ export function buildCatalog(state) {
         const seed = hash(id), skillSeed = classSeed(series.id, actor.id, rarity)
         const classId = curseCards.has(id) ? 'ex' : originalClass(tier, seed, skillSeed)
         const rarityPercent = 115 ** tier, rarityBase = 100 ** tier
-        const lineage = hash(id + '/theme') % 3 ? TIER_THEMES[tier] : THEMES[series.id - 1]
+        const lineage = hash(id + '/theme') % 3 ? TIER_THEMES[tier] : THEMES[(series.id - 1) % 4]
         const forms = FORMS[lineage]
         const formPrefix = forms[hash(id + '/form') % forms.length]
         const pool = skillPools[lineage][rarity]
@@ -251,12 +233,12 @@ export function buildCatalog(state) {
         const scene = `./assets/series-${series.id}.webp`
         const layered = tier >= 3 && Boolean(cutoutUrl)
         result.set(id, {
-          id, characterId: actor.id, characterName: actor.name, retired: actor.active === false, classId, rarity, formKey: rarity, formPrefix, lineage, characterTraits: actor.characterTraits || [],
+          id, characterId: actor.id, characterName: actor.name, retired: actor.active === false && !editionSlot, classId, rarity, formKey: rarity, formPrefix, lineage, characterTraits: actor.characterTraits || [],
           seriesId: series.id, seriesName: series.name, editionSlot, collectionOrder,
-          number: editionSlot ? editionNumber(editionSlot - 1) : serial + '/' + total, name: formPrefix + actor.name,
+          number: editionSlot ? editionNumber(editionSlot - 1, series.cards.length) : serial + '/' + total, name: formPrefix + actor.name,
           atk: Math.round(baseAtk * rarityPercent / rarityBase * ({ festival: .97, armored: 1.05, awakened: 1.04 }[lineage] || 1)),
           hp: Math.round(baseHp * rarityPercent / rarityBase * ({ festival: 1.05, armored: .97 }[lineage] || 1)),
-          skillId: skill.id, skillName: skill.name, skillEffect: skill.description, quote: QUOTES[seed % QUOTES.length],
+          skillId: skill.id, skillName: skill.name, skillEffect: skill.description,
           cutoutUrl, fallbackPortrait, expressionPortrait: expression, characterPortrait,
           artLayout: tier < 3 ? 'cutout' : layered ? 'layered' : 'scene',
           artUrl: layered ? scene : cutoutUrl || actor.artUrl || scene, sceneSubjectUrl: layered ? cutoutUrl : '',
@@ -265,7 +247,68 @@ export function buildCatalog(state) {
       })
     })
   }
+  for (const series of seriesList(state)) {
+    const isSystem = series.origin === 'system'
+    series.cards.forEach((entry, index) => {
+      const existing = result.get(entry.id)
+      if (existing) {
+        Object.assign(existing, { retired: false, editionSlot: index + 1, number: `${String(index + 1).padStart(3, '0')}/${series.cards.length}` })
+        return
+      }
+      const actor = state.roster.find(a => a.id === entry.characterId)
+      if (!actor) return
+      const tier = RARITIES.indexOf(entry.rarity), seed = hash(entry.id)
+      const classId = entry.classId || (seed % 5 === 4 ? 'ex' : CLASS[seed % 4])
+      const lineage = entry.lineage || series.lineage || 'daily'
+      const pool = skillPools[lineage][entry.rarity]
+      const skill = entry.skillId ? skillById.get(entry.skillId) : classId === 'ex' ? curseSkills[entry.rarity] : pool[hash(entry.id + '/skill') % pool.length]
+      const portrait = actor.standingUrl || actor.artUrl || ''
+      const expression = actor.expressions?.[seed % (actor.expressions.length || 1)] || portrait
+      // Older system manifests omitted the form. Keep their existing lineage and skill.
+      const forms = FORMS[lineage]
+      const formPrefix = entry.formPrefix || (isSystem
+        ? forms[hash(entry.id + '/form') % forms.length]
+        : `${series.name}·${['初章','巡游','守望','交锋','回响','远征','誓约'][entry.variant % 7]}${entry.variant >= 7 ? entry.variant + 1 : ''}·`)
+      result.set(entry.id, { id: entry.id, characterId: actor.id, characterName: entry.characterName || actor.name,
+        retired: false, authored: Boolean(entry.authored), classId, rarity: entry.rarity, formKey: entry.id, formPrefix, lineage,
+        formDescription: entry.formDescription || '',
+        characterTraits: actor.characterTraits || [], seriesId: series.id, seriesName: series.name,
+        seriesTheme: isSystem ? '' : series.theme, seriesAccent: series.accent, seriesArt: series.fallbackArt,
+        editionSlot: index + 1, collectionOrder: index + 1,
+        number: `${String(index + 1).padStart(3, '0')}/${series.cards.length}`, name: formPrefix + (entry.characterName || actor.name),
+        atk: Math.round((118 + seed % 16 + (classId === 'saber' ? 17 : 0)) * 1.15 ** tier),
+        hp: Math.round((640 + seed % 73 + (classId === 'shielder' ? 135 : 0)) * 1.15 ** tier),
+        skillId: skill.id, skillName: skill.name, skillEffect: skill.description,
+        cutoutUrl: expression, fallbackPortrait: portrait, expressionPortrait: expression, characterPortrait: portrait,
+        artLayout: tier < 3 ? 'cutout' : 'scene', artUrl: expression || series.fallbackArt, sceneSubjectUrl: '',
+        artIndex: actor.artIndex, artStatus: 'fallback', craftCost: CRAFT_COST[tier] })
+    })
+  }
   return result
+}
+
+// Roll from the same rarity/lineage skill pools as ordinary cards, then freeze the
+// result before prompting. Only a new card gets a new roll; artwork retries keep it.
+export function drawCardDetails(rarity, formPrefix, customForm) {
+  const builtInLineage = Object.keys(FORMS).find(key => FORMS[key].includes(formPrefix))
+  const isCustom = !builtInLineage && customForm?.name === formPrefix && Boolean(customForm.description)
+  const lineage = builtInLineage || (isCustom ? TIER_THEMES[RARITIES.indexOf(rarity)] : null)
+  if (!lineage || !RARITIES.includes(rarity)) throw fault('请选择有效的卡型和等级')
+  const classId = choose([...CLASS, 'ex'], Math.random)
+  const pool = isCustom ? standardSkills.filter(skill => skill.rarity === rarity) : skillPools[lineage][rarity]
+  const skill = classId === 'ex' ? curseSkills[rarity] : choose(pool, Math.random)
+  return { formPrefix,
+    ...(isCustom ? { formDescription: customForm.description } : {}),
+    lineage, classId, skillId: skill.id }
+}
+
+function drawSystemCard(rarity) {
+  return drawCardDetails(rarity, choose(builtInForms, Math.random))
+}
+
+export function createAuthoredEntry(seriesId, actor, rarity, formPrefix, customForm) {
+  return { id: `s${seriesId}-made-${randomUUID()}`, characterId: actor.id, characterName: actor.name, rarity,
+    ...drawCardDetails(rarity, formPrefix, customForm), authored: true, variant: 0 }
 }
 
 export function cardView(base, owned, forge) {
@@ -311,7 +354,7 @@ export function replaceLegacyCards(pack, catalog) {
 
 export function rollPack(state, catalog, seriesId, kind = 'standard', random = Math.random,
   isReady = id => state.forge?.[id]?.status === 'ready') {
-  const series = getSeries(seriesId)
+  const series = getSeries(seriesId, state)
   const pool = [...catalog.values()].filter(card => card.seriesId === series.id && isDrawable(card))
   if (!pool.length) throw fault('当前主题弹没有可用卡片', 409)
   const counter = state.pity[series.id] ||= { SR: 0, SSR: 0, UR: 0 }

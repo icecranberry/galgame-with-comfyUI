@@ -205,6 +205,8 @@
 #skill-cutin:has(.is-awakening) { display: block; }
 #skill-cutin[hidden] { display: none; }
 .cutin-panel.is-awakening {
+  --awakening-portrait-width: min(744px, 90vh, calc(100% - 288px));
+  --awakening-portrait-overlap: min(64px, 5vw);
   position: relative;
   width: 100%;
   min-height: clamp(192px, 40vh, 382px);
@@ -228,8 +230,8 @@
   background-position: 0 0, var(--awake-flow, 0%) center;
 }
 .is-awakening .cutin-portrait {
-  flex-basis: 54%;
-  margin-inline-end: -5%;
+  flex-basis: var(--awakening-portrait-width);
+  margin-inline-end: calc(-1 * var(--awakening-portrait-overlap));
   isolation: isolate;
   background: var(--tcg-ink);
   clip-path: polygon(0 0, 100% 0, 86% 35%, 91% 33%, 81% 61%, 86% 58%, 76% 100%, 0 100%);
@@ -305,8 +307,9 @@
 }
 .is-awakening .cutin-caption {
   z-index: 1;
+  container-type: inline-size;
   gap: clamp(4px, 1.2vh, 12px);
-  padding: 26px 4.5% 26px 1%;
+  padding: 26px 4.5% 26px min(1%, 24px);
 }
 .is-awakening .cutin-caption > span {
   padding: 3px 9px;
@@ -315,7 +318,7 @@
   font: 900 clamp(9px, 1.5vw, 17px)/1.25 var(--display);
 }
 .is-awakening .cutin-caption > strong {
-  font-size: clamp(27px, 7.3vw, 110px);
+  font-size: clamp(23px, min(7.3vw, calc(95cqi / var(--cutin-title-length))), 110px);
   color: var(--tcg-bg-paper);
   paint-order: stroke fill;
   -webkit-text-stroke: clamp(2px, .48vw, 6px) var(--tcg-ink);
@@ -327,6 +330,12 @@
   background: var(--tcg-ink);
   color: var(--tcg-bg-paper);
   font: 800 clamp(10px, 1.35vw, 18px)/1.35 var(--display);
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .cutin-panel.is-awakening {
+    --awakening-portrait-width: min(204px, calc(100% - 144px));
+    --awakening-portrait-overlap: 19px;
+  }
 }
 @media (max-width: 600px) {
   .is-awakening .cutin-portrait[data-subject] .cutin-art {

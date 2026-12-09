@@ -1,10 +1,31 @@
 import { isLegacyCard, needsGeneratedArt } from './collection.mjs';
+import { classNames } from '../classes.mjs';
 
-const CAST_RULES = `你是《嘶啦！闪卡对决》的卡面插画师。遵循人物资料中的五官、发型、瞳色和标志物，为主题弹设计服饰、动作、机位与照明。原画为竖幅日系潮流丝网印刷插画，采用利落墨线、分色硬光和局部网点，禁止画文字、卡框或数值。人物面部靠上，两角和底部留出排印空间。
-SSR 和 UR 的人物必须定格在一个符合角色与职阶的战斗动作中，例如踏前格挡、侧步反击或沉身施法。让读者从人物的视线、肩腰转向、手势和前后脚的重心读出动作；双腿用于支撑、换步或低位弓步。镜头以平视的正面或四分之三视角为主，透视适度。让发梢、衣摆和标志性饰品顺着动作甩出，选一两处贴合角色的局部特效（如沿护腕展开的光弧、从指尖迸出的星芒），让脸和手势清楚可见。SSR 把这一瞬间画进场景；UR 把随身饰品和贴身特效写进白底人物层，外围留白。
-只返回一个合法 JSON 对象，顶层使用 {}，严格按示例结构。所有字段必填，禁止额外字段、代码围栏、解释或其他文字。
-{"quote":"这一下，我接住了。","imagePrompt":"An empty seaside rooftop seen at eye level, with distant terraced roofs, a dented chrome water tank on the far right and warning tape fluttering in warm light from the right. Leave the center open for the foreground figure; no people, silhouettes or reflections of people.","subjectPrompt":"A short-haired courier in a saffron jacket steps into a low guard, front knee bent, rear heel braced. Her eyes follow the incoming strike as she turns her shoulder and raises her forearm to parry. Her silver wrist charm swings out and a tight amber arc traces the block. Eye-level three-quarter view, warm rim light from the right, isolated on pure white without scenery or cast shadows."}
-quote 是人物口吻的 1–28 字中文登场台词。imagePrompt 是 30–160 词的英文生图提示词。N、R、SR 只写单个角色在纯白无阴影背景上的主题立绘；SSR 写人物与场景同框、具备事件和纵深的完整插画；UR 只写专属无人环境与叙事道具，留出中央空间。subjectPrompt 在 UR 时为 30–160 词的单独英文人物提示词，镜头、姿态和光向须与无人场景匹配，纯白底、无景物、无投影；其他稀有度填空字符串。`;
+const CAST_RULES = String.raw`你是《嘶啦！闪卡对决》的卡面插画师。为本次卡牌写英文原画描述。原画以角色为视觉主体，采用竖幅日系潮流丝网印刷风格、利落墨线、分色硬光和局部网点。面部靠上，两角和底部留出排印空间，画面禁止出现文字、卡框和数值。
+
+【人物提示词】凡是有人物的英文段落，第一句必须以该角色的 IP 标签 Name \(Series\) 开头。姓名和原作取自角色资料，已有英文身份标签时沿用其中的姓名和作品拼写，保留作品括号的反斜杠转义。标签必须实际写进生图字段。原创角色或资料未提供作品时，以角色英文名或罗马字姓名开头，省略作品括号，禁止杜撰 IP 或沿用示例的角色。身份之后，用完整句子依次写辨识度高的五官、瞳色、头发与标志物，本卡的服装与配饰，表情、动作与重心，最后写镜头和光线。
+
+【服装与动作】根据角色和本次卡型设计画面，有指定系列主题时融入主题。卡型服装优先于冲突的原设服装，保留角色面容、发型与身份特征。围绕指定的卡型风格自由设计，结合角色气质与职阶自行丰富配色、剪裁与配饰变化以避免同质化；有英文风格要求时保留该短语并在此基础上延展具体服饰，中文自定义卡型转写成具体英文画面。自定义卡型只决定美术，职阶与技能效果以本轮资料为准。SSR 和 UR 定格一个能看出职阶和技能的战斗动作，用视线、肩腰转动、手势与步法表现重心，加入贴合角色的少量道具或局部特效。优先用平视正面或四分之三视角，保持适度透视，确保脸和手势清楚。
+
+【素材规格】白底立绘在身份标签后明确写纯白空景，结尾确认纯白留白、无景物和无投影。英文描述只写可见画面，不加标题、列表或中文。同一段内写清人物、服饰、动作与画面中其他元素的关系。`;
+
+const OUTPUT_RULE = '【输出格式】只返回一个合法 JSON 对象，顶层使用 {}，严格使用本档示例的字段和结构。所有指定字段必填，禁止额外字段、代码围栏、解释或其他文字。每个字段为 30–160 词、最多 1800 字符的单段英文字符串。';
+const SINGLE_IMAGE_OUTPUT = `${OUTPUT_RULE}
+- imagePrompt 为唯一字段。SSR 写人物与场景同框的完整战斗插画，用简洁的地点、光色与纵深托出人物。N、R、SR 写单人白底立绘。
+
+完整示例（SSR）：
+{"imagePrompt":"Mara Vale has copper hair in a braid, gray eyes and a brass star pin. She lunges down the rain slick steps of an empty station, her indigo coat sweeping sideways as she drives a short spear into a bright arc. A warm overhead lamp illuminates her face against the receding blue platforms."}
+
+完整示例（N、R、SR）：
+{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. She wears an indigo travel coat and carries a folded map at her hip. Shown from the front in soft light, isolated on pure white without scenery or cast shadows."}`;
+
+const LAYERED_IMAGE_OUTPUT = `${OUTPUT_RULE}
+- imagePrompt 写单人白底立绘，包含服装、战斗动作、随身道具与贴身特效。
+- subjectPrompt 写与立绘匹配的独立无人背景，描述环境、光线和少量环境道具。画面中央留出人物空间，禁止写入角色、角色标签、剪影或人的倒影。
+- 两层保持相同镜头和光向。单独重做一层时，原样返回另一层的已有描述，仅改动目标层，并匹配已有素材的镜头和光向。
+
+完整示例（UR）：
+{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. In an indigo coat over silver armor, she pivots on her rear foot and cuts a tight amber arc with her spear. An eye level three quarter view and hard light from the upper right show her face and grip. Isolated on pure white without scenery or cast shadows.","subjectPrompt":"An empty hilltop colonnade under a violet twilight sky, seen at eye level from a three quarter angle. Broken pale arches and drifting blue motes frame an open center, with distant mountains in cool haze and a clean band of amber light entering from the upper right. The stone steps are empty."}`;
 
 const SERIES_LOOK = [
   'a sunlit elevated city crossing, acid-lime reflected light on wet concrete and wind-blown paper tickets',
@@ -12,22 +33,42 @@ const SERIES_LOOK = [
   'a rain-dark alloy workshop with exposed titanium frames, hard electric-cyan light and welding sparks',
   'a faceted black-glass mirror installation where magenta and prismatic edge light refract through smoky quartz',
 ];
-const COSTUME = {
-  日常型: 'an everyday cardigan and canvas tote', 学徒型: 'a trainee apron with practice tools',
-  社团型: 'a school club jacket and club pennant', 便装型: 'casual layers and walking sneakers',
-  炎夏型: 'a breezy summer outfit and sun visor', 新春型: 'embroidered red festival silks and a lucky knot',
-  圣夜型: 'a fur-trimmed winter cape and silver bells', 华宴型: 'formal evening wear and a crystal goblet',
-  花嫁型: 'ceremonial wedding attire and a floral bouquet', 侍从型: 'a squire tabard and leather buckler',
-  武装型: 'engraved plate armor and a crested helm', 异界型: 'an otherworldly mantle with a floating rune',
-  机能型: 'a technical utility vest and modular holsters', 幻装型: 'iridescent spectral regalia',
-  暗堕型: 'fractured dark armor with violet fissures', 乖离型: 'asymmetrical mirror armor and orbiting prisms',
-  终焉型: 'an obsidian crown and an eclipse mantle',
+export const COSTUME = {
+  第一型: "the character's own default appearance",
+  日常型: 'relaxed everyday wear with a daily accessory',
+  学徒型: 'academy apprentice uniform with a student crest',
+  社团型: 'after-school club sportswear with a club emblem',
+  便装型: 'off-duty streetwear layers and casual sneakers',
+  睡衣型: 'silky off-shoulder sleepwear with delicate lace trim',
+  温泉型: 'loosely draped spa robe and bathhouse towel wrap',
+  应援型: 'cropped athletic cheerleader outfit with pleated mini skirt',
+  炎夏型: 'summer beachwear with a breezy resort cover-up',
+  新春型: 'festive new year traditional attire with auspicious motifs',
+  圣夜型: 'festive winter holiday coat with plush fur trim',
+  华宴型: 'formal gala evening attire with refined jewelry',
+  花嫁型: 'ceremonial white wedding attire with floral accents',
+  女仆型: 'frilly maid attire with lace apron and thigh-high stockings',
+  旗袍型: 'form-fitting high-slit qipao with cutout accents',
+  侍从型: 'heraldic squire attire with light armor and buckler',
+  武装型: 'engraved knight plate armor with open-faced headgear',
+  异界型: 'exotic otherworldly traveler attire with arcane sigils',
+  机能型: 'urban tactical techwear with modular straps and gear',
+  怪盗型: 'sleek phantom-thief attire with flowing cape and tilted hat',
+  狂战型: 'wild strapped leather battle gear with exposed midriff',
+  幻装型: 'ethereal translucent fantasy robes with prismatic accents',
+  暗堕型: 'revealing dark corrupted battlewear with strap cutouts and glowing fissures',
+  乖离型: 'asymmetrical dual-polarity armor with floating prism shards',
+  终焉型: 'apocalyptic sovereign cloak and dark crowned regalia',
+  魅魔型: 'revealing cutout succubus corset with garter stockings, horns, and bat wings',
+  修女型: 'ornate nun habit with sheer veil, high slit, and rosary',
 };
-const clip = (value, limit) => typeof value === 'string' ? [...value.trim()].slice(0, limit).join('') : '';
-const cardFields = ['id', 'characterId', 'characterName', 'seriesId', 'formPrefix', 'rarity', 'name', 'classId', 'skillEffect', 'cutoutUrl'];
+const cardFields = ['id', 'characterId', 'characterName', 'seriesId', 'formPrefix', 'formDescription', 'rarity', 'name', 'classId', 'skillName', 'skillEffect', 'cutoutUrl', 'seriesTheme', 'authored'];
 const take = (value, fields) => Object.fromEntries(fields.map(key => [key, value[key]]));
 const usesCutout = rank => ['N', 'R', 'SR'].includes(rank);
-export const REDRAW_COST = 100;
+const isDefaultForm = card => card.formPrefix === '第一型';
+const presetOutfit = card => card.formDescription || isDefaultForm(card) ? '' : COSTUME[card.formPrefix];
+export const REDRAW_COST = 50;
+const PREVIOUS_REDRAW_COST = 100;
 
 function profileFor(ctx, card) {
   return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
@@ -40,40 +81,58 @@ function validPrompt(text) {
 
 function readEtching(raw, card) {
   const value = JSON.parse(raw);
-  if (!value || Object.keys(value).length !== 3 || !value.quote || value.quote !== clip(value.quote, 28) || !validPrompt(value.imagePrompt)) return null;
-  if (card.rarity === 'UR' ? !validPrompt(value.subjectPrompt) : value.subjectPrompt !== '') return null;
-  return { meta: { quote: value.quote }, prompt: value.imagePrompt, subjectPrompt: value.subjectPrompt };
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => key !== 'imagePrompt' && key !== 'subjectPrompt')) return null;
+  const { imagePrompt, subjectPrompt = '' } = value;
+  const layered = card.rarity === 'UR';
+  if (!validPrompt(imagePrompt) || (layered ? !validPrompt(subjectPrompt) : subjectPrompt !== '')) return null;
+  // The forge ledger still stores the UR background in prompt and the cutout in subjectPrompt.
+  return layered ? { prompt: subjectPrompt, subjectPrompt: imagePrompt } : { prompt: imagePrompt, subjectPrompt };
 }
 
-async function etch(ctx, card, profile, signal) {
-  const outfit = COSTUME[card.formPrefix] || card.formPrefix;
-  const target = card.rarity === 'UR' ? 'subjectPrompt（人物层，背景层保持无人）' : 'imagePrompt';
-  const turnData = `稀有度为 ${card.rarity}。角色为${card.characterName}，本卡全名「${card.name}」。本卡服装与配饰的硬性要求：${card.formPrefix}必须完整穿戴 ${outfit}。角色原设服饰与本形态冲突时，以本形态为准，保留人物五官、发型与身份特征。职阶 ${card.classId}，实际结算效果为「${card.skillEffect}」。`;
+export async function etch(ctx, card, profile, signal, requirements = {}) {
+  const outfit = presetOutfit(card) || (!isDefaultForm(card) && !card.seriesTheme ? card.formPrefix : '');
+  const layered = card.rarity === 'UR';
+  const rules = `${CAST_RULES}\n\n${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
+  const turnData = [
+    `角色「${card.characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
+    card.seriesTheme ? `用户指定系列主题：${card.seriesTheme}` : '',
+    `卡型「${card.formPrefix}」。${card.formDescription ? `用户自定义卡型描述：${card.formDescription}` : isDefaultForm(card) ? `卡型风格要求：${COSTUME[card.formPrefix]}（请直接使用角色自己的默认外观与原设服装，不额外换装）。` : outfit ? `卡型风格要求：${outfit}` : '服装由本次系列主题决定，省略默认卡型服装。'}`,
+    `职阶为${classNames[card.classId]}（${card.classId}），技能「${card.skillName || ''}」的实际结算效果为「${card.skillEffect}」。`,
+  ].filter(Boolean).join('\n');
+  const customTask = [
+    requirements.subject ? `用户对${card.rarity === 'SSR' ? '插画' : '立绘'}的额外要求：${requirements.subject}。请落实到 imagePrompt。` : '',
+    layered && requirements.background ? `用户对背景的额外要求：${requirements.background}。请落实到 subjectPrompt。` : '',
+    layered && requirements.currentSubject ? `已完成的人物层描述：${requirements.currentSubject}。请在 imagePrompt 原样返回，本次只重做背景。` : '',
+    layered && requirements.currentBackground ? `已完成的背景层描述：${requirements.currentBackground}。请在 subjectPrompt 原样返回，本次只重做立绘。` : '',
+    `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述，按约定 JSON 返回。`,
+  ].filter(Boolean).join('\n');
   const persona = profile.persona || card.characterName;
-  const poseTask = card.rarity === 'SSR' || card.rarity === 'UR' ? '请用明确的战斗姿势表现这个角色，写出稳健步法、随身饰品与局部特效，采用适度透视。' : '';
-  // low: one illustration brief and one short character line; combat mechanics are predetermined.
-  const raw = await ctx.llm.complete({ scope: 'card-forge', rules: CAST_RULES, worldScope: 'photo',
+  // low: only illustration descriptions; combat mechanics are predetermined.
+  const raw = await ctx.llm.complete({ scope: 'card-forge', rules, worldScope: 'photo',
     personas: [persona], characterName: card.characterName, turnData, scanData: [persona, turnData].join('\n'),
-    task: `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述和登场台词。${poseTask}在 ${target} 中逐字写入「${outfit}」，逐件画清服装的穿着方式和配饰的位置。交付前再次核对「${card.formPrefix}」的全部指定单品，禁止遗漏、替换或沿用冲突的原装。严格返回指定 JSON 对象。` },
+    task: customTask },
   { responseFormat: 'json', thinkingEffort: 'low', signal, retry: {
     accepts: text => { try { return Boolean(readEtching(text, card)); } catch { return false; } },
-    taskSuffix: `\n请重新核对素材、字段和字数，并在 ${target} 中完整落实 ${outfit}，只交付完整 JSON 对象。`,
+    taskSuffix: '\n请按素材规格、字段类型和长度约束修正上一份结果。',
   } });
   return readEtching(raw, card);
 }
 
 function fallbackBrief(card, appearance) {
+  if (card.seriesTheme || card.formDescription) return {}
   if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
-  const outfit = COSTUME[card.formPrefix] || 'a costume matching the series'
-  const subject = `Single portrait of ${appearance} wearing ${outfit}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
-  const setting = SERIES_LOOK[card.seriesId - 1];
+  const outfit = isDefaultForm(card) ? '' : COSTUME[card.formPrefix] || 'a costume matching the series';
+  const wearing = outfit ? ` wearing ${outfit}` : '';
+  const subject = `Single portrait of ${appearance}${wearing}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
+  const setting = card.seriesTheme === '' ? 'a quiet arena with scenery suited to the card form' : SERIES_LOOK[(card.seriesId - 1) % 4];
   if (usesCutout(card.rarity)) return { prompt: subject };
   const combatPose = 'Eye-level three-quarter view with natural perspective. The lead foot plants in a low fighting stance, shoulders turning as one forearm sweeps up to parry. Signature accessories swing with the turn; a short arc of light follows the blocking arm.';
   if (card.rarity === 'UR') return {
-    prompt: `Unoccupied ${setting}. Eye-level cinematic illustrated environment, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
-    subjectPrompt: `Single figure, ${appearance} wearing ${outfit}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`,
+    prompt: `An unoccupied environment set in ${setting}. Eye-level cinematic illustration, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
+    subjectPrompt: `Single figure, ${appearance}${wearing}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`,
   };
-  return { prompt: `Illustration of ${appearance} wearing ${outfit} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
+  return { prompt: `Illustration of ${appearance}${wearing} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
 }
 
 export function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
@@ -107,7 +166,6 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
     const view = { cardId: id, artJobId: id, artStatus: entry.textOnly ? 'fallback' : entry.status,
       artProgress: entry.status === 'ready' ? 1 : 0, redrawFailed: Boolean(entry.failedRedraw),
       artCleanupOnly: Boolean(entry.useStanding) };
-    if (entry.meta?.quote) view.quote = entry.meta.quote;
     if (!entry.url) return view;
     const oldLowRank = !entry.layout && Number(id.split('-').at(-1)) <= 2;
     view.artUrl = entry.url;
@@ -126,8 +184,10 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
     const view = publicEntry(id, load(id));
     return view?.artStatus === 'ready' && view.artUrl ? view : null;
   }
-  function publish(id, extra) {
-    if (revealed.has(id)) ctx.events?.emit('holo-forge', versionPrintAssets({ ...lookup(id), ...extra }));
+  function publish(id, extra, paidRedraw = false) {
+    if (revealed.has(id) || redraws.has(id) || paidRedraw) {
+      ctx.events?.emit('holo-forge', versionPrintAssets({ ...lookup(id), ...extra }));
+    }
   }
   function store(entry) {
     if (ledger) ledger.save(entry);
@@ -174,7 +234,7 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
       let brief;
       if (ctx.llm && (profile.persona || entry.previous)) {
         try {
-          brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(22000)]));
+          brief = await etch(ctx, card, profile, AbortSignal.any([signal, AbortSignal.timeout(120000)]));
         } catch { signal.throwIfAborted(); }
       }
       Object.assign(entry, brief || fallbackBrief(card, profile.appearance), { briefLayout: layout });
@@ -184,7 +244,7 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
     async function render(part, prompt) {
       const cached = ctx.holoCards.cached(card.id, part, entry.version);
       if (cached) return cached;
-      const outfit = COSTUME[card.formPrefix];
+      const outfit = presetOutfit(card);
       if (part !== 'background' && outfit && !prompt.toLowerCase().includes(outfit)) {
         prompt += ` Required costume and accessories: ${outfit}.`;
       }
@@ -223,7 +283,7 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
       let entry = load(id);
       if (request && entry?.version !== request.version) {
         // Keep displaying the last published print while the new layers are staged.
-        const previous = entry ? { ...take(entry, ['url', 'subjectUrl', 'layout', 'version', 'meta']),
+        const previous = entry ? { ...take(entry, ['url', 'subjectUrl', 'layout', 'version']),
           card: { id }, status: entry.url ? 'ready' : 'fallback' } : { card: { id }, status: 'fallback' };
         entry = { card: take(request.card, cardFields), version: request.version, previous, status: 'pending' };
         store(entry);
@@ -259,7 +319,7 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
       if (request) finishRedraw(id, request.version, Boolean(entry.failedRedraw));
       activeEntry = entry;
       if (entry.status === 'ready' && !entry.failedRedraw) onPrintReady?.(id);
-      publish(id, request && entry.failedRedraw ? { tickets: read().wallet.tickets } : undefined);
+      publish(id, request && entry.failedRedraw ? { tickets: read().wallet.tickets } : undefined, Boolean(request));
       active = null;
       activeEntry = null;
     }
@@ -294,8 +354,9 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
     }
     update(state => {
       if (state.redraws?.[id] !== version) return;
+      if (failed) state.wallet.tickets += state.redrawCosts?.[id] ?? PREVIOUS_REDRAW_COST;
       delete state.redraws[id];
-      if (failed) state.wallet.tickets += REDRAW_COST;
+      if (state.redrawCosts) delete state.redrawCosts[id];
     });
     redraws.delete(id);
   }
@@ -311,6 +372,7 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
     redraws.set(id, { card, version });
     waiting.set(id, 0);
     start();
+    publish(id);
   }
   function queue(card, { idle = false } = {}) {
     resume();
@@ -331,6 +393,10 @@ export function createForge(ctx, { read, update, onPrintReady, versionPrintAsset
   }
   return {
     resume, queue, redraw, lookup, finishedPrint,
+    installPrint(entry) {
+      store(entry);
+      onPrintReady?.(entry.card.id);
+    },
     tray(state) {
       const ids = ledger ? ledger.tray() : [...(state.tray || []).filter(id => !state.forge?.[id]?.useStanding),
         ...Object.entries(state.forge || {}).filter(([, entry]) => !entry.useStanding && !entry.textOnly && entry.status === 'pending').map(([id]) => id)];

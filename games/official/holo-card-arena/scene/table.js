@@ -1,40 +1,25 @@
 import { isTeamMode } from '../bonds.mjs'
-import { advantage, classNames } from '../classes.mjs'
+import { advantage, teamAdvantageBonus, classNames } from '../classes.mjs'
 import { royalePodium, portraitRoyalePodium, standingCardY } from './battleMotion.js'
 import { wardCorners, wardOutline } from './battleInk.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
+import { deskSlot } from './deskSpread.js'
+import { sharedShelf } from './shelfTray.js'
+import { createDeskFinish } from './deskLighting.js'
 import { arenaPlaques, plaqueClearance, plaqueMesh } from './arenaPlaques.js'
 import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, paintArenaGround } from './arenaGround.js'
 import { makeCanvas } from './print.js'
-import { brushedMetal, ease, lerp, lines, mesh, metal } from './materials.js'
+import { ease, lerp, lines, mesh, metal } from './materials.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
 const mono = 'Consolas,"Courier New",monospace'
 const bold = '"Arial Black","Microsoft YaHei",Arial,sans-serif'
 
-export const casePose = { x: -0.08, y: 0.50, z: -0.12, pitch: -0.20, yaw: 0.54, roll: 0.25, scale: 1.40, widthScale: 1.14 }
-export const restingLidNormal = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(casePose.pitch, casePose.yaw, casePose.roll))
-export const casePlinth = { width: 6.4, y: -2.16 }
+// Preserve the existing mobile carousel exchange direction.
+export const restingLidNormal = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-.20, .54, .25))
 
-// Projected centers follow the reference from the low left wing to the high right wing.
-// Depth puts the wings behind the metal case and the featured print in front of it.
-const mountedScale = 1.16
-export const mountedPose = { yaw: -0.31, z: 0.86 }
-const collectionSlots = [
-  { x: -4.83, y: -0.55, z: -2.22, roll: 0.20, yaw: 0.17, scale: 0.95 },
-  { x: -3.15, y: -0.01, z: -1.78, roll: 0.19, yaw: 0.18, scale: 1.03 },
-  { mounted: true, x: casePose.x - 0.07, y: casePose.y + 0.07, z: 1, roll: casePose.roll, yaw: casePose.yaw + mountedPose.yaw, scale: casePose.scale * mountedScale },
-  { x:  3.02, y:  0.89, z: -1.68, roll: 0.28, yaw: 0.16, scale: 1.06 },
-  { x:  4.70, y:  0.91, z: -2.18, roll: 0.26, yaw: 0.14, scale: 0.94 },
-]
-export function collectionSlot(i, total) {
-  return collectionSlots[2 + i - Math.floor(total / 2)]
-}
-export function deckCaseFrame(count) {
-  return { width: count >= 4 ? 12.2 : count >= 2 ? 8.9 : 7.4, height: 6.38 }
-}
 // The matchup plaque sits midway between the two four-card rows.
 export const royalePlaqueY = 0.70
 export function homePreviewFrame(total, portrait = false) {
@@ -206,7 +191,7 @@ export function matchup(from, to, vertical = false) {
   const attackerName = classNames[attacker.classId],
     defenderName = classNames[defender.classId]
   const base = advantage(attacker.classId, defender.classId)
-  const factor = base + (base > 1 ? attacker.advantageBonus || 0 : 0)
+  const factor = base + teamAdvantageBonus(attacker.classId, defender.classId, attacker.advantageBonus)
   if (vertical) {
     // Keep teams anchored while the arrow describes class advantage, not turn order.
     const swap = attacker.side !== defender.side ? attacker.side !== 'player' : attacker.key > defender.key
@@ -214,21 +199,25 @@ export function matchup(from, to, vertical = false) {
     const leftFactor = advantage(left.classId, right.classId)
     const rightFactor = advantage(right.classId, left.classId)
     const leftStrong = leftFactor > 1, rightStrong = rightFactor > 1
-    const arrow = leftStrong && rightStrong ? '↔' : leftStrong ? '→' : rightStrong ? '←' : '—'
-    const leftRate = leftFactor + (leftStrong ? left.advantageBonus || 0 : 0)
-    const rightRate = rightFactor + (rightStrong ? right.advantageBonus || 0 : 0)
+    const leftCountered = leftFactor < 1, rightCountered = rightFactor < 1
+    const leftHasEdge = leftStrong || left.classId === 'ranger' && right.classId === 'caster'
+    const rightHasEdge = rightStrong || right.classId === 'ranger' && left.classId === 'caster'
+    const arrow = leftHasEdge && rightHasEdge ? '↔' : leftHasEdge ? '→' : rightHasEdge ? '←' : '—'
+    const leftRate = leftFactor + teamAdvantageBonus(left.classId, right.classId, left.advantageBonus)
+    const rightRate = rightFactor + teamAdvantageBonus(right.classId, left.classId, right.advantageBonus)
     return {
       top: `${classNames[left.classId]} ${arrow} ${classNames[right.classId]}`,
-      bottom: leftStrong && rightStrong && leftRate !== rightRate ? `×${leftRate.toFixed(2)} / ×${rightRate.toFixed(2)}`
-        : `×${(leftStrong ? leftRate : rightStrong ? rightRate : 1).toFixed(2)}`,
-      active: leftStrong || rightStrong,
+      bottom: (leftFactor !== 1 || rightFactor !== 1) && leftRate !== rightRate ? `×${leftRate.toFixed(2)} / ×${rightRate.toFixed(2)}`
+        : `×${leftRate.toFixed(2)}`,
+      active: leftStrong || rightStrong || leftCountered || rightCountered,
     }
   }
   return {
     top: fromRight ? defenderName + (vertical ? ' ↑ ' : ' ← ') + attackerName
       : attackerName + (vertical ? ' ↓ ' : ' → ') + defenderName,
-    bottom: (factor > 1 ? '克制  ×' : '伤害  ×') + factor.toFixed(2),
-    active: factor > 1,
+    bottom: (attacker.classId === 'ex' || defender.classId === 'ex' ? '厄咒增伤  ×' : factor > 1 ? '克制  ×'
+      : factor < 1 ? '克制调节  ×' : '伤害  ×') + factor.toFixed(2),
+    active: factor !== 1,
   }
 }
 function texture(cv) {
@@ -343,162 +332,20 @@ function podium(parent, width, y, depth = 2.3, top = metal(METAL_INK, 0.58)) {
   box(root, width * 0.9, 0.22, depth * 0.88, 0.038, top, 0, 0.035, -0.04)
   return root
 }
-function caseImprint() {
-  return printPlate(512, 768, (c, w, h) => {
-    c.fillStyle = INK
-    c.fillRect(0, 0, w, h)
-    c.strokeStyle = '#3a2e58'
-    c.lineWidth = 5
-    for (let i = -3; i < 11; i++) {
-      c.beginPath()
-      c.moveTo(i * 69, 0)
-      c.lineTo(i * 69 - 215, h)
-      c.stroke()
-    }
-    c.save()
-    c.translate(83, 570)
-    c.rotate(-Math.PI / 2)
-    c.fillStyle = PAPER
-    c.font = 'italic 900 74px ' + bold
-    c.fillText('PRISM', 0, 0)
-    c.fillStyle = FOIL_SILVER
-    c.font = '700 20px ' + mono
-    c.fillText('COLLECTOR   /   ARCHIVE', 3, 35)
-    c.restore()
-    registrationMark(c, 56, 693, 16, CHROME_YELLOW)
-    c.lineWidth = 3
-    c.strokeStyle = FOIL_SILVER
-    c.beginPath()
-    c.moveTo(87, 693)
-    c.lineTo(174, 693)
-    c.stroke()
-  })
+export function shelfSlot(i, selected, count = 4, columns = count, pitch = 3.9) {
+  const row = Math.floor(i / columns), rows = Math.ceil(count / columns)
+  const rowCount = Math.min(columns, count - row * columns)
+  const column = i % columns - (rowCount - 1) / 2
+  return { x: column * 2.04, y: ((rows - 1) / 2 - row) * pitch + column * 0.21, z: i === selected ? 0.42 : -0.16 }
 }
-function caseHardware(parent) {
-  const root = new T.Group()
-  root.position.set(casePose.x, casePose.y, casePose.z)
-  root.rotation.set(casePose.pitch, casePose.yaw, casePose.roll)
-  root.scale.setScalar(casePose.scale)
-  root.scale.x *= casePose.widthScale
-  parent.add(root)
-  const brush = brushedMetal()
-  const satin = metal(0x7e8a97, 0.39)
-  satin.bumpMap = brush
-  satin.bumpScale = 0.018
-  const polished = metal(0xaebbc4, 0.24)
-  const graphite = metal(METAL_INK, 0.44)
-  const core = new T.MeshStandardMaterial({ color: INK, roughness: 0.71, metalness: 0.22 })
-  const indicators = [glow(CHROME_YELLOW), glow(ELECTRIC_VIOLET)]
-  plate(root, 1.93, 2.65, 0.69, 0.2, graphite, 0, 0, 0)
-  for (const side of [-1, 1]) {
-    plate(root, 1.99, 2.72, 0.14, 0.21, satin, 0, 0, side * 0.36)
-    for (let i = 0; i < 6; i++) box(root, 0.025, 0.068, 0.45, 0.01, core, side * 0.976, -0.78 + i * 0.23, 0)
-  }
-  plate(root, 1.67, 2.4, 0.065, 0.15, polished, 0, 0, 0.435)
-  plate(root, 1.59, 2.32, 0.07, 0.13, core, 0, 0, 0.48)
-  mesh(
-    root,
-    new T.PlaneGeometry(1.26, 2.02),
-    new T.MeshBasicMaterial({ map: caseImprint(), toneMapped: false }),
-    0,
-    0,
-    0.541,
-  )
-  for (const sign of [-1, 1]) {
-    for (let j = 0; j < 5; j++) {
-      const tooth = box(
-        root,
-        0.16,
-        0.024,
-        0.014,
-        0.004,
-        graphite,
-        sign * 0.84,
-        sign * (0.42 + j * 0.082),
-        0.446,
-      )
-      tooth.rotation.z = -0.52
-    }
-    box(root, 0.04, 0.58, 0.13, 0.009, satin, sign * 1.004, 0.53, -0.12)
-  }
-  // The cap wraps around the sidewall. Its rebate reads as a lid seam at three-quarter view.
-  plate(root, 2.02, 0.4, 0.81, 0.13, satin, 0, 1.12, 0)
-  box(root, 1.81, 0.038, 0.05, 0.01, graphite, 0, 0.88, 0.53)
-  for (const side of [-1, 1]) {
-    box(root, 0.038, 0.09, 0.84, 0.012, core, side * 0.994, 0.89, 0)
-    box(root, 0.045, 0.2, 0.58, 0.016, graphite, side * 1.005, -0.72, 0)
-  }
-  const head = new T.CylinderGeometry(0.072, 0.072, 0.022, 16)
-  const hex = new T.CylinderGeometry(0.031, 0.031, 0.013, 6)
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      mesh(root, head, graphite, sx * 0.853, sy * 1.166, 0.445).rotation.x = Math.PI / 2
-      mesh(root, hex, core, sx * 0.853, sy * 1.166, 0.462).rotation.x = Math.PI / 2
-    }
-  for (let i = 0; i < 3; i++)
-    box(root, 0.086, 0.23, 0.022, 0.008, indicators[i % 2], 0.28 + i * 0.146, -0.9, 0.555).rotation.z = -0.45
-  return root
+export function displayShelf(parent, series, selected, layout) {
+  return sharedShelf(parent, series, selected, layout, shelfSlot)
 }
-export function shelfSlot(i, selected) {
-  return { x: (i - 1.5) * 2.04, y: (i - 1.5) * 0.21, z: i === selected ? 0.42 : -0.16 }
-}
-export function displayShelf(parent, series, selected) {
-  const paper = new T.Color(PAPER)
-  const plates = series.map((edition, i) => {
-    const slot = shelfSlot(i, -1)
-    const accent = new T.Color(SERIES_ACCENTS[edition.id - 1] || CHROME_YELLOW)
-    const top = metal(METAL_INK, 0.58)
-    top.emissive.copy(accent)
-    const base = podium(parent, 2.11, slot.y - 1.5, 1.65, top)
-    base.position.x = slot.x
-    base.rotation.y = -0.18
-    const stock = new T.MeshBasicMaterial({ color: PAPER, toneMapped: false })
-    const shape = new T.PlaneGeometry(1.14, 0.203)
-    mesh(base, shape, stock, 0, -0.16, 0.84)
-    const tag = printPlate(360, 64, (c) => {
-      registrationMark(c, 34, 32, 13, INK)
-      c.fillStyle = INK
-      c.font = '900 37px ' + bold
-      c.fillText('0' + edition.id + '  /  ' + edition.price, 68, 46, 262)
-    })
-    mesh(
-      base,
-      shape,
-      new T.MeshBasicMaterial({ map: tag, transparent: true, depthWrite: false, toneMapped: false }),
-      0,
-      -0.16,
-      0.844,
-    )
-    const amount = Number(edition.id === selected)
-    stock.color.lerpColors(paper, accent, amount)
-    top.emissiveIntensity = 0.12 * amount
-    return { id: edition.id, accent, stock, top, amount, previous: amount }
-  })
-  const duration = 0.24
-  let elapsed = duration
-  return {
-    select(id) {
-      if (id === selected) return
-      selected = id
-      elapsed = 0
-      for (const plate of plates) plate.previous = plate.amount
-    },
-    update(dt, reduced) {
-      if (elapsed === duration) return
-      elapsed = reduced ? duration : Math.min(duration, elapsed + dt)
-      const progress = ease(elapsed / duration)
-      for (const plate of plates) {
-        plate.amount = lerp(plate.previous, Number(plate.id === selected), progress)
-        plate.stock.color.lerpColors(paper, plate.accent, plate.amount)
-        plate.top.emissiveIntensity = 0.12 * plate.amount
-      }
-    },
-  }
-}
-function arenaFloor(root, combatSlots, layout = arenaGroundSize) {
+
+function arenaFloor(root, combatSlots, layout) {
   if (combatSlots) {
     const table = new T.Group()
-    table.position.y = arenaGroundHeight(combatSlots, layout.preview)
+    table.position.y = arenaGroundHeight(combatSlots, layout)
     table.rotation.x = .2
     root.add(table)
     const { width, depth, thickness, top, cut } = layout
@@ -532,80 +379,36 @@ function arenaFloor(root, combatSlots, layout = arenaGroundSize) {
     box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? ELECTRIC_VIOLET : CHROME_YELLOW), side * 3.04, -0.14, 2.21)
   return table
 }
-export function cardAirShadow(parent) {
-  const shade = printPlate(144, 184, c => {
-    c.shadowColor = 'rgba(42,54,76,0.46)'
-    c.shadowBlur = 9
-    c.fillStyle = 'rgba(47,59,76,0.23)'
-    c.fillRect(18, 19, 108, 146)
-  })
-  const air = mesh(
-    parent,
-    new T.PlaneGeometry(2.07, 2.71),
-    new T.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }),
-    0.034,
-    -0.05,
-    -0.11,
-  )
-  air.raycast = () => {}
-  return air
+export function createDeskCard(prints, data, preparing = false) {
+  const card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false, deferRegistration: preparing })
+  card.userData.deskShadow = createDeskFinish(card)
+  return card
 }
-function mountCollection(root, cassette, prints, cards, cameraDistance, retained = []) {
+function layCollection(root, prints, cards, retained = []) {
   return cards.map((data, i) => {
-    const pose = collectionSlot(i, cards.length)
-    const perspective = (cameraDistance - pose.z) / cameraDistance
-    const slot = { ...pose, x: pose.x * perspective, y: pose.y * perspective, scale: pose.scale * perspective }
-    const card = retained[i] ?? HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
-    card.userData.card = data
-    card.userData.index = i
-    card.userData.slot = slot
-    card.userData.focus = 0
-    if (pose.mounted) {
-      // Lift the right long edge around the lid’s vertical axis.
-      slot.scale = mountedScale
-      card.scale.set(mountedScale / casePose.widthScale, mountedScale, mountedScale)
-      card.position.set(0, 0, mountedPose.z)
-      card.rotation.set(0, mountedPose.yaw, 0)
-      cassette.add(card)
-      return card
-    }
-    card.rotation.set(-0.026, slot.yaw, slot.roll)
+    const pose = deskSlot(i, cards.length)
+    const slot = { ...pose }
+    const card = retained[i] ?? createDeskCard(prints, data)
+    Object.assign(card.userData, { card: data, index: i, slot, focus: 0 })
+    card.visible = true
+    card.rotation.set(slot.pitch, slot.yaw, slot.roll)
     card.scale.setScalar(slot.scale)
     card.position.set(slot.x, slot.y, slot.z)
-    if (!retained[i]) cardAirShadow(card)
     root.add(card)
     return card
   })
 }
-export function DeckCase3D(prints, cards, cameraDistance) {
+export function DeskSpread3D(prints, cards, prepared = []) {
   const root = new T.Group()
-  const floorShadow = contact(root, 0, 0, 6.7, 2.2)
-  floorShadow.position.set(0.08, casePlinth.y - 0.31, -0.3)
-  floorShadow.rotation.x = -1.12
-  floorShadow.material.opacity = 0.4
-  const base = podium(root, casePlinth.width, casePlinth.y)
-  base.rotation.y = 0.12
-  const shadow = contact(base, casePose.x, 0.01, 3.65, 1.5)
-  shadow.position.y = 0.152
-  const stamp = label(base, -1.44, -0.15, 1.16, 1.14, 0.15, 'PRISM  /  05')
-  stamp.rotation.x = -0.04
-  const cassette = caseHardware(root)
-  const fan = new T.Group()
-  root.add(fan)
   return {
     root,
-    cassette,
-    base,
-    cards: mountCollection(fan, cassette, prints, cards, cameraDistance),
-    refill(next, reusable = []) {
+    cards: layCollection(root, prints, cards, prepared),
+    refill(next, reusable = [], prepared = []) {
       const outgoing = new T.Group()
-      fan.add(outgoing)
-      const retained = reusable.map((previousIndex, index) => {
-        const card = this.cards[previousIndex]
-        return card && card.userData.slot.mounted === collectionSlot(index, next.length).mounted ? card : null
-      })
+      root.add(outgoing)
+      const retained = reusable.map(previousIndex => this.cards[previousIndex] ?? null)
       for (const card of this.cards) if (!retained.includes(card)) outgoing.attach(card)
-      this.cards = mountCollection(fan, cassette, prints, next, cameraDistance, retained)
+      this.cards = layCollection(root, prints, next, prepared.length ? prepared : retained)
       return outgoing
     },
   }
@@ -652,7 +455,7 @@ export function ArenaMat3D(prints, fighters, options = {}) {
     entries = new Map()
   const fiveCard = options.mode === 'royale' && slots.length === 5
   const desktopGround = !options.compact && !options.homePreview
-  const groundLayout = arenaGroundLayout(slots, options.preview)
+  const groundLayout = arenaGroundLayout(slots, options)
   const floor = desktopGround || fiveCard ? arenaFloor(root, desktopGround ? slots : null, groundLayout) : null
   if (fiveCard && !desktopGround) floor.position.y = royalePodium.y
   const plates = arenaPlaques(slots, options.preview && !options.homePreview)
