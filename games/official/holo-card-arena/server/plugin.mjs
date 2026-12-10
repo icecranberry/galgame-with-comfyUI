@@ -34,13 +34,16 @@ function advantage(attacker, defender) {
 function teamAdvantageBonus(attacker, defender, bonus = 0) {
   return strongAgainst[attacker] === defender && advantage(attacker, defender) > 1 ? bonus : 0;
 }
-var classNames, classCounterCycle, strongAgainst, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, casterEchoDamage, casterEchoPierce, casterEchoDescription, casterDescription, casterSpecialistDescription, curseWeaken, curseSpecialistWeaken, curseDescription;
+var classNames, strongAgainst, casterAttackStep, casterAttackCap, casterSpecialistAttackCap, casterEchoDamage, casterEchoPierce, casterEchoDescription, casterDescription, casterSpecialistDescription, curseWeaken, curseSpecialistWeaken, curseDescription;
 var init_classes = __esm({
   "../classes.mjs"() {
     init_thumbnailCanvas();
     classNames = { saber: "破锋", caster: "魔导", shielder: "重装", ranger: "游侠", ex: "厄咒" };
-    classCounterCycle = Object.freeze(["caster", "shielder", "ranger"]);
-    strongAgainst = Object.fromEntries(classCounterCycle.map((classId, index) => [classId, classCounterCycle[(index + 1) % classCounterCycle.length]]));
+    strongAgainst = {
+      caster: "shielder",
+      shielder: "ranger",
+      ranger: "caster"
+    };
     casterAttackStep = 4;
     casterAttackCap = 16;
     casterSpecialistAttackCap = 24;
@@ -4926,18 +4929,18 @@ var standardSkills = [
   skill("sr_12", "左轮赌局", "attack", { rouletteGun: 2 }, "每次出手转动6格左轮：1/6实弹轰出200%必中真伤暴击，1/6卡壳跳过本回合，其余正常普攻。"),
   skill("sr_13", "击鼓传花", "opening", { hotPotato: { rounds: 2, pct: 0.42, passToEnemy: 0.65, passToSelf: 0.35 } }, "开局给对手挂上定时炸弹，两轮常规行动结束后对持弹者造成其最大生命42%的真伤。持弹命中可传给目标，自己65%、其他卡35%。", 1, 1),
   skill("sr_14", "换血魔术", "low", { onHpBelow: 0.35, swapHpPctChance: 0.4, failCostMax: 0.08 }, "首次低于35%生命时整活：40%概率与对手互换生命百分比，否则反扣自身8%最大生命。", 1, 1),
-  skill("ssr_01", "华彩庇护", "attack", { everyNTurns: 2, power: 1.65, shield: 0.2 }, "每2回合造成165%伤害，并获得20%最大生命护盾。"),
-  skill("ssr_02", "星辉贯穿", "attack", { sure: true, power: 1.7, cleanse: true }, "攻击时50%造成170%必中伤害，清除自身所有异常。", 0.5),
-  skill("ssr_03", "绝境逢生", "low", { onHpBelow: 0.35, heal: 0.32, cleanse: true, tempBuff: 0.25, duration: 2 }, "首次低于35%生命，回复32%最大生命并净化，接下来两回合攻击增加25%。", 1, 1),
-  skill("ssr_04", "霜华凝滞", "attack", { everyNTurns: 2, power: 1.55, frost: 0.22, duration: 2 }, "每2回合造成155%伤害，附加两回合寒霜，使对手攻击降低22%、闪避归零。"),
-  skill("ssr_05", "烈阳裁决", "attack", { power: 1.6, burn: 0.09, duration: 2 }, "攻击时50%造成160%伤害，随后两回合各灼烧目标最大生命9%。", 0.5),
-  skill("ssr_06", "灵基共鸣", "attack", { everyNTurns: 3, power: 1.95, sure: true, drain: 0.3 }, "每3回合造成195%必中伤害，回复所造成伤害的30%。"),
-  skill("ssr_07", "无懈可击", "defend", { openingShield: 0.22, reduce: 0.3, counter: 0.8 }, "开局获得22%护盾，受击时50%减伤30%并反击80%。", 0.5),
-  skill("ssr_08", "疾风骤雨", "attack", { hits: 3, power: 0.58, sure: true, independentCrit: true }, "攻击时50%发动三段58%必中连击，各段独立判定暴击。", 0.5),
-  skill("ssr_09", "圣光洗礼", "attack", { everyNTurns: 2, power: 1.6, dispel: "one", heal: 0.14 }, "每2回合驱散敌方一个增益或护盾，造成160%伤害并回复14%最大生命。"),
-  skill("ssr_10", "镜花水月", "defend", { evade: true, counter: 1.5, counterSure: true }, "受击时50%闪避并发动150%必中反击。限两次。", 0.5, 2),
-  skill("ssr_11", "雷霆万钧", "attack", { everyNTurns: 3, power: 1.85, pierce: 0.4, silence: 1 }, "每3回合造成185%破甲伤害，沉默对手一回合。"),
-  skill("ssr_12", "破晓之刃", "attack", { guaranteedTurn: 1, power: 1.6, healthyTrue: 0.3 }, "首回合必发，此后攻击时50%造成160%伤害，对生命高于60%的目标追加30%真伤。", 0.5),
+  skill("ssr_01", "华彩庇护", "passiveTurn", { openingShield: 0.2, everyNTurns: 2, shield: 0.2, shieldStrike: 0.6 }, "开局及每2回合获得20%最大生命护盾，有盾时攻击额外附带当前护盾60%的必中伤害。"),
+  skill("ssr_02", "星辉贯穿", "attack", { sure: true, power: 1.8, armorPierce: 0.4, cleanseCrit: true }, "攻击时50%造成180%必中穿甲伤害（无视40%减伤），触发时若自身带有异常，先全部净化并必定暴击。", 0.5),
+  skill("ssr_03", "绝境逢生", "low", { onHpBelow: 0.4, heal: 0.3, fullCleanse: true, buff: 0.25, extraTurn: true }, "首次低于40%生命时回复30%最大生命、净化异常、攻击增加25%至本场结束，并立刻额外行动一回合。", 1, 1),
+  skill("ssr_04", "霜华凝滞", "attack", { everyNTurns: 2, power: 1.6, frost: 0.22, duration: 2, frozenCritPower: 2.1 }, "每2回合造成160%伤害并附加2回合寒霜（攻击降低22%、闪避归零），目标已有寒霜时改为210%必中暴击。"),
+  skill("ssr_05", "烈阳裁决", "attack", { power: 1.65, burn: 0.1, duration: 2, burningShieldPierce: true }, "攻击时50%造成165%伤害并灼烧2回合（每回合扣除10%最大生命），攻击已灼烧的目标时无视护盾。", 0.5),
+  skill("ssr_06", "灵基共鸣", "attack", { everyNTurns: 2, power: 1.7, sure: true, drain: 0.4, drainOverflow: true }, "每2回合造成170%必中伤害并吸血40%，溢出治疗全部转为护盾。"),
+  skill("ssr_07", "无懈可击", "shielded", { openingShield: 0.25, shieldGuard: 0.3, shieldReflect: 0.35 }, "开局获得25%最大生命护盾，有盾时减伤30%并将来袭攻击伤害的35%以真伤反弹。"),
+  skill("ssr_08", "疾风骤雨", "attack", { hitRange: [3, 5], power: 0.6, sure: true, independentCrit: true }, "攻击时50%连打3～5段60%必中伤害，每段独立判定暴击。", 0.5),
+  skill("ssr_09", "圣光洗礼", "attack", { everyNTurns: 2, power: 1.7, sure: true, dispel: "all", purgeBuffs: true, healAfterHit: 0.16 }, "每2回合清空敌方所有护盾与增益，造成170%必中伤害并回复16%最大生命。"),
+  skill("ssr_10", "镜花水月", "defend", { evade: true, counter: 1.5, counterSure: true, againstSure: { reduce: 0.4, counter: 1, counterSure: true } }, "受击时50%闪避并发动150%必中反击，遇必中攻击时改为减伤40%并发动100%必中反击。", 0.5),
+  skill("ssr_11", "雷霆万钧", "attack", { onTurn: 1, everyNTurns: 3, power: 1.9, sure: true, pierce: 0.4, silence: 1, stunIfSilenced: 1 }, "首回合及每3回合造成190%必中破甲伤害（穿透40%护盾与减伤）并沉默1回合，目标已沉默时额外晕眩1回合。"),
+  skill("ssr_12", "破晓之刃", "attack", { guaranteedTurn: 1, power: 1.7, halfHpTrue: 0.35 }, "首回合必发，此后攻击时50%造成170%伤害，目标高于半血时追加35%真伤，低于半血时改为必中暴击。", 0.5),
   skill("ur_01", "终焉敕令", "attack", { lock: 0.15, everyNTurns: 3, power: 2.1, sure: true, drain: 0.25 }, "首次致死锁至15%生命，每3回合造成210%必中伤害并吸血25%。"),
   skill("ur_02", "乖离压制", "attack", { immunity: ["swap", "stun", "silence"], everyNTurns: 2, power: 1.9, pierce: 0.4, sure: true }, "抵挡一次属性互换、晕眩或沉默。每2回合造成190%必中伤害，穿透40%护盾与减伤。"),
   skill("ur_03", "星穹降临", "attack", { openingShield: 0.25, everyNTurns: 3, power: 2.2, sure: true, refreshShield: 0.15 }, "开局获得25%护盾，每3回合造成220%必中伤害并刷新15%护盾。"),
@@ -4953,7 +4956,7 @@ var curseSkills = {
   N: skill("n_15", "乌鸦嘴", "attack", { needsAilment: true, sure: true, power: 1.8 }, "攻击异常目标时45%说中倒霉事，造成180%必中伤害。", 0.45),
   R: skill("r_15", "扯后腿", "attack", { sure: true, power: 1.6, weaken: 0.25, duration: 1 }, "攻击时30%绊住对手，造成160%必中伤害，使其下回合攻击降低25%。", 0.3),
   SR: skill("sr_15", "盲盒诅咒", "attack", { sure: true, power: 1.4, curseBox: true }, "攻击时40%打出140%必中伤害并随机砸1种灾厄：晕眩1回合 / 沉默2回合 / 扣25%当前血真伤 / 偷25%攻击。", 0.4),
-  SSR: skill("ssr_13", "厄印回响", "attack", { everyNTurns: 2, sure: true, power: 1.85, dispel: "one", drain: 0.25 }, "每2回合驱散对手一个增益或护盾，造成185%必中伤害并吸血25%。"),
+  SSR: skill("ssr_13", "厄印回响", "attack", { everyNTurns: 2, sure: true, power: 1.8, drain: 0.25, ailmentTrue: 0.25, maxAilments: 3 }, "每2回合造成180%必中伤害并吸血25%，对手每带1种异常额外追加25%真伤，最多计3种。"),
   UR: skill("ur_11", "灾厄敕令", "attack", { neverMiss: true, everyNTurns: 2, power: 1.7, silence: 1 }, "普攻与技能必中，每2回合降下敕令，造成170%伤害并沉默对手一回合。")
 };
 var skillsCatalog = [...standardSkills, ...Object.values(curseSkills)];
@@ -6445,6 +6448,8 @@ var casterEcho = { damage: 1.25, drain: 0.95 };
 var arcaneEcho = { damage: casterEchoDamage / 100, pierce: casterEchoPierce / 100 };
 var shielderAwakening = { entryShield: 0.32, killShield: 0.28 };
 var rangerAwakening = { dodge: 0.17, killHeal: 0.32 };
+var ailmentStatuses = ["weak", "curse", "frost", "silence", "swappedAtk", "doomMark", "calamity"];
+var directAttackTypes = ["hit", "critical", "skill", "combo", "assist", "burst"];
 var exAwakening = {
   reserveVulnerability: 0.1,
   reserveDamage: 0.03,
@@ -6531,13 +6536,16 @@ function clearBuff(f, one = false) {
   f.bonusResistance = one ? Math.max(0, f.bonusResistance - (f.passive.growth?.resistance || 0)) : 0;
 }
 function cleanse(f) {
-  for (const key of ["weak", "curse", "frost", "silence", "swappedAtk", "doomMark", "calamity"]) delete f.status[key];
+  for (const key of ailmentStatuses) delete f.status[key];
   f.dots = [];
   f.penalty = f.vulnerable = f.skip = 0;
   f.skipReason = "";
 }
 function hasAilment(f) {
   return f.dots.length || f.skip || f.penalty || f.vulnerable || ["weak", "curse", "frost", "silence", "doomMark", "calamity"].some((key) => active(f, key));
+}
+function burningShieldPierce(f, t) {
+  return f.passive.burningShieldPierce && t.dots.some((dot) => dot.type === "burn" && dot.turns > 0) ? 1 : 0;
 }
 function markEffect(effects, fighter, kind) {
   const target = fighter.card.key;
@@ -6575,7 +6583,9 @@ function combat(mode, fighters, random2, advantage2) {
       fought: false,
       permAtk: null,
       chargeStacks: 0,
-      lastStandLeft: 0
+      lastStandLeft: 0,
+      critBonus: p.selfCritBonus || 0,
+      critMult: p.selfCritMult || 1.65
     };
   });
   const firstSlot = Math.min(...board.map((f) => f.next));
@@ -6585,6 +6595,14 @@ function combat(mode, fighters, random2, advantage2) {
   }
   let tick = 0, lastActor, chainedExtraTurns = 0;
   const events = [], fallen = [], hotPotatoes = [];
+  function countAilments(f) {
+    const dotTypes = new Set(f.dots.filter((dot) => dot.turns > 0).map((dot) => dot.type));
+    return ailmentStatuses.filter((key) => active(f, key)).length + dotTypes.size + Number(f.skip > 0) + Number(f.penalty > 0) + Number(f.vulnerable > 0) + Number(hotPotatoes.some((bomb) => bomb.holder === f));
+  }
+  function fullCleanse(f) {
+    cleanse(f);
+    for (const bomb of hotPotatoes.filter((bomb2) => bomb2.holder === f)) hotPotatoes.splice(hotPotatoes.indexOf(bomb), 1);
+  }
   const bombRound = /* @__PURE__ */ new Set();
   const roundParticipant = (f) => relay ? f.team : f;
   const pendingCasts = [];
@@ -6677,7 +6695,7 @@ function combat(mode, fighters, random2, advantage2) {
     if (p.everyNTurns && f.awakening && f.card.classId === "caster" && f.actions === 1 && (timing === "turn" || timing === "attack")) {
       f.awakening.cycleOffset ??= p.everyNTurns - turn2 % p.everyNTurns;
     }
-    if ((timing === "turn" || timing === "attack" || p.onTurn) && active(f, "silence")) return null;
+    if ((timing === "turn" || timing === "attack" || p.onTurn) && active(f, "silence") && !p.cleanseCrit) return null;
     const cycleTurn = turn2 + (f.awakening?.cycleOffset || 0);
     if ((p.everyNTurns || p.onTurn) && turn2 !== p.onTurn && !(p.everyNTurns && cycleTurn % p.everyNTurns === 0)) return null;
     if (p.second && t.turn < turn2 || p.needsAilment && !hasAilment(t)) return null;
@@ -6690,7 +6708,10 @@ function combat(mode, fighters, random2, advantage2) {
   function empower(f, p) {
     const before = f.hp;
     const oldShield = f.shield;
-    if (p.cleanse) cleanse(f);
+    if (p.fullCleanse) {
+      fullCleanse(f);
+      markEffect(pendingEffects, f, "buff");
+    } else if (p.cleanse) cleanse(f);
     if (p.heal) heal(f, p.heal);
     if (p.shield) shield(f, p.shield);
     if (p.refreshShield) f.shield = Math.max(f.shield, Math.round(f.card.hp * p.refreshShield));
@@ -6778,7 +6799,7 @@ function combat(mode, fighters, random2, advantage2) {
         blocked = !stealAttack(f, t, exAwakening.calamitySteal, effects);
         break;
       case 3:
-        for (const key of ["weak", "curse", "frost", "silence", "swappedAtk", "doomMark", "calamity"]) {
+        for (const key of ailmentStatuses) {
           if (t.status[key]) t.status[key].until++;
         }
         for (const dot of t.dots) dot.turns++;
@@ -6792,10 +6813,17 @@ function combat(mode, fighters, random2, advantage2) {
     if (contact && f.card.classId === "ex" && (!f.awakening || contact.damage || contact.absorbed)) applyCurse(f, t, contact, effects);
     if (p.weaken) status(t, "weak", p.weaken, p.duration);
     if (p.frost) status(t, "frost", p.frost, p.duration);
+    const stun = p.stunIfSilenced && active(t, "silence") ? p.stunIfSilenced : 0;
     if (p.silence && !resist(t, "silence")) {
       applySilence(t, p.silence);
       markEffect(pendingEffects, t, "debuff");
       skillEvent(f, t, " 🟣 [沉默] 封锁了对手的技能！");
+    }
+    if (stun && !resist(t, "stun")) {
+      t.skip += stun;
+      t.skipReason = "[晕眩]";
+      markEffect(pendingEffects, t, "debuff");
+      skillEvent(f, t, " [晕眩] 雷击使对手停手一回合。");
     }
     if (p.steal) stealAttack(f, t, p.steal, effects);
     if (p.burn) {
@@ -6827,7 +6855,7 @@ function combat(mode, fighters, random2, advantage2) {
     event(sender, target, "skill", name(target) + " " + detail + remaining + "。", 0, { bombRounds: bomb.rounds });
   }
   function finishBombRound(standing) {
-    if (!hotPotatoes.length || lastActor?.regularNext !== void 0 || !standing.every((f) => bombRound.has(roundParticipant(f)))) return false;
+    if (!hotPotatoes.length || standing.some((f) => f.regularNext !== void 0) || !standing.every((f) => bombRound.has(roundParticipant(f)))) return false;
     bombRound.clear();
     const ready = hotPotatoes.filter((bomb) => --bomb.rounds === 0);
     for (const bomb of ready) {
@@ -6953,16 +6981,21 @@ function combat(mode, fighters, random2, advantage2) {
   }
   function applyHit(f, t, power, type2, label, pierce = 0, extra2 = {}, shieldPierce = pierce, reduction = 0) {
     if (!t.hp || t.immuneTick === tick || t.feigning) return null;
+    const shieldGuard = t.shield ? t.passive.shieldGuard || 0 : 0;
+    const guardReflect = shieldGuard && areOpponents(f, t) && !extra2.dotType && directAttackTypes.includes(type2);
+    if (guardReflect) announce(t);
     const armor = (t.card.classId === "shielder" ? 0.85 : 1) * Math.max(0, 1 - (t.passive.resistance || 0) - t.bonusResistance);
     const direct = power * pierce;
     const vulnerability = (1 + t.vulnerable + (t.passive.selfVulnerable || 0)) * (1 + active(t, "doomMark")) * (1 + active(t, "calamity"));
-    const normal = power * (1 - pierce) * vulnerability * armor * (1 - reduction) * (1 - 0.15 * awakenedAs(t, "shielder"));
+    const mitigation = armor * (1 - reduction) * (1 - shieldGuard) * (1 - 0.15 * awakenedAs(t, "shielder"));
+    const normal = power * (1 - pierce) * vulnerability * mitigation;
     const raw = Math.max(1, Math.round(direct + normal));
     const segments = [{ raw, power, shieldPierce }];
     if (extra2.echoPower > 0) {
       const echoDirect = extra2.echoPower * arcaneEcho.pierce;
-      const echoNormal = extra2.echoPower * (1 - arcaneEcho.pierce) * vulnerability * armor * (1 - reduction) * (1 - 0.15 * awakenedAs(t, "shielder"));
-      segments.push({ raw: Math.max(1, Math.round(echoDirect + echoNormal)), power: extra2.echoPower, shieldPierce: arcaneEcho.pierce });
+      const echoNormal = extra2.echoPower * (1 - arcaneEcho.pierce) * vulnerability * mitigation;
+      const echoShieldPierce = f.passive.burningShieldPierce && shieldPierce === 1 ? 1 : arcaneEcho.pierce;
+      segments.push({ raw: Math.max(1, Math.round(echoDirect + echoNormal)), power: extra2.echoPower, shieldPierce: echoShieldPierce });
     }
     const shieldBefore = t.shield;
     let absorbed = 0;
@@ -7019,10 +7052,10 @@ function combat(mode, fighters, random2, advantage2) {
       absorbed,
       shieldBroken: !!extra2.shieldBroken || absorbed > 0 && !t.shield,
       blocked: absorbed === raw,
-      ...reduction > 0 ? { reduced: true } : {}
+      ...reduction > 0 || shieldGuard ? { reduced: true } : {}
     });
     snapshot.contact = true;
-    return { f, t, before, damage, locked, decoy, power, type: type2, snapshot };
+    return { f, t, before, damage, locked, decoy, power, type: type2, snapshot, guardReflect };
   }
   function threshold(f, foe, before) {
     const p = f.passive.rescue || f.passive;
@@ -7057,7 +7090,8 @@ function combat(mode, fighters, random2, advantage2) {
       return;
     }
     const presentation = empower(f, p);
-    skillEvent(f, f, " 🟡 [绝境] 血线触发！", presentation);
+    skillEvent(f, f, p.extraTurn ? " 🟡 [绝境] 血线触发，立刻抢拍！" : " 🟡 [绝境] 血线触发！", presentation);
+    if (p.extraTurn && opponents(f).length) extraTurn(f);
     if (p.tableFlip && foe) {
       clearBuff(f);
       clearBuff(foe);
@@ -7068,7 +7102,7 @@ function combat(mode, fighters, random2, advantage2) {
   }
   function settle(result) {
     if (!result) return;
-    const { f, t, before, damage, locked, decoy, power, type: type2, snapshot } = result;
+    const { f, t, before, damage, locked, decoy, power, type: type2, snapshot, guardReflect } = result;
     const link = active(t, "soulLink");
     const hostile = areOpponents(f, t);
     const opposedHit = damage > 0 && hostile;
@@ -7114,8 +7148,12 @@ function combat(mode, fighters, random2, advantage2) {
       }
       threshold(t, foe, before);
     }
+    if (guardReflect && f.hp && !resist(f, "reflect")) {
+      const reflected = (power + (snapshot.echoPower || 0)) * t.passive.shieldReflect;
+      hit(t, f, reflected, "reflect", t.skill.logTemplate + " 真实反伤", 1, { skillId: t.skill.id });
+    }
     const shock = awakenedAs(t, "shielder");
-    if (shock && t.hp && f.hp && hostile && !arcaneEchoHit && !snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type2) && (damage || snapshot.absorbed)) {
+    if (shock && t.hp && f.hp && hostile && !arcaneEchoHit && !snapshot.dotType && directAttackTypes.includes(type2) && (damage || snapshot.absorbed)) {
       deferredReflections.push(() => hit(
         t,
         f,
@@ -7136,7 +7174,7 @@ function combat(mode, fighters, random2, advantage2) {
         1,
         { skillId: t.skill.id, reactiveDamage: true, reactiveReason: t.skill.name + " · 同命反伤", nonlethal: true }
       ));
-    } else if (t.hp && hostile && !arcaneEchoHit && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses && !result.snapshot.dotType && ["hit", "critical", "skill", "combo", "assist", "burst"].includes(type2)) {
+    } else if (t.hp && hostile && !arcaneEchoHit && (damage || result.snapshot.absorbed) && t.passive.soulLink && !t.uses && !result.snapshot.dotType && directAttackTypes.includes(type2)) {
       const p = roll(t, f, "struck");
       if (p) {
         status(t, "soulLink", p.soulLink, p.soulLinkTurns);
@@ -7193,6 +7231,7 @@ function combat(mode, fighters, random2, advantage2) {
     const team = f.team;
     team.energy = 0;
     const power = team.members.reduce((sum, x) => sum + attackStat(x), 0) / team.members.length * (burstPercent / 100);
+    const shieldPower = f.shield * (f.passive.shieldStrike || 0);
     hit(
       f,
       t,
@@ -7200,8 +7239,10 @@ function combat(mode, fighters, random2, advantage2) {
       "burst",
       "[合体奥义] " + burstNames[team.burst],
       0,
-      { members: team.members.map((x) => x.card.key), lineage: team.burst }
+      { members: team.members.map((x) => x.card.key), lineage: team.burst },
+      burningShieldPierce(f, t)
     );
+    shieldStrike(f, t, shieldPower);
   }
   function dodge(t) {
     if (active(t, "frost")) return 0;
@@ -7287,7 +7328,20 @@ function combat(mode, fighters, random2, advantage2) {
     if (p.counter) counter(t, f, attackStat(t) * p.counter);
     if (p.borrow) counter(t, f, attackStat(f) * p.borrow);
   }
-  function swing(f, t, p, skill2) {
+  function shieldStrike(f, t, power, extra2) {
+    if (!power || !f.hp || !t.hp) return 0;
+    announce(f);
+    return hit(
+      f,
+      t,
+      power,
+      "skill",
+      f.skill.logTemplate + " 护盾追击",
+      0,
+      { ...extra2, skillId: f.skill.id }
+    );
+  }
+  function swing(f, t, p, skill2, burnPierce) {
     const carried = hotPotatoes.filter((bomb) => bomb.holder === f);
     if (p.selfCurrentHp) {
       hit(f, f, f.hp * p.selfCurrentHp, "skill", f.skill.logTemplate + " 炸到了自己", 1, { skillId: f.skill.id });
@@ -7315,9 +7369,12 @@ function combat(mode, fighters, random2, advantage2) {
     const power = attackStat(f) * (edge + edgeBonus) * (0.9 + random2() * 0.2) * firstHit * rage * calamityMultiplier * (1 + f.team.turns * (f.team.levels.awakened === 3 ? 0.05 : f.team.levels.awakened ? 0.04 : 0));
     const sure = p.sure || f.passive.neverMiss;
     const cannotEvade = sure || active(t, "frost");
+    const shieldPower = f.shield * (f.passive.shieldStrike || 0);
     const defendingTurn = Math.max(1, Math.min(t.turn + 1, Math.max(f.turn, t.turn)));
     const timing = skill2 ? "skillHit" : "basicHit";
-    const def = cannotEvade && t.passive.evade ? {} : roll(t, f, timing, defendingTurn) || roll(t, f, "defend", defendingTurn) || {};
+    const sureDefense = sure && t.passive.againstSure;
+    const reaction = cannotEvade && t.passive.evade && !sureDefense ? null : roll(t, f, timing, defendingTurn) || roll(t, f, "defend", defendingTurn);
+    const def = (sureDefense ? reaction?.againstSure : reaction) || {};
     if (def.parry || def.reduce || def.evade || def.exposed) skillEvent(t, f);
     if (!def.parry && !cannotEvade && (def.evade || random2() < dodge(t))) {
       event(
@@ -7330,6 +7387,7 @@ function combat(mode, fighters, random2, advantage2) {
       );
       evadeCounter(t, f);
       if (def.evade && def.counter) counter(t, f, attackStat(t) * def.counter, def.counterSure);
+      shieldStrike(f, t, shieldPower, { advantage: edge, advantageBonus: edgeBonus });
       return def.reduce || 0;
     }
     const healthy = t.hp > t.card.hp * 0.6;
@@ -7337,18 +7395,27 @@ function combat(mode, fighters, random2, advantage2) {
     const detonate = p.detonate && t.shield;
     if (detonate) t.shield = 0;
     if (p.dispel) clearBuff(t, p.dispel === "one");
+    if (p.purgeBuffs) {
+      delete t.status.soulLink;
+      t.stacks = t.chargeStacks = t.critBonus = 0;
+      t.critMult = 1.65;
+      if (t.card.classId === "caster") t.casterClearedTurns = casterTurns(t);
+      if (t.awakening) t.awakening.killAttack = 0;
+    }
     const dispelledShield = beforeDispel > 0 && t.shield === 0;
     const pierce = p.trueDamage ? 1 : p.armorPierce ?? p.pierce ?? 0;
-    const shieldPierce = p.trueDamage ? 1 : p.shieldPierce ?? p.pierce ?? 0;
+    const shieldPierce = p.trueDamage || burnPierce ? 1 : p.shieldPierce ?? p.pierce ?? 0;
     const reduction = def.reduce || -(def.exposed || 0);
-    const critChance = (f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1) + (f.passive.selfCritBonus || 0) + 0.18 * awakenedAs(f, "saber");
-    const critMultiplier = (f.passive.selfCritMult || 1.65) + 0.3 * awakenedAs(f, "saber");
+    const critChance = (f.card.classId === "saber" ? 0.22 + (f.team.levels.specialist ? 0.15 : 0) : 0.1) + f.critBonus + 0.18 * awakenedAs(f, "saber");
+    const critMultiplier = f.critMult + 0.3 * awakenedAs(f, "saber");
     const bondCrit = f.team.levels.armored === 3 && f.team.turns === 1 && f === f.team.members[0];
     const multiplier = (p.power || 1) * (healthy ? 1 + (p.healthyBonus || 0) : 1);
     const extra2 = { advantage: edge, advantageBonus: edgeBonus, ...skill2 ? { skillId: f.skill.id } : {} };
+    const wasRescued = t.rescued;
     let dealt = 0, biggestHit = 0, anyCritical = false;
     let reflectedPower = 0, contact;
-    for (let i = 0; i < (p.hits || 1) && f.hp && t.hp; i++) {
+    const hits = p.hits || 1;
+    for (let i = 0; i < hits && f.hp && t.hp; i++) {
       const critical = !!(p.crit || p.fixedCrit || bondCrit || (!skill2 || p.independentCrit) && random2() < critChance);
       anyCritical ||= critical;
       const raw = p.currentHp ? t.hp * p.currentHp * calamityMultiplier : power * multiplier * (critical && !p.fixedCrit ? critMultiplier : 1);
@@ -7375,7 +7442,7 @@ function combat(mode, fighters, random2, advantage2) {
     }
     let follow = detonate ? p.detonate : edge > 1 && p.edgeFollow ? p.edgeFollow : p.follow;
     if (def.parry) {
-      reflectedPower += power * ((follow || 0) + (healthy ? p.healthyTrue || 0 : 0));
+      reflectedPower += power * ((follow || 0) + (p.trueBonus || 0));
       if (!resist(f, "reflect")) counter(t, f, reflectedPower * def.parry, true, 1);
       return 0;
     }
@@ -7400,21 +7467,37 @@ function combat(mode, fighters, random2, advantage2) {
     }
     if (!follow && !p.chainHits && !p.currentHp && f.card.classId === "ranger" && random2() < 0.16) follow = 0.62;
     if (follow && f.hp && t.hp) {
-      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra2, hitIndex: p.hits || 1 }, 0, reduction);
+      const damage = hit(f, t, power * follow, "combo", "折返追击", 0, { ...extra2, hitIndex: hits }, burnPierce, reduction);
       dealt += damage;
       biggestHit = Math.max(biggestHit, damage);
     }
-    if (healthy && p.healthyTrue && t.hp && f.hp) dealt += hit(f, t, power * p.healthyTrue, "skill", f.skill.logTemplate + " 追加真伤", 1, extra2);
+    if (p.trueBonus && t.hp && f.hp) dealt += hit(f, t, power * p.trueBonus, "skill", f.skill.logTemplate + " 追加真伤", 1, extra2);
+    dealt += shieldStrike(f, t, shieldPower, extra2);
     if (calamity) awakeningDrain(f, dealt, exAwakening.ailmentDrain * calamity, "百厄缠身");
     if ((dealt || contact?.absorbed) && f.hp && t.hp) for (const bomb of carried) {
       if (bomb.holder !== f) continue;
       const chance = f === bomb.source ? bomb.passToEnemy : bomb.passToSelf;
       if (random2() < chance) passBomb(bomb, t, "接过了甩来的炸弹");
     }
+    if (!wasRescued && t.rescued && t.passive.fullCleanse) fullCleanse(t);
     if (p.drain && dealt && f.hp) {
       const previousHp = f.hp;
-      heal(f, dealt * p.drain / f.card.hp);
-      event(f, t, "heal", name(f) + " 汲取生命。", 0, { healed: f.hp - previousHp });
+      const amount = Math.round(dealt * p.drain);
+      f.hp = Math.min(f.card.hp, f.hp + amount);
+      const healed = f.hp - previousHp;
+      const overflow = p.drainOverflow ? amount - healed : 0;
+      if (overflow) {
+        f.shield += overflow;
+        markEffect(pendingEffects, f, "buff");
+      }
+      event(
+        f,
+        t,
+        "heal",
+        name(f) + (overflow ? " 汲取生命，溢出治疗转化为护盾。" : " 汲取生命。"),
+        0,
+        { healed, ...overflow ? { ward: true } : {} }
+      );
     }
     if (contact && t.hp && f.hp) {
       afterStruck(t, f, anyCritical);
@@ -7430,6 +7513,17 @@ function combat(mode, fighters, random2, advantage2) {
   function prepareAttack(f, t, p) {
     if (!p) return p;
     if (p.silencedCritPower && active(t, "silence")) return { ...p, power: p.silencedCritPower, crit: true };
+    if (p.cleanseCrit && countAilments(f)) return { ...p, fullCleanse: true, crit: true };
+    if (p.frozenCritPower && active(t, "frost")) return { ...p, power: p.frozenCritPower, sure: true, crit: true };
+    if (p.hitRange) {
+      const [min, max] = p.hitRange;
+      return { ...p, hits: min + Math.floor(random2() * (max - min + 1)) };
+    }
+    if (p.halfHpTrue) {
+      if (t.hp > t.card.hp / 2) return { ...p, trueBonus: p.halfHpTrue };
+      if (t.hp < t.card.hp / 2) return { ...p, sure: true, crit: true };
+    }
+    if (p.ailmentTrue) return { ...p, trueBonus: p.ailmentTrue * Math.min(p.maxAilments, countAilments(t)) };
     if (p.chargeChance) {
       if (f.chargeStacks < p.maxCharge && random2() < p.chargeChance) {
         f.chargeStacks++;
@@ -7543,6 +7637,8 @@ function combat(mode, fighters, random2, advantage2) {
     f.fought = t.fought = true;
     f.turn++;
     for (const [key, s] of Object.entries(f.status)) if (s.until < f.turn) delete f.status[key];
+    const passiveTurn = roll(f, t, "passiveTurn");
+    if (passiveTurn) skillEvent(f, f, "", empower(f, passiveTurn));
     if (f.passive.growth) {
       f.buffs.push(f.passive.growth.buff);
       f.bonusResistance += f.passive.growth.resistance;
@@ -7608,7 +7704,13 @@ function combat(mode, fighters, random2, advantage2) {
         }
       }
       f.lastAttackLanded = false;
-      const reduction = swing(f, t, attack || {}, !!attack);
+      const burnPierce = burningShieldPierce(f, t);
+      const reduction = swing(f, t, attack || {}, !!attack, burnPierce);
+      if (attack?.healAfterHit && f.hp) {
+        const previousHp = f.hp;
+        heal(f, attack.healAfterHit);
+        if (f.hp > previousHp) event(f, f, "heal", name(f) + " 回复生命。", 0, { healed: f.hp - previousHp });
+      }
       f.lastAttackLanded = false;
       const echo = awakenedAs(f, "caster");
       if (echo && f.hp && t.hp) {
@@ -7620,7 +7722,7 @@ function combat(mode, fighters, random2, advantage2) {
           "奥术余震",
           0.5,
           { cue: "magic", awakeningEffect: "奥术余震" },
-          0.5,
+          burnPierce || 0.5,
           reduction
         );
         awakeningDrain(f, damage, casterEcho.drain, "奥术余震");
@@ -9928,4 +10030,4 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "16ff2d54371e14488e205447ced07f73020aade638d55968b99232302ead7106"
+const thumbnailPrintRevision = "3ba6d56eb8d583da4a3cd4e795c3f739ca2b70cebb4791897fbe601aa7c2f5fc"
