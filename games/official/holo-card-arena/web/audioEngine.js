@@ -6,6 +6,8 @@
   const STORAGE_KEY = 'holo-card-arena:audio-v2'
   const LEGACY_KEY = 'holo-card-arena:audio-v1'
   const DEFAULTS = Object.freeze({ music: 0.56, effects: 0.82, muted: false })
+  // The game host allows 16 concurrent RPCs, shared with the rest of the game.
+  const MAX_AUDIO_REQUESTS = 6
 
   const clamp01 = v => Math.max(0, Math.min(1, Number.isFinite(+v) ? +v : 0.7))
   const dbToGain = db => Math.pow(10, db / 20)
@@ -103,6 +105,8 @@
     const timers = new Set()
     const cooldowns = new Map()
     const rawPromises = new Map()
+    const rawQueue = []
+    let rawInFlight = 0
     const decodedBuffers = new Map()
     const decodePromises = new Map()
     const allNodes = new Set()
@@ -255,18 +259,32 @@
       return id
     }
 
+    async function drainRawQueue() {
+      if (disposed || rawInFlight >= MAX_AUDIO_REQUESTS) return
+      rawInFlight++
+      try {
+        while (!disposed && rawQueue.length) {
+          const { file, resolve } = rawQueue.shift()
+          try {
+            resolve(await loadBytes(file))
+          } catch {
+            rawPromises.delete(file)
+            resolve(null)
+          }
+        }
+      } finally {
+        rawInFlight--
+      }
+    }
+
     function fetchRaw(file) {
       if (disposed || !loadBytes) return Promise.resolve(null)
-      if (!rawPromises.has(file)) {
-        const p = Promise.resolve()
-          .then(() => loadBytes(file))
-          .catch(() => {
-            rawPromises.delete(file)
-            return null
-          })
-        rawPromises.set(file, p)
-      }
-      return rawPromises.get(file)
+      const cached = rawPromises.get(file)
+      if (cached) return cached
+      const pending = new Promise(resolve => rawQueue.push({ file, resolve }))
+      rawPromises.set(file, pending)
+      void drainRawQueue()
+      return pending
     }
 
     function loadBuffer(file) {
@@ -769,7 +787,7 @@
           room: 0, priority: 1, maxDuration: .14, voiceGroup: 'contact-detail',
           cooldownKey: 'contact-detail', cooldown: .18 })
       }
-      return triggerCue(cue, { pan: side === 'enemy' ? 0.36 : -0.36, scale,
+      return triggerCue(cue, { pan: side === 'enemy' ? 0.36 : side === 'player' ? -0.36 : 0, scale,
         voiceGroup: `impact:${side}`, maxVoices: 2,
         rate: speed > 1 ? 1.12 : 1, cooldownScale: speed > 1 ? 0.74 : 1,
         cooldownKey: `impact:${cue}:${side}` })
@@ -781,15 +799,16 @@
 
     function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1, forceFieldCasters) {
       if (!event || !canPlayEffects()) return
-      const contact = event.damage > 0 || event.blocked || event.shieldBroken
+      const contact = event.damage > 0 || event.blocked || event.shieldBroken || event.shieldBreaks
       let hit
-      if (event.type === 'dodge') hit = 'hit_miss'
+      if (event.shieldBreaks) hit = 'hit_shield_break'
+      else if (event.type === 'dodge') hit = 'hit_miss'
       else if (event.cue === 'dot') hit = 'hit_mine'
       else if (!event.quiet && (contact || event.ko)) {
         hit = event.ko ? 'hit_ko' : event.shieldBroken ? 'hit_shield_break' : event.blocked ? 'hit_block' :
           event.critical ? 'hit_crit' : event.advantage > 1 ? 'hit_advantage' : 'hit_normal'
       }
-      if (hit) playCombatHit(hit, targetSide, scale, speed)
+      if (hit) playCombatHit(hit, event.shieldBreaks ? null : targetSide, scale, speed)
       if (event.cue === 'heal' && event.healed > 0 && !event.damage) {
         playSkillAudio('heal', 'R', targetSide, scale * 0.75)
       }
@@ -904,6 +923,7 @@
       decodedBuffers.clear()
       decodePromises.clear()
       rawPromises.clear()
+      for (const { resolve } of rawQueue.splice(0)) resolve(null)
       pendingCues.clear()
       voices.clear()
       for (const node of allNodes) {

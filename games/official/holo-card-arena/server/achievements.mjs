@@ -6,8 +6,7 @@ import { isBattleMode } from './arena.mjs'
 const TW = 0, TB = 1, TP = 2, TO = 3, TX = 4
 const rt = tickets => ({ tickets, dust: 0 })
 const rd = dust => ({ tickets: 0, dust })
-const rp = () => ({ tickets: 0, dust: 0, pack: 'standard' })
-const rpp = () => ({ tickets: 0, dust: 0, pack: 'premium' })
+const rp = (count = 1) => ({ tickets: 0, dust: 0, packs: Array(count).fill('standard') })
 
 export const ACHIEVEMENT_CATEGORIES = [
   { id: 'all', label: '全部' },
@@ -24,19 +23,19 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'open', category: 'pack', name: '撕开卡包',
     goal: n => `累计拆开 ${n} 包卡包`,
-    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [200, TX, rpp()]],
+    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [200, TX, rp(3)]],
     value: s => s.packsOpened,
   },
   {
     id: 'buy', category: 'pack', name: '卡店熟客',
     goal: n => `在陈列架消耗奖券购入 ${n} 包卡包`,
-    steps: [[5, TW, rt(20)], [20, TB, rt(40)], [60, TP, rp()], [150, TX, rpp()]],
+    steps: [[5, TW, rt(20)], [20, TB, rt(40)], [60, TP, rp()], [150, TX, rp(3)]],
     value: s => s.packsBought,
   },
   {
     id: 'pullHigh', category: 'pack', name: '高星降临',
     goal: n => `从卡包中直接开出 ${n} 次 SSR 或 UR 卡牌`,
-    steps: [[1, TB, rd(30)], [5, TP, rd(60)], [15, TO, rp()], [35, TX, rpp()]],
+    steps: [[1, TB, rd(30)], [5, TP, rd(60)], [15, TO, rp()], [35, TX, rp(3)]],
     value: s => s.ssrOrUrPulls,
   },
 
@@ -55,9 +54,9 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'premiumOpen', category: 'pack', name: '高阶鉴赏',
-    goal: () => '首次拆开高阶包',
+    goal: () => '首次从卡包中开出 SR 或以上卡牌',
     steps: [[1, TB, rd(30)]],
-    value: s => s.premiumOpened,
+    value: s => Math.max(s.srOrHigherPulls || 0, s.premiumOpened || 0, s.ssrOrUrPulls || 0),
   },
   {
     id: 'allSeries', category: 'pack', name: '异世巡礼',
@@ -80,7 +79,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'foilHighPull', category: 'pack', name: '天选时刻',
     goal: () => '直接从卡包中开出自带闪卡效果的 SSR 或 UR 卡牌',
-    steps: [[1, TX, rpp()]],
+    steps: [[1, TX, rp(3)]],
     value: s => s.foilHighPulls,
   },
   {
@@ -110,7 +109,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'doubleHighPull', category: 'pack', name: '双黄蛋！',
     goal: () => '在同一次批量开包中开出至少 2 张 SSR 或 UR 卡牌',
-    steps: [[1, TX, rpp()]],
+    steps: [[1, TX, rp(3)]],
     value: s => s.doubleHighOpens,
   },
   {
@@ -124,19 +123,19 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'cards', category: 'collection', name: '图鉴收录',
     goal: n => `在卡牌册中累计收录 ${n} 张不同卡牌`,
-    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [160, TO, rp()], [260, TX, rpp()]],
+    steps: [[10, TW, rt(20)], [30, TB, rt(40)], [80, TP, rd(60)], [160, TO, rp()], [260, TX, rp(3)]],
     value: s => s.cardsOwned,
   },
   {
     id: 'foils', category: 'collection', name: '闪卡藏品',
     goal: n => `共持有 ${n} 张闪卡（含抽中与手动升格）`,
-    steps: [[3, TW, rt(30)], [12, TB, rd(55)], [35, TO, rp()], [75, TX, rpp()]],
+    steps: [[3, TW, rt(30)], [12, TB, rd(55)], [35, TO, rp()], [75, TX, rp(3)]],
     value: s => s.foilsOwned,
   },
   {
     id: 'maxBreak', category: 'collection', name: '界限突破',
     goal: n => `将 ${n} 张卡牌界限突破至 5 破满星`,
-    steps: [[1, TW, rd(25)], [5, TB, rd(50)], [20, TO, rp()], [50, TX, rpp()]],
+    steps: [[1, TW, rd(25)], [5, TB, rd(50)], [20, TO, rp()], [50, TX, rp(3)]],
     value: s => s.maxBreakCards,
   },
 
@@ -174,7 +173,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'urCollector', category: 'collection', name: '天理的收藏家',
     goal: n => `累计收录 ${n} 张不同款式的 UR 卡牌`,
-    steps: [[5, TX, rpp()]],
+    steps: [[5, TX, rp(3)]],
     value: s => s.rarityUR,
   },
   {
@@ -246,13 +245,13 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'oneCharSeriesAll', category: 'collection', name: '五阶全家桶',
     goal: () => '在任意一套主题弹中收齐同一位角色的 N 到 UR 全部 5 阶卡牌',
-    steps: [[1, TO, rpp()]],
+    steps: [[1, TO, rp(3)]],
     value: s => s.oneCharSeriesAll,
   },
   {
     id: 'ultimateCard', category: 'collection', name: '跨越终焉',
     goal: () => '培养出 1 张 5 破且已升格为闪卡的完全体卡牌',
-    steps: [[1, TX, rpp()]],
+    steps: [[1, TX, rp(3)]],
     value: s => s.ultimateCards,
   },
   {
@@ -266,25 +265,25 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'battles', category: 'arena', name: '沙场百战',
     goal: n => `在名字竞技场完成 ${n} 场对决（无论胜负）`,
-    steps: [[5, TW, rt(20)], [25, TB, rt(45)], [80, TP, rd(70)], [200, TX, rpp()]],
+    steps: [[5, TW, rt(20)], [25, TB, rt(45)], [80, TP, rd(70)], [200, TX, rp(3)]],
     value: s => s.battlesPlayed,
   },
   {
     id: 'wins', category: 'arena', name: '胜场累积',
     goal: n => `在名字竞技场累计获胜 ${n} 场`,
-    steps: [[5, TW, rt(25)], [25, TB, rt(50)], [75, TP, rp()], [150, TX, rpp()]],
+    steps: [[5, TW, rt(25)], [25, TB, rt(50)], [75, TP, rp()], [150, TX, rp(3)]],
     value: s => s.battlesWon,
   },
   {
     id: 'streak', category: 'arena', name: '连胜纪录',
     goal: n => `达成连续 ${n} 场竞技场连胜`,
-    steps: [[3, TW, rt(30)], [6, TB, rd(50)], [10, TO, rp()], [16, TX, rpp()]],
+    steps: [[3, TW, rt(30)], [6, TB, rd(50)], [10, TO, rp()], [16, TX, rp(3)]],
     value: s => s.winStreakMax,
   },
   {
     id: 'kills', category: 'arena', name: '战果累累',
     goal: n => `我方卡牌在竞技场累计击破 ${n} 名对手`,
-    steps: [[10, TW, rt(20)], [50, TB, rd(45)], [150, TO, rp()], [400, TX, rpp()]],
+    steps: [[10, TW, rt(20)], [50, TB, rd(45)], [150, TO, rp()], [400, TX, rp(3)]],
     value: s => s.totalKills,
   },
 
@@ -297,7 +296,7 @@ export const ACHIEVEMENT_TRACKS = [
   },
   {
     id: 'relayHatTrick', category: 'arena', name: '三连车轮',
-    goal: n => `在组队战中达成 ${n} 连胜，赢取车轮高阶包`,
+    goal: n => `在 3v3 车轮战中达成 ${n} 连胜`,
     steps: [[3, TP, rp()]],
     value: s => s.relayStreakMax,
   },
@@ -316,13 +315,13 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'royaleKing', category: 'arena', name: '乱斗之王',
     goal: n => `在五卡乱斗模式累计夺冠 ${n} 次`,
-    steps: [[10, TX, rpp()]],
+    steps: [[10, TX, rp(3)]],
     value: s => s.royaleWins,
   },
   {
     id: 'allModesWon', category: 'arena', name: '全线制霸',
     goal: () => '在 1v1 单挑、3v3 车轮与五卡乱斗均获胜过',
-    steps: [[3, TX, rpp()]],
+    steps: [[3, TX, rp(3)]],
     value: s => s.modesWonCount,
   },
   {
@@ -334,7 +333,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'ticketsEarned', category: 'arena', name: '黄金万两',
     goal: n => `通过竞技场对决累计赢取 ${n} 张赛场奖券`,
-    steps: [[5000, TO, rpp()]],
+    steps: [[5000, TO, rp(3)]],
     value: s => s.ticketsEarned,
   },
 
@@ -384,7 +383,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'soloSweep', category: 'tactics', name: '规则，就是用来打破的',
     goal: () => '在 3v3 车轮战中我方无人阵亡一穿三获胜',
-    steps: [[1, TX, rpp()]],
+    steps: [[1, TX, rp(3)]],
     value: s => s.soloSweeps,
   },
   {
@@ -396,7 +395,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'allNTeamWin', category: 'tactics', name: '凡人之躯',
     goal: () => '在 3v3 车轮战中全队 3 张均用 N 卡并获胜',
-    steps: [[1, TO, rpp()]],
+    steps: [[1, TO, rp(3)]],
     value: s => s.allNTeamWins,
   },
   {
@@ -482,7 +481,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'untouchedDuel', category: 'tactics', name: '毫发无损',
     goal: () => '在 1v1 单挑中未损失哪怕 1 点生命值赢得胜利',
-    steps: [[1, TO, rpp()]],
+    steps: [[1, TO, rp(3)]],
     value: s => s.untouchedDuels,
   },
   {
@@ -494,7 +493,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'allOverheatWin', category: 'tactics', name: '冒烟也要赢',
     goal: () => '在 3v3 组队战中全部 3 张出战卡均处于 0 精力过热状态仍赢下对决',
-    steps: [[1, TO, rpp()]],
+    steps: [[1, TO, rp(3)]],
     value: s => s.allOverheatWins,
   },
   {
@@ -506,7 +505,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'allExTeamWin', category: 'tactics', name: '厄咒三重奏',
     goal: () => '在组队战中全队 3 张均携带「厄咒」职阶卡牌出战并获胜',
-    steps: [[1, TX, rpp()]],
+    steps: [[1, TX, rp(3)]],
     value: s => s.allExTeamWins,
   },
   {
@@ -622,7 +621,7 @@ export const ACHIEVEMENT_TRACKS = [
   {
     id: 'total', category: 'meta', name: '愿此行，终抵群星',
     goal: n => `累计点亮 ${n} 阶成就奖杯`,
-    steps: [[15, TW, rt(35)], [40, TB, rd(60)], [65, TP, rp()], [95, TO, rp()], [120, TX, rpp()]],
+    steps: [[15, TW, rt(35)], [40, TB, rd(60)], [65, TP, rp()], [95, TO, rp()], [120, TX, rp(3)]],
     value: s => s.total,
   },
 ]
@@ -642,7 +641,7 @@ const defaultStats = () => ({
   packsOpened: 0,
   packsBought: 0,
   seriesOpened: [],
-  premiumOpened: 0,
+  srOrHigherPulls: 0,
   batchFiveOpens: 0,
   ticketsSpent: 0,
   dryStreak: 0,
@@ -863,7 +862,7 @@ function sumStepRewards(steps) {
     if (!reward) continue
     sum.tickets += reward.tickets || 0
     sum.dust += reward.dust || 0
-    if (reward.pack) sum.packs.push(reward.pack)
+    if (reward.packs) sum.packs.push(...reward.packs)
   }
   return sum
 }
@@ -959,8 +958,8 @@ export function recordPacksOpened(state, catalog, packs, rows, now = new Date())
     const row = rows[i]
     const card = catalog.get(row?.id || pack?.cardIds?.[0])
     if (pack?.seriesId) seriesSet.add(pack.seriesId)
-    if (pack?.kind === 'premium') stats.premiumOpened = (stats.premiumOpened || 0) + 1
     const isHigh = card?.rarity === 'SSR' || card?.rarity === 'UR'
+    if (isHigh || card?.rarity === 'SR') stats.srOrHigherPulls = (stats.srOrHigherPulls || 0) + 1
     if (isHigh) stats.ssrOrUrPulls = (stats.ssrOrUrPulls || 0) + 1
     if (row?.drawnIsFoil) {
       stats.foilPulls = (stats.foilPulls || 0) + 1

@@ -108,9 +108,6 @@
 .double-cutin-subtitle {font:900 clamp(12px,3.8cqi,34px)/1.08 var(--display);color:#fff1a6}
 .double-cutin-card {margin-top:.6em;font:850 clamp(10px,2.4cqi,22px)/1.16 var(--display);max-width:58cqi;overflow:hidden;text-overflow:ellipsis}
 .double-cutin-level {font:900 clamp(10px,2.2cqi,19px)/1.35 var(--mono);color:#ffe64d}
-@media(prefers-reduced-motion:reduce) {
-  .double-cutin,.double-reveal {display:none}
-}
 
 .new-reveal {
   position:absolute;left:50%;top:50%;width:min(72%,320px);aspect-ratio:5/7;
@@ -407,9 +404,9 @@
   clip-path: polygon(54% 0, 81% 36%, 100% 60%, 83% 88%, 48% 100%, 14% 83%, 0 59%, 28% 32%, 30% 57%);
   filter: drop-shadow(0 0 3px currentColor);
 }
-@media (prefers-reduced-motion: no-preference) {
+
   .awakening-badge::before { animation: awakening-flame 1.6s ease-in-out infinite alternate; }
-}
+
 @keyframes awakening-flame { from { opacity: .62; } to { opacity: 1; } }
 @container (max-width: 95px) {
   .health-heading .awakening-badge { gap: 0; font-size: 8px; }

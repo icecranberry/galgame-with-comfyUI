@@ -131,8 +131,9 @@ export function hash(text) {
 }
 
 export function battlePacks(battle) {
-  if (!battle?.result.won) return []
-  return [battle.drop, ...(battle.prizes?.extraPacks || [])].filter(Boolean).flatMap(splitPack)
+  const packs = battle?.prizes?.packs ??
+    (battle?.result.won ? [battle.drop, ...(battle.prizes?.extraPacks || [])] : [])
+  return packs.filter(Boolean).flatMap(splitPack)
 }
 // Older packs already contain committed rolls. Preserve every card, foil and the
 // original ID of the first slot for battle rewards and saved opening receipts.
@@ -361,7 +362,7 @@ export function rollPack(state, catalog, seriesId, kind = 'standard', random = M
   const roll = random()
   const rolledTier = roll < urChance ? 4 : roll < ssrOrHigherChance ? 3 : roll < srOrHigherChance ? 2 : roll < rOrHigherChance ? 1 : 0
   let guaranteedTier = 0
-  if (kind === 'premium' || counter.SR >= 4) guaranteedTier = 2
+  if (counter.SR >= 4) guaranteedTier = 2
   if (counter.SSR >= 14) guaranteedTier = 3
   if (counter.UR >= 29) guaranteedTier = 4
   const tier = Math.max(rolledTier, guaranteedTier)

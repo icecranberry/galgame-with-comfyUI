@@ -55,10 +55,12 @@ void main() {
   // Extend only the portrait pass toward the top, keeping the card trim fixed.
   vec3 platePosition=position;
 #if UR_LAYER == 2
-  float extraHeight=uv.y*.20*uUrCharge;
+  // Lift the registered UR cutout beyond the foil bezel during a cast.
+  float extraHeight=uv.y*.42*uUrCharge;
   trimUV.y+=extraHeight;
   printUV.y+=extraHeight;
   platePosition.y+=extraHeight*2.146;
+  platePosition.z+=.12*uUrCharge;
 #endif
   vec3 plate=(modelViewMatrix*vec4(platePosition,1.)).xyz;
   vec3 trim=plate-modelViewMatrix[2].xyz*UR_DEPTH;

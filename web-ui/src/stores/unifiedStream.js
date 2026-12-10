@@ -75,6 +75,7 @@ function _connect() {
     speech_cache_cleared: d => _dispatch('speech_cache_cleared', d),
     speech_update: d => _dispatch('speech_update', d),
     speech_preparing: d => _dispatch('speech_preparing', d),
+    background_removal_model: d => _dispatch('background_removal_model', d),
     connected:         () => { _dispatch('connected', {}); _stableTimer = setTimeout(_onStable, 15000) },
     standing_display_state: d => _dispatch('standing_display_state', d),
     character_standing_state: d => _dispatch('character_standing_state', d),

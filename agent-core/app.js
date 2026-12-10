@@ -60,6 +60,7 @@ import { startReplyQueueScheduler } from './src/services/replyQueueScheduler.js'
 import { initialize as initScheduleManager } from './src/services/scheduleManager.js';
 import { startScheduler as startImageCompressor } from './src/services/imageCompressor.js';
 import { startImageServiceHealth } from './src/services/imageServiceHealth.js';
+import { startBackgroundRemovalModelSetup } from './src/services/backgroundRemoval.js';
 import { startMailboxScheduler } from './src/services/mailboxScheduler.js';
 import { startWeatherScheduler } from './src/services/weatherService.js';
 import { startGroupIdleScheduler } from './src/services/groupIdleScheduler.js';
@@ -301,6 +302,9 @@ if (await portIsServing(config.port)) {
     process.exit(0);
   }
 }
+
+// 检查并准备自动抠图模型，不阻塞 API 启动；缺失时立即后台下载。
+startBackgroundRemovalModelSetup();
 
 // 初始化时根据 ComfyUI/models/diffusion_models 下的模型自动检测工作流模式（仅首次执行一次）
 autoDetectWorkflowMode();

@@ -190,9 +190,3 @@
   #game[data-view=shop] [data-do=buy] > span { white-space:nowrap; }
   #game[data-view=shop] [data-do=buy] .chevrons { width:24px; flex-shrink:0; }
 }
-@media(prefers-reduced-motion:reduce) {
-  #series-studio :is(.plain,.primary,.utility):enabled:is(:hover,:active) { transform:none; }
-  .series-actors,.series-actor-list label,#series-studio :is(.card-studio-select,.plain,.primary,.utility):enabled { transition:none; }
-  #shop-creator-tools:not([hidden]) { animation:none; }
-  .shop-series-tools .plain,.shop-creator-action { transition:none; }
-}

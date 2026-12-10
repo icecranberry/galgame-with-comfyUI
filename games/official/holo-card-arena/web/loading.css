@@ -142,7 +142,3 @@
   .boot-word { font-size: 44px; }
   .boot-screen.is-error .boot-mark { height: 130px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .boot-screen.is-leaving { animation-duration: 150ms; }
-  .boot-word span, .boot-spark, .boot-stripe i { animation: none; }
-}

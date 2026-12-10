@@ -268,6 +268,15 @@ export function burstResonance(ink, dx, dy, progress, alpha, index) {
   gleam(ink, [[dx*.65,dy*.65],[dx,dy]], ARCANE_WHITE, .013, .82*alpha)
 }
 
+export function shieldBreakInk(ink, after) {
+  const alpha = (1 - after) ** 1.5
+  ink(ring(.60 + after * 2.18, 6, after * 3), FOIL_SILVER, .034, alpha)
+  for (let i = 0; i < 9; i++) {
+    const a = i * tau / 9, [x,y] = point(.52 + after * (1.7 + i % 4 * .3), a)
+    ink(ring(.15, 6, a + after * 7).map(([u,v]) => [x+u,y+v]), i % 3 ? FOIL_SILVER : ELECTRIC_VIOLET, .023, alpha)
+  }
+}
+
 export function impactInk(ink, event, after, angle) {
   const { cue, dotType, tint } = event
   const alpha = (1 - after) ** 1.5
@@ -286,13 +295,7 @@ export function impactInk(ink, event, after, angle) {
     }
     return
   }
-  if (event.shieldBroken) {
-    ink(ring(.60 + after * 2.18, 6, after * 3), FOIL_SILVER, .034, alpha)
-    for (let i = 0; i < 9; i++) {
-      const a = i * tau / 9, [x,y] = point(.52 + after * (1.7 + i % 4 * .3), a)
-      ink(ring(.15, 6, a + after * 7).map(([u,v]) => [x+u,y+v]), i % 3 ? FOIL_SILVER : ELECTRIC_VIOLET, .023, alpha)
-    }
-  }
+  if (event.shieldBroken) shieldBreakInk(ink, after)
   if (cue === 'dot' && dotType === 'burn') {
     for (let i = 0; i < 13; i++) {
       const p = (after * 2.2 + i * .38197) % 1, x = .70 * Math.sin(i * 11 + p * 4)

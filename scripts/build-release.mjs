@@ -533,6 +533,67 @@ async function main() {
     }
   }
 
+  // 预下载并校验动画立绘抠图模型；运行时从只读包内 resources 使用，无需用户另行安装。
+  const CUTOUT_MODEL = resolve(CACHE_DIR, "anime-seg", "models", "isnetis.onnx");
+  const LOCAL_CUTOUT_MODEL = resolve(process.env.LOCALAPPDATA || process.env.XDG_CACHE_HOME || process.env.USERPROFILE || ROOT, "anime-segmentation", "models", "isnetis.onnx");
+  const CUTOUT_MODEL_BYTES = 176069933;
+  const CUTOUT_MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99";
+  const CUTOUT_MODEL_DOWNLOAD = resolve(CACHE_DIR, "isnetis.onnx.download");
+  log("准备动画素材抠图模型 IS-Net (~168 MiB)...");
+  const { createHash } = await import("node:crypto");
+  const { copyFileSync, createReadStream, createWriteStream, renameSync, rmSync, statSync: statFileSync } = await import("node:fs");
+  const { pipeline } = await import("node:stream/promises");
+  async function validCutoutModel(file) {
+    try {
+      if (statFileSync(file).size !== CUTOUT_MODEL_BYTES) return false;
+      const digest = createHash("sha256");
+      for await (const chunk of createReadStream(file)) digest.update(chunk);
+      return digest.digest("hex") === CUTOUT_MODEL_SHA256;
+    } catch { return false; }
+  }
+  if (!(await validCutoutModel(CUTOUT_MODEL))) {
+    ensureDir(dirname(CUTOUT_MODEL));
+    if (await validCutoutModel(LOCAL_CUTOUT_MODEL)) {
+      copyFileSync(LOCAL_CUTOUT_MODEL, CUTOUT_MODEL);
+      ok("复用本机已安装的 IS-Net 模型");
+    }
+    if (!(await validCutoutModel(CUTOUT_MODEL)) && !(await validCutoutModel(CUTOUT_MODEL_DOWNLOAD))) {
+      rmSync(CUTOUT_MODEL_DOWNLOAD, { force: true });
+      let downloaded = false;
+      for (const host of ["hf-mirror.com", "huggingface.co"]) {
+        try {
+          const response = await fetch(`https://${host}/skytnt/anime-seg/resolve/493cb60893f47441b26ec4fb9a306bce9e342982/isnetis.onnx`, { signal: AbortSignal.timeout(240000) });
+          if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+          let size = 0;
+          const digest = createHash("sha256");
+          const { Transform } = await import("node:stream");
+          const verify = new Transform({ transform(chunk, _, callback) {
+            size += chunk.length;
+            if (size > CUTOUT_MODEL_BYTES) return callback(new Error("模型文件超出预期大小"));
+            digest.update(chunk);
+            callback(null, chunk);
+          }});
+          await pipeline(response.body, verify, createWriteStream(CUTOUT_MODEL_DOWNLOAD, { flags: "wx" }));
+          if (size !== CUTOUT_MODEL_BYTES || digest.digest("hex") !== CUTOUT_MODEL_SHA256) throw new Error("模型校验失败");
+          downloaded = true;
+          break;
+        } catch (error) {
+          warn(`抠图模型镜像 ${host} 下载失败: ${error.message}`);
+          rmSync(CUTOUT_MODEL_DOWNLOAD, { force: true });
+        }
+      }
+      if (!downloaded) {
+        warn("抠图模型预下载失败，发布包将不预装；运行时首次抠图会自动后台下载并先使用原算法。");
+      }
+    }
+    if (await validCutoutModel(CUTOUT_MODEL_DOWNLOAD)) {
+      rmSync(CUTOUT_MODEL, { force: true });
+      renameSync(CUTOUT_MODEL_DOWNLOAD, CUTOUT_MODEL);
+    }
+  }
+  if (await validCutoutModel(CUTOUT_MODEL)) ok("IS-Net 抠图模型已校验，将随发布包附带");
+  else warn("没有有效的 IS-Net 模型文件，将使用首次运行自动安装机制");
+
   // ═══════════════════════════════════════════
   // [7/8] PyInstaller 打包启动器
   // ═══════════════════════════════════════════
@@ -707,6 +768,14 @@ async function main() {
   }
   ok("agent-core\\public");
 
+  // The model is too large for Git. Put the verified artifact in the release payload and keep it out of the repo/cache history.
+  if (await validCutoutModel(CUTOUT_MODEL)) {
+    const packagedModel = resolve(RELEASE_DIR, "agent-core", "resources", "anime-seg", "models", "isnetis.onnx");
+    ensureDir(dirname(packagedModel));
+    copyFileSync(CUTOUT_MODEL, packagedModel);
+    ok("agent-core\\resources\\anime-seg\\models\\isnetis.onnx");
+  }
+
   // vector-service/models
   if (existsSync(modelFile)) {
     log("复制嵌入模型...");
@@ -752,6 +821,7 @@ async function main() {
     "2. 在「设置」中配置 ComfyUI 启动器路径",
     "3. 返回「首页」点击「启动」",
     "4. 浏览器访问 http://localhost:3099 支持手机端网页访问，网页地址在日志中显示",
+    "5. 自动抠白优先使用内置 IS-Net 模型；没有预装时会在首次抠图后台下载，期间继续使用原算法",
     "",
     "【手机端（安卓）】",
     `压缩包内附带 ${APK_NAME}，安装后输入电脑端显示的局域网地址即可使用`,

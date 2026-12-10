@@ -4,7 +4,8 @@
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
     )
-  const { classNames: classes, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
+  const { classNames: classes, strongAgainst, advantage, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
+  const classCounterCycle = ['caster', strongAgainst.caster, strongAgainst[strongAgainst.caster]]
   const lineages = { daily: '日常系', festival: '盛典系', armored: '武装系', awakened: '乖离系' }
   const seriesNames = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
   const seriesInk = ['#f5b800', '#e6324b', '#2b66ff', '#e62e8a']
@@ -22,12 +23,12 @@
     shop: ['SHOP', '陈列架'],
   }
   const modes = {
-    duel: ['1v1 单挑', '由队长迎战一名对手。'],
-    relay: ['3v3 车轮', '三卡依次登场，基础奖券翻倍。三连胜加赠高阶包。'],
-    royale: ['五卡乱斗', '队长与四名对手自由混战，夺冠必掉高阶包。'],
+    duel: '1v1 单挑',
+    relay: '3v3 车轮',
+    royale: '五卡乱斗',
   }
   const setNo = (id) => String(id).padStart(2, '0')
-  const battleTitle = battle => battle.mode === 'royale' && battle.fighters.length === 8 ? '八卡乱斗' : modes[battle.mode][0]
+  const battleTitle = battle => battle.mode === 'royale' && battle.fighters.length === 8 ? '八卡乱斗' : modes[battle.mode]
   const cover = (id) => editions.find(s => s.id === id)?.coverUrl || `./assets/street/series-${(id - 1) % 4 + 1}.png`
   const img = (name, css = '', alt = '') =>
     `<img class="${css}" src="./assets/street/${escape(name)}.png" alt="${escape(alt)}">`
@@ -101,46 +102,59 @@
   const classGuides = {
     saber: {
       role: '高暴击输出',
-      matchup: `中立（含内战 ×1.0） · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '基础暴击率为 22%（常规职阶为 10%），默认暴击伤害 1.65 倍，擅长高爆发斩击。',
     },
     caster: {
       role: '持续输出',
-      matchup: `克制 ${classes.shielder}（×1.25） · 游侠对你攻击 ×0.70 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: casterDescription,
     },
     shielder: {
       role: '减伤承伤',
-      matchup: `克制 ${classes.ranger}（×1.25） · 被 ${classes.caster} 克制 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '受到非真实伤害时常驻减免 15%，擅长正面抗压与持久战。',
     },
     ranger: {
       role: '先手闪避',
-      matchup: `对 ${classes.caster} 攻击 ×1.0；你对其攻击 ×0.70 · 被 ${classes.shielder} 克制 · 与 ${classes.ex} 交战双方 ×1.1`,
       summary: '开局抢先且出手间隔更短，基础闪避率 24%（常规 7%），未带其他追击的攻击命中后有 16% 概率追加 62% 折返追击。',
     },
     ex: {
       role: '特殊灾厄',
-      matchup: '与所有职阶交战双方 ×1.1（含内战），不享受三色均衡的克制加成',
       summary: `${curseDescription} 各稀有度固定配备专属厄咒技能。`,
     },
+  }
+  function classMatchupHtml(current) {
+    const badge = (id) => `<span class="class-matchup-badge"${id === current ? ' aria-current="true"' : ''}>${img(id)}${escape(classes[id])}</span>`
+    const [first, second] = classCounterCycle
+    const edge = advantage(first, second)
+    const cycle = classCounterCycle.map(id => `${classes[id]}克制${classes[strongAgainst[id]]}`).join('，')
+    return `<div class="class-matchup">
+      <div class="class-matchup-cycle" role="img" aria-label="${escape(cycle)}，沿箭头攻击的伤害为 ${edge} 倍。当前职阶 ${escape(classes[current])}。">
+        ${classCounterCycle.map(badge).join('')}
+        <span class="class-matchup-arrow" aria-hidden="true">↘</span>
+        <span class="class-matchup-arrow" aria-hidden="true">←</span>
+        <span class="class-matchup-arrow" aria-hidden="true">↗</span>
+        <span class="class-matchup-edge">克制伤害 <b>×${edge}</b></span>
+      </div>
+      <div class="class-matchup-rule">${badge('saber')}<span>中立 · 通常 ×${advantage('saber', 'saber').toFixed(1)}</span></div>
+      <div class="class-matchup-rule">${badge('ex')}<span>对任意职阶 · 双方 ×${advantage('ex', 'ex')}（含内战）</span></div>
+    </div>`
   }
   function classInfoHtml(classId) {
     const info = classGuides[classId]
     const label = classes[classId]
     if (!info || !label) return ''
     return `<div class="class-tip-head">
-      ${img(classId)}
-      <div class="class-tip-title">
-        <small>职阶说明 · ${escape(info.role)}</small>
-        <strong id="class-tip-title">${escape(label)}</strong>
-      </div>
-      <button type="button" class="class-tip-close" data-class-info-close aria-label="关闭职阶介绍">×</button>
+      <strong id="class-tip-title" class="class-tip-title">职阶克制</strong>
+      <button type="button" class="class-tip-close" data-class-info-close aria-label="关闭职阶克制图">×</button>
     </div>
     <div class="class-tip-body">
-      <div class="class-tip-matchup">${escape(info.matchup)}</div>
-      <p class="class-tip-summary">${escape(info.summary)}</p>
-      <div class="class-tip-specialist"><b>3v3 组队</b><span>3 张${escape(label)}同队出战时：${escape(specialistEffects[classId])}</span></div>
+      ${classMatchupHtml(classId)}
+      <details class="class-tip-details">
+        <summary>职阶说明与组队效果<i aria-hidden="true"></i></summary>
+        <div class="class-tip-description">
+          <p class="class-tip-summary"><strong>${escape(info.role)}</strong>${escape(info.summary)}</p>
+          <div class="class-tip-specialist"><b>3v3 组队</b><span>3 张${escape(label)}同队出战时：${escape(specialistEffects[classId])}</span></div>
+        </div>
+      </details>
     </div>`
   }
   function bondText({ id, detail, level }, { allLevels = false } = {}) {
@@ -149,7 +163,7 @@
       case 'daily': return ['上阵至少 2 张日常系卡', `${allLevels ? '2/3 张：' : ''}队内 N、R 卡首次攻击伤害 ${allLevels ? '+15%/+30%' : '+' + (full ? 30 : 15) + '%'}`]
       case 'festival': return ['上阵至少 2 张盛典系卡', allLevels ? '2/3 张：全队生命 +8%/+15%；3 张时换人，接棒者额外回复 15% 生命' : full ? '全队生命 +15%，换人时接棒者回复 15% 生命' : '全队生命 +8%']
       case 'armored': return ['上阵至少 2 张武装系卡', allLevels ? '2/3 张：全队攻击 +8%/+15%；3 张时队长在全队首回合命中必暴击' : full ? '全队攻击 +15%，队长在全队首回合命中必暴击' : '全队攻击 +8%']
-      case 'awakened': return ['上阵至少 2 张乖离系卡', `${allLevels ? '2/3 张：' : ''}全队每行动一回合，攻击伤害再提高 ${allLevels ? '4%/7%' : (full ? 7 : 4) + '%'}`]
+      case 'awakened': return ['上阵至少 2 张乖离系卡', `${allLevels ? '2/3 张：' : ''}全队每行动一回合，攻击伤害再提高 ${allLevels ? '4%/5%' : (full ? 5 : 4) + '%'}`]
       case 'balanced': return ['上阵 3 种不同职阶', '全员开场获得 12% 生命护盾，三角克制倍率由 ×1.25 提升至 ×1.35；厄咒双向增伤仍为 ×1.1']
       case 'specialist': return [`上阵 3 张${classes[detail]}卡`, specialistEffects[detail]]
       case 'ace': return [`2 张 N/R 搭配 1 张 SSR/UR${detail ? '（' + detail + '）' : ''}`, '每张 N/R 退场时，存活的王牌攻击 +12%，获得 15% 生命护盾']
@@ -161,10 +175,11 @@
   function bondUnit(row) {
     return row.id === 'partners' ? '人' : row.id === 'parallel' ? '种形态' : row.id === 'balanced' ? '种职阶' : '张'
   }
-  function bondProgressLabel(row) {
-    const unit = bondUnit(row)
-    if (!row.active) return `差 ${row.required - row.level} ${unit}激活`
-    return tieredBonds.has(row.id) ? (row.level >= 3 ? '已满阶' : `已激活 · 差 ${3 - row.level} ${unit}升级`) : '已激活'
+  function bondProgressLabel(row, { showUpgradeGap = false } = {}) {
+    if (!row.active) return '未激活'
+    if (!tieredBonds.has(row.id)) return '已激活'
+    if (row.level >= 3) return '已满阶'
+    return showUpgradeGap ? `已激活 · 差 ${3 - row.level} ${bondUnit(row)}升级` : '已激活'
   }
   function closestBondRows(cards) {
     const seen = new Set()
@@ -226,7 +241,7 @@
       const effect = noTarget ? '当前队伍无 N/R 卡，战斗效果不生效' : formatSkillEffect(bondText(row)[1])
         .replace(/(由\s*)<span class="skill-percent">([^<]+)<\/span>(\s*提至)/g, '$1$2$3')
         .replace(/(\+0\.\d+)/g, '<span class="skill-percent">$1</span>')
-      return `<span class="bond-effect"><small><span>${escape(row.name)}</span><b>${escape(bondProgressLabel(row))}</b></small><strong>${effect}</strong></span>`
+      return `<span class="bond-effect"><small><span>${escape(row.name)}</span><b>${escape(bondProgressLabel(row, { showUpgradeGap: true }))}</b></small><strong>${effect}</strong></span>`
     })
     if (burst) effects.push(`<span class="bond-effect bond-burst"><small><span>${escape(bonds.find(b => b.id === burst)?.name || '')} · 合体奥义</span></small><strong>已解锁</strong></span>`)
     const candidates = rows.filter(row => !row.active).slice(0, 3)
@@ -247,6 +262,54 @@
       <div class="trend-content">${details}<div class="mission-title">${refresh}</div></div></details>`
     return `<section class="arena-trend"><header><b>风向任务</b><small>剩余 ${escape(trend.left)} 局</small></header>
       <div class="mission-title"><h3>${escape(trend.name)}</h3>${refresh}</div>${details}</section>`
+  }
+  function modeRewardCopy(mode, { winPacks, royaleRankRewards, relayExtraPackChance }) {
+    if (mode === 'royale') {
+      const [champion, ...others] = royaleRankRewards
+      return `第 1 名得 ${champion.packs} 包。第 2–${royaleRankRewards.length} 名依次得 ${others.map(reward => reward.tickets).join('、')} 张奖券。`
+    }
+    const prize = `获胜得 ${winPacks[mode]} 包`
+    if (mode === 'duel') return `${prize}，险胜再送 1 包。`
+    return `${prize}，${Math.round(relayExtraPackChance * 100)}% 概率再送 1 包。基础奖券翻倍。`
+  }
+  const streakRetentionCopy = '三种模式共用。乱斗第 2 名保留原连胜数，其余败局归零。'
+  function streakRewardCopy({ streakTiers }) {
+    return streakTiers.map(({ wins, tickets }, index) => {
+      const next = streakTiers[index + 1]
+      const range = next ? `${wins}–${next.wins - 1} 连胜` : `${wins} 连胜起`
+      return `${range} +${tickets}`
+    }).join('，')
+  }
+  function arenaStreakReward(streak, { streakTiers }) {
+    const tiers = [{ wins: 0, tickets: 0 }, ...streakTiers]
+    const current = tiers.findLast(tier => streak >= tier.wins) ?? tiers[0]
+    const rows = tiers.map(({ wins, tickets }, index) => {
+      const next = tiers[index + 1]
+      const range = next ? `${wins}–${next.wins - 1} 场` : `${wins} 场及以上`
+      return `<tr${wins === current.wins ? ' aria-current="true"' : ''}>
+        <th scope="row">${escape(range)}</th><td>+${escape(tickets)}</td>
+      </tr>`
+    }).join('')
+    return `<div class="arena-streak">
+      <div class="arena-streak-label">连胜奖励 <small>${escape(streak)} 连胜</small></div>
+      <span class="arena-streak-value"><strong>+${escape(current.tickets)}</strong> 奖券</span>
+      <button type="button" class="arena-streak-info" popovertarget="arena-streak-table" aria-label="查看连胜奖励档位"><span aria-hidden="true">i</span></button>
+      <div id="arena-streak-table" popover="auto">
+        <table><caption>连胜奖券</caption>
+          <thead><tr><th scope="col">连续获胜</th><th scope="col">每场额外奖券</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <p>按本场获胜后的连胜数发放。${streakRetentionCopy}</p>
+      </div>
+    </div>`
+  }
+  function arenaRewardRules(rewards) {
+    if (!rewards) return ''
+    const packs = Object.entries(modes).map(([mode, name]) =>
+      `<p><b>${escape(name)}</b>　${escape(modeRewardCopy(mode, rewards))}</p>`).join('')
+    return `<h3>对战奖励</h3>${packs}
+      <p>1v1 以 23% 或更少生命值获胜算险胜。</p>
+      <p><b>连胜奖券</b>　${escape(streakRewardCopy(rewards))}。达到对应档位后每场胜利都发放，按最高档计。${streakRetentionCopy}</p>`
   }
   function breakStars(breaks, maxBreaks = breaks) {
     return Array.from({ length: maxBreaks }, (_, index) =>
@@ -299,7 +362,7 @@
     const className = escape(classes[c.classId] || '')
     return `<div class="card-meta"><span class="card-identity">
       <b class="grade rank-${escape(c.rarity)}"><span>${escape(c.rarity)}</span></b>
-      <button type="button" class="card-class card-class-trigger" data-class-info="${classId}" aria-haspopup="dialog" aria-expanded="false" aria-controls="class-info-popover" aria-label="查看${className}职阶介绍">${img(c.classId)}<strong>${className}</strong><span class="class-info-mark" aria-hidden="true">i</span></button>
+      <button type="button" class="card-class card-class-trigger" data-class-info="${classId}" aria-haspopup="dialog" aria-expanded="false" aria-controls="class-info-popover" aria-label="查看${className}的职阶克制">${img(c.classId)}<strong>${className}</strong><span class="class-info-mark" aria-hidden="true">i</span></button>
       </span>
       <small>NO.${escape(c.number)}</small></div>`
   }
@@ -369,12 +432,17 @@
       </div>
     </div>`
   }
-  const burstEffect = '满 100 点时自动发动并清空能量，以全队平均攻击的 240% 打击目标。'
-  function burstHelp(lineage) {
+  function burstEffect(battle) {
+    const percent = battle.result?.burstPercent
+    return percent == null ? '满 100 点时自动发动并清空能量，以全队平均攻击的 240% 打击目标。'
+      : `满 100 点后，下一次可行动时自动释放，替代平 A 或主动技能。造成相当于全队平均攻击力 ${percent}% 的伤害，释放后能量归零。`
+  }
+  function burstHelp(lineage, battle) {
     const unlock = lineage === 'parallel' ? '编入同一角色的 3 种不同形态。'
       : lineages[lineage] ? `编入 3 张${lineages[lineage]}卡。`
         : '编入 3 张同谱系卡，或同一角色的 3 种不同形态。'
-    return `解锁｜在 3v3 车轮战中，${unlock}\n蓄能｜全队共用能量。每次出手后 +20，受到直接伤害且存活 +15。\n发动｜${burstEffect} 触发者须有体力，双方仍在场。`
+    const actionCharge = battle.result?.burstPercent == null ? '每次出手后 +20' : '常规出手结算后 +20'
+    return `解锁｜在 3v3 车轮战中，${unlock}\n蓄能｜全队共用能量。${actionCharge}，受到直接伤害且存活 +15。\n发动｜${burstEffect(battle)} 发动者须有精力，双方仍在场。`
   }
   function energyMeters(battle, values) {
     if (!window.HoloStage.isTeamMode(battle.mode)) return ''
@@ -383,7 +451,7 @@
       const label = side === 'player' ? '我方连携' : '对方连携'
       const value = escape(values[side] ?? 0)
       return `<div class="burst-energy" data-side="${side}"${burst ? '' : ' data-locked'}>
-        <button type="button" class="log-skill" data-effect="${escape(burstHelp(burst))}">${label}</button>
+        <button type="button" class="log-skill" data-effect="${escape(burstHelp(burst, battle))}">${label}</button>
         ${burst ? `<progress aria-label="${label}能量" data-energy="${side}" max="100" value="${value}"></progress>
           <strong data-energy-count aria-hidden="true">${value}/100</strong>` : '<span class="burst-track" aria-hidden="true"></span><strong>未解锁</strong>'}
       </div>`
@@ -482,7 +550,7 @@
     if (v === 'packs') {
       const id = pack?.seriesId || series
       const stockHeading = pack
-        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'premium' ? '高阶包' : pack.kind === 'starter' ? '入馆赠包' : '标准包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
+        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'starter' ? '入馆赠包' : '卡包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
         : '<h2>暂无待拆卡包</h2>'
       const hint = pack
         ? '点包身检视，横向拖动或轻点亮黄封条拆包。'
@@ -579,15 +647,17 @@
       const replay = !s.activeBattle && s.lastBattle ? button('replay', '回看战报') : ''
       const hint = (!team.length || !s.hasResidents) ? description(lineupHint) : ''
       const bonds = grouped ? bondSummary(participants, { compact }) : ''
+      const rewards = s.season.rewards
+      const streakReward = rewards ? arenaStreakReward(s.wallet.streak ?? 0, rewards) : ''
       const ready = compact ? `<section class="arena-ready">
-        <div class="arena-ready-actions">${edit || ''}${bonds}${button('arena-info', '风向任务 ↗')}</div>
+        <div class="arena-ready-actions">${edit || ''}${bonds}${button('arena-info', '风向与奖励 ↗')}</div>
         <ol class="arena-lineup" data-size="${grouped ? 3 : 1}">${Array.from({ length: grouped ? 3 : 1 }, (_, i) =>
           `<li>${lineupSeat(participants[i], i)}</li>`).join('')}</ol>
-        ${hint}
+        ${hint}${streakReward}
       </section>` : `<section class="arena-ready">
         <div class="arena-ready-head"><h2>出战编队</h2><div class="arena-ready-actions">${edit || ''}${replay}</div></div>
         ${hint}${participants.length ? lineup(participants) : ''}${bonds}
-        ${trendBar}${description(modes[mode][1])}</section>`
+         ${streakReward}${trendBar}</section>`
       return make(
         '名字竞技场',
         'MATCH / 出战准备',
@@ -612,6 +682,9 @@
     }
     const r = battle.result,
       reward = battle.reward || p.reward
+    const resultTitle = battle.mode === 'royale' && battle.fighters.length === 5 && r.rank >= 1 && r.rank <= 5
+      ? `第 ${r.rank} 名`
+      : r.won ? '胜利！' : '惜败'
     const loot = reward?.pack
     const rematchCards = battle.fighters.filter(card => card.side === 'player')
       .map(fighter => s.cards.find(card => card.id === fighter.id)).filter(Boolean)
@@ -620,10 +693,12 @@
       return `<div class="result-stamina"><b>${cardName(card)}</b>${stamina(card, { compact: true })}</div>`
     }).join('')
     const overheated = rematchCards.some(card => card.stamina === 0)
-    const gains = [`奖券 <b>+${escape(reward?.tickets || 0)}</b>`]
+    const streakGain = reward?.streakTickets ? `（含连胜 +${escape(reward.streakTickets)}）` : ''
+    const gains = []
+    if (reward?.tickets) gains.push(`奖券 <b>+${escape(reward.tickets)}</b>${streakGain}`)
     if (reward?.dust) gains.push(`闪粉 <b>+${escape(reward.dust)}</b>`)
-    if (loot) gains.push(`${loot.kind === 'premium' ? '高阶包' : '战利包'} <b>×1</b>`)
-    for (const extra of reward?.extraPacks || []) gains.push(`${extra.kind === 'premium' ? '高阶包' : '主题包'} <b>×1</b>`)
+    const packCount = Number(Boolean(loot)) + (reward?.extraPacks?.length ?? 0)
+    if (packCount) gains.push(`卡包 <b>×${escape(packCount)}</b>`)
     const openedLoot = loot && (s.lastOpen?.packIds ?? [s.lastOpen?.packId]).includes(loot.id)
     const lootAction = pack ? primary('loot', toOpen === 1 ? '拆开战利包' : `开启 ${toOpen} 包`) : openedLoot ? primary('loot', '查看已拆卡牌') : ''
     const again = battleButton('rematch', '再来一场', rematchCards, { secondary: !!lootAction })
@@ -634,7 +709,7 @@
         return `<li><strong>${cardName(card)}</strong><span data-heat="${escape(card.stamina)}">${card.stamina === 0 ? '过热' : '精力'} <b>${escape(card.stamina)}/${escape(card.maxStamina)}</b></span></li>`
       }).join('')
       return make(
-        r.won ? '胜利！' : '惜败', `RESULT / ${battleTitle(battle)}`, r.won ? 'WIN' : 'END',
+        resultTitle, `RESULT / ${battleTitle(battle)}`, r.won ? 'WIN' : 'END',
         `<div class="phone-result">
           <div class="result-gains" aria-label="本场收益">${gains.map(gain => `<span>${gain}</span>`).join('')}</div>
           <div class="result-ready-row"><details class="result-details"${overheated ? ' data-overheated' : ''}><summary>出战精力<span>${overheated ? '有卡过热' : rematchCards.map(card => `${card.stamina}/${card.maxStamina}`).join(' · ')}</span></summary>
@@ -645,7 +720,7 @@
       )
     }
     return make(
-      r.won ? '胜利！' : '惜败',
+      resultTitle,
       `RESULT / ${battleTitle(battle)}`,
       r.won ? 'WIN' : 'END',
       `${r.won ? img('seal', 'winner-seal', '胜者印章') : ''}${band('WINNER', r.winner)}<p class="match-line">败者　${escape(r.loser || '—')}</p>
@@ -722,7 +797,9 @@
       })
       return (p.compact ? '<div id="matchup"><b></b><span></span></div>' : '')
         + `<div id="fight-health" class="${anchored ? 'card-health-layer' : ''}">${bars.join('')}</div>`
-        + '<div id="impact" aria-hidden="true"><small></small><strong></strong><div class="impact-marks"></div></div>'
+        + '<div id="impact" aria-hidden="true"><small></small><strong></strong>'
+        + '<div class="impact-echo" hidden><small>奥术回响</small><strong></strong></div>'
+        + '<div class="impact-marks"></div></div>'
     }
     return ''
   }
@@ -742,24 +819,12 @@
     { id: 'tactics', label: '奇招与秘闻' },
     { id: 'done', label: '已达成' },
   ]
-  function rewardPackCounts(reward) {
-    const packs = Array.isArray(reward?.packs) ? reward.packs : reward?.pack ? [reward.pack] : []
-    let standard = 0, premium = 0
-    for (const p of packs) {
-      const kind = typeof p === 'string' ? p : p?.kind
-      if (kind === 'premium') premium++
-      else if (kind) standard++
-    }
-    return { standard, premium }
-  }
   function rewardSummaryParts(reward) {
     if (!reward) return []
     const parts = []
     if (reward.tickets > 0) parts.push(['奖券', `+${reward.tickets}`])
     if (reward.dust > 0) parts.push(['闪粉', `+${reward.dust}`])
-    const { standard, premium } = rewardPackCounts(reward)
-    if (standard > 0) parts.push(['标准包', `×${standard}`])
-    if (premium > 0) parts.push(['高阶包', `×${premium}`])
+    if (reward.packs?.length) parts.push(['卡包', `×${reward.packs.length}`])
     return parts
   }
   function rewardSummaryText(reward) {
@@ -774,9 +839,7 @@
     if (reward.dust > 0) {
       chips.push(`<span class="ach-reward-chip">${img('dust', 'currency-icon--dust')}<b>+${escape(reward.dust)}</b></span>`)
     }
-    const { standard, premium } = rewardPackCounts(reward)
-    if (standard > 0) chips.push(`<span class="ach-reward-chip is-pack">标准包 ×${escape(standard)}</span>`)
-    if (premium > 0) chips.push(`<span class="ach-reward-chip is-pack is-premium">高阶包 ×${escape(premium)}</span>`)
+    if (reward.packs?.length) chips.push(`<span class="ach-reward-chip is-pack">卡包 ×${escape(reward.packs.length)}</span>`)
     return chips.length ? `<span class="ach-reward-chips">${chips.join('')}</span>` : ''
   }
   function claimResultItemsHtml(claimed) {
@@ -788,12 +851,8 @@
     if (claimed.dust > 0) {
       items.push(`<div class="claim-item">${img('dust', 'currency-icon--dust')}<span>虹彩闪粉</span><strong>+${escape(claimed.dust)}</strong></div>`)
     }
-    const { standard, premium } = rewardPackCounts(claimed)
-    if (standard > 0) {
-      items.push(`<div class="claim-item is-pack"><img src="${escape(cover(claimed.packs?.find(p => p.kind !== 'premium')?.seriesId || 5))}" alt=""><span>标准卡包</span><strong>×${escape(standard)}</strong></div>`)
-    }
-    if (premium > 0) {
-      items.push(`<div class="claim-item is-pack is-premium"><img src="${escape(cover(claimed.packs?.find(p => p.kind === 'premium')?.seriesId || 5))}" alt=""><span>高阶卡包</span><strong>×${escape(premium)}</strong></div>`)
+    if (claimed.packs?.length) {
+      items.push(`<div class="claim-item is-pack"><img src="${escape(cover(claimed.packs[0].seriesId))}" alt=""><span>卡包</span><strong>×${escape(claimed.packs.length)}</strong></div>`)
     }
     return items.join('')
   }
@@ -900,6 +959,7 @@
       <div class="ach-list">${rows}</div>`
   }
   window.HoloViews = {
+    arenaRewardRules,
     pendingPrint,
     escape,
     formatSkillEffect,

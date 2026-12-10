@@ -410,7 +410,8 @@ async function commitProcessedSource({ row, guard, meta, spec, size, buffer, pro
   }
 
   const outBuffer = await postProcessAsset(work, {
-    targetW: tw, targetH: th, removeBg: spec.removeBg, cropContent: !!spec.cropContent, smoothResize,
+    targetW: tw, targetH: th, removeBg: spec.removeBg,
+    character: ['npc', 'player', 'portrait'].includes(row.kind), cropContent: !!spec.cropContent, smoothResize,
   });
   assertAssetCurrent(guard);
   const outputMeta = await sharp(outBuffer).metadata();

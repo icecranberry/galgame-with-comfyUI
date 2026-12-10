@@ -27,6 +27,7 @@ export function createShelfSelection(series, selected) {
   const entries = series.map(({ id }) => ({ id, amount: Number(id === selected), from: 0, pulse: 0 }))
   return {
     entries,
+    isAnimating: () => elapsed < .3,
     select(id) {
       if (id === selected) return
       selected = id
@@ -138,6 +139,7 @@ export function sharedShelf(parent, series, selected, layout, slotFor) {
       pose()
     },
     select: selection.select,
+    isAnimating: selection.isAnimating,
     update(dt, reduced) { if (selection.update(dt, reduced)) pose() },
   }
 }

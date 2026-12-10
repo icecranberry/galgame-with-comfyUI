@@ -566,10 +566,8 @@ export default function register(ctx) {
         delete fighter.previewUrl
       }
       const { events, result } = simulate(body.mode, fighters, seed)
-      const premium = body.mode === 'royale' || result.close || state.wallet.streak >= 1
-      const drop = result.won ? dealPack(state, series.id, premium ? 'premium' : 'standard') : null
       const id = randomUUID()
-      state.activeBattle = { id, rewardSeriesId: series.id, seed, trend: trend.id, mode: body.mode, status: 'active', fighters, events, result, drop }
+      state.activeBattle = { id, rewardSeriesId: series.id, seed, trend: trend.id, mode: body.mode, status: 'active', fighters, events, result }
       state.activeBattle.prizes = battlePrizes(state, state.activeBattle, dealPack)
       return id
     })
@@ -584,12 +582,13 @@ export default function register(ctx) {
         battle = state.activeBattle
         if (!battle || battle.id !== battleId) throw fault('没有找到待结算的对决', 404)
         const { result } = battle
-        const { tickets, dust, bonusPercent } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0 }
+        const { tickets, dust, bonusPercent, streakTickets = 0 } = battle.prizes || { tickets: (result.won ? 16 : 7) + Math.min(20, Math.floor(result.score / 12)), dust: 0 }
         if (battle.prizes) advanceSeason(state, battle, buildCatalog(state))
         recordMatchResult(state, battle)
         state.wallet.dust += dust
         state.wallet.tickets += tickets
-        state.wallet.streak = result.won ? state.wallet.streak + 1 : 0
+        if (result.won) state.wallet.streak = (state.wallet.streak ?? 0) + 1
+        else if (battle.mode !== 'royale' || result.rank !== 2) state.wallet.streak = 0
         for (const career of result.careers) {
           const card = state.cards[career.id]
           // Older saves kept wins without recording total battles.
@@ -602,7 +601,7 @@ export default function register(ctx) {
         const packs = battlePacks(battle)
         state.packs.push(...packs)
         const [pack = null, ...extraPacks] = packs.map(packView)
-        battle.reward = { tickets, dust, bonusPercent, extraPacks, pack }
+        battle.reward = { tickets, dust, bonusPercent, streakTickets, extraPacks, pack }
         battle.status = 'settled'
         recordBattleSettled(state, buildCatalog(state), battle)
         delete battle.prizes

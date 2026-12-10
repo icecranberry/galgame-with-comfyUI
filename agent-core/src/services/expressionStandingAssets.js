@@ -23,7 +23,7 @@ export async function prepareStandingImage(buffer, removeBg = true, { softEdges 
   if (!meta.width || !meta.height) throw fail('图片格式无效');
   const stats = await image.stats();
   const transparent = meta.hasAlpha && !stats.isOpaque;
-  const output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, softEdges, sampleBackdrop, tolerance: softEdges ? 10 : 28 });
+  const output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, character: true, softEdges, sampleBackdrop, tolerance: softEdges ? 10 : 28 });
   const { data, info } = await sharp(output).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let left = info.width, top = info.height, right = -1, bottom = -1;
   for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {

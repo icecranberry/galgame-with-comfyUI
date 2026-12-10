@@ -16,10 +16,10 @@ export function createPackPreview(container) {
   const camera = new T.PerspectiveCamera(26, 1, 0.1, 30)
   const prints = createPrints()
   const environment = renderer && studioEnvironment(renderer)
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let revision = 0, sheet, frame = 0, lastFrame = null, elapsed = 0, visible = false, width = 0, height = 0
   if (renderer) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    const touchPreview = matchMedia('(pointer: coarse), (max-width: 700px)').matches
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touchPreview ? 1.25 : 2))
     scene.environment = environment.texture
     const key = new T.DirectionalLight(0xf4f8ff, 2.12)
     key.position.set(-3, 4, 5)
@@ -28,7 +28,7 @@ export function createPackPreview(container) {
   }
   function render() {
     if (!width || !height) return
-    const { yaw, pitch, roll, bob } = packIdlePose(elapsed, reduced.matches ? 0 : 1)
+    const { yaw, pitch, roll, bob } = packIdlePose(elapsed, 1)
     if (renderer) {
       model.rotation.set(pitch, yaw, roll, 'YXZ')
       model.position.y = bob
@@ -58,7 +58,7 @@ export function createPackPreview(container) {
     frame = requestAnimationFrame(tick)
   }
   function updatePlayback() {
-    if (visible && !document.hidden && !reduced.matches) {
+    if (visible && !document.hidden) {
       if (!frame) frame = requestAnimationFrame(tick)
     } else {
       cancelAnimationFrame(frame)
@@ -72,7 +72,6 @@ export function createPackPreview(container) {
     updatePlayback()
   })
   visibility.observe(container)
-  reduced.addEventListener('change', updatePlayback)
   document.addEventListener('visibilitychange', updatePlayback)
   return {
     async show(series) {

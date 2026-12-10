@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import * as ort from 'onnxruntime-node';
-import { prepareStandingImage } from '../services/expressionStandingAssets.js';
-import { hybridAlpha, uniformWhitePaper } from './holoCardMatte.js';
+import { removeWhiteBackground } from './whiteBackground.js';
+import { hybridAlpha, uniformWhitePaper } from './backgroundRemovalMatte.js';
 
 let session;
 
@@ -22,7 +22,7 @@ async function modelSession() {
       });
       return session;
     } catch (error) {
-      console.warn('[holo-card-arena] GPU 抠图不可用，改用 CPU：', error.message);
+      console.warn('[backgroundRemoval] GPU 抠图不可用，改用 CPU：', error.message);
     }
   }
   session = await ort.InferenceSession.create(file, { executionProviders: ['cpu'], intraOpNumThreads: 4 });
@@ -97,10 +97,9 @@ async function subjectMask(rgb, width, height) {
   return mask;
 }
 
-async function prepareCardSubject(data) {
-  const { output, bounds } = await prepareStandingImage(data, true, { softEdges: true, sampleBackdrop: true });
-  if (!bounds) throw Error('闪卡人物图为空');
-  const { imageWidth: width, imageHeight: height } = bounds;
+async function prepareSubject({ buffer: data, character }) {
+  const { width, height } = await sharp(data, { limitInputPixels: 67108864 }).metadata();
+  if (!width || !height) throw Error('图片格式无效');
   // Full precision for normal forge sizes. Bound scratch memory for large resident standings.
   const scale = Math.min(1, 1536 / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale)),
@@ -114,10 +113,12 @@ async function prepareCardSubject(data) {
   const model = await subjectMask(rgb, w, h);
   const paper = uniformWhitePaper(rgb, model, w, h);
   let alpha = model;
-  let foreground = sharp(data).resize(width, height, { fit: 'fill' });
+  let foreground = sharp(data);
   if (paper) {
+    // Only a confirmed flat backdrop uses colour decontamination. This primitive never calls the model.
+    const output = await removeWhiteBackground(data, 10, true, true);
     const base = await sharp(output).resize(w, h, { fit: 'fill' }).extractChannel('alpha').raw().toBuffer();
-    alpha = hybridAlpha(rgb, base, model, w, h, paper);
+    alpha = hybridAlpha(rgb, base, model, w, h, paper, { character });
     foreground = sharp(output);
   }
   if (w !== width || h !== height) {
@@ -136,7 +137,7 @@ async function prepareCardSubject(data) {
     if (a > 8) visible = true;
     if (a < 8) transparent = true;
   }
-  if (!visible || !transparent) throw Error('闪卡人物图缺少可用的透明轮廓');
+  if (!visible || !transparent) throw Error('模型未生成可用的透明轮廓');
   return sharp(rgba, { raw: { width, height, channels: 4 } })
     .png()
     .toBuffer();
@@ -145,7 +146,7 @@ async function prepareCardSubject(data) {
 process.on('disconnect', () => process.exit(0));
 process.on('message', async data => {
   try {
-    process.send({ output: await prepareCardSubject(data) });
+    process.send({ output: await prepareSubject(data) });
   } catch (error) {
     process.send({ error: error.message });
   }

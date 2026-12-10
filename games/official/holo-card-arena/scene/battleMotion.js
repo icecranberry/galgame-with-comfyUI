@@ -122,6 +122,7 @@ export function createRelayFormation(fighters) {
 
 export function battlePresentation(event, actor, target, previous, next, previousShield = 0) {
   const e = { ...event, actorClass: event.actorClass ?? actor.classId, targetClass: event.targetClass ?? target.classId }
+  e.quietDamage = Boolean(e.reactiveDamage || e.echoSegment)
   // Older saves include shield balances but no separate absorption event.
   if (e.absorbed === undefined && !e.cue && ['hit','critical','combo','skill','assist','burst','reflect'].includes(e.type)) {
     e.absorbed = Math.max(0, previousShield - (e.shield ?? previousShield))
@@ -130,16 +131,20 @@ export function battlePresentation(event, actor, target, previous, next, previou
   }
   e.cue = battleCue(e)
   e.ward ??= e.cue === 'status' && (e.type === 'assist' || e.actor === e.target && e.actorShield > 0)
-  e.quiet = quiet.has(e.cue) || e.type === 'skip'
-  const selfRetire = e.cue === 'status' && e.actor === e.target && e.damage > 0
-  e.ko = !!e.dead && e.type !== 'dodge' && (!e.quiet || selfRetire)
+  e.quiet = quiet.has(e.cue) || e.type === 'skip' || e.quietDamage
+  const selfRetire = e.cue === 'status' && e.actor === e.target && e.damage > 0 && !e.quietDamage
+  e.ko = !!e.dead && e.type !== 'dodge' && (e.quietDamage ? e.dotType !== undefined || e.echoSegment : !e.quiet || selfRetire)
   e.critical = !!e.critical || e.type === 'critical'
   e.heavy = e.critical || e.advantage > 1 || e.shieldBroken || !e.quiet && e.type === 'skill'
   const finisher = e.ko || e.type === 'burst'
-  e.duration = e.ko ? 2450 : finisher ? 1200 : e.quiet ? 400 : e.heavy ? 850 : 620
+  e.duration = e.quietDamage && !e.ko ? 420 : e.ko ? 2450 : finisher ? 1200 : e.quiet ? 400 : e.heavy ? 850 : 620
   if (e.statusEffects?.length) e.duration = Math.max(850, e.duration)
   // Minimum time from contact until the HUD may switch to the next matchup.
-  e.readTime = finisher ? 2100 : e.heavy ? 1650 : e.quiet ? 1400 : 1250
+  e.readTime = e.quietDamage && !e.ko ? 680 : finisher ? 2100 : e.heavy ? 1650 : e.quiet ? 1400 : 1250
+  if (e.type === 'assist') e.readTime = 500
+  if (e.type === 'skill' && (e.cue === 'status' || e.cue === 'heal') && !e.damage && !e.absorbed && !e.shieldBroken) {
+    e.readTime = 600
+  }
   if (!finisher && !e.quiet) {
     const recovery = e.duration * (1 - impactAt)
     const basicAttack = e.type === 'hit' || e.type === 'critical'
@@ -209,7 +214,9 @@ export function castPose(frame, cast) {
     smooth(progress / .30) * (1 - smooth(frame.castExit))
   const gesture = smooth((progress - .30) / .70)
   // The portrait settles while the skill is still charging, before launch.
-  const portraitLift = smooth(progress / .32) * (1 - smooth((progress - .56) / .38))
+  // UR's independently printed portrait breaks past the bezel near release,
+  // then holds its forward silhouette long enough to read before the hit lands.
+  const portraitLift = smooth(progress / .34) * (1 - smooth((progress - .72) / .24))
   return { progress, lift, gesture, portraitLift, weight: secondary ? .62 : 1,
     sweep: frame.castExit < 1 ? .82 * progress + .18 * frame.castExit : 0 }
 }
@@ -282,7 +289,7 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts
       z += .08 * smooth((gesture - .48) / .52) * focus
     }
   }
-  if (slot.f.key === e.actor) {
+  if (slot.f.key === e.actor && !e.quietDamage) {
     let forward = 0, side = 0, lift = 0, twist = 0
     switch (e.cue) {
       case 'melee': {
@@ -339,7 +346,7 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts
     z += strength * lift
     roll += strength * (twist + (e.cue === 'phase' ? 0 : frame.tremor))
   }
-  if (slot.f.key === e.target && !e.quiet) {
+  if (slot.f.key === e.target && (!e.quiet && !e.quietDamage || e.quietDamage && e.ko && (e.dotType || e.echoSegment))) {
     if (e.type === 'dodge') {
       const shift = clamp((t - .15) / (impactAt - .15))
       const evade = t < impactAt ? shift * shift * (3 - 2 * shift) : (1 - recovery) ** 2

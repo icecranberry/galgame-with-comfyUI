@@ -109,6 +109,7 @@ const changelogDialog = ref(null)
 const themeAutoTimer = ref(null)
 let stopPageZoomHint
 let stopSpeechPreparationHint
+let stopBackgroundRemovalHint
 
 // 独立于数据加载，首屏及窗口缩放稳定后检查；复用全局暖纸 Toast。
 onMounted(() => {
@@ -119,8 +120,21 @@ onMounted(() => {
     if (data?.phase === 'service_start') toast('正在启动 TTS 语音服务，请稍候…', 'info', 6000)
     if (data?.phase === 'model_load') toast('正在加载 TTS 语音模型，加载后将自动朗读，请稍候…', 'info', 8000)
   })
+  stopBackgroundRemovalHint = onStreamEvent('background_removal_model', data => {
+    if (data?.phase === 'checking') {
+      return
+    } else if (data?.phase === 'download_start') {
+      toast({ message: '正在下载立绘抠白优化模型', description: '模型下载期间继续使用原抠白算法；下载完成后自动启用新模型。', type: 'info', duration: 12000 })
+    } else if (data?.phase === 'download_end' && data.success) {
+      toast('立绘抠白优化模型已下载，后续图片将使用新模型。', 'success', 6000)
+    } else if (data?.phase === 'download_end') {
+      toast('模型下载失败，当前继续使用原抠白算法。', 'warning', 8000)
+    } else if (data?.phase === 'ready') {
+      toast('立绘抠白优化模型已就绪。', 'success', 5000)
+    }
+  })
 })
-onUnmounted(() => { stopPageZoomHint?.(); stopSpeechPreparationHint?.() })
+onUnmounted(() => { stopPageZoomHint?.(); stopSpeechPreparationHint?.(); stopBackgroundRemovalHint?.() })
 
 // ── 手机端访问 Toast（启动器打开时通过 ?mobile_ip= 传入）──
 const mobileToast = ref({ visible: false, url: '' })

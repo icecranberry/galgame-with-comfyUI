@@ -43,6 +43,7 @@
     claimAchievementRowsHtml,
     achievementBannerHtml,
     achievementsSheet,
+    arenaRewardRules,
   } = window.HoloViews
   const $ = (id) => document.getElementById(id)
   const dialogTriggers = new WeakMap()
@@ -85,7 +86,7 @@
   const inspectArrows = [...showcase.querySelectorAll('.inspect-arrow')]
   const arenaModes = $('arena-modes')
   arenaModes.innerHTML = Object.entries(window.HoloViews.modes)
-    .map(([id, [label]]) => button('mode', label, { value: id, pressed: false })).join('')
+    .map(([id, label]) => button('mode', label, { value: id, pressed: false })).join('')
   const sceneHeading = $('scene-heading')
   const sceneTitle = sceneHeading.querySelector('h1')
   const sdk = window.LinSheGameSDK,
@@ -126,7 +127,6 @@
   }
   const tray = new Map(),
     subscriptions = []
-  const reduced = matchMedia('(prefers-reduced-motion:reduce)')
   const allCatalogSeries = 'all'
   const activeHealthAnimations = new Set()
   const inspectionPrints = new Map()
@@ -210,7 +210,7 @@
   let achievementBannerExitTimer = null
   const achievementBannerQueue = []
   const seenBannerKeys = new Set()
-  const { classNames: classes, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
+  const { classNames: classes, casterDescription, casterEchoDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
   const teamPageSize = 24
   let teamWrite = Promise.resolve()
   let quickStatus = ''
@@ -781,7 +781,7 @@
     banner.innerHTML = achievementBannerHtml(item)
     banner.setAttribute('aria-label', `成就解锁：${item.name}。${item.goal}。${rewardSummaryText(item.reward)}。查看成就`)
     banner.hidden = false
-    if (reduced.matches) banner.querySelector('.ach-cup.is-rainbow')?.pauseAnimations()
+
     void banner.offsetWidth
     banner.classList.add('in')
     audio.play(item.grade >= 4 ? 'bond' : 'glint')
@@ -977,7 +977,7 @@
       } else tab.removeAttribute('aria-current')
     }
     // An in-place card update must never replay the surrounding page's entrance.
-    if (transition && !sameInspection && !reduced.matches)
+    if (transition && !sameInspection)
       for (const id of ['panel', 'scene-heading', 'primary-dock'])
         $(id).animate(
           [
@@ -1070,7 +1070,7 @@
     audio.play('page')
   }
   function syncCardTilt() {
-    const active = Boolean(!disposed && !document.hidden && !dialog.open && !reduced.matches &&
+    const active = Boolean(!disposed && !document.hidden && !dialog.open &&
       (p.v === 'inspect' || (p.v === 'binder' && p.compact && p.exhibitIds.length)))
     if (tiltRequested === active) return
     tiltRequested = active
@@ -1211,8 +1211,8 @@
       const content = body.querySelector('.catalog-viewport, .formation-grid, .bag-scroll') || body
       for (const animation of content.getAnimations()) animation.cancel()
       const animation = content.animate(
-        reduced.matches ? [{ opacity: .85 }, { opacity: 1 }] : [{ translate: '0 5px' }, { translate: '0 0' }],
-        { duration: reduced.matches ? 150 : 300 },
+        [{ translate: '0 5px' }, { translate: '0 0' }],
+        { duration: 300 },
       )
       if (activeManager) activeManager.transition = animation
     }
@@ -1598,7 +1598,7 @@
       tray: '灵基显影槽',
       audio: '声音设置',
       more: '更多功能',
-      'arena-info': '风向任务',
+      'arena-info': '风向与奖励',
       achievements: '成就奖杯',
       rules: '收藏馆手册',
     }
@@ -1631,7 +1631,7 @@
         button('audio', '声音设置') + button('rules', '玩法说明') + button('exit', '返回游戏馆') + '</div>'
     }
     if (sheet === 'arena-info') {
-      html = trendMission(p.s.season, p.s.activeBattle, false)
+      html = trendMission(p.s.season, p.s.activeBattle, false) + arenaRewardRules(p.s.season.rewards)
     }
     if (sheet === 'achievements') {
       html = achievementsSheet(p.s?.achievements, achievementFilter)
@@ -1648,17 +1648,17 @@
       html = '<div id="sheet-combat-log" role="log" aria-live="off"></div>'
     }
     if (sheet === 'rules')
-      html = `<h3>撕包与收藏</h3><p>每包一张，拆包时会一起开启最多 ${p.s?.openBatchLimit ?? 5} 包。保底按主题弹累计，5 包内至少出一张 SR 或以上，15 包内至少出一张 SSR 或以上，30 包内至少出一张 UR。抽到某档或更高时，该档重新计数。高阶包至少开出 SR。</p>
+      html = `<h3>撕包与收藏</h3><p>每包一张，拆包时会一起开启最多 ${p.s?.openBatchLimit ?? 5} 包。保底按主题弹累计，5 包内至少出一张 SR 或以上，15 包内至少出一张 SSR 或以上，30 包内至少出一张 UR。抽到某档或更高时，该档重新计数。</p>
       <h3>突破与闪卡</h3><p>同一角色在同一弹的卡，每提升一阶稀有度，基础 ATK 与 HP 增加 15%。同款卡最多突破 ${p.s?.maxBreaks ?? 5} 次，每次增加基础 ATK 与 HP 的 5%。在单卡检视中，可按图鉴合成的原价消耗闪粉，突破一次。卡牌分为普通与闪卡两种，闪卡在突破后的属性上独立乘以 1.1。N、R 的出闪率为 10%，SR 为 8%，SSR 为 6%，UR 为 5%。普通卡抽到同款闪卡可永久升格为闪卡并继承突破，闪粉也可用于在检视台升格闪卡或图鉴合成。</p>
-      <h3>名字竞技场</h3><p>${escape(classes.caster)} → ${escape(classes.shielder)} → ${escape(classes.ranger)} → ${escape(classes.caster)}。其中${escape(classes.caster)}克${escape(classes.shielder)}与${escape(classes.shielder)}克${escape(classes.ranger)}为 ×1.25；为保留${escape(classes.ranger)}的先手、闪避和追击特色，${escape(classes.ranger)}对${escape(classes.caster)}改为 ×0.70，反向为 ×1.0。其余反向及同职阶交战为 ×1.0。${escape(classes.saber)}保持中立，含内战均为 ×1.0；任何涉及${escape(classes.ex)}的交战双方均为 ×1.1，包含${escape(classes.saber)}与${escape(classes.ex)}内战。三色均衡仅将前两组 ×1.25 提升至 ×1.35，${escape(classes.ex)}的 ×1.1 不享受组队克制加成。</p>
-      <p>车轮战按编队顺位登场。谱系、职阶与角色羁绊可触发援护，每条羁绊加成 15% 奖券与闪粉，最多 45%。三张同谱系或同角色异形态解锁合体奥义。五卡乱斗由队长与四名对手自由混战，最后存活的卡牌获胜。</p>
+      <h3>名字竞技场</h3><p>${escape(classes.caster)} → ${escape(classes.shielder)} → ${escape(classes.ranger)} → ${escape(classes.caster)}。职阶克制倍率为 ×1.25；三角反向交战及同职阶交战均为 ×1.0。${escape(classes.saber)}保持中立，含内战均为 ×1.0；任何涉及${escape(classes.ex)}的交战双方均为 ×1.1，包含${escape(classes.saber)}与${escape(classes.ex)}内战。三色均衡将三角克制提高至 ×1.35，${escape(classes.ex)}的 ×1.1 不享受组队克制加成。</p>
+      <p>车轮战按编队顺位登场。谱系、职阶与角色羁绊可触发援护，每条羁绊加成 15% 奖券与闪粉，最多 45%。三张同谱系或同角色异形态解锁合体奥义，蓄满后替代下一次出手。五卡乱斗由队长与四名对手自由混战，最后存活的卡牌获胜。</p>
       <p><b>${escape(classes.caster)}</b> · ${escape(casterDescription)} 三张${escape(classes.caster)}同队出战时触发同阶特化，${escape(casterSpecialistDescription)}</p>
       <p><b>${escape(classes.ex)}</b> · ${escape(curseDescription)} 三张${escape(classes.ex)}组成同阶特化，降幅提高到 ${curseSpecialistWeaken}%。</p>
       <h3>技能与奇招</h3><p>连击、破盾、中毒都能单卡生效。毒伤取决于施毒者的攻击，再中毒会刷新时间。弹弓和回马枪另有奇招，全队每场只在首次符合条件时判定一次。</p>
       <p>两张日常系让队内 N、R 的首击增强 15%，三张增强 30%。</p>
       <h3>精力与轮换</h3><p>上阵耗一格，休息恢复一格。零格仍可上场，攻血降低 25%，技能封印。每局结算奖券固定额外 +35%。风向每三局更换，期间可免费刷新一次。</p>
-      <p>每局结算奖券，获胜可得卡包。连胜、险胜或乱斗夺冠升级为高阶包。稀有卡画在后台显影，开包进度和胜负都自动保存。</p>
-      <h3>成就奖杯</h3><p>拆包、集卡、闪卡升格与竞技场对决均会累计成就进度，达成后可领取奖券、虹彩闪粉或卡包奖励，高难成就会赠送高阶卡包。</p>`
+       ${arenaRewardRules(p.s?.season?.rewards)}
+       <h3>成就奖杯</h3><p>拆包、集卡、闪卡升格与竞技场对决均会累计成就。达成后可领取奖券、虹彩闪粉或卡包。</p>`
     if (sheet === 'audio') {
       const { muted, music, effects } = audio.settings
       const slider = (key, label, value) => `<label class="volume"><span>${label}</span><input data-volume="${key}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`
@@ -1666,7 +1666,7 @@
         slider('music', '背景音乐', music) + slider('effects', '音效', effects)
     }
     if (sheet === 'stock')
-      html = `<div class="stock-list">${p.s.packs.map((pack) => button('pick-pack', `<img src="${cover(pack.seriesId)}" alt=""><span><b>${seriesNames[pack.seriesId - 1]}</b><small>${{ starter: '新手包', premium: '高阶包', standard: '标准包' }[pack.kind] || '卡包'}</small></span>`, { value: pack.id, style: 'stock-pack' })).join('')}</div>`
+      html = `<div class="stock-list">${p.s.packs.map((pack) => button('pick-pack', `<img src="${cover(pack.seriesId)}" alt=""><span><b>${seriesNames[pack.seriesId - 1]}</b><small>${pack.kind === 'starter' ? '新手包' : '卡包'}</small></span>`, { value: pack.id, style: 'stock-pack' })).join('')}</div>`
     if (sheet === 'tray') {
       const cards = trayCards()
       html = cards.length
@@ -1686,12 +1686,15 @@
       if (p.v === 'result') {
         const battle = p.battle
         const result = battle.result
-        const lines = [
-          { text: `胜者 ${result.winner} · 败者 ${result.loser || '—'} · 得分 ${result.score} · ${result.kills} 击杀 · 第 ${result.rank} 名` },
-          { text: `致命一击　${result.finisher || '—'}` },
-          ...battle.events,
-        ]
-        report.replaceChildren(...lines.filter(line => line.text).map(combatLogEntry))
+        const rank = battle.mode === 'royale' && battle.fighters.length === 5 ? ` · 第 ${result.rank} 名` : ''
+        const summary = combatLogEntry({ text: `胜者 ${result.winner} · 败者 ${result.loser || '—'} · ${result.kills} 击杀${rank}` })
+        const finisher = battle.events.findLast(event => event.dead)
+        const entries = battle.events.filter(event => event.text).map(event => {
+          const entry = combatLogEntry(event)
+          if (event === finisher) entry.prepend('致命一击　')
+          return entry
+        })
+        report.replaceChildren(summary, ...entries)
       } else {
         report.replaceChildren(...Array.from($('combat-log').children, entry => entry.cloneNode(true)))
         const details = $('cast-details').cloneNode(true)
@@ -1737,7 +1740,7 @@
     function finish(result) {
       if (prompt.classList.contains('closing')) return
       prompt.classList.add('closing')
-      setTimeout(() => closeGameDialog(prompt, result), reduced.matches ? 0 : 300)
+      setTimeout(() => closeGameDialog(prompt, result), 300)
     }
     prompt.oncancel = event => {
       event.preventDefault()
@@ -1761,11 +1764,6 @@
     const prompt = $('claim-result')
     if (!prompt?.open || prompt.classList.contains('closing')) return
     prompt.classList.remove('is-revealing')
-    const instant = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-    if (instant) {
-      closeGameDialog(prompt, 'ok')
-      return
-    }
     prompt.classList.add('closing')
     clearTimeout(claimResultTimer)
     claimResultTimer = setTimeout(() => {
@@ -1784,7 +1782,7 @@
     const list = $('claim-achievements')
     if (sub) sub.textContent = count > 0 ? `已领取 ${count} 项成就奖励` : '奖励已到账'
     list.innerHTML = claimAchievementRowsHtml(entries)
-    if (reduced.matches) list.querySelectorAll('.ach-cup.is-rainbow').forEach(cup => cup.pauseAnimations())
+
     list.hidden = !entries.length
     list.scrollTop = 0
     claimAutoFollow = true
@@ -1810,7 +1808,7 @@
     }
     clearTimeout(claimResultTimer)
     prompt.classList.remove('closing')
-    prompt.classList.toggle('is-revealing', !reduced.matches)
+    prompt.classList.toggle('is-revealing', true)
     if (!prompt.open) showGameDialog(prompt, trigger)
   }
   const catalogRequests = new Map()
@@ -2169,7 +2167,7 @@
     Object.assign(p.foilPresentation,{card:c,sweep:Number(showFoil),showFoil,atk:c.statStages.beforeAtk,hp:c.statStages.beforeHp})
     panel()
     if(keyboard) $('primary-dock').querySelector('button')?.focus({preventScroll:true})
-    revealShow.play(entries,{...options,reduced:reduced.matches})
+    revealShow.play(entries,{...options,reduced:false})
   }
   function revealSlot(index) {
     if (working || dialog.open || p.v !== 'reveal' || (p.compact && p.foilPresentation) || !p.opened[index] || p.revealedSlots.includes(index)) return false
@@ -2228,16 +2226,24 @@
       entry.append(part.slice(cursor))
     }
     // Hide foil and curse class labels in both current and archived reports.
-    const reportText = text.replace(/✦\s*|\[(?:厄咒|咒缚)\]\s*/g, '')
-    const parts = reportText.split(/([−-]\d+|\d+\s*点伤害|「[^」]+」|\[合体奥义\] [^，。\s]+|\[[^\[\]\n]+\])/g)
+    const reportText = text
+      .replace(/✦\s*|\[(?:厄咒|咒缚)\]\s*/g, '')
+      .replace(/ [−-]0（奥术回响）(?=，退场！$|。$|$)/, '')
+    const parts = reportText.split(/([−-]\d+|\d+\s*点伤害|（奥术回响）|「[^」]+」|\[合体奥义\] [^，。\s]+|\[[^\[\]\n]+\])/g)
     for (const part of parts) {
-      if (part.startsWith('「') || part.startsWith('[合体奥义]')) {
+      const isCasterEcho = part === '（奥术回响）'
+      if (isCasterEcho || part.startsWith('「') || part.startsWith('[合体奥义]')) {
         const name = part.slice(1, -1)
-        const isAwakening = name === awakening?.name
-        const effect = isAwakening ? awakening.detail : part.startsWith('[合体奥义]') ? burstHelp(lineage) : skillEffect(
+        const isAwakening = !isCasterEcho && name === awakening?.name
+        let effect
+        if (isCasterEcho) effect = `魔导职阶效果。${casterEchoDescription}`
+        else if (isAwakening) effect = awakening.detail
+        else if (part.startsWith('[合体奥义]')) effect = burstHelp(lineage, p.battle)
+        else effect = skillEffect(
           fighters.find(f => f.key === actor && f.skillName === name) || fighters.find(f => f.skillName === name))
         const mark = document.createElement(effect ? 'button' : 'em')
         if (effect) {
+          mark.type = 'button'
           mark.className = 'log-skill'
           mark.dataset.effect = effect
         }
@@ -2282,10 +2288,37 @@
     positionHealthBars(healthAnchor, stageWidth, stageHeight)
     const key = impactBadge?.dataset.fighter
     if (!key) return
-    const foot = cardFoot(key) ?? (p.phonePortrait ? healthAnchor(key) : null)
+    const hasEcho = impactBadge.hasAttribute('data-echo')
+    const anchor = p.phonePortrait || hasEcho ? healthAnchor(key) : null
+    const foot = cardFoot(key) ?? anchor
     if (!foot) return
+    // Place damage on the contact frame; later frames only reposition the health bars.
+    if (impactBadge.hasAttribute('data-damage') || hasEcho) delete impactBadge.dataset.fighter
+    if (hasEcho) {
+      const echo = impactBadge.querySelector('.impact-echo')
+      const bounds = anchor?.silhouette
+      const width = anchor?.width ?? Math.min(stageWidth * .45, stageHeight * .35)
+      const centerX = anchor?.x ?? foot.x
+      const left = bounds?.left ?? centerX - width / 2
+      const right = bounds?.right ?? centerX + width / 2
+      const centerY = bounds ? (bounds.top + bounds.bottom) / 2 : foot.y - width * .65
+      const stagger = Math.max(28, Math.min(55, (right - left) * .2))
+      const mainWidth = impactBadge.offsetWidth
+      const mainHeight = impactBadge.offsetHeight
+      const echoWidth = echo.offsetWidth
+      const echoHeight = echo.offsetHeight
+      const mainX = Math.max(mainWidth / 2 + 8, Math.min(stageWidth - mainWidth / 2 - 8, left + 16))
+      const mainBottom = Math.max(mainHeight + 6, Math.min(stageHeight - 6, centerY - stagger + mainHeight / 2))
+      const echoX = Math.max(echoWidth / 2 + 14, Math.min(stageWidth - echoWidth / 2 - 14, right - 16))
+      const echoY = Math.max(echoHeight / 2 + 6, Math.min(stageHeight - echoHeight / 2 - 6, centerY + stagger))
+      impactBadge.style.left = `${mainX}px`
+      impactBadge.style.top = `${mainBottom}px`
+      // The echo shares the main badge's fade, so position it relative to that badge.
+      echo.style.left = `${echoX - mainX + mainWidth / 2}px`
+      echo.style.top = `${echoY - mainBottom + mainHeight}px`
+      return
+    }
     if (p.phonePortrait) {
-      const anchor = healthAnchor(key)
       const bounds = anchor?.silhouette
       const halfWidth = impactBadge.offsetWidth / 2
       const height = impactBadge.offsetHeight
@@ -2366,7 +2399,7 @@
     bar.querySelector('.health-delta').textContent = change ? (gain ? '+' : '−') + Math.abs(change) : ''
     bar.setAttribute('aria-valuenow', hp)
     bar.setAttribute('aria-valuetext', `${hp} / ${f.hp}` + (change ? `，${gain ? '恢复' : '损失'} ${Math.abs(change)}` : '') + (shield ? `，护盾 ${shield}` : ''))
-    if (!animate || !change || reduced.matches || (p.phonePortrait && hp === 0)) {
+    if (!animate || !change || (p.phonePortrait && hp === 0)) {
       draw(hp)
       return
     }
@@ -2432,11 +2465,12 @@
       const key = bar.dataset.fighter
       const slot = p.battleSlots.find(entry => entry.f.key === key)
       bar.toggleAttribute('data-engaged', p.matchupPair.includes(key))
-      const affected = event && (key === event.actor || key === event.target)
+      const shattered = event?.shieldBreaks?.has(key)
+      const affected = event && (key === event.actor || key === event.target || shattered)
       if (affected) {
         const isTarget = key === event.target
-        const hp = (isTarget ? event.hp : event.actorHp) ?? slot.hp
-        slot.shield = (isTarget ? event.shield : event.actorShield) ?? slot.shield
+        const hp = (isTarget ? event.hp : key === event.actor ? event.actorHp : undefined) ?? slot.hp
+        slot.shield = shattered ? 0 : (isTarget ? event.shield : event.actorShield) ?? slot.shield
         slot.change = hp - slot.hp
         slot.hp = hp
       }
@@ -2470,7 +2504,7 @@
     title.textContent = info.top
     detail.textContent = info.bottom
     badge.classList.toggle('has-advantage', Boolean(info.active))
-    if (!reduced.matches) {
+    {
       badge.getAnimations().forEach(animation => animation.cancel())
       badge.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 300 })
     }
@@ -2483,7 +2517,7 @@
       footer.innerHTML = html
       footer.hidden = !html
       footer.scrollTop = 0
-      if (html && p.phonePortrait && !reduced.matches) {
+      if (html && p.phonePortrait && true) {
         footer.getAnimations().forEach(animation => animation.cancel())
         footer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
       }
@@ -2684,15 +2718,15 @@
     spotlight.style.setProperty('--awakening-tint', event.tint)
     presentation.classList.add('is-awakening')
     game.append(presentation)
-    spotlight.hidden = reduced.matches
+    spotlight.hidden = false
     spotlight.style.setProperty('--awake-shade', 0)
     setCastDetails(`<div><strong>${escape(awakening.title)}</strong><small>${escape(card.name)}</small><p>${formatSkillEffect(awakening.detail || awakening.traits)}</p></div>`)
     return (frame, cardFoot) => {
       const onScreen = frame.castEnter > 0 && frame.castExit < 1
       strip.hidden = presentation.hidden = !onScreen
       if (onScreen) drawEdgeDots()
-      spotlight.hidden = reduced.matches || frame.after === 1
-      if (!reduced.matches) {
+      spotlight.hidden = frame.after === 1
+      {
         const stage = spotlight.parentElement
         const foot = cardFoot?.(card.key)
         const width = stage.clientWidth, height = stage.clientHeight
@@ -2763,7 +2797,7 @@
     const details = ordered.filter(cast => !cast.assist).map(cast => {
       const card = cards.get(cast.actor)
       const burst = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName
-      const effect = burst ? burstEffect : skillEffect(card)
+      const effect = burst ? burstEffect(p.battle) : skillEffect(card)
       if (!p.phonePortrait) {
         if (!notes.has(cast.actor)) {
           const note = document.createElement('div')
@@ -2811,8 +2845,8 @@
         const exitDistance = p.phonePortrait ? railWidth + 12 : railWidth - panelWidth
         const driftOrigin = p.phonePortrait ? -railWidth * .025 : 0
         const dx = driftOrigin - entryDistance * entry + driftDistance * drift + exitDistance * exit
-        panel.style.transform = reduced.matches ? 'none' : `translateX(${direction * dx}px)`
-        panel.style.opacity = reduced.matches || p.phonePortrait ? 1 : enter * (1 - frame.castExit)
+        panel.style.transform = `translateX(${direction * dx}px)`
+        panel.style.opacity = p.phonePortrait ? 1 : enter * (1 - frame.castExit)
       }
       let noteSpace = 0
       for (const [key, note] of notes) {
@@ -2841,6 +2875,20 @@
     if (previous?.actor === e.actor && previous.turn === e.turn && (previous.skillId || previous.type === 'skill')) return []
     return [{actor:e.actor, title}]
   }
+  function openingShieldBreaks(events, index) {
+    const cast = events[index]
+    if (cast.type !== 'skill' || cast.actor !== cast.target || !cast.text?.includes('震碎全场护盾')) return []
+    // Saved reports record each broken shield immediately after this opening cast.
+    const breaks = []
+    for (let i = index + 1; i < events.length; i++) {
+      const hit = events[i]
+      if (hit.actor !== cast.actor || hit.turn !== cast.turn || hit.type !== 'skill' || hit.damage ||
+        !hit.shieldBroken || !(hit.shieldBefore > 0) || hit.shield !== 0 || hit.casts?.length ||
+        !hit.text?.endsWith(' 的护盾破碎。')) break
+      breaks.push(hit)
+    }
+    return breaks
+  }
   function awakeningMilestone({ remaining, kills, credited }) {
     const milestone = credited ? ['破局 · 1/3', '势如破竹 · 2/3 — 局势扳平！', '逆转 · 3/3'][kills - 1] : ''
     const power = ['绝境落幕', '绝境回落 · ⅓', '绝境回落 · ⅔'][remaining]
@@ -2849,28 +2897,64 @@
   function impact(event, readTime, speed) {
     const badge = impactBadge
     if (!badge) return
+    const source = badge.querySelector(':scope > small')
+    const number = badge.querySelector(':scope > strong')
+    const echo = badge.querySelector('.impact-echo')
+    const echoNumber = echo.querySelector('strong')
+    const showEcho = !event.quietDamage && Boolean(event.simultaneousEcho) && event.echoDamage > 0
+    const mainDamage = event.simultaneousEcho ? event.normalDamage ?? event.damage : event.damage
+    echo.hidden = !showEcho
+    echoNumber.textContent = showEcho ? '−' + event.echoDamage : ''
+    badge.toggleAttribute('data-echo', showEcho)
     const actor = p.battleSlots.find(slot => slot.f.key === event.actor)
     const labels = { assist: '羁绊援护', burst: '合体奥义', overheat: '过热压制', relay: '灵基换装', reflect: '反震',
       skip: '停手', heal: '回复', critical: '暴击', combo: '连击', poison: '中毒', burn: '灼烧', hit: '命中', dodge: '回避' }
     const bomb = event.bombRounds !== undefined
-    const kind = bomb ? 'debuff' : event.ko ? 'dead' : event.shieldBroken ? 'shieldBroken' : event.blocked ? 'blocked' :
+    const kind = bomb ? 'debuff' : event.ko ? 'dead' : event.shieldBroken || event.shieldBreaks ? 'shieldBroken' : event.blocked ? 'blocked' :
       event.critical ? 'critical' : event.cue === 'heal' ? 'heal' : event.type
     badge.dataset.kind = kind
     badge.toggleAttribute('data-critical', Boolean(event.critical || event.type === 'critical'))
-    badge.toggleAttribute('data-damage', event.damage > 0)
+    badge.toggleAttribute('data-damage', mainDamage > 0)
     badge.dataset.fighter = kind === 'heal' ? event.actor : event.target
     const recipient = p.battleSlots.find(slot => slot.f.key === badge.dataset.fighter).f
     badge.dataset.side = recipient.side
-    const label = event.awakeningEffect || event.awakening?.title ||
+    const label = (event.simultaneousEcho ? event.awakening?.title : event.awakeningEffect || event.awakening?.title) ||
       (event.dotType === 'curse' ? '厄印' : bomb ? '定时炸弹' : event.dotType === 'mine' ? '延时雷' :
       event.lucky ? '奇招 · ' + actor.f.skillName : event.type === 'skill' ? actor.f.skillName || '技能' : labels[event.type]) || ''
-    const skillDamage = event.damage > 0 && Boolean(event.skillId || event.type === 'skill' || event.type === 'burst' || event.dotType || ['poison', 'burn'].includes(event.type))
+    if (event.quietDamage) {
+      const reason = event.reactiveReason || event.awakeningEffect || event.label || (event.dotType === 'burn' ? '灼烧' :
+        event.dotType === 'curse' ? '厄印' : event.dotType === 'mine' ? '延时雷' : event.type === 'reflect' ? '反震' : '持续伤害')
+      badge.dataset.kind = event.ko ? 'dead' : 'reactive'
+      badge.toggleAttribute('data-critical', false)
+      badge.toggleAttribute('data-damage', event.damage > 0)
+      badge.dataset.fighter = event.target
+      const recipient = p.battleSlots.find(slot => slot.f.key === event.target).f
+      badge.dataset.side = recipient.side
+      badge.toggleAttribute('data-skill-damage', false)
+      source.textContent = reason
+      number.textContent = event.damage ? '−' + event.damage : ''
+      const marks = event.ko && (event.dotType || event.echoSegment) ? ['KO 退场'] : []
+      if (event.absorbed) marks.push('护盾吸收 ' + event.absorbed)
+      badge.querySelector('.impact-marks').replaceChildren(...marks.map(text => {
+        const mark = document.createElement('span')
+        mark.textContent = text
+        return mark
+      }))
+      badge.getAnimations({ subtree: true }).forEach(animation => animation.cancel())
+      const duration = event.ko ? readTime : Math.min(readTime, 700)
+      badge.animate([{ opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: 1, offset: .82 }, { opacity: 0 }], { duration })
+      number.animate([{ scale: '.9', translate: '0 3px' }, { scale: '1', translate: '0 0' }], { duration: 180 })
+        .onfinish = () => {}
+      return
+    }
+    const skillDamage = mainDamage > 0 && Boolean(event.skillId || event.type === 'skill' || event.type === 'burst' || event.dotType || ['poison', 'burn'].includes(event.type))
     badge.toggleAttribute('data-skill-damage', skillDamage)
     const skillLabel = event.type === 'burst' ? '合体奥义' : event.dotType ? label : actor.f.skillName || label
-    badge.querySelector('small').textContent = skillDamage ? `技能 · ${skillLabel || '伤害'}`
+    source.textContent = skillDamage ? `技能 · ${skillLabel || '伤害'}`
       : badge.hasAttribute('data-critical') ? '暴击！' : label === '命中' ? '' : label
-    badge.querySelector('strong').textContent = kind === 'heal' ? '+' + (event.healed ?? Math.max(0, actor.change)) :
-      event.type === 'dodge' ? 'MISS' : event.damage ? '−' + event.damage + (badge.hasAttribute('data-critical') ? '!' : '') : event.shieldBroken ? '破盾' : event.blocked ? '格挡' : ''
+    number.textContent = kind === 'heal' ? '+' + (event.healed ?? Math.max(0, actor.change)) :
+      event.type === 'dodge' ? 'MISS' : mainDamage ? '−' + mainDamage + (badge.hasAttribute('data-critical') ? '!' : '') :
+      event.shieldBreaks ? '全场破盾' : event.shieldBroken ? '破盾' : event.blocked ? '格挡' : ''
     const marks = []
     if (skillDamage && badge.hasAttribute('data-critical')) marks.push('暴击！')
     if (bomb) marks.push(event.bombRounds ? `剩余 ${event.bombRounds} 轮` : '即将引爆')
@@ -2896,26 +2980,28 @@
     const animationReadTime = event.impactAnimationReadTime === undefined ? readTime : event.impactAnimationReadTime / speed
     const fade = Math.min(120, animationReadTime * .2) / readTime
     const frames = [
-      { opacity: reduced.matches ? 0 : 1 },
+      { opacity: 1 },
       { opacity: 1, offset: fade },
       { opacity: 1, offset: 1 - fade },
       { opacity: 0 },
     ]
-    if (!reduced.matches) {
-      const critical = event.damage > 0 && badge.hasAttribute('data-critical')
+    {
+      const critical = mainDamage > 0 && badge.hasAttribute('data-critical')
       const duration = Math.min(critical ? 340 : 200, animationReadTime * .42)
+      const normalFrames = [
+        { scale: '.88', translate: '0 5px', easing: 'cubic-bezier(.16,1,.3,1)' },
+        { scale: '1.04', translate: '0 -1px', offset: .55, easing: 'cubic-bezier(.22,1,.36,1)' },
+        { scale: '1', translate: '0 0' },
+      ]
       const numberFrames = critical ? [
         { scale: '.55', translate: '0 12px', rotate: '-6deg', easing: 'cubic-bezier(.16,1,.3,1)' },
         { scale: '1.18', translate: '0 -5px', rotate: '3deg', offset: .27, easing: 'cubic-bezier(.4,0,.6,1)' },
         { scale: '.96', translate: '0 2px', rotate: '-1deg', offset: .54, easing: 'cubic-bezier(.22,1,.36,1)' },
         { scale: '1.03', translate: '0 -1px', rotate: '0deg', offset: .75 },
         { scale: '1', translate: '0 0', rotate: '0deg' },
-      ] : [
-        { scale: '.88', translate: '0 5px', easing: 'cubic-bezier(.16,1,.3,1)' },
-        { scale: '1.04', translate: '0 -1px', offset: .55, easing: 'cubic-bezier(.22,1,.36,1)' },
-        { scale: '1', translate: '0 0' },
-      ]
-      badge.querySelector('strong').animate(numberFrames, { duration })
+      ] : normalFrames
+      number.animate(numberFrames, { duration })
+      if (showEcho) echoNumber.animate(normalFrames, { duration: Math.min(200, animationReadTime * .42) })
     }
     badge.animate(frames, { duration: readTime }).onfinish = () => { delete badge.dataset.fighter }
   }
@@ -2948,13 +3034,22 @@
         return
       }
       const events = p.battle.events, raw = events[p.step]
+      const breaks = openingShieldBreaks(events, p.step)
       const actor = p.battleSlots.find(slot => slot.f.key === raw.actor)
       const target = p.battleSlots.find(slot => slot.f.key === raw.target)
-      const event = window.HoloStage.battlePresentation(raw, actor.f, target.f, events[p.step-1], events[p.step+1], target.shield)
+      const event = window.HoloStage.battlePresentation(raw, actor.f, target.f, events[p.step-1], events[p.step+1+breaks.length], target.shield)
+      if (breaks.length) {
+        event.shieldBreaks = new Map(breaks.map(hit => [hit.target, hit.shieldBefore]))
+        event.ward = false
+        for (const slot of p.battleSlots) {
+          if (event.shieldBreaks.has(slot.f.key)) slot.shield = event.shieldBreaks.get(slot.f.key)
+        }
+      }
       event.portraitPresentation = p.phonePortrait
       const speed = p.speed
       const duration = event.duration / speed
-      const readTime = Math.max(event.readTime / speed, p.phonePortrait && (event.damage || event.absorbed) ? 580 : 0)
+      const assist = event.type === 'assist'
+      const readTime = Math.max(event.readTime / speed, !assist && p.phonePortrait && (event.damage || event.absorbed) ? 580 : 0)
       const strike = currentStrike = { event, duration, speed }
       $('impact').getAnimations({ subtree: true }).forEach(animation => animation.cancel())
       if (event.shieldBefore !== undefined) target.shield = event.shieldBefore
@@ -2990,7 +3085,7 @@
       }
       stage.attack(event, { duration, speed, onCastFrame, onLaunch: playAttackAudio, onImpact() {
         if (currentStrike !== strike || disposed) return
-        p.step++
+        p.step += 1 + breaks.length
         if (burstSide) updateEnergy({ [burstSide]: 0, ...event.energy })
         else if (event.energy) updateEnergy(event.energy)
         audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed, forceFieldCasters)
@@ -3001,6 +3096,7 @@
         readUntil = performance.now() + readTime
         impact(event, readTime, speed)
         log(event)
+        for (const hit of breaks) log(hit)
         $('round-num').textContent = String(p.step).padStart(2, '0')
       }, onKnockoutRelease() {
         if (currentStrike === strike && !disposed) audio.playKnockoutRelease(target.f.side, audioScale, speed)
@@ -3014,14 +3110,14 @@
         impactBadge.getAnimations({ subtree: true }).forEach(animation => animation.cancel())
         delete impactBadge.dataset.fighter
         paintMatchup(undefined, undefined, next.f.key)
-        readUntil = Math.max(readUntil, performance.now() + 460)
+        if (!assist) readUntil = Math.max(readUntil, performance.now() + 460)
       }, onComplete() {
         if (currentStrike !== strike) return
         if (event.awakening) {
           clearCutIn()
           if (!strike.speedChanged) setBattleSpeed(2)
         }
-        if (p.step === events.length && event.ko) readUntil = Math.max(readUntil, performance.now()) + 400 / speed
+        if (!assist && p.step === events.length && event.ko) readUntil = Math.max(readUntil, performance.now()) + 400 / speed
         currentStrike = null
         scheduleFight()
       } })
@@ -3200,7 +3296,7 @@
       achievementFilter = nextFilter
       drawSheet()
       $('sheet-body').querySelector('.ach-tabs').scrollLeft = tabsScroll
-      if (!reduced.matches) {
+      {
         $('sheet-body').querySelector('.ach-list')?.animate(
           [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }],
           { duration: 300 },
@@ -3208,7 +3304,7 @@
       }
       const activeTab = $('sheet-body').querySelector(`[data-do="achievement-tab"][data-value="${CSS.escape(achievementFilter)}"]`)
       activeTab?.focus({ preventScroll: true })
-      if (p.phonePortrait) activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced.matches ? 'instant' : 'smooth' })
+      if (p.phonePortrait) activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
       return
     }
     if (a === 'mute' || a === 'quick-mute') {
@@ -3413,7 +3509,7 @@
       const source = inspectionSource(kind, value)
       const closing = closeSheet()
       // Paint the start of the drawer exit before preparing the inspection behind it.
-      if (source.kind === 'catalog' && !reduced.matches) {
+      if (source.kind === 'catalog' && true) {
         await Promise.race([closing, new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))])
       } else await closing
       if (disposed) return
@@ -3585,7 +3681,7 @@
           const revealCard = { ...r.card, ...r.reveal }
           stage.showInspect(inspectWithNewBadge({ ...r.card, isMaxBreakNow: r.reveal.isMaxBreakNow }), limitBreak ? 1 : 0, p.compact)
           playReveal([{ card: revealCard, index: 0 }], { manual: true })
-          if (limitBreak && reduced.matches) note(r.reveal.isMaxBreakNow ? '满破达成' : '界限突破成功')
+          if (limitBreak ) note(r.reveal.isMaxBreakNow ? '满破达成' : '界限突破成功')
         } else render()
         return
       }
@@ -3626,7 +3722,7 @@
         }
         audio.play('buy')
         note(seriesNames[seriesId - 1], { seriesId })
-        if (!reduced.matches) $('panel').querySelector('.stats > span:last-child b')?.animate(
+        if (true) $('panel').querySelector('.stats > span:last-child b')?.animate(
           [{ scale: 1 }, { scale: 1.3, color: 'var(--tcg-yellow)' }, { scale: 1 }], { duration: 300 },
         )
         return
@@ -3634,7 +3730,7 @@
       if (a === 'craft') {
         const inspecting = p.v === 'inspect' && p.inspectSource?.kind === 'catalog' && p.inspect?.id === value
         const card = inspecting ? p.inspect : sheet === 'catalog' && catalogPage?.cards.find(item => item.id === value)
-        if (!card || card.owned || card.available === false || p.s.wallet.dust < card.craftCost) return
+        if (!card || card.owned || card.available === p.s.wallet.dust < card.craftCost) return
         if (!await confirmSpend('合成', card.name, card.craftCost) || disposed ||
           (inspecting ? p.v !== 'inspect' || p.inspect?.id !== value : sheet !== 'catalog')) return
         const source = inspecting ? p.inspectSource : inspectionSource('catalog', value)
@@ -3846,6 +3942,44 @@
         `<h1>收藏馆未连接</h1><p class="copy">${escape(error.message)}</p><div class="actions">${button('retry', '重新连接')}</div>`
     }
   }
+  const arenaPanel = $('panel')
+  const streakTipZone = '.arena-streak-info, #arena-streak-table'
+  let streakTipCloseTimer
+  function positionStreakTip() {
+    const tip = $('arena-streak-table')
+    if (!tip?.matches(':popover-open')) return
+    const anchor = arenaPanel.querySelector('.arena-streak-info').getBoundingClientRect()
+    const { width, height } = tip.getBoundingClientRect()
+    const left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))
+    const top = anchor.top >= height + 14
+      ? anchor.top - height - 6
+      : Math.max(8, Math.min(anchor.bottom + 6, innerHeight - height - 8))
+    arenaPanel.style.setProperty('--streak-tip-left', `${left}px`)
+    arenaPanel.style.setProperty('--streak-tip-top', `${top}px`)
+  }
+  arenaPanel.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch' || !event.target.closest(streakTipZone)) return
+    clearTimeout(streakTipCloseTimer)
+    const tip = $('arena-streak-table')
+    if (tip && !tip.matches(':popover-open')) {
+      tip.showPopover()
+      positionStreakTip()
+    }
+  })
+  arenaPanel.addEventListener('pointerout', event => {
+    if (event.pointerType === 'touch' || !event.target.closest(streakTipZone) ||
+        event.relatedTarget?.closest?.(streakTipZone)) return
+    const tip = $('arena-streak-table')
+    clearTimeout(streakTipCloseTimer)
+    streakTipCloseTimer = setTimeout(() => {
+      if (tip?.matches(':popover-open')) tip.hidePopover()
+    }, 160)
+  })
+  arenaPanel.addEventListener('toggle', event => {
+    if (event.target.id === 'arena-streak-table' && event.newState === 'open') positionStreakTip()
+  }, true)
+  arenaPanel.addEventListener('scroll', positionStreakTip)
+  window.addEventListener('resize', positionStreakTip)
   const skillTip = document.createElement('div')
   skillTip.id = 'log-skill-tip'
   skillTip.setAttribute('role', 'tooltip')
@@ -3878,12 +4012,16 @@
   classTip.setAttribute('aria-modal', 'false')
   classTip.setAttribute('aria-labelledby', 'class-tip-title')
   classTip.setAttribute('popover', 'manual')
+  const classTipResize = new ResizeObserver(positionClassTip)
   let classTipTrigger = null
   let classTipCloseTimer = null
+  let classTipPreferredTop = null
   let classTipDismissedOnPointerDown = false
   function detachClassTip() {
     clearTimeout(classTipCloseTimer)
     classTipCloseTimer = null
+    classTipPreferredTop = null
+    classTipResize.disconnect()
     classTip.classList.remove('closing')
     try { classTip.hidePopover?.() } catch {}
     classTip.remove()
@@ -3896,7 +4034,7 @@
       classTipTrigger = null
     }
     if (!classTip.isConnected && !classTipCloseTimer) return
-    if (immediate || reduced.matches) {
+    if (immediate || false) {
       detachClassTip()
       if (focusInside && trigger?.isConnected) trigger.focus({ preventScroll: true })
       return
@@ -3912,16 +4050,12 @@
   function positionClassTip() {
     if (!classTipTrigger || !classTip.isConnected || classTip.classList.contains('closing')) return
     const anchor = classTipTrigger.getBoundingClientRect()
-    const box = classTip.getBoundingClientRect()
     const margin = 10
-    const left = Math.max(margin, Math.min(anchor.left, innerWidth - box.width - margin))
-    const fitsBelow = anchor.bottom + 8 + box.height <= innerHeight - margin
-    const fitsAbove = anchor.top - box.height - 8 >= margin
-    const top = fitsBelow
-      ? anchor.bottom + 8
-      : fitsAbove
-        ? anchor.top - box.height - 8
-        : Math.max(margin, Math.min(anchor.bottom + 8, innerHeight - box.height - margin))
+    const height = classTip.offsetHeight
+    const left = Math.max(margin, Math.min(anchor.left, innerWidth - classTip.offsetWidth - margin))
+    const above = anchor.top - height - 8
+    classTipPreferredTop ??= above >= margin ? above : anchor.bottom + 8
+    const top = Math.max(margin, Math.min(classTipPreferredTop, innerHeight - height - margin))
     classTip.style.left = `${left}px`
     classTip.style.top = `${top}px`
   }
@@ -3943,6 +4077,8 @@
     ;(trigger.closest('dialog') || game).append(classTip)
     try { classTip.showPopover?.() } catch {}
     positionClassTip()
+    classTipResize.observe(classTip)
+    classTip.querySelector('[data-class-info-close]').focus({ preventScroll: true })
   }
   document.addEventListener('pointerover', e => {
     if (e.pointerType !== 'touch' && e.target.matches('.log-skill')) showSkillTip(e.target)
@@ -3969,6 +4105,7 @@
   }, true)
   window.addEventListener('resize', () => {
     hideSkillTip()
+    classTipPreferredTop = null
     positionClassTip()
   })
   window.addEventListener('resize', fitCardTitle)
@@ -4076,7 +4213,7 @@
     if (sheet === 'team' && event.target.dataset.cardSort === 'team') {
       teamSort = event.target.value
       drawSheet()
-      if (!reduced.matches) $('sheet-body').querySelector('.formation-grid').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
+      if (true) $('sheet-body').querySelector('.formation-grid').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 })
       return
     }
     const key = event.target.dataset.filter
@@ -4209,16 +4346,6 @@
       drawSheet()
     }
     if (p.v === 'arena') panel()
-  })
-  reduced.addEventListener('change', () => {
-    if (reduced.matches) {
-      impactBadge?.querySelector('strong').getAnimations().forEach(animation => animation.cancel())
-      $('claim-result').classList.remove('is-revealing')
-      $('claim-result').querySelectorAll('.ach-cup.is-rainbow').forEach(cup => cup.pauseAnimations())
-      finishHealthAnimations()
-      revealShow?.finish()
-    }
-    syncCardTilt()
   })
   window.addEventListener(
     'pagehide',

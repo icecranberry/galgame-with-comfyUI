@@ -199,9 +199,8 @@ export function matchup(from, to, vertical = false) {
     const leftFactor = advantage(left.classId, right.classId)
     const rightFactor = advantage(right.classId, left.classId)
     const leftStrong = leftFactor > 1, rightStrong = rightFactor > 1
-    const leftCountered = leftFactor < 1, rightCountered = rightFactor < 1
-    const leftHasEdge = leftStrong || left.classId === 'ranger' && right.classId === 'caster'
-    const rightHasEdge = rightStrong || right.classId === 'ranger' && left.classId === 'caster'
+    const leftHasEdge = leftStrong
+    const rightHasEdge = rightStrong
     const arrow = leftHasEdge && rightHasEdge ? '↔' : leftHasEdge ? '→' : rightHasEdge ? '←' : '—'
     const leftRate = leftFactor + teamAdvantageBonus(left.classId, right.classId, left.advantageBonus)
     const rightRate = rightFactor + teamAdvantageBonus(right.classId, left.classId, right.advantageBonus)
@@ -209,7 +208,7 @@ export function matchup(from, to, vertical = false) {
       top: `${classNames[left.classId]} ${arrow} ${classNames[right.classId]}`,
       bottom: (leftFactor !== 1 || rightFactor !== 1) && leftRate !== rightRate ? `×${leftRate.toFixed(2)} / ×${rightRate.toFixed(2)}`
         : `×${leftRate.toFixed(2)}`,
-      active: leftStrong || rightStrong || leftCountered || rightCountered,
+      active: leftStrong || rightStrong,
     }
   }
   return {

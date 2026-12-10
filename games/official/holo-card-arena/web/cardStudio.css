@@ -128,7 +128,3 @@
   #card-studio .card-studio-add-form { min-height:36px; padding:6px 8px; }
   #card-studio-viewer .sheet-head h2 { font-size:20px; }
 }
-@media(prefers-reduced-motion:reduce) {
-  #series-studio[open], #series-studio[open]::backdrop { animation-duration:.01ms; }
-  :is(.card-studio-status.is-working, .series-job-status:not(:empty))::before { animation:none; }
-}

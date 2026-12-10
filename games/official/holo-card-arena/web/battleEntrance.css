@@ -104,14 +104,3 @@
   .battle-entry-title b { -webkit-text-stroke-width: 2px; }
   .battle-entry-footer { bottom: max(5%, env(safe-area-inset-bottom)); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .battle-entrance, .has-fighters .battle-entry-portrait,
-  .has-fighters .battle-entry-half strong { animation: battle-entry-cover 150ms ease-out both; }
-  /* The game's legacy reduced-motion reset uses !important on every element. */
-  .battle-entrance, .has-fighters .battle-entry-portrait,
-  .has-fighters .battle-entry-half strong { animation-duration: 150ms !important; }
-  .battle-entry-half, .has-fighters .battle-entry-title b, .has-fighters .battle-entry-title::before,
-  .battle-entry-track::after, .battle-entry-seam,
-  .battle-entrance.is-leaving .battle-entry-half { animation: none; }
-  .battle-entrance.is-leaving { animation: battle-entry-uncover 150ms ease-in both; }
-}

@@ -45,6 +45,7 @@ export function lightsAndFragments(parent) {
     uniforms: { px: { value: 1 } },
   })
   const points = new T.Points(geometry, material)
+  points.visible = false
   points.frustumCulled = false
   points.renderOrder = 5
   parent.add(points)
@@ -85,6 +86,7 @@ export function lightsAndFragments(parent) {
     blending: T.AdditiveBlending,
   })
   const streak = new T.Line(streakGeometry, streakMaterial)
+  streak.visible = false
   streak.frustumCulled = false
   parent.add(streak)
   let lineLife = 0
@@ -145,10 +147,11 @@ export function lightsAndFragments(parent) {
       blending: glow ? T.AdditiveBlending : T.NormalBlending,
       transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
     }))
+    mesh.visible = false
     mesh.frustumCulled = false
     mesh.renderOrder = glow ? 9 : 8
     parent.add(mesh)
-    return { geometry, positions, colors, count: 0 }
+    return { geometry, positions, colors, mesh, count: 0 }
   })
   const inkColor = new T.Color(), inkPoint = vec(), inkHead = vec()
   function inkAt(origin, scale = 1, roll = 0, card = null) {
@@ -318,6 +321,7 @@ export function lightsAndFragments(parent) {
   }
   function update(dt, pixelRatio) {
     for (const layer of inkLayers) {
+      layer.mesh.visible = layer.count > 0
       layer.geometry.setDrawRange(0, layer.count)
       if (layer.count) {
         for (const buffer of [layer.positions,layer.colors]) {
@@ -350,9 +354,11 @@ export function lightsAndFragments(parent) {
     if (moving) {
       geometry.attributes.position.needsUpdate = geometry.attributes.scale.needsUpdate = true
     }
+    points.visible = moving
     lineLife = Math.max(0, lineLife - dt)
     streakMaterial.opacity = lineLife / rayDuration
     ray.visible = lineLife > 0
+    streak.visible = lineLife > 0
     beamMaterial.uniforms.life.value = Math.sqrt(lineLife / rayDuration)
     waveLife = Math.max(0, waveLife - dt)
     wave.visible = waveLife > 0
@@ -391,10 +397,16 @@ export function lightsAndFragments(parent) {
   }
   function reset() {
     for (const layer of inkLayers) {
+      layer.mesh.visible = false
       layer.count = 0
       layer.geometry.setDrawRange(0, 0)
     }
-    for (const cut of cuts) cut.material.uniforms.life.value = 0
+    for (const cut of cuts) {
+      cut.material.uniforms.life.value = 0
+      cut.visible = false
+    }
+    points.visible = ray.visible = streak.visible = wave.visible = false
+    for (const ghost of ghosts) ghost.visible = false
     lifetimes.fill(0)
     sizes.fill(0)
     geometry.attributes.scale.needsUpdate = true
