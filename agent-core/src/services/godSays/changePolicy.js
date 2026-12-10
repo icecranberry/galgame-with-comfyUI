@@ -11,6 +11,7 @@ export const CONFIRMED_TOOLS = new Set([
   'update_group', 'add_group_members', 'set_emoji_set_enabled', 'set_schedule', 'regenerate_schedule',
   'collect_item', 'use_item', 'wake_character', 'set_media_favorite', 'inject_character_state',
   'update_angel', 'apply_angel_appearance', 'generate_angel_outfits',
+  'recut_expression_standings',
 ]);
 export const PREPARED_TOOLS = new Set(['create_outfit', 'initialize_emoji_prompts']);
 export function createChangePolicy(db, api, generateReplacement, services = {}) {
@@ -33,6 +34,7 @@ export function createChangePolicy(db, api, generateReplacement, services = {}) 
     return CONFIRMED_TOOLS.has(name);
   }
   function snapshot({name,args:a}) {
+    if (name==='recut_expression_standings') return services.standingRecut.targets(db);
     if (['update_character','regenerate_character_persona','apply_character_appearance','create_outfit'].includes(name)) return char(a.character_id);
     if (['update_angel','apply_angel_appearance','generate_angel_outfits'].includes(name)) {
       const angel=row('god_angel',1);
@@ -68,6 +70,12 @@ export function createChangePolicy(db, api, generateReplacement, services = {}) 
   };
   async function prepare(operation,signal,before) {
     const {name,args:a}=operation;
+    if (name === 'recut_expression_standings') {
+      return { ...operation, label: '角色及玩家的表情立绘', preview: [{
+        label: '处理范围',
+        after: `共 ${before.length} 张。确认后以抠白前的图片为底稿，使用 IS-Net 逐张处理并替换成品，旧的手动裁切与擦除可能随之重置。缺少可用源图或处理失败时，保留原有成品。`,
+      }] };
+    }
     const request = async (path,body) => {
       const response=await api({method:'POST',path,body},{signal});
       if (!response.data || response.data._truncated) throw new Error('生成草稿不完整，请重新生成');

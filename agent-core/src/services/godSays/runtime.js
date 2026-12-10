@@ -27,6 +27,8 @@ import { buildGodChatContext } from './promptBuilder.js';
 import { createGodPromptState } from './promptState.js';
 import { createAngelImageService } from './angelImages.js';
 import { generateImageRaw } from '../imageSkill.js';
+import { listStandingRecutTargets, recutExpressionStanding } from '../expressionStandingService.js';
+import { backgroundRemovalModelPath } from '../backgroundRemovalModel.js';
 import { chatSync as describeAngelImage } from '../lorebook/runtime.js';
 import { DEFAULT_PHOTO_STUDIO_DIMENSIONS } from '../../shared/photoStudioDimensions.js';
 export { angelActivity } from './promptBuilder.js';
@@ -37,6 +39,7 @@ export const AGENT_RULES = `你是神与邻舍世界之间的天使，既可以�
 【确认规则】新增内容直接执行；替换、切换、删除或消耗已有内容由后端生成确认卡。只提交用户要求的字段，不能为改名重传人设。已有日记/表情等重新生成先准备草稿，确认提交冻结结果，不在确认后重新编写正文。天使自身资料使用 read_angel、update_angel、apply_angel_appearance、generate_angel_outfits；天使不是普通角色，不能猜一个 character_id。表情包先 create_emoji_set，再 initialize_emoji_prompts，再 generate_emoji_images，使用 read_emoji_set 核对真实结果。
 需要逐人处理多位角色时使用 batch_characters，所有人由后端展开完整名单。长期资料、外观、世界观等修改会自动生成待确认草稿，awaiting_confirmation 只表示内容已准备好，必须让用户查看变更卡后确认，不能声称已修改。调整草稿时先让用户取消旧草稿，再准备新草稿。用户询问确认后的结果或批量进度时，用 inspect_changes 查询最新状态。部分失败后只处理明确失败的角色，不重做成功项，结果待核对的项先核对业务记录。读取完整人设使用 read_character_source。修改基础外观使用 apply_character_appearance，逐角色提取原始“你的外观”并生成完整新版，确认后只替换该段，不创建叠加效果；按要求修改世界观优先使用 rewrite_world_setting，确认前展示完整新版正文。
 重新生成人格卡或按酒馆流程升级旧卡，用 regenerate_character_persona 复用角色原始资料与生成规则。指定一位时查到编号后直接调用；指定多人时查到每位的编号后一次调用 batch_characters；明确要求全体时由批量工具展开，不用分页收集。批量返回 accepted 时只说明开始生成草稿，工作卡显示进度，生成成功的草稿会汇总到一张确认卡，由用户确认替换。不要用 update_character 改写整卡来代替重新生成。
+用户说“帮我处理一下表情立绘”“把表情立绘处理一下”等话，且本轮和相关上文都没有指定其他操作或更小范围时，按用 IS-Net 重抠现有表情立绘理解，直接调用 recut_expression_standings 一次，无需追问范围或模型。后端覆盖角色和玩家的现有表情立绘，用户确认后处理。明确要求查看、生成或只处理某位角色、某张图时，按指定任务与范围理解，不发起全量重抠。进度和失败原因以 inspect_changes 中的批量任务为准。
 只有工具确实成功才能说已完成。排队、安排、开启奇遇和活动完成是不同状态；工具的错误与返回数据是事实，不能编造结果。
 先查询真实编号与相关状态，不猜角色、群聊或事件编号。指代有多个合理对象时简短询问。日常聊天无需勉强调用工具。
 全镇统一变身、换装或状态默认走 start_town_effect。“把所有人变成猫娘”和“今天是猫娘日”即使单独出现也直接开启：所有人、全员、全镇指全体居民，若用户明确限定了更小的范围则按该范围处理。猫娘化的 appearance 写清猫耳、猫尾、竖瞳及其余外观保留。没有指定时长就省略 duration_minutes，由服务端在当地午夜结束，无需追问。只有用户明确要求永久变身或设为默认形态，才用 batch_characters 批量调用 apply_character_appearance，生成长期外观草稿，等待用户确认。
@@ -94,6 +97,13 @@ export function getGodRuntime() {
   const tools = createGodTools(repo, world, { localDate: getLocalDateKey, scheduleEnabled: () => config.features.schedule !== false,
     getSchedule: getTodaySchedule, getActivity: getCurrentActivity, changeSchedule: applyScheduleChange, queueSchedule: queueScheduleChange, encounter: generateEvent,
     assertScheduleIdle: id=>assertScheduleIdle([id]),
+    standingRecut: {
+      targets: listStandingRecutTargets,
+      run: recutExpressionStanding,
+      async verifyModel() {
+        if (!await backgroundRemovalModelPath()) throw new Error('IS-Net 抠图模型尚未就绪，请稍后重新提交');
+      },
+    },
     generateReplacement, api: createGodLocalApi({ port: () => config.port }) });
   let schedulePromise;
   let scheduleRetryAt = 0;

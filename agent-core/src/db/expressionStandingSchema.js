@@ -20,6 +20,7 @@ export function migrateExpressionStandings(db) {
       status TEXT NOT NULL DEFAULT 'empty',
       error TEXT,
       version INTEGER NOT NULL DEFAULT 0,
+      recut_model TEXT,
       UNIQUE(character_id, slot_id)
     );
     CREATE TABLE IF NOT EXISTS expression_standing_jobs (
@@ -45,6 +46,9 @@ export function migrateExpressionStandings(db) {
       character_id INTEGER REFERENCES characters(id) ON DELETE SET NULL
     );
     `);
+    if (!db.pragma('table_info(expression_standings)').some(c => c.name === 'recut_model')) {
+      db.exec('ALTER TABLE expression_standings ADD COLUMN recut_model TEXT');
+    }
     if (!db.pragma('table_info(expression_standing_jobs)').some(c => c.name === 'request_json')) {
       db.exec("ALTER TABLE expression_standing_jobs ADD COLUMN request_json TEXT NOT NULL DEFAULT '{}'");
     }

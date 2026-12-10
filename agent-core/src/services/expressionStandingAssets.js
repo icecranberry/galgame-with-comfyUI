@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { postProcessAsset } from './town/assetPostProcess.js';
 import { imageUrlExists } from './imagePaths.js';
+import { removeImageBackground } from './backgroundRemoval.js';
 
 const fail = message => Object.assign(new Error(message), { status: 400 });
 
@@ -11,7 +12,7 @@ export function decodeImage(value) {
   if (typeof value !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(value)) throw fail('需要 PNG、JPEG 或 WebP 图片');
   return Buffer.from(value.slice(value.indexOf(',') + 1), 'base64');
 }
-export async function prepareStandingImage(buffer, removeBg = true, { softEdges = false, sampleBackdrop = false } = {}) {
+export async function prepareStandingImage(buffer, removeBg = true, { softEdges = false, sampleBackdrop = false, requireModel = false, signal } = {}) {
   let image = sharp(buffer, { limitInputPixels: 67108864 });
   const originalMeta = await image.metadata();
   // Match the town illustration limit, preserving aspect ratio and smooth alpha.
@@ -21,9 +22,13 @@ export async function prepareStandingImage(buffer, removeBg = true, { softEdges 
   }
   const meta = await image.metadata();
   if (!meta.width || !meta.height) throw fail('图片格式无效');
-  const stats = await image.stats();
-  const transparent = meta.hasAlpha && !stats.isOpaque;
-  const output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, character: true, softEdges, sampleBackdrop, tolerance: softEdges ? 10 : 28 });
+  let output;
+  if (requireModel) {
+    output = await removeImageBackground(buffer, { character: true, requireModel, signal });
+  } else {
+    const transparent = meta.hasAlpha && !(await image.stats()).isOpaque;
+    output = await postProcessAsset(buffer, { removeBg: removeBg && !transparent, character: true, softEdges, sampleBackdrop, tolerance: softEdges ? 10 : 28 });
+  }
   const { data, info } = await sharp(output).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let left = info.width, top = info.height, right = -1, bottom = -1;
   for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {

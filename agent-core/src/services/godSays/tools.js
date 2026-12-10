@@ -9,6 +9,9 @@ const string = (description, maxLength = 2000) => ({ type: 'string', description
 const id = description => ({ type: 'integer', minimum: 1, description });
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
 const definition = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters } });
+const STANDING_RECUT = 'recut_expression_standings';
+const standingRecutTool = definition(STANDING_RECUT, '用 IS-Net 批量重抠现有表情立绘。用户说“帮我处理一下表情立绘”或类似口语，且未指定其他动作或更小范围时，直接用此工具，无需提到抠图、新模型或全部。明确要求全量重抠、去背景或清理白边也用此工具。覆盖所有角色和玩家的现有表情立绘，用户确认后逐张处理。用 inspect_changes 看进度和失败项，重新提交时略过已重抠的成品。', object({}));
+const standingRecutCatalog = { name: STANDING_RECUT, label: '批量重抠表情立绘', module: '立绘' };
 
 export const GOD_TOOLS = [
   definition('inspect_neighbors', '查询真实角色/群聊编号、近期世界事件。指代不清先查询，不能猜编号。query 可空串。', object({ query: { type: 'string', maxLength: 100 } }, [])),
@@ -41,6 +44,7 @@ export const GOD_TOOLS = [
   definition('inspect_work', '读取神谕实际投递结果。event_id 不填时返回最近事件与任务；区分 pending、running、done、failed、uncertain。', object({ event_id: id('事件/任务编号') }, [])),
   definition('list_capabilities', '按模块查看天使已接入的真实能力。module 可填聊天、群聊、朋友圈、信箱、日记、日程、奇遇、背包、关系、记忆、相册、角色、立绘、表情包、媒体、日报、世界观、预设、素材库、语音；省略返回全部。', object({ module: string('功能模块名', 30) }, [])),
   definition('inspect_changes', '查询当前对话的批量任务与待确认变更，确认后的实际状态优先于历史工具结果。', object({}, [])),
+  standingRecutTool,
   definition('read_character_source', '读取角色完整原始人设和外观，用于修改外观、人设或设计服装。不查询日程，不使用摘要覆盖原文。', object({ character_id: id('角色编号') })),
   definition('update_character', '按字段准备角色修改，确认后生效。仅改名字只传 display_name，不复制或重传人设；未提供字段保持原样。', { ...object({ character_id: id('角色编号'), display_name: string('修改后的显示名', 100), base_prompt: string('仅修改人设时提供完整新版原文', 50000) }, ['character_id']), minProperties: 2 }),
   definition('apply_character_appearance', '仅修改基础外观；私服、居家服、睡衣请用 generate_scene_outfits，不用本工具。按要求修订角色原始“你的外观”：提取原文、生成完整新版，卡片展示原文与新版供用户确认，仅确认后替换该段。批量时逐个角色按各自原文生成。', object({ character_id: id('角色编号'), instruction: string('具体修改要求，例如仅把发色改红，其他细节保留', 4000) })),
@@ -56,6 +60,7 @@ export const GOD_TOOLS = [
 ];
 
 export const godToolCatalog = () => GOD_TOOLS.map(t => {
+  if (t.function.name === STANDING_RECUT) return standingRecutCatalog;
   const module = moduleTool(t.function.name);
   return module ? { name: module.name, label: module.label, module: module.module }
     : { name: t.function.name, label: t.function.description.split('。')[0], module: '神说' };
@@ -92,7 +97,17 @@ export function createGodTools(repo, world, services) {
   }
   async function dispatch(name, args, ctx) {
     switch (name) {
-      case 'inspect_changes': { const session = db.prepare('SELECT session_id FROM god_runs WHERE id=?').get(ctx.runId); const summary = rows => rows.map(({ id, title, status, items }) => ({ id, title, status, count: items.length, completed: items.filter(i => i.status === 'done').length, unresolved: items.filter(i => !['done', 'pending'].includes(i.status)).map(i => ({ character_id: i.args.character_id, status: i.status, error: i.error })) })); return { changes: summary(changes.list(session.session_id)), batches: summary(batches.list(session.session_id)) }; }
+      case 'inspect_changes': {
+        const session = db.prepare('SELECT session_id FROM god_runs WHERE id=?').get(ctx.runId);
+        const summary = rows => rows.map(({ id, title, status, items }) => ({
+          id, title, status, count: items.length, completed: items.filter(i => i.status === 'done').length,
+          unresolved: items.filter(i => !['done', 'pending'].includes(i.status)).map(i => ({
+            character_id: i.args.character_id, status: i.status, error: i.error,
+            ...(i.args.slot_id && { slot_id: i.args.slot_id, label: i.label }),
+          })),
+        }));
+        return { changes: summary(changes.list(session.session_id)), batches: summary(batches.list(session.session_id)) };
+      }
       case 'batch_characters': return batches.start(args, ctx);
       case 'read_character_source': {
         const c = character(args.character_id);
@@ -139,8 +154,8 @@ export function createGodTools(repo, world, services) {
       case 'end_town_effect': return world.endTownEffect(args.event_id, ctx);
       case 'inspect_work': return world.list(args.event_id);
       case 'list_capabilities': {
-        const matched=moduleToolCatalog().filter(t=>!args.module||t.module===args.module);
-        return {tools:matched,core:GOD_TOOLS.filter(t=>!moduleTool(t.function.name)).map(t=>({name:t.function.name,description:t.function.description})),...(args.module && args.module!=='神说' && !matched.length?{unavailable:true,note:'吾神，该模块没有接入，不能用其他模块写工具代替操作。'}:{})};
+        const matched = [...moduleToolCatalog(), { ...standingRecutCatalog, description: standingRecutTool.function.description }].filter(t => !args.module || t.module === args.module);
+        return {tools:matched,core:GOD_TOOLS.filter(t=>!moduleTool(t.function.name) && t.function.name !== STANDING_RECUT).map(t=>({name:t.function.name,description:t.function.description})),...(args.module && args.module!=='神说' && !matched.length?{unavailable:true,note:'吾神，该模块没有接入，不能用其他模块写工具代替操作。'}:{})};
       }
       default: {
         const entry = moduleTool(name);
@@ -187,6 +202,17 @@ export function createGodTools(repo, world, services) {
   const policy = createChangePolicy(db, services.api, services.generateReplacement, services);
   const frozenTools=new Set([...PREPARED_TOOLS,'regenerate_character_persona','apply_character_appearance','rewrite_world_setting','generate_scene_outfits','apply_angel_appearance','update_angel','generate_angel_outfits','regenerate_schedule','generate_diary','generate_emoji_prompt','generate_emoji_image','generate_emoji_images']);
   const applyOperation = async (item, ctx) => {
+    if (item.name === STANDING_RECUT) {
+      await services.standingRecut.verifyModel();
+      ctx.assertCurrent();
+      const running = db.prepare(`SELECT 1 FROM god_batches WHERE status='running' AND json_extract(items_json, '$[0].name')=? LIMIT 1`).get(STANDING_RECUT);
+      if (running) throw new Error('已有表情立绘重抠任务，请查看工作卡进度');
+      const operations = item.before.map(({ label, subject_name, ...args }) => ({ name: STANDING_RECUT, label, args }));
+      return batches.startOperations(operations, ctx, {
+        title: '批量重抠表情立绘', detached: true,
+        executeItem: (operation, { signal }) => services.standingRecut.run(operation.args, signal),
+      });
+    }
     if (frozenTools.has(item.name) && !item.replacement) throw new Error('旧版草稿未包含冻结结果，请重新生成');
     if (item.name==='update_character' && item.args.display_name!==undefined && !item.preview?.some(field=>field.label==='显示名称' && field.after===item.args.display_name)) throw new Error('旧版草稿未展示新名字，请重新生成');
     if (item.name==='recruit_character' && item.args.description===undefined) throw new Error('旧版招募草稿已失效，请重新提出招募要求');
@@ -218,7 +244,14 @@ export function createGodTools(repo, world, services) {
     }
   }
   async function dispatchOperation(item, ctx) {
-    if (policy.needsConfirmation(item)) return changes.create(ctx.runId, moduleTool(item.name)?.label || '资料修改', [item], ctx.signal);
+    if (policy.needsConfirmation(item)) {
+      if (item.name === STANDING_RECUT) {
+        const prepared = await changes.prepareItem(item, ctx.signal);
+        if (!prepared.before.length) return { status: 'not_started', note: '没有待重抠的表情立绘。' };
+        return changes.createPrepared(ctx.runId, '确认批量重抠表情立绘', [prepared]);
+      }
+      return changes.create(ctx.runId, moduleTool(item.name)?.label || '资料修改', [item], ctx.signal);
+    }
     if (PREPARED_TOOLS.has(item.name)) {
       const before = policy.snapshot(item);
       const prepared = await policy.prepare(item, ctx.signal, before);

@@ -23,6 +23,7 @@ import { getWorldIntegrationRule } from '../builtinRules.js';
 import { readStandingTouchLines } from './standingTouchSpeechRuntime.js';
 
 const CATEGORY = 'expression_standing';
+const RECUT_MODEL = 'IS-Net';
 export const PLAYER_STANDING_SUBJECT = 'player';
 const busyCharacters = new Set();
 const batchControls = new Map();
@@ -39,15 +40,17 @@ function standingStore(id) {
   const jobs = player ? 'player_expression_standing_jobs' : 'expression_standing_jobs';
   const args = player ? [] : [id];
   const slotOwner = player ? 'character_id IS NULL' : 'character_id=?';
+  const readSlot = slot => db.prepare(`SELECT * FROM expression_standings WHERE ${slotOwner} AND slot_id=?`).get(...args, slot);
   const jobOwner = player ? '' : 'character_id=? AND ';
   const jobScope = player ? '' : 'WHERE character_id=?';
   return {
     db,
     slots: () => db.prepare(`SELECT * FROM expression_standings WHERE ${slotOwner}`).all(...args),
+    slot: readSlot,
     ensure(slot) {
       db.prepare('INSERT OR IGNORE INTO expression_standings(character_id,slot_id) VALUES(?,?)')
         .run(player ? null : id, slot);
-      return db.prepare(`SELECT * FROM expression_standings WHERE ${slotOwner} AND slot_id=?`).get(...args, slot);
+      return readSlot(slot);
     },
     update(slot, fields, values = [], version) {
       const guard = version === undefined ? [] : [version];
@@ -199,11 +202,10 @@ export async function generateStandingPrompts(char, slots, requirement, persona,
   return new Map([[slots[0].id, frameStandingPrompt(prompt)]]);
 }
 
-async function commitImage(id, slot, buffer, { removeBg = true, source = true } = {}) {
-  const previous = ensureSlot(id, slot); // Deleted characters must never be resurrected by a late job.
+async function commitImage(id, slot, buffer, { removeBg = true, source = true, recutModel = null, signal, previous = ensureSlot(id, slot) } = {}) {
   const sourceBuffer = buffer;
-  const { output, bounds } = await prepareStandingImage(buffer, removeBg);
-  if (isPlayer(id) && !bounds) throw fail('图片没有可见内容');
+  const { output, bounds } = await prepareStandingImage(buffer, removeBg, { requireModel: !!recutModel, signal });
+  if ((isPlayer(id) || recutModel) && !bounds) throw fail('图片没有可见内容');
   const prefix = isPlayer(id) ? 'player' : `char_${id}`;
   const filename = `${prefix}_${slot.replace(':', '_')}_${randomUUID()}.png`;
   const dir = getImageDir(CATEGORY);
@@ -211,11 +213,13 @@ async function commitImage(id, slot, buffer, { removeBg = true, source = true } 
   const url = buildImageUrl(CATEGORY, filename);
   const sourceName = `source_${filename}`;
   try {
+    signal?.throwIfAborted();
     fs.writeFileSync(path.join(dir, filename), output);
     if (source) fs.writeFileSync(path.join(dir, sourceName), await sharp(sourceBuffer, { limitInputPixels: 67108864 }).png().toBuffer());
+    signal?.throwIfAborted();
     const result = standingStore(id).update(slot, `image_url=?,source_url=CASE WHEN ? IS NULL THEN source_url ELSE ? END,
-      bounds_json=?,status='done',error=NULL,version=version+1`,
-    [url, source ? sourceName : null, source ? buildImageUrl(CATEGORY, sourceName) : null, JSON.stringify(bounds)], previous.version);
+      bounds_json=?,status='done',error=NULL,version=version+1,recut_model=?`,
+    [url, source ? sourceName : null, source ? buildImageUrl(CATEGORY, sourceName) : null, JSON.stringify(bounds), recutModel], previous.version);
     if (!result.changes) throw fail('立绘已被修改或角色已删除，请刷新', 409);
   } catch (error) {
     for (const file of [filename, sourceName]) { try { fs.unlinkSync(path.join(dir, file)); } catch {} }
@@ -225,7 +229,54 @@ async function commitImage(id, slot, buffer, { removeBg = true, source = true } 
     if (old) { try { deleteImageFileByUrl(old); } catch { /* A stale file must not invalidate the committed image. */ } }
   }
   if (isPlayer(id)) invalidateGalleryCache();
-  notify(id);
+  if (!recutModel) notify(id);
+}
+
+export function listStandingRecutTargets(db = getDb()) {
+  const slots = new Map(listSlots(db).map(slot => [slot.id, slot.name]));
+  return db.prepare(`SELECT s.character_id, s.slot_id, s.version, s.image_url, s.source_url,
+      COALESCE(c.display_name, c.name, '玩家') AS subject_name
+    FROM expression_standings s LEFT JOIN characters c ON c.id=s.character_id
+    WHERE s.image_url IS NOT NULL AND s.image_url != '' AND s.recut_model IS NOT ?
+    ORDER BY s.character_id, s.slot_id`).all(RECUT_MODEL)
+    .filter(row => slots.has(row.slot_id))
+    .map(row => ({ ...row, label: `${row.subject_name} · ${slots.get(row.slot_id)}` }));
+}
+
+async function readStandingFile(url, signal) {
+  const prefix = buildImageUrl(CATEGORY, '');
+  if (!url?.startsWith(prefix)) return null;
+  const filename = decodeURIComponent(url.slice(prefix.length));
+  if (!filename || filename === '.' || filename === '..' || /[\\/<>:"|?*\u0000-\u001f]/u.test(filename)) return null;
+  const file = path.join(getImageDir(CATEGORY), filename);
+  try { return await fs.promises.readFile(file, { signal }); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!/\.png$/i.test(file)) return null;
+  try { return await fs.promises.readFile(file.replace(/\.png$/i, '.avif'), { signal }); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+}
+
+export async function recutExpressionStanding(target, signal) {
+  const id = target.character_id ?? PLAYER_STANDING_SUBJECT;
+  const slot = target.slot_id;
+  signal?.throwIfAborted();
+  assertIdle(id);
+  const previous = standingStore(id).slot(slot);
+  if (!previous || previous.version !== target.version || previous.image_url !== target.image_url || previous.source_url !== target.source_url) {
+    throw fail('立绘已变更，请根据当前图片重新提交', 409);
+  }
+  busyCharacters.add(id);
+  try {
+    const original = previous.source_url === previous.image_url ? null : await readStandingFile(previous.source_url, signal);
+    const buffer = original ?? await readStandingFile(previous.image_url, signal);
+    if (!buffer || (!original && !(await sharp(buffer, { limitInputPixels: 67108864 }).stats()).isOpaque)) {
+      throw fail('缺少可用的抠白前源图，已保留现有立绘');
+    }
+    await commitImage(id, slot, buffer, { source: !original, recutModel: RECUT_MODEL, signal, previous });
+  } finally {
+    busyCharacters.delete(id);
+    notify(id);
+  }
 }
 
 export function generateStandingTouchLines(char) {
@@ -466,7 +517,7 @@ export async function editStandingImage(id, slot, action, payload = {}) {
 export function deleteStanding(id, slot) {
   id = subjectId(id);
   assertIdle(id); const row = ensureSlot(id, slot);
-  standingStore(id).update(slot, "image_url=NULL,source_url=NULL,bounds_json=NULL,status='empty',error=NULL,version=version+1");
+  standingStore(id).update(slot, "image_url=NULL,source_url=NULL,bounds_json=NULL,status='empty',error=NULL,version=version+1,recut_model=NULL");
   for (const url of [row.image_url, row.source_url]) if (url) { try { deleteImageFileByUrl(url); } catch {} }
   if (isPlayer(id)) invalidateGalleryCache();
   notify(id);

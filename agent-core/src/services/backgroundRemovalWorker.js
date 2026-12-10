@@ -137,7 +137,9 @@ async function prepareSubject({ buffer: data, character }) {
     if (a > 8) visible = true;
     if (a < 8) transparent = true;
   }
-  if (!visible || !transparent) throw Error('模型未生成可用的透明轮廓');
+  if (!visible || !transparent) {
+    throw Object.assign(new Error('模型未生成可用的透明轮廓'), { code: 'UNUSABLE_SUBJECT_MASK' });
+  }
   return sharp(rgba, { raw: { width, height, channels: 4 } })
     .png()
     .toBuffer();
@@ -148,6 +150,6 @@ process.on('message', async data => {
   try {
     process.send({ output: await prepareSubject(data) });
   } catch (error) {
-    process.send({ error: error.message });
+    process.send({ error: error.message, code: error.code });
   }
 });

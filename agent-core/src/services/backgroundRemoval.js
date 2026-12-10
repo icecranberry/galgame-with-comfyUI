@@ -114,7 +114,8 @@ async function processSubject(buffer, { signal, character }) {
         else resolve(output);
       }
       function message(result) {
-        if (result.error) failed(Error(result.error));
+        if (result.code === 'UNUSABLE_SUBJECT_MASK') done(Object.assign(new Error(result.error), { code: result.code }));
+        else if (result.error) failed(Error(result.error));
         else done(null, result.output);
       }
       function exit(code) {
@@ -150,27 +151,30 @@ async function processSubject(buffer, { signal, character }) {
 
 /**
  * All automatic cutouts: prefer the locally installed anime-seg IS-Net model.
- * Missing/invalid weights never trigger a download. Runtime failures use the original
- * white-background algorithm, with a short cooldown before trying the model again.
- * Preserve authored alpha and propagate cancellation instead of silently falling back.
+ * Normal cutouts preserve authored alpha and fall back to the original white-background algorithm.
+ * Explicit model-only reprocessing always runs inference and requires a usable mask.
  */
-export async function removeImageBackground(buffer, { signal, character = false, tolerance = 28, softEdges = false, sampleBackdrop = false } = {}) {
+export async function removeImageBackground(buffer, { signal, character = false, tolerance = 28, softEdges = false, sampleBackdrop = false, requireModel = false } = {}) {
   signal?.throwIfAborted();
-  const image = sharp(buffer, { limitInputPixels: 67108864 });
-  const meta = await image.metadata();
-  if (meta.hasAlpha && !(await image.stats()).isOpaque) return image.png().toBuffer();
+  if (!requireModel) {
+    const image = sharp(buffer, { limitInputPixels: 67108864 });
+    const meta = await image.metadata();
+    if (meta.hasAlpha && !(await image.stats()).isOpaque) return image.png().toBuffer();
+  }
   const next = queue.then(async () => {
     try {
       return await processSubject(buffer, { signal, character });
     } catch (error) {
       signal?.throwIfAborted();
-      retryAfter = Date.now() + 60000;
-      console.warn('[backgroundRemoval] 模型不可用，使用原抠白算法（60 秒后重试）：', error.message);
+      if (error.code !== 'UNUSABLE_SUBJECT_MASK') retryAfter = Date.now() + 60000;
+      if (requireModel) throw new Error(`IS-Net 抠图失败：${error.message}`, { cause: error });
+      console.warn('[backgroundRemoval] 使用原抠白算法：', error.message);
       return null;
     }
   });
   queue = next.catch(() => {});
   const output = await next;
   signal?.throwIfAborted();
+  if (!output && requireModel) throw new Error('IS-Net 模型暂不可用，请稍后重试');
   return output ?? removeWhiteBackground(buffer, tolerance, softEdges, sampleBackdrop);
 }
