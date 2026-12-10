@@ -200,7 +200,8 @@ export async function buildApk() {
 
   // ── 便携 JDK 17 ──
   const JDK_DIR = resolve(TOOLCHAIN, "jdk17");
-  if (!existsSync(resolve(JDK_DIR, "bin", "java.exe"))) {
+  const javaExe = resolve(JDK_DIR, "bin", "java.exe");
+  if (!existsSync(javaExe)) {
     const jdkZip = resolve(CACHE_DIR, "openjdk17-win-x64.zip");
     if (!existsSync(jdkZip)) {
       const okDl = await fetchFirst([
@@ -212,6 +213,12 @@ export async function buildApk() {
     log("  解压 JDK...");
     if (existsSync(JDK_DIR)) rmSync(JDK_DIR, { recursive: true, force: true });
     if (!(await extractInto(jdkZip, JDK_DIR))) { warn("JDK 解压失败"); return null; }
+  }
+  if (process.platform === "win32") {
+    // 缓存中的 java.exe 可能继承 Low，导致 Gradle JVM 创建临时文件时被拒绝。
+    const icacls = resolve(process.env.SystemRoot || "C:\\Windows", "System32", "icacls.exe");
+    const result = await exec(icacls, [javaExe, "/setintegritylevel", "M"], { shell: false });
+    if (!result.ok) warn("无法恢复便携 JDK 的完整性标记，继续尝试构建 APK");
   }
   ok("JDK 17 就绪");
 
