@@ -210,6 +210,19 @@ function extractZip(zipPath, destDir) {
   ]);
 }
 
+async function resolvePortableNode(projectDir) {
+  const result = await exec("powershell.exe", [
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+    resolve(ROOT, "scripts", "repair-portable-node.ps1"),
+    "-ProjectRoot", projectDir, "-NodeOnly",
+  ], { shell: false, timeout: 120000 });
+  const executable = resolve(result.stdout.trim(), "node.exe");
+  if (!result.ok || !existsSync(executable)) {
+    throw new Error(`便携 Node.js 无法启动 npm 或主控后端：${result.stderr.trim()}`);
+  }
+  return executable;
+}
+
 /**
  * robocopy 复制目录
  */
@@ -274,6 +287,13 @@ async function main() {
   } else {
     ok("已有捆绑 Node.js，跳过");
   }
+  const bundledNode = await resolvePortableNode(ROOT);
+  const workingNodeDir = dirname(bundledNode);
+  const npmCli = resolve(workingNodeDir, "node_modules", "npm", "bin", "npm-cli.js");
+  const runNpm = (args, cwd) => exec(bundledNode, [npmCli, ...args], {
+    cwd, shell: false, print: true,
+    env: { PATH: `${workingNodeDir};${process.env.PATH}` },
+  });
 
   // ═══════════════════════════════════════════
   // [2/8] 便携 Python
@@ -365,19 +385,16 @@ async function main() {
   // ═══════════════════════════════════════════
   console.log(`  ${C.bold}[4/9]${C.reset} 预装 Node.js 依赖...`);
 
-  const npmCmd = resolve(NODE_DIR, "npm.cmd");
-
   // agent-core — 始终安装，确保依赖与 package.json 一致。
   // 不要预先删除或无条件重建原生模块：开发服务运行时 Windows 会锁住 .node 文件。
   log("agent-core npm install (~3-8min)...");
   {
     // canvas 的平台绑定属于 optionalDependencies，不能受本机 omit=optional 配置影响。
-    const r = await exec(npmCmd, ["install", "--include=optional", "--no-audit", "--no-fund"], { cwd: AGENT_CORE, print: true });
+    const r = await runNpm(["install", "--include=optional", "--no-audit", "--no-fund"], AGENT_CORE);
     if (!r.ok) { fail("agent-core npm install 失败!"); process.exit(1); }
 
     // 先验证现有绑定。大多数情况下 npm install 已经准备好依赖，且正在运行的
     // agent-core 可能持有这个文件；验证通过就不要碰它。
-    const bundledNode = resolve(NODE_DIR, "node.exe");
     const sqliteTestArgs = [
       "-e",
       "const Database=require('better-sqlite3');const db=new Database(':memory:');db.prepare('SELECT 1').get();db.close();",
@@ -387,10 +404,7 @@ async function main() {
     // 只有缺失或 ABI 不兼容时才重建。
     if (!sqliteSmokeTest.ok) {
       log("  现有 better-sqlite3 绑定不可用，尝试重建...");
-      const rebuild = await exec(npmCmd, ["rebuild", "better-sqlite3"], {
-        cwd: AGENT_CORE,
-        print: true,
-      });
+      const rebuild = await runNpm(["rebuild", "better-sqlite3"], AGENT_CORE);
       if (!rebuild.ok) {
         fail("better-sqlite3 原生绑定重建失败；请先关闭正在运行的 agent-core 后重试。");
         process.exit(1);
@@ -421,14 +435,14 @@ async function main() {
     try { rmSync(resolve(WEB_UI, "node_modules", ".cache"), { recursive: true, force: true }); } catch {}
   }
   {
-    const r = await exec(npmCmd, ["install", "--no-audit", "--no-fund"], { cwd: WEB_UI, print: true });
+    const r = await runNpm(["install", "--no-audit", "--no-fund"], WEB_UI);
     if (!r.ok) { fail("web-ui npm install 失败!"); process.exit(1); }
     ok("web-ui 完成");
   }
 
   // vite build —— 始终重新构建，确保 public/ 与源码一致
   log("vite build (~1min)...");
-  const buildResult = await exec(npmCmd, ["run", "build"], { cwd: WEB_UI, print: true });
+  const buildResult = await runNpm(["run", "build"], WEB_UI);
   if (!buildResult.ok) {
     fail("vite build 失败!");
     process.exit(1);
@@ -541,7 +555,7 @@ async function main() {
   const CUTOUT_MODEL_DOWNLOAD = resolve(CACHE_DIR, "isnetis.onnx.download");
   log("准备动画素材抠图模型 IS-Net (~168 MiB)...");
   const { createHash } = await import("node:crypto");
-  const { copyFileSync, createReadStream, createWriteStream, renameSync, rmSync, statSync: statFileSync } = await import("node:fs");
+  const { copyFileSync, createReadStream, renameSync, statSync: statFileSync } = await import("node:fs");
   const { pipeline } = await import("node:stream/promises");
   async function validCutoutModel(file) {
     try {
@@ -690,7 +704,7 @@ async function main() {
   log("创建 shallow clone (保留 .git 用于版本更新)...");
   const GITHUB_REPO_URL = "https://github.com/icecranberry/galgame-with-comfyUI.git";
   // depth=50 覆盖足够历史，确保用户端 git describe / checkout tag 不出问题
-  const cloneResult = await exec("git", ["clone", "--depth", "50", ROOT, RELEASE_DIR]);
+  const cloneResult = await exec("git", ["clone", "--no-local", "--depth", "50", ROOT, RELEASE_DIR], { shell: false });
   let hasGit = cloneResult.ok;
 
   if (!hasGit) {
@@ -736,7 +750,7 @@ async function main() {
     if (!rcOk) { fail("node_modules 复制失败!"); process.exit(1); }
 
     // 对最终复制结果再验证一次，防止复制规则或文件锁导致原生绑定遗漏。
-    const releaseNode = resolve(RELEASE_DIR, "runtime", "nodejs", "node.exe");
+    const releaseNode = await resolvePortableNode(RELEASE_DIR);
     const releaseCore = resolve(RELEASE_DIR, "agent-core");
     const releaseSqliteTest = await exec(releaseNode, [
       "-e",
@@ -818,6 +832,8 @@ async function main() {
     "【使用步骤】",
     "1. 双击运行 邻舍.EXE.exe",
     "   请完整解压发布包，保留 EXE 同级的 _linshe_launcher 依赖目录。",
+    "   若启动仍提示 EPERM / lstat 盘符根目录，请退出启动器，在安装目录用 PowerShell 运行：",
+    "   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\repair-portable-node.ps1",
     "2. 在「设置」中配置 ComfyUI 启动器路径",
     "3. 返回「首页」点击「启动」",
     "4. 浏览器访问 http://localhost:3099 支持手机端网页访问，网页地址在日志中显示",
@@ -853,11 +869,10 @@ async function main() {
     unlinkSync(zipFile);
   }
 
-  // 使用 PowerShell Compress-Archive（Windows 内置，无需额外依赖）
-  const zipResult = await exec("powershell", [
-    "-NoProfile", "-Command",
-    `Compress-Archive -Path '${RELEASE_DIR}\\*' -DestinationPath '${zipFile}' -Force`
-  ]);
+  // Windows tar 会保留 .git 等隐藏目录，供解压后的启动器切换版本。
+  const zipResult = await exec("tar.exe", ["-a", "-cf", zipFile, "-C", RELEASE_DIR, "."], {
+    shell: false, print: true,
+  });
   if (!zipResult.ok) { fail("zip 创建失败!"); process.exit(1); }
 
   const { statSync } = await import("node:fs");

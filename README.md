@@ -57,6 +57,14 @@
 
 整合包包含便携运行时、依赖和前端产物。Android 端连接电脑上的服务，需保持电脑运行并处于同一局域网；APK 以对应版本的发布附件为准，详见 [Android 说明](./android-shell/README.md)。
 
+从 4.8 用原启动器升级时，如果安装依赖或启动主控报 `EPERM` 和 `lstat` 盘符根目录，请先退出启动器和服务，把 [repair-portable-node.ps1](./scripts/repair-portable-node.ps1) 放进旧安装根目录，再从该目录运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\repair-portable-node.ps1
+```
+
+修复成功后重新打开原启动器，在「版本」页切换到 4.9。如果已经切换成功但构建失败，点击「强制重新构建」。脚本恢复应用 EXE 的正常 Windows 完整性标记，原有便携 Node 版本、数据和设置继续使用。完整解压 4.9 后遇到同一错误时，可直接运行包内 `scripts` 目录下的同名脚本。
+
 ### 源码运行
 
 以下为 **Windows PowerShell** 步骤。环境建议与打包脚本对齐：**Node.js 22.18+（22.x）**、**Python 3.12（含 venv）**、**Git**。
