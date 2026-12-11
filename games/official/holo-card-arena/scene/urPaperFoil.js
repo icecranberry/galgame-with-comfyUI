@@ -36,8 +36,7 @@ export function drawUrSceneReflection(c, tilt, lift, time, hasSubject, face) {
   c.restore()
 }
 
-export function createUrEmbossing(plate, mask, forPaper) {
-  const face = engraveUrSubject(mask, plate)
+export function createUrEmbossing(plate, mask, forPaper, face = engraveUrSubject(mask, plate)) {
   if (!forPaper) return { face }
   const silhouette = document.createElement('canvas')
   silhouette.width = mask.width

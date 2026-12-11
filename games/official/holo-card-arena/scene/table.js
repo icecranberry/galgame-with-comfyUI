@@ -480,7 +480,8 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   for (const [i, slot] of slots.entries()) {
     const { f, x, y, z, roll, scale, yaw } = slot
     const card = HoloCard3D(prints, f, {
-      printWidth, backFacing: !!f.mystery, fullBack: false, flatFront: f.compactArtwork,
+      printWidth, backFacing: !!f.mystery, fullBack: false,
+      flatFront: f.compactArtwork && (options.preview || f.rarity !== 'UR' || !(f.sceneSubjectUrl || f.cutoutUrl)),
       compactEffects: f.compactArtwork ? options.preview ? 'display' : 'battle' : undefined,
     })
     board.add(card)

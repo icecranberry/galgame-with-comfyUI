@@ -51,7 +51,7 @@ export default function register(ctx) {
   }
   function versionPrintAssets(card, assets = new Map()) {
     if (!ctx.holoCards?.printAssetUrl) return card
-    for (const field of ['artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait']) {
+    for (const field of ['artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait', 'seriesArt']) {
       const url = card[field]
       if (!url?.startsWith('/')) continue
       if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url))

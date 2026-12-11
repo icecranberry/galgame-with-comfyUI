@@ -3,20 +3,22 @@ import { classNames } from '../classes.mjs'
 import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
 import { printSRDisc, reflectSRDisc, drawSRFrame, SR_CYAN, SR_SUBJECT_TOP } from './srPressFoil.js'
-import { createSsrGuide, registerSsrInk, registerSsrInkAsync, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
+import { createSsrGuide, registerSsrInkAsync, drawSsrFrame, drawSsrFittings, drawSsrAtmosphere } from './ssrPress.js'
 import { createUrEmbossing, drawUrEmbossing, drawUrSceneReflection } from './urPaperFoil.js'
-import { registerUrFeatures } from './urSubjectEtching.js'
+import { registerUrFeatures, engraveUrSubjectAsync } from './urSubjectEtching.js'
+import { ResourceBudget, canvasBytes } from './resourceBudget.js'
 import { drawUrBezel } from './urBezel.js'
 import { drawBreakoutSubject, drawSubject, subjectArt } from './subjectArt.js'
 import { TITANIUM_ACCENT, paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim,
   clipTitaniumWindow, shadeTitaniumWindow, insetTitaniumPainting, drawTitaniumArmor, silverStamp,
   paintSpotPlate, paintArchiveFoilArea, reflectStandardFront, drawTitaniumKiraFoil } from './standardPrint.js'
 import { drawArchiveFoil } from './archiveFoil.js'
-import { UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
+import { UR_CAST_RISE, UR_PORTRAIT_MARGIN, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar, kiraInkLayout, kiraNamePass, rollFoilStat } from './kiraFoil.js'
 import { reelDigit } from './statReel.js'
 import { PRINT_YELLOW, SERIES_ACCENTS } from './palette.js'
 import { packTearTeeth } from './packTear.js'
+import { InspectionAssets } from './inspectionWarmup.js'
 export const RANKS = ['N', 'R', 'SR', 'SSR', 'UR']
 export const INKS = ['#cbd1dc', TITANIUM_ACCENT, SR_CYAN, '#cf9bff', '#e1fa51']
 export const TITLES = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
@@ -537,18 +539,39 @@ function packPrint(c, { id: series, accent, name }, img) {
   }
 }
 class ImageBank {
-  constructor(loadImage) {
+  constructor(loadImage, imageBudget = 160 * 1024 * 1024, resourceBudget) {
     this.images = new Map()
     this.displayImages = new Map()
     this.loadImage = loadImage
     this.pending = new Set()
     this.failed = new Set()
+    this.imageBudget = imageBudget
+    this.imageSizes = new Map()
+    this.resourceBudget = resourceBudget || new ResourceBudget(imageBudget)
+    this.analysis = new Map()
+    this.live = true
+    this.prefetched = new InspectionAssets(16 * 1024 * 1024, this.resourceBudget)
   }
-  get(url) {
+  trackRequired(url, promise) {
+    this.pending.add(promise)
+    promise.then(image => {
+      this.pending.delete(promise)
+      if (!image) this.failed.add(url)
+      else this.failed.delete(url)
+    })
+    return promise
+  }
+  get(url, optional = false) {
     if (!url) return Promise.resolve(null)
     const display = url.endsWith('&display=hd')
     const images = display ? this.displayImages : this.images
-    if (images.has(url)) return images.get(url)
+    if (images.has(url)) {
+      const cached = images.get(url)
+      this.resourceBudget.touch(cached)
+      images.delete(url)
+      images.set(url, cached)
+      return optional ? cached : this.trackRequired(url, cached)
+    }
     let promise
     if (this.loadImage) {
       promise = Promise.resolve().then(() => this.loadImage(url)).catch(() => null)
@@ -557,30 +580,97 @@ class ImageBank {
       img.crossOrigin = 'anonymous'
       img.decoding = 'async'
       promise = new Promise(resolve => {
+        let objectUrl
+        const release = () => { if (objectUrl) URL.revokeObjectURL(objectUrl) }
         const failed = () => {
+          release()
           if (images.get(url) === promise) images.delete(url)
           resolve(null)
         }
-        img.onload = () => img.decode().then(() => resolve(img), failed)
+        img.onload = () => img.decode().then(() => { release(); resolve(img) }, failed)
         img.onerror = failed
+        const prefetched = this.prefetched.take(url)
+        if (prefetched) void prefetched.then(blob => {
+          if (blob) objectUrl = URL.createObjectURL(blob)
+          img.src = objectUrl || url
+        }).catch(failed)
+        else img.src = url
       })
-      img.src = url
     }
     images.set(url, promise)
-    this.pending.add(promise)
+    if (!optional) this.trackRequired(url, promise)
     promise.then(image => {
-      this.pending.delete(promise)
-      if (!image) this.failed.add(url)
-      else this.failed.delete(url)
+      if (image) this.failed.delete(url)
+      if (this.live && image && images.get(url) === promise) {
+        this.imageSizes.set(url, image.width * image.height * 4)
+        this.resourceBudget.set(promise, image.width * image.height * 4, () => {
+          if (images.get(url) === promise) images.delete(url)
+          this.imageSizes.delete(url)
+        }, 2)
+        this.trim()
+      }
     })
-    if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value)
+    if (images.size > (display ? 8 : 48)) {
+      const oldest = images.keys().next().value
+      this.resourceBudget.delete(images.get(oldest))
+      this.imageSizes.delete(oldest)
+      images.delete(oldest)
+    }
     return promise
+  }
+  trim() {
+    const entries = [...this.images, ...this.displayImages]
+    const urls = new Set(entries.map(([url]) => url))
+    for (const url of this.imageSizes.keys()) if (!urls.has(url)) this.imageSizes.delete(url)
+    let bytes = [...this.imageSizes.values()].reduce((sum, size) => sum + size, 0)
+    for (const [url, promise] of entries) {
+      if (bytes <= this.imageBudget) break
+      bytes -= this.imageSizes.get(url) || 0
+      this.imageSizes.delete(url)
+      this.resourceBudget.delete(promise)
+      this.images.delete(url)
+      this.displayImages.delete(url)
+    }
+  }
+  findAnalysis(key) {
+    const value = this.analysis.get(key)
+    if (value) this.resourceBudget.touch(value)
+    return value
+  }
+  rememberAnalysis(key, value) {
+    if (!this.live) return
+    const old = this.analysis.get(key)
+    if (old) this.resourceBudget.delete(old)
+    this.analysis.set(key, value)
+    this.resourceBudget.set(value, canvasBytes(Object.values(value)), () => this.analysis.delete(key), 2)
+    while (this.analysis.size > 48) {
+      const key = this.analysis.keys().next().value
+      this.resourceBudget.delete(this.analysis.get(key))
+      this.analysis.delete(key)
+    }
+  }
+  analyze(kind, target, source, separate, live) {
+    // The host intentionally disallows workers. Keep the same pixel algorithms
+    // and yield between passes, including normal inspection and catalog prints.
+    return kind === 'ssr' ? registerSsrInkAsync(target, source, separate, live)
+      : engraveUrSubjectAsync(target, source, live)
+  }
+
+  prefetch(urls) {
+    this.prefetched.retain(urls.filter(url => !this.images.has(url) && !this.displayImages.has(url)))
   }
   async ready() {
     while (this.pending.size) await Promise.all([...this.pending])
     if (this.failed.size) throw new Error('卡面素材未能完整加载，请检查连接后重试。')
   }
-  dispose() { this.images.clear(); this.displayImages.clear(); this.failed.clear() }
+  dispose() {
+    this.live = false
+    for (const entry of [...this.images.values(), ...this.displayImages.values(), ...this.analysis.values()])
+      this.resourceBudget.delete(entry)
+    this.analysis.clear()
+    this.images.clear(); this.displayImages.clear(); this.failed.clear()
+    this.imageSizes.clear(); this.prefetched.retain([])
+  }
 }
 
 function drawUrGrade(c, right) {
@@ -775,7 +865,7 @@ function printContext(canvas) {
 
 // The WebGL face samples the three registered plates at independent UVs; the
 // paper renderer draws the same plates in print order when WebGL is unavailable.
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRegistration = false } = {}) {
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false } = {}) {
   const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1)
   const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
   const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
@@ -800,7 +890,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
   const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : (!flat && (layeredOutput || inspect || rank >= 3)) ? {
     hud: canvas(),
     subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
-    subjectFoil: rank === 4 ? (figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1)) : null,
+    subjectFoil: rank === 4 ? (figureUrl && !compactBattle ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1)) : null,
     ssrGuide: rank === 3 ? createSsrGuide() : null,
     scene: rank > 2 || inspect ? canvas(artWidth) : null,
     accentColor: accent,
@@ -810,8 +900,8 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
   if (layers && numberPlate) layers.numberPlate = numberPlate
   if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank)
   let live = true, sceneArt = null, figure = null
-  let embossing = null, embossedFigure = null
-  let guideSource = null, guideBackdrop = null, faceCenter = { x:.50, y:.25 }
+  let embossing = null
+  let faceCenter = { x:.50, y:.25 }
   const seed = seedFor(card.id)
   function ground(c) {
     if (rank === 4 && figure && !figure.transparent) drawCover(c, figure.image, 0, 0, WIDTH, HEIGHT, 0.12)
@@ -836,6 +926,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     drawSubject(c, figure, margin, 30, WIDTH - 2 * margin, HEIGHT * 1.02, rank === 2 ? SR_SUBJECT_TOP : undefined)
   }
   function drawPaper(c, tilt = 0, lift = 0, time = 0, sweep = 1, frame) {
+    const rise = rank === 4 && figure?.transparent ? (frame?.portraitLift || 0) * UR_CAST_RISE : 0
     if (rank === 4) {
       const room = (1 - UR_SCENE_CROP) / (2 * UR_SCENE_TRAVEL)
       tilt = Math.max(-room,Math.min(room,tilt))
@@ -878,6 +969,14 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
       if (!flat) drawSsrAtmosphere(c,time,tilt,lift,faceCenter,activeFoil)
       drawSsrFrame(c,tilt,lift,time,activeFoil)
     }
+    if (rise) {
+      // Only the top of the character plate may cross the trim.
+      c.restore()
+      c.save()
+      c.beginPath()
+      c.rect(0, -HEIGHT * rise, WIDTH, HEIGHT * (1 + rise))
+      c.clip()
+    }
     c.save()
     if (rank === 2 && figure?.transparent) {
       const scale = c.getTransform().a
@@ -889,13 +988,13 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     if (figure) {
       if (flat) portrait(c)
       else if (rank === 4) {
-        c.translate(WIDTH * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED))
+        c.translate(WIDTH * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED - rise))
         c.scale(1 + 2 * UR_SUBJECT_BLEED, 1 + 2 * UR_SUBJECT_BLEED)
         c.save()
         c.shadowColor='rgba(41,43,66,.24)'
         c.shadowBlur=layers.subject.width*.009
         c.shadowOffsetX=(.007-tilt*.024)*c.canvas.width
-        c.shadowOffsetY=(.009-lift*.024)*c.canvas.height
+        c.shadowOffsetY=(.009-lift*.024)*c.canvas.height + rise * HEIGHT * c.getTransform().d * .24
         c.drawImage(layers.subject, 0, 0, WIDTH, HEIGHT)
         c.restore()
         if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time, Boolean(card.isFoil && sweep > 0))
@@ -930,26 +1029,9 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
           c.translate(WIDTH * UR_SUBJECT_BLEED, HEIGHT * UR_SUBJECT_BLEED)
         }
         portrait(c)
-        if (rank === 4 && figure.transparent && embossedFigure !== figure) {
-          embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput)
-          layers.featureCenter = embossing.face
-          embossedFigure = figure
-        }
         c.restore()
       }
-      if (rank === 4 && !layers.hasSubject && (!figureUrl || figure) && (figure || sceneArt) && guideSource !== (figure || sceneArt)) {
-        layers.featureCenter=registerUrFeatures(layers.scene)
-        guideSource=figure || sceneArt
-      }
-      if (rank === 3 && !deferRegistration) {
-        const source = figure || sceneArt
-        const backdrop = figure?.transparent ? null : sceneArt
-        if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
-          faceCenter = registerSsrInk(layers.ssrGuide, figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent)
-          guideSource = source
-          guideBackdrop = backdrop
-        }
-      }
+
     }
     if (!layeredOutput) drawPaper(printContext(sheet))
   }
@@ -960,7 +1042,10 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
       const reflection = makeCanvas(layers.mask.width, layers.mask.height)
       embossing = { ...layers, face: layers.featureCenter, reflection, ctx: reflection.getContext('2d') }
     }
-    return { canvas: sheet, drawPaper, dispose() {} }
+    return { canvas: sheet, drawPaper,
+      get bytes() { return canvasBytes([sheet, ...Object.values(layers), ...Object.values(embossing || {})]) },
+      dispose() {},
+    }
   }
   const assets = []
   paint()
@@ -995,15 +1080,58 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
   const paperFace = flatReveal ? flatRevealFace(sheet, card, rank)
     : !flat && (inspect || (rank >= 3 && !layeredOutput)) ? drawPaper
     : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
-  const registration = deferRegistration && rank === 3 ? Promise.all(assets).then(async loaded => {
-    if (live && (figure || sceneArt)) {
-      faceCenter = await registerSsrInkAsync(layers.ssrGuide,
-        figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent, () => live)
-      if (live) onChange()
+  const registration = Promise.all(assets).then(async loaded => {
+    if (!live || !layers || rank < 3 || !(figure || sceneArt)) return loaded
+    if (compactBattle) {
+      // The mobile battle shader samples the printed silhouette directly.
+      figure = figure ? { transparent: figure.transparent } : null
+      sceneArt = null
+      return loaded
+    }
+    const key = JSON.stringify([rank, size, subjectWidth, sceneUrl, figureUrl, card.cutoutUrl,
+      card.fallbackPortrait, Boolean(figure?.transparent)])
+    const cached = bank.findAnalysis(key)
+    const copy = source => {
+      const result = makeCanvas(source.width, source.height)
+      result.getContext('2d').drawImage(source, 0, 0)
+      return result
+    }
+    if (rank === 3) {
+      if (cached) {
+        layers.ssrGuide.getContext('2d').drawImage(cached.guide, 0, 0)
+        faceCenter = cached.face
+      } else {
+        faceCenter = await bank.analyze('ssr', layers.ssrGuide,
+          figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent, () => live)
+        if (live && faceCenter) bank.rememberAnalysis(key, { guide: copy(layers.ssrGuide), face: faceCenter })
+      }
+    } else if (figure?.transparent) {
+      let face = cached?.face
+      if (cached) layers.subjectFoil.getContext('2d').drawImage(cached.mask, 0, 0)
+      else {
+        face = await bank.analyze('ur', layers.subjectFoil, layers.subject, false, () => live)
+        if (live && face) bank.rememberAnalysis(key, { mask: copy(layers.subjectFoil), face })
+      }
+      if (live && face) {
+        embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput, face)
+        layers.featureCenter = face
+      }
+    } else {
+      layers.featureCenter = cached?.face || registerUrFeatures(layers.scene)
+      if (!cached) bank.rememberAnalysis(key, { face: layers.featureCenter })
+    }
+    if (live) {
+      if (!layeredOutput) drawPaper(printContext(sheet))
+      onChange()
+      // All painting sources have settled. Dynamic high-rarity fronts sample
+      // their retained layers, so idle thumbnails need not pin decoded originals.
+      figure = figure ? { transparent: figure.transparent } : null
+      sceneArt = null
     }
     return loaded
-  }) : null
-  const ready = () => registration ?? Promise.all(assets)
+  })
+  const ready = () => registration
+
   async function snapshot() {
     if (!(await ready()).every(Boolean) || !live) return null
     if (flat || rank < 3) return { images: { face: sheet } }
@@ -1012,7 +1140,10 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask })
     return { images, meta: { hasFigure: !!figure, transparent: !!figure?.transparent, faceCenter, featureCenter: layers.featureCenter } }
   }
-  return { canvas: sheet, layers, drawPaper:paperFace, ready, snapshot, dispose() { live = false } }
+  return { canvas: sheet, layers, drawPaper:paperFace, ready, snapshot,
+    get bytes() { return canvasBytes([sheet, ...Object.values(layers || {}), ...Object.values(embossing || {})]) },
+    dispose() { live = false; figure = sceneArt = null },
+  }
 }
 
 function flatRevealFace(sheet, card, rank) {
@@ -1023,31 +1154,62 @@ function flatRevealFace(sheet, card, rank) {
   }
 }
 
-export function createPrints({ loadImage } = {}) {
-  const bank = new ImageBank(loadImage)
+export function createPrints({ loadImage, imageBudget, resourceBudget } = {}) {
+  const bank = new ImageBank(loadImage, imageBudget, resourceBudget)
   let fibres
   const backMasks = new Map()
   const backPlates = new Map()
   return {
     anisotropy: 1,
     ready: () => bank.ready(),
+    get loading() { return bank.pending.size > 0 },
+    prefetchArtwork(cards) {
+      bank.prefetch([...new Set(cards.flatMap(card => [
+        card.previewUrl, card.artUrl, card.sceneSubjectUrl, card.cutoutUrl,
+      ]).filter(Boolean))])
+    },
+    inspectionBytes(card, size) {
+      // Conservative working estimate for a speculative sheet, including spare
+      // paint surfaces/registration scratch. This is not total browser/GPU memory.
+      const pixels = width => width * Math.ceil(width * HEIGHT / WIDTH) * 4
+      const rank = rarity(card), artWidth = Math.min(size, 2048)
+      const subjectWidth = rank === 4
+        ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN)))
+        : artWidth
+      return pixels(size) * 2 + (rank >= 2 ? pixels(subjectWidth) + pixels(artWidth) : pixels(Math.min(size, 1024))) + 12 * 1024 * 1024
+    },
     detailWidth: 1024,
     tableWidth: 512,
     backMask(rank) {
       if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank))
       return backMasks.get(rank)
     },
-    sheet(kind, data = {}, width = 1024, onChange = () => {}, stored, options) {
+    sheet(...args) {
+      const sheet = this.makeSheet(...args)
+      if (sheet.ready && !args[5]?.speculative) {
+        const work = Promise.resolve(sheet.ready())
+        bank.pending.add(work)
+        work.then(() => bank.pending.delete(work), () => bank.pending.delete(work))
+      }
+      return sheet
+    },
+    makeSheet(kind, data = {}, width = 1024, onChange = () => {}, stored, options) {
+      // Speculative failures belong to that prepared sheet, not the active
+      // scene's readiness gate. A later explicit request can retry normally.
+      const sourceBank = options?.speculative ? { get: url => bank.get(url, true),
+        findAnalysis: key => bank.findAnalysis(key), rememberAnalysis: (key, value) => bank.rememberAnalysis(key, value),
+        analyze: (...args) => bank.analyze(...args) } : bank
       const isFront = ['front', 'flat-front', 'flat-reveal-front', 'layers', 'inspect-front', 'webgl-front'].includes(kind)
       const size = Math.max(128, Math.round(width))
       if (stored?.images.face) {
         const face = stored.images.face
         const sheet = makeCanvas(face.width, face.height)
         sheet.getContext('2d').drawImage(face, 0, 0)
-        return { canvas: sheet, drawPaper: flatFoilFace(sheet, data, rarity(data)), dispose() {} }
+        return { canvas: sheet, drawPaper: flatFoilFace(sheet, data, rarity(data)),
+          get bytes() { return canvasBytes([sheet]) }, dispose() {} }
       }
       if (isFront && !data.mystery && rarity(data) >= 2) {
-        return FullArtCardTemplate(bank, data, size, kind, onChange, stored, options)
+        return FullArtCardTemplate(sourceBank, data, size, kind, onChange, stored, options)
       }
       const rank = rarity(data)
       const foil = !!(isFront && !data.mystery && data.isFoil)
@@ -1122,10 +1284,10 @@ export function createPrints({ loadImage } = {}) {
         const resident = data.artUrl !== seriesPlate ? data.artUrl : ''
         const target = pack ? pack.coverUrl : data.cutoutUrl || resident
         const update = () => { if (live) { paint(); onChange() } }
-        assets.push(printImage(bank, data, target).then(async image => {
+        assets.push(printImage(sourceBank, data, target).then(async image => {
           const preferred = !target || Boolean(image)
           const source = !image && live && kind === 'front' && resident ? resident : target
-          if (source !== target) image = await printImage(bank, data, source)
+          if (source !== target) image = await printImage(sourceBank, data, source)
           if (live && image) {
             if (kind === 'pack') art = image
             else subject = subjectArt(image, source === data.fallbackPortrait)
@@ -1134,7 +1296,7 @@ export function createPrints({ loadImage } = {}) {
           return preferred
         }))
         if (kind === 'front' && classNames[data.classId]) {
-          assets.push(bank.get('./assets/street/' + data.classId + '.png').then(image => {
+          assets.push(sourceBank.get('./assets/street/' + data.classId + '.png').then(image => {
             if (live && image) { emblem = image; update() }
             return Boolean(image)
           }))

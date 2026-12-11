@@ -1,3 +1,5 @@
+import { runPrintSteps } from './resourceBudget.js'
+
 // Compact registration plate for paintings that already contain their subject.
 // R estimates foreground continuity across ink edges; G protects the face and nearby skin.
 // The visible RGB always comes from the original high-resolution plates.
@@ -18,16 +20,8 @@ export function registerSsrInk(guide, source, separate) {
   return step.value
 }
 
-export async function registerSsrInkAsync(guide, source, separate, live) {
-  const steps = registerSsrInkSteps(guide, source, separate)
-  while (live()) {
-    const step = steps.next()
-    if (step.done) return step.value
-    // Let canvas copies finish and input/animation run between CPU passes.
-    await new Promise(resolve => setTimeout(resolve, 16))
-  }
-  steps.return()
-  return null
+export function registerSsrInkAsync(guide, source, separate, live) {
+  return runPrintSteps(registerSsrInkSteps(guide, source, separate), live)
 }
 
 function* registerSsrInkSteps(guide, source, separate) {

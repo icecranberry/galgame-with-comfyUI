@@ -41,7 +41,7 @@
   background: #17111f; color: #fff4bf; font-size: clamp(20px, 3.7vw, 58px); line-height: 1.25;
   transform: rotate(-6deg); overflow-wrap: anywhere; box-shadow: 5px 5px 0 #fff4bf; opacity: 0;
 }
-.battle-entry-enemy strong { left: auto; right: 12%; bottom: auto; top: 22%; color: #ece0ff; transform: rotate(6deg); }
+.battle-entry-enemy strong { left: auto; right: 12%; color: #ece0ff; transform: rotate(6deg); }
 .battle-entry-seam {
   position: absolute; left: calc(50% - 2px); top: -30%; width: 4px; height: 160%;
   background: #fff4bf; transform: rotate(22deg); box-shadow: 0 0 22px #fff4bf;

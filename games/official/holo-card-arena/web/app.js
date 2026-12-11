@@ -95,6 +95,12 @@
     catalogToolbar = $('catalog-toolbar')
   const compactCards = matchMedia('(max-width: 700px) and (orientation: portrait), (max-height: 520px) and (pointer: coarse)')
   const touchStage = matchMedia('(pointer: coarse), (max-width: 700px)')
+  const resourceBudget = new window.HoloStage.ResourceBudget((touchStage.matches ? 144 : 256) * 1024 * 1024)
+  function syncResourceBudget() {
+    resourceBudget.limit = (touchStage.matches ? 144 : 256) * 1024 * 1024
+    resourceBudget.trim()
+  }
+  touchStage.addEventListener('change', syncResourceBudget)
   const phonePortrait = matchMedia('(max-width: 700px) and (orientation: portrait)')
   const p = {
     s: null,
@@ -157,6 +163,9 @@
     inspectionVoiceTimer,
     inspectionClassPending = false,
     inspectionPreloadFrame,
+    inspectionPreloadTimer,
+    inspectionPreloadGeneration = 0,
+    inspectionBrowseDirection = 1,
     tiltRequested = false,
     healthLayer,
     impactBadge,
@@ -173,7 +182,8 @@
   let catalogPage = null,
     catalogError = '',
     cardLoadObserver,
-    thumbnailVisibility
+    thumbnailVisibility,
+    thumbnailViews
   const filters = {
     catalog: { rarity: '', classId: '' },
     team: { seriesId: '', rarity: '', classId: '' },
@@ -218,6 +228,17 @@
   const catalogPages = new Map()
   const catalogFreshMs = 30_000
   const thumbnails = new Map()
+  // Usage follows the artwork when it moves between a page and an idle pool.
+  // Only actual viewport visits promote a print above decoded source images.
+  const artworkVisits = new WeakMap()
+  function markArtworkViewed(item) {
+    const artwork = item.print || item.image
+    if (item.visible && artwork) artworkVisits.set(artwork, resourceBudget.touch(artwork))
+  }
+  function retainArtwork(key, artwork, bytes, evict) {
+    const viewed = artworkVisits.get(artwork)
+    resourceBudget.set(key, bytes, evict, viewed ? 3 : 0, viewed)
+  }
   // Keep the actual manager bodies (including scroll containers and loaded rows).
   // Only the active body owns #sheet-body; hidden bodies never participate in queries.
   const managerPages = new Map()
@@ -228,15 +249,16 @@
   function takeIdleThumbnail(url) {
     const image = idleThumbnails.get(url)
     idleThumbnails.delete(url)
+    resourceBudget.delete(image)
     return image
   }
   function disposeThumbnail(image) {
+    resourceBudget.delete(image)
     if (image?.dataset.blobUrl) URL.revokeObjectURL(image.dataset.blobUrl)
   }
-  // Keep detached prints intact: their artwork can finish loading and foil animation
-  // resumes on reattachment. High rarities retain several drawing surfaces per print.
+  // Retain the static first frame across page switches. No live foil layers or
+  // animation remain after composition, so each print owns one drawing surface.
   const idlePrints = new Map()
-  let idlePixels = 0
   // Only one manager is connected at a time. Move its real drawing surface
   // between retained pages instead of retaining one decoded copy per page.
   // Simultaneously visible slots (the roster and its pool) remain independent.
@@ -244,6 +266,7 @@
     for (const [cell, owner] of thumbnails) {
       if (cell === target || cell.isConnected || !owner[field] || !matches(owner)) continue
       const artwork = owner[field]
+      resourceBudget.delete(owner)
       owner[field] = null
       owner.ticket = null
       return artwork
@@ -261,45 +284,63 @@
     const entry = idlePrints.get(key)
     if (!entry) return null
     idlePrints.delete(key)
-    idlePixels -= entry.pixels
+    resourceBudget.delete(entry)
     return entry.print
+  }
+  function printBytes(print, card) {
+    return print.bytes ?? print.canvas.width * print.canvas.height * 4 *
+      (print.surfaces ?? (['SSR', 'UR'].includes(card.rarity) ? 8 : card.isFoil ? 3 : 1))
   }
   function releasePrint(item) {
     if (!item?.print) return
     const { print, key } = item
     item.print = null
-    print.setActive?.(false)
     print.canvas.remove()
     if (disposed || !key) {
       print.dispose()
       return
     }
     takeIdlePrint(key)?.dispose()
-    const surfaces = ['SSR', 'UR'].includes(item.card.rarity) ? 8 : item.card.isFoil ? 3 : 1
-    const pixels = print.canvas.width * print.canvas.height * surfaces
-    idlePrints.set(key, { print, pixels })
-    idlePixels += pixels
-    const budget = 12 * 1024 * 1024
-    while (idlePixels > budget) takeIdlePrint(idlePrints.keys().next().value).dispose()
+    const entry = { print }
+    idlePrints.set(key, entry)
+    retainArtwork(entry, print, printBytes(print, item.card), () => {
+      if (idlePrints.get(key) === entry) idlePrints.delete(key)
+      print.dispose()
+    })
   }
   // Only values used by a printed front belong here. Wallet, stamina, wins and
   // collection order do not invalidate the locally printed card.
   const printFields = ['id','name','characterName','formPrefix','rarity','seriesId','number','classId',
     'skillName','skillEffect','atk','hp','breaks','isFoil','mystery','artLayout','artStatus',
-    'artUrl','cutoutUrl','sceneSubjectUrl','fallbackPortrait']
+    'artUrl','cutoutUrl','sceneSubjectUrl','fallbackPortrait','seriesArt','seriesAccent','revealInk']
   const cachedPrintWidth = 384
-  const printKey = card => JSON.stringify([window.HoloStage.catalogPrintRevision, cachedPrintWidth,
+  const printKey = card => JSON.stringify([window.HoloStage.catalogPrintRevision, cachedPrintWidth, 'first-frame-v1',
+    window.HoloStage.cardPrintAssetRevision(card, window.HoloStage.catalogAssetVersions),
     ...printFields.map(field => card[field] ?? null), card.previewUrl ?? null])
-  const printJobs = Array.from({ length: 4 }, () => Promise.resolve())
-  const pendingPrintWrites = new Set()
-  let nextPrintJob = 0
+  const printJobs = { limit: 4, running: 0, queued: [] }
+  const mobilePrintJobs = { limit: 2, running: 0, queued: [] }
   let printPaint = Promise.resolve()
-  let printWrite = Promise.resolve()
-  function queuePrintJob(task) {
-    const slot = nextPrintJob++ % printJobs.length
-    printJobs[slot] = printJobs[slot].then(task).catch(() => {})
-    return printJobs[slot]
+  function queuePrintJob(task, jobs = printJobs, priority = () => 0) {
+    return new Promise(resolve => {
+      jobs.queued.push({ task, priority, resolve })
+      const drain = () => {
+        jobs.queued.sort((a, b) => a.priority() - b.priority())
+        while (jobs.running < jobs.limit && jobs.queued.length) {
+          const job = jobs.queued.shift()
+          jobs.running++
+          Promise.resolve().then(job.task).catch(() => {}).finally(() => {
+            jobs.running--
+            job.resolve()
+            drain()
+          })
+        }
+      }
+      // Collect one observer batch before prioritizing visible over nearby cards.
+      queueMicrotask(drain)
+    })
   }
+  const pendingPrintWrites = new Set()
+  let printWrite = Promise.resolve()
   async function decodeLayer(blob) {
     if (typeof createImageBitmap === 'function') return createImageBitmap(blob)
     const image = new Image()
@@ -322,7 +363,7 @@
     const current = () => !disposed && !closePromise &&
       thumbnails.get(target) === item && item.ticket === ticket && item.nearby && target.closest('#sheet-body')
     if (!current()) return
-    let stored
+    let stored, mounted, fromCache = false
     const images = {}
     const releaseImages = () => {
       for (const image of Object.values(images)) image.close?.()
@@ -334,7 +375,7 @@
           const layers = await Promise.allSettled(Object.entries(record.images).map(async ([key, blob]) => {
             images[key] = await decodeLayer(blob)
           }))
-          if (layers.every(layer => layer.status === 'fulfilled')) stored = { meta: record.meta, images }
+          if (images.face && layers.every(layer => layer.status === 'fulfilled')) stored = { images }
         }
       } catch { /* Cached prints are optional. */ }
     }
@@ -351,28 +392,37 @@
       }
       let print
       if (stored) {
-        try { print = stage.thumbnail(card, width, stored) } catch { /* Reprint invalid cached layers. */ }
+        try { print = stage.thumbnail(card, width, stored) } catch { /* Reprint an invalid cached frame. */ }
       }
       if (print) {
-        item.print = { ...print, dispose() { print.dispose(); releaseImages() } }
+        item.print = print
+        fromCache = true
       } else {
-        releaseImages()
         item.print = stage.thumbnail(card, width)
       }
-      target.replaceChildren(item.print.canvas)
-      if (print || !signature) return
-      void item.print.snapshot().then(snapshot => {
-        if (!snapshot || disposed) return
-        const write = printWrite.then(() => saveCatalogPrint(card, signature, snapshot)).catch(() => {})
-        printWrite = write
-        pendingPrintWrites.add(write)
-        void write.finally(() => pendingPrintWrites.delete(write))
-      }).catch(() => {})
+      // Cached bitmaps have been copied into the single retained first-frame canvas.
+      releaseImages()
+      mounted = item.print
+      target.replaceChildren(mounted.canvas)
+      markArtworkViewed(item)
     })
     printPaint = paint.catch(() => {})
     await paint
+    if (!mounted) return
+    // Keep the slot through composition and persistence: snapshots must not
+    // accumulate while the host serializes its cache writes.
+    await (typeof mounted.ready === 'function' ? mounted.ready() : mounted.ready)
+    if (fromCache || !signature || !current() || item.print !== mounted) return
+    const snapshot = await mounted.snapshot()
+    if (!snapshot || disposed) return
+    const write = printWrite.then(() => saveCatalogPrint(card, signature, snapshot)).catch(() => {})
+    printWrite = write
+    pendingPrintWrites.add(write)
+    try { await write } finally { pendingPrintWrites.delete(write) }
   }
+
   function requestCachedPrint(target, item) {
+    markArtworkViewed(item)
     if (item.mobile) {
       const url = item.card.thumbnailUrl
       if (item.image || item.ticket || !url || closePromise) return
@@ -380,6 +430,7 @@
       if (cached) {
         item.image = cached
         target.replaceChildren(cached)
+        markArtworkViewed(item)
         return
       }
       const ticket = item.ticket = {}
@@ -402,7 +453,8 @@
         if (!current()) { disposeThumbnail(image); return }
         item.image = image
         target.replaceChildren(image)
-      })
+        markArtworkViewed(item)
+      }, mobilePrintJobs, () => item.visible ? 0 : 1)
       return
     }
     if (item.print || item.ticket || closePromise) return
@@ -414,12 +466,11 @@
     item.key = key
     item.print = takePrintFor(target, item.key)
     if (item.print) {
-      item.print.setActive?.(true)
       target.replaceChildren(item.print.canvas)
       return
     }
     const ticket = item.ticket = {}
-    void queuePrintJob(() => mountCachedPrint(target, item, card, cachedPrintWidth, signature, ticket))
+    void queuePrintJob(() => mountCachedPrint(target, item, card, cachedPrintWidth, signature, ticket), printJobs, () => item.visible ? 0 : 1)
   }
   const bagNameSizes = new ResizeObserver(entries => {
     const names = entries.filter(({ contentRect }) => contentRect.width > 1)
@@ -446,15 +497,16 @@
       item.key = printKey(card)
       item.print = takePrintFor(cell, item.key)
       if (item.print) {
-        item.print.setActive?.(true)
         cell.replaceChildren(item.print.canvas)
       }
     }
     if (nearby) requestCachedPrint(cell, item)
     else thumbnailVisibility.observe(cell)
+    thumbnailViews?.observe(cell)
   }
   function clearThumbnail(cell, item) {
     if (item) {
+      resourceBudget.delete(item)
       item.ticket = null
       if (item.image) {
         item.image.remove()
@@ -462,7 +514,12 @@
         if (disposed || !url) disposeThumbnail(item.image)
         else {
           disposeThumbnail(takeIdleThumbnail(url))
-          idleThumbnails.set(url, item.image)
+          const image = item.image
+          idleThumbnails.set(url, image)
+          retainArtwork(image, image, image.naturalWidth * image.naturalHeight * 4, () => {
+            if (idleThumbnails.get(url) === image) idleThumbnails.delete(url)
+            disposeThumbnail(image)
+          })
           while (idleThumbnails.size > 32) disposeThumbnail(takeIdleThumbnail(idleThumbnails.keys().next().value))
         }
       }
@@ -475,6 +532,8 @@
     cardLoadObserver = null
     thumbnailVisibility?.disconnect()
     thumbnailVisibility = null
+    thumbnailViews?.disconnect()
+    thumbnailViews = null
     bagNameSizes.disconnect()
     for (const [cell, item] of thumbnails) if (disposed || body.contains(cell)) {
       clearThumbnail(cell, item)
@@ -502,11 +561,12 @@
     page.transition = null
     cardLoadObserver?.disconnect()
     thumbnailVisibility?.disconnect()
-    cardLoadObserver = thumbnailVisibility = null
+    thumbnailViews?.disconnect()
+    cardLoadObserver = thumbnailVisibility = thumbnailViews = null
     bagNameSizes.disconnect()
     for (const [cell, item] of thumbnails) if (page.body.contains(cell)) {
+      markArtworkViewed(item)
       item.ticket = null
-      item.print?.setActive?.(false)
       item.tile?.setAttribute('data-thumbnail-away', '')
     }
     page.body.classList.add('manager-paused')
@@ -516,19 +576,23 @@
     placeholder.id = 'sheet-body'
     page.body.replaceWith(placeholder)
     activeManager = null
-    // Bound hidden drawing surfaces, retaining the most recently used pages first.
-    // Eviction removes only artwork, never the card's node or the loaded list.
-    let pixels = 0, images = 0
-    for (const cached of [...managerPages.values()].sort((a, b) => b.used - a.used)) {
-      for (const [cell, item] of thumbnails) if (cached.body.contains(cell)) {
-        if (item.print) {
-          const surfaces = ['SSR', 'UR'].includes(item.card.rarity) ? 8 : item.card.isFoil ? 3 : 1
-          pixels += item.print.canvas.width * item.print.canvas.height * surfaces
-          if (pixels > 24 * 1024 * 1024) clearThumbnail(cell, item)
-        } else if (item.image && ++images > 32) clearThumbnail(cell, item)
-      }
+    // Hidden pages and idle prints share the same budget as decoded artwork.
+    // Eviction keeps list/scroll state and releases only the drawing resources.
+    for (const [cell, item] of thumbnails) if (page.body.contains(cell) && (item.print || item.image)) {
+      const bytes = item.print ? printBytes(item.print, item.card)
+        : item.image.naturalWidth * item.image.naturalHeight * 4
+      retainArtwork(item, item.print || item.image, bytes, () => {
+        item.ticket = null
+        item.print?.dispose()
+        item.print?.canvas.remove()
+        item.print = null
+        item.image?.remove()
+        disposeThumbnail(item.image)
+        item.image = null
+      })
     }
   }
+
   function activateManager(id) {
     const key = managerKey(id)
     if (activeManager?.key === key) return activeManager
@@ -551,17 +615,19 @@
     const body = activeManager.body
     cardLoadObserver?.disconnect()
     thumbnailVisibility?.disconnect()
+    thumbnailViews?.disconnect()
     bagNameSizes.disconnect()
     const viewport = body.querySelector(sheet === 'team' ? '.formation-workspace' : sheet === 'bag' ? '.bag-scroll' : '.catalog-viewport')
     observeThumbnailViewport(viewport)
     for (const [cell, item] of thumbnails) if (body.contains(cell)) {
+      resourceBudget.delete(item)
       if (item.mobile !== touchStage.matches) {
         clearThumbnail(cell, item)
         item.mobile = touchStage.matches
       }
-      item.print?.setActive?.(true)
       item.tile?.toggleAttribute('data-thumbnail-away', !item.nearby)
       thumbnailVisibility.observe(cell)
+      thumbnailViews.observe(cell)
       if (item.nearby) requestCachedPrint(cell, item)
     }
     for (const name of body.querySelectorAll('.bag-card-name')) bagNameSizes.observe(name)
@@ -581,6 +647,7 @@
   function forgetCardNode(node) {
     for (const cell of node.querySelectorAll('[data-card-print]')) {
       thumbnailVisibility?.unobserve(cell)
+      thumbnailViews?.unobserve(cell)
       clearThumbnail(cell, thumbnails.get(cell))
       thumbnails.delete(cell)
     }
@@ -1077,6 +1144,12 @@
     if (!active) stage?.setTilt(0, 0)
     void sdk?.ui.cardTilt?.(active).catch(() => {})
   }
+  let arenaModeRequest = 0
+  function arenaFighters(mode = p.mode) {
+    return p.s.team.map(id => p.s.cards.find(card => card.id === id)).filter(Boolean)
+      .slice(0, window.HoloStage.isTeamMode(mode) ? 3 : 1)
+      .map((card, index) => ({ ...card, key: `p${index + 1}`, side: 'player' }))
+  }
   function showStage(inspectDirection = 0, frontSheet) {
     if (p.v === 'packs' || p.v === 'result') {
       const pack = stagedPack(p)
@@ -1102,12 +1175,9 @@
       }
     }
     else if (p.v === 'arena') {
-      const cards = p.s.team.map((id) => p.s.cards.find((c) => c.id === id)).filter(Boolean)
-      const count = window.HoloStage.isTeamMode(p.mode) ? 3 : 1
-      stage.showArena(
-        cards.slice(0, count).map((c, i) => ({ ...c, key: `p${i + 1}`, side: 'player' })),
-        { preview: true, mode: p.mode, homePreview: touchStage.matches, portraitPreview: p.phonePortrait },
-      )
+      stage.showArena(arenaFighters(),
+        { preview: true, mode: p.mode, homePreview: touchStage.matches, portraitPreview: p.phonePortrait })
+      stage.preloadArenaModes(arenaFighters('relay'))
     } else if (p.v === 'fight') stage.showArena(p.battle.fighters, { mode: p.battle.mode, compact: p.compact })
   }
   function render(transition = false, inspectDirection = 0, frontSheet) {
@@ -1119,6 +1189,7 @@
   }
   const sceneForView = v => v === 'fight' ? 'arena' : 'gallery'
   function navigate(v, inspectDirection = 0) {
+    arenaModeRequest++
     cancelInspectionVoice()
     cancelInspectionLoad()
     clearInspectionPreloads()
@@ -1199,7 +1270,7 @@
       teamSeat = teamFormat === 'duel' ? 0 : next ?? 0
     }
     updatePackAccent()
-    stage?.setCatalogOverlay(touchStage.matches || id === 'catalog')
+    stage?.setCatalogOverlay(touchStage.matches || ['catalog', 'bag', 'team'].includes(id))
     drawSheet()
     if (!dialog.open) showGameDialog(dialog, trigger)
     restoreManagerScroll()
@@ -1230,7 +1301,7 @@
     const restoreAttributesFocus = sheet === 'attributes'
     saveCatalogScroll()
     dialog.classList.add('closing')
-    if (touchStage.matches || sheet === 'catalog') stage?.setCatalogOverlay(true, true)
+    if (touchStage.matches || ['catalog', 'bag', 'team'].includes(sheet)) stage?.setCatalogOverlay(true, true)
     // Wait for the actual CSS exit, including slow frames; a wall-clock timer
     // can remove a drawer before the compositor has shown its final frame.
     closePromise = Promise.allSettled(dialog.getAnimations().map(animation => animation.finished)).then(() => {
@@ -1422,6 +1493,7 @@
       }
       for (const cell of previousPrints.values()) {
         thumbnailVisibility?.unobserve(cell)
+        thumbnailViews?.unobserve(cell)
         clearThumbnail(cell, thumbnails.get(cell))
         thumbnails.delete(cell)
       }
@@ -1497,6 +1569,18 @@
         else clearThumbnail(target, item)
       }
     }, { root: viewport, rootMargin: '160px 0px' })
+    // The prefetch observer does not fire again when a nearby card enters the
+    // visible area. Track that separately so prefetched cards never outrank
+    // cards the player has actually seen.
+    const views = thumbnailViews = new IntersectionObserver(entries => {
+      if (thumbnailViews !== views || !viewport.isConnected || closePromise) return
+      for (const { target, isIntersecting } of entries) {
+        const item = thumbnails.get(target)
+        if (!item) continue
+        item.visible = isIntersecting
+        if (isIntersecting) markArtworkViewed(item)
+      }
+    }, { root: viewport })
   }
   function applyFavorite(ids, { id, selected }) {
     if (!selected) return ids.filter(item => item !== id)
@@ -1896,6 +1980,7 @@
   function inspectCard(source, index = source.index, direction = 0, frontSheet) {
     const { card, result } = inspectCardAt(source, index)
     if (!card) return
+    if (p.v !== 'inspect') inspectionBrowseDirection = 1
     clearTimeout(artTimer)
     artTimer = null
     source.index = index
@@ -1956,54 +2041,102 @@
   function discardInspectionPrint(index) {
     const print = inspectionPrints.get(index)
     if (!print) return
-    print.sheet.dispose()
+    resourceBudget.delete(print)
+    print.dispose()
     print.invalidate()
     inspectionPrints.delete(index)
   }
-  function clearInspectionPreloads() {
+  function cancelInspectionWarmup() {
     cancelAnimationFrame(inspectionPreloadFrame)
+    clearTimeout(inspectionPreloadTimer)
+    inspectionPreloadGeneration++
+  }
+  function clearInspectionPreloads() {
+    cancelInspectionWarmup()
+    stage?.prefetchInspectionArtwork([])
     for (const index of inspectionPrints.keys()) discardInspectionPrint(index)
   }
   function inspectionPrintMatches(print, card) {
-    return card && print.renderer === stage.renderer && card.previewUrl === print.card.previewUrl &&
+    return card && print.renderer === stage.renderer && print.width === stage.inspectionWidth && card.previewUrl === print.card.previewUrl &&
       printFields.every(field => card[field] === print.card[field])
   }
-  function inspectionPrintAt(source, index) {
+  function inspectionPrintAt(source, index, speculative = false) {
     const { card } = inspectCardAt(source, index)
     if (!card) return null
     const cached = inspectionPrints.get(index)
-    if (cached && inspectionPrintMatches(cached, card)) return cached
+    if (cached && inspectionPrintMatches(cached, card)) {
+      if (speculative) resourceBudget.touch(cached)
+      else resourceBudget.delete(cached)
+      return cached
+    }
     discardInspectionPrint(index)
     const snapshot = { ...card }
-    const prepared = stage.prepareInspect(snapshot)
+    const prepared = stage.prepareInspect(snapshot, { speculative })
+    if (!prepared) return null
     let invalidate
     const expired = new Promise(resolve => { invalidate = resolve })
     const print = { ...prepared, card: snapshot, invalidate, ready: Promise.race([prepared.ready, expired]) }
     inspectionPrints.set(index, print)
+    if (speculative && !resourceBudget.set(print, prepared.estimatedBytes, () => discardInspectionPrint(index), 0)) return null
     void print.ready.catch(() => {
       if (inspectionPrints.get(index) === print) discardInspectionPrint(index)
     })
     return print
   }
   function scheduleInspectionPreloads() {
-    cancelAnimationFrame(inspectionPreloadFrame)
+    cancelInspectionWarmup()
+    if (disposed || document.hidden || p.v !== 'inspect') return
+    const source = p.inspectSource
     if (touchStage.matches) {
+      const next = source.index + inspectionBrowseDirection
+      const adjacent = [next, source.index - inspectionBrowseDirection]
+        .filter(index => index >= 0 && index < source.entries.length)
+      stage.prefetchInspectionArtwork(adjacent.map(index => inspectCardAt(source, index).card).filter(Boolean))
       for (const index of inspectionPrints.keys()) {
-        if (index !== inspectionLoad?.index) discardInspectionPrint(index)
+        if (index !== next && index !== inspectionLoad?.index) discardInspectionPrint(index)
       }
+      const generation = inspectionPreloadGeneration
+      let attemptedWidth = null
+      const warm = () => {
+        if (generation !== inspectionPreloadGeneration || disposed || document.hidden || p.v !== 'inspect') return
+        const { ready, pressured } = stage.inspectionWarmupStatus()
+        if (pressured) {
+          for (const index of inspectionPrints.keys()) {
+            if (index !== inspectionLoad?.index) discardInspectionPrint(index)
+          }
+          // Do not repeatedly compose/discard the same expensive card if the
+          // speculative work itself caused the slow frame.
+        }
+        const card = adjacent.includes(next) ? inspectCardAt(source, next).card : null
+        const cached = inspectionPrints.get(next)
+        if (cached && !inspectionPrintMatches(cached, card) && next !== inspectionLoad?.index) {
+          discardInspectionPrint(next)
+          attemptedWidth = null
+        }
+        if (ready && !working && !inspectionLoad && !dialog.open && !$('dust-confirm').open &&
+            !p.foilPresentation && card && attemptedWidth !== stage.inspectionWidth) {
+          attemptedWidth = stage.inspectionWidth
+          try { inspectionPrintAt(source, next, true) } catch { /* Click-to-load can retry. */ }
+        }
+        inspectionPreloadTimer = setTimeout(warm, 200)
+      }
+      inspectionPreloadTimer = setTimeout(warm, 200)
       return
     }
-    const source = p.inspectSource
-    const adjacent = [source.index - 1, source.index + 1].filter(index => index >= 0 && index < source.entries.length)
+    stage.prefetchInspectionArtwork([])
+    const adjacent = [source.index + inspectionBrowseDirection, source.index - inspectionBrowseDirection]
+      .filter(index => index >= 0 && index < source.entries.length)
     for (const index of inspectionPrints.keys()) {
       if (index !== inspectionLoad?.index && !adjacent.includes(index)) discardInspectionPrint(index)
     }
     if (!adjacent.length) return
     // Let the current card reach the screen before composing the neighboring prints.
-    const warmNext = () => {
+    const generation = inspectionPreloadGeneration
+    const warmNext = async () => {
+      if (generation !== inspectionPreloadGeneration || disposed || document.hidden || p.v !== 'inspect') return
       const index = adjacent.shift()
-      try { inspectionPrintAt(source, index) } catch { /* A direct request can retry. */ }
-      if (adjacent.length) inspectionPreloadFrame = requestAnimationFrame(warmNext)
+      try { await inspectionPrintAt(source, index, true)?.ready } catch { /* A direct request can retry. */ }
+      if (generation === inspectionPreloadGeneration && adjacent.length) inspectionPreloadFrame = requestAnimationFrame(warmNext)
     }
     inspectionPreloadFrame = requestAnimationFrame(() => {
       inspectionPreloadFrame = requestAnimationFrame(warmNext)
@@ -2014,9 +2147,17 @@
     const source = p.inspectSource
     const next = (inspectionLoad?.index ?? source.index) + direction
     if (next < 0 || next >= source.entries.length) return
+    inspectionBrowseDirection = direction
+    cancelInspectionWarmup()
     cancelInspectionVoice()
     cancelInspectionLoad()
-    if (next === source.index) return cueInspectionClass()
+    if (touchStage.matches) {
+      for (const index of inspectionPrints.keys()) if (index !== next) discardInspectionPrint(index)
+    }
+    if (next === source.index) {
+      scheduleInspectionPreloads()
+      return cueInspectionClass()
+    }
     const control = inspectArrows.find(arrow => Number(arrow.dataset.value) === direction)
     const load = inspectionLoad = { index: next, control }
     control.setAttribute('aria-busy', 'true')
@@ -2032,6 +2173,7 @@
         const { card } = inspectCardAt(source, next)
         if (inspectionPrints.get(next) !== prepared || !inspectionPrintMatches(prepared, card)) continue
         // The stage owns the print from this point on.
+        resourceBudget.delete(prepared)
         inspectionPrints.delete(next)
         inspectCard(source, next, direction, prepared.sheet)
         return
@@ -2042,6 +2184,7 @@
       if (inspectionLoad === load) {
         cancelInspectionLoad()
         cueInspectionClass()
+        scheduleInspectionPreloads()
       }
     }
   }
@@ -3525,6 +3668,18 @@
       return
     }
     if (a === 'mode') {
+      const request = ++arenaModeRequest
+      if (p.v !== 'arena') return
+      if (value === p.mode) {
+        void stage.prepareArenaMode(arenaFighters(value), value)
+        return
+      }
+      const control = arenaModes.querySelector(`[data-value="${value}"]`)
+      control?.setAttribute('aria-busy', 'true')
+      // Preparation is optional; a failed warmup falls back to normal rendering.
+      try { await stage.prepareArenaMode(arenaFighters(value), value) }
+      finally { control?.removeAttribute('aria-busy') }
+      if (request !== arenaModeRequest || p.v !== 'arena' || disposed) return
       p.mode = value
       render(true)
       $('panel').scrollTop = 0
@@ -3740,7 +3895,6 @@
         audio.play('glint')
         craftedSeal = { id: value, at: performance.now() }
         inspectCard(source)
-        note('形态已合成')
         return
       }
       if (a === 'start' || a === 'inspect-duel') {
@@ -3878,8 +4032,10 @@
       syncMuteButton()
       setState(state)
       revealShow ??= setupReveal()
+      syncResourceBudget()
       stage ??= window.HoloStage.createStage($('stage'), {
         touchStage,
+        resourceBudget,
         shopScroller: showcase,
         onArenaFrame: positionArenaOverlays,
         onCard: callbacks,
@@ -3935,6 +4091,8 @@
       if (disposed) return
       if (p.s.activeBattle) scheduleFight(500)
       audio.startMusic()
+      // Background failures are silent; battle entry retries missing resources.
+      void audio.preload({ battle: true }).catch(() => {})
       void poll()
     } catch (error) {
       window.HoloLoading.fail(error)
@@ -4163,7 +4321,6 @@
     const control = event.target.closest('[data-do]')
     if (!control || control.disabled) return
     const doAction = control.dataset.do
-    if (doAction === 'mode' && control.dataset.value === p.mode) return
     audio.unlock()
     if (!(doAction in sections) && !['start', 'inspect-duel', 'rematch', 'start-selected-team', 'resume-battle', 'replay', 'quick-mute', 'shuffle', 'remove-team', 'choose-team', 'series', 'pick-card', 'pick-tray', 'current-card', 'inspect-reveal', 'browse-inspection', 'flip'].includes(doAction)) {
       audio.play('button')
@@ -4316,9 +4473,11 @@
     game.classList.toggle('graphics-paused', document.hidden)
     if (document.hidden) {
       cancelInspectionVoice()
+      cancelInspectionLoad()
+      clearInspectionPreloads()
       finishHealthAnimations()
       revealShow?.finish()
-    }
+    } else if (p.v === 'inspect') scheduleInspectionPreloads()
     syncCardTilt()
     if (p.v === 'fight') scheduleFight()
     if (!document.hidden) void poll()
@@ -4351,6 +4510,7 @@
     'pagehide',
     () => {
       disposed = true
+      touchStage.removeEventListener('change', syncResourceBudget)
       hideClassTip({ immediate: true })
       cancelInspectionVoice()
       cancelInspectionLoad()
@@ -4366,7 +4526,7 @@
       releaseThumbnails()
       for (const image of idleThumbnails.values()) disposeThumbnail(image)
       idleThumbnails.clear()
-      for (const { print } of idlePrints.values()) print.dispose()
+      for (const entry of idlePrints.values()) { resourceBudget.delete(entry); entry.print.dispose() }
       idlePrints.clear()
       stage?.dispose()
     },

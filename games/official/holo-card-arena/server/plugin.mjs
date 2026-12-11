@@ -2643,6 +2643,82 @@ vec3 screenprint(vec2 p) {
   }
 });
 
+// ../scene/resourceBudget.js
+function canvasBytes(canvases) {
+  let bytes = 0;
+  for (const canvas of new Set(canvases)) {
+    if (canvas?.getContext) bytes += canvas.width * canvas.height * 4;
+  }
+  return bytes;
+}
+function analysisCanvas(width5 = 1, height5 = 1) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width5;
+  canvas.height = height5;
+  return canvas;
+}
+async function runPrintSteps(steps, live = () => true) {
+  try {
+    while (live()) {
+      const deadline = performance.now() + 6;
+      do {
+        const step = steps.next();
+        if (step.done) return step.value;
+      } while (live() && performance.now() < deadline);
+      if (live()) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    return null;
+  } finally {
+    steps.return();
+  }
+}
+var ResourceBudget;
+var init_resourceBudget = __esm({
+  "../scene/resourceBudget.js"() {
+    init_thumbnailCanvas();
+    ResourceBudget = class {
+      constructor(limit) {
+        this.limit = limit;
+        this.entries = /* @__PURE__ */ new Map();
+        this.bytes = 0;
+        this.clock = 0;
+      }
+      delete(key) {
+        const entry = this.entries.get(key);
+        if (!entry) return;
+        this.bytes -= entry.bytes;
+        this.entries.delete(key);
+      }
+      touch(key) {
+        const used = ++this.clock;
+        const entry = this.entries.get(key);
+        if (entry) entry.used = used;
+        return used;
+      }
+      set(key, bytes, evict, priority = 1, used = ++this.clock) {
+        this.delete(key);
+        this.entries.set(key, { bytes, evict, priority, used });
+        this.bytes += bytes;
+        this.trim();
+        return this.entries.has(key);
+      }
+      trim() {
+        while (this.bytes > this.limit && this.entries.size) {
+          let oldest;
+          for (const pair of this.entries) {
+            if (!oldest || pair[1].priority < oldest[1].priority || pair[1].priority === oldest[1].priority && pair[1].used < oldest[1].used) oldest = pair;
+          }
+          this.delete(oldest[0]);
+          oldest[1].evict();
+        }
+      }
+      get stats() {
+        return { bytes: this.bytes, limit: this.limit, entries: this.entries.size };
+      }
+    };
+  }
+});
+
 // ../scene/ssrPress.js
 function createSsrGuide() {
   const canvas = document.createElement("canvas");
@@ -2650,23 +2726,8 @@ function createSsrGuide() {
   canvas.height = GUIDE_HEIGHT;
   return canvas;
 }
-function registerSsrInk(guide, source, separate) {
-  const steps = registerSsrInkSteps(guide, source, separate);
-  let step;
-  do {
-    step = steps.next();
-  } while (!step.done);
-  return step.value;
-}
-async function registerSsrInkAsync(guide, source, separate, live) {
-  const steps = registerSsrInkSteps(guide, source, separate);
-  while (live()) {
-    const step = steps.next();
-    if (step.done) return step.value;
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  steps.return();
-  return null;
+function registerSsrInkAsync(guide, source, separate, live) {
+  return runPrintSteps(registerSsrInkSteps(guide, source, separate), live);
 }
 function* registerSsrInkSteps(guide, source, separate) {
   const w = guide.width, h = guide.height;
@@ -2880,6 +2941,7 @@ var GUIDE_WIDTH, GUIDE_HEIGHT, clamp2, inner2, frame;
 var init_ssrPress = __esm({
   "../scene/ssrPress.js"() {
     init_thumbnailCanvas();
+    init_resourceBudget();
     GUIDE_WIDTH = 160;
     GUIDE_HEIGHT = 224;
     clamp2 = (x) => Math.min(1, Math.max(0, x));
@@ -2953,11 +3015,12 @@ function paperStars(c, tilt, lift, time, strength, isFoil = false) {
 }
 function paperPlatinumMosaic(c, tilt, lift, time) {
   const view = -1.18 * tilt - 0.84 * lift + 0.1 * Math.sin(time * 0.5);
+  const center = bandCenter(tilt, lift, time);
   for (const cell of cells) {
     const a = 0.5 + 0.5 * Math.cos(tau * (cell.phase - view));
     const cutoff = cell.threshold - 0.1;
     if (a <= cutoff) continue;
-    const d = Math.abs(slopeX * cell.x + slopeY * cell.y - bandCenter(tilt, lift, time));
+    const d = Math.abs(slopeX * cell.x + slopeY * cell.y - center);
     const gate = d >= 0.52 ? 0.35 : 0.35 + 0.65 * (1 - d / 0.52);
     const strength = Math.min(1, (a - cutoff) / (0.9 - cutoff)) * cell.strength * gate * 0.7;
     const warm = cell.phase > 0.5;
@@ -2966,9 +3029,10 @@ function paperPlatinumMosaic(c, tilt, lift, time) {
   }
 }
 function paperStardust(c, time, tilt, isFoil = false) {
-  for (let i = 0; i < 225; i++) {
-    const phase = hash2(i, 71), x = hash2(i, 12) * width2 + 3 * Math.sin(time * 0.37 + phase * tau) + tilt * 9;
-    const y = height2 * (1 - (hash2(i, 61) + time * (2e-3 + 4e-3 * phase)) % 1);
+  for (let i = 0; i < stardust.length; i++) {
+    const { phase, x: baseX, y: baseY } = stardust[i];
+    const x = baseX + 3 * Math.sin(time * 0.37 + phase * tau) + tilt * 9;
+    const y = height2 * (1 - (baseY + time * (2e-3 + 4e-3 * phase)) % 1);
     const glow = 0.2 + 0.48 * (0.5 + 0.5 * Math.cos(time * 0.87 + phase * tau)) ** 2;
     c.fillStyle = isFoil ? starFoilColors[i % starFoilColors.length] + Math.round(Math.min(1, glow * 1.35) * 255).toString(16).padStart(2, "0") : "rgba(223,235,249," + glow + ")";
     c.beginPath();
@@ -2977,9 +3041,16 @@ function paperStardust(c, time, tilt, isFoil = false) {
   }
 }
 function paperCharacterGlints(c, w, h, face, tilt, lift, time) {
-  for (const grain of figureGrains) {
-    const distance = Math.hypot((grain.x - face.x) / face.rx, (grain.y - face.y) / face.ry);
-    const guard = 0.15 + 0.85 * Math.min(1, Math.max(0, (distance - 0.62) / 0.52));
+  let guards = faceGuards.get(face);
+  if (!guards) {
+    guards = figureGrains.map((grain) => {
+      const distance = Math.hypot((grain.x - face.x) / face.rx, (grain.y - face.y) / face.ry);
+      return 0.15 + 0.85 * Math.min(1, Math.max(0, (distance - 0.62) / 0.52));
+    });
+    faceGuards.set(face, guards);
+  }
+  for (let i = 0; i < figureGrains.length; i++) {
+    const grain = figureGrains[i], guard = guards[i];
     const beat = 0.5 + 0.5 * Math.cos(grain.pick * tau - tilt * 14 + lift * 10 + time * 2.2);
     c.globalAlpha = guard * (0.14 + 0.86 * beat ** 3);
     const radius = w * (0.074 + 0.052 * grain.pick) / 42;
@@ -2989,7 +3060,7 @@ function paperCharacterGlints(c, w, h, face, tilt, lift, time) {
     c.fill();
   }
 }
-var tau, width2, height2, slopeX, slopeY, rulings, cells, stars, starFoilColors, figureGrains;
+var tau, width2, height2, slopeX, slopeY, rulings, cells, stars, starFoilColors, stardust, figureGrains, faceGuards;
 var init_paperDiffraction = __esm({
   "../scene/paperDiffraction.js"() {
     init_thumbnailCanvas();
@@ -3026,6 +3097,7 @@ var init_paperDiffraction = __esm({
       });
     }
     starFoilColors = ["#5ff5ff", "#ff77cf", "#ffe873", "#c18bff"];
+    stardust = Array.from({ length: 225 }, (_, i) => ({ phase: hash2(i, 71), x: hash2(i, 12) * width2, y: hash2(i, 61) }));
     figureGrains = [];
     for (let y = 0; y < 58; y++) for (let x = 0; x < 42; x++) {
       if (hash2(x + 7, y) < 0.78) continue;
@@ -3037,14 +3109,16 @@ var init_paperDiffraction = __esm({
         color: ["#88edff", "#ff95ce", "#ffdc96", "#f5faff"][Math.floor(pick3 * 4)]
       });
     }
+    faceGuards = /* @__PURE__ */ new WeakMap();
   }
 });
 
 // ../scene/urRegistration.js
-var UR_SUBJECT_PARALLAX, UR_PORTRAIT_MARGIN, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL, UR_SCENE_TRAVEL, UR_SCENE_CROP;
+var UR_CAST_RISE, UR_SUBJECT_PARALLAX, UR_PORTRAIT_MARGIN, UR_SUBJECT_BLEED, UR_SUBJECT_TRAVEL, UR_SCENE_TRAVEL, UR_SCENE_CROP;
 var init_urRegistration = __esm({
   "../scene/urRegistration.js"() {
     init_thumbnailCanvas();
+    UR_CAST_RISE = 0.135;
     UR_SUBJECT_PARALLAX = 3.6;
     UR_PORTRAIT_MARGIN = 0.06;
     UR_SUBJECT_BLEED = UR_PORTRAIT_MARGIN * UR_SUBJECT_PARALLAX;
@@ -3056,7 +3130,7 @@ var init_urRegistration = __esm({
 
 // ../scene/urSubjectEtching.js
 function registerUrFeatures(source) {
-  const tile = document.createElement("canvas"), w = 160, h = 224;
+  const tile = analysisCanvas(), w = 160, h = 224;
   tile.width = w;
   tile.height = h;
   const ctx = tile.getContext("2d", { willReadFrequently: true });
@@ -3107,13 +3181,26 @@ function registerUrFeatures(source) {
   return best || { x: 0.5, y: 0.31, rx: 0.082, ry: 0.057 };
 }
 function engraveUrSubject(mask, subject) {
+  const steps = engraveUrSubjectSteps(mask, subject);
+  let step;
+  do {
+    step = steps.next();
+  } while (!step.done);
+  return step.value;
+}
+function engraveUrSubjectAsync(mask, subject, live) {
+  return runPrintSteps(engraveUrSubjectSteps(mask, subject), live);
+}
+function* engraveUrSubjectSteps(mask, subject) {
   const w = mask.width, h = mask.height;
   const c = mask.getContext("2d", { willReadFrequently: true });
   c.clearRect(0, 0, w, h);
   c.drawImage(subject, 0, 0, w, h);
   const image = c.getImageData(0, 0, w, h), pixels = image.data;
+  yield;
   const face = registerUrFeatures(subject);
-  const relief = document.createElement("canvas");
+  yield;
+  const relief = analysisCanvas();
   relief.width = Math.min(32, w);
   relief.height = Math.round(relief.width * h / w);
   relief.getContext("2d").drawImage(mask, 0, 0, relief.width, relief.height);
@@ -3121,45 +3208,51 @@ function engraveUrSubject(mask, subject) {
   c.drawImage(relief, 0, 0, w, h);
   const soft = c.getImageData(0, 0, w, h).data;
   const phase = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, p = 4 * i, u = x / w, v = y / h;
-    const reliefTone = luma(soft[p], soft[p + 1], soft[p + 2]) / 255;
-    phase[i] = 1.3 * Math.sin(5.7 * u + 1.35 * Math.sin(4.6 * v)) + 0.97 * Math.cos(5.2 * v - 2 * u) + 0.49 * reliefTone;
+  for (let y = 0; y < h; y++) {
+    if (y % 8 === 0) yield;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, p = 4 * i, u = x / w, v = y / h;
+      const reliefTone = luma(soft[p], soft[p + 1], soft[p + 2]) / 255;
+      phase[i] = 1.3 * Math.sin(5.7 * u + 1.35 * Math.sin(4.6 * v)) + 0.97 * Math.cos(5.2 * v - 2 * u) + 0.49 * reliefTone;
+    }
   }
   const step = 0.064;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, p = i * 4;
-    const alpha = pixels[p + 3];
-    if (alpha === 0) continue;
-    const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2], tone = luma(r, g, b);
-    const u = x / w, v = y / h;
-    const groove = phase[i];
-    const bundle = groove - Math.floor(groove) - 0.5;
-    const line2 = Math.round(bundle / step + 1.5);
-    pixels[p + 3] = 0;
-    if (line2 < 0 || line2 > 3) continue;
-    const dx = phase[y * w + Math.min(w - 1, x + 1)] - phase[y * w + Math.max(0, x - 1)];
-    const dy = phase[Math.min(h - 1, y + 1) * w + x] - phase[Math.max(0, y - 1) * w + x];
-    const slope = Math.max(34e-4, 0.5 * Math.hypot(dx, dy * h / w));
-    const offset = (bundle - (line2 - 1.5) * step) / slope;
-    const size = w / 640;
-    const crest = clamp3(1.08 - Math.abs(offset - 0.52 * size) / (1.05 * size + 0.42));
-    const recess = clamp3(1.04 - Math.abs(offset + 0.89 * size) / (0.87 * size + 0.42));
-    const coverage = Math.max(crest, recess);
-    if (!coverage) continue;
-    const taper = clamp3((0.4 + 0.48 * Math.sin(12.1 * u - 8.4 * v + 0.8 * Math.sin(6.2 * v) + Math.floor(groove) * 1.27) - 0.08 * Math.abs(line2 - 1.5)) * 2.1);
-    const distance = Math.hypot((u - face.x) / face.rx, (v - face.y) / face.ry);
-    const strength = taper * (0.15 + 0.85 * clamp3((distance - 0.62) / 0.52));
-    if (strength < 0.018) continue;
-    const signedLight = (crest * (15 + 0.17 * Math.min(tone, 255 - tone)) - recess * (13 + 0.2 * tone)) / coverage;
-    const hue = 0.5 + 0.5 * Math.sin(5.4 * u + 3.5 * v + 0.48 * line2);
-    const red = -40 + 80 * hue, blue = 48 - 18 * hue;
-    const green = -(0.213 * red + 0.072 * blue) / 0.715;
-    const chroma = 0.38 + 0.53 * crest / coverage;
-    pixels[p] = r + signedLight + chroma * red;
-    pixels[p + 1] = g + signedLight + chroma * green;
-    pixels[p + 2] = b + signedLight + chroma * blue;
-    pixels[p + 3] = alpha * strength * coverage;
+  for (let y = 0; y < h; y++) {
+    if (y % 8 === 0) yield;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, p = i * 4;
+      const alpha = pixels[p + 3];
+      if (alpha === 0) continue;
+      const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2], tone = luma(r, g, b);
+      const u = x / w, v = y / h;
+      const groove = phase[i];
+      const bundle = groove - Math.floor(groove) - 0.5;
+      const line2 = Math.round(bundle / step + 1.5);
+      pixels[p + 3] = 0;
+      if (line2 < 0 || line2 > 3) continue;
+      const dx = phase[y * w + Math.min(w - 1, x + 1)] - phase[y * w + Math.max(0, x - 1)];
+      const dy = phase[Math.min(h - 1, y + 1) * w + x] - phase[Math.max(0, y - 1) * w + x];
+      const slope = Math.max(34e-4, 0.5 * Math.hypot(dx, dy * h / w));
+      const offset = (bundle - (line2 - 1.5) * step) / slope;
+      const size = w / 640;
+      const crest = clamp3(1.08 - Math.abs(offset - 0.52 * size) / (1.05 * size + 0.42));
+      const recess = clamp3(1.04 - Math.abs(offset + 0.89 * size) / (0.87 * size + 0.42));
+      const coverage = Math.max(crest, recess);
+      if (!coverage) continue;
+      const taper = clamp3((0.4 + 0.48 * Math.sin(12.1 * u - 8.4 * v + 0.8 * Math.sin(6.2 * v) + Math.floor(groove) * 1.27) - 0.08 * Math.abs(line2 - 1.5)) * 2.1);
+      const distance = Math.hypot((u - face.x) / face.rx, (v - face.y) / face.ry);
+      const strength = taper * (0.15 + 0.85 * clamp3((distance - 0.62) / 0.52));
+      if (strength < 0.018) continue;
+      const signedLight = (crest * (15 + 0.17 * Math.min(tone, 255 - tone)) - recess * (13 + 0.2 * tone)) / coverage;
+      const hue = 0.5 + 0.5 * Math.sin(5.4 * u + 3.5 * v + 0.48 * line2);
+      const red = -40 + 80 * hue, blue = 48 - 18 * hue;
+      const green = -(0.213 * red + 0.072 * blue) / 0.715;
+      const chroma = 0.38 + 0.53 * crest / coverage;
+      pixels[p] = r + signedLight + chroma * red;
+      pixels[p + 1] = g + signedLight + chroma * green;
+      pixels[p + 2] = b + signedLight + chroma * blue;
+      pixels[p + 3] = alpha * strength * coverage;
+    }
   }
   c.putImageData(image, 0, 0);
   return face;
@@ -3168,6 +3261,7 @@ var clamp3, luma;
 var init_urSubjectEtching = __esm({
   "../scene/urSubjectEtching.js"() {
     init_thumbnailCanvas();
+    init_resourceBudget();
     clamp3 = (x) => Math.min(1, Math.max(0, x));
     luma = (r, g, b) => 0.213 * r + 0.715 * g + 0.072 * b;
   }
@@ -3207,8 +3301,7 @@ function drawUrSceneReflection(c, tilt, lift, time, hasSubject, face) {
   brushFoil(c, paperPlatinumSpectrum(c, tilt, lift, time, 0.26));
   c.restore();
 }
-function createUrEmbossing(plate2, mask, forPaper) {
-  const face = engraveUrSubject(mask, plate2);
+function createUrEmbossing(plate2, mask, forPaper, face = engraveUrSubject(mask, plate2)) {
   if (!forPaper) return { face };
   const silhouette = document.createElement("canvas");
   silhouette.width = mask.width;
@@ -3433,6 +3526,81 @@ var init_packTear = __esm({
     packHeight = 3.31;
     packMouthY = (packCut - 0.5) * packHeight;
     packTearTeeth = 34;
+  }
+});
+
+// ../scene/inspectionWarmup.js
+var InspectionAssets;
+var init_inspectionWarmup = __esm({
+  "../scene/inspectionWarmup.js"() {
+    init_thumbnailCanvas();
+    InspectionAssets = class {
+      constructor(budget = 16 * 1024 * 1024, resourceBudget) {
+        this.resourceBudget = resourceBudget;
+        this.budget = budget;
+        this.entries = /* @__PURE__ */ new Map();
+        this.bytes = 0;
+        this.running = false;
+      }
+      retain(urls) {
+        const wanted = new Set(urls.filter(Boolean));
+        for (const [url, entry] of this.entries) if (!wanted.has(url)) {
+          entry.controller.abort();
+          this.bytes -= entry.blob?.size || 0;
+          this.resourceBudget?.delete(entry);
+          this.entries.delete(url);
+        }
+        for (const url of wanted) if (!this.entries.has(url)) {
+          this.entries.set(url, { controller: new AbortController(), started: false });
+        }
+        void this.drain();
+      }
+      async drain() {
+        if (this.running) return;
+        this.running = true;
+        try {
+          for (; ; ) {
+            const next = [...this.entries].find(([, entry2]) => !entry2.started);
+            if (!next) break;
+            const [url, entry] = next;
+            entry.started = true;
+            entry.promise = this.download(url, entry);
+            const blob = await entry.promise;
+            if (this.entries.get(url) === entry && blob) {
+              entry.blob = blob;
+              this.bytes += blob.size;
+              this.resourceBudget?.set(entry, blob.size, () => {
+                if (this.entries.get(url) !== entry) return;
+                this.entries.delete(url);
+                this.bytes -= blob.size;
+              }, 0);
+            }
+          }
+        } finally {
+          this.running = false;
+        }
+      }
+      async download(url, entry) {
+        const limit = this.budget - this.bytes;
+        if (limit <= 0) return null;
+        try {
+          const load = globalThis.LinSheGameSDK?.catalogPrints?.artwork;
+          if (!load) return null;
+          const blob = await load(url, { signal: entry.controller.signal, maxBytes: limit });
+          return !entry.controller.signal.aborted && blob instanceof Blob && blob.size <= limit ? blob : null;
+        } catch {
+          return null;
+        }
+      }
+      take(url) {
+        const entry = this.entries.get(url);
+        if (!entry?.started) return null;
+        this.entries.delete(url);
+        this.bytes -= entry.blob?.size || 0;
+        this.resourceBudget?.delete(entry);
+        return entry.promise;
+      }
+    };
   }
 });
 
@@ -4134,7 +4302,7 @@ function printContext(canvas) {
   c.setTransform(canvas.width / WIDTH2, 0, 0, canvas.height / HEIGHT2, 0, 0);
   return c;
 }
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRegistration = false } = {}) {
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false } = {}) {
   const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1);
   const canvas = (width5 = size) => makeCanvas(width5, Math.ceil(width5 * HEIGHT2 / WIDTH2));
   const layeredOutput = kind === "layers", inspect = kind === "inspect-front";
@@ -4153,7 +4321,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
   const layers = stored ? { ...stored.images, featureCenter: stored.meta.featureCenter } : !flat && (layeredOutput || inspect || rank >= 3) ? {
     hud: canvas(),
     subject: figureUrl ? canvas(subjectWidth) : makeCanvas(1, 1),
-    subjectFoil: rank === 4 ? figureUrl ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1) : null,
+    subjectFoil: rank === 4 ? figureUrl && !compactBattle ? canvas(Math.min(640, artWidth)) : makeCanvas(1, 1) : null,
     ssrGuide: rank === 3 ? createSsrGuide() : null,
     scene: rank > 2 || inspect ? canvas(artWidth) : null,
     accentColor: accent
@@ -4163,8 +4331,8 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
   if (layers && numberPlate) layers.numberPlate = numberPlate;
   if (layers && !stored) fullArtHUD(printContext(layers.hud), card, rank);
   let live = true, sceneArt = null, figure = null;
-  let embossing = null, embossedFigure = null;
-  let guideSource = null, guideBackdrop = null, faceCenter = { x: 0.5, y: 0.25 };
+  let embossing = null;
+  let faceCenter = { x: 0.5, y: 0.25 };
   const seed = seedFor(card.id);
   function ground(c) {
     if (rank === 4 && figure && !figure.transparent) drawCover(c, figure.image, 0, 0, WIDTH2, HEIGHT2, 0.12);
@@ -4189,6 +4357,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     drawSubject(c, figure, margin, 30, WIDTH2 - 2 * margin, HEIGHT2 * 1.02, rank === 2 ? SR_SUBJECT_TOP : void 0);
   }
   function drawPaper(c, tilt = 0, lift = 0, time = 0, sweep = 1, frame2) {
+    const rise = rank === 4 && figure?.transparent ? (frame2?.portraitLift || 0) * UR_CAST_RISE : 0;
     if (rank === 4) {
       const room = (1 - UR_SCENE_CROP) / (2 * UR_SCENE_TRAVEL);
       tilt = Math.max(-room, Math.min(room, tilt));
@@ -4236,6 +4405,13 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
       if (!flat) drawSsrAtmosphere(c, time, tilt, lift, faceCenter, activeFoil);
       drawSsrFrame(c, tilt, lift, time, activeFoil);
     }
+    if (rise) {
+      c.restore();
+      c.save();
+      c.beginPath();
+      c.rect(0, -HEIGHT2 * rise, WIDTH2, HEIGHT2 * (1 + rise));
+      c.clip();
+    }
     c.save();
     if (rank === 2 && figure?.transparent) {
       const scale = c.getTransform().a;
@@ -4247,13 +4423,13 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     if (figure) {
       if (flat) portrait(c);
       else if (rank === 4) {
-        c.translate(WIDTH2 * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT2 * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED));
+        c.translate(WIDTH2 * (UR_SUBJECT_TRAVEL * tilt - UR_SUBJECT_BLEED), HEIGHT2 * (UR_SUBJECT_TRAVEL * lift - UR_SUBJECT_BLEED - rise));
         c.scale(1 + 2 * UR_SUBJECT_BLEED, 1 + 2 * UR_SUBJECT_BLEED);
         c.save();
         c.shadowColor = "rgba(41,43,66,.24)";
         c.shadowBlur = layers.subject.width * 9e-3;
         c.shadowOffsetX = (7e-3 - tilt * 0.024) * c.canvas.width;
-        c.shadowOffsetY = (9e-3 - lift * 0.024) * c.canvas.height;
+        c.shadowOffsetY = (9e-3 - lift * 0.024) * c.canvas.height + rise * HEIGHT2 * c.getTransform().d * 0.24;
         c.drawImage(layers.subject, 0, 0, WIDTH2, HEIGHT2);
         c.restore();
         if (embossing) drawUrEmbossing(c, embossing, tilt, lift, time, Boolean(card.isFoil && sweep > 0));
@@ -4289,25 +4465,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
           c.translate(WIDTH2 * UR_SUBJECT_BLEED, HEIGHT2 * UR_SUBJECT_BLEED);
         }
         portrait(c);
-        if (rank === 4 && figure.transparent && embossedFigure !== figure) {
-          embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput);
-          layers.featureCenter = embossing.face;
-          embossedFigure = figure;
-        }
         c.restore();
-      }
-      if (rank === 4 && !layers.hasSubject && (!figureUrl || figure) && (figure || sceneArt) && guideSource !== (figure || sceneArt)) {
-        layers.featureCenter = registerUrFeatures(layers.scene);
-        guideSource = figure || sceneArt;
-      }
-      if (rank === 3 && !deferRegistration) {
-        const source = figure || sceneArt;
-        const backdrop = figure?.transparent ? null : sceneArt;
-        if (source && (source !== guideSource || backdrop !== guideBackdrop)) {
-          faceCenter = registerSsrInk(layers.ssrGuide, figure?.transparent ? layers.subject : layers.scene, !!figure?.transparent);
-          guideSource = source;
-          guideBackdrop = backdrop;
-        }
       }
     }
     if (!layeredOutput) drawPaper(printContext(sheet));
@@ -4319,8 +4477,15 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
       const reflection2 = makeCanvas(layers.mask.width, layers.mask.height);
       embossing = { ...layers, face: layers.featureCenter, reflection: reflection2, ctx: reflection2.getContext("2d") };
     }
-    return { canvas: sheet, drawPaper, dispose() {
-    } };
+    return {
+      canvas: sheet,
+      drawPaper,
+      get bytes() {
+        return canvasBytes([sheet, ...Object.values(layers), ...Object.values(embossing || {})]);
+      },
+      dispose() {
+      }
+    };
   }
   const assets = [];
   paint2();
@@ -4352,19 +4517,67 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     return preferred;
   }));
   const paperFace = flatReveal ? flatRevealFace(sheet, card, rank) : !flat && (inspect || rank >= 3 && !layeredOutput) ? drawPaper : kind === "front" && card.isFoil ? flatFoilFace(sheet, card, rank) : null;
-  const registration = deferRegistration && rank === 3 ? Promise.all(assets).then(async (loaded) => {
-    if (live && (figure || sceneArt)) {
-      faceCenter = await registerSsrInkAsync(
-        layers.ssrGuide,
-        figure?.transparent ? layers.subject : layers.scene,
-        !!figure?.transparent,
-        () => live
-      );
-      if (live) onChange();
+  const registration = Promise.all(assets).then(async (loaded) => {
+    if (!live || !layers || rank < 3 || !(figure || sceneArt)) return loaded;
+    if (compactBattle) {
+      figure = figure ? { transparent: figure.transparent } : null;
+      sceneArt = null;
+      return loaded;
+    }
+    const key = JSON.stringify([
+      rank,
+      size,
+      subjectWidth,
+      sceneUrl,
+      figureUrl,
+      card.cutoutUrl,
+      card.fallbackPortrait,
+      Boolean(figure?.transparent)
+    ]);
+    const cached = bank.findAnalysis(key);
+    const copy = (source) => {
+      const result = makeCanvas(source.width, source.height);
+      result.getContext("2d").drawImage(source, 0, 0);
+      return result;
+    };
+    if (rank === 3) {
+      if (cached) {
+        layers.ssrGuide.getContext("2d").drawImage(cached.guide, 0, 0);
+        faceCenter = cached.face;
+      } else {
+        faceCenter = await bank.analyze(
+          "ssr",
+          layers.ssrGuide,
+          figure?.transparent ? layers.subject : layers.scene,
+          !!figure?.transparent,
+          () => live
+        );
+        if (live && faceCenter) bank.rememberAnalysis(key, { guide: copy(layers.ssrGuide), face: faceCenter });
+      }
+    } else if (figure?.transparent) {
+      let face = cached?.face;
+      if (cached) layers.subjectFoil.getContext("2d").drawImage(cached.mask, 0, 0);
+      else {
+        face = await bank.analyze("ur", layers.subjectFoil, layers.subject, false, () => live);
+        if (live && face) bank.rememberAnalysis(key, { mask: copy(layers.subjectFoil), face });
+      }
+      if (live && face) {
+        embossing = createUrEmbossing(layers.subject, layers.subjectFoil, !layeredOutput, face);
+        layers.featureCenter = face;
+      }
+    } else {
+      layers.featureCenter = cached?.face || registerUrFeatures(layers.scene);
+      if (!cached) bank.rememberAnalysis(key, { face: layers.featureCenter });
+    }
+    if (live) {
+      if (!layeredOutput) drawPaper(printContext(sheet));
+      onChange();
+      figure = figure ? { transparent: figure.transparent } : null;
+      sceneArt = null;
     }
     return loaded;
-  }) : null;
-  const ready = () => registration ?? Promise.all(assets);
+  });
+  const ready = () => registration;
   async function snapshot() {
     if (!(await ready()).every(Boolean) || !live) return null;
     if (flat || rank < 3) return { images: { face: sheet } };
@@ -4373,9 +4586,20 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { deferRe
     if (embossing) Object.assign(images, { mask: embossing.mask, silhouette: embossing.silhouette, starMask: embossing.starMask });
     return { images, meta: { hasFigure: !!figure, transparent: !!figure?.transparent, faceCenter, featureCenter: layers.featureCenter } };
   }
-  return { canvas: sheet, layers, drawPaper: paperFace, ready, snapshot, dispose() {
-    live = false;
-  } };
+  return {
+    canvas: sheet,
+    layers,
+    drawPaper: paperFace,
+    ready,
+    snapshot,
+    get bytes() {
+      return canvasBytes([sheet, ...Object.values(layers || {}), ...Object.values(embossing || {})]);
+    },
+    dispose() {
+      live = false;
+      figure = sceneArt = null;
+    }
+  };
 }
 function flatRevealFace(sheet, card, rank) {
   return (c, tilt, lift, time, sweep = 1, frame2) => {
@@ -4384,33 +4608,72 @@ function flatRevealFace(sheet, card, rank) {
     drawRevealHud(c, card, rank, sweep, frame2);
   };
 }
-function createPrints({ loadImage } = {}) {
-  const bank = new ImageBank(loadImage);
+function createPrints({ loadImage, imageBudget, resourceBudget } = {}) {
+  const bank = new ImageBank(loadImage, imageBudget, resourceBudget);
   let fibres;
   const backMasks = /* @__PURE__ */ new Map();
   const backPlates = /* @__PURE__ */ new Map();
   return {
     anisotropy: 1,
     ready: () => bank.ready(),
+    get loading() {
+      return bank.pending.size > 0;
+    },
+    prefetchArtwork(cards) {
+      bank.prefetch([...new Set(cards.flatMap((card) => [
+        card.previewUrl,
+        card.artUrl,
+        card.sceneSubjectUrl,
+        card.cutoutUrl
+      ]).filter(Boolean))]);
+    },
+    inspectionBytes(card, size) {
+      const pixels = (width5) => width5 * Math.ceil(width5 * HEIGHT2 / WIDTH2) * 4;
+      const rank = rarity(card), artWidth = Math.min(size, 2048);
+      const subjectWidth = rank === 4 ? Math.min(Math.max(2048, size), Math.ceil(artWidth * (1 + 2 * UR_SUBJECT_BLEED) / (1 + 2 * UR_PORTRAIT_MARGIN))) : artWidth;
+      return pixels(size) * 2 + (rank >= 2 ? pixels(subjectWidth) + pixels(artWidth) : pixels(Math.min(size, 1024))) + 12 * 1024 * 1024;
+    },
     detailWidth: 1024,
     tableWidth: 512,
     backMask(rank) {
       if (!backMasks.has(rank)) backMasks.set(rank, makeBackMask(rank));
       return backMasks.get(rank);
     },
-    sheet(kind, data = {}, width5 = 1024, onChange = () => {
+    sheet(...args) {
+      const sheet = this.makeSheet(...args);
+      if (sheet.ready && !args[5]?.speculative) {
+        const work = Promise.resolve(sheet.ready());
+        bank.pending.add(work);
+        work.then(() => bank.pending.delete(work), () => bank.pending.delete(work));
+      }
+      return sheet;
+    },
+    makeSheet(kind, data = {}, width5 = 1024, onChange = () => {
     }, stored, options) {
+      const sourceBank = options?.speculative ? {
+        get: (url) => bank.get(url, true),
+        findAnalysis: (key) => bank.findAnalysis(key),
+        rememberAnalysis: (key, value) => bank.rememberAnalysis(key, value),
+        analyze: (...args) => bank.analyze(...args)
+      } : bank;
       const isFront = ["front", "flat-front", "flat-reveal-front", "layers", "inspect-front", "webgl-front"].includes(kind);
       const size = Math.max(128, Math.round(width5));
       if (stored?.images.face) {
         const face = stored.images.face;
         const sheet2 = makeCanvas(face.width, face.height);
         sheet2.getContext("2d").drawImage(face, 0, 0);
-        return { canvas: sheet2, drawPaper: flatFoilFace(sheet2, data, rarity(data)), dispose() {
-        } };
+        return {
+          canvas: sheet2,
+          drawPaper: flatFoilFace(sheet2, data, rarity(data)),
+          get bytes() {
+            return canvasBytes([sheet2]);
+          },
+          dispose() {
+          }
+        };
       }
       if (isFront && !data.mystery && rarity(data) >= 2) {
-        return FullArtCardTemplate(bank, data, size, kind, onChange, stored, options);
+        return FullArtCardTemplate(sourceBank, data, size, kind, onChange, stored, options);
       }
       const rank = rarity(data);
       const foil = !!(isFront && !data.mystery && data.isFoil);
@@ -4491,10 +4754,10 @@ function createPrints({ loadImage } = {}) {
             onChange();
           }
         };
-        assets.push(printImage(bank, data, target).then(async (image) => {
+        assets.push(printImage(sourceBank, data, target).then(async (image) => {
           const preferred = !target || Boolean(image);
           const source = !image && live && kind === "front" && resident ? resident : target;
-          if (source !== target) image = await printImage(bank, data, source);
+          if (source !== target) image = await printImage(sourceBank, data, source);
           if (live && image) {
             if (kind === "pack") art = image;
             else subject = subjectArt(image, source === data.fallbackPortrait);
@@ -4503,7 +4766,7 @@ function createPrints({ loadImage } = {}) {
           return preferred;
         }));
         if (kind === "front" && classNames[data.classId]) {
-          assets.push(bank.get("./assets/street/" + data.classId + ".png").then((image) => {
+          assets.push(sourceBank.get("./assets/street/" + data.classId + ".png").then((image) => {
             if (live && image) {
               emblem2 = image;
               update();
@@ -4559,6 +4822,7 @@ var init_print = __esm({
     init_ssrPress();
     init_urPaperFoil();
     init_urSubjectEtching();
+    init_resourceBudget();
     init_urBezel();
     init_subjectArt();
     init_standardPrint();
@@ -4568,6 +4832,7 @@ var init_print = __esm({
     init_statReel();
     init_palette();
     init_packTear();
+    init_inspectionWarmup();
     RANKS = ["N", "R", "SR", "SSR", "UR"];
     INKS = ["#cbd1dc", TITANIUM_ACCENT, SR_CYAN, "#cf9bff", "#e1fa51"];
     TITLES = ["日常与微光", "华彩礼装", "异界武装", "乖离与秘藏"];
@@ -4590,18 +4855,39 @@ var init_print = __esm({
     SANS = '"Deck Display","Bahnschrift","Arial","Microsoft YaHei","PingFang SC",system-ui,sans-serif';
     MONO = '"Cascadia Mono","Consolas","SFMono-Regular",monospace';
     ImageBank = class {
-      constructor(loadImage) {
+      constructor(loadImage, imageBudget = 160 * 1024 * 1024, resourceBudget) {
         this.images = /* @__PURE__ */ new Map();
         this.displayImages = /* @__PURE__ */ new Map();
         this.loadImage = loadImage;
         this.pending = /* @__PURE__ */ new Set();
         this.failed = /* @__PURE__ */ new Set();
+        this.imageBudget = imageBudget;
+        this.imageSizes = /* @__PURE__ */ new Map();
+        this.resourceBudget = resourceBudget || new ResourceBudget(imageBudget);
+        this.analysis = /* @__PURE__ */ new Map();
+        this.live = true;
+        this.prefetched = new InspectionAssets(16 * 1024 * 1024, this.resourceBudget);
       }
-      get(url) {
+      trackRequired(url, promise) {
+        this.pending.add(promise);
+        promise.then((image) => {
+          this.pending.delete(promise);
+          if (!image) this.failed.add(url);
+          else this.failed.delete(url);
+        });
+        return promise;
+      }
+      get(url, optional = false) {
         if (!url) return Promise.resolve(null);
         const display = url.endsWith("&display=hd");
         const images = display ? this.displayImages : this.images;
-        if (images.has(url)) return images.get(url);
+        if (images.has(url)) {
+          const cached = images.get(url);
+          this.resourceBudget.touch(cached);
+          images.delete(url);
+          images.set(url, cached);
+          return optional ? cached : this.trackRequired(url, cached);
+        }
         let promise;
         if (this.loadImage) {
           promise = Promise.resolve().then(() => this.loadImage(url)).catch(() => null);
@@ -4610,33 +4896,100 @@ var init_print = __esm({
           img.crossOrigin = "anonymous";
           img.decoding = "async";
           promise = new Promise((resolve) => {
+            let objectUrl;
+            const release = () => {
+              if (objectUrl) URL.revokeObjectURL(objectUrl);
+            };
             const failed = () => {
+              release();
               if (images.get(url) === promise) images.delete(url);
               resolve(null);
             };
-            img.onload = () => img.decode().then(() => resolve(img), failed);
+            img.onload = () => img.decode().then(() => {
+              release();
+              resolve(img);
+            }, failed);
             img.onerror = failed;
+            const prefetched = this.prefetched.take(url);
+            if (prefetched) void prefetched.then((blob) => {
+              if (blob) objectUrl = URL.createObjectURL(blob);
+              img.src = objectUrl || url;
+            }).catch(failed);
+            else img.src = url;
           });
-          img.src = url;
         }
         images.set(url, promise);
-        this.pending.add(promise);
+        if (!optional) this.trackRequired(url, promise);
         promise.then((image) => {
-          this.pending.delete(promise);
-          if (!image) this.failed.add(url);
-          else this.failed.delete(url);
+          if (image) this.failed.delete(url);
+          if (this.live && image && images.get(url) === promise) {
+            this.imageSizes.set(url, image.width * image.height * 4);
+            this.resourceBudget.set(promise, image.width * image.height * 4, () => {
+              if (images.get(url) === promise) images.delete(url);
+              this.imageSizes.delete(url);
+            }, 2);
+            this.trim();
+          }
         });
-        if (images.size > (display ? 8 : 48)) images.delete(images.keys().next().value);
+        if (images.size > (display ? 8 : 48)) {
+          const oldest = images.keys().next().value;
+          this.resourceBudget.delete(images.get(oldest));
+          this.imageSizes.delete(oldest);
+          images.delete(oldest);
+        }
         return promise;
+      }
+      trim() {
+        const entries = [...this.images, ...this.displayImages];
+        const urls = new Set(entries.map(([url]) => url));
+        for (const url of this.imageSizes.keys()) if (!urls.has(url)) this.imageSizes.delete(url);
+        let bytes = [...this.imageSizes.values()].reduce((sum, size) => sum + size, 0);
+        for (const [url, promise] of entries) {
+          if (bytes <= this.imageBudget) break;
+          bytes -= this.imageSizes.get(url) || 0;
+          this.imageSizes.delete(url);
+          this.resourceBudget.delete(promise);
+          this.images.delete(url);
+          this.displayImages.delete(url);
+        }
+      }
+      findAnalysis(key) {
+        const value = this.analysis.get(key);
+        if (value) this.resourceBudget.touch(value);
+        return value;
+      }
+      rememberAnalysis(key, value) {
+        if (!this.live) return;
+        const old = this.analysis.get(key);
+        if (old) this.resourceBudget.delete(old);
+        this.analysis.set(key, value);
+        this.resourceBudget.set(value, canvasBytes(Object.values(value)), () => this.analysis.delete(key), 2);
+        while (this.analysis.size > 48) {
+          const key2 = this.analysis.keys().next().value;
+          this.resourceBudget.delete(this.analysis.get(key2));
+          this.analysis.delete(key2);
+        }
+      }
+      analyze(kind, target, source, separate, live) {
+        return kind === "ssr" ? registerSsrInkAsync(target, source, separate, live) : engraveUrSubjectAsync(target, source, live);
+      }
+      prefetch(urls) {
+        this.prefetched.retain(urls.filter((url) => !this.images.has(url) && !this.displayImages.has(url)));
       }
       async ready() {
         while (this.pending.size) await Promise.all([...this.pending]);
         if (this.failed.size) throw new Error("卡面素材未能完整加载，请检查连接后重试。");
       }
       dispose() {
+        this.live = false;
+        for (const entry of [...this.images.values(), ...this.displayImages.values(), ...this.analysis.values()])
+          this.resourceBudget.delete(entry);
+        this.analysis.clear();
         this.images.clear();
         this.displayImages.clear();
         this.failed.clear();
+        this.imageSizes.clear();
+        this.prefetched.retain([]);
       }
     };
   }
@@ -7892,6 +8245,21 @@ function simulate(mode, fighters, seed) {
 init_thumbnailCanvas();
 init_thumbnailCanvas();
 import { createHash } from "node:crypto";
+
+// ../printCache.mjs
+init_thumbnailCanvas();
+function cardPrintAssetRevision(card, versions = {}) {
+  if (card.mystery) return [];
+  const urls = [card.artUrl, card.cutoutUrl, card.sceneSubjectUrl, card.fallbackPortrait];
+  if (["SSR", "UR"].includes(card.rarity)) {
+    const series = Math.max(1, Number(card.seriesId) || 1);
+    urls.push(card.seriesArt || `./assets/series-${(series - 1) % 4 + 1}.webp`);
+  }
+  if (["N", "R"].includes(card.rarity)) urls.push(`./assets/street/${card.classId}.png`);
+  return [...new Set(urls.filter(Boolean))].map((url) => versions[url.split(/[?#]/)[0]] ?? null);
+}
+
+// thumbnails.mjs
 var fields = [
   "id",
   "name",
@@ -7911,10 +8279,17 @@ var fields = [
   "cutoutUrl",
   "sceneSubjectUrl",
   "fallbackPortrait",
-  "artLayout"
+  "artLayout",
+  "seriesArt",
+  "seriesAccent",
+  "revealInk"
 ];
 function thumbnailSignature(card) {
-  return createHash("sha256").update(JSON.stringify([thumbnailPrintRevision, ...fields.map((key) => card[key] ?? null)])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([
+    thumbnailPrintRevision,
+    cardPrintAssetRevision(card, thumbnailAssetVersions),
+    ...fields.map((key) => card[key] ?? null)
+  ])).digest("hex");
 }
 async function renderThumbnail(card, canvas) {
   useThumbnailCanvas(canvas);
@@ -9398,7 +9773,7 @@ function register2(ctx) {
   }
   function versionPrintAssets(card, assets = /* @__PURE__ */ new Map()) {
     if (!ctx.holoCards?.printAssetUrl) return card;
-    for (const field of ["artUrl", "cutoutUrl", "sceneSubjectUrl", "fallbackPortrait"]) {
+    for (const field of ["artUrl", "cutoutUrl", "sceneSubjectUrl", "fallbackPortrait", "seriesArt"]) {
       const url = card[field];
       if (!url?.startsWith("/")) continue;
       if (!assets.has(url)) assets.set(url, ctx.holoCards.printAssetUrl(url));
@@ -10030,4 +10405,5 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "3ba6d56eb8d583da4a3cd4e795c3f739ca2b70cebb4791897fbe601aa7c2f5fc"
+const thumbnailPrintRevision = "7326713f1aaef8fed8a1779caf887b70d9310494fdf7a62cfe527cdb0e27ae83";
+const thumbnailAssetVersions = {"./assets/street/saber.png":"3004bb4d7808fb15115ac7851e032ff2ea3f6356b93d6bab690adf3f22b3fb42","./assets/street/caster.png":"0d7f71994a47d4acec10f3134153d3d74a507d4380986fab9cab349ec2e088cc","./assets/street/shielder.png":"5d94412e4bc76e164e0ecd5d63283b9c8e9d10a75f51687cec83146e3d416c46","./assets/street/ranger.png":"c72d212bf12265fb95214488c5471d5145e55a36dfe033034b568de0db2b00dd","./assets/street/ex.png":"cc6eb45417f1a6b61a719211634f57b3a9937edba482acbe79ad8756c623ff2a","./assets/series-1.webp":"1c0ccce5c0b9196db5d14ff860926052a2f7907ab0cd6934fcd0f053700e6e69","./assets/series-2.webp":"d4cd89ade72dc4355cf3cbc468214db1c74d54c6f56bf3a391dfb4f24671ad9b","./assets/series-3.webp":"77c9bd537ecb12e021ee62b2b7169322ca90b07eea606fd415cb302df91607ed","./assets/series-4.webp":"1954026a78bc64fb3e55e6e45e674817e15e72251cd8b68c631d972bc1dd5fd5"};

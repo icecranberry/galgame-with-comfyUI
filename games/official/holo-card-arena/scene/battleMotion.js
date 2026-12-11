@@ -1,4 +1,5 @@
 import { battleCue } from '../battleCue.mjs'
+import { UR_CAST_RISE } from './urRegistration.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA } from './palette.js'
 import { ARCANE_CYAN, ARCANE_GOLD, ARCANE_WHITE, ARROW_JADE, SHIELD_AMBER, SWORD_SILVER } from './battleInk.js'
 
@@ -33,7 +34,7 @@ export function battleCasts(event) {
     const support = !event.damage && (cast.timing === 'opening' || event.ward || event.cue === 'heal' ||
       event.cue === 'status' && !event.statusEffects?.some(effect => effect.kind === 'debuff'))
     const castStyle = event.type === 'burst' ? 'offensive' : trick ? 'trick' : support ? 'support' : 'offensive'
-    return { ...cast, castStyle, gamble, role: cast.actor === event.actor ? 'primary' : 'secondary' }
+    return { ...cast, castStyle, gamble, burst: event.type === 'burst', role: cast.actor === event.actor ? 'primary' : 'secondary' }
   })
 }
 
@@ -183,7 +184,7 @@ export function battlePresentation(event, actor, target, previous, next, previou
 }
 
 // Both renderers sample this clock. Particle time keeps running during the contact hold.
-export function battleFrame(elapsed, duration, stop, timing, contactTime = duration * impactAt) {
+export function battleFrame(elapsed, duration, stop, timing, contactTime = duration * impactAt, speed = 1) {
   const after = clamp((elapsed - contactTime) / (duration - contactTime))
   const t = elapsed < contactTime ? impactAt * clamp(elapsed / contactTime) : impactAt + (1 - impactAt) * after
   const recovery = clamp((elapsed - contactTime - stop) / (duration - contactTime - stop))
@@ -199,8 +200,9 @@ export function battleFrame(elapsed, duration, stop, timing, contactTime = durat
   const castDrift = timing.release ? clamp((castAge - timing.entrance) / (timing.release - timing.entrance)) : 0
   const castExit = timing.release ? clamp((castAge - timing.release) / timing.exit) : 1
   const castProgress = timing.release ? clamp(castAge / timing.release) : 0
+  const portraitRiseWindow = timing.release ? Math.min(.82, 300 / speed / timing.release) : 1
   const awakeningMotion = timing.leapTime === undefined ? 0 : clamp((elapsed - timing.leapTime) / Math.max(1, contactTime - timing.leapTime))
-  return { t, recovery, motionTime, tremor, castExit, castEnter, castDrift, castProgress, awakeningMotion,
+  return { t, recovery, motionTime, tremor, castExit, castEnter, castDrift, castProgress, portraitRiseWindow, awakeningMotion,
     flight: clamp((t - launchAt) / (impactAt - launchAt)), drive,
     brace: (1 - (1 - wind) ** 2) * (1 - launch), after,
     recoil: t < impactAt ? 0 : Math.exp(-7 * recovery) * Math.cos(8 * recovery) * (1 - recovery) }
@@ -213,10 +215,11 @@ export function castPose(frame, cast) {
   const lift = cast.awakening ? 1.4 * Math.sin(Math.PI * frame.awakeningMotion) :
     smooth(progress / .30) * (1 - smooth(frame.castExit))
   const gesture = smooth((progress - .30) / .70)
-  // The portrait settles while the skill is still charging, before launch.
-  // UR's independently printed portrait breaks past the bezel near release,
-  // then holds its forward silhouette long enough to read before the hit lands.
-  const portraitLift = smooth(progress / .34) * (1 - smooth((progress - .72) / .24))
+  // The strip may finish before impact. Keep ordinary casts suspended through
+  // the contact freeze and use the strike's recovery clock for the return.
+  const portraitLift = cast.awakening || cast.burst
+    ? smooth(progress / .34) * (1 - smooth((progress - .72) / .24))
+    : smooth((frame.castProgress - delay) / frame.portraitRiseWindow) * (1 - smooth(frame.recovery / .70))
   return { progress, lift, gesture, portraitLift, weight: secondary ? .62 : 1,
     sweep: frame.castExit < 1 ? .82 * progress + .18 * frame.castExit : 0 }
 }
@@ -266,6 +269,8 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts
   const dx = aim.x - a.x, dy = aim.y - a.y, length = Math.hypot(dx, dy) || 1
   const ux = dx / length, uy = dy / length, strength = reduced ? .12 : 1
   const casting = !reduced && cast && castPose(frame, cast)
+  const portraitCast = e.portraitPresentation && slot.f.rarity === 'UR' && (slot.f.sceneSubjectUrl || slot.f.cutoutUrl) &&
+    casting && !cast.awakening && !cast.burst ? casting.portraitLift : 0
   if (casting && casting.lift > 0) {
     const { lift, gesture, weight } = casting
     const support = cast.castStyle === 'support', trick = cast.castStyle === 'trick'
@@ -294,7 +299,7 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts
     switch (e.cue) {
       case 'melee': {
         const guard = e.actorClass === 'shielder'
-        const reach = e.ko ? .74 * Math.abs(ux) + 1.00 * Math.abs(uy) : .47
+        const reach = e.ko ? .74 * Math.abs(ux) + 1.00 * Math.abs(uy) : .47 + .43 * Math.abs(uy) * portraitCast
         const windEnd = guard ? .26 : .22
         const thrust = clamp((t - windEnd) / (impactAt - windEnd))
         const load = (1 - (1 - clamp(t / windEnd)) ** 2) * (1 - thrust)
@@ -376,6 +381,13 @@ export function battlePose(slot, a, b, e, frame, reduced, bounds, cast = e.casts
         }
       }
     }
+  }
+  if (portraitCast && !slot.grounded && !(slot.f.key === e.target && e.ko && recovery > 0)) {
+    // Budget the upper seat's normal headroom for the raised portrait. The card
+    // moves down under its character at the top edge of a portrait screen.
+    const upper = Math.max(0, a.y, b.y, slot.y)
+    const clearance = scale * (2.17 * UR_CAST_RISE + .12) * portraitCast
+    y = Math.min(y, upper - clearance)
   }
   if (slot.grounded) y = Math.max(y, standingCardY(slot.grounded, z, roll, scale))
   return { x, y, z, roll, scale, width, yaw, pitch }

@@ -1,3 +1,5 @@
+export { ResourceBudget } from './resourceBudget.js'
+export { cardPrintAssetRevision } from '../printCache.mjs'
 export { configureSeries } from './seriesRegistry.js'
 export { createPackPreview } from './packPreview.js'
 export { isTeamMode, teamBonds, teamBondProgress } from '../bonds.mjs'
@@ -9,10 +11,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { createPrints, makeCanvas, rarity, seedFor } from './print.js'
+import { createPrints, makeCanvas, rarity } from './print.js'
+import { InspectionFrameBudget } from './inspectionWarmup.js'
 export { smallArtwork } from './print.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA, REVEAL_RANK_INK } from './palette.js'
-import { kiraNamePass } from './kiraFoil.js'
 import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec, TAU } from './materials.js'
 import { HoloCard3D, BoosterPack3D, animatePackSeal, createCardBacks, packSealPoints, setCardFoilSweep, updateHolo } from './cards.js'
 import { bodyContact, heldTear, packMouthY, packWidth, packHeight, packExitFrame, packExitSeconds, sealContact, sealFrame } from './packTear.js'
@@ -35,6 +37,7 @@ import { dropIn, exchangeEnd, exhibitTracks, flightEnd, flyOut } from './exhibit
 import { deskFrame, deskShuffle, deskDeparture, deskArrival, deskHoverPose, deskExitEnd, deskExchangeEnd } from './deskSpread.js'
 import { deskKeyPosition, updateDeskFinish } from './deskLighting.js'
 import { createDeskPreparation } from './deskPreparation.js'
+import { createArenaPreviews } from './arenaPreviews.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
 import { impactStarted, inspectionImpacts, inspectionTurnFrame } from './inspectionImpact.js'
 
@@ -51,7 +54,7 @@ class HalfResolutionBloomPass extends UnrealBloomPass {
   }
 }
 
-function glassStage(canvas, prints, gl, lightweight, touchStage) {
+function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget) {
   const renderer = new T.WebGLRenderer({
     canvas,
     context: gl,
@@ -195,6 +198,9 @@ function glassStage(canvas, prints, gl, lightweight, touchStage) {
   const carousel = createCardCarousel()
   const deskPreparation = createDeskPreparation(renderer, scene, camera, prints,
     () => composer && detailed ? composer.readBuffer : null)
+  const arenaPreviews = createArenaPreviews(renderer, scene, camera, prints, resourceBudget,
+    () => composer && detailed ? composer.readBuffer : null)
+  let arenaPreviewKey = null
   const kick = vec()
   let revealCompact = false, arenaFocus = null
   let tiltX = 0, tiltY = 0, tiltTargetX = 0, tiltTargetY = 0
@@ -230,7 +236,13 @@ function glassStage(canvas, prints, gl, lightweight, touchStage) {
     for (const effect of revealEffects.values()) effect.dispose()
     revealEffects.clear()
   }
-  function reset(next, keepImpact = false) {
+  function reset(next, keepImpact = false, keepArena = false) {
+    if (arenaPreviewKey && arena && keepArena) {
+      arena.root.removeFromParent()
+      arenaPreviews.retain(arenaPreviewKey, arena)
+    }
+    if (!keepArena) arenaPreviews.clear()
+    arenaPreviewKey = null
     disposeModel(fountain)
     fountain = null
     deskPreparation.clear()
@@ -638,9 +650,13 @@ function glassStage(canvas, prints, gl, lightweight, touchStage) {
     setCardFoilSweep(model, progress)
   }
   function showArena(fighters, options = {}) {
+    const previewKey = options.preview ? arenaPreviews.key(fighters, options) : null
+    if (previewKey && previewKey === arenaPreviewKey) return
+    const prepared = previewKey ? arenaPreviews.take(previewKey) : null
     const previousGround = arena?.groundState
-    reset('arena')
-    arena = ArenaMat3D(prints, fighters, options)
+    reset('arena', false, !!previewKey)
+    arena = prepared || ArenaMat3D(prints, fighters, options)
+    arenaPreviewKey = previewKey
     arena.relay = options.relayFormation
     arena.seats = arena.slots
     content.add(arena.root)
@@ -1321,6 +1337,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage) {
   function dispose() {
     disposeModel(fountain)
     deskPreparation.clear()
+    arenaPreviews.clear()
     flipImpact.dispose()
     clearRevealEffects()
     discardExhibit()
@@ -1404,6 +1421,13 @@ function glassStage(canvas, prints, gl, lightweight, touchStage) {
     turnSlot, revealFrame, location,
     setFoilSweep,
     showArena: prepare(showArena),
+    prepareArenaPreview(fighters, options, required = false) {
+      if (arenaPreviews.key(fighters, options) === arenaPreviewKey) {
+        if (required) arenaPreviews.cancelRequest()
+        return Promise.resolve(true)
+      }
+      return arenaPreviews.prepare(fighters, options, required)
+    },
     attack, applySnapshot, showMatchup,
     resize,
     draw,
@@ -1424,26 +1448,15 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   touchStage = matchMedia('(pointer: coarse), (max-width: 700px)'),
   embeddedInspection = false,
   shopScroller,
+  resourceBudget,
 } = {}) {
-  const prints = createPrints(),
+  const prints = createPrints({ imageBudget: (touchStage.matches ? 96 : 160) * 1024 * 1024, resourceBudget }),
     listeners = new AbortController()
-  const animatedThumbnails = new Map()
+  const inspectionFrames = new InspectionFrameBudget()
   const narrowShop = matchMedia('(max-width: 700px)')
   const landscapeShop = matchMedia('(orientation: landscape)')
   let shopLayout
   let shelfRowStep = 0, lastShelfWheel = -Infinity, shelfWheelMotion = null
-  let lastThumbnailTime = -1
-  const thumbnailVisibility = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      const thumbnail = animatedThumbnails.get(entry.target)
-      if (thumbnail) {
-        thumbnail.intersecting = entry.isIntersecting
-        thumbnail.visible = thumbnail.active && entry.isIntersecting
-
-      }
-    }
-    scheduleFrame()
-  })
   let canvas,
     driver,
     packTear = null,
@@ -1511,7 +1524,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       const lightweight =
         /swiftshader|llvmpipe|software|microsoft basic render/i.test(device) ||
         maxTexture < 8192
-      driver = glassStage(canvas, prints, gl, lightweight, touchStage)
+      driver = glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
       renderLimit = Math.min(maxTexture, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
       detailLimit = Math.min(lightweight ? 2048 : 3072, Math.floor(maxTexture / 1.4))
       webgl = true
@@ -1734,6 +1747,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     const size = [width, height, density, lightOutset, renderViewport?.left, renderViewport?.top,
       renderViewport?.width, renderViewport?.height, fullDetail]
     if (!renderSize || size.some((value, index) => value !== renderSize[index])) {
+      inspectionFrames.reset()
       renderSize = size
       driver.resize(width, height, density, lightOutset, renderViewport, fullDetail)
       needsDraw = true
@@ -1762,23 +1776,14 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   }
   function scheduleFrame() {
     if (disposed || raf || !focus) return
-    const movingThumbnails = !catalogClosing &&
-      [...animatedThumbnails.values()].some(item => item.visible)
     if (!visible || width < 1 || height < 1 || !mode) return
-    if (!movingThumbnails && (catalogStill() || needsDraw === false && driver.needsContinuousDraw?.(false) === false)) return
+    if (catalogStill() || needsDraw === false && driver.needsContinuousDraw?.(false) === false) return
     raf = requestAnimationFrame(loop)
   }
   function loop(stamp) {
     raf = 0
     if (disposed) return
     scheduleFrame()
-    if (focus && !catalogClosing && animatedThumbnails.size) {
-      const time = stamp / 1000
-      if (time < lastThumbnailTime || time - lastThumbnailTime >= 1 / 24) {
-        for (const item of animatedThumbnails.values()) if (item.visible) item.paint(time)
-        lastThumbnailTime = time
-      }
-    }
     if (!focus || !visible || width < 1 || height < 1 || !mode || catalogStill()) {
       last = 0
       return
@@ -1792,6 +1797,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       nextMobileFrame = last ? Math.max(nextMobileFrame + 1000 / 60, stamp) : stamp + 1000 / 60
     }
     const dt = last ? Math.min(0.2, (stamp - last) / 1000) : 0.016
+    if (mode === 'showInspect') inspectionFrames.sample(stamp, Boolean(inspectTurn || down || catalogOpen || catalogClosing))
     last = stamp
     advanceShelfWheel(stamp)
     const tear = packTear
@@ -1833,7 +1839,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       clock.contact = !clock.impacted && elapsed >= contactTime
       // Always present the contact pose once, even when a slow frame spans the entire strike.
       clock.elapsed = clock.contact ? contactTime : elapsed
-      clock.frame = battleFrame(clock.elapsed, clock.duration, clock.stop, clock.timing, contactTime)
+      clock.frame = battleFrame(clock.elapsed, clock.duration, clock.stop, clock.timing, contactTime, clock.speed)
       if (clock.e.awakening && clock.elapsed >= clock.timing.leapTime && arenaOptions.relayFormation) {
         const formation = arenaOptions.relayFormation
         if (!clock.entered) {
@@ -1899,8 +1905,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       if ( singleRevealAge >= 0.3) onRevealSlot(0)
     }
     needsDraw = Boolean(packTear || inspectTurn || battleClock || relayComplete || shelfWheelMotion ||
-      catalogClosing || driver.needsContinuousDraw?.(false) ||
-      [...animatedThumbnails.values()].some(item => item.visible))
+      catalogClosing || !catalogOpen && driver.needsContinuousDraw?.(false))
   }
   const signal = listeners.signal
   function pos(event) {
@@ -2191,6 +2196,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   scheduleFrame()
   function show(method, cards, value, direction = 0, frontSheet) {
     if (disposed) return
+    if (method !== mode || direction || state[0]?.id !== cards[0]?.id) inspectionFrames.reset()
     needsDraw = true
     const revealShelfSelection = method === 'showShop' && (mode === method ? series !== value : narrowShop.matches)
     if (mode !== method || state !== cards) singleRevealAge = 0
@@ -2248,40 +2254,35 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       scheduleFrame()
     },
     thumbnail(card, width, stored) {
-      const rank = rarity(card)
-      if (card.mystery || rank === 0 || (rank < 3 && !card.isFoil)) return prints.sheet('front', card, width, undefined, stored)
-      const seed = seedFor(card.id)
-      let wasMoving = false, active = true
-      const sheet = prints.sheet('front', card, width, () => paint(performance.now() / 1000,true), stored)
-      const preview = makeCanvas(sheet.canvas.width, sheet.canvas.height)
-      const ctx = preview.getContext('2d', { alpha: false })
-      ctx.scale(preview.width / 640, preview.height / 896)
-      function paint(time, force = false) {
-        if (!active) return
-        const moving = rank >= 3 || kiraNamePass(time,seed) >= 0
-        if (!moving && !wasMoving && !force) return
-        sheet.drawPaper(ctx, 0, 0, time)
-        wasMoving = moving
-      }
-      function release() {
-        thumbnailVisibility.unobserve(preview)
-        animatedThumbnails.delete(preview)
-        sheet.dispose()
-      }
-      paint(performance.now() / 1000,true)
-      const animation = { active: true, intersecting: false, visible: false, paint, release }
-      animatedThumbnails.set(preview, animation)
-      thumbnailVisibility.observe(preview)
-      return { canvas: preview, snapshot: sheet.snapshot, dispose: release,
-        setActive(value) {
-          active = animation.active = value
-          animation.visible = value && animation.intersecting
-          if (value) {
-            // Reobserve after reattachment; a detached page has no viewport.
-            thumbnailVisibility.unobserve(preview)
-            thumbnailVisibility.observe(preview)
-            scheduleFrame()
-          }
+      // Keep the complete time-zero print, including desktop foil details.
+      // A cache hit needs no print layers or live renderer.
+      const cached = stored?.images.face
+      let source = cached ? null : prints.sheet('front', card, width)
+      // The host decodes cached PNGs as ImageBitmaps; copy once before releasing them.
+      const frame = cached || source.canvas
+      const canvas = makeCanvas(frame.width, frame.height)
+      const paint = () => canvas.getContext('2d', { alpha: false }).drawImage(source.canvas, 0, 0)
+      canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0)
+      let complete = false, live = true
+      const ready = Promise.resolve(source?.ready?.()).then(result => {
+        if (!live) return
+        complete = !result || result.every(Boolean)
+        // The sheet has finished its artwork and foil registration at time zero.
+        if (source) paint()
+      }).finally(() => {
+        source?.dispose()
+        source = null
+      })
+      return { canvas, ready, surfaces: 1,
+        async snapshot() {
+          await ready
+          return live && complete ? { images: { face: canvas } } : null
+        },
+        dispose() {
+          live = false
+          source?.dispose()
+          source = null
+          canvas.width = canvas.height = 1
         },
       }
     },
@@ -2301,11 +2302,34 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       carouselIndex = index
       driver.selectCarousel(index)
     },
-    prepareInspect(card) {
+    prefetchInspectionArtwork(cards) { prints.prefetchArtwork(cards) },
+    inspectionWarmupStatus() {
+      const status = inspectionFrames.status(performance.now())
+      return { ...status, ready: status.ready && mode === 'showInspect' && focus && visible &&
+        !prints.loading && !inspectTurn && !down && !catalogOpen && !catalogClosing }
+    },
+    get inspectionWidth() { return prints.detailWidth },
+    prepareInspect(card, { speculative = false } = {}) {
       const renderer = webgl ? 'webgl' : 'canvas'
       const kind = webgl ? (rarity(card) >= 2 ? 'layers' : 'webgl-front') : 'inspect-front'
-      const sheet = prints.sheet(kind, card, prints.detailWidth)
-      return { renderer, sheet, ready: sheet.ready?.() }
+      const width = prints.detailWidth
+      const estimatedBytes = prints.inspectionBytes(card, width)
+      if (speculative && estimatedBytes > 96 * 1024 * 1024) return null
+      const sheet = prints.sheet(kind, card, width, undefined, undefined, { deferRegistration: speculative, speculative })
+      const ready = Promise.resolve(sheet.ready?.()).then(loaded => {
+        if (speculative && loaded?.some(value => value === false)) throw new Error('预加载卡面未就绪')
+        return loaded
+      })
+      return { renderer, width, estimatedBytes, sheet, ready,
+        dispose() {
+          sheet.dispose()
+          // Only unused prepared sheets come here. Once adopted by the stage,
+          // normal card ownership/disposal applies instead.
+          for (const canvas of new Set([sheet.canvas, sheet.spotPlate, ...Object.values(sheet.layers || {})])) {
+            if (canvas instanceof HTMLCanvasElement) canvas.width = canvas.height = 1
+          }
+        },
+      }
     },
     inspectionCentered() {
       return inspectTurn?.centered
@@ -2393,6 +2417,24 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
         onFlip?.(flipped)
       }
     },
+    async prepareArenaMode(fighters, nextMode) {
+      if (mode !== 'showArena' || !arenaOptions.preview || !driver.prepareArenaPreview) return true
+      const cards = touchStage.matches
+        ? fighters.map(card => ({ ...card, compactArtwork: 'display', previewUrl: undefined })) : fighters
+      return driver.prepareArenaPreview(cards, { ...arenaOptions, mode: nextMode }, true)
+    },
+    preloadArenaModes(fighters) {
+      const current = state, options = { ...arenaOptions }
+      if (!driver.prepareArenaPreview) return
+      void prints.ready().then(() => {
+        if (disposed || mode !== 'showArena' || !arenaOptions.preview || state !== current) return
+        for (const nextMode of ['duel', 'relay', 'royale']) {
+          const cards = fighters.slice(0, nextMode === 'relay' ? 3 : 1).map(card => touchStage.matches
+            ? { ...card, compactArtwork: 'display', previewUrl: undefined } : card)
+          void driver.prepareArenaPreview(cards, { ...options, mode: nextMode })
+        }
+      }).catch(() => {})
+    },
     showArena(fighters, options = {}) {
       arenaOptions = !options.preview && isTeamMode(options.mode)
         ? { ...options, relayFormation: createRelayFormation(fighters) } : options
@@ -2427,8 +2469,8 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       const timing = awakening || castTiming(e, speed)
       const prelude = awakening ? 0 : Math.max(0, timing.release - launchTime)
       if (!awakening) timing.prelude = prelude
-      battleClock = { e, duration, stop, contactTime, launchTime, prelude, timing, relaySeconds, elapsed: -prelude,
-        frame: battleFrame(-prelude, duration, stop, timing, contactTime), onCastFrame, onLaunch,
+      battleClock = { e, duration, stop, contactTime, launchTime, prelude, timing, speed, relaySeconds, elapsed: -prelude,
+        frame: battleFrame(-prelude, duration, stop, timing, contactTime, speed), onCastFrame, onLaunch,
         impacted: false, contact: false, koReleased: false, onImpact, onKnockoutRelease, onRelay, onComplete }
       driver.attack(e, battleClock)
     },
@@ -2442,8 +2484,6 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       cancelAnimationFrame(raf)
       watcher.disconnect()
       visibility.disconnect()
-      for (const item of animatedThumbnails.values()) item.release()
-      thumbnailVisibility.disconnect()
       driver.dispose()
       prints.dispose()
       canvas.remove()

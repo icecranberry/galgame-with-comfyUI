@@ -154,7 +154,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat,
         uniforms.uFeatureCenter.value.set(x,1-y,rx,ry)
       }
       if (rank >= 3) uniforms.uSeparateSubject.value = Number(sheet.layers.hasSubject)
-    }, undefined, { deferRegistration })
+    }, undefined, { deferRegistration, compactBattle: compactEffects === 'battle' })
     keepSheet(body, sheet)
     const add = (name, canvas, hasAlpha) => {
       const texture = printTexture(canvas, prints, hasAlpha)
@@ -197,7 +197,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat,
   }
   return new T.ShaderMaterial({
     name: ['Printed Card','Printed Card','Printed Card','Champagne Violet Relief','Holographic Diffraction Foil'][rank],
-    defines: { CARD_RANK: rank },
+    defines: { CARD_RANK: rank, ...(compactEffects === 'battle' && { COMPACT_BATTLE: 1 }) },
     uniforms,
     vertexShader: cardVertex,
     fragmentShader: rank < 2 ? standardFragment : fullArtFragment,
@@ -240,7 +240,7 @@ export function HoloCard3D(prints, data = {}, {
           transparent: true, depthWrite: false,
         })
         material.name = 'UR ' + names[layer]
-        material.defines = { CARD_RANK: 4, UR_LAYER: layer, UR_DEPTH: depth.toFixed(3) }
+        material.defines = { ...front.defines, UR_LAYER: layer, UR_DEPTH: depth.toFixed(3) }
         mesh(body, face, material, 0, 0, depth).castShadow = layer === 1
       })
     } else mesh(body, face, front).castShadow = true

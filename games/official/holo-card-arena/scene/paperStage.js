@@ -1300,19 +1300,29 @@ export function paperStage(canvas, prints, touchStage) {
             (matrix.b * x + matrix.d * y + matrix.f) / ratio - (battleViewport?.top ?? 0)]
         }), depth)
       }
-      const order = ground || arenaRelay || homePreview || combatGroundPrint ? [...seats.entries()].sort((a, b) => a[1].z - b[1].z) : seats.entries()
       // PvP motion communicates attack direction and contact; keep it full size
       // even when the device asks other screens to reduce decorative motion.
       const battleReduced = Boolean(strike) ? false : reduced
+      const order = seats.map((slot, i) => {
+        const cast = e?.casts?.find(item => item.actor === slot.f.key)
+        const pose = e ? battlePose(slot, actor, target, e, frame, battleReduced, flightBounds, cast) : slot
+        const performance = !battleReduced && cast && castPose(frame, cast)
+        return { i, slot, cast, pose, performance }
+      })
+      // A lunging UR can pass in front of its opponent during the contact hold.
+      // Seat order alone would paint the target on top of the raised character.
+      if (order.some(({ i, slot, performance }) => performance?.portraitLift > 0 &&
+        rarity(slot.f) === 4 && sheets[i]?.layers?.hasSubject)) {
+        order.sort((a, b) => a.pose.z - b.pose.z)
+      } else if (ground || arenaRelay || homePreview || combatGroundPrint) {
+        order.sort((a, b) => a.slot.z - b.slot.z)
+      }
       let depth = 0
-      for (const [i, slot] of order) {
+      for (const { i, slot, cast, pose, performance } of order) {
         depth++
         const { f } = slot
-        const cast = e?.casts?.find(item => item.actor === f.key)
-        const pose = e ? battlePose(slot, actor, target, e, frame, battleReduced, flightBounds, cast) : slot
         const lift = arenaPreview && !homePreview ? combatGroundPrint
           ? reduced ? 0 : .025 * Math.sin(age * 1.55 + i * 2.3) : previewCardLift(age, i, reduced) : 0
-        const performance = !battleReduced && cast && castPose(frame, cast)
         const departing = slot === target && e?.ko && frame.recovery > 0
         const perspective = departing ? 0 : (pose.z - slot.z) * .12
         const faceScale = pose.scale * (1 + perspective * .38)
@@ -1369,8 +1379,6 @@ export function paperStage(canvas, prints, touchStage) {
         }
         const faceX = Math.cos(pose.yaw || 0)
         const back = cast?.gamble && faceX < 0
-        const portraitLayer = !back && rarity(f) === 4 && performance?.lift > 0 && sheets[i]?.layers?.hasSubject
-          ? { image: sheets[i].layers.subject, pose: performance.portraitLift } : null
         cw *= Math.max(.016, Math.abs(faceX))
         ch *= Math.cos(pose.pitch || 0)
         if (anchored) {
@@ -1378,21 +1386,7 @@ export function paperStage(canvas, prints, touchStage) {
           healthAnchors.get(f.key).silhouette = cardSilhouette(transform, cw, ch, depth)
         }
         scaled(back ? strike.backs.get(f.key) : sheets[i], x, y, cw, ch, -pose.roll, back ? null : f,
-          back ? f : null, 1, pose.yaw, pose.pitch)
-        // Canvas fallback mirrors the WebGL UR layer: redraw only the cutout
-        // above the printed bezel so the character visibly crosses the frame.
-        if (portraitLayer) {
-          const charge = portraitLayer.pose
-          c.save()
-          c.translate(x, y - ch * (.04 + .10 * charge))
-          c.rotate(-pose.roll)
-          c.globalAlpha *= Math.min(1, .48 + .52 * charge)
-          c.shadowColor = '#b8f4ff'
-          c.shadowBlur = unit * (.025 + .035 * charge)
-          c.drawImage(portraitLayer.image, -cw * (.5 + .06 * charge), -ch * (.5 + .06 * charge),
-            cw * (1 + .12 * charge), ch * (1 + .12 * charge))
-          c.restore()
-        }
+          back ? f : null, 1, pose.yaw, pose.pitch, performance || undefined)
         if (arenaPreview) picking.push([x, y, cw, ch, f.mystery ? -1 : i, -pose.roll])
         const vitals = arenaVitals.get(f.key)
         const impacted = strike?.clock.impacted

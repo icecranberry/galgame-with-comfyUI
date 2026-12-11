@@ -1,7 +1,7 @@
 import { diffractionFoil } from './diffractionFoil.js'
 import { srBackground } from './srPressFoil.js'
 import { ssrReliefFoil } from './ssrReliefFoil.js'
-import { UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_DEPTH, UR_SUBJECT_PARALLAX, UR_SUBJECT_TRAVEL } from './urRegistration.js'
+import { UR_CAST_RISE, UR_SCENE_CROP, UR_SCENE_TRAVEL, UR_SUBJECT_BLEED, UR_SUBJECT_DEPTH, UR_SUBJECT_PARALLAX, UR_SUBJECT_TRAVEL } from './urRegistration.js'
 import { UR_FRAME_FLOW_RATE } from './opalPearl.js'
 import { kiraFront, kiraOptics, standardKiraFront } from './kiraFoil.js'
 import { archiveFoilOptics } from './archiveFoil.js'
@@ -309,7 +309,7 @@ ${diffractionFoil}
 vec2 subjectUV() {
   // Every pass samples the same moving silhouette, including shadow and outer glints.
   vec2 shift=clamp(subjectProjection*${UR_SUBJECT_PARALLAX.toFixed(1)}+uTilt*${UR_SUBJECT_TRAVEL},-${UR_SUBJECT_BLEED},${UR_SUBJECT_BLEED});
-  vec2 portraitPoint=trimUV-vec2(0.,.135*uUrCharge);
+  vec2 portraitPoint=trimUV-vec2(0.,${UR_CAST_RISE}*uUrCharge);
   return (portraitPoint+shift+${UR_SUBJECT_BLEED})/(1.+2.*${UR_SUBJECT_BLEED});
 }
 vec4 urLayer(vec2 p) {
@@ -319,6 +319,10 @@ vec4 urLayer(vec2 p) {
   vec2 travel=clamp((p-trimUV)*crop-uTilt*${UR_SCENE_TRAVEL},-bleed,bleed);
   vec2 sceneUV=.5+(trimUV-.5)*crop+travel;
   vec3 ink=texture2D(scenePrint,sceneUV).rgb;
+  #ifdef COMPACT_BATTLE
+  float shadow=texture2D(subject,subjectUV()+vec2(.009,.016+.034*uUrCharge),2.).a;
+  return vec4(ink*(1.-(.14+.10*uUrCharge)*shadow),1.);
+  #else
   float permission=1.-(1.-uSeparateSubject)*featureReserve(sceneUV);
   vec3 ground=sceneFoil(ink,sceneUV,permission);
   if(uSeparateSubject<.5) {
@@ -328,12 +332,13 @@ vec4 urLayer(vec2 p) {
     float figure=1.-smoothstep(.70,1.24,length((relative+vec2(0.,.20))/vec2(.24,.47)));
     ground+=characterSpeckles(sceneUV)*figure*(1.-.85*featureReserve(sceneUV))*.77;
   }
-  vec2 shadowUV=subjectUV()+vec2(.008,.012)+uTilt*.032;
+  vec2 shadowUV=subjectUV()+vec2(.008,.012+.034*uUrCharge)+uTilt*.032;
   vec2 blur=vec2(.007,.005);
   float shadow=.25*(texture2D(subject,shadowUV+blur,2.).a+texture2D(subject,shadowUV-blur,2.).a
                    +texture2D(subject,shadowUV+vec2(blur.x,-blur.y),2.).a+texture2D(subject,shadowUV+vec2(-blur.x,blur.y),2.).a);
   float lip=texture2D(bezelPrint,p+vec2(-.005,.007)+uTilt*.014,2.).a;
   return vec4(ground*(1.-.19*shadow)*(1.-.19*lip),1.);
+  #endif
 #elif UR_LAYER == 1
   vec4 die=decodeInk(texture2D(bezelPrint,p));
   vec3 metal=frameFoil(p,dot(die.rgb,vec3(.213,.715,.072)));
@@ -346,6 +351,11 @@ vec4 urLayer(vec2 p) {
 #elif UR_LAYER == 2
   vec2 uv=subjectUV();
   vec4 actor=decodeInk(texture2D(subject,uv));
+  #ifdef COMPACT_BATTLE
+  float edge=1.-texture2D(subject,uv+vec2(-.0015,.002)).a;
+  actor.rgb=mix(actor.rgb,vec3(.86,.92,1.),edge*.32*uUrCharge);
+  return actor;
+  #else
   vec2 dx=vec2(.0024,0.),dy=vec2(0.,.0017);
   vec2 slope=vec2(texture2D(subject,uv-dx).a-texture2D(subject,uv+dx).a,
                   texture2D(subject,uv-dy).a-texture2D(subject,uv+dy).a);
@@ -371,7 +381,11 @@ vec4 urLayer(vec2 p) {
     actor.rgb=kiraScreen(actor.rgb,split*glint*coat*.86);
   }
   return actor;
+  #endif
 #else
+  #ifdef COMPACT_BATTLE
+  return decodeInk(texture2D(hud,p));
+  #else
   vec2 uv=subjectUV();
   float alpha=texture2D(subject,uv).a;
   vec2 h=vec2(.035,.025);
@@ -396,6 +410,7 @@ vec4 urLayer(vec2 p) {
   float behind=glow*(1.-labels.a);
   float coverage=labels.a+behind;
   return vec4((labels.rgb*labels.a+starlight*behind)/max(coverage,.00001),coverage);
+  #endif
 #endif
 }
 #endif

@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import { useThumbnailCanvas } from './thumbnailCanvas.mjs'
+import { cardPrintAssetRevision } from '../printCache.mjs'
 
 const fields = ['id', 'name', 'characterName', 'formPrefix', 'rarity', 'seriesId', 'number', 'classId',
   'skillName', 'skillEffect', 'atk', 'hp', 'breaks', 'isFoil',
-  'artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait', 'artLayout']
+  'artUrl', 'cutoutUrl', 'sceneSubjectUrl', 'fallbackPortrait', 'artLayout', 'seriesArt', 'seriesAccent', 'revealInk']
 
 export function thumbnailSignature(card) {
-  return createHash('sha256').update(JSON.stringify([thumbnailPrintRevision, ...fields.map(key => card[key] ?? null)])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([thumbnailPrintRevision,
+    cardPrintAssetRevision(card, thumbnailAssetVersions), ...fields.map(key => card[key] ?? null)])).digest('hex')
 }
 
 export async function renderThumbnail(card, canvas) {

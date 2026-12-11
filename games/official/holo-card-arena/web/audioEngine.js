@@ -5,7 +5,7 @@
   const cuesMod = root.HoloCues || (typeof require === 'function' ? require('./audioCues.js') : null)
   const STORAGE_KEY = 'holo-card-arena:audio-v2'
   const LEGACY_KEY = 'holo-card-arena:audio-v1'
-  const DEFAULTS = Object.freeze({ music: 0.56, effects: 0.82, muted: false })
+  const DEFAULTS = Object.freeze({ music: 1, effects: 1, muted: false })
   // The game host allows 16 concurrent RPCs, shared with the rest of the game.
   const MAX_AUDIO_REQUESTS = 6
 
@@ -100,13 +100,19 @@
     let tearLoop = null // { source, gain }
     let tearStopTimer = null
     let disposed = false
-    let preloadStarted = false
+    const preloads = new Map()
     let unlocked = false
     const timers = new Set()
     const cooldowns = new Map()
     const rawPromises = new Map()
     const rawQueue = []
     let rawInFlight = 0
+    // Long tracks keep compressed bytes in a Blob; the media pipeline decodes
+    // a bounded playback window instead of retaining minutes of float PCM.
+    const streamMusic = typeof root.Audio === 'function' &&
+      typeof AudioCtx?.prototype?.createMediaElementSource === 'function'
+    const musicEntries = new Map()
+    const bgmVoices = new Set()
     const decodedBuffers = new Map()
     const decodePromises = new Map()
     const allNodes = new Set()
@@ -121,9 +127,12 @@
     const onVisibility = () => {
       if (disposed || !ctx) return
       if (doc.hidden) {
+        for (const voice of bgmVoices) voice.element?.pause()
         if (typeof ctx.suspend === 'function') ctx.suspend().catch(() => {})
       } else if (typeof ctx.resume === 'function') {
         ctx.resume().catch(() => {})
+        for (const voice of bgmVoices) voice.element?.play().catch(() => {})
+        startSceneBgm()
       }
     }
     if (doc?.addEventListener) doc.addEventListener('visibilitychange', onVisibility)
@@ -318,10 +327,93 @@
       return p
     }
 
-    async function preload() {
-      if (preloadStarted || disposed || !loadBytes || !scoreMod) return
-      preloadStarted = true
+    function releaseMusic(entry) {
+      if (entry.released) return
+      entry.released = true
+      if (musicEntries.get(entry.file) === entry) musicEntries.delete(entry.file)
+      entry.cancel?.()
+      if (entry.voice && bgmPlaying === entry.voice) bgmPlaying = null
+      entry.voice?.cleanup()
+      if (entry.element) {
+        entry.element.removeEventListener('error', entry.onError)
+        entry.element.pause()
+        entry.element.removeAttribute('src')
+        entry.element.load()
+      }
+      if (entry.source) {
+        try { entry.source.disconnect() } catch {}
+        allNodes.delete(entry.source)
+      }
+      if (entry.url) URL.revokeObjectURL(entry.url)
+    }
+
+    function loadMusic(file) {
+      if (!streamMusic) return loadBuffer(file)
+      if (disposed || !loadBytes) return Promise.resolve(null)
+      const cached = musicEntries.get(file)
+      if (cached) return cached.promise
+      const entry = { file }
+      musicEntries.set(file, entry)
+      entry.promise = fetchRaw(file).then(raw => {
+        if (!raw || disposed) {
+          if (musicEntries.get(file) === entry) musicEntries.delete(file)
+          return null
+        }
+        const element = entry.element = new root.Audio()
+        element.preload = 'auto'
+        element.loop = true
+        entry.url = URL.createObjectURL(new Blob([raw], { type: 'audio/mpeg' }))
+        rawPromises.delete(file)
+        return new Promise(resolve => {
+          let finished = false
+          const done = ok => {
+            if (finished) return
+            finished = true
+            clearTimeout(timer)
+            timers.delete(timer)
+            element.removeEventListener('canplay', loaded)
+            entry.cancel = null
+            if (!ok) releaseMusic(entry)
+            resolve(ok ? entry : null)
+          }
+          const loaded = () => { if (element.readyState >= 3) done(true) }
+          entry.cancel = () => done(false)
+          entry.onError = () => {
+            if (finished) releaseMusic(entry)
+            else done(false)
+          }
+          const timer = scheduleTimer(() => done(false), 20000)
+          element.addEventListener('canplay', loaded)
+          element.addEventListener('error', entry.onError)
+          element.src = entry.url
+          element.load()
+          loaded()
+        })
+      }).catch(() => { releaseMusic(entry); return null })
+      return entry.promise
+    }
+
+    function isBattleSound(key, spec) {
+      return spec.bus === 'combat' || key.startsWith('battle_')
+    }
+
+    function preload({ battle = false } = {}) {
+      if (disposed || !loadBytes || !scoreMod) return Promise.resolve()
+      if (preloads.has(battle)) return preloads.get(battle)
+      const pending = preloadPhase(battle).catch(error => {
+        preloads.delete(battle)
+        throw error
+      })
+      preloads.set(battle, pending)
+      return pending
+    }
+
+    async function preloadPhase(battle) {
       const groups = scoreMod.orderedLoadList(scene)
+      const sounds = [...groups.boot, ...groups.combat, ...groups.skill]
+        .filter(item => isBattleSound(item.key, scoreMod.SFX_MANIFEST[item.key]) === battle)
+      const music = groups.bgm.filter(item =>
+        (item.file === scoreMod.sceneTrack('arena').file) === battle)
       let failed = false
 
       async function loadGroup(items) {
@@ -329,16 +421,18 @@
         async function loadNext() {
           while (!disposed && next < items.length) {
             const { file } = items[next++]
-            const loaded = typeof ctx?.decodeAudioData === 'function' ? await loadBuffer(file) : await fetchRaw(file)
+            const loaded = file.startsWith('bgm/') ? await loadMusic(file)
+              : typeof ctx?.decodeAudioData === 'function' ? await loadBuffer(file) : await fetchRaw(file)
             if (!loaded) failed = true
           }
         }
-        await Promise.all(Array.from({ length: Math.min(4, items.length) }, loadNext))
+        // Background work stays bounded so it does not flood card loading/decoding.
+        await Promise.all(Array.from({ length: Math.min(battle ? 2 : 4, items.length) }, loadNext))
       }
 
-      // Short feedback must not wait for two full music tracks to decode.
-      await loadGroup([...groups.boot, ...groups.combat])
-      await Promise.all([loadGroup(groups.skill), loadGroup(groups.bgm)])
+      // Keep immediate feedback ahead of music, and combat out of the startup gate.
+      await loadGroup(sounds)
+      await loadGroup(music)
       if (failed && !disposed) throw new Error('声音素材未能完整加载，请检查连接后重试。')
     }
 
@@ -351,10 +445,10 @@
       if (state.music > 0.005) files.add(scoreMod.sceneTrack('arena').file)
       if (state.effects > 0.005) {
         for (const [key, spec] of Object.entries(scoreMod.SFX_MANIFEST)) {
-          if (spec.bus === 'combat' || key.startsWith('battle_')) files.add(spec.file)
+          if (isBattleSound(key, spec)) files.add(spec.file)
         }
       }
-      const buffers = await Promise.all([...files].map(loadBuffer))
+      const buffers = await Promise.all([...files].map(file => file.startsWith('bgm/') ? loadMusic(file) : loadBuffer(file)))
       if (!disposed && buffers.some(buffer => !buffer)) throw new Error('战斗声音未能准备完成，请重试。')
     }
 
@@ -554,14 +648,8 @@
         cur.gain.gain.setValueAtTime(Math.max(0.0001, cur.gain.gain.value), now)
         cur.gain.gain.exponentialRampToValueAtTime(0.0001, now + d)
       } catch {}
-      const cleanup = () => {
-        try { cur.source.stop() } catch {}
-        try { cur.source.disconnect() } catch {}
-        try { cur.gain.disconnect() } catch {}
-        for (const node of [cur.source, cur.gain]) allNodes.delete(node)
-      }
-      if (fadeSec <= 0.04) cleanup()
-      else scheduleTimer(cleanup, Math.ceil((d + 0.08) * 1000))
+      if (fadeSec <= 0.04) cur.cleanup()
+      else scheduleTimer(cur.cleanup, Math.ceil((d + 0.08) * 1000))
     }
 
     function syncBgmFilter(trackSpec) {
@@ -582,27 +670,60 @@
 
       bgmLoadingId = track.id
       const seq = ++sceneSeq
-      bgmLoadPromise = loadBuffer(track.file).then(buf => {
-        if (bgmLoadingId === track.id && seq === sceneSeq) bgmLoadingId = null
-        if (disposed || !buf || seq !== sceneSeq || !ctx || !buses || state.muted || state.music <= 0.005) return
-        // Keep the previous track audible until its replacement can actually start.
-        if (bgmPlaying) stopCurrentBgm(bgmPlaying.id === 'battle' || track.id === 'battle' ? 0.34 : track.fadeOut)
+      bgmLoadPromise = loadMusic(track.file).then(async asset => {
+        if (disposed || !asset || seq !== sceneSeq || !ctx || !buses || state.muted || state.music <= 0.005 || doc?.hidden) return
         const audio = ctx
-        const now = audio.currentTime
-        const src = trackNode(audio.createBufferSource())
-        src.buffer = buf
-        src.loop = true
-
+        const entry = streamMusic ? asset : null
+        const element = entry?.element
+        // A quick A -> B -> A switch may reuse an element whose old voice is
+        // still fading. Finish that voice before reconnecting its media source.
+        entry?.voice?.cleanup()
+        const src = entry
+          ? entry.source ?? (entry.source = trackNode(audio.createMediaElementSource(element)))
+          : trackNode(audio.createBufferSource())
+        if (!entry) { src.buffer = asset; src.loop = true }
         const g = trackNode(audio.createGain())
-        const targetGain = track.gain ?? 0.48
-        const fade = Math.max(0.08, track.fadeIn ?? 0.4)
-        g.gain.setValueAtTime(0.0001, now)
-        g.gain.exponentialRampToValueAtTime(targetGain, now + fade)
-
+        g.gain.value = 0.0001
         src.connect(g)
         g.connect(buses.bgm)
-        src.start(now)
-        bgmPlaying = { id: track.id, source: src, gain: g }
+        let cleaned = false
+        const voice = { id: track.id, source: src, gain: g, element, cleanup() {
+          if (cleaned) return
+          cleaned = true
+          bgmVoices.delete(voice)
+          if (entry) {
+            if (entry.voice === voice) {
+              element.pause()
+              try { element.currentTime = 0 } catch {}
+              entry.voice = null
+            }
+            try { src.disconnect(g) } catch {}
+          } else {
+            try { src.stop() } catch {}
+            try { src.disconnect() } catch {}
+            allNodes.delete(src)
+          }
+          try { g.disconnect() } catch {}
+          allNodes.delete(g)
+        } }
+        bgmVoices.add(voice)
+        if (entry) entry.voice = voice
+        try {
+          if (element) await element.play()
+          else src.start()
+        } catch { voice.cleanup(); return }
+        if (disposed || seq !== sceneSeq || state.muted || state.music <= 0.005 || doc?.hidden) {
+          voice.cleanup()
+          return
+        }
+        // Keep the old track until playback (including autoplay permission) succeeds.
+        if (bgmPlaying) stopCurrentBgm(bgmPlaying.id === 'battle' || track.id === 'battle' ? 0.34 : track.fadeOut)
+        const now = audio.currentTime
+        g.gain.setValueAtTime(0.0001, now)
+        g.gain.exponentialRampToValueAtTime(track.gain ?? 0.48, now + Math.max(0.08, track.fadeIn ?? 0.4))
+        bgmPlaying = voice
+      }).catch(() => {}).finally(() => {
+        if (bgmLoadingId === track.id && seq === sceneSeq) bgmLoadingId = null
       })
       return bgmLoadPromise
     }
@@ -668,7 +789,7 @@
       intense = !!isIntense
       if (disposed || !scoreMod) return
       const track = scoreMod.sceneTrack(scene, intense)
-      fetchRaw(track.file)
+      void loadMusic(track.file)
       if (!ctx || state.muted || state.music <= 0.005) return
       return startSceneBgm()
     }
@@ -917,6 +1038,8 @@
         for (const id of [...timers]) clearTimeout(id)
         timers.clear()
       }
+      for (const voice of [...bgmVoices]) voice.cleanup()
+      for (const entry of [...musicEntries.values()]) releaseMusic(entry)
       const c = ctx
       ctx = null
       buses = null

@@ -79,11 +79,12 @@ export function paperStars(c, tilt, lift, time, strength, isFoil = false) {
 }
 export function paperPlatinumMosaic(c, tilt, lift, time) {
   const view = -1.18*tilt - 0.84*lift + 0.10*Math.sin(time*0.5)
+  const center = bandCenter(tilt,lift,time)
   for (const cell of cells) {
     const a = 0.5+0.5*Math.cos(tau*(cell.phase-view))
     const cutoff = cell.threshold - .10
     if (a <= cutoff) continue
-    const d = Math.abs(slopeX*cell.x+slopeY*cell.y-bandCenter(tilt,lift,time))
+    const d = Math.abs(slopeX*cell.x+slopeY*cell.y-center)
     const gate = d >= .52 ? 0.35 : 0.35 + 0.65 * (1 - d/.52)
     const strength = Math.min(1,(a-cutoff)/(.90-cutoff))*cell.strength*gate*.70
     const warm = cell.phase > .5
@@ -92,10 +93,12 @@ export function paperPlatinumMosaic(c, tilt, lift, time) {
   }
 }
 
+const stardust = Array.from({ length: 225 }, (_, i) => ({ phase: hash(i,71), x: hash(i,12)*width, y: hash(i,61) }))
 export function paperStardust(c, time, tilt, isFoil = false) {
-  for (let i=0;i<225;i++) {
-    const phase=hash(i,71), x=hash(i,12)*width+3*Math.sin(time*.37+phase*tau)+tilt*9
-    const y=height*(1-((hash(i,61)+time*(.002+.004*phase))%1))
+  for (let i=0;i<stardust.length;i++) {
+    const { phase, x: baseX, y: baseY } = stardust[i]
+    const x=baseX+3*Math.sin(time*.37+phase*tau)+tilt*9
+    const y=height*(1-((baseY+time*(.002+.004*phase))%1))
     const glow=.20+.48*(.5+.5*Math.cos(time*.87+phase*tau))**2
     c.fillStyle = isFoil
       ? starFoilColors[i % starFoilColors.length] + Math.round(Math.min(1, glow * 1.35) * 255).toString(16).padStart(2, '0')
@@ -111,10 +114,18 @@ for (let y=0;y<58;y++) for (let x=0;x<42;x++) {
   figureGrains.push({x:(x+.23+.54*hash(x+51,y))/42, y:(y+.23+.54*hash(x,y+82))/58,
     pick, color:['#88edff','#ff95ce','#ffdc96','#f5faff'][Math.floor(pick*4)]})
 }
+const faceGuards = new WeakMap()
 export function paperCharacterGlints(c,w,h,face,tilt,lift,time) {
-  for(const grain of figureGrains) {
-    const distance=Math.hypot((grain.x-face.x)/face.rx,(grain.y-face.y)/face.ry)
-    const guard=.15+.85*Math.min(1,Math.max(0,(distance-.62)/.52))
+  let guards = faceGuards.get(face)
+  if (!guards) {
+    guards = figureGrains.map(grain => {
+      const distance=Math.hypot((grain.x-face.x)/face.rx,(grain.y-face.y)/face.ry)
+      return .15+.85*Math.min(1,Math.max(0,(distance-.62)/.52))
+    })
+    faceGuards.set(face, guards)
+  }
+  for(let i=0;i<figureGrains.length;i++) {
+    const grain = figureGrains[i], guard = guards[i]
     const beat=.5+.5*Math.cos(grain.pick*tau-tilt*14+lift*10+time*2.2)
     c.globalAlpha=guard*(.14+.86*beat**3)
     const radius=w*(.074+.052*grain.pick)/42

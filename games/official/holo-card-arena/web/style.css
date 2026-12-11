@@ -821,7 +821,7 @@ h1 {
   pointer-events: none;
 }
 #game:not(.compact-cards) #cast-presentation {
-  translate: 0 12vh;
+  translate: 0 calc(47vh - 50%);
 }
 #skill-cutin {
   display: grid;
@@ -883,7 +883,7 @@ h1 {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 26%;
+  object-position: 50% 10%;
 }
 .cutin-portrait::after {
   content: '';
@@ -1171,11 +1171,11 @@ h3 {
   0%, 6% {background-position:100% 50%}
   30%, 100% {background-position:0% 50%}
 }
-/* Keep the foil look; only stop paint-driven sweeps beyond the list's preload margin. */
-[data-thumbnail-away] .foil-name,
-[data-thumbnail-away] .foil-stats b,
-[data-thumbnail-away] .bag-new::before {
-  animation-play-state: paused;
+/* List cards keep their first frame, including the foil labels and NEW badge. */
+#sheet:is([data-sheet='catalog'], [data-sheet='bag'], [data-sheet='team']) .foil-name,
+#sheet:is([data-sheet='catalog'], [data-sheet='bag'], [data-sheet='team']) .foil-stats b,
+#sheet:is([data-sheet='catalog'], [data-sheet='bag'], [data-sheet='team']) .bag-new::before {
+  animation: none;
 }
 .foil-name-mark {
   display: inline-block;
@@ -3915,14 +3915,20 @@ footer {
   #game[data-view='fight']:not(.compact-cards) {
     --fight-rail-width: clamp(250px, 30vw, 530px);
   }
-  #game[data-view='fight']:not(.compact-cards) #cast-presentation:has(.opposed, .cutin-panel[data-edge='left']:only-child) {
-    --cutin-stage-end: calc(var(--fight-rail-width) + 8px);
-    --cutin-rail-width: min(1080px, calc(100% - var(--cutin-stage-end)));
-    --cutin-column-gap: clamp(16px, 5%, 52px);
+  #game[data-view='fight']:not(.compact-cards) .hud #cast-presentation {
+    /* Match the stage edges so either caster leaves the central matchup plaque visible. */
     position: absolute;
     inset-block-start: 0;
-    inset-inline-end: max(var(--cutin-stage-end), calc((100% + var(--cutin-stage-end) - var(--cutin-rail-width)) / 2 - var(--margin)));
-    inline-size: var(--cutin-rail-width);
+    inset-inline: calc(-1 * var(--margin)) calc(var(--fight-rail-width) + 8px);
+  }
+  #game[data-view='fight']:not(.compact-cards) .hud #skill-cutin {
+    --cutin-column-gap: 28%;
+    padding-inline: 2%;
+    mask-image: linear-gradient(to right, #000 39%, transparent 39% 61%, #000 61%);
+  }
+  #game[data-view='fight']:not(.compact-cards) .hud .cutin-caption { container-type: inline-size; }
+  #game[data-view='fight']:not(.compact-cards) .hud .cutin-caption > strong {
+    font-size: clamp(16px, calc(98cqi / var(--cutin-title-length)), var(--cutin-title-size));
   }
   #game[data-view='fight']:not(.compact-cards) .editorial-rail {
     width: var(--fight-rail-width);

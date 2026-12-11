@@ -1,7 +1,7 @@
 /* LinSheGameSDK v1: automatically injected before the game's own scripts. */
 (() => {
   if (window.LinSheGameSDK) return;
-  const pending = new Map(), listeners = new Map(); let sequence = 0, channel, hostOrigin;
+  const pending = new Map(), listeners = new Map(); let sequence = 0, artworkSequence = 0, channel, hostOrigin;
   const ready = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('请从邻舍游戏中心打开游戏，或重试连接')), 10000);
     window.addEventListener('message', event => {
@@ -40,7 +40,16 @@
     ext: { request: (subPath, fetchOptions = {}) => rpc('ext', { subPath, fetchOptions }) },
     catalogPrints: { read: (id, signature) => rpc('holo.print.read', { id, signature }),
       write: (id, signature, record) => rpc('holo.print.write', { id, signature, record }),
-      thumbnail: url => rpc('holo.thumbnail', { url }) },
+      thumbnail: url => rpc('holo.thumbnail', { url }),
+      async artwork(url, { signal, maxBytes } = {}) {
+        await ready;
+        if (signal?.aborted) return null;
+        const id = ++artworkSequence;
+        const cancel = () => { void rpc('holo.artwork.cancel', { id }).catch(() => {}); };
+        signal?.addEventListener('abort', cancel, { once: true });
+        try { return await rpc('holo.artwork.load', { id, url, maxBytes }); }
+        finally { signal?.removeEventListener('abort', cancel); }
+      } },
     holoAudio: {
       load: file => rpc('holo.audio.load', { file }),
       preferences: settings => rpc('holo.audio.preferences', { settings })

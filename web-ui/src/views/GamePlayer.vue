@@ -30,6 +30,7 @@ import GameAction from '../games/components/GameAction.vue'
 import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
 import { catalogPrintRecord, catalogThumbnail } from '../games/holoPrintCache.js'
+import { createHoloArtworkLoader } from '../games/holoArtworkLoader.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
@@ -37,6 +38,7 @@ import { useStandingGravity } from '../composables/useStandingGravity.js'
 const route = useRoute(), router = useRouter(), frame = ref(null), game = ref(null), error = ref('')
 const openGameStandings = inject('openGameStandings')
 const base = `/${encodeURIComponent(route.params.gameId)}`, abort = new AbortController()
+const holoArtwork = createHoloArtworkLoader(abort.signal)
 const devQuery = import.meta.hot ? '?dev=1' : ''
 const frameRevision = ref(0)
 let channel = createClientRequestId()
@@ -171,6 +173,13 @@ async function dispatch(method, args) {
     case 'holo.thumbnail':
       if (!isOfficialHolo()) throw new Error('缩略卡面缓存不可用')
       return catalogThumbnail(args.url, abort.signal)
+    case 'holo.artwork.load':
+      if (!isOfficialHolo()) throw new Error('卡面预加载不可用')
+      return holoArtwork.load(args)
+    case 'holo.artwork.cancel':
+      if (!isOfficialHolo()) throw new Error('卡面预加载不可用')
+      holoArtwork.cancel(args.id)
+      return { ok: true }
     case 'holo.cardTilt': {
       if (!isOfficialHolo() || typeof args.active !== 'boolean') throw new Error('闪卡感应不可用')
       cardTiltRequested.value = args.active
@@ -242,7 +251,7 @@ async function dispatch(method, args) {
 async function receive(event) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return
   const data = event.data
-  if (data?.type === 'linshe:game:ready') { cardTiltRequested.value = false; channel = createClientRequestId(); seen.clear(); frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*'); return }
+  if (data?.type === 'linshe:game:ready') { holoArtwork.clear(); cardTiltRequested.value = false; channel = createClientRequestId(); seen.clear(); frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*'); return }
   if (data?.type !== 'linshe:rpc' || data.channel !== channel || !Number.isSafeInteger(data.id) || seen.has(data.id)) return
   const target = event.source, requestChannel = channel, reply = result => {
     if (target !== frame.value?.contentWindow || channel !== requestChannel) return
