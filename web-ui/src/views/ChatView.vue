@@ -165,7 +165,12 @@
               />
             </div>
             <Transition name="gift-caption" mode="out-in">
-              <div v-if="item.id === giftCaptionItemId && giftFailure" key="failed" class="gift-caption">
+              <div v-if="replyVersionAnchors.has(item.id)" key="versions" class="reply-versions" :class="{ 'is-revealed': touchedSpeechBubble === item.id, 'is-mine': item.msg?.role === 'user' }">
+                <linshe-button variant="link" tone="muted" size="sm" aria-label="上一个版本" :disabled="chat.streaming || !canStepReplyVersion(replyVersionAnchors.get(item.id), -1)" @click="stepReplyVersion(replyVersionAnchors.get(item.id), -1)">‹</linshe-button>
+                <span>{{ replyVersionLabel(replyVersionAnchors.get(item.id)) }}</span>
+                <linshe-button variant="link" tone="muted" size="sm" aria-label="下一个版本" :disabled="chat.streaming || !canStepReplyVersion(replyVersionAnchors.get(item.id), 1)" @click="stepReplyVersion(replyVersionAnchors.get(item.id), 1)">›</linshe-button>
+              </div>
+              <div v-else-if="item.id === giftCaptionItemId && giftFailure" key="failed" class="gift-caption">
                 <linshe-button variant="link" tone="danger" size="sm" class="gift-retry" :title="giftFailureCopy.hint" :aria-label="`${giftFailureCopy.hint}${giftFailureCopy.action}`" @click="retryGift">
                   <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
                   {{ giftFailureCopy.label }}，{{ giftFailureCopy.action }}
@@ -633,6 +638,7 @@ import LinsheModal from '../components/ui/LinsheModal.vue'
 import SpeechButton from '../components/SpeechButton.vue'
 import SleepZzz from '../components/SleepZzz.vue'
 import { messageMenu } from '../menus/messageMenu.js'
+import { replyVersionAt, replyVersionLabel as formatReplyVersion } from '../utils/replyVersions.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import '../styles/speechBubble.css'
 import { loadSpeech, stopSpeech, speechEnabled } from '../stores/speech.js'
@@ -1913,12 +1919,61 @@ function pickGuess(text) {
 function messageMenuContext(msg) {
   const list = chat.messages
   const last = msg.raw_id == null ? -1 : list.findLastIndex(m => m.raw_id === msg.raw_id)
+  const turn = latestReplyTurn.value
   return {
     mine: msg.role === 'user' && last >= 0,
     newest: !list.slice(last + 1).some(m => m.role === 'user'),
     laterCount: list.length - last - 1,
     busy: chat.streaming,
     cutFrom: () => chat.cutFrom(msg.raw_id),
+    regenerate: msg.role === 'assistant' && !msg.is_proactive && turn != null && msg.raw_id > turn
+      ? () => chat.regenerateReply(turn, imageGenMode.value)
+      : null,
+  }
+}
+
+const latestReplyTurn = computed(() => {
+  const list = chat.messages
+  const user = list.findLast(m => m.role === 'user' && m.raw_id != null)
+  return user && list.some(m => m.role === 'assistant' && m.raw_id > user.raw_id) ? user.raw_id : null
+})
+
+// 切换箭头挂在这一轮最后一个角色气泡下面；回复被删掉还没重新生成时挂在用户消息下面
+const replyVersionAnchors = computed(() => {
+  const lastItemOfTurn = new Map()
+  let turn = null
+  for (const item of flatItems.value) {
+    const msg = item.msg
+    if (!msg) continue
+    const info = msg.raw_id != null ? chat.replyVersions[msg.role === 'user' ? msg.raw_id : turn] : null
+    if (msg.role === 'user' && msg.raw_id != null) {
+      turn = msg.raw_id
+      if (info?.index < 0) lastItemOfTurn.set(turn, item.id)
+    } else if (msg.role === 'assistant' && turn != null && info?.versions.length > 1) lastItemOfTurn.set(turn, item.id)
+  }
+  return new Map([...lastItemOfTurn].map(([turnId, itemId]) => [itemId, turnId]))
+})
+
+const replyVersionLabel = turn => formatReplyVersion(chat.replyVersions[turn])
+const canStepReplyVersion = (turn, step) => replyVersionAt(chat.replyVersions[turn], step) != null
+
+async function stepReplyVersion(turn, step) {
+  const revisionId = replyVersionAt(chat.replyVersions[turn], step)
+  if (chat.streaming || revisionId == null) return
+  const firstLater = chat.messages.findIndex(m => m.role === 'user' && m.raw_id > turn)
+  if (firstLater >= 0) {
+    const ok = await confirmFn({
+      title: '换成这个版本',
+      message: `之后的 ${chat.messages.length - firstLater} 条消息会被删除，相关的图片和记忆也会一起清理。`,
+      okText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+  }
+  try {
+    await chat.restoreReplyVersion(revisionId)
+  } catch (err) {
+    toastFn?.(err.message || '切换失败', 'error')
   }
 }
 
@@ -2354,6 +2409,9 @@ function renderContent(text) {
 .gift-notice-row.msg-unsent .gift-notice, .message.msg-unsent .msg-bubble { filter: grayscale(1); opacity: 0.75; }
 .gift-caption { display: flex; justify-content: flex-end; padding-right: 50px; font-size: 12px; line-height: 26px; }
 .gift-caption-muted { color: var(--text-secondary); }
+.reply-versions { display: flex; align-items: center; gap: 2px; padding-left: 50px; font-size: 12px; line-height: 22px; color: var(--text-secondary); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.3s ease; }
+.message:hover + .reply-versions, .reply-versions:hover, .reply-versions:focus-within, .reply-versions.is-revealed, .reply-versions.is-mine { opacity: 1; }
+.reply-versions.is-mine { justify-content: flex-end; padding-left: 0; padding-right: 50px; }
 .gift-retry { text-decoration: underline; text-underline-offset: 3px; }
 .gift-caption-enter-active, .gift-caption-leave-active { transition: opacity 0.3s ease; }
 .gift-caption-enter-from, .gift-caption-leave-to { opacity: 0; }

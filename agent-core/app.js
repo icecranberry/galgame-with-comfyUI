@@ -122,6 +122,7 @@ app.use(express.static(PUBLIC_DIR, {
 
 // 图片编辑任务暂存预览（重新生成 / HiresFix 细化确认前）
 app.use('/images/.pending', express.static(path.join(DATA_DIR, 'images', '.pending'), { dotfiles: 'allow', index: false, maxAge: '5m' }));
+app.use('/images/.versions', express.static(path.join(DATA_DIR, 'images', '.versions'), { dotfiles: 'allow', index: false, maxAge: '30d', immutable: true }));
 
 // 图片存储目录（AVIF 自适应：请求 .png 时若同名 .avif 存在则返回 AVIF）
 // 图片可在原路径被覆盖：允许缓存内容，但复用前必须校验，避免前端切页/刷新丢失版本参数后显示旧图。

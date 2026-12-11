@@ -243,6 +243,19 @@ function initSchema(db) {
       finished_at DATETIME
     );
 
+    -- 被替换前的历史版本（kind 区分对象类型，payload 由各类型的适配器解释）
+    CREATE TABLE IF NOT EXISTS revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      target TEXT NOT NULL,
+      scope TEXT,
+      action TEXT,
+      payload TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_revisions_target ON revisions(kind, target, id);
+    CREATE INDEX IF NOT EXISTS idx_revisions_scope ON revisions(scope) WHERE scope IS NOT NULL;
+
 
     -- 生图提示词知识库（独立于聊天记忆，仅供生图 prompt 生产链检索）
     CREATE TABLE IF NOT EXISTS image_prompt_knowledge (

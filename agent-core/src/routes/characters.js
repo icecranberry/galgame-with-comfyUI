@@ -37,6 +37,7 @@ import { pickReactionMarker } from '../services/emojiService.js';
 import { createCharacterBackgroundRouter } from './characterBackgrounds.js';
 import { generateDialogueBackground } from '../services/dialogueBackground.js';
 import { getClothingLibrary, resolveClothingTags, buildClothingAppearanceMessages, parseClothingAppearance } from '../services/clothingLibrary.js';
+import { purgeConversationRevisions } from '../services/revisions.js';
 
 import { extractPersonaIp, isNewPersonaFormat } from '../shared/personaSectionUtils.js';
 import { createPersonaUpgradeRouter } from './personaUpgrade.js';
@@ -635,6 +636,7 @@ router.delete('/:id', async (req, res, next) => {
 
     db.transaction(() => {
       clearPrivateImageTurns(db, conversationId);
+      purgeConversationRevisions(conversationId);
       db.prepare('DELETE FROM image_tasks WHERE conversation_id=?').run(conversationId);
     })();
     // user_portraits 也引用 messages，先清理掉避免 FK 冲突

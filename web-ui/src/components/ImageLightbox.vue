@@ -65,6 +65,35 @@
         :disabled="!canSubmitPrompt" @click="regenerateWithPrompt">按修改重新生成</LinsheButton>
     </template>
   </LinsheModal>
+  <LinsheModal
+    :model-value="historyOpen"
+    title="历史版本"
+    wide
+    :z-index="promptLayer"
+    :close-disabled="restoring"
+    @update:model-value="open => { if (!open) historyOpen = false }"
+  >
+    <div class="lightbox-history" @keydown.left.stop @keydown.right.stop>
+      <div class="lightbox-history-stage">
+        <Transition name="lightbox-history-fade" mode="out-in">
+          <img v-if="selectedRevision" :key="selectedRevision.id" :src="selectedRevision.url" alt="">
+        </Transition>
+      </div>
+      <div class="lightbox-history-strip">
+        <div v-for="rev in revisions" :key="rev.id" role="button" tabindex="0"
+          class="lightbox-history-thumb" :class="{ 'is-active': rev.id === selectedRevisionId }"
+          :title="formatRevisionTime(rev.createdAt)" :aria-pressed="rev.id === selectedRevisionId"
+          @click="selectedRevisionId = rev.id" @keydown.enter.space.prevent="selectedRevisionId = rev.id">
+          <img :src="rev.url" alt="" loading="lazy">
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <LinsheButton :disabled="restoring" @click="historyOpen = false">关闭</LinsheButton>
+      <LinsheButton variant="primary" :loading="restoring" :disabled="!selectedRevision"
+        @click="restoreSelectedRevision">恢复此版本</LinsheButton>
+    </template>
+  </LinsheModal>
 </template>
 
 <script>
@@ -78,7 +107,7 @@ import { recordOverwriteBust, bustUrlIfOverwritten, overwriteBustTick } from '..
 import { ref, computed, watch, nextTick, inject, onMounted, onUnmounted } from 'vue'
 import VueEasyLightbox from 'vue-easy-lightbox'
 import 'vue-easy-lightbox/dist/external-css/vue-easy-lightbox.css'
-import { deleteImage, getImagePrompt } from '../api/index.js'
+import { deleteImage, getImagePrompt, listImageRevisions } from '../api/index.js'
 import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import { useSettingsStore } from '../stores/settings.js'
 import LinsheButton from './ui/LinsheButton.vue'
@@ -137,6 +166,11 @@ const promptDetails = ref(null)
 const promptDraft = ref('')
 const negativeDraft = ref('')
 const promptError = ref('')
+const historyOpen = ref(false)
+const revisions = ref([])
+const selectedRevisionId = ref(null)
+const restoring = ref(false)
+const selectedRevision = computed(() => revisions.value.find(r => r.id === selectedRevisionId.value) || null)
 // vel 内部翻页后 props.index 不会回传，用影子索引记录当前展示的图（下载/删除等操作以此为准）
 const activeIndex = ref(props.index)
 watch(() => props.index, (v) => { activeIndex.value = v })
@@ -164,6 +198,7 @@ const availablePrompt = computed(() => {
   return null
 })
 const showPromptAction = computed(() => Boolean(availablePrompt.value))
+const showHistoryAction = computed(() => props.showRegenerate && revisions.value.length > 0)
 const canEditPrompt = computed(() => Boolean(promptDetails.value?.canEdit && props.promptEditable
   && (savedPromptImageUrl(promptUrl.value) ? props.showRegenerate : props.regeneratePreview)))
 const canEditNegativePrompt = computed(() => canEditPrompt.value && Boolean(promptDetails.value?.canEditNegative))
@@ -198,6 +233,7 @@ const BTN_SVGS = {
   delete: '<svg class="vel-del-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
   regen: '<svg class="vel-reg-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>',
   prompt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 12h8M8 16h8"/></svg>',
+  history: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>',
   ups: '<svg class="vel-ups-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
   dl: '<svg class="vel-dl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
 }
@@ -209,7 +245,7 @@ function removeActionBar() {
 
 function injectActionBar() {
   if (_actionBar || !props.visible) return
-  if (!props.showDelete && !props.showRegenerate && !showUpscaleAction.value && !props.showDownload && !showPromptAction.value) return
+  if (!props.showDelete && !props.showRegenerate && !showUpscaleAction.value && !props.showDownload && !showPromptAction.value && !showHistoryAction.value) return
   const modal = lightboxHost.value?.querySelector('.vel-modal')
   if (!modal) return
 
@@ -237,12 +273,14 @@ function injectActionBar() {
     if (showPromptAction.value) bar.appendChild(mkBtn('prompt', '', { 'data-vel-prompt': '', title: '查看提示词', 'aria-label': '查看提示词', 'aria-haspopup': 'dialog' }, null, openPrompt))
     if (props.showRegenerate) bar.appendChild(mkBtn('regen', '', { 'data-vel-regenerate': '', title: '重新生成' }, null, onRegenerate))
     if (showUpscaleAction.value) bar.appendChild(mkBtn('ups', '', { 'data-vel-upscale': '', title: '放大细化（高清放大重绘）' }, null, onUpscale))
+    if (showHistoryAction.value) bar.appendChild(mkBtn('history', '', { 'data-vel-history': '', title: '历史版本', 'aria-label': '历史版本', 'aria-haspopup': 'dialog' }, null, openHistory))
   } else {
     if (props.showDownload) bar.appendChild(mkBtn('dl', 'vel-rail-btn dl', {}, '下载', onDownload))
     if (props.showDelete) bar.appendChild(mkBtn('delete', 'vel-rail-btn danger', {}, '删除', onDelete))
     if (showPromptAction.value) bar.appendChild(mkBtn('prompt', 'vel-rail-btn', { 'aria-haspopup': 'dialog' }, '查看提示词', openPrompt))
     if (props.showRegenerate) bar.appendChild(mkBtn('regen', 'vel-rail-btn regen', {}, '重新生成', onRegenerate))
     if (showUpscaleAction.value) bar.appendChild(mkBtn('ups', 'vel-rail-btn accent', {}, '放大细化', onUpscale))
+    if (showHistoryAction.value) bar.appendChild(mkBtn('history', 'vel-rail-btn', { 'aria-haspopup': 'dialog' }, '历史版本', openHistory))
   }
 
   // 插入在图片节点之前 → 层级低于图片；容器本身不带 z-index
@@ -292,7 +330,7 @@ watch(() => props.visible, async (v) => {
   }
 })
 
-watch([() => settingsStore.imageProvider, () => props.showRegenerate, showPromptAction, lightboxKey], async () => {
+watch([() => settingsStore.imageProvider, () => props.showRegenerate, showPromptAction, showHistoryAction, lightboxKey], async () => {
   removeActionBar()
   if (!props.visible) return
   await nextTick()
@@ -351,6 +389,49 @@ watch([currentImageUrl, promptImageUrl], async ([, url], _previous, onCleanup) =
     // 没有可读取的提示词时，保持灯箱的其他操作可用。
   }
 }, { immediate: true })
+
+const historyImageUrl = computed(() => savedPromptImageUrl(currentImageUrl.value).replace(/\?.*$/, ''))
+
+watch([historyImageUrl, overwriteBustTick], async ([url], _previous, onCleanup) => {
+  if (!url) { revisions.value = []; return }
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const data = await listImageRevisions(url, request.signal)
+    if (!request.signal.aborted) revisions.value = data.revisions || []
+  } catch {
+    if (!request.signal.aborted) revisions.value = []
+  }
+}, { immediate: true })
+
+function formatRevisionTime(createdAt) {
+  const d = new Date(String(createdAt).replace(' ', 'T') + 'Z')
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+}
+
+function openHistory() {
+  if (!revisions.value.length || historyOpen.value) return
+  const modal = lightboxHost.value?.querySelector('.vel-modal')
+  const layer = modal && Number.parseInt(getComputedStyle(modal).zIndex, 10)
+  promptLayer.value = Math.max(10000, (layer || 0) + 1)
+  selectedRevisionId.value = revisions.value[0].id
+  historyOpen.value = true
+}
+
+async function restoreSelectedRevision() {
+  const rev = selectedRevision.value
+  if (!rev || restoring.value) return
+  restoring.value = true
+  try {
+    await imageEditTasks.restoreRevision(rev.id, historyImageUrl.value)
+    historyOpen.value = false
+    toastFn?.('已恢复', 'success')
+  } catch (err) {
+    toastFn?.('恢复失败: ' + err.message, 'error')
+  } finally {
+    restoring.value = false
+  }
+}
 
 function openPrompt() {
   const data = availablePrompt.value
@@ -658,6 +739,7 @@ async function onDelete() {
 .vel-action-row [data-vel-regenerate],
 .vel-action-row [data-vel-download],
 .vel-action-row [data-vel-prompt],
+.vel-action-row [data-vel-history],
 .vel-action-row [data-vel-upscale] {
   display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 50%;
@@ -672,6 +754,7 @@ async function onDelete() {
 .vel-action-row [data-vel-delete] { color: #ef4444; border-color: rgba(239,68,68,0.3); }
 .vel-action-row [data-vel-download]:hover:not(.is-disabled),
 .vel-action-row [data-vel-prompt]:hover,
+.vel-action-row [data-vel-history]:hover,
 .vel-action-row [data-vel-delete]:hover:not(.is-disabled),
 .vel-action-row [data-vel-regenerate]:hover:not(.is-disabled),
 .vel-action-row [data-vel-upscale]:hover:not(.is-disabled) { background: rgba(60,60,60,0.92); color: #fff; }
@@ -692,6 +775,30 @@ async function onDelete() {
 .lightbox-prompt-editor summary { cursor: pointer; }
 .lightbox-prompt-editor pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .lightbox-prompt-editor .lightbox-prompt-error { color: var(--danger); }
+
+.lightbox-history { display: grid; gap: 12px; }
+.lightbox-history-stage {
+  display: flex; align-items: center; justify-content: center;
+  height: min(56vh, 520px);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.lightbox-history-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.lightbox-history-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.lightbox-history-thumb {
+  flex: 0 0 auto; width: 64px; height: 64px;
+  border-radius: var(--radius-sm);
+  border: 2px solid transparent;
+  overflow: hidden; cursor: pointer;
+  transition: border-color var(--dur-base) var(--ease-standard);
+}
+.lightbox-history-thumb.is-active { border-color: var(--accent); }
+.lightbox-history-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lightbox-history-fade-enter-active,
+.lightbox-history-fade-leave-active { transition: opacity 0.3s var(--ease-standard); }
+.lightbox-history-fade-enter-from,
+.lightbox-history-fade-leave-to { opacity: 0; }
 
 [data-vel-regenerate] {
   display: inline-flex; align-items: center; justify-content: center;

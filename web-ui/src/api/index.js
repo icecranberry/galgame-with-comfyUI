@@ -281,6 +281,21 @@ export async function undoLastRound(characterId) {
   return request(`/characters/${characterId}/messages/last-round`, { method: 'DELETE' })
 }
 
+export function getReplyVersions(characterId) {
+  return request(`/characters/${characterId}/reply-versions`)
+}
+
+export function regenerateReply(characterId, userRawId) {
+  return request(`/characters/${characterId}/messages/${userRawId}/regenerate`, { method: 'POST' })
+}
+
+export function restoreReplyVersion(characterId, revisionId, expectedLastRawId) {
+  return request(`/characters/${characterId}/reply-versions/${revisionId}/restore`, {
+    method: 'POST',
+    body: { expected_last_raw_id: expectedLastRawId },
+  })
+}
+
 export async function cutChatFrom(characterId, rawId) {
   return request(`/characters/${characterId}/messages/from/${rawId}`, { method: 'DELETE' })
 }
@@ -1364,6 +1379,16 @@ export function regenerateImage(imageUrl, { prompt, negativePrompt } = {}) {
 /** 提交后台 HiresFix 细化任务（完成后需确认才覆盖原图） */
 export function upscaleImage(imageUrl) {
   return request(`/images/upscale`, { method: 'POST', body: { url: imageUrl } })
+}
+
+/** 这张图被覆盖前的历史版本，新的在前 */
+export function listImageRevisions(imageUrl, signal) {
+  return request(`/images/revisions?${new URLSearchParams({ url: imageUrl })}`, { signal })
+}
+
+/** 换回历史版本，当前图存为新的历史版本 */
+export function restoreImageRevision(revisionId) {
+  return request(`/images/revisions/${revisionId}/restore`, { method: 'POST' })
 }
 
 /** 运行中 / 待确认 / 失败的图片编辑任务 */

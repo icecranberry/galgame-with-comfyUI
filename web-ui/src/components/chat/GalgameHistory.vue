@@ -35,6 +35,16 @@
             <header class="backlog-speaker">
               <strong><span aria-hidden="true">{{ message.role === 'user' ? '·' : '◇' }}</span>{{ message.role === 'user' ? '我' : characterName }}</strong>
               <time :datetime="message.created_at">{{ historyTime(message.created_at) }}</time>
+              <div v-if="message.id === newestReplyId" class="backlog-versions">
+                <template v-if="replyVersions?.versions.length > 1">
+                  <div class="backlog-version-step" :class="{ 'is-disabled': !canSwitch(-1) }" role="button" :tabindex="canSwitch(-1) ? 0 : -1" aria-label="上一个版本" :aria-disabled="!canSwitch(-1) || undefined" @click="switchVersion(-1)" @keydown.enter.prevent="switchVersion(-1)" @keydown.space.prevent="switchVersion(-1)">‹</div>
+                  <span>{{ replyVersionLabel(replyVersions) }}</span>
+                  <div class="backlog-version-step" :class="{ 'is-disabled': !canSwitch(1) }" role="button" :tabindex="canSwitch(1) ? 0 : -1" aria-label="下一个版本" :aria-disabled="!canSwitch(1) || undefined" @click="switchVersion(1)" @keydown.enter.prevent="switchVersion(1)" @keydown.space.prevent="switchVersion(1)">›</div>
+                </template>
+                <div class="backlog-action" role="button" tabindex="0" aria-label="重新生成这段回复" @click="$emit('regenerate')" @keydown.enter.prevent="$emit('regenerate')" @keydown.space.prevent="$emit('regenerate')">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg><span>重来</span>
+                </div>
+              </div>
             </header>
             <div class="backlog-lines">
               <div v-if="message.content" class="backlog-text">
@@ -71,6 +81,7 @@
 import { ref, watch, nextTick } from 'vue'
 import SpeechButton from '../SpeechButton.vue'
 import { historySpeechLines } from '../../utils/historySpeech.js'
+import { replyVersionAt, replyVersionLabel } from '../../utils/replyVersions.js'
 
 const props = defineProps({
   open: Boolean,
@@ -83,8 +94,12 @@ const props = defineProps({
   loadOlder: { type: Function, required: true },
   error: { type: String, default: '' },
   suspended: Boolean,
+  newestReplyId: { type: Number, default: null },
+  replyVersions: { type: Object, default: null },
 })
-const emit = defineEmits(['update:open', 'present-change', 'preview-images', 'retry'])
+const emit = defineEmits(['update:open', 'present-change', 'preview-images', 'retry', 'regenerate', 'switch-version'])
+const canSwitch = step => replyVersionAt(props.replyVersions, step) != null
+function switchVersion(step) { if (canSwitch(step)) emit('switch-version', step) }
 const panel = ref(null), scrollArea = ref(null), readingOlder = ref(false)
 let previousFocus = null, imageFocus = null
 
@@ -188,6 +203,15 @@ function historyTime(value) {
 .backlog-speaker strong { display: flex; align-items: baseline; gap: 9px; overflow-wrap: anywhere; font-size: 17px; line-height: 1.7; }
 .backlog-speaker strong > span { flex-shrink: 0; width: 12px; font-size: 16px; text-align: center; }
 .backlog-speaker time { display: block; padding-left: 21px; margin-top: 4px; font-size: 11px; letter-spacing: .04em; color: var(--dialogue-muted); }
+.backlog-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding-left: 13px; margin-top: 6px; font-size: 12px; color: var(--dialogue-muted); font-variant-numeric: tabular-nums; transition: opacity .3s var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) {
+  .backlog-versions:not(:focus-within) { opacity: 0; }
+  .backlog-entry:hover .backlog-versions { opacity: 1; }
+}
+.backlog-version-step { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 44px; font-size: 18px; font-weight: 700; cursor: pointer; user-select: none; transition: opacity .3s var(--ease-standard), transform .3s var(--ease-standard); }
+.backlog-version-step.is-disabled { opacity: .3; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .backlog-version-step:hover:not(.is-disabled) { transform: translateY(-1px); } }
+.backlog-version-step:focus-visible { outline: 2px solid var(--dialogue-ink); outline-offset: 2px; }
 .is-user .backlog-speaker { color: var(--dialogue-muted); }
 .backlog-lines { min-width: 0; font-size: 17px; line-height: 1.9; }
 .backlog-speech-tail { display:inline-block; white-space:nowrap; }
