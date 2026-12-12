@@ -1,98 +1,144 @@
 <template>
-  <linshe-modal :model-value="modelValue" title="宿舍安排" full :transition-ms="300" body-class="cohabitation-body" @update:model-value="emit('update:modelValue', $event)">
+  <linshe-modal :model-value="modelValue" title="宿舍安排" :before-close="beforeClose" full :transition-ms="300" body-class="cohabitation-body" @update:model-value="emit('update:modelValue', $event)">
     <template #header-extra><span class="residence-count">房间 <b>{{ rooms.length }}</b></span></template>
     <div class="residence-content">
       <CollapseTransition :show="pendingChanges">
-        <div class="residence-notice">
+        <div class="residence-notice" @transitionend.self="alignAfterNotice">
           <div class="residence-notice-card" role="status">
             <span class="residence-notice-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
             <p>变更将在下一次自动/手动全体日程变更时生效</p>
           </div>
         </div>
       </CollapseTransition>
-    <div class="residence-layout" :aria-busy="busy || loading">
+    <div class="residence-layout" :class="{ 'with-building': showBuilding, 'is-inside': inside }" :aria-busy="busy || loading">
       <section class="residence-main" aria-label="房间">
         <div class="residence-toolbar">
-          <h4 class="residence-section-title">房间</h4>
-          <div v-if="selected" class="selection-status" role="status">
-            <span>{{ selected.display_name }} · 选择房间</span>
+          <linshe-tabs v-model="view" :options="viewOptions" size="sm" aria-label="房间视图" />
+          <linshe-button
+            v-if="showBuilding && rooms.length" :variant="inside ? 'primary' : 'secondary'" size="sm" touch-target
+            :disabled="busy" :aria-pressed="inside" @click="toggleInside()"
+          >
+            {{ inside ? '返回公寓' : '房间透视' }}
+          </linshe-button>
+          <div v-if="selected && !inside" class="selection-status" role="status">
+            <span>{{ selected.display_name }} · {{ showBuilding ? '点窗户或房间入住' : '选择房间' }}</span>
             <linshe-button variant="link" tone="muted" size="sm" @click="selectedId = null">取消</linshe-button>
           </div>
+          <linshe-button
+            v-if="showBuilding && !inside" variant="primary" size="sm" touch-target :disabled="busy"
+            aria-label="新建房间" @click="create(selectedId)"
+            @dragover.prevent="over($event, 'new')" @dragleave="leave" @drop.prevent="drop($event, 'new')"
+          >
+            ＋ {{ dragTarget === 'new' ? '松开入住' : '新建房间' }}
+          </linshe-button>
         </div>
         <div v-if="loading" class="residence-empty" role="status">正在加载房间…</div>
         <div v-else-if="loadError" class="residence-empty" role="alert">
           <span>{{ loadError }}</span><linshe-button size="sm" @click="load">重试</linshe-button>
         </div>
-        <TransitionGroup v-else name="residence" tag="div" class="residence-grid">
-          <section
-            v-for="room in rooms" :key="room.id" class="residence-room"
-            :class="{ 'is-target': dragTarget === room.id, 'has-selection': selected && !busy }"
-            @dragover.prevent="over($event, room.id)" @dragleave="leave" @drop.prevent="drop($event, room.id)"
-          >
-            <header class="residence-heading">
-              <span class="residence-emblem" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-7h6v7" /></svg>
-              </span>
-              <div class="residence-name-area">
-                <Transition name="residence-title" mode="out-in" @after-enter="focusName">
-                  <div v-if="editingId === room.id" key="editing" class="residence-name-editor">
-                    <linshe-input
-                      :ref="el => { if (el) nameEditor = el }" v-model="draftNames[room.id]" size="sm" maxlength="60"
-                      :aria-label="`${room.name}的名称`" :disabled="busy" :invalid="Boolean(nameErrors[room.id])"
-                      :aria-describedby="nameErrors[room.id] ? `residence-error-${room.id}` : undefined"
-                      @blur="rename(room)" @keydown.enter="finishName($event)" @keydown.esc.stop.prevent="cancelRename(room)"
-                    />
-                    <span v-if="nameErrors[room.id]" :id="`residence-error-${room.id}`" class="residence-name-error" role="alert">{{ nameErrors[room.id] }}</span>
-                  </div>
-                  <!-- 原位编辑的标题热区：保留正文门牌样式，不另做一套表单按钮。 -->
-                  <div
-                    v-else key="title" class="residence-title" role="button" tabindex="0" :aria-disabled="busy"
-                    :aria-label="`修改${room.name}的名称`" title="点击修改名称"
-                    @click="beginRename(room)" @keydown.enter.prevent="beginRename(room)" @keydown.space.prevent="beginRename(room)"
-                  >
-                    <span class="residence-title-text">{{ room.name }}</span>
-                    <svg class="residence-edit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14z" /></svg>
-                  </div>
-                </Transition>
-              </div>
-              <span class="residence-delete-action">
-              <linshe-button variant="link" tone="muted" size="sm" touch-target :hover-motion="false" :disabled="busy" :aria-label="`删除${room.name}，成员移回未安排`" title="删除房间" @click="remove(room)">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" /></svg>
-              </linshe-button>
-              </span>
-            </header>
-            <div
-              class="residence-occupants" role="button" tabindex="0" :aria-label="`将选中的角色移入${room.name}`"
-              :aria-disabled="busy || !selected" :class="{ 'can-place': selected && !busy }"
-              @click="moveSelected(room.id)" @keydown.enter.self.prevent="moveSelected(room.id)" @keydown.space.self.prevent="moveSelected(room.id)"
-            >
-              <div
-                v-for="character in roomCharacters(room)" :key="character.id" class="resident-avatar"
-                :class="{ 'is-selected': selectedId === character.id, 'is-disabled': busy }"
-                role="button" tabindex="0" :draggable="!busy" :aria-disabled="busy" :aria-pressed="selectedId === character.id" :aria-label="`选择${character.display_name}`"
-                @dragstart="startDrag($event, character.id)" @dragend="dragTarget = null" @click.stop="select(character.id)" @keydown.enter.stop.prevent="select(character.id)" @keydown.space.stop.prevent="select(character.id)"
+        <div v-else class="residence-workspace">
+          <Transition name="residence-title" @before-leave="keepViewSize">
+            <ResidenceBuilding
+              v-if="showBuilding" v-model:split="split" :rooms="rooms" :active-id="activeRoomId" :busy="busy"
+              :lives="lives" :weather="weather" :inside="inside" :clock="clock" :focused="personId" :placing="!!selected"
+              @activate="activateFloor" @focus-room="focusRoom" @place="drop" @inspect="toggleInside" @focus-person="personId = $event"
+            />
+          </Transition>
+          <div v-show="!inside" ref="roomList" class="residence-scroll">
+            <TransitionGroup name="residence" tag="div" class="residence-grid">
+              <section
+                v-for="(room, index) in rooms" :key="room.id" class="residence-room" :data-room="room.id"
+                :class="{ 'is-target': dragTarget === room.id, 'has-selection': selected && !busy, 'is-current': showBuilding && activeRoomId === room.id }"
+                @click="activeRoomId = room.id" @focusin="activeRoomId = room.id"
+                @dragover.prevent="over($event, room.id)" @dragleave="leave" @drop.prevent="drop($event, room.id)"
               >
-                <span class="resident-portrait"><img v-if="character.avatar_path" :src="character.avatar_path" alt="" draggable="false" /><span v-else class="resident-fallback">{{ character.display_name.slice(0, 1) }}</span></span>
-                <span class="resident-name">{{ character.display_name }}</span>
+                <header class="residence-heading">
+                  <span
+                    v-if="showBuilding" class="residence-emblem residence-number" role="button" tabindex="0"
+                    :aria-label="`定位到${room.name} · ${roomAddress(index, rooms.length, split)}`"
+                    @keydown.enter.prevent="focusRoom(room.id)" @keydown.space.prevent="focusRoom(room.id)"
+                  >{{ roomAddress(index, rooms.length, split) }}</span>
+                  <span v-else class="residence-emblem" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-7h6v7" /></svg>
+                  </span>
+                  <div class="residence-name-area">
+                    <Transition name="residence-title" mode="out-in" @after-enter="focusName">
+                      <div v-if="editingId === room.id" key="editing" class="residence-name-editor">
+                        <linshe-input
+                          :ref="el => { if (el) nameEditor = el }" v-model="draftNames[room.id]" size="sm" maxlength="60"
+                          :aria-label="`${room.name}的名称`" :disabled="busy" :invalid="Boolean(nameErrors[room.id])"
+                          :aria-describedby="nameErrors[room.id] ? `residence-error-${room.id}` : undefined"
+                          @blur="rename(room)" @keydown.enter="finishName($event)" @keydown.esc.stop.prevent="cancelRename(room)"
+                        />
+                        <span v-if="nameErrors[room.id]" :id="`residence-error-${room.id}`" class="residence-name-error" role="alert">{{ nameErrors[room.id] }}</span>
+                      </div>
+                      <!-- 原位编辑的标题热区：保留正文门牌样式，不另做一套表单按钮。 -->
+                      <div
+                        v-else key="title" class="residence-title" role="button" tabindex="0" :aria-disabled="busy"
+                        :aria-label="`修改${room.name}的名称`" title="点击修改名称"
+                        @click="beginRename(room)" @keydown.enter.prevent="beginRename(room)" @keydown.space.prevent="beginRename(room)"
+                      >
+                        <span class="residence-title-text">{{ room.name }}</span>
+                        <svg class="residence-edit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14z" /></svg>
+                      </div>
+                    </Transition>
+                  </div>
+                  <span class="residence-delete-action">
+                  <linshe-button variant="link" tone="muted" size="sm" touch-target :hover-motion="false" :disabled="busy" :aria-label="`删除${room.name}，成员移回未安排`" title="删除房间" @click="remove(room)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" /></svg>
+                  </linshe-button>
+                  </span>
+                </header>
+                <div
+                  class="residence-occupants" role="button" tabindex="0" :aria-label="`将选中的角色移入${room.name}`"
+                  :aria-disabled="busy || !selected" :class="{ 'can-place': selected && !busy }"
+                  @click="moveSelected(room.id)" @keydown.enter.self.prevent="moveSelected(room.id)" @keydown.space.self.prevent="moveSelected(room.id)"
+                >
+                  <div
+                    v-for="character in roomCharacters(room)" :key="character.id" class="resident-avatar"
+                    :class="{ 'is-selected': selectedId === character.id, 'is-disabled': busy }"
+                    role="button" tabindex="0" :draggable="!busy" :aria-disabled="busy" :aria-pressed="selectedId === character.id" :aria-label="`选择${character.display_name}`"
+                    @dragstart="startDrag($event, character.id)" @dragend="dragTarget = null" @click.stop="select(character.id)" @keydown.enter.stop.prevent="select(character.id)" @keydown.space.stop.prevent="select(character.id)"
+                  >
+                    <span class="resident-portrait"><img v-if="character.avatar_path" :src="character.avatar_path" alt="" draggable="false" /><span v-else class="resident-fallback">{{ character.display_name.slice(0, 1) }}</span></span>
+                    <span class="resident-name">{{ character.display_name }}</span>
+                  </div>
+                  <span v-if="!room.memberIds.length" class="residence-drop-label">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    {{ selected ? '安置到这里' : '拖入头像' }}
+                  </span>
+                </div>
+                <footer class="residence-room-footer">
+                  <span>{{ room.memberIds.length }} 人</span>
+                  <span v-if="dragTarget === room.id" class="residence-drop-state">松开入住</span>
+                  <linshe-button
+                    v-else-if="showBuilding" size="sm" variant="link" tone="muted" :disabled="busy"
+                    :aria-label="'透视' + room.name" @click.stop="toggleInside(room.id)"
+                  >
+                    <span class="room-light" :class="lives.get(room.id)?.light"></span>
+                    {{ status === 'live' ? lives.get(room.id)?.summary : statusLabel[status] }} · 透视
+                  </linshe-button>
+                </footer>
+              </section>
+              <div
+                v-if="!showBuilding || !rooms.length" key="new" class="residence-new" role="button" tabindex="0" :aria-disabled="busy" :class="{ 'is-target': dragTarget === 'new', 'is-disabled': busy }"
+                aria-label="新建房间，拖入头像可同时入住" @click="create(selectedId)" @keydown.enter.prevent="create(selectedId)" @keydown.space.prevent="create(selectedId)"
+                @dragover.prevent="over($event, 'new')" @dragleave="leave" @drop.prevent="drop($event, 'new')"
+              >
+                <span class="residence-new-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 4v16M4 12h16" /></svg></span>
+                <span>{{ dragTarget === 'new' ? '松开新建并入住' : '新建房间' }}</span>
               </div>
-              <span v-if="!room.memberIds.length" class="residence-drop-label">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                {{ selected ? '安置到这里' : '拖入头像' }}
-              </span>
-            </div>
-            <footer class="residence-room-footer"><span>{{ room.memberIds.length }} 人</span><span v-if="dragTarget === room.id" class="residence-drop-state">松开入住</span></footer>
-          </section>
-          <div
-            key="new" class="residence-new" role="button" tabindex="0" :aria-disabled="busy" :class="{ 'is-target': dragTarget === 'new', 'is-disabled': busy }"
-            aria-label="新建房间，拖入头像可同时入住" @click="create(selectedId)" @keydown.enter.prevent="create(selectedId)" @keydown.space.prevent="create(selectedId)"
-            @dragover.prevent="over($event, 'new')" @dragleave="leave" @drop.prevent="drop($event, 'new')"
-          >
-            <span class="residence-new-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 4v16M4 12h16" /></svg></span>
-            <span>{{ dragTarget === 'new' ? '松开新建并入住' : '新建房间' }}</span>
+            </TransitionGroup>
           </div>
-        </TransitionGroup>
+        </div>
       </section>
+      <RoomNow
+        v-if="inside && currentRoom" :key="currentRoom.id" :room="currentRoom" :life="lives.get(currentRoom.id)"
+        :selected="personId" :status="status" :clock="clock"
+        :address="roomAddress(rooms.indexOf(currentRoom), rooms.length, split)" @select="personId = $event"
+      />
       <aside
+        v-else
         class="residence-pool" :class="{ 'is-target': dragTarget === 'pool' }" aria-label="未安排角色"
         @dragover.prevent="over($event, 'pool')" @dragleave="leave" @drop.prevent="drop($event, null)"
       >
@@ -126,6 +172,11 @@ import CollapseTransition from './CollapseTransition.vue'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
+import LinsheTabs from './ui/LinsheTabs.vue'
+import RoomNow from './residence/RoomNow.vue'
+import { useResidenceActivity } from './residence/useResidenceActivity.js'
+import ResidenceBuilding from './residence/ResidenceBuilding.vue'
+import { roomAddress } from './residence/floorPlan.js'
 import * as api from '../api/index.js'
 import { onEvent } from '../stores/unifiedStream.js'
 
@@ -137,6 +188,60 @@ const selectedId = ref(null), dragTarget = ref(null), editingId = ref(null)
 const nameEditor = shallowRef(null)
 const busy = ref(false), loading = ref(false), loadError = ref('')
 const pendingChanges = ref(false)
+const viewOptions = [{ value: 'building', label: '3D 公寓' }, { value: 'list', label: '房间列表' }]
+const view = ref('building'), split = ref(true), activeRoomId = ref(null), roomList = ref(null)
+const showBuilding = computed(() => view.value === 'building' && !loading.value && !loadError.value)
+const inside = ref(false), personId = ref(null)
+const currentRoom = computed(() => rooms.value.find(room => room.id === activeRoomId.value))
+const { lives, status, clock, weather } = useResidenceActivity(
+  computed(() => props.modelValue && showBuilding.value && rooms.value.length > 0), rooms, characters,
+)
+const statusLabel = { loading: '同步中', offline: '日程未同步', disabled: '日程已关闭' }
+function toggleInside(id) {
+  if (busy.value || !showBuilding.value || !rooms.value.length) return
+  if (id != null) activeRoomId.value = id
+  selectedId.value = null
+  personId.value = null
+  inside.value = !inside.value
+  if (!inside.value) focusRoom(activeRoomId.value)
+}
+function beforeClose(reason) {
+  if (reason === 'escape' && inside.value) {
+    toggleInside()
+    return false
+  }
+  return true
+}
+watch(activeRoomId, () => { personId.value = null })
+watch(showBuilding, show => { if (!show) inside.value = false })
+function keepViewSize(element) {
+  element.style.width = element.offsetWidth + 'px'
+  element.style.height = element.offsetHeight + 'px'
+}
+async function focusRoom(id) {
+  activeRoomId.value = id
+  await nextTick()
+  const list = roomList.value
+  const card = list?.querySelector(`[data-room="${id}"]`)
+  if (!card || !showBuilding.value || inside.value) return
+  const top = card.offsetTop - list.scrollTop
+  if (top < 0 || top + card.offsetHeight > list.clientHeight) {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    list.scrollTo({ top: card.offsetTop - 4, behavior: reduced ? 'instant' : 'smooth' })
+  }
+}
+// The pending banner reduces the scroll viewport after the save completes.
+function alignAfterNotice(event) {
+  if (pendingChanges.value && showBuilding.value && activeRoomId.value != null && event.propertyName === 'max-height') {
+    focusRoom(activeRoomId.value)
+  }
+}
+function activateFloor(id) {
+  if (busy.value) return
+  focusRoom(id)
+  if (selected.value) moveSelected(id)
+}
+watch(view, () => { if (activeRoomId.value != null) focusRoom(activeRoomId.value) })
 let pendingRequest = 0
 let pendingRefreshQueued = false
 const assignedIds = computed(() => new Set(rooms.value.flatMap(r => r.memberIds)))
@@ -147,7 +252,11 @@ const unassigned = computed(() => characters.value
 const selected = computed(() => characters.value.find(c => c.id === selectedId.value))
 const roomCharacters = room => characters.value.filter(c => room.memberIds.includes(c.id))
 function applyRooms(next) {
+  const index = rooms.value.findIndex(room => room.id === activeRoomId.value)
   rooms.value = next.map(room => ({ ...room, name: room.name === '新居室' ? '新房间' : room.name }))
+  if (!rooms.value.some(room => room.id === activeRoomId.value)) {
+    activeRoomId.value = rooms.value[Math.max(0, Math.min(index, rooms.value.length - 1))]?.id ?? null
+  }
   emit('room-count-change', rooms.value.length)
   for (const room of rooms.value) if (!nameErrors.value[room.id]) draftNames.value[room.id] = room.name
 }
@@ -156,11 +265,15 @@ async function load() {
   loading.value = true; loadError.value = ''
   try { const data = await api.getCohabitation(); characters.value = data.characters; applyRooms(data.rooms); pendingChanges.value = Boolean(data.pendingChanges) }
   catch (error) { loadError.value = error.message }
-  finally { loading.value = false; if (pendingRefreshQueued) refreshPendingChanges() }
+  finally {
+    loading.value = false
+    if (pendingRefreshQueued) refreshPendingChanges()
+    if (activeRoomId.value != null) focusRoom(activeRoomId.value)
+  }
 }
 watch(() => props.modelValue, open => {
   if (open) load()
-  else { selectedId.value = null; dragTarget.value = null; editingId.value = null }
+  else { inside.value = false; personId.value = null; selectedId.value = null; dragTarget.value = null; editingId.value = null }
 }, { immediate: true })
 async function refreshPendingChanges() {
   if (!props.modelValue) return
@@ -191,7 +304,14 @@ async function mutate(action, { clearSelection = false } = {}) {
   if (busy.value || loading.value) return false
   pendingRequest++
   busy.value = true
-  try { const data = await action(); applyRooms(data.rooms); pendingChanges.value = Boolean(data.pendingChanges); if (clearSelection) selectedId.value = null; return true }
+  try {
+    const data = await action()
+    applyRooms(data.rooms)
+    pendingChanges.value = Boolean(data.pendingChanges)
+    if (clearSelection) selectedId.value = null
+    if (data.id != null) focusRoom(data.id)
+    return true
+  }
   catch (error) { toast?.(error.message, 'error'); return false }
   finally { busy.value = false; dragTarget.value = null; if (pendingRefreshQueued) refreshPendingChanges() }
 }
@@ -200,7 +320,7 @@ async function create(id = null) {
 }
 async function moveSelected(roomId) {
   if (!selectedId.value) return
-  await mutate(() => api.moveResidenceMember(selectedId.value, roomId), { clearSelection: true })
+  if (await mutate(() => api.moveResidenceMember(selectedId.value, roomId), { clearSelection: true }) && roomId != null) focusRoom(roomId)
 }
 async function drop(event, roomId) {
   dragTarget.value = null
@@ -258,11 +378,33 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 38%); gap: 28px;
   flex: 1; min-height: 0;
 }
-.residence-main { min-width: 0; overflow: auto; padding: 6px 6px 8px; }
+.residence-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 4px 0; }
+.residence-workspace, .residence-scroll { min-width: 0; min-height: 0; flex: 1; }
+.residence-workspace { display: flex; position: relative; }
+.residence-workspace > .residence-title-leave-active { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
+.residence-scroll { position: relative; overflow: auto; padding: 4px 6px 8px; overscroll-behavior: contain; }
+.residence-toolbar { flex: none; padding-inline: 4px; }
+.residence-toolbar > :nth-child(2):not(.selection-status) { flex-shrink: 0; margin-right: auto; }
+.room-light { display: inline-block; margin-right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+.room-light.on { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.room-light.dim { background: var(--residence-candy-ink); opacity: .6; }
+.residence-toolbar > :first-child, .residence-toolbar > :last-child:not(.selection-status) { flex-shrink: 0; }
+.residence-layout.with-building { grid-template-columns: minmax(0, 1fr) minmax(255px, 28%); gap: 18px; }
+.with-building .residence-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(248px, 42%); gap: 10px; }
+.with-building .residence-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+.with-building .residence-heading { padding: 6px 9px 6px 10px; gap: 8px; min-height: 54px; align-items: center; }
+.with-building .residence-occupants { min-height: 84px; padding: 12px 9px 6px; gap: 6px 3px; }
+.with-building .residence-room-footer { padding: 2px 12px 8px; min-height: 24px; }
+.with-building .residence-occupants .resident-avatar { width: 63px; gap: 6px; }
+.with-building .residence-occupants :is(.resident-portrait, .resident-portrait img, .resident-fallback) { width: 45px; height: 45px; }
+.with-building .residence-number { width: auto; min-width: 34px; padding-inline: 7px; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
+.with-building .residence-room.is-current { outline: 2px solid var(--accent); outline-offset: 1px; }
+.with-building .residence-room.is-current .residence-heading { background: color-mix(in srgb, var(--accent) 24%, var(--bg-secondary)); }
+.with-building .residence-room.is-target { outline: 3px solid var(--accent); }
 .residence-toolbar, .residence-pool-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; margin-bottom: 16px; }
 .residence-section-title { margin: 0; display: flex; align-items: center; gap: 10px; font-size: var(--fs-lg); font-weight: 650; line-height: 1.5; }
 .selection-status { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; font-size: var(--fs-base); line-height: 1.5; color: var(--residence-muted); }
-.selection-status > span { overflow-wrap: anywhere; }
+.selection-status > span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .residence-count { color: color-mix(in srgb, var(--text-primary) 48%, var(--text-secondary)); font-size: var(--fs-base); }
 .residence-count b { margin-left: 6px; color: var(--text-primary); font-weight: 600; }
 .residence-pool-count { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 2px 8px; border-radius: var(--radius-full); background: var(--residence-candy-face); color: var(--residence-candy-ink); font-size: var(--fs-base); font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums; }
@@ -343,19 +485,50 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
 @media (max-width: 1050px) and (min-width: 768px) {
   .residence-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 40%); gap: 20px; }
 }
+@media (max-width: 1040px) {
+  .with-building .residence-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 48%) minmax(100px, 1fr); }
+  .residence-layout.with-building { gap: 12px; }
+  .with-building .residence-toolbar { gap: 6px; min-height: 32px; margin-bottom: 8px; }
+  .with-building .selection-status { gap: 4px; }
+}
 @media (max-width: 767px) {
-  .residence-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(170px, 1fr) minmax(220px, 40dvh); gap: 16px; }
-  .residence-main { overflow: auto; }
+  .residence-content { overflow-y: auto; overscroll-behavior: contain; }
+  .residence-layout, .residence-layout.with-building { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(175px, 1fr) minmax(190px, 37dvh); gap: 12px; }
+  .residence-layout.with-building { grid-template-rows: minmax(316px, 1fr) minmax(153px, 26dvh); }
+  .with-building .residence-workspace { gap: 6px; grid-template-rows: minmax(130px, 1fr) minmax(138px, 40%); }
+  .with-building .residence-pool { padding: 9px 10px 6px; min-height: 0; }
+  .with-building .residence-pool-heading { gap: 5px; margin-bottom: 2px; }
+  .with-building .residence-description { display: none; }
+  .with-building .residence-guide { font-size: var(--fs-sm); margin: 0; padding-top: 4px; }
+  .with-building .residence-pool-avatars { margin-top: 0; padding-block: 6px; grid-template-columns: repeat(auto-fill,minmax(57px,1fr)); gap: 8px 2px; }
+  .with-building .residence-pool :is(.resident-portrait, .resident-avatar img, .resident-fallback) { width: 42px; height: 42px; }
+  .with-building .residence-pool .resident-avatar { width: 100%; }
+  .residence-notice { padding-bottom: 8px; }
+  .residence-notice-card { padding: 6px 9px; gap: 8px; }
+  .residence-notice p { font-size: var(--fs-sm); }
+  .residence-notice-icon { flex-basis: 26px; height: 26px; }
+  .with-building .selection-status { order: 1; flex-basis: 100%; min-height: 24px; }
+  .with-building .residence-heading { min-height: 45px; padding-block: 2px; }
+  .with-building .residence-room-footer { min-height: 17px; padding: 1px 10px 4px; font-size: var(--fs-sm); }
+  .with-building .residence-occupants { min-height: 70px; padding-block: 6px 4px; }
+  .with-building .residence-occupants :is(.resident-portrait, .resident-portrait img, .resident-fallback) { width: 38px; height: 38px; }
   .residence-toolbar { flex-wrap: wrap; }
   .selection-status { justify-content: flex-start; }
   .residence-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .residence-heading { padding-left: 12px; }
   .residence-occupants { min-height: 110px; padding: 14px 12px 8px; }
   .residence-new { min-height: 150px; gap: 10px; }
-  .residence-pool { min-height: 220px; padding: 14px 12px 8px; }
+  .residence-pool { min-height: 0; padding: 14px 12px 8px; }
   .residence-pool-heading { margin-bottom: 10px; }
   .residence-guide { margin-bottom: 8px; }
   .residence-pool .resident-avatar { gap: 6px; }
   .residence-pool-avatars { min-height: 0; gap: 8px; padding: 10px 4px 8px; }
+}
+.is-inside .residence-workspace { display: flex; }
+.is-inside .residence-workspace > :first-child { flex: 1; }
+@media (max-width: 767px) {
+  .residence-layout.with-building.is-inside { grid-template-rows: minmax(240px, 1fr) minmax(214px, 48%); }
+  .with-building .residence-toolbar { column-gap: 4px; padding-inline: 0; }
+  .with-building .residence-toolbar > :nth-child(2) { margin-right: 0; }
 }
 </style>

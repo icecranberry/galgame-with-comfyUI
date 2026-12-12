@@ -34,13 +34,16 @@ function residenceSnapshot(rooms) {
   return JSON.stringify(rooms.map(r => ({ id: r.id, name: r.name, memberIds: [...r.memberIds].sort((a, b) => a - b) })).sort((a, b) => a.id - b.id));
 }
 
-export function residenceState(db) {
-  const rooms = listResidences(db);
+export function appliedRoomSnapshot(db) {
   const applied = db.prepare('SELECT applied_residences_json FROM schedule_refresh_cycle WHERE id=1').get()?.applied_residences_json;
   // 兼容升级前已经成功发布的一轮；未发布过的居室均等待下轮应用。
   const previous = applied == null ? readCohabitationPlan(db) : null;
-  const baseline = applied ?? residenceSnapshot(previous?.status === 'done' ? previous.rooms : []);
-  return { rooms, pendingChanges: residenceSnapshot(rooms) !== baseline };
+  return applied ?? residenceSnapshot(previous?.status === 'done' ? previous.rooms : []);
+}
+
+export function residenceState(db) {
+  const rooms = listResidences(db);
+  return { rooms, pendingChanges: residenceSnapshot(rooms) !== appliedRoomSnapshot(db) };
 }
 
 /** 仅随全体日程成功发布而更新，不能在开始生成或单人重排时清除待生效状态。 */

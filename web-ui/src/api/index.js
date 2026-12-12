@@ -36,6 +36,7 @@ export const getSystemRulesOverride = () => request('/config/system-rules')
 export const saveSystemRulesOverride = content => request('/config/system-rules', { method: 'PUT', body: { content } })
 
 export const getCohabitation = () => request('/cohabitation')
+export const getResidenceActivity = signal => request('/cohabitation/activity', { signal, cache: 'no-store' })
 export const createResidence = body => request('/cohabitation/rooms', { method: 'POST', body })
 export const renameResidence = (id, name) => request(`/cohabitation/rooms/${id}`, { method: 'PUT', body: { name } })
 export const deleteResidence = id => request(`/cohabitation/rooms/${id}`, { method: 'DELETE' })

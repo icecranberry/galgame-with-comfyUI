@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { getDb } from '../db/index.js';
-import { residenceState } from '../db/cohabitationRepository.js';
+import { appliedRoomSnapshot, listResidences, residenceState } from '../db/cohabitationRepository.js';
+import { getCurrentActivity, isTempWoken } from '../services/scheduleManager.js';
+import { config } from '../config.js';
+import { getWeatherSourceKey } from '../services/weatherSource.js';
 
 const router = Router();
 const failure = message => Object.assign(new Error(message), { status: 400 });
@@ -19,6 +22,48 @@ router.get('/', run((_req, db) => ({
   ...residenceState(db),
   characters: db.prepare("SELECT id,display_name,avatar_path FROM characters ORDER BY id").all(),
 })));
+// Use only the matching forecast hour and current city. Reading the room
+// never requests a location, refreshes the provider or changes the weather.
+function windowForecast(db, now) {
+  if (config.features.weather === false) return null;
+  const time = now.getTime();
+  const rows = db.prepare(`SELECT weather_text AS text, temperature, wind_speed AS wind
+    FROM weather_hourly WHERE source_key=? AND forecast_at<=? AND forecast_at>?
+    AND fetched_at<=? AND fetched_at>?`).all(getWeatherSourceKey(config.weather.city),
+    time, time - 3600000, time, time - 26 * 3600000);
+  return rows.length === 1 ? rows[0] : null;
+}
+
+// 按同一时刻批量读取已入住角色。宿舍正在调整时，日程地点仍以已发布的房间为准。
+router.get('/activity', run((_req, db) => {
+  const now = new Date();
+  const disabled = config.features.schedule === false;
+  const result = {
+    disabled, clock: now.toTimeString().slice(0, 5), weather: windowForecast(db, now),
+    nextMinuteMs: 60000 - now.getTime() % 60000, residents: [],
+  };
+  if (disabled) return result;
+  const homes = new Map();
+  for (const room of JSON.parse(appliedRoomSnapshot(db))) {
+    for (const id of room.memberIds) homes.set(id, room);
+  }
+  for (const room of listResidences(db)) {
+    for (const id of room.memberIds) {
+      const act = getCurrentActivity(id, now);
+      const home = homes.get(id) ?? act?.residence;
+      const scheduledSleep = act?.replyDelay === -1;
+      result.residents.push({
+        id, roomId: room.id, homeId: home?.id ?? null, homeName: home?.name ?? '',
+        activity: act?.activity ?? '', location: act?.location ?? '',
+        start: act?.startTime ?? '', end: act?.endTime ?? '',
+        description: act?.description ?? '',
+        sleepAtHome: act?.sleepAtHome, scheduledSleep,
+        woken: scheduledSleep && isTempWoken(id, now),
+      });
+    }
+  }
+  return result;
+}));
 router.post('/rooms', run((req, db) => db.transaction(() => {
   const name = roomName(req.body.name || '宿舍');
   const member = req.body.characterId == null ? null : characterExists(db, req.body.characterId);
