@@ -921,11 +921,13 @@
       return ok
     }
 
+    const normalHits = ['hit_normal', 'hit_normal_1', 'hit_normal_2']
+    let lastNormal = null
     function playCombatHit(cue, side, scale, speed) {
       // Leave the contact transient clear of the outgoing attack's tail.
       for (const voice of [...voices]) if (voice.group.startsWith('attack:')) voice.stop()
       for (const key of pendingCues.keys()) if (key.startsWith('atk:')) pendingCues.delete(key)
-      if (cue !== 'hit_miss' && cue !== 'hit_mine') {
+      if (!['hit_miss', 'hit_mine', 'hit_curse', 'hit_burn', 'hit_cost'].includes(cue)) {
         for (const voice of voices) {
           if (voice.group.startsWith('skill:') || voice.group === 'rare-aura') voice.makeRoom(.36, .18)
         }
@@ -936,29 +938,42 @@
           room: 0, priority: 1, maxDuration: .14, voiceGroup: 'contact-detail',
           cooldownKey: 'contact-detail', cooldown: .18 })
       }
-      return triggerCue(cue, { pan: side === 'enemy' ? 0.36 : side === 'player' ? -0.36 : 0, scale,
+      // Rotate only successful contacts. All takes share one cooldown per side.
+      let take = cue
+      if (cue === 'hit_normal') {
+        const choices = normalHits.filter(key => key !== lastNormal)
+        take = choices[Math.floor(Math.random() * choices.length)]
+      }
+      const played = triggerCue(take, { pan: side === 'enemy' ? 0.36 : side === 'player' ? -0.36 : 0, scale,
         voiceGroup: `impact:${side}`, maxVoices: 2,
         rate: speed > 1 ? 1.12 : 1, cooldownScale: speed > 1 ? 0.74 : 1,
         cooldownKey: `impact:${cue}:${side}` })
+      if (played && cue === 'hit_normal') lastNormal = take
+      return played
     }
 
     function playKnockoutRelease(side = 'enemy', scale = 1, speed = 1) {
       return playCombatHit('hit_ko_release', side, scale, speed)
     }
 
-    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1, forceFieldCasters) {
+    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1, forceFieldCasters, healPlayed = false) {
       if (!event || !canPlayEffects()) return
       const contact = event.damage > 0 || event.blocked || event.shieldBroken || event.shieldBreaks
       let hit
       if (event.shieldBreaks) hit = 'hit_shield_break'
       else if (event.type === 'dodge') hit = 'hit_miss'
-      else if (event.cue === 'dot') hit = 'hit_mine'
-      else if (!event.quiet && (contact || event.ko)) {
+      else if (event.cue === 'dot') {
+        const kind = event.dotType ?? event.type
+        if (kind === 'burn') hit = 'hit_burn'
+        else if (kind === 'curse' || kind === 'poison') hit = 'hit_curse'
+        else if (kind === 'mine') hit = 'hit_mine'
+        else hit = 'hit_cost'
+      } else if (!event.quiet && (contact || event.ko)) {
         hit = event.ko ? 'hit_ko' : event.shieldBroken ? 'hit_shield_break' : event.blocked ? 'hit_block' :
           event.critical ? 'hit_crit' : event.advantage > 1 ? 'hit_advantage' : 'hit_normal'
       }
       if (hit) playCombatHit(hit, event.shieldBreaks ? null : targetSide, scale, speed)
-      if (event.cue === 'heal' && event.healed > 0 && !event.damage) {
+      if (!healPlayed && event.cue === 'heal' && event.healed > 0 && !event.damage) {
         playSkillAudio('heal', 'R', targetSide, scale * 0.75)
       }
 
@@ -1049,9 +1064,14 @@
 
     function playDoubleRevealStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1) {
       const rate = maxed ? 1.04 : Math.min(1.02, 0.97 + (Math.max(1, level) - 1) * 0.015)
-      const ok = triggerCue('reveal_foil_break', { pan, scale, rate, peakAfter: .32 * timeScale, trackStinger: true,
+      // Match the two distinct beats in PackRevealChoreographer, even in compact mode.
+      const ok = triggerCue('reveal_foil_break', { pan, scale: scale * .94, rate, peakAfter: .68 * timeScale, trackStinger: true,
         cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:double' })
-      if (ok) revealFinish(.68 * timeScale, scale, pan)
+      if (ok) {
+        triggerCue('reveal_break', { pan, scale: scale * .76, rate, peakAfter: .32 * timeScale,
+          trackStinger: true, priority: 4, voiceGroup: 'double-impact', cooldownKey: 'reveal:double-impact' })
+        revealFinish(1.04 * timeScale, scale * .94, pan)
+      }
       return ok
     }
 

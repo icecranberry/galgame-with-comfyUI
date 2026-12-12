@@ -17,6 +17,7 @@
     return track
   }
 
+  const normalHit = { tier: 'combat', bus: 'combat', gain: 0.84, attack: 0.002, tailGain: 0.72, maxDuration: 0.30, jitter: 0.025, room: 0.08, cooldown: 0.09 }
   const SFX_MANIFEST = Object.freeze({
     // Seconds into the existing decoded files: offset skips quiet lead-in;
     // peak marks the measured accent for synchronization without changing pitch.
@@ -57,24 +58,34 @@
 
     // Distinct per-class basic attacks
     atk_saber: { file: 'sfx/atk_saber.ogg', tier: 'combat', bus: 'combat', gain: 0.50, peak: 0.12, cooldown: 0.04 },
-    atk_caster: { file: 'sfx/atk_caster.ogg', tier: 'combat', bus: 'combat', gain: 0.92, peak: 0.09, cooldown: 0.04 },
+    atk_caster: { file: 'sfx/atk_caster.ogg', tier: 'combat', bus: 'combat', gain: 1.06, peak: 0.09, cooldown: 0.04 },
     atk_shielder: { file: 'sfx/atk_shielder.ogg', tier: 'combat', bus: 'combat', gain: 0.30, peak: 0.16, cooldown: 0.04 },
     atk_ranger: { file: 'sfx/atk_ranger.ogg', tier: 'combat', bus: 'combat', gain: 0.98, cooldown: 0.04 },
-    atk_ex: { file: 'sfx/atk_ex.ogg', tier: 'combat', bus: 'combat', gain: 0.26, peak: 0.26, cooldown: 0.05 },
+    atk_ex: { file: 'sfx/atk_ex.ogg', tier: 'combat', bus: 'combat', gain: 0.45, peak: 0.26, cooldown: 0.05 },
 
-    hit_normal: { file: 'sfx/hit_normal.ogg', tier: 'combat', bus: 'combat', gain: 0.84, attack: 0.002, tailGain: 0.72, maxDuration: 0.30, jitter: 0.025, room: 0.08, cooldown: 0.09 },
+    hit_normal: { ...normalHit, file: 'sfx/hit_normal.ogg' },
+    hit_normal_1: { ...normalHit, file: 'sfx/hit_normal_1.ogg' },
+    hit_normal_2: { ...normalHit, file: 'sfx/hit_normal_2.ogg' },
     hit_crit: { file: 'sfx/hit_crit.ogg', tier: 'combat', bus: 'combat', gain: 0.94, attack: 0.002, tailGain: 0.68, maxDuration: 0.42, jitter: 0.02, room: 0.12, duckDb: -2.5, duckHold: 0.09, cooldown: 0.12 },
     hit_advantage: { file: 'sfx/hit_advantage.ogg', tier: 'combat', bus: 'combat', gain: 0.85, attack: 0.002, tailGain: 0.76, maxDuration: 0.32, jitter: 0.025, room: 0.10, cooldown: 0.10 },
     hit_block: { file: 'sfx/hit_block.ogg', tier: 'combat', bus: 'combat', gain: 0.75, tailGain: 0.72, maxDuration: 0.32, jitter: 0.025, room: 0.10, cooldown: 0.09 },
     hit_shield_break: { file: 'sfx/hit_shield_break.ogg', tier: 'combat', bus: 'combat', gain: 0.94, attack: 0.002, tailGain: 0.80, maxDuration: 0.52, jitter: 0.02, room: 0.14, duckDb: -3.5, duckHold: 0.14, cooldown: 0.13 },
     hit_miss: { file: 'sfx/hit_miss.ogg', tier: 'combat', bus: 'combat', gain: 0.62, jitter: 0.05, room: 0.12, cooldown: 0.08 },
     hit_mine: { file: 'sfx/hit_mine.ogg', tier: 'combat', bus: 'combat', gain: 0.62, tailGain: 0.65, maxDuration: 0.42, jitter: 0.04, room: 0.18, cooldown: 0.12 },
+    hit_burn: { file: 'sfx/hit_burn.ogg', tier: 'combat', bus: 'combat', gain: 0.46, jitter: 0.05, room: 0.08, cooldown: 0.09 },
+    hit_curse: { file: 'sfx/hit_curse.ogg', tier: 'combat', bus: 'combat', gain: 0.49, jitter: 0.025, room: 0.14, cooldown: 0.09 },
+    hit_cost: { file: 'sfx/hit_cost.ogg', tier: 'combat', bus: 'combat', gain: 0.53, jitter: 0.03, room: 0.06, cooldown: 0.09 },
     hit_ko: { file: 'sfx/hit_ko.ogg', tier: 'combat', bus: 'combat', gain: 0.98, attack: 0.002, tailGain: 0.78, maxDuration: 0.50, jitter: 0.012, room: 0.14, cooldown: 0.15, duckDb: -4.5, duckHold: 0.21 },
     hit_ko_release: { file: 'sfx/hit_ko_release.ogg', tier: 'combat', bus: 'combat', gain: 0.82, highShelfDb: -2, maxDuration: 0.76, jitter: 0.025, room: 0.26, cooldown: 0.16, duckDb: -6, duckHold: 0.35 },
 
     // Skill activation / chant cues + buff/debuff status application cues
-    skill_buff: { file: 'sfx/skill_force_field.ogg', tier: 'combat', bus: 'combat', gain: 0.59, jitter: 0.015, room: 0.16, cooldown: 0.05, rareAura: false },
-    skill_debuff: { file: 'sfx/skill_debuff.ogg', tier: 'combat', bus: 'combat', gain: 0.49, jitter: 0.03, room: 0.24, cooldown: 0.045 },
+    skill_slash: { file: 'sfx/skill_slash.ogg', tier: 'skill', bus: 'combat', gain: 0.76, jitter: 0.016, room: 0.16, cooldown: 0.05 },
+    skill_rift: { file: 'sfx/skill_rift.ogg', tier: 'skill', bus: 'combat', gain: 0.67, room: 0.20, cooldown: 0.06, duckDb: -4, duckHold: 0.39, rareAura: false },
+    skill_flame: { file: 'sfx/skill_flame.ogg', tier: 'skill', bus: 'combat', gain: 0.658, jitter: 0.02, room: 0.12, cooldown: 0.05 },
+    skill_frost: { file: 'sfx/skill_frost.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.012, room: 0.19, cooldown: 0.05 },
+    skill_reap: { file: 'sfx/skill_reap.ogg', tier: 'skill', bus: 'combat', gain: 0.73, jitter: 0.025, room: 0.17, cooldown: 0.05 },
+    skill_buff: { file: 'sfx/skill_force_field.ogg', tier: 'combat', bus: 'combat', gain: 0.675, jitter: 0.015, room: 0.16, cooldown: 0.05, rareAura: false },
+    skill_debuff: { file: 'sfx/skill_debuff.ogg', tier: 'combat', bus: 'combat', gain: 0.645, jitter: 0.03, room: 0.24, cooldown: 0.045 },
     skill_miracle: { file: 'sfx/skill_miracle.ogg', tier: 'skill', bus: 'combat', gain: 0.84, jitter: 0.02, room: 0.24, cooldown: 0.05 },
     skill_coin_win: { file: 'sfx/skill_coin_win.ogg', tier: 'skill', bus: 'combat', gain: 0.74, jitter: 0.03, room: 0.14, cooldown: 0.05 },
     skill_coin_fail: { file: 'sfx/skill_coin_fail.ogg', tier: 'skill', bus: 'combat', gain: 0.68, jitter: 0.03, room: 0.10, cooldown: 0.05 },

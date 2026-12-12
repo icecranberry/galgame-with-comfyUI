@@ -1,6 +1,6 @@
 # Audio Credits — Holo Card Arena (`holo-card-arena`)
 
-Music and sound effects are credited below under their respective licenses. The three synthesized cues identified below use original audio.
+Music and sound effects are credited below under their respective licenses.
 
 ## Background Music (`bgm/`)
 
@@ -13,6 +13,8 @@ Music and sound effects are credited below under their respective licenses. The 
 ## Sound Effects (`sfx/`)
 
 - **`ui_buy_confirm.ogg`, `reveal_foil_glass.ogg`, `reveal_foil_break_glass.ogg`** — synthesized for Holo Card Arena without third-party samples.
+- **Original synthesis** — `skill_heal`, `skill_revive`, `skill_slash`, `skill_rift`, `skill_reap`, `skill_flame`, `skill_frost`, `hit_burn`, `hit_curse` and `hit_cost` use synthesized tones, percussion and filtered noise.
+- **New mixes of the credited effects below** — `hit_normal_1` and `hit_normal_2` vary the timing and pitch of `hit_normal` and add synthesized contacts. `hit_crit`, `hit_ko`, `skill_combo`, `skill_berserk`, `skill_force_field`, `skill_debuff`, `atk_caster`, `atk_ex` and `card_ranger` add synthesized accents to the original edits. The opening and loss cues combine the card flip with original percussion and chords. Victory retains the brass fanfare with added bass, percussion and a glass chime.
 - **UI, Packs & Card Material Foley**:
   - *54 Casino sound effects (cards, dice, chips)* by Kenney ([OpenGameArt](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips)) — [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
   - *51 UI sound effects (buttons, switches and clicks)* by Kenney ([OpenGameArt](https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks)) — [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)

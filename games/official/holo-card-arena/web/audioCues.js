@@ -1,28 +1,29 @@
 (function (root) {
   'use strict'
 
-  // Maps all 64 combat skills onto activation/status audio families
+  // Skill slots are stable across card-specific names and saved battles.
   const skillFamilies = Object.freeze({
     // N tier
-    n_01: 'combo', n_02: 'heal', n_03: 'shield', n_04: 'tag', n_05: 'pierce',
-    n_06: 'assist', n_07: 'coin', n_08: 'tag', n_09: 'heal', n_10: 'dot',
-    n_11: 'coin', n_12: 'shield', n_13: 'dot', n_14: 'shield', n_15: 'tag',
+    n_01: 'combo', n_02: 'tag', n_03: 'shield', n_04: 'tag', n_05: 'pierce',
+    n_06: 'assist', n_07: 'coin', n_08: 'heal', n_09: 'coin', n_10: 'assist',
+    n_11: 'pierce', n_12: 'assist', n_13: 'berserk', n_14: 'debuff', n_15: 'tag',
     // R tier
-    r_01: 'heal', r_02: 'combo', r_03: 'pierce', r_04: 'debuff', r_05: 'coin',
-    r_06: 'dot', r_07: 'tag', r_08: 'assist', r_09: 'shield', r_10: 'debuff',
-    r_11: 'heal', r_12: 'pierce', r_13: 'coin', r_14: 'combo', r_15: 'tag',
+    r_01: 'combo', r_02: 'coin', r_03: 'coin', r_04: 'reap', r_05: 'coin',
+    r_06: 'combo', r_07: 'tag', r_08: 'berserk', r_09: 'assist', r_10: 'dot',
+    r_11: 'pierce', r_12: 'shield', r_13: 'coin', r_14: 'combo', r_15: 'debuff',
     // SR tier
     sr_01: 'silence', sr_02: 'revive', sr_03: 'pierce', sr_04: 'combo', sr_05: 'tag',
-    sr_06: 'combo', sr_07: 'dot', sr_08: 'debuff', sr_09: 'coin', sr_10: 'coin',
+    sr_06: 'combo', sr_07: 'flame', sr_08: 'debuff', sr_09: 'coin', sr_10: 'buff',
     sr_11: 'berserk', sr_12: 'coin', sr_13: 'dot', sr_14: 'coin', sr_15: 'debuff',
     // SSR tier
-    ssr_01: 'force_field', ssr_02: 'signature', ssr_03: 'signature', ssr_04: 'berserk',
-    ssr_05: 'revive', ssr_06: 'coin', ssr_07: 'dot', ssr_08: 'berserk',
-    ssr_09: 'pierce', ssr_10: 'silence', ssr_11: 'shield', ssr_12: 'heal', ssr_13: 'debuff',
+    ssr_01: 'force_field', ssr_02: 'pierce', ssr_03: 'heal', ssr_04: 'frost',
+    ssr_05: 'flame', ssr_06: 'signature', ssr_07: 'force_field', ssr_08: 'combo',
+    ssr_09: 'pierce', ssr_10: 'assist', ssr_11: 'signature', ssr_12: 'reap',
+    ssr_13: 'debuff',
     // UR tier
-    ur_01: 'miracle', ur_02: 'miracle', ur_03: 'force_field', ur_04: 'miracle',
-    ur_05: 'miracle', ur_06: 'miracle', ur_07: 'revive', ur_08: 'berserk',
-    ur_09: 'miracle', ur_10: 'miracle', ur_11: 'silence'
+    ur_01: 'reap', ur_02: 'slash', ur_03: 'force_field', ur_04: 'signature',
+    ur_05: 'miracle', ur_06: 'miracle', ur_07: 'slash', ur_08: 'berserk',
+    ur_09: 'miracle', ur_10: 'rift', ur_11: 'silence'
   })
   // Saved replays keep their original cast titles after a skill slot is updated.
   const legacySrFamilies = new Map(Object.entries({
@@ -38,14 +39,21 @@
     if (cast && cast.gambleWon === false) return 'coin_fail'
     if (cast && cast.gambleWon === true) return 'coin_win'
     if (event?.cue === 'coin') return event.result === 'fail' ? 'coin_fail' : 'coin_win'
-    if (event?.dotType) return 'dot'
     if (event?.type === 'revive') return 'revive'
     if (event?.type === 'seal' || event?.type === 'silence' || event?.type === 'stun' || event?.type === 'sleep') return 'silence'
-    if (id === 'sr_10' && name === '狂欢轮盘') return 'buff'
+    // A cast can be attached to a different fighter's hit. Only classify the
+    // caster's own action by its outcome. Ongoing damage has its own contact cue.
+    if (cast?.actor && cast.actor === event?.target && event.actor !== event.target &&
+        (id === 'ur_01' || id === 'ur_10')) return 'revive'
+    if (event && event.actor === cast?.actor) {
+      if (event.ward) return 'force_field'
+      if (id === 'sr_02' && event.damage && event.actor !== event.target) return 'slash'
+      if (event.cue === 'status' && ['ur_04', 'ur_07', 'ur_11'].includes(id)) return 'buff'
+    }
     const base = legacySrFamilies.get(name) || skillFamilies[id]
     if (base === 'coin') return event?.result === 'fail' ? 'coin_fail' : 'coin_win'
     if (base === 'shield') return cast?.rarity === 'SSR' || cast?.rarity === 'UR' ? 'signature' : 'buff'
-    if (base && (base !== 'force_field' || !name)) return base
+    if (base) return base
     if (/封|禁|睡|晕|默/.test(name)) return 'silence'
     if (/愈|奶|血|复|泉/.test(name)) return 'heal'
     if (/币|掷|骰/.test(name)) return 'coin_win'
@@ -90,6 +98,11 @@
   })
 
   const SKILL_CUE_MAP = Object.freeze({
+    slash: 'skill_slash',
+    rift: 'skill_rift',
+    flame: 'skill_flame',
+    frost: 'skill_frost',
+    reap: 'skill_reap',
     buff: 'skill_buff',
     debuff: 'skill_debuff',
     debuff_chill: 'skill_debuff',

@@ -3302,21 +3302,23 @@
       }
       const onCastFrame = event.awakening ? showAwakening(event, actor.f) : showCutIn(event)
       const forceFieldCasters = new Set()
+      let healPlayed = false
       for (const cast of event.awakening ? [] : event.casts || []) {
         const card = p.battleSlots.find(slot => slot.f.key === cast.actor)?.f
         if (!card) continue
         const family = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName ? 'combo_ultimate' :
           window.HoloCues.skillCategory(card.skillId ?? event.skillId, cast, event)
-        if (family && audio.playSkillAudio(family, card.rarity, card.side, audioScale) && window.HoloCues.resolveSkillCue(family) === 'skill_buff') {
-          forceFieldCasters.add(cast.actor)
-        }
+        if (!family || !audio.playSkillAudio(family, card.rarity, card.side, audioScale)) continue
+        const cue = window.HoloCues.resolveSkillCue(family)
+        if (cue === 'skill_buff') forceFieldCasters.add(cast.actor)
+        if (cue === 'skill_heal') healPlayed = true
       }
       stage.attack(event, { duration, speed, onCastFrame, onLaunch: playAttackAudio, onImpact() {
         if (currentStrike !== strike || disposed) return
         p.step += 1 + breaks.length
         if (burstSide) updateEnergy({ [burstSide]: 0, ...event.energy })
         else if (event.energy) updateEnergy(event.energy)
-        audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed, forceFieldCasters)
+        audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed, forceFieldCasters, healPlayed)
         paintMatchup(event)
         const living = p.battleSlots.filter(slot => slot.hp > 0)
         const lastPair = window.HoloStage.isTeamMode(p.battle.mode) && living.length === 2 && living[0].f.side !== living[1].f.side
