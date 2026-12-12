@@ -6,13 +6,43 @@ import { queryStudioCatalog } from '../services/photoStudioCatalog.js';
 import { createPhotoStudioFinishService } from '../services/photoStudioFinish.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
 import { createPhotoStudioQueue } from '../services/photoStudioQueue.js';
+import { config } from '../config.js';
+import { POSE_3D_ID, photoStudioPose3DCapability, pose3DCapabilityResult, validatePose3DInput } from '../services/photoStudioPose3D.js';
 
 const router = express.Router();
 const studio = createPhotoStudioService();
 const finishes = createPhotoStudioFinishService();
-export const photoStudioQueue = createPhotoStudioQueue({ studio, finishes });
+
+async function boundedCapability(check, fallback) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(check),
+      new Promise(resolve => { timer = setTimeout(() => resolve(fallback), 6000); }),
+    ]);
+  } catch (error) {
+    console.warn('[photoStudio] 能力探测失败:', error.message);
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const photoStudioQueue = createPhotoStudioQueue({
+  studio: { ...studio, preview: input => studio.preview(input, { batch: true }) },
+  finishes,
+});
 router.post('/batches', async (req, res) => {
-  try { res.status(202).json({ batch: await photoStudioQueue.submit(req.body || {}) }); }
+  try {
+    let request = req.body || {};
+    if (request.input?.poseId === POSE_3D_ID && typeof request.id === 'string' && /^[a-zA-Z0-9_-]{8,80}$/.test(request.id)) {
+      const previous = photoStudioQueue.get(request.id);
+      if (previous) return res.status(202).json({ batch: previous });
+      const pose3d = validatePose3DInput(request.input);
+      request = { ...request, input: { ...request.input, pose3d } };
+    }
+    res.status(202).json({ batch: await photoStudioQueue.submit(request) });
+  }
   catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 });
 router.get('/batches/:id', (req, res) => {
@@ -54,7 +84,20 @@ router.get('/catalog', async (req, res) => {
     res.json({ poses: entries, ...pagination });
   } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 });
-router.get('/capability', async (_req, res) => res.json(await photoStudioCapability()));
+router.get('/capability', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [capability, pose3d] = await Promise.all([
+      boundedCapability(photoStudioCapability, { available: false, engine: 'Anima', error: '默认 Anima 暗房检查超时，请重试' }),
+      boundedCapability(() => photoStudioPose3DCapability(config.comfyui.url, { refresh: req.query.refreshPose3D === '1' }),
+        pose3DCapabilityResult('3D 摄影棚能力检查超时，请重试')),
+    ]);
+    res.json({ ...capability, pose3d });
+  } catch (error) {
+    const message = `能力检查失败：${error.message}`;
+    res.status(500).json({ available: false, engine: 'Anima', error: message, pose3d: pose3DCapabilityResult(message) });
+  }
+});
 router.get('/characters', (_req, res) => res.json({ characters: studio.listCharacters() }));
 router.get('/backgrounds', (req, res) => {
   try {
@@ -85,6 +128,10 @@ router.get('/jobs/:id', (req, res) => {
   const job = studio.job(req.params.id);
   if (!job) return res.status(404).json({ error: '找不到这次拍摄' });
   res.json({ job });
+});
+router.get('/jobs/:id/pose3d', async (req, res) => {
+  try { res.set('Cache-Control', 'no-store').json({ pose3d: await studio.pose3DDetail(req.params.id) }); }
+  catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 });
 router.post('/jobs', async (req, res) => {
   try { res.status(202).json({ job: await studio.submit(req.body || {}) }); }

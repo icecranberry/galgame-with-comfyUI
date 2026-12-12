@@ -12,17 +12,17 @@
       </div>
     </header>
     <Transition name="studio-content" mode="out-in">
-    <div v-if="showHistory" key="history" class="studio-history"><div class="history-heading"><h2>拍摄记录</h2><span>{{ jobs.length }} / 30</span></div><div v-if="jobs.length" class="history-grid"><article v-for="job in jobs" :key="job.id" class="history-item"><img v-if="job.output_url" :src="finishedUrl(job)" :alt="`${jobCharacters(job)} · ${job.pose_name}`" @click="openPhoto(finishedUrl(job))" /><div v-else class="history-pending">{{ job.status === 'running' ? '冲印中…' : '拍摄失败' }}</div><div class="history-caption"><strong>{{ jobCharacters(job) }}</strong><span>{{ job.pose_name }}<template v-if="job.width && job.height"> · {{ job.width }} × {{ job.height }}</template></span><div v-if="job.status === 'done' && job.output_url" class="studio-finish-entry"><studio-button variant="finish-entry" size="compact" @click="editFinish(job)">装裱</studio-button><studio-button v-if="finishes[job.id] || job.finish" variant="ghost" size="sm" @click="openPhoto(job.output_url)">原片</studio-button></div><div v-if="job.finish_error" class="studio-finish-retry"><span>原片已保留 · 装裱未完成</span><studio-button variant="link" size="compact" :loading="retryingFinish === job.id" :disabled="!!retryingFinish" @click="retryFinish(job)">重试装裱</studio-button></div><small v-if="job.error">{{ job.error }}</small></div></article></div><div v-else class="studio-empty">第一张照片还在等你拍摄。</div></div>
+    <div v-if="showHistory" key="history" class="studio-history"><div class="history-heading"><h2>拍摄记录</h2><span>{{ jobs.length }} / 30</span></div><div v-if="jobs.length" class="history-grid"><article v-for="job in jobs" :key="job.id" class="history-item"><img v-if="job.output_url" :src="finishedUrl(job)" :alt="`${jobCharacters(job)} · ${job.pose_name}`" @click="openPhoto(finishedUrl(job))" /><div v-else class="history-pending">{{ job.status === 'running' ? '冲印中…' : '拍摄失败' }}</div><div class="history-caption"><strong>{{ jobCharacters(job) }}</strong><span>{{ job.pose_name }}<template v-if="job.width && job.height"> · {{ job.width }} × {{ job.height }}</template></span><div v-if="job.status === 'done' && job.output_url" class="studio-finish-entry"><studio-button variant="finish-entry" size="compact" @click="editFinish(job)">装裱</studio-button><studio-button v-if="finishes[job.id] || job.finish" variant="ghost" size="sm" @click="openPhoto(job.output_url)">原片</studio-button></div><div v-if="job.finish_error" class="studio-finish-retry"><span>原片已保留 · 装裱未完成</span><studio-button variant="link" size="compact" :loading="retryingFinish === job.id" :disabled="!!retryingFinish" @click="retryFinish(job)">重试装裱</studio-button></div><studio-button v-if="job.pose3d" variant="link" size="compact" :loading="openingPosePhoto === job.id" :disabled="!!openingPosePhoto" @click="reusePhotoPose3D(job)">复用 3D 姿势</studio-button><small v-if="job.error">{{ job.error }}</small></div></article></div><div v-else class="studio-empty">第一张照片还在等你拍摄。</div></div>
     <section v-else key="viewfinder" class="studio-body">
       <aside ref="posePanel" class="studio-pose" tabindex="-1">
-        <div class="rail-title"><div><h2><span class="panel-number" aria-hidden="true">01</span>姿势底稿</h2></div><Transition name="studio-content"><div v-if="currentPhoto" class="pose-finish-entry"><studio-button variant="finish-entry" size="compact" :disabled="!!revealPhase" @click="editFinish(currentPhoto)">装裱相片</studio-button></div></Transition></div><div class="pose-card" @click="poseOpen = true" @keydown.enter.prevent="poseOpen = true" @keydown.space.prevent="poseOpen = true" role="button" tabindex="0" aria-label="打开全屏姿势图库"><img v-if="selectedPose" :src="selectedPose.id === 'custom-upload' ? customPose.imageUrl : poseAsset(selectedPose.thumbnail)" :alt="selectedPose.name" /><div v-else class="pose-placeholder">姿势图库加载中…</div></div><div class="pose-caption"><strong>{{ selectedPose?.name || '请选择一个已识别的姿势' }}</strong><span v-if="selectedPose">{{ selectedPose.category }} · {{ selectedPose.system }}</span></div><div class="studio-pose-tools">
+        <div class="rail-title"><div><h2><span class="panel-number" aria-hidden="true">01</span>姿势底稿</h2></div><Transition name="studio-content"><div v-if="currentPhoto" class="pose-finish-entry"><studio-button variant="finish-entry" size="compact" :disabled="!!revealPhase" @click="editFinish(currentPhoto)">装裱相片</studio-button></div></Transition></div><div class="studio-pose-modes"><studio-button variant="chip" size="compact" :active="!isPose3D" @click="poseOpen = true">姿势图库</studio-button><studio-button variant="chip" size="compact" :active="isPose3D" @click="openPose3D">3D 摄影棚 ↗</studio-button></div><div class="pose-card" :class="{ 'is-pose3d': isPose3D }" @click="openSelectedPose" @keydown.enter.prevent="openSelectedPose" @keydown.space.prevent="openSelectedPose" role="button" tabindex="0" :aria-label="isPose3D ? '编辑 3D 姿势与机位' : '打开全屏姿势图库'"><img v-if="selectedPose" :src="posePreview" :alt="selectedPose.name" /><div v-else class="pose-placeholder">姿势图库加载中…</div></div><div class="pose-caption"><strong>{{ selectedPose?.name || '请选择一个已识别的姿势' }}</strong><span v-if="selectedPose">{{ selectedPose.category }} · {{ selectedPose.system }}</span></div><div class="studio-pose-tools">
           <studio-button size="compact" :disabled="recognizedPoses.length < 2" @click="randomizePose">随机姿势</studio-button>
           <studio-button size="compact" :title="background ? `${background.label}：${background.description}` : '默认白色背景，点击更换'" @click="backgroundOpen = true"><span class="studio-background-label">{{ background ? background.label : '白色背景 ↗' }}</span></studio-button>
         </div>
         <div class="studio-settings"><h3>画幅设定<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" /></svg></h3><linshe-tabs class="size-ratios" variant="film" v-model="aspectRatio" size="sm" :options="aspectRatioOptions" aria-label="照片比例"><template #option="{ option }"><span class="ratio-option"><svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect :x="(28 - option.iconWidth) / 2" :y="(24 - option.iconHeight) / 2" :width="option.iconWidth" :height="option.iconHeight" rx="2" :stroke-dasharray="option.value === 'custom' ? '3 2' : undefined" /></svg><span>{{ option.label }}</span></span></template></linshe-tabs><div class="size-controls" aria-label="成片尺寸"><div class="size-control"><div><span>宽度</span><strong>{{ width }} px</strong></div><linshe-slider variant="film" :model-value="width" :min="dimensionControls.width.min" :max="dimensionControls.width.max" :step="dimensionControls.width.step" aria-label="成片宽度" @update:model-value="setWidth" /></div><div class="size-control"><div><span>高度</span><strong>{{ height }} px</strong></div><linshe-slider variant="film" :model-value="height" :min="dimensionControls.height.min" :max="dimensionControls.height.max" :step="dimensionControls.height.step" aria-label="成片高度" @update:model-value="setHeight" /></div></div></div>
       </aside>
       <section class="studio-darkroom">
-<div class="film-frame-edge" aria-hidden="true"><span>35 / STUDIO</span><i></i><span>▸ 01</span></div><div v-if="capability && !capability.available" class="studio-error" role="status">{{ capability.error }}</div><div class="portrait-mat">
+<div class="film-frame-edge" aria-hidden="true"><span>35 / STUDIO</span><i></i><span>▸ 01</span></div><div v-if="currentCapability && !currentCapability.available" class="studio-error" role="status">{{ currentCapability.error || currentCapability.reason }}</div><div v-if="pose3DError" class="studio-error" role="alert">{{ pose3DError }}</div><div class="portrait-mat">
 <div class="mat-patina" aria-hidden="true">
   <svg class="mat-stamp" viewBox="0 0 144 144" fill="none" focusable="false">
     <circle cx="72" cy="72" r="63" stroke="currentColor" stroke-width="2.5" />
@@ -166,6 +166,7 @@
         </Transition>
       </div>
     </linshe-modal>
+    <StudioPose3D v-if="pose3DEverOpened" v-model="pose3DOpen" :width="width" :height="height" :initial-value="pose3DInitial" :from-history="showHistory" :capability="capability?.pose3d || null" :checking="checkingPose3D" @apply="applyPose3D" @refresh-capability="refreshPose3DCapability" />
     <StudioBackgroundLibrary v-model="backgroundOpen" :value="background" @applied="background = $event" />
     <StudioClothingLibrary v-model="clothingOpen" :slot-key="characterSlot" :outfit="customOutfits[characterSlot] || null" :draft="clothingDrafts[characterSlot] ?? null" @draft-change="saveClothingDraft" @applied="applyClothing" />
     <linshe-modal v-model="promptOpen" title="拍摄提示词" variant="film" wide :transition-ms="300"><template #close="{ close }"><studio-button variant="icon" aria-label="关闭提示词" @click="close()">×</studio-button></template><p v-if="promptLoading" class="studio-prompt-note" role="status">正在拼装…</p><p v-else-if="promptError" class="studio-prompt-note" role="alert">{{ promptError }}</p><div v-else class="studio-prompt-text" tabindex="0">{{ promptText }}</div></linshe-modal>
@@ -175,7 +176,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, inject } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, defineAsyncComponent } from 'vue'
 import { usePhotoStudio } from '../composables/usePhotoStudio.js'
 import { createPhotoStudioBurst } from '../composables/photoStudioBurst.js'
 import StudioFinishEditor from '../components/photoStudio/StudioFinishEditor.vue'
@@ -188,7 +189,7 @@ import StudioBackgroundLibrary from '../components/photoStudio/StudioBackgroundL
 import StudioClothingLibrary from '../components/photoStudio/StudioClothingLibrary.vue'
 import CollapseTransition from '../components/CollapseTransition.vue'
 import StudioPromptTools from '../components/photoStudio/StudioPromptTools.vue'
-import { retryPhotoStudioFinish, getPhotoStudioFinishes, getPhotoStudioPrompt, getPhotoStudioBackgrounds, describePhotoStudioPose } from '../api/index.js'
+import { retryPhotoStudioFinish, getPhotoStudioFinishes, getPhotoStudioPrompt, getPhotoStudioBackgrounds, describePhotoStudioPose, getPhotoStudioCapability, getPhotoStudioPose3D } from '../api/index.js'
 import { STUDIO_OUTFIT_LABELS } from '../utils/studioWardrobe.js'
 import { prepareCameraShutterSound, playCameraShutterSound } from '../utils/cameraShutterSound.js'
 import StudioInput from '../components/photoStudio/StudioInput.vue'
@@ -198,8 +199,9 @@ import LinsheTabs from '../components/ui/LinsheTabs.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import { isImageFile, normalizeImage } from '../utils/imageUpload.js'
-import { PHOTO_ASPECT_RATIOS, PHOTO_STUDIO_FRAME_VERSION, initialPhotoStudioFrame, clampPhotoDimension, photoDimensionControls, resizePhoto } from '../utils/photoStudioDimensions.js'
+import { PHOTO_ASPECT_RATIOS, PHOTO_STUDIO_FRAME_VERSION, initialPhotoStudioFrame, clampPhotoDimension, inferPhotoAspectRatio, photoDimensionControls, resizePhoto } from '../utils/photoStudioDimensions.js'
 
+const StudioPose3D = defineAsyncComponent(() => import('../components/photoStudio/StudioPose3D.vue'))
 const toggleMobileSidebar = inject('toggleMobileSidebar', () => {})
 const posePanel = ref(null), characterPanel = ref(null)
 function jumpToPanel(panel) {
@@ -252,6 +254,55 @@ async function loadFinishes(required = false) {
 onMounted(loadFinishes)
 const finishedPresentedPhotos = computed(() => presentedPhotos.value.map(photo => ({ ...photo, output_url: finishedUrl(photo), finish: finishes.value[photo.id] || photo.finish || null })))
 const saved = (() => { try { return JSON.parse(sessionStorage.getItem('photo-studio-selection') || '{}') } catch { return {} } })()
+const pose3DStorageKey = 'photo-studio-3d-pose-v1'
+const pose3DOpen = ref(false), pose3DEverOpened = ref(false), pose3DPreparing = ref(false), pose3DError = ref('')
+const pose3DInitial = ref(null), openingPosePhoto = ref('')
+const studioPose3D = ref((() => {
+  try {
+    const value = JSON.parse(localStorage.getItem(pose3DStorageKey) || 'null')
+    return [1, 2].includes(value?.state?.version) && typeof value.controlImage === 'string' && value.controlImage.startsWith('data:image/png;base64,') && value.controlImage.length < 6 * 1024 * 1024 && typeof value.posePrompt === 'string' ? value : null
+  } catch { return null }
+})())
+watch(studioPose3D, value => {
+  try { localStorage.setItem(pose3DStorageKey, JSON.stringify(value)) }
+  catch { pose3DError.value = '这次姿势仍可拍摄，但本地空间不足，未能自动保存。' }
+})
+const checkingPose3D = ref(false)
+async function refreshPose3DCapability() {
+  if (checkingPose3D.value) return
+  checkingPose3D.value = true
+  try {
+    const result = await getPhotoStudioCapability({ refreshPose3D: true })
+    if (!disposed) capability.value = result
+  }
+  catch (error) { if (!disposed) capability.value = { ...capability.value, pose3d: { available: false, error: error.message || '无法连接暗房，请稍后重试' } } }
+  finally { checkingPose3D.value = false }
+}
+function openPose3D() { pose3DInitial.value = studioPose3D.value; showPose3D() }
+function showPose3D() { pose3DEverOpened.value = true; pose3DOpen.value = true }
+async function reusePhotoPose3D(photo) {
+  if (openingPosePhoto.value) return
+  openingPosePhoto.value = photo.id
+  try {
+    const result = await getPhotoStudioPose3D(photo.id)
+    if (!disposed && showHistory.value) { pose3DInitial.value = result.pose3d; showPose3D() }
+  } catch (error) { if (!disposed) finishToast?.(error.message || '无法读取这张照片的姿势', 'error') }
+  finally { openingPosePhoto.value = '' }
+}
+function openSelectedPose() { if (isPose3D.value) openPose3D(); else poseOpen.value = true }
+function applyPose3D(value) {
+  if (showHistory.value && (value.width !== width.value || value.height !== height.value)) {
+    aspectRatio.value = inferPhotoAspectRatio(value.width, value.height)
+    width.value = value.width
+    height.value = value.height
+  }
+  studioPose3D.value = value
+  poseId.value = 'pose-3d'
+  pose3DError.value = ''
+  pose3DOpen.value = false
+  showHistory.value = false
+  persistSelection()
+}
 const burstCount = ref(Math.max(1, Math.min(10, Math.round(Number(saved.burstCount) || 1))))
 const customPoseKey = 'photo-studio-custom-pose'
 const customPose = ref((() => {
@@ -385,7 +436,10 @@ const aspectRatioOptions = PHOTO_ASPECT_RATIOS.map(value => {
   return { label: value, value, iconWidth: w * scale, iconHeight: h * scale }
 })
 aspectRatioOptions.push({ label: '自定义', value: 'custom', iconWidth: 19, iconHeight: 19 })
-const selectedPose = computed(() => poseId.value === 'custom-upload' && customPose.value ? { id: 'custom-upload', name: '自定义姿势', category: '上传参考图', system: customPose.value.personCount === 2 ? '双人' : '单人', posePrompt: customPose.value.posePrompt } : catalog.value.find(item => item.id === poseId.value))
+const isPose3D = computed(() => poseId.value === 'pose-3d' && !!studioPose3D.value)
+const currentCapability = computed(() => isPose3D.value ? capability.value?.pose3d : capability.value)
+const selectedPose = computed(() => isPose3D.value ? { id: 'pose-3d', name: studioPose3D.value.name || '3D 姿势', category: '自由机位', system: '单人', posePrompt: studioPose3D.value.posePrompt } : poseId.value === 'custom-upload' && customPose.value ? { id: 'custom-upload', name: '自定义姿势', category: '上传参考图', system: customPose.value.personCount === 2 ? '双人' : '单人', posePrompt: customPose.value.posePrompt } : catalog.value.find(item => item.id === poseId.value))
+const posePreview = computed(() => isPose3D.value ? studioPose3D.value.controlImage : selectedPose.value?.id === 'custom-upload' ? customPose.value?.imageUrl : selectedPose.value ? poseAsset(selectedPose.value.thumbnail) : '')
 const recognizedPoses = computed(() => catalog.value.filter(item => !!item.posePrompt))
 const selectedCharacter = computed(() => characters.value.find(item => Number(item.id) === Number(characterId.value)))
 const selectedSecondCharacter = computed(() => characters.value.find(item => Number(item.id) === Number(secondCharacterId.value)))
@@ -449,7 +503,7 @@ const angleOptions = computed(() => [{ label: '全部角度', value: '' }, ...un
 const filteredPoses = computed(() => { const term = query.value.trim().toLowerCase(); return recognizedPoses.value.filter(item => (!systemFilter.value || item.system === systemFilter.value) && (!categoryFilter.value || item.category === categoryFilter.value) && (!angleFilter.value || item.angle === angleFilter.value) && (!term || `${item.name} ${item.category} ${item.group} ${item.system} ${item.id}`.toLowerCase().includes(term))) })
 const visiblePoses = computed(() => filteredPoses.value.slice(0, visiblePoseCount.value))
 const canUseCharacters = computed(() => characters.value.length >= (duoPose.value ? 2 : 1) && (!characterId.value || !!selectedCharacter.value) && (!duoPose.value || !secondCharacterId.value || !!selectedSecondCharacter.value))
-const shotUnavailable = computed(() => shooting.value || !!activeJob.value || !capability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
+const shotUnavailable = computed(() => shooting.value || pose3DPreparing.value || !!activeJob.value || !currentCapability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
 const shootDisabled = computed(() => !canStopBurst.value && (burstRunning.value || shotUnavailable.value))
 const dimensionControls = computed(() => photoDimensionControls(aspectRatio.value))
 function unique(field) { return [...new Set(catalog.value.filter(item => field === 'system' || !systemFilter.value || item.system === systemFilter.value).map(item => item[field]))].sort((a, b) => a.localeCompare(b, 'zh')) }
@@ -622,6 +676,7 @@ function openPhoto(url) {
 }
 function shotInput() {
   return { characterId: characterId.value || null, secondCharacterId: duoPose.value ? (secondCharacterId.value || null) : null,
+    ...(isPose3D.value ? { pose3d: JSON.parse(JSON.stringify(studioPose3D.value)) } : {}),
     poseId: poseId.value, ...(poseId.value === 'custom-upload' ? { customPose: { posePrompt: customPose.value?.posePrompt, personCount: customPose.value?.personCount } } : {}), outfitScene: selectedCharacter.value ? characterOutfit(selectedCharacter.value, 'first') : slotOutfits.value.first || 'work',
     secondOutfitScene: duoPose.value ? (selectedSecondCharacter.value ? characterOutfit(selectedSecondCharacter.value, 'second') : slotOutfits.value.second || 'work') : 'work',
     clothingTags: customOutfits.value.first?.tags || [],
@@ -647,17 +702,33 @@ function showPhotoPrompt() {
   promptText.value = currentPhoto.value.prompt; promptError.value = ''; promptLoading.value = false
   promptRevision++; promptOpen.value = true
 }
+async function preparedShotInput() {
+  const input = shotInput()
+  if (input.pose3d && (input.pose3d.width !== input.width || input.pose3d.height !== input.height)) {
+    const { renderPose3D } = await import('../components/photo-studio/pose3d/export.js')
+    input.pose3d = { ...input.pose3d, ...await renderPose3D(input.pose3d.state, input.width, input.height) }
+  }
+  return input
+}
 async function previewPrompt() {
   const revision = ++promptRevision
   promptOpen.value = true; promptLoading.value = true; promptError.value = ''; promptText.value = ''
-  try { const result = await getPhotoStudioPrompt(shotInput()); if (revision === promptRevision && !disposed) promptText.value = result.prompt }
+  try { const result = await getPhotoStudioPrompt(await preparedShotInput()); if (revision === promptRevision && !disposed) promptText.value = result.prompt }
   catch (error) { if (revision === promptRevision && !disposed) promptError.value = error.message }
   finally { if (revision === promptRevision && !disposed) promptLoading.value = false }
 }
-function shoot() {
+async function shoot() {
   if (canStopBurst.value) return burst.stop()
   if (shootDisabled.value) return
-  return burst.start(burstCount.value, shotInput)
+  if (!isPose3D.value) return burst.start(burstCount.value, shotInput)
+  pose3DPreparing.value = true
+  pose3DError.value = ''
+  const count = burstCount.value
+  try {
+    const input = await preparedShotInput()
+    if (!disposed) await burst.start(count, () => input)
+  } catch (error) { if (!disposed) pose3DError.value = error.message || '姿势导出失败，请重新打开摄影棚' }
+  finally { pose3DPreparing.value = false }
 }
 watch(exposure, () => {
   finishPresentation()
@@ -680,11 +751,13 @@ async function refreshSavedBackground() {
 onMounted(refreshSavedBackground)
 onMounted(() => { globalThis.document?.addEventListener('paste', pastePose) })
 onBeforeUnmount(() => { globalThis.document?.removeEventListener('paste', pastePose) })
-onMounted(async () => { await load(); if (disposed) return; if (!(poseId.value === 'custom-upload' && customPose.value) && !recognizedPoses.value.some(item => item.id === poseId.value)) poseId.value = recognizedPoses.value[0]?.id || ''; if (saved.characterId !== '' && saved.characterId !== null && !sortedCharacters.value.some(item => Number(item.id) === Number(characterId.value))) characterId.value = sortedCharacters.value[0]?.id || ''; if (Number(secondCharacterId.value) === Number(characterId.value)) secondCharacterId.value = ''; await Promise.resolve(); if (disposed) return; persistSelection() })
+onMounted(async () => { await load(); if (disposed) return; if (!isPose3D.value && !(poseId.value === 'custom-upload' && customPose.value) && !recognizedPoses.value.some(item => item.id === poseId.value)) poseId.value = recognizedPoses.value[0]?.id || ''; if (saved.characterId !== '' && saved.characterId !== null && !sortedCharacters.value.some(item => Number(item.id) === Number(characterId.value))) characterId.value = sortedCharacters.value[0]?.id || ''; if (Number(secondCharacterId.value) === Number(characterId.value)) secondCharacterId.value = ''; await Promise.resolve(); if (disposed) return; persistSelection() })
 onBeforeUnmount(() => { detachPresentation(); finishPresentation(); disposed = true; poseRequest?.abort(); stopFakeProgress(); clearTimeout(flashTimer); clearTimeout(shutterFlashTimer); clearTimeout(shutterTimer); promptRevision++ })
 </script>
 
 <style scoped>
+.studio-pose-modes { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.pose-card.is-pose3d { background:#000; }
 .studio-finish-retry { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--studio-tag); font-size:var(--fs-sm); line-height:1.5; }
 .studio-finish-entry { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .studio-pose-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex-shrink:0}.studio-pose-tools>.studio-button{min-width:0}

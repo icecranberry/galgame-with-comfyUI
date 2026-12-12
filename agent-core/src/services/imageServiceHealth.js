@@ -56,7 +56,7 @@ async function checkComfyConnection(url, { timeoutMs, background = false } = {})
   }
 }
 
-function isLoopbackUrl(value) {
+export function isLoopbackUrl(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;

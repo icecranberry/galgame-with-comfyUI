@@ -47,6 +47,10 @@ export function migratePhotoStudioSchema(db) {
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_photo_studio_active_batch ON photo_studio_batches((1)) WHERE status IN ('running','stopping');
   CREATE UNIQUE INDEX IF NOT EXISTS idx_photo_studio_batch_shot ON photo_studio_jobs(batch_id,batch_index) WHERE batch_id IS NOT NULL;`);
+  db.exec(`CREATE TABLE IF NOT EXISTS photo_studio_pose3d (
+    job_id TEXT PRIMARY KEY REFERENCES photo_studio_jobs(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL, control_file TEXT NOT NULL, strength REAL NOT NULL, model TEXT NOT NULL
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS photo_studio_finishes (
     job_id TEXT PRIMARY KEY REFERENCES photo_studio_jobs(id) ON DELETE CASCADE,
     source_url TEXT NOT NULL, output_url TEXT NOT NULL, recipe TEXT NOT NULL,

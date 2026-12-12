@@ -489,12 +489,12 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview } = {}) {
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview, base } = {}) {
   signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
   const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview));
+  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview, base));
   signal?.throwIfAborted();
   const snapshot = {
     prompt: apiPrompt,
@@ -526,9 +526,8 @@ async function cancelComfyPrompt(base, promptId) {
   }
 }
 
-async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal, onPreview) {
+async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal, onPreview, base = getBase()) {
   signal?.throwIfAborted();
-  const base = getBase();
   const clientId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // 原图重生直接提交保存的 API 图，避免 API→GUI→API 丢失自定义节点参数。
 
@@ -568,16 +567,25 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
       return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal, onPreview });
     } catch (err) {
       signal?.throwIfAborted();
+      if (err?.name === 'AbortError') throw err;
       console.warn(`[comfyClient] WebSocket failed (${err.message}), falling back to polling`);
       return await pollAndDownload(promptId, onProgress, { base, signal });
     }
   } catch (err) {
-    if (signal) await cancelComfyPrompt(base, promptId);
+    if (signal && (signal.aborted || err?.name !== 'AbortError')) await cancelComfyPrompt(base, promptId);
     throw err;
   }
 }
 
 // ── WebSocket 实时进度 + 结果监听 ──
+
+function comfyInterrupted() {
+  return new DOMException('ComfyUI 已中断图像生成', 'AbortError');
+}
+
+function assertHistoryNotInterrupted(status) {
+  if (status?.messages?.some(([kind]) => kind === 'execution_interrupted')) throw comfyInterrupted();
+}
 
 function previewDataUrl(frame, promptId, ownSampler) {
   if (!Buffer.isBuffer(frame) || frame.length < 12 || frame.length > 512 * 1024) return null;
@@ -624,7 +632,7 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         ws.close();
       }
-      if (result.error) reject(new Error(result.error));
+      if (Object.hasOwn(result, 'error')) reject(result.error instanceof Error ? result.error : new Error(String(result.error)));
       else resolve(result.value);
     }
 
@@ -660,7 +668,7 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
         }
         settle({ value: { images, promptId } });
       } catch (err) {
-        settle({ error: err.message });
+        settle({ error: err });
       }
     }
 
@@ -715,6 +723,8 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
           }
         } else if (msg.type === 'execution_success') {
           void onExecutionComplete();
+        } else if (msg.type === 'execution_interrupted' && msg.data?.prompt_id === promptId) {
+          settle({ error: comfyInterrupted() });
         } else if (msg.type === 'execution_error') {
           const errMsg = msg.data?.exception_message || msg.data?.traceback || 'Unknown execution error';
           settle({ error: `ComfyUI execution error: ${errMsg}` });
@@ -739,7 +749,7 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
               settle({ error: 'WebSocket closed before execution — no images in history' });
             }
           } catch (err) {
-            settle({ error: err.message });
+            settle({ error: err });
           }
         })();
       }
@@ -765,6 +775,7 @@ async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase
 
       if (data[promptId]) {
         const entry = data[promptId];
+        assertHistoryNotInterrupted(entry.status);
         const outputs = entry.outputs || {};
         const images = [];
 
@@ -792,6 +803,7 @@ async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase
       }
     } catch (err) {
       signal?.throwIfAborted();
+      if (err?.name === 'AbortError') throw err;
       lastErr = err;
     }
 
@@ -821,6 +833,7 @@ export async function resumeComfyWorkflow(promptId, onProgress, { signal } = {})
   const queued = [...(queue.queue_running || []), ...(queue.queue_pending || [])].some(item => item[1] === promptId);
   if (!queued) {
     const entry = (await getJson('/history/' + promptId))[promptId];
+    assertHistoryNotInterrupted(entry?.status);
     if (!entry || entry.status?.status_str === 'error') return null;
   }
   return pollAndDownload(promptId, onProgress, { base, signal });
@@ -837,6 +850,7 @@ async function pollAndDownload(promptId, onProgress, { base, signal }) {
     if (data[promptId]) {
       const entry = data[promptId];
       const status = entry.status || {};
+      assertHistoryNotInterrupted(status);
       if (status.status_str === 'error') {
         const detail = status.messages?.find(([kind]) => kind === 'execution_error')?.[1];
         throw new Error(`ComfyUI execution error: ${detail?.exception_message || 'unknown error'}`);
@@ -898,17 +912,21 @@ export async function downloadImageAsBase64(filename, subfolder = '', type = 'ou
  * 上传图片到 ComfyUI input 目录（供 LoadImage 节点引用）
  * @returns {Promise<string>} ComfyUI 实际保存的文件名
  */
-export async function uploadImage(buffer, filename) {
+export async function uploadImage(buffer, filename, { base = getBase(), signal, overwrite = true, contentType } = {}) {
   const form = new FormData();
-  form.append('image', new Blob([buffer]), filename);
+  form.append('image', new Blob([buffer], { type: contentType }), filename);
   form.append('type', 'input');
-  form.append('overwrite', 'true');
-  const res = await fetch(`${getBase()}/upload/image`, { method: 'POST', body: form });
+  form.append('overwrite', String(overwrite));
+  const res = await fetch(`${base}/upload/image`, { method: 'POST', body: form, signal });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(`Upload failed (${res.status}): ${errText.slice(0, 200)}`);
   }
   const data = await res.json();
+  if (!overwrite && (data.type !== 'input' || data.subfolder !== '' || typeof data.name !== 'string'
+    || !/^[a-zA-Z0-9][a-zA-Z0-9_. ()-]{0,180}\.png$/.test(data.name))) {
+    throw new Error('ComfyUI 上传图片返回了无效的文件名或目录');
+  }
   return data.name || filename;
 }
 

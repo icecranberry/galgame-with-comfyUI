@@ -59,7 +59,8 @@ import { startDisturbScheduler } from './src/services/disturbModeScheduler.js';
 import { startReplyQueueScheduler } from './src/services/replyQueueScheduler.js';
 import { initialize as initScheduleManager } from './src/services/scheduleManager.js';
 import { startScheduler as startImageCompressor } from './src/services/imageCompressor.js';
-import { startImageServiceHealth } from './src/services/imageServiceHealth.js';
+import { isLoopbackUrl, startImageServiceHealth } from './src/services/imageServiceHealth.js';
+import { photoStudioPose3DCapability } from './src/services/photoStudioPose3D.js';
 import { startBackgroundRemovalModelSetup } from './src/services/backgroundRemoval.js';
 import { startMailboxScheduler } from './src/services/mailboxScheduler.js';
 import { startWeatherScheduler } from './src/services/weatherService.js';
@@ -317,6 +318,13 @@ applyFromConfig(config);
 
 // 启动时自动补全缺失的工作流文件（已有文件不会被覆盖）
 autoRestoreMissing();
+
+// 本地姿势模型在工作流恢复后后台检查一次。远程服务留到用户进入照相馆时再连接。
+if (config.comfyui.imageProvider === 'comfyui' && isLoopbackUrl(config.comfyui.url)) {
+  void photoStudioPose3DCapability(config.comfyui.url)
+    .then(result => console.info('[photoStudio] 3D 姿势模型检查', result.available ? '通过' : result.error))
+    .catch(error => console.warn('[photoStudio] 3D 模型检查失败', error.message));
+}
 
 // 启动朋友圈定时调度器
 startMomentScheduler();

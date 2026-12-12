@@ -48,6 +48,10 @@ function sectionMatches(prompt) {
   return [...prompt.matchAll(/^(Pose|Character [12] — Appearance|Background|Direction):/gm)];
 }
 
+export function photoStudioPoseText(prompt) {
+  return prompt.split('\n\n', 1)[0].slice('Pose: '.length);
+}
+
 export function photoStudioSectionHeadings(prompt) {
   return sectionMatches(prompt).map(match => match[1]);
 }

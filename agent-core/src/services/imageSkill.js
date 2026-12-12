@@ -190,11 +190,8 @@ export function filterGlobalLoras(loras, currentScene) {
 function buildWorkflow(promptText, overrides = {}) {
   // 用 undefined 区分"没传"与"显式不按场景选工作流"：后者传 null
   const workflowScene = overrides.workflowScene !== undefined ? overrides.workflowScene : overrides.scene;
-  let wfPath = overrides.customWorkflow
-    ? (fs.existsSync(path.join(WORKFLOW_DIR, overrides.customWorkflow))
-        ? path.join(WORKFLOW_DIR, overrides.customWorkflow)
-        : resolveWorkflowPath(workflowScene))
-    : resolveWorkflowPath(workflowScene);
+  const forceBase = overrides.workflowOverrideMode === 'base';
+  let wfPath = forceBase ? PRO_WORKFLOW_PATH : resolveWorkflowPath(workflowScene);
   // 全局 LoRA 前置 + 角色 LoRA，按 path 去重（全局优先），关闭的 LoRA 跳过
   const globalLoras = overrides.globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], overrides.scene);
   const providedLoras = (overrides.loras || [])
@@ -208,7 +205,7 @@ function buildWorkflow(promptText, overrides = {}) {
   });
   const hasLoras = loras.length > 0;
 
-  if (overrides.customWorkflow) {
+  if (!forceBase && overrides.customWorkflow) {
     const customPath = path.join(WORKFLOW_DIR, overrides.customWorkflow);
     if (fs.existsSync(customPath)) {
       wfPath = customPath;
@@ -306,9 +303,10 @@ function buildWorkflow(promptText, overrides = {}) {
     });
   }
 
-  console.log(`[imageSkill] Workflow built: ${path.basename(wfPath)} (${pathToMode(wfPath)})${hasLoras ? ` (${loras.length} lora(s))` : ''}`);
-  lastUsedWorkflowMode = pathToMode(wfPath);
-  return { wf, wfPath, wfMode: lastUsedWorkflowMode };
+  const wfMode = pathToMode(wfPath);
+  console.log(`[imageSkill] Workflow built: ${path.basename(wfPath)} (${wfMode})${hasLoras ? ` (${loras.length} lora(s))` : ''}`);
+  if (!forceBase) lastUsedWorkflowMode = wfMode;
+  return { wf, wfPath, wfMode };
 }
 
 /**
@@ -475,6 +473,7 @@ const MAX_SUBMIT_RETRIES = 2;
 async function submitWithRetry(rawPrompt, {
   artist, width, height, onProgress, onPreview, submitRetries = MAX_SUBMIT_RETRIES,
   loras, characterLoraActors, customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
+  workflowOverrideMode, transformWorkflow, comfyBase,
   sourceWorkflow,
   imageProvider = config.comfyui.imageProvider,
   localComfyHealth,
@@ -509,7 +508,15 @@ async function submitWithRetry(rawPrompt, {
   } : buildWorkflow(finalPrompt, {
     artist, width, height, loras, sharedCharacterTriggers,
     customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
+    workflowOverrideMode,
   });
+  if (!sourceWorkflow && transformWorkflow) {
+    const generation = wf.extra?.linsheGeneration;
+    wf = (await transformWorkflow(wf)) ?? wf;
+    if (generation && !wf.extra?.linsheGeneration) {
+      wf.extra = { ...wf.extra, linsheGeneration: generation };
+    }
+  }
   if (onProgress) onProgress({ stage: 'submitting' });
 
   // 3. 提交 ComfyUI，带重试循环
@@ -531,7 +538,7 @@ async function submitWithRetry(rawPrompt, {
     try {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
-      }, recomposed?.generation, { signal, onPreview });
+      }, recomposed?.generation, { signal, onPreview, base: comfyBase });
       reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
@@ -540,6 +547,7 @@ async function submitWithRetry(rawPrompt, {
       lastResult = result;
     } catch (err) {
       signal?.throwIfAborted();
+      if (err?.name === 'AbortError') throw err;
       console.error(`[imageSkill] ComfyUI attempt ${attempt + 1} failed:`, err.message);
       if (reportComfyConnectionFailure(localComfyHealth, err)) return { ...unavailableImageResult(), wfMode };
       lastResult = { success: false, images: [], source: null, error: err.message };

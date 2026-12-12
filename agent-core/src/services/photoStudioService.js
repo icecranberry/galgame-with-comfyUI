@@ -13,11 +13,16 @@ import { collectCharacterLoras } from './groupImageLoraMatcher.js';
 import { characterLoraActor } from './characterLoraPrompt.js';
 import { polishStudioPrompt, getStudioPolishContext, generateStudioClothing, splitStudioTags, studioPoseTags } from './photoStudioPolish.js';
 import { generateImage, getLastWorkflowMode } from './imageSkill.js';
+import { uploadImage } from './comfyClient.js';
 import { saveBase64Image } from './imagePaths.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { createPhotoStudioFinishService } from './photoStudioFinish.js';
 import { ACTIVE_WORKFLOW, PRO_WORKFLOW, resolveCustomWorkflowPath } from './workflowTemplates.js';
-import { buildPhotoStudioPrompt, appendPhotoStudioOutfits, DEFAULT_PHOTO_STUDIO_DIMENSIONS, isPairPose, photoStudioDimensions } from './photoStudioWorkflow.js';
+import { buildPhotoStudioPrompt, appendPhotoStudioOutfits, DEFAULT_PHOTO_STUDIO_DIMENSIONS, isPairPose, photoStudioDimensions, photoStudioPoseText } from './photoStudioWorkflow.js';
+import {
+  POSE_3D_ID, POSE_3D_MODEL, POSE_3D_DIRECTORY, applyPose3DWorkflow, normalizePose3DControl,
+  photoStudioPose3DCapability, readPose3DControl, storePose3DControl, validatePose3DInput,
+} from './photoStudioPose3D.js';
 
 export const POSE_GALLERY_DIR = fileURLToPath(new URL('../../assets/pose-gallery/', import.meta.url));
 const WORKFLOW_DIR = fileURLToPath(new URL('../../../workflow/', import.meta.url));
@@ -75,6 +80,9 @@ export function createPhotoStudioService({
   database = getDb,
   catalog = getPoseCatalog,
   capability = photoStudioCapability,
+  pose3DCapability = photoStudioPose3DCapability,
+  pose3DDirectory = POSE_3D_DIRECTORY,
+  upload = uploadImage,
   persona = buildCharacterImageAppearance,
   render = generateImage,
   save = savePhoto,
@@ -89,6 +97,10 @@ export function createPhotoStudioService({
   const finishes = finishing || createPhotoStudioFinishService({ database });
   const withFinish = row => {
     if (!row) return row;
+    if (row.pose_id === POSE_3D_ID) {
+      const pose3d = db().prepare('SELECT strength, model FROM photo_studio_pose3d WHERE job_id = ?').get(row.id);
+      if (pose3d) row = { ...row, pose3d };
+    }
     const finish = finishes.get(row.id);
     return finish ? { ...row, finish } : row;
   };
@@ -116,7 +128,7 @@ export function createPhotoStudioService({
     return { id: 'god:angel', name: 'the angel', display_name: angel.display_name || '天使', base_prompt: angel.persona, angel };
   }
 
-  async function prepare({ characterId, secondCharacterId = null, outfitScene = 'work', secondOutfitScene = 'work', appearanceOverride = '', secondAppearanceOverride = '', clothingTags = [], secondClothingTags = [], customClothingPrompt = '', secondCustomClothingPrompt = '', poseId, customPose, instruction = '', backgroundId = '', customBackgroundPrompt = '', width, height, polishPrompt = false, polishInstruction = '', strictParticipants = false }) {
+  async function prepare({ characterId, secondCharacterId = null, outfitScene = 'work', secondOutfitScene = 'work', appearanceOverride = '', secondAppearanceOverride = '', clothingTags = [], secondClothingTags = [], customClothingPrompt = '', secondCustomClothingPrompt = '', poseId, customPose, instruction = '', backgroundId = '', customBackgroundPrompt = '', width, height, polishPrompt = false, polishInstruction = '', strictParticipants = false }, pose3d) {
     if (typeof polishInstruction !== 'string' || polishInstruction.length > 1000) throw Object.assign(new Error('润色任务额外需求最多 1000 字'), { status: 400 });
     polishInstruction = polishInstruction.trim();
     if (typeof strictParticipants !== 'boolean') throw Object.assign(new Error('入镜名单参数无效'), { status: 400 });
@@ -135,10 +147,12 @@ export function createPhotoStudioService({
     }
     if (typeof instruction !== 'string' || instruction.length > 1000) throw Object.assign(new Error('补充要求最多 1000 字'), { status: 400 });
     let dimensions;
-    try { dimensions = photoStudioDimensions(width ?? DEFAULT_PHOTO_STUDIO_DIMENSIONS.width, height ?? DEFAULT_PHOTO_STUDIO_DIMENSIONS.height); }
+    try { dimensions = photoStudioDimensions(pose3d?.width ?? width ?? DEFAULT_PHOTO_STUDIO_DIMENSIONS.width, pose3d?.height ?? height ?? DEFAULT_PHOTO_STUDIO_DIMENSIONS.height); }
     catch (error) { throw Object.assign(error, { status: 400 }); }
     let pose;
-    if (poseId === 'random' || poseId === undefined) {
+    if (pose3d) {
+      pose = { id: POSE_3D_ID, name: '3D 姿势', angle: '自由机位', posePrompt: pose3d.posePrompt };
+    } else if (poseId === 'random' || poseId === undefined) {
       const candidates = (await catalog()).filter(item => item.posePrompt && isPairPose(item) === hasSecond);
       if (!candidates.length) throw Object.assign(new Error(hasSecond ? '没有可用的已校准双人姿势' : '没有可用的已校准单人姿势'), { status: 400 });
       pose = random(candidates);
@@ -217,7 +231,7 @@ export function createPhotoStudioService({
     // This task explicitly needs short_prompt alone, not characterPersona's
     // short variant (which also appends the default appearance and outfits).
     const personas = polishPrompt ? [first, ...(second ? [second] : [])].map(character => character.short_prompt || '').filter(text => text.trim()) : [];
-    const poseText = basePrompt.slice('Pose: '.length, basePrompt.indexOf('\n\n'));
+    const poseText = photoStudioPoseText(basePrompt);
     const requiredTags = [...new Set([
       ...outfits.flatMap(outfit => [...outfit.tags.flatMap(splitStudioTags), ...splitStudioTags(outfit.custom)]),
       ...studioPoseTags(poseText),
@@ -229,8 +243,18 @@ export function createPhotoStudioService({
     return { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction };
   }
 
-  async function preview(input) {
-    const { prompt, dimensions } = await prepare(input);
+  async function requirePose3D(base) {
+    const supported = await pose3DCapability(base);
+    if (!supported.available) throw Object.assign(new Error(supported.error), { status: 503 });
+  }
+
+  async function preview(input, { batch = false } = {}) {
+    const pose3d = input.poseId === POSE_3D_ID ? validatePose3DInput(input) : null;
+    const { prompt, dimensions } = await prepare(input, pose3d);
+    if (pose3d) {
+      await normalizePose3DControl(pose3d);
+      if (batch) await requirePose3D(config.comfyui.url);
+    }
     return { prompt, ...dimensions };
   }
 
@@ -248,9 +272,19 @@ export function createPhotoStudioService({
       } else if (active) throw Object.assign(new Error('已有连拍任务，请等待完成或停止后续拍摄'), { status: 409 });
     }
     checkBatch();
-    const { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction } = await prepare(input);
-    const supported = await capability();
-    if (!supported.available) throw Object.assign(new Error(supported.error), { status: 503 });
+    const pose3d = input.poseId === POSE_3D_ID ? validatePose3DInput(input) : null;
+    const { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction } = await prepare(input, pose3d);
+    let poseControl;
+    if (pose3d) {
+      const base = config.comfyui.url.replace(/\/+$/, '');
+      const png = await normalizePose3DControl(pose3d);
+      await requirePose3D(base);
+      const filename = await storePose3DControl(pose3DDirectory, png);
+      poseControl = { base, filename, strength: pose3d.strength };
+    } else {
+      const supported = await capability();
+      if (!supported.available) throw Object.assign(new Error(supported.error), { status: 503 });
+    }
     const firstName = first.display_name || first.name;
     const secondName = second?.display_name || null;
     const created = db().transaction(() => {
@@ -266,16 +300,20 @@ export function createPhotoStudioService({
         .run(id, first.angel ? null : first.id, second?.angel ? null : second?.id ?? null, first.angel ? 'angel' : 'resident', second?.angel ? 'angel' : 'resident', backgroundId,
           firstName, secondName, pose.id, `${pose.name} · ${pose.angle}`, Number(task.lastInsertRowid), prompt, dimensions.width, dimensions.height,
           batch ? batch.finishRecipe : finishDefaults.enabled ? JSON.stringify(finishDefaults.recipe) : null, batch?.id ?? null, batch?.index ?? null);
+      if (poseControl) {
+        db().prepare('INSERT INTO photo_studio_pose3d (job_id, state_json, control_file, strength, model) VALUES (?, ?, ?, ?, ?)')
+          .run(id, JSON.stringify(pose3d.state), poseControl.filename, poseControl.strength, POSE_3D_MODEL);
+      }
       return true;
     })();
     if (created) {
       notify(id);
-      void execute(job(id), { polishPrompt: input.polishPrompt === true, personas, loras, characterLoraActors, requiredTags, polishInstruction });
+      void execute(job(id), { polishPrompt: input.polishPrompt === true, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl });
     }
     return job(id);
   }
 
-  async function execute(snapshot, { polishPrompt, personas, loras, characterLoraActors, requiredTags, polishInstruction }) {
+  async function execute(snapshot, { polishPrompt, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl }) {
     const database = db();
     try {
       if (polishPrompt) {
@@ -300,6 +338,16 @@ export function createPhotoStudioService({
       }
       database.prepare("UPDATE photo_studio_jobs SET stage = 'queued' WHERE id = ?").run(snapshot.id);
       notify(snapshot.id);
+      let poseOptions;
+      if (poseControl) {
+        const { filename, strength, base } = poseControl;
+        const png = await readPose3DControl(pose3DDirectory, filename);
+        const image = await upload(png, filename, { base, overwrite: false, contentType: 'image/png', signal: AbortSignal.timeout(15000) });
+        poseOptions = {
+          imageProvider: 'comfyui', comfyBase: base, workflowOverrideMode: 'base',
+          transformWorkflow: workflow => applyPose3DWorkflow(workflow, { image, strength }),
+        };
+      }
       const result = await render(snapshot.prompt, {
         promptScene: 'standalone',
         alreadyPrepared: true,
@@ -309,6 +357,7 @@ export function createPhotoStudioService({
         characterLoraActors,
         width: snapshot.width,
         height: snapshot.height,
+        ...poseOptions,
         onProgress: event => {
           const progress = Number(event.progress);
           const hasProgress = !event.estimated && event.progress != null && Number.isFinite(progress);
@@ -340,14 +389,14 @@ export function createPhotoStudioService({
       database.transaction(() => {
         database.prepare("UPDATE photo_studio_jobs SET status = 'done', stage = 'done', progress = 1, output_url = ?, finished_at = datetime('now') WHERE id = ?").run(url, snapshot.id);
         database.prepare("UPDATE image_tasks SET status = 'done', prompt_refined = ?, output_paths = ?, workflow_template = ?, finished_at = datetime('now') WHERE id = ?")
-          .run(snapshot.prompt, JSON.stringify([url]), `photo-studio-anima-${result.wfMode || getLastWorkflowMode()}`, snapshot.image_task_id);
+          .run(snapshot.prompt, JSON.stringify([url]), `photo-studio-anima-${result.wfMode || (poseControl ? 'base' : getLastWorkflowMode())}`, snapshot.image_task_id);
       })();
       notify(snapshot.id, true);
     } catch (error) {
       database.transaction(() => {
         database.prepare("UPDATE photo_studio_jobs SET status = 'failed', stage = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?").run(error.message, snapshot.id);
         database.prepare("UPDATE image_tasks SET status = 'failed', error_message = ?, workflow_template = ?, finished_at = datetime('now') WHERE id = ?")
-          .run(error.message, `photo-studio-anima-${getLastWorkflowMode()}`, snapshot.image_task_id);
+          .run(error.message, `photo-studio-anima-${poseControl ? 'base' : getLastWorkflowMode()}`, snapshot.image_task_id);
       })();
       notify(snapshot.id, true);
     }
@@ -377,7 +426,20 @@ export function createPhotoStudioService({
       throw error;
     }
   }
-  return { submit, preview, clothingDraft, job, list, listCharacters, retryFinish };
+  async function pose3DDetail(id) {
+    const detail = db().prepare(`SELECT pose.*, job.width, job.height, task.prompt_original
+      FROM photo_studio_pose3d pose JOIN photo_studio_jobs job ON job.id = pose.job_id
+      JOIN image_tasks task ON task.id = job.image_task_id WHERE job.id = ?`).get(id);
+    if (!detail) throw Object.assign(new Error('找不到这次拍摄的 3D 姿势'), { status: 404 });
+    const png = await readPose3DControl(pose3DDirectory, detail.control_file);
+    return {
+      state: JSON.parse(detail.state_json), posePrompt: photoStudioPoseText(detail.prompt_original),
+      strength: detail.strength, model: detail.model, width: detail.width, height: detail.height,
+      controlImage: `data:image/png;base64,${png.toString('base64')}`,
+    };
+  }
+
+  return { submit, preview, clothingDraft, job, list, listCharacters, retryFinish, pose3DDetail };
 }
 
 export function savePhoto(dataUri, id) {
