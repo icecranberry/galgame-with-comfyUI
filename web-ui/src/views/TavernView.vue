@@ -57,6 +57,14 @@
             <span class="relation-entry-title">照相馆</span>
           </div>
         </div>
+        <div class="relation-entry" role="button" tabindex="0" @click="showMemorySky = true" @keydown.enter.prevent="showMemorySky = true" @keydown.space.prevent="showMemorySky = true">
+          <div class="relation-entry-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6m-3 12v4m-2-2h4" />
+            </svg>
+          </div>
+          <div class="relation-entry-text"><span class="relation-entry-title">记忆星空</span></div>
+        </div>
       <div class="relation-entry mailbox-card" role="button" tabindex="0" @keydown.enter.prevent="showMailbox = true" @keydown.space.prevent="showMailbox = true" @click="showMailbox = true">
         <div class="relation-entry-icon">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -658,6 +666,7 @@
     <!-- ═══════════════════════════════════════════
          用户关系图（独立全屏弹窗）
          ═══════════════════════════════════════════ -->
+    <MemorySky v-if="showMemorySky" v-model="showMemorySky" />
     <CohabitationModal v-model="showCohabitation" @room-count-change="cohabitationRoomCount = $event" />
     <UserRelationshipGraph
       :visible="showUserRelationGraph"
@@ -723,7 +732,7 @@ import WorldLorebookModal from '../components/WorldLorebookModal.vue'
 import SystemRulesModal from '../components/SystemRulesModal.vue'
 import WorldLanguageStyleModal from '../components/WorldLanguageStyleModal.vue'
 import PromptPresetModal from '../components/PromptPresetModal.vue'
-import { ref, reactive, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
+import { defineAsyncComponent, ref, reactive, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
 import { useCharacterFoldersStore } from '../stores/characterFolders.js'
@@ -1281,6 +1290,8 @@ const detailChar = ref(null)
 
 const showRelationGraph = ref(false)
 const showUserRelationGraph = ref(false)
+const MemorySky = defineAsyncComponent(() => import('../components/memorySky/MemorySky.vue'))
+const showMemorySky = ref(false)
 const showCohabitation = ref(false)
 const cohabitationRoomCount = ref(null)
 const cohabitationHint = computed(() => {
@@ -1815,7 +1826,7 @@ onMounted(async () => {
   min-width: 0;
   padding: 4px;
 }
-.tavern-life-group { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); min-height: 140px; padding: 12px; }
+.tavern-life-group { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 140px; padding: 12px; }
 .tavern-life-group .relation-entry-icon { background: color-mix(in srgb, var(--tavern-coral) 12%, var(--tavern-surface)); border-radius: 14px; width: 44px; height: 44px; }
 .tavern-config-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .relation-entry {
@@ -2975,7 +2986,6 @@ onMounted(async () => {
 
   .tavern-life-group { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 8px; }
   .tavern-life-group .relation-entry { grid-column: span 2; }
-  .tavern-life-group .relation-entry:nth-child(-n+2) { grid-column: span 3; }
   .tavern-life-group .relation-entry::after { display: none; }
   .tavern-config-group { grid-template-columns: 1fr; }
   .tavern-config-group .relation-entry:not(:last-child)::after { width: auto; height: 1px; top: auto; left: 12px; right: 12px; bottom: 0; }

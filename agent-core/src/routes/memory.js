@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../db/index.js';
+import { memorySky, readStar } from '../services/memory/memorySky.js';
 import { hybridSearch } from '../services/memorySearch.js';
 import { listActiveMemories, softDeleteMemory, memoryStats, reindexAllMemories, retryFailedIndexJobs, restoreArchivedMemory } from '../services/memory/memoryRepository.js';
 import { runConsolidationOnce } from '../services/memory/consolidationScheduler.js';
@@ -13,6 +14,16 @@ import {
 } from '../services/memory/memoryConsolidation.js';
 
 const router = Router();
+
+router.get('/sky', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(memorySky(getDb()));
+});
+router.get('/sky/:key', (req, res) => {
+  const star = readStar(getDb(), req.params.key, Math.max(0, Number.parseInt(req.query.after, 10) || 0), req.query.view);
+  res.set('Cache-Control', 'no-store');
+  if (!star) return res.status(404).json({ error: '这条记录已不可用' });
+  res.json(star);
+});
 
 router.get('/search', async (req, res) => {
   try {

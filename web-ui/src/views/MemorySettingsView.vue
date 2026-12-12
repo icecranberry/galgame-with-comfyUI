@@ -183,6 +183,8 @@
             <h3>记忆管理</h3>
             <p>查看角色保存的聊天记忆，也可以删除不希望角色继续记住的内容。</p>
           </div>
+          <linshe-button size="sm" @click="showMemorySky = true">记忆星空</linshe-button>
+          <MemorySky v-if="showMemorySky" v-model="showMemorySky" />
           <linshe-button v-if="memoriesQueried" variant="secondary" size="sm" :disabled="memoriesLoading" @click="loadMemories">刷新</linshe-button>
         </div>
         <div class="memory-filters">
@@ -330,7 +332,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from 'vue'
+import { defineAsyncComponent, computed, inject, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LinsheSelect from '../components/ui/LinsheSelect.vue'
 import CollapseTransition from '../components/CollapseTransition.vue'
@@ -387,6 +389,8 @@ const memoryStatusOptions = [
   { value: 'all', label: '全部状态' },
 ]
 
+const MemorySky = defineAsyncComponent(() => import('../components/memorySky/MemorySky.vue'))
+const showMemorySky = ref(false)
 const router = useRouter()
 const confirmDialog = inject('confirm', null)
 const toast = inject('toast', null)

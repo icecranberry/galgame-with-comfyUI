@@ -958,6 +958,10 @@ export function getMemoryStats() {
   return request(`/memory/stats`)
 }
 
+export const getMemorySky = signal => request('/memory/sky', { signal, cache: 'no-store' })
+export const getMemoryStar = (key, after, signal, view = 'matches') =>
+  request(`/memory/sky/${encodeURIComponent(key)}?after=${after}&view=${encodeURIComponent(view)}`, { signal, cache: 'no-store' })
+
 // 记忆系统体检：当前生效配置 + 缺失项 + 每条问题的处置建议（设置页展示用）
 export function getMemoryHealth() {
   return request(`/memory/health`)
