@@ -3,7 +3,7 @@ import { ssrGildedPlates, ssrStarPlates } from './ssrIridescence.js'
 import { createKiraHud, rarity, seedFor, urNumberUv } from './print.js'
 import { clamp, lines, mesh, slab } from './materials.js'
 import { cardStockGeometry, cardWidth, cardHeight } from './cardStockGeometry.js'
-import { newBadgeAtlas, badgeFrame, badgeFrames, badgeX, badgeY, badgeWidth, badgeAspect } from './newBadge.js'
+import { newBadgeAtlas, badgeFrame, badgeCols, badgeRows, badgeX, badgeY, badgeWidth, badgeAspect } from './newBadge.js'
 import { cardVertex, compactCardFragment, compactCardVertex, fullArtFragment, standardFragment } from './frontMaterials.js'
 import { makeEditionMachiningMap, makeUrMachiningMap } from './backPrint.js'
 import { finishBevel, createBackMaskTexture, createBackMaterial } from './backMaterial.js'
@@ -89,7 +89,7 @@ export function createCardBacks(prints, maxAnisotropy) {
   }
 }
 
-let starTextures, gildedStarTextures, bezelTexture
+let starTextures, gildedStarTextures, bezelTexture, badgeTexture
 function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat, compactEffects) {
   const uniforms = {
     uTime: { value: 0 },
@@ -245,15 +245,17 @@ export function HoloCard3D(prints, data = {}, {
       })
     } else mesh(body, face, front).castShadow = true
     if (newBadge) {
-      const map = new T.CanvasTexture(newBadgeAtlas())
-      map.colorSpace = T.SRGBColorSpace
-      map.minFilter = map.magFilter = T.LinearFilter
-      map.generateMipmaps = false
-      map.repeat.x = 1/badgeFrames
+      badgeTexture ??= printTexture(newBadgeAtlas(), prints)
+      const map = badgeTexture.clone()
+      map.repeat.set(1/badgeCols,1/badgeRows)
       const bw = w*badgeWidth, bh = bw/badgeAspect
-      const label = mesh(body,new T.PlaneGeometry(bw,bh),new T.MeshBasicMaterial({map,alphaTest:.5}),
+      const label = mesh(body,new T.PlaneGeometry(bw,bh),new T.MeshBasicMaterial({map,transparent:true,alphaTest:.05}),
         w*(badgeX-.5),h*(.5-badgeY),rank===4 ? .065 : .023)
-      label.onBeforeRender = () => { map.offset.x = badgeFrame(prints.cardBacks.time.value)/badgeFrames }
+      label.onBeforeRender = () => {
+        const frame = badgeFrame(prints.cardBacks.time.value)
+        // Canvas rows run downwards, texture UVs start at the bottom.
+        map.offset.set(frame%badgeCols/badgeCols,1-(Math.floor(frame/badgeCols)+1)/badgeRows)
+      }
     }
     body.userData.surface = front.uniforms
   }

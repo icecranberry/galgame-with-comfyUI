@@ -1,5 +1,7 @@
-const tileW = 96, tileH = 64
-export const badgeFrames = 21 // Keep the strip within a 2048px texture.
+// Pack the 4x artwork into a 1152 × 1792 atlas, within a 2048px texture.
+const scale = 4, tileW = 96*scale, tileH = 64*scale
+export const badgeCols = 3, badgeRows = 7
+const badgeFrames = badgeCols*badgeRows
 // Centre of the tilted sticker, measured from the top left of the card.
 export const badgeX = .11, badgeY = -.005, badgeWidth = .32
 export const badgeAngle = -17
@@ -13,15 +15,16 @@ export function badgeFrame(time) {
 export function newBadgeAtlas() {
   if (atlas) return atlas
   atlas = document.createElement('canvas')
-  atlas.width = tileW*badgeFrames
-  atlas.height = tileH
+  atlas.width = tileW*badgeCols
+  atlas.height = tileH*badgeRows
   const c = atlas.getContext('2d')
   // The same pixel lettering as the collection bag. Only the letters take the foil.
   const letters = new Path2D('M0 0h1v5H0zM4 0h1v5H4zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM6 0h5v1H7v1h3v1H7v1h4v1H6zM12 0h1v4h1V3h1V2h1v1h1v1h1V0h1v5h-3V4h-1v1h-3zM20 0h1.5v3.25H20zM20 4h1.5v1H20z')
   const plate = new Path2D('M-44 -8 L-37 -9 L-39 -16 L-17 -13 L-12 -17 L14 -13 L34 -16 L32 -11 L44 -12 L40 1 L44 2 L36 12 L14 12 L9 16 L-14 13 L-36 16 L-35 10 L-44 11 L-40 1 Z')
   for (let i=0;i<badgeFrames;i++) {
     c.save()
-    c.translate((i+.5)*tileW,tileH/2)
+    c.translate((i%badgeCols+.5)*tileW,(Math.floor(i/badgeCols)+.5)*tileH)
+    c.scale(scale,scale)
     c.rotate(badgeAngle*Math.PI/180)
     c.translate(1,2)
     c.fillStyle = '#7e50dd'
@@ -50,8 +53,12 @@ export function newBadgeAtlas() {
 // Origin at the centre of the front face, with its rotation already applied.
 export function drawNewBadge(c,width,height,time) {
   const w = width*badgeWidth, h = height/1.4*badgeWidth/badgeAspect
-  c.drawImage(newBadgeAtlas(),badgeFrame(time)*tileW,0,tileW,tileH,
+  const frame = badgeFrame(time)
+  c.save()
+  c.imageSmoothingQuality = 'medium'
+  c.drawImage(newBadgeAtlas(),frame%badgeCols*tileW,Math.floor(frame/badgeCols)*tileH,tileW,tileH,
     width*(badgeX-.5)-w/2,height*(badgeY-.5)-h/2,w,h)
+  c.restore()
 }
 
 export const badgeAspect = tileW/tileH

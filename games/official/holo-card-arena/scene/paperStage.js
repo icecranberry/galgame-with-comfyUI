@@ -21,7 +21,7 @@ import { deskSlot, deskFrame, deskShuffle, deskDeparture, deskArrival, deskHover
 import { paintDeskShadow, paintDeskEdge } from './deskLighting.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
 import { createShelfSelection, shelfSelectionPose } from './shelfTray.js'
-import { packCut, packHeight, packTearTeeth, packExitFrame, sealBend, sealFrame } from './packTear.js'
+import { packCut, packWidth, packHeight, packFanWidth, rearPackPose, packTearTeeth, packExitFrame, sealBend, sealFrame } from './packTear.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
 
@@ -731,10 +731,10 @@ export function paperStage(canvas, prints, touchStage) {
     packAngleOffset = 0
     sheets = [series, ...rearSeries].map(seriesId => prints.sheet('pack', { seriesId }, touchStage.matches ? 512 : 1024))
   }
-  const seal = 1 - packCut, packAngle = -0.04
+  const seal = 1 - packCut
   function packSize(w, h) {
-    const height = largePack ? Math.min(h * .86, w * (sheets.length > 1 ? .95 : 1.15))
-      : Math.min(h * 0.77, w * (sheets.length > 1 ? 0.79 : 0.97))
+    const fit = sheets.length > 1 ? packHeight / packFanWidth(sheets.length) : largePack ? 1.15 : .97
+    const height = Math.min(h * (largePack ? .86 : .77), w * fit)
     return { pw: height * 2 / 3, ph: height }
   }
   function packFront(w, h) {
@@ -1120,9 +1120,8 @@ export function paperStage(canvas, prints, touchStage) {
         c.rotate(angle)
         c.scale(Math.cos(yaw), Math.cos(pitch))
         for (let i = sheets.length - 1; i > 0; i--) {
-          const side = i % 2 === 1 ? -1 : 1, layer = Math.floor((i - 1) / 2)
-          scaled(sheets[i], side * pw * (0.32 + layer * 0.12), ph * (-0.025 - layer * 0.04),
-            pw, ph, side * (0.21 + layer * 0.12) + packAngle)
+          const pose = rearPackPose(i - 1)
+          scaled(sheets[i], pose.x * pw / packWidth, -pose.y * ph / packHeight, pw, ph, -pose.roll)
         }
         c.restore()
       }

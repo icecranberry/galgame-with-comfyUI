@@ -557,10 +557,14 @@
     if (v === 'packs') {
       const id = pack?.seriesId || series
       const stockHeading = pack
-        ? `<div class="series-feature"><span class="big-number">${seriesNumber(id)}</span><div><small>SERIES / ${pack.kind === 'starter' ? '入馆赠包' : '卡包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
+        ? `<div class="pack-count">
+            <span>待拆 <b>${s.packs.length}</b> 包</span>
+            <strong>${toOpen === s.packs.length ? '本次全开' : `本次开 ${toOpen} 包`}</strong>
+          </div>
+          <div class="series-feature"><h2>${seriesNames[id - 1]}</h2><small>SERIES ${seriesNumber(id)} / ${pack.kind === 'starter' ? '入馆赠包' : '卡包'}</small></div>`
         : '<h2>暂无待拆卡包</h2>'
       const hint = pack
-        ? '点包身检视，横向拖动或轻点亮黄封条拆包。'
+        ? '点包身检视，横拖或轻点黄封条拆包。'
         : s.hasResidents ? '打一场对决赢取卡包，或用奖券到陈列架选购。' : noResidents
       const mobileEmpty = !pack && p.phonePortrait
       const emptyPackActions = mobileEmpty && s.hasResidents

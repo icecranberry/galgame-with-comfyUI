@@ -19,7 +19,7 @@ export { smallArtwork } from './print.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA, REVEAL_RANK_INK } from './palette.js'
 import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec, TAU } from './materials.js'
 import { HoloCard3D, BoosterPack3D, animatePackSeal, createCardBacks, packSealPoints, setCardFoilSweep, updateHolo } from './cards.js'
-import { bodyContact, heldTear, packMouthY, packWidth, packHeight, packExitFrame, packExitSeconds, sealContact, sealFrame } from './packTear.js'
+import { bodyContact, heldTear, packMouthY, packWidth, packHeight, packFanWidth, rearPackPose, packExitFrame, packExitSeconds, sealContact, sealFrame } from './packTear.js'
 import { packIdlePose } from './packIdle.js'
 import { displayShelf, shelfLayout, scrollShelfFrame } from './shelfTray.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
@@ -409,9 +409,9 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
       centerPack = BoosterPack3D(prints, seriesId, touchStage.matches)
     for (const [i, rearId] of rearSeries.entries()) {
       const second = BoosterPack3D(prints, rearId, touchStage.matches)
-      const side = i % 2 ? 1 : -1, layer = Math.floor(i / 2)
-      second.pack.rotation.set(-0.1, side * -0.23, side * (-0.21 - layer * 0.12))
-      second.pack.position.set(side * (0.69 + layer * 0.29), layer * 0.13, -0.35 - i * 0.08)
+      const { x, y, yaw, roll } = rearPackPose(i)
+      second.pack.rotation.set(-0.1, yaw, roll)
+      second.pack.position.set(x, y, -0.35 - i * 0.08)
       background.add(second.pack)
     }
     group.position.z = 0.24
@@ -443,7 +443,8 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     group.add(background, centerPack.pack)
     pack = { group, background, ...centerPack, fades, radiance, mist, bounce, prismBounce, deformSeal: animatePackSeal(centerPack.strip) }
     content.add(group)
-    frame(large ? rearSeries.length ? 3.8 : 2.9 : rearSeries.length ? 4.42 : 3.96, large ? 4.0 : 4.22)
+    const width = rearSeries.length ? packFanWidth(rearSeries.length + 1) : large ? 2.9 : 3.96
+    frame(width, large ? 4.0 : 4.22)
   }
   function posePack({ pitch, yaw, roll, bob, inspection, free }) {
     pack.group.rotation.set(pitch + dragY * free, yaw + dragX * free, roll, 'YXZ')
@@ -2440,7 +2441,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       rearSeries = Array.isArray(copies)
         ? copies
             .map(Number)
-            .filter((id) => Number.isInteger(id) && id >= 1 && id <= 4)
+            .filter((id) => Number.isInteger(id) && id >= 1)
             .slice(0, 4)
         : Array(clamp(Math.trunc(Number(copies) || 1), 1, 5) - 1).fill(seriesId)
       show('showPack', [], seriesId)

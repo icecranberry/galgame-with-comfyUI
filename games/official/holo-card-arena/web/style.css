@@ -1024,26 +1024,42 @@ h3 {
   line-height: 1.65;
   color: var(--tcg-silver);
 }
-.rail-title small,
-.series-feature small {
+.rail-title small {
   display: block;
   color: #bfb6da;
   margin-bottom: 4px;
 }
+.pack-count,
 .series-feature {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 5px 10px;
   align-items: center;
 }
-.big-number {
-  font: 950 italic clamp(44px, 4.35vw, 82px) / 1 var(--display);
-  letter-spacing: -0.09em;
-  color: var(--stage-accent);
+.pack-count {
+  justify-content: space-between;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--tcg-line-on-ink);
+  font: 900 clamp(15px, 1.2vw, 22px)/1 var(--display);
+  white-space: nowrap;
+}
+.pack-count b {
+  margin-inline: 2px;
+  font: 950 italic clamp(40px, 3.6vw, 68px)/1 var(--display);
+  letter-spacing: -.04em;
+  color: var(--tcg-yellow);
+}
+.pack-count strong {
+  padding: 6px 10px;
+  background: var(--tcg-violet);
+  transform: skewX(-8deg);
+  font-size: .86em;
 }
 .series-feature small {
-  width: fit-content;
+  color: #bfb6da;
   padding-left: 6px;
   border-left: 2px solid var(--stage-accent);
+  letter-spacing: .03em;
 }
 .series-feature h2 {
   font-size: clamp(18px, 1.55vw, 32px);
@@ -3424,7 +3440,10 @@ footer {
   #panel > * + * {
     margin-top: 4px;
   }
-  .big-number {
+  .pack-count {
+    padding-bottom: 5px;
+  }
+  .pack-count b {
     font-size: 35px;
   }
   .rail-title small,

@@ -6,6 +6,16 @@ export const packHeight = 3.31
 export const packMouthY = (packCut - 0.5) * packHeight
 export const packTearTeeth = 34
 
+// Leave a visible strip of each seal, including the outer pair on narrow screens.
+export const packFanWidth = count => count > 3 ? 5.75 : 4.75
+export function rearPackPose(index) {
+  const side = index % 2 ? 1 : -1, layer = Math.floor(index / 2)
+  return {
+    x: side * (0.69 + layer * 0.49), y: -layer * 0.1,
+    yaw: -side * 0.23, roll: -side * (0.21 + layer * 0.12),
+  }
+}
+
 export const packExitSeconds = 0.5
 
 // 100bcards: pack-out .5s cubic-bezier(.5,0,.9,.4), with a 35% lift.
