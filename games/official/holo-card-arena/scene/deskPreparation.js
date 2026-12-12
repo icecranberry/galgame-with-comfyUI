@@ -5,6 +5,7 @@ import { clearGroup, tuneTextures } from './materials.js'
 // Keep only the next spread. Its print resolution, geometry and shaders are
 // identical to visible cards; preparation changes when the work runs.
 export function createDeskPreparation(renderer, scene, camera, prints, renderTarget) {
+  const warmPrints = prints.detached()
   let pending = null
   const yieldFrame = () => new Promise(resolve => setTimeout(resolve, 16))
   function release(job) {
@@ -27,10 +28,11 @@ export function createDeskPreparation(renderer, scene, camera, prints, renderTar
       for (const data of cards) {
         await yieldFrame()
         if (job.cancelled) return
-        const card = createDeskCard(prints, data, true)
+        const card = createDeskCard(warmPrints, data)
         job.root.add(card)
         job.cards.push(card)
-        await card.userData.printReady
+        const loaded = await card.userData.printReady
+        if (loaded?.flat(Infinity).includes(false)) throw new Error('预备卡面素材未就绪')
         if (job.cancelled) return
         tuneTextures(card, prints.anisotropy)
         await yieldFrame()
@@ -66,7 +68,7 @@ export function createDeskPreparation(renderer, scene, camera, prints, renderTar
       job.complete = true
       job.resolve(true)
     } catch (error) {
-      if (!job.cancelled) console.warn('[闪卡对决] 摊牌预备未完成', error)
+      if (job.requested && !job.cancelled) console.warn('[闪卡对决] 摊牌预备未完成', error)
       if (pending === job) pending = null
       job.cancelled = true
       job.resolve(false)
@@ -93,7 +95,10 @@ export function createDeskPreparation(renderer, scene, camera, prints, renderTar
         // Let the current spread finish arriving before doing background work.
         job.timer = setTimeout(job.start, 850)
       }
-      if (immediate) pending.start()
+      if (immediate) {
+        pending.requested = true
+        pending.start()
+      }
       return pending.ready
     },
     take(key) {

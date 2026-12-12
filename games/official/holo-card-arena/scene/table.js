@@ -378,8 +378,8 @@ function arenaFloor(root, combatSlots, layout) {
     box(table, 1.18, 0.036, 0.025, 0.006, glow(side < 0 ? ELECTRIC_VIOLET : CHROME_YELLOW), side * 3.04, -0.14, 2.21)
   return table
 }
-export function createDeskCard(prints, data, preparing = false) {
-  const card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false, deferRegistration: preparing })
+export function createDeskCard(prints, data) {
+  const card = HoloCard3D(prints, data, { printWidth: prints.tableWidth, fullBack: false })
   card.userData.deskShadow = createDeskFinish(card)
   return card
 }

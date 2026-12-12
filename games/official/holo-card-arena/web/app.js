@@ -2228,6 +2228,8 @@
       const focused = document.activeElement?.matches('[data-do="open-another"]:focus-visible')
       if (from === 'reveal') stage.clear()
       navigate('reveal')
+      // Keep the input guard until the first reveal frame can be drawn.
+      if (stage.compiling) await stage.compiling
       if (focused) $('showcase').focus({ preventScroll: true })
     }
   }

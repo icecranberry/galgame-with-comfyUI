@@ -11,8 +11,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { createPrints, makeCanvas, rarity } from './print.js'
+import { makeCanvas, rarity } from './print.js'
+import { createStagePrints } from './stagePrints.js'
 import { InspectionFrameBudget } from './inspectionWarmup.js'
+import { createProgramWarmup } from './programWarmup.js'
 export { smallArtwork } from './print.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, MAGENTA, REVEAL_RANK_INK } from './palette.js'
 import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec, TAU } from './materials.js'
@@ -196,6 +198,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     from = vec(),
     to = vec()
   const carousel = createCardCarousel()
+  const programs = createProgramWarmup(renderer, camera, scene)
   const deskPreparation = createDeskPreparation(renderer, scene, camera, prints,
     () => composer && detailed ? composer.readBuffer : null)
   const arenaPreviews = createArenaPreviews(renderer, scene, camera, prints, resourceBudget,
@@ -237,6 +240,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     revealEffects.clear()
   }
   function reset(next, keepImpact = false, keepArena = false) {
+    programs.cancel()
     if (arenaPreviewKey && arena && keepArena) {
       arena.root.removeFromParent()
       arenaPreviews.retain(arenaPreviewKey, arena)
@@ -316,7 +320,8 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     if (composer && fullDetail) {
       renderer.getDrawingBufferSize(drawingSize)
       const { x: bufferWidth, y: bufferHeight } = drawingSize
-      const sampleLimit = bufferWidth * bufferHeight <= 1750000 ? 8 : 4
+      // Bound multisample storage on GPUs supporting more than one sample count.
+      const sampleLimit = Math.min(4, Math.floor(9600000 / (bufferWidth * bufferHeight)))
       const samples = Math.max(Math.min(...sampleCounts), ...sampleCounts.filter(n => n <= sampleLimit))
       const target = composer.readBuffer
       if (target.samples !== samples) {
@@ -385,6 +390,18 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     exhibitKey = key
     carousel.open(index, 0)
     frame(carouselFrame.width, carouselFrame.height)
+    // Register the visible fronts before boot calls ready(), not on the first draw.
+    for (const [i, model] of picks.entries()) {
+      if (carouselVisible(carousel.slot(i))) mountCarouselFront(model)
+    }
+  }
+  function carouselVisible(slot) {
+    return Boolean(pageMotion) || Math.abs(slot.x) < frameHeight() * w / frameH / 2 + 0.79
+  }
+  function mountCarouselFront(model) {
+    if (!model.userData.mountFront) return
+    model.userData.mountFront()
+    delete model.userData.mountFront
   }
   function showPack(seriesId = 1, rearSeries = [], large = false) {
     reset('pack')
@@ -567,7 +584,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     fan = cards.map((card, i) => {
       const model = HoloCard3D(prints, card.didLimitBreak ? { ...card, revealInk: true } : card, {
         printWidth: prints.tableWidth, backFacing: true, sweep: sweeps[i] ?? 1,
-        deferFront: touchStage.matches && compact && !turned.has(i),
+        deferFront: touchStage.matches && compact && i !== index && !turned.has(i),
         fullBack: !touchStage.matches,
         flatFront: touchStage.matches,
         compactEffects: touchStage.matches ? 'reveal' : undefined,
@@ -1174,11 +1191,8 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
         const slot = carousel.slot(index)
         const drop = pageMotion && dropIn(pageMotion.elapsed, pageMotion.tracks[index])
         model.position.set(slot.x + (drop?.x || 0), slot.y + (drop?.y || 0), slot.z).addScaledVector(restingLidNormal, drop?.distance || 0)
-        model.visible = (drop?.visible ?? true) && (Boolean(pageMotion) || Math.abs(slot.x) < frameHeight() * w / frameH / 2 + 0.79)
-        if (model.visible && model.userData.mountFront) {
-          model.userData.mountFront()
-          delete model.userData.mountFront
-        }
+        model.visible = (drop?.visible ?? true) && carouselVisible(slot)
+        if (model.visible) mountCarouselFront(model)
         model.rotation.set(tiltY + (drop?.pitch || 0), slot.yaw + tiltX + (drop?.yaw || 0), slot.roll + (drop?.roll || 0))
         if (model.userData.surface) model.userData.surface.flash.value = (drop?.flash || 0) * (index === 0 ? .48 : .20)
         if (index === 0 && drop?.landed && !pageMotion.flashed) {
@@ -1335,6 +1349,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     }
   }
   function dispose() {
+    programs.cancel()
     disposeModel(fountain)
     deskPreparation.clear()
     arenaPreviews.clear()
@@ -1360,10 +1375,15 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
   function prepare(fn) {
     return (...args) => {
       fn(...args)
+      // Reused models can still be finishing artwork from a previous scene.
+      for (const model of picks) prints.track(model.userData.printReady)
       tuneTextures(content, prints.anisotropy)
+      const target = composer && detailed && mode !== 'shop' ? composer.readBuffer : null
+      programs.compile(content, target, !lightweight && detailed, pack?.fades)
     }
   }
   return {
+    get compiling() { return programs.pending },
     showPack: prepare(showPack),
     showShop: prepare(showShop),
     positionShelf(center) {
@@ -1450,7 +1470,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   shopScroller,
   resourceBudget,
 } = {}) {
-  const prints = createPrints({ imageBudget: (touchStage.matches ? 96 : 160) * 1024 * 1024, resourceBudget }),
+  const prints = createStagePrints({ imageBudget: (touchStage.matches ? 96 : 160) * 1024 * 1024, resourceBudget }),
     listeners = new AbortController()
   const inspectionFrames = new InspectionFrameBudget()
   const narrowShop = matchMedia('(max-width: 700px)')
@@ -1556,6 +1576,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       slots: cards.map(card => exhibitPrintFields.map(field => card[field])) })
   }
   function record(method, direction = 0, frontSheet) {
+    prints.beginScene()
     const args =
       method === 'showShop' ? [series, state, shopLayout] : method === 'showPack'
         ? [series, rearSeries, largePack]
@@ -1685,6 +1706,29 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     if (progress === 1) shelfWheelMotion = null
     syncShopScroll()
   }
+  // Keep the print textures stable. Only scale the display target after two
+  // sustained slow windows, never for a single load, swipe or shader stall.
+  let resolutionStep = 0, slowWindows = 0, sampleStart = 0, samples = 0, slow = 0
+  function resetPressure() {
+    sampleStart = samples = slow = slowWindows = 0
+  }
+  function trackFrameTime(stamp) {
+    if (!webgl || mode === 'showInspect' || mode === 'showShop' || resolutionStep >= 2) return
+    const elapsed = stamp - last
+    if (!last || elapsed >= 150 || catalogOpen || catalogClosing || down || packTear ||
+        prints.loading || document.hidden) return resetPressure()
+    if (!sampleStart) sampleStart = stamp
+    samples++
+    if (elapsed > 25) slow++
+    if (stamp - sampleStart < 1500 || samples < 24) return
+    slowWindows = slow > samples * .4 ? slowWindows + 1 : 0
+    sampleStart = samples = slow = 0
+    if (slowWindows >= 2) {
+      resolutionStep++
+      resetPressure()
+      resize(false)
+    }
+  }
   function resize(restoreLargerPrint = true) {
     const mobileShop = Boolean(shopScroller && narrowShop.matches && mode === 'showShop')
     const shortShop = mobileShop && landscapeShop.matches
@@ -1728,15 +1772,22 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     const fullDetail = !touchStage.matches || inspection
     const largeTableCards = mode === 'showCarousel' || mode === 'revealPack' && revealCompact
     const exhibitDetail = largeTableCards || (mode === 'showArena' && arenaOptions.preview)
-    const density = Math.min(
+    const printDensity = Math.min(
       Math.max(1.6, (devicePixelRatio || 1) * 1.2),
       fullDetail ? (touchStage.matches ? 2.25 : 3.5) : exhibitDetail || fullBattle ? 2.25 : 1.5,
       Math.max(1, Math.sqrt(5000000 / (renderWidth * renderHeight))),
       renderLimit / Math.max(renderWidth, renderHeight),
     )
-    const compactPixels = Math.min(width * 0.9, height * 0.66) * density
-    const detailPixels = inspectCompact ? compactPixels : Math.min(width * 0.8, height * 0.65) * density
-    const tablePixels = largeTableCards ? compactPixels : Math.min(width * 0.34, height * 0.42) * density
+    // Allocate at most 2.4 MP for normal desktop scenes, except where the
+    // native CSS viewport is larger. Inspection retains the full print budget.
+    const desktopCap = Math.min(Math.max(1.35, (devicePixelRatio || 1) * 1.2),
+      Math.max(1, Math.sqrt(2400000 / (renderWidth * renderHeight))))
+    const base = touchStage.matches ? printDensity : Math.min(printDensity, desktopCap)
+    const density = !webgl || inspection ? printDensity
+      : Math.min(base, Math.max(1, base * (1 - resolutionStep * .12)))
+    const compactPixels = Math.min(width * 0.9, height * 0.66) * printDensity
+    const detailPixels = inspectCompact ? compactPixels : Math.min(width * 0.8, height * 0.65) * printDensity
+    const tablePixels = largeTableCards ? compactPixels : Math.min(width * 0.34, height * 0.42) * printDensity
     const detailWidth = fullDetail ? clamp(Math.ceil(detailPixels * 1.8 / 256) * 256, 1024, detailLimit) : 512
     const tableWidth = fullDetail
       ? clamp(Math.ceil(tablePixels * 1.5 / 128) * 128, 768, Math.min(1024, detailLimit))
@@ -1784,18 +1835,18 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     raf = 0
     if (disposed) return
     scheduleFrame()
-    if (!focus || !visible || width < 1 || height < 1 || !mode || catalogStill()) {
+    if (!focus || !visible || width < 1 || height < 1 || !mode || catalogStill() || driver.compiling) {
       last = 0
       return
     }
     // Keep motion at 60 fps on 90/120 Hz phones, including detailed inspection.
-    // Resolution, materials and active choreography remain unchanged.
     if (touchStage.matches) {
       if (last && stamp + 1 < nextMobileFrame) return
       // Carry the deadline across frames: a 90 Hz display must not fall to
       // 45 fps just because each individual refresh is shorter than 16.7 ms.
       nextMobileFrame = last ? Math.max(nextMobileFrame + 1000 / 60, stamp) : stamp + 1000 / 60
     }
+    trackFrameTime(stamp)
     const dt = last ? Math.min(0.2, (stamp - last) / 1000) : 0.016
     if (mode === 'showInspect') inspectionFrames.sample(stamp, Boolean(inspectTurn || down || catalogOpen || catalogClosing))
     last = stamp
@@ -2205,7 +2256,10 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     inspectingPack = false
     packInspection = packFacing = packTime = 0
     liveSlots.clear(); liveFrames.clear()
-    if (method !== mode) last = 0
+    if (method !== mode) {
+      last = resolutionStep = 0
+      resetPressure()
+    }
     if (method !== 'showInspect' || method !== mode || direction || state[0]?.id !== cards[0]?.id || value === 0)
       finishInspectionTurn()
     if (method === 'showInspect') {
@@ -2245,7 +2299,14 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     get renderer() {
       return webgl ? 'webgl' : 'canvas'
     },
-    ready: () => prints.ready(),
+    async ready() {
+      // A refresh may replace the scene while its previous programs compile.
+      do {
+        while (driver.compiling) await driver.compiling
+        await prints.ready()
+      } while (driver.compiling)
+    },
+    get compiling() { return driver.compiling },
     setCatalogOverlay(open, closing = false) {
       catalogOpen = open
       catalogClosing = closing
@@ -2257,7 +2318,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       // Keep the complete time-zero print, including desktop foil details.
       // A cache hit needs no print layers or live renderer.
       const cached = stored?.images.face
-      let source = cached ? null : prints.sheet('front', card, width)
+      let source = cached ? null : prints.makeSheet('front', card, width)
       // The host decodes cached PNGs as ImageBitmaps; copy once before releasing them.
       const frame = cached || source.canvas
       const canvas = makeCanvas(frame.width, frame.height)
@@ -2315,7 +2376,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       const width = prints.detailWidth
       const estimatedBytes = prints.inspectionBytes(card, width)
       if (speculative && estimatedBytes > 96 * 1024 * 1024) return null
-      const sheet = prints.sheet(kind, card, width, undefined, undefined, { deferRegistration: speculative, speculative })
+      const sheet = prints.makeSheet(kind, card, width)
       const ready = Promise.resolve(sheet.ready?.()).then(loaded => {
         if (speculative && loaded?.some(value => value === false)) throw new Error('预加载卡面未就绪')
         return loaded
@@ -2381,6 +2442,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       sweeps = []
       hovered = -1
       if (lightOutset || renderViewport || shopLayout) resize(false)
+      prints.beginScene()
       driver.clear()
     },
     revealPack(cards, slots = [], compact = false, index = slots.at(-1) ?? 0) {

@@ -4,11 +4,7 @@ import { clearGroup, tuneTextures } from './materials.js'
 // Only the three lobby layouts are retained, never a live battle. Preparation
 // yields between GPU uploads; visited layouts keep their existing GPU resources.
 export function createArenaPreviews(renderer, scene, camera, prints, budget, renderTarget) {
-  const warmPrints = Object.create(prints)
-  warmPrints.sheet = (...args) => {
-    args[5] = { ...args[5], speculative: true }
-    return prints.sheet(...args)
-  }
+  const warmPrints = prints.detached()
   const jobs = new Map()
   let running = false, requested = null
   const yieldTask = () => new Promise(resolve => setTimeout(resolve, 0))

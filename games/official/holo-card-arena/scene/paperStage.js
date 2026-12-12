@@ -428,6 +428,7 @@ export function paperStage(canvas, prints, touchStage) {
     parkedExhibit = null
     clear()
     sheets = parked.sheets
+    for (const sheet of sheets) prints.track(sheet?.ready?.())
     return true
   }
   function kiraBack(w, h, rank, sweep, cue, tilt = 0) {
@@ -809,6 +810,7 @@ export function paperStage(canvas, prints, touchStage) {
     cards = [card]
     foilSweep = [sweep]
     age = 0
+    prints.track(frontSheet?.ready?.())
     sheets = [
       frontSheet ?? prints.sheet('inspect-front', card, prints.detailWidth),
       prints.sheet('back', card, Math.min(prints.detailWidth, 2048)),

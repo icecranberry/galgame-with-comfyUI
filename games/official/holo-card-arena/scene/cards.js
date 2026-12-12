@@ -90,7 +90,7 @@ export function createCardBacks(prints, maxAnisotropy) {
 }
 
 let starTextures, gildedStarTextures, bezelTexture
-function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat, compactEffects, deferRegistration) {
+function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat, compactEffects) {
   const uniforms = {
     uTime: { value: 0 },
     uRarityLevel: { value: rank },
@@ -154,7 +154,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat,
         uniforms.uFeatureCenter.value.set(x,1-y,rx,ry)
       }
       if (rank >= 3) uniforms.uSeparateSubject.value = Number(sheet.layers.hasSubject)
-    }, undefined, { deferRegistration, compactBattle: compactEffects === 'battle' })
+    }, undefined, { compactBattle: compactEffects === 'battle' })
     keepSheet(body, sheet)
     const add = (name, canvas, hasAlpha) => {
       const texture = printTexture(canvas, prints, hasAlpha)
@@ -206,7 +206,7 @@ function frontMaterial(body, prints, data, rank, width, sweep, frontSheet, flat,
 
 export function HoloCard3D(prints, data = {}, {
   printWidth = prints.detailWidth, backFacing = false, fullBack = true, sweep = 1, foilCue = false, frontSheet, newBadge = data.newBadge,
-  deferFront = false, flatFront = false, compactEffects, deferRegistration = false,
+  deferFront = false, flatFront = false, compactEffects,
 } = {}) {
   const body = new T.Group(), w = cardWidth, h = cardHeight, r = 0.065
   const rank = data.mystery ? 0 : rarity(data)
@@ -227,7 +227,7 @@ export function HoloCard3D(prints, data = {}, {
   let front
   function mountFront() {
     if (front) return
-    front = frontMaterial(body, prints, data, rank, printWidth, sweep, frontSheet, flatFront, compactEffects, deferRegistration)
+    front = frontMaterial(body, prints, data, rank, printWidth, sweep, frontSheet, flatFront, compactEffects)
     const { uIsFoil } = front.uniforms
     if (!flatFront && (rank >= 2 || uIsFoil.value)) finishBevel(stock, front.uniforms, rank, w, h)
     if (!flatFront && rank === 4) {
