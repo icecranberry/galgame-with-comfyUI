@@ -24,6 +24,8 @@ export function collectCharacterImageUrls(characterId, { limit = 120 } = {}) {
     urls.push(u);
   };
 
+  for (const image of db.prepare("SELECT image_url FROM wardrobe_candidates WHERE character_key=? AND status='done' ORDER BY created_at DESC LIMIT ?").all(String(characterId), limit)) push(image.image_url);
+
   // 1. 生图任务登记：所有以 char_{id} 为前缀的渠道（私聊配图 / 送礼 / 主动聊天 / 立绘 /
   //    日程拍照 / AI 头像 / 奇遇 / 朋友圈 / 信箱 / 梦境等），新到旧统一收口
   const taskRows = db.prepare(`

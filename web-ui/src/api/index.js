@@ -1,5 +1,9 @@
 const BASE = '/api'
 
+export const getWardrobeCandidates = id => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates`)
+export const createWardrobeCandidate = (id, body) => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates`, { method: 'POST', body })
+export const deleteWardrobeCandidate = (id, candidateId) => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates/${encodeURIComponent(candidateId)}`, { method: 'DELETE' })
+
 export const getPhotoStudioCatalog = () => request('/photo-studio/catalog')
 export const describePhotoStudioPose = (image, signal, direction = '') => request('/photo-studio/describe-pose', { method: 'POST', body: { image, direction }, signal })
 export const getPhotoStudioBackgrounds = () => request('/photo-studio/backgrounds')

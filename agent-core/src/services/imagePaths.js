@@ -13,6 +13,7 @@ const AVATARS_DIR = path.resolve(__dirname, '..', '..', 'data', 'avatars');
 export const USER_AVATAR_FILE = path.join(AVATARS_DIR, 'user_avatar.png');
 
 export const IMAGE_CATEGORIES = {
+  wardrobe: { dir: 'wardrobe', label: '服装预览' },
   photo_studio: { dir: 'photo_studio', label: '照相馆' },
   chat:      { dir: 'chat',      label: '聊天' },
   moments:   { dir: 'moments',   label: '朋友圈' },

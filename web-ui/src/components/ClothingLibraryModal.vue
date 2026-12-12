@@ -1,10 +1,10 @@
 <template>
-  <linshe-modal v-model="visibleModel" :title="`衣服库 · ${sceneLabel} — ${displayName}`" full panel-class="clothing-library-panel" body-class="clothing-library-body" :transition-ms="300">
-    <p class="library-intro">选择服装 tag → 生成提示词 → 应用到「{{ sceneLabel }}」。身体特征沿用默认外观，回到详情卡保存后生效。</p>
+  <linshe-modal v-model="visibleModel" :title="`衣服库 · ${sceneLabel} — ${displayName}`" full panel-class="clothing-library-panel" body-class="clothing-library-body" :transition-ms="300" :suspended="previewLightboxOpen">
+    <p class="library-intro">选择服装 → 生成提示词与上身效果 → 应用到「{{ sceneLabel }}」。回到详情卡保存后生效。</p>
     <div v-if="loading" class="empty" role="status">正在加载衣服库…</div>
     <div v-else-if="loadError" class="library-error" role="alert">{{ loadError }} <linshe-button size="sm" @click="loadCatalog">重新加载</linshe-button></div>
     <div v-else class="library-workspace">
-      <linshe-tabs v-model="mobilePanel" class="library-mobile-tabs" :options="[{ value: 'browse', label: '浏览衣服' }, { value: 'draft', label: `生成提示词 · ${tags.length}` }]" aria-label="衣服库内容" />
+      <linshe-tabs v-model="mobilePanel" class="library-mobile-tabs" :options="[{ value: 'browse', label: '浏览衣服' }, { value: 'draft', label: `搭配与效果 · ${tags.length}` }]" aria-label="衣服库内容" />
       <div class="library-layout" :class="`is-${mobilePanel}`">
       <section class="library-browser" aria-label="服装词条">
         <linshe-tabs v-model="category" class="library-categories" :options="categoryOptions" size="sm" aria-label="服装分类" />
@@ -39,31 +39,39 @@ v-for="item in visibleEntries" :key="item.tag" class="library-item" :class="{ 'i
         </Transition>
         </div>
       </section>
-      <section class="library-selection" aria-label="生成提示词">
-        <div class="library-section">
-        <div class="library-selected-head"><h3>已选搭配 <span>{{ tags.length }} / 32</span></h3><linshe-button variant="link" size="sm" :disabled="busy || !tags.length" @click="tags = []">清空</linshe-button></div>
-        <div class="library-selected-tags">
-          <linshe-button v-for="tag in tags" :key="tag" variant="chip" active :disabled="busy" :title="tag" :aria-label="`移除 ${entryMap.get(tag)?.label || tag}`" @click="tags = tags.filter(value => value !== tag)">{{ entryMap.get(tag)?.label || tag }} ×</linshe-button>
-          <p v-if="!tags.length" class="library-hint">选取单品、颜色、材质与细节，可跨分类组合。点击词条添加，再次点击移除。</p>
-        </div>
-        </div>
-        <div class="library-section">
-        <label class="library-section-label" for="clothing-library-brief">补充要求 <span>可选</span></label>
-        <linshe-input id="clothing-library-brief" v-model="brief" type="textarea" size="lg" :rows="3" :maxlength="2000" :disabled="busy" placeholder="例如：上衣扎进裙腰，金色纽扣" />
-        <p class="library-hint">未指定的细节由邻舍补全。</p>
-        <linshe-button variant="secondary" :loading="busy" :disabled="busy || !tags.length" @click="generateDraft">{{ busy ? '正在生成…' : result ? '重新生成提示词' : '生成服装提示词' }}</linshe-button>
-        <p v-if="error" class="library-error" role="alert">{{ error }}</p>
-        </div>
-        <div class="library-section library-result" aria-label="外观提示词">
-          <div class="library-selected-head"><h3>外观提示词</h3><linshe-tabs v-if="result || resultMode === 'edit'" v-model="resultMode" :options="[{ value: 'read', label: '阅读' }, { value: 'edit', label: '编辑' }]" size="sm" aria-label="提示词显示方式" /></div>
-          <Transition name="library-fade" mode="out-in">
-            <p v-if="!result && resultMode !== 'edit'" key="empty" class="library-hint">生成后在这里预览和编辑，确认后应用到「{{ sceneLabel }}」。</p>
-            <div v-else-if="resultMode === 'read'" key="read" class="library-prompt" tabindex="0" aria-label="外观提示词预览">{{ result }}</div>
-            <linshe-input v-else id="clothing-library-result" key="edit" v-model="result" type="textarea" size="lg" :rows="12" aria-label="编辑外观提示词" />
-          </Transition>
-          <p v-if="result" class="library-hint">改选 tag 或修改补充要求后，需要重新生成。应用后请回到详情卡保存。</p>
-        </div>
-      </section>
+      <div class="library-draft">
+        <section class="library-selection" aria-label="生成提示词">
+          <div class="library-section">
+            <div class="library-selected-head"><h3>已选搭配 <span>{{ tags.length }} / 32</span></h3><linshe-button variant="link" size="sm" :disabled="busy || !tags.length" @click="tags = []">清空</linshe-button></div>
+            <div class="library-selected-tags">
+              <linshe-button v-for="tag in tags" :key="tag" variant="chip" active :disabled="busy" :title="tag" :aria-label="`移除 ${entryMap.get(tag)?.label || tag}`" @click="tags = tags.filter(value => value !== tag)">{{ entryMap.get(tag)?.label || tag }} ×</linshe-button>
+              <p v-if="!tags.length" class="library-hint">选取单品、颜色、材质与细节，可跨分类组合。点击词条添加，再次点击移除。</p>
+            </div>
+          </div>
+          <div class="library-section">
+            <label class="library-section-label" for="clothing-library-brief">补充要求 <span>可选</span></label>
+            <linshe-input id="clothing-library-brief" v-model="brief" type="textarea" size="lg" :rows="3" :maxlength="2000" :disabled="busy" placeholder="例如：上衣扎进裙腰，金色纽扣" />
+            <p class="library-hint">未指定的细节由邻舍补全。</p>
+            <linshe-button variant="secondary" :loading="busy" :disabled="busy || !tags.length" @click="generateDraft">{{ busy ? '正在生成…' : result ? '重新生成提示词' : '生成服装提示词' }}</linshe-button>
+            <p v-if="error" class="library-error" role="alert">{{ error }}</p>
+          </div>
+          <div ref="promptSection" class="library-section library-result" aria-label="外观提示词">
+            <div class="library-selected-head">
+              <h3>外观提示词</h3>
+              <linshe-tabs v-if="result || resultMode === 'edit'" v-model="resultMode" :options="[{ value: 'read', label: '阅读' }, { value: 'edit', label: '编辑' }]" size="sm" aria-label="提示词显示方式" />
+            </div>
+            <p v-if="!result && resultMode !== 'edit'" class="library-hint">生成后在这里查看和编辑提示词。</p>
+            <div v-else class="library-prompt-body">
+              <Transition name="library-fade" appear>
+                <div v-if="resultMode === 'read'" key="read" class="library-prompt" tabindex="0" aria-label="外观提示词预览">{{ result }}</div>
+                <linshe-input v-else id="clothing-library-result" key="edit" v-model="result" type="textarea" size="lg" :rows="12" aria-label="编辑外观提示词" />
+              </Transition>
+            </div>
+            <p v-if="result" class="library-hint">手动改词后点击「更新预览」查看效果。改选服装或补充要求后，需要重新生成提示词。</p>
+          </div>
+        </section>
+        <ClothingPreview ref="fitPreview" class="library-preview" :active="modelValue" :character-id="characterId" :base-prompt="basePrompt" :appearance="result" :scene="scene" :display-name="displayName" @lightbox-change="previewLightboxOpen = $event" />
+      </div>
       </div>
     </div>
     <template #footer>
@@ -80,6 +88,7 @@ import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheSelect from './ui/LinsheSelect.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
+import ClothingPreview from './wardrobe/ClothingPreview.vue'
 import { useClothingDraft, getSavedClothingTags } from '../composables/useClothingDraft.js'
 
 const props = defineProps({
@@ -105,6 +114,9 @@ const visibleCount = ref(BATCH_SIZE)
 const scope = ref('all')
 const mobilePanel = ref('browse')
 const resultMode = ref('read')
+const fitPreview = ref(null)
+const promptSection = ref(null)
+const previewLightboxOpen = ref(false)
 const listViewport = ref(null)
 let filtering = false
 const { tags, brief, result, error, busy, createDraft, reset, cancel } = useClothingDraft(payload => (props.generateHandler || api.generateClothingAppearanceDraft)(payload), () => ({ characterId: props.characterId, basePrompt: props.basePrompt, scene: props.scene }))
@@ -206,7 +218,12 @@ function loadMoreIfNeeded() {
 }
 async function generateDraft() {
   resultMode.value = 'read'
-  await createDraft()
+  const appearance = await createDraft()
+  if (!appearance || !props.modelValue || result.value !== appearance) return
+  mobilePanel.value = 'draft'
+  await nextTick()
+  fitPreview.value?.generate()
+  promptSection.value?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
 function apply() {
   if (busy.value || !result.value.trim()) return
@@ -219,8 +236,9 @@ function apply() {
 .library-intro, .library-hint, .library-count { color: var(--text-secondary); font-size: var(--fs-base); line-height: 1.65; }
 .library-intro { margin: 0 0 16px; flex-shrink: 0; }
 .library-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px; }
-.library-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, .52fr); gap: 24px; flex: 1; min-height: 0; }
-.library-browser, .library-selection { min-width: 0; min-height: 0; }
+.library-layout { --column-gap: clamp(12px, 1.1vw, 20px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(600px, 1.2fr); gap: var(--column-gap); flex: 1; min-height: 0; }
+.library-draft { display: grid; grid-template-columns: minmax(370px, 1.25fr) minmax(0, 1fr); gap: var(--column-gap); }
+.library-browser, .library-draft, .library-selection, .library-preview { min-width: 0; min-height: 0; }
 .library-browser { display: flex; flex-direction: column; gap: 12px; }
 .library-mobile-tabs { display: none; }
 .library-categories { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-flow: row; flex-shrink: 0; }
@@ -229,7 +247,7 @@ function apply() {
 .library-results-head, .library-selected-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .library-count { font-variant-numeric: tabular-nums; }
 .library-list-viewport { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 4px; }
-.library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; align-items: stretch; }
+.library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr)); gap: 8px; align-items: stretch; }
 .library-item { border: 1.5px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-primary); cursor: pointer; text-align: left; transition: background-color .3s var(--ease-standard), border-color .3s var(--ease-standard); }
 .library-item:hover:not(.is-disabled) { border-color: var(--accent); }
 .library-item:focus-visible, .library-list-viewport:focus-visible, .library-prompt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -245,7 +263,8 @@ function apply() {
 .library-item-copy p { margin: 4px 0 0; font-size: var(--fs-base); line-height: 1.5; overflow-wrap: anywhere; }
 .library-item-note { display: block; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-secondary); }
 .library-list-end { grid-column: 1 / -1; margin: 8px 0; text-align: center; color: var(--text-secondary); font-size: var(--fs-base); }
-.library-selection { display: flex; flex-direction: column; gap: 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 4px 4px 24px; border-left: 1px solid var(--border); }
+.library-selection, .library-preview { overflow-y: auto; overscroll-behavior: contain; padding-left: var(--column-gap); border-left: 1px solid var(--border); }
+.library-selection { display: flex; flex-direction: column; gap: 24px; scrollbar-gutter: stable; padding-right: 4px; padding-bottom: 4px; }
 .library-section { display: flex; flex-direction: column; gap: 12px; }
 .library-section + .library-section { padding-top: 20px; border-top: 1px solid var(--border); }
 .library-selected-head h3, .library-section-label { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary); }
@@ -253,16 +272,25 @@ function apply() {
 .library-selected-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .library-hint { margin: 0; }
 .library-error { color: var(--danger); font-size: var(--fs-md); line-height: 1.6; }
+/* 阅读和编辑交替占用同一格，切换时不让正文高度瞬间归零。 */
+.library-prompt-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+.library-prompt-body > * { grid-area: 1 / 1; align-self: start; min-width: 0; }
+.library-prompt-body > .library-fade-leave-active { pointer-events: none; }
 .library-prompt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-lg); line-height: 1.85; color: var(--text-primary); }
 .library-empty { grid-column: 1 / -1; text-align: center; padding: 32px 16px; font-size: var(--fs-md); color: var(--text-secondary); line-height: 1.75; }
 .library-fade-enter-active, .library-fade-leave-active { transition: opacity .3s var(--ease-standard); }
 .library-fade-enter-from, .library-fade-leave-to { opacity: 0; }
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .library-mobile-tabs { display: grid; }
   .library-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .library-browser, .library-selection { grid-area: 1 / 1; transition: opacity .3s var(--ease-standard), visibility 0s; }
-  .is-browse .library-selection, .is-draft .library-browser { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .3s var(--ease-standard), visibility 0s .3s; }
+  .library-browser, .library-draft { grid-area: 1 / 1; transition: opacity .3s var(--ease-standard), visibility 0s; }
+  .is-browse .library-draft, .is-draft .library-browser { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .3s var(--ease-standard), visibility 0s .3s; }
   .library-selection { border-left: 0; padding-left: 4px; }
+}
+@media (max-width: 680px) {
+  .library-draft { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .library-selection, .library-preview { overflow: visible; }
+  .library-preview { border-left: 0; padding: 20px 4px 4px; margin-top: 20px; border-top: 1px solid var(--border); }
 }
 @media (max-width: 480px) {
   .library-intro { display: none; }
@@ -273,13 +301,13 @@ function apply() {
   .library-item-copy { padding: 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .library-fade-enter-active, .library-fade-leave-active, .library-item, .library-browser, .library-selection { transition: none !important; }
+  .library-fade-enter-active, .library-fade-leave-active, .library-item, .library-browser, .library-draft { transition: none !important; }
 }
 </style>
 
 <style>
 /* 仅调整衣服库布局，窗体与控件皮肤沿用 Linshe。 */
-.clothing-library-panel { --modal-full-width: min(1280px, 96vw); }
+.clothing-library-panel { --modal-full-width: min(1680px, 96vw); }
 .linshe-modal .modal-body.clothing-library-body { display: flex; flex-direction: column; overflow: hidden; }
 @media (max-width: 480px), (max-height: 500px) {
   .linshe-modal .modal-body.clothing-library-body { padding: 12px; }

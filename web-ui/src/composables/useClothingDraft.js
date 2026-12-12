@@ -35,6 +35,7 @@ export function useClothingDraft(generate, getContext) {
       if (current !== revision) return
       if (!response?.appearance?.trim()) throw new Error('生成结果为空，请重试')
       result.value = response.appearance
+      return result.value
     } catch (err) {
       if (current === revision && err.name !== 'AbortError') error.value = err.message || '生成失败，请重试'
     } finally {

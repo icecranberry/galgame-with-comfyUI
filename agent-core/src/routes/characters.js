@@ -41,9 +41,11 @@ import { getClothingLibrary, resolveClothingTags, buildClothingAppearanceMessage
 import { extractPersonaIp, isNewPersonaFormat } from '../shared/personaSectionUtils.js';
 import { createPersonaUpgradeRouter } from './personaUpgrade.js';
 import { openPersonaEventStream } from './personaEventStream.js';
+import { createWardrobeRouter } from './wardrobe.js';
 
 const router = Router();
 router.use(createPersonaUpgradeRouter());
+router.use(createWardrobeRouter());
 
 router.post('/reference-image', async (req, res) => {
   try {
@@ -665,6 +667,7 @@ router.delete('/:id', async (req, res, next) => {
     // 角色的托管居民档案一并删除（影子档案不留在镇上）；普通居民档案不受影响
     removeCharacterNpcProfile(char.id);
     db.prepare(`DELETE FROM characters WHERE id = ?`).run(char.id);
+    db.prepare('DELETE FROM wardrobe_candidates WHERE character_key = ?').run(String(char.id));
 
     // 5. 最后删聊天消息（此时已无 FK 引用 messages，FTS5 通过 trigger 自动同步）
     cleanupMessages();
