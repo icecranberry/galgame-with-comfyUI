@@ -51,6 +51,10 @@ MaiBot-Container/
 /Cortico/
 output/
 
+# 本地开发截图、演示录像和设计提案
+/docs/screenshots/
+/docs/design-proposals/
+
 # 本地会话产物与分发二进制
 .mimosa/
 *.apk

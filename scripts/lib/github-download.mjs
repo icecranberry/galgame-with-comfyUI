@@ -41,7 +41,7 @@ export async function downloadGithubFile(url, destination, timeoutSec) {
     try {
       response = await githubTransport.fetch(url, { signal: AbortSignal.timeout(timeoutSec * 1000) });
     } catch (error) {
-      // The release builder may download PortableGit before npm dependencies are installed.
+      // The release builder may download MinGit before npm dependencies are installed.
       if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
       await downloadBeforeDependencies(url, temporary, timeoutSec);
     }

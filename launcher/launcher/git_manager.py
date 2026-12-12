@@ -103,6 +103,7 @@ def _find_ca_bundle(git_exe: str) -> str:
     base = os.path.dirname(os.path.abspath(git_exe))   # .../Git/cmd 或 .../Git/bin
     roots = [base, os.path.dirname(base)]              # cmd/、Git/
     rels = [
+        ("ucrt64", "etc", "ssl", "certs", "ca-bundle.crt"),
         ("mingw64", "etc", "ssl", "certs", "ca-bundle.crt"),
         ("mingw32", "etc", "ssl", "certs", "ca-bundle.crt"),
         ("usr", "ssl", "certs", "ca-bundle.crt"),

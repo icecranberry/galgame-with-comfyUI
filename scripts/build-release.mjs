@@ -4,7 +4,7 @@
  *   $ node scripts/build-release.mjs
  *
  * 流程:
- *   1. 下载便携 Node.js / Python / Git
+ *   1. 下载便携 Node.js / Python / MinGit
  *   2. 预装 npm 依赖 + vite build
  *   3. 预装 pip 依赖 + 下载嵌入模型
  *   4. PyInstaller 打包启动器
@@ -14,7 +14,8 @@
 
 import { spawn, execSync } from "node:child_process";
 import { downloadGithubFile, isGithubDownload } from "./lib/github-download.mjs";
-import { existsSync, mkdirSync, rmSync, createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, createReadStream, createWriteStream } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import https from "node:https";
@@ -26,8 +27,10 @@ const ROOT = resolve(__dirname, "..");
 // ── 配置 ──
 const NODE_VERSION = "22.18.0";
 const PYTHON_VERSION = "3.12.10";
-const GIT_TAG = "2.47.1.windows.1";        // GitHub release tag
-const GIT_VER = "2.47.1";                  // 文件名中的版本号（无 .windows.1）
+const GIT_TAG = "2.56.1.windows.2";
+const MINGIT_ARCHIVE = "MinGit-2.56.1.2-64-bit.zip";
+// Git for Windows 发布页给出的标准 x64 版校验值（非 BusyBox 版）。
+const MINGIT_SHA256 = "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28";
 
 // 从 git tag 自动获取版本号
 let VERSION = "dev";
@@ -76,8 +79,8 @@ const MIRRORS = {
   nodeOfficial: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-win-x64.zip`,
   python: `https://npmmirror.com/mirrors/python/${PYTHON_VERSION}/python-${PYTHON_VERSION}-embed-amd64.zip`,
   pythonOfficial: `https://www.python.org/ftp/python/${PYTHON_VERSION}/python-${PYTHON_VERSION}-embed-amd64.zip`,
-  git: `https://npmmirror.com/mirrors/git-for-windows/v${GIT_TAG}/PortableGit-${GIT_VER}-64-bit.7z.exe`,
-  gitOfficial: `https://github.com/git-for-windows/git/releases/download/v${GIT_TAG}/PortableGit-${GIT_VER}-64-bit.7z.exe`,
+  git: `https://npmmirror.com/mirrors/git-for-windows/v${GIT_TAG}/${MINGIT_ARCHIVE}`,
+  gitOfficial: `https://github.com/git-for-windows/git/releases/download/v${GIT_TAG}/${MINGIT_ARCHIVE}`,
   pipBootstrap: "https://bootstrap.pypa.io/get-pip.py",
 };
 
@@ -234,8 +237,44 @@ async function robocopy(src, dest, excludeDirs = [], excludeFiles = []) {
   for (const f of excludeFiles) {
     args.push("/XF", f);
   }
-  const result = await exec("robocopy", args);
-  return result.code < 8;
+  const result = await exec("robocopy", args, { shell: false });
+  return result.code >= 0 && result.code < 8;
+}
+
+async function sha256(file) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+async function prepareMinGit() {
+  const archive = resolve(CACHE_DIR, MINGIT_ARCHIVE);
+  if (existsSync(archive) && await sha256(archive) === MINGIT_SHA256) return archive;
+  for (const url of [MIRRORS.git, MIRRORS.gitOfficial]) {
+    log(`从 ${new URL(url).hostname} 下载 ${MINGIT_ARCHIVE}...`);
+    if (await downloadFile(url, archive) && await sha256(archive) === MINGIT_SHA256) return archive;
+    warn("MinGit 下载或 SHA-256 校验失败");
+    rmSync(archive, { force: true });
+  }
+  throw new Error(`无法获取有效的 ${MINGIT_ARCHIVE}，请将官方压缩包放到 ${CACHE_DIR} 后重试`);
+}
+
+async function copyRuntime(releaseDir, minGitZip) {
+  const runtime = resolve(releaseDir, "runtime");
+  // 开发环境可能仍装有完整 PortableGit。只复制其余运行时，保留 Python 自带的标准库 ZIP。
+  const copied = await robocopy(RUNTIME_DIR, runtime, [GIT_DIR, "__pycache__"], ["*.pyc", "*.pyo"]);
+  if (!copied) throw new Error("runtime 复制失败");
+
+  const gitDir = resolve(runtime, "git");
+  ensureDir(gitDir);
+  const unpack = await exec("tar.exe", ["-xf", minGitZip, "-C", gitDir], { shell: false });
+  if (!unpack.ok) throw new Error(`MinGit 解压失败：${unpack.stderr}`);
+  const git = resolve(gitDir, "cmd", "git.exe");
+  const version = await exec(git, ["--version"], { shell: false });
+  if (!version.ok || version.stdout.trim() !== `git version ${GIT_TAG}`) {
+    throw new Error(`发布目录中的 MinGit 版本验证失败：${version.stderr || version.stdout}`);
+  }
+  ok(`runtime (Node.js + Python + MinGit ${GIT_TAG})`);
 }
 
 // ── 主流程 ──
@@ -345,40 +384,10 @@ async function main() {
   }
 
   // ═══════════════════════════════════════════
-  // [3/8] 便携 Git
+  // [3/9] MinGit
   // ═══════════════════════════════════════════
-  console.log(`  ${C.bold}[3/9]${C.reset} 准备便携 Git v${GIT_TAG}...`);
-
-  const gitExe = resolve(CACHE_DIR, `PortableGit-${GIT_VER}-64-bit.7z.exe`);
-  const gitCmd = resolve(GIT_DIR, "cmd", "git.exe");
-  const gitBin = resolve(GIT_DIR, "bin", "git.exe");
-
-  if (existsSync(gitCmd) || existsSync(gitBin)) {
-    ok("已有捆绑 Git，跳过");
-  } else {
-    if (!existsSync(gitExe)) {
-      log("下载 Portable Git (~50MB)...");
-      let dlOk = await downloadFile(MIRRORS.git, gitExe);
-      if (!dlOk) {
-        warn("npmmirror 下载失败，尝试官方源...");
-        dlOk = await downloadFile(MIRRORS.gitOfficial, gitExe);
-        if (!dlOk) {
-          warn("Git 下载失败，版本更新功能将不可用");
-        }
-      }
-    }
-
-    if (existsSync(gitExe)) {
-      log("解压 Git（自解压，静默）...");
-      if (existsSync(GIT_DIR)) rmSync(GIT_DIR, { recursive: true, force: true });
-      await exec(gitExe, [`-o"${GIT_DIR}"`, "-y"]);
-      if (existsSync(gitCmd) || existsSync(gitBin)) {
-        ok("Git 就绪");
-      } else {
-        warn("Git 解压后未找到 git.exe，版本更新功能将不可用");
-      }
-    }
-  }
+  console.log(`  ${C.bold}[3/9]${C.reset} 准备 MinGit v${GIT_TAG}...`);
+  const minGitZip = await prepareMinGit();
 
   // ═══════════════════════════════════════════
   // [4/8] 预装 Node.js 依赖
@@ -554,15 +563,12 @@ async function main() {
   const CUTOUT_MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99";
   const CUTOUT_MODEL_DOWNLOAD = resolve(CACHE_DIR, "isnetis.onnx.download");
   log("准备动画素材抠图模型 IS-Net (~168 MiB)...");
-  const { createHash } = await import("node:crypto");
-  const { copyFileSync, createReadStream, renameSync, statSync: statFileSync } = await import("node:fs");
+  const { copyFileSync, renameSync, statSync: statFileSync } = await import("node:fs");
   const { pipeline } = await import("node:stream/promises");
   async function validCutoutModel(file) {
     try {
       if (statFileSync(file).size !== CUTOUT_MODEL_BYTES) return false;
-      const digest = createHash("sha256");
-      for await (const chunk of createReadStream(file)) digest.update(chunk);
-      return digest.digest("hex") === CUTOUT_MODEL_SHA256;
+      return await sha256(file) === CUTOUT_MODEL_SHA256;
     } catch { return false; }
   }
   if (!(await validCutoutModel(CUTOUT_MODEL))) {
@@ -713,7 +719,7 @@ async function main() {
     ensureDir(RELEASE_DIR);
 
     // robocopy 排除目录
-    const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache", "_linshe_launcher"];
+    const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache", "_linshe_launcher", RUNTIME_DIR, CACHE_DIR];
     // 运行时临时快照（如 agent-core/townstate.tmp.json）不属于发布内容，别带进用户包里
     const robocopyExcludeFiles = ["*.tmp.json", "github-proxy*.json", "github-proxy*.json.*.tmp"];
     const rcOk = await robocopy(ROOT, RELEASE_DIR, robocopyExclude, robocopyExcludeFiles);
@@ -732,26 +738,31 @@ async function main() {
 
   // runtime
   log("复制 runtime...");
-  {
-    const rcOk = await robocopy(RUNTIME_DIR, resolve(RELEASE_DIR, "runtime"));
-    if (!rcOk) { fail("runtime 复制失败!"); process.exit(1); }
-    ok("runtime (Node.js + Python + Git)");
-  }
+  await copyRuntime(RELEASE_DIR, minGitZip);
 
   // agent-core/node_modules
   log("复制 agent-core\\node_modules...");
   ensureDir(resolve(RELEASE_DIR, "agent-core"));
   {
+    // 便携 Node 固定为 Windows x64。只排除 ONNX 包内的其他平台，保留完整的 x64 DirectML 依赖。
+    const modules = resolve(AGENT_CORE, "node_modules");
+    const ortBin = resolve(modules, "onnxruntime-node", "bin", "napi-v6");
     const rcOk = await robocopy(
-      resolve(AGENT_CORE, "node_modules"),
+      modules,
       resolve(RELEASE_DIR, "agent-core", "node_modules"),
-      [".cache"]
+      [".cache", resolve(ortBin, "darwin"), resolve(ortBin, "linux"), resolve(ortBin, "win32", "arm64")]
     );
     if (!rcOk) { fail("node_modules 复制失败!"); process.exit(1); }
 
     // 对最终复制结果再验证一次，防止复制规则或文件锁导致原生绑定遗漏。
     const releaseNode = await resolvePortableNode(RELEASE_DIR);
     const releaseCore = resolve(RELEASE_DIR, "agent-core");
+    const releaseOrtTest = await exec(releaseNode, ["-e", "require('onnxruntime-node').listSupportedBackends()"], {
+      cwd: releaseCore, shell: false, timeout: 30000,
+    });
+    if (!releaseOrtTest.ok) {
+      throw new Error(`发布目录中的 ONNX Runtime 加载失败：${releaseOrtTest.stderr.slice(-1000)}`);
+    }
     const releaseSqliteTest = await exec(releaseNode, [
       "-e",
       "const Database=require('better-sqlite3');const db=new Database(':memory:');db.prepare('SELECT 1').get();db.close();",
@@ -890,7 +901,7 @@ async function main() {
   console.log(`  包含内容:`);
   console.log(`  - Node.js v${NODE_VERSION} 便携版`);
   console.log(`  - Python ${PYTHON_VERSION} + 全部依赖`);
-  console.log(`  - Portable Git (版本更新)`);
+  console.log(`  - MinGit v${GIT_TAG} (版本更新)`);
   console.log(`  - .git/ (shallow, 约 5-10MB)`);
   console.log(`  - agent-core (预装依赖)`);
   console.log(`  - vector-service (含嵌入模型)`);
