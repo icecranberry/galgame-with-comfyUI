@@ -8,6 +8,7 @@
       </div>
       <studio-button class="studio-mobile-back" variant="icon-plain" aria-label="返回，打开侧边栏" title="返回" @click="toggleMobileSidebar"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg></studio-button>
       <div class="studio-header-actions">
+        <studio-button variant="nav" size="compact" block aria-haspopup="dialog" @click="cameraOpen = true">借你一天相机</studio-button>
         <studio-button variant="nav" size="compact" block :aria-pressed="showHistory" @click="showHistory = !showHistory">{{ showHistory ? '返回取景' : '拍摄记录' }}</studio-button>
       </div>
     </header>
@@ -166,6 +167,7 @@
         </Transition>
       </div>
     </linshe-modal>
+    <BorrowedCamera v-model="cameraOpen" :characters="sortedCharacters" :initial-character="characterId" />
     <StudioPose3D v-if="pose3DEverOpened" v-model="pose3DOpen" :width="width" :height="height" :initial-value="pose3DInitial" :from-history="showHistory" :capability="capability?.pose3d || null" :checking="checkingPose3D" @apply="applyPose3D" @refresh-capability="refreshPose3DCapability" />
     <StudioBackgroundLibrary v-model="backgroundOpen" :value="background" @applied="background = $event" />
     <StudioClothingLibrary v-model="clothingOpen" :slot-key="characterSlot" :outfit="customOutfits[characterSlot] || null" :draft="clothingDrafts[characterSlot] ?? null" @draft-change="saveClothingDraft" @applied="applyClothing" />
@@ -180,6 +182,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, def
 import { usePhotoStudio } from '../composables/usePhotoStudio.js'
 import { createPhotoStudioBurst } from '../composables/photoStudioBurst.js'
 import StudioFinishEditor from '../components/photoStudio/StudioFinishEditor.vue'
+import BorrowedCamera from '../components/photoStudio/BorrowedCamera.vue'
 import StudioButton from '../components/photoStudio/StudioButton.vue'
 import StudioBurstControl from '../components/photoStudio/StudioBurstControl.vue'
 import StudioPhotoDeck from '../components/photoStudio/StudioPhotoDeck.vue'
@@ -202,6 +205,7 @@ import { isImageFile, normalizeImage } from '../utils/imageUpload.js'
 import { PHOTO_ASPECT_RATIOS, PHOTO_STUDIO_FRAME_VERSION, initialPhotoStudioFrame, clampPhotoDimension, inferPhotoAspectRatio, photoDimensionControls, resizePhoto } from '../utils/photoStudioDimensions.js'
 
 const StudioPose3D = defineAsyncComponent(() => import('../components/photoStudio/StudioPose3D.vue'))
+const cameraOpen = ref(false)
 const toggleMobileSidebar = inject('toggleMobileSidebar', () => {})
 const posePanel = ref(null), characterPanel = ref(null)
 function jumpToPanel(panel) {
@@ -798,7 +802,7 @@ onBeforeUnmount(() => { detachPresentation(); finishPresentation(); disposed = t
 .studio-raw::after { content:""; position:absolute; inset:-5px -10px; border:2px solid var(--studio-tag); border-radius:47% 42% 44% 38%; transform:rotate(7deg); }
 .film-margin-note { position:absolute; left:76px; top:50%; width:220px; text-align:center; transform:translate(-50%,-50%) rotate(-90deg); transform-origin:center; display:grid; gap:.12em; font:900 clamp(24px,2vw,30px)/1.12 Impact,"Arial Narrow",sans-serif; letter-spacing:.01em; white-space:nowrap; color:color-mix(in srgb,var(--studio-film-text) 15%,transparent); pointer-events:none; }
 .studio-tagline { width:210px; height:22px; color:var(--studio-tag); margin-top:-5px; }
-.studio-header-actions { display:flex; gap:10px; align-items:center; }
+.studio-header-actions { display:grid; grid-template-columns:1.25fr 1fr; gap:8px; align-items:center; }
 .nav-icon { width:22px; height:22px; flex-shrink:0; }
 .studio-body { width:100%; max-width:2200px; margin:auto; display:grid; grid-template-columns:244px minmax(0,1fr) 286px; gap:22px; height:max(680px,calc(100dvh - 196px)); align-items:stretch; }
 .studio-pose,.studio-characters { display:flex; flex-direction:column; min-width:0; min-height:0; gap:12px; position:relative; padding:14px 12px; background:url('../assets/studio-photocopy.svg'),var(--studio-paper); box-shadow:0 4px 12px var(--studio-shadow); }

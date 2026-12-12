@@ -7,6 +7,7 @@ import { getActiveBuffBlock } from './itemService.js';
 import { getWorldStateBlock } from './newspaperService.js';
 import { buildPrivateMomentContext } from './privateMomentContext.js';
 import { listRecentMailboxLetters } from './privateMailboxContext.js';
+import { borrowedCameraContext } from './borrowedCameraContext.js';
 import { meetupContext } from './meetupContext.js';
 import { formatScheduleContext } from './scheduleManager.js';
 import { recallChatMemories, CHAT_RAG_TIMEOUT_MS } from './memory/chatMemoryRecall.js';
@@ -124,7 +125,7 @@ export function buildPrivateEcologyBlocks(db, {
 
   // low（沿用私聊）：仅用本角色确认的事实接话。
   if (characterId) {
-    const shared = [meetupContext(db, characterId)];
+    const shared = [meetupContext(db, characterId), borrowedCameraContext(db, characterId)];
     dynamicBlocks.push(...shared.filter(Boolean));
   }
 

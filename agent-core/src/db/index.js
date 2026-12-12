@@ -46,6 +46,7 @@ import { migrateCohabitationSchema } from './cohabitationRepository.js';
 import { migratePhotoStudioSchema, recoverPhotoStudioFinishes } from './photoStudioSchema.js';
 import { migrateGallerySchema } from './gallerySchema.js';
 import { migrateWardrobeSchema } from './wardrobeSchema.js';
+import { migrateBorrowedCameraSchema } from './borrowedCameraSchema.js';
 import { migrateMeetupSchema } from './meetupSchema.js';
 
 export const DEFAULT_EMOJI_KEYS = [
@@ -1085,6 +1086,7 @@ function initSchema(db) {
   migrateCohabitationSchema(db);
   migratePhotoStudioSchema(db);
   migrateWardrobeSchema(db);
+  migrateBorrowedCameraSchema(db);
   migrateMeetupSchema(db);
   migrateGameSchema(db);
 
