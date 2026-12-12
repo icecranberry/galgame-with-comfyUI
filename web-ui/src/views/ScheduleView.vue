@@ -45,6 +45,7 @@
           </div>
 
           <div class="card-grid stagger" @scroll.passive="onScroll" ref="cardGridEl">
+            <MeetupStrip schedule />
             <CharacterStatusCard
               v-for="c in filteredChars"
               :key="c.id"
@@ -420,6 +421,7 @@ import { useChatStore } from '../stores/chat.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { onEvent } from '../stores/unifiedStream.js'
 import * as api from '../api/index.js'
+import MeetupStrip from '../components/chat/MeetupStrip.vue'
 import CharacterStatusCard from '../components/CharacterStatusCard.vue'
 import CharacterDetailDrawer from '../components/CharacterDetailDrawer.vue'
 import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'

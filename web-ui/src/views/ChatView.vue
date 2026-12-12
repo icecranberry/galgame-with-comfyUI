@@ -58,6 +58,7 @@
         </div>
         <ChatModeSwitch :active="!immersive" :busy="preparingGalgame" @switch="enterGalgame" />
       </div>
+      <MeetupStrip :character-id="chat.activeCharId" :character-name="chat.activeChar?.display_name" />
 
       <!--
         正常 column 布局：最旧消息在顶部，最新消息在底部
@@ -652,6 +653,7 @@ import GiftPanel from '../components/GiftPanel.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import ChatModeSwitch from '../components/chat/ChatModeSwitch.vue'
+import MeetupStrip from '../components/chat/MeetupStrip.vue'
 import ChatRetryNotice from '../components/chat/ChatRetryNotice.vue'
 import GalgameDialogue from '../components/chat/GalgameDialogue.vue'
 import { userAvatar, loadUserAvatar } from '../userConfig.js'

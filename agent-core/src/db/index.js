@@ -46,6 +46,7 @@ import { migrateCohabitationSchema } from './cohabitationRepository.js';
 import { migratePhotoStudioSchema, recoverPhotoStudioFinishes } from './photoStudioSchema.js';
 import { migrateGallerySchema } from './gallerySchema.js';
 import { migrateWardrobeSchema } from './wardrobeSchema.js';
+import { migrateMeetupSchema } from './meetupSchema.js';
 
 export const DEFAULT_EMOJI_KEYS = [
   '开心', '难过', '哭', '生气', '哈哈大笑', '卖萌', '晕倒',
@@ -1084,6 +1085,7 @@ function initSchema(db) {
   migrateCohabitationSchema(db);
   migratePhotoStudioSchema(db);
   migrateWardrobeSchema(db);
+  migrateMeetupSchema(db);
   migrateGameSchema(db);
 
   // 迁移: moment_comments 新增 auto_trigger + thread_root_id（朋友圈关系网互动）

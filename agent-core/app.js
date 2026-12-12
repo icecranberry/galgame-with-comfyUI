@@ -38,6 +38,7 @@ import streamRoutes from './src/routes/stream.js';
 import expressionStandingRoutes from './src/routes/expressionStandings.js';
 import scheduleRoutes from './src/routes/schedule.js';
 import cohabitationRoutes from './src/routes/cohabitation.js';
+import meetupRoutes, { startMeetupScheduler } from './src/routes/meetups.js';
 import workflowsRoutes from './src/routes/workflows.js';
 import mailboxRoutes from './src/routes/mailbox.js';
 import groupsRoutes from './src/routes/groups.js';
@@ -164,6 +165,7 @@ app.use('/api/events', wrapRouterAsync(eventsRoutes));
 app.use('/api/stream', wrapRouterAsync(streamRoutes));
 app.use('/api/schedule', wrapRouterAsync(scheduleRoutes));
 app.use('/api/cohabitation', wrapRouterAsync(cohabitationRoutes));
+app.use('/api/meetups', wrapRouterAsync(meetupRoutes));
 app.use('/api/workflows', wrapRouterAsync(workflowsRoutes));
 app.use('/api/mailbox', wrapRouterAsync(mailboxRoutes));
 app.use('/api/groups', wrapRouterAsync(groupsRoutes));
@@ -331,6 +333,7 @@ startMomentScheduler();
 
 // 启动特殊日程朋友圈队列（启动时先检查所有角色的日程：过时的直接跳过，到点的立即发送）
 startSpecialMomentScheduler();
+startMeetupScheduler();
 
 // 主动聊天频率为 0 时，调度器不排期。
 startProactiveChatScheduler();

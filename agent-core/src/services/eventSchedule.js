@@ -49,6 +49,9 @@ export function captureEventSchedule(characterId, now = new Date(), db = getDb()
     const endAt = new Date(startAt);
     endAt.setHours(0, end, 0, 0);
     if (crossesMidnight) endAt.setDate(endAt.getDate() + 1);
+    // 只有已经实际见面才允许奇遇沿用赴约现场，避免下一分支复活取消或改期的旧约。
+    if (activity.meetupId && !db.prepare("SELECT 1 FROM chat_meetups WHERE id=? AND character_id=? AND status='met'")
+      .get(activity.meetupId, characterId)) return null;
     return { activity: { ...activity }, startAt: startAt.toISOString(), endAt: endAt.toISOString() };
   }
   return null;

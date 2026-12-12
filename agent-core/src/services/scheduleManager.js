@@ -331,6 +331,7 @@ export function formatScheduleContext(characterId, now = new Date(), { consumeGr
   const activity = getCurrentActivity(characterId, now);
   if (!activity) return null;
 
+  if (activity.meetupId) return `【当前日程】计划在【${activity.location}】${activity.activity}。日程无法证明对方到场，请以赴约实况为准。`;
   const lines = [`【当前状态】你正在【${activity.location}】${activity.activity}。`];
 
   if (activity.description && activity.description.trim()) {

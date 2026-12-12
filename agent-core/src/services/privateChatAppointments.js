@@ -3,7 +3,7 @@ import { getLocalDateKey } from '../utils/localDate.js';
 import { matchesAppointmentIntent } from './appointmentDetector.js';
 import { intervals, minuteOf, overlaps, timeOf } from './cohabitationSchedule.js';
 import { protectedScheduleActivities } from './scheduleBatch.js';
-import { applyScheduleChange, broadcastScheduleChanged, loadAppointmentSchedule, MAX_APPOINTMENT_DAYS, queueScheduleChange } from './scheduleEditor.js';
+import { bookChatMeetup, broadcastScheduleChanged, loadAppointmentSchedule, MAX_APPOINTMENT_DAYS } from './scheduleEditor.js';
 import { assertScheduleIdle } from './scheduleGenerationLock.js';
 import { recordPrivateChatTool } from './privateChatImageTools.js';
 
@@ -12,7 +12,7 @@ export const PRIVATE_APPOINTMENT_TOOL_NAME = 'plan_chat_appointment';
 // 沿用私聊 low 档。工具只处理本角色的一次时间协商，其余工作由日程服务执行。
 export const PRIVATE_APPOINTMENT_RULE = `【和对方约时间】以本轮预约提示为准，仅在本轮允许预约时使用预约工具。对话涉及你与对方的新约会、见面或一起做事时，先把时间和活动说清楚。有了具体的提议时间就先用预约工具查日程，再对这个时间表态。相对日期和时间按本轮时间换算。泛泛的意向、过去的事、第三人之间的计划以及故事里的情节不走预约。
 查到有空时，按查得的实际时间询问对方是否确认。原时间有冲突时，先说明那段已有安排，再询问工具给出的替代时间，只有实际查到的时间才可以说有空。如果对方提了另一个时间，再查新的时间。对方还在商量地点等细节、没有确认时间时，用 check 保留要继续协商的时段，再自然回应。对方拒绝约定或换了话题时自然接话，别调用预约工具。
-只有这条用户消息明确同意你已提出的那个时段时才提交确认，承接提议的「好」「就这个时间」也算。收到 confirmed 才能说约好了；日程还没生成时只说暂定。如果当前没有可用的预约工具或没有查到结果，可以先说还得看一下日程。对已经写入的预约可以正常回顾。不要输出工具名称、参数或后台流程。`;
+只有这条用户消息明确同意你已提出的那个时段时才提交确认，承接提议的「好」「就这个时间」也算。收到 confirmed 才能说约好了；日程还没生成时只说暂定。如果当前没有可用的预约工具或没有查到结果，可以先说还得看一下日程。对已经写入的预约可以正常回顾。约好不代表见面，出发、到场、改期或取消已有约定都请对方用赴约卡确认，不为改期另建约定。不要输出工具名称、参数或后台流程。`;
 
 export const PRIVATE_APPOINTMENT_TOOL = { type: 'function', function: {
   name: PRIVATE_APPOINTMENT_TOOL_NAME,
@@ -106,7 +106,23 @@ function findAlternative(activity, occupied, earliest) {
 }
 
 export function runPrivateAppointment(db, { call, characterId, previousOffer, now = new Date() }) {
-  const args = parseArgs(call);
+  return scheduleAppointment(db, characterId, parseArgs(call), previousOffer, now);
+}
+
+// 改期按钮确认后同样复核日期、睡眠、奇遇和固定安排，失败时由外层事务保留旧约。
+export function rescheduleAppointment(db, row, date, startTime, now) {
+  const duration = minuteOf(row.activity.endTime) - minuteOf(row.activity.startTime);
+  const start = minuteOf(startTime);
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))
+    || new Date(date).toISOString().slice(0, 10) !== date || start === null || start + duration > 1439
+    || (date === row.target_date && startTime === row.activity.startTime)) {
+    return { ok: false, status: 'invalid_date' };
+  }
+  const activity = { ...row.activity, startTime, endTime: timeOf(start + duration) };
+  return scheduleAppointment(db, row.character_id, { action: 'confirm', date, start_time: startTime }, { date, activity }, now);
+}
+
+function scheduleAppointment(db, characterId, args, previousOffer, now) {
   const { action, date } = args;
   const today = getLocalDateKey(now);
   const limit = new Date(now);
@@ -143,22 +159,15 @@ export function runPrivateAppointment(db, { call, characterId, previousOffer, no
     return { ok: false, status: conflict ? 'conflict' : 'past_time', date,
       offer: alternative ? { date, activity: alternative, tentative: false } : null };
   }
-  if (!schedule) {
-    if (isToday) return { ok: false, status: 'unavailable', offer: previousOffer };
-    if (action === 'confirm') {
-      queueScheduleChange(characterId, date, activity, 'chat', { notify: false });
-      return { ok: true, status: 'tentative_saved', date, activity };
-    }
-    return { ok: true, status: 'tentative', offer: { date, activity, tentative: true } };
-  }
-  if (action === 'check') return { ok: true, status: 'available', offer: { date, activity, tentative: false } };
+  if (!schedule && isToday) return { ok: false, status: 'unavailable', offer: previousOffer };
+  if (action === 'check') return { ok: true, status: schedule ? 'available' : 'tentative', offer: { date, activity, tentative: !schedule } };
 
-  const result = applyScheduleChange(characterId, activity, now, { date, notify: false });
+  const result = bookChatMeetup(characterId, date, activity, now, { notify: false });
   if (result.ok && (result.activity.startTime !== activity.startTime || result.activity.endTime !== activity.endTime)) {
     throw new Error('日程合并改变了双方同意的时段');
   }
   return result.ok
-    ? { ok: true, status: 'confirmed', date, activity: result.activity }
+    ? { ok: true, status: result.tentative ? 'tentative_saved' : 'confirmed', date, activity: result.activity }
     : { ok: false, status: 'unavailable', offer: previousOffer };
 }
 
@@ -176,7 +185,7 @@ export function createPrivateAppointmentTool(db, { characterId, userRawId, previ
       console.warn('[chat] Appointment tool failed:', error.message);
       result = record({ ok: false, status: 'unavailable', offer: previousOffer });
     }
-    if (result.status === 'confirmed') {
+    if (result.status === 'confirmed' || result.status === 'tentative_saved') {
       broadcastScheduleChanged(characterId, result.activity, result.date === getLocalDateKey() ? null : result.date);
     }
     return result;

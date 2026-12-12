@@ -363,7 +363,9 @@ export async function generateEvent(character, options = {}) {
   let scheduleSystemBlock = '';
   try {
     if (config.features.schedule !== false) {
-      const currentActivity = scheduleBinding?.activity || getCurrentActivity(character.id);
+      // 日常奇遇沿用 low。赴约仅在到场后才允许作为开场场景，不能从普通日程回退绕过绑定校验。
+      const slot = scheduleBinding?.activity || getCurrentActivity(character.id);
+      const currentActivity = !scheduleBinding && slot?.meetupId ? null : slot;
       if (currentActivity && currentActivity.activity !== '自由时间') {
         scheduleContextLine = `此时${displayName}正在${currentActivity.location}${currentActivity.activity}。`;
         const descPart = currentActivity.description ? `——${currentActivity.description}` : '';

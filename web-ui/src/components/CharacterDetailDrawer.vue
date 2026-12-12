@@ -148,8 +148,9 @@ cx="40" cy="40" r="34" fill="none" stroke="var(--accent)"
                 <div class="tl-content">
                   <div class="tl-top">
                     <span class="tl-act">{{ act.activity }}</span>
-                    <span v-if="act.edited" class="tl-edited" title="这条日程被悄悄改过，到点 ta 会发一条特殊朋友圈">改过啦</span>
-                    <linshe-button variant="icon" size="sm" class="tl-peek-btn" title="编辑这条日程" @click.stop="openEdit(act, i)">
+                    <linshe-button v-if="act.meetupId" variant="link" size="sm" title="去私聊查看赴约卡" @click.stop="$emit('chat')">赴约卡</linshe-button>
+                    <span v-else-if="act.edited" class="tl-edited" title="这条日程被悄悄改过，到点 ta 会发一条特殊朋友圈">改过啦</span>
+                    <linshe-button v-if="!act.meetupId" variant="icon" size="sm" class="tl-peek-btn" title="编辑这条日程" @click.stop="openEdit(act, i)">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
                     </linshe-button>
                     <linshe-button variant="icon" size="sm" class="tl-peek-btn" title="瞄一眼这个瞬间" @click.stop="$emit('peekAt', act)">

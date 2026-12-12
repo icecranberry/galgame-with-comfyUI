@@ -7,14 +7,14 @@
  *   3. 判定需要 → 走改日程流程（system0 破甲词+世界观 / system1 世界观强化 /
  *      system2 角色人设+我的人设 / user 双方对话+单条日程格式示范），返回单条日程 JSON
  *   4. 合并进该角色当日日程（applyScheduleChange），条目带 edited 标记，
- *      到点后由 scheduleSpecialMoment 队列发特殊朋友圈
+ *      由赴约卡确认到场与分享
  */
 
 import { getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { chatSync } from '../llm/llm-client.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { buildCharacterPersona } from './characterPersona.js';
-import { applyScheduleChange, MAX_APPOINTMENT_DAYS, queueScheduleChange } from './scheduleEditor.js';
+import { bookChatMeetup, MAX_APPOINTMENT_DAYS } from './scheduleEditor.js';
 import { config } from '../config.js';
 import { getTimeTag } from './timeLight.js';
 import { getLocalDateKey } from '../utils/localDate.js';
@@ -214,7 +214,7 @@ export async function detectAndApplyAppointment({ character, userText, replyText
     const { date: _date, ...activity } = newActivity;
 
     if (date === today) {
-      const result = applyScheduleChange(character.id, activity, now);
+      const result = bookChatMeetup(character.id, date, activity, now);
       if (result.ok) {
         console.log(`[appointment] Schedule changed for ${character.display_name}: ${result.activity.startTime}-${result.activity.endTime} ${result.activity.activity}`);
       } else {
@@ -236,7 +236,7 @@ export async function detectAndApplyAppointment({ character, userText, replyText
       console.log(`[appointment] Date ${date} beyond ${MAX_APPOINTMENT_DAYS} days for ${character.display_name}, skip`);
       return;
     }
-    queueScheduleChange(character.id, date, activity);
+    bookChatMeetup(character.id, date, activity, now);
   } catch (err) {
     console.error('[appointment] detect/apply error:', err.message);
   }

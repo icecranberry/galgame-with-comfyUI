@@ -41,7 +41,7 @@ function parseGreeting(output, narration, characterName, emojiMap) {
   return { greeting, segments };
 }
 
-export async function generateGreeting(db, character, { affinity, emotion, motive, bridgeHint, lastUserAt, lastAssistantAt }) {
+export async function generateGreeting(db, character, { affinity, emotion, motive, bridgeHint, lastUserAt, lastAssistantAt, meetupTask }) {
   const now = new Date();
   const characterId = character.id;
   const conversationId = `char_${characterId}`;
@@ -55,16 +55,17 @@ export async function generateGreeting(db, character, { affinity, emotion, motiv
   const { block: memories } = await recallPrivateMemoryContext(db, { characterId, conversationId, query });
   const openingContext = [
     '<proactive_prompt_context>',
-    `对方上次发言：${timeSince(lastUserAt, now)}；你上次发言：${timeSince(lastAssistantAt, now)}。`,
+    !meetupTask && `对方上次发言：${timeSince(lastUserAt, now)}；你上次发言：${timeSince(lastAssistantAt, now)}。`,
     `动机是「${motive.name}」：${motive.desc}`,
     bridgeHint,
     '</proactive_prompt_context>',
   ].filter(Boolean).join('\n');
   const task = [
-    `此刻由你主动给${userName}发消息。像是忽然想到某件具体的小事，顺手说给对方听。关系疏远时保持分寸，按当前好感和性格决定口吻。避开“你说”“你知道吗”“在干嘛”等套话开头。`,
+    meetupTask || `此刻由你主动给${userName}发消息。像是忽然想到某件具体的小事，顺手说给对方听。关系疏远时保持分寸，按当前好感和性格决定口吻。避开“你说”“你知道吗”“在干嘛”等套话开头。`,
     narration ? '上下两段旁白各写一至两句，台词长度遵循本轮长度提示。' : '只写可以直接说出口的台词，省略括号动作、星号表演和旁白。',
     '对方这次没有发来新消息。按上述动机主动挑起话题，只输出角色发给对方的消息正文，本轮不用预约、生图或回想工具。',
-  ].join('\n');
+    meetupTask && prompt.worldSetting && '请遵循 <world_setting> 中的世界观设定。',
+  ].filter(Boolean).join('\n');
   const built = prompt.build({ task, turnBlocks: [memories], requiredBlocks: [openingContext] });
   const lorebookTurn = await prompt.prepare(built);
 

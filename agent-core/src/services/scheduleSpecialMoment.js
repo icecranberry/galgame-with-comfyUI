@@ -20,6 +20,12 @@ export function setSpecialScheduleMomentGenerator(fn) {
   specialMomentGenerator = fn;
 }
 
+// 只由用户主动分享进入，生成器负责在发布前复核到场、授权和任务编号。
+export async function shareMeetupMoment(row) {
+  if (!specialMomentGenerator) throw new Error('朋友圈尚未就绪');
+  return specialMomentGenerator({ characterId: row.character_id, activity: row.activity, meetup: row });
+}
+
 function toMin(hhmm) {
   if (!/^\d{1,2}:\d{2}$/.test(String(hhmm || ''))) return null;
   const [h, m] = String(hhmm).split(':').map(Number);
@@ -59,7 +65,7 @@ export function collectDueSpecialMoments(now = new Date()) {
 
     let changed = false;
     for (const act of schedule) {
-      if (!act || !act.edited) continue;
+      if (!act || !act.edited || act.meetupId) continue;
       if (act.specialMomentStatus && act.specialMomentStatus !== 'pending') continue;
       const startMin = toMin(act.startTime);
       const endMin = toMin(act.endTime);

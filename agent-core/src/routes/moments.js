@@ -1,4 +1,5 @@
 import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../services/worldLanguageStyle.js';
+import { checkMeetupPost, finishMeetupPost, reserveMeetupPost, sharingEnabled } from '../services/meetupSharing.js';
 import { scheduleMomentCompanions } from '../services/scheduleParticipants.js';
 import { Router } from 'express';
 import { saveBase64Image } from '../services/imagePaths.js';
@@ -765,7 +766,9 @@ async function generateMomentPostImpl(character, opts = {}) {
   let multiPersons = [];
   try {
     if (!isDreamMode && (opts.backfill || config.features.schedule !== false)) {
-      const activity = opts.backfill ? opts.activity : getCurrentActivity(character.id);
+      const slot = opts.backfill ? opts.activity : getCurrentActivity(character.id);
+      // 普通帖与历史补发均不消费私聊约定。即使已经见面，是否同框仍由本人决定。
+      const activity = slot?.meetupId ? null : slot;
       multiPersons = scheduleMomentCompanions(character.id, activity);
       if ((multiPersons.length || (!selectedTopic && !isFreeMode)) && activity && activity.activity !== '自由时间'
           && buildMomentScheduleContext(character.display_name, activity, { includeDescription: false })) {
@@ -1122,14 +1125,17 @@ function _parseCharLoras(raw) {
 /**
  * 特殊日程朋友圈（不走动机库）
  *
- * 被手动编辑 / 聊天约定改写的日程条目（edited 标记）到点后由 scheduleSpecialMoment
- * 队列调用：只突出这个约定日程本身，画面里带上「我」的外观设定。
+ * 手动编辑和旧存档由 scheduleSpecialMoment 到点调用。
+ * 新聊天约定只接受已到场的主动分享，生成完成后在同一事务写入帖子和约定状态。
  * 成功返回后由调用方把条目标记为 sent；抛出异常则回退 pending 等下轮重试。
  */
-async function generateSpecialScheduleMoment({ characterId, activity }) {
+async function generateSpecialScheduleMoment({ characterId, activity, meetup }) {
+  if (activity.meetupId && meetup?.id !== activity.meetupId) throw new Error('未授权的赴约帖');
   const db = getDb();
   const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
   if (!character) throw new Error('character not found');
+
+  if (meetup && !sharingEnabled(character)) throw new Error('朋友圈已关闭');
 
   // 睡眠条目不产生朋友圈（手动把睡眠块改了时间也会走到这里，静默跳过）
   if (activity.replyDelay === -1) {
@@ -1180,8 +1186,9 @@ ${MOMENT_IMAGE_RULES}`)}
 生图格式（每个 imagePrompt 均适用）：
 ${imagePromptGuide || '一段完整的自然英文，描述具体画面，避免标签堆砌。'}
 
-${MOMENT_POST_FORMAT}
-赴约帖只配一张图，只返回 text 和 imagePrompt。正文写赴约时的一个细节或互动，30-320 字。`;
+只返回一个合法的 JSON 对象，顶层为 {}，严格按示例结构输出。两个字段均必填，禁止代码围栏、解释或额外字段。
+{"text":"以为靠窗的位置早被挑完了，没想到刚好还剩两个。杯子一碰，窗外的雨就停了。","imagePrompt":"Two friends clink glasses at a cafe window. A woman in blue smiles at a man in a green jacket. Soft light reflects on the wet glass."}
+text 是 30–320 字的中文字符串，写赴约时的一个细节或互动。imagePrompt 为一张同框照片的非空英文单段字符串，写清两个人、场景、动作和光线。`;
   const roundRules = `本次要求（随本次情况变化，与上方通用规则同时生效）：
 - **这条朋友圈是履约现场**：只突出你们约好的这件事本身，不要扯别的话题。
 - **画面必须同框**：imagePrompt 中必须同时出现你和${userName}两个人，分别描述各自外观、动作与互动，贴合你们的关系，用句号分隔两人描述。${oathImageNote}
@@ -1193,9 +1200,12 @@ ${weatherHint}`;
   const styleTail = hasLanguageStyle
     ? '\n最后：本轮正文按 <additional_writing_style> 的规则写作。'
     : '';
+  const scene = meetup
+    ? `【已确认见面】${meetup.target_date} ${activity.startTime}–${activity.endTime}，你与${userName}已见面，约定内容是${doing}。对方选择把这次见面的同框照片发到朋友圈。只分享这次见面的一个片段，不公开私聊。若时段已过，请回顾当时，不声称两人仍在一起。`
+    : `**【此刻正在做】你此刻正在${doing}${descPart}**
+**【本次发朋友圈动因】你正与${userName}一起赴约，眼前就是你们约好的这件事。你这次想分享的就是这个相处的片段。**`;
   const userMsg = `${timeTag}
-**【此刻正在做】你此刻正在${doing}${descPart}**
-**【本次发朋友圈动因】你正与${userName}一起赴约，眼前就是你们约好的这件事。你这次想分享的就是这个相处的片段。**
+${scene}
 你打开自己的朋友圈，准备把此刻想分享的东西发给熟人。哪些想说、哪些留给自己，由你决定。写下你准备发出的原话——只写你真正会发出去的那句话，不要写成说明、总结、第三人称介绍或对指令的复述；配上你想分享的画面。
 按约定的 JSON 格式返回。${styleTail}`;
 
@@ -1216,20 +1226,25 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
   msgs.push({ role: 'user', content: [roundRules, worldSetting && '请遵循 <world_setting> 中的世界观设定。', userMsg].filter(Boolean).join('\n\n') });
 
   // 创建 generating 记录（style 标记为日程赴约，与普通帖区分）
-  const postResult = db.prepare(
+  const resolution = `${config.comfyui.momentsWidth}x${config.comfyui.momentsHeight}`;
+  const postId = meetup ? reserveMeetupPost(db, meetup, resolution) : db.prepare(
     `INSERT INTO moment_posts (character_id, content, prompt, style, resolution, status)
      VALUES (?, '', '', '日程赴约', ?, 'generating')`
-  ).run(character.id, `${config.comfyui.momentsWidth}x${config.comfyui.momentsHeight}`);
-  const postId = postResult.lastInsertRowid;
+  ).run(character.id, resolution).lastInsertRowid;
 
   try {
     const result = await chatWithPreset(msgs, {
       temperature: 0.8,
       response_format: { type: 'json_object' },
+      // 默认 low，单个已确认的场景只需一句正文和一张同框图。
       featureId: 'moments.appointmentPost', label: '日程赴约朋友圈', presetPlacement: 'cache',
-      lorebook:{personaTexts:[lorePersona],staticTexts:[postingTask],cacheBoundary:{index:msgs.findIndex(m=>m.content===postingTask),offset:postingTask.length},history:[doing],characterName:character.display_name,scenario:doing},
+      lorebook:{personaTexts:[lorePersona],staticTexts:[postingTask],cacheBoundary:{index:msgs.findIndex(m=>m.content===postingTask),offset:postingTask.length},history:[userMsg],characterName:character.display_name,scenario:doing},
     });
     const parsed = parseMomentResponse(result);
+    if (meetup) {
+      checkMeetupPost(db, meetup.id, postId);
+      if (!parsed.text || !parsed.imagePrompt) throw new Error('缺少同框正文或画面');
+    }
     let text = parsed.text || '出门赴约啦～';
     let imagePrompts = [parsed.imagePrompt].filter(Boolean);
     if (imagePrompts.length === 0) {
@@ -1243,7 +1258,8 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
     });
     const imagePrompt = usedPrompts.length > 0 ? usedPrompts.join('\n---\n') : imagePrompts[0];
 
-    db.prepare(`
+    if (meetup) finishMeetupPost(db, meetup.id, postId, text, imagePrompt, imageUrls);
+    else db.prepare(`
       UPDATE moment_posts
       SET content = ?, prompt = ?, images = ?, status = 'done'
       WHERE id = ?
@@ -1270,7 +1286,7 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
     }, 5000);
   } catch (err) {
     console.error(`[moments] Special schedule post failed for ${character.display_name}:`, err.message);
-    db.prepare('UPDATE moment_posts SET status = ?, error_message = ? WHERE id = ?')
+    db.prepare("UPDATE moment_posts SET status = ?, error_message = ? WHERE id = ? AND status='generating'")
       .run('failed', err.message, postId);
     throw err;
   }

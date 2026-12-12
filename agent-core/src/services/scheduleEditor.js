@@ -5,11 +5,12 @@
  *   1. updateScheduleActivity  — 手动编辑单条（前端日程抽屉点击条目）
  *   2. applyScheduleChange     — 聊天约定检测命中后，把 LLM 返回的单条日程合并进当日日程
  *
- * 被编辑过的条目打上 edited 标记（specialMomentStatus: pending），进入当天特殊朋友圈队列
+ * 手改和旧约定沿用特殊朋友圈队列。新聊天约定以 meetupId 绑定，只有见面后主动分享才发帖。
  * （pending → generating → sent / expired，扫描逻辑见 scheduleSpecialMoment.js）。
  * 标记只写 daily_schedules 当日快照，次日从模板重新派生时自然消失，不污染模板。
  */
 
+import { randomUUID } from 'node:crypto';
 import { getDb } from '../db/index.js';
 import { getLocalDateKey } from '../utils/localDate.js';
 import { ensureTodaySchedule, invalidateCache, syncSleepingState } from './scheduleManager.js';
@@ -139,11 +140,12 @@ export function broadcastScheduleChanged(characterId, activity, targetDate = nul
   }
 }
 
-/** 给条目打上「已编辑」标记并排入当天特殊朋友圈队列 */
-function markEdited(activity, source) {
+/** 新聊天约定即使被整轮日程重排，也保留相同的编号和私密标记。 */
+function markEdited(activity, source, meetupId = null) {
   activity.edited = 1;
   activity.editedSource = source === 'chat' ? 'chat' : 'manual';
-  activity.specialMomentStatus = 'pending';
+  activity.specialMomentStatus = meetupId ? 'private' : 'pending';
+  if (meetupId) activity.meetupId = meetupId;
 }
 
 /**
@@ -162,6 +164,7 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
 
   // 手动编辑只改内容，不改时间：未传或传空时沿用原条目的时间段
   const base = schedule[index];
+  if (base.meetupId) return { ok: false, error: '请从赴约卡改期或取消这次约定' };
   if (base.sharedEventId) return { ok: false, error: '这是共同活动，请通过重置所有人重新安排，避免与同行者日程不一致' };
   const clean = sanitizeActivityInput({
     ...patch,
@@ -198,7 +201,7 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
  * 覆盖与新时间段重叠的条目（跨午夜条目按需拆分），修剪相邻条目保持 24 小时无空档。
  * @returns {{ ok: boolean, reason?: string, activity?: object }}
  */
-export function applyScheduleChange(characterId, newActivity, now = new Date(), { date = getLocalDateKey(now), notify = true } = {}) {
+export function applyScheduleChange(characterId, newActivity, now = new Date(), { date = getLocalDateKey(now), notify = true, meetupId = null } = {}) {
   assertScheduleEditable();
   const today = getLocalDateKey(now);
   const schedule = loadAppointmentSchedule(characterId, date);
@@ -224,6 +227,16 @@ export function applyScheduleChange(characterId, newActivity, now = new Date(), 
     return { ok: false, reason: 'expired' }; // 约定时段已经过去了，插入没有意义
   }
   if (schedule.some(a => a.sharedEventId && overlaps(a, clean))) return { ok: false, reason: 'shared_activity_conflict' };
+
+  // 日程批量生成可能已先把待应用条目作为固定活动落入当天快照。
+  if (meetupId) {
+    const existing = schedule.find(a => a.meetupId === meetupId && a.startTime === clean.startTime && a.endTime === clean.endTime);
+    if (existing) return { ok: true, activity: existing };
+  }
+  if (schedule.some(a => a.meetupId && overlaps(a, clean))) return { ok: false, reason: 'meetup_conflict' };
+  if (meetupId && schedule.some(a => (a.edited || a.replyDelay === -1) && overlaps(a, clean))) {
+    return { ok: false, reason: 'occupied' };
+  }
 
   // 保留未被覆盖的条目；与 [newS, newE) 重叠的条目裁掉重叠段（跨午夜条目拆成两段处理）
   const kept = [];
@@ -259,24 +272,25 @@ export function applyScheduleChange(characterId, newActivity, now = new Date(), 
   }
 
   const marked = { ...clean };
-  markEdited(marked, 'chat');
+  markEdited(marked, 'chat', meetupId);
   kept.push(marked);
 
   // 过滤裁剪产生的零长度残块（如 [23:59,23:59]），再排序并补空档（优先拉伸原有条目，不改约定时长）
   const merged = kept.filter(a => toMin(a.startTime) !== toMin(a.endTime));
   merged.sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
-  if (toMin(merged[0].startTime) > 0) merged[0].startTime = '00:00';
+  if (!merged[0].meetupId && toMin(merged[0].startTime) > 0) merged[0].startTime = '00:00';
   for (let i = 1; i < merged.length; i++) {
     const prev = merged[i - 1];
     const cur = merged[i];
     if (toMin(prev.endTime) < toMin(cur.startTime)) {
+      if (prev.edited && cur.meetupId) continue;
       if (prev.edited) cur.startTime = prev.endTime;
       else prev.endTime = cur.startTime;
     }
   }
   const last = merged[merged.length - 1];
   // endTime 00:00 是「当天午夜收尾」写法，等同于 23:59，不需要也不应该改写
-  if (toMin(last.endTime) < 1439 && last.endTime !== '00:00') last.endTime = '23:59';
+  if (!last.meetupId && toMin(last.endTime) < 1439 && last.endTime !== '00:00') last.endTime = '23:59';
 
   if (!saveScheduleSnapshot(characterId, merged, date)) return { ok: false, reason: 'no_schedule' };
   if (date === today) finishEdit(characterId);
@@ -298,7 +312,7 @@ export function updateSpecialMomentStatus(characterId, startTime, status) {
   if (!Array.isArray(schedule)) return false;
 
   // edited 条目在同一角色同一天内以 startTime 唯一（日程本身不允许时间重叠）
-  const act = schedule.find(a => a && a.edited && a.startTime === startTime);
+  const act = schedule.find(a => a && a.edited && !a.meetupId && a.startTime === startTime);
   if (!act) return false;
 
   act.specialMomentStatus = status;
@@ -306,11 +320,57 @@ export function updateSpecialMomentStatus(characterId, startTime, status) {
   return true;
 }
 
+// 私聊工具和群聊检测共用此入口。将编号与时段一起写入快照或未来队列，禁止从旧 edited 标记反推。
+export function bookChatMeetup(characterId, date, input, now = new Date(), { notify = true } = {}) {
+  const db = getDb();
+  const clean = sanitizeActivityInput(input, { clampCrossMidnight: true });
+  if (!clean) return { ok: false, reason: 'invalid_activity' };
+  const start = toMin(clean.startTime);
+  clean.endTime = minToTime(Math.min(start + MAX_APPOINTMENT_MINUTES, toMin(clean.endTime)));
+  const startAt = Date.parse(`${date}T${clean.startTime}:00`);
+  const endAt = Date.parse(`${date}T${clean.endTime}:00`);
+  if (!Number.isFinite(startAt) || !(endAt > startAt && endAt > now.getTime())) return { ok: false, reason: 'expired' };
+  const id = randomUUID();
+  const result = db.transaction(() => {
+    const conflict = db.prepare(`SELECT 1 FROM chat_meetups WHERE character_id=? AND status IN ('planned','traveling','met')
+      AND start_at<? AND end_at>?`).get(characterId, endAt, startAt);
+    if (conflict) return { ok: false, reason: 'meetup_conflict' };
+    const tentative = date !== getLocalDateKey(now) && !loadAppointmentSchedule(characterId, date);
+    const activity = { ...clean, replyDelay: 0 };
+    markEdited(activity, 'chat', id);
+    if (tentative) queueScheduleChange(characterId, date, activity, 'meetup', { notify: false });
+    else {
+      const applied = applyScheduleChange(characterId, activity, now, { date, notify: false, meetupId: id });
+      if (!applied.ok) return applied;
+    }
+    db.prepare(`INSERT INTO chat_meetups(id,character_id,target_date,start_at,end_at,activity_json)
+      VALUES (?,?,?,?,?,?)`).run(id, characterId, date, startAt, endAt, JSON.stringify(activity));
+    return { ok: true, activity, tentative };
+  })();
+  if (notify && result.ok) broadcastScheduleChanged(characterId, clean, date);
+  return result;
+}
+
+// 在取消或改期事务中仅释放本编号占用的部分，不还原整张旧快照，保留之后的其他编辑。
+export function releaseMeetupSlot(db, row) {
+  const { id, character_id: characterId, target_date: date } = row;
+  db.prepare(`UPDATE pending_schedule_changes SET status='expired' WHERE character_id=? AND target_date=?
+    AND source='meetup' AND json_extract(activity_json,'$.meetupId')=?`).run(characterId, date, id);
+  const raw = db.prepare('SELECT schedule_json FROM daily_schedules WHERE character_id=? AND schedule_date=?')
+    .pluck().get(characterId, date);
+  const schedule = JSON.parse(raw || '[]');
+  if (!schedule.some(a => a.meetupId === id)) return;
+  saveScheduleSnapshot(characterId, schedule.map(a => a.meetupId !== id ? a : {
+    startTime: a.startTime, endTime: a.endTime, activity: '自由时间', location: '未知', replyDelay: 0, tags: ['idle'],
+  }), date);
+  invalidateCache(characterId);
+}
+
 // ── 待应用日程变更队列（约定的是未来某天）──
 
 /**
  * 未来某天的约定先入队，到 target_date 当天由 ensurePendingScheduleChanges
- * 合并进当日日程（合并后照常进入当天的特殊朋友圈队列）
+ * 合并进当日日程，保留新约定的独立编号。
  */
 export function queueScheduleChange(characterId, targetDate, activity, source = 'chat', { notify = true } = {}) {
   const db = getDb();
@@ -342,7 +402,8 @@ export function ensurePendingScheduleChanges(now = new Date()) {
 
     let status = 'expired';
     if (activity && row.target_date === today) {
-      const result = applyScheduleChange(row.character_id, activity, now);
+      const result = applyScheduleChange(row.character_id, activity, now, { meetupId: activity.meetupId });
+      if (activity.meetupId && !result.ok && result.reason !== 'expired') continue;
       status = result.ok ? 'applied' : 'expired'; // expired / no_schedule / invalid 均不再重试
       console.log(`[scheduleEditor] Pending change ${result.ok ? 'applied' : `dropped (${result.reason})`} char ${row.character_id}: ${activity.startTime}-${activity.endTime} ${activity.activity}`);
     } else if (row.target_date < today) {
@@ -361,9 +422,10 @@ export function ensurePendingScheduleChanges(now = new Date()) {
     try { activity = JSON.parse(row.activity_json); } catch { continue; }
     const schedule = loadTodaySchedule(row.character_id);
     const stillThere = Array.isArray(schedule) && schedule.some(a =>
-      a && a.edited && a.startTime === activity.startTime && a.activity === activity.activity);
+      activity.meetupId ? a?.meetupId === activity.meetupId
+        : a && a.edited && a.startTime === activity.startTime && a.activity === activity.activity);
     if (!stillThere) {
-      const result = applyScheduleChange(row.character_id, activity, now);
+      const result = applyScheduleChange(row.character_id, activity, now, { meetupId: activity.meetupId });
       if (result.ok) {
         console.log(`[scheduleEditor] Re-applied wiped appointment char ${row.character_id}: ${activity.startTime} ${activity.activity}`);
       }

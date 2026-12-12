@@ -7,6 +7,7 @@ import { getActiveBuffBlock } from './itemService.js';
 import { getWorldStateBlock } from './newspaperService.js';
 import { buildPrivateMomentContext } from './privateMomentContext.js';
 import { listRecentMailboxLetters } from './privateMailboxContext.js';
+import { meetupContext } from './meetupContext.js';
 import { formatScheduleContext } from './scheduleManager.js';
 import { recallChatMemories, CHAT_RAG_TIMEOUT_MS } from './memory/chatMemoryRecall.js';
 import { isMemoryV3Enabled } from './memory/memoryConfig.js';
@@ -119,6 +120,12 @@ export function buildPrivateEcologyBlocks(db, {
   const scheduleCtx = (config.features.schedule !== false) ? formatScheduleContext(characterId, now, { consumeGroggy }) : null;
   if (scheduleCtx) {
     dynamicBlocks.push(`<schedule_context>\n${scheduleCtx}\n</schedule_context>`);
+  }
+
+  // low（沿用私聊）：仅用本角色确认的事实接话。
+  if (characterId) {
+    const shared = [meetupContext(db, characterId)];
+    dynamicBlocks.push(...shared.filter(Boolean));
   }
 
   // 5. 好感度关系深度（档位全文）：换档只在跨越 20/40/60/80/100 边界时发生，变动频率极低，

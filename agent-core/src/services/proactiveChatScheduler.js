@@ -52,7 +52,7 @@ function toISO(dt) {
   return dt.replace(' ', 'T') + '.000Z';
 }
 
-function writeProactiveMessage(db, character, { greeting, segments }) {
+export function writeProactiveMessage(db, character, { greeting, segments }) {
   if (!greeting || !segments.length) throw new Error('主动开场白为空');
   const conversationId = `char_${character.id}`;
   const { lastInsertRowid: rawId } = db.prepare(
@@ -91,7 +91,7 @@ function initializeFirstTimes() {
   console.log(`⚡ Initialized ${count} character(s) with first proactive times`);
 }
 
-function deliverProactiveMessage(character, saved, imageJob) {
+export function deliverProactiveMessage(character, saved, imageJob) {
   const { rawId, firstMsgId, msgIds, segments } = saved;
   broadcastProactiveMessage({
     character_id: character.id,
