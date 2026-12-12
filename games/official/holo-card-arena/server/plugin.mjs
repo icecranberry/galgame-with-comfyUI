@@ -77,7 +77,7 @@ var init_seriesRegistry = __esm({
 
 // ../scene/kiraFoil.js
 function kiraInkLayout(rank) {
-  const regions = rank < 2 ? [[68, 116], [776, 896]] : [[68, 116], [747, 896]];
+  const regions = rank < 2 ? [[50, 96], [716, 792]] : [[68, 116], [747, 896]];
   const gutter = 8;
   let height5 = 0;
   const strips = regions.map(([start2, end2]) => {
@@ -85,7 +85,7 @@ function kiraInkLayout(rank) {
     height5 += end2 - start2 + gutter;
     return { start: start2, end: end2, offset };
   });
-  const start = rank < 2 ? 596 : 730, end = rank < 2 ? 686 : 813;
+  const start = rank < 2 ? 706 : 730, end = rank < 2 ? 786 : 813;
   const nameStrip = { start, end, offset: start - height5 };
   return { height: height5 + end - start, hudHeight: height5 - gutter, strips, nameStrip };
 }
@@ -98,9 +98,9 @@ function kiraInkSamples(rank) {
   const { height: height5, strips } = kiraInkLayout(rank);
   return strips.map(({ start, end, offset }) => `if(row>=${start}. && row<${end}.) ink=texture2D(kiraPrint,vec2(p.x,1.-(row-${offset}.)/${height5}.));`).join("\n  ");
 }
-function rollFoilStat(card, stat2, sweep) {
-  const value = card[stat2] ?? 0;
-  const normal = card[stat2 === "atk" ? "normalAtk" : "normalHp"] ?? value;
+function rollFoilStat(card, stat, sweep) {
+  const value = card[stat] ?? 0;
+  const normal = card[stat === "atk" ? "normalAtk" : "normalHp"] ?? value;
   const t = Math.max(0, Math.min(1, (sweep - 0.35) / 0.65));
   return Math.round(normal + (value - normal) * t * t * (3 - 2 * t));
 }
@@ -168,7 +168,11 @@ vec4 newPrintLight(vec2 uv) {
 }
 vec3 ascensionLight(vec2 uv) {
   float p=uAscendProgress;
+#if CARD_RANK < 2
+  float statBand=smoothstep(.57,.68,uv.x)*(1.-smoothstep(.035,.085,abs(uv.y-.168)));
+#else
   float statBand=1.-smoothstep(.08,.16,uv.y);
+#endif
   vec3 hot=mix(vec3(1.,.73,.21),vec3(.96,.85,1.),step(uStatPulse,0.));
   vec3 hit=hot*abs(uStatPulse)*statBand*.52+vec3(.91,.83,.63)*uFusionFlash;
   if(p<=0. || p>=1.) return hit;
@@ -701,11 +705,11 @@ function drawUrMachining(ctx, material = false) {
     ctx.save();
     quadrant(ctx, sx, sy);
     const diagonal = sx * sy * 45;
-    for (const [panel2, degrees] of die.plates) {
+    for (const [panel, degrees] of die.plates) {
       const angle = degrees * sx * sy;
-      stroke3(panel2, 3.4, "recess", 0.28, angle);
-      stroke3(panel2, 1.9, "facet", 0.52, angle);
-      fill2(panel2, "satin", 0.47, angle);
+      stroke3(panel, 3.4, "recess", 0.28, angle);
+      stroke3(panel, 1.9, "facet", 0.52, angle);
+      fill2(panel, "satin", 0.47, angle);
     }
     const seam = new Path2D("M39 388L62 365V326L109 279V192L145 156H185L239 102H282L303 81");
     stroke3(seam, 1.8, "recess", 0.3, diagonal);
@@ -1311,7 +1315,7 @@ function archiveHalftone(c, intercept, spread2, height5, ink) {
 function archiveGround(c, card, fibres) {
   c.fillStyle = "#2f333d";
   c.fill(new Path2D("M0 380L190 245H230L0 408Z M640 106L548 170H495L640 69Z"));
-  archiveHalftone(c, 518, 95, 608, "#626872");
+  archiveHalftone(c, 518, 95, 720, "#626872");
   stroke(c, "M32 134V463L51 482 M607 128V189 M607 405V485L587 505 M40 477L120 420 M533 177L601 129", "#636a76", 1);
   c.beginPath();
   for (let i = 0; i < 34; i++) {
@@ -1333,7 +1337,7 @@ function archiveGround(c, card, fibres) {
   }
   c.globalAlpha = 0.58;
   c.fillStyle = fibres;
-  c.fillRect(0, 0, 640, 612);
+  c.fillRect(0, 0, 640, 896);
 }
 function archiveTrim(c) {
   c.save();
@@ -1341,9 +1345,6 @@ function archiveTrim(c) {
   c.lineWidth = 1;
   c.strokeRect(3.5, 3.5, 633, 889);
   c.strokeRect(6.5, 6.5, 627, 883);
-  stroke(c, "M259 39l9 -13 M267 39l9 -13 M275 39l9 -13", "#454953", 2.3);
-  c.setLineDash([2, 5]);
-  stroke(c, "M18 606H165L210 576H533L565 552H622", "#a2a6ad", 1.2);
   c.restore();
 }
 function standardGround(c, card, rank, fibres) {
@@ -1353,9 +1354,9 @@ function standardGround(c, card, rank, fibres) {
     c.save();
     clipTitaniumWindow(c);
     c.fillStyle = linear(c, 45, 24, 565, 595, [[0, "#1c2531"], [1, "#10151d"]]);
-    c.fillRect(0, 0, 640, 600);
+    c.fillRect(0, 0, 640, 896);
     c.fillStyle = linear(c, 155, 145, 380, 570, [[0, "#738eab00"], [0.42, "#738eab2b"], [0.53, "#9ebbd834"], [1, "#738eab00"]]);
-    c.fillRect(0, 0, 640, 600);
+    c.fillRect(0, 0, 640, 896);
     brush(c, "#bad1eb11", "#05091037", 3.6);
     c.save();
     c.translate(247, 284);
@@ -1366,7 +1367,7 @@ function standardGround(c, card, rank, fibres) {
     c.translate(-1, -1);
     stroke(c, mark2, "#a4bfd73d", 6);
     c.restore();
-    stroke(c, "M35 116V93H57 M583 128H605V151 M35 558V580H57 M583 526H604V504", "#8ca7bf9c", 1.2);
+    stroke(c, "M35 116V93H57 M583 128H605V151 M35 692V714H57 M583 714H604V692", "#8ca7bf9c", 1.2);
     c.restore();
     return;
   }
@@ -1376,30 +1377,35 @@ function standardGround(c, card, rank, fibres) {
   c.fillStyle = gradient2;
   c.fillRect(0, 0, 640, 896);
   c.save();
-  c.beginPath();
-  c.rect(0, 0, 640, 601);
-  c.clip();
   archiveGround(c, card, fibres);
   c.restore();
 }
 function standardPanel(c, rank) {
+  c.save();
+  c.globalAlpha = 0.92;
+  fill(c, panelPath, rank === 0 ? "#090a0e" : linear(c, 270, 702, 300, 881, [[0, "#1c2734"], [1, "#0a0f18"]]));
+  c.restore();
+  stroke(c, panelEdge, "#05080eb8", 8);
   if (rank === 0) {
-    fill(c, new Path2D(panel), "#0b0b0c");
+    fill(c, new Path2D("M546 8H632V81H523Z"), "#090c12");
+    fill(c, new Path2D("M9 9H190L176 48H9Z M550 9H631V56H535Z"), "#f5f6f7");
+    stroke(c, "M10 48H70", "#ccff15", 2.3);
+    stroke(c, panelEdge, "#d6dbe3", 3);
+    c.save();
+    c.setLineDash([2, 4]);
+    stroke(c, "M248 713H518L535 703H627", "#d3e0f079", 1);
+    c.restore();
     return;
   }
   c.save();
-  c.clip(R_PANEL_PATH);
-  c.fillStyle = linear(c, 130, 560, 425, 885, [[0, "#1a222d"], [0.31, "#121720"], [1, "#0d1118"]]);
-  c.fillRect(12, 543, 616, 341);
-  c.fillStyle = "#05091035";
-  for (let x = 31; x < 628; x += 37) c.fillRect(x, 543, 8, 341);
+  c.clip(panelPath);
   c.beginPath();
-  for (let x = -190; x < 850; x += 5) {
-    c.moveTo(x, 543);
-    c.lineTo(x - 211, 884);
+  for (let x = 6; x < 775; x += 5) {
+    c.moveTo(x, 690);
+    c.lineTo(x - 121, 889);
   }
-  c.lineWidth = 0.8;
-  c.strokeStyle = "#bfcfe01a";
+  c.lineWidth = 0.72;
+  c.strokeStyle = "#b6d7ff14";
   c.stroke();
   c.restore();
 }
@@ -1421,12 +1427,10 @@ function shadeTitaniumWindow(c) {
 function titaniumBodies(c, legacyPainting, ink) {
   const metal = ink || linear(c, 20, 0, 606, 865, titanium);
   const chassis = [
-    [R_OUTER_FRAME_PATH, metal, "evenodd"],
     [R_BRIDGE_PATH, metal],
-    [R_STAT_RAIL_PATH, metal],
-    [R_STAT_SOCKET_PATH, metal, "evenodd"],
-    [R_TOP_PLATE_PATH, ink || linear(c, 21, 19, 304, 65, serialPlate)],
-    [R_BADGE_PLATE_PATH, ink || linear(c, 490, 67, 621, 16, polishedPlate)]
+    [R_TOP_PLATE_PATH, ink || linear(c, 17, 17, 198, 39, serialPlate)],
+    [R_BADGE_PLATE_PATH, ink || linear(c, 527, 17, 618, 39, polishedPlate)],
+    [R_OUTER_FRAME_PATH, metal, "evenodd"]
   ];
   for (const [path, base, rule] of chassis) {
     if (ink) fill(c, path, base, rule);
@@ -1444,22 +1448,10 @@ function drawTitaniumArmor(c, legacyPainting) {
   c.save();
   fill(c, R_BEVEL_LIP_PATH, linear(c, 12, 0, 628, 375, [[0, "#435063"], [0.11, "#111923"], [0.48, "#566579"], [1, "#1b2431"]]));
   fill(c, R_BADGE_HOUSING_PATH, linear(c, 480, 14, 606, 112, [[0, "#394453"], [0.42, "#101821"], [1, "#0b111a"]]));
-  stroke(c, R_BRIDGE, "#070b10", 11);
   titaniumBodies(c, legacyPainting);
   stroke(c, "M44 12H608L628 32V852L596 884H44L12 852V44Z", "#101720", 1.6);
   stroke(c, "M3.5 23V873L23 892.5H617L636.5 873V23L617 3.5H23Z", "#dbebfc66", 1);
-  fill(c, new Path2D("M488 77H626V93H482Z"), "#080c12");
-  stroke(c, "M483 93H626", "#778697", 1);
-  stroke(c, "M478 72L493 29M482 72L493 41", "#647388", 1.1);
-  stroke(c, "M513 23h21m-24 4h9 M586 63h14", "#3d4c60", 1.25);
-  stroke(c, "M19 69H160m6 0h13", TITANIUM_ACCENT, 2.4);
-  c.font = "900 46px Bahnschrift, Arial, sans-serif";
-  c.textAlign = "center";
-  c.textBaseline = "alphabetic";
-  c.fillStyle = "#f2f7fd";
-  c.fillText("R", 556.8, 60);
-  c.fillStyle = "#10151d";
-  c.fillText("R", 556, 59);
+  stroke(c, "M18 56H78 M528 64H622", TITANIUM_ACCENT, 2);
   for (const [x, y] of R_RIVETS) {
     drawRivet(c, x, y, 3.8, "#3b4858");
     fill(c, new Path2D(`M${x - 2.3} ${y - 1.3}l2.3 -1.4 2.3 1.4v2.6l-2.3 1.4-2.3-1.4Z`), "#161e2a");
@@ -1471,30 +1463,26 @@ function silverStamp(c, ink) {
   c.save();
   c.lineJoin = "bevel";
   stroke(c, R_BEVEL_RIM_PATH, ink, 1.5);
-  stroke(c, "M22 14H316L290 72 M490 70L506 17H621 M605 70H568 M37 608H111L100 671H25Z", ink, 1.5);
-  stroke(c, "M19 594H166L209 565H534L564 540H621 M37 792L46 797H594L603 792 M304 821H336L340 825", ink, 1.35);
-  stroke(c, "M75 683.5H608 M320 810V819 M320 858V868 M289 891H351", ink, 1);
+  stroke(c, "M40 17H198L184 56 M527 64L542 17H612 M40 725H103L92 779H29Z", ink, 1.5);
+  stroke(c, "M20 718H38 M92 714L108 704 M385 704H515L533 694H620", ink, 1.35);
+  stroke(c, `M98 ${STANDARD_SKILL_RULE_Y}H609 M289 891H351`, ink, 1);
   for (const [x, y] of R_RIVETS) drawRivet(c, x, y, 3.2, ink);
-  for (let i = 0; i < 8; i++) {
-    const x = 537 + i * 8;
-    stroke(c, `M${x} 678l-3 ${i % 3 ? 5 : 9}`, ink, 1.4);
-  }
   c.restore();
 }
 function standardPortrait(c, subject, rank = 0) {
   if (rank === 1) {
     c.save();
     clipTitaniumWindow(c);
-    if (subject.transparent) drawStandardSubject(c, subject, 18, 22, 604, 575, R_WINDOW_TOP + 2);
+    if (subject.transparent) drawStandardSubject(c, subject, 18, 22, 604, 856, 20);
     else {
       c.clip(R_PAINTING_PATH);
-      drawStandardSubject(c, subject, 50, 88, 540, 468);
+      drawStandardSubject(c, subject, 50, 73, 540, 603);
     }
     c.restore();
     return;
   }
-  if (subject.transparent) drawStandardSubject(c, subject, 0, 19, 640, 597, 10);
-  else drawStandardSubject(c, subject, 58, 92, 524, 490);
+  if (subject.transparent) drawStandardSubject(c, subject, 0, 19, 640, 872, 10);
+  else drawStandardSubject(c, subject, 58, 73, 524, 603);
 }
 function insetTitaniumPainting(c) {
   c.save();
@@ -1515,7 +1503,7 @@ function paintArchiveFoilArea(canvas, subject, pending) {
   c.clearRect(0, 0, 640, 896);
   c.fillStyle = "#fff";
   if (!pending) {
-    c.fill(new Path2D("M0 66H286L311 0H493L461 99H640V539H564L537 563H209L166 592H0Z"));
+    c.fill(N_FOIL_PATH);
     c.globalCompositeOperation = "destination-out";
     if (subject) standardPortrait(c, subject);
     else c.fillRect(166, 230, 304, 177);
@@ -1600,7 +1588,7 @@ function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, time = 0)
     wc.setTransform(1, 0, 0, 1, 0, 0);
     wc.clearRect(0, 0, 640, 896);
     wc.save();
-    clipTitaniumWindow(wc);
+    wc.clip(R_FOIL_PATH);
     wc.globalAlpha = viewGate;
     const wash = linear(wc, 60 + shift, 20, 580 + shift, 590, [
       [0, "#44ebff00"],
@@ -1611,7 +1599,7 @@ function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, time = 0)
       [1, "#44ebff00"]
     ]);
     wc.fillStyle = wash;
-    wc.fillRect(0, 0, 640, 610);
+    wc.fillRect(0, 0, 640, 720);
     wc.restore();
     if (subject) {
       wc.save();
@@ -1652,29 +1640,31 @@ function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, time = 0)
   silverStamp(c, rimPrism);
   c.restore();
 }
-var TITANIUM_ACCENT, R_BRIDGE, R_WINDOW_TOP, R_WINDOW_PATH, R_MATTE_PATH, R_OUTER_FRAME_PATH, R_BEVEL_LIP_PATH, R_BEVEL_RIM_PATH, R_PANEL_PATH, R_BRIDGE_PATH, R_TOP_PLATE_PATH, R_BADGE_HOUSING_PATH, R_BADGE_PLATE_PATH, R_STAT_RAIL_PATH, R_STAT_SOCKET_PATH, R_PAINTING_PATH, R_PAINTING_CLIPS, R_RIVETS, titanium, polishedPlate, serialPlate, classMarks, brushPaths, panel, titaniumWindowScratch;
+var TITANIUM_ACCENT, STANDARD_PREFIX_Y, STANDARD_SKILL_RULE_Y, panelEdge, panelPath, exposedEdge, N_FOIL_PATH, R_FOIL_PATH, R_WINDOW_PATH, R_MATTE_PATH, R_OUTER_FRAME_PATH, R_BEVEL_LIP_PATH, R_BEVEL_RIM_PATH, R_BRIDGE_PATH, R_TOP_PLATE_PATH, R_BADGE_HOUSING_PATH, R_BADGE_PLATE_PATH, R_PAINTING_PATH, R_PAINTING_CLIPS, R_RIVETS, titanium, polishedPlate, serialPlate, classMarks, brushPaths, titaniumWindowScratch;
 var init_standardPrint = __esm({
   "../scene/standardPrint.js"() {
     init_thumbnailCanvas();
     init_subjectArt();
     TITANIUM_ACCENT = "#8ed2ff";
-    R_BRIDGE = "M12 597H167L210 568H535L565 543H628";
-    R_WINDOW_TOP = 18;
-    R_WINDOW_PATH = new Path2D(`M314.2 ${R_WINDOW_TOP}H486L456 112H622V543H565L535 568H210L167 597H18V72H290Z`);
+    STANDARD_PREFIX_Y = 701;
+    STANDARD_SKILL_RULE_Y = 817;
+    panelEdge = "M9 720H87L109 706H516L534 696H631";
+    panelPath = new Path2D(panelEdge + "V887H9Z");
+    exposedEdge = `V720H30V703H106L114 ${STANDARD_PREFIX_Y - 17}H385V706H516L534 696`;
+    N_FOIL_PATH = new Path2D("M9 48" + exposedEdge + "H631V81H523L546 9H190L176 48Z");
+    R_FOIL_PATH = new Path2D("M18 56" + exposedEdge + "H622V89H515L538 18H198L184 56Z");
+    R_WINDOW_PATH = new Path2D("M18 18H622V878H18Z");
     R_MATTE_PATH = new Path2D("M0 0H640V896H0Z");
-    R_MATTE_PATH.addPath(R_WINDOW_PATH);
+    R_MATTE_PATH.addPath(R_FOIL_PATH);
     R_OUTER_FRAME_PATH = new Path2D("M2 2H638V894H2Z M44 12H608L628 32V852L596 884H44L12 852V44Z");
-    R_BEVEL_LIP_PATH = new Path2D("M12 72H18V595H12Z M314 12H488L486 18H312Z M622 112H628V543H622Z");
-    R_BEVEL_RIM_PATH = "M17 77V570L29 585 M316 17H485 M622 115V528L610 539 M44 12L12 44 M12 852L44 884 M596 884L628 852";
-    R_PANEL_PATH = new Path2D(R_BRIDGE + "V884H12Z");
-    R_BRIDGE_PATH = new Path2D("M12 594H166L209 565H534L564 540H628V546H566L536 571H211L168 600H12Z");
-    R_TOP_PLATE_PATH = new Path2D("M14 14H316L290 72H14Z");
-    R_BADGE_HOUSING_PATH = new Path2D("M488 12H628V112H456Z");
-    R_BADGE_PLATE_PATH = new Path2D("M506 17H621L605 70H490Z");
-    R_STAT_RAIL_PATH = new Path2D("M12 791H36L46 797H594L604 791H628V805H605L595 802H45L35 805H12Z");
-    R_STAT_SOCKET_PATH = new Path2D("M300 821H336L340 825V853L336 857H304L300 853Z M304 825H336V853H304Z");
-    R_PAINTING_PATH = new Path2D("M60 88H580L590 98V546L580 556H60L50 546V98Z");
-    R_PAINTING_CLIPS = new Path2D("M46 104V94L56 84H84L80 91H60L53 98V104Z M556 84H584L594 94V104H587V98L580 91H560Z M46 540H53V546L60 553H80L84 560H56L46 550Z M587 540H594V550L584 560H556L560 553H580L587 546Z");
+    R_BEVEL_LIP_PATH = new Path2D("M12 12H628V884H12Z M18 18V878H622V18Z");
+    R_BEVEL_RIM_PATH = "M18 57V718 M199 18H537 M622 90V694 M44 12L12 44 M12 852L44 884 M596 884L628 852";
+    R_BRIDGE_PATH = new Path2D("M18 718H86L108 704H515L533 694H622V698H535L517 708H110L88 722H18Z");
+    R_TOP_PLATE_PATH = new Path2D("M17 17H198L184 56H17Z");
+    R_BADGE_HOUSING_PATH = new Path2D("M538 16H624V89H515Z");
+    R_BADGE_PLATE_PATH = new Path2D("M542 17H623V64H527Z");
+    R_PAINTING_PATH = new Path2D("M60 73H580L590 83V666L580 676H60L50 666V83Z");
+    R_PAINTING_CLIPS = new Path2D("M46 89V79L56 69H84L80 76H60L53 83V89Z M556 69H584L594 79V89H587V83L580 76H560Z M46 660H53V666L60 673H80L84 680H56L46 670Z M587 660H594V670L584 680H556L560 673H580L587 666Z");
     R_RIVETS = [[18, 23], [627, 13], [18, 875], [622, 875]];
     titanium = [[0, "#596679"], [0.29, "#8e9eaf"], [0.49, "#c8d4e0"], [0.56, "#9aa8ba"], [0.74, "#728194"], [1, "#536073"]];
     polishedPlate = [[0, "#596679"], [0.25, "#b6c5d4"], [0.45, "#edf4fb"], [0.51, "#c2cfdd"], [0.76, "#8e9eaf"], [1, "#c8d4e0"]];
@@ -1687,7 +1677,6 @@ var init_standardPrint = __esm({
       ex: "M0 -118L112 -13L0 119L-112 -13ZM-112 -13H112M0 -118L-38 -13L0 119L38 -13Z"
     };
     brushPaths = /* @__PURE__ */ new Map();
-    panel = "M0 601H167L210 572H535L565 547H640V805H0Z";
   }
 });
 
@@ -3801,7 +3790,7 @@ function statNumber(c, value, roll, x, y, size, color, width5, align = "left") {
   const digits = String(Math.ceil(roll)).length;
   font(c, size, 800, MONO);
   const advance = Math.min(c.measureText("0").width, width5 / digits);
-  const left = align === "right" ? x - digits * advance : x;
+  const left = x - digits * advance * (align === "right" ? 1 : align === "center" ? 0.5 : 0);
   c.save();
   c.beginPath();
   c.rect(left, y - size * 0.82, digits * advance, size);
@@ -3817,28 +3806,10 @@ function statNumber(c, value, roll, x, y, size, color, width5, align = "left") {
   }
   c.restore();
 }
-function stat(c, label, value, center, y, foil = false, roll) {
-  const text2 = String(roll == null ? value ?? 0 : Math.ceil(roll));
-  font(c, 48, 800, MONO);
-  const numberWidth = Math.min(132, c.measureText(text2).width);
-  const labelWidth = 49, gap = 11, left = center - (labelWidth + gap + numberWidth) / 2;
-  cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5);
-  type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: "center" });
-  statNumber(c, value ?? 0, roll, left + labelWidth + gap, y + 2, 48, foil ? opalInk2(c, left, y) : WHITE, numberWidth);
-}
-function bottomPlate(c, card, hideStats, rank) {
-  if (rank === 0) {
-    rect(c, "#5c636d", 0, 797, WIDTH2, 99);
-    rect(c, "#0b0b0c", 0, 800, WIDTH2, 85);
-    rect(c, "#929ba7", 319, 812, 2, 56);
-    rect(c, "#171a1f", 309, 823, 22, 33);
-  } else rect(c, "#080c12", 302, 823, 36, 32);
-  barcode(c, 303, 831, 34, 15, 878, "#747b87");
-  if (!hideStats) {
-    stat(c, "ATK", card.atk, 161, 853);
-    stat(c, "HP", card.hp, 479, 853);
+function standardStats(c, atk, hp, foil = false, roll) {
+  for (const [x, value, reel] of [[standardAtkX, atk, roll?.atk], [standardHpX, hp, roll?.hp]]) {
+    statNumber(c, value ?? 0, reel, x, 769, 42, foil ? opalInk2(c, x - 46, 769) : WHITE, 91, "center");
   }
-  if (rank === 0) rect(c, BLACK, 0, 885, WIDTH2, 11);
 }
 function opalInk2(c, x, y) {
   const ink = c.createLinearGradient(x, y - 28, x + 92, y + 6);
@@ -3854,17 +3825,17 @@ function opalInk2(c, x, y) {
 }
 function breakDiamonds(c, card, rank, foil = false) {
   const level = Math.min(5, Math.max(0, Number(card.breaks) || 0));
-  const fifth = rank < 2 ? 617 : WIDTH2 - (rank === 4 ? 45 : 31);
-  const y = rank < 2 ? 85 : 86, step = rank < 2 ? 31 : 16;
-  const rx = rank < 2 ? 8 : 5.8, ry = rank < 2 ? 7 : 5.8;
+  const fifth = rank < 2 ? 612 - rank * 8 : WIDTH2 - (rank === 4 ? 45 : 31);
+  const y = rank < 2 ? 68 + rank * 8 : 86;
+  const radius = rank < 2 ? 5.6 : 5.8;
   c.save();
   for (let i = 0; i < 5; i++) {
-    const x = fifth - (4 - i) * step;
+    const x = fifth - (4 - i) * 16;
     c.beginPath();
-    c.moveTo(x, y - ry);
-    c.lineTo(x + rx, y);
-    c.lineTo(x, y + ry);
-    c.lineTo(x - rx, y);
+    c.moveTo(x, y - radius);
+    c.lineTo(x + radius, y);
+    c.lineTo(x, y + radius);
+    c.lineTo(x - radius, y);
     c.closePath();
     if (i < level) {
       c.fillStyle = foil ? opalInk2(c, x - 28, y) : rank >= 3 ? "#ffe1a8" : "#e2edf9";
@@ -3876,8 +3847,8 @@ function breakDiamonds(c, card, rank, foil = false) {
       c.strokeStyle = foil ? "#fcf5ff" : "#ffffffaa";
       c.lineWidth = 0.8;
     } else {
-      c.strokeStyle = "#abbacd99";
-      c.lineWidth = 1.45;
+      c.strokeStyle = rank < 2 ? "#dbe4f3bf" : "#abbacd99";
+      c.lineWidth = rank < 2 ? 1.6 : 1.45;
     }
     c.stroke();
   }
@@ -3886,20 +3857,20 @@ function breakDiamonds(c, card, rank, foil = false) {
 function cardNameLayout(c, name2, rank, foil) {
   const standard = rank < 2;
   const inset = rank === 4 ? 45 : 32;
-  const x = standard ? 123 : inset;
-  const y = standard ? 666 : 798;
-  const size = standard ? 53 : 44;
-  const width5 = standard ? 479 : WIDTH2 - inset * 2 - 180;
+  const x = standard ? 112 : inset;
+  const y = standard ? 766 : 798;
+  const size = standard ? 47 : 44;
+  const width5 = standard ? 272 : WIDTH2 - inset * 2 - 180;
   font(c, size, 900);
   const measured = c.measureText(name2).width;
-  const wraps = standard && (measured > 580 || foil && name2.includes("\n"));
-  const wrapped = wraps ? fitParagraph(c, name2, width5, 65, 40, 850) : null;
+  const wraps = standard && (measured > width5 * 1.25 || foil && name2.includes("\n"));
+  const wrapped = wraps ? fitParagraph(c, name2, width5, 56, 32, 850) : null;
   const inkWidth = wrapped ? Math.max(...wrapped.lines.map((line2) => c.measureText(line2).width)) : measured;
   return { x, y, size, width: width5, wrapped, inkWidth: Math.min(inkWidth, width5) };
 }
 function printCardName(c, name2, rank, foil, ink = WHITE, layout = cardNameLayout(c, name2, rank, foil)) {
   const { x, y, size, width: width5, wrapped } = layout;
-  if (wrapped) printParagraph(c, wrapped, x, 613, width5, ink);
+  if (wrapped) printParagraph(c, wrapped, x, 723, width5, ink);
   else type(c, name2, x, y, size, ink, { weight: 900, width: width5 });
   return layout;
 }
@@ -3910,7 +3881,7 @@ function reflectCardName(c, card, rank, time, sweep) {
   const name2 = cardTitleParts(card).name, layout = cardNameLayout(c, name2, rank, true);
   if (!layout.inkWidth) return;
   const middle = layout.x + (1.84 * pass - 0.42) * layout.inkWidth;
-  const radius = layout.inkWidth * 0.34, y = rank < 2 ? 641 : 771.5;
+  const radius = layout.inkWidth * 0.34, y = rank < 2 ? 746 : 771.5;
   const ink = c.createLinearGradient(middle - radius, y - radius * 0.24, middle + radius, y + radius * 0.24);
   for (const [stop, color] of [[0, "#66efff00"], [0.22, "#66efff"], [0.38, "#fff5c4"], [0.52, "#c280ff"], [0.76, "#ff87c7"], [1, "#ff87c700"]]) ink.addColorStop(stop, color);
   printCardName(c, name2, rank, true, ink, layout);
@@ -3929,8 +3900,7 @@ function drawKiraHud(c, card, rank, sweep, values, roll) {
   const foil = sweep >= 0.48;
   if (sweep >= 0.96 && card.breaks >= 5) breakDiamonds(c, card, rank, true);
   if (rank < 2) {
-    stat(c, "ATK", atk, 161, 853, foil, roll?.atk);
-    stat(c, "HP", hp, 479, 853, foil, roll?.hp);
+    standardStats(c, atk, hp, foil, roll);
   } else {
     const right = WIDTH2 - (rank === 4 ? 45 : 32);
     fullArtStat(c, atk, right, 803, foil, roll?.atk);
@@ -4032,8 +4002,36 @@ function gradeCorners(c, card, rank) {
   }
   if (!card.revealInk) breakDiamonds(c, card, rank);
 }
+function standardSkill(c, effect) {
+  const text2 = String(effect || ""), width5 = 574, ink = "#d3dbe6";
+  if (!text2) return;
+  const fallback = () => paragraph(c, text2, 33, 823, width5, 56, 22, ink, 550);
+  if (text2.includes("\n")) return fallback();
+  font(c, 22, 550);
+  let lines = [text2], widest = c.measureText(text2).width;
+  if (widest > width5) {
+    for (const match of text2.matchAll(/[，；：]|概率|\d+次|(?=并|造成)/gu)) {
+      const end = match.index + match[0].length;
+      const a = text2.slice(0, end), b = text2.slice(end);
+      const span = Math.max(c.measureText(a).width, c.measureText(b).width);
+      if (span <= width5 && a.length >= b.length && /[，；：]$/.test(a)) {
+        lines = [a, b];
+        widest = span;
+        break;
+      }
+      if (span < widest) {
+        lines = [a, b];
+        widest = span;
+      }
+    }
+    if (widest > width5 * 1.2) return fallback();
+  }
+  const size = Math.min(22, Math.round(22 * width5 / widest));
+  lines.forEach((line2, i) => type(c, line2, 33, 846 + (size - 22) * 0.5 + i * 26, size, ink, { width: width5, weight: 550 }));
+}
 function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
-  const rank = rarity(card), seed = seedFor(card.id || card.name), ink = INKS[rank], series = Number(card.seriesId) || 1;
+  const rank = rarity(card), seed = seedFor(card.id || card.name), series = Number(card.seriesId) || 1;
+  const offset = rank * 8, accent = rank === 1 ? TITANIUM_ACCENT : ACID;
   const separateStats = separateFoil || card.revealInk;
   const legacyPainting = Boolean(subject && !subject.transparent);
   standardGround(c, card, rank, fibres);
@@ -4043,8 +4041,8 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   if (card.artStatus === "pending") {
     c.save();
     if (rank === 1) clipTitaniumWindow(c);
-    rect(c, card.previewUrl ? "#08323d40" : "#071b28bb", 0, 0, WIDTH2, 608);
-    for (let i = 110; i < 572; i += 11) rect(c, "rgba(19,236,246,.15)", 0, i, WIDTH2, 1);
+    rect(c, card.previewUrl ? "#08323d40" : "#071b28bb", 0, 0, WIDTH2, 720);
+    for (let i = 110; i < 700; i += 11) rect(c, "rgba(19,236,246,.15)", 0, i, WIDTH2, 1);
     const pct = Math.round(Math.max(0, Math.min(1, Number(card.artProgress) || 0)) * 100);
     const y = 442 - pct * 2.8;
     rect(c, "#11e8ff65", 0, y - 10, WIDTH2, 10);
@@ -4055,43 +4053,38 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
     type(c, "显影中", 59, 506, 12, WHITE);
     c.restore();
   }
-  if (rank === 1) {
-    shadeTitaniumWindow(c);
-    standardPanel(c, rank);
-    bottomPlate(c, card, separateStats, rank);
-    drawTitaniumArmor(c, legacyPainting);
-  } else {
-    shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE);
-  }
-  barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK);
-  type(c, "SERIES " + String(series).padStart(2, "0"), rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true });
-  type(c, card.number || "—", rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 });
-  if (rank === 0) {
-    shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK);
-    cut(c, 493, 11, 132, 62, "#e7e7e7", 17);
-    type(c, "N", 558, 59, 46, BLACK, { align: "center", weight: 900 });
-    standardPanel(c, rank);
-    shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink);
-  }
+  if (rank === 1) shadeTitaniumWindow(c);
+  standardPanel(c, rank);
+  if (rank === 1) drawTitaniumArmor(c, legacyPainting);
+  barcode(c, 22 + offset, 20 + offset, 37, 18, seed, BLACK);
+  type(c, "S" + String(series).padStart(2, "0"), 64 + offset, 35 + offset, 17, "#3e4b58", { mono: true, width: 30 });
+  cut(c, 94 + offset, 19 + offset, 6.5, 20, "#1220317d", 5);
+  type(c, card.number || "—", 104 + offset, 36 + offset, 19, BLACK, { mono: true, width: 69 });
+  type(c, RANKS[rank], 585 - offset, 47 + offset, 40, BLACK, { align: "center", weight: 900 });
   const { prefix, name: name2 } = cardTitleParts(card);
-  cut(c, 24, 607, 88, 65, "#2a303a", 11);
-  if (badge) drawContain(c, badge, 27, 594, 82, 82);
-  else type(c, classNames[card.classId] || "特殊", 69, 646, 25, WHITE, { align: "center" });
+  cut(c, 29, 725, 74, 54, rank === 1 ? "#0e1721" : "#242a33", 11);
+  if (badge) drawContain(c, badge, 26, 703, 80, 80);
+  else type(c, classNames[card.classId] || "特殊", 66, 760, 23, WHITE, { align: "center", width: 56 });
   if (prefix) {
-    font(c, 17, 800);
-    const w = Math.min(190, Math.max(69, c.measureText(prefix).width + 22));
-    cut(c, 126, 587, w, 25, ink, 6);
-    type(c, prefix, 137, 605, 16, BLACK, { width: w - 21 });
+    const scale = 1.2;
+    font(c, 18 * scale, 850);
+    const width5 = Math.min(272, Math.max(89 * scale, c.measureText(prefix).width + 24 * scale));
+    cut(c, 113, STANDARD_PREFIX_Y - 13.5 * scale, width5, 27 * scale, rank === 1 ? "#92d5ff" : "#ecf0f5", 8 * scale);
+    type(c, prefix, 113 + width5 / 2, STANDARD_PREFIX_Y + 6.5 * scale, 18 * scale, BLACK, { align: "center", width: width5 - 24 * scale, weight: 850 });
   }
   printCardName(c, name2, rank, card.isFoil);
-  rect(c, "#424a56", 31, 683, 577, 2);
-  if (rank === 1) shape(c, [31, 683, 75, 683, 72, 687, 31, 687], ink);
-  else rect(c, ACID, 31, 683, 43, 3);
-  type(c, "SKILL", 33, 716, 15, SILVER, { mono: true });
-  type(c, card.skillName || "—", 106, 719, 29, WHITE, { width: 489, weight: 850 });
-  paragraph(c, card.skillEffect, 32, 735, 576, 55, 22, "#e0e5ec");
+  for (const x of [395, 494]) cut(c, x, 718, 16.5, 57, "#bbcde355", 15);
+  type(c, "ATK", standardAtkX, 732, 19, accent, { mono: true, align: "center" });
+  type(c, "HP", standardHpX, 732, 19, accent, { mono: true, align: "center" });
+  if (!separateStats) standardStats(c, card.atk, card.hp);
+  cut(c, 32, 786, 76, 24, "#2a333f", 7);
+  type(c, "SKILL", 70, 804, 16, WHITE, { mono: true, align: "center", width: 58 });
+  type(c, card.skillName || "—", 119, 809, 27, accent, { width: 490, weight: 850 });
+  rect(c, "#acc3de75", 32, STANDARD_SKILL_RULE_Y, 577, 1.5);
+  rect(c, accent, 32, STANDARD_SKILL_RULE_Y, 66, 2);
+  for (let i = 0; i < 5; i++) cut(c, 570 + i * 7, STANDARD_SKILL_RULE_Y - 4, 4.5, 9, "#b5c4d5be", 3);
+  standardSkill(c, card.skillEffect);
   if (rank === 1) silverStamp(c, chrome(c, 0, HEIGHT2, WIDTH2, -HEIGHT2));
-  else bottomPlate(c, card, separateStats, rank);
   gradeCorners(c, card, rank);
 }
 function packPrint(c, { id: series, accent, name: name2 }, img) {
@@ -4810,7 +4803,7 @@ function createPrints({ loadImage, imageBudget, resourceBudget } = {}) {
     }
   };
 }
-var RANKS, INKS, TITLES, SERIES_COLOR, WIDTH2, HEIGHT2, urNumberBounds, urNumberUv, BLACK, GRAPHITE, SILVER, WHITE, ACID, CYAN, SANS, MONO, ImageBank, urCaptionShade;
+var RANKS, INKS, TITLES, SERIES_COLOR, WIDTH2, HEIGHT2, urNumberBounds, urNumberUv, BLACK, GRAPHITE, SILVER, WHITE, ACID, CYAN, SANS, MONO, standardAtkX, standardHpX, ImageBank, urCaptionShade;
 var init_print = __esm({
   "../scene/print.js"() {
     init_thumbnailCanvas();
@@ -4854,6 +4847,8 @@ var init_print = __esm({
     CYAN = "#00f0ff";
     SANS = '"Deck Display","Bahnschrift","Arial","Microsoft YaHei","PingFang SC",system-ui,sans-serif';
     MONO = '"Cascadia Mono","Consolas","SFMono-Regular",monospace';
+    standardAtkX = 454;
+    standardHpX = 557;
     ImageBank = class {
       constructor(loadImage, imageBudget = 160 * 1024 * 1024, resourceBudget) {
         this.images = /* @__PURE__ */ new Map();
@@ -10405,5 +10400,5 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "7326713f1aaef8fed8a1779caf887b70d9310494fdf7a62cfe527cdb0e27ae83";
+const thumbnailPrintRevision = "f9bed14aa111e256d7d447cfcf7bfd076a62bae4ddaa07d5694631fb1ce4b3a0";
 const thumbnailAssetVersions = {"./assets/street/saber.png":"3004bb4d7808fb15115ac7851e032ff2ea3f6356b93d6bab690adf3f22b3fb42","./assets/street/caster.png":"0d7f71994a47d4acec10f3134153d3d74a507d4380986fab9cab349ec2e088cc","./assets/street/shielder.png":"5d94412e4bc76e164e0ecd5d63283b9c8e9d10a75f51687cec83146e3d416c46","./assets/street/ranger.png":"c72d212bf12265fb95214488c5471d5145e55a36dfe033034b568de0db2b00dd","./assets/street/ex.png":"cc6eb45417f1a6b61a719211634f57b3a9937edba482acbe79ad8756c623ff2a","./assets/series-1.webp":"1c0ccce5c0b9196db5d14ff860926052a2f7907ab0cd6934fcd0f053700e6e69","./assets/series-2.webp":"d4cd89ade72dc4355cf3cbc468214db1c74d54c6f56bf3a391dfb4f24671ad9b","./assets/series-3.webp":"77c9bd537ecb12e021ee62b2b7169322ca90b07eea606fd415cb302df91607ed","./assets/series-4.webp":"1954026a78bc64fb3e55e6e45e674817e15e72251cd8b68c631d972bc1dd5fd5"};

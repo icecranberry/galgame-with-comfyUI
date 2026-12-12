@@ -9,7 +9,8 @@ import { registerUrFeatures, engraveUrSubjectAsync } from './urSubjectEtching.js
 import { ResourceBudget, canvasBytes } from './resourceBudget.js'
 import { drawUrBezel } from './urBezel.js'
 import { drawBreakoutSubject, drawSubject, subjectArt } from './subjectArt.js'
-import { TITANIUM_ACCENT, paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim,
+import { TITANIUM_ACCENT, STANDARD_PREFIX_Y, STANDARD_SKILL_RULE_Y,
+  paperFibres, standardGround, standardPanel, standardPortrait, archiveTrim,
   clipTitaniumWindow, shadeTitaniumWindow, insetTitaniumPainting, drawTitaniumArmor, silverStamp,
   paintSpotPlate, paintArchiveFoilArea, reflectStandardFront, drawTitaniumKiraFoil } from './standardPrint.js'
 import { drawArchiveFoil } from './archiveFoil.js'
@@ -217,7 +218,7 @@ function statNumber(c, value, roll, x, y, size, color, width, align = 'left') {
   const digits = String(Math.ceil(roll)).length
   font(c,size,800,MONO)
   const advance = Math.min(c.measureText('0').width,width/digits)
-  const left = align === 'right' ? x-digits*advance : x
+  const left = x - digits * advance * (align === 'right' ? 1 : align === 'center' ? .5 : 0)
   c.save()
   c.beginPath()
   c.rect(left,y-size*.82,digits*advance,size)
@@ -233,28 +234,11 @@ function statNumber(c, value, roll, x, y, size, color, width, align = 'left') {
   }
   c.restore()
 }
-function stat(c, label, value, center, y, foil = false, roll) {
-  const text = String(roll == null ? (value ?? 0) : Math.ceil(roll))
-  font(c, 48, 800, MONO)
-  const numberWidth = Math.min(132, c.measureText(text).width)
-  const labelWidth = 49, gap = 11, left = center - (labelWidth + gap + numberWidth) / 2
-  cut(c, left, y - 28, labelWidth, 29, GRAPHITE, 5)
-  type(c, label, left + labelWidth / 2, y - 7, 16, WHITE, { mono: true, align: 'center' })
-  statNumber(c,value ?? 0,roll,left+labelWidth+gap,y+2,48,foil ? opalInk(c,left,y) : WHITE,numberWidth)
-}
-function bottomPlate(c, card, hideStats, rank) {
-  if (rank === 0) {
-    rect(c, '#5c636d', 0, 797, WIDTH, 99)
-    rect(c, '#0b0b0c', 0, 800, WIDTH, 85)
-    rect(c, '#929ba7', 319, 812, 2, 56)
-    rect(c, '#171a1f', 309, 823, 22, 33)
-  } else rect(c, '#080c12', 302, 823, 36, 32)
-  barcode(c, 303, 831, 34, 15, 878, '#747b87')
-  if (!hideStats) {
-    stat(c, 'ATK', card.atk, 161, 853)
-    stat(c, 'HP', card.hp, 479, 853)
+const standardAtkX = 454, standardHpX = 557
+function standardStats(c, atk, hp, foil = false, roll) {
+  for (const [x, value, reel] of [[standardAtkX, atk, roll?.atk], [standardHpX, hp, roll?.hp]]) {
+    statNumber(c, value ?? 0, reel, x, 769, 42, foil ? opalInk(c, x - 46, 769) : WHITE, 91, 'center')
   }
-  if (rank === 0) rect(c, BLACK, 0, 885, WIDTH, 11)
 }
 function opalInk(c, x, y) {
   const ink = c.createLinearGradient(x, y - 28, x + 92, y + 6)
@@ -264,17 +248,17 @@ function opalInk(c, x, y) {
 }
 function breakDiamonds(c, card, rank, foil = false) {
   const level = Math.min(5, Math.max(0, Number(card.breaks) || 0))
-  const fifth = rank < 2 ? 617 : WIDTH - (rank === 4 ? 45 : 31)
-  const y = rank < 2 ? 85 : 86, step = rank < 2 ? 31 : 16
-  const rx = rank < 2 ? 8 : 5.8, ry = rank < 2 ? 7 : 5.8
+  const fifth = rank < 2 ? 612 - rank * 8 : WIDTH - (rank === 4 ? 45 : 31)
+  const y = rank < 2 ? 68 + rank * 8 : 86
+  const radius = rank < 2 ? 5.6 : 5.8
   c.save()
   for (let i = 0; i < 5; i++) {
-    const x = fifth - (4 - i) * step
+    const x = fifth - (4 - i) * 16
     c.beginPath()
-    c.moveTo(x, y - ry)
-    c.lineTo(x + rx, y)
-    c.lineTo(x, y + ry)
-    c.lineTo(x - rx, y)
+    c.moveTo(x, y - radius)
+    c.lineTo(x + radius, y)
+    c.lineTo(x, y + radius)
+    c.lineTo(x - radius, y)
     c.closePath()
     if (i < level) {
       c.fillStyle = foil ? opalInk(c, x - 28, y) : rank >= 3 ? '#ffe1a8' : '#e2edf9'
@@ -286,8 +270,8 @@ function breakDiamonds(c, card, rank, foil = false) {
       c.strokeStyle = foil ? '#fcf5ff' : '#ffffffaa'
       c.lineWidth = .8
     } else {
-      c.strokeStyle = '#abbacd99'
-      c.lineWidth = 1.45
+      c.strokeStyle = rank < 2 ? '#dbe4f3bf' : '#abbacd99'
+      c.lineWidth = rank < 2 ? 1.6 : 1.45
     }
     c.stroke()
   }
@@ -296,21 +280,21 @@ function breakDiamonds(c, card, rank, foil = false) {
 function cardNameLayout(c, name, rank, foil) {
   const standard = rank < 2
   const inset = rank === 4 ? 45 : 32
-  const x = standard ? 123 : inset
-  const y = standard ? 666 : 798
-  const size = standard ? 53 : 44
-  const width = standard ? 479 : WIDTH - inset * 2 - 180
+  const x = standard ? 112 : inset
+  const y = standard ? 766 : 798
+  const size = standard ? 47 : 44
+  const width = standard ? 272 : WIDTH - inset * 2 - 180
   font(c, size, 900)
   const measured = c.measureText(name).width
-  const wraps = standard && (measured > 580 || (foil && name.includes('\n')))
-  const wrapped = wraps ? fitParagraph(c, name, width, 65, 40, 850) : null
+  const wraps = standard && (measured > width * 1.25 || (foil && name.includes('\n')))
+  const wrapped = wraps ? fitParagraph(c, name, width, 56, 32, 850) : null
   const inkWidth = wrapped ? Math.max(...wrapped.lines.map(line => c.measureText(line).width)) : measured
   return { x, y, size, width, wrapped, inkWidth:Math.min(inkWidth,width) }
 }
 
 function printCardName(c, name, rank, foil, ink = WHITE, layout = cardNameLayout(c,name,rank,foil)) {
   const { x, y, size, width, wrapped } = layout
-  if (wrapped) printParagraph(c, wrapped, x, 613, width, ink)
+  if (wrapped) printParagraph(c, wrapped, x, 723, width, ink)
   else type(c, name, x, y, size, ink, { weight: 900, width })
   return layout
 }
@@ -322,7 +306,7 @@ function reflectCardName(c, card, rank, time, sweep) {
   const name = cardTitleParts(card).name, layout = cardNameLayout(c,name,rank,true)
   if (!layout.inkWidth) return
   const middle = layout.x + (1.84*pass-.42)*layout.inkWidth
-  const radius = layout.inkWidth*.34, y = rank < 2 ? 641 : 771.5
+  const radius = layout.inkWidth*.34, y = rank < 2 ? 746 : 771.5
   const ink = c.createLinearGradient(middle-radius,y-radius*.24,middle+radius,y+radius*.24)
   for (const [stop,color] of [[0,'#66efff00'],[.22,'#66efff'],[.38,'#fff5c4'],[.52,'#c280ff'],[.76,'#ff87c7'],[1,'#ff87c700']]) ink.addColorStop(stop,color)
   printCardName(c,name,rank,true,ink,layout)
@@ -344,8 +328,7 @@ function drawKiraHud(c, card, rank, sweep, values, roll) {
   const foil = sweep >= .48
   if (sweep >= .96 && card.breaks >= 5) breakDiamonds(c, card, rank, true)
   if (rank < 2) {
-    stat(c, 'ATK', atk, 161, 853, foil, roll?.atk)
-    stat(c, 'HP', hp, 479, 853, foil, roll?.hp)
+    standardStats(c, atk, hp, foil, roll)
   } else {
     const right = WIDTH - (rank === 4 ? 45 : 32)
     fullArtStat(c, atk, right, 803, foil, roll?.atk)
@@ -447,8 +430,39 @@ function gradeCorners(c, card, rank) {
   }
   if (!card.revealInk) breakDiamonds(c, card, rank)
 }
+
+// Prefer a clause boundary to splitting a number, its unit or the action it modifies.
+function standardSkill(c, effect) {
+  const text = String(effect || ''), width = 574, ink = '#d3dbe6'
+  if (!text) return
+  const fallback = () => paragraph(c, text, 33, 823, width, 56, 22, ink, 550)
+  if (text.includes('\n')) return fallback()
+  font(c, 22, 550)
+  let lines = [text], widest = c.measureText(text).width
+  if (widest > width) {
+    for (const match of text.matchAll(/[，；：]|概率|\d+次|(?=并|造成)/gu)) {
+      const end = match.index + match[0].length
+      const a = text.slice(0, end), b = text.slice(end)
+      const span = Math.max(c.measureText(a).width, c.measureText(b).width)
+      if (span <= width && a.length >= b.length && /[，；：]$/.test(a)) {
+        lines = [a, b]
+        widest = span
+        break
+      }
+      if (span < widest) {
+        lines = [a, b]
+        widest = span
+      }
+    }
+    if (widest > width * 1.2) return fallback()
+  }
+  const size = Math.min(22, Math.round(22 * width / widest))
+  lines.forEach((line, i) => type(c, line, 33, 846 + (size - 22) * .5 + i * 26, size, ink, { width, weight: 550 }))
+}
+
 function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
-  const rank = rarity(card), seed = seedFor(card.id || card.name), ink = INKS[rank], series = Number(card.seriesId) || 1
+  const rank = rarity(card), seed = seedFor(card.id || card.name), series = Number(card.seriesId) || 1
+  const offset = rank * 8, accent = rank === 1 ? TITANIUM_ACCENT : ACID
   const separateStats = separateFoil || card.revealInk
   const legacyPainting = Boolean(subject && !subject.transparent)
   standardGround(c, card, rank, fibres)
@@ -458,8 +472,8 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   if (card.artStatus === 'pending') {
     c.save()
     if (rank === 1) clipTitaniumWindow(c)
-    rect(c, card.previewUrl ? '#08323d40' : '#071b28bb', 0, 0, WIDTH, 608)
-    for (let i = 110; i < 572; i += 11) rect(c, 'rgba(19,236,246,.15)', 0, i, WIDTH, 1)
+    rect(c, card.previewUrl ? '#08323d40' : '#071b28bb', 0, 0, WIDTH, 720)
+    for (let i = 110; i < 700; i += 11) rect(c, 'rgba(19,236,246,.15)', 0, i, WIDTH, 1)
     const pct = Math.round(Math.max(0, Math.min(1, Number(card.artProgress) || 0)) * 100)
     const y = 442 - pct * 2.8
     rect(c, '#11e8ff65', 0, y - 10, WIDTH, 10)
@@ -470,43 +484,40 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
     type(c, '显影中', 59, 506, 12, WHITE)
     c.restore()
   }
-  if (rank === 1) {
-    shadeTitaniumWindow(c)
-    standardPanel(c, rank)
-    bottomPlate(c, card, separateStats, rank)
-    drawTitaniumArmor(c, legacyPainting)
-  } else {
-    shape(c, [0, 0, 311, 0, 286, 66, 0, 66], WHITE)
-  }
-  barcode(c, rank === 1 ? 25 : 20, rank === 1 ? 25 : 14, 75, 33, seed, BLACK)
-  type(c, 'SERIES ' + String(series).padStart(2, '0'), rank === 1 ? 111 : 106, rank === 1 ? 33 : 27, 13, GRAPHITE, { mono: true })
-  type(c, card.number || '—', rank === 1 ? 110 : 105, rank === 1 ? 58 : 52, 24, BLACK, { mono: true, width: 154 })
-  if (rank === 0) {
-    shape(c, [493, 0, 640, 0, 640, 99, 461, 99], BLACK)
-    cut(c, 493, 11, 132, 62, '#e7e7e7', 17)
-    type(c, 'N', 558, 59, 46, BLACK, { align: 'center', weight: 900 })
-    standardPanel(c, rank)
-    shape(c, [0, 592, 166, 592, 209, 563, 537, 563, 564, 539, 640, 539, 640, 545, 568, 545, 540, 569, 212, 569, 169, 598, 0, 598], ink)
-  }
+  if (rank === 1) shadeTitaniumWindow(c)
+  standardPanel(c, rank)
+  if (rank === 1) drawTitaniumArmor(c, legacyPainting)
+  barcode(c, 22 + offset, 20 + offset, 37, 18, seed, BLACK)
+  type(c, 'S' + String(series).padStart(2, '0'), 64 + offset, 35 + offset, 17, '#3e4b58', { mono: true, width: 30 })
+  cut(c, 94 + offset, 19 + offset, 6.5, 20, '#1220317d', 5)
+  type(c, card.number || '—', 104 + offset, 36 + offset, 19, BLACK, { mono: true, width: 69 })
+  type(c, RANKS[rank], 585 - offset, 47 + offset, 40, BLACK, { align: 'center', weight: 900 })
+
   const { prefix, name } = cardTitleParts(card)
-  cut(c, 24, 607, 88, 65, '#2a303a', 11)
-  if (badge) drawContain(c, badge, 27, 594, 82, 82)
-  else type(c, classNames[card.classId] || '特殊', 69, 646, 25, WHITE, { align: 'center' })
+  cut(c, 29, 725, 74, 54, rank === 1 ? '#0e1721' : '#242a33', 11)
+  if (badge) drawContain(c, badge, 26, 703, 80, 80)
+  else type(c, classNames[card.classId] || '特殊', 66, 760, 23, WHITE, { align: 'center', width: 56 })
   if (prefix) {
-    font(c, 17, 800)
-    const w = Math.min(190, Math.max(69, c.measureText(prefix).width + 22))
-    cut(c, 126, 587, w, 25, ink, 6)
-    type(c, prefix, 137, 605, 16, BLACK, { width: w - 21 })
+    const scale = 1.2
+    // Custom forms can be longer than the three-character system labels.
+    font(c, 18 * scale, 850)
+    const width = Math.min(272, Math.max(89 * scale, c.measureText(prefix).width + 24 * scale))
+    cut(c, 113, STANDARD_PREFIX_Y - 13.5 * scale, width, 27 * scale, rank === 1 ? '#92d5ff' : '#ecf0f5', 8 * scale)
+    type(c, prefix, 113 + width / 2, STANDARD_PREFIX_Y + 6.5 * scale, 18 * scale, BLACK, { align: 'center', width: width - 24 * scale, weight: 850 })
   }
   printCardName(c, name, rank, card.isFoil)
-  rect(c, '#424a56', 31, 683, 577, 2)
-  if (rank === 1) shape(c, [31, 683, 75, 683, 72, 687, 31, 687], ink)
-  else rect(c, ACID, 31, 683, 43, 3)
-  type(c, 'SKILL', 33, 716, 15, SILVER, { mono: true })
-  type(c, card.skillName || '—', 106, 719, 29, WHITE, { width: 489, weight: 850 })
-  paragraph(c, card.skillEffect, 32, 735, 576, 55, 22, '#e0e5ec')
+  for (const x of [395, 494]) cut(c, x, 718, 16.5, 57, '#bbcde355', 15)
+  type(c, 'ATK', standardAtkX, 732, 19, accent, { mono: true, align: 'center' })
+  type(c, 'HP', standardHpX, 732, 19, accent, { mono: true, align: 'center' })
+  if (!separateStats) standardStats(c, card.atk, card.hp)
+  cut(c, 32, 786, 76, 24, '#2a333f', 7)
+  type(c, 'SKILL', 70, 804, 16, WHITE, { mono: true, align: 'center', width: 58 })
+  type(c, card.skillName || '—', 119, 809, 27, accent, { width: 490, weight: 850 })
+  rect(c, '#acc3de75', 32, STANDARD_SKILL_RULE_Y, 577, 1.5)
+  rect(c, accent, 32, STANDARD_SKILL_RULE_Y, 66, 2)
+  for (let i = 0; i < 5; i++) cut(c, 570 + i * 7, STANDARD_SKILL_RULE_Y - 4, 4.5, 9, '#b5c4d5be', 3)
+  standardSkill(c, card.skillEffect)
   if (rank === 1) silverStamp(c, chrome(c, 0, HEIGHT, WIDTH, -HEIGHT))
-  else bottomPlate(c, card, separateStats, rank)
   gradeCorners(c, card, rank)
 }
 function packPrint(c, { id: series, accent, name }, img) {

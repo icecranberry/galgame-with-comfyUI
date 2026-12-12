@@ -2,24 +2,27 @@
 import { drawStandardSubject } from './subjectArt.js'
 
 export const TITANIUM_ACCENT = '#8ed2ff'
+export const STANDARD_PREFIX_Y = 701
+export const STANDARD_SKILL_RULE_Y = 817
 
-const R_BRIDGE = 'M12 597H167L210 568H535L565 543H628'
-const R_WINDOW_TOP = 18
-const R_WINDOW_PATH = new Path2D(`M314.2 ${R_WINDOW_TOP}H486L456 112H622V543H565L535 568H210L167 597H18V72H290Z`)
+// Let the portrait show through the nameplate, but keep highlights off the print.
+const panelEdge = 'M9 720H87L109 706H516L534 696H631'
+const panelPath = new Path2D(panelEdge + 'V887H9Z')
+const exposedEdge = `V720H30V703H106L114 ${STANDARD_PREFIX_Y - 17}H385V706H516L534 696`
+const N_FOIL_PATH = new Path2D('M9 48' + exposedEdge + 'H631V81H523L546 9H190L176 48Z')
+const R_FOIL_PATH = new Path2D('M18 56' + exposedEdge + 'H622V89H515L538 18H198L184 56Z')
+const R_WINDOW_PATH = new Path2D('M18 18H622V878H18Z')
 const R_MATTE_PATH = new Path2D('M0 0H640V896H0Z')
-R_MATTE_PATH.addPath(R_WINDOW_PATH)
+R_MATTE_PATH.addPath(R_FOIL_PATH)
 const R_OUTER_FRAME_PATH = new Path2D('M2 2H638V894H2Z M44 12H608L628 32V852L596 884H44L12 852V44Z')
-const R_BEVEL_LIP_PATH = new Path2D('M12 72H18V595H12Z M314 12H488L486 18H312Z M622 112H628V543H622Z')
-const R_BEVEL_RIM_PATH = 'M17 77V570L29 585 M316 17H485 M622 115V528L610 539 M44 12L12 44 M12 852L44 884 M596 884L628 852'
-const R_PANEL_PATH = new Path2D(R_BRIDGE + 'V884H12Z')
-const R_BRIDGE_PATH = new Path2D('M12 594H166L209 565H534L564 540H628V546H566L536 571H211L168 600H12Z')
-const R_TOP_PLATE_PATH = new Path2D('M14 14H316L290 72H14Z')
-const R_BADGE_HOUSING_PATH = new Path2D('M488 12H628V112H456Z')
-const R_BADGE_PLATE_PATH = new Path2D('M506 17H621L605 70H490Z')
-const R_STAT_RAIL_PATH = new Path2D('M12 791H36L46 797H594L604 791H628V805H605L595 802H45L35 805H12Z')
-const R_STAT_SOCKET_PATH = new Path2D('M300 821H336L340 825V853L336 857H304L300 853Z M304 825H336V853H304Z')
-const R_PAINTING_PATH = new Path2D('M60 88H580L590 98V546L580 556H60L50 546V98Z')
-const R_PAINTING_CLIPS = new Path2D('M46 104V94L56 84H84L80 91H60L53 98V104Z M556 84H584L594 94V104H587V98L580 91H560Z M46 540H53V546L60 553H80L84 560H56L46 550Z M587 540H594V550L584 560H556L560 553H580L587 546Z')
+const R_BEVEL_LIP_PATH = new Path2D('M12 12H628V884H12Z M18 18V878H622V18Z')
+const R_BEVEL_RIM_PATH = 'M18 57V718 M199 18H537 M622 90V694 M44 12L12 44 M12 852L44 884 M596 884L628 852'
+const R_BRIDGE_PATH = new Path2D('M18 718H86L108 704H515L533 694H622V698H535L517 708H110L88 722H18Z')
+const R_TOP_PLATE_PATH = new Path2D('M17 17H198L184 56H17Z')
+const R_BADGE_HOUSING_PATH = new Path2D('M538 16H624V89H515Z')
+const R_BADGE_PLATE_PATH = new Path2D('M542 17H623V64H527Z')
+const R_PAINTING_PATH = new Path2D('M60 73H580L590 83V666L580 676H60L50 666V83Z')
+const R_PAINTING_CLIPS = new Path2D('M46 89V79L56 69H84L80 76H60L53 83V89Z M556 69H584L594 79V89H587V83L580 76H560Z M46 660H53V666L60 673H80L84 680H56L46 670Z M587 660H594V670L584 680H556L560 673H580L587 666Z')
 const R_RIVETS = [[18, 23], [627, 13], [18, 875], [622, 875]]
 
 const titanium = [[0, '#596679'], [.29, '#8e9eaf'], [.49, '#c8d4e0'], [.56, '#9aa8ba'], [.74, '#728194'], [1, '#536073']]
@@ -127,7 +130,7 @@ export function archiveHalftone(c, intercept, spread, height, ink) {
 function archiveGround(c, card, fibres) {
   c.fillStyle = '#2f333d'
   c.fill(new Path2D('M0 380L190 245H230L0 408Z M640 106L548 170H495L640 69Z'))
-  archiveHalftone(c, 518, 95, 608, '#626872')
+  archiveHalftone(c, 518, 95, 720, '#626872')
   stroke(c, 'M32 134V463L51 482 M607 128V189 M607 405V485L587 505 M40 477L120 420 M533 177L601 129', '#636a76', 1)
   c.beginPath()
   for (let i=0; i<34; i++) {
@@ -148,7 +151,7 @@ function archiveGround(c, card, fibres) {
   }
   c.globalAlpha=.58
   c.fillStyle=fibres
-  c.fillRect(0,0,640,612)
+  c.fillRect(0,0,640,896)
 }
 
 export function archiveTrim(c) {
@@ -157,9 +160,6 @@ export function archiveTrim(c) {
   c.lineWidth=1
   c.strokeRect(3.5,3.5,633,889)
   c.strokeRect(6.5,6.5,627,883)
-  stroke(c, 'M259 39l9 -13 M267 39l9 -13 M275 39l9 -13', '#454953', 2.3)
-  c.setLineDash([2,5])
-  stroke(c,'M18 606H165L210 576H533L565 552H622','#a2a6ad',1.2)
   c.restore()
 }
 
@@ -170,9 +170,9 @@ export function standardGround(c, card, rank, fibres) {
     c.save()
     clipTitaniumWindow(c)
     c.fillStyle = linear(c, 45, 24, 565, 595, [[0, '#1c2531'], [1, '#10151d']])
-    c.fillRect(0, 0, 640, 600)
+    c.fillRect(0, 0, 640, 896)
     c.fillStyle = linear(c, 155, 145, 380, 570, [[0, '#738eab00'], [.42, '#738eab2b'], [.53, '#9ebbd834'], [1, '#738eab00']])
-    c.fillRect(0, 0, 640, 600)
+    c.fillRect(0, 0, 640, 896)
     brush(c, '#bad1eb11', '#05091037', 3.6)
     c.save()
     c.translate(247, 284)
@@ -183,7 +183,7 @@ export function standardGround(c, card, rank, fibres) {
     c.translate(-1, -1)
     stroke(c, mark, '#a4bfd73d', 6)
     c.restore()
-    stroke(c, 'M35 116V93H57 M583 128H605V151 M35 558V580H57 M583 526H604V504', '#8ca7bf9c', 1.2)
+    stroke(c, 'M35 116V93H57 M583 128H605V151 M35 692V714H57 M583 714H604V692', '#8ca7bf9c', 1.2)
     c.restore()
     return
   }
@@ -193,32 +193,35 @@ export function standardGround(c, card, rank, fibres) {
   c.fillStyle = gradient
   c.fillRect(0, 0, 640, 896)
   c.save()
-  c.beginPath()
-  c.rect(0, 0, 640, 601)
-  c.clip()
   archiveGround(c, card, fibres)
   c.restore()
 }
 
-const panel = 'M0 601H167L210 572H535L565 547H640V805H0Z'
-
 export function standardPanel(c, rank) {
+  c.save()
+  c.globalAlpha = .92
+  fill(c, panelPath, rank === 0 ? '#090a0e' : linear(c, 270, 702, 300, 881, [[0, '#1c2734'], [1, '#0a0f18']]))
+  c.restore()
+  stroke(c, panelEdge, '#05080eb8', 8)
   if (rank === 0) {
-    fill(c, new Path2D(panel), '#0b0b0c')
+    fill(c, new Path2D('M546 8H632V81H523Z'), '#090c12')
+    fill(c, new Path2D('M9 9H190L176 48H9Z M550 9H631V56H535Z'), '#f5f6f7')
+    stroke(c, 'M10 48H70', '#ccff15', 2.3)
+    stroke(c, panelEdge, '#d6dbe3', 3)
+    c.save()
+    c.setLineDash([2, 4])
+    stroke(c, 'M248 713H518L535 703H627', '#d3e0f079', 1)
+    c.restore()
     return
   }
   c.save()
-  c.clip(R_PANEL_PATH)
-  c.fillStyle = linear(c, 130, 560, 425, 885, [[0, '#1a222d'], [.31, '#121720'], [1, '#0d1118']])
-  c.fillRect(12, 543, 616, 341)
-  c.fillStyle = '#05091035'
-  for (let x = 31; x < 628; x += 37) c.fillRect(x, 543, 8, 341)
+  c.clip(panelPath)
   c.beginPath()
-  for (let x = -190; x < 850; x += 5) {
-    c.moveTo(x, 543); c.lineTo(x - 211, 884)
+  for (let x = 6; x < 775; x += 5) {
+    c.moveTo(x, 690); c.lineTo(x - 121, 889)
   }
-  c.lineWidth = .8
-  c.strokeStyle = '#bfcfe01a'
+  c.lineWidth = .72
+  c.strokeStyle = '#b6d7ff14'
   c.stroke()
   c.restore()
 }
@@ -244,12 +247,10 @@ export function shadeTitaniumWindow(c) {
 function titaniumBodies(c, legacyPainting, ink) {
   const metal = ink || linear(c, 20, 0, 606, 865, titanium)
   const chassis = [
-    [R_OUTER_FRAME_PATH, metal, 'evenodd'],
     [R_BRIDGE_PATH, metal],
-    [R_STAT_RAIL_PATH, metal],
-    [R_STAT_SOCKET_PATH, metal, 'evenodd'],
-    [R_TOP_PLATE_PATH, ink || linear(c, 21, 19, 304, 65, serialPlate)],
-    [R_BADGE_PLATE_PATH, ink || linear(c, 490, 67, 621, 16, polishedPlate)],
+    [R_TOP_PLATE_PATH, ink || linear(c, 17, 17, 198, 39, serialPlate)],
+    [R_BADGE_PLATE_PATH, ink || linear(c, 527, 17, 618, 39, polishedPlate)],
+    [R_OUTER_FRAME_PATH, metal, 'evenodd'],
   ]
   for (const [path, base, rule] of chassis) {
     if (ink) fill(c, path, base, rule)
@@ -268,22 +269,10 @@ export function drawTitaniumArmor(c, legacyPainting) {
   c.save()
   fill(c, R_BEVEL_LIP_PATH, linear(c, 12, 0, 628, 375, [[0, '#435063'], [.11, '#111923'], [.48, '#566579'], [1, '#1b2431']]))
   fill(c, R_BADGE_HOUSING_PATH, linear(c, 480, 14, 606, 112, [[0, '#394453'], [.42, '#101821'], [1, '#0b111a']]))
-  stroke(c, R_BRIDGE, '#070b10', 11)
   titaniumBodies(c, legacyPainting)
   stroke(c, 'M44 12H608L628 32V852L596 884H44L12 852V44Z', '#101720', 1.6)
   stroke(c, 'M3.5 23V873L23 892.5H617L636.5 873V23L617 3.5H23Z', '#dbebfc66', 1)
-  fill(c, new Path2D('M488 77H626V93H482Z'), '#080c12')
-  stroke(c, 'M483 93H626', '#778697', 1)
-  stroke(c, 'M478 72L493 29M482 72L493 41', '#647388', 1.1)
-  stroke(c, 'M513 23h21m-24 4h9 M586 63h14', '#3d4c60', 1.25)
-  stroke(c, 'M19 69H160m6 0h13', TITANIUM_ACCENT, 2.4)
-  c.font = '900 46px Bahnschrift, Arial, sans-serif'
-  c.textAlign = 'center'
-  c.textBaseline = 'alphabetic'
-  c.fillStyle = '#f2f7fd'
-  c.fillText('R', 556.8, 60)
-  c.fillStyle = '#10151d'
-  c.fillText('R', 556, 59)
+  stroke(c, 'M18 56H78 M528 64H622', TITANIUM_ACCENT, 2)
   for (const [x, y] of R_RIVETS) {
     drawRivet(c, x, y, 3.8, '#3b4858')
     fill(c, new Path2D(`M${x-2.3} ${y-1.3}l2.3 -1.4 2.3 1.4v2.6l-2.3 1.4-2.3-1.4Z`), '#161e2a')
@@ -296,14 +285,10 @@ export function silverStamp(c, ink) {
   c.save()
   c.lineJoin = 'bevel'
   stroke(c, R_BEVEL_RIM_PATH, ink, 1.5)
-  stroke(c, 'M22 14H316L290 72 M490 70L506 17H621 M605 70H568 M37 608H111L100 671H25Z', ink, 1.5)
-  stroke(c, 'M19 594H166L209 565H534L564 540H621 M37 792L46 797H594L603 792 M304 821H336L340 825', ink, 1.35)
-  stroke(c, 'M75 683.5H608 M320 810V819 M320 858V868 M289 891H351', ink, 1)
+  stroke(c, 'M40 17H198L184 56 M527 64L542 17H612 M40 725H103L92 779H29Z', ink, 1.5)
+  stroke(c, 'M20 718H38 M92 714L108 704 M385 704H515L533 694H620', ink, 1.35)
+  stroke(c, `M98 ${STANDARD_SKILL_RULE_Y}H609 M289 891H351`, ink, 1)
   for (const [x, y] of R_RIVETS) drawRivet(c, x, y, 3.2, ink)
-  for (let i = 0; i < 8; i++) {
-    const x = 537 + i * 8
-    stroke(c, `M${x} 678l-3 ${i % 3 ? 5 : 9}`, ink, 1.4)
-  }
   c.restore()
 }
 
@@ -311,17 +296,17 @@ export function standardPortrait(c, subject, rank = 0) {
   if (rank === 1) {
     c.save()
     clipTitaniumWindow(c)
-    if (subject.transparent) drawStandardSubject(c, subject, 18, 22, 604, 575, R_WINDOW_TOP + 2)
+    if (subject.transparent) drawStandardSubject(c, subject, 18, 22, 604, 856, 20)
     else {
       c.clip(R_PAINTING_PATH)
-      drawStandardSubject(c, subject, 50, 88, 540, 468)
+      drawStandardSubject(c, subject, 50, 73, 540, 603)
     }
     c.restore()
     return
   }
   // The white archive border covers the first nine pixels of the print.
-  if (subject.transparent) drawStandardSubject(c, subject, 0, 19, 640, 597, 10)
-  else drawStandardSubject(c, subject, 58, 92, 524, 490)
+  if (subject.transparent) drawStandardSubject(c, subject, 0, 19, 640, 872, 10)
+  else drawStandardSubject(c, subject, 58, 73, 524, 603)
 }
 
 export function insetTitaniumPainting(c) {
@@ -346,7 +331,7 @@ export function paintArchiveFoilArea(canvas, subject, pending) {
   c.clearRect(0,0,640,896)
   c.fillStyle='#fff'
   if (!pending) {
-    c.fill(new Path2D('M0 66H286L311 0H493L461 99H640V539H564L537 563H209L166 592H0Z'))
+    c.fill(N_FOIL_PATH)
     c.globalCompositeOperation='destination-out'
     if (subject) standardPortrait(c,subject)
     else c.fillRect(166,230,304,177)
@@ -422,13 +407,13 @@ export function drawTitaniumKiraFoil(c, subject, pending, tilt = 0, lift = 0, ti
     wc.setTransform(1, 0, 0, 1, 0, 0)
     wc.clearRect(0, 0, 640, 896)
     wc.save()
-    clipTitaniumWindow(wc)
+    wc.clip(R_FOIL_PATH)
     wc.globalAlpha = viewGate
     const wash = linear(wc, 60 + shift, 20, 580 + shift, 590, [
       [0, '#44ebff00'], [.22, '#66dcff12'], [.43, '#9b6bff25'], [.58, '#ff6ec72b'], [.74, '#ffe79b18'], [1, '#44ebff00'],
     ])
     wc.fillStyle = wash
-    wc.fillRect(0, 0, 640, 610)
+    wc.fillRect(0, 0, 640, 720)
     wc.restore()
     if (subject) {
       wc.save()

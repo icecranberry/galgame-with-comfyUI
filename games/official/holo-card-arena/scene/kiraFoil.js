@@ -52,7 +52,7 @@ vec3 kiraDust(vec2 uv, vec2 grid, vec2 tilt, float time, float density, float fa
 `
 
 export function kiraInkLayout(rank) {
-  const regions = rank < 2 ? [[68, 116], [776, 896]] : [[68, 116], [747, 896]]
+  const regions = rank < 2 ? [[50, 96], [716, 792]] : [[68, 116], [747, 896]]
   // Leave transparent rows between strips so filtered samples can't pick up neighboring ink.
   const gutter = 8
   let height = 0
@@ -62,7 +62,7 @@ export function kiraInkLayout(rank) {
     return { start, end, offset }
   })
   // Keep the animated name glyphs separate from the stat ink.
-  const start = rank < 2 ? 596 : 730, end = rank < 2 ? 686 : 813
+  const start = rank < 2 ? 706 : 730, end = rank < 2 ? 786 : 813
   const nameStrip = {start, end, offset:start-height}
   return { height:height+end-start, hudHeight:height-gutter, strips, nameStrip }
 }
@@ -97,7 +97,11 @@ vec4 newPrintLight(vec2 uv) {
 }
 vec3 ascensionLight(vec2 uv) {
   float p=uAscendProgress;
+#if CARD_RANK < 2
+  float statBand=smoothstep(.57,.68,uv.x)*(1.-smoothstep(.035,.085,abs(uv.y-.168)));
+#else
   float statBand=1.-smoothstep(.08,.16,uv.y);
+#endif
   vec3 hot=mix(vec3(1.,.73,.21),vec3(.96,.85,1.),step(uStatPulse,0.));
   vec3 hit=hot*abs(uStatPulse)*statBand*.52+vec3(.91,.83,.63)*uFusionFlash;
   if(p<=0. || p>=1.) return hit;
