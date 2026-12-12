@@ -4,7 +4,7 @@
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
     )
-  const { classNames: classes, strongAgainst, advantage, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
+  const { meetsTrendLineup, seriesNumber, classNames: classes, strongAgainst, advantage, casterDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } = window.HoloStage
   const classCounterCycle = ['caster', strongAgainst.caster, strongAgainst[strongAgainst.caster]]
   const lineages = { daily: '日常系', festival: '盛典系', armored: '武装系', awakened: '乖离系' }
   const seriesNames = ['日常与微光', '华彩礼装', '异界武装', '乖离与秘藏']
@@ -219,7 +219,7 @@
       const name = row.name + (row.id === 'specialist' ? ` · ${classes[row.detail]}` : row.id === 'parallel' && row.detail ? ` · ${row.detail}` : '')
       return `<li class="bond-entry${row.active ? ' is-active' : ''}">
         <header class="bond-entry-head"><div class="bond-entry-title"><h3>${escape(name)}</h3><span class="bond-entry-state">${escape(bondProgressLabel(row))}</span></div><div class="bond-entry-count" aria-label="当前符合条件：${row.level} ${bondUnit(row)}"><small>当前</small><span><b>${row.level}</b> ${bondUnit(row)}</span></div></header>
-        <section class="bond-entry-condition"><h4>触发条件</h4><p>${escape(condition)}</p></section>
+        <section class="bond-entry-condition"><h4>触发条件</h4><p>${escape(condition)}</p>${row.active ? '' : `<p>${escape(bondGap(row, cards))}</p>`}</section>
         <section class="bond-entry-effects"><h4>效果</h4><p>${formatSkillEffect(effect)}</p></section>
         ${['daily', 'festival', 'armored', 'awakened', 'parallel'].includes(row.id) ? '<p class="bond-entry-note">合体奥义 · 3 张达成时解锁</p>' : ''}
         ${noTarget ? '<p class="bond-entry-note bond-no-target">当前队伍无 N/R 卡，战斗效果不生效。</p>' : ''}</li>`
@@ -244,24 +244,31 @@
       return `<span class="bond-effect"><small><span>${escape(row.name)}</span><b>${escape(bondProgressLabel(row, { showUpgradeGap: true }))}</b></small><strong>${effect}</strong></span>`
     })
     if (burst) effects.push(`<span class="bond-effect bond-burst"><small><span>${escape(bonds.find(b => b.id === burst)?.name || '')} · 合体奥义</span></small><strong>已解锁</strong></span>`)
-    const candidates = rows.filter(row => !row.active).slice(0, 3)
-    const items = candidates.map(row => `<li><div><strong>${escape(row.name)}</strong><b>${row.level} ${bondUnit(row)}</b></div><span>${escape(bondGap(row, cards))}</span></li>`).join('')
     const reward = `<strong class="bond-reward"><span>奖券与闪粉</span> <b>+${bonusPercent}%</b></strong>`
-    return `<section class="arena-bonds${compact ? ' bond-compact' : ''}"><header><h3>组队加成</h3>${reward}</header>
-      <div class="bond-active-effects">${effects.join('') || '<span class="bond-empty">暂无生效效果</span>'}</div>
-      <div class="bond-candidates"><header><h4>可激活羁绊</h4>${button('bond-details', '全部羁绊 ↗', { value: JSON.stringify(cards.map(card => card.id)), label: '查看全部羁绊的条件与效果' })}</header>
-      ${items ? `<ul>${items}</ul>` : `<p class="bond-empty">${cards.length ? '当前匹配的羁绊均已激活' : '选入角色后显示可激活羁绊'}</p>`}</div></section>`
+    const details = button('bond-details', '全部羁绊 ↗', { value: JSON.stringify(cards.map(card => card.id)), label: '查看全部羁绊的条件与效果' })
+    return `<section class="arena-bonds"><header><h3>组队加成</h3>${reward}${details}</header>
+      <div class="bond-active-effects">${effects.join('') || '<span class="bond-empty">暂无生效效果</span>'}</div></section>`
   }
-  function trendMission({ trend, packProgress }, activeBattle, compact) {
+  function trendLineupStatus(trend, mode, cards) {
+    if (trend.id === 'bonds' && mode !== 'relay') return '需切换至车轮战'
+    if (cards.length < (mode === 'relay' ? 3 : 1)) return '待补齐出战卡'
+    if (!meetsTrendLineup(trend.id, mode, cards)) {
+      return { festival: '缺少盛典系卡', upset: '缺少 N 卡', light: '含 SSR 或 UR 卡', bonds: '羁绊不足 2 条' }[trend.id]
+    }
+    if (mode === 'royale' && ['festival', 'light'].includes(trend.id)) return '阵容达标 · 乱斗无奖券加成'
+    return trend.id === 'light' ? '条件已达成' : '阵容达标 · 待获胜'
+  }
+  function trendMission({ trend, packProgress }, activeBattle, compact, mode, cards) {
+    const status = escape(trendLineupStatus(trend, mode, cards))
     const refresh = button('trend-refresh', trend.refreshed ? '已换风向' : '换风向', { disabled: trend.refreshed || !!activeBattle })
     const details = `${trend.objective ? `<dl><dt>目标</dt><dd>${escape(trend.objective)}</dd><dt>奖励</dt><dd>${escape(trend.reward)}</dd></dl>` : escape(trend.description)}
       ${trend.modifier ? '<div class="mission-extra">' + escape(trend.modifier) + '</div>' : ''}
       ${trend.id === 'bonds' ? `<div class="mission-extra">卡包进度 <progress aria-label="卡包进度" value="${escape(packProgress)}" max="3"></progress> ${escape(packProgress)}/3</div>` : ''}`
     if (compact) return `<details class="arena-trend arena-trend-compact">
-      <summary><b>风向任务</b><strong>${escape(trend.name)}</strong><small>剩 ${escape(trend.left)} 局</small><i aria-hidden="true"></i></summary>
+      <summary><b>风向任务</b><strong>${escape(trend.name)}<span class="mission-status">${status}</span></strong><small>剩 ${escape(trend.left)} 局</small><i aria-hidden="true"></i></summary>
       <div class="trend-content">${details}<div class="mission-title">${refresh}</div></div></details>`
     return `<section class="arena-trend"><header><b>风向任务</b><small>剩余 ${escape(trend.left)} 局</small></header>
-      <div class="mission-title"><h3>${escape(trend.name)}</h3>${refresh}</div>${details}</section>`
+      <div class="mission-title"><h3>${escape(trend.name)}</h3>${refresh}</div><strong class="mission-status">${status}</strong>${details}</section>`
   }
   function modeRewardCopy(mode, { winPacks, royaleRankRewards, relayExtraPackChance }) {
     if (mode === 'royale') {
@@ -458,7 +465,7 @@
     }).join('')
   }
   function lineup(cards) {
-    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><img src="${cardArt(c)}" data-fallback="${seriesArt(c.seriesId)}" alt=""><span>${cardName(c)}<small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' · '))}</small></span>
+    return `<ol class="lineup">${cards.map((c, i) => `<li><b>${setNo(i + 1)}</b><span class="lineup-member"><strong>${cardName(c)}</strong><small>${escape([c.rarity, classes[c.classId], lineages[c.lineage]].filter(Boolean).join(' · '))}</small></span>
       <div class="lineup-energy" data-heat="${escape(c.stamina)}"><small>${c.stamina === 0 ? '过热' : '精力'}</small>${formationStamina(c)}</div>
       ${c.stamina === 0 ? '<small class="lineup-heat-warning">过热 · 攻击和生命 −25%，技能封印</small>' : ''}</li>`).join('')}</ol>`
   }
@@ -550,7 +557,7 @@
     if (v === 'packs') {
       const id = pack?.seriesId || series
       const stockHeading = pack
-        ? `<div class="series-feature"><span class="big-number">${setNo(id)}</span><div><small>SERIES / ${pack.kind === 'starter' ? '入馆赠包' : '卡包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
+        ? `<div class="series-feature"><span class="big-number">${seriesNumber(id)}</span><div><small>SERIES / ${pack.kind === 'starter' ? '入馆赠包' : '卡包'} · 开&nbsp;${toOpen}&nbsp;包</small><h2>${seriesNames[id - 1]}</h2></div></div>`
         : '<h2>暂无待拆卡包</h2>'
       const hint = pack
         ? '点包身检视，横向拖动或轻点亮黄封条拆包。'
@@ -563,8 +570,7 @@
         '嘶啦！闪卡对决',
         'BOOSTER / 拆包台',
         'OPEN!',
-        `${mobileEmpty ? `<div class="pack-empty-head">${stockHeading}${s.lastOpen ? button('last-open', '回看上包') : ''}</div>` : stockHeading}
-         ${description(hint)}${emptyPackActions}${!mobileEmpty ? actionRow(s.packs.length > 1 && button('stock', `换一包 <b>${s.packs.length}</b>`), s.lastOpen && button('last-open', '回看上包')) : ''}`,
+        `${stockHeading}${description(hint)}${emptyPackActions}`,
         pack
           ? ''
           : !s.hasResidents ? primary('exit', '返回游戏馆')
@@ -584,7 +590,7 @@
       if (!selected) return make('卡包陈列架', 'SERIES', 'SHOP', description('请先招募角色，系统会发行两套系列。'), '')
       const retry = p.purchaseRetries.has(selected.id)
       const target = s.collectingSeriesId === selected.id
-      return make('卡包陈列架', 'SERIES / ' + setNo(selected.id), 'SHOP',
+      return make('卡包陈列架', 'SERIES / ' + seriesNumber(selected.id), 'SHOP',
         `${band((selected.origin === 'system' ? '系统发行' : '自定义') + ' · ' + selected.size + ' 张', escape(selected.name))}
         <div class="price-tag"><i class="barcode" aria-hidden="true"></i><b>${selected.price} <small>奖券 / 包</small></b></div>
         ${stats([['收集', selected.owned], ['未拆', s.packs.filter(x => x.seriesId === selected.id).length]])}
@@ -630,7 +636,7 @@
       })
       return { ...make(
         c.name,
-        `CARD DETAIL / SERIES ${setNo(c.seriesId)}`,
+        `CARD DETAIL / SERIES ${seriesNumber(c.seriesId)}`,
         'PRINT',
         p.compact ? '' : inspectAttributes(p) + (stash ? actionRow(stash) : ''),
         p.compact ? duel + button('attributes', '属性', { label: '查看属性' }) : '',
@@ -642,7 +648,6 @@
       const grouped = window.HoloStage.isTeamMode(mode)
       const participants = team.slice(0, grouped ? 3 : 1)
       const compact = p.phonePortrait
-      const trendBar = trendMission(s.season, s.activeBattle, true)
       const edit = (s.cards.length || s.hasResidents) && button(s.cards.length ? 'team' : 'packs', s.cards.length ? '调整编队' : '去拆卡包')
       const replay = !s.activeBattle && s.lastBattle ? button('replay', '回看战报') : ''
       const hint = (!team.length || !s.hasResidents) ? description(lineupHint) : ''
@@ -657,7 +662,7 @@
       </section>` : `<section class="arena-ready">
         <div class="arena-ready-head"><h2>出战编队</h2><div class="arena-ready-actions">${edit || ''}${replay}</div></div>
         ${hint}${participants.length ? lineup(participants) : ''}${bonds}
-         ${streakReward}${trendBar}</section>`
+         ${streakReward}${trendMission(s.season, s.activeBattle, true, mode, participants)}</section>`
       return make(
         '名字竞技场',
         'MATCH / 出战准备',
@@ -999,6 +1004,7 @@
     bondSummary,
     bondDetails,
     trendMission,
+    trendLineupStatus,
     cupIcon,
     rewardSummaryText,
     claimResultItemsHtml,

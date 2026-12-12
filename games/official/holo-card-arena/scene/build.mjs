@@ -8,14 +8,19 @@ const here = fileURLToPath(new URL('.', import.meta.url))
 await mkdir(new URL('../web/', import.meta.url), { recursive: true })
 const { metafile } = await build({
   absWorkingDir: here,
-  entryPoints: ['stage.js'],
-  outfile: '../web/scene.js',
+  // Keep the shared renderer in one chunk. Only load the Canvas stage on demand.
+  stdin: { contents: "import * as stage from './stage.js'; window.HoloStage = { ...stage }", resolveDir: here },
+  outdir: '../web',
+  entryNames: 'scene',
+  chunkNames: 'scene-[name]',
+  splitting: true,
   bundle: true,
   metafile: true,
   minify: true,
   target: 'es2022',
-  format: 'iife',
-  globalName: 'HoloStage',
+  // Keep embedded Three.js shaders escaped, including whitespace at line ends.
+  supported: { 'template-literal': false },
+  format: 'esm',
   legalComments: 'none',
   banner: {
     js: '/*! 嘶啦！闪卡对决 | Three.js r176 | see scene-LICENSE.txt | rebuild with npm ci && npm run build in scene/ */',

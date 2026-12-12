@@ -53,15 +53,24 @@
     return buf
   }
 
-  function createDefaultLoader() {
+  function createDefaultLoader(requests) {
     if (root.LinSheGameSDK?.holoAudio?.load) {
+      // The host cancels outstanding requests on navigation or timeout.
       return file => root.LinSheGameSDK.holoAudio.load(file)
     }
     if (typeof fetch === 'function') {
       return async file => {
-        const res = await fetch(`./assets/audio/${file}`)
-        if (!res.ok) throw new Error(`Audio fetch failed (${res.status}): ${file}`)
-        return res.arrayBuffer()
+        const controller = new AbortController()
+        requests.add(controller)
+        const timeout = setTimeout(() => controller.abort(), file.startsWith('bgm/') ? 20000 : 8000)
+        try {
+          const res = await fetch(`./assets/audio/${file}`, { signal: controller.signal })
+          if (!res.ok) throw new Error(`Audio fetch failed (${res.status}): ${file}`)
+          return await res.arrayBuffer()
+        } finally {
+          clearTimeout(timeout)
+          requests.delete(controller)
+        }
       }
     }
     return null
@@ -82,7 +91,8 @@
 
   function createAudio(preferences, customLoader) {
     const AudioCtx = getAudioContextCtor()
-    const loadBytes = typeof customLoader === 'function' ? customLoader : createDefaultLoader()
+    const requests = new Set()
+    const loadBytes = typeof customLoader === 'function' ? customLoader : createDefaultLoader(requests)
 
     let state = normalize(readLocal(STORAGE_KEY) || readLocal(LEGACY_KEY))
     let remotePending = typeof preferences === 'function'
@@ -344,7 +354,19 @@
         try { entry.source.disconnect() } catch {}
         allNodes.delete(entry.source)
       }
-      if (entry.url) URL.revokeObjectURL(entry.url)
+      if (entry.blobUrl) URL.revokeObjectURL(entry.blobUrl)
+    }
+
+    async function musicSource(entry) {
+      const { file } = entry
+      if (typeof customLoader !== 'function' && file === scoreMod.BGM_TRACKS.lounge.file) {
+        return `./assets/audio/${file}`
+      }
+      const raw = await fetchRaw(file)
+      if (!raw || disposed) return null
+      entry.blobUrl = URL.createObjectURL(new Blob([raw], { type: 'audio/mpeg' }))
+      rawPromises.delete(file)
+      return entry.blobUrl
     }
 
     function loadMusic(file) {
@@ -354,16 +376,14 @@
       if (cached) return cached.promise
       const entry = { file }
       musicEntries.set(file, entry)
-      entry.promise = fetchRaw(file).then(raw => {
-        if (!raw || disposed) {
-          if (musicEntries.get(file) === entry) musicEntries.delete(file)
+      entry.promise = musicSource(entry).then(src => {
+        if (!src || disposed) {
+          releaseMusic(entry)
           return null
         }
         const element = entry.element = new root.Audio()
         element.preload = 'auto'
         element.loop = true
-        entry.url = URL.createObjectURL(new Blob([raw], { type: 'audio/mpeg' }))
-        rawPromises.delete(file)
         return new Promise(resolve => {
           let finished = false
           const done = ok => {
@@ -385,7 +405,9 @@
           const timer = scheduleTimer(() => done(false), 20000)
           element.addEventListener('canplay', loaded)
           element.addEventListener('error', entry.onError)
-          element.src = entry.url
+          // An opaque game iframe needs CORS before Web Audio can use a direct media URL.
+          if (!entry.blobUrl) element.crossOrigin = 'anonymous'
+          element.src = src
           element.load()
           loaded()
         })
@@ -421,8 +443,11 @@
         async function loadNext() {
           while (!disposed && next < items.length) {
             const { file } = items[next++]
-            const loaded = file.startsWith('bgm/') ? await loadMusic(file)
-              : typeof ctx?.decodeAudioData === 'function' ? await loadBuffer(file) : await fetchRaw(file)
+            const load = file.startsWith('bgm/') ? loadMusic
+              : typeof ctx?.decodeAudioData === 'function' ? loadBuffer : fetchRaw
+            let loaded = await load(file)
+            // Retry only missing startup cues. Background failures are retried at battle entry.
+            if (!loaded && !disposed && !battle && !file.startsWith('bgm/')) loaded = await load(file)
             if (!loaded) failed = true
           }
         }
@@ -430,9 +455,12 @@
         await Promise.all(Array.from({ length: Math.min(battle ? 2 : 4, items.length) }, loadNext))
       }
 
-      // Keep immediate feedback ahead of music, and combat out of the startup gate.
-      await loadGroup(sounds)
-      await loadGroup(music)
+      if (battle) {
+        await loadGroup(sounds)
+        await loadGroup(music)
+      } else {
+        await Promise.all([loadGroup(sounds), loadGroup(music)])
+      }
       if (failed && !disposed) throw new Error('声音素材未能完整加载，请检查连接后重试。')
     }
 
@@ -1045,6 +1073,7 @@
       buses = null
       decodedBuffers.clear()
       decodePromises.clear()
+      for (const controller of requests) controller.abort()
       rawPromises.clear()
       for (const { resolve } of rawQueue.splice(0)) resolve(null)
       pendingCues.clear()

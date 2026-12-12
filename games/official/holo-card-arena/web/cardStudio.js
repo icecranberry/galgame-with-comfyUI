@@ -481,7 +481,11 @@
       viewer.showModal()
       let stage
       try {
-        stage = window.HoloStage.createStage(pane, { embeddedInspection: true })
+        stage = await window.HoloStage.createStage(pane, { embeddedInspection: true })
+        if (!viewer.open || !pane.isConnected || viewer.classList.contains('is-closing')) {
+          stage.dispose()
+          return
+        }
         if (stage.renderer !== 'webgl') throw Error('当前环境无法打开 3D 卡牌预览。')
         modelStage = stage
         stage.showInspect(print)

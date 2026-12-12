@@ -78,10 +78,28 @@ export async function catalogPrintRecord({ id, signature, record }, write) {
 }
 
 const pendingThumbnails = new Map()
+const pendingSaves = new Map()
+let thumbnailWrite = Promise.resolve(), resumeAt = 0
+function saveThumbnail(url, id, signature, blob) {
+  // Deliver the WebP to the iframe immediately. A burst of scrolling can defer
+  // writes, but cannot accumulate an unbounded queue of downloaded previews.
+  if (pendingSaves.size >= 32) return
+  pendingSaves.set(url, blob)
+  thumbnailWrite = thumbnailWrite.then(async () => {
+    while (performance.now() < resumeAt) {
+      await new Promise(resolve => setTimeout(resolve, resumeAt - performance.now()))
+    }
+    if (globalThis.requestIdleCallback) await new Promise(resolve => requestIdleCallback(resolve, { timeout: 180 }))
+    await printRecord('thumbnails', id, signature, blob, true)
+  }).catch(() => {}).finally(() => pendingSaves.delete(url))
+}
+
 export function catalogThumbnail(url, signal) {
   const match = typeof url === 'string' &&
     /^\/api\/games\/holo-card-arena\/ext\/card-thumbnail\/([a-z0-9_%\-.]{1,384})\/([a-f0-9]{64})\.webp$/i.exec(url)
   if (!match) throw new Error('无效缩略卡面地址')
+  resumeAt = performance.now() + 120
+  if (pendingSaves.has(url)) return Promise.resolve(pendingSaves.get(url))
   if (pendingThumbnails.has(url)) return pendingThumbnails.get(url)
   const [, id, signature] = match
   const task = (async () => {
@@ -91,7 +109,7 @@ export function catalogThumbnail(url, signal) {
     if (!response.ok) throw new Error('缩略卡面暂不可用')
     const blob = await response.blob()
     if (blob.type !== 'image/webp' || !blob.size || blob.size > 512 * 1024) throw new Error('无效缩略卡面')
-    await printRecord('thumbnails', id, signature, blob, true).catch(() => {})
+    saveThumbnail(url, id, signature, blob)
     return blob
   })().finally(() => pendingThumbnails.delete(url))
   pendingThumbnails.set(url, task)

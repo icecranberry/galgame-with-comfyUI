@@ -59,6 +59,9 @@ var init_classes = __esm({
 });
 
 // ../scene/seriesRegistry.js
+function seriesNumber(id) {
+  return registry.get(Number(id))?.displayNumber ?? String(id || 1).padStart(2, "0");
+}
 function seriesInfo(id) {
   return registry.get(Number(id)) || {
     id,
@@ -1330,7 +1333,7 @@ function archiveGround(c, card, fibres) {
   c.font = "600 13px Consolas, monospace";
   c.textAlign = "left";
   c.fillStyle = "#a2a8b1";
-  c.fillText("ARCHIVE // UNIT-" + String(card.seriesId || 1).padStart(2, "0"), 0, 0);
+  c.fillText("ARCHIVE // UNIT-" + (card.seriesNumber ?? seriesNumber(card.seriesId)), 0, 0);
   c.restore();
   for (const [x, y] of [[32, 120], [603, 505], [100, 500]]) {
     stroke(c, `M${x - 7} ${y}h14 M${x} ${y - 7}v14`, "#9298a3", 1);
@@ -1644,6 +1647,7 @@ var TITANIUM_ACCENT, STANDARD_PREFIX_Y, STANDARD_SKILL_RULE_Y, panelEdge, panelP
 var init_standardPrint = __esm({
   "../scene/standardPrint.js"() {
     init_thumbnailCanvas();
+    init_seriesRegistry();
     init_subjectArt();
     TITANIUM_ACCENT = "#8ed2ff";
     STANDARD_PREFIX_Y = 701;
@@ -4057,7 +4061,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   standardPanel(c, rank);
   if (rank === 1) drawTitaniumArmor(c, legacyPainting);
   barcode(c, 22 + offset, 20 + offset, 37, 18, seed, BLACK);
-  type(c, "S" + String(series).padStart(2, "0"), 64 + offset, 35 + offset, 17, "#3e4b58", { mono: true, width: 30 });
+  type(c, "S" + (card.seriesNumber ?? seriesNumber(series)), 64 + offset, 35 + offset, 17, "#3e4b58", { mono: true, width: 30 });
   cut(c, 94 + offset, 19 + offset, 6.5, 20, "#1220317d", 5);
   type(c, card.number || "—", 104 + offset, 36 + offset, 19, BLACK, { mono: true, width: 69 });
   type(c, RANKS[rank], 585 - offset, 47 + offset, 40, BLACK, { align: "center", weight: 900 });
@@ -4095,7 +4099,7 @@ function packPrint(c, { id: series, accent, name: name2 }, img) {
   else mark(c, 94, 281, 1.68, chrome(c, 0, 0, 311, 182));
   shape(c, [0, 681, 179, 681, 211, 652, 640, 652, 640, 864, 0, 864], BLACK);
   cut(c, 24, 687, 132, 25, accent, 7);
-  type(c, "SERIES " + String(series).padStart(2, "0"), 39, 706, 18, BLACK, { mono: true });
+  type(c, "SERIES " + seriesNumber(series), 39, 706, 18, BLACK, { mono: true });
   type(c, name2, 26, 771, 59, WHITE, { width: 529, weight: 900 });
   type(c, "01 CARD", 33, 810, 21, SILVER, { mono: true });
   barcode(c, 425, 786, 179, 28, series * 79, SILVER);
@@ -4295,7 +4299,7 @@ function printContext(canvas) {
   c.setTransform(canvas.width / WIDTH2, 0, 0, canvas.height / HEIGHT2, 0, 0);
   return c;
 }
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false } = {}) {
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false, thumbnail = false } = {}) {
   const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1);
   const canvas = (width5 = size) => makeCanvas(width5, Math.ceil(width5 * HEIGHT2 / WIDTH2));
   const layeredOutput = kind === "layers", inspect = kind === "inspect-front";
@@ -4443,7 +4447,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (rank === 3 && !flat) drawSsrIridescence(c, tilt, lift, time, card.isFoil ? sweep : 0);
     c.restore();
   }
-  function paint2() {
+  function paint2(drawFace = true) {
     if (layers) {
       layers.accentColor = accent;
       layers.hasSubject = Boolean(figure?.transparent);
@@ -4461,7 +4465,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
         c.restore();
       }
     }
-    if (!layeredOutput) drawPaper(printContext(sheet));
+    if (drawFace && !layeredOutput) drawPaper(printContext(sheet));
   }
   if (stored) {
     figure = stored.meta.hasFigure ? { transparent: stored.meta.transparent } : null;
@@ -4495,7 +4499,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (!live || !subject) return;
     figure = subject;
     accent = (rank === 2 ? figure.discAccent : figure.accent) || accent;
-    paint2();
+    if (!thumbnail) paint2();
     onChange();
     return Boolean(image);
   }));
@@ -4505,13 +4509,16 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (!image && live && sceneUrl !== fallbackScene) image = await printImage(bank, card, fallbackScene);
     if (!live || !image) return;
     sceneArt = image;
-    paint2();
+    if (!thumbnail) paint2();
     onChange();
     return preferred;
   }));
   const paperFace = flatReveal ? flatRevealFace(sheet, card, rank) : !flat && (inspect || rank >= 3 && !layeredOutput) ? drawPaper : kind === "front" && card.isFoil ? flatFoilFace(sheet, card, rank) : null;
   const registration = Promise.all(assets).then(async (loaded) => {
-    if (!live || !layers || rank < 3 || !(figure || sceneArt)) return loaded;
+    if (!live) return loaded;
+    const needsRegistration = layers && rank >= 3 && (figure || sceneArt);
+    if (thumbnail) paint2(!needsRegistration);
+    if (!needsRegistration) return loaded;
     if (compactBattle) {
       figure = figure ? { transparent: figure.transparent } : null;
       sceneArt = null;
@@ -5215,6 +5222,21 @@ function teamBonds(cards) {
   const bonds = teamBondProgress(cards).filter((row) => row.active).map(({ id, name: name2, level, members }) => ({ id, name: name2, level, members }));
   const burst = bonds.find((b) => b.level === 3 && (b.id in lineageNames || b.id === "parallel"));
   return { bonds, bonusPercent: Math.min(3, bonds.length) * 15, burst: burst?.id || null };
+}
+function meetsTrendLineup(trend, mode, cards, bondCount) {
+  if (cards.length !== (isTeamMode(mode) ? 3 : 1)) return false;
+  switch (trend) {
+    case "festival":
+      return cards.some((card) => card.lineage === "festival");
+    case "upset":
+      return cards.some((card) => card.rarity === "N");
+    case "light":
+      return cards.every((card) => ["N", "R", "SR"].includes(card.rarity));
+    case "bonds":
+      return isTeamMode(mode) && (bondCount ?? teamBonds(cards).bonds.length) >= 2;
+    default:
+      return false;
+  }
 }
 
 // skillsCatalog.mjs
@@ -6713,15 +6735,16 @@ function battlePrizes(state, battle, dealPack, random2 = Math.random) {
   const { bonds, bonusPercent } = teamBonds(relay ? team : []);
   const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12));
   const trend = battle.trend;
+  const eligible = meetsTrendLineup(trend, battle.mode, team, bonds.length);
   let tickets = royale ? rankReward?.tickets ?? 0 : base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35;
   let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0;
-  if (!royale && trend === "festival" && won && team.some((c) => c.lineage === "festival")) tickets *= 1.4;
-  if (trend === "upset" && won && team.some((c) => c.rarity === "N")) dust += 30;
-  if (!royale && trend === "light" && team.every((c) => ["N", "R", "SR"].includes(c.rarity))) tickets *= 2;
+  if (!royale && trend === "festival" && won && eligible) tickets *= 1.4;
+  if (trend === "upset" && won && eligible) dust += 30;
+  if (!royale && trend === "light" && eligible) tickets *= 2;
   let packCount = royale ? rankReward?.packs ?? 0 : won ? winPacks[battle.mode] : 0;
   if (won && battle.mode === "duel" && battle.result.close) packCount++;
   let packProgress = state.packProgress || 0;
-  if (trend === "bonds" && won && bonds.length >= 2) {
+  if (trend === "bonds" && won && eligible) {
     packProgress++;
     if (packProgress >= 3) {
       packProgress -= 3;
@@ -8262,6 +8285,7 @@ var fields = [
   "formPrefix",
   "rarity",
   "seriesId",
+  "seriesNumber",
   "number",
   "classId",
   "skillName",
@@ -8291,7 +8315,7 @@ async function renderThumbnail(card, canvas) {
   const { createPrints: createPrints2 } = await Promise.resolve().then(() => (init_print(), print_exports));
   const prints = createPrints2({ loadImage: canvas.loadImage });
   try {
-    const sheet = prints.sheet("flat-front", { ...card, previewUrl: void 0 }, 320);
+    const sheet = prints.sheet("flat-front", { ...card, previewUrl: void 0 }, 320, void 0, void 0, { thumbnail: true });
     await sheet.ready();
     return await sheet.canvas.encode("webp", 82);
   } finally {
@@ -9587,9 +9611,9 @@ function recordBattleSettled(state, catalog, battle, now = /* @__PURE__ */ new D
     if (events.some((ev, idx) => playerKeys.has(ev.actor) && ev.skillId === "n_02" && ev.type === "skill" && !events[idx - 1]?.text?.includes("抵消了这次效果"))) {
       stats.swapAtkWins = (stats.swapAtkWins || 0) + 1;
     }
-    const trend = battle.trend;
-    const trendHit = trend === "festival" && playerCards.some((c) => c.lineage === "festival") || trend === "upset" && playerCards.some((c) => c.rarity === "N") || trend === "light" && playerCards.every((c) => ["N", "R", "SR"].includes(c.rarity)) || trend === "bonds" && relay && bonds.length >= 2;
-    if (trendHit) stats.trendsCompleted = (stats.trendsCompleted || 0) + 1;
+    if (meetsTrendLineup(battle.trend, battle.mode, playerCards, bonds.length)) {
+      stats.trendsCompleted = (stats.trendsCompleted || 0) + 1;
+    }
   } else {
     stats.loseStreak = (stats.loseStreak || 0) + 1;
     stats.loseStreakMax = Math.max(stats.loseStreakMax || 0, stats.loseStreak);
@@ -9925,6 +9949,8 @@ function register2(ctx) {
     const card = catalog.get(id);
     if (!card || ownedOnly && !state.cards[id]) throw fault("没有找到这张闪卡", 404);
     const shown = cardView(card, state.cards[id], state.cards[id] ? forge : null);
+    const position = seriesList(state).findIndex((item) => item.id === card.seriesId);
+    if (position >= 0) shown.seriesNumber = String(position + 1).padStart(2, "0");
     if (!preview) delete shown.previewUrl;
     return shown;
   }
@@ -10077,7 +10103,7 @@ function register2(ctx) {
     const selection = req.query?.seriesId ?? rewardSeriesId(state);
     const series = selection === ALL_CATALOG_SERIES ? seriesList(state) : [getSeries(selection, state)];
     const seriesId = selection === ALL_CATALOG_SERIES ? selection : series[0].id;
-    const entries = series.flatMap((item) => editionEntries(state, catalog, item.id));
+    const entries = series.flatMap((item) => editionEntries(state, catalog, item.id)).sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity));
     const total = series.reduce((count, item) => count + item.cards.length, 0);
     const offset = Math.min(total, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0));
     const limit = Math.min(total, Math.max(1, Math.trunc(Number(req.query?.limit)) || total));
@@ -10400,5 +10426,5 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "f9bed14aa111e256d7d447cfcf7bfd076a62bae4ddaa07d5694631fb1ce4b3a0";
-const thumbnailAssetVersions = {"./assets/street/saber.png":"3004bb4d7808fb15115ac7851e032ff2ea3f6356b93d6bab690adf3f22b3fb42","./assets/street/caster.png":"0d7f71994a47d4acec10f3134153d3d74a507d4380986fab9cab349ec2e088cc","./assets/street/shielder.png":"5d94412e4bc76e164e0ecd5d63283b9c8e9d10a75f51687cec83146e3d416c46","./assets/street/ranger.png":"c72d212bf12265fb95214488c5471d5145e55a36dfe033034b568de0db2b00dd","./assets/street/ex.png":"cc6eb45417f1a6b61a719211634f57b3a9937edba482acbe79ad8756c623ff2a","./assets/series-1.webp":"1c0ccce5c0b9196db5d14ff860926052a2f7907ab0cd6934fcd0f053700e6e69","./assets/series-2.webp":"d4cd89ade72dc4355cf3cbc468214db1c74d54c6f56bf3a391dfb4f24671ad9b","./assets/series-3.webp":"77c9bd537ecb12e021ee62b2b7169322ca90b07eea606fd415cb302df91607ed","./assets/series-4.webp":"1954026a78bc64fb3e55e6e45e674817e15e72251cd8b68c631d972bc1dd5fd5"};
+const thumbnailPrintRevision = "c27876fcafb268a891dba792bee9b11f18263df049900b1b3f45d935a2662893";
+const thumbnailAssetVersions = {"./assets/street/saber.png":"98eada8ced4a3c2b2b3930c92d219d4fe0ddbe08112da0924906b25dbe417818","./assets/street/caster.png":"aca617766b221c837fa700fd13a68ebf0067e87df1a10c3c8f6886825435c69d","./assets/street/shielder.png":"82602226092704cd8880c7e5b468bd8e5fdb0586134d59e8e05e1516af96e012","./assets/street/ranger.png":"5b8632aa31567f05824b2fcf6565114e42c6109959df64d08805840fa24d4a77","./assets/street/ex.png":"734f73ac5ce5c7171ea16f2894a89702bb7868628e810371da77eb9ff567d701","./assets/series-1.webp":"1c0ccce5c0b9196db5d14ff860926052a2f7907ab0cd6934fcd0f053700e6e69","./assets/series-2.webp":"d4cd89ade72dc4355cf3cbc468214db1c74d54c6f56bf3a391dfb4f24671ad9b","./assets/series-3.webp":"77c9bd537ecb12e021ee62b2b7169322ca90b07eea606fd415cb302df91607ed","./assets/series-4.webp":"1954026a78bc64fb3e55e6e45e674817e15e72251cd8b68c631d972bc1dd5fd5"};

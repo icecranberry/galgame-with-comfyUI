@@ -7,14 +7,22 @@
   outline: none;
 }
 .battle-entrance[hidden], .battle-entry-actions[hidden] { display: none; }
-.battle-entry-half { position: absolute; inset: -5%; overflow: hidden; }
+.battle-entry-half {
+  position: absolute; inset: -5%; overflow: hidden;
+  /* The artwork extends 5% outside the screen. Keep the tilted labels inside it. */
+  --label-left: calc(5vw + var(--safe-left) + 8px);
+  --label-right: calc(5vw + var(--safe-right) + 8px);
+  --label-bottom: calc(5vh + var(--safe-bottom) + 2vw + 6px);
+}
 .battle-entry-player {
   background: #ffe52c; clip-path: polygon(0 0, 67% 0, 35% 100%, 0 100%);
-  --entry-from: -44%; --entry-impact: 14%; --entry-recoil: -5%;
+  --entry-from: translateX(-44%); --entry-impact: translateX(14%);
+  --entry-recoil: translateX(-5%); --entry-out: translateX(-25%);
 }
 .battle-entry-enemy {
   background: #9062ed; clip-path: polygon(68% 0, 100% 0, 100% 100%, 36% 100%);
-  --entry-from: 44%; --entry-impact: -14%; --entry-recoil: 5%;
+  --entry-from: translateX(44%); --entry-impact: translateX(-14%);
+  --entry-recoil: translateX(5%); --entry-out: translateX(25%);
 }
 .battle-entry-half::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -37,11 +45,11 @@
 }
 .has-fighters .battle-entry-half strong { animation: battle-entry-cover 300ms var(--entry-fade-duration) ease-out both; }
 .battle-entry-half strong {
-  position: absolute; left: 12%; bottom: 24%; max-width: 30%; padding: .15em .4em;
+  position: absolute; left: max(12%, var(--label-left)); bottom: max(24%, var(--label-bottom)); max-width: 30%; padding: .15em .4em;
   background: #17111f; color: #fff4bf; font-size: clamp(20px, 3.7vw, 58px); line-height: 1.25;
   transform: rotate(-6deg); overflow-wrap: anywhere; box-shadow: 5px 5px 0 #fff4bf; opacity: 0;
 }
-.battle-entry-enemy strong { left: auto; right: 12%; color: #ece0ff; transform: rotate(6deg); }
+.battle-entry-enemy strong { left: auto; right: max(12%, var(--label-right)); color: #ece0ff; transform: rotate(6deg); }
 .battle-entry-seam {
   position: absolute; left: calc(50% - 2px); top: -30%; width: 4px; height: 160%;
   background: #fff4bf; transform: rotate(22deg); box-shadow: 0 0 22px #fff4bf;
@@ -59,7 +67,7 @@
 }
 .has-fighters .battle-entry-title b { animation: battle-entry-impact var(--entry-hit-duration) var(--entry-fade-duration) both; }
 .has-fighters .battle-entry-title::before { animation: battle-entry-burst var(--entry-hit-duration) var(--entry-fade-duration) both; }
-.battle-entry-footer { position: absolute; bottom: max(7%, env(safe-area-inset-bottom)); left: 50%; width: min(80%, 440px); transform: translateX(-50%) rotate(-3deg); text-align: center; }
+.battle-entry-footer { position: absolute; bottom: calc(var(--safe-bottom) + var(--safe-height) * .07); left: var(--safe-center-x); width: min(calc(var(--safe-width) * .8), 440px); transform: translateX(-50%) rotate(-3deg); text-align: center; }
 .battle-entry-footer p { margin: 0; padding: 10px 18px; background: #17111f; color: #fff4bf; font-size: 16px; line-height: 1.5; font-weight: 800; }
 .battle-entrance:not(.is-error) .battle-entry-footer p { position: absolute; clip-path: inset(50%); }
 .battle-entry-track { height: 7px; overflow: hidden; background: #fff4bf; }
@@ -69,14 +77,13 @@
 .battle-entry-actions button:focus-visible { outline: 3px solid #fff4bf; outline-offset: 4px; }
 .battle-entrance.is-error .battle-entry-track::after { animation-play-state: paused; }
 .battle-entrance.is-leaving { animation: battle-entry-uncover 300ms ease-in both; }
-.battle-entrance.is-leaving .battle-entry-player { animation: battle-entry-left-out 300ms cubic-bezier(.55,0,1,.45) both; }
-.battle-entrance.is-leaving .battle-entry-enemy { animation: battle-entry-right-out 300ms cubic-bezier(.55,0,1,.45) both; }
+.battle-entrance.is-leaving .battle-entry-half { animation: battle-entry-out 300ms cubic-bezier(.55,0,1,.45) both; }
 @keyframes battle-entry-cover { from { opacity: 0; } to { opacity: 1; } }
 @keyframes battle-entry-uncover { from { opacity: 1; } to { opacity: 0; } }
 @keyframes battle-entry-fighter {
-  0% { transform: translateX(var(--entry-from)); animation-timing-function: cubic-bezier(.46,.08,.78,.47); }
-  48% { transform: translateX(var(--entry-impact)) scale(1.06); animation-timing-function: cubic-bezier(.19,.7,.36,1); }
-  67% { transform: translateX(var(--entry-recoil)) scale(.98); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+  0% { transform: var(--entry-from); animation-timing-function: cubic-bezier(.46,.08,.78,.47); }
+  48% { transform: var(--entry-impact) scale(1.06); animation-timing-function: cubic-bezier(.19,.7,.36,1); }
+  67% { transform: var(--entry-recoil) scale(.98); animation-timing-function: cubic-bezier(.22,1,.36,1); }
   100% { transform: none; }
 }
 @keyframes battle-entry-impact {
@@ -90,17 +97,58 @@
   48% { transform: scale(.78); opacity: .86; animation-timing-function: cubic-bezier(.22,1,.36,1); }
   82%, 100% { transform: scale(1.23); opacity: 0; }
 }
-@keyframes battle-entry-left-out { from { transform: none; } to { transform: translateX(-25%); } }
-@keyframes battle-entry-right-out { from { transform: none; } to { transform: translateX(25%); } }
+@keyframes battle-entry-out { from { transform: none; } to { transform: var(--entry-out); } }
 @keyframes battle-entry-stripe { to { transform: translateX(-24px); } }
-@media (max-width: 700px) and (orientation: portrait) {
-  .battle-entry-player { clip-path: polygon(0 0, 100% 0, 100% 40%, 0 60%); --entry-from: -35%; --entry-impact: 11%; }
-  .battle-entry-enemy { clip-path: polygon(0 61%, 100% 41%, 100% 100%, 0 100%); --entry-from: 35%; --entry-impact: -11%; }
-  .battle-entry-portrait { inset: 3% 5% 40% 15%; }
-  .battle-entry-enemy .battle-entry-portrait { inset: 43% 15% 0 5%; }
-  .battle-entry-half strong { left: 10%; bottom: auto; top: 14%; max-width: 44%; }
-  .battle-entry-enemy strong { top: auto; bottom: 25%; left: auto; right: 10%; }
-  .battle-entry-seam { left: -20%; top: 50%; height: 3px; width: 140%; transform: rotate(-20deg); }
-  .battle-entry-title b { -webkit-text-stroke-width: 2px; }
-  .battle-entry-footer { bottom: max(5%, env(safe-area-inset-bottom)); }
+@media (max-width: 700px) and (orientation: portrait), (max-height: 520px) and (pointer: coarse) {
+  .battle-entry-player {
+    clip-path: inset(0 0 50%);
+    --entry-from: translateY(-35%); --entry-impact: translateY(11%);
+    --entry-recoil: translateY(-5%); --entry-out: translateY(-25%);
+  }
+  .battle-entry-enemy {
+    clip-path: inset(50% 0 0);
+    --entry-from: translateY(35%); --entry-impact: translateY(-11%);
+    --entry-recoil: translateY(5%); --entry-out: translateY(25%);
+  }
+  .battle-entry-portrait { inset: 5% 5% 50% 15%; }
+  .battle-entry-enemy .battle-entry-portrait { inset: 50% 15% 5% 5%; }
+  .battle-entry-enemy .battle-entry-portrait img { object-position: top; }
+  .battle-entry-half strong {
+    left: max(10%, var(--label-left)); bottom: auto; top: max(25%, calc(5vh + var(--safe-top) + 3vw));
+    max-width: 44%; font-size: clamp(16px, 5vmin, 22px);
+  }
+  .battle-entry-enemy strong { top: auto; bottom: max(25%, var(--label-bottom)); left: auto; right: max(10%, var(--label-right)); }
+  .battle-entry-seam {
+    left: 0; top: 50%; width: 100%; height: clamp(48px, 16vmin, 72px);
+    transform: translateY(-50%); opacity: 1; box-shadow: none;
+    background:
+      linear-gradient(transparent 32%, #fff6be63 47%, white 50%, #e2c6ff66 53%, transparent 68%),
+      url('./battleSeam.svg') center / 100% 100% no-repeat;
+  }
+  .battle-entry-seam::before, .battle-entry-seam::after {
+    content: ''; position: absolute; top: 15%; width: 50%; height: 70%; opacity: 0;
+    background: #fff;
+    clip-path: polygon(0 50%, 58% 44%, 43% 27%, 76% 41%, 83% 0, 84% 41%, 100% 50%,
+      84% 59%, 78% 100%, 76% 59%, 42% 76%, 58% 56%);
+  }
+  .battle-entry-seam::before { left: 0; --spark-direction: -1; }
+  .battle-entry-seam::after { right: 0; --spark-direction: 1; }
+  .has-fighters .battle-entry-seam {
+    animation: battle-entry-shock var(--entry-hit-duration) var(--entry-fade-duration) both;
+  }
+  .has-fighters .battle-entry-seam::before, .has-fighters .battle-entry-seam::after {
+    animation: battle-entry-spark var(--entry-hit-duration) var(--entry-fade-duration) cubic-bezier(.12,.4,.5,.65) both;
+  }
+  @keyframes battle-entry-shock {
+    0%, 100% { transform: translateY(-50%); }
+    43% { transform: translateY(-50%) scaleY(.68); }
+    48% { transform: translateY(-50%) scaleY(1.45); animation-timing-function: cubic-bezier(.19,.7,.36,1); }
+  }
+  @keyframes battle-entry-spark {
+    0%, 45% { transform: scaleX(var(--spark-direction)) translateX(-80%); opacity: 0; }
+    48%, 75% { opacity: 1; }
+    100% { transform: scaleX(var(--spark-direction)) translateX(70%); opacity: 0; }
+  }
+  .battle-entry-title b { font-size: min(100px, 18vh); -webkit-text-stroke-width: 2px; }
+  .battle-entry-footer { bottom: calc(var(--safe-bottom) + var(--safe-height) * .05); }
 }

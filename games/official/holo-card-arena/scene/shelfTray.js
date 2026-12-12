@@ -4,14 +4,28 @@ import { PRINT_YELLOW, ELECTRIC_VIOLET, INK } from './palette.js'
 import { ease, lerp } from './materials.js'
 import { packWidth, packHeight } from './packTear.js'
 
-export const shelfSlope = .21 / 2.04
 const mobileRows = 3
 export function shelfLayout(count, mobile = false, short = false) {
-  const columns = mobile ? 3 : 4
+  const pair = mobile && count === 2
+  const columns = pair ? 2 : mobile ? 3 : 4
   const rows = Math.ceil(count / columns), pitch = mobile ? 3.65 : 3.9
-  return { mobile, short, columns, rows, pitch, scale: mobile ? .87 : .81, lift: mobile ? .08 : 0,
-    width: mobile ? 6.66 : 9.26,
-    height: short ? 5.8 : mobile ? 4.22 + (mobileRows - 1) * pitch : 6.05 }
+  // Give the two mobile packs a level tray and room for both selection outlines.
+  const spacing = pair ? 2.54 : 2.04
+  const slope = pair ? 0 : .21 / spacing
+  const trays = Array.from({ length: rows }, (_, row) => {
+    const size = Math.min(columns, count - row * columns)
+    const center = ((rows - 1) / 2 - row) * pitch
+    const slots = Array.from({ length: size }, (_, column) => {
+      const offset = column - (size - 1) / 2
+      const x = offset * spacing
+      return { x, y: center + x * slope, angle: pair ? offset * .14 : .09, yaw: pair ? -offset * .24 : -.22 }
+    })
+    return { slots, width: size * spacing + .10, y: center - 1.42, angle: Math.atan(slope) }
+  })
+  return { mobile, short, columns, rows, pitch, trays, slots: trays.flatMap(tray => tray.slots),
+    scale: mobile ? .87 : .81, lift: mobile ? .08 : 0,
+    width: pair ? 5.7 : mobile ? 6.66 : 9.26,
+    height: pair ? 4.55 : short ? 5.8 : mobile ? 4.22 + (mobileRows - 1) * pitch : 6.05 }
 }
 
 export function scrollShelfFrame(layout, width, height) {
@@ -57,20 +71,16 @@ export function shelfSelectionPose(layout, { amount, pulse }) {
   }
 }
 
-export function shelfRow(row, count, columns, pitch = 3.9) {
-  const size = Math.min(columns, count - row * columns)
-  return { size, width: size * 2.04 + .10, y: ((Math.ceil(count / columns) - 1) / 2 - row) * pitch - 1.42 }
-}
 // One low-poly, unlit mesh per row; contact shadows are baked into its surface.
-export function createShelfTray(parent, row, count, columns, pitch) {
-  const layout = shelfRow(row, count, columns, pitch), width = layout.width, depth = .9, cut = .14
+function createShelfTray(parent, { slots, width, y, angle }) {
+  const depth = .9, cut = .14
   const cv = makeCanvas(1024, 256), c = cv.getContext('2d')
   c.fillStyle = '#302441'; c.fillRect(0, 0, 1024, 192)
   c.fillStyle = ELECTRIC_VIOLET; c.fillRect(0, 192, 1024, 64)
   c.fillStyle = PRINT_YELLOW; c.fillRect(0, 192, 1024, 8)
   c.fillStyle = INK; c.fillRect(0, 238, 1024, 18)
-  for (let i = 0; i < layout.size; i++) {
-    const x = (0.5 + (i - (layout.size - 1) / 2) * 2.04 / width) * 1024
+  for (const slot of slots) {
+    const x = (0.5 + slot.x / width) * 1024
     c.save(); c.translate(x + 8, 104); c.scale(1024 / width * .96, 63)
     const shadow = c.createRadialGradient(0, 0, .05, 0, 0, 1)
     shadow.addColorStop(0, '#100c1eb0'); shadow.addColorStop(.4, '#100c1e60'); shadow.addColorStop(1, '#100c1e00')
@@ -89,24 +99,23 @@ export function createShelfTray(parent, row, count, columns, pitch) {
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3)); geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   const tray = new T.Mesh(geometry,new T.MeshBasicMaterial({map,side:T.DoubleSide,toneMapped:false}))
-  tray.position.y = layout.y; tray.rotation.set(.35,0,Math.atan(shelfSlope)); parent.add(tray)
+  tray.position.y = y; tray.rotation.set(.35,0,angle); parent.add(tray)
   return tray
 }
-export function sharedShelf(parent, series, selected, layout, slotFor) {
-  const { columns, pitch } = layout
+export function displayShelf(parent, series, selected, layout) {
   const selection = createShelfSelection(series, selected)
-  const trays = Array.from({length:layout.rows},(_,r)=>createShelfTray(parent,r,series.length,columns,pitch))
+  const trays = layout.trays.map(tray => createShelfTray(parent, tray))
   const markers = series.map((edition,i)=>{
-    const row=Math.floor(i/columns), size=shelfRow(row,series.length,columns).size
+    const row = Math.floor(i / layout.columns)
     const material=new T.MeshBasicMaterial({color:PRINT_YELLOW,transparent:true,opacity:Number(edition.id===selected),depthWrite:false,toneMapped:false})
     const mark=new T.Mesh(new T.PlaneGeometry(1.22,.09),material)
-    mark.position.set((i%columns-(size-1)/2)*2.04,-.055,.456); trays[row].add(mark)
+    mark.position.set(layout.slots[i].x, -.055, .456); trays[row].add(mark)
     return { mark }
   })
   let items = []
   function pose() {
     items.forEach((item, i) => {
-      const slot = slotFor(i, -1, series.length, columns, pitch)
+      const slot = layout.slots[i]
       const { amount, pulse } = selection.entries[i]
       const { lift, scale, rimScale, rimOpacity } = shelfSelectionPose(layout, selection.entries[i])
       const { mark, outline, rim } = markers[i]

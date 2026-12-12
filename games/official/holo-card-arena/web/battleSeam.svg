@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 64" preserveAspectRatio="none">
+  <defs>
+    <g id="wing">
+      <!-- Ink silhouette and broken speed lines behind the two electric edges. -->
+      <path fill="#17111f" d="M0 26 49 26 20 16 87 23 71 10 144 22 117 2 181 23 201 23V41L163 41 124 59 136 44 56 55 82 41 12 46 35 38H0Z"/>
+      <path fill="#17111f" d="M5 11 31 16 19 17ZM48 17 59 15 68 20ZM91 5 117 13 110 14ZM6 53 48 46 26 52ZM85 59 101 53 98 57Z"/>
+      <path fill="#ffe52c" d="M0 29H66L40 21 105 28 86 16 157 27 137 13 188 28 200 28V32H0Z"/>
+      <path fill="#9661ff" d="M0 32H200V36L148 38 137 49 69 52 97 37 35 42 52 35H0Z"/>
+      <path fill="#fff4bf" d="M47 23 104 28 95 22 136 29 62 30ZM19 58 57 48 47 55ZM81 3 90 10 84 9Z"/>
+      <path fill="#ece0ff" d="M0 34 108 33 99 39 164 35 89 46 100 36 0 35ZM7 49 17 48 12 51Z"/>
+    </g>
+  </defs>
+  <use href="#wing"/>
+  <use href="#wing" transform="translate(400 0) scale(-1 1)"/>
+  <path fill="#fff" d="M0 31 66 30 94 31 130 29H270L306 31 334 30 400 31V33L345 34 305 33 262 35H138L95 33 55 34 0 33Z"/>
+</svg>

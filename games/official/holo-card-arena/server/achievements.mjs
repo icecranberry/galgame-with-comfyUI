@@ -1,5 +1,5 @@
 import { rewardSeriesId } from './series.mjs'
-import { isTeamMode, teamBonds } from '../bonds.mjs'
+import { isTeamMode, teamBonds, meetsTrendLineup } from '../bonds.mjs'
 import { fault, isDrawable, isLegacyCard, MAX_BREAKS } from './collection.mjs'
 import { isBattleMode } from './arena.mjs'
 
@@ -1122,13 +1122,9 @@ export function recordBattleSettled(state, catalog, battle, now = new Date()) {
       stats.swapAtkWins = (stats.swapAtkWins || 0) + 1
     }
 
-    const trend = battle.trend
-    const trendHit =
-      (trend === 'festival' && playerCards.some(c => c.lineage === 'festival')) ||
-      (trend === 'upset' && playerCards.some(c => c.rarity === 'N')) ||
-      (trend === 'light' && playerCards.every(c => ['N', 'R', 'SR'].includes(c.rarity))) ||
-      (trend === 'bonds' && relay && bonds.length >= 2)
-    if (trendHit) stats.trendsCompleted = (stats.trendsCompleted || 0) + 1
+    if (meetsTrendLineup(battle.trend, battle.mode, playerCards, bonds.length)) {
+      stats.trendsCompleted = (stats.trendsCompleted || 0) + 1
+    }
   } else {
     stats.loseStreak = (stats.loseStreak || 0) + 1
     stats.loseStreakMax = Math.max(stats.loseStreakMax || 0, stats.loseStreak)

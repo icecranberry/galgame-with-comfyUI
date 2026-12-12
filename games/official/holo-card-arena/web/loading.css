@@ -1,17 +1,31 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-insets: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  --safe-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  --safe-height: calc(100vh - var(--safe-top) - var(--safe-bottom));
+  --safe-center-x: calc(var(--safe-left) + var(--safe-width) / 2);
+}
+@supports (height: 100dvh) {
+  :root { --safe-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
+}
+.boot-screen, .boot-screen *, .boot-screen *::before, .boot-screen *::after { box-sizing: border-box; }
 .boot-screen {
   position: fixed;
   inset: 0;
   z-index: 10000;
   overflow: hidden;
-  background: var(--tcg-yellow);
-  color: var(--tcg-ink);
-  font-family: var(--display);
+  background: var(--tcg-yellow, #fff000);
+  color: var(--tcg-ink, #120e20);
+  font-family: var(--display, "Deck Display", "Microsoft YaHei", system-ui, sans-serif);
 }
 .boot-screen[hidden], .boot-actions[hidden], #boot-error[hidden] { display: none; }
 .boot-corner {
   position: absolute;
-  right: max(4vw, env(safe-area-inset-right));
-  bottom: max(5vh, env(safe-area-inset-bottom));
+  right: calc(var(--safe-right) + 4vw);
+  bottom: calc(var(--safe-bottom) + 5vh);
 }
 .boot-mark {
   position: relative;
@@ -23,7 +37,7 @@
   position: absolute;
   inset: 0 12% 8% -8%;
   z-index: -2;
-  background: radial-gradient(var(--tcg-ink) 1.2px, transparent 1.5px) 0 0 / 7px 7px;
+  background: radial-gradient(var(--tcg-ink, #120e20) 1.2px, transparent 1.5px) 0 0 / 7px 7px;
   mask-image: radial-gradient(ellipse at 65% 62%, #000 5%, transparent 69%);
   transform: rotate(-12deg);
 }
@@ -31,7 +45,7 @@
   position: absolute;
   inset: 25% -14% -10% 13%;
   z-index: -1;
-  background: var(--tcg-violet);
+  background: var(--tcg-violet, #5821dc);
   clip-path: polygon(20% 20%, 100% 0, 88% 76%, 0 100%);
   transform: rotate(-7deg);
 }
@@ -47,9 +61,9 @@
   top: 4%;
   width: 34%;
   aspect-ratio: 1;
-  border: 1px solid var(--tcg-ink);
+  border: 1px solid var(--tcg-ink, #120e20);
   border-radius: 50%;
-  box-shadow: 0 0 0 7px var(--tcg-yellow), 0 0 0 8px var(--tcg-ink);
+  box-shadow: 0 0 0 7px var(--tcg-yellow, #fff000), 0 0 0 8px var(--tcg-ink, #120e20);
   transform: rotate(-22deg);
 }
 .boot-orbit::before, .boot-orbit::after {
@@ -59,7 +73,7 @@
   left: -12%;
   width: 124%;
   height: 1px;
-  background: var(--tcg-ink);
+  background: var(--tcg-ink, #120e20);
 }
 .boot-orbit::after { transform: rotate(90deg); }
 .boot-spark {
@@ -68,7 +82,7 @@
   top: 10%;
   width: 26%;
   height: auto;
-  fill: var(--tcg-ink);
+  fill: var(--tcg-ink, #120e20);
   animation: boot-spin 12s linear infinite;
 }
 .boot-word {
@@ -77,16 +91,16 @@
   display: flex;
   justify-content: center;
   padding: .17em .15em .23em;
-  background: var(--tcg-ink);
-  color: var(--tcg-bg-paper);
-  font: italic 950 clamp(42px, 5.6vw, 80px) / 1 var(--display);
+  background: var(--tcg-ink, #120e20);
+  color: var(--tcg-bg-paper, #f2f0f7);
+  font: italic 950 clamp(42px, 5.6vw, 80px) / 1 var(--display, "Deck Display", "Microsoft YaHei", system-ui, sans-serif);
   letter-spacing: -.055em;
   transform: rotate(-8deg) skewX(-8deg);
-  box-shadow: 7px 8px 0 var(--tcg-violet-light);
+  box-shadow: 7px 8px 0 var(--tcg-violet-light, #c3aeff);
 }
 .boot-word span {
   display: inline-block;
-  text-shadow: 2px 2px 0 var(--tcg-violet);
+  text-shadow: 2px 2px 0 var(--tcg-violet, #5821dc);
   animation: boot-letter 1.8s cubic-bezier(.22, 1, .36, 1) infinite;
 }
 .boot-word span:nth-child(2) { animation-delay: 80ms; }
@@ -102,24 +116,24 @@
   width: 72%;
   height: 13px;
   overflow: hidden;
-  background: var(--tcg-yellow);
-  border-block: 2px solid var(--tcg-ink);
+  background: var(--tcg-yellow, #fff000);
+  border-block: 2px solid var(--tcg-ink, #120e20);
   transform: rotate(-8deg) skewX(-8deg);
 }
 .boot-stripe i {
   position: absolute;
   inset: 0 -24px 0 0;
-  background: repeating-linear-gradient(110deg, var(--tcg-ink) 0 9px, transparent 9px 24px);
+  background: repeating-linear-gradient(110deg, var(--tcg-ink, #120e20) 0 9px, transparent 9px 24px);
   animation: boot-stripe 900ms linear infinite;
 }
 .boot-ticks { position: absolute; left: 2%; bottom: 9%; display: flex; gap: 5px; transform: rotate(-8deg) skewX(-25deg); }
-.boot-ticks i { width: 8px; height: 18px; background: var(--tcg-ink); }
-.boot-ticks i:last-child { background: var(--tcg-violet); }
-#boot-error { position: relative; max-width: 360px; margin: 30px 0 0 auto; padding: 8px; background: var(--tcg-yellow); font: 500 14px / 1.6 var(--mono); overflow-wrap: anywhere; }
+.boot-ticks i { width: 8px; height: 18px; background: var(--tcg-ink, #120e20); }
+.boot-ticks i:last-child { background: var(--tcg-violet, #5821dc); }
+#boot-error { position: relative; max-width: 360px; margin: 30px 0 0 auto; padding: 8px; background: var(--tcg-yellow, #fff000); font: 500 14px / 1.6 var(--mono, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace); overflow-wrap: anywhere; }
 .boot-actions { position: relative; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-.boot-actions button { min-height: 44px; padding: 8px 12px; border: 2px solid var(--tcg-ink); border-radius: 0; background: var(--tcg-ink); color: var(--tcg-yellow); font: 800 14px var(--display); cursor: pointer; }
-.boot-actions button + button { background: var(--tcg-bg-paper); color: var(--tcg-ink); }
-.boot-actions button:focus-visible { outline: 3px solid var(--tcg-violet); outline-offset: 3px; }
+.boot-actions button { min-height: 44px; padding: 8px 12px; border: 2px solid var(--tcg-ink, #120e20); border-radius: 0; background: var(--tcg-ink, #120e20); color: var(--tcg-yellow, #fff000); font: 800 14px var(--display, "Deck Display", "Microsoft YaHei", system-ui, sans-serif); cursor: pointer; }
+.boot-actions button + button { background: var(--tcg-bg-paper, #f2f0f7); color: var(--tcg-ink, #120e20); }
+.boot-actions button:focus-visible { outline: 3px solid var(--tcg-violet, #5821dc); outline-offset: 3px; }
 .boot-screen.is-error .boot-mark * { animation-play-state: paused; }
 .boot-screen.is-leaving { animation: boot-leave 300ms ease-in both; }
 @keyframes boot-leave { from { opacity: 1; } to { opacity: 0; } }
@@ -131,13 +145,13 @@
 @keyframes boot-spin { to { transform: rotate(360deg); } }
 @keyframes boot-stripe { to { transform: translateX(-24px); } }
 @media (max-width: 700px) {
-  .boot-corner { right: max(24px, env(safe-area-inset-right)); bottom: max(38px, env(safe-area-inset-bottom)); }
-  .boot-mark { width: min(300px, calc(100vw - 48px)); height: 210px; }
+  .boot-corner { right: calc(var(--safe-right) + 24px); bottom: calc(var(--safe-bottom) + 38px); }
+  .boot-mark { width: min(300px, calc(var(--safe-width) - 48px)); height: 210px; }
   .boot-word { font-size: clamp(34px, 10.8vw, 45px); }
-  #boot-error { max-width: calc(100vw - 48px); }
+  #boot-error { max-width: calc(var(--safe-width) - 48px); }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .boot-corner { bottom: max(26px, env(safe-area-inset-bottom)); }
+  .boot-corner { bottom: calc(var(--safe-bottom) + 26px); }
   .boot-mark { width: 300px; height: 190px; }
   .boot-word { font-size: 44px; }
   .boot-screen.is-error .boot-mark { height: 130px; }

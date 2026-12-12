@@ -1,4 +1,4 @@
-import { seriesInfo } from './seriesRegistry.js'
+import { seriesInfo, seriesNumber } from './seriesRegistry.js'
 import { classNames } from '../classes.mjs'
 import { drawSsrIridescence } from './ssrIridescence.js'
 import { drawCardBack, makeBackMask } from './backPrint.js'
@@ -488,7 +488,7 @@ function StandardCardTemplate(c, card, subject, badge, separateFoil, fibres) {
   standardPanel(c, rank)
   if (rank === 1) drawTitaniumArmor(c, legacyPainting)
   barcode(c, 22 + offset, 20 + offset, 37, 18, seed, BLACK)
-  type(c, 'S' + String(series).padStart(2, '0'), 64 + offset, 35 + offset, 17, '#3e4b58', { mono: true, width: 30 })
+  type(c, 'S' + (card.seriesNumber ?? seriesNumber(series)), 64 + offset, 35 + offset, 17, '#3e4b58', { mono: true, width: 30 })
   cut(c, 94 + offset, 19 + offset, 6.5, 20, '#1220317d', 5)
   type(c, card.number || '—', 104 + offset, 36 + offset, 19, BLACK, { mono: true, width: 69 })
   type(c, RANKS[rank], 585 - offset, 47 + offset, 40, BLACK, { align: 'center', weight: 900 })
@@ -530,7 +530,7 @@ function packPrint(c, { id: series, accent, name }, img) {
   else mark(c, 94, 281, 1.68, chrome(c, 0, 0, 311, 182))
   shape(c, [0, 681, 179, 681, 211, 652, 640, 652, 640, 864, 0, 864], BLACK)
   cut(c, 24, 687, 132, 25, accent, 7)
-  type(c, 'SERIES ' + String(series).padStart(2, '0'), 39, 706, 18, BLACK, { mono: true })
+  type(c, 'SERIES ' + seriesNumber(series), 39, 706, 18, BLACK, { mono: true })
   type(c, name, 26, 771, 59, WHITE, { width: 529, weight: 900 })
   type(c, '01 CARD', 33, 810, 21, SILVER, { mono: true })
   barcode(c, 425, 786, 179, 28, series * 79, SILVER)
@@ -876,7 +876,7 @@ function printContext(canvas) {
 
 // The WebGL face samples the three registered plates at independent UVs; the
 // paper renderer draws the same plates in print order when WebGL is unavailable.
-function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false } = {}) {
+function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compactBattle = false, thumbnail = false } = {}) {
   const rank = rarity(card), series = Math.max(1, Number(card.seriesId) || 1)
   const canvas = (width = size) => makeCanvas(width, Math.ceil(width * HEIGHT / WIDTH))
   const layeredOutput = kind === 'layers', inspect = kind === 'inspect-front'
@@ -1025,7 +1025,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (rank === 3 && !flat) drawSsrIridescence(c,tilt,lift,time,card.isFoil ? sweep : 0)
     c.restore()
   }
-  function paint() {
+  function paint(drawFace = true) {
     if (layers) {
       layers.accentColor = accent
       layers.hasSubject = Boolean(figure?.transparent)
@@ -1044,7 +1044,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
       }
 
     }
-    if (!layeredOutput) drawPaper(printContext(sheet))
+    if (drawFace && !layeredOutput) drawPaper(printContext(sheet))
   }
   if (stored) {
     figure = stored.meta.hasFigure ? { transparent: stored.meta.transparent } : null
@@ -1074,7 +1074,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (!live || !subject) return
     figure = subject
     accent = (rank === 2 ? figure.discAccent : figure.accent) || accent
-    paint()
+    if (!thumbnail) paint()
     onChange()
     return Boolean(image)
   }))
@@ -1084,7 +1084,7 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     if (!image && live && sceneUrl !== fallbackScene) image = await printImage(bank, card, fallbackScene)
     if (!live || !image) return
     sceneArt = image
-    paint()
+    if (!thumbnail) paint()
     onChange()
     return preferred
   }))
@@ -1092,7 +1092,12 @@ function FullArtCardTemplate(bank, card, size, kind, onChange, stored, { compact
     : !flat && (inspect || (rank >= 3 && !layeredOutput)) ? drawPaper
     : kind === 'front' && card.isFoil ? flatFoilFace(sheet,card,rank) : null
   const registration = Promise.all(assets).then(async loaded => {
-    if (!live || !layers || rank < 3 || !(figure || sceneArt)) return loaded
+    if (!live) return loaded
+    // Thumbnail consumers only copy the placeholder and the finished frame.
+    // Paint the two loaded plates together and defer foil until registration.
+    const needsRegistration = layers && rank >= 3 && (figure || sceneArt)
+    if (thumbnail) paint(!needsRegistration)
+    if (!needsRegistration) return loaded
     if (compactBattle) {
       // The mobile battle shader samples the printed silhouette directly.
       figure = figure ? { transparent: figure.transparent } : null

@@ -11,7 +11,7 @@ import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, restingLidNormal, compactArenaFrame, compactArenaSlots, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, shelfSlot } from './table.js'
+import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, restingLidNormal, compactArenaFrame, compactArenaSlots, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, arenaGroundOutline, paintArenaGround } from './arenaGround.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
@@ -20,7 +20,7 @@ import { drawNewBadge } from './newBadge.js'
 import { deskSlot, deskFrame, deskShuffle, deskDeparture, deskArrival, deskHoverPose, deskExitEnd, deskExchangeEnd } from './deskSpread.js'
 import { paintDeskShadow, paintDeskEdge } from './deskLighting.js'
 import { carouselFrame, createCardCarousel } from './cardCarousel.js'
-import { createShelfSelection, shelfRow, shelfSelectionPose, shelfSlope } from './shelfTray.js'
+import { createShelfSelection, shelfSelectionPose } from './shelfTray.js'
 import { packCut, packHeight, packTearTeeth, packExitFrame, sealBend, sealFrame } from './packTear.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
 import { CHROME_YELLOW, ELECTRIC_VIOLET, FOIL_SILVER, INK, MAGENTA, METAL_INK, PAPER, SERIES_ACCENTS } from './palette.js'
@@ -989,17 +989,17 @@ export function paperStage(canvas, prints, touchStage) {
         picking[index] = [x, y, cw, ch, undefined, angle]
       }
     } else if (mode === 'shop') {
-      const { columns, pitch } = shopLayout
+      const { columns, trays, slots } = shopLayout
       const u = Math.min(w / shopLayout.width, h / shopLayout.height)
       shopSelection.update(dt, reduced)
-      for (let row = 0; row < shopLayout.rows; row++) {
-        const tray = shelfRow(row, cards.length, columns, pitch), tw = tray.width * u
+      for (const [row, tray] of trays.entries()) {
+        const tw = tray.width * u
         const y = h / 2 - (tray.y - shopCenter) * u
         if (y < -u || y > h + u) continue
-        c.save(); c.translate(w / 2, y); c.rotate(-Math.atan(shelfSlope))
+        c.save(); c.translate(w / 2, y); c.rotate(-tray.angle)
         polygon([[-tw/2+.14*u,-.22*u],[tw/2-.14*u,-.22*u],[tw/2,.12*u],[tw/2-.14*u,.25*u],[-tw/2+.14*u,.25*u],[-tw/2,.12*u]], '#302441')
-        for (let j=0;j<tray.size;j++) {
-          const x=(j-(tray.size-1)/2)*2.04*u
+        for (const slot of tray.slots) {
+          const x = slot.x * u
           c.save(); c.translate(x+.07*u,0); c.scale(.96*u,.18*u)
           const shadow=c.createRadialGradient(0,0,.05,0,0,1)
           shadow.addColorStop(0,'#100c1eb0'); shadow.addColorStop(.4,'#100c1e60'); shadow.addColorStop(1,'#100c1e00')
@@ -1007,22 +1007,22 @@ export function paperStage(canvas, prints, touchStage) {
         }
         polygon([[-tw/2+.14*u,.25*u],[tw/2-.14*u,.25*u],[tw/2-.14*u,.37*u],[-tw/2+.14*u,.37*u]], ELECTRIC_VIOLET)
         c.fillStyle='#fff000'; c.fillRect(-tw/2+.14*u,.25*u,tw-.28*u,.018*u)
-        for(let j=0;j<tray.size;j++) {
+        for (const [j, slot] of tray.slots.entries()) {
           const { amount, pulse } = shopSelection.entries[row * columns + j]
           const half = .61 * (1 + .24 * pulse)
           c.globalAlpha = Math.max(amount, pulse)
-          c.fillRect(((j - (tray.size - 1) / 2) * 2.04 - half) * u, .265 * u, 2 * half * u, .09 * u)
+          c.fillRect((slot.x - half) * u, .265 * u, 2 * half * u, .09 * u)
         }
         c.restore()
       }
       sheets.forEach((sheet, i) => {
-        const slot = shelfSlot(i, -1, cards.length, columns, pitch)
+        const slot = slots[i]
         const highlight = shopSelection.entries[i]
         const { lift, scale, rimScale, rimOpacity } = shelfSelectionPose(shopLayout, highlight)
         const x = w / 2 + slot.x * u, y = h / 2 - (slot.y + lift - shopCenter) * u
         const ph = (2.55 * scale / .81) * u
         if (y < -ph / 2 || y > h + ph / 2) return
-        const pw = ph * 2 / 3, angle = .085
+        const pw = ph * 2 / 3, angle = slot.angle
         if (rimOpacity > 0) {
           const edge = Math.max(2, .06 * u), rw = (pw + .23 * u) * rimScale, rh = (ph + .23 * u) * rimScale
           c.save()

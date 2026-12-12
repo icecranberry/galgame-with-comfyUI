@@ -199,6 +199,9 @@ export default function register(ctx) {
     const card = catalog.get(id)
     if (!card || (ownedOnly && !state.cards[id])) throw fault('没有找到这张闪卡', 404)
     const shown = cardView(card, state.cards[id], state.cards[id] ? forge : null)
+    // Server-rendered previews cannot use the browser's per-player series registry.
+    const position = seriesList(state).findIndex(item => item.id === card.seriesId)
+    if (position >= 0) shown.seriesNumber = String(position + 1).padStart(2, '0')
     if (!preview) delete shown.previewUrl
     return shown
   }
@@ -325,6 +328,7 @@ export default function register(ctx) {
     const series = selection === ALL_CATALOG_SERIES ? seriesList(state) : [getSeries(selection, state)]
     const seriesId = selection === ALL_CATALOG_SERIES ? selection : series[0].id
     const entries = series.flatMap(item => editionEntries(state, catalog, item.id))
+      .sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity))
     const total = series.reduce((count, item) => count + item.cards.length, 0)
     const offset = Math.min(total, Math.max(0, Math.trunc(Number(req.query?.offset)) || 0))
     const limit = Math.min(total, Math.max(1, Math.trunc(Number(req.query?.limit)) || total))

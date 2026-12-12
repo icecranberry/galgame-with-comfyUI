@@ -6,7 +6,6 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { HoloCard3D } from './cards.js'
 import { deskSlot } from './deskSpread.js'
-import { sharedShelf } from './shelfTray.js'
 import { createDeskFinish } from './deskLighting.js'
 import { arenaPlaques, plaqueClearance, plaqueMesh } from './arenaPlaques.js'
 import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, paintArenaGround } from './arenaGround.js'
@@ -330,15 +329,6 @@ function podium(parent, width, y, depth = 2.3, top = metal(METAL_INK, 0.58)) {
   box(root, width, 0.22, depth, 0.055, dark, 0, -0.18, 0)
   box(root, width * 0.9, 0.22, depth * 0.88, 0.038, top, 0, 0.035, -0.04)
   return root
-}
-export function shelfSlot(i, selected, count = 4, columns = count, pitch = 3.9) {
-  const row = Math.floor(i / columns), rows = Math.ceil(count / columns)
-  const rowCount = Math.min(columns, count - row * columns)
-  const column = i % columns - (rowCount - 1) / 2
-  return { x: column * 2.04, y: ((rows - 1) / 2 - row) * pitch + column * 0.21, z: i === selected ? 0.42 : -0.16 }
-}
-export function displayShelf(parent, series, selected, layout) {
-  return sharedShelf(parent, series, selected, layout, shelfSlot)
 }
 
 function arenaFloor(root, combatSlots, layout) {

@@ -1,5 +1,13 @@
 ;(function () {
   const element = id => document.getElementById(id)
+  window.LinSheGameSDK?.on('holo-insets', values => {
+    const style = document.documentElement.style
+    const sides = ['top', 'right', 'bottom', 'left']
+    if (!Array.isArray(values) || values.length !== sides.length ||
+        !values.every(value => Number.isFinite(value) && value >= 0)) return
+    sides.forEach((side, i) => style.setProperty('--safe-' + side, values[i] + 'px'))
+    window.dispatchEvent(new Event('safeareachange'))
+  })
   let failure = null
   function fail(error) {
     failure = error || new Error('资源加载失败，请重试。')
@@ -17,6 +25,7 @@
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     if (failure) throw failure
     const screen = element('boot-screen')
+    document.documentElement.removeAttribute('data-booting')
     screen.setAttribute('aria-busy', 'false')
     screen.classList.add('is-leaving')
     await Promise.allSettled(screen.getAnimations().map(animation => animation.finished))

@@ -1,5 +1,5 @@
 import { rewardSeriesId } from './series.mjs'
-import { isTeamMode, maxStamina, teamBonds } from '../bonds.mjs'
+import { isTeamMode, maxStamina, teamBonds, meetsTrendLineup } from '../bonds.mjs'
 
 const winPacks = { duel: 1, relay: 2 }
 const royaleRankRewards = [
@@ -43,17 +43,18 @@ export function battlePrizes(state, battle, dealPack, random = Math.random) {
   const { bonds, bonusPercent } = teamBonds(relay ? team : [])
   const base = (won ? 16 : 7) + Math.min(20, Math.floor(score / 12))
   const trend = battle.trend
+  const eligible = meetsTrendLineup(trend, battle.mode, team, bonds.length)
   let tickets = royale ? (rankReward?.tickets ?? 0) : base * (relay ? 2 : 1) * (1 + bonusPercent / 100) * 1.35
   let dust = relay ? Math.round((won ? 8 : 4) * (1 + bonusPercent / 100)) : 0
-  if (!royale && trend === 'festival' && won && team.some(c => c.lineage === 'festival')) tickets *= 1.4
-  if (trend === 'upset' && won && team.some(c => c.rarity === 'N')) dust += 30
-  if (!royale && trend === 'light' && team.every(c => ['N','R','SR'].includes(c.rarity))) tickets *= 2
+  if (!royale && trend === 'festival' && won && eligible) tickets *= 1.4
+  if (trend === 'upset' && won && eligible) dust += 30
+  if (!royale && trend === 'light' && eligible) tickets *= 2
   let packCount = royale
     ? (rankReward?.packs ?? 0)
     : (won ? winPacks[battle.mode] : 0)
   if (won && battle.mode === 'duel' && battle.result.close) packCount++
   let packProgress = state.packProgress || 0
-  if (trend === 'bonds' && won && bonds.length >= 2) {
+  if (trend === 'bonds' && won && eligible) {
     packProgress++
     if (packProgress >= 3) {
       packProgress -= 3

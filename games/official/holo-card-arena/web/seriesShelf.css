@@ -54,7 +54,7 @@
   }
   #shop-creator-tools:not([hidden]) {
     position:relative; inset:auto; grid-area:1 / 1; justify-self:start;
-    inset-inline-start:min(0px,calc((var(--shop-layout-width) - 100vw) / 2));
+    inset-inline-start:min(0px,calc((var(--shop-layout-width) - var(--safe-width)) / 2));
   }
   #game[data-view=shop] #showcase {
     position:relative; inset:auto; grid-area:2 / 1; align-self:center;
@@ -152,6 +152,8 @@
   .series-editor { gap:16px; }
   .series-cover-preview { margin-inline:-16px; border-inline:0; }
   .series-actor-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:700px), (max-height:520px) and (pointer:coarse) {
   #game[data-view=shop] #desk { display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
   #shop-creator-tools:not([hidden]) { position:relative; inset:auto; grid-row:1; margin:4px var(--margin) 0; }
   #game[data-view=shop] #showcase { position:relative; inset:auto; grid-row:2; min-height:0; }
@@ -174,18 +176,23 @@
   .shop-series-tools { gap:5px; margin-top:6px; }
   .shop-series-tools .plain { min-height:44px; }
 }
-@media (max-width:700px) and (orientation:landscape) {
+@media (max-width:700px) and (orientation:landscape), (max-height:520px) and (orientation:landscape) and (pointer:coarse) {
+  #game[data-view=shop] { --shop-columns:minmax(0,1fr) clamp(180px,34vw,230px); }
   #game[data-view=shop] #desk {
-    grid-template:"tools details" auto "shelf details" minmax(0,1fr) / minmax(0,1fr) clamp(180px,34vw,230px);
-    gap:4px 12px; padding-inline:var(--margin);
+    grid-template:"tools details" auto "shelf details" minmax(0,1fr) / var(--shop-columns);
+    gap:4px 12px; max-width:none; padding-top:0;
+    padding-inline:var(--margin);
   }
   #shop-creator-tools:not([hidden]) { grid-area:tools; margin-inline:0; }
-  #game[data-view=shop] #showcase { grid-area:shelf; }
+  #game[data-view=shop] #showcase { grid-area:shelf; aspect-ratio:auto; align-self:stretch; }
   #game[data-view=shop] .editorial-rail { grid-area:details; align-self:center; min-width:0; }
   #game[data-view=shop] .panel-shell { margin:0; max-height:none; }
   #game[data-view=shop] #panel { display:block; }
   #game[data-view=shop] #panel :is(.stats,.shop-series-tools) { margin-top:6px; }
   #game[data-view=shop] .shop-series-tools .plain { padding-inline:7px; font-size:12px; }
+  #game[data-view=shop] footer { display:grid; grid-template:"nav prime" auto / var(--shop-columns); align-items:center; gap:12px; }
+  #game[data-view=shop] #nav button { flex:1; padding-inline:3px; justify-items:center; }
+  #game[data-view=shop] #primary-dock { grid-area:prime; margin:0; }
   #game[data-view=shop] #primary-dock .primary { gap:6px; padding-inline:12px; }
   #game[data-view=shop] [data-do=buy] > span { white-space:nowrap; }
   #game[data-view=shop] [data-do=buy] .chevrons { width:24px; flex-shrink:0; }

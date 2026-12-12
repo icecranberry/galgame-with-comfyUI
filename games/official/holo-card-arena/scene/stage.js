@@ -1,8 +1,8 @@
 export { ResourceBudget } from './resourceBudget.js'
 export { cardPrintAssetRevision } from '../printCache.mjs'
-export { configureSeries } from './seriesRegistry.js'
+export { configureSeries, seriesNumber } from './seriesRegistry.js'
 export { createPackPreview } from './packPreview.js'
-export { isTeamMode, teamBonds, teamBondProgress } from '../bonds.mjs'
+export { isTeamMode, teamBonds, teamBondProgress, meetsTrendLineup } from '../bonds.mjs'
 export { classNames, casterDescription, casterEchoDescription, casterSpecialistDescription, curseDescription, curseSpecialistWeaken } from '../classes.mjs'
 export { strongAgainst, advantage } from '../classes.mjs'
 import { isTeamMode } from '../bonds.mjs'
@@ -21,16 +21,15 @@ import { clamp, ease, lerp, clearGroup, studioEnvironment, tuneTextures, vec, TA
 import { HoloCard3D, BoosterPack3D, animatePackSeal, createCardBacks, packSealPoints, setCardFoilSweep, updateHolo } from './cards.js'
 import { bodyContact, heldTear, packMouthY, packWidth, packHeight, packExitFrame, packExitSeconds, sealContact, sealFrame } from './packTear.js'
 import { packIdlePose } from './packIdle.js'
-import { shelfLayout, scrollShelfFrame } from './shelfTray.js'
+import { displayShelf, shelfLayout, scrollShelfFrame } from './shelfTray.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
-import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, restingLidNormal, DeskSpread3D, compactArenaFrame, compactArenaSlots, displayShelf, homePreviewFrame, openingArenaLineup } from './table.js'
+import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, restingLidNormal, DeskSpread3D, compactArenaFrame, compactArenaSlots, homePreviewFrame, openingArenaLineup } from './table.js'
 import { lightsAndFragments } from './effects.js'
 import { arenaFlightBounds, awakeningTiming, battleFrame, battlePose, castPose, castTiming, createRelayFormation, curseExposure,
   dodgePoint, knockoutBurst, impactAt, launchAt, projectileOrigin } from './battleMotion.js'
 import { ARCANE_CYAN, ARCANE_GOLD, ARROW_JADE, GLASS_DUST, GLASS_ICE, burstResonance, castFocus,
   chargeInk, curseWisps, impactInk, knockoutCracks, shieldBreakInk, shieldPulse, wardOpacity } from './battleInk.js'
 export { battleCasts, battlePresentation } from './battleMotion.js'
-import { paperStage } from './paperStage.js'
 import { updateRuneBands, inspectRuneProgress } from './runeSeal.js'
 import { createFountain, fountainFrame, fountainTime, updateFountain } from './runeFountain.js'
 export { runeBreakMs } from './runeSeal.js'
@@ -461,7 +460,8 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
         const display = displayShelf(root, editions, seriesId, layout)
         const items = editions.map(({ id }, i) => {
           const { pack: item } = BoosterPack3D(prints, id, layout.mobile)
-          item.rotation.set(-0.03, -0.22, -0.09)
+          const { yaw, angle } = layout.slots[i]
+          item.rotation.set(-.03, yaw, -angle)
           item.userData.index = i
           root.add(item)
           return item
@@ -1464,7 +1464,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
     },
   }
 }
-export function createStage(container, { onCard, onTear, canTear, onTearStart, onTearMotion, onFlip, onCase, onHoverCard, onPlinthPosition, onArenaFrame, onSwipe, onRevealSwipe, onRevealSlot, onRevealSweep,
+export async function createStage(container, { onRendererError, onCard, onTear, canTear, onTearStart, onTearMotion, onFlip, onCase, onHoverCard, onPlinthPosition, onArenaFrame, onSwipe, onRevealSwipe, onRevealSlot, onRevealSweep,
   touchStage = matchMedia('(pointer: coarse), (max-width: 700px)'),
   embeddedInspection = false,
   shopScroller,
@@ -1473,7 +1473,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   const prints = createStagePrints({ imageBudget: (touchStage.matches ? 96 : 160) * 1024 * 1024, resourceBudget }),
     listeners = new AbortController()
   const inspectionFrames = new InspectionFrameBudget()
-  const narrowShop = matchMedia('(max-width: 700px)')
+  const narrowShop = matchMedia('(max-width: 700px), (max-height: 520px) and (pointer: coarse)')
   const landscapeShop = matchMedia('(orientation: landscape)')
   let shopLayout
   let shelfRowStep = 0, lastShelfWheel = -Infinity, shelfWheelMotion = null
@@ -1484,6 +1484,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     inspectingPack = false,
     packInspection = 0,
     packFacing = 0,
+    packIdlePaused = Boolean(container.closest('[inert]')),
     packTime = 0,
     mode = '',
     state = [],
@@ -1514,6 +1515,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     exhibit = null,
     down = null,
     webgl = false,
+    recovering = null,
     renderLimit = Infinity,
     detailLimit = 2048,
     lastEvents = [],
@@ -1553,6 +1555,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     console.warn('[闪卡对决] 三维舞台使用印刷模式', error.message)
   }
   if (!driver) {
+    const { paperStage } = await import('./paperStage.js')
     element()
     driver = paperStage(canvas, prints, touchStage)
   }
@@ -1810,7 +1813,8 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     }
   }
   function posePack(dt) {
-    packTime += dt
+    // Draw the first pose under the loading cover without spending its motion there.
+    if (!packIdlePaused) packTime += dt
     const facing = Number(Boolean(packTear && packTear.returningAt === undefined))
     const step = (value, target) => clamp(value + (target ? 1 : -1) * dt / 0.3, 0, 1)
     packFacing = step(packFacing, facing)
@@ -1826,7 +1830,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       (mode !== 'showArena' || arenaOptions.preview)
   }
   function scheduleFrame() {
-    if (disposed || raf || !focus) return
+    if (disposed || raf || !focus || recovering) return
     if (!visible || width < 1 || height < 1 || !mode) return
     if (catalogStill() || needsDraw === false && driver.needsContinuousDraw?.(false) === false) return
     raf = requestAnimationFrame(loop)
@@ -2183,11 +2187,26 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
     )
     canvas.addEventListener(
       'webglcontextlost',
-      (event) => {
+      async (event) => {
         if (disposed || !webgl) return
         event.preventDefault()
+        if (recovering) return
         cancelGesture()
         finishTear()
+        cancelAnimationFrame(raf)
+        raf = last = 0
+        let paperStage
+        try {
+          recovering = import('./paperStage.js')
+          paperStage = (await recovering).paperStage
+        } catch {
+          if (!disposed) onRendererError?.('备用舞台加载失败，请检查连接后刷新页面。')
+          return
+        } finally {
+          recovering = null
+          scheduleFrame()
+        }
+        if (disposed) return
         webgl = false
         renderLimit = Infinity
         detailLimit = 2048
@@ -2225,6 +2244,10 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
   }, { signal, capture: true })
   const watcher = new ResizeObserver(() => resize())
   watcher.observe(container)
+  // Rotating the notch to the opposite side can move the stage without resizing it.
+  window.addEventListener('safeareachange', () => {
+    if (renderViewport) resize(false)
+  }, { signal })
   const visibility = new IntersectionObserver((records) => {
     visible = records.some((r) => r.isIntersecting)
     if (!visible) suspendTear()
@@ -2300,6 +2323,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       return webgl ? 'webgl' : 'canvas'
     },
     async ready() {
+      if (recovering) await recovering
       // A refresh may replace the scene while its previous programs compile.
       do {
         while (driver.compiling) await driver.compiling
@@ -2307,6 +2331,13 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       } while (driver.compiling)
     },
     get compiling() { return driver.compiling },
+    startPackIdle() {
+      packIdlePaused = false
+      if (mode !== 'showPack') return
+      last = 0
+      needsDraw = true
+      scheduleFrame()
+    },
     setCatalogOverlay(open, closing = false) {
       catalogOpen = open
       catalogClosing = closing
@@ -2318,7 +2349,7 @@ export function createStage(container, { onCard, onTear, canTear, onTearStart, o
       // Keep the complete time-zero print, including desktop foil details.
       // A cache hit needs no print layers or live renderer.
       const cached = stored?.images.face
-      let source = cached ? null : prints.makeSheet('front', card, width)
+      let source = cached ? null : prints.makeSheet('front', card, width, undefined, undefined, { thumbnail: true })
       // The host decodes cached PNGs as ImageBitmaps; copy once before releasing them.
       const frame = cached || source.canvas
       const canvas = makeCanvas(frame.width, frame.height)

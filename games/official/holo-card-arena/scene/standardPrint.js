@@ -1,4 +1,5 @@
 // All coordinates are on the 640 × 896 print master, including the spot plates.
+import { seriesNumber } from './seriesRegistry.js'
 import { drawStandardSubject } from './subjectArt.js'
 
 export const TITANIUM_ACCENT = '#8ed2ff'
@@ -144,7 +145,7 @@ function archiveGround(c, card, fibres) {
   c.font='600 13px Consolas, monospace'
   c.textAlign='left'
   c.fillStyle='#a2a8b1'
-  c.fillText('ARCHIVE // UNIT-'+String(card.seriesId || 1).padStart(2,'0'),0,0)
+  c.fillText('ARCHIVE // UNIT-'+(card.seriesNumber ?? seriesNumber(card.seriesId)),0,0)
   c.restore()
   for (const [x,y] of [[32,120],[603,505],[100,500]]) {
     stroke(c,`M${x-7} ${y}h14 M${x} ${y-7}v14`, '#9298a3',1)

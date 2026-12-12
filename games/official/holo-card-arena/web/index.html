@@ -1,24 +1,27 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-booting>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#120E20" />
     <title>嘶啦！闪卡对决</title>
+    <style>
+      html[data-booting], html[data-booting] body { margin: 0; background: #fff000; overflow: hidden; }
+      /* Keep layout measurable for the stage, without exposing unstyled assets. */
+      html[data-booting] #game { opacity: 0 !important; pointer-events: none !important; }
+    </style>
     <script src="./loading.js"></script>
     <link rel="icon" href="./assets/street/ex.png" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./reveal.css" />
     <link rel="stylesheet" href="./loading.css" />
-    <link rel="stylesheet" href="./battleEntrance.css" />
     <link rel="stylesheet" href="./seriesShelf.css" />
     <link rel="stylesheet" href="./cardStudio.css" />
-    <script defer src="./scene.js"></script>
+    <script type="module" src="./scene.js"></script>
     <script defer src="./audioCues.js"></script>
     <script defer src="./audioScore.js"></script>
     <script defer src="./audioEngine.js"></script>
     <script defer src="./views.js"></script>
-    <script defer src="./battleEntrance.js"></script>
     <script defer src="./seriesShelf.js"></script>
     <script defer src="./cardStudio.js"></script>
     <script defer src="./app.js"></script>

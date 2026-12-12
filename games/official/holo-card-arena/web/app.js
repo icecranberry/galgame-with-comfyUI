@@ -37,6 +37,7 @@
     bondSummary,
     bondDetails,
     trendMission,
+    trendLineupStatus,
     cupIcon,
     rewardSummaryText,
     claimResultItemsHtml,
@@ -90,7 +91,7 @@
   const sceneHeading = $('scene-heading')
   const sceneTitle = sceneHeading.querySelector('h1')
   const sdk = window.LinSheGameSDK,
-    audio = window.HoloAudio.createAudio(sdk?.holoAudio?.preferences, sdk?.holoAudio?.load),
+    audio = window.HoloAudio.createAudio(sdk?.holoAudio?.preferences),
     dialog = $('sheet'),
     catalogToolbar = $('catalog-toolbar')
   const compactCards = matchMedia('(max-width: 700px) and (orientation: portrait), (max-height: 520px) and (pointer: coarse)')
@@ -231,6 +232,56 @@
   // Usage follows the artwork when it moves between a page and an idle pool.
   // Only actual viewport visits promote a print above decoded source images.
   const artworkVisits = new WeakMap()
+  const readyPrints = new WeakSet()
+  function discardThumbnailFrame(item) {
+    if (!item?.frame) return
+    resourceBudget.delete(item.frame)
+    item.frame.remove()
+    item.frame.width = item.frame.height = 1
+    item.frame = null
+  }
+  function retainThumbnailFrame(cell, item) {
+    const artwork = item.print || item.image
+    if (artwork && artworkVisits.has(artwork) && (!item.print || readyPrints.has(item.print))) {
+      const source = item.print?.canvas || item.image
+      const sourceWidth = source.naturalWidth || source.width
+      const sourceHeight = source.naturalHeight || source.height
+      const displayWidth = cell.getBoundingClientRect().width
+      // Retain the pixels needed at the current display size; the complete
+      // static print can be restored from cache when the card is visible.
+      const frameWidth = displayWidth > 0 ? Math.ceil(displayWidth * devicePixelRatio)
+        : item.frame?.width || sourceWidth
+      const frame = item.frame ||= document.createElement('canvas')
+      frame.width = Math.min(sourceWidth, frameWidth)
+      frame.height = Math.max(1, Math.round(sourceHeight * frame.width / sourceWidth))
+      const ink = frame.getContext('2d')
+      ink.imageSmoothingQuality = 'high'
+      ink.drawImage(source, 0, 0, frame.width, frame.height)
+      cell.replaceChildren(frame)
+    }
+    if (!item.frame) return
+    const frame = item.frame
+    // Keep the already displayed pixels if the complete static print is evicted.
+    // Replace them only after the restored print is ready.
+    resourceBudget.set(frame, frame.width * frame.height * 4, () => {
+      if (item.frame === frame) discardThumbnailFrame(item)
+    }, 4, artworkVisits.get(artwork))
+  }
+  function displayThumbnailPrint(target, item) {
+    const print = item.print
+    if (!print) return
+    if (item.frame && !readyPrints.has(print)) {
+      const ready = typeof print.ready === 'function' ? print.ready() : print.ready
+      void Promise.resolve(ready).then(() => {
+        readyPrints.add(print)
+        if (thumbnails.get(target) === item && item.print === print && item.nearby &&
+            target.closest('#sheet-body') && !closePromise) displayThumbnailPrint(target, item)
+      }).catch(() => {})
+      return
+    }
+    discardThumbnailFrame(item)
+    target.replaceChildren(print.canvas)
+  }
   function markArtworkViewed(item) {
     const artwork = item.print || item.image
     if (item.visible && artwork) artworkVisits.set(artwork, resourceBudget.touch(artwork))
@@ -315,10 +366,13 @@
     'artUrl','cutoutUrl','sceneSubjectUrl','fallbackPortrait','seriesArt','seriesAccent','revealInk']
   const cachedPrintWidth = 384
   const printKey = card => JSON.stringify([window.HoloStage.catalogPrintRevision, cachedPrintWidth, 'first-frame-v1',
+    window.HoloStage.seriesNumber(card.seriesId),
     window.HoloStage.cardPrintAssetRevision(card, window.HoloStage.catalogAssetVersions),
     ...printFields.map(field => card[field] ?? null), card.previewUrl ?? null])
-  const printJobs = { limit: 4, running: 0, queued: [] }
-  const mobilePrintJobs = { limit: 2, running: 0, queued: [] }
+  // Layered cards upload several large surfaces per job. Keep two in flight
+  // and allow four independent downloads for already-rendered thumbnails.
+  const imageJobs = { limit: 4, running: 0, queued: [] }
+  const printJobs = { limit: 2, running: 0, queued: [] }
   let printPaint = Promise.resolve()
   function queuePrintJob(task, jobs = printJobs, priority = () => 0) {
     return new Promise(resolve => {
@@ -340,7 +394,21 @@
     })
   }
   const pendingPrintWrites = new Set()
-  let printWrite = Promise.resolve()
+  let printWrite = Promise.resolve(), resumeWritesAt = 0
+  function schedulePrintWrite(card, signature, print) {
+    // Retain a bounded number of references, never a queue of uncompressed snapshots.
+    if (pendingPrintWrites.size >= 32 || pendingPrintWrites.has(signature)) return
+    pendingPrintWrites.add(signature)
+    printWrite = printWrite.then(async () => {
+      while (!disposed && performance.now() < resumeWritesAt) {
+        await new Promise(resolve => setTimeout(resolve, resumeWritesAt - performance.now()))
+      }
+      if (disposed) return
+      if (window.requestIdleCallback) await new Promise(resolve => requestIdleCallback(resolve, { timeout: 180 }))
+      const snapshot = await print.snapshot()
+      if (snapshot && !disposed) await saveCatalogPrint(card, signature, snapshot)
+    }).catch(() => {}).finally(() => pendingPrintWrites.delete(signature))
+  }
   async function decodeLayer(blob) {
     if (typeof createImageBitmap === 'function') return createImageBitmap(blob)
     const image = new Image()
@@ -370,7 +438,11 @@
     }
     if (signature) {
       try {
-        const record = await sdk.catalogPrints.read(card.id, signature)
+        let timeout
+        const record = await Promise.race([
+          sdk.catalogPrints.read(card.id, signature),
+          new Promise(resolve => { timeout = setTimeout(() => resolve(null), 1200) }),
+        ]).finally(() => clearTimeout(timeout))
         if (current() && record) {
           const layers = await Promise.allSettled(Object.entries(record.images).map(async ([key, blob]) => {
             images[key] = await decodeLayer(blob)
@@ -385,7 +457,7 @@
     }
     const paint = printPaint.then(async () => {
       // Leave a frame for the drawer or a scroll gesture between card prints.
-      if (current()) await new Promise(resolve => requestAnimationFrame(resolve))
+      if (current() && !stored) await new Promise(resolve => requestAnimationFrame(resolve))
       if (!current()) {
         releaseImages()
         return
@@ -403,32 +475,34 @@
       // Cached bitmaps have been copied into the single retained first-frame canvas.
       releaseImages()
       mounted = item.print
-      target.replaceChildren(mounted.canvas)
+      displayThumbnailPrint(target, item)
       markArtworkViewed(item)
     })
     printPaint = paint.catch(() => {})
     await paint
     if (!mounted) return
-    // Keep the slot through composition and persistence: snapshots must not
-    // accumulate while the host serializes its cache writes.
-    await (typeof mounted.ready === 'function' ? mounted.ready() : mounted.ready)
-    if (fromCache || !signature || !current() || item.print !== mounted) return
-    const snapshot = await mounted.snapshot()
-    if (!snapshot || disposed) return
-    const write = printWrite.then(() => saveCatalogPrint(card, signature, snapshot)).catch(() => {})
-    printWrite = write
-    pendingPrintWrites.add(write)
-    try { await write } finally { pendingPrintWrites.delete(write) }
+    // Let another card start as soon as this face is ready, before PNG encoding or disk I/O.
+    await mounted.ready
+    readyPrints.add(mounted)
+    if (!fromCache && signature && current() && item.print === mounted) schedulePrintWrite(card, signature, mounted)
   }
 
   function requestCachedPrint(target, item) {
+    resourceBudget.delete(item.frame)
+    if (item.frame && item.print) displayThumbnailPrint(target, item)
     markArtworkViewed(item)
-    if (item.mobile) {
+    if (item.mobile && item.card.thumbnailUrl) {
       const url = item.card.thumbnailUrl
-      if (item.image || item.ticket || !url || closePromise) return
+      if (item.image) {
+        discardThumbnailFrame(item)
+        if (item.image.parentNode !== target) target.replaceChildren(item.image)
+        return
+      }
+      if (item.ticket || closePromise) return
       const cached = takeThumbnailFor(target, url)
       if (cached) {
         item.image = cached
+        discardThumbnailFrame(item)
         target.replaceChildren(cached)
         markArtworkViewed(item)
         return
@@ -452,9 +526,10 @@
         }
         if (!current()) { disposeThumbnail(image); return }
         item.image = image
+        discardThumbnailFrame(item)
         target.replaceChildren(image)
         markArtworkViewed(item)
-      }, mobilePrintJobs, () => item.visible ? 0 : 1)
+      }, imageJobs, () => item.visible ? 0 : 1)
       return
     }
     if (item.print || item.ticket || closePromise) return
@@ -466,7 +541,8 @@
     item.key = key
     item.print = takePrintFor(target, item.key)
     if (item.print) {
-      target.replaceChildren(item.print.canvas)
+      displayThumbnailPrint(target, item)
+      markArtworkViewed(item)
       return
     }
     const ticket = item.ticket = {}
@@ -490,7 +566,7 @@
     const item = { card: { ...card }, nearby, mobile: touchStage.matches, tile }
     tile?.toggleAttribute('data-thumbnail-away', !nearby)
     thumbnails.set(cell, item)
-    if (item.mobile) {
+    if (item.mobile && card.thumbnailUrl) {
       const cached = takeThumbnailFor(cell, card.thumbnailUrl)
       if (cached) { item.image = cached; cell.replaceChildren(cached) }
     } else if (card.artStatus !== 'pending' && !card.previewUrl) {
@@ -504,8 +580,10 @@
     else thumbnailVisibility.observe(cell)
     thumbnailViews?.observe(cell)
   }
-  function clearThumbnail(cell, item) {
+  function clearThumbnail(cell, item, keepFrame = false) {
     if (item) {
+      if (keepFrame) retainThumbnailFrame(cell, item)
+      else discardThumbnailFrame(item)
       resourceBudget.delete(item)
       item.ticket = null
       if (item.image) {
@@ -566,6 +644,7 @@
     bagNameSizes.disconnect()
     for (const [cell, item] of thumbnails) if (page.body.contains(cell)) {
       markArtworkViewed(item)
+      retainThumbnailFrame(cell, item)
       item.ticket = null
       item.tile?.setAttribute('data-thumbnail-away', '')
     }
@@ -1190,6 +1269,7 @@
   const sceneForView = v => v === 'fight' ? 'arena' : 'gallery'
   function navigate(v, inspectDirection = 0) {
     arenaModeRequest++
+    if (v === 'arena') void prepareEntrance().catch(() => {})
     cancelInspectionVoice()
     cancelInspectionLoad()
     clearInspectionPreloads()
@@ -1473,8 +1553,11 @@
       pressed: quickTeam, style: 'plain quick-team', title: '重新点选三张卡，满员自动保存。再点已选卡可换人。',
     }) : ''
     const bonds = teamFormat === 'relay' ? bondSummary(chosen, { compact: phone }) : ''
-    const rosterHtml = phone ? `<div class="formation-mobile-heading">${teamTabs}${bonds}</div><ol class="arena-lineup" data-size="${teamFormat === 'duel' ? 1 : 3}">${slots}</ol>`
-      : `<div class="formation-header">${teamTabs}${foilCount(foilTotal)}${formationPassive(passive?.open)}</div><ol class="formation">${slots}</ol>${bonds}`
+    const trendMode = teamFormat === 'duel' && p.mode === 'royale' && (p.v === 'arena' || teamForBattle) ? 'royale' : teamFormat
+    const trend = p.s.season.trend
+    const mission = `<div class="formation-trend" title="${escape(trend.objective)}"><b>${escape(trend.name)}</b> · ${escape(trendLineupStatus(trend, trendMode, active))}</div>`
+    const rosterHtml = phone ? `<div class="formation-mobile-heading">${teamTabs}${bonds}</div>${mission}<ol class="arena-lineup" data-size="${teamFormat === 'duel' ? 1 : 3}">${slots}</ol>`
+      : `<div class="formation-header">${teamTabs}${foilCount(foilTotal)}${formationPassive(passive?.open)}</div>${mission}<ol class="formation">${slots}</ol>${bonds}`
     const rosterKey = JSON.stringify([rosterHtml, active.map(printKey)])
     if (activeManager.rosterKey !== rosterKey) {
       const previousPrints = new Map([...roster.querySelectorAll('[data-card-print]')].map(cell => [cell.dataset.cardPrint, cell]))
@@ -1566,7 +1649,7 @@
         item.nearby = isIntersecting
         item.tile?.toggleAttribute('data-thumbnail-away', !isIntersecting)
         if (isIntersecting) requestCachedPrint(target, item)
-        else clearThumbnail(target, item)
+        else clearThumbnail(target, item, true)
       }
     }, { root: viewport, rootMargin: '160px 0px' })
     // The prefetch observer does not fire again when a nearby card enters the
@@ -1715,7 +1798,7 @@
         button('audio', '声音设置') + button('rules', '玩法说明') + button('exit', '返回游戏馆') + '</div>'
     }
     if (sheet === 'arena-info') {
-      html = trendMission(p.s.season, p.s.activeBattle, false) + arenaRewardRules(p.s.season.rewards)
+      html = trendMission(p.s.season, p.s.activeBattle, false, p.mode, arenaFighters()) + arenaRewardRules(p.s.season.rewards)
     }
     if (sheet === 'achievements') {
       html = achievementsSheet(p.s?.achievements, achievementFilter)
@@ -3287,6 +3370,33 @@
       if (cutInActors.has(slot.f.key)) slot.cutInArt = prepareCutInArt(slot.f)
     }
   }
+  // Classic scripts in the opaque iframe may have about:blank as their import base.
+  // Load relative to the game document and allow failed resources to be retried.
+  const entranceAssets = new Map()
+  function loadEntranceAsset(file, node) {
+    if (entranceAssets.has(file)) return entranceAssets.get(file)
+    const pending = new Promise((resolve, reject) => {
+      node.onload = resolve
+      node.onerror = () => {
+        node.remove()
+        entranceAssets.delete(file)
+        reject(Error('战斗入场资源加载失败，请重试。'))
+      }
+      if (node instanceof HTMLLinkElement) {
+        node.rel = 'stylesheet'
+        node.href = file
+      } else node.src = file
+      document.head.append(node)
+    })
+    entranceAssets.set(file, pending)
+    return pending
+  }
+  function prepareEntrance() {
+    return Promise.all([
+      loadEntranceAsset('./battleEntrance.css', document.createElement('link')),
+      loadEntranceAsset('./battleEntrance.js', document.createElement('script')),
+    ])
+  }
   async function prepareBattleAssets(portraits, resumeAudio = false) {
     let timeout
     try {
@@ -3309,6 +3419,8 @@
     let battle, prepared = false
     try {
       if (dialog.open) await closeSheet()
+      if (disposed) return
+      await prepareEntrance()
       if (disposed) return
       const covered = window.HoloBattleEntrance.open()
       while (!disposed) {
@@ -3408,7 +3520,6 @@
     }
     if (a === 'exit') {
       if (sheet === 'more') await closeSheet()
-      await Promise.all(pendingPrintWrites)
       await audio.dispose()
       await sdk?.ui.exit()
       return
@@ -3707,13 +3818,6 @@
         const pack = p.s.packs.find(item => item.id === p.packId) ?? p.s.packs[0]
         if (pack) await guarded(() => openPack(pack))
       }
-      return
-    }
-    if (a === 'last-open') {
-      p.opened = p.s.lastOpen.cards
-      p.revealedSlots = p.opened.map((_,index) => index)
-      p.revealIndex = null
-      navigate('reveal')
       return
     }
     if (a === 'stash') {
@@ -4025,6 +4129,8 @@
     try {
       if (!sdk) throw Error('请从邻舍游戏馆打开《嘶啦！闪卡对决》。')
       await sdk.ready
+      const startupAudio = audio.preload()
+      void startupAudio.catch(() => {})
       const [state] = await Promise.all([
         call('/state'),
         audio.ready,
@@ -4035,7 +4141,8 @@
       setState(state)
       revealShow ??= setupReveal()
       syncResourceBudget()
-      stage ??= window.HoloStage.createStage($('stage'), {
+      stage ??= await window.HoloStage.createStage($('stage'), {
+        onRendererError: note,
         touchStage,
         resourceBudget,
         shopScroller: showcase,
@@ -4067,6 +4174,7 @@
           return guarded(tear)
         },
       })
+      if (disposed) { stage.dispose(); return }
       if (!subscriptions.length) {
         subscriptions.push(
           sdk.on('holo-tilt', ({ x, y }) => {
@@ -4083,7 +4191,7 @@
       clearTimeout(combatTimer)
       await Promise.all([
         stage.ready(),
-        audio.preload(),
+        startupAudio,
         ...(p.s.activeBattle ? [prepareBattleAssets()] : []),
         ...[...game.querySelectorAll('img')].filter(image => image.getAttribute('src')).map(image => image.decode()),
         document.fonts.ready,
@@ -4091,6 +4199,7 @@
       if (disposed) return
       await window.HoloLoading.finish()
       if (disposed) return
+      stage.startPackIdle()
       if (p.s.activeBattle) scheduleFight(500)
       audio.startMusic()
       // Background failures are silent; battle entry retries missing resources.
@@ -4103,17 +4212,30 @@
     }
   }
   const arenaPanel = $('panel')
+  // Popovers use viewport coordinates, even when their trigger is in a modal.
+  function tipBounds(width, height, margin = 8) {
+    const padding = getComputedStyle(game)
+    const left = parseFloat(padding.paddingLeft) + margin
+    const top = parseFloat(padding.paddingTop) + margin
+    const right = game.clientWidth - parseFloat(padding.paddingRight) - margin - width
+    const bottom = game.clientHeight - parseFloat(padding.paddingBottom) - margin - height
+    return {
+      top,
+      x: value => Math.max(left, Math.min(value, right)),
+      y: value => Math.max(top, Math.min(value, bottom)),
+    }
+  }
   const streakTipZone = '.arena-streak-info, #arena-streak-table'
   let streakTipCloseTimer
   function positionStreakTip() {
     const tip = $('arena-streak-table')
-    if (!tip?.matches(':popover-open')) return
+    if (!tip?.showPopover || !tip.matches(':popover-open')) return
     const anchor = arenaPanel.querySelector('.arena-streak-info').getBoundingClientRect()
     const { width, height } = tip.getBoundingClientRect()
-    const left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))
-    const top = anchor.top >= height + 14
-      ? anchor.top - height - 6
-      : Math.max(8, Math.min(anchor.bottom + 6, innerHeight - height - 8))
+    const bounds = tipBounds(width, height)
+    const left = bounds.x(anchor.right - width)
+    const above = anchor.top - height - 6
+    const top = bounds.y(above >= bounds.top ? above : anchor.bottom + 6)
     arenaPanel.style.setProperty('--streak-tip-left', `${left}px`)
     arenaPanel.style.setProperty('--streak-tip-top', `${top}px`)
   }
@@ -4121,7 +4243,7 @@
     if (event.pointerType === 'touch' || !event.target.closest(streakTipZone)) return
     clearTimeout(streakTipCloseTimer)
     const tip = $('arena-streak-table')
-    if (tip && !tip.matches(':popover-open')) {
+    if (tip?.showPopover && !tip.matches(':popover-open')) {
       tip.showPopover()
       positionStreakTip()
     }
@@ -4132,14 +4254,13 @@
     const tip = $('arena-streak-table')
     clearTimeout(streakTipCloseTimer)
     streakTipCloseTimer = setTimeout(() => {
-      if (tip?.matches(':popover-open')) tip.hidePopover()
+      if (tip?.hidePopover && tip.matches(':popover-open')) tip.hidePopover()
     }, 160)
   })
   arenaPanel.addEventListener('toggle', event => {
     if (event.target.id === 'arena-streak-table' && event.newState === 'open') positionStreakTip()
   }, true)
   arenaPanel.addEventListener('scroll', positionStreakTip)
-  window.addEventListener('resize', positionStreakTip)
   const skillTip = document.createElement('div')
   skillTip.id = 'log-skill-tip'
   skillTip.setAttribute('role', 'tooltip')
@@ -4162,9 +4283,10 @@
     skillTip.showPopover?.()
     const anchor = trigger.getBoundingClientRect()
     const box = skillTip.getBoundingClientRect()
-    skillTip.style.left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8)) + 'px'
-    skillTip.style.top = (anchor.top >= box.height + 14 ? anchor.top - box.height - 6
-      : Math.min(anchor.bottom + 6, innerHeight - box.height - 8)) + 'px'
+    const bounds = tipBounds(box.width, box.height)
+    const above = anchor.top - box.height - 6
+    skillTip.style.left = bounds.x(anchor.left) + 'px'
+    skillTip.style.top = bounds.y(above >= bounds.top ? above : anchor.bottom + 6) + 'px'
   }
   const classTip = document.createElement('div')
   classTip.id = 'class-info-popover'
@@ -4210,14 +4332,12 @@
   function positionClassTip() {
     if (!classTipTrigger || !classTip.isConnected || classTip.classList.contains('closing')) return
     const anchor = classTipTrigger.getBoundingClientRect()
-    const margin = 10
     const height = classTip.offsetHeight
-    const left = Math.max(margin, Math.min(anchor.left, innerWidth - classTip.offsetWidth - margin))
+    const bounds = tipBounds(classTip.offsetWidth, height, 10)
     const above = anchor.top - height - 8
-    classTipPreferredTop ??= above >= margin ? above : anchor.bottom + 8
-    const top = Math.max(margin, Math.min(classTipPreferredTop, innerHeight - height - margin))
-    classTip.style.left = `${left}px`
-    classTip.style.top = `${top}px`
+    classTipPreferredTop ??= above >= bounds.top ? above : anchor.bottom + 8
+    classTip.style.left = bounds.x(anchor.left) + 'px'
+    classTip.style.top = bounds.y(classTipPreferredTop) + 'px'
   }
   function showClassTip(trigger) {
     const html = classInfoHtml(trigger?.dataset.classInfo)
@@ -4260,15 +4380,19 @@
   })
   document.addEventListener('pointercancel', () => { classTipDismissedOnPointerDown = false })
   document.addEventListener('scroll', e => {
+    if (e.target instanceof Element && e.target.closest('#sheet-body')) resumeWritesAt = performance.now() + 120
     hideSkillTip()
     if (classTipTrigger && e.target instanceof Node && !classTip.contains(e.target)) hideClassTip()
   }, true)
-  window.addEventListener('resize', () => {
+  function updateViewportLayout() {
+    positionStreakTip()
     hideSkillTip()
     classTipPreferredTop = null
     positionClassTip()
-  })
-  window.addEventListener('resize', fitCardTitle)
+    fitCardTitle()
+  }
+  window.addEventListener('resize', updateViewportLayout)
+  window.addEventListener('safeareachange', updateViewportLayout)
   document.addEventListener('keydown', e => {
     if (classTipTrigger && e.key === 'Escape') {
       e.preventDefault()

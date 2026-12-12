@@ -1,5 +1,6 @@
 :is(#card-studio, #card-studio-viewer, #card-form-editor, #card-studio-clear, #series-studio) {
-  color-scheme:dark; width:min(960px,94vw); max-width:94vw; max-height:90dvh; padding:0;
+  color-scheme:dark; inset:var(--safe-insets); width:min(960px,calc(var(--safe-width) * .94)); padding:0;
+  max-width:calc(var(--safe-width) * .94); max-height:calc(var(--safe-height) * .9);
   border:1px solid var(--tcg-silver); border-top:4px solid var(--tcg-yellow);
   background:var(--tcg-ink-panel); color:var(--tcg-bg-paper);
   box-shadow:6px 7px 0 var(--tcg-violet-deep); animation:series-dialog-in .3s both;
@@ -27,7 +28,7 @@
 .card-studio-field-heading { display:flex; align-items:center; justify-content:space-between; min-height:28px; gap:8px; }
 #card-studio .card-studio-add-form { padding:3px 7px; color:var(--tcg-yellow); background:var(--tcg-violet-deep); font:500 12px/1.5 'Microsoft YaHei',sans-serif; white-space:nowrap; }
 #card-studio .card-studio-add-form:hover:enabled { background:var(--tcg-violet); }
-#card-form-editor, #card-studio-clear { width:min(520px,94vw); }
+#card-form-editor, #card-studio-clear { width:min(520px,calc(var(--safe-width) * .94)); }
 .card-form-fields { padding:20px 24px; display:grid; gap:18px; overflow:auto; min-height:0; }
 .card-form-fields :is(input,textarea) { display:block; }
 .card-form-fields textarea { resize:vertical; min-height:120px; }
@@ -99,7 +100,7 @@
 .card-studio-error { color:#ff9bb0; }
 .card-studio-status:empty, .card-studio-error:empty { display:none; }
 :is(.card-studio-status.is-working, .series-job-status:not(:empty))::before { content:''; display:block; width:110px; height:5px; margin-bottom:7px; background:repeating-linear-gradient(120deg,var(--tcg-violet) 0 7px,var(--tcg-yellow) 7px 14px); animation:card-studio-wait 1s linear infinite; background-size:32px 100%; }
-#card-studio-viewer { width:94vw; height:90dvh; }
+#card-studio-viewer { width:calc(var(--safe-width) * .94); height:calc(var(--safe-height) * .9); }
 #card-studio-viewer .sheet-head > div { display:flex; align-items:center; gap:12px; }
 .card-studio-model { flex:1; min-height:0; position:relative; overflow:hidden; background:radial-gradient(ellipse,var(--tcg-ink-raised),var(--tcg-ink-deep)); }
 .card-studio-model canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }

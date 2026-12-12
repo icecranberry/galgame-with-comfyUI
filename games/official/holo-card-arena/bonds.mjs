@@ -47,3 +47,14 @@ export function teamBonds(cards) {
   const burst = bonds.find(b => b.level === 3 && (b.id in lineageNames || b.id === 'parallel'))
   return { bonds, bonusPercent: Math.min(3, bonds.length) * 15, burst: burst?.id || null }
 }
+
+export function meetsTrendLineup(trend, mode, cards, bondCount) {
+  if (cards.length !== (isTeamMode(mode) ? 3 : 1)) return false
+  switch (trend) {
+    case 'festival': return cards.some(card => card.lineage === 'festival')
+    case 'upset': return cards.some(card => card.rarity === 'N')
+    case 'light': return cards.every(card => ['N', 'R', 'SR'].includes(card.rarity))
+    case 'bonds': return isTeamMode(mode) && (bondCount ?? teamBonds(cards).bonds.length) >= 2
+    default: return false
+  }
+}

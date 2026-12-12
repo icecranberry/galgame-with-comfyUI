@@ -1,6 +1,6 @@
 <template>
   <main class="game-theme game-player" :class="{ 'is-leaving': leaving }">
-    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" :title="game.name" :allow="isOfficialTavern() || isParallelLife() || game.source === 'official' && game.id === 'holo-card-arena' ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
+    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" @load="syncHoloInsets" :title="game.name" :allow="isOfficialTavern() || isParallelLife() || game.source === 'official' && game.id === 'holo-card-arena' ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
     <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern', 'parallel-life', 'velvet-monopoly', 'holo-card-arena'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
     <div v-if="error" class="game-error" role="alert">{{ error }}</div>
   </main>
@@ -59,6 +59,15 @@ const isOfficialTrpg = () => game.value?.id === 'trpg-simulator' && game.value.s
 const isOfficialTavern = () => game.value?.id === 'midnight-tavern' && game.value.source === 'official'
 const isParallelLife = () => game.value?.id === 'parallel-life' && game.value.source === 'official'
 const isOfficialHolo = () => game.value?.id === 'holo-card-arena' && game.value.source === 'official'
+// Safe-area env() values inside a sandboxed iframe may all be zero.
+function syncHoloInsets() {
+  if (!frame.value || !isOfficialHolo()) return
+  const edges = getComputedStyle(frame.value).getPropertyValue('--holo-insets').trim().split(/\s+/)
+  const data = edges.map(edge => Number.parseFloat(edge))
+  if (data.length === 4 && data.every(Number.isFinite)) {
+    frame.value.contentWindow?.postMessage({ type: 'holo-insets', channel, rpcType: 'event', data }, '*')
+  }
+}
 const android = typeof window.AndroidBridge?.startStandingGravity === 'function' ||
   /Android/i.test(navigator.userAgentData?.platform || navigator.userAgent)
 if (route.params.gameId === 'holo-card-arena' && android) {
@@ -195,9 +204,20 @@ async function dispatch(method, args) {
         throw new Error('音频资源不可用')
       }
       const slug = holo ? 'holo-card-arena' : 'trpg-simulator'
-      const response = await fetch(`/game-assets/${slug}/web/assets/audio/${args.file}`, { signal: abort.signal })
-      if (!response.ok) throw new Error('音频资源不可用')
-      return response.arrayBuffer()
+      const url = `/game-assets/${slug}/web/assets/audio/${args.file}`
+      const controller = holo ? new AbortController() : null
+      const cancel = () => controller.abort()
+      const timer = holo ? setTimeout(cancel, args.file.startsWith('bgm/') ? 20000 : 8000) : null
+      if (holo) abort.signal.addEventListener('abort', cancel, { once: true })
+      try {
+        const signal = abort.signal.aborted || !holo ? abort.signal : controller.signal
+        const response = await fetch(url, { signal })
+        if (!response.ok) throw new Error('音频资源不可用')
+        return await response.arrayBuffer()
+      } finally {
+        clearTimeout(timer)
+        if (holo) abort.signal.removeEventListener('abort', cancel)
+      }
     }
     case 'holo.audio.preferences':
     case 'trpg.audio.preferences': {
@@ -306,6 +326,10 @@ function connectGameEvents() {
 
 onMounted(async () => {
   window.addEventListener('message', receive)
+  if (route.params.gameId === 'holo-card-arena') {
+    window.addEventListener('resize', syncHoloInsets, { signal: abort.signal })
+    window.screen.orientation?.addEventListener('change', syncHoloInsets, { signal: abort.signal })
+  }
   window.addEventListener('image-overwritten', refreshGamePicture)
   import.meta.hot?.on('linshe:game-reload', refreshGameFrame)
   await loadGame()
@@ -326,7 +350,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .game-player { position: fixed; inset: 0; width: 100vw; height: 100dvh; background: var(--game-bg); animation: game-in .3s ease; transition: opacity .3s ease; }
 .game-player.is-leaving { opacity: 0; pointer-events: none; }
-iframe { width: 100%; height: 100%; border: 0; display: block; }
+iframe {
+  width: 100%; height: 100%; border: 0; display: block;
+  --holo-insets: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
 .game-exit { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); opacity: .85; transition: opacity .3s; background:#101c24a8;backdrop-filter:blur(10px); }
 .game-exit:hover, .game-exit:focus-within { opacity: 1; }
 .game-error { display: grid; place-items: center; height: 100%; padding: 32px; color: var(--game-cream);font-size:15px;line-height:1.8; }
