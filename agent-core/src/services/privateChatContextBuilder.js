@@ -7,6 +7,7 @@ import { getActiveBuffBlock } from './itemService.js';
 import { getWorldStateBlock } from './newspaperService.js';
 import { buildPrivateMomentContext } from './privateMomentContext.js';
 import { listRecentMailboxLetters } from './privateMailboxContext.js';
+import { keepsakeContext } from './keepsakeStore.js';
 import { borrowedCameraContext } from './borrowedCameraContext.js';
 import { meetupContext } from './meetupContext.js';
 import { formatScheduleContext } from './scheduleManager.js';
@@ -123,9 +124,9 @@ export function buildPrivateEcologyBlocks(db, {
     dynamicBlocks.push(`<schedule_context>\n${scheduleCtx}\n</schedule_context>`);
   }
 
-  // low（沿用私聊）：仅用本角色确认的事实接话。
+  // low（沿用私聊）：仅用本角色确认的事实接话，已揭晓的选片和回礼才进入动态区。
   if (characterId) {
-    const shared = [meetupContext(db, characterId), borrowedCameraContext(db, characterId)];
+    const shared = [meetupContext(db, characterId), borrowedCameraContext(db, characterId), keepsakeContext(db, characterId)];
     dynamicBlocks.push(...shared.filter(Boolean));
   }
 

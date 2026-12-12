@@ -134,6 +134,7 @@
             </div>
             <div class="actions">
               <studio-button v-if="tab === 'camera'" :disabled="!!busy" @click="newRoll">再借一次</studio-button>
+              <studio-button v-if="film.status === 'revealed'" :disabled="!!busy" @click="collectPhoto">我的选片 · 纪念盒</studio-button>
               <studio-button
                 v-if="film.status === 'revealed'" variant="primary" :loading="busy === 'discuss'"
                 @click="submit('discuss')"
@@ -317,6 +318,10 @@ watch(visible, open => {
   refresh()
 })
 onBeforeUnmount(stop)
+function collectPhoto() {
+  destination = { path: '/chat/' + film.value.characterId, query: { keepsake: 'photo.' + film.value.userPick } }
+  visible.value = false
+}
 function afterLeave() {
   if (destination) router.push(destination)
   destination = null

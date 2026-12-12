@@ -37,6 +37,21 @@ function whenWhere(row) {
   return `${row.target_date} ${startTime}–${endTime}${location && location !== '未知' ? ' · ' + location : ''}`;
 }
 
+export function keepsakeMeetups(db, characterId, focusId = null) {
+  return db.prepare(`
+    SELECT m.target_date, m.id, m.activity_json,
+      CASE WHEN json_valid(p.images) THEN json_extract(p.images,'$[0]') END image
+    FROM chat_meetups m LEFT JOIN moment_posts p ON p.id=m.post_id AND p.status='done'
+      AND p.character_id=m.character_id AND m.share_status='posted'
+    WHERE m.character_id=? AND m.status='met' AND m.arrived_at IS NOT NULL
+    ORDER BY (m.id=?) DESC, m.arrived_at DESC, m.rowid DESC LIMIT 20
+  `).all(characterId, focusId).map(row => {
+    const activity = JSON.parse(row.activity_json);
+    return { id: String(row.id), title: activity.activity, date: row.target_date,
+      detail: whenWhere({ ...row, activity }), imageUrl: typeof row.image === 'string' ? row.image : '' };
+  });
+}
+
 const facts = {
   tentative: '暂定，日程尚未落实，不能当作已见面。',
   planned: '已约好，还没见面。',

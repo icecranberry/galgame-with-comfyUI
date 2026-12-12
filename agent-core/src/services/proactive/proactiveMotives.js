@@ -1,5 +1,6 @@
 import { getFreshUnsharedDream } from '../dreamService.js';
 import { getCurrentWeather } from '../timeLight.js';
+import { keepsakeMotive } from '../keepsakeStore.js';
 
 const MORNING = [6, 7, 8, 9, 10];
 const AFTERNOON = [13, 14, 15, 16, 17];
@@ -124,10 +125,14 @@ export function chooseProactiveMotive(db, character, { affinity, isOath, now = n
       }
       pool.push(...situationalMotives(db, character.id, lastChatAt, lastAssistant?.created_at || '', now.toISOString()));
     }
-    motive = weightedChoice(pool, recentMotiveIds(character.last_proactive_motives));
+    const recent = recentMotiveIds(character.last_proactive_motives);
+    // low：沿用原主动聊天的短句生成和频率，纪念物不另起发送任务。
+    const reminder = affinity >= 40 && !recent.includes('keepsake') && keepsakeMotive(db, character.id, now);
+    motive = reminder || weightedChoice(pool, recent);
   }
   return {
     motive: { id: motive.id, name: motive.name, desc: motive.desc, allowImage: !!motive.allowImage },
+    ...(motive.keepsakeId ? { keepsakeId: motive.keepsakeId } : {}),
     sharedDream, weather,
     bridgeHint: bridgeFor(lastUser, lastAssistant, character.proactive_streak, now),
     lastUserAt: lastUser?.created_at || null, lastAssistantAt: lastAssistant?.created_at || null,

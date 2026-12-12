@@ -45,6 +45,12 @@
             >
               {{ action === 'private' && card.share === 'generating' ? '停止分享' : buttons[action] }}
             </linshe-button>
+            <linshe-button
+              v-if="card.phase === 'met'" size="sm" :disabled="busy"
+              @click="go({ path: '/chat/' + card.characterId, query: { keepsake: 'meetup.' + card.id } })"
+            >
+              纪念票根
+            </linshe-button>
             <linshe-button v-if="card.eventId" size="sm" @click="go('/events?event=' + card.eventId)">继续奇遇</linshe-button>
             <linshe-button v-if="schedule" size="sm" variant="link" @click="go('/chat/' + card.characterId)">去私聊</linshe-button>
           </div>

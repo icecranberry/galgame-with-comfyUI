@@ -7,6 +7,18 @@ const revealed = `
   JOIN borrowed_camera_shots c ON c.film_id=f.id AND c.id=f.character_pick AND c.status='done'
   WHERE f.character_id=? AND f.revealed_at IS NOT NULL`;
 
+export function keepsakePhotos(db, characterId, focusId = null) {
+  return db.prepare(`
+    SELECT u.id, f.theme, u.taken_at, u.image_url,
+           CASE WHEN u.id=c.id THEN c.reason ELSE u.caption END AS detail
+    ${revealed}
+    ORDER BY (u.id=?) DESC, f.revealed_at DESC, f.id DESC LIMIT 20
+  `).all(characterId, focusId).map(row => ({
+    id: String(row.id), title: row.theme, detail: row.detail,
+    imageUrl: row.image_url, date: getLocalDateKey(new Date(row.taken_at)),
+  }));
+}
+
 export function borrowedCameraContext(db, characterId) {
   const row = db.prepare(`
     SELECT f.theme, f.borrowed_at, u.frame AS userFrame, u.caption AS userCaption,

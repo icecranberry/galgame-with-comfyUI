@@ -132,6 +132,9 @@ async function sendGreeting(character, { automatic, generation }) {
     if (automatic && !automaticChatEnabled(generation)) return null;
     if (lastRawId !== latest.pluck().get(conversationId) || !isProactiveEligible(db, character.id, { automatic })) return null;
     saved = db.transaction(() => {
+      if (context.keepsakeId && !db.prepare(`UPDATE keepsakes SET recalled_at = ?
+        WHERE id = ? AND character_id = ? AND opened_at IS NULL AND recalled_at IS NULL`)
+        .run(Date.now(), context.keepsakeId, character.id).changes) return null;
       const message = writeProactiveMessage(db, character, reply);
       recordUnreadPrivateReply(db, character.id, message.rawId);
       recordProactiveMotive(db, character.id, motive.id);
@@ -154,6 +157,7 @@ async function sendGreeting(character, { automatic, generation }) {
   } finally {
     releaseChar(character.id);
   }
+  if (!saved) return null;
   deliverProactiveMessage(character, saved, imageJob);
   queueProactiveGuesses(character, saved.rawId);
   if (imageJob) startProactiveImage(db, character.id, imageJob);

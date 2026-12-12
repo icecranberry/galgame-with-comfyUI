@@ -46,6 +46,7 @@ import { migrateCohabitationSchema } from './cohabitationRepository.js';
 import { migratePhotoStudioSchema, recoverPhotoStudioFinishes } from './photoStudioSchema.js';
 import { migrateGallerySchema } from './gallerySchema.js';
 import { migrateWardrobeSchema } from './wardrobeSchema.js';
+import { migrateKeepsakeSchema } from './keepsakeSchema.js';
 import { migrateBorrowedCameraSchema } from './borrowedCameraSchema.js';
 import { migrateMeetupSchema } from './meetupSchema.js';
 
@@ -1086,6 +1087,7 @@ function initSchema(db) {
   migrateCohabitationSchema(db);
   migratePhotoStudioSchema(db);
   migrateWardrobeSchema(db);
+  migrateKeepsakeSchema(db);
   migrateBorrowedCameraSchema(db);
   migrateMeetupSchema(db);
   migrateGameSchema(db);
