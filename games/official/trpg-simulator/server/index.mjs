@@ -2039,7 +2039,8 @@ export default function registerGamePlugin(ctx) {
       output => readDraft(output, ruleset, fixedName, advanced), 'AI 车卡', '请按当前规则的选项与示例重新填写完整的角色卡。', false);
   }, { lock: false, disconnect: true });
   route('get', '/cast', async () => ctx.castAssets(), { lock: false });
-  route('get', '/tabletop', async () => ({ worlds: ctx.listTabletopWorlds(), packages: ctx.tabletopPackages() }));
+  route('get', '/tabletop', async () => ({ worlds: ctx.listTabletopWorlds(), packages: ctx.tabletopPackages(), catalog: ctx.tabletopCatalog }));
+  route('post', '/tabletop/install-curated', (body, _query, signal) => ctx.installTabletopCatalogPackage(body.id, signal), { lock: false, disconnect: true });
   route('get', '/tabletop/resource', async (_body, query) => ({ text: ctx.tabletopResource(query.path) }));
   route('get', '/tabletop/pack', async (_body, query) => ctx.tabletopPack(query.package, query.name));
   route('post', '/tabletop/create', async body => {

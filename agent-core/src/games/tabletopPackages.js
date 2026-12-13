@@ -141,7 +141,7 @@ export function listPackages(game) {
   return [...packages.values()];
 }
 
-export async function installTabletopPackage(game, buffer, installWorld) {
+export async function installTabletopPackage(game, buffer, installWorld, expectedPackage) {
   const files = await unpackGameZip(buffer, undefined, ['module.json', 'system.json', 'world.json'], tabletopLimits);
   if (Object.hasOwn(files, 'world.json')) {
     if (!installWorld) throw bad('当前入口不支持世界导入');
@@ -155,6 +155,9 @@ export async function installTabletopPackage(game, buffer, installWorld) {
   catch { throw bad('扩展清单格式错误'); }
   const id = manifest?.id || manifest?.name;
   if (!isPackageId(id) || id === 'linshe') throw bad('扩展 ID 无效');
+  if (expectedPackage && (kind !== expectedPackage.kind || id !== expectedPackage.id || manifest.version !== expectedPackage.version)) {
+    throw bad('下载包的规则、版本或扩展 ID 与发布清单不匹配', 400);
+  }
   const base = `${kind}s/${id}`;
   const destination = inside(userRoot, base);
   if (fs.existsSync(inside(builtinRoot(game), `${base}/${kind}.json`)) || fs.existsSync(destination)) throw bad('此扩展已安装', 409);
@@ -179,5 +182,5 @@ export async function installTabletopPackage(game, buffer, installWorld) {
     }
     fs.renameSync(staging, destination);
   } finally { removeManaged(userRoot, stagingId); }
-  return { id, kind, title: manifest.title || id };
+  return { id, kind, title: manifest.title || id, version: manifest.version };
 }

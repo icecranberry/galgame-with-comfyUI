@@ -13,6 +13,7 @@ import { velvetDossier, velvetRoster } from './velvetCast.js';
 import { buildUserImageCrossRefInfo, replaceAppearanceSection } from '../services/characterPersona.js';
 import { standingSlots } from '../services/expressionStandingAssets.js';
 import { listPackages, packageText, readTabletopPack } from './tabletopPackages.js';
+import { installCuratedTabletopPackage, tabletopCatalog } from './tabletopCatalog.js';
 import { createTabletopSeats } from './tabletopSeats.js';
 import { ROOT_DIR, OFFICIAL_DIR, COMMUNITY_DIR, MEDIA_DIR, inside, validId, validateManifest, regularFile, removeManaged, bad } from './gamePaths.js';
 
@@ -120,6 +121,8 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
         listTabletopWorlds: () => repo.sessions(id, { tabletop: true }),
         tabletopSeats: createTabletopSeats((type, data) => events.emit(`game:${id}`, { type, data })),
         tabletopPackages: () => listPackages(game),
+        tabletopCatalog,
+        installTabletopCatalogPackage: (packageId, signal) => installCuratedTabletopPackage(game, packageId, signal),
         tabletopResource: relative => packageText(game, relative),
         tabletopPack: (packagePath, name) => readTabletopPack(game, packagePath, name),
       } : {}),

@@ -203,11 +203,10 @@
     const canStart = !!scenario && selected.length <= limit && (mode === 'keeper' ? selected.length > 0 : selectedKeeper !== null);
     return { scenarios, scenario, characters: available, saves, mode, selected, limit, keeperName: selectedKeeper, castAssets, canStart };
   }
-  async function chooseWorld() {
-    const [{ worlds, packages }, { packageName, packageDescription }] = await Promise.all([
-      sdk.ext.request('/tabletop'), import(new URL('./tabletop/package-zh.js', document.baseURI).href),
+  async function chooseWorld({ systemId = 'linshe', worldName = '我的调查桌' } = {}) {
+    const [{ worlds, packages, catalog: community = [] }, { setupWorldPackages }] = await Promise.all([
+      sdk.ext.request('/tabletop'), import(new URL('./world-packages.js', document.baseURI).href),
     ]);
-    const systems = packages.filter(pkg => pkg.kind === 'system' && pkg.id !== 'linshe' && !pkg.error);
     modal('虚拟桌面', `<div class="world-list">
       <div class="world-example night-watch">
         <div><strong>夜巡 · 倒流的星河</strong><p>AI 同伴　·　双地图　·　三种结局</p></div>
@@ -223,25 +222,23 @@
         <div><strong>回声站 · 零点来信</strong><p>内置短团　·　2 位调查员　·　双结局</p></div>
         ${button('world-example', '开始回声站', 'quiet-action', 'data-network')}
       </div>
-      <label>新世界名称<input id="world-name" maxlength="80" value="我的调查桌"></label>
-      <label>规则系统<select id="world-system"><option value="linshe">邻舍 · 调查员</option>
-      ${systems.map(pkg => `<option value="${esc(pkg.id)}">${esc(packageName(pkg))}</option>`).join('')}</select></label>
+      <label>新世界名称<input id="world-name" maxlength="80" value="${esc(worldName)}"></label>
+      <label>规则系统<select id="world-system" data-network></select></label>
       <small id="world-system-help"></small>
       ${button('world-create', '创建并进入', 'primary', 'data-network')}
+      <button type="button" class="primary" id="world-install-rule" data-network hidden>下载并安装选中规则</button>
+      <section class="community-packages" hidden></section>
       <label>导入世界、规则系统或模块 · ZIP<input type="file" id="world-package" accept=".zip" data-network></label>
       <small>仅安装可信扩展。导入世界时会创建副本，请先安装对应的规则系统。</small></div>`);
-    const system = document.getElementById('world-system');
-    const explain = () => {
-      document.getElementById('world-system-help').textContent = packageDescription(systems.find(pkg => pkg.id === system.value) || system.value);
-    };
-    system.addEventListener('change', explain);
-    explain();
+    setupWorldPackages(dialog, { packages, community, systemId, esc, work, post, refreshBusy });
     document.getElementById('world-package').onchange = event => {
       const file = event.target.files[0];
       if (!file) return;
       work(async () => {
         const installed = await sdk.tabletop.install(file);
-        await chooseWorld();
+        const { packageName } = await import(new URL('./tabletop/package-zh.js', document.baseURI).href);
+        await chooseWorld({ systemId: installed.kind === 'system' ? installed.id : dialog.querySelector('#world-system').value,
+          worldName: dialog.querySelector('#world-name').value });
         notice(installed.kind === 'world' ? `已导入 ${installed.title}，${installed.documents} 份文档和 ${installed.assets} 份素材` : `已导入 ${packageName(installed)}`);
       });
     };
