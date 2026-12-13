@@ -83,7 +83,9 @@ python -m venv vector-service/venv
 npm run dev
 ```
 
-访问 [localhost:5173](http://localhost:5173)，按上面的步骤完成配置。开发脚本启动前端 `5173`、后端 `3099` 和向量服务 `8765`，ComfyUI 需单独启动。首次下载向量模型需要网络；缺失时开发脚本也会尝试下载。
+开发环境默认访问 [localhost:5173](http://localhost:5173)。主控默认使用 `3099`，向量服务默认使用 `8765`。端口被占用或被系统保留时，启动脚本会自动换用可用端口，实际地址见启动日志。仅主控换端口时会弹出提示。下次完整启动仍优先使用默认端口。
+
+ComfyUI 需单独启动。首次下载向量模型需要网络；缺失时开发脚本也会尝试下载。
 
 macOS / Linux 使用 `python3 -m venv vector-service/venv` 创建环境，激活 `source vector-service/venv/bin/activate` 后，以 `python` 执行安装依赖、下载模型，再运行 `npm run dev`。桌面 EXE 与整合包构建面向 Windows。
 

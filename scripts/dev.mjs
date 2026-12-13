@@ -22,7 +22,8 @@ import { existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { cleanupBeforeStartup } from "./lib/projectProcesses.mjs";
+import { selectDevPorts, saveDevPorts, coreEnv } from "./lib/devPorts.mjs";
+import { cleanupBeforeStartup, shutdownProjectCore } from "./lib/projectProcesses.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -108,7 +109,6 @@ async function startService(svc) {
     env: svc.env,
     stdio: "pipe",
     windowsHide: true,
-    shell: process.platform === "win32",
   });
 
   children.add(child);
@@ -127,6 +127,7 @@ async function startService(svc) {
 
 // ── 子进程管理 ──
 const children = new Set();
+let ports;
 
 async function shutdown() {
   if (shutdown._called) return;
@@ -135,14 +136,7 @@ async function shutdown() {
 
   // ── Windows: 先请求 agent-core 优雅退出（防止 SQLite WAL 损坏）──
   if (process.platform === "win32") {
-    try {
-      await fetch("http://localhost:3099/api/shutdown", {
-        method: "POST",
-        signal: AbortSignal.timeout(3000),
-      });
-    } catch {
-      // 可能已经挂了，无视
-    }
+    if (ports) await shutdownProjectCore(ports.agent);
     // 给 agent-core 时间关 HTTP 服务 → closeDb → exit
     await new Promise((r) => setTimeout(r, 5000));
   }
@@ -203,11 +197,14 @@ async function main() {
   console.log(`  ${C.dim}[验契] 媒介无误，术式准予发动（运行环境已确认） · Node.js ${nodeVer} · ${pyVer}${C.reset}`);
 
   // ── 服务定义 ──
+  ports = await selectDevPorts();
+  saveDevPorts(ports);
+  const { agent, vector, web } = ports;
   const services = [
     {
       name: "vector-service",
-      port: 8765,
-      url: "http://localhost:8765/health",
+      port: vector,
+      url: `http://localhost:${vector}/health`,
       cwd: resolve(ROOT, "vector-service"),
       env: pythonEnv,
       getCmd() {
@@ -216,23 +213,25 @@ async function main() {
         if (existsSync(venvPy)) return venvPy;
         return "python";
       },
-      args: ["-m", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8765"],
+      args: ["-m", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", String(vector), "--app-dir", resolve(ROOT, "vector-service")],
     },
     {
       name: "agent-core",
-      port: 3099,
-      url: "http://localhost:3099/api/health",
+      port: agent,
+      url: `http://localhost:${agent}/api/health`,
       cwd: resolve(ROOT, "agent-core"),
       getCmd() { return "node"; },
-      args: ["dev-nodemon.mjs"],
+      args: [resolve(ROOT, "agent-core/dev-nodemon.mjs")],
+      env: coreEnv(ports),
     },
     {
       name: "web-ui",
-      port: 5173,
-      url: "http://localhost:5173",
+      port: web,
+      url: `http://localhost:${web}`,
       cwd: resolve(ROOT, "web-ui"),
-      getCmd() { return "npm"; },
-      args: ["run", "dev", "--", "--host"],
+      getCmd() { return process.execPath; },
+      args: [resolve(ROOT, "web-ui/node_modules/vite/bin/vite.js"), "--configLoader", "native", "--host", "--port", String(web), "--strictPort"],
+      env: { ...process.env, LINSHE_AGENT_PORT: String(agent) },
     },
   ];
 
@@ -248,8 +247,10 @@ async function main() {
       ? `主控 API · 端口 ${svc.port}，处理网页的聊天、日程等请求（健康检查 ${svc.url}）`
       : `街区网页 · 端口 ${svc.port}，在浏览器打开 ${svc.url}`;
     console.log(`${tag(svc.name)} ${description}`);
-    return startService(svc).then(ok =>
-      console.log(`${tag(svc.name)} ${ok ? C.green + "呵……暗号无误。契约，成立！（服务就绪）" : C.yellow + "界门彼侧没有回应。（就绪检查超时）"}${C.reset}`));
+    return startService(svc).then(ok => {
+      console.log(`${tag(svc.name)} ${ok ? C.green + "呵……暗号无误。契约，成立！（服务就绪）" : C.yellow + "界门彼侧没有回应。（就绪检查超时）"}${C.reset}`);
+      return ok;
+    });
   });
 
   // vector-service: 等模型就绪后再启动
@@ -265,7 +266,11 @@ async function main() {
   });
 
   // 等 agent-core + web-ui 就绪
-  await Promise.all(corePromises);
+  const [agentReady, webReady] = await Promise.all(corePromises);
+  if (agentReady && agent !== 3099) {
+    console.log(`${C.yellow}端口 3099 不可用，本次主控地址为 http://localhost:${agent}${C.reset}`);
+  }
+  if (!webReady || !agentReady) return;
   // 等 vector-service 就绪（如果模型需要下载，这里会等下载完成 + 启动）
   await modelReady;
 
@@ -273,16 +278,16 @@ async function main() {
   console.log(`  ${C.bold}${"=".repeat(40)}${C.reset}`);
   console.log(`  ${C.bold}界门坐标 // 持契者由此入城${C.reset}`);
   console.log();
-  console.log(`    街区网页  ${C.cyan}http://localhost:5173${C.reset}  (Vite HMR)`);
-  console.log(`    主控接口  ${C.cyan}http://localhost:3099${C.reset}   (Express)`);
-  console.log(`    向量服务  ${C.cyan}http://localhost:8765${C.reset}   (FastAPI)`);
+  console.log(`    街区网页  ${C.cyan}http://localhost:${web}${C.reset}  (Vite HMR)`);
+  console.log(`    主控接口  ${C.cyan}http://localhost:${agent}${C.reset}   (Express)`);
+  console.log(`    向量服务  ${C.cyan}http://localhost:${vector}${C.reset}   (FastAPI)`);
   console.log();
   console.log(`  ${C.dim}若想亲手封门，按下 Ctrl+C${C.reset}`);
   console.log();
 
   // 3 秒后自动打开浏览器
   setTimeout(() => {
-    const url = "http://localhost:5173";
+    const url = services[2].url;
     try {
       if (process.platform === "win32") {
         execSync(`start "" "${url}"`, { windowsHide: true, stdio: "ignore" });

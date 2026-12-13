@@ -12,7 +12,8 @@
 import { spawn } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupBeforeStartup, AGENT_CORE_KEYWORDS } from "./lib/projectProcesses.mjs";
+import { availablePort, coreEnv, currentDevPorts } from "./lib/devPorts.mjs";
+import { cleanupBeforeStartup, AGENT_CORE_KEYWORDS, shutdownProjectCore } from "./lib/projectProcesses.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -56,30 +57,26 @@ async function main() {
   //    监督进程都要清掉，否则监督进程会立刻把服务再拉起来、幽灵会继续跑调度器。
   console.log(`\n  [1/3] 清理 agent-core 残留进程...`);
 
-  // 先尝试优雅退出（占着 3099 的那个进程），避免硬杀导致 SQLite WAL 未落盘
-  try {
-    await fetch("http://localhost:3099/api/shutdown", {
-      method: "POST",
-      signal: AbortSignal.timeout(2000),
-    });
-  } catch { /* 已经挂了，无视 */ }
-  await new Promise(r => setTimeout(r, 1500));
+  const session = currentDevPorts();
+  if (await shutdownProjectCore(session?.agent ?? 3099)) {
+    await new Promise(r => setTimeout(r, 1500));
+  }
 
   await cleanupBeforeStartup({
     keywords: AGENT_CORE_KEYWORDS,
-    ports: [3099],
     excludePatterns: ["restart-core.mjs"],
     prefix: "        ",
   });
 
-  // 2. 拉起 agent-core
-  console.log(`\n  [2/3] 启动 agent-core (:3099)...`);
+  // 仅重启主控时沿用已运行 Vite 的代理目标与向量地址。
+  const ports = session ?? { agent: await availablePort(3099), vector: 8765 };
+  console.log(`\n  [2/3] 启动 agent-core (:${ports.agent})...`);
   const cwd = resolve(ROOT, "agent-core");
-  const child = spawn("node", ["dev-nodemon.mjs"], {
+  const child = spawn(process.execPath, [resolve(cwd, "dev-nodemon.mjs")], {
+    env: coreEnv(ports),
     cwd,
     stdio: "pipe",
     windowsHide: true,
-    shell: process.platform === "win32",
   });
 
   child.stdout.on("data", (d) => process.stdout.write(`${tag("agent-core")} ${d}`));
@@ -93,9 +90,9 @@ async function main() {
 
   // 3. 等待就绪
   console.log(`\n  [3/3] 等待服务就绪...`);
-  const ok = await waitFor("http://localhost:3099/api/health", child);
+  const ok = await waitFor(`http://localhost:${ports.agent}/api/health`, child);
   if (ok) {
-    console.log(`  ${C.green}[OK] agent-core 已就绪${C.reset}\n`);
+    console.log(`  ${C.green}[OK] agent-core 已就绪 http://localhost:${ports.agent}${C.reset}\n`);
   } else {
     console.log(`  ${C.yellow}超时，进程可能仍在启动中${C.reset}\n`);
   }

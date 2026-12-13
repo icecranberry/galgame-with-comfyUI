@@ -7,6 +7,7 @@ import path from 'path';
 import { readFileSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import net from 'node:net';
+import { createHash } from 'node:crypto';
 import { config, autoDetectWorkflowMode } from './src/config.js';
 import { getDb, closeDb } from './src/db/index.js';
 import { errorHandler } from './src/middleware/errorHandler.js';
@@ -217,6 +218,22 @@ console.log('============================================');
 console.log('  邻舍.EXE - 旮旯给木就是这样的！');
 console.log('============================================');
 
+// 端口可以降级，不能再仅靠端口判定单实例。锁随进程退出自动释放，避免同一库重复跑调度器。
+if (process.platform === 'win32' || process.platform === 'linux') {
+  const db = path.resolve(config.dbPath);
+  const id = createHash('sha256').update(process.platform === 'win32' ? db.toLowerCase() : db).digest('hex');
+  const lock = net.createServer(socket => socket.destroy());
+  const name = process.platform === 'win32' ? `\\\\.\\pipe\\linshe-${id}` : `\0linshe-${id}`;
+  await new Promise(resolve => {
+    lock.once('error', err => {
+      console.error('[agent-core] 无法独占当前数据库，请检查是否已启动同一实例。', err.message);
+      process.exit(1);
+    });
+    lock.listen(name, resolve);
+  });
+  lock.unref();
+}
+
 // 初始化数据库
 getDb();
 initGames();
@@ -386,6 +403,11 @@ startImageServiceHealth();
 // 先启动 HTTP 服务，向量检查异步进行
 const server = app.listen(config.port, () => {
   console.log(`[agent-core] 界门已裂，吾之领域于此展开！（主控已开始监听） http://localhost:${config.port}`);
+});
+// 试绑后仍可能有其他进程抢先监听。失败时不能让调度器留在后台。
+server.once('error', error => {
+  console.error(`[agent-core] 监听端口 ${config.port} 失败`, error.message);
+  process.exit(1);
 });
 // 缩短 keep-alive 空闲超时，避免 Vite 代理在进程重启后复用到已死连接
 server.keepAliveTimeout = 5000;

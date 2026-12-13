@@ -317,14 +317,14 @@ class HomePage(QWidget):
                 QPushButton:pressed { background: #C95F4F; }
             """)
 
-    def show_mobile_banner(self) -> None:
+    def show_mobile_banner(self, agent_port: int) -> None:
         """显示手机端访问条幅（服务启动后常驻提醒）。IP 只获取一次并缓存。"""
         if not hasattr(self, '_cached_ip'):
             self._cached_ip = get_local_ip()
         if self._cached_ip:
             self._banner_text.setText(
                 f'手机网页访问 '
-                f'<span style="color:#E07B6C;font-weight:bold;">http://{self._cached_ip}:3099</span>'
+                f'<span style="color:#E07B6C;font-weight:bold;">http://{self._cached_ip}:{agent_port}</span>'
                 f' 打开邻舍'
             )
             self._mobile_banner.show()

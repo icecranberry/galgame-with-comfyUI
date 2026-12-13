@@ -102,7 +102,7 @@ class Toast(QWidget):
         self._fade_in.setEasingCurve(QEasingCurve.OutCubic)
 
         self._fade_out = QPropertyAnimation(self._opacity_effect, b"opacity")
-        self._fade_out.setDuration(400)
+        self._fade_out.setDuration(300)
         self._fade_out.setStartValue(1.0)
         self._fade_out.setEndValue(0.0)
         self._fade_out.setEasingCurve(QEasingCurve.InCubic)
@@ -346,7 +346,7 @@ class MainWindow(QMainWindow):
         self._version_page = VersionPage()
         self._stack.addWidget(self._version_page)
 
-        self._settings_page = SettingsPage(agent_port=self._runner.agent_worker.port)
+        self._settings_page = SettingsPage()
         self._settings_page.set_project_path(self._exe_dir)
         self._stack.addWidget(self._settings_page)
 
@@ -445,6 +445,8 @@ class MainWindow(QMainWindow):
         self._build.build_done.connect(self._on_build_done)
 
         self._runner.output.connect(self._on_service_output)
+        self._runner.ports_selected.connect(self._on_ports_selected)
+        self._port_notice_pending = False
         self._runner.status_summary.connect(self._on_service_status)
         self._runner.startup_started.connect(
             lambda: QTimer.singleShot(3000, self._maybe_start_maibot_with_core)
@@ -741,6 +743,10 @@ class MainWindow(QMainWindow):
     def _on_service_output(self, service_name: str, text: str):
         self._log_page.append_log(text)
 
+    def _on_ports_selected(self, agent: int, vector: int):
+        self._log_page.set_ports(agent, vector)
+        self._port_notice_pending = agent != 3099 and "LINSHE_AGENT_PORT" not in os.environ
+
     def _on_service_status(self, v_status: str, a_status: str, overall: str):
         self._log_page.update_service_status(
             "vector", v_status,
@@ -763,6 +769,12 @@ class MainWindow(QMainWindow):
         # 手机端访问条幅：agent_core 运行即常驻显示（仅日志页）
         if a_status == "running":
             self._log_page.show_mobile_banner()
+            if self._port_notice_pending:
+                self._port_notice_pending = False
+                url = f"http://localhost:{self._runner.agent_worker.port}"
+                message = f"端口 3099 不可用，本次请访问 {url}"
+                self._log_page.append_log(f"[系统] {message}")
+                Toast(self._content, message).show_toast(10000)
         else:
             self._log_page.hide_mobile_banner()
 

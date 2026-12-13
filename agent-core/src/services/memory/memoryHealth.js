@@ -83,7 +83,7 @@ export async function memoryHealth() {
       issues.push({
         level: 'warn',
         code: 'vector-down',
-        title: '向量服务不可达（:8765）',
+        title: '向量服务不可达',
         detail: '语义检索、三元组联想与 @memory 主动回想会降级；关键字检索仍然可用。注意：无论嵌入用云端还是本地，向量库都在这个服务里。',
         where: '确认随主服务一起启动了 vector-service',
       });

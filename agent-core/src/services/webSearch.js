@@ -1,4 +1,5 @@
 /** 角色资料按作品优先查智慧宫，再依次查萌娘百科主站、镜像和 Bing。 */
+import { config } from '../config.js';
 import { chatSync } from '../llm/llm-client.js';
 import { getWebSearchDispatcher } from './webSearchTransport.js';
 import { akashaWorld, fetchAkashaReference } from './akashaReference.js';
@@ -545,7 +546,7 @@ function referenceFailure(pageUrl, status, message, retryAfter = 0) {
 async function callMoegirlScraper(pageUrl, imageOnly, signal) {
   try {
     const timeout = AbortSignal.timeout(65000);
-    const res = await fetch(`http://localhost:8765/${imageOnly ? 'scrape-image' : 'scrape'}`, {
+    const res = await fetch(`${config.vectorService.url.replace(/\/$/, '')}/${imageOnly ? 'scrape-image' : 'scrape'}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: pageUrl }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

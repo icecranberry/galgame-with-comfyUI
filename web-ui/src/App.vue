@@ -301,13 +301,13 @@ onMounted(async () => {
     chat.selectChar(chat.characters[0].id)
   }
 
-  // ── 手机端访问 Toast：启动器通过 ?mobile_ip= 传入本机 IP，底部浮窗 2s ──
+  // ── 手机端访问 Toast：启动器通过 ?mobile_ip= 传入本机 IP，底部浮窗 5s ──
   const TOAST_KEY = 'mobile_toast_shown'
   const params = new URLSearchParams(window.location.search)
   const mobileIp = params.get('mobile_ip')
   if (mobileIp && !sessionStorage.getItem(TOAST_KEY)) {
     sessionStorage.setItem(TOAST_KEY, '1')
-    mobileToast.value = { visible: true, url: `http://${mobileIp}:3099` }
+    mobileToast.value = { visible: true, url: `http://${mobileIp}:${window.location.port || 80}` }
     setTimeout(() => { mobileToast.value.visible = false }, 5000)
   }
   // 清理 URL 中的 mobile_ip 参数（无论是否弹 toast）
@@ -317,6 +317,20 @@ onMounted(async () => {
     const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '') + window.location.hash
     window.history.replaceState(null, '', newUrl)
   }
+})
+
+// 桌面启动器有自己的提示。开发页使用主控端口，不能拿 Vite 端口代替。
+onMounted(() => {
+  const port = import.meta.env.LINSHE_AGENT_PORT
+  if (!import.meta.env.DEV || !port || port === 3099) return
+  const key = `agent-port-notice:${port}`
+  if (sessionStorage.getItem(key)) return
+  sessionStorage.setItem(key, '1')
+  toast({
+    message: '端口 3099 不可用，已切换访问地址',
+    description: `本次主控地址为 http://${window.location.hostname}:${port}`,
+    type: 'info', duration: 10000,
+  })
 })
 
 // ── 更新说明弹窗：首次启动 / 更新说明内容有变化时弹一次 ──

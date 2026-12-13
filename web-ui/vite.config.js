@@ -25,18 +25,23 @@ function gameDevReload() {
   }
 }
 
+const agentPort = Number(process.env.LINSHE_AGENT_PORT || 3099)
+const target = `http://localhost:${agentPort}`
 const config = defineConfig({
+  define: {
+    'import.meta.env.LINSHE_AGENT_PORT': JSON.stringify(agentPort),
+  },
   plugins: [vue(), gameDevReload()],
   server: {
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      '^/docs/linshe_community_game_guide\\.md$': { target: 'http://localhost:3099', changeOrigin: true },
-      '/game-assets': { target: 'http://localhost:3099', changeOrigin: true },
-      '/game-media': { target: 'http://localhost:3099', changeOrigin: true },
-      '/game-sdk.js': { target: 'http://localhost:3099', changeOrigin: true },
+      '^/docs/linshe_community_game_guide\\.md$': { target, changeOrigin: true },
+      '/game-assets': { target, changeOrigin: true },
+      '/game-media': { target, changeOrigin: true },
+      '/game-sdk.js': { target, changeOrigin: true },
       '/api': {
-        target: 'http://localhost:3099',
+        target,
         changeOrigin: true,
         // SSE 长连接在生图期间可能长时间无数据，禁用代理层超时
         timeout: 0,
@@ -50,16 +55,16 @@ const config = defineConfig({
         },
       },
       '/images': {
-        target: 'http://localhost:3099',
+        target,
         changeOrigin: true,
       },
       '/avatars': {
-        target: 'http://localhost:3099',
+        target,
         changeOrigin: true,
       },
       // 小镇像素素材（data/town/assets，由 agent-core 静态服务）
       '/town-assets': {
-        target: 'http://localhost:3099',
+        target,
         changeOrigin: true,
       },
     },
@@ -93,6 +98,12 @@ const config = defineConfig({
 })
 
 export default defineConfig(async ({ command }) => {
+  if (command === 'serve' && !process.argv.includes('--port')) {
+    // 单独启动 web-ui 时也避开系统排除区间。配置热重载沿用本次端口。
+    const { availablePort } = await import('../scripts/lib/devPorts.mjs')
+    process.env.LINSHE_VITE_STANDALONE_PORT ||= String(await availablePort(5173))
+    config.server.port = Number(process.env.LINSHE_VITE_STANDALONE_PORT)
+  }
   if (command === 'serve' && process.platform === 'win32') {
     // esbuild may fail to enumerate a parent directory even when Node can
     // load the project. Check before the dependency optimizer starts.

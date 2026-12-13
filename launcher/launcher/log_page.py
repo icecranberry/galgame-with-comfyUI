@@ -46,6 +46,11 @@ class ServiceIndicator(QWidget):
         layout.addWidget(self._pid_label)
         layout.addStretch()
 
+    def set_port(self, port: int):
+        self._port = port
+        if self._show_port:
+            self._text.setText(f"{self._name} (:{port})")
+
     def set_running(self, running: bool, pid: int | None = None):
         self._running = running
         self._pid = pid
@@ -138,6 +143,7 @@ class LogPage(QWidget):
         # --- 手机端访问条幅（全宽橙色长条，服务运行时显示在日志窗口上方） ---
         self._mobile_banner = QLabel("")
         self._mobile_banner.setTextFormat(Qt.RichText)
+        self._mobile_banner.setOpenExternalLinks(True)
         self._mobile_banner.setAlignment(Qt.AlignCenter)
         self._mobile_banner.setFixedHeight(36)
         self._mobile_banner.setStyleSheet("""
@@ -163,17 +169,23 @@ class LogPage(QWidget):
     # 条幅控制
     # ------------------------------------------------------------------
 
+    def set_ports(self, agent: int, vector: int):
+        self._agent_port = agent
+        self.agent_indicator.set_port(agent)
+        self.vector_indicator.set_port(vector)
+
     def show_mobile_banner(self) -> None:
         """显示手机端访问条幅（全宽橙色长条，服务运行时常驻）。IP 只获取一次并缓存。"""
         if not hasattr(self, '_cached_ip'):
             self._cached_ip = get_local_ip()
+        links = []
+        if self._agent_port != 3099:
+            url = f"http://localhost:{self._agent_port}"
+            links.append(f'本机 <a style="color:#FCFAF8" href="{url}">{url}</a>')
         if self._cached_ip:
-            self._mobile_banner.setText(
-                f'手机网页访问 http://{self._cached_ip}:{self._agent_port}'
-            )
-            self._mobile_banner.show()
-        else:
-            self._mobile_banner.hide()
+            links.append(f"手机网页访问 http://{self._cached_ip}:{self._agent_port}")
+        self._mobile_banner.setText("　·　".join(links))
+        self._mobile_banner.setVisible(bool(links))
 
     def hide_mobile_banner(self) -> None:
         """隐藏手机端访问条幅。"""

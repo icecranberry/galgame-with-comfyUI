@@ -70,7 +70,9 @@ python -m venv vector-service/venv
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173) and complete the configuration above. The development script starts the frontend on `5173`, backend on `3099`, and vector service on `8765`. Start ComfyUI separately. The initial embedding model download requires network access; the development script also attempts to download it if missing.
+The default development address is [localhost:5173](http://localhost:5173). The backend defaults to `3099` and the vector service to `8765`. If a port is busy or reserved, the startup script selects an available port and logs the actual addresses. Only a change to the backend port triggers a notification. Each full startup tries the defaults again.
+
+Start ComfyUI separately. The initial embedding model download requires network access. The development script also attempts to download it if missing.
 
 On macOS / Linux, create the environment with `python3 -m venv vector-service/venv`, activate it with `source vector-service/venv/bin/activate`, and use `python` for dependency installation and model download before running `npm run dev`. Desktop EXE and release packaging target Windows.
 

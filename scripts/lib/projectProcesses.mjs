@@ -23,26 +23,22 @@
  * （「选候选 + 改 next_moment_at」不是原子操作，跨进程会重复认领同一角色）。
  */
 
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import os from 'os';
+import { normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const isWindows = os.platform() === 'win32';
 
-/** 全量关键字：涵盖本项目全部服务（dev / stop 用） */
+// 启动脚本使用绝对入口。仅凭 app.js、vite、uvicorn 或监听端口不能证明属于本项目。
+const projectPath = relative => fileURLToPath(new URL('../../' + relative, import.meta.url));
+export const AGENT_CORE_KEYWORDS = ['agent-core/dev-nodemon.mjs', 'agent-core/app.js'].map(projectPath);
 export const ALL_KEYWORDS = [
-  'generate-image-agent', 'agent-core', 'vector-service', 'web-ui',
-  'app.js', 'server:app', 'vite', 'uvicorn',
-  'nodemon', 'run dev', 'restart-core',
+  ...AGENT_CORE_KEYWORDS,
+  projectPath('web-ui/node_modules/vite/bin/vite.js'),
+  projectPath('web-ui/node_modules/.bin/vite'),
+  projectPath('vector-service'),
 ];
-
-/**
- * 只针对 agent-core 的关键字（restart-core 用）。
- * 注意：不含 'generate-image-agent' / 'web-ui' / 'vite' / 'uvicorn'，
- * 否则会把同项目下 vite、vector-service 的绝对路径一起命中并误杀。
- */
-export const AGENT_CORE_KEYWORDS = ['agent-core', 'app.js', 'nodemon'];
-
-export const DEV_PORTS = [3099, 5173, 8765];
 
 function exec(cmd) {
   return execSync(cmd, {
@@ -128,16 +124,9 @@ export function label(pid, cmd) {
   return `PID ${pid}  ${String(cmd || '').replace(/\s+/g, ' ').trim().slice(0, 110)}`;
 }
 
-export function getProcessName(pid) {
-  try {
-    return toLc(exec(`powershell -NoProfile -Command "(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).ProcessName"`).trim());
-  } catch {
-    return '';
-  }
-}
-
 export function killPid(pid, tree = true) {
   try {
+    if (!isWindows) { process.kill(Number(pid), 'SIGTERM'); return true; }
     exec(`taskkill /PID ${pid}${tree ? ' /T' : ''} /F`);
     return true;
   } catch {
@@ -180,12 +169,43 @@ function matches(proc, keywords, excludePatterns) {
   if (!cmd) return false;
   if (isSelfOrAncestor(proc.ProcessId)) return false; // 自己 + 整条祖先链，绝不自杀
   if (excludePatterns.some((p) => cmd.includes(toLc(p)))) return false;
-  return keywords.some((k) => cmd.includes(toLc(k)));
+  const args = (cmd.match(/"[^"]*"|[^\s]+/g) || []).map(arg => normalize(arg.replace(/^"|"$/g, '')));
+  if (proc.LegacyCore) return keywords.includes(proc.LegacyCore);
+  if (args.includes('uvicorn') && args.includes('server:app')) {
+    const vector = toLc(projectPath('vector-service'));
+    return keywords.includes(projectPath('vector-service')) &&
+      (args.includes(vector) || args[0]?.startsWith(vector + (isWindows ? '\\' : '/')));
+  }
+  // 非 Windows 的 ps 输出不保留参数引号，项目路径可能带空格。
+  return keywords.some(k => isWindows ? args[1] === toLc(k) : cmd.includes(k.toLowerCase()));
+}
+
+// 旧版开发脚本用相对路径启动 nodemon。仅在能确认其工作目录时接管它和子进程。
+// 新版使用绝对路径，不依赖系统 Python 安装 psutil。
+function resolveLegacyCore(list) {
+  const legacy = list.filter(p => /\s"?dev-nodemon\.mjs"?$/i.test(p.CommandLine));
+  if (!legacy.length) return;
+  try {
+    const out = execFileSync('python', ['-c',
+      `import os, sys, psutil
+for p in psutil.process_iter(["cwd"]):
+    if str(p.pid) in sys.argv[1:] and os.path.normcase(p.info["cwd"] or "") == os.path.normcase(os.getcwd()):
+        print(p.pid)`,
+      ...legacy.map(p => String(p.ProcessId))],
+    { cwd: projectPath('agent-core'), windowsHide: true, encoding: 'utf8', timeout: 3000 });
+    const parents = new Set(out.trim().split(/\s+/).map(Number).filter(pid => pid > 0));
+    for (const proc of list) {
+      if (parents.has(proc.ProcessId)) proc.LegacyCore = AGENT_CORE_KEYWORDS[0];
+      if (parents.has(proc.ParentProcessId) && /\s"?app\.js"?$/i.test(proc.CommandLine)) {
+        proc.LegacyCore = AGENT_CORE_KEYWORDS[1];
+      }
+    }
+  } catch { /* 工作目录未知时保留进程，避免误杀其他项目。 */ }
 }
 
 /**
  * 列出本项目进程。Windows 走 PowerShell CIM（wmic 已被微软弃用，长命令行还会折行）。
- * @returns {Array|null} null 表示进程表读不到，调用方应降级为端口兜底
+ * @returns {Array|null} null 表示进程表读不到，调用方不得凭端口结束进程
  */
 export function listProjectProcesses({ keywords = ALL_KEYWORDS, excludePatterns = [] } = {}) {
   if (!isWindows) {
@@ -216,15 +236,15 @@ export function listProjectProcesses({ keywords = ALL_KEYWORDS, excludePatterns 
   }
   // 只有一条结果时 ConvertTo-Json 会退化成对象而不是数组
   const list = Array.isArray(parsed) ? parsed : [parsed];
+  resolveLegacyCore(list);
   return list.filter((p) => p && p.ProcessId && matches(p, keywords, excludePatterns));
 }
 
 /**
- * 全量清扫本项目残留进程 + 按端口兜底。
+ * 全量清扫本项目残留进程。
  *
  * @param {object}  [opts]
  * @param {string[]} [opts.keywords]        识别关键字，默认全量
- * @param {number[]} [opts.ports]           兜底端口，默认 3099/5173/8765；传 [] 跳过
  * @param {string[]} [opts.excludePatterns] 命令行额外排除（各脚本排自己）
  * @param {boolean}  [opts.dryRun]          只打印不执行
  * @param {string}   [opts.prefix]          输出行前缀
@@ -234,7 +254,6 @@ export function listProjectProcesses({ keywords = ALL_KEYWORDS, excludePatterns 
 export function cleanupProjectProcesses(opts = {}) {
   const {
     keywords = ALL_KEYWORDS,
-    ports = DEV_PORTS,
     excludePatterns = [],
     dryRun = false,
     prefix = '  ',
@@ -246,7 +265,7 @@ export function cleanupProjectProcesses(opts = {}) {
 
   if (procs === null) {
     result.tableReadable = false;
-    log(`${prefix}无法读取进程表，跳过全量清扫（降级为端口兜底）`);
+    log(`${prefix}无法读取进程表，跳过全量清扫`);
   } else {
     result.scanned = procs.length;
     if (procs.length === 0) {
@@ -277,43 +296,28 @@ export function cleanupProjectProcesses(opts = {}) {
     }
   }
 
-  // 端口兜底：只杀 node / python，其他应用一律放行（并提示是哪个应用占了端口）
-  for (const port of ports) {
-    const pids = listeningPids(port);
-    if (pids.length === 0) {
-      continue;
-    }
-    for (const pid of pids) {
-      if (isSelfOrAncestor(pid)) {
-        log(`${prefix}端口 ${port} — PID ${pid} 是本进程或其祖先，跳过`);
-        continue;
-      }
-      const name = isWindows ? getProcessName(pid) : '';
-      if (isWindows && !isNodeOrPython(name)) {
-        log(`${prefix}端口 ${port} — PID ${pid} (${name || '未知进程'}) 非本项目进程，跳过`);
-        continue;
-      }
-      if (dryRun) {
-        log(`${prefix}端口 ${port} — 待杀 PID ${pid} (dry-run)`);
-        continue;
-      }
-      if (killPid(pid)) {
-        result.killed++;
-        log(`${prefix}端口 ${port} — 已杀掉 PID ${pid}`);
-      } else {
-        log(`${prefix}端口 ${port} — PID ${pid} 已退出`);
-      }
-    }
-  }
-
   if (!dryRun) {
     result.leftover = listProjectProcesses({ keywords, excludePatterns });
   }
   return result;
 }
 
-/** 启动门槛：清理完成后必须确认没有残留进程，且目标端口已释放。 */
-export function assertCleanupSucceeded(result, { ports = DEV_PORTS } = {}) {
+// 只有当前项目的主控在监听时才能发送关闭请求，避免误关占用默认端口的其他应用。
+export async function shutdownProjectCore(port) {
+  const owned = listProjectProcesses({ keywords: AGENT_CORE_KEYWORDS });
+  if (!owned?.length) return false;
+  const listeners = listeningPids(port);
+  if (!listeners.length || !listeners.every(pid => owned.some(p => p.ProcessId === Number(pid)))) return false;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
+    });
+    return res.ok;
+  } catch { return false; }
+}
+
+/** 旧实例必须退出。其他应用占用的端口由启动器在绑定探测时避开。 */
+export function assertCleanupSucceeded(result) {
   if (!result.tableReadable || !Array.isArray(result.leftover)) {
     throw new Error('无法确认旧进程已退出：进程表读取失败，已取消启动。请检查进程访问权限后重试。');
   }
@@ -321,26 +325,15 @@ export function assertCleanupSucceeded(result, { ports = DEV_PORTS } = {}) {
     const details = result.leftover.map(p => label(p.ProcessId, p.CommandLine)).join('\n');
     throw new Error(`旧进程清理失败，已取消启动：\n${details}\n请停止这些进程后重试。`);
   }
-  for (const port of ports) {
-    let pids;
-    try {
-      pids = listeningPids(port, { strict: true });
-    } catch (err) {
-      throw new Error(`无法确认端口 ${port} 已释放，已取消启动：${err.message}`);
-    }
-    if (pids.length > 0) {
-      throw new Error(`端口 ${port} 仍被占用（PID ${pids.join(', ')}），已取消启动。请释放端口后重试。`);
-    }
-  }
 }
 
-/** 清理只执行一次；给进程退出/端口释放留出短暂窗口，重查而不是沿用旧快照。 */
+/** 清理只执行一次；给进程退出留出短暂窗口，重查而不是沿用旧快照。 */
 export async function cleanupBeforeStartup({ waitTimeoutMs = 3000, ...opts } = {}) {
   let result = cleanupProjectProcesses(opts);
   const deadline = Date.now() + waitTimeoutMs;
   while (true) {
     try {
-      assertCleanupSucceeded(result, opts);
+      assertCleanupSucceeded(result);
       return result;
     } catch (error) {
       if (Date.now() >= deadline) throw error;

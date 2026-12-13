@@ -847,7 +847,7 @@ async function main() {
     "   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\repair-portable-node.ps1",
     "2. 在「设置」中配置 ComfyUI 启动器路径",
     "3. 返回「首页」点击「启动」",
-    "4. 浏览器访问 http://localhost:3099 支持手机端网页访问，网页地址在日志中显示",
+    "4. 本机默认访问 http://localhost:3099，端口不可用时自动切换。手机访问地址见启动日志。",
     "5. 自动抠白优先使用内置 IS-Net 模型；没有预装时会在首次抠图后台下载，期间继续使用原算法",
     "",
     "【手机端（安卓）】",

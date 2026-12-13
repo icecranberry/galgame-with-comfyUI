@@ -10,40 +10,34 @@
  *      —— 关键：不只看端口。不占端口的「幽灵」node app.js 与遗留在外的 nodemon
  *         监督进程都要清掉，否则它们会继续跑后台调度器（朋友圈重复发帖的根源），
  *         并在下次保存源码时再拉起一份新实例。
- *   3. 端口兜底（只杀 node / python，其他应用放行）
- *   4. 复查并报告残留
+ *   3. 复查并报告残留
  *
  * 识别与清理逻辑见 scripts/lib/projectProcesses.mjs（与 dev.mjs / restart-core.mjs 共用）。
  */
 
-import { cleanupProjectProcesses, label } from './lib/projectProcesses.mjs';
+import { currentDevPorts } from './lib/devPorts.mjs';
+import { cleanupProjectProcesses, label, shutdownProjectCore } from './lib/projectProcesses.mjs';
 
 const DRY = process.argv.includes('--dry') || process.argv.includes('--dry-run');
 // 绝不自杀：stop.mjs 自身进程、`npm run stop` 包装进程
 const SELF_PATTERNS = ['stop.mjs', 'run stop'];
 
-// ── 1. 优雅退出（尽力而为：只有占着 3099 的那个进程能收到）──
+// ── 1. 优雅退出──
 if (DRY) {
   console.log('(dry-run：跳过优雅退出请求)');
 } else {
   console.log('请求 agent-core 优雅退出…');
-  try {
-    const resp = await fetch('http://localhost:3099/api/shutdown', {
-      method: 'POST',
-      signal: AbortSignal.timeout(3000),
-    });
-    console.log(resp.ok ? '  已请求，等待 WAL 落盘…' : `  返回 ${resp.status}，继续`);
+  if (await shutdownProjectCore(currentDevPorts()?.agent ?? 3099)) {
+    console.log('  已请求，等待 WAL 落盘…');
     await new Promise((r) => setTimeout(r, 4000));
-  } catch {
-    console.log('  无法连接（可能未运行），继续');
   }
 }
 
-// ── 2 + 3. 全量清扫 + 端口兜底 ──
+// ── 2. 清理本项目进程 ──
 console.log('\n扫描本项目进程…');
 const res = cleanupProjectProcesses({ excludePatterns: SELF_PATTERNS, dryRun: DRY });
 
-// ── 4. 复查 ──
+// ── 3. 复查 ──
 if (DRY) {
   console.log('\n(dry-run 结束，未杀任何进程)');
 } else {

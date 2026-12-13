@@ -6,7 +6,9 @@
   1. runtime/ 目录下捆绑的 Node.js / Python（预构建 release）
   2. 系统已安装的 Node.js / Python（开发环境）
 """
+import errno
 import os
+import socket
 import sys
 from PySide6.QtCore import QObject, Signal, QProcess, QTimer, QUrl, QByteArray, QThread
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
@@ -121,64 +123,100 @@ def _service_definitions(agent_port: int, vector_port: int):
             "cwd": "agent-core",
             "get_cmd": _resolve_node,
             "get_args": lambda: ["app.js"],
+            "env": {"PORT": str(agent_port), "VECTOR_SERVICE_URL": f"http://127.0.0.1:{vector_port}"},
         },
     }
 
 
+def _available_port(preferred: int, used: set[int], *, dual_stack=False, fixed=False) -> int:
+    """在与服务相同的地址上试绑，包括没有 LISTEN 进程的 Windows 排除端口。"""
+    ipv6 = dual_stack and socket.has_dualstack_ipv6()
+    host = "::" if ipv6 else "0.0.0.0"
+    if fixed and preferred in used:
+        raise RuntimeError(f"指定端口 {preferred} 已被占用")
+    candidates = [preferred] if fixed else [preferred, preferred + 10000, 0, 0, 0]
+    for port in candidates:
+        if port in used or port > 65535:
+            continue
+        with socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET) as sock:
+            if ipv6:
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                sock.bind((host, port))
+                sock.listen()
+            except OSError as exc:
+                if fixed or exc.errno not in (errno.EADDRINUSE, errno.EACCES):
+                    raise
+                continue
+            actual = sock.getsockname()[1]
+            if actual not in used:
+                return actual
+    raise RuntimeError(f"无法为端口 {preferred} 找到可用的替代端口")
+
+
 class PortCleaner(QObject):
-    """在后台线程中执行 psutil 端口清理，避免阻塞 GUI。"""
+    """仅清理由当前目录启动的残留服务，其他应用占用的端口自动避开。"""
 
-    output = Signal(str, str)  # (service_name, text)
-    finished = Signal(bool)  # 是否确认清理成功
+    output = Signal(str, str)
+    finished = Signal(int, int)
 
-    def __init__(self, ports: tuple[int, ...], *, clear_residuals: bool):
+    def __init__(self, ports, project_path, fixed):
         super().__init__()
         self._ports = ports
-        self._clear_residuals = clear_residuals
+        self._project_path = project_path
+        self._fixed = fixed
+
+    def _clean_residuals(self):
+        import psutil
+
+        def local_path(*parts):
+            return os.path.normcase(os.path.realpath(os.path.join(*parts)))
+
+        core = local_path(self._project_path, "agent-core")
+        vector = local_path(self._project_path, "vector-service")
+        for proc in psutil.process_iter(["name"]):
+            try:
+                name = (proc.info["name"] or "").lower()
+                if name not in ("node.exe", "python.exe", "node", "python", "python3"):
+                    continue
+                cwd = local_path(proc.cwd())
+                if cwd not in (core, vector):
+                    continue
+                args = proc.cmdline()
+                if len(args) < 2:
+                    continue
+                entry = local_path(cwd, args[1])
+                if cwd == core and entry == local_path(core, "app.js"):
+                    parent = proc.parent()
+                    if parent and any(os.path.basename(arg) == "dev-nodemon.mjs" for arg in parent.cmdline()):
+                        raise RuntimeError("本项目开发服务正在运行，请先停止开发服务")
+                elif cwd != vector or os.path.basename(entry) != "vector_worker.py":
+                    continue
+                # 有启动器管理的实例仍在使用同一份数据，不能换端口再开一份。
+                if proc.ppid() != os.getpid() and proc.parent() is not None:
+                    raise RuntimeError(f"本目录已有服务运行（PID {proc.pid}），请先停止")
+                proc.kill()
+                proc.wait(timeout=5)
+                self.output.emit("system", f"已清理残留服务 {name}（PID {proc.pid}）")
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
 
     def run(self):
-        """在后台线程中执行（由 QThread.started 触发）。"""
-        success = False
         try:
+            if not any(self._fixed):
+                self._clean_residuals()
             import psutil
-
-            keywords = [
-                "agent-core", "vector-service", "web-ui",
-                "app.js", "server:app", "uvicorn", "nodemon",
-            ]
-            connections = psutil.net_connections(kind="inet") if self._clear_residuals else []
-            for conn in connections:
-                if conn.laddr.port in self._ports and conn.status == "LISTEN":
-                    if conn.pid is None:
-                        raise RuntimeError(f"无法识别端口 {conn.laddr.port} 的占用进程")
-                    try:
-                        proc = psutil.Process(conn.pid)
-                        name = proc.name().lower()
-                        if name in ("node.exe", "python.exe"):
-                            cmdline = " ".join(proc.cmdline()).lower()
-                            if any(kw.lower() in cmdline for kw in keywords):
-                                proc.kill()
-                                proc.wait(timeout=5)
-                                self.output.emit(
-                                    "system",
-                                    f"  已终止残留进程: {name} (PID {conn.pid}) on port {conn.laddr.port}",
-                                )
-                    except psutil.NoSuchProcess:
-                        pass
-            remaining = [
-                conn for conn in psutil.net_connections(kind="inet")
-                if conn.laddr.port in self._ports and conn.status == "LISTEN"
-            ]
-            if remaining:
-                details = ", ".join(
-                    f"{conn.laddr.port} (PID {conn.pid})" for conn in remaining
-                )
-                raise RuntimeError(f"端口仍被占用: {details}")
-            success = True
+            used = {c.laddr.port for c in psutil.net_connections(kind="tcp") if c.status == "LISTEN"}
+            agent, vector = self._ports
+            agent = _available_port(agent, used | {vector}, dual_stack=True, fixed=self._fixed[0])
+            vector = _available_port(vector, used | {agent}, fixed=self._fixed[1])
         except Exception as exc:
-            self.output.emit("system", f"[ERROR] 旧进程清理失败，已取消启动: {exc}")
-        finally:
-            self.finished.emit(success)
+            self.output.emit("system", f"[ERROR] 启动检查失败: {exc}")
+            self.finished.emit(0, 0)
+            return
+        self.finished.emit(agent, vector)
 
 
 class ServiceWorker(QObject):
@@ -229,6 +267,9 @@ class ServiceWorker(QObject):
     # ------------------------------------------------------------------
     # Public
     # ------------------------------------------------------------------
+
+    def configure(self, definition):
+        self._def = definition
 
     def start(self):
         self._set_status(self.STATUS_STARTING)
@@ -418,6 +459,7 @@ class ServiceRunner(QObject):
 
     status_summary = Signal(str, str, str)  # (vector_status, agent_status, overall)
     output = Signal(str, str)  # (service_name, text) — 转发给日志
+    ports_selected = Signal(int, int)
     startup_started = Signal()  # 清理成功，已进入服务启动链
 
     def __init__(self, project_path: str, parent=None):
@@ -427,22 +469,14 @@ class ServiceRunner(QObject):
         self._startup_cancelled = False
         self._startup_connections = []
 
-        # 并行运行发布包时，只使用当前进程选定的端口，遇到占用就停止启动。
+        # 显式指定的端口仍严格使用；每次完整启动都从原始配置开始。
         agent_port = int(os.environ.get("LINSHE_AGENT_PORT", "3099"))
         vector_port = int(os.environ.get("LINSHE_VECTOR_PORT", "8765"))
         self._ports = (agent_port, vector_port)
         if not all(1 <= port <= 65535 for port in self._ports) or agent_port == vector_port:
             raise ValueError("LINSHE_AGENT_PORT 和 LINSHE_VECTOR_PORT 必须是不同的有效端口")
-        self._clear_residuals = not any(
-            key in os.environ for key in ("LINSHE_AGENT_PORT", "LINSHE_VECTOR_PORT")
-        )
-
+        self._fixed = ("LINSHE_AGENT_PORT" in os.environ, "LINSHE_VECTOR_PORT" in os.environ)
         services = _service_definitions(agent_port, vector_port)
-        if not self._clear_residuals:
-            services["agent_core"]["env"] = {
-                "PORT": str(agent_port),
-                "VECTOR_SERVICE_URL": f"http://localhost:{vector_port}",
-            }
         for key, svc_def in services.items():
             worker = ServiceWorker(svc_def, project_path, self)
             worker.output.connect(self.output)
@@ -477,7 +511,7 @@ class ServiceRunner(QObject):
 
         # 在后台线程中执行 psutil 端口清理，避免阻塞 GUI
         self._cleaner_thread = QThread(self)
-        self._cleaner_worker = PortCleaner(self._ports, clear_residuals=self._clear_residuals)
+        self._cleaner_worker = PortCleaner(self._ports, self._project_path, self._fixed)
         self._cleaner_worker.moveToThread(self._cleaner_thread)
         self._cleaner_worker.output.connect(self.output)
         self._cleaner_thread.started.connect(self._cleaner_worker.run)
@@ -496,16 +530,19 @@ class ServiceRunner(QObject):
             # 关闭窗口时要等清理线程结束，再通知已有停止流程退出应用。
             self._on_worker_status("cleanup", ServiceWorker.STATUS_STOPPED)
 
-    def _on_ports_cleaned(self, success: bool):
+    def _on_ports_cleaned(self, agent: int, vector: int):
         """端口清理完成 → 启动服务链。"""
         if self._startup_cancelled:
             return
-        if not success:
+        if not agent or not vector:
             self.status_summary.emit(
                 self.vector_worker.status, self.agent_worker.status, "start_failed"
             )
             return
-        self.output.emit("system", "端口清理完成")
+        for key, definition in _service_definitions(agent, vector).items():
+            self._workers[key].configure(definition)
+        self.ports_selected.emit(agent, vector)
+        self.output.emit("system", f"主控端口 {agent}，向量服务端口 {vector}")
 
         # vector 健康后启 agent_core
         def on_vector_healthy(name, is_healthy):
@@ -573,8 +610,6 @@ class ServiceRunner(QObject):
         for w in self._workers.values():
             if w.status not in (ServiceWorker.STATUS_STOPPED,):
                 w._kill_process()
-        if self._clear_residuals:
-            self._kill_port_processes()
 
     def is_any_running(self) -> bool:
         return any(
@@ -616,34 +651,6 @@ class ServiceRunner(QObject):
             self.status_summary.emit(v, a, "all_stopped")
         else:
             self.status_summary.emit(v, a, "partial")
-
-    def _kill_port_processes(self):
-        """杀死默认端口上残留的项目进程。"""
-        try:
-            import psutil
-
-            keywords = [
-                "agent-core", "vector-service", "web-ui",
-                "app.js", "server:app", "uvicorn", "nodemon",
-            ]
-            for conn in psutil.net_connections(kind="inet"):
-                if conn.laddr.port in self._ports and conn.status == "LISTEN":
-                    try:
-                        proc = psutil.Process(conn.pid)
-                        name = proc.name().lower()
-                        if name in ("node.exe", "python.exe"):
-                            cmdline = " ".join(proc.cmdline()).lower()
-                            if any(kw.lower() in cmdline for kw in keywords):
-                                proc.kill()
-                                self.output.emit(
-                                    "system",
-                                    f"  已终止残留进程: {proc.name()} (PID {conn.pid}) on port {conn.laddr.port}",
-                                )
-                    except (psutil.NoSuchProcess, psutil.AccessDenied):
-                        pass
-        except Exception:
-            pass  # psutil 不可用时静默跳过
-        self.output.emit("system", "端口清理完成")
 
 
 # ------------------------------------------------------------------
