@@ -1,3 +1,5 @@
+import { fifthTargets, fixedDice, hasSkill, skillName, skillRating } from '../../check-rules.js';
+
 const { NumberField, ObjectField } = foundry.data.fields;
 const difficulties = { regular: 10, hard: 14, extreme: 18 };
 const damageTypes = new Map([
@@ -23,7 +25,9 @@ const labels = { critical: '大成功', extreme: '极难成功', hard: '困难�
 class Investigator extends foundry.abstract.TypeDataModel {
   static defineSchema() {
     return {
-      hp: new NumberField({ initial: 10 }), san: new NumberField({ initial: 50 }), mp: new NumberField({ initial: 10 }),
+      hp: new NumberField({ initial: 10 }),
+      san: new NumberField({ initial: data => data.ruleset === 'dnd5e' ? Math.min(99, (data.attributes?.WIS ?? 10) * 5) : 50 }),
+      mp: new NumberField({ initial: 10 }),
       attributes: new ObjectField({ initial: { DEX: 50, POW: 50 } }),
       resistances: new ObjectField({ initial: {} }),
       skills: new ObjectField({ initial: { 侦查: 50, 聆听: 50, 图书馆: 40, 话术: 40, 心理学: 30, 急救: 30 } }),
@@ -31,15 +35,9 @@ class Investigator extends foundry.abstract.TypeDataModel {
   }
 }
 
-function skillRating(actor, skill) {
-  const { system } = actor;
-  const rating = skill === '理智' ? system.san : skill === '幸运' ? system.attributes?.POW : system.skills?.[skill];
-  return Number.isInteger(rating) && rating > 0 ? rating : 0;
-}
-
 function canAct(actor, skill) {
   const system = actor?.system;
-  return !!system && !system.outOfAction && system.hp > 0 && system.san > 0 && (!skill || skillRating(actor, skill) > 0);
+  return !!system && !system.outOfAction && system.hp > 0 && system.san > 0 && (!skill || hasSkill(actor, skill));
 }
 
 // The tactical table owns free rolls. Story prompts and item consumption still
@@ -47,33 +45,56 @@ function canAct(actor, skill) {
 class InvestigatorActor extends foundry.documents.Actor {
   async rollSkill(skill, { difficulty = 'regular', dice = skill === '理智' ? 'd100' : 'd20', mode = 'normal',
     create = true, token, rollMode, notify = true } = {}) {
-    if (!canAct(this)) throw new Error('已退场调查员不能检定');
+    if (!canAct(this)) throw new Error('已退场角色不能检定');
+    const { ruleset } = this.system;
+    const locked = fixedDice(ruleset, skill);
+    if (locked) dice = locked;
+    const bonus = ruleset === 'coc7' && mode === 'bonus';
+    if (locked === 'd100' && !bonus) mode = 'normal';
+    const validMode = dice === 'd20' ? ['normal', 'advantage', 'disadvantage'].includes(mode) : mode === 'normal' || bonus;
+    if (!hasSkill(this, skill) || !Object.hasOwn(difficulties, difficulty) ||
+        !['d20', 'd100'].includes(dice) || !validMode) throw new Error('检定技能、难度或骰型无效');
+    const displaySkill = skillName(this, skill);
     const rating = skillRating(this, skill);
-    if (!rating || !Object.hasOwn(difficulties, difficulty) ||
-        !['d20', 'd100'].includes(dice) || !['normal', 'advantage', 'disadvantage'].includes(mode) ||
-        dice !== 'd20' && mode !== 'normal') throw new Error('检定技能、难度或骰型无效');
     const value = Math.min(99, rating);
-    const formula = dice === 'd100' ? '1d100' : { normal: '1d20', advantage: '2d20kh1', disadvantage: '2d20kl1' }[mode];
+    // Both percentile candidates share one units die. Blocks 0–9 plus 1–10
+    // cover 01–100, with 00 counting as 100 even when the other die is 10.
+    const percentile = bonus ? '(2d10kl1 - 1) * 10 + 1d10' : '1d100';
+    const formula = dice === 'd100' ? percentile : { normal: '1d20', advantage: '2d20kh1', disadvantage: '2d20kl1' }[mode];
     const roll = await new Roll(formula).evaluate();
     const raw = roll.total;
-    const modifier = dice === 'd20' ? Math.floor((value - 50) / 10) : 0;
+    const modifier = locked === 'd20' ? rating : dice === 'd20' ? Math.floor((value - 50) / 10) : 0;
     const total = raw + modifier;
     let target, rank, success;
     if (dice === 'd100') {
       target = Math.floor(value / { regular: 1, hard: 2, extreme: 5 }[difficulty]);
-      rank = raw === 1 ? 'critical' : raw >= 96 ? 'fumble' : raw <= Math.floor(value / 5) ? 'extreme' :
+      const fumble = raw >= (locked && value >= 50 ? 100 : 96);
+      rank = raw === 1 ? 'critical' : fumble ? 'fumble' : raw <= Math.floor(value / 5) ? 'extreme' :
         raw <= Math.floor(value / 2) ? 'hard' : raw <= value ? 'regular' : 'failure';
-      success = raw === 1 || (raw < 96 && raw <= target);
+      success = raw === 1 || (!fumble && raw <= target);
+    } else if (locked === 'd20') {
+      target = fifthTargets[difficulty];
+      success = total >= target;
+      rank = success ? 'regular' : 'failure';
     } else {
       target = difficulties[difficulty];
       success = raw === 20 || (raw !== 1 && total >= target);
       rank = raw === 20 ? 'critical' : raw === 1 ? 'fumble' : success ? 'regular' : 'failure';
     }
-    const result = { value: raw, modifier, total, target, skill, difficulty, mode, dice, rank, success };
+    const result = { value: raw, modifier, total, target, skill, displaySkill, difficulty, mode, dice, rank, success };
     const label = !success && !['failure', 'fumble'].includes(rank) ? '未达难度' : labels[rank];
-    const content = dice.toUpperCase() + '　' + total + ' / ' + target + ' · ' + label;
+    let prefix = dice.toUpperCase() + '　';
+    if (mode !== 'normal') {
+      const [first, units] = roll.dice;
+      const candidates = first.results.map(die => bonus ? (die.result - 1) * 10 + units.total : die.result);
+      const method = { bonus: '奖励骰', advantage: '优势', disadvantage: '劣势' }[mode];
+      prefix += `${method} ${candidates.join('、')} → `;
+    }
+    const content = locked === 'd20'
+      ? `${prefix}${raw} ${modifier < 0 ? '−' : '+'} ${Math.abs(modifier)} = ${total} · 难度 ${target} · ${label}`
+      : prefix + total + ' / ' + target + ' · ' + label;
     if (create) await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this, token }),
-      flavor: skill, content, flags: { linshe: { check: result } } }, { rollMode });
+      flavor: displaySkill, content, flags: { linshe: { check: result } } }, { rollMode });
     if (notify) Hooks.callAll('linsheSkillCheck', this, result, roll);
     return { ...result, roll, content };
   }

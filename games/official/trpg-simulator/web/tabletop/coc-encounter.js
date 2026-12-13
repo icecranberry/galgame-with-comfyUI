@@ -40,7 +40,7 @@ export async function resolveHealth(combat,turn,round,target,type,amount) {
       throw new Error('角色卡未接受生命变化，请检查系统提示');
     }
     const receipt = { combat:combat.id,scene:combat.scene,round,from:turn.tokenId,to:target.tokenId,type,before,after,
-      action:'CoC7 · '+({ hit:'伤害',heal:'治疗',miss:'未命中' })[type],
+      action:'克苏鲁七版 · '+({ hit:'伤害',heal:'治疗',miss:'未命中' })[type],
       damage:type === 'hit' ? { raw:amount,value:taken } : null };
     const name = Handlebars.escapeExpression(target.name);
     const message = await ChatMessage.create({ whisper:[game.userId],speaker:{alias:turn.name,scene:combat.scene,token:turn.tokenId},

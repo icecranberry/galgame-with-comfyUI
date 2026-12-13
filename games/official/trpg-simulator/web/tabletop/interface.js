@@ -12,12 +12,17 @@ import { renderCards } from './cards.js';
 import { weightedRows } from './roll-tables.js';
 import { drawingTools } from './shapes.js';
 import { packagePlan } from './packages.js';
+import { dndSkills, ruleName } from './rules-zh.js';
+import { cocDescription, dndAbilities, entryName, entryType, localizeCocCheck, packTitle } from './sheet-zh.js';
+import { guideTitle, isGuide, showCocGuide, topicTitle } from './coc-guide.js';
+import { packageName, packageDescription } from './package-zh.js';
 import { conditions } from './weather.js';
 import { daylight } from './daylight.js';
 import { previewLight } from './lighting.js';
 import { lightStyles } from './radiance.js';
 import { transitions } from './transitions.js';
 import { encounterControls, actorActions } from './encounter.js';
+import { checkModes, difficultyKeys, difficultyLabels, initiativeFormula, skillChoices } from './check-rules.js';
 import { initiative, usesCoC7, resolving, health, conditions as actorConditions } from './coc-encounter.js';
 
 function row(...nodes) {
@@ -97,14 +102,16 @@ function promptFor(title, fields, submit) {
 
 function timedEffect(actor, refresh, inEncounter = false) {
   const battle = game.combat?.started ? game.combat : null;
+  const fifth = actor.system.ruleset === 'dnd5e';
+  const source = fifth ? 'skillModifiers' : 'skills';
   const choices = [['生命', 'hp'], ['理智', 'san'], ['魔力', 'mp']];
-  for (const [name, value] of Object.entries(actor.system.skills || {})) {
-    if (Number.isInteger(value) && !name.includes('.')) choices.push(['技能 · ' + name, 'skills.' + name]);
+  for (const [name, value] of Object.entries(actor.system[source] || {})) {
+    if (Number.isInteger(value) && !name.includes('.')) choices.push(['技能 · ' + name, source + '.' + name]);
   }
   const units = battle ? ['秒', '轮', '回合'] : ['秒'];
   return promptFor('添加限时效果 · ' + actor.name, [
     ['name', '名称'], ['attribute', '临时调整', inEncounter && choices.length > 3 ? 3 : 0, choices.map(pair => pair[0])],
-    ['amount', '增减值', inEncounter ? 10 : 1, 'number'],
+    ['amount', '增减值', inEncounter && !fifth ? 10 : 1, 'number'],
     ['duration', '持续时长', inEncounter ? 1 : 60, 'number'],
     ['unit', '单位', inEncounter ? 1 : 0, units],
   ], async ({ name, attribute, amount, duration, unit }) => {
@@ -126,8 +133,11 @@ export class QuickCharacterSheet extends DocumentSheetV2 {
   get title() { return this.actor.name + ' · 邻舍简表'; }
   _renderHTML() {
     const actor = this.actor;
-    const { attributes, abilities } = actor.system;
+    const { attributes, abilities, skills } = actor.system;
     const body = element('div',undefined,'quick-character');
+    const profile = actor.items.filter(item => ['class','subclass','race','background'].includes(item.type))
+      .map(item => ruleName('dnd5e', item.name) + (item.type === 'class' && item.system.levels ? ` ${item.system.levels} 级` : ''));
+    if (profile.length) body.append(element('small',profile.join(' · ')));
     const hp = attributes.hp;
     const readout = element('div',undefined,'quick-stats');
     for (const [label,value] of [['生命',hp.value + ' / ' + hp.max],['护甲等级',attributes.ac.value],['熟练加值',attributes.prof]]) {
@@ -135,21 +145,22 @@ export class QuickCharacterSheet extends DocumentSheetV2 {
       stat.append(element('strong',value ?? '—'));
       readout.append(stat);
     }
-    const names = { str:'力量', dex:'敏捷', con:'体质', int:'智力', wis:'感知', cha:'魅力' };
-    const checks = element('div',undefined,'quick-checks');
-    const fields = [['name','姓名',actor.name],['system.attributes.hp.value','生命',hp.value,'number'],
-      ['system.attributes.hp.max','生命上限',hp.max,'number']];
-    for (const [key,label] of Object.entries(names)) {
-      const ability = abilities[key];
-      if (!Number.isFinite(ability?.mod)) continue;
-      fields.push(['system.abilities.' + key + '.value',label,ability.value,'number']);
-      const mod = ability.mod.signedString();
-      const button = action(label + ' ' + mod, async () => {
+    const checkButton = (label, bonus) => {
+      const mod = bonus.signedString();
+      return action(label + ' ' + mod, async () => {
         const roll = new Roll('1d20' + mod);
         await roll.toMessage({ speaker:ChatMessage.getSpeaker({actor}), flavor:label + '检定' });
         ui.notifications.info(label + '检定 · ' + roll.total);
       });
-      checks.append(button);
+    };
+    const checks = element('div',undefined,'quick-checks');
+    const fields = [['name','姓名',actor.name],['system.attributes.hp.value','生命',hp.value,'number'],
+      ['system.attributes.hp.max','生命上限',hp.max,'number']];
+    for (const [key,label] of Object.entries(dndAbilities)) {
+      const ability = abilities[key];
+      if (!Number.isFinite(ability?.mod)) continue;
+      fields.push(['system.abilities.' + key + '.value',label,ability.value,'number']);
+      checks.append(checkButton(label, ability.mod));
     }
     const form = editor(fields,async changes => {
       await actor.update(changes);
@@ -160,19 +171,56 @@ export class QuickCharacterSheet extends DocumentSheetV2 {
       input.min = '0';
       input.required = true;
     }
-    body.append(readout,element('small','基础属性检定 · 1d20 加调整值'),checks,form);
+    body.append(readout,element('small','基础属性检定 · 1d20 加调整值'),checks);
+    const skillChecks = element('div', undefined, 'quick-checks');
+    for (const [key, label] of Object.entries(dndSkills)) {
+      const skill = skills?.[key];
+      if (!Number.isFinite(skill?.total)) continue;
+      const button = checkButton(label, skill.total);
+      button.title = `${dndAbilities[skill.ability] || '属性'} · ${skill.value >= 2 ? '专精' : skill.value >= 1 ? '熟练' : '普通'}`;
+      skillChecks.append(button);
+    }
+    if (skillChecks.childElementCount) {
+      const details = element('details');
+      details.append(element('summary', '技能检定 · 1d20 加技能总值'), skillChecks);
+      body.append(details);
+    }
+    body.append(form);
     if (game.user.isGM && this.isEditable) body.append(spellResources(actor,()=>this.render()));
     return body;
   }
 }
 
+function appendCharacterFeatures(body, build) {
+  const notes = Array.isArray(build?.features) ? build.features.filter(note => typeof note === 'string' && note) : [];
+  if (!notes.length) return;
+  const { feats, spells } = build.training || {};
+  const heading = build.allocation ? `职业模板 · ${notes[0]}` : [
+    '种族与职业特性', Array.isArray(feats) && feats.length && `${feats.length} 项专长`,
+    Array.isArray(spells) && spells.length && `${spells.length} 个法术`,
+  ].filter(Boolean).join(' · ');
+  const points = build.allocation ? notes.slice(1, 3).join(' · ') : '';
+  const descriptions = build.allocation ? notes.slice(3) : notes;
+  const section = element(descriptions.length ? 'details' : 'div', undefined, 'character-features');
+  const label = element(descriptions.length ? 'summary' : 'div', heading);
+  if (points) label.append(element('small', points));
+  section.append(label);
+  for (const note of descriptions) section.append(element('p', note));
+  body.append(section);
+}
+
 export class RecordSheet extends DocumentSheetV2 {
+  get title() { return isGuide(this.document.pack, this.document.name) ? guideTitle : super.title; }
   _journal({ pageId, edit = false }) {
     const entry = this.document;
     const editable = game.user.isGM && !entry.getFlag('linshe', 'managed');
     const body = element('div', undefined, 'journal-pages');
     const pages = entry.pages.filter(page => page.visible).sort((a, b) => (a.sort || 0) - (b.sort || 0));
     const page = pages.find(item => item.id === pageId) || pages[0];
+    if (page && isGuide(entry.pack, entry.name)) {
+      showCocGuide(body, pages, page, id => this.render({ pageId:id }), () => richText(page.text?.content, { secrets:game.user.isGM }));
+      return body;
+    }
     const nav = element('nav');
     for (const item of pages) {
       const tab = action(item.name, () => this.render({ pageId: item.id }));
@@ -240,6 +288,18 @@ export class RecordSheet extends DocumentSheetV2 {
     );
     const body = element('div');
     const readonly = !doc.canEditSheet || doc.getFlag('linshe', 'managed') && doc.documentName !== 'Scene';
+    if (isActor && game.system.id === 'linshe' && ['coc7', 'dnd5e'].includes(doc.system.ruleset)) {
+      const { build, ruleset } = doc.system;
+      const role = build?.name && build.name !== doc.name && !doc.name.startsWith(build.name+'（') && build.name;
+      const subclass = build?.training?.subclass;
+      const profile = [packageName(ruleset), role, build?.ancestry, build?.occupation,
+        typeof subclass === 'string' && subclass, build?.level && `${build.level} 级`];
+      body.append(element('p', profile.filter(Boolean).join(' · ')));
+      if (typeof build?.background === 'string' && build.background.trim()) {
+        body.append(element('p', `背景 · ${build.background.slice(0, 500)}`));
+      }
+      appendCharacterFeatures(body, build);
+    }
     if (isActor && doc.isToken) {
       body.append(element('p', '独立棋子 · ' + (doc.token.name || doc.name)));
       if (!readonly) body.append(action('恢复角色模板', async () => {
@@ -259,27 +319,36 @@ export class RecordSheet extends DocumentSheetV2 {
     }, readonly));
     if (isActor) {
       if (typeof doc.rollSkill === 'function' && game.system.id === 'linshe') {
+        const { ruleset } = doc.system;
+        const modes = checkModes(ruleset);
         body.append(element('h3', '自由检定'));
+        if (ruleset === 'coc7') body.append(element('small', '掷百分骰，结果不超过目标就成功。比如技能值 60，普通、困难、极难的目标分别是 60、30、12。'));
+        if (ruleset === 'dnd5e') body.append(element('small', '掷二十面骰，加上技能旁的修正值，达到难度就成功。优势掷两颗取高，劣势取低。'));
         if (game.linshe.campaign) body.append(element('small', '自由检定记录在桌面消息中。剧情判定请返回原跑团处理。'));
         const options = element('div', undefined, 'status-buttons');
         const mode = element('select'), difficulty = element('select');
         mode.setAttribute('aria-label', '骰型');
         difficulty.setAttribute('aria-label', '难度');
-        ['D20', 'D20 优势', 'D20 劣势', 'D100'].forEach((label, index) => mode.add(new Option(label, index)));
-        ['普通', '困难', '极难'].forEach((label, index) => difficulty.add(new Option(label, index)));
+        modes.forEach(({ label }, index) => mode.add(new Option(label, index)));
+        mode.disabled = modes.length === 1;
+        difficultyLabels(ruleset).forEach((label, index) => difficulty.add(new Option(label, difficultyKeys[index])));
         options.append(mode, difficulty);
         const checks = element('div', undefined, 'status-buttons');
-        const skills = { ...doc.system?.skills, 幸运: doc.system?.attributes?.POW, 理智: doc.system?.san };
-        for (const [skill, threshold] of Object.entries(skills)) {
-          if (!Number.isFinite(threshold)) continue;
-          checks.append(action(`${skill} ${threshold}`, async () => {
-            const percentile = mode.selectedIndex === 3 || skill === '理智';
-            const result = await doc.rollSkill(skill, { difficulty: ['regular','hard','extreme'][difficulty.selectedIndex],
-              dice: percentile ? 'd100' : 'd20', mode: percentile ? 'normal' : ['normal','advantage','disadvantage'][mode.selectedIndex] });
-            ui.notifications.info(skill + ' · ' + result.content);
-          }));
+        const available = game.system.api.canAct(doc);
+        for (const [skill, label] of skillChoices(doc, true)) {
+          const button = action(label, async () => {
+            const choice = skill === '理智' ? { dice: 'd100', mode: 'normal' } : modes[mode.selectedIndex];
+            try {
+              const result = await doc.rollSkill(skill, { difficulty: difficulty.value, dice: choice.dice, mode: choice.mode });
+              ui.notifications.info(result.displaySkill + ' · ' + result.content);
+            } catch (error) { ui.notifications.warn(error.message); }
+          });
+          button.disabled = !available;
+          checks.append(button);
         }
+        if (!available) body.append(element('small', '这名角色当前无法行动。'));
         body.append(options, checks);
+        if (ruleset === 'dnd5e') body.append(element('small', '恐怖故事另用百分骰检定理智。普通、困难、极难分别取当前理智、半数和五分之一。'));
         if (!game.linshe.campaign && game.user.isGM && !readonly) {
           actorActions(body, doc, promptFor, () => this.render());
         }
@@ -707,7 +776,7 @@ async function beginEncounter() {
       const npc=startingPolicy(token.document);
       if (npc) entry.flags={linshe:{npc}};
       entry.initiative = usesCoC7() ? await initiative(token.actor,entry) :
-        new Roll(CONFIG.Combat.initiative?.formula || '1d20',token.actor?.getRollData()).evaluateSync().total;
+        new Roll(initiativeFormula(token.actor),token.actor?.getRollData()).evaluateSync().total;
       combatants.push(entry);
     }
     if (!combatants.length) throw new Error('请先放置可计算先攻的角色棋子');
@@ -814,6 +883,7 @@ function chat(panel) {
     const isRoll = Boolean(message._source.rolls?.length);
     if (message.flavor) {
       const flavor = richText(message.flavor, { card: isRoll, scene: message.speaker?.scene });
+      if (message.flags.CoC7?.load?.as === 'CoC7Check') localizeCocCheck(flavor);
       flavor.className = 'flavor-text';
       article.append(flavor);
     }
@@ -863,7 +933,7 @@ function resources(panel) {
   header.append(element('h3','资料库'),element('div',undefined,'header-actions action-buttons flexrow'));
   panel.append(header);
   const available = game.packs.filter(entry => entry.visible);
-  for (const pack of available) panel.append(action(pack.title, async event => {
+  for (const pack of available) panel.append(action(packTitle(pack), async event => {
     const button = event.currentTarget;
     const index = await pack.getIndex();
     if (!button.isConnected) return;
@@ -872,26 +942,34 @@ function resources(panel) {
     list.className = 'pack-list';
     const search = element('input');
     search.type = 'search';
-    search.placeholder = '搜索名称或类型';
+    search.placeholder = '搜索中文名、原名或类型';
     const count = element('small');
     const rows = element('div');
     const more = action('显示更多', () => { limit += 40; render(); });
     list.append(search,count,rows,more);
+    const names = new Map(index.map(entry => [entry._id, entryName(pack, entry.name)]));
+    const manual = index.find(entry => isGuide(pack.collection, entry.name));
+    if (manual) list.prepend(action('阅读七版中文导读', async () => (await pack.getDocument(manual._id)).sheet.render(true)));
     let limit = 40;
     const renderEntry = entry => {
       const preview = element('details');
-      preview.append(element('summary', entry.name));
+      const title = element('summary', names.get(entry._id));
+      title.title = entry.name;
+      preview.append(title);
       preview.ontoggle = () => {
         if (!preview.open || preview.childElementCount > 1 || !pack.visible) return;
         const raw = pack.sources.get(entry._id);
-        preview.append(element('small', [pack.documentName,entry.type,raw.system?.source?.book].filter(Boolean).join(' · ')));
+        const originalName = names.get(entry._id) !== entry.name ? entry.name : '';
+        preview.append(element('small', [entryType(pack.documentName,entry.type),originalName,raw.system?.source?.book].filter(Boolean).join(' · ')));
         const description = raw.system?.description?.value ?? raw.description ?? raw.text?.content;
         const html = element('template');
         if (typeof description === 'string') html.innerHTML = description;
-        const text = html.content.textContent.trim();
-        if (text) preview.append(element('p', text));
-        for (const item of raw.items ?? []) preview.append(element('div',item.name));
-        for (const page of raw.pages ?? []) preview.append(element('div',page.name));
+        for (const paragraph of html.content.childNodes) {
+          const text = paragraph.textContent.trim();
+          if (text) preview.append(element('p', pack.metadata.packageName === 'CoC7' ? cocDescription(raw.name, text) : text));
+        }
+        for (const item of raw.items ?? []) preview.append(element('div',ruleName(pack.metadata.packageName,item.name)));
+        for (const page of raw.pages ?? []) preview.append(element('div',entry === manual ? topicTitle(page.name) : page.name));
       };
       const line = row(preview);
       line.draggable = true;
@@ -900,13 +978,14 @@ function resources(panel) {
         const doc = await pack.getDocument(entry._id);
         if (doc.documentName === 'Adventure') await doc.import();
         else await doc.constructor.create(doc.toObject());
-        ui.notifications.info('已导入 ' + doc.name);
+        ui.notifications.info('已导入 ' + names.get(entry._id));
       }));
       return line;
     };
     function render() {
       const term = search.value.trim().toLowerCase();
-      const matches = index.filter(doc => [doc.name,doc.type].some(value => String(value ?? '').toLowerCase().includes(term)));
+      const matches = index.filter(doc => !term || [doc.name,doc.type,names.get(doc._id),entryType(pack.documentName,doc.type)]
+        .some(value => String(value ?? '').toLowerCase().includes(term)));
       count.textContent = matches.length + ' / ' + index.size + ' 条';
       rows.replaceChildren(...matches.slice(0,limit).map(renderEntry));
       more.hidden = matches.length <= limit;
@@ -929,7 +1008,9 @@ function resources(panel) {
   }));
   for (const item of game.items) {
     if (!item.visible) continue;
-    const entry=row(action(item.name,()=>item.sheet.render(true)),element('small',item.type));
+    const label = ['skill','occupation','archetype','setup','class','subclass','race','background','spell'].includes(item.type)
+      ? ruleName(game.system.id,item.name) : item.name;
+    const entry=row(action(label,()=>item.sheet.render(true)),element('small',entryType('Item',item.type)));
     entry.classList.add('directory-item','item');
     entry.dataset.entryId=entry.dataset.documentId=item.id;
     entry.draggable=true;
@@ -995,9 +1076,18 @@ function resources(panel) {
 }
 
 function extensions(panel) {
-  const renderer=canvas.app.renderer.type === PIXI.RENDERER_TYPE.WEBGL ? 'WebGL' : 'Canvas 2D';
-  panel.append(element('h3', game.system.title), element('small', `目标 API ${game.version} · ${renderer} · 扩展配置在重新进入后生效。`));
+  const renderer = canvas.app.renderer.type === PIXI.RENDERER_TYPE.WEBGL ? '硬件加速（WebGL）' : '二维画布（Canvas 2D）';
+  const introduction = element('section', undefined, 'system-intro');
+  const rulesets = game.system.id === 'linshe' ? new Set(game.actors.filter(a => a.visible && a.type === 'investigator').map(a => a.system.ruleset)) : new Set();
+  const [ruleset] = rulesets;
+  const active = rulesets.size === 1 && ['coc7','dnd5e'].includes(ruleset) ? ruleset : game.system;
+  const heading = element('h3', packageName(active));
+  heading.title = `${game.system.id} ${game.system.version || ''}`;
+  const engine = active === game.system ? '' : '邻舍内置检定 · ';
+  introduction.append(heading, element('p', packageDescription(active)), element('small', `${engine}桌面 ${game.version} · ${renderer}`));
+  panel.append(introduction, element('h3', '扩展插件'));
   if (game.linshe.safeMode) panel.append(element('p', '排错模式下仅启动规则系统及必要依赖。原有选择已保留，保存后才会更改。', 'package-warning'));
+  if (game.user.isGM) panel.append(element('p', '勾选需要的插件，保存后重新进入世界即可使用。', 'package-help'));
   const selected = new Set(game.enabled);
   const planDetails = element('small', '', 'package-plan');
   planDetails.setAttribute('role', 'status');
@@ -1010,15 +1100,17 @@ function extensions(panel) {
   function preview() {
     const { modules, errors } = packagePlan(selected);
     const additions = modules.filter(id => !selected.has(id));
+    const name = id => packageName(game.modules.get(id) || id);
     save.disabled = errors.size > 0;
     planDetails.classList.toggle('package-warning', save.disabled);
     planDetails.textContent = errors.size ? [...errors.values()].join('\n') :
-      (additions.length ? '将同时启用依赖 ' + additions.join('、') + '\n' : '') +
-      (modules.length ? '模块启动顺序　' + modules.join(' → ') : '未选择模块');
+      (additions.length ? '会一并启用所需插件 ' + additions.map(name).join('、') + '\n' : '') +
+      (modules.length ? '启动顺序　' + modules.map(name).join(' → ') : '未选择插件');
   }
-  const missing = [...selected].filter(id => !game.modules.has(id)).map(id => ({ id, error: '此模块未安装，可取消勾选' }));
+  const missing = [...selected].filter(id => !game.modules.has(id)).map(id => ({ id, error: '此插件未安装，可取消勾选' }));
   for (const pkg of [...game.modules, ...missing]) {
-    const label = element('label', undefined, 'check');
+    const label = element('label', undefined, 'package-entry');
+    label.title = [pkg.title, pkg.id, pkg.version].filter(value => typeof value === 'string').join(' · ');
     const checkbox = element('input');
     checkbox.type = 'checkbox';
     checkbox.checked = selected.has(pkg.id);
@@ -1028,13 +1120,17 @@ function extensions(panel) {
       else selected.delete(pkg.id);
       preview();
     };
-    label.append(checkbox, `${pkg.title || pkg.id} ${pkg.version || ''}`);
-    panel.append(label, element('small', pkg.error || pkg.adapter || (pkg.active ? '已加载' : '未加载')));
+    const status = pkg.error ? '不可用' : pkg.active ? '已启用' : '未启用';
+    const subtitle = element('small', pkg.error || packageDescription(pkg), pkg.error ? 'package-warning' : '');
+    label.append(checkbox, element('strong', packageName(pkg)), element('small', status), subtitle);
+    if (pkg.adapter) label.append(element('small', '使用' + pkg.adapter));
+    panel.append(label);
   }
   if (game.user.isGM) {
     preview();
     panel.append(planDetails, save);
   }
+  panel.append(element('h3', '规则和插件设置'));
   for (const config of game.settings.menus) {
     if (config.restricted && !game.user.isGM) continue;
     panel.append(action(game.i18n.localize(config.label || config.name), () => new config.type().render(true)));

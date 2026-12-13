@@ -46,23 +46,23 @@ const seen = new Set(); let inFlight = 0
 let events
 let eventRetry, manifestRequest = 0, pendingFrameReload = false
 let tavernSaveWrite
-let npcDecision
-function abortNpcDecision() {
-  npcDecision?.controller.abort()
-  npcDecision = undefined
+const trpgRequests = new Map()
+function abortTrpgRequests() {
+  for (const { controller } of trpgRequests.values()) controller.abort()
+  trpgRequests.clear()
 }
-async function requestNpcDecision(body, signal) {
-  const path = '/ext/tabletop/npc-turn'
+async function requestTrpgGeneration(subPath, body, signal) {
+  const path = '/ext' + subPath
   if (!import.meta.hot || location.protocol !== 'http:') return request(path, { method: 'POST', body, signal })
   // Vite keeps waiting for upstream headers after a browser abort. Connect
-  // directly in development so the server releases the NPC turn lock.
+  // directly in development so the server can cancel generation promptly.
   const url = new URL('/api/games' + base + path, location.origin)
   url.port = '3099'
   const response = await fetch(url, {
     method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' }, signal,
   })
   const result = await response.json()
-  if (!response.ok) throw Object.assign(new Error(result.error || 'AI 行动请求失败'), { status: response.status })
+  if (!response.ok) throw Object.assign(new Error(result.error || 'AI 请求失败'), { status: response.status })
   return result
 }
 const leaving = ref(false)
@@ -165,7 +165,7 @@ function closePicturePreview() {
 }
 
 watch(frame, () => {
-  abortNpcDecision()
+  abortTrpgRequests()
   cardTiltRequested.value = false
   resetPicturePreview()
 })
@@ -307,22 +307,30 @@ async function dispatch(method, args) {
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new Error('请求方法不支持')
       const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body
       const fetchOptions = { method, body }
-      // The controller belongs to this player instance. DELETE is a local
-      // RPC for one official tabletop turn and never reaches the game API.
-      if (isOfficialTrpg() && subPath === '/tabletop/npc-turn' && options.npcRequestId !== undefined) {
-        const id = options.npcRequestId
-        if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的 AI 行动编号')
+      // DELETE cancels only the matching request in this player and never reaches the game API.
+      if (isOfficialTrpg() && (options.npcRequestId !== undefined || options.draftRequestId !== undefined)) {
+        const npc = subPath === '/tabletop/npc-turn' && options.draftRequestId === undefined
+        const draft = subPath === '/character-draft' && options.npcRequestId === undefined
+        if (!npc && !draft) throw new Error('AI 请求与接口不匹配')
+        const id = npc ? options.npcRequestId : options.draftRequestId
+        if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的 AI 请求编号')
+        const pending = trpgRequests.get(subPath)
         if (method === 'DELETE') {
-          if (npcDecision?.id === id) abortNpcDecision()
+          if (pending?.id === id) {
+            pending.controller.abort()
+            trpgRequests.delete(subPath)
+          }
           return { ok: true }
         }
-        if (method !== 'POST' || npcDecision || leaving.value || document.hidden) throw new Error('当前无法发起 AI 行动')
+        if (method !== 'POST' || pending || leaving.value || (npc && document.hidden)) {
+          throw new Error(npc ? '当前无法发起 AI 行动' : '当前无法发起 AI 车卡')
+        }
         const controller = new AbortController()
-        npcDecision = { id, controller }
+        trpgRequests.set(subPath, { id, controller })
         try {
-          return await requestNpcDecision(body, controller.signal)
+          return await requestTrpgGeneration(subPath, body, controller.signal)
         } finally {
-          if (npcDecision?.controller === controller) npcDecision = undefined
+          if (trpgRequests.get(subPath)?.controller === controller) trpgRequests.delete(subPath)
         }
       }
       if (isOfficialTavern() && method === 'POST') {
@@ -345,7 +353,7 @@ async function receive(event) {
   const data = event.data
   if (data?.type === 'linshe:game:ready') {
     holoArtwork.clear()
-    abortNpcDecision()
+    abortTrpgRequests()
     cardTiltRequested.value = false
     channel = createClientRequestId()
     seen.clear()
@@ -416,7 +424,7 @@ onMounted(async () => {
   if (!abort.signal.aborted && (!error.value || devQuery)) connectGameEvents()
 })
 onBeforeUnmount(() => {
-  abortNpcDecision()
+  abortTrpgRequests()
   resetPicturePreview()
   if (hasPictureEdits()) stopUnifiedStream()
   window.removeEventListener('message', receive)

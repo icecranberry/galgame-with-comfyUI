@@ -3,6 +3,7 @@ import { element, action } from './applications.js';
 import { cast, glow, radiance } from './radiance.js';
 import { templateTest, templateTypes } from './grid.js';
 import { conditions, health, resolveHealth, usesCoC7 } from './coc-encounter.js';
+import { checkModes, difficultyKeys, difficultyLabels, fixedDice, skillChoices, skillName } from './check-rules.js';
 
 const labels = { hit: '伤害', heal: '治疗', miss: '未命中' };
 const busy = new WeakSet();
@@ -38,7 +39,7 @@ async function adjudicate(combat, turn, round, targets, type, formula, test, kin
         const { roll,content,...details } = await turn.actor.rollSkill(test.skill,{ ...test,create:false,notify:false });
         check = details;
         checkRoll = roll;
-        summary += Handlebars.escapeExpression(check.skill)+' · '+content+'　';
+        summary += Handlebars.escapeExpression(check.displaySkill ?? check.skill)+' · '+content+'　';
         if (!check.success) type = 'miss';
       }
       const roll = type === 'miss' ? null : await new Roll(formula,data).evaluate();
@@ -123,21 +124,21 @@ export function actorActions(body, actor, promptFor, refresh) {
   const types = [...game.system.api.damageTypes].filter(([key]) => /^[a-z][a-z0-9_-]*$/i.test(key));
   const kindNames = ['普通伤害', ...types.map(([, def]) => def.label), '治疗'];
   const kinds = ['', ...types.map(([key]) => key), 'heal'];
-  const skills = ['', ...Object.keys(actor.system.skills || {})];
-  const modes = ['normal','advantage','disadvantage','d100'];
-  const difficulties = ['regular','hard','extreme'];
+  const { ruleset } = actor.system;
+  const skills = [['', '无需检定'], ...skillChoices(actor)];
+  const modes = checkModes(ruleset);
   const edit = item => promptFor(item ? '编辑动作' : '新增动作', [
     ['name', '动作名称', item?.name],
-    ['skill', '检定技能', Math.max(0, skills.indexOf(item?.test?.skill)), ['无需检定', ...skills.slice(1)]],
-    ['mode', '检定骰', item?.test?.dice === 'd100' ? 3 : Math.max(0, modes.indexOf(item?.test?.mode)), ['D20','D20 优势','D20 劣势','D100']],
-    ['difficulty', '难度', Math.max(0, difficulties.indexOf(item?.test?.difficulty)), ['普通','困难','极难']],
+    ['skill', '检定技能', Math.max(0, skills.findIndex(([name]) => name === skillName(actor, item?.test?.skill))), skills.map(([, label]) => label)],
+    ['mode', '检定骰', Math.max(0, modes.findIndex(m => m.dice === item?.test?.dice && m.mode === item?.test?.mode)), modes.map(m => m.label)],
+    ['difficulty', '难度', Math.max(0, difficultyKeys.indexOf(item?.test?.difficulty)), difficultyLabels(ruleset)],
     ['kind', '效果类型', Math.max(0, kinds.indexOf(item?.kind)), kindNames],
     ['formula', '效果骰式', item?.formula || '1d6'],
   ], async data => {
     Roll.parse(data.formula, actor.getRollData());
     const record = { id: item?.id || randomID(), name: data.name, kind: kinds[data.kind], formula: data.formula,
-      test: data.skill ? { skill: skills[data.skill], difficulty: difficulties[data.difficulty],
-        mode: data.mode === 3 ? 'normal' : modes[data.mode], dice: data.mode === 3 ? 'd100' : 'd20' } : null };
+      test: data.skill ? { skill: skills[data.skill][0], difficulty: difficultyKeys[data.difficulty],
+        mode: modes[data.mode].mode, dice: modes[data.mode].dice } : null };
     const list = presets(actor);
     if (item && !list.some(entry => entry.id === item.id)) throw new Error('动作已移除');
     await actor.setFlag('linshe', 'actions', item ? list.map(entry => entry.id === item.id ? record : entry) : [...list, record]);
@@ -178,10 +179,12 @@ function checkControls(actor) {
     fields.append(input);
     return input;
   }
-  const skills = Object.entries(actor?.system?.skills || {}).filter(([, score]) => Number.isInteger(score) && score > 0);
-  const skill = choice('检定技能', 'skill', [['', '手动裁定'], ...skills.map(([name, score]) => [name, name + ' · ' + score])]);
-  const dice = choice('检定骰', 'dice', [['d20','D20'],['d100','D100']]);
-  const difficulty = choice('检定难度', 'difficulty', [['regular','普通'],['hard','困难'],['extreme','极难']]);
+  const ruleset = actor?.system?.ruleset;
+  const locked = fixedDice(ruleset);
+  const skill = choice('检定技能', 'skill', [['', '手动裁定'], ...skillChoices(actor)]);
+  const dice = choice('检定骰', 'dice', locked ? [[locked, locked.toUpperCase()]] : [['d20','D20'],['d100','D100']]);
+  dice.disabled = Boolean(locked);
+  const difficulty = choice('检定难度', 'difficulty', difficultyLabels(ruleset).map((label, i) => [difficultyKeys[i], label]));
   const mode = choice('检定方式', 'mode', [['normal','正常'],['advantage','优势'],['disadvantage','劣势']]);
   const hint = element('small');
   fields.append(hint);
@@ -251,7 +254,7 @@ function cocControls(box,combat,current,round) {
     catch (error) { ui.notifications.warn(error.message); }
     finally { if (box.isConnected) game.refresh(); }
   }));
-  box.append(select,amount,meter,element('small','单目标 · 伤害由 CoC7 计算护甲与伤势，治疗受生命上限约束。'),actions);
+  box.append(select,amount,meter,element('small','单目标 · 克苏鲁七版会计算护甲与伤势，治疗受生命上限约束。'),actions);
 }
 
 export function encounterControls(panel, combat) {
@@ -341,7 +344,7 @@ export function encounterControls(panel, combat) {
     });
     button.disabled = Boolean(item.kind && !healing && !def);
     button.style.setProperty('--accent', healing ? '#63ffcd' : def?.color || '#ffbb8e');
-    const skill = item.test ? item.test.skill + ' · ' : '';
+    const skill = item.test ? skillName(current.actor, item.test.skill) + ' · ' : '';
     button.append(element('strong', item.name), element('small', skill +
       (healing ? '治疗' : def?.label ?? (item.kind ? '类型未加载' : '伤害')) + ' ' + item.formula));
     quick.append(button);
@@ -367,7 +370,7 @@ function renderHistory(box,combat) {
     const result = element('output', undefined, 'encounter-result ' + record.type);
     const check = record.check;
     if (typeof check?.dice === 'string') result.append(element('b', check.dice.toUpperCase() + '　' + check.total + ' / ' + check.target),
-      element('span', check.skill + (check.success ? '通过' : '失败')));
+      element('span', (check.displaySkill ?? check.skill) + (check.success ? '通过' : '失败')));
     const records = last.getFlag('linshe','resolutions');
     result.append(element('small','第 '+record.round+' 轮'+(record.action ? ' · '+record.action : '')));
     for (const r of Array.isArray(records) ? records.filter(Boolean) : [record]) {

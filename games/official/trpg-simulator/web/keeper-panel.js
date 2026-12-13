@@ -481,7 +481,7 @@ export function keeperPanel(panel, port, sdk, sessionId) {
     select.replaceChildren(...actors.map(a => new Option(a.name,a.id)));
     if (actors.some(a => a.id === previous)) select.value = previous;
     await loadChecks();
-    status.textContent = actors.length ? '按 CoC7 常规难度进行一次公开检定。' : '请先创建角色，再重新打开面板。';
+    status.textContent = actors.length ? '克苏鲁七版 · 公开掷一次百分骰，点数不超过技能值就通过普通检定。' : '请先创建角色，再重新打开面板。';
   }
   launch.onclick = () => {
     box.hidden = !box.hidden;

@@ -253,6 +253,8 @@ button.stage-advance[aria-disabled="true"] { cursor: wait; }
 }
 
 .action-suggestions { display: flex; flex-wrap: wrap; gap: 3px 6px; margin-bottom: 8px; }
+.support-ready { display: flex; align-items: baseline; margin-bottom: 5px; font: 12px/1.5 var(--sans); color: var(--story-ink); }
+.support-ready span { min-width: 0; margin-right: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; color: var(--story-accent); }
 .compose-actions #working:empty { display: none; }
 .compose-actions:has(> #working:only-child) { margin-top: 0; }
 .turn-illustration { min-height: 44px; margin: 0; padding-inline-end: 8px; cursor: pointer; }
@@ -462,6 +464,12 @@ button.picture-open img { margin: 0; }
   .keeper-console { gap: 16px; }
 }
 .action-ruling { flex-wrap: wrap; }
+.action-details { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.log-copy .action-details { margin-top: 6px; color: var(--story-muted); font: 12px/1.65 var(--sans); }
+.action-details strong, .roll-assist { color: var(--story-ink); }
+.check-assist { color: var(--story-ink); overflow-wrap: anywhere; cursor: pointer; }
+.check-assist small { display: block; color: var(--story-muted); font-size: 11px; }
+.check-assist:has(:disabled) { color: var(--story-muted); cursor: default; }
 .roll-card-copy { min-width: 0; overflow-wrap: anywhere; }
 .roll-formula { color: var(--story-ink); font-weight: 700; }
 .roll-card-score > .roll-score-label { margin: 0 0 5px; color: var(--story-muted); }
@@ -473,3 +481,12 @@ button.picture-open img { margin: 0; }
 .check-form > h3:first-child { margin-top: 0; }
 .check-form .item-grant { margin-top: 24px; }
 .check-form .item-grant .pill-group { margin-top: 12px; }
+.character-sheet .character-features { margin-top: 12px; padding-block: 8px; border-block: 1px solid #657f8030; font: 13px/1.7 var(--sans); }
+.character-features summary { cursor: pointer; color: var(--story-accent); font-weight: 600; }
+.character-features small { display: block; font-size: 12px; font-weight: 400; color: var(--story-ink); }
+.character-features p { margin: 6px 0 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .character-features::details-content { interpolate-size: allow-keywords; overflow: clip; block-size: 0; opacity: 0;
+    transition: block-size .3s, opacity .3s, content-visibility .3s allow-discrete; }
+  .character-features[open]::details-content { block-size: auto; opacity: 1; }
+}

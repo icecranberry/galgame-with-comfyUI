@@ -3,6 +3,7 @@ import {regionGeometry} from './region-geometry.js';
 import {position,stateOf,last,pending,validateBranches,resetRoute} from './quest-graph.mjs';
 import {editBranches,showChoices} from './quest-choice.js';
 import {approachPath,traversal} from './navigation.js';
+import {dndAliases,investigationDice,skillName} from './check-rules.js';
 
 const key='linshe.quests';
 const enabled=()=>game.userId==='local' && game.user.isGM && !game.linshe.safeMode &&
@@ -11,13 +12,59 @@ export const route=()=>enabled() ? game.preferences[key]?.['scene:'+canvas.scene
 export function activeStage() {
   return enabled() && route() ? stateOf(game.preferences[key],canvas.scene.id).stage : undefined;
 }
-export function canInvestigate(token,skill) {
-  if (!token || token.hidden || !game.system.api.canAct(token.actor,skill)) return false;
-  const combat=game.combat;
-  return combat?.scene!==canvas.scene.id || !combat.getCombatantByToken(token.id)?.isDefeated;
+export function canInvestigate(token,skill,entry=token?.combatant) {
+  if (!token || token.hidden || entry?.hidden || entry?.isDefeated) return false;
+  if (game.system.id==='linshe') return game.system.api.canAct(token.actor,skill);
+  const system=token.actor?.system;
+  return !!system && !system.outOfAction && (system.attributes?.hp?.value ?? system.hp ?? 1)>0;
 }
 const inside=stage=>Array.from(canvas.scene.regions.get(stage.region)?.tokens ?? []).filter(t=>canInvestigate(t,stage.skill));
-const skillNames=['','侦查','聆听','图书馆','话术','心理学','急救'];
+function stageLabel(token,stage) {
+  if (!stage.skill) return '确认到达';
+  const {actor}=token;
+  const bonus=questAssist(stage,token) ? ' · '+benefit(token) : '';
+  return skillName(actor,stage.skill)+' · '+investigationDice(actor,stage.skill).toUpperCase()+bonus;
+}
+
+// A single pending aid belongs to this keeper's current stage and assignee.
+// Free checks, nearby companions and the next stage never inherit it.
+export function questAssist(stage,token) {
+  if (!token || !stage?.skill || stage.agent!==token.id) return;
+  const aid=route()?.assist;
+  if (aid && aid.stage===stage.id && aid.target===token.id) return aid;
+}
+const benefit=token=>token.actor.system.ruleset==='dnd5e' ? '优势' : '奖励骰';
+export function assistLabel(stage,token) {
+  return token.name+' 下次「'+skillName(token.actor,stage.skill)+'」获得'+benefit(token);
+}
+export function canAssist(stage,helper,target,skill) {
+  if (!stage?.skill || !target || target.id!==stage.agent || questAssist(stage,target) || !skill ||
+      !canInvestigate(helper,skill) || !canInvestigate(target,stage.skill) || helper.actorId===target.actorId ||
+      (helper.level ?? null)!==(target.level ?? null) || (helper.elevation ?? 0)!==(target.elevation ?? 0)) return false;
+  const {ruleset,build,skills,skillModifiers}=helper.actor.system;
+  const ratings=ruleset==='dnd5e' ? skillModifiers : skills;
+  return ['coc7','dnd5e'].includes(ruleset) && build?.ruleset===ruleset && target.actor.system.ruleset===ruleset &&
+    target.actor.system.build?.ruleset===ruleset && Object.hasOwn(ratings ?? {},skill);
+}
+export function inAssistRange(helper,target,origin) {
+  const a=helper.object,b=target.object;
+  if (!a?.visible || !b?.visible) return false;
+  const gap=(Math.min(a.w,a.h)+Math.min(b.w,b.h)+canvas.grid.size)/2;
+  const point=target.getCenterPoint();
+  return Math.hypot(point.x-origin.x,point.y-origin.y)<=gap && !a.checkCollision(point,{origin}) &&
+    !a.checkCollision(point,{origin,type:'sight'});
+}
+export async function rollInvestigation(token,skill,aid) {
+  const {actor}=token;
+  const mode=aid ? (actor.system.ruleset==='dnd5e' ? 'advantage' : 'bonus') : 'normal';
+  const result=await actor.rollSkill(skill,{dice:investigationDice(actor,skill),mode,create:false,notify:false});
+  if (aid) result.content+=' · '+aid.helper+'以「'+aid.skill+'」协助';
+  return result;
+}
+function consumeAssist(stage,token,aid) {
+  if (activeStage()!==stage || questAssist(stage,token)!==aid || !inside(stage).includes(token)) throw Error('任务、协助或位置已经变化');
+  if (aid) delete route().assist;
+}
 const skies=['keep','','mist','embers','rain','snow'];
 
 function finish(stage,token,check,speech) {
@@ -31,13 +78,15 @@ function finish(stage,token,check,speech) {
   if (door) door.updateSource({ds:1});
   if (light) light.updateSource({hidden:false});
   if (stage.sky!=='keep') scene.updateSource({weather:stage.sky});
-  const record={id:stage.id,name:stage.name,actor:token.name,clue:stage.clue,at:game.time.worldTime,check:check?.content};
+  const record={id:stage.id,name:stage.name,actor:token.name,clue:stage.clue,at:game.time.worldTime,
+    check:check?.content,displaySkill:check?.displaySkill};
   if (speech) record.speech=speech;
   if (stage.choices?.length) {
     record.question=stage.question;
     record.choices=stage.choices.map(c=>({...c}));
   }
   const q=route();
+  delete q.assist;
   q.cursor=position(q)+1;
   q.history.push(record);
   return {record,scene,token,center:scene.regions.get(stage.region).center};
@@ -51,17 +100,28 @@ export function onQuestMutation(before,options) {
   const old=before.scenes.get(canvas.scene.id);
   const area=old?.regions.get(stage.region);
   if (!area) return;
+  const actingToken=options?.npcTurn && canvas.scene.tokens.get(options.questToken);
+  const step=actingToken && actingToken.getFlag('linshe','npcStep');
+  const check=step?.journal?.at(-1)?.check;
+  if (step?.mode==='assist') {
+    if (!check) return;
+    const target=canvas.scene.tokens.get(step.target);
+    if (options.questStage!==stage.id || !canAssist(stage,actingToken,target,check.skill) ||
+        !inAssistRange(actingToken,target,actingToken.getCenterPoint()))
+      throw Error('同伴或通路已变化，请重新决定行动');
+    if (check.success) route().assist={stage:stage.id,target:target.id,helper:actingToken.name,skill:check.displaySkill};
+    return;
+  }
+  if (step?.mode==='quest' && check) consumeAssist(stage,actingToken,options.questAssist);
   for (const token of inside(stage)) {
     const was=old.tokens.get(token.id);
     if (!was) continue;
-    const step=options?.npcTurn && options.questToken===token.id ? token.getFlag('linshe','npcStep') : undefined;
     if (!stage.skill) {
       if (options?.questStage===stage.id && options.questToken===token.id ||
           !area.inside.has(token.id) && (token.x!==was.position.x || token.y!==was.position.y || token.elevation!==was.position.elevation))
-        return finish(stage,token,null,step?.speech);
-    } else if (step) {
-      const check=step.journal?.at(-1)?.check;
-      if (check?.success && check.skill===stage.skill) return finish(stage,token,check,step.speech);
+        return finish(stage,token,null,actingToken===token ? step?.speech : undefined);
+    } else if (step?.mode==='quest' && actingToken===token && check?.success && check.skill===stage.skill) {
+      return finish(stage,token,check,step.speech);
     }
   }
 }
@@ -83,20 +143,20 @@ export async function announceQuest(event) {
   if (canvas.scene===scene && last(route())===record && !game.paused && !document.hidden) showChoices(route,true);
 }
 async function attempt(stage,t) {
-  let result;
   if (!t || game.paused || activeStage()!==stage || !inside(stage).includes(t)) throw Error('请先让可行动的角色进入区域并解除暂停');
-  if (stage.skill) result=await t.actor.rollSkill(stage.skill,{dice:'d100',create:false,notify:false});
-  if (result && !result.success) {
-    Hooks.callAll('linsheSkillCheck',t.actor,result,result.roll);
-    return ui.notifications.warn(result.content);
-  }
+  const aid=questAssist(stage,t);
+  const result=stage.skill && await rollInvestigation(t,stage.skill,aid);
+  const failed=result && !result.success;
   let event;
-  await game.commit(()=>{
+  if (!failed || aid) await game.commit(()=>{
     if (game.paused) throw Error('游戏已暂停');
+    consumeAssist(stage,t,aid);
+    if (failed) return;
     event=finish(stage,t,result);
     if (event.error) throw Error(event.error);
   },{questAction:true});
   if (result) Hooks.callAll('linsheSkillCheck',t.actor,result,result.roll);
+  if (failed) return ui.notifications.warn(result.displaySkill+' · '+result.content);
   announceQuest(event);
 }
 
@@ -108,7 +168,7 @@ export function manualAction(stage) {
   const member=party.find(t=>t.object?.controlled) ?? party.find(t=>t.id===stage.agent) ?? party[0];
   if (!member) return {detail:stage.skill ? '没有可进行「'+stage.skill+'」检定的角色' : '没有可行动的角色',label:'等待角色'};
   const detail=member.name+' · '+region.name;
-  if (present.length) return {detail,label:stage.skill ? stage.skill+' · D100' : '确认到达',run:()=>attempt(stage,member)};
+  if (present.length) return {detail,label:stageLabel(member,stage),run:()=>attempt(stage,member)};
   return {detail,label:'走近目标',async run(active=()=>true) {
     const token=member.object;
     const accept=p=>region.testPoint({...p,elevation:member.elevation,level:member.level});
@@ -129,11 +189,26 @@ function edit(promptFor,region,existing) {
   const list=docs=>['无',...docs.map((d,i)=>(i+1)+' · '+(d.name || (d.c ? d.c.slice(0,2).join(', ') : [d.x,d.y].join(', '))))];
   const index=(docs,id)=>docs.findIndex(d=>d.id===id)+1;
   const original=route();
-  const agents=scene.tokens.filter(t=>!t.hidden && t.isLinked && t.actor);
+  const agents=scene.tokens.filter(t=>t.isLinked && canInvestigate(t));
+  const actors=scene.tokens.filter(t=>!t.hidden && t.actor).map(t=>t.actor);
+  const fifth=actors.filter(actor=>actor.system.ruleset==='dnd5e');
+  const skills=new Map([['','进入区域']]);
+  for (const [key,name] of Object.entries(dndAliases)) {
+    const label=fifth.length===actors.length ? name : key+' / 五版 · '+name;
+    skills.set(key,fifth.length ? label : key);
+  }
+  const shared=new Set(Object.values(dndAliases));
+  for (const actor of fifth) {
+    for (const skill of Object.keys(actor.system.skillModifiers ?? {})) {
+      if (!shared.has(skill)) skills.set(skill,skill);
+    }
+  }
+  if (existing?.skill && !skills.has(existing.skill)) skills.set(existing.skill,existing.skill);
+  const skillNames=[...skills.keys()];
   return promptFor(existing?'编辑任务阶段':'追加任务阶段',[
     ['name','阶段标题',existing?.name ?? region?.name],
     ['region','触发区域',Math.max(0,index(regions,existing?.region ?? region?.id)-1),regions.map(r=>r.name)],
-    ['skill','区域内的条件',Math.max(0,skillNames.indexOf(existing?.skill)),['进入区域',...skillNames.slice(1)]],
+    ['skill','区域内的条件',Math.max(0,skillNames.indexOf(existing?.skill)),[...skills.values()]],
     ['agent','向指定 AI 托管棋子提供目标',index(agents,existing?.agent),['不指派',...agents.map(t=>t.name)]],
     ['clue','完成后揭示',existing?.clue,'textarea'],
     ['door','打开指定门（包括上锁的门）',index(doors,existing?.door),list(doors)],
@@ -149,6 +224,7 @@ function edit(promptFor,region,existing) {
     if (existing) {
       const pos=q.stages.indexOf(existing);
       if (pos<position(q)) throw Error('已完成的阶段不能修改');
+      if (q.assist?.stage===existing.id) delete q.assist;
       q.stages[pos]={...existing,...stage};
     } else q.stages.push(stage);
   }));
@@ -186,7 +262,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
   }
   for (const record of q?.history ?? []) {
     const line=element('p','✓ '+record.name+' · '+record.actor);
-    if (record.check) line.append(element('small',record.check));
+    if (record.check) line.append(element('small',[record.displaySkill,record.check].filter(Boolean).join(' · ')));
     if (record.clue) line.append(element('small',record.clue));
     if (record.choice) line.append(element('small','◆ '+record.choice.label));
     box.append(line);
@@ -199,13 +275,30 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
   })));
   if (stage) {
     const region=scene.regions.get(stage.region);
-    box.append(element('p',(region?.name ?? '区域缺失')+'　'+(stage.skill || '进入区域')));
-    if (stage.agent) box.append(element('small','AI 目标 · '+(scene.tokens.get(stage.agent)?.name ?? '棋子已移除')+'（需开启对应棋子的 AI 托管）'));
     const tokens=inside(stage);
+    const selected=scene.tokens.get(stage.agent) ?? tokens[0] ?? scene.tokens.find(t=>canInvestigate(t,stage.skill));
+    const location=element('p');
+    const describe=token=>{
+      location.textContent=(region?.name ?? '区域缺失')+'　'+(skillName(token?.actor,stage.skill) || '进入区域');
+    };
+    describe(selected);
+    box.append(location);
+    if (stage.agent) box.append(element('small','AI 目标 · '+(scene.tokens.get(stage.agent)?.name ?? '棋子已移除')+'（需开启对应棋子的 AI 托管）'));
+    const agent=scene.tokens.get(stage.agent);
+    const aid=questAssist(stage,agent);
+    if (aid && agent?.actor) box.append(element('small',aid.helper+'以「'+aid.skill+'」协助 · '+assistLabel(stage,agent)));
     if (tokens.length) {
       const select=element('select');
       for (const t of tokens) select.add(new Option(t.name,t.id));
-      box.append(select,button(stage.skill?'调查 · D100':'确认到达',()=>attempt(stage,scene.tokens.get(select.value))));
+      if (tokens.includes(selected)) select.value=selected.id;
+      const run=button('',()=>attempt(stage,scene.tokens.get(select.value)));
+      select.onchange=()=>{
+        const member=scene.tokens.get(select.value);
+        describe(member);
+        run.textContent=stageLabel(member,stage);
+      };
+      select.onchange();
+      box.append(select,run);
     } else box.append(element('small','将棋子移入高亮区域'));
   }
   const editor=element('details',undefined,'quest-editor');
@@ -218,6 +311,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
       if (route()!==q || q.stages[i]!==s || i<position(q)) throw Error('进度已改变');
       q.stages.splice(i,1);
       if (!remove) q.stages.splice(i-1,0,s);
+      if (q.assist && q.assist.stage!==activeStage()?.id) delete q.assist;
       validateBranches(q.stages);
     });
     if (i>cursor) line.append(button('上移',()=>change(false)));

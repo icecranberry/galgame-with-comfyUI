@@ -1,6 +1,9 @@
 import { Collection, Hooks, getProperty, setProperty, deepClone, isNewerVersion, mergeObject, randomID } from './core.js';
 import { WorldCollection } from './documents.js';
 import { installWrappers } from './wrappers.js';
+import { packageName } from './package-zh.js';
+import { localizeSettings } from './settings-zh.js';
+import { systemLabels } from './sheet-zh.js';
 
 function supports(version, { minimum, maximum } = {}, generation = false) {
   const clean = value => String(value).replace(/^v/i, '');
@@ -17,12 +20,16 @@ const requirements = pkg => pkg.relationships?.requires ?? pkg.dependencies ?? [
 
 function checkManifest(pkg, system) {
   if (pkg.error) return pkg.error;
-  if (!supports(game.version, pkg.compatibility ?? { minimum: pkg.minimumCoreVersion }, true)) return '版本范围与目标 API 不兼容';
+  if (!supports(game.version, pkg.compatibility ?? { minimum: pkg.minimumCoreVersion }, true)) return `不支持当前桌面版本 ${game.version}`;
   const systems = pkg.relationships?.systems ?? pkg.systems ?? pkg.system;
   if (systems && pkg.kind === 'module') {
     const list = Array.isArray(systems) ? systems : [systems];
     const match = list.find(entry => packageId(entry) === system.id);
-    if (list.length && (!match || !supports(system.version, match.compatibility))) return '规则系统或版本不匹配';
+    if (list.length && !match) {
+      const names = list.map(entry => packageName(game.systems.get(packageId(entry)) || { kind: 'system', id: packageId(entry) }));
+      return '仅适用于「' + names.join('」「') + '」';
+    }
+    if (match && !supports(system.version, match.compatibility)) return `不支持${packageName(system)}的当前版本`;
   }
   if (!Array.isArray(requirements(pkg)) || !Array.isArray(pkg.relationships?.conflicts ?? [])) return '依赖清单格式错误';
 }
@@ -33,19 +40,19 @@ export function packagePlan(selected) {
   const order = new Map(), errors = new Map();
   function visit(pkg, branch, path = []) {
     if (order.has(pkg.path) || branch.has(pkg.path)) return;
-    if (pkg.error) throw new Error(pkg.id + ' · ' + pkg.error);
-    if (path.includes(pkg.path)) throw new Error('循环依赖 ' + [...path, pkg.path].join(' → '));
+    if (pkg.error) throw new Error(packageName(pkg) + ' · ' + pkg.error);
+    if (path.includes(pkg)) throw new Error('循环依赖 ' + [...path, pkg].map(packageName).join(' → '));
     for (const dep of requirements(pkg)) {
       const id = packageId(dep);
       const dependency = dep?.type === 'system' ? (game.system.id === id && game.system) : game.modules.get(id);
-      if (!dependency) throw new Error(pkg.id + ' 缺少依赖 ' + id);
-      if (!supports(dependency.version, dep.compatibility)) throw new Error(pkg.id + ' 依赖的 ' + id + ' 版本不符');
-      visit(dependency, branch, [...path, pkg.path]);
+      if (!dependency) throw new Error(`启用「${packageName(pkg)}」还需要「${packageName(id)}」`);
+      if (!supports(dependency.version, dep.compatibility)) throw new Error(`「${packageName(pkg)}」需要其他版本的「${packageName(dependency)}」`);
+      visit(dependency, branch, [...path, pkg]);
     }
     const conflicts = (a, b) => (a.relationships?.conflicts || []).some(entry =>
       (entry?.type || 'module') === b.kind && packageId(entry) === b.id && supports(b.version, entry.compatibility));
     for (const other of [...order.values(), ...branch.values()]) {
-      if (conflicts(pkg, other) || conflicts(other, pkg)) throw new Error(pkg.id + ' 与 ' + other.id + ' 冲突');
+      if (conflicts(pkg, other) || conflicts(other, pkg)) throw new Error(`「${packageName(pkg)}」与「${packageName(other)}」无法同时启用`);
     }
     branch.set(pkg.path, pkg);
   }
@@ -53,7 +60,7 @@ export function packagePlan(selected) {
   for (const id of selected) {
     try {
       const pkg = game.modules.get(id);
-      if (!pkg) throw new Error('缺少模块 ' + id);
+      if (!pkg) throw new Error(`请安装「${packageName(id)}」或取消勾选`);
       const branch = new Map();
       visit(pkg, branch);
       for (const [key, value] of branch) order.set(key, value);
@@ -198,7 +205,7 @@ async function startPackage(pkg) {
   try {
     for (const dep of requirements(pkg)) {
       const dependency = dep.type === 'system' ? game.system : game.modules.get(packageId(dep));
-      if (!dependency?.active) throw new Error('依赖加载失败 ' + packageId(dep));
+      if (!dependency?.active) throw new Error('所需扩展加载失败 · ' + packageName(dependency || packageId(dep)));
     }
     const languages = pkg.languages || [];
     if (pkg.kind === 'system' && !pkg.documentTypes) {
@@ -209,13 +216,15 @@ async function startPackage(pkg) {
       }
     }
     const english = languages.find(entry => entry.lang === 'en');
-    const language = languages.find(entry => ['cn', 'zh', 'zh-cn'].includes(entry.lang.toLowerCase())) || english;
+    const language = languages.find(entry => /^(cn|zh(?:[-_](?:cn|hans)(?:[-_]cn)?)?)$/i.test(entry.lang)) || english;
     if (english && english !== language) {
       const fallback = await game.resource(resourcePath(pkg, english.path)).catch(() => null);
       if (fallback) mergeObject(game.i18n._fallback, JSON.parse(fallback));
     }
     if (language) mergeObject(game.i18n.translations, JSON.parse(await game.resource(resourcePath(pkg, language.path))));
+    localizeSettings(pkg, game.i18n.translations);
     if (pkg.kind === 'system') {
+      if (Object.hasOwn(systemLabels, pkg.id)) mergeObject(game.i18n.translations, systemLabels[pkg.id]);
       for (const [name, types] of Object.entries(game.documentTypes)) {
         const labels = CONFIG[name]?.typeLabels;
         if (!labels) continue;

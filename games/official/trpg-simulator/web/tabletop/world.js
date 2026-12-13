@@ -533,16 +533,17 @@ export function bindWorld(initial, request) {
   game.settings.register('core', 'messageMode', { scope: 'client', type: String, default: 'publicroll' });
   game.settings.register('core', 'language', { scope: 'client', type: String, default: 'cn' });
   game.settings.register('linshe', 'renderer', {
-    name:'PIXI 扩展图层（重新进入后生效）', scope:'client', type:String, config:true, default:'auto',
-    choices:{auto:'自动', webgl:'优先 WebGL', canvas:'Canvas 2D'},
+    name:'地图特效显示方式（重新进入后生效）', scope:'client', type:String, config:true, default:'auto',
+    choices:{auto:'自动选择', webgl:'优先硬件加速（WebGL）', canvas:'二维画布（Canvas 2D）'},
   });
   if (initial.campaign) game.settings.register('linshe', 'mapPlates', { scope: 'client', type: Object, default: {} });
   if (initial.campaign) game.settings.register('linshe', 'siteLayouts', { scope: 'client', type: Object, default: {} });
   const data = worldData(initial);
   // A fresh local board already contains a generated scene. It has no legacy
   // documents to migrate. Never stamp imported or previously saved worlds.
-  if (!initial.world && !initial.campaign && !initial.safeMode && game.system.id === 'dnd5e') {
-    data.settings['dnd5e.systemMigrationVersion'] = game.system.version;
+  if (!initial.world && !initial.campaign && !initial.safeMode) {
+    if (game.system.id === 'dnd5e') data.settings['dnd5e.systemMigrationVersion'] = game.system.version;
+    if (game.system.id === 'CoC7') data.settings['CoC7.systemUpdateVersion'] = game.system.version;
   }
   game.enabled = data.modules;
   loadSettings(data);

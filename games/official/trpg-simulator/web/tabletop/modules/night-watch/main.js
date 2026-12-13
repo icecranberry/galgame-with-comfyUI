@@ -225,7 +225,7 @@ Hooks.on('renderActorDirectory', (_app, panel) => {
   if (text) log.append(line('p', text));
   const action = latestAction(scene);
   if (current?.check && current.check !== action?.step.check?.content) {
-    log.append(line('small', current.actor + ' · ' + current.check));
+    log.append(line('small', [current.actor, current.displaySkill, current.check].filter(Boolean).join(' · ')));
   }
   if (records.length) {
     const earlier = document.createElement('details');
@@ -237,7 +237,7 @@ Hooks.on('renderActorDirectory', (_app, panel) => {
     earlier.append(line('summary', '此前的线索'));
     for (const record of records.reverse()) {
       earlier.append(line('p', record.clue || record.name || record.label));
-      if (record.check) earlier.append(line('small', record.actor + ' · ' + record.check));
+      if (record.check) earlier.append(line('small', [record.actor, record.displaySkill, record.check].filter(Boolean).join(' · ')));
     }
     log.append(earlier);
   }
@@ -247,7 +247,7 @@ Hooks.on('renderActorDirectory', (_app, panel) => {
     turn.append(line('b', entry.name), line('span', '第 ' + step.round + ' 轮 · ' + step.label));
     if (step.speech) turn.append(line('p', '「' + step.speech + '」'));
     if (step.check) {
-      const check = line('small', step.check.skill + ' · ' + step.check.content);
+      const check = line('small', (step.check.displaySkill ?? step.check.skill) + ' · ' + step.check.content);
       if (!step.check.success) check.className = 'failed';
       turn.append(check);
     }

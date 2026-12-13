@@ -15,6 +15,7 @@ function reachable(t,b) {
 
 // Called inside the token transaction. A failed save also restores the clue and the wick.
 export function resolveBeacon(t,step,itemId) {
+  if (step.mode==='assist') return;
   const b=current();
   const actor=t.baseActor;
   if (!b || b.lit || t.parent!==canvas.scene || t.hidden || !t.isLinked || !actor || !reachable(t,b)) {
@@ -82,6 +83,11 @@ export function beaconControls(panel,element,action) {
   if (!available()) return;
   const b=current();
   const box=element('details',undefined,'beacon-panel');
+  const members=canvas.scene.tokens.filter(t=>!t.hidden && t.isLinked && t.baseActor);
+  const fifth=members.some(t=>t.baseActor.system.ruleset==='dnd5e');
+  const mixed=fifth && members.some(t=>t.baseActor.system.ruleset!=='dnd5e');
+  const inspect=mixed ? '侦查 / 调查' : fifth ? '调查' : '侦查';
+  const listen=mixed ? '聆听 / 察觉' : fifth ? '察觉' : '聆听';
   const button=(label,run)=>action(label,()=>run().catch(e=>ui.notifications.warn(e.message)));
   box.append(element('summary',b ? b.name+' · '+(b.lit?'已点亮':Object.keys(b.discoveries).length?'发现线索':'待调查') : '场景事件 · 布置引航灯'));
   panel.append(box);
@@ -101,7 +107,7 @@ export function beaconControls(panel,element,action) {
     box.append(button('撤下并重新布置',()=>clearBeacon(b,mist.checked)));
   } else {
     const select=element('select');
-    for (const t of canvas.scene.tokens) if (!t.hidden && t.isLinked && t.baseActor) select.add(new Option(t.name,t.id));
+    for (const t of members) select.add(new Option(t.name,t.id));
     if (!select.length) return box.append(element('p','先放置关联角色'));
     box.append(element('label','灯芯持有者'),select);
     const field=(title,value)=>{
@@ -112,11 +118,11 @@ export function beaconControls(panel,element,action) {
       return ()=>input.value.trim()||value;
     };
     const name=field('事件名','渡口引航灯');
-    const see=field('侦查','铜灯座上有干涸的灯油，凹槽正好能放入灯芯。');
-    const hear=field('聆听','雾里传来两短一长的应答声，像是有人等着岸上亮灯。');
+    const see=field(inspect,'铜灯座上有干涸的灯油，凹槽正好能放入灯芯。');
+    const hear=field(listen,'雾里传来两短一长的应答声，像是有人等着岸上亮灯。');
     box.append(button('放置并发放灯芯',()=>setup(canvas.scene.tokens.get(select.value),name().slice(0,50),{侦查:see(),聆听:hear()})));
   }
-  if (!b?.lit) box.append(element('p','开启 AI 托管，靠近三格内侦查或聆听。持有者自己调查成功后，可在之后的回合点灯。点灯会将手动薄雾切换为流萤。'));
+  if (!b?.lit) box.append(element('p',`开启 AI 托管，靠近三格内检定「${inspect}」或「${listen}」。持有者自己调查成功后，可在之后的回合点灯。点灯会将手动薄雾切换为流萤。`));
 }
 
 export function drawBeacon(ctx) {

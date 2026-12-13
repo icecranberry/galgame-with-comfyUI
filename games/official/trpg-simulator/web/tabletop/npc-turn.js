@@ -1,5 +1,6 @@
 import { Hooks } from './core.js';
-import {activeStage,route,manualAction,canInvestigate} from './quests.js';
+import { skillName } from './check-rules.js';
+import {activeStage,route,manualAction,canInvestigate,canAssist,assistLabel,inAssistRange,questAssist,rollInvestigation} from './quests.js';
 import {last,pending as deciding} from './quest-graph.mjs';
 import {showChoices,showEnding} from './quest-choice.js';
 import {travel} from './party-travel.js';
@@ -9,6 +10,7 @@ import { neighbours,traversal,paintPath,approachPath } from './navigation.js';
 const modes={follow:'跟随',avoid:'避让',guard:'护卫'};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const policy=entry=>entry.getFlag('linshe','npc');
+const canParticipate=entry=>canInvestigate(entry?.token,undefined,entry);
 import { history } from './npc-memory.js';
 const receipt=entry=>history(entry.token)?.step ?? entry.token?.getFlag('linshe','npcStep');
 function remember(entry,combat,config,label,decision) {
@@ -20,7 +22,9 @@ function remember(entry,combat,config,label,decision) {
   }
   const bonds=Array.isArray(previous?.bonds) ? previous.bonds.filter(b=>b?.id).slice(-40) : [];
   const other=combat.combatants.get(config.target);
-  const target=other?.tokenId;
+  // The token flag is merged with the previous turn. Clear the target when
+  // waiting or pursuing an objective, so observers see the actual last action.
+  const target=other?.tokenId ?? null;
   const mode=config.mode;
   const note={combat:combat.id,round:combat.round,sceneName:canvas.scene.name,label,mode,target,speech:decision?.speech,memory:decision?.memory};
   if (target && mode!=='wait') {
@@ -67,7 +71,7 @@ function memoryPanel(last) {
     for (const note of [...last.journal].reverse()) {
       const item=element('article');
       item.append(element('strong',(note.sceneName ? note.sceneName+' · ' : '')+'第 '+note.round+' 轮 · '+note.label));
-      if (note.check) item.append(element('div',note.check.skill+' · '+note.check.content,'npc-check'));
+      if (note.check) item.append(element('div',(note.check.displaySkill ?? note.check.skill)+' · '+note.check.content,'npc-check'));
       if (note.speech) item.append(element('p','「'+note.speech+'」'));
       if (note.memory) item.append(element('small',note.memory));
       log.append(item);
@@ -171,21 +175,28 @@ export function drawNpcSpeech(ctx,scale) {
 // round marker, so a rollback or repeated turn cannot move a token twice.
 function choose(entry,combat,decision) {
   const config={...policy(entry),...decision};
-  if (decision?.mode==='quest') {
+  if (decision?.mode==='quest' || decision?.mode==='assist') {
     const stage=activeStage(),token=entry.token.object;
-    if (!stage || stage.id!==decision.stage || stage.agent!==entry.token.id || !token?.visible) return;
+    if (!stage || stage.id!==decision.stage || !token?.visible) return;
     const area=canvas.scene.regions.get(stage.region);
     if (!area?.center || !Number.isInteger(config.steps) || config.steps<1 || config.steps>12) return;
+    const assisting=decision.mode==='assist';
+    const other=assisting && combat.combatants.get(decision.target);
+    if (assisting) {
+      if (!other || !canAssist(stage,entry.token,other.token,decision.skill)) return;
+    } else if (stage.agent!==entry.token.id) return;
     const origin=token.center,clear=traversal(token);
-    const accept=p=>area.testPoint({...p,elevation:entry.token.elevation,level:entry.token.level});
-    const path=approachPath(token,area.center,[],{compact:false,accept});
-    if (!path) return;
+    const accept=assisting ? p=>inAssistRange(entry.token,other.token,p) :
+      p=>area.testPoint({...p,elevation:entry.token.elevation,level:entry.token.level});
+    const destination=assisting ? other.token.getCenterPoint() : area.center;
+    const path=approachPath(token,destination,[],{compact:false,accept});
+    if (!path && !assisting) return;
     let end=origin;
-    for (const point of path.points.slice(1)) {
+    for (const point of path?.points.slice(1) ?? []) {
       if (distance(origin,point)>canvas.grid.size*config.steps+.001 || !clear(origin,point)) break;
       end=point;
     }
-    return {token,origin,end,mode:'quest',target:area.name,arrived:accept(end)};
+    return {token,origin,end,mode:decision.mode,target:assisting ? other.token.name : area.name,arrived:accept(end)};
   }
   if (decision?.mode==='wait') {
     const token=entry.token.object;
@@ -193,8 +204,10 @@ function choose(entry,combat,decision) {
   }
   if (!Object.hasOwn(modes,config?.mode) || !Number.isInteger(config.steps) || config.steps<1 || config.steps>12) return;
   const token=entry.token?.object;
-  const target=combat.combatants.get(config.target)?.token?.object;
-  if (!token?.visible || !target?.visible || target===token || target.document.hidden) return;
+  const other=combat.combatants.get(config.target);
+  if (!canParticipate(other)) return;
+  const target=other.token.object;
+  if (!token?.visible || !target?.visible || target===token) return;
   const origin=token.center, anchor=target.center;
   const grid=canvas.grid, clear=traversal(token);
   const max=grid.size*config.steps;
@@ -248,8 +261,7 @@ function choose(entry,combat,decision) {
 function allowed(combat,entry) {
   return game.user.isGM && !game.linshe.campaign && !game.linshe.safeMode && game.combat===combat &&
     combat.started && !game.paused && !canvas.visibility.active && combat.scene===canvas.scene.id &&
-    combat.combatant===entry && !entry.isDefeated && entry.token && !entry.token.hidden && !played(entry,combat) &&
-    (game.system.id==='linshe' ? game.system.api.canAct(entry.actor) : (entry.actor?.system?.attributes?.hp?.value ?? entry.actor?.system?.hp ?? 1)>0);
+    combat.combatant===entry && canParticipate(entry) && !played(entry,combat);
 }
 
 async function run(combat,entry,continueTurn=()=>true) {
@@ -294,9 +306,14 @@ async function run(combat,entry,continueTurn=()=>true) {
     if (canvas.environment.cycle) await new Promise(resolve=>setTimeout(resolve,520));
     if (!current()) return;
     const live=choose(entry,combat,decision);
-    if (!live || live.mode!==mode || live.target!==target || distance(live.origin,origin)>.01 || distance(live.end,end)>.01) return;
-    const label=mode==='quest' ? (plan.arrived?'调查':'前往')+' · '+target :
-      decision?.light ? '点亮引航灯' : mode==='wait' ? '原地等待' : modes[mode]+' · '+target+(distance(origin,end)<.01?'（原地）':'');
+    if (!live || live.mode!==mode || live.target!==target || live.arrived!==plan.arrived ||
+        distance(live.origin,origin)>.01 || distance(live.end,end)>.01) return;
+    const stationary=distance(origin,end)<.01;
+    let label;
+    if (mode==='quest') label=(plan.arrived?'调查':'前往')+' · '+target;
+    else if (mode==='assist') label=(plan.arrived?'协助':stationary?'通路受阻，等待协助':'靠近以协助')+' · '+target;
+    else if (mode==='wait') label=decision.light ? '点亮引航灯' : '原地等待';
+    else label=modes[mode]+' · '+target+(stationary?'（原地）':'');
     const mark=remember(entry,combat,decision ?? policy(entry),label,decision);
     // Token flags merge recursively. Movement must clear the previous roll.
     mark.check=null;
@@ -304,20 +321,23 @@ async function run(combat,entry,continueTurn=()=>true) {
     mark.origin=origin;
     mark.end=end;
     let check;
-    const skill=mode==='quest' ? plan.arrived && activeStage()?.skill : decision?.skill;
+    const stage=activeStage();
+    const skill=plan.arrived===false ? undefined : mode==='quest' ? stage?.skill : decision?.skill;
+    const aid=mode==='quest' && skill ? questAssist(stage,entry.token) : undefined;
     if (game.system.id==='linshe' && skill && game.system.api.canAct(entry.actor,skill)) {
-      const {roll,...result}=await entry.actor.rollSkill(skill,{dice:'d100',create:false,notify:false});
+      const {roll,...result}=await rollInvestigation(entry.token,skill,aid);
       if (!current()) return;
+      if (mode==='assist' && result.success) result.content+=' · '+assistLabel(stage,combat.combatants.get(decision.target).token);
       mark.check=note.check=result;
       check={roll,result};
     } else if (mode==='quest' && skill) {
-      throw Error(entry.name+' 无法检定「'+skill+'」，请更换任务指派');
+      throw Error(entry.name+' 无法检定「'+skillName(entry.actor,skill)+'」，请更换任务指派');
     }
     const changes={'flags.linshe.npcStep':mark};
-    const options={npcTurn:true,[turnGuard]:current,beaconItem:decision?.light,questToken:entry.token.id,questStage:decision?.stage};
+    const options={npcTurn:true,[turnGuard]:current,beaconItem:decision?.light,questToken:entry.token.id,questStage:decision?.stage,questAssist:aid};
     plan.committing=true;
     game.linshe.refreshExploration?.();
-    const ok=distance(origin,end)<.01 ? await entry.token.update(changes,options) :
+    const ok=stationary ? await entry.token.update(changes,options) :
       await entry.token.move({x:end.x-token.w/2,y:end.y-token.h/2,...changes},options);
     if (ok) {
       Hooks.callAll('linsheNpcTurn',entry,mark);
@@ -359,7 +379,7 @@ function explorationIssue(stage) {
   if (!stage?.agent) return;
   const token=canvas.scene.tokens.get(stage.agent);
   if (!canInvestigate(token)) return '指派角色无法行动，请在「遭遇」中更换';
-  if (stage.skill && !game.system.api.canAct(token.actor,stage.skill)) return token.name+'缺少「'+stage.skill+'」，请更换指派';
+  if (stage.skill && !game.system.api.canAct(token.actor,stage.skill)) return token.name+'缺少「'+skillName(token.actor,stage.skill)+'」，请更换指派';
 }
 
 // Auto-play is local to this window. A revision, scene or seat change while
@@ -489,7 +509,7 @@ export function drawNpcPath(ctx,scale) {
 
 export function npcControls(panel,combat,entry) {
   if (game.linshe.campaign || game.linshe.safeMode || !game.user.isGM || !['linshe','dnd5e'].includes(game.system.id) ||
-      combat.scene!==canvas.scene.id || !entry.token || entry.token.hidden) return;
+      combat.scene!==canvas.scene.id || !canParticipate(entry)) return;
   const config=policy(entry);
   const box=element('details',undefined,'npc-policy');
   const last=receipt(entry);
@@ -499,7 +519,7 @@ export function npcControls(panel,combat,entry) {
   mode.add(new Option('手动操作',''));
   if (game.linshe.npcDecision) mode.add(new Option('AI 自主行动','ai',false,config?.mode==='ai'));
   for (const [key,label] of Object.entries(modes)) mode.add(new Option(label,key,false,key===config?.mode));
-  for (const other of combat.turns) if (other!==entry && other.token && !other.token.hidden)
+  for (const other of combat.turns) if (other!==entry && canParticipate(other))
     target.add(new Option(other.name,other.id,false,other.id===config?.target));
   steps.type='number';steps.min=1;steps.max=12;steps.value=config?.steps ?? 3;steps.required=true;
   for (const [name,field] of [['行为',mode],['参照角色',target],['最多移动格数',steps]]) {
@@ -517,13 +537,16 @@ export function npcControls(panel,combat,entry) {
     const ai=mode.value==='ai';
     target.parentElement.hidden=ai;
     personality.hidden=!ai;
-    hint.textContent=ai?'打开顶部 AI 托管后，模型会读取参战者位置、生命、近期对白、本人设定、关系与最近六次行动手记。':'向前切换至本角色时自动移动一次，结束回合由主持人决定。护卫会靠近同伴与上次法术落点之间。';
+    hint.textContent=ai?'开启顶部 AI 托管后，角色会结合性格、职业、技能、伤势、理智和最近六次行动决定如何回应同伴。':'向前切换至本角色时自动移动一次，结束回合由主持人决定。护卫会靠近同伴与上次法术落点之间。';
   };
   mode.onchange();
   box.append(personality,hint);
   if (last?.memory) box.append(element('p','记忆 · '+last.memory));
-  if (last?.check) box.append(element('p',last.check.skill+' · '+last.check.content+(last.check.success ?
-    last.check.skill==='侦查'?' · 下轮追踪移动方向':' · 下轮回忆更多对白' : ''),'npc-check'));
+  if (last?.check) {
+    const {skill,displaySkill,content,success}=last.check;
+    const benefit=last.mode!=='assist' && {侦查:'下轮追踪移动方向',聆听:'下轮回忆更多对白',心理学:'下轮梳理同伴互动'}[skill];
+    box.append(element('p',[displaySkill ?? skill,content,success && benefit].filter(Boolean).join(' · '),'npc-check'));
+  }
   if (last?.journal) box.append(memoryPanel(last));
   box.append(action('保存托管',async()=>{
     if (mode.value && (!steps.reportValidity() || mode.value!=='ai' && !target.value)) return;

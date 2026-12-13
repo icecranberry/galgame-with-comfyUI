@@ -1,3 +1,5 @@
+import { ruleName } from './rules-zh.js';
+
 export class ContextMenu {
   static current;
   constructor(container,selector,items,options={}) {
@@ -117,6 +119,12 @@ export function prepareCompendiumBrowserPart(id, node) {
   if (id === 'header') {
     const toggle = node.querySelector('.mode-toggle');
     if (toggle) toggle.style.width = 'max-content';
+  }
+  // Some filter labels come from the class or spell list document itself.
+  for (const label of node.querySelectorAll('.filter-choice label')) {
+    const name = label.textContent.trim();
+    const localized = ruleName('dnd5e', name);
+    if (localized !== name) label.textContent = localized;
   }
   for (const icon of node.querySelectorAll('dnd5e-icon')) {
     if (icon.closest('.filter-range')) icon.replaceWith('–');

@@ -139,7 +139,10 @@
       status.textContent = startingInLobby ? '正在准备开局…' : isThinking() ? '正在推演…' : busy && !starting ? '正在整理线索…' : '';
     }
   }
+  let disposePartySetup;
   function modal(title, content, wide = false) {
+    disposePartySetup?.();
+    disposePartySetup = undefined;
     delete dialog.dataset.imageCollection;
     const switching = dialog.open;
     if (!switching) dialog.dataset.returnFocus = document.activeElement?.id || '';
@@ -156,6 +159,8 @@
   }
   function closeModal() {
     if (!dialog.open || dialog.classList.contains('closing')) return;
+    disposePartySetup?.();
+    disposePartySetup = undefined;
     dialog.classList.add('closing');
     setTimeout(() => {
       dialog.close();
@@ -199,7 +204,9 @@
     return { scenarios, scenario, characters: available, saves, mode, selected, limit, keeperName: selectedKeeper, castAssets, canStart };
   }
   async function chooseWorld() {
-    const { worlds, packages } = await sdk.ext.request('/tabletop');
+    const [{ worlds, packages }, { packageName, packageDescription }] = await Promise.all([
+      sdk.ext.request('/tabletop'), import(new URL('./tabletop/package-zh.js', document.baseURI).href),
+    ]);
     const systems = packages.filter(pkg => pkg.kind === 'system' && pkg.id !== 'linshe' && !pkg.error);
     modal('虚拟桌面', `<div class="world-list">
       <div class="world-example night-watch">
@@ -214,21 +221,28 @@
       }).join('')}
       <div class="world-example">
         <div><strong>回声站 · 零点来信</strong><p>内置短团　·　2 位调查员　·　双结局</p></div>
-        ${button('world-example', '创建示例世界', 'quiet-action', 'data-network')}
+        ${button('world-example', '开始回声站', 'quiet-action', 'data-network')}
       </div>
       <label>新世界名称<input id="world-name" maxlength="80" value="我的调查桌"></label>
       <label>规则系统<select id="world-system"><option value="linshe">邻舍 · 调查员</option>
-      ${systems.map(pkg => `<option value="${esc(pkg.id)}">${esc(pkg.title || pkg.id)}</option>`).join('')}</select></label>
+      ${systems.map(pkg => `<option value="${esc(pkg.id)}">${esc(packageName(pkg))}</option>`).join('')}</select></label>
+      <small id="world-system-help"></small>
       ${button('world-create', '创建并进入', 'primary', 'data-network')}
       <label>导入世界、规则系统或模块 · ZIP<input type="file" id="world-package" accept=".zip" data-network></label>
       <small>仅安装可信扩展。导入世界时会创建副本，请先安装对应的规则系统。</small></div>`);
+    const system = document.getElementById('world-system');
+    const explain = () => {
+      document.getElementById('world-system-help').textContent = packageDescription(systems.find(pkg => pkg.id === system.value) || system.value);
+    };
+    system.addEventListener('change', explain);
+    explain();
     document.getElementById('world-package').onchange = event => {
       const file = event.target.files[0];
       if (!file) return;
       work(async () => {
         const installed = await sdk.tabletop.install(file);
         await chooseWorld();
-        notice(installed.kind === 'world' ? `已导入 ${installed.title}，${installed.documents} 份文档和 ${installed.assets} 份素材` : `已导入 ${installed.title}`);
+        notice(installed.kind === 'world' ? `已导入 ${installed.title}，${installed.documents} 份文档和 ${installed.assets} 份素材` : `已导入 ${packageName(installed)}`);
       });
     };
   }
@@ -355,7 +369,7 @@
       const toggle=document.createElement('button');
       toggle.className='npc-toggle';
       toggle.textContent='AI 托管 · 关';
-      toggle.title='允许 AI 角色向当前模型提交场景名、公开参战者位置与生命、近期行动与对白、末次法术落点及自己的设定、关系和记忆';
+      toggle.title='让 AI 根据当前任务、在场角色的位置与状态、近期行动与对白、最近法术落点和自己的性格、角色卡、物品、关系与记忆决定下一步';
       toggle.onclick=e=>{
         if (!e.isTrusted) return;
         npcEnabled=!npcEnabled;
@@ -483,7 +497,7 @@
       area.innerHTML = view[part](data);
       area.scrollTop = part === 'briefing' ? 0 : scroll;
     }
-    document.getElementById('scenario-count').textContent = `${data.scenarios.length} 个模组`;
+    document.getElementById('scenario-count').textContent = `${data.scenarios.length} 个剧本`;
     refreshBusy();
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   }
@@ -624,12 +638,48 @@
       chip.setAttribute('aria-pressed', String(field.value === suggestion));
     });
   }
+  async function prepareParty(scenario, seats, launch, options = {}) {
+    const { characterSetup } = await import(new URL('./character-setup.js', document.baseURI).href);
+    modal(options.fixedRule ? '替补角色卡' : '开团准备', '<div class="party-setup"></div>', true);
+    dialog.querySelector('.eyebrow').textContent = scenario.meta.title;
+    disposePartySetup = characterSetup(dialog.querySelector('.party-setup'), {
+      scenario, seats, sdk, esc, newOperationId, rules: catalog.characterRules, ...options,
+      submit: data => work(() => launch(data), options.fixedRule ? 'replacement' : 'start'),
+    });
+  }
   async function startSelectedScenario() {
     const { selected, canStart, scenario, keeperName } = lobbyData();
     if (!canStart) return;
-    state = await post('/start', { mode, characterNames: selected, scenarioId: scenario.id, keeperName, imagesEnabled: true });
-    draft = '';
-    render();
+    const seats = selected.map(name => ({ name }));
+    if (mode === 'investigator') seats.unshift({ name: castAssets.player.name, player: true });
+    await prepareParty(scenario, seats, async selection => {
+      state = await post('/start', { mode, characterNames: selected, scenarioId: scenario.id, keeperName, ...selection });
+      draft = '';
+      closeModal();
+      render();
+    }, { keeperName: mode === 'investigator' ? keeperName : '你' });
+  }
+  async function startAdventure(adventure) {
+    const night = adventure === 'night-watch';
+    const title = night ? '夜巡 · 倒流的星河' : '回声站 · 零点来信';
+    const seats = (night ? ['守望者', '旅人', '星术师'] : ['许宁', '周遥']).map(name => ({ name }));
+    await prepareParty({ id: adventure, meta: { title } }, seats, async selection => {
+      const result = await post('/tabletop/create', { title, system: 'linshe', adventure, ...selection });
+      await openWorld(result.sessionId);
+    }, { adventure: true });
+  }
+  async function introduceReplacement() {
+    const characterName = replacementName;
+    if (!state.ruleset) {
+      state = await post('/replacement', { characterName });
+      render();
+      return;
+    }
+    await prepareParty({ meta: { title: state.title } }, [{ name: characterName }], async ({ cards }) => {
+      state = await post('/replacement', { characterName, card: cards[0] });
+      closeModal();
+      render();
+    }, { fixedRule: state.ruleset, sessionId: state.sessionId });
   }
   function jumpToParty() {
     const heading = document.getElementById('party-title');
@@ -682,9 +732,11 @@
   }
   function showRules() {
     modal('规则说明', `<dl class="lobby-rules">
-      <div><dt>守秘人（KP）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在 KP 控制台发起临时检定。</dd></div>
-      <div><dt>调查员（PL）</dt><dd>你以酒馆设置中的玩家身份调查。选择一位角色担任守秘人，也可邀请其他角色当 AI 队友。</dd></div>
-      <div><dt>技能检定</dt><dd>通常掷 D20，点数加技能修正后需达到目标值 10／14／18。优势取两骰高值，劣势取低值。D100 按百分比判定，点数不高于目标值即通过。</dd></div>
+      <div><dt>守秘人（主持人）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在守秘人面板发起临时检定。</dd></div>
+      <div><dt>调查员（玩家）</dt><dd>选一位酒馆角色主持，再决定邀请谁当队友。点「车卡与开团」选择规则，为每个人创建、导入或挑选剧本预设角色。</dd></div>
+      <div><dt>AI 车卡</dt><dd>写一句你想扮演的人，AI 会按剧本生成背景和数值。勾选「AI 进阶车卡」后，七版会分配职业点与兴趣点，五版会按职业和等级推荐能力。队友可以按原有人设生成。开团前都能手动修改。</dd></div>
+      <div><dt>克苏鲁的呼唤 · 第七版</dt><dd>适合悬疑调查。掷百分骰，点数越小越好。侦查 60 时，普通难度掷出 60 以内就通过，困难需要 30 以内，极难需要 12 以内。</dd></div>
+      <div><dt>龙与地下城 · 第五版</dt><dd>掷二十面骰，加上属性调整值和熟练加值，合计达到 10／15／20 就通过。优势取两骰较高值，劣势取较低值。恐怖剧本另用百分骰检定理智。</dd></div>
       <div><dt>生命与理智</dt><dd>生命（HP）或理智（SAN）归零时角色退场。仍可引入替补或继续推进结局。</dd></div>
       <div><dt>音乐</dt><dd>Dark Walk、Gloom Horizon — Music by Kevin MacLeod (incompetech.com)，CC BY 3.0。</dd></div>
     </dl>`);
@@ -1029,8 +1081,10 @@
       const form = dialog.querySelector('.check-form');
       const value = id => form.querySelector('#' + id).value;
       const dice = value('check-dice');
+      const assist = form.querySelector('#check-assist');
       request = { skill: value('skill'), difficulty: value('difficulty'), dice, mode: dice === 'd20' ? value('check-mode') : 'normal', secret,
-        ...(form.dataset.log ? { actionLogId: form.dataset.log } : { targetChar: form.dataset.target || value('check-target') }) };
+        ...(form.dataset.log ? { actionLogId: form.dataset.log, assist: Boolean(assist?.checked && assist.dataset.skill === value('skill')) }
+          : { targetChar: form.dataset.target || value('check-target') }) };
     }
     const result = await retryablePost('/roll', request);
     const roll = result.roll; delete result.roll; state = result;
@@ -1159,9 +1213,19 @@
         root.querySelector('#target .selected')?.focus({ preventScroll: true });
         return;
       }
-      if (group.id === 'skill' && previous !== group.value && [previous, group.value].includes('理智')) {
-        const dice = group.value === '理智' ? 'd100' : 'd20';
-        dialog.querySelector(`#check-dice [data-value="${dice}"]`).click();
+      if (group.id === 'skill' && previous !== group.value) {
+        const assist = dialog.querySelector('#check-assist');
+        if (assist) {
+          assist.disabled = assist.dataset.skill !== group.value;
+          if (assist.disabled) assist.checked = false;
+        }
+        if (![previous, group.value].includes('理智')) return;
+        const dice = state.ruleset === 'coc7' || group.value === '理智' ? 'd100' : 'd20';
+        if (state.ruleset) {
+          dialog.querySelector('#check-dice').value = dice;
+          for (const row of dialog.querySelectorAll('[data-d20]')) row.hidden = dice !== 'd20';
+          dialog.querySelector('[data-action="manual-roll"]').textContent = '掷 ' + dice.toUpperCase();
+        } else dialog.querySelector(`#check-dice [data-value="${dice}"]`).click();
       }
       if (group.id === 'check-dice') {
         for (const row of dialog.querySelectorAll('[data-d20]')) row.hidden = group.value !== 'd20';
@@ -1200,9 +1264,8 @@
     if (action === 'describe-action') {
       const declaration = state.declaration;
       if (!declaration || declaration.logId !== el.dataset.log) return;
-      const actor = state.investigators.find(person => person.name === declaration.actor);
       modal(declaration.roll ? '描述检定结果' : '直接描述结果',
-        `<p class="field-note">${esc(actor.name)} · ${esc(declaration.reason)}</p>
+        `${view.declarationSummary(state, declaration)}
         ${declaration.roll ? view.rollCard(declaration.roll, !declaration.roll.logId) : ''}
         <label for="action-result">行动结果</label><textarea id="action-result" rows="3" maxlength="3000" required></textarea>
         <div class="dialog-footer">${view.turnButton('submit-ruling', '发布结果', 'primary', `data-log="${esc(declaration.logId)}"`)}</div>`);
@@ -1315,16 +1378,8 @@
             ${button('world-confirm-delete','永久删除','danger',`data-id="${esc(el.dataset.id)}" data-network`)}</div>`);
           break;
         case 'world-confirm-delete': await sdk.save.delete(el.dataset.id); await chooseWorld(); break;
-        case 'world-night-watch': {
-          const result = await post('/tabletop/create', { title: '夜巡 · 倒流的星河', system: 'linshe', adventure: 'night-watch' });
-          await openWorld(result.sessionId);
-          break;
-        }
-        case 'world-example': {
-          const result = await post('/tabletop/create', { title: '回声站 · 零点来信', system: 'linshe', adventure: 'echo-station' });
-          await openWorld(result.sessionId);
-          break;
-        }
+        case 'world-night-watch': await startAdventure('night-watch'); break;
+        case 'world-example': await startAdventure('echo-station'); break;
         case 'start': await startSelectedScenario(); break;
         case 'load': {
           const [savedState] = await Promise.all([readState(el.dataset.id), refreshCastAssets()]);
@@ -1400,7 +1455,7 @@
           closeModal();
           break;
         }
-        case 'replacement': state = await post('/replacement', { characterName: replacementName }); render(); break;
+        case 'replacement': await introduceReplacement(); break;
         case 'retry-image': {
           acceptState(await post('/retry-image', { jobId: el.dataset.id }));
           if (dialog.dataset.imageCollection) closeModal();

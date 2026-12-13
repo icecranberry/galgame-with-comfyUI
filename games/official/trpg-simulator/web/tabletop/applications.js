@@ -2,6 +2,8 @@ import { Collection, Hooks, mergeObject, randomID } from './core.js';
 import { loadScript } from './packages.js';
 import { registerTextEditor, richText } from './text.js';
 import { prepareCompendiumBrowserPart } from './package-ux.js';
+import { entryName, localizeCocPart } from './sheet-zh.js';
+import { ruleName } from './rules-zh.js';
 import { Hotbar } from './macros.js';
 import { Sidebar } from './sidebar.js';
 
@@ -58,9 +60,10 @@ async function loadTemplates(paths) {
 }
 async function renderTemplate(path, context) {
   const template = await getTemplate(path);
-  if (path === 'systems/dnd5e/templates/compendium/browser-entry.hbs' && context.entry?.img?.startsWith('icons/')) {
-    const img = context.entry.uuid?.includes('.Actor.') ? './icons/actor.svg' : './icons/item.svg';
-    context = { ...context, entry: { ...context.entry, img } };
+  if (path === 'systems/dnd5e/templates/compendium/browser-entry.hbs' && context.entry) {
+    const entry = { ...context.entry, name: ruleName('dnd5e', context.entry.name) };
+    if (entry.img?.startsWith('icons/')) entry.img = entry.uuid?.includes('.Actor.') ? './icons/actor.svg' : './icons/item.svg';
+    context = { ...context, entry };
   }
   return template(context, {
     allowedProtoProperties: { id: true, uuid: true, documentName: true, isOwner: true, visible: true,
@@ -90,6 +93,7 @@ function HandlebarsApplicationMixin(Base) {
         node.classList.add(...part.classes || []);
         node.dataset.applicationPart = id;
         if (part.template.startsWith('systems/dnd5e/templates/compendium/browser-')) prepareCompendiumBrowserPart(id, node);
+        if (part.template.startsWith('systems/CoC7/templates/')) localizeCocPart(part.template, node, data);
         rendered.set(id, node);
       }
       return rendered;
@@ -478,7 +482,13 @@ export class DocumentSheetV2 extends ApplicationV2 {
       else image.onerror = placeholder;
     }
   }
-  get title() { return this.document.name; }
+  get title() {
+    const doc = this.document;
+    if (game.system.id === 'CoC7' && doc.documentName === 'Item' && ['skill','occupation','archetype','setup'].includes(doc.type)) {
+      return ruleName('CoC7', doc.name);
+    }
+    return doc.name;
+  }
   async _prepareContext(options) {
     return { ...await super._prepareContext(options), document: this.document, system: this.document.system, editable: this.isEditable };
   }
@@ -553,6 +563,10 @@ class ActorSheetV2 extends DocumentSheetV2 {
 
 // Packs without a registered item sheet still have a readable, immutable entry.
 class CompendiumItemSheet extends DocumentSheetV2 {
+  get title() {
+    const name = ruleName(game.system.id, this.document.name);
+    return name === this.document.name ? name : `${name} · ${this.document.name}`;
+  }
   _renderHTML() {
     const item = this.document;
     if (!item.visible) throw new Error('当前席位不能访问此资料');
@@ -560,7 +574,8 @@ class CompendiumItemSheet extends DocumentSheetV2 {
     const system = item.system ?? {};
     const type = game.i18n.localize(CONFIG.Item.typeLabels[item.type] ?? item.type);
     const source = system.source?.value || system.source?.book || game.packs.get(item.pack)?.title;
-    const level = Number.isFinite(system.level) ? `等级 ${system.level}` : '';
+    const spell = game.system.id === 'dnd5e' && item.type === 'spell';
+    const level = Number.isFinite(system.level) ? (spell ? system.level ? `${system.level} 环` : '戏法' : `等级 ${system.level}`) : '';
     const labels = item.labels?.description;
     body.append(element('p', [type, level, labels?.range, source].filter(Boolean).join(' · ')));
     const description = system.description?.value ?? system.description ?? item.description;
@@ -816,7 +831,7 @@ export function registerApplications(defaultSheet, quickSheet) {
     async _renderHTML() {
       const body = element('div');
       for (const doc of await this.collection.getDocuments()) {
-        const button = action(doc.name, () => doc.sheet.render(true));
+        const button = action(entryName(this.collection, doc.name), () => doc.sheet.render(true));
         button.dataset.documentId = doc.id;
         body.append(button);
       }

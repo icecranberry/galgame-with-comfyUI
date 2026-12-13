@@ -18,6 +18,8 @@
 .quick-character strong { display:block; color:#ffe2ad; font: bold 24px Georgia,serif; padding:7px; }
 .quick-character .quick-checks button { border:1px solid #638982; background:#142832; color:#c5f9ed; transition:box-shadow .2s,transform .2s; }
 .quick-character .quick-checks button:hover { box-shadow:inset 0 0 16px #52ead641; transform:translateY(-2px); }
+.quick-character details > summary { color:#f5d398; cursor:pointer; margin-block:10px; }
+.quick-character details[open] > .quick-checks { animation:enter .3s both; }
 .quick-character .editor label { display:grid; gap:4px; min-width:0; }
 .quest-panel { color:#d6f4ff; background:linear-gradient(112deg,#122539,#155157); padding:11px 14px; margin:8px 0; border-radius:8px; font-size:13px; }
 .quest-panel summary { cursor:pointer; color:#a7f6ff; font-weight:bold; }
@@ -303,6 +305,14 @@ form.light-editor button.primary { position: sticky; bottom: 0; }
 .application > .window-content:has(.journal-pages) { overflow: auto; }
 .journal-pages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .journal-pages nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.journal-pages.coc-guide { gap: 12px; line-height: 1.8; }
+.coc-guide select { width: 100%; padding: 7px 10px; color: var(--ink); border: 1px solid var(--rule); border-radius: 5px; }
+.coc-guide article { animation: enter .3s both; }
+.coc-guide h3 { margin: 0; color: var(--rust); font-size: 18px; }
+.coc-guide p { margin: .65em 0; }
+.coc-guide summary { cursor: pointer; color: var(--rust); }
+.coc-guide details { border-top: 1px solid var(--rule); padding-top: 10px; overflow-wrap: anywhere; }
+.coc-guide details[open] > :not(summary) { animation: enter .3s both; }
 .journal-pages img { max-width: 100%; max-height: 52dvh; object-fit: contain; margin: auto; }
 .journal-text { line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
 .journal-text p { margin-bottom: .55em; }
@@ -401,7 +411,17 @@ textarea { resize: vertical; min-height: 105px; }
 .dice-group .success { background: #d2e3d5; color: #174839; }
 .dice-group .failure { background: #f7d7c9; color: var(--rust); }
 small { color: #665744; }
-.package-plan { white-space: pre-line; overflow-wrap: anywhere; }
+.system-intro { color:#f6edda; background:linear-gradient(125deg,#22444a,#172f37); padding:14px 16px; border-radius:8px; box-shadow:inset 0 2px #e4bf7a; }
+.system-intro h3 { color:#ffdc9e; }
+.system-intro p { margin:6px 0; line-height:1.7; }
+.system-intro small { color:#c1e0dc; }
+.package-entry { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:3px 8px; border-bottom:1px solid var(--rule); padding-bottom:10px; cursor:pointer; }
+.package-entry:has(:disabled) { cursor:default; }
+.package-entry input { margin:0; accent-color:var(--rust); }
+.package-entry small:nth-child(n+4) { grid-column:2/-1; font-size:13px; }
+.package-entry:has(:checked) strong { color:#176257; }
+.package-help, .package-plan { display:block; color:#665744; font-size:13px; }
+.package-plan { white-space:pre-line; overflow-wrap:anywhere; }
 .package-warning { color: var(--rust); font-weight: bold; }
 .application { position: fixed; z-index: 4; inset: 0; margin: auto; width: min(440px,94vw); height: fit-content; max-height: 88dvh; display: flex; flex-direction: column; background: var(--paper); box-shadow: 0 15px 80px #0008; border-radius: 7px; animation: enter .3s both; }
 .application header { justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--rule); }
@@ -489,4 +509,13 @@ small { color: #665744; }
 }
 @media (prefers-reduced-motion:reduce) {
   main.sidebar-collapsed > #sidebar { transform:none; }
+}
+.character-features { margin-block: 6px 12px; padding-block: 7px; border-block: 1px solid var(--rule); font-size: 13px; }
+.character-features summary { cursor: pointer; color: var(--rust); font-weight: 600; }
+.character-features small { display: block; font-size: 12px; font-weight: 400; }
+.character-features p { margin-top: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .character-features::details-content { interpolate-size: allow-keywords; overflow: clip; block-size: 0; opacity: 0;
+    transition: block-size .3s, opacity .3s, content-visibility .3s allow-discrete; }
+  .character-features[open]::details-content { block-size: auto; opacity: 1; }
 }

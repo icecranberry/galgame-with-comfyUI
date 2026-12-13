@@ -10,6 +10,7 @@ import { regionDocuments, moveToken } from './regions.js';
 import { tokenPosition, tokenCenter } from './region-geometry.js';
 import { withEffectSource } from './vfx.js';
 import { usesCoC7, initiative } from './coc-encounter.js';
+import { initiativeFormula } from './check-rules.js';
 
 // Keep deletion operators meaningful across the document JSON boundary.
 function serializeChanges(key, value) {
@@ -593,7 +594,7 @@ class Combatant extends Document {
   get actor() { return this.token?.actor ?? game.actors.get(this.actorId); }
   get token() { return game.scenes.get(this.parent.scene)?.tokens.get(this.tokenId); }
   getInitiativeRoll(formula) {
-    return new Roll(formula || CONFIG.Combat.initiative?.formula || '1d20', this.actor?.getRollData());
+    return new Roll(formula || initiativeFormula(this.actor), this.actor?.getRollData());
   }
   get isDefeated() { return Boolean(this.defeated); }
 }

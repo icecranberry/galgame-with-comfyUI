@@ -1,4 +1,5 @@
 import { depart, inspectPlatform, platformPanel } from './finale.js';
+import { investigationDice, skillName } from '../../check-rules.js';
 const id = 'echo-station';
 const sceneId = 'echoPlatform0001';
 // A train of light crosses the disused tracks once every thirteen seconds.
@@ -60,6 +61,11 @@ const locations = [
   { key: 'brief', label: '邮筒' },
 ];
 
+function siteSkill(site) {
+  const actor = canvas.tokens.controlled[0]?.actor ?? game.user.character ?? canvas.tokens.placeables[0]?.actor;
+  return skillName(actor, site.skill);
+}
+
 // A system-independent region behavior. Entering the room gives a public
 // sensory hint. Only an explicit investigation can reveal a clue.
 class StationAtmosphere extends foundry.data.regionBehaviors.RegionBehaviorType {
@@ -108,7 +114,7 @@ class InvestigationLog extends HandlebarsApplicationMixin(ApplicationV2) {
       data.sites = locations.map(site => ({
         key: site.key, label: site.label, done: found.includes(site.key),
         hint: found.includes(site.key) ? site.clue || '信的去向已经决定。' :
-          site.skill ? '靠近标注后检定「' + site.skill + '」。' : '调查完两侧房间后回到邮筒旁。',
+          site.skill ? '靠近标注后检定「' + siteSkill(site) + '」。' : '调查完两侧房间后回到邮筒旁。',
       }));
     }
     if (part === 'records') {
@@ -155,13 +161,14 @@ async function investigate() {
   working = true;
   try {
     if (site.skill) {
-      const { roll, target, success: passed } = await token.actor.rollSkill(site.skill, { dice: 'd100', token, create: false });
-      await roll.toMessage({ speaker: ChatMessage.getSpeaker({ token }), flavor: site.label + ' · ' + site.skill, flags: { [id]: { site: site.key } },
-        content: roll.total + ' / ' + target + (passed ? ' · 成功。' : ' · 花了一分钟才找到。') + site.clue });
+      const { roll, target, total, displaySkill, content, success: passed } = await token.actor.rollSkill(site.skill,
+        { dice: investigationDice(token.actor, site.skill), token, create: false });
+      await roll.toMessage({ speaker: ChatMessage.getSpeaker({ token }), flavor: site.label + ' · ' + displaySkill, flags: { [id]: { site: site.key } },
+        content: content + (passed ? '。' : '，花了一分钟才找到。') + site.clue });
       if (!passed) await game.time.advance(60);
       ui.notifications.info(site.clue, { scene: sceneId });
       if (scene === canvas.scene && token.visible) {
-        void canvas.interface.createScrollingText(token.center, site.skill + ' ' + roll.total + ' / ' + target +
+        void canvas.interface.createScrollingText(token.center, displaySkill + ' ' + total + ' / ' + target +
           (passed ? '　成功' : '　耗时 +1 分钟'), {
           anchor: CONST.TEXT_ANCHOR_POINTS.BOTTOM, distance: 76, duration: 2300,
           textStyle: { fill: passed ? '#92ffda' : '#ffd084', fontSize: 20 },
@@ -201,7 +208,7 @@ Hooks.on('renderActorDirectory', (_app, panel) => {
     const item = document.createElement('li');
     const done = found.includes(location.key);
     if (done) item.className = 'done';
-    item.textContent = (done ? '✓　' : '◇　') + location.label + '　' + (done ? '已调查' : location.skill || '决定信的去向');
+    item.textContent = (done ? '✓　' : '◇　') + location.label + '　' + (done ? '已调查' : siteSkill(location) || '决定信的去向');
     tasks.append(item);
   }
   const read = document.createElement('button');

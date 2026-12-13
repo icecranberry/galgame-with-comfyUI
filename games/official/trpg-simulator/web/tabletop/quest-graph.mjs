@@ -54,6 +54,7 @@ export function arrive(routes,source,destination,replay) {
 export function resetRoute(q) {
   q.history=[];
   q.cursor=0;
+  delete q.assist;
   if (q.requireArrival && q.arrival) q.arrival.index=0;
   else delete q.arrival;
 }

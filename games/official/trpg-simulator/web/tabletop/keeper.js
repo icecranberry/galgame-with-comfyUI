@@ -2,6 +2,7 @@ import { Hooks } from './core.js';
 import { showPercentile, showChapter } from './percentile.js';
 import { sceneData } from './world.js';
 import { traversal } from './navigation.js';
+import { ruleName } from './rules-zh.js';
 
 const names = { str: '力量', con: '体质', siz: '体型', dex: '敏捷', app: '外貌', int: '智力', pow: '意志', edu: '教育' };
 const own = message => message._source.author === game.userId && !message.whisper?.length && !message.blind;
@@ -126,7 +127,7 @@ function checks(actor) {
   }
   for (const skill of actor.items.filter(item => item.type === 'skill')) {
     if (skill.system.value > 0 && actor.items.filter(i => i.type === 'skill' && i.name === skill.name).length === 1) {
-      list.push({ key: skill.uuid, label: skill.name });
+      list.push({ key: skill.uuid, label: ruleName('CoC7', skill.name) });
     }
   }
   return list;
@@ -177,15 +178,19 @@ function check(actor, option, action, site, mission) {
       Hooks.off('createChatMessage', post);
     }
     function fail(error) { cleanup(); reject(error); }
-    Promise.resolve().then(() => Object.hasOwn(names,option.key)
-      ? actor.characteristicCheck(option.key, true) : actor.skillCheck(option.label, true)).catch(fail);
+    Promise.resolve().then(() => {
+      if (Object.hasOwn(names, option.key)) return actor.characteristicCheck(option.key, true);
+      const skill = actor.items.find(item => item.uuid === option.key);
+      if (!skill) throw new Error('技能已变更，请重新选择');
+      return actor.skillCheck(skill.name, true);
+    }).catch(fail);
   });
 }
 
 let busy = false;
 export async function keeperCommand({ method, actorId, key, action, id, narration, result, manualEntry, sceneId, plate, site, book, plan, mission }) {
   if (!game.ready || !game.user.isGM || game.system.id !== 'CoC7' || game.linshe.campaign || game.linshe.safeMode ||
-      !game.CoC7?.messageResults) throw new Error('请等待 CoC7 世界就绪');
+      !game.CoC7?.messageResults) throw new Error('请等待克苏鲁世界就绪');
   if (busy) throw new Error('请等待上次检定完成');
   busy = true;
   try {
@@ -382,7 +387,7 @@ export async function keeperCommand({ method, actorId, key, action, id, narratio
     }
     if (pending) throw new Error('还有一项检定尚未发布');
     const actor = game.actors.get(actorId);
-    if (!actor) throw new Error('请先创建或导入一位调查员或 NPC');
+    if (!actor) throw new Error('请先创建或导入一位调查员或非玩家角色');
     const list = checks(actor);
     if (method === 'choices') {
       const local = canvas.scene?.getFlag('linshe','caseLocation') && locationStory(canvas.scene);
