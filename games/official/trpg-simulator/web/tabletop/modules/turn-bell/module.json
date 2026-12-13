@@ -1,0 +1,9 @@
+{
+  "id": "turn-bell",
+  "title": "回合提醒",
+  "version": "1.0.0",
+  "socket": true,
+  "compatibility": { "minimum": "13", "verified": "14" },
+  "esmodules": ["main.js"],
+  "languages": [{ "lang": "cn", "name": "中文", "path": "cn.json" }]
+}

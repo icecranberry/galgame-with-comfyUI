@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <polygon fill="none" stroke="black" stroke-width="1.8" stroke-linejoin="round" points="16,1 31,16 16,31 1,16"/>
+  <text x="16" y="21" font-family="sans-serif" font-size="14" font-weight="bold" text-anchor="middle">8</text>
+</svg>
