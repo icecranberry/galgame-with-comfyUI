@@ -5832,29 +5832,36 @@ function addCard(state, card, { isFoil = false, random: random2 = Math.random } 
 // forge.mjs
 init_thumbnailCanvas();
 init_classes();
-var CAST_RULES = String.raw`你是《嘶啦！闪卡对决》的卡面插画师。为本次卡牌写英文原画描述。原画以角色为视觉主体，采用竖幅日系潮流丝网印刷风格、利落墨线、分色硬光和局部网点。面部靠上，两角和底部留出排印空间，画面禁止出现文字、卡框和数值。
+var CONCEPTS = ["动作最有张力的一瞬", "有前因后果的电影镜头", "把角色的标志物化成视觉隐喻", "流露真实情绪的日常瞬间", "打破现实规律的幻想", "用意外的视角重新认识角色"];
+var CAST_RULES = String.raw`你是《嘶啦！闪卡对决》的日系游戏主视觉插画师。为一张值得收藏的竖版卡写英文原画描述。缩到卡牌大小，仍要一眼认出主角，看懂此刻的情绪，记住一个独属于这个角色的画面。
 
-【人物提示词】凡是有人物的英文段落，第一句必须以该角色的 IP 标签 Name \(Series\) 开头。姓名和原作取自角色资料，已有英文身份标签时沿用其中的姓名和作品拼写，保留作品括号的反斜杠转义。标签必须实际写进生图字段。原创角色或资料未提供作品时，以角色英文名或罗马字姓名开头，省略作品括号，禁止杜撰 IP 或沿用示例的角色。身份之后，用完整句子依次写辨识度高的五官、瞳色、头发与标志物，本卡的服装与配饰，表情、动作与重心，最后写镜头和光线。
+【构思】在心中从六个方向各想一个不同的瞬间：${CONCEPTS.join("、")}。改变事件、姿态和镜头，避免只换颜色或道具。优先满足用户要求、系列主题、卡型和已完成图层，选最贴合角色、轮廓最清楚、最有感染力的一案。只描绘选中的瞬间，不输出过程、候选或拼图。职阶与技能仅供联想，可以完全不画战斗或装备，禁止把结算文字或数值画上去。
 
-【服装与动作】根据角色和本次卡型设计画面，有指定系列主题时融入主题。卡型服装优先于冲突的原设服装，保留角色面容、发型与身份特征。围绕指定的卡型风格自由设计，结合角色气质与职阶自行丰富配色、剪裁与配饰变化以避免同质化；有英文风格要求时保留该短语并在此基础上延展具体服饰，中文自定义卡型转写成具体英文画面。自定义卡型只决定美术，职阶与技能效果以本轮资料为准。SSR 和 UR 定格一个能看出职阶和技能的战斗动作，用视线、肩腰转动、手势与步法表现重心，加入贴合角色的少量道具或局部特效。优先用平视正面或四分之三视角，保持适度透视，确保脸和手势清楚。
+【辨识度】人物字段用角色资料里的 Name \(Series\) 开头，沿用已有英文身份标签和拼写，JSON 字符串中用双反斜杠保留转义。原创或作品未知时只用英文名或罗马字，不编造 IP。紧接着点出少数关键特征，保留年龄感、发型轮廓、瞳色、标志配饰和主色。第一型保持原设服装。换装时以本次卡型为准，保留指定英文服装短语，将中文要求转化为具体剪裁、材质与配色。让服装参与动作，避免罗列全身装备。
 
-【素材规格】白底立绘在身份标签后明确写纯白空景，结尾确认纯白留白、无景物和无投影。英文描述只写可见画面，不加标题、列表或中文。同一段内写清人物、服饰、动作与画面中其他元素的关系。`;
-var OUTPUT_RULE = "【输出格式】只返回一个合法 JSON 对象，顶层使用 {}，严格使用本档示例的字段和结构。所有指定字段必填，禁止额外字段、代码围栏、解释或其他文字。每个字段为 30–160 词、最多 1800 字符的单段英文字符串。";
+【画面】用自然英文描述一个可见的瞬间。由情绪决定景别与视角，视线、姿态与发丝或衣摆的走向共同引向一个焦点。手势简洁，交代手与物体的接触，避免遮脸。选有来源的主光，让它的颜色落在眼睛、头发和衣料上，用冷暖或明暗分出层次。写出精准线稿、丰富赛璐璐明暗与轮廓反光。单一主角占画面大部，脸和眼睛清楚、在上三分之一附近，发梢与头饰完整入镜，头顶有余量。上方两角和下四分之一安静，关键动作避开排版区。画面无文字、标志、水印、边框或界面。示例只示范写法，切勿套用示例的角色、道具或构图。`;
+var OUTPUT_RULE = "【输出格式】只返回一个合法 JSON 对象。严格使用本档示例的全部字段，禁止额外字段、代码围栏、解释或其他文字。每个字段为 30–220 词、最多 1800 字符的单段英文字符串。";
+var CUTOUT_RULE = "白底人物须明确写出 large isolated character cutout on pure white，轮廓分明、发丝边缘干净，无场景、地面、背板、投影或漂浮杂点。明暗、反光与色彩只落在主体上。";
 var SINGLE_IMAGE_OUTPUT = `${OUTPUT_RULE}
-- imagePrompt 为唯一字段。SSR 写人物与场景同框的完整战斗插画，用简洁的地点、光色与纵深托出人物。N、R、SR 写单人白底立绘。
+imagePrompt 是唯一字段。只采用本次稀有度的规格。
+- N 白底近景。用一个微表情、眼神或轻微转头体现性格，简洁干净，保留最醒目的轮廓。
+- R 白底半身。用一个生活化动作或与一件随身物的小互动讲出性格，让眼神有落点。
+- SR 白底大半身。用鲜明的动态轮廓、姿势与衣料走势表现张力，可用一处贴近主体的标志性效果。
+以上三档共用白底要求。环境或系列氛围转为服饰、动作和反射色。${CUTOUT_RULE}
+- SSR 单人全幅场景插画。让角色与环境共同构成一个事件。用近处的形状引导视线，中景放大人物，远景交代空间与光源。环境铺满四边，底部自然压暗。明确写出 full bleed environment、上方清晰的脸、头顶留白和安静的下四分之一，禁止白底、分屏或画框。
 
 完整示例（SSR）：
-{"imagePrompt":"Mara Vale has copper hair in a braid, gray eyes and a brass star pin. She lunges down the rain slick steps of an empty station, her indigo coat sweeping sideways as she drives a short spear into a bright arc. A warm overhead lamp illuminates her face against the receding blue platforms."}
+{"imagePrompt":"Mara Vale, copper braid, gray eyes, a brass swallow pin on an indigo coat. The last train has just left. Seen from inside the carriage, she runs alongside the rain-streaked window, breaking into a breathless smile as her raised palm nearly touches the glass. Her braid and coat stream back along the curve of the platform. A passing amber lamp catches her eyes and the wet brass pin against deep teal evening haze. Blurred droplets lead past her face toward distant rails. Intimate vertical portrait, clear face in the upper third, all hair in frame with room above. Full bleed environment to every edge, quiet dark lower quarter. Fine anime linework, layered cel shading, warm rim light, no text or borders."}
 
-完整示例（N、R、SR）：
-{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. She wears an indigo travel coat and carries a folded map at her hip. Shown from the front in soft light, isolated on pure white without scenery or cast shadows."}`;
+完整示例（R）：
+{"imagePrompt":"Ivo Reed, dark curls, green eyes and round glasses. He suppresses a laugh as he peers over a folded letter held against his red sweater. Soft window light grazes his curls and bounces off the paper onto his chin. Waist up, clear eyes, full hair in frame with space above. Precise lines and rich cel shading. Large isolated character cutout on pure white, no scenery, cast shadow or text."}`;
 var LAYERED_IMAGE_OUTPUT = `${OUTPUT_RULE}
-- imagePrompt 写单人白底立绘，包含服装、战斗动作、随身道具与贴身特效。
-- subjectPrompt 写与立绘匹配的独立无人背景，描述环境、光线和少量环境道具。画面中央留出人物空间，禁止写入角色、角色标签、剪影或人的倒影。
-- 两层保持相同镜头和光向。单独重做一层时，原样返回另一层的已有描述，仅改动目标层，并匹配已有素材的镜头和光向。
+UR 用同一瞬间设计两张可独立使用的素材。两段分别写明相同的机位、光源方向、主色和运动方向，不能用“同上”代替。只重做一层时原样返回已完成的另一段，按已有构图配合。
+- imagePrompt 写白底人物。让角色独有的意象与姿态组成强烈的大轮廓，可让一件标志物沿动作形成局部前景。材质、边缘光与反射光细腻，意象靠近人物、边界清楚，脱离背景也能独立成立。${CUTOUT_RULE}
+- subjectPrompt 写铺满四边的无人环境。用远景和两侧景物呼应意象，中央留给人物，底部安静偏暗。禁止人物、姓名、IP 标签、人影、人物倒影或重复绘制前景道具。
 
 完整示例（UR）：
-{"imagePrompt":"Mara Vale stands against a pure white background, with copper hair in a braid, gray eyes and a brass star pin. In an indigo coat over silver armor, she pivots on her rear foot and cuts a tight amber arc with her spear. An eye level three quarter view and hard light from the upper right show her face and grip. Isolated on pure white without scenery or cast shadows.","subjectPrompt":"An empty hilltop colonnade under a violet twilight sky, seen at eye level from a three quarter angle. Broken pale arches and drifting blue motes frame an open center, with distant mountains in cool haze and a clean band of amber light entering from the upper right. The stone steps are empty."}`;
+{"imagePrompt":"Neri, short ink blue hair, amber eyes and pearl earrings. A sudden gust lifts her ivory sleeves as she turns to follow a single long translucent silk carp curling up around her from left to right. Her delighted eyes meet its golden eye. Low angle, warm lantern light from the lower left glows through the fins and reflects on her cheeks against cool indigo folds. Precise anime linework, luminous rim light, layered cel shading. Large isolated character cutout on pure white, face high in frame, hair fully visible with space above, no scenery, cast shadows or text.","subjectPrompt":"An empty riverside festival at blue hour, seen from a low angle. Amber lanterns at the lower left cast warm light across deep indigo roof tiles. Long pennants along the outer eaves stream from left to right toward distant misty hills. Full bleed vertical anime environment, softly lit open center, quiet dark lower quarter, no figures, silhouettes or text."}`;
 var SERIES_LOOK = [
   "a sunlit elevated city crossing, acid-lime reflected light on wet concrete and wind-blown paper tickets",
   "an editorial fashion stage with chrome reflectors, crimson silk in motion and vermilion confetti",
@@ -5902,7 +5909,7 @@ function profileFor(ctx, card) {
 }
 function validPrompt(text2) {
   const words = typeof text2 === "string" && text2.match(/[a-z]+/gi);
-  return words && words.length >= 30 && words.length <= 160 && text2.length <= 1800 && !/[\u3400-\u9fff]/u.test(text2);
+  return words && words.length >= 30 && words.length <= 220 && text2.length <= 1800 && !/[\u3400-\u9fff]/u.test(text2);
 }
 function readEtching(raw, card) {
   const value = JSON.parse(raw);
@@ -5922,9 +5929,11 @@ ${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
     `角色「${card.characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
     card.seriesTheme ? `用户指定系列主题：${card.seriesTheme}` : "",
     `卡型「${card.formPrefix}」。${card.formDescription ? `用户自定义卡型描述：${card.formDescription}` : isDefaultForm(card) ? `卡型风格要求：${COSTUME[card.formPrefix]}（请直接使用角色自己的默认外观与原设服装，不额外换装）。` : outfit ? `卡型风格要求：${outfit}` : "服装由本次系列主题决定，省略默认卡型服装。"}`,
-    `职阶为${classNames[card.classId]}（${card.classId}），技能「${card.skillName || ""}」的实际结算效果为「${card.skillEffect}」。`
+    `仅供灵感，允许略过：${classNames[card.classId] || card.classId}，技能「${card.skillName || ""}」。`
   ].filter(Boolean).join("\n");
+  const hasDirection = requirements.subject || layered && (requirements.background || requirements.currentSubject || requirements.currentBackground);
   const customTask = [
+    hasDirection ? "" : `若多个构思同样合适，本次可优先考虑「${CONCEPTS[Math.floor(Math.random() * CONCEPTS.length)]}」。`,
     requirements.subject ? `用户对${card.rarity === "SSR" ? "插画" : "立绘"}的额外要求：${requirements.subject}。请落实到 imagePrompt。` : "",
     layered && requirements.background ? `用户对背景的额外要求：${requirements.background}。请落实到 subjectPrompt。` : "",
     layered && requirements.currentSubject ? `已完成的人物层描述：${requirements.currentSubject}。请在 imagePrompt 原样返回，本次只重做背景。` : "",
@@ -5961,15 +5970,21 @@ function fallbackBrief(card, appearance) {
   if (!appearance || !/[a-z]{3}/i.test(appearance) || /[\u3400-\u9fff]/u.test(appearance)) return {};
   const outfit = isDefaultForm(card) ? "" : COSTUME[card.formPrefix] || "a costume matching the series";
   const wearing = outfit ? ` wearing ${outfit}` : "";
-  const subject = `Single portrait of ${appearance}${wearing}, dynamic three-quarter pose, clean anime screenprint, precise contours, warm side lighting, isolated on pure white, no cast shadow, objects or lettering.`;
-  const setting = card.seriesTheme === "" ? "a quiet arena with scenery suited to the card form" : SERIES_LOOK[(card.seriesId - 1) % 4];
-  if (usesCutout(card.rarity)) return { prompt: subject };
-  const combatPose = "Eye-level three-quarter view with natural perspective. The lead foot plants in a low fighting stance, shoulders turning as one forearm sweeps up to parry. Signature accessories swing with the turn; a short arc of light follows the blocking arm.";
-  if (card.rarity === "UR") return {
-    prompt: `An unoccupied environment set in ${setting}. Eye-level cinematic illustration, warm side lighting from the right, open center, no people, portraits, silhouettes or letters.`,
-    subjectPrompt: `Single figure, ${appearance}${wearing}. ${combatPose} Clean anime screenprint, crisp ink contours, warm light from the right, isolated on pure white without scenery, cast shadows or lettering.`
+  const portrait = `${appearance}${wearing}. Large vertical portrait, clear eyes in the upper third, all hair in frame with room above. Fine anime linework, rich cel shading, luminous rim light.`;
+  const cutout = "Isolated on pure white, crisp contours, no scenery, cast shadow or text.";
+  const poses = {
+    N: "Close portrait, a hint of recognition in the eyes, gentle side light across the cheek.",
+    R: "Waist up, turning toward a familiar voice with a half smile, warm light catching the eyes.",
+    SR: "A sudden turn into the wind, a sweeping diagonal silhouette traced by a narrow arc of amber light."
   };
-  return { prompt: `Illustration of ${appearance}${wearing} in ${setting}. ${combatPose} Nearby props scatter from the impact, layered cinematic depth, detailed anime screenprint, warm rim lighting, full bleed, no letters or borders.` };
+  if (usesCutout(card.rarity)) return { prompt: `${portrait} ${poses[card.rarity]} ${cutout}` };
+  const setting = SERIES_LOOK[(card.seriesId - 1) % SERIES_LOOK.length] || SERIES_LOOK[0];
+  const lighting = "Slight low angle, amber backlight from the upper right, cool reflected light from below.";
+  if (card.rarity === "UR") return {
+    prompt: `Empty panoramic view of ${setting}. ${lighting} Full bleed vertical anime environment, open center, subdued dark lower quarter, no people, silhouettes, reflections of people or text.`,
+    subjectPrompt: `${portrait} Suspended mid-turn, eyes following a single translucent ribbon of light curling around the shoulders and lifting toward the upper right. ${lighting} ${cutout}`
+  };
+  return { prompt: `${portrait} A fleeting glance back in ${setting}. A gust sweeps across the foreground and lifts strands of hair into the light. ${lighting} Deep atmospheric perspective, full bleed environment to all edges, quiet dark lower quarter, no text or borders.` };
 }
 function createForge(ctx, { read, update, onPrintReady, versionPrintAssets }) {
   const ledger = ctx.holoCards?.ledger;
@@ -10426,5 +10441,5 @@ export {
   register2 as default
 };
 
-const thumbnailPrintRevision = "c27876fcafb268a891dba792bee9b11f18263df049900b1b3f45d935a2662893";
+const thumbnailPrintRevision = "e8c39806ff96106f20e7ec4731a63bc9e08e604e5e8859ad2707dff04a2f04ad";
 const thumbnailAssetVersions = {"./assets/street/saber.png":"98eada8ced4a3c2b2b3930c92d219d4fe0ddbe08112da0924906b25dbe417818","./assets/street/caster.png":"aca617766b221c837fa700fd13a68ebf0067e87df1a10c3c8f6886825435c69d","./assets/street/shielder.png":"82602226092704cd8880c7e5b468bd8e5fdb0586134d59e8e05e1516af96e012","./assets/street/ranger.png":"5b8632aa31567f05824b2fcf6565114e42c6109959df64d08805840fa24d4a77","./assets/street/ex.png":"734f73ac5ce5c7171ea16f2894a89702bb7868628e810371da77eb9ff567d701","./assets/series-1.webp":"1c0ccce5c0b9196db5d14ff860926052a2f7907ab0cd6934fcd0f053700e6e69","./assets/series-2.webp":"d4cd89ade72dc4355cf3cbc468214db1c74d54c6f56bf3a391dfb4f24671ad9b","./assets/series-3.webp":"77c9bd537ecb12e021ee62b2b7169322ca90b07eea606fd415cb302df91607ed","./assets/series-4.webp":"1954026a78bc64fb3e55e6e45e674817e15e72251cd8b68c631d972bc1dd5fd5"};

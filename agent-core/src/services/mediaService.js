@@ -32,7 +32,7 @@ import { recordCompletedImageTask } from './imageTaskRecorder.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { MEDIA_PUBLICATION_ORDER, publishMediaPostIfReady, isMediaPostPublished } from './mediaPublication.js';
 import { config } from '../config.js';
-import { extractFirstJson, repairJson } from './eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { mediaAvatarLibrary } from './mediaAvatarLibrary.js';
@@ -689,7 +689,7 @@ async function generateWeeklyIssue(outlet, manual = false) {
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
-  const draft = JSON.parse(repairJson(jsonStr));
+  const draft = parseJsonWithRepair(jsonStr);
   const p = normalizeWeeklyDraft(draft, prevVolume);
 
   // content 存一份纯文本（便于搜索与列表摘要），结构存 payload
@@ -845,7 +845,7 @@ async function generatePosterIssue(outlet, manual = false) {
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
-  const p = normalizePosterDraft(JSON.parse(repairJson(jsonStr)), prevNo);
+  const p = normalizePosterDraft(parseJsonWithRepair(jsonStr), prevNo);
 
   const batchId = `mp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const r = db.prepare(`
@@ -1102,7 +1102,7 @@ async function generatePortalIssue(outlet, manual = false) {
   });
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
-  const p = normalizePortalDraft(JSON.parse(repairJson(jsonStr)), prevIssue);
+  const p = normalizePortalDraft(parseJsonWithRepair(jsonStr), prevIssue);
 
   // content 存一份纯文本（列表摘要 / 搜索用），结构存 payload
   const plain = [
@@ -1235,7 +1235,7 @@ export async function generatePortalSection(postId, sectionKey) {
 
   const jsonStr = extractFirstJson(raw);
   if (!jsonStr) throw new Error('LLM 未返回 JSON');
-  const body = normalizeSectionBlocks(JSON.parse(repairJson(jsonStr)));
+  const body = normalizeSectionBlocks(parseJsonWithRepair(jsonStr));
 
   // 重新读 payload 再写：生成期间可能刚补进了图，直接写旧对象会把图弄丢
   const fresh = safeParse(db.prepare('SELECT payload_json FROM media_posts WHERE id = ?').get(postId)?.payload_json, null);
@@ -1325,9 +1325,7 @@ export async function generateMediaBatch({ outletId = null, count = DEFAULT_BATC
     try {
       const jsonStr = extractFirstJson(raw);
       if (!jsonStr) throw new Error('LLM 未返回完整 JSON');
-      // 合法 JSON 优先直接解析，避免修复逻辑改变原本正确的转义内容。
-      let parsed;
-      try { parsed = JSON.parse(jsonStr); } catch { parsed = JSON.parse(repairJson(jsonStr)); }
+      const parsed = parseJsonWithRepair(jsonStr);
       drafts = normalizeMediaDraft(parsed, boards, authors);
     } catch (err) {
       // 输出不完整直接报错，不重新请求模型，也不写入无图帖子。

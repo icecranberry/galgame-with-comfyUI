@@ -3,7 +3,7 @@
 import { getDb, getSystemRules, getWorldSetting } from '../../db/index.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { chatSync } from '../lorebook/runtime.js';
-import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
 import { townError } from './townEventService.js';
 import { defaultTownCapabilities, parseCharacterCapabilities } from './townCapabilities.js';
 
@@ -149,12 +149,7 @@ export function parseNpcOfferPayload(text) {
   const raw = stripFence(text);
   const json = extractFirstJson(raw);
   if (!json) throw townError('OFFER_JSON_MISSING');
-  let data;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    data = JSON.parse(repairJson(json));
-  }
+  const data = parseJsonWithRepair(json);
   const list = Array.isArray(data?.offers) ? data.offers : [];
   const out = [];
   for (const item of list) {

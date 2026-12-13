@@ -91,5 +91,5 @@ test('preserves valid JSON escapes in kaomoji and image descriptions', () => {
 test('still recovers model output containing invalid JSON escapes', () => {
   const parsed = parseMomentResponse(String.raw`{"text":"找到了","imagePrompt":"A note beside a book \(open\)."}`);
   assert.equal(parsed.text, '找到了');
-  assert.equal(parsed.imagePrompt, 'A note beside a book (open).');
+  assert.equal(parsed.imagePrompt, 'A note beside a book \\(open\\).');
 });

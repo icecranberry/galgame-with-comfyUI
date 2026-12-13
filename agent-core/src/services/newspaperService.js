@@ -21,7 +21,7 @@ import { saveBase64Image, deleteImageFileByUrl } from './imagePaths.js';
 import { config } from '../config.js';
 import { getLocalDateKey } from '../utils/localDate.js';
 import { getLightNoteWithWeather } from './timeLight.js';
-import { extractFirstJson, repairJson } from './eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { getActiveOutfits } from './outfitService.js';
 import { getActiveTownEffect } from './townWorldState.js';
@@ -376,7 +376,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     });
     const jsonStr = extractFirstJson(raw);
     if (!jsonStr) throw new Error('No JSON found in LLM response');
-    draft = normalizeNewspaperDraft(JSON.parse(repairJson(jsonStr)), { withWorldState });
+    draft = normalizeNewspaperDraft(parseJsonWithRepair(jsonStr), { withWorldState });
   } catch (err) {
     console.error('[newspaper] LLM generation failed:', err.message);
     console.log(`[newspaper] Raw LLM response:\n${raw}`);

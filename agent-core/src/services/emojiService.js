@@ -1,4 +1,5 @@
 import { DEFAULT_EMOJI_KEYS, getDb, getSystemRules, getSetting, setSetting } from '../db/index.js';
+import { repairJson } from '../utils/llmJson.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
 import { buildImageCrossRefInfo, buildCharacterAppearanceSection } from './characterPersona.js';
@@ -345,13 +346,7 @@ export function parseEmojiPromptJson(raw, char, keys = DEFAULT_EMOJI_KEYS, fixed
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    // 常见失败：模型把角色写法的 \( 原样写进 JSON 字符串，\X 不在 JSON 合法转义（" \ / b f n r t u）内；
-    // 按连续反斜杠整段修复：奇数个反斜杠且其后是白名单外字符时补一个反斜杠（\( → \\(），其余不动；
-    // 救回全部内容，而不是整体退到兜底 prompt
-    const repaired = text.replace(/(\\+)([\s\S])?/g, (m, run, c) => {
-      if (!c || run.length % 2 === 0 || /["\\\/bfnrtu]/.test(c)) return m;
-      return `${run}\\${c}`;
-    });
+    const repaired = repairJson(text);
     if (repaired !== text) {
       try {
         parsed = JSON.parse(repaired);

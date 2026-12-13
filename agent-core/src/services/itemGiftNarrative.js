@@ -10,7 +10,7 @@ import { getWorldIntegrationRule } from '../builtinRules.js';
 import { captureLlmRoute } from '../llm/llm-client.js';
 import { config } from '../config.js';
 import { prepareNarrativePrompt } from './presets/narrative.js';
-import { extractFirstJson, repairJson } from './eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { SCENE_EXPRESSION_RULES } from './eventExpressionRules.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { generateImageRaw } from './imageSkill.js';
@@ -86,12 +86,7 @@ export function buildGiftMessages(input) {
 export function parseGiftPayload(text) {
   const json = extractFirstJson(stripFence(text));
   if (!json) throw new Error('GIFT_JSON_MISSING');
-  let data;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    data = JSON.parse(repairJson(json));
-  }
+  const data = parseJsonWithRepair(json);
   const tale = String(data?.tale || '').trim();
   const prompt = String(data?.prompt || data?.imagePrompt || '').trim();
   if (!tale || !prompt) throw new Error('GIFT_PAYLOAD_INCOMPLETE');

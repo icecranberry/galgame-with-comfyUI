@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { captureLlmRoute } from '../../llm/llm-client.js';
 import { chatSync } from '../lorebook/runtime.js';
-import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
 import { getSystemRulesWithWorld, getSystemRules } from '../../db/worldRepository.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { townError } from './townEventService.js';
@@ -256,11 +256,11 @@ function parseJson(text, fallback) {
 }
 
 function parseCandidate(raw) {
-  const text = typeof raw === 'string' ? repairJson(raw) : JSON.stringify(raw);
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
   const extracted = extractFirstJson(text);
   if (!extracted) throw Object.assign(new Error('输出不是可解析的 JSON'), { code: 'GENERATION_INVALID' });
   try {
-    return JSON.parse(extracted);
+    return parseJsonWithRepair(extracted);
   } catch (err) {
     throw Object.assign(new Error(`输出 JSON 无法解析：${err.message}`), { code: 'GENERATION_INVALID' });
   }

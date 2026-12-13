@@ -16,7 +16,7 @@ import { saveBase64Image } from '../imagePaths.js';
 import { config } from '../../config.js';
 import { getTimeTag, getLightNoteWithWeather } from '../timeLight.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
-import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
 import { buildEventPromptPrefix } from '../eventExpressionRules.js';
 import { createTownNarrativeService } from './townNarrativeService.js';
 import {
@@ -286,7 +286,7 @@ ${timeTag}${locationLine}
       });
       const jsonStr = extractFirstJson(rawResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
-      eventData = JSON.parse(repairJson(jsonStr));
+      eventData = parseJsonWithRepair(jsonStr);
       if (!eventData.title || !eventData.description || !eventData.choiceA || !eventData.choiceB) {
         throw new Error('Incomplete event data from LLM');
       }
@@ -541,7 +541,7 @@ ${npcPersonaBlock(npc, playerName, playerAppearance)}` },
       });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
-      const parsed = JSON.parse(repairJson(jsonStr));
+      const parsed = parseJsonWithRepair(jsonStr);
       if (!parsed.description || !parsed.choiceA || !parsed.choiceB) throw new Error('Incomplete branch data');
       branchData = parsed;
       branchData.prompt = branchData.prompt || branchData.imagePrompt || event.prompt;
@@ -737,7 +737,7 @@ ${historyText}
     });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');
-    conclusionData = JSON.parse(repairJson(jsonStr));
+    conclusionData = parseJsonWithRepair(jsonStr);
     if (!conclusionData.summary) throw new Error('No summary generated');
   } catch (err) {
     console.error(`[townNpcEventGen] Conclusion generation failed:`, err.message);

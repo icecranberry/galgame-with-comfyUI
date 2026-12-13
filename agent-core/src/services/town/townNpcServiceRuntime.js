@@ -18,7 +18,7 @@ import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { config } from '../../config.js';
 import { captureLlmRoute } from '../../llm/llm-client.js';
 import { chatWithPreset } from '../presets/narrative.js';
-import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
 import { generateImageRaw } from '../imageSkill.js';
 import { saveBase64Image } from '../imagePaths.js';
 import { recordCompletedImageTask } from '../imageTaskRecorder.js';
@@ -175,20 +175,11 @@ export function buildMessages({ npc, offer, kind, priorTale, priorChoice, turns 
 
 export function parseServicePayload(text) {
   const raw = stripFence(text);
-  let data = null;
+  let data;
   try {
-    const jsonText = extractFirstJson(raw);
-    if (jsonText) data = JSON.parse(jsonText);
+    data = parseJsonWithRepair(extractFirstJson(raw) ?? raw);
   } catch {
-    data = null;
-  }
-  if (!data) {
-    try {
-      const repaired = repairJson(raw);
-      data = typeof repaired === 'string' ? JSON.parse(repaired) : repaired;
-    } catch {
-      data = null;
-    }
+    throw townError('SERVICE_JSON_MISSING');
   }
   if (!data || typeof data !== 'object') throw townError('SERVICE_JSON_MISSING');
 

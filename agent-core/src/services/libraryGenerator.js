@@ -5,6 +5,7 @@
  * 生成的条目不在此处落库（预览后由 routes/library.js 的 save-batch 手动入库）。
  */
 
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { chatSync } from './lorebook/runtime.js';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
@@ -36,28 +37,6 @@ function buildSystemLayers(designerPrompt, worldScope) {
   if (system1) msgs.push({ role: 'system', content: system1 });
   msgs.push({ role: 'system', content: designerPrompt });
   return msgs;
-}
-
-// 修复 LLM 输出的非法 JSON 转义
-function repairJson(text) {
-  return text.replace(/\\([^"\\\/bfnrtu])/g, '$1');
-}
-
-// 从 LLM 原始输出中提取第一个完整 JSON 对象（括号计数，防多段 JSON 拼在一起）
-function extractFirstJson(text) {
-  const start = text.indexOf('{');
-  if (start === -1) return null;
-  let depth = 0, inString = false, escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (escaped) { escaped = false; continue; }
-    if (ch === '\\') { escaped = true; continue; }
-    if (ch === '"') { inString = !inString; continue; }
-    if (inString) continue;
-    if (ch === '{') depth++;
-    else if (ch === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
-  }
-  return null; // 括号未闭合
 }
 
 function clampInt(value, min, max, fallback) {
@@ -149,7 +128,7 @@ export async function generateEventTypes(direction = '') {
   if (!jsonStr) throw new Error('生成结果不是有效的 JSON');
   let parsed;
   try {
-    parsed = JSON.parse(repairJson(jsonStr));
+    parsed = parseJsonWithRepair(jsonStr);
   } catch (err) {
     throw new Error(`生成结果 JSON 解析失败: ${err.message}`);
   }
@@ -215,7 +194,7 @@ export async function generateTopics(direction = '') {
   if (!jsonStr) throw new Error('生成结果不是有效的 JSON');
   let parsed;
   try {
-    parsed = JSON.parse(repairJson(jsonStr));
+    parsed = parseJsonWithRepair(jsonStr);
   } catch (err) {
     throw new Error(`生成结果 JSON 解析失败: ${err.message}`);
   }

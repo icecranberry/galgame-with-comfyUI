@@ -7,7 +7,7 @@ import { getDb, getSystemRules, getWorldSetting } from '../../db/index.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
 import { config } from '../../config.js';
 import { chatSync } from '../lorebook/runtime.js';
-import { extractFirstJson, repairJson } from '../eventGenerator.js';
+import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
 import { generateImageRaw } from '../imageSkill.js';
 import { saveBase64Image, imageUrlExists } from '../imagePaths.js';
 import { broadcast } from '../unifiedStreamBus.js';
@@ -175,12 +175,7 @@ export function parseStockPayload(text, plan) {
   const raw = stripFence(text);
   const json = extractFirstJson(raw);
   if (!json) throw townError('STOCK_JSON_MISSING');
-  let data;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    data = JSON.parse(repairJson(json));
-  }
+  const data = parseJsonWithRepair(json);
   const list = Array.isArray(data?.goods) ? data.goods : [];
   const out = [];
   for (const item of list) {

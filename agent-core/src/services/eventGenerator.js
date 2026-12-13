@@ -13,6 +13,7 @@
  * - concludeEvent(): 到期/完成后生成结局，存入记忆
  */
 
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { captureLlmRoute } from '../llm/llm-client.js';
 import { randomUUID } from 'node:crypto';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
@@ -513,7 +514,7 @@ ${customKeyUnderstanding}
     });
     const jsonStr = extractFirstJson(rawResult);
     if (!jsonStr) throw new Error('No JSON found in LLM response');
-    eventData = JSON.parse(repairJson(jsonStr));
+    eventData = parseJsonWithRepair(jsonStr);
     if (!eventData.title || !eventData.description || !eventData.choiceA || !eventData.choiceB) {
       throw new Error('Incomplete event data from LLM');
     }
@@ -875,7 +876,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
       });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
-      const parsed = JSON.parse(repairJson(jsonStr));
+      const parsed = parseJsonWithRepair(jsonStr);
       const branchPromptText = parsed.prompt || parsed.imagePrompt;
       if (!parsed.description || !parsed.choiceA || !parsed.choiceB) throw new Error('Incomplete branch data');
       branchData = parsed;
@@ -1105,7 +1106,7 @@ ${perspectiveRule}
     });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');
-    conclusionData = JSON.parse(repairJson(jsonStr));
+    conclusionData = parseJsonWithRepair(jsonStr);
     if (!conclusionData.summary) throw new Error('No summary generated');
   } catch (err) {
     console.error(`[eventGen] Conclusion generation failed:`, err.message);
@@ -1186,11 +1187,6 @@ function toSQLite(iso) {
   return iso.replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
 }
 
-// 修复 LLM 输出的非法 JSON 转义（image_prompt 规则中的 \( \) 等不是合法 JSON 转义）
-export function repairJson(text) {
-  return text.replace(/\\([^"\\\/bfnrtu])/g, '$1');
-}
-
 // 结局第三人称守卫：剥掉台词引号后仍残留第一人称称谓即视为跑偏（「自我」「忘我」等词不算）
 function conclusionHasFirstPerson(text) {
   if (!text) return false;
@@ -1200,22 +1196,7 @@ function conclusionHasFirstPerson(text) {
   return /我|咱/.test(stripped);
 }
 
-// 从 LLM 原始输出中提取第一个完整 JSON 对象（括号计数，防 LLM 输出多段 JSON 拼在一起）
-export function extractFirstJson(text) {
-  const start = text.indexOf('{');
-  if (start === -1) return null;
-  let depth = 0, inString = false, escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (escaped) { escaped = false; continue; }
-    if (ch === '\\') { escaped = true; continue; }
-    if (ch === '"') { inString = !inString; continue; }
-    if (inString) continue;
-    if (ch === '{') depth++;
-    else if (ch === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
-  }
-  return null; // 括号未闭合
-}
+export { extractFirstJson, repairJson } from '../utils/llmJson.js';
 
 function toISO(dt) {
   if (!dt) return dt;

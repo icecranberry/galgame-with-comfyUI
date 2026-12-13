@@ -20,6 +20,7 @@
  *   - favor     → 复用 loadAffinity/saveAffinity 直接提升亲密度
  */
 
+import { extractFirstJson as extractJsonText, parseJsonWithRepair } from '../utils/llmJson.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
@@ -140,36 +141,11 @@ export function sqliteLater(hours) {
   return new Date(Date.now() + hours * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
 }
 
-function repairJson(text) {
-  return String(text || '').replace(/\\([^"\\\/bfnrtu])/g, '$1');
-}
-
 /** 从 LLM 原始输出中截取第一个完整 JSON 对象（括号计数 + 非法转义修复），失败返回 null */
 export function extractFirstJson(text) {
-  const str = String(text || '');
-  const start = str.indexOf('{');
-  if (start < 0) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < str.length; i++) {
-    const ch = str[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) {
-        try { return JSON.parse(repairJson(str.slice(start, i + 1))); } catch { return null; }
-      }
-    }
-  }
-  return null;
+  const json = extractJsonText(String(text || ''));
+  if (!json) return null;
+  try { return parseJsonWithRepair(json); } catch { return null; }
 }
 
 // ── 宝箱 ──

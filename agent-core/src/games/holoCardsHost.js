@@ -14,6 +14,23 @@ const GAME = 'holo-card-arena';
 const SAVE = 'holo-card-arena-collection';
 const localImage = url => /^\/(?:images|avatars)\//.test(url || '') && imageUrlExists(url);
 
+const cardNegative = 'signature, watermark, text, writing, letters, logo, typography, card frame, border, UI overlay, infographic, collage, split screen, multiple views, low quality, low resolution';
+const figureNegative = 'cropped head, cropped face, blurry face, extra people, duplicate character, multiple heads, extra limbs, extra hands, bad hands, fused fingers, extra digits, disembodied hands, warped anatomy, duplicate equipment';
+const cardStyles = {
+  scene: {
+    style: 'solo, dramatic anime game key visual',
+    negativePrompt: `${cardNegative}, ${figureNegative}, plain white background, empty background`,
+  },
+  subject: {
+    style: 'solo, anime game key visual',
+    negativePrompt: `${cardNegative}, ${figureNegative}, scenery, patterned background, colored background, cast shadow on background, ground plane`,
+  },
+  background: {
+    style: 'scenic, anime game environment key visual',
+    negativePrompt: `${cardNegative}, plain white background, people, person, face, character, figure, human silhouette, human reflection, portrait`,
+  },
+};
+
 function localAsset(url) {
   let pathname;
   try { pathname = decodeURIComponent(url.split('?')[0]); } catch { return null; }
@@ -283,10 +300,13 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
       const resident = part !== 'background' && Number.isSafeInteger(card.characterId)
         ? db.prepare('SELECT loras FROM characters WHERE id=?').get(card.characterId) : null;
       const size = card.rarity === 'SSR' ? { width: 1000, height: 1456 } : { width: 832, height: 1216 };
-      return generateGameImage({ sessionId: SAVE, prompt, ...size,
-        negativePrompt: 'letters, writing, frame, playing card border, watermarks, infographic, collage, UI overlay' +
-          (part === 'background' ? ', people, person, face, character, figure' : part === 'subject' ? ', scenery, patterned background, shadows on background' : ''),
-        normalizeCountTags: false }, () => ({ loras: resident ? parseCharacterLoras(resident) : [] }),
+      const { style, negativePrompt } = cardStyles[part];
+      // Only replace the default artist on card art. NovelAI uses its own artist field.
+      const customArtist = config.comfyui.artist?.trim();
+      const artist = customArtist && customArtist !== '@ebora' ? `${style}, ${customArtist}` : style;
+      return generateGameImage({ sessionId: SAVE, ...size, negativePrompt, normalizeCountTags: false,
+        prompt: providerKey ? prompt : `${style}, ${prompt}` },
+      () => ({ artist, loras: resident ? parseCharacterLoras(resident) : [] }),
       { ...callbacks, onProgress(event) {
         if (providerKey && event.phase === 'submitted' && event.promptId) callbacks.onSubmitted?.({ providerKey, part, promptId: event.promptId });
         callbacks.onProgress?.(event);

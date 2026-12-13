@@ -4,6 +4,8 @@
 // The parser is intentionally strict about not leaking raw JSON syntax into
 // the stored post content when the model response is truncated or malformed.
 
+import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
+
 export const DEFAULT_MOMENT_IMAGE_PROMPT = 'scenic view, beautiful lighting, detailed';
 
 function emptyMoment(text = '') {
@@ -15,31 +17,6 @@ function stripCodeFence(raw) {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-}
-
-function repairInvalidEscapes(text) {
-  return text.replace(/\\([^"\\\/bfnrtu])/g, '$1');
-}
-
-function extractFirstJson(text) {
-  const start = text.indexOf('{');
-  if (start === -1) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (escaped) { escaped = false; continue; }
-    if (ch === '\\') { escaped = true; continue; }
-    if (ch === '"') { inString = !inString; continue; }
-    if (inString) continue;
-    if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return text.slice(start, i + 1);
-    }
-  }
-  return null;
 }
 
 function endsInsideString(text) {
@@ -59,13 +36,7 @@ function unescapeJsonString(value) {
 
 function tryParseJson(text) {
   try {
-    // 合法 JSON 直接解析，避免修复逻辑误伤颜文字或画面描述中已正确转义的反斜杠。
-    let parsed;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = JSON.parse(repairInvalidEscapes(text));
-    }
+    const parsed = parseJsonWithRepair(text);
     const textValue = typeof parsed?.text === 'string' ? parsed.text.trim() : '';
     if (!textValue) return null;
     return {
