@@ -111,6 +111,7 @@ app.use(cors());
 // （另需 import zlib from 'node:zlib'）：
 //   compression({ level: 1, brotli: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 } } })
 //   （gzip 263→134ms、brotli 194→58ms，平衡点抬到 ≈134 MB/s）
+app.use('/api/games/trpg-simulator/ext/tabletop/world', express.json({ limit: '32mb' }));
 app.use(express.json({ limit: '10mb' }));
 app.use('/api/photo-studio', godCommitGuard, wrapRouterAsync(photoStudioRoutes));
 

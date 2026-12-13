@@ -81,8 +81,8 @@ function inspectPackageFiles(files) {
   return { manifest, files };
 }
 
-export async function inspectZip(buffer, password) {
-  if (!Buffer.isBuffer(buffer) || buffer.length > ZIP_LIMIT || buffer.length < 22) throw bad('ZIP 无效或超过 50MB');
+export async function unpackGameZip(buffer, password, manifests, { zipLimit=ZIP_LIMIT, contentLimit=GAME_CONTENT_LIMIT }={}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length > zipLimit || buffer.length < 22) throw bad('ZIP 无效或超过 '+zipLimit/1048576+' MiB');
   // Inspect central directory before allocating uncompressed content, including
   // Unix symlinks and Windows case-insensitive filename collisions.
   let end = -1;
@@ -97,7 +97,7 @@ export async function inspectZip(buffer, password) {
     const flags = buffer.readUInt16LE(offset + 8), size = buffer.readUInt32LE(offset + 24), length = buffer.readUInt16LE(offset + 28);
     const name = buffer.subarray(offset + 46, offset + 46 + length).toString('utf8');
     const mode = (buffer.readUInt32LE(offset + 38) >>> 16) & 0xf000;
-    if (mode === 0xa000 || size > GAME_FILE_LIMIT || (total += size) > GAME_CONTENT_LIMIT) throw bad('ZIP 含符号链接或解压体积超限');
+    if (mode === 0xa000 || size > GAME_FILE_LIMIT || (total += size) > contentLimit) throw bad('ZIP 含符号链接或解压体积超限');
     inside('/game', name.replace(/\/$/, ''));
     const key = name.replace(/\/$/, '').toLowerCase();
     if (names.has(key)) throw bad('ZIP 含重名文件');
@@ -107,23 +107,26 @@ export async function inspectZip(buffer, password) {
   }
   let expanded = 0;
   const files = directory.some(entry => entry.encrypted) ? await unzipProtected(buffer, directory, password) : unzipSync(buffer, { filter: file => {
-    if (file.originalSize > GAME_FILE_LIMIT || (expanded += file.originalSize) > GAME_CONTENT_LIMIT) throw bad('ZIP 解压体积超限');
+    if (file.originalSize > GAME_FILE_LIMIT || (expanded += file.originalSize) > contentLimit) throw bad('ZIP 解压体积超限');
     inside('/game', file.name.replace(/\/$/, '')); return !file.name.endsWith('/');
   } });
   const keys = Object.keys(files);
   if (keys.length > GAME_ENTRY_LIMIT) throw bad('ZIP 条目过多');
-  const roots = keys.filter(n => n === 'game.json' || /^[^/]+\/game\.json$/.test(n));
-  if (roots.length !== 1) throw bad('ZIP 根目录或唯一外层目录中必须有一份 game.json');
-  const prefix = roots[0].slice(0, -'game.json'.length);
+  const roots = keys.filter(name => name.split('/').length <= 2 && manifests.includes(path.posix.basename(name)));
+  if (roots.length !== 1) throw bad(`ZIP 根目录或唯一外层目录中必须有一份 ${manifests.join(' 或 ')}`);
+  const prefix = roots[0].slice(0, roots[0].lastIndexOf('/') + 1);
   if (keys.some(n => !n.startsWith(prefix))) throw bad('ZIP 包含游戏目录以外的文件');
   const normalized = Object.fromEntries(keys.map(n => [n.slice(prefix.length), files[n]]));
   const seen = new Set(); let bytes = 0;
   for (const [name, file] of Object.entries(normalized)) {
     inside('/game', name);
-    if (seen.has(name.toLowerCase()) || (bytes += file.length) > GAME_CONTENT_LIMIT) throw bad('ZIP 文件重复或体积超限');
+    if (seen.has(name.toLowerCase()) || (bytes += file.length) > contentLimit) throw bad('ZIP 文件重复或体积超限');
     seen.add(name.toLowerCase());
   }
-  return inspectPackageFiles(normalized);
+  return normalized;
+}
+export async function inspectZip(buffer, password) {
+  return inspectPackageFiles(await unpackGameZip(buffer, password, ['game.json']));
 }
 export function createGameImporter(manager, {
   fetchImpl = fetch, loadGitHub = loadGitHubGameFiles, settings = { get: () => ({}), set: () => {} }, now = Date.now,

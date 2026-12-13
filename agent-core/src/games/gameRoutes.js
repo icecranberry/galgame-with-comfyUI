@@ -3,10 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import Handlebars from 'handlebars';
 import { getDb } from '../db/index.js';
 import { getSetting, setSetting } from '../db/settings.js';
 import { createGameManager } from './gameManager.js';
 import { createGameImporter } from './gameImporter.js';
+import { installTabletopPackage, packageFile, tabletopLimits } from './tabletopPackages.js';
+import { exportWorld, importWorld, mediaExtensions } from './tabletopArchives.js';
 import { githubTransport, normalizeGithubProxy } from '../services/githubTransport.js';
 import { MEDIA_DIR, inside, removeManaged, regularFile, validId, bad } from './gamePaths.js';
 
@@ -47,6 +51,46 @@ router.post('/import/zip', express.raw({ type: ['application/zip', 'application/
   try { password = decodeURIComponent(req.get('X-Game-Zip-Password') || ''); }
   catch { throw bad('ZIP 密码格式无效'); }
   res.status(201).json(await importerInstance.installZip(req.body, { replace: req.query.replace === '1', password }));
+}));
+router.post('/trpg-simulator/tabletop/install', express.raw({ type: 'application/zip', limit: tabletopLimits.zipLimit }), run(async (req, res) => {
+  const game = manager.get('trpg-simulator');
+  if (game.source !== 'official') throw bad('桌面扩展仅适用于官方跑团模拟器', 403);
+  res.status(201).json(await installTabletopPackage(game, req.body, files => importWorld(game, manager.repo, files)));
+}));
+router.get('/trpg-simulator/tabletop/:sessionId/archive', run(async (req, res) => {
+  const game = manager.get('trpg-simulator');
+  if (game.source !== 'official') throw bad('桌面仅适用于官方跑团模拟器', 403);
+  const row = manager.repo.session(game.id, validId(req.params.sessionId));
+  if (row?.state?.version !== 'tabletop-v1') throw bad('请选择独立桌面世界', 404);
+  const progress = req.query.progress === '1';
+  const buffer = await exportWorld(row, { progress });
+  res.set('Cache-Control', 'no-store').attachment((progress ? 'keeper-' : 'world-') + row.sessionId + '.zip').send(buffer);
+}));
+const mediaRoute = '/trpg-simulator/tabletop/:sessionId/assets';
+function worldMedia(req) {
+  const id = validId(req.params.sessionId);
+  const game = manager.get('trpg-simulator');
+  if (game.source !== 'official' || !manager.repo.session(game.id, id)) throw bad('桌面不存在', 404);
+  const root = inside(MEDIA_DIR, game.id + '/' + id + '/assets');
+  return { root, prefix: '/game-media/' + game.id + '/' + id + '/assets/' };
+}
+router.get(mediaRoute, run((req, res) => {
+  const { root, prefix } = worldMedia(req);
+  const files = fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isFile() && mediaExtensions.has(path.extname(entry.name).slice(1)))
+    .map(entry => prefix + encodeURIComponent(entry.name)) : [];
+  res.json({ files, dirs: [], target: prefix });
+}));
+router.post(mediaRoute, express.raw({ type: 'application/octet-stream', limit: '32mb' }), run((req, res) => {
+  const { root, prefix } = worldMedia(req);
+  const name = String(req.query.name || '');
+  const extension = path.extname(name).slice(1).toLowerCase();
+  if (!mediaExtensions.has(extension) || !Buffer.isBuffer(req.body) || !req.body.length) throw bad('请选择图片、音频或视频文件');
+  const label = path.parse(name).name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 60);
+  const filename = randomUUID() + '-' + label + '.' + extension;
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(inside(root, filename), req.body, { flag: 'wx' });
+  res.status(201).json({ path: prefix + encodeURIComponent(filename) });
 }));
 router.get('/:gameId/events', run((req, res) => {
   const id = req.params.gameId;
@@ -126,6 +170,7 @@ return router;
 export default createGameRoutes();
 
 export function mountGameAssets(app, getManager = initGames) {
+  const resolveAsset = createRequire(import.meta.url).resolve;
   const run = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res, getManager())).catch(next);
   app.get('/docs/linshe_community_game_guide.md', (_req, res) => {
     res.type('text/plain; charset=utf-8').sendFile(fileURLToPath(new URL('../../../docs/linshe_community_game_guide.md', import.meta.url)));
@@ -137,13 +182,35 @@ export function mountGameAssets(app, getManager = initGames) {
     // Serve front-end files only. Never expose server sources or scenario secrets.
     const webRoot = path.posix.dirname(game.manifest.entry);
     if ((webRoot !== '.' && !relative.startsWith(`${webRoot}/`)) || /(?:^|\/)(?:game\.json|server|scenarios|\.[^/]+|node_modules)(?:\/|$)/i.test(relative)) throw bad('游戏资源不可访问', 403);
-    const file = regularFile(game.install_path, relative);
+    const trpg = game.source === 'official' && game.id === 'trpg-simulator';
+    const tabletop = trpg && relative.startsWith('web/tabletop/');
+    if (tabletop && relative === 'web/tabletop/jquery.js') return res.sendFile(resolveAsset('jquery/dist/jquery.min.js'));
+    if (tabletop && relative === 'web/tabletop/pixi.js') {
+      return res.sendFile(path.resolve(path.dirname(resolveAsset('pixi.js-legacy')), '../dist/pixi-legacy.min.js'));
+    }
+    if (tabletop && relative === 'web/tabletop/handlebars.js') return res.sendFile(resolveAsset('handlebars/dist/handlebars.runtime.min.js'));
+    const packageAsset = tabletop && /^web\/tabletop\/(modules|systems)\//.test(relative);
+    const file = packageAsset ? packageFile(game, relative.slice('web/tabletop/'.length)) : regularFile(game.install_path, relative);
     // Older parallel-life bundles load their embedded fortune font through a data URL.
     const connect = game.source === 'official' && game.id === 'parallel-life' ? 'data:' : "'none'";
-    res.setHeader('Content-Security-Policy', `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src ${connect}; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'`);
+    const frames = trpg && relative === game.manifest.entry ? "'self'" : "'none'";
+    res.setHeader('Content-Security-Policy', `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src ${connect}; frame-src ${frames}; worker-src 'none'; form-action 'none'; base-uri 'none'`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-cache');
+    if (packageAsset && /\.css$/i.test(relative)) {
+      // Root-relative package URLs are relative to the tabletop, not the host site.
+      const css = fs.readFileSync(file, 'utf8').replace(/(url\(\s*["']?)\/(?=(?:systems|modules)\/)/gi,
+        '$1/game-assets/trpg-simulator/web/tabletop/');
+      return res.type('css').send(css);
+    }
+    if (tabletop && req.query.template === '1' && /^web\/tabletop\/(systems|modules)\/.+\.(hbs|html)$/.test(relative)) {
+      if (fs.statSync(file).size > 512 * 1024) throw bad('模板过大');
+      const key = JSON.stringify(relative.slice('web/tabletop/'.length));
+      const compiled = Handlebars.precompile(fs.readFileSync(file, 'utf8'));
+      return res.type('application/javascript').send(`Handlebars.registerPartial(${key}, Handlebars.template(${compiled}));`);
+    }
     if (path.extname(file) === '.html') {
+      if (tabletop) return res.type('html').sendFile(file);
       const gameHead = `<style>
         * { -webkit-user-select: inherit !important; user-select: inherit !important; }
         :root, [contenteditable="false" i] {
@@ -160,6 +227,15 @@ export function mountGameAssets(app, getManager = initGames) {
       const html = fs.readFileSync(file, 'utf8');
       res.type('html').send(/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => match + gameHead) : gameHead + html);
     } else res.sendFile(file);
+  }));
+  app.get('/game-media/trpg-simulator/:sessionId/assets/:filename', run((req, res, manager) => {
+    const id = validId(req.params.sessionId);
+    const filename = req.params.filename;
+    if (path.basename(filename) !== filename || !/^[a-f0-9-]{36}-[\p{L}\p{N}_-]*\.\w+$/u.test(filename) ||
+        !mediaExtensions.has(path.extname(filename).slice(1)) || !manager.repo.session('trpg-simulator', id)) throw bad('无效素材', 404);
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(regularFile(MEDIA_DIR, 'trpg-simulator/' + id + '/assets/' + filename));
   }));
   // Existing saves can still point to files created before album storage.
   app.get('/game-media/:gameId/:sessionId/:filename', run((req, res, manager) => {
