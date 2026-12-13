@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960">
+  <defs>
+    <pattern id="bed" width="44" height="120" patternUnits="userSpaceOnUse">
+      <rect width="44" height="120" fill="#17262a"/>
+      <rect x="9" y="4" width="23" height="110" rx="4" fill="#3b3834" stroke="#0e1d1f" stroke-width="4"/>
+      <path stroke="#816a51" d="M16 16v68m8-50v61"/>
+    </pattern>
+    <pattern id="stone" width="80" height="80" patternUnits="userSpaceOnUse">
+      <rect width="80" height="80" fill="#32474a"/>
+      <path fill="#3c5255" d="M40 4L76 40 40 76 4 40Z"/>
+      <path d="M0 0h80v80H0Z" fill="none" stroke="#192832" stroke-width="3"/>
+    </pattern>
+    <pattern id="boards" width="120" height="40" patternUnits="userSpaceOnUse">
+      <rect width="120" height="40" fill="#634839"/>
+      <path d="M0 1h120M0 20h120M20 20V0m67 20v20" stroke="#2e302e" stroke-width="3"/>
+      <path d="M9 27h34m27-13h41M48 7h34" stroke="#b68c65" stroke-opacity=".36" stroke-width="2"/>
+    </pattern>
+    <pattern id="strip" width="32" height="16" patternUnits="userSpaceOnUse">
+      <path d="M-6 18L8-2h17L11 18Z" fill="#d8ae5f"/>
+    </pattern>
+    <radialGradient id="vignette">
+      <stop offset=".45" stop-color="#12272b" stop-opacity="0"/>
+      <stop offset="1" stop-color="#061214" stop-opacity=".72"/>
+    </radialGradient>
+    <g id="seat" stroke="#2e231c" stroke-width="4">
+      <rect x="-91" y="-35" width="182" height="70" rx="10" fill="#936249"/>
+      <path d="M-88-17H88M-88 0H88M-88 17H88" stroke="#633f31"/>
+      <path d="M-77-38v76M77-38v76M0-38v76" stroke="#c39d62" stroke-width="7"/>
+    </g>
+    <g id="desk">
+      <rect x="-140" y="-45" width="280" height="99" rx="4" fill="#191d1e"/>
+      <rect x="-140" y="-51" width="280" height="90" rx="6" fill="#5d3e2b" stroke="#bc8552" stroke-width="5"/>
+      <rect x="-120" y="-34" width="133" height="56" rx="3" fill="#304f48" stroke="#cbac7c" stroke-width="2"/>
+      <circle cx="96" cy="-10" r="23" fill="#efe2a2" stroke="#9e7236" stroke-width="6"/>
+    </g>
+  </defs>
+  <rect width="1600" height="960" fill="#152b2d"/>
+  <rect y="0" width="1600" height="120" fill="url(#bed)"/>
+  <path d="M0 32H1600M0 90H1600" stroke="#718383" stroke-width="10"/>
+  <path d="M0 26H1600M0 84H1600" stroke="#bac4b0" stroke-width="3"/>
+  <rect y="129" width="1600" height="15" fill="url(#strip)"/>
+  <rect y="144" width="1600" height="96" fill="#465451"/>
+  <rect x="80" y="240" width="1440" height="640" fill="url(#stone)"/>
+  <path d="M80 240h400v400H80ZM1120 240h400v400h-400Z" fill="url(#boards)"/>
+  <path d="M80 240h1440v640H80Zm400 0v160m0 160v80H80m1040-400v160m0 160v80h400" fill="none" stroke="#142024" stroke-width="27"/>
+  <path d="M480 400v160M1120 400v160" stroke="#998260" stroke-width="15"/>
+  <g fill="none" stroke="#b8a778" stroke-width="3" opacity=".8">
+    <rect x="515" y="275" width="570" height="570" rx="10"/>
+    <path d="M530 290h540v540H530Z"/>
+    <circle cx="800" cy="520" r="137"/><circle cx="800" cy="520" r="124"/>
+    <path d="M800 367v306M647 520h306M700 420l200 200m0-200L700 620"/>
+  </g>
+  <use href="#desk" x="280" y="400"/><use href="#desk" x="1320" y="400"/>
+  <g transform="translate(235 382) rotate(-11)">
+    <rect width="72" height="46" fill="#e2c490"/>
+    <path d="M46 0v46M5 9h34M5 15h29M5 32h29" stroke="#8f5240" stroke-width="3"/>
+    <circle cx="58" cy="23" r="9" fill="none" stroke="#af5e4c" stroke-width="4"/>
+  </g>
+  <g transform="translate(1270 394)">
+    <rect x="-57" y="-27" width="114" height="54" rx="6" fill="#192d2f" stroke="#ac9368" stroke-width="4"/>
+    <circle cx="-29" r="17" fill="#657e76"/><circle cx="31" cy="8" r="7" fill="#e6ac65"/>
+    <path d="M0-10H46M-46-24l-21-49" stroke="#d9c48b" stroke-width="4"/>
+  </g>
+  <g transform="translate(800 520)">
+    <circle r="61" fill="#1b2928" stroke="#d9bf87" stroke-width="5"/>
+    <rect x="-39" y="-43" width="78" height="86" rx="14" fill="#a5382d" stroke="#f4a460" stroke-width="4"/>
+    <rect x="-31" y="-22" width="62" height="10" rx="3" fill="#261c1c"/>
+    <path d="M-19 0h38v25h-38ZM-19 0L0 14 19 0" fill="none" stroke="#ffe6ba" stroke-width="4"/>
+  </g>
+  <use href="#seat" x="272" y="753"/><use href="#seat" x="1328" y="753"/>
+  <use href="#seat" x="650" y="342"/><use href="#seat" x="950" y="342"/>
+  <rect width="1600" height="960" fill="url(#vignette)"/>
+  <g fill="#f8e1ad" text-anchor="middle" font-family="serif" font-weight="bold">
+    <rect x="522" y="154" width="556" height="76" rx="6" fill="#1b3331" stroke="#d7b67e" stroke-width="3"/>
+    <text x="800" y="205" font-size="38" letter-spacing="8">回声站 · 第 2 站台</text>
+    <text x="290" y="201" font-size="25" letter-spacing="6">← 出站口</text>
+    <text x="1310" y="201" font-size="25" letter-spacing="6">候车厅 →</text>
+    <text x="800" y="930" font-size="23" letter-spacing="7">ECHO STATION　•　00 13</text>
+  </g>
+</svg>

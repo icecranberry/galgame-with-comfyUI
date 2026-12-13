@@ -44,6 +44,11 @@
       "id": "s1_carriage",
       "name": "空座车厢",
       "publicDesc": "零点之后的末班列车钻进隧道，手机同时失去信号。窗外本应只有黑暗，却每过三十秒就掠过同一盏孤零零的红灯。对面座椅上留着一只还温热的纸杯，车票背面有人用铅笔写着：“下一站请别下车。”广播开始沙沙作响。",
+      "mapSites": [
+        {"name":"红灯","x":23,"y":21,"action":"我盯着窗外的红灯，计时确认它每次出现的间隔。"},
+        {"name":"纸杯","x":58,"y":43,"action":"我检查纸杯的杯沿和杯底，看看还留着什么。"},
+        {"name":"车票","x":52,"y":45,"action":"我把车票对着灯，仔细辨认背面的铅笔字和压痕。"}
+      ],
       "hiddenNotes": "车厢里其实只有你们几人，但车窗玻璃反光中偶尔会多出一个模糊的站立剪影（需侦查发现）。广播正在倒计时播报不存在的“雾津站”。",
       "imagePrompt": "empty midnight subway train interior, eerie red signal light outside dark window, warm paper cup on empty seat, moody dark lighting"
     },
@@ -51,6 +56,10 @@
       "id": "s2_driver_cab",
       "name": "锁死的驾驶室门外",
       "publicDesc": "穿过摇晃的金属连接通道，尽头是通往驾驶室的磨砂玻璃门。门内隐约透出冷绿色的仪表盘微光，却看不到任何驾驶员的身影，只有一只老式对讲机在不断重复一段走调的站名播报。",
+      "mapSites": [
+        {"name":"磨砂玻璃门","x":50,"y":32,"action":"我贴近磨砂玻璃门，观察门内光影的变化。"},
+        {"name":"对讲机","x":72,"y":37,"action":"我仔细听对讲机里的播报，记下每次重复的站名。"}
+      ],
       "hiddenNotes": "强行开锁（锁匠）或透过门缝侦查会发现驾驶台上没有驾驶员，只有一个正在逆转的时钟装置，与HO3包里的怀表同源。",
       "imagePrompt": "narrow subway train connecting corridor, frosted glass door to empty driver cabin glowing faint eerie green, dark thriller atmosphere"
     },
@@ -58,6 +67,10 @@
       "id": "s3_phantom_platform",
       "name": "不存在的终点站台",
       "publicDesc": "列车刺耳地刹停，车门缓缓滑开。门外是一座空旷得不合常理的复古地下站台，站牌上写着被黑墨涂掉一半的站名，潮湿的空气里飘来铁锈与旧报纸的味道。广播温柔地催促：“终点站到了，请所有乘客下车。”",
+      "mapSites": [
+        {"name":"站牌","x":47,"y":25,"action":"我从侧面观察站牌，试着辨认墨迹下的站名。"},
+        {"name":"车门","x":24,"y":67,"action":"我站在车门边，先观察站台边缘和列车之间的空隙。"}
+      ],
       "hiddenNotes": "如果有人直接下车会被黑暗吞没；只有识破站台幻象、毁掉或逆转驱动装置（或集齐纸杯/车票/怀表线索中断循环），列车才会重新驶回现实黎明。",
       "imagePrompt": "abandoned vintage underground subway platform in thick mist, dim flickering fluorescent lamps, ominous atmosphere, no people"
     }

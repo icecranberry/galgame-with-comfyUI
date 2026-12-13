@@ -3,7 +3,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pictureVersions = new Map();
   const image = value => /^\/(?:images|avatars|game-media)\/[\w./%?=& -]+$/.test(value || '')
-    ? pictureVersions.get(value.split('?')[0]) || value : '';
+    ? pictureVersions.get(value.split('?')[0]) || value : /^\.\/(?:ridge\/[1-5]|sets\/s\d+_[a-z_]+)\.webp$/.test(value) ? value : '';
   function refreshPicture({ base, url }) {
     if (!url || url.split('?')[0] !== base || !image(url)) return;
     pictureVersions.set(base, url);
@@ -487,7 +487,7 @@
     </footer>`;
   }
   function table(state, ui) {
-    const background = state.imageJobs.filter(j => j.status === 'done' && j.kind === 'scene' && j.sceneId === state.scene.id).at(-1);
+    const background = ui.background && { url: ui.background };
     const tabs = [{ id: 'narrative', label: '叙事流' }, ...(state.mode === 'keeper' ? [{ id: 'keeper', label: 'KP 控制台' }] : []), { id: 'clues', label: '行囊背包' },
       ...(state.hasSecretHO ? [{ id: 'ho', label: '秘密 HO' }] : []), { id: 'cards', label: '角色卡' }];
     const hoPanel = state.hasSecretHO ? `<section id="panel-ho" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-ho" ${ui.tab === 'ho' ? '' : 'hidden'}>${secretHandouts(state)}</section>` : '';
@@ -681,7 +681,7 @@
     return `<main class="lobby">
       <header class="lobby-nav">
         ${button('exit-game', `${icon('back')} 返回游戏馆`, 'lobby-nav-action', 'data-network')}
-        <div class="lobby-nav-end"><span id="scenario-count">${data.scenarios.length} 个模组</span>${button('rules', '规则说明', 'lobby-nav-action', 'data-network')}</div>
+        <div class="lobby-nav-end"><span id="scenario-count">${data.scenarios.length} 个模组</span>${button('tabletop', '虚拟桌面', 'lobby-nav-action', 'data-network')}${button('rules', '规则说明', 'lobby-nav-action', 'data-network')}</div>
       </header>
       <div class="lobby-grid">
         <section class="lobby-pane index-pane" aria-labelledby="scenario-directory-title">

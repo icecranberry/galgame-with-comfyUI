@@ -1,0 +1,10 @@
+<section class="tab" data-group="book" data-tab="records">
+  {{#each entries}}
+  <article>
+    <h3>{{name}} · {{label}}</h3>
+    <p>{{text}}</p>
+  </article>
+  {{else}}
+  <p>还没有调查记录。选中棋子，靠近标注，点击地图上方的「调查」。</p>
+  {{/each}}
+</section>

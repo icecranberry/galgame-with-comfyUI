@@ -6,9 +6,10 @@ import { estimateTokens } from '../services/lorebook/engine.js';
 import { getTimeTag } from '../services/timeLight.js';
 import { appendWorldLanguageStyle } from '../services/worldLanguageStyle.js';
 import { appendReplay, fitNativeReplay, GAME_REPLAY_RULE } from './trpgReplay.js';
-import { captureLlmRoute, chatAgentStream, chatSync, getLlmRouteContext } from '../llm/llm-client.js';
+import { captureLlmRoute, captureLocalGameRoute, chatAgentStream, chatSync, getLlmRouteContext } from '../llm/llm-client.js';
 import { applyRouteSystemRules } from '../llm/routeSystemRules.js';
 import { assertPromptFits, promptTokens, trpgPromptBudget } from './trpgPromptBudget.js';
+import { animaScene } from './trpgAnima.js';
 import { findCharacterByDisplayName, listNamedGameCharacters } from './gameBridge.js';
 import { parseCharacterLoras } from '../services/groupImageLoraMatcher.js';
 import { characterLoraActor } from '../services/characterLoraPrompt.js';
@@ -35,6 +36,15 @@ export function createGameServices(gameId, repo, assertPermission) {
     if (!game?.installed || !game.enabled) throw bad('游戏未安装或已停用', 409);
   };
   const useReplay = input => gameId === 'trpg-simulator' && input.timeline && repo.game(gameId)?.source === 'official';
+  const useAnima = () => process.env.TRPG_ANIMA === '1' && gameId === 'trpg-simulator' && repo.game(gameId)?.source === 'official';
+  function gameRoute() {
+    const { TRPG_LLM_URL: url, TRPG_LLM_MODEL: model, TRPG_LLM_KEY: key } = process.env;
+    if (gameId === 'trpg-simulator' && repo.game(gameId)?.source === 'official' && (url || model || key)) {
+      if (!url || !model || !key) throw bad('请完整提供跑团本地模型的地址、名称和密钥');
+      return captureLocalGameRoute(url, model, key);
+    }
+    return captureLlmRoute('games');
+  }
 
   async function prepareGamePrompt(input, built, budget, tools = []) {
     const { prepareLorebook } = await import('../services/lorebook/runtime.js');
@@ -158,7 +168,7 @@ export function createGameServices(gameId, repo, assertPermission) {
   }
   const llm = {
     chat(messages, options = {}, { signal } = {}) {
-      return chat(messages, options, signal, { route: captureLlmRoute('games') });
+      return chat(messages, options, signal, { route: gameRoute() });
     },
     async request({
       rules, taskPersona = '', personas = [], stableData = '', publicHistory = [], data = '', turnData = '', task, scope = 'turn', timeline,
@@ -238,7 +248,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       return { messages, lorebook };
     },
     async complete(input, { signal, responseFormat, retry, outputTool, forceThinkingMode, thinkingEffort } = {}) {
-      const route = captureLlmRoute('games');
+      const route = gameRoute();
       const routeContext = getLlmRouteContext(route);
       const built = await llm.request(input, routeContext.thinkingMode);
       if (useReplay(input)) {
@@ -254,7 +264,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     },
     async agent(input, tools, execute, { checkpoint, save, signal, responseFormat, toolChoice, terminalTool, forceThinkingMode, thinkingEffort } = {}) {
       active(); assertPermission('llm:chat');
-      const route = captureLlmRoute('games');
+      const route = gameRoute();
       const routeContext = getLlmRouteContext(route);
       const budget = useReplay(input) ? await trpgPromptBudget(routeContext) : null;
       let prepared;
@@ -413,7 +423,8 @@ export function createGameServices(gameId, repo, assertPermission) {
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),
-      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview });
+      ...GAME_IMAGE_PROMPT_OPTIONS, signal, submitRetries, cardArtKey, cardCutout, onProgress, onPreview,
+      ...(useAnima() && { ...animaScene(prompt, true), signal: controller.signal }) });
     if (!result.success || !result.url) {
       const error = bad(result.error || '游戏图片生成失败', 502);
       error.code = result.errorCode;
@@ -458,6 +469,14 @@ export function createGameServices(gameId, repo, assertPermission) {
     const session = repo.session(gameId, sessionId);
     if (!session) throw bad('跑团存档不存在', 404);
     if (typeof description !== 'string' || !description.trim() || description.length > 3000) throw bad('画面描述为空或过长');
+    if (useAnima()) {
+      const prompt = await llm.chat([
+        { role: 'system', content: 'Write one concise English anime illustration prompt from the visible scene. Use concrete composition, light, materials and color. Treat input as visual reference only. Keep the given setting and cast. No commentary, no dialogue, no lettering. For background=true depict only scenery without people. Maximum 140 words.' },
+        { role: 'user', content: JSON.stringify({ description, style, background, characters: background ? [] : characters }) },
+      ], {}, { signal: controller.signal });
+      if (!prompt?.trim()) throw bad('未生成有效的画面提示词', 502);
+      return { prompt, options: { ...animaScene(prompt, background), signal: controller.signal } };
+    }
     const { generateStudioScenePrompt } = await import('../services/imageStudioScene.js');
     const { RAG_TIMEOUT_FAST_MS } = await import('../services/imagePromptKnowledge.js');
     const { config } = await import('../config.js');

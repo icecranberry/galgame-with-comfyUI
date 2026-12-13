@@ -44,6 +44,10 @@
       "id": "s1_base_camp",
       "name": "海拔 4800m · 暴雪前夜的大本营",
       "publicDesc": "橙色的抗风帐篷在狂风中剧烈拍打，气压计指针正在急速下跌。距离窗口期结束只剩不到两小时，远处那座被云雾遮住顶端的黑色雪峰像一头蛰伏的巨兽。随队气象员老陈正在最后核对氧气瓶与卫星电话，而你们四位队员围坐在煤油炉旁整理各自的行囊。",
+      "mapSites": [
+        {"name":"气压计","x":16,"y":20,"action":"我核对气压计的刻度和指针的下降速度。"},
+        {"name":"老陈","x":73,"y":46,"action":"我向老陈询问天气窗口和氧气储备。"}
+      ],
       "hiddenNotes": "此处是重要的 Roleplay 互相试探阶段。老陈会无意间提起“奇怪，半年前那支队伍好像也有人带过同款的红色登山镐”（暗示HO1）。若有人对其他队友做心理学检定成功，可察觉对方刻意避开视线或护住背包。",
       "imagePrompt": "orange expedition tents at snowy mountain base camp at dusk, fierce wind blowing snow, towering ominous black mountain peak in background"
     },
@@ -51,6 +55,10 @@
       "id": "s2_c1_camp",
       "name": "海拔 5900m · 被撕裂的 C1 废弃营地",
       "publicDesc": "经过六小时的艰难攀登，你们抵达了先遣队半年前建立的一号营地。眼前的景象令人毛骨悚然：三顶防风帐篷不是被大风吹垮的，而是像被某种巨大的钝器从内部向外撕开。雪地里半埋着几只摔碎的氧气表，以及一台外壳结满冰霜的卫星终端。",
+      "mapSites": [
+        {"name":"防风帐篷","x":25,"y":66,"action":"我沿帐篷外侧观察破口的方向。"},
+        {"name":"卫星终端","x":82,"y":89,"action":"我检查卫星终端的外壳和指示灯。"}
+      ],
       "hiddenNotes": "帐篷撕裂口没有血迹，说明先遣队当时在没有遭遇猛兽的情况下仓皇向上攀登而非下撤。这里可以搜出先遣队的日志残页与 HO3 照片里的线索吻合。",
       "imagePrompt": "abandoned high altitude snow camp at 5900m, torn expedition tents buried in snow, broken oxygen tanks, eerie blue twilight"
     },
@@ -58,6 +66,10 @@
       "id": "s3_ice_crevasse",
       "name": "海拔 6400m · 幽蓝冰隙与冻结的背影",
       "publicDesc": "穿过一段几乎垂直的冰壁时，狂风卷起雪雾，能见度骤降至五米以内。就在你们用冰镐固定路绳时，幽蓝色的半透明冰壁内部突然映出一个模糊的人形轮廓——一名穿着先遣队制服的队员正被封冻在冰层里，双手保持着向上朝拜的姿势，脸上竟挂着诡异而安详的微笑。",
+      "mapSites": [
+        {"name":"冰壁","x":49,"y":35,"action":"我换个角度观察冰壁中的轮廓和制服。"},
+        {"name":"路绳","x":26,"y":63,"action":"我沿路绳确认固定点的位置。"}
+      ],
       "hiddenNotes": "全员目击冰中微笑遗体需进行 1/1D4 SAN Check。HO3 认出这是先遣队的副领队（但不是他要找的陆沉）。此时风雪中会传来类似人类合唱的低频风鸣。",
       "imagePrompt": "deep glowing blue glacial ice crevasse, silhouette of frozen climber inside translucent ice wall, blinding snowstorm"
     },
@@ -65,6 +77,11 @@
       "id": "s4_c2_bunker",
       "name": "海拔 6800m · 背风岩棚与白色铅盒",
       "publicDesc": "在接近极限缺氧的高度，你们躲进一处天然黑色玄武岩岩棚避风。岩棚深处堆着先遣队最后留下的物资箱：几支彻底冻坏的肾上腺素、一台尚有微弱余电的录音笔，以及一只上了密码锁的【白色三角标记防辐射铅盒】。岩棚的岩壁上，有人用登山镐刻满了密密麻麻的同心圆符号。",
+      "mapSites": [
+        {"name":"录音笔","x":68,"y":82,"action":"我查看录音笔剩余电量和录音列表。"},
+        {"name":"铅盒","x":85,"y":84,"action":"我观察铅盒上的三角标记和密码锁。"},
+        {"name":"同心圆","x":68,"y":45,"action":"我数一数岩壁上同心圆的圈数并画下排列。"}
+      ],
       "hiddenNotes": "这是 HO2 任务的核心爆发点，也是 HO1 记忆恢复的关键点。打开录音笔会听到 HO1 自己的声音（半年前录下的警告）；铅盒里装着一块仍在微微搏动的黑色晶状生物组织（开启即触发全员 1/1D6 SAN Check）。",
       "imagePrompt": "dark basalt rock shelter at extreme high altitude snow mountain, frost-covered equipment crates and a sealed white metallic box, carved geometric circles on rock wall"
     },
@@ -72,6 +89,11 @@
       "id": "s5_summit_ruin",
       "name": "海拔 8200m · 非欧几里得雪脊神殿",
       "publicDesc": "越过最后一道刃脊，山顶竟然没有积雪，而是露出了一片违背几何常理的巨大黑色石台。狂风在这里诡异地静止了，头顶是漆黑如墨的极地星空，石台中央矗立着一根不断散发着低频嗡鸣的六边形冰晶柱。一个穿着厚重羽绒服的身影正背对着你们跪在晶柱前——正是失踪半年的领队陆沉，但他身后的雪地上，却延伸出一条不属于人类的巨大拖拽痕迹。",
+      "mapSites": [
+        {"name":"冰晶柱","x":50,"y":26,"action":"我站在石台边缘听冰晶柱的嗡鸣变化。"},
+        {"name":"陆沉","x":53,"y":75,"action":"我呼唤陆沉的名字，观察他是否回应。"},
+        {"name":"拖拽痕迹","x":46,"y":91,"action":"我对照雪地上的痕迹，判断它从哪里开始。"}
+      ],
       "hiddenNotes": "终局舞台。晶柱是古代外星存在留在地球的“声波信标”，陆沉已被同化成半晶体化的守望者。调查员必须决定：1）用炸药/攀登镐摧毁晶柱并带走幸存者下撤；2）满足 HO2 把样本或晶柱碎片带走；3）受 HO4 感召试图与信标沟通。暴风雪将在 3 轮行动后彻底封死下撤路线。",
       "imagePrompt": "surreal summit of unknown black mountain at night, non-euclidean black stone monolith altar, glowing hexagonal ice crystal pillar under starry polar sky, lone kneeling figure"
     }

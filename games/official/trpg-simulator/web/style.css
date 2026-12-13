@@ -155,6 +155,7 @@ button.stage-advance:active { transform: none; }
 button.stage-advance:focus-visible { outline-color: var(--table-amber); outline-offset: -5px; }
 button.stage-advance[aria-disabled="true"] { cursor: wait; }
 
+.story-atmosphere { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; animation: enter-page .3s both; }
 .stage-cast { top: clamp(105px, 19%, 145px); z-index: 5; pointer-events: none; }
 .cast-portrait {
   position: absolute;
