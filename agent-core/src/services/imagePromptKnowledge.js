@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
-import { containsExplicitAdultContent } from '../db/imagePromptKnowledgePolicy.js';
-import { vectorSearch, upsertVectors, deleteVector, getImageKnowledgeCount } from './vectorClient.js';
+import { containsExplicitAdultContent, containsFutanariContent } from '../db/imagePromptKnowledgePolicy.js';
+import { vectorSearch, upsertVectors, deleteVector } from './vectorClient.js';
 import { isUserQuiet } from './imageSkill.js';
 
 export const IMAGE_PROMPT_CORPUS = 'image_prompt_knowledge';
@@ -63,52 +63,106 @@ function tokenize(text) {
   return [...new Set([...latin, ...han])];
 }
 
+const knowledgeCacheByDb = new WeakMap();
+
 function rowToItem(row) {
+  const title = row.title || '';
+  const searchTerms = row.search_terms || '';
+  const content = row.content || '';
   return {
     id: row.knowledge_id,
     category: row.category,
-    title: row.title,
-    content: row.content,
+    title,
+    content,
     executableTags: parseExecutableTags(row.executable_tags),
-    searchTerms: row.search_terms || '',
+    searchTerms,
     scenes: parseScenes(row.scenes),
     isDefault: Boolean(row.is_default),
     priority: row.priority,
     version: row.version,
+    titleLower: title.toLowerCase(),
+    searchTermsLower: searchTerms.toLowerCase(),
+    contentLower: content.toLowerCase(),
   };
 }
 
-function sceneMatches(row, scene) {
-  const scenes = parseScenes(row.scenes);
-  return !scene || scenes.length === 0 || scenes.includes(scene);
+function getKnowledgeSnapshot(db) {
+  const seedVersion = db.prepare(
+    `SELECT setting_value FROM system_settings WHERE setting_key = 'image_prompt_knowledge_version'`
+  ).pluck().get() || '';
+  const stats = db.prepare(`
+    SELECT
+      COUNT(*) AS totalCount,
+      SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS activeCount,
+      COALESCE(MAX(updated_at), '') AS maxUpdatedAt
+    FROM image_prompt_knowledge
+  `).get() || {};
+  const cacheKey = `${seedVersion}|${stats.totalCount || 0}|${stats.activeCount || 0}|${stats.maxUpdatedAt || ''}`;
+  const cached = knowledgeCacheByDb.get(db);
+  if (cached && cached.cacheKey === cacheKey) {
+    return cached;
+  }
+
+  const rows = db.prepare(`SELECT * FROM image_prompt_knowledge WHERE is_active = 1 ORDER BY knowledge_id`).all();
+  const staleIds = db.prepare(`
+    SELECT knowledge_id FROM image_prompt_knowledge
+    WHERE is_active = 0
+    ORDER BY knowledge_id
+  `).pluck().all();
+  const items = rows.map(rowToItem);
+  const rowsById = new Map(items.map(item => [item.id, item]));
+  const defaults = items.filter(item => item.isDefault);
+  const knowledgeVersion = [
+    ...rows.map(row => `${row.knowledge_id}:${row.version}:${row.updated_at}`),
+    ...staleIds.map(id => `stale:${id}`),
+  ].join('|');
+
+  const snapshot = {
+    cacheKey,
+    knowledgeVersion,
+    items,
+    rowsById,
+    defaults,
+    staleIds,
+  };
+  knowledgeCacheByDb.set(db, snapshot);
+  return snapshot;
 }
 
-function queryAllowsCategory(query, category) {
+function itemMatchesScene(item, scene) {
+  return !scene || item.scenes.length === 0 || item.scenes.includes(scene);
+}
+
+function queryAllowsCategory(query, category, { allowFutanari = containsFutanariContent(query) } = {}) {
+  if (category === 'adult_futanari_vocabulary') {
+    return containsExplicitAdultContent(query) && allowFutanari;
+  }
   return !String(category || '').startsWith('adult_') || containsExplicitAdultContent(query);
 }
 
-export function keywordSearchImagePromptKnowledge(query, { scene = 'chat', limit = 20, db = getDb() } = {}) {
+function keywordSearchSnapshotItems(items, query, { scene = 'chat', limit = 20, allowFutanari = containsFutanariContent(query) } = {}) {
   const terms = tokenize(query);
-  const rows = db.prepare(`SELECT * FROM image_prompt_knowledge WHERE is_active = 1`).all();
-  return rows
-    .filter(row => sceneMatches(row, scene) && queryAllowsCategory(query, row.category))
-    .map(row => {
-      const title = row.title.toLowerCase();
-      const searchTerms = row.search_terms.toLowerCase();
-      const content = row.content.toLowerCase();
-      let score = row.is_default ? 0.05 : 0;
+  return items
+    .filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, { allowFutanari }))
+    .map(item => {
+      let score = item.isDefault ? 0.05 : 0;
       let matched = false;
       for (const term of terms) {
-        if (searchTerms.includes(term)) { score += 3; matched = true; }
-        if (title.includes(term)) { score += 2; matched = true; }
-        if (content.includes(term)) { score += 1; matched = true; }
+        if (item.searchTermsLower.includes(term)) { score += 3; matched = true; }
+        if (item.titleLower.includes(term)) { score += 2; matched = true; }
+        if (item.contentLower.includes(term)) { score += 1; matched = true; }
       }
-      if (matched && !row.knowledge_id.startsWith('ipk.lib.')) score += FRAMEWORK_KEYWORD_BOOST;
-      return { ...rowToItem(row), score };
+      if (matched && !item.id.startsWith('ipk.lib.')) score += FRAMEWORK_KEYWORD_BOOST;
+      return { ...item, score };
     })
     .filter(item => item.score > 0)
     .sort((a, b) => b.score - a.score || b.priority - a.priority)
     .slice(0, limit);
+}
+
+export function keywordSearchImagePromptKnowledge(query, { scene = 'chat', limit = 20, db = getDb(), allowFutanari = containsFutanariContent(query) } = {}) {
+  const snapshot = getKnowledgeSnapshot(db);
+  return keywordSearchSnapshotItems(snapshot.items, query, { scene, limit, allowFutanari });
 }
 
 function loadPersistedVersion(db) {
@@ -167,29 +221,13 @@ function clearSyncCursor(db) {
 const sleepSyncDelay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 function computeKnowledgeVersion(db) {
-  const rows = db.prepare(`SELECT * FROM image_prompt_knowledge WHERE is_active = 1 ORDER BY knowledge_id`).all();
-  const staleIds = db.prepare(`
-    SELECT knowledge_id FROM image_prompt_knowledge
-    WHERE is_active = 0 AND knowledge_id LIKE 'ipk.lib.%'
-    ORDER BY knowledge_id
-  `).pluck().all();
-  return [
-    ...rows.map(row => `${row.knowledge_id}:${row.version}:${row.updated_at}`),
-    ...staleIds.map(id => `stale:${id}`),
-  ].join('|');
+  return getKnowledgeSnapshot(db).knowledgeVersion;
 }
 
 async function syncKnowledgeVectors(db = getDb(), timeoutMs = config.vectorService.defaultTimeoutMs) {
-  const rows = db.prepare(`SELECT * FROM image_prompt_knowledge WHERE is_active = 1 ORDER BY knowledge_id`).all();
-  const staleIds = db.prepare(`
-    SELECT knowledge_id FROM image_prompt_knowledge
-    WHERE is_active = 0 AND knowledge_id LIKE 'ipk.lib.%'
-    ORDER BY knowledge_id
-  `).pluck().all();
-  const version = [
-    ...rows.map(row => `${row.knowledge_id}:${row.version}:${row.updated_at}`),
-    ...staleIds.map(id => `stale:${id}`),
-  ].join('|');
+  const snapshot = getKnowledgeSnapshot(db);
+  const version = snapshot.knowledgeVersion;
+  const staleIds = snapshot.staleIds;
   if (!persistedVersionLoaded) {
     loadPersistedVersion(db);
     loadSyncCursor(db);
@@ -209,26 +247,17 @@ async function syncKnowledgeVectors(db = getDb(), timeoutMs = config.vectorServi
       clearSyncCursor(db);
     }
 
-    // 首次运行（无持久化版本、无游标）且向量库已有完整数据且知识库版本一致 → 直接标记已同步
-    if (!syncedVersion && !syncCursor) {
-      const knownCount = await getImageKnowledgeCount();
-      if (Number.isInteger(knownCount) && knownCount >= rows.length) {
-        persistSyncVersion(db, version);
-        return;
-      }
-    }
-
     for (const id of staleIds) {
       await deleteVector(id, IMAGE_PROMPT_CORPUS);
     }
 
-    const vectorItems = rows.map(row => ({
-      chroma_id: row.knowledge_id,
-      text: `${row.title}\n${row.search_terms}\n${row.content}`,
+    const vectorItems = snapshot.items.map(item => ({
+      chroma_id: item.id,
+      text: `${item.title}\n${item.searchTerms}\n${item.content}`,
       metadata: {
-        category: row.category,
-        version: row.version,
-        priority: row.priority,
+        category: item.category,
+        version: item.version,
+        priority: item.priority,
       },
       fragment_type: null,
     }));
@@ -303,18 +332,18 @@ function applyCategoryQuota(items, defaults, limit, reservedItems = []) {
   return selected;
 }
 
-export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limit = 9, db = getDb(), timeoutMs = RAG_TIMEOUT_DEFAULT_MS } = {}) {
+export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limit = 9, db = getDb(), timeoutMs = RAG_TIMEOUT_DEFAULT_MS, allowFutanari = containsFutanariContent(query) } = {}) {
   const startedAt = performance.now();
-  const rows = db.prepare(`SELECT * FROM image_prompt_knowledge WHERE is_active = 1`).all();
-  const sceneRows = rows.filter(row => sceneMatches(row, scene) && queryAllowsCategory(query, row.category));
-  const rowsById = new Map(sceneRows.map(row => [row.knowledge_id, rowToItem(row)]));
-  const keywordItems = keywordSearchImagePromptKnowledge(query, { scene, limit: limit * 3, db });
+  const snapshot = getKnowledgeSnapshot(db);
+  const sceneItems = snapshot.items.filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, { allowFutanari }));
+  const rowsById = new Map(sceneItems.map(item => [item.id, item]));
+  const keywordItems = keywordSearchSnapshotItems(sceneItems, query, { scene, limit: limit * 3, allowFutanari });
   let vectorItems = [];
   let mode = 'keyword';
   let degraded = null;
   const vectorDisabled = Date.now() < vectorDisabledUntil;
   if (!persistedVersionLoaded) loadPersistedVersion(db);
-  const vectorReady = syncedVersion === computeKnowledgeVersion(db);
+  const vectorReady = syncedVersion === snapshot.knowledgeVersion;
 
   if (vectorDisabled) {
     degraded = 'cooldown';
@@ -344,7 +373,7 @@ export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limi
   }
 
   const fused = fuseRrf(keywordItems, vectorItems, rowsById);
-  const defaults = sceneRows.filter(row => row.is_default).map(rowToItem);
+  const defaults = sceneItems.filter(item => item.isDefault);
   const rescueItems = collectAdultRescueItems(query, fused, keywordItems);
   const items = applyCategoryQuota(fused, defaults, limit, rescueItems);
   return {

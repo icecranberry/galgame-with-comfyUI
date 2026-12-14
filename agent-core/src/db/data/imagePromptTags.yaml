@@ -3,49 +3,34 @@
     - name: 正装
       color: rgba(230, 84, 128, .4)
       tags:
-        suit: 西装
         tuxedo: 燕尾服
-        formal dress: 礼服
-        evening gown: 礼服
         canonicals: 晚会礼服
         cocktail dress: 鸡尾酒连衣裙
-        gown: 女长服
-        japanese clothes: 和服
-        kimono: 和服
+        gown: 拖地礼服长裙
         sleeveless kimono: 无袖和服
-        short kimono: 短和服
+        short kimono: 短款和服
         print kimono: 印花和服
-        furisode: 振袖(和服的一部份)
-        obi: 衣带(和服用)
-        sash: 饰带
-        cheongsam: 旗袍
-        china dress: 旗袍
+        furisode: 振袖和服
+        obi: 和服腰带
+        sash: 礼服饰带
         print cheongsam: 印花旗袍
-        pelvic curtain: 旗袍类衣物的前摆
-        wedding dress: 婚纱
-        uchikake: 白无垢(日式嫁衣)
-        school uniform: 校服
-        sailor: 水手服
-        serafuku: 水手服
-        summer uniform: 夏季制服
+        pelvic curtain: 旗袍前摆帘布
+        uchikake: 白无垢嫁衣
+        sailor: 日式水手服
+        serafuku: 传统水手服
+        summer uniform: 夏季校服
         kindergarten uniform: 幼儿园制服
-        police uniform: 警服
-        naval uniform: 海军制服
-        military uniform: 陆军制服
-        ss uniform/nazi uniform: 纳粹制服
+        naval uniform: 海军礼服
+        military uniform: 军装制服
         maid: 女仆装
-        stile uniform: 女侍从的制服
-        miko: 巫女服
-        overalls: 工作服
-        business suit: 职场制服
-        nurse: 护士
+        stile uniform: 女侍从制服
+        miko: 神社巫女服
         chef uniform: 厨师工装
-        labcoat: 白大褂
         cheerleader: 啦啦队服
-        band uniform: 乐队制服
+        band uniform: 乐队礼服
         space suit: 宇航服
-        leotard: 连衣裤
-        domineering: 修女服
+        leotard: 紧身连体体操服
+        nun: 修女服
 
     - name: 风格
       color: rgba(230, 84, 128, .4)
@@ -58,17 +43,17 @@
       color: rgba(230, 84, 128, .4)
       tags:
         white blouse,lace,puffy long sleeves,collared shirt,shirt tucked in,lace-trimmed skirt,neck ribbon,black ribbon,bubble skirt: 泡泡裙套装
-        cleavage,jirai kei,black skirt,ribbon,socks,hair ribbon,black headwear,choker,belt,hat,long sleeves,clothing cutout,(white shirt:1.1),shadow,white socks,shoes,black bow,cleavage cutout,black choker,beret,open clothes,black footwear,black belt,pleated skirt,bare shoulders,bowtie,braid,high-waist skirt,frilled shirt,pink oversized sweater: 地雷系套装
-        oversized hoodie,denim shorts,sneakers,baseball cap,backpack,white socks,simple background,casual: 运动休闲（卫衣+短裤）
-        turtleneck sweater,trench coat,skinny jeans,ankle boots,handbag,jewelry,belt,long hair,winter clothes: 都市干练（风衣+牛仔裤）
-        floral sundress,puff sleeves,straw hat,sandals,ribbon,crossbody bag,bare legs,summer clothes: 夏日清新（碎花裙+草帽）
-        cardigan,camisole,denim skirt,beret,tote bag,mary janes,jewelry,soft lighting: 温柔淑女（针织衫+牛仔裙）
-        blazer,collared shirt,knit vest,plaid skirt,loafers,knee high socks,shoulder bag,glasses: 英伦学院（西装外搭+格子裙）
-        off shoulder top,high-waist pants,heels,clutch bag,necklace,sunglasses,earrings,slender: 气质名媛（露肩上衣+阔腿裤）
-        t-shirt,overall shorts,canvas shoes,scrunchie,yellow theme,denim overalls,short sleeves: 活泼元气（背带裤+T恤）
-        camisole dress,denim jacket,platform shoes,choker,messenger bag,street fashion,sunglasses on head: 街头混搭（吊带裙+牛仔外套）
-        pink ribbon,white blouse,frills,lace,pink skirt,heart jewelry,mary janes,white socks,twin tails,curly hair,handbag,classic lolita elements: 量产型套装
-        oversized shirt,wide leg pants,leather belt,minimalist,canvas tote,loafers,silver watch,ponytail,neutral colors: 极简都市套装
+        cleavage,jirai kei,black skirt,ribbon,socks,hair ribbon,black headwear,choker,belt,hat,long sleeves,clothing cutout,white shirt,shadow,white socks,shoes,black bow,cleavage cutout,black choker,beret,open clothes,black footwear,black belt,pleated skirt,bare shoulders,bowtie,braid,high-waist skirt,frilled shirt,pink oversized sweater: 地雷系套装
+        oversized hoodie,denim shorts,sneakers,baseball cap,backpack,white socks,casual: 运动休闲卫衣短裤套装
+        turtleneck sweater,trench coat,skinny jeans,ankle boots,handbag,jewelry,belt,winter clothes: 都市干练风衣牛仔套装
+        floral sundress,puff sleeves,straw hat,sandals,ribbon,crossbody bag,bare legs,summer clothes: 夏日清新碎花草帽套装
+        cardigan,camisole,denim skirt,beret,tote bag,mary janes,jewelry,soft lighting: 温柔淑女针织牛仔裙套装
+        blazer,collared shirt,knit vest,plaid skirt,loafers,knee high socks,shoulder bag,glasses: 英伦学院西装格子裙套装
+        off shoulder top,high-waist pants,heels,clutch bag,necklace,sunglasses,earrings,slender: 气质名媛露肩阔腿裤套装
+        t-shirt,overall shorts,canvas shoes,scrunchie,yellow theme,denim overalls,short sleeves: 活泼元气背带裤套装
+        camisole dress,denim jacket,platform shoes,choker,messenger bag,street fashion,sunglasses on head: 街头混搭吊带牛仔外套套装
+        pink ribbon,white blouse,frills,lace,pink skirt,heart jewelry,mary janes,white socks,handbag,classic lolita elements: 量产型套装
+        oversized shirt,wide leg pants,leather belt,minimalist,canvas tote,loafers,silver watch,neutral colors: 极简都市套装
         tweed jacket,gold buttons,pearl necklace,white frilled shirt,ribbon tie,high-waist shorts,black pantyhose,beret,quilted handbag,jewelry,earrings,frilled cuffs,layered clothing,classic style,refined: 法式小香风套装
         off-shoulder sweater,ribbon lace-up,pink bow,lace trim,white camisole,mini pleated skirt,leg warmers,ballet flats,sheer socks,hair ribbon,see-through sleeves,delicate lace,soft shading,frills,girly: 芭蕾丝带少女套装
         varsity jacket,letterman jacket,striped trim,white polo shirt,pleated skirt,loose socks,sneakers,hair scrunchie,backpack,necktie,oversized sleeves,midriff,short skirt,youthful,sporty retrospective: 复古棒球衫套装
@@ -193,87 +178,69 @@
       color: rgba(230, 84, 128, .4)
       tags:
         loose collar: 超宽松衣领口
-        white shirt,collared shirt,no panties,barefoot,bare one shoulder: 露肩衬衫
+        white shirt,collared shirt,no panties,barefoot,bare one shoulder: 露肩真空衬衫
         naked apron: 裸体围裙
         underwear,crotchless panties,crotchless: 情趣内衣
         half-open shirt: 半开衬衫
-        blouse: 女式衬衫
-        white shirt: 白衬衫
-        collared shirt: 有领衬衫
         dress shirt: 西服衬衫
         sailor shirt: 水手服衬衫
-        cropped shirt: 短衬衫
-        casual T-shirts: 日常T恤
-        short sleeve T-shirts: 短袖T恤
-        off-shoulder shirt: 露肩衬衫(搭肩衫)
-        shrug (clothing): 包肩上衣
-        cardigan: 开襟毛衣衫
-        criss-cross halter: 交叉吊带衫
+        cropped shirt: 短截衬衫
+        off-shoulder shirt: 露肩搭肩衫
+        shrug (clothing): 包肩短外搭
+        criss-cross halter: 交叉挂脖吊带衫
         frilled shirt: 褶边衬衫
         sweatshirt: 长袖运动卫衣
-        hawaiian shirt: 夏威夷衫
-        hoodie: 连帽衫
-        Impossible shirt: 贴合程度不合逻辑的衬衫
-        kappougi: (烹饪时穿的)罩衫
+        hawaiian shirt: 夏威夷花衬衫
+        Impossible shirt: 紧贴身体轮廓的衬衫
+        kappougi: 日式烹饪罩衫
         plaid shirt: 格子衬衫
         polo shirt: 马球衫
         print shirt: 印花衬衫
         sleeveless hoodie: 无袖连帽衫
         sleeveless shirt: 无袖衬衫
         striped shirt: 条纹衬衫
-        tank top: 背心(居家)
-        vest: 背心(正式)
-        waistcoat: 背心(正式)
-        camisole: 吊帶背心(小可愛)
-        tied shirt: 系带衬衫(把衣角和下擺打结)
-        undershirt: 汗衫
+        camisole: 吊带小背心
+        tied shirt: 下摆打结系带衬衫
+        undershirt: 贴身汗衫
         tube top: 抹胸上衣
-        bandeau: 裹胸
-        crop top: 露脐上衣
+        bandeau: 裹胸上衣
+        crop top: 露脐短上衣
         halter top: 挂脖上衣
         knit sweater: 针织毛衣
-        oversized sweater: 宽松毛衣
+        oversized sweater: 宽松大毛衣
         turtleneck sweater: 高领毛衣
-        sleeveless turtleneck: 无袖高领
+        sleeveless turtleneck: 无袖高领衫
         ribbed sweater: 罗纹毛衣
-        sweater vest: 毛衣背心
-        bolero: 波莱罗小外套
+        sweater vest: 针织毛衣背心
+        bolero: 波莱罗短外套
         denim jacket: 牛仔外套
         leather jacket: 皮夹克
         bomber jacket: 飞行员夹克
         varsity jacket: 棒球夹克
-        windbreaker: 防风外套
-        trench coat: 风衣
-        long coat: 长外套
-        short jacket: 短外套
-        lab coat: 实验服
-        nurse uniform: 护士服上衣
-        maid bodice: 女仆装上衣
-        school uniform: 校服上衣
-        sailor uniform: 水手服上衣
+        windbreaker: 防风冲锋外套
         gym shirt: 体操服上衣
-        track jacket: 运动外套
-        compression shirt: 紧身运动衣
+        track jacket: 运动立领外套
+        compression shirt: 紧身运动上衣
         rash guard: 防晒泳衣上衣
         bikini top: 比基尼上衣
         sports bra: 运动内衣
         lace bra: 蕾丝胸罩
         strapless bra: 无肩带胸罩
         push-up bra: 聚拢文胸
-        sheer shirt: 透明衬衫
-        mesh top: 网纱上衣
+        sheer shirt: 透明薄纱衬衫
+        mesh top: 网纱透视上衣
         lace top: 蕾丝上衣
         off shoulder sweater: 露肩毛衣
-        asymmetric top: 不对称上衣
+        asymmetric top: 不对称剪裁上衣
         one sleeve top: 单袖上衣
         cutout top: 镂空上衣
-        wrap top: 裹身上衣
-        highleg: 高开衩的衣物
-        clothing cutout: 衣服漏洞
-        back cutout: 露背上衣
+        wrap top: 裹身交叉上衣
+        highleg: 高开衩连体衣物
+        clothing cutout: 衣物镂空开洞
+        back cutout: 露背镂空上衣
         cleavage cutout: 乳沟处开洞
         navel cutout: 肚脐开洞
-        midriff: 露腰上衣
+        midriff: 露腰短款上衣
         heart cutout: 心形开口
         torn clothes: 撕裂的衣服
         torn shirt: 撕裂的衬衫
@@ -310,7 +277,7 @@
         borrowed garments: 男友的衣服
         strap slip: 衣物吊带滑落(导致走光)
         wet shirt: 湿衬衫
-        clothes theft: 偷衣服
+        clothes theft: 偷窃抢走衣服
 
 
     - name: 其他
@@ -321,7 +288,6 @@
         mummy costume: 木乃伊装
         gold slave collar,gold armlets,gold anklets,gold bracelets,gold bangle,gold thigh bands,skimpy loincloth: 埃及皇室
         (decorative jewellery, body chains, body jewellery:1.3),belly chains,pussy piercings,chain harness,chain bra,chain lingerie,chain panties,chain hosier,chain garter,chain harness,body straps,pussy chains,body decorations,leg chains,thigh chains,pussy jewellery,thigh chains,thigh straps: 身体链条衣
-        transparent: 透明的
         burnt clothes: 烧焦的衣服
         dissolving clothes: 溶解掉的衣服
         dirty clothes: 弄脏的衣服
@@ -332,7 +298,6 @@
         multicolored clothes: 多色款衣服
         ofuda on clothes: 衣服上贴着符纸
         wringing clothes: 拧干衣服
-        clothesline: 晒衣服
         shiny clothes: 有光泽的衣服
         kariginu: 狩衣
         front-tie top: 从正面打结的衣物
@@ -363,100 +328,93 @@
       tags:
         body-hugging skirt: 包臀裙
         pleated skirt: 百褶裙
-        floating skirt: 飘起来的裙子
-        silver dress,bare shoulders,revealing clothes,navel,navel piercing,areola slip,collarbone: 圣姨裙子
+        floating skirt: 飘起的裙摆
+        silver dress,bare shoulders,revealing clothes,navel,navel piercing,areola slip,collarbone: 银色露肩露晕礼服
         # --- [连衣裙全长类 - Dresses] ---
-        dress: 连衣裙
         minidress: 迷你连衣裙
         microdress: 超短连衣裙
-        long dress: 长连衣裙
-        sundress: 夏日吊带裙
+        sundress: 夏日吊带连衣裙
         halter dress: 挂脖连衣裙
         backless dress: 露背连衣裙
         strapless dress: 无肩带连衣裙
         off-shoulder dress: 露肩连衣裙
         sleeveless dress: 无袖连衣裙
-        sweater dress: 针织连衣裙/毛衣裙
-        china dress: 旗袍/中式礼服
-        wedding dress: 婚纱
-        pinafore dress: 围裙裙 (通常套在衬衫外)
+        sweater dress: 针织毛衣裙
+        pinafore dress: 围裙连衣裙
         sailor dress: 水手服连衣裙
         
         # --- [半身裙类 - Skirts] ---
-        skirt: 半身裙/短裙
-        miniskirt: 迷你裙
-        microskirt: 超短裙 (极短)
-        long skirt: 长裙
-        high-waist skirt: 高腰裙
-        checkered skirt: 格子裙 (plaid skirt)
-        pencil skirt: 铅笔裙 (紧身窄裙)
-        denim skirt: 牛仔裙
-        suspender skirt: 吊带裙/背带裙
-        flare skirt: 伞裙 (A字扩摆)
-        bubble skirt: 蓬蓬裙/泡泡裙
-        tutu: 芭蕾舞裙
-        hakama skirt: 袴裙
+        microskirt: 极短超短裙
+        high-waist skirt: 高腰半身裙
+        checkered skirt: 格子半身裙
+        pencil skirt: 紧身铅笔裙
+        denim skirt: 牛仔半身裙
+        suspender skirt: 背带半身裙
+        flare skirt: 伞裙
+        bubble skirt: 蓬蓬泡泡裙
+        tutu: 芭蕾舞纱裙
+        hakama skirt: 日式袴裙
         
         # --- [细节设计与剪裁 - Details & Cuts] ---
-        side slit: 侧开衩
-        front slit: 前开衩
-        back slit: 后开衩
-        high slit: 高开衩
-        frilled skirt: 荷叶边裙 (frilled dress)
-        layered skirt: 蛋糕裙/分层裙
-        lace-trimmed skirt: 蕾丝边裙
+        side slit: 侧开衩裙摆
+        front slit: 前开衩裙摆
+        back slit: 后开衩裙摆
+        high slit: 高开衩裙摆
+        frilled skirt: 荷叶边裙
+        layered skirt: 分层蛋糕裙
+        lace-trimmed skirt: 蕾丝饰边裙
         ribbon-trimmed skirt: 缎带饰边裙
-        see-through dress: 透视裙
-        impossible dress: 极其紧身的衣服 (勾勒身形)
-        taut dress: 绷紧的裙子 (表现张力)
+        see-through dress: 透视连衣裙
+        impossible dress: 极致贴合勾勒身形的连衣裙
+        taut dress: 绷紧的连衣裙
         
         # --- [动态与穿着状态 - Dynamics & States] ---
-        skirt flip: 裙摆翻起 (露出内层)
-        skirt lift: 撩起裙子 (自主动作)
-        skirt tug: 拉拽裙子 (如害羞或提裙礼)
+        skirt flip: 裙摆翻起
+        skirt lift: 撩起裙子
+        skirt tug: 提拉拽裙摆
         clutched skirt: 抓紧裙摆
-        windy: 逆风导致裙子贴身或飘扬
+        windy: 逆风吹贴裙摆
         blown skirt: 被风吹起的裙子
-        adjusting skirt: 整理裙子
-        holding skirt: 提着裙摆 (如走路或行礼)
+        adjusting skirt: 整理裙摆
+        holding skirt: 提着裙摆
         
         # --- [套装与特殊用途 - Sets & Special] ---
         skirt suit: 西装裙套装
-        skirt set: 裙子套装
+        skirt set: 短裙套装
         bikini skirt: 比基尼泳裙
         armored dress: 战甲裙
         ballgown: 舞会大礼服裙
-        overskirt: 罩裙 (穿在裙子外的装饰裙)
+        overskirt: 外搭装饰罩裙
         
         # --- [纹理与图案 - Patterns] ---
-        floral skirt: 碎花裙
-        polka dot dress: 波点裙
-        striped skirt: 条纹裙 (vertical-striped)
-        print skirt: 印花裙
+        floral skirt: 碎花半身裙
+        polka dot dress: 波点连衣裙
+        striped skirt: 竖条纹半身裙
+        print skirt: 印花半身裙
         # --- [露背与侧胸：露背毛衣/侧漏风格] ---
-        backless dress, sideboob, sleeveless, neckbound, halter neck: 露背侧露裙 (强调侧乳与完全裸露的背部)
-        virgin killer sweater, backless, sleeveless, high leg cut: 处男杀手服组合 (极致露背与高叉下摆)
+        backless dress, sideboob, sleeveless, neckbound, halter neck: 露背侧胸挂脖裙
+        virgin killer sweater, backless, sleeveless, high leg cut: 露背高叉毛衣裙
         
         # --- [旗袍变体：中式性感剪裁] ---
-        china dress, sleeveless, high slit, cleavage, keyhole neckline: 镂空旗袍 (胸口开洞+极高侧开衩)
-        micro china dress, detached sleeves, thighs, panty reveal: 超短旗袍 (配合分体袖与露底动态)
+        china dress, sleeveless, high slit, cleavage, keyhole neckline: 胸口镂空高开衩旗袍
+        micro china dress, detached sleeves, thighs, panty reveal: 超短分体袖露底旗袍
         
         # --- [晚礼服变体：透明与贴身] ---
-        see-through dress, wet clothes, body-hugging dress, nipple relief: 透视贴身裙 (强调湿身或材质透明感)
+        see-through dress, wet clothes, body-hugging dress, nipple relief: 湿身透视贴身礼服
         
         # --- [束缚与吊带：捆绑感裙装] ---
-        strappy dress, bandages, revealing clothes, chest harness: 束缚感裙装 (多系带设计，极具肉感)
-        lace-up dress, side lace-up, skin indentation: 侧面系带裙 (系带勒入肉感细节)
+        strappy dress, bandages, revealing clothes, chest harness: 多系带束缚感裙装
+        lace-up dress, side lace-up, skin indentation: 侧面系带勒肉裙
         
         # --- [短裙动态：危险角度组合] ---
-        microskirt, low waist skirt, pubic hair, bottomless: 极致低腰短裙 (濒临露出的危险边缘)
-        skirt lift, looking at viewer, adjust thigh high, pussy peek: 撩裙视角 (挑逗性动态组合)
+        microskirt, low waist skirt, pubic hair, bottomless: 极致低腰真空短裙
+        skirt lift, looking at viewer, adjust thigh high, pussy peek: 撩裙调整长袜视角
 
     - name: 与裙子互动
       color: rgba(230, 84, 128, .4)
       tags:
         skirt hold: 优雅地提着裙子
-        skirt tug: 扯住裙摆|按住裙摆
+        skirt tug: 扯住按住裙摆
         dress tug: 压住裙摆
         skirt lift: 掀起裙子
         skirt around one leg: 一条腿上挂着短裙
@@ -474,12 +432,11 @@
         dressing another: 着装
         shorts under skirt: 短裙里穿着短裤
 # --- [短裤类 - Shorts & Hotpants] ---
-        short shorts: 超短裤 (热裤)
-        micro shorts: 微型短裤 (极短)
-        hot pants: 热裤
-        cutoffs: 剪边牛仔短裤 (毛边效果)
-        denim shorts: 牛仔短裤
-        dolphin shorts: 海豚短裤 (真理裤)
+        short shorts: 超短热裤
+        micro shorts: 极短微型短裤
+        hot pants: 紧身热裤
+        cutoffs: 毛边剪边牛仔短裤
+        dolphin shorts: 海豚真理短裤
         puffy shorts: 蓬蓬短裤
         suspender shorts: 吊带短裤
         striped shorts: 条纹短裤
@@ -487,26 +444,20 @@
         high-waist shorts: 高腰短裤
         
         # --- [运动与紧身类 - Activewear & Tight] ---
-        gym shorts: 体操短裤 (竞技用)
-        buruma: 运动灯笼裤 (日式布鲁马)
-        bike shorts: 自行车短裤 (五分紧身裤)
-        yoga pants: 瑜伽裤
-        track pants: 运动长裤
-        tight pants: 紧身裤
-        leggings: 紧身打底裤
-        spats: 紧身运动短裤 (通常穿在裙下)
+        gym shorts: 竞技体操短裤
+        buruma: 日式运动灯笼裤
+        bike shorts: 五分自行车紧身裤
+        spats: 裙下紧身运动短裤
         
         # --- [长裤与特定款式 - Pants & Trousers] ---
-        jeans: 牛仔裤
         cargo pants: 工装裤
         camouflage pants: 迷彩裤
         capri pants: 七分裤
-        trousers: 正装长裤/西裤
-        plaid pants: 格子裤
-        striped pants: 条纹裤
+        plaid pants: 格子长裤
+        striped pants: 条纹长裤
         wide-leg pants: 阔腿裤
         bell-bottoms: 喇叭裤
-        single pantsleg: 单边长裤 (一条腿长一条腿短)
+        single pantsleg: 单边不对称裤腿
         
         # --- [宽松与特殊结构 - Loose & Special] ---
         puffy pants: 蓬松裤/灯笼长裤
@@ -697,16 +648,16 @@
       color: rgba(230, 84, 128, .4)
       tags:
         erotic: 色情的
-        armored: 装甲的
-        canvas: 帆布的
-        denim: 牛仔布
-        fluffy: 毛茸茸
-        fur: 毛皮
-        latex: 乳胶
-        leather: 皮制
-        see-through: 透明
-        spandex: 弹性纤维
-        tight: 紧身
+        armored: 装甲材质
+        canvas: 帆布材质
+        denim: 丹宁牛仔布料
+        fluffy: 毛茸茸质感
+        fur: 皮草毛皮材质
+        latex: 乳胶漆皮材质
+        leather: 皮革材质
+        see-through: 半透明材质
+        spandex: 弹性纤维材质
+        tight: 贴身紧身材质
 
     - name: 装饰
       color: rgba(230, 84, 128, .4)
@@ -753,78 +704,70 @@
       color: rgba(230, 84, 128, .4)
       tags:
 # --- [高跟与礼服系列 - Heels & Pumps] ---
-        high heels: 高跟鞋
-        stiletto heels: 细高跟 (恨天高)
-        pumps: 浅口高跟鞋 (经典通勤款)
-        mary janes: 玛丽珍鞋 (带带子的小皮鞋)
-        strappy heels: 系带高跟鞋
+        stiletto heels: 细高跟鞋
+        pumps: 浅口高跟通勤鞋
+        mary janes: 玛丽珍带扣小皮鞋
+        strappy heels: 系带高跟凉鞋
         platform footwear: 厚底鞋
         platform heels: 厚底高跟鞋
         pointy footwear: 尖头鞋
         wedge heels: 坡跟鞋
         
         # --- [日常与校园系列 - Casual & School] ---
-        loafers: 乐福鞋 (学院风制服鞋)
+        loafers: 学院风乐福鞋
         black loafers: 黑色乐福鞋
-        sneakers: 运动鞋
-        uwabaki: 上履 (日式室内用鞋)
-        canvas shoes: 帆布鞋
+        uwabaki: 日式室内上履鞋
         ballet flats: 芭蕾平底鞋
-        slip-ons: 一脚蹬/懒人鞋
+        slip-ons: 懒人一脚蹬鞋
         
         # --- [靴子系列 - Boots] ---
-        boots: 靴子
-        thigh boots: 过膝大腿靴 (圣姨风格常配)
-        knee boots: 及膝靴
-        ankle boots: 踝靴 (短靴)
-        lace-up boots: 系带靴 (马丁靴类)
-        combat boots: 军靴/作战靴
-        doc martens: 马丁靴 (品牌特指)
-        high heel boots: 高跟靴
-        toeless boots: 露趾靴
-        leather boots: 皮靴
-        fur-trimmed boots: 毛边靴
+        thigh boots: 过膝大腿靴
+        knee boots: 及膝长靴
+        ankle boots: 齐踝短靴
+        lace-up boots: 系带马丁靴
+        combat boots: 作战军靴
+        doc martens: 马丁靴
+        high heel boots: 高跟长靴
+        toeless boots: 露趾长靴
+        fur-trimmed boots: 毛边雪地长靴
         snow boots: 雪地靴
-        rain boots: 雨靴 (rubber boots)
-        santa boots: 圣诞靴
+        santa boots: 圣诞毛边靴
         
         # --- [传统与凉鞋系列 - Sandals & Traditional] ---
-        sandals: 凉鞋
         flip-flops: 人字拖
-        slippers: 拖鞋
-        animal slippers: 动物拖鞋
-        geta: 木屐
-        zouri: 草履
+        animal slippers: 动物造型拖鞋
+        geta: 日式木屐
+        zouri: 日式草履
         clog sandals: 木屐凉鞋
-        barefoot sandals: 装饰性裸足凉鞋 (无底，仅有装饰带)
+        barefoot sandals: 无底装饰裸足凉鞋
         
         # --- [状态、动态与细节 - States & Details] ---
-        barefoot: 赤脚 (裸足)
-        no shoes: 未穿鞋 (强调失物状态)
-        shoes removed: 脱下的鞋子 (摆放在地上的鞋)
+        barefoot: 赤脚裸足
+        no shoes: 光脚未穿鞋
+        shoes removed: 脱放在旁的鞋子
         boots removed: 脱下的靴子
         sandals removed: 脱下的凉鞋
-        single shoe: 只穿了一只鞋
-        single boot: 只穿了一只靴
-        dangling shoe: 勾在脚尖摇摇欲坠的鞋 (极具动感)
-        kicking off shoes: 踢掉鞋子的动作
-        holding shoes: 手提着鞋子
-        shoe soles: 鞋底 (构图重点)
-        shoelaces: 鞋带 (强调细节)
-        cross-laced footwear: 交叉系带细节
+        single shoe: 只穿单只鞋
+        single boot: 只穿单只靴
+        dangling shoe: 勾在脚尖摇晃的鞋
+        kicking off shoes: 踢掉鞋子
+        holding shoes: 手提鞋子
+        shoe soles: 鞋底特写
+        shoelaces: 系鞋带细节
+        cross-laced footwear: 交叉系带鞋
         winged footwear: 带翅膀的鞋
-        rudder footwear: 舰装鞋 (舰娘专用)
+        rudder footwear: 舰娘舰装鞋
         
         # --- [配饰与束缚 - Accessories & Shackles] ---
-        anklet: 脚踝链 (脚环)
-        shackles: 镣铐 (足枷)
+        anklet: 脚踝链环
+        shackles: 足枷镣铐
         toe ring: 脚趾环
-        thighhighs under boots: 靴下长筒袜 (层次感)
+        thighhighs under boots: 靴内露长筒袜边
         
         # --- [非人类/特殊 - Non-human] ---
-        animal feet: 动物足 (兽足)
-        skates: 溜冰鞋
-        roller skates: 轮滑鞋
+        animal feet: 兽足爪脚
+        skates: 冰刀溜冰鞋
+        roller skates: 双排轮滑鞋
 
     - name: 鞋底
       color: rgba(230, 84, 128, .4)
@@ -837,172 +780,156 @@
     - name: 眼镜
       color: rgba(230, 84, 128, .4)
       tags:
-        glasses: 眼镜
-        eyewear: 眼睛
         monocle: 单片眼镜
-        under-rim eyewear: 带框眼镜
+        under-rim eyewear: 下半框眼镜
         rimless eyewear: 无框眼镜
         semi-rimless eyewear: 半无框眼镜
         red-framed eyewear: 红框眼镜
         round eyewear: 圆框眼镜
         black-framed eyewear: 黑框眼镜
-        tinted eyewear: 有色眼镜
-        medical eyepatch: 医用眼罩
-        bandage over one eye: 用绷带包扎一只眼睛
+        tinted eyewear: 有色镜片眼镜
+        medical eyepatch: 医用单眼罩
+        bandage over one eye: 单眼绷带包扎
         crooked eyewear: 歪斜的眼镜
         eyewear removed: 取下眼镜
-        sunglasses: 太阳镜
-        goggles: 风镜
-        Blindfold: 眼罩
-        eyepatch: 眼罩(独眼)
-        visor: 面罩|遮阳帽舌|遮阳板
-        bespectacled: 戴眼镜的
+        Blindfold: 蒙眼布
+        eyepatch: 独眼眼罩
+        bespectacled: 戴眼镜姿态
         blue-framed eyewear: 蓝框眼镜
         brown-framed eyewear: 棕色镜框眼镜
-        coke-bottle glasses: 厚如玻璃瓶底的圆眼镜
-        no eyewear: 去掉了(原设有的)眼镜
-        opaque glasses: 没透出眼睛的眼镜
-        over-rim eyewear: 下半无框眼镜
+        coke-bottle glasses: 瓶底厚镜片圆眼镜
+        no eyewear: 摘除原设眼镜
+        opaque glasses: 反光不透明眼镜
+        over-rim eyewear: 上半框眼镜
 
     - name: 面具
       color: rgba(230, 84, 128, .4)
       tags:
-        mask: 面具
-        half mask: 半面罩
-        masked: 蒙面
+        half mask: 半脸面罩
+        masked: 蒙面面罩
         mask lift: 抬起面罩
         mask on head: 掀到头上的面具
         mask removed: 摘下的面具
-        mouth mask: 口罩
         surgical mask: 医用口罩
-        plague doctor mask: 瘟疫医生口罩
+        plague doctor mask: 瘟疫医生鸟嘴面具
         gas mask: 防毒面具
-        visor: 面甲
-        helmet: 头盔
+        visor: 战术头盔面甲
         fox mask: 狐狸面具
         diving mask: 潜水面罩
-        diving mask on head: 头戴式潜水面罩
-        oni mask: 鬼面具
+        diving mask on head: 头戴潜水面罩
+        oni mask: 日式鬼面具
         tengu mask: 天狗面具
-        ninja mask: 忍者面具
+        ninja mask: 忍者蒙面巾
         skull mask: 骷髅面具
         hockey mask: 曲棍球面具
-        bird mask: 鸟面具
-        stone mask: 石鬼面
-        horse mask: 马面具
+        bird mask: 鸟嘴面具
+        stone mask: 石鬼面具
+        horse mask: 马头面具
         masquerade mask: 化妆舞会面具
-        domino mask: SM面具
+        domino mask: 情趣多米诺眼面具
 
     - name: 手臂
       color: rgba(230, 84, 128, .4)
       tags:
-        long sleeves: 长袖
-        short sleeves: 短袖
-        wide sleeves: 宽袖
-        furisode: 振袖
+        wide sleeves: 宽袖口
+        furisode: 振袖长袖
         detached sleeves: 分离式袖子
-        single sleeve: 单袖
-        sleeveless: 无袖
-        asymmetrical sleeves: 不对称袖子
-        puffy sleeves: 蓬松的袖子
+        single sleeve: 单边长袖
+        asymmetrical sleeves: 不对称双袖
+        puffy sleeves: 蓬松泡泡袖
         puffy long sleeves: 蓬蓬长袖
         puffy short sleeves: 蓬蓬短袖
-        frilled sleeves: 褶袖边
-        juliet sleeves: 朱丽叶袖
-        bandaged arm: 绷带手臂
-        raglan sleeves: 插肩袖
+        frilled sleeves: 荷叶褶袖边
+        juliet sleeves: 朱丽叶公主袖
+        bandaged arm: 绷带缠绕手臂
+        raglan sleeves: 插肩撞色袖
         vambraces: 下臂护甲
-        layered sleeves: 分层袖子
-        fur-trimmed sleeves: 毛边袖子
-        see-through sleeves: 透明袖子
-        torn sleeves: 撕裂的袖子
-        sleeves past fingers: 袖子过指
-        sleeves past wrists: 袖子过腕
-        sleeves past elbows: 袖子过肘
-        sleeves pushed up: 袖子上推
-        arm out of sleeve: 袖子里的手臂
-        uneven sleeves: 不均匀的袖子
-        mismatched sleeves: 不匹配的袖子
-        sleeve rolled up: 袖子卷起
-        sleeves rolled up: 单只袖子卷起
-        feather-trimmed sleeves: 羽毛装饰的袖子
-        hands in opposite sleeves: 双手交叉伸进袖子里
+        layered sleeves: 叠穿分层袖子
+        fur-trimmed sleeves: 毛皮饰边袖子
+        see-through sleeves: 透明薄纱袖子
+        torn sleeves: 撕裂破损袖子
+        sleeves past fingers: 过指长袖
+        sleeves past wrists: 过腕长袖
+        sleeves past elbows: 过肘袖子
+        sleeves pushed up: 上推挽起袖子
+        arm out of sleeve: 手臂伸出袖外
+        uneven sleeves: 参差不均袖子
+        mismatched sleeves: 左右不对称袖子
+        sleeve rolled up: 单袖卷起
+        sleeves rolled up: 双袖卷起
+        feather-trimmed sleeves: 羽毛饰边袖子
+        hands in opposite sleeves: 双手交叉揣进袖中
         lace-trimmed sleeves: 蕾丝边袖子
-        pinching sleeves: 掐袖子
-        puffy detached sleeves: 蓬蓬的袖子
-        ribbed sleeves: 棱纹袖子
-        single detached sleeve: 单边没脱掉的袖子
-        sleeves folded up: 叠起来的袖子
+        pinching sleeves: 轻捏袖角
+        puffy detached sleeves: 蓬松分离袖
+        ribbed sleeves: 罗纹针织袖
+        single detached sleeve: 单边分离袖
+        sleeves folded up: 折起袖口
         striped sleeves: 条纹袖子
-        wrist cuffs: 和袖子分开的手腕的袖口
-        armband: 袖章(臂带)
-        armlet: 臂镯
+        wrist cuffs: 分离式手腕袖口
+        armband: 手臂袖章
+        armlet: 上臂金属臂镯
 
     - name: 手
       color: rgba(230, 84, 128, .4)
       tags:
-        bandage: 绷带
-        leash: 皮带
+        leash: 牵引皮带
         arm tattoo: 手臂纹身
-        number tattoo: 数字文身
-        bead bracelet: 珠子手链
-        bracelet: 手镯
-        flower bracelet: 花手镯
-        spiked bracelet: 带钉手镯
-        wrist cuffs: 腕饰
-        wristband: 腕带
-        bracer: 护腕
-        cuffs: 袖口
-        bound wrists: 绑定手腕
-        wrist scrunchie: 手腕发圈
-        handcuffs: 手铐
-        shackles: 手铐
-        chains: 锁链
-        chain leash: 锁链带牵绳
+        number tattoo: 数字编号纹身
+        bead bracelet: 串珠手链
+        flower bracelet: 花朵手环
+        spiked bracelet: 铆钉尖刺手环
+        wrist cuffs: 腕部饰环
+        wristband: 运动腕带
+        bracer: 皮革金属护腕
+        bound wrists: 捆绑手腕
+        wrist scrunchie: 腕间发圈
+        handcuffs: 金属手铐
+        shackles: 铁链镣铐
+        chains: 金属锁链
+        chain leash: 锁链牵绳
 
     - name: 手套
       color: rgba(230, 84, 128, .4)
       tags:
-        gloves: 手套
         gloves removed: 脱下手套
-        no gloves: 去掉了(原设有的)手套
+        no gloves: 摘除原设手套
         single glove: 单只手套
-        single elbow glove: 单手戴着过肘的手套
-        long gloves: 长手套
-        elbow gloves: 长袖手套（肘部手套）
-        bridal gauntlets: 新娘手套
-        half gloves: 很短的手套|半截手套
+        single elbow glove: 单手过肘长手套
+        long gloves: 过腕长手套
+        elbow gloves: 过肘长手套
+        bridal gauntlets: 蕾丝新娘长手套
+        half gloves: 半截短手套
         fingerless gloves: 露指手套
-        partially fingerless gloves: 部分露指手套
-        paw gloves: 爪子手套(分指手套)
-        mittens: 连指手套(两指手套)
+        partially fingerless gloves: 半露指手套
+        paw gloves: 兽爪手套
+        mittens: 连指保暖手套
         baseball mitt: 棒球手套
         fur-trimmed gloves: 毛边手套
-        latex gloves: 乳胶手套
+        latex gloves: 紧身乳胶手套
         lace-trimmed gloves: 蕾丝边手套
-        leather gloves: 皮手套
+        leather gloves: 皮革手套
         frilled gloves: 花边手套
-        mismatched gloves: 双色手套
-        multicolored gloves: 多色款手套
-        asymmetrical gloves: 不对称的手套
+        mismatched gloves: 撞色双色手套
+        multicolored gloves: 多色拼色手套
+        asymmetrical gloves: 不对称手套
         brown gloves: 棕色手套
-        oven mitts: 隔热手套
+        oven mitts: 隔热烘焙手套
         print gloves: 印花手套
         striped gloves: 条纹手套
-        torn gloves: 破损的手套
+        torn gloves: 撕裂破损手套
 
     - name: 耳饰
       color: rgba(230, 84, 128, .4)
       tags:
-        cross earrings: 十字耳环
-        crystal earrings: 水晶耳环
-        earrings: 耳环
-        flower earrings: 花耳环
+        cross earrings: 十字架耳环
+        crystal earrings: 水晶吊坠耳环
+        flower earrings: 花朵耳环
         heart earrings: 心形耳环
-        hoop earrings: 环状耳环
-        multiple earrings: 多个耳环
-        pill earrings: 药丸样式的耳环
-        single earring: 只一边戴着耳环
+        hoop earrings: 大圆环耳环
+        multiple earrings: 多枚耳钉耳环
+        pill earrings: 药丸造型耳环
+        single earring: 单边耳环
         skull earrings: 骷髅耳环
         star earrings: 星形耳环
 
@@ -1141,6 +1068,32 @@
         nippleless clothes: 无乳头衣服设计（但胸部可见）
         bare shoulders: 露肩
       
+    - name: 动态发丝与质感
+      color: rgba(255, 123, 2, .4)
+      tags:
+        floating hair: 空中飘浮发丝
+        windblown hair: 微风吹散长发
+        hair spread out: 躺卧散开长发
+        wet hair: 湿润贴肤发丝
+        messy hair: 慵懒凌乱睡醒发
+        loose strands: 脸颊垂落碎发
+        hair between eyes: 鼻梁间垂落发丝
+
+    - name: 扶她专项
+      color: rgba(255, 123, 2, .4)
+      tags:
+        futanari, female focus: 扶她角色主体
+        futanari, penis, pussy: 扶她双性特征
+        futanari with female, yuri: 扶她与女性互动
+        futanari masturbation, handjob: 扶她手淫自慰
+        futanari, self-paizuri, cleavage: 扶她自乳交
+        futanari, tenting skirt, bulge under skirt: 扶她裙下顶起轮廓
+        futanari, erect penis under clothes, bulge: 扶她隔衣勃起轮廓
+        futanari, penis peek, lifted skirt: 扶她裙摆微露肉棒
+        futanari, penis under panties, panties aside: 扶她拨开内裤露茎
+        futanari, precum, precum string: 扶她前列腺液拉丝
+        futanari, 2girls, futanari on futanari: 双扶她贴身互动
+
     - name: 对象
       color: rgba(255, 123, 2, .4)
       tags:
@@ -1157,7 +1110,9 @@
     - name: 腹部
       color: rgba(255, 123, 2, .4)
       tags:
-        big clitoris,clitoral foreskin,cute pussy,enlarged labia,developed inner labia,vagina: 夸张的小穴
+        big clitoris: 肥大突出阴蒂
+        clitoral foreskin: 明显阴蒂包皮
+        enlarged labia,developed inner labia: 丰满肥厚阴唇
 
 
 
@@ -1168,238 +1123,222 @@
       tags:
         yandere,laughing: 病娇笑
         # --- [基础/温婉系 - Gentle & Soft] ---
-        smile: 微笑
-        light smile: 浅笑 (含蓄)
+        light smile: 含蓄浅笑
         closed mouth smile: 闭嘴微笑
-        soft smile: 柔和的笑
-        gentle smile: 温柔的笑
-        kind smile: 开心的笑
-        shy smile: 害羞的微笑
-        warm smile: 温暖的笑容
-        beaming smile: 灿烂的笑容 (超级阳光)
+        soft smile: 柔和微笑
+        gentle smile: 温柔微笑
+        shy smile: 害羞微笑
+        warm smile: 温暖笑容
+        beaming smile: 灿烂笑容
         
         # --- [开怀/露齿系 - Open & Cheerful] ---
-        laughing: 大笑
-        giggling: 咯咯笑 (偷笑/傻笑)
-        grin: 露齿笑
+        giggling: 咯咯偷笑
+        grin: 露齿咧嘴笑
         open mouth smile: 张嘴微笑
-        toothy smile: 露牙大笑 (显露牙齿)
+        toothy smile: 露牙大笑
         big smile: 大大的笑容
         wide smile: 咧嘴大笑
         laughing with eyes closed: 闭眼大笑
         laughing tears: 笑到流泪
-        :d: 开心的笑 (:D)
-        ;d: 眨眼笑 (;D)
-        ^ ^: 眯眼笑
-        :3: 猫嘴笑
+        ':d': 开心的笑
+        ';d': 眨眼微笑
+        '^ ^': 眯眼微笑
+        ':3': 猫嘴微笑
+        'xd': 仰天爆笑
+        '^o^': 欢呼大笑
+        '=v=': 呆萌微笑
+        '=w=': 慵懒猫嘴
+        '^q^': 流口水痴笑
         
         # --- [得意/调皮/诱惑系 - Smug & Seductive] ---
-        smug: 洋洋得意 (标志性拽脸)
+        smug: 洋洋得意拽脸
         smug smile: 得意的笑
-        smirk: 假笑/自鸣得意的笑
-        doyagao: 嘚瑟脸 (极其臭屁的表情)
-        naughty face: 调皮的表情
-        teasing smile: 戏谑的笑 (挑逗)
-        seductive smile: 魅惑的微笑 (常配合勾魂眼)
-        knowing smile: 会心的微笑 (仿佛看穿一切)
-        mischievous smile: 恶作剧式的坏笑
+        smirk: 自鸣得意坏笑
+        doyagao: 嘚瑟臭屁表情
+        naughty face: 调皮表情
+        teasing smile: 戏谑挑逗的笑
+        seductive smile: 魅惑微笑
+        knowing smile: 会心微笑
+        mischievous smile: 恶作剧坏笑
         
         # --- [邪恶/嘲讽/负面系 - Evil & Mocking] ---
         evil smile: 邪恶微笑
         evil grin: 邪恶露齿大笑
         sinister smile: 阴险的笑
-        sneer: 嗤之以鼻 (冷笑/蔑视)
+        sneer: 嗤之以鼻冷笑
         mocking smile: 嘲讽的笑
         condescending smile: 居高临下的笑
-        scoff: 嘲笑/轻蔑地笑
-        forced smile: 假笑/勉强的笑
+        scoff: 轻蔑嘲笑
+        forced smile: 勉强假笑
         nervous smile: 紧张地笑
         awkward smile: 尴尬的笑
-        sweat smile: 汗颜笑 (尴尬+流汗)
-        sad smile: 苦笑 (忧郁感)
+        sweat smile: 流汗尴尬笑
+        sad smile: 忧郁苦笑
         
         # --- [病娇/扭曲/极端系 - Yandere & Mad] ---
-        yandere smile: 病娇笑 (空洞的眼神+笑容)
+        yandere smile: 空洞眼神病娇笑
         crazy smile: 疯狂的笑
-        maniacal laugh: 狂笑 (彻底崩坏)
-        laughing mad: 发疯般地笑
+        maniacal laugh: 崩溃狂笑
+        laughing mad: 发疯般大笑
         twisted smile: 扭曲的笑
-        creepy smile: 令人毛骨悚然的笑
-        gesugao: 极其崩坏的恶人脸 (颜艺)
+        creepy smile: 毛骨悚然的笑
+        gesugao: 崩坏颜艺恶人脸
         ahegao: 阿黑颜 (翻白眼+吐舌头，带笑意)
-        blank eyes, smile: 崩坏笑 (空洞眼神+微笑)
-        scary smile: 恐怖的笑容
+        blank eyes, smile: 空洞眼神崩坏笑
+        scary smile: 恐怖笑容
         
         # --- [动作配合系 - Action Accompaniment] ---
         # **这里的标签能极大增强画面的表现力**
         covered mouth: 捂嘴笑
-        hand over mouth: 手掩嘴笑 (淑女或害羞)
-        finger to mouth: 手指抵唇 (嘘/诱惑坏笑)
+        hand over mouth: 淑女手掩嘴笑
+        finger to mouth: 手指抵唇坏笑
         hand on cheek: 手托腮笑
-        head tilt, smile: 歪头微笑 (萌点)
-        looking at viewer, smile: 盯着观众笑 (互动感)
-        looking away, smile: 视线移开微笑 (傲娇或害羞)
+        head tilt, smile: 歪头微笑
+        looking at viewer, smile: 盯着观众微笑
+        looking away, smile: 视线移开傲娇微笑
         hiding face, smile: 藏起半张脸笑
 
     - name: 哭
       color: rgba(241, 229, 140, .4)
       tags:
-        sad: 伤心
-        tear: 啜泣
-        crying: 大哭
         crying with eyes open: 睁着眼睛哭
-        streaming tears: 流泪
-        teardrop: 泪珠
+        streaming tears: 不断流泪
+        teardrop: 脸颊泪珠
         tearing clothes: 撕破衣服
-        tearing up: 要哭的表情
-        tears: 眼泪
-        wiping tears: 擦眼泪
-        badmood: 心情不好
+        tearing up: 眼眶含泪欲哭
+        wiping tears: 擦拭眼泪
+        badmood: 心情低落
 
         # 追加：基础/轻度哭泣（常见入门级）
-        single tear: 单颗泪珠（经典一滴泪）
-        tears from one eye: 单眼流泪（不对称哭）
-        fake tears: 假哭/鳄鱼眼泪
+        single tear: 眼角单颗泪珠
+        tears from one eye: 单眼流泪
+        fake tears: 鳄鱼假哭
         teary eyes: 泪眼汪汪
-        watery eyes: 水汪汪的眼睛（含泪未掉）
-        glistening eyes: 眼睛闪着泪光
+        watery eyes: 水汪汪含泪双眼
+        glistening eyes: 闪着泪光双眼
 
         # 追加：激烈/大量泪水系（高强度哭）
-        sobbing: 抽泣/号啕大哭（比crying更激烈）
-        crying with no tears: 干哭（表情哭但没泪）
-        excessive tears: 超级多眼泪（夸张动漫式）
+        sobbing: 号啕抽泣
+        crying with no tears: 无泪干哭
+        excessive tears: 夸张涌出大量眼泪
         flood of tears: 泪如雨下
-        tears on cheeks: 泪水流到脸颊
-        mascara tears: 睫毛膏泪痕（妆哭花）
-        blood tears: 血泪（恐怖/极端向）
-        colored tears: 彩色眼泪（幻想系）
-        glowing tears: 发光眼泪（魔法/神圣哭）
-        happy tears: 开心泪/喜极而泣
-        manly tears: 男人泪（硬汉哭）
+        tears on cheeks: 泪水滑落脸颊
+        mascara tears: 哭花睫毛膏泪痕
+        blood tears: 恐怖血泪
+        colored tears: 幻想系彩色眼泪
+        glowing tears: 发光神圣眼泪
+        happy tears: 喜极而泣
+        manly tears: 硬汉男儿泪
 
         # 追加：表情组合/哭+其他情绪
-        sad smile: 苦笑/含泪微笑
-        crying smile: 哭着笑（复杂情绪）
-        depressed: 抑郁/低落（常伴泪）
-        despair: 绝望哭（崩溃感）
-        traumatized: 创伤后哭（PTSD式）
-        horrified crying: 惊恐哭（恐惧+泪）
+        sad smile: 含泪苦笑
+        crying smile: 哭着微笑
+        depressed: 抑郁低落
+        despair: 崩溃绝望哭
+        traumatized: 创伤惊恐失神
+        horrified crying: 惊恐落泪
         panicking tears: 慌张流泪
-        regretful tears: 后悔的泪
-        comforting: 被安慰哭（常用于温柔场景）
+        regretful tears: 懊悔落泪
+        comforting: 被安慰哭泣
 
         # 追加：动作/细节细分
         wiping tears with hand: 用手擦泪
-        rubbing eyes: 揉眼睛（哭后擦）
-        covering face: 捂脸哭
-        crying on someone: 靠着别人哭
-        crying in rain: 雨中哭（泪雨混）
-        crying emoji: 哭脸表情符号（可爱/ meme 向）
-        :'( : 哭脸 :(
-        T T: T T哭脸（经典二次元）
-        ; ;: ; ;呜呜哭
-        q q: q q委屈哭
+        rubbing eyes: 揉眼睛擦泪
+        covering face: 捂脸哭泣
+        crying on someone: 靠着他人哭泣
+        crying in rain: 雨中哭泣
+        crying emoji: 哭脸表情符号
+        ":'(": 伤心哭脸
+        'T T': 流泪哭脸
+        '; ;': 呜呜大哭
+        't_t': 垂泪委屈
+        'q q': 委屈哭泣
 
         # 追加：极端/特殊哭（病娇/恐怖/搞笑）
-        yandere crying: 病娇哭（扭曲爱+泪）
-        creepy crying: 诡异哭
-        manic crying: 疯癫哭
-        silent tears: 无声落泪（安静悲伤）
+        yandere crying: 病娇扭曲流泪
+        creepy crying: 诡异哭泣
+        manic crying: 疯癫大哭
+        silent tears: 无声落泪
         dramatic tears: 戏剧性大哭
 
     - name: 不开心
       color: rgba(241, 229, 140, .4)
       tags:
-        frustrated: 沮丧
-        frustrated brow: 沮丧的眉头
-        annoyed: 苦恼的
-        anguish: 苦闷
-        sigh: 叹气
-        gloom: 忧郁的
-        disappointed: 失望的
-        despair: 绝望
+        frustrated: 沮丧表情
+        frustrated brow: 沮丧皱眉
+        annoyed: 苦恼烦躁
+        anguish: 痛苦苦闷
+        gloom: 忧郁阴沉
+        disappointed: 失望神情
+        despair: 绝望神情
 
     - name: 蔑视
       color: rgba(241, 229, 140, .4)
       tags:
-        disgust: 厌恶(看垃圾一样的眼神)
-        disdain: 轻蔑
-        contempt: 蔑视
-        shaded face: 脸上有阴影，配合蔑视
-        jitome: 鄙夷的眼神
-        frown: 皱眉/蹙额
+        disgust: 厌恶嫌弃眼神
+        disdain: 轻蔑眼神
+        contempt: 蔑视神情
+        shaded face: 阴沉阴影遮脸
+        jitome: 鄙夷死鱼眼
+        frown: 皱眉蹙额
         wince: 皱眉蹙额(性交前)
         furrowed brow: 眉头紧锁
-        fear kubrick: 害怕侧目
-        laughing: 在笑的
+        fear kubrick: 害怕侧目斜视
 
     - name: 生气
       color: rgba(241, 229, 140, .4)
       tags:
-        angry: 生气的
         glaring: 怒目而视
-        serious: 严肃的（和angry有点像）
-        kubrick stare: 侧头瞪着你
-        evil: 邪恶的
-        sulking: 生 闷气
-        screaming: 尖叫|大声喊
-        shouting: 喊叫
+        kubrick stare: 阴沉仰视瞪人
+        evil: 邪恶神情
+        sulking: 鼓嘴生闷气
+        screaming: 大声尖叫
+        shouting: 张口喊叫
 
     - name: 其他表情
       color: rgba(241, 229, 140, .4)
       tags:
-        sign: 叹气
         in heat: 发情
         fucked silly,after sex: 事后
         frown,rolling eyes,open mouth,tongue out,teardrop,blush: 阿黑颜
-        surprised,wide-eyed: 震惊的
-        noise blush: 鼻子羞红
-        half-closed eyes: 半睁眼
-        pout: 撅嘴 (傲娇不满/卖萌)
-        sigh: 叹气
-        sleepy: 困倦的 (眯眼)
-        dazed: 恍惚/发呆 (空洞)
-        bored: 无聊的
-        thinking: 思考中
-        confused: 困惑/迷茫
-        drunk: 醉酒 (通常带重脸红)
+        surprised,wide-eyed: 震惊瞪眼
+        nose blush: 鼻尖羞红
+        half-closed eyes: 半睁困倦眼
+        pout: 傲娇撅嘴
+        sleepy: 困倦眯眼
+        dazed: 恍惚发呆
+        confused: 困惑迷茫
+        drunk: 醉酒脸红
         
         # --- [惊讶与反应 - Surprise & Reaction] ---
-        surprised: 惊讶的
         wide-eyed: 瞪大眼睛
-        shocked: 震惊的
-        raised eyebrow: 挑眉 (怀疑/戏谑)
-        facepalm: 捂脸 (无奈/尴尬)
+        shocked: 震惊表情
+        raised eyebrow: 戏谑挑眉
+        facepalm: 无奈捂脸
         
         # --- [羞涩与慌张 - Blush & Flustered] ---
-        light blush: 微红
-        blush: 脸红 (最常用)
+        light blush: 脸颊微红
         heavy blush: 大面积脸红 (极度害羞/发情)
-        shy: 害羞的
-        embarrassed: 尴尬/窘迫的
-        flustered: 慌乱的 (手忙脚乱感)
-        nose blush: 鼻尖羞红 (可爱/寒冷/醉酒)
+        embarrassed: 尴尬窘迫
+        flustered: 手忙脚乱慌乱
         red faced: 全脸通红
         
         # --- [眼神细节 - Eye Focus] ---
-        blank stare: 空洞凝视 (失神)
-        sparkling eyes: 星星眼 (期待/兴奋)
+        blank stare: 失神空洞凝视
+        sparkling eyes: 兴奋星星眼
         heart eyes: 爱心眼 (痴女/热恋)
-        constricted pupils: 瞳孔收缩 (极度恐惧/震惊)
-        dilated pupils: 瞳孔放大 (兴奋/快感)
-        gradient eyes: 渐变色眼神 (二次元精致感)
+        constricted pupils: 极度恐惧瞳孔收缩
+        dilated pupils: 兴奋瞳孔放大
+        gradient eyes: 渐变色瞳孔
         
         # --- [负面、黑化与病态 - Dark & Negative] ---
-        scowl: 嫌弃/愤怒的瞪视
-        frown: 皱眉 (不悦)
-        scared: 害怕的
-        trembling: 颤抖 (恐惧或隐忍)
-        lonely: 孤独的
-        dark persona: 黑化 (眼神失去光泽)
-        yandere: 病娇
-        crazy: 疯狂的
-        envy: 嫉妒
-        upset: 难过/心烦意乱
+        scowl: 愤怒嫌弃瞪视
+        trembling: 恐惧颤抖
+        dark persona: 失去高光黑化眼神
+        yandere: 病娇神态
+        crazy: 疯狂神态
+        envy: 嫉妒眼神
+        upset: 心烦意乱难过
         
         # --- [极端、高潮与崩坏 - Extreme & Ecstasy] ---
         aroused: 发情/被撩起欲望的
@@ -1416,137 +1355,166 @@
         tongue out drool: 吐舌流口水 (失神)
         rolling eyes: 翻白眼 (高潮眼)
         cross-eyed: 斗鸡眼
-        twitching: 抽搐/痉挛
+        twitching: 抽搐痉挛
         
         # --- [颜文字与特殊符号 - Symbols] ---
-        'o3o': 嘟嘴脸
-        '@ @': 晕乎乎/混乱
-        '> <': 紧闭双眼 (痛苦或害羞)
-        'o o': 呆滞
+        'o3o': 嘟嘴卖萌
+        '@ @': 晕乎混乱
+        '> <': 紧闭双眼
+        'o o': 呆滞瞪眼
+        '0_0': 震惊呆住
+        '=_=': 无语半睁眼
+        'x_x': 晕倒死机
+        '>:(': 生气皱眉
+        'u_u': 闭眼满足
         
     - name: 表情符号
       color: rgba(241, 229, 140, .4)
       tags:
         squiggle: 龙卷风波浪线
-        '+++': '+++'
-        anger vein: '#生气'
-        '^^^': '惊讶'
-        happy aura: 开心
-        emphasis line: 集中线
-        squeans: 迷糊泡泡
+        anger vein: 漫画怒气青筋符号
+        happy aura: 开心光环氛围
+        emphasis line: 漫画集中线
+        squeans: 晕头转向漫画泡泡
 # --- [情绪表达符号 - Emotional Symbols] ---
-        vein pop: 太阳穴/额头爆筋 (程度更深)
-        sweatdrop: 汗滴 (尴尬/无奈)
-        large sweatdrop: 大汗滴 (极度尴尬)
-        flying sweatdrops: 飞溅的汗水 (慌张/忙碌)
-        plewds: 多颗小汗珠 (漫画式紧张)
-        exclamation mark: 感叹号 (!)
-        question mark: 问号 (?)
-        interrobang: 感叹问号 (⁉️ 震惊且困惑)
-        ellipsis: 省略号 (... 无语)
+        vein pop: 额头爆青筋符号
+        sweatdrop: 漫画尴尬汗滴
+        large sweatdrop: 漫画大汗滴
+        flying sweatdrops: 慌张飞溅汗水
+        plewds: 紧张多颗小汗珠
+        exclamation mark: 漫画感叹号
+        question mark: 漫画问号
+        interrobang: 震惊感叹问号
+        ellipsis: 无语省略号
         
         # --- [爱心与浪漫氛围 - Romance & Hearts] ---
-        heart: 爱心符号 (❤️ 单个)
+        heart: 漫画爱心符号
         multiple hearts: 满屏爱心 (极度迷恋/发情)
-        broken heart: 碎心 (失恋/受打击)
-        sparkle: 闪光 (单个星星)
-        sparkles: 亮晶晶 (开心/华丽/圣光感)
-        flower background: 背景开花 (愉悦/纯真感)
-        musical note: 音符 (♪ 哼歌/心情好)
+        broken heart: 失恋碎心符号
+        sparkle: 闪光星星符号
+        sparkles: 亮晶晶闪耀光斑
+        flower background: 背景飘花氛围
+        musical note: 飘浮音符符号
         
         # --- [冲击与视觉引导 - Visual Impact] ---
-        emphasis lines: 集中线 (强调中心焦点)
+        emphasis lines: 强调焦点集中线
         concentration lines: 放射状集中线
-        speed lines: 速度线 (表现快速移动)
-        motion lines: 动作线 (身体挥动的残影线)
-        impact lines: 冲击线 (爆炸或重击瞬间)
-        notice lines: 注意线 (|/\ 惊觉/发现)
+        speed lines: 快速移动速度线
+        motion lines: 残影动作线
+        impact lines: 爆炸冲击线
+        notice lines: 惊觉注意线
         shaking: 画面震动感
         
         # --- [经典漫画拟声与环境 - Onomatopoeia] ---
         # **注：这些标签常以日语罗马字或特定符号形式出现**
-        gogogo: 戈戈戈 (ゴゴゴ 压迫感/JOJO立背景)
-        zawa: ざわ (不安/骚动/内心挣扎)
-        sound effects: 泛用音效文字
-        speech bubble: 对话框 (无字或带符号)
-        thought bubble: 思考气泡 (云朵状)
+        gogogo: JOJO压迫感拟声词
+        zawa: 不安骚动拟声词
+        sound effects: 漫画音效文字
+        speech bubble: 漫画对话框
+        thought bubble: 云朵思考气泡
         
         # --- [状态与特殊符号 - States & Others] ---
-        dizzy: 晕眩符号 (螺旋/星星圈)
-        sleep bubble: 鼻涕泡 (睡觉中)
-        steam from ears: 耳朵冒烟 (极度愤怒或害羞到过载)
-        shivering: 颤抖符 (波浪状细线)
-        cross popping veins: 交叉爆筋
-        popping vein: 突出的血管
+        dizzy: 螺旋晕眩符号
+        sleep bubble: 睡觉鼻涕泡
+        steam from ears: 耳朵冒蒸汽符号
+        shivering: 波浪颤抖符
+        cross popping veins: 交叉爆青筋符号
+        popping vein: 突出血管符号
+
+        # --- [二次元漫画气泡与漫符装饰 - Manga Bubbles & Decorative FX] ---
+        spiky speech bubble: 尖刺激动漫画气泡
+        jagged speech bubble: 锯齿爆发气泡
+        heart in speech bubble: 气泡爱心符号
+        symbol in speech bubble: 气泡情绪符号
+        exclamation mark in speech bubble: 气泡感叹号
+        question mark in speech bubble: 气泡疑惑问号
+        anger vein in speech bubble: 气泡怒气青筋
+        sweatdrop in speech bubble: 气泡尴尬汗滴
+        dotted speech bubble: 虚线小声气泡
+        wavy speech bubble: 虚弱波浪气泡
+        floating hearts: 飘浮心动小爱心
+        blush stickers: 漫画斜线腮红
+        star-shaped pupils: 闪亮星星眼
+        symbol-shaped pupils: 漫画符号瞳孔
+        sparkling eyes: 眼里闪耀星光
+        dark aura: 黑化怨念气场
+        pink aura: 粉红心动光环
+        gloom (expression), vertical lines: 阴沉脸部竖线
+        fuming: 头顶冒烟生气
+        onomatopoeia: 日系漫画拟声词
+        katakana, sound effects: 片假名漫画音效
+        action lines: 漫画爆发动作线
+        shock lines: 震惊爆发尖刺线
+        screentone: 漫画网点阴影装饰
+
+        # --- [R18 二次元漫画装饰 - Adult Manga Decorative FX] ---
+        jagged speech bubble, heart in speech bubble, multiple hearts: 发情尖刺爱心气泡
+        spiky speech bubble, impact lines, flying sweatdrops: 高潮爆发尖刺白线
+        heart in speech bubble, pink aura, steam: 发情桃心蒸汽氛围
+        speech bubble, moaning, heart: 性爱娇喘爱心气泡
+        onomatopoeia, sound effects, moaning: 色情漫画娇喘拟声
+        trembling, impact lines, orgasm: 高潮痉挛震颤白线
+        heart-shaped pupils, heavy blush, floating hearts: 发情爱心眼飘浮桃心
+        x-ray, cross-section, glowing, semen: 性爱透视内视发光特效
+        steaming body, pink aura, multiple hearts: 发情蒸腾粉红氛围
+        ahegao, jagged speech bubble, heart in speech bubble: 阿黑颜尖刺爱心气泡
 
     - name: 姿势 & 身体位置
       color: rgba(241, 229, 140, .4)
       tags:
         # --- [基础站立与重心 - Standing & Leaning] ---
-        standing: 站立
         standing on one leg: 单腿站立
-        contrapposto: 均衡对立式 (重心偏向一腿，凸显胯部曲线)
-        leaning: 倚靠 (通用)
-        leaning forward: 身体前倾 (常配合 cleavage 视角)
+        contrapposto: 均衡对立站姿
+        leaning: 倚靠姿态
+        leaning forward: 身体前倾
         leaning back: 身体后靠
-        leaning on object: 靠在物体上 (墙壁、桌子等)
-        leaning against wall: 靠墙
-        leaning to the side: 侧靠
-        fighting stance: 战斗姿态
+        leaning on object: 靠在物体上
+        leaning against wall: 靠墙站立
+        leaning to the side: 侧身倚靠
+        fighting stance: 战斗架势
         
         # --- [坐姿与跪姿 - Sitting & Kneeling] ---
-        sitting: 坐着
-        seiza: 正坐 (日式跪坐)
-        kneeling: 跪着
+        seiza: 日式正坐跪坐
         on knees: 双膝跪地
         one knee up: 单膝跪起
-        squatting: 蹲下
-        crouching: 蹲伏 (警觉或受惊)
-        cross-legged: 盘腿坐
-        lotus position: 莲花坐 (冥想)
-        warrior pose: 英雄坐 (双腿岔开跪坐)
+        crouching: 警觉蹲伏
+        cross-legged: 盘腿坐姿
+        lotus position: 冥想莲花坐
+        warrior pose: 双腿岔开英雄坐
         
         # --- [横卧与趴卧 - Lying & Prone] ---
-        lying: 躺 (通用)
-        on back: 仰躺
-        on stomach: 趴着 (prone)
-        on side: 侧卧
-        reclining: 斜躺 (贵妃榻式，极具成熟美)
-        fetal position: 胎儿姿势 (蜷缩)
-        top-down bottom-up: 趴着翘臀 (Jack-O 挑战姿势原型)
-        the pose: 趴地翘脚 (少女感十足的动态)
+        on stomach: 俯卧趴着
+        reclining: 贵妃榻斜躺
+        fetal position: 蜷缩胎儿姿势
+        top-down bottom-up: 趴着翘臀姿势
+        the pose: 趴地翘脚姿势
         bent over: 弯腰翘臀
-        all fours: 四肢着地 (犬式/狗爬)
-        arched back: 弓背 (强调腰臀曲线)
-        body bridge: 下腰/桥式
+        all fours: 四肢着地犬式
+        arched back: 弓背展露腰臀曲线
+        body bridge: 下腰桥式
         
         # --- [运动与极端姿势 - Athletic & Extreme] ---
-        upsite-down: 倒挂 (如倒吊在树上)
-        handstand: 倒立 (手撑)
-        standing split: 站立一字马 (竖劈)
-        y-pose vertical split: Y字平衡 (手抓脚踝高抬腿)
-        leg up: 抬腿
-        legs up: 双腿朝上 (仰卧举腿)
-        spread legs: 开腿 (M字腿等前提)
-        legs together: 并腿
+        upside-down: 倒挂倒吊姿势
+        handstand: 双手撑地倒立
+        standing split: 站立竖劈一字马
+        y-pose vertical split: Y字平衡高抬腿
+        leg up: 单腿抬起
+        legs up: 仰卧双腿朝上
+        spread legs: 张开双腿
+        legs together: 双腿并拢
         crossed legs: 翘二郎腿
         
         # --- [视角与特定构图 - View & Perspective] ---
-        from behind: 背面视角
-        from above: 俯视 (高机位)
-        from below: 仰视 (低机位)
-        looking back: 回头看 (扭身)
         looking over shoulder: 越过肩膀回眸
-        profile: 侧影 (强调侧面曲线)
-        worm's eye view: 极低仰视 (虫视角)
-        bird's eye view: 极高俯视 (鸟瞰)
+        profile: 侧面轮廓剪影
+        worm's eye view: 极低虫瞻仰视
+        bird's eye view: 极高鸟瞰俯视
         
         # --- [特殊互动与状态 - Interaction & State] ---
-        presenting: 展示 (通常接 presenting butt/back/hindquarters)
-        afloat: 漂浮 (水中或空中)
-        shaking: 颤抖 (恐惧或兴奋)
-        back to back: 背对背
-        hugging own knees: 抱膝坐
+        presenting: 展示臀背姿态
+        afloat: 水中或空中漂浮
+        shaking: 身体颤抖
+        hugging own knees: 抱膝蹲坐
 
     - name: 日常 & 动态动作
       color: rgba(241, 229, 140, .4)
@@ -1556,7 +1524,7 @@
         complete nude, bathing: 沐浴
         complete nude, soaking: 泡澡
         complete nude, taking a shower: 冲澡
-        selfie pose，arm stretched towards viewer: 自拍
+        selfie pose,arm stretched towards viewer: 伸手自拍姿势
         
         # --- [诱惑与色气动态 - Seductive & Sensual] ---
         # **这些标签在 yande.re 中权重极高**
@@ -1677,18 +1645,34 @@
         nipple biting: 咬乳头
         nipple lick: 舔乳头
 
+    - name: 亲密前戏与肤质
+      color: rgba(241, 229, 140, .4)
+      tags:
+        neck bite: 情欲轻咬脖子
+        kissing neck: 亲吻颈侧肌肤
+        hickey, kiss mark: 颈肩暧昧吻痕草莓印
+        ear licking: 轻舔敏感耳垂
+        hand on inner thigh: 轻抚大腿内侧
+        hand on waist: 亲密揽腰贴近
+        pinned against wall, kabedon: 墙边壁咚压制
+        glistening skin, sweat: 汗湿反光肌肤
+        steaming body, sweat: 身体蒸腾潮热汗汽
+        flushed skin, heavy blush: 全身潮红发热
+        wet fabric clinging, sheer: 湿衣贴肤透出轮廓
+        thigh indentation, skin indentation: 大腿与绑带勒痕
+
 - name: 体位
   groups:
     - name: 组别1
       color: rgba(255, 145, 147, .4)
       tags:
         girl on top,sex from behind: 女上位后入式
-        paizuri,penis,cleavage++,cum,breasts press: 乳交
+        paizuri,penis,cleavage,cum,breasts press: 乳交
         gangbang,sex: 轮奸
         leaning forward,ass,after anal,cum,sundress,white dress,gaping,spread anus,thighhighs,table,window,small breasts,frills,lace trim,layered dress: 裙装肛交余韵
-        asscum,cum in ass,after anal,from behind,full-face blush,huge ass,(standing:1.2),hands on ass,hand on own ass,spread ass,smug,naughty face: 站立露臀沾精
+        asscum,cum in ass,after anal,from behind,full-face blush,huge ass,standing,hands on ass,hand on own ass,spread ass,smug,naughty face: 站立露臀沾精
         gaped after anal,gaping,anal,cum in anus,ass: 肛交后扩肛
-        pussy juice,cum in pussy,ahegao,rolling eyes,ultra high res,ultra-detailed,professional lighting,full body,facing front,(looking at viewer:1.2),1 girl,(curvy),narrow waist,(arms behind:1.3),nipples,(spread legs:1.3),(cameltoe:1.3,perfect pussy),cleavage,(perfect female body,narrow waist),uncensored,(spread pussy,spread ass:1.5): 高潮后展穴
+        pussy juice,cum in pussy,ahegao,rolling eyes,full body,facing front,looking at viewer,curvy,narrow waist,arms behind,nipples,spread legs,cameltoe,cleavage,uncensored,spread pussy,spread ass: 高潮后展穴
         after sex,cum,lying,cumdrip,ass,on stomach,on back,fucked silly,sweat,cum pool,bukkake,trembling,anus,ass gaping: 高潮后失神
         after sex,lying,on back: 性爱后仰躺
         wide spread legs,after sex,lying,on back,hetero,open mouth: 性爱后张腿
@@ -1698,9 +1682,9 @@
         after sex,cum on body,condom wrapper,used condom,pointless condom,(v sign,realistic): 事后套套展示
         thumbs up,bangs,lying,on ground,from above,after sex,cum on body,spread legs,pussy,pubic hair,sleeping,AHEGAO,ROLLING EYES,BLUSH,TONGUE OUT,DROOLING,SALIVA,BLUSH: 性爱后昏睡
         lying on back,used condom,after sex,nsfw,nude,cum on body,from above: 事后躺套沾精
-        breasts,blush,solo focus,expressionless,looking at viewer,solo focus,breasts,cleavage,closed mouth and very tired,collarbone,green eyes,hetero,lying,indoors,on back,pillow,bed,on bed,towel,drooling,naked towel,(V peace sign): 事后疲惫入睡
-        sitting on closestool,large windows,indoors,close up,drooling,large breasts,nipples,ass,anus,pussy,after sex,sweat,steam,heavy breathing,thick thighs,bondage,spread legs,arms behind head,(cum,cumdrip,facial,bukkake:1.2),cum in pussy,cum in anus,(cum on hair,cum on breasts:1.2),toilet,public use,uncensored,realspreadpussy,hypnoLora,empty eyes,nude: 马桶失神沾精
-        sitting,close up,drooling,large breasts,nipples,ass,anus,pussy,after sex,sweat,steam,heavy breathing,thick thighs,bondage,spread legs,arms behind head,(cum,cumdrip,facial,bukkake:1.2),cum in pussy,cum in anus,(cum on hair,cum on breasts:1.2),public use,uncensored,realspreadpussy,hypnoLora,empty eyes: 坐姿失神沾精
+        breasts,blush,expressionless,looking at viewer,cleavage,closed mouth,tired,collarbone,hetero,lying,indoors,on back,pillow,bed,towel,drooling,naked towel,v sign: 事后疲惫入睡
+        sitting on toilet,large windows,indoors,close up,drooling,large breasts,nipples,ass,anus,pussy,after sex,sweat,steam,heavy breathing,thick thighs,bondage,spread legs,arms behind head,cum,cumdrip,facial,bukkake,cum in pussy,cum in anus,cum on hair,cum on breasts,public use,uncensored,empty eyes,nude: 马桶失神沾精
+        sitting,close up,drooling,large breasts,nipples,ass,anus,pussy,after sex,sweat,steam,heavy breathing,thick thighs,bondage,spread legs,arms behind head,cum,cumdrip,facial,bukkake,cum in pussy,cum in anus,cum on hair,cum on breasts,public use,uncensored,empty eyes: 坐姿失神沾精
         anal beads inside,anal beads in anus,anal beads dangling from anus,anal object insertion: 肛内串珠
         Anal beads,dangling anal beads,anus,real vaginal,best pussy: 肛珠垂吊
         analball,anal,anal object insertion: 肛球
@@ -1711,15 +1695,15 @@
         anal hold,legs together,legs up,anal,hetero,penis,sex,pussy,open mouth,testicles,ass,solo focus: 并腿抬腿肛交
         solo folded anal,pubic hair,thighhighs,pussy juice,object insertion,anus,sex toy,anal object insertion,skirt,pussy,clitoris,ass,urethra,folded,female pubic hair,lying,knees to chest,long hair,anal,open mouth,solo,blush,legs up: 折腿抱膝肛交
         folded anal sex,feet,large breasts,open mouth,soles,sex,uncensored,pussy,penis,nude,blush,hetero,sex from behind,folded,toes,thighhighs,full nelson,toeless legwear,ass,nipples,tiara,anal,testicles,reverse suspended congress: 折叠后入肛交
-        on side,anal,penis,lying,breasts,pussy,hetero,looking at viewer,testicles,ass,(blackedscene,nipples): 侧躺肛交
-        photo of enjoying orgasm shocked woman (wearing stockings:1.1) getting missionary anal fucked by huge penis laying on bed,legs up,professional photoshoot,perfect face,eye contact,beautiful eyes,(creampie:1.2),from above: 传教士位肛交
+        on side,anal,penis,lying,breasts,pussy,hetero,looking at viewer,testicles,ass,nipples: 侧躺肛交
+        orgasm,shocked,stockings,missionary,anal,huge penis,lying on bed,legs up,eye contact,creampie,from above: 传教士位肛交
         (squatting anal),full body,on couch,knees bent,leaning back,gray bedding,fireplace,lamp on be table,anal object insertion: 蹲坐肛交
         (squatting anal),full body,on couch,knees bent,leaning back,hands supporting her ass,anal object insertion: 蹲坐托臀肛交
         standing anal,close up,photo of woman getting fucked from behind: 站立后入肛交
         standing anal,penis,anal,sex,sex from behind,anus: 站立肛交
         solo,anal fist,anal object insertion: 肛内拳交
-        HDA piledriver,HDA Masterpiece,up side down lying,spread legs,sex: 倒立插入式
-        sole,nude,lying on table,one leg up,from behind,looking back,matured,spread legs,anal,ass,detailed dilated gaping vaginal,(huge penis,huge penis as wide as arms),(pov),sex from behind,grabbing ass,detailed hands,spread anus,uncensored,orgasm,(mating call),detailed leg,large breasts,opened cloth,leaning forward,gaping,open mouth,tongue,requesting sex,showing off anus,detail ass hole,(red choker),(femdom),enchanting expressionless,enjoying,zettai ryouiki,scowling,happiness,(detailed face description),(detailed eyes description),pet girl,nothing happened,legs up shot,lying,focus ass,advanced cg,amazing quality,octane rendering,(detailed pussy),cummings,cumed,suggestive fluid,seductive,alluring,(vomcum),focus ass hole: 桌上单腿后入
+        piledriver,upside-down,lying,spread legs,sex: 倒立插入式
+        nude,lying on table,one leg up,from behind,looking back,spread legs,anal,ass,gaping,huge penis,pov,sex from behind,grabbing ass,spread anus,uncensored,orgasm,large breasts,leaning forward,open mouth,tongue,femdom,zettai ryouiki: 桌上单腿后入
         solo focus,girl being crushed,looking at viewer,facing viewer,sex from over,prone bone,on stomach,face down,face on bed,mount over press sex: 压身俯卧后入
         woman,horns,sex,(horns grab from behind): 角抓后入
         pose arm held back,hetero,sex,huge breasts,sex from behind,arm grab,doggystyle,bent over,penis,school uniform,cleavage: 反手后入
@@ -1730,37 +1714,36 @@
         Full nelson,penis,sex,reverse suspended congress: 背后锁臂
         reverse upright straddle,breasts,penis,pussy,sex,vaginal,spread legs,testicles,sex from behind,standing: 站立反跨
         suspended congress,sex,kiss,carrying sex: 悬挂抱吻
-        (completely nude:1.2),(huge breasts),<lora:reverse suspended congress Redim:1>,(reverse suspended congress:1.2),pussy,vaginal,sex from behind,solo focus,testicles,penis,sex: 反悬挂式
+        completely nude,huge breasts,reverse suspended congress,pussy,vaginal,sex from behind,testicles,penis,sex: 反悬挂式
         reverse suspended congress,sex from behind,penis,anal,bangs,front view,carrying sex: 反悬正面肛交
-        (hands behind body),carrying from behind,<lora:RSCongress:0.2>,penis,reverse suspended congress,anal,spread legs: 反悬背后肛交
+        hands behind body,carrying from behind,penis,reverse suspended congress,anal,spread legs: 反悬背后肛交
         sex,hetero,penis,suspended congress,standing,vaginal,ass,hands under legs,ass focus,nude: 悬挂托腿
-        cheststand:1.2,sex,penetration,penis,cum,top-down bottom-up,spread legs: 倒立插位
-        HDA Doggystyle,HDA Masterpiece: 后入式
+        cheststand,sex,penetration,penis,cum,top-down bottom-up,spread legs: 倒立插位
+        doggystyle,sex from behind: 后入式
         arm grab,doggystyle: 抓臂后入
-        1man,sex from behind++: 背后插入
-        1man,top-down bottom-up,doggystyle+++,from behind,sex,penis,ass: 俯拍后入
+        1boy,sex from behind: 背后插入
+        1boy,top-down bottom-up,doggystyle,from behind,sex,penis,ass: 俯拍后入
         1man,doggystyle,pov,sex from behind,sex,ass: 后入视角
         doggystyle,standing,sex,sex from behind: 站立后入
         doggystyle,from behind,sex from behind,a photo of a woman being fucked,hetero,all fours,ass,penis,sex,vaginal,solo focus,anus,pussy: 跪趴后入
         FBD,hetero,nipples,uncensored,sex,penis,pubic hair,vaginal,torso grab,doggystyle,pussy,pussy up,sex from behind,all fours: 抓腰后入
         piledriver doggystyle,top-down bottom-up,vaginal,testicles: 倒插后入
-        a photo of a woman,sex from behind,doggystyle,penis,testicles,anal,side view perspective,looking back,looking at viewer,Auburn hair: 侧看回眸后入
+        sex from behind,doggystyle,penis,testicles,anal,from side,looking back,looking at viewer: 侧看回眸后入
         doggystyle,top-down bottom-up,sex from behind,hold arms down,hold head down,grabbing,pressing: 压头按臂后入
-        solo focus,nude,hetero,large breasts,ass,sex,bed sheet,sexfb,tongue out,open mouth,sweat: 吐舌后入
-        ass,hetero,penis,sex,solo focus,pussy,anus,sex from behind,pov,doggystyle,all fours,back,from behind: 后入特写
-        breasts,hetero,sex,nipples,penis,large breasts,vaginal,navel,hanging breasts,sweat,pussy,blush,open mouth,solo focus,all fours,sex from behind,looking at viewer,clothes lift,indoors,sweater,bangs,doggystyle: 毛衣掀起后入
-        pose sexfrombehind,sex from behind,all fours: 跪姿后入
-        pov,from behind,sex,cum,anal,on all fours,solo focus,on bed,butt,moaning,(raver style:1.3),no panties,anal,pussy: 床上肛交后入
+        nude,hetero,large breasts,ass,sex,bed sheet,sex from behind,tongue out,open mouth,sweat: 吐舌后入
+        ass,hetero,penis,sex,pussy,anus,sex from behind,pov,doggystyle,all fours,back,from behind: 后入特写
+        breasts,hetero,sex,nipples,penis,large breasts,vaginal,navel,hanging breasts,sweat,pussy,blush,open mouth,all fours,sex from behind,looking at viewer,clothes lift,indoors,sweater,bangs,doggystyle: 毛衣掀起后入
+        sex from behind,all fours: 跪姿后入
+        pov,from behind,sex,cum,anal,all fours,on bed,ass,moaning,no panties,pussy: 床上肛交后入
         doggystyle anal,close up,from above,creampie,looking back: 肛交内射特写
-        prnemx,blackedscene,sex from behind,on stomach,lying,prone bone,penis: 黑皮俯卧后入
+        dark skin,sex from behind,on stomach,lying,prone bone,penis: 黑皮俯卧后入
         sex,nude,hetero,tongue out,sweat,bed sheet: 床上吐舌性爱
-        2 girls,group sex,brigitte,anita and charlie having sex together,Side view,variation,hd,ultra cute,desirable woman: 双女互舔后入
-        choking,(doggystyle),big tits,ahegao,heart,(1boy): 后入式窒息
-        HDA DeepPenetration,HDA Masterpiece: 双重插入
+        2girls,group sex,yuri,cunnilingus,from side: 双女互舔后入
+        choking,doggystyle,large breasts,ahegao,heart,1boy: 后入式窒息
         double penetration,multiple penises,from behind: 背后双插
         double penetration,multiple penises,from behind,anal: 肛交双插
-        double penetration,multiple penises: 双屌双插
-        penis,sex,pubic hair,group sex,threesome,hetero,nude,vaginal,nipples,multiple penises,uncensored,double penetration,pussy,anal,long hair,testicles,open mouth,completely nude,lips,female pubic hair,grabbing,navel,spread legs,solo focus,realistic,breasts,indoors,small breasts,brown hair,flat chest: 双穴同插
+        double penetration,multiple penises: 双重插入双屌双插
+        penis,sex,pubic hair,group sex,threesome,hetero,nude,vaginal,nipples,multiple penises,uncensored,double penetration,pussy,anal,testicles,open mouth,completely nude,grabbing,navel,spread legs,breasts,indoors: 双穴同插
         double penetration,double sex,pussy object insertion,penis in anal,overflow,tearing up: 含泪双插
         squatting,( nude),penis,hetero,oral,ass,fellatio: 蹲姿口交
 
@@ -1771,10 +1754,10 @@
         large breasts,thick thighs,blush,humiliation,blowjobselfies,penis,saliva,testicles,fellatio: 自拍口交
         cheek bulge,from side,fellatio,cum on mouth: 鼓腮含精
         fellatio,pov,cheek poking fellatio,(cheek bulge:1.2),solo focus: 鼓腮口交
-        nsfw,deepthroat,corneo side deepthroat,(veiny penis),corneo yoruichi,cum in mouth,hand on another's head,(detailed background): 侧位深喉
+        nsfw,deepthroat,veiny penis,cum in mouth,hand on another's head: 侧位深喉
         fellatio,pov,huge penis,all fours: 巨屌口交
         kneeling,blowjob: 跪姿口交
-        full sideview woman blonde open eyes blue eyes eha posturecollar exposed nipples very large breast uwe (armbinder:1) corset garter lingerie stockings high heels,facefuck,(deepthroat:1),helpless,sucking dick,forced,cock,penis,ring gag,tied uwe wol ropes kneeling: 强制深喉口爆
+        from side,open eyes,collar,exposed nipples,large breasts,armbinder,corset,garter,lingerie,stockings,high heels,facefuck,deepthroat,forced,penis,ring gag,tied,ropes,kneeling: 强制深喉口爆
         penis,pov,nipples,nude,simple background,white background: 阴茎特写
         licking penis,big breast,under the sheet,holding the penis,only the face and chest are visible: 被单下舔屌
         penis,pov,deepthroat,headgrab,motion lines,closed eyes,tears,cum,cum in mouth,facial,cum in hair: 深喉抓头口交
@@ -1795,33 +1778,31 @@
         penis,erection,nude,interracial,looking at viewer,sex,hetero,full lips,penis on face,cum,facial,lying,on back,after fellatio: 事后颜射
         accurate anatomy,deepthroat,fellatio,looking up,looking at viewer,seductive eyes,sloppy,saliva,cum,all the way to the base,beautiful,stunning,pov,pov crotch,cute,petite,exposed breasts,struggling: 深喉整根
         woman,penis,solo focus,lips,oral,fellatio,erection,breasts,nipples,looking up,from side: 侧位口交
-        hetero,fellatio++,masturbation++,full body: 口交自慰
+        hetero,fellatio,masturbation,full body: 口交自慰
         breasts,penis,tongue out,cum string,oral,pov: 吐舌拉丝
         hetero,cum,cum in pussy,penis,oral,after sex,fellatio: 事后口交
-        breasts,hetero,penis,nipples,blonde hair,fellatio,paizuri,oral,looking at viewer,large breasts,blush,hairclip,indoors,solo focus,bangs,navel,pov,off shoulder,collarbone,bare shoulders,pubic hair,breasts squeezed together,trembling: 金发揉乳口交
-        penis,hetero,tiles,cum,breasts,tile floor,blush,from side,large breasts,denim,oral,fellatio,facial,solo focus,cum in mouth,white footwear,full body,sweat,erection,profile,sitting,stray pubic hair,brown belt,tile wall,kneeling,after fellatio,cum on hair,off shoulder,streaked hair: 瓷砖跪口交
-        pov crotch desk,hetero,pov,penis,oral,fellatio,red hair,looking at viewer,breasts,blush,under table,ringed eyes,pubic hair,,sidelocks,phone screen,table,bangs,nude,sweat,solo focus,pov crotch,medium breasts,desk,erection: 办公桌下口交
-        solo focus,hetero,large breasts,mature female,simple background,fellatio: 熟女口交
-        blackedscene lying,on stomach,oral,penis,ass,hetero,nude,prnorl,fellatio,lips,uncensored: 趴卧口交
-        (realistic),(Cowboy-shot),ethereal,SittingBlowjobQuiron pose,(bloom:0.5),shallow depth of field,hetero,penis,lips,uncensored,oral,fellatio,forehead pimples,full wet lips: 坐姿口交
-        solo focus,hetero,nude,deepthroat,irrumatio,tears,half-closed eyes,cum: 含泪深喉
-        slittongue,open mouth,tongue,upper body,teeth,fangs,lgtg,tongue,wavy tongue,long tongue,LNGTNG,fellatio,huge penis,NSFW,girl use long to licking my long penis,POV: 裂舌口交
-        Velo,fellatio under mask: 蒙面口交
-        real,photoshoot,realistic,luminescent,atmospheric scene,masterpiece,best quality,(detailed beautiful face,detail skin texture,ultra-detailed body:1.1),cinematic light,inversemouthfuck,hetero,penis,oral,fellatio,nude,closed eyes,realistic,uncensored,solo focus,close-up,testicles,solo focus,pubic hair,facial,anus: 反向深喉
-        (anteaterface:1.2),pov,solo,penis,oral,fellatio,long eyelashes,thick eyelashes,eyeshadow,(risekujikawa:1.1),office,indoors,<lora:vacuum fellatio 2 1:0.9>: 真空口交
-        <lora:vacuumfera2:0.7>,fellatio,penis,pov: 真空吸屌
-        blowjob,fellatio,kneeling,long penis,from side,sweat,absurdres,highres,4k,ray tracing,intricate details,highly detailed,(1girl:perfect face,cute,petite),solo focus: 跪姿口交
-        Fellatio,Blowjob,hand on girl's head,(best quality,:1.2),full body shot,penis,large breasts,fit and petite body,view from side,eyes closed,frown,girl wears black waitress outfit,girl wears black stockings,semen dripping down from mouth,kneeling on the floor,breasts out,in the restaurant,food on the bar counter,shelves: 女仆跪姿口交
-        HDA two-footed footjob,1man,HDA Masterpiece: 双脚足交
-        hetero,pov,penis++,sitting,foot focus,foot on penis,close-up,femdom,testicles,cum: 坐姿足交
+        breasts,hetero,penis,nipples,fellatio,paizuri,oral,looking at viewer,large breasts,blush,indoors,navel,pov,off shoulder,collarbone,bare shoulders,pubic hair,breasts squeezed together,trembling: 揉乳口交
+        penis,hetero,tiles,cum,breasts,tile floor,blush,from side,large breasts,denim,oral,fellatio,facial,cum in mouth,white footwear,full body,sweat,erection,profile,sitting,kneeling,after fellatio,cum on hair,off shoulder: 瓷砖跪口交
+        pov crotch,hetero,pov,penis,oral,fellatio,looking at viewer,breasts,blush,under table,pubic hair,phone screen,table,nude,sweat,medium breasts,desk,erection: 办公桌下口交
+        hetero,large breasts,mature female,fellatio: 熟女口交
+        lying,on stomach,oral,penis,ass,hetero,nude,fellatio,lips,uncensored: 趴卧口交
+        cowboy shot,hetero,penis,lips,uncensored,oral,fellatio,wet lips: 坐姿口交
+        hetero,nude,deepthroat,irrumatio,tears,half-closed eyes,cum: 含泪深喉
+        slit tongue,open mouth,tongue,upper body,teeth,fangs,long tongue,fellatio,huge penis,pov: 裂舌口交
+        fellatio,mask,under mask: 蒙面口交
+        hetero,penis,oral,fellatio,nude,closed eyes,uncensored,close-up,testicles,pubic hair,facial,anus: 反向深喉
+        blowjob,fellatio,kneeling,long penis,from side,sweat: 跪姿口交
+        fellatio,hand on another's head,full body,penis,large breasts,from side,eyes closed,frown,waitress,black stockings,cum dripping from mouth,kneeling,breasts out,restaurant: 女仆跪姿口交
+        two-footed footjob,1boy: 双脚足交
+        hetero,pov,penis,sitting,foot focus,foot on penis,close-up,femdom,testicles,cum: 坐姿足交
         footjob,two-footed footjob,penis,hetero: 双足夹屌
-        (1girl giving a footjob with her soles:1.3),from above,(smirk:1): 脚底足交
-        footjob(sex position),two-footed footjob,solo focus,[1boy:erection,large penis,:0.1],cum in feet,ejaculation,handsfree ejaculation: 双足射精
+        footjob,soles,from above,smirk: 脚底足交
+        footjob,two-footed footjob,1boy,erection,large penis,cum on feet,ejaculation,handsfree ejaculation: 双足射精
         reverse footjob,pov,penis: 反向足交
-        pov,penis,looking at viewer,solo focus,standing footjob: 站立足交
-        double handjob,handjob,multiple penises,real penis++,penis,hetero,solo focus,group sex,ejaculation,facial,testicles: 双屌手交
-        handjob,1man,1man lying on bed,large perfect penis dripping cum,cum covered: 手交滴精
-        handjob,fondling,(reach-around:1.3),reacharound: 环绕手交
+        pov,penis,looking at viewer,standing footjob: 站立足交
+        double handjob,handjob,multiple penises,penis,hetero,group sex,ejaculation,facial,testicles: 双屌手交
+        handjob,1boy,lying on bed,large penis,cum,cum covered: 手交滴精
+        handjob,fondling,reach-around: 环绕手交
         licking-nipple handjob: 舔乳手交
         uncensored,MilkingHandjob,handjob,penis,ejaculation,cum in bucket,dress,looking at penis: 挤奶手交
         panty job,panties on penis,1girl: 内裤手交
@@ -1829,41 +1810,36 @@
         amazon position,hetero,assertive female,penis,pov,vaginal,girl on top,folded,ankle grab: 亚马逊位
         amazon position,ankle grab,holding another's leg,holding leg,leg grab,sex,pov: 抓踝亚马逊
         amazon position,sex,pov: 亚马逊式
-        Amazon position,breasts,nipples,completely nude,penis,nude,navel,magical girl,blue eyes,pussy,short hair,sweat,blue hair,cure white: 魔法少女骑乘
-        Amazon position,breasts,nipples,completely nude,penis,nude,navel,blue eyes,pussy,short hair,sweat,blonde hair: 金发亚马逊
-        hetero,sex,cowgirl position,pov,girl on top,straddling,(breast grab),pov hands,perfect hands,pussy,long penis,full body,closed eyes,aroused,bra: 抓乳骑乘
-        (1boy:1.1),sex,(hetero:1.3),sitting,girl on top,(straddling,upright straddle,vaginal,penis),pussy,pussy juice,hug,from behind,leg lock: 骑乘腿锁
-        (1boy),sex,(hetero:1.3),straddling,(girl on top,upright straddle),pussy juice,from side,hug: 骑乘侧抱
-        1man,HDA Cowgirl position,HDA Masterpiece: 骑乘位
-        1man,HDA Cowgirl position,V2.0,HDA Masterpiece: 骑乘位二代
+        amazon position,breasts,nipples,completely nude,penis,nude,navel,magical girl,pussy,sweat: 魔法少女骑乘
+        amazon position,breasts,nipples,completely nude,penis,nude,navel,pussy,sweat: 裸身亚马逊骑乘
+        hetero,sex,cowgirl position,pov,girl on top,straddling,breast grab,pov hands,pussy,long penis,full body,closed eyes,aroused,bra: 抓乳骑乘
+        1boy,sex,hetero,sitting,girl on top,straddling,upright straddle,vaginal,penis,pussy,pussy juice,hug,from behind,leg lock: 骑乘腿锁
+        1boy,sex,hetero,straddling,girl on top,upright straddle,pussy juice,from side,hug: 骑乘侧抱
+        1boy,cowgirl position,girl on top,straddling,sex: 骑乘位
         cowgirl position,straddling,sex,penis: 骑乘插入
         penis,testicles,ass,hetero,sex,vaginal,straddling,girl on top,feet,barefoot,soles,pussy,anus,cowgirl position: 赤脚骑乘
-        straddling,cowgirl position,girl on top,sex,(1boy),full body: 骑乘全身
-        sex,cowgirl position,girl on top,straddling,hetero,nude,(penis),pussy,vaginal: 骑乘体位
-        ass,bangs,blush,breasts,bed,curtains,girl on top,hetero,medium breasts,penis,pussy,sex,straddling,( testicles),vaginal sex,lace bra: 蕾丝骑乘
-        girl on top,pov,straddling,assertive female,hetero,guided penetration,gp1,cowgirl position,penis,vaginal: 引导插入骑乘
-        a photo of a woman being fucked and anal sex and reverse cowgirl position and woman on top: 反骑肛交
+        straddling,cowgirl position,girl on top,sex,1boy,full body: 骑乘全身
+        sex,cowgirl position,girl on top,straddling,hetero,nude,penis,pussy,vaginal: 骑乘体位
+        ass,blush,breasts,bed,curtains,girl on top,hetero,medium breasts,penis,pussy,sex,straddling,testicles,vaginal,lace bra: 蕾丝骑乘
+        girl on top,pov,straddling,assertive female,hetero,guided penetration,cowgirl position,penis,vaginal: 引导插入骑乘
+        anal,reverse cowgirl position,girl on top,hetero,penis: 反骑肛交
         reverse cowgirl position,straddling,sex from behind,ass,sex,penis: 反骑乘
-        reverse cowgirl,beautiful brunette undercut ( caucasian :1) woman supermodel sitting on his lap: 反骑超模
-        nipples,(( penis)),sex,girl on top,squatting,cowgirl position,straddling,vaginal,squatting cowgirl position,hetero: 蹲姿骑乘
+        reverse cowgirl position,girl on top,sitting on lap: 反骑跨坐
+        nipples,penis,sex,girl on top,squatting,cowgirl position,straddling,vaginal,squatting cowgirl position,hetero: 蹲姿骑乘
         upright straddle,hug,vaginal,heavy breathing,french kiss,sweat,steam: 跨坐舌吻
-        nipples,(1boy),sex,(hetero),(upright straddle),straddling,vaginal,<lora:upright front above 50:1>,eye contact,looking at another,(open mouth),teeth,sweat,(blush:1.3),chair,hug: 跨坐对视
-        (1boy),sex,(hetero:1.2),looking at another,sitting,girl on top,(straddling,upright straddle),pussy juice,hug,leg lock,<lora:upright front leg lock 2:0.7>,(blush:1.3),(sweat),steam,chair,sitting: 跨坐腿锁
-        bottomless,(1boy),sex,(hetero:1.2),looking at another,sitting,girl on top,(straddling,upright straddle,vaginal,penis,pussy),hug,pussy juice,(blush:1.3),(sweat),steam,bed,used tissue,tissue box,used condom,parted lips: 跨坐床事
-        (rough sex,hetero,vaginal penis,fellatio,missionary,girl on top,straddling,gangbang,group sex:1.4): 粗暴群交
-        shackles,crying,group sex,a captured women,getting,raped,rape,crying open eyes,gangbang,Hands bound,handcuffs,teary eyes,SEX Dungeon: 囚室轮奸
+        rough sex,hetero,vaginal,penis,fellatio,missionary,girl on top,straddling,gangbang,group sex: 粗暴群交
+        shackles,crying,group sex,gangbang,bound,handcuffs,teary eyes,dungeon: 囚室轮奸
         spitroast,doggystyle,sex from behind,fellatio,oral,penis,nude,hetero,looking at viewer,lips,multiple penises,all fours: 夹心口交
-        group sex,orgy,missionary,on the back,arm grabbing,long hair,school sweater vest,sweater,short sleeves,shiny skin,big breasts nipples,stomach,navel,open legs,perfect anatomy,cowgirl position,girl on top,penis in vaginal,cum in vagina,big penis,saliva,blush all over the face,lips parted,inside,dynamic angle,looking down viewer,dynamic lighting,close-up,focus only,ahegao,blushing,sweat,open mouth,rolling eyes,tears,tongue out,direct,best quality,masterpiece,ultra high resolution,ceiling,bukkake,saliva bridge,saliva trail: 学生乱交
+        group sex,orgy,missionary,on back,arm grabbing,school sweater vest,sweater,short sleeves,shiny skin,big breasts,nipples,stomach,navel,spread legs,cowgirl position,girl on top,penis,vaginal,cum in pussy,big penis,saliva,blush,lips parted,dynamic angle,looking down,close-up,ahegao,sweat,open mouth,rolling eyes,tears,tongue out,bukkake,saliva trail: 学生乱交
         2girls,missionary,sex,lying,spread legs,pov,penis,pussy,multiple girls,from above,harem,lineup: 后宫排排
-        missionary,group sex,spread legs,lying,multiple penises,pov,2girl: 多人传教士
-        blackedscene,breasts,ass,hetero,penis,pussy,dark skin,sex,lips,testicles,straddling,girl on top,group sex,anal,multiple penises,cowgirl position,ass grab,threesome,realistic,interracial,double penetration,enchantingly attractive looking: 黑皮双插
+        missionary,group sex,spread legs,lying,multiple penises,pov,2girls: 多人传教士
+        breasts,ass,hetero,penis,pussy,dark skin,sex,lips,testicles,straddling,girl on top,group sex,anal,multiple penises,cowgirl position,ass grab,threesome,interracial,double penetration: 黑皮双插
         on stomach,face,gangbang,group sex,orgy,from above: 趴脸轮奸
-        (3girls,multiple girls:1),sex,pov,cowgirl position,smile,blush,large breasts,looking at viewer,nipples,pussy,pussy juice,penis,thighhighs,garter belt,mature female,school,teacher,glasses,straddling,high heels: 教师骑乘
-        pov spitroast blowjob photo of beautiful blonde woman supermodel getting fucked,masterpiece,perfect lighting,perfect face,eye contact,brown eyes,in bed,hand holding head,creampie: 金发夹心
-        (sandwiched:1.2),double penetration,group sex,hetero,ass,veiny penis,blush,completely nude,vaginal,anal,leg lift,leg up,shoulder to shoulder: 夹心双插
+        3girls,multiple girls,sex,pov,cowgirl position,smile,blush,large breasts,looking at viewer,nipples,pussy,pussy juice,penis,thighhighs,garter belt,mature female,school,teacher,glasses,straddling,high heels: 教师骑乘
+        pov,spitroast,fellatio,in bed,hand on head,creampie: 床上夹心
+        sandwiched,double penetration,group sex,hetero,ass,veiny penis,blush,completely nude,vaginal,anal,leg lift,leg up,shoulder to shoulder: 夹心双插
         gangbang,group sex,orgy,penis: 轮奸
-        HDA female masturbation,HDA Masterpiece: 女性自慰
-        HDA female masturbationV1.2,HDA Masterpiece: 自慰
+        female masturbation: 女性自慰
         
     - name: 组别3
       color: rgba(255, 145, 147, .4)
@@ -1871,95 +1847,95 @@
         female ejaculation,front view,spread legs,pussy: 张腿潮吹
         fingering,schlick,masturbation: 指交自慰
         female masturbation,spread legs,pussy,thighhighs: 过膝袜自慰
-        (female masturbation:1.5),closed eyes,open mouth,orgasm,object insertion,vibrator,dildo,sitting,((looking at viewer)),detailed pussy,wet pussy,((pee)),pleasured expression: 振动自慰
+        female masturbation,closed eyes,open mouth,orgasm,object insertion,vibrator,dildo,sitting,looking at viewer,wet pussy,peeing,pleasured expression: 振动自慰
         spread legs,female masturbation,vibrator,dildo: 阳具自慰
-        1girl masturbating with dildo on kitchen table,close-up,dildo,vibrator,female masturbation,closed eyes,open mouth,orgasm,spread legs,presenting pussy,from below,detailed body,sitting,((looking at viewer)),wet pussy,((pee)),pleasured expression,full body: 厨房桌自慰
+        female masturbation,dildo,vibrator,on table,kitchen,close-up,closed eyes,open mouth,orgasm,spread legs,presenting pussy,from below,sitting,looking at viewer,wet pussy,full body: 厨房桌自慰
         mating press,hand on penis: 交配压
-        mating press,anus,ass,breasts,folded,hetero,knees to chest,lying,nipples,on back,penis,pussy,sex,solo focus,teeth,testicles,uncensored,vaginal,twintails,cum,balls deep,thighhighs,deep penetration,side view,big balls: 交配压深插
+        mating press,anus,ass,breasts,folded,hetero,knees to chest,lying,nipples,on back,penis,pussy,sex,teeth,testicles,uncensored,vaginal,cum,thighhighs,deep penetration,from side,big balls: 交配压深插
         mating press,sex,penis,vaginal,testicles,ass,on back: 交配压体位
-        HDA Oral invitation,HDA Masterpiece: 口交邀请
-        HDA Paizuri,HDA Masterpiece: 乳交
-        sucking penis,indoors,pov,(paizuri),nipples,(fellatio),large breasts: 乳交口交
-        paitop,penis,paizuri,lying,on bed,pillow,pov,breasts,breast squeeze: 乳顶乳交
-        paizuri,looking at viewer,blush,smile,nipples,collarbone,hetero,sweat,penis,solo focus,choker,tongue,tongue out,huge breasts,head wings,paizuri,breasts squeezed together,penis: 巨乳夹屌
-        multiple views,paizuri,breasts,hetero,penis,paizuri under clothes,covered nipples,large breasts,cum,blush,breasts squeezed together,bangs,braid,cleavage,looking at viewer,uncensored,pov,pov crotch: 衣内乳交
-        hentai paizuri,2girls,paizuri,breasts,breasts squeezed together,pov,breast grab,large penis,erection,cum on breasts,ahegao,from side,looking at viewer: 双乳夹屌
-        hetero,breasts,penis,pov,uncensored,large breasts,looking at viewer,open mouth,fang,solo focus,cleavage,no hands,huge breasts,bangs,erection,;d,pov crotch,blush: 无手乳交
-        pov,pov crotch,unaligned breasts,motion lines,breast lift,asymmetrical breasts,motion blur,saliva,saliva trail,smirk,hetero,penis,large breasts,nipples nude,close-up,open mouth,tongue: 揉动乳交
-        hetero,spiked hair,uncensored,breasts,black hair,penis,nude,blush,clothed female nude male,sweat,oral,tube top,fellatio,purple pants,crop top,strapless,pants,large breasts: 穿衣乳交
-        naked girl,beautiful breasts,chest,penis in the middle of the breasts,beautiful chest,naked,beautiful girl,sweat,full of semen,sweatingchest masturbating penis,penis on chest: 乳沟射精
-        hentai reverse suspended congress(sex position),full body,1man,sex: 反悬挂式
-        solo,proneposition,prone bone,ass,lying,sex from behind,pillow,pillow hug: 抱枕后入
-        fpov photo with tattoo,large penis,press pussy,pussy,large breasts,nipples: 压阴特写
-        censored,clothed sex,cum,cum in pussy,deep penetration,ejaculation,faceless,female ejaculation,female orgasm,fertilization,grabbing from behind,head back,hetero,huge breasts,impregnation,internal cumshot,lactation,motion lines,navel,nipples,nude,open mouth,orgasm,overflow,ovum,penis,pussy,reverse cowgirl position,reverse upright straddle,sex,sex from behind,solo focus,speed lines,standing,standing sex,torso grab,trembling,uncensored,uterus,vaginal: 站立后入内射
-        cum,hetero,breasts,penis,cum in pussy,on back,panties,pussy,panty pull++,lying,navel,blush,solo focus,open mouth,looking at viewer,pillow,patreon username,medium breasts,after sex,after vaginal,thighs,bare shoulders,web address,ass,bed sheet,bare legs,watermark,purple panties,legs up,anus: 事后内射
-        solo,missionarypose,penis,lying,missionary,vaginal,feet,soles,uncensored: 仰躺传教士
-        photo of woman with expose breasts legspreading legs getting missionary vaginal fucked perfect lighting,extreme close up,laying in bed,creampie: 传教士内射特写
-        analog style,(look at viewer),cinematic light,1penis,perfect pussy,anal sex,missionary position,anal,side view: 侧卧肛交
+        oral invitation: 口交邀请
+        paizuri: 乳交
+        sucking penis,indoors,pov,paizuri,nipples,fellatio,large breasts: 乳交口交
+        penis,paizuri,lying,on bed,pillow,pov,breasts,breast squeeze: 乳顶乳交
+        paizuri,looking at viewer,blush,smile,nipples,collarbone,hetero,sweat,penis,choker,tongue,tongue out,huge breasts,breasts squeezed together: 巨乳夹屌
+        multiple views,paizuri,breasts,hetero,penis,paizuri under clothes,covered nipples,large breasts,cum,blush,breasts squeezed together,cleavage,looking at viewer,uncensored,pov,pov crotch: 衣内乳交
+        paizuri,2girls,breasts,breasts squeezed together,pov,breast grab,large penis,erection,cum on breasts,ahegao,from side,looking at viewer: 双乳夹屌
+        hetero,breasts,penis,pov,uncensored,large breasts,looking at viewer,open mouth,fang,cleavage,no hands,huge breasts,erection,pov crotch,blush: 无手乳交
+        pov,pov crotch,unaligned breasts,motion lines,breast lift,asymmetrical breasts,motion blur,saliva,saliva trail,smirk,hetero,penis,large breasts,nipples,nude,close-up,open mouth,tongue: 揉动乳交
+        hetero,uncensored,breasts,penis,nude,blush,clothed female nude male,sweat,oral,tube top,fellatio,crop top,strapless,pants,large breasts: 穿衣乳交
+        nude,breasts,penis,between breasts,sweat,cum on breasts,handjob,paizuri: 乳沟射精
+        reverse suspended congress,full body,1boy,sex: 反悬挂式
+        prone bone,ass,lying,sex from behind,pillow,pillow hug: 抱枕后入
+        pov,large penis,pussy,large breasts,nipples: 压阴特写
+        clothed sex,cum,cum in pussy,deep penetration,ejaculation,faceless,female ejaculation,female orgasm,grabbing from behind,head back,hetero,huge breasts,impregnation,internal cumshot,lactation,motion lines,navel,nipples,nude,open mouth,orgasm,overflow,penis,pussy,reverse cowgirl position,reverse upright straddle,sex,sex from behind,speed lines,standing,standing sex,torso grab,trembling,uncensored,uterus,vaginal: 站立后入内射
+        cum,hetero,breasts,penis,cum in pussy,on back,panties,pussy,panty pull,lying,navel,blush,open mouth,looking at viewer,pillow,medium breasts,after sex,after vaginal,thighs,bare shoulders,ass,bed sheet,bare legs,legs up,anus: 事后内射
+        missionary,penis,lying,vaginal,feet,soles,uncensored: 仰躺传教士
+        exposed breasts,spread legs,missionary,vaginal,extreme close-up,on bed,creampie: 传教士内射特写
+        looking at viewer,cinematic light,penis,pussy,anal,missionary,from side: 侧卧肛交
         stomach bulge,belly bulge,deep penetration: 小腹凸起
-        heavy breathing,sm,penis,vaginal,from side,breast press,hetero,sex: 侧位性交
-        HDA Missionary,HDA Masterpiece: 传教士体位
+        heavy breathing,bdsm,penis,vaginal,from side,breast press,hetero,sex: 侧位性交
+        missionary,sex,hetero: 传教士体位
         a photo of a woman being restrained by a metal sex machine and wearing metal breast squeezing machine and breast squeeze and wearing metal collar and a metal rod with a base is inserted into a woman's anus and anal object insertion and arms behind back and spread legs and squatting and tiptoes and two metal rods with bases are spreading her legs and stationary restraints: 性爱机器肛插
         a photo of a woman being restrained by a metal sex machine and wearing metal breast squeezing machine and breast squeeze and purple breasts and wearing metal collar and a metal rod with a base is inserted into a woman's anus and anal object insertion and arms behind back and spread legs and squatting and tiptoes and two metal rods with bases are spreading her legs and stationary restraints: 性爱机器扩腿
         a photo of a woman being restrained by a metal sex machine and woman restrained on a huge wooden stick connected to the ground and a metal sex machine connected to a huge wooden stick and wearing metal breast squeezing machine and black rope tied to breasts and breast squeeze and vibrator with black cable inserted into woman's vagina and purple breasts and arms up and bound wrists and bound ankles and bound stomach and bound thighs and bound legs and stationary restraints and vaginal object insertion and woman floating in the air: 悬空性爱机器
         sex-machine,pussy object insertion: 机器插穴
         dildo,sex machine: 假屌机器
         Brain Wash Machine,head-mounted display: 洗脑机
-        HDA standingSex,HDA Masterpiece: 站立性交
-        (1boy),(sex,standing sex1.2),sex from behind,(standing split),vaginal,huge breasts,bottomless,standing on one leg,thighhighs,blush,open mouth,(orgasm,ahegao),(heavy breathing:1.2): 抬腿站立后入
-        breasts,hetero,penis,nipples,looking at viewer,sex,pov,navel,large breasts,sweat,vaginal,sidelocks,solo focus,uncensored,standing,closed mouth,veins,lips,from above: 站立俯拍
-        breasts,hetero,penis,nipples,looking at viewer,sex,pov,navel,large breasts,sweat,vaginal,sidelocks,solo focus,uncensored,standing,from above: 站立直视
+        standing sex,hetero,sex: 站立性交
+        1boy,sex,standing sex,sex from behind,standing split,vaginal,huge breasts,bottomless,standing on one leg,thighhighs,blush,open mouth,orgasm,ahegao,heavy breathing: 抬腿站立后入
+        breasts,hetero,penis,nipples,looking at viewer,sex,pov,navel,large breasts,sweat,vaginal,uncensored,standing,closed mouth,veins,lips,from above: 站立俯拍
+        breasts,hetero,penis,nipples,looking at viewer,sex,pov,navel,large breasts,sweat,vaginal,uncensored,standing,from above: 站立直视
         standing sex,doggystyle: 站姿后入
-        (bent over:1.3),(bentover:1.3),(female on tiptoes:1.3),from side,full body,standing sex,standing doggystyle,hetero,(1girl:perfect face): 踮脚后入
-        sspv1,standing split,flexible,leg lift,leg up,kneepits,split,spread legs,pussy,anus: 站立劈腿
-        standing split,standing on one leg,standing,leg up,solo: 单脚劈腿
-        stealth fingering,2girls,multiple girls,hetero,brown hair,fingering,ass,school uniform,cum,long hair,black hair,skirt,blush,brown eyes,serafuku,braid,cum in pussy,bangs,blunt bangs,looking back,pussy juice,censored,no panties,anal fingering,cumdrip,sweat,pleated skirt,pussy,blurry,ass grab,open mouth: 偷摸指交
-        stealth fingering,train interior,skirt,molestation,hetero,underwear,panties,jewelry,hair ornament,breasts,ass,shirt,thighhighs,purple hair,skirt lift,public indecency,long hair,blush,black skirt,nail polish,hairclip,fingering,clothes lift,pink panties,pussy juice,bracelet,solo focus,large breasts,animal print,leopard print,white shirt,pencil skirt,striped,sweat,from behind,blonde hair,red eyes,looking back,faceless,standing,short sleeves,earrings,bangs,miniskirt,parted lips,dark skin,smile,groping,ass grab,lifted by another,pink nails,arm up,fingernails,dutch angle,red nails,looking at viewer: 电车暗中摸弄
-        stealthaction,stealth fingering,hetero: 暗中手入
-        HDA TentacleSex,HDA Masterpiece: 触手性交
-        (breast sucking:1.5),tentacles,breasts,large breasts,tongue,solo,tongue out,nude,blush,armpits,restrained,arms up,open mouth,ahegao: 触手吸乳
-        tentacle breastgrab,tentacles,grabbing,arms up,tentacles: 触手抓乳
-        transparent tentacles,glass tentacles,tentacle sex: 玻璃触手
-        masterpiece,best quality,sex,hetero,Supermodel figure,orgasm,thigh sex,standing,pussy,cum dripping,hentai: 站立大腿性交
-        from below,looking down,looking at viewer,(penis:1.2),thigh sex,train interior,grabbing own breast,sex from behind,huge breasts,cleavage,cum,nipples: 车内腿交
+        bent over,on tiptoes,from side,full body,standing sex,doggystyle,hetero: 踮脚后入
+        standing split,flexible,leg lift,leg up,kneepits,split,spread legs,pussy,anus: 站立劈腿
+        standing split,standing on one leg,standing,leg up: 单脚劈腿
+        stealth fingering,2girls,multiple girls,hetero,fingering,ass,school uniform,cum,skirt,blush,serafuku,cum in pussy,looking back,pussy juice,censored,no panties,anal fingering,cumdrip,sweat,pleated skirt,pussy,ass grab,open mouth: 偷摸指交
+        stealth fingering,train interior,skirt,molestation,hetero,underwear,panties,jewelry,breasts,ass,shirt,thighhighs,skirt lift,public indecency,blush,nail polish,fingering,clothes lift,pussy juice,large breasts,pencil skirt,sweat,from behind,looking back,faceless,standing,miniskirt,parted lips,smile,groping,ass grab,lifted by another,arm up,dutch angle,looking at viewer: 电车暗中摸弄
+        stealth fingering,hetero: 暗中手入
+        tentacle sex,tentacles: 触手性交
+        breast sucking,tentacles,breasts,large breasts,tongue,tongue out,nude,blush,armpits,restrained,arms up,open mouth,ahegao: 触手吸乳
+        tentacles,breast grab,arms up: 触手抓乳
+        transparent tentacles,tentacle sex: 玻璃触手
+        sex,hetero,orgasm,thigh sex,standing,pussy,cumdrip: 站立大腿性交
+        from below,looking down,looking at viewer,penis,thigh sex,train interior,grabbing own breast,sex from behind,huge breasts,cleavage,cum,nipples: 车内腿交
         thigh sex,penis: 大腿夹屌
-        hetero,penis,injury,ryona,bound,restrained,collar,high heel boots,eyes closed,cum,facial,bukkake,cum on body,volumetric lighting,intricate details,tonemapping,sharp focus,1girl: SM
+        hetero,penis,injury,ryona,bound,restrained,collar,high heel boots,eyes closed,cum,facial,bukkake,cum on body: SM调教
         anal dildo sitting,dildo,anal,anal object insertion: 肛坐假阳具
-        (AnalDildoQuiron style),anal toy,dildo,anal,(anal object insertion): 肛内假阳具
-        anal fingering,hand in ass,own fingers in anus,anal,on side,anus,masturbation: 手指入肛
+        anal object insertion,dildo,anal: 肛内假阳具
+        anal fingering,hand in ass,anal,on side,anus,masturbation: 手指入肛
         anal gape,creampie,penis,from behind: 肛口内射
-        (anal object insertion)+++,hook in anal,anal hooked,view from behind: 肛门钩挂
-        anal Doggy,anus gape: 后入肛交
-        anal ball wear,anal ball insertion clothing++: 内藏肛球
-        arched back,ass,ass focus,black pantyhose,cameltoe,foreshortening,depth of field,facing away,foreshortening,from behind,hat,highleg,highleg leotard,huge ass,indoors,leaning forward,leotard,pantyhose,sitting,solo,thong leotard,betweenlab: 裤袜骆驼趾
-        ass up,pants down,pantie pull,lifting head: 抬臀
-        ass up wait: 撅臀等待
-        up ass,solo,ass,pussy,top-down bottom-up,from behind: 翘臀后视
+        anal object insertion,hook,anal,from behind: 肛门钩挂
+        anal,doggystyle,gaping,anus: 后入肛交
+        anal beads,clothed,anal object insertion: 内藏肛球
+        arched back,ass,ass focus,black pantyhose,cameltoe,foreshortening,depth of field,facing away,from behind,highleg leotard,huge ass,indoors,leaning forward,pantyhose,sitting,thong leotard: 裤袜骆驼趾
+        ass up,pants down,panty pull,looking back: 抬臀
+        ass up,bent over,from behind,waiting: 撅臀等待
+        ass up,ass,pussy,top-down bottom-up,from behind: 翘臀后视
         anus,ass,from behind,spread ass,ass focus,presenting,ass grab,spread anus,bent over,grabbing own ass,top-down bottom-up,hands on own ass: 手扒臀缝
-        hentai breast grab(sex position),1girl and 1man: 抓胸
-        breastechii++,(breasts,blush,smile,large breasts,cleavage,nipples,armpits,looking at another,arm up,one breast out),( behind++,use two hands,grab another breast)++: 双手揉胸
-        breast hold: 抱胸 1
+        breast grab,1girl,1boy: 抓胸
+        breasts,blush,smile,large breasts,cleavage,nipples,armpits,looking at another,arm up,one breast out,breast grab,from behind: 双手揉胸
+        breast hold: 抱胸姿态
         breasts on head,breast rest,large breasts,curvy: 乳压头顶
         one breast out,nipples: 露单乳
-        one breast out,pov across table,breasts,flashing,tank top,sweat,solo,clothes lift,elbow pads,collarbone,lifted by self,suspenders,counter,bangs,sports bra,closed mouth,breast rest,breasts on table,bra,nose blush,upper body,underwear,sitting: 桌旁露乳
+        one breast out,pov,across table,breasts,flashing,tank top,sweat,clothes lift,collarbone,lifted by self,counter,sports bra,closed mouth,breast rest,breasts on table,bra,nose blush,upper body,underwear,sitting: 桌旁露乳
         breast press: 挤胸
         breast press,2girls,imminent kiss: 双女挤胸
-        (use two hands grab breast,breast massage,breast press): 双手按摩
-        breast sucking,1man: 吸乳
-        looking at viewer,nipples,areolae,(blush),eyelashes,(topless),lying on bed,sleeping,straddling,breast sucking: 跨坐吸乳
-        kissing a girl's tits,tittysuck: 吻吸乳头
-        solo,bpw,huge breasts,lying,on stomach,sleeping,indoors,underwear only: 胸枕
-        large breasts,nipples,shaking body,bouncing breasts,afterimage,motion lines,asymmetrical breasts,cowboy shot,looking at viewer,naughty face,masterpiece,1girl: 胸部弹跳
+        breast massage,breast press,breast grab: 双手按摩胸部
+        breast sucking,1boy: 吸乳
+        looking at viewer,nipples,areola,blush,eyelashes,topless,lying on bed,sleeping,straddling,breast sucking: 跨坐吸乳
+        kissing breast,breast sucking: 吻吸乳头
+        huge breasts,lying,on stomach,sleeping,indoors,underwear only: 胸枕
+        large breasts,nipples,bouncing breasts,motion lines,asymmetrical breasts,cowboy shot,looking at viewer,naughty face: 胸部弹跳
         breasts on glass,nipples,breast press,against glass,navel,completely nude,large breasts: 贴玻璃胸
         breasts squeezed together: 夹乳
         breast press,from above: 俯视挤胸
         pov,breast press,lying on person: 躺压乳
-        air plant sex: 空气植物性交
-        sole,chizuruchankaihatsunikki,nude,school table,lying on table,detailed table,one leg up,from behind,looking back,nsfw,matured,spread legs,anal,ass,((detailed dilated gaping vaginal)),[[1man]]],(huge penis,huge penis as wide as arms),(pov),sex from behind,grabbing ass,detailed hands,spread anus,uncensored,orgasm,(mating call),detailed leg,purple hair,long hair,hairclip,purple-red eyes,NTR,large breasts,opened cloth,leaning forward,gaping,open mouth,tongue,requesting sex,showing off anus,detail ass hole,school uniform,green jacket,green pleated skirt,(red choker),(femdom),enchanting expressionless,enjoying,((zettai ryouiki)),scowling,happiness,(detailed face description),(detailed eyes description),pet girl,nothing happened,legs up shot,lying,focus ass,advanced cg,amazing quality,octane rendering,(detailed pussy),cummings,cumed,suggestive fluid,seductive,alluring,(vomcum),focus ass hole: 桌上学校后入
-        slime,very wet,pink slime person,covered in pink slime,slime person,made of pink slime,made of dark magenta slime,Pink SlimeGirl,ahegao,heart shaped pupils,motion lines: 粉色史莱姆
-        slime person,made of slime,made of dark magenta slime,slime girl,ahegao,heart shaped pupils,motion lines,nude++,sex++++,full body: 史莱姆性交
-        Air oral sex: 空气口交
-        sex++,against the floor,full body view,pushed to the ground,laying on stomach++,pinned to the ground)++++: 被推倒在地
+        tentacles,plant,sex: 植物触手性交
+        nude,school desk,lying on desk,one leg up,from behind,looking back,spread legs,anal,ass,gaping,huge penis,pov,sex from behind,grabbing ass,spread anus,uncensored,orgasm,large breasts,open clothes,leaning forward,open mouth,tongue,school uniform,zettai ryouiki,pussy,cum,suggestive fluid: 桌上学校后入
+        slime,wet,pink slime,slime girl,ahegao,heart-shaped pupils,motion lines: 粉色史莱姆
+        slime,slime girl,ahegao,heart-shaped pupils,motion lines,nude,sex,full body: 史莱姆性交
+        oral,air,tongue out: 空气口交
+        sex,on floor,full body,pinned,on stomach,pushed down: 被推倒在地
         from behind,all fours,ass,anus,pussy: 后入视角
         Not looking towards the camera,back,upper body: 背部视角
         ass,from behind,clothes pull,pants,underwear,looking back,pants pull,anus,pussy,undressing: 后视脱衣
@@ -1976,8 +1952,8 @@
         penis,futanari: 扶她
         sitting,indian style,couch: 印度坐姿
         pussy,pregnant,skinny,birth,birth white egg: 分娩
-        full body,sitting on bed,(birth:1.2),child birth,pussy focus++,from below,dramatic pose,no panties,pregnant,belly button++,((M legs:1.4,sitting)),((pussy:1.2,nude )),pussy juice stain,((birth child,baby's head out of pussy)),(heavy breathing:1.4),(perspective:1.1),(groin:1.2),open clothes,midriff: 床上分娩
-        body soaping,side view++,(back of viewer),(large breasts,breast press)++,indoors,wet,completely nude,tiles,wet hair,bathroom,mixed bathing,tile wall,soap bubbles,soap,reach-around,soap bottle: 浴室擦身
+        full body,sitting on bed,birth,pussy focus,from below,no panties,pregnant,belly button,m legs,pussy,nude,pussy juice stain,heavy breathing,groin,open clothes,midriff: 床上分娩
+        body soaping,from side,large breasts,breast press,indoors,wet,completely nude,tiles,wet hair,bathroom,mixed bathing,tile wall,soap bubbles,soap,reach-around,soap bottle: 浴室擦身
         sitting,bondage,restrained: 束缚
         Frogtie pose,frogtie,bdsm,bondage,bound,bound legs,shibari,rope,spread legs,barefoot,arms behind back: 蛙绑
         solo,mummification (bound),restrained,gagged,arms at sides,tape,cowboy shot: 裹缚
@@ -1989,18 +1965,18 @@
         cum on ass: 臀上沾精
         cum,cum on breasts: 射在乳上
         cum on,cum on body: 全身沾精
-        looking at viewer,from above,smirk,(cum,cum on face,cum on breasts,cum on clothes,mouth full of cum:1.1): 沾精满身
-        gangbang,multiple multiple penises,cum on,cum on body: 多人淋精
-        cmhair,facial,excessive cum,bukkake,cum,cum on body,cum string,cum on hair,solo,lips,closed mouth,(solo): 发上沾精
-        cum on forehead++++: 额上沾精
+        looking at viewer,from above,smirk,cum,cum on face,cum on breasts,cum on clothes,mouth full of cum: 沾精满身
+        gangbang,multiple penises,cum,cum on body: 多人淋精
+        facial,excessive cum,bukkake,cum,cum on body,cum string,cum on hair,lips,closed mouth: 发上沾精
+        cum on forehead: 额上沾精
         hair cumshot,cum on hair,bukkake,cum,looking at viewer,midriff: 发上淋精
-        1boy (penis,erection),(detailed skin texture,skin pores),kneeling,(cum in mouth,cum,projectile cum:1.1),(cum overflow:1.1),(mouth open,tongue out,cum on tongue),(cum on face,cum on hair,cum on breasts,bukkake :1.2),looking at viewer,Hasselblad photography,sharp focus: 跪姿淋精
-        uruha rushia,double bun,(cum in nose:1.1),looking at viewer,solo,nose blush,sweat,shiny [black and (blue:0.8) dress:6]: 鼻内射精
+        1boy,penis,erection,kneeling,cum in mouth,cum,projectile cum,cum overflow,open mouth,tongue out,cum on tongue,cum on face,cum on hair,cum on breasts,bukkake,looking at viewer: 跪姿淋精
+        cum in nose,looking at viewer,nose blush,sweat: 鼻内射精
         cum in nose,vacuum fellatio: 鼻吸精
-        a award winning photo of a beautiful Italian model,modelshoot,(toned:0.8),spreading legs,nude,busty,redhead,smile,bokeh,perfect pussy,closeup,(pubic hair),sweating,cum in pussy,anus: 阴道内射
+        spread legs,nude,large breasts,smile,bokeh,pussy,close-up,pubic hair,sweating,cum in pussy,anus: 阴道内射
         cum on belly: 肚子沾精
         cum on cloth: 衣物沾精
-        bunny pose,bpv1,fake animal ears,smile,volumetric lighting,upper body: 兔女郎姿势
+        bunny pose,fake animal ears,smile,volumetric lighting,upper body: 兔女郎姿势
         buttjob,solo focus,penis,pov,from side,motion lines: 臀缝夹屌
         solo,spread pussy: 掰开阴部
         legs up,spread legs,spread pussy,anus,ass,pussy,pussy juice,solo,half updo,braid: 张腿露阴
@@ -2032,17 +2008,17 @@
         peeing,goldenjuice: 黄金尿
         nude,peeing,squatting,river,touching vagina: 河边排尿
         peeing on penis,hetero,penis,pussy,peeing,pee,solo focus,spread legs: 尿淋阴茎
-        solo(peeing:1.5),spread legs: 张腿排尿
+        peeing,spread legs: 张腿排尿
         diaper,cowboy shot,hand on hip: 尿布
-        lifting weights while a dildo is inserted in her ass: 假阳具健身
-        ass,from behind,no panties,bottomless++,dildo: 背后插假屌
+        weightlifting,dildo,anal,anal object insertion: 假阳具健身
+        ass,from behind,no panties,bottomless,dildo: 背后插假屌
         dildo,masturbation: 假屌自慰
-        dildo on bike,squating on dildo,side view,motion lines: 骑车假阳具
-        drowning,splashing,waves,water,struggling,(upper body,floating,swimming,ocean): 溺水
-        sex,hetero,lying,sex,deep penetration,(large insertion:1.2),on desk,top view: 桌上性爱
-        electric fan,wind,wind pussy,clothes lift,open mouth,from below,no panties: 电扇掀衣
-        (electric fan:1.2),indoors,standing,white dress,barefoot,(panty pull:1.3),lifted by self,pussy,closed eyes,large breasts,pussy: 风扇掀衣
-        front side view,bright and saturated colors,((beautiful 1girl have  detailed face)),full body,(lower back and hip:1.5),((bottomless:1.4)),arms,ass grabbing,(head and knees on floor,bottom up,kneeling:1.5),eyes,(electric fan behind:1.3),pussy: 电扇掀衣跪
+        dildo,bicycle,squatting,from side,motion lines: 骑车假阳具
+        drowning,splashing,waves,water,struggling,upper body,floating,swimming,ocean: 溺水
+        sex,hetero,lying,deep penetration,on desk,from above: 桌上性爱
+        electric fan,wind,clothes lift,open mouth,from below,no panties: 电扇掀衣
+        electric fan,indoors,standing,white dress,barefoot,panty pull,lifted by self,pussy,closed eyes,large breasts: 风扇掀衣
+        front side view,full body,bottomless,ass grab,kneeling,electric fan,pussy: 电扇掀衣跪
         sitting girl,sitting girl opening her legs,you can see her vagina and anus,beautiful girl,open leg,vagina,anus,beautiful leg,big breast,beautiful breast,leg open in V,naked,pink breast,detailed vagina: V腿露阴
         erection under clothes,buttjob over clothes,penis,buttjob: 恋臀
         exhibitionism,open coat: 开衣暴露
@@ -2064,8 +2040,8 @@
         reverse cowgirl position,multiple penises,sex,hetero,pussy,threesome,fellatio,girl on top,spitroast: 反骑夹心
         spitroast,sex,multiple penises: 夹心
         group sex,spitroast,fellatio,oral,sex,threesome,sex from behind,double penetration,bent over,standing,from side: 站立夹心
-        HDA spitroast,HDA Masterpiece: 夹心体位
-        solo,((patchouli knowledge)),lying on back,steam,meat,noodles,egg,steak,beef,food on body,collarbone,from above,nyotaimori,blush,embarrassed,steaming body,steam: 女体盛
+        spitroast,fellatio,sex from behind,multiple penises: 夹心体位
+        lying on back,steam,food on body,collarbone,from above,nyotaimori,blush,embarrassed,steaming body: 女体盛
         drinking fountain,head down,open mouth,metal washbasin,press button,park: 公园饮水
         (((extra closeup on face))),(((fisheye lens))),putting clothes into washing machine in laundry,ribbon,twintails,longhair,tie,school uniform,sweat,shy,blush,mature figure proportion: 洗衣机女孩
         goblin gangbang: 地精轮奸
@@ -2086,7 +2062,7 @@
         sex,pussy,cross-section,internal cumshot,x-ray: X光内射透视
         hands,fellatio,deepthroat,oral,hug: 拥抱口交
         instant-loss,looking at viewer,cowboy shot,hetero,sex from behind,vaginal,penis,trembling,pov,heart,motion lines: 瞬间失守
-        (invisible penis:1.5),sex,pussy object insertion: 隐形插入
+        invisible penis,sex,pussy object insertion: 隐形插入
         penis,imminent penetration,lying,on back,spread legs: 即将插入
         kabedon against wall: 壁咚
         1girl and kabedon pov: 壁咚视角
@@ -2103,7 +2079,7 @@
         blush,spread legs,speculum,anus,pussy,spread pussy: 扩阴展示
         pregnant,pregnant-x-ray,x-ray,penisincervix: 孕妇X光
         hand,massage,breasts,hetero,freckles,towel,lotion: 手按胸部
-        nuru massage,(straddling:1.1),lying on person,girl on top,see-through,big breasts,(air mattress:1.1),lotion,shiny,feet,looking at viewer: 凝胶按摩
+        nuru massage,straddling,lying on person,girl on top,see-through,big breasts,lotion,shiny,feet,looking at viewer: 凝胶按摩
         nude,Mirror Sex,doggystyle,anal,large insertion,close up,indoor,on the floor,pov: 镜子性爱
         index finger inside mouth,one hand pulling mouth: 手指入嘴
         arms grab,sex from behind: 抱腰后入
@@ -2115,11 +2091,11 @@
         1girl multiple insertions,multiple penises,front view: 正面多插
         multiple insertions,ass,gangbang,multiple penetration,penis,cowgirl view: 多穴插入
         multiple insertions,ass,gangbang,multiple penetration,penis,pussy focus,m legs: M腿多插
-        (multiple penises:1),(surrounded:1),(too many:1),face,close-up,penis on face: 群屌
-        facePunch,monster,kaijuu,restrained,grabbing from behind: 怪物抓脸
-        facePunchFull,monster,alien,kaijuu,restrained,grabbing from behind,(punching,motion blur),full body,standing: 怪物拳打
-        facePunchFull,2monsters,alien,kaijuu,restrained,grabbing from behind,(punching,motion blur),full body,standing,stomachKick,monster,(kicking,motion blur),breastPunch: 双怪抓脸
-        (nimod),full body,big tits,bed,thick thighs: 躺卧
+        multiple penises,surrounded,face,close-up,penis on face: 群屌
+        punching,monster,restrained,grabbing from behind: 怪物抓脸
+        punching,motion blur,monster,alien,restrained,grabbing from behind,full body,standing: 怪物拳打
+        punching,kicking,motion blur,monster,alien,restrained,grabbing from behind,full body,standing: 双怪抓脸
+        full body,big tits,bed,thick thighs: 躺卧
         nipple pull: 拉乳头
         nipple tweak,pull nipple,topless,front view: 拧乳头
         nipple chain: 乳头链1
@@ -2129,20 +2105,19 @@
         nursing handjob,breast sucking: 哺乳
         sankaku,traffic cone,squatting on sankaku,pussy object insertion: 道具坐插
         inner pussy,standing,multiple views,uterus,x-ray: 阴道内视
-        (dynamic pose:0.4),vibrant colors,onahole personality,personality excrement,slime onahole,on floor: 黏液飞机杯
-        vibrant colors,onahole personality,legsless onahole,slime onahole,armsless onahole,colored skin,pink skin extreme detailed,highest detailed,centered: 粉黏液杯
+        dynamic pose,slime,onahole,on floor: 黏液飞机杯
+        slime,onahole,pink skin: 粉黏液杯
         holding phone,covering nipples,covering crotch,mirror,reflection: 单手遮敏感
-        open coat,A professional athlete competing in a sports event while engaging in explicit acts with a fellow competitor on the field,running: 开衣运动
+        open coat,outdoors,running,public sex: 开衣运动
         open bra: 敞胸罩
         front hook bra,nipples: 前扣乳罩
-        cinematic lighting,ambient occlusion,shadow,orc,hentai breast grab(sex position),grabbing from behind,breast grab,full body,standing from behind,(arms up:1.1),savannah,looking at viewer,open mouth,ahegao,rolling eyes,sweat,cum: 兽人抓乳
-        (sweat,nipples,breasts,large breasts): 大叔
-        2girls,looking at viewer,blush,open mouth,bangs,navel,nipples,hetero,lying,penis,pussy,spread legs,sex,on back,huge breasts,vaginal,dirndl: 亲子丼
-        2girls,oyakodon mf++,looking at viewer,blush,open mouth,bangs,navel,nipples,hetero,lying,penis,pussy,spread legs,sex,on back,huge breasts,vaginal,dirndl: 亲子丼式
-        panties around ankles,panties pulled down,one pair of panties around ankles: 内裤滑落
-        panties around  one leg,pussy: 单腿挂内裤
+        cinematic lighting,shadow,orc,breast grab,grabbing from behind,full body,standing,from behind,arms up,looking at viewer,open mouth,ahegao,rolling eyes,sweat,cum: 兽人抓乳
+        sweat,nipples,breasts,large breasts: 湿热大胸
+        2girls,oyakodon,looking at viewer,blush,open mouth,navel,nipples,hetero,lying,penis,pussy,spread legs,sex,on back,huge breasts,vaginal,dirndl: 亲子丼式
+        panties around ankles,panties pulled down: 内裤滑落
+        panties around one leg,pussy: 单腿挂内裤
         panties on breasts: 内裤盖乳
-        panties pulled aside fuck++,panties pulled aside: 拨开内裤
+        panties pulled aside: 拨开内裤
         paw pose: 爪子姿势
         tweaking own nipple,pov,nipple tweak,grabbing own pectoral: 扭捏乳头
 
@@ -2156,77 +2131,77 @@
         penis under another's clothes,swimsuit,penis to breast: 阴茎在衣服下
         penis on face,large penis,uncensored,penis awe,cum on face,facial,ahegao,blush: 阴茎在脸上1
         penis,solo focus,cheek poking,hetero,penis on face,poking,one eye closed,penis awe,erection,cheek squash,large penis,cheek press: 阴茎在脸上2
-        breasts,bright pupils,cleavage,apricot eyes,hetero,french braid,parted lips,penis awe,(penis shadow:1.3),steaming body,sweat,upper body,wide-eyed: 阴茎影子
-        solo,penis,smelling,<lora:torogao v3-000010:0.6>,full-face blush,penis on face,large breasts: 嗅阴茎
+        breasts,bright pupils,cleavage,hetero,french braid,parted lips,penis awe,penis shadow,steaming body,sweat,upper body,wide-eyed: 阴茎影子
+        penis,smelling,full-face blush,penis on face,large breasts: 嗅阴茎
         penis awe,upper body,large breasts,surprised,veiny penis,huge penis: 敬畏阴茎
-        solo,penis awe,veiny penis,huge penis: 惊叹阴茎
-        pov crotch,(amazing penis:1.3),handjob,very long penis,cheerful,wavy mouth,(looking at penis:1.3),shiny skin,naughty: 敬畏巨屌
+        penis awe,veiny penis,huge penis: 惊叹阴茎
+        pov crotch,handjob,very long penis,cheerful,wavy mouth,looking at penis,shiny skin,naughty: 敬畏巨屌
         penis bigger than body,large breasts: 阴茎比身体大
         penis in thighhigh: 阴茎插袜
         penis,pov,penis on ass,ass grab,all fours,looking back,against wall,ass focus: 阴茎贴臀
         penis on ass pov: 阴茎抵臀
-        penis on breasts++,(1boy),(large penis:1.5),looking at penis,saliva,tongue out,heart-shaped pupils,naughty face,solo focus,penis awe: 阴茎贴乳
-        solo,large breasts,white background,mature female,testicles,large penis++,penis on head,arms behind back,kneeling,looking at viewer: 阴茎顶头
-        1girls,lying,on back,penis,penis on stomach,solo focus,spread legs,pov,legs up: 阴茎贴腹
-        penis worship,(1boy),(huge penis:1.5),(long penis:1.2),veiny penis,(veiny testicles),looking at penis,saliva,tongue out,heart-shaped pupils,naughty face,hetero,mole,symbol-shaped pupils,(testicles),solo focus,penis awe: 恭拜阴茎
-        solo,all fours,spread legs,leg up,pet play: 四足宠物
-        solo,leg up,spread legs,all fours,large breasts,paw pose,squatting: 宠物爪姿
+        penis on breasts,1boy,large penis,looking at penis,saliva,tongue out,heart-shaped pupils,naughty face,penis awe: 阴茎贴乳
+        large breasts,mature female,testicles,large penis,penis on head,arms behind back,kneeling,looking at viewer: 阴茎顶头
+        1girl,lying,on back,penis,penis on stomach,spread legs,pov,legs up: 阴茎贴腹
+        penis worship,1boy,huge penis,long penis,veiny penis,veiny testicles,looking at penis,saliva,tongue out,heart-shaped pupils,naughty face,hetero,mole,symbol-shaped pupils,testicles,penis awe: 恭拜阴茎
+        all fours,spread legs,leg up,pet play: 四足宠物
+        leg up,spread legs,all fours,large breasts,paw pose,squatting: 宠物爪姿
         cum on face,all fours,open mouth,drooling,saliva,from side,looking at viewer: 宠物沾精
         stroll with pet: 带宠物散步
-        perfect anatomy,2girl,piggyback,sitting,sitting on another,all fours,girl on all fours,happy,smile,living room: 背人骑乘
+        2girls,piggyback,sitting,all fours,happy,smile,living room: 背人骑乘
         carrying,piggyback: 背人
         upside-down,sex,penis,medium breasts: 倒立插入
         hetero,penis,pussy,pov,spread legs,hands grabbing legs: 抓腿倒立
-        upside-down,piledriver (sex): 倒立叠坐
+        upside-down,piledriver: 倒立叠坐
         pillow hug,holding pillow,yes-pillow: 抱枕
-        indoors,bedroom,on bed,pillow hug,yes-pillow,solo,embarrassed,full-face blush,white panties,cameltoe,covering mouth,covered navel,sitting,spread legs: 抱枕娇羞
+        indoors,bedroom,on bed,pillow hug,yes-pillow,embarrassed,full-face blush,white panties,cameltoe,covering mouth,covered navel,sitting,spread legs: 抱枕娇羞
         crotch rub,pillow humping: 磨枕头
         pov,cheek pull: 扯脸颊
-        thighhighs,cleavage cutout,closed mouth,athletic,collarbone,(linea alba:1.2),navel,(Tears,complete nude,bare legs,barefoot:1.2),nice hands,perfect hands,(Beautiful Finger),BREAK (pleasure wheel,sex machine,motion blur:1.4),machine,bdsm,bound,bondage,restrained,(pink nipples,inverted nipples,breasts,nipples,spread legs,pussy juice,clitoris,(bouncing breasts,unaligned breasts:1.2),(perfect anatomy),Volumetric Lighting: 欢乐轮
-        shower,peephole,Peep hole Shower: 浴室偷窥
+        thighhighs,cleavage cutout,closed mouth,athletic,collarbone,linea alba,navel,tears,completely nude,bare legs,barefoot,sex machine,motion blur,bdsm,bound,bondage,restrained,pink nipples,inverted nipples,breasts,nipples,spread legs,pussy juice,clitoris,bouncing breasts,unaligned breasts,volumetric lighting: 欢乐轮
+        shower,peephole: 浴室偷窥
         penis on ass: 阴茎在屁股上
-        (photorealistic:1.4),stripper pole,between breasts,grabbing own breast,breasts squeezed together,nude,completely nude,skinny: 钢管夹乳
-        ponyplay,all fours,harness,bit gag,horse tail anal plug,drooling,bdsm,CoralVanguard: 马术扮演
+        stripper pole,between breasts,grabbing own breast,breasts squeezed together,nude,completely nude,skinny: 钢管夹乳
+        ponyplay,all fours,harness,bit gag,horse tail anal plug,drooling,bdsm: 马术扮演
         penis on pussy: 阴茎在阴道上
-        blush,steam,popsicle suck,pov,hands,feeding,from above,open mouth,tongue out: 吃冰棒
-        (lying),open mouth,blush,orgasm,portio massage,electric massager,vibrator,hitachi magic wand,sex toy,trembling,arched back,from side,on back,solo focus: 宫颈按摩
-        lying,penis,(head back:1.3),throat swab,spread legs,head tilt,huge penis,Deep throat,asphyxia,head out of frame,huge breasts,from above,nude,lips: 神喉姿势
+        blush,steam,popsicle,pov,hands,feeding,from above,open mouth,tongue out: 吃冰棒
+        lying,open mouth,blush,orgasm,electric massager,vibrator,hitachi magic wand,sex toy,trembling,arched back,from side,on back: 宫颈按摩
+        lying,penis,head back,throat swab,spread legs,head tilt,huge penis,deepthroat,asphyxia,head out of frame,huge breasts,from above,nude,lips: 神喉姿势
         clothes lift,from below: 提衣服
-        clothing aside,sex,pose clothing aside sex,large penis,hetero,pantyhose,panties: 拨开内衣
-        clothing aside,pose clothing aside,pantyhose,panties,torn,anus,pussy,looking back: 移开内衣
-        anal sex,penis in ass,big penis,vaginal object insertion,vaginal,imminent vaginal: 即将肛交
+        clothing aside,sex,large penis,hetero,pantyhose,panties: 拨开内衣
+        clothing aside,pantyhose,panties,torn,anus,pussy,looking back: 移开内衣
+        anal,penis in ass,big penis,vaginal object insertion,vaginal,imminent penetration: 即将肛交
         mirror: 照镜子
         mirror,huge breasts,holding phone: 镜前手机
-        pose partially visible vulva,partially visible vulva,breasts,navel,wet,from below,large breasts,blush,solo focus,thighs,shower head,bangs,looking at viewer,closed mouth,showering,scrunchie,hair ornament,looking down,partially visible vulva,groin,bare shoulders,hair scrunchie,wedgie,cowboy shot,stomach: 淋浴露阴
+        partially visible vulva,breasts,navel,wet,from below,large breasts,blush,thighs,shower head,looking at viewer,closed mouth,showering,looking down,groin,bare shoulders,wedgie,cowboy shot,stomach: 淋浴露阴
         looking down,skirt,standing on one leg,huge breasts,from below,kicking,pantyhose,cleavage,shoes: 单脚站立
         standing on one leg,panties,cameltoe,looking down,from below,huge breasts,leg up,spread legs,pussy focus,underwear: 单腿站姿
         pouring milk,milk mustache,milk bottle: 牛奶胡
-        pouring on to self,pouring,pouring onto self,milk,bottle,milk bottle,holding,upper body,holding bottle,cleavage: 乳沟倒奶
-        3girls,solo focus,pov multiple views sex,anime,breasts,nipples,penis,paizuri,hetero,censored,blue eyes,hat,pussy,large breasts,tattoo,sex,ass,between breasts,gloves,necktie,anus,mosaic censoring,smile,grey hair,navel,looking at viewer,hair over one eye,earrings,mole,jewelry,shirt,elbow gloves,short hair,vaginal,multiple views,garrison cap,white shirt,blue headwear,bottomless,fingerless gloves,black gloves,sleeveless shirt,blush,blue necktie,closed mouth,sleeveless,bare shoulders,bangs,mole on breast,straddling,necktie between breasts,bridal gauntlets,heart,collared shirt,girl on top,long hair,white background,arm under breasts: 多视角乳交
-        from below,ass focus,long dress,Striped panties,standing,pantyhose,cum: 裙底内裤
-        solo,breasts,looking at viewer,blush,smile,cleavage,collarbone,completely nude,nude,water,wet,partially submerged,bath,bathtub: 洗澡
+        pouring onto self,milk,bottle,milk bottle,holding,upper body,cleavage: 乳沟倒奶
+        3girls,pov,multiple views,sex,breasts,nipples,penis,paizuri,hetero,censored,pussy,large breasts,sex,ass,between breasts,gloves,necktie,anus,mosaic censoring,smile,navel,looking at viewer,earrings,jewelry,shirt,elbow gloves,vaginal,garrison cap,white shirt,bottomless,fingerless gloves,sleeveless shirt,blush,closed mouth,bare shoulders,straddling,necktie between breasts,bridal gauntlets,collared shirt,girl on top,arm under breasts: 多视角乳交
+        from below,ass focus,long dress,striped panties,standing,pantyhose,cum: 裙底内裤
+        breasts,looking at viewer,blush,smile,cleavage,collarbone,completely nude,nude,water,wet,partially submerged,bath,bathtub: 洗澡
         large breasts,sagging breasts,blush,pov,from below,naughty face: 从下往上看
-        pov arm hug pov,breasts,looking at viewer,blush,smile,open mouth,1boycollarbone,,sidelocks,outdoors,solo focus,collar,shadow,from above,looking up,downblouse: 抱臂
-        solo,arm hug,smile,spoken heart,looking up,(pov,head out of frame): 拥抱手臂2
-        pov strangling,(pov:1.2),tears,solo focus,open mouth,blush,smirk,from above: 勒颈
-        ((((ultra illustrated style:1)))),strangling,breasts,bra,blush,open mouth,navel,bed sheet,hair between eyes,cleavage,implied sex,facing viewer,spread legs,bottomless,collarbone,on bed,ahoge: 勒喉窒息
+        pov,arm hug,breasts,looking at viewer,blush,smile,open mouth,collarbone,outdoors,collar,shadow,from above,looking up,downblouse: 抱臂
+        arm hug,smile,looking up,pov,head out of frame: 拥抱手臂2
+        pov,strangling,tears,open mouth,blush,smirk,from above: 勒颈
+        strangling,breasts,bra,blush,open mouth,navel,bed sheet,cleavage,implied sex,facing viewer,spread legs,bottomless,collarbone,on bed: 勒喉窒息
         choking: 掐脖窒息
         torso grab,pov hands,glasses,grabbing,surprised: 抓身
-        solo,projectile cum,ejaculation,cum,cumming,penis,erection,spread leg: 射精
-        lactation into cup,cup,milk,apron,breast squeeze,one breast out,(projectile lactation:1.2): 挤奶
-        blushing,full body picture,stripper girl,pole dancing in a strip club venue,(covered in dollar bills:1.35),in a strip club venue,a bar with a lot of lights and a lot of chairs: 脱衣舞
-        full body,stripper pole,pole,pole dancing,jewelry,bracelet,pantyhose,thighband pantyhose,fishnets,high heels,ass,looking at viewer,looking back,solo focus,crowd,leaning forward,from behind: 脱衣舞女2
+        projectile cum,ejaculation,cum,penis,erection,spread legs: 射精
+        lactation,cup,milk,apron,breast squeeze,one breast out: 挤奶
+        blush,full body,stripper,pole dancing,strip club,dollar bills: 脱衣舞
+        full body,stripper pole,pole dancing,jewelry,bracelet,pantyhose,thighband pantyhose,fishnets,high heels,ass,looking at viewer,looking back,crowd,leaning forward,from behind: 脱衣舞女2
         hetero,penis,sex,kiss,uncensored,nipples,vaginal,closed eyes,pussy,cum,interlocked fingers,holding hands,nude,threesome,cum in pussy,leg lift: 纯爱体位
         pussy show: 秀阴
         fingers pull,spread pussy: 指掰阴部
-        ((1girl)),bed,lying,on back,from front,blush,brown eyes,close-up,uncensored,spread legs,pussy juice,real spread pussy: 真实露阴
+        1girl,bed,lying,on back,from front,blush,close-up,uncensored,spread legs,pussy juice: 真实露阴
         licking armpit: 舔腋窝
         used condom,condom in mouth,warm lighting,rolling eyes: 口含套
         covering breasts: 遮胸
         reverse upright straddle,penis,vaginal,completely nude,open mouth,nose blush,tongue out,breast grab,arms behind back: 反向跨坐
-        realistic,revscs,girl lying,(head between thighs)+++,RAW photo,anal,side view,kneeling: 头在腿间
+        girl lying,head between thighs,anal,from side,kneeling: 头在腿间
         riding machine: 骑机器
-        real,photoshoot,realistic,atmospheric scene,ridingsexscene,solo,nipples,breasts,realistic,closed eyes,nude,open mouth,medium breasts,arms up,from below: 骑乘性爱
+        riding sex,nipples,breasts,closed eyes,nude,open mouth,medium breasts,arms up,from below: 骑乘性爱
         solo focus,saliva trail,hetero,interracial,uncensored: 舔肛拉丝
         round breasts,large breasts: 圆胸
         licking face: 舔脸
@@ -2247,65 +2222,65 @@
       color: rgba(255, 145, 147, .4)
       tags:
         slap mark,from behind: 掌印
-        ((((ultra illustrated style:1)))),spanked,slap mark,solo,ass focus,from behind: 臀上掌印
+        spanked,slap mark,ass focus,from behind: 臀上掌印
         bouncing breasts,motion lines: 拍打胸部
-        1man,wpega,Woman sleeping embraced,large breasts,sleeping,smile,(closed eyes),hug,bed: 相拥而眠
-        sleeping1,pussy,penis,from above: 睡奸
-        unconscious,closed eyes,sleeping,((cum on face)),cum in mouth,cum on hair,cum on breast,lying,erection,penis,pov penis: 昏睡颜射
-        Smelling Self: 闻自己
+        1boy,sleeping,embraced,hug,bed,large breasts,smile,closed eyes: 相拥而眠
+        sleeping,pussy,penis,from above: 睡奸
+        unconscious,closed eyes,sleeping,cum on face,cum in mouth,cum on hair,cum on breasts,lying,erection,penis,pov: 昏睡颜射
+        smelling self: 闻自己
         smother,breast smothering: 胸部闷窒息
-        smother,sit on face,ass smothering: 臀部闷窒息
-        (snow all over body),(pale skin,blush),cold,winter,freezing (nude) and barefoot woman sitting in deep snow among the street,spread legs,pussy,feet,open mouth,exhaling,natural lighting,scenery: 雪中裸女
+        smother,facesitting,ass smothering: 臀部闷窒息
+        snow,pale skin,blush,cold,winter,nude,barefoot,sitting in snow,spread legs,pussy,feet,open mouth,breath: 雪中裸女
         silk,cocoon,spider web: 丝茧
-        (spraying breast milk from both nipples:1.15),(Woman is spraying breast milk from both nipples to the camera),(breast milk on camera:1.25),(breast milk is dripping from the camera:1.25),breast milk,lactation,lactating,breast milk,breast milk dripping,bend over,(breast close-up),(eyes closed and comfortable expression),blurry foreground,(motion blur),(detailed beautiful face),(8k Incredibly absurdres raw photo of a beautiful 18 year old young Japanese idol:1.2),(breast milk on body,wet body),depth of field,erect nipples,lips,(pov),[from below|from front],breasts,open mouth,areola,nipples,solo focus,indoors,completely nude,(masterpiece:1.2) and (best quality:1.2) and (photorealistic:1.4) and (Realistic:1.4) and Detailed Skin Textures and detailed skin pores and high skin detail,bedroom background: 喷乳
-        Spread Legs in Car,,solo,in the car,car interior: 车内张腿
-        Squat,squatting,from behind,anus,pussy: 蹲姿
-        squatting,with a bone shaped squeakytoy in her mouth,squatting,hands raised,collar,leash,cheerful,pgmodel,sharp focus: 骨头玩具
-        (motion blur:1.2) and (blurry foreground:1.15) and (Woman's pussy juice is squirting onto the camerae:1.2) and (wet lens:1.15),(pussy:0.5),(pussy close-up:0.7),A raw photo of A 18 year old beautiful korean idol,orgasm,detailed facial features,(front view),(squirting from puss:1.2),(squirting:1.2),(pussy juice puddle:1.15),dripping pussy juice,sitting on the wet floor,(legs apart),detailed nipples,(photorealistic:1.2),(Realistic:1.2),Detailed Skin Textures,detailed skin pores,high skin detail: 喷射潮吹
+        lactation,spraying breast milk,breast close-up,eyes closed,erect nipples,breasts,open mouth,areola,nipples,indoors,completely nude: 喷乳
+        spread legs,in car,car interior: 车内张腿
+        squatting,from behind,anus,pussy: 蹲姿
+        squatting,bone gag,hands raised,collar,leash,cheerful: 骨头玩具
+        squirting,female ejaculation,pussy,pussy close-up,orgasm,front view,pussy juice puddle,dripping pussy juice,sitting on floor,spread legs,nipples: 喷射潮吹
         kneeling,full body,arms behind back,see-through,wet body: 透明湿身
         submissive pose,squatting: 顺从姿势
-        (photorealistic:1.4),a photo of a beautiful woman,perfect face,detailed face,sucking dildo,oral,(dildo:1.5): 吸假屌
-        sucking testicles,hetero,solo focus,penis awe,kneeling,[(long penis:1.3),(testicles:1.1)],fellatio,oral: 吸睾丸
-        testicle sucking,penis on face,pov: 舔睾丸
-        suspendedonpenisms,sex,hetero,arm grab,full body,cum: 悬挂阴茎
-        2girls,<lora:symmetrical docking orgy:0.6>,symmetrical docking orgy: 对称性交
+        oral,sucking dildo,dildo: 吸假屌
+        sucking testicles,hetero,penis awe,kneeling,long penis,testicles,fellatio,oral: 吸睾丸
+        sucking testicles,penis on face,pov: 舔睾丸
+        suspended,sex,hetero,arm grab,full body,cum: 悬挂阴茎
+        2girls,yuri,scissoring,tribadism: 对称性交
         one hand talking on phone,vaginal,doggystyle,sex from behind,completely nude,blush: 讲电话性爱
-        (((tentacles,too many,too many tentacles,from above,full body,brick pit hole))),square pitfall,floating,looking at viewer,reaching to viewers,from outside,looking up: 坑洞上方触手
-        (tentacles,too many,too many tentacles,full body,from below,high brick wall,in brick pit hole),dungeon pitfall,floating,looking at viewer,foreshortening,pantyshot,spread legs,white panty,legs up,looking down,arms up: 坑洞下方触手
-        (parted lips),(kneeling,thighhighs,black thighhighs,vibrator in thighhighs),thighvibe: 大腿振动器
-        Tobizio,bottomless,spread legs,sitting,clipboard: 托比兹奥
-        toilet,nude,cum,body writing,bukkake,(empty eyes),pussy,tears,cumdrip,collar,cum on breasts,cum on hair,facial: 厕所女孩
-        urinal,piss,drink: 小便训练
+        tentacles,from above,full body,pitfall,floating,looking at viewer,reaching,looking up: 坑洞上方触手
+        tentacles,full body,from below,dungeon,floating,looking at viewer,foreshortening,pantyshot,spread legs,white panties,legs up,looking down,arms up: 坑洞下方触手
+        parted lips,kneeling,thighhighs,black thighhighs,vibrator in thighhighs: 大腿振动器
+        bottomless,spread legs,sitting,clipboard: 展示坐姿
+        toilet,nude,cum,body writing,bukkake,empty eyes,pussy,tears,cumdrip,collar,cum on breasts,cum on hair,facial: 厕所女孩
+        urinal,peeing,drinking: 小便训练
         chikan,grabbing,molestation,public indecency,public use,train interior: 痴汉电车
         groping,grabbing,train interior,multiple hands: 电车轮奸
-        3girls,TriplePaizuri,Paizuri,upper body: 三人乳交
+        3girls,paizuri,multiple paizuri,upper body: 三人乳交
         high-waist shorts,crop top,ass,underboob: 露下乳
         penis,under covers: 盖被性爱
-        a girl,upper body,large doll,pinch doll between upper arm to chest side: 夹娃娃
-        (underwearshowcase),girl holding her white panties,full body,front view: 展示内裤
-        undressing shirts,bra: 脱衣
+        upper body,hugging plush,breasts pressed: 夹娃娃
+        holding panties,white panties,full body,front view: 展示内裤
+        undressing,shirt,bra: 脱衣
         shirt lift,lifted by another,clothes pull,assisted exposure: 助力脱衣
-        undressing bra: 脱胸罩
+        undressing,bra: 脱胸罩
         undressing,panty pull: 脱内裤
-        (undress top:1.3),(underboob:1.2): 脱上衣
-        nipples,(1boy),sex,(hetero),(upright straddle),straddling,vaginal,eye contact,looking at another,(open mouth),teeth,sweat,(blush:1.3),chair,hug: 正面跨坐
-        (1boy),sex,(hetero:1.2),looking at another,sitting,girl on top,(straddling,upright straddle),pussy juice,hug,leg lock,(blush:1.3),(sweat),steam,chair,sitting: 正面跨坐腿锁
-        bottomless,(1boy),sex,(hetero:1.2),looking at another,sitting,girl on top,(straddling,upright straddle,vaginal,penis,pussy),hug,pussy juice,(blush:1.3),(sweat),steam,bed,used tissue,tissue box,used condom,parted lips: 跨坐床上
-        (1boy:1.1),sex,(hetero:1.3),sitting,girl on top,(straddling,upright straddle,vaginal,penis),pussy,pussy juice,hug,from behind,leg lock: 跨坐背后
-        (1boy),sex,(hetero:1.3),straddling,(girl on top,upright straddle),pussy juice,from side,hug: 跨坐侧面
+        undressing,clothes lift,underboob: 脱上衣
+        nipples,1boy,sex,hetero,upright straddle,straddling,vaginal,eye contact,looking at another,open mouth,teeth,sweat,blush,chair,hug: 正面跨坐
+        1boy,sex,hetero,looking at another,sitting,girl on top,straddling,upright straddle,pussy juice,hug,leg lock,blush,sweat,steam,chair: 正面跨坐腿锁
+        bottomless,1boy,sex,hetero,looking at another,sitting,girl on top,straddling,upright straddle,vaginal,penis,pussy,hug,pussy juice,blush,sweat,steam,bed,used tissue,tissue box,used condom,parted lips: 跨坐床上
+        1boy,sex,hetero,sitting,girl on top,straddling,upright straddle,vaginal,penis,pussy,pussy juice,hug,from behind,leg lock: 跨坐背后
+        1boy,sex,hetero,straddling,girl on top,upright straddle,pussy juice,from side,hug: 跨坐侧面
         upside-down,lying on back: 倒立
         upside-down,sex,penis: 倒立性爱
-        from behind,bent over,looking back,ass,ass focus,looking at viewer,all fours,upside-down,hanging breasts,kneepits,looking through legs,udpv1,bare breasts,nipples,pussy,anus: 倒立露阴
-        Vibrator in underwear and legs spread,lying on back,panties: 内裤振动器
+        from behind,bent over,looking back,ass,ass focus,looking at viewer,all fours,upside-down,hanging breasts,kneepits,looking through legs,bare breasts,nipples,pussy,anus: 倒立露阴
+        vibrator,underwear,spread legs,lying on back,panties: 内裤振动器
         cute,viewer on leash,femdom,cowboy shot,looking at viewer,light smile,from below: 手持缰绳
         wake up,yawning,covering mouth: 醒来打哈欠
-        washing back,smile,short hair,brown hair,black hair,red eyes,towel,bath,naked towel,bathroom,mixed bathing: 洗背
-        washing body,holding sponge,sponge,(soap bubbles:1.3),bathroom,sitting,upper body,(armpits:1),tiles,closed mouth,expressionless,arm up,(arm behind head:1.1): 擦澡
-        ((Daytime,park,trees)),ass,(panty pull),looking back,bent over,legs together,thong: 夹臀拉内裤
+        washing back,smile,towel,bath,naked towel,bathroom,mixed bathing: 洗背
+        washing body,holding sponge,sponge,soap bubbles,bathroom,sitting,upper body,armpits,tiles,closed mouth,expressionless,arm up,arm behind head: 擦澡
+        daytime,park,trees,ass,panty pull,looking back,bent over,legs together,thong: 夹臀拉内裤
         wedgie,panties: 裤卡臀
-        sitting on chair,circle gag mouth: 嘴巴塞环
-        pussy,solo,digital,(arms up,in detailed basement,(bound,bondage,bdsm)),wooden horse: 木制刑具
-        (kabedon,against wall:1.3),blush,couple,looking at another,hetero,height difference,eye contact: 壁咚对视
+        sitting on chair,ring gag: 嘴巴塞环
+        pussy,arms up,basement,bound,bondage,bdsm,wooden horse: 木制刑具
+        kabedon,against wall,blush,couple,looking at another,hetero,height difference,eye contact: 壁咚对视
         handstand,covering crotch,upside-down: 倒立遮裆
 
     - name: 组别8
@@ -2402,284 +2377,179 @@
     - name: 画质
       color: rgba(0, 255, 255, .4)
       tags:
-        checkered: 格子的
-        lowres: 低分辨率
-        highres: 高分辨率
+        highres: 高分辨率画质
         absurdres: 超高分辨率
         incredibly absurdres: 极高分辨率
-        huge filesize: 超级高分辨率/大文件
-        wallpaper: 壁纸
-        pixel art: 点阵图
-        monochrome: 单色图片
-        colorful: 色彩斑斓的
+        pixel art: 像素点阵图
         convenient censoring: 方便的遮挡
 
     - name: 艺术风格
       color: rgba(0, 255, 255, .4)
       tags:
-        artbook: 原画
-        game cg: 游戏CG
-        comic: 漫画
-        4koma: 四格
-        animated gif: GIF格式图片
-        dakimakura: 抱枕
-        cosplay: 角色扮演
-        crossover: 穿越
-        dark: 暗的
-        light: 亮的
-        guro: 猎奇
-        realistic: 写实
-        photo: 照片
-        real: 真实
-        landscape/scenery: 风景
-        cityscape: 城市风景
-        science fiction: 科技幻想
-        original: 原创
-        parody: 拙劣的模仿
-        personification: 拟人
-        optical illusion: 视觉错误
-        fine art parody: 名画模仿
-        sketch: 素描
-        traditional media: 传统媒体（手绘稿）
-        watercolor (medium): 透明水彩绘
-        silhouette: 剪影
-        cover: 封面
-        album: 专辑
-        sample: 图上有字样
-        back: 背影像
-        bust: 半身像
-        profile: 侧面绘
-        expressions: 表情绘（各种表情）
-        everyone: 一部作品中的主要人物集齐
-        column lineup: 一列列小图组成大图
-        transparent background: 透明的背景
-        simple background: 简单的背景
-        gradient background: 渐变的背景
-        zoom layer: 背景是前景的放大版
-        8 Bit Game: 8bit游戏
-        1980s anime: 80动画
-        disney movie: 迪士尼电影
-        goth: 哥特摇滚
-        80s movie: 80电影
-        bubble bobble: 泡泡龙
-        style of Pixar: 皮克斯动画
-        Polaroid art: 宝丽来艺术
-        Kaleidoscope Photography: 万花筒摄影
-        opal render: 欧泊渲染
-        chemigram: 色谱图
-        Studio Ghibli: 吉卜力风格
-        dreamlike: 梦幻
-        (faux traditional media): 签绘风格
-        genshin impact: 原神冲击
-        azur lane: 碧蓝航线
-        kantai collection: 舰队收藏
-        rebecca (cyberpunk): 边缘行者
-        chainsaw man: 电锯人
-        Magic Vortex: 魔法旋涡
-        ((dieselpunk)): 柴油朋克
-        magazine scan: 杂志扫描
-        album cover: 专辑封面
-        (lineart): 线条变粗
-        synthwave: 蒸汽波
-        (illustration),(paper figure),(lococo),((impasto)),(shiny skin): 洛可可
+        science fiction: 科幻幻想风格
+        optical illusion: 视觉错觉艺术
+        fine art parody: 世界名画模仿
+        traditional media: 传统手绘介质
+        watercolor (medium): 透明水彩画风
+        expressions: 多表情差分图
+        Polaroid art: 宝丽来拍立得艺术
+        Kaleidoscope Photography: 万花筒摄影风格
+        opal render: 欧泊渲染质感
+        chemigram: 化学色谱图风格
+        dreamlike: 梦幻氛围画风
+        faux traditional media: 伪手绘签绘风格
+        Magic Vortex: 魔法旋涡特效
+        dieselpunk: 柴油朋克风格
+        lineart: 线稿加粗描边
+        illustration,paper figure,rococo,impasto,shiny skin: 洛可可厚涂人偶画风
 
     - name: 艺术类型
       color: rgba(0, 255, 255, .4)
       tags:
-        monochrome: 单色图片
-        Collage: 拼贴艺术
-        Dalle de verre: 彩色玻璃
-        pixel art: 像素画
-        Encaustic painting: 瓷画
-        Ink wash painting: 水墨画
-        Mezzotint: 铜版雕刻
-        silhouette: 剪影
-        illustration: 插画
-        (((ink))), ((watercolor)): 水彩画
-        illustration,(((ukiyoe))),((sketch)),((japanese art)): 浮世绘
-        ((wash painting)),((ink s...)): 中国风
-        ((dyeing)),((oil painting)),((impasto)): 油画
-        (posing sketch), (monochrome): 黑白草图
-        sketch: 手画草稿
-        (monochrome), (gray scale), (pencil sketch lines: 铅笔速写
-        (watercolor pencil): 彩铅画
+        Collage: 拼贴艺术风格
+        Dalle de verre: 彩色镶嵌玻璃画
+        Encaustic painting: 热蜡瓷画风格
+        Ink wash painting: 传统水墨画
+        Mezzotint: 铜版雕刻版画
+        ink,watercolor: 水墨水彩绘
+        illustration,ukiyoe,sketch,japanese art: 日式浮世绘
+        ink wash painting,traditional chinese art: 中国风水墨画
+        dyeing,oil painting,impasto: 厚涂油画质感
+        posing sketch,monochrome: 黑白姿态草图
+        monochrome,greyscale,pencil sketch: 铅笔素描速写
+        watercolor pencil: 彩铅手绘
 
     - name: 艺术派系
       color: rgba(0, 255, 255, .4)
       tags:
-        ((art nouveau)): 新艺术主义
-        ((classicism)): 古典主义
-        ((futurism)): 未来主义
-        ((Dadaism)): 达达主义
-        ((abstract art)): 抽象艺术
-        ((ASCII art)): ASCII艺术
+        art nouveau: 新艺术运动风格
+        classicism: 古典主义艺术
+        futurism: 未来主义艺术
+        Dadaism: 达达主义艺术
+        abstract art: 抽象派艺术
+        ASCII art: ASCII字符画
 
     - name: 艺术家风格
       color: rgba(0, 255, 255, .4)
       tags:
-        ((alphonse mucha)): 穆夏风格
-        ((Monet style)): 莫奈风格
+        alphonse mucha: 穆夏装饰插画风
+        Monet style: 莫奈印象派油画风
 
     - name: 光照
       color: rgba(0, 255, 255, .4)
       tags:
-        (white lighting:1.2),blue sky background: 白光照明，蓝天背景
 # --- [基础光影控制 - Basic Lighting] ---
         cinematic lighting: 电影级光照
-        moody lighting: 氛围光照
-        dramatic lighting: 剧烈光影对比
-        dynamic lighting: 动态光照
-        available light: 自然光
-        background light: 背景光
-        rim light: 轮廓光
-        top light: 顶光
-        bottom light: 底光 (通常用于恐怖或反派氛围)
-        side lighting: 侧光
+        moody lighting: 氛围感暗调光照
+        dramatic lighting: 剧烈戏剧光影对比
+        dynamic lighting: 动态强光影
+        rim light: 边缘轮廓光
+        top light: 顶部打光
+        bottom light: 阴森底部打光
+        side lighting: 侧面打光
         
         # --- [特殊光学效应 - Optical Effects] ---
-        volumetric lighting: 体积光 (丁达尔效应)
-        tyndall effect: 丁达尔效应
-        sun beams: 耶稣光 (圣光斜射)
-        lens flare: 透镜光晕
-        light leaks: 漏光
-        god rays: 射向地面的强光 (圣洁感)
-        ray tracing: 光线追踪 (增加反射真实感)
+        volumetric lighting: 体积光束
+        tyndall effect: 丁达尔效应光柱
+        sun beams: 斜射圣光光束
+        lens flare: 镜头炫光光晕
+        light leaks: 胶片漏光效果
+        god rays: 射向地面的神圣光柱
+        ray tracing: 光线追踪反射质感
         
         # --- [发光与质感 - Glow & Luster] ---
-        glowing neon lights: 霓虹灯光
-        metallic luster: 金属光泽
-        shiny: 闪闪发光的
-        glowing: 发光的
-        bioluminesence: 生物荧光
-        backlit: 逆光 (强调边缘线条)
-        soft lighting: 柔和光照
-        hard lighting: 强光/硬光
+        glowing neon lights: 霓虹灯发光效果
+        metallic luster: 金属反光光泽
+        bioluminesence: 生物荧光微光
+        backlit: 逆光剪影轮廓
+        soft lighting: 柔和漫射光照
+        hard lighting: 强烈硬光阴影
         
         # --- [环境与氛围光 - Environment & Atmosphere] ---
-        golden hour: 黄金时段 (日落前的暖黄色光)
-        blue hour: 蓝色时段 (日落后的深蓝色光)
-        candlelight: 烛光
-        firelight: 火光
-        moonlight: 月光
-        starlight: 星光
-        neon trim: 霓虹勾边
-        caustics: 水底折射光纹 (常用于泳池或水下场景)
-        dappled sunlight: 斑驳阳光 (透过树叶的阴影)
-        shadow play: 影戏 (强调光影对比)
+        golden hour: 日落前黄金时段暖光
+        blue hour: 日落后蓝色时段冷光
+        candlelight: 摇曳烛光照明
+        firelight: 篝火火光照明
+        moonlight: 清冷月光照明
+        starlight: 璀璨星光照明
+        neon trim: 霓虹色边缘勾边
+        caustics: 水底折射焦散光纹
+        dappled sunlight: 穿过树叶斑驳光影
+        shadow play: 戏剧化明暗影戏
 
     - name: 写实
       color: rgba(0, 255, 255, .4)
       tags:
-        realistic: 写实
-        highres: 厚涂（风格）
-        photo (medium): 照片（风格）
-        oil painting: 油画
-        reality: 真实
-        polaroid: 照片(拍立得)
+        oil painting: 古典油画质感
+        polaroid: 拍立得复古相片
 
     - name: 素描
       color: rgba(0, 255, 255, .4)
       tags:
-        sketch: 素描
-        flat color: 色块
-        monochrome: 单色
-        spot color: 纯色
-        halftone: 半色调
-        greyscale: 灰度
-        high contrast: 高对比度
-        partially colored: 部分着色
-        chromatic aberration: 色差、色失焦
-        contour deepening: 轮廓加深
-        outline: 轮廓线
-        silhouette: 剪影
+        halftone: 漫画半色调网点
+        high contrast: 高对比度明暗
+        partially colored: 黑白局部着色
+        chromatic aberration: 镜头色差色散
+        contour deepening: 轮廓线加深
 
     - name: 画笔
       color: rgba(0, 255, 255, .4)
       tags:
-        traditional media: 传统画布（如纸等）
-        faux traditional media: 签绘风格
-        marker (medium): 马克笔
-        copics: 马克笔（中性灰色）
-        pencil sketch lines: 铅笔速写
-        graphite (medium): 石墨铅笔
-        colored pencil (medium): 彩色铅笔
-        millipen (medium): 绘图笔
-        nib pen (medium): 绘图笔
-        ballpoint pen (medium) : 圆珠笔
-        pastel color: 柔和的色彩
-        watercolor (medium): 水彩
-        acrylic paint (medium): 丙烯漆料画
-        contour deepening: 线条变粗
-
+        faux traditional media: 签绘手绘笔触
+        marker (medium): 马克笔手绘
+        copics: 灰色调马克笔手绘
+        pencil sketch lines: 铅笔速写线条
+        graphite (medium): 石墨铅笔素描
+        colored pencil (medium): 彩色铅笔手绘
+        millipen (medium): 针管代针笔绘图
+        nib pen (medium): 蘸水钢笔绘图
+        ballpoint pen (medium): 圆珠笔手绘
+        pastel color: 粉彩柔和色调
+        acrylic paint (medium): 丙烯颜料厚涂
 
     - name: 背景
       color: rgba(0, 255, 255, .4)
       tags:
 # --- [构图、虚实与风格 - Composition & Style] ---
-        depth of field: 景深 (画法)
-        blurry: 背景模糊
-        blurry foreground: 前景模糊
-        flat colors: 纯色背景
-        fantasy: 幻想风格
-        cyberpunk: 赛博朋克
-        ban: 科技幻想
-        flashback: 回忆场景
-        scenery: 风景
-        landscape: 景观
+        depth of field: 景深背景虚化
+        blurry: 背景虚化模糊
+        blurry foreground: 前景虚化模糊
+        flat colors: 扁平纯色块风格
+        fantasy: 西幻奇幻风格
+        cyberpunk: 赛博朋克科幻风格
+        flashback: 泛白回忆闪回滤镜
         
         # --- [纯色与简约背景 - Solid & Simple] ---
-        simple background: 简单的背景
-        white background: 白色背景
-        black background: 黑色背景
-        transparent background: 透明背景 (PNG素材感)
-        beige background: 米色背景
-        brown background: 棕色背景
-        tan background: 棕褐色背景
-        grey background: 灰色背景
-        two-tone background: 双色调背景
-        gradient background: 渐变背景
-        multicolored background: 多彩背景
-        rainbow background: 彩虹背景
+        transparent background: 透明PNG抠图背景
+        two-tone background: 双色调撞色背景
+        gradient background: 渐变色背景
+        multicolored background: 绚丽多彩背景
+        rainbow background: 彩虹色背景
         
         # --- [图案与抽象装饰 - Patterns & Abstract] ---
-        abstract background: 抽象背景
-        argyle background: 菱形背景
-        checkered background: 方格背景
-        floral background: 花朵点缀背景
-        halftone background: 网点图背景 (漫画感)
-        heart background: 桃色/爱心背景
-        honeycomb background: 蜂窝风格背景
-        plaid background: 格子呢背景
-        polka dot: 圆点背景
-        striped background: 条纹背景
-        starry background: 星空背景
-        sparkle background: 闪着星光的背景
-        bubble background: 气泡背景
-        clock background: 时钟背景
-        wall of text: 文字背景
-        background text: 背景文字
-        
-        # --- [建筑、城市与自然 - Scene & City] ---
-        cityscape: 城市背景
-        city lights: 城市灯光背景
-        indoor: 室内
-        outdoor: 室外
-        nature: 自然背景
-        forest: 森林背景
-        beach: 海滩背景
-        ocean: 海洋背景
-        underwater: 水下背景
-        sky: 天空
-        clouds: 云朵
+        abstract background: 抽象几何背景
+        argyle background: 菱形格纹背景
+        checkered background: 黑白方格背景
+        floral background: 繁花点缀背景
+        halftone background: 漫画网点背景
+        heart background: 爱心点缀背景
+        honeycomb background: 蜂窝网格背景
+        plaid background: 苏格兰格子呢背景
+        polka dot: 波尔卡圆点背景
+        striped background: 条纹装饰背景
+        starry background: 璀璨星空背景
+        sparkle background: 闪耀星光背景
+        bubble background: 梦幻气泡背景
+        clock background: 复古时钟背景
+        wall of text: 满屏文字墙背景
+        background text: 背景装饰文字
         
         # --- [画框与特殊视角 - Border & Frames] ---
-        border: 边框
-        pillarboxed: 柱状画布背景 (黑边)
-        windowboxed: 套着画框 (背景)
-        outside border: 一部分画到了背景框外 (破框效果)
-        rounded corners: 圆角背景/画框
-        viewfinder: 相机取景框 (拍摄视角)
-        crop top overhang: 顶部构图悬垂
+        pillarboxed: 两侧黑边柱状画幅
+        windowboxed: 四周套画框构图
+        rounded corners: 圆角相框边缘
+        viewfinder: 相机取景器框界面
+        crop top overhang: 顶部构图悬垂遮挡
 
 
 - name: 场景
@@ -2688,94 +2558,77 @@
       color: rgba(159, 32, 240, .4)
       tags:
 # --- [你的核心推荐 - User Top Picks] ---
-        fantasic city, red light district, street, starry sky: 红灯区 (迷幻都市+红灯区+星空，极佳的色彩渲染)
-        on train: 火车上 (Illustrious对车厢内光影和透视的处理非常真实)
+        fantastic city, red light district, street, starry sky: 星空霓虹红灯区街道
+        on train: 火车车厢内
         
         # --- [高出图率空间 - High Performance Spaces] ---
-        cyberpunk city lights, neon lights, rainy night: 赛博霓虹雨夜 (Illustrious的拿手好戏，质感拉满)
-        traditional japanese inn, tatami, sliding doors: 日式旅馆 (和风场景，质感细腻)
-        abandoned warehouse, cinematic lighting, dust motes: 废弃仓库 (光影感极强，适合色气或战斗场景)
-        luxury hotel room, cityscape from window: 豪华酒店 (窗外城市夜景，高级感构图)
-        public restroom, tiled wall, mirror: 公共厕所 (瓷砖反光表现优秀，常用于特定XP)
-        infirmary, clinic, medical equipment: 医务室/诊所 (Illustrious对干净白色的渲染非常到位)
+        cyberpunk city lights, neon lights, rainy night: 赛博霓虹雨夜
+        traditional japanese inn, tatami, sliding doors: 日式榻榻米旅馆
+        abandoned warehouse, cinematic lighting, dust motes: 废弃仓库光影
+        luxury hotel room, cityscape from window: 落地窗城市夜景豪华酒店
+        public restroom, tiled wall, mirror: 瓷砖镜面公共厕所
+        infirmary, clinic, medical equipment: 白色医务室诊所
         
         # --- [构图增强型场所 - Compositional Backgrounds] ---
-        classroom, empty classroom, sunset lighting: 黄昏教室 (光影层次丰富)
-        swimming pool, underwater, caustics: 游泳池 (水下折射光影非常漂亮)
-        forest, sunlight through trees, dappled sunlight: 森林/林间阳光 (斑驳影效增强立体感)
-        shrine, torii, petals: 鸟居/神社 (经典的构图引导线)
-        rooftop, skyscraper background, railing: 天台/屋顶 (高低落差带来的空间深度)
+        classroom, empty classroom, sunset lighting: 黄昏夕阳空教室
+        swimming pool, underwater, caustics: 水下折射游泳池
+        forest, sunlight through trees, dappled sunlight: 森林斑驳树影阳光
+        shrine, torii, petals: 神社鸟居落樱
+        rooftop, skyscraper background, railing: 高楼天台栏杆
         
         # --- [特定氛围场所 - Atmospheric Locations] ---
-        convenience store, storefront, night: 深夜便利店 (写实光影，富有生活气息)
-        library, bookshelves, ladder: 图书馆 (密集的书架背景能增加画面细节度)
-        beach, seashore, horizon: 海边/地平线 (开阔感，适合全身大构图)
-        dungeon, torchlight, chains: 地牢/火把/锁链 (暗光表现力强)
-        izakaya, lanterns, bar counter: 居酒屋 (暖色调光影，互动感强)
+        convenience store, storefront, night: 深夜街头便利店
+        library, bookshelves, ladder: 梯子高书架图书馆
+        beach, seashore, horizon: 海边海岸地平线
+        dungeon, torchlight, chains: 火把锁链地牢
+        izakaya, lanterns, bar counter: 灯笼吧台居酒屋
         
         # --- [交通与过渡空间 - Transit & Transit] ---
-        train station, platform, railway tracks: 火车站/月台 (强烈的透视线条)
-        airport terminal, airplane window: 机场/机窗 (独特的构图切割)
-        bus stop, rainy day, umbrella: 公交站/雨天 (叙事感极强)
+        train station, platform, railway tracks: 火车站铁轨月台
+        airport terminal, airplane window: 机场航站楼机窗
+        bus stop, rainy day, umbrella: 雨天撑伞公交站台
 
     - name: 城市
       color: rgba(159, 32, 240, .4)
       tags:
-        city: 城市
-        cityscape: 城市风景
-        street: 街道
-        downtown: 市中心
-        crowd: 人群
-        alley: 小巷
-        in main street: 大道
-        Intersection: 路口
-        avenue: 大街
-        lawn: 草坪
-        road: 路
-        path: 路径
-        pavement: 路面
-        road sign: 路标
-        traffic cone: 路障
-        lamppost: 路灯
-        power lines: 电线杆和电线
-        fence: 栅栏
-        railing: 栏杆
-        bench: 长凳
-        vending machine: 自动贩卖机
+        road sign: 街头路标指示牌
+        traffic cone: 橙色交通路障锥
+        lamppost: 街头路灯柱
+        power lines: 架空电线杆与电线
+        vending machine: 街头自动贩卖机
 
     - name: 室内场景（高度细节向）
       color: rgba(159, 32, 240, .4)
       tags:
 # --- [学校与公共空间 - School & Public] ---
-        classroom, empty classroom, sunset lighting: 教室 (黄昏光影/空教室，故事感极强)
-        school hallway, lockers, row of doors: 学校走廊 (储物柜/整齐的门，透视感极佳)
-        library, floor-to-ceiling bookshelves: 图书馆 (通天书架，知性与安静感)
-        infirmary, clinic bed, medical curtain: 医务室 (病床/白色帘子，经典的特定场景)
-        gym storeroom, sports equipment: 体育器材室 (狭窄、堆放垫子，高频色气场景)
+        school hallway, lockers, row of doors: 学校储物柜长走廊
+        library, floor-to-ceiling bookshelves: 通天落地书架图书馆
+        infirmary, clinic bed, medical curtain: 白色帘子病床医务室
+        gym storeroom, sports equipment: 体育器材室
         
         # --- [卫浴与私密空间 - Restroom & Private] ---
-        public restroom, toilet stall, tiled wall: 公共厕所 (隔间/瓷砖墙，写实质感)
-        shower room, glass door, steam: 淋浴间 (磨砂玻璃/水蒸气，若隐若现感)
-        changing room, locker, bench: 更衣室 (长凳/储物柜，运动后的氛围)
-        onse inn, wood bucket, hot spring: 日式浴场 (木桶/温泉，和风情调)
+        public restroom, toilet stall, tiled wall: 公厕隔间瓷砖墙
+        shower room, glass door, steam: 磨砂玻璃蒸汽淋浴间
+        changing room, locker, bench: 运动更衣室长凳储物柜
+        onsen inn, wood bucket, hot spring: 日式木桶温泉浴场
         
         # --- [宾馆与奢华空间 - Hotel & Luxury] ---
         love hotel, neon lights, heart-shaped bed: 爱情旅馆 (霓虹灯/爱心床，极具暗示性)
-        luxury hotel room, floor-to-ceiling windows: 豪华套房 (落地窗/城景，高级感)
-        motel room, dimly lit, messy bed: 汽车旅馆 (昏暗/凌乱，电影质感)
-        elevator interior, mirror, brushed metal: 电梯内部 (镜面反射/拉丝金属，狭窄空间感)
+        luxury hotel room, floor-to-ceiling windows: 落地窗豪华套房
+        motel room, dimly lit, messy bed: 昏暗凌乱汽车旅馆
+        elevator interior, mirror, brushed metal: 拉丝金属镜面电梯内
         
         # --- [餐饮与社交空间 - Dining & Social] ---
-        cafeteria, long tables, trays: 食堂/餐厅 (长桌/托盘，生活化场景)
-        cafe, coffee shop, window seat: 咖啡馆 (靠窗位/温馨氛围)
-        bar counter, liquor bottles, dimmed lighting: 酒吧吧台 (酒瓶/暗光，成熟暧昧氛围)
-        karaoke box, sofa, tambourine: KTV包厢 (彩色射灯/沙发，私密社交场景)
+        cafeteria, long tables, trays: 长桌托盘食堂餐厅
+        cafe, coffee shop, window seat: 咖啡馆靠窗座位
+        bar counter, liquor bottles, dimmed lighting: 昏暗酒瓶酒吧吧台
+        karaoke box, sofa, tambourine: KTV包厢射灯沙发
         
         # --- [办公与专业空间 - Office & Professional] ---
-        office, cubicle, computer, paperwork: 办公室 (隔间/电脑/文件，社畜或制服场景)
-        conference room, long table, whiteboard: 会议室 (长桌/白板，严肃或反差感)
-        principal's office, leather sofa, plaque: 校长室 (皮沙发/奖牌，权力暗示场景)
-        science lab, beakers, test tubes: 实验室 (烧杯/试管，理智与禁欲感)
+        office, cubicle, computer, paperwork: 办公隔间电脑文件
+        conference room, long table, whiteboard: 长桌白板会议室
+        principal's office, leather sofa, plaque: 皮沙发校长办公室
+        science lab, beakers, test tubes: 烧杯试管科学实验室
 
         # --- [核心：BD/地牢空间 - Hardcore Dungeon] ---
         bdsm dungeon, dungeon cell, shackles: BDSM地牢 (牢房/枷锁/沉重的石墙)
@@ -2791,14 +2644,14 @@
         infirmary, medical curtain, clinic bed: 保健室 (拉起的白色帘子/狭窄病床)
         changing room, locker room, wooden bench: 更衣室 (排状储物柜/木质长凳)
         tentacle pit, slimy walls, organic interior: 触手巢穴 (粘液墙壁/有机生物组织室内)
-        secret basement, dimly lit, cardboard boxes: 秘密地下室 (昏暗/纸箱/隐蔽感)
+        secret basement, dimly lit, cardboard boxes: 昏暗纸箱秘密地下室
         # --- [室内环境增强 (增强情调) - Atmosphere & Details] ---
-        shafts of light, dust motes: 丁达尔光柱 (光柱中飘动的尘埃，神级电影感)
-        window shadows, blinds shadow: 窗影/百叶窗阴影 (投射在皮肤上的条纹，增加色气值)
-        scattered clothes, discarded shoes: 散落的衣物/鞋子 (最直接的叙事暗示)
-        puddle on floor, wet floor: 地板水洼 (配合浴室/厕所，增加潮湿感)
-        cables, messy wires: 杂乱的电线 (增加写实感或赛博感)
-        indoor plants, potted plant: 室内绿植 (为冰冷的房间增加生气)
+        shafts of light, dust motes: 室内光柱飘浮尘埃
+        window shadows, blinds shadow: 百叶窗条纹光影投影
+        scattered clothes, discarded shoes: 散落衣物鞋子
+        puddle on floor, wet floor: 潮湿地板水洼
+        cables, messy wires: 杂乱垂落电线
+        indoor plants, potted plant: 室内盆栽绿植
 
 
 - name: 镜头
@@ -2806,264 +2659,263 @@
     - name: 镜头类型
       color: rgba(99, 201, 2, .4)
       tags:
-        cropped legs: 七分腿
 # --- [远景与环境控制 - Environment Focused] ---
-        panorama: 全景 (超宽视野)
-        extreme wide shot: 超广角全景 (环境主导，角色很小)
-        wide shot: 广角镜头 (全景镜头)
-        landscape: 风景镜头 (侧重横向环境)
-        scenery: 强调背景风景
+        panorama: 超宽视野全景镜头
+        extreme wide shot: 超广角大远景镜头
+        wide shot: 广角全景镜头
         
         # --- [角色构图比例 - Character Framing] ---
-        full body:1.2: 全身像 (从头到脚)
-        full shot:1.2: 全身镜头 (包含完整角色与部分环境)
-        cowboy shot: 牛仔镜头 (上半身到大腿中部，动漫最稳构图)
-        medium shot: 中景镜头 (腰部以上)
-        mid shot: 中景镜头 (与 medium shot 通用)
-        upper body: 上半身
-        lower body: 下半身 (强调腿部/下体)
-        bust: 半身像 (胸部以上)
-        portrait: 肖像 (脸/肩/胸，头像常用)
-        close-up: 特写 (脸部细节)
-        face focus: 脸部焦点
+        full body: 从头到脚全身像
+        full shot: 含环境全身镜头
+        cowboy shot: 大腿以上牛仔镜头
+        medium shot: 腰部以上中景镜头
+        mid shot: 半身中景构图
+        lower body: 下半身腿部构图
+        close-up: 脸部特写镜头
+        face focus: 脸部焦点构图
         
         # --- [视角与方位 - Angle & Orientation] ---
-        front view: 正视图
-        side view: 侧视图
-        profile: 侧面肖像 (portrait 的侧脸版)
-        three-quarter view: 三分之二侧面 (最显身材/脸型的角度)
-        back view: 背面视角 (from behind)
-        from above: 俯视视角 (high angle)
-        from below: 仰视视角 (low angle / 压迫感)
-        bird's-eye view: 鸟瞰视角 (垂直向下)
-        worm's-eye view: 虫瞻视角 (极致仰视)
+        profile: 纯侧面轮廓肖像
+        three-quarter view: 三分之二侧面视角
+        worm's-eye view: 极致低角度虫瞻视角
         
         # --- [特殊分镜与边框 - Framing Effects] ---
-        split screen: 分镜 (多格漫画感)
-        multiple views: 多视角 (同屏展示不同角度)
-        white border: 白框 (增加插画感)
-        letterboxing: 电影黑边 (上下黑条)
-        viewfinder: 取景器视角
+        split screen: 多格漫画分镜
+        multiple views: 同屏多视角设定图
+        viewfinder: 相机取景器视角
         
         # --- [推荐组合：Illustrious 实战脚本] ---
-        wide shot, landscape, cityscape: 广阔城市全景 (环境压倒角色，适合大片感)
-        cowboy shot, full body, three-quarter view: 经典动漫构图 (身材比例最协调)
-        bust, portrait, close-up, face focus: 精致肖像特写 (脸部细节拉满)
-        full shot, from behind, back view: 完整背面全身 (翘臀/背影视角)
-        lower body, close-up, from below: 下半身特写/仰视 (绝对领域/长腿控必备)
+        wide shot, landscape, cityscape: 广阔城市环境大片全景
+        cowboy shot, full body, three-quarter view: 经典协调动漫构图
+        bust, portrait, close-up, face focus: 精致面部肖像特写
+        full shot, from behind, back view: 完整背面全身视角
+        lower body, close-up, from below: 下半身仰视特写
 
     - name: 特写 & 焦点镜头
       color: rgba(99, 201, 2, .4)
       tags:
         # --- [镜头缩放 - Camera Zoom] ---
-        close-up: 特写镜头 (强调局部)
-        extreme close-up: 极特写 (眼睛/嘴唇/手指放大)
-        macro shot: 微距镜头 (极细微的纹理，如皮肤毛孔、水滴)
+        extreme close-up: 局部细节极特写
+        macro shot: 皮肤纹理微距镜头
         
         # --- [焦点控制 - Focus Tags] ---
-        solo focus: 聚焦单人 (多角色场景中锁定主角)
-        face focus: 聚焦面部 (神情神态)
-        eyes focus: 聚焦眼睛 (眼神交流)
-        breast focus: 聚焦胸部 (between breasts 突出胸间)
-        hip focus: 聚焦臀部 (ass focus 屁股焦点)
-        crotch focus: 聚焦裆部 (between legs 强调两腿之间)
-        foot focus: 聚焦脚部 (soles focus 脚底焦点)
-        hand focus: 聚焦手部 (between fingers 突出指间)
+        solo focus: 多人中聚焦单人主角
+        eyes focus: 眼神交流聚焦眼睛
+        breast focus: 聚焦胸部
+        hip focus: 聚焦臀部
+        crotch focus: 聚焦裆部
+        foot focus: 聚焦脚部
+        hand focus: 聚焦手部
         vehicle focus: 聚焦载具
         
         # --- [窥视与走光视角 - Peeking & Voyeurism] ---
-        peeking: 偷窥 (从缝隙、遮挡物后看)
-        peeping: 窥视 (更强调“窥淫”视角)
-        peeking out: 探头偷窥 (动作姿态)
-        midriff peek: 露肚脐 (上衣过短露出)
-        armpit peek: 腋窝特写 (侧面视角常见)
-        panty peek: 内裤走光 (从裙底或缝隙漏出)
-        pantyshot: 内裤镜头 (正面展示)
-        pussy peek: 私处特写 (通常配合下体聚焦)
-        caught: 被抓现行 (惊讶/羞涩的神情配合)
+        peeking: 从缝隙遮挡物偷窥
+        peeping: 窥视视角
+        peeking out: 探头偷窥姿态
+        midriff peek: 上衣过短露肚脐
+        armpit peek: 侧面腋窝特写
+        panty peek: 内裤走光
+        pantyshot: 内裤镜头
+        pussy peek: 私处特写
+        caught: 偷窥被抓现行
         
         # --- [特殊表现手法 - Special Rendering] ---
-        cross-section: 剖面图 (经典的本子内视图)
-        x-ray: X射线 (透视效果)
-        inset: 镜头内嵌 (大图角落插入小图特写)
+        cross-section: 剖面图内视图
+        x-ray: X射线透视效果
+        inset: 角落小图内嵌特写
         
         # --- [推荐组合：Illustrious 实战焦点] ---
-        close-up, face focus, eyes focus, looking at viewer: 极高互动感 (眼神直刺人心)
-        macro shot, foot focus, soles focus, wrinkled soles: 足控极致 (刻画脚底褶皱纹理)
-        close-up, ass focus, between legs, crotch focus: 下体核心焦点 (高张力构图)
-        panty peek, peeking, caught, low angle: 经典偷窥视角 (叙事性极强)
-        extreme close-up, tongue out, drooling, saliva focus: 舌尖/唾液特写 (极度色气)
+        close-up, face focus, eyes focus, looking at viewer: 眼神直视面部特写
+        macro shot, foot focus, soles focus, wrinkled soles: 足底纹理微距特写
+        close-up, ass focus, between legs, crotch focus: 腿间下体核心焦点
+        panty peek, peeking, caught, low angle: 低角度偷窥抓现行视角
+        extreme close-up, tongue out, drooling, saliva focus: 舌尖唾液特写
 
     - name: 其他构图
       color: rgba(99, 201, 2, .4)
       tags:
 # --- [高低视角控制 - Vertical Angles] ---
-        high angle: 高角度俯拍 (表现角色可爱/弱势)
-        from above: 从上方俯视 (常用俯角)
-        bird's eye view: 鸟瞰视角 (极高垂直俯视)
-        eye level: 平视视角 (自然、写实、中性)
-        low angle: 低角度仰拍 (表现角色强势/威严)
-        from below: 从下方仰视 (常用仰角)
-        worm's eye view: 蛙眼视角 (极低位置向上看)
-        upskirt: 裙底视角 (经典仰视变体)
+        high angle: 高角度俯拍视角
+        bird's eye view: 极高垂直鸟瞰视角
+        eye level: 自然平视视角
+        low angle: 低角度仰拍视角
+        worm's eye view: 极低蛙眼仰视视角
+        upskirt: 裙底仰拍视角
         
         # --- [方位与动态视角 - Directional Views] ---
-        frontal view: 正面视角
-        three-quarter view: 3/4侧面视角 (最显身材的角度)
-        side view: 侧视图
-        back view: 背面视角 (from behind)
-        turn one's back: 转身姿态
-        looking back over shoulder: 回头看 (扭身回头，极具诱惑力)
-        looking at viewer: 直视观众 (增加互动感/眼神对视)
+        frontal view: 正面直视视角
+        turn one's back: 转身背对姿态
+        looking back over shoulder: 扭身回头看视角
+        looking at viewer: 直视镜头观众
         
         # --- [镜头特殊效果 - Lens & Cinematic] ---
-        dutch angle: 荷兰角 (镜头倾斜，营造不安或艺术感)
-        fisheye lens: 鱼眼镜头 (边缘强烈扭曲，空间感极强)
-        foreshortening: 透视夸张 (近大远小，常用于强调伸出的手或腿)
-        aerial: 空中视角 (带点漂浮感)
-        panoramic: 全景/宽幅
-        multiple views: 多视角分解 (同屏展示不同角度)
-        mirror selfie: 对镜自拍 (reflection shot 反射镜头)
-        phone screen: 手机屏幕视角 (常用于自拍或直播 UI)
+        dutch angle: 倾斜荷兰角镜头
+        fisheye lens: 边缘畸变鱼眼镜头
+        foreshortening: 近大远小透视夸张
+        aerial: 空中漂浮视角
+        panoramic: 宽幅全景画幅
+        mirror selfie: 真实对镜自拍视角
+        phone screen: 手机屏幕直播自拍界面
         
         # --- [光影与虚实控制 - Focus & Lighting] ---
-        depth of field: 景深 (背景虚化)
-        out of focus background: 背景失焦 (bokeh 背景光斑)
-        sharp focus: 锐利焦点 (主体极其清晰)
-        backlighting: 逆光 (营造轮廓光效果)
-        rim lighting: 边缘光 (强调身体曲线，勾勒轮廓线)
-        silhouette: 剪影 (逆光黑影，强调形状)
-        soft lighting: 柔光 (磨皮感)
-        cinematic lighting: 电影光效 (增加画面厚重感)
+        out of focus background: 背景虚化焦外光斑
+        sharp focus: 锐利清晰主体焦点
+        backlighting: 逆光轮廓光效
+        rim lighting: 勾勒身形边缘光
 
         # --- [推荐组合：Illustrious 构图脚本] ---
-        upskirt, from below, low angle, worm's eye view: 极低仰视裙底 (视觉冲击力最强)
-        mirror selfie, three-quarter view, reflection shot: 真实对镜感 (多重影像层次)
-        multiple views, split screen, diptych: 角色设定图感 (多角度对比展示)
-        silhouette, backlighting, rim lighting, cityscape: 神秘/浪漫氛围 (城市剪影)
-        dutch angle, high angle, depth of field, bokeh: 艺术感俯视 (不安又梦幻的氛围)
+        upskirt, from below, low angle, worm's eye view: 极低仰视裙底视角
+        mirror selfie, three-quarter view, reflection shot: 对镜自拍反射视角
+        multiple views, split screen, diptych: 多角度设定对比展示
+        silhouette, backlighting, rim lighting, cityscape: 城市逆光剪影氛围
+        dutch angle, high angle, depth of field, bokeh: 倾斜俯视景深光斑
 
     - name: 镜头角度（视角 & 拍摄方向强化版）
       color: rgba(99, 201, 2, .4)
       tags:
-        low angle view thighs focus thighs close-up: 从大腿看
+        low angle view thighs focus thighs close-up: 从大腿低角度仰拍
 # --- [基础方位与电影感 - Standard & Cinematic] ---
-        front view: 正面视角
-        from side: 侧面视角 (profile view 纯侧面轮廓)
-        three-quarter view: 3/4视角 (展示角色立体感的黄金角度)
-        from above: 从上方 (high angle view 俯视)
-        from below: 从下方 (low angle view 仰视)
-        from back: 后背视角 (from behind / back view)
-        from outside: 由室外向室内 (透过窗户/门口)
-        eye level view: 平视视角 (自然中性)
-        overhead view: 头顶俯视 (bird's eye view 鸟瞰全景)
-        worm's eye view: 蛙眼视角 (极低仰视，夸张腿长与身高)
-        dynamic angle, cinematic angle: 动态/电影角度 (增加画面张力)
+        from side: 纯侧面轮廓视角
+        from outside: 透过门窗由室外向室内看
+        eye level view: 中性平视视角
+        overhead view: 头顶垂直俯视全景
+        dynamic angle, cinematic angle: 张力动态电影视角
         
         # --- [第一人称与互动视角 - POV & Interaction] ---
-        pov view: 第一人称视角 (观众即主角)
-        self pov: 角色自视视角 (看到自己的手/脚/身体)
-        one pov hand: 一只手的视角 (伸向角色/抚摸感)
-        reverse pov: 反向第一人称 (被注视感)
-        over the shoulder view: 过肩视角 (增加临场对话感)
-        looking at viewer: 直视观众 (高互动性)
+        pov view: 第一人称主观视角
+        self pov: 低头自视身体视角
+        one pov hand: 伸向主角的单手POV视角
+        reverse pov: 被主角注视的反向POV
+        over the shoulder view: 过肩对话临场视角
         
         # --- [色气与欲望焦点 - Fetish & NSFW Angles] ---
-        upskirt angle: 裙底角度 (low angle upskirt 低仰拍)
-        ass up view: 翘臀向上视角 (bent over view 弯腰翘臀)
+        upskirt angle: 裙底仰拍角度
+        ass up view: 弯腰翘臀向上视角
         from below ass focus: 从下仰视臀部焦点
-        thigh gap view: 腿缝仰视 (配合逆光增强通透感)
-        between legs view: 腿间视角 (crotch low angle 裆部仰视)
-        feet up view: 脚部向上视角 (soles up view 脚底朝上)
-        armpit up view: 腋下仰视 (抬臂展示)
-        cleavage down view: 从上俯视乳沟 (俯视大视野)
-        side boob view: 侧乳视角 (back boob view 后背露侧胸)
-        navel up view: 肚脐仰视 (露腰+低角度)
-        mirror low angle: 镜中低角度 (反射全身或裙底)
+        thigh gap view: 逆光腿缝仰视视角
+        between legs view: 裆部腿间仰视视角
+        feet up view: 脚底朝上脚部视角
+        armpit up view: 抬臂腋下仰视视角
+        cleavage down view: 俯视乳沟视角
+        side boob view: 侧乳视角
+        navel up view: 露腰肚脐仰视视角
+        mirror low angle: 镜中低角度反射视角
         
         # --- [艺术畸变与特殊镜头 - Distortions & Creative] ---
-        dutch angle: 倾斜角度 (dutch angle tilt 强烈倾斜 / 不安感)
-        extreme dutch angle: 极端倾斜 (疯狂/失衡感)
-        foreshortening: 透视法 (近大远小，强调伸出的肢体)
-        fisheye: 鱼眼镜头 (fisheye distortion 边缘强烈扭曲)
-        barrel distortion: 桶形畸变 (广角边缘弯曲感)
-        forced perspective: 强制透视 (大小对比夸张)
-        security camera angle: 监控视角 (hidden camera view 偷窥感)
-        reflection angle: 反射视角 (多重镜像)
-        silhouette angle: 逆光剪影 (强调轮廓)
-        rim light angle: 边缘光角度 (勾勒身形曲线)
+        extreme dutch angle: 失衡极端倾斜角度
+        fisheye: 鱼眼畸变广角镜头
+        barrel distortion: 广角桶形弯曲畸变
+        forced perspective: 大小对比强制透视
+        security camera angle: 监控偷窥摄像头视角
+        reflection angle: 多重镜像反射视角
+        silhouette angle: 逆光剪影轮廓视角
+        rim light angle: 勾勒曲线边缘光角度
         
         # --- [推荐组合：Illustrious 实战视角脚本] ---
-        low angle, upskirt angle, panty peek, thigh focus: 经典裙底偷拍 (视觉重心在大腿)
-        ass up view, from behind, ass focus, bent over view: 后背大翘臀 (极度张力构图)
-        feet up view, soles up view, foot focus, wrinkled soles: 足底特写 (细腻纹理表现)
-        between legs view, crotch focus, low angle, pussy peek: 下体核心视角 (极近距离)
-        fisheye distortion, wide shot, security camera angle: 赛博/诡异广角 (监控偷窥风)
+        low angle, upskirt angle, panty peek, thigh focus: 低角度裙底偷拍焦点
+        ass up view, from behind, ass focus, bent over view: 后背翘臀张力视角
+        feet up view, soles up view, foot focus, wrinkled soles: 足底纹理特写视角
+        between legs view, crotch focus, low angle, pussy peek: 腿间裆部特写视角
+        fisheye distortion, wide shot, security camera angle: 鱼眼监控广角视角
 
     - name: 效果
       color: rgba(99, 201, 2, .4)
       tags:
-        depth of field: 景深（协调人景）
+        depth of field: 景深虚化效果
         lens flare: 镜头光晕
-        motion blur: 运动导致的模糊
-        motion lines: 体现运动的线
-        speed lines: 速度线
-        bokeh: 焦散
-        chromatic aberration: 色差
-        overexposure: 过曝
-        contour deepening: 等高线强化
+        motion blur: 运动动态模糊
+        motion lines: 运动速度残影线
+        speed lines: 漫画速度线
+        bokeh: 散景光斑
+        chromatic aberration: 镜头色差
+        overexposure: 高光过曝效果
+        contour deepening: 轮廓线强化
 
     - name: 主角视线 & 头部动作（眼神 & 注视方向）
       color: rgba(99, 201, 2, .4)
       tags:
 # --- [核心视线方向 - Gaze Direction] ---
-        looking at viewer: 直视观众 (最稳的眼神接触)
-        eye contact: 眼神交流 (加强对视感)
-        looking away: 望向别处 (建议配合 averted gaze 使用)
-        averted gaze: 视线回避 (害羞、心虚或不想看镜头，非常有效)
-        looking to the side: 看向侧面 (sideways glance 侧头斜睨)
-        looking up: 仰视/向上看 (upturned eyes 上翻眼)
-        looking down: 俯视/向下看 (downcast eyes 垂眼)
-        looking back: 回眸 (looking back over shoulder 经典的转头看)
-        facing away: 面向别处 (身体和脸都转开)
-        looking ahead: 目视前方 (不看镜头，看画面的正前方)
+        looking at viewer: 直视镜头观众
+        eye contact: 眼神对视交流
+        looking away: 视线望向别处
+        averted gaze: 害羞心虚回避视线
+        looking to the side: 侧头斜睨看向侧面
+        looking up: 抬眼向上仰视
+        looking down: 垂眼向下俯视
+        looking back: 转头回眸看
+        facing away: 身体转开面向别处
+        looking ahead: 目视画面正前方
         
         # --- [眼神强度与情绪 - Eye Intensity] ---
-        stare: 凝视 (intense stare 强烈死盯)
-        glare: 怒视 (narrowed eyes 眯眼冷视)
-        blank stare: 空洞眼神 (失神/坏掉/空洞)
-        seductive glance: 魅惑眼神 (半睁眼 half-lidded eyes)
-        shy glance: 羞涩偷瞄 (averted gaze 组合)
-        wide-eyed: 瞪大眼睛 (惊恐或兴奋)
-        yandere stare: 病娇死盯 (瞳孔缩小、无神)
+        stare: 强烈死盯凝视
+        glare: 眯眼冷冷怒视
+        blank stare: 失神空洞眼神
+        seductive glance: 半睁眼魅惑眼神
+        shy glance: 羞涩偷瞄眼神
+        yandere stare: 瞳孔缩小病娇死盯
         
         # --- [头部动作细节 - Head Pose] ---
-        head tilt: 歪头 (加上 left/right 指定方向)
-        head down: 低头 (head bowed 深度低头)
-        head up: 抬头 (head raised 挺胸抬头)
-        chin up: 抬起下巴 (高傲/挑衅)
-        head back: 仰头 (常用于大笑或受孕等大尺度表情)
-        head turned: 转头 (配合 side view)
-        neck tilt: 歪脖子 (强调颈部曲线，非常色气)
+        head tilt: 可爱歪头动作
+        head down: 羞涩深度低头
+        head up: 挺胸抬头仰首
+        chin up: 傲慢抬起下巴
+        head back: 向后仰头动作
+        head turned: 配合侧脸转头
+        neck tilt: 展露颈线歪脖子
         
         # --- [交互式注视 - Interactive Looking] ---
-        looking at another: 看着别人 (双人场景必备)
-        looking at phone: 看手机 (现代感)
-        looking at hand: 盯着自己的手 (惊讶或观察)
-        looking at mirror: 照镜子 (looking at reflection 看着倒影)
-        looking through fingers: 从指缝看 (害羞/不敢看又想看)
-        looking through hair: 透过刘海看 (神秘/诱惑)
+        looking at another: 看着身旁他人
+        looking at phone: 低头看手机
+        looking at hand: 盯着自己手掌
+        looking at mirror: 看着镜中倒影
+        looking through fingers: 从指缝间偷看
+        looking through hair: 透过刘海缝隙看
         
         # --- [动作增强 (让视觉更自然) - Pose Details] ---
-        hand on cheek: 手托腮 (可爱/思考)
-        hand on chin: 手摸下巴 (深思/反派感)
-        hair tuck behind ear: 撩发至耳后 (极其温柔的动作)
-        hair flip: 甩头发 (动态感)
+        hand on cheek: 单手托腮姿态
+        hand on chin: 单手摸下巴思考
+        hair tuck behind ear: 温柔撩发至耳后
+        hair flip: 动态甩头发
 
         # 推荐组合示例（直接复制使用）
-        looking at viewer,head tilt,sideways glance,seductive glance: 歪头侧目诱惑直视（经典可爱撩人）
-        looking back over shoulder,looking at viewer,three-quarter view,hair flip: 回头甩发直视观众（性感回头杀）
-        looking up,from below,wide-eyed,eye-contact: 从下仰视大眼直视（楚楚可怜/萌系）
-        looking away,averted gaze,head down,blush: 视线回避低头脸红（傲娇/害羞神器）
-        looking at viewer with ahegao,tongue out,stare,intense stare: 阿黑颜死盯观众（极端高潮直视）
-        looking through hair,looking at viewer,seductive glance,neck tilt: 透过刘海侧颈诱惑（神秘色气）
+        looking at viewer,head tilt,sideways glance,seductive glance: 歪头侧目魅惑直视
+        looking back over shoulder,looking at viewer,three-quarter view,hair flip: 回头甩发直视镜头
+        looking up,from below,wide-eyed,eye-contact: 仰视大眼楚楚可怜直视
+        looking away,averted gaze,head down,blush: 回避视线低头脸红
+        looking at viewer with ahegao,tongue out,stare,intense stare: 阿黑颜吐舌死盯镜头
+        looking through hair,looking at viewer,seductive glance,neck tilt: 透过刘海歪颈魅惑直视
+
+
+- name: 环境
+  groups:
+    - name: 天气与季节
+      color: rgba(110, 196, 255, .4)
+      tags:
+        falling cherry blossoms, petals: 飘落樱花花瓣
+        autumn leaves, falling leaves: 飘落秋日红叶
+        snowflakes, snowing: 漫天飘落雪花
+        breath in cold air: 寒冷空气哈出白气
+        raindrops on window: 玻璃窗挂满雨滴
+        wet pavement, puddle reflection: 雨后湿润水洼倒影
+        morning mist: 清晨薄雾微霭
+        rain-soaked clothes: 雨水打湿衣物
+
+    - name: 光影氛围细节
+      color: rgba(110, 196, 255, .4)
+      tags:
+        dust motes, light rays: 光柱飘浮微尘粒子
+        sunset sky, twilight: 日落黄昏暮色天空
+        overcast sky, diffused light: 阴天柔和漫射光
+        warm lamplight: 暖黄色台灯光晕
+        neon reflections: 霓虹灯光地面倒影
+
+
+- name: 物品
+  groups:
+    - name: 生活细节道具
+      color: rgba(255, 190, 110, .4)
+      tags:
+        glowing phone screen: 手机屏幕微光照亮脸庞
+        steaming coffee cup: 冒热气热咖啡杯
+        crumpled bedsheets: 揉皱床单布料褶皱
+        headphones around neck: 颈挂式头戴耳机

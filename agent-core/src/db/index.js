@@ -1467,7 +1467,7 @@ export function seedImagePromptKnowledge(db) {
     db.prepare(`
       UPDATE image_prompt_knowledge
       SET is_active = 0, updated_at = CURRENT_TIMESTAMP
-      WHERE knowledge_id LIKE 'ipk.lib.%' AND version <> ?
+      WHERE version <> ?
     `).run(IMAGE_PROMPT_KNOWLEDGE_VERSION);
     db.prepare(`
       INSERT INTO system_settings (setting_key, setting_value, updated_at)

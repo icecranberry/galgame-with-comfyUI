@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { load as yamlLoad } from 'js-yaml';
-import { containsExplicitAdultContent } from './imagePromptKnowledgePolicy.js';
+import { containsExplicitAdultContent, containsFutanariContent } from './imagePromptKnowledgePolicy.js';
 
 const ALL_SCENES = ['chat', 'moments', 'events', 'schedule', 'mailbox', 'avatar', 'gift', 'proactive', 'standalone'];
 const SOURCE_PATH = fileURLToPath(new URL('./data/imagePromptTags.yaml', import.meta.url));
@@ -66,6 +66,8 @@ const TOPIC_ALIASES = {
   '人物/嘴巴（纯嘴巴补充）': '面部细节',
   '人物/牙齿': '面部细节',
   '人物/舌头': '面部细节',
+  '人物/动态发丝与质感': '头发与耳朵',
+  '人物/扶她专项': '扶她专项',
   '服饰/正装': '服装款式',
   '服饰/风格': '服装款式',
   '服饰/少女套装': '服装款式',
@@ -119,6 +121,7 @@ const TOPIC_ALIASES = {
   '表情动作/手部动作(抓着某物)': '手部接触动作',
   '表情动作/基础腿部动作（包含腿与脚）': '腿部姿态',
   '表情动作/色气腿部动作': '腿部姿态',
+  '表情动作/亲密前戏与肤质': '亲密前戏与肤质',
   '画面/画质': '画质与媒介',
   '画面/艺术风格': '艺术风格',
   '画面/艺术类型': '艺术风格',
@@ -132,11 +135,13 @@ const TOPIC_ALIASES = {
   '画面/背景': '背景效果',
   '环境/季节': '时间季节与天气',
   '环境/天气': '时间季节与天气',
+  '环境/天气与季节': '时间季节与天气',
   '环境/大自然': '自然环境',
   '环境/水': '自然环境',
   '环境/天空': '天空与云层',
   '环境/云': '天空与云层',
   '环境/氛围': '节日与氛围',
+  '环境/光影氛围细节': '节日与氛围',
   '场景/室外': '室外场景',
   '场景/城市': '城市场景',
   '场景/室内场景（高度细节向）': '室内场景',
@@ -148,6 +153,7 @@ const TOPIC_ALIASES = {
   '物品/数码设备': '日常物品',
   '物品/餐具': '日常物品',
   '物品/其它物品': '日常物品',
+  '物品/生活细节道具': '日常物品',
   '物品/乐器': '乐器',
   '物品/武器': '武器',
   '物品/食物': '食物',
@@ -347,18 +353,23 @@ export function buildImagePromptTagKnowledge(rawData) {
         }
         seenTags.add(dedupeKey);
         const baseTopic = topicFor(section, group, `${tag} ${label}`);
-        const isAdultPose = section === '体位' || group === '亲密 & 性爱互动';
-        const isExplicitAdult = containsExplicitAdultContent(`${tag} ${label}`);
-        const topic = !isAdultPose && isExplicitAdult && !baseTopic.startsWith('成人')
-          ? `成人·${baseTopic}`
-          : baseTopic;
-        const category = isAdultPose
-          ? 'adult_pose_vocabulary'
-          : section === '人物' && baseTopic === '成人身体与对象'
-            ? 'adult_anatomy_vocabulary'
-            : isExplicitAdult
-              ? `adult_${baseCategory}`
-              : baseCategory;
+        const isFutanari = group === '扶她专项' || containsFutanariContent(`${tag} ${label}`);
+        const isAdultPose = section === '体位' || group === '亲密 & 性爱互动' || group === '亲密前戏与肤质';
+        const isExplicitAdult = isAdultPose || isFutanari || containsExplicitAdultContent(`${tag} ${label}`);
+        const topic = isFutanari
+          ? '扶她专项'
+          : !isAdultPose && isExplicitAdult && !baseTopic.startsWith('成人')
+            ? `成人·${baseTopic}`
+            : baseTopic;
+        const category = isFutanari
+          ? 'adult_futanari_vocabulary'
+          : isAdultPose
+            ? 'adult_pose_vocabulary'
+            : section === '人物' && baseTopic === '成人身体与对象'
+              ? 'adult_anatomy_vocabulary'
+              : isExplicitAdult
+                ? `adult_${baseCategory}`
+                : baseCategory;
         const bucketKey = `${section}\u0000${category}\u0000${topic}`;
         if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
         buckets.get(bucketKey).push({ tag, label, group });

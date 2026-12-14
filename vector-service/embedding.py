@@ -5,6 +5,8 @@
 - index 会话（/upsert、/upsert-batch、/embed-index）：记忆整理，默认 2 线程
 """
 
+from threading import Lock
+
 import numpy as np
 from transformers import AutoTokenizer
 import onnxruntime as ort
@@ -20,6 +22,7 @@ from config import (
 
 _tokenizer = None
 _sessions = {}
+_init_lock = Lock()
 
 # 优先使用的 GPU 执行后端（按顺序），都没有时退回 CPU
 _GPU_PROVIDER_PRIORITY = ("CUDAExecutionProvider", "DmlExecutionProvider", "TensorrtExecutionProvider")
@@ -82,8 +85,13 @@ def embed(texts: list[str], kind: str = "chat") -> list[list[float]]:
     if not texts:
         return []
 
-    tokenizer = _get_tokenizer()
-    session = _get_session(kind)
+    # FastAPI 在线程池中处理同步请求。只保护首次构建，避免并发冷启动重复加载模型。
+    if _tokenizer is None or kind not in _sessions:
+        with _init_lock:
+            tokenizer = _get_tokenizer()
+            session = _get_session(kind)
+    else:
+        tokenizer, session = _tokenizer, _sessions[kind]
 
     # 整批 tokenize + 单次 session.run，比逐条推理快得多
     encoded = tokenizer(
@@ -102,7 +110,15 @@ def embed(texts: list[str], kind: str = "chat") -> list[list[float]]:
         elif key == "token_type_ids":
             session_inputs[key] = np.zeros_like(encoded["input_ids"])
 
-    outputs = session.run(None, session_inputs)
+    # 注意力矩阵随补齐后的序列长度平方增长，隐藏层随总 token 数增长。
+    # 大请求结束时只归还 CPU 内存池中空闲的块，短查询仍复用缓存。
+    batch, length = encoded["input_ids"].shape
+    large_request = batch * length**2 >= 256**2 or batch * length >= 1024
+    options = None
+    if large_request and session.get_session_options().enable_cpu_mem_arena:
+        options = ort.RunOptions()
+        options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+    outputs = session.run(None, session_inputs, options)
     hidden = outputs[0]  # shape: (batch, seq_len, 768)
 
     # Mean pooling over sequence（带 attention mask），再 L2 normalize

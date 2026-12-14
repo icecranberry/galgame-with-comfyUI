@@ -1,5 +1,6 @@
 import { getDb } from '../db/index.js';
 import { retrieveImagePromptKnowledge } from './imagePromptKnowledge.js';
+import { containsFutanariContent } from '../db/imagePromptKnowledgePolicy.js';
 
 const DEFAULT_CATEGORY_LIMIT = 2;
 const CATEGORY_LIMITS = new Map([
@@ -12,12 +13,17 @@ const CATEGORY_LIMITS = new Map([
   ['camera_vocabulary', 2],
   ['visual_style_vocabulary', 2],
   ['adult_pose_vocabulary', 2],
+  ['adult_expression_pose_vocabulary', 3],
+  ['adult_futanari_vocabulary', 2],
 ]);
 
-// ipk.lib.*（YAML 词库菜单）10/12 分属语素/词汤级擦边命中（「白色」蹭出 infirmary、
-// long hair + dress 拼出 long dress），不注入；14+（bigram 过半/别名/短语命中）才算概念确实被提到。
-// 框架条目是策展规则词，保持非零即入选。
+// ipk.lib.*（YAML 词库菜单）10 分属语素级擦边命中（「白色」蹭出 infirmary），不注入；
+// 14+（bigram 过半/别名/短语命中）才算概念确实被提到。框架条目是策展规则词，保持非零即入选。
 const LIB_TAG_MIN_SCORE = 14;
+
+const ENGLISH_NEGATION_PREFIX_RE = /\b(?:without|not|no|never|neither|nor|dont|doesn t|didn t|don t|isn t|aren t|wasn t|weren t|cannot|can t|won t|(?:took|taken|take|pulled|pulling|slipped|removed|removing) off)(?:\s+(?:longer|wearing|wear|wears|holding|holds|hold|having|have|has|any|a|an|the|her|his|their|with))*\s*$/;
+const HAN_NEGATION_PREFIX_RE = /(?:没有|没(?:有|穿|戴|拿|带|打|撑|用|涂|化|画)?|不是|并非|不要|不用|无需|别(?:再)?|不(?:穿|戴|拿|带|撑|打|用|要|含|带|涂|化|画)|摘[下掉]|脱[下掉去]|取下|拿掉)(?:穿|戴|着|过|拿|带|打|撑|用|涂|化|画|任何|多余的?){0,2}$/;
+const HAN_CLAUSE_BREAK_RE = /(?:但(?:是)?|却|不过|而是|反而|只是|[\s\n])/;
 
 const TAG_ALIASES = new Map([
   ['closed_eyes', ['eyes closed']],
@@ -27,18 +33,80 @@ const TAG_ALIASES = new Map([
   ['full_body', ['whole body']],
   ['close-up', ['closeup', 'headshot']],
   ['rain', ['rainy']],
+  ['spiky_speech_bubble', ['尖刺气泡', '激动气泡', '爆发气泡']],
+  ['jagged_speech_bubble', ['锯齿气泡', '炸裂气泡', '漫画爆发气泡']],
+  ['heart_in_speech_bubble', ['爱心气泡', '桃心气泡', '冒爱心气泡']],
+  ['floating_hearts', ['漂浮爱心', '飘浮爱心', '冒小爱心']],
+  ['blush_stickers', ['斜线腮红', '漫画腮红', '斜线红晕']],
+  ['star_shaped_pupils', ['星星眼', '眼冒星星']],
+  ['onomatopoeia', ['拟声词', '漫画音效字']],
+  ['action_lines', ['爆发线', '冲击动作线']],
+  ['shock_lines', ['震惊线', '尖刺白线', '惊愕白线']],
+  ['jagged_speech_bubble_heart_in_speech_bubble_multiple_hearts', ['发情爱心气泡', '高潮爱心气泡', '尖刺爱心气泡']],
+  ['spiky_speech_bubble_impact_lines_flying_sweatdrops', ['高潮爆发白线', '高潮冲击白线', '尖刺冲击白线']],
+  ['x_ray_cross_section_glowing_semen', ['透视断面', '内视透视图']],
+]);
+
+const STANDALONE_COUNT_TAGS = new Set([
+  'solo', '1girl', '1boy', '2girls', '2boys', '3girls', '3boys', 'multiple_girls', 'multiple_boys',
 ]);
 
 const CONFLICT_GROUPS = [
-  ['close-up', 'close_up', 'full_body', 'wide_shot', 'cowboy_shot', 'upper_body'],
-  ['from_front', 'from_behind'],
+  ['close-up', 'close_up', 'extreme_close-up', 'extreme_close_up', 'full_body', 'full_shot', 'wide_shot', 'extreme_wide_shot', 'cowboy_shot', 'upper_body', 'lower_body', 'medium_shot', 'mid_shot'],
+  ['from_front', 'from_behind', 'back_view', 'from_back'],
   ['from_above', 'from_below'],
   ['looking_at_viewer', 'facing_away', 'looking_away'],
-  ['standing', 'sitting', 'lying', 'on_back'],
+  ['standing', 'sitting', 'lying', 'on_back', 'on_stomach', 'on_side', 'kneeling', 'squatting', 'crouching', 'all_fours', 'reclining', 'seiza', 'lotus_position', 'cross-legged', 'cross_legged'],
   ['open_mouth', 'closed_mouth'],
   ['spread_fingers', 'clenched_fist'],
-  ['spread_legs', 'legs_together'],
+  ['spread_legs', 'legs_together', 'crossed_legs', 'm_legs', 'v_legs'],
 ];
+
+const PROMPT_CONFLICT_PATTERNS = [
+  ['standing', /\b(?:stands?|standing)\b/],
+  ['sitting', /\b(?:sits?|sitting|seated)\b/],
+  ['lying', /\b(?:lies|lain|on\s+(?:her|his|their)?\s*(?:back|stomach|side))\b|\b(?:she|he|they|girl|boy|figure)\s+(?:is\s+)?lying\b|\blying\s+(?:down|on\s+(?:a|the)?\s*(?:bed|floor|sofa|couch|grass|ground|table|mat))\b/],
+  ['kneeling', /\b(?:kneels?|kneeling|on\s+(?:her|his|their)?\s*knees)\b/],
+  ['squatting', /\b(?:squats?|squatting)\b/],
+  ['crouching', /\b(?:crouches?|crouching)\b/],
+  ['reclining', /\b(?:reclines?|reclining|lounges?|lounging)\b/],
+  ['all_fours', /\b(?:all fours|on hands and knees)\b/],
+  ['crossed_legs', /\b(?:legs crossed|crossed legs)\b/],
+  ['spread_legs', /\b(?:spread legs|legs spread|legs apart|wide spread legs)\b/],
+  ['legs_together', /\b(?:legs together|knees pressed)\b/],
+  ['from_behind', /\b(?:from behind|back view|over the shoulder|over the shoulder view)\b/],
+  ['from_above', /\b(?:from above|high angle|bird s eye|overhead view)\b/],
+  ['from_below', /\b(?:from below|low angle|worm s eye|upskirt)\b/],
+  ['close-up', /\b(?:close up|closeup|headshot|face focus)\b/],
+  ['medium_shot', /\b(?:medium shot|mid shot)\b/],
+  ['full_body', /\b(?:full body|full shot|whole body)\b/],
+  ['open_mouth', /\b(?:open mouth|mouth open|mouth half open|lips parted|parted lips)\b/],
+  ['closed_mouth', /\b(?:closed mouth|mouth closed|lips closed)\b/],
+];
+
+const HAND_ACTION_TAG_SET = new Set([
+  'skirt_hold', 'skirt_tug', 'dress_tug', 'holding_skirt', 'clutched_skirt', 'adjusting_skirt', 'skirt_lift', 'skirt_flip',
+  'shirt_tug', 'clothes_tug', 'bra_lift', 'shirt_lift', 'shirt_pull', 'clothes_pull', 'pantyhose_pull', 'panty_pull', 'pantyhose_pulling',
+  'adjusting_legwear', 'putting_on_legwear', 'adjusting_bra', 'unzipping', 'untying',
+  'nipple_tweak', 'nipple_pull', 'fingering', 'handjob', 'double_handjob', 'spanking', 'slapping', 'groping',
+  'covering_mouth', 'hand_over_mouth', 'finger_to_mouth', 'hand_on_cheek', 'hand_on_chin',
+  'wiping_tears', 'wiping_tears_with_hand', 'rubbing_eyes', 'covering_face', 'facepalm', 'steepled_fingers', 'hair_tuck_behind_ear',
+  'holding_shoes', 'holding_pillow', 'holding_phone', 'holding_umbrella', 'arm_hug', 'kabedon',
+]);
+
+const OCCUPIED_HANDS_PATTERN = /\b(?:one hand\b[\s\S]{0,80}\bother hand|both hands|two hands|hands behind|hands on|hands gripping|hands resting|hands clasped|bound wrists|handcuffs|holding|gripping|grips|grasping|clenching|cups\b|scrolling|propped on|carrying|pouring|wiping|typing|writing|pinching|lifting\b[\s\S]{0,30}\bhand)\b/;
+
+function extractPromptConflictKeys(promptText) {
+  const keys = new Set();
+  for (const [key, pattern] of PROMPT_CONFLICT_PATTERNS) {
+    if (pattern.test(promptText)) keys.add(normalizeTagKey(key));
+  }
+  return keys;
+}
+
+function isHandActionTag(tagKey) {
+  return HAND_ACTION_TAG_SET.has(tagKey) || /^(?:holding|adjusting|wiping|covering)_/.test(tagKey);
+}
 
 function normalizeForMatch(value) {
   return String(value || '')
@@ -53,13 +121,41 @@ function normalizeTagKey(value) {
   return normalizeForMatch(value).replace(/\s+/g, '_');
 }
 
+function hasNegatedEnglishPrefix(paddedText, matchStart) {
+  const prefix = paddedText.slice(Math.max(0, matchStart - 48), matchStart + 1);
+  return ENGLISH_NEGATION_PREFIX_RE.test(prefix);
+}
+
+function hasNegatedHanPrefix(text, matchIndex) {
+  const rawPrefix = text.slice(Math.max(0, matchIndex - 14), matchIndex);
+  const parts = rawPrefix.split(HAN_CLAUSE_BREAK_RE);
+  const clauseTail = parts[parts.length - 1] || '';
+  return HAN_NEGATION_PREFIX_RE.test(clauseTail);
+}
+
 function phraseInPrompt(promptText, phrase) {
   const normalized = normalizeForMatch(phrase);
   if (!normalized) return false;
   if (/[\p{Script=Han}]/u.test(normalized)) {
-    return promptText.includes(normalized);
+    let searchFrom = 0;
+    while (searchFrom <= promptText.length - normalized.length) {
+      const idx = promptText.indexOf(normalized, searchFrom);
+      if (idx < 0) return false;
+      if (!hasNegatedHanPrefix(promptText, idx)) return true;
+      searchFrom = idx + 1;
+    }
+    return false;
   }
-  return ` ${promptText} `.includes(` ${normalized} `);
+  const padded = ` ${promptText} `;
+  const needle = ` ${normalized} `;
+  let searchFrom = 0;
+  while (searchFrom <= padded.length - needle.length) {
+    const idx = padded.indexOf(needle, searchFrom);
+    if (idx < 0) return false;
+    if (!hasNegatedEnglishPrefix(padded, idx)) return true;
+    searchFrom = idx + 1;
+  }
+  return false;
 }
 
 function chineseHanBigrams(text) {
@@ -74,6 +170,27 @@ function chineseHanBigrams(text) {
   return [...grams];
 }
 
+function hasPositiveHanGram(gram, labelText, matchText) {
+  let searchFrom = 0;
+  while (searchFrom <= matchText.length - gram.length) {
+    const idx = matchText.indexOf(gram, searchFrom);
+    if (idx < 0) return false;
+    let negated = hasNegatedHanPrefix(matchText, idx);
+    if (!negated && labelText) {
+      const labelPos = labelText.indexOf(gram);
+      if (labelPos > 0 && idx >= labelPos) {
+        const expectedLead = labelText.slice(0, labelPos);
+        if (matchText.slice(idx - labelPos, idx) === expectedLead) {
+          negated = hasNegatedHanPrefix(matchText, idx - labelPos);
+        }
+      }
+    }
+    if (!negated) return true;
+    searchFrom = idx + 1;
+  }
+  return false;
+}
+
 // 中文不像英文可以用空格分词；用保守的 Han bigram 重叠容忍“地雷女/地雷系”这类近义措辞。
 // 短 query 往往只与 label 共享一个 2 字词（如「初音未来口交」×「蹲姿口交」只共享「口交」），
 // 单 gram 命中给中间分而不是一票否决，否则带注解/修饰的 label 永远无法被选为可执行 tag。
@@ -81,8 +198,8 @@ function scoreChineseLabelOverlap(labelText, matchText) {
   if (!/[\p{Script=Han}]/u.test(labelText || '') || !/[\p{Script=Han}]/u.test(matchText || '')) return 0;
   const labelGrams = chineseHanBigrams(labelText);
   if (labelGrams.length === 0) return 0;
-  const matchGrams = new Set(chineseHanBigrams(matchText));
-  const matched = labelGrams.filter(gram => matchGrams.has(gram)).length;
+  const normalizedHanLabel = String(labelText || '').replace(/[^\u3400-\u9fff]+/g, '');
+  const matched = labelGrams.filter(gram => hasPositiveHanGram(gram, normalizedHanLabel, matchText)).length;
   if (matched === 0) return 0;
   if (matched === labelGrams.length) return 16;
   if (matched / labelGrams.length >= 0.5) return 14;
@@ -109,11 +226,6 @@ function scoreExecutableTag(promptText, entry) {
     score = scoreChineseLabelOverlap(label, promptText);
   }
 
-  if (score === 0) {
-    const parts = normalizedTag.split(' ').filter(part => part.length > 1);
-    const matched = parts.filter(part => phraseInPrompt(promptText, part)).length;
-    if (parts.length >= 2 && matched === parts.length) score = 12;
-  }
   return score;
 }
 
@@ -124,23 +236,44 @@ function exactPromptSegments(prompt) {
     .filter(Boolean));
 }
 
+function isTagAlreadyInPrompt(promptText, existingSegments, candidate) {
+  if (existingSegments.has(candidate.key)) return true;
+  if (phraseInPrompt(promptText, candidate.tag)) return true;
+  for (const alias of TAG_ALIASES.get(candidate.key) || []) {
+    if (!/[\p{Script=Han}]/u.test(alias) && phraseInPrompt(promptText, alias)) return true;
+  }
+  return false;
+}
+
 function selectExecutableTags(prompt, items, ragQuery = '') {
   const promptText = normalizeForMatch(prompt);
   const ragQueryText = normalizeForMatch(ragQuery);
   const matchText = [promptText, ragQueryText].filter(Boolean).join('\n');
   const existingSegments = exactPromptSegments(prompt);
+  const promptConflicts = extractPromptConflictKeys(promptText);
+  const handsOccupied = OCCUPIED_HANDS_PATTERN.test(promptText);
+  const conflictGroupHits = CONFLICT_GROUPS
+    .map(group => group.map(normalizeTagKey))
+    .filter(keys => keys.some(key => promptConflicts.has(key)))
+    .flat();
+  const blockedKeys = new Set(conflictGroupHits);
   const candidates = [];
 
   for (const item of items) {
     for (const entry of item.executableTags || []) {
       const tag = String(entry?.tag || '').trim();
-      const tagParts = tag.split(',').map(part => part.trim()).filter(Boolean);
+      const key = normalizeTagKey(tag);
+      if (STANDALONE_COUNT_TAGS.has(key)) continue;
+      if (String(item.id || '').startsWith('ipk.lib.')) {
+        if (blockedKeys.has(key)) continue;
+        if (handsOccupied && isHandActionTag(key) && !phraseInPrompt(promptText, tag)) continue;
+      }
       const score = scoreExecutableTag(matchText, entry);
       if (score === 0) continue;
       if (String(item.id || '').startsWith('ipk.lib.') && score < LIB_TAG_MIN_SCORE) continue;
       candidates.push({
         tag,
-        key: normalizeTagKey(tag),
+        key,
         category: item.category,
         knowledgeId: item.id,
         score,
@@ -155,7 +288,7 @@ function selectExecutableTags(prompt, items, ragQuery = '') {
   const seen = new Set();
   const categoryCounts = new Map();
   for (const candidate of candidates) {
-    if (!candidate.key || seen.has(candidate.key) || existingSegments.has(candidate.key)) continue;
+    if (!candidate.key || seen.has(candidate.key) || isTagAlreadyInPrompt(promptText, existingSegments, candidate)) continue;
     const count = categoryCounts.get(candidate.category) || 0;
     const limit = CATEGORY_LIMITS.get(candidate.category) || DEFAULT_CATEGORY_LIMIT;
     if (count >= limit) continue;
@@ -196,16 +329,6 @@ function applyKnowledgeRules(prompt, items, selected, ragQuery = '') {
   const removedTags = [];
   const removedPhrases = [];
   const appliedRules = [];
-
-  if (knowledgeIds.has('ipk.count.solo')) {
-    const multiPerson = /\b(two|three|duo|couple|group|crowd|multiple|2girls|2boys|3girls|3boys)\b/.test(matchText)
-      || /\b1girl\s+1boy\b/.test(matchText);
-    if (!multiPerson) {
-      addRuleTag(selected, 'solo', 'ipk.count.solo', 'count_identity', 'single-subject default', promptText);
-      removeSelectedTags(selected, ['2girls', '2boys', '3girls', '3boys', 'multiple_girls', 'multiple_boys'], 'ipk.count.solo', 'conflicts with solo', removedTags);
-      appliedRules.push('ipk.count.solo');
-    }
-  }
 
   if (knowledgeIds.has('ipk.gaze.sleep') && /\b(sleep|sleeping|asleep|unconscious|nap|napping)\b/.test(matchText)) {
     addRuleTag(selected, 'closed_eyes', 'ipk.gaze.sleep', 'gaze', 'sleep requires closed eyes', promptText);
@@ -330,8 +453,9 @@ export async function prepareImagePrompt(prompt, {
   }
 
   const retrievalQuery = resolveImageRagQuery(original, ragQuery);
+  const allowFutanari = containsFutanariContent(`${original}\n${ragQuery || ''}`);
   const database = db || getDb();
-  const retrieval = await retrieveImagePromptKnowledge(retrievalQuery, { scene, db: database, timeoutMs: ragTimeoutMs });
+  const retrieval = await retrieveImagePromptKnowledge(retrievalQuery, { scene, db: database, timeoutMs: ragTimeoutMs, allowFutanari });
   const selection = composeImagePrompt(original, retrieval.items, { ragQuery: retrievalQuery });
   const foundTags = selection.selectedTags.map(item => item.tag);
   console.log(`[imagePromptKnowledge] query=${JSON.stringify(retrievalQuery.slice(0, 160))} mode=${retrieval.mode} duration=${retrieval.durationMs}ms tags=${JSON.stringify(foundTags)}`);
