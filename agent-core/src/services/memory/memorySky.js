@@ -32,14 +32,29 @@ export function memorySky(db) {
     FROM mailbox_letters l JOIN characters c ON c.id=l.character_id WHERE ${readableMail}`).all();
   const items = [...memories, ...letters].filter(row => row.at);
   const known = new Set(items.map(row => row.cid));
-  const owners = db.prepare(directory).all().filter(row => known.has(row.cid))
-    .map(row => ({ ...row, avatar: typeof row.avatar === 'string' && row.avatar.startsWith('/avatars/') && !row.avatar.includes('..')
-      ? row.avatar : picture(row.avatar) }));
+  const contacts = new Map(db.prepare(directory).all().map(row => {
+    const avatar = typeof row.avatar === 'string' && row.avatar.startsWith('/avatars/') && !row.avatar.includes('..')
+      ? row.avatar : picture(row.avatar);
+    return [row.cid, { ...row, avatar }];
+  }));
+  const owners = [...contacts.values()].filter(row => known.has(row.cid));
   const links = db.prepare(`
     SELECT 'char_'||from_character_id AS a,'char_'||to_character_id AS b, 'relation' AS kind,
       ${iso('created_at')} AS at FROM character_relationships WHERE trim(relationship_text)<>''
-    UNION ALL SELECT 'group_'||group_id, 'char_'||character_id,'member',${iso('created_at')} FROM group_members
   `).all().filter(row => known.has(row.a) && known.has(row.b));
+  // 与群聊页共用入群顺序。没有私聊记忆的成员也能组成群头像，但不新增主星和连线。
+  const memberships = db.prepare(`
+    SELECT 'group_'||group_id AS a, 'char_'||character_id AS b, 'member' AS kind,
+      ${iso('created_at')} AS at FROM group_members ORDER BY id
+  `).all();
+  for (const link of memberships) {
+    if (!known.has(link.a)) continue;
+    const group = contacts.get(link.a), member = contacts.get(link.b);
+    if (!group || !member) continue;
+    const members = group.members ??= [];
+    if (members.length < 4) members.push({ name: member.name, avatar: member.avatar });
+    if (known.has(link.b)) links.push(link);
+  }
   return { owners, items, links, now: new Date().toISOString() };
 }
 

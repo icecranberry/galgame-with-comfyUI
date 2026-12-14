@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { getMemorySky, getMemoryStar } from '../../api/index.js'
+import { groupAvatar } from './celestialArt.js'
 
 export const types = {
   knowledge: { label: '知识', color: '#89caff' },
@@ -31,8 +32,37 @@ export function useMemorySky(initial) {
     loading = ref(false),
     playing = ref(false),
     through = ref('')
-  let listRequest, detailRequest, timer, playback
-  const directory = computed(() => new Map((data.value?.owners ?? []).map((o) => [o.cid, o])))
+  let listRequest, detailRequest, timer, playback, overview
+  // 每分钟刷新数据时复用未改变的群头像。新群或成员变化各自持有新的 ref，旧请求不会覆盖新图。
+  const covers = new Map()
+  const directory = computed(
+    () =>
+      new Map(
+        (data.value?.owners ?? []).map((o) => {
+          const cover = covers.get(o.cid)
+          return [o.cid, cover ? { ...o, avatar: cover.url.value } : o]
+        }),
+      ),
+  )
+  function syncCovers(owners) {
+    const active = new Set()
+    for (const { cid, avatar, members } of owners) {
+      if (!members?.length) continue
+      active.add(cid)
+      const key = JSON.stringify([avatar, members])
+      if (covers.get(cid)?.key === key) continue
+      const url = shallowRef(avatar)
+      covers.set(cid, { key, url })
+      groupAvatar(avatar, members.slice(0, 4))
+        .then((image) => {
+          url.value = image
+        })
+        .catch(() => {
+          url.value = null
+        })
+    }
+    for (const id of covers.keys()) if (!active.has(id)) covers.delete(id)
+  }
   const owner = computed(() => directory.value.get(cid.value) ?? (cid.value === initial?.cid ? initial : undefined))
   const records = computed(() =>
     (data.value?.items ?? [])
@@ -59,9 +89,7 @@ export function useMemorySky(initial) {
   )
   const day = computed(() => dates.value[index.value])
   const allTime = computed(() => index.value === last.value)
-  const cutoff = computed(() =>
-    allTime.value ? Date.parse(data.value?.now) : Date.parse(day.value + 'T23:59:59.999'),
-  )
+  const cutoff = computed(() => (allTime.value ? Date.parse(data.value?.now) : Date.parse(day.value + 'T23:59:59.999')))
   const visibleLinks = computed(() =>
     (data.value?.links ?? []).filter((l) => allTime.value || (l.at && Date.parse(l.at) <= cutoff.value)),
   )
@@ -76,16 +104,21 @@ export function useMemorySky(initial) {
   const items = computed(() => {
     const needle = query.value.toLowerCase().trim()
     const now = cutoff.value
-    return records.value.map((m) => {
-      const text = [directory.value.get(m.cid)?.name, m.title, ...(m.tags ?? [])].join(' ').toLowerCase()
-      const matches = !kind.value || (kind.value === 'promise' ? m.promise : m.kind === kind.value)
-      const visible = matches && m.day <= day.value && text.includes(needle)
-      const recalled = m.recalled && Date.parse(m.recalled) <= now ? Date.parse(m.recalled) : 0
-      const elapsed = Math.max(0, (now - Math.max(Date.parse(m.at), recalled)) / dayMs)
-      const recent = !!recalled && now - recalled < dayMs
-      const lum = Math.min(1, 0.48 + 0.42 * Math.exp(-elapsed / 42) + 0.025 * m.importance + (recent ? 0.2 : 0))
-      return { ...m, recent, visible, lum }
-    })
+    // 筛选后重新铺开匹配的星系。日期只影响可见性，回放时已经点亮的星星不换位置。
+    return records.value
+      .filter((m) => {
+        const text = [directory.value.get(m.cid)?.name, m.title, ...(m.tags ?? [])].join(' ').toLowerCase()
+        const matches = !kind.value || (kind.value === 'promise' ? m.promise : m.kind === kind.value)
+        return matches && text.includes(needle)
+      })
+      .map((m) => {
+        const visible = m.day <= day.value
+        const recalled = m.recalled && Date.parse(m.recalled) <= now ? Date.parse(m.recalled) : 0
+        const elapsed = Math.max(0, (now - Math.max(Date.parse(m.at), recalled)) / dayMs)
+        const recent = !!recalled && now - recalled < dayMs
+        const lum = Math.min(1, 0.48 + 0.42 * Math.exp(-elapsed / 42) + 0.025 * m.importance + (recent ? 0.2 : 0))
+        return { ...m, recent, visible, lum }
+      })
   })
   const systems = computed(() => {
     const owners = new Map()
@@ -100,27 +133,29 @@ export function useMemorySky(initial) {
           lum: 0,
           visible: false,
         })
-      if (!m.visible) continue
       const n = owners.get(m.cid)
+      n.lastAt = m.at
+      if (!m.visible) continue
       n.total++
       n.lum = Math.max(n.lum, m.lum)
       n.visible = true
       n.recent ||= m.recent
       n.latest = m
     }
-    return [...owners.values()]
+    return [...owners.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt))
   })
   const chart = computed(() => ({
     owner: owner.value,
+    playing: playing.value,
+    query: query.value.trim(),
+    kind: kind.value,
     selected: selected.value,
     nodes: owner.value ? items.value.filter((m) => m.cid === cid.value) : systems.value,
     links: visibleLinks.value,
   }))
   const shown = computed(() => chart.value.nodes.filter((n) => n.visible))
   const rows = computed(() =>
-    owner.value
-      ? [...shown.value].reverse()
-      : [...shown.value].sort((a, b) => b.latest.at.localeCompare(a.latest.at)),
+    owner.value ? [...shown.value].reverse() : [...shown.value].sort((a, b) => b.latest.at.localeCompare(a.latest.at)),
   )
   const current = computed(() => shown.value.find((n) => n.id === selected.value))
   watch(current, (m) => {
@@ -150,6 +185,13 @@ export function useMemorySky(initial) {
   function choose(id) {
     pause()
     if (!id || id === initial?.cid || directory.value.has(id)) {
+      if (!cid.value && id) overview = { query: query.value, kind: kind.value, through: through.value }
+      if (!id && overview) {
+        query.value = overview.query
+        kind.value = overview.kind
+        through.value = overview.through
+        overview = undefined
+      }
       selected.value = ''
       cid.value = id
     } else selected.value = id
@@ -165,6 +207,7 @@ export function useMemorySky(initial) {
     listRequest = new AbortController()
     try {
       const result = await getMemorySky(listRequest.signal)
+      syncCovers(result.owners)
       data.value = result
       failure.value = false
       if (cid.value && !owner.value) choose('')

@@ -58,9 +58,9 @@ export function nebula() {
       const dust = band * Math.pow(Math.abs(a + 0.4 * b), 1.19)
       const n = (y * w + x) * 4,
         k = 1 - Math.min(1, Math.hypot(u - 0.5, v - 0.52) * 1.52)
-      img.data[n] = 6 + 10 * k + band * 14 + dust * (42 + 85 * u)
-      img.data[n + 1] = 12 + 13 * k + band * 10 + dust * (115 - 87 * u)
-      img.data[n + 2] = 30 + 24 * k + band * 28 + dust * 153
+      img.data[n] = 8 + 13 * k + band * (12 + 28 * u) + dust * (42 + 85 * u)
+      img.data[n + 1] = 15 + 16 * k + band * 12 + dust * (115 - 87 * u)
+      img.data[n + 2] = 36 + 28 * k + band * 40 + dust * 153
       img.data[n + 3] = 255
     }
   c.putImageData(img, 0, 0)
@@ -80,28 +80,190 @@ export function nebula() {
   }
   return sky.canvas
 }
-export function orbTexture(color, star) {
+
+function glint(c, x, y, r, ink) {
+  c.fillStyle = ink
+  c.beginPath()
+  c.moveTo(x, y - r)
+  c.quadraticCurveTo(x + 0.08 * r, y - 0.09 * r, x + 0.8 * r, y)
+  c.quadraticCurveTo(x + 0.08 * r, y + 0.09 * r, x, y + r)
+  c.quadraticCurveTo(x - 0.08 * r, y + 0.09 * r, x - 0.8 * r, y)
+  c.quadraticCurveTo(x - 0.08 * r, y - 0.09 * r, x, y - r)
+  c.fill()
+}
+
+function loadPortrait(url) {
+  if (!url) return null
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = url
+  })
+}
+
+// 先尝试自定义头像。只在缺图时合成一次小图，星图和目录共用同一份裁切结果。
+export async function groupAvatar(avatar, members) {
+  if (avatar && (await loadPortrait(avatar))) return avatar
+  const photos = await Promise.all(members.map((m) => loadPortrait(m.avatar)))
+  const c = layer(128, 128)
+  c.fillStyle = '#172039'
+  c.fillRect(0, 0, 128, 128)
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  members.forEach((member, i) => {
+    // 双人左右等分，三人左侧一位、右侧两位，四人各占一格。
+    const single = members.length === 1
+    const tall = members.length <= 2 || (members.length === 3 && i === 0)
+    const x = members.length === 3 && i ? 64 : (i % 2) * 64
+    const y = tall || i < 2 ? 0 : 64
+    const w = single ? 128 : 64
+    const h = tall ? 128 : 64
+    // 略向圆心收拢，减少圆形裁剪切掉外侧的脸。
+    const cx = x + w / 2 + (tall ? 0 : x ? -4 : 4)
+    const cy = y + h / 2 + (tall ? 0 : y ? -4 : 4)
+    c.save()
+    c.beginPath()
+    c.rect(x + 1, y + 1, w - 2, h - 2)
+    c.clip()
+    const img = photos[i]
+    if (img) {
+      // 窄长格缩小裁切倍率，保留两眼。上下少量留白只延展边缘像素。
+      const scale = Math.max((w + 8) / img.naturalWidth, (tall && !single ? 104 : h + 8) / img.naturalHeight)
+      const dw = img.naturalWidth * scale,
+        dh = img.naturalHeight * scale
+      const pad = (h - dh) / 2
+      if (pad > 0) {
+        c.drawImage(img, 0, 0, img.naturalWidth, 1, cx - dw / 2, y, dw, pad + 1)
+        c.drawImage(img, 0, img.naturalHeight - 1, img.naturalWidth, 1, cx - dw / 2, y + h - pad - 1, dw, pad + 1)
+      }
+      c.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh)
+    } else {
+      c.fillStyle = ['#ffdfbc', '#c0dffc', '#e1d4ff', '#b6ebdf'][i]
+      c.fillRect(x, y, w, h)
+      c.fillStyle = '#2a2940'
+      c.font = '700 ' + (single ? 56 : 36) + 'px system-ui,sans-serif'
+      c.fillText(Array.from(member.name || '?')[0], cx, cy, w - 10)
+    }
+    c.restore()
+  })
+  return c.canvas.toDataURL()
+}
+
+// 画布只保留裁切后的小图，不在每次重绘时解码或缩放整张原图。
+export function portraitCache(redraw) {
+  const cache = new Map()
+  function get(url) {
+    if (!url) return
+    if (!cache.has(url)) {
+      cache.set(url, null)
+      loadPortrait(url).then((img) => {
+        if (!img || !cache.has(url)) return
+        const c = layer(128, 128)
+        const w = img.naturalWidth,
+          h = img.naturalHeight,
+          size = Math.min(w, h)
+        c.drawImage(img, (w - size) / 2, (h - size) / 2, size, size, 0, 0, 128, 128)
+        cache.set(url, c.canvas)
+        redraw()
+      })
+    }
+    return cache.get(url)
+  }
+  return { get, clear: () => cache.clear() }
+}
+
+export function drawPrimary(c, p, portrait, strength, time) {
+  const phase = hash(p.id) * tau
+  const pulse = 0.5 + 0.5 * Math.sin(time * 1.9 + phase)
+  const { color } = p
+  const scale = Math.min(1, p.r / 20)
+  const r = p.r / scale
+  c.save()
+  c.translate(p.x, p.y)
+  c.scale(scale, scale)
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  const light = p.lum * (0.4 + 0.6 * scale)
+  c.globalAlpha *= (light + (1 - light) * strength) * (0.68 + 0.28 * pulse)
+  mist(c, 0, 0, r * (2.6 + 0.55 * pulse), color + '73')
+  mist(c, 0, 0, r * 1.66, color + 'b8')
+  c.rotate(0.12 * Math.sin(time * 0.55 + phase))
+  const ray = 1.82 + 0.45 * pulse
+  glint(c, 0, 0, r * (ray + (2.4 - ray) * strength), color + 'bc')
+  c.restore()
+  function arc(radius, ink, start = 0, end = tau) {
+    c.beginPath()
+    c.arc(0, 0, radius, start, end)
+    c.strokeStyle = ink
+    c.stroke()
+  }
+  // 整个星环位于头像背后，中间留空，即使群头像有透明区域也不会透出环线。
+  if (p.group) {
+    c.save()
+    c.beginPath()
+    c.rect(-2 * r, -2 * r, 4 * r, 4 * r)
+    c.moveTo(r + 2, 0)
+    c.arc(0, 0, r + 2, 0, tau)
+    c.clip('evenodd')
+    c.beginPath()
+    c.ellipse(0, 0, r * 1.68, r * 0.46, -0.44, 0, tau)
+    c.strokeStyle = '#ffdf99'
+    c.lineWidth = Math.max(1.4, 0.8 / scale)
+    c.stroke()
+    c.restore()
+  }
+  c.save()
+  c.beginPath()
+  c.arc(0, 0, r, 0, tau)
+  c.clip()
+  if (portrait) c.drawImage(portrait, -r, -r, 2 * r, 2 * r)
+  else {
+    const fill = c.createLinearGradient(-r, -r, r, r)
+    fill.addColorStop(0, color)
+    fill.addColorStop(1, '#fff4dc')
+    c.fillStyle = fill
+    c.fill()
+    c.fillStyle = '#2a2940'
+    c.font = '700 ' + Math.round(r * 0.91) + 'px system-ui,sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(Array.from(p.name || '?')[0], 0, 0, r * 1.55)
+  }
+  c.restore()
+  c.lineWidth = 1.5
+  arc(r, '#fff8e9')
+  c.lineWidth = 1
+  arc(r + 3, color)
+  const start = phase + time * (p.center ? 0.87 : 0.56)
+  if (p.recent) arc(r + 7, color + 'bf')
+  if (strength) {
+    c.save()
+    c.globalAlpha *= strength
+    arc(r + 7, '#ffe399')
+    c.restore()
+  }
+  arc(r + 7, color + 'c8', start - 1.9, start)
+  const x = Math.cos(start) * (r + 7),
+    y = Math.sin(start) * (r + 7)
+  mist(c, x, y, 8, color)
+  glint(c, x, y, 4 + 2 * pulse, '#fffbea')
+  const edge = (r + (p.group ? 6 : 3)) * 0.71
+  glint(c, edge, -edge, p.group ? 3 + 4 * pulse ** 3 : 5 + 7 * pulse ** 3, '#fff3c4')
+  c.restore()
+}
+
+export function orbTexture(color) {
   const c = layer(256, 256)
   c.translate(128, 128)
   c.globalCompositeOperation = 'lighter'
-  mist(c, 0, 0, 128, color + (star ? '64' : '42'))
-  mist(c, 0, 0, 76, color + (star ? 'ad' : '5d'))
-  if (star) {
-    for (let i = 0; i < 8; i++) {
-      c.fillStyle = color + (i % 2 ? '48' : 'a1')
-      c.beginPath()
-      c.moveTo(-4, 0)
-      c.lineTo(0, i % 2 ? 58 : 124)
-      c.lineTo(4, 0)
-      c.fill()
-      c.rotate(Math.PI / 4)
-    }
-  }
+  mist(c, 0, 0, 128, color + '42')
+  mist(c, 0, 0, 76, color + '5d')
   c.globalCompositeOperation = 'source-over'
   const g = c.createRadialGradient(-14, -19, 1, -6, -6, 50)
   g.addColorStop(0, '#fffdf3')
-  g.addColorStop(star ? 0.47 : 0.21, star ? '#fff9e2' : color)
-  g.addColorStop(0.78, star ? color : '#182142')
+  g.addColorStop(0.21, color)
+  g.addColorStop(0.78, '#182142')
   g.addColorStop(1, color)
   c.fillStyle = g
   c.beginPath()

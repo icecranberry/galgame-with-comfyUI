@@ -96,6 +96,16 @@
   --fun-violet: #a35df0;
   --fun-neutral: #9a96b5;
 
+  /* 记忆星空画布与回放栏在两个主题下保持深色，外围沿用弹窗主题。 */
+  --sky-bg: #0a1128;
+  --sky-bar: #101b36;
+  --sky-text: #e4edff;
+  --sky-muted: #c2d4ed;
+  --sky-track: #455373;
+  --sky-gold: #ffdb9e;
+  --sky-relation: #a6d8ff;
+  --sky-member: #d5bdff;
+
   /* ── 语义色（不随主题）── */
   --success: #52c41a;
   --warning: #faad14;

@@ -1,297 +1,431 @@
-import { hash, nebula, orbTexture } from './celestialArt.js'
+import { drawPrimary, hash, nebula, orbTexture, portraitCache } from './celestialArt.js'
+import { clamp, defaultView, placeLabels, projectSky } from './skyLayout.js'
 
 const tau = 2 * Math.PI
-const clamp = (x, min, max) => Math.max(min, Math.min(x, max))
-const hue = ['#f8ae78', '#87d1ff', '#a79aff', '#f391af', '#6ae3d3', '#ffd68c']
-const pickHue = (id) => hue[Math.floor(hash(id) * hue.length)]
+const duration = 300
 const ease = (t) => t * t * (3 - 2 * t)
-const mix = (x, y, t) => x + (y - x) * t
 
-// Orthographic projection of an inclined disk. Rotation is around its normal,
-// then pitch maps its depth to screen y. Hit testing follows the same projection.
-export function planetarium(canvas, onChoose) {
+export function planetarium(canvas, onChoose, onHover) {
   const ctx = canvas.getContext('2d')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const background = nebula(),
-    textures = new Map()
+    textures = new Map(),
+    nameCache = new Map(),
+    accents = new Map(),
+    memberAccents = new Map(),
+    pausedSeconds = new Map(),
+    fingers = new Map()
+  const portraits = portraitCache(schedule)
+  const dust = Array.from({ length: 42 }, (_, i) => ({
+    u: hash('x' + i),
+    v: hash('y' + i),
+    phase: hash('a' + i) * tau,
+  }))
   let width = 0,
     height = 0,
     frame,
     timer,
     state,
-    targets = [],
+    layout
+  let targets = [],
+    links = [],
     hover = '',
-    yaw = 0,
-    pitch = 0.71,
-    zoom = 1
-  let transition,
-    highlight = 0,
-    age = 0,
-    last = 0
-  const fingers = new Map()
+    temporaryName,
+    entering = new Map()
+  let view = defaultView(),
+    overview,
+    readingView,
+    transition,
+    camera,
+    lastFrame = 0,
+    starTime = 0,
+    stillUntil = 0,
+    highlight = 0
   let moving = false,
-    distance = 0
-  function drawOrb(p, time) {
-    const { x, y, color, r, star, id } = p
-    const active = hover === id || state.selected === id
-    const key = color + star
-    if (!textures.has(key)) textures.set(key, orbTexture(color, star))
+    distance = 0,
+    disposed = false
+
+  function drawPlanet(p, active, pulse) {
+    const { x, y, color, r } = p
+    if (!textures.has(color)) textures.set(color, orbTexture(color))
     ctx.save()
     ctx.translate(x, y)
-    const pulse = 1 + (reduced.matches ? 0 : 0.045 * Math.sin(time * 1.6 + hash(id) * 78))
     ctx.globalAlpha *= active ? 1 : p.lum
-    const radius = r * (active ? 1.16 : 1) * pulse
+    const radius = r * pulse
     const d = radius * 3.05
-    ctx.lineWidth = 1
-    ctx.strokeStyle = color + 'a8'
+    const scale = Math.min(1, r / 8)
+    ctx.lineWidth = scale
+    ctx.strokeStyle = color + 'c0'
     function ring(start, end) {
       ctx.beginPath()
-      ctx.ellipse(0, 0, radius * 1.88, radius * 0.48, -0.42, start, end)
+      ctx.ellipse(0, 0, radius * 1.78, radius * 0.48, -0.42, start, end)
       ctx.stroke()
     }
     if (p.rings) ring(Math.PI, tau)
-    ctx.drawImage(textures.get(key), -d, -d, d * 2, d * 2)
+    ctx.drawImage(textures.get(color), -d, -d, d * 2, d * 2)
     if (p.rings) ring(0, Math.PI)
     if (active || p.recent) {
       ctx.strokeStyle = active ? '#fff2c9' : color + '98'
       ctx.beginPath()
-      ctx.arc(0, 0, radius + (active ? 6 : 4), 0, tau)
+      ctx.arc(0, 0, radius + (active ? 6 : 4) * scale, 0, tau)
       ctx.stroke()
     }
     ctx.restore()
   }
-  function label(p, boxes) {
-    const active = hover === p.id || state.selected === p.id
-    const name = Array.from(p.name)
-    const limit = active ? 19 : 8
-    const text = name.slice(0, limit).join('') + (name.length > limit ? '…' : '')
-    ctx.font = (active || p.center ? '600 14px' : '12px') + ' system-ui,sans-serif'
-    const w = ctx.measureText(text).width + 14
-    const x = clamp(p.x, w / 2 + 4, width - w / 2 - 4)
-    const y = p.y + p.r + 18
-    if (
-      y > height - 11 ||
-      y < 12 ||
-      (!active &&
-        !p.center &&
-        (boxes.some((b) => Math.abs(b.x - x) < (w + b.w) / 2 && Math.abs(b.y - y) < 23) ||
-          targets.some((t) => Math.abs(t.y - y) < t.r + 6 && Math.abs(t.x - x) < w * 0.5 + t.r)))
-    )
-      return
-    boxes.push({ x, y, w })
-    ctx.fillStyle = active ? '#213858f5' : '#071329a3'
-    ctx.beginPath()
-    ctx.roundRect(x - w / 2, y - 10, w, 20, 8)
-    ctx.fill()
-    ctx.fillStyle = active || p.center ? '#ffe8c5' : '#d6e5f7'
+
+  function label(p, strength) {
+    const { x, y, w, h, text, font } = p.label
+    ctx.save()
+    ctx.font = font
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(text, x, y + 0.5)
-    p.label = { x, y, w }
+    ctx.fillStyle = '#060d254d'
+    ctx.beginPath()
+    ctx.roundRect(x - w / 2, y - (h - 1) / 2, w, h - 1, 8)
+    ctx.fill()
+    if (strength) {
+      ctx.save()
+      ctx.globalAlpha *= strength
+      ctx.fillStyle = '#172544e6'
+      ctx.fill()
+      ctx.restore()
+    }
+    ctx.shadowColor = '#020821'
+    ctx.shadowBlur = 5
+    ctx.fillStyle = p.center || (!p.star && strength) ? '#ffe6b7' : p.star ? '#fffaf4' : '#e1eaff'
+    ctx.fillText(text, x, y)
+    ctx.restore()
   }
-  function draw(now) {
-    if (!state || !width || !height) return
-    const delta = Math.min(0.06, (now - last) / 1000)
-    last = now
-    if (!reduced.matches && !fingers.size && !hover) age += delta
-    const time = reduced.matches ? 0 : age
-    const t = transition && !reduced.matches ? ease(clamp((now - transition.start) / 680, 0, 1)) : 1
-    const subject = state.owner
-    const cx = width * 0.5,
-      cy = height * 0.5
-    const center = transition?.center
-    const originX = mix(center?.x ?? cx, cx, t),
-      originY = mix(center?.y ?? cy, cy, t)
-    const scale = zoom * (0.35 + 0.65 * t)
-    const size = Math.min(width * 0.42, (height * 0.415) / Math.cos(pitch), height * 0.72)
-    const padding = 25 + (1 - t) * 75
-    ctx.drawImage(
-      background,
-      -padding + Math.sin(yaw) * 18,
-      -padding + Math.sin(pitch) * 12,
-      width + padding * 2,
-      height + padding * 2,
-    )
-    if (t < 1) {
-      ctx.strokeStyle = '#dce7ff3b'
+
+  // 主星高亮只改变当前头像及直接关联的线。中途换目标时从当前亮度反向过渡。
+  function updateAccents(delta) {
+    const step = reduced.matches ? 1 : (delta * 1000) / duration
+    if (!state.owner && hover && !accents.has(hover)) accents.set(hover, 0)
+    for (const [id, value] of accents) {
+      const next = clamp(value + (id === hover ? step : -step), 0, 1)
+      if (!next && id !== hover) accents.delete(id)
+      else accents.set(id, next)
+    }
+    // 群成员只借用一部分高亮，不暂停他们的环光，也不向其他群或关系继续传递。
+    memberAccents.clear()
+    if (!accents.size) return
+    for (const { a, b, kind } of links) {
+      if (kind !== 'member' || !accents.has(a.id)) continue
+      memberAccents.set(b.id, Math.max(memberAccents.get(b.id) ?? 0, accent(a.id) * 0.55))
+    }
+  }
+  function accent(id) {
+    return ease(accents.get(id) ?? 0)
+  }
+  function starAccent(id) {
+    if (state.owner) return Number(id === hover || id === state.selected)
+    return Math.max(accent(id), memberAccents.get(id) ?? 0)
+  }
+  function lightTime(id) {
+    return starTime - (pausedSeconds.get(id) ?? 0)
+  }
+
+  function drawLinks(time) {
+    ctx.lineWidth = 0.9
+    ctx.strokeStyle = '#b6d5ff46'
+    for (const { rx, ry } of layout.rings) {
       ctx.beginPath()
-      for (let i = 0; i < 105; i++) {
-        const a = i * 2.4,
-          d = ((i % 12) + 1) * 3 * (1 + t * 11)
-        const x = Math.sin(a) * d,
-          y = Math.cos(a) * d
-        ctx.moveTo(originX + x, originY + y)
-        ctx.lineTo(originX + x * (1 + 0.27 * (1 - t)), originY + y * (1 + 0.27 * (1 - t)))
-      }
+      ctx.ellipse(layout.x, layout.y, rx, ry, 0, 0, tau)
       ctx.stroke()
-    }
-    const nodes = [],
-      rings = [],
-      links = []
-    const unit = clamp(size / 320, 0.6, 1.18)
-    const system = state.nodes
-    function project(obj, radius, theta, z = 0) {
-      const a = theta + yaw
-      const y = radius * Math.sin(a)
-      obj.x = originX + Math.cos(a) * radius * size * scale
-      obj.y = originY + (y * Math.cos(pitch) - z * Math.sin(pitch)) * size * scale
-      obj.z = y * Math.sin(pitch) + z * Math.cos(pitch)
-      obj.r = Math.max(3.4, obj.r * unit * Math.sqrt(scale) * (1 + obj.z * 0.18))
-      nodes.push(obj)
-    }
-    if (subject) {
-      project(
-        { id: subject.cid, name: subject.name, star: true, center: true, r: 30, color: pickHue(subject.cid), lum: 1 },
-        0,
-        0,
-      )
-      // Pack orbits according to their circumference, keeping each record on
-      // the same orbit as the date slider reveals newer memories.
-      const count = Math.max(1, Math.ceil((Math.sqrt(1 + system.length) - 1) / 1.35))
-      let index = 0
-      for (let k = 0; k < count; k++) {
-        const end = Math.round((system.length * (k + 1) * (k + 2)) / (count * (count + 1)))
-        const radius = count === 1 ? 0.74 : 0.34 + (0.64 * k) / (count - 1)
-        const begin = index
-        rings.push(radius)
-        for (; index < end; index++) {
-          const n = system[index]
-          if (!n.visible) continue
-          const a =
-            ((index - begin) * tau) / (end - begin) +
-            k * 2.399 +
-            hash(subject.cid) * tau +
-            (time * 0.031) / (0.55 + radius)
-          project(
-            {
-              ...n,
-              r: (7 + n.importance * 1.55) * clamp(4.6 / count, 0.46, 1.35),
-              rings: n.important || n.kind === 'letter',
-            },
-            radius,
-            a,
-          )
-        }
-      }
-      const important = nodes.filter((n) => n.promise).sort((a, b) => a.at.localeCompare(b.at))
-      for (let i = 1; i < important.length; i++)
-        links.push({ a: important[i - 1].id, b: important[i].id, kind: 'promise' })
-    } else {
-      const compact = system.length < 4
-      system.forEach((n, i) => {
-        if (!n.visible) return
-        const radius = system.length === 1 ? 0 : compact ? 0.62 : Math.sqrt((i + 0.55) / system.length)
-        project(
-          { ...n, r: clamp(7 + Math.sqrt(n.total) * 2, 8, 21), star: true, rings: n.group, color: pickHue(n.id) },
-          radius,
-          compact ? (tau * i) / system.length : i * 2.39996 + time * 0.007,
-          (hash(n.id) - 0.5) * 0.26,
-        )
-      })
-      links.push(...state.links)
-    }
-    const byId = new Map(nodes.map((p) => [p.id, p]))
-    const selected = byId.get(state.selected)
-    const fly = selected && !reduced.matches ? ease(clamp((now - highlight) / 490, 0, 1)) : Number(!!selected)
-    const dx = selected ? (cx - selected.x) * fly * 0.58 : 0,
-      dy = selected ? (cy - selected.y) * fly * 0.58 : 0
-    for (const p of nodes) {
-      p.x += dx
-      p.y += dy
-      if (p === selected) p.r *= 1 + fly * 1.25
-    }
-    ctx.globalAlpha = 0.25 + 0.75 * t
-    for (const radius of rings) {
-      const r = radius * size * scale
+      const a = time * 0.38 + rx * 0.13
+      ctx.beginPath()
+      ctx.ellipse(layout.x, layout.y, rx, ry, 0, a - 0.24, a)
+      ctx.strokeStyle = '#b9d8ff9e'
+      ctx.stroke()
       ctx.strokeStyle = '#b6d5ff46'
-      ctx.lineWidth = 0.85
+      ctx.fillStyle = '#ffefd0'
       ctx.beginPath()
-      ctx.ellipse(originX + dx, originY + dy, r, r * Math.cos(pitch), 0, 0, tau)
-      ctx.stroke()
+      ctx.arc(layout.x + Math.cos(a) * rx, layout.y + Math.sin(a) * ry, 1.9, 0, tau)
+      ctx.fill()
     }
-    for (const link of links) {
-      const a = byId.get(link.a),
-        b = byId.get(link.b)
-      if (!a || !b) continue
-      const focused = hover === a.id || hover === b.id
-      const promise = link.kind === 'promise'
-      ctx.strokeStyle = promise
-        ? '#ffe3a6b8'
-        : focused
-          ? '#ffe5bdcd'
-          : hover
-            ? '#9ecafe19'
-            : link.kind === 'member'
-              ? '#bea4fc48'
-              : '#98deff55'
-      ctx.lineWidth = focused || promise ? 1.4 : 0.85
-      if (link.kind === 'member') ctx.setLineDash([3, 5])
+    const focus = state.owner && (hover || state.selected)
+    for (const { a, b, kind } of links) {
+      const focused = focus === a.id || focus === b.id
+      ctx.strokeStyle = focused
+        ? '#ffe5bdde'
+        : kind === 'promise'
+          ? '#ffe3a6b8'
+          : kind === 'member'
+            ? '#d5bdff85'
+            : '#a6d8ff77'
+      ctx.lineWidth = focused || kind === 'promise' ? 1.4 : 0.85
+      if (kind === 'member') ctx.setLineDash([3, 5])
       ctx.beginPath()
       ctx.moveTo(a.x, a.y)
       ctx.lineTo(b.x, b.y)
       ctx.stroke()
-      ctx.setLineDash([])
+      const strength = Math.max(accent(a.id), accent(b.id))
+      if (strength) {
+        ctx.save()
+        ctx.globalAlpha *= strength
+        ctx.strokeStyle = '#ffe5bdbd'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+        ctx.restore()
+      }
+      if (kind === 'member') ctx.setLineDash([])
+      if (focused || kind === 'promise') {
+        const t = (time * 0.45 + hash(a.id)) % 1
+        ctx.fillStyle = '#fff1c9'
+        ctx.beginPath()
+        ctx.arc(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 2, 0, tau)
+        ctx.fill()
+      }
     }
-    targets = nodes.filter((p) => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height).sort((a, b) => a.z - b.z)
-    for (const p of targets) drawOrb(p, time)
-    const boxes = []
-    const weight = (p) => (p.id === hover ? 999 : p.id === state.selected ? 888 : p.center ? 777 : p.r * p.lum)
-    for (const p of [...targets].sort((a, b) => weight(b) - weight(a))) {
-      if (weight(p) < 700 && (subject || zoom < 0.79 || boxes.length > Math.max(4, width / 55))) continue
-      label(p, boxes)
+  }
+
+  // 头像、连线、文字与拾取共用同一帧的投影坐标。
+  function inFrame(p) {
+    return p && p.opacity !== 0 && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height
+  }
+  function arrange(reveal = false, redraw = true) {
+    if (!state || !width || !height) return
+    layout = projectSky(state, width, height, view)
+    // 目录可以选中视野外的记忆。回放退到很早的日期时也可能只剩屏外主星。
+    // 仅在数据变化时带回目标，手动拖动过程中不抢回视角。
+    if (reveal) {
+      const target = layout.byId.get(state.selected) || (!layout.stars.some(inFrame) && layout.stars[0])
+      if (target && !inFrame(target)) {
+        view.x += width / 2 - target.x
+        view.y += height / 2 - target.y
+        layout = projectSky(state, width, height, view)
+      }
+    }
+    const { stars, byId } = layout
+    targets = stars.filter(inFrame)
+    links = []
+    if (state.owner) {
+      let lastPromise
+      for (const p of stars) {
+        if (!p.promise) continue
+        if (lastPromise) links.push({ a: lastPromise, b: p, kind: 'promise' })
+        lastPromise = p
+      }
+    } else {
+      for (const link of state.links) {
+        const a = byId.get(link.a),
+          b = byId.get(link.b)
+        if (a && b && (inFrame(a) || inFrame(b))) links.push({ a, b, kind: link.kind })
+      }
+    }
+    placeLabels(ctx, targets, width, height, { selected: state.selected, hover: state.owner ? hover : '', nameCache })
+    if (!state.owner) previewName()
+    if (redraw) schedule()
+  }
+
+  function draw(now) {
+    frame = null
+    if (!layout || document.hidden || disposed) return
+    const delta = clamp((now - lastFrame) / 1000, 0, 0.06)
+    lastFrame = now
+    const time = reduced.matches ? 0 : now / 1000
+    updateAccents(delta)
+    // 只扣除该头像自己的悬停时间，其他头像的星芒与环光照常运转。
+    if (!reduced.matches) {
+      starTime += delta
+      if (hover && layout.byId.get(hover)?.star) pausedSeconds.set(hover, (pausedSeconds.get(hover) ?? 0) + delta)
+    }
+    const progress = (start) => (reduced.matches ? 1 : ease(clamp((now - start) / duration, 0, 1)))
+    if (camera) {
+      const t = progress(camera.start)
+      for (const key of Object.keys(camera.to)) view[key] = camera.from[key] + (camera.to[key] - camera.from[key]) * t
+      if (t === 1) camera = null
+      arrange(false, false)
+    }
+    // 悬停只固定星图位置，移开即续转，不触发手势结束后的等待与缓启动。
+    const paused =
+      reduced.matches ||
+      fingers.size ||
+      state.playing ||
+      state.owner ||
+      camera ||
+      transition ||
+      Math.abs(view.x) + Math.abs(view.y) > 0.5 ||
+      view.zoom > 1
+    if (paused) stillUntil = now + 350
+    else if (!hover && now > stillUntil && targets.length) {
+      view.motion += delta * ease(clamp((now - stillUntil) / 600, 0, 1))
+      arrange(false, false)
+    }
+    const travel = transition ? progress(transition.start) : 1
+    if (travel >= 1) transition = null
+    // 背景纹理固定。只让少量远景星点亮灭，所有位移由可交互的星系承担。
+    ctx.drawImage(background, -24, -24, width + 48, height + 48)
+    ctx.fillStyle = '#fff4d1'
+    for (const star of dust) {
+      ctx.globalAlpha = 0.32 + 0.26 * Math.sin(time * 1.2 + star.phase)
+      const x = star.u * width,
+        y = star.v * height
+      ctx.fillRect(x - 2, y, 5, 1)
+      ctx.fillRect(x, y - 2, 1, 5)
     }
     ctx.globalAlpha = 1
-  }
-  function render() {
-    clearTimeout(timer)
-    cancelAnimationFrame(frame)
-    if (document.hidden || !state) return
-    const now = performance.now()
-    draw(now)
+    ctx.save()
+    if (transition) {
+      const { id, dx, dy, outgoing, anchor } = transition
+      for (const p of outgoing) {
+        if (p.id === id) continue
+        ctx.globalAlpha = (1 - travel) * (p.opacity ?? 1)
+        if (p.star) drawPrimary(ctx, p, portraits.get(p.avatar), 0, lightTime(p.id))
+        else drawPlanet(p, false, 1)
+      }
+      // 进出共享同一个头像，锚点之外的星体从轨道向外展开或向内收拢。
+      ctx.translate(dx * (1 - travel), dy * (1 - travel))
+      if (anchor) {
+        const scale = 1 + (transition.leaving ? 0.17 : -0.17) * (1 - travel)
+        ctx.translate(anchor.x, anchor.y)
+        ctx.scale(scale, scale)
+        ctx.translate(-anchor.x, -anchor.y)
+      }
+    }
+    ctx.globalAlpha = travel
+    drawLinks(time)
+    const selected = layout.byId.get(state.selected)
+    if (selected && inFrame(selected)) {
+      ctx.save()
+      ctx.globalAlpha *= progress(highlight)
+      ctx.strokeStyle = '#ffe4a9a6'
+      ctx.beginPath()
+      ctx.moveTo(layout.x, layout.y)
+      ctx.lineTo(selected.x, selected.y)
+      ctx.stroke()
+      ctx.restore()
+    }
+    for (const p of targets) {
+      const active = p.id === hover || p.id === state.selected
+      const born = entering.get(p.id)
+      const fade = born ? progress(born) : 1
+      if (fade === 1) entering.delete(p.id)
+      ctx.globalAlpha = transition?.id === p.id ? 1 : (p.opacity ?? 1) * fade * travel
+      const pulse = reduced.matches ? 1 : 1 + 0.045 * Math.sin(time * 1.6 + hash(p.id) * 78)
+      if (p.star) drawPrimary(ctx, p, portraits.get(p.avatar), starAccent(p.id), lightTime(p.id))
+      else if (!active) drawPlanet(p, false, pulse)
+    }
+    ctx.globalAlpha = travel
+    // 选中或预览的行星最后绘制，密集轨道中的相邻星体不能盖住选中环。
+    if (state.owner) {
+      const preview = layout.byId.get(hover)
+      if (preview && !preview.star && preview !== selected) drawPlanet(preview, true, 1)
+      if (selected && inFrame(selected)) drawPlanet(selected, true, 1)
+    }
+    for (const p of targets) {
+      if (!p.label) continue
+      ctx.globalAlpha = (p.opacity ?? 1) * travel * (entering.has(p.id) ? progress(entering.get(p.id)) : 1)
+      if (p === temporaryName) ctx.globalAlpha *= accent(p.id)
+      label(p, starAccent(p.id))
+    }
+    ctx.restore()
     if (reduced.matches) return
-    if ((transition && now - transition.start < 700) || now - highlight < 520 || fingers.size)
-      frame = requestAnimationFrame(render)
-    else
-      timer = setTimeout(() => {
-        frame = requestAnimationFrame(render)
-      }, 56)
+    if (transition || camera || now - highlight < duration) schedule()
+    else timer = setTimeout(schedule, 26)
+  }
+  function schedule() {
+    clearTimeout(timer)
+    if (!disposed && !document.hidden && !frame) frame = requestAnimationFrame(draw)
   }
   function resize() {
+    nameCache.clear()
     const dpr = Math.min(2, devicePixelRatio)
     width = canvas.clientWidth
     height = canvas.clientHeight
     canvas.width = width * dpr
     canvas.height = height * dpr
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    render()
+    arrange(true)
   }
   function locate(e) {
     const rect = canvas.getBoundingClientRect()
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+    return { x: ((e.clientX - rect.left) * width) / rect.width, y: ((e.clientY - rect.top) * height) / rect.height }
   }
-  function hit({ x, y }) {
+  function hit({ x, y }, retain = false) {
+    if (transition) return
     let best,
       score = Infinity
     for (const p of targets) {
-      const d = Math.hypot(x - p.x, y - p.y)
       const l = p.label
-      if (d <= Math.max(15, p.r + 5) && d < score) {
+      if (l && Math.abs(x - l.x) <= l.w / 2 && Math.abs(y - l.y) <= l.h / 2) return p
+      const d = Math.hypot(x - p.x, y - p.y)
+      if (d <= Math.max(22, p.r + 6) && d < score) {
         best = p
         score = d
-      } else if (!best && l && Math.abs(x - l.x) < l.w / 2 && Math.abs(y - l.y) < 11) best = p
+      }
+    }
+    // 头像和姓名之间有小段空隙。只扩大已悬停角色的退出边界，别的头像和文字仍优先命中。
+    const current = retain && hover && layout?.byId.get(hover)
+    if (current && current !== best && (!best || score > best.r)) {
+      const d = Math.hypot(x - current.x, y - current.y)
+      const l = current.label
+      if (d <= Math.max(22, current.r + 6) + 5 && d < score + 5) return current
+      if (!best && l && Math.abs(x - l.x) <= l.w / 2 + 5 && Math.abs(y - l.y) <= l.h / 2 + 5) return current
     }
     return best
+  }
+  function previewName() {
+    if (temporaryName) temporaryName.label = undefined
+    temporaryName = undefined
+    const p = layout?.byId.get(hover)
+    if (!inFrame(p) || p.label) return
+    placeLabels(ctx, targets, width, height, { hover, nameCache, preview: p })
+    if (p.label) temporaryName = p
+  }
+  function preview(id) {
+    if (id === hover) return
+    if (!id) stillUntil = 0
+    hover = id
+    onHover(id)
+    canvas.style.cursor = id ? 'pointer' : ''
+    if (!state.owner) previewName()
+    else if (!id || !layout?.byId.get(id)?.label) arrange(false, false)
+    schedule()
   }
   function span() {
     const [a, b] = fingers.values()
     return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
   }
-  function magnify(factor) {
-    zoom = clamp(zoom * factor, 0.65, 3)
-    render()
+  function animateView(to) {
+    preview('')
+    if (reduced.matches) {
+      view = to
+      arrange()
+      return
+    }
+    camera = { from: { ...view }, to, start: performance.now() }
+    schedule()
+  }
+  function zoomButton(factor) {
+    const target = camera?.to ?? view
+    const zoom = clamp(target.zoom * factor, 1, 5)
+    const ratio = zoom / target.zoom
+    const next = { ...target, x: target.x * ratio, y: target.y * ratio, zoom }
+    const { stars } = projectSky(state, width, height, next)
+    if (stars.length && !stars.some(inFrame)) centerNearest(next, stars)
+    animateView(next)
+  }
+  // 少量主星的轨道中心可能留空，防止按钮放大或手势平移后只剩背景。
+  function centerNearest(next, stars) {
+    const distanceToCenter = (p) => Math.hypot(p.x - width / 2, p.y - height / 2)
+    const closest = stars.reduce((a, b) => (distanceToCenter(a) < distanceToCenter(b) ? a : b))
+    next.x += width / 2 - closest.x
+    next.y += height / 2 - closest.y
+  }
+  function magnify(factor, x, y) {
+    camera = null
+    const zoom = clamp(view.zoom * factor, 1, 5)
+    const ratio = zoom / view.zoom
+    view.x = view.x * ratio + (x - width / 2) * (1 - ratio)
+    view.y = view.y * ratio + (y - height / 2) * (1 - ratio)
+    view.zoom = zoom
+    arrange()
   }
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return
+    camera = null
+    stillUntil = performance.now() + 600
     canvas.setPointerCapture(e.pointerId)
     fingers.set(e.pointerId, locate(e))
     moving = fingers.size > 1
@@ -301,69 +435,125 @@ export function planetarium(canvas, onChoose) {
     const p = locate(e),
       prior = fingers.get(e.pointerId)
     if (!prior) {
-      const id = hit(p)?.id ?? ''
-      if (id !== hover) {
-        hover = id
-        canvas.style.cursor = id ? 'pointer' : 'grab'
-        render()
+      if (e.pointerType !== 'touch' && !fingers.size) {
+        preview(hit(p, true)?.id ?? '')
       }
       return
     }
     const x = p.x - prior.x,
       y = p.y - prior.y
-    if (!moving && Math.hypot(x, y) < 4) return
+    if (!moving && Math.hypot(x, y) < (e.pointerType === 'touch' ? 7 : 4)) return
     fingers.set(e.pointerId, p)
     moving = true
-    hover = ''
+    preview('')
     if (fingers.size > 1) {
       const next = span()
-      magnify(next / distance)
+      const [a, b] = fingers.values()
+      magnify(next / distance, (a.x + b.x) / 2, (a.y + b.y) / 2)
       distance = next
     } else {
-      yaw += x * 0.009
-      pitch = clamp(pitch + y * 0.005, 0.1, 1.23)
-      render()
+      if (layout?.pannable) {
+        view.x += x
+        view.y += y
+      } else {
+        view.yaw += x * 0.009
+        view.pitch = clamp(view.pitch + y * 0.005, -0.5, 0.5)
+      }
+      arrange()
     }
   }
   canvas.onpointerup = (e) => {
-    if (!fingers.delete(e.pointerId) || moving) return
-    const p = hit(locate(e))
-    if (p) onChoose(p.id)
+    if (!fingers.delete(e.pointerId)) return
+    if (moving) {
+      if (!fingers.size && !targets.length && layout?.stars.length) {
+        const next = { ...view }
+        centerNearest(next, layout.stars)
+        animateView(next)
+      }
+      return
+    }
+    const p = hit(locate(e), e.pointerType !== 'touch')
+    if (p) onChoose(p.center ? '' : p.id)
   }
   canvas.onpointercancel = canvas.onlostpointercapture = (e) => fingers.delete(e.pointerId)
-  canvas.onpointerleave = () => {
-    hover = ''
-    render()
-  }
+  canvas.onpointerleave = () => preview('')
   canvas.onwheel = (e) => {
     e.preventDefault()
-    magnify(Math.exp(-clamp(e.deltaY, -160, 160) * 0.0016))
+    const p = locate(e)
+    magnify(Math.exp(-clamp(e.deltaY, -160, 160) * 0.0016), p.x, p.y)
   }
   function reset() {
-    yaw = 0
-    pitch = 0.71
-    zoom = 1
-    hover = ''
-    render()
+    animateView({ ...defaultView(), motion: view.motion })
   }
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
-  document.addEventListener('visibilitychange', render)
-  reduced.addEventListener('change', render)
+  document.addEventListener('visibilitychange', schedule)
+  reduced.addEventListener('change', schedule)
   return {
     reset,
-    magnify,
+    magnify: zoomButton,
+    preview,
     update(next) {
-      const changed = state?.owner?.cid !== next.owner?.cid
-      if (changed) transition = { start: performance.now(), center: targets.find((n) => n.id === next.owner?.cid) }
-      if (state?.selected !== next.selected) highlight = performance.now()
+      nameCache.clear()
+      const previous = state
+      const changed = previous?.owner?.cid !== next.owner?.cid
+      const filtered = previous?.query !== next.query || previous?.kind !== next.kind
+      const selected = previous?.selected !== next.selected
+      const before = layout?.byId
+      const outgoing = targets
+      const now = performance.now()
+      if (changed || filtered) {
+        if (changed && !previous?.owner) overview = { ...view, x: 0, y: 0, zoom: 1 }
+        view = changed && !next.owner && overview ? overview : defaultView()
+        readingView = null
+        transition = null
+        entering.clear()
+      } else if (selected) {
+        if (!previous?.selected) readingView = { ...view }
+        if (!next.selected && readingView) view = readingView
+        highlight = now
+      }
+      if (changed || filtered || selected) {
+        camera = null
+        hover = ''
+        temporaryName = undefined
+        accents.clear()
+        onHover('')
+        canvas.style.cursor = ''
+      }
       state = next
-      if (changed) reset()
-      else render()
+      arrange(true)
+      if (!layout) return
+      if (changed && before) {
+        const id = next.owner?.cid || previous.owner.cid
+        const from = before.get(id),
+          to = layout.byId.get(id)
+        if (!reduced.matches) {
+          const visible = inFrame(from) && inFrame(to)
+          transition = {
+            id,
+            start: now,
+            outgoing,
+            leaving: !next.owner,
+            anchor: visible ? to : null,
+            dx: visible ? from.x - to.x : 0,
+            dy: visible ? from.y - to.y : 0,
+          }
+        }
+      } else if (before && !reduced.matches) {
+        for (const p of targets) {
+          if (!before.has(p.id) || (filtered && !p.center && before.size !== layout.byId.size)) {
+            entering.set(p.id, now)
+            highlight = now
+          }
+        }
+      }
     },
     dispose() {
-      document.removeEventListener('visibilitychange', render)
-      reduced.removeEventListener('change', render)
+      disposed = true
+      portraits.clear()
+      document.removeEventListener('visibilitychange', schedule)
+      reduced.removeEventListener('change', schedule)
       clearTimeout(timer)
       cancelAnimationFrame(frame)
       observer.disconnect()
