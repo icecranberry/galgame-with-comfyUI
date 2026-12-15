@@ -3,11 +3,12 @@
     <div
       ref="host"
       class="building-view"
+      :class="{ 'can-pick': previewId != null && !inside && !busy }"
       role="group"
       :tabindex="fallback ? -1 : 0"
       :aria-hidden="fallback"
       :aria-label="
-        inside ? '左右键转动房间，上下键切换房间，回车返回公寓' : '左右键旋转公寓，上下键选房，回车安置已选角色'
+        inside ? '左右键转动房间，上下键切换房间，回车返回公寓' : '左右键旋转公寓，上下键选房，回车' + floorAction
       "
       @keydown.left.prevent="scene?.rotate(-0.14)"
       @keydown.right.prevent="scene?.rotate(0.14)"
@@ -15,17 +16,54 @@
       @keydown.down.prevent="navigate(-1)"
       @keydown.enter.prevent="inside ? emit('inspect') : activate(current?.id)"
       @keydown.space.prevent="activate(current?.id)"
+      @pointermove="pointFloor"
+      @pointerleave="clearPreview"
+      @pointercancel="clearPreview"
       @dragover="onDragOver($event)"
       @dragleave="leave"
       @drop.prevent="onDrop($event)"
     >
-      <span
-        v-show="!fallback && !inside"
-        ref="marker"
-        class="building-marker"
-        :class="{ 'is-drop': hovering }"
-        aria-hidden="true"
-        >{{ level }}</span>
+      <div v-show="!fallback && !inside" ref="marker" class="building-markers" :class="{ 'is-drop': hovering }">
+        <svg
+          v-if="outlined" class="floor-outline" :class="{ 'is-hot': previewId === outlined.id || hovering }"
+          width="100%" height="100%" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"
+        >
+          <defs>
+            <mask :id="glowMask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect width="100%" height="100%" fill="white" />
+              <path :d="outlined.path" fill="black" />
+            </mask>
+          </defs>
+          <g :key="outlined.id" class="floor-frame">
+            <g :mask="`url(#${glowMask})`">
+              <path class="floor-glow" :d="outlined.path" />
+            </g>
+            <path class="floor-rim" :d="outlined.path" />
+            <path class="floor-edge" :d="outlined.path" />
+          </g>
+        </svg>
+        <div
+          v-for="room in pins" :key="room.id"
+          class="building-marker" :style="{ '--marker-x': room.x + 'px', top: room.y + 'px' }"
+          :class="{ 'is-current': room.id === current?.id, 'is-preview': room.id === previewId }"
+        >
+          <div
+            v-if="room.id === current?.id"
+            class="room-plaque" :class="{ 'is-disabled': busy }" role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy"
+            :aria-label="plaqueAction" :title="plaqueAction"
+            @click="!$event.detail && activate(room.id)"
+          >
+            <svg class="plaque-key" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="16" cy="8" r="5.5" />
+              <path d="M12 12 3 21m2-2 2.5 2.5M8 16l2 2" />
+            </svg>
+            <span class="room-plaque-name">{{ current.name }}</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m6 3 5 5-5 5" />
+            </svg>
+          </div>
+        </div>
+      </div>
     </div>
     <div v-if="fallback && !inside" class="flat-view">
       <div v-for="(group, i) in plan.groups" :key="i" class="flat-wing">
@@ -49,7 +87,7 @@
       </div>
     </div>
     <div v-if="fallback && inside" class="room-plan">
-      <span>平面透视 · {{ activeLife?.summary }}</span>
+      <span>房间概况 · {{ activeLife?.summary }}</span>
       <div class="room-beds">
         <span
           v-for="p in activeLife?.people"
@@ -92,11 +130,11 @@
       <span v-else class="building-hint">{{
         fallback
           ? inside
-            ? '日程透视'
+            ? '住户日程'
             : '平面楼层图'
           : inside
             ? closeUp ? '拖动左右窗帘 · 轻点玻璃开关窗' : '拖动帘布 · 轻点玻璃开窗 · 点物件看日程'
-            : '拖动旋转 · 双击楼层透视'
+            : rooms.length ? `单击楼层${floorAction} · 拖动旋转` : '拖动旋转'
       }}</span>
       <div v-if="rooms.length" class="building-info">
         <linshe-button variant="icon" size="sm" touch-target aria-label="上一间" @click="navigate(-1)">
@@ -132,15 +170,16 @@
   </section>
 </template>
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import LinsheButton from '../ui/LinsheButton.vue'
 import LinsheSelect from '../ui/LinsheSelect.vue'
 import { atmosphere, conditions, roomSettings, saveSettings } from './weather.js'
 import LinsheTabs from '../ui/LinsheTabs.vue'
-import { floorAddress, floorPlan, roomAddress } from './floorPlan.js'
+import { floorPlan, roomAddress } from './floorPlan.js'
 const props = defineProps({
   rooms: { type: Array, required: true },
   activeId: Number,
+  previewId: Number,
   split: Boolean,
   busy: Boolean,
   inside: Boolean,
@@ -150,7 +189,7 @@ const props = defineProps({
   focused: Number,
   lives: { type: Map, required: true },
 })
-const emit = defineEmits(['activate', 'focus-room', 'place', 'update:split', 'inspect', 'focus-person'])
+const emit = defineEmits(['activate', 'focus-room', 'place', 'update:split', 'update:previewId', 'inspect', 'focus-person'])
 const modes = [
   { value: 'split', label: '分栋' },
   { value: 'single', label: '单栋' },
@@ -164,8 +203,16 @@ const night = computed(() => {
   return hour >= 18 || hour < 6
 })
 const hovering = computed(() => hoverId.value != null)
+const floorAction = computed(() => props.placing ? '入住' : '进屋')
 const current = computed(
   () => props.rooms.find((room) => room.id === (hoverId.value ?? props.activeId)) ?? props.rooms[0],
+)
+const plaqueAction = computed(() => (props.placing ? '入住' : '进入') + (current.value?.name ?? ''))
+const pins = shallowRef([])
+const glowMask = `floor-glow-${useId()}`
+const outlined = computed(() =>
+  pins.value.find((pin) => pin.id === (hoverId.value ?? props.previewId)) ??
+  pins.value.find((pin) => pin.id === current.value?.id),
 )
 const names = computed(() => new Map(props.rooms.map((room) => [room.id, room.name])))
 const activeLife = computed(() => props.lives.get(current.value?.id))
@@ -212,10 +259,6 @@ const plan = computed(() => ({
   closeUp: closeUp.value,
 }))
 const address = computed(() => addressFor(current.value?.id))
-const level = computed(() => {
-  const index = props.rooms.findIndex((room) => room.id === current.value?.id)
-  return index < 0 ? '' : floorAddress(index, props.split).level + 'F'
-})
 function addressFor(id) {
   const index = props.rooms.findIndex((room) => room.id === id)
   return roomAddress(index, props.rooms.length, props.split)
@@ -228,16 +271,13 @@ function navigate(step) {
 function activate(id) {
   if (id != null && !props.busy && !props.inside) emit('activate', id)
 }
-let lastTap
-function tapFloor(id) {
-  const now = performance.now()
-  if (!props.placing && lastTap?.id === id && now - lastTap.time < 430) {
-    lastTap = null
-    emit('inspect', id)
-    return
-  }
-  lastTap = props.placing ? null : { id, time: now }
-  activate(id)
+function clearPreview() {
+  if (props.previewId != null) emit('update:previewId', null)
+}
+function pointFloor(e) {
+  if (props.inside || props.busy || e.buttons || e.pointerType === 'touch') return clearPreview()
+  const id = marker.value.contains(e.target) ? current.value.id : scene?.pick(e.clientX, e.clientY) ?? null
+  if (id !== props.previewId) emit('update:previewId', id)
 }
 function onDragOver(e, flatRoom) {
   if (props.inside || props.busy || !e.dataTransfer.types.includes('application/x-linshe-character')) return
@@ -266,10 +306,12 @@ onMounted(async () => {
   try {
     const { mountApartment } = await import('./apartmentScene.js')
     if (disposed) return
-    const onPick = (id) => props.inside ? emit('focus-person', id) : tapFloor(id)
-    scene = mountApartment(host.value, marker.value, onPick, (unavailable) => {
-      fallback.value = unavailable
-    }, changeWindow)
+    scene = mountApartment(host.value, marker.value, {
+      onSelect: (id) => props.inside ? emit('focus-person', id) : activate(id),
+      onLoss: (unavailable) => { fallback.value = unavailable },
+      onWindow: changeWindow,
+      onProject: (floors) => { pins.value = floors },
+    })
     scene.update(plan.value)
   } catch (error) {
     if (disposed) return
@@ -333,6 +375,9 @@ onBeforeUnmount(() => {
 .building:has(.building-option) .building-view {
   top: 38px;
 }
+.building-view.can-pick {
+  cursor: pointer;
+}
 .building-view:active {
   cursor: grabbing;
 }
@@ -342,7 +387,6 @@ onBeforeUnmount(() => {
 .building-view :deep(canvas) {
   display: block;
 }
-.building-marker,
 .building-info,
 .building-option,
 .building-empty {
@@ -354,22 +398,167 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-sm);
   font-weight: 600;
 }
-.building-marker {
+.building-markers {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
   z-index: 1;
-  transform: translate(-50%, -50%);
   opacity: 0;
-  white-space: nowrap;
-  transition: opacity 0.12s;
-  color: var(--on-accent);
-  background: var(--accent);
-  padding: 3px 8px;
-  border: 1.5px solid var(--on-accent);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-interaction) var(--ease-standard);
 }
-.building-marker.is-drop {
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 40%, transparent);
+.floor-outline {
+  position: absolute;
+  inset: 0;
+  --edge-width: 2px;
+  --edge-color: color-mix(in srgb, var(--accent-2-light) 70%, var(--on-accent));
+}
+[data-compact] .floor-outline {
+  --edge-width: 1.3px;
+}
+.floor-frame {
+  animation: frame-in var(--dur-interaction) var(--ease-out);
+}
+.floor-glow {
+  stroke: var(--accent-2);
+  filter: blur(var(--edge-width));
+  animation: expand-glow 2.4s var(--ease-standard) infinite;
+}
+.floor-rim {
+  stroke: var(--accent-hover);
+  stroke-width: calc(var(--edge-width) * 2);
+}
+.floor-edge {
+  stroke: var(--edge-color);
+  stroke-width: var(--edge-width);
+}
+.floor-outline.is-hot {
+  --edge-color: color-mix(in srgb, var(--fun-gold) 60%, var(--on-accent));
+}
+.floor-outline.is-hot .floor-glow {
+  stroke: var(--fun-gold);
+}
+.building-view.can-pick:active .floor-edge {
+  stroke: var(--on-accent);
+}
+@keyframes frame-in {
+  from { opacity: .4; }
+  to { opacity: 1; }
+}
+@keyframes expand-glow {
+  0% { stroke-width: var(--edge-width); opacity: 0; }
+  32% { stroke-width: calc(var(--edge-width) * 4); opacity: .75; }
+  90%, 100% { stroke-width: calc(var(--edge-width) * 8); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floor-frame, .floor-glow { animation: none; }
+  .floor-glow { display: none; }
+}
+.building-marker {
+  position: absolute;
+  left: var(--marker-x);
+  display: flex;
+  align-items: center;
+  width: max-content;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 2px 2px color-mix(in srgb, var(--cel-outline) 35%, transparent));
+}
+.building-marker.is-current {
+  max-width: min(13em, calc(var(--marker-x) - 8px));
+  transform: translate(-100%, -50%);
+  z-index: 1;
+  font-size: var(--fs-md);
+}
+.room-plaque {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 6px 5px 8px;
+  cursor: pointer;
+  pointer-events: auto;
+  text-align: left;
+  background: color-mix(in srgb, var(--on-accent) 90%, var(--town-paper-line));
+  color: var(--town-paper-ink);
+  border: 1.5px solid var(--town-paper-ink);
+  border-radius: var(--radius-md);
+  box-shadow: 0 2px 0 var(--town-paper-line);
+  font-weight: 700;
+  line-height: 1.4;
+  transition: transform var(--dur-interaction) var(--ease-standard);
+}
+.room-plaque[aria-disabled="true"],
+.is-drop .room-plaque {
+  pointer-events: none;
+}
+.room-plaque:active {
+  transform: translateY(2px) scale(.96);
+}
+.room-plaque svg {
+  flex: none;
+  color: var(--accent-hover);
+}
+.room-plaque-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.building-marker.is-current::before,
+.building-marker::after {
+  content: '';
+  flex: none;
+  order: 1;
+}
+.building-marker.is-current::before {
+  width: 12px;
+  height: 2px;
+  background: var(--on-accent);
+}
+.building-marker::after {
+  width: 7px;
+  height: 7px;
+  background: var(--town-paper-ink);
+  border: 2px solid var(--on-accent);
+  border-radius: 50%;
+  transition: transform var(--dur-interaction) var(--ease-spring);
+}
+.building-marker.is-current::after {
+  margin-right: -5px;
+}
+.building-marker.is-current::after,
+.building-marker.is-preview::after {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.building-marker.is-preview::after {
+  transform: scale(1.35);
+}
+.building-marker.is-preview .room-plaque,
+.room-plaque:focus-visible,
+.is-drop .room-plaque {
+  border-color: var(--accent);
+  box-shadow: 0 2px 0 var(--accent-hover), 0 0 0 4px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+/* 窄屏让门牌贴住楼层，长名称也不越过画布左边缘。 */
+[data-compact] .building-marker.is-current {
+  left: 0;
+  transform: translate(max(6px, calc(var(--marker-x) - 50%)), -50%);
+  max-width: min(8em, 40%);
+  font-size: var(--fs-sm);
+}
+[data-compact] .building-marker::after {
+  width: 5px;
+  height: 5px;
+  border-width: 1.5px;
+}
+[data-compact] .plaque-key,
+[data-compact] .building-marker.is-current::before,
+[data-compact] .building-marker.is-current::after {
+  display: none;
+}
+[data-compact] .room-plaque {
+  padding: 2px 3px 2px 6px;
+  gap: 1px;
+  border-radius: var(--radius-sm);
 }
 .building-info,
 .building-empty,
@@ -494,10 +683,6 @@ onBeforeUnmount(() => {
     padding: 5px;
     justify-items: center;
     width: 100%;
-  }
-  .building-marker {
-    font-size: 11px;
-    padding: 1px 4px;
   }
   .building-name {
     font-size: var(--fs-sm);

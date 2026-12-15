@@ -4,6 +4,8 @@ import { appliedRoomSnapshot, listResidences, residenceState } from '../db/cohab
 import { getCurrentActivity, isTempWoken } from '../services/scheduleManager.js';
 import { config } from '../config.js';
 import { getWeatherSourceKey } from '../services/weatherSource.js';
+import { openPersonaEventStream as openEventStream } from './personaEventStream.js';
+import { takeResidencePhoto } from '../services/residencePhoto.js';
 
 const router = Router();
 const failure = message => Object.assign(new Error(message), { status: 400 });
@@ -43,16 +45,23 @@ router.get('/activity', run((_req, db) => {
     nextMinuteMs: 60000 - now.getTime() % 60000, residents: [],
   };
   if (disabled) return result;
+  result.residents = readResidents(db, listResidences(db), now);
+  return result;
+}));
+
+// 钥匙板和快门共用发布快照。拍照只读取目标房间，不能沿用客户端上一分钟的名单。
+function readResidents(db, rooms, now) {
+  const residents = [];
   const homes = new Map();
   for (const room of JSON.parse(appliedRoomSnapshot(db))) {
     for (const id of room.memberIds) homes.set(id, room);
   }
-  for (const room of listResidences(db)) {
+  for (const room of rooms) {
     for (const id of room.memberIds) {
       const act = getCurrentActivity(id, now);
       const home = homes.get(id) ?? act?.residence;
       const scheduledSleep = act?.replyDelay === -1;
-      result.residents.push({
+      residents.push({
         id, roomId: room.id, homeId: home?.id ?? null, homeName: home?.name ?? '',
         activity: act?.activity ?? '', location: act?.location ?? '',
         start: act?.startTime ?? '', end: act?.endTime ?? '',
@@ -62,8 +71,33 @@ router.get('/activity', run((_req, db) => {
       });
     }
   }
-  return result;
-}));
+  return residents;
+}
+
+const shooting = new Set();
+router.post('/rooms/:id/photo', async (req, res) => {
+  const id = Number(req.params.id);
+  if (config.features.schedule === false) return res.status(409).json({ error: '日程已关闭，无法确认谁在房间里' });
+  if (shooting.has(id)) return res.status(409).json({ error: '这个房间正在拍照，请稍候' });
+  shooting.add(id);
+  let send;
+  try {
+    const db = getDb();
+    const now = new Date();
+    const room = listResidences(db).find(item => item.id === id);
+    if (!room) return res.status(404).json({ error: '房间不存在' });
+    const residents = readResidents(db, [room], now);
+    send = openEventStream(res);
+    const photo = await takeResidencePhoto(db, room, residents, now, stage => send('stage', stage));
+    send('result', photo);
+  } catch (error) {
+    if (send) send('error', { error: error.message });
+    else res.status(500).json({ error: error.message });
+  } finally {
+    shooting.delete(id);
+    if (send && !res.destroyed) res.end();
+  }
+});
 router.post('/rooms', run((req, db) => db.transaction(() => {
   const name = roomName(req.body.name || '宿舍');
   const member = req.body.characterId == null ? null : characterExists(db, req.body.characterId);

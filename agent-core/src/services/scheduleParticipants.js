@@ -29,15 +29,23 @@ export function parseCharacterLoras(value) {
   catch { return []; }
 }
 
-export function scheduleImageContext(character, activity, options = {}) {
-  const others = resolveScheduleParticipants(character.id, activity, options);
-  const cast = [character, ...others];
+// 房间拍照直接传入已确认在场的人，不从日程里的姓名或同行者反推。
+export function scheduleCastImageOptions(cast) {
+  const [character, ...others] = cast;
   const loras = [...new Map(cast.flatMap(c => parseCharacterLoras(c.loras)).map(l => [l.name || l.filename || JSON.stringify(l), l])).values()];
   const artist = charArtistOverrideWithFallback(character, others);
   return {
+    ...(loras.length ? { loras } : {}),
+    ...(artist !== null ? { artist } : {}),
+    ...(others.length ? { characterLoraActors: cast.map(actor => characterLoraActor(actor, { required: true })), customWorkflow: null } : character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+  };
+}
+
+export function scheduleImageContext(character, activity, options = {}) {
+  const others = resolveScheduleParticipants(character.id, activity, options);
+  return {
     others, participantIds: [Number(character.id), ...others.map(c => c.id)],
     crossReference: others.length ? `【此刻实际在场的同行者】\n${others.map(c => `[${c.display_name}]\n${buildImageCrossRefInfo(c)}`).join('\n\n')}\n画面包含主角与以上同行者，分别描述每个人的外观与动作，人数准确。` : '',
-    imageOptions: { ...(loras.length ? { loras } : {}), ...(artist !== null ? { artist } : {}),
-      ...(others.length ? { characterLoraActors: cast.map(actor => characterLoraActor(actor, { required: true })), customWorkflow: null } : character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}) },
+    imageOptions: scheduleCastImageOptions([character, ...others]),
   };
 }

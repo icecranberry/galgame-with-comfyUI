@@ -405,8 +405,8 @@ router.post('/:characterId/peek', async (req, res) => {
       ORDER BY created_at DESC LIMIT 1
     `).get(characterId);
 
-    // user: 拍摄指令
-    const userMsg = `牢记<world_setting>世界观里的环境描述和人物行为和着装，然后给「${charName}」拍一张当前正在${activity.location}进行${effectiveActivity}的照片，具体照片表现是${effectiveDescription}。${timeLightInline}${sleepNote}${wakeNote}直接输出为英文prompt`;
+    // 默认 low，已有活动与环境资料，只需组织单张照片的英文描述。
+    const userMsg = `牢记<world_setting>世界观里的环境描述和人物行为和着装，然后给「${charName}」拍一张当前正在${activity.location}进行${effectiveActivity}的照片，具体照片表现是${effectiveDescription}。\n<environment_context>\n${timeLightInline}\n</environment_context>\n${sleepNote}${wakeNote}直接输出为英文prompt`;
 
     const llmMsgs = [
       { role: 'system', content: system0 },

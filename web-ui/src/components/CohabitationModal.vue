@@ -13,23 +13,39 @@
     <div class="residence-layout" :class="{ 'with-building': showBuilding, 'is-inside': inside }" :aria-busy="busy || loading">
       <section class="residence-main" aria-label="房间">
         <div class="residence-toolbar">
-          <linshe-tabs v-model="view" :options="viewOptions" size="sm" aria-label="房间视图" />
-          <linshe-button
-            v-if="showBuilding && rooms.length" :variant="inside ? 'primary' : 'secondary'" size="sm" touch-target
-            :disabled="busy" :aria-pressed="inside" @click="toggleInside()"
-          >
-            {{ inside ? '返回公寓' : '房间透视' }}
-          </linshe-button>
+          <linshe-tabs v-model="view" class="residence-views" :options="viewOptions" size="sm" aria-label="房间视图">
+            <template #option="{ option }">
+              <span class="residence-view-label">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path :d="option.icon" />
+                </svg>
+                {{ option.label }}
+              </span>
+            </template>
+          </linshe-tabs>
           <div v-if="selected && !inside" class="selection-status" role="status">
             <span>{{ selected.display_name }} · {{ showBuilding ? '点窗户或房间入住' : '选择房间' }}</span>
             <linshe-button variant="link" tone="muted" size="sm" @click="selectedId = null">取消</linshe-button>
           </div>
           <linshe-button
+            v-if="inside && currentRoom" variant="primary" size="sm" touch-target :disabled="busy"
+            aria-label="拍照" title="拍照" @click="camera.open(currentRoom.id, currentRoom.name)"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+            <span class="residence-create-label">拍照</span>
+          </linshe-button>
+          <linshe-button
             v-if="showBuilding && !inside" variant="primary" size="sm" touch-target :disabled="busy"
-            aria-label="新建房间" @click="create(selectedId)"
+            aria-label="新建房间" title="新建房间" @click="create(selectedId)"
             @dragover.prevent="over($event, 'new')" @dragleave="leave" @drop.prevent="drop($event, 'new')"
           >
-            ＋ {{ dragTarget === 'new' ? '松开入住' : '新建房间' }}
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+            <span class="residence-create-label">{{ dragTarget === 'new' ? '松开入住' : '新建房间' }}</span>
           </linshe-button>
         </div>
         <div v-if="loading" class="residence-empty" role="status">正在加载房间…</div>
@@ -39,7 +55,7 @@
         <div v-else class="residence-workspace">
           <Transition name="residence-title" @before-leave="keepViewSize">
             <ResidenceBuilding
-              v-if="showBuilding" v-model:split="split" :rooms="rooms" :active-id="activeRoomId" :busy="busy"
+              v-if="showBuilding" v-model:split="split" v-model:preview-id="previewId" :rooms="rooms" :active-id="activeRoomId" :busy="busy"
               :lives="lives" :weather="weather" :inside="inside" :clock="clock" :focused="personId" :placing="!!selected"
               @activate="activateFloor" @focus-room="focusRoom" @place="drop" @inspect="toggleInside" @focus-person="personId = $event"
             />
@@ -48,14 +64,16 @@
             <TransitionGroup name="residence" tag="div" class="residence-grid">
               <section
                 v-for="(room, index) in rooms" :key="room.id" class="residence-room" :data-room="room.id"
-                :class="{ 'is-target': dragTarget === room.id, 'has-selection': selected && !busy, 'is-current': showBuilding && activeRoomId === room.id }"
-                @click="activeRoomId = room.id" @focusin="activeRoomId = room.id"
+                :class="{ 'is-target': dragTarget === room.id, 'has-selection': selected && !busy, 'is-current': showBuilding && activeRoomId === room.id, 'is-preview': showBuilding && previewId === room.id }"
+                @pointerenter="previewRoom($event, room.id)" @pointerleave="previewId = null"
+                @click="showBuilding && !selected && toggleInside(room.id)" @focusin="activeRoomId = room.id"
                 @dragover.prevent="over($event, room.id)" @dragleave="leave" @drop.prevent="drop($event, room.id)"
               >
                 <header class="residence-heading">
                   <span
                     v-if="showBuilding" class="residence-emblem residence-number" role="button" tabindex="0"
                     :aria-label="`定位到${room.name} · ${roomAddress(index, rooms.length, split)}`"
+                    @click.stop="focusRoom(room.id)"
                     @keydown.enter.prevent="focusRoom(room.id)" @keydown.space.prevent="focusRoom(room.id)"
                   >{{ roomAddress(index, rooms.length, split) }}</span>
                   <span v-else class="residence-emblem" aria-hidden="true">
@@ -63,7 +81,7 @@
                   </span>
                   <div class="residence-name-area">
                     <Transition name="residence-title" mode="out-in" @after-enter="focusName">
-                      <div v-if="editingId === room.id" key="editing" class="residence-name-editor">
+                      <div v-if="editingId === room.id" key="editing" class="residence-name-editor" @click.stop>
                         <linshe-input
                           :ref="el => { if (el) nameEditor = el }" v-model="draftNames[room.id]" size="sm" maxlength="60"
                           :aria-label="`${room.name}的名称`" :disabled="busy" :invalid="Boolean(nameErrors[room.id])"
@@ -76,23 +94,24 @@
                       <div
                         v-else key="title" class="residence-title" role="button" tabindex="0" :aria-disabled="busy"
                         :aria-label="`修改${room.name}的名称`" title="点击修改名称"
-                        @click="beginRename(room)" @keydown.enter.prevent="beginRename(room)" @keydown.space.prevent="beginRename(room)"
+                        @click.stop="beginRename(room)" @keydown.enter.prevent="beginRename(room)" @keydown.space.prevent="beginRename(room)"
                       >
                         <span class="residence-title-text">{{ room.name }}</span>
                         <svg class="residence-edit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14z" /></svg>
                       </div>
                     </Transition>
                   </div>
-                  <span class="residence-delete-action">
+                  <span class="residence-delete-action" @click.stop>
                   <linshe-button variant="link" tone="muted" size="sm" touch-target :hover-motion="false" :disabled="busy" :aria-label="`删除${room.name}，成员移回未安排`" title="删除房间" @click="remove(room)">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" /></svg>
                   </linshe-button>
                   </span>
                 </header>
                 <div
-                  class="residence-occupants" role="button" tabindex="0" :aria-label="`将选中的角色移入${room.name}`"
-                  :aria-disabled="busy || !selected" :class="{ 'can-place': selected && !busy }"
-                  @click="moveSelected(room.id)" @keydown.enter.self.prevent="moveSelected(room.id)" @keydown.space.self.prevent="moveSelected(room.id)"
+                  class="residence-occupants" role="button" tabindex="0"
+                  :aria-label="selected ? `将选中的角色移入${room.name}` : showBuilding ? `进入${room.name}` : room.name"
+                  :aria-disabled="busy || (!selected && !showBuilding)" :class="{ 'can-place': selected && !busy }"
+                  @click.stop="activateFloor(room.id)" @keydown.enter.self.prevent="activateFloor(room.id)" @keydown.space.self.prevent="activateFloor(room.id)"
                 >
                   <div
                     v-for="character in roomCharacters(room)" :key="character.id" class="resident-avatar"
@@ -111,13 +130,21 @@
                 <footer class="residence-room-footer">
                   <span>{{ room.memberIds.length }} 人</span>
                   <span v-if="dragTarget === room.id" class="residence-drop-state">松开入住</span>
-                  <linshe-button
-                    v-else-if="showBuilding" size="sm" variant="link" tone="muted" :disabled="busy"
-                    :aria-label="'透视' + room.name" @click.stop="toggleInside(room.id)"
-                  >
-                    <span class="room-light" :class="lives.get(room.id)?.light"></span>
-                    {{ status === 'live' ? lives.get(room.id)?.summary : statusLabel[status] }} · 透视
-                  </linshe-button>
+                  <template v-else-if="showBuilding">
+                    <span class="room-summary">
+                      <span class="room-light" :class="lives.get(room.id)?.light"></span>
+                      {{ status === 'live' ? lives.get(room.id)?.summary : statusLabel[status] }}
+                    </span>
+                    <linshe-button
+                      size="sm" variant="chip" :active="room.id === activeRoomId" :disabled="busy"
+                      :aria-label="'进入' + room.name" @click.stop="toggleInside(room.id)"
+                    >
+                      进屋
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 3 5 5-5 5" />
+                      </svg>
+                    </linshe-button>
+                  </template>
                 </footer>
               </section>
               <div
@@ -164,6 +191,7 @@
     </div>
     </div>
   </linshe-modal>
+  <ResidencePhoto ref="camera" />
 </template>
 
 <script setup>
@@ -174,6 +202,7 @@ import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 import RoomNow from './residence/RoomNow.vue'
+import ResidencePhoto from './residence/ResidencePhoto.vue'
 import { useResidenceActivity } from './residence/useResidenceActivity.js'
 import ResidenceBuilding from './residence/ResidenceBuilding.vue'
 import { roomAddress } from './residence/floorPlan.js'
@@ -183,16 +212,28 @@ import { onEvent } from '../stores/unifiedStream.js'
 const props = defineProps({ modelValue: Boolean })
 const emit = defineEmits(['update:modelValue', 'room-count-change'])
 const toast = inject('toast', null)
+const camera = ref(null)
 const rooms = ref([]), characters = ref([]), draftNames = ref({}), nameErrors = ref({})
 const selectedId = ref(null), dragTarget = ref(null), editingId = ref(null)
 const nameEditor = shallowRef(null)
 const busy = ref(false), loading = ref(false), loadError = ref('')
 const pendingChanges = ref(false)
-const viewOptions = [{ value: 'building', label: '3D 公寓' }, { value: 'list', label: '房间列表' }]
 const view = ref('building'), split = ref(true), activeRoomId = ref(null), roomList = ref(null)
-const showBuilding = computed(() => view.value === 'building' && !loading.value && !loadError.value)
-const inside = ref(false), personId = ref(null)
+const previewId = ref(null), personId = ref(null)
+const showBuilding = computed(() => view.value !== 'list' && !loading.value && !loadError.value)
+const inside = computed(() => view.value === 'inside')
 const currentRoom = computed(() => rooms.value.find(room => room.id === activeRoomId.value))
+const viewOptions = computed(() => [
+  {
+    value: 'building', label: inside.value ? '返回公寓' : '3D 公寓',
+    icon: inside.value ? 'M20 12H4m7-7-7 7 7 7' : 'm12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10',
+  },
+  { value: 'list', label: '房间列表', icon: 'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1' },
+  {
+    value: 'inside', label: '房间内景', disabled: busy.value || loading.value || !!loadError.value || !currentRoom.value,
+    icon: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  },
+])
 const { lives, status, clock, weather } = useResidenceActivity(
   computed(() => props.modelValue && showBuilding.value && rooms.value.length > 0), rooms, characters,
 )
@@ -200,10 +241,7 @@ const statusLabel = { loading: '同步中', offline: '日程未同步', disabled
 function toggleInside(id) {
   if (busy.value || !showBuilding.value || !rooms.value.length) return
   if (id != null) activeRoomId.value = id
-  selectedId.value = null
-  personId.value = null
-  inside.value = !inside.value
-  if (!inside.value) focusRoom(activeRoomId.value)
+  view.value = inside.value ? 'building' : 'inside'
 }
 function beforeClose(reason) {
   if (reason === 'escape' && inside.value) {
@@ -213,7 +251,15 @@ function beforeClose(reason) {
   return true
 }
 watch(activeRoomId, () => { personId.value = null })
-watch(showBuilding, show => { if (!show) inside.value = false })
+watch(view, next => {
+  previewId.value = null
+  personId.value = null
+  if (next === 'inside') selectedId.value = null
+  if (next === 'building' && activeRoomId.value != null) focusRoom(activeRoomId.value)
+})
+function previewRoom(event, id) {
+  if (showBuilding.value && !busy.value && event.pointerType !== 'touch') previewId.value = id
+}
 function keepViewSize(element) {
   element.style.width = element.offsetWidth + 'px'
   element.style.height = element.offsetHeight + 'px'
@@ -237,11 +283,14 @@ function alignAfterNotice(event) {
   }
 }
 function activateFloor(id) {
-  if (busy.value) return
+  if (busy.value || inside.value) return
+  if (!selected.value) {
+    if (showBuilding.value) toggleInside(id)
+    return
+  }
   focusRoom(id)
-  if (selected.value) moveSelected(id)
+  moveSelected(id)
 }
-watch(view, () => { if (activeRoomId.value != null) focusRoom(activeRoomId.value) })
 let pendingRequest = 0
 let pendingRefreshQueued = false
 const assignedIds = computed(() => new Set(rooms.value.flatMap(r => r.memberIds)))
@@ -273,7 +322,14 @@ async function load() {
 }
 watch(() => props.modelValue, open => {
   if (open) load()
-  else { inside.value = false; personId.value = null; selectedId.value = null; dragTarget.value = null; editingId.value = null }
+  else {
+    if (inside.value) view.value = 'building'
+    previewId.value = null
+    personId.value = null
+    selectedId.value = null
+    dragTarget.value = null
+    editingId.value = null
+  }
 }, { immediate: true })
 async function refreshPendingChanges() {
   if (!props.modelValue) return
@@ -383,12 +439,13 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
 .residence-workspace { display: flex; position: relative; }
 .residence-workspace > .residence-title-leave-active { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
 .residence-scroll { position: relative; overflow: auto; padding: 4px 6px 8px; overscroll-behavior: contain; }
-.residence-toolbar { flex: none; padding-inline: 4px; }
-.residence-toolbar > :nth-child(2):not(.selection-status) { flex-shrink: 0; margin-right: auto; }
+.residence-views { flex: none; margin-right: auto; }
+.residence-view-label { display: inline-flex; align-items: center; gap: 5px; }
 .room-light { display: inline-block; margin-right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .room-light.on { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .room-light.dim { background: var(--residence-candy-ink); opacity: .6; }
-.residence-toolbar > :first-child, .residence-toolbar > :last-child:not(.selection-status) { flex-shrink: 0; }
+.room-summary { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.room-summary .room-light { flex: none; }
 .residence-layout.with-building { grid-template-columns: minmax(0, 1fr) minmax(255px, 28%); gap: 18px; }
 .with-building .residence-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(248px, 42%); gap: 10px; }
 .with-building .residence-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
@@ -400,8 +457,25 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
 .with-building .residence-number { width: auto; min-width: 34px; padding-inline: 7px; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
 .with-building .residence-room.is-current { outline: 2px solid var(--accent); outline-offset: 1px; }
 .with-building .residence-room.is-current .residence-heading { background: color-mix(in srgb, var(--accent) 24%, var(--bg-secondary)); }
+.with-building .residence-room,
+.with-building .residence-occupants[aria-disabled="false"] { cursor: pointer; }
+.with-building .residence-title { width: fit-content; max-width: 100%; }
+.with-building .residence-room.is-preview::before {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm);
+}
+.with-building .residence-room:has(.residence-occupants:active):not(:has(.resident-avatar:active)) {
+  transform: translateY(1px) scale(.99);
+}
 .with-building .residence-room.is-target { outline: 3px solid var(--accent); }
 .residence-toolbar, .residence-pool-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; margin-bottom: 16px; }
+.residence-toolbar { flex: none; min-height: 44px; container-type: inline-size; }
+@container (max-width: 374px) {
+  .residence-view-label svg { display: none; }
+}
+@container (max-width: 296px) {
+  .residence-create-label { display: none; }
+}
 .residence-section-title { margin: 0; display: flex; align-items: center; gap: 10px; font-size: var(--fs-lg); font-weight: 650; line-height: 1.5; }
 .selection-status { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; font-size: var(--fs-base); line-height: 1.5; color: var(--residence-muted); }
 .selection-status > span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -488,7 +562,7 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
 @media (max-width: 1040px) {
   .with-building .residence-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 48%) minmax(100px, 1fr); }
   .residence-layout.with-building { gap: 12px; }
-  .with-building .residence-toolbar { gap: 6px; min-height: 32px; margin-bottom: 8px; }
+  .with-building .residence-toolbar { gap: 6px; margin-bottom: 8px; }
   .with-building .selection-status { gap: 4px; }
 }
 @media (max-width: 767px) {
@@ -512,7 +586,7 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
   .with-building .residence-room-footer { min-height: 17px; padding: 1px 10px 4px; font-size: var(--fs-sm); }
   .with-building .residence-occupants { min-height: 70px; padding-block: 6px 4px; }
   .with-building .residence-occupants :is(.resident-portrait, .resident-portrait img, .resident-fallback) { width: 38px; height: 38px; }
-  .residence-toolbar { flex-wrap: wrap; }
+  .residence-toolbar { flex-wrap: wrap; column-gap: 4px; }
   .selection-status { justify-content: flex-start; }
   .residence-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .residence-heading { padding-left: 12px; }
@@ -528,7 +602,5 @@ async function remove(room) { await mutate(() => api.deleteResidence(room.id)) }
 .is-inside .residence-workspace > :first-child { flex: 1; }
 @media (max-width: 767px) {
   .residence-layout.with-building.is-inside { grid-template-rows: minmax(240px, 1fr) minmax(214px, 48%); }
-  .with-building .residence-toolbar { column-gap: 4px; padding-inline: 0; }
-  .with-building .residence-toolbar > :nth-child(2) { margin-right: 0; }
 }
 </style>

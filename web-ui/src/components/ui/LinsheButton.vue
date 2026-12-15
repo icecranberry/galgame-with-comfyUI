@@ -115,7 +115,6 @@ const endJelly = (event) => {
     opacity 0.15s ease;
 }
 
-/* ── 尺寸 ── */
 /* 移入/移出各触发一次完整果冻弹动 */
 .ls-btn--jelly-enter { animation: ls-btn-jelly-enter 0.3s cubic-bezier(0.3, 1.15, 0.4, 1) both; }
 .ls-btn--jelly-leave { animation: ls-btn-jelly-leave 0.3s cubic-bezier(0.3, 1.15, 0.4, 1) both; }
@@ -133,7 +132,15 @@ const endJelly = (event) => {
   72% { --ls-jelly-x: 0.992; --ls-jelly-y: 1.008; }
   100% { --ls-jelly-x: 1; --ls-jelly-y: 1; }
 }
-.ls-btn--sm { --depth: 2px; min-height: 26px; padding: 4px 10px; font-size: 12px; border-radius: 8px; gap: 4px; }
+
+/* 常规按钮按内容定宽，保留 block 和业务布局显式指定的宽度或等分规则。 */
+:where(.ls-btn--primary, .ls-btn--secondary, .ls-btn--danger, .ls-btn--ghost):not(.ls-btn--block) {
+  width: fit-content;
+  flex: none;
+}
+
+/* ── 尺寸 ── */
+.ls-btn--sm { --depth: 2px; min-height: 30px; padding: 4px 10px; font-size: 12px; border-radius: 8px; gap: 4px; }
 .ls-btn--md { --depth: 3px; min-height: 32px; padding: 7px 14px; font-size: 13px; }
 .ls-btn--lg { --depth: 4px; min-height: 42px; padding: 11px 20px; font-size: 14px; border-radius: 12px; }
 

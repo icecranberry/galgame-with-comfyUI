@@ -1,26 +1,4 @@
-// Place names are free text. Anchor the match to this member's *published*
-// address, never to an arbitrary mention of the word "宿舍" in the description.
-const compact = (value) => String(value ?? '').replace(/\s+/g, '')
-const indoor =
-  /^(?:内|里|室内|房间|房内|卧室|寝室|书房|客厅|床上|床边|床铺|书桌前?|桌前|窗边|窗前|阳台|沙发上?|休息区|起居室|盥洗室|浴室|卫生间|洗手间|更衣室)?$/
-const privatePlace = /盥洗|浴室|卫生间|洗手间|更衣|洗浴|淋浴|沐浴|洗澡|换衣/
-
-function presence(item) {
-  if (!item) return 'unknown'
-  if (item.homeId !== item.roomId) return 'pending'
-  if (item.scheduledSleep && item.sleepAtHome === false) return 'away'
-  const location = compact(item.location)
-  const home = compact(item.homeName)
-  if (!location || /^(未知|不详|未定|待定|未知地点|无|不明|室内|其他|—)$/.test(location)) return 'unknown'
-  const suffix = home && location.startsWith(home) ? location.slice(home.length).replace(/^[·/，,的-]+/, '') : null
-  const here =
-    (suffix !== null && indoor.test(suffix)) ||
-    /^(?:自己|自己的|个人|本人|我的)?(?:家里|家中|家|卧室|宿舍|寝室|房间内|公寓卧室|宿舍内|寝室内)$/.test(location)
-  if (!here) return 'away'
-  if (item.scheduledSleep) return item.woken ? 'awake' : 'sleep'
-  if (privatePlace.test(location + item.activity)) return 'private'
-  return 'awake'
-}
+import { residencePresence } from '../../../../agent-core/src/shared/residencePresence.js'
 
 // Matching key fobs and slippers use character IDs so a new time slot or a
 // changed nickname cannot swap a person's belongings with their roommate's.
@@ -37,7 +15,7 @@ export function rackMembers(people, selected) {
 
 function activityCues(state, item) {
   const inside = ['awake', 'sleep', 'private'].includes(state)
-  const activity = state === 'awake' && !item?.woken ? compact(item?.activity) : ''
+  const activity = state === 'awake' && !item?.woken ? String(item.activity ?? '').replace(/\s+/g, '') : ''
   const reading = /看书|读书|阅读|笔记|复习|学习|写作|作业|备考|研读|文档|写日记|读小说|读报/.test(activity)
   const tea =
     /泡茶|沏茶|煮茶|品茶|喝茶|饮茶|红茶|绿茶|花茶|热茶|热可可|热牛奶|下午茶|冲咖啡|煮咖啡|喝咖啡|热咖啡|手冲/.test(
@@ -67,7 +45,7 @@ export function roomLife(room, activities, characters) {
   const people = room.memberIds.map((id) => {
     const row = activities.get(id)
     const item = row?.roomId === room.id ? row : null
-    const state = presence(item)
+    const state = residencePresence(item)
     const character = characters.get(id)
     if (used.size === rackCapacity) used.clear()
     let color = (id - 1) % colors.length

@@ -173,96 +173,24 @@
       </template>
     </linshe-modal>
 
-    <!-- ═══ 瞄一眼快照弹窗（胶卷边框风格） ═══ -->
-    <Teleport to="body">
-      <Transition name="modal">
-        <div v-if="peekOpen" class="peek-overlay" @click="onPeekClose">
-          <div class="peek-film" :class="{ 'pk-shutter-fire': shutterFire }" :style="peekFilmStyle" @click.stop>
-            <!-- 胶卷上黑边 + 白色矩形齿孔 -->
-            <div class="pk-film-edge pk-film-edge-top" aria-hidden="true"></div>
-
-            <!-- 图片区域（尺寸以奇遇参数为基准） -->
-            <div class="pk-body" :style="peekBodyStyle">
-              <template v-if="peekLoading">
-                <div class="pk-wait">
-                  <div class="pk-ring-container">
-                    <svg viewBox="0 0 80 80" class="pk-ring">
-                      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--pk-ring-track)" stroke-width="3" />
-                      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--accent)"
-                        stroke-width="3" stroke-linecap="round"
-                        :stroke-dasharray="2 * Math.PI * 34"
-                        :stroke-dashoffset="2 * Math.PI * 34 * (1 - peekProgress / 100)"
-                        class="pk-ring-progress"
-                      />
-                    </svg>
-                    <div class="pk-ring-pct">{{ peekProgress }}%</div>
-                  </div>
-                  <div class="pk-wait-phrase">
-                    <Transition name="phrase" mode="out-in">
-                      <p :key="currentPhraseIndex">{{ phrases[currentPhraseIndex] }}</p>
-                    </Transition>
-                  </div>
-                </div>
-              </template>
-              <template v-else-if="peekError">
-                <div class="pk-err"><p>生成失败</p><span>{{ peekError }}</span><linshe-button class="btn-glass" variant="secondary" @click="retryPeek">重试</linshe-button></div>
-              </template>
-              <div v-else-if="peekImage" class="pk-shutter-stage">
-                <div class="pk-shutter-flash"></div>
-                <div class="pk-shutter-curtain pk-curtain-top"></div>
-                <div class="pk-shutter-curtain pk-curtain-bottom"></div>
-                <img
-                  :src="peekImage"
-                  class="pk-img"
-                  @click="lightboxVisible = true"
-                />
-              </div>
-            </div>
-
-            <!-- 胶卷下黑边 + 白色矩形齿孔 -->
-            <div class="pk-film-edge pk-film-edge-bottom" aria-hidden="true"></div>
-
-            <!-- 底部信息栏（原 pk-top + footer 合并） -->
-            <div class="pk-bar">
-              <div class="pk-char">
-                <div
-                  class="pk-char-avatar"
-                  :role="peekChar ? 'button' : undefined"
-                  :tabindex="peekChar ? 0 : undefined"
-                  :aria-label="peekChar ? `${peekChar.display_name}的角色操作` : undefined"
-                  :aria-haspopup="peekChar ? 'dialog' : undefined"
-                  @click.stop="openPeekAvatarMenu"
-                  @keydown.enter.stop.prevent="openPeekAvatarMenu"
-                  @keydown.space.stop.prevent="openPeekAvatarMenu"
-                >
-                  <img v-if="peekChar?.avatar_path" :src="peekChar.avatar_path" class="pk-char-avatar-img" alt="" />
-                  <span v-else class="pk-char-avatar-text">{{ peekChar?.display_name?.charAt(0) || '' }}</span>
-                </div>
-                <div><b>{{ peekAct?.activity || '瞄一眼' }}</b><span v-if="peekAct?.location">{{ peekAct.location }}</span></div>
-              </div>
-              <div class="pk-actions">
-                <linshe-button v-if="peekImage && !peekLoading" class="pk-retake-btn" variant="secondary" size="sm" :disabled="peekBusy" @click="retakePeek">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23,4 23,10 17,10" />
-                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                  </svg>
-                  <span class="pk-retake-label">{{ peekBusy ? '拍摄中...' : '再拍一张' }}</span>
-                </linshe-button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <PeekFilm
+      :visible="peekOpen" :loading="peekLoading" :progress="realPct" :busy="peekBusy"
+      :heading="peekAct?.activity || '瞄一眼'" :subtitle="peekAct?.location"
+      :people="peekChar ? [peekChar] : []" avatar-menu :error="peekError" :image="peekImage"
+      :suspended="lightboxVisible" :z-index="1100"
+      @close="onPeekClose" @retry="retryPeek" @retake="retakePeek"
+      @open-image="lightboxVisible = true" @avatar="openPeekAvatarMenu"
+    />
 
     <!-- 图片放大预览 -->
     <Teleport to="body">
-      <ImageLightbox
-        :visible="lightboxVisible"
-        :imgs="peekImage ? [peekImage] : []"
-        :z-index="1200"
-        @hide="lightboxVisible = false"
-      />
+      <div style="--vel-z-index: 9998">
+        <ImageLightbox
+          :visible="lightboxVisible"
+          :imgs="peekImage ? [peekImage] : []"
+          @hide="lightboxVisible = false"
+        />
+      </div>
     </Teleport>
 
     <!-- 瞄一眼图片悬浮 description 提示框 -->
@@ -426,6 +354,7 @@ import CharacterStatusCard from '../components/CharacterStatusCard.vue'
 import CharacterDetailDrawer from '../components/CharacterDetailDrawer.vue'
 import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
+import PeekFilm from '../components/PeekFilm.vue'
 import GearIcon from '../components/GearIcon.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import { emitCharacterPinEnabled } from '../utils/characterReactionProducers.js'
@@ -591,7 +520,7 @@ const peekPrompt = ref<string | null>(null)
 const peekParticipantIds = ref<number[]>([])
 const peekChar = ref<any>(null)
 const peekAct = ref<any>(null)
-const shutterFire = ref(false) // 相机快门动画触发器
+const realPct = ref(0)
 const lightboxVisible = ref(false)
 const peekTooltipVisible = ref(false)
 const peekTooltipX = ref(0)
@@ -700,112 +629,6 @@ watch(sidebarScanActive, (active) => {
   else stopSidebarTips()
 }, { immediate: true })
 
-// ── 加载文案轮播（瞄一眼弹窗用）──
-const phrases = [
-  '正在寻找拍摄角度……',
-  '正在抓取表情……',
-  '正在选择机位……',
-  '正在寻找人在哪……',
-  '正在翻找相机镜头……',
-  '正在调整光圈参数……',
-  '正在构图对焦……',
-  '正在等待最佳光线……',
-]
-const currentPhraseIndex = ref(0)
-let _phraseTimer: ReturnType<typeof setInterval> | null = null
-
-watch(peekLoading, (loading) => {
-  if (loading) {
-    currentPhraseIndex.value = 0
-    _phraseTimer = setInterval(() => {
-      currentPhraseIndex.value = (currentPhraseIndex.value + 1) % phrases.length
-    }, 3000)
-  } else {
-    if (_phraseTimer) { clearInterval(_phraseTimer); _phraseTimer = null }
-  }
-})
-
-// ── 相机快门动画：图片到达时触发 ──
-watch(peekImage, (newVal) => {
-  if (newVal) {
-    // 先复位再触发，确保每次图片到达都播放动画
-    shutterFire.value = false
-    nextTick(() => {
-      requestAnimationFrame(() => {
-        shutterFire.value = true
-      })
-    })
-  } else {
-    shutterFire.value = false
-  }
-})
-
-// ── 进度条：模拟虚拟→ComfyUI真实接管（参照 ImageGenBubble 逻辑）──
-const realPct = ref(0)       // ComfyUI 真实进度 0~100
-const simulatedPct = ref(0)  // 虚拟进度 0~100
-const peekProgress = computed(() => {
-  if (peekImage.value) return 100 // 已有图片 = 100%
-  return Math.max(Math.floor(simulatedPct.value), realPct.value)
-})
-let _progressTimer: ReturnType<typeof setTimeout> | null = null
-let _maxedOut = false
-
-function scheduleTick() {
-  _progressTimer = setTimeout(() => {
-    if (peekImage.value) { simulatedPct.value = 100; return } // 已有结果
-    if (peekError.value) return
-    // 真实进度已超过模拟 → 模拟暂停，等真实追上
-    if (realPct.value > simulatedPct.value) { scheduleTick(); return }
-    if (_maxedOut) { scheduleTick(); return }
-    const inc = 1 + Math.random() * 3
-    simulatedPct.value = Math.min(95, simulatedPct.value + inc)
-    if (simulatedPct.value >= 95) _maxedOut = true
-    scheduleTick()
-  }, 400 + Math.random() * 1200)
-}
-
-function startFakeProgress() {
-  stopFakeProgress()
-  simulatedPct.value = 0
-  realPct.value = 0
-  _maxedOut = false
-  scheduleTick()
-}
-
-function stopFakeProgress() {
-  if (_progressTimer) { clearTimeout(_progressTimer); _progressTimer = null }
-}
-
-// ── 瞄一眼弹窗尺寸：以奇遇参数 aspect-ratio 为准，比例始终贴合，不超视口 ──
-const peekBodyStyle = computed(() => {
-  const ew = settingsStore.eventWidth || 1600
-  const eh = settingsStore.eventHeight || 1200
-  const ratio = ew / eh
-  // 胶卷边 (20×2) + 底部栏 (~44) + overlay padding (20×2) ≈ 124
-  const chromeH = 124
-  const chromeW = 40 + 8 // overlay padding + film margin
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const mobile = vw < 768
-  // 手机端宽度占满，桌面端留 8-12% 呼吸空间
-  const availW = mobile ? vw - chromeW : vw * 0.88 - chromeW
-  const availH = mobile ? vh * 0.92 - chromeH : vh * 0.88 - chromeH
-  // 选更紧的约束，保证弹窗完整可见且比例不变
-  let bodyW, bodyH
-  if (availW / ratio <= availH) {
-    bodyW = availW
-    bodyH = bodyW / ratio
-  } else {
-    bodyH = availH
-    bodyW = bodyH * ratio
-  }
-  return { width: `${Math.round(bodyW)}px`, height: `${Math.round(bodyH)}px` }
-})
-
-// ── 胶卷外壳与 pk-body 同宽，防止 pk-bar 文字撑开容器 ──
-const peekFilmStyle = computed(() => {
-  return { width: peekBodyStyle.value.width }
-})
 
 // ── 生命周期 ──
 let disposed = false
@@ -855,8 +678,6 @@ onMounted(async () => {
       if (d.images?.length) { peekImage.value = d.images[0]; peekError.value = null }
       else if (d.error) { peekError.value = d.error }
       peekLoading.value = false; peekBusy.value = false
-      simulatedPct.value = 100
-      stopFakeProgress()
     }))
     peekUnsubscribers.push(onEvent('schedule_peek_progress', (d: any) => {
       if (d.progress != null) {
@@ -872,7 +693,6 @@ onUnmounted(() => {
   if (_overviewRefreshTimer) { clearInterval(_overviewRefreshTimer); _overviewRefreshTimer = null }
   document.removeEventListener('visibilitychange', refreshOverviewWhenVisible)
   window.removeEventListener('focus', refreshOverviewWhenVisible)
-  if (_phraseTimer) { clearInterval(_phraseTimer); _phraseTimer = null }
   stopSidebarTips()
   if (_pulseTimer) { clearInterval(_pulseTimer); _pulseTimer = null }
 })
@@ -922,7 +742,7 @@ function onPeek() {
   peekAct.value = act || null
   peekImage.value = null; peekError.value = null; peekPrompt.value = null
   peekOpen.value = true; peekBusy.value = true; peekLoading.value = true
-  startFakeProgress()
+  realPct.value = 0
   store.peekSnapshot(detailChar.value.id)
 }
 
@@ -932,7 +752,7 @@ function onPeekAt(act: any) {
   peekAct.value = act
   peekImage.value = null; peekError.value = null; peekPrompt.value = null
   peekOpen.value = true; peekBusy.value = true; peekLoading.value = true
-  startFakeProgress()
+  realPct.value = 0
   store.peekSnapshot(detailChar.value.id, {
     activity: act.activity,
     location: act.location,
@@ -994,7 +814,7 @@ async function onCardPeek(id: number) {
   peekAct.value = act || null
   peekImage.value = null; peekError.value = null; peekPrompt.value = null
   peekOpen.value = true; peekBusy.value = true; peekLoading.value = true
-  startFakeProgress()
+  realPct.value = 0
   store.peekSnapshot(id)
 }
 
@@ -1172,7 +992,7 @@ async function onClearFromModal() {
 function retryPeek() {
   if (!peekChar.value) return
   peekError.value = null; peekPrompt.value = null; peekLoading.value = true; peekBusy.value = true
-  startFakeProgress()
+  realPct.value = 0
   store.peekSnapshot(peekChar.value.id)
 }
 
@@ -1180,21 +1000,19 @@ async function retakePeek() {
   if (!peekChar.value || !peekPrompt.value) return
   peekImage.value = null; peekError.value = null
   peekLoading.value = true; peekBusy.value = true
-  startFakeProgress()
+  realPct.value = 0
   try {
     await api.retakePeekSnapshot(peekChar.value.id, peekPrompt.value, peekParticipantIds.value)
   } catch (err: any) {
     peekError.value = err.message
     peekLoading.value = false
     peekBusy.value = false
-    stopFakeProgress()
   }
 }
 
 function onPeekClose() {
   peekOpen.value = false
   peekPrompt.value = null
-  stopFakeProgress()
 }
 
 // ── 瞄一眼图片悬浮 description ──
@@ -1598,128 +1416,6 @@ function finishReset() {
   color: var(--text-secondary); margin-top: 2px;
 }
 
-/* ── Peek Modal ── */
-.peek-overlay {
-  position: fixed; inset: 0; z-index: 1100;
-  background: rgba(0,0,0,0.3); backdrop-filter: blur(4px);
-  display: flex; align-items: center; justify-content: center; padding: 20px;
-}
-.peek-dialog { display: none; } /* 保留旧类名避免报错，新样式见 .peek-film */
-.peek-film {
-  width: fit-content; max-width: 90vw; max-height: 90vh;
-  display: flex; flex-direction: column;
-  box-shadow: 0 12px 52px rgba(0,0,0,0.4);
-}
-
-/* ── 胶卷上下黑边 + 白色矩形齿孔 ── */
-.pk-film-edge {
-  height: 20px; flex-shrink: 0;
-  background: #111;
-  position: relative;
-  overflow: hidden;
-}
-.pk-film-edge::before {
-  content: '';
-  position: absolute;
-  top: 4px; bottom: 4px; left: 11px; right: 11px;
-  /* 白色矩形齿孔：8px宽 间距14px */
-  background: repeating-linear-gradient(
-    90deg,
-    rgba(255,255,255,0.88) 0px,
-    rgba(255,255,255,0.88) 8px,
-    transparent 8px,
-    transparent 22px
-  );
-}
-/* ── 底部信息栏（原 pk-top + footer 合并）── */
-.pk-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 14px;
-  background: var(--bg-secondary); flex-shrink: 0;
-  position: relative;
-}
-.pk-char { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.pk-char-avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.pk-char-avatar[role='button'] { cursor: pointer; }
-.pk-char-avatar-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
-.pk-char-avatar-text { color: var(--on-accent); font-size: 13px; font-weight: 600; line-height: 1; user-select: none; }
-.pk-char b { display: block; font-size: 0.85rem; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pk-char span { font-size: 0.72rem; color: var(--text-secondary); }
-.pk-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.pk-body { flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #111; overflow: hidden; }
-
-/* ═══ 相机快门动画 ═══ */
-.pk-shutter-stage {
-  position: relative; width: 100%; height: 100%;
-  overflow: hidden;
-}
-/* ── 白色闪光（模拟闪光灯）── */
-.pk-shutter-flash {
-  position: absolute; inset: 0; z-index: 10;
-  background: #fff;
-  opacity: 0; pointer-events: none;
-}
-.pk-shutter-fire .pk-shutter-flash {
-  animation: shutter-flash 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-@keyframes shutter-flash {
-  0%   { opacity: 0.85; }
-  45%  { opacity: 0.6; }
-  100% { opacity: 0; }
-}
-
-/* ── 快门帘幕（双帘式焦平面快门）── */
-.pk-shutter-curtain {
-  position: absolute; left: 0; right: 0; z-index: 9;
-  height: 51%; /* 略超 50% 防漏缝 */
-  background: linear-gradient(180deg,
-    #1a1a1a 0%,
-    #2a2a2a 30%,
-    #1a1a1a 100%
-  );
-  pointer-events: none;
-}
-.pk-curtain-top {
-  top: 0;
-  transform-origin: top center;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
-}
-.pk-curtain-bottom {
-  bottom: 0;
-  transform-origin: bottom center;
-  box-shadow: 0 -2px 8px rgba(0,0,0,0.5);
-}
-
-.pk-shutter-fire .pk-curtain-top {
-  animation: shutter-open-top 0.38s 0.04s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-}
-.pk-shutter-fire .pk-curtain-bottom {
-  animation: shutter-open-bottom 0.38s 0.04s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-}
-
-@keyframes shutter-open-top {
-  0%   { transform: scaleY(1); }
-  100% { transform: scaleY(0); }
-}
-@keyframes shutter-open-bottom {
-  0%   { transform: scaleY(1); }
-  100% { transform: scaleY(0); }
-}
-
-.pk-wait { text-align: center; padding: 32px 24px; color: var(--text-secondary); }
-.pk-wait p { margin: 10px 0 0; font-size: 0.85rem; }
-
-/* 加载文案轮播容器 */
-.pk-wait-phrase {
-  position: relative;
-  min-height: 24px;
-  display: flex; align-items: center; justify-content: center;
-}
-.pk-wait-phrase p {
-  margin: 10px 0 0; font-size: 0.88rem;
-  white-space: nowrap;
-}
-
 /* phrase 过渡动画：上浮消失 + 从下方浮入 */
 .phrase-enter-active,
 .phrase-leave-active {
@@ -1733,31 +1429,9 @@ function finishReset() {
   transform: translateY(14px);
   opacity: 0;
 }
-.pk-wait span { font-size: 0.73rem; color: var(--pk-hint); }
-.loader-ring { width: 36px; height: 36px; margin: 0 auto; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
-/* 环形进度条（参照 ImageGenBubble） */
-.pk-ring-container { position: relative; width: 80px; height: 80px; margin: 0 auto 8px; }
-.pk-ring { width: 80px; height: 80px; transform: rotate(-90deg); }
-.pk-ring-progress { transition: stroke-dashoffset 0.4s ease; }
-.pk-ring-pct {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  font-size: 16px; font-weight: 600; color: var(--accent);
-}
-.pk-err { text-align: center; padding: 36px; }
-.pk-err p { color: var(--danger); margin: 0 0 4px; font-size: 0.9rem; }
-.pk-err span { display: block; font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 12px; }
-.pk-img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
-.pk-retake-btn {
-  gap: 5px;
-  padding: 6px 16px;
-  white-space: nowrap;
-}
 
 .modal-enter-active, .modal-leave-active { transition: opacity 0.2s; }
-.modal-enter-active .peek-film, .modal-leave-active .peek-film { transition: transform 0.2s cubic-bezier(0.4,0,0.2,1); }
 .modal-enter-from, .modal-leave-to { opacity: 0; }
-.modal-enter-from .peek-film { transform: scale(0.95) translateY(10px); }
-.modal-leave-to .peek-film { transform: scale(0.95) translateY(10px); }
 
 /* ── 重置世界线弹窗 ── */
 .reset-confirm-overlay.modal-enter-active,
@@ -1883,16 +1557,8 @@ function finishReset() {
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
     gap: 8px; padding: 80px 10px 8px;
   }
-  .peek-film { max-width: 94vw; border-radius: 4px; }
   .reset-dialog { max-width: 94vw; border-radius: 12px; }
 
-  /* 移动端 retake 按钮：仅图标 + 定位 pk-bar 右端 */
-  .pk-retake-label { display: none; }
-  .pk-retake-btn {
-    position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
-    padding: 7px 7px;
-  }
-  .pk-bar { padding-right: 80px; }
 
   /* 移动端：扫描面板缩为底部横条（绝对定位，不挤压 card-grid）*/
   .sched-sidebar {
@@ -1922,9 +1588,7 @@ function finishReset() {
 </style>
 
 <style>
-/* lightbox 层级已由 ImageLightbox.vue 统一接管（--vel-z-index，默认 9998 高于 peek-overlay 1100） */
-
-/* ── 瞄一眼图片悬浮 description 提示框（z-index 高于 peek-overlay 1100）── */
+/* 瞄一眼的日程说明位于胶片和灯箱之间。 */
 .lightbox-tooltip {
   position: fixed;
   z-index: 1150;

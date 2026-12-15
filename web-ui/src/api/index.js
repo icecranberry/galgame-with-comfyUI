@@ -37,6 +37,7 @@ export const saveSystemRulesOverride = content => request('/config/system-rules'
 
 export const getCohabitation = () => request('/cohabitation')
 export const getResidenceActivity = signal => request('/cohabitation/activity', { signal, cache: 'no-store' })
+export const takeResidencePhoto = (id, onStage) => streamGeneration(`/cohabitation/rooms/${id}/photo`, {}, onStage)
 export const createResidence = body => request('/cohabitation/rooms', { method: 'POST', body })
 export const renameResidence = (id, name) => request(`/cohabitation/rooms/${id}`, { method: 'PUT', body: { name } })
 export const deleteResidence = id => request(`/cohabitation/rooms/${id}`, { method: 'DELETE' })
@@ -299,19 +300,19 @@ export async function generateCharacter(description) {
 /** 预览模式生成角色：只生成不入库，由前端确认后再调 createCharacter */
 export async function generateCharacterPreview(description, { searchContext = '', onStage, signal } = {}) {
   const body = { description, save: false, searchContext }
-  if (onStage) return streamPersonaPreview('/characters/generate', body, onStage, signal)
+  if (onStage) return streamGeneration('/characters/generate', body, onStage, signal)
   return request('/characters/generate', { method: 'POST', body, signal })
 }
 
 export async function generatePersonaDraft(id, body, onStage, signal) {
-  return streamPersonaPreview('/characters/' + id + '/persona-draft', body, onStage, signal)
+  return streamGeneration('/characters/' + id + '/persona-draft', body, onStage, signal)
 }
 
-async function streamPersonaPreview(path, body, onStage, signal) {
+async function streamGeneration(path, body, onStage, signal) {
   const response = await fetch(BASE + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body), signal,
   })
-  if (!response.ok) throw new Error((await response.json()).error || '人设生成失败')
+  if (!response.ok) throw new Error((await response.json()).error || '生成失败')
   if (response.headers.get('content-type')?.includes('application/json')) return response.json()
   let result, error
   await consumeSSE(response, (event, data) => {

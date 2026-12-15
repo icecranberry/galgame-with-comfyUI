@@ -42,7 +42,7 @@ function changeFor(prev, next) {
   }
 }
 
-export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
+export function mountApartment(host, marker, { onSelect, onLoss, onWindow, onProject }) {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
@@ -72,6 +72,7 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
   const ray = new T.Raycaster()
   const projected = new T.Vector3()
   const pointer = new T.Vector2()
+  let projectionDirty = true
   let aspect = 1,
     angle = -0.39,
     gesture,
@@ -148,6 +149,33 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
     motion = null
   }
 
+  // 门牌和线框共享楼层的世界坐标。只描正面和可见侧面的外沿，不画穿过窗户的背边。
+  function projectFloors(groups) {
+    const width = canvas.width / renderer.getPixelRatio()
+    const height = canvas.height / renderer.getPixelRatio()
+    marker.toggleAttribute('data-compact', width / groups.length < 440)
+    const front = 1.98
+    // 转至正面时连续收起侧边，避免左右换向的瞬间出现竖直尖角。
+    const side = front - 3.94 * smooth(limit(Math.abs(angle) / 0.22, 0, 1))
+    const left = [-2.81, front]
+    const right = [2.81, front]
+    const face = angle < 0 ? [left, right, [2.81, side]] : [[-2.81, side], left, right]
+    onProject(groups.flatMap((rooms, i) => {
+      const world = wings[i].root.matrixWorld
+      function point(x, y, z) {
+        projected.set(x, y, z).applyMatrix4(world).project(camera)
+        return [(1 + projected.x) * width / 2, (1 - projected.y) * height / 2]
+      }
+      return rooms.map((room, level) => {
+        const bottom = floorY(level)
+        const [x, y] = point(-2.41, bottom + 1.1, 1.93)
+        const edge = (h) => face.map(([u, v]) => point(u, h, v))
+        const corners = [...edge(bottom + PITCH), ...edge(bottom).reverse()]
+        return { id: room.id, x, y, path: 'M' + corners.join('L') + 'Z' }
+      })
+    }))
+  }
+
   // Only translations and camera framing change during assembly. A floor, with its
   // railings, lamps, side walls and plants, stays one solid full-size draw group.
   function draw(now = performance.now()) {
@@ -188,7 +216,8 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
     key.position.set(15, mid + 28, 23)
     key.target.position.set(0, mid, 0)
     const groups = motion?.removed ?? data.groups
-    marker.style.opacity = '0'
+    marker.inert = Boolean(motion)
+    marker.style.opacity = motion ? '0' : '1'
     wings.forEach(({ root, roof, levels, jacks, impact, latch }, i) => {
       const rooms = groups[i]
       root.visible = Boolean(rooms)
@@ -224,16 +253,10 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
     scene.updateMatrixWorld()
     camera.updateMatrixWorld()
     renderer.render(scene, camera)
-    if (!motion) {
-      const i = groups.findIndex((g) => g.some((r) => r.id === data.selected))
-      if (i >= 0) {
-        const level = groups[i].findIndex((r) => r.id === data.selected)
-        projected.set(-2.41, floorY(level) + 1.1, 1.93)
-        wings[i].root.localToWorld(projected).project(camera)
-        marker.style.left = (0.5 + projected.x / 2) * 100 + '%'
-        marker.style.top = (0.5 - projected.y / 2) * 100 + '%'
-        marker.style.opacity = '1'
-      }
+    // 灯影和天气刷新时无需重新投影，外扩光晕由 SVG 自行播放。
+    if (!motion && projectionDirty) {
+      projectionDirty = false
+      projectFloors(groups)
     }
   }
 
@@ -288,6 +311,7 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
       gesture = null
     }
     data = next
+    projectionDirty = true
     relight()
     animate()
   }
@@ -296,6 +320,7 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
       h = host.clientHeight
     if (!w || !h || lost) return
     aspect = w / h
+    projectionDirty = true
     renderer.setSize(w, h)
     draw()
   }
@@ -325,21 +350,31 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
   }
   function turn(value) {
     renderer.shadowMap.needsUpdate = true
+    projectionDirty = true
     if (cutaway) cutaway.turn(value)
     else angle = limit(value, -0.93, 0.93)
     draw()
   }
-  canvas.onpointerdown = (e) => {
+  // 门牌和楼体共用一次指针手势，拖动后即使回到起点也不打开房间。
+  function startGesture(e) {
     if (e.button !== 0 || gesture) return
-    gesture = { x: e.clientX, y: e.clientY, angle: cutaway?.angle ?? angle, id: e.pointerId }
+    gesture = {
+      x: e.clientX, y: e.clientY, angle: cutaway?.angle ?? angle, id: e.pointerId,
+      plaque: marker.contains(e.target), dragged: false,
+    }
     if (cutaway && !opening && !lost) {
       aim(e.clientX, e.clientY)
       gesture.cloth = cutaway.climate.grab(ray)
     }
     canvas.setPointerCapture(e.pointerId)
   }
+  host.addEventListener('pointerdown', startGesture)
   canvas.onpointermove = (e) => {
     if (gesture?.id !== e.pointerId) return
+    if (!cutaway && !gesture.dragged) {
+      if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) <= 5) return
+      gesture.dragged = true
+    }
     if (gesture.cloth) {
       aim(e.clientX, e.clientY)
       cutaway.climate.move(ray)
@@ -356,9 +391,10 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
     if (gesture?.id !== e.pointerId) return
     if (gesture.cloth) return releaseCurtain()
     const d = Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y)
+    const { plaque, dragged } = gesture
     gesture = null
-    if (d > 5) return
-    const id = pick(e.clientX, e.clientY)
+    if (dragged || d > 5) return
+    const id = plaque ? data.selected : pick(e.clientX, e.clientY)
     if (id !== null) onSelect(id)
     else if (cutaway && !opening && !lost && cutaway.climate.isGlass(ray)) onWindow({ open: !data.windowState.open })
   }
@@ -384,6 +420,7 @@ export function mountApartment(host, marker, onSelect, onLoss, onWindow) {
   canvas.addEventListener('webglcontextlost', contextLost)
   canvas.addEventListener('webglcontextrestored', restored)
   function dispose() {
+    host.removeEventListener('pointerdown', startGesture)
     canvas.removeEventListener('webglcontextlost', contextLost)
     canvas.removeEventListener('webglcontextrestored', restored)
     stop()

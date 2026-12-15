@@ -3,8 +3,8 @@
     <!-- 首次直达页面时，anchor 宿主与弹窗同批挂载；等宿主插入后再解析目标。 -->
     <Transition name="modal-fade" :duration="transitionMs" @after-leave="afterLeave">
       <div v-if="isOpen" ref="overlay" class="modal-overlay linshe-modal-overlay" :class="{ 'is-host-anchored': isAnchored, 'is-floating': floating, 'is-full-height': fullHeight }" :style="overlayStyle" @pointerdown="onBackdropPointerDown" @click.self="onBackdropClick">
-        <div ref="panel" class="modal-panel linshe-modal" :class="[{ 'modal-wide': wide, 'modal-full': full, 'modal-comic': variant === 'comic', 'modal-film': variant === 'film' }, panelClass]" role="dialog" :aria-modal="floating ? undefined : true" :aria-label="title || undefined" tabindex="-1" @click.stop>
-          <div class="modal-header">
+        <div ref="panel" class="modal-panel linshe-modal" :class="[{ 'modal-wide': wide, 'modal-full': full, 'modal-comic': variant === 'comic', 'modal-film': variant === 'film', 'modal-peek': variant === 'peek' }, panelClass]" role="dialog" :aria-modal="floating ? undefined : true" :aria-label="title || undefined" tabindex="-1" @click.stop>
+          <div v-if="variant !== 'peek'" class="modal-header">
             <slot name="title"><h3 class="modal-title" :class="{ 'has-title-icon': !!$slots['title-icon'] }"><span v-if="$slots['title-icon']" class="modal-title-icon" aria-hidden="true"><slot name="title-icon" /></span>{{ title }}</h3></slot>
             <span v-if="$slots['header-extra']" class="modal-header-extra"><slot name="header-extra" /></span>
             <slot v-if="showClose" name="close" :close="close" :disabled="closeDisabled || checkingClose">
@@ -12,7 +12,8 @@
             </slot>
           </div>
           <!-- 白色内衬：浮于暖纸外壳之上，标题栏留在外壳上（与 LoRA 设置窗一致） -->
-          <div class="linshe-modal-lining" :class="{ 'has-footer': !!$slots.footer, 'has-body-header': !!$slots['body-header'] }">
+          <slot v-if="variant === 'peek'" />
+          <div v-else class="linshe-modal-lining" :class="{ 'has-footer': !!$slots.footer, 'has-body-header': !!$slots['body-header'] }">
             <slot name="body-header" />
             <div class="modal-body" :class="bodyClass">
               <slot />
@@ -274,6 +275,26 @@ onBeforeUnmount(() => {
 
 /* 操作区自带底部留白；有 footer 时不再叠加内衬的底部间距。 */
 .linshe-modal-lining.has-footer { margin-bottom: 0; }
+
+/* 「瞄一眼」胶片自带齿孔和信息栏，保留基座的层级、焦点与关闭行为。 */
+.linshe-modal-overlay:has(> .modal-peek) {
+  background: rgba(0,0,0,.3);
+  backdrop-filter: blur(4px);
+}
+.linshe-modal.modal-peek {
+  width: fit-content;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: 0 12px 52px rgba(0,0,0,.4);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (max-width: 767px) {
+  .linshe-modal.modal-peek { border-radius: 4px; }
+}
 /* 传媒的漫画阅读变体；默认弹窗不受影响。 */
 .modal-film {
   --modal-bg: var(--studio-paper);
