@@ -1,40 +1,21 @@
 <template>
   <div class="user-composer" @paste.capture="onPaste">
-    <div class="composer-row">
-      <div
-        class="composer-avatar is-user"
-        :class="{ 'is-filter-active': moments.filterUser }"
-        :style="avatarStyle"
-        role="button"
-        tabindex="0"
-        aria-label="只看我的朋友圈"
-        :aria-pressed="moments.filterUser ? 'true' : 'false'"
-        title="只看我的朋友圈"
-        @click="moments.toggleFilterUser()"
-        @keydown.enter.prevent="moments.toggleFilterUser()"
-        @keydown.space.prevent="moments.toggleFilterUser()"
-      >
-        <img v-if="showAvatar" :src="userAvatar" alt="" @error="avatarFailed = true" />
-        <span v-else>我</span>
-      </div>
-      <linshe-input
-        ref="composerInput"
-        :model-value="text"
-        class="composer-input"
-        type="textarea"
-        :rows="2"
-        :maxlength="MAX_TEXT_LENGTH"
-        placeholder="分享这一刻..."
-        aria-autocomplete="list"
-        :aria-controls="mentionOpen ? mentionListId : undefined"
-        :aria-activedescendant="activeMentionId"
-        :disabled="sending"
-        @update:model-value="updateText"
-        @click="syncMentionAtCursor"
-        @keydown="onMentionKeydown"
-        @blur="mention.close()"
-      />
-    </div>
+    <linshe-input
+      ref="composerInput"
+      :model-value="text"
+      type="textarea"
+      :rows="2"
+      :maxlength="MAX_TEXT_LENGTH"
+      placeholder="分享这一刻..."
+      aria-autocomplete="list"
+      :aria-controls="mentionOpen ? mentionListId : undefined"
+      :aria-activedescendant="activeMentionId"
+      :disabled="sending"
+      @update:model-value="updateText"
+      @click="syncMentionAtCursor"
+      @keydown="onMentionKeydown"
+      @blur="mention.close()"
+    />
 
     <!-- 图片预览条：最多 3 张，可移除 -->
     <div v-if="images.length" class="composer-previews">
@@ -168,7 +149,6 @@ import { useChatStore } from '../stores/chat.js'
 import { useMomentsStore } from '../stores/moments.js'
 import { onEvent } from '../stores/unifiedStream.js'
 import { applyMention, MENTION_QUERY_RE, useMentionPicker } from '../composables/useMentionPicker.js'
-import { userAvatar } from '../userConfig.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheModal from './ui/LinsheModal.vue'
@@ -191,7 +171,6 @@ const images = ref([])
 const sending = ref(false)
 const fileInput = ref(null)
 const allowMultiple = computed(() => canSelectMultipleImages(isMobile?.value))
-const avatarFailed = ref(false)
 const autoImagePrompt = ref('')
 const showAutoImageModal = ref(false)
 const mentionCandidates = computed(() => chat.characters.filter(character => !character.moments_disabled))
@@ -214,12 +193,6 @@ onUnmounted(() => {
 
 const canSend = computed(() => !sending.value && (text.value.trim() || images.value.length > 0 || hasAutoImagePrompt.value))
 const hasAutoImagePrompt = computed(() => autoImagePrompt.value.trim().length > 0)
-const showAvatar = computed(() => !!userAvatar.value && !avatarFailed.value)
-const avatarStyle = computed(() => (
-  showAvatar.value
-    ? { backgroundImage: `url(${userAvatar.value})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : {}
-))
 
 function syncMentionAtCursor() {
   const [start, end] = composerInput.value.getSelectionRange()
@@ -392,47 +365,10 @@ async function send() {
   .composer-hint { flex-basis: 100%; }
 }
 
-.composer-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-.composer-avatar {
-  width: 40px; height: 40px; border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--accent);
-  display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 16px; font-weight: 700;
-  overflow: hidden;
-  user-select: none;
-  box-shadow: 0 0 0 1.5px rgba(var(--accent-rgb), 0.35);
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
-}
-.composer-avatar:hover { transform: scale(1.06); filter: brightness(1.06); }
-.composer-avatar:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.composer-avatar.is-filter-active {
-  transform: scale(1.06);
-  box-shadow: 0 0 0 2.5px var(--accent), 0 0 0 6px rgba(var(--accent-rgb), 0.22);
-}
-.composer-avatar.is-filter-active:hover { transform: scale(1.1); }
-.composer-avatar img {
-  width: 100%; height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.composer-input {
-  flex: 1;
-  min-width: 0;
-}
-
 .composer-previews {
   display: flex;
   gap: 8px;
-  margin: 10px 0 0 52px;
+  margin-top: 10px;
   flex-wrap: wrap;
 }
 .composer-thumb {
@@ -480,9 +416,8 @@ async function send() {
   margin-top: 10px;
 }
 .composer-hint {
-  font-size: 12px;
-  color: var(--text-secondary);
-  opacity: 0.8;
+  font-size: var(--fs-sm);
+  color: var(--moment-muted);
 }
 .composer-btns {
   display: flex;

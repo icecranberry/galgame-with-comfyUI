@@ -41,50 +41,54 @@
 
     <!-- 内容区 -->
     <div ref="scrollContainer" class="moments-feed" @scroll="onScroll">
-<!-- 用户自己发朋友圈：文字 + 粘贴/上传图片 -->
+      <!-- 用户自己发朋友圈：文字 + 粘贴/上传图片 -->
       <div class="moments-composer-wrap">
         <UserMomentComposer />
       </div>
 
-      <!-- 角色筛选条 -->
+      <!-- 「赞过」可以与任意作者叠加，头像与名字共用点击区域。 -->
       <div class="moments-filter-bar">
-        <div
-          class="filter-scroll"
-          @wheel="onFilterWheel"
-        >
+        <div ref="filterScroll" class="filter-scroll" role="group" aria-label="筛选朋友圈" @wheel="onFilterWheel">
           <div
-            class="filter-avatar filter-all"
-            :class="{ active: moments.filterCharacterId === null && !moments.filterUser }"
-            @click="moments.setFilter(null)"
+            v-for="item in filterItems"
+            :key="item.key"
+            class="filter-item"
+            :class="{ active: item.active, 'filter-liked': item.key === 'liked' }"
+            role="button"
+            tabindex="0"
+            :aria-pressed="item.active"
+            :title="item.name"
+            @click="selectFilter(item.key)"
+            @keydown.enter.prevent="selectFilter(item.key)"
+            @keydown.space.prevent="selectFilter(item.key)"
           >
-全部
-</div>
-          <!-- 赞过筛选 -->
-          <div
-            class="filter-avatar filter-heart"
-            :class="{ active: moments.filterLiked }"
-            @click="moments.toggleFilterLiked()"
-            title="只看赞过的"
-          >
-            <svg viewBox="0 0 24 24" width="22" height="22" :fill="moments.filterLiked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-            </svg>
-          </div>
-          <div
-            v-for="ch in moments.charactersWithPosts"
-            :key="ch.author"
-            class="filter-avatar"
-            :class="{ active: moments.filterCharacterId === ch.author }"
-            @click="moments.setFilter(ch.author)"
-          >
-            <img v-if="ch.avatar_path" :src="ch.avatar_path" class="filter-avatar-img" :class="{ 'is-npc-portrait': ch.author_type === 'npc' }" alt="" />
-            <span v-else>{{ ch.display_name?.charAt(0) || '?' }}</span>
+            <span class="filter-avatar" :class="{ 'filter-symbol': item.key === 'all' || item.key === 'liked' }" aria-hidden="true">
+              <svg v-if="item.key === 'all'" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="3" width="7" height="7" rx="2" />
+                <rect x="14" y="3" width="7" height="7" rx="2" />
+                <rect x="3" y="14" width="7" height="7" rx="2" />
+                <rect x="14" y="14" width="7" height="7" rx="2" />
+              </svg>
+              <svg v-else-if="item.key === 'liked'" viewBox="0 0 24 24" width="21" height="21" :fill="item.active ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+              </svg>
+              <img
+                v-else-if="item.avatar && !failedAvatars.has(item.avatar)"
+                :src="item.avatar"
+                class="filter-avatar-img"
+                :class="{ 'is-npc-portrait': item.npc }"
+                alt=""
+                @error="failedAvatars.add(item.avatar)"
+              />
+              <span v-else>{{ item.name.charAt(0) }}</span>
+            </span>
+            <span class="filter-name">{{ item.name }}</span>
           </div>
         </div>
       </div>
 
       <!-- 帖子列表（stagger：首屏卡片错峰浮现） -->
-      <TransitionGroup name="post-enter" tag="div" class="moments-list stagger" type="transition">
+      <TransitionGroup name="post-enter" tag="div" class="moments-list" :class="{ stagger: firstFeed }" type="transition">
         <MomentCard
           v-for="post in moments.visiblePosts"
           :key="post.id"
@@ -97,9 +101,11 @@
 
       <!-- 加载更多 -->
       <div v-if="moments.loading" class="load-more">加载中...</div>
-      <div v-else-if="moments.filterUser && moments.filteredPosts.length === 0 && !moments.loading" class="load-more">— 还没有发过朋友圈 —</div>
-      <div v-else-if="moments.filterLiked && moments.filteredPosts.length === 0 && !moments.loading" class="load-more">— 还没有赞过的帖子 —</div>
-      <div v-else-if="moments.filterCharacterId !== null && moments.filteredPosts.length === 0 && !moments.loading" class="load-more">— ta还没有发朋友圈 —</div>
+      <div v-else-if="!moments.filteredPosts.length && moments.filterLiked" class="load-more">
+        {{ moments.filterUser || moments.filterCharacterId !== null ? '没有符合筛选条件的动态' : '还没有赞过的动态' }}
+      </div>
+      <div v-else-if="!moments.filteredPosts.length && moments.filterUser" class="load-more">还没有发过朋友圈</div>
+      <div v-else-if="!moments.filteredPosts.length && moments.filterCharacterId !== null" class="load-more">该角色还没有发过朋友圈</div>
       <div v-else-if="!moments.hasMore && moments.posts.length > 0" class="load-more">— 没有更多了 —</div>
     </div>
 
@@ -128,7 +134,7 @@ import { ref, computed, onMounted, onUnmounted, inject, watch } from 'vue'
 import { useMomentsStore } from '../stores/moments.js'
 import { useChatStore } from '../stores/chat.js'
 import { useRoute } from 'vue-router'
-import { loadUserConfig, loadUserAvatar } from '../userConfig.js'
+import { loadUserConfig, loadUserAvatar, userAvatar } from '../userConfig.js'
 import MomentCard from '../components/MomentCard.vue'
 import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import UserMomentComposer from '../components/UserMomentComposer.vue'
@@ -181,6 +187,46 @@ const sharePost = ref(null)
 const shareImage = ref('')
 const scrollContainer = ref(null)
 const avatarMenu = ref(null)
+const filterScroll = ref(null)
+const failedAvatars = ref(new Set())
+const firstFeed = ref(true)
+
+// 角色用数字 id，居民用 npc:id，与固定入口的 key 互不冲突。
+const filterItems = computed(() => [
+  { key: 'all', name: '全部', active: !moments.filterLiked && !moments.filterUser && moments.filterCharacterId === null },
+  { key: 'liked', name: '赞过', active: moments.filterLiked },
+  { key: 'me', name: '我', avatar: userAvatar.value, active: moments.filterUser },
+  ...moments.charactersWithPosts.map(ch => ({
+    key: ch.author,
+    name: ch.display_name,
+    avatar: ch.avatar_path,
+    npc: ch.author_type === 'npc',
+    active: moments.filterCharacterId === ch.author,
+  })),
+])
+
+function selectFilter(key) {
+  firstFeed.value = false
+  if (key === 'all') moments.resetFilters()
+  else if (key === 'liked') moments.toggleFilterLiked()
+  else if (key === 'me') moments.toggleFilterUser()
+  else moments.setFilter(key)
+}
+
+// 从角色菜单跳转或重置筛选时，让当前作者保持在横向可视范围内。
+watch([() => moments.filterCharacterId, () => moments.charactersWithPosts.length], ([id], [previousId]) => {
+  const strip = filterScroll.value
+  if (!strip) return
+  if (id === null) {
+    if (previousId !== null) strip.scrollLeft = 0
+    return
+  }
+  const author = strip.querySelector('.filter-item.active:not(.filter-liked)')
+  if (!author) return
+  const left = author.offsetLeft - strip.scrollLeft
+  if (left < 6) strip.scrollLeft += left - 6
+  else if (left + author.offsetWidth > strip.clientWidth - 6) strip.scrollLeft += left + author.offsetWidth - strip.clientWidth + 6
+}, { flush: 'post' })
 
 // 筛选条能横向滚动时，鼠标停在上面滚到两端也不带动页面
 function onFilterWheel(e) {
@@ -213,7 +259,7 @@ onMounted(async () => {
   if (characterId) moments.setFilter(characterId)
   await chat.loadCharacters()
   await loadUserConfig()
-  await loadUserAvatar()   // 评论区用户头像
+  await loadUserAvatar()   // 筛选栏和评论区共用用户头像
   await moments.loadPosts()
   // 显式标记已读：兜底防止 loadPosts 因 loading guard 跳过内部 markSeen
   moments.markSeen()
@@ -289,6 +335,9 @@ async function triggerGenerate(c) {
 
 <style scoped>
 .moments-view {
+  --moment-accent-ink: color-mix(in srgb, var(--accent-hover) 68%, var(--text-primary));
+  --moment-muted: color-mix(in srgb, var(--text-secondary) 64%, var(--text-primary));
+  --moment-popover: color-mix(in srgb, var(--bg-secondary) 80%, var(--popover-bg));
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -297,6 +346,10 @@ async function triggerGenerate(c) {
   overflow: hidden;
   background: transparent;
   position: relative;
+}
+
+[data-theme="dark"] .moments-view {
+  --moment-accent-ink: var(--accent-light);
 }
 
 /* 顶栏 */
@@ -309,7 +362,7 @@ async function triggerGenerate(c) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--dur-interaction) var(--ease-standard);
   will-change: transform;
 }
 .header-hidden { transform: translateY(-100%); }
@@ -361,7 +414,7 @@ async function triggerGenerate(c) {
 .btn-post:hover:not(.is-disabled) {
   border: 2px solid rgba(var(--accent-rgb), 0.55);
   box-shadow: 0 3px 20px rgba(var(--accent-rgb), 0.10);
-  color: #a85545;
+  color: var(--moment-accent-ink);
   animation: waterflow 1s ease-in-out infinite;
 }
 
@@ -380,12 +433,7 @@ async function triggerGenerate(c) {
   top: 60px;
   right: 24px;
   z-index: 100;
-  /* 别硬编码白色：这里原先写死 rgba(255,255,255,.95)，暗夜主题下会变成一块白板，
-     而文字用的是 var(--text-secondary)（暗色下是浅色），于是白底浅字几乎看不见。
-     --popover-bg 就是为这种浮层准备的，亮色下取值与原来完全相同，暗色下自动切换。 */
-  background: var(--popover-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--moment-popover);
   border: 1px solid var(--glass-border);
   border-radius: 14px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
@@ -414,11 +462,12 @@ async function triggerGenerate(c) {
 .picker-avatar {
   width: 32px; height: 32px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 14px; font-weight: 700; flex-shrink: 0;
+  color: var(--on-accent); font-size: 14px; font-weight: 700; flex-shrink: 0;
 }
 
-.picker-fade-enter-active { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
-.picker-fade-leave-active { transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1); }
+.picker-fade-enter-active, .picker-fade-leave-active {
+  transition: opacity var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard);
+}
 .picker-fade-enter-from, .picker-fade-leave-to { opacity: 0; transform: translateY(-8px); }
 
 /* 内容区 */
@@ -437,98 +486,97 @@ async function triggerGenerate(c) {
   .moments-composer-wrap { max-width: 100%; }
 }
 
-/* 筛选条外层：与帖子列表同宽 */
+/* 筛选条与发帖区、帖子同宽，内边距给选中环和键盘焦点留出空间。 */
 .moments-filter-bar {
+  --avatar-size: 48px;
   max-width: 600px;
   margin: 0 auto;
-  padding: 0 0 14px 0;
 }
-
-/* 内层滚动容器：padding 给阴影和缩放留空间，负 margin 保持对齐 */
 .filter-scroll {
+  position: relative;
   display: flex;
-  gap: 12px;
+  gap: 14px;
   overflow-x: auto;
-  padding: 8px 6px;
-  margin: -8px -6px 0;
-  -webkit-overflow-scrolling: touch;
+  padding: 6px 6px 18px;
+  margin: 0 -6px;
+  scroll-padding-inline: 6px;
   scrollbar-width: none;
 }
 .filter-scroll::-webkit-scrollbar { display: none; }
-
-/* 所有头像（含「全部」）统一尺寸模型 */
-.filter-avatar {
-  flex-shrink: 0;
-  width: 54px;
-  height: 54px;
-  box-sizing: border-box;
-  border-radius: 50%;
+.filter-item {
+  flex: 0 0 var(--avatar-size);
+  min-width: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  overflow: hidden; /* 镇民立绘放大裁头时在圆框内裁切 */
+  gap: 8px;
   cursor: pointer;
-  opacity: 0.55;
-  border: 2px solid var(--glass-border);
-  font-size: 20px;
-  font-weight: 700;
-  color: #fff;
-  transition: opacity 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
   user-select: none;
-  background: #e07b6c;
+  text-align: center;
+  color: var(--moment-muted);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  font-weight: 500;
+  transition: color var(--dur-interaction) var(--ease-standard);
+}
+.filter-name {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-avatar {
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--bg-secondary);
+  color: var(--moment-accent-ink);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--glass-bg), var(--shadow-xs);
+  transition: transform var(--dur-interaction) var(--ease-spring),
+    box-shadow var(--dur-interaction) var(--ease-standard),
+    background-color var(--dur-interaction) var(--ease-standard),
+    color var(--dur-interaction) var(--ease-standard);
 }
 .filter-avatar-img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: top;
-  border-radius: inherit;
-  display: block;
 }
-/* 镇民头像是整张立绘：放大只取头部（与帖子头像的 250% 取顶同口径） */
 .filter-avatar-img.is-npc-portrait {
+  object-position: top;
   transform: scale(2.5);
   transform-origin: 50% 0;
 }
-.filter-avatar.active {
-  opacity: 1;
-  border-color: var(--accent);
-  transform: scale(1.08);
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
+.filter-symbol {
+  background: color-mix(in srgb, var(--bg-secondary) 70%, var(--glass-bg));
+  color: inherit;
+  box-shadow: var(--shadow-xs);
 }
-.filter-avatar:hover:not(.active) {
-  opacity: 0.85;
-  border-color: var(--text-secondary);
+.filter-liked { position: relative; margin-right: 10px; }
+.filter-liked::after {
+  content: '';
+  position: absolute;
+  right: -13px;
+  top: 9px;
+  height: calc(var(--avatar-size) - 18px);
+  width: 1px;
+  background: color-mix(in srgb, var(--text-secondary) 40%, transparent);
 }
-
-/* 「全部」按钮：只覆盖视觉属性，结构尺寸继承 .filter-avatar */
-.filter-all {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-size: 12px;
-  width: 54px;
-  height: 54px;
-  font-weight: 600;
-  opacity: 0.7;
+.filter-item.active { color: var(--moment-accent-ink); font-weight: 700; }
+.filter-item.active .filter-avatar {
+  box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--accent);
 }
-.filter-all.active {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-  opacity: 1;
-}
-
-/* 赞过筛选心形按钮 */
-.filter-heart {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  opacity: 0.7;
-}
-.filter-heart.active {
-  background: rgba(255, 77, 79, 0.12);
-  color: #ff4d6d;
-  border-color: #ff4d6d;
-  opacity: 1;
+.filter-item.active .filter-symbol { background: var(--accent); color: var(--on-accent); }
+.filter-item:focus-visible { outline-offset: 3px; border-radius: var(--radius-md); }
+@media (hover: hover) and (pointer: fine) {
+  .filter-item:hover:not(.active) .filter-avatar { transform: scale(1.08); }
+  .filter-item:hover { color: var(--moment-accent-ink); }
 }
 
 .moments-list {
@@ -539,16 +587,16 @@ async function triggerGenerate(c) {
   gap: 16px;
 }
 
-/* 卡片插入动画：新卡片从顶部滑入 */
-.post-enter-enter-active {
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-}
+/* 筛选时只过渡变化的帖子，保留仍在列表中的评论和草稿。 */
+.post-enter-enter-active,
 .post-enter-leave-active {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard);
 }
+.post-enter-leave-active { pointer-events: none; }
+.post-enter-leave-to { opacity: 0; }
 .post-enter-enter-from {
   opacity: 0;
-  transform: translateY(-20px);
+  transform: translateY(-8px);
 }
 
 /* 空态 */
@@ -588,7 +636,10 @@ async function triggerGenerate(c) {
   .topbar-actions .lib-gear { width: 30px; height: 34px; flex-shrink: 0; }
   .moments-feed { padding: 80px 10px 8px; }
   .moments-list { max-width: 100%; }
-  .moments-filter-bar { max-width: 100%; padding: 0 0 6px 0; }
+  .moments-filter-bar { max-width: 100%; --avatar-size: 42px; }
+  .filter-scroll { gap: 12px; padding-bottom: 14px; }
+  .filter-item { flex-basis: 44px; gap: 6px; }
+  .filter-liked::after { right: -12px; }
   .picker-dropdown { right: 12px; }
 }
 </style>

@@ -4,7 +4,7 @@
     <div class="moment-header">
       <div
         class="moment-avatar avatar-wiggle"
-        :class="{ 'is-user': isUserPost, 'is-clickable': post.character_id }"
+        :class="{ 'is-clickable': post.character_id }"
         :role="post.character_id ? 'button' : undefined"
         :tabindex="post.character_id ? 0 : undefined"
         :aria-label="post.character_id ? `${headerName}的角色操作` : undefined"
@@ -24,16 +24,21 @@
         <span v-else>{{ headerName?.charAt(0) }}</span>
       </div>
       <div class="moment-header-info">
-        <span class="moment-name">{{ headerName }}</span>
-        <span class="moment-time">{{ formatTime(post.created_at) }}</span>
+        <span class="moment-name" :title="headerName">{{ headerName }}</span>
+        <span v-if="post.created_at" class="moment-time">{{ formatTime(post.created_at) }}</span>
       </div>
-      <!-- ⋮ 菜单按钮 -->
       <div class="moment-more-wrap">
-        <div class="moment-more-btn" @click.stop="showMenu = !showMenu">
-          <svg viewBox="0 0 1024 1024" width="18" height="18" fill="currentColor">
-            <path d="M427.976 206.117c0.728 46.398 38.94 83.429 85.337 82.701 46.406-0.717 83.438-38.928 82.71-85.326-0.726-46.407-38.927-83.438-85.334-82.71-46.41 0.728-83.43 38.928-82.713 85.335z m0 614.402c0.728 46.396 38.94 83.427 85.337 82.7 46.406-0.718 83.438-38.929 82.71-85.327-0.726-46.407-38.927-83.438-85.334-82.71-46.41 0.73-83.43 38.928-82.713 85.337z m0-307.206c0.728 46.407 38.94 83.438 85.337 82.71 46.406-0.73 83.438-38.927 82.71-85.336-0.726-46.396-38.927-83.428-85.334-82.71-46.41 0.73-83.43 38.929-82.713 85.336z" />
+        <linshe-button
+          variant="link" tone="muted" touch-target
+          aria-label="更多操作" :aria-expanded="showMenu"
+          @click.stop="showMenu = !showMenu"
+        >
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
+            <circle cx="4.5" cy="12" r="1.8" />
+            <circle cx="12" cy="12" r="1.8" />
+            <circle cx="19.5" cy="12" r="1.8" />
           </svg>
-        </div>
+        </linshe-button>
         <Transition name="menu-pop">
           <div v-if="showMenu" class="moment-dropdown">
             <div class="moment-dropdown-item" role="button" tabindex="0" @click.stop="startEdit" @keydown.enter.prevent="startEdit" @keydown.space.prevent="startEdit">
@@ -172,53 +177,48 @@
 
     <!-- 底部操作栏 -->
     <div class="moment-actions">
-      <div class="action-btn like-btn" :class="{ active: post.liked, 'like-burst': likeBursting }" role="button" tabindex="0" @click="onLike" @keydown.enter.prevent="onLike" @keydown.space.prevent="onLike">
-        <svg viewBox="0 0 24 24" width="18" height="18" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <linshe-button
+        variant="link" :tone="post.liked ? 'default' : 'muted'" touch-target
+        :class="{ 'like-burst': likeBursting }"
+        aria-label="点赞" :aria-pressed="!!post.liked"
+        @click="onLike"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
         </svg>
-        <!-- <span v-if="post.like_count > 0">{{ post.like_count }}</span> -->
-      </div>
-      <div class="action-btn" :class="{ active: showReplyInput }" role="button" tabindex="0" @click="onReplyClick" @keydown.enter.prevent="onReplyClick" @keydown.space.prevent="onReplyClick">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      </linshe-button>
+      <linshe-button
+        variant="link" :tone="showReplyInput ? 'default' : 'muted'" touch-target
+        aria-label="写评论" :aria-expanded="showReplyInput"
+        @click="onReplyClick"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
         </svg>
         <span v-if="(post.comment_count || 0) > 0">{{ post.comment_count }}</span>
-      </div>
-      <div class="action-btn share-btn" role="button" tabindex="0" @click="onShare" @keydown.enter.prevent="onShare" @keydown.space.prevent="onShare">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      </linshe-button>
+      <linshe-button variant="link" tone="muted" touch-target class="share-btn" aria-label="分享" @click="onShare">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="18" cy="5" r="3" />
           <circle cx="6" cy="12" r="3" />
           <circle cx="18" cy="19" r="3" />
           <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
           <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
         </svg>
-      </div>
+      </linshe-button>
     </div>
 
     <!-- 评论区域：点某条评论可针对它回复（被回复的作者会回评），输入 @ 可点名角色 -->
     <div v-if="comments.length > 0" class="comments-section">
-      <!-- 始终可见：最早 2 条 -->
-      <div class="comments-list">
-        <div v-for="group in visibleThreads" :key="group.comment.id" class="comment-group">
-          <moment-comment-item :comment="group.comment" :post="post" @reply="onReplyToComment" />
-          <div v-if="group.replies.length > 0" class="comment-replies">
-            <moment-comment-item
-              v-for="reply in group.replies"
-              :key="reply.id"
-              :comment="reply"
-              :post="post"
-              @reply="onReplyToComment"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- 超出部分：max-height 动画展开 -->
-      <div class="expand-wrapper" :class="{ open: expanded }">
-        <div v-if="hiddenCount > 0" class="comments-list">
-          <div v-for="group in hiddenThreads" :key="group.comment.id" class="comment-group">
+      <CollapseTransition
+        v-for="(threads, index) in commentSections"
+        :key="index"
+        :show="threads.length > 0 && (index === 0 || expanded)"
+      >
+        <div class="comments-list">
+          <div v-for="group in threads" :key="group.comment.id" class="comment-group">
             <moment-comment-item :comment="group.comment" :post="post" @reply="onReplyToComment" />
-            <div v-if="group.replies.length > 0" class="comment-replies">
+            <div v-if="group.replies.length" class="comment-replies">
               <moment-comment-item
                 v-for="reply in group.replies"
                 :key="reply.id"
@@ -229,22 +229,19 @@
             </div>
           </div>
         </div>
+      </CollapseTransition>
+      <div v-if="hiddenCount > 0" class="comment-fold-row">
+        <linshe-button variant="link" tone="muted" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">
+          <svg class="fold-chevron" :class="{ expanded }" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+          {{ expanded ? '收起评论' : `展开其余 ${hiddenCount} 条评论` }}
+        </linshe-button>
       </div>
-
-      <!-- 展开按钮：点它 = 展开评论区 + 打开输入框 -->
-      <div
-        v-if="hiddenCount > 0 && !expanded"
-        class="comment-expand-btn"
-        role="button"
-        tabindex="0"
-        @click="expandAndReply"
-        @keydown.enter.prevent="expandAndReply"
-        @keydown.space.prevent="expandAndReply"
-      >展开剩余 {{ hiddenCount }} 条评论</div>
     </div>
 
     <!-- 回复输入：楼中楼回复时顶部显示目标；@ 按钮或手打 @ 唤起角色点名面板 -->
-    <div class="reply-input-wrapper" :class="{ open: showReplyInput }">
+    <div class="reply-input-wrapper" :class="{ open: showReplyInput }" :inert="!showReplyInput">
       <div v-if="replyTarget" class="reply-target-chip">
         <span class="chip-label">回复 {{ replyTargetName }}</span>
         <div
@@ -321,6 +318,7 @@ import LinsheButton from './ui/LinsheButton.vue'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import LinsheInput from './ui/LinsheInput.vue'
 import MomentCommentItem from './MomentCommentItem.vue'
+import CollapseTransition from './CollapseTransition.vue'
 import { groupMomentComments } from '../utils/momentComments.js'
 import { extractMomentImageRequest, stripMomentImageRequest, appendMomentImageRequest } from '../utils/momentImageRequest.js'
 import { emitMomentLikeEnabled } from '../utils/characterReactionProducers.js'
@@ -337,7 +335,7 @@ const isMobile = inject('isMobile')
 const confirmFn = inject('confirm')
 const toastFn = inject('toast', null)
 
-const MAX_VISIBLE = 2
+const COLLAPSED_THREADS = 2
 const showReplyInput = ref(false)
 const expanded = ref(true)
 const showMenu = ref(false)
@@ -386,12 +384,12 @@ function onReplyToComment(comment) {
   if (!comment) return
   // 点自己（用户）的评论不再嵌套指定目标，回复帖主/评论区的上下文由后端兜底
   replyTarget.value = comment
-  openAll()
+  openReplyInput()
 }
 
 function clearReplyTarget() {
   replyTarget.value = null
-  if (!isMobile) commentInput.value?.focus()
+  if (!isMobile?.value) commentInput.value?.focus()
 }
 
 // ── @ 点名：输入末尾「@过滤词」时唤起候选面板（朋友圈不提供 @全体）──
@@ -405,7 +403,7 @@ function applyMentionOption(opt) {
   if (!opt || opt.isAll) return
   commentText.value = applyMentionText(commentText.value, opt.display_name)
   mention.close()
-  if (!isMobile) commentInput.value?.focus()
+  if (!isMobile?.value) commentInput.value?.focus()
 }
 
 // @ 按钮：在输入末尾补一个「@」唤起点名面板；已有「@过滤词」时只重开面板不重复追加
@@ -415,7 +413,7 @@ function onMentionButton() {
     commentText.value = base ? `${base} @` : '@'
   }
   mention.sync(commentText.value)
-  if (!isMobile) commentInput.value?.focus()
+  if (!isMobile?.value) commentInput.value?.focus()
 }
 
 function onEnterKey() {
@@ -434,14 +432,15 @@ function onEscapeKey() {
   closeReplyInput()
 }
 
-const commentThreads = computed(() => groupMomentComments(comments.value))
-const visibleThreads = computed(() => commentThreads.value.slice(0, MAX_VISIBLE))
-const hiddenThreads = computed(() => commentThreads.value.slice(MAX_VISIBLE))
-const hiddenCount = computed(() => hiddenThreads.value.reduce(
+// 默认展示完整对话。手动收起时以主评论为界，保留同一组里的全部回复。
+const commentSections = computed(() => {
+  const threads = groupMomentComments(comments.value)
+  return [threads.slice(0, COLLAPSED_THREADS), threads.slice(COLLAPSED_THREADS)]
+})
+const hiddenCount = computed(() => commentSections.value[1].reduce(
   (count, group) => count + 1 + group.replies.length,
   0
 ))
-
 
 // 带原始下标的可见配图：加载失败按下标剔除，多图翻看与灯箱都基于这个顺序
 const visibleImages = computed(() => {
@@ -636,39 +635,25 @@ if (comments.value.length === 0) {
   })
 }
 
-// 💬 按钮：toggle——展开时同时开评论区+输入框，收起时全关
-async function onReplyClick() {
-  if (showReplyInput.value) {
-    closeAll()
-  } else {
-    openAll()
-  }
+// 编辑回复和阅读评论相互独立，关闭输入框不改变评论展开状态。
+function onReplyClick() {
+  if (showReplyInput.value) closeReplyInput()
+  else openReplyInput()
 }
 
-// "展开剩余 N 条" 按钮：展开 + 打开输入框
-async function expandAndReply() {
-  openAll()
-}
-
-async function openAll() {
-  expanded.value = true
+async function openReplyInput() {
   showReplyInput.value = true
-  if (!isMobile) {
+  if (!isMobile?.value) {
     await nextTick()
     commentInput.value?.focus()
   }
 }
 
-function closeAll() {
-  expanded.value = false
+function closeReplyInput() {
   showReplyInput.value = false
   commentText.value = ''
   replyTarget.value = null
   mention.close()
-}
-
-function closeReplyInput() {
-  closeAll()
 }
 
 async function sendComment() {
@@ -695,7 +680,7 @@ async function sendComment() {
   commentText.value = ''
   replyTarget.value = null
   mention.close()
-  if (!isMobile) commentInput.value?.focus()
+  if (!isMobile?.value) commentInput.value?.focus()
 
   expanded.value = true
   try {
@@ -811,43 +796,37 @@ function formatTime(iso) {
 
 <style scoped>
 .moment-card {
+  --card-padding: 20px;
+  --avatar-size: 46px;
+  --media-gap: 13px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  padding: 20px;
-  box-shadow: var(--glass-shadow);
-  transition: box-shadow 0.2s ease;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm), var(--shadow-hard-sm);
 }
-
-@media (max-width: 767px) {
-  .moment-card { padding: 15px; }
-}
-.moment-card:hover { box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06); }
 
 .moment-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 11px;
+  margin-bottom: 13px;
 }
 .moment-avatar {
-  width: 55px; height: 55px; border-radius: 50%;
-  background: #e07b6c;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 3.5px rgba(var(--accent-rgb), 0.39);
   display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 22px; font-weight: 700; flex-shrink: 0;
+  color: var(--on-accent); font-size: 18px; font-weight: 700; flex-shrink: 0;
   overflow: hidden; /* 镇民立绘放大裁头时在圆框内裁切 */
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 .moment-avatar.is-clickable { cursor: pointer; }
-.moment-avatar.is-clickable:hover {
-  transform: scale(1.08);
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
-}
-/* 用户自己的帖子：头像走本地配置，加一圈主题描边与评论区「我」同口径 */
-.moment-avatar.is-user { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.3); }
-
+.moment-avatar.is-clickable:hover { transform: scale(1.08); }
 .moment-avatar-img {
   width: 100%; height: 100%;
   object-fit: cover;
@@ -861,32 +840,36 @@ function formatTime(iso) {
   transform-origin: 50% 0;
 }
 .moment-header-info {
-  display: flex; flex-direction: column; gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .moment-name {
-  font-size: 15px; font-weight: 600; color: var(--text-bright);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moment-time {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
-/* 右上角 ⋮ 菜单 */
-.moment-more-wrap { margin-left: auto; position: relative; }
-.moment-more-btn {
-  width: 32px; height: 32px;
-  border-radius: 8px; border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  transition: all 0.15s;
+.moment-more-wrap {
+  position: relative;
+  display: flex;
+  margin: -4px -10px -4px auto;
 }
-.moment-more-btn:hover { background: rgba(0,0,0,0.06); color: var(--text-bright); }
 .moment-dropdown {
   position: absolute; top: 100%; right: 0;
   margin-top: 4px;
   min-width: 120px;
-  /* 浮层背景走主题变量：硬编码白色会让暗夜主题下变成白板 + 浅字 */
-  background: var(--popover-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--moment-popover);
   border: 1px solid var(--glass-border);
   border-radius: 10px;
   box-shadow: 0 4px 20px rgba(0,0,0,0.1);
@@ -906,22 +889,22 @@ function formatTime(iso) {
 }
 .moment-dropdown-item svg { flex-shrink: 0; color: var(--text-secondary); }
 .moment-dropdown-item.danger svg { color: var(--danger); }
-.moment-dropdown-item:hover { background: rgba(0,0,0,0.05); }
+.moment-dropdown-item:hover { background: var(--tint-subtle); }
 .moment-dropdown-item.danger { color: var(--danger); }
 .moment-dropdown-item.danger:hover { background: rgba(255,77,79,0.06); }
 
 /* 下拉动画 */
-.menu-pop-enter-active { transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1); }
-.menu-pop-leave-active { transition: all 0.1s cubic-bezier(0.4, 0, 0.2, 1); }
+.menu-pop-enter-active, .menu-pop-leave-active {
+  transition: opacity var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard);
+}
 .menu-pop-enter-from, .menu-pop-leave-to { opacity: 0; transform: translateY(-4px); }
 
-.moment-time {
-  font-size: 12px; color: var(--text-secondary);
-}
-
 .moment-content {
-  font-size: 14px; line-height: 1.8; color: var(--text-primary);
-  white-space: pre-wrap; word-break: break-word;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 内联编辑文字 */
@@ -937,11 +920,11 @@ function formatTime(iso) {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 15px;
+  margin-top: var(--media-gap);
   margin-bottom: 14px;
   padding: 26px 16px;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--glass-bg);
   color: var(--text-secondary);
 }
@@ -952,18 +935,17 @@ function formatTime(iso) {
 
 /* 单图 */
 .moment-images {
-  margin-bottom: 14px;
-  border-radius: 12px;
+  margin-top: var(--media-gap);
+  margin-bottom: 18px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .moment-img {
+  display: block;
   width: 100%;
-  max-height: 400px;
-  object-fit: cover;
-  border-radius: 8px;
+  border-radius: inherit;
   cursor: pointer;
-  margin-top: 15px;
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-interaction) var(--ease-standard);
 }
 .moment-img:hover { transform: scale(1.02); }
 
@@ -975,7 +957,7 @@ function formatTime(iso) {
   width: 100%;
   aspect-ratio: var(--deck-ar, 4 / 3);
   max-height: 520px;
-  margin-top: 15px;
+  margin-top: var(--media-gap);
   /* 底部给沉到相片下方的张数角标留出血空间 */
   margin-bottom: 34px;
   touch-action: pan-y;
@@ -1063,72 +1045,67 @@ function formatTime(iso) {
 }
 
 .moment-actions {
-  display: flex; gap: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* 44px 点击区向上下留白延伸，图标仍按原来的 30px 行高居中。 */
+  box-sizing: content-box;
+  height: 30px;
   padding-top: 8px;
   border-top: 1px solid var(--glass-border);
 }
-.action-btn {
-  display: flex; align-items: center; gap: 4px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px; font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  user-select: none;
-}
-.action-btn:hover { background: rgba(255, 255, 255, 0.28); color: var(--text-bright); }
-.action-btn.active { color: var(--accent); }
-.action-btn.share-btn { margin-left: auto; }
+.share-btn { margin-left: auto; }
 
 .comments-section {
-  border-top: 1px solid var(--glass-border);
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--bg-sunken) 90%, var(--border-strong));
+  border-radius: var(--radius-md);
 }
-.comments-list {
-  display: flex; flex-direction: column; gap: 8px;
-  margin-bottom: 12px;
-}
-/* 单条评论（含评论人头像）皮肤在 MomentCommentItem.vue */
-.comment-group + .comment-group { margin-top: 8px; }
 .comment-replies {
-  display: flex; flex-direction: column; gap: 4px;
-  margin-top: 4px; padding-left: 16px;
-  border-left: 1px solid var(--glass-border);
+  position: relative;
+  padding-left: 22px;
 }
-
-/* 评论展开动画：max-height 过渡 */
-.expand-wrapper {
-  overflow: hidden;
-  max-height: 0;
-  transition: max-height 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  opacity: 0;
+.comment-replies::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 0;
+  width: 8px;
+  height: 16px;
+  border: solid var(--border-strong);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 6px;
 }
-.expand-wrapper.open {
-  max-height: 2600px;
-  opacity: 1;
+.comment-fold-row {
+  display: flex;
+  margin: 4px 0 4px 28px;
 }
-
-.comment-expand-btn {
-  display: block; width: 100%;
-  padding: 6px 0; margin-top: 4px;
-  border: none; border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px; font-weight: 500; cursor: pointer;
-  transition: all 0.15s;
-  text-align: center; user-select: none;
+.fold-chevron { transition: transform var(--dur-interaction) var(--ease-standard); }
+.fold-chevron.expanded { transform: rotate(180deg); }
+@media (max-width: 767px) {
+  .moment-card {
+    --card-padding: 15px;
+    --avatar-size: 40px;
+    --media-gap: 10px;
+  }
+  .moment-header { gap: 10px; margin-bottom: 11px; }
+  .moment-name { font-size: 16px; }
+  .comments-section { padding: 6px 10px; }
+  .comment-replies { padding-left: 18px; }
+  .comment-replies::before { left: 8px; width: 6px; }
+  .comment-fold-row { margin: 6px 0 6px 25px; }
 }
-.comment-expand-btn:hover { color: var(--accent); background: rgba(var(--accent-rgb), 0.05); }
+@media (max-width: 356px) {
+  .moment-card { --card-padding: 12px; --avatar-size: 36px; }
+}
 
 .comment-input-row {
   display: flex; gap: 8px; align-items: center;
 }
 .comment-input {
   flex: 1;
-  padding: 8px 12px;
+  min-width: 0;
 }
 /* @ 按钮皮肤由 LinsheButton(variant="icon") 提供，这里只保留布局属性 */
 .comment-mention-btn {
@@ -1143,9 +1120,9 @@ function formatTime(iso) {
   overflow: hidden;
   max-height: 0;
   opacity: 0;
-  transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.22s cubic-bezier(0.2, 1, 0.2, 1),
-              margin-top 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: max-height var(--dur-interaction) var(--ease-standard),
+              opacity var(--dur-interaction) var(--ease-standard),
+              margin-top var(--dur-interaction) var(--ease-standard);
   margin-top: 0;
   position: relative;
 }
@@ -1167,7 +1144,7 @@ function formatTime(iso) {
   border-radius: 999px;
   background: rgba(var(--accent-rgb), 0.08);
   font-size: 12px;
-  color: var(--accent-hover);
+  color: var(--moment-accent-ink);
 }
 .reply-target-chip .chip-label {
   max-width: 200px;
