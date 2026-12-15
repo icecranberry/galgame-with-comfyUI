@@ -1,0 +1,82 @@
+[
+  {
+    "_id": "EchoStationIntro",
+    "name": "回声站 · 零点来信",
+    "actors": [
+      { "_id": "stationReporter1", "name": "许宁", "type": "investigator", "img": "modules/echo-station/reporter.svg",
+        "flags": { "linshe": { "actions": [
+          { "id": "echoPulse", "name": "回声脉冲", "kind": "echo", "formula": "1d6+2", "test": { "skill": "侦查", "difficulty": "regular", "dice": "d20", "mode": "normal" } },
+          { "id": "echoWarmth", "name": "暖光", "kind": "heal", "formula": "1d4", "test": null }
+        ] } },
+        "system": { "attributes": { "DEX": 65 }, "hp": 11, "san": 60, "mp": 12, "skills": { "侦查": 70, "聆听": 50, "图书馆": 55 } },
+        "items": [{ "_id": "notebook", "name": "带磁带的采访机", "type": "gear" }] },
+      { "_id": "stationOperator1", "name": "周遥", "type": "investigator", "img": "modules/echo-station/operator.svg",
+        "system": { "attributes": { "DEX": 55 }, "hp": 12, "san": 65, "mp": 13, "resistances": { "echo": 50 }, "skills": { "侦查": 45, "聆听": 75, "图书馆": 60 } },
+        "items": [{ "_id": "schedule", "name": "停运前的时刻表", "type": "gear" }] }
+    ],
+    "journal": [
+      { "_id": "stationBriefing1", "name": "值班簿", "ownership": { "default": 2 }, "pages": [
+        { "_id": "arrival", "name": "今夜的委托", "type": "text", "text": { "format": 1, "content": "<h3>回声站停运第七年</h3><p>许宁接到一通电话。故去多年的父亲让她在零点十三分以前赶到车站，替他寄一封信。同行的周遥记得，那天夜里，最后一班列车根本没有进站。</p><p>双击地图上的菱形标注阅读资料。守秘人将任意调查员拖到左边的售票窗或右边的广播室旁，点击上方的「调查」寻找线索。</p><p>两条线索集齐后，带上信回到中央的红色邮筒旁，再点「调查」。</p>" } },
+        { "_id": "reference", "name": "桌面操作", "type": "text", "text": { "format": 1, "content": "<p>滚轮缩放，拖空白处平移，点击门上的「关」打开通道。双击棋子查看技能或物品。若有同伴，可在角色面板分配玩家席位。</p><p>在角色卡的「自由检定」里试试侦查，五版角色选调查。正式找线索时请靠近标注，点击地图上方的「调查」。也可以在资料面板抽取站台动静。</p>" } }
+      ] },
+      { "_id": "stationTicket001", "name": "被划掉的车次", "ownership": { "default": 2 }, "pages": [
+        { "_id": "ticket", "name": "售票窗", "type": "text", "text": { "format": 1, "content": "售票员的椅子还对着窗口。一张车票夹在玻璃缝里，日期印成了明天。数字 13 上有很深的划痕。" } }
+      ] },
+      { "_id": "stationRadio0001", "name": "没有电源的收音机", "ownership": { "default": 2 }, "pages": [
+        { "_id": "radio", "name": "广播室", "type": "text", "text": { "format": 1, "content": "指针每隔十三秒动一下。喇叭里有潮水声，仔细听，那好像是小孩在念一封信。" } }
+      ] }
+    ],
+    "scenes": [{
+      "_id": "echoPlatform0001", "name": "回声站 · 候车厅", "active": true, "width": 1600, "height": 960,
+      "background": { "src": "modules/echo-station/hall.svg" },
+      "grid": { "type": 1, "size": 80, "distance": 1.5, "units": "米" },
+      "flags": { "echo-station": { "discovered": [] }, "linshe": { "animateBackdrop": true, "lightVision": true, "transition": 1, "caption": "候车厅 · 停运第七年" } },
+      "environment": { "darknessLevel": 0.68 },
+      "tokens": [
+        { "_id": "stationX", "name": "许宁", "actorId": "stationReporter1", "actorLink": true, "x": 640, "y": 720, "width": 1, "height": 1 },
+        { "_id": "stationZ", "name": "周遥", "actorId": "stationOperator1", "actorLink": true, "x": 880, "y": 720, "width": 1, "height": 1 }
+      ],
+      "walls": [
+        { "_id": "track", "c": [80,240,1520,240] },
+        { "_id": "outerLeft", "c": [80,240,80,880] }, { "_id": "outerRight", "c": [1520,240,1520,880] },
+        { "_id": "base", "c": [80,880,1520,880] },
+        { "_id": "office1", "c": [480,240,480,400] }, { "_id": "office2", "c": [480,560,480,640] },
+        { "_id": "office3", "c": [80,640,480,640] }, { "_id": "officeDoor", "c": [480,400,480,560], "door": 1, "ds": 0 },
+        { "_id": "studio1", "c": [1120,240,1120,400] }, { "_id": "studio2", "c": [1120,560,1120,640] },
+        { "_id": "studio3", "c": [1120,640,1520,640] }, { "_id": "studioDoor", "c": [1120,400,1120,560], "door": 1, "ds": 0 }
+      ],
+      "lights": [
+        { "_id": "lamp1", "name": "售票窗 · 旧台灯", "x": 376, "y": 390, "config": { "bright": 1.6, "dim": 6.6, "color": "#ff9936", "alpha": 0.72, "animation": { "type": "torch", "speed": 3 } } },
+        { "_id": "lamp2", "name": "广播室 · 短波", "x": 1416, "y": 390, "config": { "bright": 1.9, "dim": 8.5, "color": "#36caff", "alpha": 0.62, "animation": { "type": "wave", "speed": 4 } } },
+        { "_id": "lamp3", "name": "零点来信", "x": 800, "y": 520, "config": { "bright": 1.2, "dim": 5.2, "color": "#ff8335", "alpha": 0.54, "animation": { "type": "vortex", "speed": 3 } } },
+        { "_id": "lamp4", "name": "站台 · 旧灯牌", "x": 800, "y": 192, "config": { "bright": 4.7, "dim": 9.8, "color": "#76ebff", "alpha": 0.13 } },
+        { "_id": "lamp5", "name": "月色", "x": 800, "y": 846, "rotation": 180, "config": { "bright": 1.5, "dim": 7, "angle": 125, "color": "#44adc9", "alpha": 0.34 } }
+      ],
+      "sounds": [
+        { "_id": "stationReceiver1", "name": "收音机", "x": 1320, "y": 460, "radius": 8, "volume": 0.6,
+          "path": "modules/echo-station/receiver.ogg", "walls": false, "muffledEffect": { "type": "lowpass", "intensity": 6 },
+          "reverb": 0.2, "easing": true, "repeat": true }
+      ],
+      "regions": [
+        { "_id": "ticketRoom", "name": "售票窗前", "shapes": [{ "type": "rectangle", "x": 160, "y": 440, "width": 240, "height": 160 }],
+          "behaviors": [{ "_id": "ticketHint", "name": "纸声", "type": "echo-station.atmosphere",
+            "system": { "site": "ticket", "hint": "窗口里传出撕票声，玻璃后面却空无一人。可在此调查。" } }] },
+        { "_id": "radioRoom", "name": "广播台前", "shapes": [{ "type": "rectangle", "x": 1200, "y": 440, "width": 240, "height": 160 }],
+          "behaviors": [{ "_id": "radioHint", "name": "电流声", "type": "echo-station.atmosphere",
+            "system": { "site": "radio", "hint": "广播台的指针轻轻一跳。耳机里有一个声音在数秒。可在此调查。" } }] }
+      ],
+      "notes": [
+        { "_id": "brief", "entryId": "stationBriefing1", "x": 800, "y": 635, "text": "值班簿" },
+        { "_id": "ticket", "entryId": "stationTicket001", "x": 280, "y": 545, "text": "售票窗" },
+        { "_id": "radio", "entryId": "stationRadio0001", "x": 1320, "y": 545, "text": "广播室" }
+      ]
+    }],
+    "tables": [{ "_id": "stationNoise0001", "name": "站台动静", "formula": "1d4", "replacement": true, "results": [
+      { "_id": "bell", "range": [1,1], "text": "檐下的铜铃无风自响。" },
+      { "_id": "snow", "range": [2,2], "text": "广播里传来一阵很远的海浪声。" },
+      { "_id": "clock", "range": [3,3], "text": "墙上的钟往回走了一秒。" },
+      { "_id": "step", "range": [4,4], "text": "站台上出现了一排湿漉漉的小脚印。" }
+    ] }],
+    "macros": [{ "_id": "stationListen001", "name": "试掷百分骰", "type": "chat", "command": "/r 1d100" }]
+  }
+]

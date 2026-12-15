@@ -3,7 +3,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pictureVersions = new Map();
   const image = value => /^\/(?:images|avatars|game-media)\/[\w./%?=& -]+$/.test(value || '')
-    ? pictureVersions.get(value.split('?')[0]) || value : '';
+    ? pictureVersions.get(value.split('?')[0]) || value : /^\.\/(?:ridge\/[1-5]|sets\/s\d+_[a-z_]+)\.webp$/.test(value) ? value : '';
   function refreshPicture({ base, url }) {
     if (!url || url.split('?')[0] !== base || !image(url)) return;
     pictureVersions.set(base, url);
@@ -19,6 +19,9 @@
   const ranks = { critical: '大成功', extreme: '极难成功', hard: '困难成功', regular: '普通成功', failure: '失败', fumble: '大失败' };
   const difficultyLabels = { regular: '普通', hard: '困难', extreme: '极难' };
   const modeLabels = { normal: '单骰', advantage: '优势', disadvantage: '劣势' };
+  const attributeLabels = { STR: '力量', CON: '体质', DEX: '敏捷', INT: '智力', POW: '意志', APP: '外貌', SIZ: '体型', EDU: '教育', WIS: '感知', CHA: '魅力' };
+  const rulesetNames = { coc7: '克苏鲁的呼唤 · 第七版', dnd5e: '龙与地下城 · 第五版' };
+  const signed = value => `${value >= 0 ? '+' : '−'}${Math.abs(value)}`;
   const button = (action, label, cls = '', attributes = '') => `<button type="button" data-action="${action}" class="${cls}" ${attributes}>${label}</button>`;
   function avatar(c) {
     const src = image(c.avatar || c.avatar_path || c.standing || c.standing_url);
@@ -35,29 +38,40 @@
     const rank = Object.keys(ranks).find(k => ranks[k] === match[5] || k === match[5]) || 'failure';
     return { name: match[1], skillName: match[2], value: Number(match[3]), target: Number(match[4]), rank, success: rank === 'critical' || (Number(match[3]) <= Number(match[4]) && !['failure', 'fumble'].includes(rank)) };
   }
-  const diceNotation = roll => `${roll.kind === 'pool' && roll.rolls.length > 1 ? roll.rolls.length : ''}D${roll.sides || 100}`;
+  const diceName = dice => dice === 'd20' ? '二十面骰 D20' : '百分骰 D100';
   const resultLabel = roll => !roll.success && !['failure', 'fumble'].includes(roll.rank) ? '未达难度' : ranks[roll.rank];
+  function rollSelection(roll, rolling) {
+    const helper = roll.assist ? `<span class="roll-assist">${esc(roll.assist.actor)} 协助</span>` : '';
+    if (roll.bonusRolls) {
+      const values = rolling ? '' : ` · ${esc(roll.bonusRolls.join('／'))}`;
+      return `${helper}<span>奖励骰取低${values}</span>`;
+    }
+    if (roll.sides === 20 && ['advantage', 'disadvantage'].includes(roll.mode)) {
+      return `${helper}<span>${roll.mode === 'advantage' ? '优势取高' : '劣势取低'}${rolling ? '' : ` · ${esc(roll.rolls.join('／'))}`}</span>`;
+    }
+    return helper ? `${helper}<span>抵消劣势，掷单骰</span>` : '';
+  }
   function rollCard(roll, secret = false, action = '', rolling = false) {
     const pool = roll.kind === 'pool';
     const d20 = roll.sides === 20 && !pool;
+    const dice = pool ? `${roll.rolls.length}D${roll.sides}` : diceName(d20 ? 'd20' : 'd100');
     const tone = rolling || pool ? '' : !roll.success ? 'failed' : ['critical', 'extreme'].includes(roll.rank) ? 'exceptional' : 'passed';
-    const face = rolling ? '—' : roll.value;
-    const score = rolling ? '—' : roll.total ?? roll.value;
-    const skillValue = Number.isFinite(roll.skill)
-      ? `（技能值 ${roll.skill}${roll.itemBonus ? '，含道具加成' : ''}）` : '';
+    const face = rolling ? '—' : esc(roll.value);
+    const score = rolling ? '—' : esc(roll.total ?? roll.value);
+    const skillValue = Number.isFinite(roll.skill) ? `（技能值 ${roll.skill}）` : '';
     const formula = d20
-      ? `<span class="roll-formula">骰面 ${face} ${roll.modifier >= 0 ? '+' : '−'} ${esc(roll.skillName)}修正 ${Math.abs(roll.modifier)}${skillValue || ' '}= ${score}</span>` : '';
-    const selection = d20 && ['advantage', 'disadvantage'].includes(roll.mode)
-      ? `<span>${modeLabels[roll.mode]}${rolling ? '' : ` · ${roll.rolls.join('／')}`}</span>` : '';
-    const itemBonus = roll.itemBonus ? `${esc(roll.itemBonus.itemName)} +${roll.itemBonus.bonus} · ` : '';
-    const checks = pool ? (rolling ? '' : roll.rolls.join(' + ')) :
-      `${formula}${selection}<span>${itemBonus}目标 ${roll.target}</span>`;
+      ? `<span class="roll-formula">骰面 ${face}，技能修正 ${signed(roll.modifier)}${skillValue}</span>` : '';
+    const itemBonus = roll.itemBonus ? `<span>已计入「${esc(roll.itemBonus.itemName)}」${signed(roll.itemBonus.bonus)}</span>` : '';
+    const difficulty = difficultyLabels[roll.difficulty];
+    const target = `${difficulty ? `${difficulty} · ` : ''}${d20 ? '合计 ≥' : '骰面 ≤'} ${esc(roll.target)}`;
+    const checks = pool ? (rolling ? '' : esc(roll.rolls.join(' + '))) :
+      `${rollSelection(roll, rolling)}${formula}${itemBonus}<span>${target}</span>`;
     const status = rolling ? '掷骰中…' : pool ? '' : roll.success ? '检定通过' : '检定未通过';
-    const label = pool ? '合计' : d20 ? '结算值' : '骰面';
+    const label = pool || d20 ? '合计' : '骰面';
     const key = rolling ? '' : ` data-roll-key="${esc(rollKey(roll))}"`;
     return `<article class="roll-card ${tone}"${key}>
       <div class="roll-card-copy">
-        <span class="roll-overline">${secret ? '暗骰 · ' : esc(roll.name) + ' · '}${diceNotation(roll)}</span>
+        <span class="roll-overline">${secret ? '暗骰 · ' : esc(roll.name) + ' · '}${esc(dice)}</span>
         <h3>${esc(roll.skillName)}</h3>
         <p>${checks}${status ? `<span>${status}</span>` : ''}</p>
       </div>
@@ -74,7 +88,36 @@
     return log.speakerRole === 'keeper' || (state?.mode === 'keeper' && log.speakerRole === 'player') ||
       (!log.speakerRole && log.speaker === 'KP');
   }
-  const speakerName = (name, keeper) => `${esc(name)}${keeper ? ' <span class="speaker-kp">KP</span>' : ''}`;
+  const speakerName = (name, keeper) => name === 'KP' ? '守秘人' : `${esc(name)}${keeper ? ' <span class="speaker-kp">守秘人</span>' : ''}`;
+  function itemUseNotice(state, actor, declaration) {
+    if (!declaration?.useItemId || declaration.roll) return '';
+    const item = actor.inventory?.find(i => i.id === declaration.useItemId) || state.partyInventory?.find(i => i.id === declaration.useItemId);
+    if (!item || !item.uses) return '<span>拟用道具已不可用</span>';
+    const bonus = item.effect?.skillBonus;
+    if (bonus && actor.skillBuffs?.[bonus.skill]) return `<span>已备好${esc(bonus.skill)}加值，无法再使用「${esc(item.name)}」</span>`;
+    const effects = itemEffects(item).join('，');
+    return `<span>将使用「${esc(item.name)}」${item.uses > 0 ? '一次' : ''}${effects ? ` · ${bonus ? '下次' : ''}${esc(effects)}` : ''}</span>`;
+  }
+  function actionDetails(state, log, declaration) {
+    const pending = declaration && declaration.logId === log.id && !declaration.roll ? declaration : null;
+    const skill = pending?.suggestedSkill || log.skillName;
+    const assist = pending ? pending.assist : log.assist;
+    if (!skill && !assist && !log.support && !pending?.useItemId) return '';
+    const actor = state.investigators.find(person => person.name === log.speaker);
+    if (!actor) return '';
+    const support = log.support;
+    const detail = support ? `协助你检定「${support.skill}」` : skill && `拟用${checkSkillLabel(skill, actor, state.ruleset)}`;
+    const summary = [actor.build?.occupation, detail].filter(Boolean).join(' · ');
+    return `<div class="action-details">${summary ? `<span>${esc(summary)}</span>` : ''}
+      ${assist ? `<span>${esc(assist.actor)} 提议协助 · ${esc(assist.method)}</span>` : ''}
+      ${support?.method && support.method !== log.action ? `<span>${esc(support.method)}</span>` : ''}
+      ${itemUseNotice(state, actor, pending)}</div>`;
+  }
+  function declarationSummary(state, declaration) {
+    const actor = state.investigators.find(person => person.name === declaration.actor);
+    const name = [actor.name, actor.build?.occupation].filter(Boolean).join(' · ');
+    return `<div class="field-note action-details"><strong>${esc(name)}</strong><span>${esc(declaration.reason)}</span>${itemUseNotice(state, actor, declaration)}</div>`;
+  }
   function actionControls(state, log) {
     const action = state.declaration;
     if (!action || action.logId !== log.id || action.roll) return '';
@@ -102,13 +145,14 @@
         ? state?.investigators.findIndex(c => c.name === log.speaker) ?? -1 : -1;
       const narration = ['scene', 'ending', 'encounter'].includes(log.kind);
       const checkRequest = log.kind === 'check' && log.speaker === 'KP';
+      const dialogue = ['clue', 'item', 'stat'].includes(log.kind) ? scenarioCopy(log.dialogue) : esc(log.dialogue);
       const color = characterIndex >= 0 ? colors[characterIndex % colors.length] : '#8b6a31';
       const speaker = checkRequest ? keeperName || '检定请求' : narration ? log.kind === 'ending' ? '幕落' : '环境' : log.speaker;
       const keeper = checkRequest ? Boolean(keeperName) : isKeeperLine(state, log);
       const secretCard = check && !check.logId && declaration.logId === log.id && !pendingRolls?.has(rollKey(check))
         ? rollCard(check, true, describeButton(declaration.logId, true)) : '';
       const illustration = job ? `<figure class="story-illustration">${picture(job, state.ended, pictureSource)}</figure>` : '';
-      return `<article class="log-entry ${esc(log.kind || 'dialogue')} ${narration ? 'is-narration' : ''}" style="--speaker-color:${color}" data-log-id="${esc(log.id || `pending-${index}`)}"><span class="log-speaker">${speakerName(speaker, keeper)}</span><div class="log-copy"><p>${esc(log.dialogue)}</p>${log.action ? `<span class="log-action">${esc(log.action)}</span>` : ''}${interactive ? actionControls(state, log) : ''}</div></article>${secretCard}${illustration}`;
+      return `<article class="log-entry ${esc(log.kind || 'dialogue')} ${narration ? 'is-narration' : ''}" style="--speaker-color:${color}" data-log-id="${esc(log.id || `pending-${index}`)}"><span class="log-speaker">${speakerName(speaker, keeper)}</span><div class="log-copy"><p>${dialogue}</p>${log.action ? `<span class="log-action">${esc(log.action)}</span>` : ''}${actionDetails(state, log, declaration)}${interactive ? actionControls(state, log) : ''}</div></article>${secretCard}${illustration}`;
     }).join('');
   }
   function picture(job, ended, source) {
@@ -137,7 +181,11 @@
         ? button('hud-actor', avatar(c) + '<span class="hud-actor-menu" aria-hidden="true">…</span>', 'hud-portrait hud-actor-trigger',
           `id="hud-actor-${esc(c.name)}" data-target="${esc(c.name)}" aria-label="打开${esc(c.name)}的操作面板" aria-haspopup="dialog"`)
         : `<div class="hud-portrait">${avatar(c)}${c.player ? '<span class="hud-you">你</span>' : ''}</div>`;
-      return `<article class="investigator ${c.outOfAction ? 'retired' : ''} ${c.san / c.maxSan < .3 ? 'san-critical' : ''}" style="--character-color:${colors[i % colors.length]}">${portrait}<div class="hud-details"><div class="investigator-name">${esc(c.name)}${c.outOfAction ? '<span>退场</span>' : c.insane ? '<span>疯狂</span>' : ''}</div><div class="meter-row"><span>HP</span><meter class="hp" min="0" max="${c.maxHp}" value="${c.hp}" aria-label="${esc(c.name)} HP"></meter><b>${c.hp}</b></div><div class="meter-row"><span>SAN</span><meter class="san" min="0" max="${c.maxSan}" value="${c.san}" aria-label="${esc(c.name)} SAN"></meter><b>${c.san}</b></div></div></article>`;
+      const meter = (label, key, max) => `<div class="meter-row"><span style="width:auto;white-space:nowrap">${label}</span>
+        <meter class="${key}" min="0" max="${esc(max)}" value="${esc(c[key])}" aria-label="${esc(c.name)} ${label}"></meter><b>${esc(c[key])}</b></div>`;
+      return `<article class="investigator ${c.outOfAction ? 'retired' : ''} ${c.san / c.maxSan < .3 ? 'san-critical' : ''}" style="--character-color:${colors[i % colors.length]}">${portrait}
+        <div class="hud-details"><div class="investigator-name" title="${esc(c.name)}" style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}${c.outOfAction ? '<span>退场</span>' : c.insane ? '<span>疯狂</span>' : ''}</div>
+          ${meter('生命', 'hp', c.maxHp)}${meter('理智', 'san', c.maxSan)}</div></article>`;
     }).join('');
   }
   const castExpressions = (assets, name) => Object.hasOwn(assets.characters, name) ? assets.characters[name] : {};
@@ -226,9 +274,9 @@
     }
   }
   const itemPresets = {
-    hp: { label: 'HP 变化', type: 'consumable', hp: true },
-    san: { label: 'SAN 变化', type: 'consumable', san: true },
-    recovery: { label: 'HP 和 SAN 变化', type: 'consumable', hp: true, san: true },
+    hp: { label: '生命变化', type: 'consumable', hp: true },
+    san: { label: '理智变化', type: 'consumable', san: true },
+    recovery: { label: '生命和理智变化', type: 'consumable', hp: true, san: true },
     tool: { label: '技能加值', type: 'tool' },
     key: { label: '关键物品', type: 'key' },
     gag: { label: '趣味杂物', type: 'gag' },
@@ -238,7 +286,9 @@
   }
   const liveActors = state => state.investigators.filter(actor => !actor.outOfAction);
   const actorOptions = actors => actors.map(actor => ({ value: actor.name, label: `${actor.name}${actor.outOfAction ? ' · 退场' : ''}` }));
-  function grantItemForm(ui, target) {
+  function grantItemForm(state, ui, target) {
+    const dnd = state.ruleset === 'dnd5e';
+    const skills = (state.checkSkills || ui.catalog.skills).map(value => ({ value, label: value }));
     const amount = (id, label, min, max, value) => `<label>${label}<input name="${id}" type="number" min="${min}" max="${max}" value="${value}" required data-network></label>`;
     return `<form id="give-item-form" class="item-grant-form" autocomplete="off" data-target="${esc(target)}">
       <div class="item-grant-grid">
@@ -246,10 +296,10 @@
         ${amount('uses', '次数（-1 为不限次）', -1, 99, 1)}
         <label class="item-full">名称<input name="name" maxlength="80" required data-network></label>
         <label class="item-full">描述<textarea name="desc" rows="2" maxlength="600" data-network></textarea></label>
-        <div class="item-grant-field" data-grant-effect="hp">${amount('hp', 'HP', -100, 100, 2)}</div>
-        <div class="item-grant-field" data-grant-effect="san" hidden>${amount('san', 'SAN', -100, 100, 2)}</div>
-        <div class="item-grant-field" data-grant-effect="tool" hidden><label for="grant-skill">技能</label><select id="grant-skill" class="trpg-select" name="skill" data-network>${optionList(ui.catalog.skills.map(skill => ({ value: skill, label: skill })), '锁匠')}</select></div>
-        <div class="item-grant-field" data-grant-effect="tool" hidden>${amount('bonus', '加值', 1, 99, 15)}</div>
+        <div class="item-grant-field" data-grant-effect="hp">${amount('hp', '生命', -100, 100, 2)}</div>
+        <div class="item-grant-field" data-grant-effect="san" hidden>${amount('san', '理智', -100, 100, 2)}</div>
+        <div class="item-grant-field" data-grant-effect="tool" hidden><label for="grant-skill">技能</label><select id="grant-skill" class="trpg-select" name="skill" data-network>${optionList(skills, dnd ? '巧手' : '锁匠')}</select></div>
+        <div class="item-grant-field" data-grant-effect="tool" hidden>${amount('bonus', '加值', 1, 99, dnd ? 2 : 15)}</div>
       </div>
       <div class="dialog-footer">
         ${turnButton('random-item', '随机场景道具', 'quiet-action')}
@@ -257,20 +307,45 @@
       </div>
     </form>`;
   }
+  function checkSkillLabel(name, actor, ruleset) {
+    if (!actor || !ruleset) return name;
+    if (name === '理智') return `理智 ${actor.san}`;
+    if (ruleset === 'dnd5e') {
+      const modifier = name === '幸运' ? 0 : actor.skillModifiers?.[name];
+      return Number.isFinite(modifier) ? `${name} ${signed(modifier)}` : name;
+    }
+    const rating = name === '幸运' ? actor.build?.luck ?? actor.attributes.POW : actor.skills[name];
+    return Number.isFinite(rating) ? `${name} ${rating}` : name;
+  }
   function checkForm(state, ui, declaration, pinnedActor) {
-    const skill = declaration?.suggestedSkill || '侦查';
-    const dice = skill === '理智' ? 'd100' : 'd20';
+    const { ruleset } = state;
+    const dnd = ruleset === 'dnd5e';
+    const skills = state.checkSkills || ui.catalog.skills;
+    const skill = skills.includes(declaration?.suggestedSkill) ? declaration.suggestedSkill : dnd ? '调查' : '侦查';
+    const dice = ruleset === 'coc7' || skill === '理智' ? 'd100' : 'd20';
     const actors = liveActors(state);
     const target = actors.find(person => person.name === ui.controlChar) || actors[0];
-    const actor = declaration && state.investigators.find(person => person.name === declaration.actor);
+    const actor = pinnedActor || (declaration && state.investigators.find(person => person.name === declaration.actor));
+    const assist = declaration?.assist;
+    const helper = assist && actors.find(person => person.name === assist.actor);
+    const benefit = dnd ? '获得优势，可抵消劣势' : '多掷一次十位，取较低结果';
+    const assistField = helper && assist.skill === skill ? `<label class="checkbox-label check-assist">
+      <input id="check-assist" type="checkbox" data-skill="${esc(assist.skill)}" checked>
+      <span>采纳${esc(helper.name)}的协助 · ${esc(assist.method)}<small>仅限${esc(skill)}检定，${benefit}</small></span></label>` : '';
+    const hint = dnd ? '掷二十面骰（D20）加技能修正，普通、困难、极难分别要达到 10、15、20。幸运加值为 0。理智采用恐怖扩展，掷百分骰（D100），点数越小越好。'
+      : ruleset === 'coc7' ? '掷百分骰（D100），点数越小越好。普通难度的目标是技能值，困难取一半，极难取五分之一。'
+        : '找线索用「侦查」，听门后的动静用「聆听」。';
+    const diceField = ruleset ? `<input type="hidden" id="check-dice" value="${dice}">`
+      : `<h3>骰型</h3>${choices('check-dice', ['d20', 'd100'].map(value => ({ value, label: diceName(value) })), dice, '检定骰型')}`;
     return `<section class="control-section check-form" data-log="${esc(declaration?.logId || '')}" data-target="${esc(pinnedActor?.name)}">
-      ${declaration ? `<p class="field-note">${esc(actor.name)} · ${esc(declaration.reason)}</p>`
+      ${declaration ? declarationSummary(state, declaration)
         : pinnedActor ? '' : `<h3>调查员</h3>${choices('check-target', actorOptions(actors), target?.name, '检定对象')}`}
-      <h3>检定技能</h3><p class="field-note check-skill-hint">检定按角色卡上所选技能的数值判定。找线索用「侦查」，听门后的动静用「聆听」。</p>
-      ${choices('skill', ui.catalog.skills.map(value => ({ value, label: value })), skill, '选择技能')}
+      <h3>检定技能</h3><p class="field-note check-skill-hint">${hint}</p>
+      ${choices('skill', skills.map(value => ({ value, label: checkSkillLabel(value, actor, ruleset) })), skill, '选择技能')}
       <h3>难度</h3>${choices('difficulty', Object.entries(difficultyLabels).map(([value, label]) => ({ value, label })), 'regular', '检定难度')}
-      <h3>骰型</h3>${choices('check-dice', [{ value: 'd20', label: 'D20' }, { value: 'd100', label: 'D100' }], dice, '检定骰型')}
-      <h3 data-d20 ${dice === 'd20' ? '' : 'hidden'}>掷骰方式</h3><div data-d20 ${dice === 'd20' ? '' : 'hidden'}>${choices('check-mode', Object.entries(modeLabels).map(([value, label]) => ({ value, label })), 'normal', 'D20 掷骰方式')}</div>
+      ${diceField}
+      <h3 data-d20 ${dice === 'd20' ? '' : 'hidden'}>掷骰方式</h3><div data-d20 ${dice === 'd20' ? '' : 'hidden'}>${choices('check-mode', [{ value: 'normal', label: '单骰' }, { value: 'advantage', label: '优势 · 取高' }, { value: 'disadvantage', label: '劣势 · 取低' }], 'normal', 'D20 掷骰方式')}</div>
+      ${assistField}
       <div class="control-row">${button('manual-roll', `掷 ${dice.toUpperCase()}`, 'ink-action', `data-network ${actors.length ? '' : 'disabled'}`)}<label class="checkbox-label"><input id="secret-roll" type="checkbox">暗骰</label></div>
       ${declaration || pinnedActor ? '' : `<details class="item-grant"><summary>随机掷骰</summary><div class="control-row"><label for="pool-count">颗数</label><input id="pool-count" type="number" min="1" max="6" value="1"><input id="pool-reason" aria-label="掷骰用途" placeholder="伤害或随机事件" maxlength="200"></div><div class="pill-group">${ui.catalog.diceSides.map(sides => button('pool-roll', `D${sides}`, 'pill', `data-sides="${sides}" data-network`)).join('')}</div></details>`}
     </section>`;
@@ -280,8 +355,8 @@
     return scenario.clues.filter(clue => !shared.has(clue.id));
   }
   function actorStats(actor) {
-    return `<span>HP <b>${esc(actor.hp)}</b><span>/${esc(actor.maxHp)}</span></span>
-      <span>SAN <b>${esc(actor.san)}</b><span>/${esc(actor.maxSan)}</span></span>`;
+    return `<span>生命 <b>${esc(actor.hp)}</b><span>/${esc(actor.maxHp)}</span></span>
+      <span>理智 <b>${esc(actor.san)}</b><span>/${esc(actor.maxSan)}</span></span>`;
   }
   const keeperCommand = (tool, label, disabled, attributes) => button('keeper-tool', label, 'keeper-command',
     `data-tool="${tool}" data-network ${attributes} ${disabled ? 'disabled' : ''}`);
@@ -313,7 +388,7 @@
         return { title: `调整状态 · ${actor.name}`, content: `
           <div class="keeper-actor-stats" id="stat-current">${actorStats(actor)}</div>
           <label for="stat-reason">调整原因</label><input id="stat-reason" maxlength="200" required data-network>
-          <div class="stat-controls keeper-stat-controls">${['HP −1', 'HP +1', 'SAN −1', 'SAN +1'].map((label, i) =>
+          <div class="stat-controls keeper-stat-controls">${['生命 −1', '生命 +1', '理智 −1', '理智 +1'].map((label, i) =>
             button('stat', label, i < 2 ? 'stat-hp' : 'stat-san', `data-stat="${i}" ${targetAttr} data-network`)).join('')}</div>` };
       case 'private-clue':
       case 'public-clue': {
@@ -329,9 +404,9 @@
         return { title: `传递密信 · ${actor.name}`, content: `<label for="handout">密信内容</label>
           <textarea id="handout" rows="3" maxlength="3000" required data-network></textarea>${footer('handout', '发送密信', targetAttr)}` };
       case 'give-item':
-        return { title: `发放道具 · ${actor.name}`, content: grantItemForm(ui, target) };
+        return { title: `发放道具 · ${actor.name}`, content: grantItemForm(state, ui, target) };
       case 'party-item':
-        return { title: '共享道具 · 全队', content: grantItemForm(ui, 'party') };
+        return { title: '共享道具 · 全队', content: grantItemForm(state, ui, 'party') };
       case 'scene':
         return { title: '切换场景', content: `<label for="scene">目标场景</label><select id="scene" class="trpg-select" data-network>
           ${optionList(state.scenario.scenes.map(scene => ({ value: scene.id, label: scene.name })), state.scene.id)}</select>
@@ -363,35 +438,42 @@
         ${actions.length ? `<h3 class="keeper-action-heading">本幕关键动作</h3><div class="pill-group">${actions.map(action =>
           button('scenario-action', esc(action.label), 'pill', `data-id="${esc(action.id)}" data-network ${action.available ? '' : 'disabled'}`)).join('')}</div>` : ''}
       </section>
-      <details id="keeper-truth" class="keeper-truth" ${ui.truthOpen ? 'open' : ''}><summary>翻阅模组真相</summary>
-        <p class="secret-copy">${esc(state.scenario.keeperSecrets)}</p><p class="secret-copy">${esc(state.scenario.scenes.find(s => s.id === state.scene.id)?.hiddenNotes)}</p>
+      <details id="keeper-truth" class="keeper-truth" ${ui.truthOpen ? 'open' : ''}><summary>翻阅剧本真相</summary>
+        <p class="secret-copy">${scenarioCopy(state.scenario.keeperSecrets)}</p><p class="secret-copy">${scenarioCopy(state.scenario.scenes.find(s => s.id === state.scene.id)?.hiddenNotes)}</p>
       </details>
     </section>`;
   }
+  function scenarioCopy(text) {
+    return esc(text).replace(/强隐匿\s*HO\b/g, '以秘密身份为主').replace(/(?:隐匿|秘密)\s*HO\b/g, '秘密身份')
+      .replace(/\bHO(\d+)\b/g, '身份 $1').replace(/\bHO\b/g, '秘密身份').replace(/\bKP\b/g, '守秘人')
+      .replace(/\bNPC\b/g, '剧情人物').replace(/\bRoleplay\b/gi, '角色扮演')
+      .replace(/(\d+)\/(\d+D\d+)\s*SAN Check\b/gi, '理智检定，成功损失 $1 点，失败损失 $2 点')
+      .replace(/\bSAN Check\b/gi, '理智检定').replace(/\bSAN\b/g, '理智').replace(/\bHP\b/g, '生命');
+  }
   function highlight(clue) {
-    let content = esc(clue.content);
+    let content = scenarioCopy(clue.content);
     const tokens = [...new Set([clue.requiredSkill, clue.title?.slice(-2)].filter(t => t && /^[\p{L}\p{N}]+$/u.test(t)))];
     for (const token of tokens) content = content.split(esc(token)).join(`<mark>${esc(token)}</mark>`);
     return content;
   }
   function handoutCard(handout) {
-    return `<article class="handout-note secret-ho-card"><span class="evidence-label">${esc(handout.id)}</span><h3>${esc(handout.title)}</h3>
-      <h4>表层身份</h4><p>${esc(handout.publicSummary)}</p>
-      ${handout.secretContent ? `<h4>秘密与任务</h4><p>${esc(handout.secretContent)}</p>
-        ${handout.recommendedTrait ? `<h4>扮演建议</h4><p>${esc(handout.recommendedTrait)}</p>` : ''}` : ''}</article>`;
+    return `<article class="handout-note secret-ho-card"><span class="evidence-label">${scenarioCopy(handout.id)}</span><h3>${scenarioCopy(handout.title)}</h3>
+      <h4>公开身份</h4><p>${scenarioCopy(handout.publicSummary)}</p>
+      ${handout.secretContent ? `<h4>秘密与任务</h4><p>${scenarioCopy(handout.secretContent)}</p>
+        ${handout.recommendedTrait ? `<h4>扮演建议</h4><p>${scenarioCopy(handout.recommendedTrait)}</p>` : ''}` : ''}</article>`;
   }
   function secretHandouts(state) {
     const keeper = state.mode === 'keeper';
     const own = state.investigators.find(actor => actor.player);
     const content = keeper ? state.investigators.map(actor =>
-      `<details class="keeper-truth secret-ho-disclosure"><summary>${esc(actor.name)} · ${esc(actor.handout ? `${actor.hoId} ${actor.handout.title}` : '未分配 HO')}</summary>
+      `<details class="keeper-truth secret-ho-disclosure"><summary>${esc(actor.name)} · ${actor.handout ? scenarioCopy(`${actor.hoId} ${actor.handout.title}`) : '未分配身份'}</summary>
         ${actor.handout ? handoutCard(actor.handout) : ''}
-        ${state.ended ? '' : button('ho-focus-kp', '在 KP 控制台选中', 'quiet-action', `data-id="${esc(actor.name)}"`)}</details>`).join('')
-      : own?.handout ? handoutCard(own.handout) : '<p class="empty-copy">本局没有分配秘密 HO。</p>';
-    return `<section class="evidence-collection"><div class="panel-heading"><h2>${keeper ? '全员 HO 总览' : '我的秘密 HO'}</h2></div>${content}</section>`;
+        ${state.ended ? '' : button('ho-focus-kp', '在守秘人面板选中', 'quiet-action', `data-id="${esc(actor.name)}"`)}</details>`).join('')
+      : own?.handout ? handoutCard(own.handout) : '<p class="empty-copy">本局没有分配秘密身份。</p>';
+    return `<section class="evidence-collection"><div class="panel-heading"><h2>${keeper ? '全员身份总览' : '我的秘密身份'}</h2></div>${content}</section>`;
   }
   function clues(state) {
-    return `<section class="evidence-collection">${state.clues.length ? state.clues.map((c, i) => `<button class="evidence-card ${c.isSecret ? 'is-private' : ''}" data-action="evidence" data-id="${esc(c.id)}"><span class="evidence-label">证物 ${String(i + 1).padStart(2, '0')}<span>${c.isSecret ? '私密' : '公开'}</span></span><h3>${esc(c.title)}</h3><p>${highlight(c)}</p><span class="evidence-bottom">${esc(c.requiredSkill || '现场发现')}<span aria-hidden="true">↗</span></span></button>`).join('') : '<p class="empty-copy">还没有留下可以拼合的碎片。</p>'}${Object.entries(state.handouts).filter(([, text]) => text).map(([name, content]) => `<article class="handout-note"><span class="eyebrow">PRIVATE NOTE</span><h3>交给 ${esc(name)}</h3><p>${esc(content)}</p></article>`).join('')}</section>`;
+    return `<section class="evidence-collection">${state.clues.length ? state.clues.map((c, i) => `<button class="evidence-card ${c.isSecret ? 'is-private' : ''}" data-action="evidence" data-id="${esc(c.id)}"><span class="evidence-label">证物 ${String(i + 1).padStart(2, '0')}<span>${c.isSecret ? '私密' : '公开'}</span></span><h3>${esc(c.title)}</h3><p>${highlight(c)}</p><span class="evidence-bottom">${esc(c.requiredSkill || '现场发现')}<span aria-hidden="true">↗</span></span></button>`).join('') : '<p class="empty-copy">还没有留下可以拼合的碎片。</p>'}${Object.entries(state.handouts).filter(([, text]) => text).map(([name, content]) => `<article class="handout-note"><span class="eyebrow">密信</span><h3>交给 ${esc(name)}</h3><p>${esc(content)}</p></article>`).join('')}</section>`;
   }
   const itemIcons = {
     consumable: '<path d="M4 6h16v14H4zM8 6V4h8v2m-7 7h6m-3-3v6"/>',
@@ -399,10 +481,14 @@
     key: '<path d="M14 4a4 4 0 1 1-3.5 6L4 17v3h3v-2h2v-2l3.5-3.5"/>',
     gag: '<path d="M4 9h16v4H4zm2 4h12v8H6zm6-4v12m0-12c-7 0-6-7-2-4l2 4c7 0 6-7 2-4z"/>',
   };
-  function itemCard(item, owner, actor, locked) {
+  function itemEffects(item) {
     const { hpDelta, sanDelta, skillBonus } = item.effect || {};
-    const badge = (label, delta) => delta ? `<span>${esc(label)} ${delta > 0 ? '+' : '−'}${Math.abs(delta)}</span>` : '';
-    const effects = badge('HP', hpDelta) + badge('SAN', sanDelta) + (skillBonus ? badge(skillBonus.skill, skillBonus.bonus) : '');
+    return [hpDelta && `生命 ${signed(hpDelta)}`, sanDelta && `理智 ${signed(sanDelta)}`,
+      skillBonus && `${skillBonus.skill} ${signed(skillBonus.bonus)}`].filter(Boolean);
+  }
+  function itemCard(item, owner, actor, locked) {
+    const skillBonus = item.effect?.skillBonus;
+    const effects = itemEffects(item).map(detail => `<span>${esc(detail)}</span>`).join('');
     const armed = skillBonus && actor?.skillBuffs?.[skillBonus.skill];
     const disabled = locked || item.uses === 0 || !actor || actor.outOfAction || armed;
     return `<article class="pack-item pack-item--${esc(item.type)}">
@@ -442,8 +528,58 @@
         ${tab === id ? (id === 'items' ? packItems(state, ui) : clues(state)) : ''}
       </div>`).join('')}`;
   }
+  function characterFeatures(build) {
+    const notes = Array.isArray(build?.features) ? build.features.filter(note => typeof note === 'string' && note) : [];
+    if (!notes.length) return '';
+    const { feats, spells } = build.training || {};
+    const heading = build.allocation ? `职业模板 · ${notes[0]}` : [
+      '种族与职业特性', Array.isArray(feats) && feats.length && `${feats.length} 项专长`,
+      Array.isArray(spells) && spells.length && `${spells.length} 个法术`,
+    ].filter(Boolean).join(' · ');
+    const points = build.allocation ? notes.slice(1, 3).join(' · ') : '';
+    const descriptions = build.allocation ? notes.slice(3) : notes;
+    const label = esc(heading) + (points ? `<small>${esc(points)}</small>` : '');
+    if (!descriptions.length) return `<div class="character-features">${label}</div>`;
+    return `<details class="character-features"><summary>${label}</summary>
+      ${descriptions.map(note => `<p>${esc(note)}</p>`).join('')}</details>`;
+  }
+  function characterSheet(actor) {
+    const { build, skillModifiers } = actor;
+    const subclass = build?.training?.subclass;
+    const identity = [build?.ancestry, build?.occupation, typeof subclass === 'string' && subclass, build?.level && `${build.level} 级`].filter(Boolean).join(' · ');
+    const player = actor.player ? '由你扮演' : build ? `由 ${actor.name} 扮演` : '同行调查员';
+    const scores = Object.entries(build?.attributes || actor.attributes);
+    const skills = Object.entries(skillModifiers || actor.skills);
+    const stats = [`生命 ${actor.hp}/${actor.maxHp}`, `理智 ${actor.san}/${actor.maxSan}`];
+    if (!skillModifiers) stats.push(`魔力 ${actor.mp}`);
+    if (build?.luck) stats.push(`幸运 ${build.luck}`);
+    return `<article class="character-sheet" style="overflow-wrap:anywhere">
+      <header>${avatar(actor)}<div><h3>${esc(build?.name || actor.name)}</h3>
+        ${identity ? `<strong>${esc(identity)}</strong>` : ''}
+        <span>${esc(player)}${actor.outOfAction ? ' · 已退场' : ''}</span></div></header>
+      <div class="attribute-grid" ${skillModifiers ? 'style="grid-template-columns:repeat(3,1fr)"' : ''}>
+        ${scores.map(([key, value]) => `<div><span>${esc(attributeLabels[key] || key)}</span><b>${esc(value)}</b></div>`).join('')}
+      </div>
+      <p>${esc(stats.join(' · '))}</p>
+      ${build?.background ? `<p style="white-space:pre-wrap;margin-top:10px">背景 · ${esc(build.background)}</p>` : ''}
+      ${characterFeatures(build)}
+      ${build ? `<h4 style="margin-top:18px">${skillModifiers ? '技能加值 · 与二十面骰点数相加' : '技能值 · 百分骰的普通难度目标'}</h4>` : ''}
+      <dl class="skill-list">${skills.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${skillModifiers ? signed(value) : esc(value)}</dd></div>`).join('')}</dl>
+      <p>随身物品 · ${esc(actor.inventory.map(item => item.name).join('、') || '暂无记录')}</p>
+    </article>`;
+  }
   function cards(state) {
-    return `<section class="character-records"><div class="panel-heading"><span class="eyebrow">THE PEOPLE AT THIS TABLE</span><h2>调查员档案</h2></div>${state.investigators.map(c => `<article class="character-sheet"><header>${avatar(c)}<div><h3>${esc(c.name)}</h3><span>${c.outOfAction ? '已退场' : c.player ? '由你扮演' : '正在调查'}</span></div></header><div class="attribute-grid">${Object.entries(c.attributes).map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div><dl class="skill-list">${Object.entries(c.skills).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl><p>HP ${c.hp}/${c.maxHp} &nbsp; SAN ${c.san}/${c.maxSan} &nbsp; MP ${c.mp}</p><p>随身物品 · ${esc(c.inventory.map(item => item.name).join('、') || '暂无记录')}</p></article>`).join('')}</section>`;
+    const ruleset = rulesetNames[state.ruleset];
+    return `<section class="character-records"><div class="panel-heading">${ruleset ? `<span class="eyebrow">${ruleset}</span>` : ''}
+      <h2>角色档案</h2></div>${state.investigators.map(characterSheet).join('')}</section>`;
+  }
+  function pendingCheck(state) {
+    const { targetChar, skill, difficulty, mode, dice = 'd100', reason } = state.pendingCheck;
+    const actor = state.investigators.find(c => c.name === targetChar);
+    const labels = [checkSkillLabel(skill, actor, state.ruleset), difficultyLabels[difficulty], mode !== 'normal' && modeLabels[mode]];
+    return `<div class="check-request"><div><span>${esc(targetChar)} · ${diceName(dice)} 检定</span>
+      <strong>${esc(labels.filter(Boolean).join(' · '))}</strong><small>${esc(reason)}</small></div>
+      ${state.mode === 'keeper' ? button('roll', `掷 ${esc(dice.toUpperCase())}`, 'primary', 'data-network') : ''}</div>`;
   }
   function turnButton(action, label, classes, attributes = '') {
     return button(action, `<span class="turn-button-label"><span>${label}</span></span><span class="turn-button-wait" aria-hidden="true">正在推演…</span>`,
@@ -458,7 +594,8 @@
     const inlineTurn = state.mode === 'investigator' && available && !own?.outOfAction;
     const usedNames = new Set([state.keeperName, state.player.name, 'all', 'party', ...state.investigators.map(card => card.name)]);
     const eligible = ui.characters.filter(c => !usedNames.has(c.name));
-    const replacement = available && eligible.length && state.investigators.some(c => c.outOfAction);
+    const replacement = available && eligible.length && state.canReplace;
+    const replacementName = eligible.find(person => person.name === ui.replacementName)?.name ?? eligible[0]?.name;
     let primary = '';
     if (ui.thinking && needsPlayback) primary = turnButton('waiting', '继续行动', 'primary', 'aria-busy="true" disabled');
     else if (!nextFrame) {
@@ -472,13 +609,14 @@
     const hidden = nextFrame && !ui.thinking || ui.tab !== 'narrative' && !needsPlayback && !state.pendingCheck && !state.outcome;
     return `<footer class="composer" ${hidden ? 'hidden' : ''}>
       ${Number.isInteger(state.clockRemaining) && state.clockRemaining > 0 && !state.outcome ? `<p class="archive-note">倒计时剩余 ${state.clockRemaining} 回合</p>` : ''}
-      ${state.pendingCheck ? `<div class="check-request"><div><span>${esc(state.investigators.find(c => c.name === state.pendingCheck.targetChar)?.name)} · 请求检定</span><strong>${esc(state.pendingCheck.skill)} · ${esc(difficultyLabels[state.pendingCheck.difficulty] || state.pendingCheck.difficulty)}${state.pendingCheck.mode && state.pendingCheck.mode !== 'normal' ? ` · ${esc(modeLabels[state.pendingCheck.mode])}` : ''}</strong><small>${esc(state.pendingCheck.reason)}</small></div>${state.mode === 'keeper' ? button('roll', `掷 ${(state.pendingCheck.dice || 'd100').toUpperCase()}`, 'primary', 'data-network') : ''}</div>` : ''}
-      ${replacement && !state.ended ? `<details class="replacement"><summary>有人退场 · 引入替补</summary>${choices('replacement', eligible.map(c => ({ value: c.name, label: c.name })), ui.replacementName, '选择替补')}${turnButton('replacement', '邀请加入', 'quiet-action')}</details>` : ''}
+      ${state.pendingCheck ? pendingCheck(state) : ''}
+      ${replacement && !state.ended ? `<details class="replacement"><summary>有人退场 · 引入替补</summary>${choices('replacement', eligible.map(c => ({ value: c.name, label: c.name })), replacementName, '选择替补')}${turnButton('replacement', '邀请加入', 'quiet-action')}</details>` : ''}
       ${state.ended ? '<p class="archive-note">本局已落幕。留下的线索与故事，仍可随时翻阅。</p>' : `
         ${!available ? '' : own?.outOfAction ? '<p class="archive-note">你已退场，可以继续旁观调查。</p>' : `
+          ${inlineTurn && state.support ? `<p class="support-ready" role="status"><span>${esc(state.support.actor)}</span>协助「${esc(state.support.skill)}」 · ${state.ruleset === 'coc7' ? '奖励骰' : '优势'}仅下轮有效</p>` : ''}
           <div class="action-suggestions" aria-label="行动方向" role="group">${ui.suggestions.map(suggestion => button('suggest-action', esc(suggestion), 'pill', 'data-network')).join('')}</div>
           ${state.mode === 'keeper' ? `<label class="sr-only" for="npc-speaker">发言身份</label><input id="npc-speaker" placeholder="你的发言署名（可选）" value="${esc(ui.npcSpeaker)}" data-network>` : ''}
-          <div class="compose-line"><label class="sr-only" for="message">发言与行动</label><textarea id="message" rows="2" maxlength="3000" placeholder="${state.mode === 'keeper' ? '描述此刻，或以 NPC 身份开口…' : '你打算做什么？'}" data-network>${esc(ui.draft)}</textarea>${turnButton(inlineTurn ? 'next' : 'send', inlineTurn ? playerTurnLabel(ui.draft) : '发送', 'send-button', 'id="send-message"')}</div>
+          <div class="compose-line"><label class="sr-only" for="message">发言与行动</label><textarea id="message" rows="2" maxlength="3000" placeholder="${state.mode === 'keeper' ? '描述此刻，或扮演剧情人物发言…' : '你打算做什么？'}" data-network>${esc(ui.draft)}</textarea>${turnButton(inlineTurn ? 'next' : 'send', inlineTurn ? playerTurnLabel(ui.draft) : '发送', 'send-button', 'id="send-message"')}</div>
         `}
         <div class="compose-actions">
           ${available && state.mode === 'keeper' && state.imagesEnabled ? `<label class="checkbox-label turn-illustration"><input id="turn-illustration" type="checkbox" role="switch" ${ui.turnIllustration ? 'checked' : ''} data-network>配图</label>` : ''}
@@ -487,9 +625,9 @@
     </footer>`;
   }
   function table(state, ui) {
-    const background = state.imageJobs.filter(j => j.status === 'done' && j.kind === 'scene' && j.sceneId === state.scene.id).at(-1);
-    const tabs = [{ id: 'narrative', label: '叙事流' }, ...(state.mode === 'keeper' ? [{ id: 'keeper', label: 'KP 控制台' }] : []), { id: 'clues', label: '行囊背包' },
-      ...(state.hasSecretHO ? [{ id: 'ho', label: '秘密 HO' }] : []), { id: 'cards', label: '角色卡' }];
+    const background = ui.background && { url: ui.background };
+    const tabs = [{ id: 'narrative', label: '叙事流' }, ...(state.mode === 'keeper' ? [{ id: 'keeper', label: '守秘人' }] : []), { id: 'clues', label: '行囊背包' },
+      ...(state.hasSecretHO ? [{ id: 'ho', label: '秘密身份' }] : []), { id: 'cards', label: '角色卡' }];
     const hoPanel = state.hasSecretHO ? `<section id="panel-ho" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-ho" ${ui.tab === 'ho' ? '' : 'hidden'}>${secretHandouts(state)}</section>` : '';
     const rendered = logs(state, state.publicLog.filter(log => !ui.pendingRolls.has(log.id)),
       { interactive: true, pendingRolls: ui.pendingRolls });
@@ -520,10 +658,10 @@
       const active = item === scenario;
       const tags = [item.custom && '自定义', item.briefing?.tags?.join(' · ') || item.meta.era].filter(Boolean).join(' · ') || '剧本';
       return button('choose-scenario', `<span class="scenario-index">${sceneNumber(i)}</span>
-        <span class="scenario-row-copy"><strong>${esc(item.meta.title)}</strong><small>${esc(tags)}</small></span>
+        <span class="scenario-row-copy"><strong>${esc(item.meta.title)}</strong><small>${scenarioCopy(tags)}</small></span>
         <span class="scenario-version">${esc(version(item))}</span>`,
       `scenario-row case-tone-${i % 3}`, `id="scenario-row-${i}" data-id="${esc(item.id)}" aria-pressed="${active}" data-network`);
-    }).join('') || '<p class="lobby-empty">暂无模组，可导入外部剧本。</p>';
+    }).join('') || '<p class="lobby-empty">暂无剧本，可导入外部剧本。</p>';
   }
   function savedRuns(saves) {
     const run = save => {
@@ -537,7 +675,7 @@
     };
     const archived = saves.filter(save => save.ended);
     const ongoing = saves.filter(save => !save.ended);
-    return `${ongoing.length ? `<ul class="lobby-list">${ongoing.map(run).join('')}</ul>` : '<p class="lobby-empty">暂无进行中的牌局。</p>'}
+    return `${ongoing.length ? `<ul class="lobby-list">${ongoing.map(run).join('')}</ul>` : '<p class="lobby-empty">暂无进行中的团。</p>'}
       ${archived.length ? `<details class="lobby-archive"><summary>已结案 <span>${archived.length}</span></summary><ul class="lobby-list">${archived.map(run).join('')}</ul></details>` : ''}`;
   }
   function briefing({ scenarios, scenario, mode }) {
@@ -546,29 +684,29 @@
     const metrics = [['clock', '预计时长', details.duration], ['layers', '场景数', `${scenes} 幕`], ['risk', '理智风险', details.risk]];
     const checklist = [['调查目标', details.objective], ['时代背景', meta.era], ['推荐人数', details.party]];
     return `<article class="briefing-document">
-      <div class="briefing-kicker"><span>模组 ${sceneNumber(scenarios.indexOf(scenario))}</span>${scenario.custom && mode === 'keeper' ? button('edit-scenario', '编辑自定义剧本', 'briefing-edit', 'data-network') : ''}</div>
+      <div class="briefing-kicker"><span>剧本 ${sceneNumber(scenarios.indexOf(scenario))}</span>${scenario.custom && mode === 'keeper' ? button('edit-scenario', '编辑自定义剧本', 'briefing-edit', 'data-network') : ''}</div>
       <h1>${esc(meta.title)}</h1>
       ${opening ? `<p class="briefing-intro">${esc(opening)}</p>` : ''}
       <dl class="briefing-metrics">${metrics.map(([glyph, label, value]) => `<div>${icon(glyph)}<dt>${label}</dt><dd>${esc(value || '未标注')}</dd></div>`).join('')}</dl>
       <section class="scenario-log" aria-labelledby="scenario-log-title">
-        <h2 id="scenario-log-title" class="lobby-subhead">模组要素预览 <span>SCENARIO LOG</span></h2>
-        ${details.note ? `<blockquote>“${esc(details.note)}”</blockquote>` : ''}
-        <dl class="briefing-checklist">${checklist.map(([label, value]) => `<div>${icon('check')}<dt>${label}</dt><dd>${esc(value || '未标注')}</dd></div>`).join('')}</dl>
+        <h2 id="scenario-log-title" class="lobby-subhead">开团须知</h2>
+        ${details.note ? `<blockquote>“${scenarioCopy(details.note)}”</blockquote>` : ''}
+        <dl class="briefing-checklist">${checklist.map(([label, value]) => `<div>${icon('check')}<dt>${label}</dt><dd>${scenarioCopy(value || '未标注')}</dd></div>`).join('')}</dl>
       </section>
     </article>`;
   }
   function partyMode({ mode }) {
     return [
-      ['investigator', '担任调查员', 'PL'],
-      ['keeper', '担任守秘人', 'KP'],
-    ].map(([value, title, abbreviation]) => {
-      return button('lobby-mode', `${title} <small>${abbreviation}</small>`, '', `id="lobby-mode-${value}" data-mode="${value}" aria-pressed="${mode === value}" data-network`);
+      ['investigator', '调查员', '参与调查'],
+      ['keeper', '守秘人', '主持剧情'],
+    ].map(([value, title, role]) => {
+      return button('lobby-mode', `${title} <small>${role}</small>`, '', `id="lobby-mode-${value}" data-mode="${value}" aria-pressed="${mode === value}" data-network`);
     }).join('');
   }
   function partyStatus({ mode, selected, limit, characters, keeperName, castAssets }) {
     const member = (name, keeper = false) => {
       if (!name) return '';
-      if (keeper) return `<li><span class="party-selection-role">KP</span> ${esc(name)}</li>`;
+      if (keeper) return `<li><span class="party-selection-role">守秘人</span> ${esc(name)}</li>`;
       const rank = standingRank(castAssets, castExpressions(castAssets, name));
       const { group, label } = standingStatuses[rank];
       return `<li>${esc(name)}
@@ -578,11 +716,11 @@
       mode === 'investigator' ? member(keeperName, true) : '',
       ...selected.map(name => member(name)),
     ].join('');
-    const hint = mode === 'keeper' ? `邀请 1–${limit} 位 AI 调查员` : characters.length ? '用眼睛指定守秘人，可另选队友' : '请先招募一位角色担任守秘人';
+    const hint = mode === 'keeper' ? `邀请 1–${limit} 位 AI 调查员` : characters.length ? '点眼睛图标指定守秘人，点头像邀请队友' : '请先招募一位角色担任守秘人';
     return `<div class="party-status-line">
       ${lineup ? `<ul class="party-selection" aria-label="当前阵容">${lineup}</ul>` : `<span>${hint}</span>`}
       <strong class="party-count">${mode === 'keeper' ? '调查员' : 'AI 队友'} ${selected.length} / ${limit}</strong>
-    </div>${selected.length > limit ? '<p class="party-capacity-warning">当前阵容超出模组容量，请移除多余角色</p>' : ''}`;
+    </div>${selected.length > limit ? '<p class="party-capacity-warning">当前阵容超出剧本人数上限，请移除多余角色</p>' : ''}`;
   }
   const standingStatuses = [
     { group: '表情立绘齐全', label: '立绘齐全' },
@@ -624,7 +762,7 @@
         ${invited ? `<span class="party-role" title="AI 调查员">${icon('search')}</span>` : ''}
         <span class="party-dot" aria-hidden="true"></span>`, 'party-pick',
       `id="party-char-${esc(name)}" data-name="${esc(name)}" aria-label="${esc(role ? `${name} · ${role}` : name)}" aria-pressed="${keeper || invited}" data-network ${keeper ? 'disabled' : ''}`);
-      const assignKeeper = mode === 'investigator' ? button('pick-keeper', `${icon('eye')}${keeper ? '<small>KP</small>' : ''}`, 'party-role-button',
+      const assignKeeper = mode === 'investigator' ? button('pick-keeper', `${icon('eye')}${keeper ? '<small>守秘人</small>' : ''}`, 'party-role-button',
         `id="pick-keeper-${esc(name)}" data-name="${esc(name)}" aria-label="设 ${esc(name)} 为守秘人" title="设 ${esc(name)} 为守秘人" aria-pressed="${keeper}" data-network`) : '';
       const reminder = rank > 0 && invited && !keeper ? `<div class="party-standing-note"><span>${rank === 1 ? '表情立绘未齐' : '缺少表情立绘'}</span>${standingButton(name, true)}</div>` : '';
       return `${heading}<li class="party-row${keeper ? ' is-keeper' : ''}"><div class="party-member">${row}${assignKeeper}</div>${reminder}</li>`;
@@ -633,7 +771,7 @@
   }
   function launch({ canStart }) {
     return button('start', `<span class="lobby-launch-copy">
-      <span class="lobby-launch-ready">开始调查 <small>BEGIN INVESTIGATION</small></span>
+      <span class="lobby-launch-ready">车卡与开团 <small>AI 辅助、自建、导入或选用预设卡</small></span>
       <span class="lobby-launch-waiting">正在准备开局…</span>
     </span><span class="lobby-launch-mark" aria-hidden="true">
       ${icon('forward')}<span class="lobby-launch-pips"><span></span><span></span><span></span></span>
@@ -670,9 +808,9 @@
       content = `<label for="creator-title">剧本标题</label><input id="creator-title" maxlength="200" value="${esc(title)}" data-network>
         <p class="field-note creator-assessment">${esc(preview.meta.synopsis)}</p>
         ${group('场景', preview.scenes.map(scene => [scene.name, scene.publicDesc]))}
-        ${group('NPC', preview.npcs.map(npc => [npc.name, npc.persona]))}
+        ${group('剧情人物', preview.npcs.map(npc => [npc.name, npc.persona]))}
         ${group('调查员身份', preview.investigatorRoles.map(role => [role.title, role.publicSummary]))}
-        ${group('隐匿 HO', preview.handouts.map(ho => [ho.title, ho.publicSummary]))}
+        ${group('秘密身份', preview.handouts.map(ho => [ho.title, ho.publicSummary]))}
         ${toolbar(next('creator-save', '保存并选中'), '', back(assessment?.readyToGenerate ? 1 : 2))}`;
     }
     return `<div class="creator-form"><h3 class="creator-step" tabindex="-1">${heading}<span>${step} / 3</span></h3>${content}</div>`;
@@ -681,16 +819,16 @@
     return `<main class="lobby">
       <header class="lobby-nav">
         ${button('exit-game', `${icon('back')} 返回游戏馆`, 'lobby-nav-action', 'data-network')}
-        <div class="lobby-nav-end"><span id="scenario-count">${data.scenarios.length} 个模组</span>${button('rules', '规则说明', 'lobby-nav-action', 'data-network')}</div>
+        <div class="lobby-nav-end"><span id="scenario-count">${data.scenarios.length} 个剧本</span>${button('tabletop', '虚拟桌面', 'lobby-nav-action', 'data-network')}${button('rules', '规则说明', 'lobby-nav-action', 'data-network')}</div>
       </header>
       <div class="lobby-grid">
         <section class="lobby-pane index-pane" aria-labelledby="scenario-directory-title">
-          <h2 id="scenario-directory-title" class="lobby-heading">SCENARIOS ${icon('grid')}</h2>
+          <h2 id="scenario-directory-title" class="lobby-heading">选择剧本 ${icon('grid')}</h2>
           <div class="index-scroll">
-            <div class="scenario-list" data-lobby-part="scenarioList" role="group" aria-label="选择模组">${scenarioList(data)}</div>
+            <div class="scenario-list" data-lobby-part="scenarioList" role="group" aria-label="选择剧本">${scenarioList(data)}</div>
             ${button('jump-party', `配置阵容 ${icon('forward')}`, 'mobile-party-link')}
             <section class="saved-runs" aria-labelledby="saved-runs-title">
-              <h3 id="saved-runs-title" class="lobby-subhead">往日牌局 <span>SAVED RUNS</span></h3>
+              <h3 id="saved-runs-title" class="lobby-subhead">跑团存档</h3>
               ${savedRuns(data.saves)}
             </section>
           </div>
@@ -698,11 +836,11 @@
             ${button('open-creator', `${icon('plus')} <span>创建剧本</span>`, 'scenario-import scenario-create', 'id="scenario-create" data-network')}
           </div>
         </section>
-        <section class="lobby-pane briefing-pane" aria-label="模组简报" data-lobby-part="briefing">${briefing(data)}</section>
+        <section class="lobby-pane briefing-pane" aria-label="剧本简报" data-lobby-part="briefing">${briefing(data)}</section>
         <section class="lobby-pane party-pane" aria-labelledby="party-title">
           <header class="party-heading">
             <div class="party-title-row">
-              <h2 id="party-title" class="lobby-heading" tabindex="-1">PARTY &amp; ROLES</h2>
+              <h2 id="party-title" class="lobby-heading" tabindex="-1">选择身份与队友</h2>
               ${button('random-party', '随机选人', 'lobby-nav-action party-random', `data-network ${data.characters.length ? '' : 'disabled'}`)}
             </div>
             <div class="party-mode" data-lobby-part="partyMode" role="group" aria-label="你的身份">${partyMode(data)}</div>
@@ -840,5 +978,5 @@
     }
   }
   document.addEventListener('error', event => { const el = event.target; if (el instanceof HTMLImageElement && el.hasAttribute('data-portrait-fallback') && !el.src.endsWith('/portrait-placeholder.svg')) el.src = './portrait-placeholder.svg'; }, true);
-  window.TrpgPresentation = { avatar, choices, logs, isKeeperLine, table, updateCast, lobby, creatorForm, scenarioList, briefing, partyMode, partyStatus, roster, orderCharacters, launch, consoleMarkup, checkForm, rollCard, rollKey, animateDice, highlight, itemPresets, imageCollection, refreshPicture, mountAudioControls, keeperDialog, keeperActorPanel, actorStats, turnButton, playerTurnLabel };
+  window.TrpgPresentation = { avatar, choices, logs, isKeeperLine, table, updateCast, lobby, creatorForm, scenarioList, briefing, partyMode, partyStatus, roster, orderCharacters, launch, consoleMarkup, checkForm, declarationSummary, rollCard, rollKey, animateDice, highlight, itemPresets, imageCollection, refreshPicture, mountAudioControls, keeperDialog, keeperActorPanel, actorStats, turnButton, playerTurnLabel };
 })();

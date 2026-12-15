@@ -38,6 +38,11 @@
     save: { list: () => rpc('save.list'), load: sessionId => rpc('save.load', { sessionId }),
       write: (sessionId, title, state, revision) => rpc('save.write', { sessionId, title, state, revision }), delete: sessionId => rpc('save.delete', { sessionId }) },
     ext: { request: (subPath, fetchOptions = {}) => rpc('ext', { subPath, fetchOptions }) },
+    tabletop: {
+      install: file => rpc('tabletop.install', { file }),
+      export: (sessionId, { progress = false } = {}) => rpc('tabletop.export', { sessionId, progress }),
+      assets: (sessionId, file) => rpc('tabletop.assets', { sessionId, file }),
+    },
     catalogPrints: { read: (id, signature) => rpc('holo.print.read', { id, signature }),
       write: (id, signature, record) => rpc('holo.print.write', { id, signature, record }),
       thumbnail: url => rpc('holo.thumbnail', { url }),

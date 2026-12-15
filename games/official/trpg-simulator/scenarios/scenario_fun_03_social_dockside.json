@@ -15,6 +15,11 @@
       "id": "s1_banquet_hall",
       "name": "水晶灯下的主宴会厅",
       "publicDesc": "长桌上铺着雪白的亚麻桌布，银质餐具在摇曳的烛光下泛着冷光。大富豪霍华德趴在主位上已经没有了呼吸，嘴角带着一丝诡异的青紫色微笑。三位同桌贵宾正神色各异地站在原地——没有人能离开这间反锁的餐厅，真凶与邪教徒就在这几人之中。",
+      "mapSites": [
+        {"name":"霍华德","x":14,"y":64,"action":"我仔细观察霍华德嘴角的颜色和主位上的餐具。"},
+        {"name":"贵宾","x":81,"y":43,"action":"我请三位贵宾分别回忆最后一道菜上桌时的情况。"},
+        {"name":"桌布","x":43,"y":74,"action":"我查看白色桌布上是否有新鲜的污渍。"}
+      ],
       "hiddenNotes": "这是一场高密度的对话推理舞台！三名 NPC（私人医生、古董商、船长）每人都有一段看似完美但其实有漏洞的不在场证明，调查员可以通过观察尸体、询问服务生以及心理学对峙戳穿谎言。",
       "imagePrompt": "opulent 1920s cruise ship dining hall, crystal chandelier, long banquet table with silver domes, stormy ocean outside tall arched windows"
     },
@@ -22,6 +27,10 @@
       "id": "s2_ship_kitchen",
       "name": "晃动的船尾配餐间",
       "publicDesc": "穿过厚重的旋转木门来到配餐间，海浪让墙上挂着的铜锅叮当作响。刚才端出第七道甜点的主厨正脸色惨白地蹲在角落发抖，操作台上还剩下一半没用完的暗紫色糖浆，以及一本被海水浸湿了一角的奇怪食谱。",
+      "mapSites": [
+        {"name":"主厨","x":16,"y":65,"action":"我轻声询问主厨第七道甜点是怎么送到主桌的。"},
+        {"name":"糖浆","x":50,"y":55,"action":"我观察糖浆的颜色和容器边缘留下的痕迹。"}
+      ],
       "hiddenNotes": "暗紫色糖浆里混入了来自深海的微弱致幻毒素，但真正致命的不是毒药，而是与大富豪胸前护身符产生共鸣的诅咒餐刀。",
       "imagePrompt": "1920s ship galley kitchen, hanging copper pots, stainless steel prep counter with strange glowing purple syrup bottle, moody lighting"
     }

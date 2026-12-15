@@ -1,0 +1,11 @@
+{
+  "id": "linshe",
+  "title": "邻舍 · 调查员",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "13", "verified": "14" },
+  "esmodules": ["main.js"],
+  "documentTypes": {
+    "Actor": { "investigator": {} },
+    "Item": { "gear": {} }
+  }
+}

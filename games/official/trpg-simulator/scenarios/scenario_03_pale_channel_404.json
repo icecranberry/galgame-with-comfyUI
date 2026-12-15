@@ -44,6 +44,11 @@
       "id": "s1_studio_room",
       "name": "三楼 404 演播室",
       "publicDesc": "厚重的隔音门在身后咔哒锁死。演播室中央摆着一张长桌和四支立式麦克风，玻璃窗对面是漆黑的导播间。墙上的三台 CRT 监视器同时雪花闪烁，突然切出了你们此刻站在房间里的实时画面——但画面里，麦克风后面多坐着一个低着头的身影。",
+      "mapSites": [
+        {"name":"麦克风","x":49,"y":57,"action":"我对着麦克风轻声数数，留意耳边和监视器的反应。"},
+        {"name":"监视器","x":60,"y":40,"action":"我抬起手，对比三台监视器的画面是否同步。"},
+        {"name":"隔音门","x":23,"y":54,"action":"我检查隔音门的锁扣和门缝。"}
+      ],
       "hiddenNotes": "直播间遵循三条规则怪谈（贴在麦克风底座下）：1.红灯亮时不要对准麦克风说真名；2.不要回应导播间的敲窗声；3.切勿让屏幕里的自己走出镜头。",
       "imagePrompt": "dark abandoned radio broadcast studio, glass window to control room, glowing pale static CRT monitors, four microphones on desk"
     },
@@ -51,6 +56,11 @@
       "id": "s2_control_room",
       "name": "隔音玻璃后的导播间",
       "publicDesc": "撬开或找到钥匙进入导播间后，密密麻麻的调音推子正自动缓缓上推。控制台中央放着一盘贴着“404 - 最终播音”标签的开盘磁带，旁边的打印机正吐出一条条印着你们刚才对话的文字记录。",
+      "mapSites": [
+        {"name":"调音推子","x":46,"y":65,"action":"我观察自动上推的推子对应哪个声道。"},
+        {"name":"开盘磁带","x":21,"y":56,"action":"我查看磁带的标签和卷绕方向。"},
+        {"name":"打印机","x":67,"y":67,"action":"我阅读打印机刚吐出的文字，与大家的原话对照。"}
+      ],
       "hiddenNotes": "调音台上的“主输出推子”已经被黑色绝缘胶带粘死，必须查明磁带内容或通过电子/神秘学检定切断发射源，否则信号会同步覆盖所有人的记忆。",
       "imagePrompt": "retro broadcast control room at night, glowing mixer faders and reel-to-reel tape machine, eerie pale cyan monitor light"
     },
@@ -58,6 +68,10 @@
       "id": "s3_rooftop_tower",
       "name": "天台信号发射塔下",
       "publicDesc": "推开生锈的消防门，冷风呼啸着灌入天台。头顶的红色航空警示灯把整座信号塔染成诡异的暗红，塔底的配电箱剧烈震动，空中隐约传来无数人重叠在一起的播音低语。",
+      "mapSites": [
+        {"name":"信号塔","x":32,"y":32,"action":"我仰头观察塔顶红灯，记录它闪动的节奏。"},
+        {"name":"配电箱","x":41,"y":58,"action":"我保持距离，听配电箱震动和低语是否同步。"}
+      ],
       "hiddenNotes": "最终决战/破局点：拔除主发射天线或销毁母带即可彻底终结直播；若广播倒计时结束，全体调查员将被永远留作“404 频道的下一批主播”。",
       "imagePrompt": "abandoned building rooftop at night, giant radio transmission tower with glowing red warning beacon in mist, dramatic thriller lighting"
     }

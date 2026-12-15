@@ -139,7 +139,10 @@
       status.textContent = startingInLobby ? '正在准备开局…' : isThinking() ? '正在推演…' : busy && !starting ? '正在整理线索…' : '';
     }
   }
+  let disposePartySetup;
   function modal(title, content, wide = false) {
+    disposePartySetup?.();
+    disposePartySetup = undefined;
     delete dialog.dataset.imageCollection;
     const switching = dialog.open;
     if (!switching) dialog.dataset.returnFocus = document.activeElement?.id || '';
@@ -156,6 +159,8 @@
   }
   function closeModal() {
     if (!dialog.open || dialog.classList.contains('closing')) return;
+    disposePartySetup?.();
+    disposePartySetup = undefined;
     dialog.classList.add('closing');
     setTimeout(() => {
       dialog.close();
@@ -198,6 +203,283 @@
     const canStart = !!scenario && selected.length <= limit && (mode === 'keeper' ? selected.length > 0 : selectedKeeper !== null);
     return { scenarios, scenario, characters: available, saves, mode, selected, limit, keeperName: selectedKeeper, castAssets, canStart };
   }
+  async function chooseWorld({ systemId = 'linshe', worldName = '我的调查桌' } = {}) {
+    const [{ worlds, packages, catalog: community = [] }, { setupWorldPackages }] = await Promise.all([
+      sdk.ext.request('/tabletop'), import(new URL('./world-packages.js', document.baseURI).href),
+    ]);
+    modal('虚拟桌面', `<div class="world-list">
+      <div class="world-example night-watch">
+        <div><strong>夜巡 · 倒流的星河</strong><p>AI 同伴　·　双地图　·　三种结局</p></div>
+        ${button('world-night-watch', '开始夜巡', 'quiet-action', 'data-network')}
+      </div>
+      ${worlds.map(world => {
+        const dataset = `data-id="${esc(world.sessionId)}" data-network`;
+        return `<div class="world-seats">${button('world-open', esc(world.title), 'quiet-action', dataset)}
+          ${button('world-seats', '玩家进入', 'quiet-action', dataset)}
+          ${button('world-options', '管理', 'quiet-action', dataset)}</div>`;
+      }).join('')}
+      <div class="world-example">
+        <div><strong>回声站 · 零点来信</strong><p>内置短团　·　2 位调查员　·　双结局</p></div>
+        ${button('world-example', '开始回声站', 'quiet-action', 'data-network')}
+      </div>
+      <label>新世界名称<input id="world-name" maxlength="80" value="${esc(worldName)}"></label>
+      <label>规则系统<select id="world-system" data-network></select></label>
+      <small id="world-system-help"></small>
+      ${button('world-create', '创建并进入', 'primary', 'data-network')}
+      <button type="button" class="primary" id="world-install-rule" data-network hidden>下载并安装选中规则</button>
+      <section class="community-packages" hidden></section>
+      <label>导入世界、规则系统或模块 · ZIP<input type="file" id="world-package" accept=".zip" data-network></label>
+      <small>仅安装可信扩展。导入世界时会创建副本，请先安装对应的规则系统。</small></div>`);
+    setupWorldPackages(dialog, { packages, community, systemId, esc, work, post, refreshBusy });
+    document.getElementById('world-package').onchange = event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      work(async () => {
+        const installed = await sdk.tabletop.install(file);
+        const { packageName } = await import(new URL('./tabletop/package-zh.js', document.baseURI).href);
+        await chooseWorld({ systemId: installed.kind === 'system' ? installed.id : dialog.querySelector('#world-system').value,
+          worldName: dialog.querySelector('#world-name').value });
+        notice(installed.kind === 'world' ? `已导入 ${installed.title}，${installed.documents} 份文档和 ${installed.assets} 份素材` : `已导入 ${packageName(installed)}`);
+      });
+    };
+  }
+  async function chooseSeat(sessionId) {
+    const { seats } = await sdk.ext.request(`/tabletop/seats?sessionId=${encodeURIComponent(sessionId)}`);
+    modal('本地玩家席位', `<div class="world-list">
+      ${seats.map(seat => button('world-open', esc(seat.name), 'quiet-action', `data-id="${esc(sessionId)}" data-seat="${esc(seat.id)}" data-network`)).join('')}
+      ${seats.length ? '' : '<p>点击世界名以守秘人身份进入，再到角色面板为角色分配玩家席位。</p>'}
+      ${button('world-back', '返回世界列表', 'quiet-action')}</div>`);
+  }
+  async function openWorld(sessionId, userId = 'local', safeMode = false) {
+    const read = () => sdk.ext.request(`/tabletop/world?sessionId=${encodeURIComponent(sessionId)}&userId=${encodeURIComponent(userId)}`);
+    const [initial, { packages }] = await Promise.all([read(), sdk.ext.request('/tabletop')]);
+    initial.safeMode = safeMode;
+    const panel = document.createElement('section');
+    panel.className = 'world-panel';
+    panel.innerHTML = '<iframe title="虚拟桌面" sandbox="allow-scripts"></iframe><button type="button" class="stage-link">← 返回</button>';
+    const frame = panel.querySelector('iframe');
+    const { port1, port2 } = new MessageChannel();
+    const keeper = initial.system === 'CoC7' && userId === 'local' && !safeMode && !initial.campaign
+      ? (await import(new URL('./keeper-panel.js',document.baseURI).href)).keeperPanel(panel, port1, sdk, sessionId) : null;
+    const unsubscribe = sdk.on('tabletop', event => {
+      if (event.sessionId === sessionId) port1.postMessage({ change: event.revision });
+    });
+    const sender = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const presence = leave => post('/tabletop/presence', { sessionId, userId, sender, leave });
+    const online = users => port1.postMessage({ online: users });
+    const unsubscribePresence = sdk.on('tabletop-presence', event => {
+      if (event.sessionId === sessionId) online(event.users);
+    });
+    const heartbeat = () => presence(false).then(result => online(result.users)).catch(() => {});
+    heartbeat();
+    const timer = setInterval(heartbeat, 20000);
+    const disconnect = sdk.on('tabletop-socket', event => {
+      if (event.sessionId === sessionId && event.sender !== sender) port1.postMessage({ socket: event });
+    });
+    const sync = () => port1.postMessage({ change: 'check' });
+    const refreshStory = event => { if (event.sessionId === sessionId) sync(); };
+    const storyListeners = initial.campaign ? ['media', 'turn-progress'].map(name => sdk.on(name, refreshStory)) : [];
+    window.addEventListener('focus', sync);
+    let writing = false, drafting = false;
+    let npcRequest;
+    function cancelNpcDecision() {
+      if (!npcRequest || npcRequest.cancelled) return;
+      npcRequest.cancelled = true;
+      sdk.ext.request('/tabletop/npc-turn', { method: 'DELETE', npcRequestId: npcRequest.id })
+        .catch(error => { if (panel.isConnected) notice(error.message); });
+    }
+    function closeWorld(focusDraft = false) {
+      if (keeper?.busy) return notice('正在处理主持请求，请稍候');
+      if (writing || drafting || panel.classList.contains('closing')) return;
+      panel.classList.add('closing');
+      cancelNpcDecision();
+      unsubscribe();
+      disconnect();
+      unsubscribePresence();
+      clearInterval(timer);
+      presence(true).catch(() => {});
+      for (const off of storyListeners) off();
+      window.removeEventListener('focus', sync);
+      port1.close();
+      setTimeout(() => {
+        panel.remove();
+        root.inert = false;
+        const input = focusDraft && root.querySelector('#message');
+        if (input) {
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
+        } else root.querySelector('[data-action="tabletop"]')?.focus();
+      }, 300);
+    }
+    panel.querySelector('button').onclick = () => closeWorld();
+    function offerSpellStory(messageId) {
+      if (panel.querySelector('.spell-story') || !panel.isConnected || panel.classList.contains('closing')) return;
+      const story = document.createElement('aside');
+      story.className = 'spell-story';
+      story.innerHTML = '<strong>主持人手记</strong><p>根据本次施法的场景、角色名和结算结果生成旁白。不会重新掷骰。</p><button type="button">生成旁白</button><button type="button">关闭</button>';
+      const [generate,close] = story.querySelectorAll('button');
+      close.onclick = () => story.remove();
+      generate.onclick = async event => {
+        if (!event.isTrusted || generate.disabled) return;
+        generate.disabled = true;
+        const paragraph = story.querySelector('p');
+        paragraph.textContent = '主持人正在整理这一瞬间的见闻…';
+        try {
+          const result = await post('/tabletop/spell-narration',{ sessionId,messageId });
+          paragraph.textContent = result.story;
+          generate.remove();
+        } catch (e) {
+          paragraph.textContent = e.message;
+          generate.disabled = false;
+        }
+      };
+      panel.append(story);
+    }
+    async function draftSite(payload) {
+      if (!initial.campaign || writing || drafting || pendingAction || submittedTurn || advanceFlight ||
+          panel.classList.contains('closing')) throw new Error('请等当前操作完成再选择调查点');
+      drafting = true;
+      try {
+        const { campaign } = await read();
+        if (!campaign?.canDraft || state?.sessionId !== sessionId || state.scene.id !== campaign.scene.id ||
+            payload?.scene !== campaign.scene.id || campaign.frameId !== payload.frame ||
+            campaign.frameId !== state.publicLog.at(-1)?.id) throw new Error('剧情已变化，请返回牌局确认最新进度');
+        // The tabletop may run third-party scripts. Accept a site key only,
+        // and resolve the draft from the current public scenario on the host.
+        const site = campaign.scene.mapSites?.find(item => item.name === payload.site);
+        const input = root.querySelector('#message');
+        if (!site || !input || input.disabled) throw new Error('当前不能填写调查行动');
+        const next = draft.split('\n').some(line => line.trim() === site.action) ? draft :
+          [draft.trimEnd(), site.action].filter(Boolean).join('\n');
+        if (next.length > input.maxLength) throw new Error('行动草稿已满，请先返回整理内容');
+        input.value = next;
+        setDraft(input.value);
+      } finally { drafting = false; }
+    }
+    let npcEnabled=false;
+    const canHost=!initial.campaign && !safeMode && userId==='local';
+    if (canHost) {
+      const {installIllustration}=await import(new URL('./world-illustration.js',document.baseURI).href);
+      installIllustration(panel,port1,sdk,sessionId,read);
+    }
+    if (canHost && ['linshe','dnd5e'].includes(initial.system)) {
+      const toggle=document.createElement('button');
+      toggle.className='npc-toggle';
+      toggle.textContent='AI 托管 · 关';
+      toggle.title='让 AI 根据当前任务、在场角色的位置与状态、近期行动与对白、最近法术落点和自己的性格、角色卡、物品、关系与记忆决定下一步';
+      toggle.onclick=e=>{
+        if (!e.isTrusted) return;
+        npcEnabled=!npcEnabled;
+        toggle.textContent='AI 托管 · '+(npcEnabled?'开':'关');
+        toggle.setAttribute('aria-pressed',String(npcEnabled));
+        port1.postMessage({npcEnabled});
+        if (!npcEnabled) cancelNpcDecision();
+      };
+      panel.append(toggle);
+    }
+    port1.onmessage = async ({ data }) => {
+      if (data.keeperReply) return keeper?.receive(data);
+      const { id, method, payload } = data;
+      try {
+        let result;
+        if (method === 'read') result = await read();
+        else if (method==='npcDecision') {
+          if (!npcEnabled) throw new Error('请先打开顶部的 AI 托管');
+          if (npcRequest || document.hidden || !payload?.decisionId) throw new Error('当前无法发起 AI 行动');
+          // Only this world knows the host request id. The tabletop can
+          // cancel its own outstanding decision through this port only.
+          const current=npcRequest={id:newOperationId(),decisionId:payload.decisionId};
+          try {
+            result=await sdk.ext.request('/tabletop/npc-turn', {method:'POST',npcRequestId:current.id,
+              body:{sessionId,entryId:payload.entryId,revision:payload.revision}});
+            if (!npcEnabled || current.cancelled) throw new Error('AI 行动已取消');
+          } finally { npcRequest=null; }
+        }
+        else if (method==='cancelNpcDecision') {
+          if (npcRequest && payload?.decisionId===npcRequest.decisionId) cancelNpcDecision();
+          result=true;
+        }
+        else if (method==='describeSpell' && initial.system==='dnd5e' && userId==='local' && !safeMode && !initial.campaign) {
+          if (typeof payload?.messageId !== 'string' || payload.messageId.length>80) throw new Error('无效的施法记录');
+          offerSpellStory(payload.messageId);
+          result = true;
+        }
+        else if (method === 'inspectSet' && keeper && !writing && !drafting) {
+          const { world } = await read();
+          const scene = world.collections.scenes.find(s => s._id === payload.sceneId);
+          const set = scene?.flags?.linshe?.keeperSet;
+          if (!set || set.url !== payload.url || typeof payload.name !== 'string' || payload.name.length > 18 ||
+              !set.sites?.some(p => p.name === payload.name)) throw new Error('布景已变化，请重新选择调查点');
+          keeper.inspect({ sceneId:scene._id, url:set.url, name:payload.name });
+          result = true;
+        }
+        else if (method === 'draftSite') {
+          await draftSite(payload);
+          port1.postMessage({ id, result: true });
+          closeWorld(true);
+          return;
+        }
+        else if (method === 'assets') result = await sdk.tabletop.assets(sessionId, payload);
+        else if (method === 'socket') result = await post('/tabletop/socket', { sessionId, userId, sender, channel: payload.channel, args: payload.args });
+        else if (method === 'resource') result = await sdk.ext.request(`/tabletop/resource?path=${encodeURIComponent(payload)}`);
+        else if (method === 'pack') result = await sdk.ext.request(`/tabletop/pack?package=${encodeURIComponent(payload.package)}&name=${encodeURIComponent(payload.name)}`);
+        else if (method === 'write' && !writing && !drafting) {
+          writing = true;
+          try {
+            result = await post('/tabletop/world', { sessionId, userId, world: payload.world, revision: payload.revision, operationId: payload.operationId });
+          } finally { writing = false; }
+        } else throw new Error('桌面请求不可用');
+        port1.postMessage({ id, result });
+      } catch (error) { port1.postMessage({ id, error: error.message, status: error.status }); }
+    };
+    frame.addEventListener('load', () => {
+      frame.contentWindow.postMessage({ initial, packages }, '*', [port2]);
+    }, { once: true });
+    frame.src = './tabletop/index.html';
+    if (dialog.open) closeModal();
+    root.inert = true;
+    document.body.append(panel);
+    if (initial.campaign) {
+      const status = document.createElement('aside');
+      status.className = 'map-exposure';
+      status.dataset.session = sessionId;
+      status.setAttribute('role', 'status');
+      panel.append(status);
+      updateExposure(status);
+    }
+  }
+  // Keep retry in the trusted parent. A package inside the tabletop cannot
+  // submit paid jobs through a MessagePort or provide its own prompt.
+  function updateExposure(status) {
+    if (!status) return;
+    const sessionId = status.dataset.session;
+    const job = state?.sessionId === sessionId && state.imageJobs.findLast(j =>
+      j.sceneId === state.scene.id && j.kind === 'scene');
+    status.hidden = !job || job.status === 'done' || state.ended;
+    if (status.hidden) return;
+    if (status.dataset.job === job.id && status.dataset.phase === job.status) return;
+    status.dataset.job = job.id;
+    status.dataset.phase = job.status;
+    status.textContent = job.status === 'running' ? '场景显影中' : '场景显影中断';
+    if (job.status !== 'failed' || !job.retryable) return;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '重试';
+    retry.onclick = async () => {
+      if (state?.sessionId !== sessionId || retry.disabled) return;
+      retry.disabled = true;
+      try {
+        const result = await post('/retry-image', { sessionId, jobId: job.id });
+        if (acceptState(result)) render();
+      } catch (error) {
+        retry.disabled = false;
+        retry.textContent = '重试失败，点击再试';
+        retry.title = error.message;
+        await syncState(sessionId).catch(() => {});
+      }
+    };
+    status.append(retry);
+  }
   function lobby() {
     closeAudioControls = null;
     audio.setScene(null, false);
@@ -212,7 +494,7 @@
       area.innerHTML = view[part](data);
       area.scrollTop = part === 'briefing' ? 0 : scroll;
     }
-    document.getElementById('scenario-count').textContent = `${data.scenarios.length} 个模组`;
+    document.getElementById('scenario-count').textContent = `${data.scenarios.length} 个剧本`;
     refreshBusy();
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   }
@@ -353,12 +635,48 @@
       chip.setAttribute('aria-pressed', String(field.value === suggestion));
     });
   }
+  async function prepareParty(scenario, seats, launch, options = {}) {
+    const { characterSetup } = await import(new URL('./character-setup.js', document.baseURI).href);
+    modal(options.fixedRule ? '替补角色卡' : '开团准备', '<div class="party-setup"></div>', true);
+    dialog.querySelector('.eyebrow').textContent = scenario.meta.title;
+    disposePartySetup = characterSetup(dialog.querySelector('.party-setup'), {
+      scenario, seats, sdk, esc, newOperationId, rules: catalog.characterRules, ...options,
+      submit: data => work(() => launch(data), options.fixedRule ? 'replacement' : 'start'),
+    });
+  }
   async function startSelectedScenario() {
     const { selected, canStart, scenario, keeperName } = lobbyData();
     if (!canStart) return;
-    state = await post('/start', { mode, characterNames: selected, scenarioId: scenario.id, keeperName, imagesEnabled: true });
-    draft = '';
-    render();
+    const seats = selected.map(name => ({ name }));
+    if (mode === 'investigator') seats.unshift({ name: castAssets.player.name, player: true });
+    await prepareParty(scenario, seats, async selection => {
+      state = await post('/start', { mode, characterNames: selected, scenarioId: scenario.id, keeperName, ...selection });
+      draft = '';
+      closeModal();
+      render();
+    }, { keeperName: mode === 'investigator' ? keeperName : '你' });
+  }
+  async function startAdventure(adventure) {
+    const night = adventure === 'night-watch';
+    const title = night ? '夜巡 · 倒流的星河' : '回声站 · 零点来信';
+    const seats = (night ? ['守望者', '旅人', '星术师'] : ['许宁', '周遥']).map(name => ({ name }));
+    await prepareParty({ id: adventure, meta: { title } }, seats, async selection => {
+      const result = await post('/tabletop/create', { title, system: 'linshe', adventure, ...selection });
+      await openWorld(result.sessionId);
+    }, { adventure: true });
+  }
+  async function introduceReplacement() {
+    const characterName = replacementName;
+    if (!state.ruleset) {
+      state = await post('/replacement', { characterName });
+      render();
+      return;
+    }
+    await prepareParty({ meta: { title: state.title } }, [{ name: characterName }], async ({ cards }) => {
+      state = await post('/replacement', { characterName, card: cards[0] });
+      closeModal();
+      render();
+    }, { fixedRule: state.ruleset, sessionId: state.sessionId });
   }
   function jumpToParty() {
     const heading = document.getElementById('party-title');
@@ -411,9 +729,11 @@
   }
   function showRules() {
     modal('规则说明', `<dl class="lobby-rules">
-      <div><dt>守秘人（KP）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在 KP 控制台发起临时检定。</dd></div>
-      <div><dt>调查员（PL）</dt><dd>你以酒馆设置中的玩家身份调查。选择一位角色担任守秘人，也可邀请其他角色当 AI 队友。</dd></div>
-      <div><dt>技能检定</dt><dd>通常掷 D20，点数加技能修正后需达到目标值 10／14／18。优势取两骰高值，劣势取低值。D100 按百分比判定，点数不高于目标值即通过。</dd></div>
+      <div><dt>守秘人（主持人）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在守秘人面板发起临时检定。</dd></div>
+      <div><dt>调查员（玩家）</dt><dd>选一位酒馆角色主持，再决定邀请谁当队友。点「车卡与开团」选择规则，为每个人创建、导入或挑选剧本预设角色。</dd></div>
+      <div><dt>AI 车卡</dt><dd>写一句你想扮演的人，AI 会按剧本生成背景和数值。勾选「AI 进阶车卡」后，七版会分配职业点与兴趣点，五版会按职业和等级推荐能力。队友可以按原有人设生成。开团前都能手动修改。</dd></div>
+      <div><dt>克苏鲁的呼唤 · 第七版</dt><dd>适合悬疑调查。掷百分骰，点数越小越好。侦查 60 时，普通难度掷出 60 以内就通过，困难需要 30 以内，极难需要 12 以内。</dd></div>
+      <div><dt>龙与地下城 · 第五版</dt><dd>掷二十面骰，加上属性调整值和熟练加值，合计达到 10／15／20 就通过。优势取两骰较高值，劣势取较低值。恐怖剧本另用百分骰检定理智。</dd></div>
       <div><dt>生命与理智</dt><dd>生命（HP）或理智（SAN）归零时角色退场。仍可引入替补或继续推进结局。</dd></div>
       <div><dt>音乐</dt><dd>Dark Walk、Gloom Horizon — Music by Kevin MacLeod (incompetech.com)，CC BY 3.0。</dd></div>
     </dl>`);
@@ -488,7 +808,65 @@
     for (const cue of cues) audio.play(cue);
   }
 
+  let atmosphereModule, stageEffect, effectsEnabled = true;
+  function updateDirection(stage, background) {
+    const cue = effectsEnabled ? state?.direction : null;
+    const scene = state.scene;
+    const ridge = effectsEnabled && background.startsWith('./ridge/') && scene.ridge;
+    const art = effectsEnabled && background.startsWith('./sets/') && scene.artwork;
+    const fallback = scene.setting === 'midnight' && ![...stage.querySelectorAll('.stage-backdrop')].at(-1)?.classList.contains('has-image');
+    const key = [scene.id, fallback, ridge, art, cue?.id, effectsEnabled].join(':');
+    if (stage.dataset.atmosphereScene !== scene.id) {
+      stage.dataset.atmosphereScene = scene.id;
+      stage.dataset.atmosphereStart = String(performance.now());
+    }
+    if (stageEffect?.parentElement === stage && stageEffect.dataset.cue === key) return;
+    stageEffect?.remove();
+    stageEffect = null;
+    if (!art && !ridge && !fallback && (!cue || cue.weather === 'clear' && cue.light === 'neutral')) return;
+    const layer = stageEffect = document.createElement('canvas');
+    layer.dataset.cue = key;
+    layer.className = 'story-atmosphere';
+    layer.setAttribute('aria-hidden', 'true');
+    stage.querySelector('.stage-grain').before(layer);
+    atmosphereModule ??= import(new URL('./tabletop/weather.js', document.baseURI).href);
+    atmosphereModule.then(({ paintAtmosphere, midnightSet, paintMidnight, paintRidge, paintSet }) => {
+      if (!layer.isConnected) return;
+      const set = fallback && midnightSet(scene);
+      const start = Number(stage.dataset.atmosphereStart);
+      const context = layer.getContext('2d');
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      let last = -Infinity, wasMoving;
+      function frame(now) {
+        if (!layer.isConnected) return;
+        requestAnimationFrame(frame);
+        if (document.hidden || document.querySelector('.world-panel') || now - last < 32) return;
+        const width = layer.clientWidth, height = layer.clientHeight;
+        if (!(width && height)) return;
+        const moving = effectsEnabled && !reduced.matches && Boolean(art || ridge || set || cue && cue.weather !== 'clear');
+        if (width !== layer.width || height !== layer.height) {
+          layer.width = width;
+          layer.height = height;
+        } else if (!moving && wasMoving === false) return;
+        wasMoving = moving;
+        last = now;
+        context.clearRect(0, 0, width, height);
+        const seconds = moving ? (now - start) / 1000 : null;
+        if (set) paintMidnight(context, set, width, height, seconds);
+        if (ridge) paintRidge(context, Number(ridge), width, height, seconds, cue?.weather);
+        if (art) paintSet(context, art, width, height, seconds);
+        if (cue) paintAtmosphere(context, width, height, seconds, cue.weather, cue.light, null, set);
+      }
+      requestAnimationFrame(frame);
+    }).catch(error => {
+      atmosphereModule = null;
+      layer.remove();
+      console.warn('场景演出加载失败', error);
+    });
+  }
+
   function render() {
+    updateExposure(document.querySelector('.world-panel:not(.closing) .map-exposure'));
     if (!state) { lobby(); return; }
     const entering = uiSessionId !== state.sessionId;
     const previousTab = document.querySelector('[role=tab][aria-selected=true]')?.dataset.tab;
@@ -504,12 +882,13 @@
     if (!state.investigators.some(actor => actor.name === controlChar)) {
       controlChar = state.investigators.find(actor => !actor.outOfAction)?.name || state.investigators[0]?.name || '';
     }
-    const background = state.imageJobs.filter(j => j.status === 'done' && j.kind === 'scene' && j.sceneId === state.scene.id).at(-1)?.url || '';
+    const background = state.imageJobs.filter(j => j.status === 'done' && j.kind === 'scene' && j.sceneId === state.scene.id).at(-1)?.url ||
+      (state.scene.artwork ? './sets/' + state.scene.artwork + '.webp' : state.scene.ridge ? './ridge/' + state.scene.ridge + '.webp' : '');
     const backgroundChanged = lastBackground !== background;
     const previousSuggestions = [...root.querySelectorAll('.action-suggestions > button')].map(chip => chip.textContent).join('\n');
     const suggestions = sampleActionSuggestions(entering);
     const markup = view.table(state, { ...ui(), suggestions, entering, truthOpen, tabChanged: previousTab !== activeTab, packTabChanged: previousPackTab !== packTab,
-      previousBackground: backgroundChanged ? lastBackground : '', backgroundChanged });
+      background, previousBackground: backgroundChanged ? lastBackground : '', backgroundChanged });
     const stage = !entering && root.querySelector('.visual-stage');
     if (stage) {
       const next = document.createElement('template');
@@ -533,6 +912,23 @@
       closeAudioControls = view.mountAudioControls(stage, audio);
     }
     view.updateCast(root.querySelector('.stage-cast'), state, ui());
+    updateDirection(root.querySelector('.visual-stage'), background);
+    if (state.direction || background.startsWith('./ridge/') || background.startsWith('./sets/') || state.scene.setting === 'midnight' && !background) {
+      const toggle = document.createElement('button');
+      toggle.className = 'quiet-action';
+      const refresh = () => {
+        toggle.textContent = effectsEnabled ? '关闭光效' : '开启光效';
+        toggle.setAttribute('aria-pressed', String(effectsEnabled));
+      };
+      toggle.onclick = () => {
+        effectsEnabled = !effectsEnabled;
+        updateDirection(root.querySelector('.visual-stage'), background);
+        refresh();
+      };
+      refresh();
+      root.querySelector('.story-utilities').append(toggle);
+    }
+    root.querySelector('.story-utilities').insertAdjacentHTML('afterbegin', button('tabletop', '战术地图', 'quiet-action', 'data-network'));
     lastBackground = background;
     setDraft(draft);
     if (entering || suggestions.join('\n') !== previousSuggestions) animateActionChange(root.querySelector('.action-suggestions'));
@@ -682,8 +1078,10 @@
       const form = dialog.querySelector('.check-form');
       const value = id => form.querySelector('#' + id).value;
       const dice = value('check-dice');
+      const assist = form.querySelector('#check-assist');
       request = { skill: value('skill'), difficulty: value('difficulty'), dice, mode: dice === 'd20' ? value('check-mode') : 'normal', secret,
-        ...(form.dataset.log ? { actionLogId: form.dataset.log } : { targetChar: form.dataset.target || value('check-target') }) };
+        ...(form.dataset.log ? { actionLogId: form.dataset.log, assist: Boolean(assist?.checked && assist.dataset.skill === value('skill')) }
+          : { targetChar: form.dataset.target || value('check-target') }) };
     }
     const result = await retryablePost('/roll', request);
     const roll = result.roll; delete result.roll; state = result;
@@ -812,9 +1210,19 @@
         root.querySelector('#target .selected')?.focus({ preventScroll: true });
         return;
       }
-      if (group.id === 'skill' && previous !== group.value && [previous, group.value].includes('理智')) {
-        const dice = group.value === '理智' ? 'd100' : 'd20';
-        dialog.querySelector(`#check-dice [data-value="${dice}"]`).click();
+      if (group.id === 'skill' && previous !== group.value) {
+        const assist = dialog.querySelector('#check-assist');
+        if (assist) {
+          assist.disabled = assist.dataset.skill !== group.value;
+          if (assist.disabled) assist.checked = false;
+        }
+        if (![previous, group.value].includes('理智')) return;
+        const dice = state.ruleset === 'coc7' || group.value === '理智' ? 'd100' : 'd20';
+        if (state.ruleset) {
+          dialog.querySelector('#check-dice').value = dice;
+          for (const row of dialog.querySelectorAll('[data-d20]')) row.hidden = dice !== 'd20';
+          dialog.querySelector('[data-action="manual-roll"]').textContent = '掷 ' + dice.toUpperCase();
+        } else dialog.querySelector(`#check-dice [data-value="${dice}"]`).click();
       }
       if (group.id === 'check-dice') {
         for (const row of dialog.querySelectorAll('[data-d20]')) row.hidden = group.value !== 'd20';
@@ -853,9 +1261,8 @@
     if (action === 'describe-action') {
       const declaration = state.declaration;
       if (!declaration || declaration.logId !== el.dataset.log) return;
-      const actor = state.investigators.find(person => person.name === declaration.actor);
       modal(declaration.roll ? '描述检定结果' : '直接描述结果',
-        `<p class="field-note">${esc(actor.name)} · ${esc(declaration.reason)}</p>
+        `${view.declarationSummary(state, declaration)}
         ${declaration.roll ? view.rollCard(declaration.roll, !declaration.roll.logId) : ''}
         <label for="action-result">行动结果</label><textarea id="action-result" rows="3" maxlength="3000" required></textarea>
         <div class="dialog-footer">${view.turnButton('submit-ruling', '发布结果', 'primary', `data-log="${esc(declaration.logId)}"`)}</div>`);
@@ -937,6 +1344,39 @@
     if (action === 'send' && !draft.trim()) return;
     work(async () => {
       switch (action) {
+        case 'tabletop': await (state ? openWorld(state.sessionId) : chooseWorld()); break;
+        case 'world-create': {
+          const result = await post('/tabletop/create', { title: document.getElementById('world-name').value, system: document.getElementById('world-system').value });
+          await openWorld(result.sessionId);
+          break;
+        }
+        case 'world-open': await openWorld(el.dataset.id, el.dataset.seat); break;
+        case 'world-safe': await openWorld(el.dataset.id, 'local', true); break;
+        case 'world-seats': await chooseSeat(el.dataset.id); break;
+        case 'world-back': await chooseWorld(); break;
+        case 'world-options': {
+          const attrs = `data-id="${esc(el.dataset.id)}" data-network`;
+          const name = el.closest('.world-seats').querySelector('[data-action="world-open"]').textContent;
+          modal(name, `<div class="world-list">
+            <p>内容包包含地图、角色、物品、宏、日志及世界素材，含守秘人资料。导入后可恢复内置模块，第三方扩展需另行安装和启用。</p>
+            ${button('world-export', '导出邻舍内容包', 'primary', attrs)}
+            <p>守秘人备份另存任务进度、未揭示剧情、案件底稿、AI 记忆、探索记录和聊天。可从世界列表导入 ZIP 另开副本。</p>
+            ${button('world-backup', '备份守秘人进度', 'quiet-action', attrs)}
+            ${button('world-safe', '排错进入 · 本次仅加载规则系统及必要依赖', 'quiet-action', attrs)}
+            ${button('world-delete', '删除世界…', 'danger', attrs)}
+            ${button('world-back','返回世界列表','quiet-action')}</div>`);
+          break;
+        }
+        case 'world-export': await sdk.tabletop.export(el.dataset.id); break;
+        case 'world-backup': await sdk.tabletop.export(el.dataset.id, { progress: true }); break;
+        case 'world-delete':
+          modal('确认删除世界？', `<p>这将删除独立世界及其上传的素材，操作无法撤销。</p>
+            <div class="dialog-footer">${button('world-back','取消','quiet-action')}
+            ${button('world-confirm-delete','永久删除','danger',`data-id="${esc(el.dataset.id)}" data-network`)}</div>`);
+          break;
+        case 'world-confirm-delete': await sdk.save.delete(el.dataset.id); await chooseWorld(); break;
+        case 'world-night-watch': await startAdventure('night-watch'); break;
+        case 'world-example': await startAdventure('echo-station'); break;
         case 'start': await startSelectedScenario(); break;
         case 'load': {
           const [savedState] = await Promise.all([readState(el.dataset.id), refreshCastAssets()]);
@@ -1012,7 +1452,7 @@
           closeModal();
           break;
         }
-        case 'replacement': state = await post('/replacement', { characterName: replacementName }); render(); break;
+        case 'replacement': await introduceReplacement(); break;
         case 'retry-image': {
           acceptState(await post('/retry-image', { jobId: el.dataset.id }));
           if (dialog.dataset.imageCollection) closeModal();

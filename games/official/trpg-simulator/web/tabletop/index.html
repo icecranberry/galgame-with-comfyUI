@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>虚拟桌面 · 邻舍</title>
+  <link rel="stylesheet" href="./table.css">
+  <script src="./jquery.js"></script>
+  <script src="./handlebars.js"></script>
+  <script src="./pixi.js"></script>
+  <!-- Static uniform setters for PIXI in the sandbox, without dynamic evaluation. -->
+  <script src="../vendor/pixi-csp.js"></script>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <header id="bar"><h1>虚拟桌面</h1><span id="scene"></span><span id="status">正在铺开地图…</span></header>
+  <main>
+    <section id="map">
+      <canvas id="board" aria-label="场景地图"></canvas>
+      <nav id="tools" aria-label="地图工具"></nav>
+      <div id="toasts" role="status"></div>
+    </section>
+    <aside id="sidebar">
+      <nav id="tabs" aria-label="桌面面板"></nav>
+      <section id="panel"></section>
+      <div id="chat">
+        <input id="chat-message" placeholder="发言或 /r 1d20+3" aria-label="发言或掷骰" maxlength="2000" required>
+        <button>发送</button>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

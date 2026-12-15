@@ -15,6 +15,11 @@
       "id": "s1_store_front",
       "name": "19:45 · 亮着白炽灯的便利店大厅",
       "publicDesc": "自动门发出清脆的“欢迎光临”电子音。货架上的关东煮正冒着热气，收银台后的店员小周机械地低头刷着手机。墙上的电子挂钟显示 19:45:00。窗外是一堵厚得不透光的乳白色浓雾，玻璃门外三米处隐约亮着一座红色公用电话亭的灯。",
+      "mapSites": [
+        {"name":"电子挂钟","x":50,"y":19,"action":"我看着电子挂钟，默数十秒核对走时。"},
+        {"name":"小周","x":33,"y":70,"action":"我问小周上一位客人是什么时候离开的。"},
+        {"name":"自动门","x":51,"y":48,"action":"我观察自动门外白雾的流动方向。"}
+      ],
       "hiddenNotes": "【循环机制】每当挂钟走到 20:00:00，浓雾会破门而入吞噬一切，全员触发 0/1D3 SAN Check 后重置回 19:45:00，但调查员保留所有已知线索记忆。第一轮店员小周会无视一切警告，直到第2轮后说出关键时间点。",
       "imagePrompt": "brightly lit 24-hour convenience store interior at night, steaming oden counter, clerk behind register, thick impenetrable white mist pressed against glass doors"
     },
@@ -22,6 +27,10 @@
       "id": "s2_back_storage",
       "name": "冷气嘶鸣的后仓与监控室",
       "publicDesc": "推开“员工专用”的灰色铁门，里面堆满了尚未拆封的纸箱与发出低沉嗡鸣的饮料冷柜。角落里有一张窄小的办公桌，上面摆着一台四分屏的黑白监控显示器——但其中一个监控画面拍的不是店外街道，而是一片星辰扭曲的深邃虚空。",
+      "mapSites": [
+        {"name":"监控显示器","x":89,"y":57,"action":"我逐个观察四个监控画面，找出它们各自拍的是哪里。"},
+        {"name":"纸箱","x":48,"y":56,"action":"我检查纸箱上的收货时间和目的地。"}
+      ],
       "hiddenNotes": "监控硬盘里存着今晚 19:40（循环开始前5分钟）的录像：一个穿着黑风衣的陌生顾客把一只铜制沙漏塞进了关东煮锅底下的暗格，或者放进了外面的快递柜。",
       "imagePrompt": "narrow convenience store backroom storage, humming metal refrigerator, old desk with 4-split black and white CCTV monitor showing eerie static"
     },
@@ -29,6 +38,10 @@
       "id": "s3_phone_booth",
       "name": "白雾边缘的红色公用电话亭",
       "publicDesc": "顶着刺骨的湿冷白雾冲出自动门三步，你们钻进了那座老式红色电话亭。听筒没有挂好，正垂在半空中发出规律的忙音。电话亭内壁贴着一张被雨水打湿的黄色便利贴，上面写着一串奇怪的四位数字与倒计时警告。",
+      "mapSites": [
+        {"name":"听筒","x":47,"y":56,"action":"我拿起听筒，听忙音之间有没有别的声音。"},
+        {"name":"便利贴","x":54,"y":37,"action":"我借着光辨认便利贴上的数字和笔迹。"}
+      ],
       "hiddenNotes": "电话亭是唯一不受店里时间锚点同步的区域，但待在雾里超过 2 轮会遭到“雾中触须”袭击（需闪避/格斗或强行撤回店里）。拨通便利贴上的内线号码会接通“五分钟前的自己”。",
       "imagePrompt": "vintage red public telephone booth surrounded by swirling thick white fog at night, dangling phone receiver, eerie streetlight glow"
     }
