@@ -16,6 +16,15 @@ import { canRestoreStoredLlmProfile } from './storedProfiles.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
 
+// 只有显式绑定的 OpenAI 兼容配置才加载生图优先模块，其他调用直接使用原客户端。
+function createProfileCompletion(client, llm, params, options, interactive) {
+  const id = process.env.LLM_IMAGE_PRIORITY_PROFILE_ID?.trim();
+  if (id && llm.profileId === id && !llm.freeEgg && llm.connectionType === 'openai') {
+    return import('./imagePriority.js').then(({ dispatch }) => dispatch(client, llm, params, options, interactive));
+  }
+  return client.chat.completions.create(params, options);
+}
+
 // Captured once for a turn with tool continuations or format retries. Only internal callers
 // can carry this symbol; request options sent to the provider never contain connection details.
 const requestRoute = Symbol('llmRequestRoute');
@@ -152,7 +161,7 @@ async function createWithThinkingFallback(
 }
 
 // 续写只补输出尾部，沿用原请求的思考策略（普通生成默认 low）。
-async function continueOnce({ client, llm, params, completion, hasTools, requestOptions, requestBudget, label }) {
+async function continueOnce({ client, llm, params, completion, hasTools, requestOptions, requestBudget, label, interactive }) {
   const { signal } = requestOptions;
   if (!completion.canContinue || hasTools || signal?.aborted) return null;
   const { content, finishReason } = completion;
@@ -164,7 +173,7 @@ async function continueOnce({ client, llm, params, completion, hasTools, request
     const { request } = continuation;
     requestBudget?.validate(request, request.messages);
     console.log(`[${providerLabel(llm)} → ${followupLabel}] 输出中断（${finishReason}），补写一次`);
-    const result = await client.chat.completions.create(request, { ...requestOptions, maxRetries: 0 });
+    const result = await createProfileCompletion(client, llm, request, { ...requestOptions, maxRetries: 0 }, interactive);
     const choice = result.choices?.[0];
     const blocked = classifyCompletion(choice?.finish_reason, choice?.message?.refusal, choice?.message?.content).finishReason === 'content_filter';
     const suffix = blocked ? '' : acceptContinuation(content, continuation, choice);
@@ -232,7 +241,7 @@ async function* chatAgentStreamInner(messages, opts) {
     const requestOptions = { signal, maxRetries: 0 };
     let effectiveParams = params;
     stream = await createWithThinkingFallback(
-      active => client.chat.completions.create(active, requestOptions),
+      active => createProfileCompletion(client, llm, active, requestOptions, opts.interactive !== false),
       params,
       {
         llm, extraBody: llm.extraBody, forced: Boolean(forceOn || forcedMode), label: logLabel, signal,
@@ -273,7 +282,7 @@ async function* chatAgentStreamInner(messages, opts) {
     signal?.throwIfAborted();
     content = completion.content;
     const followup = await continueOnce({
-      client, llm, params: effectiveParams, completion, requestOptions, requestBudget, label: logLabel,
+      client, llm, params: effectiveParams, completion, requestOptions, requestBudget, label: logLabel, interactive: opts.interactive !== false,
       hasTools: terminalTool || termination?.hasTools || response?.tool_calls?.length,
     });
     if (followup?.suffix) {
@@ -614,7 +623,7 @@ async function syncRetryDelay(ms, signal) {
  * 用当前或表单中的 LLM 配置发一次最小对话请求，用于设置页的连接测试。
  * 不修改全局 config，也不走免费鸡蛋/并发队列，避免影响真实聊天请求。
  */
-export async function testLlmConnection({ baseURL = config.llm.baseURL, apiKey = config.llm.apiKey, model = config.llm.model, maxTokens = config.llm.maxTokens, thinkingMode = config.llm.thinkingMode, headers = {}, extraBody = {}, connectionType = config.llm.connectionType, vertexServiceAccount = config.llm.vertexServiceAccount, vertexRegion = config.llm.vertexRegion } = {}) {
+export async function testLlmConnection({ profileId, baseURL = config.llm.baseURL, apiKey = config.llm.apiKey, model = config.llm.model, maxTokens = config.llm.maxTokens, thinkingMode = config.llm.thinkingMode, headers = {}, extraBody = {}, connectionType = config.llm.connectionType, vertexServiceAccount = config.llm.vertexServiceAccount, vertexRegion = config.llm.vertexRegion } = {}) {
   if (connectionType === 'magpie') {
     ({ baseURL, apiKey, model, maxTokens } = MAGPIE_PRESET);
     headers = {};
@@ -660,7 +669,9 @@ export async function testLlmConnection({ baseURL = config.llm.baseURL, apiKey =
 
   const startedAt = Date.now();
   const response = await createWithThinkingFallback(
-    active => client.chat.completions.create(active),
+    active => createProfileCompletion(client, {
+      profileId, connectionType, model: effectiveModel, baseURL: effectiveBaseURL,
+    }, active, undefined, true),
     params,
     { llm: { baseURL: effectiveBaseURL, connectionType }, extraBody: effectiveExtraBody, forced: false, label: '连接测试' },
   );
@@ -769,7 +780,7 @@ async function _chatSyncInner(messages, opts) {
       const sentAt = Date.now();
       const client = getClient(llm);
       const res = await createWithThinkingFallback(
-        active => client.chat.completions.create(active, requestOptions),
+        active => createProfileCompletion(client, llm, active, requestOptions, interactive),
         params,
         {
           llm, extraBody,
@@ -803,7 +814,7 @@ async function _chatSyncInner(messages, opts) {
 
       const followup = await continueOnce({
         client, llm, params, completion, hasTools: tool_calls?.length || function_call,
-        requestOptions, requestBudget, label,
+        requestOptions, requestBudget, label, interactive,
       });
       return {
         content: followup?.suffix ? completion.content + followup.suffix : completion.content,
@@ -976,7 +987,7 @@ async function* _chatStreamInner(messages, opts) {
     const requestOptions = { signal };
     let effectiveParams = params;
     const stream = await createWithThinkingFallback(
-      active => client.chat.completions.create(active, requestOptions),
+      active => createProfileCompletion(client, llm, active, requestOptions, opts.interactive !== false),
       params,
       {
         llm, extraBody, forced: Boolean(forcedMode), label, signal,
@@ -1021,7 +1032,7 @@ async function* _chatStreamInner(messages, opts) {
     completionRecorded = true;
     console.log('═══════════════════════════════════════════════\n');
     const followup = await continueOnce({
-      client, llm, params: effectiveParams, completion, hasTools, requestOptions, label,
+      client, llm, params: effectiveParams, completion, hasTools, requestOptions, label, interactive: opts.interactive !== false,
     });
     if (followup?.suffix) {
       yield followup.suffix;

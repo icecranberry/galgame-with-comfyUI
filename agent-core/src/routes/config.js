@@ -499,6 +499,7 @@ router.post('/llm/test', selectLlmProfile, async (req, res) => {
   try {
     const baseURL = req.body?.baseURL || req.llmConnection.baseURL;
     const result = await testLlmConnection({
+      profileId: req.query.profileId || getActiveProfileId(),
       connectionType: req.body?.connectionType ?? req.llmConnection.connectionType,
       vertexRegion: req.body?.vertexRegion ?? req.llmConnection.vertexRegion,
       vertexServiceAccount: req.body?.vertexServiceAccount || req.llmConnection.vertexServiceAccount,
