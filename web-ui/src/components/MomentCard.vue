@@ -1,5 +1,5 @@
 <template>
-  <div class="moment-card">
+  <div class="moment-card" :data-post-id="post.id">
     <!-- 头部：作者信息（角色 / 镇民 / 用户自己） -->
     <div class="moment-header">
       <div
@@ -108,6 +108,9 @@
       <img
         :src="visibleImages[0].url"
         class="moment-img"
+        :style="{ aspectRatio: 'auto ' + imageRatio }"
+        decoding="async"
+        @load="rememberImageSize"
         @click="onPreviewImg(0)"
         @error="onImgError(visibleImages[0].idx)"
         loading="lazy"
@@ -143,6 +146,7 @@
         <img
           :src="item.url"
           class="deck-img"
+          decoding="async"
           :alt="`朋友圈配图 ${i + 1}`"
           @load="onDeckImgLoad"
           @error="onImgError(item.idx)"
@@ -256,7 +260,7 @@
           <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </div>
       </div>
-      <div class="comment-input-row">
+      <div v-if="replyMounted" class="comment-input-row">
         <linshe-button
           variant="icon"
           size="md"
@@ -297,9 +301,10 @@
       </div>
 
       <MomentMentionList
+        v-if="replyMounted"
         :id="mentionListId"
         :open="mentionOpen"
-        :options="mention.options.value"
+        :options="mentionOpen ? mention.options.value : []"
         v-model:active-index="mention.index.value"
         @select="applyMentionOption"
       />
@@ -308,7 +313,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, nextTick, inject, useId, watch } from 'vue'
+import { ref, toRef, reactive, computed, nextTick, inject, useId, watch } from 'vue'
 import { useMomentsStore } from '../stores/moments.js'
 import { useChatStore } from '../stores/chat.js'
 import { userAvatar, userNickname } from '../userConfig.js'
@@ -336,8 +341,12 @@ const confirmFn = inject('confirm')
 const toastFn = inject('toast', null)
 
 const COLLAPSED_THREADS = 2
-const showReplyInput = ref(false)
-const expanded = ref(true)
+// 卡片移出渲染窗口后仍可恢复评论草稿、折叠状态、编辑内容和多图页码。
+const state = moments.cardState(props.post.id)
+const showReplyInput = toRef(state, 'showReplyInput', false)
+// 首次点回复再挂载输入区，避免每张掠过的卡片都复制完整角色列表来构造 @ 候选。
+const replyMounted = ref(showReplyInput.value)
+const expanded = toRef(state, 'expanded', true)
 const showMenu = ref(false)
 const imgErrors = reactive(new Set())
 
@@ -366,13 +375,12 @@ function openAuthorMenu(event) {
 }
 const comments = computed(() => props.post._comments || [])
 const visibleContent = computed(() => stripMomentImageRequest(props.post.content || ''))
-const commentsLoading = ref(false)
-const commentText = ref('')
-const sending = ref(false)
+const commentText = toRef(state, 'commentText', '')
+const sending = toRef(state, 'sending', false)
 const commentInput = ref(null)
 
 // ── 楼中楼回复目标：点某条评论后，输入框针对该评论 ──
-const replyTarget = ref(null)
+const replyTarget = toRef(state, 'replyTarget', null)
 const replyTargetName = computed(() => {
   const t = replyTarget.value
   if (!t) return ''
@@ -479,7 +487,17 @@ function onPreviewImg(i) {
 }
 
 // ── 多图：一摞摊开的相片（滚轮 / 手指滑动 / 点左右翻看）──
-const deckIndex = ref(0)
+const imageRatio = computed(() => {
+  if (state.imageUrl === visibleImages.value[0]?.url && state.ratio) return state.ratio
+  const match = /^(\d+)x(\d+)$/i.exec(props.post.resolution || '')
+  return match && +match[1] && +match[2] ? match[1] + ' / ' + match[2] : '4 / 3'
+})
+function rememberImageSize({ target }) {
+  if (!target.naturalWidth || !target.naturalHeight) return
+  state.imageUrl = visibleImages.value[0]?.url
+  state.ratio = target.naturalWidth + ' / ' + target.naturalHeight
+}
+const deckIndex = toRef(state, 'deckIndex', 0)
 // 舞台高度按相片原始宽高比来（首张加载完就量），默认 4:3
 const deckAspect = ref('4 / 3')
 // 翻页动画：记下这一拍在飞的那张 —— next 是顶张甩出去，prev 是最底下那张被抽上来
@@ -627,14 +645,6 @@ function onDeckTouchEnd(e) {
   flipDeck(dx > 0 ? 1 : -1)
 }
 
-// 首次加载评论（store.loadComments 直接设置 post._comments，computed 自动同步）
-if (comments.value.length === 0) {
-  commentsLoading.value = true
-  moments.loadComments(props.post.id).finally(() => {
-    commentsLoading.value = false
-  })
-}
-
 // 编辑回复和阅读评论相互独立，关闭输入框不改变评论展开状态。
 function onReplyClick() {
   if (showReplyInput.value) closeReplyInput()
@@ -642,6 +652,7 @@ function onReplyClick() {
 }
 
 async function openReplyInput() {
+  replyMounted.value = true
   showReplyInput.value = true
   if (!isMobile?.value) {
     await nextTick()
@@ -716,11 +727,11 @@ async function onDelete() {
 }
 
 // ── 编辑文字 ──
-const editing = ref(false)
-const editText = ref('')
-const savingEdit = ref(false)
+const editing = toRef(state, 'editing', false)
+const editText = toRef(state, 'editText', '')
+const savingEdit = toRef(state, 'savingEdit', false)
 const editInput = ref(null)
-const storedImageRequest = ref('')
+const storedImageRequest = toRef(state, 'storedImageRequest', '')
 const canSaveEdit = computed(() => savingEdit.value || (!editText.value.trim() && !storedImageRequest.value) || editText.value === visibleContent.value)
 
 async function startEdit() {

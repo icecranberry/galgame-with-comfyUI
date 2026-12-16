@@ -40,14 +40,15 @@
     <LibraryModal v-model="libraryOpen" type="topics" @published="moments.loadPosts()" />
 
     <!-- 内容区 -->
-    <div ref="scrollContainer" class="moments-feed" @scroll="onScroll">
+    <moment-timeline v-if="!isMobile" :rows="moments.filteredPosts" :active="pendingDay || activeDay" @jump="jump" />
+    <div ref="scrollContainer" class="moments-feed" @scroll.passive="onScroll">
       <!-- 用户自己发朋友圈：文字 + 粘贴/上传图片 -->
       <div class="moments-composer-wrap">
         <UserMomentComposer />
       </div>
 
       <!-- 「赞过」可以与任意作者叠加，头像与名字共用点击区域。 -->
-      <div class="moments-filter-bar">
+      <div class="moments-filter-bar" v-memo="[filterItems, failedAvatars.size]">
         <div ref="filterScroll" class="filter-scroll" role="group" aria-label="筛选朋友圈" @wheel="onFilterWheel">
           <div
             v-for="item in filterItems"
@@ -87,26 +88,27 @@
         </div>
       </div>
 
-      <!-- 帖子列表（stagger：首屏卡片错峰浮现） -->
-      <TransitionGroup name="post-enter" tag="div" class="moments-list" :class="{ stagger: firstFeed }" type="transition">
+      <!-- 滚动时保留同一列表和相邻卡片，只有日期跳转或切换筛选才做整体过渡。 -->
+      <div ref="list" class="moments-list" :style="padding">
         <MomentCard
-          v-for="post in moments.visiblePosts"
+          v-for="post in visible"
           :key="post.id"
           :post="post"
           @preview="onPreview"
           @share="onShare"
           @avatar="(character, event) => avatarMenu?.open(character, event)"
         />
-      </TransitionGroup>
-
-      <!-- 加载更多 -->
-      <div v-if="moments.loading" class="load-more">加载中...</div>
+      </div>
+      <div v-if="moments.loading && !visible.length" class="load-more">加载中...</div>
       <div v-else-if="!moments.filteredPosts.length && moments.filterLiked" class="load-more">
         {{ moments.filterUser || moments.filterCharacterId !== null ? '没有符合筛选条件的动态' : '还没有赞过的动态' }}
       </div>
       <div v-else-if="!moments.filteredPosts.length && moments.filterUser" class="load-more">还没有发过朋友圈</div>
       <div v-else-if="!moments.filteredPosts.length && moments.filterCharacterId !== null" class="load-more">该角色还没有发过朋友圈</div>
-      <div v-else-if="!moments.hasMore && moments.posts.length > 0" class="load-more">— 没有更多了 —</div>
+      <div v-else-if="moments.filteredPosts.length" class="load-more">— 没有更多了 —</div>
+    </div>
+    <div v-if="moments.loadError || failed" class="feed-retry">
+      <linshe-button size="sm" @click="moments.loadError ? moments.loadPosts() : retry()">重新加载动态</linshe-button>
     </div>
 
     <!-- 图片预览 -->
@@ -136,6 +138,9 @@ import { useChatStore } from '../stores/chat.js'
 import { useRoute } from 'vue-router'
 import { loadUserConfig, loadUserAvatar, userAvatar } from '../userConfig.js'
 import MomentCard from '../components/MomentCard.vue'
+import MomentTimeline from '../components/MomentTimeline.vue'
+import LinsheButton from '../components/ui/LinsheButton.vue'
+import { useMomentWindow } from '../composables/useMomentWindow.js'
 import CharacterAvatarMenu from '../components/CharacterAvatarMenu.vue'
 import UserMomentComposer from '../components/UserMomentComposer.vue'
 import ShareCard from '../components/ShareCard.vue'
@@ -189,7 +194,8 @@ const scrollContainer = ref(null)
 const avatarMenu = ref(null)
 const filterScroll = ref(null)
 const failedAvatars = ref(new Set())
-const firstFeed = ref(true)
+const list = ref(null)
+const { visible, activeDay, pendingDay, padding, failed, jump, schedule, retry } = useMomentWindow(moments, scrollContainer, list)
 
 // 角色用数字 id，居民用 npc:id，与固定入口的 key 互不冲突。
 const filterItems = computed(() => [
@@ -206,7 +212,6 @@ const filterItems = computed(() => [
 ])
 
 function selectFilter(key) {
-  firstFeed.value = false
   if (key === 'all') moments.resetFilters()
   else if (key === 'liked') moments.toggleFilterLiked()
   else if (key === 'me') moments.toggleFilterUser()
@@ -252,34 +257,26 @@ function onShareClose() {
   shareImage.value = ''
 }
 
-onMounted(async () => {
+onMounted(() => {
   moments.isViewingMoments = true
   moments.resetFilters()
   const characterId = Number(route.query.character_id) || null
   if (characterId) moments.setFilter(characterId)
-  await chat.loadCharacters()
-  await loadUserConfig()
-  await loadUserAvatar()   // 筛选栏和评论区共用用户头像
-  await moments.loadPosts()
-  // 显式标记已读：兜底防止 loadPosts 因 loading guard 跳过内部 markSeen
-  moments.markSeen()
-  // 点击空白关闭选择器
+  void moments.loadPosts()
+  void chat.loadCharacters()
+  void loadUserConfig().then(() => loadUserAvatar())
   document.addEventListener('click', onDocumentClick)
 })
 
 onUnmounted(() => {
   moments.isViewingMoments = false
+  moments.leaveFeed()
   moments.refreshUnreadCount()
   document.removeEventListener('click', onDocumentClick)
 })
 
-// 同路由重复点击 → 先拉取最新内容，再滚动到顶部
-watch(() => moments.scrollToTopSignal, async () => {
-  await moments.loadPosts()
-  if (scrollContainer.value) {
-    scrollContainer.value.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-})
+// 同路由重复点击时刷新目录，窗口在新内容就绪后回到顶端。
+watch(() => moments.scrollToTopSignal, () => moments.loadPosts())
 
 // 从角色头像进入时按角色筛选；手动进入朋友圈则恢复全部
 watch(() => route.query.character_id, (val) => {
@@ -304,7 +301,7 @@ function onScroll() {
   const el = scrollContainer.value
   if (!el) return
 
-  if (isMobile) {
+  if (isMobile?.value) {
     const delta = el.scrollTop - lastScrollTop
     if (el.scrollTop > 60 && delta > 8) {
       headerVisible.value = false
@@ -314,10 +311,7 @@ function onScroll() {
     lastScrollTop = el.scrollTop
   }
 
-  const distToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  if (distToBottom < 200 && !moments.loading && moments.hasMore) {
-    moments.loadMore()
-  }
+  schedule()
 }
 
 async function triggerGenerate(c) {
@@ -335,6 +329,7 @@ async function triggerGenerate(c) {
 
 <style scoped>
 .moments-view {
+  container: moments / inline-size;
   --moment-accent-ink: color-mix(in srgb, var(--accent-hover) 68%, var(--text-primary));
   --moment-muted: color-mix(in srgb, var(--text-secondary) 64%, var(--text-primary));
   --moment-popover: color-mix(in srgb, var(--bg-secondary) 80%, var(--popover-bg));
@@ -474,6 +469,7 @@ async function triggerGenerate(c) {
 .moments-feed {
   flex: 1;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 20px 24px;
 }
 
@@ -587,16 +583,11 @@ async function triggerGenerate(c) {
   gap: 16px;
 }
 
-/* 筛选时只过渡变化的帖子，保留仍在列表中的评论和草稿。 */
-.post-enter-enter-active,
-.post-enter-leave-active {
-  transition: opacity var(--dur-interaction) var(--ease-standard), transform var(--dur-interaction) var(--ease-standard);
-}
-.post-enter-leave-active { pointer-events: none; }
-.post-enter-leave-to { opacity: 0; }
-.post-enter-enter-from {
-  opacity: 0;
-  transform: translateY(-8px);
+.feed-retry {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
 }
 
 /* 空态 */

@@ -182,7 +182,12 @@ router.get('/', (req, res) => {
   }
   params.push(limit + 1);
 
-  const rows = db.prepare(`
+  const rows = readFeedRows(db, params, where + ' ORDER BY mp.created_at DESC, mp.id DESC LIMIT ?');
+  res.json({ posts: rows.slice(0, limit).map(feedPost), hasMore: rows.length > limit });
+});
+
+function readFeedRows(db, params, clause) {
+  return db.prepare(`
     SELECT mp.*,
       COALESCE(c.display_name, n.display_name, ?) AS display_name,
       CASE WHEN mp.npc_id IS NOT NULL
@@ -197,24 +202,101 @@ router.get('/', (req, res) => {
     FROM moment_posts mp
     LEFT JOIN characters c ON c.id = mp.character_id
     LEFT JOIN town_npcs n ON n.id = mp.npc_id
-    ${where}
-    ORDER BY mp.created_at DESC, mp.id DESC
-    LIMIT ?
+    ${clause}
   `).all(...params);
+}
 
-  const hasMore = rows.length > limit;
-  const posts = rows.slice(0, limit).map(p => {
-    const { prompt, ...rest } = p;
-    return {
-      ...rest,
-      content: sanitizeMomentContent(p.content),
-      liked: !!p.liked,
-      images: JSON.parse(p.images || '[]'),
-      created_at: toISO(p.created_at),
-    };
-  });
+function feedPost({ prompt, ...post }) {
+  return {
+    ...post,
+    content: sanitizeMomentContent(post.content),
+    liked: !!post.liked,
+    images: JSON.parse(post.images || '[]'),
+    created_at: toISO(post.created_at),
+  };
+}
 
-  res.json({ posts, hasMore });
+function readComments(db, nickname, ids) {
+  // 回复对象优先取显式 reply_to_comment_id（用户楼中楼 / @ 回评），
+  // 关系网自动评论（无显式指向）回退到线程内前一条评论的旧口径
+  return db.prepare(`
+    SELECT mc.*,
+      CASE WHEN mc.author_type = 'character' THEN c.display_name ELSE NULL END AS char_display_name,
+      CASE WHEN mc.author_type = 'character' THEN c.avatar_path ELSE NULL END AS char_avatar_path,
+      CASE WHEN rt.id IS NOT NULL
+        THEN CASE WHEN rt.author_type = 'character' THEN rc.display_name ELSE ? END
+        ELSE NULL END AS reply_to_name,
+      CASE WHEN rt.id IS NOT NULL AND rt.author_type = 'character'
+        THEN rc.avatar_path ELSE NULL END AS reply_to_avatar_path,
+      CASE WHEN rt.id IS NOT NULL
+        THEN rt.author_type ELSE NULL END AS reply_to_author_type
+    FROM moment_comments mc
+    LEFT JOIN characters c ON c.id = mc.author_id AND mc.author_type = 'character'
+    LEFT JOIN moment_comments prev ON prev.id = (
+      SELECT p2.id FROM moment_comments p2
+      WHERE p2.post_id = mc.post_id
+        AND p2.thread_root_id = mc.thread_root_id
+        AND p2.id < mc.id
+      ORDER BY p2.id DESC LIMIT 1
+    )
+    LEFT JOIN moment_comments rt ON rt.id = COALESCE(mc.reply_to_comment_id, CASE WHEN mc.auto_trigger = 1 THEN prev.id END)
+    LEFT JOIN characters rc ON rc.id = rt.author_id AND rt.author_type = 'character'
+    WHERE mc.post_id IN (SELECT value FROM json_each(?))
+    ORDER BY mc.id ASC
+  `).all(nickname, JSON.stringify(ids)).map(c => ({ ...c, created_at: toISO(c.created_at) }));
+}
+
+// 按目录里的 id 取相邻的正文和整组评论。空评论也明确返回，卡片挂载时无需逐个查详情。
+function readFeedBatch(db, ids, nickname) {
+  if (!ids.length) return [];
+  const rows = readFeedRows(db, [nickname, JSON.stringify(ids)],
+    "WHERE mp.status = 'done' AND mp.id IN (SELECT value FROM json_each(?))");
+  const posts = new Map(rows.map(row => [row.id, { ...feedPost(row), comments: [] }]));
+  if (rows.some(row => row.comment_count)) {
+    for (const c of readComments(db, nickname, ids)) posts.get(c.post_id)?.comments.push(c);
+  }
+  return ids.map(id => posts.get(id)).filter(Boolean);
+}
+
+// 本地一次返回完整的轻量目录。每行依次为 id、UTC 秒、作者键和点赞位。
+// 复用发布时间 + id 的顺序，补发和同秒动态也能直接定位。日期按查看者本地时区划分。
+router.get('/timeline', (req, res) => {
+  const db = getDb();
+  const entries = db.prepare(`
+    SELECT mp.id, unixepoch(mp.created_at),
+      CASE WHEN mp.npc_id IS NULL THEN mp.character_id ELSE 'npc:' || mp.npc_id END,
+      ml.id IS NOT NULL
+    FROM moment_posts mp
+    LEFT JOIN moment_likes ml ON ml.post_id = mp.id
+    WHERE mp.status = 'done'
+    ORDER BY mp.created_at DESC, mp.id DESC
+  `).raw().all();
+  const latest = new Map();
+  for (const [id, , author] of entries) {
+    if (author != null && !latest.has(author)) latest.set(author, id);
+  }
+  const authors = db.prepare(`
+    SELECT CASE WHEN mp.npc_id IS NULL THEN mp.character_id ELSE 'npc:' || mp.npc_id END AS author,
+      COALESCE(c.display_name, n.display_name) AS display_name,
+      CASE WHEN mp.npc_id IS NOT NULL
+        THEN (SELECT image_path FROM town_assets WHERE key = 'npc_' || mp.npc_id || '_portrait' AND status = 'ready')
+        ELSE c.avatar_path END AS avatar_path
+    FROM moment_posts mp
+    LEFT JOIN characters c ON c.id = mp.character_id
+    LEFT JOIN town_npcs n ON n.id = mp.npc_id
+    WHERE mp.id IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify([...latest.values()]));
+  const first = entries.slice(0, 96).map(row => row[0]);
+  const byAuthor = new Map(authors.map(a => [a.author, a]));
+  res.json({ entries, authors: [...latest.keys()].map(key => byAuthor.get(key)), posts: readFeedBatch(db, first, userNickname()) });
+});
+
+router.get('/batch', (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(Number);
+  if (ids.length > 192 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    return res.status(400).json({ error: '每次需提供 1 至 192 个有效的动态 ID' });
+  }
+  res.json({ posts: readFeedBatch(getDb(), [...new Set(ids)], userNickname()) });
 });
 
 // GET /api/moments/:id — 单个帖子详情（含评论）
@@ -239,33 +321,7 @@ router.get('/:id', (req, res) => {
 
   if (!post) return res.status(404).json({ error: 'Post not found' });
 
-  // 回复对象优先取显式 reply_to_comment_id（用户楼中楼 / @ 回评），
-  // 关系网自动评论（无显式指向）回退到线程内前一条评论的旧口径
-  const comments = db.prepare(`
-    SELECT mc.*,
-      CASE WHEN mc.author_type = 'character' THEN c.display_name ELSE NULL END AS char_display_name,
-      CASE WHEN mc.author_type = 'character' THEN c.avatar_path ELSE NULL END AS char_avatar_path,
-      CASE WHEN rt.id IS NOT NULL
-        THEN CASE WHEN rt.author_type = 'character' THEN rc.display_name ELSE ? END
-        ELSE NULL END AS reply_to_name,
-      CASE WHEN rt.id IS NOT NULL AND rt.author_type = 'character'
-        THEN rc.avatar_path ELSE NULL END AS reply_to_avatar_path,
-      CASE WHEN rt.id IS NOT NULL
-        THEN rt.author_type ELSE NULL END AS reply_to_author_type
-    FROM moment_comments mc
-    LEFT JOIN characters c ON c.id = mc.author_id AND mc.author_type = 'character'
-    LEFT JOIN moment_comments prev ON prev.id = (
-      SELECT p2.id FROM moment_comments p2
-      WHERE p2.post_id = mc.post_id
-        AND p2.thread_root_id = mc.thread_root_id
-        AND p2.id < mc.id
-      ORDER BY p2.id DESC LIMIT 1
-    )
-    LEFT JOIN moment_comments rt ON rt.id = COALESCE(mc.reply_to_comment_id, CASE WHEN mc.auto_trigger = 1 THEN prev.id END)
-    LEFT JOIN characters rc ON rc.id = rt.author_id AND rt.author_type = 'character'
-    WHERE mc.post_id = ?
-    ORDER BY mc.id ASC
-  `).all(nickname, req.params.id);
+  const comments = readComments(db, nickname, [post.id]);
 
   const liked = !!db.prepare('SELECT id FROM moment_likes WHERE post_id = ?').get(post.id);
 
@@ -274,7 +330,7 @@ router.get('/:id', (req, res) => {
     content: sanitizeMomentContent(post.content),
     images: JSON.parse(post.images || '[]'),
     created_at: toISO(post.created_at),
-    comments: comments.map(c => ({ ...c, created_at: toISO(c.created_at) })),
+    comments,
     liked,
   });
 });

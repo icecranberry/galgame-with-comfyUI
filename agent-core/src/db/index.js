@@ -1681,6 +1681,9 @@ function migrateMomentsSchema(db) {
     }
     migrateMomentPostNpcAuthors(db);
     migrateMomentPostUserAuthors(db);
+    // 在旧表重建后建立覆盖索引，按时间读朋友圈目录时无需遍历配图提示词等大字段。
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_moment_feed
+      ON moment_posts(status, created_at DESC, id DESC, character_id, npc_id)`);
   } catch (err) {
     console.log('[db] migrateMomentsSchema error:', err.message);
   }

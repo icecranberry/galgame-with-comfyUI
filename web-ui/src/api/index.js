@@ -1129,6 +1129,9 @@ export function testHires() {
 }
 
 // ── Moments 朋友圈 ──
+export const getMomentTimeline = signal => request('/moments/timeline', { signal })
+export const getMomentBatch = (ids, signal) => request('/moments/batch?ids=' + ids.join(','), { signal })
+
 /**
  * 分页拉取朋友圈帖子（服务端 keyset 分页：发布时间、id 倒序，before_id 定位时间游标）
  * @param {{ limit?: number, beforeId?: number }} opts 缺省 limit=1000；传 beforeId 续拉下一批
