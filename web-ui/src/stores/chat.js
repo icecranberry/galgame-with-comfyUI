@@ -102,6 +102,7 @@ export const useChatStore = defineStore('chat', () => {
   const responseComplete = ref(false)
   const lastSendError = ref('')
   const failedTurn = ref(null)
+  const replyVersions = ref({})
 
   async function retryFailedMessage() {
     const turn = failedTurn.value
@@ -311,6 +312,7 @@ export const useChatStore = defineStore('chat', () => {
         result.splice(position + 1, 0, local)
       }
       messages.value = result;
+      void loadReplyVersions(charId)
       if (guesses.value === previousGuesses || guessSourceRawId.value !== lastDialogue()?.raw_id) setGuesses(d.guesses)
       if (d.unreadPrivateReplyRawId) receiveSavedReply(charId, d.unreadPrivateReplyRawId)
       acknowledgeVisibleReply()
@@ -422,6 +424,7 @@ export const useChatStore = defineStore('chat', () => {
     const selection = ++selectionSeq
     detachActiveStream()
     messages.value = []
+    replyVersions.value = {}
     activeCharId.value = charId
     resetToLatest()
     setGuesses(null)
@@ -474,6 +477,47 @@ export const useChatStore = defineStore('chat', () => {
     failedTurn.value = null
     setGuesses(null)
     await loadMessages(id)
+    keepTailPinned()
+  }
+
+  let replyVersionsSeq = 0
+  async function loadReplyVersions(charId) {
+    const seq = ++replyVersionsSeq
+    try {
+      const { turns } = await api.getReplyVersions(charId)
+      if (seq === replyVersionsSeq && charId === activeCharId.value) replyVersions.value = turns || {}
+    } catch (err) {
+      console.warn('[chat] reply versions failed:', err.message)
+    }
+  }
+
+  // 服务端存下当前回复并删掉后，用这条用户消息原来的 client_msg_id 走发送重试，由发送接口重新生成。
+  async function regenerateReply(userRawId, imageMode = 'smart', options = {}) {
+    const id = activeCharId.value
+    if (!id || activeStream || streaming.value) return
+    const turn = await api.regenerateReply(id, userRawId)
+    writeChatRecovery(id, null)
+    failedTurn.value = null
+    setGuesses(null)
+    await loadMessages(id)
+    if (id !== activeCharId.value) return
+    await sendMessage(turn.content, imageMode, { ...options, retryClientMsgId: turn.client_msg_id })
+    await loadReplyVersions(id)
+  }
+
+  async function restoreReplyVersion(revisionId) {
+    const id = activeCharId.value
+    if (!id || activeStream || streaming.value) return
+    const head = messages.value.reduce((max, m) => Math.max(max, Number(m.raw_id) || 0), 0)
+    const result = await api.restoreReplyVersion(id, revisionId, head)
+    writeChatRecovery(id, null)
+    if (result.cut_later) void useProactiveStore().restoreUnread()
+    void loadCharacters()
+    if (id !== activeCharId.value) return
+    failedTurn.value = null
+    setGuesses(null)
+    await loadMessages(id)
+    dialogueRevision.value++
     keepTailPinned()
   }
 
@@ -1227,6 +1271,6 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
+  return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, replyVersions, regenerateReply, restoreReplyVersion, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
     loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, cutFrom, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })

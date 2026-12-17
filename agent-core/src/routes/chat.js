@@ -11,7 +11,7 @@ import {
 import { activeMemorySearch, parseRecallInstruction, formatMemoryRecallBlock } from '../services/memory/activeSearch.js';
 import { curateChatMemories } from '../services/memoryExtractor.js';
 import { deleteByConversation } from '../services/vectorClient.js';
-import { clearConversationMemories, rollbackMemoriesFromRawId } from '../services/memory/memoryRepository.js';
+import { clearConversationMemories } from '../services/memory/memoryRepository.js';
 import { maybeSummarize } from '../services/summarizer.js';
 import { maybeExtractPortrait } from '../services/portraitExtractor.js';
 import {
@@ -38,6 +38,10 @@ import {
   createPrivateAppointmentTool, getPrivateAppointmentTurn,
 } from '../services/privateChatAppointments.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
+import { purgeConversationRevisions } from '../services/revisions.js';
+import { cutPrivateConversation } from '../services/privateConversationCut.js';
+import { prepareReplyRegenerate, listReplyVersions } from '../services/replyRevisions.js';
+import { getRevision, restoreRevision } from '../services/revisions.js';
 import { getStandingDisplay, publishStandingKeys } from '../services/standingDisplay.js';
 import { randomUUID as standingTurnId } from 'crypto';
 import { readDialogueTranscript } from '../services/dialogueTranscript.js';
@@ -125,6 +129,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
     // 重置主动聊天连胜计数
     db.prepare('UPDATE characters SET proactive_streak = 0 WHERE id = ?').run(charId);
     clearPrivateImageTurns(db, conversationId);
+    purgeConversationRevisions(conversationId);
     // 主表
     db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(conversationId);
     db.prepare('DELETE FROM raw_messages WHERE conversation_id = ?').run(conversationId);
@@ -160,23 +165,6 @@ router.delete('/characters/:id/messages', (req, res, next) => {
   res.json({ ok: true });
 });
 
-function truncatePrivateConversation(db, conversationId, fromRawId) {
-  rollbackMemoriesFromRawId(conversationId, fromRawId);
-  clearPrivateImageTurns(db, conversationId, fromRawId);
-  // 旧记录可能把来源指向被删的气泡。保留快照/画像名称与内容，并解除即将消失的引用。
-  const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';
-  db.prepare(`UPDATE emotion_snapshots SET after_msg_id=NULL WHERE after_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
-  db.prepare(`UPDATE user_portraits SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
-  db.prepare(`UPDATE memory_fragments SET source_msg_id=NULL WHERE source_msg_id IN (${deletedMessageIds})`).run(conversationId, fromRawId);
-  db.prepare('DELETE FROM rolling_summaries WHERE conversation_id=? AND end_msg_id>=?').run(conversationId, fromRawId);
-  const messages = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id>=?').run(conversationId, fromRawId);
-  // unread、guesses、private_chat_replies 都随原文的外键级联删除。
-  const raw = db.prepare('DELETE FROM raw_messages WHERE conversation_id=? AND id>=?').run(conversationId, fromRawId);
-  const nextStep = db.prepare('SELECT COUNT(*) FROM raw_messages WHERE conversation_id=?').pluck().get(conversationId) + 1;
-  createLorebookRepository(db).rewind(conversationId, nextStep);
-  return raw.changes + messages.changes;
-}
-
 function runWithFtsRepair(fn, label, next) {
   try {
     fn();
@@ -192,20 +180,6 @@ function runWithFtsRepair(fn, label, next) {
       next(retryErr);
     }
   }
-}
-
-// 礼物说明、旧版奇遇卡没有 raw_id，排在保留内容之后的也一并删掉。
-function cutPrivateConversation(db, characterId, cutRawId) {
-  const conversationId = convId(characterId);
-  const lastKeptMessageId = db.prepare('SELECT MAX(id) FROM messages WHERE conversation_id=? AND raw_id<?').pluck().get(conversationId, cutRawId) || 0;
-  const orphans = db.prepare('DELETE FROM messages WHERE conversation_id=? AND raw_id IS NULL AND id>?').run(conversationId, lastKeptMessageId);
-  const deleted = truncatePrivateConversation(db, conversationId, cutRawId) + orphans.changes;
-  const lastUserRawId = db.prepare("SELECT MAX(id) FROM raw_messages WHERE conversation_id=? AND role='user'").pluck().get(conversationId) || 0;
-  db.prepare(`UPDATE characters SET proactive_streak=(
-    SELECT COUNT(DISTINCT raw_id) FROM messages
-    WHERE conversation_id=? AND is_proactive=1 AND event_id IS NULL AND raw_id>?
-  ) WHERE id=?`).run(conversationId, lastUserRawId, characterId);
-  return deleted;
 }
 
 function cutPrivateRoute(label, findCut) {
@@ -237,6 +211,45 @@ router.delete('/characters/:id/messages/from/:rawId', cutPrivateRoute('cut from 
   if (!db.prepare("SELECT id FROM raw_messages WHERE id=? AND conversation_id=? AND role='user'").get(rawId, conversationId)) return { status: 404, error: '消息不存在' };
   return { cut: rawId };
 }));
+
+// GET /api/characters/:id/reply-versions — 各轮回复的版本，index 为当前选中的位置
+router.get('/characters/:id/reply-versions', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ turns: listReplyVersions(Number(req.params.id)) });
+});
+
+// POST /api/characters/:id/messages/:rawId/regenerate — 存下最新回复并删掉，前端随后按原 client_msg_id 重新发送
+router.post('/characters/:id/messages/:rawId/regenerate', (req, res, next) => {
+  const rawId = Number(req.params.rawId);
+  if (!Number.isSafeInteger(rawId) || rawId <= 0) return res.status(400).json({ error: 'invalid message id' });
+  runWithFtsRepair(() => {
+    try {
+      const turn = prepareReplyRegenerate(Number(req.params.id), rawId);
+      res.json({ ok: true, client_msg_id: turn.clientMsgId, content: turn.content });
+    } catch (err) {
+      if (!err.status) throw err;
+      res.status(err.status).json({ error: err.message });
+    }
+  }, 'regenerate reply', next);
+});
+
+// POST /api/characters/:id/reply-versions/:revisionId/restore — 换成这个版本；不是最新一轮时先删掉之后的对话
+router.post('/characters/:id/reply-versions/:revisionId/restore', (req, res, next) => {
+  const revisionId = Number(req.params.revisionId);
+  const revision = Number.isSafeInteger(revisionId) ? getRevision(revisionId) : null;
+  if (revision?.kind !== 'reply' || revision.scope !== convId(req.params.id)) return res.status(404).json({ error: '版本不存在' });
+  runWithFtsRepair(() => {
+    try {
+      const head = Number(req.body?.expected_last_raw_id);
+      const result = restoreRevision(revisionId, 'reply', { expectedLastRawId: Number.isSafeInteger(head) ? head : null });
+      if (result.gone) return res.status(410).json({ error: '这个版本已不存在' });
+      res.json({ ok: true, cut_later: result.cutLater });
+    } catch (err) {
+      if (!err.status) throw err;
+      res.status(err.status).json({ error: err.message });
+    }
+  }, 'restore reply version', next);
+});
 
 // GET /api/characters/:id/messages — 获取角色全部对话消息（本地 SQLite，数据量可控，无需分页）
 router.get('/characters/:id/messages', (req, res) => {

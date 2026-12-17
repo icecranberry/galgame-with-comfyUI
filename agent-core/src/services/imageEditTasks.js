@@ -15,6 +15,8 @@ import { getPendingDir } from './imagePaths.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { invalidateGalleryCache } from './galleryCache.js';
 import { assignGalleryImageTimes, rememberGalleryImageTime } from './galleryImageTimes.js';
+import { archiveImage, avifTwin } from './imageRevisions.js';
+import { withRevisionTransaction } from './revisions.js';
 
 const tasks = new Map();
 
@@ -168,6 +170,12 @@ export function startBackgroundTask({ action, meta }) {
   };
 }
 
+export function hasOpenEditTask(url) {
+  const base = String(url || '').replace(/\?.*$/, '');
+  return [...tasks.values()].some(t => (t.status === 'running' || t.status === 'pending_confirm')
+    && String(t.url || '').replace(/\?.*$/, '') === base);
+}
+
 export function getEditTask(id) {
   return tasks.get(id) || null;
 }
@@ -187,8 +195,13 @@ export async function applyEditTask(id, token) {
       const previous = fs.statSync(task.targetPath);
       assignGalleryImageTimes([{ url: task.url, name: path.basename(task.targetPath), mtime: previous.mtimeMs, birthtime: previous.birthtimeMs }]);
     }
-    fs.mkdirSync(path.dirname(task.targetPath), { recursive: true });
-    fs.renameSync(task.pendingPath, task.targetPath);
+    withRevisionTransaction(() => {
+      archiveImage({ url: task.url, targetPath: task.targetPath, action: task.action });
+      fs.mkdirSync(path.dirname(task.targetPath), { recursive: true });
+      fs.renameSync(task.pendingPath, task.targetPath);
+    });
+    const twin = avifTwin(task.targetPath);
+    if (twin) fs.rmSync(twin, { force: true });
     rememberGalleryImageTime(task.url);
   }
   task.status = 'applied';

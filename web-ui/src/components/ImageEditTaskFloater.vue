@@ -6,19 +6,19 @@
           <div class="iet-modal-card">
             <div class="iet-modal-head">
               <div class="iet-modal-title">{{ actionLabel(modalTask.action) }}完成</div>
-              <linshe-close-button label="关闭并保留原图" :disabled="busy" @click="onDiscard(modalTask)" />
+              <linshe-close-button :label="overwrites(modalTask) ? '关闭并保留原图' : '关闭并放弃新图'" :disabled="busy" @click="onDiscard(modalTask)" />
             </div>
             <div class="iet-modal-preview">
               <BeforeAfterSlider :before="modalTask.url" :after="modalTask.previewUrl" fit-mode="container" />
             </div>
-            <div v-if="modalTask.action === 'standing'" class="iet-modal-hint">确认后将覆盖当前立绘（原立绘会被删除）</div>
+            <div class="iet-modal-hint">{{ overwrites(modalTask) ? '确认后将覆盖当前立绘（原立绘会被删除）' : '换上后，原图会存进历史版本' }}</div>
             <div class="iet-modal-actions">
               <linshe-button variant="secondary" class="iet-btn" :disabled="busy" @click="onRerun(modalTask)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
                 重新生成
               </linshe-button>
-              <linshe-button variant="danger" class="iet-btn" :disabled="busy" @click="onDiscard(modalTask)">保留原图</linshe-button>
-              <linshe-button variant="primary" class="iet-btn" :disabled="busy" @click="onApply(modalTask)">确认覆盖</linshe-button>
+              <linshe-button variant="danger" class="iet-btn" :disabled="busy" @click="onDiscard(modalTask)">{{ overwrites(modalTask) ? '保留原图' : '放弃新图' }}</linshe-button>
+              <linshe-button variant="primary" class="iet-btn" :disabled="busy" @click="onApply(modalTask)">{{ overwrites(modalTask) ? '确认覆盖' : '换上新图' }}</linshe-button>
             </div>
           </div>
         </div>
@@ -243,6 +243,9 @@ function progressPct(task) {
   return Math.round(Math.min(1, Math.max(0, p)) * 100)
 }
 
+// 立绘确认后直接替换旧文件；其他图片的旧版本会进历史
+const overwrites = task => task.action === 'standing'
+
 function showConfirm(task) {
   activeTaskId.value = task.id
 }
@@ -252,11 +255,11 @@ async function onApply(task) {
   busy.value = true
   try {
     await store.apply(task)
-    toastFn?.(task.action === 'standing' ? '已更新立绘' : '已确认覆盖原图', 'success')
+    toastFn?.(overwrites(task) ? '已更新立绘' : '已换上新图', 'success')
     if (activeTaskId.value === task.id) activeTaskId.value = null
   } catch (err) {
     console.error('[ImageEditTaskFloater] apply failed:', err.message)
-    toastFn?.(err.message || '确认覆盖失败', 'error')
+    toastFn?.(err.message || (overwrites(task) ? '确认覆盖失败' : '换图失败'), 'error')
   } finally {
     busy.value = false
   }
@@ -285,7 +288,7 @@ async function onDiscard(task) {
     if (activeTaskId.value === task.id) activeTaskId.value = null
   } catch (err) {
     console.error('[ImageEditTaskFloater] discard failed:', err.message)
-    toastFn?.(err.message || '保留原图失败', 'error')
+    toastFn?.(err.message || (overwrites(task) ? '保留原图失败' : '放弃新图失败'), 'error')
   } finally {
     busy.value = false
   }

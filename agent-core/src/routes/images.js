@@ -9,6 +9,8 @@ import { readImageWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields } f
 import { guiToApi } from '../services/comfyClient.js';
 import sharp from 'sharp';
 import { startEditTask, listEditTasks, applyEditTask, discardEditTask, rerunEditTask } from '../services/imageEditTasks.js';
+import { listImageRevisions, purgeImageRevisions } from '../services/imageRevisions.js';
+import { restoreRevision } from '../services/revisions.js';
 import { charArtistOverride } from '../services/characterImageOpts.js';
 import { generateStudioScenePrompt } from '../services/imageStudioScene.js';
 import { resolveAngelImageReference } from '../services/godSays/angelImageReference.js';
@@ -919,6 +921,23 @@ router.post('/edit-tasks/:id/discard', (req, res) => {
   } catch (err) { sendTaskError(res, err); }
 });
 
+// GET /api/images/revisions?url= — 这张图被覆盖前的历史版本，新的在前
+router.get('/revisions', (req, res) => {
+  const url = typeof req.query.url === 'string' ? req.query.url : '';
+  if (!url) return res.status(400).json({ error: 'url is required' });
+  res.json({ revisions: listImageRevisions(url) });
+});
+
+// POST /api/images/revisions/:id/restore — 换回历史版本，当前图存为新的历史版本
+router.post('/revisions/:id/restore', (req, res) => {
+  try {
+    const result = restoreRevision(Number(req.params.id), 'image');
+    if (result.gone) throw taskHttpError('这个历史版本的文件已丢失', 410);
+    invalidateGalleryCache();
+    res.json({ success: true, url: `${result.url}?t=${Date.now()}` });
+  } catch (err) { sendTaskError(res, err); }
+});
+
 /** .png 文件对应的 AVIF 孪生路径（图片压缩会把原 PNG 换成同名 .avif） */
 function avifTwinPath(filePath) {
   return /\.png$/i.test(filePath) ? filePath.replace(/\.png$/i, '.avif') : null;
@@ -1031,6 +1050,7 @@ function deleteOneImage(imageUrl) {
     }
 
     if (!fs.existsSync(filePath) && (!avifTwin || !fs.existsSync(avifTwin))) forgetGalleryImageTime(cleanUrl);
+    purgeImageRevisions(cleanUrl);
 
     // 聊天图片：清理 messages.images 和 raw_messages.prompt
     // ★ 即使文件已不在（幽灵引用）也照常清理 —— 否则这些引用永远删不掉。

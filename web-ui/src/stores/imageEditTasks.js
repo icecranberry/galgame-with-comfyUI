@@ -120,16 +120,26 @@ export const useImageEditTasksStore = defineStore('imageEditTasks', () => {
       }))
       return res
     }
-    const base = (task.url || '').replace(/\?.*$/, '')
-    const url = res.url || (base + '?t=' + Date.now())
+    announceOverwrite(task.url, res.url, task.action)
+    return res
+  }
+
+  function announceOverwrite(rawUrl, newUrl, action) {
+    const base = (rawUrl || '').replace(/\?.*$/, '')
+    const url = newUrl || (base + '?t=' + Date.now())
     // 先登记 cache-bust：详情卡/灯箱可能已关闭（实例销毁），登记表留到下次重开时取用
     recordOverwriteBust(base, Date.now())
     window.dispatchEvent(new CustomEvent('image-overwritten', {
-      detail: { url, base, action: task.action },
+      detail: { url, base, action },
     }))
     useChatStore().bumpImageUrls(base, url)
     useEventsStore().bumpImageUrls(base, url)
     refreshImageUrls(base)
+  }
+
+  async function restoreRevision(revisionId, url) {
+    const res = await api.restoreImageRevision(revisionId)
+    announceOverwrite(url, res.url, 'restore')
     return res
   }
 
@@ -151,5 +161,5 @@ export const useImageEditTasksStore = defineStore('imageEditTasks', () => {
     _remove(task.id)
   }
 
-  return { tasks, connect, disconnect, refresh, start, apply, rerun, discard }
+  return { tasks, connect, disconnect, refresh, start, apply, rerun, discard, restoreRevision }
 })

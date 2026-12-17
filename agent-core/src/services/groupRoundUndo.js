@@ -1,6 +1,7 @@
 import { rollbackMemoriesFromRawId } from './memory/memoryRepository.js';
 import { deleteImageFileByUrl } from './imagePaths.js';
 import { invalidateGalleryCache } from './galleryCache.js';
+import { purgeConversationRevisions } from './revisions.js';
 
 function parseImageUrls(value) {
   if (!value) return [];
@@ -65,6 +66,7 @@ export function removeGroupRaws(db, groupId, startRawId, endRawId = Number.MAX_S
   }
 
   const transaction = db.transaction(() => {
+    purgeConversationRevisions(conversationId, startRawId, endRawId);
     if (linkedTaskIds.size > 0) {
       const ids = [...linkedTaskIds];
       db.prepare(`DELETE FROM image_tasks WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
