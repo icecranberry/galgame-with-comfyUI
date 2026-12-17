@@ -19,7 +19,7 @@ import { saveGameOutput } from '../games/gameMedia.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { submitWorkflow, apiToGui, guiToApi } from './comfyClient.js';
-import { randomizeWorkflowSeeds } from './imageWorkflowMetadata.js';
+import { getWorkflowPromptFields, randomizeWorkflowSeeds } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries, markLoraWorkflow, recomposeLoraWorkflow } from './imageLoraProvenance.js';
 import { collectSharedLoraTriggers } from './characterLoraPrompt.js';
 import { config, getNovelaiApiKey } from '../config.js';
@@ -495,7 +495,6 @@ async function submitWithRetry(rawPrompt, {
   const sharedCharacterTriggers = !sourceWorkflow && characterLoraActors?.length > 1
     ? collectSharedLoraTriggers(finalPrompt, loras || [], characterLoraActors, normalizeLoraValue)
     : undefined;
-  console.log(`[imageSkill] Final prompt: ${finalPrompt}`);
 
   // 2. 构建 workflow
   const recomposed = sourceWorkflow ? recomposeLoraWorkflow(
@@ -538,7 +537,10 @@ async function submitWithRetry(rawPrompt, {
     try {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
-      }, recomposed?.generation, { signal, onPreview, base: comfyBase });
+      }, recomposed?.generation, {
+        signal, onPreview, base: comfyBase,
+        onApiPrompt: attempt === 0 ? logFinalPrompt : undefined,
+      });
       reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
@@ -562,6 +564,13 @@ async function submitWithRetry(rawPrompt, {
 
   console.log('[imageSkill] All ComfyUI submit attempts exhausted, generation failed');
   return { success: false, images: [], source: null, error: lastResult?.error || 'All ComfyUI attempts exhausted', wfMode };
+}
+
+// 从提交图读取转义后的画面描述。原图重生可能只有正向编码节点。
+function logFinalPrompt(apiPrompt) {
+  const scene = Object.values(apiPrompt).find(node => node._meta?.title === NODE_TITLES.prompt);
+  const text = scene?.inputs.value ?? scene?.inputs.text ?? getWorkflowPromptFields(apiPrompt).positive?.text;
+  if (typeof text === 'string') console.log(`[imageSkill] Final prompt: ${text}`);
 }
 
 // ── 优先级队列 ──

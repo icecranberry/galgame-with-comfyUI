@@ -473,20 +473,17 @@ async function triggerGenerate(c) {
   padding: 20px 24px;
 }
 
-/* 用户发帖输入框：与帖子列表同宽 */
-.moments-composer-wrap {
-  max-width: 600px;
-  margin: 0 auto 14px;
+.moments-composer-wrap,
+.moments-filter-bar,
+.moments-list {
+  max-width: 660px;
+  margin: 0 auto;
 }
-@media (max-width: 767px) {
-  .moments-composer-wrap { max-width: 100%; }
-}
+.moments-composer-wrap { margin-bottom: 14px; }
 
-/* 筛选条与发帖区、帖子同宽，内边距给选中环和键盘焦点留出空间。 */
+/* 筛选条内边距给选中环和键盘焦点留出空间。 */
 .moments-filter-bar {
   --avatar-size: 48px;
-  max-width: 600px;
-  margin: 0 auto;
 }
 .filter-scroll {
   position: relative;
@@ -576,8 +573,6 @@ async function triggerGenerate(c) {
 }
 
 .moments-list {
-  max-width: 600px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -626,8 +621,10 @@ async function triggerGenerate(c) {
   }
   .topbar-actions .lib-gear { width: 30px; height: 34px; flex-shrink: 0; }
   .moments-feed { padding: 80px 10px 8px; }
+  .moments-composer-wrap,
+  .moments-filter-bar,
   .moments-list { max-width: 100%; }
-  .moments-filter-bar { max-width: 100%; --avatar-size: 42px; }
+  .moments-filter-bar { --avatar-size: 42px; }
   .filter-scroll { gap: 12px; padding-bottom: 14px; }
   .filter-item { flex-basis: 44px; gap: 6px; }
   .filter-liked::after { right: -12px; }

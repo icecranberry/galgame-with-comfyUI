@@ -366,7 +366,20 @@
               <span class="llm-profile-label">{{ profile.name }}</span>
               <span v-if="profile.id === editingLlmProfileId" aria-hidden="true">●</span>
             </linshe-button>
-            <linshe-button v-if="llmProfiles.length > 1 && assignedProfileIds.has(profile.id)" variant="link" size="sm" :aria-label="`使用中，查看 ${profile.name} 的使用位置`" @click="showProfileUsage(profile)">使用中</linshe-button>
+            <linshe-button
+              v-if="profile.id === editingLlmProfileId && profile.id !== activeLlmProfileId"
+              variant="link" size="sm"
+              :disabled="llmProfileBusy || routingLoading || freeEggBusy"
+              :aria-label="`将「${profile.name}」设为默认`"
+              title="仅切换全局默认，保留单独分配的模型"
+              @click="setDefaultProfile(profile)"
+            >设为默认</linshe-button>
+            <linshe-button
+              v-if="llmProfiles.length > 1 && assignedProfileIds.has(profile.id)"
+              variant="link" size="sm"
+              :aria-label="`${profile.id === activeLlmProfileId ? '全局默认' : '使用中'}，查看 ${profile.name} 的使用位置`"
+              @click="showProfileUsage(profile)"
+            >{{ profile.id === activeLlmProfileId ? '全局默认' : '使用中' }}</linshe-button>
             <linshe-button v-else-if="llmProfiles.length > 1" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
           </div>
           <linshe-button size="sm" variant="chip" @click="showAddProfile = true">+ 新增配置</linshe-button>
@@ -1326,7 +1339,7 @@ import { useRouter } from 'vue-router'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -2272,6 +2285,26 @@ async function openLlmRouting() {
 function onRoutingSaved(routing) {
   applyRouting(routing)
   toastFn?.('模型分配已保存', 'success')
+}
+
+async function setDefaultProfile(profile) {
+  if (llmProfileBusy.value || routingLoading.value || freeEggBusy.value || freeEgg.value
+    || profile.id !== editingLlmProfileId.value || profile.id === activeLlmProfileId.value) return
+  if (llmDirty.value) {
+    toastFn?.('请先保存当前配置的修改，再设为默认', 'info')
+    return
+  }
+  llmProfileBusy.value = true
+  try {
+    // 只更新全局默认，模块和功能分配由后端保留。
+    const routing = await setLlmRouting({ defaultProfileId: profile.id, revision: llmRouting.value.revision })
+    applyRouting(routing)
+    toastFn?.(`已将「${profile.name}」设为全局默认`, 'success')
+  } catch (error) {
+    toastFn?.(error.message || '设置全局默认模型失败', 'error')
+  } finally {
+    llmProfileBusy.value = false
+  }
 }
 
 function showLlmProfile(id, savedConfig) {

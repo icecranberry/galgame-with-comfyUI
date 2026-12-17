@@ -1,4 +1,5 @@
 import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
+import { createClientRequestId } from '../utils/clientRequestId.js'
 
 const controllers = new WeakMap()
 const read = (key, fallback) => { try { return JSON.parse(sessionStorage.getItem(key) || 'null') ?? fallback } catch { return fallback } }
@@ -111,7 +112,7 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
 
     async function start(count, input) {
       if (disposed || burstRunning.value || shooting.value || studio.jobs.value.some(job => job.status === 'running')) return
-      const id = crypto.randomUUID()
+      const id = createClientRequestId()
       const total = Math.max(1, Math.min(10, Math.round(Number(count) || 1)))
       initiatedId = id
       submission.value = { id, count: total }
