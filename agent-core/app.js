@@ -10,6 +10,8 @@ import net from 'node:net';
 import { createHash } from 'node:crypto';
 import { config, autoDetectWorkflowMode } from './src/config.js';
 import { getDb, closeDb } from './src/db/index.js';
+import { getSetting } from './src/db/settings.js';
+import { githubTransport } from './src/services/githubTransport.js';
 import { errorHandler } from './src/middleware/errorHandler.js';
 import { asyncHandler, wrapRouterAsync } from './src/middleware/asyncHandler.js';
 import { imageAvifFallback } from './src/middleware/imageAvifFallback.js';
@@ -17,6 +19,8 @@ import { healthCheck as vectorHealth } from './src/services/vectorClient.js';
 import chatRoutes from './src/routes/chat.js';
 import godSaysRoutes from './src/routes/godSays.js';
 import gameRoutes, { initGames, mountGameAssets, closeGames } from './src/games/gameRoutes.js';
+import { createModManager } from './src/mods/manager.js';
+import { createModRouter } from './src/mods/routes.js';
 import githubUpdateRoutes from './src/routes/githubUpdates.js';
 import logRoutes from './src/routes/logs.js';
 import { startGodSays, stopGodSays } from './src/services/godSays/runtime.js';
@@ -112,6 +116,7 @@ app.use(cors());
 // （另需 import zlib from 'node:zlib'）：
 //   compression({ level: 1, brotli: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 } } })
 //   （gzip 263→134ms、brotli 194→58ms，平衡点抬到 ≈134 MB/s）
+app.use('/api/mods/transfer', express.json({ limit: '17mb' }));
 app.use(express.json({ limit: '10mb' }));
 app.use('/api/photo-studio', godCommitGuard, wrapRouterAsync(photoStudioRoutes));
 
@@ -148,6 +153,13 @@ app.use('/api', wrapRouterAsync(expressionStandingRoutes));
 app.use('/api', wrapRouterAsync(chatRoutes));           // /api/characters/:id/chat, /api/characters/:id/messages
 app.use('/api/god-says', wrapRouterAsync(godSaysRoutes));
 app.use('/api/games', gameRoutes);
+app.use('/api/mods', createModRouter(() => mods, () => modTools, () => modCode, {
+  fetchImpl: githubTransport.fetch,
+  settings() {
+    try { return JSON.parse(getSetting('games_github') || '{}') || {}; }
+    catch { return {}; }
+  },
+}));
 app.use('/api/github', githubUpdateRoutes);
 mountGameAssets(app);
 app.use('/api/logs', wrapRouterAsync(logRoutes));
@@ -235,7 +247,44 @@ if (process.platform === 'win32' || process.platform === 'linux') {
 }
 
 // 初始化数据库
-getDb();
+const mods = createModManager(getDb());
+const { startupError: modError } = mods.view();
+if (modError) console.warn('[mods]', modError);
+let modTools, modCode;
+const approvals = process.argv.slice(2).filter(arg => arg.startsWith('--mod-tool=')).map(arg => arg.slice(11));
+if (approvals.length && !modError && !mods.view().safeMode) {
+  try {
+    const { createToolHost } = await import('./src/mods/toolHost.js');
+    modTools = createToolHost(getDb(), mods, approvals);
+  } catch (err) {
+    console.warn('[mods] 开发工具未加载', err.message);
+  }
+}
+const codeTickets = process.argv.slice(2).filter(arg => arg.startsWith('--mod-code=')).map(arg => arg.slice(11));
+const localProfile = process.argv.slice(2).find(arg => arg.startsWith('--mod-profile='))?.slice(14)
+  || process.env.LINSHE_MOD_PROFILE;
+if (!modError && !mods.view().safeMode) {
+  try {
+    const { createCodeHost } = await import('./src/mods/codeHost.js');
+    const { readProfile } = await import('./src/mods/codeSpec.js');
+    const { getCurrentActivity, getSceneActivity } = await import('./src/services/scheduleManager.js');
+    const { getWorldSetting, isWorldSettingHidden } = await import('./src/db/worldRepository.js');
+    if (localProfile) {
+      try { codeTickets.push(...readProfile(localProfile)); }
+      catch (err) { console.warn('[mods] 忽略已损坏或过期的启动清单', err.message); }
+    }
+    modCode = await createCodeHost(getDb(), codeTickets, {
+      sandbox: false, libraryDir: path.join(__dirname, '.mod-library'), getActivity: getCurrentActivity, getSceneActivity,
+      worldText: getWorldSetting, worldHidden: isWorldSettingHidden,
+      featureEnabled: key => ['memory', 'schedule'].includes(key) && config.features[key] !== false,
+      // Explicitly trusted extensions can reuse the same services as the app.
+      async service(name) {
+        if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(name)) throw Error('无效的服务名');
+        return import('./src/services/' + name + '.js');
+      },
+    });
+  } catch (err) { console.warn('[mods] 代码扩展未加载', err.message); }
+}
 initGames();
 photoStudioQueue.start();
 console.log('[db] 哼，区区一把锁。旧日卷宗，尽数向吾敞开！（SQLite 已初始化）');
@@ -462,6 +511,8 @@ const shutdown = async () => {
   // Plugin cleanup must not delay the existing hard shutdown deadline.
   setTimeout(() => process.exit(1), 5000).unref();
   photoStudioQueue.dispose();
+  modTools?.stopAll();
+  modCode?.stopAll();
   console.log('\n[agent-core] 主控进入休眠，正在关闭…');
   stopMemoryIndexWorker();
   stopConsolidationScheduler();

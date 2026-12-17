@@ -1,3 +1,4 @@
+import { applyOutfits } from '../mods/codeBindings.js';
 /**
  * 角色外观系统数据层
  *
@@ -66,7 +67,7 @@ export function getActiveOutfits(characterId) {
   ).get(characterId) || null;
   const worldOutfit = getWorldStateOutfit(db);
   if (worldOutfit) limited.push(worldOutfit);
-  return { limited, exclusive };
+  return applyOutfits({ limited, exclusive }, characterId);
 }
 
 export function listCharacterOutfits(characterId) {

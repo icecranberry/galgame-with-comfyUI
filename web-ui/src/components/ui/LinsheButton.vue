@@ -10,9 +10,11 @@
         'ls-btn--active': active,
         'ls-btn--tone-danger': tone === 'danger',
         'ls-btn--tone-paper': tone === 'paper',
+        'ls-btn--tone-surface': tone === 'surface',
         'ls-btn--tone-muted': tone === 'muted',
         'ls-btn--tone-ink': tone === 'ink',
         'ls-btn--tone-candy': tone === 'candy',
+        'ls-btn--tone-back': tone === 'back',
         'ls-btn--jelly-enter': jellyPhase === 'enter',
         'ls-btn--jelly-leave': jellyPhase === 'leave',
         'ls-btn--loading': loading,
@@ -51,7 +53,7 @@ const props = defineProps({
   block: { type: Boolean, default: false },
   /** chip 变体的选中态 */
   active: { type: Boolean, default: false },
-  /** 色调覆盖：danger 转红色；paper 为白底图标按钮；muted 为弱操作的中性墨色；ink 为高对比图标操作；candy 为立体糖果图标钮 */
+  /** 色调覆盖：danger 转红色；paper 为白底图标按钮；surface 跟随主题表面；muted 为弱操作的中性墨色；ink 为高对比图标操作；candy 为立体糖果图标钮；back 为返回圆键 */
   tone: { type: String, default: 'default' },
 })
 
@@ -146,11 +148,11 @@ const endJelly = (event) => {
 
 /* ── 主操作：珊瑚糖 ── */
 .ls-btn--primary {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 var(--depth) 0 var(--accent-hover), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--btn-primary-bg, var(--accent));
+  color: var(--btn-primary-fg, #fff);
+  box-shadow: 0 var(--depth) 0 var(--btn-primary-bg-hover, var(--accent-hover)), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
-.ls-btn--primary:hover:not(:disabled) { filter: brightness(1.05) saturate(1.05); }
+.ls-btn--primary:hover:not(:disabled) { background: var(--btn-primary-bg-hover, var(--btn-primary-bg, var(--accent))); filter: brightness(1.05) saturate(1.05); }
 
 /* ── 次要操作：白面珊瑚糖（深珊瑚文字 + 清晰描边与厚底） ── */
 .ls-btn--secondary {
@@ -205,6 +207,10 @@ const endJelly = (event) => {
   color: var(--button-paper-ink);
 }
 .ls-btn--icon.ls-btn--tone-paper:hover:not(:disabled) { color: var(--button-paper-hover); }
+.ls-btn--icon.ls-btn--tone-surface {
+  background: var(--bg-secondary);
+  color: color-mix(in srgb, var(--text-secondary) 65%, var(--text-primary));
+}
 .ls-btn--icon.ls-btn--tone-ink {
   background: var(--text-primary);
   color: var(--bg-secondary);
@@ -241,6 +247,34 @@ const endJelly = (event) => {
 }
 .ls-btn--icon.ls-btn--tone-candy:disabled { box-shadow: none; }
 
+/* 返回圆键保留图标尺寸，向外扩展点击范围，不挤占标题栏。 */
+.ls-btn--icon.ls-btn--tone-back,
+.ls-btn--icon.ls-btn--tone-back:hover:not(:disabled) {
+  flex-shrink: 0;
+  color: var(--on-accent);
+  background: color-mix(in srgb, var(--accent) 90%, var(--cel-outline));
+  box-shadow:
+    0 2px 0 color-mix(in srgb, var(--accent-hover) 65%, var(--btn-lip)),
+    inset 0 1px 0 color-mix(in srgb, var(--on-accent) 35%, transparent);
+}
+.ls-btn--icon.ls-btn--tone-back::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 22px);
+}
+.ls-btn--tone-back :slotted(svg) {
+  transition: transform var(--dur-interaction) var(--ease-spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ls-btn--icon.ls-btn--tone-back:hover:not(:disabled) { background: var(--accent-hover); }
+  .ls-btn--tone-back:hover:not(:disabled) :slotted(svg) { transform: translateX(-2px); }
+}
+.ls-btn--icon.ls-btn--tone-back:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.ls-btn--icon.ls-btn--tone-back:disabled { box-shadow: none; }
+
 /* ── chips：胶囊糖 ── */
 .ls-btn--chip {
   background: transparent;
@@ -265,7 +299,7 @@ const endJelly = (event) => {
 /* ── 链接 ── */
 .ls-btn--link {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   border: none;
   box-shadow: none;
   min-height: 0;

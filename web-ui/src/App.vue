@@ -5,7 +5,7 @@
     <span class="banner-text">默认 LLM 配置尚未设置凭据，请前往设置页面检查连接信息。</span>
     <router-link to="/settings" class="banner-link">前往设置 →</router-link>
   </div>
-  <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')), 'immersive-chat': route.path.startsWith('/chat') && route.query.mode === 'galgame' }">
+  <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || fullPage), 'immersive-chat': route.path.startsWith('/chat') && route.query.mode === 'galgame' }">
     <!-- 移动端遮罩层：Sidebar 拉出时覆盖聊天区域 -->
     <Transition name="scrim-fade">
       <div v-if="isMobile && mobileSidebarOpen" class="mobile-scrim" @click="closeMobileSidebar"></div>
@@ -16,12 +16,12 @@
         <Sidebar
           :is-mobile="isMobile"
           :mobile-open="mobileSidebarOpen"
-          :collapsed="sidebarCollapsed"
+          :collapsed="sidebarCollapsed || fullPage"
           @char-selected="closeMobileSidebar"
         />
         <!-- 桌面端：贴侧栏右缘的收纳手柄，点一下把侧栏向左收起（移动端用抽屉，不显示） -->
         <div
-          v-if="!isMobile && route.path !== '/god-says' && route.path !== '/photo-studio' && !route.path.startsWith('/games')"
+          v-if="!isMobile && !fullPage"
           class="sidebar-handle"
           :class="{ 'is-hover-paused': sidebarHandleHoverPaused }"
           role="button"
@@ -71,7 +71,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, provide, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, provide, watch } from 'vue'
+import { codePages, dialogRegistry } from './stores/modCode.js'
+import { navRoots } from './stores/modNavigation.js'
+import { activeNavKey } from './utils/modNavigation.js'
 import { useRoute } from 'vue-router'
 import { createMobileSidebarBackHandler } from './utils/mobileSidebarBack.js'
 import { observePageZoomHint } from './utils/pageZoomHint.js'
@@ -102,6 +105,11 @@ const proactive = useProactiveStore()
 const mailbox = useMailboxStore()
 const update = useUpdateStore()
 const route = useRoute()
+const fullPage = computed(() => {
+  if (!route.params.extension) return route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')
+  const key = activeNavKey(route, codePages.value)
+  return navRoots.value.some(page => page.key === key && page.nav.wide)
+})
 const confirmDialog = ref(null)
 const toastEl = ref(null)
 const guideDialog = ref(null)
@@ -168,6 +176,11 @@ provide('confirm', confirm)
 provide('toast', toast)
 provide('showGuide', showGuide)
 provide('showInstallGuide', showInstallGuide)
+provide(dialogRegistry, Object.freeze({
+  residence: defineAsyncComponent(() => import('./components/CohabitationModal.vue')),
+  expressions: defineAsyncComponent(() => import('./components/ExpressionStandingManager.vue')),
+  emoji: defineAsyncComponent(() => import('./components/EmojiManagerModal.vue')),
+}))
 
 // ══════════════════════════════════════════════════
 // 更新说明 — 「内容变了就弹一次」

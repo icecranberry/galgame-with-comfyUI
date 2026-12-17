@@ -27,7 +27,8 @@ async function bounded(work, timeoutMs, message) {
 export function createLorebookVectorStore({ embedBatch, embedText, queryTimeoutMs = 1500, indexTimeoutMs = 30000, retryMs = 30000 }) {
   const indexes = new Map(), vectors = new Map(), pending = new Map(), failures = new Map();
   const describe = book => {
-    const entries = Object.values(book.document.entries).filter(e => !e.disable && (e.vectorized || book.settings.vectorAll));
+    const entries = Object.values(book.document.entries).filter(e => !e.disable &&
+      !Object.hasOwn(book.modSources ?? {}, String(e.uid)) && (e.vectorized || book.settings.vectorAll));
     // Include IDs, not revision: resaving reuses the index; changing an ID never
     // returns a stale UID. Content vectors are reusable across book edits.
     return { entries, key: `${book.worldId}:${hash(entries.map(e => [String(e.uid), e.content]))}` };

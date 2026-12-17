@@ -504,6 +504,7 @@ export async function generateEmojiImage(row, char, artist = '@ebora') {
   const loras = parseCharacterLoras(char);
 
   const result = await generateImageRaw(row.prompt, {
+    modSubjects: { scene: 'sticker', ids: [characterId], solo: true },
     scene: 'sticker',              // 表情包拥有独立的 LoRA 作用范围
     workflowScene: 'emoji',        // hybrid 模式下允许为表情包单独配置工作流
     priority: 'high',

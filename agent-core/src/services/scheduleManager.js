@@ -1,3 +1,5 @@
+import { applyActivity, sceneTime } from '../mods/codeBindings.js';
+import { hasFilter } from '../mods/codeBus.js';
 import { continuousSleepEnd } from './cohabitationSchedule.js';
 /**
  * 日程运行时管理器
@@ -168,7 +170,7 @@ function startSleepingStateCron() {
 /**
  * 计算睡眠结束的具体 datetime
  */
-function calcSleepUntil(endTime, now) {
+function calcSleepUntil(endTime, now, wall = now) {
   const endMin = timeToMinutes(endTime);
   const nowMin = now.getHours() * 60 + now.getMinutes();
 
@@ -181,6 +183,7 @@ function calcSleepUntil(endTime, now) {
     result.setDate(result.getDate() + 1);
   }
 
+  result.setTime(result.getTime() - (now.getTime() - wall.getTime()));
   return result.toISOString().replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
 }
 
@@ -189,9 +192,9 @@ function calcSleepUntil(endTime, now) {
 /**
  * 获取角色今日日程的原始 JSON（优先 daily_schedules，fallback template）
  */
-function getTodayScheduleRaw(characterId) {
+function getTodayScheduleRaw(characterId, readOnlyDate = null) {
   const db = getDb();
-  const today = getLocalDateKey();
+  const today = readOnlyDate ?? getLocalDateKey();
 
   // 优先查 daily_schedules
   let row = db.prepare(
@@ -204,7 +207,11 @@ function getTodayScheduleRaw(characterId) {
       'SELECT schedule_json FROM schedule_templates WHERE character_id = ?'
     ).get(characterId);
 
-    if (template) {
+    if (template && readOnlyDate) {
+      // Looking into another day must never create a snapshot, reapply events
+      // or prune the real schedule history. Use a read-only template instead.
+      row = template;
+    } else if (template) {
       db.prepare(`
         INSERT OR REPLACE INTO daily_schedules (character_id, schedule_date, schedule_json)
         VALUES (?, ?, ?)
@@ -233,10 +240,10 @@ function getTodayScheduleRaw(characterId) {
  * 获取角色今日完整日程（公开 API）
  */
 export function getTodaySchedule(characterId) {
-  const schedule = getTodayScheduleRaw(characterId);
+  const wall = new Date(), now = sceneTime(wall);
+  const schedule = getTodayScheduleRaw(characterId, now === wall ? null : getLocalDateKey(now));
   if (!schedule) return null;
 
-  const now = new Date();
   const enriched = schedule.map(act => ({
     ...act,
     tags: normalizeTags(act.tags),
@@ -253,17 +260,35 @@ export function getTodaySchedule(characterId) {
  * @returns {object|null} { activity, location, replyDelay, snapshotPrompt, description, startTime, endTime }
  */
 export function getCurrentActivity(characterId, now = new Date()) {
+  return activityView(characterId, now).activity;
+}
+
+// Preview an already projected instant without shifting it again or writing
+// schedule snapshots for an arbitrary date selected by an extension.
+export function getSceneActivity(characterId, scene) {
+  if (!(scene instanceof Date) || !Number.isFinite(scene.getTime())) throw Error('请传入场景时间');
+  return applyActivity(getCachedActivity(characterId, scene, true), characterId, scene);
+}
+
+function activityView(characterId, wall) {
+  const now = sceneTime(wall);
+  const raw = getCachedActivity(characterId, now, now !== wall);
+  const activity = applyActivity(raw, characterId, now);
+  return { activity, now, projected: now !== wall || activity !== raw };
+}
+
+function getCachedActivity(characterId, now, readOnly = false) {
   // 检查缓存
-  const cached = activityCache.get(characterId);
+  const cached = !readOnly && activityCache.get(characterId);
   const queryMinute = Math.floor(now.getTime() / 60000);
   if (cached && cached.queryMinute === queryMinute && cached.expireAt > Date.now()) {
     return cached.activity;
   }
 
-  const schedule = getTodayScheduleRaw(characterId);
+  const schedule = getTodayScheduleRaw(characterId, readOnly ? getLocalDateKey(now) : null);
   if (!schedule) {
     // 无日程模板 → 缓存 null（短 TTL，因为可能正在生成中）
-    activityCache.set(characterId, { activity: null, queryMinute, expireAt: Date.now() + 10000 });
+    if (!readOnly) activityCache.set(characterId, { activity: null, queryMinute, expireAt: Date.now() + 10000 });
     return null;
   }
 
@@ -281,7 +306,7 @@ export function getCurrentActivity(characterId, now = new Date()) {
         endTime: act.endTime,
         tags: normalizeTags(act.tags),
       };
-      activityCache.set(characterId, { activity: result, queryMinute, expireAt: Date.now() + CACHE_TTL });
+      if (!readOnly) activityCache.set(characterId, { activity: result, queryMinute, expireAt: Date.now() + CACHE_TTL });
       return result;
     }
   }
@@ -297,7 +322,7 @@ export function getCurrentActivity(characterId, now = new Date()) {
     endTime: '',
     tags: ['idle'],
   };
-  activityCache.set(characterId, { activity: idleResult, queryMinute, expireAt: Date.now() + CACHE_TTL });
+  if (!readOnly) activityCache.set(characterId, { activity: idleResult, queryMinute, expireAt: Date.now() + CACHE_TTL });
   return idleResult;
 }
 
@@ -363,7 +388,12 @@ export function getReplyDelay(characterId, now = new Date()) {
     return { delay: 0, activity: '被叫醒了', location: '' };
   }
 
-  const activity = getCurrentActivity(characterId, now);
+  const { activity, projected, now: scene } = activityView(characterId, now);
+  if (projected) return {
+    delay: activity?.replyDelay ?? 0, activity: activity?.activity || '未知', location: activity?.location || '',
+    projected: true,
+    sleepUntil: activity?.replyDelay === -1 ? calcSleepUntil(activity.sleepEndTime || activity.endTime, scene, now) : null,
+  };
   if (!activity) return { delay: 0, activity: '未知', location: '' };
 
   // 日程显示睡眠 but DB 中 is_sleeping=0 → 区分两种情况：
@@ -492,7 +522,7 @@ function revertTempWake(characterId) {
   if (!char) return;
 
   const now = new Date();
-  const activity = getCurrentActivity(characterId, now);
+  const activity = getCachedActivity(characterId, now);
 
   // 仍在睡眠时间块内 → 回退到睡眠
   if (activity && activity.replyDelay === -1) {
@@ -556,6 +586,13 @@ export function isSleeping(characterId, now = new Date()) {
     return { sleeping: false, sleepUntil: null };
   }
 
+  const projected = hasFilter('scene.time') || hasFilter('schedule.activity') ? activityView(characterId, now) : null;
+  if (projected?.projected) {
+    const a = projected.activity;
+    return a?.replyDelay === -1
+      ? { sleeping: true, sleepUntil: calcSleepUntil(a.sleepEndTime || a.endTime, projected.now, now) }
+      : { sleeping: false, sleepUntil: null };
+  }
   const db = getDb();
   // 优先读 DB 中的缓存状态
   const char = db.prepare('SELECT is_sleeping, sleep_until FROM characters WHERE id = ?').get(characterId);
@@ -564,13 +601,20 @@ export function isSleeping(characterId, now = new Date()) {
   }
 
   // fallback: 直接查日程
-  const activity = getCurrentActivity(characterId, now);
+  const activity = projected ? projected.activity : getCachedActivity(characterId, now);
   if (activity && activity.replyDelay === -1) {
     const sleepUntil = calcSleepUntil(activity.sleepEndTime || activity.endTime, now);
     return { sleeping: true, sleepUntil };
   }
 
   return { sleeping: false, sleepUntil: null };
+}
+
+// The queue must distinguish an explicitly overridden wakeup from no filter.
+export function projectedSleep(characterId, now = new Date()) {
+  const view = activityView(characterId, now);
+  if (!view.projected) return null;
+  return { sleeping: view.activity?.replyDelay === -1 && !isTempWoken(characterId, now) };
 }
 
 // ── 睡眠状态同步 ──
@@ -585,7 +629,8 @@ export function syncSleepingState(characterId, now = new Date()) {
   // 临时唤醒期间 → 跳过同步，保持 is_sleeping = 0，不覆盖 sleep_until
   if (isTempWoken(characterId, now)) return;
 
-  const activity = getCurrentActivity(characterId, now);
+  // Never write an extension's temporary sleep override to the base character.
+  const activity = getCachedActivity(characterId, now);
   const sleeping = !!(activity && activity.replyDelay === -1);
   const prev = db.prepare('SELECT is_sleeping, sleep_until FROM characters WHERE id = ?').get(characterId);
 
@@ -651,10 +696,10 @@ export function getAllOverview() {
   `).all();
 
   return chars.map(char => {
-    const activity = getCurrentActivity(char.id, now);
+    const { activity, now: scene } = activityView(char.id, now);
     // 动态计算睡眠状态（不依赖 characters 表中的缓存值，日程更新后该缓存可能过期）
     const sleeping = !!(activity && activity.replyDelay === -1);
-    const sleepUntil = sleeping ? calcSleepUntil(activity.sleepEndTime || activity.endTime, now) : null;
+    const sleepUntil = sleeping ? calcSleepUntil(activity.sleepEndTime || activity.endTime, scene, now) : null;
     const tempWoken = isTempWoken(char.id, now);
     return {
       id: char.id,

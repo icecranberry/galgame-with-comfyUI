@@ -1,3 +1,5 @@
+import { chatModBlock } from '../mods/prompts.js';
+import { historyMask, sceneTime } from '../mods/codeBindings.js';
 import { config } from '../config.js';
 import { getSystemRules, getWorldSetting } from '../db/index.js';
 import { DEFAULT_PRIVATE_CHAT_PERSONA, getPrivateChatRules, getWorldIntegrationRule, withPrivateChatSpeaker } from '../builtinRules.js';
@@ -25,7 +27,7 @@ const RECALL_RULE = `<recall_tool>
 </recall_tool>`;
 
 function privateTimeContext(db, conversationId, throughId, now) {
-  const lines = [getTimeTag(now)];
+  const lines = [getTimeTag(sceneTime(now))];
   const previous = db.prepare(`
     SELECT created_at FROM raw_messages WHERE conversation_id=? AND role='user' AND id<=?
     ORDER BY id DESC LIMIT 1
@@ -94,18 +96,25 @@ export function createPrivateChatPrompt(db, {
   }
   const userText = replying ? last.content : '';
   const historyThrough = replying ? Number(userRawId) - 1 : last?.id ?? 0;
+  const mask = historyMask({ channel: 'private', characterId: Number(characterId), conversationId },
+    replying ? Number(userRawId) : undefined);
+  if (mask) lorebook.history = lorebook.history.filter(mask.keep);
   const split = getSplitHistory(db, conversationId, 10, 10, {
-    userName, characterName, throughId: historyThrough, separateLatestUser: false,
+    userName, characterName, throughId: historyThrough, separateLatestUser: false, historyMask: mask,
   });
-  const summary = split.checkpoint?.summary || db.prepare(`
-    SELECT summary FROM rolling_summaries WHERE conversation_id=? AND end_msg_id<=?
+  const summaryRow = split.checkpoint?.summary ? split.checkpoint : db.prepare(`
+    SELECT summary, end_msg_id FROM rolling_summaries WHERE conversation_id=? AND end_msg_id<=?
     ORDER BY end_msg_id DESC, id DESC LIMIT 1
-  `).pluck().get(conversationId, historyThrough) || '';
+  `).get(conversationId, historyThrough);
+  const summary = mask && !mask.summary(summaryRow?.end_msg_id) ? '' : summaryRow?.summary || '';
   const summaryBlock = summary && '[对话历史摘要 — 以下是你和用户之前对话的摘要，已按时间顺序排列]\n' + summary;
   const { emojiMap, preSummarySystem } = emojiContext || privateEmojiContext(db, characterId);
   const preHistoryMessages = privateGroupHistory(db, characterId, userName);
   const budget = config.features.memory ? getContextBudgetConfig() : null;
   const worldReminder = worldSetting && '请遵循 <world_setting> 中的世界观设定。';
+  // Snapshot once per reply. Tool recalls must see the same choices.
+  const modBlock = replying ? chatModBlock({ channel: 'private', text: userText, hour: sceneTime(now).getHours(),
+    characterId: Number(characterId), conversationId, turnId: Number(userRawId) }) : '';
   const shared = budgetBlocks([
     split.activeText, getGodWorldContext([Number(characterId)], { prose: true }),
     ...buildPrivateEcologyBlocks(db, {
@@ -131,13 +140,14 @@ export function createPrivateChatPrompt(db, {
     const required = [wake && `<schedule_context>\n${wake}\n</schedule_context>`, ...requiredBlocks].filter(Boolean);
     // 本轮专属材料用剩余额度。动机、工具规则和二次回想不能挤掉双方共同的历史前缀。
     const remaining = budget?.enabled ? budget.dynamicTokens - sharedTokens - estimateTokens(required.join('\n\n')) : null;
-    const retained = budgetBlocks(turnBlocks.filter(Boolean), remaining);
+    const retained = budgetBlocks([...turnBlocks, modBlock].filter(Boolean), remaining);
     const built = buildChatContext({
       stableBlocks, preSummarySystem, summaryBlock, preHistoryMessages,
       history: [...split.checkpointHistory, { role: 'user', content: task }],
       dynamicBlocks: [...shared, ...retained, ...required],
     });
-    return { ...built, task, scanTask: [...required, task].join('\n\n') };
+    return { ...built, task, scanTask: [...required, task].join('\n\n'),
+      modBlock: retained.includes(modBlock) ? modBlock : '' };
   }
 
   function prepare(built) {

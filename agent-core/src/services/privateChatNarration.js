@@ -1,4 +1,5 @@
 import { SentenceSplitter } from '../utils/sentenceSplitter.js';
+import { chatSplitPolicy } from '../mods/codeBindings.js';
 
 // 只认行首的旁白标签和本角色的名字，不把正文中的冒号当成角色切换。
 function readSpeakerLabel(line, characterName) {
@@ -57,7 +58,7 @@ export function normalizePrivateReplyRows(rows, characterName) {
 
 export function createPrivateReplySplitter(narration, characterName) {
   // 关闭时仅等可能的行首标签补齐；普通文字继续实时分句，命中标签后本轮改为按行解析。
-  const plain = new SentenceSplitter();
+  const plain = new SentenceSplitter(chatSplitPolicy('private'));
   const labels = ['旁白', '独白', 'narrator', characterName].filter(Boolean).map(name => name.toLowerCase());
   let tagged = narration;
   let atLineStart = true;

@@ -59,11 +59,11 @@
                 <span v-else class="lorebook-note">不调用模型，不消耗额度</span>
               </div>
               <template v-if="previewResult">
-                <div class="lorebook-table-wrap"><table><thead><tr><th>生效条目</th><th>触发方式</th><th>放置位置</th></tr></thead><tbody><tr v-for="row in activeTrace" :key="row.uid"><td>{{ row.title || row.uid }}</td><td>{{ reasonLabels[row.via] || row.via }}</td><td>{{ placementText(row.uid) }}</td></tr><tr v-if="!activeTrace.length"><td colspan="3">没有条目被触发，可以换一句话试试。</td></tr></tbody></table></div>
+                <div class="lorebook-table-wrap"><table><thead><tr><th>生效条目</th><th>触发方式</th><th>放置位置</th></tr></thead><tbody><tr v-for="row in activeTrace" :key="row.uid"><td>{{ row.title || row.uid }}<small v-if="previewResult.modSources?.[row.uid]" class="lore-mod-source">{{ previewResult.modSources[row.uid] }}{{ row.tokens != null ? ` · ${row.tokens} token` : '' }}</small></td><td>{{ reasonLabels[row.via] || row.via }}</td><td>{{ placementText(row.uid) }}</td></tr><tr v-if="!activeTrace.length"><td colspan="3">没有条目被触发，可以换一句话试试。</td></tr></tbody></table></div>
                 <details>
                   <summary>查看未生效原因与位置说明</summary>
                   <ul v-if="previewResult.warnings.length" class="lorebook-warnings"><li v-for="w in previewResult.warnings" :key="w">{{ w }}</li></ul>
-                  <div class="lorebook-table-wrap"><table><thead><tr><th>条目</th><th>原因</th></tr></thead><tbody><tr v-for="(row,i) in inactiveTrace" :key="i"><td>{{ row.title || row.uid }}</td><td>{{ reasonLabels[row.reason] || row.reason }}</td></tr></tbody></table></div>
+                  <div class="lorebook-table-wrap"><table><thead><tr><th>条目</th><th>原因</th></tr></thead><tbody><tr v-for="(row,i) in inactiveTrace" :key="i"><td>{{ row.title || row.uid }}<small v-if="previewResult.modSources?.[row.uid]" class="lore-mod-source">{{ previewResult.modSources[row.uid] }}{{ row.tokens != null ? ` · ${row.tokens} token` : '' }}</small></td><td>{{ reasonLabels[row.reason] || row.reason }}</td></tr></tbody></table></div>
                 </details>
                 <details><summary>查看最终提示词</summary><article v-for="(m,i) in previewResult.messages" :key="i"><strong>{{ i }} · {{ m.role }}</strong><pre>{{ m.content }}</pre></article></details>
               </template>
@@ -112,7 +112,7 @@ const settingGroups=[
   {title:'上下文与预算',numbers:[{key:'budgetPercent',label:'世界书最多占上下文（%）',max:100},{key:'contextTokens',label:'模型上下文额度（tokens）'}],flags:[]},
   {title:'向量匹配',numbers:[{key:'vectorQueryMessages',label:'向量查询最近几条消息（独立于关键词扫描）',min:1,max:1000,placeholder:'2'},{key:'vectorMaxEntries',label:'最多匹配几条',placeholder:'5'},{key:'vectorThreshold',label:'最低相似度',step:0.05,max:1,min:-1,placeholder:'0.3'}],flags:fields([['vectorAll','所有条目都参与向量匹配']])},
 ]
-const reasonLabels={activated:'已激活',constant:'常驻',keyword:'关键词',vector:'向量',external:'外部激活',sticky:'持续生效',disabled:'已停用','no-key-match':'关键词未命中',secondary:'辅助词不满足',probability:'概率未通过',budget:'预算不足',group:'分组落选',cooldown:'冷却中',delay:'尚未到激活时间',trigger:'生成类型不符','character-filter':'角色筛选不符'}
+const reasonLabels={activated:'已激活',constant:'常驻',keyword:'关键词',vector:'向量',external:'外部激活',sticky:'持续生效',disabled:'已停用','no-key-match':'关键词未命中',secondary:'辅助词不满足',probability:'概率未通过',budget:'预算不足','mod-budget':'Mod 预算不足','context-limit':'上下文空间不足',group:'分组落选',cooldown:'冷却中',delay:'尚未到激活时间',trigger:'生成类型不符','character-filter':'角色筛选不符'}
 function toggleEntry(uid){const key=String(uid);expanded.value=expanded.value.includes(key)?expanded.value.filter(id=>id!==key):[...expanded.value,key]}
 function expandAll(){expanded.value=[...new Set([...expanded.value,...filtered.value.map(e=>String(e.uid))])]}
 function revealEntry(uid){search.value='';expanded.value=[...new Set([...expanded.value,String(uid)])];tab.value='entries'}
@@ -149,6 +149,7 @@ function placementText(uid){const p=previewResult.value?.placements.find(p=>Stri
 </script>
 
 <style scoped>
+.lore-mod-source { display: block; font-size: var(--fs-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .lorebook,.lorebook-fields,.lorebook-settings,.lorebook-preview{display:grid;gap:14px;min-width:0;color:var(--text-primary)}
 .lorebook-note,.lorebook-label-hint,.lorebook-count{font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.6;font-weight:400;margin:0}
 .lorebook-toolbar,.lorebook-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

@@ -123,7 +123,10 @@ async function processReply(db, letter) {
     if (charArtist !== null) genOverrides.artist = charArtist;
     const [paperResult, portraitResult, illustrationResult] = await Promise.all([
       generateImageSafe(data.paperPrompt, charLoras, charCustomWorkflow, { width: 1200, height: 900, disableRAG: true, ...genOverrides }),
-      generateImageSafe(data.portraitPrompt, charLoras, charCustomWorkflow, { width: 900, height: 1200, disableRAG: true, ...genOverrides }),
+      generateImageSafe(data.portraitPrompt, charLoras, charCustomWorkflow, {
+        modSubjects: { scene: 'mailbox', ids: [charId], solo: true },
+        width: 900, height: 1200, disableRAG: true, ...genOverrides,
+      }),
       generateImageSafe(data.illustrationPrompt, charLoras, charCustomWorkflow, { width: 1200, height: 900, disableRAG: true, ...genOverrides }),
     ]);
 

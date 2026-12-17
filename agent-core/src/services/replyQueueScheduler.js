@@ -16,7 +16,8 @@ import { captureLlmRoute, chatAgentStream, chatStream, chatSync } from '../llm/l
 import { prepareNarrativePrompt } from './presets/narrative.js';
 import { buildConversationLorebookContext } from './lorebook/conversationContext.js';
 import { config } from '../config.js';
-import { getCurrentActivity, syncSleepingState } from './scheduleManager.js';
+import { getCurrentActivity, syncSleepingState, projectedSleep } from './scheduleManager.js';
+import { nextProjectedReply } from '../mods/sleepQueue.js';
 import { getTimeLight, getTimeTag } from './timeLight.js';
 import { maybeStartScheduledBatch, maybeInitializeSchedule } from './scheduleBatch.js';
 import { privateReplyText, splitPrivateReply } from './privateChatNarration.js';
@@ -107,6 +108,8 @@ function maybeRefreshSchedules() {
 
 async function processReplyQueue() {
   const db = getDb();
+  const candidate = nextProjectedReply(db, projectedSleep);
+  if (candidate === null) return;
 
   // 取最早到期的一个角色（只取第一条来确定角色，然后拉该角色所有 waiting）
   const entry = db.prepare(`
@@ -114,10 +117,10 @@ async function processReplyQueue() {
     FROM reply_queue rq
     JOIN characters c ON c.id = rq.character_id
     WHERE rq.status = 'waiting'
-      AND rq.scheduled_reply_at <= datetime('now')
+      AND ${candidate ? 'rq.id = ?' : "rq.scheduled_reply_at <= datetime('now')"}
     ORDER BY rq.scheduled_reply_at ASC
     LIMIT 1
-  `).get();
+  `).get(...(candidate ? [candidate.id] : []));
 
   if (!entry) return;
 
@@ -206,7 +209,7 @@ async function processReplyQueue() {
     lorebookTurn.commit();
 
     // 睡觉醒来：更新角色状态，重置叫醒列
-    if (isSleepWakeup) {
+    if (isSleepWakeup && !candidate?.projected) {
       db.prepare(`UPDATE characters SET is_sleeping = 0, sleep_until = NULL, wake_attempts = 0, was_door_woken = 0, temporary_wake_until = NULL, wake_mode = NULL WHERE id = ?`)
         .run(characterId);
       console.log(`[replyQueue] ${entry.display_name} woke up, sleep state cleared`);

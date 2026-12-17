@@ -11,6 +11,14 @@
         <div class="char-info"><div class="char-name">神说 <span class="god-entry-star" aria-hidden="true">✦</span></div><div class="char-preview">{{ godEntrySubtitle }}</div></div>
         <span class="god-entry-arrow" aria-hidden="true">↗</span>
       </router-link>
+      <nav v-if="extensionLinks.length" class="mod-nav" aria-label="扩展页面">
+        <router-link
+          v-for="entry in extensionLinks" :key="entry.path" :to="entry.path"
+          :title="entry.id" @click="emit('charSelected')"
+        >
+          <span>{{ entry.title }}</span><span aria-hidden="true">↗</span>
+        </router-link>
+      </nav>
       <!-- 群聊分区 -->
       <div class="group-section-header">
         <span>群聊</span>
@@ -177,74 +185,17 @@
     <Transition name="menu-slide">
       <div v-if="showMoreMenu" class="more-menu-overlay" @click.self="showMoreMenu = false">
         <div class="more-menu-panel more-menu-grid">
-          <router-link to="/events" class="more-menu-item" @click.prevent="onEventsClick">
+          <router-link
+            v-for="item in mobileItems" :key="item.key" :to="item.path" class="more-menu-item"
+            :title="item.nav ? item.title + ' · ' + item.id : undefined"
+            @click="menuClick($event, item.key)"
+          >
             <div class="nav-icon-wrap">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26" />
-              </svg>
-              <span v-if="events.newEventCount > 0" class="nav-dot nav-dot-count">{{ events.newEventCount > 99 ? '99+' : events.newEventCount }}</span>
+              <nav-icon :item="item" :size="28" />
+              <span v-if="item.key === 'backpack' && backpack.chestReady" class="nav-dot"></span>
+              <span v-if="menuCounts[item.key] > 0" class="nav-dot nav-dot-count">{{ menuCounts[item.key] > 99 ? '99+' : menuCounts[item.key] }}</span>
             </div>
-            <span>奇遇</span>
-          </router-link>
-          <router-link to="/games" class="more-menu-item" @click="onMenuItemClick">
-            <GamepadIcon :size="28" />
-            <span>游戏中心</span>
-          </router-link>
-          <router-link to="/tavern" class="more-menu-item" @click="onMenuItemClick">
-            <div class="nav-icon-wrap">
-              <svg viewBox="0 0 1024 1024" width="20" height="20" fill="currentColor">
-                <path d="M924.4 85.5H100.9c-19.3 0-35 15.7-35 35s15.7 35 35 35h59.7v790.2l348.7-179.8 355.3 179.2V155.5h59.7c19.3 0 35-15.7 35-35 0.1-19.4-15.6-35-34.9-35zM794.7 831.4L509 687.3 230.6 830.8V155.5h564.1v675.9z"/>
-                <path d="M416.8 489.1h60.8v60.8c0 19.3 15.7 35 35 35s35-15.7 35-35v-60.8h60.8c19.3 0 35-15.7 35-35s-15.7-35-35-35h-60.8v-60.8c0-19.3-15.7-35-35-35s-35 15.7-35 35v60.8h-60.8c-19.3 0-35 15.7-35 35s15.7 35 35 35z"/>
-              </svg>
-            </div>
-            <span>酒馆</span>
-          </router-link>
-          <router-link to="/town" class="more-menu-item" @click="onMenuItemClick">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="2" y1="12" x2="22" y2="12" />
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-            </svg>
-            <span>世界（内测）</span>
-          </router-link>
-          <router-link to="/schedule" class="more-menu-item" @click="onMenuItemClick">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            <span>日程</span>
-          </router-link>
-          <router-link to="/gallery" class="more-menu-item" @click="onMenuItemClick">
-            <svg viewBox="0 0 1024 1024" width="20" height="20" fill="currentColor">
-              <path stroke="currentColor" stroke-width="20" d="M898.8 748.4c-11.9 0-21.5-9.6-21.5-21.5V254.1c0-23.7-19.3-43-43-43H189.7c-23.7 0-43 19.3-43 43v515.7c0 23.7 19.3 43 43 43h537.2c11.9 0 21.5 9.6 21.5 21.5s-9.6 21.5-21.5 21.5H189.7c-47.4 0-86-38.5-86-86V254.1c0-47.4 38.5-86 86-86h644.7c47.4 0 86 38.6 86 86v472.8c0 11.8-9.6 21.4-21.5 21.4z"/>
-              <path stroke="currentColor" stroke-width="20" d="M742.1 849.5a21.3 21.3 0 0 1-15.2-6.3L311.5 427.8 139.5 571c-8.9 7.9-22.5 7.1-30.3-1.8-7.9-8.9-7.1-22.4 1.8-30.3l172-150.4c8.5-7.5 21.4-7.2 29.5 0.9l429.8 429.8c8.4 8.4 8.4 22 0 30.4zM914.2 741.9c-4.2 4.3-9.8 6.5-15.4 6.5-5.4 0-10.8-2-15-6.1L657.1 520.8l-121.9 121.9c-8.4 8.4-22 8.4-30.4 0s-8.4-22 0-30.4l137-137c8.3-8.3 21.8-8.4 30.2-0.2l221.8 213.5c8.5 8.3 8.7 21.9 0.4 30.3z"/>
-            </svg>
-            <span>相册</span>
-          </router-link>
-          <router-link to="/backpack" class="more-menu-item" @click="onMenuItemClick">
-            <div class="nav-icon-wrap">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 9a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v1H4V9z"/>
-                <path d="M4 10h16v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8z"/>
-                <path d="M10 13h4"/>
-              </svg>
-              <span v-if="backpack.chestReady" class="nav-dot"></span>
-            </div>
-            <span>背包</span>
-          </router-link>
-          <router-link to="/mailbox" class="more-menu-item" @click="onMenuItemClick">
-            <div class="nav-icon-wrap">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="4" width="20" height="16" rx="2"/>
-                <path d="M2 4L12 13L22 4"/>
-              </svg>
-              <span v-if="mailbox.unreadCount > 0" class="nav-dot nav-dot-count">{{ mailbox.unreadCount > 99 ? '99+' : mailbox.unreadCount }}</span>
-            </div>
-            <span>信箱</span>
-          </router-link>
-          <router-link to="/settings" class="more-menu-item" @click="onMenuItemClick">
-            <gear-icon :size="20" />
-            <span>系统设置</span>
+            <span class="menu-title">{{ item.title }}</span>
           </router-link>
         </div>
       </div>
@@ -352,6 +303,7 @@ import LinsheModal from './ui/LinsheModal.vue'
 import { ref, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
+import { chatDisplayTime, codePages } from '../stores/modCode.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useMomentsStore } from '../stores/moments.js'
 import { useEventsStore } from '../stores/events.js'
@@ -366,12 +318,12 @@ import { useMediaStore } from '../stores/media.js'
 import { useCharacterFoldersStore, groupCharactersByFolder } from '../stores/characterFolders.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
-import GearIcon from './GearIcon.vue'
+import NavIcon from './NavIcon.vue'
+import { mobileItems } from '../stores/modNavigation.js'
 import CharacterFolderManager from './CharacterFolderManager.vue'
 import { defineMenu } from '../composables/useContextMenu.js'
 import { characterMenu } from '../menus/characterMenu.js'
 import { groupMenu } from '../menus/groupMenu.js'
-import GamepadIcon from './GamepadIcon.vue'
 import GodEntryEmblem from './godSays/GodEntryEmblem.vue'
 import { useGodSaysStore } from '../stores/godSays.js'
 import { chatDraft } from '../composables/useChatDraft.js'
@@ -387,6 +339,16 @@ const emit = defineEmits(['charSelected'])
 
 const router = useRouter()
 const route = useRoute()
+const extensionLinks = computed(() => {
+  if (/^\/(games?|town)(\/|$)/.test(route.path)) return []
+  const links = codePages.value.filter(entry => entry.shortcuts.includes('sidebar'))
+  const titles = new Set(), repeated = new Set()
+  for (const { title } of links) {
+    if (titles.has(title)) repeated.add(title)
+    titles.add(title)
+  }
+  return links.map(link => repeated.has(link.title) ? { ...link, title: link.title + ' · ' + link.id } : link)
+})
 
 // 桌面端侧栏与聊天并排，正在打开的会话不显示草稿，免得边打字边刷新侧栏
 function draftPreview(kind, id) {
@@ -584,14 +546,13 @@ function onMomentsClick() {
   if (props.isMobile) emit('charSelected')
 }
 
-function onEventsClick() {
-  showMoreMenu.value = false
-  if (route.path === '/events') {
+const menuCounts = computed(() => ({ events: events.newEventCount, mailbox: mailbox.unreadCount }))
+function menuClick(event, key) {
+  if (key === 'events' && route.path === '/events') {
+    event.preventDefault()
     events.requestScrollToTop()
-  } else {
-    router.push('/events')
   }
-  if (props.isMobile) emit('charSelected')
+  onMenuItemClick()
 }
 
 function onMenuItemClick() {
@@ -606,8 +567,7 @@ function onMediaClick() {
 
 function formatTime(iso) {
   if (!iso) return ''
-  const d = new Date(iso)
-  const now = new Date()
+  const { d, now } = chatDisplayTime(iso, 'sidebar')
   const diff = now - d
 
   if (diff < 60000) return '刚刚'
@@ -770,6 +730,19 @@ function formatTime(iso) {
 .char-onboard:hover .char-onboard-arrow { transform: translateX(2px); opacity: 1; }
 
 /* ── 群聊分区 ── */
+.mod-nav {
+  display: grid; flex: none; max-height: min(24vh, 180px); overflow-y: auto;
+  padding: 0 12px; margin-bottom: 4px;
+}
+.mod-nav a {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-width: 0; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-md);
+  color: var(--text-secondary); font-size: var(--fs-base); font-weight: 600;
+  text-decoration: none; transition: color .3s ease, background .3s ease;
+}
+.mod-nav a > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-nav a:hover, .mod-nav a.router-link-active { color: var(--text-primary); background: var(--bg-sunken); }
+
 .group-section-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 6px 20px 4px;
@@ -1098,6 +1071,13 @@ function formatTime(iso) {
   white-space: nowrap;
   transition: transform var(--dur-fast) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard);
 }
+.menu-title {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
 .more-menu-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

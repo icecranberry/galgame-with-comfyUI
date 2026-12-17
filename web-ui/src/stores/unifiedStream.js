@@ -68,6 +68,8 @@ function _connect() {
   if (_conn && !_conn._closed) _conn.close()
 
   _conn = api.connectUnifiedStream({
+    mods_changed: d => _dispatch('mods_changed', d),
+    mods_tools_changed: d => _dispatch('mods_tools_changed', d),
     private_chat_image: d => _dispatch('private_chat_image', d),
     private_chat_aux: d => _dispatch('private_chat_aux', d),
     private_chat_finished: d => _dispatch('private_chat_finished', d),

@@ -580,6 +580,8 @@ async function generateMomentImages(character, imagePrompts, opts = {}) {
         }
         const matched = loraCandidates.length ? matchCharactersInImagePrompt(promptWithIdentity, loraCandidates) : [];
         const genResult = await generateImageRaw(promptWithIdentity, {
+          modSubjects: { scene: 'moments', ids: [character.id, ...otherChars.map(c => c.id), ...matched.map(c => c.id)],
+            solo: opts.solo === true && !otherChars.length && !matched.length },
           ragQuery,
           artist: charArtist !== null ? charArtist : config.comfyui.momentsArtist,
           width,
@@ -1094,6 +1096,7 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   const { imageUrls: genImageUrls, usedPrompts } = await generateMomentImages(character, imagePrompts, {
     // 梦帖按梦内画面召回词条，避免“醒来”等正文细节进入梦内配图。
     ragQuery: isDreamMode ? '' : text,
+      solo: !isDreamMode && !multiPersons.length,
     manual: opts.manual,
     otherChars,
     postId,

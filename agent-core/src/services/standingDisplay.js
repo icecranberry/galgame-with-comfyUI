@@ -4,6 +4,7 @@ import { broadcast } from './unifiedStreamBus.js';
 import { createStandingDisplay } from './standingDisplayState.js';
 import { imageUrlExists } from './imagePaths.js';
 import { withCharacterStandingStates } from './characterStandingDisplay.js';
+import { filterCode, hasFilter } from '../mods/codeBus.js';
 
 let display;
 export function getStandingDisplay() {
@@ -37,4 +38,14 @@ export function publishStandingKeys(turn, keys) {
     const category = lookup.get(key);
     if (category) getStandingDisplay().expression(turn, `emoji:${category.id}`);
   }
+}
+
+// Only the display gets this fallback. The sticker transcript, attachment
+// URLs and raw reply stay intact. A real sticker always takes precedence.
+export function suggestStandingExpression(turn, text, emojiMap) {
+  if (!turn || turn.finished || turn.sticker || !text || !emojiMap?.size || !hasFilter('standing.expression')) return;
+  const hit = filterCode('standing.expression', null, {
+    characterId: Number(turn.characterId), text: String(text).slice(0, 1024), keys: [...emojiMap.keys()],
+  }, value => value === null || (typeof value === 'string' && emojiMap.has(value)));
+  if (hit) publishStandingKeys(turn, [hit]);
 }

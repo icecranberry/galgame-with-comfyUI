@@ -45,6 +45,7 @@
       <!-- 用户自己发朋友圈：文字 + 粘贴/上传图片 -->
       <div class="moments-composer-wrap">
         <UserMomentComposer />
+        <mod-slot name="moments" />
       </div>
 
       <!-- 「赞过」可以与任意作者叠加，头像与名字共用点击区域。 -->
@@ -147,6 +148,7 @@ import ShareCard from '../components/ShareCard.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import LibraryModal from '../components/LibraryModal.vue'
 import GearIcon from '../components/GearIcon.vue'
+import ModSlot from '../components/mods/ModSlot.vue'
 
 import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import { backfillMoments } from '../api/index.js'

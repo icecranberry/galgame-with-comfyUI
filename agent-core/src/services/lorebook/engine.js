@@ -73,8 +73,31 @@ function matches(text, key, entry, settings, warnings) {
   return new RegExp(`(?:^|\\W)(${escaped})(?:$|\\W)`).test(text);
 }
 
+/** The player's book gets first use of its budget and owns all persistent
+ * variables, cooldowns and recursion. Mod keywords compete only for space left
+ * over. A package change must not reset the player's timers or change a roll. */
+export function evaluateBook(document, settingsInput, context = {}, state = {}, options = {}) {
+  const sources = context.modSources;
+  if (!sources || !Object.keys(sources).length) return evaluateLayer(document, settingsInput, context, state, options);
+  const local = {}, mod = {};
+  for (const [id, entry] of Object.entries(document.entries)) {
+    if (Object.hasOwn(sources, id)) mod[id] = entry;
+    else local[id] = entry;
+  }
+  const base = evaluateLayer({ entries: local }, settingsInput, { ...context, modSources: null }, state, options);
+  const added = evaluateLayer({ entries: mod }, { ...settingsInput, recursive: false, minActivations: 0 }, {
+    ...context, vectorIds: [], forcedIds: [], availableTokens: Math.max(0, base.budget - base.tokens),
+  }, {}, options);
+  const entries = [...base.entries, ...added.entries].sort(compareActive);
+  return { ...base, entries, tokens: base.tokens + added.tokens, trace: [...base.trace, ...added.trace],
+    warnings: [...new Set([...base.warnings, ...added.warnings])], fingerprint: activationHash(entries) };
+}
+
+const compareActive = (a,b) => a.order-b.order || String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true });
+const activationHash = entries => hash(entries.map(e => [e.uid,e.content,e.position,e.depth,e.role]));
+
 /** Pure evaluation. state is copied; preview/retry never mutate the caller's state. */
-export function evaluateBook(document, settingsInput, context = {}, state = {}, { random = Math.random, countTokens = estimateTokens } = {}) {
+function evaluateLayer(document, settingsInput, context, state, { random = Math.random, countTokens = estimateTokens }) {
   const settings = normalizeSettings(settingsInput); const warnings = []; const trace = [];
   const variables = { ...(state.variables || {}) }; const nextState = structuredClone(state); nextState.entries ||= {};
   const step = context.step ?? 0; const history = context.history || [];
@@ -86,6 +109,8 @@ export function evaluateBook(document, settingsInput, context = {}, state = {}, 
   // budget first. The hard context limit still applies to every entry.
   const entries = Object.values(document.entries).sort((a, b) => stablePriority(b) - stablePriority(a) || b.order - a.order || String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true }));
   const activated = new Map(); const failed = new Set(); const rolls = new Map(); const chosenGroups = new Set();
+  const perMod = new Map();
+  let modTokens = 0;
   let recursionText = ''; let depth = settings.scanDepth; let phase = 'initial'; let delayLevel = 0; let overflow = false; let tokens = 0;
   const levels = [...new Set(entries.map(e => Number(e.delayUntilRecursion) || 0).filter(Boolean))].sort((a,b) => a-b);
   const log = (e, reason, extra = {}) => trace.push({ uid: e.uid, title: e.comment, phase, reason, ...extra });
@@ -155,9 +180,18 @@ export function evaluateBook(document, settingsInput, context = {}, state = {}, 
       const hasVariableEffect = /\{\{\s*setvar\s*::/i.test(entry.content);
       if (!hasText && !hasVariableEffect) { log(entry, 'empty'); continue; }
       const cost = hasText ? countTokens(content + '\n') : 0;
+      const owner = context.modSources && Object.hasOwn(context.modSources, id) ? context.modSources[id] : null;
+      if (owner && ((perMod.get(owner) || 0) + cost > 1024 || modTokens + cost > 2048)) {
+        log(entry, 'mod-budget', { tokens: cost, modId: owner });
+        continue;
+      }
       if (tokens + cost > hardLimit) { log(entry, 'context-limit', {tokens:cost}); continue; }
       if (!entry.ignoreBudget && (overflow || tokens + cost >= budget)) { overflow = true; log(entry, 'budget', { tokens: cost }); continue; }
       tokens += cost;
+      if (owner) {
+        perMod.set(owner, (perMod.get(owner) || 0) + cost);
+        modTokens += cost;
+      }
       Object.assign(variables,candidateVariables);
       const resolved = { ...entry, content, tokens: cost, reason, cacheProfile: profiles.get(id) };
       activated.set(id, resolved); newly.push(resolved); strings(entry.group).forEach(g => chosenGroups.add(g));
@@ -173,8 +207,8 @@ export function evaluateBook(document, settingsInput, context = {}, state = {}, 
     break;
   }
   nextState.variables = variables;
-  const result = [...activated.values()].sort((a,b) => a.order-b.order || String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true }));
-  return { entries: result, trace, warnings: [...new Set(warnings)], budget, tokens, nextState, fingerprint: hash(result.map(e => [e.uid,e.content,e.position,e.depth,e.role])) };
+  const result = [...activated.values()].sort(compareActive);
+  return { entries: result, trace, warnings: [...new Set(warnings)], budget, tokens, nextState, fingerprint: activationHash(result) };
 }
 
 /** Add lore inside existing system/user messages. Only allocate a system slot

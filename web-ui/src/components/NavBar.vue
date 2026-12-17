@@ -1,115 +1,35 @@
 <template>
-  <nav class="nav-bar">
+  <nav class="nav-bar" aria-label="主导航" @dragend="resetDrag">
     <div class="nav-top" ref="navTopEl">
-      <!-- 游戏菜单式滑动指示器：跟随 active 项滑动，高亮统一用主题色 -->
       <div class="nav-indicator" :style="indicatorStyle" aria-hidden="true"></div>
-      <router-link to="/chat" data-nav="chat" class="nav-item" :class="{ active: $route.path.startsWith('/chat') || $route.path === '/god-says' }" title="聊天">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
-          <span v-if="proactive.unreadCount > 0" class="nav-dot">{{ proactive.unreadCount > 99 ? '99+' : proactive.unreadCount }}</span>
-        </div>
-        <span class="nav-label">聊天</span>
-      </router-link>
-
-      <div class="nav-item" data-nav="moments" :class="{ active: $route.path.startsWith('/moments') }" title="朋友圈" @click="handleMomentsClick">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 1024 1024" width="24" height="24" fill="currentColor">
-            <path d="M679.17 398.982V126.497s-133.338-71.481-288.989-16.366l288.99 288.851z m25.245 160.303V137.748s157.63 71.434 202.052 244.963L704.415 559.285z m-84.8 122.527l290.99-273.649s51.488 83.709-25.293 273.649H619.614z m-148.586 34.695h393.014S816.6 845.102 646.788 898.195L471.03 716.507z m-128.293-86.811v256.18s102.072 65.365 276.878 21.477L342.736 629.696z m-227.366 13.25l199.075-178.62v406.207c0-0.001-120.272-41.75-199.075-227.587z m-5.045-28.57S64.787 467.442 128.48 339.824h273.81L110.326 614.377z m35.357-303.193s57.603-130.594 214.21-191.87l186.894 191.87H145.682z" />
-          </svg>
-          <span v-if="moments.newPostCount > 0" class="nav-dot">{{ moments.newPostCount > 99 ? '99+' : moments.newPostCount }}</span>
-        </div>
-        <span class="nav-label">朋友圈</span>
-      </div>
-
-      <div class="nav-item" data-nav="events" :class="{ active: $route.path.startsWith('/events') }" title="奇遇" @click="handleEventsClick">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26" />
-          </svg>
-          <span v-if="events.newEventCount > 0" class="nav-dot">{{ events.newEventCount > 99 ? '99+' : events.newEventCount }}</span>
-        </div>
-        <span class="nav-label">奇遇</span>
-      </div>
-      
-      <router-link to="/media" data-nav="media" class="nav-item" :class="{ active: $route.path.startsWith('/media') }" title="媒体" @click="handleMediaClick">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 10v4a1 1 0 0 0 1 1h4l10 4V5L8 9H4a1 1 0 0 0-1 1Z" />
-            <path d="M8 9v6M5 15l1 5h3l-1-5M21 9a5 5 0 0 1 0 6" />
-          </svg>
-          <span v-if="mediaUnreadCount > 0" class="nav-dot" :title="`媒体有 ${mediaUnreadCount} 条未读更新`" :aria-label="`媒体有 ${mediaUnreadCount} 条未读更新`">{{ mediaUnreadCount > 99 ? '99+' : mediaUnreadCount }}</span>
-        </div>
-        <span class="nav-label">媒体</span>
-      </router-link>
-
-      <router-link to="/town" data-nav="town" class="nav-item" :class="{ active: $route.path.startsWith('/town') }" title="世界">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="2" y1="12" x2="22" y2="12" />
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-          </svg>
-        </div>
-        <span class="nav-label">世界(内测)</span>
-      </router-link>
-
-      <div class="nav-item" data-nav="schedule" :class="{ active: $route.path.startsWith('/schedule') }" title="日程" @click="handleScheduleClick">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-          <span v-if="scheduleStore.resetTask?.backgrounded" class="nav-reset-dot" title="日程重置中">
-            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="nav-reset-spin"><polyline points="23,4 23,10 17,10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
-          </span>
-        </div>
-        <span class="nav-label">日程</span>
-      </div>
-
-      <router-link to="/gallery" data-nav="gallery" class="nav-item" :class="{ active: $route.path.startsWith('/gallery') }" title="相册">
-        <svg viewBox="0 0 1024 1024" width="24" height="24" fill="currentColor">
-          <path stroke="currentColor" stroke-width="35" d="M898.8 748.4c-11.9 0-21.5-9.6-21.5-21.5V254.1c0-23.7-19.3-43-43-43H189.7c-23.7 0-43 19.3-43 43v515.7c0 23.7 19.3 43 43 43h537.2c11.9 0 21.5 9.6 21.5 21.5s-9.6 21.5-21.5 21.5H189.7c-47.4 0-86-38.5-86-86V254.1c0-47.4 38.5-86 86-86h644.7c47.4 0 86 38.6 86 86v472.8c0 11.8-9.6 21.4-21.5 21.4z" />
-          <path stroke="currentColor" stroke-width="35" d="M742.1 849.5a21.3 21.3 0 0 1-15.2-6.3L311.5 427.8 139.5 571c-8.9 7.9-22.5 7.1-30.3-1.8-7.9-8.9-7.1-22.4 1.8-30.3l172-150.4c8.5-7.5 21.4-7.2 29.5 0.9l429.8 429.8c8.4 8.4 8.4 22 0 30.4zM914.2 741.9c-4.2 4.3-9.8 6.5-15.4 6.5-5.4 0-10.8-2-15-6.1L657.1 520.8l-121.9 121.9c-8.4 8.4-22 8.4-30.4 0s-8.4-22 0-30.4l137-137c8.3-8.3 21.8-8.4 30.2-0.2l221.8 213.5c8.5 8.3 8.7 21.9 0.4 30.3z" />
-        </svg>
-        <span class="nav-label">相册</span>
-      </router-link>
-
-      <router-link to="/tavern" data-nav="tavern" class="nav-item" :class="{ active: $route.path.startsWith('/tavern') }" title="酒馆">
-        <div class="nav-icon-wrap">
-          <svg viewBox="0 0 1024 1024" width="24" height="24" fill="currentColor">
-            <path d="M924.4 85.5H100.9c-19.3 0-35 15.7-35 35s15.7 35 35 35h59.7v790.2l348.7-179.8 355.3 179.2V155.5h59.7c19.3 0 35-15.7 35-35 0.1-19.4-15.6-35-34.9-35zM794.7 831.4L509 687.3 230.6 830.8V155.5h564.1v675.9z" />
-            <path d="M416.8 489.1h60.8v60.8c0 19.3 15.7 35 35 35s35-15.7 35-35v-60.8h60.8c19.3 0 35-15.7 35-35s-15.7-35-35-35h-60.8v-60.8c0-19.3-15.7-35-35-35s-35 15.7-35 35v60.8h-60.8c-19.3 0-35 15.7-35 35s15.7 35 35 35z" />
-          </svg>
-          <span v-if="mailbox.unreadCount > 0" class="nav-dot">{{ mailbox.unreadCount > 99 ? '99+' : mailbox.unreadCount }}</span>
-        </div>
-        <span class="nav-label">酒馆</span>
-      </router-link>
-</div>
-
-    <div class="nav-bottom">
-      <router-link to="/games" data-nav="games" class="nav-item" :class="{ active: $route.path.startsWith('/games') }" title="游戏中心">
-        <GamepadIcon />
-        <span class="nav-label">游戏</span>
-      </router-link>
-      <router-link to="/settings" data-nav="settings" class="nav-item" :class="{ active: $route.path === '/settings' }" :title="updateInfo.hasUpdate ? '设置 · 有新版本' : '设置'">
-        <div class="nav-icon-wrap">
-          <gear-icon :size="24" />
-          <!-- 远端有更新的 tag 时亮红点，与聊天 / 朋友圈未读红点同一套语言 -->
-          <span v-if="updateInfo.hasUpdate" class="nav-dot" aria-hidden="true"></span>
-        </div>
-        <span class="nav-label">设置</span>
+      <router-link v-for="(item, index) in navbarItems" :key="item.key" :to="item.path" custom v-slot="{ href, navigate }">
+        <a
+          :href="href" :data-nav="item.key" class="nav-item"
+          :class="{ active: activeKey === item.key, dock: index === dock,
+            'drop-before': over === item.key && dragging > index, 'drop-after': over === item.key && dragging < index }"
+          :title="hint(item)" :aria-current="activeKey === item.key ? 'page' : undefined"
+          draggable="true" @dragstart="startDrag($event, index)" @dragover="enter($event, item.key)"
+          @drop="drop($event, index)" @click="follow($event, item, navigate)"
+        >
+          <div class="nav-icon-wrap">
+            <nav-icon :item="item" />
+            <span v-if="counts[item.key] > 0" class="nav-dot" :aria-label="counts[item.key] + ' 条未读'">
+              {{ counts[item.key] > 99 ? '99+' : counts[item.key] }}
+            </span>
+            <span v-if="item.key === 'schedule' && scheduleStore.resetTask?.backgrounded" class="nav-reset-dot" title="日程重置中">
+              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-reset-spin"><polyline points="23,4 23,10 17,10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+            </span>
+            <span v-if="item.key === 'settings' && updateInfo.hasUpdate" class="nav-dot" aria-hidden="true"></span>
+          </div>
+          <span class="nav-label">{{ item.title }}</span>
+        </a>
       </router-link>
     </div>
   </nav>
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useMomentsStore } from '../stores/moments.js'
 import { useEventsStore } from '../stores/events.js'
@@ -120,8 +40,10 @@ import { useNewspaperStore } from '../stores/newspaper.js'
 import { useMediaStore } from '../stores/media.js'
 import { useUpdateStore } from '../stores/updateInfo.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
-import GearIcon from './GearIcon.vue'
-import GamepadIcon from './GamepadIcon.vue'
+import NavIcon from './NavIcon.vue'
+import { codePages } from '../stores/modCode.js'
+import { navbarItems, navPreference, saveLayout, moved, withOrder } from '../stores/modNavigation.js'
+import { activeNavKey } from '../utils/modNavigation.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -166,44 +88,81 @@ function handleScheduleClick() {
   }
 }
 
-// ── 游戏菜单式滑动指示器 ──
-const navTopEl = ref(null)
-const indicatorStyle = ref({ opacity: 0 })
-
-const activeNavKey = computed(() => {
-  const p = route.path
-  if (p.startsWith('/chat') || p.startsWith('/group') || p === '/god-says') return 'chat'
-  if (p.startsWith('/moments')) return 'moments'
-  if (p.startsWith('/events')) return 'events'
-  if (p.startsWith('/town')) return 'town'
-  if (p.startsWith('/schedule')) return 'schedule'
-  if (p.startsWith('/gallery')) return 'gallery'
-  if (p.startsWith('/media')) return 'media'
-  if (p.startsWith('/tavern')) return 'tavern'
-  if (p.startsWith('/games')) return 'games'
-  if (p.startsWith('/settings')) return 'settings'
-  return 'chat'
+const toast = inject('toast', null)
+const counts = computed(() => ({
+  chat: proactive.unreadCount, moments: moments.newPostCount, events: events.newEventCount,
+  media: mediaUnreadCount.value, tavern: mailbox.unreadCount,
+}))
+const activeKey = computed(() => activeNavKey(route, codePages.value))
+const dock = computed(() => {
+  const items = navbarItems.value
+  if (items.at(-1)?.key !== 'settings') return -1
+  return items.at(-2)?.key === 'games' ? items.length - 2 : items.length - 1
 })
+function hint(item) {
+  if (item.key === 'settings' && updateInfo.hasUpdate) return '设置 · 有新版本'
+  if (item.key === 'media' && counts.value.media) return '媒体有 ' + counts.value.media + ' 条未读更新'
+  return item.builtin ? item.hint : item.title + ' · ' + item.id
+}
 
-function updateIndicator() {
-  const wrap = navTopEl.value
-  if (!wrap) return
-  const key = activeNavKey.value
-  const item = wrap.querySelector(`[data-nav="${key}"]`)
-  if (!item) { indicatorStyle.value = { opacity: 0 }; return }
-  indicatorStyle.value = {
-    opacity: 1,
-    transform: `translateY(${item.offsetTop}px)`,
-    height: `${item.offsetHeight}px`,
+function follow(event, item, navigate) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return navigate(event)
+  const action = { moments: handleMomentsClick, events: handleEventsClick, schedule: handleScheduleClick }[item.key]
+  if (action) {
+    event.preventDefault()
+    action()
+  } else {
+    if (item.key === 'media') handleMediaClick()
+    navigate(event)
   }
 }
 
-watch(activeNavKey, () => nextTick(updateIndicator))
+const dragging = ref(-1), over = ref('')
+function resetDrag() { dragging.value = -1; over.value = '' }
+function startDrag(event, index) {
+  dragging.value = index
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', navbarItems.value[index].key)
+}
+function enter(event, key) {
+  if (dragging.value < 0) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'move'
+  over.value = key
+}
+function drop(event, index) {
+  if (dragging.value < 0) return
+  event.preventDefault()
+  const order = moved(navbarItems.value, dragging.value, index)
+  resetDrag()
+  if (!order) return
+  try { saveLayout(withOrder(navPreference.value, 'main', order)) }
+  catch (error) { toast?.(error.message) }
+}
+
+const navTopEl = ref(null)
+const indicatorStyle = ref({ opacity: 0 })
+function updateIndicator() {
+  const wrap = navTopEl.value
+  if (!wrap) return
+  const item = [...wrap.querySelectorAll('[data-nav]')].find(el => el.dataset.nav === activeKey.value)
+  if (!item) { indicatorStyle.value = { opacity: 0 }; return }
+  const top = item.offsetTop, height = item.offsetHeight
+  indicatorStyle.value = { opacity: 1, transform: 'translateY(' + top + 'px)', height: height + 'px' }
+  if (top < wrap.scrollTop) wrap.scrollTop = top
+  else if (top + height > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = top + height - wrap.clientHeight
+}
+
+watch([activeKey, () => navbarItems.value.map(item => item.key).join('|')], () => {
+  resetDrag()
+  nextTick(updateIndicator)
+})
+let observer
 
 onMounted(() => {
   nextTick(updateIndicator)
-  // 字体加载后尺寸可能变化，延迟校准一次
-  setTimeout(updateIndicator, 400)
+  observer = new ResizeObserver(updateIndicator)
+  observer.observe(navTopEl.value)
   window.addEventListener('resize', updateIndicator)
   window.addEventListener('linshe:route-reselected', handleRouteReselected)
   media.connectSSE()
@@ -220,6 +179,7 @@ function handleRouteReselected(event) {
 }
 
 onUnmounted(() => {
+  observer?.disconnect()
   window.removeEventListener('resize', updateIndicator)
   window.removeEventListener('linshe:route-reselected', handleRouteReselected)
   stopUnifiedStream()
@@ -235,8 +195,8 @@ onUnmounted(() => {
 .nav-bar {
   width: 75px;
   min-width: 75px;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
   background: var(--glass-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -251,11 +211,31 @@ onUnmounted(() => {
 
 .nav-top {
   display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
+.nav-top::-webkit-scrollbar { display: none; }
+.nav-item.dock { margin-top: auto; }
+.nav-item.drop-before::before, .nav-item.drop-after::after {
+  position: absolute;
+  content: '';
+  left: 5px;
+  right: 5px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: var(--radius-full);
+}
+.nav-item.drop-before::before { top: -5px; }
+.nav-item.drop-after::after { bottom: -5px; }
 
 /* ── 游戏菜单式滑动指示器 ── */
 .nav-indicator {
@@ -276,24 +256,19 @@ onUnmounted(() => {
     opacity var(--dur-base) ease;
 }
 
-.nav-bottom {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
 .nav-item {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  position: relative;
+  flex: none;
+  flex-direction: column;
   gap: 4px;
+  width: 65px;
   padding: 10px 6px;
   border-radius: 12px;
-  width: 65px;
   color: var(--text-secondary);
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition: color .3s ease, background-color .3s ease;
   cursor: pointer;
 }
 
@@ -311,6 +286,11 @@ onUnmounted(() => {
 }
 
 .nav-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 10px;
   font-weight: 500;
   line-height: 1;

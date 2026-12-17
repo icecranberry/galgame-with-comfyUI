@@ -126,6 +126,18 @@ Connect through a mobile browser or the Android WebView client to keep interacti
   <img src="https://github.com/user-attachments/assets/c8d86580-94a5-4822-96bf-4dc9e459f201" alt="Mobile interface" width="260" />
 </p>
 
+## Mods and local customizations
+
+Start with the [Mod developer guide (Chinese)](./docs/mod-development.md) for the full list of extension points, constraints, and working examples. Use `node agent-core/scripts/mod.mjs points image.prompt` to look up a hook offline. Extensions can add navigation modules, open their own tabs and slots to other mods, and provide queries and ordered filters. Navigation order is independent of execution order.
+
+Open Settings → Mod Manager on the host computer to install content packs, resolve field conflicts and undo changes. Place [local builds](./docs/mod-development.md#本地开发与直接分享) in `mods/local/`. Enable a project once, then edit its files and refresh. Publishing keeps the author’s local project intact. Users who install from GitHub can check for updates from the original repository. Select Export on a mod card to share its ZIP. Read the [player guide](./docs/mods.md) for chat prompts, lorebooks, clothing, studio backgrounds and colors.
+
+The [full-trust extension guide](./docs/mod-extensions.md) covers local approval, Vue pages, chat controls and server hooks. Confirming installation lets that version run with application privileges when enabled. Review the code first. [QuickJS author tools](./docs/mod-tools.md) use a separate approval path.
+
+For existing custom builds, give your agent the [migration guide](./docs/local-changes-to-mod.md). It covers read-only comparison, content extraction, extension development, and three-way merges for source changes that require rebuilding. Town gameplay and game modules are outside this scope. Guides are in Chinese.
+
+With the project dependencies installed, run `node agent-core/scripts/mod.mjs sandbox` from the repository root to try your own mods in a blank, in-memory workspace.
+
 ## Configuration & data
 
 - **Settings**: manage LLMs, image providers, and feature switches in the web UI. Values are saved to the database or `agent-core/.env`, depending on the setting. See [`.env.example`](./agent-core/.env.example) for environment variables.

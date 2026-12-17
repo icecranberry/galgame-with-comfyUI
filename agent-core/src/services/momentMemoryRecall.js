@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { filterCode, hasFilter } from '../mods/codeBus.js';
 import { rrfFusion } from './memorySearch.js';
 import { activeMemorySearch } from './memory/activeSearch.js';
 import { rerankMemories } from './memory/memoryProviders.js';
@@ -39,9 +40,22 @@ export async function recallMomentMemories(conversationIds, { postText, commentT
   if (!config.features.memory) return [];
   const scope = [...new Set((Array.isArray(conversationIds) ? conversationIds : [conversationIds]).filter(Boolean))];
   if (!scope.length) return [];
+  // A post and its comments are visible to others. Never widen retrieval to
+  // another person or all conversations. The extension chooses a policy, not
+  // an arbitrary database key, and cannot enable the global memory feature.
+  const actor = scope.length === 1 && /^char[-_]([1-9]\d*)$/.exec(scope[0]);
+  const policy = actor && hasFilter('moments.recall') && filterCode('moments.recall',
+    { source: 'default', textOnly: false, limit: MOMENT_RAG_LIMIT, chars: 1200 },
+    { characterId: Number(actor[1]) }, p => ['default', 'self', 'off'].includes(p?.source)
+      && typeof p.textOnly === 'boolean' && Number.isInteger(p.limit) && p.limit >= 1 && p.limit <= MOMENT_RAG_TOPK
+      && Number.isInteger(p.chars) && p.chars >= 80 && p.chars <= 2400);
+  if (policy?.source === 'off') return [];
+  const personal = policy?.source === 'self';
+  if (personal) scope[0] = 'char_' + actor[1];
   const normalize = value => normalizeQuery(Array.isArray(value) ? value.filter(Boolean).join(' ') : value);
   // 当前回复在重排查询中优先；检索词只含原文，不混入生成指令。
-  const queries = [...new Set([commentText, threadText, postText, imageText].map(normalize).filter(Boolean))];
+  const inputs = personal && policy.textOnly ? [commentText, postText] : [commentText, threadText, postText, imageText];
+  const queries = [...new Set(inputs.map(normalize).filter(Boolean))];
   if (!queries.length) return [];
   const timeoutMs = Number.isFinite(deps.timeoutMs) ? deps.timeoutMs : MOMENT_RAG_TIMEOUT_MS;
   const search = deps.activeMemorySearch || (deps.hybridSearch
@@ -53,7 +67,8 @@ export async function recallMomentMemories(conversationIds, { postText, commentT
         conversationIds: scope, topK: MOMENT_RAG_TOPK, timeoutMs,
       })), timeoutMs);
       const hits = found?.results;
-      return Array.isArray(hits) ? hits.filter(memory => memory?.memory_id != null && isInjectableMemory(memory)) : [];
+      return Array.isArray(hits) ? hits.filter(memory => memory?.memory_id != null && isInjectableMemory(memory)
+        && (!personal || memory.conversation_id === scope[0])) : [];
     } catch (error) {
       console.error('[momentComment] 记忆检索失败：', error?.message || error);
       return [];
@@ -70,7 +85,17 @@ export async function recallMomentMemories(conversationIds, { postText, commentT
   } catch (error) {
     console.error('[momentComment] 记忆重排失败，使用融合排名：', error?.message || error);
   }
-  return ranked.slice(0, MOMENT_RAG_LIMIT);
+  if (!personal) return ranked.slice(0, MOMENT_RAG_LIMIT);
+  let remaining = policy.chars;
+  const selected = [];
+  for (const memory of ranked) {
+    if (memory.conversation_id !== scope[0] || !memory.judgment) continue;
+    const judgment = String(memory.judgment).slice(0, remaining);
+    selected.push({ ...memory, judgment });
+    remaining -= judgment.length;
+    if (!remaining || selected.length >= policy.limit) break;
+  }
+  return selected;
 }
 
 /**

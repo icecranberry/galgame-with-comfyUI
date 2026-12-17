@@ -1,11 +1,10 @@
 // 纯文本衣服库：词条只包含中英文服装信息，不读取或引入图片。
-import { readFileSync } from 'node:fs';
+import { activeMods } from '../mods/runtime.js';
 
-const catalog = JSON.parse(readFileSync(new URL('../../resources/clothing-library.json', import.meta.url), 'utf8'));
-const byTag = new Map(catalog.entries.map(entry => [entry.tag, entry]));
-export function getClothingLibrary() { return catalog; }
+export function getClothingLibrary() { return activeMods().clothing; }
 
 export function resolveClothingTags(tags, scene = 'work') {
+  const { byTag } = activeMods();
   if (!['work', 'casual', 'home', 'sleep'].includes(scene)) throw new Error('服装场景无效');
   if (!Array.isArray(tags) || !tags.length || tags.length > 32 || tags.some(tag => typeof tag !== 'string')) throw new Error('请选择 1–32 个服装 tag');
   return [...new Set(tags)].map(tag => {

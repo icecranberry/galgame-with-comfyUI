@@ -35,6 +35,8 @@ const imports = {
   './storedProfiles.js': new URL('../src/llm/storedProfiles.js', import.meta.url).href,
   './vertex-client.js': new URL('../src/llm/vertex-client.js', import.meta.url).href,
   '../config.js': configModule,
+  '../mods/codeBus.js': new URL('../src/mods/codeBus.js', import.meta.url).href,
+  '../mods/codeBindings.js': new URL('../src/mods/codeBindings.js', import.meta.url).href,
   '../services/llmImageInput.js': stub('export const compressLlmImageInputs = async messages => messages;'),
   '../services/llmConcurrency.js': stub('export const acquireSlot = async () => {}; export const releaseSlot = () => {};'),
   '../services/llmTelemetry.js': stub('export const calls = []; export const recordLlmCall = (...args) => calls.push(args);'),

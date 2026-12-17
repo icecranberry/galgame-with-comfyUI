@@ -69,7 +69,10 @@ export class SentenceSplitter {
     this.pendingSplit = -1;
   }
 
-  constructor() {
+  constructor({ softLimit = 20, shortPauses = false, beforePair = false } = {}) {
+    this.softLimit = softLimit;
+    this.shortPauses = shortPauses;
+    this.beforePair = beforePair;
     this.gate = '';          // {" 检测窗口（最多 3 字）
     this.buffer = '';        // 分句累积队列
     this.pendingSplit = -1;  // 规则 2 的延迟断句位置
@@ -147,15 +150,16 @@ export class SentenceSplitter {
       }
 
       // ── 分句逻辑 ──
+      const pairOpen = !this._canSplit();
       this.buffer += safe;
       this._trackPair(safe);
       const n = this.buffer.length;
 
-      if (n > 20) {
+      if (n > this.softLimit || this.shortPauses) {
         // ── 规则 1 ──
         let handled = false;
         if (this.pendingSplit >= 0) {
-          if (this._canSplit()) {
+          if (this.beforePair ? !pairOpen : this._canSplit()) {
             const splitTriggerChar = this.buffer[this.pendingSplit - 1];
             if (splitTriggerChar === '…' && safe === '…') {
               this.pendingSplit = -1;
@@ -184,6 +188,12 @@ export class SentenceSplitter {
           }
         }
         if (!handled) {
+          if (n <= this.softLimit) {
+            if (this._canSplit() && (/[！？…]/.test(safe) || (safe === '.' && this.buffer.endsWith('...')))) {
+              this.pendingSplit = n;
+            }
+            continue;
+          }
           if (/[！？～~]/.test(safe) || (safe === '.' && this.buffer.endsWith('...'))) {
             if (this._canSplit()) {
               this.pendingSplit = n;
@@ -295,8 +305,8 @@ export class SentenceSplitter {
  * @param {string} text - 完整文本
  * @returns {string[]} 分句后的段落数组
  */
-export function splitText(text) {
-  const splitter = new SentenceSplitter();
+export function splitText(text, policy) {
+  const splitter = new SentenceSplitter(policy);
   const { segments: feedSegs } = splitter.feed(text);
   const { segments: flushSegs } = splitter.flushAll();
   return [...feedSegs, ...flushSegs].filter(Boolean);

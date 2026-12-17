@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { notifyCode } from '../mods/codeBus.js';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import sharp from 'sharp';
@@ -202,7 +203,7 @@ export async function generateStandingPrompts(char, slots, requirement, persona,
   return new Map([[slots[0].id, frameStandingPrompt(prompt)]]);
 }
 
-async function commitImage(id, slot, buffer, { removeBg = true, source = true, recutModel = null, signal, previous = ensureSlot(id, slot) } = {}) {
+async function commitImage(id, slot, buffer, { removeBg = true, source = true, recutModel = null, signal, previous = ensureSlot(id, slot), action = 'edit' } = {}) {
   const sourceBuffer = buffer;
   const { output, bounds } = await prepareStandingImage(buffer, removeBg, { requireModel: !!recutModel, signal });
   if ((isPlayer(id) || recutModel) && !bounds) throw fail('图片没有可见内容');
@@ -229,6 +230,7 @@ async function commitImage(id, slot, buffer, { removeBg = true, source = true, r
     if (old) { try { deleteImageFileByUrl(old); } catch { /* A stale file must not invalidate the committed image. */ } }
   }
   if (isPlayer(id)) invalidateGalleryCache();
+  else notifyCode('standing.saved', { characterId: Number(id), slot, action, previousUrl: previous.image_url || null });
   if (!recutModel) notify(id);
 }
 
@@ -371,7 +373,7 @@ export function startStandingBatch(id, { slotIds, requirement = '', outfitScene 
           const framedPrompt = frameStandingPrompt(prompt);
           const result = await imageGenerator(framedPrompt, { ...opts, scene: 'portrait', workflowScene: null, promptScene: 'avatar', priority: 'high', disableRAG: true, alreadyPrepared: true, persistPreparation: false });
           if (!result.success || !result.images?.length) throw new Error(result.error || '未返回立绘图片');
-          await commitImage(id, slot.id, decodeImage(result.images[0].base64));
+          await commitImage(id, slot.id, decodeImage(result.images[0].base64), { action: 'generate' });
         },
         failed: (slot, error) => {
           control.failures++;
@@ -496,7 +498,7 @@ export async function editStandingImage(id, slot, action, payload = {}) {
     if (action === 'upload' || action === 'image') {
       const buffer = decodeImage(payload.image);
       if (isPlayer(id) && action === 'upload' && (!buffer.length || buffer.length > 6 * 1024 * 1024)) throw fail('请上传不超过 6 MB 的图片');
-      await commitImage(id, slot, buffer, { removeBg: action === 'upload', source: action === 'upload' });
+      await commitImage(id, slot, buffer, { removeBg: action === 'upload', source: action === 'upload', action: action === 'upload' ? 'upload' : 'edit' });
     } else {
       if (!row.image_url) throw fail('立绘尚未生成');
       let filePath = path.join(getImageDir(CATEGORY), path.basename(row.image_url));
@@ -520,5 +522,6 @@ export function deleteStanding(id, slot) {
   standingStore(id).update(slot, "image_url=NULL,source_url=NULL,bounds_json=NULL,status='empty',error=NULL,version=version+1,recut_model=NULL");
   for (const url of [row.image_url, row.source_url]) if (url) { try { deleteImageFileByUrl(url); } catch {} }
   if (isPlayer(id)) invalidateGalleryCache();
+  else notifyCode('standing.saved', { characterId: Number(id), slot, action: 'remove' });
   notify(id);
 }

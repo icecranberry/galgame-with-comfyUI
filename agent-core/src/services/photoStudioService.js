@@ -240,7 +240,8 @@ export function createPhotoStudioService({
     const loras = collectCharacterLoras(cast.filter(character => !character.angel));
     const characterLoraActors = cast.filter(character => !character.angel)
       .map(character => characterLoraActor(character, { required: true }));
-    return { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction };
+    const outfitLocked = outfits.some(({ tags, custom }, i) => tags.length || custom || scenes[i] !== 'work' || overrides[i].trim());
+    return { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction, outfitLocked };
   }
 
   async function requirePose3D(base) {
@@ -273,7 +274,7 @@ export function createPhotoStudioService({
     }
     checkBatch();
     const pose3d = input.poseId === POSE_3D_ID ? validatePose3DInput(input) : null;
-    const { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction } = await prepare(input, pose3d);
+    const { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction, outfitLocked } = await prepare(input, pose3d);
     let poseControl;
     if (pose3d) {
       const base = config.comfyui.url.replace(/\/+$/, '');
@@ -308,12 +309,12 @@ export function createPhotoStudioService({
     })();
     if (created) {
       notify(id);
-      void execute(job(id), { polishPrompt: input.polishPrompt === true, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl });
+      void execute(job(id), { polishPrompt: input.polishPrompt === true, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl, outfitLocked });
     }
     return job(id);
   }
 
-  async function execute(snapshot, { polishPrompt, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl }) {
+  async function execute(snapshot, { polishPrompt, personas, loras, characterLoraActors, requiredTags, polishInstruction, poseControl, outfitLocked }) {
     const database = db();
     try {
       if (polishPrompt) {
@@ -349,6 +350,8 @@ export function createPhotoStudioService({
         };
       }
       const result = await render(snapshot.prompt, {
+        modSubjects: { scene: 'studio', outfitLocked, ids: [snapshot.character_id, snapshot.character2_id].filter(Boolean),
+          solo: !!snapshot.character_id && !snapshot.character2_id && !snapshot.character2_name },
         promptScene: 'standalone',
         alreadyPrepared: true,
         artist: config.comfyui.momentsArtist ?? config.comfyui.artist,

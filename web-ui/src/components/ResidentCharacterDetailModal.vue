@@ -17,6 +17,7 @@
           </div>
 
           <div class="modal-body modal-body-detail">
+            <mod-slot v-if="character?.id && !profileAdapter" name="character" :context="{ characterId: Number(character.id), character }" />
             <!-- 头像 -->
             <div class="detail-avatar-row" :inert="profileSaving || personaBusy">
               <div
@@ -541,6 +542,7 @@
 </template>
 
 <script setup>
+import ModSlot from './mods/ModSlot.vue'
 import LinsheCloseButton from "./ui/LinsheCloseButton.vue"
 
 import PersonaUpgradeTools from './PersonaUpgradeTools.vue'
@@ -1487,6 +1489,10 @@ const standingLightboxVisible = ref(false)
 // 于是「用户已有的那张立绘」天然就是工装形象，切过去不会是空白。
 const standingScenes = ref([])
 const standingSceneIdx = ref(0)
+watch(standingScenes, (scenes, previous) => {
+  const selected = previous?.[standingSceneIdx.value]?.scene
+  standingSceneIdx.value = Math.max(0, scenes.findIndex(item => item.scene === selected))
+}, { flush: 'sync' })
 const sceneGenerating = ref(false)
 const currentStandingScene = computed(() => standingScenes.value[standingSceneIdx.value] || null)
 const currentSceneLabel = computed(() => currentStandingScene.value?.scene === 'work' ? '默认' : (currentStandingScene.value?.sceneLabel || ''))

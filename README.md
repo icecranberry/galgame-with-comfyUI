@@ -139,6 +139,22 @@ macOS / Linux 使用 `python3 -m venv vector-service/venv` 创建环境，激活
   <img src="https://github.com/user-attachments/assets/c8d86580-94a5-4822-96bf-4dc9e459f201" alt="手机端界面" width="260" />
 </p>
 
+## Mod 与本地改版
+
+开发者请从 [MOD 开发指南](./docs/mod-development.md) 开始。按功能查找注入点、触发时机、可以修改的值和源码位置，或在项目根目录运行 `node agent-core/scripts/mod.mjs points 关键词`。示例演示了如何增加一级导航、给其他 Mod 加子页和工具，以及独立调整导航与程序执行顺序。
+
+在运行邻舍的电脑上打开「设置 → Mod 管理」。普通内容包支持配色、服装与别名、照相馆背景、世界书和对话提示。可批量安装、调整顺序、为冲突字段选择来源和撤销上一步。见[玩家与内容作者手册](./docs/mods.md)。
+
+「Mod 管理」在设置的第一张卡片。[本地开发的 Mod](./docs/mod-development.md#本地开发与直接分享) 放在 `mods/local/`，首次启用后直接改文件、刷新调试。可点「导出」分享 ZIP，或从详情「发布 Mod」。发布后作者继续在本地开发，使用者通过原仓库检查更新。进入「市场」可浏览 GitHub 上带 `linshe-mod` 主题的公开仓库，也可在「导入 Mod」粘贴仓库地址直接预览。作者可在「更多操作 → 发布 Mod」复制发布提示词，或按[发布到 GitHub](./docs/mod-development.md#发布到-github)手动上传或用命令行提交。已安装的工坊包支持按来源单独检查更新。
+
+将单包或组合 ZIP 拖到管理页，选择项目后预览导入。卡片可单独导出，整套可生成分享包或私人备份。换机、按记录合并和切换常用搭配见[导入导出指南](./docs/mod-transfer.md)。
+
+代码扩展能提供独立 Vue 页面、角色和聊天组件、后端逻辑和生图处理。代码拥有主程序权限。请先阅读[全栈扩展手册](./docs/mod-extensions.md)，核对来源和程序。确认安装即允许该版本在启用时运行，选择「仅安装」可保持停用。也支持命令行固定版本。[受限开发工具](./docs/mod-tools.md)使用独立的权限和入口。
+
+已有改版请把[本地修改转 Mod 指南](./docs/local-changes-to-mod.md)交给自己的 Agent。对于需要直接改动原有控制流的功能，可用源码包在干净宿主上三方复核、组装和重新构建。本版不对接小镇玩法或游戏模块。
+
+安装项目依赖后，从根目录运行 `node agent-core/scripts/mod.mjs sandbox` 即可在空白试装台中导入自己的 Mod。维护和发布前请阅读[宿主说明](./docs/mod-host.md)。
+
 ## 配置与数据
 
 - **配置入口**：网页「设置」管理 LLM、生图服务和功能开关，按配置项保存到数据库或 `agent-core/.env`；环境变量可参考 [`.env.example`](./agent-core/.env.example)。

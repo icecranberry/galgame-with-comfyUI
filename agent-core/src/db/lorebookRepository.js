@@ -15,6 +15,9 @@ export function migrateLorebooks(db) {
     PRIMARY KEY(world_id,scope,turn_key)
   );
   CREATE INDEX IF NOT EXISTS world_lorebook_run_scope ON world_lorebook_runs(world_id,scope,step);`);
+  if (!db.prepare('PRAGMA table_info(world_lorebook_runs)').all().some(column => column.name === 'mod_signature')) {
+    db.exec("ALTER TABLE world_lorebook_runs ADD COLUMN mod_signature TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 export function createLorebookRepository(db) {
@@ -39,16 +42,18 @@ export function createLorebookRepository(db) {
       const row = db.prepare('SELECT state_json FROM world_lorebook_runs WHERE world_id=? AND scope=? AND step<? AND revision=? ORDER BY step DESC LIMIT 1').get(worldId,scope,step,revision);
       return row ? JSON.parse(row.state_json) : {};
     },
-    snapshot(worldId, scope, turnKey, revision) {
-      const row = db.prepare('SELECT result_json FROM world_lorebook_runs WHERE world_id=? AND scope=? AND turn_key=? AND revision=?').get(worldId,scope,turnKey,revision);
+    snapshot(worldId, scope, turnKey, revision, signature = '') {
+      const row = db.prepare('SELECT result_json FROM world_lorebook_runs WHERE world_id=? AND scope=? AND turn_key=? AND revision=? AND mod_signature=?').get(worldId,scope,turnKey,revision,signature);
       return row ? JSON.parse(row.result_json) : null;
     },
     commit(book, scope, turnKey, step, result) {
       // The first committed request owns this logical turn; retries are idempotent.
-      db.prepare(`INSERT INTO world_lorebook_runs(world_id,scope,turn_key,step,revision,state_json,result_json) VALUES(?,?,?,?,?,?,?)
-        ON CONFLICT(world_id,scope,turn_key) DO UPDATE SET step=excluded.step,revision=excluded.revision,state_json=excluded.state_json,result_json=excluded.result_json
-        WHERE world_lorebook_runs.revision < excluded.revision`)
-        .run(book.worldId,scope,turnKey,step,book.revision,JSON.stringify(result.nextState),JSON.stringify(result));
+      db.prepare(`INSERT INTO world_lorebook_runs(world_id,scope,turn_key,step,revision,state_json,result_json,mod_signature) VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(world_id,scope,turn_key) DO UPDATE SET step=excluded.step,revision=excluded.revision,state_json=excluded.state_json,
+          result_json=excluded.result_json,mod_signature=excluded.mod_signature
+        WHERE world_lorebook_runs.revision < excluded.revision OR
+          (world_lorebook_runs.revision = excluded.revision AND world_lorebook_runs.mod_signature <> excluded.mod_signature)`)
+        .run(book.worldId,scope,turnKey,step,book.revision,JSON.stringify(result.nextState),JSON.stringify(result),book.modSignature ?? '');
     },
     rewind(scope, step = -1) { db.prepare('DELETE FROM world_lorebook_runs WHERE scope=? AND step>=?').run(scope,step); },
     fingerprint: hash,

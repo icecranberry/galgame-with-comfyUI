@@ -318,6 +318,7 @@ async function generateDiaryImages({ character, content, prompts, onProgress }) 
   const settled = await Promise.allSettled(prompts.map((prompt, index) => (async () => {
     const { width, height } = pickDiaryResolution();
     const result = await generateImage(prompt, {
+      modSubjects: { scene: 'diary', ids: [character.id] },
       ragQuery,
       artist,
       width,

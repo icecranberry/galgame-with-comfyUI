@@ -150,6 +150,9 @@
     </div>
 
     <!-- 输入区（与私聊 input-area 同款） -->
+    <mod-slot v-if="store.activeGroupId" name="chat.group"
+      :context="{ groupId: Number(store.activeGroupId), group: store.activeGroup, draft, appendDraft: appendModDraft }"
+    />
     <div class="input-area">
       <Transition name="mention-fade">
         <div
@@ -390,6 +393,7 @@
 </template>
 
 <script setup>
+import ModSlot from '../components/mods/ModSlot.vue'
 import LinsheCloseButton from "../components/ui/LinsheCloseButton.vue"
 
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, inject } from 'vue'
@@ -415,6 +419,7 @@ import { useSpeechAutoPlay } from '../composables/useSpeechAutoPlay.js'
 import { useSpeechBubbleControls } from '../composables/useSpeechBubbleControls.js'
 import { useGroupEntryScroll } from '../composables/useGroupEntryScroll.js'
 import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
+import { chatDisplayTime } from '../stores/modCode.js'
 import { useChatDraft } from '../composables/useChatDraft.js'
 import '../styles/speechBubble.css'
 
@@ -434,6 +439,10 @@ const scrollEl = ref(null)
 const msgListInner = ref(null)
 const inputEl = ref(null)
 const draft = ref('')
+function appendModDraft(text) {
+  draft.value = [draft.value, text].filter(Boolean).join('\n')
+  nextTick(() => { syncInputHeight(); inputEl.value?.focus() })
+}
 const mentionListEl = ref(null)
 const mention = useMentionPicker(() => store.activeGroup?.members || [])
 useChatDraft(() => store.activeGroupId && `group:${store.activeGroupId}`, draft, {
@@ -589,7 +598,8 @@ function showTimeDivider(idx) {
 
 function timeLabel(iso) {
   if (!iso) return ''
-  const d = new Date(iso); const now = new Date(); const diff = now - d
+  const { d, now } = chatDisplayTime(iso, 'group')
+  const diff = now - d
   const hh = d.getHours().toString().padStart(2,'0'); const mm = d.getMinutes().toString().padStart(2,'0')
   const time = hh + ':' + mm
   if (d.toDateString() === now.toDateString()) return time

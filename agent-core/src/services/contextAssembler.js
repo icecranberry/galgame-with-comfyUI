@@ -153,7 +153,7 @@ export function getCheckpointHistory(db, conversationId, maxMessages = MAX_UNCOM
  * @param {number} [maxCheckpointRounds=10] checkpoint 历史保留 assistant 条数
  * @returns {{ checkpoint, checkpointHistory, checkpointRounds, activeText, activeRounds }}
  */
-export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxCheckpointRounds = 10, { userName = 'user', characterName = 'assistant', throughId = Number.MAX_SAFE_INTEGER, separateLatestUser = true } = {}) {
+export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxCheckpointRounds = 10, { userName = 'user', characterName = 'assistant', throughId = Number.MAX_SAFE_INTEGER, separateLatestUser = true, historyMask } = {}) {
   // 1. 找到最新摘要分界线（冻结点）
   const checkpoint = db.prepare(`
     SELECT id, end_msg_id, summary
@@ -167,13 +167,14 @@ export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxChe
   // ── 2. 活跃窗口：未摘要消息 (id > afterId)，按时间顺序，最多显示 maxActiveRounds 条 assistant ──
   const tailMsgs = [];
   const activeFetchLimit = maxActiveRounds * 3; // 覆盖 10 条 assistant + 穿插的 user
-  const activeRaw = db.prepare(`
+  const activeRows = db.prepare(`
     SELECT id, role, content FROM (
       SELECT id, role, content FROM raw_messages
       WHERE conversation_id = ? AND id > ? AND id <= ? AND role IN ('user', 'assistant')
       ORDER BY id DESC LIMIT ?
     ) ORDER BY id ASC
   `).all(conversationId, afterId, throughId, activeFetchLimit);
+  const activeRaw = historyMask ? activeRows.filter(historyMask.keep) : activeRows;
 
   // 剔除末尾未回复的 user 消息（当前输入），不计入活跃窗口
   const unrepliedUser = separateLatestUser && activeRaw.length > 0 && activeRaw[activeRaw.length - 1].role === 'user'
@@ -213,13 +214,14 @@ export function getSplitHistory(db, conversationId, maxActiveRounds = 10, maxChe
 
   if (afterId > 0) {
     const checkpointFetchLimit = maxCheckpointRounds * 3; // 覆盖 10 条 assistant
-    const checkpointRaw = db.prepare(`
+    const checkpointRows = db.prepare(`
       SELECT id, role, content FROM (
         SELECT id, role, content FROM raw_messages
         WHERE conversation_id = ? AND id <= ? AND role IN ('user', 'assistant')
         ORDER BY id DESC LIMIT ?
       ) ORDER BY id ASC
     `).all(conversationId, afterId, checkpointFetchLimit);
+    const checkpointRaw = historyMask ? checkpointRows.filter(historyMask.keep) : checkpointRows;
 
     // 从尾部向前数 10 条 assistant，截取对应消息段
     let asstCount = 0;

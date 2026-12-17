@@ -1,3 +1,4 @@
+import { notifyCode } from '../mods/codeBus.js';
 import { Router } from 'express';
 import { getDb, repairFtsIndex } from '../db/index.js';
 import { chatStream, chatAgentStream, captureLlmRoute } from '../llm/llm-client.js';
@@ -33,12 +34,14 @@ import { parseEmojiText, parseCharacterLoras } from '../services/emojiService.js
 import { buildImagePromptMessages, executePrivateImage } from '../services/privateChatImageBuilder.js';
 import { getGalgameEmojiPreference } from '../services/chatModePrompt.js';
 import { getReplyDelay, isTempWoken, extendTempWake } from '../services/scheduleManager.js';
+import { markProjectedSleep } from '../mods/sleepQueue.js';
+import { retainedModBlock } from '../mods/prompts.js';
 import {
   PRIVATE_APPOINTMENT_TOOL_NAME,
   createPrivateAppointmentTool, getPrivateAppointmentTurn,
 } from '../services/privateChatAppointments.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
-import { getStandingDisplay, publishStandingKeys } from '../services/standingDisplay.js';
+import { getStandingDisplay, publishStandingKeys, suggestStandingExpression } from '../services/standingDisplay.js';
 import { randomUUID as standingTurnId } from 'crypto';
 import { readDialogueTranscript } from '../services/dialogueTranscript.js';
 import { ensureDreamOnDemand, generateLiveDreamMurmur, decorateDreamImagePrompt } from '../services/dreamService.js';
@@ -382,8 +385,8 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         : new Date(Date.now() + delayMinutes * 60000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
 
       // sleeping 时设置 scheduled_reply_at 为 sleep_until
-      let finalScheduledAt = scheduledReplyAt;
-      if (delayInfo.delay === -1) {
+      let finalScheduledAt = delayInfo.sleepUntil || scheduledReplyAt;
+      if (delayInfo.delay === -1 && !finalScheduledAt) {
         const sleepingStatus = db.prepare('SELECT sleep_until FROM characters WHERE id = ?').get(characterId);
         if (sleepingStatus?.sleep_until) {
           finalScheduledAt = sleepingStatus.sleep_until;
@@ -430,7 +433,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         userMsgId = userMsg.lastInsertRowid;
       }
 
-      db.prepare(`
+      const queued = db.prepare(`
         INSERT INTO reply_queue (character_id, conversation_id, user_raw_msg_id, user_msg_id, user_content, client_msg_id, scheduled_reply_at, current_activity, delay_minutes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
@@ -438,6 +441,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         message, client_msg_id || null, finalScheduledAt,
         delayInfo.activity, delayMinutes
       );
+      if (delayInfo.sleepUntil) markProjectedSleep(db, queued.lastInsertRowid, finalScheduledAt);
 
       // 重置主动聊天未回复计数（同正常流程）
       resetUnansweredStreak(characterId);
@@ -446,6 +450,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       if (delayInfo.delay === -1) {
         const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
         if (character) {
+          if (delayInfo.sleepUntil) character.sleep_until = delayInfo.sleepUntil;
           // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答 + 现场生图（用户消息仍照常进回复队列，醒后合并回复）
           const turn = startPrivateChat(characterId, request, res);
           return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, userRawId, character, message);
@@ -468,7 +473,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     // 但 characters.is_sleeping 是 scheduleManager 定时同步的可靠标志
     const sleepingChar = db.prepare('SELECT is_sleeping, sleep_until, temporary_wake_until FROM characters WHERE id = ?').get(characterId);
     // isTempWoken 检查"未过期"而非"值存在"——过期残留值不应使睡眠兜底失效
-    if (sleepingChar && sleepingChar.is_sleeping === 1 && !isTempWoken(characterId)) {
+    if (!delayInfo.projected && sleepingChar && sleepingChar.is_sleeping === 1 && !isTempWoken(characterId)) {
       const sleepUntil = sleepingChar.sleep_until
         || new Date(Date.now() + 8 * 3600_000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
 
@@ -809,6 +814,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       const cleaned = stripTags(stripBracketActions(text)).trim();
       const parsed = { speaker, ...parseEmojiText(cleaned, emojiMap) };
       if (!parsed.content && !parsed.images.length) return;
+      if (speaker !== 'narrator' && !parsed.keys.length) suggestStandingExpression(standingTurn, text, emojiMap);
       streamState.collectedSegments.push(parsed);
       send('token', { content: parsed.content, speaker, emojiKeys: parsed.keys, images: parsed.images, leadingSticker: parsed.leadingSticker });
       send('bubble_break', {});
@@ -1016,6 +1022,9 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     }
     broadcast('private_chat_finished', { characterId, rawId: rawMsgId });
     lorebookTurn.commit();
+    notifyCode('chat.saved', { channel: 'private', conversationId, characterId: Number(characterId),
+      rawId: rawMsgId, userRawId: userRawMsgId, text: rawContent, turnId: Number(userRawMsgId),
+      userMessage: prompt.userText, modBlock: retainedModBlock(msgs, base.modBlock) });
     const lastInsertRowid = reply.lastMessageId;
     getStandingDisplay().complete(standingTurn);
 

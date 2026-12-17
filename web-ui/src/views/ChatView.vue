@@ -208,6 +208,9 @@
       </Transition>
 
       <ChatRetryNotice />
+      <mod-slot v-if="chat.activeCharId" name="chat.private"
+        :context="{ characterId: Number(chat.activeCharId), character: chat.activeChar, draft: inputText, appendDraft: addKeepsakeDraft }"
+      />
       <div class="input-area">
         <div class="force-img-wrap">
           <div
@@ -630,6 +633,7 @@
 </template>
 
 <script setup>
+import ModSlot from '../components/mods/ModSlot.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 
 import SpeechButton from '../components/SpeechButton.vue'
@@ -674,6 +678,7 @@ import { useSettingsStore } from '../stores/settings.js'
 import { useEventsStore } from '../stores/events.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { timeDividerIndexes } from '../utils/chatTimeDividers.js'
+import { chatDisplayTime } from '../stores/modCode.js'
 import { useChatDraft } from '../composables/useChatDraft.js'
 
 const route = useRoute()
@@ -1636,7 +1641,8 @@ const flatItems = computed(() => {
 
 function timeLabel(iso) {
   if (!iso) return ''
-  const d = new Date(iso); const now = new Date(); const diff = now - d
+  const { d, now } = chatDisplayTime(iso, 'private')
+  const diff = now - d
   const hh = d.getHours().toString().padStart(2,'0'); const mm = d.getMinutes().toString().padStart(2,'0')
   const time = hh + ':' + mm
   if (d.toDateString() === now.toDateString()) return time

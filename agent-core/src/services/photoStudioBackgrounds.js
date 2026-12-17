@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { activeMods } from '../mods/runtime.js';
 import { getSystemRulesWithWorld, getWorldSetting } from '../db/worldRepository.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 
-const catalog = JSON.parse(readFileSync(new URL('../../resources/photo-studio-backgrounds.json', import.meta.url), 'utf8'));
-const byId = new Map(catalog.entries.map(entry => [entry.id, entry]));
 export const DEFAULT_STUDIO_BACKGROUND = 'white background, simple background';
-export function getStudioBackgrounds() { return catalog; }
+export function getStudioBackgrounds() { return activeMods().backgrounds; }
 
 export function validateBackgroundPrompt(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 4000 || /[^\x20-\x7e\r\n\t]|```/.test(value)) {
@@ -19,7 +17,7 @@ export function resolveStudioBackground({ backgroundId = '', customBackgroundPro
   if (typeof backgroundId !== 'string' || typeof customBackgroundPrompt !== 'string') throw Object.assign(new Error('背景参数无效'), { status: 400 });
   if (backgroundId && customBackgroundPrompt.trim()) throw Object.assign(new Error('请选择背景库或自定义背景中的一种'), { status: 400 });
   if (backgroundId) {
-    const entry = byId.get(backgroundId);
+    const entry = activeMods().backgroundById.get(backgroundId);
     if (!entry) throw Object.assign(new Error('所选背景不存在，请重新选择'), { status: 400 });
     return entry.prompt;
   }

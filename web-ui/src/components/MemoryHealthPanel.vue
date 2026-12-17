@@ -31,9 +31,12 @@
 
     <ul v-if="mode !== 'compact' && issues.length" class="mh-issues">
       <li v-for="issue in issues" :key="issue.code" :class="`is-${issue.level}`">
-        <span class="mh-issue-title">{{ issue.title }}</span>
+        <div class="mh-issue-heading">
+          <span class="mh-issue-title">{{ issue.title }}</span>
+          <slot v-if="issue.code === 'embed-failed'" name="retry-failed" />
+        </div>
         <span class="mh-issue-detail">{{ issue.detail }}</span>
-        <span v-if="issue.where" class="mh-issue-where">处置：{{ issue.where }}</span>
+        <span v-if="issue.where && issue.code !== 'embed-failed'" class="mh-issue-where">处置：{{ issue.where }}</span>
       </li>
     </ul>
     <p v-else-if="mode !== 'compact' && health" class="mh-ok">各环节都已就绪，记忆可以正常写入、整理与召回。</p>
@@ -177,6 +180,7 @@ onMounted(load)
 .mh-issues li.is-error { --mh-issue-tone: var(--danger); }
 .mh-issues li.is-warn { --mh-issue-tone: var(--warning); }
 .mh-issues li.is-info { --mh-issue-tone: var(--fun-blue); }
+.mh-issue-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .mh-issue-title {
   display: flex; align-items: center; gap: 6px;
   font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary);

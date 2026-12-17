@@ -40,7 +40,8 @@ function imageReferences(db, scanText, characterId) {
   }
 
   // 文本里提到用户本人时同样注入其资料（用户不是角色：没有 id、没有 LoRA）
-  if (matchUser(scanText)) {
+  const referencesUser = !!matchUser(scanText);
+  if (referencesUser) {
     crossBlocks.push(`[${getUserName()}]\n${buildUserImageCrossRefInfo()}`);
   }
 
@@ -51,7 +52,7 @@ function imageReferences(db, scanText, characterId) {
     });
   }
 
-  return { crossRefCharIdsForImage, crossRefImageMsgs };
+  return { crossRefCharIdsForImage, crossRefImageMsgs, referencesUser };
 }
 
 function imageEnvironment(db, character, includeUserAppearance) {
@@ -126,7 +127,7 @@ export function buildImagePromptMessages(conversationId, character, source = { k
   const historyText = history.map(m => extractRealContent(m.content)).join('\n');
   const latestUser = extractRealContent(history.filter(m => m.role === 'user').pop()?.content || '');
   const scanText = isSharedImage ? scene : historyText + '\n' + latestUser + '\n' + scene;
-  const { crossRefCharIdsForImage, crossRefImageMsgs } = imageReferences(db, scanText, character.id);
+  const { crossRefCharIdsForImage, crossRefImageMsgs, referencesUser } = imageReferences(db, scanText, character.id);
 
   const formatGuide = isSharedImage ? SHARED_IMAGE_PROMPT_RULE : imagePromptRule?.rule_content || '';
 
@@ -248,7 +249,7 @@ ${contextBlock.content}`;
 
   if (world) msgs.at(-1).content = '请遵循 <world_setting> 中的世界观设定。\n' + msgs.at(-1).content;
   const stableIndex = (world ? 1 : 0) + (formatGuide ? 1 : 0);
-  return { msgs, crossRefCharIdsForImage, personalityPrompt, lastTurnDialogue,
+  return { msgs, crossRefCharIdsForImage, referencesUser, personalityPrompt, lastTurnDialogue,
     imageSource: isSharedImage ? { image_source: source.image_source, include_self: source.include_self } : undefined,
     includeCharacter: isSharedImage ? source.include_self : true,
     ragQuery: isSharedImage ? scene : lastTurnDialogue,
@@ -267,7 +268,7 @@ export function buildProactiveImagePromptMessages(db, character, { greeting, mot
     buildCharacterPersona(character, { variant: 'full', person: '角色' }) || character.display_name,
     character.id, getUserName(), { isFirstPerson: false, charName: '角色' },
   );
-  const { crossRefCharIdsForImage, crossRefImageMsgs } = imageReferences(db, greeting, character.id);
+  const { crossRefCharIdsForImage, crossRefImageMsgs, referencesUser } = imageReferences(db, greeting, character.id);
   const environment = imageEnvironment(db, character, matchUser(greeting));
   const msgs = [
     ...staticTexts.map(content => ({ role: 'system', content })),
@@ -282,7 +283,7 @@ export function buildProactiveImagePromptMessages(db, character, { greeting, mot
   ];
   const lastStatic = staticTexts.length - 1;
   return {
-    msgs, crossRefCharIdsForImage, includeCharacter: true, ragQuery: greeting,
+    msgs, crossRefCharIdsForImage, referencesUser, includeCharacter: true, ragQuery: greeting,
     lorebook: {
       personaTexts: [personalityPrompt], staticTexts,
       cacheBoundary: { index: lastStatic, offset: staticTexts[lastStatic].length },
@@ -300,6 +301,10 @@ function imageCharacterOptions(db, characterId, frozen) {
   const primaryLoras = includeCharacter ? parseCharacterLoras(character) : [];
   const actors = primaryLoras.length ? [characterLoraActor(character, { required: true })] : [];
   const options = { characterLoraActors: [...actors, ...crossCharacters.map(c => characterLoraActor(c))] };
+  options.modSubjects = {
+    scene: 'private', ids: [...(includeCharacter ? [characterId] : []), ...crossCharacters.map(c => c.id)],
+    solo: includeCharacter && !crossCharacters.length && frozen.referencesUser === false,
+  };
   if (includeCharacter && character?.custom_workflow) options.customWorkflow = character.custom_workflow;
   const loras = new Map();
   for (const lora of [...primaryLoras, ...crossCharacters.flatMap(parseCharacterLoras)]) {

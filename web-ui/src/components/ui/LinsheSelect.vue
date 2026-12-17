@@ -72,7 +72,7 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import LinsheInput from './LinsheInput.vue'
 
 defineOptions({ name: 'LinsheSelect' })
@@ -94,6 +94,7 @@ const emit = defineEmits(['update:modelValue'])
 
 const DROP_GAP = 4
 const DROP_MAX_HEIGHT = 220
+const modalLayer = inject('linsheModalLayer', null)
 
 const wrapper = ref(null)
 const searchInput = ref(null)
@@ -133,10 +134,10 @@ watch(open, value => {
   if (value) {
     nextTick(positionPanel)
     document.addEventListener('scroll', positionPanel, true)
-    document.addEventListener('resize', positionPanel)
+    window.addEventListener('resize', positionPanel)
   } else {
     document.removeEventListener('scroll', positionPanel, true)
-    document.removeEventListener('resize', positionPanel)
+    window.removeEventListener('resize', positionPanel)
   }
 })
 
@@ -150,6 +151,8 @@ function positionPanel() {
   const spaceAbove = rect.top - DROP_GAP
   isUp.value = spaceBelow < wanted && spaceAbove > spaceBelow
   panelStyle.value = {
+    // The list lives in body, outside the shortcut dialog's stacking context.
+    zIndex: modalLayer?.value >= 11000 ? modalLayer.value + 1 : undefined,
     left: `${Math.round(rect.left)}px`,
     width: `${Math.round(rect.width)}px`,
     ...(isUp.value
@@ -286,7 +289,7 @@ onUnmounted(() => {
   document.removeEventListener('click', onDocumentClick, true)
   document.removeEventListener('keydown', onDocumentKey)
   document.removeEventListener('scroll', positionPanel, true)
-  document.removeEventListener('resize', positionPanel)
+  window.removeEventListener('resize', positionPanel)
 })
 
 defineExpose({ open: openPanel })

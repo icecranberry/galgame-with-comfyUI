@@ -53,6 +53,8 @@ const routes = [
   { path: '/mailbox', component: MailboxView },
   { path: '/backpack', component: BackpackView },
   { path: '/settings', component: SettingsView },
+  { path: '/extensions/:extension/:page', component: () => import('./views/ModPage.vue') },
+  { path: '/settings/mods', component: () => import('./views/ModsView.vue') },
   { path: '/settings/memory', component: MemorySettingsView },
   { path: '/settings/maibot', component: MaibotBridgeView },
 ]

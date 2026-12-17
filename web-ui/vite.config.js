@@ -1,6 +1,7 @@
 import { defineConfig, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { statSync } from 'node:fs'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 function gameDevReload() {
@@ -40,6 +41,7 @@ const config = defineConfig({
       '/game-assets': { target, changeOrigin: true },
       '/game-media': { target, changeOrigin: true },
       '/game-sdk.js': { target, changeOrigin: true },
+      '/api/mods': { target, changeOrigin: false, xfwd: true },
       '/api': {
         target,
         changeOrigin: true,

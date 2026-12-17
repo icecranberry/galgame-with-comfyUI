@@ -96,6 +96,7 @@
             </template>
           </studio-outfit-picker>
         </div>
+        <mod-slot name="studio" :context="modStudio" />
         <div class="studio-wardrobe-tools"><studio-button size="compact" block @click="clothingOpen = true">服装 tag 库 · {{ characterSlot === 'first' ? '主角' : '搭档' }}<span v-if="customOutfits[characterSlot]" class="studio-wardrobe-selected">· 已选择</span></studio-button></div>
         <StudioPromptTools v-model="polishPrompt" v-model:instruction="polishInstruction" v-model:expanded="polishSettingsOpen" :disabled="shooting || !!activeJob" :can-preview="canUseCharacters && !!selectedPose" :has-photo="!!currentPhoto" @preview="previewPrompt" @photo-prompt="showPhotoPrompt" />
         <div v-if="duoPose" class="reference-hint">双人姿势使用主角 + 搭档；随机角色会在拍摄时选取。</div><div v-if="!characters.length" class="rail-empty">没有可选择的角色</div>
@@ -178,8 +179,12 @@
 </template>
 
 <script setup>
+import ModSlot from '../components/mods/ModSlot.vue'
+import { studioContext, validStudioFrame } from '../utils/modStudio.js'
+import { codeReady, filterStudioFrame } from '../stores/modCode.js'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, defineAsyncComponent } from 'vue'
 import { usePhotoStudio } from '../composables/usePhotoStudio.js'
+import { changeCounter } from '../stores/mods.js'
 import { createPhotoStudioBurst } from '../composables/photoStudioBurst.js'
 import StudioFinishEditor from '../components/photoStudio/StudioFinishEditor.vue'
 import BorrowedCamera from '../components/photoStudio/BorrowedCamera.vue'
@@ -423,7 +428,7 @@ const background = ref(saved.background && ['library', 'custom'].includes(saved.
 const shutterPulse = ref(false)
 let promptRevision = 0, shutterTimer
 const outfitLabels = STUDIO_OUTFIT_LABELS
-const initialFrame = initialPhotoStudioFrame(saved)
+const initialFrame = filterStudioFrame(initialPhotoStudioFrame(saved), saved, validStudioFrame)
 const width = ref(initialFrame.width), height = ref(initialFrame.height), characterSlot = ref('first')
 const aspectRatio = ref(initialFrame.aspectRatio)
 const poseOpen = ref(false), photoOpen = ref(false), showHistory = ref(false), photoFlash = ref(false), photoReveal = ref(false)
@@ -532,6 +537,21 @@ function syncAspect(anchor) {
 function setWidth(value) { width.value = clampPhotoDimension(value); syncAspect('width') }
 function setHeight(value) { height.value = clampPhotoDimension(value); syncAspect('height') }
 watch(aspectRatio, value => { if (value !== 'custom') syncAspect('average') }, { flush: 'sync' })
+function applyStudioFrame(frame) {
+  if (disposed || shooting.value || burstRunning.value || pose3DPreparing.value) return false
+  // Let the synchronous ratio watcher finish before setting exact grid sizes.
+  aspectRatio.value = frame.aspectRatio
+  width.value = frame.width
+  height.value = frame.height
+}
+// A direct link can open the studio before the first extension list arrives.
+// Once the user changes a dimension, even back to its initial value, leave it alone.
+if (!codeReady.value) {
+  const stopInitial = watch(codeReady, () => {
+    applyStudioFrame(filterStudioFrame(initialPhotoStudioFrame(saved), saved, validStudioFrame))
+  }, { once: true })
+  watch([aspectRatio, width, height], () => stopInitial(), { once: true, flush: 'sync' })
+}
 function persistSelection() { sessionStorage.setItem('photo-studio-selection', JSON.stringify({ burstCount: burstCount.value, poseId: poseId.value, characterId: characterId.value, secondCharacterId: secondCharacterId.value, width: width.value, height: height.value, aspectRatio: aspectRatio.value, frameVersion: PHOTO_STUDIO_FRAME_VERSION, background: background.value, polishInstruction: polishInstruction.value, clothingBinding: 'slot', slotOutfits: slotOutfits.value, customOutfits: customOutfits.value, clothingDrafts: clothingDrafts.value })) }
 watch([burstCount, poseId, characterId, secondCharacterId, width, height, aspectRatio, background, polishInstruction], persistSelection)
 watch([slotOutfits, customOutfits, clothingDrafts], persistSelection, { deep: true, flush: 'sync' })
@@ -692,6 +712,11 @@ function shotInput() {
     width: width.value, height: height.value, polishPrompt: polishPrompt.value, polishInstruction: polishInstruction.value }
 }
 function saveClothingDraft({ slot: id, outfit }) { clothingDrafts.value[id] = outfit }
+const modStudio = computed(() => studioContext(() => ({
+  characterId: characterId.value, secondCharacterId: secondCharacterId.value, duo: duoPose.value,
+  slot: characterSlot.value, outfit: customOutfits.value[duoPose.value ? characterSlot.value : 'first'],
+  frame: { width: width.value, height: height.value, aspectRatio: aspectRatio.value },
+}), applyClothing, applyStudioFrame))
 function applyClothing({ slot: id, outfit }) {
   if (outfit) {
     customOutfits.value[id] = outfit
@@ -753,6 +778,7 @@ async function refreshSavedBackground() {
   } catch { /* Keep the current selection available when the catalog is offline. */ }
 }
 onMounted(refreshSavedBackground)
+watch(changeCounter, refreshSavedBackground)
 onMounted(() => { globalThis.document?.addEventListener('paste', pastePose) })
 onBeforeUnmount(() => { globalThis.document?.removeEventListener('paste', pastePose) })
 onMounted(async () => { await load(); if (disposed) return; if (!isPose3D.value && !(poseId.value === 'custom-upload' && customPose.value) && !recognizedPoses.value.some(item => item.id === poseId.value)) poseId.value = recognizedPoses.value[0]?.id || ''; if (saved.characterId !== '' && saved.characterId !== null && !sortedCharacters.value.some(item => Number(item.id) === Number(characterId.value))) characterId.value = sortedCharacters.value[0]?.id || ''; if (Number(secondCharacterId.value) === Number(characterId.value)) secondCharacterId.value = ''; await Promise.resolve(); if (disposed) return; persistSelection() })

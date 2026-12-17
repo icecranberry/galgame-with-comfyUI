@@ -133,6 +133,7 @@ import ExpressionStandingManager from '../ExpressionStandingManager.vue'
 import EmojiManagerModal from '../EmojiManagerModal.vue'
 import ImageLightbox from '../ImageLightbox.vue'
 import { useChatStore } from '../../stores/chat.js'
+import { restoreChatDraft } from '../../stores/modCode.js'
 import { onEvent } from '../../stores/unifiedStream.js'
 import { useGalgameTranscript } from '../../composables/useGalgameTranscript.js'
 import { useDialogueStanding } from '../../composables/useDialogueStanding.js'
@@ -185,6 +186,7 @@ const canAdvance = computed(() => assetsReady.value && (typing.value || hasNext.
 const caughtUp = computed(() => !typing.value && !hasNext.value)
 const queued = computed(() => chat.queuedReplies[props.character.id])
 const localSending = ref(false), sendError = ref('')
+let sendGeneration = 0
 const sendBusy = computed(() => localSending.value || chat.streaming)
 const waitStatus = computed(() => dialogueWaitStatus(chat))
 const showChoices = computed(() => assetsReady.value && caughtUp.value && (!currentMessage.value || paginationSourceId.value === currentId.value) && !loading.value && !error.value && !queued.value)
@@ -255,19 +257,30 @@ async function send(value) {
   const text = value.trim()
   if (!text || sendBusy.value || !props.active || !assetsReady.value) return
   const characterId = props.character.id
+  const generation = ++sendGeneration
+  const current = () => !disposed && generation === sendGeneration && props.character.id === characterId
   localSending.value = true; sendError.value = ''; awaitingAfter = latestId.value || 0
   const sentDraft = props.draft
+  function restore() {
+    const draft = restoreChatDraft(sentDraft || text, { characterId, mode: 'dialogue', current: props.draft })
+    if (current() && draft !== null) emit('update:draft', draft)
+  }
   emit('update:draft', '')
   try {
     await chat.sendMessage(text, props.imageMode, { galgameMode: true })
-    if (disposed || props.character.id !== characterId) return
+    if (!current()) return
     if (chat.lastSendError) {
       sendError.value = chat.lastSendError
-      if (!chat.responseComplete) emit('update:draft', sentDraft || text)
+      if (!chat.responseComplete) restore()
     }
   }
-  catch (cause) { if (!disposed && props.character.id === characterId) { sendError.value = cause.message || '发送失败，请重试'; emit('update:draft', sentDraft || text) } }
-  finally { if (!disposed && props.character.id === characterId) { localSending.value = false; refresh() } }
+  catch (cause) {
+    if (current()) {
+      sendError.value = cause.message || '发送失败，请重试'
+      restore()
+    }
+  }
+  finally { if (current()) { localSending.value = false; refresh() } }
 }
 function scheduleRefresh() { if (!props.active) return; clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 100) }
 function resize() {
@@ -283,7 +296,13 @@ function scheduleResize() {
 }
 function visibility() { documentHidden.value = document.hidden; if (!document.hidden && props.active) { refresh(); refreshAssets() } }
 
+watch(() => chat.activeCharId, () => {
+  sendGeneration++
+  localSending.value = false
+  sendError.value = ''
+}, { flush: 'sync' })
 watch(() => props.character.id, () => {
+  sendGeneration++
   currentId.value = null; pages.value = ['']; revealed.value = 0; pageIndex.value = 0
   awaitingAfter = null; historyOpen.value = false; managerOpen.value = false; emojiManagerOpen.value = false; localSending.value = false; sendError.value = ''
   lightboxOpen.value = false; lightboxImages.value = []

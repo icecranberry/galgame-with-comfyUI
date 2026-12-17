@@ -1,3 +1,6 @@
+import { filterCode, hasCode, notifyCode } from '../mods/codeBus.js';
+import { applyImagePrompt, applyImageLoras, imageContext } from '../mods/codeBindings.js';
+import { randomUUID } from 'node:crypto';
 /**
  * 图像生成 Skill
  *
@@ -477,7 +480,7 @@ async function submitWithRetry(rawPrompt, {
   sourceWorkflow,
   imageProvider = config.comfyui.imageProvider,
   localComfyHealth,
-  outputScope,
+  outputScope, modContext, modNegative,
   normalizeCountTags = true,
   normalizeComfyCountTags = normalizeCountTags,
   signal,
@@ -487,7 +490,7 @@ async function submitWithRetry(rawPrompt, {
     // NovelAI receives the same prepared scene description and artist tags as ComfyUI,
     // but does not use either character or global LoRA data.
     const gameDimensions = scene === 'game' || outputScope === 'game';
-    return submitNovelaiImage(rawPrompt, { artist, onProgress, normalizeCountTags, signal, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
+    return submitNovelaiImage(rawPrompt, { artist, onProgress, normalizeCountTags, signal, ...(gameDimensions ? { width, height, negativePrompt } : { negativePrompt: modNegative }) });
   }
 
   // 1. 汇总数量标签。需要保留原料原文的自然语言提示词会显式跳过此步。
@@ -515,6 +518,10 @@ async function submitWithRetry(rawPrompt, {
     if (generation && !wf.extra?.linsheGeneration) {
       wf.extra = { ...wf.extra, linsheGeneration: generation };
     }
+  }
+  if (modContext && !sourceWorkflow) {
+    wf = filterCode('image.workflow', wf, modContext,
+      result => result && Array.isArray(result.nodes) && result.nodes.length > 0 && Array.isArray(result.links));
   }
   if (onProgress) onProgress({ stage: 'submitting' });
 
@@ -584,11 +591,30 @@ function imageProviderForRequest(opts) {
   return opts.sourceWorkflow ? 'comfyui' : normalizeImageProvider(opts.imageProvider ?? config.comfyui.imageProvider);
 }
 
+export function getImageQueueStatus() {
+  return {
+    active: activeTaskCount, queued: lowQueue.length,
+    oldestWaitMs: lowQueue.length ? Math.max(0, Date.now() - lowQueue[0].queuedAt) : 0,
+  };
+}
+
+function imageTrace(opts, provider) {
+  const context = hasCode() ? imageContext(opts, provider) : null;
+  return context ? { ...context, requestId: randomUUID() } : null;
+}
+
+function unavailableWithTrace(context) {
+  if (context) notifyCode('image.done', { ...context, success: false, reason: 'unavailable', durationMs: 0, imageCount: 0 });
+  return unavailableImageResult();
+}
+
 async function _execute(rawPrompt, opts) {
   const { signal } = opts;
   signal?.throwIfAborted();
   const provider = imageProviderForRequest(opts);
-  if (isImageProviderUnavailable(provider)) return unavailableImageResult();
+  const context = imageTrace(opts, provider);
+  const started = Date.now();
+  if (isImageProviderUnavailable(provider)) return unavailableWithTrace(context);
   const submissionOptions = {
     ...opts,
     imageProvider: provider,
@@ -614,24 +640,55 @@ async function _execute(rawPrompt, opts) {
       skipOptimization: opts.skipOptimization === true,
       ragTimeoutMs: opts.ragTimeoutMs,
     });
-    opts.onPromptPrepared?.(preparation.promptRefined);
+    let promptRefined = preparation.promptRefined;
+    if (context) {
+      const negative = provider === 'novelai' ? config.comfyui.novelaiNegativePrompt || ''
+        : opts.negativePrompt ?? config.comfyui.negativePrompt ?? '';
+      const edited = applyImagePrompt(promptRefined, negative, context);
+      promptRefined = edited.prompt;
+      submissionOptions.modContext = context;
+      submissionOptions.loras = applyImageLoras(opts.loras, context);
+      if (edited.negative !== negative) {
+        if (provider === 'novelai') submissionOptions.modNegative = edited.negative;
+        else submissionOptions.negativePrompt = edited.negative;
+      }
+      // This snapshot describes prepared inputs, before workflow transforms.
+      // Pass a narrow field list rather than spreading internal provider options.
+      const comfy = provider === 'comfyui';
+      notifyCode('image.prepared', {
+        ...context, promptOriginal: preparation.promptOriginal, promptRefined,
+        negativePrompt: edited.negative, artist: opts.artist ?? config.comfyui.artist ?? '',
+        ...(comfy ? {
+          width: opts.width ?? config.comfyui.width, height: opts.height ?? config.comfyui.height,
+          customWorkflow: !!opts.customWorkflow, qualityPrompt: opts.qualityPrompt ?? config.comfyui.qualityPrompt ?? '',
+          characterLoras: (submissionOptions.loras || []).map(({ path, weight, triggerWord }) => ({ path, weight, triggerWord })),
+        } : {}),
+      });
+    }
+    opts.onPromptPrepared?.(promptRefined);
     if (_limitEnabled()) {
       await acquireSlot(signal);
       slotAcquired = true;
     }
     signal?.throwIfAborted();
-    if (isImageProviderUnavailable(provider)) return unavailableImageResult();
-    const result = await saveGameOutput(await submitWithRetry(preparation.promptRefined, submissionOptions), opts);
+    if (isImageProviderUnavailable(provider)) return unavailableWithTrace(context);
+    const result = await saveGameOutput(await submitWithRetry(promptRefined, submissionOptions), opts);
+    if (context) notifyCode('image.done', { ...context, success: result.success, promptRefined,
+      workflowMode: result.wfMode, durationMs: Date.now() - started, imageCount: result.images?.length || 0 });
     return {
       ...result,
       promptOriginal: preparation.promptOriginal,
       promptRagQuery: preparation.ragQuery,
-      promptRefined: preparation.promptRefined,
+      promptRefined,
       promptKnowledgeIds: preparation.retrieval.knowledgeIds,
       promptKnowledgeVersion: preparation.retrieval.knowledgeVersion,
       promptRetrievalMode: preparation.retrieval.mode,
       promptOptimizationStatus: preparation.status,
     };
+  } catch (error) {
+    if (context) notifyCode('image.done', { ...context, success: false, durationMs: Date.now() - started,
+      reason: signal?.aborted || error?.name === 'AbortError' ? 'cancelled' : 'error', imageCount: 0 });
+    throw error;
   } finally {
     activeTaskCount--;
     if (activeTaskCount === 0) processLowQueue();
@@ -666,10 +723,11 @@ export function isImageQueueIdle() {
 }
 
 export async function generateImage(rawPrompt, opts = {}) {
-  if (isImageProviderUnavailable(imageProviderForRequest(opts))) return unavailableImageResult();
+  const provider = imageProviderForRequest(opts);
+  if (isImageProviderUnavailable(provider)) return unavailableWithTrace(imageTrace(opts, provider));
   if (opts.priority === 'low') {
     return new Promise((resolve, reject) => {
-      lowQueue.push({ rawPrompt, opts, resolve, reject });
+      lowQueue.push({ rawPrompt, opts, resolve, reject, queuedAt: Date.now() });
       processLowQueue();
     });
   }

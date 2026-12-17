@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { notifyCode } from '../mods/codeBus.js';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
@@ -29,7 +30,7 @@ import { assignFontForNewCharacter } from '../services/handwritingFontService.js
 import { refresh as refreshCharSearch } from '../services/characterSearch.js';
 import { listCharacterOutfits, createCharacterOutfit, updateCharacterOutfit, deleteCharacterOutfit } from '../services/outfitService.js';
 import { listSceneOutfits, upsertSceneOutfits, generateSceneOutfits, getSceneOutfitForNow, OUTFIT_SCENES } from '../services/outfitScene.js';
-import { listSceneStandings, upsertSceneStanding, deleteSceneStanding, getSceneStandingRow, STANDING_SCENE_KEYS, STANDING_SCENE_LABELS } from '../services/characterStanding.js';
+import { listSceneStandings, upsertSceneStanding, deleteSceneStanding, getSceneStandingRow, standingScene, standingScenes, STANDING_SCENE_KEYS } from '../services/characterStanding.js';
 import { buildCharacterPersona, extractAppearanceIdentityCorpus, replaceAppearanceSection, splitAppearanceSection, isAppearanceOnlyPromptChange } from '../services/characterPersona.js';
 import { getWorldIntegrationRule, STANDING_IMAGE_PROMPT_RULE, STANDING_PROMPT_MODES, STANDING_ROLE_PROMPTS } from '../builtinRules.js';
 import { collectCharacterImageUrls } from '../services/characterImages.js';
@@ -1218,6 +1219,7 @@ ${buildCharacterPersona(char, { variant: 'full' })}
     const avatarArtist = charArtistOverride(char);
     const result = await generateImageRaw(promptText, {
       promptScene: 'avatar',
+      modSubjects: { ids: [char.id], solo: true },
       priority: 'high',
       disableRAG: true,
       ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
@@ -1301,8 +1303,11 @@ function buildStandingMessages(char, requirement, mode = 'normal', scene = null)
   let outfits = 'auto';
   let sceneLabel = '';
   if (scene) {
-    sceneLabel = STANDING_SCENE_LABELS[scene] || scene;
-    const hit = listSceneOutfits(char.id).find(o => o.scene === scene);
+    const selection = standingScene(char.id, scene);
+    sceneLabel = selection?.label || scene;
+    const hit = !STANDING_SCENE_KEYS.includes(scene) && selection?.description
+      ? { name: sceneLabel, description: selection.description }
+      : listSceneOutfits(char.id).find(o => o.scene === scene);
     outfits = hit ? { limited: [{ name: hit.name, description: hit.description }], exclusive: null } : null;
   }
   const personaText = buildCharacterPersona(char, { variant: 'short', person: char.display_name, outfits });
@@ -1367,7 +1372,7 @@ router.post('/:id/generate-standing', async (req, res) => {
  * 只写暂存文件，不落库；落库由 commitStandingImage 或确认覆盖时执行。
  * @returns {Promise<{filename: string, promptRefined: string, sourceFilename: string}>}
  */
-async function runStandingGeneration(char, promptText, { stageBase, onProgress }) {
+async function runStandingGeneration(char, promptText, { stageBase, onProgress, outfitLocked = false }) {
   // 出图：朋友圈画师串口径（角色单独画师串优先），固定 1:2 竖幅 768x1536
   console.log(`[generate-standing] Step 2/2: generating image at 768x1536...`);
   const charLoras = _parseCharLoras(char.loras);
@@ -1378,6 +1383,7 @@ async function runStandingGeneration(char, promptText, { stageBase, onProgress }
     scene: 'portrait',
     workflowScene: null,
     promptScene: 'avatar',
+    modSubjects: { ids: [char.id], solo: true, outfitLocked },
     priority: 'high',
     disableRAG: true,
     ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
@@ -1427,6 +1433,7 @@ function commitStandingImage({ characterId, pendingPath, promptText, promptRefin
   const url = buildImageUrl('standing', filename);
 
   db.prepare('UPDATE characters SET standing_url = ? WHERE id = ?').run(url, characterId);
+  notifyCode('standing.saved', { characterId: Number(characterId), slot: null, action: 'generate' });
 
   console.log(`[generate-standing] Image saved: ${url}`);
 
@@ -1562,6 +1569,7 @@ router.post('/:id/standing-upload', (req, res) => {
     const filename = `standing_${char.id}_${Date.now()}_upload.${ext}`;
     const url = saveBase64Image('standing', filename, base64);
     db.prepare('UPDATE characters SET standing_url = ? WHERE id = ?').run(url, char.id);
+    notifyCode('standing.saved', { characterId: Number(char.id), slot: null, action: 'upload' });
     invalidateGalleryCache();
     res.json({ ok: true, standing_url: url });
   } catch (err) {
@@ -1578,6 +1586,7 @@ router.delete('/:id/standing', (req, res) => {
   if (char.standing_url) {
     deleteImageFileByUrl(char.standing_url);
     db.prepare('UPDATE characters SET standing_url = NULL WHERE id = ?').run(req.params.id);
+    notifyCode('standing.saved', { characterId: Number(req.params.id), slot: null, action: 'remove' });
     invalidateGalleryCache();
   }
   res.json({ ok: true });
@@ -1589,15 +1598,31 @@ router.delete('/:id/standing', (req, res) => {
 // 路由顺序：POST /:id/standings/generate 与 DELETE /:id/standings/:scene 同为 3 段，
 // 靠 HTTP 方法区分（前者 POST、后者 DELETE），不会互吃；仍把语义路径放前面便于排查。
 
-/** 场景立绘出图：复用立绘出图口径（1:2 竖幅 / 角色 LoRA / 画师串），落 character_standings */
-async function renderSceneStandingImage(char, promptText, scene) {
-  const stageBase = path.join(getPendingDir(), `standing-${char.id}-${scene}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  fs.mkdirSync(path.dirname(stageBase), { recursive: true });
-  const staged = await runStandingGeneration(char, promptText, { stageBase });
-  return commitSceneStandingImage(char.id, scene, promptText, path.join(getPendingDir(), staged.filename), staged.sourceFilename);
+// 扩展槽位可能在等待模型、排队或确认覆盖期间消失或改绑。
+function checkStandingTarget(characterId, scene, target) {
+  if (!target) return;
+  const current = standingScene(characterId, scene);
+  const image = getSceneStandingRow(characterId, scene)?.image_url;
+  if (!current || current.label !== target.label || current.description !== target.description || image !== target.image) {
+    throw Object.assign(new Error('服装或立绘已变化，请重新选择'), { statusCode: 409 });
+  }
 }
 
-function commitSceneStandingImage(characterId, scene, promptText, pendingPath, sourceFilename) {
+async function renderSceneStandingImage(char, promptText, scene, target) {
+  const stageBase = path.join(getPendingDir(), `standing-${char.id}-${scene}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  fs.mkdirSync(path.dirname(stageBase), { recursive: true });
+  const staged = await runStandingGeneration(char, promptText, { stageBase, outfitLocked: true });
+  const pending = path.join(path.dirname(stageBase), staged.filename);
+  try {
+    return commitSceneStandingImage(char.id, scene, promptText, pending, staged.sourceFilename, target);
+  } finally {
+    // 直接生成没有可由用户取消的确认任务。失败时只清理本次生成的暂存文件。
+    if (pending.startsWith(stageBase + '.')) { try { fs.unlinkSync(pending); } catch {} }
+  }
+}
+
+function commitSceneStandingImage(characterId, scene, promptText, pendingPath, sourceFilename, target) {
+  checkStandingTarget(characterId, scene, target);
   if (!getDb().prepare('SELECT id FROM characters WHERE id = ?').get(characterId)) {
     throw new Error('角色已不存在，无法替换形象');
   }
@@ -1610,25 +1635,32 @@ function commitSceneStandingImage(characterId, scene, promptText, pendingPath, s
   fs.renameSync(pendingPath, destPath);
   const url = buildImageUrl('standing', filename);
 
-  upsertSceneStanding(characterId, scene, { imageUrl: url, promptText });
+  try {
+    if (!upsertSceneStanding(characterId, scene, { imageUrl: url, promptText })) throw new Error('该服装槽位已失效');
+  } catch (err) {
+    try { fs.renameSync(destPath, pendingPath); } catch {}
+    throw err;
+  }
+  notifyCode('standing.saved', { characterId: Number(characterId), slot: 'scene:' + scene, action: 'generate' });
   if (oldRow?.image_url) { try { deleteImageFileByUrl(oldRow.image_url); } catch {} }
   invalidateGalleryCache();
   return url;
 }
 
-function startSceneStandingTask(char, scene, promptText, beforeUrl) {
+function startSceneStandingTask(char, scene, promptText, beforeUrl, target) {
   let sourceFilename;
   return startEditTask({
     action: 'standing',
     url: beforeUrl,
     meta: { characterId: char.id, characterName: char.display_name, scene, promptText },
     run: async ({ stageBase, onProgress }) => {
-      const staged = await runStandingGeneration(char, promptText, { stageBase, onProgress });
+      checkStandingTarget(char.id, scene, target);
+      const staged = await runStandingGeneration(char, promptText, { stageBase, onProgress, outfitLocked: true });
       sourceFilename = staged.sourceFilename;
       return staged;
     },
-    finalize: task => commitSceneStandingImage(char.id, scene, promptText, task.pendingPath, sourceFilename),
-    restart: () => startSceneStandingTask(char, scene, promptText, beforeUrl),
+    finalize: task => commitSceneStandingImage(char.id, scene, promptText, task.pendingPath, sourceFilename, target),
+    restart: () => startSceneStandingTask(char, scene, promptText, beforeUrl, target),
   });
 }
 
@@ -1637,7 +1669,8 @@ router.get('/:id/standings', (req, res) => {
   const db = getDb();
   const char = db.prepare('SELECT id FROM characters WHERE id = ?').get(req.params.id);
   if (!char) return res.status(404).json({ error: 'Character not found' });
-  res.json({ scenes: OUTFIT_SCENES, standings: listSceneStandings(char.id) });
+  const scenes = standingScenes(char.id);
+  res.json({ scenes, standings: listSceneStandings(char.id, scenes) });
 });
 
 async function generateSceneStandingPrompt(char, scene, requirement, mode, prompt = '') {
@@ -1670,20 +1703,21 @@ router.post('/:id/standings/generate', async (req, res) => {
   if (!char) return res.status(404).json({ error: 'Character not found' });
 
   const scene = String(req.body?.scene || '').trim();
-  if (!STANDING_SCENE_KEYS.includes(scene)) {
-    return res.status(400).json({ error: '无效的场景，可选：' + STANDING_SCENE_KEYS.join(' / ') });
-  }
+  const entry = standingScene(char.id, scene);
+  if (!entry) return res.status(400).json({ error: '无效的场景，请刷新角色立绘列表' });
+  const target = STANDING_SCENE_KEYS.includes(scene) ? null : { ...entry, image: getSceneStandingRow(char.id, scene)?.image_url };
   const requirement = typeof req.body?.requirement === 'string' ? req.body.requirement.trim().slice(0, 500) : '';
   const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
 
   try {
     const promptText = await generateSceneStandingPrompt(char, scene, requirement, mode, req.body?.prompt);
+    checkStandingTarget(char.id, scene, target);
     const beforeUrl = listSceneStandings(char.id).find(item => item.scene === scene)?.image_url;
     if (beforeUrl) {
-      const task = startSceneStandingTask(char, scene, promptText, beforeUrl);
+      const task = startSceneStandingTask(char, scene, promptText, beforeUrl, target);
       return res.json({ ok: true, task_id: task.id, scene });
     }
-    const url = await renderSceneStandingImage(char, promptText, scene);
+    const url = await renderSceneStandingImage(char, promptText, scene, target);
     res.json({ ok: true, scene, image_url: url, prompt_text: promptText, standings: listSceneStandings(char.id) });
   } catch (err) {
     console.error('[scene-standing] error:', err.message);
@@ -1698,8 +1732,8 @@ router.post('/:id/standings/upload', (req, res) => {
   if (!char) return res.status(404).json({ error: 'Character not found' });
 
   const scene = String(req.body?.scene || '').trim();
-  if (!STANDING_SCENE_KEYS.includes(scene)) {
-    return res.status(400).json({ error: '无效的场景，可选：' + STANDING_SCENE_KEYS.join(' / ') });
+  if (!standingScene(char.id, scene)) {
+    return res.status(400).json({ error: '无效的场景，请刷新角色立绘列表' });
   }
   const { base64 } = req.body || {};
   const mimeMatch = typeof base64 === 'string' && base64.match(/^data:image\/(png|jpeg|webp);base64,/i);
@@ -1712,7 +1746,13 @@ router.post('/:id/standings/upload', (req, res) => {
     const oldRow = getSceneStandingRow(char.id, scene);
     const ext = mimeMatch[1].toLowerCase() === 'jpeg' ? 'jpg' : mimeMatch[1].toLowerCase();
     const url = saveBase64Image('standing', `standing_${char.id}_${scene}_${Date.now()}_upload.${ext}`, base64);
-    upsertSceneStanding(char.id, scene, { imageUrl: url, promptText: oldRow?.prompt_text || '' });
+    try {
+      if (!upsertSceneStanding(char.id, scene, { imageUrl: url, promptText: oldRow?.prompt_text || '' })) throw new Error('该服装槽位已失效');
+    } catch (err) {
+      try { deleteImageFileByUrl(url); } catch {}
+      throw err;
+    }
+    notifyCode('standing.saved', { characterId: Number(char.id), slot: 'scene:' + scene, action: 'upload' });
     if (oldRow?.image_url) { try { deleteImageFileByUrl(oldRow.image_url); } catch {} }
     invalidateGalleryCache();
     res.json({ ok: true, scene, image_url: url, standings: listSceneStandings(char.id) });
@@ -1730,12 +1770,12 @@ router.delete('/:id/standings/:scene', (req, res) => {
   const char = db.prepare('SELECT id FROM characters WHERE id = ?').get(req.params.id);
   if (!char) return res.status(404).json({ error: 'Character not found' });
   const scene = String(req.params.scene || '').trim();
-  if (!STANDING_SCENE_KEYS.includes(scene)) {
+  if (!standingScene(char.id, scene)) {
     return res.status(400).json({ error: '无效的场景' });
   }
   const row = getSceneStandingRow(char.id, scene);
-  if (row?.image_url) { try { deleteImageFileByUrl(row.image_url); } catch {} }
-  deleteSceneStanding(char.id, scene);
+  if (deleteSceneStanding(char.id, scene) && row?.image_url) { try { deleteImageFileByUrl(row.image_url); } catch {} }
+  notifyCode('standing.saved', { characterId: Number(char.id), slot: 'scene:' + scene, action: 'remove' });
   invalidateGalleryCache();
   res.json({ ok: true, scene, standings: listSceneStandings(char.id) });
 });

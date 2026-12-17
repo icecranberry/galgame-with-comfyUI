@@ -22,17 +22,35 @@
 
 import { getDb } from '../db/index.js';
 import { OUTFIT_SCENES } from './outfitScene.js';
+import { filterCode, hasFilter } from '../mods/codeBus.js';
 
 const SCENE_KEYS = OUTFIT_SCENES.map(s => s.key);
 const LABEL_BY_KEY = Object.fromEntries(OUTFIT_SCENES.map(s => [s.key, s.label]));
 
+// The scene key is also embedded in generated filenames. Only allow simple
+// additional keys and never let a mod hijack a built-in wardrobe slot.
+export function standingScenes(characterId) {
+  if (!hasFilter('standing.scenes')) return OUTFIT_SCENES;
+  const extras = filterCode('standing.scenes', [], { characterId: Number(characterId) }, rows =>
+    Array.isArray(rows) && rows.length <= 96 && rows.every(row => row && typeof row.key === 'string'
+      && /^(?:custom|mod)_[a-zA-Z0-9_-]{1,48}$/.test(row.key) && !SCENE_KEYS.includes(row.key)
+      && typeof row.label === 'string' && row.label.trim() && row.label.length <= 80
+      && typeof row.description === 'string' && row.description.length <= 4096)
+      && new Set(rows.map(o => o.key.toLowerCase())).size === rows.length);
+  return OUTFIT_SCENES.concat(extras.map(({ key, label, description }) => ({ key, label, description })));
+}
+
+export function standingScene(characterId, scene) {
+  return standingScenes(characterId).find(s => s.key === scene);
+}
+
 /**
- * 该角色的四套场景立绘（四行始终齐全、顺序固定）。
+ * 该角色的场景立绘（内置四行始终齐全、顺序固定，扩展槽位按加载顺序追加）。
  * work 槽用 characters.standing_url 兜底；is_fallback 标记该行的图其实是兜底来的
  * （「删除」时应清空 work 槽的显式记录，而不是去删那张默认立绘 —— 见路由层）。
  * @returns {Array<{scene, sceneLabel, image_url, prompt_text, is_fallback}>}
  */
-export function listSceneStandings(characterId) {
+export function listSceneStandings(characterId, scenes = standingScenes(characterId)) {
   if (!characterId) return [];
   const db = getDb();
   const rows = db
@@ -42,7 +60,7 @@ export function listSceneStandings(characterId) {
   const char = db.prepare('SELECT standing_url FROM characters WHERE id = ?').get(characterId);
   const fallback = String(char?.standing_url || '') || null;
 
-  return OUTFIT_SCENES.map(s => {
+  return scenes.map(s => {
     const hit = byScene.get(s.key);
     const explicit = String(hit?.image_url || '') || null;
     const useFallback = !explicit && s.key === 'work' && !!fallback;
@@ -58,7 +76,7 @@ export function listSceneStandings(characterId) {
 
 /** 取某场景立绘的**原始行**（不含兜底），路由层据此决定要不要删旧文件 */
 export function getSceneStandingRow(characterId, scene) {
-  if (!characterId || !SCENE_KEYS.includes(scene)) return null;
+  if (!characterId || !standingScene(characterId, scene)) return null;
   return getDb()
     .prepare('SELECT * FROM character_standings WHERE character_id = ? AND scene = ?')
     .get(characterId, scene) || null;
@@ -66,7 +84,9 @@ export function getSceneStandingRow(characterId, scene) {
 
 /** 写一套场景立绘（同场景覆盖）。imageUrl 传空表示清空该槽（保留行，便于记 prompt） */
 export function upsertSceneStanding(characterId, scene, { imageUrl, promptText } = {}) {
-  if (!characterId || !SCENE_KEYS.includes(scene)) return null;
+  if (!characterId) return null;
+  const scenes = standingScenes(characterId);
+  if (!scenes.some(s => s.key === scene)) return null;
   getDb()
     .prepare(
       `INSERT INTO character_standings (character_id, scene, image_url, prompt_text, updated_at)
@@ -77,12 +97,12 @@ export function upsertSceneStanding(characterId, scene, { imageUrl, promptText }
                      updated_at = CURRENT_TIMESTAMP`
     )
     .run(characterId, scene, imageUrl || null, promptText || null);
-  return listSceneStandings(characterId).find(s => s.scene === scene) || null;
+  return listSceneStandings(characterId, scenes).find(s => s.scene === scene) || null;
 }
 
 /** 删掉某场景立绘那一行（文件由调用方负责删） */
 export function deleteSceneStanding(characterId, scene) {
-  if (!characterId || !SCENE_KEYS.includes(scene)) return false;
+  if (!characterId || !standingScene(characterId, scene)) return false;
   const r = getDb()
     .prepare('DELETE FROM character_standings WHERE character_id = ? AND scene = ?')
     .run(characterId, scene);

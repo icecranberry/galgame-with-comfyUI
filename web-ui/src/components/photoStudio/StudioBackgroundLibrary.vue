@@ -17,7 +17,7 @@
               <Transition name="backdrop-content" mode="out-in">
                 <div :key="category" class="backdrop-scenes">
                   <div v-for="entry in filtered" :key="entry.id" class="backdrop-scene" :class="{ 'is-selected': selectedId === entry.id }" role="button" tabindex="0" :aria-pressed="selectedId === entry.id" @click="selectedId = entry.id" @keydown.enter.prevent="selectedId = entry.id" @keydown.space.prevent="selectedId = entry.id">
-                    <div class="backdrop-scene-heading"><span class="backdrop-number">{{ entry.id.slice(-3) }}</span><strong>{{ entry.label }}</strong><span class="backdrop-check" aria-hidden="true">{{ selectedId === entry.id ? '✓' : '↗' }}</span></div><p>{{ entry.description }}</p>
+                    <div class="backdrop-scene-heading"><span class="backdrop-number">{{ fromMod(entry) ? 'Mod' : entry.id.slice(-3) }}</span><strong>{{ entry.label }}</strong><span class="backdrop-check" aria-hidden="true">{{ selectedId === entry.id ? '✓' : '↗' }}</span></div><p>{{ entry.description }}</p>
                   </div>
                   <p v-if="!filtered.length" class="backdrop-note">该分类暂无场景。</p>
                 </div>
@@ -38,6 +38,7 @@
             <span class="backdrop-proof-category">{{ mode === 'custom' ? '自定义场景' : selected?.category || '默认背景' }}</span>
             <strong>{{ mode === 'custom' ? '你的取景地' : selected?.label || '白色背景' }}</strong>
             <p>{{ mode === 'custom' ? description || '把地点、时间与光线写在左侧。' : selected?.description || 'white background, simple background' }}</p>
+            <p v-if="mode === 'library' && selected && fromMod(selected)" class="mod-source">Mod · {{ sources(selected) }}</p>
           </div>
         </Transition>
         <studio-button class="backdrop-random" variant="primary" block :disabled="busy || loading || !!loadError || !randomCandidates.length" title="从全部背景中随机挑选" @click="randomize">随机挑选 ↗</studio-button>
@@ -45,13 +46,17 @@
         <p v-if="busy" class="backdrop-note" role="status">正在整理英文场景提示词…</p>
       </section>
     </div>
-    <template #footer><studio-button variant="link" :disabled="busy || (!value && !selectedId && !description)" @click="clear">恢复白色背景</studio-button><studio-button variant="primary" :loading="busy" :disabled="busy || (mode === 'custom' && !description.trim())" @click="apply">{{ busy ? '正在准备背景' : '用于本次拍摄' }}</studio-button></template>
+    <template #footer>
+      <studio-button variant="link" :disabled="busy || (!value && !selectedId && !description)" @click="clear">恢复白色背景</studio-button>
+      <studio-button variant="primary" :loading="busy" :disabled="!canApply" @click="apply">{{ busy ? '正在准备背景' : '用于本次拍摄' }}</studio-button>
+    </template>
   </linshe-modal>
 </template>
 
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { getPhotoStudioBackgrounds, generatePhotoStudioBackground } from '../../api/index.js'
+import { changeCounter } from '../../stores/mods.js'
 import LinsheModal from '../ui/LinsheModal.vue'
 import LinsheTabs from '../ui/LinsheTabs.vue'
 import StudioButton from './StudioButton.vue'
@@ -66,9 +71,15 @@ const sceneScroll = ref(null)
 const mode = ref('library'), category = ref('all'), selectedId = ref(''), description = ref('')
 const busy = ref(false), error = ref('')
 let revision = 0, controller
-const categoryOptions = computed(() => [{ value: 'all', label: '全部分类' }, ...catalog.value.categories])
+const fromMod = entry => !!(entry.modId || entry.modFields)
+const sources = entry => [...new Set([entry.modId, ...Object.values(entry.modFields ?? {})].filter(Boolean))].join('、')
+const categoryOptions = computed(() => [{ value: 'all', label: '全部分类' },
+  ...(catalog.value.entries.some(fromMod) ? [{ value: 'mod', label: 'Mod' }] : []), ...catalog.value.categories])
 const selected = computed(() => catalog.value.entries.find(entry => entry.id === selectedId.value))
-const filtered = computed(() => catalog.value.entries.filter(entry => category.value === 'all' || entry.category === category.value))
+const canApply = computed(() => !busy.value && (mode.value === 'custom'
+  ? !!description.value.trim() : !loading.value && !loadError.value && (!selectedId.value || !!selected.value)))
+const filtered = computed(() => catalog.value.entries.filter(entry => category.value === 'all' ||
+  (category.value === 'mod' ? fromMod(entry) : entry.category === category.value)))
 const randomCandidates = computed(() => catalog.value.entries.filter(entry => entry.id !== selectedId.value))
 function randomize() {
   if (!props.modelValue || busy.value || loading.value || loadError.value || !randomCandidates.value.length) return
@@ -77,11 +88,22 @@ function randomize() {
   category.value = entry.category
   selectedId.value = entry.id
 }
+let catalogVersion = -1, latestLoad = 0
 async function loadCatalog() {
-  if (loading.value) return
+  const current = ++latestLoad
+  const version = changeCounter.value
   loading.value = true; loadError.value = ''
-  try { catalog.value = await getPhotoStudioBackgrounds() } catch (err) { loadError.value = err.message } finally { loading.value = false }
+  try {
+    const next = await getPhotoStudioBackgrounds()
+    if (current !== latestLoad) return
+    catalog.value = next
+    catalogVersion = version
+    if (!categoryOptions.value.some(item => item.value === category.value)) category.value = 'all'
+    if (mode.value === 'library') error.value = selectedId.value && !selected.value ? '所选背景已停用，请重新选择。' : ''
+  } catch (err) { if (current === latestLoad) loadError.value = err.message }
+  finally { if (current === latestLoad) loading.value = false }
 }
+watch(changeCounter, () => { if (props.modelValue) void loadCatalog() })
 function cancel() { revision++; controller?.abort(); controller = undefined; busy.value = false }
 watch(() => props.modelValue, open => {
   cancel()
@@ -90,7 +112,7 @@ watch(() => props.modelValue, open => {
   selectedId.value = props.value?.source === 'library' ? props.value.id : ''
   description.value = props.value?.source === 'custom' ? props.value.description : ''
   category.value = 'all'; error.value = ''
-  if (!catalog.value.entries.length) void loadCatalog()
+  if (catalogVersion !== changeCounter.value || loadError.value) void loadCatalog()
 }, { immediate: true })
 watch([mode, description, selectedId], () => { error.value = '' })
 watch(category, () => { if (sceneScroll.value) sceneScroll.value.scrollTop = 0 })
@@ -98,7 +120,7 @@ onBeforeUnmount(cancel)
 function commit(value) { emit('applied', value); visible.value = false }
 function clear() { if (props.modelValue && !busy.value) commit(null) }
 async function apply() {
-  if (!props.modelValue || busy.value) return
+  if (!props.modelValue || !canApply.value) return
   if (mode.value === 'library') {
     commit(selected.value ? { ...selected.value, source: 'library' } : null)
     return
@@ -119,6 +141,7 @@ async function apply() {
 </script>
 
 <style scoped>
+.mod-source { overflow-wrap: anywhere; }
 .backdrop-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;height:100%;min-height:0;color:var(--studio-ink)}
 .backdrop-browser{display:flex;flex-direction:column;min-width:0;min-height:0;gap:18px;padding:20px;background:url('../../assets/studio-photocopy.svg'),var(--studio-paper)}
 .backdrop-library{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px}.backdrop-filters{display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0}.backdrop-index{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:2px solid var(--studio-ink);font:12px/1.5 monospace;color:var(--studio-muted)}

@@ -1,11 +1,7 @@
 <template>
     <div class="maibot-page">
     <header class="page-header">
-      <linshe-button variant="icon" size="lg" class="back" aria-label="返回系统设置" @click="router.push('/settings')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </linshe-button>
+      <settings-back-button />
       <div>
         <h2>MaiBot 桥接</h2>
         <p>管理注入到 MaiBot 主聊天流的人格信息（角色卡 / 风格 / 记忆）与全部插件参数。</p>
@@ -166,7 +162,7 @@
 
 <script setup>
 import { computed, inject, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import SettingsBackButton from '../components/SettingsBackButton.vue'
 import LinsheSelect from '../components/ui/LinsheSelect.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import LinsheInput from '../components/ui/LinsheInput.vue'
@@ -183,7 +179,6 @@ import {
   maibotUpdatePluginPersona,
 } from '../api/index.js'
 
-const router = useRouter()
 const toast = inject('toast', null)
 function notify(text, type = 'success') { toast?.(text, type) }
 const showInstallGuide = inject('showInstallGuide', null)
@@ -535,7 +530,6 @@ onMounted(loadAll)
 .page-header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
 .page-header h2 { margin: 0 0 4px; font-size: 24px; }
 .page-header p, .card p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
-.back { flex-shrink: 0; }
 
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
 .card {

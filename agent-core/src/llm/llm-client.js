@@ -1,3 +1,5 @@
+import { hasCode } from '../mods/codeBus.js';
+import { applyChatSampling, noteUsage, recoverModelOutput, runStreamingModel, runSyncModel } from '../mods/codeBindings.js';
 import OpenAI from 'openai';
 import { createVertexClient, clearVertexTokenCache, vertexBaseURL } from './vertex-client.js';
 import { createHash } from 'node:crypto';
@@ -187,7 +189,12 @@ async function continueOnce({ client, llm, params, completion, hasTools, request
 
 /** 原生工具流保留消息与工具角色，确认有可用正文时才尝试补尾。 */
 export async function* chatAgentStream(messages, opts = {}) {
-  yield* streamWithDefault(messages, { ...opts, [requestRoute]: getLlmRouteContext(opts) }, chatAgentStreamInner);
+  if (hasCode()) yield* runStreamingModel(agentCoreStream, messages, opts, 'agent');
+  else yield* agentCoreStream(messages, opts);
+}
+
+function agentCoreStream(messages, opts) {
+  return streamWithDefault(messages, { ...opts, [requestRoute]: getLlmRouteContext(opts) }, chatAgentStreamInner);
 }
 
 async function* chatAgentStreamInner(messages, opts) {
@@ -198,6 +205,7 @@ async function* chatAgentStreamInner(messages, opts) {
   const effort = normalizeThinkingEffort(thinkingEffort, 'low');
   const forceOn = forceThinking && effort !== 'off';
   const params = buildAgentRequest(messages, tools, llm, { forceThinking: forceOn, thinkingEffort: effort, temperature, toolChoice });
+  applyChatSampling(params, opts);
   llm.sentModel = params.model;
   const forcedMode = effort === 'off' ? 'disabled' : forceThinkingMode;
   if (forcedMode === 'enabled' || forcedMode === 'disabled') {
@@ -308,6 +316,7 @@ async function* chatAgentStreamInner(messages, opts) {
     }
     logUsage(logLabel, usage);
     recordLlmCall(label, usage, { failed: outcome !== 'completed' });
+    noteUsage(opts, messages, usage, 'agent', outcome);
     console.log('═══════════════════════════════════════════════\n');
   }
 }
@@ -455,7 +464,11 @@ function mergeConsecutiveRoles(messages) {
  * @param {boolean} opts.interactive - 交互任务可绕过后台队列；独立于功能选择的 LLM 配置。
  * 单次请求用 { signal, timeout: 10000, retries: 0, maxRetries: 0 }。
  */
-export async function chatSync(messages, opts = {}) {
+export function chatSync(messages, opts = {}) {
+  return hasCode() ? runSyncModel(chatSyncCore, messages, opts) : chatSyncCore(messages, opts);
+}
+
+async function chatSyncCore(messages, opts) {
   throwIfSyncAborted(opts.signal);
   if (opts.timeout !== undefined && (!Number.isSafeInteger(opts.timeout) || opts.timeout < 1 || opts.timeout > 2147483647)) {
     throw new TypeError('chatSync timeout must be a positive integer in milliseconds');
@@ -626,6 +639,7 @@ async function _chatSyncInner(messages, opts) {
     model,
     messages,
   };
+  applyChatSampling(params, opts);
   // temperature 为 null 时不发送（deepseek-reasoner 不支持此参数）
   if (temperature != null) {
     params.temperature = temperature;
@@ -712,8 +726,17 @@ async function _chatSyncInner(messages, opts) {
       logResponse(llm, label, content, choice.message.reasoning_content, forcedMode ?? llm.thinkingMode);
       logUsage(label, res.usage);
       recordLlmCall(label, res.usage, { failed: completion.finishReason === 'content_filter' });
+      noteUsage(opts, messages, res.usage, 'sync', completion.finishReason);
       console.log('═════════════════════════════════════════════\n');
 
+      if (hasCode()) {
+        const recovered = await recoverModelOutput({
+          opts, params, completion, usage: res.usage, hasTools: tool_calls?.length || function_call,
+          send: request => client.chat.completions.create(request, { ...requestOptions, maxRetries: 0 }),
+          record: (usage, failed) => recordLlmCall(label + '补正', usage, { failed }),
+        });
+        if (recovered) return { ...recovered, model: res.model ?? model };
+      }
       const followup = await continueOnce({
         client, llm, params, completion, hasTools: tool_calls?.length || function_call,
         requestOptions, requestBudget, label, interactive,
@@ -759,6 +782,11 @@ async function _chatSyncInner(messages, opts) {
  * @returns {AsyncGenerator<string>}
  */
 export async function* chatStream(messages, opts = {}) {
+  if (hasCode()) yield* runStreamingModel(chatStreamCore, messages, opts, 'stream');
+  else yield* chatStreamCore(messages, opts);
+}
+
+async function* chatStreamCore(messages, opts) {
   opts = { ...opts, [requestRoute]: getLlmRouteContext(opts) };
   messages = await compressLlmImageInputs(messages);
   yield* streamWithDefault(messages, opts, _chatStreamInner);
@@ -802,6 +830,7 @@ async function* _chatStreamInner(messages, opts) {
       temperature,
       stream: true,
     };
+    applyChatSampling(params, opts);
 
     const requestedEffort = normalizeThinkingEffort(thinkingEffort, 'low');
     const explicitOff = forceDisableThinking || requestedEffort === 'off';
@@ -872,6 +901,7 @@ async function* _chatStreamInner(messages, opts) {
     logResponse(llm, label, completion.content || '(empty)', reasoning, forcedMode ?? llm.thinkingMode);
     logUsage(label, usage);
     recordLlmCall(label, usage, { failed: completion.finishReason === 'content_filter' });
+    noteUsage(opts, messages, usage, 'stream', completion.finishReason);
     completionRecorded = true;
     console.log('═══════════════════════════════════════════════\n');
     const followup = await continueOnce({

@@ -43,7 +43,9 @@
 </template>
 
 <script setup>
+import { searchClothes } from '../../utils/clothingSearch.js'
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { changeCounter } from '../../stores/mods.js'
 import { getClothingLibrary, generateStudioClothingDraft } from '../../api/index.js'
 import LinsheModal from '../ui/LinsheModal.vue'
 import StudioInput from './StudioInput.vue'
@@ -54,6 +56,7 @@ const props = defineProps({ modelValue: Boolean, slotKey: { type: String, defaul
 const emit = defineEmits(['update:modelValue', 'applied', 'draft-change'])
 const visible = computed({ get: () => props.modelValue, set: value => { if (!value) cancel(); emit('update:modelValue', value) } })
 const catalog = ref({ categories: [], entries: [] }), loading = ref(false), loadError = ref('')
+let catalogVersion = -1
 const query = ref(''), category = ref('all'), subcategory = ref('all'), limit = ref(60)
 const scrollRoot = ref(null), loadSentinel = ref(null)
 let paging = false, disposed = false
@@ -76,7 +79,10 @@ const entryMap = computed(() => new Map(entries.value.map(entry => [entry.tag, e
 const categoryOptions = computed(() => [{ value: 'all', label: '全部分类' }, ...catalog.value.categories.filter(category => entries.value.some(entry => entry.categories.includes(category.value)))])
 const categoryEntries = computed(() => entries.value.filter(entry => category.value === 'all' || entry.categories.includes(category.value)))
 const subcategoryOptions = computed(() => [{ value: 'all', label: '全部子类' }, ...[...new Set(categoryEntries.value.flatMap(entry => entry.subcategories))].map(value => ({ value, label: value }))])
-const filtered = computed(() => { const term = query.value.trim().toLowerCase().replaceAll('_', ' '); return categoryEntries.value.filter(entry => (subcategory.value === 'all' || entry.subcategories.includes(subcategory.value)) && (!term || `${entry.label} ${entry.tag} ${entry.description}`.toLowerCase().replaceAll('_', ' ').includes(term))) })
+const filtered = computed(() => searchClothes(
+  categoryEntries.value.filter(entry => subcategory.value === 'all' || entry.subcategories.includes(subcategory.value)),
+  query.value,
+))
 const visibleEntries = computed(() => filtered.value.slice(0, limit.value))
 watch(category, () => { subcategory.value = 'all' })
 watch([query, category, subcategory], () => { limit.value = 60; if (scrollRoot.value) scrollRoot.value.scrollTop = 0 })
@@ -103,7 +109,8 @@ watch([scrollRoot, loadSentinel, () => props.modelValue], ([root, sentinel, open
 onBeforeUnmount(() => { disposed = true })
 async function loadCatalog() {
   loading.value = true; loadError.value = ''
-  try { catalog.value = await getClothingLibrary() } catch (err) { loadError.value = err.message } finally { loading.value = false }
+  const version = changeCounter.value
+  try { catalog.value = await getClothingLibrary(); catalogVersion = version } catch (err) { loadError.value = err.message } finally { loading.value = false }
 }
 // Clothing belongs to a shooting slot; changing its occupant must preserve this draft.
 watch([() => props.modelValue, () => props.slotKey], ([open]) => {
@@ -116,7 +123,7 @@ watch([() => props.modelValue, () => props.slotKey], ([open]) => {
   restoring = false
   query.value = ''; category.value = 'all'; subcategory.value = 'all'; limit.value = 60
   if (scrollRoot.value) scrollRoot.value.scrollTop = 0
-  if (!catalog.value.entries.length) void loadCatalog()
+  if (!catalog.value.entries.length || catalogVersion !== changeCounter.value) void loadCatalog()
 }, { immediate: true })
 function toggle(tag) {
   if (busy.value) return

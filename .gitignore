@@ -67,3 +67,9 @@ promos/
 # 测试运行时临时产物（audioTemp 等）；测试源码与夹具一律入库，避免新增测试被 ignore 后丢失
 agent-core/test/.tmp-*
 agent-core/test/**/*.log
+
+# 本机确认的扩展摘要和一次性确认码，禁止随项目或存档分享
+/agent-core/.mod-library/
+
+# 开发者本机的 Mod 工作目录
+/mods/local/

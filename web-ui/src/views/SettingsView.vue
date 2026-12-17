@@ -5,10 +5,23 @@
       <div class="header-meta">
         <span class="hint">修改即时生效，无需重启</span>
         <update-tag />
+        <span v-if="canManageMods === false" class="hint">请在运行邻舍的电脑上管理 Mod</span>
       </div>
     </div>
 
     <div class="settings-grid">
+      <router-link v-if="canManageMods" to="/settings/mods" class="card card-interactive mod-entry sheen">
+        <span class="memory-entry-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M9 5V3.5a2.5 2.5 0 0 1 5 0V5h4a1 1 0 0 1 1 1v4h1.5a2.5 2.5 0 0 1 0 5H19v5a1 1 0 0 1-1 1h-4v-1.5a2.5 2.5 0 0 0-5 0V21H4a1 1 0 0 1-1-1v-5h1.5a2.5 2.5 0 0 0 0-5H3V6a1 1 0 0 1 1-1Z" />
+          </svg>
+        </span>
+        <strong>Mod 管理</strong>
+        <span class="memory-entry-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg>
+        </span>
+      </router-link>
+      <mod-slot name="settings" />
       <!-- ComfyUI params: 对话配图 / 朋友圈配图 / 奇遇配图（Tab 切换） -->
       <div class="card comfy-params-card">
         <h3>画师串 & 分辨率</h3>
@@ -1302,12 +1315,14 @@ base
 </template>
 
 <script setup>
+import ModSlot from '../components/mods/ModSlot.vue'
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from '../../../agent-core/src/llm/modelCapabilities.js'
 import { validateVertexServiceAccount } from '../api/index.js'
 import { ref, reactive, computed, onMounted, inject, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import LocalDeploymentGuide from '../components/LocalDeploymentGuide.vue'
 import { copyTextToClipboard } from '../utils/clipboard.js'
+import { canManageMods } from '../stores/mods.js'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
@@ -3275,6 +3290,18 @@ function resetTestPrompts() {
   flex-direction: column;
 }
 .card-full { grid-column: 1 / -1; margin-top: 16px; }
+.card.mod-entry {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  color: var(--text-bright);
+  text-decoration: none;
+  font-size: var(--fs-md);
+}
+.mod-entry strong { flex: 1; font-weight: 600; }
+.mod-entry:hover .memory-entry-arrow { color: var(--accent); }
 .card h3 { font-size: 15px; color: var(--text-bright); margin-bottom: 12px; font-weight: 600; }
 .fl { font-size: 13px; font-weight: 600; color: var(--text-bright); display: block; margin-bottom: 2px; }
 .fd { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }

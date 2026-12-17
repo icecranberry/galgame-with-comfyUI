@@ -57,7 +57,36 @@ export function getSavedTheme() {
 export function applyTheme(id) {
   if (!isValidTheme(id)) id = 'warm'
   document.documentElement.dataset.theme = id
+  applyModPalette(id)
   try { localStorage.setItem(THEME_STORAGE_KEY, id) } catch { /* 隐私模式等场景忽略 */ }
+}
+
+let palette = {}
+let palettePaused = false
+const applied = new Set()
+function applyModPalette(id) {
+  const style = document.documentElement.style
+  for (const key of applied) style.removeProperty(key)
+  applied.clear()
+  if (palettePaused) return
+  for (const [key, color] of Object.entries(palette[id] || {})) {
+    if (!/^--[a-z0-9-]+$/.test(key) || !/^#[0-9a-f]{6}$/i.test(color)) continue
+    style.setProperty(key, color)
+    applied.add(key)
+    if (key === '--accent' || key === '--accent-2') {
+      const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
+      style.setProperty(key + '-rgb', rgb.join(', '))
+      applied.add(key + '-rgb')
+    }
+  }
+}
+export function setModPalette(colors) {
+  palette = colors || {}
+  applyModPalette(document.documentElement.dataset.theme)
+}
+export function suspendModPalette(paused) {
+  palettePaused = paused
+  applyModPalette(document.documentElement.dataset.theme)
 }
 
 // 应用主题模式：暖色 / 暗夜 / 按时间（auto 由当前本地时间决定实际主题）

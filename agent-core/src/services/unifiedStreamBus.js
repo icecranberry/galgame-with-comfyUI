@@ -1,3 +1,4 @@
+import { notifyCode } from '../mods/codeBus.js';
 /**
  * 统一 SSE 总线
  *
@@ -32,6 +33,7 @@ export function broadcast(eventType, data) {
     console.error(`[unifiedSSE] broadcast failed — JSON.stringify error for ${eventType}:`, e.message);
     return;
   }
+  if (!/^(?:town|game|trpg)(?:_|$)/.test(eventType)) notifyCode('stream', { eventType, data });
   for (const client of clients) {
     try {
       client.write(payload);

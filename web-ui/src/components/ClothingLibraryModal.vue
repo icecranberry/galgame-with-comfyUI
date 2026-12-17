@@ -81,7 +81,9 @@ v-for="item in visibleEntries" :key="item.tag" class="library-item" :class="{ 'i
 </template>
 
 <script setup>
+import { searchClothes } from '../utils/clothingSearch.js'
 import { ref, computed, watch, nextTick } from 'vue'
+import { changeCounter } from '../stores/mods.js'
 import * as api from '../api/index.js'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheButton from './ui/LinsheButton.vue'
@@ -104,6 +106,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'applied'])
 const visibleModel = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
 const catalog = ref({ categories: [], entries: [] })
+let catalogVersion = -1
 const loading = ref(false)
 const loadError = ref('')
 const query = ref('')
@@ -122,10 +125,12 @@ let filtering = false
 const { tags, brief, result, error, busy, createDraft, reset, cancel } = useClothingDraft(payload => (props.generateHandler || api.generateClothingAppearanceDraft)(payload), () => ({ characterId: props.characterId, basePrompt: props.basePrompt, scene: props.scene }))
 
 async function loadCatalog() {
+  const version = changeCounter.value
   loading.value = true
   loadError.value = ''
   try {
     catalog.value = await api.getClothingLibrary()
+    catalogVersion = version
     if (props.modelValue) restoreSelection()
   }
   catch (err) { loadError.value = err.message || '衣服库加载失败' }
@@ -144,15 +149,10 @@ const categoryOptions = computed(() => {
 const categoryEntries = computed(() => availableEntries.value.filter(entry => category.value === 'all' || entry.categories.includes(category.value)))
 const subcategoryOptions = computed(() => [{ value: 'all', label: '全部子类' }, ...[...new Set(categoryEntries.value.flatMap(entry => entry.subcategories))].map(value => ({ value, label: value }))])
 const filtered = computed(() => {
-  const search = query.value.trim().toLowerCase().replace(/_/g, ' ')
-  const entries = categoryEntries.value.filter(entry => (scope.value !== 'selected' || tags.value.includes(entry.tag)) && (subcategory.value === 'all' || entry.subcategories.includes(subcategory.value)) && (!search || `${entry.tag} ${entry.label} ${entry.description}`.toLowerCase().replace(/_/g, ' ').includes(search)))
-  if (!search) return entries
-  const score = entry => {
-    const tag = entry.tag.toLowerCase().replace(/_/g, ' ')
-    if (tag === search || entry.label === search) return 0
-    return `${tag} ${entry.label}`.toLowerCase().includes(search) ? 1 : 2
-  }
-  return entries.sort((a, b) => score(a) - score(b))
+  const entries = categoryEntries.value.filter(entry =>
+    (scope.value !== 'selected' || tags.value.includes(entry.tag))
+    && (subcategory.value === 'all' || entry.subcategories.includes(subcategory.value)))
+  return searchClothes(entries, query.value, { rank: true })
 })
 const visibleEntries = computed(() => filtered.value.slice(0, visibleCount.value))
 const hasMore = computed(() => visibleCount.value < filtered.value.length)
@@ -177,7 +177,7 @@ watch(listViewport, (viewport, _, onCleanup) => {
 watch(() => [props.modelValue, props.characterId, props.scene], ([open], previous) => {
   if (open) {
     reset(); clearFilters(); mobilePanel.value = 'browse'; resultMode.value = 'read'; visibleCount.value = BATCH_SIZE
-    if (!catalog.value.entries.length && !loading.value) loadCatalog()
+    if ((!catalog.value.entries.length || catalogVersion !== changeCounter.value) && !loading.value) loadCatalog()
     else if (catalog.value.entries.length) restoreSelection()
   } else if (previous?.[0]) cancel()
 }, { immediate: true })

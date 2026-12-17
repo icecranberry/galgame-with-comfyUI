@@ -1,11 +1,7 @@
 <template>
   <div class="memory-page">
     <header class="page-header">
-      <linshe-button class="back" variant="icon" size="lg" aria-label="返回系统设置" @click="router.push('/settings')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </linshe-button>
+      <settings-back-button />
       <div>
         <h2>聊天记忆</h2>
         <p>角色会整理你们聊过的重要内容，并在之后的对话中自然想起来。</p>
@@ -15,7 +11,17 @@
 
     <!-- 体检面板：把"当前生效的是哪套配置、缺什么、缺了会怎样、去哪里配"放在最前面，
          避免记忆出问题时只能靠猜（症状在别处，原因分散在四个开关 + 两套 provider + 向量服务） -->
-    <memory-health-panel class="health-panel" />
+    <memory-health-panel ref="healthPanel" class="health-panel">
+      <template #retry-failed>
+        <linshe-button
+          variant="secondary"
+          size="sm"
+          :loading="retrying"
+          :disabled="loading || reindexing"
+          @click="retryFailed"
+        >立即重试</linshe-button>
+      </template>
+    </memory-health-panel>
 
     <div v-if="loading" class="state-card">正在加载…</div>
     <template v-else>
@@ -333,7 +339,7 @@
 
 <script setup>
 import { defineAsyncComponent, computed, inject, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import SettingsBackButton from '../components/SettingsBackButton.vue'
 import LinsheSelect from '../components/ui/LinsheSelect.vue'
 import CollapseTransition from '../components/CollapseTransition.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
@@ -391,12 +397,14 @@ const memoryStatusOptions = [
 
 const MemorySky = defineAsyncComponent(() => import('../components/memorySky/MemorySky.vue'))
 const showMemorySky = ref(false)
-const router = useRouter()
 const confirmDialog = inject('confirm', null)
 const toast = inject('toast', null)
 const loading = ref(true)
 const saving = ref(false)
-const maintaining = ref(false)
+const healthPanel = ref(null)
+const reindexing = ref(false)
+const retrying = ref(false)
+const maintaining = computed(() => reindexing.value || retrying.value)
 const testingEmbedding = ref(false)
 const testingReranker = ref(false)
 const advancedOpen = ref(false)
@@ -753,24 +761,30 @@ async function testReranker() {
   finally { testingReranker.value = false }
 }
 async function reindex() {
-  maintaining.value = true
+  reindexing.value = true
   try {
     const result = await reindexMemories()
     notify(`已加入后台整理队列：${result.queued}/${result.total}`)
     await Promise.all([applyConfig(), memoriesQueried.value ? loadMemories() : Promise.resolve(), loadIndexJobs()])
   }
   catch (error) { notify(error.message, 'error') }
-  finally { maintaining.value = false }
+  finally { reindexing.value = false }
 }
 async function retryFailed() {
-  maintaining.value = true
+  if (maintaining.value) return
+  retrying.value = true
   try {
     const result = await retryFailedMemories()
     notify(`失败项已重新加入队列：${result.queued}/${result.total}`)
-    await Promise.all([applyConfig(), memoriesQueried.value ? loadMemories() : Promise.resolve(), loadIndexJobs()])
+    await Promise.all([
+      healthPanel.value?.load(),
+      refreshStats(),
+      loadIndexJobs(),
+      memoriesQueried.value && loadMemories(),
+    ])
   }
   catch (error) { notify(error.message, 'error') }
-  finally { maintaining.value = false }
+  finally { retrying.value = false }
 }
 
 onMounted(() => Promise.all([load(), loadConversationDirectory(), loadIndexJobs()]))
@@ -781,7 +795,6 @@ onMounted(() => Promise.all([load(), loadConversationDirectory(), loadIndexJobs(
 .page-header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
 .page-header h2 { margin: 0 0 4px; font-size: 24px; }
 .page-header p, .card p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
-.page-header .back { flex-shrink: 0; }
 .mode-badge { margin-left: auto; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .mode-badge.text { background: rgba(85, 130, 180, .14); color: #4677a8; }
 .mode-badge.hybrid { background: rgba(var(--accent-rgb), .16); color: var(--accent); }

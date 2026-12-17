@@ -1,3 +1,7 @@
+import { notifyCode } from '../mods/codeBus.js';
+import { randomUUID } from 'node:crypto';
+import { chatModBlock, retainedModBlock } from '../mods/prompts.js';
+import { chatSplitPolicy, historyMask, sceneTime } from '../mods/codeBindings.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
 /**
@@ -310,16 +314,17 @@ export function buildRecentGroupLogBlock(db, characterId, chatUserName) {
   const sections = [];
   for (const g of activeGroups) {
     const conversationId = groupConvId(g.id);
+    const mask = historyMask({ channel: 'group', conversationId, groupId: Number(g.id) });
     const lines = [];
 
     // 最近一次群聊摘要（该群自己的 rolling_summaries，与群引擎读法同口径）
     const summaryRow = db.prepare(`
-      SELECT summary FROM rolling_summaries
+      SELECT summary, end_msg_id FROM rolling_summaries
       WHERE conversation_id = ? AND end_msg_id > 0 AND checkpoint_version = 1
       ORDER BY end_msg_id DESC, id DESC LIMIT 1
     `).get(conversationId);
     const summaryText = String(summaryRow?.summary || '').trim();
-    if (summaryText) lines.push(`[群聊摘要]\n${summaryText}`);
+    if (summaryText && (!mask || mask.summary(summaryRow.end_msg_id))) lines.push(`[群聊摘要]\n${summaryText}`);
 
     const recent = db.prepare(`
       SELECT id, role, content FROM raw_messages
@@ -345,6 +350,7 @@ export function buildRecentGroupLogBlock(db, characterId, chatUserName) {
       if (prevRow && prevRow.role === 'user') cutoffId = prevRow.id;
     }
     const kept = recent
+      .filter(r => !mask || mask.keep(r))
       .filter(r => roundsSeen < PRIVATE_GROUP_LOG_MAX_ROUNDS || r.id >= cutoffId)
       .reverse();
     const logLines = kept.map(r => {
@@ -411,7 +417,7 @@ function formatGroupSummaryCoverage(db, conversationId, endId) {
   return `[摘要覆盖范围：${summaryTimeFormat.format(startAt * 1000)} 至 ${end}]`;
 }
 
-function buildTranscript(db, conversationId) {
+function buildTranscript(db, conversationId, mask) {
   const checkpoint = db.prepare(`
     SELECT id, end_msg_id, summary FROM rolling_summaries
     WHERE conversation_id = ? AND end_msg_id > 0 AND checkpoint_version = 1
@@ -455,7 +461,7 @@ function buildTranscript(db, conversationId) {
 
   // assistant raw 在生成前创建，轮尾时间取最后一条有正文的已落库发言。
   const raws = db.prepare(`
-    SELECT r.role, r.content, unixepoch(CASE r.role
+    SELECT r.id, r.role, r.content, unixepoch(CASE r.role
       WHEN 'user' THEN r.created_at
       WHEN 'assistant' THEN (
         SELECT m.created_at FROM messages m
@@ -471,6 +477,7 @@ function buildTranscript(db, conversationId) {
   const segments = [];
   let lastUserSpokenAt = null;
   for (const raw of raws) {
+    if (mask && !mask.keep(raw)) continue;
     if (raw.role === 'user') {
       segments.push(formatGroupUserMessage(raw.content));
       lastUserSpokenAt = raw.spokenAt;
@@ -487,7 +494,8 @@ function buildTranscript(db, conversationId) {
     }
     lastUserSpokenAt = null;
   }
-  return { transcript: segments.join('\n'), segments, checkpoint };
+  return { transcript: segments.join('\n'), segments,
+    checkpoint: checkpoint && mask && !mask.summary(checkpoint.end_msg_id) ? null : checkpoint };
 }
 
 /**
@@ -526,7 +534,7 @@ export function buildGroupContext(group, directiveBlocks = [], groupTranscript) 
     content: `<group_transcript>\n${transcript || ''}\n</group_transcript>`,
   });
 
-  const directive = [`<time_context>${getTimeTag()}</time_context>`, ...directiveBlocks].filter(Boolean).join('\n');
+  const directive = [`<time_context>${getTimeTag(sceneTime())}</time_context>`, ...directiveBlocks].filter(Boolean).join('\n');
   const worldRulePrefix = getWorldSetting()
     ? '请遵循 <world_setting> 中的世界观设定。\n\n'
     : '';
@@ -747,6 +755,7 @@ async function generateGroupImage(group, speaker, prompt, targetMsgId, emit, opt
       ? { width: config.comfyui.momentsWidth, height: config.comfyui.momentsHeight }
       : {};
     const result = await generateImage(preparedPrompt, {
+      modSubjects: { scene: 'group', ids: [speaker.id, ...matchedCharacters.map(c => c.id)] },
       ragQuery: options.ragQuery,
       scene: 'group',
       workflowScene: 'group',
@@ -1063,9 +1072,20 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
     directiveBlocks.push(`本轮安排至少一个合适的角色发一张图（配合话题的照片/自拍/表情包）。`);
   }
 
-  const groupTranscript = buildTranscript(db, conversationId);
+  const history = db.prepare('SELECT id,role,content FROM (SELECT id,role,content FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1000) ORDER BY id').all(conversationId);
+  const latest = history.at(-1);
+  const mask = historyMask({ channel: 'group', conversationId, groupId: Number(groupId),
+    memberIds: group.members.map(m => Number(m.id)) }, trigger === 'user' && latest?.role === 'user' ? latest.id : undefined);
+  const groupTranscript = buildTranscript(db, conversationId, mask);
+  const modTurnId = randomUUID();
+  let modBlock = '';
+  if (trigger === 'user') {
+    modBlock = chatModBlock({ channel: 'group', text: userMessage, hour: sceneTime().getHours(), turnId: modTurnId,
+      groupId: Number(groupId), conversationId, memberIds: group.members.map(m => Number(m.id)) });
+    if (modBlock) directiveBlocks.push(modBlock);
+  }
   const originalMsgs = buildGroupContext(group, directiveBlocks, groupTranscript);
-  const loreHistory = db.prepare('SELECT id,role,content FROM (SELECT id,role,content FROM raw_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1000) ORDER BY id').all(conversationId);
+  const loreHistory = mask ? history.filter(mask.keep) : history;
   const groupPersonaIndex = originalMsgs.findIndex(m=>m.role==='system' && m.content.startsWith('<group_info>'));
   const groupPersona = originalMsgs[groupPersonaIndex]?.content || '';
   // 群名片含生效服装，稳定世界书最迟放在群名片之前。思考强度 low，保持自然接话节奏。
@@ -1084,6 +1104,8 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
   const written = [];       // 已写入的 messages 行（含 speaker；分句后每段一条）
   let partial = false;
   const rawLines = [];      // 回填 raw 用（每个剧本行一条，图片行已补齐角色前缀）
+  const speakerLines = [];  // 扩展按角色 ID 关联发言，避免用重名昵称反查。
+  const splitPolicy = chatSplitPolicy('group');
   const imagePromises = [];
   let buffer = '';
   let pendingBraceLine = '';
@@ -1180,7 +1202,8 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
     }
     lineCount++;
     rawLines.push(`[${parsed.speaker.display_name}]: ${parsed.text}`);
-    const segments = splitText(parsed.text);
+    speakerLines.push({ characterId: Number(parsed.speaker.id), text: parsed.text });
+    const segments = splitText(parsed.text, splitPolicy);
     const segs = segments.length > 0 ? segments : [parsed.text];
     for (const seg of segs) {
       // 与私聊一致：句中/句首 [表情] 标记删除，命中说话人表情包的 URL 挂到本条气泡
@@ -1248,6 +1271,10 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
   if (rawContent) {
     db.prepare(`UPDATE raw_messages SET content = ? WHERE id = ?`).run(rawContent, rawId);
     lorebookTurn.commit();
+    notifyCode('chat.saved', { channel: 'group', conversationId, groupId: Number(groupId),
+      rawId, text: rawContent, partial, trigger, speakerLines, userMessage,
+      turnId: modTurnId, modBlock: retainedModBlock(msgs, modBlock),
+      memberIds: group.members.map(m => Number(m.id)) });
   } else {
     db.prepare(`DELETE FROM raw_messages WHERE id = ?`).run(rawId);
   }

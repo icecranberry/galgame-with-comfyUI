@@ -1,4 +1,5 @@
 import { createLorebookRepository } from '../../db/lorebookRepository.js';
+import { loreSignature, withModLore } from '../../mods/lore.js';
 import { estimateTokens, hash, normalizeSettings } from './engine.js';
 import { runLorebookTask } from './workerClient.js';
 import { classifyCacheEntry } from './cachePolicy.js';
@@ -15,7 +16,9 @@ export async function prepareLorebook(messages, options = {}) {
   const world = options.worldId ? db.prepare('SELECT * FROM world_settings WHERE id=?').get(options.worldId) : getActiveWorldSetting();
   // An explicitly selected empty world is still allowed to own a lorebook. Disturb hideWorld suppresses both.
   if (!world || (!options.worldId && isWorldSettingHidden())) return withoutBook();
-  const savedBook = options.book || repo.get(world.id);
+  const original = options.book || repo.get(world.id);
+  const overlay = !/^(?:game|town|image:trpg):/.test(options.scope || '');
+  const savedBook = overlay ? withModLore(world.id, original) : original;
   if (!savedBook?.enabled) return withoutBook();
   const book = { ...savedBook, settings: normalizeSettings(savedBook.settings) };
   const text = m => typeof m.content === 'string' ? m.content : (m.content || []).filter(p=>p.type==='text').map(p=>p.text).join('\n');
@@ -39,7 +42,7 @@ export async function prepareLorebook(messages, options = {}) {
     characterDescription: options.characterDescription || personaTexts.join('\n'), characterPersonality:present.map(c=>c.short_prompt).filter(Boolean).join('\n'), personaDescription: config.user.persona || '',
     characterDepthPrompt: world.content || '', creatorNotes:world.content || '',
     scenario: options.scenario || world.content || '', trigger: options.trigger || 'normal', step: options.step ?? history.length,
-    ...options,
+    ...options, modSources: book.modSources,
   };
   const scope = options.scope; const turnKey = options.turnKey;
   const previous = scope ? repo.previous(book.worldId,scope,context.step,book.revision) : {};
@@ -49,7 +52,7 @@ export async function prepareLorebook(messages, options = {}) {
     return { ...withoutBook(), activation: { entries:[], trace:[], warnings:[warning], tokens:0, budget:0, nextState:previous },
       report: { worldId:book.worldId, name:book.name, revision:book.revision, placements:[], trace:[], warnings:[warning], tokens:0, budget:0 } };
   };
-  let activation = scope && turnKey ? repo.snapshot(book.worldId,scope,turnKey,book.revision) : null;
+  let activation = scope && turnKey ? repo.snapshot(book.worldId,scope,turnKey,book.revision,book.modSignature) : null;
   if (!activation) {
     if (book.settings.vectorAll || Object.values(book.document.entries).some(e=>e.vectorized && !e.disable)) {
       try {
@@ -72,12 +75,20 @@ export async function prepareLorebook(messages, options = {}) {
   try { injected = activation.entries.some(entry => entry.content.trim()) ? await apply(messages) : {messages, placements:[], warnings:activation.warnings}; }
   catch (error) { return failed(error); }
   const report = { worldId:book.worldId, name:book.name, revision:book.revision, fingerprint:activation.fingerprint, budget:activation.budget, tokens:activation.tokens, trace:activation.trace, placements:injected.placements, warnings:injected.warnings, stablePrefixHash:injected.stablePrefixHash, stableLoreHash:injected.stableLoreHash };
+  if (book.modSignature) {
+    report.modSignature = book.modSignature;
+    report.modSources = book.modSources;
+  }
   let valid = true;
   return { messages:injected.messages, report, activation, async reapply(nextMessages) {
     if (!activation.entries.some(entry => entry.content.trim())) return nextMessages;
     try { return (await apply(nextMessages)).messages; }
     catch (error) { valid = false; report.warnings.push(`世界书重新注入失败：${error.message}`); console.warn('[lorebook]', report.warnings.at(-1)); return nextMessages; }
-  }, commit() { if (valid && !options.dryRun && scope && turnKey) repo.commit(book,scope,turnKey,context.step,activation); } };
+  }, commit() {
+    if (valid && !options.dryRun && scope && turnKey && (!overlay || (book.modSignature ?? '') === loreSignature(world.id))) {
+      repo.commit(book,scope,turnKey,context.step,activation);
+    }
+  } };
 }
 
 export async function chatSync(messages, opts = {}) {

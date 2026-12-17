@@ -1,18 +1,22 @@
 <template>
   <router-view v-if="route.meta.standingDisplay || route.meta.gamePlayer" :key="route.meta.gamePlayer ? route.params.gameId : undefined" />
   <App v-else />
+  <ModSlot v-if="!route.meta.standingDisplay && !route.meta.gamePlayer && !/^\/(games?|town)(\/|$)/.test(route.path)" name="app" :context="{ path: route.path }" />
   <ExpressionStandingManager v-if="standingPanel" :open="standingOpen" :player="standingPanel.player" :character="standingPanel.character" @close="closeStandingPanel" />
   <ConfirmDialog v-if="standingPanel" ref="standingConfirm" />
 </template>
 <script setup>
-import { defineAsyncComponent, provide, ref, shallowRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
+import { observeMods } from './stores/mods.js'
+import { useRoute, useRouter } from 'vue-router'
+import ModSlot from './components/mods/ModSlot.vue'
 import App from './App.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import { listCharacters } from './api/index.js'
 
 const ExpressionStandingManager = defineAsyncComponent(() => import('./components/ExpressionStandingManager.vue'))
 const route = useRoute()
+onBeforeUnmount(observeMods(useRouter()))
 const standingPanel = shallowRef(null), standingOpen = ref(false)
 const standingConfirm = ref(null)
 
