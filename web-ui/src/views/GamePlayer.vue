@@ -32,10 +32,12 @@ import { gameRequest } from '../api/games.js'
 import { catalogPrintRecord, catalogThumbnail } from '../games/holoPrintCache.js'
 import { createHoloArtworkLoader } from '../games/holoArtworkLoader.js'
 import { useSettingsStore } from '../stores/settings.js'
+import { claimTitle } from '../utils/documentTitle.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
 import { useStandingGravity } from '../composables/useStandingGravity.js'
 const route = useRoute(), router = useRouter(), frame = ref(null), game = ref(null), error = ref('')
+claimTitle(() => game.value?.name)
 const openGameStandings = inject('openGameStandings')
 const base = `/${encodeURIComponent(route.params.gameId)}`, abort = new AbortController()
 const holoArtwork = createHoloArtworkLoader(abort.signal)
