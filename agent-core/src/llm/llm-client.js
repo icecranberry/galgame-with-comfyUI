@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { createVertexClient, clearVertexTokenCache, vertexBaseURL } from './vertex-client.js';
-import { randomUUID, createHash } from 'node:crypto';
-import { config, getProfileConnection, updateFreeEggEnabled, FREE_EGG_MODELS } from '../config.js';
+import { createHash } from 'node:crypto';
+import { config, getProfileConnection } from '../config.js';
 import { compressLlmImageInputs } from '../services/llmImageInput.js';
 import { acquireSlot, releaseSlot } from '../services/llmConcurrency.js';
 import { recordLlmCall } from '../services/llmTelemetry.js';
@@ -19,7 +19,7 @@ const _limitEnabled = () => config.features.serializeBackgroundLLM;
 // 只有显式绑定的 OpenAI 兼容配置才加载生图优先模块，其他调用直接使用原客户端。
 function createProfileCompletion(client, llm, params, options, interactive) {
   const id = process.env.LLM_IMAGE_PRIORITY_PROFILE_ID?.trim();
-  if (id && llm.profileId === id && !llm.freeEgg && llm.connectionType === 'openai') {
+  if (id && llm.profileId === id && llm.connectionType === 'openai') {
     return import('./imagePriority.js').then(({ dispatch }) => dispatch(client, llm, params, options, interactive));
   }
   return client.chat.completions.create(params, options);
@@ -28,14 +28,13 @@ function createProfileCompletion(client, llm, params, options, interactive) {
 // Captured once for a turn with tool continuations or format retries. Only internal callers
 // can carry this symbol; request options sent to the provider never contain connection details.
 const requestRoute = Symbol('llmRequestRoute');
-const ownRoute = Symbol('llmConfiguredRoute');
 const defaultRoute = Symbol('llmDefaultRoute');
 
 function snapshotConnection(source) {
   return {
     connectionType: source.connectionType, baseURL: source.baseURL, apiKey: source.apiKey,
     model: source.model, maxTokens: source.maxTokens, thinkingMode: source.thinkingMode,
-    headers: source.headers, extraBody: source.extraBody, freeEgg: Boolean(source.freeEgg),
+    headers: source.headers, extraBody: source.extraBody,
     vertexRegion: source.vertexRegion, vertexServiceAccount: source.vertexServiceAccount,
     mergeMessages: source.mergeMessages ?? config.features.mergeMessages,
   };
@@ -53,8 +52,7 @@ export function captureLlmRoute(id = '') {
   const overrideId = featureProfile || moduleProfile || legacyProfile;
   const selected = overrideId ? getProfileConnection(overrideId) : null;
   const usableOverride = selected && (overrideId === activeProfileId || canRestoreStoredLlmProfile(selected));
-  const defaultConnection = config.llm.freeEgg
-    ? Object.assign(Object.create(config.llm), { freeEgg: false }) : config.llm;
+  const defaultConnection = config.llm;
   const defaultSnapshot = {
     ...snapshotConnection(defaultConnection), featureId, rawFeatureId, profileId: activeProfileId || '默认配置',
     profileName: defaultConnection.profileName || activeProfileId || '默认配置', bindingSource: '全局',
@@ -62,16 +60,12 @@ export function captureLlmRoute(id = '') {
     queueLegacyInteractive: Boolean(bindings?.queueLegacyInteractive),
   };
   if (overrideId && !usableOverride) console.warn(`[llm] ${rawFeatureId} 的模型配置不可用，使用全局默认配置`);
-  const configured = usableOverride ? {
+  const llm = usableOverride ? {
     ...defaultSnapshot, ...snapshotConnection(overrideId === activeProfileId ? defaultConnection : selected),
     profileId: overrideId, profileName: selected.profileName || overrideId,
     bindingSource: featureProfile ? '功能' : moduleProfile ? '模块' : '快慢迁移',
     ...(overrideId !== activeProfileId ? { [defaultRoute]: defaultSnapshot } : {}),
   } : defaultSnapshot;
-  const llm = config.llm.freeEgg ? {
-    ...configured, ...snapshotConnection(config.llm), profileId: '免费鸡蛋', profileName: '免费鸡蛋',
-    bindingSource: '临时覆盖', queueLegacyInteractive: false, [ownRoute]: configured, [defaultRoute]: defaultSnapshot,
-  } : configured;
   return { featureId: rawFeatureId, [requestRoute]: llm };
 }
 
@@ -84,7 +78,7 @@ export function getLlmRouteContext(opts = {}) {
   // original task owns its captured connection across tools and retries.
   if (captured && (captured.rawFeatureId ?? captured.featureId) === rawFeatureId
     && canonicalFeatureId(captured.featureId) === canonicalFeatureId(rawFeatureId)) {
-    return captured.freeEgg && !config.llm.freeEgg ? captured[ownRoute] : captured;
+    return captured;
   }
   return captureLlmRoute(opts.featureId)[requestRoute];
 }
@@ -198,8 +192,7 @@ export async function* chatAgentStream(messages, opts = {}) {
 
 async function* chatAgentStreamInner(messages, opts) {
   const { tools = [], toolChoice = 'auto', terminalTool, signal, label = '神说', requestId, forceThinking = true, forceThinkingMode, thinkingEffort = 'low', temperature = 0.72, requestBudget, response_format } = opts;
-  const route = getLlmRouteContext(opts);
-  const llm = { ...route, model: route.freeEgg ? freeEggCandidates()[0] : route.model };
+  const llm = { ...getLlmRouteContext(opts) };
   messages = applyRouteSystemRules(messages, llm);
   if (!llm.model) throw new Error('请先配置支持思考与工具调用的模型');
   const effort = normalizeThinkingEffort(thinkingEffort, 'low');
@@ -378,20 +371,14 @@ const clients = new Map();
 function getClient(llm) {
   const key = llm.profileId;
   const signature = JSON.stringify([llm.connectionType, llm.baseURL, llm.apiKey, llm.headers,
-    llm.vertexServiceAccount, llm.vertexRegion, llm.freeEgg]);
+    llm.vertexServiceAccount, llm.vertexRegion]);
   const cached = clients.get(key);
   if (cached?.signature === signature) return cached.client;
   let client;
   if (llm.connectionType === 'vertexai') {
     client = createVertexClient(llm);
   } else {
-    const opts = { baseURL: llm.baseURL, apiKey: llm.apiKey, defaultHeaders: llm.headers };
-    if (llm.freeEgg) {
-      const sessionId = randomUUID();
-      opts.apiKey = sessionId;
-      opts.defaultHeaders = { Authorization: null, 'x-opencode-session': sessionId, ...llm.headers };
-    }
-    client = new OpenAI(opts);
+    client = new OpenAI({ baseURL: llm.baseURL, apiKey: llm.apiKey, defaultHeaders: llm.headers });
   }
   clients.set(key, { signature, client });
   return client;
@@ -400,39 +387,6 @@ function getClient(llm) {
 export function resetClient() {
   clients.clear();
   clearVertexTokenCache();
-}
-
-// ── 免费鸡蛋模型轮换：按 deepseek → MiMo → Hy3 依次请求，每个模型只请求一次；
-//    本轮（本次开启期间）失败过的模型记在内存里，后续请求直接跳过。
-//    全部模型都失败后关闭鸡蛋，并用恢复后的自有配置立即重发当前请求 ──
-let _freeEggFailedModels = new Set();
-
-/** 手动开关鸡蛋时清空本轮失败模型记录，下次开启重新从 deepseek 开始 */
-export function resetFreeEggFailureCount() {
-  _freeEggFailedModels.clear();
-}
-
-function freeEggCandidates() {
-  return FREE_EGG_MODELS.filter(model => !_freeEggFailedModels.has(model));
-}
-
-/**
- * 记录本轮免费鸡蛋中失败的模型；全部模型都失败时关闭鸡蛋并重置客户端。
- * @returns {boolean} true 表示本轮可用模型已全部失败，调用方应改用自有配置重发
- */
-function recordFreeEggFailure(model, err) {
-  if (!config.llm.freeEgg) return false;
-  _freeEggFailedModels.add(model);
-  const msg = err?.message || String(err || '');
-  console.warn(`[free-egg] 模型 ${model} 失败，本轮免费鸡蛋不再使用：${msg}`);
-  if (_freeEggFailedModels.size >= FREE_EGG_MODELS.length) {
-    updateFreeEggEnabled(false);
-    resetClient();
-    _freeEggFailedModels.clear();
-    console.warn(`[free-egg] 本轮可用免费模型已全部失败，已自动关闭每日免费鸡蛋，改用自有 LLM 配置（最后错误：${msg}）`);
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -489,57 +443,17 @@ function mergeConsecutiveRoles(messages) {
   return merged;
 }
 
-/** 免费鸡蛋同步请求：依次尝试本轮尚未失败过的免费模型，每个模型只请求一次 */
-async function _chatSyncFreeEgg(messages, opts) {
-  throwIfSyncAborted(opts.signal);
-  const candidates = freeEggCandidates();
-  if (candidates.length === 0) {
-    const err = new Error('free egg: all models already failed in this session');
-    err.__freeEggFailover = true;
-    throw err;
-  }
-  let lastError = null;
-  for (const model of candidates) {
-    throwIfSyncAborted(opts.signal);
-    if (!config.llm.freeEgg) {
-      lastError = lastError || new Error('free egg disabled');
-      lastError.__freeEggFailover = true;
-      throw lastError;
-    }
-    try {
-      return await _chatSyncInner(messages, { ...opts, model, retries: 0 });
-    } catch (err) {
-      throwIfSyncAborted(opts.signal, err);
-      if (opts.freeEggFailover === false || isBlockedError(err)) throw err;
-      lastError = err;
-      if (recordFreeEggFailure(model, err)) {
-        err.__freeEggFailover = true;
-        throw err;
-      }
-    }
-  }
-  throwIfSyncAborted(opts.signal);
-  if (config.llm.freeEgg) {
-    updateFreeEggEnabled(false);
-    resetClient();
-    _freeEggFailedModels.clear();
-  }
-  lastError.__freeEggFailover = true;
-  throw lastError;
-}
-
 /**
  * 非流式聊天（用于摘要、实体抽取、情绪评估等任务）
- * 免费模型耗尽后恢复原功能配置。功能配置请求失败时再用全局默认模型重发。
+ * 功能配置请求失败时再用全局默认模型重发。
  * @param {number} opts.retries - 最大重试次数（默认 2，共 3 次尝试）
  * @param {number} opts.retryDelay - 初始重试延迟 ms（默认 1000，指数退避 ×2）
- * @param {AbortSignal} opts.signal - 覆盖排队、退避、请求与免费模型切换；取消后不再重发
+ * @param {AbortSignal} opts.signal - 覆盖排队、退避、请求；取消后不再重发
  * @param {number} opts.timeout - SDK 单次请求超时 ms（不含排队）；缺省沿用 SDK 默认
  * @param {number} opts.maxRetries - SDK 内部重试次数；与外层 retries 独立，缺省不变
  * @param {boolean} opts.returnMeta - true 时返回 { content, finishReason }（判断是否被服务端长度限制截断）；缺省仍只返回 content 字符串
- * @param {boolean} opts.freeEggFailover - false 禁止免费模型轮换/回退自有端点，缺省保持旧行为
  * @param {boolean} opts.interactive - 交互任务可绕过后台队列；独立于功能选择的 LLM 配置。
- * 单次请求用 { signal, timeout: 10000, retries: 0, maxRetries: 0, freeEggFailover: false }。
+ * 单次请求用 { signal, timeout: 10000, retries: 0, maxRetries: 0 }。
  */
 export async function chatSync(messages, opts = {}) {
   throwIfSyncAborted(opts.signal);
@@ -553,22 +467,10 @@ export async function chatSync(messages, opts = {}) {
   messages = await compressLlmImageInputs(messages);
   let result;
   try {
-    if (opts[requestRoute].freeEgg) {
-      try {
-        result = await _chatSyncFreeEgg(messages, opts);
-      } catch (err) {
-        throwIfSyncAborted(opts.signal, err);
-        if (!err?.__freeEggFailover || opts.freeEggFailover === false) throw err;
-        console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'sync'})`);
-        opts = { ...opts, [requestRoute]: opts[requestRoute][ownRoute] };
-        result = await _chatSyncInner(messages, opts);
-      }
-    } else {
-      result = await _chatSyncInner(messages, opts);
-    }
+    result = await _chatSyncInner(messages, opts);
   } catch (err) {
     throwIfSyncAborted(opts.signal, err);
-    const fallback = !opts[requestRoute].freeEgg && defaultRequestOptions(opts, err);
+    const fallback = defaultRequestOptions(opts, err);
     if (!fallback) throw err;
     result = await _chatSyncInner(messages, fallback);
   }
@@ -621,7 +523,7 @@ async function syncRetryDelay(ms, signal) {
 
 /**
  * 用当前或表单中的 LLM 配置发一次最小对话请求，用于设置页的连接测试。
- * 不修改全局 config，也不走免费鸡蛋/并发队列，避免影响真实聊天请求。
+ * 不修改全局 config，不占用并发队列，避免影响真实聊天请求。
  */
 export async function testLlmConnection({ profileId, baseURL = config.llm.baseURL, apiKey = config.llm.apiKey, model = config.llm.model, maxTokens = config.llm.maxTokens, thinkingMode = config.llm.thinkingMode, headers = {}, extraBody = {}, connectionType = config.llm.connectionType, vertexServiceAccount = config.llm.vertexServiceAccount, vertexRegion = config.llm.vertexRegion } = {}) {
   if (connectionType === 'magpie') {
@@ -646,7 +548,7 @@ export async function testLlmConnection({ profileId, baseURL = config.llm.baseUR
 
   const clientOptions = {
     baseURL: effectiveBaseURL,
-    apiKey: effectiveApiKey || 'free-egg',
+    apiKey: effectiveApiKey || 'no-key',
     timeout: 15000,
     maxRetries: 0,
   };
@@ -851,51 +753,6 @@ async function _chatSyncInner(messages, opts) {
   }
 }
 
-/** 免费鸡蛋流式请求：依次尝试本轮尚未失败过的免费模型，每个模型只请求一次 */
-async function* _chatStreamFreeEgg(messages, opts) {
-  const candidates = freeEggCandidates();
-  if (candidates.length === 0) {
-    const err = new Error('free egg: all models already failed in this session');
-    err.__freeEggFailover = true;
-    throw err;
-  }
-  let lastError = null;
-  for (const model of candidates) {
-    if (!config.llm.freeEgg) {
-      lastError = lastError || new Error('free egg disabled');
-      lastError.__freeEggFailover = true;
-      throw lastError;
-    }
-    // attemptYielded 必须声明在 try 之外：catch 块要读它。
-    // 原先写在 try 内，let 的块作用域使 catch 里的读取必然抛 ReferenceError，
-    // 于是"已输出内容就不再换模型"的守卫从未生效，真实错误也被替换成 "attemptYielded is not defined"。
-    let attemptYielded = false;
-    try {
-      for await (const delta of _chatStreamInner(messages, { ...opts, model })) {
-        attemptYielded = true;
-        yield delta;
-      }
-      return;
-    } catch (err) {
-      if (isBlockedError(err)) throw err;
-      lastError = err;
-      if (recordFreeEggFailure(model, err)) {
-        err.__freeEggFailover = true;
-        throw err;
-      }
-      // 已输出过内容时不再换模型，避免同一回复拼接两段不同模型的输出
-      if (attemptYielded) throw err;
-    }
-  }
-  if (config.llm.freeEgg) {
-    updateFreeEggEnabled(false);
-    resetClient();
-    _freeEggFailedModels.clear();
-  }
-  lastError.__freeEggFailover = true;
-  throw lastError;
-}
-
 /**
  * 流式聊天（用于对话）
  * 首段内容发出前允许按配置回退，已开始的回复不重放。
@@ -904,21 +761,7 @@ async function* _chatStreamFreeEgg(messages, opts) {
 export async function* chatStream(messages, opts = {}) {
   opts = { ...opts, [requestRoute]: getLlmRouteContext(opts) };
   messages = await compressLlmImageInputs(messages);
-  if (!opts[requestRoute].freeEgg) {
-    yield* streamWithDefault(messages, opts, _chatStreamInner);
-    return;
-  }
-  let anyYielded = false;
-  try {
-    for await (const delta of _chatStreamFreeEgg(messages, opts)) {
-      anyYielded = true;
-      yield delta;
-    }
-  } catch (err) {
-    if (!err?.__freeEggFailover || anyYielded || opts.signal?.aborted) throw err;
-    console.warn(`[free-egg] ▸ 立即改用自有配置重发本次请求 (${opts.label || 'stream'})`);
-    yield* streamWithDefault(messages, { ...opts, [requestRoute]: opts[requestRoute][ownRoute] }, _chatStreamInner);
-  }
+  yield* streamWithDefault(messages, opts, _chatStreamInner);
 }
 
 async function* _chatStreamInner(messages, opts) {

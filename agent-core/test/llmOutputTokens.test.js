@@ -12,9 +12,7 @@ import registerTrpgPlugin from '../../games/official/trpg-simulator/server/index
 const stub = source => `data:text/javascript,${encodeURIComponent(source)}`;
 const configModule = stub(`
   export const config = { llm: {}, llmRouting: {}, features: {} };
-  export function getProfileConnection() { return config.llm; }
-  export const FREE_EGG_MODELS = ['free-test'];
-  export function updateFreeEggEnabled(enabled) { config.llm.freeEgg = enabled; }
+  export function getProfileConnection(id) { return config.profiles?.[id] ?? config.llm; }
 `);
 const { config } = await import(configModule);
 const presetModule = stub(`
@@ -67,7 +65,7 @@ test('招募强制思考覆盖配置，开启被拒绝才按原设置重发一�
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { client.resetClient(); await new Promise(resolve => server.close(resolve)); });
-  Object.assign(config.llm, { connectionType: 'openai', freeEgg: false,
+  Object.assign(config.llm, { connectionType: 'openai',
     baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'local-fixture',
     model: 'test-model', maxTokens: 8192, headers: {}, extraBody: {} });
   client.resetClient();
@@ -163,7 +161,7 @@ test('私聊各模式的 tool_choice 透传到实际 HTTP 请求且工具定义�
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { client.resetClient(); await new Promise(resolve => server.close(resolve)); });
-  Object.assign(config.llm, { connectionType: 'openai', freeEgg: false,
+  Object.assign(config.llm, { connectionType: 'openai',
     baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'local-fixture', model: 'test-model',
     maxTokens: 8192, thinkingMode: 'disabled', headers: {}, extraBody: { tool_choice: 'required', tools: [] } });
   client.resetClient();
@@ -185,7 +183,7 @@ test('shared sync, stream and connection-test entry points route Vertex requests
   t.mock.method(console, 'log', () => {});
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   Object.assign(config.llm, {
-    connectionType: 'vertexai', vertexRegion: 'global', freeEgg: false,
+    connectionType: 'vertexai', vertexRegion: 'global',
     vertexServiceAccount: JSON.stringify({ type: 'service_account', project_id: 'fixture', client_email: 'test@example.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }),
     model: 'gemini-2.5-pro', maxTokens: 65536, thinkingMode: 'omit', headers: {}, extraBody: {},
   });
@@ -452,20 +450,26 @@ test('all LLM request paths use the configured output allowance', async t => {
     } finally { presetState.active=null; config.features.mergeMessages=false; }
   });
 
-  await t.test('free model and fallback requests use their effective configuration', async () => {
-    config.llm.freeEgg = true;
-    client.resetClient();
-    client.resetFreeEggFailureCount();
-    failRequests = 1;
-    const start = requests.length;
-    assert.equal(await client.chatSync(messages, { retries: 0, maxRetries: 0 }), reply);
-    assert.deepEqual(requests.slice(start).map(p => p.model), ['free-test', 'test-model']);
-    requests.slice(start).forEach(params => assertAllowance(params));
-    config.llm.freeEgg = true;
-    client.resetClient();
-    await stream();
-    assert.equal(requests.at(-1).model, 'free-test');
-    assertAllowance(requests.at(-1));
+  await t.test('assigned model and default fallback use their own output limits', async () => {
+    const savedRouting = config.llmRouting;
+    config.profiles = { feature: { ...config.llm, model: 'feature-test', maxTokens: 32768 } };
+    config.llmRouting = { activeProfileId: 'main', bindings: { moduleProfiles: { moments: 'feature' } } };
+    try {
+      const opts = { featureId: 'moments.post', retries: 0, maxRetries: 0 };
+      failRequests = 1;
+      const start = requests.length;
+      assert.equal(await client.chatSync(messages, opts), reply);
+      assert.deepEqual(requests.slice(start).map(p => p.model), ['feature-test', 'test-model']);
+      assertAllowance(requests[start], 32768);
+      assertAllowance(requests[start + 1]);
+      await stream(opts);
+      assert.equal(requests.at(-1).model, 'feature-test');
+      assertAllowance(requests.at(-1), 32768);
+    } finally {
+      config.llmRouting = savedRouting;
+      delete config.profiles;
+      client.resetClient();
+    }
   });
 });
 
@@ -494,7 +498,7 @@ test('native tool stream logs requests, tool calls, usage and partial failures w
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { client.resetClient(); await new Promise(resolve => server.close(resolve)); });
-  Object.assign(config.llm, { connectionType: 'openai', freeEgg: false, baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'secret-must-not-be-logged', model: 'test-model', maxTokens: 8192, extraBody: {}, headers: {} });
+  Object.assign(config.llm, { connectionType: 'openai', baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'secret-must-not-be-logged', model: 'test-model', maxTokens: 8192, extraBody: {}, headers: {} });
   client.resetClient();
   const telemetry = await import(imports['../services/llmTelemetry.js']);
   const before = telemetry.calls.length;
@@ -570,7 +574,7 @@ test('thinkingEffort 分级、全局关闭护栏、多提供商映射、关键�
   });
   const baseURL = `http://127.0.0.1:${server.address().port}/v1`;
   Object.assign(config.llm, {
-    connectionType: 'openai', freeEgg: false, baseURL, apiKey: 'fixture-key',
+    connectionType: 'openai', baseURL, apiKey: 'fixture-key',
     model: 'test-model', maxTokens: 8192, thinkingMode: 'disabled', headers: {}, extraBody: {},
   });
   client.resetClient();

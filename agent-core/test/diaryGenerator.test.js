@@ -21,7 +21,6 @@ const { config } = await import('../src/config.js');
 config.dbPath = ':memory:';
 // fetch 拦不住 OpenAI SDK 自带的 undici 连接，这里把 LLM 指到一个没人监听的本地端口，
 // 让「生成必然失败」既快又完全不产生真实网络请求（代价约 3s 退避）。
-config.llm.freeEgg = false;
 config.llm.baseURL = 'http://127.0.0.1:9/';
 config.llm.apiKey = 'diary-test-key';
 

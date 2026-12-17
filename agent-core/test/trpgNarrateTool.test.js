@@ -31,7 +31,7 @@ function sseServer(t, responses) {
 
 function useConnection(t, baseURL) {
   const previous = { ...config.llm };
-  Object.assign(config.llm, { connectionType: 'openai', freeEgg: false, baseURL,
+  Object.assign(config.llm, { connectionType: 'openai', baseURL,
     apiKey: 'fixture', model: 'fixture', maxTokens: 2048, thinkingMode: 'disabled', headers: {}, extraBody: {} });
   t.after(() => Object.assign(config.llm, previous));
 }

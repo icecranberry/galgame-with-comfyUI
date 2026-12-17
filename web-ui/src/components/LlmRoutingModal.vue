@@ -7,7 +7,7 @@
       <div class="routing-toolbar">
         <div class="routing-default">
           <span>全局默认</span>
-          <linshe-select v-model="defaultId" :options="profileOptions" :disabled="saving" aria-label="全局默认配置" />
+          <strong>{{ defaultLabel }}</strong>
         </div>
         <linshe-tabs v-model="filter" size="sm" :options="filterOptions" aria-label="分配筛选" />
       </div>
@@ -81,7 +81,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['saved'])
 const confirm = inject('confirm', null)
-const defaultId = ref('')
+const defaultId = computed(() => props.routing.defaultProfileId)
 const moduleProfiles = ref({})
 const featureProfiles = ref({})
 const clearedLegacyModules = ref(new Set())
@@ -98,6 +98,7 @@ const filterOptions = [{ value: 'all', label: '全部' }, { value: 'custom', lab
 const profileOptions = computed(() => props.profiles.map(({ id, name, model, connectionType }) => ({
   value: id, label: model && connectionType !== 'magpie' ? `${name} · ${model}` : name,
 })))
+const defaultLabel = computed(() => profileOptions.value.find(option => option.value === defaultId.value)?.label || '未选择')
 const globalOptions = computed(() => inheritOptions('全局', defaultId.value))
 // Profile IDs are strings. This dropdown-only value is never sent as a profile ID.
 const legacyOption = { value: -1, label: '沿用升级前分配' }
@@ -118,8 +119,7 @@ const moduleGroups = computed(() => {
   }
   return [primary, secondary].filter(group => group.modules.length)
 })
-const dirty = computed(() => defaultId.value !== props.routing.defaultProfileId
-  || clearedLegacyModules.value.size > 0
+const dirty = computed(() => clearedLegacyModules.value.size > 0
   || mapsDiffer(moduleProfiles.value, props.routing.moduleProfiles)
   || mapsDiffer(featureProfiles.value, props.routing.featureProfiles))
 
@@ -130,7 +130,6 @@ function mapsDiffer(draft, saved) {
 
 watch(open, value => {
   if (!value) return
-  defaultId.value = props.routing.defaultProfileId
   moduleProfiles.value = { ...props.routing.moduleProfiles }
   featureProfiles.value = { ...props.routing.featureProfiles }
   clearedLegacyModules.value = new Set()
@@ -186,7 +185,6 @@ async function save() {
   error.value = ''
   try {
     const result = await setLlmRouting({
-      defaultProfileId: defaultId.value,
       moduleProfiles: moduleProfiles.value,
       featureProfiles: featureProfiles.value,
       ...(clearedLegacyModules.value.size && { clearLegacyFastModuleIds: [...clearedLegacyModules.value] }),
@@ -206,7 +204,9 @@ async function save() {
 <style scoped>
 .routing { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; height: min(66dvh, 610px); color: var(--text-primary); }
 .routing-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
-.routing-default { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; min-width: 0; gap: 10px; flex: 1 1 240px; max-width: 470px; font-size: var(--fs-md); font-weight: 600; }
+.routing-default { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; min-width: 0; gap: 10px; flex: 1 1 240px; font-size: var(--fs-md); line-height: 1.4; }
+.routing-default > span { color: var(--text-secondary); font-size: var(--fs-sm); }
+.routing-default > strong { font-weight: 600; overflow-wrap: anywhere; }
 .routing-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; padding: 14px 18px; }
 .routing-content { display: grid; gap: 14px; }
 .routing-cards, .routing-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -233,7 +233,6 @@ async function save() {
 .routing-filter-enter-from, .routing-filter-leave-to { opacity: 0; }
 @container (max-width: 560px) {
   .routing-toolbar { padding: 10px; gap: 8px; }
-  .routing-default { max-width: none; }
   .routing-scroll { padding: 10px; }
   .routing-cards, .routing-features { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .routing-card { padding: 8px 12px 12px; gap: 6px; }

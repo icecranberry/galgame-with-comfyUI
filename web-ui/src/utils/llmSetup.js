@@ -9,7 +9,7 @@ export function canUseDeepseekSetup(data) {
   const hasAssignments = routing
     ? Object.keys(routing.moduleProfiles || {}).length > 0 || Object.keys(routing.featureProfiles || {}).length > 0
     : Boolean(data?.fastLlmProfileId)
-  if (hasAssignments || !llm || llm.freeEgg || (llm.connectionType && llm.connectionType !== 'openai')) return false
+  if (hasAssignments || !llm || (llm.connectionType && llm.connectionType !== 'openai')) return false
   if (!['https://api.deepseek.com', 'https://api.deepseek.com/v1'].includes(String(llm.baseURL || '').replace(/\/+$/, ''))) return false
   if (llm.model !== 'deepseek-flash' || llm.hasVertexServiceAccount) return false
   if (llm.thinkingMode && llm.thinkingMode !== 'disabled') return false

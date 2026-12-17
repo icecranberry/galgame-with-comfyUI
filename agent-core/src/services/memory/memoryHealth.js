@@ -34,9 +34,9 @@ export async function memoryHealth() {
   const embedding = getPreferredMemoryEmbeddingProfile(settings, 'embedding');
   const enabled = config.features.memory !== false;
   const connection = getLlmRouteContext('memory');
-  const llmReady = Boolean(connection.freeEgg || (connection.connectionType === 'vertexai'
+  const llmReady = Boolean(connection.connectionType === 'vertexai'
     ? connection.vertexServiceAccount
-    : connection.apiKey || connection.headers?.Authorization || connection.headers?.authorization));
+    : connection.apiKey || connection.headers?.Authorization || connection.headers?.authorization);
   const vectorServiceReachable = await healthCheck();
 
   const counts = db.prepare(`
@@ -124,7 +124,7 @@ export async function memoryHealth() {
   return {
     level,
     enabled,
-    llm: { ready: llmReady, freeEgg: Boolean(connection.freeEgg), hasApiKey: Boolean(connection.apiKey), hasVertexServiceAccount: Boolean(connection.vertexServiceAccount) },
+    llm: { ready: llmReady, hasApiKey: Boolean(connection.apiKey), hasVertexServiceAccount: Boolean(connection.vertexServiceAccount) },
     embedding: {
       source: embedding.source,
       label: SOURCE_LABEL[embedding.source] || embedding.source,

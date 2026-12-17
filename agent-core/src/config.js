@@ -22,14 +22,8 @@ const proactiveChatFreqFromEnv = Number.parseFloat(process.env.PROACTIVE_CHAT_FR
 export const DEFAULT_PROACTIVE_CHAT_FREQ = Number.isFinite(proactiveChatFreqFromEnv)
   ? Math.max(0, Math.min(8, proactiveChatFreqFromEnv)) : 1;
 
-// 每日免费鸡蛋：opencode zen 免费端点（无需 API Key，按 IP 限流）
-const FREE_EGG_BASE_URL = 'https://opencode.ai/zen/v1';
 const LLM_CONNECTION_TYPES = ['openai', 'vertexai', 'magpie'];
-// 免费模型名单（2026-09 检测：deepseek-flash-free / hy3-free 已下线，muse-spark 系地区封锁）；
-// 本轮失败过的模型只记内存，下次开启重新开始
-export const FREE_EGG_MODELS = ['mimo-v2.5-free'];
 export const GROUP_SUMMARY_MAX_ROUNDS = 10;
-const FREE_EGG_MODEL = FREE_EGG_MODELS[0];
 
 export const config = {
   systemRules: { content: '' },
@@ -43,12 +37,8 @@ export const config = {
     _connectionType: 'openai',
     vertexRegion: 'global',
     vertexServiceAccount: '',
-    get connectionType() { return this.freeEgg ? 'openai' : this._connectionType; },
+    get connectionType() { return this._connectionType; },
     set connectionType(v) { this._connectionType = v; },
-    // 每日免费鸡蛋开关（仅内存，不做持久化：重启后默认关闭）。
-    // 开启后通过下方 getter 覆盖生效值：免 Key 走免费端点 + 强制关闭思考；
-    // 用户自有的 Key/地址/模型保存在 _* 字段中，关闭开关即原样恢复。
-    freeEgg: false,
     _apiKey: process.env.LLM_API_KEY || process.env.DEEPSEEK_API_KEY,
     _baseURL: process.env.LLM_BASE_URL || process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
     _model: process.env.LLM_MODEL || 'deepseek-flash',
@@ -58,22 +48,22 @@ export const config = {
       : 'disabled',
     _headers: (() => { try { return JSON.parse(process.env.LLM_HEADERS || '{}'); } catch { return {}; } })(),
     _extraBody: (() => { try { return JSON.parse(process.env.LLM_EXTRA_BODY || '{}'); } catch { return {}; } })(),
-    get apiKey() { return this.freeEgg ? '' : this.connectionType === 'magpie' ? MAGPIE_PRESET.apiKey : this._apiKey; },
+    get apiKey() { return this.connectionType === 'magpie' ? MAGPIE_PRESET.apiKey : this._apiKey; },
     set apiKey(v) { this._apiKey = v; },
-    get baseURL() { return this.freeEgg ? FREE_EGG_BASE_URL : this.connectionType === 'magpie' ? MAGPIE_PRESET.baseURL : this._baseURL; },
+    get baseURL() { return this.connectionType === 'magpie' ? MAGPIE_PRESET.baseURL : this._baseURL; },
     set baseURL(v) { this._baseURL = v; },
-    get model() { return this.freeEgg ? FREE_EGG_MODEL : this.connectionType === 'magpie' ? MAGPIE_PRESET.model : this._model; },
+    get model() { return this.connectionType === 'magpie' ? MAGPIE_PRESET.model : this._model; },
     set model(v) { this._model = v; },
     get maxTokens() {
       if (this.connectionType === 'magpie') return MAGPIE_PRESET.maxTokens;
-      return (this.freeEgg ? null : this._maxTokens) ?? defaultMaxTokens(this.baseURL, this.model);
+      return this._maxTokens ?? defaultMaxTokens(this.baseURL, this.model);
     },
     set maxTokens(v) { this._maxTokens = v; },
-    get thinkingMode() { return this.freeEgg ? 'disabled' : this._thinkingMode; },
+    get thinkingMode() { return this._thinkingMode; },
     set thinkingMode(v) { this._thinkingMode = v; },
-    get headers() { return this.freeEgg || this.connectionType === 'magpie' ? {} : this._headers; },
+    get headers() { return this.connectionType === 'magpie' ? {} : this._headers; },
     set headers(v) { this._headers = v; },
-    get extraBody() { return this.freeEgg || this.connectionType === 'magpie' ? {} : this._extraBody; },
+    get extraBody() { return this.connectionType === 'magpie' ? {} : this._extraBody; },
     set extraBody(v) { this._extraBody = v; },
   },
   llmRouting: {
@@ -827,7 +817,6 @@ export function getDraftLlmApiKey(baseURL, llm = config.llm) {
 }
 
 export function getLlmConfig(llm = config.llm) {
-  const freeEgg = llm.freeEgg === true;
   const key = getLlmApiKey(llm);
   const preview = !key ? '' : (key.length <= 12 ? '***' : `${key.slice(0, 5)}...${key.slice(-4)}`);
   return {
@@ -838,9 +827,7 @@ export function getLlmConfig(llm = config.llm) {
     connectionType: llm.connectionType,
     vertexRegion: llm.vertexRegion,
     hasVertexServiceAccount: Boolean(llm.vertexServiceAccount),
-    freeEgg,
-    // 免费鸡蛋模式下无需 Key 即可用，视为已配置，避免前端"未设置 Key"横幅误报
-    hasApiKey: freeEgg ? true : llm.connectionType === 'vertexai' ? Boolean(llm.vertexServiceAccount) : !!key,
+    hasApiKey: llm.connectionType === 'vertexai' ? Boolean(llm.vertexServiceAccount) : !!key,
     preview,
     baseURL: llm.baseURL,
     model: llm.model,
@@ -849,18 +836,6 @@ export function getLlmConfig(llm = config.llm) {
     headers: llm.headers || {},
     extraBody: llm.extraBody || {},
   };
-}
-
-/**
- * 每日免费鸡蛋开关：开启后 LLM 请求走 opencode zen 免费端点（免 Key、强制关闭思考），
- * 用户自有的 Key/地址/模型配置保持原样，关闭后立即恢复。
- * 仅内存状态，不写 DB/.env：重启后回到关闭状态。
- */
-export function updateFreeEggEnabled(enabled) {
-  const boolVal = enabled === true || enabled === 'true';
-  config.llm.freeEgg = boolVal;
-  console.log(`[config] freeEgg = ${boolVal}`);
-  return { ok: true };
 }
 
 export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxTokens, headers, extraBody, connectionType, vertexRegion, vertexServiceAccount, mergeMessages, serializeBackgroundLLM, backgroundConcurrency }, profileId) {
@@ -1121,7 +1096,7 @@ export function getProfileConnection(id) {
   const profile = readProfilesFromDb().find(item => item.id === id);
   if (!profile) return null;
   return Object.assign(Object.create(config.llm), {
-    freeEgg: false, profileName: profile.name, connectionType: profile.connectionType || 'openai',
+    profileName: profile.name, connectionType: profile.connectionType || 'openai',
     apiKey: profile.apiKey || '', baseURL: profile.baseURL || '', model: profile.model || '',
     maxTokens: profile.maxTokens ?? null, headers: profile.headers || {}, extraBody: profile.extraBody || {},
     thinkingMode: profile.thinkingMode || 'disabled', vertexRegion: profile.vertexRegion || 'global',

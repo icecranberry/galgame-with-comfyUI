@@ -15,7 +15,7 @@
     <!-- 生效态摘要：让"当前到底用的是哪套配置"一眼可见 -->
     <div v-if="health && mode !== 'compact'" class="mh-chips">
       <span class="mh-chip" :class="{ bad: !health.llm.ready }">
-        对话模型：{{ health.llm.ready ? (health.llm.freeEgg ? '免费鸡蛋' : '已配置') : '未配置' }}
+        对话模型：{{ health.llm.ready ? '已配置' : '未配置' }}
       </span>
       <span class="mh-chip">智能匹配：{{ health.embedding.label }}</span>
       <span class="mh-chip">结果排序：{{ rerankerLabel }}</span>

@@ -286,7 +286,7 @@ export function generateStandingTouchLines(char) {
     systemRules:getSystemRulesWithWorld({roleplay:false}),
     worldRule:getWorldSetting()?getWorldIntegrationRule('interaction'):'当前未启用世界观，按角色资料与本次任务创作，不补造世界设定。',
   });
-  return chatSync(messages, { temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'character.touch', label: '立绘触摸台词', signal: AbortSignal.timeout(90000), timeout: 90000, retries: 0, maxRetries: 0, freeEggFailover: false });
+  return chatSync(messages, { temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'character.touch', label: '立绘触摸台词', signal: AbortSignal.timeout(90000), timeout: 90000, retries: 0, maxRetries: 0 });
 }
 
 export function regenerateStandingTouchLines(id, expectedVersion) {

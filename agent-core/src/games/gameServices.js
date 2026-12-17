@@ -97,7 +97,7 @@ export function createGameServices(gameId, repo, assertPermission) {
       forceThinkingMode,
       ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),
       ...(budget ? { requestBudget: budget } : {}),
-      ...(budget || forceThinkingMode === 'enabled' ? { freeEggFailover: false } : {}) };
+    };
     const lorebook = options.lorebook ?? false;
     const prepared = await prepareLorebook(messages, lorebook === false ? false : (lorebook || {}));
     async function completeText(input) {

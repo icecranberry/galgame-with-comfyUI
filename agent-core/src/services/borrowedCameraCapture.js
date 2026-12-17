@@ -67,7 +67,7 @@ export async function planBorrowedShot(input, signal) {
     featureId: 'studio.borrowedCamera', label: '借你一天相机 · 取景',
     thinkingEffort: 'low', // 单次取景与二选一，保持日常口吻，无需复杂规划。
     response_format: { type: 'json_object' }, lorebook, signal,
-    retries: 0, maxRetries: 0, freeEggFailover: false,
+    retries: 0, maxRetries: 0,
   });
   return parseDecision(raw);
 }

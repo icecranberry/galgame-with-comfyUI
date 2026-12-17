@@ -6,7 +6,6 @@ process.env.DB_PATH = ':memory:';
 globalThis.fetch = async () => { throw new Error('Network forbidden'); };
 const { config } = await import('../config.js');
 config.dbPath = ':memory:';
-config.llm.freeEgg = false;
 config.llm.apiKey = 'test-only';
 config.llm.baseURL = 'http://127.0.0.1:9';
 config.features.town = false;

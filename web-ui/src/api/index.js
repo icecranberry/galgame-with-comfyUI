@@ -878,11 +878,6 @@ export function validateVertexServiceAccount(data, profileId) {
   return request(llmProfileUrl('/config/llm/vertex/validate', profileId), { method: 'POST', body: data })
 }
 
-/** 每日免费鸡蛋开关（opencode zen 免费端点，免 Key） */
-export function setLlmFreeEgg(enabled) {
-  return request(`/config/llm/free-egg`, { method: 'PUT', body: { enabled } })
-}
-
 export function fetchLlmApiKey(profileId) {
   return request(llmProfileUrl('/config/llm/key', profileId))
 }

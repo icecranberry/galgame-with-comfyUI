@@ -69,7 +69,6 @@ export function getStudioPolishContext() {
     thinkingMode: 'disabled',
     maxTokens: llm.maxTokens,
     extraBody: llm.extraBody,
-    freeEgg: llm.freeEgg,
   };
 }
 
@@ -83,7 +82,7 @@ export async function polishStudioPrompt({ prompt, personas, requiredTags = [], 
     label: '照相馆提示词润色', lorebook: request.lorebook,
     // This layer retries both transport errors and invalid output. Disable client
     // retries and provider failover so one polish makes at most three requests.
-    retries: 0, maxRetries: 0, freeEggFailover: false,
+    retries: 0, maxRetries: 0,
   };
   const maxRetries = 2;
   for (let attempt = 0; ; attempt++) {

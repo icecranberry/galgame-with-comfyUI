@@ -314,32 +314,20 @@
       <div class="card llm-card" :class="{ 'llm-card-first': llmCardFirst }">
         <div class="llm-card-header">
           <h3>LLM API 设置</h3>
-          <!-- 每日免费鸡蛋：点击开启/关闭，免 Key 走 opencode zen 免费端点 -->
-          <div
-            v-if="llmSetupMode === 'full' || freeEgg"
-            ref="freeEggBtn"
-            role="button"
-            tabindex="0"
-            :class="['free-egg-btn', { active: freeEgg, 'is-disabled': freeEggBusy }]"
-            :aria-disabled="freeEggBusy"
-            :title="freeEgg ? '点击关闭，恢复自有 LLM 配置' : '点击开启：免 Key 使用 opencode 免费模型，每5小时每IP限200次'"
-            @click="onFreeEggClick"
-            @keydown.enter.prevent="onFreeEggClick"
-            @keydown.space.prevent="onFreeEggClick"
-          >
-            <span class="free-egg-label">{{ freeEgg ? '🥚 免费鸡蛋享用中' : '🥚 每日免费鸡蛋' }}</span>
-            <span v-if="eggSplash" :key="eggSplash.id" class="egg-splash" aria-hidden="true">
-              <i v-for="drop in eggSplash.drops" :key="drop.id" class="egg-drop" :style="drop.style"></i>
-              <i v-for="shard in eggSplash.shards" :key="shard.id" class="egg-shard" :style="shard.style"></i>
-            </span>
-          </div>
+          <linshe-button variant="secondary" size="sm" aria-haspopup="dialog" @click="showDeploymentGuide = true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M12 17v4M8 21h8M7 9l2 2-2 2m5 0h4" />
+            </svg>
+            本地部署指南
+          </linshe-button>
         </div>
 
         <Transition name="llm-connection" mode="out-in">
         <p v-if="llmSetupMode === 'loading'" key="llm-loading" class="llm-help-copy" role="status">正在读取接口设置…</p>
         <p v-else-if="llmSetupMode === 'error'" key="llm-error" class="llm-help-copy" role="alert">暂时无法读取接口设置，请刷新页面重试。</p>
         <DeepseekSetup
-          v-else-if="!freeEgg && llmSetupMode === 'guided'"
+          v-else-if="llmSetupMode === 'guided'"
           key="llm-guided"
           :has-api-key="llmPreview.hasApiKey"
           :preview="llmPreview.preview"
@@ -347,7 +335,7 @@
           @configure="openFullLlmSetup"
           @start-chat="router.push('/chat')"
         />
-        <div v-else-if="!freeEgg" key="llm-custom" class="llm-api-switch-body" :inert="llmProfileBusy || undefined" :aria-busy="llmProfileBusy">
+        <div v-else key="llm-custom" class="llm-api-switch-body" :inert="llmProfileBusy || undefined" :aria-busy="llmProfileBusy">
         <div class="llm-full-intro">
           <p class="llm-intro">配置 AI 对话和角色生成使用的模型接口</p>
           <linshe-button v-if="canReturnToGuidedSetup" variant="link" size="sm" @click="returnToGuidedSetup">返回 DeepSeek 简易设置</linshe-button>
@@ -358,29 +346,21 @@
             <linshe-button
               variant="chip"
               size="sm"
-              :active="profile.id === editingLlmProfileId"
-              :aria-pressed="profile.id === editingLlmProfileId"
+              :active="profile.id === activeLlmProfileId"
+              :aria-pressed="profile.id === activeLlmProfileId"
               :title="profile.connectionType === 'magpie' ? profile.name : `${profile.name} · ${profile.model || '未选择模型'}`"
               @click="switchProfile(profile.id)"
             >
               <span class="llm-profile-label">{{ profile.name }}</span>
-              <span v-if="profile.id === editingLlmProfileId" aria-hidden="true">●</span>
+              <span v-if="profile.id === activeLlmProfileId" aria-hidden="true">●</span>
             </linshe-button>
-            <linshe-button
-              v-if="profile.id === editingLlmProfileId && profile.id !== activeLlmProfileId"
-              variant="link" size="sm"
-              :disabled="llmProfileBusy || routingLoading || freeEggBusy"
-              :aria-label="`将「${profile.name}」设为默认`"
-              title="仅切换全局默认，保留单独分配的模型"
-              @click="setDefaultProfile(profile)"
-            >设为默认</linshe-button>
             <linshe-button
               v-if="llmProfiles.length > 1 && assignedProfileIds.has(profile.id)"
               variant="link" size="sm"
-              :aria-label="`${profile.id === activeLlmProfileId ? '全局默认' : '使用中'}，查看 ${profile.name} 的使用位置`"
+              :aria-label="`使用中，查看 ${profile.name} 的使用位置`"
               @click="showProfileUsage(profile)"
-            >{{ profile.id === activeLlmProfileId ? '全局默认' : '使用中' }}</linshe-button>
-            <linshe-button v-else-if="llmProfiles.length > 1" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
+            >使用中</linshe-button>
+            <linshe-button v-else-if="llmProfiles.length > 1 && profile.id !== activeLlmProfileId" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeProfile(profile.id)">×</linshe-button>
           </div>
           <linshe-button size="sm" variant="chip" @click="showAddProfile = true">+ 新增配置</linshe-button>
         </div>
@@ -404,7 +384,7 @@
         <div :key="editingLlmProfileId">
         <section class="llm-section" aria-labelledby="llm-connection-heading">
           <div class="llm-section-heading">
-            <h4 id="llm-connection-heading">连接信息</h4>
+            <h4 id="llm-connection-heading">连接信息<template v-if="editingLlmProfileId !== activeLlmProfileId"> · 正在编辑「{{ editingProfileName }}」</template></h4>
             <linshe-button v-if="!isMagpie" variant="link" size="sm" @click="showLlmHelp = true">接入说明</linshe-button>
           </div>
           <div class="llm-field">
@@ -630,23 +610,13 @@
           </div>
         </div>
         </div>
-
-        <!-- 免费鸡蛋模式：隐藏全部 LLM 配置项，仅显示说明 -->
-        <div v-else key="llm-free" class="free-egg-notice">
-          <span class="free-egg-icon" aria-hidden="true">🥚</span>
-          <div class="free-egg-copy">
-            <div class="free-egg-title">正在使用 opencode go 免费模型</div>
-            <div class="free-egg-desc">每5小时每个IP限额200次请求</div>
-            <div class="free-egg-hint">开启期间所有功能暂用免费模型。免费模型全部失败时自动关闭鸡蛋，按该功能原有的配置重试。</div>
-            <div class="free-egg-hint">（哈哈你被骗了，ocg现在压根没有鸡蛋了，看看特效图一乐吧。羊毛到处有，想办法打野吧</div>
-          </div>
-        </div>
         </Transition>
       </div>
 
+      <LocalDeploymentGuide v-model="showDeploymentGuide" />
       <LlmRoutingModal v-model="showLlmRouting" :routing="llmRouting" :profiles="llmProfiles" @saved="onRoutingSaved" />
       <linshe-modal v-model="profileUsageOpen" :title="`「${profileUsage.name}」的使用位置`">
-        <p class="llm-help-copy">在「按功能分配模型」中更换以下分配后，即可删除这套配置。</p>
+        <p class="llm-help-copy">点击其他配置标签可切换全局默认。单独分配可在「按功能分配模型」中更改。解除所有使用后即可删除。</p>
         <ul class="llm-profile-references">
           <li v-for="reference in profileUsage.references" :key="reference">{{ reference }}</li>
         </ul>
@@ -1336,10 +1306,12 @@ import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from '../../../agen
 import { validateVertexServiceAccount } from '../api/index.js'
 import { ref, reactive, computed, onMounted, inject, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import LocalDeploymentGuide from '../components/LocalDeploymentGuide.vue'
+import { copyTextToClipboard } from '../utils/clipboard.js'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -1721,7 +1693,7 @@ async function removeFavorite(id) {
 
 // ── LLM API ──
 const llmPreview = ref({ provider: 'deepseek', hasApiKey: false, preview: '', model: 'deepseek-chat' })
-const freeEgg = ref(false)
+const showDeploymentGuide = ref(false)
 const llmApiKey = ref('')
 /**
  * 用户是否**手动输入过** API Key。
@@ -2001,130 +1973,14 @@ async function applyRelayConfig(station) {
       backgroundConcurrency: 3,
     })
     if (!result.ok) throw new Error(result.error || '新增配置失败')
-    const profiles = result.profiles || []
-    llmProfiles.value = profiles
-    const created = profiles.find(p => p.name === name)
-    if (!created) throw new Error('未找到新增配置')
-    await switchProfile(created.id)
-    if (editingLlmProfileId.value !== created.id) return
+    llmProfiles.value = result.profiles
     showRelayModal.value = false
-    toastFn?.(`已新增「${name}」`, 'success')
+    toastFn?.(`已新增「${name}」，点击标签即可切换`, 'success')
   } catch (err) {
     toastFn?.('快速配置失败: ' + (err.message || '未知错误'), 'error')
   } finally {
     relayConfigBusy.value = false
   }
-}
-
-// 每日免费鸡蛋：点击按钮开/关；开 = 走 opencode zen 免费端点（免 Key、强制关思考），关 = 恢复自有配置
-const freeEggBusy = ref(false)
-const freeEggBtn = ref(null)
-const eggSplash = ref(null)
-let eggSplashSeq = 0
-
-function burstEggSplash() {
-  const btn = freeEggBtn.value
-  if (btn) {
-    btn.animate(
-      [
-        { transform: 'scale(1.02, 0.8) rotate(-2deg)', boxShadow: 'inset 0 0 0 5px rgba(255, 214, 70, 0.95)', filter: 'brightness(1.5)' },
-        { transform: 'scale(1.12, 1.24) rotate(2deg)', boxShadow: 'inset 0 0 0 2px rgba(255, 214, 70, 0.45)', filter: 'brightness(1.2)', offset: 0.35 },
-        { transform: 'scale(0.96, 1.04) rotate(0deg)', boxShadow: 'inset 0 0 0 0 rgba(255, 214, 70, 0)', filter: 'brightness(1.02)', offset: 0.68 },
-        { transform: 'scale(1, 1) rotate(0deg)', boxShadow: 'inset 0 0 0 0 rgba(255, 214, 70, 0)', filter: 'brightness(1)' }
-      ],
-      { duration: 460, easing: 'cubic-bezier(0.22, 0.9, 0.3, 1.35)' }
-    )
-  }
-
-  const drops = []
-  const dropColors = ['#ffd83d', '#ffc61a', '#fff3c4', '#ffb02e', '#ffe38a']
-  for (let i = 0; i < 16; i++) {
-    const angle = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.55
-    const dist = 52 + Math.random() * 88
-    const x = Math.cos(angle) * dist
-    const y = Math.sin(angle) * dist
-    const size = 4 + Math.random() * 7
-    drops.push({
-      id: i,
-      style: {
-        '--x': `${x.toFixed(1)}px`,
-        '--y': `${y.toFixed(1)}px`,
-        '--mx': `${(x * 0.6).toFixed(1)}px`,
-        '--my': `${(y * 0.6).toFixed(1)}px`,
-        '--fall': `${(16 + Math.random() * 44).toFixed(1)}px`,
-        '--size': `${size.toFixed(1)}px`,
-        '--rot': `${(angle * 180 / Math.PI + 90).toFixed(1)}deg`,
-        '--dur': `${(540 + Math.random() * 340).toFixed(0)}ms`,
-        '--delay': `${(Math.random() * 40).toFixed(0)}ms`,
-        '--color': dropColors[i % dropColors.length]
-      }
-    })
-  }
-
-  const shards = []
-  for (let i = 0; i < 7; i++) {
-    const angle = (Math.PI * 2 * i) / 7 + (Math.random() - 0.5) * 0.7
-    const dist = 66 + Math.random() * 60
-    const x = Math.cos(angle) * dist
-    const y = Math.sin(angle) * dist
-    const size = 7 + Math.random() * 6
-    shards.push({
-      id: i,
-      style: {
-        '--x': `${x.toFixed(1)}px`,
-        '--y': `${y.toFixed(1)}px`,
-        '--mx': `${(x * 0.55).toFixed(1)}px`,
-        '--my': `${(y * 0.55).toFixed(1)}px`,
-        '--size': `${size.toFixed(1)}px`,
-        '--rot': `${(angle * 180 / Math.PI).toFixed(1)}deg`,
-        '--dur': `${(620 + Math.random() * 260).toFixed(0)}ms`,
-        '--delay': `${(Math.random() * 35).toFixed(0)}ms`
-      }
-    })
-  }
-
-  eggSplash.value = { id: ++eggSplashSeq, drops, shards }
-}
-
-function onFreeEggClick() {
-  if (freeEggBusy.value || llmProfileBusy.value) return
-  burstEggSplash()
-  toggleFreeEgg()
-}
-async function toggleFreeEgg() {
-  if (freeEggBusy.value || llmProfileBusy.value) return
-  freeEggBusy.value = true
-  freeEgg.value = !freeEgg.value
-  try {
-    const result = await setLlmFreeEgg(freeEgg.value)
-    if (result.ok) {
-      settingsStore.setHasApiKey(result.hasApiKey)
-      if (!freeEgg.value && editingLlmProfileId.value === activeLlmProfileId.value && !llmDirty.value) {
-        showLlmProfile(activeLlmProfileId.value, result)
-      }
-      toastFn?.(freeEgg.value ? '已开启每日免费鸡蛋 🥚' : '已恢复自有 LLM 配置', 'success')
-    }
-  } catch (err) {
-    freeEgg.value = !freeEgg.value
-    toastFn?.('切换免费鸡蛋失败: ' + (err.message || '未知错误'), 'error')
-  } finally {
-    freeEggBusy.value = false
-  }
-}
-
-function copyTextToClipboard(text) {
-  if (navigator.clipboard?.writeText) {
-    return navigator.clipboard.writeText(text)
-  }
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.style.position = 'fixed'
-  textarea.style.opacity = '0'
-  document.body.appendChild(textarea)
-  textarea.select()
-  document.execCommand('copy')
-  document.body.removeChild(textarea)
-  return Promise.resolve()
 }
 
 async function copyLlmApiKey() {
@@ -2199,7 +2055,6 @@ const llmProfiles = ref([])
 const llmRouting = ref({ defaultProfileId: '', moduleProfiles: {}, featureProfiles: {}, modules: [] })
 const activeLlmProfileId = computed(() => llmRouting.value.defaultProfileId)
 const assignedProfileIds = computed(() => new Set([
-  activeLlmProfileId.value,
   ...Object.values(llmRouting.value.moduleProfiles),
   ...Object.values(llmRouting.value.featureProfiles),
 ]))
@@ -2218,10 +2073,11 @@ function showProfileUsage(profile) {
   profileUsageOpen.value = true
 }
 const editingLlmProfileId = ref('')
+const editingProfileName = computed(() => llmProfiles.value.find(profile => profile.id === editingLlmProfileId.value)?.name || '原配置')
 const llmProfileBusy = ref(false)
 const llmSetupMode = ref('loading')
 const llmCardFirst = ref(false)
-const canReturnToGuidedSetup = computed(() => !llmDirty.value && !freeEgg.value && canUseDeepseekSetup({
+const canReturnToGuidedSetup = computed(() => !llmDirty.value && canUseDeepseekSetup({
   llm: llmPreview.value, llmProfiles: llmProfiles.value, llmRouting: llmRouting.value, features,
 }))
 function openFullLlmSetup() {
@@ -2264,17 +2120,21 @@ watch(() => showAddProfile.value, async (v) => {
 function applyRouting(routing) {
   llmRouting.value = routing
   const profile = llmProfiles.value.find(item => item.id === routing.defaultProfileId)
-  if (profile) settingsStore.setHasApiKey(freeEgg.value || (profile.connectionType === 'vertexai' ? profile.hasVertexServiceAccount : profile.hasApiKey))
+  if (profile) settingsStore.setHasApiKey(profile.connectionType === 'vertexai' ? profile.hasVertexServiceAccount : profile.hasApiKey)
 }
 
 async function openLlmRouting() {
-  if (routingLoading.value || llmProfileBusy.value || freeEggBusy.value) return
+  if (routingLoading.value || llmProfileBusy.value) return
   routingLoading.value = true
   try {
     const [routing, { profiles }] = await Promise.all([getLlmRouting(), getLlmProfiles()])
+    // 其他窗口可能已切换默认配置，保留当前尚未保存的草稿。
+    const syncForm = routing.defaultProfileId !== editingLlmProfileId.value && !llmDirty.value
+    const savedConfig = syncForm ? await getLlmProfileConfig(routing.defaultProfileId) : null
     llmProfiles.value = profiles
     applyRouting(routing)
-    if (!freeEgg.value) showLlmRouting.value = true
+    if (savedConfig && !llmDirty.value) showLlmProfile(routing.defaultProfileId, savedConfig)
+    showLlmRouting.value = true
   } catch (error) {
     toastFn?.(error.message || '读取模型分配失败', 'error')
   } finally {
@@ -2285,26 +2145,6 @@ async function openLlmRouting() {
 function onRoutingSaved(routing) {
   applyRouting(routing)
   toastFn?.('模型分配已保存', 'success')
-}
-
-async function setDefaultProfile(profile) {
-  if (llmProfileBusy.value || routingLoading.value || freeEggBusy.value || freeEgg.value
-    || profile.id !== editingLlmProfileId.value || profile.id === activeLlmProfileId.value) return
-  if (llmDirty.value) {
-    toastFn?.('请先保存当前配置的修改，再设为默认', 'info')
-    return
-  }
-  llmProfileBusy.value = true
-  try {
-    // 只更新全局默认，模块和功能分配由后端保留。
-    const routing = await setLlmRouting({ defaultProfileId: profile.id, revision: llmRouting.value.revision })
-    applyRouting(routing)
-    toastFn?.(`已将「${profile.name}」设为全局默认`, 'success')
-  } catch (error) {
-    toastFn?.(error.message || '设置全局默认模型失败', 'error')
-  } finally {
-    llmProfileBusy.value = false
-  }
 }
 
 function showLlmProfile(id, savedConfig) {
@@ -2330,26 +2170,27 @@ function showLlmProfile(id, savedConfig) {
   llmSaved.value = false
 }
 
-async function changeProfile(action) {
-  if (llmProfileBusy.value || freeEggBusy.value) return
+async function switchProfile(id) {
+  if (llmProfileBusy.value || routingLoading.value) return
+  if (id === activeLlmProfileId.value && id === editingLlmProfileId.value) return
   llmProfileBusy.value = true
   try {
-    if (llmDirty.value) {
-      const message = '当前配置有未保存的修改，放弃修改并切换吗？'
+    if (llmDirty.value && id !== editingLlmProfileId.value) {
+      const message = '当前配置有未保存的修改，放弃修改并切换全局默认吗？'
       const discard = confirmFn ? await confirmFn({ title: '切换配置', message, okText: '放弃修改' }) : window.confirm(message)
       if (!discard) return
     }
-    await action()
+    // 先读取表单，切换成功后再一起更新高亮和内容。单独分配由后端保留。
+    const savedConfig = id !== editingLlmProfileId.value ? await getLlmProfileConfig(id) : null
+    if (id !== activeLlmProfileId.value) {
+      applyRouting(await setLlmRouting({ defaultProfileId: id, revision: llmRouting.value.revision }))
+    }
+    if (savedConfig) showLlmProfile(id, savedConfig)
   } catch (error) {
     toastFn?.(error.message || '切换 LLM 配置失败', 'error')
   } finally {
     llmProfileBusy.value = false
   }
-}
-
-function switchProfile(id) {
-  if (id === editingLlmProfileId.value) return
-  return changeProfile(async () => showLlmProfile(id, await getLlmProfileConfig(id)))
 }
 
 async function addProfile() {
@@ -2360,7 +2201,7 @@ async function addProfile() {
     showAddProfile.value = false
     newProfileName.value = ''
     llmProfiles.value = result.profiles
-    await switchProfile(result.createdId)
+    toastFn?.(`已新增「${name}」，点击标签即可切换`, 'success')
   } catch (err) {
     toastFn?.(err.message || '新增配置失败', 'error')
   }
@@ -2445,7 +2286,6 @@ onMounted(async () => {
     weatherCity.value = data.weather?.city || ''
     llmProfiles.value = data.llmProfiles || []
     llmRouting.value = data.llmRouting || await getLlmRouting()
-    freeEgg.value = data.llm?.freeEgg === true
     showLlmProfile(activeLlmProfileId.value, data.llm)
     if (data.workflow) {
       workflowMode.value = data.workflow.mode || 'turbo'
@@ -3741,30 +3581,8 @@ function resetTestPrompts() {
 
 .sp-btn-small { padding:6px 14px; font-size:12px; margin-right:6px; }
 
-/* ── 每日免费鸡蛋（LLM 卡片右上角按钮） ── */
 .llm-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .llm-card-header h3 { margin-bottom: 0; }
-.free-egg-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 13px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 999px;
-  border: 2px solid rgba(250, 204, 21, 0.45);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.15s;
-  flex-shrink: 0;
-  white-space: nowrap;
-  position: relative;
-}
-.free-egg-btn:hover:not(.is-disabled) { border-color: #facc15; background: rgba(250, 204, 21, 0.08); color: #facc15; }
-.free-egg-btn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #facc15; }
-.free-egg-btn.is-disabled { opacity: 0.6; cursor: wait; }
-.free-egg-label { position: relative; z-index: 3; }
 
 /* ── 推荐中转站入口与弹窗 ── */
 .relay-intro-btn {
@@ -3811,72 +3629,6 @@ function resetTestPrompts() {
 
 }
 
-/* LLM API 面板切换：退出淡出上收，进入弹性下压 */
-.egg-page-leave-active { transition: opacity 0.16s ease, transform 0.18s ease; }
-.egg-page-enter-active { transition: opacity 0.22s ease, transform 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
-.egg-page-leave-to { opacity: 0; transform: translateY(-8px) scale(0.995); }
-.egg-page-enter-from { opacity: 0; transform: translateY(14px) scale(0.98); }
-.egg-splash {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-.egg-drop {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: var(--size);
-  height: calc(var(--size) * 1.35);
-  margin: calc(var(--size) * -0.675) 0 0 calc(var(--size) * -0.5);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95) 0 10%, var(--color) 42%, rgba(190, 118, 10, 0.9) 100%);
-  box-shadow: 0 0 6px rgba(255, 190, 40, 0.5);
-  animation: egg-drop-fly var(--dur) cubic-bezier(0.14, 0.62, 0.36, 1) var(--delay) both;
-}
-@keyframes egg-drop-fly {
-  0% { transform: translate(0, 0) rotate(var(--rot)) scale(0.15, 0.15); opacity: 0; }
-  8% { opacity: 1; }
-  32% { transform: translate(var(--mx), var(--my)) rotate(var(--rot)) scale(0.85, 1.45); }
-  68% { transform: translate(var(--x), var(--y)) rotate(var(--rot)) scale(0.6, 0.9); opacity: 0.95; }
-  100% { transform: translate(var(--x), calc(var(--y) + var(--fall))) rotate(var(--rot)) scale(1.3, 0.08); opacity: 0; }
-}
-.egg-shard {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: calc(var(--size) * 1.7);
-  height: var(--size);
-  margin: calc(var(--size) * -0.5) 0 0 calc(var(--size) * -0.85);
-  background: linear-gradient(135deg, #fffdf5 0%, #ead9b0 55%, #cbb177 100%);
-  clip-path: polygon(18% 0, 100% 28%, 84% 100%, 0 74%, 10% 22%);
-  box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.75);
-  animation: egg-shard-fly var(--dur) cubic-bezier(0.18, 0.7, 0.28, 1) var(--delay) both;
-}
-@keyframes egg-shard-fly {
-  0% { transform: translate(0, 0) rotate(0deg) scale(0.2); opacity: 0; }
-  12% { opacity: 1; }
-  55% { transform: translate(var(--mx), var(--my)) rotate(calc(var(--rot) + 150deg)) scale(1.05); }
-  100% { transform: translate(var(--x), var(--y)) rotate(calc(var(--rot) + 290deg)) scale(0.5); opacity: 0; }
-}
-.free-egg-notice {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  margin-top: 0;
-  border-radius: 10px;
-  border: 1px solid rgba(250, 204, 21, 0.28);
-  background: rgba(250, 204, 21, 0.07);
-}
-.free-egg-icon { font-size: 30px; line-height: 1; flex-shrink: 0; }
-.free-egg-copy { min-width: 0; }
-.free-egg-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.free-egg-desc { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
-.free-egg-hint { font-size: 11px; color: var(--text-secondary); opacity: 0.75; margin-top: 2px; }
 /* LLM 设置：平面分区，控件皮肤由 Linshe 组件统一管理。 */
 .llm-card { container-type: inline-size; }
 .llm-card-first { order: -1; }

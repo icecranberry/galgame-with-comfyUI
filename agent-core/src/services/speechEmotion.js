@@ -68,7 +68,7 @@ export async function inferSpeechEmotion(text, context, { signal, chat = chatSyn
   const timeout = AbortSignal.timeout(15000);
   const result = await chat(speechEmotionMessages(text, context), {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    timeout: 15000, retries: 0, maxRetries: 0, freeEggFailover: false,
+    timeout: 15000, retries: 0, maxRetries: 0,
     temperature: 0.2, featureId: 'tools.speech', label: '语音情感增强', response_format: { type: 'json_object' },
   });
   return parseSpeechEmotion(result);
