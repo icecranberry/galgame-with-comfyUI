@@ -128,6 +128,7 @@ export function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) 
       // low: reuse the shared illustration brief; all mechanics were rolled and
       // frozen above. Host adapter supplies persona/static/cache/history boundaries.
       const brief = await etch(ctx, work.card, profile || {}, signal, {
+        backgroundOnly: job.part === 'background',
         subject: job.part !== 'background' ? subjectExtra : '',
         background: job.part !== 'subject' ? backgroundExtra : '',
         currentSubject: job.part === 'background' ? work.subjectPrompt : '',

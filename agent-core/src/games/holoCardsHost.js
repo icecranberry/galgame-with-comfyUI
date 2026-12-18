@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { config, getNovelaiApiKey } from '../config.js';
-import { buildCharacterImageAppearance, buildCharacterPersona } from '../services/characterPersona.js';
+import { buildCharacterImageAppearance, buildCharacterPersona, extractAppearanceIdentityCorpus,
+  extractCharacterEnglishName, extractCharacterIdentityTag } from '../services/characterPersona.js';
 import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js';
 import { imageUrlExists, LEGACY_DIR, USER_AVATAR_FILE } from '../services/imagePaths.js';
 import { isImageProviderUnavailable } from '../services/imageServiceHealth.js';
@@ -235,7 +236,9 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
       if (!row) return null;
       // These are permanent printed editions. Outfit design belongs to the series, independent of the town schedule.
       return { persona: buildCharacterPersona(row, { variant, person: row.display_name || row.name, outfits: null, fallbackToBase: false }),
-        appearance: buildCharacterImageAppearance(row) };
+        appearance: buildCharacterImageAppearance(row),
+        identityTag: extractCharacterIdentityTag(row), englishName: extractCharacterEnglishName(row),
+        identityCorpus: extractAppearanceIdentityCorpus(row.base_prompt) };
     },
     async saveSeriesCover(data) {
       assertPermission('save:rw');
