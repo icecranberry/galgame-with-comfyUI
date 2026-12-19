@@ -69,7 +69,13 @@
           <span>{{ formatDate(paper.publish_date) }}</span>
           <span class="np-dateline-dot">◆</span>
           <span>{{ NEWSPAPER_TAGLINE }}</span>
-          <span class="np-dateline-end">头版 · 共 {{ totalCount }} 条</span>
+          <span class="np-dateline-end">
+            头版 · 共 {{ totalCount }} 条
+            <NewspaperFavoriteButton
+              :paper="paper"
+              :disabled="navLoading || regenerating || deleting"
+            />
+          </span>
         </div>
         <!-- 期号切换条：目标期信息直接写在按钮上，一眼可点 -->
         <nav v-if="editions.length" class="np-edition-switch" aria-label="切换期号">
@@ -77,7 +83,7 @@
             variant="chip"
             size="sm"
             title="查看更早的一期"
-            :disabled="!olderTarget || navLoading"
+            :disabled="!olderTarget || navLoading || savingFavorite"
             @click="navEdition(1)"
           >‹ 上一期<span v-if="olderTarget && !olderTarget.today" class="np-ed-switch-target"> · {{ editionShortLabel(olderTarget) }}</span></linshe-button>
           <span class="np-edition-current">{{ currentLabel }}</span>
@@ -85,7 +91,7 @@
             variant="chip"
             size="sm"
             title="查看更新的一期"
-            :disabled="!newerTarget || navLoading"
+            :disabled="!newerTarget || navLoading || savingFavorite"
             @click="navEdition(-1)"
           >下一期<span v-if="newerTarget" class="np-ed-switch-target"> · {{ newerTarget.today ? '今天' : editionShortLabel(newerTarget) }}</span> ›</linshe-button>
         </nav>
@@ -231,7 +237,7 @@
             variant="link"
             size="sm"
             :loading="regenerating"
-            :disabled="regenerating || deleting"
+            :disabled="regenerating || deleting || savingFavorite"
             @click="regeneratePaper"
           >{{ regenerating ? '正在重新生成…' : '重新生成今日日报' }}</linshe-button>
         </div>
@@ -244,7 +250,7 @@
             tone="danger"
             size="sm"
             :loading="deleting"
-            :disabled="regenerating || navLoading || dismissing || Object.values(regenLoading).some(Boolean)"
+            :disabled="regenerating || navLoading || savingFavorite || dismissing || Object.values(regenLoading).some(Boolean)"
             @click="deleteTodayPaper"
           >删除今日报纸</linshe-button>
         </div>
@@ -330,6 +336,8 @@
 import { computed, inject, reactive, ref, watch, onBeforeUnmount } from 'vue'
 import * as api from '../api/index.js'
 import LinsheButton from './ui/LinsheButton.vue'
+import NewspaperFavoriteButton from './media/NewspaperFavoriteButton.vue'
+import { useNewspaperStore } from '../stores/newspaper.js'
 import ImageLightbox from './ImageLightbox.vue'
 import { useArticleClip } from '../composables/useArticleClip.js'
 import { playNewspaperFlipSound } from '../utils/newspaperSound.js'
@@ -368,6 +376,12 @@ let pollTimer = null
 // 模板统一用 paper：看今天时是今天报，回看时是历史期
 const paper = computed(() => (viewDate.value ? pastPaper.value : todayPaper.value))
 const isToday = computed(() => !viewDate.value)
+
+const newspaperStore = useNewspaperStore()
+const savingFavorite = computed(() => newspaperStore.favoritePending.has(paper.value?.id))
+watch(() => newspaperStore.lastFavoriteChange, result => {
+  if (paper.value?.id === result.id) paper.value.is_favorite = result.is_favorite
+})
 
 // 期号导航：今天的报纸不占导航位（视作 -1 位）；列表最新在前
 const viewIndex = computed(() =>
@@ -927,6 +941,9 @@ onBeforeUnmount(() => {
   opacity: 0.55;
 }
 .np-dateline-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   margin-left: auto;
 }
 
@@ -1460,6 +1477,7 @@ onBeforeUnmount(() => {
   }
   .np-dateline-end {
     margin-left: 0;
+    justify-content: space-between;
     width: 100%;
   }
   .np-sheet,

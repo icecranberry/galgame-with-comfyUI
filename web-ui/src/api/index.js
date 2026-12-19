@@ -84,13 +84,14 @@ export const previewPromptPreset = body => request('/presets/preview', { method:
  *   这里统一识别并补一句人话提示，省得每个调用点各写一遍
  *   （已踩三次：日报删除 / 传媒批量操作 / 外观扩写）。
  */
-export async function request(path, { method = 'GET', body, headers, signal, cache } = {}) {
+export async function request(path, { method = 'GET', body, headers, signal, cache, keepalive } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
     cache,
+    keepalive,
   })
   const raw = await res.text()
   let result = {}
@@ -671,8 +672,8 @@ export async function getGroupMessages(id) {
   return request(`/groups/${id}/messages`)
 }
 
-export async function markGroupSeen(id) {
-  return request(`/groups/${id}/seen`, { method: 'POST' })
+export async function markGroupSeen(id, body) {
+  return request(`/groups/${id}/seen`, { method: 'POST', body, keepalive: true })
 }
 
 /** 冷场续聊：用户停留但没人说话时触发角色继续聊（消息经统一 SSE 到达） */
@@ -1723,8 +1724,12 @@ export async function getTodayNewspaper() {
 }
 
 // 历史期简目（最新在前，供期号导航）
-export async function listNewspaperEditions() {
-  return request(`/newspaper/editions`)
+export async function listNewspaperEditions({ favoritesOnly = false } = {}) {
+  return request(`/newspaper/editions${favoritesOnly ? '?favorites=1' : ''}`)
+}
+
+export function setNewspaperFavorite(id, favorite) {
+  return request(`/newspaper/editions/${id}/favorite`, { method: 'PUT', body: { favorite } })
 }
 
 // 按日期回看某一期

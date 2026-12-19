@@ -4,6 +4,7 @@ import {
   maybeGenerateDailyNewspaper,
   setWorldStateDismissed,
   listNewspaperEditions,
+  setNewspaperFavorite,
   getNewspaperByDate,
   // ⚠ 2026-10-08 合并 v3.7.0：上游新增两个删除函数、本地新增两个重新生成函数 —— 都保留。
   regenerateNewspaperImage,
@@ -29,7 +30,18 @@ router.get('/today', (req, res) => {
 
 // GET /api/newspaper/editions — 历史期简目（最新在前，供期号导航）
 router.get('/editions', (req, res) => {
-  res.json({ editions: listNewspaperEditions() });
+  res.json({ editions: listNewspaperEditions({ favoritesOnly: req.query.favorites === '1' }) });
+});
+
+router.put('/editions/:id/favorite', (req, res) => {
+  const id = Number(req.params.id);
+  const favorite = req.body?.favorite;
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof favorite !== 'boolean') {
+    return res.status(400).json({ error: '请提供有效的报纸编号和收藏状态' });
+  }
+  const result = setNewspaperFavorite(id, favorite);
+  if (!result) return res.status(404).json({ error: '本期报纸已删除或重印，请刷新后重试' });
+  res.json(result);
 });
 
 // GET /api/newspaper/by-date/:date — 按日期回看某一期（YYYY-MM-DD）

@@ -1,7 +1,7 @@
 import { nextTick, ref } from 'vue'
 
 // 进入时只执行一次；每帧重新测量分界线，兼容字体和历史图片改变高度。
-export function useGroupEntryScroll({ container, busy, reveal, onStart, onFinish }) {
+export function useGroupEntryScroll({ container, reveal, onStart, onFinish }) {
   const active = ref(false)
   let frame = null
   let revision = 0
@@ -13,9 +13,9 @@ export function useGroupEntryScroll({ container, busy, reveal, onStart, onFinish
     active.value = false
   }
 
-  async function start(entry) {
+  async function start(dividerId) {
     cancel()
-    if (!entry?.unread || entry.generating || busy()) return false
+    if (!dividerId) return false
     const current = revision
     active.value = true
     onStart()
@@ -24,22 +24,19 @@ export function useGroupEntryScroll({ container, busy, reveal, onStart, onFinish
     if (current !== revision) return false
     const el = container()
     const divider = el?.querySelector('.last-seen-divider')
-    if (!el || !divider || busy()) { cancel(); return false }
-    el.scrollTop = el.scrollHeight
-    const from = el.scrollTop
+    if (!el || !divider) { cancel(); return false }
     const startedAt = performance.now()
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
     function step(now) {
       if (current !== revision) return
-      if (busy()) { cancel(); onFinish(); return }
-      const progress = reduceMotion ? 1 : Math.min(1, (now - startedAt) / 300)
+      const progress = reduceMotion ? 1 : Math.max(0, Math.min(1, (now - startedAt) / 300))
       const dividerRect = divider.getBoundingClientRect()
-      const target = Math.max(0, Math.min(el.scrollHeight - el.clientHeight,
+      // 从分界线上方短距离滑入，不经过未读区。只剩几条时也留出最后一段供用户滑到底。
+      const target = Math.max(0, Math.min(el.scrollHeight - el.clientHeight - 40,
         el.scrollTop + dividerRect.top + dividerRect.height / 2
           - el.getBoundingClientRect().top - el.clientTop - el.clientHeight / 2))
-      // 限制为向上移动，避免异步布局变化造成来回滚动。
-      el.scrollTop = Math.min(el.scrollTop, from + (target - from) * (1 - (1 - progress) ** 3))
+      el.scrollTop = Math.max(0, target - 48 * (1 - progress) ** 3)
       if (progress < 1) frame = requestAnimationFrame(step)
       else {
         frame = null
@@ -47,7 +44,7 @@ export function useGroupEntryScroll({ container, busy, reveal, onStart, onFinish
         onFinish()
       }
     }
-    frame = requestAnimationFrame(step)
+    step(startedAt)
     return true
   }
 

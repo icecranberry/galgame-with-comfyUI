@@ -53,6 +53,21 @@ defineProps({
   background: var(--accent);
   color: var(--media-ink);
 }
+.media-game-button--favorite {
+  flex: 0 0 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: color-mix(in srgb, var(--media-light) 74%, transparent);
+  transition: transform 0.15s ease, color 0.3s ease;
+}
+.media-game-button--favorite[aria-pressed="false"]:hover:not(:disabled) {
+  color: var(--media-light);
+}
+.media-game-button--favorite[aria-pressed="true"] {
+  color: var(--sky-gold);
+}
 .media-game-button--ghost {
   background: transparent;
   box-shadow: none;

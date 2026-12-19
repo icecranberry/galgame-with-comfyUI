@@ -736,6 +736,7 @@ function initSchema(db) {
       idle_budget_used INTEGER DEFAULT 0,
       last_message_at DATETIME,
       last_seen_at DATETIME,
+      last_seen_message_id INTEGER NOT NULL DEFAULT 0,
       rag_last_extracted_raw_id INTEGER DEFAULT 0,
       rag_user_rounds_pending INTEGER DEFAULT 0,
       -- 《邻舍日报》群聊注入记账：newspaper_paper_id 是已计数的报纸 id（换期即重置），
@@ -931,6 +932,7 @@ function initSchema(db) {
       character_event_json TEXT,
       world_state_json TEXT,
       world_dismissed INTEGER NOT NULL DEFAULT 0,
+      is_favorite INTEGER NOT NULL DEFAULT 0,
       moment_done INTEGER NOT NULL DEFAULT 0,
       complaint_after DATETIME,                      -- UTC（与 datetime('now') 同口径比较）
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -980,6 +982,7 @@ function initSchema(db) {
   // Indexes
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(conversation_id, id) WHERE role = 'assistant';
     CREATE INDEX IF NOT EXISTS idx_messages_raw ON messages(raw_id);
     CREATE INDEX IF NOT EXISTS idx_raw_messages_conv ON raw_messages(conversation_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_private_chat_tool_calls_user ON private_chat_tool_calls(user_raw_id, id);
@@ -1048,6 +1051,10 @@ function initSchema(db) {
   // 迁移: town_newspapers 加 world_dismissed 列（日报手动消除世界影响）；
   // 必须在外键重建之后执行——重建出的表不带该列
   migrateNewspaperWorldDismissed(db);
+  // 旧库的报纸表可能在上方重建，收藏列要在重建后补齐。
+  if (!db.pragma('table_info(town_newspapers)').some(c => c.name === 'is_favorite')) {
+    db.exec('ALTER TABLE town_newspapers ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0');
+  }
 
   // 迁移: town_encounters 加 outcome_json / polished_summary（M0 相遇规则结算）
   migrateTownEncounterOutcome(db);
@@ -1154,6 +1161,19 @@ function initSchema(db) {
 
   // 迁移: 群头像 — group_chats 表新增 avatar_path 列
   migrateGroupAvatarSchema(db);
+
+  // 旧群沿用时间戳能确定的最后一条已读消息。此后只按消息 ID 推进，同秒消息也可区分。
+  if (!db.prepare('PRAGMA table_info(group_chats)').all().some(col => col.name === 'last_seen_message_id')) {
+    db.transaction(() => {
+      db.exec(`
+        ALTER TABLE group_chats ADD COLUMN last_seen_message_id INTEGER NOT NULL DEFAULT 0;
+        UPDATE group_chats SET last_seen_message_id = COALESCE((
+          SELECT MAX(m.id) FROM messages m
+          WHERE m.conversation_id = 'group_' || group_chats.id AND m.created_at <= group_chats.last_seen_at
+        ), 0) WHERE last_seen_at IS NOT NULL;
+      `);
+    })();
+  }
 
   // 迁移: 角色置顶 — characters 表新增 pinned 列
   migratePinSchema(db);

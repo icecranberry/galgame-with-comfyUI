@@ -72,6 +72,7 @@ function mapPaperRowForFrontend(row) {
     character_event: safeParseJson(row.character_event_json),
     world_state: safeParseJson(row.world_state_json),
     world_dismissed: Boolean(row.world_dismissed),
+    is_favorite: Boolean(row.is_favorite),
     character: character ? { id: character.id, display_name: character.display_name, avatar_path: character.avatar_path } : null,
   };
 }
@@ -83,10 +84,11 @@ export function getTodayNewspaperForFrontend() {
 }
 
 /** 前端用：历史期简目（最新在前；只给导航要用的轻量字段） */
-export function listNewspaperEditions() {
+export function listNewspaperEditions({ favoritesOnly = false } = {}) {
   const rows = getDb().prepare(`
-    SELECT id, publish_date, name, edition, items_json, character_event_json
+    SELECT id, publish_date, name, edition, is_favorite, items_json, character_event_json
     FROM town_newspapers
+    ${favoritesOnly ? 'WHERE is_favorite = 1' : ''}
     ORDER BY publish_date DESC, edition DESC
   `).all();
   return rows.map(row => ({
@@ -94,9 +96,16 @@ export function listNewspaperEditions() {
     publish_date: row.publish_date,
     name: row.name || NEWSPAPER_NAME,
     edition: row.edition,
+    is_favorite: Boolean(row.is_favorite),
     item_count: (safeParseJson(row.items_json) || []).length,
     featured_title: safeParseJson(row.character_event_json)?.title || null,
   }));
+}
+
+export function setNewspaperFavorite(id, favorite) {
+  const result = getDb().prepare('UPDATE town_newspapers SET is_favorite = ? WHERE id = ?')
+    .run(Number(favorite), id);
+  return result.changes ? { id, is_favorite: favorite } : null;
 }
 
 /** 前端用：按日期回看某一期（含今天；没有该日期则 null） */
@@ -395,10 +404,11 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
   };
   const insertResult = db.transaction(() => {
     // 新 id 防止旧的在途配图覆盖重印后的文章；删除与插入原子提交。
-    if (replace) db.prepare('DELETE FROM town_newspapers WHERE publish_date = ?').run(publishDate);
+    // 同期重印保留收藏，取事务内最新状态，避免覆盖生成期间的操作。
+    const replaced = replace && db.prepare('DELETE FROM town_newspapers WHERE publish_date = ? RETURNING is_favorite').get(publishDate);
     return db.prepare(`
-    INSERT INTO town_newspapers (publish_date, name, edition, items_json, character_id, character_event_json, world_state_json, moment_done, complaint_after)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    INSERT INTO town_newspapers (publish_date, name, edition, items_json, character_id, character_event_json, world_state_json, moment_done, complaint_after, is_favorite)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
   `).run(
     publishDate,
     NEWSPAPER_NAME,
@@ -408,6 +418,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     JSON.stringify(eventForStore),
     JSON.stringify(draft.world_state),
     toSQLiteDate(complaintAfter),
+    replaced?.is_favorite ?? 0,
   );
   })();
   const paperId = Number(insertResult.lastInsertRowid);

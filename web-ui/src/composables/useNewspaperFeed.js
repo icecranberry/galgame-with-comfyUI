@@ -4,7 +4,7 @@ import * as api from '../api/index.js'
 const PAGE_SIZE = 5
 
 /** 复用轻量期次目录，正文和配图信息每次只取五期。失败时保留游标，重试不漏期。 */
-export function useNewspaperFeed(client = api) {
+export function useNewspaperFeed(client = api, { favoritesOnly = false } = {}) {
   const papers = ref([])
   const loading = ref(false)
   const error = ref('')
@@ -15,15 +15,16 @@ export function useNewspaperFeed(client = api) {
   let generation = 0
 
   async function load(refresh = false) {
-    if (loading.value || (!refresh && !hasMore.value)) return
-    const requestGeneration = generation
+    if (!refresh && (loading.value || !hasMore.value)) return
+    const requestGeneration = ++generation
     loading.value = true
     error.value = ''
     try {
       const reload = refresh || !initialized.value
       const directory = reload
-        ? (await client.listNewspaperEditions()).editions || []
+        ? (await client.listNewspaperEditions({ favoritesOnly })).editions || []
         : editions
+      if (requestGeneration !== generation) return
       const start = reload ? 0 : cursor
       const count = refresh ? Math.max(PAGE_SIZE, cursor) : PAGE_SIZE
       const batch = directory.slice(start, start + count)

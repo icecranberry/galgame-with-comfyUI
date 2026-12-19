@@ -33,6 +33,22 @@ export const useNewspaperStore = defineStore('newspaper', () => {
   const todayPaper = ref(null)
   const lastReadDate = ref(readStoredDate())
   const loading = ref(false)
+  const favoritePending = ref(new Set())
+  const lastFavoriteChange = ref(null)
+
+  // 列表、阅读窗口共用同一期的提交状态。切换筛选后仍由当前列表接收结果。
+  async function toggleFavorite(paper) {
+    if (!paper || favoritePending.value.has(paper.id)) return
+    favoritePending.value.add(paper.id)
+    try {
+      const result = await api.setNewspaperFavorite(paper.id, !paper.is_favorite)
+      if (todayPaper.value?.id === result.id) todayPaper.value.is_favorite = result.is_favorite
+      lastFavoriteChange.value = result
+      return result
+    } finally {
+      favoritePending.value.delete(paper.id)
+    }
+  }
 
   let pollTimer = null
   let _pollingRefs = 0
@@ -87,6 +103,7 @@ export const useNewspaperStore = defineStore('newspaper', () => {
 
   return {
     todayPaper, lastReadDate, loading, unread,
+    favoritePending, lastFavoriteChange, toggleFavorite,
     fetchToday, markRead, startPolling, stopPolling,
   }
 })

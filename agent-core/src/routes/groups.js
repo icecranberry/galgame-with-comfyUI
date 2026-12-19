@@ -7,7 +7,7 @@
  * POST   /api/groups/:id/avatar      上传/清除群头像（base64，空值 = 恢复成员拼图）
  * DELETE /api/groups/:id             解散（级联清理消息/记忆/摘要/向量）
  * GET    /api/groups/:id/messages    全部消息（含发言角色信息）
- * POST   /api/groups/:id/seen        清未读
+ * POST   /api/groups/:id/seen        更新阅读进度 { message_id } 或手动标为已读 { all: true }
  * POST   /api/groups/:id/chat        用户发言 → SSE 流式返回本轮剧本
  */
 import { Router } from 'express';
@@ -72,12 +72,20 @@ function getLastMessagePreview(groupId) {
   };
 }
 
+function groupReadState(group) {
+  const { unread, latest_unread_id } = getDb().prepare(`
+    SELECT COUNT(*) AS unread, MAX(id) AS latest_unread_id FROM messages
+    WHERE conversation_id = ? AND role = 'assistant' AND id > ?
+  `).get(groupConvId(group.id), group.last_seen_message_id);
+  return {
+    last_seen_at: toISODate(group.last_seen_at),
+    last_seen_message_id: group.last_seen_message_id,
+    latest_unread_id,
+    unread,
+  };
+}
+
 function serializeGroup(group) {
-  const db = getDb();
-  const unread = db.prepare(`
-    SELECT COUNT(*) AS c FROM messages
-    WHERE conversation_id = ? AND role = 'assistant' AND created_at > COALESCE(?, '1970-01-01')
-  `).get(groupConvId(group.id), group.last_seen_at).c;
   return {
     id: group.id,
     name: group.name,
@@ -87,9 +95,8 @@ function serializeGroup(group) {
     avatar_path: group.avatar_path || null,
     idle_enabled: !!group.idle_enabled,
     last_message_at: toISODate(group.last_message_at),
-    last_seen_at: toISODate(group.last_seen_at),
     created_at: toISODate(group.created_at),
-    unread,
+    ...groupReadState(group),
     generating: isGroupRoundRunning(group.id),
     ...getLastMessagePreview(group.id),
     members: group.members.map(m => ({
@@ -312,11 +319,25 @@ router.get('/:id/messages', (req, res) => {
   res.json({ group: serializeGroup(group), messages });
 });
 
-// POST /api/groups/:id/seen — 清未读
+// 自动已读必须指定本群的消息。旧请求晚到、回看历史都不能把进度往回改。
 router.post('/:id/seen', (req, res) => {
   const db = getDb();
-  db.prepare(`UPDATE group_chats SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.id);
-  res.json({ ok: true });
+  const groupId = Number(req.params.id);
+  const conversationId = groupConvId(groupId);
+  let messageId = req.body?.message_id;
+  if (req.body?.all === true) {
+    messageId = db.prepare('SELECT MAX(id) FROM messages WHERE conversation_id = ?').pluck().get(conversationId) || 0;
+  } else if (!Number.isSafeInteger(messageId) || messageId <= 0 ||
+    !db.prepare('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?').get(messageId, conversationId)) {
+    return res.status(400).json({ error: '无效的群聊消息' });
+  }
+  db.prepare(`
+    UPDATE group_chats SET last_seen_message_id = ?, last_seen_at = datetime('now')
+    WHERE id = ? AND last_seen_message_id < ?
+  `).run(messageId, groupId, messageId);
+  const group = db.prepare('SELECT id, last_seen_at, last_seen_message_id FROM group_chats WHERE id = ?').get(groupId);
+  if (!group) return res.status(404).json({ error: '群不存在' });
+  res.json({ ok: true, ...groupReadState(group) });
 });
 
 // POST /api/groups/:id/nudge — 冷场续聊：用户在群里停留但没人说话，触发角色接着聊

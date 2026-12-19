@@ -1,23 +1,19 @@
 <template>
   <article
     class="paper-preview"
-    role="button"
-    tabindex="0"
-    :aria-label="paper ? `阅读${paper.name || '邻舍日报'}第 ${paper.edition} 期` : '打开报纸 · 翻阅往期'"
     :aria-busy="loading && !paper"
-    @click="emit('open')"
-    @keydown.enter.self.prevent="emit('open')"
-    @keydown.space.self.prevent="emit('open')"
+    @click="!$event.target.closest('button') && emit('open')"
   >
     <header class="paper-masthead">
-      <div>
+      <div class="paper-title">
         <span class="paper-kicker">LIN SHE DAILY / 每日刊</span>
         <h2>{{ paper?.name || '邻舍日报' }}</h2>
       </div>
       <div class="paper-edition">
-        <span v-if="paper" class="edition-stamp">
-          第 {{ paper.edition }} 期
-        </span>
+        <div v-if="paper" class="edition-row">
+          <NewspaperFavoriteButton class="edition-favorite" :paper="paper" preview />
+          <span class="edition-stamp">第 {{ paper.edition }} 期</span>
+        </div>
         <span v-else class="edition-stamp">
           {{ loading ? '收讯中' : '等待出刊' }}
         </span>
@@ -57,7 +53,10 @@
           <span>人物特稿</span>
           {{ author }}
         </div>
-        <media-game-button @click.stop="emit('open')">
+        <media-game-button
+          :aria-label="paper ? `阅读${paper.name || '邻舍日报'}第 ${paper.edition} 期` : '打开报纸 · 翻阅往期'"
+          @click.stop="emit('open')"
+        >
           {{ paper ? '展开整张报纸' : '打开报纸 · 翻阅往期' }}
           <span aria-hidden="true">↗</span>
         </media-game-button>
@@ -72,10 +71,6 @@
           loading="lazy"
           @error="imageFailed = true"
         />
-        <span class="image-stamp" aria-hidden="true">
-          本期焦点
-          <span>↗</span>
-        </span>
       </div>
       <div v-else class="paper-type-art" aria-hidden="true">
         <span>EXTRA!</span>
@@ -96,6 +91,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import MediaGameButton from './MediaGameButton.vue'
+import NewspaperFavoriteButton from './NewspaperFavoriteButton.vue'
 import { bustUrlIfOverwritten } from '../../utils/imageUrlRefresh.js'
 
 const props = defineProps({
@@ -143,15 +139,15 @@ watch(
   background: var(--media-paper);
   color: var(--text-primary);
 }
-.paper-preview:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 4px;
+.paper-title {
+  flex: 1;
+  min-width: 0;
 }
 .paper-masthead {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 24px;
+  gap: 8px;
   padding: 22px 30px;
   background: var(--media-ink);
   color: var(--media-light);
@@ -176,13 +172,21 @@ watch(
   font: 12px monospace;
   flex-shrink: 0;
 }
+.edition-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edition-favorite {
+  /* 保留 44px 点击范围，行高由期号标签决定。 */
+  margin-block: -10px;
+}
 .edition-stamp {
   padding: 5px 12px;
   background: var(--accent);
   border: 2px solid var(--media-light);
   color: var(--media-ink);
   font-weight: 900;
-  transform: rotate(4deg);
 }
 .paper-unread {
   color: var(--accent-light);
@@ -262,25 +266,7 @@ watch(
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.image-stamp {
-  position: absolute;
-  right: 18px;
-  bottom: 22px;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  background: var(--media-light);
-  color: var(--media-ink);
-  border: 3px solid var(--media-ink);
-  box-shadow: 4px 4px 0 var(--media-ink);
-  padding: 10px 16px;
-  font-size: 20px;
-  font-weight: 900;
-  transform: rotate(-5deg);
-}
-.image-stamp > span {
-  font-size: 28px;
+  object-position: center top;
 }
 .paper-type-art {
   display: flex;
@@ -325,19 +311,14 @@ watch(
   text-align: center;
   font-weight: 800;
 }
-@media (max-width: 767px) {
-  .image-stamp {
-    display: none;
-  }
-}
 @container media-shell (max-width: 720px) {
   .paper-preview {
     margin: 20px 14px 32px;
     box-shadow: 4px 4px 0 var(--media-ink);
   }
   .paper-masthead {
-    padding: 20px;
-    gap: 12px;
+    padding: 16px;
+    gap: 4px;
   }
   .paper-kicker {
     font-size: 9px;
@@ -368,6 +349,18 @@ watch(
   }
   .paper-edition {
     font-size: 10px;
+  }
+}
+@container media-shell (max-width: 340px) {
+  .paper-masthead {
+    padding: 12px;
+  }
+  .paper-masthead h2 {
+    font-size: 23px;
+  }
+  .paper-kicker {
+    letter-spacing: 0;
+    font-size: 8px;
   }
 }
 </style>

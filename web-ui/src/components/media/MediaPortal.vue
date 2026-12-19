@@ -171,6 +171,10 @@ async function loadSection(s) {
   gap: 14px;
   padding: 16px 22px;
 }
+/* 整期阅读保持双栏，让配图随窗口加宽；列表仍按可用宽度排栏。 */
+@media (min-width: 768px) {
+  .media-reader-panel .po-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .po-card {
   display: flex;
   flex-direction: column;

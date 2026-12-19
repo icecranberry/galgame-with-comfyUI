@@ -44,6 +44,7 @@ export const useGroupsStore = defineStore('groups', () => {
       groupId,
       messages: reactive([]),
       seenMsgIds: new Set(),
+      pendingReadId: 0,
       playQueue: [],
       imageGate: createGroupImagePlaybackGate(),
       playing: false,
@@ -101,6 +102,9 @@ export const useGroupsStore = defineStore('groups', () => {
       groups.value = (data.groups || []).map(group => {
         const old = previous.get(group.id)
         const session = _getSession(group.id)
+        if (old && old.last_seen_message_id > group.last_seen_message_id) {
+          Object.assign(group, readState(old))
+        }
         if (!old || !session?.loaded || group.id === refreshedId) return group
         return {
           ...group,
@@ -146,16 +150,12 @@ export const useGroupsStore = defineStore('groups', () => {
 
   // ── 进入群聊 ──
 
-  function captureLastSeenDivider(lastSeenAt) {
-    const seenTime = lastSeenAt ? Date.parse(lastSeenAt) : NaN
-    lastSeenDividerId.value = Number.isFinite(seenTime)
-      ? messages.value.find(msg => Date.parse(msg.created_at) > seenTime)?.id ?? null
-      : null
+  function readState({ last_seen_message_id, last_seen_at, unread, latest_unread_id }) {
+    return { last_seen_message_id, last_seen_at, unread, latest_unread_id }
   }
 
   async function selectGroup(id) {
     const requestId = ++_selectRequestId
-    const lastSeenAt = groups.value.find(group => group.id === id)?.last_seen_at
     lastSeenDividerId.value = null
     _flushAggNow()   // 切群前把上一个群未发送的聚合消息立即发出
     const previous = _activeSession()
@@ -169,41 +169,54 @@ export const useGroupsStore = defineStore('groups', () => {
     renderStart.value = session.renderStart
     playing.value = session.playing
 
-    if (session.loaded) {
-      captureLastSeenDivider(lastSeenAt)
-      const entry = { unread: groups.value.find(group => group.id === id)?.unread || 0,
-        generating: !!groups.value.find(group => group.id === id)?.generating }
-      scrollSignal.value++
-      api.markGroupSeen(id).then(() => {
-        if (activeGroupId.value !== id) return
-        const g = groups.value.find(g => g.id === id)
-        if (g) g.unread = 0
-      })
-      return entry
+    // 断线期间可能漏收推送。已进播放队列的消息仍按原节奏逐条上屏。
+    const latestUnread = activeGroup.value?.latest_unread_id
+    if (!session.loaded || (latestUnread && !session.seenMsgIds.has(latestUnread) && !session.playing)) {
+      const data = await api.getGroupMessages(id)
+      if (requestId !== _selectRequestId || activeGroupId.value !== id) return
+      session.messages.splice(0, session.messages.length, ...(data.messages || []).map(m => ({ ...m, images: parseImages(m.images) })))
+      session.renderStart = Math.max(0, session.messages.length - MESSAGE_WINDOW_INITIAL)
+      renderStart.value = session.renderStart
+      session.seenMsgIds.clear()
+      for (const m of session.messages) session.seenMsgIds.add(m.id)
+      session.loaded = true
+      if (!activeGroup.value) groups.value.push(data.group)
+      else if (data.group.last_seen_message_id >= activeGroup.value.last_seen_message_id) {
+        Object.assign(activeGroup.value, readState(data.group))
+      }
     }
 
-    const data = await api.getGroupMessages(id)
-    if (requestId !== _selectRequestId || activeGroupId.value !== id) return
-    session.messages.splice(0, session.messages.length, ...(data.messages || []).map(m => ({ ...m, images: parseImages(m.images) })))
-    session.renderStart = Math.max(0, session.messages.length - MESSAGE_WINDOW_INITIAL)
-    renderStart.value = session.renderStart
-    session.seenMsgIds.clear()
-    for (const m of session.messages) session.seenMsgIds.add(m.id)
-    session.loaded = true
-    captureLastSeenDivider(lastSeenAt === undefined ? data.group?.last_seen_at : lastSeenAt)
+    const cursor = Math.max(activeGroup.value?.last_seen_message_id || 0, session.pendingReadId)
+    lastSeenDividerId.value = messages.value.find(msg => msg.role === 'assistant' && msg.id > cursor)?.id ?? null
     scrollSignal.value++
-    api.markGroupSeen(id).then(() => {
-      if (requestId !== _selectRequestId || activeGroupId.value !== id) return
-      const g = groups.value.find(g => g.id === id)
-      if (g) g.unread = 0
-    })
-    return { unread: data.group?.unread || 0, generating: !!data.group?.generating }
+    return lastSeenDividerId.value
   }
 
-  async function markGroupRead(id) {
-    await api.markGroupSeen(id)
+  async function saveReadProgress(id, body) {
+    const result = await api.markGroupSeen(id, body)
     const g = groups.value.find(g => g.id === id)
-    if (g) g.unread = 0
+    if (!g || result.last_seen_message_id < g.last_seen_message_id) return
+    // 写入期间若收到了更新的推送，不能用旧响应覆盖它的未读数。
+    if (g.latest_unread_id > (result.latest_unread_id || result.last_seen_message_id)) {
+      return loadGroups()
+    }
+    Object.assign(g, readState(result))
+  }
+
+  const markGroupRead = id => saveReadProgress(id, { all: true })
+
+  async function readThrough(messageId) {
+    const session = _activeSession()
+    if (!session || !Number.isSafeInteger(messageId) ||
+        messageId <= Math.max(activeGroup.value?.last_seen_message_id || 0, session.pendingReadId)) return
+    session.pendingReadId = messageId
+    try {
+      await saveReadProgress(session.groupId, { message_id: messageId })
+    } catch (e) {
+      console.warn('[groups] 保存阅读进度失败:', e.message)
+    } finally {
+      if (session.pendingReadId === messageId) session.pendingReadId = 0
+    }
   }
 
   function leaveGroup() {
@@ -215,7 +228,6 @@ export const useGroupsStore = defineStore('groups', () => {
       session.renderStart = renderStart.value
       session.imageGate.clear()
     }
-    if (activeGroupId.value) api.markGroupSeen(activeGroupId.value)
     activeGroupId.value = null
     messages.value = []
     renderStart.value = 0
@@ -241,12 +253,20 @@ export const useGroupsStore = defineStore('groups', () => {
 
   // ── 播放队列（动态上屏） ──
 
+  function countIncoming(group, msg) {
+    if (msg.role !== 'assistant' || msg.id <= (group.latest_unread_id || group.last_seen_message_id)) return
+    group.latest_unread_id = msg.id
+    group.unread++
+  }
+
   function _enqueue(msg) {
     if (!msg) return false
     const session = _getSession(msg.group_id)
     if (!session || !session.loaded) return false
     if (session.seenMsgIds.has(msg.id)) return true
     session.seenMsgIds.add(msg.id)
+    const group = groups.value.find(g => g.id === msg.group_id)
+    if (group) countIncoming(group, msg)
     session.playQueue.push(msg)
     _drainQueue(session)
     return true
@@ -597,18 +617,11 @@ export const useGroupsStore = defineStore('groups', () => {
   function connectSSE() {
     if (_unsubs.length > 0) return
     _unsubs.push(onEvent('group_message', (data) => {
-      const queued = _enqueue(data)
-      if (data.group_id === activeGroupId.value) {
-        api.markGroupSeen(data.group_id)
-      } else {
-        const g = groups.value.find(g => g.id === data.group_id)
-        if (g) {
-          if (!queued && _setGroupPreview(data)) _sortGroups()
-          g.unread = (g.unread || 0) + 1
-        } else {
-          loadGroups()
-        }
-      }
+      if (_enqueue(data)) return
+      const g = groups.value.find(g => g.id === data.group_id)
+      if (!g) return loadGroups()
+      if (_setGroupPreview(data)) _sortGroups()
+      countIncoming(g, data)
     }))
     _unsubs.push(onEvent('group_message_update', _applyContentUpdate))
     _unsubs.push(onEvent('group_created', () => loadGroups()))
@@ -644,7 +657,7 @@ export const useGroupsStore = defineStore('groups', () => {
     playing, sending, undoing, scrollSignal, totalUnread, lullCount, resetLullOnNewDay,
     loadGroups, createGroup, updateGroup, deleteGroup,
     setGroupAvatar,
-    selectGroup, leaveGroup, markGroupRead, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound, cutFrom,
+    selectGroup, leaveGroup, markGroupRead, readThrough, expandWindow, revealLastSeenDivider, sendMessage, nudge, undoLastRound, cutFrom,
     connectSSE, disconnectSSE, markGroupImageLoaded,
   }
 })

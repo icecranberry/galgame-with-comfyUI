@@ -1162,10 +1162,11 @@ ${imageRuleContent ? `【画面描述要求】\n${imageRuleContent}\n` : ''}
 - 白色背景（simple background）
 - 直接输出英文画面描述，不要任何格式包装或额外文字`;
 
-const userMsg = `请根据以下角色设定，生成一张脸部特写头像的画面描述：
+  // 头像保留人格以确定表情，外观只用角色卡原文，跳过全镇事件、换装和日程服装。
+  const userMsg = `请根据以下角色设定，生成一张脸部特写头像的画面描述：
 
 ---角色设定---
-${buildCharacterPersona(char, { variant: 'full' })}
+${buildCharacterPersona(char, { variant: 'full', outfits: null })}
 ---
 
 要求：脸部特写，表情跟随人格但是表情幅度很小。`;
@@ -1173,6 +1174,7 @@ ${buildCharacterPersona(char, { variant: 'full' })}
   try {
     console.log(`[generate-avatar] Step 1/2: generating prompt for character "${char.display_name}"...`);
 
+    // 沿用默认 low，单张头像只需组织外观与表情描述。
     const llmResult = await chatSync([
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userMsg },
@@ -1219,7 +1221,7 @@ ${buildCharacterPersona(char, { variant: 'full' })}
     const avatarArtist = charArtistOverride(char);
     const result = await generateImageRaw(promptText, {
       promptScene: 'avatar',
-      modSubjects: { ids: [char.id], solo: true },
+      modSubjects: { ids: [char.id], solo: true, outfitLocked: true },
       priority: 'high',
       disableRAG: true,
       ragTimeoutMs: RAG_TIMEOUT_FAST_MS,

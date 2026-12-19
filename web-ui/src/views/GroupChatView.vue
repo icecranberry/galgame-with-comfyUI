@@ -72,6 +72,7 @@
           </div>
           <div
             class="message"
+            :data-read-id="msg.role === 'assistant' ? msg.id : null"
             :class="[msg.role === 'user' ? 'user' : 'assistant', { 'msg-same-role': isSameSpeaker(idx) }]"
           >
           <div
@@ -396,7 +397,7 @@
 import ModSlot from '../components/mods/ModSlot.vue'
 import LinsheCloseButton from "../components/ui/LinsheCloseButton.vue"
 
-import { ref, computed, watch, nextTick, onMounted, onUnmounted, inject } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, onUnmounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useGroupsStore } from '../stores/groups.js'
 import { useChatStore } from '../stores/chat.js'
@@ -619,7 +620,6 @@ let enterRequestId = 0
 let enteringGroup = false
 const entryScroll = useGroupEntryScroll({
   container: () => scrollEl.value,
-  busy: () => store.sending || store.playing || store.messages.some(msg => ['pending', 'generating', 'retrying'].includes(msg.genStatus)),
   reveal: () => store.revealLastSeenDivider(),
   onStart: () => {
     teardownResizeObserver()
@@ -632,6 +632,7 @@ const entryScroll = useGroupEntryScroll({
 
 async function enterGroup(id) {
   if (!id) return
+  flushReading()
   const requestId = ++enterRequestId
   enteringGroup = true
   entryScroll.cancel()
@@ -646,15 +647,15 @@ async function enterGroup(id) {
   if (requestId !== enterRequestId) return
   await store.loadGroups()
   if (requestId !== enterRequestId) return
-  const entry = await store.selectGroup(parseInt(id, 10))
+  const dividerId = await store.selectGroup(parseInt(id, 10))
   if (requestId !== enterRequestId) return
-  const restored = await entryScroll.start(entry)
+  const restored = await entryScroll.start(dividerId)
   if (requestId !== enterRequestId) return
   enteringGroup = false
   if (!restored) {
     scrollToBottom(true)
     setupResizeObserver()
-  }
+  } else if (!entryScroll.active.value) syncFollowingState()
   armLullTimer()
 }
 
@@ -666,8 +667,12 @@ watch(() => store.scrollSignal, () => {
   const receivedNewMessage = messageCount > observedMessageCount
   observedMessageCount = messageCount
   if (enteringGroup || entryScroll.active.value) return
-  if (isFollowingLatest.value) scrollToBottom()
-  else if (receivedNewMessage) hasNewMessages.value = true
+  if (isFollowingLatest.value && canReadGroup()) scrollToBottom()
+  else {
+    isFollowingLatest.value = false
+    if (receivedNewMessage) hasNewMessages.value = true
+    nextTick(trackReading)
+  }
   armLullTimer()
 })
 
@@ -754,8 +759,10 @@ onMounted(() => {
   if (chat.characters.length === 0) chat.loadCharacters?.()
   if (!userAvatar.value) loadUserAvatar()
   document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pagehide', flushReading)
 })
 
+onBeforeUnmount(flushReading)
 onUnmounted(() => {
   enterRequestId++
   entryScroll.cancel()
@@ -764,6 +771,7 @@ onUnmounted(() => {
   clearTimeout(autoScrollTimer)
   teardownResizeObserver()
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('pagehide', flushReading)
   window.removeEventListener('keydown', onSettingsKeydown)
   store.leaveGroup()
 })
@@ -774,7 +782,7 @@ let resizeRaf = null
 let lastObservedSH = 0
 let resizeObserverTimer = null
 const RESIZE_OBSERVER_TTL = 2000
-const BOTTOM_THRESHOLD = 16
+const BOTTOM_THRESHOLD = 1
 let autoScrollTimer = null
 let isAutoScrolling = false
 
@@ -787,7 +795,63 @@ function syncFollowingState() {
   const atBottom = isNearBottom()
   isFollowingLatest.value = atBottom
   if (atBottom) hasNewMessages.value = false
+  trackReading()
 }
+
+// 只记录前台聊天区实际露出末尾的角色气泡。滚动时合并写入，离开时提交最后一次可见位置。
+let readTimer = null
+let pendingRead = null
+function flushReading() {
+  clearTimeout(readTimer)
+  readTimer = null
+  if (pendingRead && pendingRead.groupId === store.activeGroupId) store.readThrough(pendingRead.id)
+  pendingRead = null
+}
+
+function canReadGroup() {
+  return document.visibilityState === 'visible' && !showSettings.value && !showGroupAlbum.value &&
+    !previewUrl.value && Number(route.params.id) === store.activeGroupId
+}
+
+function trackReading() {
+  const el = scrollEl.value
+  const inner = msgListInner.value
+  const group = store.activeGroup
+  if (enteringGroup || entryScroll.active.value || isAutoScrolling || !group?.unread ||
+      !canReadGroup() || !el?.clientHeight || !inner) return
+
+  const id = visibleReadId(el, inner, group.latest_unread_id)
+  if (!id || id <= group.last_seen_message_id || id <= (pendingRead?.id || 0)) return
+  pendingRead = { groupId: group.id, id }
+  if (readTimer === null) readTimer = setTimeout(flushReading, 200)
+}
+
+function visibleReadId(el, inner, latestUnreadId) {
+  // 底部可能是一整屏自己的发言。只读到已上屏的最后一条角色消息，不跳过播放队列。
+  if (isNearBottom(el)) return store.messages.findLast(msg => msg.role === 'assistant')?.id
+  const top = el.getBoundingClientRect().top + el.clientTop
+  const bottom = top + el.clientHeight
+  const rows = inner.getElementsByClassName('message')
+  // 按气泡下沿二分，长消息只有读到末尾才算已读。
+  let lo = 0, hi = rows.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (rows[mid].getBoundingClientRect().bottom <= bottom + 1) lo = mid + 1
+    else hi = mid
+  }
+  for (let i = lo - 1; i >= 0; i--) {
+    const row = rows[i]
+    if (row.getBoundingClientRect().bottom <= top) break
+    const id = Number(row.dataset.readId)
+    if (Number.isSafeInteger(id) && id !== latestUnreadId) return id
+  }
+}
+
+function resumeReading() {
+  if (canReadGroup() && !enteringGroup && !entryScroll.active.value && !isAutoScrolling) syncFollowingState()
+}
+
+watch([showSettings, showGroupAlbum, previewUrl], resumeReading, { flush: 'post' })
 
 function onMessageScroll() {
   if (enteringGroup || entryScroll.active.value || isAutoScrolling) return
@@ -834,7 +898,7 @@ function setupResizeObserver() {
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = null
         const el2 = scrollEl.value
-        if (!el2 || store.playing) return
+        if (!el2 || store.playing || !isFollowingLatest.value || !canReadGroup()) return
         const newSH = el2.scrollHeight
         if (newSH === lastObservedSH) return
         // 必须用变化前的高度判断：进群时异步内容撑高，不等于用户主动离开底部。
@@ -844,6 +908,7 @@ function setupResizeObserver() {
         isFollowingLatest.value = true
         hasNewMessages.value = false
         el2.scrollTop = el2.scrollHeight
+        trackReading()
         // 完成一次追底后延迟自毁：给剩余图片 500ms 缓冲
         clearTimeout(resizeObserverTimer)
         resizeObserverTimer = setTimeout(teardownResizeObserver, 500)
@@ -924,8 +989,13 @@ async function tryLull() {
 }
 
 function onVisibilityChange() {
-  if (document.visibilityState === 'visible') armLullTimer()
-  else clearLullTimer()
+  if (document.visibilityState === 'visible') {
+    armLullTimer()
+    resumeReading()
+  } else {
+    flushReading()
+    clearLullTimer()
+  }
 }
 
 // ── 输入 / @点名 ──
@@ -1078,7 +1148,6 @@ async function onSaveSettings() {
     topic: editTopic.value,
     member_ids: editMemberIds.value,
   })
-  await store.selectGroup(store.activeGroupId)
   showSettings.value = false
 }
 

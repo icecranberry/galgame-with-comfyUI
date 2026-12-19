@@ -62,23 +62,20 @@
             </div>
           </div>
         </header>
-        <div v-if="activeCategory !== 'traditional'" class="media-deck-channels">
-          <span class="channel-label">
-            {{ activeCategory === 'traditional' ? '今日读物' : '收听频道' }}
-          </span>
-          <div v-if="activeCategory !== 'traditional'" class="tabs-scroll" @wheel="scrollChannelTabs">
+        <div class="media-deck-channels">
+          <span v-if="activeCategory !== 'traditional'" class="channel-label">收听频道</span>
+          <div class="tabs-scroll" @wheel="scrollChannelTabs">
             <linshe-tabs
               variant="comic"
               size="sm"
               :model-value="activeOutlet ?? 'all'"
               :options="outletOptions"
-              aria-label="选择媒体"
+              :aria-label="activeCategory === 'traditional' ? '筛选报纸' : '选择媒体'"
               @update:model-value="
                 onOutletChange($event === 'all' ? null : $event)
               "
             />
           </div>
-          <span v-else class="daily-caption">邻舍日报 · 每天零点印发</span>
           <media-game-button
             v-if="activeCategory !== 'traditional'"
             class="auto-action"
@@ -236,6 +233,7 @@
         >
           <NewspaperFeed
             v-if="activeCategory === 'traditional'"
+            :favorites-only="isFavorites"
             :today-paper="newspaperStore.todayPaper"
             :unread="newspaperUnread"
             :refresh-key="newspaperRefreshKey"
@@ -562,12 +560,10 @@
       :post="detailPost"
       :kind="postKind(detailPost)"
       :busy="busyPostId !== null"
-      :regenerating="!!detailPost && regeneratingId === detailPost.id"
       :favorite-busy="!!detailPost && favoritePending.has(detailPost.id)"
       @favorite="toggleFavorite"
       @close="detailVisible = false"
       @delete="removePost"
-      @regenerate="regenerateImage"
       @zoom="zoomSrc = $event"
     >
       <component
@@ -674,8 +670,6 @@ const detailPost = ref(null)
 const detailVisible = ref(false)
 /** 图片放大（点版式里的图 → 与《邻舍日报》详情同口径） */
 const zoomSrc = ref('')
-/** 正在重新生图的帖子 id（按钮转圈用） */
-const regeneratingId = ref(null)
 /** 有操作在进行中（防止并发点） */
 const busyPostId = ref(null)
 const favoritePending = ref(new Set())
@@ -701,7 +695,6 @@ async function toggleFavorite(post) {
     if (needsReload || (isFavorites.value && (result.is_favorite || (!posts.value.length && total.value > 0)))) {
       await loadPage(0)
     }
-    toastFn?.(result.is_favorite ? '已加入我的收藏' : '已取消收藏', 'success')
   } catch (err) {
     toastFn?.('收藏操作失败：' + (err?.message || ''), 'error')
   } finally {
@@ -927,7 +920,10 @@ const categoryOptions = computed(() =>
     title: c.hint
   }))
 )
-const outletOptions = computed(() => [
+const outletOptions = computed(() => activeCategory.value === 'traditional' ? [
+  { value: 'all', label: '全部报纸' },
+  { value: 'favorites', label: '我的收藏', title: '收藏的报纸' }
+] : [
   { value: 'all', label: '全部 · ' + categoryTotal.value },
   { value: 'favorites', label: '我的收藏', title: activeCategory.value === 'digital' ? '收藏的数字报刊' : '收藏的社交帖子' },
   ...filteredOutlets.value.map((o) => ({
@@ -1130,25 +1126,6 @@ async function batchRegenerate() {
     toastFn?.('批量重新生图失败' + '：' + (err?.message || ''), 'error')
   } finally {
     batchBusy.value = false
-  }
-}
-
-/**
- * 重新生图：清掉这条内容已有的图、重新排队生成。
- * 周刊/海报会连同小图一起重出（后端按 payload 结构一并清空）。
- */
-async function regenerateImage(p) {
-  if (busyPostId.value !== null) return
-  busyPostId.value = p.id
-  regeneratingId.value = p.id
-  try {
-    await api.regenerateMediaPostImage(p.id)
-    toastFn?.('已重新排队生图，稍候…', 'success')
-  } catch (err) {
-    toastFn?.('重新生图失败' + '：' + (err?.message || ''), 'error')
-  } finally {
-    regeneratingId.value = null
-    busyPostId.value = null
   }
 }
 
@@ -1613,8 +1590,7 @@ onUnmounted(() => {
   gap: 14px;
   padding: 0 20px 12px;
 }
-.filter-label,
-.daily-caption {
+.filter-label {
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   flex-shrink: 0;

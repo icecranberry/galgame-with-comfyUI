@@ -230,7 +230,8 @@ onBeforeUnmount(() => {
   .linshe-modal-overlay:has(> .media-reader-panel) {
     padding-block: 10px;
   }
-  .media-reader-panel {
+  .modal-panel.media-reader-panel {
+    width: min(1200px, 96vw);
     height: 100dvh;
     max-height: 100%;
   }
