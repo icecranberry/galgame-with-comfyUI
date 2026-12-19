@@ -11,9 +11,7 @@ import { randomUUID } from 'node:crypto';
  *   4. 兜底: 本地 output/bot/ 文件夹
  *
  * Lora 加载方式:
- *   不再使用 Lora Loader (LoraManager) 节点 + <lora:xxx:1> 标签
- *   改为动态注入 ComfyUI 官方 LoraLoaderModelOnly 节点
- *   多个 lora 通过堆叠多个 LoraLoaderModelOnly 节点实现
+ *   带自动映射槽的 Anima 模板按文件插入独立映射节点，其余模板使用 LoraLoaderModelOnly。
  *   链路: UNETLoader → Lora1 → Lora2 → ... → KSampler
  */
 
@@ -24,6 +22,7 @@ import { fileURLToPath } from 'url';
 import { submitWorkflow, apiToGui, guiToApi } from './comfyClient.js';
 import { getWorkflowPromptFields, randomizeWorkflowSeeds } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries, markLoraWorkflow, recomposeLoraWorkflow } from './imageLoraProvenance.js';
+import { animaLoaderNode, remapInputs, remapSlot } from './animaRemap.js';
 import { collectSharedLoraTriggers } from './characterLoraPrompt.js';
 import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
@@ -292,12 +291,7 @@ function buildWorkflow(promptText, overrides = {}) {
     }
   }
 
-  // 动态注入 LoraLoaderModelOnly 节点链
-  const originalIds = new Set(wf.nodes.map(n => n.id));
-  if (hasLoras) {
-    injectLoraNodes(wf, loras);
-  }
-  const loraIds = wf.nodes.filter(n => !originalIds.has(n.id)).map(n => n.id);
+  const loraIds = hasLoras ? injectLoraNodes(wf, loras) : [];
   // 无有效模型链/触发词入口的自定义模板继续保留原行为，不声明可分类重生。
   if (!hasLoras || loraIds.length === loras.length) {
     markLoraWorkflow(wf, {
@@ -313,27 +307,40 @@ function buildWorkflow(promptText, overrides = {}) {
 }
 
 /**
- * 在工作流中动态插入 LoraLoaderModelOnly 节点
+ * 在工作流中动态插入模型 LoRA 节点，返回按加载顺序排列的托管节点 ID。
  * 链路: UNETLoader → Lora1 → Lora2 → ... → 原始下游节点
  * 自动适配：无论 UNETLoader 直连 KSampler 还是中间有用户插入的节点，都正确链入。
  * （放大细化 imageRefine.js 复用同一注入逻辑）
  */
-export function injectLoraNodes(wf, loras) {
+export function injectLoraNodes(wf, loras, inheritRemap = false) {
   const unetNode = wf.nodes.find(n => n.type === 'UNETLoader');
   const samplerNode = wf.nodes.find(n => n.type === 'KSampler' || n.type === 'UltimateSDUpscaleNoUpscale');
 
   if (!unetNode || !samplerNode) {
     console.warn('[imageSkill] Cannot inject lora nodes: UNETLoader or KSampler not found in workflow');
-    return;
+    return [];
   }
 
-  // 查找 UNETLoader MODEL 输出当前连到的节点
-  const unetModelOutput = unetNode.outputs.find(o => o.name === 'MODEL');
-  const oldLinkId = unetModelOutput?.links?.[0];
+  // 首项复用模板的空槽，后续项串联。全局 LoRA 放前面，换角色也能复用全局缓存。
+  const slot = remapSlot(wf);
+  if (slot && !wf.links.some(l => l[1] === unetNode.id && l[3] === slot.id && l[4] === 0)) {
+    throw new Error('Anima 自动映射槽需要直接连接 UNETLoader');
+  }
+  const useRemap = !!slot || inheritRemap;
+  const first = slot ? 1 : 0;
+  const loraNodeIds = [];
+  if (slot && loras.length) {
+    slot.widgets_values = Object.values(remapInputs(loras[0]));
+    loraNodeIds.push(slot.id);
+  }
+  if (loras.length <= first) return loraNodeIds;
+  const upstream = slot || unetNode;
+  const modelOutput = slot ? slot.outputs[0] : unetNode.outputs.find(o => o.name === 'MODEL');
+  const oldLinkId = modelOutput?.links?.[0];
 
   if (!oldLinkId) {
     console.warn('[imageSkill] Cannot inject lora nodes: no MODEL link from UNETLoader');
-    return;
+    return [];
   }
 
   // 从 links 中定位完整的 link 条目，获取原始下游节点
@@ -343,7 +350,7 @@ export function injectLoraNodes(wf, loras) {
 
   if (!downstreamNode) {
     console.warn('[imageSkill] Cannot inject lora nodes: downstream node not found for link #' + oldLinkId);
-    return;
+    return [];
   }
 
   const isDirectToSampler = downstreamNodeId === samplerNode.id;
@@ -362,10 +369,9 @@ export function injectLoraNodes(wf, loras) {
   let maxNodeId = Math.max(wf.last_node_id || 0, ...(wf.nodes || []).map(n => n.id));
   let maxLinkId = Math.max(wf.last_link_id || 0, ...(wf.links || []).map(l => l[0]));
 
-  const loraNodeIds = [];
   const outputLinkIds = [];
 
-  for (let i = 0; i < loras.length; i++) {
+  for (let i = first; i < loras.length; i++) {
     const lora = loras[i];
     const nodeId = ++maxNodeId;
     loraNodeIds.push(nodeId);
@@ -374,7 +380,7 @@ export function injectLoraNodes(wf, loras) {
     const outputLinkId = ++maxLinkId;
     outputLinkIds.push(outputLinkId);
 
-    const loraNode = {
+    const loraNode = useRemap ? animaLoaderNode(nodeId, lora, inputLinkId, outputLinkId, i) : {
       id: nodeId,
       type: 'LoraLoaderModelOnly',
       pos: [-2680 + (i * 360), -960],
@@ -402,11 +408,11 @@ export function injectLoraNodes(wf, loras) {
     wf.nodes.push(loraNode);
 
     // 上游来源：UNETLoader(第一个lora) 或 上一个 lora 节点
-    const sourceNodeId = i === 0 ? unetNode.id : loraNodeIds[i - 1];
+    const sourceNodeId = i === first ? upstream.id : loraNodeIds[i - 1];
     wf.links.push([inputLinkId, sourceNodeId, 0, nodeId, 0, 'MODEL']);
     // GUI socket 元数据必须与 links 一致，否则导出回 ComfyUI 后 LoRA 链会显示断线。
-    if (i === 0) {
-      unetModelOutput.links = unetModelOutput.links.map(id => id === oldLinkId ? inputLinkId : id);
+    if (i === first) {
+      modelOutput.links = modelOutput.links.map(id => id === oldLinkId ? inputLinkId : id);
     } else {
       wf.nodes.find(n => n.id === sourceNodeId).outputs[0].links = [inputLinkId];
     }
@@ -425,6 +431,7 @@ export function injectLoraNodes(wf, loras) {
   // 更新 workflow 元数据
   wf.last_node_id = maxNodeId;
   wf.last_link_id = maxLinkId;
+  return loraNodeIds;
 }
 
 /**

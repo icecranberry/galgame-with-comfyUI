@@ -32,6 +32,7 @@ export const GLOBAL_LORA_LIBRARY_KEY = 'comfy_global_lora_library';
 export const MOMENT_DREAM_ENABLED_KEY = 'moment_dream_enabled';
 const GLOBAL_LORA_DEFAULT_PRESET_MIGRATED = 'global_lora_default_preset_migrated';
 const GLOBAL_LORA_GAME_MIGRATED = 'global_lora_game_migrated';
+const COMFY_RESOLUTION_MIGRATED = 'comfy_resolution_migrated_v1';
 
 // 有意不纳入 SETTING_TO_CONFIG 的 DB-only 键（用于存储时间戳等运行时状态，不走 config 加载路径）
 const DB_ONLY_KEYS = new Set([
@@ -68,9 +69,32 @@ const DB_ONLY_KEYS = new Set([
   GLOBAL_LORA_LIBRARY_KEY,
   GLOBAL_LORA_DEFAULT_PRESET_MIGRATED,
   GLOBAL_LORA_GAME_MIGRATED,
+  COMFY_RESOLUTION_MIGRATED,
   'global_lora_scene_defaults_migrated',
   'global_lora_town_portrait_migrated',
 ]);
+
+// 在补齐默认设置前匹配完整的旧宽高。即使没有命中也记为已迁移，保留之后的手动选择。
+export function migrateComfyResolutions(db) {
+  db.transaction(() => {
+    const read = db.prepare('SELECT setting_value FROM system_settings WHERE setting_key = ?').pluck();
+    if (read.get(COMFY_RESOLUTION_MIGRATED) !== undefined) return;
+
+    const update = db.prepare('UPDATE system_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
+    for (const prefix of ['comfy_', 'comfy_moments_', 'comfy_event_']) {
+      const width = read.get(prefix + 'width');
+      const height = read.get(prefix + 'height');
+      if (width === '1600' && height === '1200') {
+        update.run('1536', prefix + 'width');
+        update.run('1152', prefix + 'height');
+      } else if (width === '1200' && height === '900') {
+        update.run('1152', prefix + 'width');
+        update.run('864', prefix + 'height');
+      }
+    }
+    db.prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES (?, '1')").run(COMFY_RESOLUTION_MIGRATED);
+  }).immediate();
+}
 
 /** 写入单条系统设置 */
 export function setSetting(key, value) {

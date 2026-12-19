@@ -2,6 +2,7 @@ import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../servic
 import { checkMeetupPost, finishMeetupPost, reserveMeetupPost, sharingEnabled } from '../services/meetupSharing.js';
 import { scheduleMomentCompanions } from '../services/scheduleParticipants.js';
 import { Router } from 'express';
+import momentExport from './momentExport.js';
 import { saveBase64Image } from '../services/imagePaths.js';
 import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
 import { isMomentDreamEnabled } from '../db/settings.js';
@@ -32,6 +33,7 @@ import { MOMENT_DREAM_STYLE, MOMENT_DREAM_USER_DIRECTIVE, MOMENT_ORDINARY_TONE_R
 import { startMomentBackfill, stopMomentBackfill, isMomentBackfillRunning } from '../services/momentBackfill.js';
 
 const router = Router();
+router.use('/export', momentExport);
 router.post('/backfill/:taskId/stop', (req, res) => {
   try {
     stopMomentBackfill(req.params.taskId);
@@ -258,14 +260,15 @@ function readFeedBatch(db, ids, nickname) {
   return ids.map(id => posts.get(id)).filter(Boolean);
 }
 
-// 本地一次返回完整的轻量目录。每行依次为 id、UTC 秒、作者键和点赞位。
+// 本地一次返回完整的轻量目录。每行依次为 id、UTC 秒、作者键、点赞位和配图数。
 // 复用发布时间 + id 的顺序，补发和同秒动态也能直接定位。日期按查看者本地时区划分。
 router.get('/timeline', (req, res) => {
   const db = getDb();
   const entries = db.prepare(`
     SELECT mp.id, unixepoch(mp.created_at),
       CASE WHEN mp.npc_id IS NULL THEN mp.character_id ELSE 'npc:' || mp.npc_id END,
-      ml.id IS NOT NULL
+      ml.id IS NOT NULL,
+      CASE WHEN json_valid(mp.images) THEN json_array_length(mp.images) ELSE 0 END
     FROM moment_posts mp
     LEFT JOIN moment_likes ml ON ml.post_id = mp.id
     WHERE mp.status = 'done'

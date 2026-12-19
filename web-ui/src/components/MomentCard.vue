@@ -41,6 +41,12 @@
         </linshe-button>
         <Transition name="menu-pop">
           <div v-if="showMenu" class="moment-dropdown">
+            <div class="moment-dropdown-item" role="button" tabindex="0" @click.stop="onCopy" @keydown.enter.prevent="onCopy" @keydown.space.prevent="onCopy">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+              </svg>
+              复制动态图片
+            </div>
             <div class="moment-dropdown-item" role="button" tabindex="0" @click.stop="startEdit" @keydown.enter.prevent="startEdit" @keydown.space.prevent="startEdit">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
@@ -332,7 +338,7 @@ const props = defineProps({
   post: { type: Object, required: true },
 })
 
-const emit = defineEmits(['preview', 'share', 'avatar'])
+const emit = defineEmits(['preview', 'share', 'avatar', 'copy-card'])
 
 const moments = useMomentsStore()
 const chat = useChatStore()
@@ -602,6 +608,12 @@ function deckCardClass(i) {
 
 // 摊在最上面的那张（翻页后跟着变）：分享按这张出图，且只出一张
 const frontImageUrl = computed(() => visibleImages.value[deckIndex.value]?.url || '')
+
+function onCopy() {
+  showMenu.value = false
+  if (props.post.images?.length && !frontImageUrl.value) return toastFn?.('配图加载失败', 'error')
+  emit('copy-card', props.post, frontImageUrl.value, visibleImages.value[deckIndex.value]?.idx || 0)
+}
 
 function onShare() {
   emit('share', props.post, frontImageUrl.value)
@@ -879,7 +891,7 @@ function formatTime(iso) {
 .moment-dropdown {
   position: absolute; top: 100%; right: 0;
   margin-top: 4px;
-  min-width: 120px;
+  min-width: 148px;
   background: var(--moment-popover);
   border: 1px solid var(--glass-border);
   border-radius: 10px;

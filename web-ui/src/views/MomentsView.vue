@@ -4,6 +4,14 @@
     <div class="moments-header" :class="{ 'header-hidden': isMobile && !headerVisible }">
       <span class="moments-title" @click="isMobile && toggleMobileSidebar()" :class="{ 'is-clickable': isMobile }">朋友圈</span>
       <div class="topbar-actions">
+        <linshe-button
+          variant="icon" tone="surface" size="sm" :title="resumeExport ? '返回投稿导出' : '投稿导出'"
+          :aria-label="resumeExport ? '返回投稿导出' : '投稿导出'" :disabled="moments.loading" @click="openExport"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+          </svg>
+        </linshe-button>
         <div class="lib-gear" role="button" tabindex="0" @keydown.enter.prevent="libraryOpen = true" @keydown.space.prevent="libraryOpen = true" @click="libraryOpen = true" title="话题库管理"><gear-icon :size="18" /></div>
         <div class="btn-post" role="button" tabindex="0" :class="{ 'is-disabled': backfillRunning || backfillSubmitting }" :aria-disabled="backfillRunning || backfillSubmitting" @click.stop="startBackfill" @keydown.enter.prevent.stop="startBackfill" @keydown.space.prevent.stop="startBackfill">{{ backfillRunning || backfillSubmitting ? '补发中' : '补发动态' }}</div>
         <div class="btn-post" role="button" tabindex="0" :class="{ 'is-disabled': genPending }" :aria-disabled="genPending" @click.stop="!genPending && (showPicker = !showPicker)" @keydown.enter.prevent.stop="!genPending && (showPicker = !showPicker)" @keydown.space.prevent.stop="!genPending && (showPicker = !showPicker)">
@@ -96,6 +104,7 @@
           :key="post.id"
           :post="post"
           @preview="onPreview"
+          @copy-card="onCopyCard"
           @share="onShare"
           @avatar="(character, event) => avatarMenu?.open(character, event)"
         />
@@ -128,12 +137,17 @@
       :visible="true"
       @close="onShareClose"
     />
+    <linshe-button v-if="resumeExport && !exportOpen" class="return-export" size="sm" @click="openExport">返回投稿导出</linshe-button>
+    <MomentExportModal
+      v-if="exportMounted" ref="exportDialog" :visible="exportOpen"
+      @close="exportOpen = false" @locate="locatePost" @after-leave="afterExportLeave"
+    />
     <CharacterAvatarMenu ref="avatarMenu" />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, inject, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, inject, watch } from 'vue'
 import { useMomentsStore } from '../stores/moments.js'
 import { useChatStore } from '../stores/chat.js'
 import { useRoute } from 'vue-router'
@@ -153,6 +167,9 @@ import ModSlot from '../components/mods/ModSlot.vue'
 import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import { backfillMoments } from '../api/index.js'
 import { scrollHorizontalOnWheel } from '../utils/horizontalScroll.js'
+import { copyCard, copyErrorMessage } from '../utils/momentExport/batch.js'
+
+const MomentExportModal = defineAsyncComponent(() => import('../components/MomentExportModal.vue'))
 
 const taskStore = useImageEditTasksStore()
 const toast = inject('toast', null)
@@ -198,6 +215,45 @@ const filterScroll = ref(null)
 const failedAvatars = ref(new Set())
 const list = ref(null)
 const { visible, activeDay, pendingDay, padding, failed, jump, schedule, retry } = useMomentWindow(moments, scrollContainer, list)
+const exportMounted = ref(false), exportOpen = ref(false), resumeExport = ref(false), exportDialog = ref(null)
+let targetPost = null
+function openExport() {
+  resumeExport.value = false
+  exportMounted.value = exportOpen.value = true
+}
+function locatePost(id, index) {
+  targetPost = { id, index }
+  resumeExport.value = true
+  exportOpen.value = false
+}
+async function afterExportLeave() {
+  if (!resumeExport.value) {
+    exportMounted.value = false
+    return
+  }
+  const { id, index } = targetPost
+  if (!moments.filteredPosts.some(row => row.id === id)) {
+    moments.resetFilters()
+    await nextTick()
+  }
+  const position = moments.filteredPosts.findIndex(row => row.id === id)
+  if (position < 0) return toast?.('找不到这条动态', 'warning')
+  moments.cardState(id).deckIndex = index
+  await jump(position)
+  await nextTick()
+  const card = list.value?.querySelector('[data-post-id="' + id + '"]')
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    card?.animate([{ outline: '3px solid var(--accent)' }, { outline: '3px solid transparent' }], { duration: 1400 })
+  }
+}
+async function onCopyCard(post, url, index) {
+  try {
+    await copyCard(post, url, exportDialog.value?.copyOptions(post.id, url, index))
+    toast?.('已复制动态图片', 'success')
+  } catch (error) {
+    toast?.(copyErrorMessage(error), 'error')
+  }
+}
 
 // 角色用数字 id，居民用 npc:id，与固定入口的 key 互不冲突。
 const filterItems = computed(() => [
@@ -363,6 +419,7 @@ async function triggerGenerate(c) {
   will-change: transform;
 }
 .header-hidden { transform: translateY(-100%); }
+.return-export { position:absolute; bottom:24px; right:24px; z-index:5; }
 .moments-title {
   flex-shrink: 0;
   white-space: nowrap;
@@ -631,5 +688,10 @@ async function triggerGenerate(c) {
   .filter-item { flex-basis: 44px; gap: 6px; }
   .filter-liked::after { right: -12px; }
   .picker-dropdown { right: 12px; }
+}
+@container moments (max-width: 375px) {
+  .moments-header { gap: 3px; padding-inline: 5px; }
+  .topbar-actions { gap: 2px; }
+  .topbar-actions .btn-post { padding-inline: 4px; }
 }
 </style>

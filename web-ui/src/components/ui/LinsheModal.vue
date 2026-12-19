@@ -127,7 +127,10 @@ watch(isOpen, async value => {
     suspended: () => props.suspended,
     escape: () => { if (props.closeOnEscape) void close('escape') },
   })
-  if (!props.floating) panel.value.focus({ preventScroll: true })
+  if (!props.floating) {
+    const target = panel.value.querySelector('[data-modal-autofocus]:not(:disabled)') ?? panel.value
+    target.focus({ preventScroll: true })
+  }
 }, { immediate: true, flush: 'post' })
 onBeforeUnmount(() => {
   disposed = true

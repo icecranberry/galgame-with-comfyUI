@@ -310,6 +310,7 @@
               <linshe-input
                 type="textarea"
                 v-model="recruit.desc"
+                data-modal-autofocus
                 class="recruit-textarea"
                 rows="4"
                 placeholder="例：安比·德玛拉（绝区零）/ 流萤，星穹铁道/ 御坂美琴《某科学的超电磁炮》/ 傲娇的猫娘女仆 / 金发双马尾大小姐，品学兼优，爱好摇滚，穿着涩谷辣妹风"

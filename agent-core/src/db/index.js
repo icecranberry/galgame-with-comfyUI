@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../config.js';
 import { canRestoreStoredLlmProfile, parseStoredLlmProfiles } from '../llm/storedProfiles.js';
-import { initSettingsHandle, loadSystemSettings } from './settings.js';
+import { initSettingsHandle, loadSystemSettings, migrateComfyResolutions } from './settings.js';
 import { initWorldRepository, migrateWorldLanguageStyle } from './worldRepository.js';
 import { migrateLorebooks } from './lorebookRepository.js';
 import { migratePresets } from './presetRepository.js';
@@ -291,7 +291,7 @@ function initSchema(db) {
       images TEXT DEFAULT '[]',
       prompt TEXT,
       style TEXT,
-      resolution TEXT DEFAULT '1600x1200',
+      resolution TEXT DEFAULT '1536x1152',
       status TEXT DEFAULT 'pending' CHECK(status IN ('pending','generating','done','failed')),
       error_message TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1097,6 +1097,7 @@ function initSchema(db) {
 
   // 系统设置迁移: 清理历史遗留键（idempotent，需在种子注入前执行）
   migrateSystemSettings(db);
+  migrateComfyResolutions(db);
   migrateTownGenerationSettings(db);
 
   // 迁移: 绘图知识词库保留可直接注入的结构化 tag。
@@ -1578,7 +1579,7 @@ export function migrateMomentPostNpcAuthors(db) {
         images TEXT DEFAULT '[]',
         prompt TEXT,
         style TEXT,
-        resolution TEXT DEFAULT '1600x1200',
+        resolution TEXT DEFAULT '1536x1152',
         status TEXT DEFAULT 'pending' CHECK(status IN ('pending','generating','done','failed')),
         error_message TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1623,7 +1624,7 @@ export function migrateMomentPostUserAuthors(db) {
         images TEXT DEFAULT '[]',
         prompt TEXT,
         style TEXT,
-        resolution TEXT DEFAULT '1600x1200',
+        resolution TEXT DEFAULT '1536x1152',
         status TEXT DEFAULT 'pending' CHECK(status IN ('pending','generating','done','failed')),
         error_message TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,

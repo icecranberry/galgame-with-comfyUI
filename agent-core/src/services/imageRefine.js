@@ -37,6 +37,7 @@ import {
 import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode } from './imageSkill.js';
 import { attachPngWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields, readImageWorkflow } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries } from './imageLoraProvenance.js';
+import { remapSlot } from './animaRemap.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
@@ -300,7 +301,7 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
   }
 
   // 与原图一致的 LoRA 链: UNETLoader → Lora1 → ... → KSampler
-  if (hasLoras) injectLoraNodes(wf, activeLoras);
+  if (hasLoras) injectLoraNodes(wf, activeLoras, generation?.animaRemap === true || !!remapSlot(src));
 
   const srcLabel = overrides.customWorkflow
     || (srcResult.resolvedMode === 'base' ? PRO_WORKFLOW

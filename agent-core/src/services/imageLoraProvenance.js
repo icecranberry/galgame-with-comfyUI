@@ -1,3 +1,5 @@
+import { ANIMA_REMAP, remapInputs } from './animaRemap.js';
+
 export function loraTriggerEntries(active, sharedCharacterTriggers = []) {
   if (!sharedCharacterTriggers.length) return active;
   const shared = new Map(sharedCharacterTriggers.map(lora => [lora.path, lora.triggerWord]));
@@ -61,6 +63,7 @@ export function markLoraWorkflow(wf, { globals, characters, scene, loraIds, shar
   });
   const record = {
     version: 1, scene: scene || null, globals: structuredClone(globals), characters: structuredClone(characters),
+    ...(wf.nodes.some(n => n.type === ANIMA_REMAP && n.properties?.linsheRemapSlot) ? { animaRemap: true } : {}),
     loraIds: loraIds.map(String), modelSource: [String(unet.id), 0],
     modelTargets,
     ...(sharedCharacterTriggers?.length ? { sharedCharacterTriggers: structuredClone(sharedCharacterTriggers) } : {}),
@@ -101,7 +104,8 @@ export function recomposeLoraWorkflow(prompt, record, globals) {
   const loraIds = [];
   for (const lora of active) {
     const nodeId = String(++id);
-    copy[nodeId] = { class_type: 'LoraLoaderModelOnly', inputs: { model: [...source], lora_name: lora.path, strength_model: lora.weight ?? 0.6 },
+    const fields = record.animaRemap ? remapInputs(lora) : { lora_name: lora.path, strength_model: lora.weight ?? 0.6 };
+    copy[nodeId] = { class_type: record.animaRemap ? ANIMA_REMAP : 'LoraLoaderModelOnly', inputs: { model: [...source], ...fields },
       _meta: { title: `${lora.source === 'global' ? '全局' : '角色'} LoRA` } };
     source = [nodeId, 0];
     loraIds.push(nodeId);

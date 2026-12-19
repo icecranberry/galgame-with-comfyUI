@@ -274,7 +274,7 @@ function extractDominantColor(img) {
 
 // ── 图片加载与绘制 ──
 
-function loadImage(src) {
+export function loadImage(src) {
   if (!src) return Promise.resolve(null)
   return new Promise(resolve => {
     const img = new Image()

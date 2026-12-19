@@ -14,14 +14,14 @@ export function momentDay(date) {
 
 function indexEntries(rows) {
   let start = Infinity, day
-  return rows.map(([id, seconds, author, liked]) => {
+  return rows.map(([id, seconds, author, liked, imageCount]) => {
     // 目录已按时间倒排，只有跨过本地零点才需要构造 Date。
     if (seconds < start) {
       const date = new Date(seconds * 1000)
       day = momentDay(date)
       start = date.setHours(0, 0, 0, 0) / 1000
     }
-    return { id, day, author, liked: !!liked }
+    return { id, day, author, liked: !!liked, imageCount }
   })
 }
 
@@ -177,7 +177,7 @@ export const useMomentsStore = defineStore('moments', () => {
     const author = post.npc_id != null ? 'npc:' + post.npc_id : post.character_id ?? null
     remember({ comment_count: 0, like_count: 0, liked: false, ...post })
     directory.value = [
-      { id: post.id, day: momentDay(new Date(post.created_at)), author, liked: false },
+      { id: post.id, day: momentDay(new Date(post.created_at)), author, liked: false, imageCount: post.images?.length || 0 },
       ...directory.value.filter(row => row.id !== post.id),
     ]
     if (author !== null) {
@@ -231,6 +231,8 @@ export const useMomentsStore = defineStore('moments', () => {
     const { images } = await api.regenerateMomentImage(postId)
     const post = cache.get(postId)
     if (post) post.images = images || []
+    const row = directory.value.find(r => r.id === postId)
+    if (row) row.imageCount = images?.length || 0
     return images || []
   }
 
@@ -313,7 +315,7 @@ export const useMomentsStore = defineStore('moments', () => {
     newPostCount.value = 0
   }
 
-  return { filteredPosts, loading, loadError, filterCharacterId, filterLiked, filterUser, charactersWithPosts,
+  return { directory, filteredPosts, loading, loadError, filterCharacterId, filterLiked, filterUser, charactersWithPosts,
     newPostCount, isViewingMoments, scrollToTopSignal, requestScrollToTop,
     loadPosts, leaveFeed, cachedPosts, ensurePosts, cardState, setFilter, toggleFilterLiked, toggleFilterUser, resetFilters,
     addComment, toggleLike, regeneratePostImage, generatePost, createUserPost, updatePost, deletePost,

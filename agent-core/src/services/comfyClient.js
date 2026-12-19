@@ -5,6 +5,7 @@ import WebSocket from 'ws';
 import { config } from '../config.js';
 import { withImageGpu } from './speechGpu.js';
 import { isApiWorkflow, attachPngWorkflow } from './imageWorkflowMetadata.js';
+import { ANIMA_REMAP } from './animaRemap.js';
 
 const getBase = () => config.comfyui.url.replace(/\/+$/, '');
 const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 小时，WebSocket 与轮询兜底共用
@@ -139,6 +140,8 @@ const OUTPUT_DEFS_FALLBACK = {
   'PrimitiveFloat':             [{ name: 'FLOAT' }],
   'StringConcatenate':          [{ name: 'STRING' }],
   'LoraLoaderModelOnly':        [{ name: 'MODEL' }],
+  [ANIMA_REMAP]:                [{ name: 'model', type: 'MODEL' }, { name: 'clip', type: 'CLIP' },
+                                 { name: 'text', type: 'STRING' }, { name: 'remap_info', type: 'STRING' }],
   'LoraLoader':                 [{ name: 'MODEL' }, { name: 'CLIP' }],
   'CLIPSetLastLayer':           [{ name: 'CLIP' }],
   'ModelSamplingDiscrete':      [{ name: 'MODEL' }],

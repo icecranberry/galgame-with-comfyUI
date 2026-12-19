@@ -1382,7 +1382,7 @@ function onSettingsScroll() {
   settingsLastScroll = el.scrollTop
 }
 
-const form = ref({ artist: '', width: 1600, height: 1200, momentsArtist: '', momentsWidth: 1600, momentsHeight: 1200, eventArtist: '', eventWidth: 1600, eventHeight: 1200 })
+const form = ref({ artist: '', width: 1600, height: 1200, momentsArtist: '', momentsWidth: 1536, momentsHeight: 1152, eventArtist: '', eventWidth: 1600, eventHeight: 1200 })
 const globalLoras = ref([])
 const globalLoraModalVisible = ref(false)
 const hiresFixModalVisible = ref(false)
@@ -1604,14 +1604,16 @@ const health = computed(() => {
   return { connected: imageService.connected, message: imageService.message }
 })
 
-const presets = [
+const presets = computed(() => [
   { label: '768×512', width: 768, height: 512 },
   { label: '768×768', width: 768, height: 768 },
   { label: '1024×1024', width: 1024, height: 1024 },
   { label: '1280×720', width: 1280, height: 720 },
-  { label: '1200×900', width: 1200, height: 900 },
-  { label: '1600×1200', width: 1600, height: 1200 },
-]
+  { label: '1152×864', width: 1152, height: 864 },
+  comfyTab.value === 'moments'
+    ? { label: '1536×1152', width: 1536, height: 1152 }
+    : { label: '1600×1200', width: 1600, height: 1200 },
+])
 
 // ── 画师串收藏夹 ──
 const artistFavorites = ref([])
@@ -2257,8 +2259,8 @@ onMounted(async () => {
       artist: data.comfy.artist, width: data.comfy.width, height: data.comfy.height,
       // 空字符串表示明确不注入画师串；只有缺失字段才回退。
       momentsArtist: data.comfy.momentsArtist ?? data.comfy.artist,
-      momentsWidth: data.comfy.momentsWidth || 1600,
-      momentsHeight: data.comfy.momentsHeight || 1200,
+      momentsWidth: data.comfy.momentsWidth || 1536,
+      momentsHeight: data.comfy.momentsHeight || 1152,
       eventArtist: data.comfy.eventArtist ?? data.comfy.momentsArtist ?? data.comfy.artist,
       eventWidth: data.comfy.eventWidth || 1600,
       eventHeight: data.comfy.eventHeight || 1200,
