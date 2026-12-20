@@ -194,6 +194,59 @@ test('真实提交分支按原场景过滤最新全局配置，模型执行失�
   assert.equal(failed.error, 'missing model');
 });
 
+test('旧的文本编码器权重不参与 LoRA 节点与来源版本，其他 LoRA 仍用轻量节点并完整记录来源', () => {
+  const legacyGlobals = [{ ...globals[0], clipWeight: 0.7, enabled: true }];
+  const legacyCharacters = [
+    { ...characters[0], clipWeight: 0.6, enabled: true },
+    { ...characters[1], clipWeight: 0, enabled: true },
+  ];
+  const wf = build(legacyGlobals, legacyCharacters);
+  const record = wf.extra.linsheGeneration;
+  assert.equal(record.version, 1);
+  assert.equal(record.clipSource, undefined);
+  assert.equal(record.clipTargets, undefined);
+  const api = guiToApi(wf);
+  const loras = Object.values(api).filter(n => n.class_type === 'LoraLoader');
+  const modelOnly = Object.values(api).filter(n => n.class_type === 'LoraLoaderModelOnly');
+  assert.equal(loras.length, 0);
+  assert.equal(modelOnly.length, 3);
+  const style = modelOnly.find(n => n.inputs.lora_name === 'style.safetensors');
+  const a = modelOnly.find(n => n.inputs.lora_name === 'a.safetensors');
+  assert.equal(style.inputs.strength_model, 0.4);
+  assert.equal(style.inputs.strength_clip, undefined);
+  assert.equal(a.inputs.strength_model, 0.8);
+  assert.equal(a.inputs.strength_clip, undefined);
+  for (const node of Object.values(api)) for (const value of Object.values(node.inputs)) {
+    if (Array.isArray(value)) assert.ok(api[value[0]], `missing ${value[0]}`);
+  }
+  assert.equal(api[record.characterTriggerId].inputs.value, 'char_a, char_b');
+});
+
+test('禁用 LoRA 不注入且重生成后保留启用角色链与触发词', () => {
+  const off = [{ ...globals[0], clipWeight: 0.7, enabled: false }];
+  const none = build(off, []);
+  const noneApi = guiToApi(none);
+  assert.equal(Object.values(noneApi).filter(n => n.class_type === 'LoraLoader' || n.class_type === 'LoraLoaderModelOnly').length, 0);
+
+  const initialGlobals = [{ ...globals[0], enabled: true }];
+  const initialChars = [{ ...characters[0], enabled: true }];
+  const wf = build(initialGlobals, initialChars);
+  assert.equal(wf.extra.linsheGeneration.version, 1);
+  const next = recomposeLoraWorkflow(guiToApi(wf), wf.extra.linsheGeneration, off);
+  const loras = Object.values(next.prompt).filter(n => n.class_type === 'LoraLoader' || n.class_type === 'LoraLoaderModelOnly');
+  assert.equal(loras.length, 1);
+  assert.equal(loras[0].class_type, 'LoraLoaderModelOnly');
+  assert.equal(loras[0].inputs.lora_name, 'a.safetensors');
+  assert.equal(loras[0].inputs.strength_model, 0.8);
+  assert.equal(loras[0].inputs.strength_clip, undefined);
+  assert.equal(next.prompt[next.generation.globalTriggerId].inputs.value, '');
+  assert.equal(next.prompt[next.generation.characterTriggerId].inputs.value, 'char_a');
+  assert.equal(next.generation.version, 1);
+  for (const node of Object.values(next.prompt)) for (const value of Object.values(node.inputs)) {
+    if (Array.isArray(value)) assert.ok(next.prompt[value[0]], `missing ${value[0]}`);
+  }
+});
+
 test('ComfyUI 直接提交 API，返回图片保存同一份执行快照与新版来源', async () => {
   const client = fs.readFileSync(new URL('../src/services/comfyClient.js', import.meta.url), 'utf8');
   const start = client.indexOf('export async function submitWorkflow(');

@@ -14,13 +14,18 @@ export function loraLibraryFields(item) {
   return {
     ...loraModelFields(item),
     note: typeof item?.note === 'string' ? item.note : '',
+    enabled: item?.enabled !== false,
   };
 }
 
-export function enabledGlobalLoras(loras) {
+export function configuredGlobalLoras(loras) {
   return Array.isArray(loras)
-    ? loras.filter(item => typeof item?.path === 'string' && item.path.trim() && item.enabled !== false)
+    ? loras.filter(item => typeof item?.path === 'string' && item.path.trim())
     : [];
+}
+
+export function enabledGlobalLoras(loras) {
+  return configuredGlobalLoras(loras).filter(item => item.enabled !== false);
 }
 
 export function matchesGlobalLoraScene(lora, scene) {

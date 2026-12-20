@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 // 设置读写走独立的 db/settings 模块（不经过 db/index.js，避免形成 config ↔ db 循环依赖）
 import { setSetting, setSettings, getSetting, GLOBAL_LORA_PRESETS_KEY, GLOBAL_LORA_LIBRARY_KEY } from './db/settings.js';
-import { enabledGlobalLoras, loraLibraryFields, loraModelFields, loraPathKey } from './utils/globalLora.js';
+import { configuredGlobalLoras, loraLibraryFields, loraModelFields, loraPathKey } from './utils/globalLora.js';
 import { notifyWeatherSourceChange } from './services/weatherSource.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './llm/modelCapabilities.js';
 import { parseServiceAccount, normalizeVertexRegion } from './llm/vertex-client.js';
@@ -492,9 +492,9 @@ export function updateComfyConfig({ artist, width, height, url, momentsArtist, m
 }
 
 function normalizeGlobalLoras(loras) {
-  return enabledGlobalLoras(loras).map(item => ({
+  return configuredGlobalLoras(loras).map(item => ({
     ...loraModelFields(item),
-    enabled: true,
+    enabled: item.enabled !== false,
     scenes: Array.isArray(item.scenes) ? [...item.scenes] : null,
   }));
 }
@@ -565,7 +565,7 @@ export function activateGlobalLoraPreset(id) {
   const preset = settings.presets.find(item => item.id === id);
   if (!preset) return false;
   settings.activePresetId = id;
-  preset.loras = enabledGlobalLoras(preset.loras);
+  preset.loras = normalizeGlobalLoras(preset.loras);
   applyGlobalLora(preset.loras, settings);
   return true;
 }
@@ -614,7 +614,7 @@ export function updateHiresSettings({ loras, steps, cfg, denoise, maxSize, artis
     if (!Array.isArray(loras)) loras = [];
     const cleaned = loras.filter(l => l.path && typeof l.path === 'string').map(l => ({
       path: l.path,
-      weight: typeof l.weight === 'number' ? l.weight : 0.6,
+      weight: typeof l.weight === 'number' && Number.isFinite(l.weight) ? l.weight : 0.6,
       triggerWord: l.triggerWord || '',
       enabled: l.enabled !== false,
     }));

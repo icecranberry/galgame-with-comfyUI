@@ -8,7 +8,7 @@ import { config, GROUP_SUMMARY_MAX_ROUNDS, LLM_ASSIGNABLE_IDS, restoreDefaultLlm
 import { canonicalFeatureId, DETAILED_MODULE_IDS } from '../llm/featureCatalog.js';
 import { LEGACY_FAST_FEATURE_IDS, LEGACY_FAST_MODULE_IDS } from '../llm/legacyRouting.js';
 import { parseStoredLlmProfiles } from '../llm/storedProfiles.js';
-import { enabledGlobalLoras, loraLibraryFields, loraPathKey } from '../utils/globalLora.js';
+import { configuredGlobalLoras, loraLibraryFields, loraPathKey } from '../utils/globalLora.js';
 
 let _db = null;
 
@@ -289,12 +289,12 @@ function migrateGlobalLoraLibrary(db, rows) {
     }
   }
 
-  const activeValue = JSON.stringify(enabledGlobalLoras(active));
+  const activeValue = JSON.stringify(configuredGlobalLoras(active));
   const write = db.prepare('INSERT OR REPLACE INTO system_settings (setting_key, setting_value) VALUES (?, ?)');
   db.transaction(() => {
     if (activeRow && activeValue !== activeRow.setting_value) write.run('comfy_global_lora', activeValue);
     if (presets.length) {
-      const cleaned = presets.filter(Boolean).map(preset => ({ ...preset, loras: enabledGlobalLoras(preset.loras) }));
+      const cleaned = presets.filter(Boolean).map(preset => ({ ...preset, loras: configuredGlobalLoras(preset.loras) }));
       write.run(GLOBAL_LORA_PRESETS_KEY, JSON.stringify({ ...settings, presets: cleaned }));
     }
     write.run(GLOBAL_LORA_LIBRARY_KEY, JSON.stringify({ loras: [...library.values()], revision: 0 }));

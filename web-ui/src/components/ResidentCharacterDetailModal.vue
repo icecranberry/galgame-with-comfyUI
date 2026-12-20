@@ -330,6 +330,13 @@
                   <linshe-button variant="icon" size="sm" class="lora-remove-btn" @click="removeLoraGroup(idx)" title="移除">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></svg>
                   </linshe-button>
+                  <div class="lora-meta-head">
+                    <LoraMetaHeader :path="item.path" :meta="loraMeta(item.path)" />
+                    <label class="lora-enabled-toggle">
+                      <input v-model="item.enabled" type="checkbox" :checked="item.enabled !== false" />
+                      <span>启用</span>
+                    </label>
+                  </div>
                   <div class="lora-item-row">
                     <div class="form-group lora-path-group">
                       <label class="fl lora-inline-label">文件路径</label>
@@ -362,7 +369,7 @@
                       </div>
                     </div>
                     <div class="form-group lora-weight-group">
-                      <label class="fl lora-inline-label">权重</label>
+                      <label class="fl lora-inline-label">模型权重</label>
                       <linshe-input
                         v-model.number="item.weight"
                         type="number"
@@ -380,7 +387,7 @@
                       type="textarea"
                       class="fi"
                       rows="3"
-                      placeholder="可选，用于增强 lora 效果的提示词"
+                      placeholder="可选，无触发词留空"
                     />
                   </div>
                 </div>
@@ -559,6 +566,7 @@ import LinsheInput from './ui/LinsheInput.vue'
 import LinsheSwitch from './ui/LinsheSwitch.vue'
 import LinsheModal from './ui/LinsheModal.vue'
 import ImageLightbox from './ImageLightbox.vue'
+import LoraMetaHeader from './LoraMetaHeader.vue'
 import CharacterStandingPanel from './CharacterStandingPanel.vue'
 import AppearanceRefineModal from './AppearanceRefineModal.vue'
 import ClothingLibraryModal from './ClothingLibraryModal.vue'
@@ -837,6 +845,24 @@ const activeLoraFileIdx = ref(null)
 const loraDropdownIdx = ref(-1)
 const loraSuggestions = ref([])
 const loraFetching = ref(false)
+const loraCatalog = ref([])
+let loraCatalogTimer = null
+const loraCatalogByPath = computed(() => {
+  const map = new Map()
+  for (const item of loraCatalog.value) map.set(normalizeLoraKey(item.path), item)
+  return map
+})
+function normalizeLoraKey(value) { return String(value || '').trim().replaceAll('\\', '/') }
+function loraMeta(path) { return loraCatalogByPath.value.get(normalizeLoraKey(path)) || null }
+async function loadLoraCatalog() {
+  try {
+    const data = await api.fetchLoraCatalog()
+    loraCatalog.value = Array.isArray(data.loras) ? data.loras : []
+    if (data.pending > 0 && showLoraModal.value && !loraCatalogTimer) {
+      loraCatalogTimer = setTimeout(() => { loraCatalogTimer = null; loadLoraCatalog() }, 1800)
+    }
+  } catch { /* 元数据加载失败时保留占位图 */ }
+}
 
 // ── 外观/形态设置状态 ──
 const showOutfitModal = ref(false)
@@ -1190,7 +1216,7 @@ async function fetchWorkflows() {
 }
 
 function addLoraGroup() {
-  loraItems.value.push({ path: '', weight: 0.6, triggerWord: '' })
+  loraItems.value.push({ path: '', weight: 0.6, triggerWord: '', enabled: true })
 }
 
 function removeLoraGroup(idx) {
@@ -1265,23 +1291,34 @@ function openLoraModal() {
   artistOverrideEnabled.value = c.artist_override != null
   artistOverride.value = c.artist_override || ''
   const loras = _parseCharLoras(c.loras)
-  loraItems.value = loras.length > 0
-    ? JSON.parse(JSON.stringify(loras))
-    : []
+  loraItems.value = loras.map(item => ({
+    ...item,
+    weight: item.weight ?? 1,
+    enabled: item.enabled !== false,
+  }))
   showLoraModal.value = true
   if (customWorkflows.value.length === 0) fetchWorkflows()
   fetchLorasFiles()
+  loadLoraCatalog()
 }
 
 function closeLoraModal() {
   showLoraModal.value = false
+  if (loraCatalogTimer) { clearTimeout(loraCatalogTimer); loraCatalogTimer = null }
 }
 
 async function saveLora() {
   if (!props.character) return
   const c = props.character
   const customWf = (customWorkflowEnabled.value && editingCustomWorkflow.value) ? editingCustomWorkflow.value : ''
-  const validLoras = loraItems.value.filter(l => l.path && l.path.trim())
+  const validLoras = loraItems.value
+    .filter(l => l.path && l.path.trim())
+    .map(l => ({
+      path: l.path,
+      weight: Number.isFinite(Number(l.weight)) ? Number(l.weight) : 1,
+      triggerWord: l.triggerWord || '',
+      enabled: l.enabled !== false,
+    }))
   const artistVal = artistOverrideEnabled.value ? (artistOverride.value || '').trim() : null
   loraLoading.value = true
   try {
@@ -1592,6 +1629,7 @@ watch(standingTaskRunning, (running) => {
 
 onUnmounted(() => {
   stopStandingTips()
+  if (loraCatalogTimer) { clearTimeout(loraCatalogTimer); loraCatalogTimer = null }
   window.removeEventListener('standing-overwritten', onStandingOverwritten)
 })
 
@@ -2104,6 +2142,9 @@ const displayStandingPanel = computed(() => props.profileAdapter?.standing || st
 .lora-check-text { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .lora-list { display: flex; flex-direction: column; gap: 10px; }
 .lora-item-card { position: relative; background: var(--bg-primary); border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 32px 10px 12px; }
+.lora-meta-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.lora-enabled-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text-secondary); white-space: nowrap; flex: 0 0 auto; }
+.lora-enabled-toggle input { accent-color: var(--accent); }
 .lora-remove-btn { position: absolute; top: 6px; right: 6px; z-index: 1; }
 .lora-item-row { display: flex; gap: 10px; align-items: flex-end; }
 .lora-item-row .form-group, .lora-trigger-row .form-group { margin-bottom: 0; }

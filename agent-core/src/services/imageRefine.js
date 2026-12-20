@@ -182,6 +182,7 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
   const seenSourcePaths = new Set();
   const charLoras = ((useSavedCharacters ? generation.characters : overrides.loras) || []).filter(l => {
     if (!l.path || typeof l.path !== 'string') return false;
+    if (l.enabled === false) return false;
     if (!useSavedCharacters) return true;
     // The saved source list can contain both owners. Restore its winning entry.
     if (seenSourcePaths.has(l.path)) return false;
@@ -193,7 +194,10 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
   );
   const loraChain = new Map();
   for (const [source, entries] of [
-    ['global', globalLoras.map(lora => ({ ...lora, weight: (lora.weight ?? 0.6) * globalLoraScale }))],
+    ['global', globalLoras.map(lora => ({
+      ...lora,
+      weight: (lora.weight ?? 0.6) * globalLoraScale,
+    }))],
     ['character', charLoras],
     ['hires', hiresLoras],
   ]) {

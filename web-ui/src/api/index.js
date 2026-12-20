@@ -733,16 +733,20 @@ export async function fetchLorasFiles() {
   return request(`/config/loras-files`)
 }
 
+export function fetchLoraCatalog({ refresh = false, signal } = {}) {
+  return request(`/config/loras-catalog${refresh ? '?refresh=1' : ''}`, { signal })
+}
+
+export function cacheAllLoraCatalog() {
+  return request('/config/loras-catalog/cache-all', { method: 'POST' })
+}
+
 export function fetchGlobalLoraSettings({ signal } = {}) {
   return request('/config/global-lora', { signal })
 }
 
 export function updateGlobalLora(loras, activePresetId) {
   return request('/config/global-lora', { method: 'PUT', body: { loras, activePresetId } })
-}
-
-export function updateGlobalLoraLibrary(loras, revision) {
-  return request('/config/global-lora/library', { method: 'PUT', body: { loras, revision } })
 }
 
 export function addGlobalLoraPreset(name, loras) {

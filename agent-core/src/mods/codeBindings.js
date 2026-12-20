@@ -80,12 +80,13 @@ export function applyImagePrompt(prompt, negative, context) {
 // The provider still resolves the model names and applies global precedence.
 export function applyImageLoras(loras, context) {
   if (context?.provider !== 'comfyui' || !hasFilter('image.loras')) return loras;
-  const original = (loras || []).map(({ path, weight, triggerWord }) => ({ path, weight, triggerWord }));
+  const original = (loras || []).map(({ path, weight, triggerWord, enabled }) => ({ path, weight, triggerWord, enabled }));
   const edited = filterCode('image.loras', original, context, rows =>
     Array.isArray(rows) && rows.length <= 64 && rows.every(row => row &&
-      Object.keys(row).every(key => ['path', 'weight', 'triggerWord'].includes(key)) &&
+      Object.keys(row).every(key => ['path', 'weight', 'triggerWord', 'enabled'].includes(key)) &&
       text(row.path, 500) && row.path.trim() && !/(?:^[/\\]|[:\0\r\n]|(?:^|[/\\])\.\.(?:$|[/\\]))/.test(row.path) &&
       (row.weight == null || (Number.isFinite(row.weight) && Math.abs(row.weight) <= 5)) &&
+      (row.enabled == null || typeof row.enabled === 'boolean') &&
       (row.triggerWord == null || text(row.triggerWord, 4000))));
   return edited === original ? loras : edited;
 }
