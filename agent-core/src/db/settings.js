@@ -186,6 +186,7 @@ export const SETTING_TO_CONFIG = {
   user_gender:                     { obj: 'user',     key: 'gender',            type: 'string' },
   user_appearance:                 { obj: 'user',     key: 'appearance',        type: 'string' },
   user_persona:                    { obj: 'user',     key: 'persona',           type: 'string' },
+  user_join_moments_and_media:     { obj: 'user',     key: 'joinMomentsAndMedia', type: 'bool' },
   workflow_mode:                   { obj: 'workflow',key: 'mode',             type: 'string' },
   workflow_custom_template:        { obj: 'workflow',key: 'customTemplate',   type: 'string' },
   comfy_global_lora:              { obj: 'comfyui',  key: 'globalLora',       type: 'json' },

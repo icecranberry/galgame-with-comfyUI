@@ -24,6 +24,7 @@ import { getLightNoteWithWeather } from './timeLight.js';
 import { extractFirstJson, parseJsonWithRepair } from '../utils/llmJson.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { getActiveOutfits } from './outfitService.js';
+import { pickMediaParticipants } from './mediaParticipants.js';
 import { getActiveTownEffect } from './townWorldState.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { ITEM_EFFECTS, WORLD_OUTFIT_CHANCE } from './itemService.js';
@@ -296,15 +297,7 @@ function maybeRefillTodayImages(row) {
 
 /** 抽当天特稿主角（同步查询；导出供回归测试——此函数曾被误写成 async 导致调用处拿到 Promise） */
 export function pickFeaturedCharacter(db) {
-  // 需要同时具备聊天（事件注入）与朋友圈（吐槽帖）两条链路，两边都禁用的角色不抽；
-  // 注意必须是同步函数：曾误写成 async 而调用处没 await，featured 变成 Promise，
-  // id/display_name 全变 undefined，报纸主角链接与提示词一起失效。
-  return db.prepare(`
-    SELECT id, display_name, avatar_path, short_prompt, base_prompt, loras
-    FROM characters
-    WHERE events_disabled = 0 AND (moments_disabled IS NULL OR moments_disabled = 0)
-    ORDER BY RANDOM() LIMIT 1
-  `).get() || null;
+  return pickMediaParticipants(db, 1, { newspaper: true })[0] || null;
 }
 
 // 变身日概率（世界状态日内，变身 vs 服装 = 40% vs 60%）
@@ -355,8 +348,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
   }
 
   const featured = pickFeaturedCharacter(db);
-  if (!featured?.id) {
-    // pickFeaturedCharacter 正常时必带 id；没有说明数据异常，宁可这期不出也不能落一份没有主角链接的报纸
+  if (!featured?.isUser && !featured?.id) {
     console.error('[newspaper] Picked character has no valid id, abort this round:', featured);
     return null;
   }
@@ -367,7 +359,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
   const worldLoot = rolledWorldState ? pickWorldLoot(Boolean(worldSetting), { includeOutfits: false }) : null;
   const withWorldState = Boolean(worldLoot);
 
-  // ── LLM 编辑部：一次调用产出全部文字 ──
+  // 默认 low，主角和选题条件已确定，编辑部一次生成本期文字。
   const msgs = [
     { role: 'system', content: [getSystemRules(), worldSetting].filter(Boolean).join('\n\n') },
     { role: 'system', content: buildFormatPrompt(withWorldState, featured.display_name, worldLoot) },
@@ -394,11 +386,13 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
 
   // ── 落库（文字先上线，配图后台逐张补）──
   const edition = previous?.edition || (db.prepare('SELECT COALESCE(MAX(edition), 0) AS maxEdition FROM town_newspapers').get()?.maxEdition || 0) + 1;
-  // 吐槽帖排在 1.5~7 小时后，避开清晨无人的时段
-  const complaintAfter = new Date(Date.now() + (1.5 * 3600_000 + Math.random() * 5.5 * 3600_000)).toISOString();
+  // 只有角色会自动发吐槽帖。「我」只保留特稿快照，不触发角色聊天或朋友圈代发。
+  const complaintAfter = featured.isUser ? null
+    : toSQLiteDate(new Date(Date.now() + (1.5 * 3600_000 + Math.random() * 5.5 * 3600_000)).toISOString());
   // 主角身份快照进特稿：报纸是已印出的历史，角色之后被删除也不能失去"这期写的是谁"
   const eventForStore = {
     ...draft.character_event,
+    ...(featured.isUser && { is_user: true }),
     character_name: featured.display_name,
     character_avatar: featured.avatar_path || null,
   };
@@ -408,7 +402,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     const replaced = replace && db.prepare('DELETE FROM town_newspapers WHERE publish_date = ? RETURNING is_favorite').get(publishDate);
     return db.prepare(`
     INSERT INTO town_newspapers (publish_date, name, edition, items_json, character_id, character_event_json, world_state_json, moment_done, complaint_after, is_favorite)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     publishDate,
     NEWSPAPER_NAME,
@@ -417,7 +411,8 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
     featured.id,
     JSON.stringify(eventForStore),
     JSON.stringify(draft.world_state),
-    toSQLiteDate(complaintAfter),
+    featured.isUser ? 1 : 0,
+    complaintAfter,
     replaced?.is_favorite ?? 0,
   );
   })();
@@ -845,7 +840,7 @@ export function buildMaterialsPrompt(featured, withWorldState, worldLoot = null)
   const persona = buildCharacterPersona(featured, {
     variant: 'short',
     person: featured.display_name,
-    outfits: getActiveOutfits(featured.id),
+    outfits: featured.isUser ? null : getActiveOutfits(featured.id),
   });
   const lootBlock = withWorldState && worldLoot ? `\n【今日镇内异变】
 今天全镇居民都受到同一个效果影响，world_state 必须围绕它展开，不得自创其他状态：

@@ -8,6 +8,8 @@
   const DEFAULTS = Object.freeze({ music: 1, effects: 1, muted: false })
   // The game host allows 16 concurrent RPCs, shared with the rest of the game.
   const MAX_AUDIO_REQUESTS = 6
+  const AUDIO_WAIT_MS = 2500
+  const RETRY_MS = 3000
 
   const clamp01 = v => Math.max(0, Math.min(1, Number.isFinite(+v) ? +v : 0.7))
   const dbToGain = db => Math.pow(10, db / 20)
@@ -110,7 +112,8 @@
     let tearLoop = null // { source, gain }
     let tearStopTimer = null
     let disposed = false
-    const preloads = new Map()
+    const startup = { battle: false, delay: RETRY_MS }
+    const combat = { battle: true, delay: RETRY_MS }
     let unlocked = false
     const timers = new Set()
     const cooldowns = new Map()
@@ -146,6 +149,7 @@
       }
     }
     if (doc?.addEventListener) doc.addEventListener('visibilitychange', onVisibility)
+    root.addEventListener?.('online', retryMissing)
 
     const ready = (async () => {
       if (typeof preferences !== 'function') {
@@ -285,7 +289,9 @@
         while (!disposed && rawQueue.length) {
           const { file, resolve } = rawQueue.shift()
           try {
-            resolve(await loadBytes(file))
+            const bytes = await loadBytes(file)
+            if (!bytes || bytes.byteLength === 0) rawPromises.delete(file)
+            resolve(bytes?.byteLength === 0 ? null : bytes)
           } catch {
             rawPromises.delete(file)
             resolve(null)
@@ -419,65 +425,83 @@
       return spec.bus === 'combat' || key.startsWith('battle_')
     }
 
-    function preload({ battle = false } = {}) {
-      if (disposed || !loadBytes || !scoreMod) return Promise.resolve()
-      if (preloads.has(battle)) return preloads.get(battle)
-      const pending = preloadPhase(battle).catch(error => {
-        preloads.delete(battle)
-        throw error
-      })
-      preloads.set(battle, pending)
-      return pending
+    function retryMissing() {
+      for (const phase of [startup, combat]) {
+        if (phase.retry != null) void loadPhase(phase, true)
+      }
     }
 
-    async function preloadPhase(battle) {
+    function loadPhase(phase, background) {
+      if (disposed || phase.pending) return phase.pending
+      clearTimeout(phase.retry)
+      phase.retry = null
+      phase.pending = preloadPhase(phase.battle, background).then(missing => {
+        if (disposed) return
+        if (!missing.length) {
+          phase.delay = RETRY_MS
+          return
+        }
+        // Successful files stay cached. A missing cue must not silence the other buses.
+        if (phase.delay === RETRY_MS) console.warn('[闪卡对决] 音频加载失败，将在后台重试', missing)
+        phase.retry = setTimeout(() => loadPhase(phase, true), phase.delay)
+        phase.delay = Math.min(60000, phase.delay * 2)
+      }).catch(error => {
+        if (!disposed) console.warn('[闪卡对决] 音频预加载异常', error)
+      }).finally(() => { phase.pending = null })
+      return phase.pending
+    }
+
+    async function preload({ battle = false, background = false } = {}) {
+      if (disposed || !loadBytes || !scoreMod) return
+      const pending = loadPhase(battle ? combat : startup, background)
+      if (background) return pending
+      // Slow downloads can finish after the loading screen closes.
+      let timer
+      try {
+        await Promise.race([pending, new Promise(resolve => { timer = setTimeout(resolve, AUDIO_WAIT_MS) })])
+      } finally { clearTimeout(timer) }
+    }
+
+    async function preloadPhase(battle, background) {
+      if (!ensureContext()) return []
       const groups = scoreMod.orderedLoadList(scene)
       const sounds = [...groups.boot, ...groups.combat, ...groups.skill]
         .filter(item => isBattleSound(item.key, scoreMod.SFX_MANIFEST[item.key]) === battle)
       const music = groups.bgm.filter(item =>
         (item.file === scoreMod.sceneTrack('arena').file) === battle)
-      let failed = false
+      const missing = []
 
       async function loadGroup(items) {
         let next = 0
         async function loadNext() {
           while (!disposed && next < items.length) {
             const { file } = items[next++]
-            const load = file.startsWith('bgm/') ? loadMusic
+            const isMusic = file.startsWith('bgm/')
+            const load = isMusic ? loadMusic
               : typeof ctx?.decodeAudioData === 'function' ? loadBuffer : fetchRaw
-            let loaded = await load(file)
-            // Retry only missing startup cues. Background failures are retried at battle entry.
-            if (!loaded && !disposed && !battle && !file.startsWith('bgm/')) loaded = await load(file)
-            if (!loaded) failed = true
+            if (!await load(file)) missing.push(file)
+            else if (isMusic && unlocked && file === scoreMod.sceneTrack(scene).file) startSceneBgm()
           }
         }
         // Background work stays bounded so it does not flood card loading/decoding.
-        await Promise.all(Array.from({ length: Math.min(battle ? 2 : 4, items.length) }, loadNext))
+        await Promise.all(Array.from({ length: Math.min(background ? 2 : 4, items.length) }, loadNext))
       }
 
-      if (battle) {
+      if (battle && background) {
         await loadGroup(sounds)
         await loadGroup(music)
       } else {
         await Promise.all([loadGroup(sounds), loadGroup(music)])
       }
-      if (failed && !disposed) throw new Error('声音素材未能完整加载，请检查连接后重试。')
+      return missing
     }
 
     async function prepareBattle({ resume = false } = {}) {
       await ready
-      if (disposed || state.muted || !scoreMod || !ensureContext()) return
-      if (resume && !doc?.hidden && ctx.state === 'suspended') await ctx.resume()
-      // Downloaded bytes are not playback-ready: decode before the battle clock starts.
-      const files = new Set()
-      if (state.music > 0.005) files.add(scoreMod.sceneTrack('arena').file)
-      if (state.effects > 0.005) {
-        for (const [key, spec] of Object.entries(scoreMod.SFX_MANIFEST)) {
-          if (isBattleSound(key, spec)) files.add(spec.file)
-        }
-      }
-      const buffers = await Promise.all([...files].map(file => file.startsWith('bgm/') ? loadMusic(file) : loadBuffer(file)))
-      if (!disposed && buffers.some(buffer => !buffer)) throw new Error('战斗声音未能准备完成，请重试。')
+      if (disposed || state.muted || !scoreMod) return
+      // Browsers can leave resume() pending until the next user gesture.
+      if (resume && !doc?.hidden && ctx?.state === 'suspended') ctx.resume().catch(() => {})
+      await preload({ battle: true })
     }
 
     function canPlayEffects() {
@@ -1078,6 +1102,9 @@
     async function dispose(immediate = false) {
       if (disposed) return
       disposed = true
+      clearTimeout(startup.retry)
+      clearTimeout(combat.retry)
+      root.removeEventListener?.('online', retryMissing)
       if (doc?.removeEventListener) doc.removeEventListener('visibilitychange', onVisibility)
       stopStingers()
       stopPackTearAudio(true)

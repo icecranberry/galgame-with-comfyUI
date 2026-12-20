@@ -838,24 +838,46 @@ async function generateMomentPostImpl(character, opts = {}) {
     }
   } catch { /* schedule not available, skip */ }
 
+  const momentFocus = isDreamMode ? 'free' : pickMomentFocus({
+    hasSchedule: Boolean(currentActivity),
+    hasMotive: Boolean(pickedTopic),
+    topicSource: pickedTopic?.source || 'default',
+    explicitTopic: Boolean(selectedTopic || opts.forcedTopic?.desc),
+  });
+  const focusDirective = buildMomentFocusDirective(momentFocus);
+  const scheduleContext = currentActivity
+    ? buildMomentScheduleContext('你', currentActivity, { includeDescription: momentFocus !== 'motive' })
+    : '';
+  const nickname = (config.user.nickname || '').trim();
+  const schedulePeopleText = currentActivity
+    ? `${currentActivity.activity || ''}${currentActivity.location || ''}${momentFocus === 'motive' ? '' : currentActivity.description || ''}`
+    : '';
+  const scheduleWithUser = Boolean(scheduleContext)
+    && ((nickname.length >= 2 && schedulePeopleText.includes(nickname)) || schedulePeopleText.includes('用户'));
+
   // 2.5 Sigmoid 模型：根据角色关系网数量决定多人概率
   // P(多人) = P_min + (P_max - P_min) / (1 + e^(-k × (R - R_mid)))
   const MULTI_P_MIN = 0.50;  // 最低多人概率
   const MULTI_P_MAX = 0.80;  // 最高多人概率（社交达人，永远留 20% 单人空间）
   const MULTI_K = 1.0;       // 陡峭度：越大曲线越陡，1.0 时 R≈4~6 为快速拉升区
-  const MULTI_R_MID = 5;     // 拐点：R=5 时概率正好 = (P_min+P_max)/2 = 55%
+  const MULTI_R_MID = 5;     // 拐点：R=5 时概率为 65%
 
-  const relCount = isDreamMode ? 0 : db.prepare(`
+  const canMatch = !isDreamMode && multiPersons.length === 0;
+  // 仅随机同行时以 20% 概率入池，日程指定同框和约会分享不参与这次抽选。
+  const includeUser = canMatch && !scheduleWithUser && config.user.joinMomentsAndMedia && Math.random() < 0.20;
+  let withUser = scheduleWithUser;
+  const relCount = !canMatch ? 0 : db.prepare(`
     SELECT COUNT(*) AS cnt
     FROM character_relationships cr
     JOIN characters c ON c.id = cr.to_character_id
     WHERE cr.from_character_id = ? AND cr.relationship_text != ''
   `).get(character.id)?.cnt || 0;
 
-  // R=0 时没有关系网对象，强制单人
-  if (multiPersons.length === 0 && relCount > 0) {
-    const multiProb = MULTI_P_MIN + (MULTI_P_MAX - MULTI_P_MIN) / (1 + Math.exp(-MULTI_K * (relCount - MULTI_R_MID)));
-    console.log(`[moments] ${character.display_name} relCount=${relCount}, multiProb=${(multiProb * 100).toFixed(0)}%`);
+  // 「我」占一个普通同行名额，无角色关系时也能匹配。日程已指定的用户不重复抽取。
+  const candidateCount = relCount + (includeUser ? 1 : 0);
+  if (candidateCount > 0) {
+    const multiProb = MULTI_P_MIN + (MULTI_P_MAX - MULTI_P_MIN) / (1 + Math.exp(-MULTI_K * (candidateCount - MULTI_R_MID)));
+    console.log(`[moments] ${character.display_name} candidates=${candidateCount}, multiProb=${(multiProb * 100).toFixed(0)}%`);
 
     if (Math.random() < multiProb) {
       const allRels = db.prepare(`
@@ -866,10 +888,16 @@ async function generateMomentPostImpl(character, opts = {}) {
         WHERE cr.from_character_id = ? AND cr.relationship_text != ''
       `).all(character.id);
 
-      // 洗牌后依次抽取，最多 3 个额外角色（总上限 4 人含主角色）
-      const shuffled = [...allRels].sort(() => Math.random() - 0.5);
-      for (const rel of shuffled) {
-        if (multiPersons.length >= 3) break;
+      if (includeUser) allRels.push({ isUser: true });
+      // 等概率、不放回，抽完第一个后每次有 30% 的机会继续，总计最多三名同行者。
+      const availableSlots = scheduleWithUser ? 2 : 3;
+      for (let i = 0; i < availableSlots && allRels.length; i++) {
+        if (i > 0 && Math.random() > 0.3) break;
+        const [rel] = allRels.splice(Math.floor(Math.random() * allRels.length), 1);
+        if (rel.isUser) {
+          withUser = true;
+          continue;
+        }
         const otherPersona = buildCharacterPersona(
           { id: rel.other_id, short_prompt: rel.other_short, base_prompt: rel.other_prompt },
           { variant: 'short', person: rel.other_name }
@@ -881,12 +909,6 @@ async function generateMomentPostImpl(character, opts = {}) {
           otherPersona,
           relDesc: `${rel.other_name}是你的${rel.relationship_text}`,
         });
-
-        // 第一个人已加，后续每人 30% 概率继续
-        if (Math.random() > 0.3) break;
-      }
-      if (multiPersons.length > 0) {
-        console.log(`[moments] Multi-person mode: ${character.display_name} + ${multiPersons.map(p => p.otherName).join(', ')} (${multiPersons.length} others)`);
       }
     }
   }
@@ -897,8 +919,10 @@ async function generateMomentPostImpl(character, opts = {}) {
     ? getSystemRulesWithWorld({ roleplay: false })
     : getSystemRules({ roleplay: false });
 
-  const multiPersonImageNote = multiPersons.length > 0 ? `
-- **多人画面**：包含你和${multiPersons.map(p => p.otherName).join('、')}，另指定同框的用户也计入人数；每人独立描述，参与同一活动。` : '';
+  const companionNames = multiPersons.map(p => p.otherName);
+  if (withUser) companionNames.push(userNickname());
+  const multiPersonImageNote = companionNames.length > 0 ? `
+- **多人画面**：包含你和${companionNames.join('、')}，共 ${companionNames.length + 1} 人；每人独立描述，参与同一活动。` : '';
 
   const postingTaskIntro = '你正在发朋友圈。用自己的账号，把此刻想分享的生活片段发给熟人。';
 
@@ -916,23 +940,6 @@ async function generateMomentPostImpl(character, opts = {}) {
   const now = opts.postedAt || new Date();
   const weatherNote = isDreamMode ? '' : getLightNoteWithWeather(now);
   const weatherHint = weatherNote ? `Environment reference：${weatherNote}。` : '';
-
-  const momentFocus = isDreamMode ? 'free' : pickMomentFocus({
-    hasSchedule: Boolean(currentActivity),
-    hasMotive: Boolean(pickedTopic),
-    topicSource: pickedTopic?.source || 'default',
-    explicitTopic: Boolean(selectedTopic || opts.forcedTopic?.desc),
-  });
-  const focusDirective = buildMomentFocusDirective(momentFocus);
-  const scheduleContext = currentActivity
-    ? buildMomentScheduleContext('你', currentActivity, { includeDescription: momentFocus !== 'motive' })
-    : '';
-  const nickname = (config.user.nickname || '').trim();
-  const schedulePeopleText = currentActivity
-    ? `${currentActivity.activity || ''}${currentActivity.location || ''}${momentFocus === 'motive' ? '' : currentActivity.description || ''}`
-    : '';
-  const scheduleWithUser = Boolean(scheduleContext)
-    && ((nickname.length >= 2 && schedulePeopleText.includes(nickname)) || schedulePeopleText.includes('用户'));
 
   // 续集感：取最近一条已完成朋友圈，供"回应/后续"动机写续集，或自然呼应
   let prevMomentText = '';
@@ -1007,8 +1014,8 @@ ${oathImageNote}`;
   const lorePersona = buildCharacterPersona(character, { variant: 'full' });
   msgs.push({ role: 'system', content: lorePersona });
   if (godWorldContext) msgs.push({ role: 'system', content: godWorldContext });
-  // 日程里提到了用户（如聊天约定改写的日程）→ 用户同框：注入用户信息与关系
-  if (scheduleWithUser) {
+  // 随机匹配和日程同框共用一份资料，避免重复计人或把用户当作角色查询。
+  if (withUser) {
     const relRow = db.prepare(
       'SELECT relationship_text FROM user_relationships WHERE character_id = ?'
     ).get(character.id);
@@ -1021,11 +1028,10 @@ ${oathImageNote}`;
 你们的关系：${relRow?.relationship_text || '朋友'}。
 ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
 
-你现在正和${userName}一起做【此刻正在做】里的事，这条朋友圈必须带上${userName}：
+${scheduleWithUser ? `你现在正和${userName}一起做【此刻正在做】里的事` : `你此刻正和${userName}在一起`}，这条朋友圈必须带上${userName}：
 - text 可用昵称、你或我们带出互动；极短形态只在照片体现同行即可。
 - imagePrompt 包含你、${userName}及其他指定同行者，人数准确，外观按资料。`,
     });
-    console.log(`[moments] Schedule mentions user → user co-presence mode for ${character.display_name}`);
   }
   if (multiPersons.length > 0) {
     for (const mp of multiPersons) {
@@ -1099,7 +1105,7 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   const { imageUrls: genImageUrls, usedPrompts } = await generateMomentImages(character, imagePrompts, {
     // 梦帖按梦内画面召回词条，避免“醒来”等正文细节进入梦内配图。
     ragQuery: isDreamMode ? '' : text,
-      solo: !isDreamMode && !multiPersons.length,
+    solo: !isDreamMode && !multiPersons.length && !withUser,
     manual: opts.manual,
     otherChars,
     postId,

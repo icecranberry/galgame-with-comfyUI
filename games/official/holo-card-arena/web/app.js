@@ -3436,7 +3436,7 @@
             (await prepareCutInArt(fighter, { portraitOnly: true }))?.image)
           await prepareBattleAssets(portraits, true)
           if (disposed) return
-          await audio.setScene('arena')
+          void audio.setScene('arena')
           // Let decoded card textures reach a rendered frame before unveiling the arena.
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           if (disposed) return
@@ -4132,7 +4132,6 @@
       if (!sdk) throw Error('请从邻舍游戏馆打开《嘶啦！闪卡对决》。')
       await sdk.ready
       const startupAudio = audio.preload()
-      void startupAudio.catch(() => {})
       const [state] = await Promise.all([
         call('/state'),
         audio.ready,
@@ -4204,8 +4203,7 @@
       stage.startPackIdle()
       if (p.s.activeBattle) scheduleFight(500)
       audio.startMusic()
-      // Background failures are silent; battle entry retries missing resources.
-      void audio.preload({ battle: true }).catch(() => {})
+      if (!p.s.activeBattle) void audio.preload({ battle: true, background: true })
       void poll()
     } catch (error) {
       window.HoloLoading.fail(error)

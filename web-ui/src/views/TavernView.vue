@@ -10,6 +10,10 @@
         <label class="profile-edit-field"><span>性别</span><linshe-input v-model="userGenderInput" :disabled="profileSaving" placeholder="男 / 女 / ..." /></label>
         <label class="profile-edit-field"><span>外观描述</span><linshe-input v-model="userAppearanceInput" :disabled="profileSaving" type="textarea" :rows="4" placeholder="外观描述越紧密越不容易和其他角色串，示例：小明（←改成你的名字）来自原创角色，小明（←改成你的名字）是长着金色头发的贫乳大小姐，穿着白色蕾丝洛丽塔" /></label>
         <label class="profile-edit-field"><span>其他</span><linshe-input v-model="userPersonaInput" :disabled="profileSaving" type="textarea" :rows="4" placeholder="性格、身份、经历等补充信息" /></label>
+        <div class="profile-edit-field profile-participation">
+          <span id="profile-participation-label">允许我参与朋友圈多人匹配、媒体发帖和报道</span>
+          <linshe-switch v-model="joinMomentsAndMediaInput" :disabled="profileSaving" aria-labelledby="profile-participation-label" />
+        </div>
       </form>
       <template #footer>
         <linshe-button variant="secondary" :disabled="profileSaving" @click="showProfileEditor = false">取消</linshe-button>
@@ -19,12 +23,21 @@
     <section class="tavern-lobby" aria-label="我的酒馆">
       <div class="lobby-identity">
         <div class="user-avatar clickable" role="button" tabindex="0" aria-label="更换我的头像" :style="userAvatarStyle" @click="showUserAvatarPicker = true" @keydown.enter.prevent="showUserAvatarPicker = true" @keydown.space.prevent="showUserAvatarPicker = true">{{ userAvatar ? '' : '我' }}</div>
-        <div class="lobby-profile" role="button" tabindex="0" aria-label="编辑个人资料" @click="openProfileEditor" @keydown.enter.prevent="openProfileEditor" @keydown.space.prevent="openProfileEditor">
-        <div class="lobby-person">
-        <h3 class="lobby-name">{{ userNickname || '给自己起个名字' }}</h3>
-        <span v-if="userGender" class="lobby-gender">{{ userGender }}</span>
-        </div>
-        <p class="lobby-appearance" :title="userAppearance">{{ userAppearance || '点击补充外观描述' }}</p>
+        <div class="lobby-profile" role="button" tabindex="0" aria-label="编辑个人资料" aria-describedby="lobby-participation" @click="openProfileEditor" @keydown.enter.prevent="openProfileEditor" @keydown.space.prevent="openProfileEditor">
+          <div class="lobby-person">
+            <div class="lobby-name-row">
+              <h3 class="lobby-name">{{ userNickname || '给自己起个名字' }}</h3>
+              <span id="lobby-participation" class="lobby-participation" :class="{ 'is-active': userJoinMomentsAndMedia }" role="img" :aria-label="participationStatus" :title="participationStatus">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+                  <path d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2m9.2 0a6.5 6.5 0 0 0 0-9.2M4.6 4.6a10.5 10.5 0 0 0 0 14.8m14.8 0a10.5 10.5 0 0 0 0-14.8" />
+                  <path class="participation-slash" d="M3 3l18 18" />
+                </svg>
+              </span>
+            </div>
+            <span v-if="userGender" class="lobby-gender">{{ userGender }}</span>
+          </div>
+          <p class="lobby-appearance" :title="userAppearance">{{ userAppearance || '点击补充外观描述' }}</p>
         </div>
       </div>
     <div class="relation-entry-row">
@@ -737,7 +750,7 @@ import { defineAsyncComponent, ref, reactive, computed, onMounted, onUnmounted, 
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
 import { useCharacterFoldersStore } from '../stores/characterFolders.js'
-import { userAvatar, loadUserAvatar, uploadUserAvatar, userNickname, userGender, userAppearance, userPersona, loadUserConfig, saveUserConfig } from '../userConfig.js'
+import { userAvatar, loadUserAvatar, uploadUserAvatar, userNickname, userGender, userAppearance, userPersona, userJoinMomentsAndMedia, loadUserConfig, saveUserConfig } from '../userConfig.js'
 import * as api from '../api/index.js'
 import AvatarCropper from '../components/AvatarCropper.vue'
 import RelationshipGraph from '../components/RelationshipGraph.vue'
@@ -756,6 +769,7 @@ import AppearanceRefineModal from '../components/AppearanceRefineModal.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import { emitCharacterAvatarChanged } from '../utils/characterReactionProducers.js'
 import LinsheInput from '../components/ui/LinsheInput.vue'
+import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
 import { useBurst } from '../composables/useBurst.js'
 import { useMailboxStore } from '../stores/mailbox.js'
 import { useBackpackStore } from '../stores/backpack.js'
@@ -930,6 +944,9 @@ function onScroll(e) {
 // 用户信息
 // ═══════════════════════════════════════
 const showUserAvatarPicker = ref(false)
+const participationStatus = computed(() => userJoinMomentsAndMedia.value
+  ? '已开启朋友圈多人匹配和媒体参与'
+  : '已关闭朋友圈多人匹配和媒体参与')
 
 const userAvatarStyle = computed(() => {
   if (userAvatar.value) return { backgroundImage: `url(${userAvatar.value})`, backgroundSize: 'cover', backgroundPosition: 'center' }
@@ -946,17 +963,25 @@ const userNicknameInput = ref('')
 const userGenderInput = ref('')
 const userAppearanceInput = ref('')
 const userPersonaInput = ref('')
+const joinMomentsAndMediaInput = ref(false)
 function openProfileEditor() {
   userNicknameInput.value = userNickname.value || ''
   userGenderInput.value = userGender.value || ''
   userAppearanceInput.value = userAppearance.value || ''
   userPersonaInput.value = userPersona.value || ''
+  joinMomentsAndMediaInput.value = userJoinMomentsAndMedia.value
   showProfileEditor.value = true
 }
 async function saveProfile() {
   profileSaving.value = true
   try {
-    await saveUserConfig({ nickname: userNicknameInput.value.trim(), gender: userGenderInput.value.trim(), appearance: userAppearanceInput.value.trim(), persona: userPersonaInput.value.trim() })
+    await saveUserConfig({
+      nickname: userNicknameInput.value.trim(),
+      gender: userGenderInput.value.trim(),
+      appearance: userAppearanceInput.value.trim(),
+      persona: userPersonaInput.value.trim(),
+      joinMomentsAndMedia: joinMomentsAndMediaInput.value,
+    })
     showProfileEditor.value = false
   } catch (error) {
     toastFn?.(error.message || '保存资料失败，请重试', 'error')
@@ -1797,6 +1822,11 @@ onMounted(async () => {
 .lobby-profile { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); align-items: center; gap: 18px; min-width: 0; min-height: 72px; cursor: pointer; border-radius: 12px; text-align: left; transition: color .3s; }
 .lobby-profile:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
 .lobby-profile:hover .lobby-name { color: var(--accent); }
+.lobby-name-row { display: flex; align-items: center; gap: 6px; }
+.lobby-participation { display: inline-flex; flex: none; color: var(--tavern-muted); }
+.lobby-participation.is-active { color: var(--tavern-coral); }
+.participation-slash { transition: opacity var(--dur-interaction) var(--ease-standard); }
+.lobby-participation.is-active .participation-slash { opacity: 0; }
 .lobby-name { transition: color .3s; }
 .lobby-person { min-width: 0; display: flex; flex-direction: column; gap: 6px; max-width: 140px; }
 .user-avatar { width: 72px; height: 72px; border-radius: 50%; border: 3px solid var(--tavern-paper-center); box-shadow: 0 3px 6px var(--tavern-paper-shadow); display: grid; place-items: center; color: var(--tavern-ink); font-size: var(--fs-2xl); cursor: pointer; transition: transform .3s; }
@@ -1813,6 +1843,7 @@ onMounted(async () => {
 .tavern-life-group .relation-entry-text { min-height: 40px; }
 .profile-edit-form { display: grid; gap: 16px; }
 .profile-edit-field { display: grid; gap: 8px; font-size: var(--fs-base); color: var(--text-secondary); }
+.profile-participation { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .mailbox-badge { position: absolute; top: 12px; right: 20%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--bg-secondary); font-size: var(--fs-xs); display: grid; place-items: center; }
 .backpack-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }
 

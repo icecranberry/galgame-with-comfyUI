@@ -61,6 +61,7 @@ export const DEFAULT_SYSTEM_SETTINGS = {
   user_gender: '',
   user_appearance: '',
   user_persona: '',
+  user_join_moments_and_media: 'false',
 };
 
 // ── 全局规则 ──

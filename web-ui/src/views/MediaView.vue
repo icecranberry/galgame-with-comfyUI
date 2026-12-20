@@ -331,7 +331,7 @@
                   :key="p.id"
                   class="post-card"
                   :class="{
-                    'is-char': p.author_type === 'character',
+                    'is-char': p.author_type === 'character' || p.author_type === 'user',
                     'is-selecting': batchMode,
                     'is-picked': selectedPostIds.has(p.id)
                   }"
@@ -409,7 +409,7 @@
                       </span>
                       <span
                         class="author-name"
-                        :class="{ 'is-char': p.author_type === 'character' }"
+                        :class="{ 'is-char': p.author_type === 'character' || p.author_type === 'user' }"
                       >
                         {{ p.author_name }}
                       </span>

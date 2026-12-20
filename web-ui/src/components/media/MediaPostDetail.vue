@@ -34,7 +34,7 @@
             </span>
             <div>
               <strong>{{ post.author_name || '匿名用户' }}</strong>
-              <span v-if="post.author_type !== 'character'" class="reader-author-note">
+              <span v-if="post.author_type !== 'character' && post.author_type !== 'user'" class="reader-author-note">
                 社区来稿
               </span>
             </div>

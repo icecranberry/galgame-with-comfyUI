@@ -321,6 +321,7 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     gender: process.env.USER_GENDER || '',
     appearance: process.env.USER_APPEARANCE || '',
     persona: process.env.USER_PERSONA || '',
+    joinMomentsAndMedia: false,
   },
   groupChat: {
     activity: 2, // 1~5：仅控制冷场等待时长和自动闲聊轮数
@@ -926,7 +927,7 @@ export function updateLlmConfig({ apiKey, baseURL, model, thinkingMode, maxToken
   return { ok: true };
 }
 
-export function updateUserConfig({ nickname, gender, appearance, persona }) {
+export function updateUserConfig({ nickname, gender, appearance, persona, joinMomentsAndMedia }) {
   if (nickname !== undefined) {
     config.user.nickname = nickname;
     persistSettingSync('user_nickname', nickname);
@@ -942,6 +943,10 @@ export function updateUserConfig({ nickname, gender, appearance, persona }) {
   if (persona !== undefined) {
     config.user.persona = persona;
     persistSettingSync('user_persona', persona);
+  }
+  if (typeof joinMomentsAndMedia === 'boolean') {
+    config.user.joinMomentsAndMedia = joinMomentsAndMedia;
+    persistSettingSync('user_join_moments_and_media', String(joinMomentsAndMedia));
   }
   console.log('[config] User settings saved');
 }
