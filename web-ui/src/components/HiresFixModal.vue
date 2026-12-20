@@ -1,5 +1,5 @@
 <template>
-  <linshe-modal :model-value="modelValue" title="HiresFix 细化设置" wide @update:model-value="close">
+  <linshe-modal :model-value="modelValue" title="HiresFix 细化设置" wide :transition-ms="300" @update:model-value="close">
     <div class="hires-main-body">
 
           <div class="hires-section hires-params-section">
@@ -92,98 +92,29 @@
             <div class="hires-section-title">LoRA</div>
 
             <div class="lora-body-card">
-            <TransitionGroup name="lora-card" tag="div" class="lora-list">
-              <div v-for="(item, idx) in items" :key="idx" class="lora-item-card" :class="{ 'lora-disabled': !item.enabled }">
-                <linshe-button variant="icon" size="sm" class="lora-remove-btn" @click="removeLoraGroup(idx)" title="删除 LoRA">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                </linshe-button>
-                <div class="lora-meta-head">
-                  <LoraMetaHeader :path="item.path" :meta="loraMeta(item.path)" />
-                </div>
-                <div class="lora-item-row">
-                  <div class="form-group lora-path-group">
-                    <label class="fl lora-inline-label">文件路径</label>
-                    <div class="lora-autocomplete-wrap">
-                      <linshe-input
-                        v-model="item.path"
-                        class="fi"
-                        autocomplete="off"
-                        placeholder="在ComfyUI-aki-v3(或其他名称)\ComfyUI\models\loras下搜索..."
-                        @focus="onLoraInputFocus(idx)"
-                        @input="onLoraInput(idx)"
-                        @keydown="onLoraKeydown($event, idx)"
-                        @blur="onLoraInputBlur"
-                      />
-                      <ul v-if="activeLoraFileIdx === idx && loraSuggestions.length > 0" class="lora-dropdown">
-                        <li
-                          v-for="(file, di) in loraSuggestions"
-                          :key="file.path"
-                          :class="['lora-dropdown-item', { active: di === loraDropdownIdx }]"
-                          @mousedown.prevent="selectLoraFile(idx, file)"
-                        >
-                          <span>{{ loraDisplayName(file) }}</span>
-                        </li>
-                      </ul>
-                      <div v-else-if="activeLoraFileIdx === idx && lorasFiles.length === 0 && !loraFetching" class="lora-dropdown" style="padding:16px;text-align:center;font-size:13px;color:var(--text-secondary)">
-                        请先在启动器中配置 ComfyUI 路径
-                      </div>
-                      <div v-else-if="activeLoraFileIdx === idx && loraFetching" class="lora-dropdown" style="padding:16px;text-align:center;font-size:13px;color:var(--text-secondary)">
-                        加载中...
-                      </div>
-                    </div>
-                  </div>
-                  <div class="form-group lora-weight-group">
-                    <label class="fl lora-inline-label">模型权重</label>
-                    <linshe-input
-                      v-model.number="item.weight"
-                      type="number"
-                      step="0.05"
-                      min="0"
-                      max="5"
-                      class="fi lora-weight-input"
-                      autocomplete="off"
-                    />
-                  </div>
-                </div>
-                <div class="lora-trigger-row">
-                  <label class="fl lora-inline-label">触发词</label>
-                  <linshe-input v-model="item.triggerWord" class="fi" autocomplete="off" placeholder="可选，无触发词留空" />
-                  <linshe-switch v-model="item.enabled" size="sm" on-text="已启用" off-text="已禁用" />
-                </div>
-              </div>
-            </TransitionGroup>
-
-            <div v-if="items.length === 0" class="lora-empty-hint">
-              可选：添加细化专用 LoRA。同路径配置优先于全局倍率和角色权重。
+              <LoraSelectionList v-model="items" :default-weight="1">
+                <template #empty>可选：添加细化专用 LoRA。同路径配置优先于全局倍率和角色权重。</template>
+              </LoraSelectionList>
             </div>
-
-            <div class="lora-add-btn" role="button" tabindex="0" @click="addLoraGroup" @keydown.enter.prevent="addLoraGroup" @keydown.space.prevent="addLoraGroup">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              添加 LoRA
-            </div>
-            </div>
-            </div>
+          </div>
     </div>
 
     <template #footer>
 <span class="lora-civitai-label">请使用与当前底模兼容的 LoRA</span>
       <div style="flex:1"></div>
-      <linshe-button variant="primary" @click="save" :disabled="loraLoading">
-        {{ loraLoading ? '保存中…' : '保存' }}
-      </linshe-button>
+      <linshe-button variant="primary" @click="save" :loading="loraLoading">保存</linshe-button>
     </template>
   </linshe-modal>
 </template>
 
 <script setup>
-import { ref, computed, watch, inject, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
 import * as api from '../api/index.js'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 import LinsheInput from './ui/LinsheInput.vue'
-import LinsheSwitch from './ui/LinsheSwitch.vue'
-import LoraMetaHeader from './LoraMetaHeader.vue'
+import LoraSelectionList from './LoraSelectionList.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -234,30 +165,7 @@ const artistModeHint = computed(() => {
   if (artistMode.value === 'specified') return '使用下方自定义的画师串，可覆盖原图画师串'
   return '继续使用原图中的画师串'
 })
-const lorasFiles = ref([])
-const activeLoraFileIdx = ref(null)
-const loraDropdownIdx = ref(-1)
-const loraSuggestions = ref([])
-const loraFetching = ref(false)
 const loraLoading = ref(false)
-const loraCatalog = ref([])
-let loraCatalogTimer = null
-const loraCatalogByPath = computed(() => {
-  const map = new Map()
-  for (const item of loraCatalog.value) map.set(normalizeLoraKey(item.path), item)
-  return map
-})
-function normalizeLoraKey(value) { return String(value || '').trim().replaceAll('\\', '/') }
-function loraMeta(path) { return loraCatalogByPath.value.get(normalizeLoraKey(path)) || null }
-async function loadLoraCatalog() {
-  try {
-    const data = await api.fetchLoraCatalog()
-    loraCatalog.value = Array.isArray(data.loras) ? data.loras : []
-    if (data.pending > 0 && props.modelValue && !loraCatalogTimer) {
-      loraCatalogTimer = setTimeout(() => { loraCatalogTimer = null; loadLoraCatalog() }, 1800)
-    }
-  } catch { /* 元数据加载失败时保留占位图 */ }
-}
 
 watch(() => props.modelValue, (v) => {
   if (v) {
@@ -278,82 +186,11 @@ watch(() => props.modelValue, (v) => {
     maxSize.value = Number.isFinite(props.initialMaxSize) ? props.initialMaxSize : 2000
     artistMode.value = ['inherit', 'empty', 'specified'].includes(props.initialArtistMode) ? props.initialArtistMode : 'empty'
     artist.value = props.initialArtist || ''
-    fetchLorasFiles()
-    loadLoraCatalog()
   }
-})
+}, { immediate: true })
 
 function close() {
-  if (loraCatalogTimer) { clearTimeout(loraCatalogTimer); loraCatalogTimer = null }
   emit('update:modelValue', false)
-}
-
-function addLoraGroup() {
-  items.value.push({ path: '', weight: 1, triggerWord: '', enabled: true })
-}
-
-function removeLoraGroup(idx) {
-  items.value.splice(idx, 1)
-}
-
-async function fetchLorasFiles() {
-  loraFetching.value = true
-  try {
-    const data = await api.fetchLorasFiles()
-    lorasFiles.value = data.files || []
-  } catch { lorasFiles.value = [] }
-  loraFetching.value = false
-}
-
-function loraDisplayName(file) {
-  return file.source ? `[${file.source}] ${file.name}` : file.name
-}
-
-function filterLoras(query) {
-  if (!query) return lorasFiles.value
-  const q = query.toLowerCase().replace(/\\/g, '/')
-  return lorasFiles.value.filter(f => {
-    const display = loraDisplayName(f).toLowerCase()
-    return display.includes(q) || f.name.toLowerCase().includes(q)
-  })
-}
-
-function onLoraInputFocus(idx) {
-  activeLoraFileIdx.value = idx
-  loraDropdownIdx.value = -1
-  loraSuggestions.value = filterLoras(items.value[idx]?.path || '')
-}
-
-function onLoraInput(idx) {
-  activeLoraFileIdx.value = idx
-  loraDropdownIdx.value = -1
-  loraSuggestions.value = filterLoras(items.value[idx]?.path || '')
-}
-
-function onLoraInputBlur() {
-  setTimeout(() => { activeLoraFileIdx.value = null }, 150)
-}
-
-function selectLoraFile(idx, file) {
-  items.value[idx].path = file.name
-  activeLoraFileIdx.value = null
-}
-
-function onLoraKeydown(e, idx) {
-  if (activeLoraFileIdx.value !== idx) return
-  const list = loraSuggestions.value
-  if (e.key === 'ArrowDown') {
-    e.preventDefault()
-    loraDropdownIdx.value = Math.min(loraDropdownIdx.value + 1, list.length - 1)
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault()
-    loraDropdownIdx.value = Math.max(loraDropdownIdx.value - 1, -1)
-  } else if (e.key === 'Enter' && loraDropdownIdx.value >= 0) {
-    e.preventDefault()
-    selectLoraFile(idx, list[loraDropdownIdx.value])
-  } else if (e.key === 'Escape') {
-    activeLoraFileIdx.value = null
-  }
 }
 
 async function save() {
@@ -386,7 +223,6 @@ async function save() {
     loraLoading.value = false
   }
 }
-onBeforeUnmount(() => { if (loraCatalogTimer) clearTimeout(loraCatalogTimer) })
 </script>
 
 <style scoped>
@@ -428,65 +264,10 @@ onBeforeUnmount(() => { if (loraCatalogTimer) clearTimeout(loraCatalogTimer) })
 .artist-input-hint { margin: 6px 0 0; font-size: 11px; color: var(--text-secondary); line-height: 1.5; }
 
 .lora-body-card { background: var(--bg-sunken); border: 1px solid var(--tint-subtle); border-radius: 10px; padding: 12px; }
-.lora-list { display: flex; flex-direction: column; gap: 8px; }
-.lora-item-card { position: relative; background: var(--bg-primary); border: 1px solid var(--glass-border); border-radius: 12px; padding: 9px 10px 9px 12px; }
-.lora-meta-head { padding-right: 24px; margin-bottom: 8px; }
-.lora-disabled { opacity: 0.45; }
-.lora-remove-btn {
-  position: absolute; top: 6px; right: 6px; z-index: 1;
-}
-.lora-item-row { display: flex; gap: 8px; align-items: flex-end; padding-right: 24px; }
-.lora-item-row .form-group, .lora-trigger-row .form-group { margin-bottom: 0; }
-.lora-path-group { flex: 2; min-width: 0; }
-.lora-autocomplete-wrap { position: relative; }
-.lora-dropdown {
-  position: absolute; left: 0; right: 0; top: calc(100% + 4px);
-  max-height: 220px;
-  overflow-y: auto;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  z-index: 10001;
-  list-style: none;
-  padding: 4px;
-  margin: 0;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.1), 0 2px 8px rgba(0,0,0,0.06);
-}
-.lora-dropdown-item {
-  display: flex; align-items: center;
-  padding: 9px 10px;
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--text-bright);
-  border-radius: 6px;
-  transition: background 180ms ease, color 180ms ease;
-}
-.lora-dropdown-item:hover {
-  background: rgba(var(--accent-rgb),0.08);
-  color: var(--accent);
-}
-.lora-dropdown-item.active {
-  background: rgba(var(--accent-rgb),0.06);
-  color: var(--accent);
-  font-weight: 600;
-}
-.lora-weight-group { flex: 0 0 64px; }
-.lora-inline-label { font-size: 11px; margin-bottom: 3px; }
-.lora-weight-input { text-align: center; padding: 9px 4px; }
-.lora-trigger-row { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
-.lora-trigger-row .lora-inline-label { margin: 0; flex: 0 0 auto; }
-.lora-trigger-row .fi { width: auto; flex: 1; min-width: 0; }
 .form-group { margin-bottom: 16px; }
 .form-group .fl { display: block; margin-bottom: 6px; }
 .fl { font-size: 13px; font-weight: 600; color: var(--text-bright); display: block; }
 .fl-sub { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--text-secondary); line-height: 1.45; }
-.lora-card-enter-active, .lora-card-leave-active { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); overflow: hidden; }
-.lora-card-enter-from, .lora-card-leave-to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin-bottom: 0; border-width: 0; }
-.lora-card-enter-to, .lora-card-leave-from { opacity: 1; max-height: 120px; }
-.lora-empty-hint { text-align: center; font-size: 13px; color: var(--text-secondary); padding: 14px 0 8px; margin-bottom: 0; }
-.lora-add-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 8px 0; border: 1.5px dashed var(--glass-border); border-radius: 10px; background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s; margin: 4px 0 0; user-select: none; }
-.lora-add-btn:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.05); }
-
 .lora-civitai-label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; margin: 0 2px; }
 .lora-civitai-link { font-size: 12px; color: var(--accent); text-decoration: none; white-space: nowrap; opacity: 0.85; transition: opacity 0.15s; }
 .lora-civitai-link:hover { opacity: 1; text-decoration: underline; }

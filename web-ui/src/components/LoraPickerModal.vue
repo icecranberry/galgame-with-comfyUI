@@ -1,7 +1,7 @@
 <template>
   <linshe-modal
     :model-value="modelValue"
-    title="LoRA 管理"
+    :title="replacing ? '更换 LoRA' : 'LoRA 管理'"
     wide
     :transition-ms="300"
     @update:model-value="emit('update:modelValue', $event)"
@@ -9,128 +9,152 @@
     <template #body-header>
       <div class="lp-header">
         <div class="lp-search-row">
-          <label class="lp-search">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input
-              v-model="query"
-              type="search"
-              autocomplete="off"
-              placeholder="搜索 LoRA 名称、路径、触发词…"
-              aria-label="搜索 LoRA"
-            />
-            <button v-if="query" type="button" class="lp-clear" aria-label="清空搜索" @click="query = ''">×</button>
-          </label>
-          <button
-            type="button"
-            class="lp-icon-btn"
-            :class="{ 'is-spinning': refreshing }"
-            :disabled="loading || refreshing"
+          <linshe-input
+            v-model="query"
+            class="lp-search"
+            type="search"
+            autocomplete="off"
+            placeholder="搜索名称、路径或触发词"
+            aria-label="搜索 LoRA"
+          />
+          <linshe-button
+            variant="icon"
+            :loading="refreshing"
+            :disabled="loading"
             title="刷新 LoRA 列表"
             aria-label="刷新 LoRA 列表"
             @click="refreshCatalog"
           >
-            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3" /><path d="M20 4v7h-7" /></svg>
-          </button>
-          <button
-            type="button"
-            class="lp-cache-btn"
-            :disabled="cacheBusy || loading || refreshing"
-            :title="cacheBusy ? '正在从 CivitAI 拉取全部 LoRA 信息' : '一键从 CivitAI 拉取全部 LoRA 的缩略图和信息'"
+            <svg v-if="!refreshing" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3" /><path d="M20 4v7h-7" /></svg>
+          </linshe-button>
+          <linshe-button
+            variant="secondary"
+            :loading="cacheBusy"
+            :disabled="!missingCount || loading || refreshing"
+            :title="missingCount ? '仅向 CivitAI 查询缺失资料的本地模型，保留手动设置' : '没有需要联网补全的本地模型'"
             @click="startCacheAll"
           >
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
-            <span>{{ cacheBusy ? '缓存中…' : '缓存全部信息' }}</span>
-          </button>
+            <svg v-if="!cacheBusy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
+            <span>{{ cacheBusy ? '补全中…' : 'CivitAI 补全缺失' }}</span>
+          </linshe-button>
         </div>
-        <div v-if="groups.length > 1" class="lp-tabs" role="tablist" aria-label="LoRA 目录">
-          <button
-            v-for="group in groups"
-            :key="group.key"
-            type="button"
-            role="tab"
-            class="lp-tab"
-            :class="{ 'is-active': activeGroup === group.key }"
-            :aria-selected="activeGroup === group.key"
-            @click="activeGroup = group.key"
-          >{{ group.label }}</button>
+        <div v-if="catalog.length" class="lp-filters">
+          <div v-if="groups.length > 2" class="lp-filter-row">
+            <span>目录</span>
+            <div class="lp-filter-scroll">
+              <linshe-tabs v-model="activeGroup" class="lp-tabs" variant="filter" size="sm" :options="groups" aria-label="LoRA 目录" />
+            </div>
+          </div>
+          <div class="lp-filter-row">
+            <span>底模</span>
+            <div class="lp-filter-scroll">
+              <linshe-tabs v-model="activeBase" class="lp-tabs" variant="filter" size="sm" :options="baseOptions" aria-label="LoRA 底模" />
+            </div>
+          </div>
         </div>
         <div v-if="cacheRunning" class="lp-progress-wrap">
           <div class="lp-progress" role="progressbar" :aria-valuenow="cacheDone" aria-valuemin="0" :aria-valuemax="cacheTotal">
             <span :style="{ width: `${progressPercent}%` }" />
           </div>
-          <span class="lp-progress-text">正在从 CivitAI 拉取信息 {{ cacheDone }} / {{ cacheTotal }}<template v-if="cacheFailed"> · 失败 {{ cacheFailed }}</template></span>
+          <span class="lp-progress-text">正在补全 {{ cacheDone }} / {{ cacheTotal }}<template v-if="cacheDone"> · {{ cacheSummary(cacheState) }}</template></span>
         </div>
-        <div class="lp-status">
-          <span>
-            {{ activeGroup === ALL_GROUP ? '' : `${activeGroupLabel}：` }}{{ filteredItems.length }} / {{ catalog.length }} 个 LoRA
-            <template v-if="loadedCount"> · 已缓存 {{ loadedCount }}</template>
-            <template v-if="pendingCount"> · 后台补全中 {{ pendingCount }}</template>
-          </span>
+        <div v-if="catalog.length" class="lp-status" role="status">
+          <span>LoRA <strong>{{ filteredItems.length }}</strong> / {{ catalog.length }}</span>
+          <span v-if="missingCount">待补全 <strong>{{ missingCount }}</strong></span>
+          <span v-if="cacheableCount < catalog.length">可在本机缓存 <strong>{{ cacheableCount }}</strong></span>
           <span v-if="cacheNotice" class="lp-cache-notice">{{ cacheNotice }}</span>
         </div>
         <div v-if="loadError" class="lp-error" role="alert">
           <span>{{ loadError }}</span>
-          <button type="button" class="lp-error-retry" @click="refreshCatalog">重试</button>
+          <linshe-button size="sm" variant="link" :disabled="loading || refreshing" @click="refreshCatalog">重试</linshe-button>
         </div>
       </div>
     </template>
 
-    <div v-if="loading && !catalog.length" class="lp-empty" role="status">正在读取 ComfyUI 的 LoRA 文件夹…</div>
-    <div v-else-if="!filteredItems.length" class="lp-empty">
-      <template v-if="query.trim()">没有找到匹配「{{ query.trim() }}」的 LoRA。</template>
-      <template v-else-if="activeGroup !== ALL_GROUP">这个目录下还没有 LoRA。</template>
-      <template v-else>没有找到 LoRA 文件，请检查 ComfyUI 的 models/loras 目录配置。</template>
-    </div>
-    <div v-else class="lp-grid" role="list" aria-label="ComfyUI LoRA 列表">
-      <button
-        v-for="item in filteredItems"
-        :key="item.id"
-        type="button"
-        role="listitem"
-        class="lp-card"
-        :class="{ 'is-added': isAdded(item) }"
-        :disabled="isAdded(item)"
-        :aria-label="isAdded(item) ? `${displayName(item)}，已添加` : `添加 ${displayName(item)}`"
-        @click="choose(item)"
-      >
-        <div class="lp-thumb">
-          <img
-            v-if="showPreview(item)"
-            :src="item.previewUrl"
-            :alt="displayName(item)"
-            loading="lazy"
-            @error="markBroken(item.id)"
-          />
-          <div v-else class="lp-thumb-fallback" aria-hidden="true">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m21 15-5-5-9 10" /></svg>
+    <Transition name="lp-content" mode="out-in">
+      <div v-if="(loading || refreshing) && !catalog.length" class="lp-empty" role="status">正在读取 LoRA…</div>
+      <div v-else-if="loadError && !catalog.length" />
+      <div v-else-if="!filteredItems.length" class="lp-empty">
+        {{ catalog.length ? '没有符合筛选条件的 LoRA。' : '未找到 LoRA，请检查 ComfyUI 连接和模型目录。' }}
+      </div>
+      <div v-else :key="JSON.stringify([activeGroup, activeBase])" class="lp-grid" role="group" aria-label="ComfyUI LoRA 列表">
+        <div v-for="item in filteredItems" :key="item.id" class="lp-entry">
+          <div
+            role="button"
+            :tabindex="isAdded(item) ? -1 : 0"
+            class="lp-card"
+            :class="{ 'is-disabled': isAdded(item) }"
+            :aria-disabled="isAdded(item)"
+            :aria-label="isAdded(item) ? displayName(item) + '，已添加' : (replacing ? '更换为 ' : '添加 ') + displayName(item)"
+            @click="choose(item)"
+            @keydown.enter.prevent="choose(item)"
+            @keydown.space.prevent="choose(item)"
+          >
+            <div class="lp-thumb">
+              <img
+                v-if="showPreview(item)"
+                :src="item.previewUrl"
+                :alt="displayName(item)"
+                loading="lazy"
+                @error="markBroken(item.id)"
+              />
+              <div v-else class="lp-thumb-fallback" aria-hidden="true">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m21 15-5-5-9 10" /></svg>
+              </div>
+              <div v-if="item.baseModel || loraSourceLabel(item.metadataSource)" class="lp-badges">
+                <span v-if="item.baseModel" :title="item.baseModel">{{ item.baseModel }}</span>
+                <span v-if="loraSourceLabel(item.metadataSource)">{{ loraSourceLabel(item.metadataSource) }}</span>
+              </div>
+              <span v-if="isAdded(item)" class="lp-added-badge">✓ 已添加</span>
+            </div>
+            <div class="lp-card-info">
+              <div class="lp-name" :title="displayName(item)">{{ displayName(item) }}</div>
+              <div class="lp-path" :title="item.path">{{ item.path }}</div>
+            </div>
           </div>
-          <span v-if="sourceLabel(item.metadataSource)" class="lp-source">{{ sourceLabel(item.metadataSource) }}</span>
-          <span v-if="isAdded(item)" class="lp-added-badge">✓ 已添加</span>
+          <div class="lp-edit">
+            <linshe-button
+              variant="icon" size="sm" title="编辑资料"
+              :aria-label="'编辑 ' + displayName(item) + ' 的资料'"
+              @click="openEditor(item)"
+            >
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z" /></svg>
+            </linshe-button>
+          </div>
         </div>
-        <div class="lp-card-info">
-          <div class="lp-name" :title="displayName(item)">{{ displayName(item) }}</div>
-          <div class="lp-path" :title="item.path">{{ item.path }}</div>
-        </div>
-      </button>
-    </div>
+      </div>
+    </Transition>
 
     <template #footer>
-      <span class="lp-footer-info">点击卡片即可加入当前预设，可连续选择多个</span>
-      <linshe-button variant="primary" size="md" @click="emit('update:modelValue', false)">完成</linshe-button>
+      <linshe-button :variant="replacing ? 'ghost' : 'primary'" @click="emit('update:modelValue', false)">
+        {{ replacing ? '取消' : '完成' }}
+      </linshe-button>
     </template>
   </linshe-modal>
+
+  <LoraProfileModal
+    v-model="editorOpen"
+    :item="editing"
+    @saved="profileSaved"
+    @after-leave="editing = null"
+  />
 </template>
 
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, inject, watch, onBeforeUnmount } from 'vue'
 import * as api from '../api/index.js'
+import { normalizeLoraKey, loraFileTitle, loraSourceLabel } from '../composables/useLoraCatalog.js'
+import LinsheTabs from './ui/LinsheTabs.vue'
+import LinsheInput from './ui/LinsheInput.vue'
 import LinsheModal from './ui/LinsheModal.vue'
+import LoraProfileModal from './LoraProfileModal.vue'
 import LinsheButton from './ui/LinsheButton.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   catalog: { type: Array, default: () => [] },
   addedPaths: { type: Array, default: () => [] },
+  replacing: Boolean,
 })
 
 const emit = defineEmits(['update:modelValue', 'select', 'update:catalog'])
@@ -140,30 +164,21 @@ const ROOT_GROUP = '__root__'
 
 const query = ref('')
 const activeGroup = ref(ALL_GROUP)
+const activeBase = ref('')
 const loading = ref(false)
 const refreshing = ref(false)
-const requestBusy = ref(false)
+let catalogRequest
 const loadError = ref('')
-const pendingCount = ref(0)
+const cacheableCount = ref(0)
 const cacheState = ref({ running: false, total: 0, done: 0, failed: 0 })
 const cachePosting = ref(false)
 const cacheNotice = ref('')
 const brokenIds = ref(new Set())
 let pollTimer = null
 let cacheWasRunning = false
-let closedBefore = true
 
-function normalizePath(value) {
-  return String(value || '').trim().replaceAll('\\', '/')
-}
-
-const addedSet = computed(() => new Set((props.addedPaths || []).map(normalizePath)))
-
-function displayName(item) {
-  if (item.displayName) return item.displayName
-  const name = String(item.name || item.path || '').replaceAll('\\', '/').split('/').pop() || ''
-  return name.replace(/\.safetensors$/i, '')
-}
+const addedSet = computed(() => new Set(props.addedPaths.map(normalizeLoraKey)))
+const displayName = item => item.displayName || loraFileTitle(item.path)
 
 function groupOf(item) {
   if (item.source == null) {
@@ -172,8 +187,6 @@ function groupOf(item) {
   }
   return item.source === 'custom' ? '外部目录' : String(item.source)
 }
-
-const groupLabel = key => key === ROOT_GROUP ? '根目录' : key
 
 const groups = computed(() => {
   const labels = new Set()
@@ -184,16 +197,25 @@ const groups = computed(() => {
     else labels.add(g)
   }
   return [
-    { key: ALL_GROUP, label: '全部' },
-    ...(hasRoot ? [{ key: ROOT_GROUP, label: '根目录' }] : []),
-    ...[...labels].sort((a, b) => a.localeCompare(b, 'zh')).map(label => ({ key: label, label })),
+    { value: ALL_GROUP, label: '全部' },
+    ...(hasRoot ? [{ value: ROOT_GROUP, label: '根目录' }] : []),
+    ...[...labels].sort((a, b) => a.localeCompare(b, 'zh')).map(label => ({ value: label, label })),
   ]
 })
 
-const activeGroupLabel = computed(() => groupLabel(activeGroup.value))
+// 仅筛选时合并大小写和架构后缀，卡片仍展示模型的实际标记。
+function baseLabel(item) {
+  const name = String(item.baseModel || '').trim().replace(/\/lora$/i, '')
+  if (!name || /^(unknown|未知|未识别|n\/a)$/i.test(name)) return '未识别'
+  if (/^anima$/i.test(name)) return 'Anima'
+  if (/^(krea\/)?krea[- ]?2$/i.test(name)) return 'Krea2'
+  if (/^(krea\/)?krea[- ]?2[- ]turbo$/i.test(name)) return 'Krea2 Turbo'
+  if (/^(sdxl_base_v1-0|stable-diffusion-xl-v1-base|sdxl 1\.0)$/i.test(name)) return 'SDXL 1.0'
+  return name
+}
 
-const filteredItems = computed(() => {
-  const q = query.value.trim().toLowerCase()
+const scopedItems = computed(() => {
+  const q = normalizeLoraKey(query.value).toLowerCase()
   return props.catalog.filter(item => {
     if (activeGroup.value !== ALL_GROUP && groupOf(item) !== activeGroup.value) return false
     if (!q) return true
@@ -204,31 +226,68 @@ const filteredItems = computed(() => {
       item.baseModel,
       item.loraWorks,
       ...(Array.isArray(item.triggerWords) ? item.triggerWords : []),
-    ].map(v => String(v || '').toLowerCase())
+    ].map(v => normalizeLoraKey(v).toLowerCase())
     return haystack.some(text => text.includes(q))
   })
 })
 
-const loadedCount = computed(() => props.catalog.filter(item => item.metadataLoaded).length)
+const baseOptions = computed(() => {
+  const options = new Map()
+  for (const item of props.catalog) {
+    const label = baseLabel(item)
+    const value = label.toLowerCase()
+    if (!options.has(value)) options.set(value, { value, label, count: 0 })
+  }
+  for (const item of scopedItems.value) options.get(baseLabel(item).toLowerCase()).count++
+  const unknown = options.get('未识别')
+  options.delete('未识别')
+  return [
+    { value: '', label: '全部' },
+    ...[...options.values()].sort((a, b) => a.label.localeCompare(b.label, 'zh', { numeric: true })),
+    ...(unknown ? [unknown] : []),
+  ]
+})
+
+const filteredItems = computed(() => activeBase.value
+  ? scopedItems.value.filter(item => baseLabel(item).toLowerCase() === activeBase.value)
+  : scopedItems.value)
+
+const missingCount = computed(() => props.catalog.filter(item => item.needsFill).length)
 const cacheBusy = computed(() => cachePosting.value || cacheState.value.running)
 const cacheRunning = computed(() => !!cacheState.value.running)
 const cacheDone = computed(() => Number(cacheState.value.done) || 0)
 const cacheTotal = computed(() => Number(cacheState.value.total) || 0)
-const cacheFailed = computed(() => Number(cacheState.value.failed) || 0)
+function cacheSummary({ matched, unmatched, failed, coverFailed, done }) {
+  const count = matched ?? Math.max(0, done - (failed || 0))
+  const parts = [`已匹配 ${count}` + (coverFailed ? `（其中封面失败 ${coverFailed}）` : '')]
+  if (unmatched) parts.push(`未匹配 ${unmatched}`)
+  if (failed) parts.push(`查询失败 ${failed}`)
+  return parts.join(' · ')
+}
+
 const progressPercent = computed(() => {
   if (!cacheTotal.value) return 0
   return Math.min(100, Math.round((cacheDone.value / cacheTotal.value) * 100))
 })
 
-function sourceLabel(source) {
-  if (source === 'civitai') return 'CivitAI'
-  if (source === 'weilin') return 'WeiLin'
-  if (source === 'weilin+civitai') return 'WeiLin · CivitAI'
-  return ''
+const toast = inject('toast', null)
+const editorOpen = ref(false)
+const editing = ref(null)
+
+function openEditor(item) {
+  editing.value = item
+  editorOpen.value = true
+}
+
+function profileSaved(updated) {
+  catalogRequest?.abort()
+  brokenIds.value.delete(updated.id)
+  emit('update:catalog', props.catalog.map(item => item.id === updated.id ? updated : item))
+  toast?.('LoRA 资料已保存', 'success')
 }
 
 function isAdded(item) {
-  return addedSet.value.has(normalizePath(item.path))
+  return addedSet.value.has(normalizeLoraKey(item.path))
 }
 
 function showPreview(item) {
@@ -252,7 +311,7 @@ function stopPoll() {
 }
 
 function shouldPoll() {
-  return props.modelValue && (cacheState.value.running || pendingCount.value > 0 || cachePosting.value)
+  return props.modelValue && (cacheState.value.running || cachePosting.value)
 }
 
 function schedulePoll(delay = 1500) {
@@ -260,40 +319,40 @@ function schedulePoll(delay = 1500) {
   if (!shouldPoll()) return
   pollTimer = setTimeout(() => {
     pollTimer = null
-    if (props.modelValue) loadCatalog({ refresh: true, silent: true })
+    if (props.modelValue) loadCatalog({ silent: true })
   }, delay)
 }
 
 async function loadCatalog({ refresh = false, silent = false } = {}) {
-  if (requestBusy.value) return
-  requestBusy.value = true
-  if (!silent) {
-    if (refresh) refreshing.value = true
-    else loading.value = true
-  }
+  if (silent && catalogRequest) return
+  catalogRequest?.abort()
+  const controller = new AbortController()
+  catalogRequest = controller
+  loading.value = !silent && !refresh
+  refreshing.value = !silent && refresh
   try {
-    const data = await api.fetchLoraCatalog({ refresh })
-    if (!props.modelValue && silent) return
-    emit('update:catalog', Array.isArray(data.loras) ? data.loras : [])
-    pendingCount.value = Number(data.pending) || 0
+    const data = await api.fetchLoraCatalog({ refresh, signal: controller.signal })
+    if (controller.signal.aborted) return
+    emit('update:catalog', data.loras)
+    cacheableCount.value = data.cacheableCount ?? data.loras.length
     loadError.value = data.error || ''
     const nextCache = data.cacheAll || {}
     if (cacheWasRunning && !nextCache.running) {
-      const ok = Math.max(0, (Number(nextCache.done) || 0) - (Number(nextCache.failed) || 0))
-      const failed = Number(nextCache.failed) || 0
-      cacheNotice.value = failed ? `缓存完成：成功 ${ok} 个，失败 ${failed} 个` : `缓存完成：已更新 ${ok} 个 LoRA 信息`
+      cacheNotice.value = nextCache.done ? cacheSummary(nextCache) : '补全任务已中断'
       cacheWasRunning = false
     } else if (nextCache.running) {
       cacheWasRunning = true
     }
     cacheState.value = nextCache
   } catch (error) {
-    if (!silent) loadError.value = `读取 LoRA 列表失败：${error.message}`
+    if (!controller.signal.aborted) loadError.value = `读取 LoRA 列表失败：${error.message}`
   } finally {
-    requestBusy.value = false
-    loading.value = false
-    refreshing.value = false
-    if (props.modelValue) schedulePoll()
+    if (catalogRequest === controller) {
+      catalogRequest = null
+      loading.value = false
+      refreshing.value = false
+      if (props.modelValue) schedulePoll()
+    }
   }
 }
 
@@ -301,22 +360,25 @@ function refreshCatalog() {
   if (loading.value || refreshing.value) return
   loadError.value = ''
   cacheNotice.value = ''
+  brokenIds.value = new Set()
   loadCatalog({ refresh: true })
 }
 
 async function startCacheAll() {
-  if (cacheBusy.value) return
+  if (cacheBusy.value || !missingCount.value) return
   cachePosting.value = true
   cacheNotice.value = ''
   loadError.value = ''
   try {
     const state = await api.cacheAllLoraCatalog()
-    if (state.error) loadError.value = state.error
+    if (!props.modelValue) return
+    if (state.error) throw new Error(state.error)
     if (state.running) cacheWasRunning = true
+    else if (!state.total) cacheNotice.value = '没有需要补全的资料'
     cacheState.value = state
     await loadCatalog({ refresh: true, silent: true })
   } catch (error) {
-    loadError.value = `开始缓存失败：${error.message}`
+    loadError.value = `补全失败：${error.message}`
   } finally {
     cachePosting.value = false
     if (props.modelValue) schedulePoll(600)
@@ -324,7 +386,10 @@ async function startCacheAll() {
 }
 
 watch(() => props.catalog, list => {
-  if (activeGroup.value !== ALL_GROUP && !groups.value.some(g => g.key === activeGroup.value)) {
+  if (activeBase.value && !baseOptions.value.some(option => option.value === activeBase.value)) {
+    activeBase.value = ''
+  }
+  if (activeGroup.value !== ALL_GROUP && !groups.value.some(g => g.value === activeGroup.value)) {
     activeGroup.value = ALL_GROUP
   }
   const valid = new Set(list.filter(item => item.previewUrl).map(item => item.id))
@@ -335,19 +400,21 @@ watch(() => props.catalog, list => {
 watch(() => props.modelValue, open => {
   if (!open) {
     stopPoll()
-    closedBefore = true
+    editorOpen.value = false
+    catalogRequest?.abort()
     return
   }
-  closedBefore = false
+  brokenIds.value = new Set()
   query.value = ''
   activeGroup.value = ALL_GROUP
+  activeBase.value = ''
   cacheNotice.value = ''
   loadError.value = ''
   stopPoll()
-  loadCatalog({ refresh: true, silent: false })
+  loadCatalog()
 }, { immediate: true })
 
-onBeforeUnmount(stopPoll)
+onBeforeUnmount(() => { stopPoll(); catalogRequest?.abort() })
 </script>
 
 <style scoped>
@@ -366,109 +433,13 @@ onBeforeUnmount(stopPoll)
   flex-wrap: wrap;
   gap: 8px;
 }
-.lp-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 1 1 240px;
-  min-width: 0;
-  height: 38px;
-  padding: 0 10px;
-  gap: 6px;
-  color: var(--text-secondary);
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  transition: border-color var(--dur-interaction, .15s) ease, box-shadow var(--dur-interaction, .15s) ease;
-}
-.lp-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .14);
-}
-.lp-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: var(--text-bright);
-  font-size: var(--fs-base, 14px);
-  background: transparent;
-  border: 0;
-  outline: 0;
-}
-.lp-search input::-webkit-search-cancel-button { display: none; }
-.lp-clear {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 18px;
-  line-height: 1;
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-.lp-clear:hover { color: var(--text-bright); background: var(--bg-tertiary); }
-.lp-icon-btn,
-.lp-cache-btn {
-  flex: none;
-  height: 38px;
-  color: var(--text-primary);
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: border-color var(--dur-interaction, .15s) ease, color var(--dur-interaction, .15s) ease;
-}
-.lp-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  padding: 0;
-}
-.lp-cache-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.lp-icon-btn:hover:not(:disabled),
-.lp-cache-btn:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.lp-icon-btn:disabled,
-.lp-cache-btn:disabled { opacity: .55; cursor: default; }
-.lp-icon-btn.is-spinning svg { animation: lp-spin .8s linear infinite; }
-@keyframes lp-spin { to { transform: rotate(360deg); } }
-.lp-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.lp-tab {
-  padding: 5px 12px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.4;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background var(--dur-interaction, .15s) ease, color var(--dur-interaction, .15s) ease, border-color var(--dur-interaction, .15s) ease;
-}
-.lp-tab:hover { color: var(--text-bright); border-color: var(--accent); }
-.lp-tab.is-active {
-  color: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
-}
+.lp-search { flex: 1 1 200px; min-width: 0; }
+.lp-filters { display: grid; gap: 4px; min-width: 0; max-height: 24vh; overflow-y: auto; }
+.lp-filter-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+.lp-filter-row > span { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 34px; }
+.lp-filter-scroll { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.lp-content-enter-active, .lp-content-leave-active { transition: opacity 150ms var(--ease-standard); /* out-in 两段合计 300ms */ }
+.lp-content-enter-from, .lp-content-leave-to { opacity: 0; }
 .lp-progress-wrap { display: flex; flex-direction: column; gap: 4px; }
 .lp-progress {
   height: 4px;
@@ -481,16 +452,16 @@ onBeforeUnmount(stopPoll)
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
-  transition: width .2s ease;
+  transition: width 300ms ease;
 }
-.lp-progress-text { color: var(--text-secondary); font-size: 12px; line-height: 1.4; }
+.lp-progress-text { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.4; }
 .lp-status {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 4px 12px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .lp-cache-notice { color: var(--accent); }
@@ -501,26 +472,21 @@ onBeforeUnmount(stopPoll)
   gap: 8px;
   padding: 8px 10px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   background: color-mix(in srgb, var(--danger) 8%, var(--bg-primary));
   border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
   border-radius: 8px;
 }
-.lp-error-retry {
-  color: var(--accent);
-  font-size: 12px;
-  text-decoration: underline;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
+.lp-status strong { color: var(--text-bright); font-variant-numeric: tabular-nums; }
 .lp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
   gap: 12px;
   align-content: start;
 }
+.lp-entry { position: relative; display: grid; min-width: 0; }
+.lp-edit { position: absolute; top: 6px; right: 6px; }
 .lp-card {
   display: flex;
   flex-direction: column;
@@ -535,16 +501,16 @@ onBeforeUnmount(stopPoll)
   cursor: pointer;
   transition: transform var(--dur-interaction, .15s) ease, border-color var(--dur-interaction, .15s) ease, box-shadow var(--dur-interaction, .15s) ease;
 }
-.lp-card:hover:not(:disabled) {
+.lp-card:hover:not(.is-disabled) {
   border-color: var(--accent);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .12);
+  box-shadow: var(--shadow-sm);
   transform: translateY(-1px);
 }
 .lp-card:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.lp-card.is-added {
+.lp-card.is-disabled {
   cursor: default;
   opacity: .62;
 }
@@ -565,19 +531,25 @@ onBeforeUnmount(stopPoll)
   object-fit: cover;
 }
 .lp-thumb-fallback { color: var(--text-secondary); opacity: .55; }
-.lp-source {
+.lp-badges {
   position: absolute;
   top: 6px;
   left: 6px;
-  max-width: calc(100% - 12px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 48px);
+}
+.lp-badges span {
+  max-width: 100%;
   padding: 2px 6px;
   overflow: hidden;
-  color: #fff;
   font-size: 10px;
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: rgba(0, 0, 0, .58);
+  background: color-mix(in srgb, var(--text-bright) 85%, transparent);
+  color: var(--bg-secondary);
   border-radius: 999px;
   backdrop-filter: blur(2px);
 }
@@ -586,7 +558,7 @@ onBeforeUnmount(stopPoll)
   right: 6px;
   bottom: 6px;
   padding: 2px 7px;
-  color: #fff;
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.5;
@@ -604,7 +576,7 @@ onBeforeUnmount(stopPoll)
   display: -webkit-box;
   overflow: hidden;
   color: var(--text-bright);
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -614,7 +586,7 @@ onBeforeUnmount(stopPoll)
 .lp-path {
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -622,24 +594,21 @@ onBeforeUnmount(stopPoll)
 .lp-empty {
   padding: 48px 16px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.6;
   text-align: center;
 }
-.lp-footer-info {
-  margin-inline-end: auto;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
+@media (max-width: 767px) {
+  .lp-filter-row > span { line-height: 40px; }
+  .lp-tabs { width: max-content; }
 }
 @media (max-width: 560px) {
   .lp-header { padding: 8px 12px 10px; }
   .lp-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 9px; }
-  .lp-cache-btn { padding: 0 9px; }
-  .lp-footer-info { display: none; }
+  .lp-search { flex-basis: 100%; }
+  .lp-search-row { justify-content: flex-end; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-card, .lp-progress span, .lp-tab { transition: none; }
-  .lp-icon-btn.is-spinning svg { animation: none; }
+  .lp-card, .lp-progress span { transition: none; }
 }
 </style>

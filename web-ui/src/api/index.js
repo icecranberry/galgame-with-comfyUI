@@ -733,8 +733,14 @@ export async function fetchLorasFiles() {
   return request(`/config/loras-files`)
 }
 
-export function fetchLoraCatalog({ refresh = false, signal } = {}) {
-  return request(`/config/loras-catalog${refresh ? '?refresh=1' : ''}`, { signal })
+export async function fetchLoraCatalog({ refresh = false, signal } = {}) {
+  const data = await request(`/config/loras-catalog${refresh ? '?refresh=1' : ''}`, { signal })
+  if (!Array.isArray(data?.loras)) throw new Error('后端未返回 LoRA 目录，请重启后端服务后重试')
+  return data
+}
+
+export function editLoraProfile(id, body) {
+  return request('/config/loras-catalog/' + encodeURIComponent(id), { method: 'PATCH', body })
 }
 
 export function cacheAllLoraCatalog() {

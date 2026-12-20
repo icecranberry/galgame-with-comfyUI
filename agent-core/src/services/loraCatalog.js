@@ -1,3 +1,5 @@
+import { readLocalMetadata, normalizeWords, profileKey, readProfile, writeProfile } from './loraMetadata.js'
+import { getWebSearchDispatcher } from './webSearchTransport.js'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
@@ -13,11 +15,9 @@ const INDEX_FILE = path.join(CACHE_DIR, 'index.json')
 const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']
 const CIVITAI_HOSTS = new Set(['civitai.red', 'www.civitai.red', 'civitai.com', 'www.civitai.com', 'image.civitai.com'])
 const metadataCache = loadCache()
-const pendingIds = new Map()
-const metadataQueue = []
 const MAX_METADATA_WORKERS = 2
-const cacheAllState = { running: false, total: 0, done: 0, failed: 0, startedAt: null, finishedAt: null }
-let activeJobs = 0
+const emptyProgress = { done: 0, matched: 0, unmatched: 0, failed: 0, coverFailed: 0 }
+const cacheAllState = { running: false, total: 0, ...emptyProgress, startedAt: null, finishedAt: null }
 let refreshTimer = null
 let scanCache = null
 let scanCacheAt = 0
@@ -78,12 +78,12 @@ function resolveScanDirs() {
       const yamlDir = path.dirname(yamlPath)
       const content = yamlLoad(fs.readFileSync(yamlPath, 'utf8'))
       for (const [groupName, groupConfig] of Object.entries(content || {})) {
-        if (!groupConfig || typeof groupConfig !== 'object' || !groupConfig.base_path || groupConfig.loras === undefined) continue
+        if (!groupConfig || typeof groupConfig !== 'object' || groupConfig.loras === undefined) continue
         const values = Array.isArray(groupConfig.loras) ? groupConfig.loras : [groupConfig.loras]
         for (const value of values) {
           if (typeof value !== 'string') continue
           for (const line of value.split('\n').map(s => s.trim()).filter(Boolean)) {
-            addDir(path.resolve(yamlDir, groupConfig.base_path, line === '.' ? '.' : line), groupName)
+            addDir(path.resolve(yamlDir, groupConfig.base_path || '.', line), groupName)
           }
         }
       }
@@ -98,6 +98,7 @@ function findLocalPreview(filePath) {
   const stem = stripExt(base)
   const candidates = []
   for (const ext of IMAGE_EXTS) {
+    candidates.push(path.join(dir, stem + '.preview' + ext))
     candidates.push(path.join(dir, stem + ext))
     candidates.push(path.join(dir, base + ext))
   }
@@ -107,36 +108,6 @@ function findLocalPreview(filePath) {
   return null
 }
 
-function readSidecar(filePath) {
-  const dir = path.dirname(filePath)
-  const base = path.basename(filePath)
-  const candidates = [
-    path.join(dir, base + '.weilin-info.json'),
-    path.join(dir, stripExt(base) + '.weilin-info.json'),
-  ]
-  for (const candidate of candidates) {
-    try {
-      if (!fs.statSync(candidate).isFile()) continue
-      const data = JSON.parse(fs.readFileSync(candidate, 'utf8'))
-      if (data && typeof data === 'object') return data
-    } catch {}
-  }
-  return null
-}
-
-function normalizeWords(trainedWords) {
-  if (!Array.isArray(trainedWords)) return []
-  return trainedWords.map(item => typeof item === 'string' ? item : item?.word).filter(Boolean)
-}
-
-function normalizeLinks(data) {
-  const links = []
-  if (Array.isArray(data?.links)) {
-    for (const link of data.links) if (typeof link === 'string' && /^https?:\/\//i.test(link)) links.push(link)
-  }
-  return [...new Set(links)]
-}
-
 function allowedUrl(url) {
   try {
     const parsed = new URL(url)
@@ -144,235 +115,233 @@ function allowedUrl(url) {
   } catch { return false }
 }
 
-function sidecarPreviewUrl(sidecar) {
+function previewImageUrl(sidecar) {
   if (!Array.isArray(sidecar?.images)) return null
   for (const image of sidecar.images) {
     const url = typeof image === 'string' ? image : image?.url
-    if (typeof url === 'string' && /^https?:\/\//i.test(url) && allowedUrl(url)) return url
+    if (image?.type === 'video' || typeof url !== 'string' || !allowedUrl(url)) continue
+    if (!/\.(mp4|webm|mov)$/i.test(new URL(url).pathname)) return url
   }
   return null
 }
 
 function localEntry(base, source) {
   return {
-    id: fileId(base.absPath),
+    id: base.absPath ? fileId(base.absPath) : crypto.createHash('sha1').update(base.name).digest('hex').slice(0, 20),
     name: base.name,
     path: base.name,
     source,
     sourceGroup: source,
     baseModel: '',
-    displayName: stripExt(path.basename(base.name)),
+    displayName: stripExt(path.win32.basename(base.name)),
     triggerWords: [],
     loraWorks: '',
     links: [],
     previewUrl: null,
     metadataSource: null,
     metadataLoaded: false,
-    metadataPending: true,
     sha256: null,
   }
 }
 
-function applySidecar(entry, sidecar, localPreview) {
-  entry.displayName = typeof sidecar.name === 'string' && sidecar.name.trim() ? sidecar.name.trim() : entry.displayName
-  entry.baseModel = typeof sidecar.baseModel === 'string' ? sidecar.baseModel : ''
-  // WeiLin 的 trainedWords 是训练标签频率表，不是 LoRA 激活词。
-  entry.triggerWords = []
-  entry.loraWorks = typeof sidecar.loraWorks === 'string' ? sidecar.loraWorks : ''
-  entry.links = normalizeLinks(sidecar)
-  entry.sha256 = typeof sidecar.sha256 === 'string' ? sidecar.sha256 : null
-  entry.metadataSource = 'weilin'
-  entry.metadataLoaded = true
-  entry.metadataPending = false
-  if (localPreview) entry.previewUrl = `/api/config/lora-preview/${entry.id}`
-  else if (sidecarPreviewUrl(sidecar)) entry.previewUrl = `/api/config/lora-preview/${entry.id}`
+// ComfyUI 返回的名称就是工作流使用的 lora_name。只从本机实例获取磁盘目录，
+// 远程实例的路径绝不用于访问本机文件。旧版或离线时保留启动器目录扫描。
+async function runningModels(comfyUrl) {
+  if (!comfyUrl) return null
+  const base = comfyUrl.replace(/\/+$/, '')
+  try {
+    const names = await fetchJson(base + '/models/loras', 2500, 'error')
+    if (!Array.isArray(names) || !names.every(name => typeof name === 'string')) return null
+    const roots = []
+    if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname)) {
+      const types = await fetchJson(base + '/experiment/models', 1500, 'error').catch(() => null)
+      const folders = Array.isArray(types) && types.find(type => type?.name === 'loras')?.folders
+      for (const dir of Array.isArray(folders) ? folders : []) {
+        if (typeof dir === 'string' && path.isAbsolute(dir) && !/^[\\/]{2}/.test(dir)
+          && path.basename(dir).toLowerCase() === 'loras') roots.push(dir)
+      }
+      if (!roots.length) roots.push(...resolveScanDirs().dirs.map(item => item.dir))
+    }
+    return { names, roots }
+  } catch { return null }
 }
 
-function scanLoraFiles() {
-  const resolved = resolveScanDirs()
+async function scanLoraFiles(comfyUrl) {
+  const live = await runningModels(comfyUrl)
   const files = []
   const seen = new Set()
-  const dirMap = new Map(resolved.dirs.map(item => [item.dir, item.source]))
-  const walk = (root, dir, source) => {
-    let entries = []
+  if (live) {
+    const { roots } = live
+    for (const name of live.names) {
+      const key = name.replaceAll('\\', '/')
+      if (!/\.safetensors$/i.test(key) || /[:\0]/.test(key) || key.split('/').some(part => !part || part === '.' || part === '..') || seen.has(key)) continue
+      seen.add(key)
+      const absPath = roots.map(root => path.join(root, key)).find(file => {
+        try { return fs.statSync(file).isFile() } catch { return false }
+      })
+      files.push({ name, absPath, source: null })
+    }
+    return { files, defaultDir: roots[0] || null, error: null }
+  }
+
+  const resolved = resolveScanDirs()
+  function walk(root, dir, source) {
+    let entries
     try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
     for (const entry of entries) {
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) { walk(root, full, source); continue }
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.safetensors')) continue
-      const relToDefault = resolved.defaultDir ? path.relative(resolved.defaultDir, full) : ''
-      const isDefault = !!resolved.defaultDir && !relToDefault.startsWith('..') && !path.isAbsolute(relToDefault)
-      const name = isDefault ? relToDefault : entry.name
-      let groupName = source
-      if (!isDefault && groupName === null) {
-        for (const [abs, src] of dirMap) {
-          const rel = path.relative(abs, full)
-          if (!rel.startsWith('..') && !path.isAbsolute(rel)) { groupName = src; break }
-        }
-      }
-      const key = name + '|' + (groupName ?? '')
-      if (seen.has(key)) continue
-      seen.add(key)
-      files.push({ name, absPath: path.resolve(full), source: isDefault ? null : (groupName || 'unknown') })
+      if (!entry.isFile() || !/\.safetensors$/i.test(entry.name)) continue
+      const name = path.relative(root, full)
+      if (seen.has(name)) continue
+      seen.add(name)
+      files.push({ name, absPath: full, source })
     }
   }
   for (const { dir, source } of resolved.dirs) walk(dir, dir, source)
   files.sort((a, b) => a.name.localeCompare(b.name))
-  return { files, ...resolved }
+  return { files, ...resolved, error: resolved.error || (!files.length ? '无法读取 ComfyUI 的模型清单，启动器配置的目录中也没有 LoRA。请检查服务地址或模型目录。' : null) }
 }
 
-function scanCatalog({ force = false } = {}) {
-  const now = Date.now()
-  if (!force && scanCache && now - scanCacheAt < 1500) return scanCache
-  const scan = scanLoraFiles()
-  const loras = []
-  let pending = 0
-  for (const file of scan.files) {
-    let stat
-    try { stat = fs.statSync(file.absPath) } catch { continue }
-    const entry = localEntry(file, file.source)
-    const localPreview = findLocalPreview(file.absPath)
-    const sidecar = readSidecar(file.absPath)
-    if (localPreview) entry.previewUrl = `/api/config/lora-preview/${entry.id}`
-    if (sidecar) applySidecar(entry, sidecar, localPreview)
-    if (!entry.previewUrl && fs.existsSync(path.join(PREVIEW_DIR, entry.id))) {
-      entry.previewUrl = `/api/config/lora-preview/${entry.id}`
-    }
-    const cached = metadataCache[entry.id]
-    const cacheValid = cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs
-    if (cacheValid) {
-      entry.displayName = cached.displayName || entry.displayName
-      entry.baseModel = cached.baseModel || entry.baseModel
-      // WeiLin 侧车里的 trainedWords 是训练标签，不是激活词；只有 CivitAI 的 trainedWords 才写入触发词。
-      if (!(sidecar && cached.metadataSource === 'weilin')) {
-        entry.triggerWords = Array.isArray(cached.triggerWords) ? cached.triggerWords : entry.triggerWords
-      }
-      entry.loraWorks = cached.loraWorks || entry.loraWorks
-      entry.links = Array.isArray(cached.links) ? cached.links : entry.links
-      entry.sha256 = cached.sha256 || entry.sha256
-      entry.metadataSource = cached.metadataSource || entry.metadataSource
-      entry.metadataLoaded = !!cached.metadataLoaded
-    }
-    if (entry.sha256 && !cacheValid) {
-      metadataCache[entry.id] = {
-        size: stat.size, mtimeMs: stat.mtimeMs, sha256: entry.sha256, displayName: entry.displayName,
-        baseModel: entry.baseModel, triggerWords: entry.triggerWords, loraWorks: entry.loraWorks,
-        links: entry.links, metadataSource: entry.metadataSource, metadataLoaded: true,
-      }
-      saveCacheSoon()
-    }
-    entry.metadataPending = !entry.metadataLoaded
-    if (entry.metadataPending) {
-      const attemptedAt = metadataCache[entry.id]?.attemptedAt || 0
-      if (attemptedAt && now - attemptedAt < 10 * 60 * 1000) {
-        entry.metadataPending = false
-      } else {
-        pending++
-        scheduleMetadata(entry.id, file.absPath, stat, localPreview, sidecar)
-      }
-    }
-    entry._absPath = file.absPath
-    loras.push(entry)
+export async function getLoraFiles(comfyUrl) {
+  const scan = await scanLoraFiles(comfyUrl)
+  return {
+    files: scan.files.map(({ name, absPath, source }) => ({ name, path: absPath || name, source })),
+    lorasDir: scan.defaultDir,
+    error: scan.error,
   }
-  scanCache = { loras, pending, lorasDir: scan.defaultDir, error: scan.error }
-  scanCacheAt = now
+}
+
+function buildEntry(file, comfyUrl) {
+  const entry = localEntry(file, file.source)
+  const key = profileKey(file, comfyUrl)
+  const profile = readProfile(key)
+  const manual = {
+    displayName: !!profile.displayName,
+    triggerWords: Array.isArray(profile.triggerWords),
+    cover: !!profile.cover,
+  }
+  const stat = file.absPath && fs.statSync(file.absPath, { throwIfNoEntry: false })
+  const local = stat ? readLocalMetadata(file.absPath, stat) : {}
+  const saved = metadataCache[entry.id]
+  const cached = stat && saved?.size === stat.size && saved.mtimeMs === stat.mtimeMs ? saved : {}
+  const localCover = stat && findLocalPreview(file.absPath)
+  const cachedCover = cached.previewContentType && fs.existsSync(path.join(PREVIEW_DIR, entry.id))
+  const preview = '/api/config/lora-preview/' + entry.id
+  const name = local.name || (cached.displayName !== entry.displayName && cached.displayName)
+  const words = local.triggerWords?.length ? local.triggerWords : cached.triggerWords || []
+  const automatic = {
+    displayName: name || entry.displayName,
+    triggerWords: words,
+    previewUrl: localCover || cachedCover ? preview + '?auto=1&v=' + (localCover ? 'local' : cached.sha256) : null,
+  }
+  const hasLocal = !!(local.name || local.baseModel || local.triggerWords?.length || localCover)
+  const hasManual = Object.values(manual).some(Boolean)
+  // CivitAI 已明确返回空字段时不反复请求。封面下载失败仍允许重试。
+  const needs = {
+    displayName: !manual.displayName && !name && !cached.checked?.displayName,
+    triggerWords: !manual.triggerWords && !words.length && !cached.checked?.triggerWords,
+    cover: !manual.cover && !automatic.previewUrl && !cached.checked?.cover,
+  }
+  const needsFill = !!stat && Object.values(needs).some(Boolean)
+  return {
+    ...entry, automatic, manual, needsFill,
+    displayName: profile.displayName || automatic.displayName,
+    triggerWords: profile.triggerWords ?? automatic.triggerWords,
+    previewUrl: manual.cover ? preview + '?v=' + profile.coverVersion : automatic.previewUrl,
+    baseModel: local.baseModel || cached.baseModel || '',
+    links: local.links?.length ? local.links : cached.links || [],
+    loraWorks: local.loraWorks || cached.loraWorks || '',
+    sha256: local.sha256 || cached.sha256 || null,
+    metadataSource: hasManual ? 'manual' : hasLocal ? 'local' : cached.metadataSource || null,
+    metadataLoaded: hasManual || hasLocal || !!cached.metadataLoaded,
+    _file: file, _key: key, _stat: stat, _needs: needs, _local: local, _cached: cached,
+  }
+}
+
+function publicEntry({ _file, _key, _stat, _needs, _local, _cached, ...entry }) {
+  return entry
+}
+
+async function scanCatalog({ force = false, comfyUrl } = {}) {
+  if (!force && scanCache && scanCache.comfyUrl === comfyUrl && Date.now() - scanCacheAt < 1500) return scanCache
+  const scan = await scanLoraFiles(comfyUrl)
+  const loras = scan.files.map(file => buildEntry(file, comfyUrl))
+  scanCache = { comfyUrl, loras, lorasDir: scan.defaultDir, error: scan.error }
+  scanCacheAt = Date.now()
   return scanCache
 }
 
-function scheduleMetadata(id, absPath, stat, localPreview, sidecar, options = {}) {
-  const forceCivitai = options.forceCivitai === true
-  const batch = options.batch === true
-  const existing = pendingIds.get(id)
-  if (existing) {
-    if (forceCivitai) existing.forceCivitai = true
-    if (batch) existing.batch = true
-    return
-  }
-  const task = { id, absPath, stat, localPreview, sidecar, forceCivitai, batch, failed: false }
-  pendingIds.set(id, task)
-  metadataQueue.push(task)
-  pumpMetadataQueue()
+export async function editLoraProfile(id, patch, comfyUrl) {
+  const catalog = await scanCatalog({ comfyUrl })
+  const entry = catalog.loras.find(item => item.id === id)
+  if (!entry) throw Object.assign(new Error('LoRA 已移除，请刷新列表'), { status: 404 })
+  await writeProfile(entry._key, patch)
+  clearLoraCatalogCache()
+  return publicEntry(buildEntry(entry._file, comfyUrl))
 }
 
-function pumpMetadataQueue() {
-  while (activeJobs < MAX_METADATA_WORKERS && metadataQueue.length) {
-    const task = metadataQueue.shift()
-    activeJobs++
-    processMetadataTask(task).finally(() => {
-      activeJobs--
-      pendingIds.delete(task.id)
-      if (task.batch) {
-        cacheAllState.done++
-        if (task.failed) cacheAllState.failed++
-        scanCache = null
-        scanCacheAt = 0
-      }
-      maybeFinishCacheAll()
-      pumpMetadataQueue()
-    })
+// 只有手动批量缓存才访问 CivitAI，限制同时读盘、联网的任务数。
+async function runCacheWorker(jobs) {
+  while (jobs.length) {
+    const task = jobs.pop()
+    try {
+      const result = await processMetadataTask(task)
+      if (result) cacheAllState[result]++
+    } catch (error) {
+      cacheAllState.failed++
+      console.warn('[loraCatalog] 资料查询失败', task._file.name, error.cause?.code || error.message)
+    }
+    cacheAllState.done++
+    clearLoraCatalogCache()
   }
-  maybeFinishCacheAll()
-}
-
-function maybeFinishCacheAll() {
-  if (!cacheAllState.running || cacheAllState.done < cacheAllState.total || activeJobs > 0 || metadataQueue.length) return
-  cacheAllState.running = false
-  cacheAllState.finishedAt = Date.now()
 }
 
 async function processMetadataTask(task) {
-  const { id, absPath, stat, localPreview, sidecar } = task
-  try {
-    let sha256 = metadataCache[id]?.sha256 || null
-    if (!sha256) sha256 = await hashFile(absPath)
-    const existingStat = fs.existsSync(absPath) ? fs.statSync(absPath) : stat
-    const old = metadataCache[id]?.size === existingStat.size && metadataCache[id]?.mtimeMs === existingStat.mtimeMs
-      ? metadataCache[id]
-      : null
-    const cacheEntry = { ...(old || {}), size: existingStat.size, mtimeMs: existingStat.mtimeMs, sha256, metadataLoaded: false }
-    metadataCache[id] = cacheEntry
-    const forceCivitai = task.forceCivitai
-    let remote = null
-    if (!sidecar || forceCivitai) {
-      try { remote = await queryCivitai(sha256) }
-      catch (error) {
-        if (forceCivitai) task.failed = true
-        console.warn('[loraCatalog] CivitAI 查询失败', path.basename(absPath), error.message)
-      }
-    }
-    if (forceCivitai && !remote) task.failed = true
-    const sidecarLinks = sidecar ? normalizeLinks(sidecar) : []
-    const priorTriggerWords = sidecar && old?.metadataSource !== 'civitai' && old?.metadataSource !== 'weilin+civitai'
-      ? []
-      : (old?.triggerWords || [])
-    const merged = {
-      ...cacheEntry,
-      displayName: sidecar?.name || remote?.displayName || old?.displayName || stripExt(path.basename(absPath)),
-      baseModel: sidecar?.baseModel || remote?.baseModel || old?.baseModel || '',
-      triggerWords: remote?.triggerWords ?? priorTriggerWords,
-      loraWorks: sidecar?.loraWorks || old?.loraWorks || '',
-      links: [...new Set([...sidecarLinks, ...(remote?.links || []), ...(remote ? [] : (old?.links || []))])],
-      metadataSource: sidecar && remote ? 'weilin+civitai' : sidecar ? 'weilin' : remote ? 'civitai' : (old?.metadataSource || null),
-      metadataLoaded: !!(sidecar || remote || old?.metadataLoaded),
-    }
-    metadataCache[id] = merged
-    const imageUrl = remote?.imageUrl || sidecarPreviewUrl(sidecar)
-    const previewFile = path.join(PREVIEW_DIR, id)
-    if (!localPreview && imageUrl && allowedUrl(imageUrl) && !fs.existsSync(previewFile)) {
-      try {
-        const image = await downloadImage(imageUrl)
-        fs.mkdirSync(PREVIEW_DIR, { recursive: true })
-        fs.writeFileSync(previewFile, image.buffer)
-        merged.previewContentType = image.contentType
-      } catch (error) { console.warn('[loraCatalog] 预览下载失败', path.basename(absPath), error.message) }
-    }
-  } catch (error) {
-    task.failed = true
-    console.warn('[loraCatalog] 元数据补全失败', path.basename(absPath), error.message)
-  } finally {
-    if (metadataCache[id]) metadataCache[id].attemptedAt = Date.now()
-    saveCacheSoon()
+  // 排队期间可能已经手动补齐。网络返回后也只写入独立缓存，不修改手动资料。
+  const entry = buildEntry(task._file, task.comfyUrl)
+  if (!entry.needsFill) return
+  const { id, _file: { absPath }, _stat: stat, _cached: old, _needs: needs } = entry
+  const sha256 = entry.sha256 || await hashFile(absPath)
+  // 未匹配和网络错误都可以再次查询，重试时复用同一文件的哈希。
+  const cached = { ...old, size: stat.size, mtimeMs: stat.mtimeMs, sha256, checked: { ...old.checked } }
+  metadataCache[id] = cached
+  saveCacheSoon()
+  const remote = await queryCivitai(sha256)
+  const current = fs.statSync(absPath)
+  if (current.size !== stat.size || current.mtimeMs !== stat.mtimeMs) throw new Error('模型文件已更改，请重新补全')
+  if (!remote) return 'unmatched'
+  cached.metadataSource = 'civitai'
+  cached.metadataLoaded = true
+  if (needs.displayName) {
+    cached.displayName = remote.displayName
+    cached.checked.displayName = true
   }
+  if (needs.triggerWords) {
+    cached.triggerWords = remote.triggerWords
+    cached.checked.triggerWords = true
+  }
+  if (!entry.baseModel) cached.baseModel = remote.baseModel
+  if (!entry.links.length) cached.links = remote.links
+  saveCacheSoon()
+
+  if (!needs.cover) return 'matched'
+  const imageUrl = remote.imageUrl || previewImageUrl(entry._local)
+  // 封面是独立步骤。只在下载成功或确实没有可用图片时标记为已检查。
+  try {
+    if (imageUrl) {
+      const image = await downloadImage(imageUrl)
+      fs.mkdirSync(PREVIEW_DIR, { recursive: true })
+      fs.writeFileSync(path.join(PREVIEW_DIR, id), image.buffer)
+      cached.previewContentType = image.contentType
+    }
+    cached.checked.cover = true
+    saveCacheSoon()
+  } catch (error) {
+    cacheAllState.coverFailed++
+    console.warn('[loraCatalog] 封面下载失败', task._file.name, error.cause?.code || error.message)
+  }
+  return 'matched'
 }
 
 function hashFile(filePath) {
@@ -385,104 +354,122 @@ function hashFile(filePath) {
   })
 }
 
-async function fetchJson(url, timeoutMs = 8000) {
+async function fetchJson(url, timeoutMs = 8000, redirect = 'follow') {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json', 'User-Agent': 'Linshe-LoRA-Catalog/1.0' } })
+    const response = await fetch(url, { redirect, signal: controller.signal, headers: { Accept: 'application/json', 'User-Agent': 'Linshe-LoRA-Catalog/1.0' } })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return await response.json()
   } finally { clearTimeout(timer) }
 }
 
+async function fetchCivitai(url, accept, timeoutMs) {
+  // 仅外部请求使用项目的代理设置，本机 ComfyUI 仍然直连。
+  const dispatcher = await getWebSearchDispatcher(url)
+  return fetch(url, {
+    dispatcher, signal: AbortSignal.timeout(timeoutMs),
+    headers: { Accept: accept, 'User-Agent': 'Linshe-LoRA-Catalog/1.0' },
+  })
+}
+
 async function queryCivitai(sha256) {
   const bases = ['https://civitai.red', 'https://civitai.com']
   let lastError
+  let notFound = false
   for (const base of bases) {
     try {
-      const data = await fetchJson(`${base}/api/v1/model-versions/by-hash/${sha256}`)
-      if (!data || typeof data !== 'object') continue
-      const images = Array.isArray(data.images) ? data.images : []
-      const image = images.find(item => typeof item?.url === 'string' && allowedUrl(item.url))
+      const response = await fetchCivitai(`${base}/api/v1/model-versions/by-hash/${sha256}`, 'application/json', 10000)
+      if (!response.ok) {
+        // 网关也可能返回 404，只有接口明确返回 Model not found 才算未匹配。
+        if (response.status === 404 && (await response.json().catch(() => null))?.error === 'Model not found') {
+          notFound = true
+          continue
+        }
+        await response.body?.cancel()
+        throw new Error(`HTTP ${response.status}`)
+      }
+      const data = await response.json()
+      if (!data?.id) throw new Error('CivitAI 返回的模型资料无效')
+      const modelId = data.modelId || data.model?.id
       return {
         displayName: data.model?.name || data.name || '',
         baseModel: data.baseModel || '',
         triggerWords: normalizeWords(data.trainedWords),
-        links: [
-          data.modelId && data.id ? `${base}/models/${data.modelId}?modelVersionId=${data.id}` : null,
-          data.model?.id && data.id ? `${base}/models/${data.model.id}?modelVersionId=${data.id}` : null,
-        ].filter(Boolean),
-        imageUrl: image?.url || null,
+        links: modelId ? [`${base}/models/${modelId}?modelVersionId=${data.id}`] : [],
+        imageUrl: previewImageUrl(data),
       }
     } catch (error) { lastError = error }
   }
-  throw lastError || new Error('CivitAI 无结果')
+  if (notFound) return null
+  throw lastError
 }
 
 async function downloadImage(url) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 12000)
-  try {
-    const response = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Linshe-LoRA-Catalog/1.0' } })
+  // 卡片只需缩略图，避免原图过大或传输超时。
+  const thumbnail = new URL(url)
+  if (thumbnail.hostname === 'image.civitai.com') {
+    thumbnail.pathname = thumbnail.pathname.replace('/original=true/', '/width=450/')
+  }
+  const response = await fetchCivitai(thumbnail.href, 'image/*', 15000)
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase()
+  const maxBytes = 8 * 1024 * 1024
+  if (!response.ok || !contentType.startsWith('image/') || Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel()
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const contentType = String(response.headers.get('content-type') || '').toLowerCase()
-    if (!contentType.startsWith('image/')) throw new Error('返回内容不是图片')
-    const length = Number(response.headers.get('content-length') || 0)
-    if (length > 8 * 1024 * 1024) throw new Error('图片过大')
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (buffer.length > 8 * 1024 * 1024) throw new Error('图片过大')
-    return { buffer, contentType }
-  } finally { clearTimeout(timer) }
+    throw new Error(contentType.startsWith('image/') ? '图片过大' : '返回内容不是图片')
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > maxBytes) throw new Error('图片过大')
+    chunks.push(chunk)
+  }
+  if (!size) throw new Error('封面为空')
+  return { buffer: Buffer.concat(chunks), contentType }
 }
 
-export function getLoraCatalog(options = {}) {
-  const { loras, pending, lorasDir, error } = scanCatalog(options)
+export async function getLoraCatalog(options = {}) {
+  const { loras, lorasDir, error } = await scanCatalog(options)
   return {
-    loras: loras.map(({ _absPath, ...item }) => item),
-    pending,
+    loras: loras.map(publicEntry),
+    cacheableCount: loras.filter(item => item._stat).length,
+    missingCount: loras.filter(item => item.needsFill).length,
     lorasDir,
     error,
     cacheAll: { ...cacheAllState },
   }
 }
 
-export function cacheAllLoras() {
-  clearLoraCatalogCache()
-  const scan = scanLoraFiles()
-  const jobs = []
-  for (const file of scan.files) {
-    let stat
-    try { stat = fs.statSync(file.absPath) } catch { continue }
-    jobs.push({
-      id: fileId(file.absPath),
-      absPath: file.absPath,
-      stat,
-      localPreview: findLocalPreview(file.absPath),
-      sidecar: readSidecar(file.absPath),
-    })
-  }
-  cacheAllState.running = true
-  cacheAllState.total = jobs.length
-  cacheAllState.done = 0
-  cacheAllState.failed = 0
-  cacheAllState.startedAt = Date.now()
-  cacheAllState.finishedAt = null
-  for (const job of jobs) {
-    scheduleMetadata(job.id, job.absPath, job.stat, job.localPreview, job.sidecar, { forceCivitai: true, batch: true })
-  }
-  if (!jobs.length) maybeFinishCacheAll()
+export async function cacheAllLoras(comfyUrl) {
+  if (cacheAllState.running) return { ...cacheAllState }
+  const scan = await scanCatalog({ comfyUrl, force: true })
+  if (cacheAllState.running) return { ...cacheAllState }
+  const jobs = scan.loras.filter(entry => entry.needsFill).map(entry => ({ _file: entry._file, comfyUrl }))
+  if (!jobs.length) return { running: false, total: 0, ...emptyProgress, error: scan.error || null }
+  Object.assign(cacheAllState, { running: true, total: jobs.length, ...emptyProgress, startedAt: Date.now(), finishedAt: null })
+  Promise.all(Array.from({ length: MAX_METADATA_WORKERS }, () => runCacheWorker(jobs))).finally(() => {
+    cacheAllState.running = false
+    cacheAllState.finishedAt = Date.now()
+  })
   return {
     ...cacheAllState,
-    lorasDir: scan.defaultDir,
+    lorasDir: scan.lorasDir,
     error: scan.error || null,
   }
 }
 
-export function readLoraPreview(id) {
-  const catalog = scanCatalog()
+export async function readLoraPreview(id, comfyUrl, automatic = false) {
+  const catalog = await scanCatalog({ comfyUrl })
   const entry = catalog.loras.find(item => item.id === id)
   if (!entry) return null
-  const local = findLocalPreview(entry._absPath)
+  if (!automatic && entry.manual.cover) {
+    const cover = readProfile(entry._key).cover
+    if (cover) return { buffer: Buffer.from(cover, 'base64'), contentType: 'image/webp' }
+  }
+  if (!entry.automatic.previewUrl) return null
+  const local = findLocalPreview(entry._file.absPath)
   if (local) {
     const ext = path.extname(local).toLowerCase()
     const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : ext === '.avif' ? 'image/avif' : 'image/jpeg'
@@ -494,7 +481,7 @@ export function readLoraPreview(id) {
   return null
 }
 
-export function clearLoraCatalogCache() {
+function clearLoraCatalogCache() {
   scanCache = null
   scanCacheAt = 0
 }
