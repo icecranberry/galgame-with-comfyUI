@@ -30,6 +30,7 @@ import { buildLanguageStylePolishRequest } from '../services/worldLanguageStyleP
 import { chatSync as chatSyncWithLorebook } from '../services/lorebook/runtime.js';
 
 import { setSetting } from '../db/settings.js';
+import { getLoraCatalog, readLoraPreview, clearLoraCatalogCache, cacheAllLoras } from '../services/loraCatalog.js';
 
 const router = Router();
 
@@ -709,6 +710,42 @@ router.post('/user-avatar', (req, res) => {
 
   res.json({ ok: true, avatar_path: `/avatars/user_avatar.png?v=${mtime}` });
 });
+
+// GET /api/config/loras-catalog — LoRA 目录、侧车元数据、CivitAI 元数据与本地预览
+router.get('/loras-catalog', (req, res) => {
+  try {
+    if (req.query.refresh === '1') clearLoraCatalogCache()
+    res.set('Cache-Control', 'no-store')
+    res.json(getLoraCatalog({ force: req.query.refresh === '1' }))
+  } catch (error) {
+    res.status(500).json({ loras: [], pending: 0, lorasDir: null, error: error.message })
+  }
+})
+
+// POST /api/config/loras-catalog/cache-all — 强制为全部 LoRA 补全 CivitAI 元数据与缩略图
+router.post('/loras-catalog/cache-all', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store')
+    res.json(cacheAllLoras())
+  } catch (error) {
+    res.status(500).json({ running: false, total: 0, done: 0, failed: 0, error: error.message })
+  }
+})
+
+// GET /api/config/lora-preview/:id — 只允许已扫描 LoRA 的本地或缓存预览图
+router.get('/lora-preview/:id', (req, res) => {
+  try {
+    const id = String(req.params.id || '')
+    if (!/^[a-f0-9]{20}$/.test(id)) return res.status(400).json({ error: '无效的 LoRA 标识' })
+    const preview = readLoraPreview(id)
+    if (!preview) return res.status(404).json({ error: '暂无预览图' })
+    res.set('Content-Type', preview.contentType)
+    res.set('Cache-Control', 'private, max-age=3600')
+    res.send(preview.buffer)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
 
 // GET /api/config/loras-files — 从 launcher_config.json 读取 comfyui_exe，推导 loras 文件夹，并解析 extra_model_paths.yaml 获取外部路径
 router.get('/loras-files', (req, res) => {

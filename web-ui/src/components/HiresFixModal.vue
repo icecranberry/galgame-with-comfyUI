@@ -97,6 +97,9 @@
                 <linshe-button variant="icon" size="sm" class="lora-remove-btn" @click="removeLoraGroup(idx)" title="删除 LoRA">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                 </linshe-button>
+                <div class="lora-meta-head">
+                  <LoraMetaHeader :path="item.path" :meta="loraMeta(item.path)" />
+                </div>
                 <div class="lora-item-row">
                   <div class="form-group lora-path-group">
                     <label class="fl lora-inline-label">文件路径</label>
@@ -130,7 +133,7 @@
                     </div>
                   </div>
                   <div class="form-group lora-weight-group">
-                    <label class="fl lora-inline-label">权重</label>
+                    <label class="fl lora-inline-label">模型权重</label>
                     <linshe-input
                       v-model.number="item.weight"
                       type="number"
@@ -144,7 +147,7 @@
                 </div>
                 <div class="lora-trigger-row">
                   <label class="fl lora-inline-label">触发词</label>
-                  <linshe-input v-model="item.triggerWord" class="fi" autocomplete="off" placeholder="可选，用于增强 lora 效果的提示词" />
+                  <linshe-input v-model="item.triggerWord" class="fi" autocomplete="off" placeholder="可选，无触发词留空" />
                   <linshe-switch v-model="item.enabled" size="sm" on-text="已启用" off-text="已禁用" />
                 </div>
               </div>
@@ -173,13 +176,14 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, inject } from 'vue'
+import { ref, computed, watch, inject, onBeforeUnmount } from 'vue'
 import * as api from '../api/index.js'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheSwitch from './ui/LinsheSwitch.vue'
+import LoraMetaHeader from './LoraMetaHeader.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -236,6 +240,24 @@ const loraDropdownIdx = ref(-1)
 const loraSuggestions = ref([])
 const loraFetching = ref(false)
 const loraLoading = ref(false)
+const loraCatalog = ref([])
+let loraCatalogTimer = null
+const loraCatalogByPath = computed(() => {
+  const map = new Map()
+  for (const item of loraCatalog.value) map.set(normalizeLoraKey(item.path), item)
+  return map
+})
+function normalizeLoraKey(value) { return String(value || '').trim().replaceAll('\\', '/') }
+function loraMeta(path) { return loraCatalogByPath.value.get(normalizeLoraKey(path)) || null }
+async function loadLoraCatalog() {
+  try {
+    const data = await api.fetchLoraCatalog()
+    loraCatalog.value = Array.isArray(data.loras) ? data.loras : []
+    if (data.pending > 0 && props.modelValue && !loraCatalogTimer) {
+      loraCatalogTimer = setTimeout(() => { loraCatalogTimer = null; loadLoraCatalog() }, 1800)
+    }
+  } catch { /* 元数据加载失败时保留占位图 */ }
+}
 
 watch(() => props.modelValue, (v) => {
   if (v) {
@@ -257,10 +279,12 @@ watch(() => props.modelValue, (v) => {
     artistMode.value = ['inherit', 'empty', 'specified'].includes(props.initialArtistMode) ? props.initialArtistMode : 'empty'
     artist.value = props.initialArtist || ''
     fetchLorasFiles()
+    loadLoraCatalog()
   }
 })
 
 function close() {
+  if (loraCatalogTimer) { clearTimeout(loraCatalogTimer); loraCatalogTimer = null }
   emit('update:modelValue', false)
 }
 
@@ -335,7 +359,14 @@ function onLoraKeydown(e, idx) {
 async function save() {
   const bounded = (value, fallback, max) => Math.max(0, Math.min(max, Number.isFinite(value) ? value : fallback))
   const extraSettings = { workflowMode: workflowMode.value, samplingMode: samplingMode.value, globalLoraScale: bounded(globalLoraScale.value, 1, 2), sourceBlend: bounded(sourceBlend.value, 0, 1), upscaleModel: upscaleModel.value.trim() }
-  const validLoras = items.value.filter(l => l.path && l.path.trim())
+  const validLoras = items.value
+    .filter(l => l.path && l.path.trim())
+    .map(l => ({
+      path: l.path,
+      weight: Number.isFinite(Number(l.weight)) ? Number(l.weight) : 1,
+      triggerWord: l.triggerWord || '',
+      enabled: l.enabled !== false,
+    }))
   const savedSteps = Math.max(1, Math.min(100, parseInt(steps.value, 10) || 35))
   const savedCfg = bounded(cfg.value, 5, 20)
   const savedDenoise = bounded(denoise.value, 0.2, 1)
@@ -355,6 +386,7 @@ async function save() {
     loraLoading.value = false
   }
 }
+onBeforeUnmount(() => { if (loraCatalogTimer) clearTimeout(loraCatalogTimer) })
 </script>
 
 <style scoped>
@@ -398,6 +430,7 @@ async function save() {
 .lora-body-card { background: var(--bg-sunken); border: 1px solid var(--tint-subtle); border-radius: 10px; padding: 12px; }
 .lora-list { display: flex; flex-direction: column; gap: 8px; }
 .lora-item-card { position: relative; background: var(--bg-primary); border: 1px solid var(--glass-border); border-radius: 12px; padding: 9px 10px 9px 12px; }
+.lora-meta-head { padding-right: 24px; margin-bottom: 8px; }
 .lora-disabled { opacity: 0.45; }
 .lora-remove-btn {
   position: absolute; top: 6px; right: 6px; z-index: 1;

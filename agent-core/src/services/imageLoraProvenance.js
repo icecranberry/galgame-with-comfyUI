@@ -84,13 +84,20 @@ export function recomposeLoraWorkflow(prompt, record, globals) {
     const node = copy[id];
     if (!node || !Array.isArray(node.inputs.model)) throw new Error('图片的 LoRA 链来源记录不完整');
     for (const target of Object.values(copy)) for (const [key, value] of Object.entries(target.inputs)) {
-      if (Array.isArray(value) && String(value[0]) === id) target.inputs[key] = [...node.inputs.model];
+      if (!Array.isArray(value) || String(value[0]) !== id) continue;
+      const slot = Number(value[1]);
+      if (slot !== 0) throw new Error('图片的 LoRA 链来源记录不完整');
+      target.inputs[key] = [...node.inputs.model];
     }
     delete copy[id];
   }
   const seen = new Set();
   const active = [...globals.map(l => ({ ...l, source: 'global' })), ...record.characters.map(l => ({ ...l, source: 'character' }))]
-    .filter(l => { if (seen.has(l.path)) return false; seen.add(l.path); return true; });
+    .filter(l => {
+      if (!l?.path || l.enabled === false || seen.has(l.path)) return false;
+      seen.add(l.path);
+      return true;
+    });
   const targets = (record.modelTargets || []).map(([id, key]) => {
     const node = copy[id], value = node?.inputs[key];
     if (!Array.isArray(value) || String(value[0]) !== record.modelSource[0] || value[1] !== record.modelSource[1]) {
@@ -115,5 +122,8 @@ export function recomposeLoraWorkflow(prompt, record, globals) {
   for (const [source, nodeId] of [['global', record.globalTriggerId], ['character', record.characterTriggerId]]) {
     copy[nodeId].inputs.value = triggers.filter(l => l.source === source).map(l => l.triggerWord || '').filter(Boolean).join(', ');
   }
-  return { prompt: copy, generation: { ...structuredClone(record), globals: structuredClone(globals), loraIds } };
+  return {
+    prompt: copy,
+    generation: { ...structuredClone(record), globals: structuredClone(globals), loraIds },
+  };
 }

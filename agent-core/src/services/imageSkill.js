@@ -195,10 +195,11 @@ function buildWorkflow(promptText, overrides = {}) {
   const forceBase = overrides.workflowOverrideMode === 'base';
   let wfPath = forceBase ? PRO_WORKFLOW_PATH : resolveWorkflowPath(workflowScene);
   // 全局 LoRA 前置 + 角色 LoRA，按 path 去重（全局优先），关闭的 LoRA 跳过
-  const globalLoras = overrides.globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], overrides.scene);
+  const globalLoras = (overrides.globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], overrides.scene))
+    .filter(l => l.enabled !== false);
   const providedLoras = (overrides.loras || [])
     .map(l => ({ ...l, path: normalizeLoraValue(l.path) }))
-    .filter(l => l.path && typeof l.path === 'string');
+    .filter(l => l.path && typeof l.path === 'string' && l.enabled !== false);
   const seen = new Set();
   const loras = [...globalLoras, ...providedLoras].filter(l => {
     if (seen.has(l.path)) return false;
@@ -668,7 +669,7 @@ async function _execute(rawPrompt, opts) {
         ...(comfy ? {
           width: opts.width ?? config.comfyui.width, height: opts.height ?? config.comfyui.height,
           customWorkflow: !!opts.customWorkflow, qualityPrompt: opts.qualityPrompt ?? config.comfyui.qualityPrompt ?? '',
-          characterLoras: (submissionOptions.loras || []).map(({ path, weight, triggerWord }) => ({ path, weight, triggerWord })),
+          characterLoras: (submissionOptions.loras || []).map(({ path, weight, triggerWord, enabled }) => ({ path, weight, triggerWord, enabled })),
         } : {}),
       });
     }
