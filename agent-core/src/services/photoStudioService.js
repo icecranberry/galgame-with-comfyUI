@@ -248,6 +248,7 @@ export function createPhotoStudioService({
   async function requirePose3D(base) {
     const supported = await pose3DCapability(base);
     if (!supported.available) throw Object.assign(new Error(supported.error), { status: 503 });
+    return supported.model ?? POSE_3D_MODEL;
   }
 
   async function preview(input, { batch = false } = {}) {
@@ -280,9 +281,9 @@ export function createPhotoStudioService({
     if (pose3d) {
       const base = config.comfyui.url.replace(/\/+$/, '');
       const png = await normalizePose3DControl(pose3d);
-      await requirePose3D(base);
+      const model = await requirePose3D(base);
       const filename = await storePose3DControl(pose3DDirectory, png);
-      poseControl = { base, filename, strength: pose3d.strength };
+      poseControl = { base, filename, model, strength: pose3d.strength };
     } else {
       const supported = await capability();
       if (!supported.available) throw Object.assign(new Error(supported.error), { status: 503 });
@@ -304,7 +305,7 @@ export function createPhotoStudioService({
           batch ? batch.finishRecipe : finishDefaults.enabled ? JSON.stringify(finishDefaults.recipe) : null, batch?.id ?? null, batch?.index ?? null);
       if (poseControl) {
         db().prepare('INSERT INTO photo_studio_pose3d (job_id, state_json, control_file, strength, model) VALUES (?, ?, ?, ?, ?)')
-          .run(id, JSON.stringify(pose3d.state), poseControl.filename, poseControl.strength, POSE_3D_MODEL);
+          .run(id, JSON.stringify(pose3d.state), poseControl.filename, poseControl.strength, poseControl.model);
       }
       return true;
     })();
@@ -342,12 +343,14 @@ export function createPhotoStudioService({
       notify(snapshot.id);
       let poseOptions;
       if (poseControl) {
-        const { filename, strength, base } = poseControl;
+        const { filename, strength, base, model } = poseControl;
         const png = await readPose3DControl(pose3DDirectory, filename);
         const image = await upload(png, filename, { base, overwrite: false, contentType: 'image/png', signal: AbortSignal.timeout(15000) });
         poseOptions = {
           imageProvider: 'comfyui', comfyBase: base, workflowOverrideMode: 'base',
-          transformWorkflow: workflow => applyPose3DWorkflow(workflow, { image, strength }),
+          transformWorkflow: workflow => applyPose3DWorkflow(workflow, {
+            image, strength, model, width: snapshot.width, height: snapshot.height,
+          }),
         };
       }
       const result = await render(snapshot.prompt, {

@@ -349,7 +349,8 @@ export function injectLoraNodes(wf, loras, inheritRemap = false) {
   const downstreamNodeId = oldLink ? oldLink[3] : null;
   const downstreamNode = downstreamNodeId ? wf.nodes.find(n => n.id === downstreamNodeId) : null;
 
-  if (!downstreamNode) {
+  const targetSlot = oldLink?.[4];
+  if (!downstreamNode?.inputs?.[targetSlot]) {
     console.warn('[imageSkill] Cannot inject lora nodes: downstream node not found for link #' + oldLinkId);
     return [];
   }
@@ -361,10 +362,6 @@ export function injectLoraNodes(wf, loras, inheritRemap = false) {
 
   // 删除 UNETLoader → 下游节点的旧 link
   wf.links = wf.links.filter(l => l[0] !== oldLinkId);
-
-  // 清除下游节点的 model 输入 link
-  const downstreamModelInput = downstreamNode.inputs.find(inp => inp.name === 'model');
-  if (downstreamModelInput) downstreamModelInput.link = null;
 
   // 生成新 ID（确保不冲突）
   let maxNodeId = Math.max(wf.last_node_id || 0, ...(wf.nodes || []).map(n => n.id));
@@ -422,12 +419,9 @@ export function injectLoraNodes(wf, loras, inheritRemap = false) {
   // 最后一个 lora → 原始下游节点（保留用户中间链路）
   const finalLinkId = outputLinkIds[outputLinkIds.length - 1];
   const finalLoraNodeId = loraNodeIds[loras.length - 1];
-  const targetSlot = downstreamNode.inputs.findIndex(inp => inp.name === 'model');
-
-  if (targetSlot >= 0) {
-    downstreamNode.inputs[targetSlot].link = finalLinkId;
-  }
-  wf.links.push([finalLinkId, finalLoraNodeId, 0, downstreamNode.id, targetSlot >= 0 ? targetSlot : 0, 'MODEL']);
+  // 保留原插槽，转接点和自定义节点的输入名称不一定是 model。
+  downstreamNode.inputs[targetSlot].link = finalLinkId;
+  wf.links.push([finalLinkId, finalLoraNodeId, 0, downstreamNode.id, targetSlot, 'MODEL']);
 
   // 更新 workflow 元数据
   wf.last_node_id = maxNodeId;
