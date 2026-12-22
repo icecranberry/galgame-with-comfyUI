@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { config, autoDetectWorkflowMode } from '../config.js';
 import { withImageGpu } from './speechGpu.js';
+import { prepareImageGpu } from './gemmaGpu.js';
 import { isApiWorkflow, attachPngWorkflow } from './imageWorkflowMetadata.js';
 import { ANIMA_REMAP } from './animaRemap.js';
 import { selectAnimaModel, usesDefaultAnimaModel } from './animaModels.js';
@@ -527,7 +528,7 @@ function resolveDefaultUnet(workflow, mode, base) {
   return { ...workflow, nodes: workflow.nodes.map(node => node === loader ? updated : node) };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview, onApiPrompt, base = getBase(), wfMode } = {}) {
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview, onApiPrompt, base = getBase(), wfMode, scene } = {}) {
   signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
   let workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
@@ -536,7 +537,10 @@ export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWo
   }
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
   onApiPrompt?.(apiPrompt);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview, base));
+  const result = await withImageGpu(async () => {
+    await prepareImageGpu(base, scene ?? generation?.scene, signal);
+    return submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview, base);
+  });
   signal?.throwIfAborted();
   const snapshot = {
     prompt: apiPrompt,

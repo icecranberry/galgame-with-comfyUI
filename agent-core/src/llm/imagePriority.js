@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { touchImageChat } from '../services/gemmaGpu.js';
 
 // 单个 OpenAI 兼容配置可选用生图优先。主模型和备用模型共用网关与凭据。
 // 环境变量、单位、接口格式和停用方式见 agent-core/.env.example。
@@ -151,6 +152,7 @@ export async function dispatch(client, llm, params, options, interactive) {
   if (!policy || llm.baseURL !== policy.baseURL || llm.model !== policy.model || params.model !== policy.model) {
     return client.chat.completions.create(params, options);
   }
+  touchImageChat(config.comfyui.url, llm.rawFeatureId);
   const start = performance.now();
   const vision = params.messages?.some(m => Array.isArray(m.content)
     && m.content.some(p => p?.type === 'image_url' || p?.type === 'input_image'));

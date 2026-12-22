@@ -555,7 +555,7 @@ async function submitWithRetry(rawPrompt, {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
       }, recomposed?.generation, {
-        signal, onPreview, base: comfyBase, wfMode,
+        signal, onPreview, base: comfyBase, wfMode, scene,
         onApiPrompt: attempt === 0 ? logFinalPrompt : undefined,
       });
       reportComfyConnectionSuccess(comfyHealth);

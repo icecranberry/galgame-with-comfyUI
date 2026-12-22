@@ -720,8 +720,8 @@ async function main() {
 
     // robocopy 排除目录
     const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache", "_linshe_launcher", RUNTIME_DIR, CACHE_DIR];
-    // 运行时临时快照（如 agent-core/townstate.tmp.json）不属于发布内容，别带进用户包里
-    const robocopyExcludeFiles = ["*.tmp.json", "github-proxy*.json", "github-proxy*.json.*.tmp"];
+    // 回退复制不读取 .gitignore。排除本机配置和运行时快照，保留 .env.example。
+    const robocopyExcludeFiles = [".env", "*.tmp.json", "github-proxy*.json", "github-proxy*.json.*.tmp"];
     const rcOk = await robocopy(ROOT, RELEASE_DIR, robocopyExclude, robocopyExcludeFiles);
     if (!rcOk) { fail("文件复制失败!"); process.exit(1); }
   } else {
