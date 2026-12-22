@@ -597,6 +597,30 @@ export async function ensureDefaultMemoryIndexes() {
   return { total, queued: total, triplesBackfilled };
 }
 
+// 只清理本次体检列出的失败项。自动重试期间碎片也会暂时标为 failed，交给在途任务处理。
+export function skipFailedIndexJobs(fragmentIds) {
+  const db = getDb();
+  return db.transaction(() => {
+    const skipped = db.prepare(`
+      UPDATE memory_fragments SET embedding_state = 'skipped', embedding_error = NULL
+      WHERE id IN (SELECT value FROM json_each(?)) AND embedding_state = 'failed'
+        AND memory_id NOT IN (
+          SELECT memory_id FROM memory_index_jobs
+          WHERE job_type = 'upsert' AND status IN ('pending', 'processing') AND memory_id IS NOT NULL
+        )
+      RETURNING memory_id
+    `).all(JSON.stringify(fragmentIds));
+    if (skipped.length) {
+      db.prepare(`
+        DELETE FROM memory_index_jobs
+        WHERE job_type = 'upsert' AND status = 'failed'
+          AND memory_id IN (SELECT value FROM json_each(?))
+      `).run(JSON.stringify(skipped.map(row => row.memory_id)));
+    }
+    return { skipped: skipped.length };
+  })();
+}
+
 export async function retryFailedIndexJobs() {
   const db = getDb();
   const upsertCount = db.prepare(`

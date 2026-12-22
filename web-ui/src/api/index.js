@@ -1025,6 +1025,10 @@ export function retryFailedMemories() {
   return request(`/memory/retry-failed`, { method: 'POST' })
 }
 
+export function skipFailedMemoryIndexes(fragmentIds) {
+  return request('/memory/skip-failed', { method: 'POST', body: { fragmentIds } })
+}
+
 // ── World Settings ──
 export async function getWorldSettings() {
   return request(`/config/world-settings`)
@@ -1314,10 +1318,17 @@ export function deletePortrait(id) {
 }
 
 // ── ComfyUI health ──
+export function imageRequestError(err) {
+  if (err instanceof TypeError && /fetch|network|load failed|terminated/i.test(err.message)) {
+    return '页面与邻舍后端的连接中断了。请确认邻舍仍在运行，刷新页面后重试。'
+  }
+  return err?.message || '生图请求失败，请稍后重试。'
+}
+
 export async function comfyuiHealth() {
   try {
     return await request(`/images/comfyui-health`)
-  } catch { return { connected: false } }
+  } catch (err) { return { connected: null, error: imageRequestError(err) } }
 }
 
 export function imageServiceStatus() {
@@ -1331,7 +1342,9 @@ export function regenerateEventImage(eventId, step, stepId) {
 export async function imageProviderHealth(data = {}) {
   try {
     return await request(`/images/provider-health`, { method: 'POST', body: data })
-  } catch { return { connected: false, provider: data.provider || 'comfyui' } }
+  } catch (err) {
+    return { connected: null, provider: data.provider || 'comfyui', error: imageRequestError(err) }
+  }
 }
 
 // ── Gift 送礼 ──

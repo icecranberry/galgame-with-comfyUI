@@ -368,6 +368,7 @@ function initSchema(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
       display_name TEXT NOT NULL,
+      translated_names TEXT NOT NULL DEFAULT '{}',
       base_prompt TEXT NOT NULL,
       avatar_path TEXT,
       standing_url TEXT,
@@ -1692,6 +1693,9 @@ export function migrateCharacterPersonaSchema(db) {
 function migrateMomentsSchema(db) {
   try {
     const cols = db.prepare(`PRAGMA table_info(characters)`).all();
+    if (!cols.some(c => c.name === 'translated_names')) {
+      db.exec("ALTER TABLE characters ADD COLUMN translated_names TEXT NOT NULL DEFAULT '{}'");
+    }
     if (!cols.find(c => c.name === 'next_moment_at')) {
       db.exec(`ALTER TABLE characters ADD COLUMN next_moment_at DATETIME`);
       console.log('[db] Added characters.next_moment_at column');

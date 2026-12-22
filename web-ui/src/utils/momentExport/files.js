@@ -2,6 +2,8 @@ import { momentDay } from '../../stores/moments.js'
 
 export const languages = { zh: '中文', ja: '日文', en: '英文', photo: '插画' }
 
+export const exportName = name => name.replaceAll('_', ' ')
+
 // Handles are structured-cloneable, unlike filesystem paths in localStorage.
 // This store deliberately contains no post ids, output list or export history.
 async function preferences(mode, operation) {
@@ -34,7 +36,10 @@ export function savedStickers() {
 
 export function saveStickers(added, selectedId) {
   return preferences('readwrite', store => {
-    for (const entry of added) store.put(entry, 'png:' + entry.id)
+    let write
+    for (const entry of added) write = store.put(entry, 'png:' + entry.id)
+    // Per-photo uploads join the library without replacing the default sticker.
+    if (!selectedId) return write
     // Replace the old single File only in the same transaction as its new record.
     return store.put(selectedId, 'sticker')
   })
@@ -50,40 +55,14 @@ function encode(canvas, type, quality) {
   })
 }
 
-async function compress(canvas, options) {
-  if (!options.quality) return png(canvas)
-  const jpg = quality => encode(canvas, 'image/jpeg', quality / 100)
-  const original = await jpg(options.quality)
-  const limit = options.limit * 1024 * 1024
-  if (!limit || original.size <= limit) return original
-  let low = 72, high = options.quality - 1, best
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2)
-    const attempt = await jpg(mid)
-    if (attempt.size > limit) high = mid - 1
-    else { best = attempt; low = mid + 1 }
-  }
-  if (!best) throw new Error(`文件超过 ${options.limit} MB，请提高大小上限`)
-  return best
-}
-
 const clean = s => s.replace(/[\p{Cc}<>:"/\\|?*]/gu, '').trim().replace(/[ .]+$/, '')
 export function baseName(post, index) {
-  const name = Array.from(clean(post.name)).slice(0, 48).join('') || '角色'
+  const name = Array.from(clean(exportName(post.name))).slice(0, 48).join('') || '角色'
   const date = momentDay(post.date).slice(5).replace('-', '')
   const text = clean(post.text).replace(/[\p{P}\s]+/gu, '')
   const excerpt = Array.from(text).slice(0, 15).join('') || '动态'
   const number = post.images.length > 1 ? '_' + String(index + 1).padStart(2, '0') : ''
   return `${name}_${date}_${excerpt}${number}`
-}
-
-async function exists(dir, name) {
-  try { await dir.getFileHandle(name); return true }
-  catch (e) {
-    if (e.name === 'NotFoundError') return false
-    if (e.name === 'TypeMismatchError') return true
-    throw e
-  }
 }
 
 export async function createOutput(directory, options, variants) {
@@ -96,6 +75,7 @@ export async function createOutput(directory, options, variants) {
   // Unsupported browsers get one ZIP, with the same paths and no lossy re-encoding.
   const archive = Object.create(null)
   const folders = new Map()
+  const reserved = new Set()
   async function folder(path) {
     if (!directory) return null
     if (folders.has(path)) return folders.get(path)
@@ -105,24 +85,37 @@ export async function createOutput(directory, options, variants) {
     return dir
   }
   return {
-    async save(post, index, variant, canvas, signal) {
-      const blob = await compress(canvas, options)
-      const path = momentDay(post.date) + (variants.length > 1 ? '/' + languages[variant] : '')
-      const dir = await folder(path)
-      const stem = baseName(post, index)
+    // Only disambiguate collisions within this batch. Reuse the same paths on disk.
+    reserve(post, index, variant) {
+      const translated = variant === 'ja' || variant === 'en'
+      const folderName = translated ? '外语' : variants.length > 1 ? languages[variant] : ''
+      const path = momentDay(post.date) + (folderName ? '/' + folderName : '')
+      const stem = baseName(post, index) + (translated ? '_' + languages[variant] : '')
       const ext = options.quality ? '.jpg' : '.png'
       let name = stem + ext, suffix = 2
-      while (dir ? await exists(dir, name) : archive[path + '/' + name]) name = `${stem}_(${suffix++})${ext}`
+      while (reserved.has(path + '/' + name.toLowerCase())) name = `${stem}_(${suffix++})${ext}`
+      reserved.add(path + '/' + name.toLowerCase())
+      return { path, name }
+    },
+    async save({ path, name }, canvas, signal) {
+      const blob = await (options.quality ? encode(canvas, 'image/jpeg', options.quality / 100) : png(canvas))
+      const dir = await folder(path)
       signal.throwIfAborted()
       if (dir) {
-        const file = await dir.getFileHandle(name, { create: true })
+        let file, created = false
+        try { file = await dir.getFileHandle(name) }
+        catch (error) {
+          if (error.name !== 'NotFoundError') throw error
+          file = await dir.getFileHandle(name, { create: true })
+          created = true
+        }
         try {
-          const stream = await file.createWritable()
-          try { await stream.write(blob); await stream.close() }
+          const stream = await file.createWritable({ keepExistingData: false })
+          try { await stream.write(blob); signal.throwIfAborted(); await stream.close() }
           catch (error) { await stream.abort().catch(() => {}); throw error }
         } catch (error) {
-          // Never keep an empty placeholder after a failed write.
-          if ((await file.getFile().catch(() => null))?.size === 0) await dir.removeEntry(name).catch(() => {})
+          // Only remove an empty placeholder created by this attempt.
+          if (created && (await file.getFile().catch(() => null))?.size === 0) await dir.removeEntry(name).catch(() => {})
           throw error
         }
       } else archive[path + '/' + name] = new Uint8Array(await blob.arrayBuffer())

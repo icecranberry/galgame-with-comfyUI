@@ -19,7 +19,7 @@ import fs from 'fs';
 import { saveGameOutput } from '../games/gameMedia.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { submitWorkflow, apiToGui, guiToApi } from './comfyClient.js';
+import { submitWorkflow, apiToGui, guiToApi, waitForComfyStartup } from './comfyClient.js';
 import { getWorkflowPromptFields, randomizeWorkflowSeeds } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries, markLoraWorkflow, recomposeLoraWorkflow } from './imageLoraProvenance.js';
 import { animaLoaderNode, remapInputs, remapSlot } from './animaRemap.js';
@@ -28,7 +28,7 @@ import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
 import { generateNovelaiImage } from './novelaiClient.js';
 import {
-  captureLocalComfyHealth, isImageProviderUnavailable, normalizeImageProvider,
+  captureComfyHealth, isImageProviderUnavailable, normalizeImageProvider,
   reportComfyConnectionFailure, reportComfyConnectionSuccess, unavailableImageResult,
 } from './imageServiceHealth.js';
 import { acquireSlot, releaseSlot } from './llmConcurrency.js';
@@ -44,7 +44,7 @@ const PRO_WORKFLOW_PATH = path.join(WORKFLOW_DIR, PRO_WORKFLOW);
 
 let lastUsedWorkflowMode = (config.workflow?.mode === 'base') ? 'base' : 'turbo';
 
-function pathToMode(wfPath) {
+export function pathToMode(wfPath) {
   const name = path.basename(wfPath);
   if (name === PRO_WORKFLOW) return 'base';
   if (name === ACTIVE_WORKFLOW) return 'turbo';
@@ -487,7 +487,7 @@ async function submitWithRetry(rawPrompt, {
   workflowOverrideMode, transformWorkflow, comfyBase,
   sourceWorkflow,
   imageProvider = config.comfyui.imageProvider,
-  localComfyHealth,
+  comfyHealth,
   outputScope, modContext, modNegative,
   normalizeCountTags = true,
   normalizeComfyCountTags = normalizeCountTags,
@@ -508,6 +508,8 @@ async function submitWithRetry(rawPrompt, {
     : undefined;
 
   // 2. 构建 workflow
+  // 首次连接可能把仅安装 Base 的新环境切到 Base，须在选择模板前等探测结果。
+  if (!sourceWorkflow) await waitForComfyStartup(signal);
   const recomposed = sourceWorkflow ? recomposeLoraWorkflow(
     sourceWorkflow.prompt || guiToApi(sourceWorkflow.workflow), sourceWorkflow.generation,
     globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], sourceWorkflow.generation?.scene),
@@ -553,10 +555,10 @@ async function submitWithRetry(rawPrompt, {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
       }, recomposed?.generation, {
-        signal, onPreview, base: comfyBase,
+        signal, onPreview, base: comfyBase, wfMode,
         onApiPrompt: attempt === 0 ? logFinalPrompt : undefined,
       });
-      reportComfyConnectionSuccess(localComfyHealth);
+      reportComfyConnectionSuccess(comfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
         return { success: true, images: result.images, source: 'api', promptId: result.promptId, wfMode };
@@ -566,7 +568,7 @@ async function submitWithRetry(rawPrompt, {
       signal?.throwIfAborted();
       if (err?.name === 'AbortError') throw err;
       console.error(`[imageSkill] ComfyUI attempt ${attempt + 1} failed:`, err.message);
-      if (reportComfyConnectionFailure(localComfyHealth, err)) return { ...unavailableImageResult(), wfMode };
+      if (reportComfyConnectionFailure(comfyHealth, err)) return { ...unavailableImageResult(comfyHealth?.detail), wfMode };
       lastResult = { success: false, images: [], source: null, error: err.message };
     }
 
@@ -578,7 +580,7 @@ async function submitWithRetry(rawPrompt, {
   }
 
   console.log('[imageSkill] All ComfyUI submit attempts exhausted, generation failed');
-  return { success: false, images: [], source: null, error: lastResult?.error || 'All ComfyUI attempts exhausted', wfMode };
+  return { success: false, images: [], source: null, error: lastResult?.error || 'ComfyUI 没有返回图片，请检查工作流的输出节点。', wfMode };
 }
 
 // 从提交图读取转义后的画面描述。原图重生可能只有正向编码节点。
@@ -626,7 +628,7 @@ async function _execute(rawPrompt, opts) {
   const submissionOptions = {
     ...opts,
     imageProvider: provider,
-    localComfyHealth: provider === 'comfyui' ? captureLocalComfyHealth() : null,
+    comfyHealth: provider === 'comfyui' ? captureComfyHealth() : null,
   };
   activeTaskCount++;
   let slotAcquired = false;

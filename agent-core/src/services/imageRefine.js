@@ -25,8 +25,11 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { submitWorkflow, uploadImage, apiToGui, guiToApi } from './comfyClient.js';
-import { captureLocalComfyHealth, IMAGE_SERVICE_UNAVAILABLE, reportComfyConnectionFailure } from './imageServiceHealth.js';
+import { submitWorkflow, uploadImage, apiToGui, guiToApi, waitForComfyStartup } from './comfyClient.js';
+import {
+  captureComfyHealth, IMAGE_SERVICE_UNAVAILABLE, isImageProviderUnavailable,
+  reportComfyConnectionFailure, reportComfyConnectionSuccess,
+} from './imageServiceHealth.js';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
@@ -34,7 +37,7 @@ import {
   HIRES_WORKFLOW, HIRES_ADVANCED_WORKFLOW, ACTIVE_WORKFLOW, PRO_WORKFLOW, autoRestoreMissing,
   resolveCustomWorkflowPath,
 } from './workflowTemplates.js';
-import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode } from './imageSkill.js';
+import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode, pathToMode } from './imageSkill.js';
 import { attachPngWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields, readImageWorkflow } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries } from './imageLoraProvenance.js';
 import { remapSlot } from './animaRemap.js';
@@ -68,23 +71,21 @@ function pathForModeValue(value) {
 /** 加载生成原图时使用的源工作流模板（自定义 > 显式模式 > 按场景兜底），用于继承参数 */
 function loadSourceWorkflow({ sourceMode, customWorkflow, scene } = {}) {
   let p = null;
-  let resolvedMode = null;
   if (customWorkflow && fs.existsSync(path.join(WORKFLOW_DIR, customWorkflow))) {
     p = path.join(WORKFLOW_DIR, customWorkflow);
   } else {
     // sourceMode 可能是 'turbo' | 'base'，也可能是自定义工作流文件名
     // （全局 custom 模式下 image_tasks.workflow_template 原样记录了文件名）
-    resolvedMode = (sourceMode === 'base' || sourceMode === 'turbo')
+    const resolvedMode = (sourceMode === 'base' || sourceMode === 'turbo')
       ? sourceMode
       : (resolveCustomWorkflowPath(sourceMode) ? sourceMode : fallbackModeForScene(scene));
     p = pathForModeValue(resolvedMode);
   }
-  if (!fs.existsSync(p)) return { wf: null, resolvedMode };
   try {
     const wf = apiToGui(JSON.parse(fs.readFileSync(p, 'utf8')));
-    return { wf: Array.isArray(wf?.nodes) ? wf : null, resolvedMode };
+    return { wf: Array.isArray(wf?.nodes) ? wf : null, path: p };
   } catch {
-    return { wf: null, resolvedMode };
+    return { wf: null, path: p };
   }
 }
 
@@ -109,7 +110,7 @@ export function getHiresImagePrompts(snapshot) {
  * @param {string} [overrides.scene]          - 全局 LoRA 场景过滤 + 无模式记录时的工作流兜底
  * @param {string|null} [overrides.workflowScene] - hybrid 模式下单独用于选择源工作流；
  *        显式传 null 表示不按场景兜底，与 scene 解耦
- * @returns {{wf: object, wfPath: string}}
+ * @returns {{wf: object, wfPath: string, wfMode: string|null}}
  */
 export function buildHiresWorkflow(promptText, overrides = {}) {
   if (!fs.existsSync(hiresPath())) autoRestoreMissing();
@@ -307,12 +308,11 @@ export function buildHiresWorkflow(promptText, overrides = {}) {
   // 与原图一致的 LoRA 链: UNETLoader → Lora1 → ... → KSampler
   if (hasLoras) injectLoraNodes(wf, activeLoras, generation?.animaRemap === true || !!remapSlot(src));
 
-  const srcLabel = overrides.customWorkflow
-    || (srcResult.resolvedMode === 'base' ? PRO_WORKFLOW
-      : srcResult.resolvedMode && srcResult.resolvedMode !== 'turbo' ? srcResult.resolvedMode
-        : ACTIVE_WORKFLOW);
+  const srcLabel = path.basename(srcResult.path);
   console.log(`[imageRefine] Hires workflow built: ${path.basename(hiresPath())}${src ? ` (params inherited from ${overrides.sourceWorkflow ? 'image workflow' : srcLabel})` : ' (source workflow unavailable, template defaults)'}`);
-  return { wf, wfPath: hiresPath() };
+  // 仅从默认模板补齐模型时自动选版本，原图快照和自定义工作流保留原模型。
+  const wfMode = !source && loaderCopies.UNETLoader ? pathToMode(srcResult.path) : null;
+  return { wf, wfPath: hiresPath(), wfMode };
 }
 
 /** 垫白背景色：抠过图的素材在 ComfyUI 里会因丢失 alpha 变黑底，送细化前先把透明区垫成它 */
@@ -359,12 +359,14 @@ export async function flattenTransparentOnWhite(buffer) {
  * @returns {Promise<{success: boolean, wfPath: string, filename: string}>}
  */
 export async function refineImage(options) {
-  const health = captureLocalComfyHealth();
-  if (health?.connected === false) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+  const health = captureComfyHealth();
+  if (isImageProviderUnavailable('comfyui')) throw new Error(health.detail || IMAGE_SERVICE_UNAVAILABLE);
   try {
-    return await refineImageOnComfy(options);
+    const result = await refineImageOnComfy(options);
+    reportComfyConnectionSuccess(health);
+    return result;
   } catch (err) {
-    if (reportComfyConnectionFailure(health, err)) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
+    if (reportComfyConnectionFailure(health, err)) throw new Error(health.detail || IMAGE_SERVICE_UNAVAILABLE, { cause: err });
     throw err;
   }
 }
@@ -384,12 +386,13 @@ async function refineImageOnComfy({
   const uploadFilename = await uploadImage(uploadBuf, `linshe-hires-${Date.now()}-${Math.random().toString(36).slice(2, 6)}${uploadExt}`);
   console.log(`[imageRefine] Uploaded source image to ComfyUI: ${uploadFilename} (${(uploadBuf.length / 1024).toFixed(0)}KB)`);
 
-  const { wf } = buildHiresWorkflow(promptText, {
+  if (!embedded) await waitForComfyStartup();
+  const { wf, wfMode } = buildHiresWorkflow(promptText, {
     uploadFilename, artist, loras, customWorkflow, sourceMode, sourceWorkflow: embedded, scene, workflowScene,
   });
 
   if (onProgress) onProgress({ stage: 'submitting' });
-  const result = await submitWorkflow(wf, onProgress);
+  const result = await submitWorkflow(wf, onProgress, undefined, { wfMode });
   if (!result.images || result.images.length === 0) {
     throw new Error('ComfyUI 未返回细化结果');
   }

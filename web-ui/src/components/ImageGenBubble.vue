@@ -164,11 +164,14 @@ const statusText = computed(() => {
 })
 
 // 旧消息里存的是底层网络错误原文，玩家看不懂
-const TRANSPORT_ERROR = /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|socket hang up/i
+const TRANSPORT_ERROR = /fetch failed|failed to fetch|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up/i
 const errorText = computed(() => {
   const raw = props.msg.genError
-  if (!raw) return imageService.available ? '生成失败，请重试' : '图片服务未连接'
-  return TRANSPORT_ERROR.test(raw) ? '图片服务未连接' : raw
+  if (!raw && imageService.available) return '生成失败，请重试'
+  if (!raw || raw === '图片服务未连接' || TRANSPORT_ERROR.test(raw)) {
+    return imageService.message || '生图连接失败，请在设置的「图片生成服务」中测试连接。'
+  }
+  return raw
 })
 
 // 重试时 ring 变为橙色

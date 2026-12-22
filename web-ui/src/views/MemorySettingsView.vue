@@ -12,14 +12,23 @@
     <!-- 体检面板：把"当前生效的是哪套配置、缺什么、缺了会怎样、去哪里配"放在最前面，
          避免记忆出问题时只能靠猜（症状在别处，原因分散在四个开关 + 两套 provider + 向量服务） -->
     <memory-health-panel ref="healthPanel" class="health-panel">
-      <template #retry-failed>
-        <linshe-button
-          variant="secondary"
-          size="sm"
-          :loading="retrying"
-          :disabled="loading || reindexing"
-          @click="retryFailed"
-        >立即重试</linshe-button>
+      <template #retry-failed="{ failedIds }">
+        <div class="index-failure-actions">
+          <linshe-button
+            variant="secondary"
+            size="sm"
+            :loading="retrying"
+            :disabled="loading || maintaining"
+            @click="retryFailed"
+          >立即重试</linshe-button>
+          <linshe-button
+            variant="ghost"
+            size="sm"
+            :loading="skipping"
+            :disabled="loading || maintaining || !failedIds?.length"
+            @click="skipFailed(failedIds)"
+          >跳过</linshe-button>
+        </div>
       </template>
     </memory-health-panel>
 
@@ -360,6 +369,7 @@ import {
   retryFailedMemories,
   runConsolidationNow,
   searchMemories,
+  skipFailedMemoryIndexes,
   testMemoryEmbedding,
   testMemoryReranker,
   updateMemoryConfig,
@@ -404,7 +414,8 @@ const saving = ref(false)
 const healthPanel = ref(null)
 const reindexing = ref(false)
 const retrying = ref(false)
-const maintaining = computed(() => reindexing.value || retrying.value)
+const skipping = ref(false)
+const maintaining = computed(() => reindexing.value || retrying.value || skipping.value)
 const testingEmbedding = ref(false)
 const testingReranker = ref(false)
 const advancedOpen = ref(false)
@@ -552,7 +563,7 @@ function memoryStatusLabel(status) {
   return ({ active: '正在使用', archived: '已归档', superseded: '已有更新', deleted: '已删除' })[status] || status || '未知'
 }
 function embeddingStateLabel(state) {
-  return ({ indexed: '已整理', pending: '等待整理', failed: '整理失败', stale: '需要重新整理', disabled: '等待智能整理' })[state] || state || '未知'
+  return ({ indexed: '已整理', pending: '等待整理', failed: '整理失败', skipped: '已跳过索引', stale: '需要重新整理', disabled: '等待智能整理' })[state] || state || '未知'
 }
 function jobStatusLabel(status) {
   return ({ pending: '等待处理', processing: '正在处理', completed: '已完成', failed: '处理失败' })[status] || status || '未知'
@@ -770,21 +781,35 @@ async function reindex() {
   catch (error) { notify(error.message, 'error') }
   finally { reindexing.value = false }
 }
+function refreshIndexState() {
+  return Promise.all([
+    healthPanel.value?.load(),
+    refreshStats(),
+    loadIndexJobs(),
+    memoriesQueried.value && loadMemories(),
+  ])
+}
 async function retryFailed() {
   if (maintaining.value) return
   retrying.value = true
   try {
     const result = await retryFailedMemories()
     notify(`失败项已重新加入队列：${result.queued}/${result.total}`)
-    await Promise.all([
-      healthPanel.value?.load(),
-      refreshStats(),
-      loadIndexJobs(),
-      memoriesQueried.value && loadMemories(),
-    ])
+    await refreshIndexState()
   }
   catch (error) { notify(error.message, 'error') }
   finally { retrying.value = false }
+}
+async function skipFailed(failedIds) {
+  if (maintaining.value || !failedIds?.length) return
+  skipping.value = true
+  try {
+    const { skipped } = await skipFailedMemoryIndexes(failedIds)
+    notify(skipped ? `已跳过 ${skipped} 条失败索引，记忆已保留` : '当前没有可跳过的失败索引')
+    await refreshIndexState()
+  }
+  catch (error) { notify(error.message, 'error') }
+  finally { skipping.value = false }
 }
 
 onMounted(() => Promise.all([load(), loadConversationDirectory(), loadIndexJobs()]))
@@ -812,6 +837,7 @@ onMounted(() => Promise.all([load(), loadConversationDirectory(), loadIndexJobs(
 .advanced-content.collapsing { padding-top: 0; padding-bottom: 0; }
 .overview { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
 .health-panel { display: block; margin-bottom: 16px; }
+.index-failure-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .stats { display: flex; gap: 24px; flex-shrink: 0; }
 .stats div { display: flex; flex-direction: column; align-items: center; min-width: 64px; }
 .stats strong { font-size: 22px; color: var(--accent); }

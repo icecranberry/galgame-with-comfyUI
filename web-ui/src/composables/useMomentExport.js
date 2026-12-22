@@ -34,10 +34,33 @@ export function useMomentExport(visible) {
   const drafts = new Map(), translations = new Map()
   const current = computed(() => entries.value.find(item => item.key === focus.value) || entries.value[0])
   const checked = computed(() => entries.value.filter(item => item.selected))
-  const options = reactive({ limitHeight: false, quality: 95, limit: 0, style: 'mosaic', transparency: 0, size: 55, density: 150 })
-  const parts = reactive({ genitals: true, breast: false })
-  const detectionEnabled = computed(() => Object.values(parts).some(Boolean))
-  function partEnabled({ part }) {
+  const options = reactive({ quality: 95 })
+  const defaultMask = reactive({
+    style: 'mosaic', transparency: 0, size: 55, density: 150,
+    parts: { genitals: true, breast: false }, sticker: null,
+  })
+  // One threshold for every photo, including those with their own sticker or part settings.
+  const detectionThreshold = ref(50)
+  const maskScope = ref('photo')
+  const editItem = computed(() => maskScope.value === 'photo' && current.value?.url ? current.value : null)
+  const mask = computed(() => editItem.value?.mask ?? defaultMask)
+  function previewItem(item) {
+    focus.value = item.key
+    maskScope.value = 'photo'
+  }
+  watch([current, visible], () => { maskScope.value = 'photo' })
+
+  // Copy on the first edit only. Browsing a photo keeps it linked to the defaults.
+  function editableMask() {
+    const item = editItem.value
+    if (!item) return defaultMask
+    if (!item.customMask) item.customMask = { ...defaultMask, parts: { ...defaultMask.parts } }
+    return item.customMask
+  }
+  const canDetect = mask => Object.values(mask.parts).some(Boolean)
+  const detectionEnabled = computed(() => checked.value.some(item => item.url)
+    ? checked.value.some(item => item.url && canDetect(item.mask)) : canDetect(defaultMask))
+  function partEnabled({ part }, parts) {
     if (part === 'vulva' || part === 'penis') return parts.genitals
     if (part === 'nipple') return parts.breast
     return true // Manual boxes have no model label.
@@ -53,8 +76,8 @@ export function useMomentExport(visible) {
   })
   const count = computed(() => jobs.value.reduce((n, job) => n + job.variants.length, 0))
   const directory = shallowRef(null), canPick = !!window.showDirectoryPicker
-  const stickerLibrary = useMomentStickers()
-  const { sticker, importing, switching } = stickerLibrary
+  const stickerLibrary = useMomentStickers(defaultMask, editableMask)
+  const { importing, switching } = stickerLibrary
   const busy = ref(false), status = ref(''), errors = shallowRef([]), hasModel = ref(false)
   let read, task, disposed = false, maskEdited = false
 
@@ -77,15 +100,21 @@ export function useMomentExport(visible) {
       cached.post = post
       return cached
     }
-    // Keep every prediction so switching groups doesn't require another scan.
-    const boxes = reactive([])
+    // Retain lower-confidence predictions so lowering the threshold needs no new scan.
+    const boxes = reactive([]), customMask = ref(null)
+    const itemMask = computed(() => customMask.value ?? defaultMask)
     const regions = computed(() => {
       const manual = boxes.filter(box => box.manual)
       // Don't paint a second layer of PNGs inside a manual mask.
-      return boxes.filter(box => box.manual || (partEnabled(box) && !manual.some(area => contains(area, box))))
+      return boxes.filter(box => {
+        if (box.manual) return true
+        if (box.score < detectionThreshold.value / 100) return false
+        return partEnabled(box, itemMask.value.parts) && !manual.some(area => contains(area, box))
+      })
     })
-    const item = reactive({ key, post, index, url, selected: false, mode: 'card', commentIds: new Set(), boxes, regions,
-      scanned: false, scanError: '', seed: Math.floor(Math.random() * 4294967296) })
+    const hasManual = computed(() => boxes.some(box => box.manual))
+    const item = reactive({ key, post, index, url, selected: false, mode: 'card', commentIds: new Set(), boxes, regions, hasManual, removed: [],
+      customMask, mask: itemMask, scanned: false, scanError: '', seed: Math.floor(Math.random() * 4294967296) })
     drafts.set(key, item)
     return item
   }
@@ -123,10 +152,24 @@ export function useMomentExport(visible) {
     if (ids.has(id)) ids.delete(id)
     else ids.add(id)
   }
+  function addRegion(box) {
+    const { boxes, removed } = current.value
+    current.value.scanError = ''
+    removed.length = 0
+    boxes.push(box)
+  }
   function removeRegion(index) {
-    const { boxes, regions } = current.value
+    const { boxes, regions, removed } = current.value
     const target = boxes.indexOf(regions.at(index))
-    if (target !== -1) boxes.splice(target, 1)
+    if (target === -1) return
+    // Restore the original draw order, including boxes hidden by the part filter.
+    const [box] = boxes.splice(target, 1)
+    removed.push({ index: target, box })
+  }
+  function restoreRegion() {
+    const { boxes, removed } = current.value
+    const entry = removed.pop()
+    if (entry) boxes.splice(entry.index, 0, entry.box)
   }
 
   async function remember(key, value) {
@@ -134,11 +177,17 @@ export function useMomentExport(visible) {
     catch { toast('本次可用，浏览器未能记住该设置', 'warning') }
   }
   function rememberMask() {
+    if (maskScope.value !== 'default') return
     maskEdited = true
-    const { style, transparency, size, density } = options
-    return remember('mask', { style, transparency, size, density, parts: { ...parts } })
+    const { style, transparency, size, density, parts } = defaultMask
+    return remember('mask', { style, transparency, size, density, parts: { ...parts }, detectionThreshold: detectionThreshold.value })
+  }
+  function setMask(key, value) {
+    editableMask()[key] = value
+    if (key === 'style') rememberMask()
   }
   function togglePart(part) {
+    const { parts } = editableMask()
     parts[part] = !parts[part]
     rememberMask()
   }
@@ -187,15 +236,17 @@ export function useMomentExport(visible) {
     )
     if (disposed) return
     if (canPick && handle && !directory.value) directory.value = handle
-    for (const key of ['limitHeight', 'quality', 'limit']) {
-      if (saved?.[key] != null) options[key] = saved[key]
-    }
+    if (saved?.quality != null) options.quality = saved.quality
     // Older versions stored the mask with the last completed export.
     const previous = mask || saved
     if (!maskEdited && previous) {
-      for (const key of ['style', 'transparency', 'size', 'density']) if (previous[key] != null) options[key] = previous[key]
+      if (Number.isInteger(previous.detectionThreshold)) {
+        detectionThreshold.value = Math.max(24, Math.min(95, previous.detectionThreshold))
+      }
+      for (const key of ['style', 'transparency', 'size', 'density']) if (previous[key] != null) defaultMask[key] = previous[key]
       const savedParts = previous.parts
       if (savedParts) {
+        const { parts } = defaultMask
         // Keep the merged group on if either of its old categories was on.
         parts.genitals = savedParts.genitals ?? (savedParts.vulva !== false || savedParts.penis !== false)
         parts.breast = savedParts.breast ?? savedParts.nipple ?? false
@@ -218,7 +269,6 @@ export function useMomentExport(visible) {
   const cancel = () => task?.abort()
   onBeforeUnmount(() => { disposed = true; read?.abort(); cancel() })
 
-  const autoRequested = ref(false)
   function showModelIssue(err) {
     // Only a missing or invalid model (HTTP 424) needs setup. Keep image errors per photo.
     if (err.status !== 424) return false
@@ -227,39 +277,23 @@ export function useMomentExport(visible) {
     modelSetupOpen.value = true
     return true
   }
-  const needsScan = item => item.url && !item.scanned
-  const pendingPhotos = computed(() => detectionEnabled.value ? checked.value.filter(needsScan) : [])
-  async function scanPhoto(item, signal, original = loadPhoto(item.url)) {
-    const photo = await original
+  const pendingPhotos = computed(() => checked.value.filter(item =>
+    item.url && !item.hasManual && !item.scanned && canDetect(item.mask),
+  ))
+  async function scanPhoto(item, signal) {
+    const photo = await loadPhoto(item.url)
     signal.throwIfAborted()
     const detected = await detectRegions(photo, signal)
     signal.throwIfAborted()
-    // Only replace predictions after a successful scan. Keep manual boxes last for Undo.
-    const manual = item.boxes.filter(box => box.manual)
-    item.boxes.splice(0, item.boxes.length, ...detected, ...manual)
+    item.removed.length = 0
+    item.boxes.splice(0, item.boxes.length, ...detected)
     item.scanned = true
     item.scanError = ''
-    return detected.some(partEnabled)
-  }
-  function rescanCurrent(original) {
-    const item = current.value
-    if (!item?.url || !hasModel.value || !detectionEnabled.value) return
-    return run(async signal => {
-      status.value = '正在重新检测当前图片'
-      try {
-        await scanPhoto(item, signal, original)
-      } catch (err) {
-        signal.throwIfAborted()
-        item.scanned = false
-        item.scanError = '复检失败，已保留原有打码'
-        if (!showModelIssue(err)) toast(err.message || item.scanError, 'warning')
-      }
-    })
+    return item.regions.length > 0
   }
   function detect() {
-    if (!detectionEnabled.value) return
+    if (!pendingPhotos.value.length) return
     return run(async signal => {
-      autoRequested.value = true
       const photos = pendingPhotos.value
       let failures = 0, hits = 0
       for (const [i, item] of photos.entries()) {
@@ -279,10 +313,10 @@ export function useMomentExport(visible) {
   }
   const pending = computed(() => pendingPhotos.value.length)
   function maskBlock(items) {
-    if (autoRequested.value && detectionEnabled.value && items.some(needsScan)) return '请先完成自动检测'
-    if (options.style === 'sticker' && items.some(item => item.regions.length)) {
+    for (const item of items) {
+      if (item.mask.style !== 'sticker' || !item.regions.length) continue
       if (importing.value || switching.value) return '正在读取贴纸'
-      if (!sticker.value) return '请先添加 PNG 贴纸'
+      if (!item.mask.sticker) return '请先添加 PNG 贴纸'
     }
     return ''
   }
@@ -295,7 +329,7 @@ export function useMomentExport(visible) {
       const total = only ? only.length : count.value
       status.value = `导出中 0 / ${total}`
       const result = await exportBatch({
-        jobs: jobs.value, directory: directory.value, options: { ...options }, sticker: sticker.value,
+        jobs: jobs.value, directory: directory.value, options: { ...options },
         cache: translations, signal, only,
         progress: (done, text) => { status.value = `${text} ${done} / ${total}` },
       })
@@ -307,14 +341,11 @@ export function useMomentExport(visible) {
   watch(jobs, () => { errors.value = [] })
   function copyOptions(id, url, index) {
     const item = entries.value.find(row => row.post.id === id && row.index === index && row.url === url)
-    if (url && detectionEnabled.value && autoRequested.value && item && !item.scanned) throw new Error('请先返回导出窗口完成检测')
-    return {
-      limitHeight: options.limitHeight,
-      applyMask: photo => paintRegions(photo, item?.regions || [], options, item?.seed, sticker.value),
-    }
+    return { applyMask: photo => paintRegions(photo, item) }
   }
-  return { scope, days, selectedDays, useRange, entries, current, focus, checked, enabled,
+  return { scope, days, selectedDays, useRange, entries, current, previewItem, checked, enabled,
     options, count, loading, loadError, refresh, pick, canPick, directory, toggleComment, ...stickerLibrary, rememberMask,
     modelSetupOpen, checkingModel, modelIssue, checkModel, hasModel,
-    languages, parts, togglePart, detectionEnabled, detect, rescanCurrent, removeRegion, pending, blocked, copyBlocked, status, busy, errors, save, cancel, copyOptions }
+    languages, maskScope, mask, setMask, togglePart, detectionThreshold, detectionEnabled, detect, addRegion, removeRegion, restoreRegion,
+    pending, blocked, copyBlocked, status, busy, errors, save, cancel, copyOptions }
 }

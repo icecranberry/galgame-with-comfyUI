@@ -1326,7 +1326,7 @@ import { canManageMods } from '../stores/mods.js'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, imageRequestError, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, setLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -2573,7 +2573,7 @@ async function saveComfyUrl() {
     // 保存会同步进当前激活的配置快照，刷新胶囊上的密钥/模型状态
     if (imageProvider.value === 'novelai') await loadNovelaiProfiles()
   } catch (err) {
-    toastFn?.(err.message || '生图连接设置保存失败', 'error')
+    toastFn?.(imageRequestError(err), 'error')
   }
 }
 
@@ -3089,7 +3089,7 @@ async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras =
       styleError.value = result.error || `生成失败，请检查${imageProvider.value === 'novelai' ? ' NovelAI' : ' ComfyUI'} 连接`
     }
   } catch (err) {
-    styleError.value = '请求失败: ' + (err.message || '网络错误')
+    styleError.value = imageRequestError(err)
   } finally {
     styleTesting.value = false
   }
@@ -3140,7 +3140,7 @@ async function runHiresTest() {
       hiresError.value = result.error || '测试细化失败，请检查 ComfyUI 连接'
     }
   } catch (err) {
-    hiresError.value = '请求失败: ' + (err.message || '网络错误')
+    hiresError.value = imageRequestError(err)
   } finally {
     hireTesting.value = false
   }

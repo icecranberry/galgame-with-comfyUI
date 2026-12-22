@@ -5,7 +5,7 @@
       <span>{{ dimensions || '原文预览' }}</span>
       <linshe-button variant="link" size="sm" :disabled="disabled" @click="$emit('locate')">定位原动态</linshe-button>
     </div>
-    <div ref="viewport" class="viewport">
+    <div ref="viewport" class="viewport" @scroll.passive="onPreviewScroll" @wheel.passive="onPreviewWheel">
       <div v-if="error" class="problem">{{ error }}</div>
       <div v-else class="frame" :class="{ pending: !currentCanvas }">
         <div ref="stage" class="stage" />
@@ -15,7 +15,7 @@
         >
           <div v-for="(region, i) in item.regions" :key="i" class="region" :style="position(region)">
             <linshe-button
-              variant="icon" size="sm" :aria-label="'移除打码区域 ' + (i + 1)"
+              variant="icon" size="sm" :hover-motion="false" :aria-label="'移除打码区域 ' + (i + 1)"
               @pointerdown.stop @click.stop="$emit('remove-region', i)"
             >
               ×
@@ -25,13 +25,13 @@
         </div>
       </div>
     </div>
-    <div class="bar">
+    <div class="bar" @wheel.passive="onPreviewWheel">
       <template v-if="item.url">
         <linshe-button variant="chip" size="sm" :active="editing" :disabled="disabled" @click="toggleEditing">
           {{ editing ? '完成框选' : '手动框选' }}
         </linshe-button>
         <linshe-button
-          v-if="options.style === 'sticker' && options.transparency === 100 && item.regions.length"
+          v-if="item.mask.style === 'sticker' && item.mask.transparency === 100 && item.regions.length"
           variant="link" tone="danger" size="sm" :disabled="disabled" title="将贴纸透明度恢复为 0%" @click="$emit('show-stickers')"
         >
           贴纸完全透明，点击显示
@@ -40,10 +40,10 @@
         <span v-else-if="item.scanError" class="problem">{{ item.scanError }}</span>
         <span v-else-if="item.scanned || item.regions.length">{{ item.regions.length }} 处打码 · 请复核</span>
         <linshe-button
-          v-if="item.regions.length" variant="link" size="sm" :disabled="disabled"
-          @click="$emit('remove-region', -1)"
+          v-if="item.regions.length || item.removed.length" variant="link" size="sm" :disabled="disabled"
+          @click="item.removed.length ? $emit('restore-region') : $emit('remove-region', -1)"
         >
-          撤销
+          {{ item.removed.length ? '恢复' : '撤销' }}
         </linshe-button>
       </template>
       <linshe-button
@@ -68,12 +68,10 @@ import { copyErrorMessage, copyPng, withComments } from '../utils/momentExport/b
 
 const props = defineProps({
   item: { type: Object, required: true },
-  options: { type: Object, required: true },
-  sticker: Object,
   disabled: Boolean,
   copyBlocked: String,
 })
-const emit = defineEmits(['locate', 'add-region', 'remove-region', 'finish-selection', 'show-stickers'])
+const emit = defineEmits(['locate', 'add-region', 'remove-region', 'restore-region', 'start-selection', 'show-stickers', 'scroll-end'])
 const toast = inject('toast')
 const viewport = ref(null), stage = ref(null), media = ref(null), editing = ref(false)
 const dimensions = ref(''), error = ref(''), drag = ref(null)
@@ -81,11 +79,10 @@ const currentCanvas = shallowRef(null), copying = ref(false)
 let lastUrl, originalPhoto, renderedKey, version = 0
 watch(() => props.item.key, () => { drag.value = null; editing.value = false })
 
-watch(() => [props.item, props.options, props.sticker], async () => {
+watch(() => props.item, async item => {
   const ticket = ++version
   currentCanvas.value = null
   error.value = ''
-  const { item, options, sticker } = props
   try {
     if (lastUrl !== item.url) {
       lastUrl = item.url
@@ -93,10 +90,10 @@ watch(() => [props.item, props.options, props.sticker], async () => {
     }
     const source = await originalPhoto
     if (ticket !== version) return
-    const photo = paintRegions(source, item.regions, options, item.seed, sticker)
+    const photo = paintRegions(source, item)
     const result = item.mode === 'photo' && photo
       ? { canvas: photo, media: { x: 0, y: 0, w: 1, h: 1 } }
-      : await renderCard(withComments(item), photo, options.limitHeight)
+      : await renderCard(withComments(item), photo)
     await nextTick()
     if (ticket !== version) return
     media.value = result.media
@@ -137,15 +134,22 @@ async function copyCurrent() {
   }
 }
 
-let initialBoxes
 function toggleEditing() {
   editing.value = !editing.value
-  if (editing.value) {
-    initialBoxes = new Set(props.item.boxes)
-  } else if (props.item.boxes.some(box => box.manual && !initialBoxes.has(box))) {
-    // Recheck the unmasked photo once per edit, never after a deletion alone.
-    emit('finish-selection', originalPhoto)
-  }
+  if (editing.value) emit('start-selection')
+}
+
+function atEnd(el) {
+  return el.scrollHeight - el.clientHeight - el.scrollTop <= 1
+}
+let lastTop = 0
+function onPreviewScroll({ currentTarget: el }) {
+  if (el.scrollTop > lastTop && atEnd(el)) emit('scroll-end')
+  lastTop = el.scrollTop
+}
+function onPreviewWheel(event) {
+  // Short images never fire a scroll event. A downward wheel still reaches the comments.
+  if (event.deltaY > 0 && !event.ctrlKey && atEnd(viewport.value)) emit('scroll-end')
 }
 
 function position(b) {
@@ -185,8 +189,8 @@ function finish(e) {
 .stage :deep(canvas) { display:block; width:100%; height:auto; border-radius:var(--radius-sm); }
 .pending { opacity:0.45; }
 .surface { position:absolute; cursor:crosshair; touch-action:none; user-select:none; }
-.region { position:absolute; outline:2px solid var(--accent); pointer-events:none; display:flex; justify-content:flex-end; align-items:flex-start; }
-.region > * { pointer-events:auto; transform:translate(25%,-25%); }
+.region { position:absolute; outline:2px solid var(--accent); pointer-events:none; }
+.region > * { position:absolute; top:-6px; right:-6px; pointer-events:auto; }
 .draft { background:rgba(var(--accent-rgb),0.35); }
 .problem { font-size:var(--fs-sm); color:var(--danger); margin:auto; }
 @media (max-width: 840px) { .viewport { flex:auto; max-height:60dvh; } }

@@ -14,6 +14,7 @@ import { characterLoraActor } from './characterLoraPrompt.js';
 import { polishStudioPrompt, getStudioPolishContext, generateStudioClothing, splitStudioTags, studioPoseTags } from './photoStudioPolish.js';
 import { generateImage, getLastWorkflowMode } from './imageSkill.js';
 import { uploadImage } from './comfyClient.js';
+import { comfyConnectionMessage, comfyHttpMessage } from './imageServiceHealth.js';
 import { saveBase64Image } from './imagePaths.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { createPhotoStudioFinishService } from './photoStudioFinish.js';
@@ -69,10 +70,10 @@ export async function photoStudioCapability() {
     const workflow = await fs.readFile(workflowPath, 'utf8');
     if (!/anima_(?:base|turbo)/i.test(workflow)) throw new Error('当前默认工作流未检测到 Anima 模型');
     const response = await fetch(`${config.comfyui.url}/queue`, { signal: AbortSignal.timeout(5000) });
-    if (!response.ok) throw new Error(`ComfyUI HTTP ${response.status}`);
+    if (!response.ok) throw new Error(comfyHttpMessage(response.status));
     return { available: true, engine: `Anima · ${config.workflow?.mode || 'turbo'}`, error: null };
   } catch (error) {
-    return { available: false, engine: 'Anima', error: `默认 Anima 暗房未就绪：${error.message}` };
+    return { available: false, engine: 'Anima', error: comfyConnectionMessage(error) || `默认 Anima 暗房未就绪：${error.message}` };
   }
 }
 

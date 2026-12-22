@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { photoStudioDimensions } from './photoStudioWorkflow.js';
 import { PRO_WORKFLOW, resolveCustomWorkflowPath } from './workflowTemplates.js';
+import { selectAnimaModel, usesDefaultAnimaModel } from './animaModels.js';
 import { isPhotoStudioRig } from '../shared/photoStudioRig.js';
 import { isLoopbackUrl } from './imageServiceHealth.js';
 
@@ -19,7 +20,6 @@ const modelSha256 = '97542346a658d23ca65368b568aa9aaf2486ccda8942612983aaffdc986
 export const pose3DCapabilityResult = (error = null, needsPatch = false) => ({
   available: !error, error, ...(needsPatch && { modelUrl, modelDirectory }),
 });
-const baseUnet = 'anima_baseV10.safetensors';
 const maxPngBytes = 4 * 1024 * 1024;
 const pngHeader = 'data:image/png;base64,';
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -168,9 +168,9 @@ function baseModels(workflow) {
     if (typeof name !== 'string' || !name.endsWith('.safetensors')) throw new Error(`Base 工作流的 ${type} 模型无效`);
     return [type, name];
   }));
-  if (models.UNETLoader !== baseUnet || modelLink(workflow).source.type !== 'UNETLoader'
+  if (!selectAnimaModel('base', [models.UNETLoader]) || modelLink(workflow).source.type !== 'UNETLoader'
     || !['图片的宽', '图片的长'].every(title => workflow.nodes.some(node => node.type === 'PrimitiveInt' && node.title === title))) {
-    throw new Error(`Base 工作流必须使用 ${baseUnet} 和标准画幅节点`);
+    throw new Error('Base 工作流必须使用 Anima Base 1.0 BF16 或 Bedovyy INT8 和标准画幅节点');
   }
   return models;
 }
@@ -272,6 +272,9 @@ async function inspectPose3D(check, filename) {
     return pose3DCapabilityResult(`未找到 ${POSE_3D_MODEL}`, true);
   }
   const inputs = { UNETLoader: 'unet_name', CLIPLoader: 'clip_name', VAELoader: 'vae_name' };
+  if (usesDefaultAnimaModel('base', models.UNETLoader)) {
+    models.UNETLoader = selectAnimaModel('base', info.UNETLoader?.input?.required?.unet_name?.[0]) ?? models.UNETLoader;
+  }
   const missing = Object.entries(models).filter(([type, name]) => !offers(info[type], inputs[type], name)).map(([, name]) => name);
   if (missing.length) return pose3DCapabilityResult(`ComfyUI 缺少 Base 工作流模型：${missing.join('、')}`);
   return (await verifyLocalPatch(check, signal)) ?? pose3DCapabilityResult();
@@ -279,7 +282,8 @@ async function inspectPose3D(check, filename) {
 
 export function applyPose3DWorkflow(workflow, { image, strength }) {
   const { sampler, slot, link, source } = modelLink(workflow);
-  if (findOne(workflow, 'UNETLoader').widgets_values?.[0] !== baseUnet) throw new Error('3D 拍摄需要 Anima Base UNET');
+  const unet = findOne(workflow, 'UNETLoader').widgets_values?.[0];
+  if (!selectAnimaModel('base', [unet])) throw new Error('3D 拍摄需要 Anima Base UNET');
   let nodeId = Math.max(workflow.last_node_id || 0, ...workflow.nodes.map(node => node.id));
   let linkId = Math.max(workflow.last_link_id || 0, ...workflow.links.map(value => value[0]));
   const node = (type, inputs, output, widgets_values, x, y) => {

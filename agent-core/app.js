@@ -8,7 +8,8 @@ import { readFileSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import net from 'node:net';
 import { createHash } from 'node:crypto';
-import { config, autoDetectWorkflowMode } from './src/config.js';
+import { config } from './src/config.js';
+import { ensureComfyObjectInfo, initWorkflowModeDetection } from './src/services/comfyClient.js';
 import { getDb, closeDb } from './src/db/index.js';
 import { getSetting } from './src/db/settings.js';
 import { githubTransport } from './src/services/githubTransport.js';
@@ -379,8 +380,8 @@ if (await portIsServing(config.port)) {
 // 检查并准备自动抠图模型，不阻塞 API 启动；缺失时立即后台下载。
 startBackgroundRemovalModelSetup();
 
-// 初始化时根据 ComfyUI/models/diffusion_models 下的模型自动检测工作流模式（仅首次执行一次）
-autoDetectWorkflowMode();
+// 等数据库配置加载后再使用 ComfyUI 的模型清单，兼容服务稍晚启动的情况。
+initWorkflowModeDetection();
 
 // 初始化角色名称注册表（交叉引用检索）
 refreshCharSearch();
@@ -447,7 +448,7 @@ startItemScheduler();
 restoreInitJob();  // 恢复未完成的初始化向导（断点续跑）
 startTownScheduler();
 startTownNpcStockScheduler(); // 货架：后台 3 天换货 + 预生成图标
-startImageServiceHealth();
+startImageServiceHealth(ensureComfyObjectInfo);
 
 // 先启动 HTTP 服务，向量检查异步进行
 const server = app.listen(config.port, () => {

@@ -281,9 +281,6 @@ onUnmounted(() => {
   color: var(--accent);
   font-weight: 600;
 }
-.nav-item.active .nav-label {
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
-}
 
 .nav-label {
   min-width: 0;

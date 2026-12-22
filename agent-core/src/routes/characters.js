@@ -447,7 +447,11 @@ router.put('/:id', (req, res) => {
   const { name, display_name, base_prompt, emotion_baseline, avatar_path, chat_bg_path, moments_disabled, proactive_disabled, events_disabled, custom_workflow, loras, artist_override } = req.body;
   const updates = [], params = [];
   if (name !== undefined) { updates.push('name = ?'); params.push(name); }
-  if (display_name !== undefined) { updates.push('display_name = ?'); params.push(display_name); }
+  if (display_name !== undefined) {
+    // Only invalidate generated translations when the source name actually changes.
+    updates.push("translated_names = CASE WHEN display_name = ? THEN translated_names ELSE '{}' END", 'display_name = ?');
+    params.push(display_name, display_name);
+  }
   // 纯外观修改判定：short_prompt（裁剪/LLM 浓缩）与日程模板人格都只取「## 你的外观」
   // 之前的文本，标题前正文与角色名都未变时，跳过重裁/重优化与日程重生成标记
   let appearanceOnlyEdit = false;

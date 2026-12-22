@@ -29,17 +29,17 @@
       <span class="mh-chip">{{ consolidationLabel }}</span>
     </div>
 
-    <ul v-if="mode !== 'compact' && issues.length" class="mh-issues">
+    <TransitionGroup v-if="mode !== 'compact'" tag="ul" name="mh-issue" class="mh-issues">
       <li v-for="issue in issues" :key="issue.code" :class="`is-${issue.level}`">
         <div class="mh-issue-heading">
           <span class="mh-issue-title">{{ issue.title }}</span>
-          <slot v-if="issue.code === 'embed-failed'" name="retry-failed" />
+          <slot v-if="issue.code === 'embed-failed'" name="retry-failed" :failed-ids="issue.failedIds" />
         </div>
         <span class="mh-issue-detail">{{ issue.detail }}</span>
         <span v-if="issue.where && issue.code !== 'embed-failed'" class="mh-issue-where">处置：{{ issue.where }}</span>
       </li>
-    </ul>
-    <p v-else-if="mode !== 'compact' && health" class="mh-ok">各环节都已就绪，记忆可以正常写入、整理与召回。</p>
+    </TransitionGroup>
+    <p v-if="mode !== 'compact' && health && !issues.length" class="mh-ok">各环节都已就绪，记忆可以正常写入、整理与召回。</p>
 
     <p v-if="error" class="mh-error">{{ error }}</p>
   </section>
@@ -170,6 +170,10 @@ onMounted(load)
 }
 
 .mh-issues { list-style: none; margin: 11px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mh-issues:empty { display: none; }
+.mh-issue-enter-active, .mh-issue-leave-active { transition: opacity var(--dur-interaction) var(--ease-standard); }
+.mh-issue-enter-from, .mh-issue-leave-to { opacity: 0; }
+.mh-issue-leave-active { pointer-events: none; }
 .mh-issues li {
   --mh-issue-tone: var(--fun-neutral);
   border-radius: var(--radius-md);

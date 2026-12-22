@@ -272,8 +272,11 @@ router.post('/test-style', async (req, res) => {
     try {
       ({ prompt, loras: sceneLoras, characterLoraActors } = await generateStudioScenePrompt(freeScene, { explicitCharacters, angelReference }));
     } catch (err) {
-      console.error('[test-style] scene prompt generation error:', err.message);
-      return finish({ success: false, error: '提示词生成失败: ' + err.message }, 500);
+      const error = err.message === 'fetch failed'
+        ? '生成提示词时连不上语言模型。请先测试语言模型连接，图片尚未提交生成。'
+        : '提示词生成失败：' + err.message;
+      console.error('[test-style]', error);
+      return finish({ success: false, error }, 500);
     }
     generatedPrompt = prompt;
     send('prompt', { generatedPrompt, stage: 'preparing' });

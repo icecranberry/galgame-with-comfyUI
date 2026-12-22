@@ -20,7 +20,7 @@ export async function detectRegions(photo, signal) {
   return regions.map(box => {
     const x = clamp((box.x - dx - box.w * 0.1) / w), y = clamp((box.y - dy - box.h * 0.1) / h)
     const right = clamp((box.x - dx + box.w * 1.1) / w), bottom = clamp((box.y - dy + box.h * 1.1) / h)
-    return { x, y, w: right - x, h: bottom - y, part: box.part }
+    return { x, y, w: right - x, h: bottom - y, part: box.part, score: box.score }
   }).filter(box => box.w > 0 && box.h > 0)
 }
 
@@ -50,8 +50,9 @@ function paintStickers(ctx, { x, y, w, h }, sticker, options, seed) {
   }
 }
 
-export function paintRegions(photo, regions, options, seed, sticker) {
-  if (!photo || !regions.length) return photo
+export function paintRegions(photo, item) {
+  if (!photo || !item?.regions.length) return photo
+  const { regions, mask: options, seed } = item
   const { width, height } = photo
   const out = canvasOf(width, height)
   const ctx = out.getContext('2d')
@@ -64,6 +65,7 @@ export function paintRegions(photo, regions, options, seed, sticker) {
   })
   if (options.style === 'sticker') {
     // Draw only the PNGs over the original. Transparent pixels and gaps stay untouched.
+    const sticker = options.sticker?.image
     if (!sticker) throw new Error('请先添加 PNG 贴纸')
     ctx.save()
     ctx.globalAlpha = 1 - clamp((options.transparency ?? 0) / 100)

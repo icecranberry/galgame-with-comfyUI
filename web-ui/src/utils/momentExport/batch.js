@@ -20,7 +20,7 @@ export function copyCard(raw, url, draft) {
     post.comments = []
     const photo = url ? await loadPhoto(url) : null
     const prepared = draft?.applyMask ? draft.applyMask(photo) : photo
-    return (await renderCard(post, prepared, draft?.limitHeight)).canvas
+    return (await renderCard(post, prepared)).canvas
   })
 }
 
@@ -31,61 +31,123 @@ export function withComments(item) {
 
 // Send the union of selected comments once, even when different photos use
 // different subsets. Cache translations only for the lifetime of this dialog.
-async function translate(items, language, cache, signal) {
-  const { post } = items[0]
+async function prepareVersions(group, cache, signal, onTranslate) {
+  const { post } = group[0].item
+  const versions = new Map([['zh', post]])
+  // Keep the original language set and comment union on file-write retries.
+  const targets = ['ja', 'en'].filter(lang => group.some(job => job.targets.has(lang)))
+  if (!group.some(job => job.wanted.some(lang => targets.includes(lang)))) return { versions }
+  const items = group.filter(job => targets.some(lang => job.targets.has(lang))).map(job => job.item)
   const comments = post.comments.filter(c => items.some(item => item.commentIds.has(c.id)))
-  const lines = []
-  if (post.text) lines.push({ speaker: post.name, text: post.text })
-  for (const c of comments) lines.push({ speaker: c.to ? `${c.name} 回复 ${c.to}` : c.name, text: c.text })
-  if (!lines.length) return post
-  const key = JSON.stringify([post.id, language, lines, comments.map(c => c.id)])
-  if (cache.has(key)) return cache.get(key)
-  const { texts } = await request('/moments/export/translate', { method: 'POST', body: { language, lines }, signal })
-  const translated = {
-    ...post, text: post.text ? texts[0] : '',
-    comments: comments.map((c, i) => ({ ...c, text: texts[i + Number(!!post.text)] })),
+  const lines = comments.map(c => c.text)
+  if (post.text) lines.unshift(post.text)
+  const key = JSON.stringify([post.id, targets, lines])
+  let translations = cache.get(key)
+  if (lines.length && !translations) {
+    onTranslate(targets)
+    try {
+      const result = await request('/moments/export/translate', {
+        method: 'POST', body: { languages: targets, lines }, signal,
+      })
+      translations = result.translations
+      cache.set(key, translations)
+    } catch (err) {
+      signal.throwIfAborted()
+      return { versions, failure: err.message }
+    }
   }
-  cache.set(key, translated)
-  return translated
+  for (const lang of targets) {
+    const texts = translations?.[lang] || []
+    versions.set(lang, {
+      ...post, text: post.text ? texts[0] : '',
+      comments: comments.map((c, i) => ({ ...c, text: texts[i + Number(!!post.text)] })),
+    })
+  }
+  return { versions }
 }
 
-export async function exportBatch({ jobs, directory, options, sticker, cache, signal, progress, only }) {
+// Resolve names once for the finished cards. Character IDs distinguish identical display names.
+async function applyNames(prepared, signal, progress) {
+  const uses = new Map()
+  const targets = new Set()
+  for (const entry of prepared) {
+    for (const [lang, post] of entry.versions) {
+      if (lang === 'zh') continue
+      targets.add(lang)
+      const register = (person, field, id) => {
+        const key = id ?? person[field]
+        if (!uses.has(key)) uses.set(key, [])
+        uses.get(key).push({ entry, lang, person, field })
+      }
+      register(post, 'name', post.characterId)
+      for (const c of post.comments) {
+        register(c, 'name', c.characterId)
+        if (c.to) register(c, 'to', c.toCharacterId)
+      }
+    }
+  }
+  if (!uses.size) return
+  progress(0, '核对译名')
+  const roster = [...uses.keys()]
+  for (let i = 0; i < roster.length; i += 128) {
+    const people = roster.slice(i, i + 128)
+    try {
+      const { names } = await request('/moments/export/names', {
+        method: 'POST', body: { languages: [...targets], people }, signal,
+      })
+      people.forEach((key, index) => {
+        for (const { lang, person, field } of uses.get(key)) person[field] = names[index][lang]
+      })
+    } catch (err) {
+      signal.throwIfAborted()
+      for (const key of people) {
+        for (const { entry, lang } of uses.get(key)) {
+          entry.versions.delete(lang)
+          entry.failure = err.message
+        }
+      }
+    }
+  }
+}
+
+export async function exportBatch({ jobs, directory, options, cache, signal, progress, only }) {
   // A retry keeps the original directory layout, even when just one format failed.
   const variants = [...new Set(jobs.flatMap(job => job.variants))]
   const output = await createOutput(directory, options, variants)
   const grouped = new Map()
   for (const { item, variants: outputs } of jobs) {
+    // Reserve even successful siblings so retrying a collision keeps its original name.
+    const targets = new Map(outputs.map(lang => [lang, output.reserve(item.post, item.index, lang)]))
     const wanted = only ? outputs.filter(lang => only.some(e => e.item === item && e.lang === lang)) : outputs
-    if (!wanted.length) continue
     if (!grouped.has(item.post.id)) grouped.set(item.post.id, [])
-    grouped.get(item.post.id).push({ item, wanted })
+    grouped.get(item.post.id).push({ item, wanted, targets })
   }
   let saved = 0
   const errors = []
   try {
-    for (const group of grouped.values()) {
+    const active = [...grouped.values()].filter(group => group.some(job => job.wanted.length))
+    const prepared = []
+    for (const group of active) {
       signal.throwIfAborted()
-      const original = group[0].item.post
-      const versions = new Map([['zh', original]])
-      for (const lang of variants) {
-        if (lang === 'zh' || lang === 'photo') continue
-        const cards = group.filter(job => job.wanted.includes(lang)).map(job => job.item)
-        if (!cards.length) continue
-        progress(saved, '翻译' + languages[lang])
-        try { versions.set(lang, await translate(cards, lang, cache, signal)) }
-        catch (err) {
-          signal.throwIfAborted()
-          for (const item of cards) errors.push({ item, lang, reason: err.message })
-        }
-      }
-      for (const { item, wanted } of group) {
+      const result = await prepareVersions(group, cache, signal, targets => {
+        progress(0, `翻译${targets.map(lang => languages[lang]).join('、')}（${prepared.length + 1}/${active.length}）`)
+      })
+      prepared.push({ group, ...result })
+    }
+    await applyNames(prepared, signal, progress)
+    for (const { group, versions, failure } of prepared) {
+      for (const { item, wanted, targets } of group) {
         signal.throwIfAborted()
-        const ready = wanted.filter(lang => lang === 'photo' || versions.has(lang))
+        const ready = []
+        for (const lang of wanted) {
+          if (lang === 'photo' || versions.has(lang)) ready.push(lang)
+          else errors.push({ item, lang, reason: failure })
+        }
         if (!ready.length) continue
         let photo
         try {
           const source = item.url ? await loadPhoto(item.url) : null
-          photo = paintRegions(source, item.regions, options, item.seed, sticker)
+          photo = paintRegions(source, item)
         } catch (err) {
           for (const lang of ready) errors.push({ item, lang, reason: err.message })
           continue
@@ -96,9 +158,9 @@ export async function exportBatch({ jobs, directory, options, sticker, cache, si
             let canvas = photo
             if (lang !== 'photo') {
               const post = withComments({ ...item, post: versions.get(lang) })
-              canvas = (await renderCard(post, photo, options.limitHeight, lang)).canvas
+              canvas = (await renderCard(post, photo, lang)).canvas
             }
-            await output.save(original, item.index, lang, canvas, signal)
+            await output.save(targets.get(lang), canvas, signal)
             progress(++saved, '导出中')
           } catch (err) {
             signal.throwIfAborted()

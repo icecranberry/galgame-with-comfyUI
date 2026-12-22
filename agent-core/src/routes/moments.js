@@ -225,6 +225,7 @@ function readComments(db, nickname, ids) {
     SELECT mc.*,
       CASE WHEN mc.author_type = 'character' THEN c.display_name ELSE NULL END AS char_display_name,
       CASE WHEN mc.author_type = 'character' THEN c.avatar_path ELSE NULL END AS char_avatar_path,
+      rc.id AS reply_to_character_id,
       CASE WHEN rt.id IS NOT NULL
         THEN CASE WHEN rt.author_type = 'character' THEN rc.display_name ELSE ? END
         ELSE NULL END AS reply_to_name,

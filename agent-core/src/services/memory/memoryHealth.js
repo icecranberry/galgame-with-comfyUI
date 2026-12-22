@@ -44,10 +44,11 @@ export async function memoryHealth() {
       SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
       SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END) AS archived,
       SUM(CASE WHEN status = 'superseded' THEN 1 ELSE 0 END) AS superseded,
-      SUM(CASE WHEN embedding_state = 'failed' THEN 1 ELSE 0 END) AS failed,
+      json_group_array(id) FILTER (WHERE embedding_state = 'failed') AS failedIds,
       SUM(CASE WHEN embedding_state IN ('stale', 'pending') THEN 1 ELSE 0 END) AS reindexPending
     FROM memory_fragments
   `).get() || {};
+  const failedIds = JSON.parse(counts.failedIds);
   const indexJobs = db.prepare(`
     SELECT
       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
@@ -88,13 +89,14 @@ export async function memoryHealth() {
         where: '确认随主服务一起启动了 vector-service',
       });
     }
-    if (Number(counts.failed) > 0) {
+    if (failedIds.length > 0) {
       issues.push({
         level: 'warn',
         code: 'embed-failed',
-        title: `${counts.failed} 条记忆的向量索引失败`,
-        detail: '通常是索引当时向量服务或嵌入服务不可用。现在会自动重试 3 次，仍失败的可手动重试。',
-        where: '本页「重建索引」/「重试失败任务」',
+        title: `${failedIds.length} 条记忆的向量索引失败`,
+        failedIds,
+        detail: '向量服务或嵌入服务可能暂时不可用。自动重试后仍失败的，可手动重试或跳过。跳过只清除失败记录，保留记忆原文。',
+        where: '本页「立即重试」或「跳过」',
       });
     }
     if (!consolidation.hasState) {
@@ -147,7 +149,7 @@ export async function memoryHealth() {
       active: Number(counts.active) || 0,
       archived: Number(counts.archived) || 0,
       superseded: Number(counts.superseded) || 0,
-      embeddingFailed: Number(counts.failed) || 0,
+      embeddingFailed: failedIds.length,
       reindexPending: Number(counts.reindexPending) || 0,
       indexJobsPending: Number(indexJobs.pending) || 0,
       indexJobsFailed: Number(indexJobs.failed) || 0,

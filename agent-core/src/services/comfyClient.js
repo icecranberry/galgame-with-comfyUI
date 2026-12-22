@@ -2,10 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
-import { config } from '../config.js';
+import { config, autoDetectWorkflowMode } from '../config.js';
 import { withImageGpu } from './speechGpu.js';
 import { isApiWorkflow, attachPngWorkflow } from './imageWorkflowMetadata.js';
 import { ANIMA_REMAP } from './animaRemap.js';
+import { selectAnimaModel, usesDefaultAnimaModel } from './animaModels.js';
+import { COMFY_INVALID_RESPONSE, comfyConnectionMessage, comfyHttpMessage, isLoopbackUrl } from './imageServiceHealth.js';
 
 const getBase = () => config.comfyui.url.replace(/\/+$/, '');
 const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 小时，WebSocket 与轮询兜底共用
@@ -15,16 +17,27 @@ const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 小时，WebSocket 与轮询�
 let objectInfoCache = null;   // 完整响应，含 input/output/meta 等，供未来扩展使用
 let widgetSlotMap = null;     // Map<nodeType, [{name, slot}]>  所有 widget 输入的位置
 let pollingTimer = null;
+let objectInfoRequest = null;
+let defaultModels = null;
+let detectWorkflowMode = false;
+
+function unetFiles(info) {
+  return info?.UNETLoader?.input?.required?.unet_name?.[0];
+}
+
+// /object_info 的首次响应和数据库初始化可能以任意顺序完成。
+export function initWorkflowModeDetection() {
+  detectWorkflowMode = true;
+  // 远程服务就绪之前，不用本机启动器目录推断它的工作流。
+  if (objectInfoCache || isLoopbackUrl(getBase())) autoDetectWorkflowMode(unetFiles(objectInfoCache));
+}
 
 /**
  * 从 ComfyUI 获取所有已注册节点的完整 input schema。
  * 用于解析紧凑格式 workflow（如 aki-v2）中省略的 widget 输入。
  */
-async function fetchObjectInfo() {
-  const url = `${getBase()}/object_info`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`object_info returned ${res.status} (url: ${url})`);
-  return res.json();
+async function fetchObjectInfo(base) {
+  return fetchComfy(`${base}/object_info`, { signal: AbortSignal.timeout(10_000) });
 }
 
 /** 判断 object_info 中的类型是否为连接类型（非 widget）*/
@@ -67,35 +80,54 @@ function buildWidgetSlotMap(objectInfo) {
   return map;
 }
 
-/** 启动后台轮询，直到成功获取 object_info */
-function startObjectInfoPolling() {
-  if (pollingTimer) return;
+// 首次上线复用启动探测。断线重连后强制刷新一次，成功前保留同一地址的可用缓存。
+export function ensureComfyObjectInfo({ refresh = false } = {}) {
+  if (objectInfoRequest || (objectInfoCache && !refresh)) return;
+  clearTimeout(pollingTimer);
+  const base = getBase();
+  const request = fetchObjectInfo(base).then(info => {
+    // URL / TLS 重置后，即使地址相同也不使用上一轮的响应。
+    if (objectInfoRequest !== request) return;
+    const files = unetFiles(info);
+    if (!Array.isArray(files)) throw new Error('UNETLoader 模型列表尚未就绪');
+    widgetSlotMap = buildWidgetSlotMap(info);
+    objectInfoCache = info;
+    defaultModels = {
+      url: base,
+      base: selectAnimaModel('base', files),
+      turbo: selectAnimaModel('turbo', files),
+    };
+    if (detectWorkflowMode) autoDetectWorkflowMode(files);
+    console.log(`[comfyClient] 已缓存 ${Object.keys(info).length} 种节点，Base: ${defaultModels.base || '沿用模板'}，Turbo: ${defaultModels.turbo || '沿用模板'}`);
+  }).catch(err => {
+    if (objectInfoRequest !== request) return;
+    console.log(`[comfyClient] ${err.message} 30 秒后自动重试读取节点定义。`);
+    pollingTimer = setTimeout(ensureComfyObjectInfo, 30_000, { refresh });
+    pollingTimer.unref();
+  }).finally(() => {
+    if (objectInfoRequest === request) objectInfoRequest = null;
+  });
+  objectInfoRequest = request;
+}
 
-  const poll = async () => {
-    try {
-      console.log('[comfyClient] 以夜色为墨、星屑为媒。画阵「千门列相」，展卷！（正在读取 ComfyUI 节点定义 /object_info）');
-      const info = await fetchObjectInfo();
-      objectInfoCache = info;
-      widgetSlotMap = buildWidgetSlotMap(info);
-      console.log(`[comfyClient] 节点阵列已就位。已缓存 ${Object.keys(info).length} 种节点（${(JSON.stringify(info).length/1024).toFixed(0)} KB），其中 ${widgetSlotMap.size} 种带控件`);
-      // 成功后清除定时器
-      if (pollingTimer) {
-        clearInterval(pollingTimer);
-        pollingTimer = null;
-      }
-    } catch (err) {
-      console.log(`[comfyClient] 无法读取节点定义（/object_info），30 秒后重试｜${err.message}`);
-    }
-  };
-
-  poll(); // 立即尝试一次
-  pollingTimer = setInterval(poll, 30_000);
-  // 后台探测不应阻止进程退出（否则测试进程会被该定时器吊住）
-  pollingTimer.unref();
+// 首张图可能赶上启动或重连探测。只等正在进行的请求，不等下一轮重试，也不另发请求。
+export async function waitForComfyStartup(signal) {
+  if (!objectInfoRequest) return;
+  if (!signal) return objectInfoRequest;
+  // 探测本身有 10 秒超时。取消一张图只结束它自己的等待。
+  signal.throwIfAborted();
+  await new Promise(resolve => {
+    signal.addEventListener('abort', resolve, { once: true });
+    objectInfoRequest.then(() => {
+      signal.removeEventListener('abort', resolve);
+      resolve();
+    });
+  });
+  signal.throwIfAborted();
 }
 
 // 模块加载时启动轮询
-startObjectInfoPolling();
+ensureComfyObjectInfo();
 
 // ── 紧凑格式硬编码兜底（object_info 不可用时的最后防线）──
 
@@ -390,19 +422,9 @@ function getTitle(node) {
  * 例如模型缺失 → 建议切换工作流模式或补全模型文件
  */
 function formatComfyUIError(errText, status) {
-  // 405 特判：Windows 上 localhost 可能解析到 IPv6 或被代理拦截
-  if (status === 405) {
-    const currentUrl = config.comfyui.url || '未配置';
-    const usingLocalhost = currentUrl.includes('localhost');
-    const hint = usingLocalhost
-      ? '\n注意: 当前使用 localhost，Windows 上可能优先解析到 IPv6 (::1) 导致 POST 失败\n  建议前往设置页将 ComfyUI 地址改为 http://127.0.0.1:8188'
-      : `\n当前地址: ${currentUrl}\n  请检查 ComfyUI 是否正常启动，端口是否正确`;
-    return `ComfyUI 连接失败 (405: Method Not Allowed)\n${hint}`;
-  }
-
   try {
     const data = JSON.parse(errText);
-    if (!data.node_errors) return `ComfyUI returned ${status}: ${errText.slice(0, 300)}`;
+    if (!data.node_errors) return data.error?.message || comfyHttpMessage(status);
 
     const missingModels = [];
     const nodeIssues = [];
@@ -435,7 +457,7 @@ function formatComfyUIError(errText, status) {
       lines.push('');
       lines.push('建议:');
       lines.push('  1. 前往网页的系统参数页的画师串 & 分辨率右下角切换工作流模式（turbo → base 或其他）');
-      lines.push(`  2. 下载缺失的模型文件放入 ComfyUI-aki-v3\\ComfyUI\\models\\diffusion_models即可自动识别`);
+      lines.push('  2. 将缺失的模型放入当前 ComfyUI 模型目录下的 diffusion_models 文件夹，使用 Desktop 时也可放入共享模型目录的同名文件夹。');
     }
 
     if (nodeIssues.length > 0) {
@@ -453,9 +475,9 @@ function formatComfyUIError(errText, status) {
       return `ComfyUI 工作流验证失败:\n${summary}`;
     }
   } catch {
-    // 解析失败，返回原始错误（截断）
+    // 代理可能返回 HTML 错误页，不将页面源码显示给用户。
   }
-  return `ComfyUI returned ${status}: ${errText.slice(0, 300)}`;
+  return comfyHttpMessage(status);
 }
 
 function escapeLiteralParentheses(text) {
@@ -492,10 +514,26 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview, onApiPrompt, base } = {}) {
+// 提交路径仅读取当前服务最近一次连接时选定的模型。
+function resolveDefaultUnet(workflow, mode, base) {
+  const selected = defaultModels?.url === base ? defaultModels[mode] : null;
+  if (!selected) return workflow;
+  const loaders = workflow.nodes.filter(node => node.type === 'UNETLoader');
+  const [loader] = loaders;
+  const current = loader?.widgets_values?.[0];
+  if (loaders.length !== 1 || selected === current || !usesDefaultAnimaModel(mode, current)) return workflow;
+  // 只替换本次提交的节点，保证 API 请求与图片内的工作流快照一致。
+  const updated = { ...loader, widgets_values: [selected, ...loader.widgets_values.slice(1)] };
+  return { ...workflow, nodes: workflow.nodes.map(node => node === loader ? updated : node) };
+}
+
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, onPreview, onApiPrompt, base = getBase(), wfMode } = {}) {
   signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
-  const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
+  let workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
+  if (!isSavedApiPrompt && (wfMode === 'base' || wfMode === 'turbo')) {
+    workflow = resolveDefaultUnet(workflow, wfMode, base);
+  }
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
   onApiPrompt?.(apiPrompt);
   const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, onPreview, base));
@@ -510,6 +548,29 @@ export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWo
     if (match) image.base64 = match[1] + attachPngWorkflow(Buffer.from(match[2], 'base64'), snapshot).toString('base64');
   }
   return result;
+}
+
+// 保留底层异常供排查，用户只看到可操作的提示。提交的 400 由工作流校验单独解析。
+async function fetchComfy(url, options, { workflow = false, image = false } = {}) {
+  try {
+    const response = await fetch(url, options);
+    if (!response.ok) {
+      const message = workflow && response.status === 400
+        ? formatComfyUIError(await response.text(), response.status)
+        : image && response.status === 404
+          ? 'ComfyUI 找不到生成的图片（HTTP 404）。请检查输出文件是否还在。'
+          : comfyHttpMessage(response.status);
+      throw Object.assign(new Error(message), { status: response.status });
+    }
+    if (response.headers?.get('content-type')?.includes('text/html')) throw new Error(COMFY_INVALID_RESPONSE);
+    return image ? await response.arrayBuffer() : await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error(COMFY_INVALID_RESPONSE, { cause: error });
+    if (error.status) throw error;
+    const message = comfyConnectionMessage(error, url);
+    if (!message) throw error;
+    throw Object.assign(new Error(message, { cause: error }), { comfyTransport: true });
+  }
 }
 
 async function cancelComfyPrompt(base, promptId) {
@@ -545,18 +606,12 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
   };
 
   // Once submitted, keep the response long enough to obtain the job ID for cancellation.
-  const res = await fetch(`${base}/api/prompt`, {
+  const data = await fetchComfy(`${base}/api/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }, { workflow: true });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(formatComfyUIError(errText, res.status));
-  }
-
-  const data = await res.json();
   if (data.error) {
     const msg = typeof data.error === 'string' ? data.error : JSON.stringify(data.error);
     throw new Error(msg);
@@ -770,36 +825,37 @@ export function wsProgressAndDownload(clientId, promptId, onProgress, { base = g
 
 // ── 从 history 下载生成的图片（含重试，处理 ComfyUI 写盘延迟）──
 
+async function downloadOutputs(outputs, base, signal) {
+  const images = [];
+  let downloadError;
+  for (const output of Object.values(outputs || {})) {
+    for (const img of output.images || []) {
+      try {
+        const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output', { base, signal });
+        images.push({ base64, filename: img.filename });
+      } catch (err) {
+        signal?.throwIfAborted();
+        downloadError = err;
+        console.error('[comfyClient] 下载图片失败', img.filename, err.message);
+      }
+    }
+  }
+  // 部分成功时继续交付可用图片。全部失败时，保留下载阶段的具体原因。
+  if (!images.length && downloadError) throw downloadError;
+  return images;
+}
+
 async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase(), signal } = {}) {
   let lastErr;
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
-      const res = await fetch(`${base}/history/${promptId}`, { signal });
-      const data = await res.json();
+      const data = await fetchComfy(`${base}/history/${promptId}`, { signal });
 
       if (data[promptId]) {
         const entry = data[promptId];
         assertHistoryNotInterrupted(entry.status);
-        const outputs = entry.outputs || {};
-        const images = [];
-
-        for (const [, output] of Object.entries(outputs)) {
-          if (output.images) {
-            for (const img of output.images) {
-              try {
-                const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output', { base, signal });
-                images.push({ base64, filename: img.filename });
-              } catch (e) {
-                signal?.throwIfAborted();
-                console.error(`[comfyClient] download failed: ${img.filename}`, e.message);
-              }
-            }
-          }
-        }
-
-        if (images.length > 0) {
-          return images;
-        }
+        const images = await downloadOutputs(entry.outputs, base, signal);
+        if (images.length) return images;
         // outputs 存在但没有 image 数据——可能是 ComfyUI 还在写盘
         lastErr = new Error('History entry exists but no images ready');
       } else {
@@ -827,11 +883,7 @@ async function downloadImagesFromHistory(promptId, retries = 3, { base = getBase
 export async function resumeComfyWorkflow(promptId, onProgress, { signal } = {}) {
   if (!/^[a-f0-9-]{36}$/i.test(promptId)) return null;
   const base = getBase();
-  async function getJson(route) {
-    const res = await fetch(base + route, { signal });
-    if (!res.ok) throw new Error(`ComfyUI resume HTTP ${res.status}`);
-    return res.json();
-  }
+  const getJson = route => fetchComfy(base + route, { signal });
   // Read the queue first: a job can move from there to history, never the other way around.
   const queue = await getJson('/queue');
   const queued = [...(queue.queue_running || []), ...(queue.queue_pending || [])].some(item => item[1] === promptId);
@@ -848,8 +900,7 @@ async function pollAndDownload(promptId, onProgress, { base, signal }) {
   const maxRetries = EXECUTION_TIMEOUT_MS / 1000, interval = 1000;
 
   for (let i = 0; i < maxRetries; i++) {
-    const res = await fetch(`${base}/history/${promptId}`, { signal });
-    const data = await res.json();
+    const data = await fetchComfy(`${base}/history/${promptId}`, { signal });
 
     if (data[promptId]) {
       const entry = data[promptId];
@@ -869,22 +920,7 @@ async function pollAndDownload(promptId, onProgress, { base, signal }) {
         continue;
       }
 
-      const outputs = entry.outputs || {};
-      const images = [];
-
-      for (const [, output] of Object.entries(outputs)) {
-        if (output.images) {
-          for (const img of output.images) {
-            try {
-              const base64 = await downloadImageAsBase64(img.filename, img.subfolder || '', img.type || 'output', { base, signal });
-              images.push({ base64, filename: img.filename });
-            } catch (e) {
-              signal?.throwIfAborted();
-              console.error(`[comfyClient] download failed: ${img.filename}`, e.message);
-            }
-          }
-        }
-      }
+      const images = await downloadOutputs(entry.outputs, base, signal);
 
       if (onProgress) {
         onProgress({ phase: 'done', promptId, imageCount: images.length, progress: 1 });
@@ -898,16 +934,14 @@ async function pollAndDownload(promptId, onProgress, { base, signal }) {
     await sleep(interval, undefined, { signal });
   }
 
-  throw new Error(`ComfyUI timeout (${maxRetries * interval / 1000}s) for prompt ${promptId}`);
+  throw new Error('等待 ComfyUI 返回图片超时。请先查看任务队列，确认是否仍在生成。');
 }
 
 export async function downloadImageAsBase64(filename, subfolder = '', type = 'output', { base = getBase(), signal } = {}) {
   const params = new URLSearchParams({ filename, type });
   if (subfolder) params.set('subfolder', subfolder);
   const url = `${base}/view?${params}`;
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-  const buffer = Buffer.from(await res.arrayBuffer());
+  const buffer = Buffer.from(await fetchComfy(url, { signal }, { image: true }));
   const ext = path.extname(filename).slice(1) || 'png';
   return `data:image/${ext};base64,${buffer.toString('base64')}`;
 }
@@ -921,12 +955,7 @@ export async function uploadImage(buffer, filename, { base = getBase(), signal, 
   form.append('image', new Blob([buffer], { type: contentType }), filename);
   form.append('type', 'input');
   form.append('overwrite', String(overwrite));
-  const res = await fetch(`${base}/upload/image`, { method: 'POST', body: form, signal });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Upload failed (${res.status}): ${errText.slice(0, 200)}`);
-  }
-  const data = await res.json();
+  const data = await fetchComfy(`${base}/upload/image`, { method: 'POST', body: form, signal });
   if (!overwrite && (data.type !== 'input' || data.subfolder !== '' || typeof data.name !== 'string'
     || !/^[a-zA-Z0-9][a-zA-Z0-9_. ()-]{0,180}\.png$/.test(data.name))) {
     throw new Error('ComfyUI 上传图片返回了无效的文件名或目录');
@@ -950,12 +979,9 @@ export function findLatestImageInFolder(folderPath, subfolder = 'bot') {
  * 清除缓存和轮询定时器，立即以新地址重新拉取 object_info。
  */
 export function restartComfyClient() {
+  objectInfoRequest = null;
   objectInfoCache = null;
+  defaultModels = null;
   widgetSlotMap = null;
-  if (pollingTimer) {
-    clearInterval(pollingTimer);
-    pollingTimer = null;
-  }
-  // 重新开始轮询（poll() 内部会立即尝试一次）
-  startObjectInfoPolling();
+  ensureComfyObjectInfo();
 }

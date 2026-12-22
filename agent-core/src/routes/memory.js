@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db/index.js';
 import { memorySky, readStar } from '../services/memory/memorySky.js';
 import { hybridSearch } from '../services/memorySearch.js';
-import { listActiveMemories, softDeleteMemory, memoryStats, reindexAllMemories, retryFailedIndexJobs, restoreArchivedMemory } from '../services/memory/memoryRepository.js';
+import { listActiveMemories, softDeleteMemory, memoryStats, reindexAllMemories, retryFailedIndexJobs, skipFailedIndexJobs, restoreArchivedMemory } from '../services/memory/memoryRepository.js';
 import { runConsolidationOnce } from '../services/memory/consolidationScheduler.js';
 import { getConsolidationConfig } from '../services/memory/memoryConfig.js';
 import { memoryHealth } from '../services/memory/memoryHealth.js';
@@ -140,6 +140,15 @@ router.post('/reindex', async (_req, res) => {
 
 router.post('/retry-failed', async (_req, res) => {
   try { res.json({ ok: true, ...(await retryFailedIndexJobs()) }); }
+  catch (error) { res.status(500).json({ ok: false, error: error.message }); }
+});
+
+router.post('/skip-failed', (req, res) => {
+  const { fragmentIds } = req.body || {};
+  if (!Array.isArray(fragmentIds) || !fragmentIds.length || !fragmentIds.every(id => Number.isSafeInteger(id) && id > 0)) {
+    return res.status(400).json({ ok: false, error: '请刷新记忆体检后再跳过' });
+  }
+  try { res.json({ ok: true, ...skipFailedIndexJobs(fragmentIds) }); }
   catch (error) { res.status(500).json({ ok: false, error: error.message }); }
 });
 
