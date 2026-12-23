@@ -519,7 +519,7 @@ onUnmounted(() => {
   color: rgba(58, 42, 26, 0.5);
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
-  animation: hint-bounce 1.6s ease-in-out infinite;
+  animation: hint-bounce 1.6s ease-in-out;
   transition: opacity 0.2s ease;
 }
 .scroll-hint:hover {

@@ -254,7 +254,7 @@
       </g>
     </g>
 
-    <!-- 固定粒子池：待机只见浮尘；开盖只发生一次克制的金屑喷发。 -->
+    <!-- 固定粒子池：蓄力时浮尘上升，开盖时金屑喷发一次。 -->
     <g class="dust-field">
       <circle
         v-for="(mote, index) in motes"
@@ -369,35 +369,21 @@ function diamondPath(size) {
 }
 .light-beam { transform-origin: 50% 100%; }
 
-/* ── 静候：箱体保持重量，只让环境、宝石与金属游光呼吸。 ── */
-.state-idle.is-ready .ambient-halo { animation: chest-ambient-ready 5.6s ease-in-out infinite; }
-.state-idle.is-ready .ground-light { animation: chest-ground-ready 5.6s ease-in-out infinite; }
-.state-idle.is-ready .lid-garnet,
-.state-idle.is-ready .lock-core { animation: chest-gem-ready 3.8s ease-in-out infinite; }
-.state-idle.is-ready .lid-sheen { animation: chest-sheen 7.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
-.state-idle.is-ready .lock-sheen { animation: chest-lock-sheen 7.2s cubic-bezier(0.2, 0.6, 0.3, 1) 0.18s infinite; }
+/* 就绪时金属高光扫过一次，随后靠常亮的微光提示可开启。 */
+.state-idle.is-ready .ambient-halo,
+.state-idle.is-ready .ground-light { opacity: 0.12; }
+.state-idle.is-ready .lid-sheen { opacity: 0; animation: chest-sheen 1.2s var(--ease-out); }
+.state-idle.is-ready .lock-sheen { opacity: 0; animation: chest-lock-sheen 1.2s var(--ease-out) 0.18s; }
 
-@keyframes chest-ambient-ready {
-  0%, 100% { opacity: 0.08; transform: scale(0.98); }
-  50% { opacity: 0.16; transform: scale(1.02); }
-}
-@keyframes chest-ground-ready {
-  0%, 100% { opacity: 0.08; transform: scaleX(0.94); }
-  50% { opacity: 0.16; transform: scaleX(1.02); }
-}
-@keyframes chest-gem-ready {
-  0%, 100% { filter: brightness(0.92); }
-  50% { filter: brightness(1.18); }
-}
 @keyframes chest-sheen {
-  0%, 62% { transform: translateX(-70px) rotate(12deg); opacity: 0; }
-  68% { opacity: 0.26; }
-  79%, 100% { transform: translateX(380px) rotate(12deg); opacity: 0; }
+  0% { transform: translateX(-70px) rotate(12deg); opacity: 0; }
+  35% { opacity: 0.26; }
+  100% { transform: translateX(380px) rotate(12deg); opacity: 0; }
 }
 @keyframes chest-lock-sheen {
-  0%, 64% { transform: translateX(-58px) rotate(14deg); opacity: 0; }
-  70% { opacity: 0.34; }
-  80%, 100% { transform: translateX(94px) rotate(14deg); opacity: 0; }
+  0% { transform: translateX(-58px) rotate(14deg); opacity: 0; }
+  38% { opacity: 0.34; }
+  100% { transform: translateX(94px) rotate(14deg); opacity: 0; }
 }
 
 /* ── 蓄力：机械张力取代连续摇晃，缝光和锁芯承担“正在处理”的语义。 ── */
@@ -576,7 +562,6 @@ function diamondPath(size) {
 /* ── 一次性粒子爆发。粒子固定在 DOM 中，opening 时飞出并完全消失。 ── */
 .dust-mote,
 .burst-particle { fill: #efc887; opacity: 0; transform-box: fill-box; transform-origin: center; }
-.state-idle.is-ready .dust-mote,
 .state-charging .dust-mote {
   animation: chest-dust var(--dur) ease-out var(--delay) infinite;
 }

@@ -568,7 +568,7 @@ function onBack() {
 .effect-time.urgent .effect-time-dot {
   background: var(--danger);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
-  animation: effect-pulse 1.6s ease-in-out infinite;
+  animation: effect-pulse 1.6s ease-in-out;
 }
 @keyframes effect-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }

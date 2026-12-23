@@ -2379,8 +2379,8 @@ function renderContent(text) {
 .wake-btn {
   background: linear-gradient(135deg, #6ee7a0 0%, #22b573 100%);
   box-shadow: 0 2px 8px rgba(34, 181, 115, 0.25);
-  /* 待机时每隔几秒抖一下，提示可以摇醒 */
-  animation: wake-nudge 3s ease-in-out infinite;
+  /* 入口出现时提示一次，点击叫醒后才持续摇动。 */
+  animation: wake-nudge 0.55s ease-in-out;
 }
 .wake-btn:hover {
   box-shadow: 0 4px 16px rgba(34, 181, 115, 0.35);
@@ -2394,14 +2394,13 @@ function renderContent(text) {
   50% { transform: rotate(12deg); }
   75% { transform: rotate(-8deg); }
 }
-/* 周期待机抖动：3s 一个周期，前 0.55s 抖动、其余时间静止 */
 @keyframes wake-nudge {
-  0%, 19%, 100% { transform: rotate(0deg); }
-  3% { transform: rotate(-14deg) scale(1.08); }
-  6% { transform: rotate(12deg) scale(1.08); }
-  9% { transform: rotate(-9deg) scale(1.08); }
-  13% { transform: rotate(7deg) scale(1.05); }
-  16% { transform: rotate(-3deg) scale(1.02); }
+  0%, 100% { transform: rotate(0deg); }
+  16% { transform: rotate(-14deg) scale(1.08); }
+  33% { transform: rotate(12deg) scale(1.08); }
+  49% { transform: rotate(-9deg) scale(1.08); }
+  71% { transform: rotate(7deg) scale(1.05); }
+  87% { transform: rotate(-3deg) scale(1.02); }
 }
 
 /* ── 发送按钮：圆形 + 渐变 + 发光 + 启停缓动 ── */

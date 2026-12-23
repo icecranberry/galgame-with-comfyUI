@@ -468,7 +468,7 @@ defineExpose({ open, close })
   letter-spacing: 0.06em;
   line-height: 1.6;
   box-shadow: 0 2px 0 rgba(var(--accent-rgb), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  animation: cel-waterflow 4s linear infinite;
+  animation: cel-waterflow 4s linear;
 }
 
 /* 徽标右侧引线：向右淡出 */
@@ -553,7 +553,7 @@ defineExpose({ open, close })
     var(--lb) 100%);
   background-size: 200% 100%;
   animation: cl-ink-lead 0.42s var(--ease-out) var(--ink-draw) backwards,
-    cel-waterflow 5s linear infinite;
+    cel-waterflow 5s linear;
 }
 
 /* 收锋：比主笔细，底边抬 1px 对齐主笔中线，向右淡出成飞白 */

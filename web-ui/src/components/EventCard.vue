@@ -807,7 +807,7 @@ watch(isExpired, (val) => {
 }
 .branch-card.is-latest {
   box-shadow: 0 8px 40px rgba(0,0,0,0.15), 0 0 0 3px rgba(var(--accent-rgb),0.35);
-  animation: highlight-pulse 2.5s ease-in-out infinite;
+  animation: highlight-pulse 2.5s ease-in-out;
 }
 @keyframes highlight-pulse {
   0%, 100% { box-shadow: 0 8px 40px rgba(0,0,0,0.15), 0 0 0 3px rgba(var(--accent-rgb),0.4); }

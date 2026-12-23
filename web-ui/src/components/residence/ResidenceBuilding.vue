@@ -421,7 +421,8 @@ onBeforeUnmount(() => {
 .floor-glow {
   stroke: var(--accent-2);
   filter: blur(var(--edge-width));
-  animation: expand-glow 2.4s var(--ease-standard) infinite;
+  opacity: 0;
+  animation: expand-glow 2.4s var(--ease-standard);
 }
 .floor-rim {
   stroke: var(--accent-hover);

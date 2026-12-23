@@ -246,7 +246,7 @@ N、R 卡背沿用工业徽记和角部准星。N 用炭黑与岩灰斜切色块
 1. 默认只动 `transform` / `opacity`；平面输入控件的悬停、聚焦与失焦允许仅对 `border-color` 做 `--dur-interaction`（0.3 秒）/ `--ease-standard` 过渡，底色与尺寸不变。时长用 `--dur-*`，缓动用 `--ease-*`（弹性一律 `--ease-spring`）
 2. 入场：列表容器加 `.stagger`；弹窗用 `modal-fade`；页面切换走全局 `.page`
 3. 反馈：按钮全局按压下沉；点赞用 `.like-burst`（heart-pop + ring-out）；徽标出现用 `.cel-jelly`
-4. 氛围：光斑缓慢漂移（index.html，52-64s）、`.sparkle` 微闪——密度克制，不叠加多层环境动画
+4. 主站静态页面保留主题光斑与毛玻璃，底层光斑固定。未读、睡眠、宝箱就绪等状态在出现时提示一次，随后用静态标识表达。装饰动效（含 `.sparkle`）播完即停，避免页面静置时持续绘制或合成。加载中、操作中和有意持续演出的场景保留各自的动效。
 5. 加载：优先 `.skeleton` 骨架屏，其次 `.cel-spin` loader、pending 按钮用 `.cel-waterflow`
 6. `prefers-reduced-motion` 由 base.css 全局兜底，组件无需单独处理
 

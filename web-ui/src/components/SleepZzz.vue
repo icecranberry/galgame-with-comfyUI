@@ -5,7 +5,7 @@
 </template>
 
 <style scoped>
-/* ── 睡眠 Zzz：三个 Z 从头像右上角逐个冒出（渐入→上飘→渐出） ── */
+/* 每个头像只在睡眠标识出现时动一次，随后三个 Z 保持可见。 */
 .sleep-zzz {
   position: absolute; top: -11px; right: -12px;
   width: 27px; height: 27px;
@@ -15,17 +15,13 @@
 }
 .sleep-zzz svg { display: block; overflow: visible; }
 .sleep-zzz path {
-  opacity: 0;
   transform-box: fill-box; transform-origin: center;
-  animation: zzz-pop 2.4s ease-in-out infinite;
+  animation: zzz-pop var(--dur-interaction) var(--ease-out) backwards;
 }
-.sleep-zzz .zzz-1 { animation-delay: 0s; }
-.sleep-zzz .zzz-2 { animation-delay: 0.8s; }
-.sleep-zzz .zzz-3 { animation-delay: 1.6s; }
+.sleep-zzz .zzz-2 { animation-delay: 0.1s; }
+.sleep-zzz .zzz-3 { animation-delay: 0.2s; }
 @keyframes zzz-pop {
-  0% { opacity: 0; transform: translate(0, 2px) scale(0.5); }
-  25% { opacity: 1; transform: translate(0, 0) scale(1); }
-  55% { opacity: 1; transform: translate(0, -2px) scale(1); }
-  100% { opacity: 0; transform: translate(0, -5px) scale(1); }
+  from { opacity: 0; transform: translateY(2px) scale(0.5); }
+  to { opacity: 1; transform: none; }
 }
 </style>

@@ -707,7 +707,7 @@ onUnmounted(() => {
 }
 .pulse {
   width: 7px; height: 7px; border-radius: 50%; background: #52c41a;
-  animation: pulse2 2s ease-in-out infinite;
+  animation: pulse2 2s ease-in-out;
 }
 @keyframes pulse2 {
   0%,100%{ box-shadow:0 0 0 0 rgba(82,196,26,0.5) }

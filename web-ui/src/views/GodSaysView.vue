@@ -676,12 +676,12 @@ watch(() => [god.state?.session.id, god.turns[0]?.id, god.turns[0]?.input], () =
 .sky-arch { z-index:1; }
 [data-theme="dark"] .god-welcome :deep(.angel-emblem) { filter:drop-shadow(0 8px 22px color-mix(in srgb,var(--fun-gold) 20%,transparent)); }
 [data-theme="dark"] .header-emblem :deep(.angel-emblem) { filter:drop-shadow(0 2px 6px color-mix(in srgb,var(--fun-gold) 24%,transparent)) brightness(.94); }
-.sky-glow { transform-box:fill-box; transform-origin:center; animation:god-glow 9s ease-in-out infinite; filter:blur(26px); }
-.sky-beam-core { transform-box:fill-box; transform-origin:center top; animation:god-beam 7s ease-in-out infinite; }
+.sky-glow { opacity:.9; filter:blur(26px); }
+.sky-beam-core { opacity:.7; }
 .sky-rays path { fill:none; stroke:color-mix(in srgb,var(--fun-gold) 16%,transparent); stroke-width:1; }
 .arch-outer { fill:none; stroke:color-mix(in srgb,var(--fun-gold) 14%,var(--border-strong)); stroke-width:1; opacity:.62; }
 .arch-inner { fill:none; stroke:color-mix(in srgb,var(--fun-gold) 9%,var(--border)); stroke-width:1; stroke-dasharray:2 7; opacity:.55; }
-.arch-stars circle { fill:color-mix(in srgb,var(--fun-gold) 70%,var(--text-primary)); animation:god-twinkle 4.5s ease-in-out infinite; }
+.arch-stars circle { fill:color-mix(in srgb,var(--fun-gold) 70%,var(--text-primary)); opacity:.6; animation:god-twinkle 1.6s ease-in-out; }
 .arch-stars circle:nth-child(2) { animation-delay:1.2s; }
 .arch-stars circle:nth-child(3) { animation-delay:2.1s; }
 .arch-stars circle:nth-child(4) { animation-delay:.6s; }
@@ -695,9 +695,7 @@ watch(() => [god.state?.session.id, god.turns[0]?.id, god.turns[0]?.input], () =
 .god-welcome p { position:relative; margin:0; font-size:var(--fs-md); color:var(--god-muted); line-height:1.9; letter-spacing:.02em; }
 .welcome-prompts { position:relative; display:flex; flex-wrap:wrap; gap:11px; justify-content:center; margin-top:32px; width:100%; max-width:100%; z-index:2; }
 @keyframes god-halo { to { transform:rotate(360deg); } }
-@keyframes god-glow { 0%,100% { opacity:.82; } 50% { opacity:1; } }
-@keyframes god-beam { 0%,100% { opacity:.5; } 50% { opacity:.92; } }
-@keyframes god-twinkle { 0%,100% { opacity:.22; } 50% { opacity:1; } }
+@keyframes god-twinkle { 50% { opacity:1; } }
 .god-date { display:flex; align-items:center; justify-content:center; gap:12px; color:var(--god-muted); font-size:var(--fs-xs); margin:0 0 28px; font-variant-numeric:tabular-nums; letter-spacing:1px; }
 .god-date::before,.god-date::after { content:''; width:42px; height:1px; background:var(--border-strong); }
 .god-date span { color:var(--accent); font-size:8px; }

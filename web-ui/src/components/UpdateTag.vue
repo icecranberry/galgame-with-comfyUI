@@ -115,11 +115,11 @@ onBeforeUnmount(clearDwell)
   background-image: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.72) 50%, transparent 62%);
   background-size: 260% 100%;
   background-repeat: no-repeat;
-  /* 入场弹一下 → 之后外圈呼吸光 + 高光反复扫过：只出现一次的东西，得让人一眼看见 */
+  /* 入场后光圈和高光各提示一次，未读期间保留标签。 */
   animation:
-    update-tag-pop 560ms var(--ease-spring) both,
-    update-tag-glow 2.4s ease-out 560ms infinite,
-    update-tag-shine 2.8s linear 560ms infinite;
+    update-tag-pop 560ms var(--ease-spring),
+    update-tag-glow 2.4s ease-out 560ms,
+    update-tag-shine 2.8s linear 560ms;
   transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
 

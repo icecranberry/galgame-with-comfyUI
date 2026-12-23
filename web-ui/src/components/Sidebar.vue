@@ -2,8 +2,8 @@
   <aside
     class="sidebar"
     :class="{ 'mobile-open': isMobile && mobileOpen }"
-    :aria-hidden="(!isMobile && collapsed) ? 'true' : undefined"
-    :inert="(!isMobile && collapsed) ? true : undefined"
+    :aria-hidden="sidebarHidden ? 'true' : undefined"
+    :inert="sidebarHidden || undefined"
   >
     <div ref="charListEl" v-context-menu="listMenu" class="char-list stagger">
       <router-link to="/god-says" class="char-item god-entry" :class="{ active: route.path === '/god-says' }" @click="emit('charSelected')">
@@ -336,6 +336,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['charSelected'])
+const sidebarHidden = computed(() => props.isMobile ? !props.mobileOpen : props.collapsed)
 
 const router = useRouter()
 const route = useRoute()
@@ -603,7 +604,10 @@ function formatTime(iso) {
   display: flex; flex-direction: column; overflow: hidden;
   position: relative;
   user-select: none;
+  /* 收起时等位移结束再隐藏，展开时立即可见。保留列表滚动位置。 */
+  transition: visibility var(--dur-interaction) linear;
 }
+.sidebar[aria-hidden="true"] { visibility: hidden; }
 
 .char-list {
   flex: 1; overflow-y: auto;
@@ -660,12 +664,7 @@ function formatTime(iso) {
   background: var(--danger, #ff4d4f);
   border: 2.5px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 0 10px rgba(255, 77, 79, 0.6), 0 0 20px rgba(255, 77, 79, 0.25);
-  animation: proactive-pulse 1.2s ease-in-out infinite, jelly-pop 0.45s cubic-bezier(0.17, 0.89, 0.32, 1.35);
-}
-
-@keyframes proactive-pulse {
-  0%, 100% { box-shadow: 0 0 8px rgba(255, 77, 79, 0.5), 0 0 16px rgba(255, 77, 79, 0.2); }
-  50%      { box-shadow: 0 0 16px rgba(255, 77, 79, 0.8), 0 0 32px rgba(255, 77, 79, 0.4); }
+  animation: jelly-pop 0.45s cubic-bezier(0.17, 0.89, 0.32, 1.35);
 }
 
 .char-info { flex: 1; min-width: 0; }
@@ -1142,10 +1141,9 @@ function formatTime(iso) {
     top: 0; left: 0;
     width: 100%; height: 100%; height: 100dvh; min-width: unset;
     z-index: 100;
-    /* GPU 加速：translate3d 强制合成层 */
-    transform: translate3d(-100%, 0, 0);
-    transition: transform 0.3s cubic-bezier(0, 0, 0.2, 1);
-    will-change: transform;
+    transform: translateX(-100%);
+    transition: transform var(--dur-interaction) cubic-bezier(0, 0, 0.2, 1),
+      visibility var(--dur-interaction) linear;
     border-right: none;
     /* 移动端取消毛玻璃，纯色背景减轻 GPU 负担 */
     backdrop-filter: none;
@@ -1154,7 +1152,7 @@ function formatTime(iso) {
   }
   /* 打开态：滑入屏幕 */
   .sidebar.mobile-open {
-    transform: translate3d(0, 0, 0);
+    transform: translateX(0);
   }
 }
 :global(.linshe-modal.create-group-modal) { width: min(880px, 96vw); }

@@ -2,33 +2,33 @@
   <linshe-modal v-model="open" title="本地部署指南" wide @after-leave="expanded = {}">
     <div class="deployment-guide">
       <section class="hero">
-        <h4>Gemma 4 + Anima 单卡双常驻：文风胜过 DeepSeek，高频畅聊零账单</h4>
-        <p class="model-intro">文字核心选用 <strong>RPBizkit-Gemma4-v2-26B-A4B</strong>（RicardoEstep 已破甲版，Q8_0 约 25 GiB）：基于谷歌 MoE 底座的专门 RP 微调版，不用复杂破甲预设，给足人设与文风示例即可发挥约八成付费旗舰的文学表现，专精角色对话与活人感（重逻辑与代码偏弱）。</p>
+        <h4>Gemma 4 写文，Anima 按需配图</h4>
+        <p class="model-intro">文字模型选用 <strong>RPBizkit-Gemma4-v2-26B-A4B</strong>（Q8_0 约 25 GiB）。它针对角色扮演做了微调，适合聊天和朋友圈创作。PolyStrata 可把部分专家权重放在系统内存中。</p>
         <ul class="highlights">
           <li>
-            <strong>八成旗舰文风，胜过 DeepSeek</strong>
-            <span>Q8 高精量化压低幻觉，支持超长上下文，活人感与细腻度优于 DeepSeek，省下 API 钱买奶茶。</span>
+            <strong>日常创作</strong>
+            <span>纯文字聊天、发帖和评论只需加载 Gemma。</span>
           </li>
           <li>
-            <strong>MoE 高速推理，单卡双常驻</strong>
-            <span>26B 总参仅激活 4B，速度碾压稠密模型；PolyStrata 默认摘掉原生视觉（省 1 GB+ 给 Anima）、并发 1，写文配图同卡稳跑。</span>
+            <strong>按需配图</strong>
+            <span>Gemma 先写好画面描述，再切换到 Anima。多张配图可以一次排队生成。</span>
           </li>
           <li>
-            <strong>扬长避短，混合体验最优</strong>
-            <span>日常畅聊由本地全速零成本扛下；遇到识图、复杂推理、高并发或打游戏时，再交给线上 API 承接。</span>
+            <strong>可选线上备用</strong>
+            <span>完全本地时忙则排队。混合部署可把识图、长输入或忙时请求交给已授权的线上模型。</span>
           </li>
         </ul>
       </section>
 
       <section class="benchmark">
-        <p class="requirements">建议配置 <strong>32 GB 内存 + 12 GB 显存</strong>（纯文本单跑可低至 8 GB 显存，低配可选 Q4/Q5）</p>
+        <p class="requirements"><strong>8 GB 显存可试分时加载</strong>，先分别测试文字和生图，必要时改用较低量化和较小画幅。8 GB 下尚未验证 Q8 和 32K 上下文。</p>
         <p class="hardware">作者实测 <strong>RTX 5070 Ti 16 GB</strong> <span>Ryzen 7 5700X3D</span> <span>48 GB DDR4-3200</span></p>
         <dl class="speeds">
-          <div><dt>Gemma 4 Q8 输出</dt><dd><strong>44.7</strong> token/s</dd></div>
-          <div><dt>单次文字回复</dt><dd><strong>9</strong> 秒</dd></div>
-          <div><dt>Anima 高清配图</dt><dd><strong>34</strong> 秒 / 张</dd></div>
+          <div><dt>Gemma Q8 输出</dt><dd><strong>{{ benchmark.text }}</strong> token/s</dd></div>
+          <div><dt>单次文字处理</dt><dd><strong>{{ benchmark.response }}</strong> 秒</dd></div>
+          <div><dt>Anima 配图</dt><dd><strong>{{ benchmark.image }}</strong> 秒 / 张</dd></div>
         </dl>
-        <p class="sample">实测口径：Gemma 4 摘除视觉、并发 1，与 Anima 双常驻且生图优先（中位数，不含排队：文字 123 次 / 中位 232 token，配图 92 张 / 1600×1200、31 步）。</p>
+        <p class="sample">{{ benchmark.sample }}{{ benchmark.latest }}</p>
       </section>
 
       <section>
@@ -72,8 +72,8 @@
             </tr>
           </tfoot>
         </table>
-        <p class="game-note"><strong>16 GB 显存可边玩《原神》《绝区零》边用 Anima 配图</strong>：开游戏自动暂卸 Gemma、保留 ComfyUI，退出后恢复。</p>
-        <p class="agent-note">复制上方提示词发给 AI 编程助手，即可自动检查硬件、部署调优并完成实测验收。</p>
+        <p class="game-note"><strong>游戏让路需单独配置。</strong>作者使用 GemmaManager 在游戏启动时卸载 Gemma，保留 ComfyUI。游戏期间能否配图取决于剩余显存。</p>
+        <p class="agent-note">将提示词复制给 AI 编程助手，按本机条件部署并实测。邻舍未附带作者的管理器和改版引擎。</p>
         <template v-for="plan in plans" :key="plan.value">
           <Transition name="prompt-reveal" @after-enter="showPreview">
             <div v-if="expanded[plan.value]" class="prompt-preview">
@@ -90,15 +90,15 @@
 import { inject, ref } from 'vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheModal from './ui/LinsheModal.vue'
-import { deploymentPlans as plans } from '../data/localDeployment.js'
+import { deploymentBenchmark as benchmark, deploymentPlans as plans } from '../data/localDeployment.js'
 import { copyTextToClipboard } from '../utils/clipboard.js'
 
 const comparison = [
   { label: '文字主力', local: 'RPBizkit-Gemma4-v2-26B-A4B（Q8_0 纯文本 · 并发 1）', hybrid: 'Gemma 4 主力 + 线上 API 承接溢出' },
-  { label: '本地生图', local: 'Anima 常驻', hybrid: 'Anima 常驻' },
-  { label: '视觉与溢出', local: '默认摘除视觉省显存（可自留），忙时排队', hybrid: '摘除视觉让显存，识图、忙时与复杂推理交线上' },
+  { label: '本地生图', local: 'Anima 按需加载', hybrid: 'Anima 按需加载' },
+  { label: '视觉与溢出', local: '纯文本，忙时排队', hybrid: '识图、超长输入与忙时请求可走线上' },
   { label: '隐私与账单', local: '全留本机 · 0 元', hybrid: '日常留本机 0 元 · 溢出按量计费' },
-  { label: '游戏让路', local: '暂卸 Gemma，保留 Anima', hybrid: '暂卸 Gemma，文字无缝切线上' },
+  { label: '游戏让路', local: '暂卸 Gemma，暂停文字生成', hybrid: '暂卸 Gemma，文字可走线上' },
   { label: '适合谁', local: '彻底隐私 · 纯本地零花费', hybrid: '综合体验最优（推荐）' },
 ]
 
