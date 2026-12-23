@@ -109,11 +109,13 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   // ── 方法 ──
 
+  let overviewSequence = 0
   async function fetchOverview(silent = false) {
+    const sequence = ++overviewSequence
     if (!silent) loading.value = true
     try {
       const data = await api.getScheduleOverview()
-      characters.value = data.characters || []
+      if (sequence === overviewSequence) characters.value = data.characters || []
     } catch (err) {
       console.error('[schedule] fetchOverview failed:', err.message)
     } finally {

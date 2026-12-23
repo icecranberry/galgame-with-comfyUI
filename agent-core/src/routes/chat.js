@@ -13,6 +13,7 @@ import { activeMemorySearch, parseRecallInstruction, formatMemoryRecallBlock } f
 import { curateChatMemories } from '../services/memoryExtractor.js';
 import { deleteByConversation } from '../services/vectorClient.js';
 import { clearConversationMemories, rollbackMemoriesFromRawId } from '../services/memory/memoryRepository.js';
+import { pauseLife, rollbackLifeSources } from '../services/lifeTrajectories/scheduler.js';
 import { maybeSummarize } from '../services/summarizer.js';
 import { maybeExtractPortrait } from '../services/portraitExtractor.js';
 import {
@@ -116,6 +117,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
   const doDelete = db.transaction(() => {
     // 先统一清理聊天长期记忆及其版本、checkpoint、审计和独立向量索引
     clearConversationMemories(conversationId);
+    pauseLife(db, charId, true);
     db.prepare('DELETE FROM emotion_snapshots WHERE conversation_id = ?').run(conversationId);
     db.prepare('DELETE FROM rolling_summaries WHERE conversation_id = ?').run(conversationId);
 
@@ -164,7 +166,7 @@ router.delete('/characters/:id/messages', (req, res, next) => {
 });
 
 function truncatePrivateConversation(db, conversationId, fromRawId) {
-  rollbackMemoriesFromRawId(conversationId, fromRawId);
+  if (rollbackMemoriesFromRawId(conversationId, fromRawId)) rollbackLifeSources(db, conversationId);
   clearPrivateImageTurns(db, conversationId, fromRawId);
   // 旧记录可能把来源指向被删的气泡。保留快照/画像名称与内容，并解除即将消失的引用。
   const deletedMessageIds = 'SELECT id FROM messages WHERE conversation_id=? AND raw_id>=?';

@@ -14,6 +14,7 @@ import { broadcast } from '../services/unifiedStreamBus.js';
 import { listWorldSettings, getActiveWorldSetting, getWorldSettingById, createWorldSetting, updateWorldSetting, deleteWorldSetting, activateWorldSetting } from '../db/index.js';
 import { DEFAULT_GLOBAL_RULES } from '../db/seedData.js';
 import { restartProactiveFreq } from '../services/proactiveChatScheduler.js';
+import { pauseAllLife } from '../services/lifeTrajectories/scheduler.js';
 import { restartEventScheduler } from '../services/eventScheduler.js';
 import { refreshMomentFrequency } from '../services/momentScheduler.js';
 import { restartComfyClient } from '../services/comfyClient.js';
@@ -344,6 +345,7 @@ router.put('/features', (req, res) => {
     return res.status(400).json({ error: `Invalid feature key: ${key}` });
   }
   if (key === 'privateChatNarration') broadcast('private_chat_narration', { enabled: config.features.privateChatNarration });
+  if (key === 'schedule' && config.features.schedule === false) pauseAllLife(getDb());
   if (key === 'serializeBackgroundLLM') {
     applyFromConfig(config);
   }
@@ -957,6 +959,7 @@ router.put('/world-settings/:id', (req, res) => {
   const { name, content, language_style } = req.body;
   if (language_style !== undefined && typeof language_style !== 'string') return res.status(400).json({ error: '语言风格必须是文本' });
   const item = updateWorldSetting(id, { name: name?.trim(), content: content?.trim(), language_style: language_style?.trim() });
+  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });
 
@@ -965,6 +968,7 @@ router.delete('/world-settings/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);
   const result = deleteWorldSetting(id);
   if (!result.ok) return res.status(400).json(result);
+  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true });
 });
 
@@ -973,6 +977,7 @@ router.post('/world-settings/:id/activate', (req, res) => {
   const id = parseInt(req.params.id, 10);
   const item = activateWorldSetting(id);
   if (!item) return res.status(404).json({ error: 'not found' });
+  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });
 

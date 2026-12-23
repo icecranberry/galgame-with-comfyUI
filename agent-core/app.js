@@ -66,6 +66,7 @@ import { startProactiveChatScheduler } from './src/services/proactiveChatSchedul
 import { startEventScheduler } from './src/services/eventScheduler.js';
 import { startDisturbScheduler } from './src/services/disturbModeScheduler.js';
 import { startReplyQueueScheduler } from './src/services/replyQueueScheduler.js';
+import { startLifeScheduler } from './src/services/lifeTrajectories/scheduler.js';
 import { initialize as initScheduleManager } from './src/services/scheduleManager.js';
 import { startScheduler as startImageCompressor } from './src/services/imageCompressor.js';
 import { isLoopbackUrl, startImageServiceHealth } from './src/services/imageServiceHealth.js';
@@ -418,6 +419,7 @@ startDisturbScheduler();
 
 // 启动回复队列调度器（日程刷新 + 延迟回复处理）
 startReplyQueueScheduler();
+startLifeScheduler();
 
 // 初始化日程管理器（恢复睡眠状态）
 initScheduleManager();

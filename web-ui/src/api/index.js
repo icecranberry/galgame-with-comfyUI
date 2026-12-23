@@ -183,6 +183,24 @@ export async function setCharacterScheduleEnabled(characterId, enabled) {
   return request(`/characters/${characterId}/schedule-enabled`, { method: 'PUT', body: { enabled } })
 }
 
+export function setLifeTracksEnabled(characterId, enabled) {
+  return request(`/characters/${characterId}/life-tracks`, { method: 'PUT', body: { enabled } })
+}
+
+export function getLifeTracks(characterId, before, since, { month, through } = {}) {
+  const params = new URLSearchParams()
+  if (characterId) params.set('character_id', characterId)
+  if (before) params.set('before', before)
+  if (since) params.set('since', since)
+  if (month) params.set('month', month)
+  if (through) params.set('through', through)
+  return request('/characters/life-tracks?' + params, { cache: 'no-store' })
+}
+
+export function setLifeTracksBudget(limit, autoPhotos) {
+  return request('/characters/life-tracks/budget', { method: 'PUT', body: { limit, autoPhotos } })
+}
+
 // 批量开关全体角色的日程生成（「全量省 token」入口）
 export async function setAllCharactersScheduleEnabled(enabled) {
   return request('/characters/schedule-enabled-all', { method: 'POST', body: { enabled } })

@@ -56,7 +56,7 @@ async function runBackfill(task, generatePost, now, control) {
         NOT EXISTS (SELECT 1 FROM schedule_templates st WHERE st.character_id = c.id)`).get(character.id);
       if (needsRefresh) {
         progress(`刷新日程 ${index + 1}/${characters.length} · ${character.display_name}`, index / characters.length * 0.3);
-        await generateSchedule(character);
+        await generateSchedule(character, '', { planLife: false });
         if (new Date() >= end) throw new Error('日程刷新期间已跨日，请重新启动今日补发');
         snapshotTodaySchedule(character.id);
         assignNextRefreshTime(character.id);

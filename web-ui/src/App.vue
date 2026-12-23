@@ -106,7 +106,7 @@ const mailbox = useMailboxStore()
 const update = useUpdateStore()
 const route = useRoute()
 const fullPage = computed(() => {
-  if (!route.params.extension) return route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')
+  if (!route.params.extension) return route.meta.fullPage || route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')
   const key = activeNavKey(route, codePages.value)
   return navRoots.value.some(page => page.key === key && page.nav.wide)
 })
@@ -292,7 +292,7 @@ onMounted(async () => {
 
   // 日程更改成功（手动编辑 / 聊天约定 / 跨天约定应用）→ 右上角提示
   onStreamEvent('schedule_changed', (data) => {
-    if (data.source === 'event') return // 奇遇占用日程静默同步，不弹更新提示
+    if (data.source === 'event' || data.source === 'life') return // 后台日程静默同步
     const name = data.display_name || '角色'
     const todayKey = new Date().toLocaleDateString('sv-SE') // 本地时区 YYYY-MM-DD
     if (data.target_date && data.target_date !== todayKey) {

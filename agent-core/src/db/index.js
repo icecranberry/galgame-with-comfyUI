@@ -48,6 +48,7 @@ import { migrateGallerySchema } from './gallerySchema.js';
 import { migrateWardrobeSchema } from './wardrobeSchema.js';
 import { migrateKeepsakeSchema } from './keepsakeSchema.js';
 import { migrateBorrowedCameraSchema } from './borrowedCameraSchema.js';
+import { migrateLifeTrajectorySchema } from './lifeTrajectorySchema.js';
 import { migrateMeetupSchema } from './meetupSchema.js';
 
 export const DEFAULT_EMOJI_KEYS = [
@@ -1097,6 +1098,7 @@ function initSchema(db) {
   migrateWardrobeSchema(db);
   migrateKeepsakeSchema(db);
   migrateBorrowedCameraSchema(db);
+  migrateLifeTrajectorySchema(db);
   migrateMeetupSchema(db);
   migrateGameSchema(db);
 

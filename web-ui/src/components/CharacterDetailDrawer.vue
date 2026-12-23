@@ -230,10 +230,12 @@ const notify = (msg: string, type?: string) => { try { toastFn?.(msg, type) } ca
 const editOpen = ref(false)
 const editSaving = ref(false)
 const editIndex = ref(-1)
+const originalActivity = ref<any>(null)
 const editForm = reactive({ activity: '', location: '', description: '' })
 
 function openEdit(act: any, index: number) {
   editIndex.value = index
+  originalActivity.value = { startTime: act.startTime, endTime: act.endTime, activity: act.activity, location: act.location, description: act.description }
   editForm.activity = act.activity || ''
   editForm.location = act.location || ''
   editForm.description = act.description || ''
@@ -245,7 +247,7 @@ async function saveEdit() {
   if (editForm.activity.trim() === '') { notify('活动名不能为空', 'error'); return }
   editSaving.value = true
   try {
-    const d = await updateScheduleActivity(props.char.id, editIndex.value, { ...editForm })
+    const d = await updateScheduleActivity(props.char.id, editIndex.value, { ...editForm, expected: originalActivity.value })
     // 成功提示由后端 schedule_changed 广播统一弹出，这里不重复提示
     // 2.3：只记录「明确保存了日程约定」，不声称已经赴约
     emitScheduleAgreement({ characterId: props.char.id, activity: editForm.activity, index: editIndex.value })

@@ -45,6 +45,10 @@ import { createTownActorRegistry } from '../services/town/townActorRegistry.js';
 
 import { startScheduleBatch, getScheduleBatchStatus, cancelScheduleBatch } from '../services/scheduleBatch.js';
 import { assertScheduleEditable } from '../services/scheduleGenerationLock.js';
+import { pauseLife } from '../services/lifeTrajectories/scheduler.js';
+import { visibleActivity } from '../services/lifeTrajectories/schedule.js';
+import { peekContext } from '../services/lifeTrajectories/context.js';
+import { captureLifePhoto } from '../services/lifeTrajectories/photography.js';
 
 const router = Router();
 
@@ -142,7 +146,7 @@ router.put('/:characterId/activity', (req, res) => {
       return res.status(400).json({ error: 'invalid index' });
     }
 
-    const result = updateScheduleActivity(characterId, index, { startTime, endTime, activity, location, description });
+    const result = updateScheduleActivity(characterId, index, { startTime, endTime, activity, location, description, expected: req.body.expected });
     if (!result.ok) {
       return res.status(400).json({ error: result.error });
     }
@@ -150,7 +154,7 @@ router.put('/:characterId/activity', (req, res) => {
     res.json({
       ok: true,
       character_id: characterId,
-      activities: result.activities.map(act => ({ ...act, isCurrent: undefined })),
+      activities: result.activities.map(act => ({ ...visibleActivity(act), isCurrent: undefined })),
     });
   } catch (err) {
     console.error('[schedule] PUT /:id/activity error:', err.message);
@@ -335,6 +339,29 @@ router.post('/:characterId/peek', async (req, res) => {
     }
 
     // ── 构建 LLM 消息生成专用人像 prompt ──
+    const life = reqActivity && !reqActivity.scheduleDate ? null : peekContext(db, characterId, activity, reqActivity?.scheduleDate);
+    if (reqActivity?.lifeOnly && !life?.started) {
+      return res.status(409).json({ error: '这段经历还未开始或日程已变化，请刷新手账。' });
+    }
+    if (life) activity = life.activity;
+    if (life?.started) {
+      const meta = { character_id: characterId, display_name: character.display_name,
+        activity: activity.activity, location: activity.location };
+      res.json({ ...meta, generating: true, message: '生活照拍摄中' });
+      try {
+        const photo = await captureLifePhoto(db, character, life, {
+          onProgress(p) {
+            if (p.progress != null) broadcast('schedule_peek_progress', {
+              character_id: characterId, progress: Math.round(p.progress * 100),
+            });
+          },
+        });
+        broadcast('schedule_peek_ready', { ...meta, ...photo });
+      } catch (err) {
+        broadcast('schedule_peek_ready', { ...meta, error: err.message });
+      }
+      return;
+    }
     const charName = character.display_name;
     const sceneContext = scheduleImageContext(character, activity);
 
@@ -367,7 +394,7 @@ router.post('/:characterId/peek', async (req, res) => {
 
     // 临时叫醒时覆盖活动描述（日程数据仍是睡觉，与实际不符）
     let effectiveActivity = activity.activity;
-    let effectiveDescription = activity.description;
+    let effectiveDescription = life ? activity.description.replace(/。$/, '') + '。' + life.note : activity.description;
     let wakeNote = '';
     if (tempWoken) {
       const wakeMode = db.prepare('SELECT wake_mode FROM characters WHERE id = ?').get(characterId)?.wake_mode;
@@ -412,7 +439,7 @@ router.post('/:characterId/peek', async (req, res) => {
       { role: 'system', content: system0 },
       { role: 'system', content: system1 },
     ];
-    if (activeEvent) {
+    if (activeEvent && !life) {
       const choiceHistory = JSON.parse(activeEvent.choice_history || '[]');
       const branchCount = choiceHistory.length - 1;
       llmMsgs.push({
@@ -443,6 +470,7 @@ router.post('/:characterId/peek', async (req, res) => {
 
       // 调用 LLM 生成专用 prompt
       let generatedPrompt = '';
+      const fallback = activity.snapshotPrompt || `${charName} doing ${activity.activity} at ${activity.location}${life ? ', solo, ' + effectiveDescription : ''}`;
       try {
         const rawResult = await chatSync(llmMsgs, {
           temperature: 0.7,
@@ -463,17 +491,15 @@ router.post('/:characterId/peek', async (req, res) => {
         }
 
         if (!generatedPrompt) {
-          console.warn(`[schedule] Peek prompt parse failed, using fallback. Raw: ${rawResult.slice(0, 200)}`);
+          console.warn('[schedule] Peek prompt parse failed, using fallback');
           // 兜底：回退到 snapshotPrompt
-          generatedPrompt = activity.snapshotPrompt || `${charName} doing ${activity.activity} at ${activity.location}`;
+          generatedPrompt = fallback;
         }
       } catch (llmErr) {
         console.error(`[schedule] Peek LLM failed for ${charName}:`, llmErr.message);
         // LLM 失败兜底
-        generatedPrompt = activity.snapshotPrompt || `${charName} doing ${activity.activity} at ${activity.location}`;
+        generatedPrompt = fallback;
       }
-
-      console.log(`[schedule] Peek prompt for ${charName}: "${generatedPrompt.slice(0, 120)}..."`);
 
       // 用日程事件参数生图
       const result = await generateImage(generatedPrompt, {
@@ -575,7 +601,8 @@ router.post('/:characterId/regenerate', async (req, res) => {
     // 单人重排不改变整轮刷新周期，也不触发共同活动规划。
 
     // 快照到今天
-    snapshotTodaySchedule(characterId);
+    snapshotTodaySchedule(characterId, Boolean(direction || req.body?.activities), result.lifeDraft);
+    broadcast('life_tracks_changed', {});
 
     // 同步睡眠状态
     syncSleepingState(characterId);
@@ -613,6 +640,7 @@ router.post('/:characterId/clear', (req, res) => {
     }
 
     // 清空日程数据
+    pauseLife(db, characterId);
     db.prepare('DELETE FROM daily_schedules WHERE character_id = ?').run(characterId);
     db.prepare('DELETE FROM schedule_templates WHERE character_id = ?').run(characterId);
 

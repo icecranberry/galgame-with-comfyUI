@@ -1,4 +1,5 @@
 import { applyActivity, sceneTime } from '../mods/codeBindings.js';
+import { visibleActivity } from './lifeTrajectories/schedule.js';
 import { hasFilter } from '../mods/codeBus.js';
 import { continuousSleepEnd } from './cohabitationSchedule.js';
 /**
@@ -245,7 +246,7 @@ export function getTodaySchedule(characterId) {
   if (!schedule) return null;
 
   const enriched = schedule.map(act => ({
-    ...act,
+    ...visibleActivity(act),
     tags: normalizeTags(act.tags),
     isCurrent: isInTimeSlot(act.startTime, act.endTime, now),
   }));
@@ -295,7 +296,7 @@ function getCachedActivity(characterId, now, readOnly = false) {
   for (const act of schedule) {
     if (isInTimeSlot(act.startTime, act.endTime, now)) {
       const result = {
-        ...act,
+        ...visibleActivity(act),
         sleepEndTime: act.replyDelay === -1 ? continuousSleepEnd(schedule, act) : undefined,
         activity: act.activity,
         location: act.location,

@@ -219,6 +219,10 @@
                 <span>不生成日程</span>
                 <linshe-switch v-model="detail.scheduleDisabled" size="sm" :disabled="detail.scheduleToggling" @change="toggleScheduleDisabled" aria-label="不生成日程" />
               </div>
+              <div class="toolbar-item toolbar-item-toggle" :title="lifeNotice">
+                <span>生活轨迹</span>
+                <linshe-switch v-model="detail.lifeEnabled" size="sm" :on-text="lifePaused" :disabled="lifeSaving" @change="toggleLife" aria-label="生活轨迹" />
+              </div>
               <div class="toolbar-item toolbar-item-btn" @click="openLoraModal">
                 <span>设置 LoRA</span>
                 <span v-if="hasLoraSetup" class="toolbar-badge active">已配置</span>
@@ -280,6 +284,10 @@
               <div class="float-row" title="关闭后台日程刷新，可省下每日 token；已生成的日程保留，角色仍按既有日程活动">
                 <span class="float-label">不生成日程</span>
                 <linshe-switch v-model="detail.scheduleDisabled" :disabled="detail.scheduleToggling" @change="toggleScheduleDisabled" aria-label="不生成日程" />
+              </div>
+              <div class="float-row" :title="lifeNotice">
+                <span class="float-label">生活轨迹</span>
+                <linshe-switch v-model="detail.lifeEnabled" :on-text="lifePaused" :disabled="lifeSaving" @change="toggleLife" aria-label="生活轨迹" />
               </div>
               <div class="float-row float-row-action" @click="openLoraModal">
                 <span class="float-label">设置 LoRA</span>
@@ -552,6 +560,7 @@ const detail = reactive({
   proactiveDisabled: false,
   eventsDisabled: false,
   scheduleDisabled: false,
+  lifeEnabled: false,
   dirty: false,
   momentsToggling: false,
   proactiveToggling: false,
@@ -886,6 +895,7 @@ function init(c) {
   detail.eventsDisabled = !!c.events_disabled
   // 日程开关是「不生成」，库里存的是 schedule_enabled（NULL/1 = 开启，0 = 关闭）
   detail.scheduleDisabled = c.schedule_enabled === 0
+  detail.lifeEnabled = Boolean(c.life_tracks_enabled ?? true)
   detail.dirty = false
   detail.relationships = []
   detail.relationshipsLoading = true
@@ -1050,6 +1060,32 @@ async function toggleEventsDisabled() {
     console.error('toggleEventsDisabled failed:', e)
   } finally {
     detail.eventsToggling = false
+  }
+}
+
+const lifeNotice = '随日程一起规划，利用空闲时段尝试感兴趣的事'
+const lifeSaving = ref(false)
+const lifePaused = computed(() => !detail.lifeEnabled ? '' : detail.scheduleDisabled ? '日程已停用'
+  : props.character?.life_tracks_available === false ? '系统已暂停' : '')
+
+async function toggleLife(enabled) {
+  const c = props.character
+  if (!c || lifeSaving.value || props.profileAdapter) return
+  lifeSaving.value = true
+  try {
+    const saved = await api.setLifeTracksEnabled(c.id, enabled)
+    const values = { life_tracks_enabled: Number(saved.enabled), life_tracks_available: saved.available }
+    Object.assign(c, values)
+    const inList = chat.characters.find(x => x.id === c.id)
+    if (inList) Object.assign(inList, values)
+    if (props.character?.id === c.id) detail.lifeEnabled = saved.enabled
+    toastFn(!enabled ? '已关闭生活轨迹' : saved.paused ? '已保存，暂停期间不会安排活动'
+      : '生活轨迹已开启，将在下次生成日程时一起规划', 'success')
+  } catch (err) {
+    if (props.character?.id === c.id) detail.lifeEnabled = Boolean(c.life_tracks_enabled ?? true)
+    toastFn(err?.message || '生活轨迹设置失败', 'error')
+  } finally {
+    lifeSaving.value = false
   }
 }
 

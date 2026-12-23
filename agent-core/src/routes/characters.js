@@ -26,6 +26,10 @@ import { forceProactiveNow } from '../services/proactiveChatScheduler.js';
 import { saveBase64Image, deleteImageFileByUrl, imageUrlExists, buildImageUrl, getImageDir, getPendingDir } from '../services/imagePaths.js';
 import { generateSchedule, assignNextRefreshTime, snapshotTodaySchedule } from '../services/scheduleGenerator.js';
 import { invalidateCache as invalidateScheduleCache, syncSleepingState } from '../services/scheduleManager.js';
+import { setLifeEnabled, setLifeLimit, pauseLife, pauseAllLife, lifeAvailability } from '../services/lifeTrajectories/scheduler.js';
+import { journalMonth, timeline } from '../services/lifeTrajectories/timeline.js';
+import { LIMITS } from '../services/lifeTrajectories/budget.js';
+import { running as lifeRunning } from '../services/lifeTrajectories/repository.js';
 import { assignFontForNewCharacter } from '../services/handwritingFontService.js';
 import { refresh as refreshCharSearch } from '../services/characterSearch.js';
 import { listCharacterOutfits, createCharacterOutfit, updateCharacterOutfit, deleteCharacterOutfit } from '../services/outfitService.js';
@@ -96,7 +100,9 @@ function previewText(row) {
 // GET /api/characters — 列出角色，含最近消息摘要
 router.get('/', (req, res) => {
   const db = getDb();
-  const characters = db.prepare('SELECT * FROM characters').all();
+  const available = lifeRunning(db);
+  const characters = db.prepare(`SELECT c.*,COALESCE(l.enabled,1) AS life_tracks_enabled
+    FROM characters c LEFT JOIN life_actors l ON l.character_id=c.id`).all();
 
   // 聚合查询代替每角色 4 条子查询（N+1 → 固定 4 条，规模不随角色数增长）
   const lastByConv = db.prepare(`
@@ -139,6 +145,7 @@ router.get('/', (req, res) => {
     const userRel = userRelMap.get(c.id);
     return {
       ...c,
+      life_tracks_available: available,
       last_message: last ? previewText(last) : null,
       last_dialogue: last?.speaker === 'narrator'
         ? parts.findLast(row => row.speaker !== 'narrator' && row.content)?.content.slice(0, 80) || ''
@@ -190,9 +197,9 @@ router.post('/', (req, res) => {
         try {
           const character = db.prepare('SELECT id, display_name, base_prompt FROM characters WHERE id = ?').get(newCharId);
           if (character) {
-            await generateSchedule(character);
+            const generated = await generateSchedule(character);
             assignNextRefreshTime(newCharId);
-            snapshotTodaySchedule(newCharId);
+            snapshotTodaySchedule(newCharId, false, generated.lifeDraft);
             syncSleepingState(newCharId);
             invalidateScheduleCache(newCharId);
             console.log(`[char] Schedule generated for new character "${newCharDisplayName}"`);
@@ -397,6 +404,51 @@ router.put('/:id/pin', (req, res) => {
   res.json({ ok: true, pinned: val });
 });
 
+router.get('/life-tracks', (req, res) => {
+  const id = req.query.character_id === undefined ? null : Number(req.query.character_id);
+  const { before, since, month, through } = req.query;
+  const validMonth = month === 'latest' ? id !== null : typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+  if ((id !== null && (!Number.isSafeInteger(id) || id <= 0)) ||
+      (month !== undefined && (!validMonth || before || through)) ||
+      (through !== undefined && (typeof through !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(through))) ||
+      (since !== undefined && (!id || typeof since !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(since))) ||
+      (before !== undefined && (typeof before !== 'string' || !/^\d{1,15}\.\d{1,15}$/.test(before)))) {
+    return res.status(400).json({ error: '角色或时间范围无效' });
+  }
+  const db = getDb(), now = new Date();
+  res.json(month ? journalMonth(db, id, month, now, since) : timeline(db, id, before, now, since, through));
+});
+
+router.put('/life-tracks/budget', (req, res) => {
+  const limit = req.body?.limit;
+  let autoPhotos = req.body?.autoPhotos;
+  if (!LIMITS.includes(limit)) return res.status(400).json({ error: '每日额度无效' });
+  if (autoPhotos === undefined && req.body?.photoLimit !== undefined) {
+    if (![0,4,8,16,32].includes(req.body.photoLimit)) return res.status(400).json({ error: '生活照设置无效' });
+    autoPhotos = req.body.photoLimit > 0;
+  }
+  if (autoPhotos !== undefined && typeof autoPhotos !== 'boolean') return res.status(400).json({ error: '生活照开关无效' });
+  const db = getDb();
+  setLifeLimit(db, limit, autoPhotos);
+  res.json({ limit, available: lifeRunning(db) });
+});
+
+// 系统角色使用独立的 god_angel 表，不能以字符串角色 ID 访问此入口。
+router.put('/:id/life-tracks', (req, res) => {
+  const id = Number(req.params.id);
+  const enabled = req.body?.enabled;
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof enabled !== 'boolean') {
+    return res.status(400).json({ error: '角色或生活轨迹开关无效' });
+  }
+  const db = getDb();
+  const character = db.prepare('SELECT schedule_enabled FROM characters WHERE id=?').get(id);
+  if (!character) return res.status(404).json({ error: '角色不存在' });
+  setLifeEnabled(db, id, enabled);
+  const available = lifeRunning(db);
+  const paused = enabled && (!available || character.schedule_enabled === 0);
+  res.json({ enabled, available, paused, today: enabled && !paused ? lifeAvailability(db, id) : null });
+});
+
 // PUT /api/characters/:id/schedule-enabled — 开关该角色的日程生成
 //
 // 关闭后，replyQueueScheduler 的日程刷新不再挑中它（那条查询本就按 schedule_enabled 过滤），
@@ -418,6 +470,7 @@ router.put('/:id/schedule-enabled', (req, res) => {
   } else {
     db.prepare('UPDATE characters SET schedule_enabled = 0, next_schedule_refresh_at = NULL WHERE id = ?')
       .run(characterId);
+    pauseLife(db, characterId);
     // 顺手对齐一次睡眠状态（此刻可能刚好处在入睡/起床边界）
     syncSleepingState(characterId);
   }
@@ -437,6 +490,7 @@ router.post('/schedule-enabled-all', (req, res) => {
                   WHERE schedule_enabled = 0`).run()
     : db.prepare(`UPDATE characters SET schedule_enabled = 0, next_schedule_refresh_at = NULL
                   WHERE schedule_enabled = 1 OR schedule_enabled IS NULL`).run();
+  if (!enabled) pauseAllLife(db);
   console.log(`[char] Schedule generation ${enabled ? 'enabled' : 'disabled'} for ${r.changes} character(s)`);
   res.json({ ok: true, schedule_enabled: enabled, changed: r.changes });
 });
@@ -503,6 +557,7 @@ router.put('/:id', (req, res) => {
     const charId = parseInt(req.params.id, 10);
     // 将 version 设为 0，下次查看日程时触发重新生成
     db.prepare('UPDATE schedule_templates SET version = 0 WHERE character_id = ?').run(charId);
+    pauseLife(db, charId);
     invalidateScheduleCache(charId);
     console.log(`[char] Schedule marked for regeneration (char ${charId}: base_prompt changed)`);
   }
@@ -774,9 +829,9 @@ router.post('/generate', async (req, res) => {
           try {
             const char = db.prepare('SELECT id, display_name, base_prompt FROM characters WHERE id = ?').get(generatedCharId);
             if (char) {
-              await generateSchedule(char);
+              const generated = await generateSchedule(char);
               assignNextRefreshTime(generatedCharId);
-              snapshotTodaySchedule(generatedCharId);
+              snapshotTodaySchedule(generatedCharId, false, generated.lifeDraft);
               syncSleepingState(generatedCharId);
               invalidateScheduleCache(generatedCharId);
               console.log(`[characters] Schedule generated for AI character "${displayName}"`);

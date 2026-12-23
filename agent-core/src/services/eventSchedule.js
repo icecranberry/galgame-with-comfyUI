@@ -2,6 +2,7 @@
 import { getDb } from '../db/index.js';
 import { config } from '../config.js';
 import { getLocalDateKey } from '../utils/localDate.js';
+import { beforeOccupation, visibleActivity } from './lifeTrajectories/schedule.js';
 
 function toMinutes(value) {
   if (!/^\d{1,2}:\d{2}$/.test(String(value || ''))) return null;
@@ -52,7 +53,7 @@ export function captureEventSchedule(characterId, now = new Date(), db = getDb()
     // 只有已经实际见面才允许奇遇沿用赴约现场，避免下一分支复活取消或改期的旧约。
     if (activity.meetupId && !db.prepare("SELECT 1 FROM chat_meetups WHERE id=? AND character_id=? AND status='met'")
       .get(activity.meetupId, characterId)) return null;
-    return { activity: { ...activity }, startAt: startAt.toISOString(), endAt: endAt.toISOString() };
+    return { activity: { ...visibleActivity(activity) }, startAt: startAt.toISOString(), endAt: endAt.toISOString() };
   }
   return null;
 }
@@ -131,7 +132,8 @@ export function extendEventSchedule(event, db = getDb()) {
       if (schedule) {
         const start = day < startAt ? startAt.getHours() * 60 + startAt.getMinutes() : 0;
         const end = nextDay <= endAt ? 1440 : endAt.getHours() * 60 + endAt.getMinutes();
-        const updated = reserveEventTime(schedule, binding.activity, start, end);
+        const base = beforeOccupation(db, event.character_id, schedule, start, end);
+        const updated = reserveEventTime(base, visibleActivity(binding.activity), start, end);
         if (JSON.stringify(updated) !== JSON.stringify(schedule)) {
           db.prepare(`INSERT INTO daily_schedules (character_id, schedule_date, schedule_json)
             VALUES (?, ?, ?) ON CONFLICT(character_id, schedule_date)

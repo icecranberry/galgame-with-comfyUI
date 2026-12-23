@@ -22,8 +22,8 @@ import { getActiveTownEffect } from './townWorldState.js';
  * 从全镇状态读取临时外观（如「猫娘日」），不为各角色写服装记录。
  * 与 newspaperService 不互相 import（newspaperService→itemService→outfitService，避免循环依赖）。
  */
-function getWorldStateOutfit(db) {
-  const townEffect = getActiveTownEffect(db);
+function getWorldStateOutfit(db, archiveDay) {
+  const townEffect = archiveDay ? null : getActiveTownEffect(db);
   if (townEffect) {
     return townEffect.appearance
       ? { id: 'world_state', name: `全镇状态 · ${townEffect.title}`, description: townEffect.appearance }
@@ -31,7 +31,7 @@ function getWorldStateOutfit(db) {
   }
   const row = db.prepare(
     'SELECT world_state_json FROM town_newspapers WHERE publish_date = ? AND world_dismissed = 0'
-  ).get(getLocalDateKey());
+  ).get(archiveDay || getLocalDateKey());
   if (!row?.world_state_json) return null;
   let ws = null;
   try {
@@ -47,11 +47,16 @@ function getWorldStateOutfit(db) {
  * 查询某角色当前生效的外观（统一注入入口唯一数据来源）。
  * 过期行惰性过滤：expires_at 为 SQLite UTC 时间，与 datetime('now') 同口径。
  * @param {number|string} characterId
+ * @param {{archiveDay?:string}} [options] 错过活动时段后仅回查当日日报，不套用当前临时外观
  * @returns {{limited: Array<{id,name,description}>, exclusive: {id,name,description}|null}}
  */
-export function getActiveOutfits(characterId) {
+export function getActiveOutfits(characterId, options) {
   if (!characterId) return { limited: [], exclusive: null };
   const db = getDb();
+  if (options?.archiveDay) {
+    const archived = getWorldStateOutfit(db, options.archiveDay);
+    return { limited: archived ? [archived] : [], exclusive: null };
+  }
   const limited = db.prepare(
     `SELECT id, name, description FROM global_outfits
      WHERE enabled = 1

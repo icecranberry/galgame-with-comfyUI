@@ -10,9 +10,12 @@
  *   - 手动强制：API POST /api/schedule/:id/regenerate
  */
 
-import { getDb, getWorldSetting, getSystemRules } from '../db/index.js';
-import { captureLlmRoute } from '../llm/llm-client.js';
-import { chatSync } from './lorebook/runtime.js';
+import { getDb } from '../db/index.js';
+import { getWorldSetting, getSystemRules, getSystemRulesWithWorld } from '../db/worldRepository.js';
+import { captureLlmRoute, chatSync } from '../llm/llm-client.js';
+import { prepareLorebook } from './lorebook/runtime.js';
+import { cycleContext, cycleDraft, cycleRules } from './lifeTrajectories/planner.js';
+import { publishCycle } from './lifeTrajectories/cycle.js';
 import { config } from '../config.js';
 import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
@@ -22,15 +25,20 @@ import { publishedCohabitationContext } from '../db/cohabitationRepository.js';
 import { applySharedActivities, assertCompleteDay, intervals, minuteOf, timeOf } from './cohabitationSchedule.js';
 import { persistIndividualSchedule, refreshResidenceDailySleep } from './cohabitationPersistence.js';
 import { enterSingleSchedule } from './scheduleGenerationLock.js';
+import { beforeSchedulePublish } from './lifeTrajectories/repository.js';
 import { invalidateCache, syncSleepingState } from './scheduleManager.js';
 
 /**
- * 截取角色人格 prompt：从开头到 "##你的外观" 之前
+ * 截取角色人格 prompt：保留除 "## 你的外观" 段外的完整性格、口吻、语录与好恶
  */
 function cropPersonaForSchedule(basePrompt) {
   if (!basePrompt) return '一个普通角色，没有特殊设定';
   const idx = basePrompt.search(/##\s*你的外观/);
-  return idx > -1 ? basePrompt.slice(0, idx).trim() : basePrompt.slice(0, 800);
+  if (idx === -1) return basePrompt.slice(0, 2500).trim();
+  const after = basePrompt.slice(idx).search(/\n##\s*(?!你的外观)/);
+  const head = basePrompt.slice(0, idx).trim();
+  const tail = after > -1 ? basePrompt.slice(idx + after).trim() : '';
+  return [head, tail].filter(Boolean).join('\n\n');
 }
 
 function normalizeTags(tags) {
@@ -50,14 +58,14 @@ function normalizeTags(tags) {
 /**
  * 为角色生成日程模板
  * @param {object} character - { id, display_name, base_prompt }
- * @returns {Promise<{schedule_json: string, version: number}>}
+ * @returns {Promise<{schedule_json: string, version: number, lifeDraft: object|null}>} lifeDraft 仅传给发布流程。
  */
 // 同一角色的自动刷新、手动刷新与补发任务共享正在执行的生成。
 const pendingSchedules = new Map();
 const MAX_GENERATION_ATTEMPTS = 5; // 首次生成 + 最多4次纠错重试
 const MAX_BOUNDARY_DRIFT_MINUTES = 5;
 export function generateSchedule(character, direction, options = {}) {
-  const key = options.persist === false ? `detached:${character.id}` : character.id;
+  const key = options.persist === false ? `${options.planLife ? 'batch' : 'detached'}:${character.id}` : character.id;
   if (pendingSchedules.has(key)) return pendingSchedules.get(key);
   const release = options.persist === false ? () => {} : enterSingleSchedule(key);
   const pending = generateScheduleImpl(character, direction, options).finally(() => { pendingSchedules.delete(key); release(); });
@@ -67,6 +75,11 @@ export function generateSchedule(character, direction, options = {}) {
 async function generateScheduleImpl(character, direction, options = {}) {
   const scheduleDate = options.scheduleDate ?? getLocalDateKey();
   const db = getDb();
+  let life = null;
+  if (!direction?.trim() && options.planLife !== false && (options.persist !== false || options.planLife)) {
+    try { life = cycleContext(db, character, scheduleDate, options.persist === false); }
+    catch (err) { console.warn('[life] context skipped', character.id, err.name); }
+  }
   const cohabitation = options.cohabitation || (options.persist === false && !options.resident ? { room: null, events: [] } : publishedCohabitationContext(db, character.id));
   const confirmedEvents = [];
   const proposedEvents = [];
@@ -86,18 +99,17 @@ async function generateScheduleImpl(character, direction, options = {}) {
   const persona = cropPersonaForSchedule(character.base_prompt);
 
   // ── 舞台：破限词 + 世界观 ──
-  const jailbreak = getSystemRules({ roleplay: false });
-  const stageContent = [jailbreak, worldSetting].filter(Boolean).join('\n\n');
+  const stageContent = worldSetting ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false });
 
   // ── 世界观穿透指令（参照朋友圈生成）──
   const worldIntegrationNote = worldSetting
     ? getWorldIntegrationRule('schedule')
     : null;
 
-  // ── 角色人格（裁剪到外观之前）──
+  // ── 角色人格（去除外观段，保留完整性格、口吻与语录）──
   const personaMsg = `${persona}
 
-以上人格只用于辨认角色的性格、说话习惯与气质。<world_setting>是最高优先级：人格中的身份、职业、组织、地点与经历属于角色原设，一律作废，不得沿用进日程；日程中的职业、地点、活动与作息必须由当前<world_setting>重新定义，日程编排必须和<world_setting>有强相关。`;
+以上人格是辨认角色性格、说话口癖、情绪反应与表达习惯的核心依据——编写生活轨迹的标题与手账随记时，必须直接沿用其中「你的性格」「你的口吻」「你的语录」的腔调与用词习惯。同时<world_setting>是世界观的最高优先级：原设身份、职业、组织、地点与经历不直接照搬，日程中的职业、地点、活动与作息由当前<world_setting>重新定义并与之强相关。`;
 
   // ── 日程生成指令 ──
   const scheduleInst = `你是一个日程编排助手。在<world_setting>的影响下生成职业，基于角色的职业和人格，生成该角色典型一天的完整日程。
@@ -142,12 +154,14 @@ async function generateScheduleImpl(character, direction, options = {}) {
 带居室的睡眠条目完整示例：{"startTime":"23:00","endTime":"07:00","activity":"就寝","location":"输入中的居室原名","replyDelay":-1,"tags":["睡眠"],"description":"放松肩膀躺进柔软被褥，伴着窗外渐渐安静的夜色沉入安稳的睡眠。","sleepAtHome":true}。sleepAtHome必须为布尔值，不能用字符串；location必须替换为实际地点。
 
 ## 输出格式
-输出一个 JSON 对象，外层 key 为 "activities"，值为活动数组。通常8~15个活动，可按共同活动和实际作息增减，不设条数硬上限；按时间顺序覆盖完整24小时。
+输出一个 JSON 对象，${life ? '其中' : '外层'} key 为 "activities"，值为活动数组。通常8~15个活动，可按共同活动和实际作息增减，不设条数硬上限；按时间顺序覆盖完整24小时。
 **绝对不允许出现时间空档**：上一个活动的 endTime 必须等于下一个活动的 startTime，
 不留任何空白分钟。所有时间必须被完整覆盖。如果日程从 03:00 开始，
 那么 00:00~03:00 也必须有一个活动覆盖（可以是睡眠或深夜活动）。
 
-每个活动对象格式（description 必填，26-52 字，禁止空字符串或只写标点）：
+${life ? `activities 中每项均为对象，下列字段必填。startTime 和 endTime 是 24 小时制 HH:mm 字符串。activity 是有上下文的简短活动名，location 是具体地点，两者都是非空字符串。replyDelay 是数字，睡眠填 -1，其他填 0。tags 是符合活动内容的非空标签字符串数组。description 是 26～52 字的动作描述，省略主语或使用角色名，不出现“我”“你”“她”“他”，不得只写标点。另有着装字段要求时一并遵守。
+
+${cycleRules}` : `每个活动对象格式（description 必填，26-52 字，禁止空字符串或只写标点）：
 {
   "startTime": "HH:MM",
   "endTime": "HH:MM",
@@ -161,7 +175,7 @@ async function generateScheduleImpl(character, direction, options = {}) {
 完整 JSON 结构示例（展示跨午夜睡眠和全天时间衔接，实际按角色作息细分活动）：
 {"activities":[{"startTime":"07:00","endTime":"07:30","activity":"晨间梳洗——整理长发","location":"公寓浴室","replyDelay":0,"tags":["日常","晨间"],"description":"甘雨站在镜前慢慢理顺长发，水汽沾湿额发，动作安静而认真。"},{"startTime":"07:30","endTime":"18:00","activity":"整理公文","location":"办公室","replyDelay":0,"tags":["工作"],"description":"将待阅公文依次放上书桌，逐件核对记录，趁午间空闲到窗边喝一杯热茶。"},{"startTime":"18:00","endTime":"22:00","activity":"晚餐与休息","location":"公寓客厅","replyDelay":0,"tags":["日常"],"description":"在客厅吃完晚饭，顺手收好碗筷，再打开落地灯慢慢读完借来的书。"},{"startTime":"22:00","endTime":"07:00","activity":"就寝安眠","location":"公寓卧室","replyDelay":-1,"tags":["睡眠"],"description":"甘雨裹好被子沉入睡眠，角上铃兰微光映着窗帘，呼吸逐渐平稳。"}]}
 
-只输出 JSON 对象，不要输出任何解释、Markdown 代码块或 JSON 以外的文字。activities 数组必须按时间顺序排列，startTime 和 endTime 必须是 HH:MM 格式、24 小时制，数组里每个对象都必须严格包含上述全部字段（若上方系统消息另有额外字段要求，一并按那里的说明输出）。`;
+只输出 JSON 对象，不要输出任何解释、Markdown 代码块或 JSON 以外的文字。activities 数组必须按时间顺序排列，startTime 和 endTime 必须是 HH:MM 格式、24 小时制，数组里每个对象都必须严格包含上述全部字段（若上方系统消息另有额外字段要求，一并按那里的说明输出）。`}`;
 
   // ── 用户指定的日程方向 ──
   const directionMsg = direction ? `## 用户指定的日程方向
@@ -187,14 +201,26 @@ ${direction}**
   const outfitLayer = Array.isArray(options.outfits) ? buildOutfitAnnotation(options.outfits, character) : options.persist === false && !options.resident ? null : buildOutfitAnnotateLayer(character.id);
   if (outfitLayer) msgs.push({ role: 'system', content: outfitLayer });
   if (cohabitationText) msgs.push({ role: 'system', content: `【本轮共同生活资料】\n${cohabitationText}` });
+  if (life) msgs.push({ role: 'system', content: '【生活轨迹资料】\n' + life.scene });
   const triggerContent = [
     `日程生效日期为 ${formatDateWithWeekday(scheduleDate)}。`,
     worldSetting && '请遵循 <world_setting> 中的世界观设定。角色设定与世界观冲突时，以世界观为准，日程内容必须体现该世界观。',
     directionMsg,
+    life && `现在是本地时间 ${new Date().toTimeString().slice(0, 5)}。本轮共 ${life.days} 天。先保证完整日程，再为角色本人空闲时真正想做的事情写 lifePlan。
+只选择个人兴趣和闲暇消遣。日程中已有的职责、课程、训练、例行仪式、身体状态和洗漱起居不作为手账主题。请在 activities 中找一段尚未开始、无人同行的自由活动（带“休闲”标签），slot 原样引用其 startTime；如有需要，可在 activities 里在不同时间或地点留出 1～2 段单人休闲空档，方便跨天换场。后几天沿用同一份日程，可以继续用这段空档。当天无空可从次日开始，全程没有合适空档才填 null。
+每步的 activity 写成随手贴在页头的半句话、念头或吐槽（如“弄了一晚上还是这样”“怎么又焦了一边”“风有点大，线压住了。”），不必凑完整长句；description 用第三人称/省略主语简短交代日程；entry 用约 55～130 字的第一人称随记，直接从当下最在意的事或念头开口、写完就停，照着角色卡的口癖与脾气说话——烦就直说烦、懒就直说懒、得意就直说得意，不铺背景、不写收尾小结、不强求体面反转或抒情散文。单独一天也有看头。跨天要有新体验，不把一件很快能做完的事拆成几天。
+选题前先看空档有多长，贴合该时段的 location 与当前世界观设定。除下厨、手工外，也多写吃喝采买、逛街透气、追剧打游戏、处理生活小麻烦等鲜活日常；写出过程中做了哪些取舍和实际动作，别让整晚只剩察看细节、对着空气犹豫或发呆。不要在文字里另编换装或前后日程。练习经过应同时适用于两种可能的结果。`,
     `请结合当天是星期几以及角色的职业和作息，为 ${character.display_name} 生成完整的当日日程安排，只输出规定的 JSON 对象。`,
   ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'user', content: triggerContent });
 
+  const lorebook = {
+    personaTexts: [personaMsg], staticTexts: [stageContent, worldIntegrationNote, scheduleInst].filter(Boolean), characterName: character.display_name,
+    cacheBoundary: { index: msgs.findIndex(m => m.content === personaMsg), offset: personaMsg.length },
+    history: [{ role: 'user', content: [cohabitationText, life?.scene, triggerContent].filter(Boolean).join('\n\n') }],
+  };
+  // 同一轮纠错复用世界书选条，从未注入的原结构重新定位，避免重复注入。
+  const prepared = options.chat ? null : await prepareLorebook(msgs, lorebook);
   let rawResult = '';
   const route = captureLlmRoute(options.featureId || 'schedule.generate');
   let validationError = '';
@@ -202,17 +228,16 @@ ${direction}**
     try {
       const attemptMsgs = msgs.map(m => ({ ...m }));
       if (validationError) attemptMsgs.at(-1).content += `\n上次日程校验失败：${validationError}，请修正时间安排。`;
-      rawResult = await (options.chat || chatSync)(attemptMsgs, {
-        temperature: 0.5,
+      const messages = !prepared ? attemptMsgs : validationError ? await prepared.reapply(attemptMsgs) : prepared.messages;
+      rawResult = await (options.chat || chatSync)(messages, {
+        temperature: life ? 0.7 : 0.5,
         response_format: { type: 'json_object' },
         ...route, label: `schedule-gen:${character.display_name}`,
         ...(config.features.scheduleDisableThinking
           ? { thinking: { type: 'disabled' }, forceDisableThinking: true }
           // 日程需协调职业、全天作息、已确认约定和着装，在思考开启时使用 medium。
           : { ...(options.thinking ? { thinking: options.thinking } : {}), thinkingEffort: 'medium' }),
-        lorebook:{personaTexts:[personaMsg],staticTexts:[scheduleInst],characterName:character.display_name,
-          cacheBoundary: { index: msgs.findIndex(m => m.content === personaMsg), offset: personaMsg.length },
-          history: [{ role: 'user', content: [cohabitationText, triggerContent].filter(Boolean).join('\n\n') }] },
+        lorebook,
       });
 
       let schedule = parseAndValidateSchedule(rawResult, character.display_name);
@@ -221,13 +246,15 @@ ${direction}**
         schedule = applySharedActivities(schedule, confirmedEvents, character.id);
         if (cohabitation.room) schedule = schedule.map(a => a.replyDelay === -1 ? { ...a, residence: cohabitation.room } : a);
         assertCompleteDay(schedule);
+        prepared?.commit();
+        const lifeDraft = cycleDraft(db, life, rawResult, schedule);
         const json = JSON.stringify(schedule);
         // 系统角色（天使）复用生成与校验，但由自己的存储负责，不混入普通居民表。
-        if (options.persist === false) return { schedule_json: json, version: 1 };
+        if (options.persist === false) return { schedule_json: json, version: 1, lifeDraft };
         const saved = persistIndividualSchedule(db, character, schedule, cohabitation.room);
         const manager = await import('./scheduleManager.js');
         for (const id of saved.changed) { manager.invalidateCache(id); manager.syncSleepingState(id); }
-        return { schedule_json: JSON.stringify(saved.schedule), version: db.prepare('SELECT version FROM schedule_templates WHERE character_id=?').get(character.id).version };
+        return { schedule_json: JSON.stringify(saved.schedule), lifeDraft, version: db.prepare('SELECT version FROM schedule_templates WHERE character_id=?').get(character.id).version };
       }
 
       console.warn(`[scheduleGen] Validation failed for ${character.display_name}, attempt ${attempt + 1}/${MAX_GENERATION_ATTEMPTS}`);
@@ -254,7 +281,15 @@ export function parseAndValidateSchedule(raw, displayName) {
     const parsed = JSON.parse(trimmed);
     activities = Array.isArray(parsed) ? parsed : (parsed.activities || null);
   } catch {
-    // fallback: 旧的正则提取 JSON 数组
+    // lifePlan 位于完整活动数组之后。尾部截断时只抢救完整的 activities，不让附加计划触发重试。
+    const start = /"activities"\s*:\s*\[/.exec(trimmed);
+    if (start) {
+      const from = start.index + start[0].length - 1;
+      for (let at = trimmed.indexOf(']', from); at !== -1; at = trimmed.indexOf(']', at + 1)) {
+        if (!/^\s*(?:,\s*"lifePlan"|\}|$)/.test(trimmed.slice(at + 1))) continue;
+        try { activities = JSON.parse(trimmed.slice(from, at + 1)); break; } catch { /* 内嵌数组 */ }
+      }
+    }
   }
 
   // 正则回退：从文本中提取 JSON 数组
@@ -330,6 +365,9 @@ export function parseAndValidateSchedule(raw, displayName) {
 
   // tags 允许规范化；description 已通过非空校验，只做 trim。
   for (const act of activities) {
+    delete act.lifeStep;
+    delete act.lifePlan;
+    delete act.outcomes;
     act.tags = normalizeTags(act.tags);
     act.description = String(act.description).trim();
   }
@@ -411,7 +449,7 @@ export function assignNextRefreshTime(characterId) {
 /**
  * 为角色创建当天的 daily_schedules 快照（从 template 派生）
  */
-export function snapshotTodaySchedule(characterId) {
+export function snapshotTodaySchedule(characterId, directed = false, lifeDraft = null) {
   const db = getDb();
   const template = db.prepare('SELECT schedule_json FROM schedule_templates WHERE character_id = ?').get(characterId);
   if (!template) return null;
@@ -423,11 +461,15 @@ export function snapshotTodaySchedule(characterId) {
     for (const [s, e] of intervals(fixed)) daily = reserveEventTime(daily, fixed, s, e);
   }
 
-  db.prepare(`
-    INSERT OR REPLACE INTO daily_schedules (character_id, schedule_date, schedule_json)
-    VALUES (?, ?, ?)
-  `).run(characterId, today, JSON.stringify(daily));
-  reapplyActiveEventSchedule(characterId, db);
+  db.transaction(() => {
+    beforeSchedulePublish(db, characterId, directed, today);
+    db.prepare(`
+      INSERT OR REPLACE INTO daily_schedules (character_id, schedule_date, schedule_json)
+      VALUES (?, ?, ?)
+    `).run(characterId, today, JSON.stringify(daily));
+    reapplyActiveEventSchedule(characterId, db);
+    publishCycle(db, characterId, today, directed ? null : lifeDraft);
+  })();
   for (const id of refreshResidenceDailySleep(db, characterId)) { invalidateCache(id); syncSleepingState(id); }
 
   // 从同一个 today 按日历减两天，避免 SQLite 墙钟与 JS 时钟不一致。

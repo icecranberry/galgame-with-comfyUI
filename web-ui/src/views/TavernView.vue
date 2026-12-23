@@ -41,75 +41,50 @@
         </div>
       </div>
     <div class="relation-entry-row">
-      <div class="tavern-feature-group tavern-life-group" role="group" aria-label="酒馆生活">
+      <div ref="lifeGroup" class="tavern-feature-group tavern-life-group" role="group" aria-label="酒馆生活">
         <div class="relation-entry" role="button" tabindex="0" @click="showUserRelationGraph = true" @keydown.enter.prevent="showUserRelationGraph = true" @keydown.space.prevent="showUserRelationGraph = true">
-          <div class="relation-entry-icon">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="17" r="3" />
-            <line x1="9" y1="6" x2="11" y2="14" /><line x1="15" y1="6" x2="13" y2="14" />
-          </svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="relations" /></div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">我的关系图</span>
           </div>
         </div>
         <div class="relation-entry" role="button" tabindex="0" :title="cohabitationHint" @click="showCohabitation = true" @keydown.enter.prevent="showCohabitation = true" @keydown.space.prevent="showCohabitation = true">
-          <div class="relation-entry-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-7h6v7" /></svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="dorm" /></div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">宿舍安排</span>
             <span v-if="cohabitationRoomCount !== null" class="relation-entry-hint">{{ cohabitationRoomCount }} 间房</span>
           </div>
         </div>
         <div class="relation-entry" role="button" tabindex="0" @click="router.push('/photo-studio')" @keydown.enter.prevent="router.push('/photo-studio')" @keydown.space.prevent="router.push('/photo-studio')">
-          <div class="relation-entry-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.4-2h7.2L17 7h3a2 2 0 0 1 2 2v10H2V9a2 2 0 0 1 2-2Z" /><circle cx="12" cy="13" r="4" /><path d="M19 3v4m-2-2h4" /></svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="camera" /></div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">照相馆</span>
           </div>
         </div>
+        <div class="relation-entry" role="button" tabindex="0" @click="router.push('/tavern/life')" @keydown.enter.prevent="router.push('/tavern/life')" @keydown.space.prevent="router.push('/tavern/life')">
+          <div class="relation-entry-icon"><TavernEntryIcon name="trail" /></div>
+          <div class="relation-entry-text"><span class="relation-entry-title">生活轨迹</span></div>
+        </div>
         <div class="relation-entry" role="button" tabindex="0" @click="showMemorySky = true" @keydown.enter.prevent="showMemorySky = true" @keydown.space.prevent="showMemorySky = true">
-          <div class="relation-entry-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6m-3 12v4m-2-2h4" />
-            </svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="sky" /></div>
           <div class="relation-entry-text"><span class="relation-entry-title">记忆星空</span></div>
         </div>
-      <div class="relation-entry mailbox-card" role="button" tabindex="0" @keydown.enter.prevent="showMailbox = true" @keydown.space.prevent="showMailbox = true" @click="showMailbox = true">
-        <div class="relation-entry-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="4" width="20" height="16" rx="2" />
-          <path d="M2 4L12 13L22 4" />
-        </svg>
-        </div><div class="relation-entry-text"><span class="mailbox-label">信箱</span></div>
-        <span v-if="mailboxUnread > 0" class="mailbox-badge">{{ mailboxUnread > 99 ? '99+' : mailboxUnread }}</span>
+        <div class="relation-entry mailbox-card" role="button" tabindex="0" @keydown.enter.prevent="showMailbox = true" @keydown.space.prevent="showMailbox = true" @click="showMailbox = true">
+          <div class="relation-entry-icon"><TavernEntryIcon name="mail" /></div>
+          <div class="relation-entry-text"><span class="mailbox-label">信箱</span></div>
+          <span v-if="mailboxUnread > 0" class="mailbox-badge">{{ mailboxUnread > 99 ? '99+' : mailboxUnread }}</span>
+        </div>
+        <div class="relation-entry backpack-card" role="button" tabindex="0" @keydown.enter.prevent="showBackpack = true" @keydown.space.prevent="showBackpack = true" @click="showBackpack = true">
+          <div class="relation-entry-icon"><TavernEntryIcon name="pack" /></div>
+          <div class="relation-entry-text"><span class="mailbox-label">背包</span></div>
+          <span v-if="backpackChestReady" class="mailbox-badge backpack-dot" title="宝箱已就绪"></span>
+        </div>
       </div>
-      <div class="relation-entry backpack-card" role="button" tabindex="0" @keydown.enter.prevent="showBackpack = true" @keydown.space.prevent="showBackpack = true" @click="showBackpack = true">
-        <div class="relation-entry-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 9a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v1H4V9z" />
-          <path d="M4 10h16v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8z" />
-          <path d="M10 13h4" />
-        </svg>
-        </div><div class="relation-entry-text"><span class="mailbox-label">背包</span></div>
-        <span v-if="backpackChestReady" class="mailbox-badge backpack-dot" title="宝箱已就绪"></span>
-      </div>
-</div>
     </div>
     </section>
-      <div class="tavern-feature-group tavern-config-group" role="group" aria-label="创作配置">
+      <div ref="configGroup" class="tavern-feature-group tavern-config-group" role="group" aria-label="创作配置">
         <div class="relation-entry" role="button" tabindex="0" @click="openWorldSetting" @keydown.enter.prevent="openWorldSetting" @keydown.space.prevent="openWorldSetting">
-          <div class="relation-entry-icon">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <ellipse cx="12" cy="12" rx="4" ry="10" />
-            <line x1="2" y1="12" x2="22" y2="12" />
-            <line x1="12" y1="2" x2="12" y2="22" />
-          </svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="world" /></div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">世界观设置</span>
             <span class="relation-entry-hint" :title="activeWorldName">{{ activeWorldName || '未设置世界观' }}</span>
@@ -117,11 +92,7 @@
           <svg class="relation-entry-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         </div>
         <div class="relation-entry" role="button" tabindex="0" @click="showPromptPresets = true" @keydown.enter.prevent="showPromptPresets = true" @keydown.space.prevent="showPromptPresets = true">
-          <div class="relation-entry-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 4h16M4 12h16M4 20h16" /><circle cx="8" cy="4" r="2" /><circle cx="16" cy="12" r="2" /><circle cx="10" cy="20" r="2" />
-          </svg>
-          </div>
+          <div class="relation-entry-icon"><TavernEntryIcon name="presets" /></div>
           <div class="relation-entry-text">
             <span class="relation-entry-title">SillyTavern 预设</span>
           </div>
@@ -741,6 +712,7 @@ import RecruitScanOverlay from '../components/RecruitScanOverlay.vue'
 import PersonaSourceStatus from '../components/PersonaSourceStatus.vue'
 import AkashaSourceCredit from '../components/AkashaSourceCredit.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
+import TavernEntryIcon from '../components/TavernEntryIcon.vue'
 
 import WorldLorebookModal from '../components/WorldLorebookModal.vue'
 import SystemRulesModal from '../components/SystemRulesModal.vue'
@@ -771,6 +743,7 @@ import { emitCharacterAvatarChanged } from '../utils/characterReactionProducers.
 import LinsheInput from '../components/ui/LinsheInput.vue'
 import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
 import { useBurst } from '../composables/useBurst.js'
+import { useTavernIconMotion } from '../composables/useTavernIconMotion.js'
 import { useMailboxStore } from '../stores/mailbox.js'
 import { useBackpackStore } from '../stores/backpack.js'
 import { useNewspaperStore } from '../stores/newspaper.js'
@@ -781,6 +754,7 @@ const chat = useChatStore()
 const mailboxStore = useMailboxStore()
 const backpackStore = useBackpackStore()
 const newspaperStore = useNewspaperStore()
+const { lifeGroup, configGroup } = useTavernIconMotion()
 
 const showMailbox = ref(false)
 const showPromptPresets = ref(false)
@@ -1806,7 +1780,7 @@ onMounted(async () => {
   padding: 20px 24px;
 }
 
-/* A 稿：横向资料条、五入口托盘与配置条。 */
+/* 横向资料条、酒馆生活与配置条。 */
 .tavern-view { container-type: inline-size; }
 .page-header h2 { display: flex; align-items: center; gap: 14px; font-family: inherit; font-size: 24px; }
 .page-header h2::before { content: ''; width: 6px; height: 1em; border-radius: 6px; background: var(--tavern-coral); }
@@ -1847,7 +1821,7 @@ onMounted(async () => {
 .mailbox-badge { position: absolute; top: 12px; right: 20%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--bg-secondary); font-size: var(--fs-xs); display: grid; place-items: center; }
 .backpack-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }
 
-/* ── 酒馆功能分组：生活三列 + 配置双行 ── */
+/* ── 酒馆生活与创作配置 ── */
 .relation-entry-row {
   display: grid;
   grid-template-columns: 1fr;
@@ -1858,7 +1832,7 @@ onMounted(async () => {
   min-width: 0;
   padding: 4px;
 }
-.tavern-life-group { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 140px; padding: 12px; }
+.tavern-life-group { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 140px; padding: 12px; }
 .tavern-life-group .relation-entry-icon { background: color-mix(in srgb, var(--tavern-coral) 12%, var(--tavern-surface)); border-radius: 14px; width: 44px; height: 44px; }
 .tavern-config-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .relation-entry {
@@ -1886,7 +1860,8 @@ onMounted(async () => {
   display: grid; place-items: center;
   color: var(--tavern-coral);
   flex-shrink: 0;
-  transition: color .3s;
+  pointer-events: none;
+  transition: color var(--dur-interaction), transform var(--dur-base) var(--ease-out);
 }
 .relation-entry-icon::before {
   content: '';
@@ -1908,11 +1883,22 @@ onMounted(async () => {
 .relation-entry-hint { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-secondary); }
 .relation-entry-arrow { flex-shrink: 0; color: var(--text-secondary); }
 .relation-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: rgba(var(--accent-rgb), .08); }
-.relation-entry:active { background: rgba(var(--accent-rgb), .13); }
-@media (hover: hover) {
+.relation-entry:focus-visible .relation-entry-icon { --entry-open: 1; }
+@media (hover: hover) and (pointer: fine) {
   .relation-entry:hover { background: rgba(var(--accent-rgb), .06); }
   .relation-entry:hover .relation-entry-icon { color: var(--accent-hover); }
   .relation-entry:hover .relation-entry-icon::before { opacity: 1; }
+  .tavern-config-group .relation-entry:hover .relation-entry-icon { --entry-open: 1; }
+}
+.relation-entry:is(:active, [data-pressed]) { background: rgba(var(--accent-rgb), .13); }
+@media (prefers-reduced-motion: no-preference) {
+  .tavern-life-group .relation-entry-icon {
+    transform: translateY(calc(-2px * var(--entry-open, 0))) scale(calc(1 + .05 * var(--entry-open, 0)));
+  }
+  .relation-entry:is(:active, [data-pressed]) .relation-entry-icon {
+    transform: translateY(1px) scale(.94);
+    transition-duration: var(--dur-fast);
+  }
 }
 
 /* ── 今日报纸入口卡片 ── */
@@ -2993,6 +2979,12 @@ onMounted(async () => {
 /* 弹窗动画已迁移至全局 animations.css */
 
 /* ── 移动端 ── */
+@container (max-width: 560px) {
+  .tavern-life-group { grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 8px; }
+  .tavern-life-group .relation-entry { grid-column: span 2; padding-inline: 2px; }
+  .tavern-life-group .relation-entry:nth-child(5) { grid-column: 2 / span 2; }
+  .tavern-life-group .relation-entry::after { display: none; }
+}
 @media (max-width: 767px) {
   .tavern-view { padding: 16px; }
   .page-header {
@@ -3016,9 +3008,6 @@ onMounted(async () => {
   .lobby-appearance { border-left: 0; border-top: 1px solid var(--tavern-button-line); padding: 10px 0 0; }
   .tavern-config-group .relation-entry-text { flex-direction: column; gap: 3px; }
 
-  .tavern-life-group { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 8px; }
-  .tavern-life-group .relation-entry { grid-column: span 2; }
-  .tavern-life-group .relation-entry::after { display: none; }
   .tavern-config-group { grid-template-columns: 1fr; }
   .tavern-config-group .relation-entry:not(:last-child)::after { width: auto; height: 1px; top: auto; left: 12px; right: 12px; bottom: 0; }
   .tavern-config-group .relation-entry { padding: 10px 12px; }

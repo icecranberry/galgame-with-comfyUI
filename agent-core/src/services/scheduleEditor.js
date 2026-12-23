@@ -17,6 +17,7 @@ import { ensureTodaySchedule, invalidateCache, syncSleepingState } from './sched
 import { broadcast } from './unifiedStreamBus.js';
 import { assertScheduleEditable } from './scheduleGenerationLock.js';
 import { overlaps } from './cohabitationSchedule.js';
+import { beforeOccupation } from './lifeTrajectories/schedule.js';
 import { refreshResidenceDailySleep } from './cohabitationPersistence.js';
 
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -164,6 +165,10 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
 
   // 手动编辑只改内容，不改时间：未传或传空时沿用原条目的时间段
   const base = schedule[index];
+  if (patch.expected && ['activity', 'location', 'startTime', 'endTime', 'description'].some(key =>
+    (patch.expected[key] ?? '') !== (base[key] ?? ''))) {
+    return { ok: false, error: '这段日程已变更，请重新打开后编辑' };
+  }
   if (base.meetupId) return { ok: false, error: '请从赴约卡改期或取消这次约定' };
   if (base.sharedEventId) return { ok: false, error: '这是共同活动，请通过重置所有人重新安排，避免与同行者日程不一致' };
   const clean = sanitizeActivityInput({
@@ -177,6 +182,7 @@ export function updateScheduleActivity(characterId, index, patch = {}) {
 
   const updated = [...schedule];
   updated[index] = { ...updated[index], ...clean };
+  delete updated[index].lifeStep;
   if (base.residence) {
     if (clean.replyDelay === -1) {
       updated[index].sleepOriginalDescription = clean.description;
@@ -240,7 +246,7 @@ export function applyScheduleChange(characterId, newActivity, now = new Date(), 
 
   // 保留未被覆盖的条目；与 [newS, newE) 重叠的条目裁掉重叠段（跨午夜条目拆成两段处理）
   const kept = [];
-  for (const act of schedule) {
+  for (const act of beforeOccupation(getDb(), characterId, schedule, newS, newE)) {
     const s = toMin(act.startTime);
     let e = toMin(act.endTime);
     if (s === null || e === null) continue; // 脏数据丢弃

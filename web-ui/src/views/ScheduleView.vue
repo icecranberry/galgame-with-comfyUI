@@ -672,6 +672,18 @@ onMounted(async () => {
 
   if (disposed) return
   try {
+    peekUnsubscribers.push(onEvent('schedule_changed', async (d: any) => {
+      if (d.source !== 'life') return
+      store.fetchOverview(true)
+      const id = d.character_id
+      if (!drawerOpen.value || selectedCharId.value !== id) return
+      const sequence = ++detailRequestSequence
+      try {
+        const data = await store.fetchCharacterSchedule(id)
+        if (sequence === detailRequestSequence && drawerOpen.value && selectedCharId.value === id) detailActs.value = data.activities || []
+      } catch { /* 保留当前日程 */ }
+      finally { if (sequence === detailRequestSequence) detailLoading.value = false }
+    }))
     peekUnsubscribers.push(onEvent('schedule_peek_ready', (d: any) => {
       if (d.prompt) peekPrompt.value = d.prompt
       if (d.participant_ids) peekParticipantIds.value = d.participant_ids
@@ -754,6 +766,7 @@ function onPeekAt(act: any) {
   peekOpen.value = true; peekBusy.value = true; peekLoading.value = true
   realPct.value = 0
   store.peekSnapshot(detailChar.value.id, {
+    scheduleDate: store.currentSchedule?.schedule_date,
     activity: act.activity,
     location: act.location,
     replyDelay: act.replyDelay,

@@ -4,6 +4,10 @@ import { config } from '../config.js';
 import { getLocalDateKey } from '../utils/localDate.js';
 import { listResidences, readCohabitationPlan, saveCohabitationPlan, readTemplate, saveAppliedResidences } from '../db/cohabitationRepository.js';
 import { enterScheduleBatch, isScheduleBatchRunning } from './scheduleGenerationLock.js';
+import { beforeSchedulePublish } from './lifeTrajectories/repository.js';
+import { publishCycle } from './lifeTrajectories/cycle.js';
+import { protectedScheduleActivities } from './scheduleProtection.js';
+export { protectedScheduleActivities };
 import { generateSchedule, assignNextRefreshTime, snapshotTodaySchedule } from './scheduleGenerator.js';
 import { writeScheduleTemplate } from './cohabitationPersistence.js';
 import { planResidence } from './cohabitationPlanner.js';
@@ -16,23 +20,6 @@ let active = null;
 let initialization = null;
 const sqlTime = date => date.toISOString().slice(0, 19).replace('T', ' ');
 const readArray = raw => { try { const value = JSON.parse(raw || '[]'); return Array.isArray(value) ? value : []; } catch { return []; } };
-
-/** 明确约定和奇遇占用属于当天硬约束；普通全天模板不是“全天没空”。 */
-export function protectedScheduleActivities(db, ids, date = getLocalDateKey()) {
-  const result = {};
-  for (const id of ids) {
-    const row = db.prepare('SELECT schedule_json FROM daily_schedules WHERE character_id=? AND schedule_date=?').get(id, date);
-    const all = readArray(row?.schedule_json);
-    const eventBindings = db.prepare("SELECT choice_history FROM character_events WHERE character_id=? AND status IN ('pending','open','engaged')").all(id)
-      .flatMap(e => readArray(e.choice_history).slice(0, 1).map(h => h.scheduleBinding?.activity).filter(Boolean));
-    const fixed = all.filter(a => a.edited || eventBindings.some(e => e.activity === a.activity && e.location === a.location));
-    for (const pending of db.prepare("SELECT activity_json FROM pending_schedule_changes WHERE character_id=? AND target_date=? AND status='pending'").all(id, date)) {
-      try { fixed.push(JSON.parse(pending.activity_json)); } catch { /* invalid old queued change */ }
-    }
-    result[id] = fixed;
-  }
-  return result;
-}
 
 function fixedFingerprint(fixed) {
   return JSON.stringify(Object.entries(fixed).map(([id, acts]) => [id, acts.map(a => ({ startTime: a.startTime, endTime: a.endTime, activity: a.activity, location: a.location, description: a.description }))]));
@@ -138,12 +125,13 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       const events = plan.events.filter(e => e.participantIds.includes(character.id));
       const lockedSharedEventIds = plan.lockedSharedEventIds || plan.events.filter(e => !e.sharedEventId?.startsWith(`${plan.id}:`)).map(e => e.sharedEventId);
       const result = await generator(character, plan.direction, {
-        scheduleDate: plan.date, persist: false, resident: true, deferSharedActivities: true, lockedSharedEventIds, cohabitation: { room, events },
+        scheduleDate: plan.date, persist: false, resident: true, planLife: true, deferSharedActivities: true, lockedSharedEventIds, cohabitation: { room, events },
       });
       check();
       const schedule = JSON.parse(result.schedule_json);
       assertCompleteDay(schedule);
       plan.drafts[character.id] = schedule;
+      if (result.lifeDraft) (plan.lifeDrafts ??= {})[character.id] = result.lifeDraft;
       saveCohabitationPlan(db, plan);
       report({ phase: 'running', character_name: character.display_name, status: 'prepared' });
     }
@@ -178,6 +166,7 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
           for (const [s, e] of intervals(fixed)) daily = reserveEventTime(daily, fixed, s, e);
         }
         writeScheduleTemplate(db, character.id, schedules[character.id]);
+        beforeSchedulePublish(db, character.id, Boolean(plan.direction?.trim()), plan.date);
         db.prepare(`INSERT INTO daily_schedules(character_id,schedule_date,schedule_json) VALUES(?,?,?)
           ON CONFLICT(character_id,schedule_date) DO UPDATE SET schedule_json=excluded.schedule_json,generated_at=CURRENT_TIMESTAMP`).run(character.id, plan.date, JSON.stringify(daily));
         reapplyActiveEventSchedule(character.id, db);
@@ -190,7 +179,8 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       for (const id of plan.characterIds) assertCompleteDay(splitActual[id]);
       assertSharedActivities(splitActual, plan.events);
       for (const id of affectedIds) db.prepare('UPDATE daily_schedules SET schedule_json=? WHERE character_id=? AND schedule_date=?').run(JSON.stringify(splitActual[id]), id, plan.date);
-      plan.status = 'done'; plan.phase = 'done'; plan.drafts = {};
+      for (const id of plan.characterIds) publishCycle(db, id, plan.date, plan.lifeDrafts?.[id]);
+      plan.status = 'done'; plan.phase = 'done'; plan.drafts = {}; delete plan.lifeDrafts;
       saveCohabitationPlan(db, plan);
       saveAppliedResidences(db, plan.rooms);
       db.prepare(`INSERT INTO schedule_refresh_cycle(id,next_refresh_at,last_batch_id) VALUES(1,?,?)
@@ -201,6 +191,7 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       manager.invalidateCache(id);
       try { manager.syncSleepingState(id); } catch (error) { console.warn('[scheduleBatch] 日程已发布，睡眠状态留待下次同步：', error.message); }
     }
+    broadcast('life_tracks_changed', {});
     report({ phase: 'complete', processing: false, current: plan.characters.length, lastCompleted: plan.characters.length, status: 'done' });
     return { batchId: plan.id, events: plan.events, characterIds: plan.characterIds };
   }).catch(error => {
@@ -246,9 +237,9 @@ export function maybeInitializeSchedule({ db = getDb(), now = new Date(), genera
       NOT EXISTS(SELECT 1 FROM schedule_templates s WHERE s.character_id=c.id))) ORDER BY id LIMIT 1`).get(sqlTime(now));
   if (!character) return null;
   initialization = Promise.resolve().then(async () => {
-    await generator(character);
+    const result = await generator(character);
     assignNextRefreshTime(character.id);
-    snapshotTodaySchedule(character.id);
+    snapshotTodaySchedule(character.id, false, result?.lifeDraft);
     return { characterId: character.id };
   }).catch(error => {
     db.prepare('UPDATE characters SET next_schedule_refresh_at=? WHERE id=?').run(sqlTime(new Date(now.getTime() + 3600_000)), character.id);
