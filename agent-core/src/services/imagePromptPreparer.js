@@ -1,5 +1,6 @@
 import { getDb } from '../db/index.js';
-import { retrieveImagePromptKnowledge } from './imagePromptKnowledge.js';
+import { getActiveWorldTier, normalizeWorldTier } from '../db/worldRepository.js';
+import { retrieveImagePromptKnowledge, resolveKnowledgeAccess } from './imagePromptKnowledge.js';
 import { containsFutanariContent } from '../db/imagePromptKnowledgePolicy.js';
 
 const DEFAULT_CATEGORY_LIMIT = 2;
@@ -395,9 +396,68 @@ function cleanOriginalPrompt(prompt, removedPhrases) {
     .trim();
 }
 
-export function composeImagePrompt(prompt, items = [], { ragQuery = '' } = {}) {
-  const selected = selectExecutableTags(prompt, items, ragQuery);
-  const ruleResult = applyKnowledgeRules(prompt, items, selected, ragQuery);
+const EXPLICIT_FEMALE_PENIS_RE = /\b(?:futanari|futa|her penis|her erect penis|her flaccid penis|her cock|her dick|her shaft)\b/i;
+const PENIS_ANATOMY_RE = /\b(?:penis|penises|erection|cock|dick)\b/i;
+const VULVA_ANATOMY_RE = /\b(?:vulva|vagina|vaginal|pussy|clitoris|labia)\b/i;
+const FEMALE_SUBJECT_RE = /\b(?:1girl|girl|woman|female|she|her)\b/i;
+const MALE_PARTNER_RE = /\b(?:1boy|2boys|3boys|multiple boys|his penis|his erect penis|his cock|his dick|a man|the man|male partner)\b/i;
+
+function filterItemsByAccess(items, access) {
+  return (items || []).filter(item => {
+    const category = String(item?.category || '');
+    if (category === 'adult_futanari_vocabulary') return access.allowAdult && access.allowFutanari;
+    if (category.startsWith('adult_')) return access.allowAdult;
+    return true;
+  });
+}
+
+function applyWorldTierFutanariRules(prompt, selected, { worldTier } = {}) {
+  if (worldTier !== 3) return;
+  const promptText = normalizeForMatch(prompt);
+  if (!promptText) return;
+  const hasExplicitFemalePenis = EXPLICIT_FEMALE_PENIS_RE.test(promptText);
+  const hasPenis = PENIS_ANATOMY_RE.test(promptText);
+  const hasVulva = VULVA_ANATOMY_RE.test(promptText);
+  const hasFemaleSubject = FEMALE_SUBJECT_RE.test(promptText);
+  const hasMalePartner = MALE_PARTNER_RE.test(promptText);
+  const needsFutanariAnchor = hasExplicitFemalePenis || (hasPenis && hasFemaleSubject && !hasMalePartner);
+  if (!needsFutanariAnchor) return;
+
+  const hasFutanari = phraseInPrompt(promptText, 'futanari');
+  const selectedHasFutanari = selected.some(item => /\bfutanari\b/i.test(item.tag));
+  if (hasPenis && hasVulva) {
+    if (!phraseInPrompt(promptText, 'futanari penis pussy')) {
+      addRuleTag(
+        selected,
+        'futanari, penis, pussy',
+        'world.tier3.futanari_dual',
+        'adult_futanari_vocabulary',
+        'tier 3 world: dual futanari anatomy anchor',
+        promptText,
+      );
+    }
+    return;
+  }
+  if (!hasFutanari && !selectedHasFutanari) {
+    addRuleTag(
+      selected,
+      'futanari',
+      'world.tier3.futanari',
+      'adult_futanari_vocabulary',
+      'tier 3 world: female penis requires explicit futanari tag',
+      promptText,
+    );
+  }
+}
+
+export function composeImagePrompt(prompt, items = [], { ragQuery = '', worldTier } = {}) {
+  const normalizedTier = worldTier !== undefined ? normalizeWorldTier(worldTier) : null;
+  const scopedItems = normalizedTier
+    ? filterItemsByAccess(items, resolveKnowledgeAccess(`${prompt || ''}\n${ragQuery || ''}`, { worldTier: normalizedTier }))
+    : items;
+  const selected = selectExecutableTags(prompt, scopedItems, ragQuery);
+  const ruleResult = applyKnowledgeRules(prompt, scopedItems, selected, ragQuery);
+  applyWorldTierFutanariRules(prompt, selected, { worldTier: normalizedTier });
   resolveSelectedConflicts(selected, ruleResult.removedTags);
   selected.sort((a, b) => b.score - a.score || b.priority - a.priority);
 
@@ -438,6 +498,7 @@ export async function prepareImagePrompt(prompt, {
   // 不再落库：检索快照只是诊断留档，全项目无读者（曾占库 68%），需要时从返回值里看即可
   db = null,
   ragTimeoutMs = undefined,
+  worldTier = undefined,
 } = {}) {
   const sceneAliases = { event: 'events', peek: 'schedule', gifts: 'gift', avatargen: 'avatar', town: 'town' };
   scene = sceneAliases[scene] || scene;
@@ -453,10 +514,19 @@ export async function prepareImagePrompt(prompt, {
   }
 
   const retrievalQuery = resolveImageRagQuery(original, ragQuery);
-  const allowFutanari = containsFutanariContent(`${original}\n${ragQuery || ''}`);
   const database = db || getDb();
-  const retrieval = await retrieveImagePromptKnowledge(retrievalQuery, { scene, db: database, timeoutMs: ragTimeoutMs, allowFutanari });
-  const selection = composeImagePrompt(original, retrieval.items, { ragQuery: retrievalQuery });
+  const effectiveTier = worldTier !== undefined ? normalizeWorldTier(worldTier) : getActiveWorldTier(database);
+  const allowFutanari = effectiveTier != null
+    ? effectiveTier === 3
+    : containsFutanariContent(`${original}\n${ragQuery || ''}`);
+  const retrieval = await retrieveImagePromptKnowledge(retrievalQuery, {
+    scene,
+    db: database,
+    timeoutMs: ragTimeoutMs,
+    worldTier: effectiveTier,
+    allowFutanari,
+  });
+  const selection = composeImagePrompt(original, retrieval.items, { ragQuery: retrievalQuery, worldTier: effectiveTier });
   const foundTags = selection.selectedTags.map(item => item.tag);
   console.log(`[imagePromptKnowledge] query=${JSON.stringify(retrievalQuery.slice(0, 160))} mode=${retrieval.mode} duration=${retrieval.durationMs}ms tags=${JSON.stringify(foundTags)}`);
   const status = selection.promptRefined === original ? 'fallback' : 'deterministic';

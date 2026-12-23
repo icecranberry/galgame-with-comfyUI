@@ -27,6 +27,7 @@ import { getMemorySettings, saveMemorySettings, normalizeMemorySettings } from '
 import { getPreferredMemoryEmbeddingProfile, testEmbeddingProvider, testRerankerProvider } from '../services/memory/memoryProviders.js';
 import { reindexAllMemories } from '../services/memory/memoryRepository.js';
 import { buildLanguageStylePolishRequest } from '../services/worldLanguageStylePolish.js';
+import { classifyWorldTier } from '../services/worldTierClassifier.js';
 import { chatSync as chatSyncWithLorebook } from '../services/lorebook/runtime.js';
 
 import { setSetting } from '../db/settings.js';
@@ -943,22 +944,56 @@ router.get('/world-settings', (req, res) => {
   res.json({ list: listWorldSettings() });
 });
 
+async function resolveWorldTierForContent(content, fallbackTier = null) {
+  const trimmed = String(content || '').trim();
+  if (!trimmed) return 1;
+  try {
+    const result = await classifyWorldTier(trimmed);
+    console.log(`[world-settings] LLM graded tier=${result.tier}${result.reason ? ` (${result.reason})` : ''}`);
+    return result.tier;
+  } catch (err) {
+    console.warn('[world-settings] tier classify failed, keeping fallback:', err.message);
+    return fallbackTier;
+  }
+}
+
 // POST /api/world-settings — 创建新世界观
-router.post('/world-settings', (req, res) => {
+router.post('/world-settings', async (req, res) => {
   const { name, content, language_style } = req.body;
   if (language_style !== undefined && typeof language_style !== 'string') return res.status(400).json({ error: '语言风格必须是文本' });
   if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
-  const item = createWorldSetting({ name: name.trim(), content: content?.trim() || '', language_style: language_style?.trim() });
+  const trimmedContent = content?.trim() || '';
+  const content_tier = await resolveWorldTierForContent(trimmedContent, null);
+  const item = createWorldSetting({
+    name: name.trim(),
+    content: trimmedContent,
+    language_style: language_style?.trim(),
+    content_tier,
+  });
   res.json({ ok: true, item });
 });
 
 // PUT /api/world-settings/:id — 编辑某个世界观
-router.put('/world-settings/:id', (req, res) => {
+router.put('/world-settings/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  if (!id || !getWorldSettingById(id)) return res.status(404).json({ error: 'not found' });
+  const existing = id ? getWorldSettingById(id) : null;
+  if (!existing) return res.status(404).json({ error: 'not found' });
   const { name, content, language_style } = req.body;
   if (language_style !== undefined && typeof language_style !== 'string') return res.status(400).json({ error: '语言风格必须是文本' });
-  const item = updateWorldSetting(id, { name: name?.trim(), content: content?.trim(), language_style: language_style?.trim() });
+  const trimmedContent = content !== undefined ? content.trim() : undefined;
+  let content_tier;
+  if (trimmedContent !== undefined) {
+    const contentChanged = trimmedContent !== String(existing.content || '').trim();
+    if (contentChanged || existing.content_tier == null) {
+      content_tier = await resolveWorldTierForContent(trimmedContent, contentChanged ? null : existing.content_tier);
+    }
+  }
+  const item = updateWorldSetting(id, {
+    name: name?.trim(),
+    content: trimmedContent,
+    language_style: language_style?.trim(),
+    content_tier,
+  });
   pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });
@@ -973,10 +1008,19 @@ router.delete('/world-settings/:id', (req, res) => {
 });
 
 // POST /api/world-settings/:id/activate — 切换激活某个世界观
-router.post('/world-settings/:id/activate', (req, res) => {
+router.post('/world-settings/:id/activate', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const item = activateWorldSetting(id);
+  let item = activateWorldSetting(id);
   if (!item) return res.status(404).json({ error: 'not found' });
+  if (String(item.content || '').trim() && item.content_tier == null) {
+    const tier = await resolveWorldTierForContent(item.content, null);
+    if (tier != null) {
+      item = updateWorldSetting(id, { content_tier: tier }) || item;
+    }
+  } else if (!String(item.content || '').trim() && item.content_tier !== 1) {
+    item = updateWorldSetting(id, { content_tier: 1 }) || item;
+  }
+  console.log(`[world-settings] activated #${item.id} "${item.name}" (content_tier=${item.content_tier ?? 'unset'})`);
   pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });

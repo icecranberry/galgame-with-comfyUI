@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import { config } from '../config.js';
 import { canRestoreStoredLlmProfile, parseStoredLlmProfiles } from '../llm/storedProfiles.js';
 import { initSettingsHandle, loadSystemSettings, migrateComfyResolutions } from './settings.js';
-import { initWorldRepository, migrateWorldLanguageStyle } from './worldRepository.js';
+import { initWorldRepository, migrateWorldLanguageStyle, migrateWorldContentTier } from './worldRepository.js';
 import { migrateLorebooks } from './lorebookRepository.js';
 import { migratePresets } from './presetRepository.js';
 import { seedAll } from './seedData.js';
@@ -1146,6 +1146,7 @@ function initSchema(db) {
   // 迁移: 将 global_rules.world_setting 移至 world_settings 表（多套世界观）
   migrateWorldSettings(db);
   migrateWorldLanguageStyle(db);
+  migrateWorldContentTier(db);
 
   // 空表补默认激活世界观：前端世界观弹窗的保存依赖选中项，空表时写入无法落库
   seedDefaultWorldSetting(db);
@@ -2680,6 +2681,8 @@ export {
   getSystemRules,
   listWorldSettings,
   getActiveWorldSetting,
+  getActiveWorldTier,
+  normalizeWorldTier,
   getWorldSettingById,
   createWorldSetting,
   updateWorldSetting,

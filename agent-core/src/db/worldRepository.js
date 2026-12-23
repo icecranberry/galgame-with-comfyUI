@@ -5,10 +5,22 @@ import { SYSTEM_RULES_CONTENT, CORE_RULES_CONTENT, SYSTEM_ROLEPLAY_RULE, THINKIN
 
 let _db = null;
 
+export function normalizeWorldTier(value) {
+  const num = Number(value);
+  return num === 1 || num === 2 || num === 3 ? num : null;
+}
+
 /** 兼容已有世界观；重复启动不覆盖用户保存的风格。 */
 export function migrateWorldLanguageStyle(db) {
   if (!db.prepare('PRAGMA table_info(world_settings)').all().some(column => column.name === 'language_style')) {
     db.exec("ALTER TABLE world_settings ADD COLUMN language_style TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+/** 兼容已有世界观；为 world_settings 增加绑定内容等级（1/2/3，未分级为 NULL）。 */
+export function migrateWorldContentTier(db) {
+  if (!db.prepare('PRAGMA table_info(world_settings)').all().some(column => column.name === 'content_tier')) {
+    db.exec('ALTER TABLE world_settings ADD COLUMN content_tier INTEGER DEFAULT NULL');
   }
 }
 
@@ -127,9 +139,23 @@ export function listWorldSettings() {
   return database.prepare(`SELECT * FROM world_settings ORDER BY sort_order, id`).all();
 }
 
-export function getActiveWorldSetting() {
-  const database = handle();
+export function getActiveWorldSetting(database = handle()) {
   return database.prepare(`SELECT * FROM world_settings WHERE is_active = 1`).get() || null;
+}
+
+/**
+ * 读取当前激活世界观的绑定等级（1=普通，2=R18，3=扶她）；
+ * 无激活世界观、世界观内容为空、处于隐藏世界观时段或尚未分级时返回 null。
+ */
+export function getActiveWorldTier(database = handle()) {
+  if (isWorldSettingHidden()) return null;
+  try {
+    const active = getActiveWorldSetting(database);
+    if (!active || !String(active.content || '').trim()) return null;
+    return normalizeWorldTier(active.content_tier);
+  } catch {
+    return null;
+  }
 }
 
 export function getWorldSettingById(id) {
@@ -137,22 +163,42 @@ export function getWorldSettingById(id) {
   return database.prepare(`SELECT * FROM world_settings WHERE id = ?`).get(id);
 }
 
-export function createWorldSetting({ name, content, language_style = '' }) {
+function hasContentTierColumn(database) {
+  return database.prepare('PRAGMA table_info(world_settings)').all().some(column => column.name === 'content_tier');
+}
+
+export function createWorldSetting({ name, content, language_style = '', content_tier = undefined }) {
   const database = handle();
   const maxOrder = database.prepare(`SELECT COALESCE(MAX(sort_order), -1) AS m FROM world_settings`).get().m;
-  const result = database.prepare(
-    `INSERT INTO world_settings (name, content, language_style, is_active, sort_order) VALUES (?, ?, ?, 0, ?)`
-  ).run(name, content, language_style, maxOrder + 1);
+  const resolvedTier = !String(content || '').trim()
+    ? 1
+    : (content_tier !== undefined ? normalizeWorldTier(content_tier) : null);
+  const result = hasContentTierColumn(database)
+    ? database.prepare(
+      `INSERT INTO world_settings (name, content, language_style, content_tier, is_active, sort_order) VALUES (?, ?, ?, ?, 0, ?)`
+    ).run(name, content, language_style, resolvedTier, maxOrder + 1)
+    : database.prepare(
+      `INSERT INTO world_settings (name, content, language_style, is_active, sort_order) VALUES (?, ?, ?, 0, ?)`
+    ).run(name, content, language_style, maxOrder + 1);
   return getWorldSettingById(result.lastInsertRowid);
 }
 
-export function updateWorldSetting(id, { name, content, language_style }) {
+export function updateWorldSetting(id, { name, content, language_style, content_tier }) {
   const database = handle();
   const sets = [];
   const params = [];
   if (name !== undefined) { sets.push('name = ?'); params.push(name); }
   if (content !== undefined) { sets.push('content = ?'); params.push(content); }
   if (language_style !== undefined) { sets.push('language_style = ?'); params.push(language_style); }
+  if (hasContentTierColumn(database)) {
+    if (content_tier !== undefined) {
+      sets.push('content_tier = ?');
+      params.push(normalizeWorldTier(content_tier));
+    } else if (content !== undefined && !String(content || '').trim()) {
+      sets.push('content_tier = ?');
+      params.push(1);
+    }
+  }
   if (sets.length === 0) return null;
   sets.push("updated_at = datetime('now')");
   params.push(id);

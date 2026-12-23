@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
+import { getActiveWorldTier, normalizeWorldTier } from '../db/worldRepository.js';
 import { containsExplicitAdultContent, containsFutanariContent } from '../db/imagePromptKnowledgePolicy.js';
 import { vectorSearch, upsertVectors, deleteVector } from './vectorClient.js';
 import { isUserQuiet } from './imageSkill.js';
@@ -133,17 +134,35 @@ function itemMatchesScene(item, scene) {
   return !scene || item.scenes.length === 0 || item.scenes.includes(scene);
 }
 
-function queryAllowsCategory(query, category, { allowFutanari = containsFutanariContent(query) } = {}) {
-  if (category === 'adult_futanari_vocabulary') {
-    return containsExplicitAdultContent(query) && allowFutanari;
-  }
-  return !String(category || '').startsWith('adult_') || containsExplicitAdultContent(query);
+/**
+ * 根据世界观等级（1=普通，2=R18，3=扶她）决定知识库访问档位。
+ * 世界观等级优先级最高；未配置或未分级时回退到文本关键词检测。
+ */
+export function resolveKnowledgeAccess(query, { worldTier = null, allowAdult, allowFutanari } = {}) {
+  const tier = normalizeWorldTier(worldTier);
+  if (tier === 1) return { worldTier: 1, allowAdult: false, allowFutanari: false };
+  if (tier === 2) return { worldTier: 2, allowAdult: true, allowFutanari: false };
+  if (tier === 3) return { worldTier: 3, allowAdult: true, allowFutanari: true };
+  return {
+    worldTier: null,
+    allowAdult: allowAdult ?? containsExplicitAdultContent(query),
+    allowFutanari: allowFutanari ?? containsFutanariContent(query),
+  };
 }
 
-function keywordSearchSnapshotItems(items, query, { scene = 'chat', limit = 20, allowFutanari = containsFutanariContent(query) } = {}) {
+function queryAllowsCategory(query, category, access = {}) {
+  const resolved = resolveKnowledgeAccess(query, access);
+  if (category === 'adult_futanari_vocabulary') {
+    return resolved.allowAdult && resolved.allowFutanari;
+  }
+  return !String(category || '').startsWith('adult_') || resolved.allowAdult;
+}
+
+function keywordSearchSnapshotItems(items, query, { scene = 'chat', limit = 20, worldTier = null, allowAdult, allowFutanari } = {}) {
   const terms = tokenize(query);
+  const access = resolveKnowledgeAccess(query, { worldTier, allowAdult, allowFutanari });
   return items
-    .filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, { allowFutanari }))
+    .filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, access))
     .map(item => {
       let score = item.isDefault ? 0.05 : 0;
       let matched = false;
@@ -160,9 +179,10 @@ function keywordSearchSnapshotItems(items, query, { scene = 'chat', limit = 20, 
     .slice(0, limit);
 }
 
-export function keywordSearchImagePromptKnowledge(query, { scene = 'chat', limit = 20, db = getDb(), allowFutanari = containsFutanariContent(query) } = {}) {
+export function keywordSearchImagePromptKnowledge(query, { scene = 'chat', limit = 20, db = getDb(), worldTier, allowAdult, allowFutanari } = {}) {
   const snapshot = getKnowledgeSnapshot(db);
-  return keywordSearchSnapshotItems(snapshot.items, query, { scene, limit, allowFutanari });
+  const resolvedTier = worldTier !== undefined ? normalizeWorldTier(worldTier) : getActiveWorldTier(db);
+  return keywordSearchSnapshotItems(snapshot.items, query, { scene, limit, worldTier: resolvedTier, allowAdult, allowFutanari });
 }
 
 function loadPersistedVersion(db) {
@@ -296,8 +316,9 @@ function fuseRrf(keywordItems, vectorItems, rowsById) {
 // 成人 query 下，角色词（如「初音未来」）的 n-gram 命中常把无关组顶进 topN，而体位等
 // 纯 keyword 召回的 adult 组可能被向量侧条目 + priority 决胜整体挤出配额。
 // 对融合结果中完全缺席的成人类目，从 keyword 召回里补一个最佳条目作保底位。
-export function collectAdultRescueItems(query, fused, keywordItems, { maxSlots = ADULT_RESCUE_SLOTS } = {}) {
-  if (!containsExplicitAdultContent(query)) return [];
+export function collectAdultRescueItems(query, fused, keywordItems, { maxSlots = ADULT_RESCUE_SLOTS, worldTier = null, allowAdult } = {}) {
+  const access = resolveKnowledgeAccess(query, { worldTier, allowAdult });
+  if (!access.allowAdult) return [];
   const fusedAdultCategories = new Set(
     fused.filter(item => String(item.category || '').startsWith('adult_')).map(item => item.category)
   );
@@ -332,12 +353,14 @@ function applyCategoryQuota(items, defaults, limit, reservedItems = []) {
   return selected;
 }
 
-export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limit = 9, db = getDb(), timeoutMs = RAG_TIMEOUT_DEFAULT_MS, allowFutanari = containsFutanariContent(query) } = {}) {
+export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limit = 9, db = getDb(), timeoutMs = RAG_TIMEOUT_DEFAULT_MS, worldTier, allowAdult, allowFutanari } = {}) {
   const startedAt = performance.now();
   const snapshot = getKnowledgeSnapshot(db);
-  const sceneItems = snapshot.items.filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, { allowFutanari }));
+  const resolvedTier = worldTier !== undefined ? normalizeWorldTier(worldTier) : getActiveWorldTier(db);
+  const access = resolveKnowledgeAccess(query, { worldTier: resolvedTier, allowAdult, allowFutanari });
+  const sceneItems = snapshot.items.filter(item => itemMatchesScene(item, scene) && queryAllowsCategory(query, item.category, access));
   const rowsById = new Map(sceneItems.map(item => [item.id, item]));
-  const keywordItems = keywordSearchSnapshotItems(sceneItems, query, { scene, limit: limit * 3, allowFutanari });
+  const keywordItems = keywordSearchSnapshotItems(sceneItems, query, { scene, limit: limit * 3, ...access });
   let vectorItems = [];
   let mode = 'keyword';
   let degraded = null;
@@ -374,11 +397,12 @@ export async function retrieveImagePromptKnowledge(query, { scene = 'chat', limi
 
   const fused = fuseRrf(keywordItems, vectorItems, rowsById);
   const defaults = sceneItems.filter(item => item.isDefault);
-  const rescueItems = collectAdultRescueItems(query, fused, keywordItems);
+  const rescueItems = collectAdultRescueItems(query, fused, keywordItems, access);
   const items = applyCategoryQuota(fused, defaults, limit, rescueItems);
   return {
     mode,
     degraded,
+    worldTier: access.worldTier,
     durationMs: Math.round(performance.now() - startedAt),
     scene,
     query,
