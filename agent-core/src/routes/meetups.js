@@ -1,3 +1,4 @@
+import { makeUserPicture } from '../services/userPictures.js';
 import { Router } from 'express';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
@@ -106,6 +107,21 @@ export function applyMeetupAction(db, id, body, now = new Date()) {
     return recentMeetups(db, characterId, now.getTime(), id)[0];
   }).immediate();
 }
+
+const photographing = new Set();
+router.post('/:id/photo', async (req, res) => {
+  const db = getDb();
+  const characterId = req.body?.characterId;
+  if (!Number.isSafeInteger(characterId) || characterId <= 0) return res.status(400).json({ error: '无效的角色' });
+  const [row] = recentMeetups(db, characterId, Date.now(), req.params.id);
+  if (row?.phase !== 'met' || !row.arrived_at) return res.status(409).json({ error: '确认见面后才能拍合照' });
+  if (photographing.has(row.id)) return res.status(409).json({ error: '这次约定正在拍照' });
+  photographing.add(row.id);
+  try {
+    res.json({ url: await makeUserPicture(db, { meetup: row }) });
+  } catch (error) { res.status(error.status || 502).json({ error: error.message }); }
+  finally { photographing.delete(row.id); }
+});
 
 router.post('/:id', (req, res) => {
   const db = getDb();

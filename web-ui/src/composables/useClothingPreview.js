@@ -20,7 +20,7 @@ export function useClothingPreview(props, api, { pollMs = 1800 } = {}) {
     job.value = null
     error.value = ''
   }
-  watch(() => [props.active, props.characterId, props.scene, props.basePrompt], () => {
+  watch(() => [props.active, props.characterId, props.scene, props.basePrompt, props.nickname], () => {
     invalidate()
     preview.value = null
   }, { flush: 'sync' })
@@ -75,6 +75,7 @@ export function useClothingPreview(props, api, { pollMs = 1800 } = {}) {
     if (!props.active || !appearance.value || pending.value?.appearance === appearance.value) return
     invalidate()
     pending.value = { id: crypto.randomUUID(), characterId: props.characterId,
+      ...(props.characterId === 'user' && { nickname: props.nickname }),
       scene: props.scene, basePrompt: props.basePrompt, appearance: appearance.value }
     void poll()
   }

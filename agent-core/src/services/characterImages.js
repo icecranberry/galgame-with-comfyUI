@@ -24,7 +24,29 @@ export function collectCharacterImageUrls(characterId, { limit = 120 } = {}) {
     urls.push(u);
   };
 
+  // Subject identity survives two-person shots even when the numeric user ID is null.
+  const condition = characterId === 'user'
+    ? "(j.character_kind='user' OR j.character2_kind='user')"
+    : '(j.character_id=@id OR j.character2_id=@id)';
+  for (const picture of db.prepare(`SELECT j.output_url, f.output_url AS framed
+    FROM photo_studio_jobs j LEFT JOIN photo_studio_finishes f ON f.job_id=j.id
+    WHERE j.status='done' AND ${condition} ORDER BY j.rowid DESC LIMIT @limit`)
+    .all({ id: String(characterId), limit })) {
+    push(picture.framed);
+    push(picture.output_url);
+  }
+  for (const { url } of db.prepare('SELECT url FROM photo_subjects WHERE subject=? ORDER BY rowid DESC LIMIT ?')
+    .all(String(characterId), limit)) push(url);
+
   for (const image of db.prepare("SELECT image_url FROM wardrobe_candidates WHERE character_key=? AND status='done' ORDER BY created_at DESC LIMIT ?").all(String(characterId), limit)) push(image.image_url);
+
+  if (characterId === 'user') {
+    for (const row of db.prepare('SELECT image_url,source_url FROM expression_standings WHERE character_id IS NULL').all()) {
+      push(row.image_url);
+      push(row.source_url);
+    }
+    return urls;
+  }
 
   // 1. 生图任务登记：所有以 char_{id} 为前缀的渠道（私聊配图 / 送礼 / 主动聊天 / 立绘 /
   //    日程拍照 / AI 头像 / 奇遇 / 朋友圈 / 信箱 / 梦境等），新到旧统一收口
@@ -48,7 +70,8 @@ export function collectCharacterImageUrls(characterId, { limit = 120 } = {}) {
   `).all(conversationId, limit);
   for (const row of chatRows) {
     try {
-      for (const u of JSON.parse(row.images)) push(u);
+      // A sticker sent by the user is not an image of the recipient.
+      for (const u of JSON.parse(row.images)) if (!String(u).startsWith('/images/emoji/user_')) push(u);
     } catch {}
   }
 

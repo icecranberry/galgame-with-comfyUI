@@ -11443,7 +11443,8 @@ function eventFrame(life, index, profile) {
   };
 }
 async function polishFilmPrompt(ctx, state, frame, signal) {
-  const { characterName, profile } = state;
+  const { profile } = state;
+  const characterName = profile.imageName || state.characterName;
   const turnData = [
     `这张剧照的主角是${characterName}，当时${frame.age}岁。`,
     (frame.isekai || frame.track === "isekai") && "这段经历发生在异世界。",

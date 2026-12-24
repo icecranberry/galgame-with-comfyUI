@@ -37,7 +37,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await listSceneOutfits(props.characterId)
+    const result = props.characterId === 'user' ? { outfits: [] } : await listSceneOutfits(props.characterId)
     if (version !== requestVersion) return
     options.value = studioOutfitOptions(result.outfits)
     // A missing outfit may fall back for this actor, but must not erase the slot preference.

@@ -478,7 +478,7 @@ export function createGameServices(gameId, repo, assertPermission) {
     });
     const includeUser = background ? false : explicitCast ? characters.includes(playerName) : undefined;
     const hints = [style, background ? '纯环境空镜，不画人物，不添加文字。' : '表现角色的动作和当前状态，不添加文字。'].filter(Boolean).join('\n');
-    const { prompt, loras, characterLoraActors } = await generateStudioScenePrompt(description, { explicitCharacters, includeUser, userName: playerName, style: hints,
+    const { prompt, loras, characterLoraActors } = await generateStudioScenePrompt(description, { explicitCharacters, includeUser, userName: playerName === '我' ? undefined : playerName, style: hints,
       roleplay: false, featureId: 'games', scope: `image:trpg:${sessionId}`, signal: controller.signal });
     controller.signal.throwIfAborted();
     const { eventArtist, eventWidth, eventHeight } = config.comfyui;
@@ -493,13 +493,14 @@ export function createGameServices(gameId, repo, assertPermission) {
     const state = repo.session(gameId, sessionId)?.state;
     const frame = recordedParallelLifeFrame(state, stage);
     if (frame?.status !== status) throw bad('胶片已不可用', 409);
-    const character = state.profile?.characterId
+    const self = state.profile?.characterId === 'user';
+    const character = self ? null : state.profile?.characterId
       ? repo.db.prepare('SELECT loras FROM characters WHERE id=?').get(state.profile.characterId)
       : findCharacterByDisplayName(repo.db, state.characterName);
-    if (!character) throw bad('无法识别入镜角色', 404);
+    if (!self && !character) throw bad('无法识别入镜角色', 404);
     // Keep the film prompt's natural-language descriptions and ages intact.
     return { prompt: frame.prompt, options: { ...GAME_IMAGE_PROMPT_OPTIONS, width: 1024, height: 768,
-      normalizeCountTags: false, negativePrompt: '', loras: parseCharacterLoras(character) } };
+      normalizeCountTags: false, negativePrompt: '', loras: self ? [] : parseCharacterLoras(character) } };
   }
 
   return { llm, dispose: () => controller.abort(new Error('游戏已停用或卸载')),
@@ -551,6 +552,9 @@ export function createGameServices(gameId, repo, assertPermission) {
       if (subject.resident && !character) throw bad('入镜角色资料已变动，请重新开局', 409);
       const sessionExists = () => !controller.signal.aborted && !!repo.session(gameId, sessionId);
       const { renderVelvetStanding: renderStanding } = await import('./tavernStanding.js');
+      if (subject === session.state.playerDossier && subject.imageName) {
+        prompt = prompt.replace(/^the player\b/i, () => subject.imageName);
+      }
       return renderStanding({ gameId, sessionId, character, prompt, sessionExists });
     },
     async generateTavernTipsy({ key, ...options }) {

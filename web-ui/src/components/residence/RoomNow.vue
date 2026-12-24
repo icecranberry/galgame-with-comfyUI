@@ -1,14 +1,18 @@
 <template>
-  <aside ref="panel" class="room-now" aria-label="房间当前日程">
+  <aside ref="panel" class="room-now" aria-label="房间现况">
     <header>
       <div class="room-line">
-        <span class="day-label">{{ address }} · 当前日程</span>
-        <span class="time" role="status"><i :class="{ live: status === 'live' }"></i>{{ status === 'live' ? clock : messages[status] }}</span>
+        <span class="day-label">{{ address }} · 房间现况</span>
+        <span class="time" role="status"><i :class="{ live: status === 'live' }"></i>{{ status === 'live' || (room.userHome != null && life.people.length === 1) ? clock : messages[status] }}</span>
       </div>
       <h4>{{ room.name }}</h4>
+      <div v-if="room.memberIds.includes('user')" class="room-line">
+        <span>{{ room.userHome ? '我在家' : '我已外出' }}</span>
+        <linshe-button variant="chip" size="sm" :disabled="busy" @click="emit('presence')">{{ room.userHome ? '外出' : '回家' }}</linshe-button>
+      </div>
       <div class="room-line">
-        <span>{{ status === 'live' ? life.summary : '暂无实时位置' }}</span>
-        <linshe-button v-if="active" size="sm" variant="chip" @click="showSky = true">
+        <span>{{ status === 'live' || room.userHome != null ? life.summary : '暂无实时位置' }}</span>
+        <linshe-button v-if="active && active.id !== 'user'" size="sm" variant="chip" @click="showSky = true">
           记忆星空
         </linshe-button>
         <span v-else>{{ life.people.length }} 位住户</span>
@@ -16,7 +20,7 @@
     </header>
     <KeyRack :people="life.people" :selected="selected" @select="inspect" />
     <div class="people" ref="list">
-      <div v-if="!life.people.length" class="vacant">这里还没有安排角色</div>
+      <div v-if="!life.people.length" class="vacant">这里还没有住户</div>
       <div
         v-for="person in life.people"
         :key="person.id"
@@ -39,8 +43,8 @@
               <span class="badge" :class="person.state">{{ person.label }}</span>
             </div>
             <div class="details">
-              {{ person.woken ? '临时醒来 · 原定' : ''
-              }}{{ person.activity || (status === 'live' ? '暂无日程' : messages[status]) }}
+              {{ person.id === 'user' ? '手动设置' : person.woken ? '临时醒来 · 原定' : ''
+              }}{{ person.id === 'user' ? '' : person.activity || (status === 'live' ? '暂无日程' : messages[status]) }}
             </div>
           </div>
         </div>
@@ -51,7 +55,7 @@
         </div>
         <div v-if="person.id === selected" class="detail">
           {{
-            person.state === 'pending'
+            person.id === 'user' ? '在家状态由我手动设置。' : person.state === 'pending'
               ? '新的房间安排将在下轮全体日程中生效。'
               : person.woken
                 ? '临时醒来，原日程仍在睡眠时段。'
@@ -60,7 +64,7 @@
         </div>
       </div>
     </div>
-    <div class="footnote">按日程显示，点名牌、拖鞋或住户查看详情。</div>
+    <div class="footnote">点名牌、拖鞋或住户查看详情。</div>
   </aside>
   <MemorySky v-if="showSky && active" v-model="showSky" :initial="{ cid: 'char_' + active.id, name: active.name }" />
 </template>
@@ -72,11 +76,12 @@ const props = defineProps({
   room: Object,
   address: String,
   life: Object,
-  selected: Number,
+  selected: [Number, String],
+  busy: Boolean,
   status: String,
   clock: String,
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'presence'])
 const MemorySky = defineAsyncComponent(() => import('../memorySky/MemorySky.vue'))
 const showSky = ref(false)
 const active = computed(() => props.life.people.find(p => p.id === props.selected))

@@ -1,3 +1,4 @@
+import { getUserImageName } from './userSearch.js';
 import fs from 'node:fs';
 import { config } from '../config.js';
 import { USER_AVATAR_FILE } from './imagePaths.js';
@@ -20,12 +21,12 @@ export function pickMediaParticipants(db, count, { newspaper = false } = {}) {
 }
 
 function userParticipant() {
-  const { nickname, gender, appearance, persona } = config.user;
+  const { gender, appearance, persona } = config.user;
   const avatar = fs.statSync(USER_AVATAR_FILE, { throwIfNoEntry: false });
   return {
     isUser: true,
     id: null,
-    display_name: (nickname || '').trim() || '我',
+    display_name: getUserImageName(),
     avatar_path: avatar ? `/avatars/user_avatar.png?v=${avatar.mtimeMs}` : null,
     short_prompt: [gender && `性别：${gender}`, appearance && `外观：${appearance}`, persona].filter(Boolean).join('\n'),
   };

@@ -1,3 +1,4 @@
+import { saveSubjects } from '../../db/userParticipation.js';
 /**
  * 建筑功能运行时（计划 §9、§10）：作用域/权限检查、操作幂等、状态机、恢复、
  * 配额与固定随机结果、模板奇遇事件分发。
@@ -519,8 +520,11 @@ async function runGenerativeOperationInner(context, operation, { chat } = {}) {
       const messages = buildMediaMessages({ templateId: execution.feature.templateId, theme,
         userNote: selection.userNote || '', personas: buildPersonaBlocks(targets),
         buildingName: execution.building.name });
-      const raw = await useChat(messages,
-        { featureId: 'town.buildingMedia', label: '建筑图文生成', temperature: 0.7 });
+      const user = targets.find(target => target.isUser);
+      const raw = await useChat(messages, {
+        featureId: 'town.buildingMedia', label: '建筑图文生成', temperature: 0.7,
+        ...(user && { lorebook: { userName: user.display_name } }),
+      });
       const parsed = parseMediaOutput(raw);
       media = { caption: parsed.caption, imagePrompt: parsed.imagePrompt, themeKey: theme.key,
         themeLabel: theme.label, targets: targets.map(t => ({ id: t.id, displayName: t.display_name })) };
@@ -578,6 +582,7 @@ export function settleGenerative(context, operation, media, output) {
         idempotencyKey: `bf:${operation.idempotency_key}:capture`,
         sourceKey: `bf-op:${operation.operation_id}:capture`, reasonCode: 'BF_MEDIA_CAPTURE' });
     }
+    saveSubjects(db, [output.imageUrl], media.targets.map(person => person.id));
     const outcome = { kind: 'media', caption: media.caption, imageUrl: output.imageUrl,
       themeLabel: media.themeLabel, targets: media.targets, format: execution.feature.params?.formats?.[0] || null,
       summary: media.themeLabel ? `「${media.themeLabel}」已完成` : '图片已完成' };

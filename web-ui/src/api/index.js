@@ -40,7 +40,8 @@ export const saveSystemRulesOverride = content => request('/config/system-rules'
 
 export const getCohabitation = () => request('/cohabitation')
 export const getResidenceActivity = signal => request('/cohabitation/activity', { signal, cache: 'no-store' })
-export const takeResidencePhoto = (id, onStage) => streamGeneration(`/cohabitation/rooms/${id}/photo`, {}, onStage)
+export const setUserPresence = (roomId, atHome) => request('/cohabitation/presence', { method: 'PUT', body: { roomId, atHome } })
+export const takeResidencePhoto = (id, onStage, includeUser) => streamGeneration(`/cohabitation/rooms/${id}/photo`, { includeUser }, onStage)
 export const createResidence = body => request('/cohabitation/rooms', { method: 'POST', body })
 export const renameResidence = (id, name) => request(`/cohabitation/rooms/${id}`, { method: 'PUT', body: { name } })
 export const deleteResidence = id => request(`/cohabitation/rooms/${id}`, { method: 'DELETE' })
@@ -489,7 +490,13 @@ export function uploadStanding(characterId, base64) {
 
 /** 修正外观：上传参考图（base64 data URL）+ 当前整卡文本（可为待确认的草稿卡），邻舍分析后重写「## 你的外观」（不入库，由前端回填）
  *  sceneLabel 用于按场景追加硬性约束（如睡衣必须赤脚）——原先没传，导致修睡衣与修工装走同一条提示词。 */
-export function refineAppearanceDraft({ image, basePrompt, displayName, sceneLabel, recruitment = false, signal }) {
+export function refineAppearanceDraft({ image, userProfile, basePrompt, displayName, sceneLabel, recruitment = false, signal }) {
+  if (userProfile) {
+    const { nickname, gender, appearance, persona } = userProfile
+    return request('/characters/user/refine-appearance-draft', {
+      method: 'POST', body: { image, nickname, gender, appearance, persona }, signal,
+    })
+  }
   return request(recruitment ? '/characters/recruit/refine-appearance-draft' : '/characters/refine-appearance-draft', {
     method: 'POST',
     body: { image, base_prompt: basePrompt, display_name: displayName, scene_label: sceneLabel },
@@ -506,8 +513,8 @@ export function expandAppearanceDraft({ brief, characterId, basePrompt, displayN
 }
 
 export const getClothingLibrary = () => request('/characters/clothing-library')
-export const generateClothingAppearanceDraft = ({ characterId, basePrompt, scene, tags, brief, signal }) => request('/characters/clothing-appearance-draft', {
-  method: 'POST', body: { character_id: characterId, base_prompt: basePrompt, scene, tags, brief }, signal,
+export const generateClothingAppearanceDraft = ({ characterId, nickname, basePrompt, scene, tags, brief, signal }) => request('/characters/clothing-appearance-draft', {
+  method: 'POST', body: { character_id: characterId, nickname, base_prompt: basePrompt, scene, tags, brief }, signal,
 })
 
 /** 生成角色立绘任务（已有立绘时走对比确认，requirement 为额外需求 / prompt 为直接复用提示词） */
@@ -579,12 +586,12 @@ export async function deleteUserRelationship(id) {
   return request(`/user-relationships/${id}`, { method: 'DELETE' })
 }
 
-export function chatStream(characterId, message, clientMsgId, { imageMode, townContext, galgameMode, resume } = {}) {
+export function chatStream(characterId, message, clientMsgId, { imageMode, townContext, galgameMode, resume, stickerId } = {}) {
   const controller = new AbortController()
   let hasResponse = Boolean(resume)
   let detaching = false
   const path = `${BASE}/characters/${characterId}/chat`
-  const body = JSON.stringify({ message, client_msg_id: clientMsgId, image_mode: imageMode,
+  const body = JSON.stringify({ message, client_msg_id: clientMsgId, image_mode: imageMode, stickerId,
     force_image_gen: imageMode === 'force', ...(galgameMode ? { galgame_mode: true } : {}), townContext })
   const stream = new ReadableStream({
     async start(outerController) {
@@ -1137,10 +1144,11 @@ export async function updateUserConfig(data) {
 
 // ── 测试画风（固定提示词，不存 DB；mode: 'chat' | 'moments'；prompt 可选覆盖默认；
 // sceneDesc 可选自由画面描述 → LLM 完善；reuseSceneLoras 复用上次自由画面测试匹配到的角色 lora）──
-export async function testStyle({ artist, width, height, mode = 'chat', prompt = '', sceneDesc = '', reuseSceneLoras = false, alreadyPrepared = false } = {}, { onPrompt } = {}) {
+export async function testStyle({ artist, width, height, mode = 'chat', prompt = '', sceneDesc = '', includeUser, reuseSceneLoras = false, alreadyPrepared = false } = {}, { onPrompt } = {}) {
   const body = { artist, width, height, mode };
   if (prompt) body.prompt = prompt;
   if (sceneDesc) body.sceneDesc = sceneDesc;
+  if (sceneDesc && typeof includeUser === 'boolean') body.includeUser = includeUser
   if (reuseSceneLoras) body.reuseSceneLoras = true;
   if (alreadyPrepared) body.alreadyPrepared = true;
   if (!onPrompt) return request('/images/test-style', { method: 'POST', body })
@@ -1295,8 +1303,8 @@ export async function markMomentsRead() {
   return request(`/moments/mark-read`, { method: 'POST' })
 }
 
-export async function generateMoment(characterId, topicId) {
-  return request(`/moments/generate`, { method: 'POST', body: { character_id: characterId, topic_id: topicId } })
+export async function generateMoment(characterId, topicId, withUser = false) {
+  return request(`/moments/generate`, { method: 'POST', body: { character_id: characterId, topic_id: topicId, withUser } })
 }
 
 export async function updateMoment(postId, content) {
@@ -1315,8 +1323,8 @@ export async function commentMoment(postId, content, replyToCommentId = null) {
 }
 
 /** 用户自己发朋友圈（文字 + 可选 base64 图片数组），角色随后陆续来评论 */
-export async function createUserMoment({ content, images = [] }) {
-  return request(`/moments/user-post`, { method: 'POST', body: { content, images } })
+export async function createUserMoment({ content, images = [], includeUser = false }) {
+  return request(`/moments/user-post`, { method: 'POST', body: { content, images, includeUser } })
 }
 
 export async function deleteMomentComment(postId, commentId) {
@@ -1542,8 +1550,8 @@ export async function markEventsRead() {
   return request(`/events/mark-read`, { method: 'POST' })
 }
 
-export async function generateEvent(characterId, eventTypeKey, customPrompt) {
-  return request(`/events/generate`, { method: 'POST', body: { characterId, eventTypeKey, customPrompt } })
+export async function generateEvent(characterId, eventTypeKey, customPrompt, withUser = false) {
+  return request(`/events/generate`, { method: 'POST', body: { characterId, eventTypeKey, customPrompt, withUser } })
 }
 
 /**
@@ -2471,3 +2479,6 @@ export const getGodWork = session => request(`/god-says/work?session=${session}`
 export const decideGodChange = (id, version, decision) => request(`/god-says/changes/${id}/decision`, { method: 'POST', body: { version, decision } })
 
 export const stopGodBatch = id => request(`/god-says/batches/${id}/stop`, { method: 'POST' })
+
+export const getUserLooks = () => request('/characters/user/looks')
+export const applyUserLook = appearance => request('/characters/user/looks', { method: 'PUT', body: { appearance } })

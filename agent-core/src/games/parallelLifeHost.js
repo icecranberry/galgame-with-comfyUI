@@ -1,8 +1,9 @@
+import { userSubject } from '../services/userSubject.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { listNamedGameCharacters, findCharacterByDisplayName } from './gameBridge.js'
-import { availableStandingImages, standingSlots } from '../services/expressionStandingAssets.js'
+import { availableStandingImages, standingSlots, playerStandingImages } from '../services/expressionStandingAssets.js'
 import { buildCharacterAppearanceSection, buildCharacterPersona } from '../services/characterPersona.js'
 import { getImageDir, imageUrlExists, USER_AVATAR_FILE } from '../services/imagePaths.js'
 import { saveGameOutput } from './gameMedia.js'
@@ -32,6 +33,27 @@ const ranks = new Set(['N', 'R', 'SR', 'SSR'])
 
 export function createParallelLifeHost(repo, assertPermission) {
   const db = repo.db
+  // This game keys the picker by name. Keep a namesake character selectable.
+  function myLabel() {
+    const names = new Set(listNamedGameCharacters(db).map(row => row.name))
+    let label = '我'
+    while (names.has(label)) label += '（本人）'
+    return label
+  }
+  function player(drawOnly) {
+    const slots = standingSlots(db).slice(0, 16)
+    const images = playerStandingImages(db, slots)
+    const portrait = images.normal || (imageUrlExists('/avatars/user_avatar.png') ? '/avatars/user_avatar.png' : '')
+    if (drawOnly) return { characterId: 'user', portrait, expressions: [] }
+    const me = userSubject(db)
+    return {
+      characterId: 'user', portrait,
+      imageName: me.display_name,
+      persona: me.reference || me.display_name,
+      appearance: me.appearance,
+      expressions: slots.map(slot => ({ key: slot.name, url: images[slot.id] || '' }))
+    }
+  }
   function character(name) {
     const row = findCharacterByDisplayName(db, name)
     if (!row) throw bad('这位角色的姓名已变更或无法唯一识别', 404)
@@ -58,15 +80,18 @@ export function createParallelLifeHost(repo, assertPermission) {
         SELECT character_id, image_url FROM expression_standings
         WHERE slot_id = 'normal' AND character_id IS NOT NULL
       `).all().map(({ character_id, image_url }) => [character_id, image_url]))
-      return listNamedGameCharacters(db).map(({ id, name, avatar_path, standing_url }) => ({
+      const me = player(true)
+      const cast = listNamedGameCharacters(db).map(({ id, name, avatar_path, standing_url }) => ({
         name,
         avatar: avatar_path || '',
         portrait: standing_url || avatar_path || '',
         standing: [normalStandings.get(id), standing_url].find(url => url && imageUrlExists(url)) || ''
       })).sort((a, b) => guestNameOrder.compare(rosterSortKey(a.name), rosterSortKey(b.name)))
+      return [{ name: myLabel(), portrait: me.portrait, avatar: me.portrait, standing: me.portrait }, ...cast]
     },
     profile(name, { drawOnly = false, characterId } = {}) {
       assertPermission('bridge:read')
+      if (characterId === 'user' || (characterId == null && name === myLabel())) return player(drawOnly)
       const c = characterId == null ? character(name) : db.prepare(
         'SELECT id,base_prompt,short_prompt,standing_url,avatar_path FROM characters WHERE id=?'
       ).get(characterId)

@@ -1,3 +1,4 @@
+import { getUserImageName } from '../userSearch.js';
 /**
  * 玩家形象（「我」）的生图外观口径。
  *
@@ -21,7 +22,7 @@ export function getWorldStyleTags() {
 export function playerAppearanceInfo() {
   const u = config.user;
   return [
-    `【名字】${u.nickname || '我'}（来到小镇的玩家）`,
+    `【名字】${getUserImageName()}（来到小镇的玩家）`,
     u.gender ? `【性别】${u.gender}` : '',
     u.appearance ? `【外观描述】${u.appearance}` : '',
     u.persona ? `【人设】${u.persona}` : '',

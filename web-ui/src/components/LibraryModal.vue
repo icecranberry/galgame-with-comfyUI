@@ -193,6 +193,7 @@
           <span class="publish-topic-label">{{ isEvents ? '奇遇话题' : '朋友圈话题' }}</span>
           <strong class="publish-topic-name">{{ publishItem?.name }}</strong>
         </p>
+        <linshe-switch v-model="participate" :disabled="publishing" aria-label="我也参与" on-text="我也参与" off-text="我也参与" />
         <p v-if="charactersLoading" class="publish-hint" role="status">正在加载角色…</p>
         <template v-else-if="charactersError">
           <p class="publish-hint" role="alert">{{ charactersError }}</p>
@@ -264,6 +265,7 @@ const isEvents = computed(() => props.type === 'event-types')
 const title = computed(() => (isEvents.value ? '奇遇事件库' : '朋友圈话题库'))
 
 const publishOpen = ref(false)
+const participate = ref(false)
 const publishItem = ref(null)
 const publishCharacterId = ref(null)
 const publishCharacters = ref([])
@@ -305,6 +307,7 @@ async function loadPublishCharacters() {
 
 function openPublish(item) {
   if (publishing.value || !item.id) return
+  participate.value = false
   publishItem.value = { ...item }
   publishCharacterId.value = null
   failedPublishAvatars.value.clear()
@@ -319,8 +322,8 @@ async function publishSelected() {
   const eventMode = isEvents.value
   publishing.value = true
   try {
-    if (eventMode) await api.generateEvent(characterId, item.key)
-    else await api.generateMoment(characterId, item.id)
+    if (eventMode) await api.generateEvent(characterId, item.key, null, participate.value)
+    else await api.generateMoment(characterId, item.id, participate.value)
     publishOpen.value = false
     toastFn(eventMode ? '奇遇已生成，可前往奇遇列表查看' : '朋友圈已发送', 'success')
     emit('published')

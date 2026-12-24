@@ -17,6 +17,7 @@
     <Transition name="picker-fade">
       <div v-if="showPicker" ref="pickerRef" class="picker-dropdown" @click.stop>
         <div class="picker-title">选择触发奇遇的角色：</div>
+        <linshe-switch v-model="participate" aria-label="我也参与" on-text="我也参与" off-text="我也参与" />
         <div v-for="c in characters" :key="c.id" class="picker-item" @click="triggerGenerate(c)">
           <div class="picker-avatar" :style="c.avatar_path ? { backgroundImage: `url(${c.avatar_path})`, backgroundSize:'cover', backgroundPosition:'center' } : { background: 'var(--accent)' }">
             {{ c.avatar_path ? '' : c.display_name?.charAt(0) }}
@@ -132,6 +133,8 @@
 </template>
 
 <script setup>
+import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
+const participate = ref(false)
 import { ref, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import { scrollHorizontalOnWheel } from '../utils/horizontalScroll.js'
 import { useRouter, useRoute } from 'vue-router'
@@ -272,7 +275,8 @@ async function confirmGenerate(useCustom) {
   showCustomModal.value = false
   try {
     const customPrompt = useCustom ? customEventText.value.trim() : null
-    const result = await api.generateEvent(c.id, null, customPrompt)
+    const result = await api.generateEvent(c.id, null, customPrompt, participate.value)
+    participate.value = false
     if (result.error) { toastFn(result.message || result.error, 'error'); return }
     store.loadEvents()
   } catch (err) {

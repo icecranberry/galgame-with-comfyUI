@@ -10,6 +10,19 @@
 
 import { config } from '../config.js';
 
+// 生图身份与聊天显示名分开，保留非空称呼（包括用户自己填写的「我」）。
+export function getUserImageName(nickname = config.user?.nickname) {
+  return (typeof nickname === 'string' && nickname.trim()) || '用户自定义角色';
+}
+
+// 直接生图和游戏侧的外观正文可能已经以称呼开头。空外观仍为空，不能仅凭称呼通过外观检查。
+export function namedUserAppearance(text, name = getUserImageName()) {
+  const body = text?.trim() || '';
+  if (!body || body.startsWith(name)) return body;
+  if (/^(?:the )?(?:player|user)\b/i.test(body)) return body.replace(/^(?:the )?(?:player|user)\b/i, () => name);
+  return `${name}, ${body}`;
+}
+
 // config.user.nickname 缺省值就是占位名 '用户'（用户没设置昵称时的默认值）。
 // 占位名不算「提到了用户」：否则正文里出现「用户」一词就会误注入，故显式排除。
 const PLACEHOLDER_NAMES = new Set(['用户', 'user']);
@@ -26,7 +39,7 @@ export function getUserName() {
  */
 export function matchUser(text) {
   if (typeof text !== 'string' || !text) return false;
-  const name = getUserName();
+  const name = getUserImageName();
   // 与 characterSearch 同口径：单字名太容易误命中（如「你」「我」类单字昵称）
   if (name.length < 2) return false;
   if (PLACEHOLDER_NAMES.has(name.toLowerCase())) return false;

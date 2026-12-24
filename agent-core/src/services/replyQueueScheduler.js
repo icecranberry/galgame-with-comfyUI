@@ -322,12 +322,13 @@ function buildDelayedReplyContext(entry, allPending, isSleepWakeup, dream, narra
     relParts.push(`<oath_bond>你们之间有一个比普通关系更深一层的约定——${chatUserName}曾经郑重地送过你一枚戒指。这代表了独一无二的羁绊和承诺。在对话中，你的行为和情感会自然地带有"你是我最重要的人"的底色——不是因为规则要求，而是因为这层羁绊已经是你内心的一部分。</oath_bond>`);
   }
 
-  // 用户信息
-  if (config.user.nickname || config.user.gender || config.user.appearance) {
+  // low（默认）：延迟回复沿用私聊中的用户自述。
+  if (config.user.nickname || config.user.gender || config.user.appearance || config.user.persona) {
     const infoParts = [];
     infoParts.push(`消息中标记为"user"的人是"${chatUserName}"`);
     if (config.user.gender) infoParts.push(`性别：${config.user.gender}`);
     if (config.user.appearance) infoParts.push(`外观特征：${config.user.appearance}`);
+    if (config.user.persona) infoParts.push(`其他补充：${config.user.persona}`);
     relParts.push(`<user_info>${infoParts.join('。')}</user_info>`);
   }
   if (relParts.length > 0) {

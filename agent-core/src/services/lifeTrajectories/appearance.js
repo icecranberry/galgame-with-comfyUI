@@ -1,4 +1,4 @@
-import { config } from '../../config.js';
+import { getUserImageName } from '../userSearch.js';
 import { buildCharacterPersona, extractEditableAppearanceBody, replaceAppearanceSection } from '../characterPersona.js';
 import { getActiveOutfits } from '../outfitService.js';
 import { asPersonaOutfits, getSceneOutfitForNow } from '../outfitScene.js';
@@ -15,7 +15,7 @@ function snapshot(db, step, now) {
   return {
     base: extractEditableAppearanceBody(character.base_prompt),
     outfits,
-    ring: getOathRingDescription(id, config.user?.nickname || 'user', { charName: character.display_name }),
+    ring: getOathRingDescription(id, getUserImageName(), { charName: character.display_name }),
   };
 }
 

@@ -1,3 +1,5 @@
+import { userSubject } from '../services/userSubject.js';
+import { playerStandingImages } from '../services/expressionStandingAssets.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -231,6 +233,11 @@ export function createHoloCardsHost(repo, assertPermission, generateGameImage) {
     },
     profile(characterId, { variant = 'short' } = {}) {
       assertPermission('bridge:read');
+      if (characterId === 'user') {
+        const me = userSubject(db);
+        return { imageName: me.display_name, appearance: me.appearance, persona: me.reference || me.display_name,
+          portrait: playerStandingImages(db).normal || (localImage('/avatars/user_avatar.png') ? '/avatars/user_avatar.png' : '') };
+      }
       if (!Number.isSafeInteger(characterId)) return null;
       const row = db.prepare('SELECT id,name,display_name,base_prompt,short_prompt FROM characters WHERE id=?').get(characterId);
       if (!row) return null;

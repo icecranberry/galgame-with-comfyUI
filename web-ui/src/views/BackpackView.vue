@@ -187,7 +187,7 @@
             <linshe-button variant="icon" @click="cancelPick">&times;</linshe-button>
           </div>
           <div class="char-grid">
-            <div v-for="char in sortedCharacters" :key="char.id" class="char-card" @click="pickCharacter(char)">
+            <div v-for="char in recipients(sortedCharacters, pendingItem)" :key="char.id" class="char-card" @click="pickCharacter(char)">
               <div class="char-card-inner">
                 <img v-if="char.avatar_path" :src="char.avatar_path" class="char-avatar"/>
                 <span v-else class="char-avatar char-avatar-fallback">{{ (char.display_name || char.name || '?')[0] }}</span>
@@ -216,6 +216,7 @@
 </template>
 
 <script setup>
+import { recipients } from '../composables/useBackpackActions.js'
 import { computed, inject, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import LinsheButton from '../components/ui/LinsheButton.vue'

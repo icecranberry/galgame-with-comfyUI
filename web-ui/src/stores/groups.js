@@ -347,7 +347,7 @@ export const useGroupsStore = defineStore('groups', () => {
   let _lastSentAt = 0
   let _dispatchChain = Promise.resolve()   // 串行化请求，避免撞后端每群互斥锁
 
-  function sendMessage(text) {
+  function sendMessage(text, sticker = null) {
     const groupId = activeGroupId.value
     if (!groupId || !text.trim()) return
     const session = _getSession(groupId)
@@ -358,15 +358,15 @@ export const useGroupsStore = defineStore('groups', () => {
 
     // 立即上屏用户气泡（乐观更新）
     const tempMsg = {
-      id: `temp_${clientMsgId}`, role: 'user', content: text,
-      speaker_character_id: null, created_at: new Date().toISOString(), images: [],
+      id: `temp_${clientMsgId}`, role: 'user', content: sticker ? '' : text,
+      speaker_character_id: null, created_at: new Date().toISOString(), images: sticker ? [sticker.url] : [],
     }
     session.messages.push(tempMsg)
     _setGroupPreview({ ...tempMsg, group_id: groupId })
     _sortGroups()
     scrollSignal.value++
 
-    const item = { text, client_msg_id: clientMsgId, tempMsg, groupId }
+    const item = { text, stickerId: sticker?.id, client_msg_id: clientMsgId, tempMsg, groupId }
     const now = Date.now()
     if (_aggTimer || now - _lastSentAt < AGG_WINDOW) {
       // 聚合模式：攒起来，刷新 5s 计时
@@ -428,7 +428,7 @@ export const useGroupsStore = defineStore('groups', () => {
     try {
       const { stream } = api.groupChatStream(
         groupId,
-        items.map(i => ({ text: i.text, client_msg_id: i.client_msg_id })),
+        items.map(i => ({ text: i.text, client_msg_id: i.client_msg_id, stickerId: i.stickerId })),
         truncateAfterId,
       )
       const reader = stream.getReader()

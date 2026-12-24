@@ -13,6 +13,20 @@ export function resolveScheduleParticipants(characterId, activity, { db = getDb(
     .map(id => db.prepare("SELECT * FROM characters WHERE id=?").get(id)).filter(Boolean);
 }
 
+// Old role schedules describe joint actions in prose. A place name, a remote
+// message or a reference to an absent user does not establish shared presence.
+export function scheduleHasUserCompanion(activity, nickname, includeDescription = true) {
+  if (!activity || activity.meetupId) return false;
+  const name = nickname?.trim();
+  return [activity.activity, includeDescription && activity.description].some(value => {
+    if (typeof value !== 'string') return false;
+    const text = name?.length >= 2 ? value.replaceAll(name, '用户') : value;
+    return text.split(/[。，、；！？\n]/).some(part =>
+      !/没有|并未|未到|没来|缺席|取消|等候|等待|约好|计划|准备|线上|远程|消息|电话|视频通话|写信/.test(part)
+      && /(?:和|与|跟|陪|带着?|拉着|邀请)用户(?:一起|一同|共同|同行|同框|在|去|来|逛|吃|喝|坐|走|看|玩|聊|散步|见面|拍照)|用户(?:和|与|跟|正?在场|一同|一起|同行|同框|帮忙|陪同|陪着|坐在|站在|来访|在身边)/.test(part));
+  });
+}
+
 export function scheduleMomentCompanions(characterId, activity, options = {}) {
   const db = options.db || getDb();
   return resolveScheduleParticipants(characterId, activity, { ...options, db }).map(other => {
@@ -30,14 +44,14 @@ export function parseCharacterLoras(value) {
 }
 
 // 房间拍照直接传入已确认在场的人，不从日程里的姓名或同行者反推。
-export function scheduleCastImageOptions(cast) {
+export function scheduleCastImageOptions(cast, { withUser = false } = {}) {
   const [character, ...others] = cast;
   const loras = [...new Map(cast.flatMap(c => parseCharacterLoras(c.loras)).map(l => [l.name || l.filename || JSON.stringify(l), l])).values()];
   const artist = charArtistOverrideWithFallback(character, others);
   return {
     ...(loras.length ? { loras } : {}),
     ...(artist !== null ? { artist } : {}),
-    ...(others.length ? { characterLoraActors: cast.map(actor => characterLoraActor(actor, { required: true })), customWorkflow: null } : character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+    ...(withUser || others.length ? { characterLoraActors: cast.map(actor => characterLoraActor(actor, { required: true })), customWorkflow: null } : character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
   };
 }
 

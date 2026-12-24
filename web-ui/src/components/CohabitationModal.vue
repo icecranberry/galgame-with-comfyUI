@@ -6,7 +6,7 @@
         <div class="residence-notice" @transitionend.self="alignAfterNotice">
           <div class="residence-notice-card" role="status">
             <span class="residence-notice-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
-            <p>变更将在下一次自动/手动全体日程变更时生效</p>
+            <p>角色安排在下次全体日程更新时生效，我的入住即时生效</p>
           </div>
         </div>
       </CollapseTransition>
@@ -27,9 +27,10 @@
             <span>{{ selected.display_name }} · {{ showBuilding ? '点窗户或房间入住' : '选择房间' }}</span>
             <linshe-button variant="link" tone="muted" size="sm" @click="selectedId = null">取消</linshe-button>
           </div>
+          <linshe-switch v-if="inside && currentRoom?.userHome" v-model="joinShot" on-text="我也入镜" off-text="我也入镜" aria-label="我也入镜" />
           <linshe-button
             v-if="inside && currentRoom" variant="primary" size="sm" touch-target :disabled="busy"
-            aria-label="拍照" title="拍照" @click="camera.open(currentRoom.id, currentRoom.name)"
+            aria-label="拍照" title="拍照" @click="camera.open(currentRoom.id, currentRoom.name, !!currentRoom.userHome && joinShot)"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
@@ -133,7 +134,7 @@
                   <template v-else-if="showBuilding">
                     <span class="room-summary">
                       <span class="room-light" :class="lives.get(room.id)?.light"></span>
-                      {{ status === 'live' ? lives.get(room.id)?.summary : statusLabel[status] }}
+                      {{ status === 'live' || room.userHome != null ? lives.get(room.id)?.summary : statusLabel[status] }}
                     </span>
                     <linshe-button
                       size="sm" variant="chip" :active="room.id === activeRoomId" :disabled="busy"
@@ -161,7 +162,7 @@
       </section>
       <RoomNow
         v-if="inside && currentRoom" :key="currentRoom.id" :room="currentRoom" :life="lives.get(currentRoom.id)"
-        :selected="personId" :status="status" :clock="clock"
+        :busy="busy" @presence="setPresence" :selected="personId" :status="status" :clock="clock"
         :address="roomAddress(rooms.indexOf(currentRoom), rooms.length, split)" @select="personId = $event"
       />
       <aside
@@ -171,7 +172,7 @@
       >
         <div class="residence-pool-heading">
           <h4 class="residence-section-title">未安排 <span class="residence-pool-count">{{ unassigned.length }}</span></h4>
-          <p class="residence-description"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></svg><span>为角色安排住处，住宿分配会影响角色的日程安排。（不建议过多（超过五个），会影响画面）</span></p>
+          <p class="residence-description"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></svg><span>我的入住即时生效，角色的分房安排随下次全体日程更新生效。</span></p>
           <linshe-button v-if="selected && assignedIds.has(selectedId)" variant="link" tone="muted" size="sm" :disabled="busy" @click="moveSelected(null)">移出房间</linshe-button>
         </div>
         <p class="residence-guide"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg><span>拖动头像到房间，也可点选安排</span></p>
@@ -195,6 +196,8 @@
 </template>
 
 <script setup>
+import { userAvatar } from '../userConfig.js'
+import LinsheSwitch from './ui/LinsheSwitch.vue'
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import CollapseTransition from './CollapseTransition.vue'
 import LinsheModal from './ui/LinsheModal.vue'
@@ -222,6 +225,11 @@ const view = ref('building'), split = ref(true), activeRoomId = ref(null), roomL
 const previewId = ref(null), personId = ref(null)
 const showBuilding = computed(() => view.value !== 'list' && !loading.value && !loadError.value)
 const inside = computed(() => view.value === 'inside')
+const joinShot = ref(false)
+async function setPresence() {
+  const room = currentRoom.value
+  if (room && await mutate(() => api.setUserPresence(room.id, !room.userHome))) joinShot.value = false
+}
 const currentRoom = computed(() => rooms.value.find(room => room.id === activeRoomId.value))
 const viewOptions = computed(() => [
   {
@@ -250,11 +258,12 @@ function beforeClose(reason) {
   }
   return true
 }
-watch(activeRoomId, () => { personId.value = null })
+watch(activeRoomId, () => { personId.value = null; joinShot.value = false })
 watch(view, next => {
   previewId.value = null
   personId.value = null
   if (next === 'inside') selectedId.value = null
+  else joinShot.value = false
   if (next === 'building' && activeRoomId.value != null) focusRoom(activeRoomId.value)
 })
 function previewRoom(event, id) {
@@ -297,7 +306,7 @@ const assignedIds = computed(() => new Set(rooms.value.flatMap(r => r.memberIds)
 const residentNameCollator = new Intl.Collator('zh-CN-u-co-pinyin', { sensitivity: 'base', numeric: true })
 const unassigned = computed(() => characters.value
   .filter(c => !assignedIds.value.has(c.id))
-  .sort((a, b) => residentNameCollator.compare(a.display_name, b.display_name)))
+  .sort((a, b) => a.id === 'user' ? -1 : b.id === 'user' ? 1 : residentNameCollator.compare(a.display_name, b.display_name)))
 const selected = computed(() => characters.value.find(c => c.id === selectedId.value))
 const roomCharacters = room => characters.value.filter(c => room.memberIds.includes(c.id))
 function applyRooms(next) {
@@ -312,7 +321,7 @@ function applyRooms(next) {
 async function load() {
   pendingRequest++
   loading.value = true; loadError.value = ''
-  try { const data = await api.getCohabitation(); characters.value = data.characters; applyRooms(data.rooms); pendingChanges.value = Boolean(data.pendingChanges) }
+  try { const data = await api.getCohabitation(); characters.value = [{ id: 'user', display_name: '我', avatar_path: userAvatar.value }, ...data.characters]; applyRooms(data.rooms); pendingChanges.value = Boolean(data.pendingChanges) }
   catch (error) { loadError.value = error.message }
   finally {
     loading.value = false
@@ -323,6 +332,7 @@ async function load() {
 watch(() => props.modelValue, open => {
   if (open) load()
   else {
+    joinShot.value = false
     if (inside.value) view.value = 'building'
     previewId.value = null
     personId.value = null
@@ -380,7 +390,8 @@ async function moveSelected(roomId) {
 }
 async function drop(event, roomId) {
   dragTarget.value = null
-  const id = Number(event.dataTransfer.getData('application/x-linshe-character'))
+  const rawId = event.dataTransfer.getData('application/x-linshe-character')
+  const id = rawId === 'user' ? rawId : Number(rawId)
   if (!characters.value.some(c => c.id === id) || busy.value) return
   selectedId.value = id
   if (roomId === 'new') await create(id)

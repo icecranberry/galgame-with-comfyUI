@@ -183,7 +183,8 @@
           </div>
         </div>
       </Transition>
-      <textarea
+      <UserStickers :disabled="!store.activeGroupId" @send="(text, sticker) => store.sendMessage(text, sticker)" />
+        <textarea
         ref="inputEl"
         v-model="draft"
         class="chat-input"
@@ -394,6 +395,7 @@
 </template>
 
 <script setup>
+import UserStickers from '../components/UserStickers.vue'
 import ModSlot from '../components/mods/ModSlot.vue'
 import LinsheCloseButton from "../components/ui/LinsheCloseButton.vue"
 

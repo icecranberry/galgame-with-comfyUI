@@ -9,6 +9,11 @@ import { STUDIO_OUTFIT_LABELS } from '../src/utils/studioWardrobe.js'
 import { usePhotoStudio } from '../src/composables/usePhotoStudio.js'
 import { batchJob, batchSnapshot } from './helpers/photoStudioBatch.js'
 
+// The mounted component runs without a mod runtime or a user avatar.
+const studioBindings = {
+  ...dimensions, userAvatar: Vue.ref(''), codeReady: Vue.ref(true),
+  changeCounter: Vue.ref(0), filterStudioFrame: initial => initial,
+}
 const script = compileScript(parse(readFileSync(new URL('../src/views/PhotoStudioView.vue', import.meta.url), 'utf8')).descriptor, { id: 'studio-shutter-test' })
 const bindings = Object.entries(script.imports).filter(([, entry]) => entry.source !== 'vue').map(([name]) => name)
 const code = script.content.replace(/import\s*\{([^}]+)\}\s*from\s*['"]vue['"]/g, (_, names) => `const { ${names} } = Vue`)
@@ -26,7 +31,7 @@ async function mountStudio(t, submit) {
   const flashesAtSound = []
   const phasesAtSound = []
   const deps = {
-    ...dimensions, STUDIO_OUTFIT_LABELS,
+    ...studioBindings, STUDIO_OUTFIT_LABELS,
     prepareCameraShutterSound() {},
     playCameraShutterSound() { sounds++; flashesAtSound.push(state.photoFlash.value); phasesAtSound.push(state.revealPhase.value) },
     usePhotoStudio: () => usePhotoStudio({

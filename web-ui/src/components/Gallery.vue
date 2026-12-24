@@ -3,13 +3,15 @@
     <!-- 空状态 -->
 
     <!-- 角色筛选条（横向滚动头像，与文件夹筛选叠加） -->
-    <div v-if="!loading && chat.characters.length > 0" class="char-bar">
+    <div v-if="!loading" class="char-bar">
       <div ref="charScrollRef" class="char-scroll" @wheel="onCharWheel">
         <div
           class="char-avatar char-all"
           :class="{ active: activeCharId === null }"
           @click="onCharChange(null)"
         >全部</div>
+        <div class="char-avatar char-all" role="button" tabindex="0" title="有我入镜"
+          :class="{ active: activeCharId === 'user' }" @click="onCharChange('user')" @keydown.enter.prevent="onCharChange('user')" @keydown.space.prevent="onCharChange('user')">我</div>
         <div
           v-for="ch in chat.characters"
           :key="ch.id"
@@ -76,7 +78,7 @@
     </template>
 
     <!-- 空状态提示 -->
-    <div v-else-if="!loading" class="load-more">— {{ activeCharId !== null ? 'ta还没有留下图片' : '相册还是空的' }} —</div>
+    <div v-else-if="!loading" class="load-more">— {{ activeCharId === 'user' ? '还没有我入镜的照片' : activeCharId !== null ? 'ta还没有留下图片' : '相册还是空的' }} —</div>
 
     <!-- 加载更多 -->
     <div v-if="!loading && hasMore && images.length > 0" class="load-more">

@@ -535,7 +535,7 @@ router.post('/generate', async (req, res) => {
   }
 
   try {
-    const event = await generateEvent(character, { eventTypeKey, customPrompt, manual: true });
+    const event = await generateEvent(character, { eventTypeKey, customPrompt, manual: true, withUser: req.body.withUser === true });
     res.json({
       ...event,
       choice_history: JSON.parse(event.choice_history || '[]'),

@@ -37,8 +37,7 @@ export async function generateCharacterCommentReply(character, post, historyComm
   const db = getDb();
   const userName = userNickname();
   const u = config.user;
-  let userPersona = u.appearance || u.persona || '你最重要的朋友';
-  if (u.gender) userPersona = `[性别：${u.gender}] ${userPersona}`;
+  const userPersona = [u.appearance, u.persona].filter(Boolean).join('；');
 
   const displayName = character.display_name || character.name;
   const isPostAuthor = post.character_id != null && character.id === post.character_id;
@@ -146,11 +145,16 @@ export async function generateCharacterCommentReply(character, post, historyComm
   const imageRequest = extractMomentImageRequest(post.content);
   const visibleContent = stripMomentImageRequest(post.content || '');
   const imageDescription = firstMomentImagePrompt(post.prompt);
+  const inPicture = isUserPost && imageRequest && !!db.prepare(
+    'SELECT user_in_picture FROM moment_posts WHERE id=?'
+  ).get(post.id)?.user_in_picture;
   const imageLines = [];
   if (imageDescription || imageRequest) {
     imageLines.push('<post_image>');
     if (imageDescription) imageLines.push(`画面内容（图片观察助手识别）：${imageDescription}`);
-    if (isUserPost && imageRequest) {
+    if (inPicture) {
+      imageLines.push(`配图由 AI 生成，图中包含${postAuthorName}本人。`);
+    } else if (isUserPost && imageRequest) {
       imageLines.push(`来源：AI 根据配图需求生成的图片，不是${postAuthorName}的真实照片；图中人物不是${postAuthorName}，${postAuthorName}只是分享这张图的人。`);
     }
     imageLines.push('</post_image>');
@@ -217,7 +221,7 @@ ${latestCommentLines.join('\n')}
 
 
   // 用户帖 AI 配图的防误认提醒放末位 user 消息（末位指令权重最高）
-  const replyImageNote = isUserPost && imageRequest
+  const replyImageNote = isUserPost && imageRequest && !inPicture
     ? `\n（注意：配图里的人物不是${postAuthorName}，${postAuthorName}只是发帖分享这张图的人。请把图中角色当作图里的其他人来回应，不要把图中人物当成${postAuthorName}。）`
     : '';
 

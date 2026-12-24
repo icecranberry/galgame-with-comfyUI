@@ -1,3 +1,4 @@
+import { getUserImageName } from './userSearch.js';
 import { chatWithPreset } from './presets/narrative.js';
 import { getDb, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
@@ -236,7 +237,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
   const convId = `char_${charId}`;
   const msgs = [];
 
-  const userName = config.user.nickname || '用户';
+  const userName = getUserImageName();
 
   // 通用回信与配图规范先于角色、来信、近期记录和动态篇幅。
   const hasWorld = Boolean(getWorldSetting());
@@ -251,8 +252,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
   const cacheBoundary = { index: msgs.length - 1, offset: replyRules.length };
 
   // 角色完整人格与当前誓约信息
-  const ringUserName = config.user.nickname || 'user';
-  const basePromptWithRing = appendOathRing(charBasePrompt, charId, ringUserName, { isFirstPerson: true });
+  const basePromptWithRing = appendOathRing(charBasePrompt, charId, userName, { isFirstPerson: true });
   msgs.push({ role: 'system', content: basePromptWithRing });
 
   // 朋友圈、对话和记忆
@@ -302,7 +302,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   // 用户完整信息
   const userFields = [];
-  if (config.user.nickname) userFields.push(`名字：${config.user.nickname}`);
+  userFields.push(`名字：${userName}`);
   if (config.user.gender) userFields.push(`性别：${config.user.gender}`);
   if (config.user.appearance) userFields.push(`外观：${config.user.appearance}`);
   if (config.user.persona) userFields.push(`其他：${config.user.persona}`);

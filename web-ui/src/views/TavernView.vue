@@ -4,11 +4,18 @@
       <h2 @click="isMobile && toggleMobileSidebar?.()" :class="{ 'is-clickable': isMobile }">酒馆</h2>
     </div>
 
+    <ClothingLibraryModal v-model="myWardrobe" character-id="user" display-name="我" :nickname="userNicknameInput" scene-label="我的临时造型"
+      :base-prompt="userAppearanceInput" :current-appearance="userAppearanceInput" @applied="applyLook($event.appearance)" />
     <linshe-modal v-model="showProfileEditor" title="编辑资料" :close-disabled="profileSaving">
       <form id="tavern-profile-form" class="profile-edit-form" @submit.prevent="saveProfile">
         <label class="profile-edit-field"><span>称呼</span><linshe-input v-model="userNicknameInput" :disabled="profileSaving" placeholder="给自己起个名字" /></label>
         <label class="profile-edit-field"><span>性别</span><linshe-input v-model="userGenderInput" :disabled="profileSaving" placeholder="男 / 女 / ..." /></label>
         <label class="profile-edit-field"><span>外观描述</span><linshe-input v-model="userAppearanceInput" :disabled="profileSaving" type="textarea" :rows="4" placeholder="外观描述越紧密越不容易和其他角色串，示例：小明（←改成你的名字）来自原创角色，小明（←改成你的名字）是长着金色头发的贫乳大小姐，穿着白色蕾丝洛丽塔" /></label>
+        <div class="profile-appearance-actions">
+          <linshe-button size="sm" :disabled="profileSaving || applyingLook" @click="showProfileRefine = true">修正外观</linshe-button>
+          <linshe-button size="sm" :disabled="profileSaving || !userAppearanceInput.trim() || applyingLook" @click="myWardrobe = true">衣服库试穿</linshe-button>
+          <linshe-button v-if="hasLook" size="sm" variant="ghost" :disabled="profileSaving || applyingLook" @click="applyLook('')">还原我的造型</linshe-button>
+        </div>
         <label class="profile-edit-field"><span>其他</span><linshe-input v-model="userPersonaInput" :disabled="profileSaving" type="textarea" :rows="4" placeholder="性格、身份、经历等补充信息" /></label>
         <div class="profile-edit-field profile-participation">
           <span id="profile-participation-label">允许我参与朋友圈多人匹配、媒体发帖和报道</span>
@@ -20,6 +27,14 @@
         <linshe-button variant="primary" type="submit" form="tavern-profile-form" :loading="profileSaving">保存</linshe-button>
       </template>
     </linshe-modal>
+    <AppearanceRefineModal
+      v-model="showProfileRefine"
+      character-id="user"
+      :user-profile="{ nickname: userNicknameInput, gender: userGenderInput, appearance: userAppearanceInput, persona: userPersonaInput }"
+      apply-text="应用到资料"
+      apply-hint="保存资料后生效"
+      @applied="userAppearanceInput = $event.appearance"
+    />
     <section class="tavern-lobby" aria-label="我的酒馆">
       <div class="lobby-identity">
         <div class="user-avatar clickable" role="button" tabindex="0" aria-label="更换我的头像" :style="userAvatarStyle" @click="showUserAvatarPicker = true" @keydown.enter.prevent="showUserAvatarPicker = true" @keydown.space.prevent="showUserAvatarPicker = true">{{ userAvatar ? '' : '我' }}</div>
@@ -653,8 +668,8 @@
       <AvatarCropper
         v-if="showUserAvatarPicker"
         title="设置我的头像"
-        :show-recent-tab="false"
-        :show-generate-tab="false"
+        :show-recent-tab="true" :show-generate-tab="true" character-id="user"
+        :recent-images="myImages" :recent-loading="myImagesLoading" @switch-to-recent="loadMyImages"
         @close="showUserAvatarPicker = false"
         :save-handler="onUserAvatarSave"
       />
@@ -745,6 +760,7 @@ import { defineAsyncComponent, ref, reactive, computed, onMounted, onUnmounted, 
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
 import { useCharacterFoldersStore } from '../stores/characterFolders.js'
+import ClothingLibraryModal from '../components/ClothingLibraryModal.vue'
 import { userAvatar, loadUserAvatar, uploadUserAvatar, userNickname, userGender, userAppearance, userPersona, userJoinMomentsAndMedia, loadUserConfig, saveUserConfig } from '../userConfig.js'
 import * as api from '../api/index.js'
 import AvatarCropper from '../components/AvatarCropper.vue'
@@ -984,7 +1000,24 @@ async function onUserAvatarSave(base64) {
 }
 
 const showProfileEditor = ref(false)
+const showProfileRefine = ref(false)
 const profileSaving = ref(false)
+const myWardrobe = ref(false), hasLook = ref(false), applyingLook = ref(false)
+async function applyLook(appearance) {
+  applyingLook.value = true
+  try {
+    hasLook.value = (await api.applyUserLook(appearance)).looks.length > 0
+    showToast(appearance ? '已换上，保留一天' : '已还原外观', 'success')
+  } catch (error) { showToast(error.message, 'error') }
+  finally { applyingLook.value = false }
+}
+watch(showProfileEditor, async open => {
+  if (!open) showProfileRefine.value = false
+  else {
+    try { hasLook.value = (await api.getUserLooks()).looks.length > 0 }
+    catch (error) { showToast(error.message, 'error') }
+  }
+})
 const userNicknameInput = ref('')
 const userGenderInput = ref('')
 const userAppearanceInput = ref('')
@@ -1740,6 +1773,16 @@ async function onDeductionSaved() {
 
 // ── 角色头像 ──
 const showCharAvatarPicker = ref(false)
+const myImages = ref([]), myImagesLoading = ref(false)
+async function loadMyImages() {
+  myImagesLoading.value = true
+  try {
+    const { images } = await api.listGalleryImages(120, 0, '', 'user')
+    myImages.value = images.map(image => image.url)
+  } catch { myImages.value = [] }
+  finally { myImagesLoading.value = false }
+}
+
 const recentImages = ref([])
 const recentLoading = ref(false)
 
@@ -1789,10 +1832,6 @@ onMounted(async () => {
   await loadUserAvatar()
   await loadUserConfig()
   loadWorldSettings()
-  userNicknameInput.value = userNickname.value
-  userGenderInput.value = userGender.value
-  userAppearanceInput.value = userAppearance.value
-  userPersonaInput.value = userPersona.value
   if (chat.characters.length === 0) await chat.loadCharacters()
   // 文件夹列表（含各组成员数）与角色一起在首屏拉取
   folderStore.load()
@@ -1866,6 +1905,7 @@ onMounted(async () => {
 .tavern-life-group .relation-entry-text { min-height: 40px; }
 .profile-edit-form { display: grid; gap: 16px; }
 .profile-edit-field { display: grid; gap: 8px; font-size: var(--fs-base); color: var(--text-secondary); }
+.profile-appearance-actions { display: flex; flex-wrap: wrap; gap: 10px 8px; }
 .profile-participation { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .mailbox-badge { position: absolute; top: 12px; right: 20%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--bg-secondary); font-size: var(--fs-xs); display: grid; place-items: center; }
 .backpack-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }

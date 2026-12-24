@@ -80,7 +80,10 @@ export function buildPrivateEcologyBlocks(db, {
 }) {
   const buff = getActiveBuffBlock(characterId);
   const worldState = getWorldStateBlock();
+  const sharedRoom = db.prepare(`SELECT r.name FROM user_residence u JOIN cohabitation_rooms r ON r.id=u.room_id
+    JOIN cohabitation_members m ON m.room_id=r.id WHERE m.character_id=?`).get(characterId);
   const dynamicBlocks = [
+    sharedRoom && `你和${userName}同住在「${sharedRoom.name}」。同住不代表对方此刻就在身边。`,
     buff && `<active_buff>\n${buff}\n</active_buff>`,
     worldState && `<world_state>\n${worldState}\n</world_state>`,
   ].filter(Boolean);

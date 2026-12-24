@@ -17,12 +17,13 @@ import { invalidateGalleryCache } from './galleryCache.js';
 import { saveBase64Image, deleteImageFileByUrl } from './imagePaths.js';
 import { getCurrentActivity, isTempWoken } from './scheduleManager.js';
 import { getLightNoteWithWeather } from './timeLight.js';
-import { matchAll } from './characterSearch.js';
-import { getUserName, matchUser } from './userSearch.js';
+import { matchSceneCharacters } from './characterSearch.js';
+import { getUserImageName, matchUser } from './userSearch.js';
 import { SHARED_IMAGE_PROMPT_RULE, buildSharedImageTask } from './privateChatImagePrompt.js';
 
 function imageReferences(db, scanText, characterId) {
-  const crossMatches = matchAll(scanText, characterId);
+  const referencesUser = matchUser(scanText);
+  const crossMatches = matchSceneCharacters(scanText, referencesUser ? getUserImageName() : '', characterId);
   let crossRefCharIdsForImage = [];
   const crossRefImageMsgs = [];
   const crossBlocks = [];
@@ -40,9 +41,8 @@ function imageReferences(db, scanText, characterId) {
   }
 
   // 文本里提到用户本人时同样注入其资料（用户不是角色：没有 id、没有 LoRA）
-  const referencesUser = !!matchUser(scanText);
   if (referencesUser) {
-    crossBlocks.push(`[${getUserName()}]\n${buildUserImageCrossRefInfo()}`);
+    crossBlocks.push(`[${getUserImageName()}]\n${buildUserImageCrossRefInfo()}`);
   }
 
   if (crossBlocks.length > 0) {
@@ -72,7 +72,7 @@ function imageEnvironment(db, character, includeUserAppearance) {
 
       if (tempWoken) {
         const wakeMode = db.prepare('SELECT wake_mode FROM characters WHERE id = ?').get(character.id)?.wake_mode;
-        const userName = config.user.nickname || '用户';
+        const userName = getUserImageName();
         let wakeDesc;
         if (wakeMode === 'phone') {
           wakeDesc = `你被${userName}的电话吵醒了，脑袋昏沉沉的。半睁着眼，睡眼惺忪，手机屏幕亮着，正在打哈欠，靠在床上看着手机。`;
@@ -140,14 +140,14 @@ export function buildImagePromptMessages(conversationId, character, source = { k
     userRelationContent = `\n\n【你和user的关系】你是user的${userRel.relationship_text}。在生成包含你和user的合照或互动场景时，请通过人物姿态、表情、距离等方式体现这层关系。`;
   }
   if (userRel && userRel.is_oath) {
-    const ringUserName = config.user.nickname || 'user';
+    const ringUserName = getUserImageName();
     personalityPrompt = appendOathRing(personalityPrompt, character.id, ringUserName, { isFirstPerson: true });
   }
 
   const environment = !isSharedImage || isLivePhoto ? imageEnvironment(db, character, true) : '';
 
   // ── 画面规则 + 环境参考 + 日程上下文（去重：天气仅由 Environment reference 提供）──
-  const userName = config.user.nickname || '用户';
+  const userName = getUserImageName();
   const lastTurnDialogue = (() => {
     const lastAssistantMsg = [...history].reverse().find(m => m.role === 'assistant');
     const lastUserMsg = [...history].reverse().find(m => m.role === 'user');
@@ -174,7 +174,6 @@ export function buildImagePromptMessages(conversationId, character, source = { k
       const hasUserInfo = config.user.nickname || config.user.gender || config.user.appearance || config.user.persona;
       if (!hasUserInfo) return [];
       const u = config.user;
-      const userName = u.nickname || '用户';
       const parts = [];
       parts.push(`对话中另一个人是"${userName}"`);
       if (u.gender) parts.push(`**性别：${u.gender}**（这是不可变更的事实，不受角色关系或场景影响）`);
@@ -226,7 +225,6 @@ export function buildImagePromptMessages(conversationId, character, source = { k
       const contextBlock = {
         role: 'system',
         content: '【对话上下文】\n' + cleanedHistory.map(m => {
-          const userName = config.user.nickname || '用户';
           const label = m.role === 'user' ? userName : (character?.display_name || '角色');
           return `${label}: ${m.content}`;
         }).join('\n\n')
@@ -253,7 +251,7 @@ ${contextBlock.content}`;
     imageSource: isSharedImage ? { image_source: source.image_source, include_self: source.include_self } : undefined,
     includeCharacter: isSharedImage ? source.include_self : true,
     ragQuery: isSharedImage ? scene : lastTurnDialogue,
-    lorebook: { personaTexts: [personalityPrompt], staticTexts: msgs.slice(0, stableIndex + 1).map(m => m.content), cacheBoundary: { index: stableIndex, offset: msgs[stableIndex].content.length }, history, characterName: character.display_name } };
+    lorebook: { userName, personaTexts: [personalityPrompt], staticTexts: msgs.slice(0, stableIndex + 1).map(m => m.content), cacheBoundary: { index: stableIndex, offset: msgs[stableIndex].content.length }, history, characterName: character.display_name } };
 }
 
 /** 主动图片只扫描本轮开场白；较早的对话仍作为世界书的扫描历史冻结。 */
@@ -266,7 +264,7 @@ export function buildProactiveImagePromptMessages(db, character, { greeting, mot
   ].filter(Boolean);
   const personalityPrompt = appendOathRing(
     buildCharacterPersona(character, { variant: 'full', person: '角色' }) || character.display_name,
-    character.id, getUserName(), { isFirstPerson: false, charName: '角色' },
+    character.id, getUserImageName(), { isFirstPerson: false, charName: '角色' },
   );
   const { crossRefCharIdsForImage, crossRefImageMsgs, referencesUser } = imageReferences(db, greeting, character.id);
   const environment = imageEnvironment(db, character, matchUser(greeting));
@@ -285,7 +283,7 @@ export function buildProactiveImagePromptMessages(db, character, { greeting, mot
   return {
     msgs, crossRefCharIdsForImage, referencesUser, includeCharacter: true, ragQuery: greeting,
     lorebook: {
-      personaTexts: [personalityPrompt], staticTexts,
+      userName: getUserImageName(), personaTexts: [personalityPrompt], staticTexts,
       cacheBoundary: { index: lastStatic, offset: staticTexts[lastStatic].length },
       history, characterName: character.display_name,
     },

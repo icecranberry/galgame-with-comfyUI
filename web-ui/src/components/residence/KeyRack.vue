@@ -89,7 +89,7 @@
                   stroke-linejoin="round"
                 />
                 <circle cx="44" cy="58" r="2.6" fill="#fbe8bf" />
-                <path :d="glyphs[(p.id - 1) % glyphs.length]" transform="translate(44 78)" fill="#ffedc0" />
+                <path :d="glyphs[p.id === 'user' ? 0 : (p.id - 1) % glyphs.length]" transform="translate(44 78)" fill="#ffedc0" />
               </g>
             </g>
           </Transition>
@@ -106,7 +106,7 @@
 <script setup>
 import { computed } from 'vue'
 import { rackCapacity, rackMembers } from './roomLife.js'
-const props = defineProps({ people: { type: Array, required: true }, selected: Number })
+const props = defineProps({ people: { type: Array, required: true }, selected: [Number, String] })
 const emit = defineEmits(['select'])
 const visible = computed(() => rackMembers(props.people, props.selected))
 const start = computed(() => props.people.indexOf(visible.value[0]))

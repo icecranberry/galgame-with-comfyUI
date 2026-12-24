@@ -1,3 +1,4 @@
+import { userSubject } from '../../userSubject.js';
 /**
  * 三种生成模板（portrait_single / portrait_pair / illustrated_keepsake）与
  * gallery_display 执行器（计划 §4.4、§6.6、§12）。
@@ -21,7 +22,7 @@ import { buildCharacterPersona } from '../../characterPersona.js';
 
 /**
  * 解析并组装目标人物资料。targets 为规范 actor key（char:N），数量与模板一致；
- * 两位目标必须不同（计划 §4.4）。正式角色之外的身份需要独立适配器，当前不支持。
+ * 两位目标必须不同（计划 §4.4）。用户按独立身份读取外观。
  */
 export function resolveMediaTargets(db, targetActorKeys, { expectedCount }) {
   if (!Array.isArray(targetActorKeys) || targetActorKeys.length !== expectedCount) {
@@ -30,6 +31,14 @@ export function resolveMediaTargets(db, targetActorKeys, { expectedCount }) {
   const seen = new Set();
   const targets = [];
   for (const key of targetActorKeys) {
+    if (key === 'user') {
+      if (seen.has(key)) throw townError('INVALID_SELECTION');
+      const me = userSubject(db);
+      if (!me.appearance) throw townError('TARGET_UNSUPPORTED');
+      seen.add(key);
+      targets.push(me);
+      continue;
+    }
     const match = /^char:([1-9]\d*)$/.exec(String(key || ''));
     if (!match) throw townError('TARGET_UNSUPPORTED');
     const character = db.prepare(
@@ -47,9 +56,9 @@ export function resolveMediaTargets(db, targetActorKeys, { expectedCount }) {
  * 输出按角色 id 排序：同一角色组合无论玩家选择顺序如何，提示词前缀逐字节一致（高缓存）。 */
 export function buildPersonaBlocks(characters) {
   return [...characters]
-    .sort((a, b) => Number(a.id) - Number(b.id))
+    .sort((a, b) => a.isUser ? -1 : b.isUser ? 1 : a.id - b.id)
     .map(c =>
-      `【${c.display_name}】\n${buildCharacterPersona(c, { variant: 'full', person: c.display_name })}`);
+      `【${c.display_name}】\n${c.isUser ? c.reference : buildCharacterPersona(c, { variant: 'full', person: c.display_name })}`);
 }
 
 /** 使用时单次图文生成契约（计划 §6.6）：LLM 分层消息。

@@ -606,7 +606,8 @@ function buildIssueRequest(outlet, formatRules, task, participants, { interview 
   for (const content of personaTexts) msgs.push({ role: 'system', content });
   msgs.push({ role: 'user', content: worldSetting ? `${task}\n\n请遵循 <world_setting> 中的世界观设定。` : task });
   const history = [...personaTexts.map(content => ({ role: 'system', content })), { role: 'user', content: scanText }];
-  return { msgs, lorebook: { staticTexts, cacheBoundary, personaTexts, history } };
+  const user = participants.find(person => person.isUser);
+  return { msgs, lorebook: { staticTexts, cacheBoundary, personaTexts, history, ...(user && { userName: user.display_name }) } };
 }
 
 /** 周刊的输出格式约束（结构对齐游戏内《狸狸周刊》的实际版式） */
@@ -1351,7 +1352,9 @@ export async function generateMediaBatch({ outletId = null, count = DEFAULT_BATC
       { role: 'user', content: buildMaterialsPrompt(outlet, boards, authors, n) },
     ];
 
+    const user = authors.find(person => person.isUser);
     const raw = await chatWithPreset(msgs, {
+      ...(user && { lorebook: { userName: user.display_name } }),
       temperature: 0.9,
       response_format: { type: 'json_object' },
       featureId: 'media.feed', label: `media:${outlet.name}`,

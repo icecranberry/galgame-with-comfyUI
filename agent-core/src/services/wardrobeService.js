@@ -1,3 +1,5 @@
+import { namedUserAppearance } from './userSearch.js';
+import { userSubject } from './userSubject.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { getDb } from '../db/index.js';
@@ -18,7 +20,8 @@ export function createWardrobeService({ db = getDb, render = generateImage,
   save = saveBase64Image, remove = deleteImageFileByUrl,
   provider = () => config.comfyui.imageProvider || 'comfyui', invalidate = invalidateGalleryCache } = {}) {
   const row = id => db().prepare('SELECT * FROM wardrobe_candidates WHERE id=?').get(id);
-  function character(key) {
+  function character(key, nickname) {
+    if (key === 'user') return userSubject(db(), nickname);
     if (key === 'god:angel') {
       const angel = db().prepare('SELECT * FROM god_angel WHERE id=1').get();
       if (!angel) throw bad('天使尚未创建', 404);
@@ -34,7 +37,7 @@ export function createWardrobeService({ db = getDb, render = generateImage,
     return db().prepare('SELECT * FROM wardrobe_candidates WHERE character_key=? ORDER BY created_at DESC, rowid DESC LIMIT 60').all(key).map(publicRow);
   }
   async function submit(key, input) {
-    const actor = character(key);
+    const actor = character(key, input.nickname);
     const { id, scene } = input;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(id)) throw bad('预览请求编号无效');
     if (!scenes.has(scene)) throw bad('请选择有效的服装场景');
@@ -43,6 +46,7 @@ export function createWardrobeService({ db = getDb, render = generateImage,
     if (input.sourceId || input.mask) throw bad('衣服库预览使用完整服装提示词，请重新生成');
     const appearance = input.appearance.trim();
     const hash = createHash('sha256').update(JSON.stringify({ scene, appearance,
+      ...(actor.isUser && { nickname: actor.display_name }),
       basePrompt: input.basePrompt, ...CLOTHING_PREVIEW_SIZE })).digest('hex');
     const previous = row(id);
     if (previous) {
@@ -50,9 +54,9 @@ export function createWardrobeService({ db = getDb, render = generateImage,
       return publicRow(previous);
     }
     if (provider() !== 'comfyui') throw bad('上身预览需要 ComfyUI，请先在设置中切换图片服务', 409);
-    const look = buildCharacterImageAppearance({ ...actor, base_prompt: replaceAppearanceSection(input.basePrompt, appearance) });
+    const look = actor.isUser ? namedUserAppearance(appearance, actor.display_name) : buildCharacterImageAppearance({ ...actor, base_prompt: replaceAppearanceSection(input.basePrompt, appearance) });
     const prompt = `Solo, one person, full body character illustration, entire head and feet visible, centered front view, natural relaxed standing pose, arms resting slightly away from torso so the clothing is clearly visible, simple white background, even lighting, no text, no collage.\n\n${look}`;
-    const loras = actor.angel ? [] : collectCharacterLoras([actor]);
+    const loras = actor.isUser || actor.angel ? [] : collectCharacterLoras([actor]);
     const inserted = db().transaction(() => {
       const existing = row(id);
       if (existing) {

@@ -9,10 +9,10 @@ export function studioPhotoRequestId(effectKey) {
 
 export function buildStudioPhotoBody(args, ctx) {
   const actor = (id, special, required) => {
-    if (special !== undefined && special !== 'angel') throw new Error('特殊入镜角色只能是天使');
-    if (id !== undefined && special !== undefined) throw new Error('同一位置只能指定居民编号或天使之一');
-    if (required && id === undefined && special === undefined) throw new Error('请指定主角的居民编号或天使身份');
-    return special === 'angel' ? 'angel' : id;
+    if (special !== undefined && !['angel','user'].includes(special)) throw new Error('特殊入镜身份只能是用户或天使');
+    if (id !== undefined && special !== undefined) throw new Error('同一位置只能指定角色编号或特殊身份之一');
+    if (required && id === undefined && special === undefined) throw new Error('请指定主角的角色编号或特殊身份身份');
+    return special ?? id;
   };
   const characterId = actor(args.character_id, args.special_character, true);
   const secondCharacterId = actor(args.second_character_id, args.second_special_character, false);
@@ -30,8 +30,8 @@ export function studioPhotoResult(data) {
   if (!job || !/^[a-zA-Z0-9_-]{8,100}$/.test(job.id || '')) throw new Error('照相馆未返回有效的拍摄记录');
   const result = { job_id: job.id, task_id: job.image_task_id, status: job.status, stage: job.stage,
     character_id: job.character_id, second_character_id: job.character2_id,
-    ...(job.character_kind === 'angel' ? { special_character: 'angel' } : {}),
-    ...(job.character2_kind === 'angel' ? { second_special_character: 'angel' } : {}),
+    ...(['angel', 'user'].includes(job.character_kind) ? { special_character: job.character_kind } : {}),
+    ...(['angel', 'user'].includes(job.character2_kind) ? { second_special_character: job.character2_kind } : {}),
     pose_id: job.pose_id, pose_name: job.pose_name, background_id: job.background_id, width: job.width, height: job.height };
   if (job.status === 'failed') throw new Error(job.error || '照相馆拍摄失败');
   if (!['running', 'done'].includes(job.status)) throw new Error('照相馆返回了无效的拍摄状态');

@@ -227,6 +227,7 @@
           </div>
           <span v-if="forceTipVisible" class="force-img-tip" :class="{ 'is-mobile': isMobile }">{{ imageGenModeLabel }}</span>
         </div>
+        <UserStickers :disabled="chat.streaming || !chat.activeCharId" @send="(text, sticker) => chat.sendMessage(text, 'off', { sticker })" />
         <textarea ref="inputEl" v-model="inputText" class="chat-input"
           placeholder="输入消息..." rows="1"
           @keydown.enter.exact.prevent="send"
@@ -633,6 +634,7 @@
 </template>
 
 <script setup>
+import UserStickers from '../components/UserStickers.vue'
 import ModSlot from '../components/mods/ModSlot.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 

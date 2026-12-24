@@ -1,10 +1,11 @@
 <template>
   <!-- ── 修正外观弹窗：上传 / 粘贴 / 拖拽参考图，邻舍分析后重写「## 你的外观」──
-       整卡文本由 basePrompt prop 传入（可以是待确认的草稿卡，不要求角色已入库）；
+       个人资料模式仅回传外观正文。角色模式的整卡文本由 basePrompt prop 传入（可以是待确认的草稿卡，不要求角色已入库）；
        应用结果通过 @applied 回传重组后的整卡，落库/回填由父级决定。 -->
-  <linshe-modal v-model="visibleModel" :title="sceneLabel ? `修正「${sceneLabel === '工装' ? '默认' : sceneLabel}」外观 — ${displayName || ''}` : `修正外观 — ${displayName || ''}`" wide :transition-ms="300">
+  <linshe-modal v-model="visibleModel" :title="userProfile ? '修正外观' : sceneLabel ? `修正「${sceneLabel === '工装' ? '默认' : sceneLabel}」外观 — ${displayName || ''}` : `修正外观 — ${displayName || ''}`" wide :transition-ms="300">
     <div class="refine-body" :class="{ 'is-dragging': refineDragging }" @dragover.prevent="refineDragging = true" @dragleave="onRefineDragLeave" @drop.prevent="onRefineDrop">
-      <p class="refine-intro">
+      <p v-if="userProfile" class="refine-intro">模型会结合参考图、称呼、性别、外观描述和其他补充，生成以你的称呼开头的外观描述。</p>
+      <p v-else class="refine-intro">
         提供一张该角色的参考图，邻舍会观察图片并重写<b v-if="sceneLabel">「{{ sceneLabel === '工装' ? '默认' : sceneLabel }}」</b><template v-else>人格卡里的「## 你的外观」</template>的外观描述，
         生成「名字 + 五官 + 衣着」的生图描述。支持点击上传、Ctrl+V 粘贴、拖拽到窗口<template v-if="characterId">，或从最近图片中挑选并截取</template>。
       </p>
@@ -33,7 +34,7 @@
           </svg>
           <span>从最近图片中挑选并截取</span>
         </linshe-button>
-        <linshe-button variant="secondary" :disabled="!defaultImageUrl || refineAnalyzing" :title="!defaultImageUrl ? '尚未设置默认形象' : undefined" @click="analyzeDefaultImage">
+        <linshe-button v-if="!userProfile" variant="secondary" :disabled="!defaultImageUrl || refineAnalyzing" :title="!defaultImageUrl ? '尚未设置默认形象' : undefined" @click="analyzeDefaultImage">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4" />
           </svg>
@@ -53,7 +54,7 @@
       </div>
 
       <!-- 结果预览：可编辑后应用 -->
-      <div v-if="refineResult" class="refine-result">
+      <div v-if="refineResult !== null" class="refine-result">
         <label class="fl">重写后的外观（可直接修改）</label>
         <linshe-input v-model="refineResult" type="textarea" :rows="7" class="refine-result-input" />
       </div>
@@ -74,7 +75,7 @@
       >
         {{ refineAnalyzing ? '正在修正外观' : refineResult ? '重新生成' : '开始分析' }}
       </linshe-button>
-      <linshe-button v-if="!autoApply" variant="primary" :disabled="!refineResult || refineAnalyzing" @click="applyRefineResult">
+      <linshe-button v-if="!autoApply" variant="primary" :disabled="!refineResult?.trim() || refineAnalyzing" @click="applyRefineResult">
         {{ applyText }}
       </linshe-button>
     </template>
@@ -108,6 +109,8 @@ const props = defineProps({
   characterId: { type: [Number, String], default: null },
   /** 系统角色可提供自己的最近图片接口，避免被当成普通居民查询。 */
   recentImagesLoader: { type: Function, default: null },
+  /** 「我」使用编辑中的资料，无人格卡，允许从空白描述开始。 */
+  userProfile: { type: Object, default: null },
   /** 角色名（标题 + 分析时的身份上下文） */
   displayName: { type: String, default: '' },
   /** 当前整卡文本（待重写「## 你的外观」的草稿/编辑中人格卡） */
@@ -136,7 +139,7 @@ const visibleModel = computed({
 const refineImage = ref('')          // 参考图 dataURL
 const refineDragging = ref(false)
 const refineAnalyzing = ref(false)
-const refineResult = ref('')         // 重写后的外观段正文（可直接编辑）
+const refineResult = ref(null)         // 重写后的外观段正文（可直接编辑）
 const refinePromptBefore = ref('')   // 外观段之前的整卡前文（服务端切好，应用时拼接）
 const refinePromptAfter = ref('')    // 外观段之后的整卡后文
 const refineLegacyBasePrompt = ref('') // 兼容：服务端重组好的整卡 base_prompt（无前后文时退回整卡回填）
@@ -161,7 +164,7 @@ function resetRefineState() {
   refineImage.value = ''
   refineDragging.value = false
   refineAnalyzing.value = false
-  refineResult.value = ''
+  refineResult.value = null
   refinePromptBefore.value = ''
   refinePromptAfter.value = ''
   refineLegacyBasePrompt.value = ''
@@ -171,7 +174,7 @@ function resetRefineState() {
 
 /** 清掉上一轮结果（换图片时调用，避免旧结果被误应用） */
 function clearResult() {
-  refineResult.value = ''
+  refineResult.value = null
   refinePromptBefore.value = ''
   refinePromptAfter.value = ''
   refineLegacyBasePrompt.value = ''
@@ -181,6 +184,7 @@ function clearResult() {
 /** 接收图片分析结果 */
 function absorbResult(res) {
   refineResult.value = res.appearance || ''
+  if (props.userProfile) return
   if (res.prompt_before != null || res.prompt_after != null) {
     refinePromptBefore.value = res.prompt_before || ''
     refinePromptAfter.value = res.prompt_after || ''
@@ -302,7 +306,7 @@ function onRefinePaste(e) {
 }
 
 async function startRefineAnalysis(loadImage) {
-  if (!props.modelValue || !props.basePrompt.trim() || (!refineImage.value && !loadImage) || refineAnalyzing.value) return
+  if (!props.modelValue || (!props.userProfile && !props.basePrompt.trim()) || (!refineImage.value && !loadImage) || refineAnalyzing.value) return
   const version = ++analysisVersion
   analysisController = new AbortController()
   const { signal } = analysisController
@@ -317,6 +321,7 @@ async function startRefineAnalysis(loadImage) {
     }
     const res = await api.refineAppearanceDraft({
       image: refineImage.value,
+      userProfile: props.userProfile,
       recruitment: props.recruitment,
       basePrompt: props.basePrompt,
       displayName: props.displayName,
@@ -337,9 +342,14 @@ async function startRefineAnalysis(loadImage) {
 }
 
 function applyRefineResult() {
-  const body = refineResult.value.trim()
+  const body = refineResult.value?.trim()
   if (!body || refineAnalyzing.value) {
     if (!body) toastFn('外观内容为空，请先分析或填写', 'warning')
+    return
+  }
+  if (props.userProfile) {
+    visibleModel.value = false
+    emit('applied', { appearance: body })
     return
   }
   // 用户可能编辑过结果：有前后文时用编辑后的正文重组整卡；否则退回服务端重组好的整卡
@@ -387,6 +397,7 @@ function readFileAsDataURL(file) {
 .refine-body.is-dragging .refine-dropzone,
 .refine-body.is-dragging .refine-preview { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.06); }
 .refine-source-actions { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+.refine-source-actions > :only-child { grid-column: 1 / -1; }
 .refine-source-actions > * { min-width: 0; }
 .refine-source-actions svg { flex: none; }
 .refine-source-actions span { white-space: normal; }

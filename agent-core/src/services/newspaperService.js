@@ -374,6 +374,7 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
       temperature: 0.8,
       response_format: { type: 'json_object' },
       featureId: 'media.newspaper', label: '报纸编辑部',
+      ...(featured.isUser && { lorebook: { userName: featured.display_name } }),
     });
     const jsonStr = extractFirstJson(raw);
     if (!jsonStr) throw new Error('No JSON found in LLM response');

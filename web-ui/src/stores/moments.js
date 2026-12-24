@@ -237,8 +237,8 @@ export const useMomentsStore = defineStore('moments', () => {
   }
 
   // 手动触发某角色发帖
-  async function generatePost(characterId) {
-    const result = await api.generateMoment(characterId)
+  async function generatePost(characterId, withUser = false) {
+    const result = await api.generateMoment(characterId, null, withUser)
     if (result.id) insertPost(result)
     return result
   }

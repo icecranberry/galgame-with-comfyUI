@@ -527,7 +527,7 @@ export const useChatStore = defineStore('chat', () => {
     return messages.value.find(match) || [...imageTurns.values()].flatMap(turn => [...turn.images.values()]).find(match)
   }
 
-  async function sendMessage(content, imageMode = 'smart', { townContext, galgameMode = false, retryClientMsgId, resume = false } = {}) {
+  async function sendMessage(content, imageMode = 'smart', { townContext, galgameMode = false, sticker, retryClientMsgId, resume = false } = {}) {
     if (activeStream || streaming.value || !content.trim()) return
     const charId = activeCharId.value
     if (!charId) return
@@ -550,13 +550,13 @@ export const useChatStore = defineStore('chat', () => {
     imageTurns.set(clientMsgId, imageTurn)
     messages.value = messages.value.filter(m => !m.recoveryKey)
     if (!retryClientMsgId || !messages.value.some(m => m.role === 'user' && (m.clientMsgId || m.client_msg_id) === clientMsgId)) {
-      messages.value.push({ id: uid(), role: 'user', type: 'text', content, created_at: now, clientMsgId })
+      messages.value.push({ id: uid(), role: 'user', type: 'text', content: sticker ? '' : content, sticker_images: sticker ? [{ url: sticker.url }] : [], created_at: now, clientMsgId })
     }
     failedTurn.value = null
     let dialogueSaved = false
     const storedRecovery = readChatRecovery(charId)
     const previousRecovery = storedRecovery?.clientMsgId === clientMsgId ? storedRecovery : null
-    const recovery = { clientMsgId, content, imageMode, options: { townContext, galgameMode }, partial: previousRecovery?.partial || '', segments: previousRecovery?.segments || [], error: '上次回应中断，可以重试' }
+    const recovery = { clientMsgId, content, imageMode, options: { townContext, galgameMode, sticker }, partial: previousRecovery?.partial || '', segments: previousRecovery?.segments || [], error: '上次回应中断，可以重试' }
     function clearRecovery() {
       if (readChatRecovery(charId)?.clientMsgId === clientMsgId) writeChatRecovery(charId, null)
     }
@@ -721,7 +721,7 @@ export const useChatStore = defineStore('chat', () => {
         revealTurnImages(imageTurn)
       }
 
-      const { stream, abort: streamAbort, detach: streamDetach } = api.chatStream(charId, content, clientMsgId, { imageMode, townContext, galgameMode, resume })
+      const { stream, abort: streamAbort, detach: streamDetach } = api.chatStream(charId, content, clientMsgId, { imageMode, townContext, galgameMode, resume, stickerId: sticker?.id })
       abort = streamAbort
       detach = streamDetach
       const reader = stream.getReader()
@@ -943,7 +943,7 @@ export const useChatStore = defineStore('chat', () => {
                   if (d.raw_id != null) m.raw_id = d.raw_id
                   checkpoint()
                   if (d.content !== undefined) m.content = d.content
-                  if (Array.isArray(d.images) && d.images.length) {
+                  if (!sticker && Array.isArray(d.images) && d.images.length) {
                     scheduleSticker(m, d.images, !!d.leadingSticker)
                   }
                }

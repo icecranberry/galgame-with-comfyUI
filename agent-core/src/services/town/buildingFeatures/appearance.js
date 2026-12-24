@@ -1,3 +1,4 @@
+import { setUserLook, userLooks } from '../../../db/userParticipation.js';
 /**
  * 外观四模板执行器：outfit_change / hairstyle_change / accessory_change / temporary_transform
  * （计划 §4.1、§12）。统一走 outfitService 的现有外观服务：
@@ -24,9 +25,10 @@ function sqliteLater(hours) {
   return new Date(Date.now() + hours * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
 }
 
-/** 找到目标角色（必须是正式角色）；轻量 NPC 与玩家自身没有外观适配 */
+/** 可用目标由建筑服务校验。用户只允许在造型服务中被选中。 */
 export function resolveCharacterTarget(db, targetActorKeys) {
   if (!Array.isArray(targetActorKeys) || targetActorKeys.length !== 1) throw townError('INVALID_SELECTION');
+  if (targetActorKeys[0] === 'user') return { characterId: 'user', displayName: '我' };
   const match = /^char:([1-9]\d*)$/.exec(String(targetActorKeys[0] || ''));
   if (!match) throw townError('TARGET_UNSUPPORTED');
   const character = db.prepare('SELECT id, display_name FROM characters WHERE id = ?').get(Number(match[1]));
@@ -69,6 +71,15 @@ function expireSameSlot(db, characterId, slot) {
 export function applyAppearance(db, { templateId, option, durationHours, characterId, displayName, sourceRef, expireSlot = true }) {
   const slot = APPEARANCE_SLOTS[templateId];
   if (!slot) throw townError('TEMPLATE_UNAVAILABLE');
+  if (characterId === 'user') {
+    const key = slot.slice('building_'.length);
+    if (userLooks(db).some(look => look.slot === key && look.description === option.appearance)) {
+      throw townError('EFFECT_ALREADY_ACTIVE');
+    }
+    const expiresAt = sqliteLater(durationHours);
+    setUserLook(db, key, option.appearance, expiresAt);
+    return { slot, expiresAt, effectId: null };
+  }
   // 形态在 item_effects 中必须用 'transform' 键（到期恢复链 restoreExpiredTransforms 只认它）
   const effectKey = slot === 'building_transform' ? 'transform' : slot;
   // 同项判定按选项 key：LIKE 以收尾引号定界，不会被「key 前缀相同」的其它选项误命中

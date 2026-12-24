@@ -1,3 +1,4 @@
+import { setUserLook } from '../db/userParticipation.js';
 /**
  * 背包/道具系统服务层
  *
@@ -716,7 +717,9 @@ function useItemInTransaction(itemId, characterId, options) {
   const isGift = item.source_type === 'trade';
   const effect = isGift ? null : ITEM_EFFECTS[item.effect_key];
   if (!isGift && !effect) return { ok: false, error: '未知的道具效果类型' };
-  const char = db.prepare('SELECT id, display_name FROM characters WHERE id = ?').get(characterId);
+  const self = characterId === 'user';
+  if (self && (isGift || !isClothesKind(effect.kind))) return { ok: false, error: '此道具只能给角色使用' };
+  const char = self ? { display_name: '我' } : db.prepare('SELECT id, display_name FROM characters WHERE id = ?').get(characterId);
   if (!char) return { ok: false, error: '目标角色不存在' };
 
   const payload = safeParseJson(item.payload_json) || {};
@@ -730,7 +733,10 @@ function useItemInTransaction(itemId, characterId, options) {
     const name = payload.outfit_name || effect.name;
     const description = payload.outfit_description || effect.theme || item.description;
     const expiresAt = sqliteLater(OUTFIT_DURATION_HOURS);
-    if (effect.kind !== 'transform') {
+    if (self) {
+      setUserLook(db, effect.kind === 'world_outfit' ? 'outfit' : effect.kind, description, expiresAt);
+      summary = `我换上了「${name}」，持续一天`;
+    } else if (effect.kind !== 'transform') {
       const outfitRowId = createTemporaryLimitedOutfit(characterId, { name, description, expiresAt });
       effectId = insertEffect({ itemId, characterId, effectKey: item.effect_key, payload: { outfitRowId }, expiresAt });
       effectExpiresAt = expiresAt;

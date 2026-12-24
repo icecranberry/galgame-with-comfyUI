@@ -75,7 +75,9 @@
 </div><div v-if="lastFailure && !activeJob" class="studio-error" role="status"><span>{{ lastFailure }}</span><studio-button variant="ghost" size="sm" @click="lastFailure = ''">知道了</studio-button></div>
 </section>
       <aside ref="characterPanel" class="studio-characters" tabindex="-1">
-        <div class="rail-title"><div><h2><span class="panel-number" aria-hidden="true">02</span>入镜人物</h2></div><span class="rail-count">{{ sortedCharacters.length }}</span></div>
+        <div class="rail-title"><div><h2><span class="panel-number" aria-hidden="true">02</span>入镜人物</h2></div>
+          <studio-button v-if="duoPose && (characterId || secondCharacterId)" variant="secondary" size="xs" aria-label="交换主角和搭档" @click="swapSubjects">交换位置</studio-button>
+          <span class="rail-count">{{ subjects.length }}</span></div>
         <div class="character-slot-tools"><linshe-tabs v-model="characterSlot" variant="film" size="sm" :options="characterSlotOptions" aria-label="选择主角或搭档" /></div>
         <div class="character-grid">
           <div class="character-choice character-random" :class="{ selected: randomSlotSelected, 'is-disabled': !characters.length }" role="button" :tabindex="characters.length ? 0 : -1" :aria-pressed="randomSlotSelected" :aria-disabled="!characters.length" :aria-label="`随机${characterSlot === 'first' ? '主角' : '搭档'}，拍摄时随机选择`" title="拍摄时随机选择角色" @click="selectRandomCharacter" @keydown.enter.prevent="selectRandomCharacter" @keydown.space.prevent="selectRandomCharacter">
@@ -86,7 +88,7 @@
             <div class="character-contact"><span class="contact-number" aria-hidden="true">00</span><span v-if="randomSlotSelected" class="character-outfit">{{ customOutfits[characterSlot] ? '本次搭配' : outfitLabels[slotOutfits[characterSlot] || 'work'] }}</span></div>
             <span class="character-name">随机角色</span>
           </div>
-          <studio-outfit-picker v-for="(character, characterIndex) in sortedCharacters" :key="character.id" :character-id="character.id" :model-value="characterOutfit(character)" @open="selectOutfitCharacter(character)" @update:model-value="selectOutfit(character, $event)">
+          <studio-outfit-picker v-for="(character, characterIndex) in subjects" :key="character.id" :character-id="character.id" :model-value="characterOutfit(character)" @open="selectOutfitCharacter(character)" @update:model-value="selectOutfit(character, $event)">
             <template #default="{ open, toggle, keydown, menuId, activeId }">
               <div class="character-choice" :title="character.display_name || character.name" :aria-label="`${character.display_name || character.name}，${outfitLabel(character)}，选择服装`" :class="{ selected: isSelectedSlot(character), 'is-other-slot': isOtherSlot(character) }" role="combobox" tabindex="0" aria-haspopup="listbox" :aria-expanded="open" :aria-controls="open ? menuId : undefined" :aria-activedescendant="activeId" @click="toggle" @keydown="keydown">
                 <div class="character-face"><img v-if="character.avatar_path || character.standing_url" :src="character.avatar_path || character.standing_url" alt="" loading="lazy" /><span v-else>{{ (character.display_name || character.name).slice(0, 1) }}</span><i v-if="characterSlotNumber(character)" :aria-label="characterSlotNumber(character) === 1 ? '主角' : '搭档'">{{ characterSlotNumber(character) === 1 ? '主角' : '搭档' }}</i></div>
@@ -99,7 +101,7 @@
         <mod-slot name="studio" :context="modStudio" />
         <div class="studio-wardrobe-tools"><studio-button size="compact" block @click="clothingOpen = true">服装 tag 库 · {{ characterSlot === 'first' ? '主角' : '搭档' }}<span v-if="customOutfits[characterSlot]" class="studio-wardrobe-selected">· 已选择</span></studio-button></div>
         <StudioPromptTools v-model="polishPrompt" v-model:instruction="polishInstruction" v-model:expanded="polishSettingsOpen" :disabled="shooting || !!activeJob" :can-preview="canUseCharacters && !!selectedPose" :has-photo="!!currentPhoto" @preview="previewPrompt" @photo-prompt="showPhotoPrompt" />
-        <div v-if="duoPose" class="reference-hint">双人姿势使用主角 + 搭档；随机角色会在拍摄时选取。</div><div v-if="!characters.length" class="rail-empty">没有可选择的角色</div>
+        <div v-if="duoPose" class="reference-hint">双人姿势使用主角 + 搭档；随机角色会在拍摄时选取。</div><div v-if="!characters.length" class="rail-empty">{{ duoPose ? '合影还需要一位角色' : '选择「我」即可单拍' }}</div>
       </aside>
     </section>
     </Transition>
@@ -168,7 +170,7 @@
         </Transition>
       </div>
     </linshe-modal>
-    <BorrowedCamera v-model="cameraOpen" :characters="sortedCharacters" :initial-character="characterId" />
+    <BorrowedCamera v-model="cameraOpen" :characters="sortedCharacters" :initial-character="characterId === 'user' ? '' : characterId" />
     <StudioPose3D v-if="pose3DEverOpened" v-model="pose3DOpen" :width="width" :height="height" :initial-value="pose3DInitial" :from-history="showHistory" :capability="capability?.pose3d || null" :checking="checkingPose3D" @apply="applyPose3D" @refresh-capability="refreshPose3DCapability" />
     <StudioBackgroundLibrary v-model="backgroundOpen" :value="background" @applied="background = $event" />
     <StudioClothingLibrary v-model="clothingOpen" :slot-key="characterSlot" :outfit="customOutfits[characterSlot] || null" :draft="clothingDrafts[characterSlot] ?? null" @draft-change="saveClothingDraft" @applied="applyClothing" />
@@ -179,6 +181,7 @@
 </template>
 
 <script setup>
+import { userAvatar } from '../userConfig.js'
 import ModSlot from '../components/mods/ModSlot.vue'
 import { studioContext, validStudioFrame } from '../utils/modStudio.js'
 import { codeReady, filterStudioFrame } from '../stores/modCode.js'
@@ -450,8 +453,8 @@ const currentCapability = computed(() => isPose3D.value ? capability.value?.pose
 const selectedPose = computed(() => isPose3D.value ? { id: 'pose-3d', name: studioPose3D.value.name || '3D 姿势', category: '自由机位', system: '单人', posePrompt: studioPose3D.value.posePrompt } : poseId.value === 'custom-upload' && customPose.value ? { id: 'custom-upload', name: '自定义姿势', category: '上传参考图', system: customPose.value.personCount === 2 ? '双人' : '单人', posePrompt: customPose.value.posePrompt } : catalog.value.find(item => item.id === poseId.value))
 const posePreview = computed(() => isPose3D.value ? studioPose3D.value.controlImage : selectedPose.value?.id === 'custom-upload' ? customPose.value?.imageUrl : selectedPose.value ? poseAsset(selectedPose.value.thumbnail) : '')
 const recognizedPoses = computed(() => catalog.value.filter(item => !!item.posePrompt))
-const selectedCharacter = computed(() => characters.value.find(item => Number(item.id) === Number(characterId.value)))
-const selectedSecondCharacter = computed(() => characters.value.find(item => Number(item.id) === Number(secondCharacterId.value)))
+const selectedCharacter = computed(() => subjects.value.find(item => String(item.id) === String(characterId.value)))
+const selectedSecondCharacter = computed(() => subjects.value.find(item => String(item.id) === String(secondCharacterId.value)))
 const randomSlotSelected = computed(() => !(characterSlot.value === 'first' ? characterId.value : secondCharacterId.value))
 const activeJob = computed(() => jobs.value.find(item => item.status === 'running'))
 // Match schedule peek: simulated progress fills quiet periods; real sampling wins.
@@ -499,6 +502,7 @@ watch([activeJob, shooting], ([job, submitting]) => {
 const currentPhoto = computed(() => groupPhotos.value[groupIndex.value] || jobs.value.find(item => item.id === selectedJobId.value && item.status === 'done') || jobs.value.find(item => item.status === 'done'))
 const displayPhotos = computed(() => groupPhotos.value.length ? groupPhotos.value : currentPhoto.value ? [currentPhoto.value] : [])
 const characterCollator = new Intl.Collator('zh-u-co-pinyin', { sensitivity: 'base', numeric: true })
+const subjects = computed(() => [{ id: 'user', display_name: '我', avatar_path: userAvatar.value, outfitScenes: ['work'] }, ...sortedCharacters.value])
 const sortedCharacters = computed(() => [...characters.value].sort((a, b) => characterCollator.compare(a.display_name || a.name || '', b.display_name || b.name || '') || Number(a.id) - Number(b.id)))
 const duoPose = computed(() => !!selectedPose.value?.system?.includes('双人') || /^pair/i.test(selectedPose.value?.id || ''))
 const shootCharactersLabel = computed(() => {
@@ -511,7 +515,12 @@ const categoryOptions = computed(() => [{ label: '全部分类', value: '' }, ..
 const angleOptions = computed(() => [{ label: '全部角度', value: '' }, ...unique('angle').map(value => ({ label: value, value }))])
 const filteredPoses = computed(() => { const term = query.value.trim().toLowerCase(); return recognizedPoses.value.filter(item => (!systemFilter.value || item.system === systemFilter.value) && (!categoryFilter.value || item.category === categoryFilter.value) && (!angleFilter.value || item.angle === angleFilter.value) && (!term || `${item.name} ${item.category} ${item.group} ${item.system} ${item.id}`.toLowerCase().includes(term))) })
 const visiblePoses = computed(() => filteredPoses.value.slice(0, visiblePoseCount.value))
-const canUseCharacters = computed(() => characters.value.length >= (duoPose.value ? 2 : 1) && (!characterId.value || !!selectedCharacter.value) && (!duoPose.value || !secondCharacterId.value || !!selectedSecondCharacter.value))
+const canUseCharacters = computed(() => {
+  const ids = duoPose.value ? [characterId.value, secondCharacterId.value] : [characterId.value]
+  const needed = ids.length - Number(ids.includes('user'))
+  return characters.value.length >= needed && (!characterId.value || !!selectedCharacter.value)
+    && (!duoPose.value || !secondCharacterId.value || !!selectedSecondCharacter.value)
+})
 const shotUnavailable = computed(() => shooting.value || pose3DPreparing.value || !!activeJob.value || !currentCapability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
 const shootDisabled = computed(() => !canStopBurst.value && (burstRunning.value || shotUnavailable.value))
 const dimensionControls = computed(() => photoDimensionControls(aspectRatio.value))
@@ -662,16 +671,21 @@ function selectRandomCharacter() {
   if (characterSlot.value === 'first') characterId.value = ''
   else secondCharacterId.value = ''
 }
-function isSelectedSlot(character) { return Number(character.id) === Number(characterSlot.value === 'first' ? characterId.value : secondCharacterId.value) }
-function isOtherSlot(character) { return characterSlot.value === 'first' ? Number(character.id) === Number(secondCharacterId.value) : Number(character.id) === Number(characterId.value) }
-function characterSlotNumber(character) { if (Number(character.id) === Number(characterId.value)) return 1; if (secondCharacterId.value && Number(character.id) === Number(secondCharacterId.value)) return 2; return 0 }
+function isSelectedSlot(character) { return String(character.id) === String(characterSlot.value === 'first' ? characterId.value : secondCharacterId.value) }
+function isOtherSlot(character) { return characterSlot.value === 'first' ? String(character.id) === String(secondCharacterId.value) : String(character.id) === String(characterId.value) }
+function characterSlotNumber(character) { if (String(character.id) === String(characterId.value)) return 1; if (secondCharacterId.value && String(character.id) === String(secondCharacterId.value)) return 2; return 0 }
 function selectCharacter(character) {
   if (characterSlot.value === 'first') {
     characterId.value = character.id
-    if (Number(secondCharacterId.value) === Number(character.id)) secondCharacterId.value = ''
+    if (String(secondCharacterId.value) === String(character.id)) secondCharacterId.value = ''
   } else {
-    secondCharacterId.value = Number(character.id) === Number(characterId.value) ? '' : character.id
+    secondCharacterId.value = String(character.id) === String(characterId.value) ? '' : character.id
   }
+}
+function swapSubjects() {
+  const previous = characterId.value
+  characterId.value = secondCharacterId.value
+  secondCharacterId.value = previous
 }
 function outfitSlot(character) {
   return characterSlotNumber(character) === 1 ? 'first' : characterSlotNumber(character) === 2 ? 'second' : characterSlot.value
@@ -781,7 +795,7 @@ onMounted(refreshSavedBackground)
 watch(changeCounter, refreshSavedBackground)
 onMounted(() => { globalThis.document?.addEventListener('paste', pastePose) })
 onBeforeUnmount(() => { globalThis.document?.removeEventListener('paste', pastePose) })
-onMounted(async () => { await load(); if (disposed) return; if (!isPose3D.value && !(poseId.value === 'custom-upload' && customPose.value) && !recognizedPoses.value.some(item => item.id === poseId.value)) poseId.value = recognizedPoses.value[0]?.id || ''; if (saved.characterId !== '' && saved.characterId !== null && !sortedCharacters.value.some(item => Number(item.id) === Number(characterId.value))) characterId.value = sortedCharacters.value[0]?.id || ''; if (Number(secondCharacterId.value) === Number(characterId.value)) secondCharacterId.value = ''; await Promise.resolve(); if (disposed) return; persistSelection() })
+onMounted(async () => { await load(); if (disposed) return; if (!isPose3D.value && !(poseId.value === 'custom-upload' && customPose.value) && !recognizedPoses.value.some(item => item.id === poseId.value)) poseId.value = recognizedPoses.value[0]?.id || ''; if (saved.characterId !== '' && saved.characterId !== null && !subjects.value.some(item => String(item.id) === String(characterId.value))) characterId.value = sortedCharacters.value[0]?.id || ''; if (String(secondCharacterId.value) === String(characterId.value) || !selectedSecondCharacter.value) secondCharacterId.value = ''; await Promise.resolve(); if (disposed) return; persistSelection() })
 onBeforeUnmount(() => { detachPresentation(); finishPresentation(); disposed = true; poseRequest?.abort(); stopFakeProgress(); clearTimeout(flashTimer); clearTimeout(shutterFlashTimer); clearTimeout(shutterTimer); promptRevision++ })
 </script>
 

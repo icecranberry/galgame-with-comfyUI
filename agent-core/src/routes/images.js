@@ -1,3 +1,4 @@
+import { saveSubjects } from '../db/userParticipation.js';
 import { Router } from 'express';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -266,11 +267,12 @@ router.post('/test-style', async (req, res) => {
   let prompt;
   let generatedPrompt = null;
   let sceneLoras = [];
+  let subjects = [];
   let characterLoraActors = [];
   if (freeScene) {
     const tPrompt = performance.now();
     try {
-      ({ prompt, loras: sceneLoras, characterLoraActors } = await generateStudioScenePrompt(freeScene, { explicitCharacters, angelReference }));
+      ({ prompt, loras: sceneLoras, characterLoraActors, subjects } = await generateStudioScenePrompt(freeScene, { explicitCharacters, angelReference, includeUser: typeof req.body.includeUser === 'boolean' ? req.body.includeUser : undefined }));
     } catch (err) {
       const error = err.message === 'fetch failed'
         ? '生成提示词时连不上语言模型。请先测试语言模型连接，图片尚未提交生成。'
@@ -359,6 +361,7 @@ router.post('/test-style', async (req, res) => {
         prompt: result.promptRefined || prompt, originalPrompt: freeScene || customPrompt || prompt,
         width: finalWidth, height: finalHeight, artist: finalArtist,
       }) : { images: result.images };
+      if (saved.task_id && subjects.length) saveSubjects(getDb(), saved.images.map(img => img.url), subjects);
       finish({
         success: true, ...saved, width: finalWidth, height: finalHeight, promptId: result.promptId, elapsed,
         generatedPrompt,
@@ -630,6 +633,20 @@ function lookupImageGenerationParams(filename, category) {
 
   if (!params.promptText?.trim() && /\.avif$/i.test(filename)) {
     return lookupImageGenerationParams(filename.replace(/\.avif$/i, '.png'), category);
+  }
+  // A shared photo can contain just one numerical ID. Never replay the
+  // character's solo workflow for a user and character together.
+  const url = `/images/${category}/${filename}`;
+  const people = db.prepare('SELECT DISTINCT subject FROM photo_subjects WHERE url IN (?,?)')
+    .pluck().all(url, url.replace(/\.avif$/i, '.png'));
+  if (people.includes('user')) {
+    params.charCustomWorkflow = null;
+    const lookup = db.prepare('SELECT id,name,display_name,base_prompt,loras FROM characters WHERE id=?');
+    const cast = people.filter(id => /^\d+$/.test(id)).map(id => lookup.get(id)).filter(Boolean);
+    if (cast.length) {
+      params.charLoras = collectCharacterLoras(cast);
+      params.characterLoraActors = cast.map(actor => characterLoraActor(actor, { required: true }));
+    }
   }
   return params;
 }
@@ -1033,7 +1050,11 @@ function deleteOneImage(imageUrl) {
       }
     }
 
-    if (!fs.existsSync(filePath) && (!avifTwin || !fs.existsSync(avifTwin))) forgetGalleryImageTime(cleanUrl);
+    if (!fs.existsSync(filePath) && (!avifTwin || !fs.existsSync(avifTwin))) {
+      forgetGalleryImageTime(cleanUrl);
+      if (category === 'emoji') getDb().prepare('DELETE FROM user_stickers WHERE url IN (?,?)')
+        .run(cleanUrl, cleanUrl.replace(/\.avif$/i, '.png'));
+    }
 
     // 聊天图片：清理 messages.images 和 raw_messages.prompt
     // ★ 即使文件已不在（幽灵引用）也照常清理 —— 否则这些引用永远删不掉。

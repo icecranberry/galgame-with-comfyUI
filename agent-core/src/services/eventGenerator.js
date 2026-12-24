@@ -1,3 +1,19 @@
+import { getUserImageName } from './userSearch.js';
+import { userSubject } from './userSubject.js';
+import { saveSubjects } from '../db/userParticipation.js';
+
+// low (default): preserve the user's explicit participation across the existing narrative and image requests.
+function userCompanion(db, id, ending = false) {
+  const me = userSubject(db);
+  const relation = db.prepare('SELECT relationship_text FROM user_relationships WHERE character_id=?').get(id);
+  const name = me.display_name;
+  return [
+    `用户指定与角色共同经历这次奇遇。同行者是${name}，在现场，不替用户编造决定或台词。`,
+    me.reference, relation?.relationship_text && '与角色的关系：' + relation.relationship_text,
+    ending ? '结局保留两人共同经历的事实。' : '叙述和选项体现两人同行，配图必须包含两人并区分各自的外观。',
+  ].filter(Boolean).join('\n') + '\n';
+}
+
 /**
  * 生活片段生成器
  *
@@ -33,7 +49,7 @@ import { getCurrentActivity, syncEventSchedule } from './scheduleManager.js';
 import { captureEventSchedule } from './eventSchedule.js';
 import { buildEventPromptPrefix } from './eventExpressionRules.js';
 import { getTimeTag, getLightNoteWithWeather } from './timeLight.js';
-import { matchAll } from './characterSearch.js';
+import { matchSceneCharacters } from './characterSearch.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 
@@ -290,7 +306,7 @@ export async function generateEvent(character, options = {}) {
   const MULTI_R_MID = 5;     // 拐点：R=5 时概率 = 30%
 
   let multiPerson = null;
-  if (relCount > 0) {
+  if (!options.withUser && relCount > 0) {
     const multiProb = MULTI_P_MIN + (MULTI_P_MAX - MULTI_P_MIN) / (1 + Math.exp(-MULTI_K * (relCount - MULTI_R_MID)));
     console.log(`[eventGen] ${character.display_name} relCount=${relCount}, multiProb=${(multiProb * 100).toFixed(0)}%`);
 
@@ -350,7 +366,7 @@ export async function generateEvent(character, options = {}) {
   let personaText = buildCharacterPersona(character, { variant: 'full', person: displayName });
 
   // 誓约角色：银白细戒指外观细节
-  const ringUserName1 = config.user?.nickname || 'user';
+  const ringUserName1 = getUserImageName();
   personaText = appendOathRing(personaText, character.id, ringUserName1, { isFirstPerson: false, charName: displayName });
 
   // [0] 第三人称叙事声明 + jailbreak + 世界观（有世界观时注入整合指令，无世界观时跳过）
@@ -491,7 +507,7 @@ ${customKeyUnderstanding}
   }
 
   // [user] 本次创作任务；世界观约束统一由前面的静态强调层承载。
-  msgs.push({ role: 'user', content: directorPrompt });
+  msgs.push({ role: 'user', content: (options.withUser ? userCompanion(db, character.id) : '') + directorPrompt });
 
   let eventData;
   let rawResult = '';
@@ -510,7 +526,7 @@ ${customKeyUnderstanding}
   try {
     rawResult = await (options.llm?.chatSync || chatWithPreset)(msgs, {
       presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'events.create', label: '奇遇生成',
-      lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
+      lorebook: { userName: ringUserName1, staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
     });
     const jsonStr = extractFirstJson(rawResult);
     if (!jsonStr) throw new Error('No JSON found in LLM response');
@@ -550,7 +566,7 @@ ${customKeyUnderstanding}
       priority: options.manual ? 'high' : 'low',
       loras: allLoras,
       characterLoraActors: [character, ...otherChars].map(actor => characterLoraActor(actor, { required: true })),
-      ...(!multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+      ...(!options.withUser && !multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
     });
     if (genResult.success && genResult.images.length > 0) {
       eventData.prompt = genResult.promptRefined || eventData.prompt;
@@ -580,6 +596,7 @@ ${customKeyUnderstanding}
   const initialChoiceEntry = [{
     stepId: randomUUID(),
     branch: 0,
+    ...(options.withUser ? { withUser: true } : {}),
     choice_label: '事件开始',
     choice_text: '',
     summary: eventData.description,
@@ -617,6 +634,7 @@ ${customKeyUnderstanding}
     toSQLite(expiresAt)
   );
     const id = Number(insertResult.lastInsertRowid);
+    if (imageUrl && options.withUser) saveSubjects(db, [imageUrl], ['user', character.id]);
     options.afterPersist?.(id);
     return id;
   }).immediate();
@@ -740,7 +758,7 @@ export async function generateNextBranch(character, event, choice, deps = {}) {
   let personaText2 = buildCharacterPersona(character, { variant: 'full', person: displayName2 });
 
   // 誓约角色：银白细戒指外观细节
-  const ringUserName2 = config.user?.nickname || 'user';
+  const ringUserName2 = getUserImageName();
   personaText2 = appendOathRing(personaText2, character.id, ringUserName2, { isFirstPerson: false, charName: displayName2 });
 
   const worldIntegrationBlock2 = worldSetting2
@@ -793,6 +811,7 @@ ${multiPerson2.otherPersona}`;
   const allOtherNames = [...new Set([
     ...(multiPerson2 ? [multiPerson2.otherName] : []),
     ...crossRefNames,
+    ...(choiceHistory[0]?.withUser ? [getUserImageName()] : []),
   ])];
   const multiPersonImageNote2 = allOtherNames.length > 0
     ? `**多人画面**：prompt 中必须包含${displayName2}和${allOtherNames.join('、')}共${allOtherNames.length + 1}人。描述清楚各自的外观、位置、互动动作。用句号分隔每人描述。`
@@ -859,7 +878,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
   msgs.push({ role: 'system', content: personaMsg2 });
 
   // [user] 本次分支任务与上一幕参考。
-  msgs.push({ role: 'user', content: directorPrompt2 + prevSceneBlock });
+  msgs.push({ role: 'user', content: (choiceHistory[0]?.withUser ? userCompanion(db, character.id) : '') + directorPrompt2 + prevSceneBlock });
 
   let branchData;
   let rawBranchResult = '';
@@ -872,7 +891,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
       rawBranchResult = await (deps.llm?.chatSync || chatWithPreset)(msgs, {
         ...route,
         presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件分支',
-        lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg2], characterName: displayName2 },
+        lorebook: { userName: ringUserName2, staticTexts, cacheBoundary, personaTexts: [personaMsg2], characterName: displayName2 },
       });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
@@ -899,7 +918,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
 
   // 4.5 检测当前事件描述和分支描述中是否提及其他角色
   const branchDescText = (event.description || '') + ' ' + (branchData.description || '');
-  const crossRefMatches = matchAll(branchDescText, character.id);
+  const crossRefMatches = matchSceneCharacters(branchDescText, choiceHistory[0]?.withUser ? getUserImageName() : '', character.id);
   const filteredMatches = multiPerson2
     ? crossRefMatches.filter(m => m.id !== multiPerson2.otherId)
     : crossRefMatches;
@@ -950,7 +969,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
       characterLoraActors: [character, ...branchOtherChars].map(actor => characterLoraActor(actor, {
         required: actor.id === character.id || actor.id === multiPerson2?.otherId || crossRefIds.includes(actor.id),
       })),
-      ...(!multiPerson2 && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+      ...(!choiceHistory[0]?.withUser && !multiPerson2 && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
     });
     if (genResult.success && genResult.images.length > 0) {
       branchData.prompt = genResult.promptRefined || branchData.prompt;
@@ -973,6 +992,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
     console.error(`[eventGen] Branch image generation failed:`, err.message);
   }
 
+  if (choiceHistory[0]?.withUser && imageUrl) saveSubjects(db, [imageUrl], ['user', character.id, ...crossRefIds]);
   // 6. 更新 choice_history 和 summary
   // 存储上一步的选项信息，用于撤回（undo）时恢复
   const newChoiceEntry = {
@@ -1056,12 +1076,12 @@ export async function concludeEvent(character, event, outcome, route = { feature
   const displayName3 = character.display_name;
   let personaText3 = buildCharacterPersona(character, { variant: 'full', person: displayName3 });
   // 誓约角色：银白细戒指外观细节
-  const ringUserName3 = config.user?.nickname || 'user';
+  const ringUserName3 = getUserImageName();
   personaText3 = appendOathRing(personaText3, character.id, ringUserName3, { isFirstPerson: false, charName: displayName3 });
   const personaMsg3 = `以下是角色「${displayName3}」的人格设定，供你参考角色的外貌、性格和行为模式：\n\n${personaText3}`;
   const perspectiveRule = `- 【叙事视角·最高优先级】全程第三人称叙事。主语用「${displayName3}」或「她/他」。人物的念头可以自然融进第三人称叙述。「我」「我的」「我们」等第一人称称谓只用于角色说出口的台词引号内。`;
 
-  const taskPrompt = event.engaged
+  const taskPrompt = event.engaged || choiceHistory[0]?.withUser
     ? `为以下特殊事件写一段结局。
 事件标题：${event.title}
 ${historyText}
@@ -1095,14 +1115,14 @@ ${perspectiveRule}
   const { msgs, staticTexts, cacheBoundary } = buildEventPromptPrefix(permissionPrompt, worldIntegrationNote);
   msgs.push(
     { role: 'system', content: personaMsg3 },
-    { role: 'user', content: taskPrompt },
+    { role: 'user', content: (choiceHistory[0]?.withUser ? userCompanion(db, character.id, true) : '') + taskPrompt },
   );
 
   let conclusionData;
   try {
     const result = await chatWithPreset(msgs, {
       ...route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
-      lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg3], characterName: displayName3 },
+      lorebook: { userName: ringUserName3, staticTexts, cacheBoundary, personaTexts: [personaMsg3], characterName: displayName3 },
     });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');
@@ -1111,7 +1131,9 @@ ${perspectiveRule}
   } catch (err) {
     console.error(`[eventGen] Conclusion generation failed:`, err.message);
     conclusionData = {
-      conclusion: event.engaged
+      conclusion: choiceHistory[0]?.withUser
+        ? `${character.display_name}与用户共同经历的这段故事告一段落。`
+        : event.engaged
         ? `故事告一段落。${character.display_name}从这次经历中有所收获。`
         : `这个偶然的际遇悄然结束，没有留下太多痕迹。`,
       summary: `${character.display_name}经历了一场"${event.title}"——${event.description}。结局：${outcome === 'completed' ? '事件顺利完成。' : '事件因时间流逝而自然结束。'}`,
@@ -1144,12 +1166,14 @@ function archiveCharacterEvent(db, character, event, outcome, conclusionData, sa
         conversationId,
         sourceRawStartId: null,
         sourceRawEndId: null,
+        sourceEventId: event.id,
+        dedupeKey: 'event:' + event.id,
         actions: [{
           action: 'create',
           sourceMemoryIds: [],
           memory: {
             memoryType: 'event',
-            subject: 'character',
+            subject: parsedHistory[0]?.withUser ? 'relationship' : 'character',
             judgment: `已完成事件：${event.title}。${conclusionData.summary}`,
             reasoning: [event.description, branchReasoning].filter(Boolean).join('；'),
             tags: [character.display_name, event.title, '事件'],
@@ -1288,7 +1312,7 @@ export async function regenerateEventStepImage(eventId, stepIndex, deps = {}) {
     characterLoraActors: [character, ...others].map(actor => characterLoraActor(actor, {
       required: actor.id === character.id || actor.id === multiPerson?.otherId,
     })),
-    ...(!multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
+    ...(!history[0]?.withUser && !multiPerson && character.custom_workflow ? { customWorkflow: character.custom_workflow } : {}),
   });
   if (!genResult.success || !genResult.images?.length) {
     return { ok: false, status: genResult.errorCode ? 503 : 502, error: genResult.error || '配图没生成出来，请稍后重试', code: genResult.errorCode };
@@ -1308,6 +1332,7 @@ export async function regenerateEventStepImage(eventId, stepIndex, deps = {}) {
       const isLatest = index === latestHistory.length - 1;
       imageUrl = saveBase64Image('events', `event_${randomUUID()}_${img.filename || 'comfy.png'}`, img.base64);
       latestStep.image = imageUrl;
+      if (latestHistory[0]?.withUser) saveSubjects(db, [imageUrl], ['user', character.id, ...others.map(actor => actor.id)]);
       db.prepare('UPDATE character_events SET choice_history = ?, image = ? WHERE id = ?')
         .run(JSON.stringify(latestHistory), isLatest ? imageUrl : latest.image, eventId);
       recordCompletedImageTask({

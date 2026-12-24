@@ -84,7 +84,7 @@ export const REDRAW_COST = 50;
 const PREVIOUS_REDRAW_COST = 100;
 
 function profileFor(ctx, card) {
-  return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
+  return (card.characterId === 'user' || Number.isSafeInteger(card.characterId)) ? ctx.holoCards?.profile(card.characterId) || {} : {};
 }
 
 function validPrompt(text) {
@@ -113,8 +113,9 @@ export async function etch(ctx, card, profile, signal, requirements = {}) {
   const layered = card.rarity === 'UR';
   const identity = cardIdentity(profile);
   const rules = `${CAST_RULES}\n\n${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
+  const characterName = profile.imageName || card.characterName;
   const turnData = [
-    `角色「${card.characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
+    `角色「${characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
     requirements.backgroundOnly ? '' : identity.instruction,
     card.seriesTheme ? `用户指定系列主题：${card.seriesTheme}` : '',
     `卡型「${card.formPrefix}」。${card.formDescription ? `用户自定义卡型描述：${card.formDescription}` : isDefaultForm(card) ? `卡型风格要求：${COSTUME[card.formPrefix]}（请直接使用角色自己的默认外观与原设服装，不额外换装）。` : outfit ? `卡型风格要求：${outfit}` : '服装由本次系列主题决定，省略默认卡型服装。'}`,
@@ -132,11 +133,11 @@ export async function etch(ctx, card, profile, signal, requirements = {}) {
       : '核对 imagePrompt 开头的角色身份、原作标签和固有外观，换装时也必须保留角色辨识特征。',
     `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述，按约定 JSON 返回。`,
   ].filter(Boolean).join('\n');
-  const persona = profile.persona || card.characterName;
+  const persona = profile.persona || characterName;
   const parse = text => readEtching(text, layered, identity, requirements);
   // low: only illustration descriptions; combat mechanics are predetermined.
   const raw = await ctx.llm.complete({ scope: 'card-forge', rules, worldScope: 'photo',
-    personas: [persona], characterName: card.characterName, turnData, scanData: [persona, turnData].join('\n'),
+    personas: [persona], characterName, turnData, scanData: [persona, turnData].join('\n'),
     task: customTask },
   { responseFormat: 'json', thinkingEffort: 'low', signal, retry: {
     accepts: text => { try { return Boolean(parse(text)); } catch { return false; } },

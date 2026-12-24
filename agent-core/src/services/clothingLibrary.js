@@ -39,7 +39,7 @@ export function buildClothingAppearanceMessages({ systemRules, worldRule = '', p
   ];
 }
 
-export function parseClothingAppearance(raw, entries, scene = 'work') {
+export function parseClothingAppearance(raw, entries, scene = 'work', userName = '') {
   const text = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let result;
   try { result = JSON.parse(text); } catch { throw new Error('服装生成结果不是有效 JSON，请重试'); }
@@ -47,7 +47,8 @@ export function parseClothingAppearance(raw, entries, scene = 'work') {
   if (result.conflict.trim()) throw new Error(result.conflict.trim());
   const appearance = result.appearance.trim().replace(/\s+/g, ' ');
   if (appearance.length < 30) throw new Error('服装生成结果太短，请重试');
-  if (/\p{Script=Han}/u.test(appearance) || /```/.test(appearance)) throw new Error('服装生成结果必须是一段英文外观描述，请重试');
+  const prose = userName && appearance.startsWith(userName) ? appearance.slice(userName.length) : appearance;
+  if (/\p{Script=Han}/u.test(prose) || /```/.test(appearance)) throw new Error('服装生成结果必须是一段英文外观描述，请重试');
   if (scene === 'sleep' && (!/\bbarefoot\b/i.test(appearance) || /\b(?:shoes?|boots?|slippers?|heels?|socks?|stockings?|footwear|legwear|pantyhose|thighhighs)\b/i.test(appearance))) throw new Error('生成的睡衣不符合赤脚规则，请重新生成');
   // 精确保留库中的 tag，不依赖模型翻译/重写标签；与正文一起进入现有外观保存及生图链路。
   return `${appearance}\nOutfit tags: ${entries.map(entry => entry.tag).join(', ')}.`;

@@ -44,11 +44,11 @@ export function roomLife(room, activities, characters) {
   const used = new Set()
   const people = room.memberIds.map((id) => {
     const row = activities.get(id)
-    const item = row?.roomId === room.id ? row : null
-    const state = residencePresence(item)
+    const item = id === 'user' ? { activity: room.userHome ? '在家' : '外出' } : row?.roomId === room.id ? row : null
+    const state = id === 'user' ? (room.userHome ? 'awake' : 'away') : residencePresence(item)
     const character = characters.get(id)
     if (used.size === rackCapacity) used.clear()
-    let color = (id - 1) % colors.length
+    let color = id === 'user' ? 0 : (id - 1) % colors.length
     while (used.has(color)) color = (color + 1) % colors.length
     used.add(color)
     return {

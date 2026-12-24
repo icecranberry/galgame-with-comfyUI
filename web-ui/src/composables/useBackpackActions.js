@@ -1,3 +1,8 @@
+import { userAvatar as myAvatar } from '../userConfig.js'
+export function recipients(characters, item) {
+  if (item?.source_type === 'trade' || !['outfit', 'world_outfit', 'hairstyle', 'transform'].includes(item?.kind)) return characters
+  return [{ id: 'user', display_name: '我', avatar_path: myAvatar.value }, ...characters]
+}
 import { ref, computed, onUnmounted } from 'vue'
 import { useBackpackStore } from '../stores/backpack.js'
 import { emitAppearanceApplied, emitAppearanceRestored } from '../utils/characterReactionProducers.js'
@@ -329,7 +334,7 @@ export function useBackpackActions({ confirm, toast }) {
         } }
       } else if (result.ok) {
         // 外观类道具结算成功 → 角色通知；礼物叙事与已有效果台词由原流程负责，不重复说话（§2.2 / §2.3）
-        emitAppearanceApplied({
+        if (char.id !== 'user') emitAppearanceApplied({
           characterId: char.id,
           itemName: result.item?.name || result.activeEffect?.item_name || item.name,
           effectKey: result.activeEffect?.effect_key || result.effect?.effect_key || '',

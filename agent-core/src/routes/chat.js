@@ -1,3 +1,4 @@
+import { resolveUserSticker } from '../db/userParticipation.js';
 import { notifyCode } from '../mods/codeBus.js';
 import { Router } from 'express';
 import { getDb, repairFtsIndex } from '../db/index.js';
@@ -375,14 +376,22 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
       return res.status(409).json({ code: 'TOWN_CHAT_BUSY', error: '角色现在不方便交谈，消息未发送' });
     }
   }
+  const conversationId = convId(characterId);
+  const priorUser = client_msg_id ? db.prepare("SELECT id, content FROM raw_messages WHERE client_msg_id=? AND conversation_id=? AND role='user'").get(client_msg_id, conversationId) : null;
+  let ownSticker = resolveUserSticker(db, req.body.stickerId, message);
+  // A retry of an already saved turn must keep its original image, even after
+  // the sticker is removed from the picker.
+  if (req.body.stickerId != null && priorUser?.content === message) {
+    const prior = db.prepare("SELECT images FROM messages WHERE raw_id=? AND role='user' AND content=''").get(priorUser.id);
+    if (prior?.images) ownSticker = JSON.parse(prior.images)[0] || ownSticker;
+  }
+  if (req.body.stickerId != null && !ownSticker) return res.status(400).json({ error: '表情包已移除' });
   const request = { clientMsgId: client_msg_id, content: message, imageMode,
     options: { townContext: req.body.townContext, galgameMode: galgame_mode === true } };
   getStandingDisplay().select(Number(characterId));
   const standingTurn = getStandingDisplay().begin(characterId, client_msg_id || standingTurnId());
-  const conversationId = convId(characterId);
   const { emojiMap, preSummarySystem } = privateEmojiContext(db, characterId);
-  const parsedUserMessage = parseEmojiText(message, emojiMap);
-  const priorUser = client_msg_id ? db.prepare('SELECT id FROM raw_messages WHERE client_msg_id=? AND conversation_id=?').get(client_msg_id, conversationId) : null;
+  const parsedUserMessage = ownSticker ? { content: '', images: [ownSticker], leadingSticker: true } : parseEmojiText(message, emojiMap);
   const completedReply = priorUser ? getSavedPrivateChatReply(db, priorUser.id) : null;
   // ── 日程系统：回复队列拦截 ──
   if (!req.townAdmission && !completedReply && config.features.schedule !== false) {

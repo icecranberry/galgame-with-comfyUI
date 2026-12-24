@@ -1,3 +1,4 @@
+import { getUserImageName } from '../userSearch.js';
 /**
  * 镇民 NPC 奇遇生成器
  *
@@ -142,9 +143,9 @@ function ambientImageNote(npc, companion) {
 }
 
 function townPlayerInfo(db) {
-  const player = db.prepare("SELECT display_name, appearance_desc FROM town_players WHERE id='me'").get();
+  const player = db.prepare("SELECT appearance_desc FROM town_players WHERE id='me'").get();
   return {
-    playerName: (player?.display_name || '').trim() || '玩家',
+    playerName: getUserImageName(),
     playerAppearance: (player?.appearance_desc || '').trim(),
   };
 }
@@ -191,8 +192,8 @@ export async function generateTownNpcEvent(npc, options = {}) {
   const imageRulesText = imageRules?.rule_content || '';
   const worldIntegrationBlock = worldSetting ? getWorldIntegrationRule('event') : '';
 
-  const { playerName, playerAppearance } = options.playerName
-    ? { playerName: options.playerName, playerAppearance: '' }
+  const { playerName, playerAppearance } = options.playerName?.trim()
+    ? { playerName: options.playerName.trim(), playerAppearance: '' }
     : townPlayerInfo(db);
   const displayName = npc.display_name;
   const isAmbient = options.ambient === true;
@@ -287,7 +288,7 @@ ${timeTag}${locationLine}
     try {
       rawResult = await chatSync(msgs, {
         ...route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇生成',
-        lorebook: { staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
+        lorebook: { userName: playerName, staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
       });
       const jsonStr = extractFirstJson(rawResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
@@ -512,7 +513,7 @@ ${npcPersonaBlock(npc, playerName, playerAppearance)}` },
       rawBranchResult = await chatSync(msgs, {
         ...route,
         presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇分支',
-        lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
+        lorebook: { userName: playerName, staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
       });
       const jsonStr = extractFirstJson(rawBranchResult);
       if (!jsonStr) throw new Error('No JSON found in LLM response');
@@ -708,7 +709,7 @@ ${historyText}
   try {
     const result = await chatSync(msgs, {
       featureId: 'town.eventEnding', ...deps.route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '镇民奇遇结局',
-      lorebook: { staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
+      lorebook: { userName: playerName, staticTexts, cacheBoundary, personaTexts: [msgs.at(-2).content], characterName: displayName },
     });
     const jsonStr = extractFirstJson(result);
     if (!jsonStr) throw new Error('No JSON found');

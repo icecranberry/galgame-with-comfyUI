@@ -11,6 +11,12 @@ const array = value => {
 };
 
 export function memorySky(db) {
+  const visible = db.pragma('table_info(messages)').some(col => col.name === 'is_deleted') ? 'AND coalesce(m.is_deleted,0)=0' : '';
+  const rawVisible = db.pragma('table_info(raw_messages)').some(col => col.name === 'is_deleted')
+    ? 'AND NOT EXISTS (SELECT 1 FROM raw_messages r WHERE r.id=m.raw_id AND r.is_deleted=1)' : '';
+  // Keep both raw_id range and message ID lookups indexable for long conversations.
+  const userSource = `SELECT 1 FROM messages m WHERE m.conversation_id=f.conversation_id
+    AND m.role='user' ${visible} ${rawVisible}`;
   const memories = db.prepare(`WITH directory AS (${directory})
     , recalls AS (
       SELECT j.value AS mid, COUNT(*) AS n, MAX(a.created_at) AS last
@@ -21,13 +27,19 @@ export function memorySky(db) {
     SELECT 'm'||f.id AS id, f.conversation_id AS cid, f.memory_type AS kind,
       ${iso('f.created_at')} AS at, f.importance, coalesce(r.n,0) AS hits,
       ${iso('r.last')} AS recalled, f.tags,
+      CASE WHEN f.source_event_id IS NOT NULL THEN EXISTS(
+          SELECT 1 FROM event_history e WHERE e.id=f.source_event_id AND 'char_'||e.character_id=f.conversation_id
+            AND json_extract(CASE WHEN json_valid(e.choice_history) THEN e.choice_history ELSE '[]' END,'$[0].withUser')=1)
+        WHEN f.source_raw_start_id>0 AND f.source_raw_end_id>=f.source_raw_start_id
+        THEN EXISTS(${userSource} AND m.raw_id BETWEEN f.source_raw_start_id AND f.source_raw_end_id)
+        ELSE EXISTS(${userSource} AND m.id=f.source_msg_id) END AS withUser,
       substr(coalesce(nullif(f.judgment,''),f.content),1,160) AS title
     FROM memory_fragments f JOIN directory d ON d.cid=f.conversation_id
     LEFT JOIN recalls r ON r.mid=f.memory_id
     WHERE f.status='active' ORDER BY f.id`).all();
   for (const item of memories) item.tags = array(item.tags).filter(t => typeof t === 'string').slice(0,10);
   const letters = db.prepare(`SELECT 'l'||l.id AS id,'char_'||l.character_id AS cid,
-      'letter' AS kind, ${iso('l.created_at')} AS at, 3 AS importance,
+      'letter' AS kind, 1 AS withUser, ${iso('l.created_at')} AS at, 3 AS importance,
       coalesce(nullif(l.title,''),'一封信') AS title
     FROM mailbox_letters l JOIN characters c ON c.id=l.character_id WHERE ${readableMail}`).all();
   const items = [...memories, ...letters].filter(row => row.at);

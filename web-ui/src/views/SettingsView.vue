@@ -167,6 +167,7 @@
         <p class="fd">Anima文生图模型的数据库大约在2025年9月，过新的角色不识别，越久的角色特征越稳定</p>
         <p class="fd">切换模型之后首次生图需要加载模型所以会慢一点</p>
 
+        <linshe-switch v-model="includeUser" on-text="我入镜" off-text="我入镜" aria-label="自由构图中我入镜" />
         <div class="free-scene-row">
           <div class="free-scene-input-wrap">
             <linshe-auto-textarea
@@ -2935,6 +2936,7 @@ async function startPromptEdit() {
   promptEditRef.value?.focusToEnd()
 }
 // 画面描述框：收起态单行省略展示 ↔ 聚焦展开编辑
+const includeUser = ref(false)
 const sceneDescFocused = ref(false)
 const sceneDescRef = ref(null)
 
@@ -3113,6 +3115,7 @@ async function executeStyleTest({ prompt = '', sceneDesc = '', reuseSceneLoras =
       ...params,
       prompt,
       sceneDesc,
+      includeUser: includeUser.value,
       reuseSceneLoras,
       alreadyPrepared,
     }, {

@@ -1,3 +1,4 @@
+import { getUserImageName } from '../services/userSearch.js';
 /**
  * 日程 API 路由
  *
@@ -398,7 +399,7 @@ router.post('/:characterId/peek', async (req, res) => {
     let wakeNote = '';
     if (tempWoken) {
       const wakeMode = db.prepare('SELECT wake_mode FROM characters WHERE id = ?').get(characterId)?.wake_mode;
-      const userName = config.user.nickname || '用户';
+      const userName = getUserImageName();
       if (wakeMode === 'phone') {
         effectiveActivity = '被电话吵醒';
         effectiveDescription = '半睁着眼看着手机，睡眼惺忪，正在打哈欠';
@@ -418,7 +419,7 @@ router.post('/:characterId/peek', async (req, res) => {
     if (!personaText) personaText = `角色名：${charName}`;
 
     // 誓约角色：银白细戒指外观细节
-    const ringUserName = config.user?.nickname || 'user';
+    const ringUserName = getUserImageName();
     personaText = appendOathRing(personaText, characterId, ringUserName, { isFirstPerson: false, charName });
 
     // system3: image_prompt 规则作为 prompt 画质指令
@@ -475,7 +476,7 @@ router.post('/:characterId/peek', async (req, res) => {
         const rawResult = await chatSync(llmMsgs, {
           temperature: 0.7,
           featureId: 'schedule.peek', label: '瞄一眼人像prompt生成',
-          lorebook: { personaTexts: [personaText], staticTexts: [system1, system3], cacheBoundary: { index: 1, offset: system1.length },
+          lorebook: { userName: ringUserName, personaTexts: [personaText], staticTexts: [system1, system3], cacheBoundary: { index: 1, offset: system1.length },
             history: [{ role: 'user', content: userMsg }], characterName: charName },
         });
 

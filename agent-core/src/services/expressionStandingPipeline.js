@@ -1,3 +1,4 @@
+import { namedUserAppearance } from './userSearch.js';
 export const STANDING_COMPOSITION = 'full body, head to toe, white background, simple background';
 /** 固定构图标签（含单人 solo）由系统统一前置，提示词本身不要重复输出 */
 export const STANDING_PREFIX = `solo, ${STANDING_COMPOSITION}`;
@@ -19,15 +20,16 @@ export function frameStandingPrompt(prompt) {
   return `${STANDING_PREFIX}, ${text}`;
 }
 
-export function parseStandingPrompts(raw, slots) {
+export function parseStandingPrompts(raw, slots, playerName = '') {
   const parsed = JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   if (!Array.isArray(parsed.prompts) || parsed.prompts.length !== slots.length) throw new Error('立绘提示词数量不完整，请重试');
   const expected = new Set(slots.map(s => s.id));
   const result = new Map();
   for (const item of parsed.prompts) {
     const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : '';
-    if (!expected.has(item.slotId) || result.has(item.slotId) || prompt.length < 10 || prompt.length > 800 || /[\u3400-\u9fff]/u.test(prompt)) throw new Error('立绘提示词格式或内容不完整，请重试');
-    result.set(item.slotId, frameStandingPrompt(prompt));
+    if (!expected.has(item.slotId) || result.has(item.slotId) || prompt.length < 10 || prompt.length > 800 || /[\u3400-\u9fff]/u.test(playerName && prompt.startsWith(playerName) ? prompt.slice(playerName.length) : prompt)) throw new Error('立绘提示词格式或内容不完整，请重试');
+    const description = playerName ? namedUserAppearance(prompt, playerName) : prompt;
+    result.set(item.slotId, frameStandingPrompt(description));
   }
   return result;
 }

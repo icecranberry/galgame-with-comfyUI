@@ -33,7 +33,9 @@ export function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) 
   }
   const selection = (body, state) => {
     const series = state.series.find(s => s.id === body.seriesId)
-    const actor = state.roster.find(a => a.id === body.characterId && a.active !== false)
+    const actor = body.characterId === 'user'
+      ? { id: 'user', name: '我', artUrl: ctx.holoCards.profile('user')?.portrait || '' }
+      : state.roster.find(a => a.id === body.characterId && a.active !== false)
     if (!series || series.cards.length >= 1000) throw fault('请选择未满 1000 张的系列')
     if (!actor) throw fault('请选择可用角色')
     const customForm = state.customForms?.find(form => form.name === body.formPrefix)
@@ -45,6 +47,7 @@ export function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) 
     const state = read()
     const { series, actor, customForm } = selection(body, state)
     const entry = createAuthoredEntry(series.id, actor, body.rarity, body.formPrefix, customForm)
+    if (actor.id === 'user') entry.userPortrait = actor.artUrl
     const draftSeries = { ...series, cards: [...series.cards, entry] }
     const card = buildCatalog({ ...state, series: [draftSeries] }).get(entry.id)
     return { id: entry.id, entry, card, subjectUrl: '', backgroundUrl: '' }
@@ -53,8 +56,8 @@ export function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) 
     formPrefix: body.formPrefix, subjectExtra: extra(body.subjectExtra), backgroundExtra: body.rarity === 'UR' ? extra(body.backgroundExtra) : '' })
   const forms = state => [...new Set([...Object.values(FORMS).flat(), ...(state.customForms || []).map(form => form.name)])]
   get('/card-studio', () => ({
-    actors: read().roster.filter(a => a.active !== false).map(({ id, name }) => ({ id, name }))
-      .sort(compareCharacterNames),
+    actors: [{ id: 'user', name: '我' }, ...read().roster.filter(a => a.active !== false).map(({ id, name }) => ({ id, name }))
+      .sort(compareCharacterNames)],
     forms: forms(read()), customForms: read().customForms || [], rarities: RARITIES, ...visibleDraft(),
   }))
   get('/card-studio/work', () => visibleDraft())
@@ -190,7 +193,7 @@ export function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) 
         url: layered ? work.backgroundUrl : work.subjectUrl,
         subjectUrl: layered ? work.subjectUrl : '' })
       series.cards.push(work.entry)
-      if (!series.characterIds.includes(work.entry.characterId)) series.characterIds.push(work.entry.characterId)
+      if (work.entry.characterId !== 'user' && !series.characterIds.includes(work.entry.characterId)) series.characterIds.push(work.entry.characterId)
       series.revision = (series.revision || 0) + 1
       refreshManifests(state)
       state.rosterVersion = (state.rosterVersion || 0) + 1

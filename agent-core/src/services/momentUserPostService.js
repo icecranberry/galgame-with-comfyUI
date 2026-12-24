@@ -1,3 +1,6 @@
+import { getUserImageName } from './userSearch.js';
+import { matchSceneCharacters } from './characterSearch.js';
+import { saveSubjects } from '../db/userParticipation.js';
 import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
 import { chatWithPreset } from './presets/narrative.js';
 /**
@@ -59,9 +62,7 @@ export function userNickname() {
 /** 用户身份描述（给角色看的「发帖人是谁」） */
 function buildUserPersona() {
   const u = config.user;
-  let persona = u.appearance || u.persona || '你最重要的朋友';
-  if (u.gender) persona = `[性别：${u.gender}] ${persona}`;
-  return persona;
+  return [u.appearance, u.persona].filter(Boolean).join('；');
 }
 
 export async function describeUserMomentImages(images = [], deps = {}) {
@@ -186,7 +187,9 @@ export async function generateUserPostComment(character, post, historyComments, 
     if (imageDescription) {
       lines.push(`画面内容（图片观察助手识别）：${imageDescription}`);
     }
-    if (imageRequest) {
+    if (post.inPicture) {
+      lines.push(`配图由 AI 生成，${userName} 本人也在图中。`);
+    } else if (imageRequest) {
       lines.push(`来源：AI 根据配图需求生成的图片，不是${userName}的真实照片；图中人物不是${userName}，${userName}只是分享这张图的人。`);
     }
     lines.push('</post_image>');
@@ -209,7 +212,7 @@ export async function generateUserPostComment(character, post, historyComments, 
   const worldRulePrefix = worldSetting
     ? '请遵循 <world_setting> 中的世界观设定。\n\n'
     : '';
-  const imageTaskNote = imageRequest
+  const imageTaskNote = imageRequest && !post.inPicture
     ? `（注意：配图里的人物不是${userName}，${userName}只是发帖分享这张图的人。请把图中角色当作图里的其他人来评论，不要把图中人物当成${userName}，也不要对${userName}本人描写图中角色的外貌或行为。）`
     : '';
   const task = `${worldRulePrefix}请以你的身份（${displayName}），看你的性格和你与${userName}的关系，去评论区留一条评论：\n${imageTaskNote}`;
@@ -240,7 +243,7 @@ export async function generateUserPostComment(character, post, historyComments, 
  * 用户发朋友圈：存图落库、广播、异步触发角色评论
  * @returns {Promise<object>} 前端可直接 unshift 的帖子对象
  */
-export async function publishUserMoment({ content, images = [] }, deps = {}) {
+export async function publishUserMoment({ content, images = [], includeUser = false }, deps = {}) {
   const db = getDb();
   const text = String(content || '').trim();
   const imgList = Array.isArray(images) ? images : [];
@@ -274,6 +277,13 @@ export async function publishUserMoment({ content, images = [] }, deps = {}) {
     `INSERT INTO moment_posts (character_id, npc_id, content, images, style, status)
      VALUES (NULL, NULL, ?, ?, '我的动态', 'done')`
   ).run(text, JSON.stringify(urls));
+  const scene = extractMomentImageRequest(text);
+  const inPicture = includeUser && urls.length > 0 && !!scene;
+  if (inPicture) {
+    db.prepare('UPDATE moment_posts SET user_in_picture=1 WHERE id=?').run(ins.lastInsertRowid);
+    const actors = matchSceneCharacters(scene, getUserImageName());
+    saveSubjects(db, [urls.at(-1)], ['user', ...actors.map(actor => actor.id)]);
+  }
 
   const payload = {
     id: ins.lastInsertRowid,
@@ -304,6 +314,7 @@ export async function publishUserMoment({ content, images = [] }, deps = {}) {
       content: text,
       prompt: '',
       images: urls,
+      inPicture,
       imageDataUris: compressedUris,
     }, deps).catch(err => console.error('[momentUserPost] reply flow error:', err.message));
   });
@@ -330,6 +341,7 @@ export async function triggerUserPostReplies(post, deps = {}) {
     WHERE mp.id = ?
   `).get(post.id);
   if (!postRecord) return;
+  postRecord.inPicture = !!postRecord.user_in_picture;
   const repliers = selectUserPostRepliers(db, postRecord.content);
 
   for (const character of repliers) {

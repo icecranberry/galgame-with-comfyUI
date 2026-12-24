@@ -42,6 +42,7 @@ import { migrateMediaAvatarLibrary } from './mediaAvatarSchema.js';
 import { migrateMediaFavorites } from './mediaFavorites.js';
 import { migrateTtsSchema, recoverSpeechJobs } from './ttsSchema.js';
 import { migrateGodSaysSchema } from './godSaysSchema.js';
+import { migrateUserParticipation } from './userParticipation.js';
 import { migrateCohabitationSchema } from './cohabitationRepository.js';
 import { migratePhotoStudioSchema, recoverPhotoStudioFinishes } from './photoStudioSchema.js';
 import { migrateGallerySchema } from './gallerySchema.js';
@@ -1174,6 +1175,7 @@ function initSchema(db) {
   // 迁移: 日程系统 — characters 表新增 schedule 相关列
   migrateScheduleSchema(db);
   migrateCohabitationSchema(db);
+  migrateUserParticipation(db);
   migratePhotoStudioSchema(db);
   migrateWardrobeSchema(db);
   migrateKeepsakeSchema(db);
@@ -3297,6 +3299,7 @@ export function migrateChatMemoryV2Schema(db) {
       ['status', "TEXT NOT NULL DEFAULT 'active'"],
       ['source_raw_start_id', 'INTEGER'],
       ['source_raw_end_id', 'INTEGER'],
+      ['source_event_id', 'INTEGER'],
       ['embedding_profile', 'TEXT'],
       ['embedding_state', "TEXT NOT NULL DEFAULT 'disabled'"],
       ['embedding_error', 'TEXT'],

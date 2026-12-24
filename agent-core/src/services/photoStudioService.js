@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { userSubject } from './userSubject.js';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
 import { buildCharacterImageAppearance, extractCharacterEnglishName, extractCharacterIdentityTag, replaceAppearanceSection } from './characterPersona.js';
@@ -122,6 +123,7 @@ export function createPhotoStudioService({
   }
 
   function loadCharacter(id) {
+    if (id === 'user') return userSubject(db());
     if (id !== 'angel') return db().prepare('SELECT * FROM characters WHERE id = ?').get(Number(id));
     const exists = db().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='god_angel'").get();
     const angel = exists && db().prepare('SELECT * FROM god_angel WHERE id = 1').get();
@@ -204,6 +206,11 @@ export function createPhotoStudioService({
     const characters = [first, ...(second ? [second] : [])].map((character, index) => {
       const scene = scenes[index];
       if (!outfitScenes.includes(scene)) throw Object.assign(new Error('请选择有效的服装：默认、私服、居家或睡衣'), { status: 400 });
+      if (character.isUser) {
+        const appearance = overrides[index].trim() || character.appearance;
+        if (!appearance) throw Object.assign(new Error('请先在酒馆填写我的外观描述'), { status: 400 });
+        return { name: character.display_name, appearance, identityTag: '', aliases: [] };
+      }
       let selected = character;
       if (overrides[index].trim()) {
         selected = { ...character, base_prompt: replaceAppearanceSection(character.base_prompt, overrides[index].trim()) };
@@ -231,15 +238,15 @@ export function createPhotoStudioService({
     const prompt = appendPhotoStudioOutfits(basePrompt, outfitBlocks);
     // This task explicitly needs short_prompt alone, not characterPersona's
     // short variant (which also appends the default appearance and outfits).
-    const personas = polishPrompt ? [first, ...(second ? [second] : [])].map(character => character.short_prompt || '').filter(text => text.trim()) : [];
+    const personas = polishPrompt ? [first, ...(second ? [second] : [])].map(character => character.supplement || character.short_prompt || '').filter(text => text.trim()) : [];
     const poseText = photoStudioPoseText(basePrompt);
     const requiredTags = [...new Set([
       ...outfits.flatMap(outfit => [...outfit.tags.flatMap(splitStudioTags), ...splitStudioTags(outfit.custom)]),
       ...studioPoseTags(poseText),
     ])];
     const cast = second ? [first, second] : [first];
-    const loras = collectCharacterLoras(cast.filter(character => !character.angel));
-    const characterLoraActors = cast.filter(character => !character.angel)
+    const loras = collectCharacterLoras(cast.filter(character => !character.angel && !character.isUser));
+    const characterLoraActors = cast.filter(character => !character.angel && !character.isUser)
       .map(character => characterLoraActor(character, { required: true }));
     const outfitLocked = outfits.some(({ tags, custom }, i) => tags.length || custom || scenes[i] !== 'work' || overrides[i].trim());
     return { first, second, pose, backgroundId, prompt, dimensions, personas, loras, characterLoraActors, requiredTags, polishInstruction, outfitLocked };
@@ -300,7 +307,8 @@ export function createPhotoStudioService({
       db().prepare(`INSERT INTO photo_studio_jobs
         (id, character_id, character2_id, character_kind, character2_kind, background_id, character_name, character2_name, pose_id, pose_name, image_task_id, prompt, width, height, finish_recipe, batch_id, batch_index)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, first.angel ? null : first.id, second?.angel ? null : second?.id ?? null, first.angel ? 'angel' : 'resident', second?.angel ? 'angel' : 'resident', backgroundId,
+        .run(id, first.angel || first.isUser ? null : first.id, second?.angel || second?.isUser ? null : second?.id ?? null,
+          first.isUser ? 'user' : first.angel ? 'angel' : 'resident', second?.isUser ? 'user' : second?.angel ? 'angel' : 'resident', backgroundId,
           firstName, secondName, pose.id, `${pose.name} · ${pose.angle}`, Number(task.lastInsertRowid), prompt, dimensions.width, dimensions.height,
           batch ? batch.finishRecipe : finishDefaults.enabled ? JSON.stringify(finishDefaults.recipe) : null, batch?.id ?? null, batch?.index ?? null);
       if (poseControl) {
@@ -321,6 +329,9 @@ export function createPhotoStudioService({
     try {
       if (polishPrompt) {
         const context = polishContext();
+        // 使用提交时的称呼，排队期间修改资料不会改变这张照片的人物。
+        const userName = snapshot.character_kind === 'user' ? snapshot.character_name
+          : snapshot.character2_kind === 'user' ? snapshot.character2_name : '';
         const key = createHash('sha256').update(JSON.stringify({
           prompt: snapshot.prompt, personas, requiredTags, polishInstruction, context,
           actors: [snapshot.character_kind, snapshot.character_id, snapshot.character2_kind, snapshot.character2_id], poseId: snapshot.pose_id,
@@ -332,7 +343,7 @@ export function createPhotoStudioService({
         } else {
           database.prepare("UPDATE photo_studio_jobs SET stage = 'polishing' WHERE id = ?").run(snapshot.id);
           notify(snapshot.id);
-          snapshot.prompt = await polish({ prompt: snapshot.prompt, personas, requiredTags, polishInstruction, context });
+          snapshot.prompt = await polish({ prompt: snapshot.prompt, personas, requiredTags, polishInstruction, context, userName });
           polishedPrompts.set(key, snapshot.prompt);
           if (polishedPrompts.size > 32) polishedPrompts.delete(polishedPrompts.keys().next().value);
         }

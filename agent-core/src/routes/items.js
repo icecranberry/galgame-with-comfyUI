@@ -84,7 +84,7 @@ router.post('/:id/use', (req, res) => {
   try {
     const { character_id } = req.body || {};
     if (!character_id) return res.status(400).json({ error: '缺少 character_id' });
-    const result = useItem(Number(req.params.id), Number(character_id));
+    const result = useItem(Number(req.params.id), character_id === 'user' ? 'user' : Number(character_id));
     if (!result.ok) return res.status(400).json({ error: result.error });
     // 小镇货摊买来的礼物：道具已消费，故事与配图异步产出，走 item_gift_* 推送。
     if (result.gift) {

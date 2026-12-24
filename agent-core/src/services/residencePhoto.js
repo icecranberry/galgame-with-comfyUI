@@ -1,3 +1,6 @@
+import { getUserImageName } from './userSearch.js';
+import { userSubject } from './userSubject.js';
+import { saveSubjects } from '../db/userParticipation.js';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { getSystemRulesWithWorld, getWorldSetting } from '../db/worldRepository.js';
@@ -30,6 +33,13 @@ export async function takeResidencePhoto(db, room, residents, now, onStage) {
   const cast = [], moments = [];
   const find = db.prepare('SELECT * FROM characters WHERE id = ?');
   for (const item of residents) {
+    if (item.id === 'user' && item.roomId === room.id) {
+      const me = userSubject(db);
+      if (!me.appearance) throw new Error('请先在酒馆填写我的外观描述');
+      cast.push(me);
+      moments.push(me.display_name + '在房间里，与镜头自然互动。');
+      continue;
+    }
     const state = residencePresence(item);
     if (item.roomId !== room.id || (state !== 'awake' && state !== 'sleep')) continue;
     const person = find.get(item.id);
@@ -44,10 +54,11 @@ export async function takeResidencePhoto(db, room, residents, now, onStage) {
     people: cast.map(({ display_name, avatar_path }) => ({ display_name, avatar_path })),
   });
 
+  const characters = cast.filter(person => !person.isUser);
   const imageOptions = {
     scene: 'schedule', priority: 'high',
     artist: config.comfyui.eventArtist, width: config.comfyui.eventWidth, height: config.comfyui.eventHeight,
-    ...scheduleCastImageOptions(cast),
+    ...(characters.length ? scheduleCastImageOptions(characters, { withUser: characters.length < cast.length }) : {}),
   };
   const world = getWorldSetting();
   const staticTexts = [
@@ -59,8 +70,9 @@ export async function takeResidencePhoto(db, room, residents, now, onStage) {
   const cacheBoundary = { index: messages.length - 1, offset: messages.at(-1).content.length };
   const personaTexts = cast.map(person => {
     const charName = person.display_name;
+    if (person.isUser) return `【${charName}（用户）】\n${person.reference}`;
     const persona = buildCharacterPersona(person, { variant: 'short', person: charName, fallbackToBase: false });
-    return appendOathRing(`【${charName}】\n${persona}`, person.id, config.user.nickname || '用户', { isFirstPerson: false, charName });
+    return appendOathRing(`【${charName}】\n${persona}`, person.id, getUserImageName(), { isFirstPerson: false, charName });
   });
   messages.push({ role: 'system', content: personaTexts.join('\n\n') });
   const light = getTimeLightInline(now);
@@ -74,6 +86,7 @@ export async function takeResidencePhoto(db, room, residents, now, onStage) {
   const raw = await chatSync(messages, {
     featureId: 'schedule.peek', label: '房间拍照', temperature: 0.7,
     lorebook: {
+      userName: getUserImageName(),
       staticTexts, personaTexts, cacheBoundary, characterName: names[0], scenario: scene,
       history: [scene, task].map(content => ({ role: 'user', content })),
     },
@@ -94,5 +107,6 @@ export async function takeResidencePhoto(db, room, residents, now, onStage) {
   db.prepare(`INSERT INTO image_tasks (conversation_id, prompt_original, prompt_refined, status, output_paths, workflow_template, finished_at)
     VALUES (?, ?, ?, 'done', ?, ?, datetime('now'))`)
     .run(`room_${room.id}_schedule_peek`, prompt, result.promptRefined || prompt, JSON.stringify([url]), result.wfMode ?? null);
+  saveSubjects(db, [url], cast.map(person => person.id));
   return { url };
 }

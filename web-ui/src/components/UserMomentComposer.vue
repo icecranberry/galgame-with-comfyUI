@@ -109,6 +109,7 @@
     />
 
     <linshe-modal v-model="showAutoImageModal" title="自动配图">
+      <linshe-switch v-model="includeUser" :disabled="sending" on-text="我入镜" off-text="我入镜" aria-label="自动配图中我入镜" />
       <label class="auto-image-label" for="auto-image-prompt">图片需求</label>
       <linshe-input
         id="auto-image-prompt"
@@ -144,6 +145,7 @@
 </template>
 
 <script setup>
+import LinsheSwitch from './ui/LinsheSwitch.vue'
 import { ref, computed, inject, nextTick, onMounted, onUnmounted, useId } from 'vue'
 import { useChatStore } from '../stores/chat.js'
 import { useMomentsStore } from '../stores/moments.js'
@@ -192,6 +194,7 @@ onUnmounted(() => {
 })
 
 const canSend = computed(() => !sending.value && (text.value.trim() || images.value.length > 0 || hasAutoImagePrompt.value))
+const includeUser = ref(false)
 const hasAutoImagePrompt = computed(() => autoImagePrompt.value.trim().length > 0)
 
 function syncMentionAtCursor() {
@@ -264,6 +267,7 @@ function removeImage(i) {
 }
 
 function clearAutoImagePrompt() {
+  includeUser.value = false
   autoImagePrompt.value = ''
   showAutoImageModal.value = false
 }
@@ -311,7 +315,7 @@ async function generateAutoImage() {
   if (images.value.length >= MAX_IMAGES) throw new Error(`最多配 ${MAX_IMAGES} 张图片，无法自动配图`)
 
   // 与图片实验室的自由画面描述链路保持一致，使用当前朋友圈画师串与分辨率配置。
-  const result = await testStyle({ mode: 'moments', sceneDesc: desc })
+  const result = await testStyle({ mode: 'moments', sceneDesc: desc, includeUser: includeUser.value })
   if (!result?.success || !result.images?.length) {
     throw new Error(result?.error || '自动配图生成失败')
   }
@@ -331,9 +335,10 @@ async function send() {
     if (autoImage) payloadImages.push(autoImage)
 
     const storedContent = appendMomentImageRequest(content, autoImagePrompt.value.trim())
-    await moments.createUserPost({ content: storedContent, images: payloadImages })
+    await moments.createUserPost({ content: storedContent, images: payloadImages, includeUser: !!autoImage && includeUser.value })
     text.value = ''
     images.value = []
+    includeUser.value = false
     autoImagePrompt.value = ''
   } catch (err) {
     console.error('[UserMomentComposer] publish error:', err)

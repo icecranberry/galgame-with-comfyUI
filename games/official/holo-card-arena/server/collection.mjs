@@ -256,7 +256,10 @@ export function buildCatalog(state) {
         Object.assign(existing, { retired: false, editionSlot: index + 1, number: `${String(index + 1).padStart(3, '0')}/${series.cards.length}` })
         return
       }
-      const actor = state.roster.find(a => a.id === entry.characterId)
+      // User prints only enter the catalog through an explicitly authored card.
+      const actor = entry.authored && entry.characterId === 'user'
+        ? { id: 'user', name: '我', artIndex: 0, artUrl: entry.userPortrait || '' }
+        : state.roster.find(a => a.id === entry.characterId)
       if (!actor) return
       const tier = RARITIES.indexOf(entry.rarity), seed = hash(entry.id)
       const classId = entry.classId || (seed % 5 === 4 ? 'ex' : CLASS[seed % 4])

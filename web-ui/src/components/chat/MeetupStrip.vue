@@ -51,6 +51,7 @@
             >
               纪念票根
             </linshe-button>
+            <linshe-button v-if="card.phase === 'met'" size="sm" :disabled="busy" @click="photo(card)">合照存相册</linshe-button>
             <linshe-button v-if="card.eventId" size="sm" @click="go('/events?event=' + card.eventId)">继续奇遇</linshe-button>
             <linshe-button v-if="schedule" size="sm" variant="link" @click="go('/chat/' + card.characterId)">去私聊</linshe-button>
           </div>
@@ -76,6 +77,16 @@ const data = ref({ cards: [] })
 const open = ref(false)
 const draft = ref(null)
 const busy = ref(false)
+async function photo(card) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    toast?.('正在生成赴约合照', 'info')
+    await request('/meetups/' + card.id + '/photo', { method: 'POST', body: { characterId: card.characterId } })
+    toast?.('合照已存入相册，仅自己可见', 'success')
+  } catch (error) { toast?.(error.message, 'error') }
+  finally { busy.value = false }
+}
 const phases = { tentative: '暂定', planned: '已约好', waiting: '正在等你', traveling: '在路上', met: '已见面', missed: '未见面', cancelled: '已取消' }
 const sharing = { generating: '合照生成中', posted: '同框已发布', failed: '分享未成功', private: '已见面 · 未公开' }
 const buttons = { arrive: '我到了', travel: '我在路上', reschedule: '改期', cancel: '取消约定', share: '同框发朋友圈', retry: '重新分享', private: '不公开' }

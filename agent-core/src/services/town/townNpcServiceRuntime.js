@@ -1,3 +1,4 @@
+import { getUserImageName } from '../userSearch.js';
 /**
  * 小镇 NPC 服务 / 打工 —— 图片叙事运行时
  *
@@ -88,7 +89,7 @@ function npcPersonaBlock(npc) {
 }
 
 function townPlayerInfo() {
-  let playerName = config.user?.nickname || '用户';
+  const playerName = getUserImageName();
   let playerAppearance = config.user?.appearance || '';
   return { playerName, playerAppearance };
 }
@@ -330,7 +331,7 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
         ...route,
         temperature: 0.9,
         label: kind === 'work' ? '小镇打工趣事生成' : '小镇服务趣事生成',
-        lorebook:{personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},
+        lorebook:{userName:getUserImageName(),personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},
         response_format: { type: 'json_object' },
       });
     } catch {
@@ -345,7 +346,7 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
         ...route,
         temperature: 0.7,
         label: kind === 'work' ? '小镇打工趣事生成（重试）' : '小镇服务趣事生成（重试）',
-        lorebook:{personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},
+        lorebook:{userName:getUserImageName(),personaTexts:[npcPersonaBlock(npc)],staticTexts:[OUTPUT_STRUCTURE],characterName:npc.display_name},
       });
       payload = parseServicePayload(text);
     }

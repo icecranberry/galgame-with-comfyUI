@@ -153,7 +153,7 @@ export function validateMemoryAction(input = {}) {
   return { action, sourceMemoryIds, memory: normalizeMemory(input.memory) };
 }
 
-export function applyMemoryActions({ conversationId, sourceRawStartId, sourceRawEndId, sourceMessageId = null, actions, eventTime = null, dedupeKey = null }) {
+export function applyMemoryActions({ conversationId, sourceRawStartId, sourceRawEndId, sourceMessageId = null, sourceEventId = null, actions, eventTime = null, dedupeKey = null }) {
   if (dedupeKey !== null && (typeof dedupeKey !== 'string' || !dedupeKey.length || dedupeKey.length > 256)) {
     throw new Error('无效的记忆来源标识');
   }
@@ -180,9 +180,9 @@ export function applyMemoryActions({ conversationId, sourceRawStartId, sourceRaw
           memory_id, memory_type, subject, judgment, reasoning, tags, content_hash, status,
           source_raw_start_id, source_raw_end_id, embedding_profile, embedding_state, updated_at,
           keywords, perspectives, episodic_note, semantic_note,
-          event_time, valid_from, valid_to, importance, strength, retrieval_count, soul_snapshot
+          event_time, valid_from, valid_to, importance, strength, retrieval_count, soul_snapshot, source_event_id
         ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, CURRENT_TIMESTAMP,
-                  ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, NULL, ?, 1.0, 0, ?)
+                  ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, NULL, ?, 1.0, 0, ?, ?)
       `).run(
         conversationId, sourceMessageId, legacyType, item.memory.judgment, JSON.stringify(item.memory.tags),
         memoryId, item.memory.memoryType, item.memory.subject, item.memory.judgment, item.memory.reasoning,
@@ -190,7 +190,7 @@ export function applyMemoryActions({ conversationId, sourceRawStartId, sourceRaw
         profile?.fingerprint || null, profile ? 'pending' : 'disabled',
         JSON.stringify(item.memory.keywords), JSON.stringify(item.memory.perspectives),
         item.memory.episodicNote, item.memory.semanticNote,
-        eventTime, item.memory.importance, soulSnapshot
+        eventTime, item.memory.importance, soulSnapshot, sourceEventId
       );
       for (const entity of item.memory.entities) {
         const entityId = upsertMemoryEntity(db, entity.name);

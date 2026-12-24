@@ -5611,7 +5611,7 @@ function buildCatalog(state) {
         Object.assign(existing, { retired: false, editionSlot: index + 1, number: `${String(index + 1).padStart(3, "0")}/${series.cards.length}` });
         return;
       }
-      const actor = state.roster.find((a) => a.id === entry.characterId);
+      const actor = entry.authored && entry.characterId === "user" ? { id: "user", name: "我", artIndex: 0, artUrl: entry.userPortrait || "" } : state.roster.find((a) => a.id === entry.characterId);
       if (!actor) return;
       const tier = RARITIES.indexOf(entry.rarity), seed = hash(entry.id);
       const classId = entry.classId || (seed % 5 === 4 ? "ex" : CLASS[seed % 4]);
@@ -5965,7 +5965,7 @@ var presetOutfit = (card) => card.formDescription || isDefaultForm(card) ? "" : 
 var REDRAW_COST = 50;
 var PREVIOUS_REDRAW_COST = 100;
 function profileFor(ctx, card) {
-  return Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
+  return card.characterId === "user" || Number.isSafeInteger(card.characterId) ? ctx.holoCards?.profile(card.characterId) || {} : {};
 }
 function validPrompt(text2) {
   const words = typeof text2 === "string" && text2.match(/[a-z]+/gi);
@@ -5990,8 +5990,9 @@ async function etch(ctx, card, profile, signal, requirements = {}) {
   const rules = `${CAST_RULES}
 
 ${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
+  const characterName = profile.imageName || card.characterName;
   const turnData = [
-    `角色「${card.characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
+    `角色「${characterName}」，卡名「${card.name}」，稀有度 ${card.rarity}。`,
     requirements.backgroundOnly ? "" : identity.instruction,
     card.seriesTheme ? `用户指定系列主题：${card.seriesTheme}` : "",
     `卡型「${card.formPrefix}」。${card.formDescription ? `用户自定义卡型描述：${card.formDescription}` : isDefaultForm(card) ? `卡型风格要求：${COSTUME[card.formPrefix]}（请直接使用角色自己的默认外观与原设服装，不额外换装）。` : outfit ? `卡型风格要求：${outfit}` : "服装由本次系列主题决定，省略默认卡型服装。"}`,
@@ -6007,7 +6008,7 @@ ${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
     requirements.backgroundOnly ? "只设计无人背景，subjectPrompt 不得带入人物或身份标签。" : "核对 imagePrompt 开头的角色身份、原作标签和固有外观，换装时也必须保留角色辨识特征。",
     `为「${card.name}」按 ${card.rarity} 的素材规格交付英文原画描述，按约定 JSON 返回。`
   ].filter(Boolean).join("\n");
-  const persona = profile.persona || card.characterName;
+  const persona = profile.persona || characterName;
   const parse = (text2) => readEtching(text2, layered, identity, requirements);
   const raw = await ctx.llm.complete(
     {
@@ -6015,7 +6016,7 @@ ${layered ? LAYERED_IMAGE_OUTPUT : SINGLE_IMAGE_OUTPUT}`;
       rules,
       worldScope: "photo",
       personas: [persona],
-      characterName: card.characterName,
+      characterName,
       turnData,
       scanData: [persona, turnData].join("\n"),
       task: customTask
@@ -6600,7 +6601,7 @@ function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) {
   }
   const selection = (body, state) => {
     const series = state.series.find((s) => s.id === body.seriesId);
-    const actor = state.roster.find((a) => a.id === body.characterId && a.active !== false);
+    const actor = body.characterId === "user" ? { id: "user", name: "我", artUrl: ctx.holoCards.profile("user")?.portrait || "" } : state.roster.find((a) => a.id === body.characterId && a.active !== false);
     if (!series || series.cards.length >= 1e3) throw fault("请选择未满 1000 张的系列");
     if (!actor) throw fault("请选择可用角色");
     const customForm = state.customForms?.find((form) => form.name === body.formPrefix);
@@ -6612,6 +6613,7 @@ function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) {
     const state = read();
     const { series, actor, customForm } = selection(body, state);
     const entry = createAuthoredEntry(series.id, actor, body.rarity, body.formPrefix, customForm);
+    if (actor.id === "user") entry.userPortrait = actor.artUrl;
     const draftSeries = { ...series, cards: [...series.cards, entry] };
     const card = buildCatalog({ ...state, series: [draftSeries] }).get(entry.id);
     return { id: entry.id, entry, card, subjectUrl: "", backgroundUrl: "" };
@@ -6626,7 +6628,7 @@ function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) {
   });
   const forms = (state) => [.../* @__PURE__ */ new Set([...Object.values(FORMS).flat(), ...(state.customForms || []).map((form) => form.name)])];
   get("/card-studio", () => ({
-    actors: read().roster.filter((a) => a.active !== false).map(({ id, name: name2 }) => ({ id, name: name2 })).sort(compareCharacterNames),
+    actors: [{ id: "user", name: "我" }, ...read().roster.filter((a) => a.active !== false).map(({ id, name: name2 }) => ({ id, name: name2 })).sort(compareCharacterNames)],
     forms: forms(read()),
     customForms: read().customForms || [],
     rarities: RARITIES,
@@ -6766,7 +6768,7 @@ function registerCardStudio({ ctx, get, post, read, mutateOnce, forge }) {
         subjectUrl: layered ? work.subjectUrl : ""
       });
       series.cards.push(work.entry);
-      if (!series.characterIds.includes(work.entry.characterId)) series.characterIds.push(work.entry.characterId);
+      if (work.entry.characterId !== "user" && !series.characterIds.includes(work.entry.characterId)) series.characterIds.push(work.entry.characterId);
       series.revision = (series.revision || 0) + 1;
       refreshManifests(state);
       state.rosterVersion = (state.rosterVersion || 0) + 1;

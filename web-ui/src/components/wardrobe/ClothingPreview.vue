@@ -44,6 +44,7 @@ const props = defineProps({
   appearance: { type: String, default: '' },
   scene: { type: String, default: 'work' },
   displayName: { type: String, default: '' },
+  nickname: String,
 })
 const emit = defineEmits(['lightbox-change'])
 const { image, pending, waiting, progress, error, generate } = useClothingPreview(props, api)

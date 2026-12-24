@@ -11,6 +11,7 @@ export const types = {
 }
 export const options = [
   { label: '全部类型', value: '' },
+  { label: '我参与的', value: 'withUser' },
   ...Object.entries(types).map(([value, t]) => ({ label: t.label, value })),
   { label: '约定线索', value: 'promise' },
 ]
@@ -108,7 +109,7 @@ export function useMemorySky(initial) {
     return records.value
       .filter((m) => {
         const text = [directory.value.get(m.cid)?.name, m.title, ...(m.tags ?? [])].join(' ').toLowerCase()
-        const matches = !kind.value || (kind.value === 'promise' ? m.promise : m.kind === kind.value)
+        const matches = !kind.value || (kind.value === 'withUser' ? !!m.withUser : kind.value === 'promise' ? m.promise : m.kind === kind.value)
         return matches && text.includes(needle)
       })
       .map((m) => {

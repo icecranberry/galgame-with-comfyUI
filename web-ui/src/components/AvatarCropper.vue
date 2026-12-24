@@ -72,9 +72,9 @@
         </div>
 
         <div v-else-if="genStatus === 'idle'" class="gen-idle">
-          <div class="gen-label">生成角色头像</div>
-          <div class="gen-desc">给角色拍个大头贴⭐~</div>
-          <div class="gen-meta">尺寸 1024×1024 · 约需等待30秒</div>
+          <div class="gen-label">{{ characterId === 'user' ? '生成我的头像' : '生成角色头像' }}</div>
+          <div v-if="characterId !== 'user'" class="gen-desc">给角色拍个大头贴⭐~</div>
+          <div class="gen-meta">尺寸 {{ characterId === 'user' ? '768×768' : '1024×1024' }} · 约需等待30秒</div>
           <linshe-button variant="primary" class="gen-start-btn" @click="startGenerate" :disabled="!characterId">
             {{ characterId ? '开始生成' : '缺少角色数据' }}
           </linshe-button>

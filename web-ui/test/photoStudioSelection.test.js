@@ -10,6 +10,11 @@ import { STUDIO_OUTFIT_LABELS } from '../src/utils/studioWardrobe.js'
 import { usePhotoStudio as createStudio } from '../src/composables/usePhotoStudio.js'
 import { batchJob, batchSnapshot } from './helpers/photoStudioBatch.js'
 
+// The mounted component runs without a mod runtime or a user avatar.
+const studioBindings = {
+  ...dimensions, userAvatar: Vue.ref(''), codeReady: Vue.ref(true),
+  changeCounter: Vue.ref(0), filterStudioFrame: initial => initial,
+}
 const script = compileScript(parse(readFileSync(new URL('../src/views/PhotoStudioView.vue', import.meta.url), 'utf8')).descriptor, { id: 'studio-selection-test' })
 const bindings = Object.entries(script.imports).filter(([, entry]) => entry.source !== 'vue').map(([name]) => name)
 const code = script.content.replace(/import\s*\{([^}]+)\}\s*from\s*['"]vue['"]/g, (_, names) => `const { ${names} } = Vue`)
@@ -29,7 +34,7 @@ test('image pasting shares pose upload, preserves text paste and only handles th
     t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name] })
   }
   let finish
-  const deps = { ...dimensions, ...imageUpload, STUDIO_OUTFIT_LABELS,
+  const deps = { ...studioBindings, ...imageUpload, STUDIO_OUTFIT_LABELS,
     describePhotoStudioPose: (image, signal) => { calls.push({ image, signal }); return new Promise(resolve => { finish = resolve }) },
     usePhotoStudio: () => ({ batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {} }),
   }
@@ -105,7 +110,7 @@ test('supplementary descriptions expand without a request, revise the saved imag
     t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name] })
   }
   const result = { ...original, posePrompt: 'character 1 raises the right hand.', personCount: 2 }
-  const deps = { ...dimensions, ...imageUpload, STUDIO_OUTFIT_LABELS,
+  const deps = { ...studioBindings, ...imageUpload, STUDIO_OUTFIT_LABELS,
     describePhotoStudioPose: async (image, signal, direction) => { calls.push({ image, signal, direction }); if (failure) throw new Error('识别失败'); return result },
     usePhotoStudio: () => ({ batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }), load: async () => {}, poll: async () => {} }),
   }
@@ -158,7 +163,7 @@ test('uploaded pose prompts save immediately, restore across mounts and reach on
   const upload = { posePrompt: 'character 1 raises the left arm, smiling beside a table.', personCount: 1, imageUrl: '/images/photo_studio/pose-ref-test.png' }
   stored.set('photo-studio-custom-pose', JSON.stringify(upload))
   session.set('photo-studio-selection', JSON.stringify({ poseId: 'custom-upload', characterId: 1 }))
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -195,7 +200,7 @@ test('pose scrolling appends batches without losing selection, resets on filteri
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null, setItem() {} } })
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
   const poses = Array.from({ length: 530 }, (_, index) => ({ id: `pose_${index}`, name: `姿势${index}`, category: '站姿', system: '单人', angle: '正面', group: '', posePrompt: 'standing' }))
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -246,7 +251,7 @@ test('switching pose systems keeps system choices available and clears dependent
     { id: 'standing', name: '站立', system: '全身', category: '站姿', angle: '正面', posePrompt: 'standing' },
     { id: 'portrait', name: '半身', system: '半身', category: '可爱系', angle: '侧面', posePrompt: 'portrait' },
   ]
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref(poses), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -280,7 +285,7 @@ test('both avatar and outfit entry points promote the selected partner to protag
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null, setItem() {} } })
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
   const first = { id: 1, name: 'Alice' }, partner = { id: 2, name: 'Bella' }
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([first, partner]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -308,7 +313,7 @@ test('background selection persists and sends only the preset ID or the frozen c
   const stored = new Map([['photo-studio-selection', JSON.stringify({ background: { source: 'library', id: 'bg-001', label: '晨雾松林' } })]])
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) } })
   t.after(() => { if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage); else delete globalThis.sessionStorage })
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, getPhotoStudioBackgrounds: async () => ({ entries: [{ id: 'bg-001', label: '包豪斯三原色', description: '红黄蓝色块', prompt: 'Bauhaus shapes' }] }), usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, getPhotoStudioBackgrounds: async () => ({ entries: [{ id: 'bg-001', label: '包豪斯三原色', description: '红黄蓝色块', prompt: 'Bauhaus shapes' }] }), usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -350,7 +355,7 @@ test('AI polishing defaults off and remembers either explicit choice across page
   const session = new Map([['photo-studio-selection', JSON.stringify({ polishPrompt: true })]])
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => local.get(key) || null, setItem: (key, value) => local.set(key, value) } })
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => session.get(key) || null, setItem: (key, value) => session.set(key, value) } })
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([]), characters: Vue.ref([]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -391,7 +396,7 @@ test('extra polish requirements persist and shutter collapses the editor without
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   let finish, submitted
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {}, createBatch: input => { submitted = input; return new Promise(resolve => { finish = resolve }) },
   }) }
@@ -420,7 +425,7 @@ test('the first shutter after enabling polish submits a new job and asynchronous
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null, setItem() {} } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   const batch = Vue.ref(null), jobs = Vue.ref([]), submissions = []
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() {}, usePhotoStudio: () => ({
     batch, catalog: Vue.ref([{ id: 'pose', posePrompt: 'standing', system: '单人' }]), characters: Vue.ref([{ id: 1, name: 'Alice' }]), jobs, capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {}, createBatch: async request => { submissions.push(request); batch.value = batchSnapshot(request, { status: 'done' }) },
   }) }
@@ -454,7 +459,7 @@ test('shooting slots migrate saved outfits and keep clothes and drafts across ac
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   const actors = [{ id: 1, name: 'Alice', outfitScenes: ['work', 'casual'] }, { id: 2, name: 'Bella', outfitScenes: ['work', 'home'] }]
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, usePhotoStudio: () => ({
     batch: Vue.ref(null), catalog: Vue.ref([{ id: 'pair', posePrompt: 'standing', system: '双人' }]), characters: Vue.ref(actors), jobs: Vue.ref([]), capability: Vue.ref({ available: true }),
     load: async () => {}, poll: async () => {},
   }) }
@@ -561,7 +566,7 @@ test('polish-to-render SSE updates and late HTTP responses never replay the shut
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage })
   const handlers = new Map()
   let submitted, finishPost, sounds = 0, posts = 0
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() { sounds++ }, usePhotoStudio: () => createStudio({
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() { sounds++ }, usePhotoStudio: () => createStudio({
     subscribe: (name, fn) => { handlers.set(name, fn); return () => handlers.delete(name) },
     apiClient: {
       getPhotoStudioCatalog: async () => ({ poses: [{ id: 'pose', posePrompt: 'standing', system: '单人' }] }),
@@ -652,7 +657,7 @@ async function mountBurstStudio(t) {
       },
     },
   }))
-  const deps = { ...dimensions, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() { sounds++ }, usePhotoStudio: options => { assert.equal(options.persistent, true); return sharedStudio } }
+  const deps = { ...studioBindings, STUDIO_OUTFIT_LABELS, prepareCameraShutterSound() {}, playCameraShutterSound() { sounds++ }, usePhotoStudio: options => { assert.equal(options.persistent, true); return sharedStudio } }
   const component = new Function('Vue', ...bindings, code)(Vue, ...bindings.map(name => deps[name] || (name === 'createPhotoStudioBurst' ? (studio, options) => { const burst = createPhotoStudioBurst(studio, options); t.after(() => burst.dispose()); return burst } : {})))
   const mount = () => {
     let state

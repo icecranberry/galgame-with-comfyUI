@@ -17,12 +17,13 @@ export function validStudioFrame(frame) {
 export function studioContext(read, apply, changeFrame) {
   const initial = read()
   const slot = initial.duo && initial.slot === 'second' ? 'second' : 'first'
-  const actor = state => Number(slot === 'second' ? state.secondCharacterId : state.characterId)
+  const subject = value => value === 'user' ? 'user' : Number(value)
+  const actor = state => subject(slot === 'second' ? state.secondCharacterId : state.characterId)
   const id = actor(initial)
   const frame = initial.frame && { ...initial.frame }
   return {
-    characterId: Number(initial.characterId),
-    secondCharacterId: initial.duo ? Number(initial.secondCharacterId) : null,
+    characterId: subject(initial.characterId),
+    secondCharacterId: initial.duo ? subject(initial.secondCharacterId) : null,
     duo: !!initial.duo, slot, actorId: id, hasCustomOutfit: !!initial.outfit,
     frame: frame && { ...frame },
     applyFrame(next) {
@@ -35,7 +36,7 @@ export function studioContext(read, apply, changeFrame) {
     },
     applyOutfit(outfit) {
       const current = read()
-      if (!Number.isSafeInteger(id) || id <= 0 || actor(current) !== id ||
+      if ((id !== 'user' && (!Number.isSafeInteger(id) || id <= 0)) || actor(current) !== id ||
           current.duo !== initial.duo || current.slot !== initial.slot || current.outfit !== initial.outfit) return false
       if (outfit === null) {
         apply({ slot, outfit: null })

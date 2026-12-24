@@ -4,7 +4,7 @@
     :heading="shot?.room" :subtitle="caption" :people="shot?.people"
     :loading="shot?.busy" :progress="shot?.percent" :error="shot?.error" :empty="shot?.empty"
     :image="shot?.url" @open-image="zoom = true" @close="visible = false"
-    @retry="open(shot.id, shot.room)" @retake="open(shot.id, shot.room)"
+    @retry="open(shot.id, shot.room, shot.includeUser)" @retake="open(shot.id, shot.room, shot.includeUser)"
   >
     <template #actions>
       <linshe-button v-if="shot?.busy" size="sm" variant="ghost" @click="visible = false">后台拍摄</linshe-button>
@@ -37,17 +37,17 @@ const caption = computed(() => {
 const pending = new Map()
 
 // 关闭预览后仍可换房。每条流只写自己的照片，重新打开同一间时接回原进度。
-async function open(id, room) {
+async function open(id, room, includeUser = false) {
   visible.value = true
   if (pending.has(id)) {
     shot.value = pending.get(id)
     return
   }
-  const photo = reactive({ id, room, busy: true })
+  const photo = reactive({ id, room, includeUser, busy: true })
   pending.set(id, photo)
   shot.value = photo
   try {
-    const result = await takeResidencePhoto(id, stage => Object.assign(photo, stage))
+    const result = await takeResidencePhoto(id, stage => Object.assign(photo, stage), includeUser)
     Object.assign(photo, result)
   } catch (error) {
     photo.error = error.message || '拍照失败，请重试'

@@ -1,15 +1,23 @@
 <template>
   <main ref="stage" class="standing-display" :class="{ paused: hidden, interacting: interaction.enabled, 'gravity-active': gravityActive }" aria-label="角色立绘展示">
+    <linshe-button v-if="!isDesktopWindow" class="show-self" variant="chip" size="sm" :active="selfView" @click="toggleSelf">{{ selfView ? '返回角色' : '我的立绘' }}</linshe-button>
     <div ref="headroom" class="standing-headroom" aria-hidden="true" />
     <Transition name="standing-character" mode="out-in">
-      <div v-if="shown.characterId" :key="shown.characterId" class="standing-actor">
+      <div v-if="selfView" key="self" class="self-view">
+        <img v-if="selfImage" :src="selfImage" alt="我的立绘" />
+        <div class="self-controls">
+          <linshe-select v-if="mySlots.length" v-model="selfImage" :options="mySlots" aria-label="我的表情" />
+          <linshe-button size="sm" @click="selfManager = true">我的表情立绘</linshe-button>
+        </div>
+      </div>
+      <div v-else-if="shown.characterId" :key="shown.characterId" class="standing-actor">
         <div v-if="!shown.imageUrl" class="standing-empty" role="status">
           <p>当前角色未生成{{ shown.missingCount || 1 }}套立绘</p>
           <p>请去角色卡的立绘管理内创建</p>
           <linshe-button size="sm" :loading="openingStandingManager" @click="openStandingManager">前往当前角色立绘管理 ↗</linshe-button>
         </div>
         <Transition name="standing-reason">
-          <div v-if="bubble && shown.imageUrl && !interaction.speaking" :key="bubble.id" class="standing-reason" :style="{ bottom: `${geometry.height + 16}px`, left: '50%' }" role="status">
+          <div v-if="!selfView && bubble && shown.imageUrl && !interaction.speaking" :key="bubble.id" class="standing-reason" :style="{ bottom: `${geometry.height + 16}px`, left: '50%' }" role="status">
             <svg class="thought-cloud" viewBox="0 0 320 140" preserveAspectRatio="none" aria-hidden="true"><path d="M40 112 C8 115 3 77 22 64 C6 40 32 15 59 24 C65 2 101 1 119 16 C140 0 169 5 179 16 C204 0 240 7 249 25 C280 15 306 39 294 61 C324 80 309 112 282 111 C271 137 234 135 215 122 C190 141 161 137 148 125 C120 143 91 134 82 121 C65 132 44 130 40 112 Z" /></svg>
             <span class="thought-text">{{ bubble.text }}</span>
             <i class="thought-dot thought-dot-large" aria-hidden="true" /><i class="thought-dot thought-dot-small" aria-hidden="true" />
@@ -41,17 +49,32 @@
         <linshe-button size="sm" variant="ghost" :loading="gravityRequesting" @click="authorizeGravity">{{ gravityPermission === 'denied' ? '重新授权' : '授权体感' }}</linshe-button>
       </div>
     </Transition>
-    <StandingInteractionControls ref="interactionControls" :base="shown" :bubble-bottom="geometry.height + 12" :suspended="hidden || mobileSidebarOpen || pendingImage" @state="interaction=$event" @reaction="reaction=$event" />
+    <StandingInteractionControls ref="interactionControls" :base="shown" :bubble-bottom="geometry.height + 12" :suspended="selfView || hidden || mobileSidebarOpen || pendingImage" @state="interaction=$event" @reaction="reaction=$event" />
   </main>
   <Transition name="scrim-fade">
     <div v-if="isMobile && mobileSidebarOpen" class="mobile-scrim" @click="mobileSidebarOpen = false"></div>
   </Transition>
   <Sidebar v-if="sidebarReady && isMobile" :is-mobile="true" :mobile-open="mobileSidebarOpen" @char-selected="mobileSidebarOpen = false" />
   <Toast ref="displayToast" />
+  <ExpressionStandingManager player :open="selfManager" @close="selfManager = false; refreshSelf()" />
   <ExpressionStandingManager :open="showStandingManager" :character="managedCharacter" @close="closeStandingManager" />
 </template>
 
 <script setup>
+import LinsheSelect from '../components/ui/LinsheSelect.vue'
+import { listExpressionStandings } from '../api/index.js'
+const selfView = ref(false), selfManager = ref(false), mySlots = ref([]), selfImage = ref('')
+async function refreshSelf() {
+  try {
+    const { slots } = await listExpressionStandings('player')
+    mySlots.value = slots.filter(s => s.image_url).map(s => ({ label: s.name, value: s.image_url }))
+    if (!mySlots.value.some(s => s.value === selfImage.value)) selfImage.value = mySlots.value[0]?.value || ''
+  } catch (error) { displayToast.value?.show(error.message, 'error') }
+}
+function toggleSelf() {
+  selfView.value = !selfView.value
+  if (selfView.value) refreshSelf()
+}
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import ExpressionStandingManager from '../components/ExpressionStandingManager.vue'
@@ -173,6 +196,10 @@ onBeforeUnmount(() => {
 <style>
 @property --standing-sway-strength { syntax:"<number>"; inherits:false; initial-value:1; }
 .standing-display-only .bg-geo,.standing-display-only .bg-pattern { display:none; }
+.standing-display .show-self { position:absolute; top:16px; right:16px; z-index:10; pointer-events:auto; }
+.self-view { position:absolute; inset:0; display:grid; place-items:center; pointer-events:auto; }
+.self-view img { width:100%; height:100%; position:absolute; object-fit:contain; object-position:bottom; }
+.self-controls { position:absolute; bottom:20px; display:flex; gap:10px; align-items:center; max-width:95%; }
 </style>
 <style scoped>
 .standing-display { position:fixed; inset:0; background:var(--bg-primary); overflow:hidden; color:var(--text-primary); }

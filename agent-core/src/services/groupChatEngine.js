@@ -1,3 +1,5 @@
+import { getUserImageName } from './userSearch.js';
+import { resolveUserSticker } from '../db/userParticipation.js';
 import { notifyCode } from '../mods/codeBus.js';
 import { randomUUID } from 'node:crypto';
 import { chatModBlock, retainedModBlock } from '../mods/prompts.js';
@@ -239,6 +241,8 @@ function buildGroupCard(group) {
 
   // 用户信息 + 各成员与用户的关系
   const userInfoLines = [];
+  // low（默认）：群聊同时输出配图，发言人继续使用聊天称呼。
+  if (!config.user.nickname?.trim()) userInfoLines.push(`用户入镜时的生图称呼：${getUserImageName()}`);
   if (config.user.gender) userInfoLines.push(`性别：${config.user.gender}`);
   if (config.user.appearance) userInfoLines.push(`外观：${config.user.appearance}`);
   if (config.user.persona) userInfoLines.push(`说明：${config.user.persona}`);
@@ -801,22 +805,24 @@ async function generateGroupImage(group, speaker, prompt, targetMsgId, emit, opt
 // ── 用户消息写入 ──
 
 /** 写入用户的群聊消息（raw 使用只读特殊标记 + messages 展示原文），幂等 client_msg_id */
-export function writeGroupUserMessage(groupId, content, clientMsgId = null) {
+export function writeGroupUserMessage(groupId, content, clientMsgId = null, stickerId = null) {
   const db = getDb();
   const conversationId = groupConvId(groupId);
   if (clientMsgId) {
-    const existing = db.prepare('SELECT id FROM raw_messages WHERE client_msg_id = ?').get(clientMsgId);
+    const existing = db.prepare("SELECT id FROM raw_messages WHERE client_msg_id=? AND conversation_id=? AND role='user'").get(clientMsgId, conversationId);
     if (existing) {
       const msg = db.prepare(`SELECT id FROM messages WHERE raw_id = ? AND role = 'user' LIMIT 1`).get(existing.id);
       return { rawId: existing.id, msgId: msg?.id, duplicate: true };
     }
   }
+  const sticker = resolveUserSticker(db, stickerId, content);
+  if (stickerId != null && !sticker) throw Object.assign(new Error('表情包已移除'), { status: 400 });
   const raw = db.prepare(
     `INSERT INTO raw_messages (conversation_id, role, content, client_msg_id) VALUES (?, 'user', ?, ?)`
   ).run(conversationId, formatGroupUserMessage(content), clientMsgId || null);
   const msg = db.prepare(
-    `INSERT INTO messages (conversation_id, raw_id, role, content, seq) VALUES (?, ?, 'user', ?, 0)`
-  ).run(conversationId, raw.lastInsertRowid, content);
+    `INSERT INTO messages (conversation_id, raw_id, role, content, images, seq) VALUES (?, ?, 'user', ?, ?, 0)`
+  ).run(conversationId, raw.lastInsertRowid, sticker ? '' : content, sticker ? JSON.stringify([sticker]) : null);
   db.prepare(`UPDATE group_chats SET last_message_at = datetime('now') WHERE id = ?`).run(groupId);
   // 用户在群里发言后重置当日后台闲聊预算（本地日期，与 groupIdleScheduler.todayStr 一致）
   const now = new Date();

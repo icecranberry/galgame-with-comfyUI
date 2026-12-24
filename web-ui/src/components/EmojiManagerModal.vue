@@ -1,6 +1,7 @@
 <template>
   <linshe-modal :model-value="show && !outfitConfirmation.open" :transition-ms="300" title="表情包管理" full panel-class="emoji-manager-modal" body-class="emoji-manager-body" @close="close">
-<div class="emoji-body">
+<template #header-extra><UserStickers manage /></template>
+        <div class="emoji-body">
             <!-- 生成 prompt 时的全局扫描遮罩 -->
             <div v-if="starting" class="emoji-gen-overlay">
               <div class="emoji-gen-line"></div>
@@ -401,6 +402,7 @@
 </template>
 
 <script setup>
+import UserStickers from '../components/UserStickers.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, inject } from 'vue'
 import * as api from '../api/index.js'
 import LinsheModal from './ui/LinsheModal.vue'

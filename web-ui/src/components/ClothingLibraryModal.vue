@@ -1,6 +1,7 @@
 <template>
   <linshe-modal v-model="visibleModel" :title="`衣服库 · ${sceneLabel} — ${displayName}`" full panel-class="clothing-library-panel" body-class="clothing-library-body" :transition-ms="300" :suspended="previewLightboxOpen">
-    <p class="library-intro">选择服装 → 生成提示词与上身效果 → 应用到「{{ sceneLabel }}」。回到详情卡保存后生效。</p>
+    <p v-if="characterId === 'user'" class="library-intro">试穿效果保留一天，可在编辑资料中随时还原。</p>
+    <p v-else class="library-intro">选择服装 → 生成提示词与上身效果 → 应用到「{{ sceneLabel }}」。回到详情卡保存后生效。</p>
     <div v-if="loading" class="empty" role="status">正在加载衣服库…</div>
     <div v-else-if="loadError" class="library-error" role="alert">{{ loadError }} <linshe-button size="sm" @click="loadCatalog">重新加载</linshe-button></div>
     <div v-else class="library-workspace">
@@ -70,7 +71,7 @@ v-for="item in visibleEntries" :key="item.tag" class="library-item" :class="{ 'i
             <p v-if="result" class="library-hint">手动改词后点击「更新预览」查看效果。改选服装或补充要求后，需要重新生成提示词。</p>
           </div>
         </section>
-        <ClothingPreview ref="fitPreview" class="library-preview" :active="modelValue" :character-id="characterId" :base-prompt="basePrompt" :appearance="result" :scene="scene" :display-name="displayName" @lightbox-change="previewLightboxOpen = $event" />
+        <ClothingPreview ref="fitPreview" class="library-preview" :active="modelValue" :character-id="characterId" :nickname="nickname" :base-prompt="basePrompt" :appearance="result" :scene="scene" :display-name="displayName" @lightbox-change="previewLightboxOpen = $event" />
       </div>
       </div>
     </div>
@@ -98,6 +99,7 @@ const props = defineProps({
   generateHandler: { type: Function, default: null },
   characterId: { type: [Number, String], default: null },
   displayName: { type: String, default: '' },
+  nickname: String,
   basePrompt: { type: String, default: '' },
   currentAppearance: { type: String, default: '' },
   scene: { type: String, default: 'work' },
@@ -122,7 +124,10 @@ const promptSection = ref(null)
 const previewLightboxOpen = ref(false)
 const listViewport = ref(null)
 let filtering = false
-const { tags, brief, result, error, busy, createDraft, reset, cancel } = useClothingDraft(payload => (props.generateHandler || api.generateClothingAppearanceDraft)(payload), () => ({ characterId: props.characterId, basePrompt: props.basePrompt, scene: props.scene }))
+const { tags, brief, result, error, busy, createDraft, reset, cancel } = useClothingDraft(payload => (props.generateHandler || api.generateClothingAppearanceDraft)(payload), () => ({
+  characterId: props.characterId, basePrompt: props.basePrompt, scene: props.scene,
+  ...(props.characterId === 'user' && { nickname: props.nickname }),
+}))
 
 async function loadCatalog() {
   const version = changeCounter.value

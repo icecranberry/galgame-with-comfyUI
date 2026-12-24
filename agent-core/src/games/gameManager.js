@@ -1,3 +1,4 @@
+import { getUserImageName, namedUserAppearance } from '../services/userSearch.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -137,9 +138,9 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
               '玩家设置了本人头像。只使用资料中明确的外貌特征，省略未知的发色、瞳色、肤色与配饰。'].filter(Boolean).join('\n');
           }
           return {
-            name,
+            name, imageName: getUserImageName(),
             persona: persona || '亲自前来参加套房牌局的玩家。',
-            appearance: visualProfile || '',
+            appearance: namedUserAppearance(visualProfile),
             avatar: avatar || '',
             normalStanding,
             context: '',

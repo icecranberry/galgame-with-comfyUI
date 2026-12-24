@@ -73,9 +73,18 @@ export function compiledConfig(profile) {
   return parseJson(profile.compiled_json, null);
 }
 
+// Only services with a user implementation may offer the player.
+const selfServices = new Set(['portrait_single', 'portrait_pair', 'illustrated_keepsake',
+  'outfit_change', 'hairstyle_change', 'accessory_change', 'temporary_transform']);
+function featureTargets(feature, characters) {
+  return selfServices.has(feature.templateId)
+    ? [{ actorKey: 'user', id: 'user', displayName: '我', avatarPath: null }, ...characters]
+    : characters;
+}
+
 /** 目标候选：全部招募角色（characters 里的角色卡）。
  * 不再要求「入住本镇 + 未关奇遇」：外观/状态/写真只读角色卡本身，跟奇遇开关无关。
- * 仍然排除轻量 NPC 与玩家自身，它们没有外观与生图人格适配。
+ * 用户可参加写真和造型，轻量 NPC 仍不在候选中。
  * avatarPath 供选人界面出缩略图，没有头像的角色卡由前端退回首字占位。 */
 export function selectableTargets(db) {
   return db.prepare(
@@ -287,7 +296,7 @@ export function getBuildingFeaturesView(context, { mapId, locationKey }) {
     priceTier: feature.priceTier,
     params: feature.params,
     presentation: feature.presentation,
-    targets: feature.supportedTargetKinds.some(k => k.startsWith('character')) ? targets : [],
+    targets: feature.supportedTargetKinds.some(k => k.startsWith('character')) ? featureTargets(feature, targets) : [],
   }));
   return {
     ...scopeOf(source),
@@ -378,7 +387,7 @@ export function checkSelection(context, source, feature, selection) {
     throw townError('INVALID_SELECTION');
   }
   if (wants('character') || wants('character_optional') || wants('character_pair')) {
-    const allowed = new Set(selectableTargets(db).map(t => t.actorKey));
+    const allowed = new Set(featureTargets(feature, selectableTargets(db)).map(t => t.actorKey));
     const keys = Array.isArray(input.targetActorKeys) ? input.targetActorKeys : [];
     const required = feature.supportedTargetKinds.includes('character_pair') ? 2
       : feature.supportedTargetKinds.includes('character_optional') ? 0 : 1;

@@ -1,3 +1,4 @@
+import { getUserImageName } from './userSearch.js';
 import fs from 'fs';
 import { notifyCode } from '../mods/codeBus.js';
 import path from 'path';
@@ -181,21 +182,23 @@ export function startAllStandingBatches({ mode, requirement = '', outfitScene = 
 }
 
 export async function generateStandingPrompts(char, slots, requirement, persona, outfitScene = 'work', { player = false, readAvatar = readPlayerAvatar, chat = chatSync, drinkState, signal, featureId = 'character.expression' } = {}) {
+  // low（默认）：玩家提示词按英文槽位生成，校验后再把占位主语换成本人的原始称呼。
+  const playerName = player ? getUserImageName() : '';
   const avatarImage = player ? await readAvatar() : null;
   const { messages, lorebook } = buildStandingPromptRequest({
     systemRules: getWorldSetting() ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false }),
     worldRule: getWorldSetting() ? getWorldIntegrationRule('interaction') : '',
-    slots, persona: persona ?? (player ? buildUserImageCrossRefInfo() : buildStandingPersona(char, outfitScene)),
+    slots, persona: player ? `称呼：${playerName}\n${persona ?? buildUserImageCrossRefInfo()}` : persona ?? buildStandingPersona(char, outfitScene),
     requirement, outfitScene, player, avatarImage, drinkState,
   });
   const options = {
     featureId, temperature: 0.7, label: drinkState ? '酒馆临时立绘提示词' : '批量立绘提示词', retries: drinkState ? 0 : 4,
     ...(!drinkState && { response_format: { type: 'json_object' } }),
     ...(signal && { signal }),
-    ...(lorebook && { lorebook }),
+    ...(lorebook && { lorebook: player ? { ...lorebook, userName: playerName } : lorebook }),
   };
   const raw = await chat(messages, options);
-  if (!drinkState) return parseStandingPrompts(raw, slots);
+  if (!drinkState) return parseStandingPrompts(raw, slots, playerName);
   const prompt = typeof raw === 'string' ? raw.trim() : '';
   if (!/[a-z]{3}/i.test(prompt) || /\p{Script=Han}|^`{3}|^[{\[]/u.test(prompt)) {
     throw new Error('酒馆立绘提示词格式有误，请再试一次。');
@@ -370,7 +373,7 @@ export function startStandingBatch(id, { slotIds, requirement = '', outfitScene 
           notify(id);
           const opts = JSON.parse(row.config_json);
           // 最终阀门：不论提示词来自本次生成、库里复用还是用户手改，进 ComfyUI 前一律补上固定前置（solo 开头）。
-          const framedPrompt = frameStandingPrompt(prompt);
+          const framedPrompt = frameStandingPrompt(player ? prompt.replace(/\bthe player\b/gi, () => getUserImageName()) : prompt);
           const result = await imageGenerator(framedPrompt, { ...opts, scene: 'portrait', workflowScene: null, promptScene: 'avatar', priority: 'high', disableRAG: true, alreadyPrepared: true, persistPreparation: false });
           if (!result.success || !result.images?.length) throw new Error(result.error || '未返回立绘图片');
           await commitImage(id, slot.id, decodeImage(result.images[0].base64), { action: 'generate' });

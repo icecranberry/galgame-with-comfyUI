@@ -51,12 +51,13 @@ export function windowShadows(apt, y, h) {
     ctx.restore()
   }
   function figure(who, t, lane) {
+    const seed = who.id === 'user' ? 0 : who.id
     // Hesitate near the window, glance down or lift a book, then move on.
-    const phase = (t + who.id * 2.73 + lane * 5) % 18
+    const phase = (t + seed * 2.73 + lane * 5) % 18
     const path = Math.sin((phase * Math.PI * 2) / 18)
     const stride = Math.max(0, 1 - path * path)
     const x = 96 + path * 75
-    const bob = Math.sin(t * 6 + who.id) * 2 * stride
+    const bob = Math.sin(t * 6 + seed) * 2 * stride
     ctx.save()
     ctx.translate(x, 69 + bob)
     ctx.scale(Math.cos((phase * Math.PI * 2) / 18) < 0 ? -1 : 1, 1)
@@ -68,8 +69,8 @@ export function windowShadows(apt, y, h) {
     oval(-5, -6, 21, 20)
     oval(15, -1, 5, 6)
     oval(-5, 17, 8, 14)
-    if (who.id % 3 === 0) oval(-21, -20, 11, 11)
-    else if (who.id % 3 === 1) oval(-21, 19, 11, 34, 0.27)
+    if (seed % 3 === 0) oval(-21, -20, 11, 11)
+    else if (seed % 3 === 1) oval(-21, 19, 11, 34, 0.27)
     else oval(-18, 5, 12, 22)
     if (who.reading) {
       oval(16, 43, 19, 8, -0.6)
