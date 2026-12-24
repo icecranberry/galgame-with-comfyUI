@@ -996,8 +996,8 @@ async function saveCharDetail() {
 async function deleteChar() {
   const c = props.character
   if (!c) return
-  if (c.name === 'default') {
-    toastFn('默认角色不能删除', 'warning')
+  if (chat.characterDeleteBlockReason) {
+    toastFn(chat.characterDeleteBlockReason, 'warning')
     return
   }
   const ok = await confirmFn({
@@ -1006,8 +1006,12 @@ async function deleteChar() {
     okText: '删除', danger: true,
   })
   if (!ok) return
-  await api.deleteCharacter(c.id)
-  emit('deleted', c)
+  try {
+    await chat.deleteCharacter(c.id)
+    emit('deleted', c)
+  } catch (err) {
+    toastFn(err.message, 'error')
+  }
 }
 
 // ── 开关 — 即时持久化 ──

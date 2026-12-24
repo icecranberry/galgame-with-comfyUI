@@ -505,11 +505,11 @@ export const useChatStore = defineStore('chat', () => {
     return api.getRecentImages(id)
   }
 
-  async function deleteActiveCharacter() {
-    const id = activeCharId.value
-    const char = characters.value.find(c => c.id === id)
-    if (!id || char?.name === 'default') return
-    if (activeStream) throw new Error('角色正在回复，请稍后再删除')
+  const characterDeleteBlockReason = computed(() => characters.value.length > 1 ? '' : '酒馆至少需要保留一位角色')
+
+  async function deleteCharacter(id) {
+    if (characterDeleteBlockReason.value) throw new Error(characterDeleteBlockReason.value)
+    if (activeStream?.charId === id) throw new Error('角色正在回复，请稍后再删除')
     await api.deleteCharacter(id)
     writeChatRecovery(id, null)
     if (id === activeCharId.value) {
@@ -1228,5 +1228,5 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return { characters, activeCharId, messages, queuedReplies, visibleMessages, streaming, streamingContent, showTypingDots, memoryRecalling, hasMoreOlder, guesses, guessSourceRawId, dialogueRevision, responseComplete, lastSendError, failedTurn, retryFailedMessage, realtimeAffinity, affinityKey, activeChar, sidebarScrollSignal,
-    loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, cutFrom, generateCharacter, uploadAvatar, getRecentChatImages, deleteActiveCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
+    loadCharacters, togglePin, setCharacterFlag, setScheduleEnabled, loadMessages, reconcileGiftMessages, expandWindow, selectChar, setViewedChat, updateActiveCharacter, clearActiveMessages, undoLastRound, cutFrom, generateCharacter, uploadAvatar, getRecentChatImages, characterDeleteBlockReason, deleteCharacter, sendMessage, handleProactiveMessage, handleDelayedReply, bumpImageUrls, retryImage }
 })

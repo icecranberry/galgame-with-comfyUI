@@ -125,7 +125,7 @@
 
       <!-- 新手引导：仅剩默认助手时显示，点击前往酒馆创建角色 -->
       <div
-        v-if="chat.characters.length === 1"
+        v-if="chat.characters.length === 1 && chat.characters[0].name === 'default'"
         role="button"
         tabindex="0"
         class="char-onboard"

@@ -360,8 +360,8 @@
         <div class="sp-divider"></div>
 
         <!-- 删除角色 -->
-        <div role="button" tabindex="0" class="sp-btn sp-btn-danger" :class="{ 'is-disabled': deleting || chat.activeChar?.name === 'default' }" :aria-disabled="deleting || chat.activeChar?.name === 'default'"
-          :title="chat.activeChar?.name === 'default' ? '不能删除默认Agent' : ''" @click="deleteChar" @keydown.enter.prevent="deleteChar" @keydown.space.prevent="deleteChar">
+        <div role="button" tabindex="0" class="sp-btn sp-btn-danger" :class="{ 'is-disabled': deleteDisabled }" :aria-disabled="deleteDisabled"
+          :title="chat.characterDeleteBlockReason" @click="deleteChar" @keydown.enter.prevent="deleteChar" @keydown.space.prevent="deleteChar">
           <svg class="sp-btn-icon" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><path d="M512 179.2l390.4 627.2H128l384-627.2m0-64c-19.2 0-44.8 12.8-51.2 32l-390.4 627.2c-25.6 44.8 6.4 96 51.2 96H896c51.2 0 83.2-57.6 51.2-96l-384-627.2c-6.4-19.2-32-32-51.2-32z" fill="currentColor"/><path d="M512 640c-19.2 0-32-12.8-32-32v-192c0-19.2 12.8-32 32-32s32 12.8 32 32v192c0 19.2-12.8 32-32 32z" fill="currentColor"/><path d="M512 723.2m-32 0a32 32 0 1 0 64 0 32 32 0 1 0-64 0Z" fill="currentColor"/></svg>
           {{ deleting ? '删除中...' : '删除' + chat.activeChar?.display_name }}
         </div>
@@ -1127,6 +1127,7 @@ const showRelationGraph = ref(false)
 const detailModalRef = ref(null)
 const clearing = ref(false)
 const deleting = ref(false)
+const deleteDisabled = computed(() => deleting.value || !chat.activeChar || !!chat.characterDeleteBlockReason)
 
 // 关闭关系图后刷新详情中的关系数据
 watch(showRelationGraph, (val) => {
@@ -1494,9 +1495,8 @@ async function onCharSaved(c) {
   await chat.loadCharacters()
 }
 
-async function onCharDeleted(c) {
+function onCharDeleted() {
   showEditor.value = false
-  await chat.loadCharacters()
   router.push('/tavern')
 }
 
@@ -1524,18 +1524,26 @@ clearing.value = true
 try { await chat.clearActiveMessages() } catch (err) { toastFn(err.message, 'error') } finally { clearing.value = false }
 }
 
-// 设置面板中的删除角色（保留兼容）
+// 确认后只删除弹窗中显示的角色。
 async function deleteChar() {
-if (deleting.value || chat.activeChar?.name === 'default') return
-showSettings.value = false
-const ok = await confirmFn({
-title: '删除' + chat.activeChar?.display_name,
-message: `确定要删除角色「${chat.activeChar?.display_name}」吗？\n此操作不可恢复。`,
-okText: '删除', danger: true,
-})
-if (!ok) return
-deleting.value = true
-try { await chat.deleteActiveCharacter() } catch (err) { toastFn(err.message, 'error') } finally { deleting.value = false }
+  if (deleteDisabled.value) return
+  const character = chat.activeChar
+  showSettings.value = false
+  const ok = await confirmFn({
+    title: '删除' + character.display_name,
+    message: `确定要删除角色「${character.display_name}」吗？\n聊天记录和朋友圈内容也将一并删除。`,
+    okText: '删除', danger: true,
+  })
+  if (!ok) return
+  deleting.value = true
+  try {
+    await chat.deleteCharacter(character.id)
+    onCharDeleted()
+  } catch (err) {
+    toastFn(err.message, 'error')
+  } finally {
+    deleting.value = false
+  }
 }
 
 async function removeAvatar() {

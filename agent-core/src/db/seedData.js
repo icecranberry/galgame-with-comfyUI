@@ -145,20 +145,22 @@ export function seedAll(db) {
   }
   if (ruleCount > 0) console.log(`[seed] global_rules: ${ruleCount} rules seeded`);
 
-  // 3. 默认角色
-  const seedChar = db.prepare(
-    `INSERT OR IGNORE INTO characters (name, display_name, base_prompt, emotion_baseline, moments_disabled, proactive_disabled, events_disabled, avatar_path)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  let charCount = 0;
-  for (const ch of DEFAULT_CHARACTERS) {
-    const result = seedChar.run(
-      ch.name, ch.display_name, ch.base_prompt, ch.emotion_baseline,
-      ch.moments_disabled, ch.proactive_disabled, ch.events_disabled, ch.avatar_path
+  // 3. 仅在酒馆为空时初始化角色，避免重启时恢复已删除的默认助手。
+  if (!db.prepare('SELECT 1 FROM characters LIMIT 1').get()) {
+    const seedChar = db.prepare(
+      `INSERT OR IGNORE INTO characters (name, display_name, base_prompt, emotion_baseline, moments_disabled, proactive_disabled, events_disabled, avatar_path)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    if (result.changes > 0) charCount++;
+    let charCount = 0;
+    for (const ch of DEFAULT_CHARACTERS) {
+      const result = seedChar.run(
+        ch.name, ch.display_name, ch.base_prompt, ch.emotion_baseline,
+        ch.moments_disabled, ch.proactive_disabled, ch.events_disabled, ch.avatar_path
+      );
+      charCount += result.changes;
+    }
+    if (charCount > 0) console.log(`[seed] characters: ${charCount} character(s) seeded`);
   }
-  if (charCount > 0) console.log(`[seed] characters: ${charCount} character(s) seeded`);
 
   // 4. 默认助手好感度 100
   const defaultChar = db.prepare(`SELECT id FROM characters WHERE name = 'default'`).get();

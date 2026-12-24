@@ -306,39 +306,47 @@
         </div>
       </Transition>
       <Transition name="recruit-step" mode="out-in">
-            <!-- 步骤 0：输入描述 -->
-      <div v-if="recruit.step === 'input'" key="input" class="modal-content-section" style="position:relative">
-              <p class="modal-hint">描述你想招募的角色——可以是知名 IP 角色（尽可能输入全名+IP），也可以是原创设定。</p>
-              <linshe-input
-                type="textarea"
-                v-model="recruit.desc"
-                data-modal-autofocus
-                class="recruit-textarea"
-                rows="4"
-                placeholder="例：安比·德玛拉（绝区零）/ 流萤，星穹铁道/ 御坂美琴《某科学的超电磁炮》/ 傲娇的猫娘女仆 / 金发双马尾大小姐，品学兼优，爱好摇滚，穿着涩谷辣妹风"
-                :disabled="recruit.loading"
-                @keydown.enter.exact="doGenerate"
-              />
-              <div class="modal-actions">
-                <label class="import-card-btn" :class="{ disabled: recruit.loading }" title="导入酒馆ai角色卡">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                  <span>导入酒馆ai角色卡</span>
-                  <input ref="cardInputRef" type="file" accept=".png,.json,image/png,application/json" :disabled="recruit.loading" @change="onCardSelected" hidden />
-                </label>
-                <linshe-button variant="secondary" @click="closeRecruit">取消</linshe-button>
-                <linshe-button
-                  variant="primary"
-                  :disabled="!recruit.desc.trim() || recruit.loading"
-                  @click="doGenerate"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z" /></svg>
-                  {{ recruit.loading ? '正在酒馆招募...' : '招募角色' }}
-                </linshe-button>
+        <!-- 步骤 0：输入描述 -->
+        <div v-if="recruit.step === 'input'" key="input" class="modal-content-section" style="position:relative">
+          <p id="recruit-hint" class="modal-hint">只需写下名字，酒馆便会替你发出招募帖。也可以说说你想遇见怎样的伙伴。</p>
+          <linshe-input
+            type="textarea"
+            v-model="recruit.desc"
+            data-modal-autofocus
+            class="recruit-textarea"
+            rows="4"
+            aria-label="想招募的角色名字或描述"
+            aria-describedby="recruit-hint"
+            placeholder="例：安比·德玛拉（绝区零）/ 流萤，星穹铁道/ 御坂美琴《某科学的超电磁炮》/ 傲娇的猫娘女仆 / 金发双马尾大小姐，品学兼优，爱好摇滚，穿着涩谷辣妹风"
+            :disabled="recruit.loading"
+            @keydown.enter.exact="doGenerate"
+          />
+          <div class="modal-actions recruit-actions">
+            <div class="recruit-import">
+              已有sillytraven角色卡？
+              <linshe-button
+                variant="link" size="sm" touch-target :disabled="recruit.loading"
+                title="导入 SillyTavern 角色卡（PNG / JSON）" aria-label="直接导入角色卡"
+                @click="cardPicker?.querySelector('input')?.click()"
+              >直接导入</linshe-button>
+              <div ref="cardPicker" hidden>
+                <linshe-input type="file" accept=".png,.json,image/png,application/json" :disabled="recruit.loading" @change="onCardSelected" />
               </div>
-<div v-if="recruit.error" class="gen-error">{{ recruit.error }}</div>
-              <!-- 招募加载遮罩 -->
-              <RecruitScanOverlay v-if="recruit.loading" :text="loadingTip" />
             </div>
+            <div class="modal-actions-right">
+              <linshe-button
+                variant="primary"
+                :disabled="!recruit.desc.trim() || recruit.loading"
+                @click="doGenerate"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z" /></svg>
+                {{ recruit.loading ? '正在酒馆招募...' : '招募角色' }}
+              </linshe-button>
+            </div>
+          </div>
+          <div v-if="recruit.error" class="gen-error">{{ recruit.error }}</div>
+          <RecruitScanOverlay v-if="recruit.loading" :text="loadingTip" />
+        </div>
 
             <!-- 步骤 1：预览确认 -->
       <div v-else-if="recruit.step === 'preview'" key="preview" class="modal-content-section" style="position:relative">
@@ -615,7 +623,7 @@
       :character="detailChar"
       @close="closeCharDetail"
       @saved="onCharSaved"
-      @deleted="onCharDeleted"
+      @deleted="closeCharDetail"
       @open-avatar-editor="openCharAvatarEditor"
       @remove-avatar="removeCharAvatar"
       @open-relation-graph="openRelationGraph"
@@ -1273,16 +1281,16 @@ async function confirmRecruit() {
   }
 }
 
-const cardInputRef = ref(null)
+const cardPicker = ref(null)
 
 async function onCardSelected(e) {
-  const file = e.target.files && e.target.files[0]
+  const file = e.target.files?.[0]
   if (!file) return
+  e.target.value = ''
   if (recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine.value) return
   const version = ++recruitVersion
   if (file.size > 7 * 1024 * 1024) {
     recruit.error = '角色卡文件过大（>7MB），请使用更小的文件'
-    e.target.value = ''
     return
   }
   recruit.loading = true
@@ -1321,7 +1329,6 @@ async function onCardSelected(e) {
     if (version === recruitVersion) {
       recruit.loading = false
       stopLoadingTips()
-      if (cardInputRef.value) cardInputRef.value.value = ''
     }
   }
 }
@@ -1703,12 +1710,6 @@ async function onCharSaved(c) {
   await chat.loadCharacters()
   const updated = chat.characters.find(x => x.id === c.id)
   if (updated) detailChar.value = updated
-}
-
-async function onCharDeleted(c) {
-  detailVisible.value = false
-  detailChar.value = null
-  await chat.loadCharacters()
 }
 
 function openRelationGraph(c) {
@@ -2732,7 +2733,7 @@ onMounted(async () => {
   background: var(--text-primary);
 }
 
-.modal-hint { font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.5; }
+.modal-hint { font-size: var(--fs-base); color: var(--text-secondary); margin: 0 0 14px; line-height: 1.5; }
 
 .modal-actions {
   display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;
@@ -2750,30 +2751,16 @@ onMounted(async () => {
 }
 
 .recruit-textarea { width: 100%; min-height: 80px; }
-.import-card-btn {
-  display: inline-flex;
+.recruit-actions {
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+}
+.recruit-import {
+  display: flex;
+  align-items: center;
   margin-right: auto;
-  padding: 7px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
-}
-.import-card-btn:hover {
-  background: rgba(var(--accent-rgb), 0.1);
-  border-color: var(--accent);
-}
-.import-card-btn.disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  pointer-events: none;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 
 .gen-error { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255,77,79,0.06); color: var(--danger); font-size: 13px; white-space: pre-wrap; line-height: 1.5; }

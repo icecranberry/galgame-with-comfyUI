@@ -700,9 +700,11 @@ router.get('/:id/reaction-assets', (req, res) => {
 router.delete('/:id', async (req, res, next) => {
   const { removeCharacterNpcProfile } = await import('../services/town/townService.js');
   const db = getDb();
-  const char = db.prepare('SELECT id, name, avatar_path FROM characters WHERE id = ?').get(req.params.id);
+  const char = db.prepare('SELECT id, avatar_path FROM characters WHERE id = ?').get(req.params.id);
   if (!char) return res.status(404).json({ error: 'Character not found' });
-  if (char.name === 'default') return res.status(400).json({ error: '不能删除默认Agent' });
+  if (!db.prepare('SELECT 1 FROM characters WHERE id <> ? LIMIT 1').get(char.id)) {
+    return res.status(400).json({ error: '酒馆至少需要保留一位角色' });
+  }
   if (getActivePrivateChat(char.id)) return res.status(409).json({ error: '角色正在回复，请稍后再删除' });
 
   const conversationId = `char_${char.id}`;
@@ -743,8 +745,8 @@ router.delete('/:id', async (req, res, next) => {
     db.prepare(`DELETE FROM moment_comments WHERE author_type = 'character' AND author_id = ?`).run(char.id);
     db.prepare(`DELETE FROM moment_posts WHERE character_id = ?`).run(char.id);
 
-    // 3. 删除头像文件
-    if (char.avatar_path) {
+    // 3. 只清理上传的头像，默认助手的静态头像不属于用户文件。
+    if (char.avatar_path?.startsWith('/avatars/')) {
       const __filename = fileURLToPath(import.meta.url);
       const projectRoot = path.dirname(path.dirname(path.dirname(__filename)));
       const avatarFile = path.join(projectRoot, 'data', 'avatars', path.basename(char.avatar_path));
