@@ -24,12 +24,13 @@ import {
 } from './atelier.js'
 import { crownProp } from './toyArchitecture.js'
 import { lighting, stage, pawn } from './tabletop.js'
-import { sculptDie } from './dice.js'
+import { dieGeometry } from './dice.js'
 import { WaterMotion } from './waterMotion.js'
-import { bakeMiniatures, updateMiniatures } from './miniatureMotion.js'
+import { bakeMiniatures, updateMiniatures, SCENERY_LAYER, setSceneryLayer } from './miniatureMotion.js'
+import { MobileBoardCache } from './mobileBoardCache.js'
 import { paintTileTexture, tilePrintKey } from './tileArtwork.js'
 import { labelOccluders, tileLabelLayout } from './tileLabelLayout.js'
-import { viewFrame, pawnSlot, cameraAim, boardPixelRatio } from './boardView.js'
+import { viewFrame, pawnSlot, cameraAim, boardPixelRatio, touchAim } from './boardView.js'
 
 const up = new T.Vector3(0, 1, 0)
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -113,7 +114,13 @@ export class Stage3D {
     this.composer.addPass(this.outputPass)
 
     this.light = lighting(this.renderer, this.scene)
-    this.a = new Atelier(this.maxAnisotropy, draw)
+    for (const child of this.scene.children) {
+      if (child.isLight) child.layers.enable(SCENERY_LAYER)
+    }
+    this.a = new Atelier(this.maxAnisotropy, () => {
+      if (this.boardCache) this.boardCache.dirty = true
+      draw()
+    })
     this.staticBoard = stage(this.a, this.scene)
     this.water = new WaterMotion(this.scene)
     this.gardenTime = 0
@@ -139,6 +146,7 @@ export class Stage3D {
 
     this.focusPoint = { x: 0, z: 0, zoom: 1 }
     this.ray = new T.Raycaster()
+    this.ray.layers.enable(SCENERY_LAYER)
     this.v = new T.Vector3()
     this.shadowMap = contactMap()
     this.shadowMat = new T.MeshBasicMaterial({
@@ -197,7 +205,8 @@ export class Stage3D {
     this.pin = this.overlay('vm-player-pin')
     this.pin.textContent = '♛ 我'
 
-    this.dice = [sculptDie(0), sculptDie(1)]
+    const enamel = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.035, roughness: 0.29 })
+    this.dice = [new T.Mesh(undefined, enamel), new T.Mesh(undefined, enamel)]
     this.diceShadows = this.dice.map((die, i) => {
       die.castShadow = die.receiveShadow = true
       die.position.set(i ? 0.57 : -0.72, parkTop + 0.349, i ? 0.3 : -0.18)
@@ -335,10 +344,11 @@ export class Stage3D {
     token.scale = 1
     this.pawns.push(token)
   }
-  animate(target, props) {
+  animate(target, props, complete) {
     if (reduced()) {
       const { duration, ease, overwrite, delay, ...values } = props
       Object.assign(target, values)
+      complete?.()
       this.draw()
       return
     }
@@ -349,18 +359,26 @@ export class Stage3D {
         this.renderer.shadowMap.needsUpdate = true
         this.draw()
       },
-      onComplete: () => this.tweens.delete(tween),
+      onComplete: () => {
+        this.tweens.delete(tween)
+        complete?.()
+      },
       onInterrupt: () => this.tweens.delete(tween),
     })
     this.tweens.add(tween)
   }
   bounce(model) {
-    if (!model || reduced()) return
+    if (!model?.children.length || reduced()) return
     gsap.killTweensOf(model.scale)
+    setSceneryLayer(model, false)
+    if (this.boardCache) this.boardCache.dirty = true
     model.scale.set(1.05, 0.8, 1.05)
     model.position.y = lotTop + 0.16
     this.animate(model.position, { y: lotTop, duration: 0.4, ease: 'bounce.out' })
-    this.animate(model.scale, { x: 1, y: 1, z: 1, duration: 0.43, ease: 'back.out(2.5)' })
+    this.animate(model.scale, { x: 1, y: 1, z: 1, duration: 0.43, ease: 'back.out(2.5)' }, () => {
+      setSceneryLayer(model, true)
+      if (this.boardCache) this.boardCache.dirty = true
+    })
   }
   clearLotProps(lot) {
     if (lot.steam) {
@@ -389,6 +407,7 @@ export class Stage3D {
       const steamOrigin = lot.model.userData.steamOrigin
       const crownAnchor = lot.model.userData.crownAnchor
       bakeMiniatures(this.a, lot.model)
+      if (this.boardCache) this.boardCache.dirty = true
       lot.roofHeight = 0
       if (owned) {
         for (const mesh of lot.model.children) {
@@ -516,6 +535,7 @@ export class Stage3D {
     token.ring.scale.set(0.35 * size, 0.33 * size, 1)
     token.hit.userData.hit.tile = tile
     this.renderer.shadowMap.needsUpdate = true
+    return token.group.position
   }
   land(seat) {
     const p = this.pawns[seat]
@@ -527,12 +547,23 @@ export class Stage3D {
     this.pulse.visible = true
     this.draw()
   }
-  resize(w, h, scoresBottom) {
+  resize(w, h, scoresBottom, layout, manualAim) {
+    const resized = w !== this.w || h !== this.h || layout !== this.frame?.layout
+    if (!this.frame || Boolean(layout) !== Boolean(this.frame.layout)) {
+      // Keep the pip centres on the grid, without spending 46k triangles
+      // on two dice that are only a few dozen pixels across on phones.
+      this.dice.forEach((die, i) => {
+        die.geometry.dispose()
+        die.geometry = dieGeometry(i, layout ? 24 : 44)
+        this.diceShadows[i].scale.set(layout ? 1.34 : 0.89, layout ? 1.18 : 0.8, 1)
+      })
+    }
     this.w = w
     this.h = h
-    this.frame = viewFrame(w, h, scoresBottom)
+    this.frame = viewFrame(w, h, scoresBottom, layout)
     const tall = this.frame.tall
-    Object.assign(this.focusPoint, cameraAim(this.focused, this.inspected, tall))
+    gsap.killTweensOf(this.focusPoint)
+    Object.assign(this.focusPoint, manualAim || cameraAim(this.focused, this.inspected, tall))
     this.staticBoard.userData.faceCamera?.(tall)
     this.lots.forEach((lot) => {
       lot.model.rotation.y = tall ? Math.PI / 2 : 0
@@ -540,21 +571,43 @@ export class Stage3D {
     const [wx, wz] = lotPlace(14)
     this.wheel.position.set(wx + (tall ? 0.05 : 0), lotTop + 0.88, wz + (tall ? 0 : 0.05))
     this.wheel.rotation.y = tall ? Math.PI / 2 : 0
-    const dpr = boardPixelRatio(w,h)
-    this.renderer.setPixelRatio(dpr)
-    this.renderer.setSize(w, h, false)
-    this.composer.setPixelRatio(dpr)
-    this.composer.setSize(w, h)
+    const dpr = boardPixelRatio(w, h)
+    if (resized || dpr !== this.dpr) {
+      this.dpr = dpr
+      this.renderer.setDrawingBufferSize(w, h, dpr)
+      this.boardCache?.dispose()
+      this.boardCache = null
+      if (layout) {
+        // Use the canvas' own MSAA on phones, without the two multisampled
+        // HDR composer buffers or the extra full-screen output pass.
+        this.composer.setSize(1, 1)
+        this.camera.layers.disable(SCENERY_LAYER)
+        const overview = this.camera.clone()
+        this.placeCamera(overview, { x: 0, z: 0, zoom: 1 })
+        this.boardCache = new MobileBoardCache(this.renderer, this.scene, overview, w, h, this.frame.elevation)
+      } else {
+        this.camera.layers.enable(SCENERY_LAYER)
+        this.composer.setPixelRatio(dpr)
+        this.composer.setSize(w, h)
+        this.renderer.shadowMap.needsUpdate = true
+      }
+    }
     this.cameraFrame()
     if (this.state) {
       this.updateTileTextures()
       this.state.players.forEach((p, i) => this.setPawn(i, p.position))
     }
   }
-  cameraFrame() {
-    const { unit, yaw, elevation, centerY } = this.frame,
-      { zoom, x, z } = this.focusPoint,
-      cam = this.camera
+  navigate(from, to) {
+    this.inspected = null
+    gsap.killTweensOf(this.focusPoint)
+    const aim = touchAim(this.frame, this.frame.yaw, this.w, this.focusPoint, from, to)
+    Object.assign(this.focusPoint, aim)
+    this.draw()
+    return aim
+  }
+  placeCamera(cam, { zoom, x, z }) {
+    const { unit, yaw, elevation, centerY } = this.frame
     const pixels = unit * zoom
     cam.left = -this.w / (2 * pixels)
     cam.right = -cam.left
@@ -568,7 +621,11 @@ export class Stage3D {
     cam.lookAt(x, 0, z)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
-    this.pixelScale = pixels
+    return pixels
+  }
+  cameraFrame() {
+    const cam = this.camera, { yaw } = this.frame
+    this.pixelScale = this.placeCamera(cam, this.focusPoint)
     this.pawns.forEach((token) => {
       token.group.rotation.y = yaw
       if (token.badge) token.badge.quaternion.setFromAxisAngle(up, -yaw).multiply(cam.quaternion)
@@ -639,7 +696,14 @@ export class Stage3D {
       )
     })
   }
-  render(time) {
+  beginFollow() {
+    gsap.killTweensOf(this.focusPoint)
+    this.focused = this.inspected = null
+    const { x, z, zoom } = this.focusPoint
+    return { x, z, zoom }
+  }
+  render(time, followAim, animating) {
+    if (followAim) Object.assign(this.focusPoint, followAim)
     if (document.hidden) return false
     this.cameraFrame()
     let active = false
@@ -697,7 +761,10 @@ export class Stage3D {
       this.pulse.visible = t < 1
       active ||= t < 1
     }
-    this.composer.render()
+    if (this.boardCache) {
+      this.boardCache.adjustResolution(this.renderer, time, animating || followAim?.zoom > 1)
+      this.boardCache.render(this.renderer, this.scene, this.camera)
+    } else this.composer.render()
     this.accessories()
     if (!isReduced && !active && !this.occluded && !document.hidden && !this.waterTimer) {
       this.waterTimer = setTimeout(() => {
@@ -822,6 +889,7 @@ export class Stage3D {
     })
     this.renderPass.dispose()
     this.outputPass.dispose()
+    this.boardCache?.dispose()
     this.composer.dispose()
     this.targetBuffer.dispose()
     this.shadowMap.dispose()

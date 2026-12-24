@@ -46,7 +46,7 @@ const dots = {
   ],
 }
 
-export function sculptDie(enamel) {
+export function dieGeometry(enamel, cuts) {
   const positions = [],
     colors = [],
     indices = []
@@ -58,8 +58,7 @@ export function sculptDie(enamel) {
   const shell = new T.Color(colorful ? '#fff9df' : '#fffaf0'),
     bevel = new T.Color('#984848'),
     tint = new T.Color()
-  const cuts = 44,
-    radius = 0.071,
+  const radius = 0.071,
     flat = HALF - radius
   for (const { value, axis } of axes) {
     const ink = new T.Color(colorful ? pipColors[value - 1] : '#d94a49')
@@ -94,10 +93,7 @@ export function sculptDie(enamel) {
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return new T.Mesh(
-    geometry,
-    new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.035, roughness: 0.29 }),
-  )
+  return geometry
 }
 const upward = new T.Vector3()
 function top(rotation) {

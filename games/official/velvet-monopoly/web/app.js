@@ -70,7 +70,7 @@
     busy = false
   let inspecting = false
   let aiFast = false
-  const compactBoard = matchMedia('(max-width: 680px) and (orientation: portrait)')
+  const compactBoard = matchMedia('(max-width: 820px) and (orientation: portrait), (max-height: 540px) and (orientation: landscape)')
   let drag = null,
     charge = null,
     suppressClick = false,
@@ -219,6 +219,9 @@
     const viewKey = kind === 'decision' ? [kind, state.decision.kind, state.decision.turns].join('|') :
       kind === 'finale' ? kind + '|' + settleTargetSeat : kind
     const sectionChanged = !replacing && !overlay.hidden && viewKey !== dialog.dataset.viewKey
+    const scrollArea = kind === 'finale' ? '.victory-ledger' : '.dialog-body'
+    const samePage = !overlay.hidden && !replacing && (!sectionChanged || kind === 'finale')
+    const scrollTop = samePage ? dialog.querySelector(scrollArea)?.scrollTop : 0
     if (overlay.hidden) lastFocus = document.activeElement
     ++dialogToken
     clearTimeout(timer)
@@ -242,6 +245,8 @@
       '</h2></header><div class="dialog-body">' +
       content +
       '</div>'
+    if (scrollTop) dialog.querySelector(scrollArea).scrollTop = scrollTop
+    if (!samePage) dialog.scrollTop = 0
     const frame = dialog.querySelector('[data-standing-seat]')
     if (frame) {
       if (previousFrame?.dataset.standingSeat === frame.dataset.standingSeat)
@@ -350,7 +355,7 @@
       '邀请入席',
       'GUEST LIST',
       '<p>选择第 ' +
-        i +
+        (i + 1) +
         ' 席的来客。已入席的来客可交换座位。</p><div class="roster-list">' +
         cards +
         '</div>',
@@ -451,6 +456,12 @@
       scene = new window.VelvetMonopolyScene($('scene'), {
         onHover: hover,
         onPick: pick,
+        canNavigate: () => !busy && !panel && !drag && !charge && !switching,
+        onNavigate: (zoomed) => {
+          if (inspecting === zoomed) return
+          inspecting = zoomed
+          setZoomLabel()
+        },
         onImpact: (s) => audio.play('dice', s),
         onStep: () => audio.play('step'),
       })
@@ -522,7 +533,7 @@
       (collared ? '<em class="collar-tag">项圈</em>' : '')
     return `<button class="score${state.turn === i ? ' active' : ''}${i === 0 ? ' is-me' : ''}" style="--seat-color:${colors[i]}" data-action="seat" data-id="${i}" aria-current="${i === state.turn}" aria-label="${name}，位于${square}，现金 ${money(p.cash)}，地契 ${ownedCount} 处，总资产 ${money(E.netWorth(state, i) + p.debt)}，衣着防线 ${p.attireLevel} 层，羞耻度 ${p.shame}%">
       <span class="headshot"><img src="${esc(portrait(p, i))}" alt="">${i === 0 ? '<i>我</i>' : ''}</span>
-      <span class="identity"><span class="seat-heading"><strong>${name}</strong><span class="where" title="当前所在格">${square}</span></span><span class="balance">${money(p.cash)}</span><small class="estate">产 ${money(E.netWorth(state, i) + p.debt)} · ${ownedCount}契${flags ? ' <span class="seat-flags">' + flags + '</span>' : ''}</small>
+      <span class="identity"><span class="seat-heading"><strong>${name}</strong><span class="where" title="当前所在格">${square}</span></span><span class="balance">${money(p.cash)}</span><small class="estate"><span class="estate-total">产 ${money(E.netWorth(state, i) + p.debt)} · ${ownedCount}契</span>${flags ? ' <span class="seat-flags">' + flags + '</span>' : ''}</small>
       <span class="tracks" title="衣着防线 ${p.attireLevel}/4 · 羞耻度 ${p.shame}%"><span class="clothes">${shirts}</span><span class="defense-count">防 ${p.attireLevel}/4</span><i class="track-icon heart" aria-hidden="true"></i><span class="pressure" style="--shame:${p.shame}%"><i></i></span><small>${p.shame}%</small></span></span></button>`
   }
   function myDistrictHoldings() {
@@ -801,7 +812,7 @@
     $('round').textContent = '第 ' + state.round + ' / ' + state.roundLimit + ' 轮'
     $('scores').innerHTML = state.players.map(scoreCard).join('')
     drawTurnStage()
-    if (inspecting) scene.inspect(state.players[0].position)
+    if (inspecting && !scene.manualAim) scene.inspect(state.players[0].position)
     const hand = state.players[0].hand
     $('hand').innerHTML = hand
       .map((id, i) => {
@@ -865,7 +876,11 @@
       if (panel) await closePanel(true)
       if (at !== epoch) return
       const speed = aiFast && next.turn ? 2 : 1
-      await Promise.all(moved.map(({ seat, from, to }) => scene.transfer(seat, from, to, { fast: !!next.turn, speed })))
+      // A swap moves two pawns together, but only one can steer the camera.
+      const lead = moved.find(({ seat }) => seat === next.turn) || moved[0]
+      await Promise.all(moved.map(({ seat, from, to }) =>
+        scene.transfer(seat, from, to, { fast: !!next.turn, speed, follow: seat === lead.seat }),
+      ))
     } finally {
       if (at === epoch) {
         busy = false
@@ -881,8 +896,10 @@
       p = state.players[i]
     el.innerHTML = '<img alt="" src="' + esc(portrait(p, i)) + '"><span>' + esc(line.slice(0, 56)) + '</span>'
     el.hidden = false
-    el.style.left = Math.max(5, Math.min(innerWidth - el.offsetWidth - 8, point.x + 10)) + 'px'
-    el.style.top = Math.max(95, Math.min(innerHeight - 120, point.y - el.offsetHeight - 17)) + 'px'
+    const board = $('scene').getBoundingClientRect()
+    el.style.left = Math.max(board.left + 5, Math.min(board.right - el.offsetWidth - 8, point.x + 10)) + 'px'
+    el.style.top = Math.max(board.top + (compactBoard.matches ? 6 : 95),
+      Math.min(board.bottom - el.offsetHeight - 8, point.y - el.offsetHeight - 17)) + 'px'
     clearTimeout(speechTimer)
     speechTimer = setTimeout(() => {
       el.hidden = true
@@ -1024,6 +1041,11 @@
   }
   async function roll(power, restoring = false) {
     if (busy || panel || switching || !state || (!restoring && state.phase !== 'ready')) return
+    if (inspecting && (compactBoard.matches || scene.manualAim)) {
+      inspecting = false
+      setZoomLabel()
+      scene.inspect(null)
+    }
     busy = true
     const at = epoch
     try {
@@ -1348,7 +1370,7 @@
             : d.kind === 'auction'
               ? 'VELVET AUCTION'
               : 'TOWN SQUARE'
-    scene.focus(Number.isInteger(d.tile) ? d.tile : null)
+    if (!compactBoard.matches) scene.focus(Number.isInteger(d.tile) ? d.tile : null)
     audio.mood(deal || dareActor)
     audio.heartbeat = (deal || dareActor || photo || d.kind === 'moment') &&
       [tenant, facePlayer].some((actor) => actor && (actor.attireLevel <= 1 || actor.shame >= 75))
@@ -1481,7 +1503,9 @@
       money(p.debt) +
       '</span><span>净资产 ' +
       money(E.netWorth(state, i)) +
-      '</span></div>'
+        '</span>' +
+        (compactBoard.matches ? '<span>位置 ' + esc(state.tiles[p.position].name) + '</span>' : '') +
+        '</div>'
     const track =
       '<div class="track-stats"><span class="track-icon gem" aria-hidden="true"></span>衣着防线 ' +
       p.attireLevel +
@@ -1562,6 +1586,7 @@
       '棋桌规则',
       'HOUSE RULES',
       '<ol class="rules-list"><li><b>28 格环岛。</b> 快捷局 10 轮，标准局 18 轮。每个街区有 3 张地契，集齐后租金按 1.5 倍收取。点击自己的铭牌可查看各街区的持有进度。</li>' +
+        (compactBoard.matches ? '<li><b>查看棋盘。</b>双指缩放，放大后用一根手指拖动。轻点地块查看详情，点工具栏的全景按钮复位。</li>' : '') +
         '<li><b>道具与补牌。</b> 每回合掷骰前可主动打一张。经过起点可补牌。每隔三轮，轮到自己行动时若手牌不足两张，再补一张。迷雾封牌期间可用免单披肩解除封锁。</li>' +
         '<li><b>关门议价。</b> 房主可主动开价。你可以接约、反议价或照价结账，每笔最多谈三轮。预设条款在羞耻达到 70 时额外减租 10 个百分点。自拟条款按具体动作与双方状态裁定，最高减租 85%，落印后才结算。</li>' +
         '<li><b>防线与追光。</b> 防线归零后无法继续用衣物抵债，高租金可改用留影、亲密互动或项圈。自己回合开始时若羞耻满格，道具暂封一轮并回落至 80%，仍可掷骰或用披肩。</li>' +
@@ -2101,7 +2126,9 @@
         '</p></div>' +
         (options.length
           ? '<div class="choice-grid">' +
-            options.map((t) => button('cast-card', t.label, t.value)).join('') +
+            options.map((t) => compactBoard.matches && t.kind === 'steps'
+              ? button('cast-card', t.value + ' 格', t.value, state.tiles[(state.players[0].position + t.value) % state.tiles.length].name)
+              : button('cast-card', t.label, t.value)).join('') +
             '</div>'
           : '<p class="empty">本轮没有符合条件的目标，可保留此牌。</p>'),
     )
@@ -2245,7 +2272,7 @@
         return closePanel()
       }
       case 'zoom': {
-        if (!state || !scene) break
+        if (!state || !scene || (busy && compactBoard.matches)) break
         inspecting = !inspecting
         setZoomLabel()
         scene.inspect(inspecting ? state.players[0].position : null)
@@ -2318,6 +2345,7 @@
         drawTurnStage()
         break
       case 'focus-tile': {
+        if (scene?.followAim) break
         const tid = Number(id)
         if (panel && !['decision', 'finale'].includes(panel)) await closePanel(true)
         if (scene && Number.isInteger(tid)) {
@@ -2398,6 +2426,10 @@
   compactBoard.addEventListener('change', () => {
     stageCollapsed = compactBoard.matches
     if (state) draw()
+  })
+  window.addEventListener('resize', () => {
+    $('speech').hidden = true
+    $('tile-tip').hidden = true
   })
   document.addEventListener('click', (e) => {
     const el = e.target.closest('button[data-action]')

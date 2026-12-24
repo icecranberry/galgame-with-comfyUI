@@ -11,14 +11,44 @@ export function cameraAim(focused, inspected, tall) {
   return { x, z, zoom: tall ? 3.2 : 2.15 }
 }
 
-export function viewFrame(w, h, scoresBottom = 0) {
-  const tall = w / h < 0.94
+// Blend the projected offset along with magnification, so the landing square
+// travels straight back to its overview position without overshooting.
+export function blendAim(from, to, progress) {
+  const t = progress * progress * (3 - 2 * progress)
+  const a = (1 - t) * from.zoom, b = t * to.zoom
+  return {
+    x: (a * from.x + b * to.x) / (a + b),
+    z: (a * from.z + b * to.z) / (a + b),
+    zoom: a + b,
+  }
+}
+
+export function pawnFollow(start, tall, fast, speed) {
+  // Keep more of the route visible during fast AI turns. Track the footprint
+  // only, damping the small side-to-side shifts as pawns share squares.
+  const strength = fast ? (speed > 1 ? 0.48 : 0.72) : 1
+  const zoom = 1 + (tall ? 0.95 : 0.72) * strength
+  const center = 0.54 + 0.36 * strength
+  const approach = fast ? 200 / Math.sqrt(speed) : 260
+  let x, z, previous
+  return (position, elapsed) => {
+    const weight = previous == null ? 1 : 1 - Math.exp(-(elapsed - previous) / 48)
+    previous = elapsed
+    x = (x ?? position.x) * (1 - weight) + position.x * weight
+    z = (z ?? position.z) * (1 - weight) + position.z * weight
+    return blendAim(start, { x: x * center, z: z * center, zoom }, Math.min(1, elapsed / approach))
+  }
+}
+
+export function viewFrame(w, h, scoresBottom = 0, layout = '') {
+  // On phones the canvas already occupies only the area between the controls.
+  const tall = layout ? layout === 'portrait' : w / h < 0.94
   const yaw = (tall ? Math.PI / 2 : 0) + (6.5 * Math.PI) / 180
   const elevation = ((tall ? 55 : 42) * Math.PI) / 180
-  const top = tall
+  const top = layout ? 4 : tall
     ? Math.min(110, h * 0.13)
     : Math.min(h * 0.31, Math.max(Math.min(104, h * 0.126), scoresBottom + 24 + h * 0.014))
-  const bottom = tall ? Math.min(118, h * 0.145) : Math.min(108, h * 0.125)
+  const bottom = layout ? 4 : tall ? Math.min(118, h * 0.145) : Math.min(108, h * 0.125)
   // Fit both the playable plateau and the deeper front cliff. The latter may
   // extend below the control band, but its rocky silhouette stays within frame.
   const sy = Math.sin(yaw),
@@ -35,20 +65,39 @@ export function viewFrame(w, h, scoresBottom = 0) {
   const highest = Math.min(...skyline)
   const lawn = Math.max(...coast.map(([x, z]) => vertical(x, 0.459, z)))
   const rock = Math.max(...coast.map(([x, z]) => vertical(x * 0.96, -2.05, z * 0.96)))
-  const footMargin = Math.max(10, h * 0.017)
-  const unit = Math.min(
+  const footMargin = layout ? 4 : Math.max(10, h * 0.017)
+  const unit = Math.max(0.01, Math.min(
     (w * 0.485) / halfWidth,
     (h - top - bottom) / (lawn - highest),
     (h - top - footMargin) / (rock - highest),
-  )
+  ))
   const lowOrigin = top - highest * unit
   const highOrigin = Math.min(h - bottom - lawn * unit, h - footMargin - rock * unit)
   return {
     tall,
+    layout,
     yaw,
     elevation,
     unit,
     centerY: (lowOrigin + highOrigin) / 2,
+  }
+}
+
+// Unproject the pinch midpoint onto the track. The flat renderer has no yaw offset.
+export function touchAim(frame, yaw, width, aim, from, to) {
+  const zoom = Math.max(1, Math.min(4, aim.zoom * to.span / from.span))
+  const dx = ((from.x - width / 2) / aim.zoom - (to.x - width / 2) / zoom) / frame.unit
+  const dy = ((from.y - frame.centerY) / aim.zoom - (to.y - frame.centerY) / zoom) /
+    (frame.unit * Math.sin(frame.elevation))
+  const c = Math.cos(yaw), s = Math.sin(yaw)
+  const limit = (value, extent) => {
+    const bound = extent * Math.min(1, zoom - 1)
+    return Math.max(-bound, Math.min(bound, value))
+  }
+  return {
+    x: limit(aim.x + dx * c + dy * s, W * 4.5),
+    z: limit(aim.z - dx * s + dy * c, D * 4.8),
+    zoom,
   }
 }
 

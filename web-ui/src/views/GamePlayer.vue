@@ -1,6 +1,6 @@
 <template>
   <main class="game-theme game-player" :class="{ 'is-leaving': leaving }">
-    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" @load="syncHoloInsets" :title="game.name" :allow="isOfficialTavern() || isParallelLife() || game.source === 'official' && game.id === 'holo-card-arena' ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
+    <iframe v-if="game && !error" :key="frameRevision" ref="frame" :src="game.entryUrl" @load="syncGameInsets" :title="game.name" :allow="isOfficialTavern() || isParallelLife() || game.source === 'official' && game.id === 'holo-card-arena' ? 'autoplay' : undefined" :inert="Boolean(picturePreview)" sandbox="allow-scripts" referrerpolicy="same-origin" />
     <div v-if="error || game?.source !== 'official' || !['trpg-simulator', 'midnight-tavern', 'parallel-life', 'velvet-monopoly', 'holo-card-arena'].includes(game?.id)" class="game-exit"><GameAction variant="quiet" compact @click="exit">← 游戏馆</GameAction></div>
     <div v-if="error" class="game-error" role="alert">{{ error }}</div>
   </main>
@@ -60,12 +60,14 @@ const isOfficialTavern = () => game.value?.id === 'midnight-tavern' && game.valu
 const isParallelLife = () => game.value?.id === 'parallel-life' && game.value.source === 'official'
 const isOfficialHolo = () => game.value?.id === 'holo-card-arena' && game.value.source === 'official'
 // Safe-area env() values inside a sandboxed iframe may all be zero.
-function syncHoloInsets() {
-  if (!frame.value || !isOfficialHolo()) return
-  const edges = getComputedStyle(frame.value).getPropertyValue('--holo-insets').trim().split(/\s+/)
+function syncGameInsets() {
+  if (!frame.value || game.value?.source !== 'official') return
+  const type = isOfficialHolo() ? 'holo-insets' : game.value.id === 'velvet-monopoly' ? 'velvet-insets' : null
+  if (!type) return
+  const edges = getComputedStyle(frame.value).getPropertyValue('--game-insets').trim().split(/\s+/)
   const data = edges.map(edge => Number.parseFloat(edge))
   if (data.length === 4 && data.every(Number.isFinite)) {
-    frame.value.contentWindow?.postMessage({ type: 'holo-insets', channel, rpcType: 'event', data }, '*')
+    frame.value.contentWindow?.postMessage({ type, channel, rpcType: 'event', data }, '*')
   }
 }
 const android = typeof window.AndroidBridge?.startStandingGravity === 'function' ||
@@ -326,9 +328,9 @@ function connectGameEvents() {
 
 onMounted(async () => {
   window.addEventListener('message', receive)
-  if (route.params.gameId === 'holo-card-arena') {
-    window.addEventListener('resize', syncHoloInsets, { signal: abort.signal })
-    window.screen.orientation?.addEventListener('change', syncHoloInsets, { signal: abort.signal })
+  if (['holo-card-arena', 'velvet-monopoly'].includes(route.params.gameId)) {
+    window.addEventListener('resize', syncGameInsets, { signal: abort.signal })
+    window.screen.orientation?.addEventListener('change', syncGameInsets, { signal: abort.signal })
   }
   window.addEventListener('image-overwritten', refreshGamePicture)
   import.meta.hot?.on('linshe:game-reload', refreshGameFrame)
@@ -352,7 +354,7 @@ onBeforeUnmount(() => {
 .game-player.is-leaving { opacity: 0; pointer-events: none; }
 iframe {
   width: 100%; height: 100%; border: 0; display: block;
-  --holo-insets: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  --game-insets: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 .game-exit { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); opacity: .85; transition: opacity .3s; background:#101c24a8;backdrop-filter:blur(10px); }
 .game-exit:hover, .game-exit:focus-within { opacity: 1; }

@@ -1,5 +1,5 @@
 import { EDGE_STEP, W, D, place, lotPlace, bands, seats, trackTop, lotTop, parkTop } from './atelier.js'
-import { viewFrame, pawnSlot, cameraAim, boardPixelRatio } from './boardView.js'
+import { viewFrame, pawnSlot, cameraAim, boardPixelRatio, touchAim } from './boardView.js'
 import { paintTileFace, tilePrintKey } from './tileArtwork.js'
 import { labelOccluders, tileLabelLayout } from './tileLabelLayout.js'
 import { islandOutline, islandHeight, waterfallPath } from './islandShape.js'
@@ -105,16 +105,24 @@ export class Stage2D {
     this.preference.addEventListener('change', this.ambientChange)
     document.addEventListener('visibilitychange', this.ambientChange)
   }
-  resize(w, h, scoresBottom) {
+  resize(w, h, scoresBottom, layout, manualAim) {
     this.w = w
     this.h = h
-    this.frame = viewFrame(w, h, scoresBottom)
-    this.camera = cameraAim(this.focused, this.inspected, this.frame.tall)
+    this.frame = viewFrame(w, h, scoresBottom, layout)
+    this.pan = null
+    this.camera = manualAim || cameraAim(this.focused, this.inspected, this.frame.tall)
     this.ratio = boardPixelRatio(w, h)
     this.canvas.width = Math.round(w * this.ratio)
     this.canvas.height = Math.round(h * this.ratio)
     if (this.state) this.state.players.forEach((p, i) => this.setPawn(i, p.position))
     this.updateTileFaces()
+  }
+  navigate(from, to) {
+    this.inspected = null
+    this.pan = null
+    this.camera = touchAim(this.frame, this.frame.tall ? Math.PI / 2 : 0, this.w, this.camera, from, to)
+    this.draw()
+    return this.camera
   }
   get s() {
     return this.frame.unit * this.camera.zoom
@@ -146,6 +154,7 @@ export class Stage2D {
       size: first.scale + (last.scale - first.scale) * k,
       tile,
     }
+    return this.tokens[seat]
   }
   update(state) {
     this.state = state
@@ -434,7 +443,13 @@ export class Stage2D {
       c.restore()
     } else this.text(this.state.players[i].name.slice(0, 1), x, y, r * 1.1, r * 1.6, seats[i])
   }
-  render(time = 0) {
+  beginFollow() {
+    this.pan = null
+    this.focused = this.inspected = null
+    return { ...this.camera }
+  }
+  render(time = 0, followAim) {
+    if (followAim) this.camera = followAim
     if (this.pan) {
       const k = Math.min(1, Math.max(0, (time - this.pan.start) / 300)),
         eased = k * k * (3 - 2 * k)

@@ -3,6 +3,12 @@
 ;(() => {
   'use strict'
   const sdk = window.LinSheGameSDK
+  sdk?.on('velvet-insets', (values) => {
+    const sides = ['top', 'right', 'bottom', 'left']
+    if (!Array.isArray(values) || values.length !== sides.length ||
+        !values.every((value) => Number.isFinite(value) && value >= 0)) return
+    sides.forEach((side, i) => document.documentElement.style.setProperty('--safe-' + side, values[i] + 'px'))
+  })
   const localKey = 'linshe.velvet.local.v1'
   const gameKey = 'local-'
   const versions = new Map()
