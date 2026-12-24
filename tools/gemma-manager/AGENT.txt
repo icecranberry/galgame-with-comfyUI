@@ -1,0 +1,9 @@
+请在我的 Windows 电脑上配置「Gemma 管理器通用版」，直接执行并交付验证结果。建议思考强度 medium，需要协调资源、服务、游戏路径和授权。读取同目录 README.md、setup.example.json 及实际版本。只用本机可信且已校验的发行包，不拿其他人的配置、私有引擎或权重。不要更改其他管理器、启动项、邻舍公共源码、游戏快捷方式或覆盖模型。
+
+1. 先确认我同意启用管理器。简单说明它会在后台管理 Gemma，游戏启动时卸载，退出空闲 5 分钟后再加载，GemmaWatch 只监视管理器。问我「要监听哪些游戏？告诉我游戏名称就行，也可以暂不监听。」如果我已答复就沿用。仅匹配我选的游戏主程序，不监听启动器和反作弊组件。核实本次安装目录独立、可写，勿在压缩包、旧版目录或系统目录运行。
+2. 如果本次安装已陷入反复启动，先运行同目录 EmergencyStop.exe，核对进程退出和日志。不要按程序名批量结束进程。其他安装由它自己的停用工具处理。已有服务使用同一张卡时不要再启动第二份，先和我确认切换时间。先验证本机 PolyStrata 纯文本 Gemma 直连和实际可用的 GGUF，再配置管理器。单卡先手动验证文字和生图分时切换。失败先排障，不启用自启或守护。
+3. 确定实际 terminal、.venv 的 Python、strata-*.json、空闲的本机端口、GPU 编号、ComfyUI 本机端口。不要复制 API Key、聊天内容或引擎配置原文。复制 setup.example.json 为 setup.json，按 README 填写。ContextCap 和 BatchCap 不高于本机实测稳定值。8 GB 首测 4096 和 128，12 GB 可试 8192 和 256，16 GB 可试 16384 和 512。内存紧张要下调。不要照搬 16 GB 卡的显存预留，保留 MinReserveMiB 为 0 让程序计算。AutoRetry、WatchEnabled 均先保持 false。
+4. GameRequests 填我指定的名称、主程序文件名或完整 exe 路径，GameRoots 只加相关的游戏库子目录。使用目标 PolyStrata 环境的 Python，在通用版根目录执行 python -I -B -X utf8 configure.py setup.json。查看预览的 Games 路径及 Plan 资源预算。自动识别有歧义时，核对正在运行的游戏主进程、快捷方式或安装信息，不能确定再问我，改用主程序绝对路径。不要擅自扩大名单。没有监听需求时填空数组。
+5. 只有预检通过、路径正确且本安装已退出，才运行 python -I -B -X utf8 configure.py setup.json --apply，随后用 python -I -B -X utf8 configure.py --check 复核。返回码 75 表示资源不足，78 表示配置或检测失败。不要重复尝试或绕过检查。先定位原因，必要时征得我同意后换兼容量化。确认紧急停止入口后，手动启动 GemmaManager.exe。若已有暂停标记，查明原因，经我同意后才恢复。核对 state/plan.json、日志、/health、/v1/models 和三次本地实际对话，确认不是线上回退。按实际上下文调整输入限额，勿照搬 32K 分流阈值。
+6. 低显存单卡先分时使用。ImageControlPort 默认 0。若本机 ComfyUI 是 8188、邻舍支持 LLM_IMAGE_PRIORITY_MANAGER_PORT、PolyStrata 的 /v1/status 可直接返回 loaded 和 activity.in_flight，在我确认后可选独立空闲端口，按 README 配置两端并验证实际生图前释放、忙时等待和队列清空后重载。无法验证就保持关闭，提示我手动生图前暂停并卸载。不要擅自释放 ComfyUI 中其他模型。
+7. 先测试手动暂停、恢复、退出与指定游戏避让。使用隔离副本及模拟进程测试异常恢复、重试上限、暂停跨登录、紧急停止和无弹窗，不要故意使真实服务崩溃。通过后才在退出管理器时按需将 AutoRetry 和 WatchEnabled 设为 true 并重新预检和应用。登录自启必须另外询问我，只通过托盘控制，不单独注册 GemmaWatch 或其他守护。任何失败保留手动方案，说明未测试项目。交付实际配置位置、游戏名单、实测参数、端口、停用恢复步骤、备份和日志。

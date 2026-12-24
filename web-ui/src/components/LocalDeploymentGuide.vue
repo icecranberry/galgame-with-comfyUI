@@ -72,8 +72,8 @@
             </tr>
           </tfoot>
         </table>
-        <p class="game-note"><strong>游戏让路需单独配置。</strong>作者使用 GemmaManager 在游戏启动时卸载 Gemma，保留 ComfyUI。游戏期间能否配图取决于剩余显存。</p>
-        <p class="agent-note">将提示词复制给 AI 编程助手，按本机条件部署并实测。邻舍未附带作者的管理器和改版引擎。</p>
+        <p class="game-note"><strong>游戏让路可选。</strong>随附的 GemmaManager 通用版会在指定游戏启动时卸载 Gemma，保留 ComfyUI。游戏期间能否配图取决于剩余显存。</p>
+        <p class="agent-note">将提示词复制给本机 AI 编程助手，并告诉它邻舍的安装路径。助手会先询问是否启用管理器。</p>
         <template v-for="plan in plans" :key="plan.value">
           <Transition name="prompt-reveal" @after-enter="showPreview">
             <div v-if="expanded[plan.value]" class="prompt-preview">

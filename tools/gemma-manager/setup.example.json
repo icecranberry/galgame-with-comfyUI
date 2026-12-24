@@ -1,0 +1,16 @@
+{
+  "Terminal": "",
+  "EngineConfig": "",
+  "Python": "",
+  "Port": 18080,
+  "ComfyPort": 8188,
+  "ImageControlPort": 0,
+  "GpuIndex": 0,
+  "ContextCap": 16384,
+  "BatchCap": 512,
+  "MinReserveMiB": 0,
+  "GameRoots": [],
+  "GameRequests": [],
+  "AutoRetry": false,
+  "WatchEnabled": false
+}
