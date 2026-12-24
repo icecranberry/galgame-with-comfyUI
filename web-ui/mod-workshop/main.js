@@ -3,6 +3,7 @@ import '../src/styles/base.css'
 import '../src/styles/components.css'
 import '../src/styles/animations.css'
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { initTheme } from '../src/theme.js'
 import { observeMods } from '../src/stores/mods.js'
@@ -19,6 +20,7 @@ const router = createRouter({
     { path: '/:pathMatch(.*)*', component: ModsView, props: { sandbox: true } },
   ],
 })
+app.use(createPinia())
 app.use(router)
 app.mount('#app')
 observeMods(router)

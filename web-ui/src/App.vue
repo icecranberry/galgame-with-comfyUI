@@ -115,6 +115,7 @@ const toastEl = ref(null)
 const guideDialog = ref(null)
 const changelogDialog = ref(null)
 const themeAutoTimer = ref(null)
+let stopUpdateChecks
 let stopPageZoomHint
 let stopSpeechPreparationHint
 let stopBackgroundRemovalHint
@@ -265,7 +266,7 @@ onMounted(async () => {
   themeAutoTimer.value = window.setInterval(() => settings.refreshTheme(), 60_000)
   window.addEventListener('focus', settings.refreshTheme)
   loadUserConfig()  // 应用启动即加载，不阻塞渲染
-  update.check()  // 版本更新检查：设置页「有更新噢」标签与侧边栏红点共用；失败静默
+  stopUpdateChecks = update.start()
   await chat.loadCharacters()
 
   // 连接主动聊天 SSE 通知流
@@ -360,6 +361,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', checkMobile)
   window.removeEventListener('linshe:notification-opened', closeMobileSidebar)
   if (themeAutoTimer.value) window.clearInterval(themeAutoTimer.value)
+  stopUpdateChecks?.()
   window.removeEventListener('focus', settings.refreshTheme)
   if (window.__linsheHandleAndroidBack === handleAndroidBack) {
     delete window.__linsheHandleAndroidBack

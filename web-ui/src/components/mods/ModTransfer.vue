@@ -304,21 +304,26 @@ function openGithubImport() {
     if (open.value) repoInput.value?.focus({ preventScroll: true })
   })
 }
-function acceptGithub(input) {
-  if (open.value || props.disabled || busy.value) return
+function acceptGithub(input, inspected) {
+  const blocked = open.value || props.disabled || busy.value
+  if (inspected && (blocked || inspected.revision !== props.state?.revision || inspected.codeRevision !== codeState.value.revision)) {
+    api.discardGithub(inspected.ticket).catch(() => {})
+    inspected = null
+  }
+  if (blocked) return
   start(true)
-  return inspectGithub(input)
+  return inspectGithub(input, inspected)
 }
 function readRepo() {
   if (repo.value && !props.disabled && !busy.value) inspectGithub({ repo: repo.value })
 }
-function inspectGithub(input) {
+function inspectGithub(input, inspected) {
   repository.value = input
   return perform(async () => {
     const controller = new AbortController()
     reading.value = controller
     try {
-      catalog.value = await api.inspectGithub(input, controller.signal)
+      catalog.value = inspected ?? await api.inspectGithub(input, controller.signal)
       if (input.target && !entries.value.length) throw Error('此仓库已不包含所选 Mod，请核对作者的发布记录。')
       // Never add new siblings during a check for an installed package.
       if (upgrades.value.length) selectUpdates(true)

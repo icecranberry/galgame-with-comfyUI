@@ -77,7 +77,7 @@
           <mod-workshop
             v-if="tab === 'workshop'" ref="workshop" v-model:search="marketSearch"
             :state="state" :locked="locked" :show-nsfw="showNsfw" :development="development.entries"
-            @inspect="transfer?.acceptGithub($event)" @import-github="transfer?.openGithubImport()"
+            @inspect="(item, catalog) => transfer?.acceptGithub(item, catalog)" @import-github="transfer?.openGithubImport()"
           />
           <section v-else class="installed" aria-label="已安装的 Mod">
             <details v-if="development.issues.length" class="list-issues paused">
@@ -392,12 +392,14 @@ function shareInstalled(type, id) {
 const { search, matched } = useModSearch(rows)
 const workshop = ref(null)
 const marketSearch = ref('')
+const nsfwKey = 'linshe:mods:show-nsfw'
 const showNsfw = ref(false)
+try { showNsfw.value = localStorage.getItem(nsfwKey) === '1' } catch { /* 无存储权限时默认隐藏 */ }
+watch(showNsfw, value => {
+  try { localStorage.setItem(nsfwKey, value ? '1' : '0') } catch { /* 本页仍可切换 */ }
+})
 watch(tab, value => {
-  if (value === 'workshop') {
-    marketSearch.value = ''
-    showNsfw.value = false
-  }
+  if (value === 'workshop') marketSearch.value = ''
 })
 const tabs = computed(() => [
   { value: 'list', label: '已安装', count: rows.value.length },

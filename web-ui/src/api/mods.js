@@ -16,6 +16,15 @@ export const refreshLocal = () => post('/local/refresh', {})
 export const previewTransfer = data => post('/transfer/preview', data)
 export const importTransfer = data => post('/transfer/apply', data)
 export const discoverGithub = (page, refresh) => post('/github/discover', { page, refresh })
+function readmeQuery({ repo, branch, repoId, updatedAt, fingerprint }) {
+  return new URLSearchParams({ repo, branch, v: [repoId, updatedAt, fingerprint].join(':') })
+}
+export const githubReadme = (item, signal) => request('/mods/github/readme?' + readmeQuery(item), { signal })
+export function githubReadmeImage(item, file) {
+  const query = readmeQuery(item)
+  query.set('file', file)
+  return '/api/mods/github/readme-image?' + query
+}
 export const discardGithub = ticket => post('/github/discard', { ticket })
 export const inspectGithub = ({ repo, repoId, fingerprint }, signal) => request('/mods/github/inspect', {
   method: 'POST', headers: { 'X-Linshe-Mod': '1' }, body: { repo, repoId, fingerprint }, signal,

@@ -80,6 +80,23 @@ export function createModRouter(getManager, getTools = () => null, getCode = () 
     try { res.json(await workshop.discover(req.body?.page, req.body?.refresh === true)); }
     catch (err) { next(err); }
   });
+  router.get('/github/readme', async (req, res, next) => {
+    try {
+      const { bytes, stale, maxAge } = await workshop.readme(req.query);
+      if (maxAge) res.set('Cache-Control', 'private, max-age=' + maxAge);
+      res.json({ markdown: bytes?.toString('utf8') ?? '', stale: !!stale });
+    } catch (err) { next(err); }
+  });
+  router.get('/github/readme-image', async (req, res, next) => {
+    try {
+      const { bytes, type, maxAge } = await workshop.readme(req.query, true);
+      if (maxAge) res.set('Cache-Control', 'private, max-age=' + maxAge);
+      if (!bytes) return res.sendStatus(404);
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+      res.type(type).send(bytes);
+    } catch (err) { next(err); }
+  });
   router.post('/github/inspect', async (req, res, next) => {
     const reading = new AbortController();
     const cancel = () => reading.abort();

@@ -157,6 +157,8 @@ app.use('/api/god-says', wrapRouterAsync(godSaysRoutes));
 app.use('/api/games', gameRoutes);
 app.use('/api/mods', createModRouter(() => mods, () => modTools, () => modCode, {
   fetchImpl: githubTransport.fetch,
+  resolveProxy: githubTransport.resolveSettings,
+  stagingRoot: DATA_DIR,
   settings() {
     try { return JSON.parse(getSetting('games_github') || '{}') || {}; }
     catch { return {}; }

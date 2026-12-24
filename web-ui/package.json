@@ -14,7 +14,9 @@
     "split-fonts": "node split-fonts.mjs"
   },
   "dependencies": {
+    "dompurify": "3.5.2",
     "fflate": "^0.8.3",
+    "marked": "18.4.4",
     "pinia": "^2.3.0",
     "rubberband-wasm": "3.3.0",
     "three": "0.185.1",

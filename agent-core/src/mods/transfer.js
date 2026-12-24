@@ -37,7 +37,7 @@ export async function describeImports(manager, host, request, remote) {
   const group = await parseImports(remote ? [remote.bytes] : inputsFromBase64(request?.files));
   const before = manager.view(), current = host.view();
   const row = (type, manifest, sha256, enabled, previous, settings) => ({
-    type, id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description,
+    type, id: manifest.id, name: manifest.name, version: manifest.version, author: manifest.author, description: manifest.description,
     dependencies: manifest.dependencies ?? {}, sha256, enabled,
     settings: Object.keys(settings ?? {}), hasLore: !!manifest.contributes?.['lorebook.entries']?.length,
     previous: previous?.version, previouslyEnabled: previous?.enabled,

@@ -1,25 +1,16 @@
+import { UPDATE_INTERVAL_MS } from '../../../agent-core/src/shared/updateInterval.js'
+
 /**
- * githubUpdate.js — 「有更新噢」标签的数据源。
- * 本地版本由 GET /api/version 提供，远端版本通过 /api/github 使用工坊的 GitHub 代理。
- *
- * 两个接口：
- *   GET /api/github/tags        → 全部 tag 引用（附注 tag 的 object.sha 指向 tag 对象本身）
- *   GET /api/github/tags/{sha}  → 单个附注 tag 的注释正文（tag message）
- * 弹层只展示「tag 版本号 + 该 tag 的注释」，不列提交内容。注释只能逐个 tag 取，
- * 所以只对「比本地版本新」的那几个 tag 发请求，并用 MAX_ANNOTATIONS 封顶。
- *
- * 缓存：未认证接口按来源 IP 限流（60 次/小时），一次检查要发 1 + N 个请求，
- * 反复重启应用很容易把额度耗光 —— 内存 + localStorage 双份缓存（TTL 见
- * CACHE_TTL_MS），本地版本号变了（升级后）自动失效重查。
+ * 启动和之后每六小时只查一次 tag 列表。悬停或聚焦「有更新噢」才按 SHA 取注释。
+ * 同一版本重载页面复用本地结果，下一次仍按上次检查时间安排。
  */
 
 const REPO = 'icecranberry/galgame-with-comfyUI'
 const REPO_URL = `https://github.com/${REPO}`
 const API_BASE = '/api/github'
 const REQUEST_TIMEOUT_MS = 18000
-const CACHE_TTL_MS = 30 * 60 * 1000
 // 缓存键带版本号：payload 结构变了、或要丢弃旧的一份坏结果时把它 +1
-const CACHE_KEY = 'linshe:update-check:v2'
+const CACHE_KEY = 'linshe:update-check:v3'
 const SEEN_KEY = 'linshe:update-seen'   // 已读版本（看过一次就不再提醒的那条）
 const MAX_ANNOTATIONS = 30       // 逐个 tag 取注释，封顶避免打满未认证限流
 const MAX_ANNOTATION_CHARS = 400 // 单条注释截断长度，防止长注释把弹层撑爆
@@ -111,26 +102,23 @@ async function fetchJson(url) {
   return res.json()
 }
 
-/**
- * 逐个附注 tag 取注释，写回各自对象的 annotation 字段。
- * 只对需要展示的 tag 发请求；超过 MAX_ANNOTATIONS 时保留最新的一批
- * （列表已是降序，取前 N 个即最新的一批）。单条失败只让这一条空着，不影响其他条。
- * 返回失败原因：调用方据此判断这次是不是降级结果（降级的不落缓存，
- * 否则一次网络抖动会被缓存住，弹层在半小时里一直是空白的）。
- */
-async function fillAnnotations(tags) {
-  const limited = tags.slice(0, MAX_ANNOTATIONS)
-  const errors = []
-  await Promise.all(limited.map(async item => {
-    if (!item.annotated || !item.sha) return
+/** 只为本次展开的版本补齐注释，旧请求不会覆盖新一轮的结果。 */
+export async function loadUpdateAnnotations(info) {
+  const tags = await Promise.all(info.tags.map(async item => {
+    if (!item.sha || item.annotation !== undefined) return item
     try {
       const detail = await fetchJson(`${API_BASE}/tags/${encodeURIComponent(item.sha)}`)
-      item.annotation = tagAnnotation(detail?.message)
-    } catch (err) {
-      errors.push(err.message)
+      return { ...item, annotation: tagAnnotation(detail?.message) }
+    } catch {
+      return item
     }
   }))
-  return { shown: limited, errors }
+  const result = { ...info, tags, annotationsFailed: tags.some(item => item.sha && item.annotation === undefined) }
+  const cached = readCache()
+  if (cached?.data?.fetchedAt === info.fetchedAt && cached.key === info.current) {
+    writeCache(cached.key, result, cached.at)
+  }
+  return result
 }
 
 // 缓存：内存优先，miss 时回落到 localStorage（跨重启复用，省限流额度）。
@@ -146,13 +134,18 @@ function readCache() {
   return memoryCache
 }
 
-function writeCache(key, data) {
-  memoryCache = { key, at: Date.now(), data }
+function writeCache(key, data, at = Date.now()) {
+  memoryCache = { key, at, data }
   try {
     globalThis.localStorage?.setItem(CACHE_KEY, JSON.stringify(memoryCache))
   } catch {
     // 存不进去不影响本次展示
   }
+}
+
+export function nextUpdateDelay() {
+  const age = Date.now() - readCache()?.at
+  return age >= 0 && age < UPDATE_INTERVAL_MS ? UPDATE_INTERVAL_MS - age : UPDATE_INTERVAL_MS
 }
 
 /**
@@ -200,7 +193,8 @@ export async function checkForUpdate({ force = false, currentVersion } = {}) {
   if (!/^\d/.test(current)) throw new Error(`缺少可用的本地版本号（拿到的是「${current}」，先看 GET /api/version）`)
   // 缓存按本地版本分键：升级后版本号变了必须重新比对，不能复用旧结论
   const cached = readCache()
-  if (!force && cached && cached.key === current && Date.now() - cached.at < CACHE_TTL_MS) return cached.data
+  const age = Date.now() - cached?.at
+  if (!force && cached?.key === current && age >= 0 && age < UPDATE_INTERVAL_MS) return cached.data
 
   const rawRefs = await fetchJson(`${API_BASE}/tags`)
   const tags = (Array.isArray(rawRefs) ? rawRefs : []).map(parseTagRef).filter(Boolean)
@@ -228,13 +222,8 @@ export async function checkForUpdate({ force = false, currentVersion } = {}) {
   }
 
   const newTags = selectNewTags(tags, current)
-  const { shown, errors } = await fillAnnotations(newTags)
-  // 该有注释的 tag 一条都没取到、或者中途有失败 —— 这次算降级结果
-  const expected = shown.filter(item => item.annotated && item.sha).length
-  const got = shown.filter(item => item.annotation).length
-  const degraded = errors.length > 0 || (expected > 0 && got === 0)
-  if (degraded) console.warn(`[update] 版本注释没取全（${errors[0] || '接口返回为空'}），本次结果不落缓存`)
-
+  const shown = newTags.slice(0, MAX_ANNOTATIONS)
+  const previous = new Map(cached?.data?.tags?.filter(t => t.sha).map(t => [t.sha, t.annotation]))
   const result = {
     ...base,
     hasUpdate: true,
@@ -242,17 +231,16 @@ export async function checkForUpdate({ force = false, currentVersion } = {}) {
     latestTag: latest.tag,
     tagCount: newTags.length,
     annotationsTrimmed: newTags.length > shown.length,
-    annotationsFailed: degraded,
     compareUrl: `${REPO_URL}/compare/v${current}...${latest.tag}`,
     tags: shown.map(item => ({
       tag: item.tag,
       version: item.version,
-      annotation: item.annotation || '',
+      sha: item.annotated ? item.sha : '',
+      annotation: item.annotated ? previous.get(item.sha) : '',
     })),
   }
 
-  // 降级结果不落缓存：下次打开页面重新取一遍，而不是把空白缓存半小时
-  if (!degraded) writeCache(current, result)
+  writeCache(current, result)
   return result
 }
 

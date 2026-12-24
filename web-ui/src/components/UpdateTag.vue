@@ -26,8 +26,8 @@
           </div>
 
           <p v-if="info.annotationsTrimmed" class="up-note">版本比较多，这里只列了最新的一批 tag。</p>
-          <!-- 注释一条都没拿到（网络抖动 / 限流）时不装没事，直接说明白 -->
-          <p v-if="!hasAnnotation" class="up-note">这次没取到版本注释（网络不通或 GitHub 限流），点下面的链接去 GitHub 看。</p>
+          <p v-if="update.loadingNotes" class="up-note" role="status">正在读取版本说明…</p>
+          <p v-else-if="!hasAnnotation" class="up-note">暂无版本说明，可在 GitHub 查看完整对比。</p>
         </div>
 
         <p v-else class="up-note">这次没取到远端 tag 列表，去 GitHub 看吧。</p>
@@ -39,13 +39,13 @@
 </template>
 
 <script setup>
-import { computed, ref, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useUpdateStore } from '../stores/updateInfo.js'
 
 /**
  * 系统设置页标题旁的「有更新噢」标签：只在远端出现比本地更高的新 tag 时出现，
- * 悬停展开这次更新包含的每个 tag 及其注释（浏览器直连 GitHub 拉取）。
+ * 悬停或聚焦时通过后端按需读取版本注释。
  *
  * 看过一次就不再打扰：悬停停留够 SEEN_DWELL_MS 即记下这个版本。
  * 侧边栏红点立刻消失；标签本人留在原地不走，等切到别的页面（设置页卸载、
@@ -59,7 +59,7 @@ const { info, hasUpdate } = storeToRefs(update)
 
 // 本次已标记过已读：红点已经没了，但标签要留到离开这一页为止
 const acked = ref(false)
-const visible = computed(() => hasUpdate.value || acked.value)
+const visible = computed(() => hasUpdate.value || (acked.value && info.value?.hasUpdate))
 const tags = computed(() => info.value?.tags || [])
 const hasAnnotation = computed(() => tags.value.some(group => group.annotation))
 
@@ -77,6 +77,7 @@ function clearDwell() {
 }
 
 function onEnter() {
+  update.loadNotes()
   if (dwellTimer || acked.value || !hasUpdate.value) return
   // 停留够久才算看过：鼠标一扫而过不算，免得红点和标签被误关掉
   dwellTimer = setTimeout(() => {
@@ -90,6 +91,7 @@ function onLeave() {
   clearDwell()
 }
 
+watch(() => info.value?.latest, () => { clearDwell(); acked.value = false })
 onBeforeUnmount(clearDwell)
 </script>
 
