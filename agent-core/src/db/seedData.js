@@ -3,6 +3,7 @@
  * 仅在首次创建数据库时通过 INSERT OR IGNORE 注入，后续启动不再覆盖
  */
 import { DEFAULT_PROACTIVE_CHAT_FREQ } from '../config.js';
+import { DEFAULT_IMAGE_WILLINGNESS } from '../services/chatImageWillingness.js';
 
 // ── 系统设置默认值 ──
 // key 与 system_settings 表的 setting_key 一致
@@ -35,6 +36,7 @@ export const DEFAULT_SYSTEM_SETTINGS = {
   feature_memory: 'true',
   feature_forceImageGen: 'false',
   feature_imageGenMode: 'smart',
+  feature_chatImageWillingness: DEFAULT_IMAGE_WILLINGNESS,
   feature_proactiveChatMode: 'smart',
   feature_proactiveChatFreq: String(DEFAULT_PROACTIVE_CHAT_FREQ),
   feature_events: 'true',

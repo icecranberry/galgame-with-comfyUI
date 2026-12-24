@@ -1,4 +1,4 @@
-import { detectImageIntent } from '../builtinRules.js';
+import { chatImageIntent } from './chatImageWillingness.js';
 import { normalizePrivateReplyRows } from './privateChatNarration.js';
 import { recordUnreadPrivateReply } from './privateChatState.js';
 import { getDb } from '../db/index.js';
@@ -57,17 +57,25 @@ async function* spokenText(stream) {
   if (pending) yield pending;
 }
 
-// The tool list depends on feature/mode settings, never on turn eligibility.
+function rejectsToolProtocol(error) {
+  return [400, 422, 501].includes(error.status)
+    && /tool|function.call|unsupported.*(schema|protocol)/i.test(error.message);
+}
+
 // A background opener holds its draft so a suggested tool call can be discarded in full.
 export async function* streamPrivateChatTools(messages, {
   nativeStream, textStream, accept, record, signal, onUnavailable, skipTools, resume,
-  appointment, onDraft, imageMode = 'smart', userInput = '', textOnly = false, ...opts
+  appointment, onDraft, imageMode = 'smart', imagePlan, userInput = '', textOnly = false, ...opts
 }) {
   if (resume?.text?.trim()) { signal?.throwIfAborted(); yield resume.text; return; }
-  const smartImages = imageMode === 'smart';
-  const tools = appointment ? [...(smartImages ? CHAT_IMAGE_TOOLS : []), appointment.tool] : CHAT_IMAGE_TOOLS;
-  const toolChoice = resume || (!smartImages && !appointment) ? 'none'
-    : smartImages && detectImageIntent(userInput) ? 'required' : 'auto';
+  const intent = !imagePlan && imageMode === 'smart' ? chatImageIntent(userInput, appointment?.allowed) : null;
+  const smartImages = imageMode === 'smart' && !imagePlan?.disabled && intent !== 'declined';
+  let tools = appointment ? [...(smartImages ? CHAT_IMAGE_TOOLS : []), appointment.tool] : CHAT_IMAGE_TOOLS;
+  const forceImage = smartImages && !textOnly && !resume && (imagePlan?.stage === 'forced' || intent === 'requested');
+  let toolChoice = resume || (!smartImages && !appointment) ? 'none' : 'auto';
+  if (forceImage) {
+    toolChoice = appointment ? { type: 'function', function: { name: 'request_chat_image' } } : 'required';
+  }
   const isAppointment = call => appointment && call.function?.name === appointment.tool.function.name;
   const holdDraft = textOnly || Boolean(appointment?.allowed || (appointment && resume &&
     Object.values(resume.results).some(result => result.tool === appointment.tool.function.name)));
@@ -77,9 +85,25 @@ export async function* streamPrivateChatTools(messages, {
   try {
     const responseText = async function* () {
       if (resume) { if (assistant?.content) yield assistant.content; return; }
-      for await (const event of nativeStream(messages, { ...opts, signal, tools, toolChoice, forceThinking: false })) {
-        if (event.type === 'text_delta') yield event.text;
-        if (event.type === 'assistant_end') assistant = event.message;
+      let started = false;
+      while (true) {
+        try {
+          for await (const event of nativeStream(messages, { ...opts, signal, tools, toolChoice, forceThinking: false })) {
+            started = true;
+            if (event.type === 'text_delta') yield event.text;
+            if (event.type === 'assistant_end') assistant = event.message;
+          }
+          return;
+        } catch (error) {
+          // 只在渠道拒绝请求且尚未输出时降级。required 不能误选预约工具。
+          if (started || signal?.aborted || !forceImage || !rejectsToolProtocol(error)) throw error;
+          if (typeof toolChoice === 'object' && !appointment.allowed) {
+            tools = CHAT_IMAGE_TOOLS;
+            toolChoice = 'required';
+          } else if (toolChoice !== 'auto') {
+            toolChoice = 'auto';
+          } else throw error;
+        }
       }
     };
     for await (const text of spokenText(responseText())) {
@@ -92,8 +116,7 @@ export async function* streamPrivateChatTools(messages, {
       }
     }
   } catch (error) {
-    const rejectedTools = [400, 422, 501].includes(error.status)
-      && /tool|function.call|unsupported.*(schema|protocol)/i.test(error.message);
+    const rejectedTools = rejectsToolProtocol(error);
     if (!visible && !signal?.aborted && (rejectedTools || (textOnly && error.code === 'CHAT_TOOL_TEXT'))) {
       if (smartImages && toolChoice !== 'none') onUnavailable?.();
       const fallback = textStream(messages, { ...opts, signal });
@@ -310,7 +333,7 @@ export function getSavedPrivateChatReply(db, userRawId) {
   return { rawId: row.raw_id, saved, lastMessageId: saved.at(-1)?.id };
 }
 
-export function savePrivateChatReply(db, { characterId, conversationId, userRawId, content, segments, emptyImageCarrier = false }) {
+export function savePrivateChatReply(db, { characterId, conversationId, userRawId, content, segments, emptyImageCarrier = false, imageStage = null }) {
   return db.transaction(() => {
     const completed = getSavedPrivateChatReply(db, userRawId);
     if (completed) return completed;
@@ -327,7 +350,8 @@ export function savePrivateChatReply(db, { characterId, conversationId, userRawI
     const insert = db.prepare("INSERT INTO messages(conversation_id,raw_id,role,content,images,seq,speaker) VALUES (?,?,'assistant',?,?,?,?)");
     const saved = parts.map((p, seq) => ({ p, id: insert.run(conversationId, rawId, p.content, p.images.length ? JSON.stringify(p.images) : null, seq, p.speaker || null).lastInsertRowid }));
     if (binding) db.prepare('UPDATE messages SET seq=? WHERE id=?').run(parts.length, binding.message_id);
-    db.prepare('INSERT INTO private_chat_replies(user_raw_id,raw_id) VALUES (?,?)').run(userRawId, rawId);
+    db.prepare('INSERT INTO private_chat_replies(user_raw_id,raw_id,image_policy) VALUES (?,?,?)')
+      .run(userRawId, rawId, imageStage);
     if (characterId) recordUnreadPrivateReply(db, characterId, rawId);
     return { rawId, saved, lastMessageId: saved.at(-1)?.id || binding?.message_id };
   })();

@@ -208,13 +208,15 @@ function initSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_proactive_image_conversation ON proactive_image_turns(conversation_id, raw_id);
     CREATE INDEX IF NOT EXISTS idx_private_image_task ON private_chat_image_turns(task_id);
+    CREATE INDEX IF NOT EXISTS idx_private_image_conversation ON private_chat_image_turns(conversation_id, user_raw_id);
     CREATE VIEW IF NOT EXISTS private_image_bindings AS
       SELECT conversation_id, raw_id, message_id, task_id, scene, snapshot_json, user_raw_id FROM private_chat_image_turns
       UNION ALL
       SELECT conversation_id, raw_id, message_id, task_id, scene, snapshot_json, NULL FROM proactive_image_turns;
     CREATE TABLE IF NOT EXISTS private_chat_replies (
       user_raw_id INTEGER PRIMARY KEY REFERENCES raw_messages(id) ON DELETE CASCADE,
-      raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE
+      raw_id INTEGER NOT NULL REFERENCES raw_messages(id) ON DELETE CASCADE,
+      image_policy TEXT
     );
     CREATE TABLE IF NOT EXISTS private_chat_unread (
       character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -1060,6 +1062,7 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(conversation_id, id) WHERE role = 'assistant';
     CREATE INDEX IF NOT EXISTS idx_messages_raw ON messages(raw_id);
     CREATE INDEX IF NOT EXISTS idx_raw_messages_conv ON raw_messages(conversation_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_raw_messages_conv_id ON raw_messages(conversation_id, id);
     CREATE INDEX IF NOT EXISTS idx_private_chat_tool_calls_user ON private_chat_tool_calls(user_raw_id, id);
     CREATE INDEX IF NOT EXISTS idx_fragments_conv ON memory_fragments(conversation_id);
     CREATE INDEX IF NOT EXISTS idx_fragments_type ON memory_fragments(fragment_type);
@@ -1096,6 +1099,10 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_town_encounters_status ON town_encounters(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_town_chat_enc ON town_chat_messages(encounter_id, created_at);
   `);
+
+  if (!db.pragma('table_info(private_chat_replies)').some(column => column.name === 'image_policy')) {
+    db.exec('ALTER TABLE private_chat_replies ADD COLUMN image_policy TEXT');
+  }
 
   // Partial unique index for raw_messages client_msg_id (SQLite 3.8+)
   try {

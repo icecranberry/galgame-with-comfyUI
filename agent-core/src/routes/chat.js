@@ -29,6 +29,7 @@ import { getEventVadModifier } from '../services/eventGenerator.js';
 import { computeProactiveScore, updateNextProactiveAt, resetUnansweredStreak, getUnansweredStreak } from '../services/proactiveChatScheduler.js';
 import { getProactiveMode } from '../services/proactive/proactiveTiming.js';
 import { stripTags, createPrivateReplySplitter, normalizePrivateReplyRows, privateReplyText } from '../services/privateChatNarration.js';
+import { planChatImage } from '../services/chatImageWillingness.js';
 import { invalidateGalleryCache } from '../services/galleryCache.js';
 import { saveBase64Image } from '../services/imagePaths.js';
 import { parseEmojiText, parseCharacterLoras } from '../services/emojiService.js';
@@ -695,6 +696,10 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
     });
     const { userName: chatUserName, userRel, characterName, hasLanguageStyle, narration, activeSearchConfig } = prompt;
     const appointmentTurn = getPrivateAppointmentTurn(db, { conversationId, userRawId: userRawMsgId, userInput: realInput });
+    const imagePlan = planChatImage(db, {
+      conversationId, userRawId: userRawMsgId, imageMode, userInput: realInput,
+      willingness: config.features.chatImageWillingness, appointmentAllowed: appointmentTurn.allowed,
+    });
     const recallGateEnabled = activeSearchConfig.enabled;
 
     // 当前输入所触发的材料只放在共用历史和角色状态之后。
@@ -754,6 +759,7 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
 
     const requiredBlocks = [
       appointmentTurn.context,
+      imagePlan.hint && `【本轮图片分享】${imagePlan.hint}`,
       getGalgameEmojiPreference({ galgameMode: galgame_mode === true, hasEmojis: emojiMap.size > 0 }),
     ].filter(Boolean);
     const base = prompt.build({
@@ -844,7 +850,7 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
       }
       const stream = streamPrivateChatTools(streamMessages, {
         ...streamOpts, signal, nativeStream: chatAgentStream, textStream: chatStream,
-        imageMode, userInput: realInput,
+        imageMode, imagePlan, userInput: realInput,
         resume: toolResume,
         accept: acceptImage,
         appointment: appointment && { ...appointment, accept: (call, assistant) => {
@@ -1026,6 +1032,7 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
       throw new Error('本轮没有可显示的台词，请重试');
     }
     const reply = savePrivateChatReply(db, { characterId, conversationId, userRawId: userRawMsgId, content: rawContent, segments: parsedSegments,
+      imageStage: imagePlan.stage,
       emptyImageCarrier: strippedNarration && !rawContent && imageMode === 'force' });
     const rawMsgId = reply.rawId;
     send('dialogue_saved', { raw_id: rawMsgId });

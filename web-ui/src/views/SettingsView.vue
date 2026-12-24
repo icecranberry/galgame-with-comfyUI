@@ -700,6 +700,23 @@
 
         <div class="toggle-row freq-row">
           <div>
+            <div class="tl">聊天发图意愿</div>
+            <Transition name="freq-hint" mode="out-in">
+              <div :key="imageWillingness.value" id="image-willingness-hint" class="td">灵性配图下，{{ imageWillingness.hint }}</div>
+            </Transition>
+          </div>
+          <div class="freq-control">
+            <linshe-slider
+              v-model="imageWillingnessIndex" :min="0" :max="IMAGE_WILLINGNESS_STEPS.length - 1"
+              :disabled="savingImageWillingness" aria-label="聊天发图意愿" :aria-valuetext="imageWillingness.label"
+              aria-describedby="image-willingness-hint" @change="saveImageWillingness"
+            />
+            <span class="freq-val">{{ imageWillingness.label }}</span>
+          </div>
+        </div>
+
+        <div class="toggle-row freq-row">
+          <div>
             <div class="tl">主动聊天频率</div>
             <Transition name="freq-hint" mode="out-in">
               <div :key="proactiveFreqHint" id="proactive-freq-hint" class="td">{{ proactiveFreqHint }}</div>
@@ -1501,6 +1518,20 @@ const connDirty = ref(false)
 const connSaved = ref(false)
 const features = reactive({ memory: false, serializeBackgroundLLM: false, backgroundLLMMaxConcurrency: 3, mergeMessages: false, weather: true })
 const savingNarration = ref(false)
+const IMAGE_WILLINGNESS_STEPS = [
+  { value: 'reserved', label: '克制', hint: '角色偏爱文字，通常等你想看时才发图。' },
+  { value: 'occasional', label: '偶尔', hint: '角色偶尔分享特别想让你看到的瞬间。' },
+  { value: 'natural', label: '自然', hint: '连续 10 轮没发图，下一轮会尝试配图。' },
+  { value: 'active', label: '积极', hint: '连续 5 轮没发图，下一轮会尝试配图。' },
+  { value: 'eager', label: '热衷', hint: '连续 3 轮没发图，下一轮会尝试配图。' },
+]
+function savedImageWillingnessIndex() {
+  const index = IMAGE_WILLINGNESS_STEPS.findIndex(step => step.value === features.chatImageWillingness)
+  return index < 0 ? IMAGE_WILLINGNESS_STEPS.findIndex(step => step.value === 'active') : index
+}
+const imageWillingnessIndex = ref(savedImageWillingnessIndex())
+const imageWillingness = computed(() => IMAGE_WILLINGNESS_STEPS[imageWillingnessIndex.value])
+const savingImageWillingness = ref(false)
 const eventFreqSlider = ref(1)
 function frequencyTimeLabel(minutes) {
   return minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`
@@ -2287,6 +2318,7 @@ onMounted(async () => {
     settingsStore.setComfySize(data.comfy.width, data.comfy.height)
     settingsStore.privateChatNarration ??= data.features?.privateChatNarration ?? false
     Object.assign(features, data.features)
+    imageWillingnessIndex.value = savedImageWillingnessIndex()
     proactiveStepIndex.value = savedProactiveStep()
     eventFreqSlider.value = features.eventFreq ?? 1
     momentFreqStepIdx.value = momentStepFromValue(features.momentFreq, features.momentFreqMode)
@@ -2725,6 +2757,21 @@ async function saveNarration(enabled) {
   }
 }
 
+
+async function saveImageWillingness() {
+  const step = imageWillingness.value
+  savingImageWillingness.value = true
+  try {
+    await saveFeature('chatImageWillingness', step.value)
+    features.chatImageWillingness = step.value
+    toastFn?.(`聊天发图意愿已设为「${step.label}」`, 'success')
+  } catch (error) {
+    imageWillingnessIndex.value = savedImageWillingnessIndex()
+    toastFn?.(`聊天发图意愿保存失败：${error.message}`, 'error')
+  } finally {
+    savingImageWillingness.value = false
+  }
+}
 
 // 滑块松手时触发，持久化到后端并更新 features
 async function saveProactiveFrequency() {

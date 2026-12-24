@@ -150,6 +150,7 @@ export const SETTING_TO_CONFIG = {
   comfy_quality_prompt:    { obj: 'comfyui',   key: 'qualityPrompt',   type: 'string'  },
   comfy_negative_prompt:   { obj: 'comfyui',   key: 'negativePrompt',  type: 'string'  },
   feature_privateChatNarration: { obj: 'features', key: 'privateChatNarration', type: 'bool' },
+  feature_chatImageWillingness: { obj: 'features', key: 'chatImageWillingness', type: 'string' },
   feature_soul:                  { obj: 'features', key: 'soul',             type: 'bool' },
   soul_mids:                     { obj: 'soul',     key: 'mids',             type: 'json' },
   feature_memory:                { obj: 'features', key: 'memory',           type: 'bool' },

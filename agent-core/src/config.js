@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { randomUUID } from 'node:crypto';
 import { normalizeNovelaiFormat, normalizeNovelaiKey } from './services/novelaiClient.js';
 import { selectAnimaModel } from './services/animaModels.js';
+import { DEFAULT_IMAGE_WILLINGNESS, isImageWillingness } from './services/chatImageWillingness.js';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -123,6 +124,7 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
   },
   features: {
     privateChatNarration: false,
+    chatImageWillingness: DEFAULT_IMAGE_WILLINGNESS,
     emotion: true,
     memory: process.env.FEATURE_MEMORY !== 'false',
     replyGuesses: true,
@@ -664,6 +666,12 @@ export function updateFeatureFlag(key, value) {
   if (!Object.hasOwn(config.features, key) || ['proactiveChatFreq', 'proactiveChatMode'].includes(key)) return false;
   // 兼容旧客户端：三个常开功能忽略旧开关写入。
   if (['emotion', 'replyGuesses', 'realtimeAffinityDisplay'].includes(key)) return true;
+  if (key === 'chatImageWillingness') {
+    if (!isImageWillingness(value)) return false;
+    setSetting('feature_chatImageWillingness', value);
+    config.features.chatImageWillingness = value;
+    return true;
+  }
   // 三态字符串开关：'off' | 'smart' | 'force'，不走布尔强转
   if (key === 'imageGenMode') {
     const mode = ['off', 'smart', 'force'].includes(value) ? value : 'smart';
