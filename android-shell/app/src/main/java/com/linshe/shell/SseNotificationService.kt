@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * 前台服务：维持到 /api/stream 的 SSE 长连接，把服务端事件转成系统通知。
@@ -88,6 +89,7 @@ class SseNotificationService : Service() {
     }
 
     @Volatile private var running = false
+    @Volatile private var revision = 0
     @Volatile private var currentConn: HttpURLConnection? = null
     private var worker: Thread? = null
 
@@ -107,8 +109,10 @@ class SseNotificationService : Service() {
                 start()
             }
         } else {
-            // 服务已在运行但配置可能变了（如新地址）：掐断当前连接，循环会立即用新配置重连
+            // 地址或证书刚更新时，既要中断读流，也要唤醒处于退避等待的线程。
+            revision++
             abortCurrentConnection()
+            worker?.interrupt()
         }
         return START_STICKY
     }
@@ -147,38 +151,51 @@ class SseNotificationService : Service() {
     private fun runLoop() {
         var backoffMs = 5000L
         while (running) {
+            val activeRevision = revision
+            Thread.interrupted()
             val base = getSharedPreferences("shell", MODE_PRIVATE).getString("url", null)
             if (base.isNullOrEmpty()) {
                 sleepQuiet(30000)
                 continue
             }
             val gotData = try {
-                connectAndRead(base)
+                connectAndRead(base, activeRevision)
             } catch (e: Exception) {
                 false
             }
             if (!running) break
+            if (revision != activeRevision) {
+                backoffMs = 5000L
+                continue
+            }
             backoffMs = if (gotData) 5000L else (backoffMs * 2).coerceAtMost(60000L)
             sleepQuiet(backoffMs)
         }
     }
 
     /** 返回是否收到过至少一个事件（用于重置退避） */
-    private fun connectAndRead(base: String): Boolean {
+    private fun connectAndRead(base: String, activeRevision: Int): Boolean {
         var gotData = false
-        val url = URL(base.trimEnd('/') + "/api/stream")
+        val url = URL(base.substringBefore('#').substringBefore('?').trimEnd('/') + "/api/stream")
         val conn = url.openConnection() as HttpURLConnection
+        val server = ServerTls.origin(base)
+        if (conn is HttpsURLConnection && server != null) {
+            val pin = getSharedPreferences("shell", MODE_PRIVATE).getString(ServerTls.pinKey(server), null)
+            if (pin != null) ServerTls.configureStream(conn, server, pin)
+        }
         conn.connectTimeout = 10000
         // 服务端每 30s 心跳，90s 读不到即判定死链
         conn.readTimeout = 90000
         conn.setRequestProperty("Accept", "text/event-stream")
         currentConn = conn
         try {
+            if (!running || revision != activeRevision) return false
             conn.inputStream.bufferedReader().use { reader ->
                 var event = ""
                 val data = StringBuilder()
-                while (running) {
+                while (running && revision == activeRevision) {
                     val line = reader.readLine() ?: break
+                    if (revision != activeRevision) break
                     when {
                         line.isEmpty() -> {
                             if (event.isNotEmpty()) {

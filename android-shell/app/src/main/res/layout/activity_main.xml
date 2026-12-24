@@ -17,6 +17,7 @@
         android:visibility="gone">
 
     <ScrollView
+        android:id="@+id/setupScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true"
@@ -102,6 +103,54 @@
                     android:textColorHint="#BFB3A6"
                     android:inputType="textUri"
                     android:imeOptions="actionDone" />
+
+                <LinearLayout
+                    android:id="@+id/certificatePanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_callout"
+                    android:visibility="gone">
+                    <TextView
+                        android:id="@+id/certificateDetails"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="3dp"
+                        android:textIsSelectable="true"
+                        android:textSize="13sp"
+                        android:textColor="@color/text_primary" />
+                    <TextView
+                        android:id="@+id/trustCertificate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:gravity="center"
+                        android:filterTouchesWhenObscured="true"
+                        android:text="@string/tls_confirm"
+                        android:textStyle="bold"
+                        android:textColor="@color/accent_dark" />
+                    <TextView
+                        android:id="@+id/cancelCertificate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:gravity="center"
+                        android:text="@string/cancel"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/forgetCertificate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
+                    android:gravity="center_vertical"
+                    android:text="@string/tls_forget"
+                    android:textSize="13sp"
+                    android:textColor="@color/accent_dark"
+                    android:visibility="gone" />
 
                 <View
                     android:layout_width="match_parent"

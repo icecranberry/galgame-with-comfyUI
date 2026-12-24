@@ -2,7 +2,7 @@
 <resources>
     <string name="app_title">邻舍</string>
     <string name="welcome_title">邻舍.EXE</string>
-    <string name="setup_hint">输入电脑端显示的局域网地址，即可开始</string>
+    <string name="setup_hint">输入局域网地址或穿透地址，自动 HTTPS 隧道请填写 https://</string>
     <string name="section_server">服务器地址</string>
     <string name="url_hint">http://192.168.x.x:3099</string>
     <string name="swipe_hint">向上滑动 打开邻舍.EXE</string>
@@ -12,7 +12,15 @@
     <string name="change_url">修改地址</string>
     <string name="cancel">取消</string>
 
-    <string name="notify_section">通知推送（仅局域网内生效）</string>
+    <string name="https_required">此端口可能要求 HTTPS，请核对下方地址后重新上滑。</string>
+    <string name="tls_error">无法验证服务器证书，请检查域名、证书有效期和手机时间。</string>
+    <string name="tls_new">此服务器使用自签名证书</string>
+    <string name="tls_changed">服务器证书已更换，请重新核对</string>
+    <string name="tls_details">%1$s\n\n证书 SHA-256\n%2$s\n\n请与电脑端的证书指纹核对。信任后，网页和后台通知将使用这张证书。</string>
+    <string name="tls_confirm">已核对，信任并连接</string>
+    <string name="tls_forget">忘记此地址的自签名证书</string>
+    <string name="tls_removed">已移除信任，重新连接时需要核对证书。</string>
+    <string name="notify_section">通知推送</string>
     <string name="notify_chat">聊天消息</string>
     <string name="notify_moments">朋友圈新帖</string>
     <string name="notify_comments">朋友圈评论</string>

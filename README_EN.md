@@ -50,7 +50,7 @@ Chats, characters, and images are stored locally. Cloud language models, image p
 4. Configure image generation as needed: ComfyUI requires the models and nodes used by the workflow (default address: `http://localhost:8188`); NovelAI requires its endpoint and key.
 5. Create or import a character in **Tavern** and start chatting.
 
-The package includes portable runtimes, dependencies, and the frontend build. Android connects to the service running on your PC: keep the PC running on the same LAN. Check the selected release's assets for APK availability; see the [Android guide (Chinese)](./android-shell/README.md).
+The package includes portable runtimes, dependencies, and the frontend build. Keep the service running on your PC. Android can connect over the same LAN or, starting with APK v2.5, through a SakuraFrp HTTPS tunnel with access authentication enabled. Check the selected release's assets for APK availability and see the [Android guide (Chinese)](./android-shell/README.md).
 
 ### Run from source
 

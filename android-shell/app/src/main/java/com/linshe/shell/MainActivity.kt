@@ -11,6 +11,8 @@ import org.json.JSONObject
 import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.http.SslCertificate
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -22,9 +24,11 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.ValueCallback
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -46,7 +50,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.doAfterTextChanged
 import java.io.File
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -54,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS_NAME = "shell"
         private const val KEY_URL = "url"
+        private const val ACTION_SETUP = "com.linshe.shell.SETUP"
 
         /** 通知服务据此判断 App 是否在前台（前台时不弹系统通知） */
         @Volatile
@@ -67,6 +75,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var setupPanel: View
     private lateinit var urlInput: EditText
     private lateinit var hintText: TextView
+    private var openingTarget: String? = null
+    private var canResumePage = false
 
     private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
 
@@ -190,6 +200,29 @@ class MainActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                if (view.visibility == View.VISIBLE) {
+                    openingTarget = null
+                    canResumePage = true
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handleServerCertificate(handler, error)
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
+            ) {
+                // 旧版已保存的 HTTP 地址可能命中 frpc 的 501 页面。仅建议修改，不自动降级或覆盖地址。
+                if (request.isForMainFrame && errorResponse.statusCode == 501 &&
+                    request.url.scheme == "http" && openingTarget?.startsWith("http://") == true) {
+                    val suggestion = "https://" + prefs.getString(KEY_URL, "").orEmpty().removePrefix("http://")
+                    showSetup(getString(R.string.https_required))
+                    urlInput.setText(suggestion)
+                }
+            }
+
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 if (!canUseStandingGravity()) gravitySensor.stop()
                 updateGalgameSystemBars(url)
@@ -209,7 +242,7 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedError(
                 view: WebView, request: WebResourceRequest, error: WebResourceError
             ) {
-                if (request.isForMainFrame) {
+                if (request.isForMainFrame && view.visibility == View.VISIBLE) {
                     showSetup("无法连接：${error.description}\n请确认地址正确且服务已启动")
                 }
             }
@@ -256,14 +289,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupSwipeToConfirm()
+        urlInput.doAfterTextChanged { resetCertificatePanel() }
+        findViewById<View>(R.id.cancelCertificate).setOnClickListener { showSetup(null) }
+        findViewById<View>(R.id.forgetCertificate).setOnClickListener {
+            val server = ServerTls.origin(urlInput.text.toString()) ?: return@setOnClickListener
+            prefs.edit().remove(ServerTls.pinKey(server)).apply()
+            webView.clearSslPreferences()
+            if (server == ServerTls.origin(prefs.getString(KEY_URL, null))) {
+                canResumePage = false
+                webView.stopLoading()
+                stopService(Intent(this, SseNotificationService::class.java))
+            }
+            resetCertificatePanel()
+            hintText.text = getString(R.string.tls_removed)
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val savedUrl = prefs.getString(KEY_URL, null)
                 when {
                     // 设置页按返回：已有保存地址则回到网页
-                    setupPanel.visibility == View.VISIBLE && savedUrl != null
-                            && webView.url != null -> showWeb()
+                    findViewById<View>(R.id.certificatePanel).isShown -> showSetup(null)
+                    setupPanel.visibility == View.VISIBLE && savedUrl != null && canResumePage -> showWeb()
                     webView.visibility == View.VISIBLE -> handleWebBack()
                     else -> confirmExit()
                 }
@@ -273,13 +320,12 @@ class MainActivity : AppCompatActivity() {
         val savedUrl = prefs.getString(KEY_URL, null)
         val initialRoute = intent?.getStringExtra("route")
         intent?.removeExtra("route")
-        if (savedUrl != null) {
-            showWeb()
+        if (savedUrl != null && intent?.action != ACTION_SETUP) {
             // 冷启动带路由（点通知拉起）：直接加载目标页，避免先加载首页再跳转
             val target = if (initialRoute != null)
                 savedUrl.trimEnd('/') + "/#" + initialRoute
             else savedUrl
-            webView.loadUrl(target)
+            openServer(target)
             syncNotificationService()
         } else {
             showSetup(null)
@@ -288,7 +334,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleRoute(intent)
+        if (intent.action == ACTION_SETUP) showSetup(null) else handleRoute(intent)
     }
 
     /** 通知点击 → 跳转对应页面（hash 路由） */
@@ -298,7 +344,7 @@ class MainActivity : AppCompatActivity() {
         val base = prefs.getString(KEY_URL, null) ?: return
         showWeb()
         val current = webView.url
-        if (current != null && current.startsWith(base.trimEnd('/'))) {
+        if (canResumePage && current != null && current.startsWith(base.trimEnd('/'))) {
             // SPA 已加载：原地改 hash 触发 vue-router 跳转，避免整页刷新。
             // 所有通知点击都先通知前端收起移动端角色列表。
             webView.evaluateJavascript(
@@ -321,7 +367,7 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript("window.location.hash = '#$route';", null)
             }
         } else {
-            webView.loadUrl(base.trimEnd('/') + "/#" + route)
+            openServer(base.trimEnd('/') + "/#" + route)
         }
     }
 
@@ -414,6 +460,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openServer(target: String) {
+        canResumePage = false
+        openingTarget = target
+        webView.clearSslPreferences()
+        showWeb()
+        webView.loadUrl(target)
+    }
+
+    private fun readCertificate(ssl: SslCertificate): X509Certificate? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ssl.x509Certificate
+        else {
+            // Android 8/9 没有公开的 X509 getter，使用系统保存的 DER。取不到时拒绝连接。
+            val der = SslCertificate.saveState(ssl)?.getByteArray("x509-certificate") ?: return null
+            CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream()) as X509Certificate
+        }
+    }.getOrNull()
+
+    private fun handleServerCertificate(handler: SslErrorHandler, error: SslError) {
+        val base = prefs.getString(KEY_URL, null)
+        val server = ServerTls.origin(base)
+        if (server == null || server != ServerTls.origin(error.url) || webView.visibility != View.VISIBLE) {
+            handler.cancel()
+            return
+        }
+        val allowedError = (error.primaryError == SslError.SSL_UNTRUSTED ||
+            error.primaryError == SslError.SSL_IDMISMATCH) &&
+            !error.hasError(SslError.SSL_EXPIRED) && !error.hasError(SslError.SSL_NOTYETVALID)
+        val pin = if (allowedError) error.certificate?.let(::readCertificate)?.let(ServerTls::fingerprint) else null
+        val key = ServerTls.pinKey(server)
+        val saved = prefs.getString(key, null)
+        if (pin != null && pin == saved) {
+            // WebView 自身会按主机缓存决定。清除该缓存，后续请求继续按地址、端口和证书核对。
+            handler.proceed()
+            webView.clearSslPreferences()
+            return
+        }
+
+        // 未配对的请求一律取消。只在主动打开服务器时提供配对，子资源不能触发更换证书。
+        val target = openingTarget
+        handler.cancel()
+        if (target == null || ServerTls.origin(target) != server) return
+        if (pin == null) {
+            showSetup(getString(R.string.tls_error))
+            return
+        }
+        showSetup(getString(if (saved == null) R.string.tls_new else R.string.tls_changed))
+        val panel = findViewById<View>(R.id.certificatePanel)
+        findViewById<View>(R.id.forgetCertificate).visibility = View.GONE
+        val digest = pin.chunked(16).joinToString("\n") { it.chunked(4).joinToString(" ") }
+        findViewById<TextView>(R.id.certificateDetails).text = getString(R.string.tls_details, server, digest)
+        findViewById<View>(R.id.trustCertificate).setOnClickListener {
+            if (urlInput.text.toString() != base || prefs.getString(KEY_URL, null) != base) return@setOnClickListener
+            prefs.edit().putString(key, pin).apply()
+            resetCertificatePanel()
+            syncNotificationService()
+            openServer(target)
+        }
+        panel.alpha = 0f
+        panel.visibility = View.VISIBLE
+        panel.animate().alpha(1f).setDuration(300).start()
+        panel.post {
+            if (panel.isShown) panel.requestRectangleOnScreen(android.graphics.Rect(0, 0, panel.width, panel.height))
+        }
+    }
+
+    private fun resetCertificatePanel() {
+        val panel = findViewById<View>(R.id.certificatePanel)
+        if (panel.isShown) hintText.text = getString(R.string.setup_hint)
+        panel.visibility = View.GONE
+        findViewById<View>(R.id.trustCertificate).setOnClickListener(null)
+        val server = ServerTls.origin(urlInput.text.toString())
+        findViewById<View>(R.id.forgetCertificate).visibility =
+            if (server != null && prefs.contains(ServerTls.pinKey(server))) View.VISIBLE else View.GONE
+    }
+
     // ── 上滑确认（代替保存按钮：滑动过程即执行保存动作）──
 
     private fun setupSwipeToConfirm() {
@@ -441,18 +562,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val dy = e.rawY - downY
-                    if (dy < -threshold && performSave()) {
-                        // 越过阈值且保存成功：整页上滑退场，进入网页
+                    val url = if (e.actionMasked == MotionEvent.ACTION_UP && dy < -threshold) performSave() else null
+                    if (url != null) {
+                        // 动画结束后再发起加载，避免快速返回的证书提示被退场动画盖住。
                         setupPanel.animate()
                             .translationY(-setupPanel.height.toFloat())
-                            .setDuration(220)
+                            .setDuration(300)
                             .withEndAction {
-                                showWeb()
                                 setupPanel.translationY = 0f
+                                openServer(url)
                             }
                             .start()
                     } else {
-                        if (dy < -threshold) hintText.text = getString(R.string.url_empty_hint)
+                        if (e.actionMasked == MotionEvent.ACTION_UP && dy < -threshold)
+                            hintText.text = getString(R.string.url_empty_hint)
                         setupPanel.animate().translationY(0f).setDuration(180).start()
                     }
                     true
@@ -462,21 +585,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 保存地址与通知开关并开始加载网页；地址为空返回 false */
-    private fun performSave(): Boolean {
-        var url = urlInput.text.toString().trim()
-        if (url.isEmpty()) return false
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "http://$url"
-        }
+    private fun performSave(): String? {
+        if (urlInput.text.isBlank()) return null
+        val url = ServerTls.normalize(urlInput.text.toString())
         val editor = prefs.edit().putString(KEY_URL, url)
         for ((cat, id) in notifyToggleIds) {
             editor.putBoolean("notify_$cat", findViewById<CompoundButton>(id).isChecked)
         }
         editor.apply()
         syncNotificationService(interactive = true)
-        webView.loadUrl(url)
-        return true
+        return url
     }
 
     // ── 通知服务管理 ──
@@ -692,6 +810,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSetup(error: String?) {
+        openingTarget = null
+        setupPanel.animate().cancel()
+        setupPanel.translationY = 0f
+        if (error != null) canResumePage = false
         // 状态栏跟随页面配色：欢迎页为冷蓝白
         window.statusBarColor = getColor(R.color.setup_bg)
         window.navigationBarColor = getColor(R.color.setup_bg)
@@ -703,6 +825,7 @@ class MainActivity : AppCompatActivity() {
         hintText.text = error ?: getString(R.string.setup_hint)
         webView.visibility = View.GONE
         setupPanel.visibility = View.VISIBLE
+        findViewById<View>(R.id.setupScroll).scrollTo(0, 0)
         updateGalgameSystemBars()
         if (::gravitySensor.isInitialized) gravitySensor.stop()
         notifyGravityLifecycle()

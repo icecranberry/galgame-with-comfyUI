@@ -55,7 +55,7 @@
 4. 按需配置生图服务：ComfyUI 需另行准备工作流所需模型与节点（默认地址 `http://localhost:8188`）；使用 NovelAI 时配置对应接口与密钥。
 5. 在「酒馆」创建或导入角色，开始聊天。
 
-整合包包含便携运行时、依赖和前端产物。Android 端连接电脑上的服务，需保持电脑运行并处于同一局域网；APK 以对应版本的发布附件为准，详见 [Android 说明](./android-shell/README.md)。
+整合包包含便携运行时、依赖和前端产物。Android 端连接电脑上的服务，需保持电脑运行。可在同一局域网内连接，APK v2.5 起也支持通过启用访问认证的樱花 HTTPS 隧道连接。APK 以对应版本的发布附件为准，详见 [Android 说明](./android-shell/README.md)。
 
 从 4.8 用原启动器升级时，如果安装依赖或启动主控报 `EPERM` 和 `lstat` 盘符根目录，请先退出启动器和服务，把 [repair-portable-node.ps1](./scripts/repair-portable-node.ps1) 放进旧安装根目录，再从该目录运行：
 
