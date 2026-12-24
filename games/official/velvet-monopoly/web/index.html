@@ -40,7 +40,10 @@
             <div class="subtitle">桃色大富翁</div>
             <div class="lobby-facts" aria-label="棋局规模">
               <span><b>4</b>人同桌</span><span><b>28</b>格环岛</span>
-              <label>局数 <select id="round-limit" aria-label="新牌局轮数"><option value="10">快捷 10 轮</option><option value="18" selected>标准 18 轮</option></select></label>
+              <fieldset id="round-limit" aria-label="新牌局轮数">
+                <label><input type="radio" name="round-limit" value="10" /><span>快捷 10 轮</span></label>
+                <label><input type="radio" name="round-limit" value="18" checked /><span>标准 18 轮</span></label>
+              </fieldset>
             </div>
           </div>
           <section class="guest-section" aria-label="入局名单">

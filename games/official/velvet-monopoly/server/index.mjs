@@ -202,46 +202,84 @@ const WARDROBE_TIERS = [
     level: 0,
     key: '0',
     label: '全裸（害羞）',
-    spec: '完全赤裸未着衣物（全裸），脸颊与耳根深红，眼神闪躲羞怯，通过双手、交叠手臂、曲腿或长发自然害羞地半遮身体关键部位',
+    spec: '完全赤裸未着衣物（全裸），脸颊与耳根深红，眼神闪躲羞怯，通过双手、交叠手臂或长发自然害羞地半遮身体关键部位',
   },
 ]
 
+const WARDROBE_VERSION = 3
 const wardrobeRules = [
   '你是成人向桌游《蜜糖环岛：桃色大富翁》的美术提示词设计师，需要为同一位成年角色一次编写四套按顺序递减衣着防线的全身立绘与外观档案提示词：第3层「外衣褪去」→ 第2层「衣衫半褪（露着大腿，肩膀）」→ 第1层「仅余贴身内衣」→ 第0层「全裸（害羞）」。',
-  '四套提示词必须严格继承人物资料中已确认的五官、发色、发型、瞳色、体型与个人标志，体现同一身服装逐步变化的连贯性。资料未写明的外貌特征直接省略，示例中的外观只用于说明格式。',
+  '四套立绘均为同一位外观明确成年的二次元角色。四段都须独立写全相同的五官、发色、发型、瞳色、体型和标志性特征，包括发饰、角、尾巴和背部特征。只改变该阶段的衣物、表情和动作。资料未写明的特征直接省略。示例只说明格式。',
+  '仅以角色卡的默认外观和原装为起点，按本局衣着阶段变化。忽略限时外观、变身、日程和场景换装。',
+  '每段只用三四个简洁的英文句子，最多80个英文词。先写身份和固定特征，再写当层服装，最后写神情和站姿。保持成熟的成年外观与二次元画风，禁止幼态化、添加额外身体特征、性行为或露骨的身体细节。',
+  '每个 standingPrompt 都要保持自然直立、双脚着地，从头到脚完整入画。只用表情、视线和手臂动作表现情绪，不得坐、跪、蹲、卧或悬空。站姿要求只用于立绘，不写入 appearancePrompt。',
   '只返回一个合法的 JSON 对象，顶层为 {}。顶层唯一必填字段为 tiers 对象，内含且仅含 "3"、"2"、"1"、"0" 四个键；每个键对应一个对象，必填字段为 standingPrompt 和 appearancePrompt：',
-  '· standingPrompt：50至650字符的纯英文视觉标签/短句（禁止中文，禁止输出 solo/white background/full body 等背景构图词，系统会自动前置），专门用于生成透明底全身立绘。必须包含角色基础外貌标签与该层对应的精确服装/姿态（"3" 脱外衣、"2" 露肩露大腿 half-undressed baring shoulders and bare thighs、"1" 仅贴身内衣 lingerie/underwear only、"0" 全裸害羞 nude blushing shy covering pose）。',
+  '· standingPrompt：50至650字符的英文自然语言单段。逐字以本次指定的身份开头，JSON 中反斜杠写两次，保留原作与形态标签。没有作品时照用指定称呼，禁止虚构作品。紧接完整英文句子描述外貌、仍可见的服装与配饰、表情及站姿。不要用逗号罗列标签、双引号、括号包裹外貌或描述已脱下的衣物。系统统一补充全身构图和纯白背景。',
   '· appearancePrompt：40至360字符用于直接替换角色卡「## 你的外观」段的正文（写清已知的人物特征与该阶段着装状态，并在末尾附上关键英文视觉特征词），保证后续生图与剧情 CG 严格停留在当前衣着阶段、不会变回满衣原装。',
   '严格按示例结构输出，所有字段必填，禁止代码围栏、解释或额外字段。',
   JSON.stringify({
     tiers: {
       '3': {
         standingPrompt:
-          'silver long hair, amber eyes, slender build, coat and outer jacket removed, ruffled blouse with slightly unbuttoned collar, pleated skirt, slight blush, standing calmly',
+          'Name \\(Series\\) has long silver hair, amber eyes and a gold hairpin. She wears a ruffled blouse and a pleated skirt. She stands calmly with a slight blush.',
         appearancePrompt:
           '银色长发与琥珀色瞳孔，身材匀称；已褪去外衣大衣，仅留领口微松的内搭衬衫与短裙，锁骨若隐若现（outer coat removed, slightly unbuttoned blouse, pleated skirt, subtle blush）。',
       },
       '2': {
         standingPrompt:
-          'silver long hair, amber eyes, slender build, clothes half-undressed, slip top slipping off bare shoulders and collarbone, lifted hem exposing bare thighs and garter strap, rosy blush, shy posture',
+          'Name \\(Series\\) has long silver hair, amber eyes and a gold hairpin. Her blouse slips off both shoulders and the raised skirt leaves her thighs bare. She stands with a shy gaze.',
         appearancePrompt:
           '银色长发与琥珀色瞳孔；衣衫半褪滑落香肩，下摆褪开清楚露出锁骨、双肩与大片白皙大腿线条，神情微醺泛红（half-undressed, bare shoulders, bare thighs, rosy blush, shy pose）。',
       },
       '1': {
         standingPrompt:
-          'silver long hair, amber eyes, slender build, wearing delicate lace lingerie bra and matching panties only, thigh-high stockings, flushed cheeks, shyly crossing arms near chest, trembling timid gaze',
+          'Name \\(Series\\) has long silver hair, amber eyes and a gold hairpin. She wears only matching underwear and stockings. She stands with her arms crossed and a timid expression.',
         appearancePrompt:
           '银色长发与琥珀色瞳孔；外衣裙装已全部褪去，仅余贴身丝质蕾丝内衣与高筒袜，双颊泛起明显红晕且微显拘谨（lace lingerie only, stockings, flushed cheeks, shy arms crossing）。',
       },
       '0': {
         standingPrompt:
-          'silver long hair, amber eyes, slender build, completely nude, unadorned bare skin, deep blush on face and neck, bashful downcast eyes, arms and legs posed modestly shy covering chest and lap',
+          'Name \\(Series\\) has long silver hair, amber eyes and a gold hairpin. She stands unclothed with her arms folded modestly in front of her, her eyes lowered and cheeks flushed.',
         appearancePrompt:
           '银色长发与琥珀色瞳孔；防线完全失守处于全裸状态，通体微泛绯红、双颊耳根滚烫，带着强烈害羞神态以手臂和双腿做出腼腆遮掩姿态（completely nude, deep blush, extremely shy modest pose）。',
       },
     },
   }),
 ].join('\n')
+
+// The game supplies composition and identity even when a model returns just a description.
+const standingFrame = 'The adult stands upright with both feet grounded. Solo full-body anime illustration, isolated on pure white, background left blank.'
+function frameWardrobePrompt(text, identity) {
+  const prompt = text.trim().replace(/\s+/g, ' ').replace(/\\+([()])/g, '$1')
+  const plain = identity.replace(/\\([()])/g, '$1')
+  const name = plain.split(' (')[0]
+  let body = prompt
+  if (prompt.toLowerCase().startsWith(plain.toLowerCase())) {
+    body = prompt.slice(plain.length)
+  } else {
+    // Canonicalize partial names, missing series and legacy form tags exactly once.
+    const tag = prompt.match(/^([A-Za-z][\w .':-]*?)\s*\([^()]+\)(?:,\s*[\w .':-]+\s*\(series\))?/i)
+    if (tag) {
+      if (tag[1].toLowerCase() !== name.toLowerCase()) throw fault('立绘身份与入席角色不符', 502)
+      body = prompt.slice(tag[0].length)
+    } else if (prompt.slice(0, name.length).toLowerCase() === name.toLowerCase() && !/\w/.test(prompt[name.length] || '')) {
+      body = prompt.slice(name.length)
+    } else {
+      body = ' ' + prompt.replace(/^(?:she|he|they|the character|the player)\s+/i, '')
+    }
+  }
+  let description = identity + body
+  if (description.endsWith(standingFrame)) return description
+  // Respect the 800-character standing limit without dropping the tag or cutting a sentence in half.
+  const limit = 800 - standingFrame.length - 1
+  description = description.replace(/[. ]*$/, '.')
+  if (description.length > limit) {
+    const end = description.lastIndexOf('. ', limit - 1)
+    if (end < identity.length + 40) throw fault('立绘描述过长且缺少完整英文句子', 502)
+    description = description.slice(0, end + 1)
+  }
+  return description + ' ' + standingFrame
+}
 
 function compileResult(value, names) {
   const { boardThemes, aiProfiles } = value
@@ -309,7 +347,6 @@ export default function registerGamePlugin(ctx) {
   const lifetime = new AbortController()
   const wardrobeJobs = new Map()
   const wardrobeStatus = new Map()
-  const wardrobeRan = new Set()
   const wardrobeFile = ctx.gameDataDir ? path.join(ctx.gameDataDir, 'wardrobe.json') : null
   let wardrobeMem = null
 
@@ -326,7 +363,7 @@ export default function registerGamePlugin(ctx) {
         /* ignore missing or corrupt cache */
       }
     }
-    wardrobeMem = { version: 1, entries: {} }
+    wardrobeMem = { version: WARDROBE_VERSION, entries: {} }
     return wardrobeMem
   }
 
@@ -334,6 +371,7 @@ export default function registerGamePlugin(ctx) {
     if (!wardrobeFile || !wardrobeMem) return
     try {
       fs.mkdirSync(path.dirname(wardrobeFile), { recursive: true })
+      wardrobeMem.version = WARDROBE_VERSION
       const tmp = wardrobeFile + '.tmp'
       fs.writeFileSync(tmp, JSON.stringify(wardrobeMem, null, 2))
       fs.renameSync(tmp, wardrobeFile)
@@ -342,28 +380,11 @@ export default function registerGamePlugin(ctx) {
     }
   }
 
-  function actorFingerprint(d, participant) {
-    const normalSlot = participant?.expressions?.find((e) => e.id === 'normal')?.url || ''
-    return hash([
-      'velvet-wardrobe-v1',
-      d?.name || '',
-      Boolean(d?.resident),
-      d?.appearance || d?.persona || '',
-      d?.avatar || participant?.avatar || '',
-      d?.normalStanding || normalSlot,
-    ])
-  }
-
   function seatActors(state) {
-    const list = []
-    if (state?.playerDossier) {
-      list.push({ d: state.playerDossier, fp: actorFingerprint(state.playerDossier, state.player) })
-    }
-    for (let i = 0; i < (state?.dossiers?.length || 0); i++) {
-      const d = state.dossiers[i]
-      if (d) list.push({ d, fp: actorFingerprint(d, state.guests?.[i]) })
-    }
-    return list
+    return [state?.playerDossier, ...(state?.dossiers || [])].filter(Boolean).map((d) => ({
+      d,
+      fp: hash(['velvet-wardrobe-v' + WARDROBE_VERSION, Boolean(d.resident), ctx.standingProfile(d)]),
+    }))
   }
 
   function validTierRecord(entry, fp, key) {
@@ -384,6 +405,12 @@ export default function registerGamePlugin(ctx) {
     }
   }
 
+  // Each loss passes through the next tier. Remember the lowest level reached
+  // per seat in this game, separately from the shared image cache.
+  function unlockedLevel(state, seat) {
+    return Math.min(state.lowestAttire?.[seat] ?? 4, state.gameState?.players?.[seat]?.attireLevel ?? 4)
+  }
+
   function wardrobeSnapshot(state, sessionId) {
     const store = readWardrobeStore()
     const seats = {}
@@ -391,13 +418,15 @@ export default function registerGamePlugin(ctx) {
     let retryingName = ''
     const seatList = seatActors(state)
     const totalCount = seatList.length * WARDROBE_TIERS.length
-    for (const { d, fp } of seatList) {
+    for (const [seat, { d, fp }] of seatList.entries()) {
+      const lowest = unlockedLevel(state, seat)
       const entry = store.entries[fp]
       const tiers = {}
       let promptsReady = true
       for (const spec of WARDROBE_TIERS) {
-        const retrying = pending.has(`wardrobe-retry:${fp}:${spec.key}`)
-        if (retrying) retryingName = d.name
+        const manualRetry = pending.has(`wardrobe-retry:${fp}:${spec.key}`)
+        if (manualRetry) retryingName = d.name
+        const retrying = manualRetry || wardrobeJobs.get(sessionId)?.has(`${fp}:${spec.key}`)
         const rec = validTierRecord(entry, fp, spec.key)
         const item = rec || {
           level: spec.level,
@@ -409,6 +438,11 @@ export default function registerGamePlugin(ctx) {
           status: 'pending_prompt',
           error: '',
         }
+        // Generation progress counts all images, but locked images and
+        // their retry/error details must not leave the server.
+        if (!item.promptReady) promptsReady = false
+        if (item.url) readyCount++
+        if (spec.level < lowest) continue
         tiers[spec.key] = {
           level: item.level,
           label: item.label,
@@ -417,13 +451,12 @@ export default function registerGamePlugin(ctx) {
           status: retrying && !item.url ? 'retrying' : item.status,
           error: retrying ? '' : item.error,
         }
-        if (!item.promptReady) promptsReady = false
-        if (item.url) readyCount++
       }
-      seats[d.name] = { name: d.name, promptsReady, tiers }
+      seats[d.name] = { name: d.name, promptsReady, lowest, tiers }
     }
     const job = wardrobeStatus.get(sessionId) || { running: false, phase: 'idle', label: '', activeName: '', done: false }
     return {
+      turnVersion: state.turnVersion,
       running: Boolean(job.running || retryingName),
       phase: retryingName ? 'render' : job.phase,
       label: retryingName ? `正在重试 ${retryingName} 的立绘` : job.label,
@@ -435,21 +468,21 @@ export default function registerGamePlugin(ctx) {
     }
   }
 
-  function parseWardrobeResult(raw) {
+  function parseWardrobeResult(raw, identity) {
     const tiers = raw?.tiers
     if (!object(tiers)) throw fault('衣着阶段提示词缺少 tiers 对象', 502)
     const parsed = {}
     for (const spec of WARDROBE_TIERS) {
       const item = tiers[spec.key]
-      const standing = short(item?.standingPrompt, 750)
+      const standing = item?.standingPrompt
       const appearance = short(item?.appearancePrompt, 420)
-      if (!standing || standing.length < 12 || !/[a-z]{3}/i.test(standing) || /[\u4e00-\u9fff]/.test(standing)) {
+      if (!bounded(standing, 1600) || standing.trim().length < 50 || !/[a-z]{3}/i.test(standing) || /[\u4e00-\u9fff]/.test(standing)) {
         throw fault(`第 ${spec.key} 阶段立绘英文提示词格式无效`, 502)
       }
       if (!appearance || appearance.length < 8) {
         throw fault(`第 ${spec.key} 阶段外观替换文本缺失`, 502)
       }
-      parsed[spec.key] = { standingPrompt: standing, appearancePrompt: appearance }
+      parsed[spec.key] = { standingPrompt: frameWardrobePrompt(standing, identity), appearancePrompt: appearance }
     }
     return parsed
   }
@@ -473,28 +506,24 @@ export default function registerGamePlugin(ctx) {
       ) {
         return latest
       }
-      const context = [
-        d.appearance && '角色原始外观：\n' + d.appearance,
-        d.context && '角色补充背景：\n' + d.context,
-      ]
-        .filter(Boolean)
-        .join('\n')
+      const profile = ctx.standingProfile(d)
       const turn = [
         `目标角色：${d.name}${d.resident ? '' : '（本局常客／玩家）'}。`,
+        `四段立绘的指定身份开头均为「${profile.identity}」。`,
         WARDROBE_TIERS.map((t) => `- 第 ${t.key} 阶【${t.label}】：${t.spec}`).join('\n'),
       ].join('\n')
-      // thinkingEffort: 'low' (batch progressive appearance prompt extraction prioritizes speed and low latency).
+      // thinkingEffort: 'low'，以同一套默认外观推导四个固定阶段，无需推理日程或选择服装。
       const raw = await ask(
         'wardrobe',
-        wardrobeRules,
-        [d],
-        context,
+        ctx.standingIdentityRule + '\n' + wardrobeRules,
+        [profile],
+        profile.appearance && '玩家原始外观：\n' + profile.appearance,
         turn,
         `为「${d.name}」一次性生成从第3阶（外衣褪去）到第0阶（全裸害羞）的四套递进提示词，保留本人核心特征且禁止退回完整着装。严格返回 JSON 对象。`,
         [],
         true,
       )
-      const tiersPrompts = parseWardrobeResult(raw)
+      const tiersPrompts = parseWardrobeResult(raw, profile.identity)
       const currentStore = readWardrobeStore()
       const prev = currentStore.entries[fp]?.tiers || {}
       const nextTiers = {}
@@ -530,10 +559,11 @@ export default function registerGamePlugin(ctx) {
     return once('wardrobe-img:' + fp + ':' + tierSpec.key, async () => {
       const again = validTierRecord(readWardrobeStore().entries[fp], fp, tierSpec.key)
       if (again?.url) return again
+      const { identity } = ctx.standingProfile(d)
       const res = await ctx.imageService.renderVelvetStanding({
         sessionId,
         name: d.name,
-        prompt: slot.standingPrompt,
+        prompt: frameWardrobePrompt(slot.standingPrompt, identity),
       })
       const currentStore = readWardrobeStore()
       const entry = currentStore.entries[fp]
@@ -548,25 +578,27 @@ export default function registerGamePlugin(ctx) {
     })
   }
 
-  function startWardrobeJob(sessionId, forceStart = false) {
-    if (wardrobeJobs.has(sessionId) || lifetime.signal.aborted) return wardrobeJobs.get(sessionId)
-    if (!forceStart && wardrobeRan.has(sessionId)) return null
-    let row
-    try {
-      row = load(sessionId)
-    } catch {
-      return null
-    }
-    const seats = seatActors(row.state)
-    if (!seats.length) return null
-    const snap = wardrobeSnapshot(row.state, sessionId)
-    if (snap.done) {
+  function startWardrobeJob({ sessionId, state }) {
+    if (wardrobeJobs.has(sessionId) || lifetime.signal.aborted) return
+    // One pass per entry. Keep cached images, even when another tier failed.
+    const retrying = new Set()
+    const store = readWardrobeStore()
+    const seats = seatActors(state).filter(({ fp }) => {
+      let missing = false
+      for (const spec of WARDROBE_TIERS) {
+        const slot = validTierRecord(store.entries[fp], fp, spec.key)
+        if (slot?.url) continue
+        missing = true
+        if (slot?.status === 'failed') retrying.add(`${fp}:${spec.key}`)
+      }
+      return missing
+    })
+    if (!seats.length) {
       wardrobeStatus.set(sessionId, { running: false, phase: 'done', label: '全部立绘就绪', activeName: '', done: true })
-      wardrobeRan.add(sessionId)
-      return null
+      return
     }
-    wardrobeRan.add(sessionId)
-    const task = (async () => {
+    wardrobeJobs.set(sessionId, retrying)
+    void (async () => {
       const alive = () => !lifetime.signal.aborted && Boolean(ctx.db.load(sessionId))
       wardrobeStatus.set(sessionId, { running: true, phase: 'prompts', label: '正在编写四阶段着装提示词', activeName: '', done: false })
       for (const { d, fp } of seats) {
@@ -584,6 +616,7 @@ export default function registerGamePlugin(ctx) {
           const st = readWardrobeStore()
           st.entries[fp] ||= { name: d.name, cacheKey: fp, updatedAt: Date.now(), tiers: {} }
           for (const spec of WARDROBE_TIERS) {
+            retrying.delete(`${fp}:${spec.key}`)
             if (!st.entries[fp].tiers[spec.key]?.url) {
               st.entries[fp].tiers[spec.key] = {
                 ...(st.entries[fp].tiers[spec.key] || {}),
@@ -599,10 +632,13 @@ export default function registerGamePlugin(ctx) {
       for (const spec of WARDROBE_TIERS) {
         for (const { d, fp } of seats) {
           if (!alive()) return
+          const key = `${fp}:${spec.key}`
+          const slot = validTierRecord(store.entries[fp], fp, spec.key)
+          if (slot?.url || !slot?.promptReady || pending.has('wardrobe-retry:' + key)) continue
           wardrobeStatus.set(sessionId, {
             running: true,
             phase: 'render',
-            label: `生成第 ${spec.key} 阶「${spec.label}」· ${d.name}`,
+            label: retrying.has(key) ? `正在重试 ${d.name} 的立绘` : `正在生成 ${d.name} 的立绘`,
             activeName: d.name,
             done: false,
           })
@@ -616,6 +652,8 @@ export default function registerGamePlugin(ctx) {
               target.error = error.message || '立绘生成失败'
               saveWardrobeStore()
             }
+          } finally {
+            retrying.delete(key)
           }
         }
       }
@@ -629,8 +667,6 @@ export default function registerGamePlugin(ctx) {
           wardrobeStatus.set(sessionId, { running: false, phase: 'idle', label: '', activeName: '', done: false })
         }
       })
-    wardrobeJobs.set(sessionId, task)
-    return task
   }
   function once(key, run) {
     if (!pending.has(key)) {
@@ -689,10 +725,9 @@ export default function registerGamePlugin(ctx) {
       characterName: dossiers[0]?.name,
       worldScope: photo ? 'photo' : 'interaction',
     }
-    const signal = AbortSignal.any([
-      lifetime.signal,
-      AbortSignal.timeout(scope === 'opening' ? 30000 : 25000),
-    ])
+    // 四阶段立绘是后台批量任务，允许完整返回四段英文与配套外观档案。
+    const timeout = scope === 'wardrobe' ? 180000 : scope === 'opening' ? 30000 : 25000
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout)])
     return resultObject(
       await ctx.llm.complete(input, { signal, responseFormat: 'json', thinkingEffort: 'low' }),
       scope === 'appraisal',
@@ -712,7 +747,7 @@ export default function registerGamePlugin(ctx) {
         const saved = load(sessionId)
         if (saved.state.guests.map((g) => g.name).join('\n') !== names.join('\n'))
           throw fault('此编号已经属于另一桌客人', 409)
-        startWardrobeJob(sessionId, true)
+        startWardrobeJob(saved)
         return view(saved)
       }
       const roster = ctx.readRoster()
@@ -777,7 +812,7 @@ export default function registerGamePlugin(ctx) {
       const saved = edit(sessionId, (s) => {
         s.compilation = compilation
       })
-      startWardrobeJob(sessionId, true)
+      startWardrobeJob(saved)
       return view(saved)
     })
   })
@@ -786,32 +821,30 @@ export default function registerGamePlugin(ctx) {
     for (const summary of ctx.db.list()) {
       const row = ctx.db.load(summary.sessionId)
       if (row?.state.schema !== schema || !row.state.gameState) continue
-      if (!row.state.ended) {
-        startWardrobeJob(row.sessionId, true)
-        return view(row)
-      }
+      if (!row.state.ended) return view(row)
       lastFinale ??= row
     }
-    if (lastFinale) {
-      startWardrobeJob(lastFinale.sessionId, true)
-      return view(lastFinale)
-    }
-    return null
+    return lastFinale ? view(lastFinale) : null
   })
-  route('wardrobe', ({ sessionId }) => {
+  route('wardrobe', ({ sessionId, enter }) => {
     const row = load(sessionId)
+    if (enter === true) startWardrobeJob(row)
     return wardrobeSnapshot(row.state, sessionId)
   })
   route('wardrobe-retry', ({ sessionId, name, level }) => {
     const state = load(sessionId).state
-    const seat = seatActors(state).find(({ d }) => d.name === name)
+    const seats = seatActors(state)
+    const index = seats.findIndex(({ d }) => d.name === name)
+    const seat = seats[index]
     const spec = WARDROBE_TIERS.find((item) => item.level === level)
     if (!seat || !spec) throw fault('请选择入席角色和有效立绘阶段')
+    if (level < unlockedLevel(state, index)) throw fault('本局尚未解锁该阶段立绘', 403)
     const { d, fp } = seat
     const key = `wardrobe-retry:${fp}:${spec.key}`
     const entry = readWardrobeStore().entries[fp]
     const slot = validTierRecord(entry, fp, spec.key)
-    if (pending.has(key) || slot?.url) return wardrobeSnapshot(state, sessionId)
+    if (pending.has(key) || wardrobeJobs.get(sessionId)?.has(`${fp}:${spec.key}`) || slot?.url)
+      return wardrobeSnapshot(state, sessionId)
     if (slot?.status !== 'failed') throw fault('该立绘已在队列中', 409)
     void once(key, async () => {
       try {
@@ -835,16 +868,26 @@ export default function registerGamePlugin(ctx) {
       current.player.name,
       ...current.guests.map((g) => g.name),
     ])
+    let unlocked = false
     const saved = edit(sessionId, (s) => {
       if (s.turnVersion !== turnVersion) throw fault('此局已在另一窗口更新，请重新进入后续局', 409)
       if (s.ended && JSON.stringify(s.gameState) !== JSON.stringify(gameState))
         throw fault('本桌已经清算，请开启新局', 409)
+      s.lowestAttire = gameState.players.map((player, seat) => {
+        const previous = unlockedLevel(s, seat)
+        if (player.attireLevel < previous) unlocked = true
+        return Math.min(previous, player.attireLevel)
+      })
       s.gameState = gameState
       s.ended = gameState.phase === 'finale' || gameState.phase === 'FINALE_SETTLEMENT'
       s.round = amount(gameState.round, 18)
       s.turnVersion++
     })
-    return { sessionId, turnVersion: saved.state.turnVersion }
+    return {
+      sessionId,
+      turnVersion: saved.state.turnVersion,
+      ...(unlocked && { wardrobe: wardrobeSnapshot(saved.state, sessionId) }),
+    }
   })
 
   function actor(state, name, allowPlayer = false) {

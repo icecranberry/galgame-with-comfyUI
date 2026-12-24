@@ -1,6 +1,6 @@
 import { findCharacterByDisplayName, listNamedGameCharacters, recentTavernMaterial } from './gameBridge.js'
 import { getTrpgCast } from './trpgProfiles.js'
-import { buildCharacterAppearanceSection, buildCharacterPersona } from '../services/characterPersona.js'
+import { buildCharacterAppearanceSection, buildCharacterPersona, extractCharacterIdentityTag } from '../services/characterPersona.js'
 import { imageUrlExists } from '../services/imagePaths.js'
 
 const usableImage = (url) =>
@@ -46,6 +46,20 @@ export function velvetRoster(db) {
   }
 }
 
+// Resolve identities from the saved default appearance, including sessions created
+// before standingAppearance existed. Never read the live outfit or schedule here.
+export function velvetStandingProfile(d) {
+  if (!d.resident) return { name: d.name, persona: d.persona, appearance: d.appearance || '', identity: 'The player' }
+  const card = { base_prompt: d.persona }
+  const base = d.standingAppearance || buildCharacterAppearanceSection(card, { includeHeading: false, outfits: null })
+  const persona = base || d.persona
+  const tag = extractCharacterIdentityTag({ base_prompt: persona })
+  // Legacy cards can start with several comma-separated tags, e.g. a form and its series.
+  const legacy = persona.match(/^[A-Za-z][\w .':-]*?\s*\\?\([^()\\\n]+\\?\)(?:,\s*[A-Za-z][\w .':-]*?\s*\\?\(series\\?\))?/i)
+  const identity = (tag || legacy?.[0] || 'The character').replace(/\\?([()])/g, '\\$1')
+  return { name: d.name, persona, appearance: '', identity }
+}
+
 export function velvetDossier(db, name, names) {
   const character = findCharacterByDisplayName(db, name)
   if (!character) return null
@@ -81,6 +95,8 @@ export function velvetDossier(db, name, names) {
     name,
     resident: true,
     persona: buildCharacterPersona(character, { variant: 'full', person: name, outfits: null }),
+    // 立绘以角色卡原装为准。另存一份，避免改变牌局留影使用的当前外观。
+    standingAppearance: buildCharacterAppearanceSection(character, { person: name, includeHeading: false, outfits: null }),
     appearance: buildCharacterAppearanceSection(character, { person: name, includeHeading: false }),
     normalStanding: usableImage(normalStanding || character.standing_url || ''),
     avatar: usableImage(character.avatar_path),

@@ -23,7 +23,9 @@ async function renderStandingAsset({
     'background scenery, furniture, character reference sheet, collage, multiple views, comic panel border, duplicate figure, multiple heads, extra people, extra hands, disconnected limbs, face paint, runny nose, snot, text, signature, watermark, character redesign',
     ...negativeExtras,
   ].filter(Boolean);
-  const result = await generateImageRaw(sourceWorkflow ? '' : frameStandingPrompt(prompt), sourceWorkflow ? {
+  // Velvet already frames its paragraph with the identity first, like scene standings.
+  const text = gameId === 'velvet-monopoly' ? prompt : frameStandingPrompt(prompt);
+  const result = await generateImageRaw(sourceWorkflow ? '' : text, sourceWorkflow ? {
     sourceWorkflow, globalLoraSnapshot: sourceWorkflow.generation?.globals,
   } : {
     ...generation,
@@ -73,6 +75,7 @@ export async function renderVelvetStanding({ gameId, sessionId, character, promp
     sessionId,
     character,
     prompt,
+    negativeExtras: ['sitting, seated, kneeling, squatting, crouching, reclining, lying down, floating'],
     forceComfyUI: false,
     priority: 'low',
     softEdges: true,

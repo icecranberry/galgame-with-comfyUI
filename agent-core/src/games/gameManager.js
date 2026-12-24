@@ -9,7 +9,8 @@ import { createGameBridge, findCharacterByDisplayName } from './gameBridge.js';
 import { createGameServices } from './gameServices.js';
 import { createParallelLifeHost } from './parallelLifeHost.js';
 import { getTrpgCast, getTrpgPlayer } from './trpgProfiles.js';
-import { velvetDossier, velvetRoster } from './velvetCast.js';
+import { velvetDossier, velvetRoster, velvetStandingProfile } from './velvetCast.js';
+import { CHARACTER_IMAGE_IDENTITY_RULE } from '../builtinRules.js';
 import { buildUserImageCrossRefInfo, replaceAppearanceSection } from '../services/characterPersona.js';
 import { standingSlots } from '../services/expressionStandingAssets.js';
 import { ROOT_DIR, OFFICIAL_DIR, COMMUNITY_DIR, MEDIA_DIR, inside, validId, validateManifest, regularFile, removeManaged, bad } from './gamePaths.js';
@@ -119,6 +120,8 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
         return fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => /^[\w-]+\.json$/.test(n)).map(n => JSON.parse(fs.readFileSync(regularFile(game.install_path, `scenarios/${n}`), 'utf8'))) : [];
       },
       ...(velvet ? {
+        standingProfile: velvetStandingProfile,
+        standingIdentityRule: CHARACTER_IMAGE_IDENTITY_RULE,
         readRoster: () => { assertPermission('bridge:read'); return velvetRoster(db); },
         readDossier: (name, names) => { assertPermission('bridge:read'); return velvetDossier(db, name, names); },
         readPlayerDossier: () => {
