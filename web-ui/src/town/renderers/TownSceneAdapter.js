@@ -30,10 +30,10 @@ export function adaptObject(obj, asset) {
   if (volume) { dto.volume = volume; dto.render.projection = 'modular_volume' }
   return dto
 }
-export function adaptAgent(agent, pos, direction, nowMs = 0) {
+export function adaptAgent(agent, pos, direction, nowMs = 0, reducedMotion = false) {
   const anchor = cellCenterWorld(pos.x, pos.y)
   const urls = [...new Set([agent.sprites?.[direction], agent.standingUrl, agent.avatarPath].filter(Boolean))]
-  return { agent, pos, bob: agentBob(agent, pos, nowMs), ground: isoToGround(anchor.x, anchor.y), urls, url: urls[0] || null }
+  return { agent, pos, bob: reducedMotion ? 0 : agentBob(agent, pos, nowMs), ground: isoToGround(anchor.x, anchor.y), urls, url: urls[0] || null }
 }
 // UV order: north, east, south, west. Respect cropped legacy tile height/anchor.
 export function groundUvs(asset, width = 64, height = 32) {

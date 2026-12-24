@@ -814,6 +814,79 @@ function initSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_town_assets_kind ON town_assets(kind, status);
 
+    -- 生活配置只引用本图的地点、道具和居民。移动/重绘素材不重建生活进度。
+    CREATE TABLE IF NOT EXISTS town_behavior_plans (
+      map_id INTEGER PRIMARY KEY REFERENCES town_maps(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL,
+      source_hash TEXT NOT NULL,
+      plan_json TEXT NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- 地图级的生活扩展。旧档保留原需求、关系与复式账本，在启用新版规则后才补充状态。
+    CREATE TABLE IF NOT EXISTS town_world_needs (
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      actor_id TEXT NOT NULL, group_key TEXT NOT NULL, value REAL NOT NULL CHECK(value BETWEEN 0 AND 100),
+      settled_at INTEGER, PRIMARY KEY(world_id,world_epoch,map_id,actor_id,group_key)
+    );
+    CREATE TABLE IF NOT EXISTS town_social_ties (
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      actor_id TEXT NOT NULL, peer_id TEXT NOT NULL, rivalry INTEGER NOT NULL DEFAULT 0 CHECK(rivalry BETWEEN 0 AND 100),
+      jealousy INTEGER NOT NULL DEFAULT 0 CHECK(jealousy BETWEEN 0 AND 100),
+      last_met INTEGER NOT NULL, last_decay INTEGER NOT NULL, note TEXT NOT NULL,
+      PRIMARY KEY(world_id,world_epoch,map_id,actor_id,peer_id), CHECK(actor_id<>peer_id)
+    );
+    -- 职业／同住／收支习惯是每个居民在这一张地图上的经历，独立于角色卡和岗位权限。
+    CREATE TABLE IF NOT EXISTS town_life_paths (
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      actor_id TEXT NOT NULL, progress_json TEXT NOT NULL,
+      PRIMARY KEY(world_id,world_epoch,map_id,actor_id)
+    );
+    -- 店铺沿用原地点和经营账户，只记本镇居民生意的兴衰与主理人。
+    CREATE TABLE IF NOT EXISTS town_trade_paths (
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      venue_key TEXT NOT NULL, progress_json TEXT NOT NULL,
+      PRIMARY KEY(world_id,world_epoch,map_id,venue_key)
+    );
+    -- 个人经历保留在本图。过往档案仅供回忆，当前模拟才可转述和报喜。
+    CREATE TABLE IF NOT EXISTS town_player_memories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      player_id TEXT NOT NULL, actor_id TEXT NOT NULL, source TEXT NOT NULL,
+      topic TEXT NOT NULL, action TEXT NOT NULL, line TEXT NOT NULL, occurred_at INTEGER NOT NULL,
+      peer_id TEXT, venue_key TEXT, place_key TEXT, heard_from TEXT, shared_with TEXT, historical INTEGER NOT NULL DEFAULT 0,
+      audience TEXT NOT NULL DEFAULT 'private',
+      outcome TEXT, outcome_at INTEGER, outcome_key TEXT,
+      UNIQUE(world_id,world_epoch,map_id,player_id,actor_id,source),
+      UNIQUE(world_id,world_epoch,map_id,player_id,outcome_key)
+    );
+    CREATE INDEX IF NOT EXISTS town_player_memory_actor ON town_player_memories
+      (world_id,world_epoch,map_id,player_id,actor_id,occurred_at DESC);
+    CREATE INDEX IF NOT EXISTS town_player_memory_topic ON town_player_memories
+      (world_id,world_epoch,map_id,player_id,actor_id,topic,occurred_at DESC) WHERE heard_from IS NULL;
+    CREATE INDEX IF NOT EXISTS town_player_memory_outcome ON town_player_memories
+      (world_id,world_epoch,map_id,player_id,actor_id,outcome_at DESC) WHERE outcome_at IS NOT NULL;
+    -- 居民来邀使用原奇遇页，按 actor_id 同时支持 NPC 和没有托管档案的入住角色。
+    CREATE TABLE IF NOT EXISTS town_life_invitations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      source TEXT NOT NULL, kind TEXT NOT NULL, actor_id TEXT NOT NULL, peer_id TEXT,
+      status TEXT NOT NULL CHECK(status IN ('open','agreed','completed','cancelled','expired','missed')),
+      story_json TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      answered_at INTEGER, ended_at INTEGER, choice TEXT, conclusion TEXT, hidden INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(world_id,world_epoch,map_id,source)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS town_life_one_invite ON town_life_invitations(world_id,world_epoch,actor_id)
+      WHERE status IN ('open','agreed');
+    CREATE INDEX IF NOT EXISTS town_life_invite_time ON town_life_invitations(world_id,world_epoch,map_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS town_life_records (
+      world_id TEXT NOT NULL, world_epoch INTEGER NOT NULL, map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
+      source TEXT NOT NULL, kind TEXT NOT NULL, actor_id TEXT, peer_id TEXT, venue_key TEXT, text TEXT NOT NULL,
+      occurred_at INTEGER NOT NULL, PRIMARY KEY(world_id,world_epoch,map_id,source)
+    );
+    CREATE INDEX IF NOT EXISTS town_life_recent ON town_life_records(world_id,world_epoch,map_id,occurred_at DESC);
+    CREATE INDEX IF NOT EXISTS town_life_interval ON town_life_records(world_id,world_epoch,map_id,actor_id,kind,occurred_at DESC);
+
     CREATE TABLE IF NOT EXISTS town_map_assets (
       map_id INTEGER NOT NULL REFERENCES town_maps(id) ON DELETE CASCADE,
       asset_id INTEGER NOT NULL REFERENCES town_assets(id) ON DELETE CASCADE,

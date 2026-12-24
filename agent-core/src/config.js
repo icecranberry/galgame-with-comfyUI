@@ -161,8 +161,7 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     groupChat: process.env.FEATURE_GROUP_CHAT !== 'false', // 默认开：群聊系统
     groupIdleBudget: Math.max(0, parseInt(process.env.GROUP_IDLE_BUDGET ?? '0', 10) || 0), // 默认关闭；显式设为正数后启用每群每日后台闲聊预算
     town: process.env.FEATURE_TOWN !== 'false', // 默认开：AI 小镇（世界页）
-    townLLM: process.env.FEATURE_TOWN_LLM !== 'false', // 默认开：小镇 LLM 事件（相遇对话/状态气泡）；关闭则退化为纯移动模拟
-    townAutoLLM: process.env.FEATURE_TOWN_AUTO_LLM !== 'false', // 默认开：小镇「自动/定时」LLM 事件（tick 驱动的相遇对话+摘要、批量状态气泡）；关闭只影响后台自动生成，玩家主动发起的 NPC/工坊对话仍走模型
+    townLLM: process.env.FEATURE_TOWN_LLM !== 'false', // 部署级禁用优先于玩家设置
     townBuildingFeatures: process.env.FEATURE_TOWN_BUILDING_FEATURES !== 'false', // 默认开：小镇特殊建筑「描述驱动的可执行玩法」（关闭后隐藏新入口、拒绝新生成/新操作）
     bgmMuted: false, // 默认关：小镇 BGM 静音（世界页顶栏音符钮切换）
     soul: true, // 默认开启：灵魂系统（不再提供设置页开关，见 services/soulEngine.js）
@@ -188,17 +187,10 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     encounterRelatedProb: 0.28,  // 有关系角色同地点相遇概率（每 tick）
     encounterStrangerProb: 0.05, // 陌生人相遇概率（用于发展新关系）
     statusBubbleIntervalMin: 45, // 批量状态气泡间隔（分钟）
-    // 环境奇遇：镇民相遇后有概率升级为一条可参与的镇民奇遇（进玩家奇遇列表）
-    ambientStoryProb: 0.12,          // 每场 NPC×NPC 相遇的升级概率
-    ambientStoryDailyCap: 2,         // 全镇每天环境奇遇上限（历史表按 event_type_key=town.ambient 计数）
-    ambientStoryDurationMin: 120,    // 环境奇遇限时（分钟；比玩家发起的 60 分钟长，留出发现时间）
-    // 镇民朋友圈：镇民会把今天遇到的事发进朋友圈（moment_posts，npc_id 作者）
-    npcMomentsDisabled: false, // 管理面板开关：禁止镇民发朋友圈（默认允许）
-    npcMoments: {
-      minGapHours: 3,      // 同一镇民两次发帖的最小间隔
-      maxGapHours: 10,     // 两次发帖的最大间隔
-      dailyCap: 4,         // 全镇每天镇民帖子上限
-    },
+    // 镇内自动生活、相遇和补货均走本地规则。生成服务只供前台主动操作，图文合计。
+    aiEnabled: false,
+    aiImages: false,
+    aiDailyLimit: 300, // 含原建镇向导的整批图文，默认不启用 AI
     // M1 需求系统：六类满足度（0-100）按逻辑时间衰减；速率/恢复量/影响项集中配置，
     // 数值是起始方案，应通过模拟观察与游玩验证调整。
     needs: {

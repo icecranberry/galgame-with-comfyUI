@@ -12,12 +12,9 @@
 
     <linshe-tabs class="sm-scope" v-model="scope" size="sm" :options="scopeOptions" />
     <div class="sm-toolbar">
-      <linshe-button
-variant="secondary" size="sm" :loading="batchRunning" :disabled="batchRunning || !overview.length"
-        @click="generateAll"
->
-逐个生成全部
-</linshe-button>
+      <linshe-button v-if="aiEnabled" variant="secondary" size="sm" :loading="batchRunning"
+        :disabled="batchRunning || !overview.length" @click="generateAll">AI 逐个生成全部</linshe-button>
+      <span v-else class="sm-muted">在世界设置开启「主动使用 AI」后可设计新服务。</span>
       <span v-if="batchRunning" class="sm-progress" role="status">{{ batchProgress }}</span>
     </div>
 
@@ -64,7 +61,7 @@ variant="secondary" size="sm" :loading="batchRunning" :disabled="batchRunning ||
                   <div class="sm-actions">
                     <linshe-button
                       v-for="kind in kindsOf(npc)" :key="kind" variant="secondary" size="sm"
-                      :loading="busy[`gen:${npc.key}:${kind}`]" :disabled="batchRunning" @click="generate(npc, kind)"
+                      :loading="busy[`gen:${npc.key}:${kind}`]" :disabled="batchRunning || !aiEnabled" @click="generate(npc, kind)"
                     >
                       {{ kindLabel(kind) }}  {{ hasOffers(npc, kind) ? '重新生成' : '生成' }}
                     </linshe-button>
@@ -72,7 +69,11 @@ variant="secondary" size="sm" :loading="batchRunning" :disabled="batchRunning ||
                       v-if="npc.capabilities.includes('trade')" variant="ghost" size="sm"
                       :loading="busy[`stock:${npc.key}`]" :disabled="batchRunning" @click="refreshStock(npc)"
                     >
-                      刷新货品种类
+                      本地补货
+                    </linshe-button>
+                    <linshe-button v-if="aiEnabled && npc.capabilities.includes('trade')" variant="secondary" size="sm"
+                      :disabled="batchRunning || busy[`stock:${npc.key}`]" @click="refreshStock(npc, true)">
+                      {{ aiImages ? 'AI 设计货品和配图' : 'AI 设计货品' }}
                     </linshe-button>
                   </div>
                   <p v-if="errors[npc.key]" class="sm-error" role="alert">{{ errors[npc.key] }}</p>
@@ -88,7 +89,7 @@ variant="secondary" size="sm" :loading="batchRunning" :disabled="batchRunning ||
                         <p>{{ offer.description }}</p>
                       </div>
                       <linshe-button
-                        variant="ghost" size="sm" :loading="busy[`reroll:${offer.id}`]" :disabled="batchRunning"
+                        variant="ghost" size="sm" :loading="busy[`reroll:${offer.id}`]" :disabled="batchRunning || !aiEnabled"
                         @click="reroll(npc, offer)"
                       >
                         换一个
@@ -108,6 +109,7 @@ variant="secondary" size="sm" :loading="batchRunning" :disabled="batchRunning ||
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useTownStore } from '../../stores/town.js'
+import { fetchTownSettings } from '../../api/index.js'
 import LinsheButton from '../ui/LinsheButton.vue'
 import LinsheTabs from '../ui/LinsheTabs.vue'
 import TownPaperPanel from './TownPaperPanel.vue'
@@ -125,6 +127,7 @@ const offers = reactive({})
 const busy = reactive({})
 const errors = reactive({})
 const stockInfo = reactive({})
+const aiEnabled = ref(false), aiImages = ref(false)
 const loading = ref(false)
 const error = ref('')
 const expanded = ref(null)
@@ -243,7 +246,9 @@ function messageFor(err) {
 async function load() {
   loading.value = true; error.value = ''
   try {
-    const [list] = await Promise.all([fetchNpcOfferOverview(props.worldId), town.fetchMaps()])
+    const [list, settings] = await Promise.all([fetchNpcOfferOverview(props.worldId), fetchTownSettings().catch(() => null), town.fetchMaps()])
+    aiEnabled.value = !!(settings?.aiAvailable && settings.aiEnabled)
+    aiImages.value = !!settings?.aiImages
     // 名单里既有居民也有酒馆角色：统一给一个稳定 key（待建档案的角色还没有 npcId）
     overview.value = (Array.isArray(list) ? list : []).map(item => ({
       ...item,
@@ -327,12 +332,11 @@ async function reroll(npc, offer) {
   }
 }
 
-async function refreshStock(npc) {
+async function refreshStock(npc, design = false) {
   busy[`stock:${npc.key}`] = true; errors[npc.key] = ''
   try {
-    const result = await refreshNpcStock(npc.npcId, props.worldId)
-    const pending = (result.goods || []).filter(good => good.imageStatus !== 'ready').length
-    stockInfo[npc.key] = `货架已换新：${(result.goods || []).length} 件货品${pending ? `，${pending} 张图还在后台画` : ''}。`
+    const result = await refreshNpcStock(npc.npcId, props.worldId, design)
+    stockInfo[npc.key] = `货架已换新，共 ${(result.goods || []).length} 件货品。`
   } catch (err) {
     errors[npc.key] = messageFor(err)
   } finally {
@@ -346,9 +350,10 @@ async function generateAll() {
   let done = 0
   try {
     for (const npc of list) {
+      if (!props.open || document.hidden) return
       batchProgress.value = `正在处理 ${npc.displayName}（${++done}/${list.length}）`
       for (const kind of kindsOf(npc)) await generate(npc, kind)
-      if (npc.capabilities.includes('trade')) await refreshStock(npc)
+      if (props.open && !document.hidden && npc.capabilities.includes('trade')) await refreshStock(npc)
     }
     batchProgress.value = `全部完成，共 ${list.length} 位居民。`
   } finally {

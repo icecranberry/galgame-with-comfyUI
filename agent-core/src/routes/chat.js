@@ -55,7 +55,9 @@ import { getTownState } from '../services/town/townService.js';
 import { lastRoundStart } from '../services/chatRounds.js';
 import { clearPrivateImageTurns, streamPrivateChatTools, queuePrivateImage, savePrivateChatReply, getSavedPrivateChatReply, getPrivateChatToolResume, recordPrivateChatTool, retryPrivateImage, privateImageNotifier } from '../services/privateChatImageTools.js';
 
+import { townAIRequest } from '../services/town/townAIService.js';
 const router = Router();
+const townChatAI = townAIRequest(getDb, true);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -347,10 +349,11 @@ function attachActivePrivateChat(req, res, next) {
   next();
 }
 
-router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTownChatGuard({ getDb, getTownState }), async (req, res) => {
+router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? townChatAI(req, res, next) : next(), attachActivePrivateChat, createCharacterTownChatGuard({ getDb, getTownState }), async (req, res) => {
   const { message, client_msg_id: requestedId, force_image_gen, image_mode, galgame_mode } = req.body;
   const client_msg_id = typeof requestedId === 'string' && requestedId ? requestedId : standingTurnId();
-  const imageMode = ['off', 'smart', 'force'].includes(image_mode) ? image_mode : (force_image_gen ? 'force' : 'smart');
+  const requestedImageMode = ['off', 'smart', 'force'].includes(image_mode) ? image_mode : (force_image_gen ? 'force' : 'smart');
+  const imageMode = req.townAdmission && !config.town.aiImages ? 'off' : requestedImageMode;
 
   if (typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'message is required' });
@@ -363,6 +366,14 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
   if (getActivePrivateChat(characterId)) {
     return res.status(409).json({ code: 'PRIVATE_CHAT_BUSY', error: '角色正在回复上一条消息，请稍后再发送' });
   }
+  // 当面交谈只在前台完成，不把小镇消息转交后台的定时私聊队列。
+  if (req.townAdmission && config.features.schedule !== false) {
+    const { delay } = getReplyDelay(characterId);
+    const sleeping = db.prepare('SELECT is_sleeping FROM characters WHERE id=?').get(characterId)?.is_sleeping;
+    if (delay > 0 || delay === -1 || (sleeping && !isTempWoken(characterId))) {
+      return res.status(409).json({ code: 'TOWN_CHAT_BUSY', error: '角色现在不方便交谈，消息未发送' });
+    }
+  }
   const request = { clientMsgId: client_msg_id, content: message, imageMode,
     options: { townContext: req.body.townContext, galgameMode: galgame_mode === true } };
   getStandingDisplay().select(Number(characterId));
@@ -373,7 +384,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
   const priorUser = client_msg_id ? db.prepare('SELECT id FROM raw_messages WHERE client_msg_id=? AND conversation_id=?').get(client_msg_id, conversationId) : null;
   const completedReply = priorUser ? getSavedPrivateChatReply(db, priorUser.id) : null;
   // ── 日程系统：回复队列拦截 ──
-  if (!completedReply && config.features.schedule !== false) {
+  if (!req.townAdmission && !completedReply && config.features.schedule !== false) {
     const delayInfo = getReplyDelay(characterId);
     if (delayInfo.delay > 0 || delayInfo.delay === -1) {
       // 非即时回复 → 保存用户消息，写入 reply_queue，不启动 SSE 流
@@ -1034,7 +1045,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     //      每次用户消息到达时重置冷却 → 每轮对话最多触发一次 → 写入 20s 冷却
     let guessPromise = null;
     let guessCooldownStart = 0;
-    if (config.features.replyGuesses && displayContent && parsedSegments.length > 0) {
+    if (!req.townAdmission && config.features.replyGuesses && displayContent && parsedSegments.length > 0) {
       const now = Date.now();
       const cooldownUntil = guessCooldowns.get(conversationId);
       if (!cooldownUntil || now >= cooldownUntil) {
@@ -1048,7 +1059,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
     // 9. 启动情绪评估 promise（不 await — 与回复猜想 + 生图三路并行）
     let emotionPromise = null;
     let emotionCleanup = null;  // { emotionState, emotionBaseline, currentAffinity }
-    if (config.features.emotion) {
+    if (!req.townAdmission && config.features.emotion) {
       const emotionBaseline = character
         ? JSON.parse(character.emotion_baseline || '{"valence":0.5,"arousal":0.5,"dominance":0.5}')
         : { valence: 0.5, arousal: 0.5, dominance: 0.5 };
@@ -1154,6 +1165,8 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
 
         }
 
+        // 聊天记录已保存，镇内对话不自动追加摘要、记忆整理和画像提取请求。
+        if (req.townAdmission) return;
         await maybeSummarize(conversationId, {
           characterName: character?.display_name,
           userName: chatUserName,

@@ -2,24 +2,17 @@
  * 小镇 NPC 货架调度器
  *
  * 有交易权限的居民每 3 天换一批货（1~5 件）。这里在后台周期性检测：
- *   - 货架为空 / 全部售罄 / 已过 3 天  自动换货并生成文案；
- *   - 图标没画完 / 画失败 / 进程中断  自动补画。
- * 玩家打开货摊时只读结果，不会再有「点开才生成」的等待。
- *
- * 生命周期与 itemScheduler 同款：start/stop，processing 锁防重入。
+ *   - 货架为空、售罄或到期时从本地道具池换货，不请求文字或图片模型。
  */
 
 import { getDb } from '../../db/index.js';
 import { config } from '../../config.js';
-import { rollNpcStock, stockNeedsRoll, ensureStockImages } from './townNpcStockService.js';
+import { rollNpcStock, stockNeedsRoll } from './townNpcStockService.js';
 import { townCapabilities } from './townCapabilities.js';
 
 const TICK_INTERVAL_MS = 3 * 60 * 1000;
 const FIRST_TICK_DELAY_MS = 25 * 1000;
-// 单次 tick 最多换几家的货：每换一家要调一次 LLM，避免并发轰炸。
 const MAX_ROLLS_PER_TICK = 3;
-// 单次 tick 最多补画几张图。
-const MAX_IMAGES_PER_TICK = 3;
 
 let timer = null;
 let startupTimer = null;
@@ -46,13 +39,6 @@ async function tick() {
       } catch (err) {
         console.error(`[townStock] roll failed for npc ${npc.id}:`, err?.message || err);
       }
-    }
-    // 补画没画完的图标（含换货后新生成的、以及上次进程中断留下的）。
-    try {
-      const painted = await ensureStockImages({ worldId: world.world_id, limit: MAX_IMAGES_PER_TICK, minAgeMs: 45_000 });
-      if (painted) console.log(`[townStock] painted ${painted} goods icon(s)`);
-    } catch (err) {
-      console.error('[townStock] image catch-up failed:', err?.message || err);
     }
   } catch (err) {
     console.error('[townStock] tick error:', err?.message || err);

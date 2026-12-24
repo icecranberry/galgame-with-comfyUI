@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { getDb, getSystemRulesWithWorld } from '../db/index.js';
 import { config } from '../config.js';
-import { generateEvent, generateNextBranch, concludeEvent, regenerateEventStepImage } from '../services/eventGenerator.js';
+import { generateEvent, generateNextBranch, concludeEvent, expireTownCharacterEvent, regenerateEventStepImage } from '../services/eventGenerator.js';
 import { townStoryOrigins } from '../services/town/townInteractionRuntime.js';
 import { listTownBuildingFeatureEvents } from '../services/town/townBuildingFeatureRuntime.js';
 import {
-  parseTownNpcEventId, townNpcEventDto, townNpcEventHistoryDto,
-  generateTownNpcNextBranch, concludeTownNpcEvent,
+  parseTownNpcEventId, townNpcEventRef, townNpcEventDto, townNpcEventHistoryDto,
+  generateTownNpcNextBranch, expireTownNpcEvent,
 } from '../services/town/townNpcEventGenerator.js';
 import { matchAll } from '../services/characterSearch.js';
 import {
@@ -18,7 +18,62 @@ import {
   broadcastEventExpired,
 } from '../services/eventNotificationBus.js';
 
+import { OUTING_TYPE, chooseOuting } from '../services/town/townEverydayEvent.js';
+import { townAIRequest } from '../services/town/townAIService.js';
+import { agreeLifeInvitation, clearLifeInvitation } from '../services/town/townService.js';
+import {
+  invitationId, invitationDto, findInvitation, listInvitations, invitationCount, expireInvitations, dismissInvitation,
+} from '../services/town/townInvitationStore.js';
 const router = Router();
+
+// 居民捎来的口信在原奇遇页回应。先分流，任何选项、过期和删除都不进入叙事生成。
+router.param('id', (req, res, next, ref) => {
+  if (!ref.startsWith('life:')) return next();
+  const id = invitationId(ref);
+  const db = getDb();
+  expireInvitations(db);
+  const row = id && findInvitation(db, id);
+  if (!row) return res.status(404).json({ code: 'event_not_found', error: '找不到这封口信了。' });
+  const path = req.route.path;
+  if (path === '/by-id/:id') return res.json(invitationDto(db, row));
+  if (req.method === 'DELETE' || path === '/:id/dismiss') {
+    dismissInvitation(db, id, req.method === 'DELETE');
+    clearLifeInvitation(id, row.map_id);
+    return res.json({ ok: true });
+  }
+  if (path === '/:id/conclude' && row.ended_at != null) return res.json({ concluded: true, summary: row.conclusion });
+  if (!req.path.endsWith('/choose')) return res.status(400).json({ error: '这份邀约只能回应或放下。' });
+  if (row.ended_at != null) return res.status(410).json({ code: 'event_expired', error: '这次邀约已经结束。' });
+  const choice = req.body?.choice;
+  if (choice === 'C') {
+    dismissInvitation(db, id, false, choice);
+    clearLifeInvitation(id, row.map_id);
+    return res.json({ concluded: true });
+  }
+  if (!['A', 'B'].includes(choice)) return res.status(400).json({ error: 'invalid_choice' });
+  try {
+    const answer = agreeLifeInvitation(id, choice);
+    if (answer) return res.json(answer);
+  } catch (err) {
+    if (err.code === 'ACTIVITY_BLOCKED') return res.status(409).json({ code: err.code, error: '现在不方便在这里碰面，晚些再回应吧。' });
+    if (err.code === 'STORY_BUSY') return res.status(409).json({ code: err.code, error: '对方还有别的约定。' });
+    if (!['REQUEST_EXPIRED', 'REQUEST_UNAVAILABLE'].includes(err.code)) return next(err);
+  }
+  const name = JSON.parse(row.story_json).mapName || '原来的小镇';
+  return res.status(409).json({ code: 'REQUEST_UNAVAILABLE', error: '请回到「' + name + '」确认近况，这份邀约的条件可能已经改变。' });
+});
+const townEventAI = townAIRequest(getDb, true);
+router.post(['/:id/choose', '/:id/regenerate-image'], (req, res, next) => {
+  const id = Number(req.params.id);
+  const townId = parseTownNpcEventId(req.params.id);
+  if (townId && getDb().prepare('SELECT event_type_key FROM town_npc_events WHERE id=?').get(townId)?.event_type_key === OUTING_TYPE) {
+    if (req.path.endsWith('/choose')) return next();
+    return res.status(400).json({ error: '日常邀约使用现有形象，无需生成插图。' });
+  }
+  const fromTown = townId ||
+    (Number.isSafeInteger(id) && townStoryOrigins(getDb(), id).has(id));
+  return fromTown ? townEventAI(req, res, next) : next();
+});
 
 // ── 工具函数 ──
 
@@ -79,7 +134,7 @@ router.get('/unread-count', (req, res) => {
     `SELECT COUNT(*) AS count FROM town_building_feature_events WHERE status IN ('open','engaged') AND expires_at > datetime('now') AND created_at > ?`
   ).get(lastSeenSQLite);
 
-  res.json({ count: (row ? row.count : 0) + npcRow.count + (buildingRow ? buildingRow.count : 0) });
+  res.json({ count: (row ? row.count : 0) + npcRow.count + (buildingRow ? buildingRow.count : 0) + invitationCount(db, Date.parse(lastSeen) || 0) });
 });
 
 // POST /api/events/mark-read — 标记已读
@@ -128,8 +183,8 @@ router.get('/', (req, res) => {
     JOIN town_npcs n ON n.id = h.npc_id
     ORDER BY h.ended_at DESC
   `).all();
-  const formatNpcActive = (e) => ({ ...townNpcEventDto(e, e.display_name), town_origin: townOrigins.get(e.id) || null });
-  const formatNpcHistory = (e) => ({ ...townNpcEventHistoryDto(e), town_origin: townOrigins.get(e.id) || null });
+  const formatNpcActive = (e) => ({ ...townNpcEventDto(e, e.display_name), town_origin: townOrigins.get(townNpcEventRef(e.id)) || null });
+  const formatNpcHistory = (e) => ({ ...townNpcEventHistoryDto(e), town_origin: townOrigins.get(townNpcEventRef(e.id)) || null });
 
   // 序列化
   const format = (e) => ({
@@ -148,10 +203,11 @@ router.get('/', (req, res) => {
     try { return listTownBuildingFeatureEvents(); } catch { return []; }
   })();
 
+  const invitations = listInvitations(db);
   res.json({
-    active: [...activeEvents.map(format), ...activeNpcEvents.map(formatNpcActive),
+    active: [...invitations.active, ...activeEvents.map(format), ...activeNpcEvents.map(formatNpcActive),
       ...buildingFeatureEvents.filter(e => ['open', 'engaged'].includes(e.status))],
-    history: [...history.map(format), ...npcHistory.map(formatNpcHistory),
+    history: [...invitations.history, ...history.map(format), ...npcHistory.map(formatNpcHistory),
       ...buildingFeatureEvents.filter(e => !['open', 'engaged'].includes(e.status))],
   });
 });
@@ -273,6 +329,12 @@ router.post('/:id/choose', async (req, res) => {
     const npc = db.prepare(`SELECT * FROM town_npcs WHERE id = ?`).get(npcEvent.npc_id);
     if (!npc) return res.status(404).json({ error: 'npc_not_found' });
 
+    if (npcEvent.event_type_key === OUTING_TYPE) {
+      try { return res.json(chooseOuting(townNpcId, choice)); }
+      catch (err) {
+        return res.status(409).json({ error: err.code || 'REQUEST_UNAVAILABLE', message: '这份邀约的条件变了，请回到原来的小镇查看。' });
+      }
+    }
     const choiceLabel = choice === 'A' ? npcEvent.choice_a
       : choice === 'B' ? npcEvent.choice_b
       : (customText || '自由行动');
@@ -655,7 +717,10 @@ router.post('/:id/conclude', async (req, res) => {
     const npc = db.prepare(`SELECT * FROM town_npcs WHERE id = ?`).get(npcEvent.npc_id);
     if (!npc) return res.status(404).json({ error: 'npc_not_found' });
     try {
-      await concludeTownNpcEvent(npc, npcEvent, npcEvent.engaged ? 'completed' : 'expired');
+      if (npcEvent.processing || Date.parse(npcEvent.expires_at + 'Z') > Date.now()) {
+        return res.status(409).json({ error: '奇遇仍在进行中' });
+      }
+      expireTownNpcEvent(npc, npcEvent, npcEvent.engaged ? 'completed' : 'expired');
       return res.json({ ok: true });
     } catch (err) {
       console.error(`[events] town npc conclude error:`, err.message);
@@ -675,7 +740,15 @@ router.post('/:id/conclude', async (req, res) => {
   }
 
   try {
-    await concludeEvent(character, event, event.engaged ? 'completed' : 'expired');
+    const outcome = event.engaged ? 'completed' : 'expired';
+    if (townStoryOrigins(db, event.id).has(event.id)) {
+      if (event.processing || Date.parse(event.expires_at + 'Z') > Date.now()) {
+        return res.status(409).json({ error: '奇遇仍在进行中' });
+      }
+      expireTownCharacterEvent(character, event, outcome);
+    } else {
+      await concludeEvent(character, event, outcome);
+    }
     res.json({ ok: true });
   } catch (err) {
     console.error(`[events] conclude error:`, err.message);

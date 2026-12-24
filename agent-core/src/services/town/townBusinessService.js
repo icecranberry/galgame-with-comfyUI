@@ -1,3 +1,8 @@
+// 工资只能由服务端职级与统一经济配置得出，蓝图与客户端无定价权。
+export function shiftWage(config, rank) {
+  return Math.round(config.wagePerShift * (rank === 2 ? 1.5 : rank === 1 ? 1.2 : 1));
+}
+
 /**
  * M4：基础经营闭环（town-update.md §6.5 的最小实现）。
  *
@@ -70,12 +75,12 @@ export function createTownBusinessService({ db, registry, businessConfig }) {
    * 发工资：场所经营账户 → 居民。同一 work_shift 动作只支付一次；
    * 余额不足不增发。@returns {'paid'|'insufficient'}
    */
-  function payWageFromVenue({ worldId, worldEpoch, mapId, venueKey, actorId, actionId, nowUtcMs }) {
+  function payWageFromVenue({ worldId, worldEpoch, mapId, venueKey, actorId, actionId, nowUtcMs, rank = 0 }) {
     const venue = ensureVenueAccount({ worldId, worldEpoch, mapId, venueKey, nowUtcMs });
     const worker = ensureActorAccount({ worldId, worldEpoch, actorId });
     try {
       economy.transfer({ worldId, worldEpoch, fromAccountId: venue.accountId, toAccountId: worker.accountId,
-        amount: businessConfig.wagePerShift, sourceKey: `wage:${actionId}`,
+        amount: shiftWage(businessConfig, rank), sourceKey: `wage:${actionId}`,
         idempotencyKey: `wage:${actionId}`, reasonCode: 'SHIFT_WAGE' });
       return 'paid';
     } catch (error) {
@@ -149,6 +154,6 @@ export function createTownBusinessService({ db, registry, businessConfig }) {
     }
   }
 
-  return { ensureVenueAccount, ensureActorAccount, ensureVenueStock, ensureSupplier,
+  return { economy, ensureVenueAccount, ensureActorAccount, ensureVenueStock, ensureSupplier,
     payWageFromVenue, chargeMeal, procureStock };
 }

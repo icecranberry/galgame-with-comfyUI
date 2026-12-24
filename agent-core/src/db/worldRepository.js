@@ -102,7 +102,12 @@ export function getWorldSetting() {
 /** getSystemRules() + 世界观拼接，供需要世界设定的调用方使用 */
 export function getSystemRulesWithWorld(opts = {}) {
   const rules = getSystemRules(opts);
-  const world = getWorldSetting();
+  // 地图绑定的世界观独立于主站当前选择。显式空值、已删除或隐藏均不借用其他世界。
+  let world;
+  if (Object.hasOwn(opts, 'worldSettingId')) {
+    const row = opts.worldSettingId && !isWorldSettingHidden() ? getWorldSettingById(opts.worldSettingId) : null;
+    world = row?.content?.trim() ? `<world_setting>\n${row.content}\n</world_setting>` : null;
+  } else world = getWorldSetting();
   return [rules, world].filter(Boolean).join('\n\n');
 }
 

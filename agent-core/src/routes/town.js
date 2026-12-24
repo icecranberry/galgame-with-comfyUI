@@ -27,7 +27,7 @@ import {
   setTownCharacterEnabled, setTownCharacterCapabilities, ensureCharacterNpcProfile, listTownCharacters, forceTick, setNpcEnabled, reloadTown,
   generateCharacterSprites, ensureCharacterTownAssets, getTownSettings, updateTownSettings, resetWorld, resetMap,
   holdTownActor, releaseTownActor, carryTownActor, touchTownViewer,
-  getTownMaps, travelPlayer, reloadMap,
+  getTownMaps, travelPlayer, reloadMap, refreshMapBehavior, residentLifeHistory, residentMemories,
 } from '../services/town/townService.js';
 import {
   listAssets, createAsset, regenerateAsset, deleteAsset, generateAssetsBatch, saveEditedAssetImage, importAssetImage, getAssetById, cropAssetImage, cropTileAssetImage, refineAssetWithHires,
@@ -60,13 +60,18 @@ import {
 import {
   listNpcs, getNpc, updateNpc, deleteNpc,
   generateNpcSprites, generateNpcPortrait, generateNpcAssetSet, generateCharacterPortrait,
-  regenerateNpcPersonaCard, createNpcWithOnboarding,
+  regenerateNpcPersonaCard, createNpc,
   rerollNpc, getNpcChatHistory, chatWithNpc, inviteNpcAsCharacter,
   getPlayerKit, regeneratePlayerKit, regeneratePlayerSprite, regeneratePlayerPortrait,
 } from '../services/town/townNpcService.js';
 
-const router = Router();
+import { applyBehavior, assertBehaviorVersion, behaviorView, readBehaviorContext } from '../services/town/townBehaviorPlan.js';
+import { suggestBehavior } from '../services/town/townBehaviorPrompt.js';
+import { townAIRequest, townPageVisibility } from '../services/town/townAIService.js';
 
+const router = Router();
+router.post('/ai/page', townPageVisibility);
+router.use(townAIRequest(getDb));
 // ── 运行时 ──
 
 router.get('/state', (req, res) => {
@@ -95,7 +100,8 @@ router.get('/actors/:actorId/activity', (req, res) => {
     res.status(400).json({ code: 'INVALID_ACTOR', error: '居民标识无效' });
     return;
   }
-  res.json({ entries: getTownActivityFeed().ofActor(actorId, { limit: req.query.limit }) });
+  res.json({ entries: getTownActivityFeed().ofActor(actorId, { limit: req.query.limit }),
+    milestones: residentLifeHistory(actorId), memories: residentMemories(actorId) });
 });
 
 function checkMovementScope(body, res) {
@@ -424,6 +430,38 @@ router.put('/map', (req, res) => {
   }
 });
 
+// 旧镇直接升级和前台建议分离。读取、保存和重复进入世界均不调用模型或美术服务。
+router.get('/maps/:id/behavior', (req, res) => {
+  if (!checkMovementScope({ mapId: req.params.id }, res)) return;
+  try { res.json(behaviorView(readBehaviorContext(Number(req.params.id)))); }
+  catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+router.post('/maps/:id/behavior/suggest', async (req, res) => {
+  const mapId = Number(req.params.id);
+  if (!checkMovementScope({ mapId }, res)) return;
+  try {
+    const ctx = readBehaviorContext(mapId);
+    assertBehaviorVersion(ctx, req.body);
+    if (!ctx.setting?.content?.trim()) return res.status(400).json({ error: '当前小镇没有可用的世界观，仍可直接使用本地规则。' });
+    const draft = await suggestBehavior(ctx);
+    if (!checkMovementScope({ mapId }, res)) return;
+    const latest = readBehaviorContext(mapId);
+    assertBehaviorVersion(latest, req.body);
+    res.json(behaviorView(latest, draft));
+  } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+router.put('/maps/:id/behavior', (req, res) => {
+  const mapId = Number(req.params.id);
+  if (!checkMovementScope({ mapId }, res)) return;
+  try {
+    const view = applyBehavior(mapId, req.body);
+    if (view.changed) refreshMapBehavior(mapId);
+    res.json(view);
+  } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
 // ── 初始化向导 ──
 
 router.get('/init', (req, res) => {
@@ -548,25 +586,29 @@ router.get('/npcs/:id', (req, res) => {
 router.post('/npcs', (req, res) => {
   const { displayName, persona, brief, job, traits } = req.body || {};
   if (!displayName || !String(displayName).trim()) return res.status(400).json({ error: 'displayName 必填' });
-  // 一句话人设统一归位到 brief（旧字段名叫 persona），由后台流水线据此生成完整人格卡
+  // 一句话人设统一归位到 brief（旧字段名叫 persona）
   const npcBrief = String(brief ?? persona ?? '').trim().slice(0, 300);
   // 居民挂在玩家当前那张图上，不是「世界里 id 最小的那张」
   const mapId = getMapPayload(getTownMaps().currentMapId ?? null)?.id ?? null;
-  // 建档同步返回，人格卡 → 作息 → 全套图片素材在后台自动生成
-  const npc = createNpcWithOnboarding({
+  // 建档即入住。角色卡和图像是独立的创作操作。
+  const npc = createNpc({
     mapId,
     displayName: String(displayName).trim(),
-    persona: '',
+    persona: npcBrief,
     brief: npcBrief,
+    // 空作息随本镇的节律和实际岗位走，避免固定睡眠段覆盖整份本地日程。
+    routine: [],
     job: String(job || '').trim().slice(0, 20),
     traits: traits && typeof traits === 'object' ? traits : {},
   });
+  reloadTown();
   res.json({ npc });
 });
 
 router.put('/npcs/:id', (req, res) => {
   const npc = updateNpc(parseInt(req.params.id, 10), req.body || {});
   if (!npc) return res.status(404).json({ error: 'NPC 不存在' });
+  if (npc.mapId != null) refreshMapBehavior(npc.mapId);
   res.json({ npc });
 });
 
@@ -639,7 +681,9 @@ router.post('/characters/:id/portrait', async (req, res) => {
 
 router.post('/npcs/:id/reroll', async (req, res) => {
   try {
-    res.json({ npc: await rerollNpc(parseInt(req.params.id, 10)) });
+    const npc = await rerollNpc(parseInt(req.params.id, 10));
+    if (npc.mapId != null) refreshMapBehavior(npc.mapId);
+    res.json({ npc });
   } catch (err) {
     res.status(500).json({ error: err?.message || '重掷失败' });
   }
@@ -798,12 +842,12 @@ router.post('/npcs/:id/gift', (req, res) => {
 
 router.post('/npcs/:id/chat', async (req, res) => {
   try {
-    const { message, clientMessageId, worldId, worldEpoch } = req.body || {};
+    const { message, clientMessageId, worldId, worldEpoch, openingLine } = req.body || {};
     if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: '说点什么吧' });
     if (clientMessageId != null && (typeof clientMessageId !== 'string' || !clientMessageId.trim() || clientMessageId.length > 128)) {
       return res.status(400).json({ error: '消息标识无效' });
     }
-    res.json(await chatWithNpc(parseInt(req.params.id, 10), message.trim(), { clientMessageId, worldId, worldEpoch }));
+    res.json(await chatWithNpc(parseInt(req.params.id, 10), message.trim(), { clientMessageId, worldId, worldEpoch, openingLine }));
   } catch (err) {
     const conflict = ['STALE_WORLD', 'NPC_BUSY', 'DIALOGUE_PAYLOAD_CONFLICT'].includes(err.code);
     res.status(err.status || (conflict ? 409 : 500)).json({ error: err?.message || '对方暂时没有回应', code: err.code, requestId: err.requestId, characterId: err.characterId });
@@ -830,14 +874,8 @@ router.put('/characters/:id', async (req, res) => {
     if (townEnabled === undefined) return res.json(setTownCharacterEnabled(id));
     if (!townEnabled) return res.json(setTownCharacterEnabled(id, { townEnabled: false }));
 
-    // 入住前置：先把立绘 + 正/背小人补齐（优先复用关联居民的素材，缺失才生成），三张齐了才允许入住
-    const ensure = await ensureCharacterTownAssets(id);
-    if (!ensure.ready) {
-      const result = setTownCharacterEnabled(id, { townEnabled: false });
-      return res.json({ ...result, ok: false, townEnabled: false, ready: false, steps: ensure.steps,
-        error: '素材还没补齐，暂时不能入住。稍后重试，或去「角色素材」列表点「一键生成所有缺失素材」。' });
-    }
-    res.json({ ...setTownCharacterEnabled(id, { townEnabled: true }), ready: true, steps: ensure.steps });
+    // 入住只登记身份，缺图使用本地小人，补绘由素材页单独发起。
+    res.json(setTownCharacterEnabled(id, { townEnabled: true }));
   } catch (err) {
     if (err?.code === 'TOWN_ASSET_STALE') return res.status(409).json({ error: err.message || '素材生成已过期，请重试', code: err.code });
     res.status(500).json({ error: err?.message || '入住失败' });
@@ -1008,7 +1046,7 @@ router.get('/npcs/:id/service/sessions', (req, res) => {
 
 //  NPC 货架（交易） 
 
-// 读取货架：缺货 / 满 7 天时自动换一批（图片异步生成，走 town_npc_stock_ready）。
+// 缺货或到期时本地换货，不触发模型请求。
 router.get('/npcs/:id/stock', async (req, res) => {
   try {
     res.json(await getTownNpcStockView({ worldId: req.query.worldId || currentWorldId(),
@@ -1020,7 +1058,7 @@ router.get('/npcs/:id/stock', async (req, res) => {
 router.post('/npcs/:id/stock/refresh', async (req, res) => {
   try {
     res.json(await getTownNpcStockView({ worldId: req.body?.worldId || currentWorldId(),
-      npcId: req.params.id, refresh: true }));
+      npcId: req.params.id, refresh: true, design: req.body?.design === true }));
   } catch (err) { sendTownCommandError(res, err); }
 });
 

@@ -147,13 +147,13 @@ export const useEventsStore = defineStore('events', () => {
   const _chooseQueue = []  // { eventId, choice, customText }
 
   /** 实际执行 HTTP 请求 + 结果处理 */
-  async function _executeChoice(eventId, choice, customText) {
-    _choosingCount++
+  async function _executeChoice(eventId, choice, customText, local = false) {
+    if (!local) _choosingCount++
     console.log(`[store] makeChoice EXEC event=${eventId} (concurrent: ${_choosingCount}/${MAX_CONCURRENT_CHOOSES})`)
 
     // 与后端一致：仅剩余 15 分钟以内且尚未过期时，乐观延长 5 分钟。
     const eventIdx = activeEvents.value.findIndex(e => e.id === eventId)
-    if (eventIdx !== -1 && activeEvents.value[eventIdx].expires_at) {
+    if (!local && eventIdx !== -1 && activeEvents.value[eventIdx].expires_at) {
       const currentExpiresAt = new Date(activeEvents.value[eventIdx].expires_at)
       const remainingMs = currentExpiresAt.getTime() - Date.now()
       if (remainingMs > 0 && remainingMs <= BRANCH_TIME_EXTENSION_WINDOW_MS) {
@@ -189,9 +189,10 @@ export const useEventsStore = defineStore('events', () => {
       }
       throw err
     } finally {
-      _choosingCount--
-      // 有空闲槽位 → 处理队列中的下一个
-      _drainQueue()
+      if (!local) {
+        _choosingCount--
+        _drainQueue()
+      }
     }
   }
 
@@ -275,6 +276,9 @@ export const useEventsStore = defineStore('events', () => {
     if (idx !== -1) {
       activeEvents.value[idx] = { ...activeEvents.value[idx], processing: true }
     }
+
+    // 本地回信只更新约定，不占用也不等待叙事生成队列。
+    if (String(eventId).startsWith('life:')) return _executeChoice(eventId, choice, '', true)
 
     // 有可用槽位 → 立即执行
     if (_choosingCount < MAX_CONCURRENT_CHOOSES) {

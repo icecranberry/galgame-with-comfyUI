@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 
 const GOAL_STATUSES = new Set(['active', 'completed', 'blocked', 'replaced']);
-const PROGRESS_KINDS = new Set(['work', 'read', 'eat', 'social', 'wage']);
+const PROGRESS_KINDS = new Set(['work', 'read', 'eat', 'social', 'wage', 'practice', 'tend']);
 
 /** 本地目标目录：type → { title, spec }，挑选时按 validity 过滤。 */
 const GOAL_CATALOG = {
@@ -141,9 +141,9 @@ export function createTownGoalService({ db, goalConfig }) {
   /**
    * 消费已结算事实推进目标与技能。同一来源键幂等（不重复计入）；
    * 技能每日收益有上限并随等级边际递减。
-   * @param {'work'|'read'|'eat'|'social'|'wage'} kind
+   * @param {'work'|'read'|'eat'|'social'|'wage'|'practice'|'tend'} kind
    */
-  function applyProgress({ worldId, actorId, sourceKey, kind, amount, nowUtcMs, localDay }) {
+  function applyProgress({ worldId, actorId, sourceKey, kind, amount, nowUtcMs, localDay, trained = false }) {
     if (!PROGRESS_KINDS.has(kind)) return;
     if (!sourceKey || !Number.isFinite(amount) || amount <= 0) return;
     const seen = progressSeen(worldId);
@@ -174,9 +174,12 @@ export function createTownGoalService({ db, goalConfig }) {
       read: [['reading', 'skill', cfg.skillBase], ['reader', 'habit', cfg.habitBase]],
       social: [['social', 'skill', cfg.skillBase], ['sociable', 'habit', cfg.habitBase]],
       eat: [['foodie', 'habit', cfg.habitBase]],
+      practice: [['craft', 'skill', cfg.skillBase], ['craft_habit', 'habit', cfg.habitBase]],
+      tend: [['gardening', 'skill', cfg.skillBase], ['garden_habit', 'habit', cfg.habitBase]],
       wage: [],
     }[kind] ?? [];
     for (const [key, kindTag, base] of gains) {
+      if (kind === 'work' && trained && kindTag === 'skill') continue;
       gainSkill({ worldId, actorId, key, kind: kindTag, base, nowUtcMs, localDay });
     }
   }
@@ -184,7 +187,7 @@ export function createTownGoalService({ db, goalConfig }) {
   function gainSkill({ worldId, actorId, key, kind, base, nowUtcMs, localDay }) {
     stmts.skills.upsert.run(worldId, actorId, key, kind);
     const row = stmts.skills.get.get(worldId, actorId, key);
-    const day = Number.isSafeInteger(localDay) ? localDay : dayNumber(nowUtcMs);
+    const day = Number.isSafeInteger(localDay) ? localDay : Math.floor(nowUtcMs / 86400000);
     const dailyGain = row.daily_day === day ? row.daily_gain : 0;
     if (dailyGain >= goalConfig.skillDailyCap) return; // 每日收益上限
     // 边际递减：等级越高收益越低（下限 25%）
@@ -204,11 +207,20 @@ export function createTownGoalService({ db, goalConfig }) {
     }
     for (const row of stmts.skills.list.all(worldId, actorId)) {
       if (row.kind !== 'habit') continue;
+      if (row.key === 'craft_habit') bias.practice = row.level * goalConfig.habitBonusScale;
+      if (row.key === 'garden_habit') bias.tend = row.level * goalConfig.habitBonusScale;
+      if (row.key === 'sociable') bias.gather = row.level * goalConfig.habitBonusScale;
       if (row.key === 'reader') bias.read += row.level * goalConfig.habitBonusScale;
       if (row.key === 'foodie') bias.eat += row.level * goalConfig.habitBonusScale;
     }
     return bias;
   }
 
-  return { ensureGoals, getActiveGoals, applyProgress, getDecisionBias };
+  // 由班次或观摩的持久化来源在同一写事务中调用，复用原有收益递减与每日上限。
+  function trainTrade({ worldId, actorId, key, nowUtcMs }) {
+    if (!['service', 'craft', 'reading', 'social', 'gardening'].includes(key)) return;
+    gainSkill({ worldId, actorId, key, kind: 'skill', base: goalConfig.skillBase, nowUtcMs, localDay: Math.floor(nowUtcMs / 86400000) });
+  }
+
+  return { ensureGoals, getActiveGoals, applyProgress, getDecisionBias, trainTrade };
 }

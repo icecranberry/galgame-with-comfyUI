@@ -12,7 +12,11 @@ function minute(value, allowEndOfDay = false) {
 export function findRoutineSlot(routine, utcMs, { timeZone = 'Asia/Shanghai', offsetMinutes = 0 } = {}) {
   let clock = clocks.get(timeZone);
   if (!clock) { clock = createTownClock({ timeZone }); clocks.set(timeZone, clock); }
-  const shifted = ((clock.at(utcMs).minuteOfDay - offsetMinutes) % 1440 + 1440) % 1440;
+  return routineAtMinute(routine, clock.at(utcMs).minuteOfDay, offsetMinutes);
+}
+
+export function routineAtMinute(routine, minuteOfDay, offsetMinutes = 0) {
+  const shifted = ((minuteOfDay - offsetMinutes) % 1440 + 1440) % 1440;
   for (const slot of Array.isArray(routine) ? routine : []) {
     const start = minute(slot?.start), end = minute(slot?.end, true);
     if (start === null || end === null) continue;

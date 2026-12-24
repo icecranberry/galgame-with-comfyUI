@@ -173,7 +173,6 @@ export const SETTING_TO_CONFIG = {
   feature_groupChat:                 { obj: 'features', key: 'groupChat',              type: 'bool' },
   feature_town:                      { obj: 'features', key: 'town',                  type: 'bool' },
   feature_townLLM:                   { obj: 'features', key: 'townLLM',               type: 'bool' },
-  feature_townAutoLLM:               { obj: 'features', key: 'townAutoLLM',           type: 'bool' },
   feature_bgmMuted:                  { obj: 'features', key: 'bgmMuted',              type: 'bool' },
   feature_groupIdleBudget:           { obj: 'features', key: 'groupIdleBudget',        type: 'int'  },
   group_activity: { obj: 'groupChat', key: 'activity', type: 'int' },

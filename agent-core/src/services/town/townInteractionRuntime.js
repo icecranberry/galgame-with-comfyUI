@@ -1,10 +1,12 @@
+import { actorInvitation } from './townInvitationStore.js';
 import { config } from '../../config.js';
 import { getTownLifeRuntime } from './townEconomyRuntime.js';
-import { getTownActorPosition } from './townService.js';
+import { getTownActorPosition, residentDayTopics } from './townService.js';
 import { createTownInteractionService } from './townInteractionService.js';
 import { townError } from './townEventService.js';
 import { broadcastTownStateUpdated } from './townBus.js';
 import { resolveTownInteractionTarget } from './townInteractionTarget.js';
+import { outingOffer, startOuting, outingStillAvailable } from './townEverydayEvent.js';
 import { townNpcEventRef, expireTownNpcEvent } from './townNpcEventGenerator.js';
 import { townCapabilities, defaultTownCapabilities } from './townCapabilities.js';
 
@@ -89,6 +91,8 @@ function runtime(target, expected = {}) {
           title: `与${character.display_name}展开特殊奇遇`, description: `从${name}的服务与谈话出发，在奇遇页选择行动并继续故事。` });
       }
     }
+    const outing = npc && !building && outingOffer(npc);
+    if (outing) items.push(outing);
     return items;
   }
   // 服务 / 打工项目走「瞄一眼」式出图，不进奇遇目录：这里只做展示与金币方向的声明，
@@ -123,7 +127,8 @@ function runtime(target, expected = {}) {
       templateId: spec.templateId });
     return { kind: 'trade', ...trade };
   }
-  const requests = createTownInteractionService({ db, clock: { now: Date.now }, registry, catalog, assertPresent, execute });
+  const requests = createTownInteractionService({ db, clock: { now: Date.now }, registry, catalog, assertPresent, execute,
+    validateOuting: spec => outingStillAvailable(npc, spec) });
   return { context, input, actor, name, functions, catalog, serviceOffers, requests, locationKey, capabilities, source };
 }
 
@@ -153,6 +158,7 @@ export function getTownInteractions(target) {
     }
   }
   // 镇民的活跃奇遇走 town_npc_events（id 加 town: 前缀进前端）；入住角色仍看 character_events。
+  const invitation = !value.source.building && actorInvitation(context.db, input);
   const activeStory = actor?.npcId
     ? context.db.prepare(`SELECT id,title,status FROM town_npc_events WHERE npc_id=? AND status IN ('open','engaged') AND expires_at > datetime('now')
         ORDER BY id DESC LIMIT 1`).get(actor.npcId)
@@ -162,6 +168,7 @@ export function getTownInteractions(target) {
   // 已接受的奇遇回执只在对应事件仍存在、仍属该居民、仍在进行中时才下发；
   // 旧时代遗留或已收尾/已删除的回执不能再渲染成「继续这段奇遇」。
   const liveRequests = requests.list(input).filter(row => {
+    if (row.outing && row.status === 'offered' && !outingStillAvailable(value.source.npc, row)) return false;
     if (row.status !== 'accepted') return true;
     const result = row.result || {};
     // 旧步骤机时代的纯服务收执（没有事件）直接作废。
@@ -179,10 +186,16 @@ export function getTownInteractions(target) {
         .get(id, actor?.characterId ?? -1);
   });
   return { ...input, npcId: actor?.npcId, name, functions, capabilities: value.capabilities,
+    // 角色近况仅展示镇内事实，不提交私聊，也不把模板写入角色记忆。
+    recent: !value.source.building && actor?.characterId ? residentDayTopics('char:' + actor.characterId) : [],
     storyHint: !config.features.events ? '奇遇功能暂未开启。' : '',
     serviceHint: !value.locationKey && /理发|按摩|护理|裁缝|服装/.test(String(functions.dialogue?.job || ''))
       ? '这位居民的店铺还在筹备，建筑与岗位到齐后会自动开张。' : '',
-    catalog: catalog(), offers: serviceOffers(), requests: liveRequests, activeStory: activeStory || null };
+    aiEnabled: config.features.townLLM && config.town.aiEnabled,
+    aiImages: config.town.aiImages,
+    catalog: catalog().filter(item => !item.outing
+      || !['accepted', 'declined'].includes(requests.get(requests.today(input, item.key))?.status)),
+    offers: serviceOffers(), requests: liveRequests, activeStory: invitation || activeStory || null };
 }
 
 export function offerTownInteraction(target, key, expected) {
@@ -218,6 +231,7 @@ export async function respondTownInteraction(target, requestId, decision, expect
   }
   const db = context.db;
   try {
+    if (result.outing) return startOuting({ db, input, result, requestId, requests });
     if (result.npcId) return await startTownNpcStory({ context, requests, input, target, requestId, result, name, actor, source,
       npcId: result.npcId, generateNpcStory });
     const character = db.prepare('SELECT * FROM characters WHERE id=? AND events_disabled=0 ').get(result.characterId);
@@ -305,13 +319,16 @@ ${serviceTask}展开一段玩家和${npc.display_name}一起经历、一起行�
   }
 }
 
-export function townStoryOrigins(db) {
+// 角色奇遇与镇民奇遇各自从 1 编号。只有真正从小镇新建的奇遇带 sourceName。
+export function townStoryOrigins(db, eventId = null) {
   const rows = db.prepare(`SELECT r.event_id,r.world_id,r.world_epoch,r.result_json FROM town_interaction_offers r
-    WHERE r.kind IN ('story','service') AND r.status='accepted' AND r.event_id IS NOT NULL ORDER BY r.created_at`).all();
+    WHERE r.kind IN ('story','service') AND r.status='accepted' AND r.event_id IS NOT NULL
+    ${eventId == null ? '' : 'AND r.event_id = ?'} ORDER BY r.created_at`).all(...(eventId == null ? [] : [eventId]));
   const origins = new Map();
   for (const row of rows) {
     const result = JSON.parse(row.result_json || '{}');
-    if (result.sourceName) origins.set(row.event_id, { worldId: row.world_id, worldEpoch: row.world_epoch,
+    const ref = result.npcEvent ? townNpcEventRef(row.event_id) : row.event_id;
+    if (result.sourceName) origins.set(ref, { worldId: row.world_id, worldEpoch: row.world_epoch,
       locationKey: result.locationKey, sourceName: result.sourceName });
   }
   return origins;

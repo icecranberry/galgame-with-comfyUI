@@ -1,3 +1,6 @@
+import { townPageHeader } from './townPage.js'
+export { leaveTownPage } from './townPage.js'
+
 const BASE = '/api'
 
 export const getWardrobeCandidates = id => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates`)
@@ -85,6 +88,7 @@ export const previewPromptPreset = body => request('/presets/preview', { method:
  *   （已踩三次：日报删除 / 传媒批量操作 / 外观扩写）。
  */
 export async function request(path, { method = 'GET', body, headers, signal, cache, keepalive } = {}) {
+  if (method === 'POST' && /^\/(?:town\/|events\/(?:town(?::|%3A))?\d+\/(?:choose|regenerate-image)$)/i.test(path)) headers = { ...headers, ...townPageHeader() }
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
@@ -588,7 +592,7 @@ export function chatStream(characterId, message, clientMsgId, { imageMode, townC
         try {
           const res = await (accepted
             ? fetch(`${path}/${encodeURIComponent(clientMsgId)}?after=${after}`, { signal: attempt.signal, cache: 'no-store' })
-            : fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: attempt.signal }))
+            : fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(townContext ? townPageHeader() : {}) }, body, signal: attempt.signal }))
             .finally(() => clearTimeout(timeout))
           hasResponse = true
           if (detaching) {
@@ -958,6 +962,9 @@ export async function activateNovelaiProfile(id) {
 
 // ── Chat Memory ──
 async function jsonRequest(url, options) {
+  if (options?.method === 'POST' && url.startsWith(BASE + '/town/') && !/\/(?:heartbeat|move|dir|hold|release|carry)$/.test(url)) {
+    options = { ...options, headers: { ...options.headers, ...townPageHeader() } }
+  }
   const res = await fetch(url, options)
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status, code: data.code, requestId: data.requestId, characterId: data.characterId })
@@ -1957,6 +1964,12 @@ export function removeActiveEffect(effectId) {
 
 // ── AI 小镇（世界页）──
 
+// 生活规则与地图、素材分开保存。只有主动细化会请求模型。
+export const getTownBehavior = mapId => jsonRequest(`${BASE}/town/maps/${mapId}/behavior`, { cache: 'no-store' })
+export const saveTownBehavior = (mapId, payload) => jsonRequest(`${BASE}/town/maps/${mapId}/behavior`, townJson('PUT', payload))
+export const suggestTownBehavior = (mapId, payload, signal) =>
+  jsonRequest(`${BASE}/town/maps/${mapId}/behavior/suggest`, { ...townJson('POST', payload), signal })
+
 // 全量快照：地图/POI/agents/玩家/天气/活跃相遇
 // mapId 省略 = 玩家当前那张图；显式指定用于出行前预载目标图（不含玩家坐标）
 export function fetchTownState(mapId = null) {
@@ -2210,8 +2223,8 @@ export function fetchTownNpcMessages(id) {
   return jsonRequest(`${BASE}/town/npcs/${id}/messages`)
 }
 
-export function chatWithTownNpc(id, message, { clientMessageId, worldId, worldEpoch } = {}) {
-  return jsonRequest(`${BASE}/town/npcs/${id}/chat`, townJson('POST', { message, clientMessageId, worldId, worldEpoch }))
+export function chatWithTownNpc(id, message, { clientMessageId, worldId, worldEpoch, openingLine } = {}) {
+  return jsonRequest(`${BASE}/town/npcs/${id}/chat`, townJson('POST', { message, clientMessageId, worldId, worldEpoch, openingLine }))
 }
 
 // 入住角色开关

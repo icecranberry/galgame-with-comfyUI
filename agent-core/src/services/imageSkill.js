@@ -24,6 +24,7 @@ import { getWorkflowPromptFields, randomizeWorkflowSeeds } from './imageWorkflow
 import { loraTriggerEntries, markLoraWorkflow, recomposeLoraWorkflow } from './imageLoraProvenance.js';
 import { animaLoaderNode, remapInputs, remapSlot } from './animaRemap.js';
 import { collectSharedLoraTriggers } from './characterLoraPrompt.js';
+import { reserveTownGeneration } from './town/townAIService.js';
 import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
 import { generateNovelaiImage } from './novelaiClient.js';
@@ -727,6 +728,7 @@ export function isImageQueueIdle() {
 }
 
 export async function generateImage(rawPrompt, opts = {}) {
+  reserveTownGeneration('image', opts.featureId);
   const provider = imageProviderForRequest(opts);
   if (isImageProviderUnavailable(provider)) return unavailableWithTrace(imageTrace(opts, provider));
   if (opts.priority === 'low') {

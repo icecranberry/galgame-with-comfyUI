@@ -17,7 +17,7 @@
         </div>
 
         <!-- ── 居民列表 ── -->
-        <div v-if="!detail && tab === 'npcs'" class="ap-body" :class="{ 'is-scanning': !!autoGen.npcId }">
+        <div v-if="!detail && tab === 'npcs'" class="ap-body">
           <div class="ap-row" role="button" tabindex="0" @click="detail = { type: 'player' }" @keydown.enter="detail = { type: 'player' }">
             <TownAssetThumb
               class="ap-row-thumb is-portrait"
@@ -33,8 +33,8 @@
             <span class="ap-row-arrow">›</span>
           </div>
           <div class="ap-actions">
-            <linshe-button variant="secondary" size="sm" :loading="batchSprites" @click="generateAllMissingNpcSprites">
-              一键补齐缺失spirit
+            <linshe-button variant="secondary" size="sm" :loading="batchSprites" :disabled="!settings.aiEnabled || !settings.aiImages" @click="generateAllMissingNpcSprites">
+              补绘缺失的小人
             </linshe-button>
             <linshe-button variant="secondary" size="sm" @click.stop="openServiceManager(town.snapshot?.worldId || '')">服务管理</linshe-button>
           </div>
@@ -71,15 +71,10 @@
               <linshe-input v-model="newNpc.name" size="sm" placeholder="名字" />
               <linshe-input v-model="newNpc.job" size="sm" placeholder="职业（如 面包师）" />
             </div>
-            <linshe-input v-model="newNpc.persona" type="textarea" :rows="2" size="sm" placeholder="一句话人设（可选，AI 也会帮你补）" />
+            <linshe-input v-model="newNpc.persona" type="textarea" :rows="2" size="sm" placeholder="一句话人设（可选）" />
             <linshe-button variant="secondary" size="sm" :disabled="!newNpc.name.trim()" :loading="adding" @click="addNpc">
               加入小镇
             </linshe-button>
-          </div>
-          <!-- 新增居民自动生成中：酒馆招募同款扫描遮罩 -->
-          <div v-if="autoGen.npcId" class="scan-overlay">
-            <div class="scan-line"></div>
-            <div class="scan-text">{{ autoGen.status }}</div>
           </div>
         </div>
 
@@ -167,8 +162,8 @@
 
             <div class="ap-section">
               <div class="ap-section-title">作息（本地自动执行）</div>
-              <div v-if="(detailNpc.routine || []).length === 0" class="ap-empty is-small">还没有作息，重掷一次人设即可生成。</div>
-              <div v-for="(slot, i) in detailNpc.routine" :key="i" class="ap-routine-row">
+              <div v-if="!detailRoutine.length" class="ap-empty is-small">{{ detailNpc.characterId ? '按角色日程活动。' : '暂无固定时段，空闲时会在镇上自由活动。' }}</div>
+              <div v-for="(slot, i) in detailRoutine" :key="i" class="ap-routine-row">
                 <span class="ap-routine-time">{{ slot.start }}~{{ slot.end }}</span>
                 <span class="ap-routine-act">{{ slot.activity }}</span>
               </div>
@@ -183,8 +178,8 @@
 邀请成为聊天角色
 </linshe-button>
               <div v-else class="ap-invited">已成为聊天角色（#{{ detailNpc.characterId }}，在聊天侧边栏可见）</div>
-              <linshe-button variant="secondary" size="sm" :loading="busyFlags[`reroll${detailNpc.id}`]" @click="rerollNpc(detailNpc)">
-                重掷人设与作息
+              <linshe-button variant="secondary" size="sm" :loading="busyFlags[`reroll${detailNpc.id}`]" :disabled="!settings.aiEnabled || !settings.aiAvailable" @click="rerollNpc(detailNpc)">
+                AI 重掷人设与作息
               </linshe-button>
               <linshe-button variant="danger" size="sm" @click="removeNpc(detailNpc)">删除居民</linshe-button>
             </div>
@@ -294,13 +289,13 @@
                 class="ap-detail-switch"
                 v-model="detailChar.townEnabled"
                 size="sm"
-                :disabled="!!busyFlags[`chartoggle${detailChar.id}`] || (!charAssetsReady(detailChar) && !detailChar.townEnabled)"
-                :title="charAssetsReady(detailChar) ? '开启后该角色入住小镇，会先自动补齐立绘与正/背小人' : '大立绘、正面、背面小人齐了才能入住，先点下方「生成角色素材」'"
+                :disabled="!!busyFlags[`chartoggle${detailChar.id}`]"
+                title="开启后该角色入住小镇"
                 :aria-label="`${detailChar.displayName} 入住小镇开关`"
                 @change="v => toggleChar(detailChar, v)"
               />
             </div>
-            <p v-if="!charAssetsReady(detailChar) && !detailChar.townEnabled" class="ap-asset-appearance">大立绘、正面、背面小人齐了才能入住，先点下方「生成角色素材」。</p>
+            <p v-if="!charAssetsReady(detailChar) && !detailChar.townEnabled" class="ap-asset-appearance">可以先入住，再按需补绘角色素材。</p>
 
             <div class="ap-section">
               <div class="ap-section-title">职能权限（可同时选择，覆盖关联居民的默认权限）</div>
@@ -315,7 +310,7 @@
                 <linshe-button variant="secondary" size="sm" @click.stop="openServiceManager(town.snapshot?.worldId || '')">服务管理</linshe-button>
               </div>
             </div>
-            <p v-if="busyFlags[`chartoggle${detailChar.id}`]" class="ap-asset-appearance">正在补齐立绘与正/背小人，补齐后才算入住…</p>
+            <p v-if="busyFlags[`chartoggle${detailChar.id}`]" class="ap-asset-appearance">正在更新入住状态…</p>
 
             <div class="ap-section">
               <div class="ap-section-title">像素小人（正面 / 背面）· 点小图可管理图片</div>
@@ -339,7 +334,7 @@
                 </div>
               </div>
               <p v-if="busyFlags[`charassets${detailChar.id}`]" class="ap-asset-appearance">正在生成立绘与正/背小人，请稍候…</p>
-              <p v-if="charMissingAssets(detailChar)" class="ap-asset-appearance">这里只认角色自己的小镇立绘与小人，没做的就是空槽。点「生成角色素材」会把缺的立绘、正/背小人一次补齐（优先复用关联居民的素材，没有才生成）；也可在「角色素材」列表点「一键生成所有缺失素材」，或直接打开上方入住开关（会先补齐素材再入住）。</p>
+              <p v-if="charMissingAssets(detailChar)" class="ap-asset-appearance">这里只认角色自己的小镇立绘与小人，没做的就是空槽。点「生成角色素材」会把缺的立绘、正/背小人一次补齐（优先复用关联居民的素材，没有才生成）；也可在「角色素材」列表点「一键生成所有缺失素材」。</p>
               <p v-else-if="!busyFlags[`charassets${detailChar.id}`]" class="ap-asset-appearance">素材已齐，点「重新生成角色素材」会把立绘、正/背小人整套重绘（覆盖当前图片，也不再复用关联居民素材）。</p>
               <div v-if="charSpritesStale(detailChar)" class="ap-actions is-column">
                 <linshe-button variant="secondary" size="sm" :loading="busyFlags[`charsprites${detailChar.id}`]" @click="regenCharSprites(detailChar, true)">按当前外观更新小人</linshe-button>
@@ -356,13 +351,19 @@
         <!-- ── 小镇设置 ── -->
         <div v-if="!detail && tab === 'settings'" class="ap-body ap-settings">
           <div class="ap-setting">
-            <span class="ap-setting-label">禁止居民发朋友圈</span>
-            <linshe-switch
-v-model="settings.npcMomentsDisabled" size="sm" :disabled="settingsLocked"
-              on-text="开启" off-text="关闭" aria-label="禁止居民发朋友圈"
-/>
+            <span class="ap-setting-label">✦ 主动使用 AI</span>
+            <linshe-switch v-model="settings.aiEnabled" size="sm" :disabled="settingsLocked || settings.aiAvailable === false" aria-label="主动使用 AI" />
           </div>
-          <p class="ap-layout-desc">开启后居民不再自动发朋友圈，已有帖子保留；关闭即恢复正常发帖。</p>
+          <div class="ap-setting">
+            <span class="ap-setting-label">✦ AI 配图</span>
+            <linshe-switch v-model="settings.aiImages" size="sm" :disabled="settingsLocked || !settings.aiEnabled" aria-label="AI 配图" />
+          </div>
+          <div class="ap-setting">
+            <span class="ap-setting-label">每日生成上限</span>
+            <linshe-input v-model.number="settings.aiDailyLimit" type="number" min="1" max="500" size="sm" aria-label="每日生成上限" :disabled="settingsLocked || !settings.aiEnabled" />
+          </div>
+          <p v-if="settings.aiAvailable === false" class="ap-layout-desc">此环境已关闭小镇 AI。</p>
+          <p v-else class="ap-layout-desc">仅在主动交谈、展开剧情或创作时使用。今日已用 {{ settings.aiUsed || 0 }} 次，文字和图片合计。</p>
           <div class="ap-density-field">
             <span class="ap-density-label">相遇频率</span>
             <div class="ap-density-slider-row">
@@ -485,6 +486,7 @@ const props = defineProps({ open: Boolean })
 const town = useTownStore()
 const toast = inject('toast', null)
 const tab = ref('npcs')
+defineExpose({ showSettings() { detail.value = null; tab.value = 'settings' } })
 const npcs = ref([])
 const sortedNpcs = computed(() => {
   if (town.currentMapId == null) return npcs.value
@@ -576,7 +578,7 @@ function charMissingAssets(c) {
   return !charAssetsReady(c)
 }
 
-/** 入住前置：角色自己的大立绘 + 正/背小人三张都就绪，才允许打开入住开关 */
+/** 素材是否已补齐，独立于入住状态。 */
 function charAssetsReady(c) {
   return c?.portrait?.status === 'ready'
     && c?.spriteAssets?.down?.status === 'ready'
@@ -684,6 +686,13 @@ const detailNpc = computed(() => {
   return npcs.value.find(n => n.id === detail.value.id) || null
 })
 
+const detailRoutine = computed(() => {
+  const npc = detailNpc.value
+  if (!npc || npc.characterId) return []
+  if (npc.routine?.length) return npc.routine
+  return town.snapshot?.agents?.find(a => a.agentKey === 'npc:' + npc.id)?.life?.routine || []
+})
+
 const detailChar = computed(() => {
   if (detail.value?.type !== 'char') return null
   return chars.value.find(c => c.id === detail.value.id) || null
@@ -767,8 +776,7 @@ async function saveCharCapabilities(c, capabilities) {
   } finally { busyFlags[flag] = false }
 }
 
-// 入住前置：后端会先把立绘 + 正/背小人补齐（优先复用关联居民的素材，缺失才生成），
-// 三张齐了才真的入住；没齐会回 ok:false，这时把开关拨回去并说明原因。
+// 入住只变更角色归属，已有形象继续使用，补绘另行发起。
 async function toggleChar(c, enabled) {
   const flag = `chartoggle${c.id}`
   busyFlags[flag] = true
@@ -777,7 +785,7 @@ async function toggleChar(c, enabled) {
     const result = await api.setTownCharacterEnabled(c.id, enabled)
     if (result && result.townEnabled !== undefined) c.townEnabled = !!result.townEnabled
     if (enabled && result?.ok === false) {
-      spriteErrors[`char:${c.id}`] = result.error || '素材还没补齐，暂时不能入住。'
+      spriteErrors[`char:${c.id}`] = result.error || '暂时不能入住，请稍后再试。'
     }
     await loadChars()
   } catch (err) {
@@ -840,7 +848,7 @@ async function rerollNpc(npc) {
     await api.rerollTownNpc(npc.id)
     await loadNpcs()
   } catch (err) {
-    console.warn('[town-admin] reroll failed:', err?.message)
+    toast?.(err.message || '重掷人设失败', 'error')
   } finally {
     busyFlags[`reroll${npc.id}`] = false
   }
@@ -862,71 +870,21 @@ async function addNpc() {
   if (!newNpc.name.trim() || adding.value) return
   adding.value = true
   try {
-    const data = await api.createTownNpc({
+    await api.createTownNpc({
       displayName: newNpc.name.trim(),
       job: newNpc.job.trim(),
-      // 一句话人设作为 brief 种子；后端会自动生成完整人格卡与全套素材
       brief: newNpc.persona.trim(),
     })
     newNpc.name = ''
     newNpc.job = ''
     newNpc.persona = ''
     await loadNpcs()
-    if (data?.npc?.id) startAutoGenWatch(data.npc.id)
+    await town.fetchState()
   } catch (err) {
     console.warn('[town-admin] add npc failed:', err?.message)
   } finally {
     adding.value = false
   }
-}
-
-// ── 新增居民自动生成进度（人格卡 → 全套图片素材） ──
-const AUTO_GEN_TIMEOUT_MS = 10 * 60_000
-const autoGen = reactive({ npcId: null, timer: null, status: '', startedAt: 0 })
-
-function autoGenStage(npc) {
-  if (!npc) return null
-  if (!String(npc.persona || '').trim()) return '正在生成人格卡…'
-  const portraitReady = npc.portrait?.status === 'ready'
-  const spritesReady = npc.sprites?.down?.status === 'ready' && npc.sprites?.up?.status === 'ready'
-  if (!portraitReady || !spritesReady) return '人格卡已就绪，正在生成图片素材（小人 + 立绘）…'
-  return null // 全部完成
-}
-
-function stopAutoGenWatch(message = '') {
-  if (autoGen.timer) { clearInterval(autoGen.timer); autoGen.timer = null }
-  autoGen.npcId = null
-  autoGen.status = message
-}
-
-async function refreshAutoGenStatus() {
-  if (!autoGen.npcId) return
-  if (Date.now() - autoGen.startedAt > AUTO_GEN_TIMEOUT_MS) {
-    stopAutoGenWatch('自动生成超时，可稍后在居民详情页手动补齐素材')
-    await loadNpcs()
-    return
-  }
-  try {
-    const data = await api.fetchTownNpc(autoGen.npcId)
-    const stage = autoGenStage(data?.npc)
-    if (stage) {
-      autoGen.status = stage
-    } else {
-      stopAutoGenWatch('人格卡与全套素材已自动生成完成')
-      await loadNpcs()
-    }
-  } catch (err) {
-    console.warn('[town-admin] auto-gen status poll failed:', err?.message)
-  }
-}
-
-function startAutoGenWatch(npcId) {
-  stopAutoGenWatch()
-  autoGen.npcId = npcId
-  autoGen.startedAt = Date.now()
-  autoGen.status = '已加入小镇，正在自动生成人格卡…'
-  autoGen.timer = setInterval(refreshAutoGenStatus, 4000)
-  refreshAutoGenStatus()
 }
 
 async function generateAllMissingNpcSprites() {
@@ -1092,19 +1050,9 @@ watch(() => [props.open, town.snapshot?.worldId, town.snapshot?.worldEpoch], ([o
     npcs.value = []; chars.value = []
     playerKit.sprites = {}; playerKit.portrait = null
     detail.value = null; manager.open = false
-    stopAutoGenWatch() // 世界重置后旧居民已不存在，停止进度跟踪
   }
   for (const key of Object.keys(spriteErrors)) delete spriteErrors[key]
   for (const key of Object.keys(charCapabilityErrors)) delete charCapabilityErrors[key]
-  if (!open) {
-    // 关面板只暂停轮询；后台生成继续，npcId 保留以便重开面板时恢复进度显示
-    if (autoGen.timer) { clearInterval(autoGen.timer); autoGen.timer = null }
-  } else if (autoGen.npcId && !autoGen.timer) {
-    // 重开面板：若上次的新居民还没生成完，恢复进度轮询
-    autoGen.startedAt = Date.now() - AUTO_GEN_TIMEOUT_MS / 2
-    autoGen.timer = setInterval(refreshAutoGenStatus, 4000)
-    refreshAutoGenStatus()
-  }
   ++settingsScope; savingSettings.value = false; loadingSettings.value = false; settingsReady.value = false
   settingsError.value = ''; settingsSaved.value = false
   if (open) {
@@ -1119,7 +1067,6 @@ onBeforeUnmount(() => {
   alive = false
   ++assetScope
   ++settingsScope
-  stopAutoGenWatch()
 })
 </script>
 
@@ -1384,50 +1331,6 @@ onBeforeUnmount(() => {
 .ap-add-grid { display: flex; gap: 8px; }
 .ap-add-grid > * { flex: 1; }
 .ap-add > :last-child { align-self: flex-end; }
-
-/* ── 新增居民自动生成：酒馆招募同款扫描遮罩 ── */
-.scan-overlay {
-  position: absolute;
-  inset: 0;
-  background: transparent;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-  overflow: hidden;
-}
-.scan-line {
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: ap-scan-sweep 2s ease-in-out infinite;
-  box-shadow: 0 0 24px rgba(224, 123, 108, 0.6), 0 0 8px rgba(224, 123, 108, 0.3);
-}
-@keyframes ap-scan-sweep {
-  0%   { top: 10%; opacity: 0.2; }
-  25%  { top: 90%; opacity: 1; }
-  50%  { top: 90%; opacity: 0.2; }
-  75%  { top: 10%; opacity: 1; }
-  100% { top: 10%; opacity: 0.2; }
-}
-.scan-text {
-  font-size: 14px;
-  color: var(--accent);
-  font-weight: 600;
-  animation: ap-scan-pulse 1.2s ease-in-out infinite;
-  text-shadow: 0 0 12px rgba(224, 123, 108, 0.3);
-  padding: 0 16px;
-  text-align: center;
-}
-@keyframes ap-scan-pulse {
-  0%, 100% { opacity: 0.4; transform: scale(0.97); }
-  50%      { opacity: 1;   transform: scale(1); }
-}
 
 /* ── 设置 ── */
 .ap-setting { display: flex; align-items: center; gap: 12px; }

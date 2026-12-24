@@ -4,10 +4,16 @@ import { assetUrl } from './TownSceneAdapter.js'
 import { imageAlphaHit } from './imageAlpha.js'
 import { canvasGroundImage } from './groundTexture.js'
 
+const NAME_HEIGHT = 80, BUBBLE_GAP = 14
+const bubbleHeight = lines => lines * 16 + 12
+// 定位后留出两行台词和行走起伏，使用与画布相同的世界坐标尺寸。
+export const speechHeadroom = NAME_HEIGHT + BUBBLE_GAP + bubbleHeight(2) + 3
+
 // No store subscriptions or animation loop: TownView owns the single clock and RAF.
 export function createCanvasTownRenderer({ getImg, agentFacing, isImagePending = () => false }) {
 let scene = null, staticCanvas = null, staticDirty = true
 let hoverKey = null, selectedKey = null, groundScale = 1, heightScale = 1
+let bubbleTop = -Infinity
 let lastDrawables = []
 const GROUND_ANCHOR_Y = 0.5
 const assetById = id => scene?.assets?.find(a => a.id === id)
@@ -95,9 +101,10 @@ function drawBubble(c, text, until, px, py) {
   const alpha = Math.min(1, remain / 1500)
   const lines = wrapText(text, 12)
   const bw = Math.min(190, Math.max(...lines.map(l => l.length)) * 11 + 18)
-  const bh = lines.length * 16 + 12
+  const bh = bubbleHeight(lines.length)
   const bx = px - bw / 2
   const by = py - bh
+  if (by < bubbleTop) return
   c.save()
   c.globalAlpha = alpha
   roundRect(c, bx, by, bw, bh, 9)
@@ -173,7 +180,7 @@ function drawObject(c, obj, occluded) {
   }
 }
 
-function drawAgent(c, a, pos, nowMs, labelsOnly = false) {
+function drawAgent(c, a, pos, nowMs, labelsOnly = false, bob = agentBob(a, pos, nowMs)) {
   const center = cellCenterWorld(pos.x, pos.y)
   const px = center.x
   const feetY = center.y
@@ -183,7 +190,6 @@ function drawAgent(c, a, pos, nowMs, labelsOnly = false) {
   const spriteUrl = a.sprites?.[dir]
   const isPlayer = a.agentKey === 'me'
   const sleeping = a.sleeping
-  const bob = agentBob(a, pos, nowMs)
 
   if (!labelsOnly) {
   // 落影（贴地小椭圆）
@@ -281,9 +287,10 @@ function drawAgent(c, a, pos, nowMs, labelsOnly = false) {
   }
 
   // 名字常驻显示在头顶（含玩家），两种渲染模式下都生效
-  drawNameTag(c, px, feetY - 80 * heightScale - bob, a.displayName || '我')
-
-  if (a.bubble?.text) drawBubble(c, a.bubble.text, a.bubble.until, px, feetY - 72 * heightScale - bob)
+  const nameY = feetY - NAME_HEIGHT * heightScale - bob
+  drawNameTag(c, px, nameY, a.displayName || '我')
+  // 名牌上半高 6，气泡尖角向下 6，两者留 2 像素空隙。
+  if (a.bubble?.text) drawBubble(c, a.bubble.text, a.bubble.until, px, nameY - BUBBLE_GAP)
   c.restore()
 }
 
@@ -329,7 +336,8 @@ return {
     }
     return null
   },
-  draw(c, frames, nowMs, { labelsOnly = false, hover = null, selected = null, groundScale: ground = 1, heightScale: height = 1, interactionActorKeys } = {}) {
+  draw(c, frames, nowMs, { labelsOnly = false, hover = null, selected = null, groundScale: ground = 1, heightScale: height = 1, interactionActorKeys, top = -Infinity } = {}) {
+    bubbleTop = top
     hoverKey = hover; selectedKey = selected; groundScale = ground; heightScale = height
     if (!labelsOnly && scene) {
       if (staticDirty) bakeStatic()
@@ -344,7 +352,7 @@ return {
     lastDrawables = drawables
     for (const d of drawables) {
       if (d.obj) drawObject(c, d.obj, assetById(d.obj.assetId)?.kind === 'building' && objectOccludes(d.obj, frames.map(f => f.pos)))
-      else drawAgent(c, d.agent, d.pos, nowMs, labelsOnly)
+      else drawAgent(c, d.agent, d.pos, nowMs, labelsOnly, d.bob)
     }
   },
   dispose() { staticCanvas = null; scene = null; lastDrawables = [] },

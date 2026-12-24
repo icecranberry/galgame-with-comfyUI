@@ -11,10 +11,11 @@
  * - processing 锁防并发
  */
 
+import { expireInvitations } from './town/townInvitationStore.js';
 import { getDb, getSystemRulesWithWorld } from '../db/index.js';
-import { generateEvent, concludeEvent, getUrgencyLevel } from './eventGenerator.js';
-import { concludeTownNpcEvent, expireTownNpcEvent } from './town/townNpcEventGenerator.js';
-import { isMapFocused } from './town/townService.js';
+import { townStoryOrigins } from './town/townInteractionRuntime.js';
+import { generateEvent, concludeEvent, expireTownCharacterEvent, getUrgencyLevel } from './eventGenerator.js';
+import { expireTownNpcEvent } from './town/townNpcEventGenerator.js';
 import { broadcastEventUrgency } from './eventNotificationBus.js';
 import { queueProactiveGuesses } from './privateChatGuesses.js';
 import { recordUnreadPrivateReply } from './privateChatState.js';
@@ -67,7 +68,7 @@ async function expireDueEvents() {
     SELECT ce.*, c.display_name, c.base_prompt
     FROM character_events ce
     JOIN characters c ON c.id = ce.character_id
-    WHERE ce.expires_at <= datetime('now')
+    WHERE ce.expires_at <= datetime('now') AND ce.processing = 0
       AND ce.status IN ('open','engaged')
   `).all();
 
@@ -75,15 +76,17 @@ async function expireDueEvents() {
     console.log(`[eventScheduler] Event expired: "${event.title}" for ${event.display_name} (engaged=${event.engaged})`);
     try {
       const character = { id: event.character_id, display_name: event.display_name, base_prompt: event.base_prompt };
-      await concludeEvent(character, event, event.engaged ? 'completed' : 'expired');
+      const outcome = event.engaged ? 'completed' : 'expired';
+      if (townStoryOrigins(db, event.id).has(event.id)) expireTownCharacterEvent(character, event, outcome);
+      else await concludeEvent(character, event, outcome);
   } catch (err) {
     console.error(`[eventScheduler] Conclude error for ${event.display_name}:`, err.message);
   }
 }
 
 // ── 1.5 镇民奇遇到期检查（与角色事件同一套结算口径，无记忆写入） ──
-// 多地图：镇民奇遇「时间到了就到了」——聚焦图才花模型钱写文学性结局，
-// 后台图直接模板结题归档（走位/结算照常，只是不产生 LLM 调用）。
+// 不论页面是否可见，到期仅用已有事实归档。
+expireInvitations(db);
 const expiredNpcEvents = db.prepare(`
   SELECT e.*, n.display_name
   FROM town_npc_events e
@@ -98,11 +101,7 @@ for (const event of expiredNpcEvents) {
     const npc = db.prepare('SELECT * FROM town_npcs WHERE id = ?').get(event.npc_id);
     if (!npc) continue;
     const outcome = event.engaged ? 'completed' : 'expired';
-    if (isMapFocused(npc.map_id)) {
-      await concludeTownNpcEvent(npc, event, outcome);
-    } else {
-      expireTownNpcEvent(npc, event, outcome);
-    }
+    expireTownNpcEvent(npc, event, outcome);
   } catch (err) {
     console.error(`[eventScheduler] Town npc conclude error for ${event.display_name}:`, err.message);
   }
@@ -156,6 +155,11 @@ async function tick(opts = {}) {
       SELECT c.* FROM characters c
       WHERE c.events_disabled = 0
         AND (c.is_sleeping IS NULL OR c.is_sleeping = 0)
+        AND NOT EXISTS (
+          SELECT 1 FROM town_actors a JOIN town_life_invitations i ON i.actor_id=a.actor_id
+          JOIN town_world_state w ON w.world_id=i.world_id AND w.epoch=i.world_epoch
+          WHERE a.character_id=c.id AND a.merged_into IS NULL AND i.status IN ('open','agreed') AND i.expires_at>?
+        )
         AND (c.temporary_wake_until IS NULL OR c.temporary_wake_until <= datetime('now'))
         AND c.id NOT IN (
           SELECT character_id FROM character_events WHERE status IN ('pending','open','engaged')
@@ -176,7 +180,7 @@ async function tick(opts = {}) {
           ) = 0
         )
       ORDER BY RANDOM() LIMIT 1
-    `).get();
+    `).get(Date.now());
 
     if (!candidate) {
       // 没有可用角色
@@ -249,6 +253,7 @@ async function checkHalfTimeNotifications() {
     `).all();
 
     for (const event of halfTimeEvents) {
+      if (townStoryOrigins(db, event.id).has(event.id)) continue;
       try {
         // 根据 urgency 生成不同语气的主动消息
         const isUrgent = event.event_type_key ? getUrgencyLevel(event.event_type_key) : 1;

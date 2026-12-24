@@ -2,8 +2,8 @@
  * 无界面模拟入口（M0：仅测试与诊断使用，不接入任何路由）。
  *
  * 用预置地图、居民与虚拟时钟驱动 townService 的真实主循环（forceTick(nowMs)），
- * 不依赖 HTTP、LLM 或生图——调用方需保证 fetch 被禁用、config.features.townLLM/
- * townAutoLLM 关闭（零模型口径），即可复现「关闭模型小镇仍能生活」的场景。
+ * 不依赖 HTTP、LLM 或生图。
+ * 模拟逻辑在无外部网络和无生成服务的环境中运行。
  *
  * 用法参见 agent-core/test/townEncounterSettlement.test.js。
  */

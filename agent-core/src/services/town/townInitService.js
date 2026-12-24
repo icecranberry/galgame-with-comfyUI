@@ -11,13 +11,16 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getDb, getSystemRules } from '../../db/index.js';
+import { getDb, getActiveWorldSetting } from '../../db/index.js';
 import { config } from '../../config.js';
 import { chatSync } from '../lorebook/runtime.js';
-import { getWorldIntegrationRule } from '../../builtinRules.js';
+import { BEHAVIOR_EXAMPLE, BEHAVIOR_REQUIREMENTS, townWorldMessages, townLorebook, townBoundSetting, worldReminder } from './townBehaviorPrompt.js';
+import { RECOVERY_TIMES } from './townWorldRules.js';
+import { blueprintBehavior, MOTIVES, RHYTHMS } from './townBehaviorRules.js';
+import { installBlueprintBehavior } from './townBehaviorPlan.js';
 import { createAsset, listAssets, captureTownAssetWorld } from './townAssetService.js';
 import { getMapRow, getLayersAssets, listMaps, saveMap, buildWalkGridFromLayers, getObjectBlockingCells } from './townMapService.js';
-import { createNpc, generateRoutine, generateNpcSprites, updateNpc, getNpc, isPersonaCard } from './townNpcService.js';
+import { createNpc, updateNpc, getNpc, isPersonaCard } from './townNpcService.js';
 import { broadcastTownInitProgress, broadcastTownMapUpdated } from './townBus.js';
 import { generateLocalLayout } from './townLayoutGenerator.js';
 import { addMapAssets, getMapLibraryAssets } from './townMapService.js';
@@ -275,12 +278,7 @@ function sanitizeKey(s) {
 }
 
 function getWorldSetting(id) {
-  const db = getDb();
-  if (id) {
-    const row = db.prepare('SELECT * FROM world_settings WHERE id = ?').get(id);
-    if (row) return row;
-  }
-  return db.prepare('SELECT * FROM world_settings ORDER BY is_active DESC, id LIMIT 1').get() || null;
+  return townBoundSetting(id);
 }
 
 // ── Step 1+2：配置 + LLM 蓝图 ──
@@ -318,7 +316,7 @@ export function startInit({ worldSettingId = null, npcCount = 8, mapCols, mapRow
     job.createdAt = new Date().toISOString();
     job.targetMapId = rebuild ? wanted : null;
     job.config = {
-      worldSettingId: worldSettingId ?? null,
+      worldSettingId: worldSettingId ?? getActiveWorldSetting()?.id ?? null,
       npcCount: Math.max(3, Math.min(16, parseInt(npcCount, 10) || 8)),
       mapCols: Math.max(30, Math.min(80, parseInt(mapCols, 10) || config.town.mapSize || 50)),
       mapRows: Math.max(30, Math.min(80, parseInt(mapRows, 10) || config.town.mapSize || 50)),
@@ -326,26 +324,25 @@ export function startInit({ worldSettingId = null, npcCount = 8, mapCols, mapRow
     setStatus('blueprint', '正在读取世界观并生成初始化蓝图…');
     try {
       const world = getWorldSetting(job.config.worldSettingId);
-      const worldContent = String(world?.content || '').slice(0, 4000);
       const worldName = world?.name || '（未指定）';
-      job.config.worldSettingId = world?.id ?? null;
 
       const bpMsgs = [
-        ...townPromptSystemMessages(world),
+        ...townWorldMessages(world),
         { role: 'system', content: buildBlueprintOutputStructure() },
         { role: 'system', content: buildBlueprintTaskRequirements() },
         { role: 'system', content: `【本次规划】世界观名称：${worldName}；居民数量：恰好 ${job.config.npcCount} 位` },
-        { role: 'user', content: '请执行：输出这个小镇的初始化蓝图 JSON。' },
+        { role: 'user', content: worldReminder(world) + '请一并规划本地职业晋升与转行、个人愿望与受挫后的选择、同住家庭的分工与住处改善、铺面扩张和接班的行规，以及搬家邀请、开业庆祝、家庭求助、拜师请求、歇业告别和报喜回访的发起习俗。根据世界观规划居民看重的帮助、转述范围和表达谢意的方式，让这些规则彼此呼应。一次输出含生活规则、建筑、道具和居民的初始化蓝图 JSON 对象。' },
       ];
-      // 小镇初始化蓝图需统筹建筑、岗位、资源与居民配置一致性，使用 medium 思考强度。
+      // 小镇初始化蓝图需统筹建筑、岗位、资源、同住习惯与职业变迁规则的一致性，使用 medium 思考强度。
       const content = await chatSync(bpMsgs, {
+        lorebook: townLorebook(bpMsgs, world, bpMsgs.length - 2),
         temperature: 0.85,
         response_format: { type: 'json_object' },
-        thinkingEffort: 'medium',
+        thinkingEffort: 'medium', // 一次协调世界设定、名册、空间用途、家庭、经营传承、人情礼俗和六类居民邀请。
         featureId: 'town.blueprint', label: '小镇蓝图',
       });
       const parsed = safeJsonParse(content);
-      if (!parsed) throw new Error('蓝图 JSON 解析失败');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('蓝图 JSON 解析失败');
       job.blueprint = normalizeBlueprint(parsed, job.config);
       job.blueprint.styleTags = '';
       setStatus('samples_pending', '蓝图已生成，请确认素材清单并出风格小样');
@@ -361,7 +358,7 @@ export function startInit({ worldSettingId = null, npcCount = 8, mapCols, mapRow
 function buildBlueprintOutputStructure() {
   return [
     '【输出结构】',
-    '必须严格按以下 JSON 格式（仅作为演示，实际内容跟随<world_setting>设定输出，禁止输出 JSON 以外的任何文字（解释、注释、markdown 代码块都不允许）：',
+    '只返回一个合法的 JSON 对象，严格使用示例结构和字段。实际内容跟随世界观，禁止代码围栏、解释、注释或额外文字。',
     '{',
     '  "groundAssets": [',
     '    { "key": "grass_01", "name": "青草地", "variants": 2 },',
@@ -380,8 +377,9 @@ function buildBlueprintOutputStructure() {
     '    { "key": "bench_01", "name": "长椅", "footprint": { "w": 1, "h": 1 }, "blocking": false }',
     '  ],',
     '  "npcs": [',
-    '    { "displayName": "咕噜", "brief": "开朗的兽人咖啡师，嗓门大心肠软，喜欢给邻居介绍今天的咖啡，也会认真记住熟客的口味", "job": "咖啡师", "workplaceKey": "cafe", "capabilities": ["service"] }',
-    '  ]',
+    '    { "key": "cook", "displayName": "咕噜", "brief": "开朗的兽人咖啡师，嗓门大心肠软，喜欢给邻居介绍今天的咖啡，也会认真记住熟客的口味", "job": "咖啡师", "workplaceKey": "cafe", "capabilities": ["service"] }',
+    '  ],',
+    '  "behavior": ' + JSON.stringify(BEHAVIOR_EXAMPLE),
     '}',
   ].join('\n');
 }
@@ -394,7 +392,9 @@ function buildBlueprintTaskRequirements() {
     '输出的内容要和<world_setting>强相关，你就是在<world_setting>的设定之下规划居住地。',
     '本步确认名称、类别与特殊建筑用途，禁止输出任何外观描述、styleTags 或 prompt。',
     '',
-    '字段约束：',
+    '字段均必填。四类清单和 npcs 均为对象数组，key 是唯一的小写英文数字下划线标识，name、displayName 是中文名称字符串，job、brief、workplaceKey、featureDescription、businessKind 是字符串，capabilities 是字符串数组。reusable、special、blocking 是布尔值，variants、maxInstances、footprint 对象内的 w、h 是整数。',
+    BEHAVIOR_REQUIREMENTS,
+    '先从世界观推导本地需求、群体禁忌、共同礼俗及特产的原料与成品。为长期职业、共同生活和收支习惯选择吻合当地设定的路径。为每种需求同时规划真实可用的恢复地点、道具和时段，让不同居民有理由遇见、合作或切磋。同时按人物志趣、当地家庭习惯和行业规矩生成可执行的心愿、家务、住宅改善与经营传承规则。人情往来与六类邀约须符合本地礼俗与禁忌，选择实际能去的公共活动。名册中的 key 供 behavior.residents 和 behavior.chapters.wishes 引用。',
     '- groundAssets：3~6 种地皮；variants 是同款变体数 1~3（打散重复感）；地表类型要多样，按<world_setting>挑（草地/泥土/石板/沙地/雪地/水面……），有河流湖泊池塘设定的必须至少 1 种水面，不要只出草地和石砖',
     '- roadAssets：1~2 种道路',
     '- buildings：5~9 栋。一半是通用建筑（reusable=true 且 maxInstances 2~8），一半是世界观专属特色建筑（special=true，唯一）；footprint.w/h 是占格数（2~3）；key 全部小写下划线且不重复',
@@ -404,7 +404,7 @@ function buildBlueprintTaskRequirements() {
     '- 居民职业要和特色建筑呼应（咖啡厅老板/面包师等），名字符合<world_setting>',
     `- buildings.businessKind 是内容用途而非功能分类，从 ${townBusinessKinds().join('、')} 中选择；住宅与景观用 none。每种营业用途最多一栋，reusable=false、maxInstances=1。`,
     '- 建筑只分通用与特殊，不输出 capabilities；特殊建筑功能后续按用途自动选择模板。只有 npcs 的 capabilities 是居民职能权限，必须是 ["service"]、["trade"] 或 ["service","trade"]，禁止其他值或空数组。service 提供服务并有权创建特殊奇遇；trade 打开交易窗口买卖道具；两者可以同时拥有。普通居民默认 service，纯商贩用 trade；居民按自身职业和人设决定职能，不继承建筑权限。',
-    '- 必须规划一处 supplier 材料补给站和一处 workshop 手作工坊；公告站使用自动生成的 central_plaza，无需另造公告建筑。建筑名称、员工人设要融入世界观。',
+    '- 必须规划一处 supplier 材料补给站和一处 workshop 手作工坊；公告站使用自动生成的 central_plaza，在 lifePaths.careers 中用这个标识规划委托员的职业路线，无需另造公告建筑。建筑名称、员工人设要融入世界观。',
     '- npcs.workplaceKey：经营者填对应建筑 key，委托员填 central_plaza，普通居民填空字符串。每个工作地点恰好一名员工，一个人只负责一处；职业必须与工作地点用途一致。',
     '- 先安排委托员、供货员、工坊师傅及每家店的经营者，再安排普通居民。名单不足以覆盖所有营业建筑时减少可选店铺，必要岗位缺失会在生成清单中补齐。',
   ].join('\n');
@@ -478,6 +478,7 @@ function normalizeBlueprint(parsed, cfg) {
     // persona 只装完整人格卡；名单产出的一句话人设（含旧数据里塞在 persona 的非卡文本）统一归到 brief
     const rawPersona = String(n.persona || '').slice(0, 4000);
     bp.npcs.push({
+      key: sanitizeKey(n.key || 'resident_' + (bp.npcs.length + 1)),
       displayName: name,
       brief: String(n.brief || (isPersonaCard(rawPersona) ? '' : rawPersona)).slice(0, 300),
       persona: isPersonaCard(rawPersona) ? rawPersona : '',
@@ -489,7 +490,17 @@ function normalizeBlueprint(parsed, cfg) {
   if (bp.groundAssets.length === 0) bp.groundAssets.push({ key: 'grass_01', name: '草地', desc: '', variants: 2 });
   if (bp.roadAssets.length === 0) bp.roadAssets.push({ key: 'road_01', name: '土路', desc: '', variants: 1 });
   if (bp.buildings.length === 0) bp.buildings.push({ key: 'house', name: '小屋', desc: '', reusable: true, maxInstances: 4, footprint: { w: 4, h: 3 }, special: false });
-  return prepareTownBlueprintResponsibilities(bp);
+  prepareTownBlueprintResponsibilities(bp);
+  const used = new Set();
+  for (const [i, npc] of bp.npcs.entries()) {
+    const base = npc.key || 'resident_' + (i + 1);
+    let key = base, suffix = 1;
+    while (used.has(key)) key = base + '_' + (++suffix);
+    npc.key = key;
+    used.add(key);
+  }
+  bp.behavior = blueprintBehavior(bp, parsed.behavior, getWorldSetting(cfg.worldSettingId)?.content || '');
+  return bp;
 }
 
 /** 用户编辑蓝图（styleTags / 增删素材 / 调整居民）后保存 */
@@ -497,32 +508,12 @@ export function updateBlueprint(blueprint) {
   if (!job || !job.blueprint) return { ok: false, error: '没有进行中的初始化任务' };
   if (!blueprint || typeof blueprint !== 'object') return { ok: false, error: 'invalid blueprint' };
   const normalized = normalizeBlueprint({ ...job.blueprint, ...blueprint }, job.config);
-  // normalize 会重排 key，尽量保留原 key
-  for (const section of ['groundAssets', 'roadAssets', 'buildings', 'props']) {
-    const oldKeys = new Set((job.blueprint[section] || []).map(i => i.key));
-    for (const item of normalized[section]) {
-      if (oldKeys.has(item.key)) item.key = item.key; // 已保留
-    }
-  }
   job.blueprint = normalized;
   if (job.status === 'samples_pending' || job.status === 'failed') job.status = 'samples_pending';
   persistJob();
   return { ok: true };
 }
 
-/** 小镇 LLM 统一前两层：system0 = 破甲词 + 世界观，system1 = 世界观强化。 */
-function townPromptSystemMessages(world) {
-  const worldContent = String(world?.content || '').trim();
-  const worldBlock = worldContent ? `<world_setting>\n${worldContent}\n</world_setting>` : '';
-  const msgs = [{
-    role: 'system',
-    content: [getSystemRules({ roleplay: false }), worldBlock].filter(Boolean).join('\n\n'),
-  }];
-  if (worldBlock) {
-    msgs.push({ role: 'system', content: getWorldIntegrationRule('town_asset') });
-  }
-  return msgs;
-}
 /** 清单确认后，按当前步骤的名称清单批量生成英文生图提示词 */
 export function generateAssetPrompts({ step = 'tiles', styleTags, keys = [] } = {}) {
   const guard = captureInitGenerationGuard();
@@ -547,24 +538,22 @@ export function generateAssetPrompts({ step = 'tiles', styleTags, keys = [] } = 
     const inventory = targets.map(({ kind, key, item }) => ({ kind, key, name: item.name, footprint: item.footprint }));
 
     setStatus(job.status, '正在根据清单生成素材提示词…');
-    const msgs = townPromptSystemMessages(world);
+    const msgs = townWorldMessages(world);
     msgs.push({ role: 'system', content: [
       '【输出结构】',
-      '必须严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字（解释、注释、markdown 代码块都不允许）：',
+      '只返回一个合法的 JSON 对象，严格使用示例结构。prompts 为必填对象，禁止代码围栏、解释或其他文字。',
       '{',
       '  "prompts": {',
       '    "grass_01": "isometric ground game tile, one flat diamond-shaped block, the entire top face fully covered with short green grass, seamless tileable material, clean pixel edges, no buildings, no scene",',
       '    "road_01": "isometric road game tile, one flat diamond-shaped block, the entire top face fully covered with warm cobblestones, seamless tileable material, clean pixel edges, no buildings, no scene",',
       '    "cafe": "isometric building game sprite on pure white background, cozy two-story cafe with wooden walls and warm windows, 45 degree view showing two walls and the roof, complete building centered, walls extending past the bottom edge, no ground and no base",',
       '    "tree_01": "single pixel game prop sprite on pure white background, round oak tree in slight three-quarter view, complete object centered, no ground platform and no scene"',
+      '  }',
       '}'
     ].join('\n') });
     msgs.push({ role: 'system', content: [
       '【任务要求】',
       '你是像素游戏素材提示词设计师。清单已确认，请根据清单中的名称逐项生成最终英文生图提示词。',
-      '',
-      '【素材清单】',
-      JSON.stringify(inventory, null, 1),
       '',
       '字段约束：',
       '- prompts 的 key 必须与素材清单完全一致，一项不多、一项不少；value 是一段可直接用于文生图的英文 prompt',
@@ -573,15 +562,26 @@ export function generateAssetPrompts({ step = 'tiles', styleTags, keys = [] } = 
       '- prop：描述单个道具的材质/形状/颜色与世界观气质，保证 pure white background、single sprite、no ground platform/no scene；若清单提供 footprint 且大于 1×1，用英文明确 sprite 底面比例符合该等距占格尺寸',
       '- 全英文，不要双引号、换行、列表、标题、中文或代码围栏；不要输出 negative prompt',
     ].join('\n') });
+    const stableCount = msgs.length;
+    const activities = new Map((job.blueprint.behavior?.places || []).map(p => [p.key, p]));
+    const inventoryText = inventory.map(({ key, kind, name, footprint }) => {
+      const activity = activities.get(key);
+      const use = activity && activity.action !== 'none' ? '。日常用途为' + activity.label : '';
+      return `${kind}「${name}」标识为 ${key}${footprint ? '，占地' + footprint.w + '×' + footprint.h + '格' : ''}${use}。`;
+    }).join('\n');
+    msgs.push({ role: 'system', content: '【素材清单】用物件本身表现用途，不画使用者或文字。\n' + inventoryText });
     const extraDirection = String(job.blueprint.styleTags || '').trim();
     msgs.push({
       role: 'user',
       content: [
         extraDirection ? `【用户额外指定】\n${extraDirection}` : '',
+        worldReminder(world),
         `请执行：为清单中的 ${targets.length} 项素材输出 prompts JSON。没有额外指定时，保持 coherent cozy game-asset look。`
       ].filter(Boolean).join('\n\n')
     });
     const content = await chatSync(msgs, {
+      lorebook: townLorebook(msgs, world, stableCount),
+      // low（默认）：只为确定的物件写英文绘图描述。
       temperature: 0.75,
       response_format: { type: 'json_object' },
       featureId: 'town.assets', label: '小镇素材提示词',
@@ -1063,12 +1063,24 @@ export function expandLayout(parsed, readyAssets, bp, cols, rows) {
  * 生成完整人格卡；失败时回退到一句话人设，保证居民始终有 persona 可用。
  * 沿用本文件既有的动态 import 写法，避免与素材/LLM 模块的加载顺序耦合。
  */
-async function generateWizardPersonaCard({ displayName, job, brief, worldHint, fallback = '' }) {
+async function generateWizardPersonaCard({ displayName, job: occupation, brief, worldHint, fallback = '' }) {
   try {
     const { generateNpcPersonaCard } = await import('./townNpcService.js');
-    const { card } = await generateNpcPersonaCard({ displayName, job, brief, worldHint });
+    const blueprint = job.blueprint;
+    const key = blueprint.npcs.find(n => n.displayName === displayName)?.key;
+    const profile = blueprint.behavior?.residents.find(p => p.key === key);
+    const place = profile?.favorite && blueprint.behavior.places.find(p => p.action === profile.favorite);
+    const location = place && [...blueprint.buildings, ...blueprint.props].find(p => p.key === place.key);
+    const lifestyle = profile ? [profile.group,
+      ...(blueprint.behavior.worldNeeds || []).filter(r => !r.group || r.group === profile.group)
+        .map(r => '需要维持' + r.name + (r.restoreLabel ? '，习惯' + (r.restoreWhen !== 'any' ? RECOVERY_TIMES[r.restoreWhen] || '' : '') + r.restoreLabel : '')
+          + (r.taboo.name ? '，遵循' + r.taboo.name : '')), RHYTHMS[profile.rhythm], MOTIVES[profile.motive],
+      location && '喜欢去' + location.name + '，' + place.label].filter(Boolean).join('，') : '';
+    const { card } = await generateNpcPersonaCard({ displayName, job: occupation, brief, worldHint, lifestyle,
+      worldSettingId: job.config.worldSettingId });
     return card;
   } catch (err) {
+    if (err.code === 'TOWN_AI_DISABLED') throw err;
     console.warn(`[townInit] persona card for ${displayName} failed, keep brief:`, err?.message);
     return fallback;
   }
@@ -1077,7 +1089,7 @@ async function generateWizardPersonaCard({ displayName, job, brief, worldHint, f
 /**
  * 向导居民步：按蓝图提前建档 town_npcs（稳定人格卡，不入 characters 表）。
  * 幂等：按 displayName 对齐 job.npcIds；蓝图改动（增删改）会同步到已建档行。
- * 作息不在这里生成：此时真实地点还没落库，进镇后（confirmInit）按真实地点 key 后台补齐。
+ * 作息不在这里生成：此时真实地点还没落库，进镇后（confirmInit）按真实地点 key 写入本地作息。
  */
 export function commitWizardNpcs() {
   return enqueueStep(async () => {
@@ -1169,7 +1181,7 @@ export function regenerateNpcRoster(count) {
 
     const world = getWorldSetting(job.config.worldSettingId);
     const rosterMsgs = [
-      ...townPromptSystemMessages(world),
+      ...townWorldMessages(world),
       {
         role: 'system',
         content: [
@@ -1189,9 +1201,8 @@ export function regenerateNpcRoster(count) {
           '你是小镇的人事导演，为像素小镇重新规划一份居民名册。',
           '',
           '字段约束：',
-          `- 恰好 ${n} 位；displayName 中文 2~6 字不重复`,
+          '- 只返回一个合法的 JSON 对象，npcs 是必填对象数组。displayName、job、brief、workplaceKey 均为必填字符串，capabilities 为必填字符串数组。displayName 中文 2~6 字不重复。',
           '- 职业要和小镇特色建筑/业态呼应、互相错开',
-          `- 实际岗位：${JSON.stringify([{ key: 'central_plaza', businessKind: 'board', capabilities: ['service'] }, ...job.blueprint.buildings.filter(b => b.businessKind !== 'none').map(b => ({ key: b.key, name: b.name, businessKind: b.businessKind }))])}`,
           '- workplaceKey 必须填实际岗位的 key；每岗一人，不可重复占岗，普通居民用空字符串。优先配齐实际岗位后再安排普通居民，缺少的必要人员会在名单中补齐。',
           '- capabilities 只允许 ["service"]、["trade"] 或 ["service","trade"]；服务类可创建特殊奇遇，交易类可买卖道具，两项可兼具。普通居民默认 service；员工职能按自己的职业与人设决定，不继承建筑权限。',
           '- brief 一句话人设+性格关键词（中文30~60字），符合世界观，会作为完整人格卡的设定依据',
@@ -1201,11 +1212,17 @@ export function regenerateNpcRoster(count) {
         role: 'user',
         content: [
           job.blueprint.styleTags ? `【用户额外指定】\n${job.blueprint.styleTags}` : '',
-          `请执行：输出 ${n} 位居民的名单 JSON。`,
+          worldReminder(world),
+          `请执行：恰好输出 ${n} 位居民的名单 JSON 对象。`,
         ].filter(Boolean).join('\n\n'),
       },
     ];
+    const roles = job.blueprint.buildings.filter(b => b.businessKind !== 'none')
+      .map(b => b.name + '（' + b.businessKind + '）岗位标识为 ' + b.key + '。');
+    rosterMsgs.splice(-1, 0, { role: 'system', content: ['委托员岗位标识为 central_plaza。', ...roles].join('\n') });
     const content = await chatSync(rosterMsgs, {
+      lorebook: townLorebook(rosterMsgs, world, rosterMsgs.length - 2),
+      // low（默认）：岗位和地点都已确定，只需要补全名册。
       temperature: 0.9,
       response_format: { type: 'json_object' },
       featureId: 'town.roster', label: '小镇居民名册',
@@ -1235,7 +1252,9 @@ export function regenerateNpcRoster(count) {
       });
     // 名单变了：已建档的旧居民作废（confirm 时会清理）
     job.npcIds = [];
-    prepareTownBlueprintResponsibilities(job.blueprint);
+    job.blueprint = normalizeBlueprint({ ...job.blueprint,
+      behavior: { ...job.blueprint.behavior, residents: [],
+        chapters: { ...job.blueprint.behavior?.chapters, wishes: [] } } }, job.config);
     setStatus(job.status, `居民名单已更新（${job.blueprint.npcs.length} 位）`);
     return getInitState();
   });
@@ -1243,191 +1262,118 @@ export function regenerateNpcRoster(count) {
 
 export function confirmInit() {
   return enqueueStep(async () => {
+    if (job?.status === 'done' && job.targetMapId != null) return { ...getInitState(), mapId: job.targetMapId };
     if (!job?.draftMap) return { ok: false, error: '没有待确认的布局' };
     setStatus('applying', '正在落库开镇…');
 
     const draft = job.draftMap;
     const bp = job.blueprint;
     const db = getDb();
-
-    // 1. 地图与 POI 统一保存：同 key 保留 id/家地址，移除的地点由 saveMap 解除引用。
-    // 多地图：targetMapId 为空时**新建一张图**，不再覆盖世界里的第一张。
-    const saved = saveMap({
-      name: draft.name, cols: draft.cols, rows: draft.rows,
-      tileSize: draft.tileSize || 32, layers: draft.layers,
-      worldSettingId: job.config.worldSettingId,
-      ...(job.targetMapId != null ? { mapId: job.targetMapId } : { create: true }),
-      locations: (draft.locations ?? []).map(location => ({ ...location,
-        businessKind: location.businessKind ?? townBuildingKind(bp.buildings.find(b => b.key === (location.objectAssetKey || location.key)) || location),
-      })),
-      assignResponsibilities: false,
-    });
-    db.prepare('DELETE FROM town_agent_state WHERE map_id = ?').run(saved.mapId);
-    addMapAssets(saved.mapId, [...(job.assetIds || []), ...(job.sampleAssetIds || [])]);
+    let saved;
+    try {
+      saved = db.transaction(() => saveTownDraft(db, draft, bp)).immediate();
+    } catch (err) {
+      setStatus('failed', err.message || '开镇失败，已保留当前布局');
+      throw err;
+    }
     job.targetMapId = saved.mapId;
-
-    // 用途与生图 desc 分开保存；按落库的建筑绑定匹配，保留已有手工用途。
-    const initAssets = new Map(listAssets({}).map(asset => [asset.id, asset]));
-    for (const location of draft.locations || []) {
-      const object = draft.layers?.objects?.find(item => item.id === location.objectId);
-      const asset = object && initAssets.get(object.assetId);
-      const building = (bp.buildings || []).find(item => item.key === (asset?.key || location.objectAssetKey || location.key));
-      const description = building?.featureDescription || asset?.meta?.featureDescription;
-      if (!(building?.special || asset?.meta?.special) || !description) continue;
-      db.prepare("UPDATE town_locations SET feature_desc = ? WHERE map_id = ? AND key = ? AND COALESCE(feature_desc, '') = ''")
-        .run(description, saved.mapId, location.key);
-    }
-
-    // 2. 从已提交的地点读取真实 id，供蓝图出生点/作息分配使用。
-    const locationIdByKey = new Map(
-      db.prepare('SELECT key, id FROM town_locations WHERE map_id = ?').all(saved.mapId)
-        .map(loc => [loc.key, loc.id])
-    );
-
-    // 3. 居民落库：向导内已建档的直接挂到新地图；否则按蓝图新建（作息统一在开镇后后台补齐）
-    const spawnByKey = new Map((draft.npcSpawns || []).map(s => [s.npcRef, s.locationKey]));
-    const locationKeys = [...locationIdByKey.keys()];
-    const wizardIds = job.npcIds || [];
-    if (wizardIds.length > 0) {
-      // 复用向导人格卡（素材已生成，作息随后台补齐），清掉名单外的旧居民
-      const keep = wizardIds.join(',');
-      // 只清理「这张图 + 尚未归属的向导档案」，别的镇居民不受影响
-      db.prepare(`DELETE FROM town_npc_chat_messages WHERE npc_id IN (
-        SELECT id FROM town_npcs WHERE map_id = ? OR map_id IS NULL) AND npc_id NOT IN (${keep})`).run(saved.mapId);
-      db.prepare(`DELETE FROM town_npcs WHERE (map_id = ? OR map_id IS NULL)
-        AND id NOT IN (${keep})`).run(saved.mapId);
-      db.prepare(`UPDATE town_npcs SET map_id = ? WHERE id IN (${keep})`).run(saved.mapId);
-      for (const id of wizardIds) {
-        const row = db.prepare('SELECT display_name FROM town_npcs WHERE id = ?').get(id);
-        const plannedNpc = row && bp.npcs.find(n => n.displayName === row.display_name);
-        if (plannedNpc) db.prepare('UPDATE town_npcs SET workplace_key=?,capabilities_json=?,capabilities_explicit=1 WHERE id=?')
-          .run(plannedNpc.workplaceKey || null, JSON.stringify(townCapabilities(plannedNpc)), id);
-        const spawnKey = row ? spawnByKey.get(row.display_name) : null;
-        if (spawnKey && locationIdByKey.has(spawnKey)) {
-          db.prepare('UPDATE town_npcs SET home_location_id = ? WHERE id = ?').run(locationIdByKey.get(spawnKey), id);
-        }
-      }
-    } else {
-      for (const n of bp.npcs) {
-        const spawnKey = spawnByKey.get(n.displayName);
-        const npc = createNpc({
-          mapId: saved.mapId,
-          displayName: n.displayName,
-          persona: n.persona || n.brief || '',
-          brief: n.brief || '',
-          job: n.job,
-          workplaceKey: n.workplaceKey || null,
-          capabilities: n.capabilities,
-          assignResponsibilities: false,
-          traits: {},
-          routine: [],
-        });
-        if (spawnKey && locationIdByKey.has(spawnKey)) {
-          db.prepare('UPDATE town_npcs SET home_location_id = ? WHERE id = ?').run(locationIdByKey.get(spawnKey), npc.id);
-        }
-      }
-    }
-
-    // 4. 玩家档案 + spirit（素材队列后台跑，不阻塞开镇）
-    const appearance = [config.user.nickname, config.user.gender, config.user.appearance]
-      .filter(Boolean).join('，');
-    db.prepare(`
-      INSERT INTO town_players (id, display_name, appearance_desc, map_id) VALUES ('me', ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET appearance_desc = excluded.appearance_desc,
-        map_id = COALESCE(town_players.map_id, excluded.map_id)
-    `).run(config.user.nickname || '我', appearance, saved.mapId);
-
-    // Buildings and residents are now both persisted: bind duties and seed the finite
-    // shop accounts before the town becomes playable or any background generation starts.
-    const responsibilities = reconcileTownResponsibilities({ db, allowFallback: true, mapId: saved.mapId });
-    job.warnings = [...new Set([...(job.warnings || []), ...responsibilities.pending.map(p => p.message)])];
-    spawnPlayerSprites(appearance, bp.styleTags);
-
-    // 5. NPC 作息后台补齐：建档时不再提前生成作息，进镇后按已落库的真实地点 key 逐个 LLM 生成
-    //    （失败降级为空作息自由闲逛；已有作息的跳过，重复确认不覆盖）
-    const npcRows = db.prepare('SELECT id, routine_json FROM town_npcs WHERE map_id = ?').all(saved.mapId);
-    const routineKeys = [...locationKeys, 'home'];
-    const { refreshNpcRoutine } = await import('./townService.js');
-    (async () => {
-      for (const row of npcRows) {
-        if (safeJsonParse(row.routine_json || '[]')?.length) continue;
-        try {
-          const routine = await generateRoutine(getNpc(row.id), routineKeys);
-          db.prepare('UPDATE town_npcs SET routine_json = ? WHERE id = ?').run(JSON.stringify(routine), row.id);
-          refreshNpcRoutine(row.id); // 小镇可能已 reload 开跑，同步内存 agent 的作息
-        } catch (err) {
-          console.warn(`[townInit] background routine for npc #${row.id} failed:`, err?.message);
-        }
-      }
-    })().catch(err => console.warn('[townInit] routine pass stopped:', err?.message));
-
-    // 6. NPC spirit后台补齐
-    (async () => {
-      for (const { id } of npcRows) {
-        try { await generateNpcSprites(id); } catch (err) { console.warn(`[townInit] npc #${id} sprites failed:`, err?.message); }
-      }
-    })();
-
-    // 7. 经营内容后台补齐：有权限的居民生成「服务 / 打工 / 商品」，与开镇解耦，静默跑
-    (async () => {
-      try {
-        const { seedTownNpcOfferings } = await import('./townNpcOfferingSeed.js');
-        const summary = await seedTownNpcOfferings({ mapId: saved.mapId });
-        console.log(`[townInit] npc offerings seeded: offers=${summary.offers} stock=${summary.stock} skipped=${summary.skipped} failed=${summary.failed}`);
-      } catch (err) {
-        console.warn('[townInit] npc offerings seed stopped:', err?.message || err);
-      }
-    })();
-
-    // 与 NPC 职能同时启动，特殊建筑逐栋补齐，失败不阻塞开镇。
-    const featureGuard = captureInitGenerationGuard();
-    (async () => {
-      try {
-        const { seedTownBuildingFeatures } = await import('./townBuildingFeatureSeed.js');
-        const summary = await seedTownBuildingFeatures({ mapId: saved.mapId, assertCurrent: featureGuard.assertCurrent });
-        console.log('[townInit] building features seeded:', summary);
-      } catch (err) {
-        console.warn('[townInit] building features seed stopped:', err?.message || err);
-      }
-    })();
-
     broadcastTownMapUpdated({ mapId: saved.mapId, version: saved.version });
-    setStatus('done', `开镇成功！version=${saved.version}`);
-    job.draftMap = draft; // 保留 draft 供查看
-    persistJob();
+    setStatus('done', '开镇成功，生活规则已生效');
     return { ...getInitState(), mapId: saved.mapId };
   });
 }
 
-/** 玩家正/背像素spirit（LLM 出 prompt，后台生成） */
-function spawnPlayerSprites(appearance, styleTags) {
-  const guard = captureInitGenerationGuard();
-  (async () => {
-    const { playerAppearanceInfo } = await import('./townNpcService.js');
-    guard.assertCurrent();
-    const { generateSpritePrompt } = await import('./townPromptBuilder.js');
-    guard.assertCurrent();
-    for (const dir of ['down', 'up']) {
-      guard.assertCurrent();
-      try {
-        const existing = listAssets({}).find(a => a.key === `player_${dir}` && a.status === 'ready');
-        if (existing) continue;
-        const prompt = await generateSpritePrompt({ appearanceInfo: playerAppearanceInfo(), direction: dir });
-        guard.assertCurrent();
-        await createAsset({
-          expectedWorld: guard.expectedWorld,
-          kind: 'player', key: `player_${dir}`, name: `玩家 ${dir}`,
-          desc: appearance || 'a friendly villager',
-          meta: { direction: dir, styleTags: styleTags || '', promptOverride: prompt },
-        });
-        guard.assertCurrent();
-      } catch (err) {
-        guard.assertCurrent();
-        if (err.code === 'TOWN_ASSET_STALE') throw err;
-        console.warn(`[townInit] player sprite ${dir} failed:`, err?.message);
-      }
+function saveTownDraft(db, draft, bp) {
+  // 1. 地图与 POI 统一保存：同 key 保留 id/家地址，移除的地点由 saveMap 解除引用。
+  // 多地图：targetMapId 为空时**新建一张图**，不再覆盖世界里的第一张。
+  const saved = saveMap({
+    name: draft.name, cols: draft.cols, rows: draft.rows,
+    tileSize: draft.tileSize || 32, layers: draft.layers,
+    worldSettingId: job.config.worldSettingId,
+    ...(job.targetMapId != null ? { mapId: job.targetMapId } : { create: true }),
+    locations: (draft.locations ?? []).map(location => ({ ...location,
+      businessKind: location.businessKind ?? townBuildingKind(bp.buildings.find(b => b.key === (location.objectAssetKey || location.key)) || location),
+    })),
+    assignResponsibilities: false,
+  });
+  db.prepare('DELETE FROM town_agent_state WHERE map_id = ?').run(saved.mapId);
+  addMapAssets(saved.mapId, [...(job.assetIds || []), ...(job.sampleAssetIds || [])]);
+
+  // 用途与生图 desc 分开保存；按落库的建筑绑定匹配，保留已有手工用途。
+  const initAssets = new Map(listAssets({}).map(asset => [asset.id, asset]));
+  for (const location of draft.locations || []) {
+    const object = draft.layers?.objects?.find(item => item.id === location.objectId);
+    const asset = object && initAssets.get(object.assetId);
+    const building = (bp.buildings || []).find(item => item.key === (asset?.key || location.objectAssetKey || location.key));
+    const description = building?.featureDescription || asset?.meta?.featureDescription;
+    if (!(building?.special || asset?.meta?.special) || !description) continue;
+    db.prepare("UPDATE town_locations SET feature_desc = ? WHERE map_id = ? AND key = ? AND COALESCE(feature_desc, '') = ''")
+      .run(description, saved.mapId, location.key);
+  }
+
+  // 2. 出生点只决定首次落脚位置。住宅由蓝图用途分配，工作地点仍由岗位决定。
+  const npcKeys = new Map();
+  const spawnByName = new Map((draft.npcSpawns || []).map(s => [s.npcRef, s.locationKey]));
+  const register = (id, npc) => {
+    if (!npc) return;
+    npcKeys.set(id, npc.key);
+    const key = spawnByName.get(npc.displayName);
+    if (key) db.prepare(`INSERT OR IGNORE INTO town_agent_state(agent_key,map_id,grid_x,grid_y,current_location_id)
+      SELECT ?,map_id,grid_x,grid_y,id FROM town_locations WHERE map_id=? AND key=?`)
+      .run('npc:' + id, saved.mapId, key);
+  };
+
+  // 3. 向导内已建档的直接挂到新地图，否则按蓝图新建。
+  const wizardIds = job.npcIds || [];
+  if (wizardIds.length > 0) {
+    // 复用向导人格卡（素材已生成，作息在确认时设置），清掉名单外的旧居民
+    const keep = wizardIds.join(',');
+    // 只清理「这张图 + 尚未归属的向导档案」，别的镇居民不受影响
+    db.prepare(`DELETE FROM town_npc_chat_messages WHERE npc_id IN (
+      SELECT id FROM town_npcs WHERE map_id = ? OR map_id IS NULL) AND npc_id NOT IN (${keep})`).run(saved.mapId);
+    db.prepare(`DELETE FROM town_npcs WHERE (map_id = ? OR map_id IS NULL)
+      AND id NOT IN (${keep})`).run(saved.mapId);
+    db.prepare(`UPDATE town_npcs SET map_id = ? WHERE id IN (${keep})`).run(saved.mapId);
+    for (const id of wizardIds) {
+      const row = db.prepare('SELECT display_name FROM town_npcs WHERE id = ?').get(id);
+      const plannedNpc = row && bp.npcs.find(n => n.displayName === row.display_name);
+      if (plannedNpc) db.prepare('UPDATE town_npcs SET workplace_key=?,capabilities_json=?,capabilities_explicit=1 WHERE id=?')
+        .run(plannedNpc.workplaceKey || null, JSON.stringify(townCapabilities(plannedNpc)), id);
+      register(id, plannedNpc);
     }
-  })().catch(err => console.warn('[townInit] player sprites stopped:', err?.message));
+  } else {
+    for (const n of bp.npcs) {
+      const npc = createNpc({
+        mapId: saved.mapId,
+        displayName: n.displayName,
+        persona: n.persona || n.brief || '',
+        brief: n.brief || '',
+        job: n.job,
+        workplaceKey: n.workplaceKey || null,
+        capabilities: n.capabilities,
+        assignResponsibilities: false,
+        traits: {},
+        routine: [],
+      });
+      register(npc.id, n);
+    }
+  }
+
+  // 4. 玩家档案保留已确认的形象。
+  const appearance = [config.user.nickname, config.user.gender, config.user.appearance]
+    .filter(Boolean).join('，');
+  db.prepare(`
+    INSERT INTO town_players (id, display_name, appearance_desc, map_id) VALUES ('me', ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET appearance_desc = excluded.appearance_desc,
+      map_id = COALESCE(town_players.map_id, excluded.map_id)
+  `).run(config.user.nickname || '我', appearance, saved.mapId);
+
+  // 经营职责与生活规则使用同一批已落库的居民、建筑和岗位。
+  const responsibilities = reconcileTownResponsibilities({ db, allowFallback: true, mapId: saved.mapId });
+  const behavior = installBlueprintBehavior(saved.mapId, bp, npcKeys);
+  job.warnings = [...new Set([...(job.warnings || []), ...responsibilities.pending.map(p => p.message),
+    ...behavior.warnings])];
+  return saved;
 }
 
 /** 取消/重置向导 */
@@ -1462,7 +1408,7 @@ export function relayoutWorld() {
     if (ready.length < 4) return { ok: false, error: '当前小镇素材库可用素材不足，请先添加素材；重新布局只使用本镇素材库的素材' };
 
     const db = getDb();
-    const npcRows = db.prepare('SELECT display_name FROM town_npcs WHERE COALESCE(character_managed, 0) = 0 ORDER BY id').all();
+    const npcRows = db.prepare('SELECT display_name FROM town_npcs WHERE map_id=? AND COALESCE(character_managed, 0) = 0 ORDER BY id').all(mapRow.id);
     const bp = {
       styleTags: job?.blueprint?.styleTags || config.town.generation?.styleTags || '',
       npcs: npcRows.map(r => ({ displayName: r.display_name })),

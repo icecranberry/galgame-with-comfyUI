@@ -38,11 +38,14 @@ export function useTownCharacterChat(characterId, { chat = useChatStore(), setti
     if (blocked.value || loading.value || sending.value || !text.trim()) return
     const current = generation
     try {
-      // Same user settings, idempotency key, retry/parser, image and delayed-reply pipeline as ChatView.
+      // 复用私聊记录与重试机制。当面交谈由服务端即时响应，忙碌时保留草稿。
       await chat.sendMessage(text, settings?.imageGenMode ?? 'smart', { townContext: { ...townContext.value } })
     } catch (err) {
       if (current !== generation || disposed) return
-      if ([400, 409].includes(err.status)) {
+      if (err.status === 403 || err.code === 'TOWN_CHAT_BUSY') {
+        draftRestore.value = { text }
+        error.value = err.message
+      } else if ([400, 409].includes(err.status)) {
         errorCode.value = err.code
         contextRejected.value = true
         draftRestore.value = { text }

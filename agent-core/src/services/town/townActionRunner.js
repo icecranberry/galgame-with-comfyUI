@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalJson, requireText, townError } from './townEventService.js';
 
+import { everydayKeys } from './townBehaviorRules.js';
+
 const terminal = new Set(['completed', 'cancelled', 'failed']);
-// life_*：M2 生活动作（进食/阅读/落座），与 rest 同构——在目标点计时完成，
-// 不产生工资/物品；结算效果由宿主按 type 在完成时写入需求层。
-const types = new Set(['move_to', 'wait', 'rest', 'work_shift', 'life_eat', 'life_read', 'life_sit']);
+
+// 生活行为沿用到达、计时与租约。实际效果由宿主按照白名单类型结算。
+const types = new Set(['move_to', 'wait', 'rest', 'work_shift', 'life_eat', 'life_read', 'life_sit', ...everydayKeys.map(key => 'life_' + key)]);
 const decode = row => row && ({ id: row.id, worldId: row.world_id, worldEpoch: row.world_epoch,
   actorId: row.actor_id, type: row.type, phase: row.status, version: row.version,
   target: row.target, payload: JSON.parse(row.payload), ruleKey: row.rule_key, ruleVersion: row.rule_version,
@@ -17,7 +19,7 @@ const decode = row => row && ({ id: row.id, worldId: row.world_id, worldEpoch: r
  *   allowsAction, failureReason? }. Arrival must come from server movement state.
  * work_shift completes only a timed attendance record: no wages/items are settled.
  */
-export function createTownActionRunner({ db, clock, getWorldEpoch, getActor, readFacts,
+export function createTownActionRunner({ db, clock, getWorldEpoch, getActor, readFacts, resolveStation,
   leaseMs = 180000 }) {
   if (!db || !clock?.now || !getWorldEpoch || !getActor || !readFacts) throw townError('MISSING_DEPENDENCY');
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw townError('INVALID_LEASE');
@@ -39,7 +41,17 @@ export function createTownActionRunner({ db, clock, getWorldEpoch, getActor, rea
     if (!types.has(input.type)) throw townError('UNSUPPORTED_ACTION');
     const payload = input.payload ?? {};
     if (!payload || Array.isArray(payload) || typeof payload !== 'object') throw townError('INVALID_PAYLOAD');
-    if (Object.keys(payload).some(k => !['durationMs','resources'].includes(k))) throw townError('UNKNOWN_PAYLOAD_FIELD');
+    if (payload.activity !== undefined) {
+      const data = payload.activity;
+      if (!data || typeof data !== 'object' || Array.isArray(data)
+        || !everydayKeys.includes(data.action) || (input.type !== 'move_to' && input.type !== 'life_' + data.action)
+        || !Number.isSafeInteger(data.mapId) || !Number.isSafeInteger(data.seat) || data.seat < 0 || data.seat >= 6
+        || Object.keys(data).some(k => !['mapId','seat','action','label','reason','locationName'].includes(k))) {
+        throw townError('INVALID_PAYLOAD');
+      }
+      [data.label, data.locationName, data.reason, input.target].forEach(requireText);
+    }
+    if (Object.keys(payload).some(k => !['durationMs','resources','activity'].includes(k))) throw townError('UNKNOWN_PAYLOAD_FIELD');
     if (input.type !== 'move_to' && (!Number.isSafeInteger(payload.durationMs) || payload.durationMs < 1 || payload.durationMs > 21600000))
       throw townError('INVALID_DURATION');
     if (input.type === 'move_to' || input.type === 'work_shift') requireText(input.target);
@@ -78,6 +90,14 @@ export function createTownActionRunner({ db, clock, getWorldEpoch, getActor, rea
   function create(input) {
     return request('create', input, () => {
       const a = validate(input); const id = randomUUID();
+      // 工位只由宿主在创建出勤动作时指定，外部 payload 仍拒绝 station。
+      // 固化本次分配，换班、读档和人员变动不能改变已经持有的租约。
+      const station = a.type === 'work_shift' && resolveStation?.(a.actorId, a.target);
+      if (station) {
+        const { mapId, seat } = station;
+        if (!Number.isSafeInteger(mapId) || mapId < 1 || ![0, 1].includes(seat)) throw townError('INVALID_STATION');
+        a.payload = { ...a.payload, station: { mapId, seat } };
+      }
       db.prepare(`INSERT INTO town_actions(id,world_id,world_epoch,actor_id,type,status,target,payload,rule_key,rule_version,updated_at,last_reason)
         VALUES(?,?,?,?,?,'validated',?,?,?,?,?,'VALIDATED')`).run(id,a.worldId,a.worldEpoch,a.actorId,a.type,a.target,
         canonicalJson(a.payload),a.ruleKey,a.ruleVersion,clock.now());
@@ -85,8 +105,10 @@ export function createTownActionRunner({ db, clock, getWorldEpoch, getActor, rea
     });
   }
   function resources(a) {
+    const { station } = a.payload;
+    const workplace = station ? 'workplace:' + JSON.stringify([station.mapId, a.target, station.seat]) : 'station:' + a.target;
     return [...new Set([`actor:${a.actorId}`, ...(a.payload.resources ?? []).map(r => `resource:${r}`),
-      ...(a.type === 'work_shift' ? [`station:${a.target}`] : [])])].sort();
+      ...(a.type === 'work_shift' ? [workplace] : [])])].sort();
   }
   function acquire(a, now) {
     for (const key of resources(a)) {

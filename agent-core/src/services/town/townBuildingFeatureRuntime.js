@@ -15,7 +15,7 @@ import { config } from '../../config.js';
 import { townError, canonicalJson } from './townEventService.js';
 import { broadcastTownStateUpdated } from './townBus.js';
 import { getTownEconomyContext } from './townEconomyRuntime.js';
-import { getTownMaps } from './townService.js';
+import { getTownMaps, refreshMapBehavior } from './townService.js';
 import {
   getBuildingFeaturesView, quoteFeature, compiledConfig, effectiveStatus, checkSelection,
   computeQuoteId, setBuildingFeatureDescription, ensureProfile,
@@ -42,7 +42,7 @@ export function getTownBuildingFeatures({ mapId, locationKey } = {}) {
   const context = getTownEconomyContext();
   const view = getBuildingFeaturesView(context, { mapId: mapId ?? currentMapId(), locationKey });
   attachFeatureStock(context, view);
-  return view;
+  return { ...view, aiEnabled: !!(config.features.townLLM && config.town.aiEnabled) };
 }
 
 /** 店铺货架库存：给交易/奖池功能附上 stock 映射（resourceKey → 当前可售件数），供前端
@@ -923,6 +923,7 @@ export function updateTownBuildingFeatureDescription({ mapId, locationKey, descr
   const text = setBuildingFeatureDescription(db, { mapId, locationKey, description });
   const source = resolveBuildingFeatureSource(context, { mapId, locationKey });
   propagateToSameNameSiblings(context, source);
+  refreshMapBehavior(mapId);
   broadcastTownStateUpdated({ reason: 'building_feature' });
   return { locationKey, description: text };
 }
@@ -968,6 +969,7 @@ export function setTownBuildingFeatureEnabled({ mapId, locationKey, enabled, man
     lastStatus = effectiveStatus(member,
       db.prepare('SELECT * FROM town_building_feature_profiles WHERE id = ?').get(profile.id));
   }
+  refreshMapBehavior(mapId);
   broadcastTownStateUpdated({ reason: 'building_feature' });
   return { locationKey: source.locationKey, status: lastStatus };
 }
@@ -983,6 +985,7 @@ export function generateTownBuildingFeatures({ mapId, locationKey, force } = {})
       try {
         propagateToSameNameSiblings(context, resolveBuildingFeatureSource(context, { mapId, locationKey }));
       } catch { /* 同步失败不阻塞生成结果 */ }
+      refreshMapBehavior(mapId);
       return result;
     });
 }

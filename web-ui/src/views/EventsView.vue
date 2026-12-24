@@ -48,7 +48,7 @@
     <!-- 事件库管理弹窗 -->
     <LibraryModal v-model="libraryOpen" type="event-types" @published="store.loadEvents()" />
     <EventCard v-if="linkedEvent" :key="`town-story:${linkedEvent.id}`" :event="linkedEvent" initial-open
-      @updated="onEventUpdated" @closed="closeLinkedEvent" />
+      @updated="onEventUpdated" @closed="closeLinkedEvent" @meet="returnToTown" />
 
     <!-- 可滚动内容区 -->
     <div class="events-scroll" @scroll.passive="onScroll" @wheel.passive="onPageWheel" @touchmove.passive="onPageTouchMove" ref="scrollEl">
@@ -64,7 +64,7 @@
         <div class="waterfall-row" :style="{ '--cols': colCount }">
           <div v-for="(col, ci) in activeColumns" :key="ci" class="waterfall-col stagger">
             <div v-for="evt in col" :key="evt.id">
-              <EventCard :event="evt" @updated="onEventUpdated" @avatar="(character, event) => avatarMenu?.open(character, event)" />
+              <EventCard :event="evt" @letter="openLinkedEvent" @meet="returnToTown" @updated="onEventUpdated" @avatar="(character, event) => avatarMenu?.open(character, event)" />
               <linshe-button v-if="evt.town_origin" variant="link" size="sm" @click="returnToTown()">来自{{ evt.town_origin.sourceName }}的线索 · 回到小镇</linshe-button>
             </div>
           </div>
@@ -117,7 +117,7 @@
           <div class="waterfall-row" :style="{ '--cols': colCount }">
             <div v-for="(col, ci) in historyColumns" :key="'hc_' + ci" class="waterfall-col">
               <div v-for="eh in col" :key="'h_' + eh.id">
-                <EventCard :event="eh" :conclusion="eh.conclusion" compact @avatar="(character, event) => avatarMenu?.open(character, event)" />
+                <EventCard :event="eh" @meet="returnToTown" :conclusion="eh.conclusion" compact @avatar="(character, event) => avatarMenu?.open(character, event)" />
                 <linshe-button v-if="eh.town_origin" variant="link" size="sm" @click="returnToTown()">来自{{ eh.town_origin.sourceName }}的线索 · 回到小镇</linshe-button>
               </div>
             </div>
@@ -148,10 +148,20 @@ import GearIcon from '../components/GearIcon.vue'
 
 const store = useEventsStore()
 const router = useRouter(), route = useRoute()
-const linkedEvent = computed(() => [...store.activeEvents, ...store.history].find(event => String(event.id) === route.query.event))
+// 回信后活跃记录会先被移除，历史记录稍后才返回。保留原卡直到淡出完成，避免重新弹开。
+const linkedEvent = computed(previous => {
+  const id = route.query.event
+  if (!id) return
+  const event = store.activeEvents.find(e => String(e.id) === id) || store.history.find(e => String(e.id) === id)
+  if (!event && previous?.id === id && previous.narrative?.invitation && (previous.processing || store.loading)) return previous
+  return event
+})
+function openLinkedEvent(id) {
+  router.replace({ query: { ...route.query, event: id } })
+}
 function closeLinkedEvent() { const query = { ...route.query }; delete query.event; router.replace({ query }) }
-function returnToTown() {
-  router.push({ path: '/town' })
+function returnToTown(eventId) {
+  router.push({ path: '/town', query: eventId ? { outing: String(eventId) } : {} })
 }
 const chat = useChatStore()
 const showHistory = ref(false)
@@ -187,6 +197,7 @@ const winWidth = ref(window.innerWidth)
 function onResize() { winWidth.value = window.innerWidth }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
+onUnmounted(api.leaveTownPage)
 
 const colCount = computed(() => {
   if (winWidth.value >= 1400) return 4

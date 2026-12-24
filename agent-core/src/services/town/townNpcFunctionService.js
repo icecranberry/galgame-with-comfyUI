@@ -12,7 +12,7 @@ const sync = value => { if (value?.then) throw townError('ASYNC_ADAPTER_FORBIDDE
  * 模型只表达功能的存在；是否给、给什么、什么价格，全部由这里的注册表与服务端校验决定。
  */
 export function createTownNpcFunctionService({ db, clock, registry, economy, itemTemplates = null,
-  functionsForActor = (_actorId, functions) => functions, tradingAccount = null, consumers = [] }) {
+  onExchange, functionsForActor = (_actorId, functions) => functions, tradingAccount = null, consumers = [] }) {
   if (!db?.transaction || !clock?.now || !registry?.getWorldEpoch || !registry?.getActor
     || !registry?.resolveAgentKey || !economy?.ensureAccount || !economy?.transfer) throw townError('MISSING_DEPENDENCY');
   const now = () => {
@@ -76,6 +76,7 @@ export function createTownNpcFunctionService({ db, clock, registry, economy, ite
         actorIds: [...new Set([context.actorId, sync(registry.resolveAgentKey('me')).actorId])], locationKey: null,
         source: { system: 'town.npc.functions', entityId: sourceId },
         payload: { npcActorId: context.actorId, itemId, templateId: pick.templateId, sourceId } }, consumers);
+      onExchange?.(input, npcId, sourceId, 'gift', grant.items?.[0]?.name, time);
       return { itemId, templateId: pick.templateId, templateName: grant.items?.[0]?.name || pick.templateId,
         fromActorId: context.actorId, nextAllowedAt: time + context.functions.gift_giver.cooldownMs };
     }).immediate();
@@ -115,6 +116,7 @@ export function createTownNpcFunctionService({ db, clock, registry, economy, ite
       db.prepare(`INSERT INTO town_npc_trade_receipts(world_id,world_epoch,actor_id,direction,template_id,price,item_id,occurred_at,result)
         VALUES(?,?,?,?,?,?,?,?,?)`).run(input.worldId, input.worldEpoch, context.actorId, result.direction,
         result.templateId, result.price, result.itemId, now(), canonicalJson(result));
+      onExchange?.(input, npcId, sourceId, 'purchase', item.name, now());
       return result;
     }).immediate();
   }

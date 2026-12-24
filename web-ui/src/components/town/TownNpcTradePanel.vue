@@ -8,7 +8,7 @@
     <div class="tnt-body">
       <p v-if="loading && !loaded" role="status">正在读取货摊</p>
 
-      <!-- 居民：格子货架，每 3 天由后台自动换一批并预生成图标 -->
+      <!-- 居民：格子货架，每 3 天从本地道具池换货 -->
       <template v-if="isNpc && stock">
         <div class="tnt-favor">
           <span v-if="wallet" class="tnt-balance">我的金币 <b>{{ wallet.available }}</b></span>
@@ -23,7 +23,7 @@ v-for="good in stock.goods" :key="good.id" class="tnt-good" :class="{ 'is-sold':
 >
             <div class="tnt-thumb">
               <img v-if="good.imageUrl" :src="good.imageUrl" :alt="good.title" @error="onImageError(good)" />
-              <span v-else class="tnt-thumb-pending">{{ good.imageStatus === 'failed' ? '无图' : '绘制中' }}</span>
+              <span v-else class="tnt-thumb-pending">{{ good.title.slice(0, 2) }}</span>
             </div>
             <div class="tnt-good-body">
               <div class="tnt-good-head">
@@ -76,7 +76,7 @@ variant="secondary" size="sm" :disabled="!!busy || loading || spec.price <= 0"
           <div class="detail-body">
             <div class="detail-image">
               <img v-if="detailGood.imageUrl" :src="detailGood.imageUrl" :alt="detailGood.title" @error="onImageError(detailGood)" />
-              <span v-else class="detail-image-empty">{{ detailGood.imageStatus === 'failed' ? '无图' : '绘制中' }}</span>
+              <span v-else class="detail-image-empty">{{ detailGood.title.slice(0, 2) }}</span>
             </div>
             <div class="detail-name-row"><span class="detail-name">{{ detailGood.title }}</span></div>
             <div class="detail-kind">{{ detailGood.price }} 金币</div>
@@ -127,7 +127,7 @@ const backpack = useBackpackStore()
 const displayName = computed(() => stock.value?.displayName || catalog.value?.displayName || props.displayName || '邻居')
 // 余额未知时不拦人（避免误判），已知才禁用买不起的货。
 function canAfford(good) { return !wallet.value || wallet.value.available >= good.price }
-// 图标文件缺失 / 生图失败时别把破图留在货架上；补画完成后 SSE 会把状态改回 ready。
+// 老存档中的图片缺失时显示货品名。
 function onImageError(good) {
   good.imageStatus = 'failed'
   good.imageUrl = null

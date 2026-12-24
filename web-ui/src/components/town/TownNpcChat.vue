@@ -2,8 +2,8 @@
   <TownDialogueStage :display-name="displayName" :player-name="playerName" :portrait-url="portraitUrl"
     :player-portrait-url="playerPortraitUrl" :messages="messages" :loading="loading" :sending="sending"
     :blocked="blocked || serviceBusy || admissionBusy || giftBusy || interactionBusy" :status="serviceBusy || admissionBusy ? '正在提供服务，请稍后再交谈。' : ''" :error="error" :retryable="retryable" :draft-restore="draftRestore"
-    :chat-active="chatActive" :actions="actions" @action="onAction"
-    :status-line="statusLine"
+    :chat-active="chatActive" :show-input="freeChat" :actions="actions" @action="onAction"
+    :status-line="statusLine" :opening-line="openingLine"
     @open-status="$emit('open-status')" @open-activity="$emit('open-activity')"
     @send="send" @retry="retry" @reload="load" @close="$emit('close')">
     <template #message="{ message }">
@@ -30,10 +30,12 @@ import TownResidentActions from './TownResidentActions.vue'
 import TownVnChoice from './TownVnChoice.vue'
 const props = defineProps({ npcId: { type: Number, required: true }, displayName: String, playerName: String, worldId: String, worldEpoch: Number, serviceBusy: Boolean,
   statusLine: { type: String, default: '' },
+  openingLine: { type: String, default: '' },
  })
 const emit = defineEmits(['close', 'character-chat', 'context-invalid', 'story', 'open-status', 'open-activity'])
 const interactionBusy = ref(false)
-// 对话模式：点「聊聊近况」后才出现输入框与聊天记录，其余功能长条先收起
+// 近况由本地模拟回答，主动选自由交谈后才显示输入框。
+const freeChat = ref(false)
 const chatActive = ref(false)
 const historyMessages = ref([]), loading = ref(true), sending = ref(false), blocked = ref(true), error = ref('')
 const portraitUrl = ref(null), playerPortraitUrl = ref(null), draftRestore = ref(null), pendingTurn = ref(null)
@@ -131,15 +133,16 @@ async function run(turn) {
   }
 }
 function onTalk(text) {
+  freeChat.value = !text
   chatActive.value = true
-  return send(text)
+  if (text) return send(text, props.openingLine)
 }
 function exitChat() {
   chatActive.value = false
 }
-function send(text) {
+function send(text, openingLine) {
   if (sending.value || loading.value || blocked.value || props.serviceBusy || admissionBusy.value || !text.trim()) return
-  const turn = createNpcPendingTurn(scopeKey(), text, { worldId: props.worldId, worldEpoch: props.worldEpoch })
+  const turn = createNpcPendingTurn(scopeKey(), text, { worldId: props.worldId, worldEpoch: props.worldEpoch, openingLine })
   pendingTurn.value = turn
   return run(turn)
 }

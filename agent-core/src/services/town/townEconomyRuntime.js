@@ -1,4 +1,5 @@
 import { getDb } from '../../db/index.js';
+import { rememberExchange } from './townMemoryFacts.js';
 import { createTownActorRegistry } from './townActorRegistry.js';
 import { createEconomyService } from './economyService.js';
 import { config } from '../../config.js';
@@ -65,7 +66,7 @@ export function getTownLifeRuntime() {
     consumers: [TOWN_EXPERIENCE_CONSUMER] };
   const itemTemplates = createItemTemplateService({ ...dependencies, effectRegistry: ITEM_EFFECTS });
   // NPC 功能点（送东西/做买卖）：钱包各自独立开户，成交由服务端注册表校验。
-  const npcFunctions = createTownNpcFunctionService({ ...dependencies, itemTemplates });
+  const npcFunctions = createTownNpcFunctionService({ ...dependencies, itemTemplates, onExchange: rememberExchange.bind(null, db) });
   return { ...context, itemTemplates, npcFunctions };
 }
 
@@ -106,11 +107,11 @@ export function receiveTownNpcGift(npcId, input) {
 export function getTownNpcStockRuntime() {
   const context = getTownLifeRuntime();
   const stock = createTownNpcStockService({ db: context.db, clock: { now: Date.now },
-    registry: context.registry, economy: context.economy });
+    registry: context.registry, economy: context.economy, onExchange: rememberExchange.bind(null, context.db) });
   return { ...context, stock };
 }
 
-/** 买下一件货品：扣金币、进背包、随机提升好感度。 */
+/** 买下一件货品，扣金币、进背包，记得来客，不提升好感度。 */
 export function buyTownNpcStock(npcId, stockId, input) {
   const context = getTownNpcStockRuntime();
   const scope = lifeScope(context, input);

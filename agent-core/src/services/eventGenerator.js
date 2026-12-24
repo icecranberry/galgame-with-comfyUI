@@ -1118,10 +1118,22 @@ ${perspectiveRule}
     };
   }
 
+  return archiveCharacterEvent(db, character, event, outcome, conclusionData);
+}
+
+// 小镇奇遇倒计时归零时直接归档，不唤起生成、记忆提取或向量化任务。
+export function expireTownCharacterEvent(character, event, outcome) {
+  const summary = event.summary || event.description || event.title;
+  return archiveCharacterEvent(getDb(), character, event, outcome, {
+    summary, conclusion: event.engaged ? '这段小镇见闻暂时告一段落。' : '这次邀请已经过期。',
+  }, false);
+}
+
+function archiveCharacterEvent(db, character, event, outcome, conclusionData, saveMemory = true) {
   // 2. 只有用户实际推进过分支的奇遇才进入 RAG；未参与的仍归档到往期奇遇。
   const conversationId = `char_${character.id}`;
 
-  if (event.engaged) {
+  if (saveMemory && event.engaged) {
     try {
       const parsedHistory = JSON.parse(event.choice_history || '[]');
       const branchReasoning = parsedHistory

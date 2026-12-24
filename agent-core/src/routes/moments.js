@@ -1365,9 +1365,7 @@ export default router;
 export { generateMomentPost };
 
 // 装配：把生成函数注入调度器（解除 momentScheduler → routes 的反向依赖）
-import { setMomentPostGenerator, setTownNpcPostGenerator } from '../services/momentScheduler.js';
+import { setMomentPostGenerator } from '../services/momentScheduler.js';
 import { setSpecialScheduleMomentGenerator } from '../services/scheduleSpecialMoment.js';
-import { generateTownNpcMoment } from '../services/town/townNpcMomentGenerator.js';
 setMomentPostGenerator(generateMomentPost);
-setTownNpcPostGenerator(npc => generateTownNpcMoment(npc, { broadcastPost: broadcastNewPost }));
 setSpecialScheduleMomentGenerator(generateSpecialScheduleMoment);

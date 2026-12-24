@@ -3,14 +3,15 @@ import { chatWithPreset } from '../presets/narrative.js';
  * 轻量小镇居民（NPC）服务
  *
  * 定位：世界观生成的轻量居民——不进 characters 表、没有日程/记忆/关系全套大脑，
- * 只在镇上生活与就地对话。作息（routine_json）由 LLM 一次性生成（开镇后后台补齐 / 新增居民入驻时），此后永久本地执行。
+ * 只在镇上生活与就地对话。作息由本地节律与岗位决定，已有日程优先。
  *
  * 素材：正/背两张像素小人（npc_{id}_{down|up}，600×800→36×48）+ 一张正式立绘
  * （npc_{id}_portrait，900×1600 白底抠白）——全部走酒馆立绘同款 LLM 出 prompt 结构。
- * 就地聊天：persona + 现场语境 + 最近对话历史 → 单轮 LLM，历史存 town_npc_chat_messages。
+ * 聊近况直接读取模拟记录。玩家主动输入并开启 AI 后才走自由交谈。
  */
-import { getDb, getSystemRules, getWorldSetting } from '../../db/index.js';
-import { getWorldIntegrationRule } from '../../builtinRules.js';
+import { getDb } from '../../db/index.js';
+import { localRoutine, RHYTHMS, placeActions } from './townBehaviorRules.js';
+import { getMapBehavior } from './townBehaviorPlan.js';
 import { config } from '../../config.js';
 import { chatSync } from '../lorebook/runtime.js';
 import { createAsset, regenerateAsset, getAssetsByKey, deleteAsset, SPRITE_DIRECTIONS, captureTownAssetWorld, registerAssetFromUrl } from './townAssetService.js';
@@ -20,7 +21,8 @@ import { createTownAppearanceSignature, townAssetAppearanceStatus } from './town
 import { getMapRow } from './townMapService.js';
 import { broadcastTownBubble } from './townBus.js';
 import { createTownActorRegistry } from './townActorRegistry.js';
-import { ensureNpcFunctions, describeNpcFunctions } from './townNpcFunctions.js';
+import { describeNpcFunctions } from './townNpcFunctions.js';
+import { townBoundSetting, townWorldMessages, townLorebook, worldReminder, townDialoguePrompt } from './townBehaviorPrompt.js';
 import { findRoutineSlot } from './routineSchedule.js';
 import { randomUUID } from 'node:crypto';
 import { beginTownDialogueRequest, finishTownDialogueRequest, failTownDialogueRequest } from './townDialogueRequests.js';
@@ -127,7 +129,7 @@ export function updateNpc(id, { displayName, persona, brief, job, routine, trait
   if (workplaceKey !== undefined) db.prepare('UPDATE town_npcs SET workplace_key=? WHERE id=?').run(workplaceKey, id);
   if (capabilities !== undefined) db.prepare('UPDATE town_npcs SET capabilities_json=?,capabilities_explicit=1 WHERE id=?').run(JSON.stringify(normalizeTownCapabilities(capabilities)), id);
   initializeTownNpcFunctions(db, db.prepare('SELECT * FROM town_npcs WHERE id=?').get(id));
-  if (row.map_id) reconcileTownResponsibilities({ db });
+  if (row.map_id) reconcileTownResponsibilities({ db, mapId: row.map_id });
   return getNpc(id);
   }).immediate();
 }
@@ -312,75 +314,13 @@ export async function regenerateNpcPersonaCard(npcId, overrides = {}) {
     displayName: row.display_name,
     job: row.job || '',
     brief,
+    worldSettingId: row.map_id ? getMapRow(row.map_id)?.world_setting_id : undefined,
     worldHint: overrides.worldHint !== undefined ? overrides.worldHint : getWorldStyleTags(),
   });
   updateNpc(npcId, { persona: card, brief });
   // 外观可能变化，让素材状态进入待重建，但保留旧图直到用户重绘。
   getDb().prepare('UPDATE town_npcs SET sprite_ready = 0 WHERE id = ?').run(npcId);
   return getNpc(npcId);
-}
-
-// ── 新增居民自动入驻（人格卡 → 作息 → 全套素材） ──
-
-/**
- * 新增居民的自动入驻流水线（后台异步执行，沿用向导/素材生成同款流程）：
- * 1) LLM 生成完整人格卡（失败回退一句话人设，保证 persona 始终可用）
- * 2) LLM 生成作息表（失败降级为自由闲逛）
- * 3) 一次 LLM 出齐全部图片 prompt（正/背小人 + 立绘）→ 逐张生图
- * 各阶段独立容错，前一阶段失败不阻塞后续阶段。
- */
-export async function runNpcOnboarding(npcId) {
-  const db = getDb();
-  let row = db.prepare('SELECT * FROM town_npcs WHERE id = ?').get(npcId);
-  if (!row) throw new Error(`npc #${npcId} not found`);
-  console.log(`[townNpcs] onboarding start for npc #${npcId} (${row.display_name})`);
-
-  // 1. 完整人格卡
-  try {
-    const { card } = await generateNpcPersonaCard({
-      displayName: row.display_name,
-      job: row.job || '',
-      brief: String(row.brief || ''),
-      worldHint: getWorldStyleTags(),
-    });
-    updateNpc(npcId, { persona: card });
-    row = db.prepare('SELECT * FROM town_npcs WHERE id = ?').get(npcId);
-  } catch (err) {
-    console.warn(`[townNpcs] onboarding persona card failed for #${npcId}, fallback to brief:`, err?.message);
-    if (!String(row.persona || '').trim() && String(row.brief || '').trim()) {
-      updateNpc(npcId, { persona: String(row.brief).slice(0, 300) });
-      row = db.prepare('SELECT * FROM town_npcs WHERE id = ?').get(npcId);
-    }
-  }
-
-  // 2. 作息表
-  try {
-    const locations = db.prepare('SELECT key FROM town_locations ORDER BY id').all().map(r => r.key);
-    const routine = await generateRoutine(getNpc(npcId), [...locations, 'home']);
-    db.prepare('UPDATE town_npcs SET routine_json = ? WHERE id = ?').run(JSON.stringify(routine), npcId);
-  } catch (err) {
-    console.warn(`[townNpcs] onboarding routine failed for #${npcId}:`, err?.message);
-  }
-
-  // 3. 全套素材：一次 LLM 出齐三张 prompt，再逐张生图（小人 down/up + 立绘）
-  try {
-    await generateNpcAssetSet(npcId);
-  } catch (err) {
-    console.warn(`[townNpcs] onboarding asset set failed for #${npcId}:`, err?.message);
-  }
-  console.log(`[townNpcs] onboarding done for npc #${npcId}`);
-}
-
-/**
- * 新增居民并立即开始自动入驻：建档同步返回（前端即时看到新居民），
- * 人格卡 → 作息 → 全套图片素材在后台生成（同开镇时spirit后台补齐的模式）。
- */
-export function createNpcWithOnboarding(params = {}) {
-  const npc = createNpc(params);
-  runNpcOnboarding(npc.id).catch(err => {
-    console.error(`[townNpcs] onboarding crashed for npc #${npc.id}:`, err?.message);
-  });
-  return npc;
 }
 
 /**
@@ -546,18 +486,9 @@ export function isPersonaCard(text) {
  * @param {string} [p.brief] 一句话人设（名单生成或用户手填）：人格卡的设定种子，重掷时保持人设稳定
  * @returns {Promise<{card: string}>} card 为完整人格卡
  */
-export async function generateNpcPersonaCard({ displayName, job = '', worldHint = '', brief = '' }) {
-  const world = getWorldSetting();
-  const worldBlock = world || '';
-  const personaMsgs = [
-    {
-      role: 'system',
-      content: [getSystemRules({ roleplay: false }), worldBlock].filter(Boolean).join('\n\n'),
-    },
-  ];
-  if (worldBlock) {
-    personaMsgs.push({ role: 'system', content: getWorldIntegrationRule('town_asset') });
-  }
+export async function generateNpcPersonaCard({ displayName, job = '', worldHint = '', brief = '', worldSettingId, lifestyle = '' }) {
+  const setting = townBoundSetting(worldSettingId);
+  const personaMsgs = townWorldMessages(setting);
   personaMsgs.push({ role: 'system', content: `【输出结构】
 你是[名字]。
 
@@ -596,11 +527,14 @@ E. 尊重给定设定 —— 给了「一句话人设」时，职业背景、性
       `居民名字：${displayName}`,
       job ? `职业：${job}` : '',
       brief ? `一句话人设（必须遵循，可扩写细节，不得改变核心设定）：\n${brief}` : '',
-      '请执行：生成这位居民的人格卡。',
+      lifestyle ? '在镇上的生活习惯（与个人好恶保持一致）' + lifestyle : '',
+      worldReminder(setting) + '请生成人格卡正文，按规定结构输出。',
     ].filter(Boolean).join('\n\n'),
   });
   const msgs = personaMsgs;
   const out = await chatSync(msgs, {
+    // low：角色已有简要人设与生活习惯，这一步只扩写成卡。
+    lorebook: townLorebook(msgs, setting, msgs.length - 1, brief ? [brief] : []),
     temperature: 0.5, // 有明确设定（名字/职业/世界观）→ 低温稳定特征
     featureId: 'town.persona', label: '小镇居民人格卡',
   });
@@ -651,168 +585,61 @@ export async function inviteNpcAsCharacter(npcId) {
     console.log(`[townNpcs] npc #${npcId} (${npc.displayName}) invited as character #${characterId}`);
     return { ok: true, characterId, actorId: actor.actorId, name, already: false };
   })();
-  const { reloadTown, ensureCharacterTownAssets } = await import('./townService.js');
+  const { reloadTown } = await import('./townService.js');
+  // 渲染时直接复用原居民素材，缺失时不触发补画。
   reloadTown();
-  // 新角色接管原居民的镇内身份：后台把居民已有的立绘 / 小人登记成角色素材（不重复生图）
-  ensureCharacterTownAssets(result.characterId).catch(err =>
-    console.warn(`[townNpcs] ensure char #${result.characterId} assets failed:`, err?.message));
   return result;
 }
 
-// ── 作息生成（LLM 一次性） ──
-
-/**
- * 生成 NPC 作息表。locationKeys：可用地点 key 列表（含 'home'）。
- * @returns {Promise<Array>} routine 数组
- */
-export async function generateRoutine(npc, locationKeys) {
-  const keys = locationKeys.filter(Boolean);
-  const world = getWorldSetting();
-  const routineMsgs = [
-    {
-      role: 'system',
-      content: [getSystemRules({ roleplay: false }), world || ''].filter(Boolean).join('\n\n'),
-    },
-  ];
-  if (world) {
-    routineMsgs.push({ role: 'system', content: getWorldIntegrationRule('town_asset') });
-  }
-  routineMsgs.push({
-    role: 'system',
-    content: [
-      '【输出结构】',
-      '必须严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字（解释、注释、markdown 代码块都不允许）：',
-      '{',
-      '  "routine": [',
-      '    { "start": "06:30", "end": "08:00", "activity": "在后厨揉面准备开店", "locationKey": "home" },',
-      '    { "start": "08:00", "end": "12:00", "activity": "在店里烤面包招呼客人", "locationKey": "bakery" },',
-      '    { "start": "12:00", "end": "13:00", "activity": "吃午饭打个盹", "locationKey": "home" }',
-      '  ]',
-      '}',
-    ].join('\n'),
-  });
-  routineMsgs.push({
-    role: 'system',
-    content: [
-      '【任务要求】',
-      `你是小镇的生活导演，为居民「${npc.displayName}」安排一天的作息。`,
-      npc.persona ? `人设：${npc.persona}` : '',
-      npc.job ? `职业：${npc.job}` : '',
-      '',
-      '字段约束：',
-      '- start/end：24 小时制 "HH:MM"；从早上到深夜按时间升序、时间段首尾相接，覆盖全天 24 小时（最后一段 end 为 "24:00" 或次日 "06:30" 前的衔接段均可，但不能留空洞）',
-      `- locationKey：只能从这些取值里选：${keys.join('、')}`,
-      '- activity：中文、8~20 字、写具体在做什么，符合人设与职业；深夜段可以是睡觉',
-      '- 生成 4~7 个时间段，不要碎成一大堆',
-    ].filter(Boolean).join('\n'),
-  });
-  routineMsgs.push({
-    role: 'user',
-    content: `请执行：为「${npc.displayName}」生成作息 JSON。`,
-  });
-  const content = await chatSync(routineMsgs, {
-    temperature: 0.8,
-    response_format: { type: 'json_object' },
-    featureId: 'town.routine', label: '小镇NPC作息',
-  });
-
-  let parsed = null;
-  try { parsed = JSON.parse(String(content).replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '')); } catch { /* 走降级 */ }
-  const routine = Array.isArray(parsed?.routine) ? parsed.routine : null;
-  if (!routine || routine.length === 0) throw new Error('作息 JSON 解析失败');
-
-  const valid = routine
-    .map(r => ({
-      start: String(r.start || '').trim(),
-      end: String(r.end || '').trim(),
-      activity: String(r.activity || '').trim().slice(0, 40),
-      locationKey: keys.includes(r.locationKey) ? r.locationKey : keys[0],
-    }))
-    .filter(r => /^\d{1,2}:\d{2}$/.test(r.start) && /^\d{1,2}:\d{2}$/.test(r.end));
-  if (valid.length === 0) throw new Error('作息条目全部无效');
-  return valid;
-}
-
-// ── 重掷人设 + 作息（管理面板） ──
-
-/** 重掷一个 NPC 的身份与完整人格卡，并重生成作息；返回更新后的 DTO */
+/** 管理页明确重掷身份时保留岗位和本镇习惯，作息直接由本地规则生成。 */
 export async function rerollNpc(npcId) {
-  const row = getDb().prepare('SELECT * FROM town_npcs WHERE id = ?').get(npcId);
-  if (!row) throw new Error('NPC 不存在');
   const db = getDb();
-  const locations = db.prepare('SELECT key, name FROM town_locations ORDER BY id').all();
-
-  const world = getWorldSetting();
-  const rerollMsgs = [
-    {
-      role: 'system',
-      content: [getSystemRules({ roleplay: false }), world || ''].filter(Boolean).join('\n\n'),
-    },
-  ];
-  if (world) {
-    rerollMsgs.push({ role: 'system', content: getWorldIntegrationRule('town_asset') });
+  const row = db.prepare('SELECT * FROM town_npcs WHERE id=?').get(npcId);
+  if (!row) throw new Error('居民不存在');
+  const map = db.prepare('SELECT name,world_setting_id FROM town_maps WHERE id=?').get(row.map_id);
+  const setting = townBoundSetting(map?.world_setting_id);
+  const behavior = row.map_id && getMapBehavior(row.map_id);
+  const profile = behavior?.residents.get('npc:' + npcId);
+  const lifestyle = profile ? [profile.group, RHYTHMS[profile.rhythm],
+    profile.favorite && '喜欢' + placeActions[profile.favorite]].filter(Boolean).join('，') : '';
+  const workplace = db.prepare('SELECT name FROM town_locations WHERE map_id=? AND key=?').get(row.map_id, row.workplace_key);
+  const messages = [...townWorldMessages(setting), { role: 'system', content: [
+    '请为一名小镇居民重新设计身份。职业需要符合实际岗位，姓名可以保留或另取。',
+    '只返回一个合法的 JSON 对象，严格按示例结构输出。全部字段必填，禁止代码围栏、解释、额外字段或其他文字。',
+    '{"displayName":"小禾","job":"花匠","brief":"清晨总是第一个推开园门，喜欢把初开的花留给熟客。"}',
+    'displayName 为 2 至 6 个汉字的姓名。job 为 2 至 12 个汉字的职业名。brief 为 20 至 60 字的一句话人设，体现性格和生活习惯。',
+  ].join('\n') }];
+  const stableCount = messages.length;
+  messages.push({ role: 'user', content: [
+    '居民原名是' + row.display_name + '。' + (map ? '住在' + map.name + '。' : ''),
+    workplace ? '工作地点为' + workplace.name + '。' : '',
+    lifestyle && '保留这些生活习惯。' + lifestyle,
+    worldReminder(setting) + '请重新设计这位居民，按规定输出身份 JSON 对象。',
+  ].filter(Boolean).join('\n') });
+  const content = await chatSync(messages, {
+    // low（默认）：只设计一个居民的身份。岗位、习惯和本地作息均已确定。
+    lorebook: townLorebook(messages, setting, stableCount),
+    temperature: 0.95, response_format: { type: 'json_object' },
+    featureId: 'town.identity', label: '小镇居民身份重掷',
+  });
+  const parsed = JSON.parse(stripFence(content));
+  if (!['displayName', 'job', 'brief'].every(k => typeof parsed?.[k] === 'string' && parsed[k].trim())) {
+    throw new Error('居民身份信息不完整，原有档案已保留');
   }
-  rerollMsgs.push({
-    role: 'system',
-    content: [
-      '【输出结构】',
-      '必须严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字（解释、注释、markdown 代码块都不允许）：',
-      '{',
-      '  "displayName": "咕噜",',
-      '  "job": "面包师"',
-      '}',
-    ].join('\n'),
-  });
-  rerollMsgs.push({
-    role: 'system',
-    content: [
-      '【任务要求】',
-      '你是小镇的人事导演，为一位居民重新设计身份。',
-      '',
-      '字段约束：',
-      '- displayName 中文 2~6 字',
-      '- job 中文职业，要与小镇地点呼应（如咖啡厅/面包房/图书馆）',
-      `小镇现有地点：${locations.map(l => l.name).join('、') || '（待定）'}`,
-    ].join('\n'),
-  });
-  rerollMsgs.push({
-    role: 'user',
-    content: `请执行：为小镇重新设计一位居民（原名字：${row.display_name}，可以保留或换新）。`,
-  });
-  const content = await chatSync(rerollMsgs, {
-    temperature: 0.95,
-    response_format: { type: 'json_object' },
-    featureId: 'town.identity', label: '小镇NPC身份重掷',
-  });
-
-  let parsed = null;
-  try { parsed = JSON.parse(stripFence(content)); } catch { /* 走降级 */ }
-  if (!parsed?.displayName) throw new Error('重掷 JSON 解析失败');
-
-  const { card } = await generateNpcPersonaCard({
-    displayName: String(parsed.displayName),
-    job: String(parsed.job || ''),
-    worldHint: getWorldStyleTags(),
-  });
-
-  updateNpc(npcId, {
-    displayName: String(parsed.displayName).slice(0, 20),
-    persona: card,
-    job: String(parsed.job || '').slice(0, 20),
-  });
-
-  // 重掷作息（地点 key 列表 + home）
-  const fresh = getNpc(npcId);
-  try {
-    const routine = await generateRoutine(fresh, [...locations.map(l => l.key), 'home']);
-    db.prepare('UPDATE town_npcs SET routine_json = ? WHERE id = ?').run(JSON.stringify(routine), npcId);
-  } catch (err) {
-    console.warn(`[townNpcs] reroll routine failed:`, err?.message);
-  }
-
-  // 人格卡与外观变了 → 素材标记过期（重生成由管理面板/向导触发）
-  db.prepare('UPDATE town_npcs SET sprite_ready = 0 WHERE id = ?').run(npcId);
-  return getNpc(npcId);
+  const displayName = parsed.displayName.trim().slice(0, 6);
+  const job = parsed.job.trim().slice(0, 12);
+  const brief = parsed.brief.trim().slice(0, 60);
+  const { card } = await generateNpcPersonaCard({ displayName, job, brief, lifestyle,
+    worldHint: getWorldStyleTags(), worldSettingId: map?.world_setting_id });
+  return db.transaction(() => {
+    const latest = db.prepare('SELECT * FROM town_npcs WHERE id=?').get(npcId);
+    if (!latest || latest.map_id !== row.map_id || latest.workplace_key !== row.workplace_key
+      || latest.display_name !== row.display_name || latest.persona !== row.persona || latest.character_id !== row.character_id)
+      throw new Error('居民档案已变化，本次结果未保存');
+    db.prepare('UPDATE town_npcs SET sprite_ready=0 WHERE id=?').run(npcId);
+    return updateNpc(npcId, { displayName, job, brief, persona: card,
+      routine: localRoutine(profile, workplace ? row.workplace_key : null) });
+  }).immediate();
 }
 function stripFence(content) {
   return String(content || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
@@ -863,53 +690,46 @@ export async function chatWithNpc(npcId, message, opts = {}) {
     throw Object.assign(new Error(request.status === 'processing' ? '居民正在回应，请稍后重试这条消息' : '这条消息未完成，请查看历史后重新发送'),
       { status: 409, code: request.status === 'processing' ? 'DIALOGUE_PROCESSING' : 'DIALOGUE_FAILED', requestId: request.requestId });
   }
-  const useModel = config.features.townLLM;
+  // 点击「聊聊近况」可由当前作息、约定和喜好直接作答。自由输入才按开关使用模型。
+  const useModel = config.features.townLLM && config.town.aiEnabled && content !== '最近过得怎么样？';
   try {
     const actor = registry.resolveAgentKey(`npc:${npcId}`);
 
     const history = getNpcChatHistory(npcId, 12);
     const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const scene = currentRoutineLine(npc, now);
-    // 功能点事实：让 NPC 知道自己能送东西/做买卖；给不给仍由服务端决定。
-    let functionLine = '';
-    try {
-      const row = db.prepare('SELECT id, display_name, job, functions_json FROM town_npcs WHERE id = ?').get(npcId);
-      if (row) functionLine = describeNpcFunctions(ensureNpcFunctions(db, row));
-    } catch { /* 功能档案不可用不影响聊天 */ }
-
-    let interactionCatalog = [];
-    try {
-      const { getTownInteractions } = await import('./townInteractionRuntime.js');
-      const interactions = getTownInteractions(`npc:${npcId}`);
-      interactionCatalog = interactions.catalog;
-      functionLine = describeNpcFunctions(interactions.functions);
-    } catch { /* 无经济配置时仍能正常闲聊 */ }
-    const reply = useModel ? await chatWithPreset([
-      {
-        role: 'system',
-        content: [
-          `你是小镇居民「${npc.displayName}」，正在镇上和来访的玩家（${config.user.nickname}）面对面聊天。`,
-          npc.persona ? `你的人设：${npc.persona}` : '',
-          npc.job ? `你的职业：${npc.job}` : '',
-          functionLine ? `你在小镇里的生活设定：${functionLine}` : '',
-          `现在是 ${timeStr}，你${scene}。`,
-          '用中文回复，1~2句话、不超过60字，口语化且符合人设；小动作用括号内嵌，不要自称AI。',
-          `可提出的真实邀请目录：${JSON.stringify(interactionCatalog.map(item => ({ key: item.key, title: item.title, description: item.description })))}`,
-          '聊到购物、工作、护理或故事时，可以从目录中选一个合适的key提出邀请；日常闲聊不必邀请。不能编造价格、道具、服务或已完成的交易。',
-          '严格按以下完整JSON示例输出，不要输出解释、Markdown或JSON以外的文字：',
-          '{"reply":"中文1~2句话，不超过60字，符合人设，不声称已扣款或已交物；如果邀请则自然说明意图", "requestKey":"只能填上面目录里一个完全一致的key，不适合邀请时填空字符串"}',
-          '以下是你们之前在镇上的对话（可能为空）：',
-          history.length
-            ? history.map(h => `${h.role === 'user' ? '玩家' : npc.displayName}：${h.content}`).join('\n')
-            : '（第一次交谈）',
-        ].filter(Boolean).join('\n'),
-      },
-      { role: 'user', content },
-    ], {
+    let scene = currentRoutineLine(npc, now);
+    let functionLine = '', interactionCatalog = [], localReply = '', prompt;
+    if (useModel) {
+      try {
+        const { getTownInteractions } = await import('./townInteractionRuntime.js');
+        const interactions = getTownInteractions('npc:' + npcId);
+        interactionCatalog = interactions.catalog;
+        functionLine = describeNpcFunctions(interactions.functions);
+      } catch { /* 无经济配置时仍能正常闲聊 */ }
+      const { townDialogueLife } = await import('./townService.js');
+      const life = townDialogueLife(npc.mapId, 'npc:' + npc.id);
+      if (life?.activity) scene = '当前的活动是「' + life.activity + '」';
+      const time = now.toLocaleTimeString('zh-CN', { timeZone: config.town.timeZone || 'Asia/Shanghai',
+        hour: '2-digit', minute: '2-digit', hour12: false });
+      const setting = townBoundSetting(getMapRow(npc.mapId)?.world_setting_id);
+      prompt = townDialoguePrompt({ setting, npc, history, content, userName: config.user.nickname || '玩家',
+        time, scene, life, functions: functionLine, catalog: interactionCatalog });
+    } else {
+      const { residentDayTopics } = await import('./townService.js');
+      const topics = residentDayTopics('npc:' + npcId);
+      // 优先说新鲜事，所有话题都说过时先提最久没聊的那一件。
+      const recent = history.filter(m => m.role === 'npc').map(m => m.content);
+      // 刚在立绘前说过的近况排到最后。只匹配服务端已知的话题，不把提示写进历史或传给模型。
+      if (topics.includes(opts.openingLine)) recent.push(opts.openingLine);
+      localReply = topics.sort((a, b) => recent.lastIndexOf(a) - recent.lastIndexOf(b))[0];
+    }
+    // 建议 low（默认）。只需按既有近况做一句回应，状态变化已由本地模拟完成。
+    const reply = useModel ? await chatWithPreset(prompt.messages, {
+      lorebook: prompt.lorebook,
+      response_format: { type: 'json_object' },
       temperature: 0.9,
       featureId: 'town.dialogue', label: '小镇就地聊天',
-    }) : `（点点头）你好呀，${config.user.nickname || '邻居'}。我${scene}，见到你很高兴。`;
+    }) : localReply || `（点点头）你好呀，${config.user.nickname || '邻居'}。我${scene}，见到你很高兴。`;
 
     let parsed = null;
     if (useModel) {

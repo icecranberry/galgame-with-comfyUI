@@ -46,6 +46,10 @@ export function describeAction(row, locationName) {
   const to = locationName || '目的地';
   const status = row.status;
   if (status === 'cancelled') return null;
+  if (row.activity && row.type === 'life_' + row.activity.action) {
+    if (status === 'failed') return where + '没能' + row.activity.label;
+    return where + row.activity.label + (status === 'completed' ? '，心满意足地离开了' : '');
+  }
   switch (row.type) {
     case 'move_to':
       if (status === 'completed') return `到了${to}`;
@@ -80,6 +84,7 @@ export function describeAction(row, locationName) {
 /** 行动作行的「理由」：失败先看失败原因，否则看规则来源／上次流转原因。 */
 export function actionReason(row) {
   if (row.status === 'failed' && row.failure_reason) return REASON_LABELS[row.failure_reason] || row.failure_reason;
+  if (row.activity?.reason) return row.activity.reason;
   const rule = ruleLabel(row.rule_key);
   if (rule) return rule;
   return REASON_LABELS[row.last_reason] || row.last_reason || null;
@@ -94,7 +99,7 @@ export function createTownActivityFeed({ db, registry }) {
   if (!db?.prepare || !registry?.getActor) throw new TypeError('townActivityFeed missing dependency');
 
 
-  const ACTIONS_SQL = `SELECT id, actor_id, type, status, target, rule_key, last_reason, failure_reason,
+  const ACTIONS_SQL = `SELECT id, actor_id, type, status, target, rule_key, last_reason, failure_reason, payload,
       started_at, due_at, updated_at FROM town_actions
     WHERE world_id = ? AND status != 'cancelled'`;
 
@@ -104,7 +109,10 @@ export function createTownActivityFeed({ db, registry }) {
     const lastKept = new Map();
     for (const row of rows) {
       const actor = directory.actor(row.actor_id);
-      const text = describeAction(row, directory.location(actor.mapId, row.target));
+      if (row.payload) {
+        try { row.activity = JSON.parse(row.payload)?.activity; } catch { /* 兼容历史记录 */ }
+      }
+      const text = describeAction(row, row.activity?.locationName || directory.location(actor.mapId, row.target));
       if (!text) continue;
       const occurredAt = row.started_at ?? row.updated_at;
       // 同居民、同文案、1 小时内连续重复折叠：上班/休息会被切成 15 分钟一段，

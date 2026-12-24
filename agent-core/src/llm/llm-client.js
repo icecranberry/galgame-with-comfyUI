@@ -1,6 +1,7 @@
 import { hasCode } from '../mods/codeBus.js';
 import { applyChatSampling, noteUsage, recoverModelOutput, runStreamingModel, runSyncModel } from '../mods/codeBindings.js';
 import OpenAI from 'openai';
+import { reserveTownGeneration } from '../services/town/townAIService.js';
 import { createVertexClient, clearVertexTokenCache, vertexBaseURL } from './vertex-client.js';
 import { createHash } from 'node:crypto';
 import { config, getProfileConnection } from '../config.js';
@@ -194,6 +195,7 @@ export async function* chatAgentStream(messages, opts = {}) {
 }
 
 function agentCoreStream(messages, opts) {
+  reserveTownGeneration('text', opts.featureId);
   return streamWithDefault(messages, { ...opts, [requestRoute]: getLlmRouteContext(opts) }, chatAgentStreamInner);
 }
 
@@ -469,6 +471,7 @@ export function chatSync(messages, opts = {}) {
 }
 
 async function chatSyncCore(messages, opts) {
+  reserveTownGeneration('text', opts.featureId);
   throwIfSyncAborted(opts.signal);
   if (opts.timeout !== undefined && (!Number.isSafeInteger(opts.timeout) || opts.timeout < 1 || opts.timeout > 2147483647)) {
     throw new TypeError('chatSync timeout must be a positive integer in milliseconds');
@@ -787,6 +790,7 @@ export async function* chatStream(messages, opts = {}) {
 }
 
 async function* chatStreamCore(messages, opts) {
+  reserveTownGeneration('text', opts.featureId);
   opts = { ...opts, [requestRoute]: getLlmRouteContext(opts) };
   messages = await compressLlmImageInputs(messages);
   yield* streamWithDefault(messages, opts, _chatStreamInner);

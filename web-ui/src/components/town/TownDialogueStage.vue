@@ -1,6 +1,6 @@
 <template>
   <section
-ref="root" class="town-dialogue-stage" role="dialog" aria-modal="true" :aria-label="`与${displayName}对话`"
+ref="root" class="town-dialogue-stage" data-theme="warm" role="dialog" aria-modal="true" :aria-label="`与${displayName}对话`"
     :style="viewportStyle" :class="{ compact }" tabindex="-1" @keydown.stop="onKeydown" @keyup.stop @pointerdown.stop @mousedown.stop @click.stop="onStageClick" @wheel.stop @touchstart.stop @touchmove.stop
 >
     <div class="td-portraits" aria-label="对话人物">
@@ -59,6 +59,7 @@ v-if="person.side === 'left' && npcBubble && chatActive && !historyOpen" :key="n
               </article>
             </div>
           </template>
+          <p v-else-if="openingLine" :key="openingLine" class="td-opening" aria-live="polite">{{ openingLine }}</p>
         </div>
         <slot v-if="!historyOpen" name="feedback" />
         <div v-if="actions.length" class="td-extra">
@@ -99,6 +100,7 @@ const props = defineProps({
   retryable: Boolean, draftRestore: Object, actions: { type: Array, default: () => [] },
   // 居民当前状态（地图 activityText）显示在头部；「动态」与「状态」一样走独立窗口（TownResidentActivityModal）
   statusLine: { type: String, default: '' },
+  openingLine: { type: String, default: '' },
 })
 const emit = defineEmits(['send', 'close', 'reload', 'load-older', 'retry', 'action', 'open-status', 'open-activity'])
 const root = ref(null), input = ref(null), body = ref(null)
@@ -279,6 +281,9 @@ h2 { color: #59483d; font-size: 20px; font-weight: 700; margin: 6px 0 8px; }
 @keyframes td-page-in { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
 .td-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: clip; overflow-clip-margin: 6px; overscroll-behavior: contain; overflow-wrap: anywhere; }
 /* 对话记录：玩家靠右、NPC 靠左的暖纸气泡 */
+@keyframes td-opening-in { from { opacity: 0; } to { opacity: 1; } }
+.td-body:has(.td-opening) { min-height: min(3.6em, 36%); }
+.td-opening { animation: td-opening-in .3s var(--ease-out); margin: 0; padding: 2px 4px; font-size: var(--fs-md); line-height: 1.75; color: var(--town-paper-ink); overflow-wrap: anywhere; }
 .td-chat { display: flex; flex-direction: column; gap: 10px; padding: 2px 0; }
 .td-bubble { max-width: 86%; margin: 0; padding: 8px 12px; border: 2px solid var(--town-paper-line); border-radius: 14px; background: #fffdf7; box-shadow: 0 2px 0 rgba(141, 121, 104, .22); }
 .td-bubble.is-user { align-self: flex-end; border-color: #dcb894; background: linear-gradient(180deg, #fff3e6, #ffe3c9); border-bottom-right-radius: 4px; }
@@ -313,5 +318,23 @@ h2 { color: #59483d; font-size: 20px; font-weight: 700; margin: 6px 0 8px; }
   .town-dialogue-stage:not(:has(.td-portraits img)) { grid-template-columns: minmax(0, 1fr); }
   .town-dialogue-stage:not(:has(.td-portraits img)) .td-portraits { display: none; }
   .town-dialogue-stage:not(:has(.td-portraits img)) .td-panel { grid-column: 1; justify-self: center; width: 100%; height: 100%; }
+}
+/* 竖持手机会把地图旋转成横屏，以舞台实际高度计算，不把浏览器的纵向高度当作对话空间。 */
+@container town-dialogue (max-height: 560px) and (min-aspect-ratio: 6/5) {
+  .town-dialogue-stage:not(.compact) {
+    height: calc(100% - 78px);
+    padding: 0 8px 8px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(73%, 560px)) minmax(0, 1fr);
+    gap: 4px;
+  }
+  .town-dialogue-stage:not(.compact) .td-portraits { display: contents; }
+  .td-portraits figure { width: 100%; height: 100%; padding: 0; }
+  .town-dialogue-stage:not(.compact) .td-panel { grid-column: 2; grid-row: 1; height: 100%; padding: 16px 21px 19px; }
+  header { gap: 3px 6px; }
+  .td-heading, .td-actions { gap: 5px; }
+  h2 { font-size: var(--fs-lg); margin: 2px 0 3px; }
+  .td-opening { line-height: 1.55; }
+  .td-body:has(.td-opening) { min-height: min(3.35em, 34%); }
 }
 </style>

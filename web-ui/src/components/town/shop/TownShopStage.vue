@@ -1,10 +1,10 @@
 ﻿<template>
   <Teleport to="body">
-    <Transition name="ss-fade">
+    <Transition name="ss-fade" @after-leave="afterLeave">
       <div v-if="open" class="ss-mask" @click.self="close">
         <section class="ss-frame" role="dialog" aria-modal="true" :aria-label="title">
           <header class="ss-sign">
-            <span class="ss-sign-kicker">店铺</span>
+            <span class="ss-sign-kicker">{{ everyday && !features.length ? '去处' : '店铺' }}</span>
             <h2 class="ss-sign-title">{{ title }}</h2>
             <button type="button" class="ss-close" aria-label="离开店铺" @click="close">✕</button>
           </header>
@@ -17,15 +17,22 @@
                 <span class="ss-feedback-text">{{ feedback }}</span>
               </div>
             </Transition>
+            <div v-if="everyday && !active" class="ss-life">
+              <span>{{ everyday }}</span>
+              <strong v-if="stock" class="ss-stock">{{ stock }}</strong>
+              <span v-if="!visitors.length" class="ss-foot-hint">这会儿还没有人在这里。</span>
+              <linshe-button v-for="person in visitors" :key="person.agentKey" size="sm" :title="person.activityText"
+                @click="speakTo(person)">{{ person.displayName }}{{ person.life?.career?.venueKey === locationKey ? ' · ' + person.life.career.title : '' }} · 搭话</linshe-button>
+            </div>
             <p v-if="loading" class="ss-state">正在推开门</p>
             <p v-else-if="error" class="ss-state is-error" role="alert">
               {{ error }}
               <button type="button" class="ss-retry" @click="load">再看一眼</button>
             </p>
-            <p v-else-if="!features.length" class="ss-state">这家店还没有能办的事。</p>
+            <p v-else-if="!features.length && !everyday" class="ss-state">这家店还没有能办的事。</p>
 
             <!-- 菜单 ↔ 功能面板切换：out-in 淡出旧块、新块上滑入场 -->
-            <template v-else>
+            <template v-else-if="features.length">
               <Transition name="ss-swap" mode="out-in">
                 <div v-if="!active" key="menu" class="ss-menu">
                   <button v-for="f in features" :key="f.featureId" type="button" class="ss-slot" @click="active = f">
@@ -48,13 +55,9 @@
           </div>
 
           <footer class="ss-foot">
-            <button
-              type="button" class="ss-pixel-btn" :class="{ 'is-busy': refreshing }"
-              :disabled="refreshing || !refreshable"
-              :title="refreshable ? '重抽这家店的外观与商品，并把货架补满' : '这家店没有可以刷新的货架'"
-              @click="refreshStock"
-            >{{ refreshing ? '换货中…' : '刷新商品 · 10 金币' }}</button>
-            <span class="ss-foot-hint">{{ footHint }}</span>
+            <linshe-button v-if="refreshable" size="sm" :loading="refreshing" :disabled="refreshing"
+              title="使用 AI 重新设计货架并补货" @click="refreshStock">✦ AI 换货 · 10 金币</linshe-button>
+            <span class="ss-foot-hint">{{ refreshable ? footHint : '' }}</span>
             <button type="button" class="ss-pixel-btn is-quiet" @click="close">离开</button>
           </footer>
         </section>
@@ -67,11 +70,15 @@
 // 小镇内的店铺舞台：不跳奇遇页，所有成交都在这里走 quote  execute。
 // 各店专属面板由 TownBuildingFeatureContent 按 templateId 分发到 shop/panels/（签筒/抽奖机/格子货架/衣柜/相框墙）。
 import { computed, inject, ref, watch } from 'vue'
+import LinsheButton from '../../ui/LinsheButton.vue'
 import TownBuildingFeatureContent from '../TownBuildingFeatureContent.vue'
 import { fetchBuildingFeatures, refreshBuildingFeatureStock } from '../../../api/townBuildingFeatures.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
+  everyday: { type: String, default: '' },
+  stock: { type: String, default: '' },
+  visitors: { type: Array, default: () => [] },
   locationKey: { type: String, default: '' },
   mapId: { type: Number, default: null },
   worldId: { type: String, default: '' },
@@ -80,7 +87,7 @@ const props = defineProps({
   /** 从对话窗直接点某一项时带上，留空则先给木牌菜单 */
   featureId: { type: String, default: '' },
 })
-const emit = defineEmits(['close', 'changed'])
+const emit = defineEmits(['close', 'changed', 'talk'])
 const toast = inject('toast')
 
 const features = ref([])
@@ -96,9 +103,10 @@ const title = computed(() => props.buildingName || '店铺')
 const scope = computed(() => ({ worldId: props.worldId, worldEpoch: props.worldEpoch }))
 const SHOP_TEMPLATES = ['outfit_change', 'hairstyle_change', 'accessory_change', 'temporary_transform',
   'item_purchase', 'item_exchange', 'item_recycle']
-const refreshable = computed(() => features.value.some(f => SHOP_TEMPLATES.includes(f.templateId)))
+const aiEnabled = ref(false)
+const refreshable = computed(() => aiEnabled.value && features.value.some(f => SHOP_TEMPLATES.includes(f.templateId)))
 const footHint = computed(() => (refreshable.value
-  ? '刷新会重抽店里的外观与商品，并把货架补满'
+  ? '主动使用 AI 重新设计店铺外观与商品，并把货架补满'
   : '这家店没有可以刷新的货架'))
 
 function showError(err) {
@@ -159,15 +167,29 @@ async function load() {
   loading.value = true; error.value = ''
   try {
     const view = await fetchBuildingFeatures(props.locationKey, props.mapId)
+    aiEnabled.value = !!view.aiEnabled
     resourceNames.value = view.resourceNames || {}
     features.value = (view.features || [])
     const wanted = props.featureId ? features.value.find(f => f.featureId === props.featureId) : null
-    active.value = wanted || (features.value.length === 1 ? features.value[0] : null)
+    active.value = wanted || (!props.everyday && features.value.length === 1 ? features.value[0] : null)
   } catch (err) { error.value = showError(err); features.value = []; active.value = null }
   finally { loading.value = false }
 }
-function backToMenu() { active.value = features.value.length === 1 ? features.value[0] : null }
+function backToMenu() { active.value = null }
+let speaker = null
+function speakTo(person) {
+  speaker = person
+  close()
+}
 function close() { emit('close') }
+function afterLeave() {
+  features.value = []
+  active.value = null
+  error.value = ''
+  resourceNames.value = {}
+  if (speaker) emit('talk', speaker)
+  speaker = null
+}
 function feedbackText(operation) {
   const summary = operation?.result?.summary
   if (summary) return summary
@@ -190,7 +212,7 @@ function onCompleted(operation) {
 }
 
 async function refreshStock() {
-  if (refreshing.value) return
+  if (!refreshable.value || refreshing.value) return
   refreshing.value = true
   try {
     const result = await refreshBuildingFeatureStock(props.locationKey, { mapId: props.mapId })
@@ -203,16 +225,16 @@ async function refreshStock() {
 
 watch(() => [props.open, props.locationKey, props.featureId], ([open]) => {
   if (open) load()
-  else { features.value = []; active.value = null; error.value = ''; resourceNames.value = {} }
+
 })
 </script>
 
 <style scoped>
 /* 弹出门：遮罩淡入，店铺框体按 x/y 轴错位果冻弹入（同 LinsheButton 口径）；离开整体缩下淡出 */
-.ss-fade-enter-active { transition: opacity .18s ease; }
+.ss-fade-enter-active { transition: opacity .3s ease; }
 .ss-fade-enter-active .ss-frame { animation: ss-jelly .3s cubic-bezier(.3, 1.15, .4, 1); }
-.ss-fade-leave-active { transition: opacity .26s ease .04s; }
-.ss-fade-leave-active .ss-frame { transition: transform .26s ease, opacity .26s ease; }
+.ss-fade-leave-active { transition: opacity .3s ease; }
+.ss-fade-leave-active .ss-frame { transition: transform .3s ease, opacity .3s ease; }
 .ss-fade-enter-from, .ss-fade-leave-to { opacity: 0; }
 .ss-fade-leave-to .ss-frame { transform: scale(.94) translateY(10px); opacity: 0; }
 @keyframes ss-jelly {
@@ -222,8 +244,8 @@ watch(() => [props.open, props.locationKey, props.featureId], ([open]) => {
   100% { transform: scale(1); }
 }
 /* 菜单 ↔ 功能面板内容切换：旧块淡出、新块上滑入场 */
-.ss-swap-enter-active { transition: opacity .24s ease, transform .24s cubic-bezier(.22,.61,.36,1); }
-.ss-swap-leave-active { transition: opacity .14s ease; }
+.ss-swap-enter-active { transition: opacity .3s ease, transform .3s cubic-bezier(.22,.61,.36,1); }
+.ss-swap-leave-active { transition: opacity .3s ease; }
 .ss-swap-enter-from { opacity: 0; transform: translateY(10px); }
 .ss-swap-leave-to { opacity: 0; }
 /* 成交反馈横幅：金底像素卡，顶部滑入 */
@@ -256,6 +278,8 @@ watch(() => [props.open, props.locationKey, props.featureId], ([open]) => {
 .ss-sign-kicker { font-size: 11px; letter-spacing: .3em; color: #f7dfae; text-shadow: 1px 1px 0 #4a2f14; }
 .ss-sign-title { flex: 1; margin: 0; font-size: 18px; font-weight: 700; color: #fff4d8; text-shadow: 2px 2px 0 #4a2f14; }
 .ss-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; background: #3a2a19; }
+.ss-stock { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ss-life { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; font-size: var(--fs-sm); }
 .ss-state { font-size: 13px; color: #d9c3a2; }
 .ss-state.is-error { color: #ffb4a2; }
 .ss-retry { margin-left: 8px; padding: 0; font: inherit; font-size: 12px; color: #ffd98a; background: none; border: none; text-decoration: underline; cursor: pointer; }

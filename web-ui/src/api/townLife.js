@@ -1,10 +1,11 @@
+import { townPageHeader } from './townPage.js'
 const ROOT = '/api/town'
 
 async function request(path, body) {
   let response, data
   try {
     response = await fetch(`${ROOT}${path}`, body ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...townPageHeader() }, body: JSON.stringify(body),
     } : { cache: 'no-store' })
     data = await response.json()
   } catch (cause) {
@@ -60,6 +61,6 @@ export const continueNpcService = (npcId, { sessionId, choice, choiceLabel, worl
 //  NPC 货架（交易） 
 
 export const fetchNpcStock = (npcId, worldId) => request(`/npcs/${encodeURIComponent(npcId)}/stock${worldId ? `?worldId=${encodeURIComponent(worldId)}` : ''}`)
-export const refreshNpcStock = (npcId, worldId) => request(`/npcs/${encodeURIComponent(npcId)}/stock/refresh`, { worldId })
+export const refreshNpcStock = (npcId, worldId, design = false) => request(`/npcs/${encodeURIComponent(npcId)}/stock/refresh`, { worldId, design })
 export const buyNpcStock = (npcId, stockId, { worldId, worldEpoch } = {}) =>
   request(`/npcs/${encodeURIComponent(npcId)}/stock/${encodeURIComponent(stockId)}/buy`, { worldId, worldEpoch, idempotencyKey: crypto.randomUUID() })

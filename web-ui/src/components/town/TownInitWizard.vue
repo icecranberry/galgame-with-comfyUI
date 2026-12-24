@@ -26,9 +26,6 @@
   </template>
 
         <!-- 白色内衬卡（对齐角色详情弹窗的 lora-body-card 风格） -->
-        <div v-if="showInitAlphaBanner" class="wiz-alpha-banner" role="note">
-          目前小镇功能极其不完善，就是看看美术素材图一乐，没任何功能，主包正在努力女娲补天
-        </div>
         <div class="wiz-inner">
         <!-- 步骤条 -->
         <div class="wiz-steps-row">
@@ -55,7 +52,7 @@
           <Transition name="wiz-slide" mode="out-in">
             <!-- ── 1. 配置 ── -->
             <div v-if="localStep === 'config'" key="config">
-              <p class="wiz-desc">选一套世界观，AI 会据此生成像素素材、规划小镇布局、安排一批居民。</p>
+              <p class="wiz-desc">蓝图会按世界观一起规划建筑、居民、专属需求、习俗和本地特产。建镇后用本地规则运行。</p>
               <div class="wiz-field">
                 <span class="wiz-label">世界观</span>
                 <linshe-select v-model="form.worldSettingId" :options="worldOptions" size="md" />
@@ -74,8 +71,13 @@
                   <span class="wiz-slider-num">{{ form.mapSize }} × {{ form.mapSize }}</span>
                 </div>
               </div>
+              <div v-if="generationLoaded && !creationReady" class="wiz-field">
+                <span class="wiz-label">{{ creationAvailable ? '建镇需要文字生成与配图' : '当前环境未开放小镇 AI' }}</span>
+                <linshe-button v-if="creationAvailable" size="sm" :loading="enablingCreation" @click="enableCreation">开启小镇 AI 与配图</linshe-button>
+              </div>
+              <div v-if="creationError" class="wiz-error" role="alert">{{ creationError }}</div>
               <div class="wiz-error" v-if="initState?.error && localStep === 'config'">{{ initState.error }}</div>
-              <linshe-button variant="primary" class="wiz-go" :loading="busy" @click="start">生成蓝图</linshe-button>
+              <linshe-button variant="primary" class="wiz-go" :loading="busy" :disabled="!creationReady" @click="start">生成小镇与生活蓝图</linshe-button>
             </div>
 
             <!-- ── 2/4. 素材清单（地皮 / 建筑分别确认） ── -->
@@ -85,6 +87,9 @@
                   ? '先确认地皮清单（地砖与道路）。确认后才会生成地皮提示词；清单没改动时可以直接「下一步」，改动过就要重新生成提示词。'
                   : '先确认建筑清单（通用/特殊建筑与道具）。确认后才会生成建筑提示词；清单没改动时可以直接「下一步」，改动过就要重新生成提示词。' }}
               </p>
+              <div v-if="localStep === 'buildingList' && lifeCustoms.length" class="wiz-customs">
+                <span v-for="line in lifeCustoms" :key="line">{{ line }}</span>
+              </div>
               <div class="wiz-global-style">
                 <div class="wiz-style-head">
                   <span class="wiz-label">🎨 自定义生成偏好</span>
@@ -272,6 +277,7 @@
                     </div>
                     <div class="wiz-persona-block">
                       <span v-if="n.workplaceKey" class="wiz-duty">工作地点：{{ bpForm.buildings.find(b => b.key === n.workplaceKey)?.name || (n.workplaceKey === 'central_plaza' ? '中央广场公告站' : n.workplaceKey) }}</span>
+                      <span v-if="wishNames.get(n.key)" class="wiz-duty">心愿 · {{ wishNames.get(n.key) }}</span>
                       <TownCapabilityPicker v-model="n.capabilities" />
                       <span class="wiz-label">一句话人设</span>
                       <linshe-input
@@ -433,7 +439,7 @@
 
             <!-- 完成 -->
             <div v-else-if="localStep === 'done'" key="done">
-              <p class="wiz-desc">🎉 小镇已经开张！居民们正在陆续入住，作息、服务、打工与商品正在后台生成。</p>
+              <p class="wiz-desc">居民已经入住。点居民可以邀请同行，在「生活」里看他们学手艺、换工作、一起过日子。</p>
               <linshe-button variant="primary" class="wiz-go" @click="finish">进入小镇</linshe-button>
             </div>
           </Transition>
@@ -758,7 +764,50 @@ const workingText = computed(() => {
 })
 
 // 生成素材阶段才展示的临时说明：地图（含布局预览）出现后不再出现
-const showInitAlphaBanner = computed(() => !town.initialized && !town.renderMap && localStep.value !== 'done')
+const wishNames = computed(() => new Map((initState.value?.blueprint?.behavior?.chapters?.wishes || []).map(w => [w.key, w.name])))
+const lifeCustoms = computed(() => {
+  const rules = initState.value?.blueprint?.behavior
+  if (!rules) return []
+  const customs = (rules.customs || []).map(c => {
+    const site = rules.places.find(p => p.action === c.action)
+    const item = [...bpForm.buildings, ...bpForm.props].find(b => b.key === site?.key)
+    return item ? c.name + ' · ' + item.name + ' · ' + site.label : ''
+  }).filter(Boolean)
+  const needs = (rules.worldNeeds || []).map(n => {
+    const site = rules.places.find(p => p.action === n.restore && (!n.placeKey || n.placeKey === p.key))
+    const place = [...bpForm.buildings, ...bpForm.props].find(b => b.key === site?.key)
+    if (!place) return ''
+    const when = { morning: '清晨', day: '白天', evening: '傍晚', night: '夜里' }[n.restoreWhen] || ''
+    return (n.group || '全镇') + ' · ' + n.name + ' · ' + when + '去' + place.name + (n.restoreLabel || site.label)
+      + (n.taboo?.name ? ' · ' + n.taboo.name : '')
+  }).filter(Boolean)
+  const goods = rules.industry ? ['特产 · ' + rules.industry.material + ' → ' + rules.industry.product] : []
+  const paths = rules.lifePaths
+  const journey = []
+  if (paths) {
+    const job = paths.careers.find(c => c.key !== 'central_plaza') || paths.careers[0]
+    if (job) journey.push([job.entry, job.skilled, job.master].join(' → '))
+    const home = paths.household
+    journey.push(home.bond === 'private' ? '各自起居' : home.name + ' · ' + home.label)
+    journey.push('吃紧时 · ' + paths.livelihood.leanName, '宽裕时 · ' + paths.livelihood.prosperName)
+  }
+  const chapters = rules.chapters
+  if (chapters) {
+    const { family, town } = chapters
+    if (paths?.household.bond !== 'private') journey.push(family.duty + '、' + family.other + ' · 一起改善' + family.project)
+    const succession = { skill: '能者接班', mentor: '师徒相传', family: '同住家人接班', group: '同族接班', none: '不传店' }
+    journey.push(town.charter + ' · ' + succession[town.succession])
+  }
+  const memory = rules.playerMemory
+  if (memory) {
+    const values = { promise: '信守约定', home: '照顾家人', craft: '传艺相助', trade: '扶持生计' }
+    const sharing = { private: '只记在心里', household: '只告诉同住家人', friends: '只告诉家人和挚友', guild: '只告诉同门' }
+    journey.push([memory.name, '看重' + values[memory.value], sharing[memory.sharing]].join(' · '))
+  }
+  const letters = Object.values(rules.invitations || {}).filter(r => r.enabled).map(r => r.name)
+  if (letters.length) journey.push('居民邀约 · ' + letters.join('、'))
+  return [...needs, ...customs, ...goods, ...journey]
+})
 
 function canJump(id) {
   // 已走过的步骤可回跳
@@ -849,12 +898,26 @@ function applyGenerationSettings(raw) {
   setSharedLoras(GENERATION_STEPS.map(step => stepParams[step].loras).find(list => list.length) || [])
 }
 
+const creationReady = ref(false), creationAvailable = ref(false), enablingCreation = ref(false), creationError = ref('')
+async function enableCreation() {
+  if (!creationAvailable.value || enablingCreation.value) return
+  enablingCreation.value = true
+  creationError.value = ''
+  try {
+    await api.updateTownSettings({ aiEnabled: true, aiImages: true })
+    creationReady.value = true
+  } catch (err) { creationError.value = err.message }
+  finally { enablingCreation.value = false }
+}
 async function loadGenerationSettings() {
   try {
     const settings = await api.fetchTownSettings()
+    creationAvailable.value = !!settings.aiAvailable
+    creationReady.value = !!(settings.aiAvailable && settings.aiEnabled && settings.aiImages)
     applyGenerationSettings(settings?.generation)
     generationLoaded.value = true
   } catch (err) {
+    creationError.value = err.message || '未能读取生成设置'
     console.warn('[wizard] generation settings load failed:', err?.message)
   }
 }
@@ -893,6 +956,7 @@ async function guard(fn) {
   try {
     return await fn()
   } catch (err) {
+    if (localStep.value === 'config') creationError.value = err.message
     console.warn('[wizard]', err?.message)
     town.fetchInitState().catch(() => {})
   } finally {
@@ -903,6 +967,8 @@ async function guard(fn) {
 }
 
 function start() {
+  if (!creationReady.value) return stopAuto('请先开启小镇 AI 与配图。')
+  creationError.value = ''
   return guard(async () => {
     await api.startTownInit({
       worldSettingId: form.worldSettingId,
@@ -1615,7 +1681,11 @@ watch(() => initState.value?.status, (s) => {
   }
 })
 
+function pauseHiddenWizard() {
+  if (document.hidden && autoRun.value) stopAuto('已暂停。回到前台后可继续自动推进。')
+}
 onMounted(async () => {
+  document.addEventListener('visibilitychange', pauseHiddenWizard)
   draftKey = townInitDraftKey(town.snapshot)
   let draft = null
   try { draft = readTownInitDraft(localStorage, draftKey) } catch { /* 浏览器可能禁用存储 */ }
@@ -1695,6 +1765,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', pauseHiddenWizard)
   if (restoreNoticeTimer) clearTimeout(restoreNoticeTimer)
   unmounted = true
   saveDraft()
@@ -2186,8 +2257,9 @@ onBeforeUnmount(() => {
 }
 
 /* 步骤切换动画 */
+.wiz-customs { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 12px; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.65; }
 .wiz-slide-enter-active { transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.34, 1.3, 0.64, 1); }
-.wiz-slide-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.wiz-slide-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
 .wiz-slide-enter-from { opacity: 0; transform: translateX(24px); }
 .wiz-slide-leave-to { opacity: 0; transform: translateX(-16px); }
 

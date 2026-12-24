@@ -3,21 +3,23 @@
     <div class="resident-page" :key="menu || 'main'">
       <template v-if="!menu">
         <div class="resident-choices">
-          <TownVnChoice v-if="!building" :disabled="locked" @select="$emit('talk', '最近过得怎么样？')">聊聊近况</TownVnChoice>
+          <TownVnChoice v-if="data?.activeStory" :disabled="locked" @select="$emit('story', data.activeStory.id)">{{ data.activeStory.status === 'open' && String(data.activeStory.id).startsWith('life:') ? '查看口信' : '继续' }}「{{ data.activeStory.title }}」</TownVnChoice>
+          <TownVnChoice v-if="!building" :disabled="topicLocked" @select="askAboutDay">✦ 聊聊近况</TownVnChoice>
+          <TownVnChoice v-if="!building && data?.aiEnabled" :disabled="locked" @select="$emit('talk', '')">自由交谈 · AI</TownVnChoice>
+          <TownVnChoice v-if="outing && !data.activeStory && !['offered', 'generating'].includes(invitation?.status)" :disabled="locked" @select="offer(outing)">一起{{ outing.title }}</TownVnChoice>
           <!-- 这位居民已有进行中的奇遇时，入口只留「继续」：特殊奇遇与服务线索都走同一条生成管线，再开只会撞 STORY_BUSY -->
           <!-- 店铺没有特殊奇遇：这条入口只在面对居民时出现 -->
-          <TownVnChoice v-if="!building && data?.capabilities?.includes('service') && !data?.activeStory" :disabled="locked" @select="menu = 'story'">特殊奇遇</TownVnChoice>
-          <TownVnChoice v-if="services.length && !data?.activeStory" :disabled="locked" @select="menu = 'service'">{{ serviceMenuLabel }}</TownVnChoice>
-          <TownVnChoice v-if="works.length" :disabled="locked" @select="menu = 'work'">打工</TownVnChoice>
+          <TownVnChoice v-if="!building && data?.aiEnabled && data.capabilities?.includes('service') && !data.activeStory" :disabled="locked" @select="menu = 'story'">✦ 特殊奇遇 · AI</TownVnChoice>
+          <TownVnChoice v-if="data?.aiEnabled && data.aiImages && services.length && !data.activeStory" :disabled="locked" @select="menu = 'service'">{{ serviceMenuLabel }}</TownVnChoice>
+          <TownVnChoice v-if="data?.aiEnabled && data.aiImages && works.length" :disabled="locked" @select="menu = 'work'">打工</TownVnChoice>
           <TownVnChoice v-if="canTrade" :disabled="locked" @select="openTrade">交易</TownVnChoice>
-          <TownVnChoice v-if="data?.activeStory" :disabled="locked" @select="$emit('story', data.activeStory.id)">继续「{{ data.activeStory.title }}」</TownVnChoice>
         </div>
         <p v-if="data && data.serviceHint">{{ data.serviceHint }}</p>
         <div v-if="invitation && !receiptMatchesActiveStory" class="resident-invitation" aria-live="polite">
           <strong>{{ invitation.title }}</strong>
           <p>{{ invitation.description }}</p>
           <div v-if="invitation.status === 'offered'" class="resident-choices">
-            <TownVnChoice primary :busy="busy" :disabled="locked" @select="respond('accept')">{{ invitation.kind === 'service' ? '展开这段奇遇' : invitation.kind === 'story' ? '沿着线索展开奇遇' : `支付 ${invitation.price} 金币购买` }}</TownVnChoice>
+            <TownVnChoice primary :busy="busy" :disabled="locked" @select="respond('accept')">{{ invitation.outing ? '一起商量去处' : invitation.kind === 'service' ? '展开这段奇遇' : invitation.kind === 'story' ? '沿着线索展开奇遇' : `支付 ${invitation.price} 金币购买` }}</TownVnChoice>
             <TownVnChoice :disabled="locked" @select="respond('decline')">暂时不了</TownVnChoice>
           </div>
           <p v-else-if="invitation.status === 'generating'" role="status">故事正在展开，可以稍后重新读取，或先回到小镇。</p>
@@ -32,6 +34,10 @@
         <div v-if="error || invitation?.status === 'generating'" class="resident-options">
           <linshe-button variant="link" size="sm" :disabled="busy || loading" @click="refresh">重新读取邀请</linshe-button>
         </div>
+      </template>
+      <template v-else-if="menu === 'recent'">
+        <TownVnChoice v-if="topics.length > 1" :disabled="topicLocked" @select="nextTopic">再聊一句</TownVnChoice>
+        <TownVnChoice @select="menu = ''">返回</TownVnChoice>
       </template>
       <template v-else>
         <Transition name="ra-swap" mode="out-in">
@@ -65,8 +71,9 @@ import TownVnChoice from './TownVnChoice.vue'
 import TownNpcTradePanel from './TownNpcTradePanel.vue'
 import TownServiceStage from './TownServiceStage.vue'
 import { fetchTownInteractions, offerTownInteraction, respondTownInteraction, startNpcService } from '../../api/townLife.js'
-const props = defineProps({ actorKey: String, worldId: String, worldEpoch: Number, blocked: Boolean, revision: [Number, String] })
-const emit = defineEmits(['talk', 'story', 'busy', 'feature'])
+const props = defineProps({ actorKey: String, worldId: String, worldEpoch: Number, blocked: Boolean, revision: [Number, String],
+  openingLine: String, canReadTopics: Boolean })
+const emit = defineEmits(['talk', 'story', 'busy', 'feature', 'topic'])
 const tradeOpen = ref(false)
 const stageOpen = ref(false)
 const stageSession = ref(null)
@@ -75,6 +82,25 @@ const building = computed(() => props.actorKey?.startsWith('location:'))
 // 店内买卖早已走功能模板的货架（店铺舞台），旧交易目录为空时入口只会误导。
 const canTrade = computed(() => !!data.value?.capabilities?.includes('trade')
   && (data.value?.catalog || []).some(item => item.kind === 'trade'))
+// 入驻角色的近况是已读到的本地话题，不等待聊天历史或 AI 配置。会写消息的 NPC 仍等记录就绪。
+const topic = ref(-1)
+const localTopics = computed(() => props.actorKey?.startsWith('char:'))
+const topics = computed(() => (data.value?.recent || []).filter(line => line && line !== props.openingLine))
+const topicLocked = computed(() => localTopics.value
+  ? !props.canReadTopics || !data.value || !!error.value || loading.value || busy.value
+  : locked.value)
+function nextTopic() {
+  if (topicLocked.value) return
+  topic.value = (topic.value + 1) % (topics.value.length || 1)
+  emit('topic', topics.value[topic.value] || '这会儿有点忙，晚点再来找我吧。')
+}
+function askAboutDay() {
+  if (topicLocked.value) return
+  if (localTopics.value) {
+    nextTopic()
+    menu.value = 'recent'
+  } else emit('talk', '最近过得怎么样？')
+}
 function openTrade() {
   if (locked.value) return
   if (canTrade.value) tradeOpen.value = true
@@ -93,9 +119,10 @@ const menuTitle = computed(() => menu.value === 'story' ? '特殊奇遇' : servi
 const receiptMatchesActiveStory = computed(() => invitation.value?.status === 'accepted'
   && invitation.value.result?.kind === 'story' && !!data.value?.activeStory
   && String(invitation.value.result.eventId) === String(data.value.activeStory.id))
+const outing = computed(() => data.value?.catalog?.find(o => o.outing))
 const choices = computed(() => menu.value === 'service' ? services.value
   : menu.value === 'work' ? workOffers.value
-  : (data.value?.catalog || []).filter(item => item.kind === menu.value))
+  : (data.value?.catalog || []).filter(item => !item.outing && item.kind === menu.value))
 const scope = () => ({ worldId: props.worldId, worldEpoch: props.worldEpoch })
 let generation = 0, reads = 0
 function showError(err) {
@@ -164,12 +191,14 @@ async function respond(decision) {
   } catch (err) { if (current === generation) showError(err) }
   finally { if (current === generation) { busy.value = false; emit('busy', false) } }
 }
+watch(menu, (next, prev) => { if (prev === 'recent' && next !== prev) emit('topic', '') })
 watch(() => [props.actorKey, props.worldId, props.worldEpoch], () => {
+  topic.value = -1
   generation++; data.value = null; invitation.value = null; menu.value = ''; tradeOpen.value = false; stageOpen.value = false; busy.value = false; emit('busy', false); refresh()
 }, { immediate: true })
 watch(() => props.revision, () => { if (!busy.value) { invitation.value = null; refresh() } })
 watch([busy, tradeOpen, stageOpen], ([working, trading, staging]) => emit('busy', working || trading || staging))
-onBeforeUnmount(() => { generation++; emit('busy', false) })
+onBeforeUnmount(() => { generation++; emit('busy', false); if (menu.value === 'recent') emit('topic', '') })
 </script>
 
 <style scoped>
@@ -181,6 +210,10 @@ onBeforeUnmount(() => { generation++; emit('busy', false) })
 /* 视觉小说选项：横向长条竖排，一屏一眼看完所有可做的事 */
 .resident-choices { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 4px; }
 /* 功能页切换：当前页立刻消失，新页从 20px / 透明滑入 */
+@container town-dialogue (max-height: 560px) {
+  .resident-actions { max-height: 48cqh; margin-top: 4px; }
+  .resident-choices { gap: 6px; }
+}
 .resident-page { animation: resident-page-in .3s var(--ease-out) both; }
 @keyframes resident-page-in { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
 .resident-page-title { margin: 8px 0 2px; font-size: var(--fs-sm); color: var(--town-paper-muted, #76665a); }
@@ -190,8 +223,8 @@ onBeforeUnmount(() => { generation++; emit('busy', false) })
 .resident-actions p { margin: 5px 0; line-height: 1.5; }
 .resident-actions [role='alert'] { color: #ad5147; }
 /* 子页内容切换：旧内容淡出、新内容上滑入场（0.3s 内完成，避免生硬跳变） */
-.ra-swap-enter-active { transition: opacity .24s ease, transform .24s cubic-bezier(.22,.61,.36,1); }
-.ra-swap-leave-active { transition: opacity .15s ease; }
+.ra-swap-enter-active { transition: opacity .3s ease, transform .3s cubic-bezier(.22,.61,.36,1); }
+.ra-swap-leave-active { transition: opacity .3s ease; }
 .ra-swap-enter-from { opacity: 0; transform: translateY(10px); }
 .ra-swap-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .ra-swap-enter-active, .ra-swap-leave-active { transition: none; } }

@@ -1,3 +1,4 @@
+import { everydayKeys } from './townBehaviorRules.js';
 import { createTownActionRunner } from './townActionRunner.js';
 import { assertUtcMs, planCatchUp } from './townClock.js';
 import { createFactSnapshot } from './townFacts.js';
@@ -42,7 +43,7 @@ export function migrateTownSimulationSchema(db) {
  * No timers, LLM, wages, items, or replay of offline attendance. Catch-up metadata
  * reports bounded elapsed windows; only current observed arrival starts work.
  */
-export function createTownSimulation({ db, clock, registry, readActorFacts, moveToTarget,
+export function createTownSimulation({ db, clock, registry, readActorFacts, moveToTarget, resolveStation,
   stopMoving = () => {}, leaseMs = 120000, cooldownSeconds = 60,
   retryMs = 30000, maxRetryMs = 600000, maxCatchUpMs = 21600000 } = {}) {
   if (!db?.transaction || !clock?.now || !registry?.getWorldState || !registry?.getActor
@@ -64,9 +65,10 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
       'needs.satiety': { type: 'number', min: 0, max: 100 }, 'needs.energy': { type: 'number', min: 0, max: 100 },
       'needs.social': { type: 'number', min: 0, max: 100 }, 'needs.fun': { type: 'number', min: 0, max: 100 },
       'needs.comfort': { type: 'number', min: 0, max: 100 }, 'needs.security': { type: 'number', min: 0, max: 100 },
-      'life.action': { type: 'string', values: ['', 'eat', 'read', 'sit'] },
+      'life.action': { type: 'string', values: ['', 'eat', 'read', 'sit', ...everydayKeys] },
       'life.target': { type: 'string' } },
-    actions: { work_shift: {}, rest: {}, wait: {}, life_eat: {}, life_read: {}, life_sit: {} },
+    actions: { work_shift: {}, rest: {}, wait: {}, life_eat: {}, life_read: {}, life_sit: {},
+      ...Object.fromEntries(everydayKeys.map(k => ['life_' + k, {}])) },
   });
   const lifeWhen = action => ({ op: 'eq', args: [{ ref: 'life.action' }, action] });
   const routineWhen = intent => ({ op: 'all', args: [{ ref: 'schedule.allowed' },
@@ -102,10 +104,16 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
       when: { op: 'all', args: [{ ref: 'schedule.allowed' }, lifeWhen('sit')] },
       score: 35, action: { type: 'life_sit' } }),
   );
+  for (const key of everydayKeys) {
+    rules.push(engine.compileRule({ key: 'town.life.' + key, version: TOWN_SIMULATION_RULE_VERSION,
+      trigger: ['simulation.tick'], priority: 40, cooldownSeconds,
+      when: { op: 'all', args: [routineWhen('wait'), lifeWhen(key)] },
+      score: 50, action: { type: 'life_' + key } }));
+  }
   const runner = createTownActionRunner({ db, clock: { now: () => executionNow ?? assertUtcMs(clock.now()) },
     getWorldEpoch: worldId => registry.getWorldEpoch(worldId),
     getActor: (actorId, worldId) => registry.getActor(actorId, worldId),
-    readFacts: () => activeFacts, leaseMs });
+    readFacts: () => activeFacts, resolveStation, leaseMs });
   function hasTable() {
     return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='town_simulation_state'").get();
   }
@@ -141,14 +149,17 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
       const v = value[key];
       if (v !== undefined && (!Number.isFinite(v) || v < 0 || v > 100)) throw error('INVALID_SIMULATION_FACTS');
     }
-    if (value.lifeAction !== undefined && !['', 'eat', 'read', 'sit'].includes(value.lifeAction)) throw error('INVALID_SIMULATION_FACTS');
+    if (value.lifeAction !== undefined && !['', 'eat', 'read', 'sit', ...everydayKeys].includes(value.lifeAction)) throw error('INVALID_SIMULATION_FACTS');
     if (value.lifeTarget !== undefined && value.lifeTarget !== null && !text(value.lifeTarget)) throw error('INVALID_SIMULATION_FACTS');
     if (value.idleCommitted !== undefined && typeof value.idleCommitted !== 'boolean') throw error('INVALID_SIMULATION_FACTS');
+    if (everydayKeys.includes(value.lifeAction) && (!text(value.lifeLabel) || !text(value.lifeReason)
+      || !text(value.lifeLocation) || !Number.isSafeInteger(value.lifeSeat) || !Number.isSafeInteger(value.lifeMapId)
+      || value.intent !== 'wait' || !value.target || value.lifeTarget !== value.target)) throw error('INVALID_SIMULATION_FACTS');
     // Copy primitives only: later adapter mutations cannot alter this decision batch.
     return Object.freeze(Object.fromEntries(['actorId', 'worldEpoch', 'intent', 'scheduleKey', 'target',
       'targetExists', 'arrived', 'locationKey', 'allowsAction', 'durationMs', 'minDurationMs',
       'shelterForecastAt', 'needsSatiety', 'needsEnergy', 'needsSocial', 'needsFun', 'needsComfort',
-      'needsSecurity', 'lifeAction', 'lifeTarget', 'idleCommitted'].map(k => [k, value[k]])));
+      'needsSecurity', 'lifeAction', 'lifeTarget', 'lifeLabel', 'lifeReason', 'lifeLocation', 'lifeSeat', 'lifeMapId', 'idleCommitted'].map(k => [k, value[k]])));
   }
   function backoff(state) {
     state.failures = Math.min(30, state.failures + 1);
@@ -157,8 +168,14 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
   }
   function createAction(world, actorId, state, type) {
     const plan = state.plan;
+    const payload = type === 'move_to' ? {} : { durationMs: plan.durationMs };
+    if (plan.activity) {
+      payload.activity = plan.activity;
+      // 赶路和到达后占用同一个真实座位。换场或取消时 runner 自行释放。
+      payload.resources = ['life:' + plan.activity.mapId + ':' + plan.target + ':' + plan.activity.seat];
+    }
     let action = runner.create({ worldId: world.worldId, worldEpoch: world.epoch, actorId, type,
-      target: plan.target, payload: type === 'move_to' ? {} : { durationMs: plan.durationMs },
+      target: plan.target, payload,
       ruleKey: plan.ruleKey, ruleVersion: TOWN_SIMULATION_RULE_VERSION });
     state.actionId = action.id;
     action = command('reserve', action);
@@ -215,7 +232,7 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
           .get(world.worldId, world.epoch, actorId, action?.id ?? '');
         if (other && (!action || terminal.has(action.phase))) return finish('runner_owned_elsewhere');
         activeFacts = validateFacts(sync(readActorFacts(actor, { worldId: world.worldId, worldEpoch: world.epoch,
-          nowUtcMs: executionNow, action })), actor, world);
+          nowUtcMs: executionNow, action, lastEveryday: state.lastEveryday })), actor, world);
         const f = activeFacts;
         if (!f.allowsAction || f.intent === 'off_town' || (f.target && !f.targetExists)) {
           end('cancel', f.intent === 'off_town' ? 'off_town' : 'schedule_or_target_blocked');
@@ -241,6 +258,13 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
           if (action?.phase === 'cancelled') { state.actionId = null; state.plan = null; return finish('cancelled'); }
           if (action?.phase === 'completed') {
             if (action.type !== 'move_to') {
+              if (state.plan?.activity) {
+                const { action: kind, label, mapId } = state.plan.activity;
+                // 交替去两个地方也要记得刚做过什么。仅保留本图各类活动最近一次真正完成的时刻。
+                const prior = state.lastEveryday?.mapId === mapId ? state.lastEveryday : null;
+                const recent = { ...prior?.recent, ...(prior && { [prior.action]: prior.at }), [kind]: executionNow };
+                state.lastEveryday = { action: kind, label, at: executionNow, mapId, target: state.plan.target, recent };
+              }
               state.actionId = null; state.plan = null; state.minUntil = null; return finish('completed');
             }
             state.pendingStop = { actionId: action.id, reason: 'ARRIVED' };
@@ -267,6 +291,10 @@ export function createTownSimulation({ db, clock, registry, readActorFacts, move
             type: decision.selected.action.type, ruleKey: f.shelterForecastAt !== undefined
               ? shelterRuleKey(f.shelterForecastAt) : decision.selected.key,
             durationMs: f.durationMs, minDurationMs: f.minDurationMs, cooldownKey: decision.cooldownUpdate.key };
+          if (everydayKeys.includes(f.lifeAction) && state.plan.type === 'life_' + f.lifeAction) {
+            state.plan.activity = { mapId: f.lifeMapId, seat: f.lifeSeat, action: f.lifeAction, label: f.lifeLabel,
+              locationName: f.lifeLocation, reason: f.lifeReason };
+          }
           action = createAction(world, actorId, state,
             f.target && !(f.arrived && f.locationKey === f.target) ? 'move_to' : state.plan.type);
           return finish('started');

@@ -350,12 +350,15 @@ async function runPipeline(context, { npc, offer, kind, session, prior, options 
       payload = parseServicePayload(text);
     }
 
-    const genResult = await generateServiceImage(payload.prompt, { npc, kind, sessionId, options, ragQuery: payload.tale });
-    if (!genResult?.success || !Array.isArray(genResult.images) || !genResult.images.length) {
-      throw townError('SERVICE_IMAGE_FAILED');
+    let imageUrl = null, inline = null;
+    if (config.town.aiImages || options.image?.generateImageRaw) {
+      const genResult = await generateServiceImage(payload.prompt, { npc, kind, sessionId, options, ragQuery: payload.tale });
+      if (!genResult?.success || !Array.isArray(genResult.images) || !genResult.images.length) {
+        throw townError('SERVICE_IMAGE_FAILED');
+      }
+      const persist = options.persistImage || persistImage;
+      ({ imageUrl, inline } = persist(genResult, npc, sessionId));
     }
-    const persist = options.persistImage || persistImage;
-    const { imageUrl, inline } = persist(genResult, npc, sessionId);
 
     const basePrice = clampOfferPrice(kind, offer?.price ?? null);
     const chosenTone = prior?.tone === 'bold' ? 'bold' : 'normal';

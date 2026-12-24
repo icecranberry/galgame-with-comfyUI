@@ -79,6 +79,20 @@ function parseNeeds(json) {
 
 const DEFAULT_NEEDS = Object.freeze(Object.fromEntries(NEED_KEYS.map(k => [k, 100])));
 
+function moodOf(needs) {
+  const avg = NEED_KEYS.reduce((sum, key) => sum + needs[key], 0) / NEED_KEYS.length;
+  return Math.max(-1, Math.min(1, avg / 50 - 1));
+}
+
+// 街头表情和状态页共享同一次需求读数。不用聊天的情绪替代生活心情，也不替缺档的居民编造心情。
+export function describeTownMood(needs) {
+  if (!needs) return null;
+  const mood = moodOf(needs);
+  const label = mood >= 0.35 ? '心情不错' : mood >= 0.1 ? '还算平静' : mood > -0.1 ? '平平常常'
+    : mood > -0.35 ? '有点低落' : '很低落';
+  return { value: Number(mood.toFixed(2)), label };
+}
+
 /**
  * @param {object} input
  * @param {object} input.db       better-sqlite3 连接
@@ -200,8 +214,7 @@ export function createTownNeedsService({ db, needsConfig }) {
   function computeMood({ worldId, actorId }) {
     const row = needsStmts.get.get(worldId, actorId);
     const needs = (row && parseNeeds(row.needs_json)) || { ...DEFAULT_NEEDS };
-    const avg = NEED_KEYS.reduce((sum, k) => sum + needs[k], 0) / NEED_KEYS.length;
-    return Object.freeze({ mood: Math.max(-1, Math.min(1, avg / 50 - 1)), needs: Object.freeze({ ...needs }) });
+    return Object.freeze({ mood: moodOf(needs), needs: Object.freeze({ ...needs }) });
   }
 
   return { ensureProfile, getProfiles, settleNeeds, getNeeds, applyNeedEffects, computeMood };

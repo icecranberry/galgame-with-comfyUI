@@ -15,6 +15,7 @@
  * 滞回带就原样保留，避免相邻 tick 反复换目标（防 SCHEDULE_CHANGED 抖动）。
  */
 import { createHash } from 'node:crypto';
+import { everydayCandidates } from './townBehaviorRules.js';
 
 export const LIFE_ACTIONS = Object.freeze(['eat', 'read', 'sit']);
 
@@ -84,10 +85,9 @@ export function pickIdleLifeAction(input) {
   const fun = need(needs, 'fun');
   const comfort = need(needs, 'comfort');
   const curiosity = clamp01(input.personality?.curiosity);
-  const friendliness = clamp01(input.personality?.friendliness);
   const interests = Array.isArray(input.interests) ? input.interests : [];
 
-  const candidates = [];
+  const candidates = everydayCandidates(input);
   // 目标/习惯偏置（M5）：活跃兴趣目标与习惯等级给匹配动作加分（目标改变下一步行动评分）
   const bias = input.goalBias ?? {};
   // 吃饭：饱食低于阈值才产生紧迫度；料理兴趣小幅加成；客满场所被排除（改选他家/其他动作）
@@ -122,6 +122,9 @@ export function pickIdleLifeAction(input) {
   }
 
   if (candidates.length === 0) return null;
+  // 玩家已在奇遇中约好地点，工作、睡眠和不可达条件仍由宿主优先检查。
+  const invited = candidates.find(c => c.invited);
+  if (invited) return { ...invited, candidates };
   candidates.sort((a, b) => b.score - a.score || a.action.localeCompare(b.action));
   const top = candidates[0];
   // 近分平局：确定性随机挑选，避免全体居民同一时刻做同一件事

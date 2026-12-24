@@ -9,7 +9,8 @@
           <linshe-button variant="icon" size="sm" :aria-label="`关闭${title}`" @click="$emit('close')">✕</linshe-button>
         </header>
         <div ref="content" class="tl-content" :aria-busy="busy"><slot /></div>
-        <footer v-if="!hideFooter" class="tl-footer"><span>{{ footerText }}</span>
+        <footer v-if="$slots.footer" class="tl-footer"><slot name="footer" /></footer>
+        <footer v-else-if="!hideFooter" class="tl-footer"><span>{{ footerText }}</span>
           <linshe-button variant="ghost" size="sm" :disabled="refreshDisabled" @click="$emit('refresh')">{{ refreshing ? '读取中…' : '重新读取' }}</linshe-button></footer>
       </section>
     </div>
@@ -41,7 +42,7 @@ function observeContent() {
 function onKeydown(event) {
   if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); emit('close'); return }
   if (event.key !== 'Tab') return
-  const elements = [...panel.value.querySelectorAll('button:not(:disabled), [role="combobox"]:not([aria-disabled="true"]), [tabindex="0"]')].filter(el => el.getClientRects().length)
+  const elements = [...panel.value.querySelectorAll('button:not(:disabled), [role="combobox"]:not([aria-disabled="true"]), input:not(:disabled), [tabindex="0"]')].filter(el => el.getClientRects().length)
   const first = elements[0], last = elements.at(-1)
   if (!elements.length) { event.preventDefault(); panel.value.focus() }
   else if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.value)) { event.preventDefault(); last.focus() }
@@ -64,14 +65,14 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', res
 <style scoped>
 /* 渐入渐出：只有传了 fade 的面板才动，其余面板仍是瞬间开合 */
 .tl-overlay.tl-fade-on.tl-fade-enter-active,
-.tl-overlay.tl-fade-on.tl-fade-leave-active { transition: opacity .18s ease; }
+.tl-overlay.tl-fade-on.tl-fade-leave-active { transition: opacity .3s ease; }
 .tl-overlay.tl-fade-on.tl-fade-enter-active .tl-panel,
-.tl-overlay.tl-fade-on.tl-fade-leave-active .tl-panel { transition: transform .2s cubic-bezier(.22,.61,.36,1), opacity .18s ease; }
+.tl-overlay.tl-fade-on.tl-fade-leave-active .tl-panel { transition: transform .3s cubic-bezier(.22,.61,.36,1), opacity .3s ease; }
 .tl-overlay.tl-fade-on.tl-fade-enter-from,
 .tl-overlay.tl-fade-on.tl-fade-leave-to { opacity: 0; }
 .tl-overlay.tl-fade-on.tl-fade-enter-from .tl-panel,
 .tl-overlay.tl-fade-on.tl-fade-leave-to .tl-panel { transform: translateY(10px) scale(.985); opacity: 0; }
-/* 退场时别再拦住鼠标，免得 0.18s 内点不到底下的东西 */
+/* 退场时别再拦住鼠标，免得 0.3s 内点不到底下的东西 */
 .tl-overlay.tl-fade-on.tl-fade-leave-active { pointer-events: none; }
 .tl-overlay { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(0,0,0,.45); box-sizing: border-box; }
 .tl-panel { width: min(640px, 100%); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; background: #f4f1eeed; color: #554a43; border-radius: 22px; box-shadow: 0 12px 36px #352a231f; overflow: hidden; font-size: 14px; line-height: 1.65; text-align: left; outline: none; }

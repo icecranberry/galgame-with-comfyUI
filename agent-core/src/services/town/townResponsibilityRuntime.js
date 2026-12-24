@@ -139,7 +139,8 @@ export function reconcileTownResponsibilities({ db = getDb(), allowFallback = fa
     }
     for (const entry of candidates) {
       const { kind, role } = entry;
-      if (['board', 'supplier', 'workshop'].includes(kind) && allowFallback && entry.location) {
+      // 只补空缺。重复启动不能把待业居民再次写进已有店主的岗位，覆盖他们的镇内职业。
+      if (['board', 'supplier', 'workshop'].includes(kind) && allowFallback && entry.location && !boundWorkplaces.has(entry.location.key)) {
         const npc = residents.find(n => !boundNpcs.has(n.id) && !n.workplace_key && inferTownBusinessKind(n.job) === 'none');
         if (npc) bind(kind, npc, entry.location);
       }

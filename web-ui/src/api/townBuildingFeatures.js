@@ -2,6 +2,7 @@
 // GET 全部只读；generate 是显式动作；执行统一携带服务端报价与幂等键。
 
 
+import { townPageHeader } from './townPage.js'
 const ROOT = '/api/town'
 
 // 与 townLife.request 同一套错误语义；额外区分「后端未更新（404 HTML）」与「服务不可达」，
@@ -10,7 +11,7 @@ async function request(path, body) {
   let response
   try {
     response = await fetch(`${ROOT}${path}`, body ? {
-      method: body.__method || 'POST', headers: { 'Content-Type': 'application/json' },
+      method: body.__method || 'POST', headers: { 'Content-Type': 'application/json', ...townPageHeader() },
       body: JSON.stringify((({ __method, ...rest }) => rest)(body)),
     } : { cache: 'no-store' })
   } catch (cause) {

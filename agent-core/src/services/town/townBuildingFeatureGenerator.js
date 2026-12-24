@@ -17,8 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { captureLlmRoute } from '../../llm/llm-client.js';
 import { chatSync } from '../lorebook/runtime.js';
 import { extractFirstJson, parseJsonWithRepair } from '../../utils/llmJson.js';
-import { getSystemRulesWithWorld, getSystemRules } from '../../db/worldRepository.js';
-import { getWorldIntegrationRule } from '../../builtinRules.js';
+import { townBoundSetting, townWorldMessages, townLorebook, worldReminder } from './townBehaviorPrompt.js';
 import { townError } from './townEventService.js';
 import { resolveBuildingFeatureSource } from './townBuildingFeatureSource.js';
 import { ensureProfile, effectiveStatus, compiledConfig, compileGeneration, templateCatalogForPrompt,
@@ -28,31 +27,21 @@ import { ensureOpeningResources, buildingStockOwnerKey, OPENING_STOCK_UNITS } fr
 
 const GENERATE_LABEL = '建筑功能生成';
 
-/** system0：破甲词 + 世界观（有则带）。全应用共享的逐字节稳定前缀，最大化提供商前缀缓存命中。 */
-function system0() {
-  try { return getSystemRulesWithWorld({ roleplay: false }); }
-  catch { return getSystemRules({ roleplay: false }); }
-}
-
-/** system1：世界观强化（town_asset 口径）。无世界观时省略该层。 */
-function system1() {
-  try { return getWorldIntegrationRule('town_asset'); }
-  catch { return null; }
-}
-
-/** 按分层规则组装消息：system0 → system1（可选）→ 任务 system → user */
-function layeredMessages(taskSystem, user) {
-  const messages = [{ role: 'system', content: system0() }];
-  const integration = system1();
-  if (integration) messages.push({ role: 'system', content: integration });
-  messages.push({ role: 'system', content: taskSystem });
-  messages.push({ role: 'user', content: user });
-  return messages;
+/** 选择、参数及修复都跟随楼所在地图的世界观。模板为稳定区，建筑和诊断在最后一条任务消息。 */
+function buildingRequest(source, taskSystem, user, diagnostics = []) {
+  const setting = townBoundSetting(source.worldSettingId);
+  const messages = [...townWorldMessages(setting), { role: 'system', content: taskSystem }];
+  const notes = diagnostics.length ? '上一次输出未通过校验。请按以下诊断修正并完整输出。\n' + diagnostics.join('\n') : '';
+  messages.push({ role: 'user', content: [worldReminder(setting), notes, user].filter(Boolean).join('\n') });
+  const lorebook = townLorebook(messages, setting, messages.length - 1);
+  // 选择和参数都要联合校验功能模板、价格与证据，修复保持同档。
+  return (chat, route, label) => chat(messages, { ...route, label, lorebook,
+    temperature: diagnostics.length ? 0.3 : 0.6, thinkingEffort: 'medium' });
 }
 
 // ── 第一段：选模板 ──
 
-/** 第一段系统提示词：只选择一个最贴合的模板，不生成参数（任务层；system0/system1 由 layeredMessages 组装） */
+/** 第一段系统提示词：只选择一个最贴合的模板，不生成参数（任务层；system0/system1 由 buildingRequest 组装） */
 function selectSystemPrompt() {
   return `根据建筑资料判断它最适合用哪一个模板实现功能。建筑完整用途描述优先，名称与类型（businessKind）用于辅助理解。只从输入给出的 ready 模板目录中选择。**每栋建筑必须恰好选择 1 个最贴合建筑性质的模板（features 恰好 1 项），不允许空手而归**——即使资料只有名称，也要结合名称与类型选出最接近建筑性质的模板。supportLevel 默认返回 supported；只有当描述明确要求目录中完全不存在的能力（如时间倒退、定时培养等被排除的玩法）时才返回 partial 并把该用途原文列入 unsupported——**描述里能用其他 ready 模板实现的用途不要列入 unsupported**（单模板口径下它们只是未被选中，不是不支持）。选择必须有原文依据（缺描述时用 building.title）。你只做选择与表现文案，不生成任何执行参数——参数由后续阶段单独生成。严格按完整 JSON 示例输出；不要解释、Markdown 代码围栏或 JSON 以外的文字。
 
@@ -103,7 +92,7 @@ export function selectUserPrompt({ source, catalog, oldKeys }) {
   return [
     '【可用模板目录（只允许选择以下 ready 模板）】',
     catalogText,
-    `价档金额: ${JSON.stringify(PRICE_TIERS)}`,
+    `价档金额: ${Object.entries(PRICE_TIERS).map(([key, coins]) => key + ' 为 ' + coins + ' 金币').join('，')}`,
     '',
     '【建筑资料】',
     `标题（building.title）: ${source.title}`,
@@ -111,7 +100,7 @@ export function selectUserPrompt({ source, catalog, oldKeys }) {
     source.description
       ? `完整用途描述（building.description）: ${source.description}`
       : '完整用途描述: （缺失——结合标题与建筑类型也必须选出 1 个模板，用 building.title 作依据）',
-    `世界观: ${source.mapName}（版本 ${source.worldVersion}）`,
+    `所属小镇: ${source.mapName}（设定版本 ${source.worldVersion}）`,
     source.ambient ? `环境氛围（location.ambient，仅弱提示）: ${source.ambient}` : '',
     oldKeys.length ? `旧配置功能 key（修改时优先沿用）: ${oldKeys.join('/')}` : '',
     '',
@@ -192,15 +181,16 @@ function validateSelection(source, generated) {
 
 // ── 第二段：逐模板生成参数 ──
 
-/** 第二段系统提示词：只生成一个已选模板的 params（及需要的 resources）（任务层；system0/system1 由 layeredMessages 组装） */
-function paramsSystemPrompt() {
+/** 第二段系统提示词：只生成一个已选模板的 params（及需要的 resources）（任务层；system0/system1 由 buildingRequest 组装） */
+function paramsSystemPrompt(template) {
+  const resources = template.resourceRequirements === 'operator_stock'
+    ? [{ key: 'cloth_pin', name: '彩纹胸针', description: '一枚由手作工坊用彩色丝线织成的胸针，用于收藏或赠送。', itemKind: 'collectible',
+      effectProfileKey: null, appearance: null, imagePrompt: null }] : [];
   return `你在为一座小镇建筑的某个已确定功能生成可执行的参数配置。只生成输入指定模板的 params（及该模板明确需要的 resources），不重新选择模板、不增删功能、不决定账户余额、实际库存或随机开奖结果。严格按输入给出的完整 JSON 示例与字段约束输出；不要解释、Markdown 代码围栏或 JSON 以外的文字。
 
-输出格式（唯一形状，params 结构按输入的模板示例）：
-{
-  "params": { 按输入示例填 },
-  "resources": [ 按输入约束填，不需要时为空数组 ]
-}
+只返回一个合法的 JSON 对象，params 对象与 resources 数组均必填，无资源时保留空数组。严格按示例结构返回。
+${JSON.stringify({ params: template.paramsExample, resources })}
+${template.paramHints || '严格遵循示例结构与字段长度。'}
 
 resources 通用格式（仅当输入要求定义资源时输出）：
 {"key": "小写字母开头的字母数字下划线", "name": "商品名，2至16字", "description": "商品说明，20至100字，只描述支持的用途", "itemKind": "collectible/outfit/hairstyle/accessory/transform/state 之一", "effectProfileKey": "仅 itemKind=state 时填输入目录中的状态档案键，其他必须为 null", "appearance": "仅外观类填 40—120 字第三人称外观说明，collectible/state 必须为 null", "imagePrompt": "可 null；非 null 时为英文物品插画提示词，40至100词，单行，只描述物品，禁止代码或网址"}
@@ -211,9 +201,7 @@ resources 通用格式（仅当输入要求定义资源时输出）：
  * 建筑资料与已选功能居中，旧参数与诊断（最易变）最后。导出供缓存前缀稳定性测试使用。 */
 export function paramsUserPrompt({ source, template, feature, itemCatalog, oldParams, diagnostics }) {
   return [
-    `【${template.id} 的 params 完整示例】`,
-    JSON.stringify(template.paramsExample),
-    `【本模板参数硬约束】${template.paramHints || '严格遵循示例结构与字段长度。'}`,
+    `目标模板为 ${template.id}，请沿用对应参数格式。`,
     // temporary_state 模板暂时弃用（不再进 ready 目录），只剩签运可选带状态档案
     template.id === 'daily_fortune'
       ? `可用状态档案键: ${source.catalogs.stateProfiles.map(p => p.key).join('/') || '（无）'}` : '',
@@ -229,26 +217,14 @@ export function paramsUserPrompt({ source, template, feature, itemCatalog, oldPa
     `模板: ${template.id} (version ${template.version})——${template.semanticDescription}`,
     `标题: ${feature.title}`,
     `说明: ${feature.description}`,
-    oldParams ? `旧配置的 params（修改时优先沿用其中的选项 key 与结构）: ${JSON.stringify(oldParams).slice(0, 800)}` : '',
+    oldParams?.options?.length ? '旧选项（修改时优先沿用标识）' + oldParams.options.map(o => o.label + ' 的标识为 ' + o.key).join('，') : '',
+    oldParams?.offers?.length ? '旧商品（优先沿用标识）' + oldParams.offers.map(o => o.label + ' 的标识为 ' + (o.resourceKey || o.giveResourceKey)).join('，') : '',
     diagnostics?.length
       ? `【上一轮校验诊断——本次输出必须修正这些问题】\n${diagnostics.map(d => `- ${d}`).join('\n')}`
       : '',
     '',
     '请输出该功能的 params JSON（严格按系统提示词格式，不要任何其他文字）。',
   ].filter(Boolean).join('\n');
-}
-
-/** 修复调用输入：原输出 + 诊断，要求整卡重出 */
-function repairPrompt(originalOutput, diagnostics) {
-  return [
-    '上一次输出未通过校验，诊断如下：',
-    ...diagnostics.map(d => `- ${d}`),
-    '',
-    '上一次输出：',
-    originalOutput,
-    '',
-    '请修正全部问题后重新输出完整的 JSON。仍然遵守系统提示词的全部约束；不要解释或输出 JSON 以外的文字。',
-  ].join('\n');
 }
 
 function parseJson(text, fallback) {
@@ -269,21 +245,15 @@ function parseCandidate(raw) {
 /** 第二段单次调用（含最多一次修复），返回 {params, resources} */
 async function generateFeatureParams({ chat, route, source, template, feature, itemCatalog, oldParams, featureKeyLabel, diagnostics }) {
   const label = `${GENERATE_LABEL}·${template.id}`;
-  const messages = layeredMessages(paramsSystemPrompt(),
-    paramsUserPrompt({ source, template, feature, itemCatalog, oldParams, diagnostics }));
-  // 建筑功能参数须严格匹配资源 key、价格经济曲线与原文引证，使用 medium 思考强度。
-  let raw = await chat(messages, { ...route, label, temperature: 0.6, thinkingEffort: 'medium' });
+  const request = errors => buildingRequest(source, paramsSystemPrompt(template),
+    paramsUserPrompt({ source, template, feature, itemCatalog, oldParams, diagnostics }), errors);
+  let raw = await request()(chat, route, label);
   let candidate = parseCandidate(raw);
   const shapeOk = candidate && typeof candidate === 'object'
     && candidate.params && typeof candidate.params === 'object'
     && (!candidate.resources || Array.isArray(candidate.resources));
   if (!shapeOk) {
-    const originalText = typeof raw === 'string' ? raw : JSON.stringify(raw);
-    raw = await chat([...messages,
-      { role: 'assistant', content: originalText },
-      { role: 'user', content: repairPrompt(originalText,
-        ['输出必须是 {"params": {...}, "resources": [...]} 形状']) },
-    ], { ...route, label: `${label}修复`, temperature: 0.3, thinkingEffort: 'medium' });
+    raw = await request(['输出必须同时包含 params 对象与 resources 数组。'])(chat, route, label + '修复');
     candidate = parseCandidate(raw);
     if (!candidate?.params || typeof candidate.params !== 'object') {
       throw Object.assign(new Error(`${featureKeyLabel}：参数输出形状非法`), { code: 'GENERATION_INVALID' });
@@ -339,20 +309,16 @@ export async function generateBuildingFeatureConfig(context, { mapId, locationKe
     // ── 第一段：选模板（最多一次修复） ──
     const selectionRoute = captureLlmRoute('town.buildingChoice');
     const paramsRoute = captureLlmRoute('town.buildingParams');
-    const selectMessages = layeredMessages(selectSystemPrompt(),
-      selectUserPrompt({ source, catalog: templateCatalogForPrompt(), oldKeys }));
-    let selectRaw = await chat(selectMessages, { ...selectionRoute, label: `${GENERATE_LABEL}·选择`, temperature: 0.6, thinkingEffort: 'medium' });
+    const select = errors => buildingRequest(source, selectSystemPrompt(),
+      selectUserPrompt({ source, catalog: templateCatalogForPrompt(), oldKeys }), errors);
+    let selectRaw = await select()(chat, selectionRoute, GENERATE_LABEL + '·选择');
     llmCalls += 1;
     let selection;
     try {
       selection = validateSelection(source, parseCandidate(selectRaw));
     } catch (err) {
       if (err?.code !== 'GENERATION_INVALID') throw err;
-      const originalText = typeof selectRaw === 'string' ? selectRaw : JSON.stringify(selectRaw);
-      selectRaw = await chat([...selectMessages,
-        { role: 'assistant', content: originalText },
-        { role: 'user', content: repairPrompt(originalText, err.diagnostics || [err.message]) },
-      ], { ...selectionRoute, label: `${GENERATE_LABEL}·选择修复`, temperature: 0.3, thinkingEffort: 'medium' });
+      selectRaw = await select(err.diagnostics || [err.message])(chat, selectionRoute, GENERATE_LABEL + '·选择修复');
       llmCalls += 1;
       selection = validateSelection(source, parseCandidate(selectRaw));
     }

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalJson, createTownEventService, requireText, townError } from './townEventService.js';
 
+export const LOCAL_BATCH = Object.freeze({ regular: 4, master: 5 });
 const MAX = Number.MAX_SAFE_INTEGER;
 const accountDto = r => r && ({ accountId:r.account_id,worldId:r.world_id,ownerKey:r.owner_key,actorId:r.actor_id,
   accountType:r.account_type,currency:r.currency,balance:r.balance,reserved:r.reserved,available:r.balance-r.reserved,version:r.version });
@@ -175,6 +176,25 @@ export function createEconomyService({db,clock,getWorldEpoch,getActor,consumers=
       integer(input.amount,0); stockChange(ctx,stock(input.stockId,input.worldId),input.amount);
     });
   }
+  // 本地原料由完成的采集班次产出，工坊按 1:1 转化。资源名不采用世界观文案。
+  // 该命令只由镇内出勤/相约的事务调用，不暴露为通用的库存写入接口。
+  function produceLocalStock(input) {
+    return execute('produceLocalStock', input, ctx => {
+      const amount = integer(input.amount);
+      const to = stock(input.stockId, input.worldId);
+      if (amount > LOCAL_BATCH.master || !to.ownerKey.startsWith('venue:')) throw townError('INVALID_AMOUNT');
+      if (input.materialStockId) {
+        const from = stock(input.materialStockId, input.worldId);
+        if (from.ownerKey !== to.ownerKey || from.resourceKey !== 'town:raw' || to.resourceKey !== 'town:goods') {
+          throw townError('RESOURCE_MISMATCH');
+        }
+        stockChange(ctx, from, -amount);
+      } else if (to.resourceKey !== 'town:raw') {
+        throw townError('RESOURCE_MISMATCH');
+      }
+      stockChange(ctx, to, amount);
+    });
+  }
   function transfer(input) {
     return execute('transfer',input,ctx=>{
       integer(input.amount); const from=account(input.fromAccountId,input.worldId),to=account(input.toAccountId,input.worldId);
@@ -264,7 +284,7 @@ export function createEconomyService({db,clock,getWorldEpoch,getActor,consumers=
       return {count:releases.length,releases};
     });
   }
-  return {ensureAccount,ensureStock,seed,mint,burn,seedStock,transfer,transferStock,flushNotifications,releaseActive,events,
+  return {ensureAccount,ensureStock,seed,mint,burn,seedStock,produceLocalStock,transfer,transferStock,flushNotifications,releaseActive,events,
     reserve:input=>reserveAsset('money',input),reserveStock:input=>reserveAsset('stock',input),
     capture:input=>finishReservation('money','capture',input),release:input=>finishReservation('money','release',input),
     captureStock:input=>finishReservation('stock','capture',input),releaseStock:input=>finishReservation('stock','release',input),

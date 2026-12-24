@@ -35,17 +35,10 @@
       </div>
     </Transition>
 
-    <!-- 居民动态浮窗（左上角）：最新一条 NPC 活动记录，0.3s 渐入渐出；点开看全镇流水 -->
-    <Transition name="ticker-fade" mode="out-in">
-      <div
-v-if="latestActivity && initialized" :key="latestActivity.seq" class="town-activity-ticker" role="button" tabindex="0"
-        :aria-label="`居民动态：${latestActivity.name}${latestActivity.text}，点开查看全部`"
-        @click="activityPanelOpen = true" @keydown.enter="activityPanelOpen = true"
->
-        <span class="tat-name">{{ latestActivity.name }}</span>
-        <span class="tat-text">{{ latestActivity.text }}</span>
-      </div>
-    </Transition>
+    <TownStreetCues ref="streetCues" @select="followCue" />
+    <TownStreetNotice :key="streetScope" :shown="initialized && !uiLocked && !shopStage && !activityPanelOpen"
+      :notices="street.notices" :activity="latestActivity" @locate="locateResident" @feed="activityPanelOpen = true"
+      @story="openResidentStory" @meet="meetResident" />
     <!-- anchor：窗口相对小镇页面居中；挂到独立弹窗层，不与路由页面共用 Teleport 容器。 -->
     <LinsheModal v-model="activityPanelOpen" title="居民动态" anchor=".page-modal-host">
       <div class="town-activity-panel">
@@ -65,7 +58,7 @@ v-if="latestActivity && initialized" :key="latestActivity.seq" class="town-activ
       </div>
     </LinsheModal>
     <!-- 顶栏 -->
-    <div class="town-topbar">
+    <div ref="topbarEl" class="town-topbar">
       <div class="town-title-row">
         <span class="town-title">世界</span>
         <span class="town-sub">{{ mapDisplayName }}</span>
@@ -73,7 +66,8 @@ v-if="latestActivity && initialized" :key="latestActivity.seq" class="town-activ
       <div class="town-chips">
         <span v-if="weatherText" class="town-chip">{{ weatherIcon }} {{ weatherText }}</span>
         <span v-if="weather?.timeDesc" class="town-chip">{{ weather.timeDesc }}</span>
-        <span class="town-chip">{{ agents.length }} 位居民</span>
+        <linshe-button variant="chip" size="sm" :disabled="uiLocked" aria-label="查看居民动态"
+          :aria-expanded="activityPanelOpen" @click="activityPanelOpen = true">{{ agents.length }} 位居民</linshe-button>
         <span v-if="initialized" class="town-chip">长按居民可拎起</span>
         <span v-if="!connected" class="town-chip is-warn">连接中…</span>
       </div>
@@ -90,6 +84,7 @@ variant="icon" size="sm" class="town-bgm-btn"
             <path d="M5 2.905a1 1 0 0 1 .9-.995l8-.8a1 1 0 0 1 1.1.995V3L5 4V2.905z" />
           </svg>
         </linshe-button>
+        <linshe-button :variant="town.snapshot?.behaviorSchema >= 6 ? 'ghost' : 'primary'" size="sm" :disabled="uiLocked" :aria-expanded="showBehavior" @click="showBehavior = true">{{ town.snapshot?.behaviorSchema >= 6 ? (letterCount ? '生活 · ' + letterCount : '生活') : '升级生活' }}</linshe-button>
         <linshe-button variant="ghost" size="sm" :disabled="uiLocked" :aria-expanded="showBuildingFeatures" @click="openBuildingFeatures">建筑</linshe-button>
         <linshe-button variant="ghost" size="sm" :disabled="uiLocked" :aria-expanded="showWalletPanel" @click="openWalletPanel">钱袋</linshe-button>
         <linshe-button v-if="npcEncounterCount > 0" variant="ghost" size="sm" :disabled="uiLocked" @click="openTownEvents" :title="`镇上有 ${npcEncounterCount} 段进行中的奇遇`">奇遇 · {{ npcEncounterCount }}</linshe-button>
@@ -120,7 +115,7 @@ v-if="!hdActive" variant="ghost" size="sm"
     <div v-if="loaded && !initialized" class="town-empty">
       <div class="town-empty-card">
         <div class="town-empty-title">小镇还没有建成</div>
-        <p class="town-empty-desc">选一套世界观，AI 会为你生成像素素材、规划布局、送来一群小镇居民。</p>
+        <p class="town-empty-desc">选择世界观，一起规划街道、建筑和居民的日常生活。</p>
         <linshe-button variant="primary" @click="openFirstTown">初始化小镇</linshe-button>
       </div>
     </div>
@@ -223,7 +218,7 @@ v-if="!hdActive" variant="ghost" size="sm"
 v-if="chatCharacterId != null" :key="`char:${chatCharacterId}`"
           :character-id="chatCharacterId" :town-context="dialogueContext" @context-invalid="refreshDialogueWorld" :display-name="chatResident?.displayName"
           :standing-url="chatResident?.standingUrl" :avatar-url="chatResident?.avatarPath"
-          :status-line="dialogueStatusLine"
+          :status-line="dialogueStatusLine" :opening-line="openingLine"
           @open-status="openResidentStatus" @open-activity="openResidentActivity"
           :player-name="player?.displayName || '我'" @close="closeDialogue"
           @story="openResidentStory"
@@ -234,7 +229,7 @@ v-else-if="chatNpcId != null"
           :npc-id="chatNpcId" :world-id="dialogueContext?.worldId" :world-epoch="dialogueContext?.worldEpoch"
           :player-name="player?.displayName || '我'"
           :display-name="chatNpcName"
-          :status-line="dialogueStatusLine"
+          :status-line="dialogueStatusLine" :opening-line="openingLine"
           @open-status="openResidentStatus" @open-activity="openResidentActivity"
           @close="closeDialogue" @story="openResidentStory"
           @character-chat="openLinkedCharacterChat" @context-invalid="refreshDialogueWorld"
@@ -243,15 +238,19 @@ v-else-if="chatNpcId != null"
     </Transition>
     <p v-if="dialogueOpening || dialogueError || lifeMoveError || travelNotice" class="town-dialogue-notice" role="status">{{ travelNotice || lifeMoveError || dialogueError || '正在停下脚步…' }}</p>
     <TownResidentStatusModal v-model="residentStatusOpen" :name="chatResident?.displayName || chatNpcName"
-      :status="residentStatus.data" :loading="residentStatus.loading" @refresh="fetchResidentStatus" />
+      :status="residentStatus.data" :life="chatLife" :loading="residentStatus.loading" @refresh="fetchResidentStatus" />
     <TownResidentActivityModal v-model="residentActivityOpen" :name="chatResident?.displayName || chatNpcName"
-      :activity="residentActivityMerged" :loading="residentActivity.loading" />
+      :activity="residentActivityMerged" :milestones="residentActivity.milestones"
+      :memories="residentActivity.memories" :loading="residentActivity.loading" />
+    <TownBehaviorPanel :open="showBehavior" :map-id="town.snapshot?.mapId" :agents="agents" :assets="renderMap?.assets || []"
+      :local-life="town.snapshot?.localLife" @close="showBehavior = false" @saved="onBehaviorSaved" @settings="openBehaviorSettings" @locate="locateResident" @meet="meetResident" @story="openResidentStory" />
     <TownWalletPanel :open="showWalletPanel" @close="closeWalletPanel" />
     <TownBuildingFeatureConfig v-model:open="showBuildingFeatures" />
     <TownShopStage
       :open="!!shopStage" :location-key="shopStage?.locationKey || ''" :map-id="shopStage?.mapId ?? null"
       :world-id="worldScope.worldId" :world-epoch="worldScope.worldEpoch"
       :building-name="shopStage?.buildingName || ''" :feature-id="shopStage?.featureId || ''"
+      :everyday="shopLocation?.everyday" :stock="shopStock" :visitors="shopVisitors" @talk="openDialogue"
       @close="shopStage = null" @changed="onShopChanged"
     />
     <!-- 出行：镇子目录。每行一个目的地（整行热区，用 role=radio 而不是按钮），底部唯一主操作「启程」 -->
@@ -312,7 +311,7 @@ variant="icon" size="sm" title="给这座小镇改个名字" :disabled="renameBu
         </div>
       </div>
     </TownPaperPanel>
-    <TownAdminPanel :open="showAdmin" @close="showAdmin = false" @new-town="openNewTown" />
+    <TownAdminPanel ref="townAdmin" :open="showAdmin" @close="showAdmin = false" @new-town="openNewTown" />
     <TownServiceManagerHost />
     <TownInitWizard v-if="showWizard" :new-town="wizardNewTown" @close="showWizard = false" @applied="onTownApplied" />
     <!-- 出行过场：暖纸双帘 + 出行牌 + 抵达环，时序由 startTravel 驱动 -->
@@ -361,7 +360,7 @@ import * as api from '../api/index.js'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
-import { createCanvasTownRenderer } from '../town/renderers/CanvasTownRenderer.js'
+import { createCanvasTownRenderer, speechHeadroom } from '../town/renderers/CanvasTownRenderer.js'
 import { HW, HH, cellTopWorld, cellCenterWorld, worldToCell, objectRect, buildBlockedCells } from '../town/renderers/projection.js'
 import { canvasGroundImage } from '../town/renderers/groundTexture.js'
 import { adaptAgent, assetUrl } from '../town/renderers/TownSceneAdapter.js'
@@ -373,11 +372,14 @@ import LinsheSelect from '../components/ui/LinsheSelect.vue'
 import { TOWN_FOOTPRINT_OPTIONS, parseTownFootprint } from '../utils/townFootprint.js'
 import TownAssetThumb from '../components/town/TownAssetThumb.vue'
 import TownAssetManager from '../components/town/TownAssetManager.vue'
+import TownStreetCues from '../components/town/TownStreetCues.vue'
+import TownStreetNotice from '../components/town/TownStreetNotice.vue'
+import { streetLife } from '../town/streetLife.js'
 import TownNpcChat from '../components/town/TownNpcChat.vue'
 import TownCharacterChat from '../components/town/TownCharacterChat.vue'
 import TownWalletPanel from '../components/town/TownWalletPanel.vue'
 import TownPaperPanel from '../components/town/TownPaperPanel.vue'
-import TownResidentActions from '../components/town/TownResidentActions.vue'
+import TownBehaviorPanel from '../components/town/TownBehaviorPanel.vue'
 import TownResidentStatusModal from '../components/town/TownResidentStatusModal.vue'
 import TownResidentActivityModal from '../components/town/TownResidentActivityModal.vue'
 import TownCapabilityPicker from '../components/town/TownCapabilityPicker.vue'
@@ -405,6 +407,10 @@ const GROUND_ANCHOR_Y = 0.5
 
 // ── 画布与渲染状态 ──
 const viewEl = ref(null)
+const topbarEl = ref(null)
+const streetCues = ref(null)
+let topbarBottom = 0, topbarObserver = null
+let focusedResident = null
 const canvasEl = ref(null)
 const loadError = ref('')
 const resourcesReady = ref(false)
@@ -533,13 +539,20 @@ const dialogueContext = ref(null)
 const dialogueOpening = ref(false)
 const dialogueError = ref('')
 
-// ── 居民动态：对话框头部的「状态 / 动态」独立弹窗，世界页左上角信息流 ──
+// 同一份快照供地图片语、口信和对话开场使用。停下脚步后仍然能聊刚看到的事。
+const streetScope = computed(() => [town.snapshot?.worldId, town.snapshot?.worldEpoch, town.snapshot?.mapId].join('/'))
+const playerWalking = ref(false)
+const street = computed(() => streetLife(town.snapshot, playerWalking.value))
+const openingLine = ref('')
 // 当前状态直接取地图快照里的 activityText（服务端权威、随快照刷新）
+const chatLife = computed(() => town.agents.find(a => a.agentKey === chatResident.value?.agentKey)?.life || chatResident.value?.life)
 const dialogueStatusLine = computed(() => {
   const resident = chatResident.value
   if (!resident) return ''
   const live = town.agents.find(a => a.agentKey === resident.agentKey)
-  return live?.activityText || resident.activityText || '在镇上生活'
+  const text = live?.activityText || resident.activityText || '在镇上生活'
+  const life = chatLife.value
+  return [life?.memory?.attitude || life?.feeling?.label, text, openingLine.value ? '' : life?.reason].filter(Boolean).join(' · ')
 })
 // 对话框「动态」弹窗：单个居民最近 100 条行动记录（按 actorId 缓存，换人即作废）
 const residentActivity = ref({ actorId: '', entries: [], loading: false, loaded: false })
@@ -548,15 +561,17 @@ async function fetchResidentActivity() {
   if (!actorId) return
   const previous = residentActivity.value
   const keepEntries = previous.actorId === actorId ? previous.entries : []
-  residentActivity.value = { actorId, entries: keepEntries, loading: true, loaded: previous.actorId === actorId && previous.loaded }
+  const milestones = previous.actorId === actorId ? previous.milestones : []
+  const memories = previous.actorId === actorId ? previous.memories : []
+  residentActivity.value = { actorId, entries: keepEntries, milestones, memories, loading: true, loaded: previous.actorId === actorId && previous.loaded }
   try {
     const data = await api.fetchTownActorActivity(actorId, 100)
     if (chatResident.value?.actorId === actorId) {
-      residentActivity.value = { actorId, entries: data?.entries || [], loading: false, loaded: true }
+      residentActivity.value = { actorId, entries: data?.entries || [], milestones: data?.milestones || [], memories: data?.memories || [], loading: false, loaded: true }
     }
   } catch {
     if (chatResident.value?.actorId === actorId) {
-      residentActivity.value = { actorId, entries: keepEntries, loading: false, loaded: false }
+      residentActivity.value = { actorId, entries: keepEntries, milestones, memories, loading: false, loaded: false }
     }
   }
 }
@@ -575,8 +590,8 @@ function openResidentActivity() {
   if (!chatResident.value?.actorId) return
   residentStatusOpen.value = false
   residentActivityOpen.value = true
-  // 打开对话时已预取过一次；失败或还没返回时这里再要一次
-  if (!residentActivity.value.loaded && !residentActivity.value.loading) fetchResidentActivity()
+  // 打开对话后也可能刚刚达成交易或收到回音。保留上一帧列表，异步刷新本人的往来。
+  if (!residentActivity.value.loading) fetchResidentActivity()
 }
 async function fetchResidentStatus() {
   const actorId = chatResident.value?.actorId
@@ -596,11 +611,15 @@ const residentActivityMerged = computed(() => mergeActivityWithTrail(
   residentActivity.value.entries,
   town.wanderTrails?.[chatResident.value?.actorId] || [],
 ))
-// 左上角浮窗与面板共用一份全镇信息流（60s 节奏，和快照刷新同频）
+// 地图提醒与动态面板共用一份全镇信息流（60s 节奏，和快照刷新同频）
 const activityFeed = ref([])
 const activityFeedLoading = ref(false)
 const activityPanelOpen = ref(false)
-const latestActivity = computed(() => activityFeed.value[0] || null)
+const latestActivity = computed(() => {
+  const here = new Map(agents.value.filter(a => a.actorId).map(a => [a.actorId, a.displayName]))
+  const entry = activityFeed.value.find(row => here.has(row.actorId))
+  return entry ? { ...entry, name: here.get(entry.actorId) || entry.name } : null
+})
 async function refreshActivityFeed() {
   if (activityFeedLoading.value) return
   activityFeedLoading.value = true
@@ -623,6 +642,20 @@ const showWalletPanel = ref(false)
 const showBuildingFeatures = ref(false)
 // 小镇内的店铺舞台：点建筑直接进来（建筑专有 UI），不跳奇遇页也不经过居民互动面板
 const shopStage = ref(null)
+const shopLocation = computed(() => locations.value?.find(l => l.key === shopStage.value?.locationKey))
+const shopStock = computed(() => {
+  const industry = town.snapshot?.localLife?.industry
+  const venue = industry?.venues.find(v => v.key === shopStage.value?.locationKey)
+  if (!venue) return ''
+  const count = venue.kind === 'supplier' ? industry.material + ' × ' + venue.raw : industry.product + ' × ' + venue.goods
+  return count + ' · ' + venue.state + (venue.role === '售卖' ? ' · ' + industry.prices.retail + ' 金币' : '')
+})
+const shopVisitors = computed(() => {
+  const place = shopLocation.value
+  if (!place?.everyday) return []
+  return agents.value.filter(a => a.locationId === place.id && !a.path?.length && !a.sleeping
+    && Math.max(Math.abs(a.x - place.x), Math.abs(a.y - place.y)) <= (place.radius ?? 2))
+})
 function onShopChanged() { /* 货架变了：舞台下次打开会自己重读 */ }
 const lifeMoving = ref(false)
 const lifeMoveError = ref('')
@@ -656,7 +689,73 @@ const renameDraft = ref('')
 const renameBusy = ref(false)
 const renameError = ref('')
 const dialogueOpen = computed(() => chatNpcId.value != null || chatCharacterId.value != null)
-const dialogueInputBlocked = computed(() => dialogueOpen.value || dialogueOpening.value || showWalletPanel.value
+const showBehavior = ref(false)
+const letterCount = computed(() => town.snapshot?.localLife?.invitations?.length || 0)
+const townAdmin = ref(null)
+let residentPan = null
+watch(streetScope, () => {
+  showBehavior.value = false
+  residentPan = focusedResident = null
+  streetCues.value?.clear()
+})
+function followCue(key) {
+  if (uiLocked.value || shopStage.value || activityPanelOpen.value) return
+  const person = agents.value.find(a => a.agentKey === key)
+  const moment = street.value.moments.get(key)
+  if (!person || !moment) return
+  if (moment.kind === 'letter' || moment.kind === 'meet') return openResidentStory(moment.eventId)
+  openDialogue(person)
+}
+async function meetResident(eventId) {
+  const resident = agents.value.find(a => a.life?.appointment?.eventId === eventId)
+  const target = resident?.life?.appointment
+  showBehavior.value = false
+  if (!target || target.until <= Date.now() + town.serverOffset) {
+    const met = typeof eventId === 'string' && town.snapshot?.localLife?.milestones?.find(r =>
+      r.kind === 'invitation' && r.source === 'invitation:' + eventId.slice(5))
+    showTravelNotice(met ? '已经碰面了，结果记在「生活 → 人生」里' : '当前小镇没有这份待赴的约定')
+    return
+  }
+  if (target.delayed) {
+    showTravelNotice(resident.displayName + ' · ' + target.delayed + '，过一阵再赴约吧')
+    return
+  }
+  if (editing.value || traveling.value) return
+  followPlayer = true
+  const request = ++lifeMoveRequest
+  try {
+    const revision = player.value?.moveRevision
+    const result = await town.movePlayer(target.x, target.y)
+    if (disposed || request !== lifeMoveRequest) return
+    if (!result?.ok) throw new Error(result?.error || '暂时走不到约定的地方')
+    // 有些移动端切回地图时事件流还在重连，未收到这次走位才补读。
+    if (revision === player.value?.moveRevision) town.fetchState().catch(() => {})
+    showTravelNotice(target.name + ' · ' + resident.displayName + (target.ready ? '正在等你' : '会在空闲时赶来'))
+  } catch (err) {
+    if (!disposed && request === lifeMoveRequest) showTravelNotice(err.message)
+  }
+}
+function locateResident(key) {
+  const resident = agents.value.find(a => a.agentKey === key)
+  if (!resident || editing.value || traveling.value) return
+  showBehavior.value = false
+  followPlayer = false
+  residentPan = { key, x: cam.x, y: cam.y, start: performance.now() }
+  focusedResident = { key, until: residentPan.start + 8000 }
+  if (!street.value.moments.has(key) || resident.sleeping) showTravelNotice([resident.displayName, resident.activityText].filter(Boolean).join(' · '))
+  else clearTravelNotice()
+}
+function onBehaviorSaved(wasInstalled) {
+  showBehavior.value = false
+  town.fetchState().catch(() => {})
+  showTravelNotice(wasInstalled ? '生活规则已更新' : '生活规则已启用，居民有了新动静会捎来口信')
+}
+function openBehaviorSettings() {
+  showBehavior.value = false
+  townAdmin.value?.showSettings()
+  showAdmin.value = true
+}
+const dialogueInputBlocked = computed(() => showBehavior.value || dialogueOpen.value || dialogueOpening.value || showWalletPanel.value
   || showBuildingFeatures.value
   || lifeMoving.value || showTravelPanel.value || traveling.value)
 const worldScope = computed(() => ({ worldId: town.snapshot?.worldId || '', worldEpoch: town.snapshot?.worldEpoch ?? 0 }))
@@ -831,6 +930,10 @@ function agentFacing(a, pos) {
     // 两方向素材按屏幕纵向速度选择：screen dy = 16 * (dx + dy)。
     facing[a.agentKey] = pos.dx + pos.dy < 0 ? 'up' : 'down'
   }
+  if (!pos.moving) {
+    const toward = street.value.moments.get(a.agentKey)?.facing
+    if (toward && a.sprites?.[toward]) return toward
+  }
   return facing[a.agentKey] || 'down'
 }
 
@@ -987,6 +1090,7 @@ watch(() => [town.currentMapId, town.snapshot?.worldId, town.snapshot?.worldEpoc
   editing.value, showAdmin.value, showWizard.value, activityPanelOpen.value], () => cancelCarry())
 
 function onCanvasDown(e) {
+  residentPan = null
   if (dialogueInputBlocked.value || showAdmin.value || showWizard.value) return
   if (downInfo && e.pointerId !== downInfo.pointerId) { onCanvasCancel(); return }
   if (residentCarry.active || pinchDistance !== null) return
@@ -1725,16 +1829,18 @@ function drawWeatherOverlay(c, nowMs) {
 // 画布语言与 drawBubble/drawNameTag 同源（暖纸底 + 墨色文字的「质感岛」，不随主题换肤）；
 // 语义状态色不随主题（设计系统约定）。状态切换用 0.3s 渐入，避免生硬跳变。
 const venueBadgeMeta = new Map()   // key -> { status, since }
-const VENUE_STATUS_TEXT = { open: '营业中', full: '客满', stockout: '缺货' }
-const VENUE_STATUS_COLOR = { open: '#3f7d54', full: '#b07d2b', stockout: '#b5484d' }
+const VENUE_STATUS_TEXT = { open: '营业中', full: '餐位已满', stockout: '餐食售罄', closed: '歇业', expanded: '扩张中', strained: '周转吃紧', vacant: '待接班' }
+const VENUE_STATUS_COLOR = { open: '#3f7d54', full: '#b07d2b', stockout: '#b5484d', closed: '#b5484d', expanded: '#3f7d54', strained: '#b07d2b', vacant: '#b07d2b' }
 
 function venueBadgeStatus(venue) {
+  if (venue.trade?.vacant) return 'vacant'
+  if (venue.trade?.status === 'closed') return 'closed'
   if (venue.business && venue.offers?.includes('eat')) {
     if (venue.stockEmpty) return 'stockout'
     if (Number.isFinite(venue.seatsUsed) && Number.isFinite(venue.seatsTotal)
       && venue.seatsTotal > 0 && venue.seatsUsed >= venue.seatsTotal) return 'full'
   }
-  return 'open'
+  return ['expanded', 'strained'].includes(venue.trade?.status) ? venue.trade.status : 'open'
 }
 
 const buildingBadges = computed(() => {
@@ -1742,6 +1848,11 @@ const buildingBadges = computed(() => {
   const places = map?.locations?.length ? map.locations : (locations.value || [])
   const assets = new Map((map?.assets || []).map(asset => [asset.id, asset]))
   const venues = new Map((lifeVenues.value || []).map(venue => [venue.key, venue]))
+  // 居民生意与餐食座位共用原建筑名牌。平日不额外给地图堆标签。
+  for (const shop of town.snapshot?.localLife?.industry?.venues || []) {
+    if (!shop.business || shop.business.status === 'steady' && !shop.business.vacant) continue
+    venues.set(shop.key, { ...venues.get(shop.key), name: shop.name, key: shop.key, business: true, trade: shop.business })
+  }
   const covered = new Set()
   const badges = []
   for (const [index, object] of (map?.layers?.objects || []).entries()) {
@@ -1761,7 +1872,9 @@ const buildingBadges = computed(() => {
   return badges
 })
 
+const badgeBounds = []
 function drawVenueBadges(ctx, nowMs) {
+  badgeBounds.length = 0
   if (editing.value) return
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
   const seen = new Set()
@@ -1781,7 +1894,7 @@ function drawVenueBadges(ctx, nowMs) {
     const eats = venue?.offers?.includes('eat')
     const statusText = VENUE_STATUS_TEXT[status]
     const detail = status === 'open' && eats && Number.isFinite(venue.seatsUsed)
-      ? `座位 ${venue.seatsUsed}/${venue.seatsTotal ?? '?'}`
+      ? `餐位 ${venue.seatsUsed}/${venue.seatsTotal ?? '?'}`
       : statusText
     const label = detail ? `${name} · ${detail}` : name
     ctx.save()
@@ -1793,6 +1906,8 @@ function drawVenueBadges(ctx, nowMs) {
     const h = 16
     const bx = px - w / 2
     const by = py - h / 2
+    badgeBounds.push({ x: (bx - cam.x) * cam.zoom + cssW / 2, y: (by - cam.y) * cam.zoom + cssH / 2,
+      w: w * cam.zoom, h: h * cam.zoom })
     // 暖纸胶囊：亮底 + 墨色细描边（与居民名牌同一画布语言）
     ctx.beginPath()
     const r = 8
@@ -1822,6 +1937,12 @@ function drawVenueBadges(ctx, nowMs) {
   }
 }
 
+// 横屏手机上把镜头对准人物上身，给名牌和片语让出顶栏下方的位置。只影响跟随/定位，不改目标格。
+function cameraY(feetY) {
+  const space = Math.min(cssH - 82, topbarBottom + 6 + Math.max(88 * cam.zoom + 50, speechHeadroom * cam.zoom))
+  return feetY - Math.max(0, space - cssH / 2) / cam.zoom
+}
+
 function draw(nowMs) {
   rafId = 0
   if (!ctx || disposed) return
@@ -1838,17 +1959,31 @@ function draw(nowMs) {
     blockedCells = buildBlockedCells(activeScene)
     staticDirty = false
   }
+  if (residentPan) {
+    const target = agents.value.find(a => a.agentKey === residentPan.key)
+    if (followPlayer || !target || editing.value) residentPan = null
+    else {
+      const pos = agentDisplayPos(target)
+      const center = cellCenterWorld(pos.x, pos.y)
+      const t = prefersReducedMotion.value ? 1 : Math.min(1, Math.max(0, (nowMs - residentPan.start) / 300))
+      const ratio = 1 - (1 - t) ** 3
+      cam.x = residentPan.x + (center.x - residentPan.x) * ratio
+      cam.y = residentPan.y + (cameraY(center.y) - residentPan.y) * ratio
+      if (t === 1) residentPan = null
+    }
+  }
   if (player.value && followPlayer && !editing.value) {
     const pos = agentDisplayPos(player.value)
     const center = cellCenterWorld(pos.x, pos.y)
     cam.x += (center.x - cam.x) * 0.08
-    cam.y += (center.y - cam.y) * 0.08
+    cam.y += (cameraY(center.y) - cam.y) * 0.08
   }
   const frames = editing.value ? [] : [...agents.value, ...(player.value ? [player.value] : [])]
     .filter(a => !carryState.value || carryState.value.phase === 'starting' || a.actorId !== carryState.value.agent.actorId).map(a => {
     const pos = agentDisplayPos(a)
-    return adaptAgent(a, pos, agentFacing(a, pos), nowMs)
+    return adaptAgent(a, pos, agentFacing(a, pos), nowMs, prefersReducedMotion.value)
   })
+  playerWalking.value = !!frames.find(f => f.agent.agentKey === 'me')?.pos.moving
   const interactionActorKeys = ['me', hoverAgentKey.value,
     chatResident.value?.actorId].filter(Boolean)
   if (hdRenderer) {
@@ -1866,7 +2001,8 @@ function draw(nowMs) {
     ctx.save()
     ctx.translate(cssW / 2, cssH / 2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y)
     ctx.imageSmoothingEnabled = false
-    canvasRenderer.draw(ctx, frames, nowMs, { labelsOnly: true, hover: hoverAgentKey.value })
+    canvasRenderer.draw(ctx, frames, nowMs, { labelsOnly: true, hover: hoverAgentKey.value,
+      top: cam.y + (topbarBottom + 6 - cssH / 2) / cam.zoom })
     drawVenueBadges(ctx, nowMs)
     if (editing.value) drawEditorOverlays(ctx)
     ctx.restore()
@@ -1876,6 +2012,14 @@ function draw(nowMs) {
     ctx.fillText(hdActive.value ? (loaded.value ? '这片土地还在等待它的故事…' : '正在唤醒这个世界…') : 'HD2D 渲染不可用，请点击重试', cssW / 2, cssH / 2)
   }
   drawWeatherOverlay(ctx, nowMs)
+  if (m && hdActive.value && resourcesReady.value && street.value.moments.size && !uiLocked.value && !shopStage.value
+    && !activityPanelOpen.value && !dragging.value && pinchDistance === null && !document.hidden) {
+    const focus = hoverAgentKey.value || (nowMs < focusedResident?.until ? focusedResident.key : null)
+    streetCues.value?.draw(ctx, frames, street.value.moments, {
+      cam, width: cssW, height: cssH, top: topbarBottom + 6, badges: badgeBounds, now: nowMs,
+      focus, reduced: prefersReducedMotion.value,
+    })
+  } else streetCues.value?.clear()
   if (carryState.value && hdRenderer) {
     refreshCarryColors()
     drawResidentCarry(ctx, carryState.value, {
@@ -1909,7 +2053,7 @@ function centerCamera() {
   cam.x = center.x
   cam.y = center.y
   cam.zoom = player.value ? (cssW < 600 ? 1.15 : 1.5) : Math.min(1.5, Math.max(0.5, Math.min(cssW / ((m.cols + m.rows) * HW), cssH / ((m.cols + m.rows) * HH))))
-  if (player.value) { const p = cellCenterWorld(player.value.x, player.value.y); cam.x = p.x; cam.y = p.y }
+  if (player.value) { const p = cellCenterWorld(player.value.x, player.value.y); cam.x = p.x; cam.y = cameraY(p.y) }
   followPlayer = true
 }
 
@@ -2047,6 +2191,10 @@ onMounted(async () => {
   relayout()
   resizeObserver = new ResizeObserver(() => relayout())
   resizeObserver.observe(viewEl.value)
+  topbarObserver = new ResizeObserver(() => {
+    topbarBottom = topbarEl.value ? topbarEl.value.offsetTop + topbarEl.value.offsetHeight : 0
+  })
+  topbarObserver.observe(topbarEl.value)
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
@@ -2055,9 +2203,18 @@ onMounted(async () => {
   refreshNpcEncounters()
   encounterTimer = window.setInterval(refreshNpcEncounters, 60000)
   await prepareWorldResources()
+  const isLetter = typeof route.query.outing === 'string' && /^life:[1-9]\d*$/.test(route.query.outing)
+  const eventId = isLetter ? route.query.outing : Number(route.query.outing)
+  if (!disposed && (isLetter || (Number.isSafeInteger(eventId) && eventId > 0))) {
+    const query = { ...route.query }
+    delete query.outing
+    router.replace({ query })
+    await meetResident(eventId)
+  }
 })
 
 onBeforeUnmount(() => {
+  api.leaveTownPage()
   cancelCarry(); clearTimeout(carryNoticeTimer)
   disposed = true; rendererEpoch++
   clearInterval(refreshActivityTimer)
@@ -2076,6 +2233,7 @@ onBeforeUnmount(() => {
   if (rafId) cancelAnimationFrame(rafId)
   rafId = 0
   if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null }
+  topbarObserver?.disconnect()
   document.removeEventListener('visibilitychange', onVisibility)
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
@@ -2097,6 +2255,7 @@ async function openDialogue(resident) {
   if (resident?.agentKey === 'me' || resident?.kind === 'player') return
   if (showWalletPanel.value || lifeMoving.value) return
   const request = ++dialogueRequest
+  const thought = street.value.moments.get(resident.agentKey)
   dialogueOpening.value = true
   dialogueError.value = ''
   try {
@@ -2107,6 +2266,7 @@ async function openDialogue(resident) {
     // 对话框一打开就把对方也停在原地：闲聊、奇遇都就地面对面，不用再等TA走完这段路
     await holdDialogueResident(resident)
     dialogueContext.value = { worldId: town.snapshot?.worldId, worldEpoch: town.snapshot?.worldEpoch, actorId: resident.actorId }
+    openingLine.value = resident.sleeping ? '' : thought?.line || ''
     chatResident.value = resident
     // 换人即作废上一位的缓存数据，避免新对话框首帧显示成别人的状态/动态
     residentActivity.value = { actorId: resident.actorId, entries: [], loading: false, loaded: false }
@@ -2209,8 +2369,12 @@ function openTownEvents() {
   closeDialogue()
   router.push({ path: '/events' })
 }
-function openResidentStory(eventId) {
-  closeDialogue()
+async function openResidentStory(eventId) {
+  const leaving = showBehavior.value || dialogueOpen.value
+  showBehavior.value = false
+  if (dialogueOpen.value) closeDialogue()
+  if (leaving) await new Promise(resolve => setTimeout(resolve, 300))
+  if (disposed || showBehavior.value || dialogueOpen.value || dialogueOpening.value) return
   router.push({ path: '/events', query: { event: String(eventId) } })
 }
 
@@ -2449,7 +2613,7 @@ async function startTravel() {
 .travel-rename-input { width: 100%; min-width: 0; }
 .travel-actions { display: flex; justify-content: flex-end; }
 .travel-go { min-width: 120px; }
-.npc-stage { position: absolute; inset: 0; z-index: 60; overflow: clip; }
+.npc-stage { container: town-dialogue / size; position: absolute; inset: 0; z-index: 60; overflow: clip; }
 .npc-stage-enter-active, .npc-stage-leave-active { transition: opacity .3s ease; }
 .npc-stage-enter-active :deep(.td-portraits figure),
 .npc-stage-leave-active :deep(.td-portraits figure),
@@ -2523,37 +2687,6 @@ async function startTravel() {
 .town-canvas.is-panning { cursor: grabbing; }
 /* 过场期间画布彻底交出去：不接指针、不给悬停光标（输入闸门在 dialogueInputBlocked） */
 .town-canvas.is-traveling { pointer-events: none; cursor: default; }
-
-/* ── 居民动态浮窗（左上角）：与顶栏同款暖纸质感岛，状态更新 0.3s 渐入渐出 ── */
-.town-activity-ticker {
-  position: absolute;
-  left: 14px;
-  top: 14px;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: min(46%, 430px);
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(252, 250, 247, 0.92);
-  border: 1px solid rgba(232, 221, 208, 0.8);
-  box-shadow: 0 2px 6px rgba(90, 70, 50, 0.12);
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: transform var(--dur-fast, .16s) var(--ease-standard, ease), box-shadow var(--dur-fast, .16s) var(--ease-standard, ease);
-}
-.town-activity-ticker:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(90, 70, 50, 0.16); }
-.town-activity-ticker:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tat-name { flex: none; font-weight: 600; }
-.tat-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .78; }
-.ticker-fade-enter-active, .ticker-fade-leave-active {
-  transition: opacity .3s var(--ease-standard, ease), transform .3s var(--ease-standard, ease);
-}
-.ticker-fade-enter-from { opacity: 0; transform: translateY(-6px); }
-.ticker-fade-leave-to { opacity: 0; transform: translateY(4px); }
 
 /* 动态面板：暖纸列表（复用主题文字色） */
 .town-activity-panel { display: grid; gap: 8px; }
@@ -2653,10 +2786,11 @@ async function startTravel() {
   gap: 14px;
   padding: 8px 16px;
   flex-wrap: wrap;
-  background: rgba(252, 250, 247, 0.92);
-  border: 1px solid rgba(232, 221, 208, 0.8);
+  box-sizing: border-box;
+  background: var(--dialogue-paper);
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
-  box-shadow: 0 2px 12px rgba(54, 42, 38, 0.08);
+  box-shadow: var(--shadow-sm);
   max-width: calc(100% - 24px);
 }
 
@@ -2666,12 +2800,12 @@ async function startTravel() {
 .town-sub { font-size: 11px; color: var(--text-secondary); }
 
 /* 天气 / 时段 / 人数始终平铺成一行，空间不够时整组换行，不在内部折行 */
-.town-chips { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.town-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .town-chip {
   font-size: 11px;
   color: var(--text-primary);
-  background: rgba(240, 236, 232, 0.85);
+  background: var(--bg-sunken);
   border-radius: 999px;
   padding: 3px 9px;
   white-space: nowrap;
@@ -2695,9 +2829,11 @@ async function startTravel() {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+@container town-world (max-width: 930px) {
+  .town-topbar { gap: 6px 10px; justify-content: center; padding: 6px 12px; }
+}
 @container town-world (max-width: 700px) {
   .town-topbar { width: calc(100% - 24px); box-sizing: border-box; gap: 6px; }
-  .town-activity-ticker { top: 84px; max-width: 62%; }
   .town-topbar-actions { width: 100%; flex-wrap: wrap; }
   /* 顶栏在此宽度会折成两行，编辑动作卡下移避让 */
   .town-edit-actions { top: 96px; }
@@ -3005,10 +3141,10 @@ async function startTravel() {
 }
 
 .town-modal-enter-active,
-.town-modal-leave-active { transition: opacity 0.2s ease; }
+.town-modal-leave-active { transition: opacity 0.3s ease; }
 
 .town-modal-enter-active .town-card,
-.town-modal-leave-active .town-card { transition: transform 0.2s ease; }
+.town-modal-leave-active .town-card { transition: transform 0.3s ease; }
 
 .town-modal-enter-from,
 .town-modal-leave-to { opacity: 0; }

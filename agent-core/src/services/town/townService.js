@@ -1,23 +1,6 @@
-import { chatWithPreset } from '../presets/narrative.js';
 /**
- * AI 小镇核心服务（v2：瓦片地图 + 轻量 NPC + 角色 opt-in）
- *
- * 分层（详见 ai-town-plan.md v2）：
- *   L0 确定性模拟：NPC 作息 FSM / 入住角色日程投影 → A* 寻路 → 服务端权威推进（无 LLM）
- *   L1 规则触发：  相遇判定、玩家靠近问候（本地模板）、天气/时段修正（无 LLM）。
- *                  M0 起相遇收尾由规则结算结构化事实（townEncounterOutcome）：结果代码 +
- *                  模板摘要 + 经历事件同一事务落库，与地图聚焦/自动 LLM 解耦——后台图、
- *                  零模型都照常沉淀经历；相遇扫描因此属于世界逻辑，对所有图运行。
- *   L2 LLM 事件：  相遇对话、相遇摘要润色（polished_summary）、批量状态短语（独立串行队列，
- *                  永不挤占聊天）由 config.features.townAutoLLM 统一控制，且只在聚焦图消耗：
- *                  关闭或无观看时这些演出跳过，但相遇仍发生并按规则结算；玩家主动发起的
- *                  NPC 交谈与互动奇遇不受影响，仍由 config.features.townLLM 决定。
- *   L3 经历入账：  相遇规则结算入账为 town.encounter.happened 事件 → townExperienceService
- *                  仅沉淀双方小镇经历，不写角色长期记忆；NPC 对话历史由 townNpcService 落库
- *
- * 状态原则：服务端权威 + 内存为准；坐标只在换目标/换活动时落库，
- * 进程重启后由「作息/日程 + 当前时刻」重建（town_agent_state 仅是恢复快照）。
- * 居民身份：agentKey = 'npc:{id}'（轻量居民）| 'char:{id}'（入住角色）；玩家恒为 'me'。
+ * 多地图模拟与相遇完全本地运行。玩家固定为 me，居民使用 npc:{id} 或 char:{id}。
+ * 显式发起的创作与对话受 townAIService 约束，模拟时钟不发起模型请求。
  */
 import { playerRouteStart, applyPlayerRoute } from './playerMovement.js';
 import { advanceAgentPosition } from './agentMovement.js';
@@ -34,17 +17,20 @@ import { maintainTownLife, getTownLifeRuntime } from './townEconomyRuntime.js';
 import { createTownEventService } from './townEventService.js';
 import { TOWN_EXPERIENCE_CONSUMER } from './townExperienceService.js';
 import { settleEncounterOutcome, templateEncounterSummary, encounterScanRandom, pairEncounterFactor } from './townEncounterOutcome.js';
-import { createTownNeedsService } from './townNeedsService.js';
+import { createTownNeedsService, describeTownMood } from './townNeedsService.js';
 import { createTownRelationshipService, relationshipEncounterFactor } from './townRelationshipService.js';
 import { createTownBusinessService } from './townBusinessService.js';
 import { createTownGoalService } from './townGoalService.js';
 import { createTownDirectorService } from './townDirectorService.js';
 import { pickIdleLifeAction } from './townDecisionService.js';
 import { listLifeVenues } from './townAffordanceService.js';
+import { getMapBehavior } from './townBehaviorPlan.js';
+import { EVERYDAY_ACTIONS, activePeriods, placeMotive } from './townBehaviorRules.js';
+import { activityRestriction } from './townWorldRules.js';
+import { createTownLocalLife } from './townLocalLife.js';
+import { townAIUsage } from './townAIService.js';
 import { getDb } from '../../db/index.js';
 import { config } from '../../config.js';
-import { chatSync } from '../../llm/llm-client.js';
-import { chatSync as chatWithLorebook } from '../lorebook/runtime.js';
 import { getCurrentActivity, isSleeping } from '../scheduleManager.js';
 import { getTimeLight, getSeason } from '../timeLight.js';
 import { createTownWeatherFacts } from './townWeatherFacts.js';
@@ -68,7 +54,6 @@ import {
 /**
  * 世界级共享状态：与具体地图无关，多图并存时也只有一份。
  * - 玩家整局只有一个身份，`playerMapId` 是聚焦口径的权威来源
- * - `llmChain` 全局串行：多张图不会同时打模型
  */
 const shared = {
   world: null,
@@ -79,7 +64,7 @@ const shared = {
   playerMapId: null,
   player: null,        // { agentKey:'me', displayName, x, y, path, speed, moveStartedAt, sprites }
   playerRevision: 0,   // 场景修订号：出行等关键场景变更时递增，客户端据此丢弃迟到结果
-  llmChain: Promise.resolve(),  // L2 串行队列：同一时刻最多一个 LLM 调用在跑
+
 };
 
 /** mapId -> 该地图的运行实例；字段与原单图状态同构 */
@@ -95,6 +80,7 @@ function createRuntimeState({ mapId = null, map = null, locations = [], matcher 
     matcher,
     agents: new Map(),   // agentKey -> agent
     meta: new Map(),     // agentKey -> { agentKey, kind, refId, displayName, personaPrompt, avatarPath, sprites }
+    behavior: null, localLife: null,
     lifeVenues: [],      // M2：本图生活供给目录 [{key, offers, x, y}]（hydrate 时按显式配置推导）
     relationships: new Set(),   // 'min:max'（有 relationship_text 的角色无向对）
     moods: new Map(),    // charId -> { valence, arousal, dominantEmotion, updatedAt }
@@ -131,7 +117,7 @@ function withRuntime(rt, fn) {
   }
 }
 
-/** 玩家所在地图的运行实例（多图里唯一允许产生 LLM 演出的那一张） */
+/** 玩家所在地图的运行实例 */
 function focusedRuntime() {
   return shared.playerMapId == null ? null : runtimes.get(shared.playerMapId) || null;
 }
@@ -168,22 +154,6 @@ function decodeAgentId(n) {
 
 function pairKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
-}
-
-function stripJsonFence(content) {
-  if (!content) return '';
-  return String(content)
-    .replace(/^\s*```(?:json)?\s*/i, '')
-    .replace(/\s*```\s*$/, '')
-    .trim();
-}
-
-function safeJsonParse(content) {
-  try {
-    return JSON.parse(stripJsonFence(content));
-  } catch {
-    return null;
-  }
 }
 
 function chebyshev(a, b) {
@@ -253,8 +223,7 @@ function isRaining() {
 
 // ── 世界页在线状态 ──
 // 前端 TownView 挂载期间定期打点（POST /town/viewer/heartbeat）；超过 TTL 没有心跳
-// 即视为无人观看。相遇对话、环境奇遇升级、批量状态气泡都属于「给人看」的 LLM 消耗，
-// 无人观看时 tick 跳过它们，页面回来自动恢复。
+// 即视为无人观看。聚焦图额外展示本地气泡。
 const VIEWER_TTL_MS = 45_000;
 let lastViewerSeenAt = 0;
 
@@ -268,8 +237,6 @@ export function hasTownViewers() {
 
 /**
  * 聚焦闸门：玩家在这张图上，而且小镇页面在线（viewer 心跳未过期）。
- * 只有聚焦图才产生 LLM 演出（相遇对话/摘要、状态气泡、环境奇遇、镇民朋友圈）；
- * 后台图照常走位、上下班、结算与维护，只是不花模型钱。
  */
 export function isMapFocused(mapId) {
   return shared.running && mapId != null && shared.playerMapId === mapId && hasTownViewers();
@@ -534,6 +501,42 @@ function syncRuntimeWorld(rt) {
   rt.world = shared.world;
 }
 
+function bindMapBehavior(rt) {
+  rt.behavior = getMapBehavior(rt.mapId, { assets: rt.map.assetsById, grid: rt.map.walkGrid });
+  rt.localLife = rt.behavior?.schema >= 2 ? createTownLocalLife({ rt, db: getDb(), needs: townNeeds(),
+    goals: townGoals(), relationships: townRelationships(), business: townBusiness(), economyConfig: config.town.economy, localTime: townLocalTime }) : null;
+  const homes = new Set(rt.behavior?.homes.map(h => h.id));
+  rt.lifeVenues = listLifeVenues(rt.locations.map(loc => homes.has(loc.id) ? { ...loc, kind: 'home' } : loc));
+  for (const venue of rt.lifeVenues) {
+    const location = rt.locations.find(l => l.key === venue.key);
+    if (location?.kind === 'home' || homes.has(location?.id)) venue.homeId = location.id;
+  }
+}
+
+/** 原地切换配置。保留位置、路径和进行中的交谈，并由模拟器在下一拍重新校验目标。 */
+export function refreshMapBehavior(mapId) {
+  const rt = runtimes.get(mapId);
+  if (!rt?.map) return;
+  withRuntime(rt, () => {
+    bindMapBehavior(rt);
+    for (const agent of rt.agents.values()) {
+      if (agent.kind === 'npc') refreshNpcRoutine(agent.refId);
+      agent.lifePlan = null;
+      agent.unreachable = null;
+    }
+    broadcastTownStateUpdated({ reason: 'behavior_updated' });
+  });
+}
+
+function lifeTarget(key, agent) {
+  return state.behavior?.anchors.get(key) || (agent?.lifePlan?.label && state.localLife?.homePlace?.(agent, key))
+    || state.locations.find(l => l.key === key);
+}
+
+function activityLocation(id) {
+  return id < 0 ? state.behavior?.places.find(p => p.id === id) : state.locations.find(l => l.id === id);
+}
+
 /** 装载某张图的场景内容：地点、成员、关系、冷却、心情与模拟引擎 */
 function hydrateRuntime(assets = listAssets({})) {
   const db = getDb();
@@ -550,8 +553,7 @@ function hydrateRuntime(assets = listAssets({})) {
     : [];
   rt.matcher = buildLocationMatcher(rt.locations);
   rt.spriteAssets = assets;
-  // M2：本图生活供给目录（只认 business_kind/kind 显式配置，不从名字猜）
-  rt.lifeVenues = listLifeVenues(rt.locations);
+  bindMapBehavior(rt);
 
   // actor registry 决定唯一实体；邀请后沿用原 NPC 的身份与位置（按所在图过滤）
   synchronizeMembership();
@@ -726,9 +728,10 @@ function initializeSimulation() {
     clock: createTownClock({ timeZone: config.town.timeZone || 'Asia/Shanghai' }),
     leaseMs: Math.max(180000, config.town.tickSeconds * 3000),
     readActorFacts: readSimulationFacts,
+    resolveStation: (actorId, target) => state.localLife?.station?.(actorId, target),
     moveToTarget: ({ actor, action, target, nowUtcMs }) => {
       const agent = state.agents.get(actor?.agentKey);
-      const loc = state.locations.find(l => l.key === target);
+      const loc = lifeTarget(target, agent);
       if (!agent || !loc || action.worldEpoch !== state.world?.epoch) return { status: 'unreachable' };
       if (agent.simulationMoveId === action.id && (agent.path || agent.targetLocId === loc.id)) return { status: 'moving' };
       const success = assignTarget(agent, loc, nowUtcMs, { strictRadius: true });
@@ -755,6 +758,14 @@ function reconcileSimulationScope() {
 
 function tickTownSimulation(nowUtcMs = null) {
   const scope = reconcileSimulationScope();
+  if (state.behavior) {
+    const now = nowUtcMs ?? Date.now();
+    if (!state.behavior.weather || now - state.behavior.weather.sampledAt >= 30000) {
+      state.behavior.weather = readTownWeather(now);
+    }
+    try { state.localLife?.tick(now); }
+    catch (err) { console.warn('[town] 居民生活更新失败', err?.message || err); }
+  }
   // 只推进本图的 actor：多图共享同一个世界账本，不按图过滤的话，
   // 别的图读不到本图 agent（allowsAction=false），会把本图刚启动的动作取消掉
   const results = state.simulation?.tick({ actorIds: [...scope] }) || { actors: [] };
@@ -767,6 +778,7 @@ function lifeRecoveryEffects(type) {
   if (type === 'life_eat') return { satiety: cfg.eatSatiety };
   if (type === 'life_read') return { fun: cfg.readFun };
   if (type === 'life_sit') return { comfort: cfg.sitComfort, energy: cfg.sitEnergy };
+  if (type?.startsWith('life_')) return EVERYDAY_ACTIONS[type.slice(5)]?.effects || null;
   return null;
 }
 
@@ -778,7 +790,7 @@ function maintainBusinessPass(now) {
   const world = state.world;
   if (!world || !state.map) return;
   for (const venue of state.lifeVenues) {
-    if (!venue.business || !venue.offers.includes('eat')) continue;
+    if (!venue.business || !venue.offers.includes('eat') || state.localLife?.closed(venue.key)) continue;
     try {
       townBusiness().procureStock({ worldId: world.worldId, worldEpoch: world.epoch,
         mapId: state.mapId, venueKey: venue.key, nowUtcMs: now });
@@ -805,7 +817,8 @@ function maintainGoalPass(now) {
         jobText: agent.kind === 'npc'
           ? getDb().prepare('SELECT job FROM town_npcs WHERE id = ?').get(agent.refId)?.job || '' : '',
       });
-      const hasWorkplace = agent.kind === 'npc'
+      const resident = state.behavior?.residents.get(agent.agentKey);
+      const hasWorkplace = state.behavior?.schema >= 3 && resident ? !!resident.workplaceKey : agent.kind === 'npc'
         ? !!getDb().prepare('SELECT workplace_key FROM town_npcs WHERE id = ? AND workplace_key IS NOT NULL').get(agent.refId)
         : false;
       agent.hasWorkplaceCache = hasWorkplace;
@@ -855,14 +868,14 @@ function maintainDirectorDetection(now, world) {
 
   // ── 检测 1：经营性餐食场所库存见底 ──
   for (const venue of state.lifeVenues) {
-    if (!venue.business || !venue.offers.includes('eat')) continue;
+    if (!venue.business || !venue.offers.includes('eat') || state.localLife?.closed(venue.key)) continue;
     const stock = townBusiness().ensureVenueStock({ worldId: world.worldId, worldEpoch: world.epoch,
       mapId: state.mapId, venueKey: venue.key });
     const quantity = getDb().prepare('SELECT quantity FROM town_resource_stocks WHERE stock_id = ?').get(stock.stockId)?.quantity ?? 0;
     const repeatKey = `stockout:${state.mapId}:${venue.key}:${day}`;
     if (quantity <= 0) {
       const venueName = state.locations.find(l => l.key === venue.key)?.name || venue.key;
-      const ownerNpcId = getDb().prepare('SELECT id FROM town_npcs WHERE workplace_key = ?').get(venue.key)?.id ?? null;
+      const ownerNpcId = getDb().prepare('SELECT id FROM town_npcs WHERE map_id = ? AND workplace_key = ?').get(state.mapId, venue.key)?.id ?? null;
       director.propose({ worldId: world.worldId, repeatKey, kind: 'stockout', mapId: state.mapId,
         payload: { venueKey: venue.key, venueName, ownerNpcId, locationKey: venue.key,
           prompt: `镇上的${venueName}食材见底了，能不能帮忙想想办法？` }, nowUtcMs: now });
@@ -916,6 +929,17 @@ function settleActionNeedEffects(results, nowUtcMs = null) {
   for (const result of results) {
     const action = result?.action;
     if (!action?.id || !result.actorId) continue;
+    const atWork = action.type === 'work_shift' && state.behavior?.schema >= 5;
+    if ((atWork || (action.payload?.activity && action.type.startsWith('life_'))) && ['running','completed'].includes(action.phase)) {
+      try {
+        const host = findAgentByActorId(result.actorId);
+        // 开张和求教可以在当班的店里打个照面。只结算邀约，不提前结束班次或重复发薪。
+        if (!atWork || host?.lifeInvitation?.duringShift) settleOuting(host, action, appliedAt);
+      } catch (err) {
+        // 赴约是附加效果，不能阻断本次动作和其他居民的需求、工资结算。
+        console.warn('[town] 赴约记录更新失败', err?.message || err);
+      }
+    }
     if (result.reason === 'completed') {
       let effects = null;
       let sourceKey = null;
@@ -937,36 +961,46 @@ function settleActionNeedEffects(results, nowUtcMs = null) {
           console.warn('[town] action need recovery failed:', err?.message || err);
         }
       }
+      if (state.localLife && action.payload?.activity) {
+        try { state.localLife.finish(findAgentByActorId(result.actorId), action, appliedAt); }
+        catch (err) { console.warn('[town] 本地活动结算失败', err?.message || err); }
+      }
       // M4 经营结算：work_shift 出勤 → 场所发工资；life_eat → 居民付餐费（余额不足走免费公共餐食）。
       // 都以动作 id 为来源键，只结算一次。
+      let workProgress = state.behavior?.schema >= 3 ? null : 'work';
+      let trained = false;
       if (state.map && action.target && (action.type === 'work_shift' || action.type === 'life_eat')) {
         try {
           if (action.type === 'work_shift') {
-            const wage = townBusiness().payWageFromVenue({ worldId: world.worldId, worldEpoch: world.epoch,
-              mapId: state.mapId, venueKey: action.target, actorId: result.actorId,
-              actionId: action.id, nowUtcMs: appliedAt });
+            const wage = state.localLife
+              ? state.localLife.work(findAgentByActorId(result.actorId), action, appliedAt)
+              : townBusiness().payWageFromVenue({ worldId: world.worldId, worldEpoch: world.epoch,
+                mapId: state.mapId, venueKey: action.target, actorId: result.actorId,
+                actionId: action.id, nowUtcMs: appliedAt });
             // M5：工资到账推进「攒零花钱」目标（与工资同一来源键，不重复计入）
-            if (wage === 'paid') {
+            if (wage?.status) { workProgress = 'work'; trained = wage.trained; }
+            if (wage === 'paid' || wage?.status === 'paid') {
               townGoals().applyProgress({ worldId: world.worldId, actorId: result.actorId,
-                sourceKey: `wage:${action.id}`, kind: 'wage', amount: config.town.economy.wagePerShift,
+                sourceKey: `wage:${action.id}`, kind: 'wage', amount: wage?.amount ?? config.town.economy.wagePerShift,
                 nowUtcMs: appliedAt, localDay: Math.floor(appliedAt / 86400000) });
             }
-          } else {
-            townBusiness().chargeMeal({ worldId: world.worldId, worldEpoch: world.epoch,
+          } else if (!state.localLife?.closed(action.target) && state.lifeVenues.some(v => v.key === action.target && v.business && v.offers.includes('eat'))) {
+            const meal = townBusiness().chargeMeal({ worldId: world.worldId, worldEpoch: world.epoch,
               mapId: state.mapId, venueKey: action.target, actorId: result.actorId,
               actionId: action.id, nowUtcMs: appliedAt });
+            if (meal === 'paid') state.localLife?.meal(action, result.actorId, appliedAt);
           }
         } catch (err) {
           console.warn('[town] business settlement failed:', err?.message || err);
         }
       }
       // M5：目标/技能进度从已结算事实消费（来源键与动作绑定，不重复计入）
-      const progressKind = action.type === 'work_shift' ? 'work'
-        : action.type === 'life_read' ? 'read' : action.type === 'life_eat' ? 'eat' : null;
+      const progressKind = action.type === 'work_shift' ? workProgress
+        : ({ life_read: 'read', life_eat: 'eat', life_practice: 'practice', life_tend: 'tend' })[action.type];
       if (progressKind) {
         try {
           townGoals().applyProgress({ worldId: world.worldId, actorId: result.actorId,
-            sourceKey: `${action.type}:${action.id}`, kind: progressKind, amount: 1,
+            sourceKey: `${action.type}:${action.id}`, kind: progressKind, amount: 1, trained,
             nowUtcMs: appliedAt, localDay: Math.floor(appliedAt / 86400000) });
         } catch (err) {
           console.warn('[town] goal progress failed:', err?.message || err);
@@ -979,9 +1013,14 @@ function settleActionNeedEffects(results, nowUtcMs = null) {
       continue;
     }
     // 生活计划的目标连续不可达：放弃该计划（失败也有后续，不死循环重试同一目标）
-    if (result.reason === 'PATH_UNREACHABLE' && action.type === 'move_to') {
+    if ((result.reason === 'PATH_UNREACHABLE' || result.reason === 'RESOURCE_BUSY') && action.type === 'move_to') {
       const agent = findAgentByActorId(result.actorId);
       if (agent?.lifePlan?.target === action.target) {
+        if (agent.lifePlan.label) {
+          (agent.unreachable ??= new Map()).set(action.target, appliedAt + 10 * 60_000);
+          agent.lifePlan = null;
+          continue;
+        }
         agent.lifePlanFailures = (agent.lifePlanFailures ?? 0) + 1;
         if (agent.lifePlanFailures >= config.town.life.maxMoveFailures) {
           agent.lifePlan = null;
@@ -1022,20 +1061,29 @@ const TERMINAL_ACTION_PHASES = new Set(['completed', 'cancelled', 'failed']);
  * town_actions 是持续增长的意图日志（百万行量级），必须走 town_actions_life_active
  * 部分索引而非全前缀扫描；再按 world+2.5s TTL 记忆化——它只喂决策评分，滞后一拍无害，
  * 否则每个空闲居民每次模拟拍都要全量聚合一次，事件循环会被持续堵死。 */
-let lifeOccupancyCache = null; // { worldId, worldEpoch, at, map }
 function lifeVenueOccupancy(world) {
   const nowMs = Date.now();
-  if (lifeOccupancyCache && lifeOccupancyCache.worldId === world.worldId
-    && lifeOccupancyCache.worldEpoch === world.epoch && nowMs - lifeOccupancyCache.at < 2500) {
-    return lifeOccupancyCache.map;
-  }
-  const map = getDb().prepare(`SELECT target, count(*) n FROM town_actions
+  if (state.lifeOccupancyCache && nowMs - state.lifeOccupancyCache.at < 2500) return state.lifeOccupancyCache.map;
+  const map = Object.create(null);
+  const active = getDb().prepare(`SELECT actor_id, target FROM town_actions
     WHERE world_id = ? AND world_epoch = ? AND type IN ('life_eat','life_read','life_sit')
-    AND status IN ('reserved','running') AND target IS NOT NULL GROUP BY target`)
-    .all(world.worldId, world.epoch)
-    .reduce((map, row) => (map[row.target] = row.n, map), {});
-  lifeOccupancyCache = { worldId: world.worldId, worldEpoch: world.epoch, at: nowMs, map };
+    AND status IN ('reserved','running') AND target IS NOT NULL`).all(world.worldId, world.epoch);
+  for (const row of active) {
+    if (state.simulationActorIds.has(row.actor_id)) map[row.target] = (map[row.target] || 0) + 1;
+  }
+  state.lifeOccupancyCache = { at: nowMs, map };
   return map;
+}
+
+function everydaySeats(agent) {
+  const seats = new Map();
+  for (const other of state.agents.values()) {
+    const plan = other.lifePlan;
+    if (other === agent || !plan?.label || !Number.isInteger(plan.seat)) continue;
+    if (!seats.has(plan.target)) seats.set(plan.target, new Set());
+    seats.get(plan.target).add(plan.seat);
+  }
+  return seats;
 }
 
 /**
@@ -1043,30 +1091,59 @@ function lifeVenueOccupancy(world) {
  * 滞回带内保留现计划（防相邻 tick 换目标抖动）；移动连续失败达到上限则放弃，
  * 交还游走/等待逻辑（失败也有后续，不死循环重试同一目标）。
  */
-function pickLifePlan(agent, nowUtcMs) {
+function pickLifePlan(agent, nowUtcMs, lastEveryday) {
   const world = state.world;
   if (!world || !agent.actorId || !state.map) { agent.lifePlan = null; return null; }
   const needs = townNeeds();
   const current = agent.lifePlan ?? null;
+  const resident = state.behavior?.residents.get(agent.agentKey);
+  const seats = state.behavior && everydaySeats(agent);
+  const occupancy = { ...lifeVenueOccupancy(world) };
+  for (const [key, used] of seats || []) occupancy[key] = (occupancy[key] || 0) + used.size;
   // 需求快照：读上一次结算的游标值（settleMapNeeds 在 tick 末尾推进，恰好一拍滞后）
-  const needsSnapshot = needs.getNeeds(world.worldId, agent.actorId, nowUtcMs) ?? undefined;
-  const profile = needs.getProfiles(world.worldId, [agent.actorId]).get(agent.actorId);
+  const needsSnapshot = needs.getNeeds(world.worldId, agent.actorId, nowUtcMs)
+    ?? needs.settleNeeds(world.worldId, agent.actorId, nowUtcMs);
+  const profile = agent.profileCache ?? needs.getProfiles(world.worldId, [agent.actorId]).get(agent.actorId);
   let decision = null;
   try {
+    let venues = state.behavior ? state.lifeVenues.filter(v => !v.homeId || v.homeId === resident?.homeId) : state.lifeVenues;
+    if (state.behavior?.schema >= 4) venues = venues.filter(v => !v.business || !state.localLife?.closed(v.key));
+    // 手头紧时优先回自己家吃，始终保留吃饭的去处。
+    const budget = state.localLife?.budget?.(agent);
+    if (budget?.atHome && venues.some(v => v.homeId && v.offers.includes('eat'))) {
+      venues = venues.filter(v => !v.business || !v.offers.includes('eat'));
+    }
     decision = pickIdleLifeAction({
       needs: needsSnapshot, personality: profile?.personality, interests: profile?.interests,
-      venues: state.lifeVenues, position: { x: agent.x ?? 0, y: agent.y ?? 0 },
+      venues,
+      behavior: state.behavior && { places: state.behavior.places, customs: state.behavior.customs,
+        profile: resident, group: resident?.groupInfo, weather: state.behavior.weather,
+        ...state.localLife?.motives(agent, nowUtcMs),
+        last: lastEveryday?.mapId === state.mapId ? lastEveryday : null, blocked: agent.unreachable,
+        invitation: currentAppointment(agent, nowUtcMs) ? agent.lifeInvitation : null },
+      position: { x: agent.x ?? 0, y: agent.y ?? 0 },
       current, config: config.town.life, nowUtcMs,
-      occupancy: lifeVenueOccupancy(world),
+      occupancy,
       goalBias: townGoals().getDecisionBias(world.worldId, agent.actorId),
       worldSeed: world.seed, actorId: agent.actorId,
     });
+    if (agent.freeForHome && (!currentAppointment(agent, nowUtcMs) || agent.lifeInvitation.resumeAt > nowUtcMs)
+      && decision?.action !== 'eat') {
+      decision = state.localLife?.homePlan(agent, nowUtcMs, needsSnapshot, seats) || decision;
+    }
   } catch (err) {
     console.warn('[town] life decision failed:', err?.message || err);
   }
   if (decision) {
     if (!current || current.target !== decision.target) agent.lifePlanFailures = 0;
-    agent.lifePlan = { action: decision.action, target: decision.target };
+    const plan = { ...decision };
+    delete plan.candidates;
+    if (plan.label) {
+      const taken = seats.get(plan.target);
+      plan.seat = 0;
+      while (taken?.has(plan.seat)) plan.seat++;
+    }
+    agent.lifePlan = plan;
     agent.lifePlanDecidedAt = nowUtcMs;
   } else {
     // 无决策 = 滞回带已退出且无新候选，或本就空闲：清空计划，交还游走/等待
@@ -1075,29 +1152,67 @@ function pickLifePlan(agent, nowUtcMs) {
   return agent.lifePlan;
 }
 
-function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const agent = state.agents.get(actor.agentKey);
+// 旧向导常把整天的活动都挂在店里。仅凭地点推断的当班，完成实际班次后可在两段工作之间
+// 去见已经到场的玩家。明确的工作段、角色日程、休息、在办的事和世界观限制始终优先。
+function visitBetweenShifts(agent, target, action, now, lastEveryday) {
+  const invitation = agent.lifeInvitation;
+  const continuing = action?.payload?.activity?.mapId === state.mapId && state.localLife?.confirmedVisit(agent, action, now);
+  if (!continuing && (!invitation?.lifeId || invitation.resumeAt > now || !state.localLife?.workedHereToday?.(agent, target, now))) return;
+  const place = continuing ? state.behavior.anchors.get(action.target) : currentAppointment(agent, now);
+  if (!place || (target === place.key && invitation?.duringShift) || blockedActivity(agent, place)) return;
+  if (action && !TERMINAL_ACTION_PHASES.has(action.phase)) {
+    const data = action.payload?.activity;
+    if (data?.mapId === state.mapId && data.action === place.action && action.target === place.key
+      && data.seat < place.seats) return { ...data, target: place.key, minutes: place.minutes };
+    return;
+  }
+  if (!state.player || state.player.path?.length || chebyshev(state.player, place) > place.radius) return;
+  const plan = pickLifePlan(agent, now, lastEveryday);
+  if (plan?.invited && plan.target === place.key) return plan;
+}
+
+function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action, lastEveryday }) {
+  const agent = state.agents.get(actor.agentKey);
+  const resident = state.behavior?.residents.get(actor.agentKey);
+  const occupied = agent && (isChatHeld(agent, nowUtcMs) || agent.encounterId !== null);
+  let free = false, breakVisit = null;
   let intent = 'wait', loc = null, target = null, scheduleKey = 'idle', sleeping = false, hasOriginalTask = false;
   if (agent) {
     advanceAgent(agent, nowUtcMs);
+    // 只从已经完成的动作取近况。失败的尝试、路过和未赴的约定不算经历。
+    agent.lastEveryday = lastEveryday?.mapId === state.mapId ? lastEveryday : null;
     if (agent.kind === 'npc') {
       const slot = getRoutineSlot(agent, nowUtcMs);
       hasOriginalTask = !!slot;
       const npcRow = getDb().prepare('SELECT home_location_id, workplace_key FROM town_npcs WHERE id = ?').get(agent.refId);
-      const home = npcRow?.home_location_id;
+      const home = resident ? resident.homeId : npcRow?.home_location_id;
       loc = slot?.locationKey === 'home' ? state.locations.find(l => l.id === home) : locationFromKey(slot?.locationKey);
       target = loc?.key || (slot?.locationKey !== 'home' ? slot?.locationKey : null) || null;
       scheduleKey = slot ? JSON.stringify([slot.start, slot.end, slot.locationKey, slot.actionType || null]) : 'idle';
       // 职业地点/动作标签是结构化配置；不从 activityText 猜测已工作。
-      // 岗位判定（工作接线的权威来源是 town_npcs.workplace_key）：作息段就在绑定岗位上，
-      // 或作息段地点与绑定岗位是同类经营场所（LLM 作息常指同类的另一家分店）→ 明确在岗。
-      const workplaceKey = npcRow?.workplace_key || null;
+      // 长期转行只改变镇内出勤。原登记岗位仍是店主权限的依据。
+      const workplaceKey = state.behavior?.schema >= 3 && resident ? resident.workplaceKey : npcRow?.workplace_key || null;
       const workplaceKind = workplaceKey
         ? state.locations.find(l => l.key === workplaceKey)?.businessKind || null : null;
       const slotKind = loc?.businessKind && loc.businessKind !== 'none' ? loc.businessKind : null;
       const atWork = !!target && (target === workplaceKey
-        || (!!workplaceKind && workplaceKind !== 'none' && slotKind === workplaceKind));
-      intent = slot?.actionType === 'work_shift' || atWork ? 'work'
-        : slot?.actionType === 'rest' || slot?.sleeping === true ? 'rest' : 'wait';
+        || (!(state.behavior?.schema >= 4 && resident) && !!workplaceKind && workplaceKind !== 'none' && slotKind === workplaceKind));
+      // 老向导把住址写成店铺，夜间的睡眠段也标在店里。只校正运行时目标，保留原始日程。
+      const oldSleep = resident && !slot?.actionType && slot?.sleeping == null
+        && /睡觉|熟睡|入睡|睡眠|安睡|就寝|入梦|入眠|安寝/.test(slot?.activity || '');
+      const resting = slot?.actionType === 'rest' || slot?.sleeping === true || oldSleep
+        || (slot?.locationKey === 'home' && /睡|就寝|入梦/.test(slot.activity || ''));
+      if (resting && home && (slot?.locationKey === 'home'
+        || state.behavior?.schema >= 3 && resident?.homeId !== npcRow?.home_location_id
+        || oldSleep && (slot.locationKey === workplaceKey || slot.locationKey === npcRow?.workplace_key))) {
+        loc = state.locations.find(l => l.id === home);
+        target = loc?.key || null;
+      }
+      intent = resting ? 'rest' : target && (slot?.actionType === 'work_shift' || atWork) ? 'work' : 'wait';
+      if (intent === 'work' && !slot?.actionType && !occupied && (agent.lifeInvitation?.lifeId || action?.payload?.activity)) {
+        breakVisit = visitBetweenShifts(agent, target, action, nowUtcMs, lastEveryday);
+        if (breakVisit) intent = 'wait';
+      }
       sleeping = intent === 'rest';
       agent.activityText = slot?.activity || '在镇上休息';
       agent.strollTextAllowed = !slot;
@@ -1106,28 +1221,15 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
         // 但明确岗位（work_shift 作息段/工作地点绑定）钉在工作地点——经营依赖人在岗，
         // 闲逛与生活计划不得劫持工作时间（§5.2 明确工作优先于自由时间决策）。
         const localMinute = townLocalTime(nowUtcMs).minuteOfDay;
-        if (!slot && !agent.traits?.nightOwl && (localMinute >= 23 * 60 || localMinute < 6 * 60)) {
-          // 深夜无作息的居民回家睡觉（有作息的居民夜里由睡觉段接管）
+        // 原有日程优先。只为缺睡眠段的旧档补夜间休息，避免把已早起的居民送回家。
+        const fallbackSleep = !resident || (agent.routine?.length && resident.rhythm === 'regular'
+          && !agent.routine.some(s => s?.sleeping === true || s?.actionType === 'rest'));
+        if (!slot && !agent.traits?.nightOwl && fallbackSleep && (localMinute >= 23 * 60 || localMinute < 6 * 60)) {
           const homeLoc = state.locations.find(l => l.id === home);
           if (homeLoc) { loc = homeLoc; target = homeLoc.key; intent = 'rest'; sleeping = true; agent.activityText = '睡得正香'; }
-        } else if (intent === 'work') {
-          // 明确岗位：保持在工作地点
-        } else {
-          // M2：空闲（wait）时先问生活决策（吃/读/落座，带滞回）。生活动作在飞时锚定
-          // 在飞意图不重跑决策（防占用/需求游标的拍间抖动把在飞 move_to 打成 SCHEDULE_CHANGED）
-          const busyLife = action && agent.lifePlan && action.target === agent.lifePlan.target
-            && !TERMINAL_ACTION_PHASES.has(action.phase);
-          const lifePlan = busyLife ? agent.lifePlan : pickLifePlan(agent, nowUtcMs);
-          const lifeLoc = lifePlan ? state.locations.find(l => l.key === lifePlan.target) : null;
-          if (lifePlan && lifeLoc) {
-            loc = lifeLoc; target = lifeLoc.key; intent = 'wait';
-            scheduleKey = `life:${lifePlan.action}:${lifePlan.target}`;
-            agent.activityText = LIFE_ACTIVITY_TEXT[lifePlan.action] || agent.activityText;
-          } else {
-            // 自然走动改由演出层驱动（maintainStrollPass）：facts 保持未承诺空闲——
-            // 游走是纯显示效果，wait 规则按 idle.committed 拒绝，不产生 town_actions 行
-            loc = null; target = null; scheduleKey = 'idle';
-          }
+        } else if (intent !== 'work') {
+          free = true;
+          loc = null; target = null; scheduleKey = 'idle';
         }
       }
     } else {
@@ -1135,7 +1237,7 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
       const sleep = isSleeping(agent.refId, date);
       const activity = getCurrentActivity(agent.refId, date);
       sleeping = !!sleep.sleeping || activity?.replyDelay === -1;
-      loc = sleeping ? getHomeLocation(agent.refId) : state.matcher(activity?.location);
+      loc = sleeping ? (state.locations.find(l => l.id === resident?.homeId) || getHomeLocation(agent.refId)) : state.matcher(activity?.location);
       const scheduled = !!activity?.startTime;
       hasOriginalTask = sleeping || !isIdleScheduleActivity(activity);
       agent.strollTextAllowed = !scheduled;
@@ -1148,21 +1250,59 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
       // 入驻角色：没在睡觉、日程也没把人钉到镇内地点时，同样在镇上到处走动。
       // 日程醒着的角色（当前时段有安排且非睡眠档）深夜也照常游走，否则会被深夜闸门整夜冻在原地
       if (!sleeping && intent === 'wait' && !loc) {
-        // M2：日程没安排的生活动作优先于单纯闲逛（同 NPC 口径，尊重滞回）
         agent.strollAllowNight = !!activity && activity.replyDelay !== -1;
-        const busyLife = action && agent.lifePlan && action.target === agent.lifePlan.target
-          && !TERMINAL_ACTION_PHASES.has(action.phase);
-        const lifePlan = busyLife ? agent.lifePlan : pickLifePlan(agent, nowUtcMs);
-        const lifeLoc = lifePlan ? state.locations.find(l => l.key === lifePlan.target) : null;
-        if (lifePlan && lifeLoc) {
-          loc = lifeLoc; target = lifeLoc.key;
-          scheduleKey = `life:${lifePlan.action}:${lifePlan.target}`;
-          agent.activityText = LIFE_ACTIVITY_TEXT[lifePlan.action] || agent.activityText;
-        } else {
-          // 同 NPC：自然走动由演出层驱动（maintainStrollPass），facts 保持未承诺空闲，
-          // 不产生 town_actions 行
-          loc = null; target = null;
-        }
+        free = !hasOriginalTask;
+      }
+    }
+    if (free && agent.kind === 'char' && state.localLife?.routine && resident?.workplaceKey) {
+      const slot = getRoutineSlot(agent, nowUtcMs);
+      if (slot?.actionType === 'work_shift' && (loc = locationFromKey(slot.locationKey))) {
+        free = false;
+        intent = 'work';
+        target = loc.key;
+        scheduleKey = JSON.stringify([slot.start, slot.end, target, 'work_shift']);
+      }
+    }
+    // 居民生意歇业期间释放当班时段，仍保留睡眠、外部角色本身的约定与可供街坊碰面的公共地点。
+    if (intent === 'work' && state.localLife?.closed(target) && (agent.kind === 'npc' || !hasOriginalTask)) {
+      agent.activityText = loc.name + '歇业，今天得空';
+      intent = 'wait';
+      free = true;
+      loc = null;
+      target = null;
+      scheduleKey = 'idle';
+    }
+    // 旧向导常把全天都写成叙事作息。沿用宿主的空闲判定，让下班散步时段也能回家相聚。
+    // 外部角色日程、当班、睡眠、交谈和已接受的邀请仍优先。
+    agent.freeForHome = free && !occupied;
+    if (intent === 'work' && loc && state.behavior?.schema >= 3 && target === resident?.workplaceKey) {
+      const title = state.localLife.careerTitle(agent);
+      scheduleKey += ':station:' + (state.localLife.station?.(agent.actorId, target)?.seat ?? 0);
+      const onSite = !agent.path && chebyshev(agent, loc) <= (loc.radius ?? 2);
+      agent.activityText = (onSite ? '在' : '正去') + loc.name + '当班' + (title ? ' · ' + title : '');
+      agent.strollTextAllowed = false;
+    }
+    // 明确作息、工作、对话和相遇都可抢占生活计划。移动与就位使用相同的活动快照。
+    if (!free || occupied) {
+      agent.lifePlan = null;
+    } else {
+      const data = action?.payload?.activity;
+      const anchor = data && (state.behavior?.anchors.get(action.target) || state.localLife?.homePlace?.(agent, action.target));
+      const active = action && !TERMINAL_ACTION_PHASES.has(action.phase);
+      if (agent.lifePlan?.label && (!anchor || anchor.action !== agent.lifePlan.action
+        || blockedActivity(agent, anchor))) agent.lifePlan = null;
+      if (active && anchor && !blockedActivity(agent, anchor) && data.mapId === state.mapId && data.action === anchor.action && data.seat < anchor.seats) {
+        agent.lifePlan = { ...data, target: action.target, minutes: anchor.minutes };
+      }
+      const held = active && agent.lifePlan && action.target === agent.lifePlan.target;
+      if (breakVisit && !held) agent.lifePlan = breakVisit;
+      const life = held || breakVisit ? agent.lifePlan : pickLifePlan(agent, nowUtcMs, lastEveryday);
+      const destination = life && lifeTarget(life.target, agent);
+      if (destination) {
+        loc = destination; target = life.target;
+        scheduleKey = `life:${life.action}:${target}`;
+        agent.activityText = life.label || LIFE_ACTIVITY_TEXT[life.action] || agent.activityText;
+        agent.strollTextAllowed = false;
       }
     }
     agent.sleeping = sleeping;
@@ -1177,7 +1317,11 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
   const needsSnapshot = state.world
     ? townNeeds().getNeeds(state.world.worldId, actor.actorId, nowUtcMs) : null;
   const lifePlan = agent?.lifePlan ?? null;
-  const lifeDurationMin = lifePlan ? config.town.life.durationsMin[lifePlan.action] : null;
+  const lifeDurationMin = lifePlan?.minutes ?? config.town.life.durationsMin[lifePlan?.action];
+  if (arrived && (lifePlan?.label || intent === 'work')) agent.targetLocId = loc.id;
+  if (lifePlan?.label && loc) {
+    agent.activityText = (arrived ? '在' : '正去') + loc.name + ' · ' + lifePlan.label;
+  }
   const facts = { actorId: actor.actorId, worldEpoch, intent, scheduleKey, target,
     targetExists: target === null || !!loc, arrived, locationKey: arrived ? target : null,
     allowsAction: !!agent && actor.participating && agent.encounterId === null && !isChatHeld(agent, nowUtcMs)
@@ -1186,7 +1330,9 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
     idleCommitted: target !== null,
     needsSatiety: needsSnapshot?.satiety, needsEnergy: needsSnapshot?.energy, needsSocial: needsSnapshot?.social,
     needsFun: needsSnapshot?.fun, needsComfort: needsSnapshot?.comfort, needsSecurity: needsSnapshot?.security,
-    lifeAction: lifePlan?.action ?? '', lifeTarget: lifePlan?.target ?? null };
+    lifeAction: lifePlan?.action ?? '', lifeTarget: lifePlan?.target ?? null,
+    lifeLabel: lifePlan?.label, lifeReason: lifePlan?.reason, lifeLocation: lifePlan?.locationName,
+    lifeSeat: lifePlan?.seat, lifeMapId: state.mapId };
   const enriched = facts;
   if (!agent || hasOriginalTask
       || !enriched.allowsAction || enriched.intent !== 'wait' || enriched.target !== null
@@ -1200,7 +1346,8 @@ function readSimulationFacts(actor, { worldEpoch, nowUtcMs, action }) {  const a
     : db.prepare('SELECT home_location_id FROM town_characters WHERE character_id=? AND town_enabled=1').get(agent.refId);
   const homeRow = binding?.home_location_id ? db.prepare("SELECT id,key FROM town_locations WHERE id=? AND map_id=? AND kind='home'")
     .get(binding.home_location_id, state.map?.id) : null;
-  const home = state.locations.find(place => place.id === homeRow?.id && place.key === homeRow.key && place.kind === 'home');
+  const residence = state.behavior?.homes.find(h => h.id === resident?.homeId);
+  const home = residence ? { ...residence, kind: 'home' } : state.locations.find(place => place.id === homeRow?.id && place.key === homeRow.key && place.kind === 'home');
   if (!home) return enriched;
   const shelter = createTownWeatherShelter({ db }).enrich({ actor,
     scope: { worldId: state.world.worldId, worldEpoch }, facts: enriched, weather: readTownWeather(nowUtcMs),
@@ -1332,11 +1479,27 @@ function advancePlayer(now) {
   }
 }
 
+// 赴约时让后出发的人给先出发的人留地方。等角地图上 x-y 相同的两格会前后遮住。
+// 只在场所原有的可达格中选择。狭窄门口没有第二格时，仍允许双方到场。
+function availableLifeCell(place, partner) {
+  const free = p => !state.occupied.has(p.x + ',' + p.y);
+  const target = partner?.path?.at(-1) ?? partner;
+  if (!target || chebyshev(target, place) > place.radius) return place.cells.find(free);
+  const cells = place.cells.filter(free);
+  const separation = p => Math.abs((p.x - target.x) - (p.y - target.y));
+  return cells.find(p => separation(p) === 2 && chebyshev(p, target) <= 2)
+    || cells.find(p => separation(p) > 0)
+    || cells.find(p => chebyshev(p, target) > 0)
+    || cells[0];
+}
+
 function assignTarget(agent, loc, now, { strictRadius = false } = {}) {
   if (!state.map || now < (agent.pathRetryAt || 0)) return false;
   const oldSlot = agent.slotKey;
   if (oldSlot && state.occupied.get(oldSlot) === agent.agentKey) state.occupied.delete(oldSlot);
-  const cell = pickStandingCell(state.map.walkGrid, state.occupied, { x: loc.x, y: loc.y }, loc.radius);
+  const partner = agent.lifeInvitation && currentAppointment(agent, now)?.key === loc.key ? state.player : null;
+  const cell = loc.cells ? availableLifeCell(loc, partner)
+    : pickStandingCell(state.map.walkGrid, state.occupied, { x: loc.x, y: loc.y }, loc.radius);
   const start = agent.x == null || agent.y == null
     ? (cell && { from: cell, cell, prefix: [], startedAt: now }) : playerRouteStart(agent, now);
   const tail = cell && start
@@ -1384,7 +1547,9 @@ function isChatHeld(agent, now = Date.now()) {
 // ── 居民驱动：NPC 作息 / 入住角色日程投影 ──
 
 function getRoutineSlot(agent, now) {
-  return findRoutineSlot(agent.routine, now, {
+  const fallback = state.behavior?.residents.get(agent.agentKey)?.routine;
+  const effective = state.localLife?.routine?.(agent);
+  return findRoutineSlot(effective || (agent.routine?.length ? agent.routine : fallback), now, {
     timeZone: config.town.timeZone || 'Asia/Shanghai', offsetMinutes: agent.traits?.nightOwl ? 90 : 0,
   });
 }
@@ -1410,6 +1575,11 @@ const strollHash = (key, seed) => {
  * 雨天原地歇脚让位给避雨，深夜安静（nightOwl 特质或日程醒着的入驻角色除外）；
  * 正在前往/脚下的地点不重选，保证每个桶都真的迈步；
  * 到站后停留 TOWN_STROLL_REST_MS 再启程。供演出层 maintainStrollPass 消费。 */
+function blockedActivity(agent, place, behavior = state.behavior) {
+  const rules = behavior?.residents.get(agent.agentKey)?.needs;
+  return place && rules?.length ? activityRestriction(rules, place, activePeriods(behavior.weather)) : '';
+}
+
 function pickStrollLocation(agent, nowUtcMs, { allowNight = false } = {}) {
   if (isRaining()) return null;
   const localMinute = townLocalTime(nowUtcMs).minuteOfDay;
@@ -1426,7 +1596,7 @@ function pickStrollLocation(agent, nowUtcMs, { allowNight = false } = {}) {
   // 到站停留中：原地不动，等 restUntil 过了再选下一个目的地
   if (Number.isSafeInteger(agent.stroll.restUntil) && nowUtcMs < agent.stroll.restUntil) return null;
   const candidates = state.locations.filter(l => l.kind !== 'home' && Number.isInteger(l.x) && Number.isInteger(l.y)
-    && l.id !== agent.targetLocId
+    && l.id !== agent.targetLocId && !blockedActivity(agent, state.behavior?.anchors.get(l.key))
     && Math.max(Math.abs(l.x - agent.x), Math.abs(l.y - agent.y)) > (l.radius ?? 2));
   const targetKey = candidates.length ? candidates[strollHash(agent.agentKey, bucket) % candidates.length].key : null;
   agent.stroll = { bucket, targetKey };
@@ -1475,19 +1645,31 @@ const GREETINGS = [
   '{player}，要来{loc}坐坐吗？',
 ];
 
+// 同一帧接下来的路过问候和偶遇不能覆盖赴约回应。
+function acknowledgeVisit(agent, text, now, action) {
+  // 两人正一起活动时，不再拉其中一方加入随机偶遇。到期即恢复，不延长排班或工作。
+  if (action.payload?.activity && action.phase === 'running') {
+    agent.visitUntil = action.dueAt;
+    agent.visitLocation = agent.targetLocId;
+  }
+  agent.bubble = { text, until: now + 8000, outing: true };
+  state.pairCooldown.set(pairKey(agent.agentKey, 'me'), now + 5 * 60_000);
+  broadcastTownBubble({ charId: agent.agentKey, text, ttl: 8 });
+}
+
 function playerNearbyReactions(now) {
   if (!state.player || !state.map) return;
   for (const agent of state.agents.values()) {
     if (agent.kind !== 'npc' || agent.sleeping || agent.presence === 'off_town' || agent.encounterId !== null || isChatHeld(agent, now)) continue;
-    if (agent.x === null || agent.path !== null) continue;
+    if (agent.x === null || agent.path !== null || agent.bubble?.until > now) continue;
     if (chebyshev(agent, state.player) > 1) continue;
     const key = pairKey(agent.agentKey, 'me');
     if ((state.pairCooldown.get(key) ?? 0) > now) continue;
 
     const meta = state.meta.get(agent.agentKey);
     if (!meta) continue;
-    const loc = state.locations.find(l => l.id === agent.targetLocId);
-    const tpl = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+    const loc = activityLocation(agent.targetLocId);
+    const tpl = state.localLife?.greeting(agent, now) || GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
     const text = tpl
       .replaceAll('{player}', state.player.displayName)
       .replaceAll('{loc}', loc?.name || '店里');
@@ -1508,6 +1690,8 @@ function scanEncounters(now) {
   for (const agent of state.agents.values()) {
     if (agent.encounterId !== null || isChatHeld(agent, now) || agent.sleeping || agent.presence === 'off_town') continue;
     if (agent.path !== null || agent.targetLocId === null) continue;
+    if ((agent.bubble?.outing && agent.bubble.until > now)
+      || (agent.visitUntil > now && agent.visitLocation === agent.targetLocId)) continue;
     if (agent.x === null || agent.y === null) continue;
     if (!groups.has(agent.targetLocId)) groups.set(agent.targetLocId, []);
     groups.get(agent.targetLocId).push(agent);
@@ -1519,7 +1703,7 @@ function scanEncounters(now) {
   let startedThisTick = 0;
   for (const [locId, members] of groups) {
     if (members.length < 2) continue;
-    const loc = state.locations.find(l => l.id === locId);
+    const loc = activityLocation(locId);
     if (!loc) continue;
     for (let i = 0; i < members.length && startedThisTick === 0 && state.encounters.size < config.town.maxActiveEncounters; i++) {
       for (let j = i + 1; j < members.length && startedThisTick === 0; j++) {
@@ -1561,7 +1745,9 @@ function scanEncounters(now) {
           pair: key,
           bucket: Math.floor(now / 60_000),
         });
-        if (draw < prob) {
+        if (a.lifePlan?.action === 'gather' || b.lifePlan?.action === 'gather') prob = Math.max(prob, 0.55);
+        // 共同活动和街头偶遇共用同一对居民的间隔，避免刚分开又被旧相遇系统拉回去加一次好感。
+        if (draw < prob && (!state.localLife || state.localLife.canChat(a, b, now))) {
           startEncounter(a, b, loc, now);
           startedThisTick++;
         }
@@ -1575,7 +1761,7 @@ function startEncounter(a, b, loc, now) {
   const db = getDb();
   const result = db.prepare(
     'INSERT INTO town_encounters (map_id, char_a, char_b, location_id, status) VALUES (?, ?, ?, ?, ?)'
-  ).run(state.map.id, encodeAgentId(a.agentKey), encodeAgentId(b.agentKey), loc.id, 'chatting');
+  ).run(state.map.id, encodeAgentId(a.agentKey), encodeAgentId(b.agentKey), loc.prop ? null : loc.id, 'chatting');
 
   const enc = {
     generation: state.generation,
@@ -1584,7 +1770,7 @@ function startEncounter(a, b, loc, now) {
     locationId: loc.id, location: loc,
     messages: [],
     startedAt: now,
-    endAt: Infinity,
+    endAt: now + 45_000,
     timeouts: [],
   };
   state.encounters.set(enc.id, enc);
@@ -1603,7 +1789,30 @@ function startEncounter(a, b, loc, now) {
   const nameB = state.meta.get(b.agentKey)?.displayName || b.agentKey;
   console.log(`[town] encounter #${enc.id}: ${nameA} × ${nameB} @ ${loc.name}`);
 
-  enqueueLlm(() => runEncounterDialogue(enc));
+  // 初见只照面。见过后才有寒暄，熟人会驻足长谈，不依赖模型消息条数。
+  const actorA = state.meta.get(a.agentKey)?.actorId;
+  const actorB = state.meta.get(b.agentKey)?.actorId;
+  const rel = actorA && actorB && townRelationships().getRelationship(state.world.worldId, actorA, actorB);
+  if (rel?.familiarity > 0 && rel.conflict < 50) {
+    enc.resultCode = rel.familiarity >= 15 ? 'chat' : 'brief_chat';
+    enc.endAt = now + (enc.resultCode === 'chat' ? 120_000 : 60_000);
+    const greetings = {
+      warm: ['这里暖和多了。', '往里挪挪，一起吧。'],
+      cool: ['这里有风，要歇会儿吗？', '好，等凉快一点再走。'],
+      gather: ['正想找个人说说话。', '我刚好有空。'],
+      practice: ['刚才那一步是怎么做的？', '来，我慢一点再做一次。'],
+      tend: ['这几天又长高了。', '上回你来的时候还小呢。'],
+      style: ['你觉得哪种更衬我？', '要不看看另一款？'],
+      listen: ['最近镇上有什么新鲜事？', '我也正打算来听听。'],
+    };
+    const activity = state.behavior?.anchors.get(loc.key);
+    const lines = greetings[activity?.action] || (enc.resultCode === 'chat'
+      ? ['你也常来这里吗？', '是啊，偶尔会来走走。'] : ['又见面了！', '今天也顺利呀。']);
+    for (const [i, agent] of [a, b].entries()) {
+      agent.bubble = { text: lines[i], until: now + 8_000 };
+      broadcastTownBubble({ charId: agent.agentKey, text: lines[i], ttl: 8 });
+    }
+  }
 }
 
 function endEncounter(enc, now) {
@@ -1621,18 +1830,9 @@ function endEncounter(enc, now) {
   state.pairCooldown.set(pairKey(enc.a, enc.b), now + config.town.encounterCooldownHours * 3600_000);
 
   // M0 规则结算先行：结构化结果 + 模板摘要 + 经历事件在同一事务落库；
-  // 广播与 LLM 润色是表现，在事务提交后才执行。失败时行保持 chatting，重启由
-  // closeStaleEncounters 保守恢复，不会出现「已结束但没结算」的事实缺口。
   settleEncounterFacts(enc, now);
   broadcastTownEncounterEnd({ id: enc.id });
 
-  if (enc.messages.length > 0) {
-    // 相遇摘要润色是「给人看」的表现：只在聚焦图消耗 LLM；
-    // 非聚焦图/零模型的相遇已经在上面按规则结算完毕。
-    if (isMapFocused(state.mapId)) {
-      enqueueLlm(() => runEncounterSummary(enc));
-    }
-  }
 }
 
 /** 相遇收尾的规则结算：结果代码 + 模板摘要 + 经历事件，单事务原子落库。 */
@@ -1643,7 +1843,7 @@ function settleEncounterFacts(enc, now) {
     const metaB = state.meta.get(enc.b);
     const endUtcMs = Number.isFinite(enc.endAt) ? Math.min(enc.endAt, now) : now;
     const outcome = settleEncounterOutcome({
-      messageCount: enc.messages.length,
+      resultCode: enc.resultCode ?? 'silent_pass',
       durationMs: Math.max(0, endUtcMs - enc.startedAt),
       nowUtcMs: now,
     });
@@ -1660,7 +1860,9 @@ function settleEncounterFacts(enc, now) {
         WHERE id = ?`)
         .run(new Date(now).toISOString().slice(0, 19).replace('T', ' '), summary, JSON.stringify(outcome), enc.id);
       const actorIds = appendEncounterExperience(enc, summary, outcome, now);
-      applyEncounterNeedEffects(state.world?.worldId, actorIds, enc.id, outcome, now);
+      if (!actorIds) return;
+      const sharedActivity = state.localLife?.meeting(enc, now);
+      applyEncounterNeedEffects(state.world?.worldId, actorIds, enc.id, outcome, now, sharedActivity);
     })();
   } catch (err) {
     console.warn('[town] encounter settlement failed:', err?.message || err);
@@ -1671,7 +1873,7 @@ function settleEncounterFacts(enc, now) {
  * 相遇的需求反馈（M1 闭环之一）：社交需求按结果代码恢复，愉快交谈留下一条
  * 有来源的心情影响项。以 encounter:{id} 为来源键，同一相遇只生效一次。
  */
-function applyEncounterNeedEffects(worldId, actorIds, encounterId, outcome, nowUtcMs) {
+function applyEncounterNeedEffects(worldId, actorIds, encounterId, outcome, nowUtcMs, sharedActivity = false) {
   if (!worldId || !actorIds || actorIds.length !== 2) return;
   const cfg = config.town.needs.recovery;
   const social = cfg.encounterSocial[outcome.resultCode] ?? 0;
@@ -1690,7 +1892,8 @@ function applyEncounterNeedEffects(worldId, actorIds, encounterId, outcome, nowU
   const socialCfg = config.town.social;
   const relEffects = {
     familiarity: socialCfg.familiarityPerOutcome[outcome.resultCode] ?? 0,
-    affection: socialCfg.affectionPerOutcome[outcome.resultCode] ?? 0,
+    // 同一次相聚已按本地礼俗结算过好感，基础相遇只补熟悉度。
+    affection: sharedActivity ? 0 : socialCfg.affectionPerOutcome[outcome.resultCode] ?? 0,
   };
   if (relEffects.familiarity > 0 || relEffects.affection > 0) {
     try {
@@ -1716,184 +1919,6 @@ function applyEncounterNeedEffects(worldId, actorIds, encounterId, outcome, nowU
 function expireEncounters(now) {
   for (const enc of [...state.encounters.values()]) {
     if (now >= enc.endAt) endEncounter(enc, now);
-  }
-}
-
-// ── L2 LLM 事件 ──
-
-/** 串行队列：小镇 LLM 永远一次只有一单，独立于聊天/后台任务池 */
-/**
- * L2 串行队列：同一时刻最多一个 LLM 调用在跑（多图共用一条链）。
- * 任务绑定提交时的运行实例，排队期间即使用户切图，结果也只写回原来那张图。
- */
-function enqueueLlm(fn, rt = state) {
-  const runtime = rt || EMPTY_RUNTIME;
-  const generation = runtime.generation;
-  shared.llmChain = shared.llmChain.then(() => {
-    if (generation !== runtime.generation) return;
-    return withRuntime(runtime, () => fn());
-  }).catch(err => {
-    console.warn('[town] llm task failed:', err?.message || err);
-  });
-  return shared.llmChain;
-}
-
-function personaLine(agentKey) {
-  const meta = state.meta.get(agentKey);
-  if (!meta) return '';
-  if (meta.kind === 'npc') return `${meta.displayName}：${meta.personaPrompt || '（神秘居民，性格开朗）'}`;
-  // 相遇文字聊天沿用角色人格；生图外观组装仅用于下面的素材生成入口。
-  return `${meta.displayName}：${meta.basePrompt || meta.shortPrompt || ''}`;
-}
-
-async function runEncounterDialogue(enc) {
-  if (enc.generation !== state.generation || state.encounters.get(enc.id) !== enc) return;
-  // 相遇对话是演出：只在聚焦图消耗模型。后台图/关闭自动 LLM 时静默相遇，
-  // 由规则结算收尾（扫描本身已与演出解耦，所有图都会发生相遇）。
-  if (!config.features.townLLM || !config.features.townAutoLLM || !isMapFocused(state.mapId)) {
-    enc.endAt = Date.now() + 45_000;
-    return;
-  }
-  const metaA = state.meta.get(enc.a);
-  const metaB = state.meta.get(enc.b);
-  if (!metaA || !metaB) {
-    enc.endAt = Date.now() + 30_000;
-    return;
-  }
-
-  const weather = getWeatherNote();
-  const relLine = (metaA.kind === 'char' && metaB.kind === 'char')
-    ? describeRelationship(metaA.refId, metaB.refId, metaA, metaB)
-    : '';
-  const activityLine = (agentKey) => {
-    const agent = state.agents.get(agentKey);
-    const meta = state.meta.get(agentKey);
-    if (!agent || !meta) return '';
-    const loc = state.locations.find(l => l.id === agent.targetLocId);
-    return `${meta.displayName}此刻${agent.sleeping ? '在打瞌睡' : `在${loc?.name || '镇上'}（${agent.activityText || '闲逛'}）`}`;
-  };
-
-  const messages = [
-    {
-      role: 'system',
-      content: [
-        '你是小镇的"旁白导演"。小镇里两位居民恰好在同一个地点相遇，你要为他们即兴编写一段 3~6 条的短对话。',
-        '',
-        '必须严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字（解释、注释、markdown 代码块都不允许）：',
-        '{',
-        '  "dialogue": [',
-        '    { "speaker": "A", "text": "（第一条台词）" },',
-        '    { "speaker": "B", "text": "（第二条台词）" },',
-        '    { "speaker": "A", "text": "（之后 A/B 严格交替，共 3~6 条）" }',
-        '  ]',
-        '}',
-        '字段约束：',
-        '- speaker：只能是 "A" 或 "B"，第一条必须是 "A"，之后严格交替',
-        '- text：中文台词，不超过 40 字；符合角色性格与两人关系；可自然提及眼前的场景；小动作用（括号）内嵌在台词里；禁止写旁白或神态总结',
-      ].join('\n'),
-    },
-    {
-      role: 'user',
-      content: [
-        `【地点】${enc.location.name}${enc.location.ambient ? '——' + enc.location.ambient : ''}`,
-        weather ? `【天气】${weather}` : '',
-        `【A】${metaA.displayName}`,
-        personaLine(enc.a),
-        activityLine(enc.a),
-        `【B】${metaB.displayName}`,
-        personaLine(enc.b),
-        activityLine(enc.b),
-        relLine ? `【两人关系】${relLine}` : '',
-        '',
-        '请输出这段相遇的对话 JSON。',
-      ].filter(Boolean).join('\n'),
-    },
-  ];
-
-  try {
-    const content = await chatWithPreset(messages, {
-      temperature: 0.9,
-      response_format: { type: 'json_object' },
-      featureId: 'town.encounter', label: '小镇相遇对话',
-    });
-    if (enc.generation !== state.generation || state.encounters.get(enc.id) !== enc) return;
-    const parsed = safeJsonParse(content);
-    const dialogue = Array.isArray(parsed?.dialogue) ? parsed.dialogue : null;
-    if (!dialogue || dialogue.length === 0) throw new Error('empty dialogue');
-
-    const lines = dialogue.slice(0, 6);
-    const now = Date.now();
-    lines.forEach((line, i) => {
-      const text = String(line?.text ?? '').trim().slice(0, 60);
-      const speaker = line?.speaker === 'B' ? enc.b : enc.a;
-      if (!text) return;
-      const at = now + i * 3800 + 1800;
-      // 定时器在之后的拍子里才触发：必须回到这场相遇所属的那张图，
-      // 否则读到的会是别的实例（气泡丢失、mapId 串图）
-      const owner = state;
-      const timer = setTimeout(() => withRuntime(owner, () => {
-        if (enc.generation !== state.generation || state.encounters.get(enc.id) !== enc) return;
-        enc.messages.push({ speakerAgentKey: speaker, content: text, at });
-        try {
-          getDb().prepare('INSERT INTO town_chat_messages (encounter_id, speaker_char_id, content) VALUES (?, ?, ?)')
-            .run(enc.id, encodeAgentId(speaker), text);
-        } catch { /* 对话记录失败不影响演出 */ }
-        const ag = state.agents.get(speaker);
-        if (ag) ag.bubble = { text, until: at + 9_000 };
-        broadcastTownBubble({ charId: speaker, encounterId: enc.id, text, ttl: 9 });
-      }), at - now);
-      enc.timeouts.push(timer);
-    });
-
-    enc.endAt = Date.now() + lines.length * 3800 + 60_000;
-  } catch (err) {
-    console.warn('[town] encounter dialogue failed:', err?.message || err);
-    enc.endAt = Date.now() + 30_000;
-  }
-}
-
-/**
- * 相遇摘要润色（纯表现）：相遇事实已在收尾时按规则结算（模板摘要 + 经历入账），
- * 模型只在聚焦图上把已发生的对话润色成更有角色的记忆文本，写入 polished_summary，
- * 不修改已结算的 summary/outcome_json，也不再触发经历入账。
- */
-async function runEncounterSummary(enc) {
-  if (enc.generation !== state.generation) return;
-  if (!config.features.townLLM || !config.features.townAutoLLM || enc.messages.length === 0) return;
-  const metaA = state.meta.get(enc.a);
-  const metaB = state.meta.get(enc.b);
-  if (!metaA || !metaB) return;
-
-  const transcript = enc.messages
-    .map(m => `${(m.speakerAgentKey === enc.a ? metaA : metaB).displayName}：${m.content}`)
-    .join('\n');
-
-  try {
-    const content = await chatSync([
-      {
-        role: 'system',
-        content: [
-          '把两位角色在小镇上的一段对话浓缩成一条第三人称记忆。严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字：',
-          '{',
-          '  "summary": "（不超过 60 字，写明谁和谁在哪里聊了什么）",',
-          '  "tags": ["（2~4 个检索锚点，必须包含两位角色的名字）"]',
-          '}',
-          '字段约束：summary 为中文、不超过 60 字、第三人称陈述句；tags 为字符串数组，每项 2~8 字。',
-        ].join('\n'),
-      },
-      { role: 'user', content: `【地点】${enc.location.name}\n【对话】\n${transcript}` },
-    ], {
-      temperature: 0.5,
-      response_format: { type: 'json_object' },
-      featureId: 'town.encounterSummary', label: '小镇相遇摘要',
-    });
-    if (enc.generation !== state.generation) return;
-    const parsed = safeJsonParse(content);
-    const summary = String(parsed?.summary || '').trim().slice(0, 120);
-    if (!summary) return;
-    getDb().prepare('UPDATE town_encounters SET polished_summary = ? WHERE id = ?').run(summary, enc.id);
-  } catch (err) {
-    console.warn('[town] encounter summary failed:', err?.message || err);
   }
 }
 
@@ -1968,7 +1993,7 @@ function appendEncounterExperience(enc, summary, outcome, occurredAt) {
   const actorIds = [enc.a, enc.b].map(key => state.meta.get(key)?.actorId).filter(Boolean);
   if (!world || actorIds.length !== 2) return null;
   const events = encounterEventService();
-  if (events.get(`encounter:${enc.id}`)) return actorIds; // 已结算过：同一来源不重复入账
+  if (events.get(`encounter:${enc.id}`)) return null; // 已结算过：同一来源不重复入账
   events.append({
     eventId: `encounter:${enc.id}`, worldId: world.worldId, worldEpoch: world.epoch,
     type: 'town.encounter.happened', occurredAt,
@@ -1983,93 +2008,16 @@ function appendEncounterExperience(enc, summary, outcome, occurredAt) {
 }
 
 function maybeStatusBubbles(now) {
-  const generation = state.generation;
-  const intervalMs = config.town.statusBubbleIntervalMin * 60_000;
-  if (now - state.lastBubbleBatchAt < intervalMs) return;
+  if (now - state.lastBubbleBatchAt < config.town.statusBubbleIntervalMin * 60_000) return;
   state.lastBubbleBatchAt = now;
-
-  if (!config.features.townLLM || !config.features.townAutoLLM) return;
-
-  const candidates = [];
-  for (const agent of state.agents.values()) {
-    if (agent.sleeping || agent.presence === 'off_town' || agent.encounterId !== null) continue;
-    const meta = state.meta.get(agent.agentKey);
-    if (!meta) continue;
-    candidates.push({
-      id: agent.agentKey,
-      name: meta.displayName,
-      activity: agent.activityText,
-      location: state.locations.find(l => l.id === agent.targetLocId)?.name || '',
-    });
-  }
-  if (candidates.length === 0) return;
-
-  enqueueLlm(async () => {
-    const weather = getWeatherNote();
-    const content = await chatWithLorebook([
-      {
-        role: 'system',
-        content: [
-          '你是小镇的旁白。为下面每位居民各写一句"正在做什么"的状态气泡。',
-          '严格按以下 JSON 格式输出，禁止输出 JSON 以外的任何文字：',
-          '{',
-          '  "bubbles": [',
-          '    { "id": "npc:1", "text": "（一句话）" },',
-          '    { "id": "char:2", "text": "（一句话）" }',
-          '  ]',
-          '}',
-          '字段约束：id 必须与输入列表的 id 完全一致、一个不落（字符串原样抄写）；text 为中文、不超过 20 字、写当前正在做的具体小动作或小念头，符合角色性格与地点、天气，禁止复述活动名称。',
-        ].join('\n'),
-      },
-      {
-        role: 'user',
-        content: [
-          weather ? `【天气】${weather}` : '',
-          `【居民】${JSON.stringify(candidates)}`,
-        ].filter(Boolean).join('\n'),
-      },
-    ], {
-      temperature: 0.95,
-      response_format: { type: 'json_object' },
-      featureId: 'town.bubble', label: '小镇状态气泡',
-    });
-
-    if (generation !== state.generation) return;
-
-    const parsed = safeJsonParse(content);
-    if (!Array.isArray(parsed?.bubbles)) return;
-    for (const item of parsed.bubbles) {
-      const agent = state.agents.get(String(item?.id));
-      const text = String(item?.text ?? '').trim().slice(0, 30);
-      if (!agent || !text || agent.sleeping || agent.encounterId !== null) continue;
-      agent.flavorText = text;
-      agent.bubble = { text, until: Date.now() + 14_000 };
-      broadcastTownBubble({ charId: agent.agentKey, text, ttl: 14 });
-    }
-  });
-}
-
-function getWeatherNote() {
-  const weather = readTownWeather();
-  return [weather.timeDesc, weather.text, weather.temperature].filter(Boolean).join('，');
-}
-
-function describeRelationship(charA, charB, metaA, metaB) {
-  try {
-    const db = getDb();
-    const rows = db.prepare(`
-      SELECT from_character_id, to_character_id, relationship_text FROM character_relationships
-      WHERE (from_character_id = ? AND to_character_id = ?) OR (from_character_id = ? AND to_character_id = ?)
-    `).all(charA, charB, charB, charA);
-    if (rows.length === 0) return '彼此还不熟，只是刚好在同一地点碰见，可以自然地打个招呼或各自安静待着';
-    const parts = rows.map(r => {
-      const from = r.from_character_id === charA ? metaA.displayName : metaB.displayName;
-      const to = r.to_character_id === charA ? metaA.displayName : metaB.displayName;
-      return `${from}眼中的${to}：${r.relationship_text}`;
-    });
-    return parts.join('；');
-  } catch {
-    return '';
+  let left = 3;
+  for (const a of state.agents.values()) {
+    if (a.presence === 'off_town' || a.encounterId || a.bubble?.until > now || isChatHeld(a, now)) continue;
+    const text = a.sleeping ? '呼……' : a.activityText?.slice(0, 14);
+    if (!text) continue;
+    a.bubble = { text, until: now + 6_000 };
+    broadcastTownBubble({ charId: a.agentKey, text, ttl: 6 });
+    if (--left === 0) break;
   }
 }
 
@@ -2114,7 +2062,7 @@ function persistAgent(agent) {
         updated_at = CURRENT_TIMESTAMP
     `).run(
       agent.agentKey, state.mapId, agent.x, agent.y,
-      agent.targetLocId, agent.activityText,
+      agent.targetLocId < 0 ? null : agent.targetLocId, agent.activityText,
     );
     agent.dirty = false;
   } catch { /* 快照落库失败可容忍 */ }
@@ -2167,7 +2115,7 @@ function tickRuntime(rt, now) {
   for (const agent of rt.agents.values()) {
     advanceAgent(agent, now);
   }
-  tickTownSimulation();
+  tickTownSimulation(now);
   maintainStrollPass(now);
   maintainTownLife();
   settleMapNeeds(now);
@@ -2177,10 +2125,6 @@ function tickRuntime(rt, now) {
   broadcastTownStateUpdated({ reason: 'simulation_tick' });
   advancePlayer(now);
   playerNearbyReactions(now);
-  // 相遇扫描是世界逻辑（谁遇见谁、经历如何结算），对所有图运行——后台图与零模型
-  // 同样有相遇并按规则沉淀经历；相遇对话、摘要润色、状态气泡才是
-  // 演出，仍在 runEncounterDialogue/runEncounterSummary/
-  // maybeStatusBubbles 内按「聚焦图 + 自动 LLM」门控。
   scanEncounters(now);
   expireEncounters(now);
   if (focused) {
@@ -2246,6 +2190,268 @@ function emptyTownState() {
   };
 }
 
+function outingResident(npc) {
+  const rt = focusedRuntime();
+  if (!rt?.behavior || rt.mapId !== npc.map_id) return null;
+  return rt.agents.get('npc:' + npc.id) || rt.agents.get('char:' + npc.character_id);
+}
+
+/** 同一底图上的真实去处，优先个人喜好与当下习俗，定下约定前再次检查地点。 */
+export function getOutingOptions(npc, { all = false } = {}) {
+  const agent = outingResident(npc);
+  if (!agent) return null;
+  const behavior = focusedRuntime().behavior;
+  // 按天计算的邀请次数跨过午夜会重置，未履行的约定仍保留到见面或到期。
+  if (!all && currentAppointment(agent, Date.now(), behavior)) return [];
+  const profile = behavior.residents.get(agent.agentKey);
+  const active = activePeriods(behavior.weather || readTownWeather());
+  const life = focusedRuntime().localLife;
+  const now = Date.now();
+  const inputs = { profile, ...life?.motives(agent, now) };
+  const familiar = life?.familiarPlace(agent, now);
+  const choices = behavior.places.map(p => {
+    const motive = placeMotive(p, active, inputs);
+    if (!motive || (!all && !motive.urgent && p.action === profile?.groupInfo?.avoid)) return null;
+    const custom = behavior.customs.find(c => c.action === p.action && active.has(c.when))?.name || '';
+    const present = !agent.path && agent.targetLocId === p.id && chebyshev(agent, p) <= p.radius;
+    const score = motive.bonus + (motive.urgent ? 60 : 0) + (present ? 32 : 0) + (profile?.favorite === p.action ? 20 : 0) + (custom ? 25 : 0)
+      + (profile?.motive === EVERYDAY_ACTIONS[p.action]?.motive ? 10 : 0) - chebyshev(p, agent) * 0.5;
+    const revisit = !motive.urgent && familiar === p.key && !life?.closed(p.key);
+    const purpose = !motive.urgent && (life?.closed(p.key) ? life.help(p, now) : life?.invitation(agent, p, now));
+    const companion = !motive.urgent && !purpose && p.seats >= 2 && inputs.company?.get(p.key)?.companion;
+    const lesson = !motive.urgent && !companion && !purpose && p.key === inputs.path?.aim?.key ? inputs.path.aim.entry : '';
+    const market = inputs.market?.get(p.key);
+    const habit = !motive.urgent && !lesson && (market?.priority ? market.reason
+      : p.action === inputs.path?.budget?.action ? inputs.path.budget.label : '');
+    const help = purpose || (!motive.urgent && !lesson && !companion && !p.prop && life?.help(p, now));
+    return { target: p.key, assetKey: p.assetKey, action: p.action, name: p.name, label: motive.label, custom,
+      score: score + (purpose?.kind === 'family' ? 22 : purpose ? 12 : 0) + (revisit ? 12 : 0),
+      ...(revisit ? { revisit: true } : {}),
+      ...(lesson ? { lesson } : {}), ...(habit && !companion && !help ? { habit } : {}),
+      ...(companion ? { companion } : {}), ...(help ? { help } : {}), ...(motive.urgent ? { reason: motive.reason } : {}) };
+  }).filter(Boolean).sort((a,b) => b.score - a.score || a.target.localeCompare(b.target));
+  if (all) return choices;
+  const first = choices[0];
+  const other = choices.filter(p => p.action !== first.action && p.name !== first.name && (!p.help || p.help.kind !== first.help?.kind));
+  const second = (first?.help?.kind !== 'reopen' && choices.find(p => p.help?.kind === 'reopen'))
+    || (first?.help?.kind !== 'family' && choices.find(p => p.help?.kind === 'family'))
+    || (first?.help?.kind !== 'practice' && choices.find(p => p.help?.kind === 'practice'))
+    || (!first?.lesson && choices.find(p => p !== first && p.name !== first?.name && p.lesson))
+    || (!first?.companion && other.find(p => p.companion))
+    || (!first?.help && other.find(p => p.help)) || other[0];
+  return [first, second].filter(Boolean).map(({ score, ...choice }) => choice);
+}
+
+export function clearLifeInvitation(id, mapId) {
+  const rt = runtimes.get(mapId);
+  if (!rt) return;
+  for (const agent of rt.agents.values()) {
+    if (agent.lifeInvitation?.lifeId !== id) continue;
+    agent.lifeInvitation = null;
+    withRuntime(rt, () => broadcastTownStateUpdated({ reason: 'resident_cancelled' }));
+    break;
+  }
+}
+
+export function agreeLifeInvitation(id, choice) {
+  const rt = focusedRuntime();
+  if (!shared.running || !rt?.localLife || rt.behavior.schema < 5 || !config.features.town) return null;
+  const result = withRuntime(rt, () => rt.localLife.agree(id,choice,Date.now()));
+  if (result) broadcastTownStateUpdated({ reason: 'resident_invitation' });
+  return result;
+}
+
+export function acceptTownOuting(npc, outing) {
+  const agent = outingResident(npc);
+  if (agent) {
+    agent.lifeInvitation = outing;
+    broadcastTownStateUpdated({ reason: 'outing_accepted' });
+  }
+}
+
+function currentAppointment(agent, now, behavior = state.behavior) {
+  const invitation = agent?.lifeInvitation;
+  if (!invitation || invitation.until <= now) return null;
+  if (invitation.lifeId && behavior?.schema < 5) return null;
+  const place = behavior?.anchors.get(invitation.target);
+  if (!place || place.action !== invitation.action || (invitation.assetKey && place.assetKey !== invitation.assetKey)) return null;
+  return place;
+}
+
+/** 只有两人实际在场时才计一次相约见面。完成前离镇或个人爽约不扣关系。 */
+function settleOuting(agent, action, now) {
+  const place = currentAppointment(agent, now);
+  if (!place || blockedActivity(agent, place) || place.key !== action.target) return;
+  const atWork = action.type === 'work_shift' && agent.lifeInvitation.duringShift;
+  if (!atWork && 'life_' + place.action !== action.type) return;
+  const invitation = agent.lifeInvitation;
+  const playerId = shared.actors.get('me')?.actorId;
+  if (state.player) advancePlayer(now);
+  const met = !!(state.player && playerId && !state.player.path?.length && !agent.path?.length
+    && chebyshev(agent, place) <= place.radius && chebyshev(state.player, place) <= place.radius);
+  if (invitation.lifeId) {
+    // 玩家还没到时，居民照常生活，稍后再找空档。截止前不会把第一次错过当作爽约。
+    if (!met) {
+      if (!atWork && action.phase === 'completed') invitation.resumeAt = now + 30 * 60000;
+      return;
+    }
+    if (agent.targetLocId !== place.id || agent.sleeping || agent.presence === 'off_town') return;
+    const result = state.localLife?.meet(agent, place, playerId, now);
+    agent.lifeInvitation = null;
+    if (result) {
+      acknowledgeVisit(agent, result, now, action);
+      broadcastTownStateUpdated({ reason: 'resident_meeting' });
+    }
+    return;
+  }
+  if (!met && action.phase !== 'completed') return;
+  const db = getDb();
+  const name = state.meta.get(agent.agentKey)?.displayName || '对方';
+  let extra = '';
+  let line = met ? '你和' + name + '在' + place.name + '碰了面' + (invitation.lesson ? '。' : '，一起' + invitation.label + '。')
+    : name + '如约去了' + place.name + '，这回没能碰上你。';
+  const changed = db.transaction(() => {
+    const result = db.prepare(`UPDATE town_npc_event_history SET narrative_json=json_remove(narrative_json,'$.outing'),
+      conclusion=?,summary=? WHERE id=? AND world_id=? AND world_epoch=? AND event_type_key='town.outing'
+      AND json_extract(narrative_json,'$.mapId')=? AND json_extract(narrative_json,'$.outing.eventId')=?`)
+      .run(line, line, invitation.eventId, state.world.worldId, state.world.epoch, state.mapId, invitation.eventId);
+    if (met && result.changes) {
+      townRelationships().applyMutualEffects({ worldId: state.world.worldId,
+        actorIds: [playerId, agent.actorId], effects: { trust: 2, affection: 1 }, nowUtcMs: now });
+      if (invitation.help || invitation.companion || invitation.lesson) extra = state.localLife?.assist(agent, place, invitation, now) || '';
+      state.localLife?.rememberOuting(agent, place, invitation, extra, now);
+      if (extra) {
+        line += extra;
+        db.prepare('UPDATE town_npc_event_history SET conclusion=?,summary=? WHERE id=?').run(line, line, invitation.eventId);
+      }
+    }
+    return !!result.changes;
+  }).immediate();
+  agent.lifeInvitation = null;
+  if (met && changed) {
+    const text = extra || '你来啦！一起' + invitation.label + '吧。';
+    acknowledgeVisit(agent, text, now, action);
+  }
+  if (changed) broadcastTownStateUpdated({ reason: 'outing_finished' });
+}
+
+/** 对话读取和地图相同的有效约定与个人偏好，不生成独立的故事或地点。 */
+export function residentLifeHistory(actorId) {
+  return focusedRuntime()?.localLife?.history(actorId) || [];
+}
+
+export function residentMemories(actorId) {
+  return focusedRuntime()?.localLife?.memories(actorId) || [];
+}
+
+// 只过滤这次对话能提及的内容，家里的状态、原本的心愿和玩家的个人回忆仍然保留。
+function localConversation(rt, agent) {
+  const life = rt.localLife?.resident(agent, Date.now());
+  if (life && rt.behavior.playerMemory?.privateLife) {
+    delete life.household;
+    if (life.wish?.kind === 'home') delete life.wish;
+    else if (life.wish?.memory?.kind === 'home') delete life.wish.memory;
+  }
+  return life;
+}
+
+export function townDialogueLife(mapId, agentKey) {
+  const rt = focusedRuntime();
+  const agent = rt?.mapId === mapId && rt.agents.get(agentKey);
+  if (!agent || rt.behavior?.schema < 3 || !rt.localLife) return null;
+  return { ...localConversation(rt, agent), home: rt.behavior.playerMemory?.privateLife ? '' : rt.behavior.residents.get(agentKey)?.homeName,
+    activity: agent.activityText };
+}
+
+export function residentDayTopics(agentKey) {
+  const rt = focusedRuntime();
+  const agent = rt?.agents.get(agentKey);
+  if (!agent) return [];
+  const daily = agent.activityText?.startsWith('在') && !agent.activityText.includes(' · ')
+    ? '我正' + agent.activityText + '。' : '你来得正好，我也想找个人说说话。';
+  const behavior = rt.behavior;
+  if (!behavior) return [daily];
+  const lines = [];
+  const appointment = currentAppointment(agent, Date.now(), behavior);
+  if (appointment) {
+    const ready = agent.lifePlan?.target === appointment.key && !agent.path?.length && chebyshev(agent, appointment) <= appointment.radius;
+    const blocked = blockedActivity(agent, appointment, behavior);
+    lines.push(blocked ? '咱们约的地方我记着呢。这会儿得等等，咱们说好「' + blocked + '」。' : ready ? '我到' + appointment.name + '啦，就在这儿等你。'
+      : '还记得咱们的约定吧？等我有空，就去' + appointment.name + '找你。');
+  }
+  const last = agent.lastEveryday;
+  const visited = last && Date.now() - last.at < 3 * 3600000 && behavior.anchors.get(last.target);
+  if (visited && visited.action === last.action) {
+    lines.push('我刚去过' + visited.name + '。在那里' + (last.label || visited.label) + '，时间过得真快。');
+  }
+  const profile = behavior.residents.get(agent.agentKey);
+  const life = localConversation(rt, agent);
+  if (life?.memory) lines.splice(appointment ? 1 : 0, 0, life.memory.greeting);
+  const low = life?.conditions.find(c => c.low);
+  if (low) lines.push('我的' + low.name + '有点跟不上了，' + (low.wait ? '得等到' + low.wait + '再去' : '想去') + low.place + low.label + '。');
+  const taboo = life?.conditions.find(c => c.taboo);
+  if (taboo) lines.push('今天出门得记着「' + taboo.taboo + '」，等合适的时候再去吧。');
+  if (life?.wish) {
+    const w = life.wish;
+    lines.push((w.memory && !w.memory.success ? '前阵子' + w.memory.reason + '。' : '') + '我想' + w.name + '。'
+      + (w.progress ? w.unit === '天' ? '已经坚持' + w.progress + '天了。' : '已经有些进展了。' : '正打算找个机会试试。'));
+  }
+  if (life?.business?.status === 'closed') lines.push(life.career.workplace + '歇业了。'
+    + (life.business.vacant ? '得有人愿意接班才成。' : '能陪我去门口联络一下老客吗？'));
+  if (life?.household) {
+    const h = life.household;
+    const f = h.family;
+    if (f && !h.tension) lines.push('今天我负责' + f.duty + '。' + (f.level ? '家里的' + f.project + '用起来很顺手。'
+      : f.ready ? '就差买' + f.material + '回来，' + f.project + '就能完工了。' : '我想和' + h.peer + '一起把' + f.project + '收拾好。'));
+    lines.push(h.tension ? '最近和' + h.peer + '有点拌嘴，我想找个机会好好谈谈。'
+      : '我和' + h.peer + '住在' + h.home + '。' + h.time + '有空，我们就' + h.action + '。');
+  }
+  if (life?.career) {
+    const c = life.career;
+    lines.push('我现在是' + c.workplace + '的' + c.title + '。' + (c.next ? '再多练练' + c.skill + '，将来想当' + c.next.title + '。' : '有空也想带带新人。'));
+  }
+  if (life?.aim) lines.push('我最近常想去' + life.aim.workplace + '学做' + life.aim.title + '。');
+  if (life?.lifestyle && life.lifestyle.mode !== 'steady') lines.push('我最近打算' + life.lifestyle.label + '。');
+  if (life?.ties[0]?.topic) lines.push(life.ties[0].topic);
+  const options = behavior.places.filter(p => p.action === profile?.favorite && !blockedActivity(agent, p, behavior));
+  const target = options.sort((a, b) => chebyshev(agent, a) - chebyshev(agent, b))[0];
+  if (target) lines.push('最近一有空我就想去' + target.name + '，' + target.label + '。你也有兴趣吗？');
+  const periods = activePeriods(behavior.weather || readTownWeather());
+  const current = behavior.customs.find(c => periods.has(c.when));
+  const spot = current && behavior.places.find(p => p.action === current.action && !blockedActivity(agent, p, behavior));
+  if (spot) lines.push('正好赶上「' + current.name + '」。听说大家会去' + spot.name + '，一起' + spot.label + '。');
+  const shift = profile?.routine.find(r => r.actionType === 'work_shift');
+  const workplace = shift && rt.locations.find(l => l.key === shift.locationKey);
+  if (workplace && !life?.career) lines.push('我最近一直在' + workplace.name + '帮忙。等忙完这一阵，咱们找个地方走走吧。');
+  if (profile?.homeName && !life?.household && !behavior.playerMemory?.privateLife) lines.push('我住在' + profile.homeName + '，你下次从那儿过，记得跟我打个招呼。');
+  return [...lines, daily];
+}
+
+function residentLifeView(agent, now) {
+  if (!state.behavior) return null;
+  const profile = state.behavior.residents.get(agent.agentKey);
+  const plan = agent.lifePlan;
+  const favorite = EVERYDAY_ACTIONS[profile?.favorite]?.label || '';
+  const meeting = currentAppointment(agent, now);
+  const cell = meeting && (availableLifeCell(meeting, agent) || meeting.cells[0]);
+  const appointment = meeting && { eventId: agent.lifeInvitation.eventId, until: agent.lifeInvitation.until,
+    delayed: blockedActivity(agent, meeting),
+    center: { x: meeting.x, y: meeting.y, radius: meeting.radius },
+    approaching: !!agent.path?.length && plan?.target === meeting.key,
+    name: meeting.name, label: agent.lifeInvitation.companion ? '找' + agent.lifeInvitation.companion.name + agent.lifeInvitation.companion.aim
+      : agent.lifeInvitation.lesson ? '一起学做' + agent.lifeInvitation.lesson
+      : agent.lifeInvitation.help?.title || agent.lifeInvitation.label || meeting.label,
+    x: cell.x, y: cell.y, ready: !agent.path?.length
+      && (plan?.target === meeting.key || (agent.lifeInvitation.duringShift && agent.targetLocId === meeting.id))
+      && chebyshev(agent, meeting) <= meeting.radius };
+  const needs = state.localLife && agent.actorId && townNeeds().getNeeds(state.world.worldId, agent.actorId, now);
+  const low = needs && Object.keys(needs).filter(k => needs[k] < 32).sort((a, b) => needs[a] - needs[b])[0];
+  return { favorite, appointment, feeling: describeTownMood(needs), lowNeed: low || null,
+    ...state.localLife?.resident(agent, now), group: profile?.group || '', home: profile?.homeName || '',
+    routine: agent.kind === 'npc' && (!agent.routine?.length || state.behavior.schema >= 3) ? profile?.routine : undefined,
+    label: plan?.label || '', reason: plan?.reason || '', destination: plan?.locationName || '' };
+}
+
 function buildTownState(rt) {
   const now = Date.now();
   if (rt.map) synchronizeMembership();
@@ -2253,7 +2459,7 @@ function buildTownState(rt) {
   advancePlayer(now);
   if (shared.running && config.features.town) tickTownSimulation(now);
 
-  const locName = (id) => state.locations.find(l => l.id === id)?.name || null;
+  const locName = (id) => activityLocation(id)?.name || null;
 
   const agents = [...state.agents.values()].filter(agent => agent.presence !== 'off_town').map(agent => {
     const meta = state.meta.get(agent.agentKey);
@@ -2278,6 +2484,7 @@ function buildTownState(rt) {
       activityText: agent.activityText || '',
       flavorText: agent.flavorText || '',
       action: currentActorAction(meta?.actorId),
+      life: residentLifeView(agent, now),
       busyReason: agent.pathFailureReason || null,
       sleeping: agent.sleeping,
       encounterId: agent.encounterId,
@@ -2303,9 +2510,13 @@ function buildTownState(rt) {
       : null,
     locations: state.locations.map(l => ({
       id: l.id, key: l.key, name: l.name, kind: l.kind, x: l.x, y: l.y, radius: l.radius, ambient: l.ambient,
+      everyday: rt.behavior?.anchors.get(l.key)?.label || '',
     })),
     agents,
     lifeVenues: buildLifeVenueStatus(),
+    behaviorRevision: rt.behavior?.revision || 0,
+    behaviorSchema: rt.behavior?.schema || 0,
+    localLife: rt.localLife?.view(now) || null,
     awayAgents: [...state.agents.values()].filter(a => a.presence === 'off_town')
       .map(a => ({ actorId: a.actorId, agentKey: a.agentKey, activityText: a.activityText })),
     encountersActive: [...state.encounters.values()].map(e => ({ id: e.id, a: e.a, b: e.b, locationId: e.locationId })),
@@ -2334,7 +2545,7 @@ function buildTownState(rt) {
 function buildLifeVenueStatus() {
   if (!state.world || !state.map) return [];
   const occupancy = lifeVenueOccupancy(state.world);
-  return state.lifeVenues.map(venue => {
+  return state.lifeVenues.filter(v => !v.business || !state.localLife?.closed(v.key)).map(venue => {
     const loc = state.locations.find(l => l.key === venue.key);
     const status = { key: venue.key, name: loc?.name || venue.key,
       offers: venue.offers, business: venue.business };
@@ -2627,7 +2838,10 @@ function synchronizeMembership() {
   }
   for (const key of state.meta.keys()) if (!desired.has(key)) state.meta.delete(key);
   for (const key of desired) applyMembershipChange(key, true);
-  if (membershipChanged) broadcastTownStateUpdated({ reason: 'membership_changed' });
+  if (membershipChanged) {
+    if (state.behavior && state.simulation) bindMapBehavior(state);
+    broadcastTownStateUpdated({ reason: 'membership_changed' });
+  }
 }
 
 /** 启停后同步内存 agent（reload 太重，增量处理） */
@@ -2646,6 +2860,7 @@ function applyMembershipChange(agentKey, enabled) {
         displayName: row.display_name,
         personaPrompt: [row.job ? `职业：${row.job}` : '', row.persona].filter(Boolean).join('\n'),
         avatarPath: null,
+        standingUrl: readyAssetUrl(getAssetsByKey([`npc_${row.id}_portrait`])[0]),
         sprites: spriteUrlsByKey(`npc_${row.id}_`),
       };
       state.meta.set(agentKey, meta);
@@ -2680,7 +2895,14 @@ function applyMembershipChange(agentKey, enabled) {
       const meta = state.meta.get(agentKey);
       if (agent.actorId && state.world && meta) {
         try {
-          townNeeds().ensureProfile(state.world.worldId, agent.actorId, {
+          if (meta.npcId && state.behavior) {
+            const row = db.prepare(`SELECT narrative_json FROM town_npc_event_history
+              WHERE npc_id=? AND event_type_key='town.outing' AND outcome='completed' AND world_id=? AND world_epoch=?
+              AND ended_at>datetime('now','-12 hours') ORDER BY id DESC LIMIT 1`).get(meta.npcId, state.world.worldId, state.world.epoch);
+            const story = safeParseObject(row?.narrative_json);
+            if (story.mapId === state.mapId && story.outing?.until > Date.now()) agent.lifeInvitation = story.outing;
+          }
+          agent.profileCache = townNeeds().ensureProfile(state.world.worldId, agent.actorId, {
             jobText: meta.kind === 'npc'
               ? getDb().prepare('SELECT job FROM town_npcs WHERE id = ?').get(meta.refId)?.job || ''
               : '',
@@ -2901,7 +3123,7 @@ function placePlayerOnMap(rt) {
 /**
  * 玩家出行（顶栏「出行」）：把玩家搬到目标地图。
  * 不传 expectedPlayerRevision 视为强制出行；并发时后到的请求会拿到 PLAYER_SCENE_CHANGED。
- * 旧图立刻降级为后台图（不再产生 LLM 演出），新图成为聚焦图。
+ * 旧图立刻降级为后台图，新图成为聚焦图。
  */
 export function travelPlayer({ targetMapId, expectedPlayerRevision = null, worldId = null, worldEpoch = null } = {}) {
   if (!config.features.town) return { ok: false, code: 'DISABLED', error: '小镇未启用' };
@@ -3019,12 +3241,15 @@ export function refreshCharacterAssets(characterId) {
   return { ok: true };
 }
 
-/** 作息落库后同步内存 agent 的作息表（开镇后台补作息用；未开跑/未入住则无事发生，下个 tick 按新作息行动） */
+/** 作息落库后同步内存 agent 的作息表（未入住时在下次加载时采用） */
 export function refreshNpcRoutine(npcId) {
   const agent = state.agents.get(`npc:${npcId}`);
   if (!agent || agent.kind !== 'npc') return { ok: false };
-  const row = getDb().prepare('SELECT routine_json FROM town_npcs WHERE id = ?').get(npcId);
-  if (row) agent.routine = safeParseArray(row.routine_json);
+  const row = getDb().prepare('SELECT routine_json, traits_json FROM town_npcs WHERE id = ?').get(npcId);
+  if (row) {
+    agent.routine = safeParseArray(row.routine_json);
+    agent.traits = safeParseObject(row.traits_json);
+  }
   return { ok: true };
 }
 
@@ -3041,6 +3266,7 @@ export function refreshAgentVisuals() {
     for (const meta of rt.meta.values()) {
       if (meta.kind === 'npc') {
         meta.sprites = spriteUrlsByKey(`npc_${meta.refId}_`, assets);
+        meta.standingUrl = readyAssetUrl(assets.find(a => a.key === `npc_${meta.refId}_portrait`));
       } else if (meta.kind === 'char') {
         meta.sprites = spriteUrlsByKey(`char_${meta.refId}_`, assets)
           || (meta.npcId ? spriteUrlsByKey(`npc_${meta.npcId}_`, assets) : null);
@@ -3058,7 +3284,7 @@ export function refreshAgentVisuals() {
 onTownAssetsUpdated(() => refreshAgentVisuals());
 
 /**
- * 角色素材补齐（与「新增居民自动入驻」同口径，各阶段独立容错）：
+ * 手动补齐角色素材（各阶段独立容错）：
  * 1) 立绘：优先**登记**关联居民已有的小镇立绘（成为聊天角色后复用原居民形象）；没有才 LLM 生成
  * 2) 正/背小人：优先登记关联居民的小镇小人（char_{id}_*）；没有才 LLM 生成
  * 已有 ready 素材的环节直接跳过，重复调用安全。
@@ -3143,11 +3369,13 @@ const TOWN_SETTING_FIELDS = {
   propDensity: { min: 0.5, max: 40, type: 'float' },
   mapSize: { min: 30, max: 80, type: 'int' },
   aiLayoutOptimize: { type: 'boolean' },
-  npcMomentsDisabled: { type: 'boolean' },
+  aiEnabled: { type: 'boolean' },
+  aiImages: { type: 'boolean' },
+  aiDailyLimit: { type: 'int', min: 1, max: 500 },
 };
 
 export function getTownSettings() {
-  return { ...config.town, generation: getTownGenerationSettings() };
+  return { ...config.town, aiAvailable: config.features.townLLM, aiUsed: townAIUsage(getDb()).length, generation: getTownGenerationSettings() };
 }
 
 export function updateTownSettings(patch = {}) {
@@ -3321,6 +3549,11 @@ export function resetMap(mapId) {
 
   const nextWorld = db.transaction(() => {
     fenceInFlightWork(db, registry, world, 'MAP_RESET');
+    // 仅换掉重建图。其余地图的生活进度、工资冷却和交情跟随世界的新版本。
+    for (const table of ['town_world_needs', 'town_social_ties', 'town_life_records', 'town_life_paths', 'town_trade_paths', 'town_life_invitations', 'town_player_memories']) {
+      db.prepare('UPDATE ' + table + ' SET world_epoch=? WHERE world_id=? AND world_epoch=? AND map_id<>?')
+        .run(world.epoch + 1, world.worldId, world.epoch, id);
+    }
     // 聊天记录按「这张图的居民 / 这张图的相遇」清，别的镇的对话不跟着陪葬
     if (npcIds.length) {
       db.prepare(`DELETE FROM town_npc_chat_messages WHERE npc_id IN ${inList(npcIds)}`).run(...npcIds);
