@@ -1,0 +1,21 @@
+“The CircleStone Model is licensed by CircleStone Labs LLC under the CircleStone Non-Commercial License. Copyright CircleStone Labs LLC.
+IN NO EVENT SHALL CIRCLESTONE LABS LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.”
+
+CircleStone Labs LLC grants recipients rights to use the CircleStone Models and derivatives directly under Anima-LICENSE.md. Bedovyy modified Anima Base 1.0 by applying INT8 ConvRot quantization. Weights are redistributed unchanged. This independent installer is not endorsed by CircleStone Labs or Comfy Org.
+https://huggingface.co/Bedovyy/Anima-INT8
+https://huggingface.co/circlestone-labs/Anima
+
+Comfy Desktop 1.3.0 x64 © Comfy Org. Unmodified installer distributed under AGPL-3.0-or-later. See Comfy-Desktop-LICENSE.txt.
+Download the corresponding Comfy Desktop 1.3.0 source code for free
+https://github.com/Comfy-Org/Comfy-Desktop/archive/refs/tags/v1.3.0.zip
+Browse the source code
+https://github.com/Comfy-Org/Comfy-Desktop/tree/v1.3.0
+
+Extract the entire ZIP and run Linshe Anima Setup.exe. Leave Resources and Licenses in place.
+Alternatively, extract only the installer next to the original ZIP. Keep the ZIP filename unchanged.
+This package includes Anima Base v1.0 INT8 ConvRot (quantized by Bedovyy), Anima Turbo v1.1 BF16, VAE and CLIP. The installer transfers and verifies them locally without downloading them.
+Install Comfy Desktop online. For a first install, select New build on Home or Builds. If setup is already open, review the hardware, Stable release and location. Leave Custom nodes empty and click Install. Check progress on Builds.
+If you already have a local build, skip installation. On Builds, click the ComfyUI tile for this computer to start it. Avoid Comfy Cloud. Model transfer starts automatically once the local service is detected. Keep this installer open until it says “Anima is ready”.
+You can minimize this installer. It waits without a time limit while Desktop installs or updates a local build. If the build fails, check the error in Desktop and retry there. If the build does not start automatically, start it manually.
+Once all four files are verified, the installer removes their extracted copies from Resources. It keeps your model library and the original ZIP.
+The Anima models are for non-commercial use under the included license.

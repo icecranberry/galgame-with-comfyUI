@@ -1,0 +1,1086 @@
+{
+  "Title": {
+    "zh-CN": "邻舍绘图环境安装",
+    "en": "Linshe Anima Setup"
+  },
+  "Product": {
+    "zh-CN": "邻舍.EXE · Anima 安装助手",
+    "en": "Linshe.EXE · Anima Setup"
+  },
+  "Description": {
+    "zh-CN": "安装画图引擎，自动导入 Anima 模型并连接邻舍",
+    "en": "Set up ComfyUI, import Anima and connect Linshe"
+  },
+  "Typeface": {
+    "zh-CN": "Microsoft YaHei UI",
+    "en": "Segoe UI",
+    "ja": "Yu Gothic UI",
+    "ru": "Segoe UI",
+    "de": "Segoe UI",
+    "fr": "Segoe UI"
+  },
+  "ConfirmTitle": {
+    "zh-CN": "邻舍.EXE   ·   退出安装助手",
+    "en": "Linshe.EXE   ·   Exit setup",
+    "ja": "Linshe.EXE   ·   セットアップの終了",
+    "ru": "Linshe.EXE   ·   Выход из установки",
+    "de": "Linshe.EXE   ·   Installation beenden",
+    "fr": "Linshe.EXE   ·   Quitter l’installation"
+  },
+  "ReadyToExit": {
+    "zh-CN": "画图引擎和模型都准备好了",
+    "en": "Anima is ready",
+    "ja": "セットアップが完了しました",
+    "ru": "Всё готово",
+    "de": "Einrichtung abgeschlossen",
+    "fr": "Installation terminée"
+  },
+  "ExitHint": {
+    "zh-CN": "现在可以退出助手了。ComfyUI 会继续运行，你可以打开邻舍，用这台电脑画图。",
+    "en": "You can close setup now. Leave ComfyUI running and open Linshe to draw.",
+    "ja": "アシスタントを閉じて、ComfyUI を起動したまま Linshe を開いてください。",
+    "ru": "Можно закрыть установщик. Оставьте ComfyUI открытым и запустите Linshe.",
+    "de": "Sie können das Setup schließen. ComfyUI laufen lassen und Linshe öffnen.",
+    "fr": "Vous pouvez fermer l’assistant. Laissez ComfyUI ouvert et lancez Linshe."
+  },
+  "Exit": {
+    "zh-CN": "确认退出",
+    "en": "Exit setup",
+    "ja": "終了する",
+    "ru": "Выйти",
+    "de": "Beenden",
+    "fr": "Quitter"
+  },
+  "Review": {
+    "zh-CN": "返回查看",
+    "en": "Go back",
+    "ja": "戻る",
+    "ru": "Назад",
+    "de": "Zurück",
+    "fr": "Retour"
+  },
+  "Wait": {
+    "zh-CN": "返回安装助手",
+    "en": "Back to setup",
+    "ja": "セットアップに戻る",
+    "ru": "К установке",
+    "de": "Zurück zum Setup",
+    "fr": "Retour à l’assistant"
+  },
+  "Back": {
+    "zh-CN": "返回安装",
+    "en": "Back to setup",
+    "ja": "設定に戻る",
+    "ru": "Назад",
+    "de": "Zurück",
+    "fr": "Retour"
+  },
+  "LeaveEarly": {
+    "zh-CN": "确定现在就退出吗？",
+    "en": "Exit before setup is complete?",
+    "ja": "完了する前に終了しますか？",
+    "ru": "Прервать установку?",
+    "de": "Installation vorzeitig beenden?",
+    "fr": "Interrompre l’installation ?"
+  },
+  "LeaveWarning": {
+    "zh-CN": "模型还没确认就绪，邻舍可能暂时无法画图。请保留安装包，以后重新打开助手就能继续。",
+    "en": "Models are not verified yet. Keep the package to resume later.",
+    "ja": "モデル確認が未完了です。再開できるようにパッケージを保管してください。",
+    "ru": "Проверка моделей не завершена. Сохраните пакет для продолжения.",
+    "de": "Modelle noch nicht geprüft. Paket zum Fortsetzen aufbewahren.",
+    "fr": "Les modèles ne sont pas encore vérifiés. Gardez le pack pour reprendre plus tard."
+  },
+  "LeaveAnyway": {
+    "zh-CN": "仍要退出",
+    "en": "Exit anyway",
+    "ja": "終了する",
+    "ru": "Всё же выйти",
+    "de": "Beenden",
+    "fr": "Quitter"
+  },
+  "Pending": {
+    "zh-CN": "还没装好，确定要退出吗？",
+    "en": "Setup is still incomplete",
+    "ja": "モデルの確認が完了していません",
+    "ru": "Модели ещё не готовы",
+    "de": "Modelle noch nicht bestätigt",
+    "fr": "Modèles en attente de vérification"
+  },
+  "WaitDesktop": {
+    "zh-CN": "还要启动画图引擎，助手才能导入模型。你可以先把助手最小化，看到「绘图环境已就绪」再退出。",
+    "en": "Start ComfyUI to import the models. Close setup only when Anima is ready.",
+    "ja": "ComfyUI を起動してください。Anima の準備完了まで閉じないでください。",
+    "ru": "Запустите ComfyUI. Не закрывайте программу до готовности Anima.",
+    "de": "Starten Sie ComfyUI. Erst schließen, wenn Anima bereit ist.",
+    "fr": "Lancez ComfyUI. Attendez que la configuration soit terminée avant de fermer."
+  },
+  "WaitCopy": {
+    "zh-CN": "助手还在导入或检查模型。现在退出，模型可能不全。看到「绘图环境已就绪」后再退出。",
+    "en": "Setup needs to check and install four files. If you exit now, some may be missing. Wait until you see “Anima is ready”.",
+    "ja": "4つのファイルの確認とコピーが必要です。今終了するとモデルが不足する場合があります。「Anima の準備完了」と表示されるまでお待ちください。",
+    "ru": "Нужно проверить и установить четыре файла. Если выйти сейчас, часть файлов может отсутствовать. Дождитесь сообщения «Anima готова».",
+    "de": "Das Setup prüft und installiert vier Dateien. Bei einem Abbruch können Dateien fehlen. Warten Sie auf „Anima ist bereit“.",
+    "fr": "L’assistant doit vérifier et installer quatre fichiers. Si vous quittez maintenant, certains risquent de manquer. Attendez « Anima est prêt »."
+  },
+  "WaitVerify": {
+    "zh-CN": "助手还要确认画图引擎能找到全部模型。看到「绘图环境已就绪」后再退出。",
+    "en": "Setup will check that ComfyUI can find the models before removing the extracted copies. Wait until you see “Anima is ready”.",
+    "ja": "ComfyUI がすべてのモデルを認識したことを確認してから、展開したコピーを削除します。「Anima の準備完了」と表示されるまでお待ちください。",
+    "ru": "Сначала нужно убедиться, что ComfyUI видит все модели. Только потом будут удалены распакованные копии. Дождитесь сообщения «Anima готова».",
+    "de": "Das Setup prüft, ob ComfyUI alle Modelle erkennt, bevor es die entpackten Kopien löscht. Warten Sie auf „Anima ist bereit“.",
+    "fr": "L’assistant doit vérifier que ComfyUI détecte les modèles avant de supprimer les copies extraites. Attendez « Anima est prêt »."
+  },
+  "TryAgain": {
+    "zh-CN": "你可以回到安装助手开始安装或重试。现在退出，以后仍可用原安装包继续。",
+    "en": "You can return to setup or exit and use this package again later.",
+    "ja": "今は終了しても、後から同じインストーラーで再開できます。",
+    "ru": "Можно вернуться к установке или выйти и продолжить позже с тем же пакетом.",
+    "de": "Sie können zurückkehren oder das Paket später erneut öffnen.",
+    "fr": "Vous pouvez revenir à l’installation ou quitter et reprendre plus tard avec le même paquet."
+  },
+  "LeaveNow": {
+    "zh-CN": "我想退出",
+    "en": "Exit setup",
+    "ja": "終了に進む",
+    "ru": "Выйти",
+    "de": "Beenden",
+    "fr": "Quitter"
+  },
+  "Caption": {
+    "zh-CN": "邻舍.EXE   ·   绘图环境安装",
+    "en": "Linshe.EXE   ·   Anima Setup",
+    "ja": "Linshe.EXE   ·   Anima のセットアップ",
+    "ru": "Linshe.EXE   ·   Установка Anima",
+    "de": "Linshe.EXE   ·   Anima einrichten",
+    "fr": "Linshe.EXE   ·   Installation d’Anima"
+  },
+  "Headline": {
+    "zh-CN": "安装 Anima 绘图环境",
+    "en": "Set up Anima",
+    "ja": "Anima のセットアップ",
+    "ru": "Установка Anima",
+    "de": "Anima einrichten",
+    "fr": "Installer Anima"
+  },
+  "StepOne": {
+    "zh-CN": "准备引擎",
+    "en": "Set up engine",
+    "ja": "エンジンの準備",
+    "ru": "Установка",
+    "de": "Einrichtung",
+    "fr": "Installation"
+  },
+  "StepTwo": {
+    "zh-CN": "导入模型",
+    "en": "Import models",
+    "ja": "モデルの取込",
+    "ru": "Импорт моделей",
+    "de": "Modellimport",
+    "fr": "Import des modèles"
+  },
+  "StepThree": {
+    "zh-CN": "配置完成",
+    "en": "All set",
+    "ja": "設定完了",
+    "ru": "Всё готово",
+    "de": "Fertig",
+    "fr": "Tout est prêt"
+  },
+  "GuideTitle": {
+    "zh-CN": "帮你把「画图引擎」和「Anima 模型」配好连上",
+    "en": "Set up the drawing engine and Anima models",
+    "ja": "画像生成エンジンと Anima モデルをセットアップ",
+    "ru": "Настроим движок и модели Anima для рисования",
+    "de": "Bildgenerator und Anima-Modelle einrichten",
+    "fr": "Configurer le moteur de dessin et les modèles Anima"
+  },
+  "GuideEngineHint": {
+    "zh-CN": "点「{0}」，跟着向导联网安装 Comfy Desktop。\n打开 Comfy Desktop，按提示安装并启动画图引擎 ComfyUI。",
+    "en": "Click “{0}” to start the online setup.\nFollow the steps in Comfy Desktop to install and start ComfyUI.",
+    "ja": "「{0}」を押し、Comfy Desktop をオンラインで導入します。\n案内に従って画像生成エンジン ComfyUI を導入・起動します。",
+    "ru": "Нажмите «{0}» и установите Comfy Desktop.\nПо подсказкам установите и запустите ComfyUI. Нужен интернет.",
+    "de": "„{0}“ startet die Online-Installation.\nIn Comfy Desktop den Schritten folgen und ComfyUI starten.",
+    "fr": "Cliquez sur « {0} ». Internet est nécessaire.\nDans Comfy Desktop, suivez le guide pour installer et lancer ComfyUI."
+  },
+  "GuideModelsHint": {
+    "zh-CN": "内含 Anima 模型及配套文件（共 4 个，约 7.71 GiB），不用再下载。\n引擎启动后自动导入。已有 ComfyUI 的话，先启动它就能跳过安装。",
+    "en": "All 4 Anima files (7.71 GiB) are included. No extra download.\nImport is automatic, even on a running portable or bundled build.",
+    "ja": "Anima と関連ファイル計 4 点（約 7.71 GiB）は同梱済みです。\n起動後に自動で取り込みます。起動中のポータブル版なども使えます。",
+    "ru": "Все 4 файла Anima (7,71 ГиБ) уже в пакете.\nАвтоимпорт работает и с запущенной переносной сборкой.",
+    "de": "Alle 4 Anima-Dateien (7,71 GiB) sind dabei. Kein Download nötig.\nAutomatischer Import auch in laufende portable Versionen.",
+    "fr": "Les 4 fichiers Anima (7,71 Gio) sont inclus. Rien à télécharger.\nImport automatique, y compris sur une version portable en cours."
+  },
+  "GuideAddress": {
+    "zh-CN": "完成连接",
+    "en": "Connect",
+    "ja": "接続",
+    "ru": "Подключение",
+    "de": "Verbinden",
+    "fr": "Connexion"
+  },
+  "GuideAddressHint": {
+    "zh-CN": "助手会自动填好邻舍的绘图服务地址，无需手动设置。\n保持 ComfyUI 运行，打开邻舍就能画图。",
+    "en": "Setup saves the local address for Linshe automatically.\nOnce ready, keep ComfyUI running and open Linshe to draw.",
+    "ja": "接続先は自動で設定されます。\n完了後は ComfyUI を起動したまま Linshe を開いてください。",
+    "ru": "Адрес для Linshe будет задан автоматически.\nОставьте ComfyUI открытым и запустите Linshe.",
+    "de": "Die lokale Adresse wird automatisch für Linshe gespeichert.\nComfyUI laufen lassen und Linshe öffnen.",
+    "fr": "L’adresse locale est enregistrée automatiquement pour Linshe.\nGardez ComfyUI ouvert et lancez Linshe pour dessiner."
+  },
+  "DuringSetup": {
+    "zh-CN": "安装期间",
+    "en": "During setup",
+    "ja": "作業中",
+    "ru": "Установка",
+    "de": "Installation",
+    "fr": "Installation"
+  },
+  "KeepRunning": {
+    "zh-CN": "可以最小化此窗口，但请勿关闭。看到「绘图环境已就绪」后再退出。",
+    "en": "You can minimize this window. Wait for “Anima is ready” before closing it.",
+    "ja": "最小化できます。「Anima の準備完了」が表示されたら閉じてください。",
+    "ru": "Окно можно свернуть. Закройте его только после сообщения «Anima готова».",
+    "de": "Minimieren ist möglich. Erst bei „Anima ist bereit“ schließen.",
+    "fr": "Vous pouvez réduire la fenêtre. Fermez-la quand « Anima est prêt » apparaît."
+  },
+  "LicenseLink": {
+    "zh-CN": "非商业模型许可与来源",
+    "en": "Non-commercial license and sources",
+    "ja": "非商用ライセンスと配布元",
+    "ru": "Лицензии и источники",
+    "de": "Lizenzen und Quellen",
+    "fr": "Licences et sources"
+  },
+  "Start": {
+    "zh-CN": "开始安装/导入Anima",
+    "en": "Install / Import Anima",
+    "ja": "インストール／Anima 取込",
+    "ru": "Установка / Импорт Anima",
+    "de": "Anima installieren / laden",
+    "fr": "Installer / Importer Anima"
+  },
+  "LicenseTitle": {
+    "zh-CN": "许可与来源",
+    "en": "Licenses and sources",
+    "ja": "ライセンスと配布元",
+    "ru": "Лицензии и источники",
+    "de": "Lizenzen und Quellen",
+    "fr": "Licences et sources"
+  },
+  "SourceLink": {
+    "zh-CN": "下载 Comfy Desktop 1.3.0 对应源码（GitHub）",
+    "en": "Download Comfy Desktop 1.3.0 source code from GitHub",
+    "ja": "Comfy Desktop 1.3.0 のソースコードをダウンロード（GitHub）",
+    "ru": "Скачать исходный код Comfy Desktop 1.3.0 с GitHub",
+    "de": "Quellcode von Comfy Desktop 1.3.0 auf GitHub herunterladen",
+    "fr": "Télécharger le code source de Comfy Desktop 1.3.0 sur GitHub"
+  },
+  "CopyLink": {
+    "zh-CN": "请复制下方的 GitHub 下载链接到浏览器",
+    "en": "Copy the GitHub link below into your browser",
+    "ja": "下記の GitHub リンクをブラウザーに貼り付けてください",
+    "ru": "Скопируйте ссылку на GitHub ниже в браузер",
+    "de": "Kopieren Sie den GitHub-Link unten in Ihren Browser",
+    "fr": "Copiez le lien GitHub ci-dessous dans votre navigateur"
+  },
+  "Stopping": {
+    "zh-CN": "正在停止安装，请稍等",
+    "en": "Stopping safely…",
+    "ja": "安全に停止しています…",
+    "ru": "Завершение работы…",
+    "de": "Vorgang wird sicher beendet…",
+    "fr": "Arrêt en cours…"
+  },
+  "Ready": {
+    "zh-CN": "绘图环境已就绪",
+    "en": "Anima is ready",
+    "ja": "Anima の準備完了",
+    "ru": "Anima готова",
+    "de": "Anima ist bereit",
+    "fr": "Anima est prêt"
+  },
+  "Stopped": {
+    "zh-CN": "安装已停止",
+    "en": "Setup stopped",
+    "ja": "インストールを停止しました",
+    "ru": "Установка остановлена",
+    "de": "Installation angehalten",
+    "fr": "Installation interrompue"
+  },
+  "StoppedInfo": {
+    "zh-CN": "已装好的文件会保留。如果官方安装向导还开着，请在那个窗口里关闭。",
+    "en": "Installed files are safe. If the Comfy Desktop installer is still open, you can close it separately.",
+    "ja": "インストール済みのファイルは残ります。公式インストーラーは別途閉じてください。",
+    "ru": "Установленные файлы сохранены. Окно официальной установки можно закрыть отдельно.",
+    "de": "Installierte Dateien bleiben erhalten. Sie können das offizielle Installationsfenster separat schließen.",
+    "fr": "Les fichiers installés sont conservés. Vous pouvez fermer séparément la fenêtre de l’installateur officiel."
+  },
+  "Incomplete": {
+    "zh-CN": "安装遇到了问题",
+    "en": "Setup incomplete",
+    "ja": "インストール未完了",
+    "ru": "Установка не завершена",
+    "de": "Installation unvollständig",
+    "fr": "Installation incomplète"
+  },
+  "ConnectionError": {
+    "zh-CN": "助手无法读取本机 ComfyUI。请确认它仍在运行，能在本机打开并允许读取模型列表，再点「重试」。",
+    "en": "Check that ComfyUI is running locally and allows access to its model list, then retry.",
+    "ja": "ComfyUI が起動中で、この PC からモデル一覧にアクセスできることを確認して再試行してください。",
+    "ru": "Убедитесь, что ComfyUI запущен и список моделей доступен на этом ПК. Повторите попытку.",
+    "de": "Prüfen Sie, ob ComfyUI läuft und die Modellliste lokal erreichbar ist. Dann erneut versuchen.",
+    "fr": "Vérifiez que ComfyUI est lancé et que la liste des modèles est accessible en local, puis réessayez."
+  },
+  "Done": {
+    "zh-CN": "完成",
+    "en": "Done",
+    "ja": "完了",
+    "ru": "Готово",
+    "de": "Fertig",
+    "fr": "Terminer"
+  },
+  "Retry": {
+    "zh-CN": "重试",
+    "en": "Retry",
+    "ja": "再試行",
+    "ru": "Повторить",
+    "de": "Erneut versuchen",
+    "fr": "Réessayer"
+  },
+  "AlreadyOpen": {
+    "zh-CN": "助手已经打开了，请回到之前的窗口继续安装。",
+    "en": "Setup is already open. Return to the original window to continue.",
+    "ja": "セットアップは既に開いています。元の画面で続行してください。",
+    "ru": "Установка уже запущена. Вернитесь в открытое окно.",
+    "de": "Das Setup ist bereits geöffnet. Wechseln Sie zum vorhandenen Fenster.",
+    "fr": "L’assistant est déjà ouvert. Revenez à la fenêtre en cours."
+  },
+  "Brand": {
+    "zh-CN": "邻舍.EXE",
+    "en": "Linshe.EXE",
+    "ja": "Linshe.EXE",
+    "ru": "Linshe.EXE",
+    "de": "Linshe.EXE",
+    "fr": "Linshe.EXE"
+  },
+  "KeepOpen": {
+    "zh-CN": "请在另一个窗口安装 Comfy Desktop",
+    "en": "Finish installing Comfy Desktop in the other window",
+    "ja": "別の画面で Comfy Desktop をインストールしてください",
+    "ru": "Завершите установку Comfy Desktop в другом окне",
+    "de": "Comfy Desktop im anderen Fenster installieren",
+    "fr": "Terminez l’installation de Comfy Desktop dans l’autre fenêtre"
+  },
+  "WizardHint": {
+    "zh-CN": "请按官方向导的提示联网安装软件。约 7.71 GiB 的模型已经在包里，不用再下载。\n助手会在这里等你，可以先最小化。",
+    "en": "Follow the official wizard online. The 7.71 GiB of models are already included. You can minimize this window while you wait.",
+    "ja": "オンラインで公式の案内に従います。モデル（約 7.71 GiB）は同梱済みです。この画面は最小化できます。",
+    "ru": "Следуйте указаниям мастера с доступом к сети. Модели (7,71 ГиБ) уже в пакете. Окно можно свернуть.",
+    "de": "Folgen Sie dem Assistenten mit Internetverbindung. Die Modelle (7,71 GiB) sind schon enthalten. Sie können das Fenster minimieren.",
+    "fr": "Suivez les étapes de l’assistant officiel en ligne. Les modèles (7,71 Gio) sont déjà inclus. Vous pouvez réduire cette fenêtre."
+  },
+  "WizardCancelled": {
+    "zh-CN": "Comfy Desktop 还没装好。点「重试」可以重新开始。",
+    "en": "Comfy Desktop setup was canceled or did not finish. Run setup again to continue.",
+    "ja": "公式インストーラーがキャンセルされたか、完了しませんでした。もう一度実行してください。",
+    "ru": "Установка Comfy Desktop отменена или не завершена. Запустите её ещё раз.",
+    "de": "Die Installation von Comfy Desktop wurde abgebrochen oder nicht abgeschlossen. Starten Sie sie erneut.",
+    "fr": "L’installation de Comfy Desktop a été annulée ou n’a pas abouti. Relancez-la."
+  },
+  "NoDesktop": {
+    "zh-CN": "还没找到 Comfy Desktop。请先在官方向导里完成安装，再回来点「重试」。",
+    "en": "Comfy Desktop was not found. Finish the official installation and retry.",
+    "ja": "Comfy Desktop が見つかりません。公式インストーラーを完了してから再試行してください。",
+    "ru": "Comfy Desktop не найден. Завершите официальную установку и повторите попытку.",
+    "de": "Comfy Desktop nicht gefunden. Schließen Sie die offizielle Installation ab und versuchen Sie es erneut.",
+    "fr": "Comfy Desktop est introuvable. Terminez l’installation officielle et réessayez."
+  },
+  "Restarting": {
+    "zh-CN": "正在等画图引擎重新启动",
+    "en": "Waiting for ComfyUI to restart",
+    "ja": "ComfyUI の再起動を待っています",
+    "ru": "Ожидание перезапуска ComfyUI",
+    "de": "Warten auf den Neustart von ComfyUI",
+    "fr": "En attente du redémarrage de ComfyUI"
+  },
+  "RestartHint": {
+    "zh-CN": "模型已经导入。若画图引擎没有自动启动，请在 Comfy Desktop 中点开「{0}」。",
+    "en": "Models installed. If ComfyUI does not restart, open Comfy Desktop and start {0}.",
+    "ja": "モデルの導入が完了しました。自動で再起動しない場合は Comfy Desktop で {0} を起動してください。",
+    "ru": "Модели установлены. Если перезапуска нет, запустите {0} в Comfy Desktop.",
+    "de": "Modelle installiert. Falls der Neustart ausbleibt, starten Sie {0} in Comfy Desktop.",
+    "fr": "Modèles installés. Si le redémarrage ne se fait pas, lancez {0} dans Comfy Desktop."
+  },
+  "OpenDesktop": {
+    "zh-CN": "请先打开 Comfy Desktop",
+    "en": "Open Comfy Desktop",
+    "ja": "Comfy Desktop を開いてください",
+    "ru": "Откройте Comfy Desktop",
+    "de": "Comfy Desktop öffnen",
+    "fr": "Ouvrez Comfy Desktop"
+  },
+  "OpenDesktopHint": {
+    "zh-CN": "在 Windows 开始菜单搜索「Comfy Desktop」，点击打开。助手会自动检查画图引擎有没有启动。",
+    "en": "Comfy Desktop is not running. Open it from the Windows Start menu. This window will update automatically.",
+    "ja": "Windows のスタートメニューから Comfy Desktop を開くと、自動で検出を続けます。",
+    "ru": "Откройте Comfy Desktop через меню «Пуск». Проверка продолжится автоматически.",
+    "de": "Comfy Desktop über das Windows-Startmenü öffnen. Die Prüfung geht automatisch weiter.",
+    "fr": "Ouvrez Comfy Desktop depuis le menu Démarrer de Windows. La détection reprendra automatiquement."
+  },
+  "NewBuild": {
+    "zh-CN": "请在 Comfy Desktop 里安装画图引擎",
+    "en": "Install a local ComfyUI build in Comfy Desktop",
+    "ja": "Comfy Desktop でローカル版をインストールしてください",
+    "ru": "Установите локальную сборку ComfyUI в Comfy Desktop",
+    "de": "Lokalen ComfyUI-Build in Comfy Desktop installieren",
+    "fr": "Installez ComfyUI en local dans Comfy Desktop"
+  },
+  "NewBuildHint": {
+    "zh-CN": "在主页或「构建」页点「新建构建」。若已打开安装设置，直接核对显卡和安装位置。\n建议选稳定版，自定义节点可留空。若显示条款，请阅读并自行决定是否同意。\n联网点「安装」。若提示使用国内镜像，可按需选择。",
+    "en": "On Home or Builds, click New build. If setup is open, check the GPU and folder. Use Stable and leave Custom nodes empty. Review any terms and accept if you agree. Stay online and click Install.",
+    "ja": "ホームかビルド画面から新規ビルドを開きます。設定画面で GPU と保存先を確認し、安定版を選びます。カスタムノードは空で構いません。規約が出たら内容を確認し、同意できる場合はチェックしてオンラインで「インストール」を押してください。",
+    "ru": "На главной или в разделе сборок нажмите «Новая сборка». Проверьте GPU и папку, выберите стабильную версию без дополнительных узлов. Если показаны условия, прочтите их и примите, если согласны. Подключитесь к сети и нажмите «Установить».",
+    "de": "Auf der Startseite oder unter Builds auf „Neuer Build“ klicken. GPU und Ordner prüfen, „Stabil“ wählen und Custom Nodes leer lassen. Etwaige Bedingungen lesen und bei Einverständnis annehmen. Online auf „Installieren“ klicken.",
+    "fr": "Dans Accueil ou Builds, cliquez sur Nouveau build. Vérifiez le GPU et le dossier. Gardez la version stable sans nœuds supplémentaires. Si des conditions apparaissent, acceptez-les si vous êtes d’accord. Restez en ligne et cliquez sur Installer."
+  },
+  "BuildInstalling": {
+    "zh-CN": "正在安装或更新画图引擎",
+    "en": "Installing or updating the drawing engine",
+    "ja": "画像生成エンジンのインストール・更新中",
+    "ru": "Установка или обновление движка",
+    "de": "Bildgenerator wird installiert oder aktualisiert",
+    "fr": "Installation ou mise à jour du moteur de dessin"
+  },
+  "BuildInstallingHint": {
+    "zh-CN": "安装引擎需要联网，包内约 7.71 GiB 的模型不用再下载。\n可在 Comfy Desktop 的「构建」页查看进度。助手会一直等，失败时会提醒你。",
+    "en": "Stay online while the engine installs. The 7.71 GiB of models are already included. Check progress on Builds in Comfy Desktop. You can minimize setup. There is no time limit and you’ll be alerted if installation fails.",
+    "ja": "エンジンのインストール中はネット接続を維持してください。同梱モデル（約 7.71 GiB）のダウンロードは不要です。ビルド画面で進捗を確認できます。待機時間に制限はなく、失敗時は通知します。",
+    "ru": "Для установки движка нужен интернет. Модели (7,71 ГиБ) уже в пакете. Прогресс виден в разделе сборок. Окно можно свернуть. Время ожидания не ограничено, при сбое появится уведомление.",
+    "de": "Für die Installation des Bildgenerators ist Internet nötig. Die Modelle (7,71 GiB) sind schon da. Den Fortschritt sehen Sie unter Builds. Sie können das Fenster minimieren. Kein Zeitlimit, bei Fehlern erscheint eine Meldung.",
+    "fr": "Restez en ligne pour installer le moteur. Les modèles (7,71 Gio) sont déjà inclus. Consultez la progression dans Builds. Vous pouvez réduire la fenêtre. Aucune limite de temps. Une alerte signale tout échec."
+  },
+  "LaunchBuild": {
+    "zh-CN": "请点开这台电脑上的 ComfyUI",
+    "en": "Start your installed local ComfyUI build",
+    "ja": "インストール済みのローカル版を起動してください",
+    "ru": "Запустите установленную локальную сборку ComfyUI",
+    "de": "Installierten lokalen ComfyUI-Build starten",
+    "fr": "Lancez la version locale de ComfyUI déjà installée"
+  },
+  "LaunchBuildHint": {
+    "zh-CN": "在 Comfy Desktop 的「构建」页点本机的 ComfyUI 卡片，别选 Comfy Cloud。\n如果安装向导里有「使用我的构建」，可以直接点它，无需重装。",
+    "en": "On Builds, click your local ComfyUI tile, not Comfy Cloud. If already running, check the build logs. Transfer starts automatically when the service is detected.",
+    "ja": "ビルド画面で Comfy Cloud ではなく、この PC の ComfyUI を選びます。起動済みの場合はログを確認してください。検出後、モデルの転送が自動で始まります。",
+    "ru": "В разделе сборок нажмите локальную карточку ComfyUI, а не Comfy Cloud. Если она уже запущена, проверьте журнал. Перенос начнётся автоматически после обнаружения службы.",
+    "de": "Unter Builds auf die lokale ComfyUI-Kachel klicken, nicht auf Comfy Cloud. Läuft der Build bereits, Protokolle prüfen. Die Übertragung beginnt automatisch, sobald der Dienst erkannt wird.",
+    "fr": "Dans Builds, cliquez sur la vignette locale ComfyUI et non sur Comfy Cloud. Si elle est déjà active, consultez les journaux. Le transfert démarrera dès la détection du service."
+  },
+  "BuildFailed": {
+    "zh-CN": "画图引擎没装好，请在 Comfy Desktop 里重试",
+    "en": "Local installation failed. Check Comfy Desktop",
+    "ja": "インストール失敗。Comfy Desktop を確認してください",
+    "ru": "Ошибка установки. Проверьте Comfy Desktop",
+    "de": "Installation fehlgeschlagen. Comfy Desktop prüfen",
+    "fr": "Échec de l’installation. Vérifiez Comfy Desktop"
+  },
+  "BuildFailedHint": {
+    "zh-CN": "打开「构建」页，点安装失败的卡片查看原因，按提示处理后再试。\n也可以启动另一套已装好的本机 ComfyUI。助手会继续等你，不用重新打开。",
+    "en": "Open Builds and click the failed tile for details. Resolve the error and retry in Desktop or start another local build. Detection continues automatically.",
+    "ja": "ビルド画面で失敗したカードを開き、エラーを解消して再試行するか、別のローカルビルドを起動してください。自動検出は続きます。",
+    "ru": "В разделе сборок откройте карточку с ошибкой. Исправьте её и повторите установку в Desktop или запустите другую локальную сборку. Проверка продолжается.",
+    "de": "Unter Builds auf die fehlerhafte Kachel klicken. Fehler beheben und in Desktop erneut installieren oder einen anderen lokalen Build starten. Die Prüfung läuft weiter.",
+    "fr": "Dans Builds, cliquez sur la vignette en échec. Corrigez le problème puis réessayez dans Desktop ou lancez un autre build local. La détection continue."
+  },
+  "CheckBuild": {
+    "zh-CN": "助手还没连上画图引擎",
+    "en": "Check the local build in Comfy Desktop",
+    "ja": "ローカルビルドの状態を確認してください",
+    "ru": "Проверьте состояние локальной сборки",
+    "de": "Status des lokalen Builds prüfen",
+    "fr": "Vérifiez l’état du build local"
+  },
+  "CheckBuildHint": {
+    "zh-CN": "请在 Comfy Desktop 的「构建」页查看本机的 ComfyUI 卡片。若还在启动，继续等就好。若显示错误，点卡片查看原因，处理后再启动。",
+    "en": "Check the local tile and logs on Builds. If still loading, keep both windows open. Resolve any errors and restart the build. Detection continues automatically.",
+    "ja": "ビルド画面でローカル版の状態とログを確認します。読み込み中はそのまま待ち、エラーがあれば解消後に再起動してください。自動検出は続きます。",
+    "ru": "В разделе сборок проверьте карточку и журнал. Если идёт загрузка, оставьте окна открытыми. Исправьте ошибки и перезапустите сборку. Проверка продолжается.",
+    "de": "Unter Builds die lokale Kachel und das Protokoll prüfen. Beim Laden beide Fenster offen lassen. Bei Fehlern diese beheben und den Build neu starten. Die Prüfung läuft weiter.",
+    "fr": "Dans Builds, consultez la vignette locale et les journaux. Pendant le chargement, gardez les fenêtres ouvertes. Corrigez les erreurs et relancez le build. La détection continue."
+  },
+  "Starting": {
+    "zh-CN": "画图引擎正在启动",
+    "en": "Local ComfyUI is starting",
+    "ja": "ローカル版 ComfyUI を起動中です",
+    "ru": "Локальная сборка ComfyUI запускается",
+    "de": "Lokales ComfyUI startet",
+    "fr": "Démarrage de ComfyUI en local"
+  },
+  "StartHint": {
+    "zh-CN": "助手正在连接这台电脑上的 ComfyUI。请保持 Comfy Desktop 运行，这个窗口可以最小化。",
+    "en": "Local process detected. Keep both windows open. Model transfer starts automatically when the service responds.",
+    "ja": "ローカルプロセスを検出しました。両方の画面を開いたままにしてください。接続でき次第、モデルを自動転送します。",
+    "ru": "Локальный процесс обнаружен. Оставьте оба окна открытыми. Перенос моделей начнётся автоматически, когда служба ответит.",
+    "de": "Lokaler Prozess erkannt. Beide Fenster offen lassen. Sobald der Dienst antwortet, beginnt die Übertragung automatisch.",
+    "fr": "Processus local détecté. Gardez les deux fenêtres ouvertes. Le transfert commencera dès que le service répondra."
+  },
+  "MissingInstance": {
+    "zh-CN": "助手等了 60 分钟，仍未连上画图引擎。这段时间不包括安装引擎的时间。请在 Comfy Desktop 的「构建」页启动本机的 ComfyUI，再回来点「重试」。",
+    "en": "No local service detected after 60 minutes, excluding build installation. Start your local build in Desktop and click Retry here.",
+    "ja": "インストール時間を除き、60 分以内に接続できませんでした。Desktop でローカルビルドを起動し、ここで再試行してください。",
+    "ru": "Служба не обнаружена за 60 минут без учёта установки сборки. Запустите локальную сборку в Desktop и повторите попытку здесь.",
+    "de": "Nach 60 Minuten ohne Installationszeit wurde kein Dienst erkannt. Lokalen Build in Desktop starten und hier erneut versuchen.",
+    "fr": "Service non détecté après 60 minutes hors installation. Lancez la version locale dans Desktop puis réessayez ici."
+  },
+  "RestartTimeout": {
+    "zh-CN": "模型已经导入，但助手还没连上重启后的画图引擎。请在 Comfy Desktop 里重启本机的 ComfyUI，再回来点「重试」。",
+    "en": "Could not confirm the restart. The models are safe. Restart this build in Comfy Desktop and retry.",
+    "ja": "再起動を確認できませんでした。モデルは保存済みです。Comfy Desktop で対象の ComfyUI を再起動して再試行してください。",
+    "ru": "Перезапуск не подтверждён. Модели сохранены. Перезапустите эту сборку в Comfy Desktop и повторите попытку.",
+    "de": "Neustart nicht bestätigt. Die Modelle bleiben erhalten. Starten Sie die Instanz in Comfy Desktop neu und versuchen Sie es erneut.",
+    "fr": "Redémarrage non confirmé. Les modèles sont conservés. Redémarrez cette instance dans Comfy Desktop et réessayez."
+  },
+  "Checking": {
+    "zh-CN": "正在检查这台电脑的绘图环境",
+    "en": "Checking the drawing environment",
+    "ja": "画像生成環境を確認中",
+    "ru": "Проверяем среду рисования",
+    "de": "Zeichenumgebung wird geprüft",
+    "fr": "Vérification de l’environnement de dessin"
+  },
+  "SkipExisting": {
+    "zh-CN": "助手会先检查已有的画图引擎。还没安装的话，会打开 Comfy Desktop 官方安装向导。",
+    "en": "Setup checks for a running engine before opening Comfy Desktop or its installer.",
+    "ja": "起動中のエンジンがない場合は Comfy Desktop またはインストーラーが開きます。",
+    "ru": "Если движок не запущен, откроется Comfy Desktop или мастер установки.",
+    "de": "Falls kein Bildgenerator läuft, wird Comfy Desktop oder das Installationsprogramm geöffnet.",
+    "fr": "Si aucun moteur ne tourne, Comfy Desktop ou son assistant d’installation s’ouvrira."
+  },
+  "Opening": {
+    "zh-CN": "正在打开 Comfy Desktop",
+    "en": "Opening Comfy Desktop",
+    "ja": "Comfy Desktop を起動中",
+    "ru": "Запуск Comfy Desktop",
+    "de": "Comfy Desktop wird geöffnet",
+    "fr": "Ouverture de Comfy Desktop"
+  },
+  "LocalStart": {
+    "zh-CN": "画图引擎叫 ComfyUI。请在 Comfy Desktop 里安装或启动它。",
+    "en": "Once Desktop opens, follow the instructions here to install or start local ComfyUI.",
+    "ja": "開いたら案内に従ってローカル版 ComfyUI をインストールまたは起動してください。",
+    "ru": "Затем следуйте инструкциям здесь, чтобы установить или запустить локальную сборку.",
+    "de": "Danach den Hinweisen hier folgen, um ComfyUI lokal zu installieren oder zu starten.",
+    "fr": "Suivez ensuite les instructions ici pour installer ou lancer ComfyUI en local."
+  },
+  "Locating": {
+    "zh-CN": "正在找画图引擎存放模型的文件夹",
+    "en": "Finding your model folder",
+    "ja": "モデルの保存先を検索中",
+    "ru": "Поиск папки моделей",
+    "de": "Modellordner wird gesucht",
+    "fr": "Recherche du dossier des modèles"
+  },
+  "Located": {
+    "zh-CN": "找到了模型文件夹",
+    "en": "Model folder found",
+    "ja": "モデルの保存先を検出しました",
+    "ru": "Папка моделей найдена",
+    "de": "Modellordner gefunden",
+    "fr": "Dossier des modèles trouvé"
+  },
+  "Written": {
+    "zh-CN": "已导入 {0} 个模型文件。{1}",
+    "en": "Model files installed: {0}. {1}",
+    "ja": "モデルファイルを {0} 件保存しました。{1}",
+    "ru": "Установлено файлов моделей: {0}. {1}",
+    "de": "Installierte Modelldateien: {0}. {1}",
+    "fr": "Fichiers de modèles installés : {0}. {1}"
+  },
+  "CheckingModels": {
+    "zh-CN": "正在确认画图引擎能找到全部模型",
+    "en": "Checking models in ComfyUI",
+    "ja": "ComfyUI のモデルを確認中",
+    "ru": "Проверка моделей в ComfyUI",
+    "de": "Modelle in ComfyUI werden geprüft",
+    "fr": "Vérification des modèles dans ComfyUI"
+  },
+  "AllReady": {
+    "zh-CN": "ComfyUI 已识别 Anima 模型及配套文件，共 4 个。",
+    "en": "ComfyUI found all 4 Anima files. ",
+    "ja": "Anima 関連の 4 ファイルすべてを確認しました。",
+    "ru": "ComfyUI видит все 4 файла Anima. ",
+    "de": "Alle 4 Anima-Dateien erkannt. ",
+    "fr": "ComfyUI a reconnu les 4 fichiers Anima. "
+  },
+  "Address": {
+    "zh-CN": "服务地址",
+    "en": "Server URL",
+    "ja": "接続先",
+    "ru": "Адрес",
+    "de": "Adresse",
+    "fr": "Adresse"
+  },
+  "Unavailable": {
+    "zh-CN": "画图引擎暂时没有回应，请确认本机的 ComfyUI 正在运行。",
+    "en": "ComfyUI is not responding. Try again in a moment.",
+    "ja": "ComfyUI から応答がありません。しばらくしてから再試行してください。",
+    "ru": "ComfyUI не отвечает. Повторите попытку чуть позже.",
+    "de": "ComfyUI antwortet nicht. Versuchen Sie es gleich noch einmal.",
+    "fr": "ComfyUI ne répond pas. Réessayez dans un instant."
+  },
+  "SeveralBuilds": {
+    "zh-CN": "有多套 ComfyUI 正在运行。请先保存工作流，只保留要导入模型的那一套，再点「重试」。",
+    "en": "Several local builds are running. Leave only the build you want to use running and retry.",
+    "ja": "複数のローカル版が起動しています。対象の ComfyUI だけを起動した状態で再試行してください。",
+    "ru": "Запущено несколько локальных сборок. Оставьте только нужную и повторите попытку.",
+    "de": "Mehrere lokale Instanzen sind aktiv. Lassen Sie nur die gewünschte Instanz laufen und versuchen Sie es erneut.",
+    "fr": "Plusieurs instances sont actives. Gardez uniquement celle à utiliser et réessayez."
+  },
+  "MissingCategory": {
+    "zh-CN": "这套 ComfyUI 缺少存放模型的文件夹。请在 Comfy Desktop 里更新它，再点「重试」。",
+    "en": "This build does not list the required model folders. Update ComfyUI and retry.",
+    "ja": "必要なモデルフォルダーが見つかりません。ComfyUI を更新してください。",
+    "ru": "Не найдены нужные папки моделей. Обновите ComfyUI.",
+    "de": "Erforderliche Modellordner fehlen. Aktualisieren Sie ComfyUI.",
+    "fr": "Les dossiers de modèles requis sont introuvables. Mettez à jour ComfyUI."
+  },
+  "SharedFolders": {
+    "zh-CN": "助手没能确认模型该放在哪。请在 Comfy Desktop 里启用共享模型文件夹，再点「重试」。",
+    "en": "No matching local folder found. Enable shared model folders in Comfy Desktop and retry.",
+    "ja": "保存先が設定と一致しません。Comfy Desktop で共有モデルフォルダーを有効にして再試行してください。",
+    "ru": "Не найдена подходящая папка. Включите общие папки моделей в Comfy Desktop и повторите попытку.",
+    "de": "Kein passender Ordner gefunden. Aktivieren Sie gemeinsame Modellordner in Comfy Desktop und versuchen Sie es erneut.",
+    "fr": "Aucun dossier correspondant. Activez les dossiers de modèles partagés dans Comfy Desktop et réessayez."
+  },
+  "NotListed": {
+    "zh-CN": "ComfyUI 还没识别到 {0}。请保存工作流，用原来的方式重启这套 ComfyUI，再点「重试」。",
+    "en": "ComfyUI has not listed {0}. Save your work, restart this ComfyUI as usual and retry.",
+    "ja": "{0} が見つかりません。作業を保存して ComfyUI を再起動し、再試行してください。",
+    "ru": "ComfyUI не видит {0}. Сохраните работу, перезапустите ComfyUI и повторите попытку.",
+    "de": "ComfyUI findet {0} nicht. Arbeit speichern, ComfyUI neu starten und erneut versuchen.",
+    "fr": "ComfyUI ne trouve pas {0}. Enregistrez votre travail, relancez ComfyUI et réessayez."
+  },
+  "WaitingQueue": {
+    "zh-CN": "正在等当前的画图任务完成",
+    "en": "Waiting for the queue to finish",
+    "ja": "キューの完了を待っています",
+    "ru": "Ожидание завершения очереди",
+    "de": "Warten auf das Ende der Warteschlange",
+    "fr": "En attente de la fin des tâches"
+  },
+  "QueueHint": {
+    "zh-CN": "  ·  请先保存工作流，暂时不要提交新任务。画完后，助手会让引擎自动重启。",
+    "en": "  ·  Pause new jobs. ComfyUI will restart when the queue is empty.",
+    "ja": "  ·  新しいジョブを追加しないでください。完了後に自動で再起動します。",
+    "ru": "  ·  Не добавляйте задания. После завершения очереди ComfyUI перезапустится.",
+    "de": "  ·  Bitte keine neuen Aufträge senden. Danach startet ComfyUI automatisch neu.",
+    "fr": "  ·  N’ajoutez plus de tâches. ComfyUI redémarrera une fois la file vide."
+  },
+  "PortChanged": {
+    "zh-CN": "画图引擎已停止或地址发生变化。请重新启动同一套 ComfyUI，再点「重试」。",
+    "en": "ComfyUI stopped or changed address. Start the same instance and retry.",
+    "ja": "ComfyUI が停止したか、アドレスが変わりました。同じ環境を起動して再試行してください。",
+    "ru": "ComfyUI остановлен или сменил адрес. Запустите тот же экземпляр и повторите попытку.",
+    "de": "ComfyUI wurde beendet oder die Adresse hat sich geändert. Dieselbe Instanz starten und erneut versuchen.",
+    "fr": "ComfyUI a été arrêté ou son adresse a changé. Relancez la même instance et réessayez."
+  },
+  "RequestRestart": {
+    "zh-CN": "正在重启画图引擎，让新模型生效",
+    "en": "Requesting a restart",
+    "ja": "再起動を要求しています",
+    "ru": "Запрос на перезапуск",
+    "de": "Neustart wird angefordert",
+    "fr": "Demande de redémarrage"
+  },
+  "RestartOnly": {
+    "zh-CN": "  ·  只重启这套 ComfyUI，不会重启电脑。",
+    "en": "  ·  Only this ComfyUI build will restart.",
+    "ja": "  ·  この ComfyUI だけを再起動します。",
+    "ru": "  ·  Перезапустится только эта сборка ComfyUI.",
+    "de": "  ·  Nur diese ComfyUI-Instanz wird neu gestartet.",
+    "fr": "  ·  Seule cette instance de ComfyUI redémarrera."
+  },
+  "Denied": {
+    "zh-CN": "助手没能自动重启画图引擎。请在 Comfy Desktop 里手动重启本机的 ComfyUI，再点「重试」。不用更改安全设置。",
+    "en": "Manager declined the restart. Restart this build in Comfy Desktop. Keep your security settings unchanged.",
+    "ja": "Manager が再起動を拒否しました。セキュリティ設定は変えずに、Comfy Desktop で手動で再起動してください。",
+    "ru": "Manager отклонил запрос. Перезапустите сборку в Comfy Desktop вручную, не меняя настройки безопасности.",
+    "de": "Manager hat den Neustart abgelehnt. Starten Sie die Instanz in Comfy Desktop manuell neu. Lassen Sie die Sicherheitseinstellungen unverändert.",
+    "fr": "Manager a refusé le redémarrage. Relancez cette instance dans Comfy Desktop sans modifier les paramètres de sécurité."
+  },
+  "CheckLicense": {
+    "zh-CN": "正在检查安装包里的许可文件",
+    "en": "Checking licenses and sources",
+    "ja": "ライセンスと配布元を確認中",
+    "ru": "Проверка лицензий и источников",
+    "de": "Lizenzen und Quellen werden geprüft",
+    "fr": "Vérification des licences et sources"
+  },
+  "Missing": {
+    "zh-CN": "找不到完整的 {0}。请把原来的 ZIP 安装包完整解压后再试。",
+    "en": "Missing or damaged file: {0}. Extract the original ZIP in full and retry.",
+    "ja": "{0} が見つからないか破損しています。元の ZIP をすべて展開し直してください。",
+    "ru": "Файл {0} повреждён или отсутствует. Полностью распакуйте исходный ZIP и повторите попытку.",
+    "de": "Datei fehlt oder ist beschädigt: {0}. Entpacken Sie die ursprüngliche ZIP-Datei vollständig und versuchen Sie es erneut.",
+    "fr": "Fichier manquant ou endommagé : {0}. Extrayez tout le ZIP d’origine et réessayez."
+  },
+  "VerifyPackage": {
+    "zh-CN": "正在检查安装包是否完整",
+    "en": "Verifying setup files",
+    "ja": "インストールファイルを確認中",
+    "ru": "Проверка файлов установки",
+    "de": "Installationsdateien werden geprüft",
+    "fr": "Vérification des fichiers d’installation"
+  },
+  "Space": {
+    "zh-CN": "{0} 的空间不够。请至少留出 {1:F2} GiB，再点「重试」。",
+    "en": "Not enough space on {0}. Make sure at least {1:F2} GiB is available.",
+    "ja": "{0} の空き容量が足りません。{1:F2} GiB 以上の空き容量を確保してください。",
+    "ru": "Недостаточно места на {0}. Требуется минимум {1:F2} ГиБ свободного места.",
+    "de": "Zu wenig Speicherplatz auf {0}. Mindestens {1:F2} GiB müssen frei sein.",
+    "fr": "Espace insuffisant sur {0}. Il faut au moins {1:F2} Gio disponibles."
+  },
+  "VerifyDesktop": {
+    "zh-CN": "正在检查 Comfy Desktop 安装程序是否完整",
+    "en": "Verifying the official installer",
+    "ja": "公式インストーラーを確認中",
+    "ru": "Проверка официального установщика",
+    "de": "Offizielles Installationsprogramm wird geprüft",
+    "fr": "Vérification de l’installateur officiel"
+  },
+  "Installing": {
+    "zh-CN": "正在从安装包导入模型并检查文件",
+    "en": "Importing and checking models",
+    "ja": "モデルの取り込みと確認中",
+    "ru": "Импорт и проверка моделей",
+    "de": "Modelle werden importiert und geprüft",
+    "fr": "Import et vérification des modèles"
+  },
+  "HashError": {
+    "zh-CN": " 的内容与原文件不符。请重新获取完整的安装包后再试。",
+    "en": " failed SHA-256 verification. Download the package again.",
+    "ja": " の SHA-256 が一致しません。パッケージを再度ダウンロードしてください。",
+    "ru": " — ошибка проверки SHA-256. Загрузите пакет заново.",
+    "de": " hat eine falsche SHA-256-Prüfsumme. Laden Sie das Paket erneut herunter.",
+    "fr": " : échec de la vérification SHA-256. Téléchargez à nouveau le paquet."
+  },
+  "CheckingExisting": {
+    "zh-CN": "正在检查电脑上已有的模型",
+    "en": "Checking existing models",
+    "ja": "既存のモデルを確認中",
+    "ru": "Проверка имеющихся моделей",
+    "de": "Vorhandene Modelle werden geprüft",
+    "fr": "Vérification des modèles existants"
+  },
+  "Conflict": {
+    "zh-CN": "已有同名文件，但内容不同。助手保留了原文件。请先核对并移走冲突的文件，再点「重试」。\n",
+    "en": "A different file already has this name. It was left unchanged. Review it and move it aside before retrying.\n",
+    "ja": "同じ名前で内容が異なるファイルがあります。上書きはしていません。確認して別の場所へ移動し、再試行してください。\n",
+    "ru": "Содержимое одноимённого файла отличается. Файл сохранён. Проверьте его, переместите в другую папку и повторите попытку.\n",
+    "de": "Eine gleichnamige Datei hat anderen Inhalt und wurde beibehalten. Prüfen und verschieben Sie sie vor dem nächsten Versuch.\n",
+    "fr": "Un fichier du même nom a un contenu différent. Il a été conservé. Vérifiez-le et déplacez-le avant de réessayer.\n"
+  },
+  "LibraryMissing": {
+    "zh-CN": "还没在模型文件夹里找到 {0}，助手已保留解压出来的文件。",
+    "en": "Could not verify {0} in the model library. Extracted files were kept.",
+    "ja": "モデルライブラリの {0} を確認できません。展開したファイルは保持しました。",
+    "ru": "Не удалось проверить {0} в библиотеке моделей. Распакованные файлы сохранены.",
+    "de": "{0} konnte in der Modellbibliothek nicht geprüft werden. Die entpackten Dateien bleiben erhalten.",
+    "fr": "Impossible de vérifier {0} dans la bibliothèque. Les fichiers extraits ont été conservés."
+  },
+  "VerifyLibrary": {
+    "zh-CN": "正在确认模型已经完整导入",
+    "en": "Verifying the model library",
+    "ja": "モデルライブラリを再確認中",
+    "ru": "Проверка библиотеки моделей",
+    "de": "Modellbibliothek wird geprüft",
+    "fr": "Vérification de la bibliothèque de modèles"
+  },
+  "LibraryError": {
+    "zh-CN": "导入的模型未通过检查。解压出来的文件已保留，请检查 ",
+    "en": "Verification failed. Extracted files were kept. Check ",
+    "ja": "確認に失敗したため、展開したファイルを保持しました。確認先：",
+    "ru": "Проверка не пройдена. Распакованные файлы сохранены. Проверьте ",
+    "de": "Prüfung fehlgeschlagen. Die entpackten Dateien bleiben erhalten. Bitte prüfen: ",
+    "fr": "Échec de la vérification. Les fichiers extraits ont été conservés. Vérifiez "
+  },
+  "VerifyCopies": {
+    "zh-CN": "正在检查哪些安装文件可以安全清理",
+    "en": "Checking which setup files are safe to remove",
+    "ja": "安全に削除できるインストール用ファイルを確認中",
+    "ru": "Проверяем, какие установочные файлы можно удалить",
+    "de": "Nicht mehr benötigte Installationsdateien werden geprüft",
+    "fr": "Vérification des fichiers d’installation à nettoyer"
+  },
+  "Removed": {
+    "zh-CN": "已自动清理安装包解压出的多余文件。",
+    "en": "Unneeded setup files were cleaned up automatically. ",
+    "ja": "不要なインストール用ファイルを自動で整理しました。",
+    "ru": "Лишние установочные файлы удалены автоматически. ",
+    "de": "Überflüssige Installationsdateien wurden automatisch entfernt. ",
+    "fr": "Les fichiers d’installation inutiles ont été supprimés automatiquement. "
+  },
+  "Kept": {
+    "zh-CN": "为安全起见，已保留 {0} 个安装文件。",
+    "en": "Files kept for safety: {0}.",
+    "ja": "安全のため {0} 件保持しました。",
+    "ru": "Оставлено для безопасности: {0}.",
+    "de": "Vorsorglich behalten: {0}.",
+    "fr": "Fichiers conservés par sécurité : {0}."
+  },
+  "SignatureError": {
+    "zh-CN": "Windows 无法确认 Comfy Desktop 的签名。请检查系统时间和官方安装文件。错误码 ",
+    "en": "Windows could not verify the Comfy Desktop signature. Check your system clock and the official installer. Error code ",
+    "ja": "Windows で Comfy Desktop の署名を確認できません。日時と公式インストーラーを確認してください。エラーコード ",
+    "ru": "Windows не удалось проверить подпись Comfy Desktop. Проверьте системное время и официальный установщик. Код ошибки ",
+    "de": "Windows konnte die Signatur von Comfy Desktop nicht prüfen. Prüfen Sie die Systemzeit und das offizielle Installationsprogramm. Fehlercode ",
+    "fr": "Windows ne peut pas vérifier la signature de Comfy Desktop. Vérifiez l’heure système et l’installateur officiel. Code d’erreur "
+  },
+  "PublisherError": {
+    "zh-CN": "这个安装程序的签名与 Comfy Desktop 官方签名不符，助手已停止安装。",
+    "en": "Setup stopped because the Comfy Desktop publisher did not match the expected signer.",
+    "ja": "Comfy Desktop の署名元が想定と異なるため、インストールを中止しました。",
+    "ru": "Установка остановлена. Издатель Comfy Desktop не совпадает с ожидаемым.",
+    "de": "Installation angehalten. Der Herausgeber von Comfy Desktop entspricht nicht dem erwarteten Signaturinhaber.",
+    "fr": "Installation arrêtée. L’éditeur de Comfy Desktop ne correspond pas au signataire attendu."
+  },
+  "Language": {
+    "en": "English",
+    "zh-CN": "简体中文",
+    "ja": "日本語",
+    "ru": "Русский",
+    "de": "Deutsch",
+    "fr": "Français"
+  },
+  "LicenseIntro": {
+    "en": "Anima is licensed for non-commercial use. See the original terms below.",
+    "zh-CN": "Anima 模型适用非商业许可。请阅读下方许可原文。",
+    "ja": "Anima は非商用ライセンスです。下記の原文をご確認ください。",
+    "ru": "Модели Anima предназначены для некоммерческого использования. Ниже приведены исходные условия лицензии.",
+    "de": "Für Anima gilt eine nicht kommerzielle Lizenz. Die Originalbedingungen finden Sie unten.",
+    "fr": "Les modèles Anima sont réservés à un usage non commercial. Les conditions d’origine figurent ci-dessous."
+  },
+  "LanguageLabel": {
+    "zh-CN": "界面语言",
+    "en": "Language",
+    "ja": "表示言語",
+    "ru": "Язык интерфейса",
+    "de": "Sprache",
+    "fr": "Langue"
+  },
+  "Waited": {
+    "zh-CN": "已等待  {0}",
+    "en": "Waiting  {0}",
+    "ja": "待機時間  {0}",
+    "ru": "Ожидание  {0}",
+    "de": "Wartezeit  {0}",
+    "fr": "Attente  {0}"
+  },
+  "Elapsed": {
+    "zh-CN": "已用时  {0}",
+    "en": "Elapsed  {0}",
+    "ja": "経過時間  {0}",
+    "ru": "Прошло  {0}",
+    "de": "Dauer  {0}",
+    "fr": "Durée  {0}"
+  },
+  "InProgress": {
+    "zh-CN": "安装中 · 请勿关闭",
+    "en": "In progress · Keep setup open",
+    "ja": "処理中 · 閉じないでください",
+    "ru": "Идёт установка · Не закрывайте окно",
+    "de": "Installation läuft · Fenster offen lassen",
+    "fr": "En cours · Gardez cette fenêtre ouverte"
+  },
+  "WaitStatus": {
+    "zh-CN": "等待中 · 可最小化，请勿关闭",
+    "en": "Waiting · Keep setup open",
+    "ja": "待機中 · 閉じないでください",
+    "ru": "Ожидание · Не закрывайте окно",
+    "de": "Warten · Fenster offen lassen",
+    "fr": "En attente · Gardez cette fenêtre ouverte"
+  },
+  "ActionStatus": {
+    "zh-CN": "等待你操作 · 请勿关闭助手",
+    "en": "Waiting for you · Keep setup open",
+    "ja": "操作待ち · 閉じないでください",
+    "ru": "Нужно ваше действие · Не закрывайте окно",
+    "de": "Aktion nötig · Fenster offen lassen",
+    "fr": "Action requise · Gardez cette fenêtre ouverte"
+  },
+  "Paused": {
+    "zh-CN": "需要你处理",
+    "en": "Needs attention",
+    "ja": "対応が必要です",
+    "ru": "Требуется действие",
+    "de": "Aktion erforderlich",
+    "fr": "Action requise"
+  },
+  "Complete": {
+    "zh-CN": "安装完成",
+    "en": "Setup complete",
+    "ja": "インストール完了",
+    "ru": "Установка завершена",
+    "de": "Installation abgeschlossen",
+    "fr": "Installation terminée"
+  },
+  "Next": {
+    "zh-CN": "下一步",
+    "en": "Next",
+    "ja": "次へ",
+    "ru": "Далее",
+    "de": "Danach",
+    "fr": "Ensuite"
+  },
+  "NextBuild": {
+    "zh-CN": "在 Comfy Desktop 里安装或启动画图引擎（ComfyUI）。",
+    "en": "Install or start a local ComfyUI build in Comfy Desktop.",
+    "ja": "Comfy Desktop でローカル版 ComfyUI をインストールまたは起動します。",
+    "ru": "Установите или запустите локальную сборку в Comfy Desktop.",
+    "de": "Lokalen ComfyUI-Build in Comfy Desktop installieren oder starten.",
+    "fr": "Installez ou lancez ComfyUI en local dans Comfy Desktop."
+  },
+  "NextModels": {
+    "zh-CN": "画图引擎启动后，助手会自动导入 Anima 模型及配套文件。",
+    "en": "Setup imports the 4 Anima files when it finds ComfyUI.",
+    "ja": "ComfyUI を検出すると Anima 関連の 4 ファイルを取り込みます。",
+    "ru": "После обнаружения ComfyUI начнётся импорт 4 файлов Anima.",
+    "de": "Sobald ComfyUI läuft, werden die 4 Anima-Dateien importiert.",
+    "fr": "Dès que ComfyUI est détecté, les 4 fichiers Anima sont importés."
+  },
+  "NextVerify": {
+    "zh-CN": "导入后，助手会确认画图引擎能找到全部模型。",
+    "en": "Setup checks that ComfyUI can find all four models.",
+    "ja": "転送後、ComfyUI がすべてのモデルを認識するか確認します。",
+    "ru": "После переноса проверим, видит ли ComfyUI все модели.",
+    "de": "Danach wird geprüft, ob ComfyUI alle Modelle erkennt.",
+    "fr": "Nous vérifierons que ComfyUI détecte tous les modèles."
+  },
+  "NextAddress": {
+    "zh-CN": "检查通过后，助手会自动为邻舍填好服务地址。",
+    "en": "After verification, setup saves the address for Linshe.",
+    "ja": "確認後、Linshe の接続先を自動で保存します。",
+    "ru": "После проверки адрес для Linshe сохранится автоматически.",
+    "de": "Nach der Prüfung wird die Adresse für Linshe gespeichert.",
+    "fr": "Après vérification, l’adresse sera enregistrée pour Linshe."
+  },
+  "RetryHint": {
+    "zh-CN": "按上面的提示处理后，点「重试」继续安装。",
+    "en": "Fix the issue, then click Retry to continue.",
+    "ja": "問題を解決したら再試行してください。",
+    "ru": "Устраните проблему и повторите попытку.",
+    "de": "Problem beheben und erneut versuchen.",
+    "fr": "Corrigez le problème puis réessayez."
+  },
+  "Minimize": {
+    "zh-CN": "最小化到后台",
+    "en": "Minimize setup",
+    "ja": "最小化する",
+    "ru": "Свернуть окно",
+    "de": "Minimieren",
+    "fr": "Réduire la fenêtre"
+  },
+  "CopyAddress": {
+    "zh-CN": "复制地址",
+    "en": "Copy URL",
+    "ja": "URL をコピー",
+    "ru": "Копировать",
+    "de": "Kopieren",
+    "fr": "Copier"
+  },
+  "Copied": {
+    "zh-CN": "已复制",
+    "en": "Copied",
+    "ja": "コピーしました",
+    "ru": "Скопировано",
+    "de": "Kopiert",
+    "fr": "Copié"
+  },
+  "CopyAgain": {
+    "zh-CN": "再次复制",
+    "en": "Try again",
+    "ja": "再度コピー",
+    "ru": "Ещё раз",
+    "de": "Erneut kopieren",
+    "fr": "Réessayer"
+  },
+  "ConnectHint": {
+    "zh-CN": "已为邻舍保存本机服务地址。保持 ComfyUI 运行，打开邻舍就能画图。\n如果你设置过远程绘图服务，邻舍会保留原来的地址。",
+    "en": "Local address saved. Leave ComfyUI running and open Linshe to draw. Remote settings are preserved.",
+    "ja": "接続先を保存しました。ComfyUI を起動したまま Linshe を開いてください。リモート設定は維持されます。",
+    "ru": "Адрес сохранён. Оставьте ComfyUI запущенным и откройте Linshe. Удалённые настройки сохранены.",
+    "de": "Adresse gespeichert. Lassen Sie ComfyUI laufen und öffnen Sie Linshe. Remote-Adressen bleiben erhalten.",
+    "fr": "Adresse enregistrée. Gardez ComfyUI ouvert et lancez Linshe. Les réglages distants sont conservés."
+  },
+  "DesktopCheck": {
+    "zh-CN": "正在准备 Comfy Desktop",
+    "en": "Preparing Comfy Desktop",
+    "ja": "Comfy Desktop を準備中",
+    "ru": "Подготовка Comfy Desktop",
+    "de": "Comfy Desktop wird vorbereitet",
+    "fr": "Préparation de Comfy Desktop"
+  },
+  "LocalFound": {
+    "zh-CN": "已找到本机 ComfyUI，正在确认模型目录",
+    "en": "Found ComfyUI. Checking model folders",
+    "ja": "ComfyUI を検出。モデルフォルダーを確認中",
+    "ru": "ComfyUI найден. Проверяем папки моделей",
+    "de": "ComfyUI gefunden. Modellordner werden geprüft",
+    "fr": "ComfyUI détecté. Vérification des dossiers"
+  },
+  "ChooseFolder": {
+    "zh-CN": "助手无法自动确认导入位置。请选择这套 ComfyUI 的 models 文件夹，里面通常有 vae、diffusion_models 等子文件夹。",
+    "en": "Select this ComfyUI installation’s models folder, usually containing vae and diffusion_models.",
+    "ja": "この ComfyUI の models フォルダーを選択してください。通常は vae や diffusion_models が含まれます。",
+    "ru": "Выберите папку models этого ComfyUI. В ней обычно есть vae и diffusion_models.",
+    "de": "Den Ordner models dieser Installation auswählen. Er enthält meist vae und diffusion_models.",
+    "fr": "Sélectionnez le dossier models de ce ComfyUI. Il contient généralement vae et diffusion_models."
+  },
+  "LocalFolders": {
+    "zh-CN": "无法确认这套 ComfyUI 的模型目录。请检查 models 文件夹和本机磁盘路径，再点「重试」。",
+    "en": "Could not verify the model folders. Check the local models folder and retry.",
+    "ja": "モデルの場所を確認できません。ローカルの models フォルダーを確認して再試行してください。",
+    "ru": "Не удалось проверить папки моделей. Проверьте локальную папку models и повторите попытку.",
+    "de": "Lokaler Modellordner nicht bestätigt. Prüfen Sie den Ordner models und versuchen Sie es erneut.",
+    "fr": "Impossible de confirmer le dossier des modèles. Vérifiez le dossier local models et réessayez."
+  },
+  "ChooseInstance": {
+    "zh-CN": "检测到多个 ComfyUI，请按地址选择要导入的那一套",
+    "en": "Choose the running ComfyUI that should receive the models",
+    "ja": "モデルを取り込む ComfyUI をアドレスで選択してください",
+    "ru": "Выберите ComfyUI для импорта моделей по адресу",
+    "de": "Wählen Sie die ComfyUI-Instanz für den Modellimport",
+    "fr": "Choisissez l’instance ComfyUI qui recevra les modèles"
+  },
+  "NextEngine": {
+    "zh-CN": "首次安装请保持联网。装好引擎后，助手会自动导入模型。",
+    "en": "Stay online for the first installation. Models are imported automatically.",
+    "ja": "初回はネット接続が必要です。モデルは自動で取り込まれます。",
+    "ru": "Для установки нужен интернет. Модели импортируются автоматически.",
+    "de": "Zur Erstinstallation online bleiben. Der Modellimport erfolgt automatisch.",
+    "fr": "Restez en ligne pour la première installation. L’import est automatique."
+  },
+  "SavingAddress": {
+    "zh-CN": "正在为邻舍保存本机服务地址",
+    "en": "Saving the local address for Linshe",
+    "ja": "Linshe の接続先を保存中",
+    "ru": "Сохраняем адрес для Linshe",
+    "de": "Adresse für Linshe wird gespeichert",
+    "fr": "Enregistrement de l’adresse pour Linshe"
+  },
+  "AfterSave": {
+    "zh-CN": "看到「绘图环境已就绪」后，就可以关闭助手了。",
+    "en": "Close setup when Anima is ready.",
+    "ja": "準備完了後に閉じてください。",
+    "ru": "Когда Anima будет готова, можно закрыть окно.",
+    "de": "Nach Abschluss können Sie das Setup schließen.",
+    "fr": "Fermez l’assistant une fois la configuration terminée."
+  },
+  "AddressError": {
+    "zh-CN": "模型已就绪，但本机服务地址没能保存。请检查本机用户文件夹的写入权限，再点「重试」。",
+    "en": "Models are ready. Check write access to your local app data folder and retry to save the address.",
+    "ja": "モデルは準備完了です。接続先を保存できませんでした。書き込み権限を確認して再試行してください。",
+    "ru": "Модели готовы. Для сохранения адреса проверьте права на запись и повторите попытку.",
+    "de": "Modelle sind bereit. Schreibzugriff prüfen und erneut versuchen, um die Adresse zu speichern.",
+    "fr": "Modèles prêts. Vérifiez les droits d’écriture puis réessayez pour enregistrer l’adresse."
+  }
+}

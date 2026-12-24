@@ -1,0 +1,20 @@
+“The CircleStone Model is licensed by CircleStone Labs LLC under the CircleStone Non-Commercial License. Copyright CircleStone Labs LLC.
+IN NO EVENT SHALL CIRCLESTONE LABS LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.”
+
+CircleStone Labs LLC grants recipients rights to use the CircleStone Models and derivatives directly under Anima-LICENSE.md. Bedovyy modified Anima Base 1.0 by applying INT8 ConvRot quantization. Weights are redistributed unchanged. This independent installer is not endorsed by CircleStone Labs or Comfy Org.
+https://huggingface.co/Bedovyy/Anima-INT8
+https://huggingface.co/circlestone-labs/Anima
+
+Comfy Desktop 1.3.0 x64 © Comfy Org. Unmodified installer distributed under AGPL-3.0-or-later. See Comfy-Desktop-LICENSE.txt.
+Comfy Desktop 1.3.0 对应源码（免费下载）
+https://github.com/Comfy-Org/Comfy-Desktop/archive/refs/tags/v1.3.0.zip
+源码浏览
+https://github.com/Comfy-Org/Comfy-Desktop/tree/v1.3.0
+
+完整解压后运行「邻舍绘图环境安装.exe」，保留同级的“安装资源”和 Licenses 文件夹。
+也可将安装程序单独提取到原始 ZIP 旁边运行，保留压缩包原名即可免解压安装。
+随包模型包括 Anima Base v1.0 INT8 ConvRot（Bedovyy 量化版）、Anima Turbo v1.1 BF16、VAE 和 CLIP。助手只在本地迁移和校验模型，无需联网下载。
+请联网完成 Comfy Desktop 安装。首次配置时，在主页或「构建」页点「新建构建」。若已显示配置窗口，直接核对硬件、稳定版和安装位置，自定义节点可留空，点「安装」。可在「构建」页查看进度。
+已有本地构建无需重装。在「构建」页点击本机的 ComfyUI 卡片启动，勿选 Comfy Cloud。助手识别本地服务后自动迁移模型，看到「绘图环境已就绪」再退出。
+安装或更新本地构建时，助手会持续等待，可最小化，请勿关闭。构建失败时请在 Comfy Desktop 中查看错误并重试。若构建完成后没有自动启动，请手动启动本地构建。
+验证通过后，助手会删除“安装资源”中已迁移的四个模型副本，保留原始 ZIP 和模型库。模型仅供许可允许的非商业用途。
