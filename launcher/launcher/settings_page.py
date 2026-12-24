@@ -3,30 +3,31 @@
 """
 import os
 import shutil
+import tempfile
+
+import psutil
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QComboBox,
+    QStyle,
+    QStyleOption,
     QPushButton,
     QFileDialog,
     QFrame,
     QMessageBox,
     QProgressBar,
-    QApplication,
 )
-from PySide6.QtCore import Qt, Signal, QThread, QTimer
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtCore import Qt, Signal, QSignalBlocker, QThread, QTimer
+from PySide6.QtGui import QFont, QFontDatabase, QPainter
+from . import __version__
+from .button_styles import secondary_btn_style, primary_btn_style
+from .footer import LauncherFooter
+from .page_scroll import page_scroll_area
 from .switch import Switch
-
-
-class ClickableLabel(QLabel):
-    clicked = Signal()
-
-    def mousePressEvent(self, event):
-        self.clicked.emit()
-        super().mousePressEvent(event)
 
 
 # 需要迁移的数据项（相对于项目根目录）
@@ -62,80 +63,119 @@ class MigrateWorker(QThread):
         self._items = items
 
     def run(self):
-        # 第一步：统计所有待复制文件总数
-        total_files = 0
-        file_list: list[tuple[str, str, str]] = []  # (item_label, src, dst)
+        try:
+            self._copy_items()
+        except Exception as exc:
+            self.all_done.emit([], [f"迁移中断，旧版数据已保留（{exc}）"])
 
-        for item_type, rel_path in self._items:
-            src = os.path.join(self._source, rel_path)
-            if item_type == "file":
-                if os.path.isfile(src):
-                    file_list.append((rel_path, src, os.path.join(self._target, rel_path)))
-                    total_files += 1
-            elif item_type == "dir":
-                if os.path.isdir(src):
-                    for root, _, files in os.walk(src):
-                        for f in files:
-                            src_file = os.path.join(root, f)
-                            rel_file = os.path.relpath(src_file, self._source)
-                            if os.path.normpath(rel_file) in MIGRATE_EXCLUDE_RELATIVE_PATHS:
-                                continue
-                            dst_file = os.path.join(self._target, rel_file)
-                            file_list.append((rel_path, src_file, dst_file))
-                            total_files += 1
+    def _copy_items(self):
+        # 两边都可能有其他启动器启动的数据库服务。不能在服务写入时拷贝。
+        service_dirs = {
+            os.path.normcase(os.path.realpath(os.path.join(root, name)))
+            for root in (self._source, self._target)
+            for name in ("agent-core", "vector-service")
+        }
+        for proc in psutil.process_iter(["name"]):
+            if (proc.info["name"] or "").lower() not in ("node.exe", "python.exe", "pythonw.exe", "node", "python", "python3"):
+                continue
+            try:
+                if os.path.normcase(os.path.realpath(proc.cwd())) in service_dirs:
+                    self.all_done.emit([], [f"请先停止新旧目录中的服务（PID {proc.pid}）"])
+                    return
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
 
-        if total_files == 0:
-            self.all_done.emit([], ["未找到任何可迁移的文件"])
+        files = []
+        failures = []
+        failed_groups = set()
+        for kind, group in self._items:
+            src = os.path.join(self._source, group)
+            if not os.path.exists(src):
+                continue
+            if kind == "file":
+                files.append((group, group))
+                continue
+
+            def on_error(exc):
+                failed_groups.add(group)
+                failures.append(f"{group}（{exc}）")
+
+            for root, _, names in os.walk(src, onerror=on_error):
+                for name in names:
+                    rel = os.path.relpath(os.path.join(root, name), self._source)
+                    if rel not in MIGRATE_EXCLUDE_RELATIVE_PATHS:
+                        files.append((group, rel))
+
+        if not files:
+            self.all_done.emit([], failures or ["未找到任何可迁移的文件"])
             return
 
-        # 第二步：逐文件复制，发射进度
-        success_items: set[str] = set()
-        failed_items: list[str] = []
-        copied = 0
-        last_reported_item = ""
-
-        for item_label, src_file, dst_file in file_list:
-            # 报告当前正在处理的项目
-            if item_label != last_reported_item:
-                last_reported_item = item_label
-                self.current_item.emit(item_label)
-
+        copied = set()
+        last_group = None
+        for index, (group, rel) in enumerate(files, 1):
+            if group != last_group:
+                self.current_item.emit(group)
+                last_group = group
             try:
-                os.makedirs(os.path.dirname(dst_file), exist_ok=True)
-                shutil.copy2(src_file, dst_file)
-                success_items.add(item_label)
-            except Exception as e:
-                failed_items.append(f"{os.path.relpath(src_file, self._source)} ({e})")
+                self._copy_file(os.path.join(self._source, rel), os.path.join(self._target, rel))
+                copied.add(group)
+            except Exception as exc:
+                failed_groups.add(group)
+                failures.append(f"{rel}（{exc}）")
+            self.progress.emit(index, len(files))
 
-            copied += 1
-            self.progress.emit(copied, total_files)
+        successful = [group for _, group in self._items if group in copied - failed_groups]
+        self.all_done.emit(successful, failures)
 
-        # 区分成功和失败的项目
-        all_items = [rel for _, rel in self._items]
-        ok = [it for it in all_items if it in success_items and it not in [f.split(" ")[0] for f in failed_items]]
-        # 重新检测：检查目标是否确实存在
-        final_ok = []
-        final_fail = []
-        for item_type, rel_path in self._items:
-            src = os.path.join(self._source, rel_path)
-            dst = os.path.join(self._target, rel_path)
-            src_exists = os.path.isfile(src) if item_type == "file" else os.path.isdir(src)
-            dst_exists = os.path.isfile(dst) if item_type == "file" else os.path.isdir(dst)
-            if not src_exists:
-                continue  # 源不存在，跳过（不视为失败）
-            if dst_exists:
-                final_ok.append(rel_path)
-            else:
-                # 查找对应的错误信息
-                err_detail = next((f for f in failed_items if f.startswith(rel_path)), "未知错误")
-                final_fail.append(err_detail)
-
-        self.all_done.emit(final_ok, final_fail)
+    @staticmethod
+    def _copy_file(src, dst):
+        # 同目录拷贝完成后再原子替换，失败时原有目标文件保持可用。
+        folder = os.path.dirname(dst)
+        os.makedirs(folder, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=".migrate-", delete=False) as tmp:
+            staging = tmp.name
+        try:
+            shutil.copy2(src, staging)
+            os.replace(staging, dst)
+        finally:
+            if os.path.exists(staging):
+                os.unlink(staging)
 
 
-# ==================================================================
-# 设置页
-# ==================================================================
+class _CloseActionCombo(QComboBox):
+    def __init__(self):
+        super().__init__()
+        self.setCursor(Qt.PointingHandCursor)
+        self.addItem("每次询问", "ask")
+        self.addItem("最小化到托盘", "minimize")
+        self.addItem("退出启动器", "exit")
+        self.setMinimumWidth(148)
+        self.setStyleSheet("""
+            QComboBox {
+                background: #FCFAF8; color: #2E2A27; font-size: 13px;
+                border: 1px solid #E5D9D2; border-radius: 6px; padding: 4px 10px;
+            }
+            QComboBox:hover, QComboBox:focus { border-color: #E07B6C; }
+            QComboBox::drop-down { width: 26px; border: none; background: transparent; }
+            QComboBox QAbstractItemView {
+                background: #FCFAF8; color: #2E2A27;
+                selection-background-color: #F7D7D1; selection-color: #2E2A27;
+            }
+        """)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # 去掉 Fusion 的方形边框后，单独绘制原生下拉箭头。
+        option = QStyleOption()
+        option.initFrom(self)
+        option.rect.setRect(self.width() - 20, (self.height() - 12) // 2, 12, 12)
+        with QPainter(self) as painter:
+            self.style().drawPrimitive(QStyle.PE_IndicatorArrowDown, option, painter, self)
+
+    def wheelEvent(self, event):
+        # 滚动设置页时避免意外切换到直接退出。
+        event.ignore()
+
 
 class SettingsPage(QWidget):
     """设置页面。"""
@@ -152,13 +192,19 @@ class SettingsPage(QWidget):
         self._target_project_path = ""  # 当前安装根目录（由 MainWindow 注入）
         self._migrate_source_path = ""  # 用户选择的旧版本目录
         self._migrate_worker: MigrateWorker | None = None
+        self.can_migrate = lambda: True
         self._setup_ui()
 
     def _setup_ui(self):
         self.setStyleSheet("background: #F7F3F0;")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 44, 24, 12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 44, 0, 12)
+        outer.setSpacing(0)
+        self._scroll = page_scroll_area()
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(24, 0, 24, 0)
         layout.setSpacing(14)
 
         # --- ComfyUI 路径 ---
@@ -169,16 +215,16 @@ class SettingsPage(QWidget):
         comfy_row = QHBoxLayout()
         self.comfy_path_input = QLineEdit()
         self.comfy_path_input.setStyleSheet(_input_style())
-        self.comfy_path_input.setPlaceholderText("例如: D:\\AI\\ComfyUI-aki-v3\\绘世启动器.exe")
+        self.comfy_path_input.setPlaceholderText("未自动识别时，点击「浏览」选择 ComfyUI 启动程序（.exe）")
         comfy_row.addWidget(self.comfy_path_input)
 
         browse_btn = QPushButton("浏览...")
-        browse_btn.setStyleSheet(_secondary_btn_style())
+        browse_btn.setStyleSheet(secondary_btn_style())
         browse_btn.clicked.connect(self._on_browse_comfyui)
         comfy_row.addWidget(browse_btn)
 
         open_btn = QPushButton("▸ 打开启动器")
-        open_btn.setStyleSheet(_secondary_btn_style())
+        open_btn.setStyleSheet(secondary_btn_style())
         open_btn.clicked.connect(self.open_comfyui_clicked.emit)
         comfy_row.addWidget(open_btn)
 
@@ -200,7 +246,7 @@ class SettingsPage(QWidget):
         lora_content_layout.setSpacing(10)
 
         lora_desc = QLabel(
-            "留空则自动从启动器路径的 ComfyUI/models/loras 目录读取；"
+            "自动读取 Comfy Desktop 或整合包的 LoRA 目录，"
             "设置后会额外读取指定文件夹中的LoRA文件（多个文件夹用 ; 分隔）。"
         )
         lora_desc.setWordWrap(True)
@@ -218,34 +264,27 @@ class SettingsPage(QWidget):
 
         # ComfyUI 状态
         self.comfy_status_label = QLabel("")
+        self.comfy_status_label.hide()
         self.comfy_status_label.setStyleSheet("color: #756B65; font-size: 12px;")
         layout.addWidget(self.comfy_status_label)
 
-        # ComfyUI 引导（使用富文本 + wordWrap 保证完整显示）
+        download = (
+            '<a href="https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE" '
+            'style="color: #E07B6C; text-decoration: none;">'
+        )
         self.guide_label = QLabel(
-            '<span style="color: #756B65; font-size: 13px;">'
-            '• ComfyUI运行之后就可以把弹出的工作台关闭，并不刚需，邻舍.EXE会自动连接ComfyUI<br>'
-            '• 新手请直接下载@秋叶aaaki的ComfyUI整合包+Anima模型，'
-            '并在版本管理的内核页面升级到<span style="color: #ff4444; font-weight: bold;">v0.23.0</span>以上<br>'
-            '下载地址 '
-            '<a href="https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE" style="color: #E07B6C; text-decoration: none;">'
-            'https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE</a>'
-            '<br>'
-            '• 默认工作流优先使用 Anima Base 1.0 Bedovyy INT8 和 Turbo 1.1，旧版 Base BF16 和 Turbo 1.0 仍可用。<br>'
-            '请确认 ComfyUI 能识别所选模型、qwen_image_vae 和 anima_baseV10_txt，'
-            '并且内核升级到支持Anima的<span style="color: #ff4444; font-weight: bold;">v0.23.0</span>以上，'
-            '<a href="https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE" style="color: #E07B6C; text-decoration: none;">'
-            'https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE</a>'
-            ' 也有单独Anima模型包下载'
-            '<br>'
-            '• 老司机也可以直接更改 <code style="color: #756B65; background: #F1ECE8; padding: 1px 4px; border-radius: 2px;">'
-            'workflow\\制图工作流.json</code>，例如lora、模型、后处理，重启服务刷新'
-            '</span>'
+            '<p style="margin: 0 0 6px;">• <b>初次使用</b>　'
+            f'{download}下载绘图整合包</a>，完整解压后双击运行即可。</p>'
+            '<p style="margin: 0 0 6px;">• <b>已有 ComfyUI</b>　'
+            '底模选 Anima Turbo 1.1 或 Anima Base 1.0（Bedovyy INT8），'
+            f'另需 anima_baseV10_txt 和 qwen_image_vae。{download}单独下载模型</a></p>'
+            '<p style="margin: 0;">• <b>自定义工作流</b>　'
+            '可直接修改 workflow 目录下的制图工作流.json（Turbo）或制图工作流-pro.json（Base）。<br>'
+            '也可将额外的 .json 工作流放入同一目录，在网页「系统参数」→「当前工作流」→「自定义」中切换并保存。</p>'
         )
         self.guide_label.setOpenExternalLinks(True)
         self.guide_label.setWordWrap(True)
         self.guide_label.setTextFormat(Qt.RichText)
-        self.guide_label.setMinimumHeight(1)
         self.guide_label.setStyleSheet(
             "color: #756B65; font-size: 13px; background: transparent; border: none;"
         )
@@ -260,7 +299,18 @@ class SettingsPage(QWidget):
 
         # --- 开关 ---
         self.auto_browser_check = Switch("启动后自动打开浏览器")
-        layout.addWidget(self.auto_browser_check)
+        window_row = QHBoxLayout()
+        window_row.addWidget(self.auto_browser_check, 1)
+        close_label = QLabel("关闭主窗口时")
+        close_label.setStyleSheet("color: #2E2A27; font-size: 13px;")
+        window_row.addWidget(close_label)
+        self.close_action = _CloseActionCombo()
+        self.close_action.setAccessibleName(close_label.text())
+        self.close_action.currentIndexChanged.connect(
+            lambda _: self.setting_changed.emit("close_action", self.close_action.currentData())
+        )
+        window_row.addWidget(self.close_action)
+        layout.addLayout(window_row)
 
         self.toast_check = Switch("启动前提示确认 ComfyUI 已运行")
         layout.addWidget(self.toast_check)
@@ -309,7 +359,7 @@ class SettingsPage(QWidget):
         select_row = QHBoxLayout()
         select_row.setSpacing(10)
         self.migrate_select_btn = QPushButton("选择旧版本文件夹")
-        self.migrate_select_btn.setStyleSheet(_secondary_btn_style())
+        self.migrate_select_btn.setStyleSheet(secondary_btn_style())
         self.migrate_select_btn.clicked.connect(self._on_select_migrate_source)
         select_row.addWidget(self.migrate_select_btn)
 
@@ -325,7 +375,7 @@ class SettingsPage(QWidget):
         migrate_btn_row = QHBoxLayout()
         migrate_btn_row.setSpacing(10)
         self.migrate_start_btn = QPushButton("开始迁移")
-        self.migrate_start_btn.setStyleSheet(_primary_btn_style())
+        self.migrate_start_btn.setStyleSheet(primary_btn_style())
         self.migrate_start_btn.clicked.connect(self._on_start_migrate)
         self.migrate_start_btn.setEnabled(False)
         migrate_btn_row.addWidget(self.migrate_start_btn)
@@ -352,48 +402,15 @@ class SettingsPage(QWidget):
 
         layout.addWidget(self.migrate_content)
 
-        # 弹性空间把仓库地址推到底部
         layout.addStretch()
-
-        # --- 外部链接（右下角） ---
-        repo_row = QHBoxLayout()
-        repo_row.addStretch()
-        qq_label = ClickableLabel(
-            '<span style="color: #B09890; font-size: 11px;">Q群：1056624274</span>'
-        )
-        qq_label.setCursor(Qt.PointingHandCursor)
-        def _copy_qq():
-            QApplication.clipboard().setText("1056624274")
-            qq_label.setText(
-                '<span style="color: #B09890; font-size: 11px;">已复制群号 ✓</span>'
-            )
-            QTimer.singleShot(1500, lambda: qq_label.setText(
-                '<span style="color: #B09890; font-size: 11px;">Q群：1056624274</span>'
-            ))
-
-        qq_label.clicked.connect(_copy_qq)
-        repo_row.addWidget(qq_label)
-        repo_row.addWidget(QLabel(
-            '<span style="color: #C9C0BB; font-size: 11px;"> · </span>'
-        ))
-        bili_label = QLabel(
-            '<a href="https://space.bilibili.com/632137"'
-            ' style="color: #B09890; text-decoration: none; font-size: 11px;">'
-            'B站 @琪猫猫来了全秒了</a>'
-        )
-        bili_label.setOpenExternalLinks(True)
-        repo_row.addWidget(bili_label)
-        repo_row.addWidget(QLabel(
-            '<span style="color: #C9C0BB; font-size: 11px;"> · </span>'
-        ))
-        repo_label = QLabel(
-            '<a href="https://github.com/icecranberry/galgame-with-comfyUI"'
-            ' style="color: #B09890; text-decoration: none; font-size: 11px;">'
-            'github.com/icecranberry/galgame-with-comfyUI</a>'
-        )
-        repo_label.setOpenExternalLinks(True)
-        repo_row.addWidget(repo_label)
-        layout.addLayout(repo_row)
+        self._scroll.setWidget(container)
+        outer.addWidget(self._scroll)
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(24, 0, 24, 0)
+        self._footer = LauncherFooter()
+        self._footer.set_version(f"启动器 v{__version__}")
+        footer_row.addWidget(self._footer)
+        outer.addLayout(footer_row)
 
         # --- 实时自动保存：任何改动立即持久化 ---
         self.comfy_path_input.textChanged.connect(
@@ -411,6 +428,11 @@ class SettingsPage(QWidget):
         self.lora_folders_input.textChanged.connect(
             lambda text: self.setting_changed.emit("extra_lora_folders", text)
         )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # 小窗优先收紧控件间距，展开面板后仍可滚动查看完整内容。
+        self._scroll.widget().layout().setSpacing(5 if self.height() < 540 else 14)
 
     # ------------------------------------------------------------------
     # Public API
@@ -437,13 +459,15 @@ class SettingsPage(QWidget):
         self.mirror_check.blockSignals(False)
         self.lora_folders_input.blockSignals(False)
 
-    def set_comfy_status(self, connected: bool):
-        if connected:
-            self.comfy_status_label.setText("● 已检测到 ComfyUI (:8188)")
-            self.comfy_status_label.setStyleSheet("color: #4A9B4A; font-size: 12px;")
-        else:
-            self.comfy_status_label.setText("○ 未检测到 ComfyUI (:8188)")
-            self.comfy_status_label.setStyleSheet("color: #C9C0BB; font-size: 12px;")
+    def set_close_action(self, action):
+        with QSignalBlocker(self.close_action):
+            self.close_action.setCurrentIndex(max(0, self.close_action.findData(action)))
+
+    def set_comfy_status(self, message, connected=False):
+        self.comfy_status_label.setVisible(bool(message))
+        self.comfy_status_label.setText(message)
+        color = "#4A9B4A" if connected else "#756B65"
+        self.comfy_status_label.setStyleSheet(f"color: {color}; font-size: 12px;")
 
     def set_project_path(self, path: str):
         """设置当前安装根目录（用于数据迁移的目标路径）。"""
@@ -477,6 +501,7 @@ class SettingsPage(QWidget):
             self.migrate_content.show()
             self.migrate_header_btn.setText("▼ 数据迁移")
             self.migrate_panel_toggled.emit(True)
+            QTimer.singleShot(0, lambda: self._scroll.ensureWidgetVisible(self.migrate_content))
 
     def _on_toggle_lora(self):
         """展开/折叠额外LoRA文件夹设置面板。"""
@@ -559,9 +584,15 @@ class SettingsPage(QWidget):
                 return True
         return False
 
+    def migrating(self):
+        return self._migrate_worker is not None
+
     def _on_start_migrate(self):
         """启动后台迁移线程。"""
-        if not self._migrate_source_path:
+        if not self._migrate_source_path or self.migrating():
+            return
+        if not self.can_migrate():
+            self._set_migrate_status("请先停止服务并等待构建结束", error=True)
             return
 
         target = self._target_project_path
@@ -572,7 +603,7 @@ class SettingsPage(QWidget):
         source = self._migrate_source_path
 
         # 安全检查：源和目标不能相同
-        if os.path.normpath(source) == os.path.normpath(target):
+        if os.path.normcase(os.path.realpath(source)) == os.path.normcase(os.path.realpath(target)):
             self._set_migrate_status("❌ 源目录和目标目录相同，无需迁移", error=True)
             return
 
@@ -595,6 +626,11 @@ class SettingsPage(QWidget):
         if reply != QMessageBox.Yes:
             return
 
+        if not self.can_migrate():
+            self._set_migrate_status("请先停止服务并等待构建结束", error=True)
+            return
+        self.migrate_progress.setStyleSheet(_progress_bar_style())
+        self.migrate_status_label.setToolTip("")
         # 禁用按钮，显示进度条
         self.migrate_start_btn.setEnabled(False)
         self.migrate_select_btn.setEnabled(False)
@@ -611,6 +647,8 @@ class SettingsPage(QWidget):
         self._migrate_worker.progress.connect(self._on_migrate_progress)
         self._migrate_worker.current_item.connect(self._on_migrate_current_item)
         self._migrate_worker.all_done.connect(self._on_migrate_done)
+        self._migrate_worker.finished.connect(self._on_migrate_finished)
+        self._migrate_worker.finished.connect(self._migrate_worker.deleteLater)
         self._migrate_worker.start()
 
     # ------------------------------------------------------------------
@@ -630,24 +668,26 @@ class SettingsPage(QWidget):
             "color: #756B65; font-size: 12px; background: transparent; border: none;"
         )
 
-    def _on_migrate_done(self, success_items: list[str], failed_items: list[str]):
-        """迁移完成。"""
+    def _on_migrate_finished(self):
         self._migrate_worker = None
         self.migrate_select_btn.setEnabled(True)
         self.migrate_start_btn.setEnabled(True)
 
+    def _on_migrate_done(self, success_items: list[str], failed_items: list[str]):
         if failed_items:
+            self.migrate_status_label.setToolTip("\n".join(failed_items))
             msg_parts = []
             if success_items:
                 msg_parts.append(f"✓ 成功: {', '.join(success_items)}")
-            msg_parts.append(f"❌ 失败: {', '.join(failed_items)}")
+            more = f" 等 {len(failed_items)} 项" if len(failed_items) > 1 else ""
+            msg_parts.append(f"❌ 失败：{failed_items[0]}{more}，请保留旧数据并重试")
             self._set_migrate_status("\n".join(msg_parts), error=True)
             self.migrate_progress.setFormat("⚠ 部分失败")
             self.migrate_progress.setStyleSheet(_progress_bar_style(error=True))
         else:
             self._set_migrate_status(
                 f"✓ 迁移完成! 已复制 {len(success_items)} 项数据。\n"
-                f"旧版本数据已保留，您可以在确认新版本正常后手动删除旧版本。",
+                f"旧版本数据已保留。",
                 error=False,
             )
             self.migrate_progress.setFormat("✓ 完成")
@@ -680,16 +720,6 @@ def _input_style() -> str:
     """
 
 
-def _secondary_btn_style() -> str:
-    return """
-        QPushButton {
-            background: #E5D9D2; color: #756B65; font-size: 12px;
-            padding: 8px 14px; border-radius: 6px; border: none;
-        }
-        QPushButton:hover { background: #DDD0C8; color: #2E2A27; }
-    """
-
-
 def _collapsible_header_style() -> str:
     return """
         QPushButton {
@@ -704,17 +734,6 @@ def _collapsible_header_style() -> str:
         QPushButton:hover {
             color: #E07B6C;
         }
-    """
-
-
-def _primary_btn_style() -> str:
-    return """
-        QPushButton {
-            background: #E07B6C; color: #FCFAF8; font-size: 12px;
-            font-weight: bold; padding: 8px 18px; border-radius: 6px; border: none;
-        }
-        QPushButton:hover { background: #D96D5D; }
-        QPushButton:pressed { background: #C95F4F; }
     """
 
 

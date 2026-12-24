@@ -1,50 +1,26 @@
 """
-Git 管理器 —— 封装 git CLI 调用，所有耗时操作通过 QProcess 异步执行。
+Git 管理器 —— 本地检查在后台线程执行，网络和切换操作使用 QProcess。
 """
 import json
 import os
 import re
 import shutil
-import subprocess
-import sys
-import time
 from urllib.parse import urlsplit
-from PySide6.QtCore import QObject, Signal, QProcess
+from PySide6.QtCore import QObject, Signal, QProcess, QTimer
+from .background import BackgroundTask
+from .repository import Repository
+from .runtime_check import signatures
 
 from .process_env import ensure_system_env
 
-# Windows 下隐藏 subprocess 弹出的命令行窗口
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
-_CACHE_TTL = 2.0  # 同一次初始化链内去重，2 秒内复用缓存
 # 部分 Windows 网络环境（防火墙/杀软/代理拦截）无法访问 CRL/OCSP 服务器，
 # schannel 证书吊销检查失败会导致 TLS 握手报错 CRYPT_E_NO_REVOCATION_CHECK。
 # 通过单次调用参数禁用该检查，不写入用户全局配置。
 _TLS_NO_REVOKE_ARGS = ["-c", "http.schannelCheckRevoke=false"]
-# 统一的 fetch 参数：--update-shallow 兼容 release 包的 shallow clone；
-# --prune --prune-tags 清理远程已删除的旧 tag，避免用户切到废弃版本。
-_FETCH_ARGS = ["fetch", "--update-shallow", "--prune", "--prune-tags",
-               "origin", "--tags"]
+# 不在用户仓库自动删除标签。
+_FETCH_ARGS = ["fetch", "--update-shallow", "origin", "--tags"]
 _PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
                    "http_proxy", "https_proxy", "all_proxy", "no_proxy")
-
-
-def _cached(ttl: float = _CACHE_TTL):
-    """装饰器：短 TTL 内存缓存，消除启动时链式调用导致的重复 subprocess。"""
-
-    def deco(func):
-        def wrapper(self, *args, **kwargs):
-            now = time.monotonic()
-            key = func.__name__
-            entry = self._git_cache.get(key)
-            if entry and (now - entry["ts"]) < ttl:
-                return entry["value"]
-            value = func(self, *args, **kwargs)
-            self._git_cache[key] = {"value": value, "ts": now}
-            return value
-
-        return wrapper
-
-    return deco
 
 
 def _is_proxy_connection_error(stderr_lines: list[str]) -> bool:
@@ -132,348 +108,111 @@ class GitManager(QObject):
         self._proc: QProcess | None = None
         self._proxy_probe: QProcess | None = None
         self._pending_op = ""
-        self._fetch_gen = 0          # fetch 代际：递增以忽略被 kill 的 stale callback
-        self._finished_fetch_gen = 0 # 当前完成的 fetch 代际
-        self._git_cache: dict[str, dict] = {}  # key → {value, ts}
-        self._stderr_lines: list[str] = []     # 累积当前操作的 stderr
-        self._proxy_retried = False     # 当前网络操作是否已尝试过绕过代理重试
-        self._auto_proxy_tried = False
-        self._using_auto_proxy = False
-        self._ssl_backend_retried = False  # 当前网络操作是否已尝试过切换 OpenSSL 后端
+        self._stderr_lines = []
+        self._timeout = QTimer(self)
+        self._timeout.setSingleShot(True)
+        self._timeout.timeout.connect(self._on_timeout)
+        self._expired = False
+        self.snapshot = {}
+        self.prepared = None
+        self._remote = ""
 
-    @property
-    def project_path(self) -> str:
-        return self._project_path
-
-    def set_project_path(self, path: str):
-        self._project_path = path
-
-    def set_repo_url(self, url: str):
-        self._repo_url = url
-
-    def clear_cache(self):
-        """清除 _cached 装饰器的内存缓存。"""
-        self._git_cache.clear()
-
-    def is_busy(self) -> bool:
-        """是否有正在进行的异步操作。"""
+    def is_busy(self):
         return bool(self._pending_op)
 
-    def _cleanup_locks(self):
-        """清理残留的 git 锁文件（进程被 kill 后可能遗留）。"""
-        for name in ("index.lock", "HEAD.lock", "config.lock",
-                     "packed-refs.lock", "shallow.lock"):
-            lock = os.path.join(self._project_path, ".git", name)
-            try:
-                if os.path.isfile(lock):
-                    os.remove(lock)
-            except OSError:
-                pass
+    def _finish(self, ok, message):
+        self._timeout.stop()
+        operation, self._pending_op = self._pending_op, ""
+        if operation:
+            self.operation_done.emit(operation, ok, message)
 
-    # ------------------------------------------------------------------
-    # 同步方法（快速，不阻塞）
-    # ------------------------------------------------------------------
+    def _query(self, work, callback):
+        def done(value, error):
+            if error:
+                self._finish(False, error)
+            else:
+                callback(value)
+        BackgroundTask(self, work, done).start()
 
-    def is_git_repo(self) -> bool:
-        """检查是否为 git 仓库。"""
-        return os.path.isdir(os.path.join(self._project_path, ".git"))
+    def _read_snapshot(self):
+        def loaded(info):
+            self.snapshot = info
+            self._finish(True, "版本信息已刷新")
+        self._query(lambda: Repository(self._project_path).snapshot(), loaded)
 
-    def get_remote_url(self) -> str | None:
-        """获取当前 origin remote URL。"""
-        try:
-            git_exe = self._resolve_git()
-            result = subprocess.run(
-                [git_exe, "remote", "get-url", "origin"],
-                cwd=self._project_path,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
-        except Exception:
-            pass
-        return None
+    def refresh(self):
+        if not self.is_busy():
+            self._pending_op = "refresh"
+            self._read_snapshot()
 
-    def is_remote_local_path(self) -> bool:
-        """检查 remote URL 是否为本地路径（构建机遗留）。"""
-        url = self.get_remote_url()
-        if not url:
-            return False
-        # 本地路径特征：盘符开头(Windows) 或 / 开头但不含 ://
-        if sys.platform == "win32":
-            if len(url) >= 2 and url[1] == ":":
-                return True
-        if url.startswith("/") and "://" not in url:
-            return True
-        return False
-
-    def repair_remote(self) -> bool:
-        """如果 origin URL 是本地路径（构建机遗留），修正为 GitHub URL。"""
-        if not self._repo_url:
-            return False
-        if not self.is_git_repo():
-            return False
-        if not self.is_remote_local_path():
-            return True  # 已经是正常 URL，无需修复
-
-        try:
-            git_exe = self._resolve_git()
-            result = subprocess.run(
-                [git_exe, "remote", "set-url", "origin", self._repo_url],
-                cwd=self._project_path,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            return result.returncode == 0
-        except Exception:
-            return False
-
-    @_cached()
-    def get_tags(self) -> list[dict]:
-        """获取所有 tags，按创建时间倒序。每条含 name / message / date。"""
-        try:
-            git_exe = self._resolve_git()
-            result = subprocess.run(
-                [git_exe, "for-each-ref", "--sort=-creatordate",
-                 "--format=%(refname:short)%00%(subject)%00%(creatordate:short)", "refs/tags/"],
-                cwd=self._project_path,
-                capture_output=True,
-                timeout=10,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            if result.returncode == 0:
-                tags = []
-                # null-byte 分隔，先按换行拆条目，再按 \0 拆字段
-                for line in result.stdout.decode("utf-8", errors="replace").splitlines():
-                    if not line.strip():
-                        continue
-                    parts = line.split("\0")
-                    name = parts[0].strip()
-                    message = parts[1].strip() if len(parts) > 1 else ""
-                    date = parts[2].strip() if len(parts) > 2 else ""
-                    tags.append({"name": name, "message": message, "date": date})
-                return tags
-        except Exception:
-            pass
-        return []
-
-    @_cached()
-    def get_current_tag(self) -> str | None:
-        """获取 HEAD 对应的 tag 名（精确匹配），不在 tag 上则返回 None。"""
-        try:
-            git_exe = self._resolve_git()
-            result = subprocess.run(
-                [git_exe, "describe", "--tags", "--exact-match", "--abbrev=0"],
-                cwd=self._project_path,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
-        except Exception:
-            pass
-        return None
-
-    @_cached()
-    def get_current_branch(self) -> str:
-        """获取当前分支名。"""
-        try:
-            git_exe = self._resolve_git()
-            result = subprocess.run(
-                [git_exe, "rev-parse", "--abbrev-ref", "HEAD"],
-                cwd=self._project_path,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                creationflags=_CREATE_NO_WINDOW,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
-        except Exception:
-            pass
-        return "unknown"
-
-    @_cached(ttl=5.0)  # ls-remote 走网络，缓存稍长
-    def get_latest_remote_tag(self) -> str | None:
-        """获取远程最新 tag，和异步 fetch 使用相同的 GitHub 代理。"""
-        github = _is_github_remote(self.get_remote_url())
-        mode, proxy_url = ("", None)
-        env = os.environ.copy()
-        if github:
-            saved = _read_github_proxy(self._project_path)
-            if saved is None and not self._auto_proxy_tried:
-                command = self._proxy_probe_command()
-                if command:
-                    try:
-                        subprocess.run(command, capture_output=True, timeout=6, creationflags=_CREATE_NO_WINDOW)
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
-                saved = _read_github_proxy(self._project_path)
-            mode, proxy_url = saved or ("direct", "")
-            for key in _PROXY_ENV_KEYS:
-                env.pop(key, None)
-        use_openssl = False
-        for _ in range(3):
-            cmd = [self._resolve_git()] + _TLS_NO_REVOKE_ARGS
-            if use_openssl:
-                cmd += ["-c", "http.sslBackend=openssl"]
-                ca_bundle = _find_ca_bundle(self._resolve_git())
-                if ca_bundle:
-                    cmd += ["-c", f"http.sslCAInfo={ca_bundle}"]
-            if proxy_url is not None:
-                cmd += _git_proxy_args(proxy_url)
-            cmd += ["ls-remote", "--tags", "--sort=-creatordate", "origin"]
-
-            try:
-                result = subprocess.run(
-                    cmd,
-                    cwd=self._project_path,
-                    capture_output=True,
-                    text=True,
-                    env=env,
-                    timeout=15,
-                    creationflags=_CREATE_NO_WINDOW,
-                )
-                if result.returncode == 0:
-                    for line in result.stdout.splitlines():
-                        m = re.search(r"refs/tags/(.+?)(?:\^\{\})?$", line.strip())
-                        if m and not m.group(1).endswith("^{}"):
-                            return m.group(1)
-                    return None  # 命令成功但无 tag，无需重试
-
-                errors = result.stderr.splitlines()
-            except subprocess.TimeoutExpired:
-                errors = ["connection timed out"]
-            except (OSError, UnicodeError):
-                return None
-            if not use_openssl and _is_schannel_revocation_error(errors):
-                use_openssl = True
-                continue
-            if mode == "auto" and proxy_url and _is_proxy_connection_error(errors):
-                proxy_url = ""
-                continue
+    def has_updates(self):
+        current = self.snapshot.get("current")
+        tags = self.snapshot.get("tags", [])
+        if not current or not tags:
             return None
-        return None
+        return any(_version_greater(t["name"], current) for t in tags
+                   if re.fullmatch(r"[vV]?\d+(?:\.\d+)+", t["name"]))
 
-    def has_updates(self) -> bool | None:
-        """检查远程是否有更新的 tag（语义化版本比较）。返回 None 表示无法判断。
-
-        fetch 成功后本地 refs/tags 已是最新，优先用本地 tag 比较（零网络，
-        避免在 UI 主线程同步跑 ls-remote 造成最长约 30 秒卡顿）；
-        本地无任何 tag 时才回退到 ls-remote 联网查询。
-        """
-        current = self.get_current_tag()
-        if current is None:
-            return None
-        # fetch 后 get_tags 的 2 秒缓存可能还存着旧数据，强制失效重读
-        self._git_cache.pop("get_tags", None)
-        tags = self.get_tags()
-        latest = tags[0]["name"] if tags else self.get_latest_remote_tag()
-        if latest is None:
-            return None
-        return _version_greater(latest, current)
-
-    # ------------------------------------------------------------------
-    # 异步方法（通过 QProcess）
-    # ------------------------------------------------------------------
-
-    def _precheck(self) -> str | None:
-        """执行 git 前的快速环境预检，返回错误信息或 None。"""
-        # 1. Git 可执行文件是否存在
-        git_exe = self._resolve_git()
-        if not os.path.isfile(git_exe):
-            return "没有找到 Git，请重新安装启动器后再试"
-        # GitHub 的 DNS 可通过代理解析，预检只检查本地条件。
-        try:
-            usage = shutil.disk_usage(self._project_path)
-            if usage.free < 300 * 1024 * 1024:
-                return "磁盘空间不足（至少需要 300MB 剩余空间），请清理一些文件后重试"
-        except Exception:
-            pass
-        return None
-
-    def fetch_remote(self) -> str | None:
-        """异步 fetch origin。返回 None 表示启动成功，否则返回错误信息。"""
-        if not self.is_git_repo():
-            return "不是有效的 git 仓库"
+    def fetch_remote(self):
         if self.is_busy():
-            return "上一个操作仍在进行中，请稍后再试"
-
-        precheck_err = self._precheck()
-        if precheck_err:
-            return precheck_err
-
-        self._cleanup_locks()
-        self._fetch_gen += 1
+            return "正在查询版本，请稍后再试"
         self._pending_op = "fetch"
-        self._proxy_retried = False
-        self._auto_proxy_tried = False
-        self._ssl_backend_retried = False
-        self._run_git(_FETCH_ARGS)
-        return None
+        self._proxy_retried = self._auto_proxy_tried = self._ssl_backend_retried = False
 
-    def checkout_tag(self, tag: str) -> str | None:
-        """异步 checkout 指定 tag。使用 --force 覆盖本地修改（预构建产物等）。"""
-        if not self.is_git_repo():
-            return "不是有效的 git 仓库"
+        def check():
+            repo = Repository(self._project_path)
+            repo.check_root(write=True)
+            if shutil.disk_usage(repo.root).free < 300 * 1024 * 1024:
+                raise RuntimeError("磁盘剩余空间不足 300 MB，请先清理空间。")
+            return repo.git, repo.run("remote", "get-url", "origin")
+
+        def fetch(result):
+            self._git_exe, self._remote = result
+            args = list(_FETCH_ARGS)
+            # 旧整包可能残留构建机路径。仅本次使用发布地址，绝不改写 remote。
+            if os.path.isabs(self._remote) and self._repo_url:
+                self._remote = self._repo_url
+                args[2] = self._remote
+            self._run_git(args)
+
+        self._query(check, fetch)
+
+    def prepare_checkout(self, tag):
         if self.is_busy():
-            return "上一个操作仍在进行中，请稍后再试"
+            return "请等待版本查询完成"
+        self._pending_op = "prepare"
+        self.prepared = None
 
-        self._cleanup_locks()
+        def ready(result):
+            self.prepared, self.baseline = result
+            self._finish(True, "版本检查通过")
+        self._query(lambda: (Repository(self._project_path).prepare_checkout(tag),
+                             signatures(self._project_path)), ready)
+
+    def checkout_tag(self, tag):
+        if self.is_busy():
+            return "请等待版本查询完成"
         self._pending_op = "checkout"
-        self._run_git(["checkout", "--force", f"tags/{tag}"])
-        return None
 
-    def init_repo(self) -> str | None:
-        """异步初始化 git 仓库（无 .git 目录时）。
+        def check():
+            repo = Repository(self._project_path)
+            return repo.git, repo.prepare_checkout(tag)
 
-        链式执行: git init → git remote add origin → git fetch origin --tags。
-        返回 None 表示启动成功，否则返回错误信息。
-        """
-        if self.is_git_repo():
-            return "已是有效的 git 仓库"
-        if not self._repo_url:
-            return "未配置远程仓库地址"
-        if self.is_busy():
-            return "上一个操作仍在进行中，请稍后再试"
+        def checkout(result):
+            self._git_exe, pair = result
+            if not self.prepared or pair != self.prepared:
+                self._finish(False, "等待期间版本发生了变化，请重新选择。")
+                return
+            self._run_git(["checkout", "--detach", "--no-overwrite-ignore", pair[1]])
 
-        self._fetch_gen += 1
-        self._pending_op = "init_repo"
-        self._proxy_retried = False
-        self._auto_proxy_tried = False
-        self._ssl_backend_retried = False
-        self._init_repo_steps = [
-            (["init"], "git init"),
-            (["remote", "add", "origin", self._repo_url], "git remote add"),
-            (["fetch", "origin", "--tags"], "git fetch"),
-        ]
-        self._init_repo_step_idx = 0
-        self._run_git(self._init_repo_steps[0][0])
-        return None
+        self._query(check, checkout)
 
-    def cancel(self):
-        """取消当前操作。"""
+    def _on_timeout(self):
         if self._proxy_probe is not None:
-            probe, self._proxy_probe = self._proxy_probe, None
-            probe.finished.connect(probe.deleteLater)
-            probe.kill()
-            operation, self._pending_op = self._pending_op, ""
-            self._init_repo_steps = []
-            self.operation_done.emit(operation, False, "操作已取消")
-            return
-        if self._proc and self._proc.state() != QProcess.NotRunning:
+            self._proxy_probe.kill()
+        elif self._proc and self._pending_op == "fetch":
+            self._expired = True
             self._proc.kill()
-        self._init_repo_steps = []
-
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
 
     def _proxy_probe_command(self) -> list[str] | None:
         from .service_runner import find_bundled_node
@@ -498,13 +237,14 @@ class GitManager(QObject):
         probe.finished.connect(lambda *_: resume())
         probe.errorOccurred.connect(lambda error: resume() if error == QProcess.FailedToStart else None)
         self.output.emit("[proxy] 正在探测本机 GitHub 代理...")
+        self._timeout.start(8000)
         probe.start(command[0], command[1:])
         return True
 
     def _run_git(self, args: list[str], ssl_backend: str = ""):
         proxy_url = None
         self._using_auto_proxy = False
-        if args[0] == "fetch" and _is_github_remote(self.get_remote_url()):
+        if args[0] == "fetch" and _is_github_remote(self._remote):
             saved = _read_github_proxy(self._project_path)
             if saved is None and not self._auto_proxy_tried:
                 self._auto_proxy_tried = True
@@ -515,7 +255,6 @@ class GitManager(QObject):
                 proxy_url = ""
             self._using_auto_proxy = mode == "auto" and bool(proxy_url)
         if self._proc is not None:
-            self._proc.kill()
             self._proc.deleteLater()
 
         self._stderr_lines.clear()
@@ -524,7 +263,7 @@ class GitManager(QObject):
         if ssl_backend:
             # 切换 TLS 后端（如 openssl）；显式指定 CA 包，兼容便携版 Git
             args = ["-c", f"http.sslBackend={ssl_backend}"] + args
-            ca_bundle = _find_ca_bundle(self._resolve_git())
+            ca_bundle = _find_ca_bundle(self._git_exe)
             if ca_bundle:
                 args = ["-c", f"http.sslCAInfo={ca_bundle}"] + args
 
@@ -550,19 +289,15 @@ class GitManager(QObject):
 
         self._proc.setProcessEnvironment(env)
 
-        # 记录当前 fetch 代际，用于 _on_finished 忽略 stale callback
-        self._started_fetch_gen = self._fetch_gen
+        self._proc.errorOccurred.connect(self._on_process_error)
+        self._expired = False
+        if self._pending_op == "fetch":
+            self._timeout.start(120000)
+        self._proc.start(self._git_exe, args)
 
-        git_exe = self._resolve_git()
-        self._proc.start(git_exe, args)
-
-    def _resolve_git(self) -> str:
-        """解析 git.exe 路径: 捆绑 Git > 系统 Git。"""
-        from .service_runner import find_bundled_git
-        bundled = find_bundled_git(self._project_path)
-        if bundled:
-            return bundled
-        return _find_git()
+    def _on_process_error(self, error):
+        if error == QProcess.FailedToStart:
+            self._finish(False, self._proc.errorString())
 
     def _on_stdout(self):
         data = self._proc.readAllStandardOutput()
@@ -578,26 +313,11 @@ class GitManager(QObject):
             self.output.emit(text.strip())
 
     def _on_finished(self, exit_code, exit_status):
-        # 忽略被 kill 的旧 QProcess 的 stale callback
-        finished_gen = getattr(self, '_started_fetch_gen', 0)
-        if self._pending_op in ("fetch", "init_repo") and finished_gen != self._fetch_gen:
-            # 这是上一个 fetch 进程的回调，已被新 fetch kill，忽略
+        self._timeout.stop()
+        if self._expired:
+            self._finish(False, "检查更新超时，请稍后重试。")
             return
-
         ok = exit_code == 0 and exit_status == QProcess.NormalExit
-
-        # init_repo 是多步链式操作
-        if self._pending_op == "init_repo" and ok:
-            self._init_repo_step_idx += 1
-            steps = getattr(self, '_init_repo_steps', [])
-            if self._init_repo_step_idx < len(steps):
-                # 继续下一步
-                step_label = steps[self._init_repo_step_idx][1]
-                self.output.emit(f"[init] {step_label}...")
-                self._run_git(steps[self._init_repo_step_idx][0])
-                return
-            # 全部完成
-            self._init_repo_steps = []
 
         # TLS 错误沿用当前代理，先重试 OpenSSL。
         if (not ok and exit_status == QProcess.NormalExit and self._current_git_args[0] == "fetch"
@@ -616,7 +336,8 @@ class GitManager(QObject):
             return
 
         if ok:
-            msg = "操作成功"
+            self._read_snapshot()
+            return
         else:
             stderr_tail = ""
             if self._stderr_lines:
@@ -675,8 +396,7 @@ class GitManager(QObject):
             if exit_status != QProcess.NormalExit:
                 crash_hint = "（程序意外崩溃）"
             msg = f"操作失败{crash_hint}: {stderr_tail}{hint}"
-        self.operation_done.emit(self._pending_op, ok, msg)
-        self._pending_op = ""
+        self._finish(False, msg)
 
 
 # ------------------------------------------------------------------
@@ -730,38 +450,3 @@ def _version_greater(a: str, b: str) -> bool:
         return not is_prerelease(a) and is_prerelease(b)
     except Exception:
         return a != b
-
-
-def _find_git() -> str:
-    """查找 git.exe 的完整路径。QProcess 不像 subprocess 那样自动搜索 PATH。
-
-    优先级: 捆绑 Git (runtime/git/) > PATH > 已知安装路径
-    """
-    import shutil
-
-    # 0. 捆绑 Git（预构建 release）
-    # 从调用栈推断 project_path —— 遍历 _project_path 属性
-    # 但这里没有 project_path，所以检查常见相对路径
-    # _find_git 被 GitManager 调用，GitManager 有 self._project_path
-    # 我们改为在 GitManager 实例方法中处理
-
-    # 1. shutil.which 搜索系统 PATH
-    found = shutil.which("git")
-    if found:
-        return found
-
-    # 2. Windows 已知安装路径
-    for base in [
-        os.path.expandvars(r"%ProgramFiles%\Git\bin"),
-        os.path.expandvars(r"%ProgramFiles%\Git\cmd"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Git\bin"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Git\cmd"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Git\bin"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Git\cmd"),
-    ]:
-        candidate = os.path.join(base, "git.exe")
-        if os.path.isfile(candidate):
-            return candidate
-
-    # 3. 兜底
-    return "git"

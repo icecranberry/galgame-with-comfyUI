@@ -489,7 +489,7 @@ class MaiBotPage(QWidget):
         self._stop_requested = False
         self._saw_activity = False
         self._idle_error.hide()
-        self.append_log("system", "[系统] 正在准备启动（清理端口中）...")
+        self.append_log("system", "[系统] 正在准备启动（检查端口中）...")
         self._apply_view()
         self._refresh_buttons()
         self.start_clicked.emit()
@@ -512,7 +512,7 @@ class MaiBotPage(QWidget):
 
     def _any_active_status(self) -> bool:
         return any(
-            s in ("starting", "running", "stopping")
+            s in ("starting", "running", "stopping", "timeout")
             for s in self._statuses.values()
         )
 

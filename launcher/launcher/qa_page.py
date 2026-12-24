@@ -5,17 +5,16 @@ from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QLabel,
-    QScrollArea,
 )
 from PySide6.QtCore import Qt
+from .page_scroll import page_scroll_area
 
 
 QA_DATA = [
     {
-        "q": "下载下来的Anima模型包怎么用？",
+        "q": "用了绘图整合包，还需要单独下载模型吗？",
         "a": (
-            "找到ComfyUI整合包安装目录里的的ComfyUI-aki-v3\ComfyUI"
-            "粘贴同名文件夹就行了"
+            "不用。只有自行配置 ComfyUI 时才需要单独准备模型，下载入口在启动器「设置」里。"
         ),
     },
     {
@@ -35,9 +34,8 @@ QA_DATA = [
     {
         "q": "ComfyUI 出图失败怎么办？",
         "a": (
-            "原因比较多，可以把 workflow\\制图工作流.json "
-            "直接拖到打开的 ComfyUI 界面点击运行精准报错"
-            "再次检查内核版本，主包自己测试了v0.23是可以跑Anima的"
+            "在网页「系统参数」中查看「当前工作流」，把 workflow 目录中对应的 JSON 文件拖入 ComfyUI，"
+            "点击运行，查看报错的节点和缺少的模型。"
         ),
     },
     {
@@ -66,31 +64,7 @@ class QAPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
 
-        # 滚动区域
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("""
-            QScrollArea {
-                background: transparent;
-                border: none;
-            }
-            QScrollBar:vertical {
-                background: #F1ECE8;
-                width: 6px;
-                margin: 0;
-            }
-            QScrollBar::handle:vertical {
-                background: #C9C0BB;
-                border-radius: 3px;
-                min-height: 30px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #B0A8A3;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0;
-            }
-        """)
+        scroll = page_scroll_area()
 
         container = QWidget()
         container.setStyleSheet("background: transparent;")

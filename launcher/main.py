@@ -14,7 +14,8 @@ sys.path.insert(0, _base)
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyleFactory
 from PySide6.QtGui import QIcon, QFontDatabase, QFont
 from PySide6.QtCore import QTimer
-from launcher.app import MainWindow
+from launcher.app import MainWindow, _exe_dir
+from launcher.single_instance import SingleInstance
 
 
 # ==================================================================
@@ -64,6 +65,15 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("邻舍")
     app.setApplicationDisplayName("邻舍.EXE")
+    instance = SingleInstance(_exe_dir())
+    try:
+        if not instance.acquire():
+            return
+    except RuntimeError as exc:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.warning(None, "邻舍.EXE", str(exc))
+        return
+    app.aboutToQuit.connect(instance.release)
 
     # 加载字体 → 构建代理样式 → 设为应用样式
     family = _load_font(app)
@@ -77,6 +87,7 @@ def main():
 
     window = MainWindow()
     window.show()
+    instance.attach(window)
 
     # 控件树递归注入 + 延迟兜底（覆盖窗口构建期的时序窗口）
     if family:

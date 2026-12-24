@@ -17,9 +17,11 @@ import os
 import re
 import shutil
 
+import psutil
+
 from PySide6.QtCore import QObject, QProcess, Signal, QThread, QTimer
 
-from .service_runner import ServiceWorker, _decode_output, find_bundled_python
+from .service_runner import ServiceWorker, _available_port, _decode_output, find_bundled_python
 from .process_env import ensure_system_env
 
 MAIBOT_PORT = 8001
@@ -157,60 +159,14 @@ def sanitize_output(text: str) -> str:
     return "\n".join(lines)
 
 
-# ── 端口清理 ──
-
-def kill_maibot_port_processes(project_path: str, report=None):
-    """终止 8001/5099 端口上属于 MaiBot 一键包的残留进程（如手动跑过 start.bat）。
-
-    report 为可选回调，接收一行描述文本。
-    """
-    try:
-        import psutil
-    except ImportError:
-        return
-    base = maibot_root(project_path).lower()
-    runtime_base = os.path.join(project_path, "runtime", "python").lower()
-    try:
-        for conn in psutil.net_connections(kind="inet"):
-            if conn.laddr.port not in (MAIBOT_PORT, SNOWLUMA_PORT):
-                continue
-            if conn.status != "LISTEN":
-                continue
-            try:
-                proc = psutil.Process(conn.pid)
-                if proc.name().lower() not in ("python.exe", "pythonw.exe", "node.exe"):
-                    continue
-                cmdline = " ".join(proc.cmdline()).lower()
-                if base not in cmdline and runtime_base not in cmdline and "bot.py" not in cmdline:
-                    continue
-                proc.kill()
-                if report:
-                    report(
-                        f"  已终止残留进程: {proc.name()} (PID {conn.pid}) "
-                        f"on port {conn.laddr.port}"
-                    )
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                pass
-    except Exception:
-        pass
-
-
-class _PortCleaner(QObject):
-    """在后台线程执行 psutil 端口清理，避免阻塞 GUI。"""
-
-    output = Signal(str, str)
-    finished = Signal()
-
-    def __init__(self, project_path: str):
-        super().__init__()
-        self._project_path = project_path
-
-    def run(self):
-        kill_maibot_port_processes(self._project_path, report=self._report)
-        self.finished.emit()
-
-    def _report(self, text: str):
-        self.output.emit("system", text)
+def _check_ports() -> str | None:
+    """独立启动的 MaiBot 也属于外部进程。占用时提示用户，绝不按端口杀进程。"""
+    for port in (MAIBOT_PORT, SNOWLUMA_PORT):
+        try:
+            _available_port(port, set(), fixed=True)
+        except OSError:
+            return f"端口 {port} 已占用或不可用，请先检查其他运行中的服务"
+    return None
 
 
 class _MaiBotEnvCheckWorker(QObject):
@@ -238,7 +194,13 @@ class MaiBotRunner(QObject):
         super().__init__(parent)
         self._project_path = project_path
         self._workers: dict[str, ServiceWorker] = {}
-        self._cleaner_thread: QThread | None = None
+        self._env_check_thread: QThread | None = None
+        self._install_proc: QProcess | None = None
+        self._cancelled = False
+        self._children: list[psutil.Process] = []
+        self._child_timer = QTimer(self)
+        self._child_timer.setSingleShot(True)
+        self._child_timer.timeout.connect(self._stop_children)
 
         for key, svc_def in _maibot_services(project_path).items():
             worker = ServiceWorker(svc_def, project_path, self)
@@ -274,7 +236,7 @@ class MaiBotRunner(QObject):
         return missing
 
     def start_all(self) -> tuple[bool, list[str]]:
-        """清理端口后并行启动两个服务。返回 (是否成功, 缺失项列表)。"""
+        """确认端口可用后启动两个服务。返回 (是否成功, 缺失项列表)。"""
         missing = self.check_prerequisites()
         if missing:
             for item in missing:
@@ -286,38 +248,37 @@ class MaiBotRunner(QObject):
             self.output.emit("system", "[!] MaiBot 服务已在运行中")
             return True, []
 
-        self._cleaner_thread = QThread(self)
-        self._cleaner = _PortCleaner(self._project_path)
-        self._cleaner.moveToThread(self._cleaner_thread)
-        self._cleaner.output.connect(self.output)
-        self._cleaner_thread.started.connect(self._cleaner.run)
-        self._cleaner.finished.connect(self._on_ports_cleaned)
-        self._cleaner.finished.connect(self._cleaner_thread.quit)
-        self._cleaner_thread.start()
+        error = _check_ports()
+        if error:
+            self.output.emit("system", f"[ERROR] {error}")
+            return False, [error]
+
+        self._cancelled = False
+        if self._env_check_needed():
+            self.output.emit("maibot", "[MaiBot] 正在检查依赖环境 ...")
+            self._start_env_check()
+        else:
+            self._start_services()
         return True, []
 
     def stop_all(self):
-        """停止两个服务，稍后连同子进程树一起补刀，防止孤儿进程残留端口。"""
+        self._cancelled = True
         self._kill_install_process()
-        any_stopping = False
+        self._capture_children()
         for worker in self._workers.values():
             if worker.status != ServiceWorker.STATUS_STOPPED:
                 worker.stop()
-                any_stopping = True
-        if any_stopping:
-            QTimer.singleShot(1500, self._kill_worker_trees)
+        if self._children:
+            self._child_timer.start(1500)
 
     def force_kill_all(self):
-        """立即强制清理（应用退出路径使用）。"""
+        self._cancelled = True
         self._kill_install_process()
+        self._capture_children()
         for worker in self._workers.values():
-            if worker.status != ServiceWorker.STATUS_STOPPED:
+            if worker.active():
                 worker._kill_process()
-        self._kill_worker_trees()
-        kill_maibot_port_processes(
-            self._project_path,
-            report=lambda t: self.output.emit("system", t),
-        )
+        self._stop_children()
 
     def is_any_running(self) -> bool:
         return any(
@@ -325,27 +286,10 @@ class MaiBotRunner(QObject):
         )
 
     def any_active(self) -> bool:
-        """是否有进程仍存活或正在启停（ERROR/STOPPED 视为不活跃）。"""
-        return any(
-            w.status in (
-                ServiceWorker.STATUS_STARTING,
-                ServiceWorker.STATUS_RUNNING,
-                ServiceWorker.STATUS_STOPPING,
-            )
-            for w in self._workers.values()
-        )
-
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
-
-    def _on_ports_cleaned(self):
-        self.output.emit("system", "端口清理完成，正在启动 MaiBot 与 SnowLuma ...")
-        if self._env_check_needed():
-            self.output.emit("maibot", "[MaiBot] 正在检查依赖环境 ...")
-            self._start_env_check()
-        else:
-            self._start_services()
+        return (self._env_check_thread is not None
+                or self._install_proc is not None
+                or bool(self._children)
+                or any(w.active() for w in self._workers.values()))
 
     def _env_check_needed(self) -> bool:
         """是否需要后台检查 MaiBot 依赖（仅文件判断，不阻塞 GUI）。"""
@@ -367,14 +311,25 @@ class MaiBotRunner(QObject):
         worker = _MaiBotEnvCheckWorker(python_exe)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
-        worker.result.connect(self._on_env_check_done)
+        worker.result.connect(self._record_env_result)
+        thread.finished.connect(self._on_env_check_done)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
         worker.result.connect(thread.quit)
         self._env_check_thread = thread
         self._env_check_worker = worker
         thread.start()
 
-    def _on_env_check_done(self, ready: bool):
-        if ready:
+    def _record_env_result(self, ready: bool):
+        self._env_ready = ready
+
+    def _on_env_check_done(self):
+        self._env_check_thread = None
+        self._env_check_worker = None
+        if self._cancelled:
+            self.all_stopped.emit()
+            return
+        if self._env_ready:
             self.output.emit("maibot", "[MaiBot] 依赖环境正常，正在启动 ...")
             self._start_services()
         else:
@@ -404,6 +359,7 @@ class MaiBotRunner(QObject):
         proc.readyReadStandardOutput.connect(self._on_install_stdout)
         proc.readyReadStandardError.connect(self._on_install_stderr)
         proc.finished.connect(self._on_install_finished)
+        proc.errorOccurred.connect(self._on_install_error)
         self._install_proc = proc
         self._workers["maibot"]._set_status(ServiceWorker.STATUS_STARTING)
         self.status_changed.emit("maibot", ServiceWorker.STATUS_STARTING, None)
@@ -429,11 +385,17 @@ class MaiBotRunner(QObject):
         if text.strip():
             self.output.emit("maibot", f"[MaiBot] {text.strip()}")
 
+    def _on_install_error(self, error):
+        if error == QProcess.FailedToStart:
+            self._on_install_finished(-1, QProcess.CrashExit)
+
     def _on_install_finished(self, exit_code, exit_status):
         self._install_proc = None
-        if getattr(self, "_install_cancelled", False):
+        if self._cancelled or getattr(self, "_install_cancelled", False):
             self._install_cancelled = False
             self._workers["maibot"]._set_status(ServiceWorker.STATUS_STOPPED)
+            if not self.any_active():
+                self.all_stopped.emit()
             self.health_changed.emit("maibot", False)
             return
         if exit_code == 0 and exit_status == QProcess.NormalExit:
@@ -460,33 +422,32 @@ class MaiBotRunner(QObject):
     def _on_worker_status(self, name: str, status: str):
         worker = self._workers[name]
         self.status_changed.emit(name, status, worker.pid)
-        if all(
-            w.status == ServiceWorker.STATUS_STOPPED for w in self._workers.values()
-        ):
+        if self._cancelled and not self.any_active():
             self.all_stopped.emit()
 
-    def _kill_worker_trees(self):
-        """psutil 连同子进程一起终止（bot.py 可能派生子进程）。"""
-        self._kill_install_process()
-        try:
-            import psutil
-        except ImportError:
-            return
+    def _capture_children(self):
+        # 在受管父进程退出前保留子进程身份，避免端口匹配和 PID 复用。
         for worker in self._workers.values():
-            pid = worker.pid
-            if not pid:
+            if not worker.pid:
                 continue
             try:
-                proc = psutil.Process(pid)
-                if proc.is_running():
-                    for child in proc.children(recursive=True):
-                        try:
-                            child.kill()
-                        except psutil.Error:
-                            pass
-                    proc.kill()
+                parent = psutil.Process(worker.pid)
+                if parent.ppid() == os.getpid() and parent.is_running():
+                    self._children.extend(parent.children(recursive=True))
             except psutil.Error:
-                pass
+                continue
+
+    def _stop_children(self):
+        self._child_timer.stop()
+        children, self._children = self._children, []
+        for child in children:
+            try:
+                if child.is_running():
+                    child.kill()
+            except psutil.Error:
+                continue
+        if children and not self.any_active():
+            self.all_stopped.emit()
 
     def _kill_install_process(self):
         proc = getattr(self, "_install_proc", None)

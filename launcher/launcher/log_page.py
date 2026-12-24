@@ -73,6 +73,7 @@ class LogPage(QWidget):
     def __init__(self, parent=None, *, agent_port: int, vector_port: int):
         super().__init__(parent)
         self._agent_port = agent_port
+        self._statuses = {"agent_core": "stopped", "vector": "stopped"}
         self._setup_ui(vector_port)
 
     def _setup_ui(self, vector_port: int):
@@ -221,12 +222,7 @@ class LogPage(QWidget):
             """)
         else:
             self.start_btn.setText("▶ 启动服务")
-            # 不忙时也要尊重服务运行状态，不能无条件启用
-            all_stopped = (
-                not self.vector_indicator._running
-                and not self.agent_indicator._running
-            )
-            self.start_btn.setEnabled(all_stopped)
+            self._refresh_actions()
             self.start_btn.setStyleSheet("""
                 QPushButton {
                     background: #E07B6C; color: #FCFAF8; font-size: 12px;
@@ -246,13 +242,10 @@ class LogPage(QWidget):
         elif service_name == "agent_core":
             self.agent_indicator.set_running(running, pid)
 
-        # 更新按钮状态
-        any_running = (
-            self.vector_indicator._running or self.agent_indicator._running
-        )
-        all_stopped = (
-            not self.vector_indicator._running and not self.agent_indicator._running
-        )
-        self.stop_btn.setEnabled(any_running)
-        if not getattr(self, "_busy", False):
-            self.start_btn.setEnabled(all_stopped)
+        self._statuses[service_name] = status
+        self._refresh_actions()
+
+    def _refresh_actions(self):
+        active = set(self._statuses.values()) - {"stopped", "error"}
+        self.stop_btn.setEnabled(bool(active) and "stopping" not in active)
+        self.start_btn.setEnabled(not active and not getattr(self, "_busy", False))

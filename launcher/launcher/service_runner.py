@@ -195,7 +195,7 @@ class PortCleaner(QObject):
                 elif cwd != vector or os.path.basename(entry) != "vector_worker.py":
                     continue
                 # 有启动器管理的实例仍在使用同一份数据，不能换端口再开一份。
-                if proc.ppid() != os.getpid() and proc.parent() is not None:
+                if proc.ppid() == os.getpid() or proc.parent() is not None:
                     raise RuntimeError(f"本目录已有服务运行（PID {proc.pid}），请先停止")
                 proc.kill()
                 proc.wait(timeout=5)
@@ -240,6 +240,10 @@ class ServiceWorker(QObject):
         self._proc: QProcess | None = None
         self._status = self.STATUS_STOPPED
         self._pid: int | None = None
+        self._health_timer = QTimer(self)
+        self._health_timer.setSingleShot(True)
+        self._health_timer.setInterval(2000)
+        self._health_timer.timeout.connect(self._health_check)
         self._shutdown_timer = QTimer(self)
         self._shutdown_timer.setSingleShot(True)
         self._shutdown_timer.timeout.connect(self._kill_process)
@@ -271,11 +275,21 @@ class ServiceWorker(QObject):
     def configure(self, definition):
         self._def = definition
 
+    def active(self) -> bool:
+        """健康检查超时不代表进程已退出。"""
+        return self._status in (
+            self.STATUS_STARTING, self.STATUS_RUNNING, self.STATUS_STOPPING, self.STATUS_TIMEOUT,
+        ) or (self._proc is not None and self._proc.state() != QProcess.NotRunning)
+
     def start(self):
+        if self.active():
+            return
         self._set_status(self.STATUS_STARTING)
         self._launch_process()
 
     def stop(self):
+        if self._status == self.STATUS_STOPPING:
+            return
         was_running = self._status == self.STATUS_RUNNING
         self._set_status(self.STATUS_STOPPING)
 
@@ -297,6 +311,7 @@ class ServiceWorker(QObject):
     # ------------------------------------------------------------------
 
     def _launch_process(self):
+        self._health_reply = None
         self._proc = QProcess(self)
         cwd = os.path.join(self._project_path, self._def["cwd"])
 
@@ -326,48 +341,55 @@ class ServiceWorker(QObject):
         args = self._def["get_args"]()
 
         self.output.emit(self.name, f"[{self.display}] 启动: {cmd} {' '.join(args)}")
+        self._proc.started.connect(self._on_started)
+        self._proc.errorOccurred.connect(self._on_process_error)
         self._proc.start(cmd, args)
 
-        if self._proc.processId():
-            self._pid = self._proc.processId()
-            # 开始健康检查轮询
-            self._health_retries = 0
-            self._health_max_retries = 30  # 最多 60s (2s × 30)
-            QTimer.singleShot(2000, self._health_check)
-        else:
-            self._set_status(self.STATUS_ERROR)
-            self.output.emit(self.name, f"[ERROR] [{self.display}] 无法启动进程")
+    def _on_started(self):
+        if self._status != self.STATUS_STARTING:
+            return
+        self._pid = self._proc.processId()
+        self._health_retries = 0
+        self._health_timer.start(2000)
+
+    def _on_process_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.output.emit(self.name, f"[ERROR] [{self.display}] {self._proc.errorString()}")
+            self._set_status(self.STATUS_STOPPED if self._status == self.STATUS_STOPPING else self.STATUS_ERROR)
 
     def _health_check(self):
-        if self._status not in (self.STATUS_STARTING,):
+        if self._status not in (self.STATUS_STARTING, self.STATUS_TIMEOUT):
             return
-
         self._health_retries += 1
         url = f"http://localhost:{self.port}{self._def['health_path']}"
-        manager = QNetworkAccessManager(self)
+        if not hasattr(self, "_health_manager"):
+            self._health_manager = QNetworkAccessManager(self)
         req = QNetworkRequest(QUrl(url))
         req.setTransferTimeout(2000)
-        reply = manager.get(req)
+        reply = self._health_manager.get(req)
         reply.finished.connect(lambda: self._on_health_reply(reply))
-        self._health_manager = manager
         self._health_reply = reply
 
     def _on_health_reply(self, reply):
         reply.deleteLater()
-        self._health_manager = None
+        if self._health_reply is not reply:
+            return
         self._health_reply = None
-        if self._status not in (self.STATUS_STARTING,):
+        if self._status not in (self.STATUS_STARTING, self.STATUS_TIMEOUT):
             return
         if reply.error() == QNetworkReply.NoError:
             self._set_status(self.STATUS_RUNNING)
             self.health_changed.emit(self.name, True)
             self.output.emit(self.name, f"[{self.display}] ✓ :{self.port} healthy")
             return
-        if self._health_retries >= self._health_max_retries:
-            self.output.emit(self.name, f"[WARN] [{self.display}] 健康检查超时，但进程仍在运行")
-            self._set_status(self.STATUS_TIMEOUT)
-            return
-        QTimer.singleShot(2000, self._health_check)
+        if self._health_retries >= 30:
+            if self._status != self.STATUS_TIMEOUT:
+                self.output.emit(self.name, f"[WARN] [{self.display}] 等待就绪超时，继续后台检测")
+                self._set_status(self.STATUS_TIMEOUT)
+            if self._status == self.STATUS_TIMEOUT:
+                self._health_timer.start(10000)
+        else:
+            self._health_timer.start(2000)
 
     # ------------------------------------------------------------------
     # Internal — Stop
@@ -386,32 +408,21 @@ class ServiceWorker(QObject):
         self._shutdown_timer.start(6000)
 
     def _kill_process(self):
-        """强制终止进程（非阻塞：terminate → 3s → kill → 2s → 放弃）。"""
+        """强制终止进程（非阻塞：terminate → 3s → kill → 等待 finished）。"""
         if self._proc and self._proc.state() != QProcess.NotRunning:
             self._proc.terminate()
             # 非阻塞：3 秒后检查是否仍在运行，若在则强制 kill
-            QTimer.singleShot(3000, self._check_terminate_timeout)
+            proc = self._proc
+            QTimer.singleShot(3000, lambda: self._check_terminate_timeout(proc))
         else:
             self._pid = None
             self._set_status(self.STATUS_STOPPED)
             self.health_changed.emit(self.name, False)
 
-    def _check_terminate_timeout(self):
-        """terminate() 3 秒后仍未退出 → force kill。"""
-        if self._proc and self._proc.state() != QProcess.NotRunning:
-            self._proc.kill()
-            QTimer.singleShot(2000, self._check_kill_timeout)
-
-    def _check_kill_timeout(self):
-        """kill() 2 秒后仍未退出 → 放弃等待，强制标记为已停止。"""
-        if self._proc and self._proc.state() != QProcess.NotRunning:
-            self.output.emit(
-                self.name,
-                f"[WARN] [{self.display}] 进程无法终止，强制标记为停止",
-            )
-        self._pid = None
-        self._set_status(self.STATUS_STOPPED)
-        self.health_changed.emit(self.name, False)
+    def _check_terminate_timeout(self, proc):
+        # 延迟回调仅作用于原进程，不能误杀之后启动的实例。
+        if proc is self._proc and proc.state() != QProcess.NotRunning:
+            proc.kill()
 
     # ------------------------------------------------------------------
     # Internal — Output
@@ -433,6 +444,8 @@ class ServiceWorker(QObject):
 
     def _on_finished(self, exit_code, exit_status):
         self._shutdown_timer.stop()
+        self._health_timer.stop()
+        self._health_reply = None
         self._pid = None
         if self._status == self.STATUS_STOPPING:
             self._set_status(self.STATUS_STOPPED)
@@ -468,6 +481,9 @@ class ServiceRunner(QObject):
         self._workers: dict[str, ServiceWorker] = {}
         self._startup_cancelled = False
         self._startup_connections = []
+        self._stop_timer = QTimer(self)
+        self._stop_timer.setSingleShot(True)
+        self._stop_timer.timeout.connect(self._force_kill_all)
 
         # 显式指定的端口仍严格使用；每次完整启动都从原始配置开始。
         agent_port = int(os.environ.get("LINSHE_AGENT_PORT", "3099"))
@@ -498,13 +514,13 @@ class ServiceRunner(QObject):
     def set_project_path(self, path: str):
         self._project_path = path
 
-    def start_all(self):
+    def start_all(self, comfy_url=None):
         """顺序启动：端口清理（后台线程） → vector → agent_core。"""
-        # 防止重复点击
-        if hasattr(self, "_cleaner_thread") and self._cleaner_thread and self._cleaner_thread.isRunning():
-            self.output.emit("system", "[!] 端口清理正在进行中，请稍后再试")
+        if self.any_active():
+            self.output.emit("system", "[!] 服务正在运行或启停中，已忽略重复启动")
             return
 
+        self._comfy_url = comfy_url
         self._startup_cancelled = False
         self._clear_startup_connections()
         self.output.emit("system", "正在清理端口...")
@@ -539,7 +555,10 @@ class ServiceRunner(QObject):
                 self.vector_worker.status, self.agent_worker.status, "start_failed"
             )
             return
-        for key, definition in _service_definitions(agent, vector).items():
+        definitions = _service_definitions(agent, vector)
+        if self._comfy_url:
+            definitions["agent_core"]["env"]["COMFYUI_URL"] = self._comfy_url
+        for key, definition in definitions.items():
             self._workers[key].configure(definition)
         self.ports_selected.emit(agent, vector)
         self.output.emit("system", f"主控端口 {agent}，向量服务端口 {vector}")
@@ -572,41 +591,20 @@ class ServiceRunner(QObject):
 
     def stop_all(self):
         """优雅停止：agent_core 先 stop → vector 后 stop。"""
+        if self._stop_timer.isActive() or not self.any_active():
+            return
         self._startup_cancelled = True
         self._clear_startup_connections()
-        self._workers["agent_core"].stop()
-
-        def on_agent_done(name, status):
-            if name == "agent_core" and status == ServiceWorker.STATUS_STOPPED:
-                self._workers["agent_core"].status_changed.disconnect(on_agent_done)
-                self._workers["vector"].stop()
-
-        self._workers["agent_core"].status_changed.connect(on_agent_done)
-
-        # 如果 agent_core 已经停了就直接停 vector
-        if self._workers["agent_core"].status == ServiceWorker.STATUS_STOPPED:
-            self._workers["vector"].stop()
-
-        # 为主控和向量服务顺序退出留下各自的宽限时间。
-        self._stop_timer = QTimer(self)
-        self._stop_timer.setSingleShot(True)
-        self._stop_timer.timeout.connect(self._force_kill_all)
         self._stop_timer.start(self.STOP_TIMEOUT_MS)
-
-        # 当所有服务停止后取消兜底定时器
-        def on_all_stopped(vs, acs, overall):
-            if overall == "all_stopped":
-                if hasattr(self, "_stop_timer") and self._stop_timer:
-                    self._stop_timer.stop()
-                self.status_summary.disconnect(on_all_stopped)
-
-        self.status_summary.connect(on_all_stopped)
+        if self.agent_worker.status == ServiceWorker.STATUS_STOPPED:
+            self.vector_worker.stop()
+        else:
+            self.agent_worker.stop()
 
     def _force_kill_all(self):
         self._startup_cancelled = True
         self._clear_startup_connections()
-        if hasattr(self, "_stop_timer") and self._stop_timer:
-            self._stop_timer.stop()
+        self._stop_timer.stop()
         for w in self._workers.values():
             if w.status not in (ServiceWorker.STATUS_STOPPED,):
                 w._kill_process()
@@ -617,17 +615,9 @@ class ServiceRunner(QObject):
         )
 
     def any_active(self) -> bool:
-        """是否有进程仍存活或正在启停（ERROR/STOPPED 视为不活跃）。"""
         if hasattr(self, "_cleaner_thread") and self._cleaner_thread.isRunning():
             return True
-        return any(
-            w.status in (
-                ServiceWorker.STATUS_STARTING,
-                ServiceWorker.STATUS_RUNNING,
-                ServiceWorker.STATUS_STOPPING,
-            )
-            for w in self._workers.values()
-        )
+        return any(w.active() for w in self._workers.values())
 
     def is_all_running(self) -> bool:
         return all(
@@ -639,6 +629,11 @@ class ServiceRunner(QObject):
     # ------------------------------------------------------------------
 
     def _on_worker_status(self, name: str, status: str):
+        if (self._startup_cancelled and name == "agent_core"
+                and status == ServiceWorker.STATUS_STOPPED
+                and self.vector_worker.status != ServiceWorker.STATUS_STOPPED):
+            self.vector_worker.stop()
+            return
         v = self._workers["vector"].status
         a = self._workers["agent_core"].status
 
@@ -648,6 +643,7 @@ class ServiceRunner(QObject):
         elif all(
             s == ServiceWorker.STATUS_STOPPED for s in [v, a]
         ):
+            self._stop_timer.stop()
             self.status_summary.emit(v, a, "all_stopped")
         else:
             self.status_summary.emit(v, a, "partial")

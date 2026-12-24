@@ -78,6 +78,9 @@ class VersionPage(QWidget):
         super().__init__(parent)
         self._current_tag: str | None = None
         self._building = False
+        self._displayed = None
+        self._checking = False
+        self._readonly = False
         self._setup_ui()
 
     def _setup_ui(self):
@@ -146,7 +149,7 @@ class VersionPage(QWidget):
 
         btn_layout.addStretch()
 
-        self.rebuild_btn = QPushButton("强制重新构建" if not self._building else "取消构建")
+        self.rebuild_btn = QPushButton("修复运行环境")
         self.rebuild_btn.setStyleSheet("""
             QPushButton {
                 background: #E5D9D2; color: #756B65; font-size: 12px;
@@ -160,7 +163,7 @@ class VersionPage(QWidget):
         layout.addLayout(btn_layout)
 
         # --- 警告 ---
-        warn_label = QLabel("⚠ 切换版本后将自动重新构建项目")
+        warn_label = QLabel("切换版本时优先使用包内网页，仅在需要时补齐依赖。")
         warn_label.setStyleSheet("color: #C88700; font-size: 12px;")
         layout.addWidget(warn_label)
 
@@ -183,6 +186,9 @@ class VersionPage(QWidget):
         self.version_info_label.setText(f"当前: {tag or '--'}   远程: --")
 
     def set_tags(self, tags: list[dict]):
+        if self._displayed == (self._current_tag, tags):
+            return
+        self._displayed = self._current_tag, tags
         self.tag_list.clear()
         current = self._current_tag
         if current and not current.startswith("v"):
@@ -217,14 +223,24 @@ class VersionPage(QWidget):
                 f"当前: {self._current_tag or '--'}   远程: -- (离线)"
             )
 
-    def set_building(self, building: bool):
+    def set_readonly(self):
+        self._readonly = True
+        self.set_checking(False)
+
+    def set_building(self, building: bool, *, cancellable=True):
         self._building = building
-        self.rebuild_btn.setText("取消构建" if building else "强制重新构建")
-        self.switch_btn.setEnabled(not building and self.tag_list.currentItem() is not None)
+        self.rebuild_btn.setText(("取消操作" if cancellable else "正在切换") if building else "修复运行环境")
+        self.rebuild_btn.setEnabled(not self._readonly and not self._checking and (not building or cancellable))
+        self.check_update_btn.setEnabled(not self._readonly and not self._checking and not building)
+        self.on_tag_selection_changed()
 
     def set_checking(self, checking: bool):
-        self.check_update_btn.setEnabled(not checking)
+        self._checking = checking
+        self.check_update_btn.setEnabled(not self._readonly and not checking and not self._building)
         self.check_update_btn.setText("检查中..." if checking else "检查更新")
+        if not self._building:
+            self.rebuild_btn.setEnabled(not self._readonly and not checking)
+        self.on_tag_selection_changed()
 
     def append_log(self, text: str):
         self.log_widget.append_line(text)
@@ -235,12 +251,12 @@ class VersionPage(QWidget):
 
     def _on_item_double_clicked(self, item):
         tag = item.data(Qt.UserRole)
-        if tag == self._current_tag:
+        if self._building or self._checking or self._readonly or tag == self._current_tag:
             return
         reply = QMessageBox.question(
             self,
             "切换版本",
-            f"确定切换到 {tag}？\n\n切换后将自动重新构建项目，请耐心等待。",
+            f"确定切换到 {tag}？\n\n检查通过后将停止服务并切换版本，仅在需要时补齐依赖。",
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply == QMessageBox.Yes:
@@ -254,7 +270,11 @@ class VersionPage(QWidget):
     def _on_rebuild_clicked(self):
         if self._building:
             self.cancel_build_clicked.emit()
-        else:
+        elif QMessageBox.question(
+            self, "修复运行环境",
+            "将重新安装后端和向量服务依赖，可能需要联网。仅在网页文件缺失且无法从本地恢复时重新生成网页。继续吗？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) == QMessageBox.Yes:
             self.force_rebuild_clicked.emit()
 
     def on_tag_selection_changed(self):
@@ -262,7 +282,9 @@ class VersionPage(QWidget):
         item = self.tag_list.currentItem()
         if item:
             tag = item.data(Qt.UserRole)
-            self.switch_btn.setEnabled(not self._building and tag != self._current_tag)
+            self.switch_btn.setEnabled(not (self._building or self._checking or self._readonly) and tag != self._current_tag)
+        else:
+            self.switch_btn.setEnabled(False)
 
 
 # ------------------------------------------------------------------

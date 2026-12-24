@@ -621,18 +621,18 @@ async function main() {
 
   const launcherDir = resolve(ROOT, "launcher");
 
-  // 烘焙版本号到 __init__.py（打包进 exe，运行后恢复）
+  // 只写入项目版本兜底值，保留启动器自身的 __version__。
   let _initPyOrig = null;
   if (VERSION !== "dev") {
     const { readFileSync, writeFileSync } = await import("node:fs");
     const initPy = resolve(launcherDir, "launcher", "__init__.py");
     _initPyOrig = readFileSync(initPy, "utf-8");
     let modified = _initPyOrig.replace(
-      /__version__\s*=\s*"[^"]*"/,
-      `__version__ = "${VERSION}"`
+      /^PROJECT_VERSION\s*=\s*"[^"]*"/m,
+      () => `PROJECT_VERSION = ${JSON.stringify(VERSION)}`
     );
     writeFileSync(initPy, modified, "utf-8");
-    log(`版本已写入 __init__.py: ${VERSION}`);
+    log(`已写入随包项目版本 ${VERSION}`);
   }
 
   try {

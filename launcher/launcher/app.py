@@ -6,25 +6,29 @@ import sys
 import subprocess
 import webbrowser
 from PySide6.QtWidgets import (
-    QMainWindow,
     QWidget,
     QStackedWidget,
     QPushButton,
     QLabel,
-    QHBoxLayout,
     QVBoxLayout,
     QGraphicsOpacityEffect,
     QGraphicsDropShadowEffect,
-    QSizeGrip,
     QApplication,
+    QMenu,
+    QSystemTrayIcon,
 )
-from PySide6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, Signal, QRect, QPoint
+from PySide6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QPoint
 from PySide6.QtGui import QColor, QPixmap, QPainterPath, QRegion
 
+from .button_styles import title_btn_style
+from .close_dialog import CloseDialog
 from .config_manager import ConfigManager
+from .background import BackgroundTask
+from .comfy_environment import ComfyEnvironment, detect_comfy
+from .window_frame import LauncherWindow
 from .git_manager import GitManager
 from .build_manager import BuildManager
-from .service_runner import ServiceRunner, ServiceWorker
+from .service_runner import ServiceRunner
 from .network import get_local_ip
 from .maibot_runner import MaiBotRunner
 from .home_page import HomePage
@@ -40,7 +44,7 @@ WINDOW_W = 990
 WINDOW_H = 660
 NAV_W = 72  # 左侧导航宽度
 SHADOW_MARGIN = 12  # 窗口投影留白
-RESIZE_MARGIN = 8  # 边缘缩放热区伸入内容区的宽度
+RESIZE_MARGIN = 6  # 边缘缩放热区伸入内容区的宽度
 
 
 def _exe_dir() -> str:
@@ -53,16 +57,6 @@ def _assets_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.join(sys._MEIPASS, "assets")  # type: ignore
     return os.path.join(os.path.dirname(__file__), "..", "assets")
-
-
-def _clean_stale_artifacts(project_path: str, log_page=None):
-    """清理旧版本残留的构建产物。
-
-    agent-core/public/ 已纳入 Git 追踪，git checkout --force 会自动替换，
-    无需手动清理。
-    """
-    # 当前无需要清理的产物。保留函数体以便将来扩展。
-    pass
 
 
 class Toast(QWidget):
@@ -129,11 +123,7 @@ def _cursor_for_edges(edges: Qt.Edge) -> Qt.CursorShape:
 
 
 class _EdgeGrip(QWidget):
-    """覆盖窗口边缘的透明手柄：悬停显示缩放光标，按住左键拖动调整窗口大小。
-
-    无边框窗口没有 WS_THICKFRAME 样式，startSystemResize 会被系统忽略，
-    因此参照 QSizeGrip 的回退做法手动计算几何。
-    """
+    """优先原生缩放。无系统边框样式时才手动调整。"""
 
     def __init__(self, window, edges):
         super().__init__(window)
@@ -144,6 +134,10 @@ class _EdgeGrip(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and self.edges:
+            win = self.window()
+            if win.native_frame and win.windowHandle().startSystemResize(self.edges):
+                event.accept()
+                return
             self._start_pos = event.globalPosition().toPoint()
             self._start_rect = self.window().geometry()
             event.accept()  # 不上抛，避免顶边按住时误触发标题栏拖动
@@ -183,7 +177,7 @@ class _EdgeGrip(QWidget):
         win.setGeometry(x, y, w, h)
 
 
-class MainWindow(QMainWindow):
+class MainWindow(LauncherWindow):
     """邻舍.EXE 启动器主窗口。"""
 
     PAGE_HOME = 0
@@ -202,17 +196,27 @@ class MainWindow(QMainWindow):
         self._config = ConfigManager(self._exe_dir)
         self._project_path = self._exe_dir
         self._git = GitManager(self._project_path, self._config.get("repo_url"))
-        self._build = BuildManager(self._project_path)
+        self._build = BuildManager(self._project_path, self._config)
         self._runner = ServiceRunner(self._project_path)
         self._maibot_runner = MaiBotRunner(self._project_path)
 
-        self._is_built = False
+        self._building = False
+        self._waiting_for_stop = False
+        self._launch_after_build = False
         self._switching_version = False
         self._closing = False
+        self._close_dialog: CloseDialog | None = None
+        self._exit_requested = False
+        self._comfy = ComfyEnvironment()
+        self._detecting = False
+        self._launch_pending = False
+        self._open_pending = False
         self._cached_tags: list[dict] = []
         self._cached_current_tag: str | None = None
         self._cached_has_updates: bool | None = None
-        self._git_ready = False
+        self._switch_timeout = QTimer(self)
+        self._switch_timeout.setSingleShot(True)
+        self._switch_timeout.timeout.connect(lambda: self._end_switch("等待服务退出超时，已中止切换。"))
         self._pending_fetch_is_auto = False  # 自动 fetch 静默模式，失败不报错给用户
         self._slide_anim: QPropertyAnimation | None = None
         self._animating = False
@@ -223,10 +227,15 @@ class MainWindow(QMainWindow):
         self._connect_signals()
 
         self._load_settings_to_form()
-        self._home_page.update_version_info()
-        QTimer.singleShot(1000, self._lazy_git_init)
+        # 首帧复用上次的精确标签，后台查询当前 HEAD 后校正。
+        cached = self._config.get("current_tag") if os.path.exists(os.path.join(self._project_path, ".git")) else ""
+        self._home_page.update_version_info(cached if isinstance(cached, str) else None)
+        QTimer.singleShot(0, self._lazy_git_init)
+        QTimer.singleShot(350, self._check_comfy)
 
         self._load_maibot_settings()
+        self.prepare_window(self._config.get("window_placement"))
+        self._setup_tray()
 
     # ==================================================================
     # 窗口
@@ -239,7 +248,7 @@ class MainWindow(QMainWindow):
         # FramelessWindowHint 去掉边框；WindowMinimizeButtonHint 告诉
         # Windows 此窗口支持最小化，恢复任务栏点击切换最小化/还原的行为。
         self.setWindowFlags(
-            Qt.FramelessWindowHint
+            Qt.Window | Qt.FramelessWindowHint
             | Qt.WindowSystemMenuHint
             | Qt.WindowMinimizeButtonHint
         )
@@ -269,11 +278,6 @@ class MainWindow(QMainWindow):
         """)
         self._update_content_geometry()
 
-        # 右下角拖拽调整大小
-        self._grip = QSizeGrip(self._content)
-        self._grip.setFixedSize(16, 16)
-        self._grip.setStyleSheet("background: transparent;")
-
         # 四边 + 四角透明手柄：鼠标移到任意边缘即可拖拽调整大小
         self._edge_grips: list[_EdgeGrip] = []
         for edges in (
@@ -298,13 +302,17 @@ class MainWindow(QMainWindow):
 
         # 给文字加阴影的按钮
         self._min_btn = QPushButton("—", content)
-        self._min_btn.setStyleSheet(_title_btn_style())
+        self._min_btn.setStyleSheet(title_btn_style())
+        self._min_btn.setAccessibleName("最小化到任务栏")
+        self._min_btn.setToolTip("最小化到任务栏")
         self._min_btn.clicked.connect(self.showMinimized)
         self._min_btn.setFixedSize(36, 28)
         _add_text_shadow(self._min_btn)
 
         self._close_btn = QPushButton("✕", content)
-        self._close_btn.setStyleSheet(_title_btn_style())
+        self._close_btn.setStyleSheet(title_btn_style())
+        self._close_btn.setAccessibleName("关闭窗口")
+        self._close_btn.setToolTip("关闭窗口")
         self._close_btn.clicked.connect(self.close)
         self._close_btn.setFixedSize(36, 28)
         _add_text_shadow(self._close_btn)
@@ -313,8 +321,8 @@ class MainWindow(QMainWindow):
 
     def _update_title_buttons_position(self):
         w = self._content.width()
-        self._min_btn.move(w - 76, 10)
-        self._close_btn.move(w - 46, 10)
+        self._close_btn.move(w - self._close_btn.width() - 10, 10)
+        self._min_btn.move(self._close_btn.x() - self._min_btn.width() - 4, 10)
 
     # ==================================================================
     # 页面栈
@@ -348,6 +356,10 @@ class MainWindow(QMainWindow):
 
         self._settings_page = SettingsPage()
         self._settings_page.set_project_path(self._exe_dir)
+        self._settings_page.can_migrate = lambda: not (
+            self._runner.any_active() or self._maibot_runner.any_active()
+            or self._building or self._launch_pending or self._switching_version or self._closing
+        )
         self._stack.addWidget(self._settings_page)
 
         self._qa_page = QAPage()
@@ -416,11 +428,11 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self):
         self._home_page.launch_clicked.connect(self._on_launch)
-        self._home_page.open_comfyui_clicked.connect(self._on_open_comfyui_from_home)
+        self._home_page.open_comfyui_clicked.connect(self._on_open_comfyui)
         self._home_page.open_directory.connect(self._on_open_directory)
 
         self._log_page.stop_all_clicked.connect(self._on_stop_all)
-        self._log_page.start_clicked.connect(self._start_services)
+        self._log_page.start_clicked.connect(self._on_launch)
 
         self._version_page.check_update_clicked.connect(self._on_check_update)
         self._version_page.switch_tag_clicked.connect(self._on_switch_tag)
@@ -430,13 +442,13 @@ class MainWindow(QMainWindow):
             lambda: self._version_page.on_tag_selection_changed()
         )
 
-        self._settings_page.setting_changed.connect(
-            lambda key, value: self._config.set(key, value)
-        )
+        self._settings_page.setting_changed.connect(self._save_setting)
         self._settings_page.open_comfyui_clicked.connect(self._on_open_comfyui)
         self._settings_page.lora_panel_toggled.connect(self._on_lora_panel_toggled)
         self._settings_page.migrate_panel_toggled.connect(self._on_migrate_panel_toggled)
 
+        self._config.save_failed.connect(lambda msg: Toast(self._content, msg).show_toast())
+        self._maibot_runner.all_stopped.connect(self._continue_checkout)
         self._git.output.connect(self._on_git_output)
         self._git.operation_done.connect(self._on_git_operation_done)
 
@@ -448,9 +460,11 @@ class MainWindow(QMainWindow):
         self._runner.ports_selected.connect(self._on_ports_selected)
         self._port_notice_pending = False
         self._runner.status_summary.connect(self._on_service_status)
-        self._runner.startup_started.connect(
-            lambda: QTimer.singleShot(3000, self._maybe_start_maibot_with_core)
-        )
+        self._maibot_autostart = QTimer(self)
+        self._maibot_autostart.setSingleShot(True)
+        self._maibot_autostart.setInterval(3000)
+        self._maibot_autostart.timeout.connect(self._maybe_start_maibot_with_core)
+        self._agent_ready = False
 
         self._maibot_page.start_clicked.connect(self._on_maibot_start)
         self._maibot_page.stop_clicked.connect(self._on_maibot_stop)
@@ -480,7 +494,7 @@ class MainWindow(QMainWindow):
 
         self._update_nav_highlight(index)
 
-        # 页面区域下移 20px → 切换 → 从下往上滑入 (20px → 0px, 200ms)
+        # 页面区域下移 20px → 切换 → 从下往上滑入 (20px → 0px, 300ms)
         self._stack.move(NAV_W, 20)
         self._stack.setCurrentIndex(index)
         self._min_btn.raise_()
@@ -488,17 +502,16 @@ class MainWindow(QMainWindow):
 
         self._animating = True
         self._slide_anim = QPropertyAnimation(self._stack, b"pos")
-        self._slide_anim.setDuration(200)
+        self._slide_anim.setDuration(300)
         self._slide_anim.setStartValue(QPoint(NAV_W, 20))
         self._slide_anim.setEndValue(QPoint(NAV_W, 0))
         self._slide_anim.setEasingCurve(QEasingCurve.OutCubic)
         self._slide_anim.finished.connect(self._on_slide_done)
         self._slide_anim.start()
 
+        if index == self.PAGE_SETTINGS:
+            self._check_comfy()
         if index == self.PAGE_VERSION:
-            # 切到版本页时若缓存为空，主动加载本地 tag（不等 fetch）
-            if not self._cached_tags and self._git_ready:
-                self._init_git_cache()
             self._version_page.set_current_tag(self._cached_current_tag)
             self._version_page.set_tags(self._cached_tags)
             self._version_page.set_remote_status(self._cached_has_updates)
@@ -517,224 +530,217 @@ class MainWindow(QMainWindow):
     # 一键启动
     # ==================================================================
 
+    def _migration_busy(self):
+        if not self._settings_page.migrating():
+            return False
+        Toast(self._content, "数据迁移中，请等待完成").show_toast()
+        return True
+
     def _on_launch(self):
-        # 检查是否配置了 ComfyUI 启动器路径
-        comfyui_path = self._config.get("comfyui_exe")
-        if not comfyui_path:
-            toast = Toast(self._content, "请先配置 ComfyUI 启动器路径")
-            toast.show_toast(3000)
-            self._switch_page(self.PAGE_SETTINGS)
+        if self._closing or self._migration_busy():
             return
-
-        self._switch_page(self.PAGE_LOG)
-
-        if not self._build.is_built():
-            self._log_page.append_log("[系统] 检测到未构建，开始自动构建...")
-            self._home_page.set_launch_state("building")
-            self._log_page.set_busy_state(True, "⏳ 构建中...")
-            self._build.use_mirror = self._config.get("use_mirror")
-            self._build.start_build(force=True)
-        else:
-            self._home_page.set_launch_state("starting")
-            self._log_page.set_busy_state(True, "⏳ 启动中...")
-            self._start_services()
+        if self._runner.any_active() or self._building or self._switching_version:
+            self._switch_page(self.PAGE_LOG)
+            return
+        if self._launch_pending:
+            return
+        self._launch_pending = True
+        self._home_page.set_launch_state("checking")
+        self._log_page.set_busy_state(True, "正在检查环境")
+        self._check_comfy()
 
     def _on_stop_all(self):
+        self._maibot_autostart.stop()
         self._log_page.append_log("[系统] 正在停止邻舍服务...")
+        self._home_page.set_launch_state("stopping")
         self._runner.stop_all()
+        if not self._runner.any_active():
+            self._home_page.set_launch_state(False)
 
     def _start_services(self):
-        if self._config.get("check_comfyui_before_start"):
+        if (self._closing or self._migration_busy() or self._building or self._switching_version
+                or self._runner.any_active()):
+            return
+        if (self._config.get("check_comfyui_before_start")
+                and not self._comfy.port and not self._comfy.external):
             toast = Toast(self._content, "⚠ 请确认已经启动 ComfyUI")
             toast.show_toast(3000)
         self._log_page.append_log("[系统] 正在启动服务...")
         self._home_page.set_launch_state("starting")
         self._log_page.set_busy_state(True, "⏳ 启动中...")
-        self._runner.start_all()
+        self._runner.start_all(self._comfy.url)
 
     # ==================================================================
     # 版本管理
     # ==================================================================
 
-    def _on_check_update(self):
-        self._version_page.set_checking(True)
-
-        if not self._git.is_git_repo():
-            # 无 .git → 先尝试初始化仓库
-            self._version_page.append_log("未检测到版本管理数据，正在初始化...")
-            self._version_page.append_log("（首次初始化需要联网下载版本信息，约需 10-30 秒）")
-            self._pending_fetch_is_auto = False
-            err = self._git.init_repo()
-            if err:
-                self._version_page.append_log(f"[ERROR] {err}")
-                self._version_page.set_checking(False)
+    def _on_check_update(self, automatic=False):
+        if self._closing or self._building or self._launch_pending or self._switching_version or self._git.is_busy():
             return
-        if self._git.is_remote_local_path():
-            self._version_page.append_log("[WARN] Git remote 指向本地路径，正在自动修复...")
-            if self._git.repair_remote():
-                self._version_page.append_log("✓ 已修复 remote URL")
-            else:
-                self._version_page.append_log("[ERROR] 无法修复 remote URL，请检查网络连接")
-                self._version_page.set_checking(False)
-                return
-        self._version_page.append_log("正在检查更新...")
-        self._pending_fetch_is_auto = False  # 用户手动触发，正常报错
+        self._pending_fetch_is_auto = automatic
+        self._version_page.set_checking(True)
+        if not automatic:
+            self._version_page.append_log("正在检查更新…")
         err = self._git.fetch_remote()
         if err:
-            self._version_page.append_log(f"[ERROR] {err}")
-            self._version_page.set_checking(False)
+            self._on_git_operation_done("fetch", False, err)
 
-    def _on_switch_tag(self, tag: str):
-        self._switching_version = True
-        self._pending_checkout_tag = tag  # 兜底：若 get_current_tag() 失败，直接用此值
-        self._version_page.set_building(True)
-
-        if self._runner.is_any_running():
-            # Windows 下运行中的进程持有文件锁，git checkout 会失败
-            self._version_page.append_log("正在停止服务（切换版本需要独占文件访问）...")
-            self._runner.stop_all()
-            # 等待 5 秒让服务优雅退出，然后继续 checkout
-            QTimer.singleShot(5000, lambda: self._do_version_checkout(tag))
+    def _on_switch_tag(self, tag):
+        if (self._closing or self._building or self._launch_pending or self._switching_version or self._migration_busy()
+                or self._git.is_busy()):
             return
-
-        self._do_version_checkout(tag)
-
-    def _do_version_checkout(self, tag: str):
-        """停止服务后执行实际的 git checkout（由 _on_switch_tag 调度）。"""
-        self._version_page.append_log(f"正在切换到 {tag}...")
-        err = self._git.checkout_tag(tag)
+        self._switching_version = True
+        self._pending_checkout_tag = tag
+        self._version_page.set_building(True, cancellable=False)
+        self._version_page.append_log(f"正在检查 {tag}，确认本地文件可以安全切换…")
+        err = self._git.prepare_checkout(tag)
         if err:
-            self._version_page.append_log(f"[ERROR] {err}")
-            self._version_page.set_building(False)
-            self._switching_version = False
+            self._end_switch(err)
+
+    def _end_switch(self, message):
+        self._waiting_for_stop = self._switching_version = False
+        self._switch_timeout.stop()
+        self._version_page.set_building(False)
+        self._version_page.append_log(message)
+        if not self._runner.any_active():
+            self._home_page.set_launch_state(False)
+            self._log_page.set_busy_state(False)
+
+    def _stop_for_checkout(self):
+        saved = self._config.get("runtime_signature")
+        if not isinstance(saved, dict) and not self._config.set("runtime_signature", self._git.baseline):
+            self._end_switch("无法保存当前依赖信息，已取消切换。")
+            return
+        previous = self._cached_current_tag or self._git.prepared[0][:10]
+        self._config.set("previous_version", previous)
+        self._version_page.append_log(f"当前版本 {previous}，目标版本 {self._pending_checkout_tag}")
+        self._maibot_autostart.stop()
+        self._agent_ready = False
+        self._waiting_for_stop = True
+        self._version_page.set_building(True)
+        if self._runner.any_active() or self._maibot_runner.any_active():
+            self._version_page.append_log("正在等待服务停止…")
+            self._home_page.set_launch_state("stopping")
+            self._switch_timeout.start(ServiceRunner.STOP_TIMEOUT_MS + 5000)
+            self._runner.stop_all()
+            self._maibot_runner.stop_all()
+        self._continue_checkout()
+
+    def _continue_checkout(self, *_):
+        if (not self._waiting_for_stop or self._runner.any_active()
+                or self._maibot_runner.any_active() or self._closing):
+            return
+        self._waiting_for_stop = False
+        self._switch_timeout.stop()
+        self._log_page.hide_mobile_banner()
+        self._version_page.set_building(True, cancellable=False)
+        self._version_page.append_log(f"正在切换到 {self._pending_checkout_tag}…")
+        err = self._git.checkout_tag(self._pending_checkout_tag)
+        if err:
+            self._end_switch(err)
 
     def _on_force_rebuild(self):
-        self._switch_page(self.PAGE_VERSION)
+        if (self._building or self._launch_pending or self._switching_version or self._migration_busy()
+                or self._closing or self._git.is_busy()):
+            return
+        if self._runner.any_active() or self._maibot_runner.any_active():
+            Toast(self._content, "请先停止服务再修复运行环境").show_toast()
+            return
+        self._begin_build(manual=True)
+
+    def _begin_build(self, launch=False, manual=False):
+        self._building = True
+        self._launch_after_build = launch
+        self._home_page.set_launch_state("checking")
+        self._log_page.set_busy_state(True, "正在检查环境")
         self._version_page.set_building(True)
-        self._version_page.append_log("开始强制重新构建...")
-        self._home_page.set_launch_state("building")
         self._build.use_mirror = self._config.get("use_mirror")
-        self._build.start_build(force=True)
+        self._build.start_build(manual=manual)
 
     def _on_cancel_build(self):
-        self._build.cancel()
-
-    # ==================================================================
-    # Git 信号
-    # ==================================================================
+        if self._waiting_for_stop:
+            self._end_switch("已取消切换版本")
+        elif self._building:
+            self._build.cancel()
 
     def _on_git_output(self, text: str):
         self._version_page.append_log(text)
 
     def _on_git_operation_done(self, operation: str, success: bool, message: str):
-        if operation == "init_repo":
+        if self._closing:
+            return
+        if operation == "prepare":
             if success:
-                self._init_git_cache()
-                try:
-                    self._cached_has_updates = self._git.has_updates()
-                except Exception:
-                    pass
-                self._home_page.update_version_info()
-                self._version_page.set_current_tag(self._cached_current_tag)
-                self._version_page.set_tags(self._cached_tags)
-                self._version_page.set_remote_status(self._cached_has_updates)
-                self._git_ready = True
-                # 检测到新版本 → 在日志页显示更新提示
-                if self._cached_has_updates is True:
-                    self._log_page.show_update_hint(True)
+                self._stop_for_checkout()
             else:
-                self._home_page.update_version_info()
-                self._git_ready = True
-                if not self._pending_fetch_is_auto:
-                    self._version_page.append_log(f"[ERROR] 初始化失败: {message}")
-            self._pending_fetch_is_auto = False
+                self._end_switch(message)
+            return
+        if operation == "checkout" and not success:
+            self._end_switch(f"切换未完成，请检查本地文件。{message}")
+            self._git.refresh()  # 文件可能已切换，按实际 HEAD 重新校正。
+            return
+        if operation == "fetch":
             self._version_page.set_checking(False)
-
-        elif operation == "fetch":
             if success:
                 import datetime
                 self._config.set("last_fetch_date", datetime.date.today().isoformat())
-                self._init_git_cache()
-                try:
-                    self._cached_has_updates = self._git.has_updates()
-                except Exception:
-                    pass
-                self._version_page.set_current_tag(self._cached_current_tag)
-                self._version_page.set_tags(self._cached_tags)
-                self._version_page.set_remote_status(self._cached_has_updates)
                 self._version_page.append_log("检查完成")
+            elif not self._pending_fetch_is_auto:
+                self._version_page.append_log(message)
+            self._pending_fetch_is_auto = False
+        if not success:
+            if operation == "refresh":
                 self._home_page.update_version_info()
-                # 检测到新版本 → 在日志页显示更新提示
-                if self._cached_has_updates is True:
-                    self._log_page.show_update_hint(True)
-            else:
-                if self._pending_fetch_is_auto:
-                    # 后台自动 fetch 失败：静默，不向用户显示错误
-                    pass
-                else:
-                    self._version_page.append_log(f"[ERROR] fetch 失败: {message}")
-                self._pending_fetch_is_auto = False
-            self._version_page.set_checking(False)
-
-        elif operation == "checkout":
-            if success:
-                self._version_page.append_log("✓ 已切换到目标版本")
-                # 清理旧版本构建产物，避免残留和 skip_if 误判
-                _clean_stale_artifacts(self._project_path, self._version_page)
-                # 清除 git 缓存，确保 get_current_tag/get_tags 读到最新值
-                self._git.clear_cache()
-                self._init_git_cache()
-                # 切换版本后重新判断是否有更新
-                try:
-                    self._cached_has_updates = self._git.has_updates()
-                except Exception:
-                    pass
-                # 兜底：若 shallow clone 导致 get_current_tag() 失败，用请求的 tag
-                if not self._cached_current_tag and hasattr(self, "_pending_checkout_tag"):
-                    self._cached_current_tag = self._pending_checkout_tag
-                    self._home_page.update_version_info()
-                self._config.set("current_tag", self._cached_current_tag or "")
-                self._version_page.set_current_tag(self._cached_current_tag)
-                self._version_page.set_tags(self._cached_tags)
-                self._version_page.set_remote_status(self._cached_has_updates)
-                # 更新日志页的版本提示：若已切换到最新版则隐藏提示
-                self._log_page.show_update_hint(self._cached_has_updates is True)
-                self._version_page.append_log("开始构建新版本...")
-                self._build.start_build(force=True)
-            else:
-                self._version_page.append_log(f"[ERROR] checkout 失败: {message}")
-                self._version_page.set_building(False)
-                self._switching_version = False
-
-    # ==================================================================
-    # Build 信号
-    # ==================================================================
+                self._version_page.append_log(message)
+            return
+        info = self._git.snapshot
+        self._cached_current_tag = info["current"] or None
+        self._cached_tags = info["tags"]
+        self._cached_has_updates = self._git.has_updates()
+        self._config.set("current_tag", self._cached_current_tag or "")
+        self._config.set("version_display", self._cached_current_tag or info["branch"])
+        self._home_page.update_version_info(self._cached_current_tag)
+        # 首页启动期间只缓存数据，避免在后台检查完成时创建整页版本控件。
+        if self._stack.currentIndex() == self.PAGE_VERSION:
+            self._version_page.set_current_tag(self._cached_current_tag)
+            self._version_page.set_tags(self._cached_tags)
+            self._version_page.set_remote_status(self._cached_has_updates)
+        self._log_page.show_update_hint(self._cached_has_updates is True)
+        if operation == "checkout":
+            self._version_page.append_log("版本文件已切换，正在检查运行环境…")
+            self._begin_build()
+        elif operation == "refresh" and os.path.isdir(os.path.join(self._project_path, "runtime")):
+            self._maybe_daily_fetch()
 
     def _on_build_step(self, step_name: str):
-        self._log_page.append_log(f"[构建] --- {step_name} ---")
-        self._version_page.append_log(f"--- {step_name} ---")
+        self._home_page.set_launch_state("building")
+        self._log_page.set_busy_state(True, "正在修复环境")
+        self._on_build_output(step_name)
 
     def _on_build_output(self, text: str):
-        self._log_page.append_log(f"[构建] {text}")
+        self._log_page.append_log(f"[环境] {text}")
         self._version_page.append_log(text)
 
     def _on_build_done(self, success: bool, message: str):
+        launch, switching = self._launch_after_build, self._switching_version
+        self._building = self._launch_after_build = self._switching_version = False
         self._version_page.set_building(False)
-        self._is_built = success
-        if success:
-            self._log_page.append_log(f"[构建] ✓ {message}")
-            self._version_page.append_log(f"✓ {message}")
-            if self._switching_version:
-                self._switching_version = False
-                self._version_page.append_log("版本切换完成，可以启动项目")
-            if self._stack.currentIndex() == self.PAGE_LOG:
-                self._start_services()
+        self._log_page.set_busy_state(False)
+        if self._closing:
+            return
+        if not success:
+            if switching:
+                message += f"。可重试修复，或在版本页选回之前的版本 {self._config.get('previous_version')}。"
+            self._on_build_output(f"[ERROR] {message}")
+            self._home_page.set_launch_state("error" if launch else False)
+            return
+        self._on_build_output(message)
+        if switching:
+            self._version_page.append_log("版本切换完成，可以启动。")
+        if launch:
+            self._start_services()
         else:
-            self._log_page.append_log(f"[ERROR] 构建失败: {message}")
-            self._version_page.append_log(f"[ERROR] {message}")
-            self._switching_version = False
             self._home_page.set_launch_state(False)
-            self._log_page.set_busy_state(False)
 
     # ==================================================================
     # 服务信号
@@ -757,14 +763,35 @@ class MainWindow(QMainWindow):
             self._runner.agent_worker.pid if a_status == "running" else None,
         )
 
-        # 同步首页启动按钮状态
-        is_running = v_status == "running" or a_status == "running"
-        if is_running:
-            self._home_page.set_launch_state(True)
-            self._log_page.set_busy_state(False)
-        elif overall in ("all_stopped", "start_failed"):
-            self._home_page.set_launch_state(False)
-            self._log_page.set_busy_state(False)
+        if self._closing:
+            return
+        if self._waiting_for_stop:
+            self._continue_checkout()
+            return
+
+        # 只有主控就绪才能访问网页，向量服务可晚于主控恢复。
+        if self._switching_version and self._building:
+            return
+        if "stopping" in (v_status, a_status):
+            state = "stopping"
+        elif overall == "start_failed" or a_status == "error":
+            state = "error"
+        elif a_status == "running":
+            state = "running" if v_status == "running" else "partial"
+        elif a_status == "timeout":
+            state = "timeout"
+        elif overall == "all_stopped":
+            state = False
+        else:
+            state = "starting"
+        self._home_page.set_launch_state(state)
+        self._log_page.set_busy_state(state in ("starting", "stopping"), "请稍候…")
+        just_ready = a_status == "running" and not self._agent_ready
+        self._agent_ready = a_status == "running"
+        if just_ready:
+            self._maibot_autostart.start()
+        elif not self._agent_ready:
+            self._maibot_autostart.stop()
 
         # 手机端访问条幅：agent_core 运行即常驻显示（仅日志页）
         if a_status == "running":
@@ -778,7 +805,7 @@ class MainWindow(QMainWindow):
         else:
             self._log_page.hide_mobile_banner()
 
-        if overall == "all_running" and self._config.get("auto_open_browser"):
+        if just_ready and self._config.get("auto_open_browser"):
             ip = get_local_ip()
             url = f"http://localhost:{self._runner.agent_worker.port}"
             if ip:
@@ -799,7 +826,7 @@ class MainWindow(QMainWindow):
 
     def _maybe_start_maibot_with_core(self):
         """主服务启动 3 秒后，按勾选状态拉起 MaiBot/SnowLuma。"""
-        if self._closing:
+        if self._closing or not self._agent_ready or self._switching_version:
             return
         if not self._config.get("maibot_autostart"):
             return
@@ -814,6 +841,9 @@ class MainWindow(QMainWindow):
         self._start_maibot()
 
     def _start_maibot(self):
+        if self._closing or self._settings_page.migrating() or self._building or self._switching_version:
+            self._maibot_page.mark_launch_failed(["请等待当前操作完成"])
+            return
         if not self._maibot_page.is_installed():
             self._switch_page(self.PAGE_MAIBOT)
             return
@@ -828,6 +858,7 @@ class MainWindow(QMainWindow):
         self._start_maibot()
 
     def _on_maibot_stop(self):
+        self._maibot_autostart.stop()
         self._maibot_page.append_log("system", "[系统] 正在停止 MaiBot 与 SnowLuma ...")
         self._maibot_runner.stop_all()
 
@@ -848,7 +879,7 @@ class MainWindow(QMainWindow):
         替代 start.bat 中的 curl 轮询监听：在启动器内用健康检查静默完成，
         不产生任何命令行窗口。
         """
-        if not healthy:
+        if not healthy or self._closing:
             return
         if service_key == "snowluma":
             if self._config.get("maibot_browser_snowluma"):
@@ -895,27 +926,92 @@ class MainWindow(QMainWindow):
             toast = Toast(self._content, f"无法打开目录: {e}")
             toast.show_toast(3000)
 
-    def _on_open_comfyui_from_home(self):
-        path = self._config.get("comfyui_exe")
-        if path and os.path.exists(path):
-            self._open_in_own_dir(path)
-        else:
-            self._switch_page(self.PAGE_SETTINGS)
+    def _save_setting(self, key, value):
+        if key == "comfyui_exe":
+            self._config.set("detected_comfyui_exe", "")
+            self._config.set("desktop_lora_folders", [])
+            self._settings_page.set_comfy_status("")
+        self._config.set(key, value)
+        if key == "close_action":
+            self._settings_page.set_close_action(self._config.get(key))
 
     def _on_open_comfyui(self):
-        path = self._config.get("comfyui_exe")
-        if path and os.path.exists(path):
-            self._open_in_own_dir(path)
-        else:
-            toast = Toast(self._content, "ComfyUI 启动器路径无效，请先配置")
-            toast.show_toast(3000)
+        self._open_pending = True
+        self._check_comfy()
 
-    @staticmethod
-    def _open_in_own_dir(path: str):
-        """用 subprocess 打开文件，工作目录设为文件所在目录。"""
-        subprocess.Popen([path], cwd=os.path.dirname(path), shell=False)
+    def _check_comfy(self):
+        if self._closing or self._detecting:
+            return
+        self._detecting = True
+        configured = self._config.get("comfyui_exe")
+        auto = self._config.get("detected_comfyui_exe")
+
+        def done(env, error):
+            self._detecting = False
+            if self._closing:
+                return
+            if configured != self._config.get("comfyui_exe"):
+                self._check_comfy()
+                return
+            self._comfy = env or ComfyEnvironment()
+            if error:
+                self._log_page.append_log("[绘图] 自动识别失败，请检查绘图环境或服务地址")
+            self._apply_comfy(configured)
+
+        def discover():
+            # 手动路径失效时保留原值。只有先前自动识别的路径才随安装位置改变。
+            if configured and configured == auto and not os.path.isfile(configured):
+                return detect_comfy(self._project_path, "")
+            return detect_comfy(self._project_path, configured)
+
+        BackgroundTask(self, discover, done).start()
+
+    def _apply_comfy(self, configured):
+        env = self._comfy
+        if env.exe and (not configured or (configured == self._config.get("detected_comfyui_exe")
+                                           and configured != env.exe)):
+            if self._config.set("comfyui_exe", env.exe):
+                self._config.set("detected_comfyui_exe", env.exe)
+                field = self._settings_page.comfy_path_input
+                field.blockSignals(True)
+                field.setText(env.exe)
+                field.blockSignals(False)
+        if env.loras or self._config.get("desktop_lora_folders"):
+            self._config.set("desktop_lora_folders", list(env.loras))
+        if env.port:
+            self._settings_page.set_comfy_status(f"● 已连接 ComfyUI（端口 {env.port}）", True)
+        elif env.external:
+            self._settings_page.set_comfy_status("使用已配置的绘图服务地址")
+        elif configured and not env.exe:
+            self._settings_page.set_comfy_status("启动程序已移动，请重新选择路径")
+        else:
+            self._settings_page.set_comfy_status("○ 绘图服务尚未就绪" if env.exe else "")
+        if self._open_pending:
+            self._open_pending = False
+            if env.port:
+                Toast(self._content, f"ComfyUI 已在端口 {env.port} 运行").show_toast()
+            elif env.exe:
+                try:
+                    subprocess.Popen([env.exe], cwd=os.path.dirname(env.exe), shell=False)
+                    QTimer.singleShot(3000, self._check_comfy)
+                except OSError:
+                    Toast(self._content, "启动失败，请检查 ComfyUI 启动程序").show_toast()
+            else:
+                self._switch_page(self.PAGE_SETTINGS)
+                Toast(self._content, "请选择 ComfyUI 启动程序").show_toast()
+        if self._launch_pending:
+            self._launch_pending = False
+            if not (env.exe or env.port or env.external):
+                self._home_page.set_launch_state(False)
+                self._log_page.set_busy_state(False)
+                self._switch_page(self.PAGE_SETTINGS)
+                Toast(self._content, "请先运行绘图整合包，或选择已有的 ComfyUI 启动程序").show_toast()
+                return
+            self._switch_page(self.PAGE_LOG)
+            self._begin_build(launch=True)
 
     def _load_settings_to_form(self):
+        self._settings_page.set_close_action(self._config.get("close_action"))
         self._settings_page.set_values(
             comfyui_exe=self._config.get("comfyui_exe"),
             auto_browser=self._config.get("auto_open_browser"),
@@ -929,66 +1025,22 @@ class MainWindow(QMainWindow):
     # ==================================================================
 
     def _lazy_git_init(self):
-        # 检查 Git 是否可用: 捆绑 Git > 系统安装路径
-        from .service_runner import find_bundled_git
-        bundled_git = find_bundled_git(self._project_path)
-        if bundled_git:
-            has_git = True
-        else:
-            git_exe = os.path.join(os.path.expandvars(r"%ProgramFiles%\Git\bin"), "git.exe")
-            git_cmd = os.path.join(os.path.expandvars(r"%ProgramFiles%\Git\cmd"), "git.exe")
-            has_git = os.path.isfile(git_exe) or os.path.isfile(git_cmd)
-
-        if not has_git:
-            self._home_page.update_version_info()
-            self._git_ready = True
+        if self._closing or self._switching_version or self._git.is_busy():
             return
-
-        if not self._git.is_git_repo():
-            # 无 .git 目录 → 自动初始化仓库（git init + remote add + fetch）
-            self._home_page.update_version_info()
-            self._pending_fetch_is_auto = True  # 静默模式
-            err = self._git.init_repo()
-            if err:
+        project = os.path.isfile(os.path.join(self._project_path, "agent-core", "app.js"))
+        if not project or os.path.isfile(os.path.join(self._project_path, ".git")):
+            self._version_page.set_readonly()
+            self._version_page.append_log("独立预览或开发工作树仅支持查看版本。")
+            if not project:
                 self._home_page.update_version_info()
-                self._git_ready = True
-            # 成功则等待 operation_done 信号，在 _on_git_operation_done 中继续
-            return
-
-        # 修复可能残留的构建机本地路径 remote（指向 GitHub）
-        if self._git.repair_remote():
-            self._git.clear_cache()
-        else:
-            self._home_page.update_version_info()
-            self._git_ready = True
-            return
-
-        self._init_git_cache()  # 先加载本地 tag，不等网络 fetch
-        self._maybe_daily_fetch()
-
-    def _init_git_cache(self):
-        if not self._git.is_git_repo():
-            return
-        try:
-            self._cached_current_tag = self._git.get_current_tag()
-            self._cached_tags = self._git.get_tags()
-        except Exception:
-            pass
-        branch = self._git.get_current_branch()
-        version_display = self._cached_current_tag or branch
-        self._home_page.update_version_info()
-        self._config.set("current_tag", self._cached_current_tag or "")
-        self._config.set("version_display", version_display)
-        self._git_ready = True
+                return
+        self._git.refresh()
 
     def _maybe_daily_fetch(self):
         import datetime
-
-        today = datetime.date.today().isoformat()
-        last_fetch = self._config.get("last_fetch_date")
-        if last_fetch != today:
-            self._pending_fetch_is_auto = True  # 后台静默，失败不打扰用户
-            self._git.fetch_remote()
+        if (not os.path.isfile(os.path.join(self._project_path, ".git"))
+                and self._config.get("last_fetch_date") != datetime.date.today().isoformat()):
+            self._on_check_update(automatic=True)
 
     # ==================================================================
     # 窗口事件
@@ -1038,10 +1090,6 @@ class MainWindow(QMainWindow):
         self._update_nav_geometry()
         self._min_btn.raise_()
         self._close_btn.raise_()
-        # 右下角拖拽手柄
-        cw, ch = self._content.width(), self._content.height()
-        self._grip.move(cw - 20, ch - 20)
-        self._grip.raise_()
         # 四边/四角缩放手柄
         self._update_edge_grips_geometry()
         self._apply_rounded_mask()
@@ -1054,43 +1102,108 @@ class MainWindow(QMainWindow):
         path.addRoundedRect(0, 0, w, h, r, r)
         self._content.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            pos = event.position().toPoint()
-            if pos.y() < 40:
-                self._drag_pos = event.globalPosition().toPoint()
-        super().mousePressEvent(event)
+    def _setup_tray(self):
+        # 托盘驻留时可以没有可见窗口，只有确认退出并清理完服务后才结束进程。
+        QApplication.setQuitOnLastWindowClosed(False)
+        self._tray = QSystemTrayIcon(self.windowIcon(), self)
+        self._tray.setToolTip("邻舍.EXE")
+        self._tray_menu = QMenu()
+        self._tray_menu.addAction("打开主窗口", self.show_main_window)
+        self._tray_menu.addSeparator()
+        self._tray_menu.addAction("退出", self._request_exit)
+        self._tray.setContextMenu(self._tray_menu)
+        self._tray.activated.connect(self._on_tray_activated)
+        if QApplication.platformName() == "windows" or QSystemTrayIcon.isSystemTrayAvailable():
+            self._tray.show()
 
-    def mouseMoveEvent(self, event):
-        if hasattr(self, "_drag_pos") and self._drag_pos is not None:
-            if event.buttons() == Qt.LeftButton:
-                delta = event.globalPosition().toPoint() - self._drag_pos
-                self.move(self.pos() + delta)
-                self._drag_pos = event.globalPosition().toPoint()
-        super().mouseMoveEvent(event)
+    def _on_tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self.show_main_window()
 
-    def mouseReleaseEvent(self, event):
-        self._drag_pos = None
-        super().mouseReleaseEvent(event)
+    def _hide_to_tray(self, remember=False):
+        if not self._tray.isVisible() or self._tray.icon().isNull() or not QSystemTrayIcon.isSystemTrayAvailable():
+            self.show_main_window()
+            Toast(self._content, "系统托盘暂不可用，请稍后重试").show_toast()
+            return
+        if remember:
+            self._save_setting("close_action", "minimize")
+        self.hide()
+
+    def show_main_window(self):
+        """从托盘或重复启动唤醒，已有弹窗时把焦点交还给它。"""
+        if self._closing:
+            return
+        if self.isMinimized() or not self.isVisible():
+            self.showNormal()
+        target = QApplication.activeModalWidget() or self
+        target.raise_()
+        target.activateWindow()
+
+    def _request_exit(self):
+        """显式退出只跳过关闭偏好，仍由 closeEvent 检查写入保护和清理服务。"""
+        if self._close_dialog:
+            self._close_dialog.remember.setChecked(False)
+            self._close_dialog.choose("exit")
+            return
+        self._exit_requested = True
+        try:
+            return self.close()
+        finally:
+            self._exit_requested = False
+
+    def _on_close_choice(self):
+        dialog = self._close_dialog
+        self._close_dialog = None
+        remember = dialog.remember.isChecked()
+        dialog.deleteLater()
+        if dialog.action == "minimize":
+            self._hide_to_tray(remember)
+        elif dialog.action == "exit":
+            if self._request_exit() and remember:
+                self._save_setting("close_action", "exit")
 
     def closeEvent(self, event):
-        """窗口关闭时后台静默停止所有服务（含 MaiBot），不阻塞用户。"""
-        if (
-            not self._runner.any_active()
-            and not self._maibot_runner.any_active()
-        ):
-            event.accept()
-            return
-
+        """关闭可收进托盘，标题栏的最小化按钮仍由系统处理。"""
         if self._closing:
             event.accept()
             return
+        if not self._exit_requested and not QApplication.instance().isSavingSession():
+            action = self._config.get("close_action")
+            if action == "minimize":
+                event.ignore()
+                self._hide_to_tray()
+                return
+            if action != "exit":
+                event.ignore()
+                self.show_main_window()
+                if self._close_dialog is None:
+                    self._close_dialog = CloseDialog(self)
+                    self._close_dialog.finished.connect(self._on_close_choice)
+                    self._close_dialog.open()
+                return
+
+        if (self.isMinimized() or self.isHidden()) and (
+            self._building or self._switching_version or self._settings_page.migrating()
+        ):
+            self.show_main_window()
+        if self._migration_busy():
+            event.ignore()
+            return
+
+        if self._building or self._switching_version:
+            event.ignore()
+            Toast(self._content, "正在检查或写入项目文件，请等待完成或在版本页取消操作").show_toast()
+            return
 
         self._closing = True
+        self._tray.hide()
+        self._config.set("window_placement", self.window_placement())
+        self._maibot_autostart.stop()
         event.accept()
-
-        # 窗口关闭后保持应用运行，后台静默完成清理
-        QApplication.setQuitOnLastWindowClosed(False)
+        if not self._runner.any_active() and not self._maibot_runner.any_active() and not self._git.is_busy() and not self._detecting:
+            # 已在托盘时没有可关闭的可见窗口，也必须结束事件循环。
+            QTimer.singleShot(0, QApplication.quit)
+            return
 
         self._runner.stop_all()
         self._maibot_runner.stop_all()
@@ -1118,6 +1231,10 @@ class MainWindow(QMainWindow):
 
     def _final_quit(self):
         """强制清理并退出应用。"""
+        # Git 可能还在写引用，查询线程也不能在运行中销毁。
+        if self._git.is_busy() or self._detecting:
+            QTimer.singleShot(150, self._final_quit)
+            return
         try:
             self._runner.status_summary.disconnect()
         except RuntimeError:
@@ -1143,24 +1260,6 @@ def _add_text_shadow(btn: QPushButton):
     shadow.setOffset(0, 1)
     shadow.setColor(QColor(0, 0, 0, 30))
     btn.setGraphicsEffect(shadow)
-
-
-def _title_btn_style() -> str:
-    return """
-        QPushButton {
-            background: transparent;
-            color: #756B65;
-            font-size: 14px;
-            font-weight: bold;
-            border: none;
-            border-radius: 4px;
-            padding: 4px 8px;
-        }
-        QPushButton:hover {
-            background: rgba(224,123,108,0.12);
-            color: #E07B6C;
-        }
-    """
 
 
 def _nav_btn_style(active: bool = False) -> str:
