@@ -208,14 +208,14 @@ class SettingsPage(QWidget):
         layout.setSpacing(14)
 
         # --- ComfyUI 路径 ---
-        comfy_label = QLabel("ComfyUI 启动器路径:")
+        comfy_label = QLabel("ComfyUI 启动程序（可选）")
         comfy_label.setStyleSheet("color: #2E2A27; font-size: 13px;")
         layout.addWidget(comfy_label)
 
         comfy_row = QHBoxLayout()
         self.comfy_path_input = QLineEdit()
         self.comfy_path_input.setStyleSheet(_input_style())
-        self.comfy_path_input.setPlaceholderText("未自动识别时，点击「浏览」选择 ComfyUI 启动程序（.exe）")
+        self.comfy_path_input.setPlaceholderText("已启动的 ComfyUI 会自动识别，无需选择路径")
         comfy_row.addWidget(self.comfy_path_input)
 
         browse_btn = QPushButton("浏览...")
@@ -274,10 +274,10 @@ class SettingsPage(QWidget):
         )
         self.guide_label = QLabel(
             '<p style="margin: 0 0 6px;">• <b>初次使用</b>　'
-            f'{download}下载绘图整合包</a>，完整解压后双击运行即可。</p>'
+            f'{download}下载绘图安装包</a>，完整解压后打开「邻舍绘图环境安装」，按提示安装画图引擎。<br>'
+            '助手会自动导入模型并填好地址。看到「绘图环境已就绪」后，保持 ComfyUI 运行，回到这里启动邻舍。</p>'
             '<p style="margin: 0 0 6px;">• <b>已有 ComfyUI</b>　'
-            '底模选 Anima Turbo 1.1 或 Anima Base 1.0（Bedovyy INT8），'
-            f'另需 anima_baseV10_txt 和 qwen_image_vae。{download}单独下载模型</a></p>'
+            '先启动它再打开安装助手，就能直接导入模型。便携版和整合包也能自动识别端口。</p>'
             '<p style="margin: 0;">• <b>自定义工作流</b>　'
             '可直接修改 workflow 目录下的制图工作流.json（Turbo）或制图工作流-pro.json（Base）。<br>'
             '也可将额外的 .json 工作流放入同一目录，在网页「系统参数」→「当前工作流」→「自定义」中切换并保存。</p>'

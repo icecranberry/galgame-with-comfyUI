@@ -24,7 +24,7 @@ from .button_styles import title_btn_style
 from .close_dialog import CloseDialog
 from .config_manager import ConfigManager
 from .background import BackgroundTask
-from .comfy_environment import ComfyEnvironment, detect_comfy
+from .comfy_environment import ComfyEnvironment, detect_comfy, import_stamp, sync_import
 from .window_frame import LauncherWindow
 from .git_manager import GitManager
 from .build_manager import BuildManager
@@ -209,6 +209,10 @@ class MainWindow(LauncherWindow):
         self._exit_requested = False
         self._comfy = ComfyEnvironment()
         self._detecting = False
+        self._import_stamp = import_stamp()
+        self._import_timer = QTimer(self)
+        self._import_timer.timeout.connect(self._watch_comfy_import)
+        self._import_timer.start(2000)
         self._launch_pending = False
         self._open_pending = False
         self._cached_tags: list[dict] = []
@@ -790,6 +794,8 @@ class MainWindow(LauncherWindow):
         self._agent_ready = a_status == "running"
         if just_ready:
             self._maibot_autostart.start()
+            if self._comfy.import_id:
+                self._check_comfy()
         elif not self._agent_ready:
             self._maibot_autostart.stop()
 
@@ -939,30 +945,50 @@ class MainWindow(LauncherWindow):
         self._open_pending = True
         self._check_comfy()
 
+    def _watch_comfy_import(self):
+        # 安装器可能先于启动器运行，或在邻舍已启动时才完成。平时只看文件时间。
+        if not self._closing and not self._detecting and import_stamp() != self._import_stamp:
+            self._check_comfy()
+
     def _check_comfy(self):
         if self._closing or self._detecting:
             return
         self._detecting = True
+        self._import_stamp = import_stamp()
         configured = self._config.get("comfyui_exe")
         auto = self._config.get("detected_comfyui_exe")
+        applied = self._config.get("comfyui_import")
+        agent = self._runner.agent_worker
+        pid = agent.pid if self._agent_ready else None
+        port = agent.port
 
-        def done(env, error):
+        def done(result, error):
             self._detecting = False
             if self._closing:
                 return
-            if configured != self._config.get("comfyui_exe"):
+            if (configured != self._config.get("comfyui_exe") or import_stamp() != self._import_stamp
+                    or (self._agent_ready and agent.pid != pid)):
                 self._check_comfy()
                 return
-            self._comfy = env or ComfyEnvironment()
+            self._comfy, saved = result or (ComfyEnvironment(), None)
             if error:
                 self._log_page.append_log("[绘图] 自动识别失败，请检查绘图环境或服务地址")
+            if saved:
+                self._config.set("comfyui_import", saved)
+                self._log_page.append_log(f"[绘图] 已自动连接安装助手验证的 ComfyUI（端口 {self._comfy.port}）")
+            elif saved is False:
+                self._log_page.append_log("[绘图] 本次未能更新运行中的服务，下次启动时会重新检测")
             self._apply_comfy(configured)
 
         def discover():
             # 手动路径失效时保留原值。只有先前自动识别的路径才随安装位置改变。
-            if configured and configured == auto and not os.path.isfile(configured):
-                return detect_comfy(self._project_path, "")
-            return detect_comfy(self._project_path, configured)
+            missing = configured and configured == auto and not os.path.isfile(configured)
+            env = detect_comfy(self._project_path, "" if missing else configured, applied)
+            receipt = {"id": env.import_id, "url": env.url}
+            if pid and env.import_id and applied != receipt:
+                saved = sync_import(self._project_path, env, pid, port)
+                return env, receipt if saved else False
+            return env, None
 
         BackgroundTask(self, discover, done).start()
 
@@ -980,6 +1006,8 @@ class MainWindow(LauncherWindow):
             self._config.set("desktop_lora_folders", list(env.loras))
         if env.port:
             self._settings_page.set_comfy_status(f"● 已连接 ComfyUI（端口 {env.port}）", True)
+        elif env.import_offline:
+            self._settings_page.set_comfy_status("请启动上次导入 Anima 的 ComfyUI，然后再启动邻舍")
         elif env.external:
             self._settings_page.set_comfy_status("使用已配置的绘图服务地址")
         elif configured and not env.exe:
@@ -998,14 +1026,16 @@ class MainWindow(LauncherWindow):
                     Toast(self._content, "启动失败，请检查 ComfyUI 启动程序").show_toast()
             else:
                 self._switch_page(self.PAGE_SETTINGS)
-                Toast(self._content, "请选择 ComfyUI 启动程序").show_toast()
+                Toast(self._content, "请启动上次导入 Anima 的 ComfyUI" if env.import_offline
+                      else "请先安装绘图环境，或选择 ComfyUI 启动程序").show_toast()
         if self._launch_pending:
             self._launch_pending = False
             if not (env.exe or env.port or env.external):
                 self._home_page.set_launch_state(False)
                 self._log_page.set_busy_state(False)
                 self._switch_page(self.PAGE_SETTINGS)
-                Toast(self._content, "请先运行绘图整合包，或选择已有的 ComfyUI 启动程序").show_toast()
+                Toast(self._content, "请启动上次导入 Anima 的 ComfyUI" if env.import_offline
+                      else "请先按下方说明安装绘图环境，已安装的请启动 ComfyUI").show_toast()
                 return
             self._switch_page(self.PAGE_LOG)
             self._begin_build(launch=True)
