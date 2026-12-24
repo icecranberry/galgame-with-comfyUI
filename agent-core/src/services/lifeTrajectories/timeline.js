@@ -1,7 +1,7 @@
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { imageUrlExists } from '../imagePaths.js';
 import { budget, LIMITS, photoBudget } from './budget.js';
-import { running, worldKey } from './repository.js';
+import { running } from './repository.js';
 import { boundActivity, daily } from './schedule.js';
 
 const PAGE = 30;
@@ -29,13 +29,13 @@ function photographs(db, rows) {
 // 手账、日历与相册共享可见范围。回看一件事时，日期与图片都不能混入同一角色的其他经历。
 function journalScope(db, characterId, since) {
   const available = running(db);
-  const sql = `FROM life_steps s JOIN life_tracks t ON t.id=s.track_id
+  const sql = `FROM life_steps s
       JOIN life_actors a ON a.character_id=s.character_id JOIN characters c ON c.id=s.character_id
-    WHERE t.world_key=? AND s.status!='invalid'
+    WHERE s.status!='invalid'
       AND (s.status!='scheduled' OR (? AND a.enabled=1 AND COALESCE(c.schedule_enabled,1)=1))
       ${characterId ? 'AND s.character_id=?' : ''}
       ${since ? "AND s.track_id=(SELECT track_id FROM life_steps WHERE character_id=s.character_id AND day=? AND status IN ('confirmed','settled'))" : ''}`;
-  const args = [worldKey(), Number(available), ...(characterId ? [characterId] : []), ...(since ? [since] : [])];
+  const args = [Number(available), ...(characterId ? [characterId] : []), ...(since ? [since] : [])];
   const visible = row => row.status !== 'scheduled' || boundActivity(daily(db, row.character_id, row.day), row);
   return { sql, args, available, visible };
 }
@@ -141,5 +141,20 @@ export function timeline(db, characterId, before, now = new Date(), since = null
   if (more) rows.pop();
   const last = rows.at(-1);
   const items = entries(db, rows.filter(isVisible), now.getTime());
-  return { ...journalState(db, day, available), items, next: more ? last.start_ms + '.' + last.id : null };
+  const page = { ...journalState(db, day, available), items, next: more ? last.start_ms + '.' + last.id : null };
+  if (!characterId && more) {
+    // 大家页的前篇可能在游标之外。只补当前页缺的直接前篇，沿用可见字段，不占分页名额。
+    const present = new Set(items.map(item => item.characterId + ':' + item.day));
+    const missing = items.filter(item => item.previousDay && !present.has(item.characterId + ':' + item.previousDay))
+      .map(item => [item.characterId, item.previousDay]);
+    if (missing.length) {
+      const earlier = db.prepare(`SELECT ${entryFields} ${sql}
+        AND s.status IN ('confirmed','settled') AND s.end_ms<=?
+        AND (s.character_id,s.day) IN (
+          SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
+        )`).all(...args, now.getTime(), JSON.stringify(missing));
+      page.previousItems = entries(db, earlier, now.getTime());
+    }
+  }
+  return page;
 }

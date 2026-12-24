@@ -6,79 +6,47 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
         </linshe-button>
         <h1 class="journal-title">生活轨迹</h1>
-        <linshe-button v-if="person" variant="link" size="sm" aria-label="查看日程" @click="goSchedule(person.id)">
-          <span><span class="extra">查看</span>日程 ↗</span>
-        </linshe-button>
         <div class="actions">
-          <linshe-switch v-if="person" size="sm" :model-value="enabled(person)" :disabled="saving || !data"
-            :on-text="person.schedule_enabled === 0 || person.life_tracks_available === false ? '已暂停' : '记录中'" off-text="已关闭"
-            :aria-label="'记录' + person.display_name + '的生活轨迹'" @change="toggle" />
-          <linshe-button variant="icon" tone="surface" size="lg" touch-target aria-label="刷新记录" title="刷新记录" :disabled="loading || saving" @click="reload()">
-            <svg class="refresh" :class="{ spinning: loading && !silent }" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
-            </svg>
-          </linshe-button>
           <linshe-button variant="ghost" aria-label="轨迹设置" title="轨迹设置" :disabled="!budget || saving" @click="settings = true">
             <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
               <path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9" />
               <circle cx="8" cy="5" r="2" /><circle cx="16" cy="12" r="2" /><circle cx="10" cy="19" r="2" />
             </svg>
-            <span class="settings-label">{{ budget?.limit === 0 ? '已暂停' : '轨迹设置' }}</span>
+            <span>{{ budget?.limit === 0 ? '已暂停' : '轨迹设置' }}</span>
           </linshe-button>
         </div>
       </div>
       <div class="life-people">
-        <LifeJournalPeople :actors="orderedRoster" :selected="selected" @select="selectPerson" />
+        <LifeJournalPeople :actors="roster" :selected="switchingTo ?? selected" @select="selectPerson" />
       </div>
     </header>
-    <div class="desk" :aria-busy="loading">
-      <Transition name="turn">
+    <div ref="desk" class="desk" :aria-busy="loading" :style="{ '--open-at': openAt }">
+      <Transition :name="transitionName" @before-leave="beginLeave"
+        @after-leave="finishLeave" @leave-cancelled="finishLeave">
         <div v-if="failed" key="error" class="life-empty" role="alert">
           <p>{{ failed }}</p>
           <linshe-button size="sm" :loading="loading" @click="reload()">重试</linshe-button>
         </div>
         <LifeJournalCover v-else-if="data && person" :key="selected" :name="person.display_name" :page="data" v-model:calendar="calendar"
-          :reading="reading" :since="since" :character-id="selected" :empty-title="emptyTitle" :empty-hint="emptyHint"
+          :reading="reading" :character-id="selected" :empty-title="emptyTitle" :empty-hint="emptyHint"
           :can-peek="data.available && enabled(person) && person.schedule_enabled !== 0"
           :pending="pending.has(selected)" :preview-active="preview.visible"
-          @preview="view" @read="read" @month="month => load({ month })" @replay="replay"
-          @peek="takePhoto" @latest="load()" />
+          @preview="view" @read="read" @month="turnMonth" @flip="step => playSound('page', step)"
+          @peek="takePhoto" />
         <section v-else-if="data && selected === 0" key="all" class="journal-scroll" tabindex="0" aria-label="大家的近况">
           <div class="journal-pages">
-            <div v-if="!groups.length" class="life-empty">
+            <div v-if="!entries.length && !data.next" class="life-empty">
               <TavernEntryIcon name="trail" />
               <strong>{{ emptyTitle }}</strong>
               <p>{{ emptyHint }}</p>
             </div>
-            <section v-for="group in groups" :key="group.day" :data-day="group.day" class="life-day">
-              <header class="day-heading">
-                <h2><time :datetime="group.day">{{ group.day.slice(5).replace('-', '.') }}</time></h2>
-                <div class="day-caption">
-                  <strong>{{ group.day === data.day ? '今天' : group.day.slice(0, 4) + ' 年' }}</strong>
-                  <span>{{ weekday(group.day) }}</span>
-                </div>
-                <span class="rule"></span>
-                <svg class="postmark" width="126" height="76" viewBox="0 0 126 76" stroke="currentColor" fill="none" stroke-width="1.4" aria-hidden="true">
-                  <path v-for="i in 4" :key="i" :d="'M2 ' + (16 + 7*i) + 'q9-5 17 0t17 0 17 0'" />
-                  <g transform="rotate(12 86 38)">
-                    <circle cx="86" cy="38" r="34"/><circle cx="86" cy="38" r="30" stroke-dasharray="1.5 2" />
-                    <path d="M62 39l11-11 6 6 11-13 19 18ZM84 28l5 2 3-3 6 3M62 43h48M68 55h36" stroke-linejoin="round" />
-                    <circle cx="76" cy="20" r="4"/>
-                    <path d="M76 12v2m-8 6h2m12 0h2m-14-6 2 2m8 0 2-2M80 59h12" />
-                    <text x="86" y="52" text-anchor="middle" fill="currentColor" stroke="none" font-family="Georgia, serif" font-size="8.5" font-weight="bold">{{ group.day.replaceAll('-', '.') }}</text>
-                  </g>
-                </svg>
-              </header>
-              <LifeJournalEntry
-                v-for="(item, index) in group.items" :key="item.characterId" :item="item" :order="index"
-                :replay="!!item.since" :schedule="item.day === data.day"
-                @select="(id, first) => selectPerson(id, first, item.day)" @schedule="goSchedule" @preview="view"
-              />
-            </section>
-            <div v-if="data?.next" class="life-more">
+            <LifeJournalEntry v-for="({ item, prior }, index) in entries" :key="entryKey(item)"
+              :item="item" :prior="prior" :order="index" :today="data.day"
+              @select="selectPerson" @preview="view" />
+            <div v-if="data.next" class="life-more">
               <linshe-button :loading="loading" variant="ghost" @click="load({ before: data.next })">更早的记录</linshe-button>
             </div>
-            <div v-else-if="groups.length" class="tail" aria-hidden="true">
+            <div v-else-if="entries.length" class="tail" aria-hidden="true">
               <svg width="35" height="24" viewBox="0 0 35 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
                 <path d="M17 21q0-13 11-16c0 8-3 11-10 11m-1 4Q16 8 6 9q1 9 10 9"/>
               </svg>
@@ -88,7 +56,8 @@
       </Transition>
       <span v-if="loading && !data && !failed" class="waiting" role="status">正在翻阅…</span>
     </div>
-    <LifeJournalSettings v-if="budget" v-model="settings" :budget="budget" :enabled-count="enabledCount" :saving="saving" @save="setLimit" />
+    <LifeJournalSettings v-if="budget" v-model="settings" :budget="budget" :enabled-count="enabledCount"
+      :sound-enabled="soundEnabled" :saving="saving" @save="saveSettings" />
     <Teleport to="body">
       <div v-if="preview.visible" style="--vel-z-index: 14000">
         <ImageLightbox :visible="preview.visible" :imgs="preview.images" :index="preview.index"
@@ -101,11 +70,12 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getLifeTracks, peekSnapshot, setLifeTracksBudget, setLifeTracksEnabled } from '../api/index.js'
+import { getLifeTracks, markLifeTracksRead, peekSnapshot, setLifeTracksBudget } from '../api/index.js'
 import { useChatStore } from '../stores/chat.js'
 import { onEvent } from '../stores/unifiedStream.js'
+import { sortCharactersByName } from '../utils/characterNameOrder.js'
+import { useLifeJournalSounds } from '../composables/useLifeJournalSounds.js'
 import LinsheButton from '../components/ui/LinsheButton.vue'
-import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import TavernEntryIcon from '../components/TavernEntryIcon.vue'
 import LifeJournalCover from '../components/LifeJournalCover.vue'
@@ -116,46 +86,47 @@ import LifeJournalSettings from '../components/LifeJournalSettings.vue'
 const router = useRouter()
 const chat = useChatStore()
 const toast = inject('toast', () => {})
-const selected = ref(null)
-const since = ref('')
+const selected = ref(0)
+const desk = ref(null)
+const switchingTo = ref(null)
+const openAt = ref(null)
+const transitionName = ref('turn')
+const { soundEnabled, prepareSound, playSound } = useLifeJournalSounds()
 const settings = ref(false)
 const calendar = ref(false)
 const data = ref(null)
 const loading = ref(false)
-const silent = ref(false)
 const failed = ref('')
 const saving = ref(false)
 const preview = reactive({ visible: false, images: [], index: 0 })
 const reading = ref('')
 const budget = ref(null)
-const roster = computed(() => [...chat.characters].sort((a, b) =>
-  Number(!!b.pinned) - Number(!!a.pinned) || (a.display_name || '').localeCompare(b.display_name || '', 'zh-CN')
-))
+const roster = computed(() => sortCharactersByName(chat.characters))
 const characters = computed(() => new Map(roster.value.map(c => [c.id, c])))
 const person = computed(() => characters.value.get(selected.value))
 const enabled = c => Boolean(c.life_tracks_enabled ?? true)
 const enabledCount = computed(() => roster.value.filter(enabled).length)
-// 沿用大家手账的阅读顺序，切到个人时头像不重排，剩余角色按置顶、姓名排列。
-const recentActors = ref([])
-const orderedRoster = computed(() => {
-  const rest = new Map(characters.value)
-  const recent = []
-  for (const id of recentActors.value) {
-    if (rest.has(id)) recent.push(rest.get(id))
-    rest.delete(id)
-  }
-  return [...recent, ...rest.values()]
-})
-const groups = computed(() => {
-  const dates = new Map()
-  for (const item of data.value?.items || []) {
+const entryKey = (item, day = item.day) => item.characterId + ':' + day
+
+// 接口按时间倒序。只有同角色、同一起日、服务端明确关联的前篇才随本篇展示。
+const entries = computed(() => {
+  if (selected.value || !data.value) return []
+  const { items, previousItems = [] } = data.value
+  const records = new Map([...previousItems, ...items].map(item => [entryKey(item), item]))
+  const shown = new Set()
+  const rows = []
+  for (const item of items) {
+    if (shown.has(entryKey(item))) continue
     const actor = characters.value.get(item.characterId)
-    if (!dates.has(item.day)) dates.set(item.day, { day: item.day, items: [] })
-    dates.get(item.day).items.push({ ...item, person: actor, name: actor?.display_name || '角色' })
+    const name = actor?.display_name || actor?.name || '角色'
+    const previous = item.previousDay && item.previousDay < item.day && records.get(entryKey(item, item.previousDay))
+    const prior = previous?.phase === 'past' && (previous.since || previous.day) === item.since
+      ? { ...previous, name } : null
+    if (prior) shown.add(entryKey(prior))
+    rows.push({ item: { ...item, person: actor, name }, prior })
   }
-  return [...dates.values()]
+  return rows
 })
-const weekday = day => '星期' + '日一二三四五六'[new Date(day + 'T12:00:00').getDay()]
 
 const emptyTitle = computed(() => {
   if (!roster.value.length) return '还没有角色'
@@ -169,56 +140,97 @@ const emptyHint = computed(() => {
   if (!roster.value.length) return '在酒馆招募角色后，就可以在这里翻阅他们的经历。'
   if (!data.value?.budget.limit) return '在轨迹设置里打开「记录大家的生活」，就能继续记录。'
   if (!data.value.available) return '请检查全局日程与生活轨迹开关。'
-  if (person.value && !enabled(person.value)) return '打开右上角的开关，下次安排日程时就会继续记录。'
-  if (!enabledCount.value) return '点选头像，就能单独开启这位角色的生活轨迹。'
+  if (person.value && !enabled(person.value)) return '在角色详情里开启「生活轨迹」，下次安排日程时就会继续记录。'
+  if (!enabledCount.value) return '在角色详情里开启「生活轨迹」后，就能继续记录。'
   if (person.value?.schedule_enabled === 0) return '恢复自动日程后才能安排新活动。'
   return '生成日程时，角色会考虑接下来几天想做的事。'
 })
 
-const lastReaderKey = 'life-journal.last-character'
 let sequence = 0
-let awaitingRoster = false
+let leaving, releaseLeave
 
-function openJournal(page) {
-  awaitingRoster = !characters.value.size
-  recentActors.value = [...new Set(page.items.map(item => item.characterId))]
-  let last
-  try { last = Number(localStorage.getItem(lastReaderKey)) } catch { /* 隐私模式 */ }
-  const id = characters.value.has(last) ? last : orderedRoster.value[0]?.id
-  if (id) selectPerson(id)
-  else {
-    selected.value = 0
-    data.value = page
-  }
+// 连点时可以同时取下一本的数据，但桌面只容纳一进一出两本。
+function beginLeave(el) {
+  el.inert = true
+  leaving = new Promise(resolve => { releaseLeave = resolve })
+}
+function finishLeave() {
+  releaseLeave?.()
+  leaving = releaseLeave = null
 }
 
-// 首次进入时角色列表和手账可能以任一顺序到达。
-watch(characters, (actors, prev) => {
-  if (!prev.size && actors.size && awaitingRoster && selected.value === 0 && data.value) openJournal(data.value)
-  else if (selected.value && !actors.has(selected.value)) selectPerson(0)
+watch(characters, actors => {
+  const id = switchingTo.value ?? selected.value
+  if (id && !actors.has(id)) selectPerson(0)
 })
 
-function selectPerson(id, firstDay = '', day = '') {
-  if (selected.value === id && !firstDay && !since.value && !day && !failed.value) return
-  awaitingRoster = false
-  if (id) {
-    try { localStorage.setItem(lastReaderKey, String(id)) } catch { /* 隐私模式 */ }
+function openingOrigin() {
+  const trigger = document.activeElement?.closest('[role="button"]')
+  if (!trigger || !desk.value) return '50% 0%'
+  const source = (trigger.querySelector('.portrait') || trigger).getBoundingClientRect()
+  const area = desk.value.getBoundingClientRect()
+  const percent = fraction => Math.min(100, Math.max(0, fraction * 100)) + '%'
+  return percent((source.left + source.width / 2 - area.left) / area.width)
+    + ' ' + percent((source.top + source.height / 2 - area.top) / area.height)
+}
+
+function selectPerson(id, day = '') {
+  if (switchingTo.value !== null && id === selected.value && !day) {
+    ++sequence
+    switchingTo.value = null
+    loading.value = false
+    return
   }
+  if (selected.value === id && !day && !failed.value) return
+  if (!day && id === switchingTo.value) return
+  const month = day.slice(0, 7) || 'latest'
+  // 先切换头像高亮，目标就绪后再交接，等待时保留整本手账及阅读位置。
+  if (data.value && id !== selected.value && (!selected.value || person.value)) {
+    prepareSound()
+    let origin = null
+    if (!selected.value) origin = openingOrigin()
+    else if (!id) origin = openAt.value || openingOrigin()
+    switchingTo.value = id
+    load({ id, day, month, origin })
+    return
+  }
+  switchingTo.value = null
+  transitionName.value = 'turn'
+  openAt.value = null
   selected.value = id
-  since.value = firstDay
   reading.value = day
   data.value = null
   failed.value = ''
-  load({ day, month: day.slice(0, 7) || 'latest' })
+  load({ day, month })
+}
+
+function switchJournal(id, origin) {
+  if (id && selected.value) {
+    // 即使从「找角色」跳转也按头像栏的全量顺序决定左右。
+    const position = actorId => roster.value.findIndex(actor => actor.id === actorId)
+    const step = position(id) > position(selected.value) ? 1 : -1
+    transitionName.value = step > 0 ? 'slide-next' : 'slide-prev'
+    playSound('slide', step)
+  } else {
+    transitionName.value = 'journal'
+    playSound(id ? 'open' : 'close')
+  }
+  openAt.value = origin
+  selected.value = id
+  if (!id) reading.value = ''
 }
 
 function read(day) {
-  if (day.startsWith(data.value.month)) reading.value = day
-  else load({ day, month: day.slice(0, 7) })
+  if (day === reading.value) return
+  if (!day.startsWith(data.value.month)) return turnMonth(day.slice(0, 7), day)
+  playSound('page', day > reading.value ? 1 : -1)
+  reading.value = day
 }
 
-function replay(firstDay, day = reading.value) {
-  load({ day, month: day.slice(0, 7) || data.value.month, track: firstDay })
+function turnMonth(month, day = '') {
+  if (switchingTo.value !== null) return
+  prepareSound()
+  load({ month, day, pageTurn: true })
 }
 
 function back() {
@@ -226,27 +238,36 @@ function back() {
   else router.replace('/tavern')
 }
 
-function goSchedule(id) {
-  router.push({ path: '/schedule', query: { character_id: id } })
-}
-
 function escape(event) {
   if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || settings.value || preview.visible) return
   if (router.currentRoute.value.path !== '/tavern/life') return
   if (document.querySelector('[role="dialog"], .ls-select-dropdown, .mobile-scrim')) return
-  if (selected.value && calendar.value) calendar.value = false
-  else if (since.value) replay('')
+  if (switchingTo.value !== null) selectPerson(selected.value)
+  else if (selected.value && calendar.value) calendar.value = false
   else back()
 }
 
-async function load({ before, month = 'latest', day = '', track = since.value, quiet = false } = {}) {
-  const id = selected.value
+async function load({ id = selected.value, origin, before, month = 'latest', day = '', quiet = false, pageTurn = false } = {}) {
   const token = ++sequence
   loading.value = true
-  silent.value = quiet
   try {
-    const page = await getLifeTracks(id, before, track, { month: id ? month : undefined })
+    let page = await getLifeTracks(id, before, null, { month: id ? month : undefined })
+    if (token === sequence && id === switchingTo.value && leaving) await leaving
     if (token !== sequence) return
+    if (before) {
+      // 跨页带回的前篇已完整展示。若整页都是这些前篇，继续取到第一条新记录。
+      const shown = new Set(entries.value.filter(row => row.prior).map(row => entryKey(row.prior)))
+      const items = [...data.value.items]
+      const previousItems = [...(data.value.previousItems || [])]
+      while (true) {
+        items.push(...page.items)
+        if (page.previousItems) previousItems.push(...page.previousItems)
+        if (!page.next || page.items.some(item => !shown.has(entryKey(item)))) break
+        page = await getLifeTracks(id, page.next)
+        if (token !== sequence) return
+      }
+      Object.assign(page, { items, previousItems, paginated: true })
+    }
     budget.value = page.budget
     failed.value = ''
     const disabled = new Set(page.disabled)
@@ -254,22 +275,25 @@ async function load({ before, month = 'latest', day = '', track = since.value, q
       actor.life_tracks_available = page.available
       actor.life_tracks_enabled = disabled.has(actor.id) ? 0 : 1
     }
-    if (id === null) return openJournal(page)
-    if (before) page.items = [...data.value.items, ...page.items]
+    if (id === switchingTo.value) switchJournal(id, origin)
+    else if (pageTurn && page.month !== data.value.month) playSound('page', page.month > data.value.month ? 1 : -1)
     if (id) {
-      since.value = track
       const target = quiet ? reading.value : day
       reading.value = page.items.find(item => item.day === target)?.day || page.items[0]?.day || ''
-    } else if (!before) {
-      recentActors.value = [...new Set(page.items.map(item => item.characterId))]
     }
     data.value = page
+    if (!id && !before && page.unreadThrough && !document.hidden && router.currentRoute.value.path === '/tavern/life') {
+      void markLifeTracksRead(page.unreadThrough).catch(() => { /* 下次刷新时重试，不影响阅读。 */ })
+    }
   } catch (err) {
     if (token !== sequence) return
     if (!data.value) failed.value = err.message || '读取轨迹失败'
     else if (!quiet) toast(err.message || '读取轨迹失败', 'error')
   } finally {
-    if (token === sequence) loading.value = false
+    if (token === sequence) {
+      loading.value = false
+      switchingTo.value = null
+    }
   }
 }
 
@@ -290,22 +314,12 @@ async function save(request) {
   } finally { saving.value = false }
 }
 
-function toggle(value) {
-  const actor = person.value
-  if (!actor) return
-  actor.life_tracks_enabled = Number(value)
-  save(async () => {
-    try { await setLifeTracksEnabled(actor.id, value) }
-    catch (err) { actor.life_tracks_enabled = Number(!value); throw err }
-  })
-}
-
-async function setLimit(limit, autoPhotos) {
-  if (limit === budget.value.limit && autoPhotos === budget.value.photos?.enabled) return
-  if (await save(() => setLifeTracksBudget(limit, autoPhotos))) {
-    settings.value = false
-    toast(limit ? '已保存轨迹设置' : '已暂停记录，已有经历和照片会保留', 'success')
-  }
+async function saveSettings(limit, autoPhotos, sound) {
+  const budgetChanged = limit !== budget.value.limit || autoPhotos !== budget.value.photos?.enabled
+  if (budgetChanged && !await save(() => setLifeTracksBudget(limit, autoPhotos))) return
+  soundEnabled.value = sound
+  settings.value = false
+  toast(budgetChanged && !limit ? '已暂停记录，已有经历和照片会保留' : '已保存轨迹设置', 'success')
 }
 
 function view(images, index) {
@@ -335,12 +349,12 @@ async function takePhoto(item) {
 }
 
 function refresh() {
-  if (document.hidden || loading.value || saving.value || preview.visible || (!selected.value && data.value?.items.length > 30)) return
+  if (document.hidden || loading.value || saving.value || preview.visible || data.value?.paginated) return
   reload(true)
 }
 
 const unsubscribe = [
-  onEvent('life_tracks_changed', refresh),
+  onEvent('life_tracks_changed', event => { if (!event?.readThrough) refresh() }),
   onEvent('schedule_changed', refresh),
   onEvent('schedule_peek_ready', event => {
     if (pending.has(event.character_id)) {
@@ -359,6 +373,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   ++sequence
+  finishLeave()
   clearInterval(timer)
   pending.forEach(handle => clearTimeout(handle))
   window.removeEventListener('keydown', escape, true)
@@ -404,7 +419,7 @@ onBeforeUnmount(() => {
 .life-toolbar { padding: 9px 0 4px; display: flex; align-items: center; gap: 12px; }
 
 .journal-title { margin: 0; min-width: 0; white-space: nowrap; color: var(--j-ink); font-size: clamp(18px, 1.55vw, 23px); font-weight: 750; }
-.actions { display: flex; align-items: center; gap: 12px; margin-left: auto; flex: none; }
+.actions { margin-left: auto; flex: none; }
 .desk {
   flex: 1;
   min-height: 0;
@@ -423,9 +438,12 @@ onBeforeUnmount(() => {
 .waiting { place-self: center; font: 500 22px var(--j-script); animation: reveal var(--dur-interaction) .25s backwards; }
 @keyframes reveal { from { opacity: 0; } }
 .journal-scroll {
+  --j-script: KaiTi, STKaiti, 'Kaiti SC', 'Moon Stars Kai', serif;
   position: relative;
   min-height: 0;
   overflow: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable both-edges;
   background: radial-gradient(circle, color-mix(in srgb, var(--j-rule) 36%, transparent) .85px, transparent 1px) 0 0/16px 16px, var(--j-page);
   overscroll-behavior: contain;
   padding-inline: var(--gutter);
@@ -433,19 +451,11 @@ onBeforeUnmount(() => {
   scrollbar-width: thin;
 }
 .desk > .life-empty { background: var(--j-page); }
+[data-theme="dark"] .journal-scroll { --j-ink: var(--tavern-ink); }
 .journal-scroll:focus-visible { outline-offset: -3px; }
-.journal-pages { min-height: 100%; max-width: 1060px; margin: auto; }
-.day-heading, .day-caption, .tail { display: flex; align-items: center; }
-.day-heading { gap: 16px; padding: 24px 0 8px; }
-.day-heading h2 { font: italic bold clamp(40px, 3.7vw, 65px)/1 Georgia, serif; letter-spacing: -.05em; color: var(--j-red); }
-.day-caption { flex-direction: column; align-items: flex-start; gap: 3px; font-size: var(--fs-sm); color: var(--j-muted); }
-.day-caption strong { color: var(--j-ink); font-size: 16px; }
-.rule { flex: 1; border-top: 1px solid var(--j-rule); position: relative; margin: 0 5px 0 8px; }
-.rule::before, .rule::after { content: ''; position: absolute; width: 5px; height: 5px; background: var(--j-muted); top: -3px; transform: rotate(45deg); }
-.rule::after { right: 0; }
-.postmark { color: var(--j-red); opacity: .8; }
+.journal-pages { min-height: 100%; max-width: 1120px; margin: auto; padding-block: 4px 12px; }
 .life-more { padding: 20px 0 32px; text-align: center; }
-.tail { color: var(--j-teal); justify-content: center; gap: 12px; padding: 16px 0 32px; }
+.tail { display: flex; align-items: center; color: var(--j-teal); justify-content: center; gap: 12px; padding: 16px 0 32px; }
 .tail::before, .tail::after { content:''; width: 60px; border-top: 1px solid var(--j-rule); }
 .life-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 0; min-height: 100%; color: var(--j-muted); text-align: center; }
 .life-empty svg { width: 60px; height: 60px; color: var(--j-teal); }
@@ -457,27 +467,57 @@ onBeforeUnmount(() => {
   .turn-leave-active { pointer-events: none; }
   .turn-enter-from { opacity: 0; transform: translateX(12px); }
   .turn-leave-to { opacity: 0; transform: translateX(-8px); }
-  .postmark { animation: post var(--dur-slow) var(--ease-out) .16s backwards; transform-origin: 68% 50%; }
-  .refresh.spinning { animation: cel-spin .8s linear infinite; }
-  @keyframes post { from { transform: scale(1.45) rotate(-10deg); opacity: 0; } 55% { opacity: 1; transform: scale(.95); } }
+  .journal-scroll:is(.journal-leave-active, .journal-enter-active) {
+    transform-origin: var(--open-at);
+    animation: withdraw var(--dur-interaction) var(--ease-standard) both;
+  }
+  .journal-scroll.journal-enter-active {
+    /* 窄屏月历可能撑高桌面，合册时让列表始终贴住可见区域。 */
+    position: sticky;
+    top: 0;
+    animation-direction: reverse;
+  }
+  .journal-leave-active { pointer-events: none; }
+  @keyframes withdraw {
+    60%, 100% { opacity: 0; transform: scale(.945); }
+  }
+  /* 两本书一起平移，始终为外侧的翻页签留出间隙。 */
+  .desk:has(> .slide-next-enter-active, > .slide-prev-enter-active) { overflow-x: hidden; }
+  .slide-next-enter-active, .slide-prev-leave-active { --travel: calc(100% + 48px); }
+  .slide-prev-enter-active, .slide-next-leave-active { --travel: calc(-100% - 48px); }
+  .slide-next-enter-active, .slide-prev-enter-active {
+    animation: slide-in var(--dur-interaction) var(--ease-standard) both;
+  }
+  .slide-next-leave-active, .slide-prev-leave-active {
+    animation: slide-out var(--dur-interaction) var(--ease-standard) both;
+  }
+  @keyframes slide-in {
+    from { transform: translateX(var(--travel)) scale(.96); opacity: 0; }
+    42% { opacity: 1; }
+    to { transform: translateX(0) scale(1); }
+  }
+  @keyframes slide-out {
+    from { transform: translateX(0) scale(1); }
+    58% { opacity: 1; }
+    to { transform: translateX(var(--travel)) scale(.96); opacity: 0; }
+  }
 }
 
+@container desk (max-width: 730px) {
+  .journal-pages { max-width: 562px; }
+  .journal-scroll { padding-inline: 14px; scrollbar-gutter: auto; }
+}
 @media (max-height: 800px), (max-width: 840px) {
   .life-people :deep(.people) { --face-size: 40px; padding-block: 0 5px; }
   .life-toolbar { padding-block: 6px 2px; }
 }
 @media (max-width: 650px) {
-  .actions, .life-toolbar { gap: 6px; }
-  .extra, .settings-label { display:none; }
+  .life-toolbar { gap: 6px; }
   .journal-title { font-size: 17px; }
-  .postmark { width: 80px; }
 }
 @media (max-width: 420px) {
-  .actions, .life-toolbar { gap: 2px; }
+  .life-toolbar { gap: 2px; }
   .life-toolbar { margin-inline: 7px; }
   .journal-title { font-size: 15px; }
-}
-@media (max-width: 345px) {
-  .actions :deep(.ls-switch__text) { display: none; }
 }
 </style>

@@ -68,11 +68,18 @@
         </section>
         <p v-else-if="original" key="pausing" class="warning">暂停会撤下大家还没开始的尝试。恢复后，角色会在下次生成日程时再做打算。</p>
       </Transition>
+      <div class="master turns">
+        <div class="master-copy">
+          <h4>手账音效</h4>
+          <p>在这台设备上播放开合、换本和翻页的声音。</p>
+        </div>
+        <linshe-switch v-model="sound" :disabled="saving" aria-label="手账音效" />
+      </div>
     </div>
     <template #footer>
       <linshe-button variant="ghost" :disabled="saving" @click="open = false">取消</linshe-button>
-      <linshe-button :variant="!running && original ? 'danger' : 'primary'" :loading="saving" :disabled="nextLimit === original && autoPhotos === budget.photos?.enabled"
-        @click="emit('save', nextLimit, autoPhotos)">{{ !running && original ? '暂停记录' : running && !original ? '恢复记录' : '保存' }}</linshe-button>
+      <linshe-button :variant="!running && original ? 'danger' : 'primary'" :loading="saving" :disabled="unchanged"
+        @click="emit('save', nextLimit, autoPhotos, sound)">{{ !running && original ? '暂停记录' : running && !original ? '恢复记录' : '保存' }}</linshe-button>
     </template>
   </linshe-modal>
 </template>
@@ -84,7 +91,7 @@ import LinsheModal from './ui/LinsheModal.vue'
 import LinsheSwitch from './ui/LinsheSwitch.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 
-const props = defineProps({ budget: { type: Object, required: true }, enabledCount: Number, saving: Boolean })
+const props = defineProps({ budget: { type: Object, required: true }, enabledCount: Number, saving: Boolean, soundEnabled: Boolean })
 const emit = defineEmits(['save'])
 const open = defineModel({ type: Boolean })
 const running = ref(true)
@@ -93,6 +100,7 @@ const limit = ref(8)
 const previous = ref(8)
 const original = ref(0)
 const autoPhotos = ref(true)
+const sound = ref(true)
 const limits = computed(() => props.budget.limits.filter(n => n > 0).map(value => ({ label: value + ' 次', value })))
 const presets = [
   { label: '精简', value: 4 },
@@ -105,6 +113,8 @@ function choosePreset(value) {
   if (value !== preset.value) limit.value = value
 }
 const nextLimit = computed(() => running.value ? limit.value : 0)
+const unchanged = computed(() => nextLimit.value === original.value &&
+  autoPhotos.value === props.budget.photos?.enabled && sound.value === props.soundEnabled)
 const explanation = computed(() => ({
   4: '只为少数转折多写几笔，节省用量。平常的练习照常记录。',
   8: '有些尝试会有后续。比如练琴时总是卡住，明天就试试放慢节拍。',
@@ -116,6 +126,7 @@ watch(open, visible => {
   if (!visible) return
   original.value = props.budget.limit
   autoPhotos.value = props.budget.photos?.enabled
+  sound.value = props.soundEnabled
   running.value = props.budget.limit > 0
   limit.value = props.budget.limit || previous.value
   expanded.value = false

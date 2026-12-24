@@ -3,7 +3,7 @@ import { getLocalDateKey } from '../../utils/localDate.js';
 import { isImageProviderUnavailable } from '../imageServiceHealth.js';
 import { broadcast } from '../unifiedStreamBus.js';
 import { assertScheduleIdle } from '../scheduleGenerationLock.js';
-import { running, worldKey } from './repository.js';
+import { running } from './repository.js';
 import { autoPhotosEnabled } from './budget.js';
 import { settledPhotoContext } from './context.js';
 import { captureLifePhoto, isPhotographing } from './photography.js';
@@ -18,10 +18,9 @@ const noPhoto = `NOT EXISTS (SELECT 1 FROM life_links l
 // 每条新结算的经历都排队。按发生顺序领取，重排和正在手拍的留到下一轮。
 function reserve(db, now) {
   const rows = db.prepare(`SELECT s.id,s.character_id,s.day FROM life_steps s
-    JOIN life_tracks t ON s.track_id=t.id
     WHERE s.photo_pending=1 AND s.status='settled' AND s.settled_ms<=@ms AND s.end_ms<=@ms
-      AND t.world_key=@world AND ${noPhoto}
-    ORDER BY s.end_ms,s.id`).all({ ms: now.getTime(), world: worldKey() });
+      AND ${noPhoto}
+    ORDER BY s.end_ms,s.id`).all({ ms: now.getTime() });
   for (const row of rows) {
     if (isPhotographing(row.id)) continue;
     const id = row.character_id;

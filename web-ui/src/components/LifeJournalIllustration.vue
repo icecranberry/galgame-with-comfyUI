@@ -73,7 +73,23 @@
       <use v-for="pos in ['65 130','345 92','90 71','271 29','383 175','172 52','51 211']" :key="pos" :href="'#'+uid+'star'" :transform="'translate('+pos+')'"/>
       <use :href="'#'+uid+'sprig'" transform="translate(132 234) rotate(-42) scale(.83)"/>
       <use :href="'#'+uid+'sprig'" transform="translate(304 225) rotate(42) scale(-.86 .86)"/>
-      <g v-if="kind === 'keepsake' || kind === 'nap'">
+      <g v-if="kind === 'rain'">
+        <path v-for="i in 24" :key="i" :transform="'translate('+(18+i*83%418)+' '+(15+i*47%178)+')'" d="M4 0 0 10" stroke="var(--cream)" stroke-width="3.4"/>
+        <path d="M101 86Q108 44 144 51Q165 12 211 31Q252 4 280 43Q326 35 334 86Z" fill="var(--cream)"/>
+        <path d="M127 70q6-12 21-9m97-22q15-3 20 9" stroke="var(--tan)" stroke-width="4"/>
+        <path v-for="p in ['145 101','220 95','278 110']" :key="p" :transform="'translate('+p+')'" d="M0 0Q-18 27 0 27T0 0Z" fill="var(--sky)"/>
+        <g transform="rotate(5 220 196)">
+          <path d="M150 151H290L280 237C277 259 164 259 161 237Z" fill="var(--lilac)"/>
+          <path d="M153 174Q220 198 287 174L282 222Q220 245 159 222Z" fill="var(--honey)"/>
+          <ellipse cx="220" cy="151" rx="72" ry="16" fill="var(--cream)"/>
+          <ellipse cx="220" cy="151" rx="63" ry="10" fill="var(--far)" stroke-width="1.7"/>
+          <path d="M163 235q58 20 115 0M207 216v-19l28-5v19m-28-9 28-5" stroke-width="3.4"/>
+          <ellipse cx="202" cy="216" rx="6" ry="4" fill="var(--pen)"/><ellipse cx="230" cy="211" rx="6" ry="4" fill="var(--pen)"/>
+        </g>
+        <path d="M207 149q-10-19-23-20m34 18-2-12m14 13q7-15 18-18" stroke="var(--cream)" stroke-width="4"/>
+        <path d="M106 136l-12-6m11 19-18 3m238-39 12-12m-5 24 17-2" stroke-width="3"/>
+      </g>
+      <g v-else-if="kind === 'keepsake' || kind === 'nap'">
         <path d="m110 151 15-60 209 5-4 62" fill="var(--tan)"/>
         <path d="m102 159-39-32 59-29 18 57m176-9 23-41 43 34-48 33" fill="var(--gold)"/>
         <g v-if="kind === 'nap'">
@@ -196,7 +212,7 @@
 
 <script setup>
 import { computed, useId } from 'vue'
-const props = defineProps({ item: Object, mini: Boolean })
+const props = defineProps({ item: Object, mini: Boolean, feed: Boolean })
 const uid = 'sketch-' + useId()
 const pictures = [
   ['nap', /打盹|午睡|小憩|睡觉|猫咪|小猫/],
@@ -211,7 +227,11 @@ const pictures = [
   ['notes', /读|书|笔记|写|画|练习|课|研究|作业|复习|学习/],
 ]
 const classify = text => pictures.find(([, pattern]) => pattern.test(text))?.[0]
-const kind = computed(() => classify(props.item.title) || classify(props.item.description) || 'notes')
+const kind = computed(() => {
+  const { title, description, location } = props.item
+  if (props.feed && /雨停|雨声|下雨|雨滴|听雨/.test(title)) return 'rain'
+  return classify(title) || (props.feed && classify(location)) || classify(description) || 'notes'
+})
 const night = computed(() => ['night', 'festival'].includes(kind.value))
 </script>
 
@@ -237,6 +257,7 @@ const night = computed(() => ['night', 'festival'].includes(kind.value))
 }
 .illustration:is(.letter, .nap, .dessert) { --sky: color-mix(in srgb,var(--rose) 68%,var(--cream)); --haze: var(--gold); }
 .illustration:is(.practice, .music) { --sky: var(--lilac); --haze: var(--cream); }
+.illustration.rain { --sky: color-mix(in srgb, var(--fun-blue) 42%, var(--cream)); --haze: var(--mint); }
 .illustration:is(.night, .festival) {
   --pen: color-mix(in srgb,var(--sky-track) 57%, black);
   --sky: var(--sky-track);

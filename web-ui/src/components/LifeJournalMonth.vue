@@ -35,13 +35,7 @@
         <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 20Q6 14 17 6M7 14C6 7 14 4 21 3c0 4-2 8-5 10l-4 1 2 1q-3 2-8 1M9 21q4-2 6-1t6-1"/>
       </svg>
-        <div v-if="replay || item?.since" class="ink-link" role="button" tabindex="0"
-          @click="toggleReplay" @keydown.enter.prevent="toggleReplay" @keydown.space.prevent="toggleReplay">
-          {{ replay ? '全部经历' : '只看这件事' }}
-        </div>
-        <span v-else-if="!showLatest" :title="item?.title">{{ item?.title || (canFlip ? '这个月没有记录' : '留给接下来的日子') }}</span>
-        <div v-if="showLatest" class="ink-link" role="button" tabindex="0" @click="emit('latest')"
-          @keydown.enter.prevent="emit('latest')" @keydown.space.prevent="emit('latest')">回到最近</div>
+        <span :title="item?.title">{{ item?.title || (canFlip ? '这个月没有记录' : '留给接下来的日子') }}</span>
       </div>
       <svg v-if="!canFlip" class="flourish" width="67" height="30" viewBox="0 0 67 30" stroke="currentColor" fill="none" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
         <path d="M2 22q25-8 36-19c-8-4-21 17-11 19S43 8 40 4q-4 1-4 10t13 5M5 27q20-6 45-3M12 3v8m-4-4h8m33 4v4m-2-2h4M59 6c-6-6-8 2 0 6 9-6 4-13 0-6Z"/>
@@ -54,8 +48,8 @@
 import { computed, ref } from 'vue'
 import LifeJournalIllustration from './LifeJournalIllustration.vue'
 
-const props = defineProps({ page: Object, reading: String, replay: Boolean })
-const emit = defineEmits(['read', 'month', 'latest', 'replay'])
+const props = defineProps({ page: Object, reading: String })
+const emit = defineEmits(['read', 'month'])
 const broken = ref(new Set())
 const number = computed(() => Number(props.page.month.slice(5)))
 const year = computed(() => Number(props.page.month.slice(0, 4)))
@@ -72,10 +66,6 @@ const cells = computed(() => {
   })
 })
 const canFlip = computed(() => !!(props.page.earlier || props.page.later || props.page.month < props.page.day.slice(0, 7)))
-const showLatest = computed(() => !!(props.page.later || (item.value && props.reading !== props.page.items[0]?.day)))
-function toggleReplay() {
-  emit('replay', props.replay ? '' : item.value.since)
-}
 function canTurn(step) {
   return step < 0 ? !!props.page.earlier : !!props.page.later || props.page.month < props.page.day.slice(0, 7)
 }
@@ -148,7 +138,7 @@ function flip(step) {
 .marked[aria-pressed=true] .stamp { outline: 2.5px solid var(--j-red); transform: rotate(3deg) scale(1.06); }
 .marked[aria-pressed=true] b { color: var(--on-accent); background: var(--button-paper-hover); }
 .marked:is(:hover, :focus-visible) .stamp { transform: rotate(0) translateY(-3px) scale(1.13); z-index: 1; }
-footer, .caption, .flip, .ink-link { display: flex; align-items: center; }
+footer, .caption, .flip { display: flex; align-items: center; }
 footer {
   border-top: 1px dashed var(--j-rule);
   padding-top: 1cqh;
@@ -157,7 +147,7 @@ footer {
   gap: 8px;
 }
 .turns { display: contents; }
-.flip, .ink-link { cursor: pointer; text-align: center; justify-content: center; min-height: 40px; white-space: nowrap; }
+.flip { cursor: pointer; text-align: center; justify-content: center; min-height: 40px; white-space: nowrap; }
 .flip { gap: 3px; color: var(--j-muted); font-size: .92em; }
 .flip:last-child { order: 2; flex-direction: row-reverse; }
 .flip:last-child svg { transform: rotate(180deg); }
@@ -167,15 +157,13 @@ footer {
 .caption svg { flex: none; }
 .turns + .caption { justify-content: center; }
 .turns + .caption svg { display: none; }
-.ink-link + .ink-link::before { content: ''; width: 2px; height: 2px; border-radius: 50%; background: currentColor; margin-right: 10px; }
-.ink-link:is(:hover,:focus-visible), .flip:not(.is-disabled):is(:hover,:focus-visible) { color: var(--j-red); text-decoration: underline; text-underline-offset: .24em; }
+.flip:not(.is-disabled):is(:hover,:focus-visible) { color: var(--j-red); text-decoration: underline; text-underline-offset: .24em; }
 .flourish { flex: none; }
 .sheet-enter-active, .sheet-leave-active { transition: opacity var(--dur-interaction), transform var(--dur-interaction); }
 .sheet-enter-from { opacity: 0; transform: translateX(8px); }
 .sheet-leave-to { opacity: 0; transform: translateX(-8px); pointer-events: none; }
 @container (max-width: 320px) {
   .caption, footer { gap: 4px; }
-  .ink-link + .ink-link::before { margin-right: 4px; }
   .caption svg { display: none; }
   .flourish { width: 46px; }
   .stamp { padding: 2px; }

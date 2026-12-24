@@ -49,6 +49,7 @@ const DB_ONLY_KEYS = new Set([
   'tts_api_config',
   'tts_api_key',
   'last_moments_seen_at',
+  'last_life_tracks_seen_ms',
   'last_events_seen_at',
   'llm_profiles',
   'llm_profiles_recovery_backup',

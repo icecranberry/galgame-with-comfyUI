@@ -34,8 +34,10 @@ export function migrateLifeTrajectorySchema(db) {
       changed_ms INTEGER NOT NULL,
       ended_ms INTEGER
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS life_active_kind
-      ON life_tracks(character_id,world_key,kind) WHERE ended_ms IS NULL;
+    -- 旧存档可能同时有多条同类轨迹。保留全部记录，由新建时的原子写入检查空位。
+    DROP INDEX IF EXISTS life_active_kind;
+    CREATE INDEX IF NOT EXISTS life_active_character_kind
+      ON life_tracks(character_id,kind) WHERE ended_ms IS NULL;
     CREATE TABLE IF NOT EXISTS life_steps (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       track_id INTEGER NOT NULL REFERENCES life_tracks(id) ON DELETE CASCADE,

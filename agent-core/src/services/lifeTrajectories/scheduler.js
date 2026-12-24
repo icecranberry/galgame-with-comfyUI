@@ -6,7 +6,7 @@ import { protectedScheduleActivities } from '../scheduleProtection.js';
 import { assertScheduleIdle } from '../scheduleGenerationLock.js';
 import { broadcast } from '../unifiedStreamBus.js';
 import { bind, boundActivity, candidates, daily, invalidateStep, slotMinutes } from './schedule.js';
-import { actor, pending, running, resetActor, worldKey, saveOutcome, removeMissingSources } from './repository.js';
+import { actor, pending, running, resetActor, saveOutcome, removeMissingSources } from './repository.js';
 import { decideOutcome } from './planner.js';
 import { localOutcome, materialize } from './cycle.js';
 import { claimDecision } from './budget.js';
@@ -49,10 +49,9 @@ export function pauseLife(db, id, clear = false) {
   }
 }
 
-export function pauseAllLife(db, { worldChanged = false } = {}) {
-  const world = worldChanged ? worldKey() : null;
-  for (const a of db.prepare('SELECT character_id,world_key FROM life_actors WHERE enabled=1').all()) {
-    if (a.world_key !== world) pauseLife(db, a.character_id);
+export function pauseAllLife(db) {
+  for (const id of db.prepare('SELECT character_id FROM life_actors WHERE enabled=1').pluck().all()) {
+    pauseLife(db, id);
   }
 }
 
@@ -110,9 +109,8 @@ function prepare(db, id, now) {
   const ms = now.getTime(), day = getLocalDateKey(now);
   if (!a?.enabled || a.lease_until > ms || a.check_ms > ms) return {};
   const character = dueCharacter(db, id);
-  const world = worldKey();
-  if (!running(db) || character?.schedule_enabled === 0 || world !== a.world_key) {
-    const changed = resetActor(db, id, ms, 'paused_or_world_changed', { world });
+  if (!running(db) || character?.schedule_enabled === 0) {
+    const changed = resetActor(db, id, ms, 'pause');
     db.prepare('UPDATE life_actors SET check_ms=? WHERE character_id=?').run(ms + MINUTE, id);
     return { changed };
   }
@@ -132,7 +130,7 @@ function prepare(db, id, now) {
 
   const step = action.step;
   const track = db.prepare('SELECT * FROM life_tracks WHERE id=?').get(step.track_id);
-  const ctx = { day, character, step, track, world, generation: a.generation, lease: randomUUID() };
+  const ctx = { day, character, step, track, generation: a.generation, lease: randomUUID() };
   const local = localOutcome(db, step, track);
   const calls = a.budget_day === day ? a.calls : 0;
   if (local || calls >= 2 || !claimDecision(db, day)) {
@@ -152,7 +150,7 @@ function commit(db, ctx, result, now) {
   db.prepare('UPDATE life_actors SET lease=NULL,lease_until=0 WHERE character_id=?').run(id);
   const ms = now.getTime();
   if (!a.enabled || !running(db) || a.lease_until < ms || getLocalDateKey(now) !== ctx.day ||
-      worldKey() !== ctx.world || JSON.stringify(dueCharacter(db, id)) !== JSON.stringify(ctx.character)) return false;
+      JSON.stringify(dueCharacter(db, id)) !== JSON.stringify(ctx.character)) return false;
   assertScheduleIdle([id]);
   saveOutcome(db, ctx, result, ms);
   return true;

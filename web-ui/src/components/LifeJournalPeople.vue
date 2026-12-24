@@ -1,5 +1,5 @@
 <template>
-  <nav class="people" aria-label="按角色翻阅手账">
+  <nav class="people" aria-label="按角色翻阅手账" @wheel="pagePeopleOnWheel">
     <LifeJournalAvatar :active="!selected" @choose="choose" />
     <div class="lane">
       <div ref="strip" class="strip" :style="{ '--visible': visibleCount }" @scroll.passive="edges" @keydown="navigate">
@@ -49,6 +49,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { pageOnWheel } from '../utils/horizontalScroll.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheInput from './ui/LinsheInput.vue'
 import LinsheModal from './ui/LinsheModal.vue'
@@ -86,6 +87,8 @@ function edges() {
 function slide(direction) {
   strip.value.scrollBy({ left: strip.value.clientWidth * direction })
 }
+const pagePeopleOnWheel = pageOnWheel(slide)
+
 function navigate(event) {
   const el = strip.value
   const index = Array.prototype.indexOf.call(el.children, event.target)

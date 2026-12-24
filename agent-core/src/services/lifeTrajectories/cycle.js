@@ -2,12 +2,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { protectedScheduleActivities } from '../scheduleProtection.js';
 import { profileKey } from './planner.js';
-import { actor, interestHints, pending, running, savePlan, shiftDay, worldKey } from './repository.js';
+import { actor, interestHints, pending, running, savePlan, shiftDay } from './repository.js';
 import { bind, candidates, slotMinutes } from './schedule.js';
 
-function currentTrack(db, id, trackId, world) {
-  return db.prepare(`SELECT * FROM life_tracks WHERE character_id=? AND id=? AND world_key=? AND ended_ms IS NULL`)
-    .get(id, trackId, world);
+function currentTrack(db, id, trackId) {
+  return db.prepare(`SELECT * FROM life_tracks WHERE character_id=? AND id=? AND ended_ms IS NULL`)
+    .get(id, trackId);
 }
 
 function sourcesValid(db, id, draft) {
@@ -22,17 +22,15 @@ export function publishCycle(db, id, day, draft, now = new Date()) {
   if (!draft || draft.day !== day || getLocalDateKey(now) !== day) return;
   try {
     db.transaction(() => {
-      if (!running(db) || draft.world !== worldKey()) return;
+      if (!running(db)) return;
       const c = db.prepare('SELECT display_name,base_prompt,schedule_enabled FROM characters WHERE id=?').get(id);
       if (!c || c.schedule_enabled === 0 || profileKey(c) !== draft.profile || !sourcesValid(db, id, draft)) return;
       const a = actor(db, id);
       if ((a?.generation ?? null) !== draft.generation || (a && !a.enabled)) return;
-      if (a?.world_key && a.world_key !== draft.world) return;
-      if (a?.world_key === '') db.prepare('UPDATE life_actors SET world_key=? WHERE character_id=?').run(draft.world, id);
-      const track = draft.trackId ? currentTrack(db, id, draft.trackId, draft.world) : null;
+      const track = draft.trackId ? currentTrack(db, id, draft.trackId) : null;
       if (draft.trackId && track?.version !== draft.version) return;
-      if (!a) db.prepare(`INSERT INTO life_actors(character_id,enabled,since_ms,generation,world_key) VALUES(?,1,?,?,?)`)
-        .run(id, now.getTime(), randomUUID(), draft.world);
+      if (!a) db.prepare(`INSERT INTO life_actors(character_id,enabled,since_ms,generation) VALUES(?,1,?,?)`)
+        .run(id, now.getTime(), randomUUID());
       if (!draft.steps.length) {
         if (track && !pending(db, id)) savePlan(db, { character: { id }, day }, { ...draft, track, visuals: [] }, now.getTime());
         return;
@@ -54,7 +52,7 @@ export function materialize(db, id, day, now) {
   const a = actor(db, id);
   if (!a?.enabled || a.skip_day === day) return false;
   const plan = JSON.parse(cycle.plan_json);
-  if (a.world_key !== plan.world || !sourcesValid(db, id, plan)) {
+  if (!sourcesValid(db, id, plan)) {
     db.prepare('DELETE FROM life_cycles WHERE character_id=?').run(id);
     return false;
   }
@@ -62,7 +60,7 @@ export function materialize(db, id, day, now) {
   if (!stage || shiftDay(cycle.first_day, stage - 1) > day) return false;
   const step = plan.steps.find(s => s.day === stage && (s.after === 'any' || s.after === (cycle.last_effect || 'first')));
   if (!step) return false;
-  const track = cycle.track_id ? currentTrack(db, id, cycle.track_id, a.world_key) : null;
+  const track = cycle.track_id ? currentTrack(db, id, cycle.track_id) : null;
   if (cycle.track_id && (!track || (cycle.completed_stage === 0 && track.version !== plan.version))) return false;
   if (track && track.review_day > day && cycle.completed_stage === 0) return false;
   const fixed = protectedScheduleActivities(db, [id], day)[id];
@@ -72,7 +70,7 @@ export function materialize(db, id, day, now) {
   if (!slot) return false;
 
   const ms = now.getTime();
-  const saved = savePlan(db, { character: { id }, day, world: a.world_key },
+  const saved = savePlan(db, { character: { id }, day },
     { ...plan, decision: track ? 'continue' : 'start', track, visuals: step.visuals }, ms);
   const stepId = bind(db, saved, day, slot, step);
   plan.version = saved.version;

@@ -74,6 +74,11 @@
       </g>
     </template>
 
+    <template v-else-if="name === 'lorebook'">
+      <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15" />
+      <path class="reveal" d="M5 9q2 0 4 1m6 0q2-1 4-1M5 13q2 0 4 1m6 0q2-1 4-1" stroke-width="1.5" />
+    </template>
+
     <template v-else-if="name === 'presets'">
       <path d="M4 4h16M4 12h16M4 20h16" />
       <circle class="dial-top" cx="8" cy="4" r="2" />

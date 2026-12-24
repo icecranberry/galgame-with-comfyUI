@@ -28,6 +28,7 @@ import { generateSchedule, assignNextRefreshTime, snapshotTodaySchedule } from '
 import { invalidateCache as invalidateScheduleCache, syncSleepingState } from '../services/scheduleManager.js';
 import { setLifeEnabled, setLifeLimit, pauseLife, pauseAllLife, lifeAvailability } from '../services/lifeTrajectories/scheduler.js';
 import { journalMonth, timeline } from '../services/lifeTrajectories/timeline.js';
+import { broadcast } from '../services/unifiedStreamBus.js';
 import { LIMITS } from '../services/lifeTrajectories/budget.js';
 import { running as lifeRunning } from '../services/lifeTrajectories/repository.js';
 import { assignFontForNewCharacter } from '../services/handwritingFontService.js';
@@ -404,6 +405,32 @@ router.put('/:id/pin', (req, res) => {
   res.json({ ok: true, pinned: val });
 });
 
+// 按正文结算时间计数，预告和后补的照片不重复提醒。酒馆无需拉取整页手账。
+const LIFE_SEEN = 'last_life_tracks_seen_ms';
+function lifeUnread(db, now) {
+  return db.prepare(`SELECT COUNT(*) AS count, MAX(settled_ms) AS latest
+    FROM life_steps WHERE status='settled' AND end_ms<=? AND settled_ms>? AND settled_ms<=?`)
+    .get(now, Number(getSetting(LIFE_SEEN)) || 0, now);
+}
+
+router.get('/life-tracks/unread-count', (_req, res) => {
+  const { count } = lifeUnread(getDb(), Date.now());
+  res.json({ count });
+});
+
+router.post('/life-tracks/mark-read', (req, res) => {
+  const through = req.body?.through;
+  if (!Number.isSafeInteger(through) || through <= 0 || through > Date.now()) {
+    return res.status(400).json({ error: '无效的手账阅读时间' });
+  }
+  // 使用「大家」返回的结算时间。迟到的确认不能覆盖新记录或让已读时间倒退。
+  if (through > (Number(getSetting(LIFE_SEEN)) || 0)) {
+    setSetting(LIFE_SEEN, through);
+    broadcast('life_tracks_changed', { readThrough: through });
+  }
+  res.json({ ok: true });
+});
+
 router.get('/life-tracks', (req, res) => {
   const id = req.query.character_id === undefined ? null : Number(req.query.character_id);
   const { before, since, month, through } = req.query;
@@ -416,7 +443,9 @@ router.get('/life-tracks', (req, res) => {
     return res.status(400).json({ error: '角色或时间范围无效' });
   }
   const db = getDb(), now = new Date();
-  res.json(month ? journalMonth(db, id, month, now, since) : timeline(db, id, before, now, since, through));
+  const page = month ? journalMonth(db, id, month, now, since) : timeline(db, id, before, now, since, through);
+  if (id === null && !before && !through) page.unreadThrough = lifeUnread(db, now.getTime()).latest;
+  res.json(page);
 });
 
 router.put('/life-tracks/budget', (req, res) => {

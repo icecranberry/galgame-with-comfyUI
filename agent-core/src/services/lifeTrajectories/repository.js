@@ -1,15 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { getWorldSetting, getActiveWorldSetting } from '../../db/worldRepository.js';
+import { randomUUID } from 'node:crypto';
 import { config } from '../../config.js';
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { boundActivity, daily, invalidateStep } from './schedule.js';
 import { autoPhotosEnabled } from './budget.js';
-
-export function worldKey() {
-  const world = getWorldSetting();
-  if (!world) return 'none';
-  return getActiveWorldSetting()?.id + ':' + createHash('sha256').update(world).digest('hex');
-}
 
 export function running(db) {
   return config.features.schedule !== false && process.env.FEATURE_LIFE_TRACKS !== 'false' &&
@@ -24,7 +17,7 @@ export function pending(db, id) {
   return db.prepare(`SELECT * FROM life_steps WHERE character_id=? AND status IN ('scheduled','confirmed') ORDER BY end_ms LIMIT 1`).get(id);
 }
 
-export function resetActor(db, id, now, reason, { clear = false, world = worldKey() } = {}) {
+export function resetActor(db, id, now, reason, { clear = false } = {}) {
   const step = pending(db, id);
   let changed = false;
   if (step?.status === 'confirmed' && !clear) {
@@ -36,9 +29,9 @@ export function resetActor(db, id, now, reason, { clear = false, world = worldKe
   db.prepare('DELETE FROM life_cycles WHERE character_id=?').run(id);
   db.prepare('UPDATE life_steps SET photo_pending=0 WHERE character_id=? AND photo_pending=1').run(id);
   if (clear) db.prepare('DELETE FROM life_tracks WHERE character_id=?').run(id);
-  // 代次在任何停用、清空或切换时变更。即使重新启用，也不能重置当天的费用额度。
-  db.prepare(`UPDATE life_actors SET world_key=?,generation=?,since_ms=?,lease=NULL,lease_until=0,check_ms=0
-    WHERE character_id=?`).run(world, randomUUID(), now, id);
+  // 代次在停用、清空或重新启用时变更。即使重新启用，也不能重置当天的费用额度。
+  db.prepare(`UPDATE life_actors SET generation=?,since_ms=?,lease=NULL,lease_until=0,check_ms=0
+    WHERE character_id=?`).run(randomUUID(), now, id);
   return changed;
 }
 
@@ -46,8 +39,8 @@ export function resetActor(db, id, now, reason, { clear = false, world = worldKe
 export function beforeSchedulePublish(db, id, directed, day = getLocalDateKey()) {
   if (directed) {
     // 即使当天稍后才开启，也要让用户指定的安排优先。
-    db.prepare(`INSERT OR IGNORE INTO life_actors(character_id,enabled,since_ms,generation,world_key) VALUES(?,1,?,?,?)`)
-      .run(id, Date.now(), randomUUID(), worldKey());
+    db.prepare(`INSERT OR IGNORE INTO life_actors(character_id,enabled,since_ms,generation) VALUES(?,1,?,?)`)
+      .run(id, Date.now(), randomUUID());
   }
   db.prepare(`UPDATE life_actors SET check_ms=0,skip_day=CASE WHEN ? THEN ? ELSE skip_day END
     WHERE character_id=?`).run(directed ? 1 : 0, day, id);
@@ -96,13 +89,13 @@ export function removeMissingSources(db, id, now) {
   return changed;
 }
 
-export function planningContext(db, id, world, day) {
-  const tracks = db.prepare(`SELECT * FROM life_tracks WHERE character_id=? AND world_key=? AND ended_ms IS NULL
-    ORDER BY review_day,changed_ms,id`).all(id, world);
+export function planningContext(db, id, day) {
+  const tracks = db.prepare(`SELECT * FROM life_tracks WHERE character_id=? AND ended_ms IS NULL
+    ORDER BY review_day,changed_ms,id`).all(id);
   const due = tracks.filter(t => t.review_day <= day);
   const free = ['main', 'minor'].filter(kind => !tracks.some(t => t.kind === kind));
-  const recent = db.prepare(`SELECT topic FROM life_tracks WHERE character_id=? AND world_key=?
-    AND (ended_ms IS NOT NULL OR review_day>?) ORDER BY changed_ms DESC LIMIT 4`).pluck().all(id, world, day);
+  const recent = db.prepare(`SELECT topic FROM life_tracks WHERE character_id=?
+    AND (ended_ms IS NOT NULL OR review_day>?) ORDER BY changed_ms DESC LIMIT 4`).pluck().all(id, day);
   return { due, free, recent };
 }
 
@@ -111,9 +104,14 @@ export function savePlan(db, ctx, plan, now) {
   // 复查间隔从结算或明确决定等待时算起，未完成的首次尝试仍可在次日重排。
   const when = plan.steps.length ? ctx.day : shiftDay(now, plan.reviewDays);
   if (plan.decision === 'start') {
-    return db.prepare(`INSERT INTO life_tracks(character_id,world_key,kind,topic,state,access,visuals,review_day,changed_ms)
-      VALUES(?,?,?,?,'new',?,?,?,?) RETURNING *`)
-      .get(id, ctx.world, plan.kind, plan.topic, plan.access, JSON.stringify(plan.visuals), when, now);
+    // 旧库的 world_key 非空约束保留兼容。同类旧事可分别继续，新建时按角色统一检查空位。
+    const saved = db.prepare(`INSERT INTO life_tracks(character_id,world_key,kind,topic,state,access,visuals,review_day,changed_ms)
+      SELECT @id,'',@kind,@topic,'new',@access,@visuals,@whenDay,@now
+      WHERE NOT EXISTS (SELECT 1 FROM life_tracks WHERE character_id=@id AND kind=@kind AND ended_ms IS NULL)
+      RETURNING *`)
+      .get({ id, kind: plan.kind, topic: plan.topic, access: plan.access, visuals: JSON.stringify(plan.visuals), whenDay: when, now });
+    if (!saved) throw new Error('occupied track kind');
+    return saved;
   }
   const track = plan.track;
   const state = { wait: 'waiting', pause: 'paused', drop: 'abandoned' }[plan.decision] || (track.fact ? 'active' : 'new');

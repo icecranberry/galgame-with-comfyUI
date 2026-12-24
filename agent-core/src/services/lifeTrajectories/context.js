@@ -1,5 +1,5 @@
 import { getLocalDateKey } from '../../utils/localDate.js';
-import { running, worldKey } from './repository.js';
+import { running } from './repository.js';
 import { boundActivity, daily } from './schedule.js';
 import { freezeAppearance } from './appearance.js';
 
@@ -26,14 +26,13 @@ export function settledPhotoContext(db, id, day, stepId, now) {
 }
 
 function photoStep(db, id, day) {
-  const step = db.prepare(`SELECT s.id,s.track_id,s.status,s.activity,s.visuals,s.start_ms,s.end_ms,s.settled_ms,s.effect,s.share,
+  return db.prepare(`SELECT s.id,s.track_id,s.status,s.activity,s.visuals,s.start_ms,s.end_ms,s.settled_ms,s.effect,s.share,
     s.character_id,s.photo_appearance,json_extract(s.resolution,'$.entry') AS entry,
-    json_extract(s.resolution,'$.photoGeneration') AS photo_generation,a.generation,a.world_key
+    json_extract(s.resolution,'$.photoGeneration') AS photo_generation,a.generation
     FROM life_steps s JOIN life_actors a ON a.character_id=s.character_id
-    JOIN characters c ON c.id=a.character_id JOIN life_tracks t ON t.id=s.track_id
+    JOIN characters c ON c.id=a.character_id
     WHERE s.character_id=? AND s.day=? AND s.status!='invalid' AND a.enabled=1
-    AND COALESCE(c.schedule_enabled,1)=1 AND t.world_key=a.world_key`).get(id, day);
-  return step && step.world_key === worldKey() ? step : null;
+    AND COALESCE(c.schedule_enabled,1)=1`).get(id, day);
 }
 
 function publishedEntry(step, now) {
@@ -87,8 +86,8 @@ export function linkPeek(db, id, context, taskId, source = 'peek') {
   if (source === 'auto_photo' ? step.status !== 'settled' : !boundActivity(daily(db, id, step.day), step)) return;
   const linked = db.prepare(`INSERT OR IGNORE INTO life_links(step_id,source,source_id,created_ms)
     SELECT s.id,?,?,? FROM life_steps s JOIN life_actors a ON a.character_id=s.character_id
-    WHERE s.id=? AND s.character_id=? AND s.status!='invalid' AND a.enabled=1 AND a.generation=? AND a.world_key=?`)
-    .run(source, taskId, Date.now(), context.stepId, id, context.generation, worldKey()).changes;
+    WHERE s.id=? AND s.character_id=? AND s.status!='invalid' AND a.enabled=1 AND a.generation=?`)
+    .run(source, taskId, Date.now(), context.stepId, id, context.generation).changes;
   if (linked) db.prepare('UPDATE life_steps SET photo_pending=0 WHERE id=?').run(step.id);
   return linked;
 }

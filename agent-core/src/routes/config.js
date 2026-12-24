@@ -994,7 +994,6 @@ router.put('/world-settings/:id', async (req, res) => {
     language_style: language_style?.trim(),
     content_tier,
   });
-  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });
 
@@ -1003,7 +1002,6 @@ router.delete('/world-settings/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);
   const result = deleteWorldSetting(id);
   if (!result.ok) return res.status(400).json(result);
-  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true });
 });
 
@@ -1021,7 +1019,6 @@ router.post('/world-settings/:id/activate', async (req, res) => {
     item = updateWorldSetting(id, { content_tier: 1 }) || item;
   }
   console.log(`[world-settings] activated #${item.id} "${item.name}" (content_tier=${item.content_tier ?? 'unset'})`);
-  pauseAllLife(getDb(), { worldChanged: true });
   res.json({ ok: true, item });
 });
 

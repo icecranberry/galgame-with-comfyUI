@@ -201,6 +201,14 @@ export function getLifeTracks(characterId, before, since, { month, through } = {
   return request('/characters/life-tracks?' + params, { cache: 'no-store' })
 }
 
+export function getLifeTracksUnreadCount() {
+  return request('/characters/life-tracks/unread-count', { cache: 'no-store' })
+}
+
+export function markLifeTracksRead(through) {
+  return request('/characters/life-tracks/mark-read', { method: 'POST', body: { through } })
+}
+
 export function setLifeTracksBudget(limit, autoPhotos) {
   return request('/characters/life-tracks/budget', { method: 'PUT', body: { limit, autoPhotos } })
 }

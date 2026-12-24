@@ -1,0 +1,14 @@
+life-journal.wav
+
+The opening and closing cues (0.000–0.800 s) use excerpts from
+“Book - Open':Close.wav” by The_Runner_01, published on Freesound.
+https://freesound.org/people/The_Runner_01/sounds/554837/
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The excerpts near 24.52 s and 44.59 s of the high-quality preview were
+trimmed, mixed to mono, filtered, levelled and resampled to 32 kHz.
+
+The slide and page cues (0.800–1.600 s) use the project's page-flip.wav
+and synthesized sounds. The source credit above applies only to the
+opening and closing cues.

@@ -1,255 +1,301 @@
 <template>
-  <article class="life-entry" :class="[period, { live: item.phase === 'ongoing' }]" :style="{ '--i': Math.min(order, 5) }">
-    <div class="times">
-      <time :datetime="item.day + 'T' + item.start">{{ item.start }}</time>
-      <time>{{ item.end }}</time>
-    </div>
-    <div class="rail" aria-hidden="true">
-      <span class="orb">
-        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
-          <template v-if="period === 'night'">
-            <path d="M10 3a9.1 9.1 0 1 0 11 11A8.5 8.5 0 0 1 10 3Z"/>
-            <path d="M17 2v7m-3.5-3.5h7M21 9v2m-1-1h2"/>
-          </template>
-          <template v-else-if="period === 'dusk'">
-            <path d="M3 16h18M6 20h12M6 16a6 6 0 0 1 12 0M12 4v3M4 8l1.8 1.8M20 8l-1.8 1.8"/>
-          </template>
-          <template v-else>
-            <circle cx="12" cy="12" r="5"/>
-            <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>
-          </template>
-        </svg>
-      </span>
-    </div>
-    <div class="note">
-      <div class="byline">
-        <div class="author" role="button" tabindex="0" :aria-label="'查看' + item.name + '的全部经历'"
-          @click="select" @keydown.enter.prevent="select" @keydown.space.prevent="select">
-          <div class="portrait">
-            <img v-if="item.person?.avatar_path" :src="item.person.avatar_path" alt="" loading="lazy" />
-            <span v-else>{{ item.name[0] }}</span>
-          </div>
-          <span class="name">{{ item.name }}</span>
-        </div>
-        <span class="phase" :class="item.phase">{{ phaseLabel }}</span>
-        <span class="compact-time">{{ item.start }} – {{ item.end }}</span>
-        <div v-if="schedule || replay" class="links">
-          <linshe-button v-if="replay" size="sm" variant="link" @click="$emit('select', item.characterId, item.since)">回看这件事</linshe-button>
-          <linshe-button v-if="schedule" size="sm" variant="link" @click="$emit('schedule', item.characterId)">
-            查看日程
-            <svg class="arrow" width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 8h12M9 3l5 5-5 5"/></svg>
-          </linshe-button>
-        </div>
-      </div>
-      <div class="subject">
-        <h3>{{ item.title }}</h3>
-        <span v-if="item.location" class="location">
-          <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
-            <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>
+  <article class="life-entry" :class="{ second: order % 2, solo: !prior }" :data-day="item.day">
+    <div class="body">
+      <div
+        class="signature" role="button" tabindex="0"
+        :aria-label="'打开个人手账，' + item.name + '，' + dateLabel(item.day) + ' ' + item.start"
+        @click="open(item)"
+        @keydown.enter.prevent="open(item)"
+        @keydown.space.prevent="open(item)"
+      >
+        <span class="identity">
+          <span class="portrait">
+            <img v-if="item.person?.avatar_path && item.person.avatar_path !== brokenAvatar" :src="item.person.avatar_path" alt="" loading="lazy" @error="brokenAvatar = item.person.avatar_path" />
+            <span v-else>{{ Array.from(item.name)[0] }}</span>
+            <svg viewBox="0 0 50 50" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M14 4C-5 13-1 42 19 47C39 53 56 29 44 12C38 3 25 0 14 5" stroke-width="1.3"/>
+              <path d="M38 47Q45 43 48 34M3 11L7 7" stroke-linecap="round" stroke-width="2"/>
+            </svg>
+          </span>
+          <strong>{{ item.name }}</strong>
+          <svg class="chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m5 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          {{ item.location }}
+        </span>
+        <span class="thread" aria-hidden="true"></span>
+        <span class="when">
+          <time :datetime="item.day" :title="item.day">{{ dateLabel(item.day) }}</time>
+          <span class="hour">{{ item.start }}<template v-if="item.end"> – {{ item.end }}</template></span>
         </span>
       </div>
-      <p class="description">{{ item.description }}</p>
-      <p v-if="item.result" class="result">{{ item.result }}</p>
-      <div v-if="item.images.length" class="pictures">
-        <div v-for="(url, i) in item.images" :key="url" class="photo" role="button" tabindex="0" :aria-label="'放大' + item.name + '的第' + (i + 1) + '张照片'"
-          @click="$emit('preview', item.images, i)" @keydown.enter.prevent="$emit('preview', item.images, i)" @keydown.space.prevent="$emit('preview', item.images, i)">
-          <img :src="url" :alt="item.title" loading="lazy" />
-        </div>
+      <div class="writing">
+        <header class="headline">
+          <h2>{{ item.title }}</h2>
+          <span v-if="item.phase !== 'past'" class="phase">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" stroke-dasharray="35 2 2 2 2 2"/>
+              <path d="M10 5v5l3 2"/>
+            </svg>
+            {{ phaseLabel }}
+          </span>
+          <span v-else-if="phaseLabel" class="effect">{{ phaseLabel }}</span>
+        </header>
+        <LifeJournalPassage :item="item"/>
       </div>
     </div>
+
+    <div class="picture">
+      <LifeJournalSnapshot :item="item" :eager="order < 2" @preview="preview"/>
+    </div>
+
+    <aside v-if="prior" class="earlier" :aria-label="item.name + '的前篇'">
+      <div v-if="prior.images?.length" class="thumbnail">
+        <LifeJournalSnapshot :item="prior" small @preview="preview"/>
+      </div>
+      <div class="earlier-text">
+        <div
+          class="backpage" role="button" tabindex="0"
+          :aria-label="'打开' + prior.name + '的前篇 ' + dateLabel(prior.day) + ' ' + prior.title"
+          @click="open(prior)" @keydown.enter.prevent="open(prior)" @keydown.space.prevent="open(prior)"
+        >
+          <span class="reference">
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+              <path d="m7 3-5 5 5 5M3 8h8q7 0 7 8"/>
+            </svg>
+            前篇 <time :datetime="prior.day" :title="prior.day">{{ dateLabel(prior.day) }}</time>
+          </span>
+          <strong>{{ prior.title }}<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg></strong>
+        </div>
+        <LifeJournalPassage :item="prior" compact/>
+      </div>
+    </aside>
   </article>
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import LinsheButton from './ui/LinsheButton.vue'
+import { computed, ref } from 'vue'
+import LifeJournalSnapshot from './LifeJournalSnapshot.vue'
+import LifeJournalPassage from './LifeJournalPassage.vue'
 
 const props = defineProps({
   item: { type: Object, required: true },
+  prior: Object,
   order: { type: Number, required: true },
-  schedule: Boolean,
-  replay: Boolean,
+  today: { type: String, required: true },
 })
-const emit = defineEmits(['select', 'schedule', 'preview'])
-const select = () => emit('select', props.item.characterId)
-const period = computed(() => {
-  const hour = Number(props.item.start.split(':')[0])
-  return hour < 6 || hour >= 19 ? 'night' : hour >= 16 ? 'dusk' : 'day'
-})
+const emit = defineEmits(['select', 'preview'])
+const brokenAvatar = ref('')
+const open = entry => emit('select', entry.characterId, entry.day)
+const preview = (images, index) => emit('preview', images, index)
+const dateLabel = day => (day.slice(0, 4) === props.today.slice(0, 4) ? day.slice(5) : day).replaceAll('-', '.')
 const phaseLabel = computed(() => {
   const { phase, effect } = props.item
-  if (phase === 'past') return ({ progress: '有了进展', setback: '遇到困难', finished: '已完成', stopped: '已放下' })[effect] || '尝试过'
+  if (phase === 'past') return ({ progress: '有了进展', setback: '遇到困难', finished: '已完成', stopped: '已放下', attempt: '尝试过' })[effect]
   return ({ planned: '已安排', ongoing: '进行中', checking: '待确认' })[phase]
 })
 </script>
 
 <style scoped>
 .life-entry {
-  --tone: var(--j-sun);
-  --slant: -4deg;
-  --photo-size: 56px;
-  --space: 21px;
-  display: grid;
-  grid-template-columns: 64px 32px 1fr;
-  column-gap: var(--space);
+  --note: color-mix(in srgb, var(--j-muted) 78%, var(--j-ink));
+  --pen: color-mix(in srgb, var(--j-red) 88%, var(--j-ink));
+  --tape: var(--accent-light);
+  --slant: 1.35deg;
+  --column-gap: clamp(32px, 4.3vw, 64px);
   min-width: 0;
   color: var(--j-ink);
-}
-.life-entry:nth-child(odd) { --slant: 3deg; }
-.life-entry.night { --tone: var(--j-night); }
-.life-entry.dusk { --tone: var(--j-red); }
-.times {
-  display: flex;
-  align-items: flex-end;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--j-muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  padding-top: 27px;
-}
-.times time:first-child { font: 700 21px/1.2 Georgia, serif; color: var(--j-ink); }
-.rail { position: relative; display: flex; justify-content: center; padding-top: 23px; }
-.rail::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 2px dotted var(--j-rule);
-}
-.life-entry:first-of-type .rail::before { top: 34px; }
-.life-entry:last-of-type .rail::before { bottom: auto; height: 34px; }
-.life-entry:only-of-type .rail::before { display: none; }
-.orb {
-  position: relative;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--j-page);
-  color: var(--tone);
-  box-shadow: 0 0 0 4px var(--j-page);
-}
-.orb::before { content:''; position:absolute; inset:0; border-radius:inherit; background: currentColor; opacity:.1; }
-.note {
-  position: relative;
-  padding: 23px 0 24px calc(var(--photo-size) + var(--space));
-  min-width: 0;
-  border-bottom: 1px dashed var(--j-rule);
   overflow-wrap: anywhere;
-}
-.life-entry:last-child .note { border-bottom: 0; }
-.byline, .author, .links, .subject, .location, .pictures { display: flex; align-items: center; }
-.byline { min-height: 32px; flex-wrap: wrap; gap: 6px 13px; }
-.author { min-width: 0; gap: 10px; cursor: pointer; font-size: var(--fs-md); font-weight: 700; color: var(--j-teal); }
-.portrait, .photo {
-  padding: 4px;
-  background: var(--button-paper-bg);
-  border: 1px solid color-mix(in srgb, var(--tavern-paper-line) 45%, transparent);
-  box-shadow: 0 2px 5px var(--tavern-paper-shadow), 0 1px 2px var(--tavern-paper-shadow);
-  border-radius: 3px;
-  transform: rotate(var(--slant));
-}
-.portrait {
-  position: absolute;
-  left: 0;
-  top: 28px;
-  width: var(--photo-size);
-  height: calc(var(--photo-size) + 3px);
-  padding-bottom: 7px;
+  position: relative;
   display: grid;
-  place-items: center;
-  font-size: 22px;
-  color: var(--button-paper-ink);
+  grid-template-columns: minmax(0,1fr) 44%;
+  grid-template-areas: 'body picture' 'prior picture';
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 16px var(--column-gap);
+  padding-block: clamp(26px, 2.45vw, 38px);
 }
-.portrait::after {
+.life-entry + .life-entry { border-top: 1px solid var(--j-rule); }
+.life-entry + .life-entry::before {
   content: '';
   position: absolute;
-  width: 57%;
-  height: 10px;
-  top: -5px;
-  transform: rotate(-5deg);
-  background: repeating-linear-gradient(110deg, transparent 0 4px, var(--button-paper-bg) 4px 6px), color-mix(in srgb, var(--tone) 60%, var(--button-paper-bg));
-  opacity: .78;
+  width: 6px;
+  height: 6px;
+  top: -4px;
+  left: calc(50% - 3px);
+  transform: rotate(45deg);
+  background: var(--pen);
+  box-shadow: 0 0 0 5px var(--j-page);
 }
-.portrait img, .photo img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
-.phase {
+.body { grid-area: body; min-width: 0; }
+.writing { margin-top: 12px; }
+.headline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 13px;
+}
+h2 {
+  margin: 0;
+  font-size: clamp(23px, 2vw, 30px);
+  line-height: 1.4;
+  letter-spacing: .03em;
+  text-wrap: pretty;
+}
+.headline + * { margin-top: 9px; }
+.phase, .effect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  color: var(--note);
+}
+.phase, .effect { white-space: nowrap; color: var(--j-teal); }
+.phase { font-weight: 700; color: var(--j-red); font-size: var(--fs-md); }
+.phase svg { flex: none; align-self: center; }
+.body, .earlier-text { container: voice / inline-size; }
+.life-entry.second {
+  --pen: var(--j-teal);
+  --tape: var(--accent-3);
+  --slant: -1.45deg;
+  grid-template-columns: 44% minmax(0,1fr);
+  grid-template-areas: 'picture body' 'picture prior';
+}
+.picture { grid-area: picture; min-width: 0; align-self: center; margin: 9px 6px 8px 0; }
+.second .picture { margin-inline: 6px 0; }
+.solo .body { align-self: center; grid-row: 1 / 3; }
+.earlier {
+  grid-area: prior;
+  display: flex;
+  gap: 17px;
+  border-top: 1px dashed var(--j-rule);
+  padding-top: 10px;
+  min-width: 0;
+}
+.thumbnail { flex: 0 0 19%; margin: 10px 1px 3px 3px; }
+.earlier-text { flex: 1; min-width: 0; }
+.backpage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  margin-bottom: 2px;
+  min-height: 40px;
+  text-align: left;
+  cursor: pointer;
+}
+.reference {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--j-muted);
-  font-size: var(--fs-sm);
   white-space: nowrap;
+  color: var(--pen);
+  font-size: var(--fs-base);
+  font-weight: 650;
 }
-.phase::before { content:''; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
-.phase.planned { color: var(--j-night); }
-.phase.ongoing { color: var(--j-red); font-weight: bold; }
-.phase.past { color: var(--j-teal); }
-.phase.past::before, .phase.ongoing::before { background: currentColor; }
-.compact-time { display: none; }
-.links { gap: 11px; margin-left: auto; }
-.subject { gap: 4px 13px; flex-wrap: wrap; margin: 3px 0 7px; align-items: baseline; }
-h3 {
-  font: bold clamp(18px, 1.38vw, 23px)/1.5 'HarmonyOS Sans SC', sans-serif;
-  letter-spacing: .02em;
+.reference time { font: italic bold 17px/1.2 Georgia, serif; }
+.backpage strong { font-size: 15px; line-height: 1.5; }
+.backpage strong svg { margin-left: 4px; vertical-align: -.06em; color: var(--pen); }
+@media (hover: hover) and (pointer: fine) {
+  .backpage:hover strong { color: var(--pen); text-decoration: underline; text-underline-offset: 4px; }
+}
+@container desk (max-width: 1060px) {
+  .life-entry { --column-gap: 34px; grid-template-columns: minmax(0, 1fr) 42%; }
+  .life-entry.second { grid-template-columns: 42% minmax(0,1fr); }
+  .thumbnail { flex-basis: 21%; }
+}
+@container desk (max-width: 880px) {
+  .life-entry { --column-gap: 23px; grid-template-areas: 'body picture' 'prior prior'; }
+  .life-entry.second { grid-template-areas: 'picture body' 'prior prior'; }
+  .solo .body { grid-row: auto; }
+  .life-entry.solo { grid-template-rows: auto; grid-template-areas: 'body picture'; }
+  .life-entry.solo.second { grid-template-areas: 'picture body'; }
+  .thumbnail { flex-basis: 105px; }
+}
+@container desk (max-width: 730px) {
+  .life-entry { padding-block: 22px; }
+  .life-entry, .life-entry.second {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: 'body' 'picture' 'prior';
+    grid-template-rows: auto;
+    row-gap: 14px;
+  }
+  .life-entry.solo, .life-entry.solo.second { grid-template-areas: 'body' 'picture'; }
+  .picture, .second .picture { width: min(95%, 430px); margin: 7px auto 3px; }
+  .writing { margin-top: 6px; }
+  h2 { font-size: 22px; }
+  .headline { gap: 4px 9px; }
+  .headline + * { margin-top: 6px; }
+  .earlier { display: block; padding-top: 8px; }
+  .earlier::after { content: ''; display: block; clear: both; }
+  .thumbnail { float: right; width: 24%; max-width: 100px; margin: 9px 3px 5px 13px; }
+  .earlier-text { container-type: normal; }
+  .backpage { column-gap: 9px; min-height: 44px; }
+}
+@container desk (max-width: 440px) {
+  .life-entry { padding-block: 17px 21px; }
+  .earlier-text { line-height: 1.65; }
+}
+@container desk (max-width: 365px) {
+  .thumbnail { width: 26%; }
+  h2 { font-size: 20px; }
+}
+
+.signature {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  gap: 4px 9px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--pen);
+}
+.identity, .when { display: flex; align-items: center; gap: inherit; min-width: 0; }
+.when { flex-wrap: wrap; margin-left: auto; justify-content: end; }
+.portrait {
   position: relative;
-  isolation: isolate;
+  width: 44px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--j-leaf);
+  box-shadow: var(--shadow-xs);
 }
-h3::before {
-  content:'';
-  position: absolute;
-  inset: 62% -3px 6%;
-  transform-origin: left center;
-  transform: scaleX(0) rotate(-1deg);
-  z-index: -1;
-  background: color-mix(in srgb, var(--tone) 17%, transparent);
-  border-radius: 18% 3% 24% 4%;
+.portrait img { position: absolute; width: 90%; height: 90%; border-radius: 50%; object-fit: cover; }
+.portrait svg { position: absolute; inset: -3%; width: 106%; opacity: .8; }
+.signature strong { min-width: 0; font-size: 19px; letter-spacing: .04em; line-height: 1.35; overflow-wrap: anywhere; }
+.chevron { flex: none; margin-left: -6px; transition: transform var(--dur-interaction) var(--ease-out); }
+.thread { flex: 1; height: 1px; background: var(--j-rule); margin-inline: 6px; }
+.signature time {
+  font: italic bold 23px/1 Georgia, serif;
+  letter-spacing: -.03em;
+  color: var(--j-red);
 }
-.location { font-size: 13px; gap: 4px; color: var(--j-muted); }
-.location svg { flex-shrink: 0; }
-p { font-size: 15px; line-height: 1.85; margin: 0; }
-.description { color: color-mix(in srgb, var(--j-ink) 87%, var(--j-muted)); text-wrap: pretty; }
-.result { margin: 10px 0 0; padding: 2px 0 2px 12px; color: var(--j-teal); border-left: 2px solid currentColor; }
-.pictures { margin: 17px 0 6px; gap: 15px; flex-wrap: wrap; }
-.photo { --slant: -2deg; width: min(220px, 44%); aspect-ratio: 4 / 3; padding: 6px 6px 14px; cursor: zoom-in; }
-.photo:nth-child(even) { --slant: 2deg; }
-@media (prefers-reduced-motion: no-preference) {
-  .life-entry { animation: unfold var(--dur-interaction) var(--ease-out) calc(var(--i) * 45ms) backwards; }
-  .portrait, .photo, .arrow, .orb svg, h3::before { transition: transform var(--dur-base) var(--ease-out); }
-  .live .phase::before { animation: pulse 2.4s ease-in-out; }
-  .life-entry:focus-within h3::before { transform: scaleX(1) rotate(-1deg); }
-  .photo:focus-visible { transform: translateY(-3px) rotate(0deg); }
-  @keyframes unfold { from { opacity: 0; transform: translateY(10px); } }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb,currentColor 14%,transparent); } }
+.hour { white-space: nowrap; color: var(--note); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .signature:hover strong { text-decoration: underline; text-underline-offset: 5px; }
+  .signature:hover .chevron { transform: translateX(3px); }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .life-entry:hover .portrait { transform: translateY(-2px) rotate(0deg); }
-  .life-entry:hover h3::before { transform: scaleX(1) rotate(-1deg); }
-  .life-entry:hover .orb svg { transform: rotate(18deg) scale(1.12); }
-  .author:hover .portrait, .photo:hover { transform: translateY(-4px) rotate(0deg) scale(1.055); z-index: 1; }
-  .links :hover .arrow { transform: translateX(2px); }
+@container voice (max-width: 425px) {
+  .signature { column-gap: 7px; }
+  .portrait { width: 37px; }
+  .signature strong { font-size: 17px; }
+  .signature time { font-size: 20px; }
+  .hour { font-size: var(--fs-base); }
+  .thread { margin-inline: 1px; }
 }
-@media (max-width: 1250px) {
-  .life-entry { --space: 13px; --photo-size: 48px; grid-template-columns: 56px 32px minmax(0,1fr); }
+@container voice (max-width: 326px) {
+  .signature { column-gap: 5px; }
+  .portrait { width: 32px; }
+  .signature strong { font-size: var(--fs-md); }
+  .signature time { font-size: 18px; }
+  .hour { font-size: var(--fs-sm); }
 }
-@media (max-width: 640px) {
-  .life-entry { --space: 12px; --photo-size: 43px; grid-template-columns: 26px minmax(0,1fr); }
-  .times { display: none; }
-  .compact-time { display: inline; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--j-muted); }
-  .orb { width: 26px; height: 26px; }
-  .orb svg { width: 18px; height: 18px; }
-  .rail { padding-top: 17px; }
-  .note { padding: 18px 0; display: flex; flex-direction: column; }
-  .portrait { top: 19px; padding: 3px 3px 6px; }
-  .byline { min-height: 48px; padding-left: 54px; gap: 3px 10px; align-content: center; }
-  .subject { margin-top: 11px; }
-  .links { width: 100%; justify-content: flex-end; }
-  .description, .result { font-size: 14px; }
-  .photo { width: calc(50% - 8px); padding: 4px 4px 9px; }
-  .photo:only-child { width: min(85%, 230px); }
+@media (prefers-reduced-motion: reduce) {
+  .signature:hover .chevron { transform: none; }
 }
 </style>

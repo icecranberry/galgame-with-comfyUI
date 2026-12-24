@@ -61,8 +61,14 @@
             <span class="relation-entry-title">照相馆</span>
           </div>
         </div>
-        <div class="relation-entry" role="button" tabindex="0" @click="router.push('/tavern/life')" @keydown.enter.prevent="router.push('/tavern/life')" @keydown.space.prevent="router.push('/tavern/life')">
-          <div class="relation-entry-icon"><TavernEntryIcon name="trail" /></div>
+        <div class="relation-entry" role="button" tabindex="0" :aria-label="lifeUnread ? '生活轨迹，' + lifeUnread + ' 条未读' : '生活轨迹'"
+          @click="router.push('/tavern/life')" @keydown.enter.prevent="router.push('/tavern/life')" @keydown.space.prevent="router.push('/tavern/life')">
+          <div class="relation-entry-icon">
+            <TavernEntryIcon name="trail" />
+            <Transition name="life-badge">
+              <span v-if="lifeUnread" class="mailbox-badge life-badge" aria-hidden="true">{{ lifeUnread > 99 ? '99+' : lifeUnread }}</span>
+            </Transition>
+          </div>
           <div class="relation-entry-text"><span class="relation-entry-title">生活轨迹</span></div>
         </div>
         <div class="relation-entry" role="button" tabindex="0" @click="showMemorySky = true" @keydown.enter.prevent="showMemorySky = true" @keydown.space.prevent="showMemorySky = true">
@@ -83,6 +89,18 @@
     </div>
     </section>
       <div ref="configGroup" class="tavern-feature-group tavern-config-group" role="group" aria-label="创作配置">
+        <div
+          class="relation-entry" role="button" :tabindex="activeWorld ? 0 : -1"
+          :class="{ 'is-disabled': !activeWorld }" :aria-disabled="!activeWorld"
+          :title="activeWorld ? `管理「${activeWorldName}」的 SillyTavern 世界书` : '请先设置世界观'"
+          @click="openLorebook" @keydown.enter.prevent="openLorebook" @keydown.space.prevent="openLorebook"
+        >
+          <div class="relation-entry-icon"><TavernEntryIcon name="lorebook" /></div>
+          <div class="relation-entry-text">
+            <span class="relation-entry-title"><span class="config-brand">SillyTavern</span> 世界书</span>
+          </div>
+          <svg class="relation-entry-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </div>
         <div class="relation-entry" role="button" tabindex="0" @click="openWorldSetting" @keydown.enter.prevent="openWorldSetting" @keydown.space.prevent="openWorldSetting">
           <div class="relation-entry-icon"><TavernEntryIcon name="world" /></div>
           <div class="relation-entry-text">
@@ -94,7 +112,7 @@
         <div class="relation-entry" role="button" tabindex="0" @click="showPromptPresets = true" @keydown.enter.prevent="showPromptPresets = true" @keydown.space.prevent="showPromptPresets = true">
           <div class="relation-entry-icon"><TavernEntryIcon name="presets" /></div>
           <div class="relation-entry-text">
-            <span class="relation-entry-title">SillyTavern 预设</span>
+            <span class="relation-entry-title"><span class="config-brand">SillyTavern</span> 预设</span>
           </div>
 
           <svg class="relation-entry-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
@@ -520,10 +538,7 @@
               </div>
             </div>
             <div class="modal-actions world-modal-actions">
-              <div class="world-lorebook-button world-rule-actions">
-                <linshe-button variant="secondary" :disabled="!selectedWorldId" @click="showLorebook = true">管理SillyTavern世界书</linshe-button>
-                <linshe-button variant="secondary" @click="showSystemRules = true">破限词修改</linshe-button>
-              </div>
+              <linshe-button class="world-rule-button" variant="secondary" @click="showSystemRules = true">破限词修改</linshe-button>
               <linshe-button variant="secondary" @click="closeWorldSetting">取消</linshe-button>
               <linshe-button
                 variant="primary"
@@ -688,7 +703,7 @@
       <StandingManagerModal :open="showStandingManager" :characters="sortedCharacters" @close="showStandingManager = false" />
       <VoiceLibraryModal v-model="showVoiceLibrary" :characters="sortedCharacters" />
 
-    <WorldLorebookModal v-model="showLorebook" :world-id="selectedWorldId" :world-name="worldItems.find(item => item.id === selectedWorldId)?.name || ''" />
+    <WorldLorebookModal v-model="showLorebook" :world-id="activeWorld?.id" :world-name="activeWorldName" />
     <SystemRulesModal v-model="showSystemRules" />
     <WorldLanguageStyleModal
       v-model="showLanguageStyle"
@@ -745,6 +760,7 @@ import LinsheSwitch from '../components/ui/LinsheSwitch.vue'
 import { useBurst } from '../composables/useBurst.js'
 import { useTavernIconMotion } from '../composables/useTavernIconMotion.js'
 import { useMailboxStore } from '../stores/mailbox.js'
+import { onEvent } from '../stores/unifiedStream.js'
 import { useBackpackStore } from '../stores/backpack.js'
 import { useNewspaperStore } from '../stores/newspaper.js'
 
@@ -764,6 +780,34 @@ const showStandingManager = ref(false)
 const showVoiceLibrary = ref(false)
 const mailboxUnread = computed(() => mailboxStore.unreadCount)
 const backpackChestReady = computed(() => backpackStore.chestReady)
+const lifeUnread = ref(0)
+let unreadRequest = 0
+let unreadTimer
+async function refreshLifeUnread() {
+  if (document.hidden) return
+  const request = ++unreadRequest
+  try {
+    const { count } = await api.getLifeTracksUnreadCount()
+    if (request === unreadRequest) lifeUnread.value = count
+  } catch { /* 暂时离线时保留上次的未读数。 */ }
+}
+// 多位角色同时结算时，只取一次最新总数。
+function queueLifeUnread() {
+  clearTimeout(unreadTimer)
+  unreadTimer = setTimeout(refreshLifeUnread, 150)
+}
+const stopLifeUpdates = onEvent('life_tracks_changed', queueLifeUnread)
+const stopLifeReconnect = onEvent('connected', queueLifeUnread)
+onMounted(() => {
+  refreshLifeUnread()
+  document.addEventListener('visibilitychange', refreshLifeUnread)
+})
+onUnmounted(() => {
+  stopLifeUpdates()
+  stopLifeReconnect()
+  clearTimeout(unreadTimer)
+  document.removeEventListener('visibilitychange', refreshLifeUnread)
+})
 
 // 《邻舍日报》入口已迁到「传媒」页（MediaView）。
 // 这里只剩「让当天报纸先拉一次」—— NavBar 的酒馆项红点与它同源，
@@ -1331,7 +1375,8 @@ const showLorebook = ref(false)
 const worldItems = ref([])
 const showLanguageStyle = ref(false)
 const selectedWorld = computed(() => worldItems.value.find(item => item.id === selectedWorldId.value))
-const activeWorldName = ref('')
+const activeWorld = computed(() => worldItems.value.find(item => item.is_active))
+const activeWorldName = computed(() => activeWorld.value?.name || '')
 const selectedWorldId = ref(null)
 const worldContent = ref('')
 const worldDirty = ref(false)
@@ -1374,13 +1419,16 @@ async function loadWorldSettings() {
   try {
     const data = await api.getWorldSettings()
     worldItems.value = data.list || []
-    const active = worldItems.value.find(w => w.is_active)
-    activeWorldName.value = active?.name || ''
+    const active = activeWorld.value
     if (active) {
       selectedWorldId.value = active.id
       worldContent.value = active.content || ''
     }
   } catch {}
+}
+
+function openLorebook() {
+  if (activeWorld.value) showLorebook.value = true
 }
 
 function openWorldSetting() {
@@ -1820,6 +1868,9 @@ onMounted(async () => {
 .profile-participation { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .mailbox-badge { position: absolute; top: 12px; right: 20%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--bg-secondary); font-size: var(--fs-xs); display: grid; place-items: center; }
 .backpack-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }
+.life-badge { top: -5px; right: -7px; font-weight: 700; }
+.life-badge-enter-active, .life-badge-leave-active { transition: opacity var(--dur-interaction) var(--ease-standard); }
+.life-badge-enter-from, .life-badge-leave-to { opacity: 0; }
 
 /* ── 酒馆生活与创作配置 ── */
 .relation-entry-row {
@@ -1834,7 +1885,8 @@ onMounted(async () => {
 }
 .tavern-life-group { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 140px; padding: 12px; }
 .tavern-life-group .relation-entry-icon { background: color-mix(in srgb, var(--tavern-coral) 12%, var(--tavern-surface)); border-radius: 14px; width: 44px; height: 44px; }
-.tavern-config-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+.tavern-config-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
+.tavern-config-group .relation-entry.is-disabled { opacity: .5; cursor: not-allowed; }
 .relation-entry {
   position: relative;
   display: flex;
@@ -2233,8 +2285,7 @@ onMounted(async () => {
 }
 
 /* Footer 操作区 */
-.world-rule-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.world-lorebook-button {
+.world-rule-button {
   margin-right: auto;
 }
 
@@ -2979,6 +3030,13 @@ onMounted(async () => {
 /* 弹窗动画已迁移至全局 animations.css */
 
 /* ── 移动端 ── */
+@container (max-width: 700px) {
+  .tavern-config-group .relation-entry { flex-direction: column; gap: 5px; padding: 8px 2px; }
+  .tavern-config-group .relation-entry-text { flex-direction: column; max-width: 100%; gap: 2px; }
+  .tavern-config-group .relation-entry-arrow { display: none; }
+  .tavern-config-group .relation-entry-title { display: flex; flex-direction: column-reverse; gap: 2px; }
+  .config-brand { color: var(--text-secondary); font-size: var(--fs-sm); font-weight: 400; }
+}
 @container (max-width: 560px) {
   .tavern-life-group { grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 8px; }
   .tavern-life-group .relation-entry { grid-column: span 2; padding-inline: 2px; }
@@ -3006,11 +3064,6 @@ onMounted(async () => {
   .lobby-person { max-width: none; }
   .lobby-profile { grid-template-columns: 1fr; gap: 10px; }
   .lobby-appearance { border-left: 0; border-top: 1px solid var(--tavern-button-line); padding: 10px 0 0; }
-  .tavern-config-group .relation-entry-text { flex-direction: column; gap: 3px; }
-
-  .tavern-config-group { grid-template-columns: 1fr; }
-  .tavern-config-group .relation-entry:not(:last-child)::after { width: auto; height: 1px; top: auto; left: 12px; right: 12px; bottom: 0; }
-  .tavern-config-group .relation-entry { padding: 10px 12px; }
   .char-card { padding: 14px 8px 12px; }
   .char-card-avatar { width: 52px; height: 52px; font-size: 20px; }
   .char-card-name { font-size: 13px; }
@@ -3094,7 +3147,7 @@ onMounted(async () => {
   .world-editor .world-textarea { flex: 1; min-height: 160px; height: auto; resize: none; padding: 16px 12px; font-size: 16px; line-height: 1.8; }
   .world-editor-meta { padding: 4px 12px 10px; }
   .world-modal-panel .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 10px 12px 12px; }
-  .world-lorebook-button { grid-column: 1 / -1; margin-right: 0; }
+  .world-rule-button { grid-column: 1 / -1; margin-right: 0; }
   .polish-preview { max-height: 55vh; }
 
   /* 招募预览卡片 */
