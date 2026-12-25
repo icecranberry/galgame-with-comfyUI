@@ -12,27 +12,12 @@
     /* ── 背景几何柔光图形 ──
        颜色来自 tokens.css 各主题的 --geo-N-bg 变量（随主题切换），
        此处回退值为默认 warm 主题（v3.2 暖纸原色），用于样式加载前首帧。
-       三个主光斑带缓慢漂移动画（prefers-reduced-motion 由 base.css 全局兜底）。 */
+       光斑保持静止，避免玻璃面板下的背景持续触发合成。 */
     .bg-geo {
       position: fixed; pointer-events: none; z-index: 0;
       border-radius: 50%;
       filter: blur(100px);
       transition: background 0.4s ease;
-    }
-    @keyframes geo-drift-a {
-      0%   { transform: translate(0, 0) scale(1); }
-      50%  { transform: translate(3vw, 2.5vh) scale(1.06); }
-      100% { transform: translate(-1.5vw, 1vh) scale(0.98); }
-    }
-    @keyframes geo-drift-b {
-      0%   { transform: translate(0, 0) scale(1); }
-      50%  { transform: translate(-2.5vw, -2vh) scale(1.05); }
-      100% { transform: translate(2vw, 1.5vh) scale(0.97); }
-    }
-    @keyframes geo-drift-c {
-      0%   { transform: translate(0, 0); }
-      50%  { transform: translate(2vw, -2.5vh); }
-      100% { transform: translate(-1vw, 1.5vh); }
     }
     /* 极淡波点纹理（halftone），赛璐璐质感底层 */
     .bg-pattern {
@@ -47,7 +32,6 @@
       top: -12%; left: 5%;
       background: var(--geo-1-bg, radial-gradient(ellipse at 50% 40%, rgba(238, 200, 170, 0.70) 0%, rgba(230, 190, 160, 0.35) 30%, transparent 55%));
       opacity: 0.90;
-      animation: geo-drift-a 52s ease-in-out infinite alternate;
     }
     /* 右下点睛色大光晕 */
     .bg-geo-2 {
@@ -55,7 +39,6 @@
       bottom: -10%; right: -10%;
       background: var(--geo-2-bg, radial-gradient(ellipse at 40% 50%, rgba(240, 195, 170, 0.65) 0%, rgba(225, 180, 155, 0.30) 30%, transparent 55%));
       opacity: 0.85;
-      animation: geo-drift-b 64s ease-in-out infinite alternate;
     }
     /* 左侧中段淡色漫射 */
     .bg-geo-3 {
@@ -84,7 +67,6 @@
       top: 10%; right: 10%;
       background: var(--geo-6-bg, radial-gradient(ellipse at 45% 50%, rgba(218, 195, 205, 0.50) 0%, rgba(205, 182, 190, 0.22) 32%, transparent 58%));
       opacity: 0.72;
-      animation: geo-drift-c 58s ease-in-out infinite alternate;
     }
     /* 中央顶部微调 */
     .bg-geo-7 {
@@ -94,9 +76,9 @@
       opacity: 0.75;
     }
   </style>
-  <script type="module" crossorigin src="/assets/index-Br1zGqHv.js"></script>
-  <link rel="modulepreload" crossorigin href="/assets/town-shared-7F8nMDGb.js">
-  <link rel="stylesheet" crossorigin href="/assets/index-C3ueaF-7.css">
+  <script type="module" crossorigin src="/assets/index-CF_Lj7ZK.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/town-shared-DoaSr0-k.js">
+  <link rel="stylesheet" crossorigin href="/assets/index-DTLy-3tx.css">
 </head>
 <body>
   <!-- 柔光几何背景层 -->
