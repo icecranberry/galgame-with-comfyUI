@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { migrateGameSchema } from './gameSchema.js';
 import fs from 'fs';
 import path from 'path';
@@ -2996,6 +2996,35 @@ export function migrateChatBgSchema(db) {
   }
 }
 
+const LEGACY_MEDIA_PROMPT_HASHES = {
+  狸狸通讯社: 'a8e4ca651223622a2646ea3dcc1afdbd3bed35e920a58b267cb8fe8286235a84',
+  狸狸八卦: 'bedf86249e481b50d52091c3c8e91a4d6c25872a0c8a8209022354adaa35b63f',
+  网络热门: '74014f2d0b02725bb9f30154fab3e85c2349262bc9403b3358f995f4cf88a450',
+  世界尽头酒馆: '1042d87546255bcec6f88505be08be652ddefcc161aae29398fef7ce01e74267',
+  公司脉脉: '18dbaacc9a082bc8964f4c3efa3046738243a92f90ccf95aa3ddb28e71f0b779',
+  幻月暗所: '848a0a57e4de80a0704d4005c5ea0806ef0600e17385a64f4776815f497285d0',
+};
+
+/** 仅刷新未被用户改动过的默认媒体提示词，避免覆盖自定义编辑。 */
+export function migrateMediaDefaultPrompts(db) {
+  const migrated = db.prepare(`SELECT 1 FROM system_settings WHERE setting_key = 'media_prompts_natural_v2_migrated'`).get();
+  if (migrated) return;
+  const selectRow = db.prepare(`SELECT id, prompt FROM media_outlets WHERE name = ?`);
+  const updateRow = db.prepare(`UPDATE media_outlets SET prompt = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`);
+  db.transaction(() => {
+    for (const outlet of DEFAULT_MEDIA_OUTLETS) {
+      const legacyHash = LEGACY_MEDIA_PROMPT_HASHES[outlet.name];
+      if (!legacyHash) continue;
+      const row = selectRow.get(outlet.name);
+      if (!row?.prompt) continue;
+      const norm = String(row.prompt).replace(/\r\n/g, '\n').trim();
+      const hash = createHash('sha256').update(norm, 'utf8').digest('hex');
+      if (hash === legacyHash) updateRow.run(outlet.prompt, row.id);
+    }
+    db.prepare(`INSERT OR REPLACE INTO system_settings (setting_key, setting_value) VALUES ('media_prompts_natural_v2_migrated', '1')`).run();
+  })();
+}
+
 /** 一次性升级旧报刊；后续启动尊重用户选择的媒体类型。 */
 export function migrateMediaOutletLayouts(db) {
   const migrated = db.prepare(`SELECT 1 FROM system_settings WHERE setting_key = 'media_layout_editable_migrated'`).get();
@@ -3051,6 +3080,7 @@ function migrateMediaSchema(db) {
       //（出刊只出骨架 → 立即可读；图后台串行补；正文点开才生成）。
       // 老帖仍按 payload 形态渲染（MediaWeekly / MediaPoster 保留），不会白丢内容。
       migrateMediaOutletLayouts(db);
+      migrateMediaDefaultPrompts(db);
     } catch { /* ignore */ }
 
     const seeded = db.prepare(
