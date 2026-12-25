@@ -62,6 +62,7 @@ export function migrateLifeTrajectorySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS life_pending ON life_steps(character_id,status,end_ms);
     CREATE INDEX IF NOT EXISTS life_timeline ON life_steps(start_ms DESC,id DESC);
+    CREATE INDEX IF NOT EXISTS life_daily_usage ON life_steps(day,status);
     CREATE INDEX IF NOT EXISTS life_history ON life_steps(track_id,day);
     CREATE TABLE IF NOT EXISTS life_links (
       step_id INTEGER NOT NULL REFERENCES life_steps(id) ON DELETE CASCADE,
@@ -82,7 +83,8 @@ export function migrateLifeTrajectorySchema(db) {
     );
     CREATE TABLE IF NOT EXISTS life_pool (
       id INTEGER PRIMARY KEY CHECK(id=1),
-      daily_limit INTEGER NOT NULL DEFAULT 8,
+      daily_limit INTEGER NOT NULL DEFAULT 4,
+      enabled INTEGER NOT NULL DEFAULT 1,
       photo_limit INTEGER NOT NULL DEFAULT 1,
       day TEXT NOT NULL,
       used INTEGER NOT NULL DEFAULT 0,
@@ -108,18 +110,18 @@ export function migrateLifeTrajectorySchema(db) {
   }
   db.exec('CREATE INDEX IF NOT EXISTS life_photo_pending ON life_steps(end_ms,id) WHERE photo_pending=1');
   if (!db.pragma('table_info(life_steps)').some(c => c.name === 'resolution')) {
+    db.exec('ALTER TABLE life_steps ADD COLUMN resolution TEXT');
+  }
+  // 旧 daily_limit 是转折调用额度，不能沿用为记录条数。一次性保留暂停状态，启用新默认值。
+  if (!db.pragma('table_info(life_pool)').some(c => c.name === 'enabled')) {
     db.transaction(() => {
-      db.exec('ALTER TABLE life_steps ADD COLUMN resolution TEXT');
-      // 老版本没有记录额度是否曾被手动设为 16。仅调整旧默认档，不重置今天已用次数。
-      db.prepare('UPDATE life_pool SET daily_limit=8 WHERE daily_limit=16').run();
+      db.exec('ALTER TABLE life_pool ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
+      db.prepare('UPDATE life_pool SET enabled=(daily_limit>0),daily_limit=4,photo_limit=1').run();
     })();
   }
   if (!db.prepare('SELECT 1 FROM life_pool WHERE id=1').get()) {
     // 旧版只被指定重排占位的角色没有设置过开关。玩家手动关闭过的角色有 world_key。
     db.prepare("UPDATE life_actors SET enabled=1 WHERE world_key='' AND skip_day IS NOT NULL").run();
-    const day = getLocalDateKey();
-    db.prepare(`INSERT INTO life_pool(id,day,used,plans)
-      SELECT 1,?,COALESCE(SUM(calls),0),COALESCE(SUM(CASE WHEN planned_day=? THEN 1 ELSE 0 END),0)
-      FROM life_actors WHERE budget_day=?`).run(day, day, day);
+    db.prepare('INSERT INTO life_pool(id,day,daily_limit) VALUES(1,?,4)').run(getLocalDateKey());
   }
 }

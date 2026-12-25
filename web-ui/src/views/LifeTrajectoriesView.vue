@@ -56,8 +56,7 @@
       </Transition>
       <span v-if="loading && !data && !failed" class="waiting" role="status">正在翻阅…</span>
     </div>
-    <LifeJournalSettings v-if="budget" v-model="settings" :budget="budget" :enabled-count="enabledCount"
-      :sound-enabled="soundEnabled" :saving="saving" @save="saveSettings" />
+    <LifeJournalSettings v-if="budget" v-model="settings" :budget="budget" :saving="saving" @save="saveSettings" />
     <Teleport to="body">
       <div v-if="preview.visible" style="--vel-z-index: 14000">
         <ImageLightbox :visible="preview.visible" :imgs="preview.images" :index="preview.index"
@@ -91,7 +90,7 @@ const desk = ref(null)
 const switchingTo = ref(null)
 const openAt = ref(null)
 const transitionName = ref('turn')
-const { soundEnabled, prepareSound, playSound } = useLifeJournalSounds()
+const { prepareSound, playSound } = useLifeJournalSounds()
 const settings = ref(false)
 const calendar = ref(false)
 const data = ref(null)
@@ -314,12 +313,10 @@ async function save(request) {
   } finally { saving.value = false }
 }
 
-async function saveSettings(limit, autoPhotos, sound) {
-  const budgetChanged = limit !== budget.value.limit || autoPhotos !== budget.value.photos?.enabled
-  if (budgetChanged && !await save(() => setLifeTracksBudget(limit, autoPhotos))) return
-  soundEnabled.value = sound
+async function saveSettings(limit) {
+  if (!await save(() => setLifeTracksBudget(limit))) return
   settings.value = false
-  toast(budgetChanged && !limit ? '已暂停记录，已有经历和照片会保留' : '已保存轨迹设置', 'success')
+  toast(!limit ? '已暂停记录，已有经历和照片会保留' : '已保存轨迹设置', 'success')
 }
 
 function view(images, index) {

@@ -18,6 +18,7 @@ import { cycleContext, cycleDraft, cycleRules } from './lifeTrajectories/planner
 import { publishCycle } from './lifeTrajectories/cycle.js';
 import { config } from '../config.js';
 import { formatDateWithWeekday, getLocalDateKey } from '../utils/localDate.js';
+import { parseModelJsonObject } from '../utils/llmJson.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { reapplyActiveEventSchedule, reserveEventTime } from './eventSchedule.js';
 import { buildOutfitAnnotateLayer, buildOutfitAnnotation } from './outfitScene.js';
@@ -80,6 +81,7 @@ async function generateScheduleImpl(character, direction, options = {}) {
     try { life = cycleContext(db, character, scheduleDate, options.persist === false); }
     catch (err) { console.warn('[life] context skipped', character.id, err.name); }
   }
+  const planNew = !!life && !life.continuing;
   const cohabitation = options.cohabitation || (options.persist === false && !options.resident ? { room: null, events: [] } : publishedCohabitationContext(db, character.id));
   const confirmedEvents = [];
   const proposedEvents = [];
@@ -109,7 +111,7 @@ async function generateScheduleImpl(character, direction, options = {}) {
   // ── 角色人格（去除外观段，保留完整性格、口吻与语录）──
   const personaMsg = `${persona}
 
-以上人格是辨认角色性格、说话口癖、情绪反应与表达习惯的核心依据——编写生活轨迹的标题与手账随记时，必须直接沿用其中「你的性格」「你的口吻」「你的语录」的腔调与用词习惯。同时<world_setting>是世界观的最高优先级：原设身份、职业、组织、地点与经历不直接照搬，日程中的职业、地点、活动与作息由当前<world_setting>重新定义并与之强相关。`;
+以上人格是辨认角色性格、说话口癖、情绪反应与表达习惯的核心依据${planNew ? '——编写生活轨迹小标题时，必须直接沿用其中「你的性格」「你的口吻」「你的语录」的腔调、脾气与用词习惯，像便利贴或手账页眉随手写下的半句话、念头或吐槽，禁止书面概括。' : '。'}同时<world_setting>是世界观的最高优先级：原设身份、职业、组织、地点与经历不直接照搬，日程中的职业、地点、活动与作息由当前<world_setting>重新定义并与之强相关。`;
 
   // ── 日程生成指令 ──
   const scheduleInst = `你是一个日程编排助手。在<world_setting>的影响下生成职业，基于角色的职业和人格，生成该角色典型一天的完整日程。
@@ -154,12 +156,12 @@ async function generateScheduleImpl(character, direction, options = {}) {
 带居室的睡眠条目完整示例：{"startTime":"23:00","endTime":"07:00","activity":"就寝","location":"输入中的居室原名","replyDelay":-1,"tags":["睡眠"],"description":"放松肩膀躺进柔软被褥，伴着窗外渐渐安静的夜色沉入安稳的睡眠。","sleepAtHome":true}。sleepAtHome必须为布尔值，不能用字符串；location必须替换为实际地点。
 
 ## 输出格式
-输出一个 JSON 对象，${life ? '其中' : '外层'} key 为 "activities"，值为活动数组。通常8~15个活动，可按共同活动和实际作息增减，不设条数硬上限；按时间顺序覆盖完整24小时。
+输出一个 JSON 对象，${planNew ? '其中' : '外层'} key 为 "activities"，值为活动数组。通常8~15个活动，可按共同活动和实际作息增减，不设条数硬上限；按时间顺序覆盖完整24小时。
 **绝对不允许出现时间空档**：上一个活动的 endTime 必须等于下一个活动的 startTime，
 不留任何空白分钟。所有时间必须被完整覆盖。如果日程从 03:00 开始，
 那么 00:00~03:00 也必须有一个活动覆盖（可以是睡眠或深夜活动）。
 
-${life ? `activities 中每项均为对象，下列字段必填。startTime 和 endTime 是 24 小时制 HH:mm 字符串。activity 是有上下文的简短活动名，location 是具体地点，两者都是非空字符串。replyDelay 是数字，睡眠填 -1，其他填 0。tags 是符合活动内容的非空标签字符串数组。description 是 26～52 字的动作描述，省略主语或使用角色名，不出现“我”“你”“她”“他”，不得只写标点。另有着装字段要求时一并遵守。
+${planNew ? `activities 中每项均为对象，下列字段必填。startTime 和 endTime 是 24 小时制 HH:mm 字符串。activity 是有上下文的简短活动名，location 是具体地点，两者都是非空字符串。replyDelay 是数字，睡眠填 -1，其他填 0。tags 是符合活动内容的非空标签字符串数组。description 是 26～52 字的动作描述，省略主语或使用角色名，不出现“我”“你”“她”“他”，不得只写标点。另有着装字段要求时一并遵守。
 
 ${cycleRules}` : `每个活动对象格式（description 必填，26-52 字，禁止空字符串或只写标点）：
 {
@@ -206,10 +208,12 @@ ${direction}**
     `日程生效日期为 ${formatDateWithWeekday(scheduleDate)}。`,
     worldSetting && '请遵循 <world_setting> 中的世界观设定。角色设定与世界观冲突时，以世界观为准，日程内容必须体现该世界观。',
     directionMsg,
-    life && `现在是本地时间 ${new Date().toTimeString().slice(0, 5)}。本轮共 ${life.days} 天。先保证完整日程，再为角色本人空闲时真正想做的事情写 lifePlan。
+    life?.continuing && `现在是本地时间 ${new Date().toTimeString().slice(0, 5)}。这份作息将沿用 ${life.days} 天。已有生活计划，只生成顶层仅含 activities 的日程对象，不另拟计划或标题。
+优先保留工作、用餐、睡眠和约定。尽量按已有计划的地点原名和所需时长，在尚未开始的时段安排连续的单人自由活动，活动名用“自由活动”，tags 包含“休闲”，replyDelay 为 0。描述只写一般休闲，不把计划的具体内容、标题或结果写进作息。没有合适空档就留待以后，不要挤占其他安排。`,
+    planNew && `现在是本地时间 ${new Date().toTimeString().slice(0, 5)}。本轮共 ${life.days} 天。先保证完整日程，再为角色本人空闲时真正想做的事情写 lifePlan。
 只选择个人兴趣和闲暇消遣。日程中已有的职责、课程、训练、例行仪式、身体状态和洗漱起居不作为手账主题。请在 activities 中找一段尚未开始、无人同行的自由活动（带“休闲”标签），slot 原样引用其 startTime；如有需要，可在 activities 里在不同时间或地点留出 1～2 段单人休闲空档，方便跨天换场。后几天沿用同一份日程，可以继续用这段空档。当天无空可从次日开始，全程没有合适空档才填 null。
-每步的 activity 写成随手贴在页头的半句话、念头或吐槽（如“弄了一晚上还是这样”“怎么又焦了一边”“风有点大，线压住了。”），不必凑完整长句；description 用第三人称/省略主语简短交代日程；entry 用约 55～130 字的第一人称随记，直接从当下最在意的事或念头开口、写完就停，照着角色卡的口癖与脾气说话——烦就直说烦、懒就直说懒、得意就直说得意，不铺背景、不写收尾小结、不强求体面反转或抒情散文。单独一天也有看头。跨天要有新体验，不把一件很快能做完的事拆成几天。
-选题前先看空档有多长，贴合该时段的 location 与当前世界观设定。除下厨、手工外，也多写吃喝采买、逛街透气、追剧打游戏、处理生活小麻烦等鲜活日常；写出过程中做了哪些取舍和实际动作，别让整晚只剩察看细节、对着空气犹豫或发呆。不要在文字里另编换装或前后日程。练习经过应同时适用于两种可能的结果。`,
+每步只做规划。activity 写成随手贴在页头的半句话、念头、吐槽或感叹（如“突然好想吃千层！”“算了还是起来收拾一下”“风有点大，线压住了。”），不必凑完整长句，禁止“翻XX”“挑XX”“做XX”“在XX干嘛”式书面概括，也不剧透结果；description 用第三人称或省略主语简短交代打算。不要预写手账、实际经过或感想，不把候选结果写进标题或日程。跨天要有新打算，不把很快能做完的事拆成几天。
+选题前先看空档有多长，贴合该时段的 location 与当前世界观设定。除下厨、手工外，也多写吃喝采买、逛街透气、追剧打游戏、处理生活小麻烦等鲜活日常；说明准备做哪些具体动作，别让整晚只剩察看细节、对着空气犹豫或发呆。不要在文字里另编换装或前后日程。练习计划应同时适用于两种可能的结果。`,
     `请结合当天是星期几以及角色的职业和作息，为 ${character.display_name} 生成完整的当日日程安排，只输出规定的 JSON 对象。`,
   ].filter(Boolean).join('\n\n');
   msgs.push({ role: 'user', content: triggerContent });
@@ -230,7 +234,7 @@ ${direction}**
       if (validationError) attemptMsgs.at(-1).content += `\n上次日程校验失败：${validationError}，请修正时间安排。`;
       const messages = !prepared ? attemptMsgs : validationError ? await prepared.reapply(attemptMsgs) : prepared.messages;
       rawResult = await (options.chat || chatSync)(messages, {
-        temperature: life ? 0.7 : 0.5,
+        temperature: planNew ? 0.7 : 0.5,
         response_format: { type: 'json_object' },
         ...route, label: `schedule-gen:${character.display_name}`,
         ...(config.features.scheduleDisableThinking
@@ -247,7 +251,7 @@ ${direction}**
         if (cohabitation.room) schedule = schedule.map(a => a.replyDelay === -1 ? { ...a, residence: cohabitation.room } : a);
         assertCompleteDay(schedule);
         prepared?.commit();
-        const lifeDraft = cycleDraft(db, life, rawResult, schedule);
+        const lifeDraft = planNew ? cycleDraft(db, life, rawResult, schedule) : null;
         const json = JSON.stringify(schedule);
         // 系统角色（天使）复用生成与校验，但由自己的存储负责，不混入普通居民表。
         if (options.persist === false) return { schedule_json: json, version: 1, lifeDraft };
@@ -278,7 +282,7 @@ export function parseAndValidateSchedule(raw, displayName) {
   // 优先尝试完整 JSON 解析（兼容 json_object 模式的 {"activities":[...]} 和旧格式 [...]）
   const trimmed = raw.trim();
   try {
-    const parsed = JSON.parse(trimmed);
+    const parsed = trimmed.startsWith('[') ? JSON.parse(trimmed) : parseModelJsonObject(trimmed);
     activities = Array.isArray(parsed) ? parsed : (parsed.activities || null);
   } catch {
     // lifePlan 位于完整活动数组之后。尾部截断时只抢救完整的 activities，不让附加计划触发重试。
@@ -367,6 +371,7 @@ export function parseAndValidateSchedule(raw, displayName) {
   for (const act of activities) {
     delete act.lifeStep;
     delete act.lifePlan;
+    delete act.entry;
     delete act.outcomes;
     act.tags = normalizeTags(act.tags);
     act.description = String(act.description).trim();

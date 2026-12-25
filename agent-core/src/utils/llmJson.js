@@ -34,3 +34,20 @@ export function extractFirstJson(text) {
   }
   return null;
 }
+
+// 只容忍模型回复的包装和转义瑕疵。不能把列表、截断对象或多个答案拼成一份结果。
+export function parseModelJsonObject(raw) {
+  const text = raw.trim().replace(/^<think>[\s\S]*?<\/think>\s*/i, '');
+  if (text.startsWith('{') && text.endsWith('}')) {
+    try { return JSON.parse(text); } catch { /* 仅在标准解析失败后尝试修复 */ }
+  }
+  const json = extractFirstJson(text);
+  if (!json) throw new SyntaxError('缺少完整的 JSON 对象');
+  const start = text.indexOf('{');
+  if (text.startsWith('"') || text.slice(0, start).includes('[') || /[{}\[\]]/.test(text.slice(start + json.length))) {
+    throw new SyntaxError('需要单个 JSON 对象');
+  }
+  // 跳过整个字符串，避免改动正文中的 “,}” 或 “,]”。
+  const cleaned = json.replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, token => token === ',' ? '' : token);
+  return parseJsonWithRepair(cleaned);
+}

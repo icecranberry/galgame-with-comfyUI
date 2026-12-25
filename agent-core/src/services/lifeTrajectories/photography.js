@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../../config.js';
 import { getGlobalRule, getSystemRulesWithWorld, getWorldSetting } from '../../db/worldRepository.js';
 import { getWorldIntegrationRule } from '../../builtinRules.js';
+import { parseModelJsonObject } from '../../utils/llmJson.js';
 import { photoPersona } from './appearance.js';
 import { scheduleCastImageOptions } from '../scheduleParticipants.js';
 import { chatSync } from '../lorebook/runtime.js';
@@ -50,7 +51,7 @@ export function isPhotographing(stepId) { return active.has(stepId); }
 
 export function parseLifePhotoPrompt(raw) {
   let prompt = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  if (prompt.startsWith('{')) prompt = JSON.parse(prompt).prompt;
+  if (prompt.startsWith('{')) prompt = parseModelJsonObject(prompt).prompt;
   if (typeof prompt !== 'string' || prompt.trim().length < 5) throw new Error('没有得到可用的取景描述');
   // 本地模型偶尔循环数千次后从头续写。优先保留重新起笔的完整描述，避免重复词挤掉画面主体。
   const loop = /\b((?:[a-z'-]+[ ,]+){1,8}?)\1{5,}/i.exec(prompt);

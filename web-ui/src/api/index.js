@@ -209,8 +209,8 @@ export function markLifeTracksRead(through) {
   return request('/characters/life-tracks/mark-read', { method: 'POST', body: { through } })
 }
 
-export function setLifeTracksBudget(limit, autoPhotos) {
-  return request('/characters/life-tracks/budget', { method: 'PUT', body: { limit, autoPhotos } })
+export function setLifeTracksBudget(limit) {
+  return request('/characters/life-tracks/budget', { method: 'PUT', body: { limit } })
 }
 
 // 批量开关全体角色的日程生成（「全量省 token」入口）

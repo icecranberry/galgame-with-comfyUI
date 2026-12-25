@@ -1,26 +1,29 @@
 import { getLocalDateKey } from '../../utils/localDate.js';
 
-export const LIMITS = [0, 4, 8, 16, 32, 64];
+export const LIMITS = [1, 2, 4, 8, 16];
 
-// 兼容旧存档中的拍照档位。0 为手动，其余全部按每条经历自动拍摄。
-export function autoPhotosEnabled(db) {
-  return db.prepare('SELECT photo_limit FROM life_pool WHERE id=1').pluck().get() > 0;
-}
-
-export function photoBudget(db, day = getLocalDateKey()) {
-  const used = db.prepare('SELECT COUNT(*) FROM life_photo_attempts WHERE day=?').pluck().get(day);
-  return { enabled: autoPhotosEnabled(db), used };
-}
-
+// 以活动所属的本地日计数。安排即占位，结算、重试、拍照不重复计数，失效时释放。
 export function budget(db, day = getLocalDateKey()) {
-  const row = db.prepare('SELECT daily_limit,day,used FROM life_pool WHERE id=1').get();
-  return { limit: row.daily_limit, used: row.day === day ? row.used : 0 };
+  const row = db.prepare(`SELECT enabled,daily_limit,
+    (SELECT COUNT(*) FROM life_steps WHERE day=? AND status!='invalid') AS used
+    FROM life_pool WHERE id=1`).get(day);
+  return { limit: row.enabled ? row.daily_limit : 0, dailyLimit: row.daily_limit, used: row.used };
 }
 
-// 只有重要转折会领取额外模型额度，与角色工作锁处于同一个 IMMEDIATE 事务。
-export function claimDecision(db, day) {
-  const pool = budget(db, day);
-  if (pool.used >= pool.limit) return false;
-  db.prepare('UPDATE life_pool SET day=?,used=?,plans=0,next_plan_ms=0 WHERE id=1').run(day, pool.used + 1);
-  return true;
+// 每位角色只抽一个指数分布的排序值，按从小到大取即为按权重无放回抽选。
+// 先排出完整顺序，前面的角色没有合适空档时可直接顺延。只看已结算的活动日。
+export function weightedLifeOrder(db, ids, day, random = Math.random) {
+  if (ids.length < 2) return ids;
+  const rows = db.prepare(`SELECT j.value AS id, a.since_ms,
+      (SELECT s.day FROM life_steps s WHERE s.character_id=j.value AND s.status='settled'
+        AND s.day<=? ORDER BY s.day DESC LIMIT 1) AS last_day
+    FROM json_each(?) j LEFT JOIN life_actors a ON a.character_id=j.value`).all(day, JSON.stringify(ids));
+  const today = Date.parse(day);
+  return rows.map(({ id, last_day, since_ms }) => {
+    // 从未记录的角色以一周起步，再累计启用后的等待天数。日期键相减不受夏令时影响。
+    const from = last_day || (since_ms ? getLocalDateKey(new Date(since_ms)) : day);
+    const days = Math.max(0, (today - Date.parse(from)) / 86400000);
+    const weight = last_day ? Math.max(1, days) : 7 + days;
+    return { id, rank: -Math.log1p(-random()) / weight };
+  }).sort((a, b) => a.rank - b.rank).map(row => row.id);
 }

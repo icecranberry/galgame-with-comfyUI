@@ -1,6 +1,6 @@
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { imageUrlExists } from '../imagePaths.js';
-import { budget, LIMITS, photoBudget } from './budget.js';
+import { budget, LIMITS } from './budget.js';
 import { running } from './repository.js';
 import { boundActivity, daily } from './schedule.js';
 
@@ -55,7 +55,7 @@ function entries(db, rows, time) {
   return rows.map(row => {
     const activity = JSON.parse(row.activity);
     const phase = time < row.start_ms ? 'planned' : time < row.end_ms ? 'ongoing'
-      : row.status === 'scheduled' ? 'checking' : 'past';
+      : row.status === 'settled' ? 'past' : 'checking';
     const settled = phase === 'past' && row.status === 'settled' && row.settled_ms <= time;
     return {
       characterId: row.character_id, day: row.day, phase,
@@ -73,7 +73,7 @@ function entries(db, rows, time) {
 function journalState(db, day, available) {
   const pool = budget(db, day);
   const disabled = db.prepare('SELECT character_id FROM life_actors WHERE enabled=0').pluck().all();
-  return { day, available, disabled, budget: { used: pool.used, limit: pool.limit, limits: LIMITS, photos: photoBudget(db, day) } };
+  return { day, available, disabled, budget: { ...pool, limits: LIMITS } };
 }
 
 // 每人每天最多一步，一次取完整月份。跨月箭头直接找最近的一条，不用逐月下载空页。

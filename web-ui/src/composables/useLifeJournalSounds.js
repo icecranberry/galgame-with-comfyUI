@@ -1,19 +1,16 @@
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount } from 'vue'
 
 // 开合为真书录音，换本与翻页沿用原混音。每段 400ms，来源见 life-journal.LICENSE.txt。
 const url = new URL('../assets/sounds/life-journal.wav', import.meta.url).href
 const offsets = { open: 0, close: 0.4, slide: 0.8, page: 1.2 }
-const preference = 'linshe_life_journal_sound'
 
 export function useLifeJournalSounds() {
-  const soundEnabled = ref(true)
-  try { soundEnabled.value = localStorage.getItem(preference) !== 'off' } catch { /* 仅在本页保留 */ }
   let context, recording, playing
   let request = 0
 
   // 在头像或翻月手势内解锁，等相应数据到达才播放。
   function prepareSound() {
-    if (!soundEnabled.value || document.hidden) return
+    if (document.hidden) return
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext
       if (!AudioContext) return
@@ -35,7 +32,7 @@ export function useLifeJournalSounds() {
   }
 
   async function playSound(action, direction = 0) {
-    if (!soundEnabled.value || document.hidden) return
+    if (document.hidden) return
     const token = ++request
     const started = performance.now()
     prepareSound()
@@ -66,16 +63,9 @@ export function useLifeJournalSounds() {
     } catch { /* 音效播放失败不影响手账切换。 */ }
   }
 
-  watch(soundEnabled, enabled => {
-    if (!enabled) {
-      ++request
-      stopSound()
-    }
-    try { localStorage.setItem(preference, enabled ? 'on' : 'off') } catch { /* 存储受限 */ }
-  })
   onBeforeUnmount(() => {
     ++request
     context?.close().catch(() => {})
   })
-  return { soundEnabled, prepareSound, playSound }
+  return { prepareSound, playSound }
 }

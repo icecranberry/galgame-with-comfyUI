@@ -2,11 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../../config.js';
 import { getLocalDateKey } from '../../utils/localDate.js';
 import { boundActivity, daily, invalidateStep } from './schedule.js';
-import { autoPhotosEnabled } from './budget.js';
 
 export function running(db) {
   return config.features.schedule !== false && process.env.FEATURE_LIFE_TRACKS !== 'false' &&
-    db.prepare('SELECT daily_limit FROM life_pool WHERE id=1').pluck().get() > 0;
+    db.prepare('SELECT enabled FROM life_pool WHERE id=1').pluck().get() > 0;
 }
 
 export function actor(db, id) {
@@ -23,13 +22,14 @@ export function resetActor(db, id, now, reason, { clear = false } = {}) {
   if (step?.status === 'confirmed' && !clear) {
     // 已经核实过整段日程。停用时不等待模型，也不抹掉发生过的尝试。
     const track = db.prepare('SELECT * FROM life_tracks WHERE id=?').get(step.track_id);
-    saveOutcome(db, { step, track }, { state: 'active', effect: 'attempt', share: 'internal',
+    const frozen = JSON.parse(step.resolution || '{}').pendingOutcome;
+    saveOutcome(db, { step, track }, frozen || { state: 'active', effect: 'attempt', share: 'internal',
       fact: '尝试了「' + JSON.parse(step.activity).activity + '」，效果未定。', next: '', reviewDays: 1 }, now);
   } else if (step) changed = invalidateStep(db, step, now, reason);
   db.prepare('DELETE FROM life_cycles WHERE character_id=?').run(id);
   db.prepare('UPDATE life_steps SET photo_pending=0 WHERE character_id=? AND photo_pending=1').run(id);
   if (clear) db.prepare('DELETE FROM life_tracks WHERE character_id=?').run(id);
-  // 代次在停用、清空或重新启用时变更。即使重新启用，也不能重置当天的费用额度。
+  // 代次在停用、清空或重新启用时变更。重新启用不重置当天的转折重试次数。
   db.prepare(`UPDATE life_actors SET generation=?,since_ms=?,lease=NULL,lease_until=0,check_ms=0
     WHERE character_id=?`).run(randomUUID(), now, id);
   return changed;
@@ -56,12 +56,14 @@ export function shiftDay(now, days) {
   return getLocalDateKey(date);
 }
 
-export function interestHints(db, id) {
+export function interestHints(db, id, sources = null) {
   // 只读本人仍有效的非私密兴趣类别。原话、关系和其他角色资料不传给日程或生图。
   if (!config.features.memory) return [];
+  // 续用时按原始来源核实，不能因为出现了更新的兴趣、挤出选题窗口就丢掉未完成的计划。
   const rows = db.prepare(`SELECT memory_id, judgment FROM memory_fragments
     WHERE conversation_id=? AND subject='character' AND status='active' AND memory_type IN ('knowledge','skill')
-    ORDER BY id DESC LIMIT 24`).all('char_' + id);
+      ${sources ? 'AND memory_id IN (SELECT value FROM json_each(?))' : ''}
+    ORDER BY id DESC LIMIT 24`).all('char_' + id, ...(sources ? [JSON.stringify(sources)] : []));
   const labels = new Set();
   const hints = [];
   for (const row of rows) {
@@ -87,6 +89,34 @@ export function removeMissingSources(db, id, now) {
   db.prepare('DELETE FROM life_cycles WHERE character_id=? AND track_id=?').run(id, step.track_id);
   db.prepare("DELETE FROM life_tracks WHERE id=? AND fact=''").run(step.track_id);
   return changed;
+}
+
+export function currentTrack(db, id, trackId) {
+  return db.prepare(`SELECT * FROM life_tracks WHERE character_id=? AND id=? AND ended_ms IS NULL`)
+    .get(id, trackId);
+}
+
+export function sourcesValid(db, id, draft) {
+  if (!draft.sources.length) return true;
+  const active = new Set(interestHints(db, id, draft.sources).map(h => h.source));
+  return draft.sources.every(source => active.has(source));
+}
+
+function nextPlanStep(cycle, plan) {
+  const stage = plan.steps.find(s => s.day > cycle.completed_stage)?.day;
+  return plan.steps.find(s => s.day === stage && (s.after === 'any' || s.after === (cycle.last_effect || 'first')));
+}
+
+// 生命周期由实际结算决定。旧日程过期、当天没有空档或名额用尽都不代表计划完成。
+export function unfinishedPlan(db, id) {
+  const cycle = db.prepare('SELECT * FROM life_cycles WHERE character_id=?').get(id);
+  if (!cycle) return null;
+  const plan = JSON.parse(cycle.plan_json);
+  const step = nextPlanStep(cycle, plan);
+  if (!step || !sourcesValid(db, id, plan)) return null;
+  const track = cycle.track_id ? currentTrack(db, id, cycle.track_id) : null;
+  if (cycle.track_id && (!track || (!cycle.completed_stage && track.version !== plan.version))) return null;
+  return { cycle, plan, step, track };
 }
 
 export function planningContext(db, id, day) {
@@ -123,24 +153,35 @@ export function savePlan(db, ctx, plan, now) {
   return updated;
 }
 
-export function saveOutcome(db, ctx, result, now) {
+export function saveOutcome(db, ctx, result, now, entry = '') {
   const terminal = ['completed', 'abandoned'].includes(result.state);
-  const queuePhoto = autoPhotosEnabled(db) && config.features.imageGenMode !== 'off';
-  const changed = db.prepare(`UPDATE life_steps SET status='settled',effect=?,fact=?,share=?,settled_ms=?,
+  const queuePhoto = !!entry && config.features.imageGenMode !== 'off';
+  // 未结算的旧步骤可能带预写正文。只发布这次事后生成的内容。
+  const resolution = JSON.parse(ctx.step.resolution || '{}');
+  delete resolution.pendingOutcome;
+  delete resolution.journalFailures;
+  resolution.entry = entry;
+  const changed = db.prepare(`UPDATE life_steps SET status='settled',effect=?,fact=?,share=?,settled_ms=?,resolution=?,
     photo_pending=(? AND NOT EXISTS(SELECT 1 FROM life_links l
       WHERE l.step_id=life_steps.id AND l.source IN ('peek','auto_photo')))
-    WHERE id=? AND status='confirmed'`).run(result.effect, result.fact, result.share, now, Number(queuePhoto), ctx.step.id);
+    WHERE id=? AND status='confirmed'`).run(result.effect, result.fact, result.share, now, JSON.stringify(resolution), Number(queuePhoto), ctx.step.id);
   if (!changed.changes) throw new Error('stale result');
   const saved = db.prepare(`UPDATE life_tracks SET state=?,fact=?,intention=?,review_day=?,changed_ms=?,ended_ms=?,
     version=version+1 WHERE id=? AND version=?`)
     .run(result.state, result.fact, result.next, shiftDay(now, result.reviewDays), now,
       terminal ? now : null, ctx.track.id, ctx.track.version);
   if (!saved.changes) throw new Error('stale track');
-  if (ctx.step.resolution) {
-    const { cycleId, stage } = JSON.parse(ctx.step.resolution);
+  if (resolution.cycleId) {
+    const { cycleId, stage } = resolution;
     // 上一轮迟到的结果不得推进新一轮的指针。
-    db.prepare(`UPDATE life_cycles SET completed_stage=?,last_effect=?
-      WHERE cycle_id=? AND track_id=? AND completed_stage<?`)
-      .run(stage, result.effect, cycleId, ctx.track.id, stage);
+    const cycle = db.prepare(`UPDATE life_cycles SET completed_stage=?,last_effect=?
+      WHERE cycle_id=? AND track_id=? AND completed_stage<? RETURNING plan_json,completed_stage,last_effect`)
+      .get(stage, result.effect, cycleId, ctx.track.id, stage);
+    if (cycle) {
+      // 已经没有可走的分支就等下一次日程发布，不让后台继续反复尝试。
+      if (terminal || !nextPlanStep(cycle, JSON.parse(cycle.plan_json))) {
+        db.prepare('DELETE FROM life_cycles WHERE cycle_id=?').run(cycleId);
+      }
+    }
   }
 }

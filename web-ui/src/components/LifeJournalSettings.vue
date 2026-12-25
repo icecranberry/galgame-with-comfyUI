@@ -13,73 +13,27 @@
         </svg>
         <div class="master-copy">
           <h4>记录大家的生活</h4>
-          <p>{{ running ? '让角色在空闲时做点自己喜欢的事。' : '暂停期间，仍能翻看以前的经历和照片。' }}</p>
+          <p>{{ running ? '越久没记录，越容易被抽中。每人每天最多一条。' : '暂停期间，仍能翻看以前的经历和照片。' }}</p>
         </div>
         <linshe-switch v-model="running" aria-label="记录大家的生活" :disabled="saving" />
       </div>
       <Transition name="detail" mode="out-in">
-        <section v-if="running" key="active" class="turns">
-          <h4>遇到重要转折时</h4>
-          <linshe-tabs :model-value="preset" :options="presets" :disabled="saving" aria-label="转折记录的丰富程度" @update:model-value="choosePreset">
-            <template #option="{ option }">
-              <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true">
-                <path d="M10 18V9q1-6 8-6-1 7-8 7" />
-                <path v-if="option.value >= 8" d="M10 14Q3 14 2 7q7 0 8 7" />
-                <path v-if="option.value >= 16" d="M10 8Q5 7 6 2q5 1 4 6" />
-              </svg>
-              <span class="preset-name">{{ option.label }}</span>
-            </template>
-          </linshe-tabs>
-          <Transition name="detail" mode="out-in">
-            <p :key="preset" class="explanation">{{ explanation }}</p>
-          </Transition>
-          <div class="usage">
-            <linshe-button variant="link" size="sm" tone="muted" :aria-expanded="expanded" @click="expanded = !expanded">
-              用量详情
-              <svg :class="{ rotated: expanded }" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5" /></svg>
-            </linshe-button>
-            <Transition name="detail">
-              <div v-if="expanded" class="numbers">
-                <div class="usage-line">
-                  <span>已开启 <strong>{{ enabledCount }}</strong> 人</span>
-                  <span>今天已用 <strong>{{ budget.used }}</strong> 次</span>
-                </div>
-                <span class="usage-label">全员每天最多细写几次转折</span>
-                <linshe-tabs v-model="limit" size="sm" :options="limits" :disabled="saving" aria-label="全员每天额外调用模型的次数上限" />
-                <p>次数用完后仍会记录尝试，日程和普通练习不受影响。</p>
-              </div>
-            </Transition>
+        <section v-if="running" key="active" class="limit">
+          <div class="limit-heading">
+            <h4>每日记录上限</h4>
+            <span>今天已安排 <strong>{{ budget.used }}</strong> 条</span>
           </div>
-          <section v-if="budget.photos" class="turns">
-            <div class="master">
-              <div class="master-copy">
-                <h4>自动拍生活照</h4>
-                <p>{{ autoPhotos ? '每段经历结束后都拍一张。已经拍过的就不再拍了。' : '只在你点「拍一张生活照」或「瞄一眼」时拍照。' }}</p>
-              </div>
-              <linshe-switch v-model="autoPhotos" :disabled="saving" aria-label="自动拍生活照" />
-            </div>
-            <Transition name="detail">
-              <div v-if="autoPhotos" class="usage-line usage">
-                <span>每张都会调用模型和生图服务</span>
-                <span>今天已发起 <strong>{{ budget.photos.used }}</strong> 次</span>
-              </div>
-            </Transition>
-          </section>
+          <linshe-tabs v-model="limit" size="sm" :options="limits" :disabled="saving" aria-label="全员每日记录上限" />
+          <Transition name="detail">
+            <p v-if="limit < budget.used" class="notice">只撤回还没开始的安排，已有记录会保留。</p>
+          </Transition>
         </section>
         <p v-else-if="original" key="pausing" class="warning">暂停会撤下大家还没开始的尝试。恢复后，角色会在下次生成日程时再做打算。</p>
       </Transition>
-      <div class="master turns">
-        <div class="master-copy">
-          <h4>手账音效</h4>
-          <p>在这台设备上播放开合、换本和翻页的声音。</p>
-        </div>
-        <linshe-switch v-model="sound" :disabled="saving" aria-label="手账音效" />
-      </div>
     </div>
     <template #footer>
-      <linshe-button variant="ghost" :disabled="saving" @click="open = false">取消</linshe-button>
       <linshe-button :variant="!running && original ? 'danger' : 'primary'" :loading="saving" :disabled="unchanged"
-        @click="emit('save', nextLimit, autoPhotos, sound)">{{ !running && original ? '暂停记录' : running && !original ? '恢复记录' : '保存' }}</linshe-button>
+        @click="emit('save', nextLimit)">{{ !running && original ? '暂停记录' : running && !original ? '恢复记录' : '保存' }}</linshe-button>
     </template>
   </linshe-modal>
 </template>
@@ -91,45 +45,21 @@ import LinsheModal from './ui/LinsheModal.vue'
 import LinsheSwitch from './ui/LinsheSwitch.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 
-const props = defineProps({ budget: { type: Object, required: true }, enabledCount: Number, saving: Boolean, soundEnabled: Boolean })
+const props = defineProps({ budget: { type: Object, required: true }, saving: Boolean })
 const emit = defineEmits(['save'])
 const open = defineModel({ type: Boolean })
 const running = ref(true)
-const expanded = ref(false)
-const limit = ref(8)
-const previous = ref(8)
+const limit = ref(4)
 const original = ref(0)
-const autoPhotos = ref(true)
-const sound = ref(true)
-const limits = computed(() => props.budget.limits.filter(n => n > 0).map(value => ({ label: value + ' 次', value })))
-const presets = [
-  { label: '精简', value: 4 },
-  { label: '适中', value: 8 },
-  { label: '丰富', value: 16 },
-]
-// 手动选过 32 或 64 次时保留精确值，打开设置或取消不会将它降回 16。
-const preset = computed(() => Math.min(16, limit.value))
-function choosePreset(value) {
-  if (value !== preset.value) limit.value = value
-}
+const limits = computed(() => props.budget.limits.map(value => ({ label: value + ' 条', value })))
 const nextLimit = computed(() => running.value ? limit.value : 0)
-const unchanged = computed(() => nextLimit.value === original.value &&
-  autoPhotos.value === props.budget.photos?.enabled && sound.value === props.soundEnabled)
-const explanation = computed(() => ({
-  4: '只为少数转折多写几笔，节省用量。平常的练习照常记录。',
-  8: '有些尝试会有后续。比如练琴时总是卡住，明天就试试放慢节拍。',
-  16: '让更多角色有机会记下这次尝试的结果和下一步打算，用量也会随之增加。',
-})[preset.value])
+const unchanged = computed(() => nextLimit.value === original.value)
 
-watch(() => props.budget.limit, value => { if (value) previous.value = value }, { immediate: true })
 watch(open, visible => {
   if (!visible) return
   original.value = props.budget.limit
-  autoPhotos.value = props.budget.photos?.enabled
-  sound.value = props.soundEnabled
-  running.value = props.budget.limit > 0
-  limit.value = props.budget.limit || previous.value
-  expanded.value = false
+  running.value = original.value > 0
+  limit.value = props.budget.dailyLimit ?? (original.value || 4)
 }, { immediate: true })
 </script>
 
@@ -141,18 +71,11 @@ watch(open, visible => {
 .preferences h4 { font-size: var(--fs-lg); font-weight: 700; line-height: 1.5; margin: 0; }
 .preferences p { color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.7; margin: 0; }
 .master-copy p { margin-top: 3px; }
-.turns, .preferences .warning { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--border); }
-.turns > h4 { margin-bottom: 12px; }
-.preset-name { margin-left: 5px; }
-.preferences .explanation { margin-top: 12px; min-height: 3.4em; color: color-mix(in srgb, var(--text-secondary) 70%, var(--text-primary)); }
-.usage { margin-top: 8px; }
-.usage svg { transition: transform var(--dur-interaction) var(--ease-standard); }
-.rotated { transform: rotate(180deg); }
-.numbers { display: grid; gap: 10px; padding-top: 8px; }
-.usage-line { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; font-size: var(--fs-base); }
-.usage-line strong { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
-.usage-label { font-size: var(--fs-base); color: var(--text-secondary); }
-.numbers p { font-size: var(--fs-base); }
+.limit, .preferences .warning { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--border); }
+.limit-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
+.limit-heading span { color: var(--text-secondary); font-size: var(--fs-base); }
+.limit-heading strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.preferences .notice { margin-top: 10px; font-size: var(--fs-base); }
 .detail-enter-active, .detail-leave-active { transition: opacity var(--dur-interaction) var(--ease-standard); }
 .detail-enter-from, .detail-leave-to { opacity: 0; }
 @media (max-width: 480px) {

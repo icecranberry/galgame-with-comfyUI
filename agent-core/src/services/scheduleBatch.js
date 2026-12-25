@@ -5,6 +5,7 @@ import { getLocalDateKey } from '../utils/localDate.js';
 import { listResidences, readCohabitationPlan, saveCohabitationPlan, readTemplate, saveAppliedResidences } from '../db/cohabitationRepository.js';
 import { enterScheduleBatch, isScheduleBatchRunning } from './scheduleGenerationLock.js';
 import { beforeSchedulePublish } from './lifeTrajectories/repository.js';
+import { weightedLifeOrder } from './lifeTrajectories/budget.js';
 import { publishCycle } from './lifeTrajectories/cycle.js';
 import { protectedScheduleActivities } from './scheduleProtection.js';
 export { protectedScheduleActivities };
@@ -45,9 +46,17 @@ export function getScheduleBatchStatus(db = getDb()) {
 
 export function cancelScheduleBatch() { if (active) active.cancelled = true; }
 
-function nextRefresh(now, random) {
+function shuffle(items, random) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+function nextRefresh(now, random, days) {
   const next = new Date(now);
-  next.setDate(next.getDate() + Math.max(1, Math.min(3, config.features.scheduleRefreshDays || 1)));
+  next.setDate(next.getDate() + days);
   next.setHours(0, 0, 0, 0);
   return sqlTime(new Date(next.getTime() + Math.floor(random() * 4 * 3600_000)));
 }
@@ -64,10 +73,7 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       if (resume && previous) direction = previous.direction;
       const characters = db.prepare(`SELECT * FROM characters ${kind === 'automatic' ? 'WHERE schedule_enabled=1' : ''} ORDER BY id`).all();
       if (!characters.length) throw Object.assign(new Error('没有需要生成日程的角色'), { status: 404 });
-      const rooms = listResidences(db);
-      for (let i = rooms.length - 1; i > 0; i--) {
-        const j = Math.floor(random() * (i + 1)); [rooms[i], rooms[j]] = [rooms[j], rooms[i]];
-      }
+      const rooms = shuffle(listResidences(db), random);
       const characterIds = characters.map(c => c.id);
       // 关闭自动重排的角色沿用旧模板；已经与这些角色确认的共同活动也继续履行。
       const frozenSchedules = kind === 'automatic' ? Object.fromEntries(db.prepare("SELECT id FROM characters WHERE schedule_enabled=0").all()
@@ -149,7 +155,8 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
     plan.events = reconciled.events;
     plan.adjustments = reconciled.adjustments;
     for (const adjustment of plan.adjustments) console.info(`[scheduleBatch] 共同活动协调 ${adjustment.sharedEventId} ${adjustment.from.join('-')} -> ${adjustment.to?.join('-') || '无共同空档，省略本轮提案'}`);
-    const next = nextRefresh(new Date(), random);
+    const days = Math.max(1, Math.min(3, config.features.scheduleRefreshDays || 1));
+    const next = nextRefresh(new Date(), random, days);
     try { db.transaction(() => {
       check();
       const freshFixed = protectedScheduleActivities(db, plan.characterIds, plan.date);
@@ -179,7 +186,11 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
       for (const id of plan.characterIds) assertCompleteDay(splitActual[id]);
       assertSharedActivities(splitActual, plan.events);
       for (const id of affectedIds) db.prepare('UPDATE daily_schedules SET schedule_json=? WHERE character_id=? AND schedule_date=?').run(JSON.stringify(splitActual[id]), id, plan.date);
-      for (const id of plan.characterIds) publishCycle(db, id, plan.date, plan.lifeDrafts?.[id]);
+      // 全部标题和正式日程就绪后按等待天数加权抽选，其余角色仍保存计划，后续按天参与抽选。
+      const publishedAt = new Date();
+      for (const id of weightedLifeOrder(db, plan.characterIds, plan.date, random)) {
+        publishCycle(db, id, plan.date, plan.lifeDrafts?.[id], publishedAt, days);
+      }
       plan.status = 'done'; plan.phase = 'done'; plan.drafts = {}; delete plan.lifeDrafts;
       saveCohabitationPlan(db, plan);
       saveAppliedResidences(db, plan.rooms);

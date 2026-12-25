@@ -489,15 +489,9 @@ router.get('/life-tracks', (req, res) => {
 
 router.put('/life-tracks/budget', (req, res) => {
   const limit = req.body?.limit;
-  let autoPhotos = req.body?.autoPhotos;
-  if (!LIMITS.includes(limit)) return res.status(400).json({ error: '每日额度无效' });
-  if (autoPhotos === undefined && req.body?.photoLimit !== undefined) {
-    if (![0,4,8,16,32].includes(req.body.photoLimit)) return res.status(400).json({ error: '生活照设置无效' });
-    autoPhotos = req.body.photoLimit > 0;
-  }
-  if (autoPhotos !== undefined && typeof autoPhotos !== 'boolean') return res.status(400).json({ error: '生活照开关无效' });
+  if (limit !== 0 && !LIMITS.includes(limit)) return res.status(400).json({ error: '每日记录上限无效' });
   const db = getDb();
-  setLifeLimit(db, limit, autoPhotos);
+  setLifeLimit(db, limit);
   res.json({ limit, available: lifeRunning(db) });
 });
 

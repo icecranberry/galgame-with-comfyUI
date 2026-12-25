@@ -4,12 +4,11 @@ import { isImageProviderUnavailable } from '../imageServiceHealth.js';
 import { broadcast } from '../unifiedStreamBus.js';
 import { assertScheduleIdle } from '../scheduleGenerationLock.js';
 import { running } from './repository.js';
-import { autoPhotosEnabled } from './budget.js';
 import { settledPhotoContext } from './context.js';
 import { captureLifePhoto, isPhotographing } from './photography.js';
 
 function available(db) {
-  return running(db) && autoPhotosEnabled(db) && config.features.imageGenMode !== 'off' && !isImageProviderUnavailable();
+  return running(db) && config.features.imageGenMode !== 'off' && !isImageProviderUnavailable();
 }
 
 const noPhoto = `NOT EXISTS (SELECT 1 FROM life_links l

@@ -39,11 +39,15 @@
             <span v-else-if="item.stars !== undefined" class="cartridge-stars">☆ {{ item.stars }}</span>
             <span v-else class="cartridge-windowbar__pixels" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
-          <div class="cartridge-art">
-            <img v-if="isOfficialTrpg(item)" class="cartridge-art__pixel" :src="diceArtwork" alt="">
+          <div class="cartridge-art" :class="{ 'cartridge-art--trpg': isOfficialTrpg(item), 'cartridge-art--life': isOfficialLife(item) }">
+            <template v-if="isOfficialTrpg(item)">
+              <TrpgTabletopCover />
+              <span v-if="showTrpgUpdate" class="cartridge-art__update"><GamePixelIcon name="star" />大型更新</span>
+              <span class="cartridge-art__stamp" aria-hidden="true">EVERY CHOICE MATTERS.</span>
+            </template>
+            <ParallelLifeCover v-else-if="isOfficialLife(item)" />
             <img v-else-if="coverFor(item)" :src="coverFor(item)" alt="">
             <span v-else class="cartridge-art__initial" aria-hidden="true">{{ item.name.slice(0, 1) }}</span>
-            <span v-if="isOfficialTrpg(item)" class="cartridge-art__stamp" aria-hidden="true">LET THE DICE DECIDE.</span>
             <GameNsfwRibbon v-if="item.nsfw === true" />
             <span v-else class="cartridge-art__corner" aria-hidden="true"></span>
           </div>
@@ -53,7 +57,7 @@
               <span v-if="isOfficialTrpg(item)">深夜</span>
               <strong>{{ isOfficialTrpg(item) ? '跑团局' : item.name }}<span class="cartridge-title__dot">.</span></strong>
             </h2>
-            <p v-if="isOfficialTrpg(item)"><span>关掉小镇的灯，和熟悉的人围坐一桌。</span><span>今晚你是守秘人，还是入局的调查员？</span></p>
+            <p v-if="isOfficialTrpg(item)"><span>他们会独自调查，也会向你隐瞒真相。</span><span>同一个故事，这一次会走向怎样的结局？</span></p>
             <p v-else-if="item.description">{{ item.description }}</p>
             <div class="cartridge-copy__bottom">
               <GameAction v-if="tab === 'installed'" variant="primary" compact :busy="busy === `update:${item.id}`" :disabled="!item.enabled || !item.compatible || !!busy" @click="openGame(item)">
@@ -138,7 +142,9 @@ import GameNsfwRibbon from '../games/components/GameNsfwRibbon.vue'
 import GamePixelIcon from '../games/components/GamePixelIcon.vue'
 import GameOverlay from '../games/components/GameOverlay.vue'
 import playgroundArtwork from '../games/assets/arcade-playground.svg'
-import diceArtwork from '../games/assets/pixel-dice.svg'
+import TrpgTabletopCover from '../games/components/TrpgTabletopCover.vue'
+import ParallelLifeCover from '../games/components/ParallelLifeCover.vue'
+import { hasSeenTabletop } from '../games/trpgUpdate.js'
 import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
 
@@ -163,9 +169,11 @@ const visibleGames = computed(() => {
 const installedById = computed(() => new Map(installed.value.map(game => [game.id, game])))
 const coverFor = item => item.coverUrl || (item.installStatus === 'installed' ? installedById.value.get(item.id)?.coverUrl : null)
 const isOfficialTrpg = game => game.source === 'official' && game.id === 'trpg-simulator'
+const isOfficialLife = game => game.source === 'official' && game.id === 'parallel-life'
+const showTrpgUpdate = !hasSeenTabletop()
 const subtitleFor = game => {
+  if (isOfficialTrpg(game)) return 'TRPG / 地图探索 × 剧情冒险'
   if (typeof game.subtitle === 'string' && game.subtitle.trim()) return game.subtitle.trim()
-  if (isOfficialTrpg(game)) return 'TRPG / 和角色一起冒险'
   if (Array.isArray(game.tags)) return game.tags.filter(t => t && t !== '官方').slice(0, 2).join(' / ')
   return ''
 }
@@ -347,15 +355,30 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 .cartridge-title__dot { color:#9478ba; }
 .cartridge-copy p { max-width:100%;font-size:13px;line-height:1.7;color:var(--game-dim);margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere; }
 .cartridge-copy p>span { display:block;text-wrap:pretty; }
+.cartridge-art--trpg + .cartridge-copy p>span { text-wrap:balance; }
 .cartridge-copy__bottom { margin-top:auto;padding-top:16px;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap; }
 .cartridge-copy__bottom>span { min-width:0;font-size:11px;color:var(--game-dim);overflow-wrap:anywhere; }
 .cartridge-copy__bottom i { font-style:normal;color:#aaa0b5;margin:0 3px; }
 .cartridge-copy__bottom a { color:var(--game-cream);font-size:12px;text-underline-offset:5px; }
 .cartridge-art { display:grid;place-items:center;aspect-ratio:16/9;position:relative;border-bottom:2px solid var(--game-line);background:#ece5f6;overflow:hidden; }
 .cartridge-art img { position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover; }
-.cartridge-art img.cartridge-art__pixel { object-fit:contain;image-rendering:pixelated; }
+.cartridge-art--trpg { background:#211b40;container-type:inline-size; }
+.cartridge-art__update {
+  position:absolute;top:8%;left:4%;display:flex;align-items:center;gap:5px;
+  padding:5px 9px;background:var(--game-acid);color:#352440;border:2px solid currentColor;
+  box-shadow:inset 0 2px #fff4b3,inset 0 -2px #efa33f,3px 3px #191331;
+  font-size:clamp(12px,3.8cqw,16px);font-weight:900;line-height:1.25;letter-spacing:1px;
+  transform:rotate(-5deg);
+}
+.cartridge-art__update svg { width:1em;height:1em; }
+@container (max-width:310px) {
+  .cartridge-art__update { top:6%;gap:3px;padding:4px 6px;letter-spacing:0; }
+}
+@container (max-width:270px) {
+  .cartridge-art__update svg { display:none; }
+}
 .cartridge-art__initial { color:var(--game-line);font-size:clamp(58px,8vw,104px);font-weight:900;text-shadow:4px 4px 0 #d1c3e2; }
-.cartridge-art__stamp { position:absolute;bottom:7px;left:0;right:0;text-align:center;font:700 9px/1.6 ui-monospace,'Courier New',monospace;color:#6f5d8f;letter-spacing:1.5px; }
+.cartridge-art__stamp { position:absolute;bottom:2.5%;left:0;right:0;text-align:center;font:700 clamp(8px,2.6cqw,12px)/1 ui-monospace,'Courier New',monospace;color:#ffdf9f;letter-spacing:.18em; }
 .cartridge-art__corner { position:absolute;top:13px;right:13px;width:8px;height:8px;background:#fff9e9;box-shadow:-12px 0 0 #fff9e9,0 12px 0 #fff9e9; }
 .cartridge-stars { font:700 12px ui-monospace,monospace;color:#8c6725;white-space:nowrap; }
 .arcade-import-strip { margin-top:26px;display:flex;align-items:center;gap:18px;padding:20px 26px;background:#edf1e7;border:2px dashed #b4bea5; }
@@ -412,7 +435,7 @@ onMounted(async () => { loading.value = true; try { await reload() } catch (e) {
 @media(max-width:900px) { .arcade-room { width:calc(100% - 48px); }.arcade-topbar { padding:16px 24px; }.arcade-topbar__actions { gap:6px; }.arcade-shelf { grid-template-columns:repeat(2,minmax(0,1fr)); }.arcade-import-strip__copy { flex-direction:column;gap:2px; } }
 @media(max-width:600px) {
   .arcade-shelf { grid-template-columns:minmax(0,1fr);gap:16px; }
-  .cartridge-art { max-height:210px; }
+  .cartridge-art:not(.cartridge-art--trpg,.cartridge-art--life) { max-height:210px; }
   .arcade-toolbar__actions { gap:8px; }
   .arcade-toolbar__filters { gap:4px; }
   .arcade-toolbar__actions .game-action--quiet { padding-inline:8px; }

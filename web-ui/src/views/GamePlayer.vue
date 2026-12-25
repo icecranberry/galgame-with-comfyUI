@@ -31,6 +31,7 @@ import '../games/styles/game-ui.css'
 import { gameRequest } from '../api/games.js'
 import { catalogPrintRecord, catalogThumbnail } from '../games/holoPrintCache.js'
 import { createHoloArtworkLoader } from '../games/holoArtworkLoader.js'
+import { markTabletopSeen } from '../games/trpgUpdate.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { startUnifiedStream, stopUnifiedStream } from '../stores/unifiedStream.js'
 import { createClientRequestId } from '../utils/clientRequestId.js'
@@ -354,6 +355,7 @@ async function receive(event) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return
   const data = event.data
   if (data?.type === 'linshe:game:ready') {
+    if (isOfficialTrpg()) markTabletopSeen()
     holoArtwork.clear()
     abortTrpgRequests()
     cardTiltRequested.value = false
