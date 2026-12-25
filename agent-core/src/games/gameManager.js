@@ -14,6 +14,9 @@ import { velvetDossier, velvetRoster, velvetStandingProfile } from './velvetCast
 import { CHARACTER_IMAGE_IDENTITY_RULE } from '../builtinRules.js';
 import { buildUserImageCrossRefInfo, replaceAppearanceSection } from '../services/characterPersona.js';
 import { standingSlots } from '../services/expressionStandingAssets.js';
+import { listPackages, packageText, readTabletopPack } from './tabletopPackages.js';
+import { installCuratedTabletopPackage, tabletopCatalog } from './tabletopCatalog.js';
+import { createTabletopSeats } from './tabletopSeats.js';
 import { ROOT_DIR, OFFICIAL_DIR, COMMUNITY_DIR, MEDIA_DIR, inside, validId, validateManifest, regularFile, removeManaged, bad } from './gamePaths.js';
 
 export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir = COMMUNITY_DIR, mediaDir = MEDIA_DIR, bridge = createGameBridge(db), services = createGameServices } = {}) {
@@ -116,6 +119,15 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
       ...(game.source === 'official' && id === 'parallel-life' ? { parallelLife: createParallelLifeHost(repo, assertPermission) } : {}),
       // A scoped repository instead of the application's unrestricted SQLite handle.
       db: { list: () => { assertPermission('save:rw'); return repo.sessions(id); }, load: sessionId => { assertPermission('save:rw'); return repo.session(id, sessionId); }, write: (...args) => { assertPermission('save:rw'); return repo.write(id, ...args); } },
+      ...(trpg ? {
+        listTabletopWorlds: () => repo.sessions(id, { tabletop: true }),
+        tabletopSeats: createTabletopSeats((type, data) => events.emit(`game:${id}`, { type, data })),
+        tabletopPackages: () => listPackages(game),
+        tabletopCatalog,
+        installTabletopCatalogPackage: (packageId, signal) => installCuratedTabletopPackage(game, packageId, signal),
+        tabletopResource: relative => packageText(game, relative),
+        tabletopPack: (packagePath, name) => readTabletopPack(game, packagePath, name),
+      } : {}),
       scenarios: () => {
         const dir = path.join(game.install_path, 'scenarios');
         return fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => /^[\w-]+\.json$/.test(n)).map(n => JSON.parse(fs.readFileSync(regularFile(game.install_path, `scenarios/${n}`), 'utf8'))) : [];

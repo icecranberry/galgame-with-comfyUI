@@ -1,0 +1,36 @@
+.coc-points { font-variant-numeric: tabular-nums; }
+.coc-profile { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.coc-profile label { flex: 1 1 126px; }
+.coc-profile [data-recommend-points] { color: var(--table-amber); }
+.coc-budget {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px; padding: 10px 0; border-top: 1px solid #ffffff25;
+  text-align: center; font-size: 13px; line-height: 1.6;
+}
+.coc-budget b { color: var(--table-amber); white-space: nowrap; }
+.coc-budget [data-points-error] { grid-column: 1 / -1; color: var(--table-coral); margin: 6px 8px 0; }
+.coc-points table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 14px; }
+.coc-points th, .coc-points td { padding: 8px 3px; text-align: center; border-bottom: 1px solid #ffffff16; }
+.coc-points thead { position: sticky; top: -8px; z-index: 1; background: #182123; }
+.coc-points thead td { padding: 0; font-size: 13px; }
+.coc-points thead th { font-weight: 400; color: var(--lobby-muted); font-size: 13px; }
+.coc-points col:first-child { width: 37%; }
+.coc-points col:is(:nth-child(2), :nth-child(5)) { width: 13%; }
+.coc-points th:first-child { padding-inline-start: 0; text-align: start; }
+.coc-points th small { font-weight: 400; }
+.coc-points td[data-base] { color: var(--lobby-muted); }
+.coc-points td[data-total] { color: var(--table-amber); font-size: 16px; font-weight: 600; }
+.coc-points td input[type=number] { margin: 0 auto; padding-inline: 4px; max-width: 85px; text-align: center; }
+.coc-points td input { scroll-margin: 138px 0 96px; }
+.coc-points .over-limit, .coc-points td.over-limit { color: var(--table-coral); }
+.coc-points input[type=number]:invalid { border-color: var(--table-coral); }
+.coc-points input[type=number]:focus-visible { outline: 2px solid var(--table-amber); outline-offset: 1px; }
+@media (max-width: 600px) {
+  .coc-profile { gap: 8px; }
+  .coc-profile [data-recommend-points] { flex: 1 1 100%; }
+  .coc-budget b { display: block; }
+  .coc-budget { gap: 0 6px; padding-block: 6px; }
+  .coc-points col:first-child { width: 32%; }
+  .coc-points td input[type=number] { appearance: textfield; }
+  .coc-points td input::-webkit-inner-spin-button { appearance: none; }
+}

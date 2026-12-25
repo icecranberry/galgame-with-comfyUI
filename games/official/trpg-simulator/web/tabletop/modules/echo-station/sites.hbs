@@ -1,0 +1,9 @@
+<section class="tab" data-group="book" data-tab="sites">
+  {{#each sites}}
+  <article>
+    <button type="button" data-action="locate" data-site="{{key}}">定位</button>
+    <h3>{{#if done}}✓{{else}}◇{{/if}}　{{label}}</h3>
+    <p>{{hint}}</p>
+  </article>
+  {{/each}}
+</section>

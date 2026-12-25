@@ -104,7 +104,31 @@ class GoldDiceBox extends DiceBox {
     return hull;
   }
 
-  roll(dice, onImpact) {
+  // Ease toward the settled tabletop dice without changing their simulation.
+  // Fit the whole pool, including the top of the nearest die, on narrow screens.
+  landingCamera(settled) {
+    const min = settled[0].position.clone(), max = min.clone();
+    for (const { position } of settled) {
+      min.min(position);
+      max.max(position);
+    }
+    const center = min.clone().lerp(max, 0.5);
+    const edge = max.sub(center).addScalar(this.radius * 1.25);
+    edge.z = this.radius * 2;
+    this.camera.updateMatrixWorld();
+    edge.project(this.camera);
+    const zoom = Math.max(1, Math.min(1.9, 0.78 / Math.max(edge.x, edge.y)));
+    return progress => {
+      const p = Math.max(0, (progress - 0.62) / 0.38);
+      const eased = p * p * (3 - 2 * p);
+      this.camera.position.x = center.x * eased;
+      this.camera.position.y = center.y * eased;
+      this.camera.zoom = 1 + (zoom - 1) * eased;
+      this.camera.updateProjectionMatrix();
+    };
+  }
+
+  roll(dice, onImpact, playbackRate, focus) {
     const hulls = dice.map((spec, index) => this.spawnDie(spec, index, dice.length));
     const frames = [];
     const impacts = [];
@@ -126,7 +150,8 @@ class GoldDiceBox extends DiceBox {
     if (onImpact) for (const { body } of this.diceList) body.removeEventListener('collide', captureImpact);
     const settled = frames.at(-1);
     dice.forEach(({ sides, face }, index) => mapLandingDigit(hulls[index], sides, settled[index].rotation, face));
-    this.replay(frames, impacts, onImpact, () => {
+    const camera = focus ? this.landingCamera(settled) : null;
+    this.replay(frames, impacts, onImpact, playbackRate, camera, () => {
       if (dice.some(({ face }, index) => readTopDigit(hulls[index], this.diceList[index].quaternion) !== face)) {
         throw new Error('Dice faces did not match the server');
       }
@@ -134,25 +159,26 @@ class GoldDiceBox extends DiceBox {
     });
   }
 
-  replay(frames, impacts, onImpact, complete) {
+  replay(frames, impacts, onImpact, playbackRate, camera, complete) {
     const last = frames.length - 1;
     let impactIndex = 0;
     let start;
     const draw = now => {
       try {
         start ??= now;
-        const frame = Math.min(last, (now - start) * fps / 1000);
+        const frame = Math.min(last, (now - start) * fps * playbackRate / 1000);
         const a = Math.floor(frame), b = Math.min(last, a + 1);
         this.diceList.forEach((die, i) => {
           die.position.lerpVectors(frames[a][i].position, frames[b][i].position, frame - a);
           die.quaternion.slerpQuaternions(frames[a][i].rotation, frames[b][i].rotation, frame - a);
         });
+        camera?.(frame / last);
         this.renderer.render(this.scene, this.camera);
         // Physics runs ahead of the animation. Play contacts as the matching frames are drawn.
         let strongest = 0;
         while (impacts[impactIndex]?.frame <= frame) {
           const impact = impacts[impactIndex++];
-          if (frame - impact.frame <= 3) strongest = Math.max(strongest, impact.speed);
+          if (frame - impact.frame <= 3 * playbackRate) strongest = Math.max(strongest, impact.speed);
         }
         if (strongest > 0) onImpact(strongest);
         if (frame < last) this.frame = requestAnimationFrame(draw);
@@ -187,12 +213,22 @@ class GoldDiceBox extends DiceBox {
 function play(container, roll, signal, onRollComplete, onImpact) {
   const sides = roll.sides || 100;
   const values = roll.rolls?.length ? roll.rolls : [roll.value];
-  if (signal.aborted || ![3, 4, 6, 8, 10, 12, 20, 100].includes(sides) ||
-      values.length > 6 || values.some(value => !Number.isInteger(value) || value < 1 || value > sides)) return false;
-  const dice = values.flatMap(value => sides === 100 ? [
-    { sides: 10, tens: true, percentile: true, face: Math.floor(value / 10) % 10 },
-    { sides: 10, percentile: true, face: value % 10 },
-  ] : [{ sides, face: value - 1 }]);
+  return playPool(container, values.map(value => ({ sides, value })), signal, onRollComplete, onImpact);
+}
+
+// A mixed tabletop roll can include e.g. a D20 and a D4. Only replay resolved
+// faces. Speed changes the playback clock, never the physics or the outcome.
+function playPool(container, pool, signal, onRollComplete, onImpact, { playbackRate = 1, focus = false } = {}) {
+  if (signal.aborted || !pool.length || pool.length > 6 || pool.some(({ sides, value }) =>
+    ![3, 4, 6, 8, 10, 12, 20, 100].includes(sides) || !Number.isInteger(value) || value < 1 || value > sides)) return false;
+  const dice = [];
+  for (const { sides, value, tensOnly } of pool) {
+    if (sides === 100) {
+      dice.push({ sides: 10, tens: true, percentile: true, face: Math.floor(value / 10) % 10 });
+      // Bonus percentile rolls share a single units die.
+      if (!tensOnly) dice.push({ sides: 10, percentile: true, face: value % 10 });
+    } else dice.push({ sides, face: value - 1 });
+  }
   return new Promise(resolve => {
     let box;
     const stop = () => {
@@ -214,9 +250,9 @@ function play(container, roll, signal, onRollComplete, onImpact) {
     box.initialize().then(() => {
       if (signal.aborted) return;
       box.renderer.domElement.addEventListener('webglcontextlost', stop, { once: true });
-      box.roll(dice, onImpact);
+      box.roll(dice, onImpact, playbackRate, focus);
     }).catch(fail);
   });
 }
 
-window.TrpgDice3D = { play };
+window.TrpgDice3D = { play, playPool };

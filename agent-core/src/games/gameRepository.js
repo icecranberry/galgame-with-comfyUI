@@ -35,12 +35,14 @@ export function createGameRepository(db) {
       FROM installed_games WHERE id = ? COLLATE NOCASE`).all(validId(id)),
     list: () => db.prepare(`SELECT * FROM installed_games WHERE installed=1
       ORDER BY (source='official' AND id='trpg-simulator') DESC, (source='official') DESC, name`).all(),
-    sessions(gameId) {
+    sessions(gameId, { tabletop = false } = {}) {
       const trpg = gameId === 'trpg-simulator' && game(gameId)?.source === 'official';
+      const version = tabletop ? "'tabletop-v1'" : '4';
       return db.prepare(`SELECT session_id AS sessionId,title,created_at AS createdAt,updated_at AS updatedAt,revision,
+        ${trpg && tabletop ? "json_extract(state_json,'$.guide') AS guide, json_extract(state_json,'$.guideEnding') AS guideEnding," : ''}
         json_extract(state_json,'$.ended') AS ended,
         CASE WHEN json_type(state_json,'$.round') = 'integer' THEN json_extract(state_json,'$.round') END AS round
-        FROM game_sessions WHERE game_id=? ${trpg ? "AND json_extract(state_json,'$.version') = 4" : ''}
+        FROM game_sessions WHERE game_id=? ${trpg ? `AND json_extract(state_json,'$.version') = ${version}` : ''}
         ORDER BY updated_at DESC`).all(validId(gameId)).map(row => ({ ...row, ended: row.ended === 1 }));
     },
     deleteSession: (gameId, id) => db.prepare('DELETE FROM game_sessions WHERE game_id=? AND session_id=?').run(validId(gameId), validId(id)),

@@ -1,0 +1,38 @@
+.night-watch .quest-ending figure:has([src$="lights.webp"])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 3.8% 6% at 52% 24%, #193854 37%, transparent 91%),
+    radial-gradient(ellipse 10% 9% at 48% 23%, #193854 34%, #193854f5 48%, transparent 81%),
+    radial-gradient(ellipse 12% 7% at 55% 18%, #20405a 44%, transparent 92%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .night-watch .quest-ending figure::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    mix-blend-mode: screen;
+    pointer-events: none;
+    animation: night-pulse 3.4s ease-in-out infinite alternate;
+  }
+  .night-watch .quest-ending figure:has([src$="lights.webp"])::after {
+    background:
+      radial-gradient(circle at 63% 73%, #ffb43699, transparent 15%),
+      radial-gradient(circle at 81% 54%, #ffb43699, transparent 12%),
+      radial-gradient(circle at 80% 41%, #ffa64688, transparent 8%),
+      radial-gradient(ellipse 16% 7% at 68% 31%, #ffa64966, transparent);
+  }
+  .night-watch .quest-ending figure:has([src$="tower.webp"])::after {
+    inset: -90% -10%;
+    background: conic-gradient(at 70.5% 36.7%, transparent 251deg, #faffbe4d 259deg, #f8ffcf82 260deg, transparent 266deg);
+    transform-origin: 70.5% 36.7%;
+    animation: night-sweep 6s ease-in-out infinite alternate;
+  }
+  @keyframes night-pulse { from { opacity: .15; } to { opacity: .95; } }
+  @keyframes night-sweep {
+    from { transform: rotate(-16deg); opacity: .12; }
+    48% { opacity: .84; }
+    to { transform: rotate(25deg); opacity: .16; }
+  }
+}

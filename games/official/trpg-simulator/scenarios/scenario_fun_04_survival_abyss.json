@@ -15,6 +15,10 @@
       "id": "s1_control_bridge",
       "name": "闪烁红灯的主控室与声呐台",
       "publicDesc": "警报灯把狭窄的金属舱室染成一片血红，冰冷的海水正从头顶管道接缝处滋滋喷溅。主控台上的氧气表显示剩余含量仅够维持二十分钟；绿色声呐屏幕上，三个巨大的光点正发出规律的金属叩击声，由远及近地敲打着耐压壳。",
+      "mapSites": [
+        {"name":"氧气表","x":25,"y":89,"action":"我记录氧气表的读数，观察下降速度。"},
+        {"name":"声呐屏幕","x":49,"y":72,"action":"我比较三个光点的移动轨迹和叩击节奏。"}
+      ],
       "hiddenNotes": "强压迫感倒计时舞台！每次在场景内磨蹭或检定失败，氧气压力就会恶化。必须先查明故障点在底舱压载阀门，还是去气闸室回收备用电池。",
       "imagePrompt": "claustrophobic submarine command bridge bathed in red emergency alarm light, sparks from console, glowing green sonar screen"
     },
@@ -22,6 +26,10 @@
       "id": "s2_engine_flood",
       "name": "半淹没的底层动力舱",
       "publicDesc": "爬下湿滑的垂直铁梯，刺骨的海水已经没过脚踝。备用手动压载泵被一根扭曲的钢梁卡住了，水面下飘浮着一根还在滋滋冒着蓝色电火花的断裂高压线。旁边的舷窗外，一只苍白、布满吸盘的巨型利爪突然贴在了厚重的钢化玻璃上。",
+      "mapSites": [
+        {"name":"压载泵","x":19,"y":63,"action":"我从干燥处观察压载泵和变形钢梁的相对位置。"},
+        {"name":"舷窗","x":56,"y":47,"action":"我隔着舷窗观察外面的吸盘和水流。"}
+      ],
       "hiddenNotes": "此处触发全员 1/1D6 SAN Check。玩家必须在“先断电再涉水抢修阀门”（安全但耗费回合）和“直接强行扳动卡死阀门”（快但有触电受伤风险）之间做抉择。",
       "imagePrompt": "flooded dark submarine engine room, knee-deep black water with blue electrical sparks, thick circular porthole with monstrous pale clawed hand pressed against glass outside"
     },
@@ -29,6 +37,10 @@
       "id": "s3_escape_pod",
       "name": "尾部救生舱与道德抉择",
       "publicDesc": "虽然主压载水舱终于开始艰难排水，但艇身受深海怪物撞击已经发出令人牙酸的金属撕裂声——全艇即将解体！尾部只有一具双人/三人型应急救生浮囊舱，而此时受伤的轮机长被倒塌的设备死死压住了左腿，氧气警报发出最后尖鸣。",
+      "mapSites": [
+        {"name":"浮囊舱","x":48,"y":52,"action":"我核对救生浮囊的容量标记和舱内空间。"},
+        {"name":"轮机长","x":72,"y":78,"action":"我呼唤轮机长，确认他能否回应。"}
+      ],
       "hiddenNotes": "终极道德抉择与高潮：救出轮机长需要额外 1 轮高难度力量/急救检定（全员都要冒着跟潜艇一起沉没的风险）；或者大家合力启动深水声波诱饵炸弹吸引怪物，全员挤进超载的逃生舱惊险上浮。",
       "imagePrompt": "narrow submarine escape hatch chamber, rushing seawater, glowing emergency exit lever, intense dramatic rescue moment"
     }

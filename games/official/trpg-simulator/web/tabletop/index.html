@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>虚拟桌面 · 邻舍</title>
+  <link rel="stylesheet" href="./table.css">
+  <link rel="stylesheet" href="./folio.css">
+  <script src="./jquery.js"></script>
+  <script src="./handlebars.js"></script>
+  <script src="./pixi.js"></script>
+  <!-- Static uniform setters for PIXI in the sandbox, without dynamic evaluation. -->
+  <script src="../vendor/pixi-csp.js"></script>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <header id="bar"><h1>虚拟桌面</h1><span id="status">正在铺开地图…</span></header>
+  <main>
+    <section id="map">
+      <canvas id="board" aria-label="场景地图"></canvas>
+      <div class="map-heading"><b id="scene-no"></b><div><span id="chapter"></span><h2 id="scene"></h2></div></div>
+      <div id="map-actions"></div>
+      <nav id="rail" aria-label="地图操作"></nav>
+      <nav id="tools" aria-label="地图工具"></nav>
+      <nav id="companions" aria-label="场上角色"></nav>
+      <div id="table-dock">
+        <button id="brief" aria-label="查看叙事"><strong></strong><span></span></button>
+        <div id="acting"><button id="leader" aria-label="场上角色"></button></div>
+      </div>
+      <div id="toasts" role="status"></div>
+    </section>
+    <aside id="sidebar">
+      <nav id="tabs" aria-label="桌面面板"></nav>
+      <nav id="directories" aria-label="更多面板"></nav>
+      <section id="panel"></section>
+      <div id="chat">
+        <input id="chat-message" placeholder="发言或 /r 1d20+3" aria-label="发言或掷骰" maxlength="2000" required>
+        <button>发送</button>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

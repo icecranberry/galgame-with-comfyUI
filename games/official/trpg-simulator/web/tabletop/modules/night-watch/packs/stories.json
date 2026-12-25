@@ -1,0 +1,62 @@
+[
+  {
+    "_id": "nightWatchStory1",
+    "name": "夜巡 · 倒流的星河",
+    "actors": [
+      { "_id": "watcher", "name": "守望者", "type": "investigator", "img": "modules/night-watch/watcher.webp",
+        "system": { "hp": 13, "san": 62, "mp": 9, "attributes": { "DEX": 75, "POW": 58 }, "skills": { "聆听": 80, "侦查": 65, "急救": 55 } },
+        "items": [{ "_id": "brassBell", "name": "缺了一角的巡夜铃", "type": "gear" }] },
+      { "_id": "traveler", "name": "旅人", "type": "investigator", "img": "modules/night-watch/traveler.webp",
+        "system": { "hp": 11, "san": 67, "mp": 12, "attributes": { "DEX": 62, "POW": 72 }, "skills": { "聆听": 70, "侦查": 80, "话术": 65 } },
+        "items": [{ "_id": "ticket", "name": "墨迹未干的回程票", "type": "gear" }] },
+      { "_id": "reader", "name": "星术师", "type": "investigator", "img": "modules/night-watch/reader.webp",
+        "system": { "hp": 9, "san": 72, "mp": 16, "attributes": { "DEX": 54, "POW": 80 }, "skills": { "聆听": 85, "侦查": 75, "图书馆": 80 } },
+        "items": [{ "_id": "chart", "name": "描着旧河道的星图", "type": "gear" }] }
+    ],
+    "journal": [{ "_id": "logbook", "name": "渡口值夜簿", "ownership": { "default": 2 }, "pages": [
+      { "_id": "entry", "name": "第七个夜晚", "type": "text", "text": { "format": 1, "content": "七天前，末班船没能靠岸。今夜河上的星光开始往上游走。三个人接了夜巡的差事，手里的回程票却只有一张。\n\n东岸的巡夜人说，若在石阶上听到铃声，先数清它响了几次。" } }
+    ] }],
+    "scenes": [
+      {
+        "_id": "crossing", "name": "月下渡口", "active": true, "width": 1600, "height": 1000,
+        "grid": { "type": 0, "size": 88, "distance": 1.5, "units": "米" },
+        "background": { "src": "modules/night-watch/crossing.webp" }, "weather": "mist",
+        "flags": { "linshe": { "transition": 1, "caption": "铃声从上游传来", "animateBackdrop": true }, "night-watch": { "place": "river" } },
+        "tokens": [
+          { "_id": "guide", "actorId": "watcher", "actorLink": true, "name": "守望者", "x": 675, "y": 360, "width": 1, "height": 1 },
+          { "_id": "guest", "actorId": "traveler", "actorLink": true, "name": "旅人", "x": 515, "y": 395, "width": 1, "height": 1 },
+          { "_id": "seer", "actorId": "reader", "actorLink": true, "name": "星术师", "x": 645, "y": 530, "width": 1, "height": 1 }
+        ],
+        "regions": [
+          { "_id": "steps", "name": "东岸石阶", "shapes": [{ "type": "ellipse", "x": 1020, "y": 330, "radiusX": 104, "radiusY": 78 }], "behaviors": [] },
+          { "_id": "jetty", "name": "南岸泊位", "shapes": [{ "type": "ellipse", "x": 949, "y": 673, "radiusX": 102, "radiusY": 75 }], "behaviors": [] }
+        ],
+        "lights": [
+          { "_id": "lantern1", "x": 333, "y": 268, "config": { "color": "#ff9e43", "alpha": 0.34, "dim": 2.5, "bright": 0.35, "animation": { "type": "torch", "speed": 3, "intensity": 4 } } },
+          { "_id": "lantern2", "x": 742, "y": 790, "config": { "color": "#ffae51", "alpha": 0.4, "dim": 3, "bright": 0.5, "animation": { "type": "torch", "speed": 6, "intensity": 5 } } },
+          { "_id": "lantern3", "x": 1260, "y": 414, "config": { "color": "#ff9640", "alpha": 0.35, "dim": 2.5, "bright": 0.45, "animation": { "type": "torch", "speed": 4, "intensity": 3 } } },
+          { "_id": "lantern4", "x": 1327, "y": 213, "config": { "color": "#ffb152", "alpha": 0.4, "dim": 3, "bright": 0.45, "animation": { "type": "torch", "speed": 3, "intensity": 5 } } },
+          { "_id": "signal", "hidden": true, "x": 1020, "y": 330, "config": { "color": "#66efff", "alpha": 0.56, "dim": 4.5, "bright": 0.8, "animation": { "type": "ghost", "speed": 4, "intensity": 6 } } },
+          { "_id": "sunrise", "hidden": true, "x": 949, "y": 673, "config": { "color": "#ffc873", "alpha": 0.62, "dim": 5, "bright": 1, "animation": { "type": "sunburst", "speed": 3, "intensity": 6 } } }
+        ],
+        "walls": [], "notes": []
+      },
+      {
+        "_id": "court", "name": "星盘遗庭", "active": false, "width": 1600, "height": 1000,
+        "grid": { "type": 0, "size": 88, "distance": 1.5, "units": "米" },
+        "background": { "src": "modules/night-watch/court.webp" }, "weather": "embers",
+        "flags": { "linshe": { "transition": 1, "caption": "水下的庭院，亮起了第七盏灯", "animateBackdrop": true }, "night-watch": { "place": "orrery" } },
+        "tokens": [{ "_id": "north", "actorId": "watcher", "actorLink": true, "name": "守望者", "x": 870, "y": 535, "width": 1, "height": 1 }],
+        "regions": [{ "_id": "disc", "name": "倒转的刻度盘", "shapes": [{ "type": "ellipse", "x": 1072, "y": 390, "radiusX": 116, "radiusY": 80 }], "behaviors": [] }],
+        "lights": [
+          { "_id": "column1", "x": 401, "y": 428, "config": { "color": "#ff9833", "alpha": 0.44, "dim": 3, "bright": 0.4, "animation": { "type": "torch", "speed": 4, "intensity": 4 } } },
+          { "_id": "column2", "x": 801, "y": 252, "config": { "color": "#ffb046", "alpha": 0.36, "dim": 3.4, "bright": 0.4, "animation": { "type": "torch", "speed": 5, "intensity": 4 } } },
+          { "_id": "column3", "x": 1320, "y": 357, "config": { "color": "#ffb65b", "alpha": 0.4, "dim": 2.8, "bright": 0.5, "animation": { "type": "torch", "speed": 5, "intensity": 5 } } },
+          { "_id": "column4", "x": 540, "y": 695, "config": { "color": "#ff9c39", "alpha": 0.35, "dim": 2.6, "bright": 0.4, "animation": { "type": "torch", "speed": 4, "intensity": 4 } } },
+          { "_id": "nova", "hidden": true, "x": 1150, "y": 490, "config": { "color": "#81fff1", "alpha": 0.63, "dim": 6, "bright": 1.4, "animation": { "type": "starlight", "speed": 4, "intensity": 6 } } }
+        ],
+        "walls": [], "notes": []
+      }
+    ]
+  }
+]

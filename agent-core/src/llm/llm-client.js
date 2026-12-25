@@ -43,6 +43,19 @@ function snapshotConnection(source) {
   };
 }
 
+// A local simulation must never inherit account headers or fall back to another provider.
+export function captureLocalGameRoute(baseURL, model, apiKey) {
+  const url = new URL(baseURL);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || url.search || url.hash) {
+    throw new Error('跑团本地模型仅支持 http://127.0.0.1 上的服务');
+  }
+  return { featureId: 'games', [requestRoute]: {
+    featureId: 'games', rawFeatureId: 'games', profileName: '本地跑团', bindingSource: '临时覆盖',
+    connectionType: 'openai', baseURL: url.href, model, apiKey, thinkingMode: 'omit',
+    headers: {}, extraBody: {}, maxTokens: 8192, mergeMessages: false, freeEgg: false,
+  } };
+}
+
 export function captureLlmRoute(id = '') {
   const rawFeatureId = String(id || '');
   const featureId = canonicalFeatureId(rawFeatureId);

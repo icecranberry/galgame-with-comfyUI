@@ -1,0 +1,38 @@
+{
+  "companions": {
+    "actor:watcher": { "ai": true, "steps": 6, "personality": "你在渡口值夜十年，听得出每艘船的铃声。末班船失踪了七天，今晚你要把它找回来。寡言，常提醒身边人留神。" },
+    "actor:traveler": { "ai": true, "steps": 4, "personality": "你攥着一张没有日期的回程票。跟紧守望者，尤其留神水面上的倒影。说话轻快，偶尔掩饰紧张。" },
+    "actor:reader": { "ai": true, "steps": 5, "personality": "你以星图辨识河道，常把声音比作星辰。陪着旅人，寻找河水逆流的源头。" }
+  },
+  "routes": {
+    "scene:crossing": {
+      "intro": "末班船失踪七天了。今晚，河上的星光突然开始往上游走。",
+      "history": [],
+      "stages": [
+        { "id": "listen", "name": "寻到石阶下的铃声", "region": "steps", "agent": "guide", "skill": "聆听", "light": "signal", "sky": "rain",
+          "clue": "两短一长。是末班船靠岸的暗号。脚下的青石裂开一道缝，缝里露出一座亮着灯的庭院。",
+          "question": "值夜簿的最后一行被雨打湿了。隐约还能辨出两个字，回头。",
+          "choices": [{ "label": "循着铃声，走进水下的星庭", "scene": "court" }, { "label": "听从告诫，留在渡口等船" }] },
+        { "id": "ferry", "name": "在南岸泊位接船", "region": "jetty", "agent": "guest", "skill": "", "light": "sunrise", "sky": "embers",
+          "clue": "空船依岸。船篷下躺着七盏灯，每盏灯里都有一个人影。船头留着一只空灯座，恰好能放进那张回程票。",
+          "question": "第一缕晨光已经落在船头。那张票只够许一个愿。",
+          "choices": [
+            { "label": "点燃船票，送他们回家", "end": true, "ending": "雾尽天明", "epilogue": "票角卷成一粒火星。七个人依次踏上石阶，最后那个孩子回过头，说这趟船只晚了一刻钟。旅人摸摸空空的衣袋，笑着沿岸走向天亮。", "art": "modules/night-watch/dawn.webp" },
+            { "label": "把票交给旅人，送她渡河", "end": true, "ending": "第八盏灯", "epilogue": "船在月色里变成了八盏并排的小灯。来年汛期，渡口收到一封信。信纸带着水汽，落款是八个人的名字。", "art": "modules/night-watch/lights.webp" }
+          ] }
+      ]
+    },
+    "scene:court": {
+      "history": [], "requireArrival": true,
+      "stages": [
+        { "id": "orbits", "name": "校准逆行的星盘", "region": "disc", "agent": "north", "skill": "", "light": "nova", "sky": "keep",
+          "clue": "星盘里困着七天前的那一夜。转到今晨，水中浮出七个人的倒影。只有船夫的影子迟迟不肯离开。",
+          "question": "船夫递过一支笔。空白的值夜簿上，还缺一个接班人的名字。",
+          "choices": [
+            { "label": "把巡夜铃还给他，返回渡口接船", "scene": "crossing" },
+            { "label": "签下名字，守住这座星庭", "end": true, "ending": "星河守夜人", "epilogue": "守望者把巡夜铃挂上星盘。岸边多了一座灯塔。此后每逢大雾，船夫跟着那两短一长的铃声，总能找到回家的方向。", "art": "modules/night-watch/tower.webp" }
+          ] }
+      ]
+    }
+  }
+}

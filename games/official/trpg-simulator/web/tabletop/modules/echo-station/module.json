@@ -1,0 +1,11 @@
+{
+  "id": "echo-station",
+  "title": "回声站 · 零点来信",
+  "description": "两位调查员，一封零点来信。开门寻路，调查老车站。",
+  "version": "1.5.0",
+  "compatibility": { "minimum": "13", "verified": "14" },
+  "relationships": { "systems": [{ "id": "linshe" }] },
+  "esmodules": ["main.js"],
+  "styles": ["station.css", "guide.css", "ticket-view.css"],
+  "packs": [{ "name": "stories", "label": "回声站 · 短篇冒险", "path": "packs/stories.json", "type": "Adventure" }]
+}

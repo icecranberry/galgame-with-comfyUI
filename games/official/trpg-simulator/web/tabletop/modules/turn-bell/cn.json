@@ -1,0 +1,6 @@
+{
+  "TurnBell": {
+    "announce": "在消息中记录行动顺序",
+    "turn": "第 {round} 轮，轮到 {name} 行动。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "night-watch",
+  "title": "夜巡 · 倒流的星河",
+  "description": "三名同伴沿着逆流的铃声寻找失约的渡船。",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "14", "verified": "14" },
+  "relationships": { "systems": [{ "id": "linshe" }] },
+  "styles": ["night.css"],
+  "esmodules": ["main.js"],
+  "packs": [{ "name": "stories", "label": "夜巡 · 角色与地图", "path": "packs/stories.json", "type": "Adventure" }]
+}

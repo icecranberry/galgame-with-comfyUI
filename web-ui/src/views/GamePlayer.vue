@@ -46,6 +46,25 @@ const seen = new Set(); let inFlight = 0
 let events
 let eventRetry, manifestRequest = 0, pendingFrameReload = false
 let tavernSaveWrite
+const trpgRequests = new Map()
+function abortTrpgRequests() {
+  for (const { controller } of trpgRequests.values()) controller.abort()
+  trpgRequests.clear()
+}
+async function requestTrpgGeneration(subPath, body, signal) {
+  const path = '/ext' + subPath
+  if (!import.meta.hot || location.protocol !== 'http:') return request(path, { method: 'POST', body, signal })
+  // Vite keeps waiting for upstream headers after a browser abort. Connect
+  // directly in development so the server can cancel generation promptly.
+  const url = new URL('/api/games' + base + path, location.origin)
+  url.port = String(import.meta.env.LINSHE_AGENT_PORT)
+  const response = await fetch(url, {
+    method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' }, signal,
+  })
+  const result = await response.json()
+  if (!response.ok) throw Object.assign(new Error(result.error || 'AI 请求失败'), { status: response.status })
+  return result
+}
 const leaving = ref(false)
 const cardTiltRequested = ref(false)
 let exitTimer
@@ -148,6 +167,7 @@ function closePicturePreview() {
 }
 
 watch(frame, () => {
+  abortTrpgRequests()
   cardTiltRequested.value = false
   resetPicturePreview()
 })
@@ -165,7 +185,17 @@ async function dispatch(method, args) {
   switch (method) {
     case 'bridge': return request('/sdk/bridge', { method: 'POST', body: args })
     case 'llm': return request('/sdk/llm', { method: 'POST', body: args })
-    case 'image': return request('/sdk/image', { method: 'POST', body: args })
+    case 'image': {
+      const result = await request('/sdk/image', { method: 'POST', body: args })
+      if (!isOfficialTrpg() || !args.tabletopIllustration) return result
+      // Bind the attachment to this generation. The sandbox cannot submit a URL to read.
+      const source = /^\/images\/game\/([\w-]+\.(?:png|avif))$/.exec(result.url)
+      if (!source) throw new Error('没有取得本次插画')
+      const image = await fetch(result.url, { signal: abort.signal, redirect: 'error' })
+      if (!image.ok) throw new Error('无法读取生成的插画')
+      const blob = await image.blob()
+      return { ...result, file: new File([blob], source[1], { type: blob.type }) }
+    }
     case 'save.list': return request('/sessions')
     case 'save.load': return request(`/sessions/${id()}`)
     case 'save.write': {
@@ -175,6 +205,30 @@ async function dispatch(method, args) {
       return tavernSaveWrite
     }
     case 'save.delete': return request(`/sessions/${id()}`, { method: 'DELETE' })
+    case 'tabletop.install':
+      if (!isOfficialTrpg() || !(args.file instanceof Blob)) throw new Error('请选择桌面扩展 ZIP')
+      return request('/tabletop/install', { method: 'POST', raw: true, body: args.file })
+    case 'tabletop.export': {
+      if (!isOfficialTrpg()) throw new Error('桌面导出不可用')
+      const progress = args.progress === true
+      const response = await fetch(`/api/games${base}/tabletop/${id()}/archive${progress ? '?progress=1' : ''}`, { signal: abort.signal })
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || '世界导出失败')
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = (progress ? 'keeper-' : 'world-') + id() + '.zip'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+      return { ok: true }
+    }
+    case 'tabletop.assets': {
+      if (!isOfficialTrpg()) throw new Error('桌面素材不可用')
+      const path = `/tabletop/${id()}/assets`
+      if (!args.file) return request(path)
+      if (!(args.file instanceof File) || args.file.size > 32 * 1024 * 1024) throw new Error('请选择 32 MiB 以内的素材')
+      return request(path + '?name=' + encodeURIComponent(args.file.name), {
+        method: 'POST', raw: true, body: args.file, headers: { 'Content-Type': 'application/octet-stream' }
+      })
+    }
     case 'trpg.picture.preview': return openPicturePreview(args.url)
     case 'picture.preview': return openPicturePreview(args.url)
     case 'holo.print.read':
@@ -255,6 +309,32 @@ async function dispatch(method, args) {
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new Error('请求方法不支持')
       const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body
       const fetchOptions = { method, body }
+      // DELETE cancels only the matching request in this player and never reaches the game API.
+      if (isOfficialTrpg() && (options.npcRequestId !== undefined || options.draftRequestId !== undefined)) {
+        const npc = subPath === '/tabletop/npc-turn' && options.draftRequestId === undefined
+        const draft = subPath === '/character-draft' && options.npcRequestId === undefined
+        if (!npc && !draft) throw new Error('AI 请求与接口不匹配')
+        const id = npc ? options.npcRequestId : options.draftRequestId
+        if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的 AI 请求编号')
+        const pending = trpgRequests.get(subPath)
+        if (method === 'DELETE') {
+          if (pending?.id === id) {
+            pending.controller.abort()
+            trpgRequests.delete(subPath)
+          }
+          return { ok: true }
+        }
+        if (method !== 'POST' || pending || leaving.value || (npc && document.hidden)) {
+          throw new Error(npc ? '当前无法发起 AI 行动' : '当前无法发起 AI 车卡')
+        }
+        const controller = new AbortController()
+        trpgRequests.set(subPath, { id, controller })
+        try {
+          return await requestTrpgGeneration(subPath, body, controller.signal)
+        } finally {
+          if (trpgRequests.get(subPath)?.controller === controller) trpgRequests.delete(subPath)
+        }
+      }
       if (isOfficialTavern() && method === 'POST') {
         fetchOptions.signal = undefined
         if (subPath === '/progress/position' && body) {
@@ -273,7 +353,15 @@ async function dispatch(method, args) {
 async function receive(event) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return
   const data = event.data
-  if (data?.type === 'linshe:game:ready') { holoArtwork.clear(); cardTiltRequested.value = false; channel = createClientRequestId(); seen.clear(); frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*'); return }
+  if (data?.type === 'linshe:game:ready') {
+    holoArtwork.clear()
+    abortTrpgRequests()
+    cardTiltRequested.value = false
+    channel = createClientRequestId()
+    seen.clear()
+    frame.value.contentWindow.postMessage({ type: 'linshe:host:init', channel }, '*')
+    return
+  }
   if (data?.type !== 'linshe:rpc' || data.channel !== channel || !Number.isSafeInteger(data.id) || seen.has(data.id)) return
   const target = event.source, requestChannel = channel, reply = result => {
     if (target !== frame.value?.contentWindow || channel !== requestChannel) return
@@ -338,6 +426,7 @@ onMounted(async () => {
   if (!abort.signal.aborted && (!error.value || devQuery)) connectGameEvents()
 })
 onBeforeUnmount(() => {
+  abortTrpgRequests()
   resetPicturePreview()
   if (hasPictureEdits()) stopUnifiedStream()
   window.removeEventListener('message', receive)

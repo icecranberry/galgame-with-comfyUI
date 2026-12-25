@@ -44,6 +44,11 @@
       "id": "s1_dining_hall",
       "name": "留着四副碗筷的堂屋",
       "publicDesc": "木质堂屋里点着昏黄的吊灯，窗外是浓得化不开的白雾。餐桌上摆着四副整齐的碗筷和冒着热气的山菌汤，但前厅的住宿登记簿上却只有三行名字。老板娘端完汤后说去后院添柴，二十分钟过去仍未回来。",
+      "mapSites": [
+        {"name":"碗筷","x":24,"y":74,"action":"我对比四副碗筷，看看哪几副有使用过的痕迹。"},
+        {"name":"住宿登记簿","x":87,"y":58,"action":"我翻看住宿登记簿，比较三行名字的笔迹和日期。"},
+        {"name":"山菌汤","x":72,"y":58,"action":"我靠近汤碗观察汤里的食材和热气。"}
+      ],
       "hiddenNotes": "第四副碗筷是给“山雾里的存在”留的供奉；汤里并没有毒，但喝下后更容易听见屋外的低语。",
       "imagePrompt": "dimly lit traditional wooden inn dining room, four bowls and chopsticks on low table, thick white fog outside sliding glass door, folk horror"
     },
@@ -51,6 +56,10 @@
       "id": "s2_attic_corridor",
       "name": "挂满面具的二楼走廊",
       "publicDesc": "木楼梯踩上去发出沉闷的吱呀声。二楼走廊两侧挂着几张年代久远的木雕傩面，其中一张面具的眼眶空洞处似乎正对着楼梯口。尽头半掩的房门里传出微弱的翻纸声。",
+      "mapSites": [
+        {"name":"木雕傩面","x":21,"y":46,"action":"我仔细观察面具的眼眶和背后的墙面。"},
+        {"name":"房门","x":50,"y":55,"action":"我在半掩的房门外停下，分辨翻纸声的来源。"}
+      ],
       "hiddenNotes": "尽头房间是老板娘的账房，里面藏着历年大雾夜失踪客人的遗物与仪式日记。",
       "imagePrompt": "dark wooden inn upstairs corridor, traditional carved wooden masks hanging on wall, eerie shadows, half-open door at the end"
     },
@@ -58,6 +67,10 @@
       "id": "s3_backyard_shrine",
       "name": "后院石阶与无名神龛",
       "publicDesc": "推开后门，潮湿的青苔石阶隐没在浓雾里，尽头是一座被红绳缠绕的石砌小神龛。神龛前地上放着老板娘遗落的煤油灯，雾气深处隐约传来缓慢而沉重的脚步声。",
+      "mapSites": [
+        {"name":"神龛","x":50,"y":60,"action":"我绕着神龛观察红绳的缠法和绳结。"},
+        {"name":"煤油灯","x":58,"y":79,"action":"我查看煤油灯的灯芯和周围地面的痕迹。"}
+      ],
       "hiddenNotes": "真正被献祭的仪式将在午夜十二点完成。调查员可以选择毁掉红绳与神龛核心、或用关键遗物唤醒被迷惑的老板娘并逃出山雾。",
       "imagePrompt": "mossy stone steps leading into dense mountain fog, small ancient stone shrine wrapped in frayed red ropes, abandoned lantern on ground"
     }

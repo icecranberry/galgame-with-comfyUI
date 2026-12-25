@@ -1,0 +1,14 @@
+.station-log { border: 1px solid #a79b78; background: #fff8e7; padding: 14px 16px; border-radius: 5px; margin-top: 20px; box-shadow: inset 0 3px #48605c; }
+.station-log h3 { color: #395751; font-size: 16px; margin-bottom: 9px; }
+.station-log p { margin-bottom: 8px; }
+.station-log ul { padding: 0; list-style: none; margin: 8px 0; }
+.station-log li { border-top: 1px dashed #ae967466; padding: 6px 0; font-size: 13px; }
+.station-log li.done { color: #596f63; }
+.station-log button { padding: 5px 10px; color: #fff9ed; background: #375951; border: none; }
+.station-log button + button { margin-left: 8px; background: transparent; color: #375951; box-shadow: inset 0 0 0 1px; }
+.station-log button { margin-top: 6px; }
+.station-detail { border-top: 1px dashed #ae967488; padding-top: 12px; color: #375951; }
+.station-notebook article { border-top: 1px dashed #ae967488; padding: 14px 0; }
+.station-notebook article button { float: right; color: #375951; padding: 4px 10px; }
+.station-notebook h3 { font-size: 16px; color: #375951; margin-bottom: 6px; }
+.station-notebook p { line-height: 1.8; }
