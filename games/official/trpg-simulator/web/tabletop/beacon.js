@@ -82,6 +82,7 @@ async function clearBeacon(b,mist) {
 export function beaconControls(panel,element,action) {
   if (!available()) return;
   const b=current();
+  if (!b && !game.linshe.creating) return;
   const box=element('details',undefined,'beacon-panel');
   const members=canvas.scene.tokens.filter(t=>!t.hidden && t.isLinked && t.baseActor);
   const fifth=members.some(t=>t.baseActor.system.ruleset==='dnd5e');
@@ -98,13 +99,13 @@ export function beaconControls(panel,element,action) {
       box.append(element('p',(game.actors.get(id.slice(6))?.name ?? '离队角色')+' · '+clue));
     const mist=element('input');
     mist.type='checkbox';
-    if (b.lit && !daylight(canvas.scene) && canvas.scene.weather==='embers') {
+    if (game.linshe.creating && b.lit && !daylight(canvas.scene) && canvas.scene.weather==='embers') {
       const label=element('label','撤下时切回薄雾');
       mist.checked=!!b.clearedMist;
       label.prepend(mist);
       box.append(label);
     }
-    box.append(button('撤下并重新布置',()=>clearBeacon(b,mist.checked)));
+    if (game.linshe.creating) box.append(button('撤下并重新布置',()=>clearBeacon(b,mist.checked)));
   } else {
     const select=element('select');
     for (const t of members) select.add(new Option(t.name,t.id));

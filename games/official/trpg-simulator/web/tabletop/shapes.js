@@ -70,7 +70,7 @@ export function commitShape(scene, { tool, start, points }, end) {
 }
 
 export function drawRegions(context, scene, scale) {
-  if (!game.user.isGM || canvas.visibility.preview) return;
+  if (!game.linshe.creating || canvas.visibility.preview) return;
   context.save();
   context.strokeStyle = '#8fd5c0';
   context.lineWidth = 2 / scale;
@@ -78,6 +78,7 @@ export function drawRegions(context, scene, scale) {
   const targets=route() && canvas.tool!=='region' ? new Set(route().stages.map(s=>s.region)) : null;
   for (const region of scene.regions) {
     if (targets?.has(region.id)) continue;
+    if (canvas.tool !== 'region' && canvas.sceneEffects.sceneryRegions?.has(region.id)) continue;
     context.stroke(regionGeometry(region).path());
   }
   context.restore();

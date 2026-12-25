@@ -3,6 +3,7 @@ import { action, element } from './applications.js';
 import { richText } from './text.js';
 import { route } from './quests.js';
 import { showNotebook, refreshNotebook, journalPages, records, portrait } from './notebook.js';
+import { revealChange } from './transitions.js';
 
 const symbols = {
   fast: 'M3 5l9 7-9 7zM12 5l9 7-9 7z',
@@ -77,7 +78,7 @@ export function story(panel) {
   const journal = journalPages().find(({entry}) => entry.id === canvas.modelMaps.get(scene.background?.src)?.journal);
   const opening = !current && !canvas.visibility.active && !route()?.requireArrival && journal?.page?.text?.content;
   const title = current?.name || current?.label || (opening && journal.page.name) || scene.name;
-  const note = (opening && richText(opening,{secrets:game.user.isGM}).textContent) || publicNote(current);
+  const note = (opening && richText(opening,{secrets:game.linshe.creating}).textContent) || publicNote(current);
   log.append(element('div', current ? '行程 · ' + scene.name : '序章 · ' + scene.name, 'folio-chapter'),
     element('h2', title));
   if (note) {
@@ -86,8 +87,9 @@ export function story(panel) {
   } else if (journal) {
     log.append(action(journal.entry.name, () => journal.entry.sheet.render(true), 'folio-link'));
   } else {
-    log.append(element('p', game.actors.size ? '队伍已经抵达。' : '从队伍中创建角色，或从资料中导入冒险。'));
-    log.append(action(game.actors.size ? '查看队伍' : '创建角色', () => ui.sidebar.changeTab('actors'), 'folio-link'));
+    const empty = game.linshe.creating ? '从队伍中创建角色，或从资料中导入冒险。' : '队伍中暂无角色。';
+    log.append(element('p', game.actors.size ? '队伍已经抵达。' : empty));
+    if (game.actors.size || game.linshe.creating) log.append(action(game.actors.size ? '查看队伍' : '创建角色', () => ui.sidebar.changeTab('actors'), 'folio-link'));
     if (game.linshe.castActor && !game.actors.size) log.append(action('邀请酒馆角色', () => game.linshe.castActor(), 'folio-link'));
   }
   if (current?.choice?.label) log.append(element('p', '队伍选择 · ' + current.choice.label, 'folio-decision'));
@@ -151,6 +153,10 @@ function renderCompanions(strip) {
     text.append(element('strong', name || (invite ? '邀请酒馆角色' : '队伍')));
     if (stats) text.append(element('small', stats));
     leader.replaceChildren(actor ? portrait(face,name) : icon('party'), text);
+    if (game.linshe.mapPlay && leader.dataset.actor && leader.dataset.actor !== actor?.id) {
+      revealChange(leader.firstElementChild, 'rotate(-16deg) scale(.7)');
+    }
+    leader.dataset.actor = actor?.id ?? '';
   }
   const keys = new Set(visible.map(token => token.id));
   for (const button of [...strip.children]) if (!keys.has(button.dataset.id)) button.remove();
@@ -207,6 +213,7 @@ function renderCompanions(strip) {
 }
 
 export function mountFolio() {
+  document.body.classList.toggle('map-play', game.linshe.mapPlay);
   const {nav, directories, toggle} = ui.sidebar;
   const mapActions = document.querySelector('#map-actions');
   const strip = document.querySelector('#companions');
@@ -234,7 +241,8 @@ export function mountFolio() {
   toggle.classList.add('folio-tool');
 
   const tools = iconButton('tools','地图工具');
-  const fit = iconButton('fit','全图', () => canvas.fit({animate:true}));
+  const fit = iconButton('fit',game.linshe.mapPlay ? '复位视角' : '全图', () => canvas.fit({animate:true}));
+  fit.id = 'map-fit';
   const model = iconButton('model','切换地图', () => {
     const {id} = canvas.scene;
     if (canvas.originalMaps.has(id)) canvas.originalMaps.delete(id);
@@ -295,7 +303,12 @@ export function mountFolio() {
     primary.textContent = command.label ?? '';
     const note = command.hint || publicNote();
     brief.querySelector('strong').textContent = command.hint ? '当前目标' : note ? '守秘人' : '叙事';
-    brief.querySelector('span').textContent = note || scene?.name || game.world.title;
+    const line = brief.querySelector('span');
+    const next = note || scene?.name || game.world.title;
+    if (line.textContent !== next) {
+      if (line.textContent && game.linshe.mapPlay) revealChange(line, 'translateX(-16px)');
+      line.textContent = next;
+    }
   };
   Hooks.on('controlToken', refreshAction);
   Hooks.on('pauseGame', refreshAction);
@@ -327,7 +340,7 @@ export function mountFolio() {
     renderCompanions(strip);
     refreshNotebook();
   };
-  if (!game.linshe.safeMode) ui.sidebar.collapse();
+  if (!game.linshe.safeMode && !game.linshe.authoring) ui.sidebar.collapse();
   for (const hook of ['sightRefresh','linsheNpcToggle','controlToken']) {
     Hooks.on(hook, () => renderCompanions(strip));
   }

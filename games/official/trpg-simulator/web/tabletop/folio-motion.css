@@ -1,0 +1,141 @@
+/* Motion for the paper and ink tabletop. Keep geometry (rail centering,
+   ticket alignment and photo rotation) separate from the entrance transforms. */
+.map-play {
+  --deal: cubic-bezier(.2,.5,.32,1);
+  --fold: cubic-bezier(.28,.22,.54,.94);
+}
+/* Fade one sheet of ink with the window. Live backdrop blur would sample
+   the full moving map on every frame, even for a small ticket. */
+.map-play dialog[open]::backdrop {
+  backdrop-filter:none;
+  animation-timing-function:var(--deal);
+}
+.map-play dialog[open].leaving::backdrop,
+.map-play .survey-roll[open].leaving {
+  animation-timing-function:var(--fold);
+}
+.map-play .case-binder section:last-child { --page-turn:rotateY(-52deg); transform-origin:left center; }
+@media (max-width:760px) and (orientation:portrait), (max-width:760px) and (height > 540px) {
+  .map-play .case-binder section:last-child { --page-turn:rotateX(50deg); transform-origin:center top; }
+}
+#toasts > .leaving { animation:quest-out .3s both; pointer-events:none; }
+
+@media (prefers-reduced-motion:no-preference) {
+  /* The chapter curtain can be skipped. Deal from the four edges as soon
+     as it leaves, without a timer or a replay on token/world refresh. */
+  .map-play #map:has(.scene-curtain.chapter) > :is(.map-heading,#map-actions,#rail,#table-dock) { visibility:hidden; }
+  .map-play #map:not(:has(.scene-curtain.chapter)) {
+    & .map-heading { --dx:-32px; --tilt:-3deg; }
+    & #map-actions { --dy:-22px; }
+    & #rail { --dx:-25px; }
+    & #brief { --dx:-14px; --dy:24px; --tilt:-3deg; }
+    & #acting { --dx:18px; --dy:24px; --tilt:2deg; }
+    & :is(.map-heading,#map-actions,#rail,#brief,#acting) { animation:folio-deal .3s var(--deal) backwards; }
+    & #scene-no { animation:folio-stamp .22s .08s ease-out backwards; }
+  }
+  .map-play :is(#map-actions,#rail) button svg { transition:transform .18s var(--deal); }
+  .map-play :is(#map-actions,#rail) button:active svg { transform:scale(.8); }
+  .map-play #map #tools { transform-origin:left center; }
+  .map-play #map #tools[inert] { transform:translateX(-16px) scale(.96); }
+  .map-play #directories { transform-origin:right top; }
+  .map-play #directories[inert] { transform:translateY(-12px) rotate(2deg) scale(.93); }
+  .map-play #companions { transform-origin:85% bottom; }
+  .map-play #companions[inert] { transform:translateY(16px) rotate(-2deg) scale(.96); }
+  .map-play :is(#tools,#directories,#companions,#sidebar) { transition-timing-function:var(--deal); }
+  .map-play :is(#tools,#directories,#companions)[inert],
+  .map-play main.sidebar-collapsed > #sidebar { transition-timing-function:var(--fold); }
+  .map-play #panel.switching { --dx:24px; animation:folio-deal .3s var(--deal); }
+  .map-play .application:not(.closing) { animation:folio-open .3s var(--deal); }
+  .map-play .application.closing { animation:folio-file .3s var(--fold) both; }
+  .map-play #toasts > div:not(.leaving) { --dx:-32px; --tilt:-2deg; animation:folio-deal .3s var(--deal); }
+  .map-play #toasts > div.leaving { animation:folio-file .3s var(--fold) both; }
+
+  /* Move the book as a unit. Reserve the page turn for changing pages. */
+  .map-play .case-book[open]:not(.leaving) { animation:folio-open .3s var(--deal); }
+  .map-play .case-book[open].leaving { animation:folio-file .3s var(--fold) both; }
+  .map-play .case-stamp.imprint { animation:folio-stamp .18s .12s ease-out backwards; }
+
+  /* The result comes from the evaluated roll. Never cycle through fake scores. */
+  .map-play .roll-heading { --dx:-30px; animation:folio-deal .3s var(--deal); }
+  .map-play .roll-skip { --dx:24px; animation:folio-deal .3s var(--deal); }
+  .map-play .landed .roll-ticket { animation:folio-slip .3s var(--deal); }
+  .map-play .roll-grade { animation:folio-stamp .18s .12s ease-out backwards; }
+  .map-play .survey-roll.leaving .roll-ticket { animation:folio-file .3s var(--fold) both; }
+
+  /* Decision cards fan out in reading order. The ending opens from a
+     horizontal slit, without touching the image or the module's lighting. */
+  .map-play .quest-choice[open]:not(.leaving) { animation:folio-open .3s var(--deal); }
+  .map-play .quest-choice button[data-number] {
+    --dx:-25px; --tilt:-2deg; transform-origin:left;
+    animation:folio-deal .22s .03s var(--deal) backwards;
+  }
+  .map-play .quest-choice button[data-number="02"] { animation-delay:.055s; }
+  .map-play .quest-choice button[data-number="03"] { animation-delay:.08s; }
+  .map-play .quest-choice[open].leaving { animation:folio-file .3s var(--fold) both; pointer-events:none; }
+  .map-play .quest-ending[open]:not(.leaving) { animation:folio-iris .3s var(--deal); }
+  .map-play .quest-ending[open].leaving { animation:folio-shutter .3s var(--fold) both; }
+  .map-play .quest-ending article { --dy:18px; animation:folio-deal .22s .08s var(--deal) backwards; }
+
+  .map-play .scene-curtain.chapter { overflow:hidden; isolation:isolate; }
+  .map-play .scene-curtain.chapter strong { animation:folio-title 1.5s var(--deal) both; }
+  .map-play .scene-curtain.chapter span { animation:quest-in .45s .36s ease-out backwards; }
+  .map-play .scene-curtain.chapter span::before { animation:folio-rule .55s .18s var(--deal) backwards; }
+  @container (max-height:540px) or (max-width:390px) {
+    .map-play .scene-curtain.chapter strong { font-size:clamp(18px,6.5cqmin,30px); }
+    .map-play .scene-curtain.chapter span {
+      max-width:56cqmin; justify-self:center; text-wrap:balance;
+      font-size:clamp(12px,3.6cqmin,14px); letter-spacing:.08em;
+    }
+    .map-play .scene-curtain.chapter span::before { margin:7px auto 10px; }
+  }
+}
+
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .map-play :is(#rail,#map-actions) button:hover:not(:active) svg { transform:translateY(-2px) rotate(-7deg); }
+  .map-play #brief::after,.map-play .exploration button::after { transition:transform .18s var(--deal); }
+  @container (min-width:521px) {
+    .map-play .exploration button::after { display:inline-block; }
+  }
+  .map-play #brief:hover::after { transform:translateX(3px); }
+  .map-play .exploration button:hover::after { transform:translate(2px,-2px); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .map-play #map #tools[inert],.map-play #companions[inert],.map-play main.sidebar-collapsed > #sidebar { transform:none; }
+  .map-play :is(.application,#panel.switching,#toasts > div) { animation-name:quest-in; }
+  .map-play .application.closing,.map-play #toasts > div.leaving { animation-name:quest-out; }
+}
+
+@keyframes folio-deal {
+  from { opacity:0; translate:var(--dx,0) var(--dy,0); rotate:var(--tilt,0deg); }
+  75% { opacity:1; }
+  to { translate:0 0; rotate:0deg; }
+}
+@keyframes folio-file {
+  to { opacity:0; transform:translate(8px,20px) rotate(1deg); }
+}
+@keyframes folio-open {
+  from { opacity:0; transform:translateY(22px) rotate(-1deg); }
+}
+@keyframes folio-stamp {
+  from { opacity:0; transform:rotate(-14deg) scale(1.65); }
+  56% { opacity:1; transform:rotate(2deg) scale(.88); }
+  78% { transform:scale(1.05); }
+}
+@keyframes folio-slip {
+  from { opacity:0; transform:translateY(50px) rotate(5deg); }
+  65% { opacity:1; transform:translateY(-5px) rotate(-1deg); }
+}
+@keyframes folio-iris {
+  from { opacity:0; clip-path:inset(49% 0); }
+  to { opacity:1; clip-path:inset(-15%); }
+}
+@keyframes folio-shutter {
+  from { opacity:1; clip-path:inset(-15%); }
+  to { opacity:0; clip-path:inset(49% 0); }
+}
+@keyframes folio-title {
+  from { opacity:0; transform:scale(1.14); }
+  46% { opacity:1; }
+  to { transform:scale(1); }
+}
+@keyframes folio-rule { from { transform:scaleX(0); } }

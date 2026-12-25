@@ -1,0 +1,119 @@
+/* The host and tabletop share one quiet corner, including the handoff. */
+.world-curtain, .map-play .scene-curtain.chapter.corner-title {
+  display: grid;
+  align-content: end;
+  justify-items: end;
+  justify-content: stretch;
+  padding: 0 max(4.2vw, 24px, env(safe-area-inset-right)) max(5vh, 28px, env(safe-area-inset-bottom)) 24px;
+  background: #171816;
+  color: #f6f3e9;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.world-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  font: 500 15px/1.7 var(--sans);
+  transition: opacity .3s ease;
+}
+.map-loading {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 7px;
+  font: 600 clamp(12px, 1vw, 15px)/1.2 Consolas, monospace;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  perspective: 360px;
+  perspective-origin: right center;
+}
+
+/* One em is the edge of the die. The pips and face offsets scale together. */
+.loading-die {
+  position: relative;
+  width: 1em;
+  height: 1em;
+  font-size: clamp(25px, 2.2vw, 36px);
+  transform-style: preserve-3d;
+  transform: rotateX(-24deg) rotateY(-32deg);
+}
+.loading-die > i {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: .09em;
+  backface-visibility: hidden;
+  background: #efe9d9;
+  color: #34342e;
+  transform: var(--side) translateZ(.5em);
+}
+.loading-die > i::after {
+  content: '';
+  width: .16em;
+  height: .16em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: var(--pips, none);
+}
+.loading-die > :nth-child(1) { --side: rotateY(0deg); }
+.loading-die > :nth-child(1)::after { width: .34em; height: .34em; background: #f16a24; }
+.loading-die > :nth-child(2) {
+  --side: rotateY(90deg);
+  --pips: -.22em .22em, .22em -.22em;
+  background: #c8c1b2;
+}
+.loading-die > :nth-child(3) {
+  --side: rotateX(90deg);
+  --pips: -.23em -.23em, .23em .23em, -.23em .23em, .23em -.23em;
+  background: #fffcf2;
+}
+.loading-die > :nth-child(4) {
+  --side: rotateY(180deg);
+  --pips: -.23em -.24em, .23em -.24em, -.23em 0, .23em 0, -.23em .24em, .23em .24em;
+}
+.loading-die > :nth-child(5) {
+  --side: rotateY(-90deg);
+  --pips: -.22em -.22em, .22em .22em, -.22em .22em, .22em -.22em;
+  background: #c8c1b2;
+}
+.loading-die > :nth-child(6) {
+  --side: rotateX(-90deg);
+  --pips: -.22em .22em, .22em -.22em;
+  background: #fffcf2;
+}
+.loading-die > :nth-child(n+4)::after { background: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading-die { animation: map-tumble 3.2s cubic-bezier(.53,.02,.2,1) infinite; }
+}
+@keyframes map-tumble {
+  0%, 7% { transform: rotateX(-24deg) rotateY(-32deg); }
+  25%, 32% { transform: rotateX(24deg) rotateY(-122deg); }
+  50%, 57% { transform: rotateX(-24deg) rotateY(-212deg); }
+  75%, 82% { transform: rotateX(24deg) rotateY(-302deg); }
+  100% { transform: rotateX(-24deg) rotateY(-392deg); }
+}
+
+/* Cover the header without expanding the clip around the offscreen sidebar. */
+main.sidebar-collapsed .scene-curtain.chapter.corner-title {
+  position: fixed;
+}
+.map-play .scene-curtain.chapter.corner-title strong {
+  font: 600 clamp(18px, 1.65vw, 26px)/1.4 system-ui;
+  padding: 0;
+  letter-spacing: .08em;
+  animation: quest-in .3s .16s backwards;
+}
+.map-play .scene-curtain.chapter.corner-title span {
+  justify-self: end;
+  max-width: none;
+  margin-top: 5px;
+  color: #c3bfb5;
+  font: 400 clamp(12px, 1vw, 15px)/1.5 system-ui;
+  letter-spacing: .08em;
+  animation: quest-in .3s .28s backwards;
+}
+.map-play .scene-curtain.chapter.corner-title span::before,
+.map-play .scene-curtain.chapter.corner-title span:empty { display: none; }

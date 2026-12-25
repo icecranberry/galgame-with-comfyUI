@@ -12,3 +12,39 @@
 .station-notebook article button { float: right; color: #375951; padding: 4px 10px; }
 .station-notebook h3 { font-size: 16px; color: #375951; margin-bottom: 6px; }
 .station-notebook p { line-height: 1.8; }
+.scene-curtain.chapter.station-past { background: radial-gradient(ellipse at 50% 34%,#204661,#08162a 67%); }
+.scene-curtain.chapter.station-today { background: radial-gradient(ellipse at 50% 22%,#8e5650,#301e35 72%); }
+.scene-curtain.chapter:is(.station-past,.station-today) span { color:#ffce8a; }
+.station-keepsake {
+  justify-self:center; position:relative; width:clamp(90px,20vh,155px);
+  aspect-ratio:1.6; margin-bottom:clamp(14px,4vh,38px);
+  background:#f6dfaf; box-shadow:0 12px 30px #04091566;
+}
+.station-past .station-keepsake {
+  background:linear-gradient(144deg, transparent 49%,#af784d 50%,transparent 51%) left/50% 100% no-repeat,
+    linear-gradient(216deg,transparent 49%,#af784d 50%,transparent 51%) right/50% 100% no-repeat,#f1d7a4;
+  transform:rotate(-8deg);
+}
+.station-past .station-keepsake::before {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(#fff1ce,#e9bf89); clip-path:polygon(0 0,100% 0,50% 65%);
+  transform-origin:top;
+}
+.station-past .station-keepsake b {
+  position:absolute; right:3%; bottom:5%; display:grid; place-items:center;
+  width:42%; aspect-ratio:1; border:4px double currentColor; border-radius:50%;
+  color:#a94325; font:900 clamp(10px,1.8vh,16px) monospace; transform:rotate(-13deg);
+}
+.station-today .station-keepsake { background:#fff3db; padding:6px 6px 15px; transform:rotate(6deg); }
+.station-today .station-keepsake canvas { width:100%; height:100%; display:block; }
+@media (prefers-reduced-motion:no-preference) {
+  .station-past .station-keepsake::before { animation:station-fold .68s ease-in-out both; }
+  .station-past .station-keepsake b { animation:station-stamp .34s .65s ease-out both; }
+  .station-today .station-keepsake canvas { animation:station-print 1.38s ease-out both; }
+}
+@keyframes station-fold { from { transform:perspective(340px) rotateX(158deg); } }
+@keyframes station-stamp {
+  from { opacity:0; transform:scale(1.8) rotate(-24deg); }
+  64% { opacity:1; transform:scale(.94) rotate(-13deg); }
+}
+@keyframes station-print { from { opacity:.02; filter:sepia(1) brightness(2.2); } }

@@ -120,7 +120,7 @@ export async function followApproach(token, points, active) {
     if (game.paused || canvas.scene !== token.document.parent || !active() || !token.visible ||
         token.destroyed || Math.hypot(token.center.x-from.x, token.center.y-from.y) > .01 ||
         !traversal(token)(from,to)) throw new Error('路线已变化，移动停止。');
-    if (!await token.document.move({ x:to.x-token.w/2, y:to.y-token.h/2 })) throw new Error('移动已停止。');
+    if (!await token.document.move({ x:to.x-token.w/2, y:to.y-token.h/2 }, { intermediateStep:points.length>2 })) throw new Error('移动已停止。');
     points.shift();
   }
 }

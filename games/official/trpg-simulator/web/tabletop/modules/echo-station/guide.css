@@ -3,7 +3,7 @@
 body:not(.station-guided) :is(.station-copy,.station-crew,.station-extra),
 .station-guided #players,
 .station-guided #map :is(#tools,#companions,#hotbar,#sidebar-toggle,#brief,#leader,.quick-roll:not(.scene-action)),
-.station-guided #map #rail button:not([aria-label="全图"]),
+.station-guided #map #rail button:not(#map-fit),
 .station-guided #map #map-actions [aria-label="物品手帖"] { display:none; }
 #bar .station-toggle {
   flex:none; padding:7px 12px; background:transparent; border:1px solid #fff5;

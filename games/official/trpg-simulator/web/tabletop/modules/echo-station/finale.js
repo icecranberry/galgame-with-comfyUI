@@ -22,6 +22,30 @@ export const endingFor = scene => {
   const key = scene?.getFlag(id, 'ending');
   return Object.hasOwn(endings, key) ? endings[key] : null;
 };
+// Attach the two outcomes to the existing, skippable chapter curtain.
+// Nothing can play until the destination and the ending have been saved.
+Hooks.on('linsheSceneTransitionStart', (scene, mode, curtain) => {
+  const ending = endingFor(scene);
+  if (mode !== 1 || !ending || canvas.sceneEffects.muted || !canvas.sceneEffects.strength) return;
+  const past = ending === endings.past;
+  curtain.classList.add(past ? 'station-past' : 'station-today');
+  const keepsake = document.createElement('div');
+  keepsake.className = 'station-keepsake';
+  keepsake.setAttribute('aria-hidden','true');
+  if (past) {
+    const stamp = document.createElement('b');
+    stamp.textContent = '00:13';
+    keepsake.append(stamp);
+  } else {
+    const photo = document.createElement('canvas');
+    photo.width = 320; photo.height = 180;
+    const ctx = photo.getContext('2d');
+    ctx.scale(.2,.2);
+    paintCoast(ctx,false,null);
+    keepsake.append(photo);
+  }
+  curtain.prepend(keepsake);
+});
 Hooks.on('linsheDrawBackdrop', (ctx, scene, seconds) => {
   const ending = endingFor(scene);
   if (!ending) return;
@@ -45,6 +69,7 @@ Hooks.on('renderTablePhoto', (photo, scene) => {
 
 function platform(hall, key) {
   const ending = endings[key];
+  const { fxMode, fxStrength, fxDuration, fxRadius } = hall.flags.linshe || {};
   const tokens = ['stationReporter1', 'stationOperator1'].flatMap((actorId, i) => {
     const actor = game.actors.get(actorId);
     if (!actor) return [];
@@ -54,7 +79,8 @@ function platform(hall, key) {
   return new CONFIG.Scene.documentClass({
     name: '第十三站台 · ' + ending.title, width: 1600, height: 900, active: true,
     grid: { type: 0, size: 80, distance: 1.5, units: '米' }, tokens,
-    flags: { [id]: { ending: key, hall: hall.id }, linshe: { animateBackdrop: true, transition: 1, caption: ending.caption } },
+    flags: { [id]: { ending: key, hall: hall.id }, linshe: { animateBackdrop: true, transition: 1, caption: ending.caption,
+      fxMode, fxStrength, fxDuration, fxRadius } },
     environment: { darknessLevel: key === 'past' ? .14 : .03 },
     walls: [{ _id: 'platformEdge', c: [0,638,1600,638], sight: 0, light: 0 }],
     lights: [224,1532].map((x,i) => ({ _id: 'lantern'+i, x, y: 318, name: '站台灯',

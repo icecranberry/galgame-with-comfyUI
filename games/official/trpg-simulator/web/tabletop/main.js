@@ -38,7 +38,14 @@ class Game {
     this.version = '14.371';
     this.release = { generation: 14, build: 371, version: this.version };
     this.world = { id: initial.id, title: initial.title, system: initial.system, flags:{} };
-    this.linshe = { campaign: initial.campaign, safeMode: initial.safeMode === true };
+    // Presentation is independent of GM authority. Gameplay still needs GM
+    // operations for movement, investigations, encounters and quest commits.
+    this.linshe = {
+      campaign: initial.campaign, safeMode: initial.safeMode === true,
+      authoring: initial.authoring === true && !initial.safeMode,
+      get mapPlay() { return !this.campaign && !this.authoring && !this.safeMode; },
+      get creating() { return this.authoring && game.user.isGM; },
+    };
   }
   get data() { return { system: this.system, world: this.world, modules: this.modules, version: this.version }; }
   async initialize(restore) {
@@ -191,17 +198,27 @@ async function boot(initial, packages, port) {
   fields.DocumentIdField = fields.StringField;
   installDiceTray(port);
   await startPackages();
+  Hooks.on('linsheSceneTransitionStart', (_scene, _mode, curtain) => {
+    if (!curtain.matches('main.sidebar-collapsed .corner-title')) return;
+    port.postMessage({ chapterPlaying: true });
+    Hooks.once('linsheSceneTransitionEnd', () => port.postMessage({ chapterPlaying: false }));
+  });
   await game.initialize(restore);
 }
 
 window.addEventListener('message', async function initialize(event) {
   if (event.source !== parent || !event.ports[0]) return;
   window.removeEventListener('message', initialize);
-  try { await boot(event.data.initial, event.data.packages, event.ports[0]); }
+  const port = event.ports[0];
+  try {
+    await boot(event.data.initial, event.data.packages, port);
+    await canvas.presentOpeningFrame();
+    port.postMessage({ tabletopReady: true });
+  }
   catch (error) {
-    document.querySelector('#status').textContent = '载入失败';
-    document.querySelector('#panel').textContent = '启动桌面失败 · ' + (error?.message || String(error)) +
+    const message = '启动桌面失败 · ' + (error?.message || String(error)) +
       '。请检查规则系统及其依赖。独立世界可返回大厅，在「管理」中选择「排错进入」。';
+    port.postMessage({ tabletopError: message });
     Hooks.onError('启动桌面', error);
   }
 });

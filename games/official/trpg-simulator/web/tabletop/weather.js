@@ -109,7 +109,7 @@ export class Weather {
     this.setting = campaign?.scene.setting;
     this.set = !scene.background?.src && typeof managed === 'string' && managed.startsWith('scene:') &&
       midnightSet({ setting: this.setting, id: managed.slice(6) });
-    if (this.scene !== scene.id) this.start = performance.now() / 1000;
+    if (this.scene !== scene.id) this.start = canvas.environment.elapsed;
     this.scene = scene.id;
     this.grade = game.preferences['linshe.storyAtmosphere'] !== false ? this.direction : null;
   }
@@ -131,7 +131,7 @@ export class Weather {
   get lantern() { return this.keeperSet && this.grade && ['amber','moon','alarm'].includes(this.grade.light); }
   get animated() { return Boolean(this.lantern || this.type || this.set || this.backdrop && game.preferences['linshe.storyAtmosphere'] !== false || canvas.scene?.getFlag('linshe', 'animateBackdrop')); }
   paint(ctx, scene, seconds) {
-    if (!this.animated && !this.grade) return;
+    if (!this.animated && !this.grade && !canvas.sceneEffects.iso.frame) return;
     const { width, height } = scene;
     ctx.save();
     ctx.beginPath();
@@ -146,7 +146,8 @@ export class Weather {
     }
     if (this.art && game.preferences['linshe.storyAtmosphere'] !== false) paintSet(ctx, this.art, width, height, seconds, true);
     const focus = this.lantern ? { x:width*(this.grade.x ?? .7), y:height*(this.grade.y ?? .19) } : this.focus()?.displayCenter;
-    paintAtmosphere(ctx, width, height, seconds, this.type, this.grade?.light, focus, this.set, true, clips);
+    const replaced = canvas.sceneEffects.iso.paintWeather(ctx, this.type, clips);
+    paintAtmosphere(ctx, width, height, seconds, replaced ? '' : this.type, this.grade?.light, focus, this.set, true, clips);
     if (this.lantern) {
       const t = seconds ?? 0, scale = Math.min(width,height);
       ctx.translate(focus.x,focus.y);

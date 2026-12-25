@@ -136,7 +136,7 @@ button:focus-visible { outline: 2px solid #d48431; }
 #bar, .row, .application header, #chat, #tools { display: flex; gap: 8px; align-items: center; }
 #bar { padding: 0 18px 0 96px; color: #f5e9d1; border-bottom: 1px solid #ebd4aa44; background: linear-gradient(100deg,#172e34,#111e26); gap: 16px; }
 .has-illustration #bar { padding-right:110px; }
-.has-npc-toggle #bar { padding-right:222px; }
+.has-npc-toggle #bar { padding-right:132px; }
 #bar h1 { letter-spacing: .08em; }
 #bar #players::before { content: ''; display: inline-block; margin: 0 8px 2px 0; background: #8de4c0; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 9px #61dabb90; }
 #bar h1, #scene { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -162,6 +162,8 @@ main.sidebar-collapsed > #sidebar { transform:translateX(100%); opacity:0; visib
 .scene-curtain.chapter span::before { content: ""; display: block; margin: 16px auto 22px; width: 84%; height: 1px; background: linear-gradient(90deg, transparent, #eac387, transparent); }
 @keyframes scene-title { from { opacity: 0; transform: translateY(9px); letter-spacing: .06em; } 35% { opacity: 1; } }
 #board:active { cursor: grabbing; }
+/* PIXI sets an inline cursor for the stage even over canvas-drawn controls. */
+#board.over-action { cursor: pointer !important; }
 #board.placing-site { cursor: crosshair; }
 .placement-tip { pointer-events: none; position: absolute; top: 82px; left: 50%; translate: -50% 0; padding: 8px 14px; background: #0e2e38ed; color: #a8ffec; border: 1px solid #57b3ab; box-shadow: 0 0 25px #3df5da29; border-radius: 7px; }
 .site-layout { padding: 13px; border: 1px solid #b7a484; background: #fdf6e4; border-radius: 8px; }
@@ -310,6 +312,7 @@ form.light-editor button.primary { position: sticky; bottom: 0; }
 .form-footer { gap: 6px; margin-top: 14px; }
 label { display: grid; gap: 5px; }
 label.check { display: flex; align-items: center; }
+form.editor label:has(select[name="prop"] option[value="0"]:checked) + label.check:has(input[name="flip"]) { display: none; }
 input[type=checkbox] { accent-color: var(--rust); }
 textarea { resize: vertical; min-height: 105px; }
 #chat { padding: 12px; border-top: 1px solid var(--rule); }
@@ -476,7 +479,7 @@ small { color: #665744; }
   #tabs, #chat, #panel { padding: 8px; }
   #bar { padding-left: 78px; padding-right: 7px; gap: 6px; }
   .has-illustration #bar { padding-right:88px; }
-  .has-npc-toggle #bar { padding-right:182px; }
+  .has-npc-toggle #bar { padding-right:112px; }
   #players { display:none; }
   #bar h1 { font-size: 15px; }
   #bar #scene { display: none; }

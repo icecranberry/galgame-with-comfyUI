@@ -173,6 +173,9 @@
 @media (prefers-reduced-motion:no-preference) {
   .station-ticket[open],.station-ticket[open]::backdrop { animation:quest-in 300ms ease-out both; }
   .station-ticket[open].leaving,.station-ticket[open].leaving::backdrop { animation:quest-out 300ms ease-in both; }
+  .map-play .station-ticket[open]:not(.leaving) { animation:folio-slip .3s var(--deal); }
+  .map-play .station-ticket[open].leaving { animation:folio-file .3s var(--fold) both; }
+  .map-play .station-ticket .st-stamp { animation:folio-stamp .18s .12s ease-out backwards; }
   .station-ticket .st-fold { transition:grid-template-rows 300ms,opacity 300ms,visibility 300ms; }
 }
 @media (prefers-reduced-motion:reduce) {

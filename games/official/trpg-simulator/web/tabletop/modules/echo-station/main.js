@@ -5,61 +5,11 @@ import { mountStationGuide } from './guide.js';
 import { rememberPartner, stationReceipt } from './receipt.js';
 import { showTicket } from './ticket-view.js';
 import { randomID } from '../../core.js';
+import { currentDicePresentation } from '../../dice-tray.js';
+import { aimAt, discovery as showDiscovery } from './station-effects.js';
 const id = 'echo-station';
 const sceneId = 'echoPlatform0001';
-// A train of light crosses the disused tracks once every thirteen seconds.
-// This hook draws underneath fog and labels. It never changes the world.
-Hooks.on('linsheDrawAtmosphere', (ctx, scene, seconds) => {
-  guide?.point(ctx, seconds);
-  if (scene.id !== sceneId || !scene.getFlag('linshe', 'animateBackdrop')) return;
-  const time = seconds ?? 0;
-  const head = seconds === null ? -800 : (time % 13) * 420 - 750;
-  ctx.beginPath();
-  ctx.rect(0, 0, 1600, 237);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'screen';
-  const wash = ctx.createLinearGradient(0, 0, 0, 237);
-  wash.addColorStop(0, '#2978b639');
-  wash.addColorStop(.55, '#3abbe31c');
-  wash.addColorStop(1, '#24879600');
-  ctx.fillStyle = wash;
-  ctx.fillRect(0, 0, 1600, 237);
-  if (head < 3400 && head > -460) {
-    const beam = ctx.createLinearGradient(head - 1390, 0, head + 350, 0);
-    beam.addColorStop(0, '#3a89ff00');
-    beam.addColorStop(.77, '#6eddffbf');
-    beam.addColorStop(.8, '#fff9e8');
-    beam.addColorStop(1, '#b6ecff00');
-    ctx.fillStyle = beam;
-    for (const y of [24, 82]) {
-      ctx.fillRect(head - 1390, y, 1740, 3);
-      ctx.fillRect(head - 1390, y + 7, 1740, 1);
-    }
-    for (let i = 0; i < 19; i++) {
-      const x = head - i * 80 - Math.floor(i / 5) * 52;
-      if (x < -260 || x > 1860) continue;
-      const glow = ctx.createRadialGradient(x, 63, 0, x, 63, i ? 129 : 239);
-      glow.addColorStop(0, i ? '#48d6ff54' : '#ecffeccc');
-      glow.addColorStop(1, '#39bfff00');
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - 240, 0, 480, 240);
-      ctx.fillStyle = i ? '#88eeff8f' : '#ffffde';
-      ctx.fillRect(x - 60, 46, 49, 26);
-      ctx.fillRect(x - 60, 78, 49, 1);
-    }
-  }
-  ctx.strokeStyle = '#b7e8ff66';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  for (let i = 0; i < 190; i++) {
-    const z = .5 + (i % 6) * .1;
-    const x = (i * 743.9 - time * z * 140 % 1640 + 1640) % 1640;
-    const y = (i * 277.34 + time * z * 495) % 171 - 20;
-    ctx.moveTo(x, y);
-    ctx.lineTo(x - 6 * z, y + 21 * z);
-  }
-  ctx.stroke();
-});
+Hooks.on('linsheDrawAtmosphere', (ctx, scene, seconds) => guide?.point(ctx, seconds));
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const locations = [
   { key: 'ticket', label: '售票窗', door: 'officeDoor', side: '左', skill: '侦查',
@@ -70,6 +20,53 @@ const locations = [
 ];
 const platformSites = [{ key: 'bench', label: '长椅' }, { key: 'clock', label: '站钟' }];
 let guide;
+let chosenSite;
+const objects = {
+  ticket:{x:280,y:400,width:280,height:104}, radio:{x:1320,y:400,width:280,height:104},
+  brief:{x:800,y:520,width:124,height:124}, bench:{x:390,y:780,width:200,height:85},
+  clock:{x:1318,y:156,width:134,height:134},
+};
+
+// A look is free. Only the explicit investigation action may roll dice,
+// advance time or write the outcome of a station encounter.
+Hooks.on('getMapNoteActions',(scene,actions)=>{
+  const hall=scene.id===sceneId;
+  if (!hall && !scene.getFlag(id,'ending')) return;
+  const found=scene.getFlag(id,'discovered') || [];
+  for (const {key,label} of hall ? locations : platformSites) {
+    if (hall && !scene.notes.get(key)?.entryId) continue;
+    const record=!hall && platformRecord(scene,key);
+    if (!hall && (game.linshe.authoring || !game.user.isGM && !record)) continue;
+    actions.set(key,{
+      area:hall && (scene.background?.src!=='modules/echo-station/hall.svg' ||
+        canvas.weather.keeperSet || canvas.weather.pinned) ? null : objects[key],
+      done:hall ? found.includes(key) : !!record,
+      open() {
+        if (record) return ui.notifications.info(record.content,{scene:scene.id});
+        if (working || game.linshe.authoring || !game.user.isGM || !pendingSites(scene).some(s=>s.key===key)) return;
+        if (guide?.active && hall) guide.choose(key);
+        else chosenSite=key;
+        Hooks.callAll('refreshTableAction');
+        if (!hall) ui.notifications.info('已选中'+label+'，走近后点「调查」聆听余音。',{scene:scene.id});
+      },
+    });
+  }
+});
+
+// Earlier saves contain their own copy of the station manual. Update its
+// original instructions in the reader without writing to the saved journal.
+Hooks.on('renderRecordSheet',(sheet,root)=>{
+  if (game.linshe.authoring || sheet.document?.id!=='stationBriefing1') return;
+  for (const p of root.querySelectorAll('.journal-pages p')) {
+    if (p.childElementCount) continue;
+    const text=p.textContent;
+    const updated=text.replace('靠近菱形标注','靠近地点标记')
+      .replace('点门上的「关」打开通道。点下方角色名切换调查员，双击棋子查看技能或物品。',
+        '点「开门」打开通道。点头像选中调查员，点棋子下方的名字查看技能或物品。')
+      .replace('双击菱形标注阅读资料。','点地点名、车票、收音机或邮筒阅读资料。');
+    if (updated!==text) p.textContent=updated;
+  }
+});
 
 function pendingSites(scene) {
   if (scene.id !== sceneId) return platformSites.filter(site => !platformRecord(scene, site.key));
@@ -165,7 +162,7 @@ const notebook = new InvestigationLog();
 Hooks.on('updateScene', scene => {
   if (notebook.rendered && scene.id === sceneId) notebook.render({ parts: ['sites', 'records'] });
 });
-Hooks.on('canvasTearDown', () => notebook.close());
+Hooks.on('canvasTearDown', () => { chosenSite=null; notebook.close(); });
 
 function inReach(token, site) {
   const note = canvas.scene.notes.get(site.key);
@@ -233,6 +230,9 @@ async function searchRoom(scene, token, site) {
   message.notify();
   discovery.notify();
   Hooks.callAll('linsheSkillCheck', token.actor, { ...check, roll, content }, roll);
+  await currentDicePresentation();
+  if (canvas.scene !== scene || document.hidden) return;
+  showDiscovery(scene, site.key, check.success);
   if (guide?.active) {
     if (scene === canvas.scene) canvas.fit({ animate: true });
     return;
@@ -255,28 +255,39 @@ async function investigate(scene, token = investigator(), choice) {
     return;
   }
   const site = choice || locations.find(item => inReach(token, item));
-  if (!site || (choice && !inReach(token, choice))) return ui.notifications.info('移动到菱形标注两格内。墙壁会挡住视线。');
+  if (!site || (choice && !inReach(token, choice))) return ui.notifications.info('走到地点标记两格内。墙壁会挡住视线。');
   const found = scene.getFlag(id, 'discovered') || [];
   if (found.includes(site.key)) return ui.notifications.info('此处已调查，可在线索中回看。');
   if (site.skill) return searchRoom(scene, token, site);
   if (!['ticket', 'radio'].every(key => found.includes(key))) return ui.notifications.info('还要调查售票窗和广播室，才能决定这封信的去向。');
+  const focus = canvas.sceneEffects.play('focus', {x:800,y:520}, {duration:1950});
+  const view = canvas.scenePosition;
+  if (focus && guide?.active) {
+    void canvas.animatePan({x:800,y:520,scale:view.scale*1.08,duration:420});
+  }
   const post = await foundry.applications.api.DialogV2.confirm({ window: { title: '零点十三分' },
     content: '<p>信封上的收件人，正是七年前的寄信人。寄出这封信，还是把它留在今天？</p>' +
       (guide?.active ? '<p class="station-decision">这是最后的决定。两种选择都有结局。想再看看线索，可以先关闭窗口。</p>' : ''),
     yes: { label: '寄给过去' }, no: { label: '留在今天', default: !guide?.active } });
   if (post !== null) await depart(scene, post);
+  else if (focus && guide?.active && scene === canvas.scene) void canvas.animatePan({...view,duration:300});
 }
 
 Hooks.on('getSceneControlButtons', controls => {
-  if (!game.user.isGM) return;
+  if (!game.user.isGM || game.linshe.authoring) return;
   controls.tokens.tools.investigate = { name: 'investigate', title: '调查', button: true, onClick: () => perform(investigate) };
 });
 Hooks.on('moveToken', (doc, movement, operation, user) => {
-  if (!working && guide?.active && user === game.userId && doc.object?.controlled) guide.clearChoice();
+  if (!working && user === game.userId && doc.object?.controlled) {
+    chosenSite=null;
+    if (guide?.active) guide.clearChoice();
+    else Hooks.callAll('refreshTableAction');
+  }
 });
 Hooks.on('getTableAction', (command, scene) => {
-  if (!game.user.isGM || (scene.id !== sceneId && !scene.getFlag(id, 'ending'))) return;
+  if (game.linshe.authoring || !game.user.isGM || (scene.id !== sceneId && !scene.getFlag(id, 'ending'))) return;
   const remaining = pendingSites(scene);
+  aimAt(null,null);
   const token = investigator(remaining);
   if (!token) return;
   if (!remaining.length) {
@@ -288,7 +299,8 @@ Hooks.on('getTableAction', (command, scene) => {
   }
   // Keep an explicit destination across investigator switches. Dragging a
   // token restores normal map priority, including any room already entered.
-  const site = remaining.find(item => item.key === guide?.choice) || remaining.find(item => inReach(token, item)) ||
+  const choice=guide?.active && scene.id===sceneId ? guide.choice : chosenSite;
+  const site = remaining.find(item => item.key === choice) || remaining.find(item => inReach(token, item)) ||
     remaining.find(item => item.door && scene.walls.get(item.door)?.ds === 1) || remaining[0];
   const door = site.door && scene.walls.get(site.door);
   command.disabled = working || game.paused;
@@ -321,6 +333,7 @@ Hooks.on('getTableAction', (command, scene) => {
     command.hint = '前往' + site.label + '。';
     command.run = () => perform(() => approach(scene, token, site));
   }
+  aimAt(site,token);
   guide?.update(command, scene, token, site, nearby ? 'check' : closed ? 'open' : 'move');
 });
 Hooks.on('renderTableClues', (list, ticket) => {
@@ -356,7 +369,7 @@ Hooks.on('renderTableStory', panel => {
   title.textContent = found.includes('brief') ? '委托完成' : '今夜的委托';
   const tip = document.createElement('p');
   tip.textContent = found.includes('brief') ? endingMessage()?.content || '列车已离站。' :
-      '打开侧门，点「走近目标」或拖动棋子靠近标注。调查完两侧房间后，回到中央邮筒。';
+      '点车票或收音机查看资料，再按提示开门、走近并调查。查完两处后，回到中央邮筒。';
   const tasks = document.createElement('ul');
   for (const location of locations) {
     const item = document.createElement('li');
@@ -381,13 +394,20 @@ Hooks.on('renderTableStory', panel => {
   }
   panel.append(log);
 });
-Hooks.once('ready', () => {
+Hooks.on('linsheSceneTransitionStart', (scene, mode, curtain) => {
+  if (scene.id === sceneId && mode === 1 && game.linshe.mapPlay) curtain.classList.add('corner-title');
+});
+Hooks.once('ready', async () => {
+  if (game.linshe.authoring) return;
   if (game.linshe.finishGuide && game.user.isGM && game.scenes.has(sceneId)) {
     guide = mountStationGuide(sceneId, locations);
     guide.enable();
     return;
   }
   if (canvas.scene?.id === sceneId && !canvas.scene.getFlag(id, 'discovered')?.length) {
-    ui.notifications.info('点「当前目标」可读值班簿。两侧房间都能先查。', { scene: sceneId });
+    const hall = canvas.scene;
+    if (game.linshe.mapPlay) await canvas.playTransition(hall);
+    if (canvas.scene !== hall || document.hidden) return;
+    ui.notifications.info('点地点名或桌上的物件查看资料。两侧房间都能先查。', { scene: sceneId });
   }
 });

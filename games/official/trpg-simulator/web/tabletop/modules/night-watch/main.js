@@ -1,3 +1,5 @@
+import { modelProfile } from './model-effects.js';
+
 // The light hooks use scene coordinates. The rings and reflections are drawn
 // under fog and tokens so that no private information affects the animation.
 const tau = Math.PI * 2;
@@ -82,8 +84,28 @@ Hooks.once('init', () => {
   canvas.modelMaps.set('modules/night-watch/court.webp', {src:'modules/night-watch/orrery.webp'});
 });
 
+Hooks.on('linsheSceneEffects', (scene, style) => {
+  const place = scene.getFlag('night-watch','place');
+  if (place) Object.assign(style, { enabled:true, color:'#8cdef0', isometric:modelProfile(scene,place) });
+});
+
+// Let the signal lead the eye until dawn lights up the berth. Read the
+// saved lamps so both directions of travel and restored saves agree.
+Hooks.on('linsheDrawBackdrop', (ctx,scene,seconds) => {
+  if (scene.getFlag('night-watch','place') !== 'river') return;
+  const fx = canvas.sceneEffects;
+  const dawn = scene.lights.get('sunrise')?.hidden === false;
+  const signal = scene.lights.get('signal')?.hidden === false;
+  const pulse = seconds == null || fx.muted ? 0 : fx.strength;
+  for (let i=1; i<=4; i++) {
+    const t = (seconds ?? 0)*3+i*11;
+    fx.light('lantern'+i,(signal || dawn ? .4 : .67) + pulse*(.065*Math.sin(t)+.03*Math.cos(t*3.1)));
+  }
+  if (dawn) fx.light('signal',.26);
+});
+
 Hooks.on('linsheDrawAtmosphere', (ctx, scene, seconds) => {
-  if (canvas.showingModel) return;
+  if (canvas.showingModel || canvas.sceneEffects.muted) return;
   const place = scene.getFlag('night-watch', 'place');
   if (!place) return;
   ctx.save();
@@ -95,11 +117,15 @@ Hooks.on('linsheDrawAtmosphere', (ctx, scene, seconds) => {
 });
 
 Hooks.once('ready', () => {
-  if (canvas.scene?.getFlag('night-watch', 'place')) void canvas.playTransition(canvas.scene);
+  if (!game.linshe.authoring && canvas.scene?.getFlag('night-watch', 'place')) void canvas.playTransition(canvas.scene);
 });
 
 Hooks.on('canvasReady', board => {
   document.body.classList.toggle('night-watch', Boolean(board.scene?.getFlag('night-watch', 'place')));
+});
+
+Hooks.on('linsheSceneTransitionStart', (scene, mode, curtain) => {
+  if (mode === 1 && game.linshe.mapPlay && scene.getFlag('night-watch', 'place')) curtain.classList.add('corner-title');
 });
 
 // The ripple is drawn on an empty sprite. No map or fog texture is sampled.
@@ -142,6 +168,7 @@ const echoShader = `
   }`;
 
 Hooks.on('linsheQuestPulse', (scene, stageId, center) => {
+  if (canvas.sceneEffects.iso.frame) return;
   const renderer = canvas.app.renderer;
   if (renderer.type !== PIXI.RENDERER_TYPE.WEBGL || renderer.gl.isContextLost()) return;
   if (!scene.getFlag('night-watch', 'place') || !game.user.isGM || game.userId !== 'local') return;

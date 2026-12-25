@@ -1482,6 +1482,16 @@ function storyBookmark(v) {
 function mapPreview(s) {
   const collections = s.tabletop?.collections;
   const scene = collections?.scenes?.find(item => item.active);
+  // The adventure's public cast stays together even on solo maps. For other
+  // actors only include visible party members, never the GM's whole library.
+  const adventure = s.tabletop?.modules?.find(id => Object.hasOwn(adventureRoles, id));
+  const roles = s.system === 'linshe' && adventure ? adventureRoles[adventure] : {};
+  const visible = new Set(scene?.tokens?.filter(t => !t.hidden).map(t => t.actorId));
+  const cast = new Map(s.performers?.map(p => [p.actorId, p.name]));
+  const party = (collections?.actors || [])
+    .filter(a => Object.hasOwn(roles, a._id) || (visible.has(a._id) &&
+      (cast.has(a._id) || a.type === 'investigator' || a.type === 'character')))
+    .map(a => excerpt(cast.get(a._id) || a.name, 100)).filter(Boolean);
   const recent = collections?.messages?.findLast(row => !row.whisper?.length && !row.blind && !row.flags?.linshe?.keeperTurn &&
     (!row.speaker?.scene || row.speaker.scene === scene?._id) &&
     typeof row.content === 'string' && row.content.trim() && !/<[a-z!/]/i.test(row.content));
@@ -1510,7 +1520,7 @@ function mapPreview(s) {
     else if (stage?.name) next = excerpt(stage.name, 60);
     if (!recent && (clue || last?.clue)) event = excerpt(clue || last.clue, 76);
   }
-  return { place: excerpt(scene?.name, 56) || s.system, event, next };
+  return { party, place: excerpt(scene?.name, 56) || s.system, event, next };
 }
 
 export default function registerGamePlugin(ctx) {
@@ -2894,14 +2904,8 @@ export default function registerGamePlugin(ctx) {
   async function completeScenario(input, validate, { signal, forceThinkingMode, thinkingEffort } = {}) {
     return completeRoundOutput(input, { signal, forceThinkingMode, thinkingEffort }, validate, '剧本', '请重新输出完整 JSON。', false);
   }
-  // A guided run is a normal world. Only its explicit marker, never a matching
-  // title or adventure, makes it eligible for the one-click resume shortcut.
-  function firstGame(worlds = ctx.listTabletopWorlds()) {
-    const runs = worlds.filter(world => world.guide === 'echo-station');
-    return runs.find(world => !world.ended) ?? runs[0];
-  }
   route('get', '/catalog', async () => ({
-    firstGame: firstGame(), adventureNames,
+    adventureNames,
     skills: CHECK_SKILLS, diceSides: DICE_SIDES, characterRules: { skills: DND_SKILLS, hitDice: HIT_DICE, occupations, fifth },
     scenarios: [...ctx.scenarios().map(s => scenarioPreview(s)), ...library.list()],
   }), { lock: false });
@@ -2974,14 +2978,14 @@ export default function registerGamePlugin(ctx) {
       output => readDraft(output, ruleset, fixedName, advanced), 'AI 车卡', '请按当前规则的选项与示例重新填写完整的角色卡。', false);
   }, { lock: false, disconnect: true });
   route('get', '/cast', async () => ctx.castAssets(), { lock: false });
-  route('get', '/tabletop', async () => {
-    const worlds = ctx.listTabletopWorlds();
-    return { worlds, firstGame: firstGame(worlds), packages: ctx.tabletopPackages(), catalog: ctx.tabletopCatalog };
-  });
+  route('get', '/tabletop', async () => ({
+    worlds: ctx.listTabletopWorlds(), packages: ctx.tabletopPackages(), catalog: ctx.tabletopCatalog,
+  }));
   route('post', '/tabletop/install-curated', (body, _query, signal) => ctx.installTabletopCatalogPackage(body.id, signal), { lock: false, disconnect: true });
   route('get', '/tabletop/resource', async (_body, query) => ({ text: ctx.tabletopResource(query.path) }));
   route('get', '/tabletop/pack', async (_body, query) => ctx.tabletopPack(query.package, query.name));
   route('post', '/tabletop/create', async body => {
+    if (body.guide === true) fail('请刷新地图大厅，从「开团准备」开始冒险。');
     const title = text(body.title, 80).trim();
     if (!title) fail('请填写世界名称');
     if (body.system !== 'linshe' && !ctx.tabletopPackages().some(pkg => pkg.kind === 'system' && pkg.id === body.system && !pkg.error)) fail('规则系统不可用');
@@ -2991,15 +2995,8 @@ export default function registerGamePlugin(ctx) {
       const [story] = await ctx.tabletopPack('modules/' + body.adventure, 'stories');
       const { actors, journal, scenes, tables = [], macros = [], combats = [] } = structuredClone(story);
       const builds = partyBuilds(body, actors.length);
-      if (body.performers !== undefined && (!Array.isArray(body.performers) || body.performers.length !== actors.length || body.guide)) {
+      if (body.performers !== undefined && (!Array.isArray(body.performers) || body.performers.length !== actors.length)) {
         fail('请为每个短团身份选择扮演者');
-      }
-      if (body.guide === true && body.adventure === 'echo-station' && body.ruleset === 'coc7' && builds) {
-        // Recheck after loading the pack so a retry or another window resumes
-        // the same run even if the original create response was lost.
-        const previous = firstGame();
-        if (previous && !previous.ended) return { sessionId: previous.sessionId };
-        state.guide = body.adventure;
       }
       if (builds) {
         state.ruleset = body.ruleset;
@@ -3047,7 +3044,9 @@ export default function registerGamePlugin(ctx) {
   route('get', '/tabletop/seats', async (_body, query) => {
     const row = tabletopSession(query.sessionId);
     const players = (row.state.tabletop?.collections.users || []).filter(user => user.role === 1 && user._id !== 'local');
-    return { seats: players.map(({ _id, name }) => ({ id: _id, name })) };
+    return { seats: players.map(({ _id, name, character, flags }) => ({
+      id: _id, name, editable: Boolean(character && flags?.linshe?.editableActor === character),
+    })) };
   }, { lock: false });
   route('post', '/tabletop/presence', async ({ sessionId, userId = 'local', sender, leave }) => {
     if (!validId(sender)) fail('连接编号无效');

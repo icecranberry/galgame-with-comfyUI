@@ -3,7 +3,7 @@
   color:var(--table-ivory); text-align:left;
 }
 .save-preview i { display:block; font-style:normal; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-.save-preview i:nth-child(2):not(:last-child) {
+.save-preview i:nth-of-type(2):not(:last-child) {
   white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   color:var(--lobby-muted);
 }
@@ -12,6 +12,7 @@
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
 }
 .map-resume .save-preview { grid-column:1 / -1; margin-top:0; }
+.map-resume .save-preview b { font:600 13px/1.5 var(--sans); white-space:normal; overflow-wrap:anywhere; }
 #scenario-directory-title .lobby-nav-action {
   margin-block:-9px; padding:8px 3px; color:var(--table-amber); font:650 13px/1.5 var(--sans);
 }

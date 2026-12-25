@@ -227,13 +227,14 @@ export class Investigation {
     panel.append(box);
   }
   hit(point, scale) {
-    let nearest, distance = 19;
+    let nearest, distance = 22;
     for (const site of this.sites) {
       const pixels = Math.hypot(point.x - site.x, point.y - site.y) * scale;
       if (site.castId && pixels <= canvas.grid.size * scale * .43 && this.visible(site)) return site;
       if (pixels <= distance && this.visible(site)) { nearest = site; distance = pixels; }
     }
-    return nearest;
+    return nearest || this.labelHits?.findLast(box => Math.abs(point.x-box.x)*scale<=box.width/2 &&
+      Math.abs(point.y-box.y)*scale<=17 && this.visible(box.site))?.site;
   }
   select(site, locate = false) {
     if (!this.visible(site)) return;
@@ -246,7 +247,8 @@ export class Investigation {
     if (locate) void canvas.focusPoint(site);
     Hooks.callAll('linsheInspectSite', canvas.scene, { ...site });
   }
-  paint(ctx, scale) {
+  paint(ctx, scale, hover) {
+    this.labelHits=[];
     if (!this.sites.length || canvas.tool !== 'select' && !this.placing) return;
     if (this.placing && this.pointer) {
       const p = this.pointer;
@@ -280,6 +282,7 @@ export class Investigation {
     for (const site of this.sites) {
       if (!this.visible(site)) continue;
       const active = this.placing ? site === this.placing : site.name === this.selected;
+      const hot=hover==='site:'+site.index;
       const record = this.history.get(site.name);
       const accent = record ? record.success ? '#7cdeff' : '#ff997f' : active ? '#95ffdd' : '#ffda91';
       const token = active && !this.route && this.player;
@@ -332,27 +335,28 @@ export class Investigation {
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.shadowColor = accent;
-      ctx.shadowBlur = active ? 16 : 6;
+      ctx.shadowBlur = hot || active ? 16 : 6;
       ctx.beginPath();
       ctx.moveTo(0,-16);
       ctx.lineTo(16,0);
       ctx.lineTo(0,16);
       ctx.lineTo(-16,0);
       ctx.closePath();
-      ctx.fillStyle = '#0c2331ed';
+      ctx.fillStyle = hot ? accent : '#0c2331ed';
       ctx.fill();
       ctx.stroke();
       ctx.shadowBlur = 0;
-      ctx.fillStyle = accent;
+      ctx.fillStyle = hot ? '#0c2331' : accent;
       ctx.textAlign = 'center';
       ctx.font = 'bold 15px Georgia';
       ctx.fillText(site.index,0,5);
-      if (active || (this.sheet || canvas.weather.keeperSet) && scale > .32) {
+      if (hot || active || (this.sheet || canvas.weather.keeperSet) && scale > .32) {
         ctx.font = 'bold 14px system-ui';
         const label = site.name + (record ? active ? ' · '+record.grade+record.score : record.success ? ' ✓' : ' ×' : '');
         const w = ctx.measureText(label).width + 24;
         const x = Math.max(w/2-site.x*scale,Math.min(0,(canvas.scene.width-site.x)*scale-w/2));
         const y = site.y*scale < 55 ? 26 : -52;
+        this.labelHits.push({site,x:site.x+x/scale,y:site.y+(y+13)/scale,width:w});
         ctx.fillStyle = '#0b202ded';
         ctx.beginPath();
         ctx.roundRect(x-w/2,y,w,26,5);
@@ -464,7 +468,7 @@ export class Investigation {
     }
     const sentence = campaign.scene.publicDesc.match(/[^。！？]+[。！？]?[”’」』]*/gu)?.find(line => line.includes(site.name));
     box.append(element('p', sentence || campaign.scene.publicDesc, 'site-quote'));
-    if (campaign.mode !== 'investigator') return;
+    if (game.linshe.authoring || campaign.mode !== 'investigator') return;
     this.travel(box,site,campaign.canDraft);
     if (site.proposedRound !== undefined) {
       box.append(element('small', '第 ' + (site.proposedRound + 1) + ' 轮已提出过这项行动，结果以主持叙事为准。'));

@@ -2,10 +2,11 @@ import { Collection, Hooks, mergeObject, randomID } from './core.js';
 import { loadScript } from './packages.js';
 import { registerTextEditor, richText } from './text.js';
 import { prepareCompendiumBrowserPart } from './package-ux.js';
-import { entryName, localizeCocPart } from './sheet-zh.js';
+import { entryName, entryType, localizeCocPart } from './sheet-zh.js';
 import { ruleName } from './rules-zh.js';
 import { Hotbar } from './macros.js';
 import { Sidebar } from './sidebar.js';
+import { leaveWindow } from './transitions.js';
 
 const templates = new Map();
 async function getTemplate(path) {
@@ -148,11 +149,16 @@ export function notify(message, type = 'info', options = {}) {
   if (options.scene) node.dataset.scene = options.scene;
   const label = element('span');
   node.append(label);
+  async function dismiss() {
+    if (!node.isConnected || node.classList.contains('leaving')) return;
+    await leaveWindow(node);
+    node.remove();
+  }
   if (options.permanent || options.progress) {
     const close = element('button', '×');
     close.type = 'button';
     close.setAttribute('aria-label', '关闭通知');
-    close.onclick = () => node.remove();
+    close.onclick = dismiss;
     node.append(close);
   }
   document.querySelector('#toasts').append(node);
@@ -163,7 +169,7 @@ export function notify(message, type = 'info', options = {}) {
     return node;
   };
   node.update(options);
-  if (!options.permanent && !options.progress) setTimeout(() => node.remove(), 4500);
+  if (!options.permanent && !options.progress) setTimeout(dismiss, 4500);
   return node;
 }
 
@@ -325,6 +331,7 @@ export class ApplicationV2 extends EventTarget {
     return child.render(options);
   }
   async _submitForm(event) {
+    if (this instanceof DocumentSheetV2 && !this.isEditable) return;
     const config = this.options.form || {};
     const form = this.element;
     if (this.submitting || !form.reportValidity()) return;
@@ -439,8 +446,7 @@ export class ApplicationV2 extends EventTarget {
     this.state = -2;
     this.parent?.children?.delete(this);
     await Promise.all(Array.from(this.children, child => child.close()));
-    this.element.classList.add('closing');
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await leaveWindow(this.element, 'closing');
     for (const type of new Set(['ApplicationV2', this.constructor.name])) Hooks.callAll(`close${type}`, this, this.element, options);
     this.element.remove();
     this.element = null;
@@ -453,6 +459,13 @@ export class ApplicationV2 extends EventTarget {
   }
 }
 
+function canEditRecord(doc) {
+  if (!game.linshe.authoring || !doc.canEditSheet) return false;
+  // The story owns the investigator and handout data, including embedded pages.
+  const record = doc.parent ?? doc;
+  return record.documentName === 'Scene' || !record.getFlag('linshe', 'managed');
+}
+
 export class DocumentSheetV2 extends ApplicationV2 {
   constructor({ document, ...options }) {
     super(options);
@@ -461,7 +474,9 @@ export class DocumentSheetV2 extends ApplicationV2 {
   get object() { return this.document; }
   get actor() { return this.document.documentName === 'Actor' ? this.document : undefined; }
   get item() { return this.document.documentName === 'Item' ? this.document : undefined; }
-  get isEditable() { return this.document.canEditSheet && this.options.editable !== false; }
+  get isEditable() {
+    return this.options.editable !== false && canEditRecord(this.document);
+  }
   _prepareSubmitData(event, form, formData, updateData = {}) {
     // A change event can originate in a sheet with many uninitialized fields.
     // Submit just that field unless a full submission was explicitly requested.
@@ -561,8 +576,9 @@ class ActorSheetV2 extends DocumentSheetV2 {
   }
 }
 
-// Packs without a registered item sheet still have a readable, immutable entry.
-class CompendiumItemSheet extends DocumentSheetV2 {
+// The same reader handles an inventory link, a world item and a pack preview.
+class ItemReader extends DocumentSheetV2 {
+  get isEditable() { return false; }
   get title() {
     const name = ruleName(game.system.id, this.document.name);
     return name === this.document.name ? name : `${name} · ${this.document.name}`;
@@ -570,17 +586,28 @@ class CompendiumItemSheet extends DocumentSheetV2 {
   _renderHTML() {
     const item = this.document;
     if (!item.visible) throw new Error('当前席位不能访问此资料');
-    const body = element('article');
+    const body = element('article', undefined, 'case-item item-reader');
     const system = item.system ?? {};
-    const type = game.i18n.localize(CONFIG.Item.typeLabels[item.type] ?? item.type);
+    const type = item.type === 'gear' ? '随身物品' : entryType('Item', item.type);
     const source = system.source?.value || system.source?.book || game.packs.get(item.pack)?.title;
     const spell = game.system.id === 'dnd5e' && item.type === 'spell';
     const level = Number.isFinite(system.level) ? (spell ? system.level ? `${system.level} 环` : '戏法' : `等级 ${system.level}`) : '';
     const labels = item.labels?.description;
-    body.append(element('p', [type, level, labels?.range, source].filter(Boolean).join(' · ')));
+    const owner = item.parent?.documentName === 'Actor' ? item.parent.name : '';
+    if (item.img) {
+      const image = element('img');
+      image.alt = '';
+      image.onerror = () => image.remove();
+      image.src = item.img;
+      body.append(image);
+    }
+    const count = Number.isFinite(system.quantity) ? '× ' + system.quantity : '';
+    body.append(element('strong', [owner, type, count].filter(Boolean).join(' · ')));
+    const info = [level, labels?.range, source].filter(Boolean);
+    if (info.length) body.append(element('small', info.join(' · ')));
     const description = system.description?.value ?? system.description ?? item.description;
     if (typeof description === 'string') {
-      const text = richText(description, { secrets: game.user.isGM, rolls: false });
+      const text = richText(description, { secrets: game.linshe.creating, rolls: false });
       // Resolve display labels as plain text only, never as HTML or a formula.
       const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
       const lookup = /\[\[lookup @labels\.description\.(\w+)( capitalize)?\]\]/g;
@@ -699,6 +726,7 @@ class LegacySheet extends DocumentSheetV2 {
       show(group.initial);
     }
     html.on('change', '[name]', async event => {
+      if (!this.isEditable) return;
       const input = event.currentTarget;
       const value = input.type === 'checkbox' ? input.checked : input.dataset.dtype === 'Number' || input.type === 'number' ? Number(input.value) : input.value;
       await this.document.update({ [input.name]: value });
@@ -801,9 +829,11 @@ export function registerApplications(defaultSheet, quickSheet) {
       const selected = available.findLast(entry => entry.makeDefault) || available[0];
       const useQuick = game.system.id === 'dnd5e' && game.system.version?.startsWith('6.') &&
         document.documentName === 'Actor' && document.type === 'character' && selected?.scope === 'dnd5e';
-      const fallback = document.pack && document.documentName === 'Item' ? CompendiumItemSheet : defaultSheet;
-      const Sheet = useQuick ? quickSheet : selected?.sheet || fallback;
-      instances.set(document, new Sheet({ document }));
+      const editing = canEditRecord(document);
+      let Sheet = useQuick ? quickSheet : selected?.sheet || defaultSheet;
+      if (!editing && document.documentName === 'Item') Sheet = ItemReader;
+      if (!editing && ['JournalEntry', 'JournalEntryPage'].includes(document.documentName)) Sheet = defaultSheet;
+      instances.set(document, new Sheet(editing ? { document } : { document, editable: false }));
     }
     return instances.get(document);
   };

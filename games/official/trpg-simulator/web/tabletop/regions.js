@@ -165,6 +165,7 @@ export function regionDocuments(Document) {
 }
 
 function fire(region, name, data, user, targets, broadcast = !targets) {
+  if (game.linshe.authoring && data.token) return;
   const event = { region, name, data, user };
   if (broadcast) {
     Hooks.callAll('regionEvent', region, event);
@@ -218,7 +219,8 @@ export async function moveToken(token, path, options = {}) {
     const a = tokenCenter(origin, token.parent), b = tokenCenter(destination, token.parent);
     if ((!movement.teleport || !game.user.isGM) && token.parent.walls.some(wall => blocks(wall, 'move') && intersection(a, b, wall) < 1)) return false;
     for (const key of Object.keys(destination)) if (origin[key] !== destination[key]) changes[key] = destination[key];
-    if (!await token.update(changes, { ...options, movement })) return false;
+    const intermediateStep = options.intermediateStep || point !== waypoints.at(-1);
+    if (!await token.update(changes, { ...options, movement, intermediateStep })) return false;
     if (token.rendered) await token.object.movementAnimationPromise;
   }
   return true;

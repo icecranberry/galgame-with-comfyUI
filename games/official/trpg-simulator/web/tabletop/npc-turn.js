@@ -1,4 +1,5 @@
 import { Hooks } from './core.js';
+import { revealChange } from './transitions.js';
 import { skillName } from './check-rules.js';
 import {showSkillDice} from './dice-tray.js';
 import {announceQuest,activeStage,route,manualAction,canInvestigate,canAssist,assistLabel,inAssistRange,questAssist,rollInvestigation} from './quests.js';
@@ -504,6 +505,7 @@ export function installExploration(beginEncounter) {
     const ending=row?.choice?.ending;
     hud.hidden=canvas.visibility.active || !(stage || deciding(q) || dest || ending);
     if (hud.hidden) return;
+    const previousTitle=title.textContent;
     delete button.dataset.manual;
     pass.hidden=true;
     button.disabled=operating;
@@ -561,6 +563,7 @@ export function installExploration(beginEncounter) {
         }
       }
     }
+    if (previousTitle && title.textContent!==previousTitle && game.linshe.mapPlay) revealChange(copy);
   }
   game.linshe.refreshExploration=refresh;
   Hooks.on('controlToken',refresh);
@@ -577,8 +580,27 @@ export function npcControls(panel,combat,entry) {
   const config=policy(entry);
   const box=element('details',undefined,'npc-policy');
   const last=receipt(entry);
-  const caption=config?.mode==='ai' ? 'AI · '+entry.name : config?.mode ? '托管 · '+modes[config.mode] : '设置 NPC 托管';
+  if (!game.linshe.creating && !config?.mode && !last) return;
+  const caption=config?.mode==='ai' ? 'AI · '+entry.name : config?.mode ? '托管 · '+modes[config.mode] : game.linshe.creating ? '设置 NPC 托管' : '行动记录';
   box.append(element('summary',caption+(last?.combat===combat.id ? '　上次 '+last.label : '')));
+  if (game.linshe.creating) policyEditor(box, combat, entry, config);
+  if (last?.memory) box.append(element('p','记忆 · '+last.memory));
+  if (last?.check) {
+    const {skill,displaySkill,content,success}=last.check;
+    const benefit=last.mode!=='assist' && {侦查:'下轮追踪移动方向',聆听:'下轮回忆更多对白',心理学:'下轮梳理同伴互动'}[skill];
+    box.append(element('p',[displaySkill ?? skill,content,success && benefit].filter(Boolean).join(' · '),'npc-check'));
+  }
+  if (last?.journal) box.append(memoryPanel(last));
+  if (!game.linshe.creating && config?.mode && allowed(combat,entry)) box.append(action('执行本轮行动',()=>run(combat,entry)));
+  panel.append(box);
+  if (last?.speech && last.combat===combat.id) {
+    const quote=element('blockquote',last.speech,'npc-speech');
+    quote.append(action('重读',()=>speak(entry,last.speech)));
+    panel.append(quote);
+  }
+}
+
+function policyEditor(box, combat, entry, config) {
   const mode=element('select'),target=element('select'),steps=element('input');
   mode.add(new Option('手动操作',''));
   if (game.linshe.npcDecision) mode.add(new Option('AI 自主行动','ai',false,config?.mode==='ai'));
@@ -606,23 +628,9 @@ export function npcControls(panel,combat,entry) {
   };
   mode.onchange();
   box.append(personality,hint);
-  if (last?.memory) box.append(element('p','记忆 · '+last.memory));
-  if (last?.check) {
-    const {skill,displaySkill,content,success}=last.check;
-    const benefit=last.mode!=='assist' && {侦查:'下轮追踪移动方向',聆听:'下轮回忆更多对白',心理学:'下轮梳理同伴互动'}[skill];
-    box.append(element('p',[displaySkill ?? skill,content,success && benefit].filter(Boolean).join(' · '),'npc-check'));
-  }
-  if (last?.journal) box.append(memoryPanel(last));
   box.append(action('保存托管',async()=>{
     if (mode.value && (!steps.reportValidity() || mode.value!=='ai' && !target.value)) return;
     try { await entry.setFlag('linshe','npc',{mode:mode.value,target:target.value,steps:steps.valueAsNumber,personality:personality.value.trim()}); }
     catch(e) { ui.notifications.warn(e.message); }
   }));
-  if (config?.mode && allowed(combat,entry)) box.append(action('执行本轮行动',()=>run(combat,entry)));
-  panel.append(box);
-  if (last?.speech && last.combat===combat.id) {
-    const quote=element('blockquote',last.speech,'npc-speech');
-    quote.append(action('重读',()=>speak(entry,last.speech)));
-    panel.append(quote);
-  }
 }

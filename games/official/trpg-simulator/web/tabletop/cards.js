@@ -109,7 +109,7 @@ export function cardDocuments(Document) {
 }
 
 export function renderCards(panel, { element, row, action, promptFor }) {
-  if (game.user.isGM) {
+  if (game.linshe.creating) {
     panel.append(row(action('新建牌堆', () => promptFor('新建牌堆', [['name', '牌堆名'], ['text', '牌名，每行一张', '', 'textarea']], data => {
       const names = data.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       if (!names.length) throw new Error('请填入牌名');

@@ -1,6 +1,6 @@
 // Only a click in the host UI can initiate model requests. The tabletop frame
 // can answer a specific outstanding request but cannot request inference.
-export function keeperPanel(panel, port, sdk, sessionId) {
+export function keeperPanel(panel, port, sdk, sessionId, authoring) {
   const root = document.createElement('section');
   root.className = 'keeper-desk';
   root.innerHTML = `<button type="button" class="keeper-launch" aria-expanded="false">✦ AI 守秘人</button>
@@ -14,7 +14,7 @@ export function keeperPanel(panel, port, sdk, sessionId) {
           <div class="episode-story"></div>
           <details class="case-atlas" hidden>
             <summary>调查地图</summary>
-            <small>首次前往会创建并激活独立场景。各地图分别保存棋子和布景，前往后可从「现场布景」绘图。</small>
+            <small>首次前往会创建并激活独立场景。各地图分别保存棋子和布景。</small>
             <section></section>
             <button class="atlas-actor">放置或定位行动角色</button>
             <div class="atlas-status" role="status"></div>
@@ -94,6 +94,10 @@ export function keeperPanel(panel, port, sdk, sessionId) {
     </dialog>`;
   panel.append(root);
   const find = s => root.querySelector(s);
+  if (!authoring) {
+    find('.keeper-set').hidden = true;
+    for (const node of root.querySelectorAll('.keeper-book > :not(summary,.open-archive,output)')) node.hidden = true;
+  }
   const launch = find('.keeper-launch'), box = find('.keeper-box'), input = find('.keeper-input');
   const select = find('select'), draft = find('textarea'), status = find('p'), go = find('.keeper-go');
   const episodeBox = find('.episode'), episodeCard = find('.episode-card'), episodeStart = find('.episode-start');
@@ -481,7 +485,8 @@ export function keeperPanel(panel, port, sdk, sessionId) {
     select.replaceChildren(...actors.map(a => new Option(a.name,a.id)));
     if (actors.some(a => a.id === previous)) select.value = previous;
     await loadChecks();
-    status.textContent = actors.length ? '克苏鲁七版 · 公开掷一次百分骰，点数不超过技能值就通过普通检定。' : '请先创建角色，再重新打开面板。';
+    status.textContent = actors.length ? '克苏鲁七版 · 公开掷一次百分骰，点数不超过技能值就通过普通检定。'
+      : authoring ? '请先创建角色，再重新打开面板。' : '当前没有可行动的调查员。';
   }
   launch.onclick = () => {
     box.hidden = !box.hidden;

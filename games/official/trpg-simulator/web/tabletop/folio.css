@@ -329,6 +329,28 @@ button.case-ticket:hover { background:#f3e3b8; box-shadow:1px 4px 8px #73512b41;
   box-shadow:0 3px 0 #272924,inset 0 0 0 4px #272924,inset 0 0 0 5px #c8c6b96e;
 }
 .case-action:hover { background:#41433d; }
+/* The moving map book keeps the paper layers and brass binding, with hard
+   print shadows and tiled rules instead of filtered photos and blurred edges. */
+:where(.map-play) .case-book {
+  background:#30312e; box-shadow:0 6px #191a18;
+}
+:where(.map-play) .case-binder {
+  box-shadow:0 3px #917350,0 6px #e5e0d3,0 0 0 8px #865433,0 1px 0 10px #4d311f;
+}
+:where(.map-play) .case-binder section:first-child { background:linear-gradient(to left,#53381e47,transparent 12%) #f9f6eb; }
+:where(.map-play) .case-binder section:last-child { background:linear-gradient(to right,#53381e3d,transparent 12%) #faf8ee; }
+:where(.map-play) .case-rings i {
+  height:10px; background:#bf9b64; border-block:2px solid; border-color:#ffe5aa transparent #593926;
+  box-shadow:0 3px #301f1a6b,5px 0 0 1px #35281594,-5px 0 0 1px #35281594;
+}
+.map-play .case-book :is(.case-photo,.folio-portrait) :is(img,canvas) { filter:none; }
+.map-play .case-photo,.map-play .case-owners .folio-portrait { box-shadow:0 0 0 1px #50321616,1px 3px #5032162e; }
+.map-play .case-photo::before,.map-play .case-photo::after { box-shadow:0 1px #6045351f; }
+.map-play .case-owners button[aria-pressed=true]::after { background:#af4b10; box-shadow:inset 1px 2px #ffb688,1px 4px #0006; }
+.map-play .case-stamp { mix-blend-mode:normal; }
+.map-play .case-ticket { box-shadow:1px 3px #5032162e; }
+.map-play .case-list { background:linear-gradient(#9c8a6444 1px,transparent 1px) 0 34px/100% 35px; }
+
 .application.sheet:has(.case-item,.journal-pages:not(.coc-guide)) {
   --paper:#faf8ee; --rust:#272924; --ink:#3d3424; --rule:#9e865e70;
   color:var(--ink); border:4px solid #272924; box-shadow:0 12px 60px #08101788,0 0 0 1px #bd9661;
@@ -346,6 +368,23 @@ button.case-ticket:hover { background:#f3e3b8; box-shadow:1px 4px 8px #73512b41;
   background:repeating-linear-gradient(transparent 0 calc(1.9em - 1px),#a3875536 calc(1.9em - 1px) 1.9em);
   font:500 18px/1.9 var(--folio-brush); padding-inline:4px;
 }
+.journal-location {
+  justify-self:start; padding-left:9px; border-left:3px solid var(--signal);
+  font:600 14px/1.3 var(--folio-serif); color:var(--ink);
+}
+.item-reader { display:grid; gap:10px; line-height:1.7; }
+.item-reader > img { width:auto; max-width:100%; max-height:32dvh; justify-self:center; }
+.item-reader > strong { font:600 16px/1.5 var(--folio-serif); }
+.actor-readout { display:flex; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--rule); }
+.actor-readout img { width:clamp(48px,14vw,68px); aspect-ratio:1; object-fit:cover; object-position:50% 18%; border-radius:50%; }
+.actor-readout span { flex:1; text-align:center; font-size:13px; }
+.actor-readout span + span { border-left:1px solid var(--rule); }
+.actor-readout b { display:block; font:bold 24px/1.25 var(--folio-serif); }
+.actor-reader > h3 { margin:18px 0 8px; }
+.actor-reader .status-buttons { margin-top:10px; }
+.actor-reader .status-buttons select { max-width:100%; }
+.actor-reader .inventory-link { text-align:left; flex:1; }
+.actor-reader .row:last-child { border:0; }
 
 @container (max-width:920px) {
   #acting { gap:5px; }
@@ -393,6 +432,11 @@ button.case-ticket:hover { background:#f3e3b8; box-shadow:1px 4px 8px #73512b41;
   #map #tools { left:11px; top:126px; translate:none; width:calc(100% - 22px); max-height:calc(100% - 190px); }
   #acting .exploration button { padding-inline:10px; }
   #acting .exploration > div { padding-right:0; }
+  /* Keep the start positions at the bottom of the station clear on phones. */
+  .map-play:not(.station-guided) #map #toasts { top:125px; bottom:auto; }
+  .map-play:not(.station-guided) #table-dock { gap:6px; bottom:8px; }
+  .map-play:not(.station-guided) #acting { padding:5px; }
+  .map-play:not(.station-guided) :is(.exploration button,.quick-roll) { min-height:44px; }
 }
 @container (max-height:450px) {
   #map .map-heading,#map #map-actions,#map #rail { --s:32px; --pad:8px; }
@@ -404,6 +448,16 @@ button.case-ticket:hover { background:#f3e3b8; box-shadow:1px 4px 8px #73512b41;
   #scene { font-size:16px; }
   #table-dock { inset:auto 8px 8px; }
   .exploration button,.quick-roll { min-height:40px; }
+}
+/* The compact dock spans the map. Keep it out of both the playable area
+   and the drag surface so a token at the lower edge can still be picked up. */
+@container (max-width:705px) and (max-height:450px) {
+  .map-play:not(.station-guided) .sidebar-collapsed #map > :is(#board,.scene-surface) {
+    height:calc(100% - 78px);
+  }
+  .map-play:not(.station-guided) .sidebar-collapsed #map #toasts {
+    top:0; bottom:auto; max-width:calc(100% - 16px); font-size:13px; text-wrap:balance;
+  }
 }
 @container (max-width:520px) and (max-height:450px) {
   main:not(.sidebar-collapsed) #table-dock { display:none; }

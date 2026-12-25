@@ -57,6 +57,7 @@ function describeStats(card, rules) {
 export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit, keeperName, adventure, initialRule, fixedRule, sessionId, newOperationId, roster, avatar }) {
   if (!rules?.skills || !rules.occupations || !rules.fifth) throw new Error('请刷新游戏，载入新版车卡规则');
   const drafts = new Map();
+  const sourceOrder = adventure ? ['ai', 'create', 'import', 'preset'] : ['preset', 'ai', 'create', 'import'];
   const alternatives = new WeakMap();
   const roles = new Map((scenario.roles || []).filter(role => role.id).map(role => [role.id, role.title]));
   let ruleset = fixedRule || initialRule || 'coc7', active = 0, imagesEnabled = true;
@@ -107,7 +108,7 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
   const roleOf = member => member.source === 'ai' ? member.aiRole : selected(member)?.roleId;
   function roleTitle(index) {
     const member = sourcesFor()[index];
-    if (adventure) return selected(member)?.occupation?.trim() || (ruleset === 'coc7' ? '调查员' : '冒险者');
+    if (adventure || member.source === 'preset') return selected(member)?.occupation?.trim() || (ruleset === 'coc7' ? '调查员' : '冒险者');
     return roles.get(roleOf(member)) || (!scenario.handoutCount && scenario.roles?.[index]?.title) || '调查员';
   }
   function roleOwner(id, member) {
@@ -125,8 +126,8 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
     const names = new Set();
     const members = seats.map((seat, index) => {
       const preset = structuredClone(presets[index % presets.length]);
-      if (adventure) preset.name = performers[index]?.name || seat.name;
-      if (names.has(preset.name)) preset.name = `${preset.name.slice(0, 54)}·${index + 1}`;
+      preset.name = performers[index]?.name || seat.name;
+      if (adventure && names.has(preset.name)) preset.name = `${preset.name.slice(0, 54)}·${index + 1}`;
       names.add(preset.name);
       if (index >= presets.length) delete preset.roleId;
       const create = professionCard(professions(ruleset)[0], ruleset);
@@ -142,13 +143,11 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
     return selected(sourcesFor()[index])?.name?.trim() || seats[index].name;
   }
   function seatStatus(entry, index = active) {
+    if (entry.source === 'preset') return roleTitle(index);
     const name = selected(entry)?.name;
     const status = entry.source === 'ai' ? (entry.ai ? '已生成' : '等待生成') : sources[entry.source];
     const source = status + (isAdvanced(selected(entry)) ? ' · 进阶' : '');
-    if (adventure) {
-      const occupation = roleTitle(index);
-      return entry.source === 'preset' ? occupation : `${occupation} · ${source}`;
-    }
+    if (adventure) return `${roleTitle(index)} · ${source}`;
     if (!name && entry.source === 'ai') return source;
     return `${name || '待导入'} · ${source}`;
   }
@@ -163,6 +162,12 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
     if (!adventure) return `${name} 饰 ${roleTitle(active)}`;
     return `${name} · ${roleTitle(active)}`;
   }
+  function updateCastTitle() {
+    const cast = root.querySelector('.setup-cast');
+    if (!cast) return;
+    cast.querySelector('.setup-cast-role strong').textContent = castTitle();
+    cast.setAttribute('aria-label', roleTitle(active) + '选角');
+  }
   function castingBar() {
     if (!adventure && (!roster || isPlayer(active))) return '';
     const guest = performers[active], role = esc(roleTitle(active));
@@ -170,7 +175,7 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
     return `<div class="setup-cast" role="group" aria-label="${role}选角">
       <div class="setup-cast-role">${seatPortrait(active)}<div>
         <strong>${esc(castTitle())}</strong>
-        <small>${!adventure ? '保留原有性格和立绘，按本局身份行动' : isPlayer(active) ? '由你亲自行动' : guest ? '开启 AI 托管后，按原有性格行动' : '可保留原角，或邀请酒馆角色'}</small>
+        ${adventure ? `<small>${isPlayer(active) ? '由你亲自行动' : guest ? '开启 AI 托管后，按原有性格行动' : '可保留原角，或邀请酒馆角色'}</small>` : ''}
       </div></div>
       <div class="setup-cast-actions">
         ${!adventure || occupied ? '' : button('play-self', '', '自己扮演')}
@@ -191,7 +196,7 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
       entry.previous = saved?.previous || null;
       entry.reason = saved?.reason || '';
       entry.description = saved?.description || '';
-      if (adventure) entry.preset.name = saved?.presetName ?? person?.name ?? seats[active].name;
+      entry.preset.name = adventure ? saved?.presetName ?? person?.name ?? seats[active].name : person.name;
       if (entry.ai) entry.aiRole = entry.ai.roleId;
       if (entry.source === 'ai' && !entry.ai) entry.source = 'preset';
       if (entry.create.name === (previous?.name || seats[active].name)) {
@@ -223,8 +228,8 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
         return button('seat', index, `${seatPortrait(index)}<strong>${esc(seatName(index))}</strong><small>${esc(seatStatus(entry,index))}</small>`, active === index);
       }).join('')}</div></aside>
       <section class="setup-sheet">${castingBar()}${adventure ? ruleControls : ''}
-        <div class="setup-tabs">${Object.entries(sources).map(([key, label]) => button('source', key, label, member.source === key)).join('')}</div>
-        <div class="setup-page">${sourcePanel(member)}${selected(member) ? sheet(selected(member), member.source === 'create' || member.source === 'ai') : ''}</div>
+        <div class="setup-tabs">${sourceOrder.map(key => button('source', key, sources[key], member.source === key)).join('')}</div>
+        <div class="setup-page">${sourcePanel(member)}${cardDetails(member)}</div>
       </section></div></div>
       <footer><p role="alert" hidden></p>${generation ? `<div class="setup-progress"><strong role="status">${esc(generation.status)}</strong>${button('stop-generation', '', '停止生成')}</div>` : `<div>${!adventure && !fixedRule ? `<label><input type="checkbox" data-images ${imagesEnabled ? 'checked' : ''}>自动生成剧情插图</label>` : ''}
         <span>${seats.length} 人 · ${coc ? '克苏鲁七版' : '龙与地下城五版'}</span>
@@ -272,7 +277,6 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
         ${button('roll', '', '随机掷属性')}${button('reset', '', '恢复推荐值')}</div>
         <p>选职业会重设属性和技能。可自由调整数值，${ruleset === 'coc7' ? '属性与技能范围为 1–99。' : '属性范围为 1–30，等级为 1–20。'}</p>`;
     }
-    const hint = member.preset.roleId ? '身份跟随预设卡。选中队友的卡可互换，复制到自己车卡后可另选身份。' : '选中预设即可开团，也可以在下方修改姓名、复制到自己车卡。';
     return `<div class="setup-presets">${drafts.get(ruleset).presets.map((card, index) => {
       if (adventure) {
         const skills = Object.entries(card.skills).filter(([, score]) => score > 0)
@@ -280,9 +284,49 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
         return button('preset', index, `<strong>${esc(card.occupation)}</strong><small>${esc(skills.join(' · '))}</small>`, member.presetIndex === index);
       }
       const identity = [...new Set([card.occupation, roles.get(card.roleId)])].filter(Boolean).join(' · ');
-      return button('preset', index, `<strong>${esc(card.name)}</strong><small>${esc(identity)}</small>`, member.presetIndex === index);
+      return button('preset', index, `<strong>${esc(identity)}</strong><small>${esc(presetOwners(index))}</small>`, member.presetIndex === index);
     }).join('')}</div>
-      <p>${adventure ? '更换职业会调整能力，姓名、任务和道具保持不变。' : hint}</p>`;
+      <p class="setup-preset-hint">${adventure ? '更换职业会调整能力，姓名、任务和道具保持不变。' : presetHint(member)}</p>`;
+  }
+
+  function presetOwners(index) {
+    return sourcesFor().filter(entry => entry.source === 'preset' && entry.presetIndex === index)
+      .map(entry => entry.preset.name).join('、') || '未分配';
+  }
+
+  function presetHint(member) {
+    return member.preset.roleId ? '选中队友的预设卡可互换职业和剧本身份，姓名不变。' : '更换预设卡会调整职业和能力，姓名不变。';
+  }
+
+  function cardDetails(member) {
+    const card = selected(member);
+    if (!card) return '';
+    const content = sheet(card, member.source === 'create' || member.source === 'ai');
+    return !adventure && member.source === 'preset' ? `<div class="setup-preset-details">${content}</div>` : content;
+  }
+
+  function refreshPreset(previousIndex, other) {
+    const member = current();
+    for (const index of [previousIndex, member.presetIndex]) {
+      const option = root.querySelector(`[data-preset="${index}"]`);
+      option.setAttribute('aria-pressed', String(index === member.presetIndex));
+      option.querySelector('small').textContent = presetOwners(index);
+    }
+    for (const entry of other ? [member, other] : [member]) {
+      const index = sourcesFor().indexOf(entry);
+      root.querySelector(`[data-seat="${index}"] small`).textContent = seatStatus(entry, index);
+    }
+    updateCastTitle();
+    const hint = root.querySelector('.setup-preset-hint');
+    if (hint.textContent !== presetHint(member)) hint.textContent = presetHint(member);
+    const details = root.querySelector('.setup-preset-details');
+    details.innerHTML = sheet(member.preset, false);
+    updateStats();
+    showError('');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      details.getAnimations().forEach(animation => animation.cancel());
+      details.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+    }
   }
 
   function roleField(card) {
@@ -301,11 +345,14 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
     const advanced = isAdvanced(card);
     const action = advanced ? '切回快速卡' : coc ? '按职业配点' : '选择进阶能力';
     const heading = coc ? (advanced ? '职业与兴趣配点' : '调查技能') : '种族与职业能力';
-    return `<div class="setup-identity">
-      ${field('name', performers[active] ? '卡面姓名' : '角色姓名')}${field('occupation', '职业', 0, !editable, !coc && editable ? 'fifth-classes' : '')}
+    const preset = !adventure && current().source === 'preset';
+    const identity = preset ? '' : field('name', performers[active] ? '卡面姓名' : '角色姓名')
+      + field('occupation', '职业', 0, !editable, !coc && editable ? 'fifth-classes' : '');
+    const fields = `${identity}
       ${!coc && editable ? `<datalist id="fifth-classes">${Object.keys(rules.fifth.classes).map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist>` : ''}
       ${coc ? (editable ? field('luck', '幸运', 99) : '') : field('ancestry', '种族', 0, !editable, card.training && editable ? 'fifth-ancestries' : '') + field('level', '等级', 20, !editable)}
-      </div>${current().source === 'ai' ? '' : roleField(card)}
+    `.trim();
+    return `${fields ? `<div class="setup-identity">${fields}</div>` : ''}${current().source === 'ai' ? '' : roleField(card)}
       ${editable ? `<label>公开背景<textarea rows="${current().source === 'ai' ? 4 : 2}" maxlength="500" data-field="background" placeholder="你的经历、擅长的事，以及来到这里的原因">${esc(card.background)}</textarea></label>` : `<p class="setup-story">${esc(card.background)}</p>`}
       <div class="setup-summary"></div>
       <div class="setup-section"><h3>人物属性</h3>${editable ? '' : button('copy', '', '复制到自己车卡')}</div>
@@ -566,14 +613,17 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
         member.presetIndex = index;
         return render();
       }
+      const previousIndex = member.presetIndex;
       const other = sourcesFor().find(entry => entry !== member && entry.source === 'preset' && entry.presetIndex === index);
+      // The profession and handout travel together. Names stay with their seats.
       const next = other?.preset ?? structuredClone(drafts.get(ruleset).presets[index]);
       if (other) {
-        other.preset = member.preset;
+        other.preset = { ...member.preset, name: other.preset.name };
         other.presetIndex = member.presetIndex;
       }
-      member.preset = next;
+      member.preset = { ...next, name: member.preset.name };
       member.presetIndex = index;
+      return refreshPreset(previousIndex, other);
     } else return;
     render();
     if ('switchMode' in data && isAdvanced(card)) revealSection('[data-switch-mode]');
@@ -617,10 +667,7 @@ export function characterSetup(root, { scenario, seats, rules, sdk, esc, submit,
       const seat = root.querySelector(`[data-seat="${active}"]`);
       seat.querySelector('strong').textContent = seatName(active);
       seat.querySelector('small').textContent = seatStatus(member);
-      if (adventure) {
-        root.querySelector('.setup-cast-role strong').textContent = castTitle();
-        root.querySelector('.setup-cast').setAttribute('aria-label', roleTitle(active) + '选角');
-      }
+      if (adventure) updateCastTitle();
     }
     updateStats();
   });

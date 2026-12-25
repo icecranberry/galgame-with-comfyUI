@@ -5,6 +5,7 @@ import { doorCenter } from '../../vision.js';
 import { endingFor } from './finale.js';
 import { stationReceipt } from './receipt.js';
 import { showTicket } from './ticket-view.js';
+import { revealChange } from '../../transitions.js';
 
 const id = 'echo-station';
 const opening = '停运七年的车站，电话又响了。许宁听见已故父亲的声音：“零点十三分前，替我寄一封信。”';
@@ -52,12 +53,6 @@ export function mountStationGuide(hallId, locations) {
   document.querySelector('#status').setAttribute('role', 'status');
   let enabled, target, currentToken, choice;
 
-  function fadeIn(node) {
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
-    }
-  }
-
   function setEnabled(value) {
     const first = enabled === undefined;
     if (!value && currentToken && !currentToken.controlled && currentToken.document.object === currentToken) {
@@ -70,7 +65,7 @@ export function mountStationGuide(hallId, locations) {
     toggle.setAttribute('aria-pressed', String(value));
     if (value) ui.sidebar.collapse();
     Hooks.callAll('refreshTableAction');
-    fadeIn(dock);
+    revealChange(dock, 'translateY(18px)');
     canvas.fit({ animate: !first });
   }
 
@@ -88,13 +83,13 @@ export function mountStationGuide(hallId, locations) {
         help.setAttribute('aria-expanded', String(open));
         help.textContent = open ? '收起说明' : '怎么看骰点？';
         tip.firstChild.textContent = open ? extra : hint;
-        fadeIn(tip);
+        revealChange(tip);
       }, 'station-reminder');
       help.setAttribute('aria-expanded', 'false');
       tip.append(help);
     }
     copy.scrollTop = 0;
-    fadeIn(text);
+    revealChange(text, 'translateX(-14px)');
   }
 
   // Stations stay in map order. The stamped numbers show the player's own
@@ -255,20 +250,23 @@ export function mountStationGuide(hallId, locations) {
   function point(ctx, seconds) {
     if (!enabled || !target || canvas.visibility.active) return;
     const scale = canvas.scenePosition.scale;
-    const radius = 21 + Math.sin((seconds || 0) * 3) * 2;
+    const bounce = seconds == null ? 0 : Math.sin(seconds * 3) * 2;
     ctx.save();
     ctx.translate(target.x, target.y);
     ctx.scale(1 / scale, 1 / scale);
     ctx.strokeStyle = '#ff8d41';
-    ctx.fillStyle = '#ff8d41';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.roundRect(-36, -18, 72, 26, 5);
+    ctx.fillStyle = '#24190dd9';
+    ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#ff9e54';
+    ctx.translate(0,bounce);
     ctx.beginPath();
-    ctx.moveTo(-8, -radius - 15);
-    ctx.lineTo(8, -radius - 15);
-    ctx.lineTo(0, -radius - 5);
+    ctx.moveTo(-7, -32);
+    ctx.lineTo(7, -32);
+    ctx.lineTo(0, -24);
     ctx.fill();
     ctx.restore();
   }
@@ -277,6 +275,6 @@ export function mountStationGuide(hallId, locations) {
     choice = null;
     Hooks.callAll('refreshTableAction');
   }
-  return { update, point, clearChoice, enable: () => setEnabled(true),
+  return { update, point, clearChoice, choose(key) { choice=key; }, enable: () => setEnabled(true),
     get choice() { return choice; }, get active() { return enabled; } };
 }

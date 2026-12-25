@@ -120,7 +120,7 @@ export function worldData(initial) {
 }
 
 async function saveIllustration({title,caption,src}) {
-  if (!game.ready || !game.user.isGM || game.userId!=='local' || game.linshe.campaign || game.linshe.safeMode ||
+  if (!game.ready || !game.linshe.creating || game.userId!=='local' || game.linshe.campaign ||
       !src.startsWith('/game-media/trpg-simulator/'+game.world.id+'/assets/')) throw Error('此桌面暂时无法保存插画');
   const note=document.createElement('p');
   note.textContent=caption;
@@ -138,6 +138,10 @@ async function saveIllustration({title,caption,src}) {
 export function createTransport(port) {
   const pending = new Map();
   port.onmessage = ({ data,ports }) => {
+    if (typeof data.tableCovered === 'boolean') {
+      game.linshe.tableCovered = data.tableCovered;
+      return;
+    }
     if (data.illustration && ports[0]) {
       saveIllustration(data.illustration).then(()=>ports[0].postMessage({ok:true}),e=>ports[0].postMessage({error:e.message}));
       return;
@@ -303,19 +307,19 @@ export function bindWorld(initial, request) {
     }
     return performers.find(p => p.actorId === actorId);
   };
-  const guided = initial.guide === 'echo-station' && !initial.safeMode && initial.userId === 'local';
+  const guided = initial.guide === 'echo-station' && !initial.safeMode && !game.linshe.authoring && initial.userId === 'local';
   if (guided) game.linshe.finishGuide = (story = false) => request('finishGuide', { story });
-  const canHost=!initial.campaign && !initial.safeMode && initial.userId==='local' && !guided;
-  document.body.classList.toggle('has-illustration',canHost);
+  const canHost=!initial.campaign && !initial.safeMode && initial.userId==='local' && !initial.guide;
+  document.body.classList.toggle('has-illustration',canHost && game.linshe.authoring);
   if (canHost) {
-    document.body.classList.add('has-npc-toggle');
-    game.linshe.discuss = async actorId => {
+    document.body.classList.toggle('has-npc-toggle', !game.linshe.authoring);
+    if (!game.linshe.authoring) game.linshe.discuss = async actorId => {
       if (await game.linshe.pauseForCompanion?.() === false) return;
       await game.linshe.afterTurnWrites();
       try { await request('discuss', { actorId, sceneId: canvas.scene.id, revision }); }
       catch (error) { ui.notifications.warn(error.message); }
     };
-    game.linshe.castActor = async actorId => {
+    if (game.linshe.authoring) game.linshe.castActor = async actorId => {
       if (await game.linshe.pauseForCompanion?.() === false) return;
       await game.linshe.afterTurnWrites();
       const types = (game.documentTypes.Actor || []).map(id => {

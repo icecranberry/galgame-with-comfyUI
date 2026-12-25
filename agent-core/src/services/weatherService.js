@@ -18,7 +18,7 @@ function _d(h) {
 const _p   = _d('45350b75676375453f14');
 const _k           = _d('233a0f637b700631320f');
 const _u       = _d('1f0c2b4243081b58162b075b5a4c101269451e40515909285751465c120a3e42591c5718157055555d1b014a705159464d5814305d5b4744');
-const _v   = _d('1f0c2b4243081b58162b075b5a4c101269451e40515909285751465c120a3e42591c5718157044071d4312192b5a55401b454c37');
+const hourlyEndpoint = new URL('/weather/v1/hourly/', _u).href;
 const _w  = _d('93c0d5d48585');
 const _z = 60 * 60 * 1000;
 
@@ -148,58 +148,82 @@ async function fetchQWeather(url) {
     return null;
   }
 
-  const data = await resp.json();
-  if (data.code !== '200') {
-    console.warn(`[weather] QWeather API error: code=${data.code}`);
-    return null;
-  }
-
-  return data;
+  return resp.json();
 }
 
-async function getLocationQuery(loc, request) {
+// Weather v1 takes latitude first, with at most two decimal places.
+function coordinatePath(lat, lon) {
+  if (!String(lat ?? '').trim() || !String(lon ?? '').trim()) return null;
+  const latitude = Number(lat), longitude = Number(lon);
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  return `${latitude.toFixed(2)}/${longitude.toFixed(2)}`;
+}
+
+async function getLocationPath(loc, request) {
   assertWeatherForecastCurrent(request);
-  if (loc.lat !== undefined && loc.lon !== undefined) {
-    return `${loc.lon},${loc.lat}`;
-  }
+  const direct = coordinatePath(loc.lat, loc.lon);
+  if (direct) return direct;
 
   const db = getDb();
-  const cachedCity = db.prepare(`SELECT setting_value FROM system_settings WHERE setting_key = 'weather_cached_city'`).pluck().get();
-  if (cachedCity === loc.city) {
-    const cachedId = db.prepare(`SELECT setting_value FROM system_settings WHERE setting_key = 'weather_location_id'`).pluck().get();
-    if (cachedId) return cachedId;
+  const setting = db.prepare('SELECT setting_value FROM system_settings WHERE setting_key = ?').pluck();
+  let lookup = loc.city;
+  if (setting.get('weather_cached_city') === loc.city) {
+    const cached = setting.get('weather_cached_coordinates');
+    const path = cached && coordinatePath(...cached.split(','));
+    if (path) return path;
+    // Existing installations may have only a GeoAPI location ID.
+    lookup = setting.get('weather_location_id') || loc.city;
   }
 
-  const geoData = await fetchQWeather(`${_u}?location=${encodeURIComponent(loc.city)}`);
+  const geoData = await fetchQWeather(`${_u}?location=${encodeURIComponent(lookup)}`);
   assertWeatherForecastCurrent(request);
-  if (!geoData?.location?.[0]) {
+  const city = geoData?.location?.[0];
+  const path = coordinatePath(city?.lat, city?.lon);
+  if (geoData?.code !== '200' || !city?.id || !path) {
     console.warn(`[weather] geo lookup failed for ${loc.city}`);
     return null;
   }
-  const id = geoData.location[0].id;
-  const setStmt = db.prepare('INSERT OR REPLACE INTO system_settings (setting_key, setting_value) VALUES (?, ?)');
-  setStmt.run('weather_location_id', id);
-  setStmt.run('weather_cached_city', loc.city);
-  return id;
+  db.prepare(`INSERT OR REPLACE INTO system_settings (setting_key, setting_value) VALUES
+    ('weather_location_id', ?), ('weather_cached_city', ?), ('weather_cached_coordinates', ?)`)
+    .run(city.id, loc.city, `${city.lat},${city.lon}`);
+  return path;
+}
+
+// Keep the hourly cache's local time, whole degrees Celsius and km/h contract.
+function toCachedHour(hour) {
+  const temperature = hour.temperature;
+  const speed = hour.wind?.speed;
+  if (!Number.isFinite(temperature?.value) || temperature.unit !== '°C' ||
+      !Number.isFinite(speed?.value) || speed.unit !== 'm/s') {
+    throw new Error('[weather] invalid hourly temperature or wind speed');
+  }
+  return {
+    fxTime: hour.forecastTime,
+    text: hour.condition?.text,
+    temp: Math.round(temperature.value),
+    windSpeed: speed.value * 3.6,
+  };
 }
 
 async function fetchWeatherData(loc, request) {
   assertWeatherForecastCurrent(request);
-  const query = await getLocationQuery(loc, request);
+  const path = await getLocationPath(loc, request);
   assertWeatherForecastCurrent(request);
-  if (!query) return;
+  if (!path) return;
 
-  const data = await fetchQWeather(`${_v}?location=${query}`);
+  const data = await fetchQWeather(`${hourlyEndpoint}${path}?hours=24&localTime=true&lang=zh`);
   assertWeatherForecastCurrent(request);
-  if (!data?.hourly?.length) {
+  if (!Array.isArray(data?.hours) || !data.hours.length) {
     console.warn('[weather] no hourly data returned');
     return;
   }
 
-  replaceWeatherHourlyCache({ db: getDb(), hourly: data.hourly, fetchedAt: Date.now(), tempLabel, beaufortLabel,
+  const hourly = data.hours.map(toCachedHour);
+  replaceWeatherHourlyCache({ db: getDb(), hourly, fetchedAt: Date.now(), tempLabel, beaufortLabel,
     sourceKey: request.sourceKey, assertCurrent: () => assertWeatherForecastCurrent(request) });
 
-  console.log(`[weather] updated ${data.hourly.length} hours`);
+  console.log(`[weather] updated ${hourly.length} hours`);
 }
 
 function needsUpdate() {

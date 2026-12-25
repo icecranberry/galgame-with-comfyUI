@@ -44,13 +44,18 @@ window.TrpgContinuity = ({ esc, button, post }) => {
             const lines = [location, record.event, next].filter(Boolean);
             const note = document.createElement('em');
             note.className = 'save-preview';
+            if (record.party?.length) {
+              const party = document.createElement('b');
+              party.textContent = '参团角色　' + record.party.join('、');
+              note.append(party);
+            }
             for (const line of lines) {
               const part = document.createElement('i');
               part.textContent = line;
               note.append(part);
             }
             copy.append(note);
-            el.title = lines.join('\n');
+            el.title = Array.from(note.children, part => part.textContent).join('\n');
           }
         } catch (error) {
           // A missing/older extension must not prevent loading or managing saves.

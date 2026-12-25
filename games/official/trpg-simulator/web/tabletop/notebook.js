@@ -2,6 +2,7 @@ import { action, element } from './applications.js';
 import { Hooks } from './core.js';
 import { activeStage, route } from './quests.js';
 import { entryType } from './sheet-zh.js';
+import { leaveWindow, revealChange } from './transitions.js';
 
 export function portrait(src, name) {
   const frame = element('span', name?.slice(0,1), 'folio-portrait');
@@ -32,16 +33,14 @@ export function journalPages() {
 
 let book;
 
-function leave(after) {
+async function leave(after) {
   if (!book || book.dialog.classList.contains('leaving')) return;
   const {dialog} = book;
-  dialog.classList.add('leaving');
-  setTimeout(() => {
-    dialog.close();
-    dialog.remove();
-    book = null;
-    after?.();
-  }, 300);
+  await leaveWindow(dialog);
+  dialog.close();
+  dialog.remove();
+  book = null;
+  after?.();
 }
 
 function openSheet(doc) {
@@ -79,7 +78,7 @@ function inventory(page, actor) {
     list.append(line);
   }
   if (!rows.length) list.append(element('p', actor ? '未携带物品。' : '这里还没有世界物品。'));
-  page.append(list, action(actor ? '查看角色卡' : '管理世界物品', () => {
+  page.append(list, action(actor ? '查看角色卡' : '查看世界物品', () => {
     if (actor) openSheet(actor);
     else leave(() => ui.sidebar.changeTab('items'));
   }, 'case-action'));
@@ -166,10 +165,10 @@ function fill() {
   const key = [scene?.id, mode, book.actorId].join(':');
   if (book.key !== key) {
     if (book.key) {
-      right.getAnimations().forEach(animation => animation.cancel());
-      right.animate([{opacity:0},{opacity:1}],{duration:300});
-      left.querySelector('figure').animate([{opacity:0},{opacity:1}],{duration:300});
+      revealChange(right, 'perspective(1050px) var(--page-turn)');
+      revealChange(left.querySelector('figure'), 'translate(-12px,-14px) rotate(-8deg) scale(1.06)');
     }
+    if (game.linshe.mapPlay) right.querySelector('.case-stamp').classList.add('imprint');
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
   } else right.querySelector('.case-list').scrollTop = offset || 0;
   book.key = key;

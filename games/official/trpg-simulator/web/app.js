@@ -187,16 +187,17 @@
       `data-target="${esc(actor.name)}" data-network`) : '';
     modal(title, back + content);
   }
-  function closeModal() {
+  async function closeModal() {
     if (!dialog.open || dialog.classList.contains('closing')) return;
     disposeDialog?.();
     disposeDialog = undefined;
     dialog.classList.add('closing');
-    setTimeout(() => {
-      dialog.close();
-      dialog.classList.remove('closing');
-      document.getElementById(dialog.dataset.returnFocus)?.focus({ preventScroll: true });
-    }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 300);
+    const exits = dialog.getAnimations().filter(animation => animation instanceof CSSAnimation);
+    await Promise.allSettled(exits.map(animation => animation.finished));
+    if (!dialog.classList.contains('closing')) return;
+    dialog.close();
+    dialog.classList.remove('closing');
+    document.getElementById(dialog.dataset.returnFocus)?.focus({ preventScroll: true });
   }
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeModal(); });
   dialog.addEventListener('close', playReadyFrame);
@@ -231,23 +232,25 @@
     const handoutCount = scenario?.handoutCount ?? 0;
     const limit = handoutCount ? Math.min(partyLimits[mode], handoutCount - (mode === 'investigator' ? 1 : 0)) : partyLimits[mode];
     const canStart = !!scenario && selected.length <= limit && (mode === 'keeper' ? selected.length > 0 : selectedKeeper !== null);
-    return { scenarios, scenario, characters: available, saves, mode, selected, limit, keeperName: selectedKeeper, castAssets, canStart, firstGame: catalog.firstGame };
+    return { scenarios, scenario, characters: available, saves, mode, selected, limit, keeperName: selectedKeeper, castAssets, canStart };
   }
   async function chooseWorld() {
-    const { worlds, firstGame } = await sdk.ext.request('/tabletop');
-    catalog.firstGame = firstGame;
+    const { worlds } = await sdk.ext.request('/tabletop');
     if (dialog.open) closeModal();
-    root.innerHTML = view.mapLobby(worlds, catalog.firstGame);
+    const refreshing = root.querySelector('.map-mode');
+    root.innerHTML = view.mapLobby(worlds);
+    // The lobby was already revealed by the fading tabletop.
+    if (refreshing) root.querySelector('.map-mode').style.animation = 'none';
     continuity.previews(root);
     refreshBusy();
   }
   function mapHelp() {
     modal('地图玩法', `<dl class="lobby-rules">
-      <div><dt>第一次玩</dt><dd>点橙色的《回声站》新手票，确认开团后跟着提示选择调查员、掷骰找线索，最后决定一封信的去向。</dd></div>
       <div><dt>和酒馆角色一起跑团</dt><dd>点「开团准备」，选中剧本身份，再点「酒馆选角」或「自己扮演」。想用原班人马，保留预设点「确认开团」即可。进地图后点「商量」听队友的想法。</dd></div>
       ${view.mapAdventures.map(item => `<div><dt>${item.title}</dt><dd>${item.first}</dd></div>`).join('')}
       <div><dt>怎么看骰子？</dt><dd>D20 是二十面骰，加上角色的能力加值后，点数越高越好。D100 是百分骰，点数不超过技能值就算成功。游戏会自动计算结果。</dd></div>
-      <div><dt>下次接着玩</dt><dd>返回地图大厅，在「继续冒险」里打开存档。新手局也可以点「继续新手局」。</dd></div>
+      <div><dt>下次接着玩</dt><dd>返回地图大厅，在「继续冒险」里打开存档。</dd></div>
+      <div><dt>布置地图</dt><dd>点存档旁的「管理」进入创作模式。编辑会保存在当前世界，返回大厅点「继续」即可游玩。</dd></div>
     </dl>`);
   }
   async function worldTools(rulesOnly, systemId = 'linshe') {
@@ -258,7 +261,7 @@
       ${rulesOnly ? '' : `<label>世界名称<input id="world-name" maxlength="80" value="我的调查桌"></label>`}
       <label>规则系统<select id="world-system" data-network></select></label>
       <small id="world-system-help"></small>
-      ${button(rulesOnly ? 'world-tools' : 'world-create', rulesOnly ? '用这套规则新建世界' : '创建并进入', 'primary', 'data-network data-create-world')}
+      ${button(rulesOnly ? 'world-tools' : 'world-create', rulesOnly ? '用这套规则新建世界' : '新建并进入创作模式', 'primary', 'data-network data-create-world')}
       <button type="button" class="primary" id="world-install-rule" data-network hidden>下载并安装选中规则</button>
       <small role="status" aria-live="polite"></small>
       <section class="community-packages" hidden></section>
@@ -289,7 +292,8 @@
     const { seats } = await sdk.ext.request(`/tabletop/seats?sessionId=${encodeURIComponent(sessionId)}`);
     modal('本地玩家席位', `<div class="world-list">
       ${seats.map(seat => button('world-open', esc(seat.name), 'quiet-action', `data-id="${esc(sessionId)}" data-seat="${esc(seat.id)}" data-network`)).join('')}
-      ${seats.length ? '' : '<p>还没有玩家席位。点「继续」以守秘人身份进入，再到角色面板分配席位。</p>'}
+      ${seats.filter(seat => seat.editable).map(seat => button('world-author', '整理角色卡 · ' + esc(seat.name), 'quiet-action', `data-id="${esc(sessionId)}" data-seat="${esc(seat.id)}" data-network`)).join('')}
+      ${seats.length ? '' : '<p>还没有玩家席位。请从「管理」进入创作模式，在「队伍」分配席位。</p>'}
       ${button('world-back', '返回地图大厅', 'quiet-action')}</div>`);
   }
   async function castingTools() {
@@ -332,7 +336,7 @@
     if (!casting) return null;
     return post('/tabletop/world', { sessionId, userId: 'local', world, revision, operationId: newOperationId(), casting });
   }
-  async function talkAtTable(sessionId, { actorId, sceneId, revision }) {
+  async function talkAtTable(sessionId, { actorId, sceneId, revision }, port) {
     const [data, { companionConversation }] = await Promise.all([
       sdk.ext.request(`/tabletop/companions?sessionId=${encodeURIComponent(sessionId)}&sceneId=${encodeURIComponent(sceneId)}`),
       import(new URL('./casting.js', document.baseURI).href),
@@ -353,20 +357,36 @@
       },
       cancel: () => sdk.ext.request(endpoint, { method: 'DELETE', npcRequestId }).catch(() => {}),
     });
+    port.postMessage({ tableCovered: true });
     await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    port.postMessage({ tableCovered: false });
   }
-  async function openWorld(sessionId, userId = 'local', safeMode = false) {
+  async function openWorld(sessionId, userId = 'local', mode = 'play') {
     const read = () => sdk.ext.request(`/tabletop/world?sessionId=${encodeURIComponent(sessionId)}&userId=${encodeURIComponent(userId)}`);
     const [initial, { packages }] = await Promise.all([read(), sdk.ext.request('/tabletop')]);
-    initial.safeMode = safeMode;
-    const guided = initial.guide === 'echo-station' && !safeMode;
+    // Each entry gets a fresh frame. A saved world never opts its next visitor into editing.
+    const safeMode = initial.safeMode = mode === 'safe';
+    const authoring = initial.authoring = mode === 'create';
+    const guided = initial.guide === 'echo-station' && mode === 'play';
     const panel = document.createElement('section');
-    panel.className = 'world-panel';
-    panel.innerHTML = '<iframe title="虚拟桌面" sandbox="allow-scripts"></iframe><button type="button" class="stage-link">← 返回</button>';
+    panel.className = 'world-panel preparing';
+    panel.innerHTML = `<iframe title="虚拟桌面" sandbox="allow-scripts" inert></iframe>
+      <div class="world-curtain" role="status" aria-label="正在铺开地图">
+        <span class="map-loading" aria-hidden="true">Loading
+          <i class="loading-die"><i></i><i></i><i></i><i></i><i></i><i></i></i>
+        </span>
+      </div>
+      <button type="button" class="stage-link">← 返回</button>`;
     const frame = panel.querySelector('iframe');
+    const curtain = panel.querySelector('.world-curtain');
+    // Keep the rest of the screen clear. Touch or click to reveal the exit.
+    curtain.onpointerdown = () => curtain.classList.add('show-exit');
+    function cancelLoading(event) {
+      if (event.key === 'Escape' && !event.repeat && !dialog.open) closeWorld();
+    }
     const { port1, port2 } = new MessageChannel();
     const keeper = initial.system === 'CoC7' && userId === 'local' && !safeMode && !initial.campaign
-      ? (await import(new URL('./keeper-panel.js',document.baseURI).href)).keeperPanel(panel, port1, sdk, sessionId) : null;
+      ? (await import(new URL('./keeper-panel.js',document.baseURI).href)).keeperPanel(panel, port1, sdk, sessionId, authoring) : null;
     const unsubscribe = sdk.on('tabletop', event => {
       if (event.sessionId === sessionId) port1.postMessage({ change: event.revision });
     });
@@ -394,10 +414,13 @@
       sdk.ext.request('/tabletop/npc-turn', { method: 'DELETE', npcRequestId: npcRequest.id })
         .catch(error => { if (panel.isConnected) notice(error.message); });
     }
-    function closeWorld(focusDraft = false, toStory = false) {
+    async function closeWorld(focusDraft = false, toStory = false) {
       if (keeper?.busy) return notice('正在处理主持请求，请稍候');
       if (writing || drafting || panel.classList.contains('closing')) return;
       panel.classList.add('closing');
+      window.removeEventListener('keydown', cancelLoading);
+      port1.postMessage({ tableCovered: true });
+      clearTimeout(slowStart);
       cancelNpcDecision();
       unsubscribe();
       disconnect();
@@ -407,19 +430,19 @@
       for (const off of storyListeners) off();
       window.removeEventListener('focus', sync);
       port1.close();
-      setTimeout(() => {
-        panel.remove();
-        root.inert = false;
-        const input = focusDraft && root.querySelector('#message');
-        if (input) {
-          input.focus();
-          input.setSelectionRange(input.value.length, input.value.length);
-        } else if (state) {
-          root.querySelector('[data-action="tabletop"]')?.focus();
-          playReadyFrame();
-        }
-        else work(toStory ? offerStory : chooseWorld);
-      }, 300);
+      await Promise.allSettled(panel.getAnimations().map(animation => animation.finished));
+      panel.remove();
+      root.inert = false;
+      const input = focusDraft && root.querySelector('#message');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else if (state) {
+        root.querySelector('[data-action="tabletop"]')?.focus();
+        playReadyFrame();
+      }
+      else if (initial.campaign) lobby();
+      else work(toStory ? offerStory : chooseWorld);
     }
     panel.querySelector('button').onclick = () => closeWorld();
     function offerSpellStory(messageId) {
@@ -468,12 +491,12 @@
       } finally { drafting = false; }
     }
     let npcEnabled=false;
-    const canHost=!initial.campaign && !safeMode && !guided && userId==='local';
-    if (canHost) {
+    const canHost=!initial.campaign && !safeMode && !initial.guide && userId==='local';
+    if (canHost && authoring) {
       const {installIllustration}=await import(new URL('./world-illustration.js',document.baseURI).href);
       installIllustration(panel,port1,sdk,sessionId,read);
     }
-    if (canHost) {
+    if (canHost && !authoring) {
       const toggle=document.createElement('button');
       toggle.className='npc-toggle';
       toggle.textContent='AI 托管 · 关';
@@ -489,6 +512,31 @@
       panel.append(toggle);
     }
     port1.onmessage = async ({ data }) => {
+      if (typeof data.chapterPlaying === 'boolean') {
+        panel.classList.toggle('chapter-playing', data.chapterPlaying);
+        return;
+      }
+      if (data.tabletopReady === true || typeof data.tabletopError === 'string') {
+        if (panel.classList.contains('closing') || !panel.classList.contains('preparing')) return;
+        clearTimeout(slowStart);
+        if (data.tabletopError) {
+          curtain.textContent = data.tabletopError;
+          curtain.removeAttribute('aria-label');
+          return;
+        }
+        // Let the lobby disappear completely before dissolving into the first frame.
+        await entered;
+        if (panel.classList.contains('closing')) return;
+        window.removeEventListener('keydown', cancelLoading);
+        panel.classList.remove('preparing');
+        const fade = curtain.getAnimations().filter(animation => animation.transitionProperty === 'opacity');
+        await Promise.allSettled(fade.map(animation => animation.finished));
+        if (panel.classList.contains('closing')) return;
+        curtain.remove();
+        frame.inert = false;
+        if (panel.classList.contains('chapter-playing')) frame.focus({ preventScroll: true });
+        return;
+      }
       if (data.keeperReply) return keeper?.receive(data);
       if (data.diceCue !== undefined) {
         if (document.hidden || panel.classList.contains('closing')) return;
@@ -503,11 +551,11 @@
         if (method === 'read') result = await read();
         // Only the official parent can approve a cast change. A package's
         // regular write payload cannot pass a roster, persona or binding.
-        else if (['castActor','discuss'].includes(method) && canHost && !writing && !drafting && !npcRequest && !keeper?.busy) {
+        else if (method === (authoring ? 'castActor' : 'discuss') && canHost && !writing && !drafting && !npcRequest && !keeper?.busy) {
           drafting = true;
           try {
             if (method === 'castActor') result = await castAtTable(sessionId, read, payload);
-            else { await talkAtTable(sessionId, payload); result = true; }
+            else { await talkAtTable(sessionId, payload, port1); result = true; }
           }
           finally { drafting = false; }
         }
@@ -572,6 +620,12 @@
     if (dialog.open) closeModal();
     root.inert = true;
     document.body.append(panel);
+    window.addEventListener('keydown', cancelLoading);
+    const entered = Promise.allSettled(panel.getAnimations().map(animation => animation.finished));
+    const slowStart = setTimeout(() => {
+      curtain.textContent = '地图载入时间较长，可继续等待或返回重试。';
+      curtain.removeAttribute('aria-label');
+    }, 15000);
     if (initial.campaign) {
       const status = document.createElement('aside');
       status.className = 'map-exposure';
@@ -780,19 +834,18 @@
   }
   async function offerStory() {
     const id = 'timeloop-convenience-1945';
-    const [overview, , { presetCards }] = await Promise.all([
-      sdk.ext.request('/tabletop'), refreshCastAssets(), import(new URL('./card-presets.js', document.baseURI).href),
+    const [, { presetCards }] = await Promise.all([
+      refreshCastAssets(), import(new URL('./card-presets.js', document.baseURI).href),
     ]);
-    catalog.firstGame = overview.firstGame;
     const scenario = catalog.scenarios.find(item => item.id === id);
     if (!scenario) return lobby();
-    const cards = presetCards(scenario, 'coc7');
-    const names = view.orderCharacters(lobbyData().characters, castAssets).map(c => c.name)
-      .filter(name => name !== cards[0].name);
+    const names = view.orderCharacters(lobbyData().characters, castAssets).map(c => c.name);
     const keeper = names.includes(keeperName) ? keeperName : names[0];
     const mate = names.find(name => name !== keeper && lineups.investigator.includes(name)) ||
       names.find(name => name !== keeper);
-    recommendation = { scenario, keeper, mate, cards: cards.slice(0, mate ? 2 : 1) };
+    const presets = presetCards(scenario, 'coc7');
+    const cards = [castAssets.player.name, mate].filter(Boolean).map((name, index) => ({ ...presets[index], name }));
+    recommendation = { scenario, keeper, mate, cards };
     lobby();
     modal('下一局，自由调查', continuity.offer(recommendation));
   }
@@ -824,7 +877,7 @@
       render();
     }, { keeperName: mode === 'investigator' ? keeperName : '你', roster, avatar: view.avatar });
   }
-  async function startAdventure(adventure, guide = false) {
+  async function startAdventure(adventure) {
     const { title, ruleset } = view.mapAdventures.find(item => item.id === adventure);
     const { presetCards } = await import(new URL('./card-presets.js', document.baseURI).href);
     const scenario = { id: adventure, meta: { title } };
@@ -833,10 +886,9 @@
       original, name: catalog.adventureNames?.[adventure]?.[original] || original,
     }));
     const launch = async selection => {
-      const result = await post('/tabletop/create', { title, system: 'linshe', adventure, guide, ...selection });
+      const result = await post('/tabletop/create', { title, system: 'linshe', adventure, ...selection });
       await openWorld(result.sessionId);
     };
-    if (guide) return launch({ cards, ruleset });
     const { roster } = await castingTools();
     await prepareParty(scenario, seats, launch,
       { adventure: true, initialRule: ruleset, roster, avatar: view.avatar });
@@ -905,7 +957,7 @@
   }
   function showRules() {
     modal('规则说明', `<dl class="lobby-rules">
-      <div><dt>第一次玩</dt><dd>你决定角色做什么，遇到不确定的事就掷骰，看行动是否成功。这叫「检定」。在「地图跑团」选《回声站》新手局，就能跟着提示跑完一局。</dd></div>
+      <div><dt>检定</dt><dd>你决定角色做什么，遇到不确定的事就掷骰，看行动是否成功。</dd></div>
       <div><dt>守秘人（主持人）</dt><dd>调查员会先声明行动。在这条发言上直接描述结果，或要求检定后再描述后果。突发事件可在守秘人面板发起临时检定。</dd></div>
       <div><dt>调查员（玩家）</dt><dd>选一位酒馆角色主持，再决定邀请谁当队友。点「车卡与开团」选择规则，为每个人创建、导入或挑选剧本预设角色。</dd></div>
       <div><dt>AI 车卡</dt><dd>写一句你想扮演的人，AI 会按剧本生成背景和数值。勾选「AI 进阶车卡」后，七版会分配职业点与兴趣点，五版会按职业和等级推荐能力。队友可以按原有人设生成。开团前都能手动修改。</dd></div>
@@ -1659,7 +1711,6 @@
     if (action === 'send' && !draft.trim()) return;
     work(async () => {
       switch (action) {
-        case 'story-bridge': await offerStory(); break;
         case 'path-ordinary': {
           if (storyPath.request().message !== draft.trim()) throw new Error('草稿已经改变，请重新发送。');
           closeModal();
@@ -1697,6 +1748,13 @@
         }
         case 'bridge-lobby': closeModal(); recommendation = null; break;
         case 'bridge-start': await startRecommended(); break;
+        case 'save-options': {
+          const attrs = `data-id="${esc(el.dataset.id)}" data-network`;
+          modal(el.closest('.lobby-save').querySelector('.save-copy strong').textContent,
+            `<div class="world-list">${button('world-author', '布置战术地图', 'primary', attrs)}
+            ${button('delete-save', '删除存档…', 'danger', attrs)}</div>`);
+          break;
+        }
         case 'save-reading': {
           const form = dialog.querySelector('.session-recap');
           if (!form || !state) break;
@@ -1725,19 +1783,22 @@
         case 'world-import': importWorld(); break;
         case 'world-create': {
           const result = await post('/tabletop/create', { title: document.getElementById('world-name').value, system: document.getElementById('world-system').value });
-          await openWorld(result.sessionId);
+          await openWorld(result.sessionId, 'local', 'create');
           break;
         }
         case 'world-open': await openWorld(el.dataset.id, el.dataset.seat); break;
-        case 'world-safe': await openWorld(el.dataset.id, 'local', true); break;
+        case 'world-author': await openWorld(el.dataset.id, el.dataset.seat, 'create'); break;
+        case 'world-safe': await openWorld(el.dataset.id, 'local', 'safe'); break;
         case 'world-seats': await chooseSeat(el.dataset.id); break;
         case 'world-back': closeModal(); break;
         case 'world-options': {
           const attrs = `data-id="${esc(el.dataset.id)}" data-network`;
           const name = el.closest('.world-seats').querySelector('.map-resume strong').textContent;
           modal(name, `<div class="world-list">
+            ${button('world-author', '进入创作模式', 'primary', attrs)}
+            <p>在当前存档中布置地图、编辑角色和线索。返回大厅后点「继续」即可游玩。</p>
             <p>内容包包含地图、角色、物品、宏、日志及世界素材，含守秘人资料。导入后可恢复内置模块，第三方扩展需另行安装和启用。</p>
-            ${button('world-export', '导出邻舍内容包', 'primary', attrs)}
+            ${button('world-export', '导出邻舍内容包', 'quiet-action', attrs)}
             <p>守秘人备份另存任务进度、未揭示剧情、案件底稿、AI 记忆、探索记录和聊天。可在「导入存档或扩展」里导入 ZIP 另开副本。</p>
             ${button('world-backup', '备份守秘人进度', 'quiet-action', attrs)}
             ${button('world-safe', '排错进入 · 本次仅加载规则系统及必要依赖', 'quiet-action', attrs)}
@@ -1753,13 +1814,6 @@
             ${button('world-confirm-delete','永久删除','danger',`data-id="${esc(el.dataset.id)}" data-network`)}</div>`);
           break;
         case 'world-confirm-delete': await sdk.save.delete(el.dataset.id); await chooseWorld(); break;
-        case 'first-game':
-          modal('新手局准备', `<dl class="lobby-rules">
-            <div><dt>回声站 · 零点来信</dt><dd>你将操控许宁和周遥，跟随引导调查车站，决定一封信的去向。</dd></div>
-            <div><dt>克苏鲁的呼唤 · 第七版</dt><dd>已备好两张调查员卡。掷百分骰时，点数越小越好。</dd></div>
-          </dl><div class="dialog-footer">${button('confirm-first-game', '确认开团', 'primary', 'data-network')}</div>`);
-          break;
-        case 'confirm-first-game': await startAdventure('echo-station', true); break;
         case 'world-custom': await startAdventure(el.dataset.id); break;
         case 'start': await startSelectedScenario(); break;
         case 'load': {

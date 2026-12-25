@@ -93,8 +93,10 @@ export function registerHotbar(action, element) {
       for (const { slot, macro } of game.user.getHotbarMacros(this.page)) {
         const button = action('', event => this.executeMacro(slot, event));
         button.dataset.slot = slot;
-        button.title = macro ? macro.name + ' · 右键移出快捷栏' : '空位';
+        button.title = macro ? macro.name + (game.linshe.creating ? ' · 右键移出快捷栏' : '') : '空位';
         button.append(element('small', slot % 10), element('span', macro?.name || '·'));
+        root.append(button);
+        if (!game.linshe.creating) continue;
         button.oncontextmenu = event => {
           event.preventDefault();
           if (macro) return game.user.assignHotbarMacro(null, slot);
@@ -117,7 +119,6 @@ export function registerHotbar(action, element) {
             await Macro.create({ type: 'script', name: dropped.name, command, img: dropped.img, author: game.userId });
           if (shortcut) await game.user.assignHotbarMacro(shortcut, slot);
         };
-        root.append(button);
       }
       const next = action(this.page + ' ›', () => this.changePage(this.page === 5 ? 1 : this.page + 1));
       next.title = '下一页';
@@ -126,7 +127,7 @@ export function registerHotbar(action, element) {
     },
   });
   document.addEventListener('dragstart', event => {
-    if (game.user.isGM && TextEditor.getDragEventData(event)?.uuid) {
+    if (game.linshe.creating && TextEditor.getDragEventData(event)?.uuid) {
       root.classList.add('dragging');
       if (!root.hidden) return;
       dragging = true;

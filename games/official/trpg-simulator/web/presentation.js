@@ -547,7 +547,7 @@
     const { build, skillModifiers } = actor;
     const subclass = build?.training?.subclass;
     const identity = [build?.ancestry, build?.occupation, typeof subclass === 'string' && subclass, build?.level && `${build.level} 级`].filter(Boolean).join(' · ');
-    const player = actor.player ? '由你扮演' : build ? `由 ${actor.name} 扮演` : '同行调查员';
+    const player = actor.player ? '由你扮演' : build && build.name !== actor.name ? `由 ${actor.name} 扮演` : '同行调查员';
     const scores = Object.entries(build?.attributes || actor.attributes);
     const skills = Object.entries(skillModifiers || actor.skills);
     const stats = [`生命 ${actor.hp}/${actor.maxHp}`, `理智 ${actor.san}/${actor.maxSan}`];
@@ -674,8 +674,8 @@
       const time = Number.isFinite(date.getTime()) ? `<time datetime="${date.toISOString()}">${saveTime.format(date)}</time>` : '';
       const open = button('load', `<span class="save-copy"><strong>${esc(save.title)}</strong><small>${round}${time}</small></span>
         <span class="save-open">${save.ended ? '回顾' : '继续'} ${icon('forward')}</span>`, 'save-resume', `data-id="${esc(save.sessionId)}" data-network`);
-      const remove = button('delete-save', icon('trash'), 'save-delete', `data-id="${esc(save.sessionId)}" aria-label="删除存档 ${esc(save.title)}" data-network`);
-      return `<li class="lobby-save">${open}${remove}</li>`;
+      const manage = button('save-options', '管理', 'save-manage', `data-id="${esc(save.sessionId)}" aria-label="管理存档 ${esc(save.title)}" data-network`);
+      return `<li class="lobby-save">${open}${manage}</li>`;
     };
     const archived = saves.filter(save => save.ended);
     const ongoing = saves.filter(save => !save.ended);
@@ -841,15 +841,7 @@
         `<span id="scenario-count">${count} 个剧本</span>${button('rules', '规则说明', 'lobby-nav-action', 'data-network')}`}</div>
     </header>`;
   }
-  function firstGameTicket(run) {
-    const label = !run ? '开始第一局' : run.ended ? '重玩新手局' : '继续新手局';
-    const detail = !run ? '单人引导 · 自带调查员' : run.ended ? '另开一局，保留原进度' : '接着上次的进度调查';
-    const resume = run && !run.ended;
-    return button(resume ? 'world-open' : 'first-game', `<span><strong>${label} ${icon('forward')}</strong>
-      <small>回声站 · ${detail}</small></span><i aria-hidden="true">${icon('map')}</i>`,
-      'first-game-ticket', resume ? `data-id="${esc(run.sessionId)}" data-network` : 'data-network aria-haspopup="dialog"');
-  }
-  function mapLobby(worlds, firstGame) {
+  function mapLobby(worlds) {
     const adventure = ({ id, title, hook, ruleset, format }, index) => {
       return `<article class="adventure-sheet ${id}" aria-labelledby="title-${id}">
         <div class="adventure-art"><span>NO. ${sceneNumber(index)}</span></div>
@@ -877,18 +869,17 @@
     };
     return `<main class="lobby map-mode">${lobbyHeader(0, true)}<div class="map-hub">
       <section class="adventure-library" aria-labelledby="adventure-title">
-        <header><h1 id="adventure-title">选择冒险</h1>${firstGameTicket(firstGame)}</header>
+        <header class="adventure-heading">
+          <h1 id="adventure-title">选择冒险</h1>
+          <p>地图跑团暂仅用于引擎演示。</p>
+        </header>
         <div class="adventure-sheets">${mapAdventures.map(adventure).join('')}</div>
       </section>
       <aside class="map-desk">
-        ${worlds.length ? `<section class="map-saves">
+        <section class="${worlds.length ? 'map-saves' : 'map-empty'}">
           <h2>${icon('layers')} 继续冒险</h2>
-          <ul>${worlds.map(save).join('')}</ul>
-        </section>` : `<section class="map-guide">
-          <h2>${icon('map')} 第一次玩？</h2>
-          ${mapAdventures.map(({ title, first }, index) => `<div><strong><b>${sceneNumber(index)}</b>${title}</strong><p>${first}</p></div>`).join('')}
-          <p>${icon('layers')} 进度自动保存，回来就能继续。</p>
-        </section>`}
+          ${worlds.length ? `<ul>${worlds.map(save).join('')}</ul>` : '<p>暂无存档，开团后进度会自动保存在这里。</p>'}
+        </section>
         <section class="map-tools">
           <h2>${icon('tools')} 主持工具</h2>
           ${button('world-tools', `${icon('plus')} 新建空白世界 ${icon('forward')}`, '', 'id="world-tools" data-network')}
@@ -903,8 +894,6 @@
       ${lobbyHeader(data.scenarios.length, false)}
       <div class="lobby-grid">
         <section class="lobby-pane index-pane" aria-labelledby="scenario-directory-title">
-          ${data.firstGame?.ended ? button('story-bridge', `<span><strong>试试正式剧本 ${icon('forward')}</strong>
-            <small>从地图调查到自由行动</small></span><i aria-hidden="true">${icon('book')}</i>`, 'first-game-ticket', 'data-network') : firstGameTicket(data.firstGame)}
           <h2 id="scenario-directory-title" class="lobby-heading">选择剧本 ${data.saves.length ? button('jump-saves',
             '存档 · ' + data.saves.length + ' ↓', 'lobby-nav-action', 'aria-controls="saved-runs-title"') : icon('grid')}</h2>
           <div class="index-scroll">

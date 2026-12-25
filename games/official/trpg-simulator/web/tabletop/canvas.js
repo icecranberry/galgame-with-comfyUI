@@ -2,14 +2,17 @@ import { Hooks } from './core.js';
 import { BaseGrid, templateData, drawTemplate, templateTypes } from './grid.js';
 import { commitShape, drawingTools, drawRegions, drawShape, previewShape } from './shapes.js';
 
-import { CanvasVisibility, blocks, doorCenter, intersection } from './vision.js';
+import { CanvasVisibility, blocks, intersection } from './vision.js';
+import { MapActions } from './map-actions.js';
+import { TokenDrag, TokenDragLayer } from './token-drag.js';
 import { Weather, paintMidnight } from './weather.js';
 import { EncounterAnimation } from './encounter.js';
 import { SpellStage } from './spells.js';
 import {drawBeacon} from './beacon.js';
+import { SceneEffects } from './scene-effects.js';
 import {paintQuest,questAnimating} from './quests.js';
 import { drawNpcPath,drawNpcSpeech } from './npc-turn.js';
-import { sceneCurtain } from './transitions.js';
+import { sceneCurtain, trackMapWindows } from './transitions.js';
 import { Investigation } from './investigation.js';
 
 export class PlaceableObject extends PIXI.Container {
@@ -290,8 +293,36 @@ export function createCanvas(view, mode = 'auto') {
   const interfaceGroup = stage.addChild(new InterfaceCanvasGroup());
   app.ticker.maxFPS = 60;
   const images = new Map();
+  const transition = sceneCurtain(view.parentElement);
+  let startTransitions;
+  const opening = new Promise(resolve => { startTransitions = resolve; });
   let plate, dissolve;
+  function backgroundSource(scene) {
+    return board.weather.keeperSet?.url || board.weather.pinned?.url || scene.background?.src || board.weather.backdrop;
+  }
   const camera = { x: 0, y: 0, scale: 1 };
+  const previews = new TokenDragLayer(app, camera, drawPreview);
+  const actions = new MapActions(view);
+  const bounded = game.linshe.mapPlay;
+  const holdScenery = bounded ? trackMapWindows() : () => false;
+  function minScale(width, height) {
+    const scene = board.scene;
+    return bounded && scene ? Math.max(.04, width / scene.width, height / scene.height) : .04;
+  }
+  function limitScale(scale) {
+    // Cover takes precedence even for a scene smaller than 1/6 of the viewport.
+    return Math.max(minScale(view.clientWidth, view.clientHeight), Math.min(6, scale));
+  }
+  function frameCenter(scene) {
+    // A portrait viewport only shows a slice of the scene. Start on the party.
+    const party = bounded && tokens.placeables.filter(t =>
+      t.visible && !t.document.hidden && t.actor?.isOwner && !t.document.getFlag('linshe','cast'));
+    if (!party?.length) return { x:scene.width/2, y:scene.height/2 };
+    return {
+      x: party.reduce((sum,t) => sum + t.displayCenter.x, 0) / party.length,
+      y: party.reduce((sum,t) => sum + t.displayCenter.y, 0) / party.length,
+    };
+  }
   let drag, flight, wheelScale, pulse;
   const touches = new Map();
   let touchPress, pinch;
@@ -305,7 +336,7 @@ export function createCanvas(view, mode = 'auto') {
     scale: camera.scale,
   });
   function moveCamera({ x, y, scale = camera.scale }) {
-    camera.scale = Math.clamp(scale, .04, 6);
+    camera.scale = limitScale(scale);
     if (x !== undefined) camera.x = view.clientWidth / 2 - x * camera.scale;
     if (y !== undefined) camera.y = view.clientHeight / 2 - y * camera.scale;
     paint();
@@ -327,8 +358,38 @@ export function createCanvas(view, mode = 'auto') {
     get showingModel() {
       return !!board.modelMap && plate?.src === board.modelMap && plate.scene === board.scene.id;
     },
-    playTransition: sceneCurtain(view.parentElement),
+    async playTransition(scene, options) {
+      // The opening chapter must not run down while the map is still covered.
+      if (startTransitions) await opening;
+      return scene === board.scene && transition(scene, options);
+    },
+    async presentOpeningFrame() {
+      // paint() already requested the active artwork. Prefer the model, falling
+      // back to the original if unavailable. Empty worlds need no artwork.
+      // A world sync can replace the viewed scene during decode.
+      while (board.scene) {
+        const scene = board.scene;
+        const model = !board.originalMaps.has(scene.id) && board.modelMap;
+        for (const src of [model, backgroundSource(scene)]) {
+          const image = images.get(src);
+          if (!image) continue;
+          try {
+            await image.decode();
+            break;
+          } catch { /* Keep the normal canvas fallback for missing artwork. */ }
+        }
+        if (scene !== board.scene) continue;
+        // Do not crossfade from an earlier image that was never shown.
+        plate = dissolve = null;
+        paint();
+        app.render();
+        break;
+      }
+      startTransitions();
+      startTransitions = null;
+    },
     investigation: new Investigation(),
+    sceneEffects: new SceneEffects(),
     visibility, weather: new Weather(), encounter: new EncounterAnimation(),
     spells: new SpellStage(),
     fog: { reset: () => visibility.reset() },
@@ -342,6 +403,7 @@ export function createCanvas(view, mode = 'auto') {
       const changing = switched && board.ready;
       if (switched) {
         stopFlight();
+        actions.feedback(null);
         pulse = null;
         board.encounter.events = [];
         board.spells.clear();
@@ -366,6 +428,7 @@ export function createCanvas(view, mode = 'auto') {
         board.ready = false;
         tokens.controlled = [];
         drag = null;
+        for (const op of previews.pieces.values()) previews.remove(op);
         resetTouches();
         images.clear();
         Hooks.callAll('canvasInit', board);
@@ -380,9 +443,12 @@ export function createCanvas(view, mode = 'auto') {
       Object.assign(grid, new BaseGrid(scene.grid || {}));
       board.dimensions = { width: scene.width, height: scene.height, size: grid.size, distance: grid.distance };
       for (const layer of board.layers) layer.sync(scene);
+      if (drag?.token?.destroyed) cancelTokenDrag();
       board.environment.sync(switched);
       visibility.refresh();
       board.weather.sync(scene);
+      actions.sync(scene);
+      board.sceneEffects.sync(scene);
       board.investigation.sync(scene);
       // A committed move starts its animation after draw. Read the displayed
       // position then so the destination doesn't interrupt the current track.
@@ -404,16 +470,22 @@ export function createCanvas(view, mode = 'auto') {
       previousWidth = view.clientWidth;
       previousHeight = view.clientHeight;
       const scale = frameScale(scene,previousWidth,previousHeight,opening);
-      const target = { x: scene.width / 2, y: scene.height / 2, scale };
+      const target = { ...frameCenter(scene), scale };
       return animate ? board.animatePan(target) : board.pan(target);
     },
     get scenePosition() { return viewport(); },
     framePath(points) {
       const xs = points.map(p => p.x), ys = points.map(p => p.y);
       const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-      const scale = Math.min(view.clientWidth*.8/(right-left+grid.size*2),
-        view.clientHeight*.68/(bottom-top+grid.size*2),Math.max(camera.scale,85/grid.size));
-      return board.animatePan({ x:(left+right)/2, y:(top+bottom)/2, scale });
+      const scale = limitScale(Math.min(view.clientWidth*.8/(right-left+grid.size*2),
+        view.clientHeight*.68/(bottom-top+grid.size*2),Math.max(camera.scale,85/grid.size)));
+      // When the full path won't fit, keep its destination on screen.
+      const end = points.at(-1);
+      const dx = view.clientWidth*.4/scale, dy = view.clientHeight*.34/scale;
+      return board.animatePan({
+        x: Math.clamp((left+right)/2, end.x-dx, end.x+dx),
+        y: Math.clamp((top+bottom)/2, end.y-dy, end.y+dy), scale,
+      });
     },
     pan(target) {
       stopFlight();
@@ -424,7 +496,7 @@ export function createCanvas(view, mode = 'auto') {
       const from = viewport();
       x ??= from.x;
       y ??= from.y;
-      scale = Math.clamp(scale ?? from.scale, .04, 6);
+      scale = limitScale(scale ?? from.scale);
       if (!board.environment.cycle || !(duration > 0)) {
         moveCamera({ x, y, scale });
         return true;
@@ -451,18 +523,45 @@ export function createCanvas(view, mode = 'auto') {
       return true;
     },
   };
+  let nextAmbientFrame = 0;
   app.ticker.add(() => {
     if (!board.ready) return;
     const now = performance.now();
-    const animate = board.environment.tick(now);
+    if (drag?.token && !drag.token.visible) cancelTokenDrag();
+    previews.update(now, board.environment.cycle);
+    // Only hold decorative frames. Camera, actions and explicit paint requests
+    // (including visibility changes) must still reach the screen immediately.
+    const hold = holdScenery();
+    const lighting = board.environment.tick(now, hold);
+    // Let the preview use every display frame. Keep ambient map work at
+    // 30 Hz during direct manipulation without slowing the scene clock.
+    const ambient = !previews.pieces.size || now >= nextAmbientFrame;
+    if (ambient) nextAmbientFrame = now + 1000 / 30 - 2;
     if (pinch?.dirty) applyPinch();
     else if (flight) flight.tick(now);
-    else if (paintRequested || pulse || dissolve || animate || board.encounter.event || board.spells.effect || board.spells.aim && board.environment.cycle ||
-      board.environment.cycle && (questAnimating() || board.tool === 'select' && board.investigation.sites.length) ||
-      board.environment.cycle && game.combat?.scene === board.scene.id && game.combat.started) board.paint();
+    else if (paintRequested || (ambient && (lighting || pulse || dissolve || board.encounter.event || board.spells.effect))) board.paint();
+    else if (ambient && board.environment.cycle) {
+      const { sceneEffects } = board;
+      if (board.spells.aim || sceneEffects.cues.length || sceneEffects.fade) board.paint();
+      else if (!hold && (sceneEffects.animated || questAnimating() ||
+        board.tool === 'select' && board.investigation.sites.length ||
+        game.combat?.scene === board.scene.id && game.combat.started)) board.paint();
+    }
+    previews.paint();
   }, undefined, PIXI.UPDATE_PRIORITY.LOW + 1);
+  function cancelTokenDrag() {
+    if (!drag?.token) return;
+    previews.remove(drag);
+    drag = null;
+  }
+  window.addEventListener('blur', () => {
+    cancelTokenDrag();
+    resetTouches();
+    actions.feedback(null);
+  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
+    cancelTokenDrag();
     if (touches.size) resetTouches();
     flight?.tick(performance.now());
   });
@@ -477,25 +576,24 @@ export function createCanvas(view, mode = 'auto') {
     const image = images.get(src);
     return image.naturalWidth ? image : null;
   }
-  function line(start, end, color, width) {
-    context.strokeStyle = color;
-    context.lineWidth = width / camera.scale;
-    context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.stroke();
+  function line(start, end, color, width, ctx = context) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width / camera.scale;
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
   }
-  function label(text, x, y) {
-    context.font = `bold ${13 / camera.scale}px system-ui`;
-    context.textAlign = 'center';
-    context.lineWidth = 4 / camera.scale;
-    context.strokeStyle = '#102123';
-    context.strokeText(text, x, y);
-    context.fillStyle = '#fff1cf';
-    context.fillText(text, x, y);
+  function label(text, x, y, ctx = context) {
+    ctx.font = `bold ${13 / camera.scale}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4 / camera.scale;
+    ctx.strokeStyle = '#102123';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = '#fff1cf';
+    ctx.fillText(text, x, y);
   }
-  function drawToken(token) {
-    const center = drag?.token === token ? drag.end : token.displayCenter;
+  function drawToken(context, token, center, preview = false) {
     const radius = Math.min(token.w, token.h) * .43;
     const image = bitmap(token.document.texture?.src || token.actor?.img);
     const acting = token.controlled || game.linshe.manualToken === token.id;
@@ -565,7 +663,7 @@ export function createCanvas(view, mode = 'auto') {
       const side = Math.min(image.width, image.height);
       context.filter = 'grayscale(1) contrast(1.1)';
       context.drawImage(image, (image.width - side) / 2, 0, side, side, center.x - radius, center.y - radius, radius * 2, radius * 2);
-    } else label(token.name.slice(0, 2), center.x, center.y + 4 * unit);
+    } else label(token.name.slice(0, 2), center.x, center.y + 4 * unit, context);
     context.restore();
     if (token.isTargeted) {
       context.save();
@@ -582,30 +680,97 @@ export function createCanvas(view, mode = 'auto') {
       context.restore();
     }
     context.save();
-    context.translate(center.x, center.y + radius + (game.combat?.combatant?.token === token.document ? 21 : 10) * unit);
+    const nameY = center.y + radius + (game.combat?.combatant?.token === token.document ? 21 : 11) * unit;
+    context.translate(center.x, nameY);
     context.scale(unit, unit);
     context.font = 'bold 12px system-ui';
     context.textAlign = 'center';
     const width = Math.min(context.measureText(token.name).width, Math.max(36, radius * camera.scale * 2.5));
-    context.fillStyle = acting ? accent : ink;
+    const card = board.tool==='select' && token.actor?.visible && !board.spells.aim && !board.investigation.placing;
+    const key = 'card:'+token.id;
+    const hot = card && actions.hot===key;
+    const tagWidth=width+(card ? 27 : 12);
+    context.fillStyle = hot ? '#ffca72' : acting ? accent : ink;
     context.beginPath();
-    context.roundRect(-width / 2 - 6, -10, width + 12, 20, 3);
+    context.roundRect(-tagWidth/2, -11, tagWidth, 22, 4);
     context.fill();
-    context.fillStyle = acting ? ink : paper;
-    context.fillText(token.name, 0, 4, width);
+    context.fillStyle = acting || hot ? ink : paper;
+    context.fillText(token.name, card ? -6 : 0, 4, width);
+    if (card) {
+      const edge=tagWidth/2-8;
+      context.strokeStyle=context.fillStyle;
+      context.lineWidth=1.7;
+      context.beginPath();
+      context.moveTo(edge-3,-4); context.lineTo(edge+1,0); context.lineTo(edge-3,4);
+      context.stroke();
+      if (!preview) actions.targets.push({key,actor:token.actor,x:center.x,y:nameY+4*unit,width:tagWidth,height:30});
+    }
     context.restore();
     const statuses = token.actor?.statuses;
     if (statuses?.size || focus) {
       const labels = Object.values(CONFIG.statusEffects).filter(entry => statuses.has(entry.id)).map(entry => game.i18n.localize(entry.name || entry.label || entry.id));
       if (focus) labels.push('专注 · '+focus);
-      label(labels.join(' · '), center.x, center.y - radius - (selected ? 12 : 6) * unit);
+      label(labels.join(' · '), center.x, center.y - radius - (selected ? 12 : 6) * unit, context);
     }
+  }
+  function drawPreview(ctx, op) {
+    if (!op.dropped && op.moved(camera.scale)) {
+      const { points, blocked, distance } = routePreview(op, op.end);
+      ctx.save();
+      ctx.setLineDash([7 / camera.scale, 4 / camera.scale]);
+      for (let i = 1; i < points.length; i++) {
+        line(points[i-1], points[i], blocked[i-1] ? '#fa745d' : '#ffdb86', 3, ctx);
+        if (i < points.length - 1) label('◆', points[i].x, points[i].y, ctx);
+      }
+      // When the snapped centre falls outside the portrait, mark the real
+      // landing point and connect the grip without adding a measured leg.
+      const landing = points.at(-1);
+      const gap = Math.hypot(landing.x - op.position.x, landing.y - op.position.y);
+      if (gap > Math.min(op.token.w, op.token.h) * .43) {
+        const ink = blocked.some(Boolean) ? '#fa745d' : '#ffdb86';
+        ctx.setLineDash([]);
+        line(landing, op.position, ink, 1.5, ctx);
+        ctx.beginPath();
+        ctx.arc(landing.x, landing.y, 4 / camera.scale, 0, Math.PI * 2);
+        ctx.fillStyle = '#102123';
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      label(distance.toFixed(1) + ' ' + grid.units + (blocked.some(Boolean) ? ' · 路径受阻' : ' · 空格加拐点'),
+        op.position.x, op.position.y - op.token.h / 2 - 26 / camera.scale, ctx);
+    }
+    drawToken(ctx, op.token, op.position, true);
   }
   function paint() {
     const scene = board.scene;
     if (!scene) return;
     paintRequested = false;
+    previews.dirty = true;
     const ratio = app.renderer.resolution;
+    // Dragging writes screen offsets directly. Enforce the same bounds here
+    // for it, every flight frame and a resize before ResizeObserver fires.
+    if (bounded) {
+      const width = view.clientWidth, height = view.clientHeight;
+      const resized = width && height && (width !== previousWidth || height !== previousHeight);
+      if (resized) {
+        stopFlight();
+        const atMinimum = Math.abs(camera.scale - minScale(previousWidth, previousHeight)) < .001;
+        const center = frameCenter(scene);
+        // Only recenter an axis that previously showed the whole map.
+        if (scene.width * camera.scale > previousWidth + 1) center.x = (previousWidth/2-camera.x)/camera.scale;
+        if (scene.height * camera.scale > previousHeight + 1) center.y = (previousHeight/2-camera.y)/camera.scale;
+        previousWidth = width;
+        previousHeight = height;
+        camera.scale = atMinimum ? minScale(width, height) : limitScale(camera.scale);
+        camera.x = width/2 - center.x * camera.scale;
+        camera.y = height/2 - center.y * camera.scale;
+      }
+      camera.scale = Math.max(camera.scale, minScale(width, height));
+      camera.x = Math.clamp(camera.x, Math.min(0, width - scene.width * camera.scale), 0);
+      camera.y = Math.clamp(camera.y, Math.min(0, height - scene.height * camera.scale), 0);
+      if (resized && pinch && touches.size >= 2) anchorPinch();
+    }
     if (app.screen.width !== view.clientWidth || app.screen.height !== view.clientHeight) {
       app.renderer.resize(view.clientWidth, view.clientHeight);
     }
@@ -624,7 +789,7 @@ export function createCanvas(view, mode = 'auto') {
     const { width, height } = scene;
     context.fillStyle = '#e7e5da';
     context.fillRect(0, 0, width, height);
-    const original = board.weather.keeperSet?.url || board.weather.pinned?.url || scene.background?.src || board.weather.backdrop;
+    const original = backgroundSource(scene);
     const model = board.modelMap;
     const variant = model && !board.originalMaps.has(scene.id) && bitmap(model);
     const src = variant ? model : original;
@@ -638,12 +803,14 @@ export function createCanvas(view, mode = 'auto') {
       dissolve = auto && plate && board.environment.cycle ? { image: plate.image, start: performance.now(), duration: swapping ? 300 : 1100 } : null;
       plate = { src, scene: scene.id, image: background };
     }
+    let modelMix = board.showingModel ? 1 : 0;
     if (plate) {
       context.drawImage(plate.image, 0, 0, width, height);
       if (dissolve) {
         const p = board.environment.cycle ? Math.min(1,(performance.now()-dissolve.start)/dissolve.duration) : 1;
         context.save();
         context.globalAlpha = 1-p*p*(3-2*p);
+        if (swapping) modelMix = board.showingModel ? 1-context.globalAlpha : context.globalAlpha;
         context.drawImage(dissolve.image, 0, 0, width, height);
         context.restore();
         if (p === 1) dissolve = null;
@@ -652,6 +819,7 @@ export function createCanvas(view, mode = 'auto') {
     else if (board.investigation.sheet) context.drawImage(board.investigation.sheet.image, 0, 0, width, height);
     else if (board.weather.set) paintMidnight(context, board.weather.set, width, height,
       board.environment.cycle ? board.environment.seconds - board.weather.start : null, true);
+    board.sceneEffects.lights.clear();
     if (scene.getFlag('linshe', 'animateBackdrop')) {
       context.save();
       context.beginPath();
@@ -673,12 +841,14 @@ export function createCanvas(view, mode = 'auto') {
     grid.draw(context, width, height, camera.scale, !src || board.showingModel);
     for (const drawing of scene.drawings) drawShape(context, drawing);
     const seconds = board.environment.seconds;
+    board.sceneEffects.paintScenery(context,scene,seconds,modelMix);
     board.lighting.drawLighting(context, seconds);
     board.encounter.illuminate(context, camera.scale);
     board.spells.paint(context,camera.scale);
     drawBeacon(context);
     drawNpcPath(context,camera.scale);
     board.weather.paint(context, scene, seconds);
+    board.sceneEffects.paint(context, seconds);
     drawRegions(context, scene, camera.scale);
     paintQuest(context,camera.scale);
     if (drag?.points) previewShape(context, drag);
@@ -695,18 +865,11 @@ export function createCanvas(view, mode = 'auto') {
       context.setLineDash([]);
     }
     visibility.paint(context);
-    for (const wall of scene.walls) {
-      if (!wall.door || wall.door === 2 && (!game.user.isGM || visibility.preview)) continue;
-      const center = doorCenter(wall);
-      if (visibility.testVisibility(center)) label(['关', '开', '锁'][wall.ds || 0], center.x, center.y);
+    actions.draw(context,scene,camera.scale,label);
+    board.investigation.paint(context, camera.scale, actions.hot);
+    for (const token of tokens.placeables) {
+      if (token.visible && !previews.pieces.has(token)) drawToken(context, token, token.displayCenter);
     }
-    for (const note of scene.notes) {
-      const entry = game.journal.get(note.entryId);
-      if (note.entryId && !entry?.visible || note.hidden && !game.user.isGM) continue;
-      if (visibility.testVisibility(note)) label(`◆ ${note.text || entry?.name || ''}`, note.x, note.y);
-    }
-    board.investigation.paint(context, camera.scale);
-    for (const token of tokens.placeables) if (token.visible) drawToken(token);
     board.encounter.paint(context, camera.scale);
     board.spells.labels(context,camera.scale);
     drawNpcSpeech(context,camera.scale);
@@ -730,19 +893,6 @@ export function createCanvas(view, mode = 'auto') {
     }
     if (game.user.isGM && board.tool === 'sound') board.sounds.paint(context, drag, label, camera.scale);
     if (game.user.isGM && board.tool === 'light') board.lighting.paintHandles(context, drag, label, camera.scale);
-    if (drag?.token && (drag.waypoints.length || Math.hypot(drag.start.x - drag.end.x, drag.start.y - drag.end.y) * camera.scale > 4)) {
-      const { points, blocked, distance } = routePreview(drag, drag.end);
-      context.save();
-      context.setLineDash([7 / camera.scale, 4 / camera.scale]);
-      for (let i = 1; i < points.length; i++) {
-        line(points[i-1], points[i], blocked[i-1] ? '#fa745d' : '#ffdb86', 3 / camera.scale);
-        if (i < points.length - 1) label('◆', points[i].x, points[i].y);
-      }
-      context.restore();
-      const last = points.at(-1);
-      label(distance.toFixed(1) + ' ' + grid.units + (blocked.some(Boolean) ? ' · 路径受阻' : ' · 空格加拐点'), last.x,
-        last.y - drag.token.h / 2 - 16 / camera.scale);
-    }
     if (drag?.line) {
       line(drag.start, drag.end, '#ffca72', 3);
       const { distance } = grid.measurePath([drag.start, drag.end]);
@@ -787,7 +937,7 @@ export function createCanvas(view, mode = 'auto') {
   // their original midpoint follows the current midpoint even at a zoom limit.
   function applyPinch() {
     const pair = fingerPair();
-    const scale = Math.clamp(pinch.scale * pair.distance / pinch.distance, .04, 6);
+    const scale = limitScale(pinch.scale * pair.distance / pinch.distance);
     pinch.dirty = false;
     board.pan(zoomAt(pinch.anchor, pair, scale));
   }
@@ -808,6 +958,15 @@ export function createCanvas(view, mode = 'auto') {
   function hit(position) {
     return tokens.placeables.findLast(token => token.visible && Math.abs(token.displayCenter.x - position.x) <= token.w / 2 && Math.abs(token.displayCenter.y - position.y) <= token.h / 2);
   }
+  function actionAt(point) {
+    if (board.tool!=='select' || board.spells.aim || board.investigation.placing) return;
+    const target=actions.pick(point,camera.scale);
+    if (target?.actor) return target;
+    const piece=hit(point);
+    if (piece && !piece.document.getFlag('linshe','cast')) return;
+    const site=board.investigation.hit(point,camera.scale);
+    return site ? {key:'site:'+site.index,site} : target;
+  }
   function waypoint(token, point) {
     const target = grid.getSnappedPoint({ x: point.x - token.w / 2, y: point.y - token.h / 2 });
     return { x: Math.max(0, Math.min(target.x, board.scene.width - token.w)),
@@ -826,6 +985,35 @@ export function createCanvas(view, mode = 'auto') {
     }
     return { points, path, blocked, distance: grid.measurePath(points).distance };
   }
+  async function dropToken(op, point) {
+    const { token } = op;
+    op.end = op.target(point);
+    const moved = op.moved(camera.scale);
+    if (!moved && previews.pieces.get(token) !== op) return;
+    const { path, points, blocked } = routePreview(op, op.end);
+    if (blocked.some(Boolean)) {
+      previews.remove(op);
+      return ui.notifications.warn('墙壁阻挡了移动');
+    }
+    previews.track(op);
+    op.drop(moved ? points.at(-1) : token.center, camera.scale, board.environment.cycle);
+    if (!moved || !path.length) {
+      op.saved = true;
+      return;
+    }
+    token.routing = true;
+    try {
+      // Keep the avatar at the drop while storage and region hooks run. Only
+      // this client's manual drag has already shown the movement to its user.
+      op.saved = await token.document.move(path, { animate: false });
+      if (!op.saved) ui.notifications.warn(game.paused ? '桌面已暂停' : '移动已停止');
+    } catch (error) {
+      ui.notifications.warn(error.message || '移动未保存');
+    } finally {
+      token.routing = false;
+      if (!op.saved) previews.remove(op);
+    }
+  }
   window.addEventListener('keydown', event => {
     if (board.spells.aim && event.code === 'Escape') {
       event.preventDefault();
@@ -842,17 +1030,17 @@ export function createCanvas(view, mode = 'auto') {
     if (!drag?.token || !['Space','Backspace','Escape'].includes(event.code) || event.isComposing || event.repeat) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.code === 'Escape') drag = null;
-    else if (event.code === 'Backspace') drag.waypoints.pop();
+    if (event.code === 'Escape') return cancelTokenDrag();
+    if (event.code === 'Backspace') drag.waypoints.pop();
     else if (drag.waypoints.length < 99) drag.waypoints.push(waypoint(drag.token, drag.end));
-    paint();
+    previews.track(drag);
   });
   view.onwheel = event => {
     event.preventDefault();
     if (!board.ready || drag || touches.size) return;
     const screen = localPoint(event);
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.clientHeight : 1);
-    const scale = Math.clamp((wheelScale ?? camera.scale) * Math.exp(-delta * .001), .04, 6);
+    const scale = limitScale((wheelScale ?? camera.scale) * Math.exp(-delta * .001));
     board.animatePan({ ...zoomAt(scenePoint(screen), screen, scale), duration: 140 });
     if (flight) wheelScale = scale;
   };
@@ -868,13 +1056,17 @@ export function createCanvas(view, mode = 'auto') {
       // Defer clicks (doors, placement, targeting, hooks) until a single tap
       // is confirmed. A drag may still preview as soon as the finger moves.
       touchPress = { event, start: scenePoint(screen) };
+      actions.feedback(actionAt(touchPress.start)?.key,true);
     } else if (touches.size === 2) {
+      cancelTokenDrag();
       touchPress = drag = null;
+      actions.feedback(null);
       anchorPinch();
       paint();
     }
   };
   function beginPointer(event, start, click) {
+    if (!game.linshe.creating && !['select', 'pan', 'target', 'measure'].includes(board.tool)) return;
     if (!click && (board.spells.aim || board.investigation.placing || board.tool === 'target')) return;
     if (board.spells.aim) return board.spells.select(start,event.button!==0);
     if (board.investigation.placing) {
@@ -893,19 +1085,17 @@ export function createCanvas(view, mode = 'auto') {
       else game.user.updateTokenTargets();
       return;
     }
-    if (click && board.tool === 'select') {
-      const door = board.scene.walls.find(wall => {
-        if (!wall.door || wall.door === 2 && (!game.user.isGM || visibility.preview)) return false;
-        const center = doorCenter(wall);
-        return visibility.testVisibility(center) && Math.hypot(center.x - start.x, center.y - start.y) * camera.scale < 14;
-      });
-      if (door) {
-        if (event.button === 2 && game.user.isGM) return door.update({ ds: door.ds === 2 ? 0 : 2 });
-        if (door.ds === 2) return ui.notifications.warn('门已上锁');
-        return door.update({ ds: door.ds === 1 ? 0 : 1 });
-      }
-    }
     drag = { start, end: start, pointer: event.pointerId, tool: event.button ? 'pan' : board.tool };
+    const target=actionAt(start);
+    if (target && (!event.button || event.button===2 && target.door)) {
+      drag.tool='pan';
+      if (click) {
+        drag.action=target.key;
+        drag.screen={ x:event.clientX, y:event.clientY };
+        actions.feedback(target.key,true);
+      }
+      return;
+    }
     if (board.tool === 'light' && game.user.isGM) {
       const light = board.lights.placeables.findLast(p => Math.hypot(p.x - start.x, p.y - start.y) * camera.scale <= 14);
       if (light && event.button === 2) {
@@ -918,13 +1108,11 @@ export function createCanvas(view, mode = 'auto') {
       const token = hit(start);
       if (!token?.document.getFlag('linshe','cast') && token?.control({ releaseOthers: !event.shiftKey })) {
         if (token._moving || token.routing) { drag = null; return; }
-        drag.token = token;
-        drag.waypoints = [];
+        drag = new TokenDrag(token, event.pointerId, start);
+        return;
       }
       else {
-        drag.site = board.investigation.hit(start, camera.scale);
-        drag.screen = { x: event.clientX, y: event.clientY };
-        if (!drag.site) tokens.releaseAll();
+        tokens.releaseAll();
         drag.tool = 'pan';
       }
     }
@@ -933,6 +1121,7 @@ export function createCanvas(view, mode = 'auto') {
     drag.line = drag.template || ['wall', 'door', 'measure'].includes(drag.tool);
   }
   view.onpointerleave = () => {
+    actions.feedback(null);
     if (board.investigation.placing) { board.investigation.pointer = null; paint(); }
     if (board.sounds.livePreview) board.sounds.previewSound(null);
   };
@@ -947,56 +1136,69 @@ export function createCanvas(view, mode = 'auto') {
       }
       if (touchPress) {
         const { event: origin, start } = touchPress;
-        if (Math.hypot(origin.clientX - event.clientX, origin.clientY - event.clientY) <= 4) return;
+        if (Math.hypot(origin.clientX - event.clientX, origin.clientY - event.clientY) <= (actions.hot ? 9 : 4)) return;
         touchPress = null;
+        actions.feedback(null);
         beginPointer(origin, start, false);
       }
     } else if (touches.size) return;
+    if (!drag && event.pointerType!=='touch') actions.feedback(event.altKey ? null : actionAt(scenePoint(screen))?.key);
     if (board.spells.aim) return board.spells.move(scenePoint(screen));
     if (board.investigation.placing) { board.investigation.pointer = scenePoint(screen); paint(); return; }
     if (board.sounds.livePreview && game.user.isGM) board.sounds.previewSound(scenePoint(screen));
     if (drag?.pointer !== event.pointerId) return;
+    if (drag.token) {
+      drag.move(scenePoint(screen), camera.scale, app.ticker.elapsedMS, board.environment.cycle);
+      if (drag.moved(camera.scale) || previews.pieces.has(drag.token)) previews.track(drag);
+      return;
+    }
     drag.end = scenePoint(screen);
     if (drag.tool === 'pencil' && drag.points.length < 16000) {
       const x = drag.end.x - drag.start.x, y = drag.end.y - drag.start.y;
       if (Math.hypot(x - drag.points.at(-2), y - drag.points.at(-1)) * camera.scale >= 2) drag.points.push(x, y);
     }
     if (drag.tool === 'pan') {
-      if (drag.site) {
+      if (drag.action) {
         if (Math.hypot(event.clientX - drag.screen.x, event.clientY - drag.screen.y) < 5) return;
-        drag.site = null;
+        drag.action = null;
+        actions.feedback(null);
       }
       camera.x += (drag.end.x - drag.start.x) * camera.scale;
       camera.y += (drag.end.y - drag.start.y) * camera.scale;
     }
     paint();
+    if (bounded && drag?.tool === 'pan') drag.start = scenePoint(screen);
   };
   view.onlostpointercapture = view.onpointercancel = event => {
+    if (event.type==='pointercancel' || event.pointerType==='touch' || drag?.action) actions.feedback(null);
     if (event.pointerType === 'touch') endTouch(event, true);
     if (drag?.pointer !== event.pointerId) return;
+    if (drag.token) return cancelTokenDrag();
     drag = null;
     paint();
   };
   view.onpointerup = async event => {
-    if (event.pointerType === 'touch') endTouch(event, false);
+    if (event.pointerType === 'touch') {
+      endTouch(event, false);
+      actions.feedback(null);
+    }
     if (drag?.pointer !== event.pointerId) return;
     const operation = drag;
     const { start, token, tool } = operation;
     drag = null;
     const scene = board.scene, end = scenePoint(localPoint(event));
-    if (operation.site && board.tool === 'select' && board.investigation.hit(end, camera.scale) === operation.site) {
-      return board.investigation.select(operation.site);
+    if (operation.action) {
+      const target=actionAt(end);
+      actions.feedback(event.pointerType==='touch' ? null : target?.key);
+      if (target?.key!==operation.action || Math.hypot(event.clientX-operation.screen.x,event.clientY-operation.screen.y) >
+          (event.pointerType==='touch' ? 9 : 5)) return;
+      if (target.site) return board.investigation.select(target.site);
+      return actions.activate(target,event.button);
     }
+    if (token) return dropToken(operation, end);
     paint();
-    if (token && (operation.waypoints.length || Math.hypot(end.x - start.x, end.y - start.y) * camera.scale > 4)) {
-      const { path, blocked } = routePreview(operation, end);
-      if (!path.length) return;
-      if (blocked.some(Boolean)) return ui.notifications.warn('墙壁阻挡了移动');
-      token.routing = true;
-      try {
-        if (!await token.document.move(path)) ui.notifications.warn(game.paused ? '桌面已暂停' : '移动已停止');
-      } finally { token.routing = false; }
-    } else if (operation.points) {
+    if (!game.linshe.creating) return;
+    if (operation.points) {
       await commitShape(scene, operation, end);
     } else if (Object.hasOwn(templateTypes, tool)) {
       if (Math.hypot(end.x - start.x, end.y - start.y) * camera.scale > 4) {
@@ -1026,20 +1228,11 @@ export function createCanvas(view, mode = 'auto') {
       board.tool = 'select';
     }
   };
-  view.ondblclick = event => {
-    if (board.spells.aim) return;
-    if (board.tool !== 'select') return;
-    const location = scenePoint(localPoint(event));
-    const note = board.scene.notes.find(note => note.entryId && (!note.hidden || game.user.isGM) &&
-      visibility.testVisibility(note) && Math.hypot(note.x - location.x, note.y - location.y) * camera.scale < 23);
-    const entry = game.journal.get(note?.entryId);
-    if (entry?.visible) return entry.sheet.render({ pageId: note.pageId });
-    return hit(location)?.actor?.sheet.render(true);
-  };
   view.oncontextmenu = event => event.preventDefault();
   function frameScale(scene, width, height, opening) {
+    if (bounded) return minScale(width, height);
     const x = width / scene.width, y = height / scene.height;
-    // The illustrated adventure opens on the party. "全图" still shows every edge.
+    // Editors keep a margin around the whole scene for edge placement.
     return opening && board.modelMaps.has(scene.background?.src)
       ? Math.min(Math.max(x,y), width / 700, height / 550)
       : Math.min(x,y) * .94;
@@ -1048,6 +1241,7 @@ export function createCanvas(view, mode = 'auto') {
   new ResizeObserver(() => {
     const width=view.clientWidth, height=view.clientHeight;
     if (!width || !height || width===previousWidth && height===previousHeight) return;
+    if (bounded) return paint();
     const oldWidth=previousWidth, oldHeight=previousHeight;
     previousWidth=width;
     previousHeight=height;

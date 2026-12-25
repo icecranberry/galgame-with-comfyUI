@@ -139,7 +139,7 @@ export function playlists(panel) {
   ambient.onchange = () => game.settings.set('core', 'globalAmbientVolume', ambient.valueAsNumber);
   label.append(ambient);
   panel.append(label);
-  if (game.user.isGM) {
+  if (game.linshe.creating) {
     const preview = element('label', '用鼠标试听地图环境音', 'check');
     const check = element('input');
     check.type = 'checkbox';
@@ -151,7 +151,7 @@ export function playlists(panel) {
     preview.prepend(check);
     panel.append(preview);
   }
-  if (game.user.isGM) panel.append(action('添加音乐', () => new FilePicker({
+  if (game.linshe.creating) panel.append(action('添加音乐', () => new FilePicker({
     type: 'audio',
     callback: async path => {
       let playlist = game.playlists.contents[0];

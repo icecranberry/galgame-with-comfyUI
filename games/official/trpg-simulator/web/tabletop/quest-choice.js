@@ -1,4 +1,5 @@
 import {Hooks} from './core.js';
+import {leaveWindow} from './transitions.js';
 import {pending,last,selectBranch,validateBranches} from './quest-graph.mjs';
 
 export function editBranches(q,stage,route,promptFor) {
@@ -36,10 +37,10 @@ export function editBranches(q,stage,route,promptFor) {
   }));
 }
 
-function closeDialog(dialog) {
+async function closeDialog(dialog) {
   if (dialog.classList.contains('leaving')) return;
-  dialog.classList.add('leaving');
-  setTimeout(()=>dialog.close(),300);
+  await leaveWindow(dialog);
+  dialog.close();
 }
 
 export function showEnding(choice) {

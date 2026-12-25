@@ -1,6 +1,6 @@
 import { Hooks, Roll } from './core.js';
 import { mountFolio, story } from './folio.js';
-import { resources as spellResources } from './spell-resources.js';
+import { resources as spellResources, slotAt } from './spell-resources.js';
 import { npcControls,installNpcTurns,installExploration } from './npc-turn.js';
 import { startingPolicy } from './npc-memory.js';
 import { partyTravel } from './party-travel.js';
@@ -22,6 +22,8 @@ import { daylight } from './daylight.js';
 import { previewLight } from './lighting.js';
 import { lightStyles } from './radiance.js';
 import { transitions } from './transitions.js';
+import { atmospheres, effectSettings } from './scene-effects.js';
+import { propKinds } from './model-scenery.js';
 import { encounterControls, actorActions } from './encounter.js';
 import { checkModes, difficultyKeys, difficultyLabels, initiativeFormula, skillChoices } from './check-rules.js';
 import { initiative, usesCoC7, resolving, health, conditions as actorConditions } from './coc-encounter.js';
@@ -47,7 +49,7 @@ function onSubmit(form, handler) {
   };
 }
 
-function editor(fields, save, readonly = false) {
+function editor(fields, save) {
   const form = element('form', undefined, 'editor');
   for (const [name, label, value, type = 'text'] of fields) {
     const field = element('label', label);
@@ -55,28 +57,24 @@ function editor(fields, save, readonly = false) {
     const input = element(choices ? 'select' : type === 'textarea' ? 'textarea' : 'input');
     if (choices) {
       type.forEach((text, index) => input.add(new Option(text, index)));
-      input.disabled = readonly;
     } else if (type !== 'textarea') input.type = type;
     if (type === 'number') input.step = 'any';
     input.name = name;
     if (type === 'checkbox') {
       field.classList.add('check');
       input.checked = Boolean(value);
-      input.disabled = readonly;
     } else input.value = value ?? '';
     input.required = ['name', 'text'].includes(name);
-    input.readOnly = readonly;
     field.append(input);
-    if (!readonly && ['img', 'background.src'].includes(name)) {
+    if (['img', 'background.src'].includes(name)) {
       field.append(action('选择图片', () => new FilePicker({ type: 'image', callback: path => { input.value = path; } }).browse()));
     }
-    if (!readonly && name === 'path') {
+    if (name === 'path') {
       input.required = true;
       field.append(action('选择音频', () => new FilePicker({ type: 'audio', callback: path => { input.value = path; } }).browse()));
     }
     form.append(field);
   }
-  if (readonly) return form;
   const button = element('button', '保存', 'primary');
   form.append(button);
   onSubmit(form, async () => {
@@ -163,15 +161,6 @@ export class QuickCharacterSheet extends DocumentSheetV2 {
       fields.push(['system.abilities.' + key + '.value',label,ability.value,'number']);
       checks.append(checkButton(label, ability.mod));
     }
-    const form = editor(fields,async changes => {
-      await actor.update(changes);
-      await this.render();
-    },!this.isEditable);
-    for (const input of form.querySelectorAll('input[type=number]')) {
-      input.step = '1';
-      input.min = '0';
-      input.required = true;
-    }
     body.append(readout,element('small','基础属性检定 · 1d20 加调整值'),checks);
     const skillChecks = element('div', undefined, 'quick-checks');
     for (const [key, label] of Object.entries(dndSkills)) {
@@ -185,6 +174,27 @@ export class QuickCharacterSheet extends DocumentSheetV2 {
       const details = element('details');
       details.append(element('summary', '技能检定 · 1d20 加技能总值'), skillChecks);
       body.append(details);
+    }
+    if (!this.isEditable) {
+      const slots = [];
+      for (let level = 1; level <= 9; level++) {
+        const {value, max} = slotAt(actor, level);
+        if (max) slots.push(`${level} 环 ${value}/${max}`);
+      }
+      if (slots.length) body.append(element('p', '法术位　' + slots.join(' · ')));
+      const focus = actor.getFlag('linshe', 'focusSpell');
+      if (focus) body.append(element('p', '专注　' + focus));
+      appendInventory(body, actor);
+      return body;
+    }
+    const form = editor(fields,async changes => {
+      await actor.update(changes);
+      await this.render();
+    });
+    for (const input of form.querySelectorAll('input[type=number]')) {
+      input.step = '1';
+      input.min = '0';
+      input.required = true;
     }
     body.append(form);
     if (game.user.isGM && this.isEditable) body.append(spellResources(actor,()=>this.render()));
@@ -210,16 +220,32 @@ function appendCharacterFeatures(body, build) {
   body.append(section);
 }
 
+function appendInventory(body, actor, refresh) {
+  const items = actor.items.filter(item => item.visible);
+  if (!items.length && !refresh) return;
+  body.append(element('h3', '随身物品'));
+  for (const item of items) {
+    const line = row(action(item.name, () => item.sheet.render(true), 'inventory-link'));
+    if (Number.isFinite(item.system?.quantity)) line.append(element('small', '× ' + item.system.quantity));
+    if (refresh) line.append(action('移除', async () => { await item.delete(); refresh(); }));
+    body.append(line);
+  }
+  if (refresh) body.append(action('添加物品', () => promptFor('添加物品', [['name', '物品名称']], async data => {
+    await actor.createEmbeddedDocuments('Item', [{ ...data, type: 'gear' }]);
+    refresh();
+  })));
+}
+
 export class RecordSheet extends DocumentSheetV2 {
   get title() { return isGuide(this.document.pack, this.document.name) ? guideTitle : super.title; }
   _journal({ pageId, edit = false }) {
-    const entry = this.document;
-    const editable = game.user.isGM && !entry.getFlag('linshe', 'managed');
+    const entry = this.document.documentName === 'JournalEntryPage' ? this.document.parent : this.document;
+    const editable = game.linshe.creating && this.isEditable;
     const body = element('div', undefined, 'journal-pages');
     const pages = entry.pages.filter(page => page.visible).sort((a, b) => (a.sort || 0) - (b.sort || 0));
     const page = pages.find(item => item.id === pageId) || pages[0];
     if (page && isGuide(entry.pack, entry.name)) {
-      showCocGuide(body, pages, page, id => this.render({ pageId:id }), () => richText(page.text?.content, { secrets:game.user.isGM }));
+      showCocGuide(body, pages, page, id => this.render({ pageId:id }), () => richText(page.text?.content, { secrets:game.linshe.creating }));
       return body;
     }
     const nav = element('nav');
@@ -228,7 +254,8 @@ export class RecordSheet extends DocumentSheetV2 {
       tab.setAttribute('aria-pressed', item === page);
       nav.append(tab);
     }
-    body.append(nav);
+    if (pages.length > 1 || editable) body.append(nav);
+    else if (page && page.name !== entry.name) body.append(element('small', page.name, 'journal-location'));
     if (edit && editable && page) {
       const fields = [['name', '页标题', page.name]];
       if (page.type === 'image') fields.push(['src', '图片地址', page.src]);
@@ -244,7 +271,8 @@ export class RecordSheet extends DocumentSheetV2 {
       image.src = page.src;
       image.alt = page.name;
       body.append(image);
-    } else if (page) body.append(richText(page.text?.content, { secrets: game.user.isGM }));
+    } else if (page) body.append(richText(page.text?.content, { secrets: game.linshe.creating }));
+    else if (!editable) body.append(element('small', '暂无可阅读的内容。'));
     if (editable) {
       const controls = element('nav');
       if (page && ['text', 'image'].includes(page.type)) controls.append(action('编辑本页', () => this.render({ pageId: page.id, edit: true })));
@@ -266,30 +294,31 @@ export class RecordSheet extends DocumentSheetV2 {
   _renderHTML(_context, options) {
     const doc = this.document;
     if (doc.documentName === 'JournalEntry') return this._journal(options);
-    const fields = [['name', '名称', doc.name]];
+    if (doc.documentName === 'JournalEntryPage' && doc.parent) return this._journal({pageId: doc.id, ...options});
     const isActor = doc.documentName === 'Actor';
-    if (isActor && game.user.isGM) fields.push(['img', '头像素材路径', doc.img]);
-    if (isActor && game.system.id === 'linshe') {
-      for (const [key, label] of [['hp', '生命'], ['san', '理智'], ['mp', '魔力']]) {
-        fields.push([`system.${key}`, label, doc._source.system?.[key] ?? 0, 'number']);
-      }
-    }
-    if (doc.documentName === 'Scene') fields.push(
-      ['background.src', '背景素材路径', doc.background?.src],
-      ['flags.linshe.transition', '入场演出', doc.getFlag('linshe', 'transition') ?? 0, transitions],
-      ['flags.linshe.caption', '章节副标题（公开）', doc.getFlag('linshe', 'caption')],
-      ['width', '场景宽度', doc.width, 'number'], ['height', '场景高度', doc.height, 'number'],
-      ['grid.type', '网格类型', doc.grid?.type ?? 1, ['无网格', '方格', '六边形 · 奇行错位', '六边形 · 偶行错位', '六边形 · 奇列错位', '六边形 · 偶列错位']],
-      ['grid.size', '网格像素', doc.grid?.size ?? 80, 'number'],
-      ['grid.distance', '每格距离', doc.grid?.distance ?? 1.5, 'number'], ['grid.units', '单位', doc.grid?.units || '米'],
-      ['tokenVision', '按棋子视野显示地图', doc.tokenVision, 'checkbox'],
-      ['flags.linshe.lightVision', '暗处缩短视野，亮区仍受墙壁和视距限制', doc.getFlag('linshe', 'lightVision'), 'checkbox'],
-      ['fog.exploration', '记住已探索区域', doc.fog?.exploration !== false, 'checkbox'],
-      ['flags.linshe.visionRange', '视野距离（' + (doc.grid?.units || '米') + '）', doc.getFlag('linshe', 'visionRange') || 9, 'number']
-    );
     const body = element('div');
     if (doc.documentName === 'Item') body.classList.add('case-item');
-    const readonly = !doc.canEditSheet || doc.getFlag('linshe', 'managed') && doc.documentName !== 'Scene';
+    const readonly = !this.isEditable;
+    if (readonly && isActor) {
+      body.classList.add('actor-reader');
+      const summary = element('div', undefined, 'actor-readout');
+      const portrait = game.linshe.performer(doc.id)?.standing || doc.img;
+      if (portrait) {
+        const image = element('img');
+        image.alt = '';
+        image.onerror = () => image.remove();
+        image.src = portrait;
+        summary.append(image);
+      }
+      for (const [key,label] of [['hp','生命'],['san','理智'],['mp','魔力']]) {
+        const value = doc.system?.[key] ?? doc.system?.attribs?.[key] ?? doc.system?.attributes?.[key];
+        if (!Number.isFinite(value?.value ?? value)) continue;
+        const stat = element('span', label);
+        stat.append(element('b', value?.value ?? value));
+        summary.append(stat);
+      }
+      if (summary.childElementCount) body.append(summary);
+    }
     if (isActor && game.system.id === 'linshe' && ['coc7', 'dnd5e'].includes(doc.system.ruleset)) {
       const { build, ruleset } = doc.system;
       const role = build?.name && build.name !== doc.name && !doc.name.startsWith(build.name+'（') && build.name;
@@ -302,100 +331,140 @@ export class RecordSheet extends DocumentSheetV2 {
       }
       appendCharacterFeatures(body, build);
     }
-    if (isActor && doc.isToken) {
+    if (isActor && doc.isToken && !readonly) {
       body.append(element('p', '独立棋子 · ' + (doc.token.name || doc.name)));
-      if (!readonly) body.append(action('恢复角色模板', async () => {
+      body.append(action('恢复角色模板', async () => {
         if (!await foundry.applications.api.DialogV2.confirm({ window: { title: '恢复角色模板' },
           content: '清除这枚棋子的独立数值、物品和效果，恢复为当前角色模板？' })) return;
         await doc.token.delta.restore();
         await this.render();
       }));
     }
-    body.append(editor(fields, async values => {
+    if (readonly && !isActor) {
+      body.append(element('p', typeof doc.text === 'string' ? doc.text : doc.name));
+      return body;
+    }
+    if (!readonly) body.append(this._recordForm());
+    if (isActor) this._actorDetails(body, doc, readonly);
+    return body;
+  }
+  _recordForm() {
+    const doc = this.document;
+    const water = doc.documentName === 'Scene' ? doc.regions.contents : [];
+    const fields = [['name', '名称', doc.name]];
+    const isActor = doc.documentName === 'Actor';
+    if (isActor && game.user.isGM) fields.push(['img', '头像素材路径', doc.img]);
+    if (isActor && game.system.id === 'linshe') {
+      for (const [key, label] of [['hp', '生命'], ['san', '理智'], ['mp', '魔力']]) {
+        fields.push([`system.${key}`, label, doc._source.system?.[key] ?? 0, 'number']);
+      }
+    }
+    if (doc.documentName === 'Scene') fields.push(
+      ['background.src', '背景素材路径', doc.background?.src],
+      ['flags.linshe.transition', '入场演出', doc.getFlag('linshe', 'transition') ?? 0, transitions],
+      ['flags.linshe.caption', '章节副标题（公开）', doc.getFlag('linshe', 'caption')],
+      ['flags.linshe.fxMode', '场景特效', doc.getFlag('linshe','fxMode') ?? 0, atmospheres],
+      ...effectSettings.map(([key,label,value,min,max,unit]) =>
+        ['flags.linshe.'+key, `${label}（${min}–${max}${unit}）`, doc.getFlag('linshe',key) ?? value, 'number']),
+      ['width', '场景宽度', doc.width, 'number'], ['height', '场景高度', doc.height, 'number'],
+      ['grid.type', '网格类型', doc.grid?.type ?? 1, ['无网格', '方格', '六边形 · 奇行错位', '六边形 · 偶行错位', '六边形 · 奇列错位', '六边形 · 偶列错位']],
+      ['grid.size', '网格像素', doc.grid?.size ?? 80, 'number'],
+      ['grid.distance', '每格距离', doc.grid?.distance ?? 1.5, 'number'], ['grid.units', '单位', doc.grid?.units || '米'],
+      ['tokenVision', '按棋子视野显示地图', doc.tokenVision, 'checkbox'],
+      ['flags.linshe.lightVision', '暗处缩短视野，亮区仍受墙壁和视距限制', doc.getFlag('linshe', 'lightVision'), 'checkbox'],
+      ['fog.exploration', '记住已探索区域', doc.fog?.exploration !== false, 'checkbox'],
+      ['flags.linshe.visionRange', '视野距离（' + (doc.grid?.units || '米') + '）', doc.getFlag('linshe', 'visionRange') || 9, 'number']
+    );
+    if (water.length) fields.push(['flags.linshe.fxWater','沙盘水面区域',
+      water.findIndex(r => r.id === doc.getFlag('linshe','fxWater'))+1, ['沿用场景',...water.map(r=>r.name)]]);
+    const form = editor(fields, async values => {
+      if (water.length) values['flags.linshe.fxWater'] = water[values['flags.linshe.fxWater']-1]?.id ?? null;
       if ('grid.size' in values && !(values['grid.size'] >= 10 && values['grid.size'] <= 500)) throw new Error('网格尺寸应在 10 到 500 之间');
+      for (const [key,label,,min,max] of effectSettings) {
+        const value = values['flags.linshe.' + key];
+        if (value !== undefined && !(value >= min && value <= max)) throw new Error(`${label}应在 ${min} 到 ${max} 之间`);
+      }
       if ('grid.distance' in values && !(values['grid.distance'] > 0)) throw new Error('每格距离必须大于零');
       if ('width' in values && ![values.width, values.height].every(n => Number.isInteger(n) && n >= 100 && n <= 50000)) throw new Error('场景宽高应在 100 到 50000 像素之间');
       if ('flags.linshe.visionRange' in values && !(values['flags.linshe.visionRange'] > 0)) throw new Error('视野距离必须大于零');
       await doc.update(values);
       await this.close();
-    }, readonly));
-    if (isActor) {
-      if (typeof doc.rollSkill === 'function' && game.system.id === 'linshe') {
-        const { ruleset } = doc.system;
-        const modes = checkModes(ruleset);
-        body.append(element('h3', '自由检定'));
-        if (ruleset === 'coc7') body.append(element('small', '掷百分骰，结果不超过目标就成功。比如技能值 60，普通、困难、极难的目标分别是 60、30、12。'));
-        if (ruleset === 'dnd5e') body.append(element('small', '掷二十面骰，加上技能旁的修正值，达到难度就成功。优势掷两颗取高，劣势取低。'));
-        if (game.linshe.campaign) body.append(element('small', '自由检定记录在桌面消息中。剧情判定请返回原跑团处理。'));
-        const options = element('div', undefined, 'status-buttons');
-        const mode = element('select'), difficulty = element('select');
-        mode.setAttribute('aria-label', '骰型');
-        difficulty.setAttribute('aria-label', '难度');
-        modes.forEach(({ label }, index) => mode.add(new Option(label, index)));
-        mode.disabled = modes.length === 1;
-        difficultyLabels(ruleset).forEach((label, index) => difficulty.add(new Option(label, difficultyKeys[index])));
-        options.append(mode, difficulty);
-        const checks = element('div', undefined, 'status-buttons');
-        const available = game.system.api.canAct(doc);
-        for (const [skill, label] of skillChoices(doc, true)) {
-          const button = action(label, async () => {
-            const choice = skill === '理智' ? { dice: 'd100', mode: 'normal' } : modes[mode.selectedIndex];
-            try {
-              const result = await doc.rollSkill(skill, { difficulty: difficulty.value, dice: choice.dice, mode: choice.mode });
-              ui.notifications.info(result.displaySkill + ' · ' + result.content);
-            } catch (error) { ui.notifications.warn(error.message); }
-          });
-          button.disabled = !available;
-          checks.append(button);
-        }
-        if (!available) body.append(element('small', '这名角色当前无法行动。'));
-        body.append(options, checks);
-        if (ruleset === 'dnd5e') body.append(element('small', '恐怖故事另用百分骰检定理智。普通、困难、极难分别取当前理智、半数和五分之一。'));
-        if (!game.linshe.campaign && game.user.isGM && !readonly) {
-          actorActions(body, doc, promptFor, () => this.render());
-        }
-      }
-      body.append(element('h3', '状态与效果'));
-      for (const effect of doc.effects) {
-        const line = row(element('span', effect.name || '效果'), element('small', effect.disabled ? '停用' : effect.duration.label));
-        if (game.user.isGM) line.append(action('移除', async () => { await effect.delete(); await this.render(); }));
-        body.append(line);
-      }
-      if (game.user.isGM) {
-        const statuses = element('div', undefined, 'status-buttons');
-        for (const status of Object.values(CONFIG.statusEffects)) {
-          const button = action(game.i18n.localize(status.name || status.label || status.id), async () => {
-            await doc.toggleStatusEffect(status.id);
-            await this.render();
-          });
-          button.setAttribute('aria-pressed', doc.statuses.has(status.id));
-          statuses.append(button);
-        }
-        body.append(statuses);
-        if (game.system.id === 'linshe') body.append(action('添加限时效果', () => timedEffect(doc, () => this.render())));
-      }
-      body.append(element('h3', '随身物品'));
-      for (const item of doc.items) {
-        const line = row(element('span', item.name));
-        if (!readonly) line.append(action('移除', async () => { await item.delete(); this.render(); }));
-        body.append(line);
-      }
-      if (!readonly) body.append(action('添加物品', () => promptFor('添加物品', [['name', '物品名称']], async data => {
-        await doc.createEmbeddedDocuments('Item', [{ ...data, type: 'gear' }]);
-        this.render();
-      })));
+    });
+    if (doc.documentName === 'Scene') {
+      const details = element('details',undefined,'character-features');
+      details.append(element('summary','特效强度、范围与时长'));
+      form.elements.namedItem('flags.linshe.fxMode').parentElement.after(details);
+      for (const [key] of effectSettings) details.append(form.elements.namedItem('flags.linshe.'+key).parentElement);
+      if (water.length) details.append(form.elements.namedItem('flags.linshe.fxWater').parentElement);
     }
-    return body;
+    return form;
+  }
+  _actorDetails(body, doc, readonly) {
+    if (typeof doc.rollSkill === 'function' && game.system.id === 'linshe') {
+      const { ruleset } = doc.system;
+      const modes = checkModes(ruleset);
+      body.append(element('h3', '自由检定'));
+      if (ruleset === 'coc7') body.append(element('small', '掷百分骰，结果不超过目标就成功。比如技能值 60，普通、困难、极难的目标分别是 60、30、12。'));
+      if (ruleset === 'dnd5e') body.append(element('small', '掷二十面骰，加上技能旁的修正值，达到难度就成功。优势掷两颗取高，劣势取低。'));
+      if (game.linshe.campaign) body.append(element('small', '自由检定记录在桌面消息中。剧情判定请返回原跑团处理。'));
+      const options = element('div', undefined, 'status-buttons');
+      const mode = element('select'), difficulty = element('select');
+      mode.setAttribute('aria-label', '骰型');
+      difficulty.setAttribute('aria-label', '难度');
+      modes.forEach(({ label }, index) => mode.add(new Option(label, index)));
+      mode.disabled = modes.length === 1;
+      difficultyLabels(ruleset).forEach((label, index) => difficulty.add(new Option(label, difficultyKeys[index])));
+      options.append(mode, difficulty);
+      const checks = element('div', undefined, 'status-buttons');
+      const available = game.system.api.canAct(doc);
+      for (const [skill, label] of skillChoices(doc, true)) {
+        const button = action(label, async () => {
+          const choice = skill === '理智' ? { dice: 'd100', mode: 'normal' } : modes[mode.selectedIndex];
+          try {
+            const result = await doc.rollSkill(skill, { difficulty: difficulty.value, dice: choice.dice, mode: choice.mode });
+            ui.notifications.info(result.displaySkill + ' · ' + result.content);
+          } catch (error) { ui.notifications.warn(error.message); }
+        });
+        button.disabled = !available;
+        checks.append(button);
+      }
+      if (!available) body.append(element('small', '这名角色当前无法行动。'));
+      body.append(options, checks);
+      if (ruleset === 'dnd5e') body.append(element('small', '恐怖故事另用百分骰检定理智。普通、困难、极难分别取当前理智、半数和五分之一。'));
+      if (!game.linshe.campaign && game.user.isGM && !readonly) {
+        actorActions(body, doc, promptFor, () => this.render());
+      }
+    }
+    if (doc.effects.size || !readonly) body.append(element('h3', '状态与效果'));
+    for (const effect of doc.effects) {
+      const line = row(element('span', effect.name || '效果'), element('small', effect.disabled ? '停用' : effect.duration.label));
+      if (!readonly && game.linshe.creating) line.append(action('移除', async () => { await effect.delete(); await this.render(); }));
+      body.append(line);
+    }
+    if (!readonly && game.linshe.creating) {
+      const statuses = element('div', undefined, 'status-buttons');
+      for (const status of Object.values(CONFIG.statusEffects)) {
+        const button = action(game.i18n.localize(status.name || status.label || status.id), async () => {
+          await doc.toggleStatusEffect(status.id);
+          await this.render();
+        });
+        button.setAttribute('aria-pressed', doc.statuses.has(status.id));
+        statuses.append(button);
+      }
+      body.append(statuses);
+      if (game.system.id === 'linshe') body.append(action('添加限时效果', () => timedEffect(doc, () => this.render())));
+    }
+    appendInventory(body, doc, readonly ? null : () => this.render());
   }
 }
 
 function actors(panel) {
   canvas.investigation.directory(panel);
   const header = element('header', undefined, 'directory-header');
-  panel.append(header);
+  if (game.linshe.creating) panel.append(header);
   const cast = game.linshe.castActor;
   if (cast) header.append(action('邀请酒馆角色', () => cast(), 'primary'));
-  if (game.user.can('ACTOR_CREATE')) header.append(action('新建角色', () => {
+  if (game.linshe.creating && game.user.can('ACTOR_CREATE')) header.append(action('新建角色', () => {
     const types = game.documentTypes.Actor || [];
     const fields = [['name', '角色名称'], ['img', '头像素材路径']];
     if (types.length > 1) fields.splice(1, 0, ['type', '角色类型', 0, types.map(type => {
@@ -419,15 +488,15 @@ function actors(panel) {
     const line = row(open);
     line.classList.add('actor-row', 'directory-item', 'actor');
     line.dataset.entryId = line.dataset.documentId = actor.id;
-    line.draggable = true;
+    line.draggable = game.linshe.creating;
     line.ondragstart = event => event.dataTransfer.setData('text/plain', JSON.stringify(actor.toDragData()));
-    if (game.user.isGM) line.append(action('放上地图', async () => {
+    if (game.linshe.creating) line.append(action('放上地图', async () => {
       const size = canvas.grid.size;
       const index = canvas.scene.tokens.size;
       const token = await actor.getTokenDocument({ x: (2 + index % 8 * 2) * size, y: (3 + Math.floor(index / 8) * 2) * size });
       await canvas.scene.createEmbeddedDocuments('Token', [token.toObject()]);
     }));
-    if (game.user.isGM && !game.linshe.campaign) {
+    if (game.linshe.creating && !game.linshe.campaign) {
       if (cast) line.append(action(game.linshe.performer(actor.id) ? '更换扮演者' : '酒馆选角', () => cast(actor.id)));
       const player = game.users.find(user => !user.isGM && user.character === actor);
       const editable = player?.getFlag('linshe', 'editableActor') === actor.id;
@@ -454,7 +523,8 @@ function actors(panel) {
       }
     }
   }
-  if (!game.actors.size) panel.append(element('p', '创建角色后，可将棋子放上地图。双击棋子查看角色卡。'));
+  if (!game.actors.size) panel.append(element('p', game.linshe.creating ? '创建角色后，可将棋子放上地图。点棋子下方的名字查看角色卡。' : '队伍中暂无角色。'));
+  if (!game.linshe.creating) return;
   const footer = element('footer', undefined, 'directory-footer status-buttons');
   footer.onclick = event => {
     const button = event.target.closest('[data-action]');
@@ -509,6 +579,10 @@ function regionEditor(region, area) {
     ['message', '给棋子操作者的提示（可留空）', notify?.system.message ?? region?.getFlag('linshe', 'message')],
     ['suppressWeather', '遮挡天气效果', region?.behaviors.some(b => b.type === 'suppressWeather' && !b.disabled), 'checkbox'],
   ];
+  const hasBox = !region || region.shapes?.some(shape=>shape.type==='rectangle' && !shape.hole);
+  if (hasBox) fields.splice(1,0,
+    ['prop', '环境动效', Object.keys(propKinds).indexOf(region?.getFlag('linshe','fxProp'))+1, ['无', ...Object.values(propKinds)]],
+    ['flip', '水平翻转动效', region?.getFlag('linshe','fxFlip'), 'checkbox']);
   if (!game.linshe.campaign) fields.push(['target', '进入后请守秘人确认传送到',
     destinations.findIndex(other => other.uuid === portal?.system.destination) + 1,
     ['不传送', ...destinations.map(other => other.scene.name + ' · ' + other.name)]],
@@ -527,8 +601,12 @@ function regionEditor(region, area) {
       system: { message: data.message, events: [Object.keys(triggers)[data.trigger]] } });
     if (data.target) behaviors.push({ _id: portal?.id ?? foundry.utils.randomID(), type: 'linshe.portal', name: '传送',
       system: { destination: destinations[data.target - 1].uuid } });
-    if (region) return region.update({ name: data.name, behaviors, 'flags.linshe.-=message': null });
-    return scene.createEmbeddedDocuments('Region', [{ name: data.name, shapes: [{ ...area, type: 'rectangle' }], behaviors }]);
+    const changes = { name:data.name, behaviors };
+    if (hasBox && (data.prop || region?.getFlag('linshe','fxProp'))) {
+      changes.flags = { linshe:{ fxProp:Object.keys(propKinds)[data.prop-1] ?? null, fxFlip:!!data.prop && data.flip } };
+    }
+    if (region) return region.update({ ...changes, 'flags.linshe.-=message': null });
+    return scene.createEmbeddedDocuments('Region', [{ ...changes, shapes: [{ ...area, type: 'rectangle' }] }]);
   });
 }
 
@@ -679,7 +757,7 @@ function scenes(panel) {
     block.append(gallery, element('small', pinned ? '已固定本幕底图，剧情舞台仍显示新画面。' : '点选画面可固定本幕底图。'));
     panel.append(block);
   }
-  canvas.investigation.layoutPanel(panel);
+  if (game.linshe.authoring) canvas.investigation.layoutPanel(panel);
   const cue = canvas.weather.direction;
   if (cue) {
     const light = { neutral: '原色', moon: '月光', amber: '暖光', alarm: '警示红光' }[cue.light];
@@ -691,17 +769,17 @@ function scenes(panel) {
     }));
     panel.append(summary);
   }
-  if (game.user.isGM) panel.append(action('新建场景', () => promptFor('新建场景', [['name', '场景名称']], async data => {
+  if (game.linshe.creating) panel.append(action('新建场景', () => promptFor('新建场景', [['name', '场景名称']], async data => {
     const scene = await Scene.create(sceneData(data.name));
     await scene.view();
   }), 'primary'));
   for (const scene of game.scenes) {
     const line = row(action(scene.name, () => scene.view()));
     if (scene === canvas.scene) line.classList.add('current');
-    if (game.user.isGM) line.append(action('配置', () => scene.sheet.render(true)), action('激活', () => scene.activate()));
+    if (game.linshe.creating) line.append(action('配置', () => scene.sheet.render(true)), action('激活', () => scene.activate()));
     panel.append(line);
   }
-  if (game.user.isGM) {
+  if (game.linshe.creating) {
     panel.append(atmospherePanel(canvas.scene));
     panel.append(row(action(canvas.visibility.preview ? '退出视野预览' : '预览棋子视野', () => {
       canvas.visibility.preview = !canvas.visibility.preview;
@@ -749,17 +827,17 @@ function scenes(panel) {
 }
 
 function journal(panel) {
-  if (game.user.isGM) panel.append(action('新建日志', () => promptFor('新建日志', [['name', '标题'], ['text', '正文', '', 'textarea']], data =>
+  if (game.linshe.creating) panel.append(action('新建日志', () => promptFor('新建日志', [['name', '标题'], ['text', '正文', '', 'textarea']], data =>
     JournalEntry.create({ name: data.name, pages: [{ _id: foundry.utils.randomID(), type: 'text', name: data.name, text: { content: data.text, format: 1 } }] })), 'primary'));
   for (const entry of game.journal) {
     if (!entry.visible) continue;
     const line = row(action(entry.name, () => entry.sheet.render(true)));
-    if (game.user.isGM) line.append(action('标到地图', () => {
+    if (game.linshe.creating) line.append(action('标到地图', () => {
       canvas.pendingNote = entry.id;
       canvas.tool = 'note';
-      ui.notifications.info('点击地图放置日志，双击标注可阅读');
+      ui.notifications.info('点击地图放置日志，切回选择工具后点标记即可阅读');
     }));
-    if (game.user.isGM && !game.linshe.campaign) {
+    if (game.linshe.creating && !game.linshe.campaign) {
       const shared = entry.ownership?.default >= 2;
       line.append(action(shared ? '收回' : '公开', () => entry.update({ 'ownership.default': shared ? 0 : 2 })));
     }
@@ -843,7 +921,7 @@ function combat(panel) {
       line.classList.add('current');
       entry.classList.add('active');
     }
-    if (game.user.isGM && !game.linshe.campaign && game.system.id === 'linshe' && participant.actor && encounter.started) {
+    if (game.linshe.creating && !game.linshe.campaign && game.system.id === 'linshe' && participant.actor && encounter.started) {
       controls.append(action('效果', () => timedEffect(participant.actor, null, true)));
     }
     line.append(controls);
@@ -859,7 +937,7 @@ function combat(panel) {
       for (const effect of effects) {
         const chip = row(element('small', effect.name + ' · 剩余 ' + effect.duration.label));
         chip.classList.add('effect-chip');
-        if (game.user.isGM && effect.parent === participant.actor && game.system.id === 'linshe' && !game.linshe.campaign) {
+        if (game.linshe.creating && effect.parent === participant.actor && game.system.id === 'linshe' && !game.linshe.campaign) {
           chip.append(action('解除', () => effect.update({ disabled: true })));
         }
         entry.append(chip);
@@ -977,9 +1055,9 @@ function resources(panel) {
         for (const page of raw.pages ?? []) preview.append(element('div',entry === manual ? topicTitle(page.name) : page.name));
       };
       const line = row(preview);
-      line.draggable = true;
+      line.draggable = game.linshe.creating;
       line.ondragstart = event => event.dataTransfer.setData('text/plain', JSON.stringify({type:pack.documentName, uuid:entry.uuid}));
-      if (game.user.isGM) line.append(action('导入', async () => {
+      if (game.linshe.creating) line.append(action('导入', async () => {
         const doc = await pack.getDocument(entry._id);
         if (doc.documentName === 'Adventure') await doc.import();
         else await doc.constructor.create(doc.toObject());
@@ -1000,9 +1078,9 @@ function resources(panel) {
     button.after(list);
     search.focus();
   }));
-  if (!available.length) panel.append(element('p', '启用带有资料库的扩展后可导入文档。'));
+  if (!available.length) panel.append(element('p', game.linshe.creating ? '启用带有资料库的扩展后可导入文档。' : '暂无可查阅的资料。'));
   heading('items','世界物品');
-  if (game.user.isGM) panel.append(action('新建物品',()=>{
+  if (game.linshe.creating) panel.append(action('新建物品',()=>{
     const types=game.documentTypes.Item ?? [];
     const fields=[['name','物品名称']];
     if (types.length>1) fields.push(['type','物品类型',0,types.map(id=>{
@@ -1018,7 +1096,7 @@ function resources(panel) {
     const entry=row(action(label,()=>item.sheet.render(true)),element('small',entryType('Item',item.type)));
     entry.classList.add('directory-item','item');
     entry.dataset.entryId=entry.dataset.documentId=item.id;
-    entry.draggable=true;
+    entry.draggable = game.linshe.creating;
     entry.ondragstart=event=>event.dataTransfer.setData('text/plain',JSON.stringify(item.toDragData()));
     panel.append(entry);
   }
@@ -1031,14 +1109,14 @@ function resources(panel) {
     const data = { name, command, type: kind ? 'script' : 'chat', author: game.userId };
     return macro ? macro.update(data) : Macro.create(data);
   });
-  if (game.user.isGM) panel.append(action('新建宏', () => edit()));
+  if (game.linshe.creating) panel.append(action('新建宏', () => edit()));
   for (const macro of game.macros) {
     if (!macro.visible) continue;
     const run = action(macro.name, event => macro.execute({ event }));
-    run.draggable = true;
+    run.draggable = game.linshe.creating;
     run.ondragstart = event => event.dataTransfer.setData('text/plain', JSON.stringify({ type: 'Macro', uuid: macro.uuid }));
     const line = row(run);
-    if (game.user.isGM) line.append(action('编辑', () => edit(macro)), action('快捷栏', async () => {
+    if (game.linshe.creating) line.append(action('编辑', () => edit(macro)), action('快捷栏', async () => {
       const slot = game.user.getHotbarMacros(ui.hotbar.page).find(item => !item.macro)?.slot;
       if (!slot) return ui.notifications.warn('本页已满，请换页或右键移出一个宏');
       await game.user.assignHotbarMacro(macro, slot);
@@ -1046,7 +1124,7 @@ function resources(panel) {
     panel.append(line);
   }
   heading('tables','随机表');
-  if (game.user.isGM) panel.append(action('新建随机表', () => promptFor('新建随机表', [
+  if (game.linshe.creating) panel.append(action('新建随机表', () => promptFor('新建随机表', [
     ['name', '名称'], ['text', '每行一项，可用「3 * 雨夜」指定权重', '', 'textarea'],
     ['unique', '抽过的结果不放回', false, 'checkbox'],
   ], data => {
@@ -1073,7 +1151,7 @@ function resources(panel) {
     });
     button.disabled = unique && (!left || !game.user.isGM);
     const line = row(button, element('small', unique ? '余 ' + left + '/' + table.results.size : table.formula));
-    if (unique && game.user.isGM) line.append(action('重置', () => table.resetResults()));
+    if (unique && game.linshe.creating) line.append(action('重置', () => table.resetResults()));
     panel.append(line);
   }
   heading('cards','牌堆与手牌');
@@ -1090,9 +1168,39 @@ function extensions(panel) {
   heading.title = `${game.system.id} ${game.system.version || ''}`;
   const engine = active === game.system ? '' : '邻舍内置检定 · ';
   introduction.append(heading, element('p', packageDescription(active)), element('small', `${engine}桌面 ${game.version} · ${renderer}`));
-  panel.append(introduction, element('h3', '扩展插件'));
+  panel.append(introduction);
+  const manage = game.linshe.creating || (game.user.isGM && game.linshe.safeMode);
+  if (manage) extensionManager(panel);
+  panel.append(element('h3', '规则和插件设置'));
+  for (const config of game.settings.menus) {
+    if (config.restricted && !manage) continue;
+    panel.append(action(game.i18n.localize(config.label || config.name), () => new config.type().render(true)));
+  }
+  for (const config of game.settings.settings) {
+    if (!config.config || config.scope === 'world' && !manage) continue;
+    const choices = typeof config.choices === 'function' ? config.choices() : config.choices;
+    const input = element(choices ? 'select' : 'input');
+    const field = element('label', game.i18n.localize(config.name));
+    const value = game.settings.get(config.namespace, config.key);
+    if (choices) {
+      for (const [key, name] of Object.entries(choices)) input.add(new Option(game.i18n.localize(name), key));
+    } else input.type = config.type === Boolean || typeof value === 'boolean' ? 'checkbox' :
+      config.type === Number || typeof value === 'number' ? 'number' : 'text';
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value ?? '';
+    input.onchange = () => {
+      const next = input.type === 'checkbox' ? input.checked : config.type === Number || input.type === 'number' ? Number(input.value) : input.value;
+      return game.settings.set(config.namespace, config.key, next);
+    };
+    field.append(input);
+    panel.append(field);
+  }
+}
+
+function extensionManager(panel) {
+  panel.append(element('h3', '扩展插件'));
   if (game.linshe.safeMode) panel.append(element('p', '排错模式下仅启动规则系统及必要依赖。原有选择已保留，保存后才会更改。', 'package-warning'));
-  if (game.user.isGM) panel.append(element('p', '勾选需要的插件，保存后重新进入世界即可使用。', 'package-help'));
+  panel.append(element('p', '勾选需要的插件，保存后重新进入世界即可使用。', 'package-help'));
   const selected = new Set(game.enabled);
   const planDetails = element('small', '', 'package-plan');
   planDetails.setAttribute('role', 'status');
@@ -1119,7 +1227,7 @@ function extensions(panel) {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
     checkbox.checked = selected.has(pkg.id);
-    checkbox.disabled = !game.user.isGM || Boolean(pkg.error && !checkbox.checked);
+    checkbox.disabled = Boolean(pkg.error && !checkbox.checked);
     checkbox.onchange = () => {
       if (checkbox.checked) selected.add(pkg.id);
       else selected.delete(pkg.id);
@@ -1131,34 +1239,8 @@ function extensions(panel) {
     if (pkg.adapter) label.append(element('small', '使用' + pkg.adapter));
     panel.append(label);
   }
-  if (game.user.isGM) {
-    preview();
-    panel.append(planDetails, save);
-  }
-  panel.append(element('h3', '规则和插件设置'));
-  for (const config of game.settings.menus) {
-    if (config.restricted && !game.user.isGM) continue;
-    panel.append(action(game.i18n.localize(config.label || config.name), () => new config.type().render(true)));
-  }
-  for (const config of game.settings.settings) {
-    if (!config.config || config.scope === 'world' && !game.user.isGM) continue;
-    const choices = typeof config.choices === 'function' ? config.choices() : config.choices;
-    const input = element(choices ? 'select' : 'input');
-    const field = element('label', game.i18n.localize(config.name));
-    const value = game.settings.get(config.namespace, config.key);
-    if (choices) {
-      for (const [key, name] of Object.entries(choices)) input.add(new Option(game.i18n.localize(name), key));
-    } else input.type = config.type === Boolean || typeof value === 'boolean' ? 'checkbox' :
-      config.type === Number || typeof value === 'number' ? 'number' : 'text';
-    if (input.type === 'checkbox') input.checked = value;
-    else input.value = value ?? '';
-    input.onchange = () => {
-      const next = input.type === 'checkbox' ? input.checked : config.type === Number || input.type === 'number' ? Number(input.value) : input.value;
-      return game.settings.set(config.namespace, config.key, next);
-    };
-    field.append(input);
-    panel.append(field);
-  }
+  preview();
+  panel.append(planDetails, save);
 }
 
 const toolIcons = {
@@ -1184,13 +1266,16 @@ function toolIcon(name) {
 }
 
 export function mountInterface() {
-  installNpcTurns();
-  installExploration(beginEncounter);
+  if (!game.linshe.authoring) {
+    installNpcTurns();
+    installExploration(beginEncounter);
+  }
   const panel = document.querySelector('#panel');
   const tools = document.querySelector('#tools');
   const views={story,actors,scenes,journal,combat,chat,compendium:resources,playlists,settings:extensions};
   const hasStory = game.modules.get('night-watch')?.active || game.modules.get('echo-station')?.active || game.preferences['linshe.quests'];
-  const firstPage = game.linshe.safeMode ? 'settings' : hasStory && !game.linshe.campaign ? 'story' : 'actors';
+  const preparePage = game.linshe.creating || game.linshe.campaign ? 'scenes' : 'actors';
+  const firstPage = game.linshe.safeMode ? 'settings' : game.linshe.authoring ? preparePage : hasStory && !game.linshe.campaign ? 'story' : 'actors';
   ui.sidebar=new foundry.applications.sidebar.Sidebar(views,firstPage,action);
   const folio = mountFolio();
   const rail = document.querySelector('#rail');
@@ -1216,7 +1301,7 @@ export function mountInterface() {
     Hooks.callAll('renderSceneControls', this, tools, {});
   } };
   Hooks.callAll('getSceneControlButtons', groups);
-  if (game.user.isGM) Object.assign(controls, { wall: '墙壁', door: '门', light: '光源', sound: '声源', note: '标注' });
+  if (game.linshe.creating) Object.assign(controls, { wall: '墙壁', door: '门', light: '光源', sound: '声源', note: '标注' });
   for (const [id, label] of Object.entries(controls)) {
     const button = action(label, () => {
       if (canvas.investigation.placing) {
@@ -1239,7 +1324,7 @@ export function mountInterface() {
       rail.insertBefore(button, rail.querySelector('.folio-tool'));
     } else tools.append(button);
   }
-  if (game.user.isGM) {
+  if (game.linshe.creating) {
     for (const [name, choices] of [['范围模板', CONST.MEASURED_TEMPLATE_TYPES], ['绘图', drawingTools]]) {
       const shape = element('select');
       shape.setAttribute('aria-label', name);
@@ -1271,15 +1356,17 @@ export function mountInterface() {
   Hooks.on('pauseGame', showPause);
   showPause(game.paused);
   ui.controls.render();
-  game.addNote = point => promptFor('地图标注', [['text', '标注内容']], data => canvas.scene.createEmbeddedDocuments('Note', [{ ...point, ...data }]));
-  game.addRegion = area => regionEditor(null, area);
+  if (game.linshe.creating) {
+    game.addNote = point => promptFor('地图标注', [['text', '标注内容']], data => canvas.scene.createEmbeddedDocuments('Note', [{ ...point, ...data }]));
+    game.addRegion = area => regionEditor(null, area);
+    game.addSound = area => soundEditor(null, area);
+    game.editLight = lightEditor;
+  }
   Hooks.on('targetToken', user => {
     if (user !== game.user) return;
     const control = panel.querySelector('[name=encounterTarget]');
     control?.dispatchEvent(new Event('targetsChanged'));
   });
-  game.addSound = area => soundEditor(null, area);
-  game.editLight = lightEditor;
   game.sendChat = async text => {
     if (!text || !Hooks.call('chatMessage', ui.chat, text, {})) return;
     if (/^\/(?:macro|m)\s+/i.test(text)) return parseMacroCommand(text);
@@ -1322,7 +1409,9 @@ export function mountInterface() {
     players.textContent = game.user.name + ' · ' + active.length + ' 人在线';
     players.title = active.map(user => user.name).join('、');
   };
-  document.querySelector('h1').textContent = (game.linshe.safeMode ? '排错 · ' : '') + game.world.title;
+  const label = game.linshe.safeMode ? '排错' : game.linshe.creating ? '创作模式'
+    : game.linshe.authoring ? (game.linshe.campaign ? '地图布置' : '整理角色卡') : '';
+  document.querySelector('h1').textContent = label ? label + ' · ' + game.world.title : game.world.title;
   game.refresh = () => {
     canvas.draw();
     ui.hotbar.render();

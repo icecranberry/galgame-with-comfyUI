@@ -1,5 +1,6 @@
 import { Hooks } from './core.js';
 import { element } from './applications.js';
+import { leaveWindow } from './transitions.js';
 
 const ranks = { critical:'大成功', extreme:'极难成功', hard:'困难成功', regular:'通过', failure:'失败', fumble:'大失败' };
 const modes = { advantage:'优势', disadvantage:'劣势', bonus:'奖励骰' };
@@ -8,6 +9,9 @@ let sound;
 let tail = Promise.resolve();
 let pending = 0;
 let cancel;
+
+// Snapshot after notifying a saved roll. Later throws must not delay its feedback.
+export const currentDicePresentation = () => tail;
 
 // Read only evaluated terms. Keep discarded faces (e.g. advantage), but never
 // derive a face from a modified total or evaluate a formula a second time.
@@ -144,7 +148,7 @@ async function present(card, rate) {
       // Use the same lazy-loaded bundle as the narrative game. Limit the wait
       // for unsupported renderers or a lost context independently of the roll.
       const play = import('../vendor/dice-3d.js').then(() => !signal.aborted &&
-        window.TrpgDice3D.playPool(stage,card.pool,signal,reveal,speed => sound(speed),{playbackRate:rate,focus:true}));
+        window.TrpgDice3D.playPool(stage,card.pool,signal,reveal,speed => sound(speed),{playbackRate:rate}));
       timer = setTimeout(() => controller.abort(), 4800);
       await Promise.race([play.catch(() => false), stopped, closed]);
       clearTimeout(timer);
@@ -157,8 +161,7 @@ async function present(card, rate) {
     clearTimeout(timer);
     dismissed = true;
     cancel = null;
-    tray.classList.add('leaving');
-    await sleep(300);
+    await leaveWindow(tray);
     controller.abort();
     tray.close();
     tray.remove();

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-300 -300 600 600" fill="none">
+  <defs>
+    <path id="star" d="M0-18Q2-2 12 0Q2 2 0 18Q-2 2-12 0Q-2-2 0-18Z" fill="#ffe2a0"/>
+    <g id="point" stroke="#d6ae70">
+      <path d="M-7-256 0-286 7-256M0-237v-17"/>
+      <circle cy="-252" r="5"/>
+    </g>
+    <g id="arc">
+      <path d="M-196-89A215 215 0 0 1 196-89" stroke="#e3bc7f" stroke-opacity=".48"/>
+      <path d="m-153-129 63-9 31-43 97 56 43-19 49 35" stroke="#8ed5df" stroke-opacity=".35"/>
+      <g fill="#d2f8ff"><circle cx="-153" cy="-129" r="2"/><circle cx="-90" cy="-138" r="2.5"/>
+        <circle cx="38" cy="-125" r="2"/><circle cx="81" cy="-144" r="3"/><circle cx="130" cy="-109" r="1.5"/></g>
+      <use href="#star" transform="translate(-59 -181) scale(.7)"/>
+      <use href="#star" transform="translate(159 -119) scale(.4)"/>
+    </g>
+  </defs>
+  <g stroke="#e0bd82">
+    <circle r="252" stroke-opacity=".66"/>
+    <circle r="241" stroke-width="10" pathLength="240" stroke-dasharray=".15 1.85" stroke-opacity=".6"/>
+    <circle r="237" stroke-width="18" pathLength="240" stroke-dasharray=".24 9.76"/>
+    <circle r="225" stroke-opacity=".46"/>
+    <circle r="208" stroke-dasharray="1 5" stroke-opacity=".4"/>
+    <ellipse rx="269" ry="114" transform="rotate(-24)" stroke-opacity=".34"/>
+  </g>
+  <use href="#point"/><use href="#point" transform="rotate(90)"/>
+  <use href="#point" transform="rotate(180)"/><use href="#point" transform="rotate(270)"/>
+  <use href="#arc"/><use href="#arc" transform="rotate(180)"/>
+  <use href="#star" transform="translate(206 -147)"/>
+  <use href="#star" transform="translate(-206 147)"/>
+</svg>

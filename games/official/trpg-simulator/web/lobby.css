@@ -96,12 +96,16 @@ button.lobby-route[aria-pressed="true"] {
     linear-gradient(#514f430c 1px, transparent 1px) center / 24px 24px,
     linear-gradient(90deg,#514f430c 1px, transparent 1px) center / 24px 24px, #eae8df;
 }
-.adventure-library > header {
+.adventure-heading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 22px;
+  align-items: center;
+  gap: 8px 16px;
   padding-bottom: clamp(18px, 2.3vw, 38px);
+}
+.adventure-heading p {
+  font: 500 14px/1.5 var(--sans);
+  color: var(--graphite);
 }
 .adventure-library h1 {
   display: flex;
@@ -116,7 +120,6 @@ button.lobby-route[aria-pressed="true"] {
   height: .9em;
   background: repeating-linear-gradient(-45deg, var(--signal) 0 5px, transparent 5px 8px);
 }
-.adventure-library header p { color: #57564e; font-size: 14px; }
 .adventure-sheets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -206,11 +209,7 @@ button.map-start:hover { background: #ff934d; box-shadow: 0 3px var(--graphite);
 }
 .map-desk h2 { display: flex; gap: 10px; align-items: center; margin-bottom: 18px; font: bold 21px/1.5 var(--sans); }
 .map-desk h2 .lobby-icon { color: var(--signal); width: 22px; height: 22px; }
-.map-guide > div { padding: 16px 0; border-top: 1px solid #ffffff38; }
-.map-guide strong, .map-guide > p { display: flex; align-items: center; gap: 10px; }
-.map-guide b { font: bold 14px var(--lobby-mono); color: #ff995a; }
-.map-guide p { margin-top: 6px; color: #d3d2cb; font: 14px/1.8 var(--sans); }
-.map-guide > p { font-size: 13px; color: #bbb9af; }
+.map-empty p { color: #d3d2cb; font: 14px/1.8 var(--sans); }
 .map-saves ul { list-style: none; padding: 0; }
 .world-seats { display: flex; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid #ffffff38; }
 button.map-resume {
@@ -290,13 +289,15 @@ button.map-secondary { color: #d0cec6; padding: 6px 0; font-size: 13px; backgrou
 .community-package { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; font-size:14px; border-top:1px solid #89765f33; }
 .community-package > div { flex:1 1 160px; }
 .community-package .quiet-action { padding:7px 10px; }
+/* Keep the scrollable mobile lobby behind the table until its exit finishes. */
+html:has(body > .world-panel) { overflow: hidden; }
 .world-panel { position: fixed; inset: 0; z-index: 200; background: #242522; animation: world-in .3s both; }
 .world-panel.closing { animation: world-out .3s both; pointer-events: none; }
 .world-panel .spell-story { position:absolute; left:50%; bottom:6%; transform:translateX(-50%); width:min(525px,90vw); box-sizing:border-box; padding:20px 24px; border-radius:14px; background:linear-gradient(125deg,#18232ff7,#20353af5); border:1px solid #b49363; color:#fff2d9; box-shadow:0 15px 45px #0008; }
 .world-panel .spell-story strong { color:#ffd995; letter-spacing:.18em; }
 .world-panel .spell-story p { line-height:1.8; font-size:16px; overflow-wrap:anywhere; }
 .world-panel .spell-story button { margin-right:8px; color:#ffecca; background:#334753; border:1px solid #a8906b; padding:6px 15px; border-radius:6px; }
-.world-panel > button.npc-toggle { left:auto; right:110px; top:10px; border-radius:18px; padding:6px 12px; background:#203943; color:#cbdcd7; border:1px solid #5d7673; font-size:13px; }
+.world-panel > button.npc-toggle { left:auto; right:12px; top:10px; border-radius:18px; padding:6px 12px; background:#203943; color:#cbdcd7; border:1px solid #5d7673; font-size:13px; }
 .world-panel > button.npc-toggle[aria-pressed=true] { color:#b6ffec; background:#154a48; box-shadow:0 0 14px #66ffce44; }
 .world-panel > button.illustrate-world { left:auto; right:12px; top:10px; min-height:34px; padding:6px 12px; border:1px solid #ead49d88; background:#372e28; border-radius:18px; color:#ffdfa1; font-size:13px; }
 .world-illustration { width:min(680px,94vw); max-height:92dvh; padding:clamp(14px,3vw,26px); overflow:auto; border:1px solid #a9d4d580; border-radius:16px; background:linear-gradient(140deg,#1f4051,#0f1e30 70%); color:#dfebea; box-shadow:0 16px 56px #0209118c; }
@@ -317,11 +318,26 @@ button.map-secondary { color: #d0cec6; padding: 6px 0; font-size: 13px; backgrou
 .world-illustration header button { border:none; background:transparent; font-size:22px; padding:4px 12px; }
 .world-illustration button.save-art { background:#f2d4a0; color:#173345; border-color:#f2d4a0; }
 @media (max-width:760px) {
-  .world-panel > button.npc-toggle { right:88px; min-height:34px; padding:5px 8px; }
+  .world-panel > button.npc-toggle { right:8px; min-height:34px; padding:5px 8px; }
   .world-panel > button.illustrate-world { right:8px; font-size:12px; padding:5px 9px; }
   .world-illustration footer button { font-size:13px; padding:9px; }
 }
 .world-panel iframe { display: block; width: 100%; height: 100%; border: 0; }
+.world-panel.preparing > :not(iframe, .stage-link, .world-curtain) { visibility: hidden; }
+.world-curtain ~ .stage-link { z-index: 2; }
+.world-panel.preparing > .world-curtain:not(.show-exit):has(.map-loading) ~ .stage-link:not(:focus-visible) {
+  opacity: 0; pointer-events: none;
+}
+/* A sandbox message can only dim the host controls for one short title.
+   Keyboard focus and the end/skip notification restore them immediately. */
+.world-panel.chapter-playing:not(.preparing) > :is(.stage-link,.npc-toggle):not(:focus-visible) {
+  animation: chapter-controls 2.2s linear;
+}
+@keyframes chapter-controls {
+  0%, 80% { opacity: 0; visibility: hidden; }
+  100% { opacity: 1; visibility: visible; }
+}
+.world-panel:not(.preparing) > .world-curtain { opacity: 0; }
 .map-exposure {
   position: absolute; bottom: 20px; left: min(38%, calc(50% - 40px)); transform: translateX(-50%);
   padding: 9px 16px; border-radius: 20px; border: 1px solid #e6bf7f77;
@@ -349,7 +365,7 @@ button.map-secondary { color: #d0cec6; padding: 6px 0; font-size: 13px; backgrou
   .world-panel > button:is(.npc-toggle,.illustrate-world,.stage-link) { padding:6px 8px; font-size:12px; }
 }
 .keeper-desk { position: absolute; left: 18px; bottom: 18px; color: #f8e9ce; font: 14px/1.55 system-ui; }
-.keeper-desk [hidden] { display: none; }
+.keeper-desk [hidden] { display: none !important; }
 .keeper-desk button { border: 1px solid #d9ae6866; color: inherit; background: #112938; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 .keeper-desk button:hover { border-color: #ffda8b; }
 .keeper-desk .keeper-launch { box-shadow: 0 0 22px #cca85d30; color: #ffdc91; border-radius: 20px; }
@@ -479,30 +495,6 @@ button.lobby-nav-action:hover { color: var(--table-amber); }
   letter-spacing: -.045em;
 }
 .index-pane > .lobby-heading { padding: 34px var(--pane-pad) 22px; }
-.index-pane:has(.first-game-ticket) { grid-template-rows: auto auto minmax(0,1fr) auto; }
-.index-pane .first-game-ticket { margin: clamp(12px,2.6vh,25px) var(--pane-pad) 0; }
-.index-pane .first-game-ticket + .lobby-heading { padding-block: clamp(16px,2.6vh,28px) 16px; }
-.adventure-library > header:has(.first-game-ticket) { align-items: center; justify-content: space-between; gap: 14px; }
-button.first-game-ticket {
-  display: flex; align-items: stretch; justify-content: space-between; padding: 0;
-  background: #ff914f; color: #211e19; border: 0; border-radius: 4px; text-align: left;
-  mask: radial-gradient(circle at 0 50%, transparent 4px, #000 4.6px) left / 51% 100% no-repeat,
-        radial-gradient(circle at 100% 50%, transparent 4px, #000 4.6px) right / 51% 100% no-repeat;
-}
-.first-game-ticket > span { display: grid; gap: 3px; align-content: center; padding: 12px 14px 12px 18px; }
-.first-game-ticket strong { display: flex; align-items: center; gap: 8px; font: 850 19px/1.3 var(--sans); }
-.first-game-ticket small { font: 600 13px/1.5 var(--sans); }
-.first-game-ticket i { display: grid; place-items: center; min-width: 54px; border-left: 2px dashed #39271670; }
-.first-game-ticket i svg { width: 27px; height: 27px; }
-button.first-game-ticket:hover { background: #ffa871; }
-button.first-game-ticket:focus-visible { box-shadow: inset 0 0 0 3px #241d16, inset 0 0 0 5px #fff; }
-@media (min-width:768px) and (max-width:1050px) {
-  .index-pane .first-game-ticket i { display: none; }
-  .index-pane .first-game-ticket small { font-size: 12px; }
-}
-@media (max-width:640px) {
-  .adventure-library .first-game-ticket { width: 100%; }
-}
 .lobby-heading .lobby-icon { width: 20px; height: 20px; color: var(--table-amber); }
 .lobby-subhead {
   display: flex;
@@ -552,9 +544,8 @@ button.save-resume { flex: 1; min-width: 0; display: flex; justify-content: spac
 .save-copy small { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .save-open { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--table-ivory); font-size: 12px; }
 .save-open .lobby-icon { width: 14px; }
-button.save-delete { display: grid; place-items: center; flex: none; width: 34px; min-height: 44px; padding: 0; background: transparent; color: var(--lobby-muted); }
-button.save-delete:hover { color: var(--table-coral); }
-.save-delete .lobby-icon { width: 16px; }
+button.save-manage { flex:none; min-width:44px; min-height:44px; padding:0; font-size:13px; background:transparent; color:var(--lobby-muted); }
+button.save-manage:hover { color:var(--table-amber); }
 .lobby-archive { margin-top: 12px; color: var(--lobby-muted); font-size: 12px; }
 .lobby-archive summary { cursor: pointer; padding: 8px 0; }
 .lobby-archive summary span { font-family: var(--lobby-mono); }
@@ -889,6 +880,37 @@ dialog:has(.party-setup) .drawer-notice { color: var(--table-coral); }
 .casting-actions [data-cast-apply] { margin-left: auto; }
 .setup-sheet:has(.casting) > h3 { margin-top: 0; }
 .table-talk { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 22px; padding-bottom: 16px; }
+#drawer[open]:has(.setup-adventure,.table-talk) {
+  --deal:cubic-bezier(.2,.5,.32,1);
+  --fold:cubic-bezier(.28,.22,.54,.94);
+}
+#drawer[open]:has(.setup-adventure,.table-talk)::backdrop {
+  backdrop-filter:none;
+  animation-timing-function:var(--deal);
+}
+#drawer[open].closing:has(.setup-adventure,.table-talk)::backdrop { animation-timing-function:var(--fold); }
+@media (prefers-reduced-motion:no-preference) {
+  /* Map party setup and consultation live outside the tabletop iframe. */
+  #drawer[open]:has(.setup-adventure,.table-talk) {
+    animation:table-folder .3s var(--deal);
+  }
+  #drawer[open].closing:has(.setup-adventure,.table-talk) {
+    animation:table-file .3s var(--fold) both;
+  }
+  .table-talk .casting-figure,.setup-adventure .setup-cast {
+    animation:table-portrait .3s var(--deal);
+  }
+  .table-talk .talk-history blockquote:last-child { animation:enter-line .3s both; }
+  @keyframes table-folder {
+    from { opacity:0; transform:translateY(22px) rotate(-1deg); }
+  }
+  @keyframes table-file {
+    to { opacity:0; transform:translate(8px,20px) rotate(1deg); }
+  }
+  @keyframes table-portrait {
+    from { opacity:0; transform:translateX(-22px) rotate(-2deg); }
+  }
+}
 .talk-body { min-width: 0; }
 .table-talk .setup-tabs { overflow: auto; }
 .table-talk .setup-tabs button { flex: 1 0 max-content; padding-inline: 10px; }
@@ -924,6 +946,10 @@ dialog:has(.party-setup) .drawer-notice { color: var(--table-coral); }
 .setup-identity label { flex: 1 1 110px; }
 .setup-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px,100%),1fr)); gap: 6px; }
 .setup-presets button { text-align: left; }
+@media (prefers-reduced-motion: no-preference) {
+  .setup-presets button { transition: color .3s, background-color .3s, border-color .3s; }
+  .setup-presets small { transition: color .3s; }
+}
 .setup-saved { grid-column: 1 / -1; }
 .setup-saved:empty { display: none; }
 .setup-story { color: #ddd8ce; }
@@ -1013,7 +1039,6 @@ dialog:has(.party-setup) .drawer-notice { color: var(--table-coral); }
   button.mobile-party-link { display: flex; align-items: center; gap: 6px; margin: 6px 0 0 auto; padding: 6px 4px; color: var(--table-amber); background: transparent; font-size: 13px; }
   .mobile-party-link .lobby-icon { width: 15px; transform: rotate(90deg); }
   .saved-runs { margin-top: 4px; }
-  button.save-delete { width: 44px; }
   .index-footer { padding-top: 10px; }
   .briefing-document h1 { max-inline-size: 10em; font-size: clamp(35px, 8vw, 60px); }
   .briefing-intro { font-size: 17px; }

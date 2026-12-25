@@ -223,7 +223,7 @@ export class SpellStage {
         rank.onchange();
       };
       rank.onchange=()=>{
-        describe.textContent=rank.value==='' ? '请在角色卡配置法术位，或由守秘人选择免消耗。' :
+        describe.textContent=rank.value==='' ? '当前法术位不足，可由守秘人选择免消耗。' :
           Number(rank.value) ? '按棋子中心判定，确认后自动扣除法术位。' : '本次不扣法术位。';
       };
       choice.onchange=updateRanks;
@@ -244,7 +244,8 @@ export class SpellStage {
           game.refresh();
         } catch (e) { ui.notifications.warn(e.message); }
       },'primary'));
-    } else box.append(element('small',!spells.length?'从「资料」导入范围法术，例如 Spells (SRD) 中的 Fireball。':'请先把角色放上地图。'));
+    } else if (game.linshe.creating) box.append(element('small',!spells.length?'从「资料」导入范围法术，例如 Spells (SRD) 中的 Fireball。':'请先把角色放上地图。'));
+    else box.append(element('small','当前没有可用的范围法术。'));
     const message = game.messages.contents.findLast(m=>m.flags?.linshe?.spell?.scene===canvas.scene.id);
     const last = message?.flags.linshe.spell;
     if (last && Array.isArray(last.targets)) {

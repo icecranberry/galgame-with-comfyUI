@@ -90,13 +90,13 @@ class PointSource {
     ctx.globalAlpha = unit(strength);
     ctx.fill(this.shape);
   }
-  bloom(ctx, strength, seconds) {
+  bloom(ctx, strength, seconds, quiet = false) {
     if (!this.alpha) return;
     const { x, y, color, radius: r } = this;
     ctx.save();
     ctx.clip(this.shape);
     this.fill(ctx, color, this.alpha * strength * .78);
-    if (this.data.animation?.type && (this.data.animation.intensity ?? 5) > 0) {
+    if (!quiet && this.data.animation?.type && (this.data.animation.intensity ?? 5) > 0) {
       const pulse = this.data.animation.type === 'pulse';
       const core = Math.min(r * .28, canvas.grid.size * .94);
       const flare = ctx.createRadialGradient(x, y, 0, x, y, core);
@@ -221,6 +221,9 @@ export class LightingLayer extends PlaceablesLayer {
     // A hidden or resizing iframe may have a zero-sized render target.
     if (!ctx.canvas.width || !ctx.canvas.height) return;
     const { effects, environment, scene } = canvas;
+    // Art direction is display-only. Do not alter vision polygons or save
+    // a lamp's transient brightness to its document.
+    const levels = canvas.sceneEffects.lights;
     const { width, height } = scene;
     const darkness = environment.darknessLevel * (environment.globalLightSource.active ? .3 : 1);
     ctx.save();
@@ -240,7 +243,7 @@ export class LightingLayer extends PlaceablesLayer {
       mask.globalCompositeOperation = 'destination-out';
       for (const source of effects.lightSources) {
         source.locate();
-        source.fill(mask, '#ffffff', source.intensity(seconds));
+        source.fill(mask, '#ffffff', levels.get(source.sourceId) ?? source.intensity(seconds));
       }
       mask.restore();
       ctx.save();
@@ -248,10 +251,16 @@ export class LightingLayer extends PlaceablesLayer {
       ctx.drawImage(mask.canvas, 0, 0);
       ctx.restore();
     }
-    ctx.globalCompositeOperation = 'lighter';
+    const iso = canvas.sceneEffects.iso.frame;
+    const model = iso || canvas.showingModel;
+    ctx.globalCompositeOperation = model ? 'screen' : 'lighter';
     for (const source of effects.lightSources) {
       source.locate();
-      source.bloom(ctx, source.intensity(seconds), seconds);
+      const level = levels.get(source.sourceId);
+      if (model) {
+        const exposure = iso?.profile.lamps?.[source.object.id] ?? .6;
+        source.bloom(ctx, (level ?? source.intensity(seconds)) * exposure, seconds, true);
+      } else source.bloom(ctx, level ?? source.intensity(seconds), seconds, level != null);
     }
     ctx.globalCompositeOperation = 'source-over';
     for (const source of effects.darknessSources) {
@@ -293,14 +302,23 @@ export function installLighting(board) {
     if (type) CONFIG.Canvas.lightAnimations[type] = { label };
   }
   board.lighting = lights;
+  reduced.addEventListener('change', () => board.requestPaint());
   let level = 0, committed, transition;
+  let heldAt, heldDuration = 0;
   const environment = board.environment = {
     get darknessLevel() { return level; },
     get darknessLevelSource() { return levelOf(board.scene); },
     get cycle() { return effects.animateLightSources && !reduced.matches && !document.hidden; },
-    get seconds() { return this.cycle ? performance.now() / 1000 : null; },
-    tick(now) {
-      if (!transition) return this.cycle && (lights.animated || board.weather.animated);
+    get elapsed() { return ((heldAt ?? performance.now()) - heldDuration) / 1000; },
+    get seconds() { return this.cycle ? this.elapsed : null; },
+    tick(now, hold = false) {
+      // Resume the weather and lights at the last visible phase.
+      if (hold) heldAt ??= now;
+      else if (heldAt != null) {
+        heldDuration += now - heldAt;
+        heldAt = undefined;
+      }
+      if (!transition) return !hold && this.cycle && (lights.animated || board.weather.animated);
       transition.tick(now);
       return true;
     },

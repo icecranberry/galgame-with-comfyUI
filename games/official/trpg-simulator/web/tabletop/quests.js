@@ -1,4 +1,6 @@
 import {Hooks,randomID} from './core.js';
+import {atmospheres,finishes} from './scene-effects.js';
+import {paintDestination} from './isometric.js';
 import {showSkillDice} from './dice-tray.js';
 import {regionGeometry} from './region-geometry.js';
 import {position,stateOf,last,pending,validateBranches,resetRoute} from './quest-graph.mjs';
@@ -80,6 +82,7 @@ function finish(stage,token,check,speech) {
   if (door) door.updateSource({ds:1});
   if (light) light.updateSource({hidden:false});
   if (stage.sky!=='keep') scene.updateSource({weather:stage.sky});
+  if ([1,2,3,4,5,6].includes(stage.afterFx)) scene.updateSource({'flags.linshe.fxMode': stage.afterFx === 4 ? 0 : stage.afterFx});
   const record={id:stage.id,name:stage.name,actor:token.name,clue:stage.clue,at:game.time.worldTime,
     check:check?.content,displaySkill:check?.displaySkill};
   if (speech) record.speech=speech;
@@ -91,12 +94,14 @@ function finish(stage,token,check,speech) {
   delete q.assist;
   q.cursor=position(q)+1;
   q.history.push(record);
-  return {record,scene,token,center:scene.regions.get(stage.region).center};
+  return {record,scene,token,center:scene.regions.get(stage.region).center,finish:stage.finish};
 }
 
 // Compare with the pre-write snapshot. A stationary token only advances
 // through an explicit action or a freshly resolved NPC skill check.
 export function onQuestMutation(before,options) {
+  // Placing a token while arranging the map must not consume a quest stage.
+  if (game.linshe.authoring) return;
   const stage=activeStage();
   if (!stage || game.paused) return;
   const old=before.scenes.get(canvas.scene.id);
@@ -136,12 +141,20 @@ export async function announceQuest(event) {
   Hooks.callAll('linsheQuestStage',scene,structuredClone(record));
   await token.object?.movementAnimationPromise;
   if (canvas.scene!==scene || last(route())!==record) return;
-  const showPulse = center && canvas.environment.cycle && !canvas.visibility.active &&
-    Hooks.call('linsheQuestPulse',scene,record.id,{x:center.x,y:center.y});
-  burst=showPulse ? {scene,center,start:performance.now()} : null;
+  const effects = canvas.sceneEffects;
+  const custom = [null,'reveal','echo','focus',null,'bell'][event.finish];
+  const showPulse = center && canvas.environment.cycle && !canvas.visibility.active && !effects.muted &&
+    event.finish !== 4 && !custom && Hooks.call('linsheQuestPulse',scene,record.id,{x:center.x,y:center.y});
+  const themed = showPulse && effects.enabled;
+  const accent = custom || effects.iso.frame?.profile.cues?.[record.id] || (effects.mode === 2 ? 'echo' : 'reveal');
+  const cue = (custom || themed) && effects.play(accent, center);
+  burst=showPulse && !themed ? {scene,center,start:performance.now()} : null;
   canvas.paint();
   if (!record.choices) return ui.notifications.info(record.actor+' · '+record.name+'　'+record.clue,{scene:scene.id});
-  if (canvas.environment.cycle) await new Promise(resolve=>setTimeout(resolve,record.speech ? 1450 : 640));
+  if (canvas.environment.cycle) {
+    const pause = cue?.kind === 'bell' ? Math.min(1600,cue.duration) : 0;
+    await new Promise(resolve=>setTimeout(resolve,Math.max(pause,record.speech ? 1450 : 640)));
+  }
   if (canvas.scene===scene && last(route())===record && !game.paused && !document.hidden) showChoices(route,true);
 }
 async function attempt(stage,t) {
@@ -182,7 +195,9 @@ export function manualAction(stage, onlyToken) {
     const accept=p=>region.testPoint({...p,elevation:member.elevation,level:member.level});
     const path=approachPath(token,region.center,[],{accept});
     if (!path) throw Error('没有找到通路，请检查阻挡或拖动角色靠近目标');
-    if (canvas.environment.cycle) void canvas.framePath(path.points);
+    // framePath snaps without animation under reduced motion. A tall model
+    // viewport may otherwise lose both the pawn and the off-screen target.
+    if (canvas.environment.cycle || canvas.sceneEffects.iso.frame && !document.hidden) void canvas.framePath(path.points);
     for (const end of path.points.slice(1)) {
       if (!active() || game.paused || activeStage()!==stage || canvas.visibility.active || document.hidden) return;
       if (member.object!==token || !canInvestigate(member,stage.skill) || !traversal(token)(token.center,end) ||
@@ -219,6 +234,8 @@ function edit(promptFor,region,existing) {
     ['skill','区域内的条件',Math.max(0,skillNames.indexOf(existing?.skill)),[...skills.values()]],
     ['agent','向指定 AI 托管棋子提供目标',index(agents,existing?.agent),['不指派',...agents.map(t=>t.name)]],
     ['clue','完成后揭示',existing?.clue,'textarea'],
+    ['finish','完成演出',existing?.finish ?? 0,finishes],
+    ['afterFx','完成后场景特效',existing?.afterFx ?? 0,['保持',...atmospheres.slice(1,4),'恢复剧本默认',...atmospheres.slice(5)]],
     ['door','打开指定门（包括上锁的门）',index(doors,existing?.door),list(doors)],
     ['light','点亮已有光源',index(lights,existing?.light),list(lights)],
     ['sky','天气',Math.max(0,skies.indexOf(existing?.sky)),['保持','晴朗','薄雾','流萤','斜雨','飘雪']]
@@ -228,6 +245,7 @@ function edit(promptFor,region,existing) {
     if (!data.name || data.name.length>60 || data.clue.length>400) throw Error('标题限 1–60 字，线索限 400 字');
     const q=(game.preferences[key]??={})['scene:'+scene.id]??={stages:[],history:[]};
     const stage={id:existing?.id ?? randomID(),name:data.name,clue:data.clue,region:regions[data.region].id,
+      finish:data.finish,afterFx:data.afterFx,
       skill:skillNames[data.skill],agent:agents[data.agent-1]?.id,door:doors[data.door-1]?.id,light:lights[data.light-1]?.id,sky:skies[data.sky]};
     if (existing) {
       const pos=q.stages.indexOf(existing);
@@ -242,6 +260,7 @@ const expanded=new Set();
 export function questControls(panel,element,action,promptFor,partyTravel) {
   if (!enabled()) return;
   const scene=canvas.scene,q=route(),stages=q?.stages ?? [],done=q?.history.length ?? 0;
+  if (!game.linshe.creating && !stages.length && !done && !q?.arrival) return;
   const stage=activeStage(),cursor=position(q),row=last(q);
   const {locked,waiting}=stateOf(game.preferences[key],scene.id);
   const destination=waiting && game.scenes.get(row.choice.scene);
@@ -250,7 +269,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
   box.ontoggle=()=>{
     if (box.isConnected) box.open ? expanded.add(scene.id) : expanded.delete(scene.id);
   };
-  let caption=done?'已结束 · '+done:'编排阶段';
+  let caption=done?'已结束 · '+done:game.linshe.creating?'编排阶段':'已抵达';
   if (pending(q)) caption='等待抉择';
   else if (locked) caption='等待前置剧情';
   else if (stage) caption=(cursor+1)+' / '+stages.length+'　'+stage.name;
@@ -258,7 +277,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
   box.append(element('summary','场景任务　'+caption));
   panel.append(box);
   const button=(text,fn)=>action(text,()=>Promise.resolve().then(fn).catch(e=>ui.notifications.warn(e.message)));
-  if (q && !done && !q.arrival) box.append(button(q.requireArrival?'解除前置要求':'要求其他场景分支解锁',()=>game.commit(()=>{
+  if (game.linshe.creating && q && !done && !q.arrival) box.append(button(q.requireArrival?'解除前置要求':'要求其他场景分支解锁',()=>game.commit(()=>{
     if (route()!==q || q.history.length) throw Error('进度已改变');
     q.requireArrival=!q.requireArrival;
   })));
@@ -275,13 +294,13 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
     if (record.choice) line.append(element('small','◆ '+record.choice.label));
     box.append(line);
   }
-  if (pending(q)) box.append(button('决定下一步',()=>showChoices(route)));
-  if (destination && row.travel==='ready') partyTravel(box,destination.id);
-  if (waiting && (row.travel==='away' || !destination)) box.append(button('手动接续本图',()=>game.commit(()=>{
+  if (!game.linshe.creating && pending(q)) box.append(button('决定下一步',()=>showChoices(route)));
+  if (!game.linshe.creating && destination && row.travel==='ready') partyTravel(box,destination.id);
+  if (!game.linshe.creating && waiting && (row.travel==='away' || !destination)) box.append(button('手动接续本图',()=>game.commit(()=>{
     if (route()!==q || last(q)!==row) throw Error('进度已改变');
     row.travel='done';
   })));
-  if (stage) {
+  if (stage && !game.linshe.creating) {
     const region=scene.regions.get(stage.region);
     const tokens=inside(stage);
     const selected=scene.tokens.get(stage.agent) ?? tokens[0] ?? scene.tokens.find(t=>canInvestigate(t,stage.skill));
@@ -309,6 +328,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
       box.append(select,run);
     } else box.append(element('small','将棋子移入高亮区域'));
   }
+  if (!game.linshe.creating) return;
   const editor=element('details',undefined,'quest-editor');
   editor.append(element('summary','编排任务'));
   for (const [i,s] of stages.entries()) {
@@ -333,7 +353,7 @@ export function questControls(panel,element,action,promptFor,partyTravel) {
   if (scene.regions.size) editor.append(button('追加阶段',()=>edit(promptFor,scene.regions.contents[0])));
   else editor.append(element('p','用地图上方「绘图 → 触发区域」拖出范围，再添加任务阶段。'));
   if (done || q?.arrival) editor.append(button('重置进度',async()=>{
-    if (await foundry.applications.api.DialogV2.confirm({window:{title:'重置任务'},content:'清除完成记录并回到第一阶段？保留地图、天气和门灯状态。'}))
+    if (await foundry.applications.api.DialogV2.confirm({window:{title:'重置任务'},content:'清除完成记录并回到第一阶段？保留地图、天气、场景特效和门灯状态。'}))
       await game.commit(()=>{if (route()===q) resetRoute(q);});
   }));
   box.append(editor);
@@ -416,7 +436,9 @@ export function paintQuest(ctx,scale) {
   const stage=activeStage(),region=canvas.scene.regions.get(stage?.region);
   const time=canvas.environment.cycle ? canvas.environment.seconds : 0;
   ctx.save();
-  if (region) {
+  if (region?.center && canvas.sceneEffects.iso.frame && !game.linshe.authoring) {
+    paintDestination(ctx,region,scale,time,canvas.tokens.get(game.linshe.manualToken));
+  } else if (region) {
     const path=regionGeometry(region).path();
     ctx.lineWidth=1.5/scale;
     ctx.fillStyle='#ff792618';
