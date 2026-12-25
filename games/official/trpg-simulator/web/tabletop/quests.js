@@ -17,7 +17,8 @@ export function canInvestigate(token,skill,entry=token?.combatant) {
   if (!token || token.hidden || entry?.hidden || entry?.isDefeated) return false;
   if (game.system.id==='linshe') return game.system.api.canAct(token.actor,skill);
   const system=token.actor?.system;
-  return !!system && !system.outOfAction && (system.attributes?.hp?.value ?? system.hp ?? 1)>0;
+  const hp=system?.attributes?.hp ?? system?.attribs?.hp ?? system?.hp;
+  return !!system && !system.outOfAction && (hp?.value ?? (typeof hp === 'number' ? hp : 1))>0;
 }
 const inside=stage=>Array.from(canvas.scene.regions.get(stage.region)?.tokens ?? []).filter(t=>canInvestigate(t,stage.skill));
 function stageLabel(token,stage) {
@@ -165,11 +166,11 @@ async function attempt(stage,t) {
   announceQuest(event);
 }
 
-export function manualAction(stage) {
+export function manualAction(stage, onlyToken) {
   const scene=canvas.scene, region=scene.regions.get(stage.region);
   if (!region?.center) return;
-  const present=inside(stage);
-  const party=present.length ? present : scene.tokens.filter(t=>canInvestigate(t,stage.skill));
+  const present=inside(stage).filter(t=>!onlyToken || t===onlyToken);
+  const party=present.length ? present : scene.tokens.filter(t=>(!onlyToken || t===onlyToken) && canInvestigate(t,stage.skill));
   const member=party.find(t=>t.object?.controlled) ?? party.find(t=>t.id===stage.agent) ?? party[0];
   if (!member) return {detail:stage.skill ? '没有可进行「'+stage.skill+'」检定的角色' : '没有可行动的角色',label:'等待角色'};
   const rating=stage.skill && investigationDice(member.actor,stage.skill)==='d100' ?

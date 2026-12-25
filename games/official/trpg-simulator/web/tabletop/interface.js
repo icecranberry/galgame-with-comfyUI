@@ -393,6 +393,8 @@ function actors(panel) {
   canvas.investigation.directory(panel);
   const header = element('header', undefined, 'directory-header');
   panel.append(header);
+  const cast = game.linshe.castActor;
+  if (cast) header.append(action('邀请酒馆角色', () => cast(), 'primary'));
   if (game.user.can('ACTOR_CREATE')) header.append(action('新建角色', () => {
     const types = game.documentTypes.Actor || [];
     const fields = [['name', '角色名称'], ['img', '头像素材路径']];
@@ -402,7 +404,7 @@ function actors(panel) {
     })]);
     return promptFor('新建角色', fields, data => Actor.create({ ...data, type: types[data.type ?? 0] || 'investigator',
       system: game.system.id === 'linshe' ? { hp: 10, san: 50, mp: 10 } : {} }));
-  }, 'primary'));
+  }, cast ? '' : 'primary'));
   for (const actor of game.actors) {
     if (!actor.visible) continue;
     const open = action('', () => actor.sheet.render(true), 'actor-entry');
@@ -426,6 +428,7 @@ function actors(panel) {
       await canvas.scene.createEmbeddedDocuments('Token', [token.toObject()]);
     }));
     if (game.user.isGM && !game.linshe.campaign) {
+      if (cast) line.append(action(game.linshe.performer(actor.id) ? '更换扮演者' : '酒馆选角', () => cast(actor.id)));
       const player = game.users.find(user => !user.isGM && user.character === actor);
       const editable = player?.getFlag('linshe', 'editableActor') === actor.id;
       line.append(action(player ? player.name + (editable ? ' · 可编辑' : ' · 只读') : '分配席位', () =>

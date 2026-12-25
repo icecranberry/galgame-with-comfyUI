@@ -175,8 +175,8 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
         expressionSlots: () => standingSlots(db),
         castAssets: () => { assertPermission('bridge:read'); return getTrpgCast(db); },
       } : {}),
-      // Only official games with an explicit finale action may write shared memories.
-      ...(trpg || velvet ? {
+      // A role played at the tabletop belongs exclusively to that save.
+      ...(velvet ? {
         async remember(sessionId, investigators, title, summary) {
           if (!repo.session(id, sessionId)) throw bad('存档不存在', 404);
           const { applyMemoryActions } = await import('../services/memory/memoryRepository.js');
@@ -186,7 +186,7 @@ export function createGameManager(db, { officialDir = OFFICIAL_DIR, communityDir
             if (!character) continue;
             applyMemoryActions({ conversationId: `char_${character.id}`, sourceRawStartId: null, sourceRawEndId: null,
               dedupeKey: `game:${id}:${sessionId}`, actions: [{ action: 'create', memory: { memoryType: 'event', subject: 'character',
-                judgment: `和伙伴们游玩了桌游／剧本杀《${title}》。这是虚构游戏经历，不能当作现实遭遇。${summary}`.slice(0, 2000), tags: ['桌游', trpg ? '跑团' : '地产经营', title], importance: 2 } }] });
+                judgment: `和伙伴们游玩了桌游／剧本杀《${title}》。这是虚构游戏经历，不能当作现实遭遇。${summary}`.slice(0, 2000), tags: ['桌游', '地产经营', title], importance: 2 } }] });
           }
         },
       } : {}),

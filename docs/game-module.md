@@ -69,11 +69,11 @@ stop();
 
 官方酒馆与跑团遵循开发指南的[角色姓名匹配](linshe_community_game_guide.md#34-角色姓名匹配)。跑团开局通过 `characterNames` 和 `keeperName` 选择阵容，替补通过 `characterName` 加入。酒馆角色用档案名关联请求、工具回执与存档，角色卡记录其扮演的人物。玩家用自选卡名参加调查。无法按名字唯一识别的角色不出现在候选名单。
 
-`POST /character-draft` 每次为一个席位生成 `{ card, reason }`，分别是可编辑的角色卡和配点思路。传入 `ruleset`、从 0 开始的 `seatIndex` 和剧情的 `scenarioId`，可选 `roleId`。玩家用 `description` 描述人物，队友传 `characterName` 读取人设，可附加描述。桌面短团用 `adventure` 指定 `night-watch` 或 `echo-station`，姓名与剧本席位对应。替补用 `sessionId` 读取本局的规则和剧本，席位传 0，生成前和正式入场时都检查空位与姓名。
+`POST /character-draft` 每次为一个席位生成 `{ card, reason }`，分别是可编辑的角色卡和配点思路。传入 `ruleset`、从 0 开始的 `seatIndex` 和剧情的 `scenarioId`，可选 `roleId`。玩家用 `description` 描述人物，队友传 `characterName` 读取人设，可附加描述。桌面短团用 `adventure` 指定 `night-watch` 或 `echo-station`，`characterName` 与剧本席位对应。另传 `performer` 选择扮演者，可用 `null` 沿用原角、`{ kind: "player" }` 由玩家亲自扮演，或 `{ kind: "character", name }` 指定酒馆角色。`POST /tabletop/create` 按剧本席位顺序传入 `performers` 数组。主持人在桌内选角时，宿主通过带版本号的 `POST /tabletop/world` 同时保存卡片及扮演关系。身份和道具按原始角色编号关联，服务端从酒馆读取人设和立绘。替补用 `sessionId` 读取本局的规则和剧本，席位传 0，生成前和正式入场时都检查空位与姓名。
 
 请求传 `advanced: true` 时额外返回 `preferences`。七版为 `{ profession, skills }`，含职业模板和按优先级从高到低排列的四个技能名。五版为 `{ subclass, feats, spells }`，含子职业名、专长名单与法术名单。前端依据 `GET /catalog` 的 `characterRules.occupations` 和 `characterRules.fifth` 计算配点、筛选与补足能力，玩家可继续修改。
 
-批量车卡按席位依次调用。每次调用都在 SDK 请求选项中传入独立的 `draftRequestId`，格式为 32 位小写十六进制。点击停止或关闭窗口时，播放器通过同路径、同编号的 SDK `DELETE` 消息中止当前请求。草稿只保存在准备窗口，服务器在确认开团或加入队伍时重新校验最终数据。
+AI 车卡只为当前席位生成。每次调用都在 SDK 请求选项中传入独立的 `draftRequestId`，格式为 32 位小写十六进制。点击停止或关闭窗口时，播放器通过同路径、同编号的 SDK `DELETE` 消息中止当前请求。草稿只保存在准备窗口，服务器在确认开团或加入队伍时重新校验最终数据。
 
 `POST /start` 的 `ruleset` 为 `coc7` 或 `dnd5e`，`cards` 按席位顺序传入，玩家参加调查时在首位。整队使用同一套规则，开局后每个调查员的 `build` 记录建卡数据。有人退场时可在空位用 `POST /replacement` 提交同规则的 `card`。自定义剧本可在 `presets.coc7`、`presets.dnd5e` 分别放入最多 12 张公开预设，可选 `roleId` 对应本剧本的一个秘密身份。旧版调用方省略 `ruleset` 与 `cards` 时沿用旧建卡流程。
 
@@ -104,7 +104,7 @@ KP 读取剧本摘要与幕后资料时沿用回合请求的 `medium` 档位，�
 
 玩家检定回执和队友待裁定数据向 KP 提供引擎结论 `outcome`、调查员、技能名和行动理由。KP 根据结论叙述后果。随机表和伤害等可调用 `roll_dice`，支持 1–6 颗 D3、D4、D6、D8、D10、D12、D20 或 D100，返回每颗骰值和合计。
 
-HP 或 SAN 为零自动退场，允许引入新角色替补或结团。结团记忆默认不写入；用户勾选后以明确的“虚构桌游／剧本杀经历”保存，并按存档去重。
+HP 或 SAN 为零自动退场，允许引入新角色替补或结团。跑团经历只在本局保存。结团后可回顾结尾，跑团插件没有主系统记忆写入能力，旧客户端发送的 `writeMemory` 也会被忽略。
 
 模组可用 `scenario.rules` 声明队伍道具、关键动作及结局。公开发放关联线索会登记道具，关键动作可要求场景、已得线索、持有道具、前置动作或场内成功检定。引擎负责消耗道具、发放新道具、扣减状态和锁定达成结局。有结构化规则时，`/finish` 需要已达成结局，或显式传 `abandon: true` 提前收团。存档沿用开团时记录的剧本快照，未定义结构化规则的模组按原文进行自由裁决。
 
@@ -130,4 +130,4 @@ HP 或 SAN 为零自动退场，允许引入新角色替补或结团。结团记
 
 ## 验证范围
 
-开发验证使用隔离 SQLite、临时安装目录和确定性 LLM/生图桩，覆盖导入、权限、存档、插件异常、两种模式、发言断点、私密上下文、退场、幕间摘要及浏览器 SDK 流程。HO 集成验证检查目录、导入草稿、双模式分配、读档以及实际交给 KP 和各 AI 调查员的提示词内容。此前使用真实模型走完旧版古宅和列车模组，验证了断线续跑时骰值及扣减只结算一次。ComfyUI/NovelAI 连通和写入长期记忆仍待专门联调。
+开发验证使用隔离 SQLite、临时安装目录和确定性 LLM/生图桩，覆盖导入、权限、存档、插件异常、两种模式、发言断点、私密上下文、退场、幕间摘要及浏览器 SDK 流程。HO 集成验证检查目录、导入草稿、双模式分配、读档以及实际交给 KP 和各 AI 调查员的提示词内容。此前使用真实模型走完旧版古宅和列车模组，验证了断线续跑时骰值及扣减只结算一次。ComfyUI/NovelAI 连通仍待专门联调。

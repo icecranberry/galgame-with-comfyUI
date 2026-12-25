@@ -1,18 +1,21 @@
 import { paintCoast } from './coast.js';
 
 const id = 'echo-station';
+// Read names when a clue is revealed, including after a mid-game recast.
+export const reporterName = () => game.actors.get('stationReporter1')?.name || '寄信人';
+const operatorName = () => game.actors.get('stationOperator1')?.name || '同行者';
 const endings = {
   past: {
     title: '寄给过去', caption: '零点十三分 · 七年前的月台',
-    text: '邮筒里传来小女孩的笑声。许宁摊开手，掌心多了一张写着「收到啦」的车票。',
-    bench: '长椅底下刻着两道身高线。矮的那道旁边，刚刚添了一个歪歪扭扭的「宁」字。',
-    clock: '分针停在十三分。秒针走了整整一圈，小女孩牵着父亲的手，从钟面的倒影里跑过去了。',
+    get text() { return `邮筒里传来孩子的笑声。${reporterName()}摊开手，掌心多了一张写着「收到啦」的车票。`; },
+    get bench() { return `长椅底下刻着两道身高线。矮的那道旁边，刚刚添了一行歪歪扭扭的字：「${reporterName()}」。`; },
+    clock: '分针停在十三分。秒针走了整整一圈，孩子牵着父亲的手，从钟面的倒影里跑过去了。',
   },
   today: {
     title: '留在今天', caption: '清晨五点 · 第一班车以前',
-    text: '许宁把照片收进口袋。最后一班车终于从站前驶过，广播里传来父亲轻快的下班口哨。',
-    bench: '长椅上有两枚湿漉漉的圆印，像是谁刚拿走两瓶汽水。许宁把照片翻过来，在背面写下今天的日期。',
-    clock: '站钟仍指着零点十三分。周遥把它和自己的手表拍进同一张相片，留住了这四小时四十七分。',
+    get text() { return `${reporterName()}把照片收进口袋。最后一班车终于从站前驶过，广播里传来父亲轻快的下班口哨。`; },
+    get bench() { return `长椅上有两枚湿漉漉的圆印，像是谁刚拿走两瓶汽水。${reporterName()}把照片翻过来，在背面写下今天的日期。`; },
+    get clock() { return `站钟仍指着零点十三分。${operatorName()}把它和自己的手表拍进同一张相片，留住了这四小时四十七分。`; },
   },
 };
 export const endingFor = scene => {

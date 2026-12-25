@@ -88,6 +88,7 @@ export function story(panel) {
   } else {
     log.append(element('p', game.actors.size ? '队伍已经抵达。' : '从队伍中创建角色，或从资料中导入冒险。'));
     log.append(action(game.actors.size ? '查看队伍' : '创建角色', () => ui.sidebar.changeTab('actors'), 'folio-link'));
+    if (game.linshe.castActor && !game.actors.size) log.append(action('邀请酒馆角色', () => game.linshe.castActor(), 'folio-link'));
   }
   if (current?.choice?.label) log.append(element('p', '队伍选择 · ' + current.choice.label, 'folio-decision'));
   if (current?.check) log.append(element('small', [current.actor, current.displaySkill, current.check].filter(Boolean).join(' · '), 'folio-result'));
@@ -134,11 +135,20 @@ function renderCompanions(strip) {
     return Number.isFinite(number) ? key.toUpperCase() + ' ' + number : '';
   }).filter(Boolean).join(' · ');
   const face = selected?.document.texture?.src || actor?.img;
-  const signature = JSON.stringify([name,stats,face]);
+  const performer = game.linshe.performer(actor?.id);
+  const discuss = document.querySelector('#discuss');
+  if (discuss) {
+    const guests = visible.filter(token => game.linshe.performer(token.document.actorId)?.kind === 'character');
+    discuss.hidden = !guests.length || canvas.visibility.active;
+    discuss.onclick = () => game.linshe.discuss((guests.includes(selected) ? selected : guests[0]).document.actorId);
+  }
+  const invite = !game.actors.size && game.linshe.castActor;
+  const signature = JSON.stringify([name,stats,face,!!performer,!!invite]);
   if (signature !== leader.dataset.stamp) {
     leader.dataset.stamp = signature;
+    leader.classList.toggle('has-performer', !!performer);
     const text = element('span');
-    text.append(element('strong', name || '队伍'));
+    text.append(element('strong', name || (invite ? '邀请酒馆角色' : '队伍')));
     if (stats) text.append(element('small', stats));
     leader.replaceChildren(actor ? portrait(face,name) : icon('party'), text);
   }
@@ -149,7 +159,8 @@ function renderCompanions(strip) {
     const hp = actor.system.hp ?? actor.system.attributes?.hp ?? actor.system.attribs?.hp;
     const value = typeof hp === 'number' ? hp : hp?.value;
     const text = Number.isFinite(value) ? value + (Number.isFinite(hp?.max) ? ' / ' + hp.max : '') : '';
-    const img = token.document.texture?.src || actor.img;
+    const guest = game.linshe.performer(token.document.actorId);
+    const img = guest?.standing || token.document.texture?.src || actor.img;
     let button = [...strip.children].find(node => node.dataset.id === token.id);
     if (!button) {
       button = action('', () => {
@@ -167,18 +178,23 @@ function renderCompanions(strip) {
     }
     if (strip.children[index] !== button) strip.insertBefore(button, strip.children[index] || null);
     const name = token.name || actor.name;
-    const stamp = JSON.stringify([name, img, text]);
+    const occupation = actor.system.build?.occupation;
+    const stamp = JSON.stringify([name, img, text, !!guest?.standing, guest?.kind, occupation]);
     if (button.dataset.stamp !== stamp) {
       button.dataset.stamp = stamp;
       const detail = element('span');
       detail.append(element('strong', name));
+      if (occupation || guest?.kind) detail.append(element('small', occupation || (guest.kind === 'player' ? '自己扮演' : '酒馆角色')));
       if (text) {
         const life = element('small', text);
         life.prepend(icon('heart'));
         life.setAttribute('aria-label', '生命 ' + text);
         detail.append(life);
       }
-      button.replaceChildren(portrait(img,name), detail);
+      button.classList.toggle('has-performer', !!guest);
+      const figure = portrait(img,name);
+      if (guest?.standing) figure.classList.add('standing');
+      button.replaceChildren(figure, detail);
     }
     button.title = (token.controlled ? '查看角色卡 · ' : '选择 · ') + name;
     button.setAttribute('aria-pressed', String(token.controlled || token === selected));
@@ -208,6 +224,13 @@ export function mountFolio() {
   bag.append('物品');
   clues.append('线索');
   mapActions.prepend(bag, clues);
+  if (game.linshe.discuss) {
+    const discuss = iconButton('chat', '和队友商量');
+    discuss.append('商量');
+    discuss.id = 'discuss';
+    discuss.hidden = true;
+    mapActions.insertBefore(discuss, toggle);
+  }
   toggle.classList.add('folio-tool');
 
   const tools = iconButton('tools','地图工具');
@@ -248,7 +271,10 @@ export function mountFolio() {
   const leader = document.querySelector('#leader');
   drawer(leader, strip);
   const openRoster = leader.onclick;
-  leader.onclick = () => strip.hidden ? ui.sidebar.changeTab('actors') : openRoster();
+  leader.onclick = () => {
+    if (strip.hidden && !game.actors.size && game.linshe.castActor) return game.linshe.castActor();
+    return strip.hidden ? ui.sidebar.changeTab('actors') : openRoster();
+  };
   const roll = action('掷骰', () => {
     ui.sidebar.changeTab('chat');
     document.querySelector('#chat-message').focus();

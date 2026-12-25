@@ -169,10 +169,10 @@
       status.textContent = startingInLobby ? '正在准备开局…' : isThinking() ? '正在推演…' : busy && !starting ? '正在整理线索…' : '';
     }
   }
-  let disposePartySetup;
+  let disposeDialog;
   function modal(title, content, wide = false) {
-    disposePartySetup?.();
-    disposePartySetup = undefined;
+    disposeDialog?.();
+    disposeDialog = undefined;
     delete dialog.dataset.imageCollection;
     const switching = dialog.open;
     if (!switching) dialog.dataset.returnFocus = document.activeElement?.id || '';
@@ -189,8 +189,8 @@
   }
   function closeModal() {
     if (!dialog.open || dialog.classList.contains('closing')) return;
-    disposePartySetup?.();
-    disposePartySetup = undefined;
+    disposeDialog?.();
+    disposeDialog = undefined;
     dialog.classList.add('closing');
     setTimeout(() => {
       dialog.close();
@@ -243,11 +243,11 @@
   }
   function mapHelp() {
     modal('地图玩法', `<dl class="lobby-rules">
-      <div><dt>第一次玩</dt><dd>点橙色的《回声站》新手票。跟着提示选择调查员、掷骰找线索，最后决定一封信的去向。随时返回都能接着玩。</dd></div>
-      <div><dt>选一个冒险，点「快速开团」</dt><dd>一个人就能操作整支队伍。角色卡和骰子规则已经配好，想换一套可以选「自选角色与规则」。</dd></div>
+      <div><dt>第一次玩</dt><dd>点橙色的《回声站》新手票，确认开团后跟着提示选择调查员、掷骰找线索，最后决定一封信的去向。</dd></div>
+      <div><dt>和酒馆角色一起跑团</dt><dd>点「开团准备」，选中剧本身份，再点「酒馆选角」或「自己扮演」。想用原班人马，保留预设点「确认开团」即可。进地图后点「商量」听队友的想法。</dd></div>
       ${view.mapAdventures.map(item => `<div><dt>${item.title}</dt><dd>${item.first}</dd></div>`).join('')}
       <div><dt>怎么看骰子？</dt><dd>D20 是二十面骰，加上角色的能力加值后，点数越高越好。D100 是百分骰，点数不超过技能值就算成功。游戏会自动计算结果。</dd></div>
-      <div><dt>下次接着玩</dt><dd>返回地图大厅，在「继续冒险」里打开存档。再次快速开团会另建存档。</dd></div>
+      <div><dt>下次接着玩</dt><dd>返回地图大厅，在「继续冒险」里打开存档。新手局也可以点「继续新手局」。</dd></div>
     </dl>`);
   }
   async function worldTools(rulesOnly, systemId = 'linshe') {
@@ -291,6 +291,69 @@
       ${seats.map(seat => button('world-open', esc(seat.name), 'quiet-action', `data-id="${esc(sessionId)}" data-seat="${esc(seat.id)}" data-network`)).join('')}
       ${seats.length ? '' : '<p>还没有玩家席位。点「继续」以守秘人身份进入，再到角色面板分配席位。</p>'}
       ${button('world-back', '返回地图大厅', 'quiet-action')}</div>`);
+  }
+  async function castingTools() {
+    const [{ castingRoster, choosePerformer, performerChoice }] = await Promise.all([
+      import(new URL('./casting.js', document.baseURI).href), refreshCastAssets(),
+    ]);
+    return { roster: castingRoster(view, lobbyData().characters, castAssets), choosePerformer, performerChoice };
+  }
+  async function castAtTable(sessionId, read, payload) {
+    const [latest, { roster, choosePerformer, performerChoice }] = await Promise.all([read(), castingTools()]);
+    const { revision, performers = [] } = latest;
+    const world = latest.world || payload.seed;
+    if (dialog.open || payload.revision !== revision || !world) throw new Error('桌面已变化，请重新选角');
+    const { actorId } = payload;
+    const actor = actorId && world.collections.actors?.find(entry => entry._id === actorId);
+    if (actorId && !actor) throw new Error('请重新选择剧本角色');
+    const current = performers.find(p => p.actorId === actorId);
+    const role = current?.role || actor?.system?.build?.occupation || actor?.name;
+    const types = Array.isArray(payload.types) ? payload.types.slice(0, 100).filter(t => typeof t?.id === 'string' && /^[\w-]{1,80}$/.test(t.id)) : [];
+    modal(actor ? `谁来扮演「${role}」` : '从酒馆邀请角色', `<div class="party-setup table-casting">
+      ${actor ? '' : `<div class="setup-import"><label>本局身份<input data-new-role maxlength="60" placeholder="留空使用原名"></label>
+        ${types.length > 1 ? `<label>角色类型<select data-new-type>${types.map(t => `<option value="${esc(t.id)}" ${t.id === 'character' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>` : ''}</div>`}
+      <div class="casting"></div>
+      <p>${current ? '更换或解除扮演会清空这位角色的行动笔记和商量记录，保留角色卡和剧情进度。' : '角色经历只保留在本局。开启 AI 托管后，酒馆角色会在遭遇中自主行动。'}</p></div>`, true);
+    dialog.querySelector('.eyebrow').textContent = latest.title;
+    let casting;
+    await new Promise(resolve => {
+      dialog.addEventListener('close', resolve, { once: true });
+      choosePerformer(dialog.querySelector('.casting'), {
+        roster, role, current, taken: performers.filter(p => p !== current), esc, avatar: view.avatar,
+        resetLabel: '解除扮演', cancel: closeModal,
+        apply(person, event) {
+          if (!event.isTrusted || dialog.classList.contains('closing')) return;
+          casting = { actorId, performer: performerChoice(person), role: dialog.querySelector('[data-new-role]')?.value,
+            type: dialog.querySelector('[data-new-type]')?.value || types[0]?.id || 'investigator' };
+          closeModal();
+        },
+      });
+    });
+    if (!casting) return null;
+    return post('/tabletop/world', { sessionId, userId: 'local', world, revision, operationId: newOperationId(), casting });
+  }
+  async function talkAtTable(sessionId, { actorId, sceneId, revision }) {
+    const [data, { companionConversation }] = await Promise.all([
+      sdk.ext.request(`/tabletop/companions?sessionId=${encodeURIComponent(sessionId)}&sceneId=${encodeURIComponent(sceneId)}`),
+      import(new URL('./casting.js', document.baseURI).href),
+    ]);
+    if (dialog.open || revision !== data.revision) throw new Error('桌面已变化，请重新选择');
+    if (!data.guests.length) throw new Error('请先将酒馆角色放上地图');
+    modal('和队友商量', '<div class="party-setup"></div>', true);
+    dialog.querySelector('.eyebrow').textContent = data.scene;
+    let npcRequestId;
+    const endpoint = '/tabletop/npc-turn';
+    disposeDialog = companionConversation(dialog.querySelector('.party-setup'), {
+      guests: data.guests, actorId, avatar: view.avatar, esc, notice,
+      send(id, question) {
+        dialog.querySelector('.drawer-notice').hidden = true;
+        npcRequestId = newOperationId();
+        return sdk.ext.request(endpoint, { method: 'POST', npcRequestId,
+          body: { sessionId, revision, consult: { actorId: id, sceneId, question } } });
+      },
+      cancel: () => sdk.ext.request(endpoint, { method: 'DELETE', npcRequestId }).catch(() => {}),
+    });
+    await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
   }
   async function openWorld(sessionId, userId = 'local', safeMode = false) {
     const read = () => sdk.ext.request(`/tabletop/world?sessionId=${encodeURIComponent(sessionId)}&userId=${encodeURIComponent(userId)}`);
@@ -410,7 +473,7 @@
       const {installIllustration}=await import(new URL('./world-illustration.js',document.baseURI).href);
       installIllustration(panel,port1,sdk,sessionId,read);
     }
-    if (canHost && ['linshe','dnd5e'].includes(initial.system)) {
+    if (canHost) {
       const toggle=document.createElement('button');
       toggle.className='npc-toggle';
       toggle.textContent='AI 托管 · 关';
@@ -438,6 +501,16 @@
       try {
         let result;
         if (method === 'read') result = await read();
+        // Only the official parent can approve a cast change. A package's
+        // regular write payload cannot pass a roster, persona or binding.
+        else if (['castActor','discuss'].includes(method) && canHost && !writing && !drafting && !npcRequest && !keeper?.busy) {
+          drafting = true;
+          try {
+            if (method === 'castActor') result = await castAtTable(sessionId, read, payload);
+            else { await talkAtTable(sessionId, payload); result = true; }
+          }
+          finally { drafting = false; }
+        }
         else if (method === 'finishGuide' && guided && !writing) {
           port1.postMessage({ id, result: true });
           closeWorld(false, payload?.story === true);
@@ -445,7 +518,7 @@
         }
         else if (method==='npcDecision') {
           if (!npcEnabled) throw new Error('请先打开顶部的 AI 托管');
-          if (npcRequest || document.hidden || !payload?.decisionId) throw new Error('当前无法发起 AI 行动');
+          if (npcRequest || drafting || document.hidden || !payload?.decisionId) throw new Error('当前无法发起 AI 行动');
           // Only this world knows the host request id. The tabletop can
           // cancel its own outstanding decision through this port only.
           const current=npcRequest={id:newOperationId(),decisionId:payload.decisionId};
@@ -700,7 +773,7 @@
     const { characterSetup } = await import(new URL('./character-setup.js', document.baseURI).href);
     modal(options.fixedRule ? '替补角色卡' : '开团准备', '<div class="party-setup"></div>', true);
     dialog.querySelector('.eyebrow').textContent = scenario.meta.title;
-    disposePartySetup = characterSetup(dialog.querySelector('.party-setup'), {
+    disposeDialog = characterSetup(dialog.querySelector('.party-setup'), {
       scenario, seats, sdk, esc, newOperationId, rules: catalog.characterRules, ...options,
       submit: data => work(() => launch(data), options.fixedRule ? 'replacement' : 'start'),
     });
@@ -739,24 +812,34 @@
     if (!canStart) return;
     const seats = selected.map(name => ({ name }));
     if (mode === 'investigator') seats.unshift({ name: castAssets.player.name, player: true });
+    const { castingRoster } = await import(new URL('./casting.js', document.baseURI).href);
+    const roster = castingRoster(view, lobbyData().characters, castAssets)
+      .filter(p => mode === 'keeper' || p.name !== keeperName);
     await prepareParty(scenario, seats, async selection => {
-      state = await post('/start', { mode, characterNames: selected, scenarioId: scenario.id, keeperName, ...selection });
+      const characterNames = seats.filter(seat => !seat.player).map(seat => seat.name);
+      state = await post('/start', { mode, characterNames, scenarioId: scenario.id, keeperName, ...selection });
+      lineups[mode] = characterNames;
       draft = '';
       closeModal();
       render();
-    }, { keeperName: mode === 'investigator' ? keeperName : '你' });
+    }, { keeperName: mode === 'investigator' ? keeperName : '你', roster, avatar: view.avatar });
   }
-  async function startAdventure(adventure, quick, guide = false) {
+  async function startAdventure(adventure, guide = false) {
     const { title, ruleset } = view.mapAdventures.find(item => item.id === adventure);
     const { presetCards } = await import(new URL('./card-presets.js', document.baseURI).href);
     const scenario = { id: adventure, meta: { title } };
     const cards = presetCards(scenario, ruleset);
+    const seats = cards.map(({ name: original }) => ({
+      original, name: catalog.adventureNames?.[adventure]?.[original] || original,
+    }));
     const launch = async selection => {
       const result = await post('/tabletop/create', { title, system: 'linshe', adventure, guide, ...selection });
       await openWorld(result.sessionId);
     };
-    if (quick) return launch({ cards, ruleset });
-    await prepareParty(scenario, cards.map(({ name }) => ({ name })), launch, { adventure: true, initialRule: ruleset });
+    if (guide) return launch({ cards, ruleset });
+    const { roster } = await castingTools();
+    await prepareParty(scenario, seats, launch,
+      { adventure: true, initialRule: ruleset, roster, avatar: view.avatar });
   }
   async function introduceReplacement() {
     const characterName = replacementName;
@@ -1565,7 +1648,11 @@
     if (action === 'images') { modal('场景印相', view.imageCollection(state)); dialog.dataset.imageCollection = 'true'; return; }
     if (action === 'finish-dialog') {
       const abandon = state.rulesEnabled && !state.outcome && !state.ended;
-      modal(state.outcome?.label || (abandon ? '提前收团' : '让这场调查落幕'), `<label for="ending">这一局的结尾</label><textarea id="ending" rows="4" maxlength="1000" placeholder="留下最后一句话…">${esc(state.ended ? state.publicLog.at(-1)?.dialogue : state.proposedEnding)}</textarea><label class="checkbox-label"><input id="write-memory" type="checkbox" ${state.memoryWritten ? 'checked disabled' : ''}>作为“桌游／剧本杀回忆”写入角色长期记忆</label><div class="dialog-footer">${button('finish', state.ended ? '保存回忆' : abandon ? '确认提前收团' : '封存这份卷宗', 'primary', `data-network data-abandon="${abandon}"`)}</div>`);
+      const ending = state.ended ? state.publicLog.findLast(line => line.kind === 'ending')?.dialogue : state.proposedEnding;
+      modal(state.outcome?.label || (state.ended ? '结团回顾' : abandon ? '提前收团' : '让这场调查落幕'), `<label for="ending">这一局的结尾</label>
+        <textarea id="ending" rows="4" maxlength="1000" placeholder="留下最后一句话…" ${state.ended ? 'readonly' : ''}>${esc(ending)}</textarea>
+        <p class="field-note">这段经历只保留在本局存档中。</p>
+        <div class="dialog-footer">${state.ended ? button('close', '合上卷宗', 'primary') : button('finish', abandon ? '确认提前收团' : '封存这份卷宗', 'primary', `data-network data-abandon="${abandon}"`)}</div>`);
       return;
     }
     if (action === 'delete-save') { modal('删除存档', '<p class="empty-copy">这份存档及其旧版图片将一并删除。相册中的成片仍可查看。</p><div class="dialog-footer">' + button('confirm-delete', '删除存档', 'danger', `data-id="${esc(el.dataset.id)}" data-network`) + '</div>'); return; }
@@ -1666,9 +1753,14 @@
             ${button('world-confirm-delete','永久删除','danger',`data-id="${esc(el.dataset.id)}" data-network`)}</div>`);
           break;
         case 'world-confirm-delete': await sdk.save.delete(el.dataset.id); await chooseWorld(); break;
-        case 'first-game': await startAdventure('echo-station', true, true); break;
-        case 'world-quick': await startAdventure(el.dataset.id, true); break;
-        case 'world-custom': await startAdventure(el.dataset.id, false); break;
+        case 'first-game':
+          modal('新手局准备', `<dl class="lobby-rules">
+            <div><dt>回声站 · 零点来信</dt><dd>你将操控许宁和周遥，跟随引导调查车站，决定一封信的去向。</dd></div>
+            <div><dt>克苏鲁的呼唤 · 第七版</dt><dd>已备好两张调查员卡。掷百分骰时，点数越小越好。</dd></div>
+          </dl><div class="dialog-footer">${button('confirm-first-game', '确认开团', 'primary', 'data-network')}</div>`);
+          break;
+        case 'confirm-first-game': await startAdventure('echo-station', true); break;
+        case 'world-custom': await startAdventure(el.dataset.id); break;
         case 'start': await startSelectedScenario(); break;
         case 'load': {
           const [savedState] = await Promise.all([readState(el.dataset.id), refreshCastAssets()]);
@@ -1752,7 +1844,7 @@
           render();
           break;
         }
-        case 'finish': state = await post('/finish', { ending: document.getElementById('ending').value, writeMemory: document.getElementById('write-memory').checked, abandon: el.dataset.abandon === 'true' }); closeModal(); render(); break;
+        case 'finish': state = await post('/finish', { ending: document.getElementById('ending').value, abandon: el.dataset.abandon === 'true' }); closeModal(); render(); break;
       }
     }, action);
   });

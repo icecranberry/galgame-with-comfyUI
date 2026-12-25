@@ -632,7 +632,7 @@
     const rendered = logs(state, state.publicLog.filter(log => !ui.pendingRolls.has(log.id)),
       { interactive: true, pendingRolls: ui.pendingRolls });
     const extraRolls = ui.rolls.filter(roll => !state.publicLog.some(log => log.id === roll.logId));
-    return `<main class="table narrative-table ${ui.entering ? 'is-entering' : ''}"><section class="visual-stage" aria-label="场景与人物">${ui.previousBackground ? `<div class="stage-backdrop has-image" style="--scene:url('${image(ui.previousBackground)}')"></div>` : ''}<div class="stage-backdrop ${background ? 'has-image' : ''} ${ui.backgroundChanged ? 'is-new-background' : ''}" ${background ? `style="--scene:url('${image(background.url)}')"` : ''}></div><div class="stage-grain" aria-hidden="true"></div><div class="stage-vignette" aria-hidden="true"></div>${button('lobby', '← 主页', 'stage-link stage-exit', 'data-network')}<header class="stage-navigation"><span class="mode-badge">${state.mode === 'keeper' ? '守秘人视角' : '调查员视角'}<i></i>第 ${state.round + 1} 轮</span><div>${button('finish-dialog', state.ended ? '结团回忆' : '结团', 'stage-link', 'data-network')}</div></header><section class="hud" aria-label="调查员状态">${hud(state)}</section><div class="stage-cast"><div class="stage-line" hidden><strong></strong><p></p></div></div><div class="stage-caption"><span class="eyebrow">${esc(state.title)}</span><h2>${esc(state.scene.name)}</h2><span class="stage-caption-rule"></span></div>${state.ended ? '<span class="ended-stamp">本局落幕</span>' : ''}</section><aside class="narrative-column"><header class="story-heading"><span class="eyebrow">${esc(state.title)}</span><h1>${esc(state.scene.name)}</h1><div class="story-heading-rule"><span></span><i>✦</i><span></span></div></header><nav class="story-tabs" role="tablist" aria-label="调查桌">${tabs.map(tab => button('tab', tab.label, ui.tab === tab.id ? 'is-active' : '', `data-tab="${tab.id}" id="tab-${tab.id}" role="tab" aria-selected="${ui.tab === tab.id}" aria-controls="panel-${tab.id}" tabindex="${ui.tab === tab.id ? 0 : -1}"`)).join('')}</nav><div class="story-scroll" id="story-scroll"><section id="panel-narrative" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-narrative" ${ui.tab === 'narrative' ? '' : 'hidden'}><div class="transcript" id="transcript" aria-label="本幕叙事">${rendered}${extraRolls.map(roll => rollCard(roll)).join('')}</div></section>${state.mode === 'keeper' ? `<section id="panel-keeper" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-keeper" ${ui.tab === 'keeper' ? '' : 'hidden'}>${consoleMarkup(state, ui)}</section>` : ''}<section id="panel-clues" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-clues" ${ui.tab === 'clues' ? '' : 'hidden'}>${backpack(state, ui)}</section>${hoPanel}<section id="panel-cards" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-cards" ${ui.tab === 'cards' ? '' : 'hidden'}>${cards(state)}</section></div><div class="story-utilities">${button('history', '往日记录', 'quiet-action')}${button('images', '场景印相', 'quiet-action')}</div>${composer(state, ui)}</aside></main>`;
+    return `<main class="table narrative-table ${ui.entering ? 'is-entering' : ''}"><section class="visual-stage" aria-label="场景与人物">${ui.previousBackground ? `<div class="stage-backdrop has-image" style="--scene:url('${image(ui.previousBackground)}')"></div>` : ''}<div class="stage-backdrop ${background ? 'has-image' : ''} ${ui.backgroundChanged ? 'is-new-background' : ''}" ${background ? `style="--scene:url('${image(background.url)}')"` : ''}></div><div class="stage-grain" aria-hidden="true"></div><div class="stage-vignette" aria-hidden="true"></div>${button('lobby', '← 主页', 'stage-link stage-exit', 'data-network')}<header class="stage-navigation"><span class="mode-badge">${state.mode === 'keeper' ? '守秘人视角' : '调查员视角'}<i></i>第 ${state.round + 1} 轮</span><div>${button('finish-dialog', state.ended ? '结团回顾' : '结团', 'stage-link', 'data-network')}</div></header><section class="hud" aria-label="调查员状态">${hud(state)}</section><div class="stage-cast"><div class="stage-line" hidden><strong></strong><p></p></div></div><div class="stage-caption"><span class="eyebrow">${esc(state.title)}</span><h2>${esc(state.scene.name)}</h2><span class="stage-caption-rule"></span></div>${state.ended ? '<span class="ended-stamp">本局落幕</span>' : ''}</section><aside class="narrative-column"><header class="story-heading"><span class="eyebrow">${esc(state.title)}</span><h1>${esc(state.scene.name)}</h1><div class="story-heading-rule"><span></span><i>✦</i><span></span></div></header><nav class="story-tabs" role="tablist" aria-label="调查桌">${tabs.map(tab => button('tab', tab.label, ui.tab === tab.id ? 'is-active' : '', `data-tab="${tab.id}" id="tab-${tab.id}" role="tab" aria-selected="${ui.tab === tab.id}" aria-controls="panel-${tab.id}" tabindex="${ui.tab === tab.id ? 0 : -1}"`)).join('')}</nav><div class="story-scroll" id="story-scroll"><section id="panel-narrative" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-narrative" ${ui.tab === 'narrative' ? '' : 'hidden'}><div class="transcript" id="transcript" aria-label="本幕叙事">${rendered}${extraRolls.map(roll => rollCard(roll)).join('')}</div></section>${state.mode === 'keeper' ? `<section id="panel-keeper" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-keeper" ${ui.tab === 'keeper' ? '' : 'hidden'}>${consoleMarkup(state, ui)}</section>` : ''}<section id="panel-clues" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-clues" ${ui.tab === 'clues' ? '' : 'hidden'}>${backpack(state, ui)}</section>${hoPanel}<section id="panel-cards" class="story-panel ${ui.tabChanged ? 'is-switching' : ''}" role="tabpanel" aria-labelledby="tab-cards" ${ui.tab === 'cards' ? '' : 'hidden'}>${cards(state)}</section></div><div class="story-utilities">${button('history', '往日记录', 'quiet-action')}${button('images', '场景印相', 'quiet-action')}</div>${composer(state, ui)}</aside></main>`;
   }
   const lobbyIcons = {
     book: '<path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15M5 9l4 .5m-4 3 4 .5m6-3.5 4-.5"/>',
@@ -822,7 +822,7 @@
   const mapAdventures = [
     { id: 'night-watch', title: '夜巡 · 倒流的星河', ruleset: 'dnd5e', format: '双地图 · 三种结局',
       hook: '末班船已经失踪七天。<br>今夜，河上的星光突然开始往上游走。',
-      first: '点「走近目标」，守望者会自己走到石阶旁。再按提示掷骰，听清铃声。' },
+      first: '点「走近目标」，选中的角色会自己走到石阶旁。再按提示掷骰，听清铃声。' },
     { id: 'echo-station', title: '回声站 · 零点来信', ruleset: 'coc7', format: '短篇 · 双结局',
       hook: '停运七年的车站响起电话。<br>已故的父亲托你在零点十三分前寄一封信。',
       first: '点「开左门」，再点「走近目标」前往售票窗。到达后点「调查」。' },
@@ -844,21 +844,21 @@
   function firstGameTicket(run) {
     const label = !run ? '开始第一局' : run.ended ? '重玩新手局' : '继续新手局';
     const detail = !run ? '单人引导 · 自带调查员' : run.ended ? '另开一局，保留原进度' : '接着上次的进度调查';
-    return button('first-game', `<span><strong>${label} ${icon('forward')}</strong>
+    const resume = run && !run.ended;
+    return button(resume ? 'world-open' : 'first-game', `<span><strong>${label} ${icon('forward')}</strong>
       <small>回声站 · ${detail}</small></span><i aria-hidden="true">${icon('map')}</i>`,
-      'first-game-ticket', 'data-network');
+      'first-game-ticket', resume ? `data-id="${esc(run.sessionId)}" data-network` : 'data-network aria-haspopup="dialog"');
   }
   function mapLobby(worlds, firstGame) {
     const adventure = ({ id, title, hook, ruleset, format }, index) => {
-      const attributes = `data-id="${id}" data-network`;
       return `<article class="adventure-sheet ${id}" aria-labelledby="title-${id}">
         <div class="adventure-art"><span>NO. ${sceneNumber(index)}</span></div>
         <div class="adventure-copy">
           <div class="adventure-format"><span>${format}</span><b>${ruleset === 'dnd5e' ? 'D20' : 'D100'}</b></div>
           <h2 id="title-${id}">${title}</h2><p>${hook}</p>
           <div class="adventure-actions">
-            ${button('world-quick', `快速开团 ${icon('forward')}`, 'map-start', `${attributes} aria-label="快速开团 · ${title}"`)}
-            ${button('world-custom', '自选角色与规则', 'map-custom', `${attributes} id="custom-${id}" aria-label="自选角色与规则 · ${title}"`)}
+            ${button('world-custom', `开团准备 ${icon('forward')}`, 'map-start',
+              `id="custom-${id}" data-id="${id}" data-network aria-haspopup="dialog" aria-label="开团准备 · ${title}"`)}
           </div>
         </div>
       </article>`;

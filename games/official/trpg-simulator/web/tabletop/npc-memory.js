@@ -12,8 +12,11 @@ export function history(token) {
 }
 
 export function startingPolicy(token) {
+  const guest = game.linshe.performer?.(token.actorId);
+  if (guest?.kind === 'player') return;
   const record=history(token);
   if (record?.ai) return {mode:'ai',steps:record.steps,personality:record.personality,target:''};
+  if (!record && guest?.kind === 'character') return {mode:'ai',steps:4,personality:'',target:''};
 }
 
 function normalize(token, step) {

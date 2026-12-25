@@ -10,7 +10,10 @@ import { neighbours,traversal,paintPath,approachPath } from './navigation.js';
 
 const modes={follow:'跟随',avoid:'避让',guard:'护卫'};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const policy=entry=>entry.getFlag('linshe','npc');
+const performer=entry=>game.linshe.performer?.(entry?.token?.actorId);
+const supportsPolicy=entry=>performer(entry)?.kind!=='player' &&
+  (['linshe','dnd5e'].includes(game.system.id) || performer(entry)?.kind==='character');
+const policy=entry=>supportsPolicy(entry) ? entry.getFlag('linshe','npc') : undefined;
 const canParticipate=entry=>canInvestigate(entry?.token,undefined,entry);
 import { history } from './npc-memory.js';
 const receipt=entry=>history(entry.token)?.step ?? entry.token?.getFlag('linshe','npcStep');
@@ -89,6 +92,7 @@ let pending;
 let awaitingDecision;
 let exploring;
 let operating=false;
+let waitingForCompanion;
 let aiEpoch=0;
 const turnGuard=Symbol('npcTurnGuard');
 
@@ -109,7 +113,10 @@ function interruptTurns() {
 let bubble;
 function speak(entry,speech) {
   if (!speech) return;
-  bubble={entry,speech,start:performance.now(),turn:game.combat?.combatant};
+  const image=performer(entry)?.standing;
+  const portrait=image && new Image();
+  if (portrait) portrait.src=image;
+  bubble={entry,speech,portrait,start:performance.now(),turn:game.combat?.combatant};
   const active=bubble;
   const tick=()=>{
     if (active!==bubble) return;
@@ -126,7 +133,7 @@ export function drawNpcSpeech(ctx,scale) {
   if (!token?.visible || token.document.parent!==canvas.scene) return;
   const {x,y}=token.displayCenter;
   const elapsed=performance.now()-bubble.start;
-  const fade=canvas.environment.cycle ? Math.max(0,Math.min(1,elapsed/240,(5600-elapsed)/450)) : 1;
+  const fade=canvas.environment.cycle ? Math.max(0,Math.min(1,elapsed/300,(5600-elapsed)/300)) : 1;
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(1/scale,1/scale);
@@ -134,14 +141,18 @@ export function drawNpcSpeech(ctx,scale) {
   ctx.font='bold 15px sans-serif';
   ctx.textAlign='left';
   ctx.textBaseline='alphabetic';
+  const art=bubble.portrait;
+  const hasArt=art?.naturalWidth>0 && art.complete;
+  const inset=hasArt ? 64 : 0;
+  const m=ctx.getTransform();
+  const lineWidth=Math.min(245,ctx.canvas.width/m.a-inset-56);
   const lines=[''];
   for (const ch of bubble.speech) {
-    if (ctx.measureText(lines.at(-1)+ch).width>245) lines.push('');
+    if (ctx.measureText(lines.at(-1)+ch).width>lineWidth) lines.push('');
     lines[lines.length-1]+=ch;
   }
-  const width=Math.max(...lines.map(line=>ctx.measureText(line).width))+34;
-  const height=lines.length*23+22;
-  const m=ctx.getTransform();
+  const width=Math.max(...lines.map(line=>ctx.measureText(line).width))+34+inset;
+  const height=Math.max(lines.length*23+22,hasArt ? 80 : 0);
   const left=Math.max(8-m.e/m.a,Math.min(-width/2,(ctx.canvas.width-m.e)/m.a-width-8));
   const gap=token.h*scale/2+25;
   const above=-height-gap;
@@ -168,7 +179,12 @@ export function drawNpcSpeech(ctx,scale) {
   ctx.lineWidth=1;
   ctx.stroke();
   ctx.fillStyle='#fff0cb';
-  lines.forEach((line,i)=>ctx.fillText(line,17,27+23*i));
+  if (hasArt) {
+    const scale=Math.min(inset/art.naturalWidth, (height-5)/art.naturalHeight);
+    const w=art.naturalWidth*scale,h=art.naturalHeight*scale;
+    ctx.drawImage(art,8+(inset-w)/2,height-h-2,w,h);
+  }
+  lines.forEach((line,i)=>ctx.fillText(line,17+inset,height/2-(lines.length-1)*11.5+5+23*i));
   ctx.restore();
 }
 
@@ -364,8 +380,28 @@ async function run(combat,entry,continueTurn=()=>true) {
   }
 }
 
+// The caller may be in the 1.8 s pause between automatic turns. Stop the
+// queued advance, but let a current decision, roll or save finish first.
+function pauseIfRequested() {
+  if (!waitingForCompanion || pending || awaitingDecision || exploring?.advancing || operating) return;
+  const resume=waitingForCompanion;
+  waitingForCompanion=null;
+  interruptTurns();
+  resume();
+}
+
 export function installNpcTurns() {
-  if (game.linshe.campaign || game.linshe.safeMode || !game.user.isGM || !['linshe','dnd5e'].includes(game.system.id)) return;
+  if (!game.linshe.npcDecision || !game.user.isGM) return;
+  game.linshe.pauseForCompanion = async () => {
+    if (waitingForCompanion) return false;
+    const scene=canvas.scene;
+    await new Promise(resolve=>{
+      waitingForCompanion=resolve;
+      pauseIfRequested();
+      if (waitingForCompanion) ui.notifications.info('完成当前行动后暂停，稍候就能和队友互动');
+    });
+    return canvas.scene===scene && !document.hidden;
+  };
   for (const event of ['linsheNpcToggle','pauseGame','canvasTearDown','linsheWorldSync']) Hooks.on(event,interruptTurns);
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) interruptTurns(); });
   // A queued update can outlive its turn. Recheck inside the document write,
@@ -373,7 +409,7 @@ export function installNpcTurns() {
   Hooks.on('preUpdateToken',(_token,_changes,options)=>options?.[turnGuard]?.());
   Hooks.on('updateCombat',(combat,changes,options,userId)=>{
     if (!exploring && userId===game.userId && !options.remote && options.direction===1 && ('turn' in changes || 'round' in changes))
-      return run(combat,combat.combatant);
+      return run(combat,combat.combatant).finally(pauseIfRequested);
   });
 }
 
@@ -392,36 +428,42 @@ function explorationIssue(stage) {
 
 // Auto-play is local to this window. A revision, scene or seat change while
 // waiting for the model must never advance someone else's turn.
-async function explore(beginEncounter,refresh) {
+async function explore(beginEncounter,refresh,passTurn) {
   if (exploring || pending || awaitingDecision || operating || !game.linshe.npcEnabled) return;
   const scene=canvas.scene;
-  const session=exploring={advancing:!game.combat};
+  const session=exploring={advancing:false};
+  async function advance(fn) {
+    session.advancing=true;
+    try { return await fn(); }
+    finally { session.advancing=false; pauseIfRequested(); }
+  }
   const active=()=>exploring===session && !session.stopped && game.linshe.npcEnabled && !document.hidden &&
     !game.paused && !canvas.visibility.active && canvas.scene===scene;
   try {
     refresh();
-    const combat=game.combat ?? await beginEncounter();
-    session.advancing=false;
+    const combat=game.combat ?? await advance(beginEncounter);
     if (!combat || !active()) return;
+    if (passTurn) {
+      if (combat.combatant!==passTurn || performer(passTurn)?.kind!=='player' || combat.scene!==scene.id) return;
+      await advance(()=>combat.nextTurn());
+    }
     for (let i=0;i<12 && active() && activeStage() && game.combat===combat;i++) {
       const issue=explorationIssue(activeStage());
       if (issue) return ui.notifications.warn(issue);
       const entry=combat.combatant;
       if (!entry || !policy(entry)?.mode) {
-        ui.notifications.info('轮到'+(entry?.name || '未托管角色')+'，已交回手动操作');
+        if (performer(entry)?.kind!=='player') ui.notifications.info('轮到'+(entry?.name || '未托管角色')+'，已交回手动操作');
         return;
       }
       if (!played(entry,combat)) {
         if (!allowed(combat,entry)) return ui.notifications.warn(entry.name+' 无法行动，请在「遭遇」中切换回合');
-        const acted=await run(combat,entry,active);
+        const acted=await run(combat,entry,active).finally(pauseIfRequested);
         if (acted!==true || !active() || !activeStage()) return;
       }
       const revision=game.linshe.worldRevision();
       await new Promise(resolve=>setTimeout(resolve,1800));
       if (!active() || game.combat!==combat || combat.combatant!==entry || revision!==game.linshe.worldRevision()) return;
-      session.advancing=true;
-      await combat.nextTurn();
-      session.advancing=false;
+      await advance(()=>combat.nextTurn());
     }
     if (active() && activeStage()) ui.notifications.info('已探索 12 次行动，随时可以继续');
   } catch(e) { if (exploring===session) ui.notifications.warn(e.message); }
@@ -438,8 +480,10 @@ export function installExploration(beginEncounter) {
   const hud=element('section',undefined,'exploration');
   const copy=element('div'),title=element('strong'),detail=element('span');
   const button=action('');
+  const pass=action('交给队友',null,'pass-turn');
+  pass.hidden=true;
   copy.append(title,detail);
-  hud.append(copy,button);
+  hud.append(copy,button,pass);
   hud.hidden=true;
   document.querySelector('#acting').append(hud);
   async function perform(fn) {
@@ -449,7 +493,7 @@ export function installExploration(beginEncounter) {
     const epoch=aiEpoch;
     try { await fn(()=>epoch===aiEpoch); }
     catch(e) { ui.notifications.warn(e.message,{scene}); }
-    finally { operating=false; refresh(); }
+    finally { operating=false; refresh(); pauseIfRequested(); }
   }
   function refresh() {
     const q=route(),row=last(q),stage=activeStage();
@@ -461,6 +505,7 @@ export function installExploration(beginEncounter) {
     hud.hidden=canvas.visibility.active || !(stage || deciding(q) || dest || ending);
     if (hud.hidden) return;
     delete button.dataset.manual;
+    pass.hidden=true;
     button.disabled=operating;
     if (deciding(q)) {
       title.textContent=row.name;
@@ -483,6 +528,7 @@ export function installExploration(beginEncounter) {
       button.onclick=()=>showEnding(row.choice);
     } else {
       const turn=game.combat?.combatant;
+      const myTurn=game.linshe.npcEnabled && game.combat?.scene===source.id && performer(turn)?.kind==='player';
       title.textContent=stage.name;
       if (exploring?.stopped || !exploring && pending?.committing) {
         detail.textContent=pending ? '正在保存'+pending.entry.name+'的行动' : '正在保存遭遇回合';
@@ -493,21 +539,26 @@ export function installExploration(beginEncounter) {
         detail.textContent=turn ? '第 '+game.combat.round+' 轮 · '+turn.name+' '+phase : '准备出发';
         button.textContent=exploring ? '停止探索' : '停止行动';
         button.onclick=interruptTurns;
-      } else if (game.linshe.npcEnabled && !awaitingDecision) {
+      } else if (game.linshe.npcEnabled && !awaitingDecision && !myTurn) {
         const issue=explorationIssue(stage);
         detail.textContent=issue ?? '遇到抉择时暂停 · 每次最多 12 次行动';
         button.textContent='自动探索';
         button.disabled=operating || game.paused || !!issue;
         button.onclick=()=>explore(beginEncounter,refresh);
       } else {
-        const next=manualAction(stage);
+        const next=manualAction(stage,myTurn ? turn.token : undefined);
         game.linshe.manualToken=next?.member?.id;
         const hint=next?.detail ?? '在「遭遇」中检查区域和行动角色';
-        detail.textContent=awaitingDecision ? '正在取消 AI，可手动操作 · '+hint : hint;
+        detail.textContent=awaitingDecision ? '正在取消 AI，可手动操作 · '+hint : (myTurn ? '轮到你 · ' : '')+hint;
         button.textContent=next?.label ?? '等待角色';
         button.dataset.manual = 'true';
         button.disabled=operating || game.paused || !next?.run;
         button.onclick=()=>perform(next.run);
+        if (myTurn && game.combat.turns.some(other=>policy(other)?.mode)) {
+          pass.hidden=false;
+          pass.disabled=operating || game.paused || !!awaitingDecision;
+          pass.onclick=()=>explore(beginEncounter,refresh,turn);
+        }
       }
     }
   }
@@ -521,7 +572,7 @@ export function drawNpcPath(ctx,scale) {
 }
 
 export function npcControls(panel,combat,entry) {
-  if (game.linshe.campaign || game.linshe.safeMode || !game.user.isGM || !['linshe','dnd5e'].includes(game.system.id) ||
+  if (!game.linshe.npcDecision || !game.user.isGM || !supportsPolicy(entry) ||
       combat.scene!==canvas.scene.id || !canParticipate(entry)) return;
   const config=policy(entry);
   const box=element('details',undefined,'npc-policy');
@@ -541,10 +592,11 @@ export function npcControls(panel,combat,entry) {
     box.append(label);
   }
   const personality=element('textarea');
-  personality.setAttribute('aria-label','角色性格与目标');
+  const guest=performer(entry);
+  personality.setAttribute('aria-label',guest ? '本局补充目标' : '角色性格与目标');
   personality.maxLength=180;
   personality.value=config?.personality || '';
-  personality.placeholder='角色性格与目标，例如谨慎的向导，优先照应受伤的旅人';
+  personality.placeholder=guest ? '补充本局目标，例如优先照应受伤的旅人' : '角色性格与目标，例如谨慎的向导，优先照应受伤的旅人';
   const hint=element('small');
   mode.onchange=()=>{
     const ai=mode.value==='ai';

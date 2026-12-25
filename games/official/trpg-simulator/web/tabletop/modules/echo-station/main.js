@@ -1,4 +1,4 @@
-import { depart, inspectPlatform, platformPanel, platformRecord } from './finale.js';
+import { depart, inspectPlatform, platformPanel, platformRecord, reporterName } from './finale.js';
 import { investigationDice, skillName } from '../../check-rules.js';
 import { approachPath, followApproach } from '../../navigation.js';
 import { mountStationGuide } from './guide.js';
@@ -62,8 +62,10 @@ Hooks.on('linsheDrawAtmosphere', (ctx, scene, seconds) => {
 });
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const locations = [
-  { key: 'ticket', label: '售票窗', door: 'officeDoor', side: '左', skill: '侦查', clue: '车票背后有父亲的笔迹。信封里装着一张合照，照片上的小女孩是七年前的许宁。' },
-  { key: 'radio', label: '广播室', door: 'studioDoor', side: '右', skill: '聆听', clue: '收音机里传来许宁小时候的声音。她在问，爸爸为什么每晚都要等一班不会来的车。' },
+  { key: 'ticket', label: '售票窗', door: 'officeDoor', side: '左', skill: '侦查',
+    get clue() { return `车票背后有父亲的笔迹。信封里装着一张合照，照片上的孩子是七年前的${reporterName()}。`; } },
+  { key: 'radio', label: '广播室', door: 'studioDoor', side: '右', skill: '聆听',
+    get clue() { return `收音机里传来${reporterName()}小时候的声音：“爸爸，为什么每晚都要等一班不会来的车？”`; } },
   { key: 'brief', label: '邮筒' },
 ];
 const platformSites = [{ key: 'bench', label: '长椅' }, { key: 'clock', label: '站钟' }];
@@ -259,7 +261,7 @@ async function investigate(scene, token = investigator(), choice) {
   if (site.skill) return searchRoom(scene, token, site);
   if (!['ticket', 'radio'].every(key => found.includes(key))) return ui.notifications.info('还要调查售票窗和广播室，才能决定这封信的去向。');
   const post = await foundry.applications.api.DialogV2.confirm({ window: { title: '零点十三分' },
-    content: '<p>信封上的收件人是七年前的许宁。寄出这封信，还是把它留在今天？</p>' +
+    content: '<p>信封上的收件人，正是七年前的寄信人。寄出这封信，还是把它留在今天？</p>' +
       (guide?.active ? '<p class="station-decision">这是最后的决定。两种选择都有结局。想再看看线索，可以先关闭窗口。</p>' : ''),
     yes: { label: '寄给过去' }, no: { label: '留在今天', default: !guide?.active } });
   if (post !== null) await depart(scene, post);

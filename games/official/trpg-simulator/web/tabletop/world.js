@@ -74,11 +74,11 @@ export function worldData(initial) {
       actor = { _id: randomID(), type: 'investigator', flags: marker(id) };
       source.actors.push(actor);
     }
-    const { name, avatar, player, ...system } = card;
-    Object.assign(actor, { name, img: avatar, system, ownership: { default: 2, local: player ? 3 : 2 } });
+    const { name, avatar, standing, player, ...system } = card;
+    Object.assign(actor, { name, img: avatar || standing, system, ownership: { default: 2, local: player ? 3 : 2 } });
     if (player) Object.assign(user, { character: actor._id, name });
     if (!scene.tokens.some(token => token.actorId === actor._id)) {
-      scene.tokens.push({ _id: randomID(), actorId: actor._id, name, texture: { src: avatar },
+      scene.tokens.push({ _id: randomID(), actorId: actor._id, name, texture: { src: actor.img },
         actorLink: true, ...startingPoint(index), width: 1, height: 1 });
     }
   });
@@ -295,12 +295,45 @@ export function bindWorld(initial, request) {
     },
   };
   let revision = initial.revision;
+  let performers = initial.performers || [];
+  game.linshe.performer = actorId => {
+    if (game.linshe.campaign) {
+      const key = game.actors.get(actorId)?.getFlag('linshe', 'managed');
+      return game.linshe.campaign.investigators.find(card => 'investigator:' + card.name === key);
+    }
+    return performers.find(p => p.actorId === actorId);
+  };
   const guided = initial.guide === 'echo-station' && !initial.safeMode && initial.userId === 'local';
   if (guided) game.linshe.finishGuide = (story = false) => request('finishGuide', { story });
   const canHost=!initial.campaign && !initial.safeMode && initial.userId==='local' && !guided;
   document.body.classList.toggle('has-illustration',canHost);
-  if (canHost && ['linshe','dnd5e'].includes(initial.system)) {
+  if (canHost) {
     document.body.classList.add('has-npc-toggle');
+    game.linshe.discuss = async actorId => {
+      if (await game.linshe.pauseForCompanion?.() === false) return;
+      await game.linshe.afterTurnWrites();
+      try { await request('discuss', { actorId, sceneId: canvas.scene.id, revision }); }
+      catch (error) { ui.notifications.warn(error.message); }
+    };
+    game.linshe.castActor = async actorId => {
+      if (await game.linshe.pauseForCompanion?.() === false) return;
+      await game.linshe.afterTurnWrites();
+      const types = (game.documentTypes.Actor || []).map(id => {
+        const key = 'TYPES.Actor.' + id;
+        return { id, label: game.i18n.has(key) ? game.i18n.localize(key) : id };
+      });
+      try {
+        const result = await request('castActor', { actorId, revision, types,
+          seed: !revision && !initial.world ? snapshot() : undefined });
+        if (!result) return;
+        await game.onChange(result.revision);
+        ui.sidebar.changeTab('actors');
+        ui.notifications.info(actorId ? '已更新扮演者' : '已加入队伍，可将角色放上地图');
+      } catch (error) {
+        ui.notifications.warn(error.message);
+        await game.onChange('check');
+      }
+    };
     game.linshe.npcDecision=async (entryId,signal)=>{
       signal?.throwIfAborted();
       const decisionId=randomID();
@@ -448,6 +481,7 @@ export function bindWorld(initial, request) {
       }
       const result = await request('write', { world, revision, operationId: randomID() });
       revision = result.revision;
+      performers = performers.filter(p => game.actors.has(p.actorId));
       status.textContent = '已保存';
       timeChanged(before, game.userId);
     } catch (error) {
@@ -474,6 +508,7 @@ export function bindWorld(initial, request) {
     const before = game.time.worldTime;
     const oldValues = { ...game.values, ...game.preferences };
     if (latest.revision === revision) latest.world = snapshot();
+    performers = latest.performers || [];
     restore(worldData(latest));
     syncPause(latest.author);
     const motion = latest.revision === revision + 1 ? latest.world?.motion : null;
