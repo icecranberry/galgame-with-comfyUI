@@ -146,6 +146,7 @@ node web-ui/scripts/build-mod-code.mjs local.counter 'D:\Exports\local.counter.z
 | 同步过滤点 | 输入与处理时机 |
 | --- | --- |
 | `chat.prompt` | 用户触发的私聊与群聊，输入为本轮内容提示字符串数组。上下文含 `channel / conversationId / text / hour` 及角色或群组信息。最多 32 行、合并后 4096 个字符。私聊预算仍生效。保留原有 low 推理强度，不追加模型调用。 |
+| `prompt.blocks` | 朋友圈发帖、日程赴约朋友圈与日报编辑部。只接收附加块列表，返回 `{ stage: 'stable' | 'dynamic', content }` 数组；宿主保留核心消息顺序，稳定块插在本域静态任务后，动态块放在末条 user 前。上下文含 `surface / featureId`，朋友圈另有 `characterId / imageCount`，日报另有 `characterId / worldSettingId`。 |
 | `chat.split` | 私聊或群聊的分句策略，按回复创建时固定。`softLimit` 取 4 至 200，`shortPauses` 与 `beforePair` 是布尔值。不要丢失跨片段的标点或改变原始回答。 |
 | `chat.omit` | 在会话窗口加上原始消息编号闭区间 `[start,end]`，最多 512 段。当前输入保留，受影响的滚动摘要在这次读取中隐藏。不会删除存档或清理长期记忆，群聊共享同一个窗口。 |
 | `moments.recall` | 在朋友圈评论和回复的召回点调整 `source`（`default`、`self` 或 `off`）、`textOnly`、`limit`（1 至 5）、`chars`（80 至 2400）。遵守宿主的记忆开关。 |

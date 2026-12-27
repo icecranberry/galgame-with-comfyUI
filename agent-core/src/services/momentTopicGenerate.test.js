@@ -17,7 +17,8 @@ const { getWorldIntegrationRule } = await import('../builtinRules.js');
 const { default: router, generateMomentPost } = await import('../routes/moments.js');
 const { invalidateAllCache } = await import('./scheduleManager.js');
 const { MOMENT_ORDINARY_TONE_RULES, MOMENT_TONE_RULES } = await import('./momentForms.js');
-afterEach(() => { invalidateAllCache(); closeDb(); });
+const { publishCode } = await import('../mods/codeBus.js');
+afterEach(() => { publishCode([]); invalidateAllCache(); closeDb(); });
 
 function seedCharacter() {
   const db = getDb();
@@ -303,4 +304,89 @@ test('日程赴约朋友圈：末条 user 使用本人处境，世界观强化�
       assert.doesNotMatch(messages.at(-1).content, /<world_setting>/);
     }
   }
+});
+
+test('prompt.blocks 在朋友圈请求中分层生效', async t => {
+  const characterId = seedCharacter();
+  const requests = [];
+  let calls = 0;
+  t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async params => {
+    requests.push(params);
+    throw Object.assign(new Error('TEST_PROMPT_CAPTURED'), { status: 400 });
+  });
+  const failures = [];
+  publishCode([{
+    id: 'test.prompt-blocks',
+    filters: new Map([['prompt.blocks', (rows, context) => {
+      calls++;
+      assert.equal(context.surface, 'moments');
+      assert.equal(context.featureId, 'moments.post');
+      assert.equal(context.characterId, characterId);
+      assert.ok(Number.isInteger(context.imageCount) && context.imageCount >= 1);
+      return [
+        ...rows,
+        { stage: 'stable', content: '【模块稳定规则】' },
+        { stage: 'dynamic', content: '【模块动态语境】' },
+      ];
+    }]]),
+    events: new Map(),
+    signal: new AbortController().signal,
+    fail(name, error) { failures.push([name, error.message]); },
+  }]);
+
+  const result = await generate({ character_id: characterId });
+
+  assert.equal(result.payload.error, 'TEST_PROMPT_CAPTURED');
+  const messages = requests.at(-1).messages;
+  const stable = messages.findIndex(message => message.content === '【模块稳定规则】');
+  const dynamic = messages.findIndex(message => message.content === '【模块动态语境】');
+  assert.ok(stable > 0 && stable < dynamic, '静态块必须在动态块之前');
+  assert.equal(dynamic, messages.length - 2, '动态块必须紧邻末条 user');
+  assert.equal(messages.at(-1).role, 'user');
+  assert.equal(calls, 1);
+  assert.equal(failures.length, 0);
+});
+
+test('prompt.blocks 在日程赴约朋友圈请求中分层生效', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 0, 1, 12).getTime() });
+  const { runSpecialMomentCheck } = await import('./scheduleSpecialMoment.js');
+  const { getLocalDateKey } = await import('../utils/localDate.js');
+  const characterId = seedCharacter();
+  const db = getDb();
+  const schedule = [{ startTime: '11:00', endTime: '13:00', activity: '一起喝茶', location: '茶馆', replyDelay: 0, edited: 1, specialMomentStatus: 'pending' }];
+  db.prepare('INSERT INTO daily_schedules (character_id, schedule_date, schedule_json) VALUES (?, ?, ?)')
+    .run(characterId, getLocalDateKey(), JSON.stringify(schedule));
+  const requests = [];
+  t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async params => {
+    requests.push(params);
+    throw Object.assign(new Error('TEST_PROMPT_CAPTURED'), { status: 400 });
+  });
+  let seen;
+  publishCode([{
+    id: 'test.appointment-blocks',
+    filters: new Map([['prompt.blocks', (rows, context) => {
+      seen = context;
+      return [
+        ...rows,
+        { stage: 'stable', content: '【赴约稳定块】' },
+        { stage: 'dynamic', content: '【赴约动态块】' },
+      ];
+    }]]),
+    events: new Map(),
+    signal: new AbortController().signal,
+    fail() {},
+  }]);
+
+  await runSpecialMomentCheck();
+
+  assert.equal(requests.length, 1);
+  const messages = requests.at(-1).messages;
+  const stable = messages.findIndex(message => message.content === '【赴约稳定块】');
+  const dynamic = messages.findIndex(message => message.content === '【赴约动态块】');
+  assert.ok(stable > 0 && stable < dynamic, '静态块必须在动态块之前');
+  assert.equal(dynamic, messages.length - 2, '动态块必须紧邻末条 user');
+  assert.equal(messages.at(-1).role, 'user');
+  assert.deepEqual(seen, {
+    surface: 'moments', featureId: 'moments.appointmentPost', characterId,
+  });
 });

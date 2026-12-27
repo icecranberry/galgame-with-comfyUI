@@ -4,7 +4,7 @@
 export const FILTERS = [
   'chat.prompt', 'chat.omit', 'moments.recall', 'outfit.active', 'standing.scenes', 'schedule.activity', 'scene.time', 'image.prompt',
   'image.workflow', 'image.loras', 'llm.request', 'llm.reply', 'llm.delta', 'llm.sampling',
-  'llm.json', 'llm.recovery', 'standing.expression', 'chat.split',
+  'llm.json', 'llm.recovery', 'standing.expression', 'chat.split', 'prompt.blocks',
 ];
 export const EVENTS = ['stream', 'chat.saved', 'standing.saved', 'image.prepared', 'image.done', 'llm.done', 'llm.error', 'llm.usage', 'extension'];
 export const hasListener = name => running.some(entry => entry.events.has(name) && !entry.signal.aborted);

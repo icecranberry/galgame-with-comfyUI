@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 改主题色、对话文字颜色、衣服标签或照相馆背景 | 内容包 `patches` 和 `contributes` | 可列举的颜色、分类、条目和字段。支持冲突选源 |
 | 借关键词补剧情背景、私聊或群聊补一句提示 | `lorebook.entries`、`chat.prompts` | 命中的世界书和本轮提示，受开关与预算约束 |
+| 给朋友圈或日报补稳定规则或动态背景 | `prompt.blocks` | 扩展只交系统块；静态块由宿主插在本域静态任务后，动态块放在末条 user 前 |
 | 按角色调整记忆窗口、分句、草稿和时间显示 | `chat.omit`、`chat.split`、`chat.restoreDraft`、`chat.timeOffset` | 历史读取、回复分段、特定失败恢复或前端标签，各自独立 |
 | 改朋友圈评论的记忆召回 | `moments.recall` | 指定角色的评论或回复召回策略 |
 | 加角色详情控件、场景立绘槽、表情联动 | `character`、`standing.scenes`、`standing.expression` | 详情面板、场景列表、已存在的表情键 |
@@ -247,6 +248,7 @@ node agent-core/scripts/mod.mjs schema
 | --- | --- | --- | --- | --- |
 | `chat.omit` | 私聊或群聊读取原始历史及滚动摘要时 | 给上一步区间数组添加 `[起始原始消息ID,结束ID]`。上下文含 `channel/conversationId` 和角色或群组 ID | 最多 512 个正整数闭区间。保留当前用户输入，相关滚动摘要会隐藏。群聊共用窗口，不删存档或长期记忆 | `agent-core/src/services/privateChatPrompt.js`、`agent-core/src/services/groupChatEngine.js` |
 | `chat.prompt` | 私聊和群聊的用户回合，内容包匹配后 | 接收字符串数组。可按 `channel/text/hour/conversationId/turnId`、角色或群成员信息拼装本轮参考 | 最多 32 项，换行合并后最多 4096 字。私聊预算仍可能裁掉整块。这个点不能替换稳定人格或保证模型遵循 | `agent-core/src/mods/prompts.js`、`agent-core/src/services/privateChatPrompt.js`、`agent-core/src/services/groupChatEngine.js` |
+| `prompt.blocks` | 朋友圈发帖、日程赴约朋友圈和日报编辑部组装提示词时 | 扩展接收已收集的附加块列表，追加或返回完整的 `{stage,content}` 数组；`stable` 插在本域静态任务后，`dynamic` 放在末条 user 前。上下文含 `surface`、`featureId`，朋友圈另有 `characterId`、`imageCount`，日报另有 `characterId`、`worldSettingId` | 最多 8 块、每块 4000 字、合计 16000 字；只能交系统块，不能改写或重排宿主的核心消息。目前接入 `moments` 与 `newspaper` 两域 | `agent-core/src/mods/codeBindings.js`、`agent-core/src/routes/moments.js`、`agent-core/src/services/newspaperService.js` |
 | `chat.split` | 每次私聊或群聊创建回复分句策略时 | 按 `channel` 返回 `{softLimit,shortPauses,beforePair}`。默认依次为 20、false、false | 软上限取 4–200 的整数，另两项为布尔值。当前轮固定，影响展示分句 | `agent-core/src/services/privateChatNarration.js`、`agent-core/src/services/groupChatEngine.js` |
 | `moments.recall` | 朋友圈评论、回复对单一角色召回记忆之前 | 接收 `{source,textOnly,limit,chars}` 与 `characterId`。来源选 `default/self/off`。`self` 时 `textOnly` 可限制检索文本来源 | 数量 1–5，字数 80–2400，服从记忆开关。不能任意指定别人的会话 | `agent-core/src/services/momentMemoryRecall.js` |
 | `scene.time` | 读取场景日期时，包括聊天整点、活动和图像上下文 | 接收毫秒时间戳和未处理的 `context.real`。返回投影后的毫秒整数 | 1900 年初至 2200 年初之前（UTC）。可影响接入的睡眠排队判断。存档和超时仍用真实时间 | `agent-core/src/mods/codeBindings.js`、`agent-core/src/mods/sleepQueue.js` |

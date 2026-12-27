@@ -52,10 +52,19 @@ export interface ModelInput {
   temperature?: number
 }
 export interface ComfyGraph { nodes: unknown[], links: unknown[], [key: string]: unknown }
+export interface PromptBlock { stage: 'stable' | 'dynamic', content: string }
+export interface PromptBlockContext {
+  surface: 'moments' | 'newspaper'
+  featureId: string
+  characterId?: number | null
+  imageCount?: number
+  worldSettingId?: number | null
+}
 
 /** [input and optional replacement, context]. A filter must be synchronous. */
 export interface FilterMap {
   'chat.prompt': [string[], Chat & { conversationId: string, text: string, hour: number }]
+  'prompt.blocks': [PromptBlock[], PromptBlockContext]
   'chat.split': [SplitPolicy, { channel: 'private' | 'group' }]
   'chat.omit': [Array<[number, number]>, HistoryContext]
   'moments.recall': [RecallPolicy, { characterId: number }]
