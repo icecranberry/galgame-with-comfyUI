@@ -121,7 +121,7 @@
             <!-- 立即压缩完成状态 -->
             <div class="section" v-if="task && !task.processing && task.phase !== 'idle'">
               <div class="progress-done" :class="{ 'is-error': task.errors > 0 }">
-                {{ task.phase === 'complete' ? `完成：${task.current}/${task.total} 已压缩` : '已取消' }}
+                {{ task.phase === 'complete' ? `完成：${task.current}/${task.total} 已处理` : task.phase === 'error' ? '压缩失败' : '已取消' }}
                 <span v-if="task.errors > 0">，{{ task.errors }} 个错误</span>
               </div>
             </div>
@@ -136,10 +136,12 @@ import LinsheModal from '../components/ui/LinsheModal.vue'
 import LinsheButton from '../components/ui/LinsheButton.vue'
 import * as api from '../api/index.js'
 import { onEvent } from '../stores/unifiedStream.js'
+import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 
 const isMobile = inject('isMobile')
 const toggleMobileSidebar = inject('toggleMobileSidebar')
 const toastFn = inject('toast')
+const tasks = useImageEditTasksStore()
 const galleryRef = ref(null)
 const totalCount = ref(0)
 // 多选态由 Gallery 内部持有，这里只镜像一份来切换顶栏按钮的文案/样式
@@ -164,7 +166,7 @@ const stats = reactive({
 })
 
 const task = ref(null)
-let _unsubProgress = null
+let _unsubProgress = null, unsubscribeReconnect, statusVersion = 0
 
 const overallRatio = computed(() => {
   if (stats.totalOriginalBytes === 0) return '0'
@@ -185,7 +187,9 @@ function formatBytes(bytes) {
 
 async function fetchStatus() {
   try {
+    const version = ++statusVersion
     const data = await api.getCompressStatus()
+    if (version !== statusVersion) return
     compressType.value = data.compressionType || 'avif'
     scheduleEnabled.value = data.enabled || false
     stats.totalProcessed = data.totalProcessed || 0
@@ -214,14 +218,18 @@ async function onStartCompress() {
       toastFn(res.error, 'error')
       return
     }
+    showModal.value = false
+    toastFn('图库压缩已转入后台任务', 'info')
+    void tasks.refresh()
     await fetchStatus()
   } catch (err) {
-    console.error('[compress] start error:', err)
+    toastFn(err.message || '启动压缩失败', 'error')
   }
 }
 
 async function onCancel() {
-  await api.cancelCompress()
+  try { await api.cancelCompress(task.value?.id) }
+  catch (error) { toastFn(error.message, 'error') }
 }
 
 function onBackground() {
@@ -234,17 +242,20 @@ function onBackground() {
 onMounted(() => {
   fetchStatus()
 
+  unsubscribeReconnect = onEvent('connected', fetchStatus)
   _unsubProgress = onEvent('image_compress_progress', (data) => {
+    ++statusVersion
     task.value = {
+      id: data.id,
       phase: data.phase || 'running',
       current: data.current || 0,
       total: data.total || 0,
       currentFile: data.currentFile || '',
       errors: data.errors?.length || 0,
-      processing: data.phase === 'running',
+      processing: ['scanning', 'running'].includes(data.phase),
     }
 
-    if (data.phase === 'complete' || data.phase === 'cancelled') {
+    if (!task.value.processing) {
       fetchStatus()
       // 刷新相册
       galleryRef.value?.refresh?.()
@@ -253,6 +264,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  unsubscribeReconnect?.()
   if (_unsubProgress) _unsubProgress()
 })
 </script>

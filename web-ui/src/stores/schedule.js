@@ -33,17 +33,46 @@ export const useScheduleStore = defineStore('schedule', () => {
   )
 
   // ── 重置世界线方法 ──
+  let resetRevision = 0
+  const stageName = phase => phase === 'cohabitation' ? '正在安排共同生活' : phase === 'sleep' ? '正在整理同睡时段' : '正在生成日程'
+
+  // 只用比最近一次进度事件更新的快照，避免重连时用旧响应盖掉刚完成的新一轮。
+  async function syncResetStatus() {
+    const revision = ++resetRevision
+    try {
+      const status = await api.getResetStatus()
+      if (revision !== resetRevision) return
+      if (status.kind !== 'automatic' && (status.active || ['failed', 'running'].includes(status.status))) {
+        if (!resetTask.value || resetTask.value.planId !== status.planId) startResetTask(status.total, status.planId)
+        Object.assign(resetTask.value, {
+          current: status.lastCompleted ?? status.current, total: status.total, currentName: status.currentName || '',
+          stageLabel: stageName(status.phase), phase: status.active ? 'running' : 'cancelled', processing: !!status.active,
+          errors: status.active ? [] : [{ name: '本轮日程', error: status.error || '生成已中断，可继续已保存的进度' }],
+        })
+      } else if (resetTask.value?.processing && resetTask.value.planId) {
+        if (resetTask.value.planId === status.planId) {
+          resetTask.value.phase = status.status === 'done' ? 'complete' : 'cancelled'
+          resetTask.value.current = status.current ?? resetTask.value.current
+          resetTask.value.processing = false
+        } else finishResetTask()
+        void fetchOverview(true)
+      }
+    } catch { /* 网络恢复后再同步，不影响浏览 */ }
+  }
+  onEvent('connected', () => { if (resetTask.value?.processing) void syncResetStatus() })
 
   /** 启动重置任务（调用 API 后调用） */
-  function startResetTask(total) {
+  function startResetTask(total, planId) {
+    ++resetRevision
     resetTask.value = {
+      planId,
       phase: 'running',
       current: 0,
       total,
       currentName: '',
       errors: [],
       processing: true,
-      backgrounded: false,
+      backgrounded: true,
     }
   }
 
@@ -63,6 +92,7 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   /** 完成/关闭重置任务 */
   function finishResetTask() {
+    ++resetRevision
     resetTask.value = null
   }
 
@@ -74,6 +104,15 @@ export const useScheduleStore = defineStore('schedule', () => {
   })
 
   onEvent('schedule_reset_progress', (data) => {
+    ++resetRevision
+    if (data.kind === 'manual' && data.processing &&
+        (!resetTask.value?.processing || (resetTask.value.planId && resetTask.value.planId !== data.planId))) {
+      startResetTask(data.total, data.planId)
+    }
+    if (resetTask.value?.planId && data.planId !== resetTask.value.planId) {
+      if (data.phase === 'complete') fetchOverview(true)
+      return
+    }
     if (!resetTask.value) {
       if (data.phase === 'complete') fetchOverview(true)
       return
@@ -83,9 +122,10 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (resetTask.value.phase === 'cancelled' || resetTask.value.phase === 'complete') return
 
     if (['running', 'cohabitation', 'sleep', 'schedules'].includes(data.phase)) {
-      resetTask.value.stageLabel = data.phase === 'cohabitation' ? '正在安排共同生活' : data.phase === 'sleep' ? '正在整理同睡时段' : '正在生成日程'
+      resetTask.value.stageLabel = stageName(data.phase)
       resetTask.value.phase = 'running'
-      resetTask.value.current = data.current || 0
+      resetTask.value.planId = data.planId
+      resetTask.value.current = data.lastCompleted ?? data.current ?? 0
       resetTask.value.total = data.total || resetTask.value.total
       resetTask.value.currentName = data.character_name || ''
       resetTask.value.processing = true
@@ -96,14 +136,12 @@ export const useScheduleStore = defineStore('schedule', () => {
       resetTask.value.phase = data.phase
       resetTask.value.current = data.current || resetTask.value.current
       resetTask.value.processing = false
-      resetTask.value.backgrounded = false
       // 静默刷新概览（不触发 loading，避免 card-grid 闪烁）
       fetchOverview(true)
     } else if (data.phase === 'error') {
       resetTask.value.errors.push({ name: data.character_name || '本轮日程', error: data.error || '生成失败，原日程保持不变' })
       resetTask.value.phase = 'cancelled'
       resetTask.value.processing = false
-      resetTask.value.backgrounded = false
     }
   })
 
@@ -181,7 +219,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     peekGenerating, peekImage, peekError,
     sleepingCharacters, delayedCharacters,
     resetTask,
-    startResetTask, backgroundResetTask, showResetTask, finishResetTask,
+    syncResetStatus, startResetTask, backgroundResetTask, showResetTask, finishResetTask,
     fetchOverview, fetchCharacterSchedule,
     peekSnapshot, setPeekImage, clearPeek,
     regenerateSchedule,

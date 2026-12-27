@@ -1,3 +1,4 @@
+import { notifyCode } from '../mods/codeBus.js';
 import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from './worldLanguageStyle.js';
 import { isMomentBackfillRunning } from './momentBackfill.js';
 /**
@@ -174,7 +175,9 @@ async function processReplyQueue() {
       ...buildConversationLorebookContext(db, {conversationId, character:entry, kind:'delayed', userName:config.user.nickname || '用户'}), maxOutputTokens:512, staticTexts, personaTexts, cacheBoundary,
     }, { presetPlacement: 'cache' });
     // 思考强度 low（默认），延迟回复沿用实时私聊的自然语气。
+    const modTurn = { channel: 'private', characterId, conversationId, turnId: userRawId, featureId: 'private.delayed' };
     const options = {
+      modContext: modTurn,
       temperature: 0.72,
       ...captureLlmRoute('private.delayed'),
       label: `delayed-reply:${entry.display_name}`,
@@ -194,6 +197,7 @@ async function processReplyQueue() {
       throw new Error('Empty reply from LLM');
     }
 
+    notifyCode('chat.draft', { ...modTurn, text: fullReply });
     // 分句
     const keepNarration = narration && config.features.privateChatNarration;
     const segments = splitPrivateReply(fullReply, keepNarration, entry.display_name);
@@ -206,6 +210,7 @@ async function processReplyQueue() {
       db.prepare(`DELETE FROM reply_queue WHERE id IN (${placeholders})`).run(...ids);
       return saved;
     })();
+    notifyCode('chat.final', { ...modTurn, rawId: reply.rawId, text: content });
     lorebookTurn.commit();
 
     // 睡觉醒来：更新角色状态，重置叫醒列

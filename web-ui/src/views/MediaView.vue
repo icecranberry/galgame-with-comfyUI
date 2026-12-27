@@ -241,6 +241,7 @@
           />
           <div
             v-else-if="loading"
+            v-scan-foreground
             class="post-grid"
             role="status"
             aria-label="正在加载内容"
@@ -607,6 +608,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import { ref, computed, inject, watch, onMounted, onUnmounted } from 'vue'
 import * as api from '../api/index.js'
 import MediaGameButton from '../components/media/MediaGameButton.vue'

@@ -1,4 +1,6 @@
 import { generateGreeting } from './proactive/proactiveGreeting.js';
+import { randomUUID } from 'node:crypto';
+import { notifyCode } from '../mods/codeBus.js';
 import { chooseProactiveMotive, recordProactiveMotive } from './proactive/proactiveMotives.js';
 import { getDb } from '../db/index.js';
 import { reserveProactiveImage, startProactiveImage } from './proactive/proactiveImageService.js';
@@ -110,10 +112,11 @@ export function deliverProactiveMessage(character, saved, imageJob) {
   });
 }
 
-async function sendGreeting(character, { automatic, generation }) {
+async function sendGreeting(character, { automatic, generation, allowed }) {
   if (!tryAcquireChar(character.id)) return null;
   const db = getDb();
   const conversationId = `char_${character.id}`;
+  const turn = { channel: 'private', conversationId, characterId: character.id, turnId: randomUUID(), featureId: 'private.greeting' };
   const postpone = db.prepare("UPDATE characters SET next_proactive_at = datetime('now', ?) WHERE id = ?");
   let saved, imageJob, motive;
   try {
@@ -127,9 +130,11 @@ async function sendGreeting(character, { automatic, generation }) {
     const hoursSince = context.lastUserAt ? (Date.now() - Date.parse(toISO(context.lastUserAt))) / 3600_000 : null;
     const emotion = loadEmotionState(conversationId, JSON.parse(character.emotion_baseline || '{"valence":0.5,"arousal":0.5,"dominance":0.5}'));
     const score = computeProactiveScore(hoursSince, affinity, getCompositeEmotion(emotion));
-    const reply = await generateGreeting(db, character, { ...context, affinity, emotion });
+    const reply = await generateGreeting(db, character, { ...context, affinity, emotion, turn });
 
-    if (automatic && !automaticChatEnabled(generation)) return null;
+    if (automatic && (!automaticChatEnabled(generation) || (allowed && !allowed()))) return null;
+    notifyCode('chat.draft', { ...turn, text: reply.draft });
+    if (allowed && !allowed()) return null;
     if (lastRawId !== latest.pluck().get(conversationId) || !isProactiveEligible(db, character.id, { automatic })) return null;
     saved = db.transaction(() => {
       if (context.keepsakeId && !db.prepare(`UPDATE keepsakes SET recalled_at = ?
@@ -158,6 +163,7 @@ async function sendGreeting(character, { automatic, generation }) {
     releaseChar(character.id);
   }
   if (!saved) return null;
+  notifyCode('chat.final', { ...turn, rawId: saved.rawId, text: saved.content });
   deliverProactiveMessage(character, saved, imageJob);
   queueProactiveGuesses(character, saved.rawId);
   if (imageJob) startProactiveImage(db, character.id, imageJob);
@@ -175,6 +181,23 @@ export async function forceProactiveNow(targetCharacterId, { automatic = false, 
   if (automatic && !automaticChatEnabled(generation)) return null;
   const candidate = pickCandidate(getDb(), targetCharacterId, automatic);
   return candidate ? sendGreeting(candidate, { automatic, generation }) : null;
+}
+
+// A Mod may nominate a character for a due slot. Never use the debug force
+// route: eligibility, generation guards, locks and interval reservations are shared.
+export async function requestProactive(characterId, allowed) {
+  const generation = schedulerGeneration;
+  if (!allowed() || !automaticChatEnabled(generation)) return false;
+  const interval = getProactiveMode(config.features) === 'interval';
+  const [candidate] = listProactiveCandidates(getDb(), { characterId, automatic: true, dueOnly: !interval });
+  if (!candidate) return false;
+  const send = () => sendGreeting(candidate, { automatic: true, generation, allowed });
+  if (!interval) return Boolean(await send());
+  const state = getProactiveIntervalSchedule();
+  if (!state || state.nextAt > Date.now()) return false;
+  if (state.lastCharacterId === characterId &&
+      listProactiveCandidates(getDb(), { automatic: true }).some(c => c.id !== characterId)) return false;
+  return runIntervalProactiveTick(async () => (await send())?.characterId ?? null);
 }
 
 async function tick(generation) {

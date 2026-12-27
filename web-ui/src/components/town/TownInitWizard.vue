@@ -202,7 +202,7 @@
                 </div>
 
                 <div class="wiz-progress" v-if="stepBusyCount > 0">
-                  <div class="wiz-progress-bar"><div class="wiz-progress-fill is-shimmer" :style="{ width: stepReadyPct + '%' }"></div></div>
+                  <div v-scan-foreground="stepReadyPct > 0" class="wiz-progress-bar"><div class="wiz-progress-fill is-shimmer" :style="{ width: stepReadyPct + '%' }"></div></div>
                   <span class="wiz-progress-text">{{ stepReadyCount }} / {{ stepTotal }}</span>
                 </div>
                 <div class="wiz-error" v-if="stepError">{{ stepError }}</div>
@@ -216,7 +216,7 @@
               </div>
             </div>
             <!-- ── 4. 居民) ── -->
-            <div v-else-if="localStep === 'npcs'" key="npcs" class="wiz-split is-npcs">
+            <div v-else-if="localStep === 'npcs'" key="npcs" class="wiz-split">
             <TownPromptPanel
     :model-value="stepParams[localStep]"
     :step="localStep"
@@ -373,7 +373,7 @@
             </div>
 
             <!-- ── 6. 「我」的确认 + 开镇 ── -->
-            <div v-else-if="localStep === 'player'" key="player" class="wiz-split is-player">
+            <div v-else-if="localStep === 'player'" key="player" class="wiz-split">
             <TownPromptPanel
     :model-value="stepParams[localStep]"
     :step="localStep"
@@ -468,6 +468,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../../composables/scanSnapshot.js'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import * as api from '../../api/index.js'
 import { useTownStore } from '../../stores/town.js'
@@ -1816,7 +1817,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: rgba(124, 176, 116, 0.12);
   border: 1px solid rgba(124, 176, 116, 0.28);
-  color: #5c7d55;
+  color: color-mix(in srgb, var(--text-primary) 65%, var(--success));
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
@@ -1864,7 +1865,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   font-size: 11px;
   color: var(--text-secondary);
-  background: rgba(240, 236, 232, 0.9);
+  background: color-mix(in srgb, var(--bg-primary) 90%, transparent);
   border-radius: 999px;
   padding: 3px 10px;
   cursor: default;
@@ -1895,6 +1896,7 @@ onBeforeUnmount(() => {
 .wiz-step.is-done .wiz-step-dot { background: rgba(124, 176, 116, 0.5); color: #fff; }
 
 .wiz-body {
+  container: town-wizard / inline-size;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1906,15 +1908,20 @@ onBeforeUnmount(() => {
 .wiz-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.7; margin: 0 0 12px; }
 
 .wiz-split {
-  display: flex;
-  flex-wrap: wrap; /* 窗口不够宽时把提示词面板与内容区上下堆叠，避免横向滚动条 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  align-items: flex-start;
+  align-items: start;
+}
+
+/* 按正文扣除内衬和滚动条后的宽度分栏，只有独占一列时才吸顶。 */
+.wiz-split :deep(.prompt-panel) { width: 100%; }
+@container town-wizard (width > 640px) {
+  .wiz-split { grid-template-columns: 232px minmax(0, 1fr); }
+  .wiz-split :deep(.prompt-panel) { position: sticky; top: 0; }
 }
 
 .wiz-right {
-  /* flex-basis 给足：一行放不下提示词面板（232px）时就换行占满整行 */
-  flex: 1 1 300px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1979,7 +1986,7 @@ onBeforeUnmount(() => {
   color: var(--accent-hover);
   white-space: nowrap;
 }
-.wiz-style-tag.is-now { background: rgba(124, 176, 116, 0.16); color: #5c8a52; }
+.wiz-style-tag.is-now { background: rgba(124, 176, 116, 0.16); color: color-mix(in srgb, var(--text-primary) 65%, var(--success)); }
 .wiz-style-hint { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-secondary); }
 
 .wiz-list-purpose { flex: 1 0 100%; order: 1; }
@@ -2017,7 +2024,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #fbf8f3;
+  background: var(--side-panel-surface);
   border-radius: 12px;
   padding: 8px 10px;
   animation: wiz-pop-in 0.35s cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
@@ -2120,7 +2127,7 @@ onBeforeUnmount(() => {
   margin: 10px 0;
 }
 
-.wiz-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+.wiz-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 12px; }
 .wiz-actions.is-column { flex-direction: column; align-items: stretch; }
 .wiz-go { align-self: flex-end; margin-top: 8px; }
 
@@ -2180,8 +2187,7 @@ onBeforeUnmount(() => {
 .wiz-npc-form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .wiz-npc-form .wiz-label { color: var(--town-paper-muted); }
 
-@media (max-width: 640px) {
-  .wiz-split :deep(.prompt-panel) { position: static; width: 100%; flex-basis: 100%; }
+@container town-wizard (max-width: 640px) {
   .wiz-npc-form { flex-basis: 100%; }
   .wiz-npc-portrait { width: 100%; min-width: 0; height: 200px; }
 }
@@ -2343,9 +2349,10 @@ onBeforeUnmount(() => {
 .wiz-confirm-body { display: flex; flex-direction: column; gap: 10px; }
 .wiz-step-tag { font-size: 12px; font-weight: 700; color: var(--text-bright); }
 .wiz-confirm-actions { display: flex; gap: 10px; }
-:global(.linshe-modal.town-init-modal) { width: min(620px, 96vw); }
-:global(.linshe-modal.town-init-modal:has(.wiz-split.is-npcs)),
-:global(.linshe-modal.town-init-modal:has(.wiz-split.is-player)) { width: min(1020px, 96vw); }
+@media (min-width: 768px) {
+  :global(.linshe-modal.town-init-modal) { width: min(620px, 96vw); }
+  :global(.linshe-modal.town-init-modal:has(.wiz-split)) { width: min(1020px, 96vw); }
+}
 
 .wizard-restart-description { font-size: var(--fs-base); line-height: 1.7; color: var(--text-primary); margin: 0; }
 </style>

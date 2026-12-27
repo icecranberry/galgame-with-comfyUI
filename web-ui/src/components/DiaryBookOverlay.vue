@@ -243,7 +243,7 @@ import LinsheCloseButton from "./ui/LinsheCloseButton.vue"
 /**
  * 全屏日记本：内页是一整条流，正文段落与配图交错排布，再由 CSS 多栏均分成两列
  * （文字与图片混在一起、左右两列高度接近）；可滑动、可前后翻阅历史。
- * 宿主挂在 App.vue，状态全在 stores/diary.js；日程页入口、右下角生成提示的「翻开看看」都打开它。
+ * 宿主挂在 App.vue，状态全在 stores/diary.js；日程页入口、后台任务的「翻开看看」都打开它。
  *
  * 字体：正文用「信件系统」给角色配好的手写字体（characters.handwriting_font，随日记快照）。
  * 开场动画：封面绕书脊向左翻开（rotateY）后淡出，露出内页；合上时 0.3s 淡出。

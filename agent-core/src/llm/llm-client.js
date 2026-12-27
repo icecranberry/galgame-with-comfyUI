@@ -85,6 +85,17 @@ export function captureLlmRoute(id = '') {
   return { featureId: rawFeatureId, [requestRoute]: llm };
 }
 
+// Explicitly selected Mod profiles must never silently spend the global account's quota.
+export function captureModRoute(featureId, profileId) {
+  const connection = profileId ? getProfileConnection(profileId) : config.llm;
+  if (!canRestoreStoredLlmProfile(connection)) throw Error('请先在设置中配置可用的模型');
+  return { featureId, [requestRoute]: {
+    ...snapshotConnection(connection), featureId: canonicalFeatureId(featureId), rawFeatureId: featureId,
+    profileId: profileId || config.llmRouting.activeProfileId || '默认配置',
+    profileName: connection.profileName || '默认配置', bindingSource: 'Mod', foreground: false,
+  } };
+}
+
 /** Server-only connection snapshot for model capabilities, budgeting and requests in the same turn. */
 export function getLlmRouteContext(opts = {}) {
   if (typeof opts === 'string') opts = { featureId: opts };
@@ -745,7 +756,7 @@ async function _chatSyncInner(messages, opts) {
       noteUsage(opts, messages, res.usage, 'sync', completion.finishReason);
       console.log('═════════════════════════════════════════════\n');
 
-      if (hasCode()) {
+      if (hasCode() && !opts.modGeneration) {
         const recovered = await recoverModelOutput({
           opts, params, completion, usage: res.usage, hasTools: tool_calls?.length || function_call,
           send: request => client.chat.completions.create(request, { ...requestOptions, maxRetries: 0 }),
@@ -753,7 +764,7 @@ async function _chatSyncInner(messages, opts) {
         });
         if (recovered) return { ...recovered, model: res.model ?? model };
       }
-      const followup = await continueOnce({
+      const followup = !opts.modGeneration && await continueOnce({
         client, llm, params, completion, hasTools: tool_calls?.length || function_call,
         requestOptions, requestBudget, label, interactive,
       });

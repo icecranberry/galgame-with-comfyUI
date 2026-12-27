@@ -263,16 +263,15 @@ export function decanter(parent, color, small, kind) {
   torus(g, pear ? 0.096 : 0.117, 0.013, -0.083, gold);
   torus(g, pear ? 0.09 : 0.11, 0.009, -0.13, gold);
   const belly = pear ? 0.383 : 0.317;
-  for (let i = 0; i < 14; i++) {
-    const a = (i * tau) / 14,
-      points = Array.from({ length: 16 }, (_, j) => {
-        const t = j / 15,
-          theta = a + 0.17 * t;
-        const r = pear ? 0.19 + 0.19 * Math.sin(Math.PI * t) : belly * 0.96;
-        return v(r * Math.cos(theta), -1.26 + t * (pear ? 0.68 : 0.65), r * Math.sin(theta));
-      });
-    line(g, points, 0.004, gold);
-  }
+  // All 14 gold ribs have the same profile. Upload a single tube and rotate
+  // its copies without introducing an instanced shader on bottle entry.
+  const points = Array.from({ length: 16 }, (_, j) => {
+    const t = j / 15, theta = 0.17 * t;
+    const r = pear ? 0.19 + 0.19 * Math.sin(Math.PI * t) : belly * 0.96;
+    return v(r * Math.cos(theta), -1.26 + t * (pear ? 0.68 : 0.65), r * Math.sin(theta));
+  });
+  const rib = line(g, points, 0.004, gold);
+  for (let i = 1; i < 14; i++) object(g, rib.geometry, gold).rotation.y = (-i * tau) / 14;
   const badge = object(g, new T.CylinderGeometry(0.105, 0.105, 0.018, 32), gold, 0, -0.87, belly);
   badge.rotation.x = Math.PI / 2;
   badge.scale.z = 1.25;
@@ -285,7 +284,15 @@ export function decanter(parent, color, small, kind) {
     belly + 0.015,
   );
   jewel.scale.set(0.82, 1.2, 0.35);
-  if (small) g.scale.setScalar(0.64);
+  if (small) {
+    g.scale.setScalar(0.64);
+    // All potions share the same flask. Retint the glass, liquid and jewel together.
+    g.userData.setColor = tint => {
+      body.color.setHex(0xfff8e9).lerp(tint, 0.12);
+      uniforms.dye.value.copy(tint);
+      jewel.material.color.copy(tint);
+    };
+  }
   return g;
 }
 // A sparse set of beads clings to the cold bowl; each streak follows the wall normal.

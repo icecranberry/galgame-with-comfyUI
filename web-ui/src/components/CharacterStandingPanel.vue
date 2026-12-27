@@ -23,7 +23,7 @@
       <div v-if="ctl.hasScenes" class="standing-switch" @wheel="onSceneWheel">
         <linshe-button
 variant="icon" size="sm"
-          :disabled="ctl.busy || sceneSwitching || (ctl.scenes?.length || 0) <= 1"
+          :disabled="switchLocked || sceneSwitching || (ctl.scenes?.length || 0) <= 1"
           title="上一个形象" aria-label="上一个形象" @click.stop="switchScene(-1)"
 >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
@@ -35,7 +35,7 @@ variant="icon" size="sm"
         </div>
         <linshe-button
 variant="icon" size="sm"
-          :disabled="ctl.busy || sceneSwitching || (ctl.scenes?.length || 0) <= 1"
+          :disabled="switchLocked || sceneSwitching || (ctl.scenes?.length || 0) <= 1"
           title="下一个形象" aria-label="下一个形象" @click.stop="switchScene(1)"
 >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
@@ -65,10 +65,12 @@ variant="icon" size="sm"
         </Transition>
         <!-- 生成中：扫描线 + 轮播趣语（与角色招募同款） -->
         <div v-if="ctl.busyForChar" class="standing-loading">
-          <div class="standing-scan-line"></div>
-          <div class="standing-spinner"></div>
-          <span class="standing-loading-text">{{ ctl.loadingText }}</span>
-          <span class="standing-loading-tip">{{ ctl.tip }}</span>
+          <GenerationScanLayer class="standing-scan-content">
+            <div class="standing-scan-line"></div>
+            <div class="standing-spinner"></div>
+            <span class="standing-loading-text">{{ ctl.loadingText }}</span>
+            <span class="standing-loading-tip">{{ ctl.tip }}</span>
+          </GenerationScanLayer>
         </div>
       </div>
       <Transition name="standing-func">
@@ -105,7 +107,7 @@ variant="icon" size="sm"
             </template>
           </div>
           <div class="standing-manage-btns">
-            <linshe-button variant="secondary" :size="controlSize" :disabled="ctl.busy || ctl.uploading" @click="pickFile">上传形象</linshe-button>
+            <linshe-button variant="secondary" :size="controlSize" :disabled="switchLocked" @click="pickFile">上传形象</linshe-button>
             <linshe-button v-if="ctl.displayUrl" variant="ghost" :size="controlSize" :disabled="ctl.busy" @click="ctl.remove">删除形象</linshe-button>
           </div>
         </div>
@@ -115,6 +117,7 @@ variant="icon" size="sm"
   </div>
 </template>
 <script setup>
+import GenerationScanLayer from './GenerationScanLayer.vue'
 // 角色立绘面板：桌面端是主面板左侧的悬浮窗（默认），手机端内联在详情卡正文末尾（inline）。
 // 面板自身不持有状态与请求逻辑 —— 全部由父组件通过 ctl 传入（见 CharacterDetailModal 的
 // 立绘接口）：详情弹窗会因打开 LoRA / 外观设置而整体重建，状态留在弹窗里才不会丢。
@@ -134,13 +137,15 @@ const props = defineProps({
 // 只保存过渡与轮播计时状态；角色与形象数据仍由父组件管理。
 const slideDirection = ref(1)
 const sceneSwitching = ref(false)
+// 只在本地提交或上传期间锁定目标。独立场景的后台绘制允许切换和手动上传。
+const switchLocked = computed(() => props.ctl.uploading || (props.ctl.switchLocked ?? props.ctl.busy))
 const autoplayStoppedByWheel = ref(false)
 watch(() => props.character?.id, () => {
   autoplayStoppedByWheel.value = false
 })
 const sceneKey = computed(() => `${props.character?.id ?? ''}:${props.ctl.sceneIndex ?? props.ctl.sceneLabel ?? ''}`)
 function switchScene(direction) {
-  if (props.ctl.busy || props.ctl.uploading || sceneSwitching.value || (props.ctl.scenes?.length || 0) <= 1) return
+  if (switchLocked.value || sceneSwitching.value || (props.ctl.scenes?.length || 0) <= 1) return
   slideDirection.value = direction
   sceneSwitching.value = true
   if (direction < 0) props.ctl.prevScene()
@@ -152,7 +157,7 @@ let lastWheelSwitchAt = -Infinity
 function onSceneWheel(event) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
   autoplayStoppedByWheel.value = true
-  if (props.ctl.busy || props.ctl.uploading || (props.ctl.scenes?.length || 0) <= 1) return
+  if (switchLocked.value || (props.ctl.scenes?.length || 0) <= 1) return
   event.preventDefault()
   event.stopPropagation()
   if (sceneSwitching.value || event.timeStamp - lastWheelSwitchAt < 300) return
@@ -195,7 +200,7 @@ const controlSize = computed(() => (props.inline ? 'md' : 'sm'))
 // 隐藏的 file input 是面板唯一的自有 DOM：选到文件后交给 ctl.uploadFile 校验 / 上传
 const fileInput = ref(null)
 function pickFile() {
-  if (props.ctl.busy || props.ctl.uploading) return
+  if (switchLocked.value) return
   fileInput.value?.click()
 }
 function onFileChange(e) {
@@ -297,25 +302,26 @@ function onFileChange(e) {
 .standing-loading {
   position: absolute; inset: 0; z-index: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: 16px; text-align: center;
+  text-align: center;
   background: var(--glass-bg);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   overflow: hidden;
 }
+.standing-scan-content { flex-direction: column; gap: 10px; padding-inline: 16px; }
 .standing-scan-line {
-  position: absolute; left: 10%; right: 10%;
+  position: absolute; top: 10%; left: 10%; right: 10%;
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   animation: standing-scan-sweep 2s ease-in-out infinite;
   box-shadow: 0 0 24px rgba(var(--accent-rgb), 0.6), 0 0 8px rgba(var(--accent-rgb), 0.3);
 }
 @keyframes standing-scan-sweep {
-  0%   { top: 10%; opacity: 0.2; }
-  25%  { top: 90%; opacity: 1; }
-  50%  { top: 90%; opacity: 0.2; }
-  75%  { top: 10%; opacity: 1; }
-  100% { top: 10%; opacity: 0.2; }
+  0%   { transform: translateY(0); opacity: 0.2; }
+  25%  { transform: translateY(80cqh); opacity: 1; }
+  50%  { transform: translateY(80cqh); opacity: 0.2; }
+  75%  { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(0); opacity: 0.2; }
 }
 .standing-spinner {
   width: 22px; height: 22px;

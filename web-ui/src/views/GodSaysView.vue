@@ -63,7 +63,7 @@
         <Transition name="god-content">
           <GodWorkCard v-if="carriedTownEffect" :key="carriedTownEffect.id" :event="carriedTownEffect" :time-zone="god.state?.session.time_zone" @updated="god.updateWorld" />
         </Transition>
-        <div v-if="god.loading && !god.state" class="god-loading" aria-label="正在翻开今日对话"><div v-for="n in 3" :key="n" class="skeleton" /></div>
+        <div v-if="god.loading && !god.state" v-scan-foreground class="god-loading" aria-label="正在翻开今日对话"><div v-for="n in 3" :key="n" class="skeleton" /></div>
         <Transition name="god-content" mode="out-in">
           <section v-if="!god.loading && !god.turns.length" key="welcome" class="god-welcome" :class="{ 'is-summoning': !angelSummoned }">
             <div v-if="angelSummoned" class="sacred-sky" aria-hidden="true">
@@ -251,6 +251,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import { ref, reactive, computed, inject, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useGodSaysStore } from '../stores/godSays.js'
 import { useGodThinking } from '../composables/useGodThinking.js'
@@ -569,6 +570,10 @@ async function doResummon(payload) {
   finally { resummoning.value = false }
 }
 
+function onAngelAvatarSaved({ detail }) {
+  if (god.state?.angel) god.state.angel.avatar_path = detail.avatar_path
+  if (angelCharacter.value) angelCharacter.value.avatar_path = detail.avatar_path
+}
 function angelSaved(angel) { angelCharacter.value = angel; if (god.state) god.state.angel = angel }
 async function removeSession(session) {
   if (god.busy || god.deleting || god.loading || sessionsLoading.value) return
@@ -592,6 +597,7 @@ let mounted = true
 onActivated(rollSuggestions)
 watch(() => god.turns.length, len => { if (!len && !god.archiveId) rollSuggestions() })
 onMounted(async () => {
+  window.addEventListener('angel-avatar-saved', onAngelAvatarSaved)
   rollSuggestions()
   void loadUserAvatar()
   loadFont(USER_BUBBLE_FONT_ID)
@@ -608,7 +614,7 @@ onMounted(async () => {
     if (god.state.worldEvents.some(e => (e.kind === 'town_effect' && e.active) || e.deliveries.some(d => ['pending', 'running'].includes(d.status)))) await god.refreshWorld()
   }, 5000)
 })
-onBeforeUnmount(() => { mounted = false; leaveThinking(); clearInterval(poll); unsubscribe?.(); god.suspend() })
+onBeforeUnmount(() => { window.removeEventListener('angel-avatar-saved', onAngelAvatarSaved); mounted = false; leaveThinking(); clearInterval(poll); unsubscribe?.(); god.suspend() })
 watch(() => [god.state?.session.id, god.turns[0]?.id, god.turns[0]?.input], () => {
   const session = god.state?.session
   if (!session?.id) return

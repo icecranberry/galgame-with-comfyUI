@@ -1,6 +1,7 @@
 import { preparePreset } from './runtime.js';
 import { prepareLorebook } from '../lorebook/runtime.js';
 import { estimateTokens } from '../lorebook/engine.js';
+import { inheritLayerWindow } from '../../mods/contextLayers.js';
 
 // 创作请求显式接入预设；LLM 客户端和世界书适配器均不自动加载预设。
 // 仅由生成用户可见正文的业务调用点选择此组装入口。
@@ -16,12 +17,13 @@ export function createNarrativeRuntime({ preset = preparePreset, lorebook = prep
     const book = await lorebook(messages, lorebookOptions === false ? false : {
       ...lorebookOptions, reservedTokens:(lorebookOptions.reservedTokens || 0) + reservedTokens,
     });
+    const apply = rows => inheritLayerWindow(rows, compiled.apply(rows), lorebookOptions?.currentTask);
     return {
       ...book,
-      messages:compiled.apply(book.messages),
+      messages:apply(book.messages),
       lorebookMessages:book.messages, // 规划请求可复用上下文，不附带预设文风。
       presetReport:compiled.report,
-      async reapply(originalMessages) { return compiled.apply(await book.reapply(originalMessages)); },
+      async reapply(originalMessages) { return apply(await book.reapply(originalMessages)); },
     };
   }
 

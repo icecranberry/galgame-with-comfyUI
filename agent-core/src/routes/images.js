@@ -9,7 +9,7 @@ import { getHiresImagePrompts, refineImage } from '../services/imageRefine.js';
 import { readImageWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields } from '../services/imageWorkflowMetadata.js';
 import { guiToApi } from '../services/comfyClient.js';
 import sharp from 'sharp';
-import { startEditTask, listEditTasks, applyEditTask, discardEditTask, rerunEditTask } from '../services/imageEditTasks.js';
+import { beginTaskSubmission, startEditTask, listEditTasks, applyEditTask, discardEditTask, rerunEditTask } from '../services/imageEditTasks.js';
 import { charArtistOverride } from '../services/characterImageOpts.js';
 import { generateStudioScenePrompt } from '../services/imageStudioScene.js';
 import { resolveAngelImageReference } from '../services/godSays/angelImageReference.js';
@@ -1169,16 +1169,18 @@ router.put('/compress/config', (req, res) => {
 
 // POST /api/images/compress/start — 启动立即压缩（全量，SSE 推送进度）
 router.post('/compress/start', (req, res) => {
+  const accepted = beginTaskSubmission(req, res);
+  if (!accepted) return;
   const result = startFullCompression();
   if (result.error) {
     return res.status(409).json(result);
   }
-  res.json(result);
+  accepted(result);
 });
 
 // POST /api/images/compress/cancel — 取消正在进行的压缩
 router.post('/compress/cancel', (req, res) => {
-  const result = cancelCompression();
+  const result = cancelCompression(req.body?.id);
   if (result.error) {
     return res.status(404).json(result);
   }

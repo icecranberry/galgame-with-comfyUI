@@ -10,6 +10,8 @@
   const MAX_AUDIO_REQUESTS = 6
   const AUDIO_WAIT_MS = 2500
   const RETRY_MS = 3000
+  // Opening status casts can land before the first weapon attack on a cold replay.
+  const OPENING_CUES = new Set(['battle_start', 'battle_unveil', 'skill_buff', 'skill_debuff', 'skill_rare_aura'])
 
   const clamp01 = v => Math.max(0, Math.min(1, Number.isFinite(+v) ? +v : 0.7))
   const dbToGain = db => Math.pow(10, db / 20)
@@ -102,7 +104,7 @@
     let ctx = null
     let buses = null
     let roomNode = null
-    let activeStingers = new Set()
+    const activeStingers = new Set()
     let scene = 'gallery'
     let intense = false
     let sceneSeq = 0
@@ -140,6 +142,7 @@
     const onVisibility = () => {
       if (disposed || !ctx) return
       if (doc.hidden) {
+        stopPackPresentation()
         for (const voice of bgmVoices) voice.element?.pause()
         if (typeof ctx.suspend === 'function') ctx.suspend().catch(() => {})
       } else if (typeof ctx.resume === 'function') {
@@ -178,11 +181,12 @@
 
     function softenTop(spec) {
       if (!spec.highShelfDb || typeof ctx?.createBiquadFilter !== 'function') return null
-      const filter = trackNode(ctx.createBiquadFilter())
+      const filter = ctx.createBiquadFilter()
+      if (!filter?.gain) return null
       filter.type = 'highshelf'
       filter.frequency.value = 4500
       filter.gain.value = spec.highShelfDb
-      return filter
+      return trackNode(filter)
     }
 
     function persist() {
@@ -467,6 +471,7 @@
       const groups = scoreMod.orderedLoadList(scene)
       const sounds = [...groups.boot, ...groups.combat, ...groups.skill]
         .filter(item => isBattleSound(item.key, scoreMod.SFX_MANIFEST[item.key]) === battle)
+      if (battle) sounds.sort((a, b) => Number(OPENING_CUES.has(b.key)) - Number(OPENING_CUES.has(a.key)))
       const music = groups.bgm.filter(item =>
         (item.file === scoreMod.sceneTrack('arena').file) === battle)
       const missing = []
@@ -494,6 +499,18 @@
         await Promise.all([loadGroup(sounds), loadGroup(music)])
       }
       return missing
+    }
+
+    async function prepareBattleStart() {
+      await ready
+      if (!canPlayEffects() || !scoreMod) return
+      const file = scoreMod.SFX_MANIFEST.battle_start.file
+      // Join an in-flight background decode. The bulk preload can time out and
+      // continue in the background, but the VS animation needs this buffer first.
+      const started = Date.now()
+      if (!await loadBuffer(file) && canPlayEffects() && Date.now() - started < AUDIO_WAIT_MS) {
+        await loadBuffer(file)
+      }
     }
 
     async function prepareBattle({ resume = false } = {}) {
@@ -537,7 +554,21 @@
       const audio = ctx
       const now = audio.currentTime
       const bus = opts.bus || spec.bus || 'combat'
-      const priority = opts.priority ?? (cueKey.startsWith('hit_ko') || cueKey === 'hit_shield_break' || cueKey === 'reveal_foil_break' ? 4 :
+      // All attacks, casts and hits run at the buffer's native rate. The stage
+      // supplies a shorter lead at 2x. A stalled frame cannot fire the impact
+      // early, since the anticipation voice can never cross the contact point.
+      const head = spec.offset ?? 0
+      const peak = spec.peak ?? head
+      const shift = opts.peakAfter == null ? 0 : opts.peakAfter - (peak - head)
+      const scheduled = (opts.delay ?? 0) + Math.max(0, shift)
+      const late = (opts.elapsed ?? 0) + (opts.late ?? 0)
+      const offset = head + Math.max(0, -shift) + Math.max(0, late - scheduled)
+      const delay = Math.max(0, scheduled - late)
+      const start = now + delay
+      const duration = Math.min(opts.maxDuration ?? Infinity, (opts.lead ? peak : buffer.duration) - offset)
+      if (duration < .003) return null
+      const end = start + duration
+      const priority = opts.priority ?? (cueKey.startsWith('hit_ko') || cueKey.startsWith('hit_shield') || cueKey === 'reveal_foil_break' || cueKey === 'reveal_double_compact' ? 4 :
         cueKey.startsWith('hit_') || cueKey === 'reveal_break' || cueKey === 'reveal_foil' ? 3 : cueKey === 'skill_rare_aura' ? 0 : 2)
       const group = opts.voiceGroup || cueKey
       const sameGroup = [...voices].filter(v => v.group === group)
@@ -547,8 +578,12 @@
         sameGroup[0].stop()
       }
       const busLimit = { combat: 6, pack: 4, ui: 3 }[bus] || 4
-      const inBus = [...voices].filter(v => v.bus === bus)
-      const candidates = inBus.length >= busLimit ? inBus : voices.size >= 12 ? [...voices] : []
+      // Reserve queued status and deal accents until their onset. A hit starting
+      // now must not steal a cue scheduled for a later frame. The group limit
+      // above still bounds repeated requests for the same future sound.
+      const sounding = [...voices].filter(v => v.started <= start && v.end > start)
+      const inBus = sounding.filter(v => v.bus === bus)
+      const candidates = inBus.length >= busLimit ? inBus : sounding.length >= 12 ? sounding : []
       if (candidates.length) {
         candidates.sort((a, b) => a.priority - b.priority || a.started - b.started)
         if (candidates[0].priority > priority) return null
@@ -556,40 +591,24 @@
       }
       const src = trackNode(audio.createBufferSource())
       src.buffer = buffer
-
-      const rateBase = opts.rate ?? 1
-      const jitter = spec.jitter && opts.peakAfter == null ? (1 + (Math.random() * 2 - 1) * spec.jitter) : 1
-      src.playbackRate.value = Math.max(0.55, Math.min(1.65, rateBase * jitter))
-      const rate = src.playbackRate.value
-      let offset = spec.offset ?? 0
-      let delay = opts.delay ?? 0
-      // Keep pitch intact: move the existing sample's measured accent to the visual contact.
-      if (opts.peakAfter != null && spec.peak != null) {
-        const shift = opts.peakAfter - (spec.peak - offset) / rate
-        if (shift >= 0) delay += shift
-        else offset -= shift * rate
+      // Only the return to the card back has a slightly darker paper sound.
+      if (cueKey === 'card_flip' && opts.pitchOffset && src.detune) {
+        src.detune.value = 1200 * Math.log2(1 + opts.pitchOffset)
       }
-      const late = opts.late ?? 0
-      offset += Math.max(0, late - delay) * rate
-      delay = Math.max(0, delay - late)
-      offset = Math.min(offset, Math.max(0, buffer.duration - 0.005))
-      const start = now + delay
-      const duration = Math.min(opts.maxDuration ?? spec.maxDuration ?? Infinity, (buffer.duration - offset) / rate)
-      const end = start + duration
 
       const voiceGain = trackNode(audio.createGain())
+      // Match the stereo audition path for legacy mono takes. Otherwise even
+      // a small pan changes them from dual mono to a quieter mono point source.
+      if (buffer.numberOfChannels === 1) {
+        voiceGain.channelCount = 2
+        voiceGain.channelCountMode = 'explicit'
+      }
       const totalGain = Math.max(0.01, Math.min(1.35, (spec.gain ?? 0.7) * (opts.scale ?? 1)))
       const level = totalGain * (opts.gainMultiplier ?? 1)
       voiceGain.gain.setValueAtTime(0, now)
       voiceGain.gain.setValueAtTime(0, start)
-      const attack = Math.min(spec.attack ?? 0.004, duration / 4)
+      const attack = Math.min(opts.lead || cueKey.startsWith('atk_') ? .006 : .0015, duration / 4)
       voiceGain.gain.linearRampToValueAtTime(level, start + attack)
-      // Keep the contact front edge, then get out of the way of the next action.
-      const tailLevel = level * (spec.tailGain ?? 1)
-      if (spec.tailGain != null) {
-        voiceGain.gain.setValueAtTime(level, start + Math.min(0.055, duration * .25))
-        voiceGain.gain.linearRampToValueAtTime(tailLevel, start + Math.min(0.13, duration * .55))
-      }
 
       const targetBus = buses[opts.bus || spec.bus || 'combat'] || buses.combat
       const tone = softenTop(spec)
@@ -606,22 +625,30 @@
         send.connect(buses.room)
       }
 
-      if (spec.duckDb) {
+      if (!opts.lead && spec.duckDb) {
         duckBgm(spec.duckDb, Math.max(spec.duckHold ?? 0.22,
-          spec.peak == null ? 0 : delay + (spec.peak - offset) / rate + 0.1), 0.34)
+          delay + peak - offset + 0.1), 0.34)
       }
 
       function fadeOut() {
-        voices.delete(voice)
-        try { voiceGain.gain.cancelScheduledValues(audio.currentTime) } catch {}
-        try { voiceGain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.02) } catch {}
-        try { src.stop(audio.currentTime + 0.06) } catch {}
+        if (!voices.delete(voice)) return
+        const at = audio.currentTime
+        const fade = start > at ? 0 : opts.lead ? .004 : .032
+        try {
+          const live = voiceGain.gain.value
+          voiceGain.gain.cancelScheduledValues(at)
+          voiceGain.gain.setValueAtTime(live, at)
+          voiceGain.gain.linearRampToValueAtTime(0, at + fade)
+          src.stop(Math.min(end, at + fade))
+        } catch {}
       }
       function makeRoom(depth, hold) {
         if (start > audio.currentTime) return
         const at = audio.currentTime
-        const tailEnd = Math.min(end, at + hold)
+        const tailEnd = Math.min(voice.end, at + hold)
         if (tailEnd <= at + .02) return
+        voice.end = tailEnd
+        voice.priority = 0
         // Never restore a shortened voice to its original loudness after the hit.
         const target = Math.min(voiceGain.gain.value, level * depth)
         voiceGain.gain.cancelScheduledValues(at)
@@ -631,7 +658,7 @@
         voiceGain.gain.linearRampToValueAtTime(0, tailEnd)
         src.stop(tailEnd)
       }
-      const voice = { group, bus, priority, started: now, stop: fadeOut, makeRoom }
+      const voice = { group, bus, priority, started: start, end, stop: fadeOut, makeRoom }
       voices.add(voice)
       const stingerEntry = opts.trackStinger && { stop: fadeOut }
       if (stingerEntry) activeStingers.add(stingerEntry)
@@ -651,17 +678,17 @@
         }
       }
 
-      src.start(start, offset)
-      if (opts.maxDuration || spec.maxDuration) {
-        voiceGain.gain.setValueAtTime(tailLevel, start + Math.max(duration * .6, duration - 0.07))
+      if (opts.lead || opts.maxDuration) {
+        const fade = Math.min(duration * .4, opts.lead ? .005 : .065)
+        voiceGain.gain.setValueAtTime(level, end - fade)
         voiceGain.gain.linearRampToValueAtTime(0, end)
-        src.stop(end + 0.01)
       }
+      src.start(start, offset, duration)
       return src
     }
 
     function triggerCue(cueKey, opts = {}) {
-      if (!canPlayEffects() || !scoreMod) return false
+      if (!canPlayEffects() || !scoreMod || doc?.hidden || opts.signal?.aborted) return false
       const spec = scoreMod.SFX_MANIFEST[cueKey]
       if (!spec) return false
 
@@ -670,19 +697,23 @@
       if (isCooling(cdKey, cdSec)) return false
 
       const cached = decodedBuffers.get(spec.file)
-      const request = {}
-      pendingCues.set(cdKey, request)
+      pendingCues.delete(cdKey)
       if (cached) {
         return !!fireDecodedSample(cueKey, spec, cached, opts)
       }
 
+      const request = { bus: opts.bus || spec.bus }
+      pendingCues.set(cdKey, request)
       const requestedAt = Date.now()
+      const audioTime = ctx.currentTime
       const epoch = effectsEpoch, revealEpoch = stingerEpoch
       loadBuffer(spec.file).then(buf => {
-        if (!buf || disposed || state.muted || epoch !== effectsEpoch || pendingCues.get(cdKey) !== request) return
+        if (pendingCues.get(cdKey) !== request) return
+        pendingCues.delete(cdKey)
+        if (!buf || disposed || state.muted || doc?.hidden || epoch !== effectsEpoch) return
         if (opts.trackStinger && revealEpoch !== stingerEpoch) return
-        const late = (Date.now() - requestedAt) / 1000
-        if (late > (opts.maxLate ?? 0.12)) return
+        if ((Date.now() - requestedAt) / 1000 > (opts.maxLate ?? .12)) return
+        const late = Math.max(0, ctx.currentTime - audioTime)
         fireDecodedSample(cueKey, spec, buf, { ...opts, late: opts.preserveStart ? 0 : late })
       })
       return true
@@ -853,7 +884,7 @@
       if (!cur || !ctx) return
       const now = ctx.currentTime
       try {
-        cur.gain.gain.setTargetAtTime(0.0001, now, 0.03)
+        cur.gain.gain.setTargetAtTime(0.0001, now, .012)
       } catch {}
       const cleanup = () => {
         try { cur.source.stop() } catch {}
@@ -863,16 +894,22 @@
         for (const node of [cur.source, cur.gain, cur.tone]) allNodes.delete(node)
       }
       if (immediate) cleanup()
-      else scheduleTimer(cleanup, 120)
+      else scheduleTimer(cleanup, 65)
     }
 
-    function updatePackTearAudio(speed = 0, progress = 0) {
+    function updatePackTearAudio(speed = 0, progress = 0, cancelled = false) {
+      if (cancelled) {
+        stopPackTearAudio()
+        pendingCues.delete('pack_tear_loop')
+        for (const v of voices) if (v.group === 'pack_tear_loop') v.stop()
+        return
+      }
       if (!canPlayEffects() || !scoreMod) return
       const p = Math.max(0, Math.min(1, +progress || 0))
       const s = Math.max(0, Math.min(2, +speed || 0))
       if (s <= 0.02 || p >= 0.998) {
         if (tearLoop && ctx) {
-          tearLoop.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04)
+          tearLoop.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, .012)
           if (!tearStopTimer) {
             tearStopTimer = scheduleTimer(() => stopPackTearAudio(), 160)
           }
@@ -893,19 +930,21 @@
         const src = trackNode(ctx.createBufferSource())
         src.buffer = buf
         src.loop = true
+        src.loopStart = spec.offset ?? 0
         const g = trackNode(ctx.createGain())
         g.gain.setValueAtTime(0.0001, now)
         const tone = softenTop(spec)
         if (tone) { src.connect(tone); tone.connect(g) }
         else src.connect(g)
         g.connect(buses.pack)
-        src.start(now)
+        src.start(now, src.loopStart)
         tearLoop = { source: src, gain: g, tone }
       }
 
-      const targetRate = Math.max(0.75, Math.min(1.42, 0.84 + s * 0.34 + p * 0.14))
-      const targetGain = Math.max(0.05, Math.min(0.72, (0.20 + Math.min(1, s) * 0.38) * (0.85 + p * 0.25)))
-      tearLoop.source.playbackRate.setTargetAtTime(targetRate, now, 0.04)
+      // Only the dragged wrapper follows the player's hand. No combat cue changes rate.
+      const targetRate = Math.min(1.1, .94 + s * .09 + p * .04)
+      const targetGain = spec.gain * Math.min(1.05, (.55 + Math.min(1, s) * .46) * (.92 + p * .16))
+      tearLoop.source.playbackRate.setTargetAtTime(targetRate, now, .04)
       tearLoop.gain.gain.setTargetAtTime(targetGain, now, 0.03)
     }
 
@@ -915,117 +954,200 @@
       return triggerCue(cueKey)
     }
 
-    function playBattleStart() {
+    function playBattleStart(peakAfter, signal) {
       unlock()
       stopPackTearAudio(true)
       stopStingers()
-      return triggerCue('battle_start', { cooldownKey: 'battle_start', pan: 0 })
+      // Keep the original speed. If the buffer arrives during the lead-in,
+      // triggerCue skips only the elapsed part so the impact stays on the flash.
+      return triggerCue('battle_start', { peakAfter, signal, maxLate: peakAfter ?? .12 })
     }
 
-    function playClassAttack(kind = 'saber', side = 'player', scale = 1, speed = 1) {
-      const cueKey = cuesMod ? cuesMod.resolveAttackCue(kind) : `atk_${kind}`
-      const pan = side === 'enemy' ? 0.38 : -0.38
-      return triggerCue(cueKey, { pan, scale, gainMultiplier: 0.72, voiceGroup: `attack:${side}`,
-        // Long wind-ups must reach their accent before contact, including at 2x.
-        peakAfter: kind === 'ranger' ? undefined : 0.08 / Math.max(1, speed),
-        maxDuration: speed > 1 ? 0.38 : 0.65, cooldownScale: speed > 1 ? 0.74 : 1,
-        cooldownKey: `atk:${kind}:${side}` })
+    function playBattleUnveil() {
+      return triggerCue('battle_unveil', { maxLate: .10 })
     }
 
-    function playSkillAudio(kind = 'tag', rarity = 'N', side = 'player', scale = 1) {
-      const cueKey = cuesMod ? cuesMod.resolveSkillCue(kind) : `skill_${kind}`
-      const pan = side === 'enemy' ? 0.34 : -0.34
-      const rate = scale < 0.9 ? 1.1 : 1
-      const ok = triggerCue(cueKey, { pan, scale, rate, voiceGroup: `skill:${side}`, maxVoices: 2,
-        maxDuration: scale < 0.9 ? 0.70 : 0.95, cooldownKey: `skill:${cueKey}:${side}` })
-      if (ok && scoreMod.SFX_MANIFEST[cueKey].rareAura !== false && (rarity === 'SSR' || rarity === 'UR')) {
-        triggerCue('skill_rare_aura', { pan: -pan * 0.5, scale: scale * 0.65, rate, cooldown: 0.8,
-          voiceGroup: 'rare-aura', cooldownKey: 'rare_aura' })
-      }
+    const sidePan = (side, width = .28) => side === 'enemy' ? width : side === 'player' ? -width : 0
+    function playClassAttack(kind = 'saber', side = 'player', scale = 1, speed = 1, flight = .18) {
+      const key = cuesMod.resolveAttackCue(kind)
+      // Keep the weapon's accent before contact even on a short flight.
+      const crest = scoreMod.SFX_MANIFEST[key].peak
+      // A single slow frame can cross both launch and contact. In that case use
+      // only the weapon's material under the hit, with no delayed second swing.
+      const folded = flight < .022
+      return triggerCue(key, { pan: sidePan(side, .38), scale: scale * (folded ? .43 : .78),
+        voiceGroup: folded ? 'weapon-contact' : `attack:${side}`, cooldownKey: `atk:${kind}:${side}`,
+        cooldownScale: speed > 1 ? .74 : 1, peakAfter: Math.min(crest, flight * .72),
+        maxDuration: flight + .115, maxLate: Math.min(.06, flight / 2), priority: 1 })
+    }
+
+    function playSkillAudio(kind = 'tag', rarity = 'N', side = 'player', scale = 1, atContact = false) {
+      const key = cuesMod.resolveSkillCue(kind)
+      const ok = triggerCue(key, { pan: sidePan(side, .23), scale, voiceGroup: `skill:${side}`,
+        maxVoices: 2, cooldownKey: `skill:${key}:${side}`, peakAfter: atContact ? 0 : undefined,
+        maxLate: .09, preserveStart: true })
+      if (ok && !atContact && (rarity === 'SSR' || rarity === 'UR')) playAura(side, scale)
       return ok
     }
 
-    const normalHits = ['hit_normal', 'hit_normal_1', 'hit_normal_2']
-    let lastNormal = null
-    function playCombatHit(cue, side, scale, speed) {
-      // Leave the contact transient clear of the outgoing attack's tail.
-      for (const voice of [...voices]) if (voice.group.startsWith('attack:')) voice.stop()
-      for (const key of pendingCues.keys()) if (key.startsWith('atk:')) pendingCues.delete(key)
-      if (!['hit_miss', 'hit_mine', 'hit_curse', 'hit_burn', 'hit_cost'].includes(cue)) {
-        for (const voice of voices) {
-          if (voice.group.startsWith('skill:') || voice.group === 'rare-aura') voice.makeRoom(.36, .18)
-        }
+    function playAura(side, scale) {
+      // Give the entrance its own place above old tails. At contact this voice
+      // drops to background priority along with the end of the cut-in.
+      triggerCue('skill_rare_aura', { pan: -sidePan(side, .18), scale: scale * .82,
+        priority: 2, cooldown: .8, voiceGroup: 'rare-aura' })
+    }
+
+    // Decide the take once, so its wind-up and its contact are from the same recording.
+    const normalHits = ['hit_normal', 'hit_normal_1', 'hit_normal', 'hit_normal_2']
+    let normalTake = 0
+    function contactCue(event) {
+      if (!event) return null
+      if (event.shieldBreaks) return 'hit_shield_only'
+      if (event.type === 'dodge') return 'hit_miss'
+      if (event.cue === 'dot') {
+        const kind = event.dotType ?? event.type
+        if (kind === 'burn') return 'hit_burn'
+        if (kind === 'curse' || kind === 'poison') return 'hit_curse'
+        return kind === 'mine' ? 'hit_mine' : 'hit_cost'
       }
-      if (cue === 'hit_crit' || cue === 'hit_ko') {
-        // A little existing metal contact keeps bass-heavy hits legible on small speakers.
-        triggerCue('hit_normal', { pan: side === 'enemy' ? .28 : -.28, scale: scale * .30,
-          room: 0, priority: 1, maxDuration: .14, voiceGroup: 'contact-detail',
-          cooldownKey: 'contact-detail', cooldown: .18 })
-      }
-      // Rotate only successful contacts. All takes share one cooldown per side.
-      let take = cue
-      if (cue === 'hit_normal') {
-        const choices = normalHits.filter(key => key !== lastNormal)
-        take = choices[Math.floor(Math.random() * choices.length)]
-      }
-      const played = triggerCue(take, { pan: side === 'enemy' ? 0.36 : side === 'player' ? -0.36 : 0, scale,
-        voiceGroup: `impact:${side}`, maxVoices: 2,
-        rate: speed > 1 ? 1.12 : 1, cooldownScale: speed > 1 ? 0.74 : 1,
-        cooldownKey: `impact:${cue}:${side}` })
-      if (played && cue === 'hit_normal') lastNormal = take
-      return played
+      if (event.ko) return 'hit_ko'
+      if (event.quiet) return null
+      if (event.shieldBroken) return event.damage > 0 ? 'hit_shield_break' : 'hit_shield_only'
+      if (event.blocked) return 'hit_block'
+      if (!(event.damage > 0)) return null
+      if (event.critical) return 'hit_crit'
+      if (event.advantage > 1) return 'hit_advantage'
+      return normalHits[normalTake++ % normalHits.length]
+    }
+
+    function playCombatHit(key, side, scale, speed) {
+      const cooldown = key.startsWith('hit_normal') ? 'hit_normal' : key
+      const knockout = key.startsWith('hit_ko')
+      return triggerCue(key, { pan: sidePan(side, knockout ? .36 : .28), scale,
+        voiceGroup: knockout ? `impact:ko:${side}` : `impact:${side}`,
+        maxVoices: 2, peakAfter: 0, preserveStart: true,
+        maxLate: .075, cooldownScale: speed > 1 ? .74 : 1, cooldownKey: `impact:${cooldown}:${side}` })
     }
 
     function playKnockoutRelease(side = 'enemy', scale = 1, speed = 1) {
       return playCombatHit('hit_ko_release', side, scale, speed)
     }
 
-    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1, forceFieldCasters, healPlayed = false) {
+    function playStatusEffectAudio(kind = 'buff', side = 'player', scale = 1, delay = 0, speed = 1) {
+      const key = kind === 'debuff' ? 'skill_debuff' : 'skill_buff'
+      return triggerCue(key, { pan: sidePan(side, .36), scale, delay, peakAfter: 0,
+        cooldownScale: speed > 1 ? .74 : 1, cooldownKey: `status:${kind}:${side}`, priority: 1 })
+    }
+
+    function combatImpact(event, targetSide = 'enemy', actorSide = 'player', scale = 1, speed = 1,
+      forceFieldCasters, healPlayed = false, hit = contactCue(event), castKeys = new Set()) {
       if (!event || !canPlayEffects()) return
       const contact = event.damage > 0 || event.blocked || event.shieldBroken || event.shieldBreaks
-      let hit
-      if (event.shieldBreaks) hit = 'hit_shield_break'
-      else if (event.type === 'dodge') hit = 'hit_miss'
-      else if (event.cue === 'dot') {
-        const kind = event.dotType ?? event.type
-        if (kind === 'burn') hit = 'hit_burn'
-        else if (kind === 'curse' || kind === 'poison') hit = 'hit_curse'
-        else if (kind === 'mine') hit = 'hit_mine'
-        else hit = 'hit_cost'
-      } else if (!event.quiet && (contact || event.ko)) {
-        hit = event.ko ? 'hit_ko' : event.shieldBroken ? 'hit_shield_break' : event.blocked ? 'hit_block' :
-          event.critical ? 'hit_crit' : event.advantage > 1 ? 'hit_advantage' : 'hit_normal'
+      if (hit) {
+        // The spell already has a body. Keep the target's material legible underneath it.
+        const gain = !castKeys.size ? 1 : hit === 'hit_ko' ? .85 : .72
+        playCombatHit(hit, event.shieldBreaks ? null : targetSide, scale * gain, speed)
       }
-      if (hit) playCombatHit(hit, event.shieldBreaks ? null : targetSide, scale, speed)
       if (!healPlayed && event.cue === 'heal' && event.healed > 0 && !event.damage) {
-        playSkillAudio('heal', 'R', targetSide, scale * 0.75)
+        playSkillAudio('heal', 'R', targetSide, scale * .85, true)
       }
-
-      const effects = Array.isArray(event.statusEffects) ? event.statusEffects : null
-      if (effects && effects.length) {
+      const effects = Array.isArray(event.statusEffects) ? event.statusEffects : []
+      if (effects.length) {
         const seenKinds = new Set()
         for (const eff of effects) {
-          const kind = eff?.kind === 'debuff' ? 'debuff' : eff?.kind === 'buff' ? 'buff' : null
-          if (!kind || seenKinds.has(kind)) continue
+          const kind = eff?.kind
+          if (!['buff', 'debuff'].includes(kind) || seenKinds.has(kind) || castKeys.has('skill_' + kind)) continue
           if (kind === 'buff' && forceFieldCasters?.has(eff.target)) continue
           seenKinds.add(kind)
-          const side = eff.target && event.actor && eff.target === event.actor
-            ? actorSide
-            : eff.target && event.target && eff.target === event.target
-              ? targetSide
-              : kind === 'buff' ? actorSide : targetSide
-          playStatusEffectAudio(kind, side, scale * (contact ? 0.62 : 1), contact ? 0.125 / Math.sqrt(speed) : 0, speed)
+          const side = eff.target === event.actor ? actorSide : eff.target === event.target ? targetSide :
+            kind === 'buff' ? actorSide : targetSide
+          playStatusEffectAudio(kind, side, scale * (contact ? .62 : .88), contact ? .125 / speed : 0, speed)
         }
       } else if (event.type === 'skill' && event.ward && !event.damage && !forceFieldCasters?.has(event.actor)) {
-        playStatusEffectAudio('buff', actorSide, scale * 0.85, 0)
+        playStatusEffectAudio('buff', actorSide, scale * .85, 0, speed)
       }
     }
 
-    function playStatusEffectAudio(kind = 'buff', side = 'player', scale = 1, delay = 0, speed = 1) {
-      const cueKey = kind === 'debuff' ? 'skill_debuff' : 'skill_buff'
-      const pan = side === 'enemy' ? 0.36 : -0.36
-      const rate = scale < 0.9 ? 1.08 : 1
-      return triggerCue(cueKey, { pan, scale, rate, delay, cooldownScale: speed > 1 ? 0.74 : 1, cooldownKey: `status:${kind}:${side}` })
+    // Each strike owns its anticipation and contact. Only begin a lead once the
+    // stage's remaining time fits it. Backgrounding, shader compilation and long
+    // portrait cut-ins can all change the real interval before the next frame.
+    function prepareStrike(event, { actorSide, targetSide, speed, casts }) {
+      const hit = contactCue(event)
+      const hitSide = event.shieldBreaks ? null : targetSide
+      const scale = speed > 1 ? .94 : 1
+      const spellKeys = new Set()
+      const warded = new Set()
+      const parts = []
+      const spells = []
+      for (const cast of casts) {
+        const key = cuesMod.resolveSkillCue(cast.kind)
+        if (key === 'skill_buff') warded.add(cast.actor)
+        if (spellKeys.has(key)) continue
+        spellKeys.add(key)
+        const gain = scale * (spells.length ? .54 : hit === 'hit_ko' ? .7 : hit ? .89 : 1)
+        spells.push({ ...cast, gain })
+        // A shared toss must not reveal the result through pitch or gain.
+        const lead = scoreMod.SFX_MANIFEST[key].leadKey ?? key
+        parts.push({ key: lead, gain: lead === 'skill_coin_fail' ? scale * .9 : gain, pan: sidePan(cast.side, .23) })
+      }
+      if (hit && scoreMod.SFX_MANIFEST[hit].peak) {
+        parts.push({ key: hit, gain: scale * (spells.length ? .38 : .86), pan: sidePan(hitSide) })
+      }
+      // Only reclaim old tails when a new action actually needs space. Quiet
+      // follow-ups and periodic damage must not amputate a spell's decay.
+      // Let the VS fanfare finish its last note even when the first turn starts early.
+      if (spells.length || (hit && !event.quietDamage && event.cue !== 'dot')) {
+        for (const v of voices) {
+          if (v.group.startsWith('skill:') || v.group.startsWith('impact:')) {
+            v.makeRoom(speed > 1 ? .35 : .55, speed > 1 ? .22 : .38)
+          }
+        }
+      }
+      let entered = false
+      function windup(remainingMs) {
+        const left = remainingMs / 1000
+        if (!entered) {
+          entered = true
+          const first = spells[0]
+          if (first && left > .43) {
+            if (first.rarity === 'UR' || first.rarity === 'SSR') playAura(first.side, scale)
+            else triggerCue('reveal_cutin', { bus: 'combat', scale: .47, pan: sidePan(first.side),
+              maxDuration: Math.min(.36, left * .45), voiceGroup: 'cast-entry', cooldownKey: 'cast-entry', priority: 1 })
+          }
+        }
+        for (const part of parts) {
+          const anchor = scoreMod.SFX_MANIFEST[part.key].peak
+          if (part.started || !anchor || left > anchor + .020 || left < .022) continue
+          part.started = true
+          const group = 'windup:' + part.key
+          triggerCue(part.key, { lead: true, peakAfter: left, pan: part.pan, scale: part.gain,
+            cooldownKey: group, voiceGroup: group, cooldown: 0, priority: 1, maxLate: .065 })
+        }
+      }
+      function launch(remainingMs) {
+        if (event.awakening) { setScene('arena', true); return }
+        if (event.quiet || event.cue === 'dot' || event.type === 'burst') return
+        playClassAttack(event.actorClass, actorSide, scale * (spells.length ? .66 : 1), speed, remainingMs / 1000)
+      }
+      function impact() {
+        for (const v of voices) {
+          if (v.group.startsWith('windup:')) v.stop()
+          if (v.group.startsWith('attack:')) v.makeRoom(.28, .115)
+          if (v.group === 'rare-aura' || v.group === 'cast-entry') v.makeRoom(.24, .09)
+        }
+        for (const id of pendingCues.keys()) {
+          if (id.startsWith('windup:') || id.startsWith('atk:') || id === 'cast-entry') pendingCues.delete(id)
+        }
+        for (const spell of spells) playSkillAudio(spell.kind, spell.rarity, spell.side, spell.gain, true)
+        combatImpact(event, targetSide, actorSide, scale, speed, warded, spellKeys.has('skill_heal'), hit, spellKeys)
+      }
+      function release() {
+        // A killing spell has a longer decay than hit stop. Let the armour
+        // landing take over on the first frame the card can move again.
+        for (const v of voices) if (v.group.startsWith('skill:')) v.makeRoom(.20, .105)
+        playKnockoutRelease(targetSide, scale, speed)
+      }
+      return { windup, launch, impact, release }
     }
 
     const classCue = classId => cuesMod ? cuesMod.resolveCardClassCue(classId) : `card_${classId}`
@@ -1033,10 +1155,10 @@
       if (canPlayEffects()) void loadBuffer(scoreMod?.SFX_MANIFEST[classCue(classId)]?.file)
     }
     function playCardClassSelect(classId = 'saber', scale = 1, pan = 0, signal) {
-      // Class signatures have a full phrase (ranger peaks around 0.8s).
+      // Class signatures have a full phrase.
       // Hover/click feedback must not steal it; switching cards still cancels it.
       return triggerCue(classCue(classId), { pan, scale, signal, priority: 3,
-        maxLate: .8, preserveStart: true, voiceGroup: 'card-class', cooldownKey: 'card-class' })
+        maxLate: .8, preserveStart: true, voiceGroup: 'card-class' })
     }
 
     function playCardMaterialFoley(rarity = 'N', foil = false, action = 'flip', pan = 0) {
@@ -1048,55 +1170,78 @@
       return triggerCue(spec.cueKey, {
         pan,
         scale: spec.gainScale,
-        rate: 1 + (spec.pitchOffset || 0),
+        pitchOffset: spec.pitchOffset,
+        maxVoices: action === 'reveal' ? 2 : 1,
+        voiceGroup: 'card:' + action,
+        priority: action === 'hover' ? 0 : 2,
         cooldownKey: `foley:${action}:${spec.cueKey}`
       })
     }
 
     function stopStingers() {
       stingerEpoch++
-      for (const s of [...activeStingers]) {
-        try { s.stop() } catch {}
-      }
+      for (const s of activeStingers) s.stop()
       activeStingers.clear()
+      for (const key of cooldowns.keys()) if (key.startsWith('reveal:')) cooldowns.delete(key)
     }
 
-    function playNewRevealStinger(scale = 1, pan = 0) {
-      return triggerCue('reveal_new', { pan, scale, trackStinger: true, cooldown: 0.18, cooldownKey: 'reveal:new' })
+    function stopPackPresentation() {
+      stopStingers()
+      stopPackTearAudio()
+      for (const voice of voices) if (voice.bus === 'pack') voice.stop()
+      for (const [key, request] of pendingCues) if (request.bus === 'pack') pendingCues.delete(key)
     }
 
-    function revealFinish(peakAfter, scale, pan) {
-      // One restrained bright seal after the body of the reveal, never a full second fanfare.
-      return triggerCue('ui_glint', { pan: pan * .65, scale: scale * .72, peakAfter,
-        trackStinger: true, priority: 1, voiceGroup: 'reveal-finish', cooldownKey: 'reveal:finish', cooldown: .8 })
+    function playAutoTear(ms) {
+      stopPackTearAudio()
+      // A partial drag can leave just a few frames before the seal breaks.
+      // Center the audible rip in the remaining animation at the original rate.
+      const duration = ms / 1000
+      if (duration > .035) triggerCue('pack_tear_loop', {
+        peakAfter: duration / 2, maxDuration: duration, scale: .93, cooldown: 0
+      })
     }
 
-    function playFoilCoatingStinger(scale = 1, pan = 0, timeScale = 1) {
-      const ok = triggerCue('reveal_foil', { pan, scale, peakAfter: .57 * timeScale, trackStinger: true,
-        cooldown: .57 * timeScale + .12, cooldownKey: 'reveal:foil' })
-      if (ok) revealFinish(.80 * timeScale, scale * .8, pan)
-      return ok
-    }
-
-    function playLimitBreakStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1) {
-      const rate = maxed ? 1.06 : Math.min(1.04, 0.96 + (Math.max(1, level) - 1) * 0.02)
-      const ok = triggerCue('reveal_break', { pan, scale, rate, peakAfter: .32 * timeScale, trackStinger: true,
-        cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:break' })
-      if (ok && maxed) revealFinish(.74 * timeScale, scale, pan)
-      return ok
-    }
-
-    function playDoubleRevealStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1) {
-      const rate = maxed ? 1.04 : Math.min(1.02, 0.97 + (Math.max(1, level) - 1) * 0.015)
-      // Match the two distinct beats in PackRevealChoreographer, even in compact mode.
-      const ok = triggerCue('reveal_foil_break', { pan, scale: scale * .94, rate, peakAfter: .68 * timeScale, trackStinger: true,
-        cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:double' })
-      if (ok) {
-        triggerCue('reveal_break', { pan, scale: scale * .76, rate, peakAfter: .32 * timeScale,
-          trackStinger: true, priority: 4, voiceGroup: 'double-impact', cooldownKey: 'reveal:double-impact' })
-        revealFinish(1.04 * timeScale, scale * .94, pan)
+    function playDeal(count, compact) {
+      if (count === 5 && !compact) {
+        // All five paper edges are already spaced by 45 ms in this single print.
+        return triggerCue('pack_fan')
       }
+      if (compact) return triggerCue('pack_deal')
+      for (let i = 0; i < count; i++) {
+        triggerCue('pack_deal', { pan: slotPan(i, count), scale: count > 1 ? .75 : 1,
+          delay: .045 * i, voiceGroup: 'deal', maxVoices: 4, cooldownKey: 'deal:' + i })
+      }
+    }
+
+    function playNewRevealStinger(scale = 1, pan = 0, elapsed = 0) {
+      return triggerCue('reveal_new', { pan, scale, elapsed, trackStinger: true, cooldown: .18, cooldownKey: 'reveal:new' })
+    }
+
+    function playCutInStinger(scale, pan, timeScale, elapsed) {
+      return triggerCue('reveal_cutin', { pan, scale, elapsed, maxDuration: .92 * timeScale - elapsed,
+        trackStinger: true, cooldownKey: 'reveal:cutin' })
+    }
+
+    function playFoilCoatingStinger(scale = 1, pan = 0, timeScale = 1, elapsed = 0) {
+      return triggerCue('reveal_foil', { pan, scale, elapsed, peakAfter: .57 * timeScale,
+        trackStinger: true, priority: 3, cooldown: .57 * timeScale + .12, cooldownKey: 'reveal:foil' })
+    }
+
+    function playLimitBreakStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1, elapsed = 0) {
+      const ok = triggerCue('reveal_break', { pan, scale, elapsed, peakAfter: .32 * timeScale,
+        trackStinger: true, cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:break' })
+      if (ok && maxed) triggerCue('ui_glint', { pan, scale: scale * .82, elapsed, delay: .74 * timeScale,
+        trackStinger: true, priority: 1, cooldownKey: 'reveal:finish' })
       return ok
+    }
+
+    function playDoubleRevealStinger(level = 1, maxed = false, scale = 1, pan = 0, timeScale = 1, elapsed = 0) {
+      // Both renders already contain all three gestures. The compact edit moves
+      // the individual gestures from .32/.68/1.04 to .192/.408/.624 seconds.
+      const key = timeScale < .8 ? 'reveal_double_compact' : 'reveal_foil_break'
+      return triggerCue(key, { pan, scale, elapsed, trackStinger: true,
+        cooldown: .32 * timeScale + .12, cooldownKey: 'reveal:double', voiceGroup: 'reveal:double' })
     }
 
     async function dispose(immediate = false) {
@@ -1148,12 +1293,15 @@
       unlock,
       startMusic,
       preload,
+      prepareBattleStart,
       prepareBattle,
       setMuted,
       setVolume,
       setScene,
       play,
       playBattleStart,
+      playBattleUnveil,
+      prepareStrike,
       playClassAttack,
       playSkillAudio,
       playStatusEffectAudio,
@@ -1164,6 +1312,10 @@
       playCardClassSelect,
       duckBgm,
       updatePackTearAudio,
+      playAutoTear,
+      playDeal,
+      stopPackPresentation,
+      playCutInStinger,
       playNewRevealStinger,
       playFoilCoatingStinger,
       playLimitBreakStinger,

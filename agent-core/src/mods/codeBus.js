@@ -1,17 +1,21 @@
 /** Pure, synchronous hot path. No file IO, SQLite or package resolution here.
  * Trusted code is in-process. A bad return or exception loses only that edit.
  * Never mutate an in-flight request in place, including on a failed filter. */
+import { injectLayers } from './contextLayers.js';
 export const FILTERS = [
   'chat.prompt', 'chat.omit', 'moments.recall', 'outfit.active', 'standing.scenes', 'schedule.activity', 'scene.time', 'image.prompt',
   'image.workflow', 'image.loras', 'llm.request', 'llm.reply', 'llm.delta', 'llm.sampling',
   'llm.json', 'llm.recovery', 'standing.expression', 'chat.split',
 ];
-export const EVENTS = ['stream', 'chat.saved', 'standing.saved', 'image.prepared', 'image.done', 'llm.done', 'llm.error', 'llm.usage', 'extension'];
+export const EVENTS = ['stream', 'chat.draft', 'chat.final', 'chat.saved', 'standing.saved', 'image.prepared', 'image.done', 'llm.done', 'llm.error', 'llm.usage', 'extension'];
 export const hasListener = name => running.some(entry => entry.events.has(name) && !entry.signal.aborted);
 let running = [];
 const resolving = new Set();
 export function publishCode(entries) { running = entries.slice(); }
 export function hasCode() { return running.length > 0; }
+export function withContextLayers(messages, scope, context) {
+  return injectLayers(running, messages, scope, context);
+}
 export function hasFilter(name) { return running.some(entry => entry.filters.has(name)); }
 
 // Optional integrations resolve the current instance at call time. They never

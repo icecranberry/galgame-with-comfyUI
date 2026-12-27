@@ -18,6 +18,11 @@
 | 改当前穿搭、场景时钟、日程与睡眠判断 | `outfit.active`、`scene.time`、`schedule.activity` | 已接入这些服务的读取链路 |
 | 预设照相馆尺寸、写入当前穿搭草稿 | `studio.frame`、`studio` | 初始值、当前槽位的显式操作 |
 | 改正负提示词、角色 LoRA 或 ComfyUI 工作流 | `image.prompt`、`image.loras`、`image.workflow` | 当前生图请求，按供应商和场景判断 |
+| 用自己的提示词主动生成文本 | `api.llm.generate`、`api.llm.quota` | 每个扩展单独选择模型配置、控制额度和取消 |
+| 读取角色、玩家、历史、记忆、情绪和开关 | `api.read` | 后端只读快照，字段见 SDK |
+| 让角色在聊天、日程、朋友圈和奇遇中带上 Mod 状态 | `api.context.register` | 人设、记忆和情绪独立预算，沿用原卡 |
+| 申请写回人设或记忆、请求主动聊天 | `api.actions` | 写回逐条确认，主动聊天受原生调度约束 |
+| 对照助手草稿和保存正文 | `chat.draft`、`chat.final` | 用会话和回合标识关联，事件只读 |
 | 替换部分模型输入或文本输出、整理 JSON、记录用量 | `llm.request`、`llm.reply`、`llm.delta`、`llm.json`、`llm.usage` | 统一模型客户端中接入的调用，流、同步、工具协议各有边界 |
 | 在聊天输入框附近、设置页或朋友圈加操作 | `api.mount` 或 `api.page` 快捷入口 | 现有面板旁的一个 Vue 组件，或弹窗中的独立页 |
 | 加一个与相册平级的大模块，再让别的 Mod 给它加页签 | `api.navbar.add`、`api.navbar.addSection` | 一级导航、独立路由、一个层级的子页 |
@@ -31,6 +36,74 @@
 - **代码扩展**由 `extension.json` 和 `client.mjs`、`server.mjs` 中的至少一项组成。可附 `style.css` 和 `LICENSE`。客户端跑 Vue，后端跑 Node。两端拥有所在进程的实际权限。试装台隔离存档，无法隔离恶意程序。请先审查源码和打包结果，再确认安装。详见[全栈接口手册](./mod-extensions.md)。
 - **受限工具**用 `tool.json` 和 `index.js`，通过本机参数单独登记。只接收声明的有限输入，适合做配色或内容生成器。详见[工具手册](./mod-tools.md)。
 - **源码包**记录指定文件的改动，交给 Agent 在干净副本做三方复核和组装。它没有运行时开关。完整步骤见[本地改版迁移指南](./local-changes-to-mod.md)。
+
+## 模型与角色扩展
+
+在「已安装」打开带后端程序的 Mod，点「模型与写回」。这里可选择跟随宿主或单独指定设置中保存的模型配置、设置每日调用上限和每轮附加层预算、允许请求主动聊天，也能查看待确认的写回和回退记录。模型额度默认 0，主动聊天默认关闭。设置按包 ID 和代码摘要核对，代码变更后重新检查设置。全信任 Node 与 Vue 程序仍拥有所在进程的权限，额度和确认流程只约束下面的 SDK 路径。
+
+后端在 `activate(api)` 注册处理点。前端通过本包 RPC 请求结果，避免把完整人设、历史、密钥或原始模型请求传给浏览器。旧版宿主先检查方法是否存在。试装台支持附加层与模拟回复事件，省略 `api.llm`、`api.read` 和 `api.actions`，不会向外部模型发请求。
+
+### 一个按角色保存状态的后端
+
+```js
+export function activate(api) {
+  api.context?.register({
+    kind: 'memory', budget: 128,
+    features: ['private.reply', 'private.greeting', 'moments.post', 'schedule.generate', 'events.create'],
+  }, ({ characterId }) => {
+    if (characterId) return api.store.get('note.' + characterId, '')
+  })
+  api.rpc('remember', ({ characterId, text }) => {
+    if (!api.read?.character(characterId) || typeof text !== 'string' || text.length > 60) throw Error('请检查角色和文字')
+    const key = 'note.' + characterId
+    if (text.trim()) api.store.set(key, text.trim())
+    else api.store.delete(key)
+  })
+  api.rpc('suggest', async ({ prompt }) => {
+    if (!api.llm || !api.llm.quota().dailyLimit) return { disabled: true }
+    // 默认 low。单轮短文本建议优先响应速度，遵守所选配置的思考开关。
+    const result = await api.llm.generate({ featureId: 'suggest', prompt, timeout: 30000, maxTokens: 256 })
+    return { text: result.content, usage: result.usage }
+  })
+}
+```
+
+**模型调用。** `featureId` 用 1–64 个英文字母、数字、点、下划线或短横线，首字符用字母或数字。宿主事件带 `mod.<包 ID>.<功能名>`。可传任意非空文本 `prompt`，或 1–128 条纯文本 `messages`，两者选一。消息保留调用方顺序，角色限 system、user、assistant，最后一条为 user，合计最多 64000 字。原样任务不自动拼入世界书、人设、聊天历史或工具。需要创作上下文时由作者按授权范围选取，固定规则在前，动态任务放在最后。保留默认 low，适合短文本任务。
+
+返回 `{ content, finishReason, featureId, usage }`。用量含 `promptTokens/completionTokens/reasoningTokens`，供应商未提供的项为 `null`。温度默认 0.7，范围 0–2。输出默认 1024，允许 1–4096 token，受模型配置上限约束。超时默认 60000 毫秒，范围 1–180000，包含排队。可传 `AbortSignal`，扩展停用也取消等待和在途调用。按 UTC 日、包 ID 计数，每日 0–1000 次，单包同时一个请求。进入队列前预扣一次，预扣后发生错误或取消仍计数。更换版本、清除扩展存储不会刷新当日额度。指定配置失效时报错，不转用其他账户。不自动续写或触发补正，保留统一客户端的思考字段兼容处理。收到 `llm.usage` 等事件时要排除自身调用，避免递归。
+
+**附加层。** 每包在激活期间对 `persona`、`memory`、`emotion` 各注册一次，`features` 可选，按完整业务 ID 匹配。回调收到 `ModelContext` 副本，单角色用 `characterId`，群聊和共同生活看 `memberIds`。只同步返回一段文字或留空。异步生成提前完成并写入 `api.store`。每层 `budget` 默认 256，范围 1–1024，包含小标题与换行。每包每次请求默认共用 512，用户可设 0–1024，所有包合计最多 2048 估算 token。按加载与注册顺序整块取舍。关闭原生记忆或情绪后对应层跳过。停用扩展停止注入，保留存储，可按键删除或停用后清空。
+
+附加层在世界书、预设组装后和 `llm.request` 前生效，写入最后一条 user 的动态区末尾或任务开头。原有角色顺序、稳定前缀、附件及工具配对保留。启用世界书时还按实际组装后的文本估算剩余空间，保留原有回复预算。同一业务回合使用同一份附加内容，工具续轮不会反复累加。接入范围如下。
+
+| 场景 | 可筛选的业务 ID |
+| --- | --- |
+| 私聊、主动聊天、延迟回复 | `private.reply`、`private.greeting`、`private.delayed` |
+| 群聊 | `group.reply`、`group.lull`、`group.opening`、`group.idle` |
+| 朋友圈 | `moments.post`、`moments.appointmentPost`、`moments.userPostComment`、`moments.reply`、`moments.friendFirst`、`moments.authorReply`、`moments.friendContinue` |
+| 日程、生活轨迹 | `schedule.generate`、`schedule.update`、`schedule.cohabitation`、`schedule.lifeOutcome`、`schedule.lifeJournal`、`schedule.peek`（日程与轨迹拍照） |
+| 奇遇 | `events.create`、`events.branch`、`events.finish`、`events.expire`、`events.contact` |
+| 日记 | `diary.draft`、`diary.write` |
+
+没有角色作用域的请求不触发附加层。小镇、游戏和跑团沿用原边界。无需在 `llm.request` 再次拼接同一内容。
+
+### 变更申请与回退
+
+以下调用放在用户触发的后端 RPC 内。人设写回提交完整正文和读到的版本。记忆新增提交正文和标签，更新另带原 `memoryId` 和 `version`。返回票号后用 `api.actions.status(ticket)` 查询。前端只显示必要状态，提醒用户在「模型与写回 → 待确认」查看详情。
+
+```js
+const card = api.read.character(characterId)
+if (!card) throw Error('角色已移除')
+const ticket = api.actions.propose({
+  kind: 'persona', characterId, version: card.version, text: editedPrompt, reason: '保存你刚修改的人设',
+})
+const memoryTicket = api.actions.propose({
+  kind: 'memory', characterId, text: '约好周六去看展', tags: ['周六', '看展'], type: 'event',
+  subject: 'relationship', reason: '将双方确认的约定加入长期记忆',
+})
+```
+
+每包最多 10 条待确认申请，30 分钟到期，停用或重启失效。状态为 `pending`、`applied`、`reverted` 或 `closed`（拒绝、过期、未知）。人设最多 64000 字，记忆最多 2000 字，原因最多 300 字。用户核对前后内容后逐条批准或拒绝。「回退」列出最近 20 条尚未回退的记录。确认与回退都会校验当前内容，冲突时停止，重新读取后再申请。人设回退恢复原卡及短人设，无法撤回已经发生的日程重排、模型消耗或外部动作。记忆沿用原生校验、版本演化和索引任务。扩展停用后仍可在已安装详情中回退，卸载前先处理所需记录。
 
 ## 本地开发与直接分享
 
@@ -267,7 +340,7 @@ node agent-core/scripts/mod.mjs schema
 
 **模型调用**
 
-统一客户端可用 `featureId` 限定业务。请求、回复及流片段带 `requestId/mode/featureId/label`，模式为 `sync/stream/agent`。别凭界面名推测 `featureId`，先核对调用方或记录去正文的诊断信息。保留原有工具配对、缓存前缀和推理强度。
+统一客户端可用 `featureId` 限定业务。请求、回复及流片段带 `requestId/mode/featureId/label`，模式为 `sync/stream/agent`。已接入角色附加层的场景另带 `characterId` 或 `memberIds`，聊天可带 `conversationId/turnId`。没有这些字段时不要猜测角色。保留原有工具配对、缓存前缀和推理强度。
 
 | 注入点 | 生效位置 | 可做的事 | 边界 | 源码定位 |
 | --- | --- | --- | --- | --- |
@@ -284,6 +357,8 @@ node agent-core/scripts/mod.mjs schema
 
 | 注入点 | 生效位置 | 可做的事 | 边界 | 源码定位 |
 | --- | --- | --- | --- | --- |
+| `chat.draft` | 私聊、延迟回复、主动聊天清洗前的文本，或群聊回填完整剧本前 | 按 `featureId/conversationId/turnId` 关联助手草稿与终稿，读 `text` | 可能含控制标记。群聊分句可能已入库。失败或撤销时可以没有终稿，不代表用户编辑 | `agent-core/src/routes/chat.js`、`agent-core/src/services/groupChatEngine.js`、`agent-core/src/services/proactiveChatScheduler.js`、`agent-core/src/services/replyQueueScheduler.js` |
+| `chat.final` | 对应助手正文保存成功后 | 读 `rawId/text`，群聊可带 `partial/speakerLines` | 按会话和原始消息 ID 去重，与 `chat.saved` 可对应同一条消息，不保证展示完成 | `agent-core/src/routes/chat.js`、`agent-core/src/services/groupChatEngine.js`、`agent-core/src/services/proactiveChatScheduler.js`、`agent-core/src/services/replyQueueScheduler.js` |
 | `chat.saved` | 私聊或群聊写入回复后 | 读 `conversationId/rawId/text/turnId/userMessage/modBlock`。群聊另有 `partial/trigger/memberIds/speakerLines` | `modBlock` 只有参考块完整保留才非空。群聊可能是部分结果，按角色 ID 归属。此时不能阻止保存 | `agent-core/src/routes/chat.js`、`agent-core/src/services/groupChatEngine.js` |
 | `standing.saved` | 角色主立绘、场景或表情立绘变更后 | 按 `characterId/slot/action` 使预览缓存失效，按需读 `previousUrl` | 删除也会通知。主立绘槽可为空，场景槽用 `scene:键名` | `agent-core/src/routes/characters.js`、`agent-core/src/services/expressionStandingService.js` |
 | `image.prepared` | 已调整提示和 LoRA，工作流变换前 | 读原提示、最终提示、负面词、画师和可用的尺寸、角色 LoRA 等 | 是提交前快照。部分字段仅 ComfyUI 提供，不能由此推断已出图 | `agent-core/src/services/imageSkill.js` |
@@ -307,6 +382,29 @@ node agent-core/scripts/mod.mjs schema
 | `api.outlet` | 前端，在自己组件树内决定摆放位置 | `api.outlet(name, version)` 返回一个 Vue 组件。传 `context` 和空状态默认插槽 | 版本默认 1，必须为正安全整数。仅渲染同版本贡献，避免同一插槽递归嵌套 | `web-ui/src/stores/modInterfaces.js` |
 | `api.contribute` | 前端，其他 Mod 暴露的可视位置 | `api.contribute(owner, name, Component, {id,version})`。组件收到提供方传入的只读上下文 | 默认 `id` 为 `main`。同包同目标有多个组件时给不同 ID。停用、缺失或版本不符时不展示 | `web-ui/src/stores/modInterfaces.js`、`web-ui/src/components/mods/ModMount.vue` |
 | `api.emit` | 后端，通知监听 `extension` 的扩展 | 发送 `api.emit(name, detail)`，由宿主附上来源 | 异步监听不会阻塞发送。发送者也可能订阅，避免互相重复触发 | `agent-core/src/mods/codeInstance.js` |
+
+### 模型、只读数据与受控操作
+
+下表均为代码扩展后端接口。API 1 的只读字段按 [SDK 声明](../mods/sdk/extensions.d.ts) 保持兼容，新增字段允许忽略。返回值为独立快照。列表以数字 ID 倒序返回，传 `{ before, limit }` 可继续读取，before 不含该 ID，limit 默认 30、范围 1–100。私聊与群聊二选一传 `characterId` 或 `groupId`。
+
+| 注入点 | 生效位置 | 可做的事 | 边界 | 源码定位 |
+| --- | --- | --- | --- | --- |
+| `api.llm.generate` | 后端主动调用模型 | 传 `featureId` 和 `prompt` 或 `messages`，返回正文、结束原因、用量 | 单次文本生成，支持超时与取消，默认关闭 | `agent-core/src/mods/modelApi.js`、`agent-core/src/llm/llm-client.js` |
+| `api.llm.quota` | 申请模型前 | 读取 UTC 日期、已用次数和每日上限 | 查询不会预留额度 | `agent-core/src/mods/modelApi.js` |
+| `api.context.register` | 激活时注册，生成前按场景读取 | 人设、记忆、情绪按角色或成员注入动态尾部 | 各层预算独立，同步返回，超限整块跳过 | `agent-core/src/mods/contextLayers.js`、`agent-core/src/mods/codeBindings.js` |
+| `api.read.characters` | 角色列表 | 分页读取名称、头像与主立绘 | 完整人设按需单独查询 | `agent-core/src/mods/readApi.js` |
+| `api.read.character` | 读取角色卡 | 传角色 ID，取人设、短人设、版本与角色级开关 | 不存在返回 null | `agent-core/src/mods/readApi.js` |
+| `api.read.standings` | 读取立绘 | 传角色 ID，取主图、场景、表情槽及 URL | 不触发生图或下载 | `agent-core/src/mods/readApi.js` |
+| `api.read.player` | 读取玩家资料 | 取昵称、性别、外观、人设、头像与参与开关 | 不含连接参数 | `agent-core/src/mods/readApi.js` |
+| `api.read.features` | 读取原生开关 | 功能布尔值、主动聊天模式与频率、发帖及奇遇频率、生图模式 | 角色级限制再查角色卡 | `agent-core/src/mods/readApi.js` |
+| `api.read.history` | 私聊或群聊历史 | 按会话分页取原始消息 ID、角色、正文及时间 | 跳过空占位，和模型当轮可见窗口有别 | `agent-core/src/mods/readApi.js` |
+| `api.read.memories` | 长期记忆 | 按会话分页取有效记忆、标签、重要度、memoryId 和版本 | 记忆关闭返回空数组 | `agent-core/src/mods/readApi.js` |
+| `api.read.emotion` | 原生情绪 | 传角色 ID，取最近的情绪与心境快照 | 未记录或情绪关闭返回 null | `agent-core/src/mods/readApi.js` |
+| `api.read.moments` | 朋友圈 | 分页取已完成动态，可按 characterId 筛选 | 含玩家帖子时作者角色 ID 可为空 | `agent-core/src/mods/readApi.js` |
+| `api.read.comments` | 动态评论 | 按 postId 分页读取作者、正文和时间 | 限已完成动态 | `agent-core/src/mods/readApi.js` |
+| `api.actions.propose` | 申请写回角色卡人设或长期记忆 | 提交变更与原因，返回票号 | 本机逐条确认，可拒绝或按快照回退 | `agent-core/src/mods/reviewChanges.js` |
+| `api.actions.status` | 查询写回结果 | 传本包票号，返回当前状态 | 不会确认或重复写入 | `agent-core/src/mods/reviewChanges.js` |
+| `api.actions.requestProactive` | 申请主动聊天 | 传角色 ID，异步返回是否实际发送 | 需单独开启。防打扰、原生开关、忙碌、冷却、未回复上限、智能到期或全局间隔均生效。返回 false 时不排队 | `agent-core/src/mods/hostServices.js`、`agent-core/src/services/proactiveChatScheduler.js` |
 
 ### 宿主服务与生命周期
 

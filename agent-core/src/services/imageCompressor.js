@@ -17,6 +17,7 @@ import { dirname, resolve, join } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { broadcast } from './unifiedStreamBus.js';
+import { startBackgroundTask } from './imageEditTasks.js';
 import { config, updateCompressConfig } from '../config.js';
 import { getAllImageDirs, buildImageUrl } from './imagePaths.js';
 import { assignGalleryImageTimes } from './galleryImageTimes.js';
@@ -148,11 +149,11 @@ async function listAllPngFiles() {
 
 // ── 单张压缩 ──
 
-async function compressOne(fileInfo) {
+async function compressOne(fileInfo, type = config.compression.type) {
   const { name, fullPath: inputPath, folder, size } = fileInfo;
   const baseName = name.replace(/\.png$/i, '');
   const dir = dirname(inputPath);
-  const isAvif = config.compression.type === 'avif';
+  const isAvif = type === 'avif';
 
   const result = {
     filename: name,
@@ -365,70 +366,41 @@ function reschedule() {
 
 // ── 立即压缩（全量，SSE 推送进度）──
 
-async function runFullCompression() {
-  const allFiles = await listAllPngFiles();
-  if (allFiles.length === 0) {
-    batchTask = { phase: 'complete', current: 0, total: 0, processing: false };
-    return;
+async function runFullCompression(batch, card, type) {
+  function report(phase, file = '', error) {
+    batch.phase = phase;
+    batch.currentFile = file;
+    const { id, current, total } = batch;
+    broadcast('image_compress_progress', { id, phase, current, total, currentFile: file, error,
+      errors: batch.processing ? [] : batch.errors });
+    if (batch.processing) card.onProgress({ phase, stage: phase === 'scanning' ? '扫描图库' : '压缩 ' + current + '/' + total,
+      progress: total ? current / total : null });
   }
-
-  const pending = await getPendingFiles(0, true, true, true);
-
-  if (pending.length === 0) {
-    batchTask = { phase: 'complete', current: 0, total: 0, processing: false };
-    broadcast('image_compress_progress', { phase: 'complete', current: state.totalProcessed, total: allFiles.length });
-    return;
-  }
-
-  batchTask = {
-    cancelled: false,
-    phase: 'running',
-    current: state.totalProcessed,
-    total: state.totalProcessed + pending.length,
-    currentFile: '',
-    errors: [],
-    processing: true,
-  };
-
-  broadcast('image_compress_progress', {
-    phase: 'running',
-    current: state.totalProcessed,
-    total: batchTask.total,
-    currentFile: '',
-  });
-
-  for (const file of pending) {
-    if (batchTask.cancelled) break;
-
-    batchTask.current++;
-    batchTask.currentFile = file.name;
-
-    broadcast('image_compress_progress', {
-      phase: 'running',
-      current: batchTask.current,
-      total: batchTask.total,
-      currentFile: file.name,
-    });
-
-    const result = await compressOne(file);
-    if (!result.success && result.error) {
-      batchTask.errors.push({ file: file.name, error: result.error });
+  const stats = { compressed: 0, skipped: 0, savedBytes: 0 };
+  try {
+    report('scanning');
+    const pending = await getPendingFiles(0, true, true, true);
+    batch.total = pending.length;
+    for (const file of pending) {
+      if (batch.cancelled) break;
+      report('running', file.name);
+      const result = await compressOne(file, type);
+      if (result.success) {
+        stats.compressed++;
+        stats.savedBytes += result.originalSize - result.compressedSize;
+      } else if (result.error === 'no_reduction') stats.skipped++;
+      else batch.errors.push({ file: file.name, error: result.error });
+      batch.current++;
     }
+    batch.processing = false;
+    report(batch.cancelled ? 'cancelled' : 'complete');
+    card.succeed({ ...stats, cancelled: batch.cancelled, current: batch.current, total: batch.total,
+      failed: batch.errors.length, errors: batch.errors.slice(0, 10) });
+  } catch (error) {
+    batch.processing = false;
+    report('error', '', error.message);
+    card.fail(error, { ...stats, current: batch.current, total: batch.total, failed: batch.errors.length });
   }
-
-  batchTask.processing = false;
-  const finalPhase = batchTask.cancelled ? 'cancelled' : 'complete';
-  batchTask.phase = finalPhase;
-
-  broadcast('image_compress_progress', {
-    phase: finalPhase,
-    current: batchTask.current,
-    total: batchTask.total,
-    currentFile: '',
-    errors: batchTask.errors,
-  });
-
-  console.log(`[imageCompressor] Full compression ${finalPhase}: ${batchTask.current}/${batchTask.total}, errors: ${batchTask.errors.length}`);
 }
 
 // ── 公共 API ──
@@ -442,6 +414,7 @@ export function getState() {
     totalCompressedBytes: state.totalCompressedBytes,
     lastRun: state.lastRun,
     task: batchTask ? {
+      id: batchTask.id,
       phase: batchTask.phase,
       current: batchTask.current,
       total: batchTask.total,
@@ -461,27 +434,22 @@ export function updateServiceConfig({ enabled, type }) {
 }
 
 export function startFullCompression() {
-  if (batchTask?.processing) {
-    return { error: '已有压缩任务进行中', busy: true };
-  }
-
-  runFullCompression().catch(err => {
-    console.error('[imageCompressor] Full compression error:', err.message);
-    if (batchTask) {
-      batchTask.phase = 'error';
-      batchTask.processing = false;
-    }
-    broadcast('image_compress_progress', { phase: 'error', error: err.message });
-  });
-
-  return { started: true };
+  if (batchTask?.processing || schedulerProcessing) return { error: '已有压缩任务进行中', busy: true };
+  const type = config.compression.type;
+  const card = startBackgroundTask({ action: 'compress', meta: { type }, durable: true });
+  // 扫描之前就占用批次，避免重复提交和定时压缩同时处理同一源文件。
+  batchTask = { id: card.id, onProgress: card.onProgress, cancelled: false, current: 0, total: 0, errors: [], processing: true };
+  void runFullCompression(batchTask, card, type);
+  return { started: true, task_id: card.id };
 }
 
-export function cancelCompression() {
-  if (!batchTask?.processing) {
-    return { error: '没有进行中的压缩任务' };
+export function cancelCompression(id) {
+  if (!batchTask?.processing || (id && batchTask.id !== id)) {
+    return { error: '该压缩任务已结束' };
   }
   batchTask.cancelled = true;
+  batchTask.onProgress({ phase: 'stopping', stage: '当前文件处理后停止',
+    progress: batchTask.total ? batchTask.current / batchTask.total : null });
   return { cancelled: true };
 }
 

@@ -110,7 +110,12 @@ export function createPhotoStudioQueue({ studio, finishes, database = getDb, pub
     }
     return get(id);
   }
-  function start() { enabled = true; schedule(0); }
+  function start() {
+    enabled = true;
+    const pending = active();
+    if (pending) notify(pending.id);
+    schedule(0);
+  }
   function dispose() { enabled = false; clearTimeout(timer); timer = undefined; }
   return { submit, stop, get, current, start, dispose, tick };
 }

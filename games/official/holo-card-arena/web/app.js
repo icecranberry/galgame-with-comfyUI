@@ -158,6 +158,7 @@
     closePromise,
     artTimer,
     revealShow,
+    dealOnReveal = false,
     deferredStage = false,
     inspectionLoad,
     inspectionVoice,
@@ -169,6 +170,7 @@
     inspectionBrowseDirection = 1,
     tiltRequested = false,
     healthLayer,
+    arenaMatchup,
     impactBadge,
     stage
   const call = (path, body) =>
@@ -1081,10 +1083,13 @@
     meters.hidden = !meters.firstElementChild
     finishHealthAnimations()
     healthLayer?.remove()
+    arenaMatchup?.remove()
     impactBadge?.remove()
     $('stage-tools').innerHTML = stageTools(p)
     healthLayer = $('stage-tools').querySelector('.card-health-layer')
+    arenaMatchup = p.compact ? null : $('matchup')
     impactBadge = $('impact')
+    if (arenaMatchup) $('stage').append(arenaMatchup)
     if (healthLayer) $('stage').append(healthLayer)
     if (impactBadge) $('stage').append(impactBadge)
     if (p.v === 'fight') paintMatchup()
@@ -1244,7 +1249,8 @@
       else stage.clear()
     } else if (p.v === 'shop') stage.showShop(p.series, p.s.series)
     else if (p.v === 'reveal') {
-      stage.revealPack(p.opened, p.revealedSlots, p.compact, p.activeRevealIndex)
+      stage.revealPack(p.opened, p.revealedSlots, p.compact, p.activeRevealIndex, dealOnReveal)
+      dealOnReveal = false
     } else if (p.v === 'inspect') stage.showInspect(inspectWithNewBadge(p.inspect), p.foilPresentation?.sweep ?? 1, p.compact, inspectDirection, frontSheet)
     else if (p.v === 'binder') {
       if (p.compact && p.exhibitIds.length) stage.showCarousel(exhibitCards(), p.exhibitIndex)
@@ -1286,6 +1292,7 @@
     currentStrike = null
     readUntil = 0
     revealShow?.finish()
+    if (p.v === 'reveal' || p.v === 'inspect' || (p.v === 'packs' && v !== 'reveal')) audio.stopPackPresentation()
     if (v !== 'fight' || !enteringBattle) audio.setScene(sceneForView(v))
     if (v === 'binder' && p.v !== 'binder' && !returningToExhibit) chooseExhibit()
     if (v === 'inspect' && p.inspectSource.kind === p.v)
@@ -2299,7 +2306,6 @@
     if (!pack) return
     const response = await call('/packs/open', { packId: pack.id })
     if (disposed) return
-    audio.play('open')
     if (animateTear) await stage.tearPack(response.cards)
     if (disposed) return
     p.series = pack.seriesId
@@ -2310,7 +2316,9 @@
     if (p.v === from) {
       const focused = document.activeElement?.matches('[data-do="open-another"]:focus-visible')
       if (from === 'reveal') stage.clear()
+      dealOnReveal = true
       navigate('reveal')
+      if (!animateTear) audio.play('open')
       // Keep the input guard until the first reveal frame can be drawn.
       if (stage.compiling) await stage.compiling
       if (focused) $('showcase').focus({ preventScroll: true })
@@ -2322,16 +2330,17 @@
   })
   function setupReveal() {
     const sounds = new Map()
+    const panFor = tr => tr.manual || p.compact ? 0 : window.HoloAudio.slotPan(tr.index, p.opened.length)
     return new window.HoloStage.PackRevealChoreographer({
       flip(tr, snap) {
         if (!tr.manual) stage.turnSlot(tr.index,snap,tr.ordinaryFlip && !tr.card.overflowDust && !tr.card.drawnIsFoil)
+        if (!snap && !tr.manual) audio.playCardMaterialFoley(tr.card.rarity, tr.hasFoil, 'reveal', panFor(tr))
         if (!snap && !tr.manual && window.HoloStage.isNewReveal(tr.card)) {
           p.foilPresentation.newSlots.add(tr.index)
           $('stage-tools').innerHTML = stageTools(p)
         }
-        if (!snap && !tr.manual) audio.playCardMaterialFoley(tr.card.rarity, tr.hasFoil, 'reveal', window.HoloAudio.slotPan(tr.index))
       },
-      phase(tr,name,timeScale) {
+      phase(tr,name,timeScale,elapsed) {
         // Choreography time is independent of loudness, including compact reveals.
         const scale = tr.multiCard ? 0.85 : 1
         overlay.mount(tr,name)
@@ -2339,18 +2348,14 @@
         if (name==='new' && tr.compact && sounds.has(name)) return
         if (name==='new' && now-(sounds.get(name) ?? -Infinity)<45) return
         sounds.set(name,now)
-        if(name==='new') audio.playNewRevealStinger(scale, window.HoloAudio.slotPan(tr.index))
-        const pan=window.HoloAudio.slotPan(tr.index)
-        if(name==='cutin') {
-          audio.duckBgm(-4, .92 * timeScale, .20)
-          audio.play('glint')
-          audio.playCardClassSelect(tr.card.classId,scale * .62,pan)
-        }
-        if(name==='double') audio.playDoubleRevealStinger(tr.card.newBreakLevel,tr.card.isMaxBreakNow,scale,pan,timeScale)
-        if(name==='foil') audio.playFoilCoatingStinger(scale,pan,timeScale)
+        const pan = panFor(tr)
+        if(name==='new') audio.playNewRevealStinger(scale,pan,elapsed)
+        if(name==='cutin') audio.playCutInStinger(scale,pan,timeScale,elapsed)
+        if(name==='double') audio.playDoubleRevealStinger(tr.card.newBreakLevel,tr.card.isMaxBreakNow,scale,pan,timeScale,elapsed)
+        if(name==='foil') audio.playFoilCoatingStinger(scale,pan,timeScale,elapsed)
         if(name==='ascend') {
           const level=tr.card.newBreakLevel
-          audio.playLimitBreakStinger(level,level===5,scale,window.HoloAudio.slotPan(tr.index),timeScale)
+          audio.playLimitBreakStinger(level,level===5,scale,pan,timeScale,elapsed)
         }
       },
       frame(tr,f) {
@@ -2374,11 +2379,11 @@
           } else $('stage-tools').innerHTML = stageTools(p)
         }
       },
-      done() {
+      done(skipped) {
         const focused=document.activeElement?.matches('#primary-dock button:focus-visible')
         p.foilPresentation=null
         sounds.clear()
-        audio.stopStingers()
+        if (skipped) audio.stopPackPresentation()
         panel()
         if (deferredStage && !disposed) { deferredStage=false; showStage() }
         if(focused) $('primary-dock').querySelector('button')?.focus({preventScroll:true})
@@ -2573,11 +2578,34 @@
     impactBadge.style.left = `${x}px`
     impactBadge.style.top = `${y}px`
   }
+  // Cut out cards passing in front of the plaque or a meter without rasterizing the text.
+  function maskBehindCards(element, silhouettes, depth, left, top, width, height, ownCard) {
+    const path = silhouettes.filter(card => card !== ownCard && card.depth > depth &&
+      card.right > left && card.left < left + width && card.bottom > top && card.top < top + height)
+      .map(({ corners }) => {
+        const [[ax, ay], [bx, by], [cx, cy]] = corners
+        // Give all mask holes the same winding so their overlap stays occluded.
+        const points = (bx - ax) * (cy - ay) < (by - ay) * (cx - ax) ? [...corners].reverse() : corners
+        return 'M' + points.map(([x, y]) => `${(x - left) / width} ${(y - top) / height}`).join('L') + 'Z'
+      }).join('')
+    if (path || element.style.maskImage) {
+      const mask = element.querySelector('mask')
+      mask.lastElementChild.setAttribute('d', path)
+      element.style.maskImage = path ? `url(#${mask.id})` : ''
+    }
+  }
   function positionHealthBars(anchorFor, stageWidth, stageHeight) {
-    if (!healthLayer) return
-    const bars = Array.from(healthLayer.children, bar => ({ bar, anchor: anchorFor(bar.dataset.fighter) }))
+    if (!healthLayer && !arenaMatchup) return
+    const bars = healthLayer
+      ? Array.from(healthLayer.children, bar => ({ bar, anchor: anchorFor(bar.dataset.fighter) }))
+      : p.battleSlots.map(slot => ({ anchor: anchorFor(slot.f.key) }))
     const layeredTeam = p.phonePortrait && window.HoloStage.isTeamMode(p.battle?.mode)
     const silhouettes = layeredTeam ? [] : bars.flatMap(({ anchor }) => anchor?.silhouette ? [anchor.silhouette] : [])
+    if (arenaMatchup) {
+      const badge = arenaMatchup
+      maskBehindCards(badge, silhouettes, .14, badge.offsetLeft, badge.offsetTop, badge.offsetWidth, badge.offsetHeight)
+    }
+    if (!healthLayer) return
     const meterStyle = getComputedStyle(healthLayer)
     const meterHeight = parseFloat(meterStyle.getPropertyValue('--meter-height'))
     const meterScale = parseFloat(meterStyle.getPropertyValue('--meter-scale'))
@@ -2595,19 +2623,7 @@
 
       // Overlapping phone team slots keep their meters readable above the cards.
       const showInFront = p.phonePortrait && (bar.dataset.role === '目标' || bar.dataset.role === '退场')
-      const path = (showInFront ? [] : silhouettes).filter(card => card !== anchor.silhouette && card.depth > anchor.depth &&
-        card.right > left && card.left < left + width && card.bottom > top && card.top < top + meterHeight)
-        .map(({ corners }) => {
-          const [[ax, ay], [bx, by], [cx, cy]] = corners
-          // Give all mask holes the same winding so their overlap stays occluded.
-          const points = (bx - ax) * (cy - ay) < (by - ay) * (cx - ax) ? [...corners].reverse() : corners
-          return 'M' + points.map(([x, y]) => `${(x - left) / width} ${(y - top) / meterHeight}`).join('L') + 'Z'
-        }).join('')
-      if (path || bar.style.maskImage) {
-        const mask = bar.querySelector('mask')
-        mask.lastElementChild.setAttribute('d', path)
-        bar.style.maskImage = path ? `url(#${mask.id})` : ''
-      }
+      maskBehindCards(bar, showInFront ? [] : silhouettes, anchor.depth, left, top, width, meterHeight, anchor.silhouette)
     }
     healthLayer.toggleAttribute('data-ready', true)
   }
@@ -3282,43 +3298,33 @@
       $('impact').getAnimations({ subtree: true }).forEach(animation => animation.cancel())
       if (event.shieldBefore !== undefined) target.shield = event.shieldBefore
       event.matchupPair = p.matchupPair = matchupPair(actor, target)
-      if (raw.casts === undefined) {
+      if (raw.casts === undefined && !event.awakening) {
         event.casts = legacyCasts(events, p.step, actor.f)
         event.casts = window.HoloStage.battleCasts(event)
       }
       paintMatchup(undefined, event)
       const burstSide = event.type === 'burst' ? actor.f.side : null
       if (burstSide) updateEnergy({ [burstSide]: 100 })
-      const audioScale = speed > 1 ? 0.76 : 1
-      const playAttackAudio = () => {
-        if (currentStrike === strike && !disposed && event.awakening) {
-          audio.setScene('arena', true)
-          audio.playSkillAudio('signature_burst', actor.f.rarity, actor.f.side, audioScale)
-          audio.playSkillAudio('combo_ultimate', actor.f.rarity, actor.f.side, audioScale * .65)
-          return
-        }
-        if (currentStrike !== strike || disposed || event.quiet || event.cue === 'dot' || event.type === 'burst') return
-        audio.playClassAttack(event.actorClass, actor.f.side, audioScale, speed)
-      }
       const onCastFrame = event.awakening ? showAwakening(event, actor.f) : showCutIn(event)
-      const forceFieldCasters = new Set()
-      let healPlayed = false
-      for (const cast of event.awakening ? [] : event.casts || []) {
+      const casts = []
+      for (const cast of event.casts || []) {
         const card = p.battleSlots.find(slot => slot.f.key === cast.actor)?.f
         if (!card) continue
-        const family = event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName ? 'combo_ultimate' :
-          window.HoloCues.skillCategory(card.skillId ?? event.skillId, cast, event)
-        if (!family || !audio.playSkillAudio(family, card.rarity, card.side, audioScale)) continue
-        const cue = window.HoloCues.resolveSkillCue(family)
-        if (cue === 'skill_buff') forceFieldCasters.add(cast.actor)
-        if (cue === 'skill_heal') healPlayed = true
+        const kind = event.awakening ? 'signature_burst'
+          : event.type === 'burst' && cast.actor === event.actor && cast.title !== card.skillName ? 'combo_ultimate'
+          : window.HoloCues.skillCategory(card.skillId ?? event.skillId, cast, event)
+        casts.push({ kind, actor: cast.actor, side: card.side, rarity: card.rarity })
       }
-      stage.attack(event, { duration, speed, onCastFrame, onLaunch: playAttackAudio, onImpact() {
+      if (event.awakening) casts.push({ kind: 'combo_ultimate', side: actor.f.side, actor: actor.f.key })
+      if (assist && !casts.length) casts.push({ kind: 'assist', side: actor.f.side, actor: actor.f.key })
+      const sounds = audio.prepareStrike(event, { actorSide: actor.f.side, targetSide: target.f.side, speed, casts })
+      stage.attack(event, { duration, speed, onCastFrame,
+        onWindup: sounds.windup, onLaunch: sounds.launch, onImpact() {
         if (currentStrike !== strike || disposed) return
+        sounds.impact()
         p.step += 1 + breaks.length
         if (burstSide) updateEnergy({ [burstSide]: 0, ...event.energy })
         else if (event.energy) updateEnergy(event.energy)
-        audio.combatImpact(event, target.f.side, actor.f.side, audioScale, speed, forceFieldCasters, healPlayed)
         paintMatchup(event)
         const living = p.battleSlots.filter(slot => slot.hp > 0)
         const lastPair = window.HoloStage.isTeamMode(p.battle.mode) && living.length === 2 && living[0].f.side !== living[1].f.side
@@ -3329,7 +3335,7 @@
         for (const hit of breaks) log(hit)
         $('round-num').textContent = String(p.step).padStart(2, '0')
       }, onKnockoutRelease() {
-        if (currentStrike === strike && !disposed) audio.playKnockoutRelease(target.f.side, audioScale, speed)
+        if (currentStrike === strike && !disposed) sounds.release()
       }, onRelay() {
         if (!p.phonePortrait || currentStrike !== strike || disposed) return
         const next = p.battleSlots.find(slot => slot.f.side === target.f.side && slot.hp > 0)
@@ -3426,17 +3432,27 @@
       if (disposed) return
       const covered = window.HoloBattleEntrance.open()
       while (!disposed) {
+        const opening = new AbortController()
         try {
+          const clashReady = audio.prepareBattleStart()
           // Cache the successful response: retrying asset preparation must not start/pay for another match.
           battle ??= await resolveBattle()
           await covered
           if (disposed) return
           fight(battle, replay)
-          const portraits = window.HoloBattleEntrance.setFighters(battle.fighters, async fighter =>
-            (await prepareCutInArt(fighter, { portraitOnly: true }))?.image)
+          // A scene change stops old combat voices and can start loading the music.
+          // Do it under the cover, before starting the synchronized VS animation.
+          void audio.setScene('arena')
+          const portraits = window.HoloBattleEntrance.setFighters(
+            battle.fighters,
+            async fighter => (await prepareCutInArt(fighter, { portraitOnly: true }))?.image,
+            peakAfter => {
+              if (!disposed && !opening.signal.aborted) audio.playBattleStart(peakAfter, opening.signal)
+            },
+            clashReady,
+          )
           await prepareBattleAssets(portraits, true)
           if (disposed) return
-          void audio.setScene('arena')
           // Let decoded card textures reach a rendered frame before unveiling the arena.
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           if (disposed) return
@@ -3446,13 +3462,14 @@
           prepared = true
           break
         } catch (error) {
+          opening.abort()
           if (disposed) return
           if (!await window.HoloBattleEntrance.fail(error)) break
         }
       }
       if (disposed) return
       if (!prepared) navigate('arena')
-      await window.HoloBattleEntrance.close(prepared ? () => audio.playBattleStart() : undefined)
+      await window.HoloBattleEntrance.close(prepared ? () => audio.playBattleUnveil() : undefined)
     } finally {
       enteringBattle = false
     }
@@ -4164,14 +4181,17 @@
         },
         onCase: () => { if (!working && !dialog.open) void action('catalog') },
         canTear: () => !working && !disposed && !dialog.open && Boolean(stagedPack(p)),
-        onTearStart: () => audio.unlock(),
+        onTearStart: audio.unlock,
         onTearMotion: audio.updatePackTearAudio,
+        onSealOpen: () => audio.play('snap'),
+        onPackExit: () => audio.play('open'),
+        onDeal: audio.playDeal,
         onFlip: back => {
           if (p.inspect) audio.playCardMaterialFoley(p.inspect.rarity, p.inspect.isFoil, back ? 'back' : 'front')
         },
-        onTear: () => {
+        onTear: unzipMs => {
           audio.unlock()
-          audio.play('snap')
+          audio.playAutoTear(unzipMs)
           return guarded(tear)
         },
       })

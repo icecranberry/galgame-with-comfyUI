@@ -3,6 +3,7 @@ import { EVENTS, FILTERS, filterCode, notifyCode, queryCode } from './codeBus.js
 import { modHooks, validModName as validName } from '../shared/modHooks.js';
 import { sceneTime } from './codeBindings.js';
 import { modError } from './schema.js';
+import { layerRegistry } from './contextLayers.js';
 
 // The store is a convenience, not a security boundary. Only explicitly trusted
 // programs may use this API. They can also access SQLite and Node directly.
@@ -30,7 +31,7 @@ function storage(db, id, signal) {
   };
 }
 
-export async function startInstance(pack, db, host, fail) {
+export async function startInstance(pack, db, host, fail, runtime) {
   const id = pack.manifest.id;
   const controller = new AbortController();
   const { signal } = controller;
@@ -55,8 +56,11 @@ export async function startInstance(pack, db, host, fail) {
   }
   const { hooks, hook, extend } = modHooks(id, signal,
     (key, fn) => register(filters, key, fn, true), filterCode);
+  const services = runtime?.bind(pack, signal);
+  const { layers, register: addLayer } = layerRegistry(() => registering, services?.allowance ?? (() => 1024));
   const api = {
     id, apiVersion: 1, db, host: { ...host, sceneTime }, signal, store: storage(db, id, signal),
+    ...services?.api, context: { register: addLayer },
     filter: (key, fn) => register(filters, key, fn, FILTERS.includes(key)),
     on: (key, fn) => register(events, key, fn, EVENTS.includes(key)),
     rpc: (key, fn) => register(methods, key, fn, validName(key)),
@@ -102,7 +106,7 @@ export async function startInstance(pack, db, host, fail) {
     }
     registering = false;
     return {
-      id, token, filters, hooks, events, providers, signal, fail, stop,
+      id, token, filters, hooks, events, providers, layers, signal, fail, stop,
       methods: [...methods.keys()],
       async invoke(method, params) {
         const fn = methods.get(method);

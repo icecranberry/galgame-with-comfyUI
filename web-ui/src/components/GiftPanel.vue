@@ -127,6 +127,7 @@
               <div class="confirm-back" role="button" tabindex="0" @click="step = 'select'" @keydown.enter.prevent="step = 'select'" @keydown.space.prevent="step = 'select'">再想想</div>
               <div class="confirm-send" :class="{ 'is-ring': selectedType === 'ring' }" role="button" tabindex="0" @click="doSend" @keydown.enter.prevent="doSend" @keydown.space.prevent="doSend">
                 {{ sendButtonText }}
+                <span v-scan-foreground class="confirm-shimmer" aria-hidden="true"></span>
               </div>
             </div>
           </div>
@@ -136,6 +137,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import LinsheModal from './ui/LinsheModal.vue'
 
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
@@ -575,8 +577,8 @@ function doSend() {
   position: relative; overflow: hidden;
   text-align: center; user-select: none;
 }
-.confirm-send::after {
-  content: ''; position: absolute; inset: 0;
+.confirm-shimmer {
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.12) 50%, transparent 60%);
   background-size: 200% 100%;
   animation: shimmer 2.5s ease-in-out infinite;
@@ -591,7 +593,7 @@ function doSend() {
 }
 .confirm-send:active:not(.is-disabled) { transform: scale(0.97); }
 .confirm-send.is-disabled { opacity: 0.6; cursor: not-allowed; }
-.confirm-send.is-disabled::after { display: none; }
+.confirm-send.is-disabled .confirm-shimmer { display: none; }
 
 .confirm-send.is-ring {
   background: linear-gradient(135deg, #d4a853, #c4973a);

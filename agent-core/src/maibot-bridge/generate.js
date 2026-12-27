@@ -4,26 +4,11 @@
  */
 import { getDb } from '../db/index.js';
 import { generateImage, getLastWorkflowMode } from '../services/imageSkill.js';
-import { charArtistOverride } from '../services/characterImageOpts.js';
+import { charArtistOverride, parseCharacterLoras } from '../services/characterImageOpts.js';
 import { saveBase64Image } from '../services/imagePaths.js';
 import { RAG_TIMEOUT_FAST_MS } from '../services/imagePromptKnowledge.js';
 
-export function parseLoras(char) {
-  if (!char?.loras) return [];
-  try {
-    const parsed = typeof char.loras === 'string' ? JSON.parse(char.loras) : char.loras;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(l => l.path && typeof l.path === 'string')
-      .map(l => ({
-        path: l.path,
-        weight: typeof l.weight === 'number' ? l.weight : 0.6,
-        triggerWord: l.triggerWord || '',
-      }));
-  } catch {
-    return [];
-  }
-}
+export { parseCharacterLoras as parseLoras };
 
 export function startImageTask({ character, conversationId, prompt, assistantMsgId = null, ragQuery = "" }) {
   const db = getDb();
@@ -34,7 +19,7 @@ export function startImageTask({ character, conversationId, prompt, assistantMsg
   const taskId = taskResult.lastInsertRowid;
 
   const loraOpts = {};
-  const loras = parseLoras(character);
+  const loras = parseCharacterLoras(character);
   if (character?.custom_workflow) loraOpts.customWorkflow = character.custom_workflow;
   if (loras.length > 0) loraOpts.loras = loras;
   const charArtist = charArtistOverride(character);

@@ -169,6 +169,8 @@ export function bouquet(group, id) {
   if (id === 'rosemary') {
     const bark = satin(0x716651),
       greens = [satin(0x526c58), satin(0x698567)];
+    const needle = new T.SphereGeometry(1, 9, 6);
+    const leaf = new T.Object3D();
     for (let arm = 0; arm < 3; arm++) {
       const twig = new T.Group();
       group.add(twig);
@@ -176,14 +178,18 @@ export function bouquet(group, id) {
       twig.rotation.z = (arm - 1) * 0.34;
       const len = arm === 1 ? 0.49 : 0.34;
       branch(twig, [point(0, -0.1, 0), point(0.012, len * 0.45, 0), point(-0.016, len, 0)], 0.007, bark);
-      const needle = new T.SphereGeometry(1, 9, 6);
+      // Keep both leaf shades and all original transforms in two draws per twig.
+      const leaves = greens.map(material => new T.InstancedMesh(needle, material, 14));
+      twig.add(...leaves);
       for (let i = 0; i < 28; i++) {
         const a = i * 2.399,
           h = i / 28,
           r = 0.039 * (1 - 0.55 * h);
-        const leaf = put(twig, needle, greens[i % 2], r * Math.cos(a), len * h, r * Math.sin(a));
+        leaf.position.set(r * Math.cos(a), len * h, r * Math.sin(a));
         leaf.scale.set(0.009, 0.063 * (1 - 0.43 * h), 0.012);
         leaf.rotation.set(0.67 * Math.sin(a), 0, -0.67 * Math.cos(a));
+        leaf.updateMatrix();
+        leaves[i % 2].setMatrixAt(Math.floor(i / 2), leaf.matrix);
       }
     }
     return;
@@ -228,7 +234,7 @@ export function bouquet(group, id) {
   }
 }
 export function effervescence(parent, shape, radius, recipe) {
-  const count = recipe.baseLiquor === 'liqueur_sparkling' ? 64 : recipe.potions.length ? 38 : 11;
+  const sparkling = recipe.baseLiquor === 'liqueur_sparkling';
   const mesh = new T.InstancedMesh(
     new T.SphereGeometry(1, 10, 8),
     new T.MeshPhysicalMaterial({
@@ -240,12 +246,14 @@ export function effervescence(parent, shape, radius, recipe) {
       opacity: 0.68,
       depthWrite: false,
     }),
-    count,
+    sparkling ? 64 : 38,
   );
   mesh.frustumCulled = false;
   parent.add(mesh);
   const dummy = new T.Object3D();
-  return (time, level, stir, slope) => {
+  return (time, level, stir, slope, layers) => {
+    const count = sparkling ? 64 : layers > 1 ? 38 : 11;
+    mesh.count = count;
     for (let i = 0; i < count; i++) {
       const cycle = (i * 0.618034 + time * (0.14 + (i % 6) * 0.035)) % 1;
       const y = T.MathUtils.lerp(shape.floor + 0.014, Math.max(shape.floor + 0.015, level - 0.015), cycle);

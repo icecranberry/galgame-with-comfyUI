@@ -233,7 +233,7 @@ export async function generateUserPostComment(character, post, historyComments, 
   msgs.push({ role: 'user', content: task });
 
   const chat = deps.chatSync || chatWithPreset;
-  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.userPostComment', label: '用户朋友圈评论', lorebook:{personaTexts:[character.base_prompt],staticTexts:[commentRulesContext],cacheBoundary:{index:msgs.findIndex(m=>m.content===commentRulesContext),offset:commentRulesContext.length},characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:visibleContent} });
+  const result = await chat(msgs, { presetPlacement: 'cache', temperature: 0.7, featureId: 'moments.userPostComment', modContext: { characterId: character.id }, label: '用户朋友圈评论', lorebook:{personaTexts:[character.base_prompt],staticTexts:[commentRulesContext],cacheBoundary:{index:msgs.findIndex(m=>m.content===commentRulesContext),offset:commentRulesContext.length},characterName:displayName,history:[{role:'user',content:visibleContent},...historyComments.map(c=>({role:c.author_type==='character'?'assistant':'user',content:c.content}))],scenario:visibleContent} });
   return normalizeGeneratedMomentComment(String(result || ''));
 }
 

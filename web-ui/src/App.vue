@@ -5,12 +5,14 @@
     <span class="banner-text">默认 LLM 配置尚未设置凭据，请前往设置页面检查连接信息。</span>
     <router-link to="/settings" class="banner-link">前往设置 →</router-link>
   </div>
-  <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || fullPage), 'immersive-chat': route.path.startsWith('/chat') && route.query.mode === 'galgame' }">
+  <div class="app-layout" :class="{ 'is-mobile': isMobile, 'sidebar-collapsed': !isMobile && (sidebarCollapsed || fullPage), 'immersive-chat': immersiveChat }">
     <!-- 移动端遮罩层：Sidebar 拉出时覆盖聊天区域 -->
     <Transition name="scrim-fade">
       <div v-if="isMobile && mobileSidebarOpen" class="mobile-scrim" @click="closeMobileSidebar"></div>
     </Transition>
-    <NavBar />
+    <NavBar>
+      <ImageEditTaskFloater :floating="isMobile || immersiveChat" />
+    </NavBar>
     <div class="sidebar-viewport">
       <div class="sidebar-track">
         <Sidebar
@@ -58,8 +60,7 @@
   <CharacterReactionHost />
   <InstallGuideDialog ref="guideDialog" />
   <ChangelogDialog ref="changelogDialog" @close="onChangelogClose" />
-  <ImageEditTaskFloater />
-  <!-- 角色日记本：全局宿主，日程页入口 / 右下角生成提示的「查看」都打开它 -->
+  <!-- 角色日记本：日程页和后台任务列表共用 -->
   <DiaryBookOverlay />
 
   <!-- 手机端访问提示 Toast -->
@@ -105,6 +106,7 @@ const proactive = useProactiveStore()
 const mailbox = useMailboxStore()
 const update = useUpdateStore()
 const route = useRoute()
+const immersiveChat = computed(() => route.path.startsWith('/chat') && route.query.mode === 'galgame')
 const fullPage = computed(() => {
   if (!route.params.extension) return route.meta.fullPage || route.path === '/god-says' || route.path === '/photo-studio' || route.path.startsWith('/games')
   const key = activeNavKey(route, codePages.value)

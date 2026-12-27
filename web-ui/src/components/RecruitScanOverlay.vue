@@ -1,11 +1,15 @@
 <template>
   <div class="scan-overlay" role="status" aria-live="polite">
-    <div class="scan-line" aria-hidden="true"></div>
-    <span class="scan-text">{{ text }}</span>
+    <GenerationScanLayer>
+      <div class="scan-line" aria-hidden="true"></div>
+      <span class="scan-text">{{ text }}</span>
+    </GenerationScanLayer>
   </div>
 </template>
 
 <script setup>
+import GenerationScanLayer from './GenerationScanLayer.vue'
+
 defineProps({ text: { type: String, required: true } })
 </script>
 
@@ -21,18 +25,17 @@ defineProps({ text: { type: String, required: true } })
   z-index: 10; overflow: hidden;
 }
 .scan-line {
-  position: absolute; left: 10%; right: 10%;
+  position: absolute; top: 10%; left: 10%; right: 10%;
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   animation: scan-sweep 2s ease-in-out infinite;
   box-shadow: 0 0 24px rgba(var(--accent-rgb),0.6), 0 0 8px rgba(var(--accent-rgb),0.3);
 }
 @keyframes scan-sweep {
-  0%   { top: 10%; opacity: 0.2; }
-  25%  { top: 90%; opacity: 1; }
-  50%  { top: 90%; opacity: 0.2; }
-  75%  { top: 10%; opacity: 1; }
-  100% { top: 10%; opacity: 0.2; }
+  0%, 100% { transform: translateY(0); opacity: 0.2; }
+  25%  { transform: translateY(80cqh); opacity: 1; }
+  50%  { transform: translateY(80cqh); opacity: 0.2; }
+  75%  { transform: translateY(0); opacity: 1; }
 }
 .scan-text {
   font-size: 14px; color: var(--accent); font-weight: 600;

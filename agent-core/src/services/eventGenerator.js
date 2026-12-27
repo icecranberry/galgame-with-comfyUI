@@ -37,7 +37,7 @@ import { appendOathRing } from './oathUtils.js';
 import { chatWithPreset } from './presets/narrative.js';
 import { generateImageRaw } from './imageSkill.js';
 import { characterLoraActor } from './characterLoraPrompt.js';
-import { charArtistOverrideWithFallback } from './characterImageOpts.js';
+import { charArtistOverrideWithFallback, enabledCharacterLoras } from './characterImageOpts.js';
 import { recordCompletedImageTask } from './imageTaskRecorder.js';
 import { deleteImageFileByUrl, saveBase64Image } from './imagePaths.js';
 import { config } from '../config.js';
@@ -525,7 +525,7 @@ ${customKeyUnderstanding}
   }
   try {
     rawResult = await (options.llm?.chatSync || chatWithPreset)(msgs, {
-      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'events.create', label: '奇遇生成',
+      presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, featureId: 'events.create', modContext: { characterId: character.id }, label: '奇遇生成',
       lorebook: { userName: ringUserName1, staticTexts, cacheBoundary, personaTexts: [personaMsg], characterName: displayName },
     });
     const jsonStr = extractFirstJson(rawResult);
@@ -544,13 +544,13 @@ ${customKeyUnderstanding}
   }
 
   // 5. 生图（多人时合并两人 LoRA）
-  const selfLoras = _parseCharLoras(character.loras);
+  const selfLoras = enabledCharacterLoras(character.loras);
   let otherChars = [];
   if (multiPerson) {
     const otherChar = db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(multiPerson.otherId);
     if (otherChar) otherChars = [otherChar];
   }
-  const otherLoras = otherChars.flatMap(c => _parseCharLoras(c.loras));
+  const otherLoras = otherChars.flatMap(c => enabledCharacterLoras(c.loras));
   const allLoras = [...selfLoras, ...otherLoras];
 
   const originalEventPrompt = eventData.prompt;
@@ -669,7 +669,7 @@ ${customKeyUnderstanding}
  * 生成下一步分支
  */
 export async function generateNextBranch(character, event, choice, deps = {}) {
-  const route = captureLlmRoute('events.branch');
+  const route = { ...captureLlmRoute('events.branch'), modContext: { characterId: character.id } };
   const db = getDb();
   const now = new Date();
   const branchTimeExtensionMinutes = 5;
@@ -931,12 +931,12 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
   }
 
   // 5. 生图（合并主角色 + 多人 + 交叉引用角色的 LoRA）
-  const branchSelfLoras = _parseCharLoras(character.loras);
+  const branchSelfLoras = enabledCharacterLoras(character.loras);
   const branchOtherChars = [];
   let branchOtherLoras = [];
   if (multiPerson2) {
     const otherChar = db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(multiPerson2.otherId);
-    if (otherChar) { branchOtherChars.push(otherChar); branchOtherLoras = _parseCharLoras(otherChar.loras); }
+    if (otherChar) { branchOtherChars.push(otherChar); branchOtherLoras = enabledCharacterLoras(otherChar.loras); }
   }
   let branchCrossRefLoras = [];
   const crossRefIdsForLora = JSON.parse(event.referenced_character_ids || '[]');
@@ -944,7 +944,7 @@ ${timeTag2}${weatherHint}${multiPersonImageNote2}
     branchCrossRefLoras = crossRefIdsForLora.flatMap(id => {
       const c = db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(id);
       if (c) branchOtherChars.push(c);
-      return c ? _parseCharLoras(c.loras) : [];
+      return c ? enabledCharacterLoras(c.loras) : [];
     });
   }
   const allLoras = [...branchSelfLoras, ...branchOtherLoras, ...branchCrossRefLoras];
@@ -1121,7 +1121,7 @@ ${perspectiveRule}
   let conclusionData;
   try {
     const result = await chatWithPreset(msgs, {
-      ...route, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
+      ...route, modContext: { characterId: character.id }, presetPlacement: 'cache', temperature: 0.7, response_format: { type: 'json_object' }, label: '事件结局',
       lorebook: { userName: ringUserName3, staticTexts, cacheBoundary, personaTexts: [personaMsg3], characterName: displayName3 },
     });
     const jsonStr = extractFirstJson(result);
@@ -1239,15 +1239,6 @@ function toISO(dt) {
   return dt.replace(' ', 'T') + '.000Z';
 }
 
-function _parseCharLoras(raw) {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
-    try { return JSON.parse(raw) } catch { return [] }
-  }
-  return [];
-}
-
 function sameEventStep(original, current) {
   if (!current) return false;
   if (original.stepId || current.stepId) return original.stepId === current.stepId;
@@ -1294,7 +1285,7 @@ export async function regenerateEventStepImage(eventId, stepIndex, deps = {}) {
     .map(id => db.prepare('SELECT id, name, display_name, base_prompt, loras, artist_override FROM characters WHERE id = ?').get(id))
     .filter(Boolean);
   const seen = new Set();
-  const loras = [character, ...others].flatMap(c => _parseCharLoras(c.loras)).filter(l => {
+  const loras = [character, ...others].flatMap(c => enabledCharacterLoras(c.loras)).filter(l => {
     if (seen.has(l.path)) return false;
     seen.add(l.path);
     return true;

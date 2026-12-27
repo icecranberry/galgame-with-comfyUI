@@ -24,10 +24,22 @@
     return { side, portrait: panel.querySelector('.battle-entry-portrait'), label: panel.querySelector('strong') }
   })
   let previousFocus, previousInert, covering, entrance, decide, portraitEpoch = 0
-  function animations(subtree = false) {
-    return Promise.allSettled(screen.getAnimations({ subtree })
+  function animations(subtree = false, onClash) {
+    const tracks = screen.getAnimations({ subtree })
       .filter(animation => animation.effect.getTiming().iterations !== Infinity)
-      .map(animation => animation.finished))
+    if (onClash) {
+      // Start the portraits, VS and audio together. Waiting for animation.ready
+      // can cost the entire wind-up on the first frame of a GPU-heavy fight.
+      const impact = tracks.find(animation => animation.animationName === 'battle-entry-impact')
+      const timing = impact?.effect.getComputedTiming()
+      const start = performance.now()
+      for (const track of tracks) {
+        if (track.effect.target !== screen && track.timeline === document.timeline) track.startTime = start
+      }
+      // Both the VS burst and fighter contact land on the 48% keyframe.
+      onClash(timing ? (timing.delay + timing.duration * .48) / 1000 : undefined)
+    }
+    return Promise.allSettled(tracks.map(animation => animation.finished))
   }
   function clearFighters() {
     screen.classList.remove('has-fighters')
@@ -53,7 +65,7 @@
     covering = animations()
     return covering
   }
-  async function setFighters(fighters, loadPortrait) {
+  async function setFighters(fighters, loadPortrait, onClash, clashReady) {
     const epoch = ++portraitEpoch
     const portraits = sides.map(async ({ side, portrait, label }) => {
       const fighter = fighters.find(fighter => fighter.side === side)
@@ -61,15 +73,16 @@
       if (!image) throw new Error('对阵立绘未能加载，请重试。')
       return { portrait, label, image, name: fighter.name }
     })
-    // Keep the cover empty until it is fully visible and both decoded images can mount together.
-    const [pair] = await Promise.all([Promise.all(portraits), covering])
+    // The clash has a fixed contact frame. Do not start its clock while the
+    // opening sound is still decoding, even if the portraits are cached.
+    const [pair] = await Promise.all([Promise.all(portraits), covering, clashReady])
     if (screen.hidden || epoch !== portraitEpoch) return
     for (const { portrait, label, image, name } of pair) {
       label.textContent = name
       portrait.replaceChildren(image)
     }
     screen.classList.add('has-fighters')
-    entrance = animations(true)
+    entrance = animations(true, onClash)
     await entrance
   }
   async function close(onReveal) {
@@ -78,8 +91,8 @@
     await covering
     await entrance
     screen.setAttribute('aria-busy', 'false')
-    onReveal?.()
     screen.classList.add('is-leaving')
+    onReveal?.()
     await animations(true)
     screen.hidden = true
     game.inert = previousInert

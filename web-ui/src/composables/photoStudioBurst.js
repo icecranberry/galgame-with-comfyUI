@@ -120,7 +120,10 @@ export function createPhotoStudioBurst(studio, { prepareSound = () => {}, playSo
       prepareSound()
       exposure.value++
       try {
-        await studio.createBatch({ id, count: total, input: JSON.parse(JSON.stringify(input())) })
+        const source = input()
+        const snapshot = typeof source?.then === 'function' ? await source : source
+        if (disposed) return
+        await studio.createBatch({ id, count: total, input: JSON.parse(JSON.stringify(snapshot)) })
       } catch (error) { if (!disposed) lastFailure.value = error.message }
       finally {
         if (queuedStopId === id) {

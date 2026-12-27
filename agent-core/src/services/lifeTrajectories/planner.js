@@ -211,7 +211,7 @@ export function requestLifeText(ctx, { featureId, label, rules, scene, task }, r
   task = [world && '请遵循 <world_setting> 中的世界观设定。', task].filter(Boolean).join('\n');
   const history = [{ role: 'system', content: scene }, { role: 'user', content: task }];
   return request([...messages, ...history], {
-    ...captureLlmRoute(featureId), label,
+    ...captureLlmRoute(featureId), label, modContext: { characterId: character.id },
     temperature: 0.7, response_format: { type: 'json_object' },
     ...(config.features.scheduleDisableThinking ? { forceDisableThinking: true } : {}),
     lorebook: { personaTexts: persona ? [persona] : [], staticTexts: fixed, cacheBoundary, history,

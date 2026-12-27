@@ -6,10 +6,14 @@
     </template>
     <Transition name="es-content">
       <div v-if="promptGenerating" class="es-scan-overlay" role="status" aria-live="polite">
-        <div class="es-scan-line" aria-hidden="true"></div>
+        <GenerationScanLayer><div class="es-scan-line" aria-hidden="true"></div></GenerationScanLayer>
         <div class="es-scan-content">
-          <strong>立绘脚本生成中</strong>
-          <Transition name="es-phrase" mode="out-in"><p :key="scanTipIndex">{{ scanTips[scanTipIndex] }}</p></Transition>
+          <div v-scan-foreground>
+            <strong>立绘脚本生成中</strong>
+            <div class="es-scan-phrase">
+              <Transition name="es-phrase" mode="out-in"><p :key="scanTipIndex">{{ scanTips[scanTipIndex] }}</p></Transition>
+            </div>
+          </div>
           <linshe-button size="sm" :loading="controlling" @click="controlTask()">停止任务</linshe-button>
         </div>
       </div>
@@ -86,6 +90,8 @@ v-if="editing.image_url" :key="editing.image_url" :src="editing.image_url" :asse
 </template>
 
 <script setup>
+import GenerationScanLayer from './GenerationScanLayer.vue'
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import { ref, computed, watch, onBeforeUnmount, inject } from 'vue'
 import { scrollHorizontalOnWheel } from '../utils/horizontalScroll.js'
 import StandingTouchLinesManager from './standing/StandingTouchLinesManager.vue'
@@ -252,9 +258,10 @@ async function removeImage() {
 .es-scan-overlay { position:absolute; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--glass-bg); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border-radius:var(--radius-lg); }
 .es-scan-line { position:absolute; inset:8% 12%; pointer-events:none; animation:es-scan 2.2s ease-in-out infinite; }
 .es-scan-line::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:linear-gradient(90deg,transparent,var(--accent),transparent); box-shadow:0 0 26px rgba(var(--accent-rgb),.55),0 0 8px rgba(var(--accent-rgb),.25); }
-.es-scan-content { position:relative; padding:24px 20px; text-align:center; }
+.es-scan-content { position:relative; width:100%; padding:24px 20px; text-align:center; }
 .es-scan-content strong { font-size:var(--fs-base); color:var(--accent); }
-.es-scan-content p { margin:10px 0 16px; font-size:var(--fs-sm); color:var(--text-secondary); }
+.es-scan-phrase { margin:10px 0 16px; font-size:var(--fs-sm); min-height:1lh; color:var(--text-secondary); }
+.es-scan-content p { margin:0; }
 .es-phrase-enter-active,.es-phrase-leave-active { transition:transform .3s ease,opacity .3s ease; }
 .es-phrase-enter-from { opacity:0; transform:translateY(10px); }
 .es-phrase-leave-to { opacity:0; transform:translateY(-10px); }

@@ -87,7 +87,7 @@ function exec(cmd, args, opts = {}) {
       cwd: opts.cwd || ROOT,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
-      shell: process.platform === "win32",
+      shell: false,
       ...opts,
       env: { ...process.env, ...(opts.env || {}) },
     });
@@ -127,8 +127,8 @@ function exec(cmd, args, opts = {}) {
 function extractZip(zipPath, destDir) {
   return exec("powershell", [
     "-NoProfile", "-Command",
-    `Expand-Archive -Path '${zipPath}' -DestinationPath '${destDir}' -Force`
-  ]);
+    "Expand-Archive -LiteralPath $env:LS_ARCHIVE -DestinationPath $env:LS_TARGET -Force -ErrorAction Stop"
+  ], { env: { LS_ARCHIVE: zipPath, LS_TARGET: destDir } });
 }
 
 // 多候选 URL 下载；失败时清掉半截文件，避免残缺缓存导致后续构建永久失败
@@ -189,7 +189,7 @@ async function extractInto(zip, target) {
 /**
  * 构建 APK。成功返回 APK 绝对路径，失败返回 null（只 warn 不抛异常）。
  */
-export async function buildApk() {
+export async function buildApk({ isolated = false } = {}) {
   if (!existsSync(resolve(ANDROID_DIR, "settings.gradle.kts"))) {
     warn("未找到 android-shell/ 项目，跳过 APK 构建");
     return null;
@@ -214,7 +214,7 @@ export async function buildApk() {
     if (existsSync(JDK_DIR)) rmSync(JDK_DIR, { recursive: true, force: true });
     if (!(await extractInto(jdkZip, JDK_DIR))) { warn("JDK 解压失败"); return null; }
   }
-  if (process.platform === "win32") {
+  if (process.platform === "win32" && !isolated) {
     // 缓存中的 java.exe 可能继承 Low，导致 Gradle JVM 创建临时文件时被拒绝。
     const icacls = resolve(process.env.SystemRoot || "C:\\Windows", "System32", "icacls.exe");
     const result = await exec(icacls, [javaExe, "/setintegritylevel", "M"], { shell: false });
@@ -319,13 +319,15 @@ export async function buildApk() {
   log("  gradle assembleRelease（首次构建需下载依赖，约 5-20 分钟）...");
   // 发布构建直接在 Gradle 进程内编译 Kotlin，避免额外后台进程读写
   // %LOCALAPPDATA%/kotlin/daemon，导致权限错误后再回退编译。
-  const r = await exec(resolve(GRADLE_DIR, "bin", "gradle.bat"), [
-    "assembleRelease", "--no-daemon", "-Pkotlin.compiler.execution.strategy=in-process",
+  const r = await exec("cmd.exe", [
+    "/d", "/s", "/c", '""%LS_GRADLE%" assembleRelease --no-daemon -Pkotlin.compiler.execution.strategy=in-process"',
   ], {
+    windowsVerbatimArguments: true,
     cwd: ANDROID_DIR,
     print: true,
     timeout: 1800000,
     env: {
+      LS_GRADLE: resolve(GRADLE_DIR, "bin", "gradle.bat"),
       JAVA_HOME: JDK_DIR,
       ANDROID_HOME: SDK_DIR,
       ANDROID_SDK_ROOT: SDK_DIR,

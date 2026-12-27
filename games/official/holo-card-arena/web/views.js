@@ -786,6 +786,11 @@
     if (p.v === 'fight') {
       const slots = p.battleSlots
       const anchored = slots.length > 2 || p.phonePortrait
+      const cardMask = id => `<svg class="health-masks" width="0" height="0" aria-hidden="true">
+        <mask id="${id}" maskContentUnits="objectBoundingBox">
+          <rect width="1" height="1" fill="white"/><path fill="black"/>
+        </mask>
+      </svg>`
       const bars = slots.map(({ f }, i) => {
         const breaks = f.breaks ?? 0
         const nameLabel = `${f.name}${f.isFoil ? '，闪卡' : ''}，突破 ${breaks} 阶`
@@ -798,13 +803,9 @@
           </span><span class="health-role"></span><button type="button" class="awakening-badge log-skill" hidden></button><span class="health-delta"></span></div>
           <span class="health-track"><i class="health-trail"></i><i></i><i class="shield-track"></i></span>
           <span class="health-count"><b class="health-shield"></b><strong>${escape(f.hp)}</strong><span class="health-max"> / ${escape(f.hp)}</span></span>
-          ${anchored ? `<svg class="health-masks" width="0" height="0" aria-hidden="true">
-            <mask id="fighter-health-mask-${i}" maskContentUnits="objectBoundingBox">
-              <rect width="1" height="1" fill="white"/><path fill="black"/>
-            </mask>
-          </svg>` : ''}</div>`
+          ${anchored ? cardMask('fighter-health-mask-' + i) : ''}</div>`
       })
-      return (p.compact ? '<div id="matchup"><b></b><span></span></div>' : '')
+      return `<div id="matchup"><b></b><span></span>${p.compact ? '' : cardMask('matchup-mask')}</div>`
         + `<div id="fight-health" class="${anchored ? 'card-health-layer' : ''}">${bars.join('')}</div>`
         + '<div id="impact" aria-hidden="true"><small></small><strong></strong>'
         + '<div class="impact-echo" hidden><small>奥术回响</small><strong></strong></div>'

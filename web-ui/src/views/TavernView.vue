@@ -304,157 +304,7 @@
       <div class="empty-hint">{{ emptyDesc }}</div>
     </div>
 
-    <!-- ═══════════════════════════════════════════
-         招募弹窗
-         ═══════════════════════════════════════════ -->
-    <linshe-modal :visible="recruit.show" title="招募新角色" wide :close-on-backdrop="false" @close="closeRecruit" panel-class="recruit-modal">
-      <template #title>
-        <div class="modal-heading-content">
-              <h3>招募新角色</h3>
-</div>
-      </template>
-
-      <Transition name="recruit-step">
-        <div v-if="recruit.loading && recruit.task" class="recruit-search-status recruit-live-status" role="status" aria-live="polite">
-          <span class="recruit-search-dot" :class="{ 'is-found': ['network', 'akasha'].includes(recruit.liveSource) }" aria-hidden="true"></span>
-          <PersonaSourceStatus :source="recruit.liveSource" :pending="recruit.lookupHint" />
-        </div>
-      </Transition>
-      <Transition name="recruit-step" mode="out-in">
-        <!-- 步骤 0：输入描述 -->
-        <div v-if="recruit.step === 'input'" key="input" class="modal-content-section" style="position:relative">
-          <p id="recruit-hint" class="modal-hint">只需写下名字，酒馆便会替你发出招募帖。也可以说说你想遇见怎样的伙伴。</p>
-          <linshe-input
-            type="textarea"
-            v-model="recruit.desc"
-            data-modal-autofocus
-            class="recruit-textarea"
-            rows="4"
-            aria-label="想招募的角色名字或描述"
-            aria-describedby="recruit-hint"
-            placeholder="例：安比·德玛拉（绝区零）/ 流萤，星穹铁道/ 御坂美琴《某科学的超电磁炮》/ 傲娇的猫娘女仆 / 金发双马尾大小姐，品学兼优，爱好摇滚，穿着涩谷辣妹风"
-            :disabled="recruit.loading"
-            @keydown.enter.exact="doGenerate"
-          />
-          <div class="modal-actions recruit-actions">
-            <div class="recruit-import">
-              已有sillytraven角色卡？
-              <linshe-button
-                variant="link" size="sm" touch-target :disabled="recruit.loading"
-                title="导入 SillyTavern 角色卡（PNG / JSON）" aria-label="直接导入角色卡"
-                @click="cardPicker?.querySelector('input')?.click()"
-              >直接导入</linshe-button>
-              <div ref="cardPicker" hidden>
-                <linshe-input type="file" accept=".png,.json,image/png,application/json" :disabled="recruit.loading" @change="onCardSelected" />
-              </div>
-            </div>
-            <div class="modal-actions-right">
-              <linshe-button
-                variant="primary"
-                :disabled="!recruit.desc.trim() || recruit.loading"
-                @click="doGenerate"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.1 6.4L20.5 12l-6.4 2.6L12 21l-2.1-6.4L3.5 12l6.4-2.6z" /></svg>
-                {{ recruit.loading ? '正在酒馆招募...' : '招募角色' }}
-              </linshe-button>
-            </div>
-          </div>
-          <div v-if="recruit.error" class="gen-error">{{ recruit.error }}</div>
-          <RecruitScanOverlay v-if="recruit.loading" :text="loadingTip" />
-        </div>
-
-            <!-- 步骤 1：预览确认 -->
-      <div v-else-if="recruit.step === 'preview'" key="preview" class="modal-content-section" style="position:relative">
-              <div class="preview-card">
-                <div class="preview-name-row">
-                  <linshe-input
-                    v-model="recruit.result.display_name"
-                    class="preview-name-input"
-                    placeholder="角色名"
-                  />
-                  <linshe-input
-                    v-model="recruit.result.name"
-                    class="preview-name-input"
-                    placeholder="英文名（英文/拼音，唯一）"
-                  />
-                </div>
-                <div class="recruit-search-status" role="status" aria-live="polite">
-                  <span class="recruit-search-dot" :class="{ 'is-found': recruit.searchContext.trim() }" aria-hidden="true"></span>
-                  <AkashaSourceCredit v-if="recruit.result.source === 'akasha'" />
-                  <template v-else>{{ recruit.searchContext.trim() ? '已从网络抓取到角色资料' : (recruit.result.source === 'card' ? '已使用导入的角色卡资料' : '未取得网络资料，已按设定与模型知识生成') }}</template>
-                </div>
-                <Transition name="recruit-step">
-                  <div v-if="recruit.referenceInfo?.page_url && !recruit.referenceImage" class="recruit-image-status" role="status" aria-live="polite">
-                    <span>{{ recruit.imageLoading ? '正在重新获取百科立绘…' : recruit.referenceInfo.message }}</span>
-                    <linshe-button
-                      variant="link" size="sm" :loading="recruit.imageLoading"
-                      :disabled="recruit.loading || recruit.saving || showRecruitRefine || recruit.imageRetrySeconds > 0"
-                      @click="retryRecruitImage"
-                    >
-                      {{ recruit.imageRetrySeconds > 0 ? `${recruit.imageRetrySeconds} 秒后重试` : '重试立绘' }}
-                    </linshe-button>
-                  </div>
-                </Transition>
-                <linshe-input type="textarea" v-model="recruit.result.base_prompt" class="prompt-textarea" rows="12" />
-
-                <!-- 朋友圈开关 -->
-              </div>
-              <div class="modal-actions modal-actions-between">
-                <div class="modal-actions-left">
-                  <linshe-button
-                    variant="secondary"
-                    :disabled="recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine"
-                    @click="doGenerate"
-                  >
-{{ recruit.loading && recruit.task === 'search' ? '正在重新搜索...' : '重新搜索' }}
-</linshe-button>
-                  <linshe-button
-                    variant="secondary"
-                    title="不重新联网，使用上次搜索资料重新归纳角色卡"
-                    :disabled="!recruit.searchContext || recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine"
-                    @click="regenerateFromSearchResult"
-                  >
-{{ recruit.loading && recruit.task === 'regenerate' ? '正在重新归纳...' : '再次生成' }}
-</linshe-button>
-                  <linshe-button
-                    variant="secondary"
-                    title="提供参考图，邻舍分析后重写角色卡里的「## 你的外观」"
-                    :disabled="recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine"
-                    @click="openRecruitRefine()"
-                  >
-{{ showRecruitRefine && recruitRefineAuto ? '正在修正外观' : '修正外观' }}
-</linshe-button>
-                </div>
-                <div class="modal-actions-right">
-                  <linshe-button variant="secondary" :disabled="recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine" @click="recruit.step = 'input'; recruit.error = ''">返回修改</linshe-button>
-                  <linshe-button variant="primary" :disabled="recruit.saving || recruit.loading || recruit.imageLoading || showRecruitRefine" @click="confirmRecruit">
-                    {{ recruit.saving ? '招募中...' : '确认招募' }}
-                  </linshe-button>
-                </div>
-              </div>
-              <div v-if="recruit.error" class="gen-error">{{ recruit.error }}</div>
-              <!-- 扫描动画覆盖层 -->
-              <RecruitScanOverlay v-if="recruit.loading" :text="loadingTip" />
-              <div v-if="recruit.result" class="recruit-appearance-hint">
-                检查外观描述，可以写的少但是更需要准确，可通过「修正外观」按钮用参考图修复，
-                <a :href="`https://animadex.net/?mode=characters&q=${encodeURIComponent(recruit.result.name).replaceAll('_', '+')}`" target="_blank">animadex</a>直接补充tag
-              </div>
-            </div>
-      </Transition>
-</linshe-modal>
-
-    <!-- 招募预览的修正外观：结果回填到待确认的角色卡草稿（尚未创建角色，无最近图片入口） -->
-    <AppearanceRefineModal
-      v-model="showRecruitRefine"
-      recruitment
-      :display-name="recruit.result?.display_name || ''"
-      :base-prompt="recruit.result?.base_prompt || ''"
-      :initial-image="recruitRefineImage"
-      :auto-apply="recruitRefineAuto"
-      apply-text="应用到角色卡"
-      :apply-hint="recruitRefineAuto ? '完成后自动返回角色卡' : '应用后会回填到上方的待确认角色卡'"
-      @applied="onRecruitAppearanceRefined"
-    />
+    <RecruitModal v-if="showRecruit" @close="showRecruit = false" />
 
     <!-- ═══════════════════════════════════════════
          世界观设置弹窗
@@ -746,9 +596,7 @@
 </template>
 
 <script setup>
-import RecruitScanOverlay from '../components/RecruitScanOverlay.vue'
-import PersonaSourceStatus from '../components/PersonaSourceStatus.vue'
-import AkashaSourceCredit from '../components/AkashaSourceCredit.vue'
+import RecruitModal from '../components/RecruitModal.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import TavernEntryIcon from '../components/TavernEntryIcon.vue'
 
@@ -756,7 +604,7 @@ import WorldLorebookModal from '../components/WorldLorebookModal.vue'
 import SystemRulesModal from '../components/SystemRulesModal.vue'
 import WorldLanguageStyleModal from '../components/WorldLanguageStyleModal.vue'
 import PromptPresetModal from '../components/PromptPresetModal.vue'
-import { defineAsyncComponent, ref, reactive, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../stores/chat.js'
 import { useCharacterFoldersStore } from '../stores/characterFolders.js'
@@ -1052,318 +900,12 @@ async function saveProfile() {
 // ═══════════════════════════════════════
 // 招募弹窗
 // ═══════════════════════════════════════
-const recruit = reactive({
-  show: false,
-  step: 'input',   // 'input' | 'preview'
-  desc: '',
-  loading: false,
-  saving: false,
-  error: '',
-  result: null,    // 生成结果
-  task: null,      // 'search' | 'regenerate'
-  liveSource: '',
-  lookupHint: '',
-  searchContext: '', // 首次联网搜索得到的原始资料，用于重新归纳
-  referenceImage: '', // 与本次搜索绑定，重新归纳时复用，不送进文本提示词
-  referenceInfo: null,
-  imageLoading: false,
-  imageRetrySeconds: 0,
-})
-let recruitVersion = 0
-let recruitRequest
-let imageRetryController = null
-let imageRetryTimer = null
-
-function stopImageRetry() {
-  imageRetryController?.abort()
-  imageRetryController = null
-  if (imageRetryTimer) clearInterval(imageRetryTimer)
-  imageRetryTimer = null
-  recruit.imageRetrySeconds = 0
-  recruit.imageLoading = false
-}
-
-function setRecruitReference(result) {
-  recruit.referenceImage = result.reference_image || ''
-  recruit.referenceInfo = result.reference_image_info || null
-  if (imageRetryTimer) clearInterval(imageRetryTimer)
-  imageRetryTimer = null
-  recruit.imageRetrySeconds = Math.max(0, Math.ceil(Number(recruit.referenceInfo?.retry_after) || 0))
-  if (recruit.imageRetrySeconds) {
-    const retryAt = Date.now() + recruit.imageRetrySeconds * 1000
-    imageRetryTimer = setInterval(() => {
-      recruit.imageRetrySeconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
-      if (!recruit.imageRetrySeconds) { clearInterval(imageRetryTimer); imageRetryTimer = null }
-    }, 1000)
-  }
-}
-
-async function retryRecruitImage() {
-  if (!recruit.show || !recruit.result || !recruit.referenceInfo?.page_url || recruit.imageRetrySeconds
-    || recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine.value) return
-  const version = ++recruitVersion
-  imageRetryController = new AbortController()
-  recruit.imageLoading = true
-  try {
-    const { page_url, name, ip } = recruit.referenceInfo
-    const result = await api.retryCharacterReferenceImage(page_url, { name, ip, signal: imageRetryController.signal })
-    if (version !== recruitVersion || !recruit.show) return
-    setRecruitReference(result)
-    if (recruit.referenceImage) openRecruitRefine(recruit.referenceImage)
-  } catch (error) {
-    if (version !== recruitVersion || error.name === 'AbortError') return
-    recruit.referenceInfo = { ...recruit.referenceInfo, status: 'service_error', message: error.message || '立绘获取失败，请重试' }
-  } finally {
-    if (version === recruitVersion) { recruit.imageLoading = false; imageRetryController = null }
-  }
-}
-
-// 招募加载提示语轮播
-const LOADING_TIPS = [
-  '正在酒馆发布公告…',
-  '正在审核冒险者资格…',
-  '正在翻阅冒险者公会档案…',
-  '正在筛查简历…',
-  '正在办理冒险者资格证…',
-  '正在调取异世界档案…',
-  '正在向公会会长请示…',
-  '正在检查悬赏令真伪…',
-  '正在鉴定勇者血统…',
-  '正在占卜命运之线…',
-  '正在校验冒险者等级徽章…',
-  '正在清点药水库存…',
-  '正在整理任务委托板…',
-  '正在给壁炉添柴…',
-]
-const loadingTip = ref(LOADING_TIPS[0])
-let _tipTimer = null
-
-function startLoadingTips() {
-  loadingTip.value = LOADING_TIPS[0]
-  let idx = 0
-  _tipTimer = setInterval(() => {
-    idx = (idx + 1) % LOADING_TIPS.length
-    loadingTip.value = LOADING_TIPS[idx]
-  }, 2200)
-}
-
-function stopLoadingTips() {
-  if (_tipTimer) { clearInterval(_tipTimer); _tipTimer = null }
-}
+const showRecruit = ref(false)
+function openRecruit() { showRecruit.value = true }
 
 // Toast 冒泡提示 —— 统一走全局 Live Toast,长文案停留 5s
 function showToast(message, type = 'info') {
   toastFn?.(message, type, 5000)
-}
-
-function openRecruit() {
-  ++recruitVersion
-  stopImageRetry()
-  showRecruitRefine.value = false
-  recruit.show = true
-  recruit.step = 'input'
-  recruit.desc = ''
-  recruit.error = ''
-  recruit.result = null
-  recruit.loading = false
-  recruit.saving = false
-  recruit.task = null
-  recruit.searchContext = ''
-  recruit.referenceImage = ''
-  recruit.referenceInfo = null
-}
-
-function closeRecruit() {
-  ++recruitVersion
-  recruitRequest?.abort()
-  recruitRequest = undefined
-  stopImageRetry()
-  recruit.show = false
-  showRecruitRefine.value = false
-  stopLoadingTips()
-}
-
-// ── 招募预览的修正外观（草稿卡模式：结果回填 recruit.result.base_prompt，确认招募时才落库）──
-const showRecruitRefine = ref(false)
-const recruitRefineImage = ref('')
-const recruitRefineAuto = ref(false)
-
-function openRecruitRefine(image = '') {
-  if (!recruit.show || !recruit.result) return
-  recruitRefineImage.value = image
-  recruitRefineAuto.value = !!image
-  showRecruitRefine.value = true
-}
-
-function onRecruitAppearanceRefined({ basePrompt }) {
-  if (!recruit.show || !recruit.result) return
-  recruit.result.base_prompt = basePrompt
-  showToast('外观已应用到待确认的角色卡', 'success')
-}
-
-async function streamRecruitPreview(desc, version, searchContext = '') {
-  const controller = new AbortController()
-  recruitRequest = controller
-  recruit.liveSource = searchContext ? recruit.result?.source || 'network' : ''
-  recruit.lookupHint = searchContext ? '正在读取本次资料…' : '正在爬取网络资料…'
-  try {
-    return await api.generateCharacterPreview(desc, {
-      searchContext, signal: controller.signal,
-      onStage({ stage, source }) {
-        if (version !== recruitVersion) return
-        if (stage === 'search-akasha') recruit.lookupHint = '正在查询智慧宫角色资料…'
-        if (stage === 'search-fallback') recruit.lookupHint = '智慧宫未取得资料，正在查询其他来源…'
-        if (stage === 'reference-status' || stage === 'reference') recruit.liveSource = source
-      },
-    })
-  } finally {
-    if (recruitRequest === controller) recruitRequest = undefined
-  }
-}
-
-async function doGenerate() {
-  const desc = recruit.desc.trim()
-  if (!desc || recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine.value) return
-  const version = ++recruitVersion
-
-  recruit.loading = true
-  recruit.error = ''
-  recruit.task = 'search'
-  startLoadingTips()
-
-  try {
-    const result = await streamRecruitPreview(desc, version)
-    if (version !== recruitVersion || !recruit.show) return
-    if (result.error) {
-      recruit.error = result.error
-      return
-    }
-    recruit.searchContext = result.search_context || ''
-    setRecruitReference(result)
-    recruit.result = { ...result }
-    recruit.step = 'preview'
-    if (recruit.referenceImage) openRecruitRefine(recruit.referenceImage)
-  } catch (err) {
-    if (version !== recruitVersion) return
-    recruit.error = err.message || '生成失败，请重试'
-  } finally {
-    if (version === recruitVersion) {
-      recruit.loading = false
-      recruit.task = null
-      stopLoadingTips()
-    }
-  }
-}
-
-async function regenerateFromSearchResult() {
-  const desc = recruit.desc.trim()
-  if (!desc || !recruit.searchContext || recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine.value) return
-  const version = ++recruitVersion
-
-  recruit.loading = true
-  recruit.error = ''
-  recruit.task = 'regenerate'
-  startLoadingTips()
-
-  try {
-    const result = await streamRecruitPreview(desc, version, recruit.searchContext)
-    if (version !== recruitVersion || !recruit.show) return
-    if (result.error) {
-      recruit.error = result.error
-      return
-    }
-    if (result.search_context) recruit.searchContext = result.search_context
-    recruit.result = { ...result }
-    if (recruit.referenceImage) openRecruitRefine(recruit.referenceImage)
-    showToast('已根据原搜索资料重新整理角色卡', 'success')
-  } catch (err) {
-    if (version !== recruitVersion) return
-    recruit.error = err.message || '重新生成失败，请重试'
-  } finally {
-    if (version === recruitVersion) {
-      recruit.loading = false
-      recruit.task = null
-      stopLoadingTips()
-    }
-  }
-}
-
-async function confirmRecruit() {
-  if (!recruit.result || recruit.saving || recruit.loading || recruit.imageLoading || showRecruitRefine.value) return
-  recruit.saving = true
-  recruit.error = ''
-
-  try {
-    const r = await api.createCharacter({
-      name: recruit.result.name,
-      display_name: recruit.result.display_name,
-      base_prompt: recruit.result.base_prompt,
-      emotion_baseline: recruit.result.emotion_baseline,
-    })
-    if (r.error) {
-      recruit.error = r.error
-      return
-    }
-    // 成功：关闭弹窗，刷新角色列表
-    closeRecruit()
-    await chat.loadCharacters()
-  } catch (err) {
-    recruit.error = '入库失败: ' + (err.message || '网络错误')
-  } finally {
-    recruit.saving = false
-  }
-}
-
-const cardPicker = ref(null)
-
-async function onCardSelected(e) {
-  const file = e.target.files?.[0]
-  if (!file) return
-  e.target.value = ''
-  if (recruit.loading || recruit.imageLoading || recruit.saving || showRecruitRefine.value) return
-  const version = ++recruitVersion
-  if (file.size > 7 * 1024 * 1024) {
-    recruit.error = '角色卡文件过大（>7MB），请使用更小的文件'
-    return
-  }
-  recruit.loading = true
-  recruit.error = ''
-  startLoadingTips()
-  try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const fr = new FileReader()
-      fr.onload = () => resolve(fr.result)
-      fr.onerror = () => reject(new Error('读取文件失败'))
-      fr.readAsDataURL(file)
-    })
-    const result = await api.importCharacterCard({
-      data: dataUrl,
-      mimetype: file.type,
-      filename: file.name,
-    })
-    if (version !== recruitVersion || !recruit.show) return
-    if (result.error) {
-      recruit.error = result.error
-      return
-    }
-    recruit.result = { ...result }
-    // 保留角色名作为描述，便于"重新搜索"用联网资料重写
-    recruit.desc = result.display_name || ''
-    recruit.step = 'preview'
-    recruit.task = null
-    recruit.searchContext = ''
-    recruit.referenceImage = ''
-    setRecruitReference({})
-    showToast('角色卡已整理完成，请检查后确认招募', 'success')
-  } catch (err) {
-    if (version !== recruitVersion) return
-    recruit.error = '导入失败: ' + (err.message || '网络错误')
-  } finally {
-    if (version === recruitVersion) {
-      recruit.loading = false
-      stopLoadingTips()
-    }
-  }
 }
 
 // ═══════════════════════════════════════
@@ -1712,7 +1254,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   clearTimeout(staggerTimer)
-  closeRecruit()
 })
 
 // 置顶按钮：先播一次爆心特效，再切状态（重排由 TransitionGroup 的 FLIP 兜住）
@@ -1843,10 +1384,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.recruit-step-enter-active, .recruit-step-leave-active { transition: opacity 0.3s var(--ease-out); }
-.recruit-step-enter-from, .recruit-step-leave-to { opacity: 0; }
-.recruit-image-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.6; }
-.recruit-image-status > span { flex: 1 1 200px; }
 .tavern-view {
   padding: 32px;
   overflow-y: auto;
@@ -2790,84 +2327,6 @@ onMounted(async () => {
   gap: 10px;
 }
 
-.recruit-textarea { width: 100%; min-height: 80px; }
-.recruit-actions {
-  align-items: center;
-  flex-wrap: wrap;
-}
-.recruit-import {
-  display: flex;
-  align-items: center;
-  margin-right: auto;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-
-.gen-error { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255,77,79,0.06); color: var(--danger); font-size: 13px; white-space: pre-wrap; line-height: 1.5; }
-
-/* ── 预览姓名可编辑 ── */
-.preview-name-row {
-  display: flex; gap: 10px;
-}
-.preview-name-input {
-  font-size: 20px; font-weight: 700;
-  flex: 1; min-width: 0;
-}
-
-/* ── 预览卡片 ── */
-.preview-card {
-  background: var(--glass-bg); border: 1px solid var(--glass-border);
-  border-radius: 14px; padding: 18px;
-}
-
-.preview-name {
-  font-size: 20px; font-weight: 700; color: var(--text-bright);
-  margin-bottom: 8px;
-}
-
-.recruit-search-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-.recruit-search-dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: var(--radius-full);
-  background: var(--text-secondary);
-  transition: background-color var(--dur-interaction) var(--ease-standard);
-}
-.recruit-search-dot.is-found { background: var(--success); }
-.recruit-live-status {
-  position: relative;
-  z-index: 11; /* 状态行位于扫描遮罩之上，智慧宫链接也可点击。 */
-  margin: 0 0 10px;
-  overflow-wrap: anywhere;
-}
-.preview-prompt {
-  padding: 12px; border-radius: 10px;
-  background: var(--bg-primary); border: 1px solid var(--glass-border);
-  font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
-  max-height: 500px; overflow-y: auto; color: var(--text-primary); font-family: inherit;
-}
-
-.recruit-appearance-hint {
-  margin-top: 10px;
-  font-size: 11px;
-  color: var(--text-muted, #999);
-  line-height: 1.5;
-  text-align: center;
-}
-.recruit-appearance-hint a {
-  color: var(--text-muted, #999);
-  text-decoration: underline;
-}
-
 /* ── 角色详情弹窗 ── */
 .fl { font-size: 13px; font-weight: 600; color: var(--text-bright); display: block; margin-bottom: 4px; }
 
@@ -3177,22 +2636,6 @@ onMounted(async () => {
   .world-rule-button { grid-column: 1 / -1; margin-right: 0; }
   .polish-preview { max-height: 55vh; }
 
-  /* 招募预览卡片 */
-  .preview-card {
-    padding: 14px;
-  }
-  .preview-name-row {
-    flex-direction: column; gap: 6px;
-  }
-  .preview-name-input {
-    font-size: 18px;
-    padding: 4px 8px;
-  }
-  .preview-prompt {
-    font-size: 14px;
-    max-height: 350px;
-  }
-
   /* 角色详情 */
   .detail-avatar-row {
     gap: 10px; margin-bottom: 12px;
@@ -3269,9 +2712,6 @@ onMounted(async () => {
     min-height: 350px; font-size: 16px;
   }
   .modal-wide .prompt-textarea {
-    font-size: 16px;
-  }
-  .modal-wide .recruit-textarea {
     font-size: 16px;
   }
 }

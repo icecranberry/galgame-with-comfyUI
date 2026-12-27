@@ -4,6 +4,24 @@
  * 与 LoRA / 自定义工作流一致：由调用方从角色行解析出值，再传给 imageSkill，
  * imageSkill 本身不感知“角色”概念。
  */
+import { loraModelFields } from '../utils/globalLora.js';
+
+/** 仅用于生图。先排除停用项，再按路径去重或合并触发词。旧配置缺少 enabled 时仍启用。 */
+export function enabledCharacterLoras(raw) {
+  try {
+    const items = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(items)
+      ? items.filter(item => item && typeof item === 'object' && item.enabled !== false)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 提取模型字段时会舍弃开关，必须从已启用的列表提取。 */
+export function parseCharacterLoras(character) {
+  return enabledCharacterLoras(character?.loras).map(loraModelFields).filter(item => item.path);
+}
 
 /**
  * 角色单独画师串：

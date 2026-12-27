@@ -1,0 +1,38 @@
+/* 原始 root 快照保留整页毛玻璃。新状态只提升各自独立的前景，原 DOM
+   仍负责命中、滚动、焦点和键盘事件。样式只在本次扫描快照存续期间生效。 */
+:root:active-view-transition-type(scan-capture) [data-scan-live] {
+  view-transition-name: match-element;
+  view-transition-class: scan-foreground;
+}
+:root:active-view-transition-type(scan-frozen) {
+  view-transition-name: none;
+}
+:root:active-view-transition-type(scan-frozen) [data-scan-live] {
+  clip-path: var(--scan-clip, none);
+}
+:root:active-view-transition-type(scan-capture)::view-transition-old(root) {
+  clip-path: var(--scan-editor-clip, none);
+}
+/* 行内扫光与背景同在 #app，只隐藏已入快照的兄弟区域，保留命中测试。
+   只处理布局容器，避免改动按钮的透明度过渡。 */
+:root:active-view-transition-type(scan-frozen)
+  :is(body, #app, .app-layout, .page-host, .sched-layout, .chat-view):has([data-scan-live])
+  > :not([data-scan-live], :has([data-scan-live], .chat-input:focus)) {
+  opacity: 0;
+}
+:root:active-view-transition-type(scan-frozen) body :has([data-scan-live], .chat-input:focus) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root:active-view-transition-type(scan-capture)::view-transition,
+:root:active-view-transition-type(scan-capture)::view-transition-group(*),
+:root:active-view-transition-type(scan-capture)::view-transition-image-pair(*),
+:root:active-view-transition-type(scan-capture)::view-transition-old(*),
+:root:active-view-transition-type(scan-capture)::view-transition-new(*) {
+  animation: none;
+  pointer-events: none;
+  mix-blend-mode: normal;
+}
+:root:active-view-transition-type(scan-capture)::view-transition-old(.scan-foreground) {
+  display: none;
+}

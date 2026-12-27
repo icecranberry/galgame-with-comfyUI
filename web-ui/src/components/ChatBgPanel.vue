@@ -28,6 +28,7 @@
 <script setup>
 import { ref, computed, inject, watch, onBeforeUnmount } from 'vue'
 import * as api from '../api/index.js'
+import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 import LinsheInput from './ui/LinsheInput.vue'
@@ -40,6 +41,7 @@ const emit = defineEmits(['updated'])
 
 const toast = inject('toast', () => {})
 
+const tasks = useImageEditTasksStore()
 const target = ref('chat')
 const requirement = ref('')
 const generating = ref(false)
@@ -51,7 +53,7 @@ const fileEl = ref(null)
 const cropOpen = ref(false), cropSrc = ref(''), cropContext = ref(null)
 const locked = computed(() => busy.value || cropOpen.value)
 let uploadContext = null
-let objectUrl = '', releaseTimer, disposed = false
+let objectUrl = '', releaseTimer
 
 function releaseCrop() {
   if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -61,7 +63,7 @@ watch(cropOpen, open => {
   clearTimeout(releaseTimer)
   if (!open) releaseTimer = setTimeout(releaseCrop, 300)
 })
-onBeforeUnmount(() => { disposed = true; clearTimeout(releaseTimer); releaseCrop() })
+onBeforeUnmount(() => { clearTimeout(releaseTimer); releaseCrop() })
 function selectionContext() {
   const rect = document.querySelector('.chat-view')?.getBoundingClientRect()
   return { characterId: props.character.id, target: target.value, aspect: rect?.width && rect?.height ? rect.width / rect.height : 16 / 9 }
@@ -133,11 +135,11 @@ async function generateBg() {
   if (locked.value || !props.character) return
   const context = selectionContext()
   try {
-    busy.value = true; generating.value = true; busyText.value = '正在设计并生成 Galgame 背景…'
-    const result = await api.generateChatBg(context.characterId, requirement.value, 'galgame', true)
-    if (!result.ok || !result.imageUrl) throw new Error(result.error || '生成失败')
-    if (!disposed && props.character?.id === context.characterId) openCrop(result.imageUrl, context)
-    toast('背景已生成，确认取景后应用')
+    busy.value = true; generating.value = true; busyText.value = '正在提交后台任务…'
+    const result = await api.generateChatBg(context.characterId, requirement.value, 'galgame', true, context.aspect)
+    if (!result.task_id) throw new Error(result.error || '提交失败')
+    void tasks.refresh()
+    toast('背景已转入后台任务，完成后可从列表取景')
   } catch (err) {
     toast(err.message || '生成失败', 'error')
   } finally {

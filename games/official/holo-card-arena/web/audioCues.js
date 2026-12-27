@@ -140,11 +140,11 @@
 
   // All card flips share one uniform physical card stock sound regardless of rarity/foil
   function cardFoleySpec(rarity, foil, action) {
-    if (action === 'deal') return { cueKey: 'pack_deal', gainScale: 0.92, pitchOffset: 0 }
-    if (action === 'break') return { cueKey: 'reveal_break', gainScale: 1.0, pitchOffset: 0 }
-    if (action === 'hover') return { cueKey: 'card_flip', gainScale: 0.34, pitchOffset: 0.08 }
-    if (action === 'back' || action === 'exit') return { cueKey: 'card_flip', gainScale: 0.88, pitchOffset: -0.05 }
-    return { cueKey: 'card_flip', gainScale: 1.0, pitchOffset: 0.02 }
+    if (action === 'deal') return { cueKey: 'pack_deal', gainScale: .92 }
+    if (action === 'break') return { cueKey: 'reveal_break', gainScale: 1 }
+    if (action === 'hover') return { cueKey: 'card_flip', gainScale: .34 }
+    if (action === 'back' || action === 'exit') return { cueKey: 'card_flip', gainScale: .88, pitchOffset: -.04 }
+    return { cueKey: 'card_flip', gainScale: 1, pitchOffset: 0 }
   }
 
   function resolveUiCue(kind) {

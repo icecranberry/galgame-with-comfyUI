@@ -1,7 +1,7 @@
 import { getDb } from '../db/index.js';
 import { matchAll } from './characterSearch.js';
 import { buildCharacterPersona, buildImageCrossRefInfo } from './characterPersona.js';
-import { charArtistOverrideWithFallback } from './characterImageOpts.js';
+import { charArtistOverrideWithFallback, enabledCharacterLoras } from './characterImageOpts.js';
 import { characterLoraActor } from './characterLoraPrompt.js';
 
 /** 新日程以ID为准；旧日程复用画风测试的姓名检测，不扫描角色人格和关系全文。 */
@@ -38,15 +38,12 @@ export function scheduleMomentCompanions(characterId, activity, options = {}) {
   });
 }
 
-export function parseCharacterLoras(value) {
-  try { const data = typeof value === 'string' ? JSON.parse(value) : value; return Array.isArray(data) ? data.filter(l => l && typeof l === 'object') : []; }
-  catch { return []; }
-}
+export { enabledCharacterLoras as parseCharacterLoras };
 
 // 房间拍照直接传入已确认在场的人，不从日程里的姓名或同行者反推。
 export function scheduleCastImageOptions(cast, { withUser = false } = {}) {
   const [character, ...others] = cast;
-  const loras = [...new Map(cast.flatMap(c => parseCharacterLoras(c.loras)).map(l => [l.name || l.filename || JSON.stringify(l), l])).values()];
+  const loras = [...new Map(cast.flatMap(c => enabledCharacterLoras(c.loras)).map(l => [l.name || l.filename || JSON.stringify(l), l])).values()];
   const artist = charArtistOverrideWithFallback(character, others);
   return {
     ...(loras.length ? { loras } : {}),

@@ -421,6 +421,35 @@ export function enqueueTripleDeleteJob(tripleId, row = null) {
   wakeMemoryIndexWorker();
 }
 
+// Undo exactly one reviewed write inside its caller's transaction. A chat
+// checkpoint or unrelated memory in the same conversation must not move.
+export function undoMemoryRevision(conversationId, memoryId, previousId, tripleIds) {
+  const db = getDb();
+  if (!db.inTransaction) throw Error('记忆回退需要事务');
+  const row = db.prepare("SELECT embedding_profile FROM memory_fragments WHERE conversation_id=? AND memory_id=? AND status='active'")
+    .get(conversationId, memoryId);
+  if (!row) throw Error('记忆已变更');
+  db.prepare("UPDATE memory_fragments SET status='deleted', valid_to=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE memory_id=?").run(memoryId);
+  invalidateMemoryTriples(db, memoryId);
+  enqueueIndexJob(db, 'delete', memoryId, row.embedding_profile, PRIORITY_LIVE);
+  if (previousId) {
+    const restored = db.prepare(`UPDATE memory_fragments SET status='active', valid_to=NULL, updated_at=CURRENT_TIMESTAMP
+      WHERE conversation_id=? AND memory_id=? AND status='superseded'
+      AND EXISTS(SELECT 1 FROM memory_relations WHERE from_memory_id=? AND to_memory_id=? AND action='update')`)
+      .run(conversationId, previousId, previousId, memoryId);
+    if (!restored.changes) throw Error('旧记忆已变更');
+    db.prepare("INSERT INTO memory_relations(from_memory_id,to_memory_id,action) VALUES(?,?,'rollback')").run(memoryId, previousId);
+    db.prepare("DELETE FROM memory_index_jobs WHERE status='pending' AND job_type='delete' AND memory_id=?").run(previousId);
+    enqueueIndexJob(db, 'upsert', previousId, null, PRIORITY_LIVE);
+    for (const id of tripleIds) {
+      if (!db.prepare('UPDATE memory_triples SET valid_to=NULL WHERE id=? AND memory_id=?').run(id, previousId).changes) continue;
+      db.prepare("DELETE FROM memory_index_jobs WHERE status='pending' AND job_type='triple_delete' AND memory_id=?").run(TRIPLE_JOB_PREFIX + id);
+      enqueueTripleIndexJob(db, 'triple_upsert', id, PRIORITY_LIVE);
+    }
+  }
+  wakeMemoryIndexWorker();
+}
+
 export function rollbackMemoriesFromRawId(conversationId, rawStartId) {
   const db = getDb();
   const currentCheckpoint = db.prepare(`

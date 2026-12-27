@@ -8,6 +8,7 @@ const features = {
   app: '全局界面', sidebar: '侧栏', 'chat.private': '私聊', 'chat.group': '群聊',
   'chat.restoreDraft': '聊天草稿', 'chat.timeOffset': '聊天时间', 'studio.frame': '照相馆画幅',
   'chat.prompt': '对话提示', 'chat.omit': '聊天上下文', 'chat.split': '消息分段', 'chat.saved': '聊天记录',
+  'chat.draft': '回复草稿', 'chat.final': '回复终稿',
   'moments.recall': '朋友圈回忆', 'outfit.active': '角色穿搭', 'schedule.activity': '日程活动', 'scene.time': '场景时间',
   'standing.scenes': '场景立绘', 'standing.expression': '立绘表情', 'standing.saved': '立绘保存',
   'image.prompt': '生图提示词', 'image.workflow': '生图工作流', 'image.loras': '生图 LoRA',
@@ -35,6 +36,7 @@ export function extensionFeatures(row, client) {
   }
   row.filters.forEach(describe)
   row.events.forEach(describe)
+  if (row.layers?.length) labels.add('角色附加层')
   if (row.provides?.length || row.hooks?.length) labels.add('Mod 联动')
   if (!labels.size) return extensionParts(row)
   if (row.css) labels.add('界面样式')

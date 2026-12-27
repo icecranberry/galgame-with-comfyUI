@@ -1,5 +1,6 @@
 import { createLorebookRepository } from '../../db/lorebookRepository.js';
 import { loreSignature, withModLore } from '../../mods/lore.js';
+import { recordLayerWindow } from '../../mods/contextLayers.js';
 import { estimateTokens, hash, normalizeSettings } from './engine.js';
 import { runLorebookTask } from './workerClient.js';
 import { classifyCacheEntry } from './cachePolicy.js';
@@ -21,6 +22,8 @@ export async function prepareLorebook(messages, options = {}) {
   const savedBook = overlay ? withModLore(world.id, original) : original;
   if (!savedBook?.enabled) return withoutBook();
   const book = { ...savedBook, settings: normalizeSettings(savedBook.settings) };
+  const inputLimit = (options.contextTokens || book.settings.contextTokens) - (options.maxOutputTokens || 4096);
+  const withWindow = rows => recordLayerWindow(rows, inputLimit, options.currentTask);
   const text = m => typeof m.content === 'string' ? m.content : (m.content || []).filter(p=>p.type==='text').map(p=>p.text).join('\n');
   // Match actual saved persona text, not display names guessed from prose. This
   // also supplies character filters/macros to generic creative integrations.
@@ -62,7 +65,7 @@ export async function prepareLorebook(messages, options = {}) {
       } catch (error) { context.vectorError = `向量召回不可用：${error.message}`; }
     }
     // 这里只为回复预留上下文空间，不作为 API 的输出上限发送。
-    const availableTokens = Math.max(0, (options.contextTokens || book.settings.contextTokens) - (options.maxOutputTokens || 4096) - (Math.max(0, Number(options.reservedTokens) || 0)) - messages.reduce((n,m)=>n+estimateTokens(text(m))+4,0));
+    const availableTokens = Math.max(0, inputLimit - (Math.max(0, Number(options.reservedTokens) || 0)) - messages.reduce((n,m)=>n+estimateTokens(text(m))+4,0));
     try { activation = await runLorebookTask('evaluate', [book.document, book.settings, { ...context, availableTokens }, previous]); }
     catch (error) { return failed(error); }
     if (context.vectorError) activation.warnings.push(context.vectorError);
@@ -80,9 +83,9 @@ export async function prepareLorebook(messages, options = {}) {
     report.modSources = book.modSources;
   }
   let valid = true;
-  return { messages:injected.messages, report, activation, async reapply(nextMessages) {
-    if (!activation.entries.some(entry => entry.content.trim())) return nextMessages;
-    try { return (await apply(nextMessages)).messages; }
+  return { messages:withWindow(injected.messages), report, activation, async reapply(nextMessages) {
+    if (!activation.entries.some(entry => entry.content.trim())) return withWindow(nextMessages);
+    try { return withWindow((await apply(nextMessages)).messages); }
     catch (error) { valid = false; report.warnings.push(`世界书重新注入失败：${error.message}`); console.warn('[lorebook]', report.warnings.at(-1)); return nextMessages; }
   }, commit() {
     if (valid && !options.dryRun && scope && turnKey && (!overlay || (book.modSignature ?? '') === loreSignature(world.id))) {

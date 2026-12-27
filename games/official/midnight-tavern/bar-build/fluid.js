@@ -142,24 +142,22 @@ export function createFluid(parent, shape, radius, recipe, background, viewport)
     );
     return bottom + ((rim - bottom) * (i - 1 + (target - volume[i - 1]) / (volume[i] - volume[i - 1]))) / 31;
   }
-  const { dyes } = window.TavernAppearance.cocktailLook(recipe);
   const { BASE_VOLUME: base, DROP_VOLUME: dose } = window.TavernAppearance;
-  const amount = base + (dyes.length - 1) * dose,
-    uniforms = {};
+  const uniforms = {};
   for (const [key, value] of Object.entries({
     bottom,
     rim,
     radii,
-    level: height(amount),
+    level: height(base),
     square: +!!shape.square,
     time: 0,
     impact: 0,
     stir: 0,
     mixed: 0,
     slope: new T.Vector2(),
-    dyes: Array.from({ length: 4 }, (_, i) => new T.Color(dyes[i] || dyes[0])),
+    dyes: Array.from({ length: 4 }, () => new T.Color()),
     stops: Array.from({ length: 4 }, (_, i) => (height(base + i * dose) - bottom) / (rim - bottom)),
-    count: dyes.length,
+    count: 1,
     behind: background,
     viewport,
   }))
@@ -169,10 +167,21 @@ export function createFluid(parent, shape, radius, recipe, background, viewport)
     new T.ShaderMaterial({ uniforms, vertexShader: vertex, fragmentShader: fragment, side: T.DoubleSide }),
   );
   parent.add(mesh);
+  // The vessel profile and mesh stay fixed when a drop changes the layers.
+  function setRecipe(next) {
+    const { dyes } = window.TavernAppearance.cocktailLook(next);
+    uniforms.dyes.value.forEach((color, i) => color.set(dyes[i] || dyes[0]));
+    uniforms.count.value = dyes.length;
+    uniforms.level.value = height(base + (dyes.length - 1) * dose);
+  }
+  setRecipe(recipe);
   return {
     mesh,
     uniforms,
-    amount,
+    setRecipe,
+    get amount() {
+      return base + (uniforms.count.value - 1) * dose;
+    },
     dose,
     height,
     setFill(value) {

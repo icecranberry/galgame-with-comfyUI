@@ -1,5 +1,5 @@
 /**
- * 图片编辑任务（重新生成 / HiresFix 细化）后台任务管理器
+ * 后台任务登记与事件流。图片编辑（重新生成 / HiresFix 细化）额外提供暂存、对比和确认。
  *
  * 流程:
  *   1. 提交任务 → 立刻返回 task_id
@@ -10,7 +10,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { randomBytes, randomUUID } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { getPendingDir } from './imagePaths.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { invalidateGalleryCache } from './galleryCache.js';
@@ -19,6 +19,54 @@ import { assignGalleryImageTimes, rememberGalleryImageTime } from './galleryImag
 const tasks = new Map();
 
 const STALE_MS = 24 * 60 * 60 * 1000;
+let archive;
+
+// 只保存可恢复结果的引用和批量任务的检查点。原图编辑的暂存文件和回调仍由原流程管理。
+export function restoreBackgroundTasks(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS background_task_records (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, record TEXT NOT NULL)');
+  archive = db;
+  const now = Date.now();
+  db.prepare('DELETE FROM background_task_records WHERE updated < ?').run(now - STALE_MS);
+  for (const row of db.prepare('SELECT * FROM background_task_records ORDER BY updated').all()) {
+    if (tasks.has(row.id)) continue;
+    try {
+      const task = JSON.parse(row.record);
+      task.durable = true;
+      task.updatedAt = row.updated;
+      tasks.set(task.id, task);
+      if (task.status === 'running') {
+        // 外部调用是否已扣费未知。由用户明确续跑，不能在启动时重发。
+        task.status = 'failed';
+        task.error = '服务已重启，请核对结果后再继续';
+        task.revision = Math.max(now, (task.revision || 0) + 1);
+        task.progress = null;
+        saveRecord(task);
+      }
+    } catch (error) { console.warn('[backgroundTasks] 无法恢复任务', row.id, error.message); }
+  }
+}
+
+function saveRecord(task) {
+  if (!task.durable || !archive || (task.durable === 'result' && task.status === 'running')) return;
+  const record = { ...serializeTask(task), checkpoint: task.checkpoint, submission: task.submission };
+  try {
+    archive.prepare('INSERT OR REPLACE INTO background_task_records (id, updated, record) VALUES (?, ?, ?)')
+      .run(task.id, task.updatedAt || task.createdAt, JSON.stringify(record));
+  } catch (error) { console.warn('[backgroundTasks] 保存任务失败', error.message); }
+}
+
+function publish(task, event) {
+  task.revision = (task.revision || 0) + 1;
+  task.updatedAt = Date.now();
+  if (event !== 'progress') saveRecord(task);
+  broadcast('image_edit_task_' + event, serializeTask(task));
+}
+
+function removeTask(task) {
+  if (task.durable && archive) archive.prepare('DELETE FROM background_task_records WHERE id=?').run(task.id);
+  tasks.delete(task.id);
+  broadcast('image_edit_task_removed', { id: task.id });
+}
 
 function httpError(message, status) {
   const err = new Error(message);
@@ -26,11 +74,41 @@ function httpError(message, status) {
   return err;
 }
 
+// 在同步受理段调用。请求重放复用原任务，参数不一致时禁止误复用。
+// 指纹和提交回执仅存服务端，不随高频进度事件发送。
+export function beginTaskSubmission(req, res) {
+  const id = req.body?.requestId;
+  if (id == null) return payload => res.status(202).json(payload);
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(id)) {
+    res.status(400).json({ error: '无效的任务请求编号' });
+    return null;
+  }
+  const data = JSON.stringify([req.baseUrl, req.path, req.body], (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  const fingerprint = createHash('sha256').update(data).digest('hex');
+  for (const task of tasks.values()) {
+    if (task.submission?.id !== id) continue;
+    if (task.submission.fingerprint !== fingerprint) res.status(409).json({ error: '请求编号已用于另一任务' });
+    else res.status(202).json(task.submission.payload);
+    return null;
+  }
+  return payload => {
+    const task = tasks.get(payload.task_id);
+    if (task) {
+      task.submission = { id, fingerprint, payload };
+      saveRecord(task);
+    }
+    return res.status(202).json(payload);
+  };
+}
+
 function normalizeProgress(p) {
   if (!p || typeof p !== 'object') return null;
   return {
     progress: typeof p.progress === 'number' ? p.progress : (p.phase === 'done' ? 1 : null),
     totalSteps: p.totalSteps ?? null,
+    ...(p.groupIndex !== undefined ? { groupIndex: p.groupIndex, characterId: p.characterId, setId: p.setId, key: p.key } : {}),
     stage: p.stage ?? null,
     phase: p.phase ?? null,
   };
@@ -39,6 +117,7 @@ function normalizeProgress(p) {
 function serializeTask(task) {
   return {
     id: task.id,
+    revision: task.revision || 0,
     action: task.action,
     url: task.url,
     status: task.status,
@@ -80,7 +159,7 @@ function cleanupStageFiles(stageBase) {
  * @param {object}   [spec.meta]     - 透传给 finalize / restart 的上下文数据
  * @returns {object} 任务记录
  */
-export function startEditTask({ action, url, targetPath, validateTarget, run, finalize, restart, meta }) {
+export function startEditTask({ action, url, targetPath, validateTarget, run, finalize, restart, meta, autoApply = false }) {
   const id = randomUUID();
   const token = randomBytes(12).toString('hex');
   const stageBase = path.join(getPendingDir(), `${id}-${token}`);
@@ -91,29 +170,37 @@ export function startEditTask({ action, url, targetPath, validateTarget, run, fi
     status: 'running', progress: null, previewUrl: null, error: null, createdAt: Date.now(),
   };
   tasks.set(id, task);
-  broadcast('image_edit_task_start', serializeTask(task));
+  publish(task, 'start');
 
   Promise.resolve()
     .then(() => run({
       stageBase,
       onProgress: (p) => {
         task.progress = normalizeProgress(p);
-        broadcast('image_edit_task_progress', serializeTask(task));
+        publish(task, 'progress');
       },
     }))
-    .then(({ filename }) => {
+    .then(async ({ filename }) => {
       if (!filename) throw new Error('task produced no staged file');
       task.pendingPath = path.join(getPendingDir(), filename);
-      task.previewUrl = `/images/.pending/${filename}`;
-      task.status = 'pending_confirm';
+      if (autoApply) {
+        // 首绘必须由调用方同步核对空位并提交，绝不使用普通图片的直接覆盖路径。
+        validateTarget?.();
+        task.result = { url: await finalize(task) };
+        task.status = 'ready';
+        task.durable = true;
+      } else {
+        task.previewUrl = '/images/.pending/' + filename;
+        task.status = 'pending_confirm';
+      }
       task.progress = null;
-      broadcast('image_edit_task_done', serializeTask(task));
+      publish(task, 'done');
     })
     .catch((err) => {
       cleanupStageFiles(task.stageBase);
       task.status = 'failed';
       task.error = err?.message || String(err);
-      broadcast('image_edit_task_error', serializeTask(task));
+      publish(task, 'error');
     });
 
   return task;
@@ -128,48 +215,64 @@ export function listEditTasks() {
 /**
  * 提交一个「被动型」后台任务：只有开始 / 进度 / 成功 / 失败，没有暂存图与「确认覆盖」这一步。
  * 日记生成这类不需要用户挑图的后台任务用它——走同一套 image_edit_task_* 事件与 listEditTasks()，
- * 右下角的生成提示（ImageEditTaskFloater）自动复用，无需新增事件类型与白名单。
+ * 左下角的任务列表（ImageEditTaskFloater）按 action 控制可用操作。
  *
  * @param {object} spec
  * @param {string} spec.action - 任务标识（前端按它决定文案与操作，如 'diary'）
  * @param {object} [spec.meta] - 透传给前端的上下文（角色 id / 日期等，保持轻量）
  * @returns {{ id: string, onProgress: Function, succeed: Function, fail: Function }}
  */
-export function startBackgroundTask({ action, meta }) {
+export function startBackgroundTask({ action, meta, durable = false, checkpoint, restart }) {
   const id = randomUUID();
   const token = randomBytes(12).toString('hex');
   const task = {
-    id, action, url: '', targetPath: null, finalize: null, restart: null, meta, token, stageBase: null,
+    id, action, url: '', targetPath: null, finalize: null, restart, meta, token, stageBase: null, durable, checkpoint,
     status: 'running', progress: null, previewUrl: null, error: null, createdAt: Date.now(),
   };
   tasks.set(id, task);
-  broadcast('image_edit_task_start', serializeTask(task));
+  publish(task, 'start');
 
   return {
     id,
+    checkpoint(value) {
+      task.checkpoint = value;
+      task.updatedAt = Date.now();
+      saveRecord(task);
+    },
     onProgress(p) {
       if (task.status !== 'running') return;
       task.progress = normalizeProgress(p);
-      broadcast('image_edit_task_progress', serializeTask(task));
+      publish(task, 'progress');
     },
-    succeed(result = {}) {
+    // 已完成的招募仍需按凭证取回正文，私有资料不进入列表和 SSE。
+    succeed(result = {}, retainedCheckpoint) {
       if (task.status !== 'running') return;
       task.status = 'ready';
+      task.checkpoint = retainedCheckpoint;
       task.progress = null;
       task.result = result || null;
-      broadcast('image_edit_task_done', serializeTask(task));
+      publish(task, 'done');
     },
-    fail(err) {
+    fail(err, result = null) {
       if (task.status !== 'running') return;
       task.status = 'failed';
+      task.result = result;
       task.error = err?.message || String(err || '任务失败');
-      broadcast('image_edit_task_error', serializeTask(task));
+      publish(task, 'error');
     },
   };
 }
 
 export function getEditTask(id) {
   return tasks.get(id) || null;
+}
+
+// 业务产物在任务完成后仍可能更新（例如只重试照片装裱），保持同一行和同一任务编号。
+export function updateBackgroundResult(id, result) {
+  const task = tasks.get(id);
+  if (!task || task.stageBase || !['ready', 'failed'].includes(task.status)) return;
+  task.result = result;
+  publish(task, task.status === 'ready' ? 'done' : 'error');
 }
 
 export async function applyEditTask(id, token) {
@@ -192,7 +295,7 @@ export async function applyEditTask(id, token) {
     rememberGalleryImageTime(task.url);
   }
   task.status = 'applied';
-  tasks.delete(id);
+  removeTask(task);
 
   try {
     invalidateGalleryCache();
@@ -212,7 +315,7 @@ export function discardEditTask(id, token) {
     try { fs.unlinkSync(task.pendingPath); } catch {}
   }
   task.status = 'discarded';
-  tasks.delete(id);
+  removeTask(task);
 }
 
 /**
@@ -225,6 +328,11 @@ export function rerunEditTask(id, token, startAgain) {
   if (task.token !== token) throw httpError('任务凭证无效', 403);
 
   const { action, url, meta, restart } = task;
+  if (task.action === 'standing') {
+    if (task.status === 'ready') throw httpError('立绘已保存，请从角色详情重新生成', 409);
+    task.validateTarget?.(task.id);
+  }
+  if (!task.stageBase && typeof restart !== 'function') throw httpError('该任务不支持图片重跑', 409);
   discardEditTask(id, token);
   if (typeof restart === 'function') return restart();
   return startAgain({ action, url, meta });
@@ -237,9 +345,9 @@ export function pruneEditTasks(maxAgeMs = STALE_MS) {
 
   for (const [id, task] of tasks) {
     const inactive = task.status === 'pending_confirm' || task.status === 'ready' || task.status === 'failed';
-    if (inactive && now - task.createdAt > maxAgeMs) {
+    if (inactive && now - (task.updatedAt || task.createdAt) > maxAgeMs) {
       cleanupStageFiles(task.stageBase);
-      tasks.delete(id);
+      removeTask(task);
     }
   }
 

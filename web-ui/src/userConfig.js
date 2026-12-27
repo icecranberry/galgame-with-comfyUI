@@ -35,8 +35,8 @@ export async function loadUserAvatar() {
   } catch {}
 }
 
-export async function uploadUserAvatar(base64) {
-  const result = await api.uploadUserAvatar(base64)
+export async function uploadUserAvatar(base64, expected) {
+  const result = await api.uploadUserAvatar(base64, expected)
   userAvatar.value = result.avatar_path || null
   return result
 }

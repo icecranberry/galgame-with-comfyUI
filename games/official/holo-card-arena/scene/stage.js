@@ -23,7 +23,7 @@ import { bodyContact, heldTear, packMouthY, packWidth, packHeight, packFanWidth,
 import { packIdlePose } from './packIdle.js'
 import { displayShelf, shelfLayout, scrollShelfFrame } from './shelfTray.js'
 import { createPackRadiance, fieldAbove, fieldBelow, fieldWidth, mouthLightOpacity, packFlashReflection, packLightTier, prismReflection } from './packLight.js'
-import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, restingLidNormal, DeskSpread3D, compactArenaFrame, compactArenaSlots, homePreviewFrame, openingArenaLineup } from './table.js'
+import { ArenaMat3D, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, restingLidNormal, DeskSpread3D, compactArenaFrame, compactArenaSlots, homePreviewFrame, openingArenaLineup, arenaFrame, royalePlaqueY } from './table.js'
 import { lightsAndFragments } from './effects.js'
 import { arenaFlightBounds, awakeningTiming, battleFrame, battlePose, castPose, castTiming, createRelayFormation, curseExposure,
   dodgePoint, knockoutBurst, impactAt, launchAt, projectileOrigin } from './battleMotion.js'
@@ -688,7 +688,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
       const bounds = homePreviewFrame(arena.slots.length, options.portraitPreview)
       frame(bounds.width, bounds.height)
     } else {
-      frame(9.3, 5.32)
+      frame(arenaFrame.width, arenaFrame.height)
       if (arena.relay) positionArenaSeats()
     }
     picks = [...arena.entries.values()].map((e) => e.card)
@@ -1466,6 +1466,7 @@ function glassStage(canvas, prints, gl, lightweight, touchStage, resourceBudget)
   }
 }
 export async function createStage(container, { onRendererError, onCard, onTear, canTear, onTearStart, onTearMotion, onFlip, onCase, onHoverCard, onPlinthPosition, onArenaFrame, onSwipe, onRevealSwipe, onRevealSlot, onRevealSweep,
+  onSealOpen, onPackExit, onDeal,
   touchStage = matchMedia('(pointer: coarse), (max-width: 700px)'),
   embeddedInspection = false,
   shopScroller,
@@ -1494,6 +1495,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     inspectCompact = false,
     inspectTurn = null,
     revealCompact = false,
+    dealPending = false,
     singleRevealAge = 0,
     series = 1,
     rearSeries = [],
@@ -1713,6 +1715,9 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
   // Keep the print textures stable. Only scale the display target after two
   // sustained slow windows, never for a single load, swipe or shader stall.
   let resolutionStep = 0, slowWindows = 0, sampleStart = 0, samples = 0, slow = 0
+  function desktopFight() {
+    return mode === 'showArena' && !arenaOptions.preview && !touchStage.matches
+  }
   function resetPressure() {
     sampleStart = samples = slow = slowWindows = 0
   }
@@ -1723,11 +1728,14 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
         prints.loading || document.hidden) return resetPressure()
     if (!sampleStart) sampleStart = stamp
     samples++
-    if (elapsed > 25) slow++
+    // Ignore isolated shader and impact spikes. Only sustained sub-30 fps
+    // pressure should sacrifice the extra samples on a desktop battlefield.
+    const battle = desktopFight()
+    if (elapsed > (battle ? 1000 / 30 : 25)) slow++
     if (stamp - sampleStart < 1500 || samples < 24) return
-    slowWindows = slow > samples * .4 ? slowWindows + 1 : 0
+    slowWindows = slow > samples * (battle ? .55 : .4) ? slowWindows + 1 : 0
     sampleStart = samples = slow = 0
-    if (slowWindows >= 2) {
+    if (slowWindows >= (battle ? 3 : 2)) {
       resolutionStep++
       resetPressure()
       resize(false)
@@ -1756,6 +1764,14 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     const inspection = mode === 'showInspect' && (embeddedInspection || container.closest('#game')?.dataset.view === 'inspect')
     const fullInspection = webgl && inspection && !embeddedInspection && needsFullInspectionViewport()
     const fullBattle = mode === 'showArena' && !arenaOptions.preview
+    if (fullBattle && !arenaOptions.compact) {
+      const unit = Math.min(width / arenaFrame.width, height / arenaFrame.height)
+      const podium = arenaOptions.mode === 'royale' && state.length === 5
+      const y = podium ? 1.83 : state.length > 6 ? royalePlaqueY : .15
+      const scale = podium ? .80 : state.length > 6 ? .67 : 1
+      container.style.setProperty('--matchup-unit', Math.round(unit * scale) + 'px')
+      container.style.setProperty('--matchup-y', Math.round(height / 2 - y * unit) + 'px')
+    }
     if (fullInspection || fullBattle) {
       const game = (container.closest('#game') || document.documentElement).getBoundingClientRect()
       renderViewport = { left: rect.left - game.left, top: rect.top - game.top, width: game.width, height: game.height }
@@ -1782,11 +1798,11 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       Math.max(1, Math.sqrt(5000000 / (renderWidth * renderHeight))),
       renderLimit / Math.max(renderWidth, renderHeight),
     )
-    // Allocate at most 2.4 MP for normal desktop scenes, except where the
-    // native CSS viewport is larger. Inspection retains the full print budget.
+    // Desktop fights and inspection share the 5 MP print budget. Keep the
+    // smaller budget for the lobby, collection and other non-battle scenes.
     const desktopCap = Math.min(Math.max(1.35, (devicePixelRatio || 1) * 1.2),
       Math.max(1, Math.sqrt(2400000 / (renderWidth * renderHeight))))
-    const base = touchStage.matches ? printDensity : Math.min(printDensity, desktopCap)
+    const base = touchStage.matches || fullBattle ? printDensity : Math.min(printDensity, desktopCap)
     const density = !webgl || inspection ? printDensity
       : Math.min(base, Math.max(1, base * (1 - resolutionStep * .12)))
     const compactPixels = Math.min(width * 0.9, height * 0.66) * printDensity
@@ -1870,9 +1886,15 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       const burst = packLightTier(tear.rank ?? packGlowRank).burst
       // Ignite once when the released seal finishes opening, even if the draw is still in flight.
       // Hold the wrapper in place through the peak; a late response never restarts the pulse.
-      if (unzip === 1) tear.burstAge = (tear.burstAge ?? 0) + frameDt
+      if (unzip === 1) {
+        if (tear.burstAge === undefined && !tear.done) onSealOpen?.()
+        tear.burstAge = (tear.burstAge ?? 0) + frameDt
+      }
       const canExit = unzip === 1 && tear.confirmedAt !== undefined && (!burst || tear.burstAge >= burst.hold)
-      if (canExit) tear.exitAge = (tear.exitAge ?? 0) + frameDt
+      if (canExit) {
+        if (tear.exitAge === undefined && !tear.done) onPackExit?.()
+        tear.exitAge = (tear.exitAge ?? 0) + frameDt
+      }
       const exit = tear.done ? 1 : clamp((tear.exitAge ?? 0) / (packExitSeconds), 0, 1)
       tearFrame = { ...tear.pose, progress: lerp(tear.pose.progress, 1, ease(unzip)),
         strength: lerp(tear.pose.strength, 1, ease(unzip)), burstAge: tear.burstAge, exit }
@@ -1905,9 +1927,12 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
         formation.progress = clock.frame.awakeningMotion
       }
       if (clock.e.ko && true) clock.frame.burst = knockoutBurst(clock.frame.recovery)
+      // The visual clock includes the cut-in, portrait hold, awakening and hit stop.
+      // Let the sound editor trim anticipation without predicting the contact frame.
+      if (!clock.impacted && !clock.contact) clock.onWindup?.(contactTime - clock.elapsed)
       if (!clock.launched && clock.elapsed >= clock.launchTime) {
         clock.launched = true
-        clock.onLaunch?.()
+        clock.onLaunch?.(contactTime - clock.elapsed)
       }
       if (clock.contact) {
         clock.impacted = true
@@ -1925,6 +1950,10 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     }
     if (tearFrame) tearFrame = { ...tearFrame, rank: tear.rank ?? packGlowRank }
     driver.draw(width, height, frameDt, false, tearFrame, turn)
+    if (dealPending && mode === 'revealPack') {
+      dealPending = false
+      onDeal?.(state.length, revealCompact)
+    }
     if (turn?.travel === 1) inspectTurn.release()
     if (turn && impactStarted(turn.edgeAge)) inspectTurn.strike(true)
     if (turn?.flip === 1) finishInspectionTurn(true)
@@ -2020,7 +2049,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     canvas.style.cursor = ''
     if (!visible || !focus) finishTear()
     try {
-      await onTear()
+      await onTear(tear.unzipMs)
     } finally {
       if (packTear === tear) {
         if (!tear.done && !tear.confirmedAt) {
@@ -2043,7 +2072,8 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     else returnTear()
   }
   function returnTear() {
-    onTearMotion?.(0, 0)
+    // Resting a finger on the seam also reports zero motion and zero progress.
+    onTearMotion?.(0, 0, true)
     canvas.style.cursor = ''
     if (!packTear?.pose.strength || !visible || !focus) clearTear()
     else packTear.returningAt = performance.now()
@@ -2271,6 +2301,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
   scheduleFrame()
   function show(method, cards, value, direction = 0, frontSheet) {
     if (disposed) return
+    if (method !== 'revealPack') dealPending = false
     if (method !== mode || direction || state[0]?.id !== cards[0]?.id) inspectionFrames.reset()
     needsDraw = true
     const revealShelfSelection = method === 'showShop' && (mode === method ? series !== value : narrowShop.matches)
@@ -2280,7 +2311,8 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     inspectingPack = false
     packInspection = packFacing = packTime = 0
     liveSlots.clear(); liveFrames.clear()
-    if (method !== mode) {
+    // The arena preview and the actual match share a mode, not a quality history.
+    if (method !== mode || (method === 'showArena' && !arenaOptions.preview)) {
       last = resolutionStep = 0
       resetPressure()
     }
@@ -2450,6 +2482,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     openSeal() {
       if (mode !== 'showPack' || down || packTear || !canStartTear()) return
       packTear = { pose: { progress: 0, direction: 1, strength: 0, exit: 0 } }
+      onTearStart?.()
       return releaseTear(packTear)
     },
     tearPack(cards) {
@@ -2464,6 +2497,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
     clear() {
       finishInspectionTurn()
       if (disposed) return
+      dealPending = false
       cancelGesture()
       clearTear()
       liveSlots.clear(); liveFrames.clear()
@@ -2477,7 +2511,8 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       prints.beginScene()
       driver.clear()
     },
-    revealPack(cards, slots = [], compact = false, index = slots.at(-1) ?? 0) {
+    revealPack(cards, slots = [], compact = false, index = slots.at(-1) ?? 0, deal = false) {
+      if (deal) dealPending = true
       revealCompact = compact
       carouselIndex = index ?? 0
       show('revealPack', cards, slots)
@@ -2540,7 +2575,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       resize(false)
       restore()
     },
-    attack(e, { duration, speed = 1, onCastFrame, onLaunch, onImpact, onKnockoutRelease, onRelay, onComplete }) {
+    attack(e, { duration, speed = 1, onCastFrame, onWindup, onLaunch, onImpact, onKnockoutRelease, onRelay, onComplete }) {
       if (arenaOptions.compact) {
         const rect = container.getBoundingClientRect()
         if (width !== rect.width || height !== rect.height) resize(false)
@@ -2564,7 +2599,7 @@ export async function createStage(container, { onRendererError, onCard, onTear, 
       const prelude = awakening ? 0 : Math.max(0, timing.release - launchTime)
       if (!awakening) timing.prelude = prelude
       battleClock = { e, duration, stop, contactTime, launchTime, prelude, timing, speed, relaySeconds, elapsed: -prelude,
-        frame: battleFrame(-prelude, duration, stop, timing, contactTime, speed), onCastFrame, onLaunch,
+        frame: battleFrame(-prelude, duration, stop, timing, contactTime, speed), onCastFrame, onWindup, onLaunch,
         impacted: false, contact: false, koReleased: false, onImpact, onKnockoutRelease, onRelay, onComplete }
       driver.attack(e, battleClock)
     },

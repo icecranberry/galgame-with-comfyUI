@@ -19,7 +19,7 @@
 
         <!-- 加载骨架 -->
         <div v-if="loading" class="np-gate">
-          <div class="np-skeletons">
+          <div v-scan-foreground class="np-skeletons">
             <div class="skeleton np-sk-line"></div>
             <div class="skeleton np-sk-block"></div>
             <div class="skeleton np-sk-block"></div>
@@ -39,7 +39,7 @@
 
         <!-- 加载骨架 -->
         <div v-if="loading" class="np-gate">
-          <div class="np-skeletons">
+          <div v-scan-foreground class="np-skeletons">
             <div class="skeleton np-sk-line"></div>
             <div class="skeleton np-sk-block"></div>
             <div class="skeleton np-sk-block"></div>
@@ -324,6 +324,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 // 《邻舍日报》——小镇预告报纸阅读窗。
 // 纸面视觉属于设计系统的「质感岛」例外家族（同信箱/世界观编辑器）：固定暖纸底 + 墨色文字，
 // 不随暗夜主题切换；不套 LinsheModal 外壳，四周留一圈暖纸衬底，纸面带报边做旧质感。

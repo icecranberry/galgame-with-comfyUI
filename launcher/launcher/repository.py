@@ -65,7 +65,14 @@ class Repository:
         for line in refs.splitlines():
             name, message, date = line.split("\0")
             tags.append(dict(name=name, message=message, date=date))
-        return dict(tags=tags, current=self.run("describe", "--tags", "--exact-match", optional=True),
+        current = self.run("describe", "--tags", "--exact-match", optional=True)
+        # 分发快照没有上游的历史对象，也不能抢占远端的同名 tag。
+        # 只在 HEAD 仍是随包快照时使用构建时记录的版本。
+        if not current:
+            snapshot = self.run("config", "--local", "--get", "linshe.snapshot", optional=True)
+            if snapshot and snapshot == self.run("rev-parse", "HEAD"):
+                current = self.run("config", "--local", "--get", "linshe.version", optional=True)
+        return dict(tags=tags, current=current,
                     branch=self.run("rev-parse", "--abbrev-ref", "HEAD"))
 
     def prepare_checkout(self, tag):

@@ -90,7 +90,7 @@ export async function planResidence(input, { chat = chatSync } = {}) {
   const request = buildCohabitationRequest(input);
   if (request.candidateIds.size < 2) return [];
   let error;
-  const route = captureLlmRoute('schedule.cohabitation');
+  const route = { ...captureLlmRoute('schedule.cohabitation'), modContext: { memberIds: [...input.room.memberIds] } };
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     const messages = request.messages.map(m => ({ ...m }));
     if (error) messages.at(-1).content += `\n上次输出未通过校验：${error.message}。请修正后重新输出。`;

@@ -44,6 +44,7 @@ import { processWakeUp } from '../services/wakeService.js';
 import { getLocalDateKey } from '../utils/localDate.js';
 import { createTownActorRegistry } from '../services/town/townActorRegistry.js';
 
+import { startBackgroundTask, beginTaskSubmission } from '../services/imageEditTasks.js';
 import { startScheduleBatch, getScheduleBatchStatus, cancelScheduleBatch } from '../services/scheduleBatch.js';
 import { assertScheduleEditable } from '../services/scheduleGenerationLock.js';
 import { pauseLife } from '../services/lifeTrajectories/scheduler.js';
@@ -72,17 +73,44 @@ router.get('/', (req, res) => {
 // 整轮重排：共同生活规划 → 个人日程草稿 → 睡眠拆段 → 事务发布。
 router.post('/regenerate-all', (req, res) => {
   try {
-    const task = startScheduleBatch({ direction: String(req.body?.direction || '').trim(), resume: req.body?.resume === true });
-    task.promise.catch(error => console.error('[schedule] Batch failed:', error.message));
-    res.json({ started: true, total: task.plan.characters.length });
+    const accepted = beginTaskSubmission(req, res);
+    if (!accepted) return;
+    const resume = req.body?.resume === true;
+    if (resume && req.body?.planId) {
+      const previous = getScheduleBatchStatus();
+      if (previous.planId !== req.body.planId || previous.date !== getLocalDateKey() ||
+          previous.processing || previous.invalidated || !['failed', 'running'].includes(previous.status)) {
+        return res.status(409).json({ error: '这轮日程已失效，请查看最新日程' });
+      }
+    }
+    let card, latest;
+    const onProgress = status => {
+      latest = status;
+      if (!card || !status.processing) return;
+      if (status.phase === 'stopping') return card.onProgress({ phase: 'stopping', stage: '正在取消本轮重置' });
+      const rooms = status.phase === 'cohabitation';
+      const current = rooms ? status.roomCurrent : status.lastCompleted;
+      const total = rooms ? status.roomTotal : status.total;
+      const stage = rooms ? '共同生活' : status.phase === 'sleep' ? '整理睡眠' : '编排日程';
+      card.onProgress({ phase: status.phase, stage: stage + (total ? ' ' + current + '/' + total : ''),
+        progress: total && status.phase !== 'sleep' ? current / total : null });
+    };
+    const task = startScheduleBatch({ direction: String(req.body?.direction || '').trim(), resume, onProgress });
+    const { id: planId, date, kind, characters } = task.plan;
+    card = startBackgroundTask({ action: 'schedule_reset', meta: { planId, date, total: characters.length }, durable: true });
+    onProgress(latest);
+    task.promise.then(result => card.succeed({ cancelled: !!result.cancelled, completed: latest.lastCompleted }),
+      error => card.fail(error, { completed: latest.lastCompleted }));
+    accepted({ started: true, task_id: card.id, planId, kind, total: characters.length });
   } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 });
 router.get('/reset-status', (_req, res) => {
   const status = getScheduleBatchStatus();
   res.json({ ...status, active: status.processing });
 });
-router.post('/regenerate-all/cancel', (_req, res) => {
+router.post('/regenerate-all/cancel', (req, res) => {
   const status = getScheduleBatchStatus();
+  if (req.body?.planId && status.planId !== req.body.planId) return res.status(409).json({ error: '这轮日程已结束' });
   cancelScheduleBatch();
   res.json({ cancelled: status.processing, message: status.processing ? '已请求取消' : '没有正在进行的重置任务' });
 });
@@ -475,7 +503,7 @@ router.post('/:characterId/peek', async (req, res) => {
       try {
         const rawResult = await chatSync(llmMsgs, {
           temperature: 0.7,
-          featureId: 'schedule.peek', label: '瞄一眼人像prompt生成',
+          featureId: 'schedule.peek', modContext: { characterId: character.id }, label: '瞄一眼人像prompt生成',
           lorebook: { userName: ringUserName, personaTexts: [personaText], staticTexts: [system1, system3], cacheBoundary: { index: 1, offset: system1.length },
             history: [{ role: 'user', content: userMsg }], characterName: charName },
         });

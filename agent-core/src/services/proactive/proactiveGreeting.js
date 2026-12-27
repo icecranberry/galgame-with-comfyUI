@@ -41,7 +41,7 @@ function parseGreeting(output, narration, characterName, emojiMap) {
   return { greeting, segments };
 }
 
-export async function generateGreeting(db, character, { affinity, emotion, motive, bridgeHint, lastUserAt, lastAssistantAt, meetupTask }) {
+export async function generateGreeting(db, character, { affinity, emotion, motive, bridgeHint, lastUserAt, lastAssistantAt, meetupTask, turn }) {
   const now = new Date();
   const characterId = character.id;
   const conversationId = `char_${characterId}`;
@@ -70,11 +70,11 @@ export async function generateGreeting(db, character, { affinity, emotion, motiv
   const lorebookTurn = await prompt.prepare(built);
 
   // low：单轮口语开场追求低延迟，空正文只重试同一份快照一次。
-  const options = { ...captureLlmRoute('private.greeting'), temperature: 0.72, thinkingEffort: 'low', label: '主动聊天' };
+  const options = { ...captureLlmRoute('private.greeting'), modContext: turn ?? { characterId, conversationId }, temperature: 0.72, thinkingEffort: 'low', label: '主动聊天' };
   for (let attempt = 0; attempt < 2; attempt++) {
     const text = await generatePrivateOpeningText(lorebookTurn.messages, options);
     const reply = parseGreeting(text, narration, characterName, emojiMap);
-    if (reply.segments.length) return { ...reply, lorebookTurn };
+    if (reply.segments.length) return { ...reply, draft: text, lorebookTurn };
   }
   throw new Error('主动聊天连续两次没有可展示的正文');
 }

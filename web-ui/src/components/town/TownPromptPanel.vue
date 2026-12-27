@@ -207,15 +207,13 @@ onMounted(async () => {
 .prompt-panel {
   width: 232px;
   flex-shrink: 0;
-  background: rgba(240, 236, 232);
+  background: var(--bg-primary);
   border-radius: 12px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   align-self: flex-start;
-  position: sticky;
-  top: 0;
 }
 
 .pp-title { font-size: 12px; font-weight: 700; color: var(--text-bright); }
@@ -233,7 +231,7 @@ onMounted(async () => {
 .pp-default-tag {
   font-size: 9px;
   background: rgba(124, 176, 116, 0.16);
-  color: #5c8a52;
+  color: color-mix(in srgb, var(--text-primary) 65%, var(--success));
   border-radius: 999px;
   padding: 0 7px;
 }
@@ -283,7 +281,7 @@ onMounted(async () => {
 .pp-lora-list { display: flex; flex-direction: column; gap: 8px; }
 
 .pp-lora-item {
-  background: #fbf8f3;
+  background: var(--side-panel-surface);
   border-radius: 10px;
   padding: 8px;
   display: flex;

@@ -3,11 +3,12 @@ import { repairJson } from '../utils/llmJson.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
 import { buildImageCrossRefInfo, buildCharacterAppearanceSection } from './characterPersona.js';
+import { parseCharacterLoras } from './characterImageOpts.js';
 import { saveBase64Image } from './imagePaths.js';
 import { invalidateGalleryCache } from './galleryCache.js';
 import { resolveStandingOutfits, normalizeStandingOutfitScene, validateMissingOutfitPolicy, hasStandingOutfit, completeStandingOutfit } from './expressionStandingAppearance.js';
 
-export { DEFAULT_EMOJI_KEYS };
+export { DEFAULT_EMOJI_KEYS, parseCharacterLoras };
 
 /** 读取表情类别（可编辑，默认 15 类） */
 export function getEmojiCategories(db = getDb()) {
@@ -405,7 +406,7 @@ export async function generateEmojiPrompts(char, style = '', keys = null, option
   // 与表情立绘共用显式选装，禁止从日程或临时服饰重新推导。
   const appearanceSection = buildCharacterAppearanceSection(char, { outfits: resolveStandingOutfits(char, outfitScene) });
   const appearance = appearanceSection ? appearanceSection.replace(/^##[^\n]*\n?/, '').trim() : '';
-  const styleMode = getEmojiStyleMode();
+  const styleMode = options.styleMode ?? getEmojiStyleMode();
   const system1 = buildEmojiImageRule(styleMode);
   // 构图 tag 放最前吃最高权重，是半身/大头构图稳定性的关键
   const MODE_FRAMING_TOKENS = {
@@ -413,7 +414,7 @@ export async function generateEmojiPrompts(char, style = '', keys = null, option
     [EMOJI_STYLE_MODES.HALF_BODY_CHIBI]: ['(chibi:2)', '(big head:2)', '(upper body:2)'],
     [EMOJI_STYLE_MODES.CHIBI_HEAD]: ['only head', 'chibi character', 'big head'],
   };
-  const baseTags = getEmojiFixedTagsText().split(',').map(t => t.trim()).filter(Boolean);
+  const baseTags = (options.fixedTags ?? getEmojiFixedTagsText()).split(',').map(t => t.trim()).filter(Boolean);
   const tagsText = [...(MODE_FRAMING_TOKENS[styleMode] || []), ...baseTags].join(', ');
   // 高缓存分层：稳定指令、角色信息拆成独立 system，用户方向单独放最后
   const requirements = [
@@ -475,29 +476,11 @@ ${outputExample}
   return parseEmojiPromptJson(raw, char, emojiKeys, tagsText);
 }
 
-/** 角色 loras 解析（与私聊生图保持一致） */
-export function parseCharacterLoras(char) {
-  if (!char?.loras) return [];
-  try {
-    const parsed = typeof char.loras === 'string' ? JSON.parse(char.loras) : char.loras;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(l => l.path && typeof l.path === 'string')
-      .map(l => ({
-        path: l.path,
-        weight: typeof l.weight === 'number' ? l.weight : 0.6,
-        triggerWord: l.triggerWord || '',
-      }));
-  } catch {
-    return [];
-  }
-}
-
 /**
  * 提交 ComfyUI 生成单张表情包，并写入 data/images/emoji。
  * @returns {Promise<{ok:boolean, url?:string, error?:string}>}
  */
-export async function generateEmojiImage(row, char, artist = '@ebora') {
+export async function generateEmojiImage(row, char, artist = '@ebora', resolution = getEmojiResolution()) {
   const characterId = row.character_id;
   const emojiKey = row.emoji_key;
   const finalArtist = typeof artist === 'string' && artist.trim() ? artist.trim() : '@ebora';
@@ -510,7 +493,7 @@ export async function generateEmojiImage(row, char, artist = '@ebora') {
     priority: 'high',
     disableRAG: true,        // prompt 已由创造助手定稿，不再走 RAG 改写
     persistPreparation: false,
-    ...getEmojiResolution(),
+    ...resolution,
     artist: finalArtist,
     ...(loras.length > 0 ? { loras } : {}),
     ...(char.custom_workflow ? { customWorkflow: char.custom_workflow } : {}),

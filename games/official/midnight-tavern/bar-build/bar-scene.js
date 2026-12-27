@@ -212,6 +212,7 @@ function create(container, onLost, plate, onReady, onSound) {
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   let released = false,
     frame = 0,
+    requestDraw,
     tween = null,
     observer,
     envMap,
@@ -220,10 +221,9 @@ function create(container, onLost, plate, onReady, onSound) {
     lastFrame = null;
   const viewport = new T.Vector2(1, 1),
     origin = new T.Vector2();
-  const iceSamples = context.getInternalformatParameter(context.RENDERBUFFER, context.RGBA16F, context.SAMPLES);
-  const interior = new T.WebGLRenderTarget(1, 1, {
-    type: T.HalfFloatType, samples: iceSamples.find(count => count <= 4) || 0,
-  });
+  // The interior is already supersampled. Keep HDR for ice reflections, but
+  // don't allocate a second multisampled color/depth pair when pouring starts.
+  const interior = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(34, 1, 0.1, 60);
   const cup = new T.Group(),
@@ -232,10 +232,16 @@ function create(container, onLost, plate, onReady, onSound) {
     ice = new T.Group(),
     dew = new T.Group(),
     ornament = new T.Group(),
+    garnishes = new T.Group(),
     tools = new T.Group();
   const cupModels = new Map();
+  const garnishModels = new Map();
+  let shownGarnish = null, pendingGarnish = null;
+  const iceModels = [];
+  let iceReady = false, pendingIce = null;
   scene.add(cup, tools);
-  cup.add(vessel, liquid, ice, dew, ornament);
+  cup.add(vessel, liquid, ice, dew, ornament, garnishes);
+  garnishes.rotation.z = 0.36;
   let shape = vessels.gin_vodka,
     fluid = null,
     fizz = null,
@@ -249,7 +255,9 @@ function create(container, onLost, plate, onReady, onSound) {
     displacement = 0,
     mixAmount = 0,
     clock = 0,
-    streamGroup = null,
+    streamKit,
+    potionBottle,
+    stirSpoon,
     customTag,
     tagTexture;
   const keyLight = new T.DirectionalLight(0xffca88, 1.95);
@@ -266,20 +274,24 @@ function create(container, onLost, plate, onReady, onSound) {
     renderer.domElement.removeEventListener('webglcontextlost', lost);
     tween?.finish();
     tween = null;
+    pendingGarnish?.finish();
+    pendingGarnish = null;
     clearGroup(scene);
     cupModels.clear();
+    garnishModels.clear();
+    iceModels.length = 0;
     tagTexture?.dispose();
     backdrop?.dispose();
     coasterMap?.dispose();
     interior.dispose();
     envMap?.dispose();
-    keyLight.shadow.map?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     renderer.domElement.remove();
   }
   function animate(ms, tick, paced = false) {
     if (released) return Promise.resolve();
+    requestDraw();
     if (tween) {
       tween.tick(1);
       tween.finish();
@@ -293,6 +305,35 @@ function create(container, onLost, plate, onReady, onSound) {
       tween = { start: paced ? null : performance.now(), ms, tick, finish, paced };
     });
   }
+  function showGarnish(model) {
+    if (shownGarnish) shownGarnish.visible = false;
+    shownGarnish = model;
+    if (model) model.visible = true;
+    pendingGarnish?.finish();
+    pendingGarnish = null;
+  }
+  function selectGarnish(id) {
+    if (!id) return showGarnish(null);
+    let model = garnishModels.get(id);
+    if (!model) {
+      model = new T.Group();
+      model.visible = false;
+      bouquet(model, id);
+      garnishes.add(model);
+      garnishModels.set(id, model);
+    }
+    if (pendingGarnish?.model === model) return;
+    // A restored drink already participates in the opening compilation.
+    if (firstFrame || model.userData.ready) {
+      model.userData.ready = true;
+      return showGarnish(model);
+    }
+    pendingGarnish?.finish();
+    let finish;
+    const ready = new Promise(resolve => { finish = resolve; });
+    pendingGarnish = { model, ready, finish, pass: 0 };
+    requestDraw();
+  }
   function setGarnish(recipe) {
     clearGroup(ornament);
     tagTexture?.dispose();
@@ -300,11 +341,8 @@ function create(container, onLost, plate, onReady, onSound) {
     customTag = null;
     const r = radius(shape, shape.rim),
       y = shape.rim;
-    const g = new T.Group();
-    ornament.add(g);
-    g.position.set(-r * 0.75, y - 0.07, r * 0.5);
-    g.rotation.z = 0.36;
-    if (recipe.garnish) bouquet(g, recipe.garnish);
+    garnishes.position.set(-r * 0.75, y - 0.07, r * 0.5);
+    selectGarnish(recipe.garnish);
     if (recipe.customIngredient) {
       const c = document.createElement('canvas');
       c.width = 512;
@@ -348,11 +386,14 @@ function create(container, onLost, plate, onReady, onSound) {
     }
   }
   function setCup(recipe, action) {
-    clearGroup(liquid);
-    fluid = null;
-    fizz = null;
+    requestDraw();
     const nextShape = vessels[recipe.baseLiquor] || vessels.gin_vodka;
     const changed = shape !== nextShape;
+    if (changed || !recipe.baseLiquor) {
+      clearGroup(liquid);
+      fluid = null;
+      fizz = null;
+    }
     if (changed || !vessel.children.length) {
       const previous = cupModels.get(shape);
       if (previous) previous.visible = false;
@@ -373,8 +414,11 @@ function create(container, onLost, plate, onReady, onSound) {
     circulation = 0;
     impact = 0;
     if (recipe.baseLiquor) {
-      fluid = createFluid(liquid, shape, radius, recipe, interior.texture, viewport);
-      fizz = effervescence(liquid, shape, radius, recipe);
+      if (fluid) fluid.setRecipe(recipe);
+      else {
+        fluid = createFluid(liquid, shape, radius, recipe, interior.texture, viewport);
+        fizz = effervescence(liquid, shape, radius, recipe);
+      }
       fill = action === 'base' ? 0 : action === 'potion' ? fluid.amount - fluid.dose : fluid.amount;
       fluid.setFill(fill);
     } else fill = 0;
@@ -382,10 +426,12 @@ function create(container, onLost, plate, onReady, onSound) {
     setGarnish(recipe);
   }
   function setIce(count, instant = false) {
+    // An early click (or a restored drink) can arrive before the shaders link.
+    // Keep only the latest choice, including cancellation by removing the ice.
+    pendingIce = count && !iceReady ? { count, instant } : null;
+    if (pendingIce) return;
     while (cubes.length > count) {
-      const { node } = cubes.pop();
-      ice.remove(node);
-      clearGroup(node);
+      cubes.pop().node.visible = false;
     }
     if (!count) {
       clearGroup(dew);
@@ -397,8 +443,12 @@ function create(container, onLost, plate, onReady, onSound) {
     if (reduced && !instant && count > existing) onSound?.('ice');
     const level = fluid?.level ?? shape.floor;
     for (let i = instant ? 0 : existing; i < count; i++) {
-      const b = cubes[i] ?? iceCube(ice, i, interior.texture);
-      if (!cubes[i]) cubes.push(b);
+      const b = iceModels[i];
+      if (!cubes[i]) {
+        b.node.rotation.copy(b.initialRotation);
+        b.node.visible = true;
+        cubes.push(b);
+      }
       fitIceCube(b, shape, inner, radius);
       const settled = instant || reduced;
       const a = (i * Math.PI * 2) / 5 + (i % 2) * 0.08;
@@ -415,24 +465,9 @@ function create(container, onLost, plate, onReady, onSound) {
     }
     if (instant || reduced) placeFloatingIce(cubes, level, shape);
   }
-  async function pour(recipe, kind) {
-    if (kind === 'base') tilt = tiltVelocity = displacement = 0;
-    setCup(recipe, kind);
-    clearGroup(tools);
-    const potion = kind === 'potion',
-      start = fill;
-    if (reduced) {
-      onSound?.(potion ? 'drop' : 'pour');
-      return animate(320, p => { fill = T.MathUtils.lerp(start, fluid.amount, smooth(p)); }, true);
-    }
-    const color = new T.Color(
-      (potion ? window.TavernMix.dose(recipe.potions.at(-1)) : window.TavernMix.base(recipe)).color,
-    );
-    const flask = decanter(tools, color, potion, recipe.baseLiquor);
-    streamGroup = new T.Group();
-    tools.add(streamGroup);
+  function streamMaterial(color, potion) {
     // Render the visible transmission explicitly so the shaft remains visible behind the glass shell.
-    const streamMat = new T.ShaderMaterial({
+    return new T.ShaderMaterial({
       uniforms: { plate: { value: interior.texture }, tint: { value: color }, glow: { value: potion ? 0.17 : 0.02 } },
       vertexShader: `varying vec3 n,w;varying vec4 screen;void main(){vec4 p=modelMatrix*vec4(position,1.);
         n=normalize(mat3(modelMatrix)*normal);w=p.xyz;screen=projectionMatrix*viewMatrix*p;gl_Position=screen;}`,
@@ -447,16 +482,44 @@ function create(container, onLost, plate, onReady, onSound) {
         #include <colorspace_fragment>
         }`,
     });
+  }
+  function createStream(path) {
+    const group = new T.Group();
+    tools.add(group);
+    const mat = streamMaterial(new T.Color(), false);
+    const stream = mesh(group, new T.TubeGeometry(path, 36, 0.034, 9, false), mat);
+    stream.frustumCulled = false;
+    const drop = mesh(group, new T.SphereGeometry(0.048, 20, 16), mat);
+    const spray = Array.from({ length: 9 }, (_, i) =>
+      mesh(group, new T.SphereGeometry(0.013 + (i % 3) * 0.005, 10, 8), mat),
+    );
+    return { group, stream, drop, spray };
+  }
+  async function pour(recipe, kind) {
+    if (kind === 'base') tilt = tiltVelocity = displacement = 0;
+    setCup(recipe, kind);
+    const potion = kind === 'potion',
+      start = fill;
+    if (reduced) {
+      onSound?.(potion ? 'drop' : 'pour');
+      return animate(320, p => { fill = T.MathUtils.lerp(start, fluid.amount, smooth(p)); }, true);
+    }
+    const color = new T.Color(
+      (potion ? window.TavernMix.dose(recipe.potions.at(-1)) : window.TavernMix.base(recipe)).color,
+    );
+    const flask = potion
+      ? (potionBottle ??= decanter(tools, color, true, recipe.baseLiquor))
+      : decanter(tools, color, false, recipe.baseLiquor);
+    if (potion) flask.userData.setColor(color);
     const spout = vec(-0.39, shape.rim + 0.48, 0.04),
       impactPoint = vec(-0.105, 0.01, 0.035);
     const path = new T.QuadraticBezierCurve3(spout.clone(), spout.clone(), impactPoint.clone());
-    const stream = mesh(streamGroup, new T.TubeGeometry(path, 36, 0.034, 9, false), streamMat);
+    streamKit ??= createStream(path);
+    const { group, stream, drop, spray } = streamKit;
+    group.visible = true;
+    stream.material.uniforms.tint.value.copy(color);
+    stream.material.uniforms.glow.value = potion ? 0.17 : 0.02;
     const streamPositions = stream.geometry.attributes.position;
-    stream.frustumCulled = false;
-    const drop = mesh(streamGroup, new T.SphereGeometry(0.048, 20, 16), streamMat);
-    const spray = Array.from({ length: 9 }, (_, i) =>
-      mesh(streamGroup, new T.SphereGeometry(0.013 + (i % 3) * 0.005, 10, 8), streamMat),
-    );
     let sounded = false, landed = false;
     return animate(potion ? 690 : 1250, (p) => {
       const enter = smooth(Math.min(p / 0.23, 1)),
@@ -524,13 +587,16 @@ function create(container, onLost, plate, onReady, onSound) {
       if (!released) {
         fill = fluid.amount;
 
-        streamGroup = null;
-        clearGroup(tools);
+        group.visible = false;
+        flask.visible = false;
+        if (!potion) {
+          flask.removeFromParent();
+          clearGroup(flask);
+        }
       }
     });
   }
-  function stir() {
-    clearGroup(tools);
+  function createSpoon() {
     const spoon = new T.Group();
     tools.add(spoon);
     const steel = standard(0xe0cdad, { metalness: 0.98, roughness: 0.14 });
@@ -542,6 +608,11 @@ function create(container, onLost, plate, onReady, onSound) {
     mesh(spoon, tube(twist, 0.006, 120), steel);
     mesh(spoon, new T.OctahedronGeometry(0.044), steel, 0, 1.33);
     mesh(spoon, new T.SphereGeometry(0.11, 32, 16), steel).scale.set(0.64, 1.28, 0.22);
+    return spoon;
+  }
+  function stir() {
+    const spoon = stirSpoon ??= createSpoon();
+    spoon.visible = true;
     const alreadyMixed = mixAmount;
     const at = fluid?.level || shape.rim * 0.6;
     let sounded = false;
@@ -566,13 +637,11 @@ function create(container, onLost, plate, onReady, onSound) {
       if (!released) {
         drive = 0;
 
-        clearGroup(tools);
+        spoon.visible = false;
       }
     });
   }
   try {
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.03;
     renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -615,9 +684,7 @@ function create(container, onLost, plate, onReady, onSound) {
       backdrop.colorSpace = T.SRGBColorSpace;
       scene.background = backdrop;
     }
-    const shadow = mesh(scene, new T.PlaneGeometry(40, 40), new T.ShadowMaterial({ opacity: 0.32 }), 0, -0.003);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.receiveShadow = true;
+    // Only the two painted contact shadows are visible. No mesh casts a shadow.
     const contact = mesh(
       scene,
       new T.PlaneGeometry(2.5, 2.5),
@@ -638,11 +705,6 @@ function create(container, onLost, plate, onReady, onSound) {
     footprint.position.y = 0.039;
     scene.add(new T.HemisphereLight(0xffe2ca, 0x544039, 0.9));
     keyLight.position.set(-3, 6, 3);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.normalBias = 0.012;
-    Object.assign(keyLight.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 });
-    keyLight.shadow.camera.updateProjectionMatrix();
     scene.add(keyLight);
     const rimLight = new T.DirectionalLight(0xffdaa3, 2.4);
     rimLight.position.set(3, 2, -4);
@@ -668,18 +730,22 @@ function create(container, onLost, plate, onReady, onSound) {
     const maxBufferSize = Math.min(renderer.capabilities.maxTextureSize, context.getParameter(context.MAX_RENDERBUFFER_SIZE));
     const gpuInfo = context.getExtension('WEBGL_debug_renderer_info');
     const software = gpuInfo && /swiftshader|llvmpipe|software/i.test(context.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL));
-    let renderScale = 1, slowFrames = 0;
+    let renderScale = 1, slowFrames = 0, nextDraw = 0, resized = false;
     function resize() {
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
-      // Supersample the whole composition, including shader highlights and
-      // transmission. The canvas is displayed at the container's CSS size.
+      // Keep the glass and liquid at the same resolution. Limit the actual
+      // pixel count even when the native DPR alone would exceed the budget.
       const nativeRatio = Math.min(window.devicePixelRatio || 1, 2.25);
-      const pixelBudget = Math.sqrt((software ? 400000 : 3840 * 2160) / (width * height));
-      const preferred = software ? Math.min(1, pixelBudget) : Math.min(nativeRatio * 2, Math.max(nativeRatio, pixelBudget));
+      const pixelBudget = Math.sqrt((software ? 400000 : 2560 * 1440) / (width * height));
+      const preferred = Math.min(software ? 1 : nativeRatio * 2, pixelBudget);
       const ratio = Math.min(preferred * renderScale, maxBufferSize / Math.max(width, height));
-      renderer.setDrawingBufferSize(width, height, ratio);
-      renderer.getDrawingBufferSize(viewport);
+      // Three rounds the initial viewport but floors it on target switches.
+      // A one-pixel difference reallocates the entire transmission buffer.
+      const w = Math.max(1, Math.floor(width * ratio)), h = Math.max(1, Math.floor(height * ratio));
+      if (viewport.x === w && viewport.y === h) return;
+      viewport.set(w, h);
+      renderer.setDrawingBufferSize(w, h, 1);
       interior.setSize(viewport.x, viewport.y);
       camera.aspect = width / height;
       const dist = Math.max(1, 0.83 / camera.aspect);
@@ -692,24 +758,153 @@ function create(container, onLost, plate, onReady, onSound) {
         backdrop.repeat.set(Math.min(1, camera.aspect / aspect), Math.min(1, aspect / camera.aspect));
         backdrop.offset.set((1 - backdrop.repeat.x) / 2, (1 - backdrop.repeat.y) / 2);
       }
+      resized = true;
+      requestDraw();
     }
-    observer = new ResizeObserver(resize);
-    observer.observe(container);
-    resize();
-    function draw(now) {
+    // Three r176 uses the linear target for the glass back faces and the
+    // screen for its front faces. Queue both before the first visible frame.
+    function compileLinear(group) {
+      renderer.setRenderTarget(interior);
       try {
-        renderFrame(now);
+        renderer.compile(group, camera, scene);
+      } finally {
+        renderer.setRenderTarget(null);
+      }
+    }
+    function prepareGlass() {
+      const backs = new Set();
+      if (!context.getExtension('WEBGL_multisampled_render_to_texture')) {
+        vessel.traverse(({ material }) => {
+          if (material?.transmission && material.side === T.DoubleSide) backs.add(material);
+        });
+      }
+      for (const material of backs) material.side = T.BackSide;
+      try {
+        compileLinear(scene);
+      } finally {
+        for (const material of backs) {
+          material.side = T.DoubleSide;
+          material.needsUpdate = true;
+        }
+      }
+    }
+    // Every recipe shares the same programs. The hidden group keeps them
+    // alive across pours without ever uploading the preview geometry.
+    const preview = new T.Group();
+    preview.visible = false;
+    scene.add(preview);
+    function preparePour() {
+      const recipe = { baseLiquor: 'gin_vodka', potions: [] };
+      const color = new T.Color();
+      if (!reduced) {
+        decanter(preview, color, false, recipe.baseLiquor);
+        mesh(preview, new T.BufferGeometry(), streamMaterial(color, false));
+      }
+      createFluid(preview, vessels.gin_vodka, radius, recipe, interior.texture, viewport);
+      effervescence(preview, vessels.gin_vodka, radius, recipe);
+      renderer.compile(preview, camera, scene);
+    }
+    // Let parallel shader compilation finish without blocking input. Poll only
+    // while this scene owns the context, with a deadline for slow drivers.
+    const parallel = context.getExtension('KHR_parallel_shader_compile');
+    const programsPending = () => parallel && renderer.info.programs.some(program => !program.isReady());
+    // Only the crystal, cracks and trapped air are drawn into the HDR interior.
+    // The resolved surface also appears in the glass transmission and final passes.
+    // Compile one material at a time without drawing a second scene.
+    function* prepareIce() {
+      for (let i = 0; i < 5; i++) {
+        const b = iceCube(ice, i, interior.texture);
+        b.node.visible = false;
+        b.initialRotation = b.node.rotation.clone();
+        iceModels.push(b);
+        yield;
+        if (i !== 0) continue;
+        const materials = new Map();
+        b.crystal.traverse(o => {
+          if (o.isMesh) materials.set(o.material, o.geometry);
+        });
+        for (const [material, geometry] of materials) {
+          compileLinear(new T.Mesh(geometry, material));
+          yield;
+        }
+        compileLinear(b.resolved);
+        yield;
+        renderer.compile(b.resolved, camera, scene);
+        yield;
+      }
+      const deadline = performance.now() + 1000;
+      while (performance.now() < deadline && programsPending()) yield;
+    }
+    const icePreparation = prepareIce();
+    let nextIceStep = null;
+    function advanceIce() {
+      iceReady = icePreparation.next().done;
+      if (iceReady && pendingIce) setIce(pendingIce.count, pendingIce.instant);
+    }
+    // Prepare only the selected decoration. Keep the previous one on screen
+    // and let the liquid continue moving while the driver links each variant.
+    function advanceGarnish() {
+      const job = pendingGarnish;
+      if (job.pass === 0) {
+        compileLinear(job.model);
+        job.pass++;
+      } else if (job.pass === 1) {
+        renderer.compile(job.model, camera, scene);
+        job.pass++;
+        job.deadline = performance.now() + 1000;
+      } else if (performance.now() >= job.deadline || !programsPending()) {
+        job.model.userData.ready = true;
+        showGarnish(job.model);
+      }
+    }
+    const opening = parallel ? [prepareGlass, () => renderer.compile(scene, camera)] : [];
+    const preparation = [preparePour, () => compileLinear(preview)];
+    let compileUntil = 0;
+    requestDraw = () => {
+      if (!released && !frame) frame = requestAnimationFrame(draw);
+    };
+    function draw(now) {
+      frame = 0;
+      if (released) return;
+      try {
+        if ((firstFrame || !resized) && compileUntil && performance.now() < compileUntil && programsPending()) {
+          requestDraw();
+          return;
+        }
+        compileUntil = 0;
+        const batch = firstFrame ? opening : preparation;
+        if (batch.length && (firstFrame || !resized)) {
+          batch.shift()();
+          // Submit one batch per frame, but let the driver link both variants
+          // concurrently. Only the first draw using them needs to wait.
+          if (parallel && !batch.length) compileUntil = performance.now() + 1000;
+          lastFrame = null;
+        } else if (firstFrame && pendingIce) {
+          // Restoring a drink with ice: finish the glass first, then stage the
+          // requested ice across frames before revealing the complete drink.
+          advanceIce();
+        } else {
+          renderFrame(now);
+        }
+        if (firstFrame || preparation.length || fluid || tween || pendingGarnish) requestDraw();
+        else lastFrame = null;
       } catch {
         dispose();
         onLost?.();
       }
     }
+    observer = new ResizeObserver(resize);
+    observer.observe(container);
+    resize();
     function renderFrame(now) {
-      if (released) return;
+      if (!resized && lastFrame !== null && now < nextDraw - 1) return;
+      resized = false;
+      const period = 1000 / 60;
+      nextDraw = (now - nextDraw > period ? now : nextDraw) + period;
       const interval = now - (lastFrame ?? now);
       const dt = Math.min(0.08, Math.max(0, interval / 1000));
       lastFrame = now;
-      // Preserve headroom for UI input when transmission and shadows saturate the renderer.
+      // Preserve headroom for UI input on slower devices.
       slowFrames = interval > 38 && !document.hidden ? slowFrames + 1 : 0;
       if (slowFrames >= 6 && renderScale > 0.58) {
         renderScale = Math.max(0.58, renderScale * 0.78);
@@ -761,7 +956,7 @@ function create(container, onLost, plate, onReady, onSound) {
         causticMaterial.uniforms.strength.value = 0.36 * fill;
         causticMaterial.uniforms.level.value = fluid.level + tilt + drive;
         glow.position.z = cup.position.z - 0.2;
-        fizz?.(reduced ? 0 : clock, fluid.level, drive, fluid.uniforms.slope.value);
+        fizz?.(reduced ? 0 : clock, fluid.level, drive, fluid.uniforms.slope.value, fluid.uniforms.count.value);
         fluid.uniforms.time.value = reduced ? 0 : clock;
         fluid.uniforms.impact.value = reduced ? 0 : impact;
         fluid.uniforms.stir.value = reduced ? 0 : circulation;
@@ -774,14 +969,16 @@ function create(container, onLost, plate, onReady, onSound) {
       liquid.visible = fill > 0;
       glow.visible = !!fluid && fill > 0;
 
-      if (fluid) {
+      if (fluid && (fill > 0 || cubes.length)) {
         for (const b of cubes) {
           b.crystal.visible = true;
           b.resolved.visible = false;
         }
         vessel.visible = false;
         fluid.mesh.visible = false;
-        if (streamGroup) streamGroup.visible = false;
+        // Neither the bottle nor its stream is inside the glass. Drawing the
+        // bottle here would trigger another full Three.js transmission pass.
+        if (streamKit?.group.visible) tools.visible = false;
         renderer.setRenderTarget(interior);
         renderer.render(scene, camera);
         for (const b of cubes) {
@@ -790,17 +987,27 @@ function create(container, onLost, plate, onReady, onSound) {
         }
         vessel.visible = true;
         fluid.mesh.visible = true;
-        if (streamGroup) streamGroup.visible = true;
+        tools.visible = true;
         renderer.setRenderTarget(null);
       }
       renderer.render(scene, camera);
       if (firstFrame) {
         firstFrame = false;
+        if (fluid) preparation.length = 0;
         onReady?.();
+      } else if (pendingGarnish) {
+        advanceGarnish();
+      } else if (!iceReady && fluid && fill > 0) {
+        // Leave the empty glass, bottle entrance and first splash alone.
+        // Without parallel compilation, let the pour finish first.
+        nextIceStep ??= now + 120;
+        if (pendingIce || (now >= nextIceStep && (parallel || !tween))) {
+          advanceIce();
+          nextIceStep = now + 45;
+        }
       }
-      frame = requestAnimationFrame(draw);
     }
-    frame = requestAnimationFrame(draw);
+    requestDraw();
   } catch (error) {
     dispose();
     throw error;
@@ -822,7 +1029,9 @@ function create(container, onLost, plate, onReady, onSound) {
     setIce,
     stir,
     setGarnish,
-    serve() {
+    async serve() {
+      while (pendingGarnish) await pendingGarnish.ready;
+      if (released) return;
       let lastSpeed = 0;
       return animate(720, (p) => {
         const release = 0.25,

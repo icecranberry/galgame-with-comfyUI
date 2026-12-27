@@ -108,7 +108,7 @@ function _connect() {
     schedule_state_change: d => _dispatch('schedule_state_change', d),
     schedule_changed: d => _dispatch('schedule_changed', d),
     life_tracks_changed: d => _dispatch('life_tracks_changed', d),
-    // 角色日记（日程页入口 → 全屏日记本；生成走后台 + 右下角生成提示）
+    // 角色日记（日程页入口 → 全屏日记本；生成进度由后台任务列表展示）
     diary_start:       d => _dispatch('diary_start', d),
     diary_progress:    d => _dispatch('diary_progress', d),
     diary_text_ready:  d => _dispatch('diary_text_ready', d),
@@ -124,6 +124,7 @@ function _connect() {
     image_edit_task_start:    d => _dispatch('image_edit_task_start', d),
     image_edit_task_progress: d => _dispatch('image_edit_task_progress', d),
     image_edit_task_done:     d => _dispatch('image_edit_task_done', d),
+    image_edit_task_removed:  d => _dispatch('image_edit_task_removed', d),
     image_edit_task_error:    d => _dispatch('image_edit_task_error', d),
     // AI 小镇（世界页）
     town_move:            d => _dispatch('town_move', d),

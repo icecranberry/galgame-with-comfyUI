@@ -1,5 +1,5 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { getGodAngel, getGodAngelImageJobs, getGodAngelImageJob, generateGodAngelImage, saveGodAngelAvatar, saveGodAngelStanding, removeGodAngelStanding } from '../api/index.js'
+import { getGodAngel, getGodAngelImageJobs, generateGodAngelImage, saveGodAngelAvatar, saveGodAngelStanding, removeGodAngelStanding } from '../api/index.js'
 
 // 资料卡和独立日程入口共用天使媒体任务，始终使用神说接口。
 export function useGodAngelMedia(props, publish, { dirty = ref(false), confirm = async () => false } = {}) {
@@ -64,24 +64,15 @@ export function useGodAngelMedia(props, publish, { dirty = ref(false), confirm =
     try { const job = await generateGodAngelImage(body); jobs.value = [job, ...jobs.value.filter(j => j.id !== job.id)]; if (job.status !== 'running') void refreshMedia(); return job }
     finally { starting.value[body.kind] = false }
   }
-  // 取消头像编辑：作废进行中的轮询，避免生成中被弹窗「锁死」无法关闭。
+  // 只关闭选择器，已受理的任务仍由服务端推进。
   function cancelAvatar() { ++avatarToken; avatarBusy.value = false; avatarOpen.value = false }
   async function generateAvatar() {
     if (dirty.value) throw new Error('请先保存人设与外观，再生成头像。')
     const token = ++avatarToken
     avatarBusy.value = true
     try {
-      let job = await startImage({ kind: 'avatar' })
-      const deadline = Date.now() + 180000
-      while (job.status === 'running') {
-        if (token !== avatarToken) return
-        if (disposed) throw new Error('已离开角色详情，稍后可在最近图片中查看结果。')
-        if (Date.now() > deadline) throw new Error('头像生成耗时过长，已停止等待，稍后可在最近图片中查看结果。')
-        await new Promise(resolve => setTimeout(resolve, 1500))
-        job = await getGodAngelImageJob(job.id)
-      }
-      if (job.status !== 'done') throw new Error(job.error || '头像生成失败')
-      void refreshMedia(); return job.result
+      const job = await startImage({ kind: 'avatar' })
+      return { task_id: job.id }
     } finally { if (token === avatarToken) avatarBusy.value = false }
   }
   async function saveAvatar(base64) {

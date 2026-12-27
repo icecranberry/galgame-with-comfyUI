@@ -1,7 +1,12 @@
+import { createClientRequestId } from '../utils/clientRequestId.js'
 import { townPageHeader } from './townPage.js'
 export { leaveTownPage } from './townPage.js'
 
 const BASE = '/api'
+
+function submitBackground(path, body = {}) {
+  return request(path, { method: 'POST', body: { requestId: createClientRequestId(), ...body } })
+}
 
 export const getWardrobeCandidates = id => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates`)
 export const createWardrobeCandidate = (id, body) => request(`/characters/${encodeURIComponent(id)}/wardrobe/candidates`, { method: 'POST', body })
@@ -60,7 +65,7 @@ export const summonGodAngel = ({ personalities, custom } = {}) => request('/god-
 export const getGodAngelImageJobs = () => request('/god-says/angel/image-jobs')
 export const getGodAngelImageJob = id => request(`/god-says/angel/image-jobs/${encodeURIComponent(id)}`)
 export const generateGodAngelImage = body => request('/god-says/angel/image-jobs', { method: 'POST', body })
-export const saveGodAngelAvatar = base64 => request('/god-says/angel/avatar', { method: 'POST', body: { base64 } })
+export const saveGodAngelAvatar = (base64, expected) => request('/god-says/angel/avatar', { method: 'POST', body: { expected, base64 } })
 export const saveGodAngelStanding = (base64, scene = 'work') => request('/god-says/angel/standing', { method: 'POST', body: { base64, scene } })
 export const removeGodAngelStanding = (scene = 'work') => request(`/god-says/angel/standing?scene=${encodeURIComponent(scene)}`, { method: 'DELETE' })
 export const generateGodAngelClothingDraft = ({ basePrompt, scene, tags, brief, signal }) => request('/god-says/angel/clothing-draft', { method: 'POST', body: { basePrompt, scene, tags, brief }, signal })
@@ -297,9 +302,9 @@ export function listSceneStandings(characterId) {
   return request(`/characters/${characterId}/standings`)
 }
 
-/** 生成场景立绘；已有图时返回 task_id，后台出图并在对比确认后落库。传 prompt 时复用提示词。 */
+/** 场景立绘从生成提示词起进入后台；已有图时等待对比确认。传 prompt 时复用提示词。 */
 export function generateSceneStanding(characterId, scene, requirement = '', prompt = '') {
-  return request(`/characters/${characterId}/standings/generate`, { method: 'POST', body: { scene, requirement, prompt } })
+  return submitBackground(`/characters/${characterId}/standings/generate`, { scene, requirement, prompt, background: true })
 }
 
 /** 上传本地图片作为某场景立绘（base64 data URL） */
@@ -333,6 +338,22 @@ export async function generateCharacterPreview(description, { searchContext = ''
   const body = { description, save: false, searchContext }
   if (onStage) return streamGeneration('/characters/generate', body, onStage, signal)
   return request('/characters/generate', { method: 'POST', body, signal })
+}
+
+// 招募窗口的同一份请求可在收到交接凭证后改为后台执行。保留旧预览与神说的调用协议。
+export function startRecruitment(input, { background = false, onStage, signal } = {}) {
+  const path = '/characters/recruit/tasks'
+  return background ? submitBackground(path, { ...input, background: true }) : streamGeneration(path, input, onStage, signal)
+}
+
+export function moveRecruitmentToBackground(ticket) {
+  return request('/characters/recruit/background', { method: 'POST', body: { ticket } })
+}
+
+export function recruitmentAction(task, action, fields = {}) {
+  return request('/characters/recruit/tasks/' + encodeURIComponent(task.id) + '/' + action, {
+    method: 'POST', body: { token: task.token, revision: task.revision, ...fields },
+  })
 }
 
 export async function generatePersonaDraft(id, body, onStage, signal) {
@@ -372,6 +393,16 @@ export async function createCharacter(data) {
 }
 
 // ── 表情包管理 ──
+export function startEmojiTask(body) {
+  return submitBackground('/characters/emoji/tasks', body)
+}
+
+export function controlEmojiTask(task, command) {
+  return request('/characters/emoji/tasks/' + encodeURIComponent(task.id) + '/' + command, {
+    method: 'POST', body: { token: task.token },
+  })
+}
+
 export function getEmojiOverview() {
   return request(`/characters/emoji/overview`)
 }
@@ -451,8 +482,8 @@ export async function deleteCharacter(id) {
   return request(`/characters/${id}`, { method: 'DELETE' })
 }
 
-export async function uploadAvatar(characterId, base64) {
-  return request(`/characters/${characterId}/avatar`, { method: 'POST', body: { base64 } })
+export async function uploadAvatar(characterId, base64, expected) {
+  return request(`/characters/${characterId}/avatar`, { method: 'POST', body: { expected, base64 } })
 }
 
 export async function getRecentImages(characterId) {
@@ -461,16 +492,16 @@ export async function getRecentImages(characterId) {
 
 /** AI 生成角色头像（脸部特写，表情跟随人格） */
 export function generateAvatar(characterId) {
-  return request(`/characters/${characterId}/generate-avatar`, { method: 'POST' })
+  return submitBackground(`/characters/${characterId}/generate-avatar`, { background: true })
 }
 
 /** 上传/清除角色聊天背景（base64，空串 = 恢复默认） */
-export async function uploadChatBg(characterId, base64, target = 'chat') {
-  return request(`/characters/${characterId}/chat-bg`, { method: 'POST', body: { base64, target } })
+export async function uploadChatBg(characterId, base64, target = 'chat', expected) {
+  return request(`/characters/${characterId}/chat-bg`, { method: 'POST', body: { expected, base64, target } })
 }
 
-export function generateChatBg(characterId, requirement = '', target = 'galgame', previewOnly = false) {
-  return request(`/characters/${characterId}/generate-chat-bg`, { method: 'POST', body: { requirement, target, previewOnly } })
+export function generateChatBg(characterId, requirement = '', target = 'galgame', previewOnly = false, aspect) {
+  return request(`/characters/${characterId}/generate-chat-bg`, { method: 'POST', body: { requirement, target, previewOnly, background: !!aspect, aspect, requestId: aspect ? createClientRequestId() : undefined } })
 }
 
 /** 生成角色立绘（requirement 为额外立绘需求，可空） */
@@ -519,7 +550,7 @@ export const generateClothingAppearanceDraft = ({ characterId, nickname, basePro
 
 /** 生成角色立绘任务（已有立绘时走对比确认，requirement 为额外需求 / prompt 为直接复用提示词） */
 export function generateStandingTask(characterId, body = {}) {
-  return request(`/characters/${characterId}/generate-standing-task`, { method: 'POST', body })
+  return submitBackground(`/characters/${characterId}/generate-standing-task`, body)
 }
 
 /** 用已有英文 prompt 直接重出立绘（不重新请求提示词） */
@@ -1129,8 +1160,8 @@ export async function getUserAvatar() {
   return request(`/config/user-avatar`)
 }
 
-export async function uploadUserAvatar(base64) {
-  return request(`/config/user-avatar`, { method: 'POST', body: { base64 } })
+export async function uploadUserAvatar(base64, expected) {
+  return request(`/config/user-avatar`, { method: 'POST', body: { expected, base64 } })
 }
 
 // ── User config (nickname + persona) ──
@@ -1474,11 +1505,11 @@ export async function updateCompressConfig(data) {
 }
 
 export async function startCompress() {
-  return request(`/images/compress/start`, { method: 'POST' })
+  return submitBackground(`/images/compress/start`)
 }
 
-export async function cancelCompress() {
-  return request(`/images/compress/cancel`, { method: 'POST' })
+export async function cancelCompress(id) {
+  return request('/images/compress/cancel', { method: 'POST', body: { id } })
 }
 
 // ── 画师串收藏夹 ──
@@ -1681,15 +1712,15 @@ export function regenerateSchedule(characterId, direction) {
 }
 
 /** 重置世界线：重新生成所有角色日程（后端 SSE 推送进度） */
-export function regenerateAllSchedules(direction, resume = false) {
-  const body = { resume }
+export function regenerateAllSchedules(direction, resume = false, planId) {
+  const body = { resume, planId }
   if (direction) body.direction = direction
-  return request(`/schedule/regenerate-all`, { method: 'POST', body })
+  return submitBackground(`/schedule/regenerate-all`, body)
 }
 
 /** 取消正在进行的重置世界线任务 */
-export async function cancelRegenerateAll() {
-  return request(`/schedule/regenerate-all/cancel`, { method: 'POST' })
+export async function cancelRegenerateAll(planId) {
+  return request('/schedule/regenerate-all/cancel', { method: 'POST', body: { planId } })
 }
 
 /** 查询当前重置世界线任务状态（页面刷新恢复用） */
@@ -1773,7 +1804,7 @@ export function listDiaries(characterId, limit = 60) {
   return request(`/diaries/${characterId}/history?limit=${limit}`)
 }
 
-/** 生成 / 重新生成某一天的日记（后台执行，进度走 SSE 与右下角生成提示） */
+/** 生成 / 重新生成某一天的日记（后台执行，进度走 SSE 与后台任务列表） */
 export function generateDiary(characterId, date) {
   const body = {}
   if (date) body.date = date

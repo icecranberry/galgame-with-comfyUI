@@ -131,6 +131,14 @@ node web-ui/scripts/build-mod-code.mjs local.counter 'D:\Exports\local.counter.z
 
 ### 后端
 
+首次使用请看[模型与角色扩展](./mod-development.md#模型与角色扩展)及[逐项接口表](./mod-development.md#模型只读数据与受控操作)。本机在「已安装 → Mod 详情 → 模型与写回」配置。接口按 API 1 增量提供，兼容旧版时先检查属性。设置不会限制全信任扩展直接使用 Node、数据库或网络。
+
+- `api.llm.generate({ featureId, prompt, signal, timeout, maxTokens })` 主动生成一次文本，返回 `content/finishReason/featureId/usage`。也能用纯文本消息数组 `messages` 替代 prompt。沿用默认 low，优先短任务响应速度。每包可指定已保存的模型连接，用 `api.llm.quota()` 查看每日额度，默认关闭。
+- `api.read` 提供 `characters/character/standings/player/features/history/memories/emotion/moments/comments` 只读方法。按 [SDK](../mods/sdk/extensions.d.ts) 的字段读取，聊天和记忆查询明确指定会话，不依赖业务表或内部路由。
+- `api.context.register({kind, features, budget}, fn)` 支持 `persona/memory/emotion` 三类附加层。单角色用 `characterId`，群聊和共同生活用 `memberIds`。同步读取扩展自己的状态，不改原卡。保留原有工具配对和稳定前缀，超预算时整块跳过。
+- `api.actions.propose(change)` 返回申请票号，`api.actions.status(ticket)` 查询进度。用户核对角色人设或长期记忆的变更后确认，已有数据需带读取时的版本。可在详情内回退。主动聊天用 `await api.actions.requestProactive(characterId)`，只有原生调度允许且实际发送时才返回 true。
+- 离线试装台可模拟角色附加层和回复事件。模型调用、正式只读快照、写回及调度仅在正式宿主提供。前端通过本包 RPC 调用需要的功能。
+
 - `api.filter(name, fn)` 在激活期间注册同步过滤器。输入和上下文为副本。返回完整的新值，或返回 `undefined` 不改动。仅修改副本而无返回值不会生效。异常、异步结果、不可复制或不符合基本格式的返回值会记错并跳过该次处理。相同接口的同步递归会被跳过。不要阻塞主线程。
 - `api.on(name, fn)` 监听事件。后端同一扩展对同一个过滤点、事件或 RPC 名只注册一次。事件处理不阻塞宿主等待异步结果，必须自己处理顺序、去重、取消和失败恢复。
 - `api.rpc(name, handler)` 接收本机前端传入的 JSON，校验参数、所有权与状态版本。不要返回原始数据库、凭据或整份日志。错误提示对浏览器做了简化。停用会让旧 RPC 令牌失效，已发生的写入无法回滚。
@@ -157,7 +165,7 @@ node web-ui/scripts/build-mod-code.mjs local.counter 'D:\Exports\local.counter.z
 | `image.prompt` | 提示词准备后、提交前的 `{ prompt, negative }`。上下文含 `provider / scene / characterIds / solo / hour`。未标明单人的请求不应套个人负面词。 |
 | `image.workflow` | ComfyUI 组图后、提交前的 GUI 工作流，含 `nodes / links`。原图重绘跳过当前加工。NovelAI 无此工作流。 |
 | `image.loras` | 仅限 ComfyUI 当前请求的角色 LoRA。最多 64 项，字段为相对路径 `path`、可选 `weight`（绝对值不超过 5）和 `triggerWord`。遇到 `outfitLocked` 时优先保留手动选定的穿搭。 |
-| `llm.request` | 模型请求前的 `{ messages, temperature }`。上下文为 `requestId / mode / featureId / label`。只在已核实的场景处理，保留工具调用配对、角色、缓存、凭据、信号和原推理强度。 |
+| `llm.request` | 模型请求前的 `{ messages, temperature }`。上下文为 `requestId / mode / featureId / label`，附加层场景带 `characterId` 或 `memberIds`。只在已核实的场景处理，保留工具调用配对、角色、缓存、凭据、信号和原推理强度。 |
 | `llm.reply` | 同步请求的文本结果，不替换返回元数据。避免破坏要求 JSON 的功能。 |
 | `llm.delta` | 普通文本流的字符串片段。词语可能跨片段，不能假定每次拿到完整一句。结构化 Agent 工具流不走文本替换。 |
 | `llm.sampling` | 仅 `private.reply` 与 `group.reply`。可返回 `frequency_penalty` 和 `presence_penalty`，范围为 −2 到 2。需供应商支持。 |
@@ -172,6 +180,7 @@ node web-ui/scripts/build-mod-code.mjs local.counter 'D:\Exports\local.counter.z
 | `image.prepared` | 工作流变换前的提示词、反向词及可用的画幅和角色 LoRA。可能涉及用户私人文本，默认不写日志。 |
 | `image.done` | 常规生图完成或失败的状态、耗时与图片数。按需检查失败原因和可选的提示词字段。原工作流重绘和范围外场景没有该上下文。 |
 | `llm.usage` | 功能、模式、状态、提示字符数与可用的令牌计数，统计缺失时为 `null`。可用 `requestId` 关联同次 `llm.request` 和结束事件，补正可能重复使用同一编号，缺号时不要猜配。试装台「模拟一轮回复」的状态为 `simulated`，不发模型请求。无法据此精确结算。 |
+| `chat.draft / chat.final` | 私聊、群聊、延迟回复和主动聊天的助手生成文本与保存正文。用 featureId、conversationId、turnId 关联，终稿带 rawId。草稿可能无对应终稿，群聊可部分完成。仅通知，不提供用户编辑或拦截保存功能。 |
 | `extension` | 其他扩展的命名通知，含 `source / name / detail`。 |
 | `llm.done / llm.error` | 模式、功能、标签和耗时。错误另有错误类型与可用状态码。监控时避免收集实际输入和密钥。 |
 

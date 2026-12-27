@@ -174,6 +174,10 @@ macOS / Linux 使用 `python3 -m venv vector-service/venv` 创建环境，激活
 | `npm run apk` | 构建 Android 网页壳 |
 | `npm run release` | 打包 Windows 整合包到 `release/` |
 
+`npm run release` 默认构建当前 Git 提交，沿用最近的版本标签。重打指定版本用 `npm run release -- v5.1.0`。应用源码来自对应提交，打包工具和启动器的快照识别逻辑取自当前工作区。发布前请先提交需要随包交付的业务改动。
+
+每次在系统临时目录新建独立构建目录，可用环境变量 `LINSHE_RELEASE_TEMP` 指定项目外的其他位置。脚本复制已有运行时和依赖缓存，构建并校验成功后才替换同名 ZIP，保留已有的解压目录。发布包只带独立 Git 快照，首次检查更新会从上游获取标签。安卓工程、签名配置和密钥不进入 ZIP 或随包 Git 对象库，安卓端只分发构建成功的 APK。
+
 后端测试使用内存数据库，避免影响本地数据（PowerShell）：
 
 ```powershell

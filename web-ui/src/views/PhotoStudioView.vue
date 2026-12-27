@@ -267,7 +267,7 @@ onMounted(loadFinishes)
 const finishedPresentedPhotos = computed(() => presentedPhotos.value.map(photo => ({ ...photo, output_url: finishedUrl(photo), finish: finishes.value[photo.id] || photo.finish || null })))
 const saved = (() => { try { return JSON.parse(sessionStorage.getItem('photo-studio-selection') || '{}') } catch { return {} } })()
 const pose3DStorageKey = 'photo-studio-3d-pose-v1'
-const pose3DOpen = ref(false), pose3DEverOpened = ref(false), pose3DPreparing = ref(false), pose3DError = ref('')
+const pose3DOpen = ref(false), pose3DEverOpened = ref(false), pose3DError = ref('')
 const pose3DInitial = ref(null), openingPosePhoto = ref('')
 const studioPose3D = ref((() => {
   try {
@@ -521,7 +521,7 @@ const canUseCharacters = computed(() => {
   return characters.value.length >= needed && (!characterId.value || !!selectedCharacter.value)
     && (!duoPose.value || !secondCharacterId.value || !!selectedSecondCharacter.value)
 })
-const shotUnavailable = computed(() => shooting.value || pose3DPreparing.value || !!activeJob.value || !currentCapability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
+const shotUnavailable = computed(() => shooting.value || !!activeJob.value || !currentCapability.value?.available || !selectedPose.value?.posePrompt?.trim() || !canUseCharacters.value)
 const shootDisabled = computed(() => !canStopBurst.value && (burstRunning.value || shotUnavailable.value))
 const dimensionControls = computed(() => photoDimensionControls(aspectRatio.value))
 function unique(field) { return [...new Set(catalog.value.filter(item => field === 'system' || !systemFilter.value || item.system === systemFilter.value).map(item => item[field]))].sort((a, b) => a.localeCompare(b, 'zh')) }
@@ -547,7 +547,7 @@ function setWidth(value) { width.value = clampPhotoDimension(value); syncAspect(
 function setHeight(value) { height.value = clampPhotoDimension(value); syncAspect('height') }
 watch(aspectRatio, value => { if (value !== 'custom') syncAspect('average') }, { flush: 'sync' })
 function applyStudioFrame(frame) {
-  if (disposed || shooting.value || burstRunning.value || pose3DPreparing.value) return false
+  if (disposed || shooting.value || burstRunning.value) return false
   // Let the synchronous ratio watcher finish before setting exact grid sizes.
   aspectRatio.value = frame.aspectRatio
   width.value = frame.width
@@ -717,9 +717,9 @@ function shotInput() {
     ...(isPose3D.value ? { pose3d: JSON.parse(JSON.stringify(studioPose3D.value)) } : {}),
     poseId: poseId.value, ...(poseId.value === 'custom-upload' ? { customPose: { posePrompt: customPose.value?.posePrompt, personCount: customPose.value?.personCount } } : {}), outfitScene: selectedCharacter.value ? characterOutfit(selectedCharacter.value, 'first') : slotOutfits.value.first || 'work',
     secondOutfitScene: duoPose.value ? (selectedSecondCharacter.value ? characterOutfit(selectedSecondCharacter.value, 'second') : slotOutfits.value.second || 'work') : 'work',
-    clothingTags: customOutfits.value.first?.tags || [],
+    clothingTags: [...(customOutfits.value.first?.tags || [])],
     customClothingPrompt: customOutfits.value.first?.customPrompt || '',
-    secondClothingTags: duoPose.value ? customOutfits.value.second?.tags || [] : [],
+    secondClothingTags: duoPose.value ? [...(customOutfits.value.second?.tags || [])] : [],
     secondCustomClothingPrompt: duoPose.value ? customOutfits.value.second?.customPrompt || '' : '',
     backgroundId: background.value?.source === 'library' ? background.value.id : '',
     customBackgroundPrompt: background.value?.source === 'custom' ? background.value.prompt : '',
@@ -763,15 +763,9 @@ async function previewPrompt() {
 async function shoot() {
   if (canStopBurst.value) return burst.stop()
   if (shootDisabled.value) return
-  if (!isPose3D.value) return burst.start(burstCount.value, shotInput)
-  pose3DPreparing.value = true
-  pose3DError.value = ''
-  const count = burstCount.value
-  try {
-    const input = await preparedShotInput()
-    if (!disposed) await burst.start(count, () => input)
-  } catch (error) { if (!disposed) pose3DError.value = error.message || '姿势导出失败，请重新打开摄影棚' }
-  finally { pose3DPreparing.value = false }
+  if (isPose3D.value) pose3DError.value = ''
+  // 拍摄控制器跨页存在。点快门时就锁定本次输入，3D 姿势补导出也能在离页后接着提交。
+  return burst.start(burstCount.value, isPose3D.value ? preparedShotInput : shotInput)
 }
 watch(exposure, () => {
   finishPresentation()

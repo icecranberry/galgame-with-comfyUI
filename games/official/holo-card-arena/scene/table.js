@@ -21,6 +21,7 @@ export const restingLidNormal = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-.
 
 // The matchup plaque sits midway between the two four-card rows.
 export const royalePlaqueY = 0.70
+export const arenaFrame = { width: 9.3, height: 5.32 }
 export function homePreviewFrame(total, portrait = false) {
   if (portrait && total === 3) return { width: 3.5, height: 3.45 }
   return { width: total === 1 ? 1.98 : total === 2 ? 3.48 : 4.28, height: 2.52 }
@@ -448,7 +449,8 @@ export function ArenaMat3D(prints, fighters, options = {}) {
   const floor = desktopGround || fiveCard ? arenaFloor(root, desktopGround ? slots : null, groundLayout) : null
   if (fiveCard && !desktopGround) floor.position.y = royalePodium.y
   const plates = arenaPlaques(slots, options.preview && !options.homePreview)
-  const panel = options.compact || options.homePreview ? null : displayTexture()
+  // In a live fight the matchup is drawn at screen resolution alongside the health bars.
+  const panel = options.preview && !options.compact && !options.homePreview ? displayTexture() : null
   if (panel) {
     const plaque = mesh(
       root,

@@ -27,16 +27,46 @@ def prepare_build_environment():
     ])
 
 
+def has_low_integrity(executable):
+    """只读取强制完整性标签，不需要读取整份审计 ACL，也不依赖系统语言。"""
+    import ctypes
+    from ctypes import wintypes
+
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    label_info = 0x10  # LABEL_SECURITY_INFORMATION
+    descriptor = ctypes.c_void_p()
+    text = wintypes.LPWSTR()
+    error = security.GetNamedSecurityInfoW(
+        os.path.abspath(executable), 1, label_info, None, None, None, None,
+        ctypes.byref(descriptor),
+    )
+    if error:
+        raise ctypes.WinError(error)
+    try:
+        if not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, label_info, ctypes.byref(text), None,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # 未显式标记的普通文件按 Medium 处理。LW / UN 分别为 Low / Untrusted。
+        return any(f";;;{sid})" in text.value for sid in ("LW", "UN", "S-1-16-4096", "S-1-16-0"))
+    finally:
+        if text:
+            ctypes.windll.kernel32.LocalFree(text)
+        ctypes.windll.kernel32.LocalFree(descriptor)
+
+
 def normalize_executable_integrity(executable):
-    if os.name != "nt":
+    # 普通账户可以创建和运行 EXE，却未必能重写它已有的 Medium 标签。
+    if os.name != "nt" or not has_low_integrity(executable):
         return
-    # 构建目录可能带可继承的 Low 标签；只修正最终 EXE，不改项目目录权限。
     subprocess.run(
         [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "icacls.exe"),
          os.path.abspath(executable), "/setintegritylevel", "M"],
         check=True,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
+    if has_low_integrity(executable):
+        raise RuntimeError(f"启动器仍继承了低完整性标签，请更换构建目录：{executable}")
 
 
 def install_bundle(destination: Path):

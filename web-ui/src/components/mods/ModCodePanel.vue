@@ -20,6 +20,7 @@
       <linshe-button v-for="page in pages" :key="page.slug" size="sm" @click="$emit('navigate', page.path)">打开{{ page.title }}</linshe-button>
     </div>
     <mod-slot v-if="row.token" name="workspace" :owner="row.id" :context="{ sandbox }" />
+    <mod-services v-if="row.server && !sandbox" :key="row.sha256" :row="row" :disabled="busy || locked" />
     <details>
       <summary>来源与接口</summary>
       <mod-github-source :source="row.origin" />
@@ -76,6 +77,7 @@ import { codeState as state, codeClients, codePages, codeErrors } from '../../st
 import { refreshMods } from '../../stores/mods.js'
 import { extensionFeatures, extensionPermissions, extensionParts } from './extensionInfo.js'
 import ModSlot from './ModSlot.vue'
+import ModServices from './ModServices.vue'
 import ModGithubSource from './ModGithubSource.vue'
 import NavOrder from './NavOrder.vue'
 import CodeLayouts from './CodeLayouts.vue'

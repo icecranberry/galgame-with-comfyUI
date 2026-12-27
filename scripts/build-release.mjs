@@ -9,20 +9,21 @@
  *   3. 预装 pip 依赖 + 下载嵌入模型
  *   4. PyInstaller 打包启动器
  *   5. 构建安卓 APK 壳（android-shell/，工具链自动下载到 build_cache，失败不阻塞）
- *   6. shallow clone 保留 .git → 覆盖预构建产物 → 压缩 zip
+ *   6. 创建不带旧历史的发布快照 → 覆盖预构建产物 → 校验并发布 zip
  */
 
-import { spawn, execSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { releaseSource, createWorkspace, prepareSources, exportRelease, initReleaseRepository, publishRelease } from "./lib/release-workspace.mjs";
 import { downloadGithubFile, isGithubDownload } from "./lib/github-download.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, createReadStream, createWriteStream } from "node:fs";
 import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import https from "node:https";
 import http from "node:http";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, "..");
+const PROJECT = resolve(__dirname, "..");
 
 // ── 配置 ──
 const NODE_VERSION = "22.18.0";
@@ -32,24 +33,15 @@ const MINGIT_ARCHIVE = "MinGit-2.56.1.2-64-bit.zip";
 // Git for Windows 发布页给出的标准 x64 版校验值（非 BusyBox 版）。
 const MINGIT_SHA256 = "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28";
 
-// 从 git tag 自动获取版本号
-let VERSION = "dev";
-try {
-  const tag = execSync("git describe --tags --abbrev=0", {
-    cwd: ROOT, encoding: "utf8", windowsHide: true, stdio: ["pipe","pipe","pipe"]
-  }).trim();
-  // 去掉可能的 v 前缀
-  VERSION = tag.replace(/^v/, "");
-} catch {
-  // 没有 tag 则用 dev
-  console.log(`  ${C.yellow}[WARN] 未找到 git tag，使用版本号: dev${C.reset}`);
-}
+const { commit: COMMIT, version: VERSION } = releaseSource(PROJECT, process.argv[2]);
+const WORK = createWorkspace(PROJECT);
+const ROOT = resolve(WORK, "src");
 const PROJECT_NAME = "邻舍.EXE";
 const RELEASE_NAME = `${PROJECT_NAME}-v${VERSION}`;
 
 const CACHE_DIR = resolve(ROOT, "launcher", "build_cache");
 const RUNTIME_DIR = resolve(ROOT, "runtime");
-const RELEASE_DIR = resolve(ROOT, "release", RELEASE_NAME);
+const RELEASE_DIR = resolve(WORK, RELEASE_NAME);
 
 const NODE_DIR = resolve(RUNTIME_DIR, "nodejs");
 const PY_DIR = resolve(RUNTIME_DIR, "python");
@@ -154,7 +146,7 @@ function exec(cmd, args, opts = {}) {
       cwd: opts.cwd || ROOT,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
-      shell: process.platform === "win32",
+      shell: false,
       ...opts,
       // 确保打包的 Node.js 在 PATH 最前面，否则 npm postinstall 脚本
       // （esbuild 的 node install.js 等）会因为 cmd.exe 找不到 node 而失败
@@ -190,7 +182,7 @@ function exec(cmd, args, opts = {}) {
       if (opts.print) process.stderr.write(text);
     });
 
-    child.on("exit", (code) => {
+    child.on("close", (code) => {
       if (timeoutId) clearTimeout(timeoutId);
       resolvePromise({ ok: code === 0, stdout, stderr, code });
     });
@@ -209,8 +201,8 @@ function extractZip(zipPath, destDir) {
   // 使用 PowerShell 解压（Windows 内置）
   return exec("powershell", [
     "-NoProfile", "-Command",
-    `Expand-Archive -Path '${zipPath}' -DestinationPath '${destDir}' -Force`
-  ]);
+    "Expand-Archive -LiteralPath $env:LS_ARCHIVE -DestinationPath $env:LS_TARGET -Force -ErrorAction Stop"
+  ], { env: { LS_ARCHIVE: zipPath, LS_TARGET: destDir } });
 }
 
 async function resolvePortableNode(projectDir) {
@@ -230,7 +222,7 @@ async function resolvePortableNode(projectDir) {
  * robocopy 复制目录
  */
 async function robocopy(src, dest, excludeDirs = [], excludeFiles = []) {
-  const args = [src, dest, "/E", "/NFL", "/NDL", "/NJH", "/NJS"];
+  const args = [src, dest, "/E", "/XJ", "/MT:8", "/R:2", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS"];
   for (const d of excludeDirs) {
     args.push("/XD", d);
   }
@@ -286,12 +278,33 @@ async function main() {
   console.log(`  ${C.dim}${"=".repeat(50)}${C.reset}`);
   console.log();
 
-  // 创建目录
-  ensureDir(CACHE_DIR);
-  if (existsSync(RELEASE_DIR)) {
-    log("清理旧的 release 目录...");
-    rmSync(RELEASE_DIR, { recursive: true, force: true });
+  log(`构建提交 ${COMMIT.slice(0, 12)}，临时目录 ${WORK}`);
+  Object.assign(process.env, { TEMP: WORK, TMP: WORK, TMPDIR: WORK, PYTHONUTF8: "1" });
+  prepareSources(PROJECT, WORK, COMMIT);
+  // 在复制大目录前实际验证临时目录里新建的 EXE 可以访问项目文件。
+  const probe = resolve(WORK, "node.exe");
+  const fs = await import("node:fs");
+  fs.copyFileSync(process.execPath, probe);
+  const check = await exec(probe, ["--check", resolve(AGENT_CORE, "app.js")]);
+  if (!check.ok) throw new Error("临时目录无法运行 Node，请检查 LINSHE_RELEASE_TEMP：" + check.stderr);
+  fs.unlinkSync(probe);
+
+  // 只复制文件内容和时间等数据，不复用项目的目录联接、硬链接或权限。
+  for (const [dir, skip] of [
+    // /XD git 会误删 npm 自带的 @npmcli/git，只排除顶层 PortableGit。
+    ["runtime", [resolve(PROJECT, "runtime/git"), "__pycache__"]],
+    ["agent-core/node_modules", [".cache"]],
+    ["web-ui/node_modules", [".cache", ".vite"]],
+    ["vector-service/models", []],
+    ["launcher/build_cache", ["android-temp", "apk-temp", "launcher-temp", "__pycache__",
+      resolve(PROJECT, "launcher/build_cache/android-toolchain/tmp")]],
+  ]) {
+    const from = resolve(PROJECT, dir);
+    if (!existsSync(from)) continue;
+    log("复用缓存 " + dir);
+    if (!await robocopy(from, resolve(ROOT, dir), skip)) throw new Error("复制缓存失败：" + dir);
   }
+  ensureDir(CACHE_DIR);
   ensureDir(RUNTIME_DIR);
 
   // ═══════════════════════════════════════════
@@ -308,7 +321,7 @@ async function main() {
       if (!dlOk) {
         warn("npmmirror 下载失败，尝试官方源...");
         dlOk = await downloadFile(MIRRORS.nodeOfficial, nodeZip);
-        if (!dlOk) { fail("Node.js 下载失败!"); process.exit(1); }
+        if (!dlOk) { throw new Error("Node.js 下载失败!"); }
       }
     }
 
@@ -349,7 +362,7 @@ async function main() {
       if (!dlOk) {
         warn("npmmirror 下载失败，尝试官方源...");
         dlOk = await downloadFile(MIRRORS.pythonOfficial, pyZip, 120);
-        if (!dlOk) { fail("Python 下载失败!"); process.exit(1); }
+        if (!dlOk) { throw new Error("Python 下载失败!"); }
       }
     }
 
@@ -377,7 +390,7 @@ async function main() {
 
     log("安装 pip...");
     const pipResult = await exec(resolve(PY_DIR, "python.exe"), [getPip, "--no-warn-script-location"]);
-    if (!pipResult.ok) { fail("pip 安装失败!"); process.exit(1); }
+    if (!pipResult.ok) { throw new Error("pip 安装失败!"); }
     ok("Python 就绪");
   } else {
     ok("已有捆绑 Python，跳过");
@@ -400,7 +413,7 @@ async function main() {
   {
     // canvas 的平台绑定属于 optionalDependencies，不能受本机 omit=optional 配置影响。
     const r = await runNpm(["install", "--include=optional", "--no-audit", "--no-fund"], AGENT_CORE);
-    if (!r.ok) { fail("agent-core npm install 失败!"); process.exit(1); }
+    if (!r.ok) { throw new Error("agent-core npm install 失败!"); }
 
     // 先验证现有绑定。大多数情况下 npm install 已经准备好依赖，且正在运行的
     // agent-core 可能持有这个文件；验证通过就不要碰它。
@@ -416,7 +429,7 @@ async function main() {
       const rebuild = await runNpm(["rebuild", "better-sqlite3"], AGENT_CORE);
       if (!rebuild.ok) {
         fail("better-sqlite3 原生绑定重建失败；请先关闭正在运行的 agent-core 后重试。");
-        process.exit(1);
+        throw new Error("打包中止，详见上方错误");
       }
       sqliteSmokeTest = await exec(bundledNode, sqliteTestArgs, { cwd: AGENT_CORE, shell: false });
     }
@@ -424,7 +437,7 @@ async function main() {
     if (!sqliteSmokeTest.ok) {
       fail("better-sqlite3 发布环境验证失败!");
       if (sqliteSmokeTest.stderr) log(`  ${sqliteSmokeTest.stderr.slice(-1000)}`);
-      process.exit(1);
+      throw new Error("打包中止，详见上方错误");
     }
     const studioSmokeTest = await exec(bundledNode, ["--input-type=module", "-e", STUDIO_FINISH_CHECK], {
       cwd: AGENT_CORE, shell: false, timeout: 30000,
@@ -432,7 +445,7 @@ async function main() {
     if (!studioSmokeTest.ok) {
       fail("照相馆装裱验证失败（含 @napi-rs/canvas 平台原生绑定），终止打包!");
       if (studioSmokeTest.stderr) log(`  ${studioSmokeTest.stderr.slice(-1000)}`);
-      process.exit(1);
+      throw new Error("打包中止，详见上方错误");
     }
     ok("agent-core 完成（SQLite 与照相馆装裱已通过捆绑 Node.js 验证）");
   }
@@ -445,7 +458,7 @@ async function main() {
   }
   {
     const r = await runNpm(["install", "--no-audit", "--no-fund"], WEB_UI);
-    if (!r.ok) { fail("web-ui npm install 失败!"); process.exit(1); }
+    if (!r.ok) { throw new Error("web-ui npm install 失败!"); }
     ok("web-ui 完成");
   }
 
@@ -454,7 +467,7 @@ async function main() {
   const buildResult = await runNpm(["run", "build"], WEB_UI);
   if (!buildResult.ok) {
     fail("vite build 失败!");
-    process.exit(1);
+    throw new Error("打包中止，详见上方错误");
   }
   ok("vite build 完成");
 
@@ -531,7 +544,7 @@ async function main() {
         log(`  请检查网络连接或手动执行:`);
         log(`  cd ${VECTOR_SVC}`);
         log(`  ${pyExe} -m pip install -r requirements.txt`);
-        process.exit(1);
+        throw new Error("打包中止，详见上方错误");
       }
       ok("Python 依赖完成");
     }
@@ -644,7 +657,7 @@ async function main() {
       if (!venvOk.ok) {
         warn("系统 python 创建 venv 失败，尝试 py -3...");
         const venvOk2 = await exec("py", ["-3", "-m", "venv", BUILD_VENV], { print: true });
-        if (!venvOk2.ok) { fail("无法创建 PyInstaller 构建 venv!"); process.exit(1); }
+        if (!venvOk2.ok) { throw new Error("无法创建 PyInstaller 构建 venv!"); }
       }
     }
 
@@ -661,7 +674,7 @@ async function main() {
         const r2 = await exec("pip", ["install", "PySide6", "psutil", "pyinstaller>=6.1"], {
           print: true, shell: false,
         });
-        if (!r2.ok) { fail("PyInstaller 依赖安装失败!"); process.exit(1); }
+        if (!r2.ok) { throw new Error("PyInstaller 依赖安装失败!"); }
       }
     }
 
@@ -693,9 +706,9 @@ async function main() {
   let apkBuilt = null;   // 构建成功后的 APK 绝对路径
   let apkVersionName = null; // 独立于桌面端 VERSION，来源于 Android versionName
   try {
-    const { buildApk, getAndroidVersionName } = await import("./build-apk.mjs");
+    const { buildApk, getAndroidVersionName } = await import(pathToFileURL(resolve(ROOT, "scripts/build-apk.mjs")).href);
     apkVersionName = getAndroidVersionName();
-    apkBuilt = await buildApk();
+    apkBuilt = await buildApk({ isolated: true });
   } catch (e) {
     warn(`APK 构建异常: ${e.message}`);
   }
@@ -706,33 +719,13 @@ async function main() {
   // ═══════════════════════════════════════════
   console.log(`  ${C.bold}[9/9]${C.reset} 组装 Release 包...`);
 
-  // shallow clone 保留 .git/
-  log("创建 shallow clone (保留 .git 用于版本更新)...");
-  const GITHUB_REPO_URL = "https://github.com/icecranberry/galgame-with-comfyUI.git";
-  // depth=50 覆盖足够历史，确保用户端 git describe / checkout tag 不出问题
-  const cloneResult = await exec("git", ["clone", "--no-local", "--depth", "50", ROOT, RELEASE_DIR], { shell: false });
-  let hasGit = cloneResult.ok;
-
-  if (!hasGit) {
-    warn("git clone 失败，回退到文件复制（版本更新功能不可用）");
-    warn(`  错误: ${cloneResult.stderr.slice(0, 200)}`);
-    ensureDir(RELEASE_DIR);
-
-    // robocopy 排除目录
-    const robocopyExclude = [".git", "node_modules", "release", "__pycache__", ".cache", "_linshe_launcher", RUNTIME_DIR, CACHE_DIR];
-    // 回退复制不读取 .gitignore。排除本机配置和运行时快照，保留 .env.example。
-    const robocopyExcludeFiles = [".env", "*.tmp.json", "github-proxy*.json", "github-proxy*.json.*.tmp"];
-    const rcOk = await robocopy(ROOT, RELEASE_DIR, robocopyExclude, robocopyExcludeFiles);
-    if (!rcOk) { fail("文件复制失败!"); process.exit(1); }
-  } else {
-    // 修正 remote URL：clone 会把 origin 设为本机路径，客户电脑上不存在
-    const remoteResult = await exec("git", ["remote", "set-url", "origin", GITHUB_REPO_URL], { cwd: RELEASE_DIR });
-    if (remoteResult.ok) {
-      ok("shallow clone 完成，remote 已指向 GitHub");
-    } else {
-      warn(`修正 remote URL 失败: ${remoteResult.stderr.slice(0, 200)}，版本更新可能不可用`);
-    }
+  log("创建不含安卓工程和历史对象的 Git 发布快照...");
+  exportRelease(WORK, RELEASE_DIR);
+  if (!await robocopy(resolve(AGENT_CORE, "public"), resolve(RELEASE_DIR, "agent-core", "public"))) {
+    throw new Error("复制前端构建产物失败");
   }
+  initReleaseRepository(RELEASE_DIR, VERSION);
+  ok("发布快照已创建，保留 GitHub 更新入口");
 
   // ── 覆盖预构建产物 ──
 
@@ -752,7 +745,7 @@ async function main() {
       resolve(RELEASE_DIR, "agent-core", "node_modules"),
       [".cache", resolve(ortBin, "darwin"), resolve(ortBin, "linux"), resolve(ortBin, "win32", "arm64")]
     );
-    if (!rcOk) { fail("node_modules 复制失败!"); process.exit(1); }
+    if (!rcOk) { throw new Error("node_modules 复制失败!"); }
 
     // 对最终复制结果再验证一次，防止复制规则或文件锁导致原生绑定遗漏。
     const releaseNode = await resolvePortableNode(RELEASE_DIR);
@@ -770,7 +763,7 @@ async function main() {
     if (!releaseSqliteTest.ok) {
       fail("release 中的 better-sqlite3 验证失败，终止打包!");
       if (releaseSqliteTest.stderr) log(`  ${releaseSqliteTest.stderr.slice(-1000)}`);
-      process.exit(1);
+      throw new Error("打包中止，详见上方错误");
     }
     const releaseStudioTest = await exec(releaseNode, ["--input-type=module", "-e", STUDIO_FINISH_CHECK], {
       cwd: releaseCore, shell: false, timeout: 30000,
@@ -778,20 +771,10 @@ async function main() {
     if (!releaseStudioTest.ok) {
       fail("release 中的照相馆装裱验证失败，终止打包!");
       if (releaseStudioTest.stderr) log(`  ${releaseStudioTest.stderr.slice(-1000)}`);
-      process.exit(1);
+      throw new Error("打包中止，详见上方错误");
     }
     ok("agent-core\\node_modules（发布目录验证通过）");
   }
-
-  // agent-core/public
-  log("复制 agent-core\\public...");
-  if (existsSync(resolve(AGENT_CORE, "public"))) {
-    await robocopy(
-      resolve(AGENT_CORE, "public"),
-      resolve(RELEASE_DIR, "agent-core", "public")
-    );
-  }
-  ok("agent-core\\public");
 
   // The model is too large for Git. Put the verified artifact in the release payload and keep it out of the repo/cache history.
   if (await validCutoutModel(CUTOUT_MODEL)) {
@@ -806,10 +789,11 @@ async function main() {
     log("复制嵌入模型...");
     const modelDst = resolve(RELEASE_DIR, "vector-service", "models");
     ensureDir(modelDst);
-    await robocopy(
+    const modelsCopied = await robocopy(
       resolve(VECTOR_SVC, "models"),
       modelDst
     );
+    if (!modelsCopied) throw new Error("嵌入模型复制失败");
     ok("vector-service\\models");
   }
 
@@ -865,29 +849,21 @@ async function main() {
   ].join("\n"), "utf-8");
   ok("使用说明.txt");
 
-  // VERSION 文件（供启动器运行时读取版本号）
-  writeFileSync(resolve(RELEASE_DIR, "VERSION"), VERSION + "\n", "utf-8");
-  ok("VERSION");
-
   // ═══════════════════════════════════════════
   // 打包 zip
   // ═══════════════════════════════════════════
   console.log();
   log("创建 release zip...");
 
-  const zipFile = resolve(ROOT, "release", `${RELEASE_NAME}.zip`);
-  if (existsSync(zipFile)) {
-    const { unlinkSync } = await import("node:fs");
-    unlinkSync(zipFile);
-  }
-
+  const zipFile = resolve(WORK, RELEASE_NAME + ".zip");
   // Windows tar 会保留 .git 等隐藏目录，供解压后的启动器切换版本。
   const zipResult = await exec("tar.exe", ["-a", "-cf", zipFile, "-C", RELEASE_DIR, "."], {
     shell: false, print: true,
   });
-  if (!zipResult.ok) { fail("zip 创建失败!"); process.exit(1); }
+  if (!zipResult.ok) { throw new Error("zip 创建失败!"); }
 
   const { statSync } = await import("node:fs");
+  publishRelease(PROJECT, zipFile, RELEASE_NAME);
   const zipSizeMB = Math.round(statSync(zipFile).size / (1024 * 1024));
 
   console.log();
@@ -903,7 +879,7 @@ async function main() {
   console.log(`  - Node.js v${NODE_VERSION} 便携版`);
   console.log(`  - Python ${PYTHON_VERSION} + 全部依赖`);
   console.log(`  - MinGit v${GIT_TAG} (版本更新)`);
-  console.log(`  - .git/ (shallow, 约 5-10MB)`);
+  console.log(`  - .git/ (独立发布快照)`);
   console.log(`  - agent-core (预装依赖)`);
   console.log(`  - vector-service (含嵌入模型)`);
   console.log(`  - 邻舍.EXE 启动器`);
@@ -914,12 +890,13 @@ async function main() {
   console.log(`  - 版本管理功能完整可用`);
   console.log();
 
-  // 提示清理
-  log(`${C.dim}提示: runtime/ 和 launcher/build_cache/ 为缓存，可保留用于下次打包加速${C.reset}`);
 }
 
 main().catch((err) => {
   console.error(`${C.red}Fatal: ${err.message}${C.reset}`);
   console.error(err.stack);
-  process.exit(1);
+  process.exitCode = 1;
+}).finally(() => {
+  try { rmSync(WORK, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); }
+  catch (error) { warn("临时目录清理失败：" + WORK + " " + error.message); }
 });

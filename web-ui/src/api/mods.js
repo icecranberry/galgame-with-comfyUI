@@ -9,6 +9,10 @@ export const active = () => get('/active')
 export const editCode = command => post('/code', command)
 export const codeLayouts = () => get('/code/layouts')
 export const reviewCode = id => get('/code/review/' + encodeURIComponent(id))
+export const modServices = (id, command) => {
+  const path = '/code/services/' + encodeURIComponent(id)
+  return command ? post(path, command) : get(path)
+}
 export const inspectTransfer = files => post('/transfer/inspect', { files })
 export const inspectLocal = local => post('/local/inspect', { local })
 export const inspectLocalTransfer = local => post('/transfer/inspect', { local })

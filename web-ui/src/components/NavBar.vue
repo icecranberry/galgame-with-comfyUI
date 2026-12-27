@@ -1,11 +1,12 @@
 <template>
-  <nav class="nav-bar" aria-label="主导航" @dragend="resetDrag">
-    <div class="nav-top" ref="navTopEl">
-      <div class="nav-indicator" :style="indicatorStyle" aria-hidden="true"></div>
-      <router-link v-for="(item, index) in navbarItems" :key="item.key" :to="item.path" custom v-slot="{ href, navigate }">
+  <nav ref="navEl" class="nav-bar" aria-label="主导航" @dragend="resetDrag">
+    <div v-for="(items, group) in sections" :key="group" class="nav-top" :class="{ 'nav-end': group === 1 }">
+      <div class="nav-indicator" :style="indicatorGroup === group ? indicatorStyle : { opacity: 0 }" aria-hidden="true"></div>
+      <router-link v-for="{ item, index } in items" :key="item.key" :to="item.path" custom v-slot="{ href, navigate }">
+        <div v-if="item.key === 'games'" class="nav-task-slot"><slot /></div>
         <a
           :href="href" :data-nav="item.key" class="nav-item"
-          :class="{ active: activeKey === item.key, dock: index === dock,
+          :class="{ active: activeKey === item.key,
             'drop-before': over === item.key && dragging > index, 'drop-after': over === item.key && dragging < index }"
           :title="hint(item)" :aria-current="activeKey === item.key ? 'page' : undefined"
           draggable="true" @dragstart="startDrag($event, index)" @dragover="enter($event, item.key)"
@@ -15,9 +16,6 @@
             <nav-icon :item="item" />
             <span v-if="counts[item.key] > 0" class="nav-dot" :aria-label="counts[item.key] + ' 条未读'">
               {{ counts[item.key] > 99 ? '99+' : counts[item.key] }}
-            </span>
-            <span v-if="item.key === 'schedule' && scheduleStore.resetTask?.backgrounded" class="nav-reset-dot" title="日程重置中">
-              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-reset-spin"><polyline points="23,4 23,10 17,10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
             </span>
             <span v-if="item.key === 'settings' && updateInfo.hasUpdate" class="nav-dot" aria-hidden="true"></span>
           </div>
@@ -34,7 +32,6 @@ import { useRouter, useRoute } from 'vue-router'
 import { useMomentsStore } from '../stores/moments.js'
 import { useEventsStore } from '../stores/events.js'
 import { useProactiveStore } from '../stores/notifications.js'
-import { useScheduleStore } from '../stores/schedule.js'
 import { useMailboxStore } from '../stores/mailbox.js'
 import { useNewspaperStore } from '../stores/newspaper.js'
 import { useMediaStore } from '../stores/media.js'
@@ -50,7 +47,6 @@ const route = useRoute()
 const moments = useMomentsStore()
 const events = useEventsStore()
 const proactive = useProactiveStore()
-const scheduleStore = useScheduleStore()
 const mailbox = useMailboxStore()
 const newspaper = useNewspaperStore()
 const media = useMediaStore()
@@ -79,25 +75,18 @@ function handleMediaClick() {
   if (route.path === '/media') media.requestRefresh()
 }
 
-function handleScheduleClick() {
-  // 如果已在日程页且后台有重置任务，重新打开进度弹窗
-  if (route.path.startsWith('/schedule') && scheduleStore.resetTask?.backgrounded) {
-    scheduleStore.showResetTask()
-  } else {
-    router.push('/schedule')
-  }
-}
-
 const toast = inject('toast', null)
 const counts = computed(() => ({
   chat: proactive.unreadCount, moments: moments.newPostCount, events: events.newEventCount,
   media: mediaUnreadCount.value, tavern: mailbox.unreadCount,
 }))
 const activeKey = computed(() => activeNavKey(route, codePages.value))
-const dock = computed(() => {
-  const items = navbarItems.value
-  if (items.at(-1)?.key !== 'settings') return -1
-  return items.at(-2)?.key === 'games' ? items.length - 2 : items.length - 1
+// 默认布局将任务、游戏、设置一起固定在底部。任务跟随游戏排序，不参与拖拽编号。
+const sections = computed(() => {
+  const items = navbarItems.value.map((item, index) => ({ item, index }))
+  if (items.at(-1)?.item.key !== 'settings') return [items]
+  const dock = items.at(-2)?.item.key === 'games' ? -2 : -1
+  return [items.slice(0, dock), items.slice(dock)]
 })
 function hint(item) {
   if (item.key === 'settings' && updateInfo.hasUpdate) return '设置 · 有新版本'
@@ -107,7 +96,7 @@ function hint(item) {
 
 function follow(event, item, navigate) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return navigate(event)
-  const action = { moments: handleMomentsClick, events: handleEventsClick, schedule: handleScheduleClick }[item.key]
+  const action = { moments: handleMomentsClick, events: handleEventsClick }[item.key]
   if (action) {
     event.preventDefault()
     action()
@@ -140,29 +129,41 @@ function drop(event, index) {
   catch (error) { toast?.(error.message) }
 }
 
-const navTopEl = ref(null)
+const navEl = ref(null)
+const indicatorGroup = ref(0)
 const indicatorStyle = ref({ opacity: 0 })
 function updateIndicator() {
-  const wrap = navTopEl.value
-  if (!wrap) return
-  const item = [...wrap.querySelectorAll('[data-nav]')].find(el => el.dataset.nav === activeKey.value)
+  if (!navEl.value) return
+  const item = [...navEl.value.querySelectorAll('[data-nav]')].find(el => el.dataset.nav === activeKey.value)
   if (!item) { indicatorStyle.value = { opacity: 0 }; return }
+  const wrap = item.parentElement
+  indicatorGroup.value = wrap.classList.contains('nav-end') ? 1 : 0
   const top = item.offsetTop, height = item.offsetHeight
   indicatorStyle.value = { opacity: 1, transform: 'translateY(' + top + 'px)', height: height + 'px' }
   if (top < wrap.scrollTop) wrap.scrollTop = top
   else if (top + height > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = top + height - wrap.clientHeight
 }
 
-watch([activeKey, () => navbarItems.value.map(item => item.key).join('|')], () => {
+let observer
+function observeLayout() {
+  observer.disconnect()
+  observer.observe(navEl.value.firstElementChild)
+  // 自定义排序下任务入口可位于滚动区中段，显隐时滚动区高度不变，但下方图标会移动。
+  const taskSlot = navEl.value.querySelector('.nav-task-slot')
+  if (taskSlot) observer.observe(taskSlot)
+}
+watch(activeKey, () => {
   resetDrag()
   nextTick(updateIndicator)
 })
-let observer
+watch(() => navbarItems.value.map(item => item.key).join('|'), () => {
+  resetDrag()
+  observeLayout()
+}, { flush: 'post' })
 
 onMounted(() => {
-  nextTick(updateIndicator)
   observer = new ResizeObserver(updateIndicator)
-  observer.observe(navTopEl.value)
+  observeLayout()
   window.addEventListener('resize', updateIndicator)
   window.addEventListener('linshe:route-reselected', handleRouteReselected)
   media.connectSSE()
@@ -224,7 +225,9 @@ onUnmounted(() => {
   scrollbar-width: none;
 }
 .nav-top::-webkit-scrollbar { display: none; }
-.nav-item.dock { margin-top: auto; }
+.nav-end { flex: none; margin-top: 8px; max-height: calc(100% - 8px); }
+.nav-task-slot { flex: none; }
+.nav-task-slot:empty { display: none; }
 .nav-item.drop-before::before, .nav-item.drop-after::after {
   position: absolute;
   content: '';
@@ -318,27 +321,6 @@ onUnmounted(() => {
 }
 
 
-
-/* 日程重置后台指示器 */
-.nav-reset-dot {
-  position: absolute;
-  top: -4px;
-  right: -7px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(var(--accent-rgb), 0.15);
-  border: 1.5px solid var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-  animation: cel-jelly 0.45s var(--ease-spring) both;
-}
-.nav-reset-spin {
-  animation: nav-reset-rotate 1.2s linear infinite;
-}
-@keyframes nav-reset-rotate { to { transform: rotate(360deg); } }
 
 /* 移动端隐藏 NavBar */
 @media (max-width: 767px) {

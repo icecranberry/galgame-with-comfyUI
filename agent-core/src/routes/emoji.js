@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { beginTaskSubmission } from '../services/imageEditTasks.js';
+import { createEmojiBatchRunner } from '../services/emojiBatch.js';
 import { getDb } from '../db/index.js';
 import {
   generateEmojiPrompts as defaultGenerateEmojiPrompts,
@@ -197,6 +199,24 @@ function inspectEmojiOutfits(body = {}) {
   if (characters.some(char => !char)) throw Object.assign(new Error('角色不存在'), { status: 404 });
   return inspectStandingOutfits(characters, outfitScene);
 }
+
+const batches = createEmojiBatchRunner({
+  database: getDb, inspect: inspectEmojiOutfits, savePrompts: savePromptDraft,
+  generatePrompts: generateEmojiPrompts, generateImage: generateEmojiImage,
+});
+router.post('/tasks', (req, res) => {
+  try {
+    assertGodCommit(req);
+    const accepted = beginTaskSubmission(req, res);
+    if (accepted) accepted(batches.submit(req.body || {}));
+  } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
+});
+router.post('/tasks/:id/:command', (req, res) => {
+  try {
+    assertGodCommit(req);
+    res.json(batches.control(req.params.id, req.body?.token, req.params.command));
+  } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
+});
 
 router.post('/outfits/preflight', (req, res) => {
   try { res.json(inspectEmojiOutfits(req.body)); }

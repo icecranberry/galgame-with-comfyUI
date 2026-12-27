@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { filterCode, hasFilter, hasListener, notifyCode } from './codeBus.js';
+import { filterCode, hasFilter, hasListener, notifyCode, withContextLayers } from './codeBus.js';
 import { modelRequestId } from './modelRecovery.js';
 export { noteUsage, recoverModelOutput } from './modelRecovery.js';
 
@@ -105,8 +105,8 @@ export function imageContext(options, provider) {
 function begin(messages, opts, mode) {
   const featureId = String(opts.featureId || '');
   if (/^(?:games?|trpg|town)(?:$|[.:_-])/i.test(featureId)) return null;
-  const context = { mode, featureId, label: String(opts.label || ''), requestId: randomUUID() };
-  const input = { messages, temperature: opts.temperature };
+  const context = { ...opts.modContext, mode, featureId, label: String(opts.label || ''), requestId: randomUUID() };
+  const input = { messages: withContextLayers(messages, opts.modContext, context), temperature: opts.temperature };
   const changed = filterCode('llm.request', input, context, row =>
     Array.isArray(row?.messages) && row.messages.length > 0 && row.messages.every(m => typeof m?.role === 'string')
       && (row.temperature === undefined || (Number.isFinite(row.temperature) && row.temperature >= 0 && row.temperature <= 2)));

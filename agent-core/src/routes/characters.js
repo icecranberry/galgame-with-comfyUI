@@ -18,7 +18,8 @@ import { runPersonaGeneration } from '../services/characterGenerator.js';
 import { fetchCharacterReferenceImage } from '../services/webSearch.js';
 import { clearImageJudgeCounter } from './chat.js';
 import { invalidateGalleryCache, dataUriExt } from './images.js';
-import { startEditTask, startBackgroundTask } from '../services/imageEditTasks.js';
+import { startImageCandidate, userAvatarVersion } from '../services/imageCandidates.js';
+import { beginTaskSubmission, startEditTask, startBackgroundTask, listEditTasks, discardEditTask } from '../services/imageEditTasks.js';
 import { startSceneOutfitBatch } from '../services/sceneOutfitBatch.js';
 import { deleteByConversation } from '../services/vectorClient.js';
 import { clearConversationMemories } from '../services/memory/memoryRepository.js';
@@ -50,12 +51,25 @@ import { generateDialogueBackground } from '../services/dialogueBackground.js';
 import { getClothingLibrary, resolveClothingTags, buildClothingAppearanceMessages, parseClothingAppearance } from '../services/clothingLibrary.js';
 
 import { extractPersonaIp, isNewPersonaFormat } from '../shared/personaSectionUtils.js';
+import { createRecruitmentRouter, readRecruitment } from './recruitment.js';
 import { createPersonaUpgradeRouter } from './personaUpgrade.js';
 import { openPersonaEventStream } from './personaEventStream.js';
 import { createWardrobeRouter } from './wardrobe.js';
 
 const router = Router();
 router.use(createPersonaUpgradeRouter());
+router.use('/recruit', createRecruitmentRouter({
+  prepare: prepareRecruitment,
+  generate: generateRecruitmentDraft,
+  async refine(draft, signal) {
+    validateAppearanceImage(draft.reference_image);
+    const result = await analyzeAppearance({
+      image: draft.reference_image, basePrompt: draft.base_prompt, displayName: draft.display_name,
+      recruitment: true, signal,
+    });
+    return result.base_prompt;
+  },
+}));
 router.use(createWardrobeRouter());
 
 router.post('/reference-image', async (req, res) => {
@@ -219,9 +233,19 @@ router.post('/', (req, res) => {
 
   try {
     const shortPrompt = cropPersonalityForEmotion(base_prompt, display_name || name);
-    const result = db.prepare(`INSERT INTO characters (name, display_name, base_prompt, short_prompt, emotion_baseline, moments_disabled, proactive_disabled, events_disabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(name, display_name || name, base_prompt, shortPrompt, emotion, moments_disabled !== undefined ? (moments_disabled ? 1 : 0) : 0, proactive_disabled !== undefined ? (proactive_disabled ? 1 : 0) : 0, events_disabled !== undefined ? (events_disabled ? 1 : 0) : 0);
-    const newCharId = result.lastInsertRowid;
+    // 后台结果只能确认一次。版本检查、唯一名称校验与消费招募结果在同一次同步写入中完成。
+    const create = () => {
+      const ref = req.body.recruitment;
+      if (ref) {
+        const task = readRecruitment(ref, true);
+        if (task.status !== 'ready' || !task.checkpoint?.draft) throw Object.assign(new Error('没有可确认的角色卡'), { status: 409 });
+      }
+      const result = db.prepare(`INSERT INTO characters (name, display_name, base_prompt, short_prompt, emotion_baseline, moments_disabled, proactive_disabled, events_disabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(name, display_name || name, base_prompt, shortPrompt, emotion, moments_disabled !== undefined ? (moments_disabled ? 1 : 0) : 0, proactive_disabled !== undefined ? (proactive_disabled ? 1 : 0) : 0, events_disabled !== undefined ? (events_disabled ? 1 : 0) : 0);
+      if (ref) discardEditTask(ref.id, ref.token);
+      return result.lastInsertRowid;
+    };
+    const newCharId = req.body.recruitment ? db.transaction(create).immediate() : create();
     res.status(201).json({ id: newCharId, name, display_name });
     refreshCharSearch();
 
@@ -278,6 +302,7 @@ router.post('/', (req, res) => {
       }
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: `"${name}" already exists` });
     throw err;
   }
@@ -655,7 +680,10 @@ router.post('/:id/avatar', (req, res) => {
   if (!Number.isSafeInteger(avatarCharId) || avatarCharId <= 0) {
     return res.status(400).json({ error: 'invalid character id' });
   }
-  const char = db.prepare('SELECT id FROM characters WHERE id = ?').get(avatarCharId);
+  const char = db.prepare('SELECT id, avatar_path FROM characters WHERE id = ?').get(avatarCharId);
+  if (char && req.body?.expected !== undefined && (char.avatar_path || null) !== req.body.expected) {
+    return res.status(409).json({ error: '头像已经更换，请重新选择图片' });
+  }
   if (!char) return res.status(404).json({ error: 'Character not found' });
 
   const { base64 } = req.body;
@@ -1023,72 +1051,85 @@ function cardToContextText(card) {
 // POST /api/characters/import-card — 导入酒馆角色卡（PNG 内嵌 chara 块 / JSON 卡）
 // 解析后把角色卡全部资料交给邻舍自己的人格生成器整理一遍，返回预览数据（不入库，由前端确认招募）
 // Body: { data: <base64 或 dataURL>, mimetype?, filename? }
+function prepareCard(body) {
+  const { data, mimetype, filename } = body;
+  if (!data || typeof data !== 'string') {
+    throw Object.assign(new Error('缺少文件数据'), { status: 400 });
+  }
+  const base64 = data.replace(/^data:[^;]+;base64,/, '');
+  const buf = Buffer.from(base64, 'base64');
+  if (buf.length === 0) throw Object.assign(new Error('文件为空'), { status: 400 });
+
+  const looksJson = (mimetype && mimetype.includes('json'))
+    || (filename && /\.json$/i.test(filename))
+    || buf[0] === 0x7B; // '{'
+
+  let card;
+  if (looksJson) {
+    try {
+      card = JSON.parse(buf.toString('utf8'));
+    } catch {
+      throw Object.assign(new Error('角色卡 JSON 解析失败：文件不是有效的角色卡 JSON'), { status: 400 });
+    }
+  } else {
+    card = extractCardFromPng(buf);
+  }
+
+  const src = (card && card.data && typeof card.data === 'object') ? card.data : card;
+  const cardName = String(src.display_name || src.name || card?.name || '').trim();
+  if (!cardName) throw Object.assign(new Error('角色卡缺少 name 字段'), { status: 400 });
+
+  // 原生卡的完整新版人设已定稿，JSON 和 PNG 的 chara 元数据共用同一预览入口。
+  // 保留原文中的换行、外观和生图标记。其他酒馆格式仍按第一手资料重新归纳。
+  const structuredCard = [src.base_prompt, src.description].find(text => typeof text === 'string' && isNewPersonaFormat(text));
+  if (structuredCard) {
+    const existing = getDb().prepare('SELECT 1 FROM characters WHERE name = ?').get(src.name || cardName);
+    const dbName = String(src.name || cardName);
+    return { description: cardName, draft: {
+      name: existing ? dbName + '_' + Date.now() : dbName, display_name: cardName,
+      base_prompt: structuredCard, emotion_baseline: src.emotion_baseline,
+      search_found: false, source: 'card',
+    } };
+  }
+
+  const extraContext = cardToContextText(card);
+  console.log(`[characters] importing card "${cardName}" (${extraContext.length} chars) → persona generator`);
+
+  return { description: cardName, card: true, name: cardName, extraContext,
+    ip: extractPersonaIp(src.base_prompt || src.description || ''), skipWebSearch: true };
+}
+
+function prepareRecruitment({ card, description, searchContext = '', referenceImage = '', referenceInfo = null }) {
+  if (card) return prepareCard(card);
+  if (typeof description !== 'string' || !description.trim()) throw new Error('请填写角色名或角色设定');
+  if (typeof searchContext !== 'string') throw new Error('检索资料必须是文本');
+  if (referenceImage) validateAppearanceImage(referenceImage);
+  return { description: description.trim(), cachedSearchContext: searchContext,
+    referenceImage: searchContext && referenceImage, referenceInfo: searchContext && referenceInfo };
+}
+
+// 保留原招募生成器的模型选择和思考强度。有检索正文时关闭思考，无参考原创用 medium，导入与建档用 low。
+async function generateRecruitmentDraft(input, options = {}) {
+  if (input.draft) return input.draft;
+  const { card, referenceImage, referenceInfo, ...generation } = input;
+  const result = await runPersonaGeneration({ ...generation, ...options });
+  const draft = {
+    name: result.charName, display_name: result.displayName, base_prompt: result.basePrompt,
+    emotion_baseline: result.emotionBaseline, search_found: result.searchFound,
+  };
+  if (card) return { ...draft, source: 'card' };
+  return { ...draft, source: result.source, search_context: result.searchContext,
+    reference_image: result.referenceImage || referenceImage || '',
+    reference_image_info: result.referenceImageInfo || referenceInfo || null };
+}
+
 router.post('/import-card', async (req, res) => {
   try {
-    const { data, mimetype, filename } = req.body;
-    if (!data || typeof data !== 'string') {
-      return res.status(400).json({ error: '缺少文件数据' });
-    }
-    const base64 = data.replace(/^data:[^;]+;base64,/, '');
-    const buf = Buffer.from(base64, 'base64');
-    if (buf.length === 0) return res.status(400).json({ error: '文件为空' });
-
-    const looksJson = (mimetype && mimetype.includes('json'))
-      || (filename && /\.json$/i.test(filename))
-      || buf[0] === 0x7B; // '{'
-
-    let card;
-    if (looksJson) {
-      try {
-        card = JSON.parse(buf.toString('utf8'));
-      } catch {
-        return res.status(400).json({ error: '角色卡 JSON 解析失败：文件不是有效的角色卡 JSON' });
-      }
-    } else {
-      card = extractCardFromPng(buf);
-    }
-
-    const src = (card && card.data && typeof card.data === 'object') ? card.data : card;
-    const cardName = String(src.display_name || src.name || card?.name || '').trim();
-    if (!cardName) return res.status(400).json({ error: '角色卡缺少 name 字段' });
-
-    // 原生卡的完整新版人设已定稿，JSON 和 PNG 的 chara 元数据共用同一预览入口。
-    // 保留原文中的换行、外观和生图标记。其他酒馆格式仍按第一手资料重新归纳。
-    const structuredCard = [src.base_prompt, src.description].find(text => typeof text === 'string' && isNewPersonaFormat(text));
-    if (structuredCard) {
-      const existing = getDb().prepare('SELECT 1 FROM characters WHERE name = ?').get(src.name || cardName);
-      const dbName = String(src.name || cardName);
-      return res.json({
-        name: existing ? dbName + '_' + Date.now() : dbName, display_name: cardName,
-        base_prompt: structuredCard, emotion_baseline: src.emotion_baseline,
-        search_found: false, source: 'card',
-      });
-    }
-
-    const extraContext = cardToContextText(card);
-    console.log(`[characters] importing card "${cardName}" (${extraContext.length} chars) → persona generator`);
-
-    // 用邻舍自己的人格生成器整理一遍：角色卡全文作为第一手资料，联网搜索作为补充
-    const { displayName, charName, emotionBaseline, basePrompt, searchFound } = await runPersonaGeneration({
-      description: cardName, name: cardName,
-      ip: extractPersonaIp(src.base_prompt || src.description || ''),
-      extraContext,
-      skipWebSearch: true,
-    });
-
-    console.log(`[characters] card organized by generator: "${displayName}" (${charName}) — not saved`);
-    res.json({
-      name: charName,
-      display_name: displayName,
-      base_prompt: basePrompt,
-      emotion_baseline: emotionBaseline,
-      search_found: searchFound,
-      source: 'card',
-    });
+    res.json(await generateRecruitmentDraft(prepareCard(req.body)));
   } catch (err) {
     console.error('[characters] import-card failed:', err.message);
     const isClientError = /角色卡|PNG|JSON|name 字段|格式|文件/.test(err.message);
-    res.status(isClientError ? 400 : 500).json({ error: '角色卡导入失败: ' + err.message });
+    res.status(err.status || (isClientError ? 400 : 500)).json({ error: '角色卡导入失败: ' + err.message });
   }
 });
 
@@ -1272,6 +1313,24 @@ router.post('/:id/generate-avatar', async (req, res) => {
   if (!char) return res.status(404).json({ error: 'Character not found' });
 
   if (self && !char.appearance) return res.status(400).json({ error: '请先在酒馆填写我的外观描述' });
+  const characterId = self ? 'user' : char.id;
+  try {
+    if (req.body?.background === true) {
+      const accepted = beginTaskSubmission(req, res);
+      if (!accepted) return;
+      const taskId = startImageCandidate('avatar', {
+        characterId, characterName: self ? '我' : char.display_name, expected: self ? userAvatarVersion() : char.avatar_path || null,
+      }, async onProgress => (await renderAvatar(db, char, self, characterId, onProgress)).savedPaths[0]);
+      return accepted({ success: true, task_id: taskId });
+    }
+    res.json(await renderAvatar(db, char, self, characterId));
+  } catch (err) {
+    console.error('[generate-avatar] error:', err.message);
+    res.status(err.status || 500).json({ error: '生成失败: ' + err.message });
+  }
+});
+
+async function renderAvatar(db, char, self, characterId, onProgress) {
   const imagePromptRule = getGlobalRule('image_prompt');
   const imageRuleContent = imagePromptRule?.rule_content || '';
 
@@ -1296,107 +1355,104 @@ ${buildCharacterPersona(char, { variant: 'full', outfits: null })}
 
 要求：脸部特写，表情跟随人格但是表情幅度很小。`;
 
-  try {
-    console.log(`[generate-avatar] Step 1/2: generating prompt for character "${char.display_name}"...`);
+  console.log(`[generate-avatar] Step 1/2: generating prompt for character "${char.display_name}"...`);
 
-    // 沿用默认 low，单张头像只需组织外观与表情描述。
-    const llmResult = self ? (await generateStudioScenePrompt(userMsg, {
-      explicitCharacters: [], includeUser: true, roleplay: false, featureId: 'character.avatar',
-    })).prompt : await chatSync([
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userMsg },
-    ], { temperature: 0.6, featureId: 'character.avatar', label: '生成头像提示词' });
+  // 沿用默认 low，单张头像只需组织外观与表情描述。
+  const llmResult = self ? (await generateStudioScenePrompt(userMsg, {
+    explicitCharacters: [], includeUser: true, roleplay: false, featureId: 'character.avatar',
+  })).prompt : await chatSync([
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userMsg },
+  ], { temperature: 0.6, featureId: 'character.avatar', label: '生成头像提示词' });
 
-    // 提取 prompt：纯文本优先，JSON 格式向后兼容
-    let promptText;
-    let text = llmResult.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    if (text.length >= 5) {
-      promptText = text;
-    }
-    // 兜底：如果 LLM 仍输出了 {"prompt":"..."} JSON 格式
-    if (!promptText) {
-      const jsonMatch = llmResult.match(/\{[\s\S]*"prompt"[\s\S]*\}/);
-      if (jsonMatch) {
-        try {
-          const parsed = JSON.parse(jsonMatch[0]);
-          promptText = parsed.prompt;
-        } catch {
-          promptText = llmResult.trim();
-        }
-      } else {
+  // 提取 prompt：纯文本优先，JSON 格式向后兼容
+  let promptText;
+  let text = llmResult.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  if (text.length >= 5) {
+    promptText = text;
+  }
+  // 兜底：如果 LLM 仍输出了 {"prompt":"..."} JSON 格式
+  if (!promptText) {
+    const jsonMatch = llmResult.match(/\{[\s\S]*"prompt"[\s\S]*\}/);
+    if (jsonMatch) {
+      try {
+        const parsed = JSON.parse(jsonMatch[0]);
+        promptText = parsed.prompt;
+      } catch {
         promptText = llmResult.trim();
       }
-    }
-
-    if (!promptText || promptText.length < 10) {
-      return res.status(500).json({ error: 'LLM 生成的提示词不完整，请重试' });
-    }
-
-    // 去除 LLM 可能误输出的光照标签，替换为平面照明
-    const lightingTerms = /\b(soft (lighting|light)|warm lighting|dramatic lighting|sunlight|moonlight|rim light|backlight|backlighting|volumetric lighting|lens flare|ray tracing|subsurface scattering)\b\s*,?\s*/gi;
-    promptText = promptText.replace(lightingTerms, '');
-    promptText = promptText.replace(/,\s*,/g, ',').replace(/^,\s*/, '').replace(/,\s*$/, '');
-    if (!/\bflat lighting\b/i.test(promptText)) {
-      promptText += ', flat lighting, even lighting, no shadows, front-lit';
-    }
-
-    console.log(`[generate-avatar] Prompt generated (${promptText.length} chars): "${promptText.slice(0, 80)}..."`);
-
-    // Step 2: 调用 ComfyUI 生图（1024x1024）
-    console.log(`[generate-avatar] Step 2/2: generating image at 1024x1024...`);
-    const charLoras = _parseCharLoras(char.loras);
-    const avatarArtist = charArtistOverride(char);
-    const result = await generateImageRaw(promptText, {
-      promptScene: 'avatar',
-      modSubjects: { ids: self ? [] : [char.id], solo: true, outfitLocked: true },
-      priority: 'high',
-      disableRAG: true,
-      ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
-      artist: avatarArtist !== null ? avatarArtist : config.comfyui.momentsArtist,
-      width: 768,
-      height: 768,
-      loras: charLoras.length > 0 ? charLoras : undefined,
-      ...(char.custom_workflow ? { customWorkflow: char.custom_workflow } : {}),
-      onProgress: (p) => {
-        if (p.stage) console.log(`[generate-avatar] ComfyUI: ${p.stage}`);
-      },
-    });
-
-    if (result.success && result.images.length > 0) {
-      const savedPaths = [];
-      for (const img of result.images) {
-        const ts = Date.now();
-        const filename = `avatar_gen_${req.params.id}_${ts}_${img.filename || 'comfy.png'}`;
-        const url = saveBase64Image('avatargen', filename, img.base64);
-        savedPaths.push(url);
-        img.url = url;
-      }
-
-      console.log(`[generate-avatar] Image saved to ${savedPaths.length} file(s): ${savedPaths.join(', ')}`);
-
-      db.prepare(`INSERT INTO image_tasks (conversation_id, prompt_original, prompt_refined, status, output_paths, workflow_template, finished_at)
-        VALUES (?, ?, ?, 'done', ?, ?, datetime('now'))`)
-        .run(self ? 'user_avatar' : `char_${char.id}_avatar`, promptText, result.promptRefined || promptText, JSON.stringify(savedPaths), getLastWorkflowMode());
-
-      if (self) saveSubjects(db, savedPaths, ['user']);
-      // 使相册缓存失效
-      invalidateGalleryCache();
-
-      res.json({
-        success: true,
-        images: result.images,
-        savedPaths,
-        promptId: result.promptId,
-        promptText,
-      });
     } else {
-      res.status(500).json({ error: result.error || '图像生成失败，请重试' });
+      promptText = llmResult.trim();
     }
-  } catch (err) {
-    console.error('[generate-avatar] error:', err.message);
-    res.status(500).json({ error: '生成失败: ' + err.message });
   }
-});
+
+  if (!promptText || promptText.length < 10) {
+    throw new Error('LLM 生成的提示词不完整，请重试');
+  }
+
+  // 去除 LLM 可能误输出的光照标签，替换为平面照明
+  const lightingTerms = /\b(soft (lighting|light)|warm lighting|dramatic lighting|sunlight|moonlight|rim light|backlight|backlighting|volumetric lighting|lens flare|ray tracing|subsurface scattering)\b\s*,?\s*/gi;
+  promptText = promptText.replace(lightingTerms, '');
+  promptText = promptText.replace(/,\s*,/g, ',').replace(/^,\s*/, '').replace(/,\s*$/, '');
+  if (!/\bflat lighting\b/i.test(promptText)) {
+    promptText += ', flat lighting, even lighting, no shadows, front-lit';
+  }
+
+  console.log(`[generate-avatar] Prompt generated (${promptText.length} chars): "${promptText.slice(0, 80)}..."`);
+
+  // Step 2: 调用 ComfyUI 生图（1024x1024）
+  console.log(`[generate-avatar] Step 2/2: generating image at 1024x1024...`);
+  const charLoras = _parseCharLoras(char.loras);
+  const avatarArtist = charArtistOverride(char);
+  onProgress?.({ stage: '绘制头像' });
+  const result = await generateImageRaw(promptText, {
+    promptScene: 'avatar',
+    modSubjects: { ids: self ? [] : [char.id], solo: true, outfitLocked: true },
+    priority: 'high',
+    disableRAG: true,
+    ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
+    artist: avatarArtist !== null ? avatarArtist : config.comfyui.momentsArtist,
+    width: 768,
+    height: 768,
+    loras: charLoras.length > 0 ? charLoras : undefined,
+    ...(char.custom_workflow ? { customWorkflow: char.custom_workflow } : {}),
+    onProgress: (p) => {
+      onProgress?.({ ...p, stage: '绘制头像' });
+      if (p.stage) console.log(`[generate-avatar] ComfyUI: ${p.stage}`);
+    },
+  });
+
+  if (result.success && result.images.length > 0) {
+    const savedPaths = [];
+    for (const img of result.images) {
+      const ts = Date.now();
+      const filename = `avatar_gen_${characterId}_${ts}_${img.filename || 'comfy.png'}`;
+      const url = saveBase64Image('avatargen', filename, img.base64);
+      savedPaths.push(url);
+      img.url = url;
+    }
+
+    console.log(`[generate-avatar] Image saved to ${savedPaths.length} file(s): ${savedPaths.join(', ')}`);
+
+    db.prepare(`INSERT INTO image_tasks (conversation_id, prompt_original, prompt_refined, status, output_paths, workflow_template, finished_at)
+      VALUES (?, ?, ?, 'done', ?, ?, datetime('now'))`)
+      .run(self ? 'user_avatar' : `char_${char.id}_avatar`, promptText, result.promptRefined || promptText, JSON.stringify(savedPaths), result.wfMode || getLastWorkflowMode());
+
+    if (self) saveSubjects(db, savedPaths, ['user']);
+    // 使相册缓存失效
+    invalidateGalleryCache();
+
+    return {
+      success: true,
+      images: result.images,
+      savedPaths,
+      promptId: result.promptId,
+      promptText,
+    };
+  } else {
+    throw new Error(result.error || '图像生成失败，请重试');
+  }
+}
 
 router.use(createCharacterBackgroundRouter({ getDb, saveBase64Image, deleteImageFileByUrl, invalidateGalleryCache, generateBackground: generateDialogueBackground }));
 
@@ -1543,6 +1599,7 @@ async function runStandingGeneration(char, promptText, { stageBase, onProgress, 
     filename: path.basename(stageBase) + ext,
     promptRefined: result.promptRefined || promptText,
     sourceFilename: img.filename || 'comfy.png',
+    wfMode: result.wfMode || getLastWorkflowMode(),
   };
 }
 
@@ -1550,7 +1607,7 @@ async function runStandingGeneration(char, promptText, { stageBase, onProgress, 
  * 确认落库：删旧立绘 → 暂存文件转正 → 更新 characters.standing_url → 记 image_tasks。
  * @returns {string} standing_url
  */
-function commitStandingImage({ characterId, pendingPath, promptText, promptRefined, sourceFilename }) {
+function commitStandingImage({ characterId, pendingPath, promptText, promptRefined, sourceFilename, wfMode }) {
   // 旧立绘文件先清掉，再保存新图
   const db = getDb();
   const old = db.prepare('SELECT standing_url FROM characters WHERE id = ?').get(characterId);
@@ -1569,7 +1626,7 @@ function commitStandingImage({ characterId, pendingPath, promptText, promptRefin
 
   db.prepare(`INSERT INTO image_tasks (conversation_id, prompt_original, prompt_refined, status, output_paths, workflow_template, finished_at)
     VALUES (?, ?, ?, 'done', ?, ?, datetime('now'))`)
-    .run(`char_${characterId}_standing`, promptText, promptRefined || promptText, JSON.stringify([url]), getLastWorkflowMode());
+    .run(`char_${characterId}_standing`, promptText, promptRefined || promptText, JSON.stringify([url]), wfMode);
 
   invalidateGalleryCache();
   return url;
@@ -1589,6 +1646,7 @@ async function renderStandingImage(char, promptText) {
     promptText,
     promptRefined: staged.promptRefined,
     sourceFilename: staged.sourceFilename,
+    wfMode: staged.wfMode,
   });
 }
 
@@ -1623,53 +1681,60 @@ router.post('/:id/generate-standing-task', async (req, res) => {
   let promptText = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
 
   try {
-    if (promptText.length < 10) {
-      const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
-      console.log(`[generate-standing-task] Step 1/2: generating prompt for character "${char.display_name}" (mode: ${mode})${requirement ? ` (requirement: ${requirement.slice(0, 50)})` : ''}...`);
-
-      const llmResult = await chatSync(buildStandingMessages(char, requirement, mode), {
-        temperature: 0.7,
-        featureId: 'character.standing', label: '生成立绘提示词',
-      });
-
-      promptText = llmResult.trim()
-        .replace(/^```(?:[a-z]+)?\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .replace(/^["'`]+|["'`]+$/g, '')
-        .trim();
-
-      if (!promptText || promptText.length < 10) {
-        return res.status(500).json({ error: 'LLM 生成的提示词不完整，请重试' });
+    const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
+    const accepted = beginTaskSubmission(req, res);
+    if (!accepted) return;
+    if (standingConflict(char.id, ['work'])) return res.status(409).json({ error: '该场景已有立绘任务' });
+    const validateTarget = retryId => {
+      if (retryId) checkStandingRetry(char.id, 'work', retryId);
+      const current = db.prepare('SELECT standing_url, base_prompt FROM characters WHERE id = ?').get(char.id);
+      if (!current || current.standing_url !== char.standing_url || current.base_prompt !== char.base_prompt) {
+        throw Object.assign(new Error('角色或立绘已变化，请重新生成'), { status: 409 });
       }
-      console.log(`[generate-standing-task] Prompt ready (${promptText.length} chars): "${promptText.slice(0, 80)}..."`);
-    }
-
+    };
     const beforeUrl = char.standing_url ? String(char.standing_url).replace(/\?.*$/, '') : '';
     // run 与 finalize 共用上下文：promptRefined / sourceFilename 要等出图完成才知道
-    const ctx = { characterId: char.id, promptText, promptRefined: null, sourceFilename: 'comfy.png' };
+    const ctx = { characterId: char.id, characterName: char.display_name };
+    let staged;
 
-    const buildTask = (text) => startEditTask({
+    const buildTask = () => startEditTask({
       action: 'standing',
       url: beforeUrl,
-      meta: ctx,
+      meta: ctx, validateTarget, autoApply: !beforeUrl,
       run: async ({ stageBase, onProgress }) => {
-        const staged = await runStandingGeneration(char, text, { stageBase, onProgress });
-        ctx.promptRefined = staged.promptRefined;
-        ctx.sourceFilename = staged.sourceFilename;
-        return { filename: staged.filename };
+        validateTarget();
+        if (promptText.length < 10) {
+          onProgress({ stage: '准备立绘提示词' });
+          console.log(`[generate-standing-task] Step 1/2: generating prompt for character "${char.display_name}" (mode: ${mode})${requirement ? ` (requirement: ${requirement.slice(0, 50)})` : ''}...`);
+
+          const llmResult = await chatSync(buildStandingMessages(char, requirement, mode), {
+            temperature: 0.7,
+            featureId: 'character.standing', label: '生成立绘提示词',
+          });
+
+          promptText = llmResult.trim()
+            .replace(/^```(?:[a-z]+)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .replace(/^["'`]+|["'`]+$/g, '')
+            .trim();
+
+          if (!promptText || promptText.length < 10) {
+            throw new Error('LLM 生成的提示词不完整，请重试');
+          }
+          console.log(`[generate-standing-task] Prompt ready (${promptText.length} chars): "${promptText.slice(0, 80)}..."`);
+        }
+
+        ctx.promptText = promptText;
+        validateTarget();
+        staged = await runStandingGeneration(char, promptText, { stageBase, onProgress });
+        return staged;
       },
-      finalize: (task) => commitStandingImage({
-        characterId: task.meta.characterId,
-        pendingPath: task.pendingPath,
-        promptText: task.meta.promptText,
-        promptRefined: ctx.promptRefined,
-        sourceFilename: ctx.sourceFilename,
-      }),
-      restart: () => buildTask(text),
+      finalize: task => commitStandingImage({ ...staged, characterId: char.id, pendingPath: task.pendingPath, promptText }),
+      restart: buildTask,
     });
 
-    const task = buildTask(promptText);
-    res.status(202).json({ success: true, task_id: task.id, status: 'running', promptText });
+    const task = buildTask();
+    accepted({ success: true, task_id: task.id, status: 'running', promptText });
   } catch (err) {
     console.error('[generate-standing-task] error:', err.message);
     const status = err.statusCode || err.status || 500;
@@ -1729,12 +1794,32 @@ router.delete('/:id/standing', (req, res) => {
 // 靠 HTTP 方法区分（前者 POST、后者 DELETE），不会互吃；仍把语义路径放前面便于排查。
 
 // 扩展槽位可能在等待模型、排队或确认覆盖期间消失或改绑。
+function checkStandingRetry(characterId, scene, retryId) {
+  if (standingConflict(characterId, [scene], retryId)) {
+    throw Object.assign(new Error('该场景已有立绘任务'), { status: 409 });
+  }
+}
+
+function standingConflict(characterId, scenes, excludeId) {
+  return listEditTasks().some(task => task.id !== excludeId && task.meta?.characterId === characterId &&
+    ['running', 'pending_confirm'].includes(task.status) && (
+      (task.action === 'standing' && scenes.includes(task.meta.scene || 'work')) ||
+      (task.action === 'scene_outfits' && task.meta.scenes.some(scene => scenes.includes(scene)))));
+}
+
+function standingTarget(characterId, scene) {
+  const char = getDb().prepare('SELECT base_prompt, short_prompt, standing_url FROM characters WHERE id=?').get(characterId);
+  const entry = standingScene(characterId, scene);
+  if (!entry || !char) return null;
+  const outfit = listSceneOutfits(characterId).find(item => item.scene === scene);
+  const row = getSceneStandingRow(characterId, scene);
+  return JSON.stringify([char.base_prompt, char.short_prompt, entry.label, entry.description,
+    outfit?.name, outfit?.description, row?.image_url, scene === 'work' && !row?.image_url ? char.standing_url : null]);
+}
+
 function checkStandingTarget(characterId, scene, target) {
-  if (!target) return;
-  const current = standingScene(characterId, scene);
-  const image = getSceneStandingRow(characterId, scene)?.image_url;
-  if (!current || current.label !== target.label || current.description !== target.description || image !== target.image) {
-    throw Object.assign(new Error('服装或立绘已变化，请重新选择'), { statusCode: 409 });
+  if (!target || standingTarget(characterId, scene) !== target) {
+    throw Object.assign(new Error('角色、服装或立绘已变化，请重新选择'), { statusCode: 409, status: 409 });
   }
 }
 
@@ -1777,20 +1862,31 @@ function commitSceneStandingImage(characterId, scene, promptText, pendingPath, s
   return url;
 }
 
-function startSceneStandingTask(char, scene, promptText, beforeUrl, target) {
+function startSceneStandingTask(char, scene, promptText, beforeUrl, target, prepare) {
   let sourceFilename;
+  const meta = { characterId: char.id, characterName: char.display_name, scene, sceneLabel: standingScene(char.id, scene)?.label };
+  const validateTarget = retryId => {
+    if (retryId) checkStandingRetry(char.id, scene, retryId);
+    checkStandingTarget(char.id, scene, target);
+  };
   return startEditTask({
-    action: 'standing',
-    url: beforeUrl,
-    meta: { characterId: char.id, characterName: char.display_name, scene, promptText },
+    action: 'standing', url: beforeUrl || '', meta, validateTarget, autoApply: !beforeUrl,
     run: async ({ stageBase, onProgress }) => {
-      checkStandingTarget(char.id, scene, target);
+      validateTarget();
+      if (!promptText) {
+        onProgress({ stage: '准备立绘提示词' });
+        promptText = await prepare();
+        validateTarget();
+      }
+      meta.promptText = promptText;
+      onProgress({ stage: '绘制立绘' });
       const staged = await runStandingGeneration(char, promptText, { stageBase, onProgress, outfitLocked: true });
       sourceFilename = staged.sourceFilename;
+      validateTarget();
       return staged;
     },
     finalize: task => commitSceneStandingImage(char.id, scene, promptText, task.pendingPath, sourceFilename, target),
-    restart: () => startSceneStandingTask(char, scene, promptText, beforeUrl, target),
+    restart: () => startSceneStandingTask(char, scene, promptText, beforeUrl, target, prepare),
   });
 }
 
@@ -1835,14 +1931,23 @@ router.post('/:id/standings/generate', async (req, res) => {
   const scene = String(req.body?.scene || '').trim();
   const entry = standingScene(char.id, scene);
   if (!entry) return res.status(400).json({ error: '无效的场景，请刷新角色立绘列表' });
-  const target = STANDING_SCENE_KEYS.includes(scene) ? null : { ...entry, image: getSceneStandingRow(char.id, scene)?.image_url };
+  const accepted = req.body?.background === true ? beginTaskSubmission(req, res) : null;
+  if (req.body?.background === true && !accepted) return;
+  if (standingConflict(char.id, [scene])) return res.status(409).json({ error: '该场景已有立绘任务' });
+  const target = standingTarget(char.id, scene);
   const requirement = typeof req.body?.requirement === 'string' ? req.body.requirement.trim().slice(0, 500) : '';
   const mode = getSetting(STANDING_MODE_KEY) === 'dynamic' ? 'dynamic' : 'normal';
 
   try {
-    const promptText = await generateSceneStandingPrompt(char, scene, requirement, mode, req.body?.prompt);
-    checkStandingTarget(char.id, scene, target);
     const beforeUrl = listSceneStandings(char.id).find(item => item.scene === scene)?.image_url;
+    const prompt = req.body?.prompt;
+    const prepare = () => generateSceneStandingPrompt(char, scene, requirement, mode, prompt);
+    if (req.body?.background === true) {
+      const task = startSceneStandingTask(char, scene, null, beforeUrl, target, prepare);
+      return accepted({ ok: true, task_id: task.id, scene, compare: !!beforeUrl });
+    }
+    const promptText = await prepare();
+    checkStandingTarget(char.id, scene, target);
     if (beforeUrl) {
       const task = startSceneStandingTask(char, scene, promptText, beforeUrl, target);
       return res.json({ ok: true, task_id: task.id, scene });
@@ -1978,17 +2083,65 @@ function characterAppearanceRequest(basePrompt, displayName, scene) {
   };
 }
 
+function validateAppearanceImage(image) {
+  if (typeof image !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/i.test(image)) {
+    throw Object.assign(new Error('请上传 PNG / JPG / WEBP 图片'), { status: 400 });
+  }
+  if (image.length > 8 * 1024 * 1024) {
+    throw Object.assign(new Error('图片过大，请压缩后再上传（不超过 6MB）'), { status: 400 });
+  }
+}
+
+async function analyzeAppearance({ body = {}, image, basePrompt, displayName, self, nickname, recruitment, signal }) {
+  const { staticTexts, text, lorebook } = self
+    ? userAppearanceRequest(body, nickname)
+    : characterAppearanceRequest(basePrompt, displayName, body.scene_label);
+  const featureId = recruitment ? 'character.recruitVision' : 'character.vision';
+  // low（默认）：只需对照单张参考图与已有资料，提取静态外观。
+  const llmResult = await chatSync([
+    ...staticTexts.map(content => ({ role: 'system', content })),
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text },
+        { type: 'image_url', image_url: { url: image } },
+      ],
+    },
+  ], { featureId, temperature: 0.3, label: '修正外观', lorebook, signal });
+
+  // 剥掉代码围栏与引号包装，压成单段
+  let appearance = llmResult.trim()
+    .replace(/^```(?:[a-z]+)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .replace(/^["'「『]+|["'」』]+$/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (appearance.length < 20) {
+    throw Object.assign(new Error('邻舍没能从图片中读出足够的外观信息，请换一张更清晰的图片重试'), { status: 502, code: 'APPEARANCE_TOO_SHORT' });
+  }
+
+  if (self) {
+    // 模型可能漏写称呼，或把中文名译成英文。以本次表单为准，保留作品名和外观正文。
+    if (!appearance.startsWith(nickname)) {
+      const body = appearance.replace(/^(?!(?:has|wears|is|wearing)\b)[^(),，。.!?]{1,60}?\s+(?=(?:\([^()]+\)\s+)?(?:has|wears|is)\b)/i, '');
+      appearance = `${nickname} ${body}`;
+    }
+    return { ok: true, appearance };
+  }
+
+  const newBasePrompt = replaceAppearanceSection(basePrompt, appearance);
+  console.log(`[refine-appearance] appearance rewritten (${appearance.length} chars) for "${displayName}"`);
+
+  // 附上外观段前后文：结果框可编辑，前端按 before + '## 你的外观\n' + 编辑后正文 + after 自行重组
+  const { before, after } = splitAppearanceSection(basePrompt);
+  return { ok: true, appearance, base_prompt: newBasePrompt, prompt_before: before, prompt_after: after };
+}
+
 // 个人资料只返回外观正文，角色及招募草稿额外返回重组后的整卡。
 router.post(['/refine-appearance-draft', '/recruit/refine-appearance-draft', '/user/refine-appearance-draft'], async (req, res) => {
   const image = typeof req.body?.image === 'string' ? req.body.image : '';
-  const mimeMatch = image.match(/^data:image\/(png|jpeg|webp);base64,/i);
-  if (!mimeMatch) {
-    return res.status(400).json({ error: '请上传 PNG / JPG / WEBP 图片' });
-  }
-  // 前端已限 6MB；这里拦一道解码前超限的（base64 约为原大小 4/3，express.json 限 10mb）
-  if (image.length > 8 * 1024 * 1024) {
-    return res.status(400).json({ error: '图片过大，请压缩后再上传（不超过 6MB）' });
-  }
+  try { validateAppearanceImage(image); }
+  catch (error) { return res.status(error.status).json({ error: error.message }); }
   const self = req.path.startsWith('/user/');
   const nickname = getUserImageName(req.body.nickname ?? '');
   const basePrompt = typeof req.body?.base_prompt === 'string' ? req.body.base_prompt : '';
@@ -1998,49 +2151,10 @@ router.post(['/refine-appearance-draft', '/recruit/refine-appearance-draft', '/u
   const displayName = String(req.body?.display_name || '').trim() || '角色';
 
   try {
-    const { staticTexts, text, lorebook } = self
-      ? userAppearanceRequest(req.body, nickname)
-      : characterAppearanceRequest(basePrompt, displayName, req.body.scene_label);
-    const featureId = req.path.startsWith('/recruit/') ? 'character.recruitVision' : 'character.vision';
-    // low（默认）：只需对照单张参考图与已有资料，提取静态外观。
-    const llmResult = await chatSync([
-      ...staticTexts.map(content => ({ role: 'system', content })),
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text },
-          { type: 'image_url', image_url: { url: image } },
-        ],
-      },
-    ], { featureId, temperature: 0.3, label: '修正外观', lorebook });
-
-    // 剥掉代码围栏与引号包装，压成单段
-    let appearance = llmResult.trim()
-      .replace(/^```(?:[a-z]+)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .replace(/^["'「『]+|["'」』]+$/g, '')
-      .trim()
-      .replace(/\s+/g, ' ');
-    if (appearance.length < 20) {
-      return res.status(502).json({ error: '邻舍没能从图片中读出足够的外观信息，请换一张更清晰的图片重试' });
-    }
-
-    if (self) {
-      // 模型可能漏写称呼，或把中文名译成英文。以本次表单为准，保留作品名和外观正文。
-      if (!appearance.startsWith(nickname)) {
-        const body = appearance.replace(/^(?!(?:has|wears|is|wearing)\b)[^(),，。.!?]{1,60}?\s+(?=(?:\([^()]+\)\s+)?(?:has|wears|is)\b)/i, '');
-        appearance = `${nickname} ${body}`;
-      }
-      return res.json({ ok: true, appearance });
-    }
-
-    const newBasePrompt = replaceAppearanceSection(basePrompt, appearance);
-    console.log(`[refine-appearance] appearance rewritten (${appearance.length} chars) for "${displayName}"`);
-
-    // 附上外观段前后文：结果框可编辑，前端按 before + '## 你的外观\n' + 编辑后正文 + after 自行重组
-    const { before, after } = splitAppearanceSection(basePrompt);
-    res.json({ ok: true, appearance, base_prompt: newBasePrompt, prompt_before: before, prompt_after: after });
+    res.json(await analyzeAppearance({ body: req.body, image, basePrompt, displayName, self, nickname,
+      recruitment: req.path.startsWith('/recruit/') }));
   } catch (err) {
+    if (err.code === 'APPEARANCE_TOO_SHORT') return res.status(502).json({ error: err.message });
     console.error('[refine-appearance] error:', err.message);
     const status = err?.status || err?.response?.status;
     const rawMsg = String(err?.message || '');
@@ -2211,6 +2325,8 @@ router.post('/:id/outfits/generate', async (req, res) => {
       return res.status(400).json({ error: '自动生成形象仅支持私服、居家、睡衣' });
     }
     const scenes = [...new Set(requested)];
+    if (standingConflict(char.id, scenes)) return res.status(409).json({ error: '所选场景已有立绘或服装任务' });
+    const targets = new Map(scenes.map(scene => [scene, standingTarget(char.id, scene)]));
     const baseAppearance = String(req.body?.baseAppearance || '').trim();
     if (!baseAppearance) return res.status(400).json({ error: '请先填写默认外观' });
     const snapshot = { ...char, base_prompt: replaceAppearanceSection(char.base_prompt, baseAppearance) };
@@ -2218,10 +2334,14 @@ router.post('/:id/outfits/generate', async (req, res) => {
     const task = startSceneOutfitBatch({
       character: snapshot, scenes, startTask: startBackgroundTask,
       design: () => generateSceneOutfits(snapshot, { baseAppearance, scenes, instruction: req.body?.instruction }),
-      save: outfits => upsertSceneOutfits(char.id, outfits),
+      save: outfits => {
+        for (const scene of scenes) checkStandingTarget(char.id, scene, targets.get(scene));
+        upsertSceneOutfits(char.id, outfits);
+        for (const scene of scenes) targets.set(scene, standingTarget(char.id, scene));
+      },
       render: async scene => {
         const prompt = await generateSceneStandingPrompt(snapshot, scene, '', mode);
-        return renderSceneStandingImage(snapshot, prompt, scene);
+        return renderSceneStandingImage(snapshot, prompt, scene, targets.get(scene));
       },
     });
     return res.status(202).json({ ok: true, task_id: task.id });

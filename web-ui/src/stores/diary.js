@@ -1,7 +1,7 @@
 /**
  * 角色日记 store —— 全屏日记本的唯一状态源。
  *
- * 日记本宿主挂在 App.vue（全局），所以日程页的角色卡片 / 详情抽屉 / 右下角生成提示
+ * 日记本宿主挂在 App.vue（全局），所以日程页的角色卡片 / 详情抽屉 / 后台任务列表
  * 都能打开同一本书：openBook({ characterId, date }) 即可。
  *
  * 生成在后台跑（后端 diaryGenerator），本 store 只负责：
@@ -77,7 +77,7 @@ export const useDiaryStore = defineStore('diary', () => {  // ── 书本开�
         if (_matchesEvent(d)) loadDiary(date.value, { silent: true })
         else if (Number(d?.character_id) === Number(characterId.value) && d.date === todayKey() && !historyOpen.value) loadHistory({ silent: true })
       }),
-      onEvent('diary_progress', () => { /* 进度由右下角生成提示承担 */ }),
+      onEvent('diary_progress', () => { /* 进度由后台任务列表展示 */ }),
       onEvent('diary_text_ready', (d) => {
         if (_matchesEvent(d)) _applyPayload(d)
       }),
@@ -204,7 +204,7 @@ export const useDiaryStore = defineStore('diary', () => {  // ── 书本开�
     }
   }
 
-  /** 直接给某个角色某一天起一次生成（右下角生成提示里的「重试」用，不依赖日记本是否打开） */
+  /** 直接给某个角色某一天起一次生成（后台任务列表里的「重试」用，不依赖日记本是否打开） */
   async function generateFor(id, targetDate) {
     return api.generateDiary(id, targetDate)
   }

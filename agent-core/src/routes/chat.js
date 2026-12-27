@@ -791,8 +791,11 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
     // SSE 订阅可随时离开。模型请求由本轮生成期限和回想闸门控制。
     const upstreamAbort = new AbortController();
     const deadline = AbortSignal.timeout(600_000);
+    const modTurn = { channel: 'private', characterId: Number(characterId), conversationId,
+      turnId: Number(userRawMsgId), featureId: 'private.reply' };
     const streamOpts = {
       ...captureLlmRoute('private.reply'),
+      modContext: modTurn,
       temperature: 0.72,
       label: '主聊天流',
       signal: AbortSignal.any([deadline, upstreamAbort.signal]),
@@ -1020,6 +1023,7 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
 
     // 7. 后处理：gate 尝试阻止 {"prompt"... JSON 内容进入 collectedSegments，
     //    stripTags 兜底清洗；如有 prompt 标签则在 fullContent 上提取
+    notifyCode('chat.draft', { ...modTurn, text: fullContent });
     const tags = extractImageTags(fullContent);
     const hasNeedImageTag = !tags.prompt && hasNeedImage(fullContent);
     const keepNarration = narration && config.features.privateChatNarration;
@@ -1044,6 +1048,7 @@ router.post('/characters/:id/chat', (req, res, next) => req.body?.townContext ? 
       imageStage: imagePlan.stage,
       emptyImageCarrier: strippedNarration && !rawContent && imageMode === 'force' });
     const rawMsgId = reply.rawId;
+    notifyCode('chat.final', { ...modTurn, rawId: rawMsgId, text: rawContent });
     send('dialogue_saved', { raw_id: rawMsgId });
 
     for (const { id, p } of reply.saved) {

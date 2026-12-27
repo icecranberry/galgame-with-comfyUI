@@ -2,19 +2,6 @@
   <linshe-modal :model-value="show && !outfitConfirmation.open" :transition-ms="300" title="表情包管理" full panel-class="emoji-manager-modal" body-class="emoji-manager-body" @close="close">
 <template #header-extra><UserStickers manage /></template>
         <div class="emoji-body">
-            <!-- 生成 prompt 时的全局扫描遮罩 -->
-            <div v-if="starting" class="emoji-gen-overlay">
-              <div class="emoji-gen-line"></div>
-              <div class="emoji-gen-glow"></div>
-              <div class="emoji-gen-content">
-                <div class="emoji-gen-label">表情脚本生成中</div>
-                <div class="emoji-gen-phrase">
-                  <Transition name="emoji-gen-phrase" mode="out-in">
-                    <p :key="scanTipIndex">{{ scanTips[scanTipIndex] }}</p>
-                  </Transition>
-                </div>
-              </div>
-            </div>
             <!-- 左侧：角色头像列表（单选） -->
             <div class="emoji-left">
              <div class="emoji-char-picker">
@@ -84,7 +71,7 @@
                   @keydown.space.prevent="onBatchTrigger"
                 >
                   <span v-if="batchRunning && !batchPaused" class="emoji-spinner emoji-batch-spinner"></span>
-                  {{ batchRunning && batchPaused ? '继续生成' : (batchRunning ? `生成中 ${batchIndex + 1}/${characters.length}` : '全部生成') }}
+                  {{ batchRunning && batchPaused ? '继续生成' : (batchRunning ? '生成中 ' + (batchIndex + 1) + '/' + batch.meta.groups.length : '全部生成') }}
                 </div>
                 <div
                   v-if="batchRunning && !batchPaused"
@@ -128,6 +115,7 @@
 </div>
                 </div>
                 <div class="emoji-generation-actions">
+                <linshe-button v-if="hasMissing" variant="secondary" :disabled="generating" @click="generateAll(true)">补缺图</linshe-button>
                 <linshe-button
                   v-if="selectedCharHasPrompts"
                   variant="secondary"
@@ -403,6 +391,7 @@
 
 <script setup>
 import UserStickers from '../components/UserStickers.vue'
+import { useImageEditTasksStore } from '../stores/imageEditTasks.js'
 import { ref, computed, watch, onMounted, onBeforeUnmount, inject } from 'vue'
 import * as api from '../api/index.js'
 import LinsheModal from './ui/LinsheModal.vue'
@@ -416,15 +405,19 @@ import { useStandingOutfitConfirmation } from '../composables/useStandingOutfitC
 
 const props = defineProps({
   characters: { type: Array, default: () => [] },
+  initialCharacterId: Number,
+  initialSetId: Number,
+  initialOverview: Object,
 })
 const emit = defineEmits(['close'])
 
 const toast = inject('toast')
 const confirmFn = inject('confirm', null)
 const show = ref(true)
-const selectedCharId = ref(null)
+const tasks = useImageEditTasksStore()
+const selectedCharId = ref(props.initialCharacterId ?? null)
 const emojiSets = ref([])
-const selectedSetId = ref(null)
+const selectedSetId = ref(props.initialSetId ?? null)
 const setCreating = ref(false)
 const newSetName = ref('')
 const setRenaming = ref(false)
@@ -471,24 +464,23 @@ const showBatchDialog = ref(false)
 const batchStyle = ref('')
 const batchOutfitScene = ref('work')
 const batchPreparing = ref(false)
-const batchRunning = ref(false)
-const batchIndex = ref(0)
-const batchPaused = ref(false)
-const batchCompleted = ref(0)
-// 正在生成 prompt（LLM 阶段）的角色：此阶段行状态还没变 generating，卡片模糊层靠它驱动
-const promptPendingCharIds = ref([])
-let pollTimer = null
-const scanTipIndex = ref(0)
-let scanTipTimer = null
+const activeTasks = computed(() => tasks.tasks.filter(task => task.action === 'emoji' && task.status === 'running'))
+const selectedTask = computed(() => activeTasks.value.find(task => task.meta.groups.some(group =>
+  group.characterId === selectedCharId.value && group.setId === selectedSetId.value)))
+const batch = computed(() => activeTasks.value.find(task => task.meta.groups.length > 1 &&
+  task.meta.groups.some(group => props.characters.some(c => group.characterId === c.id))))
+const batchRunning = computed(() => !!batch.value)
+const batchPaused = computed(() => ['paused', 'pausing'].includes(batch.value?.progress?.phase))
+const batchIndex = computed(() => Math.max(0, batch.value?.progress?.groupIndex ?? 0))
+const batchProgressText = computed(() => batch.value?.progress?.stage || '等待生成')
+const batchChanging = ref(false)
+let overviewTimer, overviewSequence = 0
 
 function close() {
   chooseOutfitPolicy()
   show.value = false
   charPickerOpen.value = false
-  batchRunning.value = false
-  batchPaused.value = false
-  batchCompleted.value = 0
-  stopPolling()
+  clearTimeout(overviewTimer)
   setTimeout(() => emit('close'), 300)
 }
 
@@ -547,7 +539,8 @@ function isDone(charId, key) {
   return row?.status === 'done' && !!row?.image_path
 }
 function isGenerating(charId, key) {
-  return rowFor(charId, key)?.status === 'generating'
+  const p = selectedTask.value?.progress
+  return (p?.setId === selectedSetId.value && p?.key === key) || rowFor(charId, key)?.status === 'generating'
 }
 function isFailed(charId, key) {
   return rowFor(charId, key)?.status === 'failed'
@@ -574,7 +567,7 @@ function charPercent(charId) {
 }
 function charGenerating(charId) {
   if (starting.value && selectedCharId.value === charId) return true
-  if (promptPendingCharIds.value.includes(charId)) return true
+  if (activeTasks.value.some(task => task.meta.groups.some(group => group.characterId === charId))) return true
   if (uploadingKey.value.startsWith(charId + ':')) return true
   return busyKey.value.startsWith(charId + ':') || emojiRows.value.some(r => r.character_id === charId && r.status === 'generating')
 }
@@ -584,62 +577,23 @@ function isCardLoading(charId, key) {
   if (busyKey.value === charId + ':' + key) return true
   if (uploadingKey.value === charId + ':' + key) return true
   if (isGenerating(charId, key)) return true
-  return promptPendingCharIds.value.includes(charId)
+  return selectedTask.value?.progress?.phase === 'prompt' && selectedTask.value.progress.setId === selectedSetId.value
 }
 
-const generatingRowsCount = computed(() => emojiRows.value.filter(r => r.status === 'generating').length)
 const selectedGeneratingCount = computed(() => emojiRows.value.filter(r => r.set_id === selectedSetId.value && r.status === 'generating').length)
-/** 当前编辑的配置单是否已有提示词：决定工具栏显示「重新生成 + 完全重做」还是仅「完全重做」 */
-const selectedCharHasPrompts = computed(() =>
-  selectedSetId.value !== null &&
-  emojiRows.value.some(r => r.set_id === selectedSetId.value && r.prompt)
-)
-const generating = computed(() => starting.value || batchPreparing.value || busyKey.value !== '' || uploadingKey.value !== '' || deletingKey.value !== '' || generatingRowsCount.value > 0 || batchRunning.value)
-const imageProgressVisible = computed(() => !starting.value && !batchRunning.value && (busyKey.value !== '' || generatingRowsCount.value > 0))
-const batchCurrentName = computed(() => {
-  const c = props.characters[batchIndex.value]
-  return c?.display_name || c?.name || ''
-})
-const batchPhaseLabel = computed(() => {
-  const charId = props.characters[batchIndex.value]?.id
-  return promptPendingCharIds.value.includes(charId) ? '提炼表情脚本' : '生成表情图片'
-})
-const batchProgressText = computed(() => {
-  const currentCharId = props.characters[batchIndex.value]?.id
-  const currentStillRunning = currentCharId !== undefined && (
-    promptPendingCharIds.value.includes(currentCharId) ||
-    emojiRows.value.some(r => r.character_id === currentCharId && r.status === 'generating')
-  )
-  if (batchPaused.value) {
-    if (currentStillRunning) return `已请求暂停，等待「${batchCurrentName.value}」完成…`
-    return `已暂停 · 已完成 ${batchCompleted.value}/${props.characters.length} 个角色`
-  }
-  return `正在为「${batchCurrentName.value}」${batchPhaseLabel.value}（${batchIndex.value + 1}/${props.characters.length}）`
-})
-const imageProgressText = computed(() => {
-  if (busyKey.value) return `正在重新生成「${busyKey.value.split(':')[1]}」...`
-  const gen = selectedGeneratingCount.value
-  if (gen > 0) {
-    const done = doneCountInSet(selectedSetId.value)
-    return done > 0 ? `已生成 ${done} 张 · 还有 ${gen} 张仍在生成中` : `正在生成 ${gen} 张表情包...`
-  }
-  if (generatingRowsCount.value > 0) return `其他角色还有 ${generatingRowsCount.value} 张表情包正在生成中`
-  return ''
-})
-const scanTips = [
-  '正在为角色提炼表情脚本…',
-  '正在翻阅角色档案与外观特征…',
-  '正在推敲每个表情的镜头语言…',
-  '正在校准 Q 版比例和线条…',
-  '正在检查白色背景与留白…',
-  '正在给表情加入一点小情绪…',
-  '正在整理角色辨识度细节…',
-  '正在把灵感写进提示词…',
-]
+const selectedCharHasPrompts = computed(() => selectedSetId.value !== null &&
+  emojiRows.value.some(r => r.set_id === selectedSetId.value && r.prompt))
+const generating = computed(() => starting.value || batchPreparing.value || !!busyKey.value || !!uploadingKey.value ||
+  !!deletingKey.value || selectedGeneratingCount.value > 0 || !!selectedTask.value)
+const imageProgressVisible = computed(() => !!selectedTask.value && selectedTask.value !== batch.value)
+const imageProgressText = computed(() => selectedTask.value?.progress?.stage || '等待生成')
+const hasMissing = computed(() => selectedCharHasPrompts.value && emojiKeys.value.some(key => !rowFor(selectedCharId.value, key)?.image_path))
 
-async function loadOverview() {
+async function loadOverview(initial) {
+  const sequence = ++overviewSequence
   try {
-    const d = await api.getEmojiOverview()
+    const d = initial || await api.getEmojiOverview()
+    if (!show.value || sequence !== overviewSequence) return
     emojiRows.value = d.emojis || []
     emojiSets.value = d.sets || []
     if (selectedCharId.value === null && d.characters?.length) {
@@ -790,51 +744,51 @@ async function toggleStyleMode() {
     styleModeSaving.value = false
   }
 }
-/** 一键生成：先创造 prompt，再立即提交 ComfyUI 生成图片 */
-async function generateAll() {
-  if (selectedCharId.value === null || generating.value) return
-  const charId = selectedCharId.value
-  const setId = selectedSetId.value
-  const scene = outfitScene.value
-  const styleText = style.value.trim()
-  starting.value = true
-  try {
-    const missingOutfitPolicy = await confirmStandingOutfits(() => api.preflightEmojiOutfits([charId], scene))
-    if (missingOutfitPolicy === null) return
-    promptPendingCharIds.value.push(charId)
-    const p = await api.generateEmojiPrompts([charId], styleText, setId, { outfitScene: scene, missingOutfitPolicy })
-    const result = p?.results?.[0]
-    if (!result?.ok) throw new Error(result?.error || p?.error || '提示词生成失败')
-    // 角色原本没有配置单时，后端会自动建默认单并启用，这里同步编辑目标
-    const newSetId = p?.results?.[0]?.set_id
-    if (newSetId && selectedCharId.value === charId && selectedSetId.value === setId) selectedSetId.value = newSetId
-    promptPendingCharIds.value = promptPendingCharIds.value.filter(id => id !== charId)
-    await api.generateEmojiImages([charId], [], artist.value, false, newSetId)
-    await loadOverview()
-    if (generatingRowsCount.value > 0) startPolling()
-    toast?.('表情包已开始生成', 'success')
-  } catch (err) {
-    toast?.('生成表情包失败: ' + err.message, 'error')
-  } finally {
-    starting.value = false
-    promptPendingCharIds.value = promptPendingCharIds.value.filter(id => id !== charId)
-  }
+async function submitTask(body) {
+  const result = await api.startEmojiTask(body)
+  if (!result.task_id) throw new Error(result.error || '提交失败')
+  toast?.('表情包已转入后台任务', 'info')
+  void tasks.refresh()
+  if (!show.value) return
+  const group = result.groups?.find(g => g.characterId === selectedCharId.value)
+  if (group && selectedSetId.value == null) selectedSetId.value = group.setId
+  await loadOverview()
 }
 
-/** 重新生成：跳过提示词提炼，直接用现有提示词重画全部表情图片 */
-async function regenerateAllImages() {
-  if (selectedCharId.value === null || generating.value) return
-  const charId = selectedCharId.value
-  try {
-    const d = await api.generateEmojiImages([charId], [], artist.value, true, selectedSetId.value)
-    if (d.error) throw new Error(d.error)
-    await loadOverview()
-    if (generatingRowsCount.value > 0) startPolling()
-    if (d.count > 0) toast?.(`已开始重新生成 ${d.count} 张表情图片`, 'success')
-    else toast?.('没有可重新生成的表情，请先「完全重做」提炼提示词', 'info')
-  } catch (err) {
-    toast?.('重新生成失败: ' + err.message, 'error')
+async function submitGeneration(ids, scene, styleText, setId, onlyMissing = false) {
+  const input = { character_ids: ids, set_id: setId, outfitScene: scene, style: styleText, artist: artist.value, onlyMissing }
+  showBatchDialog.value = false
+  // 默认外观始终可用。非默认服装只在确实缺少时等待选择，预检期间离页不丢弃可直接提交的任务。
+  if (scene !== 'work') {
+    const inspection = await api.preflightEmojiOutfits(ids, scene)
+    if (inspection.missingCharacters.length) {
+      if (!show.value || (!batchPreparing.value && selectedCharId.value !== ids[0])) {
+        toast?.('需要先选择缺失服装的处理方式，表情包尚未提交', 'warning')
+        return
+      }
+      input.missingOutfitPolicy = await confirmStandingOutfits(() => inspection)
+      if (input.missingOutfitPolicy === null) return
+    }
   }
+  await submitTask(input)
+}
+
+async function generateAll(onlyMissing = false) {
+  if (!selectedCharId.value || generating.value) return
+  starting.value = true
+  try {
+    await submitGeneration([selectedCharId.value], outfitScene.value, style.value.trim(), selectedSetId.value, onlyMissing === true)
+  } catch (err) { toast?.('生成表情包失败：' + err.message, 'error') }
+  finally { starting.value = false }
+}
+
+async function regenerateAllImages() {
+  if (!selectedCharId.value || generating.value) return
+  starting.value = true
+  try {
+    await submitTask({ mode: 'redraw', character_ids: [selectedCharId.value], set_id: selectedSetId.value, artist: artist.value })
+  } catch (err) { toast?.('重新生成失败：' + err.message, 'error') }
+  finally { starting.value = false }
 }
 
 function openBatchDialog() {
@@ -856,123 +810,35 @@ function onBatchTrigger() {
   else openBatchDialog()
 }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+async function changeBatch(command) {
+  if (!batch.value || batchChanging.value) return
+  batchChanging.value = true
+  try {
+    await api.controlEmojiTask(batch.value, command)
+    await tasks.refresh()
+  } catch (err) { toast?.(err.message, 'error') }
+  finally { batchChanging.value = false }
 }
+function pauseBatch() { return changeBatch('pause') }
+function resumeBatch() { return changeBatch('resume') }
 
-function pauseBatch() {
-  if (!batchRunning.value || batchPaused.value) return
-  batchPaused.value = true
-  toast?.('已暂停，当前角色完成后停止', 'info')
-}
-
-function resumeBatch() {
-  if (!batchRunning.value || !batchPaused.value) return
-  batchPaused.value = false
-  toast?.('继续全部生成', 'success')
-}
-
-async function waitBatchResume() {
-  while (batchRunning.value && batchPaused.value) await sleep(300)
-}
-
-/** 串行关键：等当前角色全部表情图落定（无 generating 行）再进入下一个角色；关闭弹窗可提前中止 */
-async function waitForCharImages(charId) {
-  while (batchRunning.value) {
-    await loadOverview()
-    if (!emojiRows.value.some(r => r.character_id === charId && r.status === 'generating')) return true
-    await sleep(2000)
-  }
-  return false
-}
-
-/** 全部生成：严格串行——一个角色 prompt + 全部图片完成后，才开始下一个角色 */
 async function startBatchGenerate() {
-  if (batchRunning.value || generating.value) return
-  const chars = [...props.characters]
-  if (chars.length === 0) return
-  const scene = batchOutfitScene.value
-  const styleText = batchStyle.value.trim()
-  let missingOutfitPolicy
+  if (batchRunning.value || batchPreparing.value || !props.characters.length) return
   batchPreparing.value = true
   try {
-    missingOutfitPolicy = await confirmStandingOutfits(() => api.preflightEmojiOutfits(chars.map(c => c.id), scene))
-    if (missingOutfitPolicy === null) return
-  } catch (err) {
-    toast?.('检查所选服装失败: ' + err.message, 'error')
-    return
-  } finally { batchPreparing.value = false }
-  showBatchDialog.value = false
-  batchRunning.value = true
-  batchPaused.value = false
-  batchCompleted.value = 0
-  let okCount = 0
-  try {
-    for (let i = 0; i < chars.length; i++) {
-      if (!batchRunning.value) return
-      if (batchPaused.value) {
-        await waitBatchResume()
-        if (!batchRunning.value) return
-      }
-      batchIndex.value = i
-      const c = chars[i]
-      const name = c.display_name || c.name || `角色 #${c.id}`
-      try {
-        promptPendingCharIds.value.push(c.id)
-        const p = await api.generateEmojiPrompts([c.id], styleText, null, { outfitScene: scene, missingOutfitPolicy })
-        const result = p?.results?.[0]
-        if (!result?.ok) throw new Error(result?.error || p?.error || '提示词生成失败')
-        promptPendingCharIds.value = promptPendingCharIds.value.filter(id => id !== c.id)
-        if (batchPaused.value) {
-          await waitBatchResume()
-          if (!batchRunning.value) return
-        }
-        const g = await api.generateEmojiImages([c.id], [], artist.value, false, result.set_id)
-        if (g?.error) throw new Error(g.error)
-        if (batchPaused.value) {
-          await waitBatchResume()
-          if (!batchRunning.value) return
-        }
-        const finished = await waitForCharImages(c.id)
-        if (!finished) return
-        okCount++
-        batchCompleted.value = okCount
-      } catch (err) {
-        promptPendingCharIds.value = promptPendingCharIds.value.filter(id => id !== c.id)
-        toast?.(`「${name}」生成失败: ${err.message}`, 'error')
-      }
-      await loadOverview()
-    }
-    if (batchRunning.value && okCount > 0) {
-      toast?.(`已为 ${okCount}/${chars.length} 个角色完成表情包生成`, 'success')
-    }
-  } finally {
-    batchRunning.value = false
-    batchPaused.value = false
-    batchCompleted.value = 0
-    promptPendingCharIds.value = []
-  }
+    await submitGeneration(props.characters.map(c => c.id), batchOutfitScene.value, batchStyle.value.trim(), null)
+  } catch (err) { toast?.('批量生成失败：' + err.message, 'error') }
+  finally { batchPreparing.value = false }
 }
 
 async function generateOneImage(charId, key) {
-  if (batchRunning.value) return
-  const row = rowFor(charId, key)
-  if (!row?.prompt) {
-    toast?.('请先生成 prompt', 'info')
-    return
-  }
+  if (generating.value) return
+  if (!rowFor(charId, key)?.prompt) { toast?.('请先生成提示词', 'info'); return }
   busyKey.value = charId + ':' + key
   try {
-    const d = await api.regenerateEmojiImage(charId, key, artist.value, selectedSetId.value)
-    if (d.error) throw new Error(d.error)
-    if (d.ok) toast?.(`「${key}」图片已生成`, 'success')
-    else toast?.(d.error || '生成失败', 'error')
-    await loadOverview()
-  } catch (err) {
-    toast?.('生成失败: ' + err.message, 'error')
-  } finally {
-    busyKey.value = ''
-  }
+    await submitTask({ mode: 'redraw', character_ids: [charId], keys: [key], artist: artist.value, set_id: selectedSetId.value })
+  } catch (err) { toast?.('生成失败：' + err.message, 'error') }
+  finally { busyKey.value = '' }
 }
 
 function readFileAsDataURL(file) {
@@ -985,8 +851,8 @@ function readFileAsDataURL(file) {
 }
 
 function openUpload(charId, key) {
-  if (batchRunning.value || starting.value || busyKey.value || uploadingKey.value || isGenerating(charId, key)) return
-  pendingUpload.value = { charId, key }
+  if (selectedTask.value || starting.value || busyKey.value || uploadingKey.value || isGenerating(charId, key)) return
+  pendingUpload.value = { charId, key, setId: selectedSetId.value }
   uploadInputRef.value?.click()
 }
 
@@ -1014,7 +880,7 @@ async function onUploadFileChange(e) {
   const keyId = target.charId + ':' + target.key
   uploadingKey.value = keyId
   try {
-    const d = await api.uploadEmojiImage(target.charId, target.key, base64, selectedSetId.value)
+    const d = await api.uploadEmojiImage(target.charId, target.key, base64, target.setId)
     if (d.error) throw new Error(d.error)
     toast?.(`「${target.key}」图片已上传`, 'success')
     await loadOverview()
@@ -1027,14 +893,15 @@ async function onUploadFileChange(e) {
 
 async function removeEmoji(charId, key) {
   const keyId = charId + ':' + key
-  if (batchRunning.value || deletingKey.value || busyKey.value || uploadingKey.value) return
+  const setId = selectedSetId.value
+  if (selectedTask.value || deletingKey.value || busyKey.value || uploadingKey.value) return
   const confirmed = confirmFn
     ? await confirmFn({ title: '清空表情图片', message: `确定清空「${key}」的图片吗？`, okText: '清空', danger: true })
     : window.confirm(`确定清空「${key}」的图片吗？`)
   if (!confirmed) return
   deletingKey.value = keyId
   try {
-    const d = await api.deleteEmoji(charId, key, selectedSetId.value)
+    const d = await api.deleteEmoji(charId, key, setId)
     if (d.error) throw new Error(d.error)
     await loadOverview()
     toast?.(`「${key}」图片已清空`, 'success')
@@ -1085,42 +952,12 @@ async function saveAdvancedSettings() {
   }
 }
 
-function startScanTips() {
-  if (scanTipTimer) return
-  scanTipIndex.value = 0
-  let idx = 0
-  scanTipTimer = setInterval(() => {
-    idx = (idx + 1) % scanTips.length
-    scanTipIndex.value = idx
-  }, 2200)
-}
-
-function stopScanTips() {
-  if (scanTipTimer) {
-    clearInterval(scanTipTimer)
-    scanTipTimer = null
-  }
-}
-
-function startPolling() {
-  stopPolling()
-  pollTimer = setInterval(async () => {
-    await loadOverview()
-    if (generatingRowsCount.value === 0) stopPolling()
-  }, 2500)
-}
-
-function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-watch(starting, (active) => {
-  if (active) startScanTips()
-  else stopScanTips()
-}, { immediate: true })
+// 关闭后不再订阅组内数据；任务的调度、暂停和进度完全由服务端负责。
+watch(() => tasks.tasks.filter(t => t.action === 'emoji').map(t => t.id + ':' + t.revision).join(','), () => {
+  if (!show.value) return
+  clearTimeout(overviewTimer)
+  overviewTimer = setTimeout(loadOverview, 250)
+})
 
 watch(isMobile, (mobile) => {
   if (!mobile) charPickerOpen.value = false
@@ -1132,18 +969,15 @@ watch(selectedCharId, () => { if (!batchPreparing.value) chooseOutfitPolicy(); e
 watch(selectedSetId, () => { setCreating.value = false; setRenaming.value = false })
 
 onMounted(async () => {
-  if (props.characters.length > 0) selectedCharId.value = props.characters[0].id
+  if (!selectedCharId.value && props.characters.length) selectedCharId.value = props.characters[0].id
   loadCategories()
-  await loadOverview()
-  if (generatingRowsCount.value > 0) startPolling()
+  await loadOverview(props.initialOverview)
 })
 
 onBeforeUnmount(() => {
-  batchRunning.value = false
-  batchPaused.value = false
-  batchCompleted.value = 0
-  stopPolling()
-  stopScanTips()
+  show.value = false
+  clearTimeout(overviewTimer)
+  ++overviewSequence
 })
 </script>
 
@@ -1158,69 +992,9 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* ── 生成 prompt 时全局扫描遮罩（招募同款）── */
-.emoji-gen-overlay {
-  position: absolute; inset: 0; z-index: 20;
-  background: var(--glass-bg);
-  border-radius: 14px;
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden;
-}
-.emoji-gen-line {
-  position: absolute; left: 12%; right: 12%; height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.3), var(--accent), rgba(var(--accent-rgb), 0.3), transparent);
-  animation: emoji-gen-sweep 2.2s ease-in-out infinite;
-  box-shadow: 0 0 26px rgba(var(--accent-rgb), 0.55), 0 0 8px rgba(var(--accent-rgb), 0.25);
-  z-index: 2; pointer-events: none;
-}
-@keyframes emoji-gen-sweep {
-  0%   { top: 8%; opacity: 0.15; }
-  25%  { top: 92%; opacity: 1; }
-  50%  { top: 92%; opacity: 0.15; }
-  75%  { top: 8%; opacity: 1; }
-  100% { top: 8%; opacity: 0.15; }
-}
-.emoji-gen-glow {
-  position: absolute; left: 20%; right: 20%; height: 70px;
-  background: radial-gradient(ellipse at center, rgba(var(--accent-rgb), 0.13) 0%, rgba(var(--accent-rgb), 0.04) 40%, transparent 70%);
-  animation: emoji-gen-glow-follow 2.2s ease-in-out infinite;
-  z-index: 1; pointer-events: none; filter: blur(8px);
-}
-@keyframes emoji-gen-glow-follow {
-  0%   { top: 6%; opacity: 0.2; }
-  25%  { top: 72%; opacity: 0.9; }
-  50%  { top: 72%; opacity: 0.2; }
-  75%  { top: 6%; opacity: 0.9; }
-  100% { top: 6%; opacity: 0.2; }
-}
-.emoji-gen-content {
-  position: relative; z-index: 3;
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  padding: 24px 20px; text-align: center;
-}
-.emoji-gen-label {
-  font-size: 14px; font-weight: 700; color: var(--accent);
-  animation: emoji-gen-label-pulse 1.4s ease-in-out infinite;
-}
-@keyframes emoji-gen-label-pulse {
-  0%, 100% { opacity: 0.5; }
-  50%      { opacity: 1; }
-}
-.emoji-gen-phrase {
-  position: relative; min-height: 22px; width: 100%;
-  display: flex; align-items: center; justify-content: center;
-}
-.emoji-gen-phrase p {
-  margin: 0; font-size: 0.85rem; color: var(--text-secondary); white-space: nowrap;
-}
-.emoji-gen-phrase-enter-active, .emoji-gen-phrase-leave-active {
-  transition: all 0.45s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.emoji-gen-phrase-leave-to {
-  transform: translateY(-14px); opacity: 0;
-}
-.emoji-gen-phrase-enter-from {
-  transform: translateY(14px); opacity: 0;
+/* 扫光期间，卡片和角标已包含在背景快照中。 */
+:root:active-view-transition-type(scan-frozen) .emoji-body :is(.emoji-spinner, .emoji-gen-badge, .emoji-char-progress.generating i) {
+  animation-play-state: paused;
 }
 .emoji-left {
   width: 230px;

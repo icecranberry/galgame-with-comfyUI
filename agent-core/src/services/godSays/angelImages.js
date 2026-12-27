@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import { startBackgroundTask } from '../imageEditTasks.js';
 import { buildCharacterPersona, buildCharacterAppearanceSection, splitAppearanceSection, extractEditableAppearanceBody } from '../characterPersona.js';
 import { buildSceneOutfitRequest, normalizeDesignScenes, parseSceneOutfitDesign } from '../sceneOutfitPrompt.js';
 import { resolveClothingTags, buildClothingAppearanceMessages, parseClothingAppearance } from '../clothingLibrary.js';
@@ -93,13 +94,21 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
     }
     const active = db.prepare("SELECT * FROM god_angel_image_jobs WHERE kind=? AND status='running'").get(kind);
     if (active) {
+      if (kind === 'avatar') {
+        const current = parseJson(active.request_json, {});
+        if (current.requirement !== request.requirement || current.mode !== request.mode) {
+          throw Object.assign(new Error('已有其他头像请求正在生成，请稍后再试'), { status: 409 });
+        }
+      }
       if (kind === 'standing' && parseJson(active.request_json, {}).scene !== request.scene) throw Object.assign(new Error('其他服装形象正在生成，请稍候'), { status: 409 });
       return publicJob(active);
     }
     const id = randomUUID();
     db.prepare('INSERT INTO god_angel_image_jobs(id,kind,request_json,created_at) VALUES (?,?,?,?)').run(id, kind, JSON.stringify(request), repo.timestamp());
     const environment = promptEnvironment(kind); const imageSettings = { ...settings() };
-    setImmediate(() => { void run(id, kind, request, angel, environment, imageSettings); });
+    const card = kind === 'avatar' ? startBackgroundTask({ action: 'avatar', durable: true,
+      meta: { characterId: 'angel', characterName: angel.display_name, jobId: id, expected: angel.avatar_path || null } }) : null;
+    setImmediate(() => { void run(id, kind, request, angel, environment, imageSettings, card); });
     return get(id);
   }
   async function produce(id, kind, request, angel, environment, imageSettings, signal) {
@@ -145,7 +154,7 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
       throw error;
     }
   }
-  async function run(id, kind, request, angel, environment, imageSettings) {
+  async function run(id, kind, request, angel, environment, imageSettings, card) {
     const signal = AbortSignal.timeout(600000);
     try {
       let result;
@@ -173,11 +182,13 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
         result = { success: true, outfits, completed };
       } else result = await produce(id, kind, request, angel, environment, imageSettings, signal);
       db.prepare("UPDATE god_angel_image_jobs SET status='done',result_json=?,finished_at=? WHERE id=?").run(JSON.stringify(result), repo.timestamp(), id);
+      card?.succeed({ imageUrl: result.images[0].url });
     } catch (error) {
       db.prepare("UPDATE god_angel_image_jobs SET status='failed',error=?,finished_at=? WHERE id=?").run(signal.aborted ? '这次绘制耗时过长，已经停止，请稍后重试。' : error.message, repo.timestamp(), id);
+      card?.fail(error);
     }
   }
-  async function upload(kind, base64, scene = 'work') {
+  async function upload(kind, base64, scene = 'work', expected) {
     if (!['avatar', 'standing'].includes(kind)) throw bad('图片类型无效');
     if (!validAngelScene(scene)) throw bad('服装场景无效');
     if (db.prepare("SELECT id FROM god_angel_image_jobs WHERE (kind=? OR (?='standing' AND kind='outfits')) AND status='running'").get(kind, kind)) throw Object.assign(new Error('该图片正在生成，请稍后再修改'), { status: 409 });
@@ -191,6 +202,9 @@ export function createAngelImageService(repo, { describe, render, promptEnvironm
       buffer = await sharp(Buffer.from(match[2], 'base64'), { limitInputPixels: 32000000 }).rotate()
         .resize(kind === 'avatar' ? { width: 512, height: 512, fit: 'cover' } : { width: 1536, height: 3072, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
     } catch { throw bad('无法读取这张图片，请选择有效的 PNG、JPEG 或 WebP'); }
+    if (kind === 'avatar' && expected !== undefined && (repo.ensureAngel().avatar_path || null) !== expected) {
+      throw Object.assign(new Error('头像已经更换，请重新选择图片'), { status: 409 });
+    }
     const url = save(categories[kind], `god_${kind}_${randomUUID()}.png`, `data:image/png;base64,${buffer.toString('base64')}`);
     try { db.transaction(() => { if (kind === 'standing') writeAngelStanding(db, scene, url); else db.prepare(`UPDATE god_angel SET ${column}=? WHERE id=1`).run(url); })(); }
     catch (error) { remove(url); throw error; }

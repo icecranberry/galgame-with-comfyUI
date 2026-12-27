@@ -107,8 +107,11 @@ Alex (Rainy Season), brown hair, blue eyes, white shirt' WHERE id=2;
           { role: 'system', content: '<rag_memories>昨天约好一起听雨。</rag_memories>' },
           ...(prompt ? [{ role: 'system', content: prompt }] : []),
           { role: 'user', content: text },
-        ], { featureId: channel + '.reply', label: '本机试装' });
+        ], { featureId: channel + '.reply', modContext: turn, label: '本机试装' });
+        const stage = { ...turn, featureId: channel + '.reply', text: answer };
+        notifyCode('chat.draft', stage);
         const rawId = addMessage.run(turn.conversationId, 'assistant', answer).lastInsertRowid;
+        notifyCode('chat.final', { ...stage, rawId });
         notifyCode('chat.saved', { ...turn, rawId, text: answer, userMessage: text, userRawId: turn.turnId, modBlock: prompt,
           ...(group ? { partial: false, trigger: 'user', speakerLines: [
             { characterId: 1, text: '阿澈，一起听雨吗？' }, { characterId: 2, text: '好呀。' },

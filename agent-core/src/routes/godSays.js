@@ -130,7 +130,7 @@ router.get('/angel/image-jobs/:id', (req, res) => {
   if (!job) return res.status(404).json({ error: '图片任务不存在' });
   res.json(job);
 });
-router.post('/angel/avatar', (req, res, next) => { getGodRuntime().images.upload('avatar', req.body?.base64).then(angel => res.json(angel)).catch(next); });
+router.post('/angel/avatar', (req, res, next) => { getGodRuntime().images.upload('avatar', req.body?.base64, 'work', req.body?.expected).then(angel => res.json(angel)).catch(next); });
 router.post('/angel/standing', (req, res, next) => { getGodRuntime().images.upload('standing', req.body?.base64, req.body?.scene).then(angel => res.json(angel)).catch(next); });
 router.delete('/angel/standing', (req, res, next) => { getGodRuntime().images.upload('standing', null, req.query.scene).then(angel => res.json(angel)).catch(next); });
 router.post('/angel/clothing-draft', (req, res, next) => { getGodRuntime().images.clothingDraft(req.body).then(result => res.json(result)).catch(next); });

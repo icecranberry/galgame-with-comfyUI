@@ -11,7 +11,7 @@ import { drawBackReflection } from './backPrint.js'
 import { drawEditionFoilEdge } from './editionBackDie.js'
 import { clipKiraSweep, drawKiraSlash, drawKiraStar } from './kiraFoil.js'
 import { clamp, ease, TAU } from './materials.js'
-import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, restingLidNormal, compactArenaFrame, compactArenaSlots, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY } from './table.js'
+import { arenaSlots, arenaCardCorners, arenaCardSilhouette, arenaSlotFoot, previewCardLift, restingLidNormal, compactArenaFrame, compactArenaSlots, homePreviewFrame, matchup, openingArenaLineup, royalePlaqueY, arenaFrame } from './table.js'
 import { arenaPlaques, drawPaperPlaque, plaqueClearance } from './arenaPlaques.js'
 import { arenaGroundSize, arenaGroundLayout, arenaGroundBlend, arenaGroundHeight, arenaGroundSurface, arenaGroundPoint, arenaGroundOutline, paintArenaGround } from './arenaGround.js'
 import { dropIn, flightEnd, exchangeEnd, exhibitTracks, flyOut } from './exhibitMotion.js'
@@ -1208,7 +1208,7 @@ export function paperStage(canvas, prints, touchStage) {
           .map(key => [key, from[key] + (slot[key] - from[key]) * groundProgress])) }
       })
       const bounds = homePreview ? homePreviewFrame(seats.length, portraitPreview)
-        : arenaFocus ? compactArenaFrame(seats.length, portrait, !arenaPreview) : { width: 9.3, height: 5.32 }
+        : arenaFocus ? compactArenaFrame(seats.length, portrait, !arenaPreview) : arenaFrame
       const unit = Math.min(w / bounds.width, h / bounds.height)
       const frame = strike?.clock.frame, e = strike?.event, progress = frame?.t ?? 1
       const flightBounds = arenaFlightBounds(w, h, unit, battleViewport)
@@ -1292,7 +1292,8 @@ export function paperStage(canvas, prints, touchStage) {
           c.restore()
         }
       }
-      const anchored = !arenaPreview && (seats.length > 2 || (arenaFocus && portrait))
+      // Desktop duels also need silhouettes for the screen-space matchup.
+      const anchored = !arenaPreview && (!arenaFocus || seats.length > 2 || portrait)
       const cameraTransform = anchored && c.getTransform()
       function cardSilhouette(matrix, cw, ch, depth) {
         return arenaCardSilhouette(arenaCardCorners.map(([sx, sy]) => {
@@ -1465,7 +1466,7 @@ export function paperStage(canvas, prints, touchStage) {
         if (plate) drawPaperPlaque(c, plate, x, y + ch / 2 + unit * plaqueClearance, unit)
         c.restore()
       }
-      if (!arenaFocus && !homePreview) {
+      if (arenaPreview && !arenaFocus && !homePreview) {
         const y = h / 2 - (ground ? 1.83 : seats.length > 6 ? royalePlaqueY : 0) * unit, tag = versus.top
         const badgeUnit = unit * (ground ? .8 : seats.length > 6 ? .67 : 1)
         c.textAlign = 'center'

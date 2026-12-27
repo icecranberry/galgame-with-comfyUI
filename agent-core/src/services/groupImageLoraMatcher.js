@@ -1,4 +1,7 @@
 import { getDb } from '../db/index.js';
+import { parseCharacterLoras } from './characterImageOpts.js';
+
+export { parseCharacterLoras };
 
 function normalizeEnglishName(value) {
   const tokens = String(value || '')
@@ -6,25 +9,6 @@ function normalizeEnglishName(value) {
     .toLowerCase()
     .match(/[a-z0-9]+/g);
   return tokens ? tokens.join(' ') : '';
-}
-
-export function parseCharacterLoras(character) {
-  if (!character?.loras) return [];
-  try {
-    const parsed = typeof character.loras === 'string'
-      ? JSON.parse(character.loras)
-      : character.loras;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(lora => lora?.path && typeof lora.path === 'string')
-      .map(lora => ({
-        path: lora.path,
-        weight: typeof lora.weight === 'number' ? lora.weight : 0.6,
-        triggerWord: lora.triggerWord || '',
-      }));
-  } catch {
-    return [];
-  }
 }
 
 export function appendGroupImageSpeakerName(prompt, speaker) {

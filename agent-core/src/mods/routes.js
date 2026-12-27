@@ -75,6 +75,8 @@ export function createModRouter(getManager, getTools = () => null, getCode = () 
   }
   router.get('/code', (_req, res) => res.json(codeView() ?? { entries: [], refused: [], order: [] }));
   router.get('/code/layouts', (_req, res) => res.json(code().layouts()));
+  router.get('/code/services/:id', (req, res) => res.json(code().manage(req.params.id)));
+  router.post('/code/services/:id', (req, res) => res.json(code().manage(req.params.id, req.body)));
   router.get('/code/review/:id', (req, res) => res.json(code().inspect(req.params.id)));
   router.post('/github/discover', async (req, res, next) => {
     try { res.json(await workshop.discover(req.body?.page, req.body?.refresh === true)); }

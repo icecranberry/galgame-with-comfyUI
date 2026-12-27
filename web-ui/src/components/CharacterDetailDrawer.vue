@@ -90,29 +90,31 @@
           <div class="dr-body" :class="{ 'dr-body-scanning': scanActive }">
             <!-- 扫描特效遮罩（酒馆同款）-->
             <div v-if="scanVisible" class="dr-scan-overlay">
-              <div class="dr-scan-line"></div>
-              <div class="dr-scan-glow"></div>
-              <div class="dr-scan-content">
-                <div class="dr-scan-icon">
-                  <svg viewBox="0 0 80 80" class="dr-scan-ring">
-                    <circle cx="40" cy="40" r="34" fill="none" stroke="rgba(var(--accent-rgb),0.12)" stroke-width="2.5" />
-                    <circle
-cx="40" cy="40" r="34" fill="none" stroke="var(--accent)"
-                      stroke-width="2.5" stroke-linecap="round"
-                      stroke-dasharray="214"
-                      :stroke-dashoffset="214 * (1 - scanProgress / 100)"
-                      class="dr-scan-ring-fill"
-                    />
-                  </svg>
-                  <div class="dr-scan-pct">{{ scanProgress }}%</div>
+              <GenerationScanLayer>
+                <div class="dr-scan-line"></div>
+                <div class="dr-scan-glow"></div>
+                <div class="dr-scan-content">
+                  <div class="dr-scan-icon">
+                    <svg viewBox="0 0 80 80" class="dr-scan-ring">
+                      <circle cx="40" cy="40" r="34" fill="none" stroke="rgba(var(--accent-rgb),0.12)" stroke-width="2.5" />
+                      <circle
+                        cx="40" cy="40" r="34" fill="none" stroke="var(--accent)"
+                        stroke-width="2.5" stroke-linecap="round"
+                        stroke-dasharray="214"
+                        :stroke-dashoffset="214 * (1 - scanProgress / 100)"
+                        class="dr-scan-ring-fill"
+                      />
+                    </svg>
+                    <div class="dr-scan-pct">{{ scanProgress }}%</div>
+                  </div>
+                  <div class="dr-scan-label">{{ scanLabel }}</div>
+                  <div class="dr-scan-phrase">
+                    <Transition name="phrase" mode="out-in">
+                      <p :key="currentScanTip">{{ scanTips[currentScanTip] }}</p>
+                    </Transition>
+                  </div>
                 </div>
-                <div class="dr-scan-label">{{ scanLabel }}</div>
-                <div class="dr-scan-phrase">
-                  <Transition name="phrase" mode="out-in">
-                    <p :key="currentScanTip">{{ scanTips[currentScanTip] }}</p>
-                  </Transition>
-                </div>
-              </div>
+              </GenerationScanLayer>
             </div>
 
             <!-- 加载骨架 -->
@@ -204,6 +206,7 @@ cx="40" cy="40" r="34" fill="none" stroke="var(--accent)"
 </template>
 
 <script setup lang="ts">
+import GenerationScanLayer from './GenerationScanLayer.vue'
 import { computed, nextTick, ref, reactive, inject, watch, onUnmounted } from 'vue'
 import { useTooltip } from '../composables/useTooltip.js'
 import { updateScheduleActivity } from '../api/index.js'
@@ -520,7 +523,7 @@ onUnmounted(() => {
 
 /* ── 扫描线（酒馆同款）── */
 .dr-scan-line {
-  position: absolute;
+  position: absolute; top: 8%;
   left: 12%; right: 12%;
   height: 2px;
   background: linear-gradient(90deg,
@@ -537,17 +540,17 @@ onUnmounted(() => {
 }
 
 @keyframes dr-scan-sweep {
-  0%   { top: 8%;  opacity: 0.15; }
-  22%  { top: 92%; opacity: 1; }
-  44%  { top: 92%; opacity: 0.15; }
-  66%  { top: 8%;  opacity: 1; }
-  88%  { top: 8%;  opacity: 0.15; }
-  100% { top: 8%;  opacity: 0.15; }
+  0%   { transform: translateY(0);  opacity: 0.15; }
+  22%  { transform: translateY(84cqh); opacity: 1; }
+  44%  { transform: translateY(84cqh); opacity: 0.15; }
+  66%  { transform: translateY(0);  opacity: 1; }
+  88%  { transform: translateY(0);  opacity: 0.15; }
+  100% { transform: translateY(0);  opacity: 0.15; }
 }
 
 /* ── 扫描光晕 ── */
 .dr-scan-glow {
-  position: absolute;
+  position: absolute; top: 6%;
   left: 20%; right: 20%;
   height: 60px;
   background: radial-gradient(ellipse at center,
@@ -562,12 +565,12 @@ onUnmounted(() => {
 }
 
 @keyframes dr-glow-follow {
-  0%   { top: 6%;  opacity: 0.2; }
-  22%  { top: 72%; opacity: 0.9; }
-  44%  { top: 72%; opacity: 0.2; }
-  66%  { top: 6%;  opacity: 0.9; }
-  88%  { top: 6%;  opacity: 0.2; }
-  100% { top: 6%;  opacity: 0.2; }
+  0%   { transform: translateY(0);  opacity: 0.2; }
+  22%  { transform: translateY(66cqh); opacity: 0.9; }
+  44%  { transform: translateY(66cqh); opacity: 0.2; }
+  66%  { transform: translateY(0);  opacity: 0.9; }
+  88%  { transform: translateY(0);  opacity: 0.2; }
+  100% { transform: translateY(0);  opacity: 0.2; }
 }
 
 /* ── 扫描文字内容区 ── */

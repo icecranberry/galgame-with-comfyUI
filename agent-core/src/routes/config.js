@@ -1,4 +1,5 @@
 import { validateNovelaiUrl } from '../services/novelaiClient.js';
+import { userAvatarVersion } from '../services/imageCandidates.js';
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -677,21 +678,13 @@ router.put('/user', (req, res) => {
 
 // GET /api/config/user-avatar — 获取用户头像路径
 router.get('/user-avatar', (req, res) => {
-  const __filename = fileURLToPath(import.meta.url);
-  const projectRoot = path.dirname(path.dirname(path.dirname(__filename)));
-  const avatarDir = path.join(projectRoot, 'data', 'avatars');
-  const userAvatarPath = path.join(avatarDir, 'user_avatar.png');
-  if (fs.existsSync(userAvatarPath)) {
-    const mtime = fs.statSync(userAvatarPath).mtimeMs;
-    res.json({ avatar_path: `/avatars/user_avatar.png?v=${mtime}` });
-  } else {
-    res.json({ avatar_path: null });
-  }
+  res.json({ avatar_path: userAvatarVersion() });
 });
 
 // POST /api/config/user-avatar — 上传用户头像（base64）
 router.post('/user-avatar', (req, res) => {
-  const { base64 } = req.body;
+  const { base64, expected } = req.body;
+  if (expected !== undefined && expected !== userAvatarVersion()) return res.status(409).json({ error: '头像已经更换，请重新选择图片' });
   const __filename = fileURLToPath(import.meta.url);
   const projectRoot = path.dirname(path.dirname(path.dirname(__filename)));
   const avatarDir = path.join(projectRoot, 'data', 'avatars');

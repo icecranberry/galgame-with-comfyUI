@@ -161,7 +161,7 @@ ${formatExample}
   const raw = await chatSync(msgs, {
     temperature: 0.4,
     response_format: { type: 'json_object' },
-    featureId: 'schedule.update', label: `约定改日程:${character.display_name}`,
+    featureId: 'schedule.update', modContext: { characterId: character.id }, label: `约定改日程:${character.display_name}`,
   });
 
   // 容错：提取第一个 JSON 对象

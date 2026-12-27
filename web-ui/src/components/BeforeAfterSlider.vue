@@ -61,7 +61,7 @@ const props = defineProps({
   /**
    * 高度上限口径：
    * - 'viewport'（默认）：按视口高度的固定比例留白，尺寸只随视口变化，适合普通页面里的大图预览；
-   * - 'container'：额外按父容器**实际可用高度**收敛，用于窄屏整屏弹窗（卡片给定了确定高度），
+   * - 'container'：额外按父容器**实际可用高度**收敛，用于有高度约束的图片对比弹窗，
    *   否则图片会把底部按钮顶出屏幕、逼出滚动条。
    */
   fitMode: { type: String, default: 'viewport' },
@@ -91,14 +91,8 @@ let smoothTimer = 0
 
 // 展示高度上限（视口高度的占比）：宽度随图片比例自适应，高度受限，尽量大但不出弹窗/卡片
 const MAX_H_RATIO = 0.66
-// 窄屏断点：与样式表 @media (max-width: 767px) 保持一致
-const NARROW_QUERY = '(max-width: 767px)'
 let _ro = null
 let _maxW = 760  // 由 CSS 的 max-width 读回，保持单一来源
-
-function isNarrow() {
-  return window.matchMedia?.(NARROW_QUERY).matches ?? window.innerWidth <= 767
-}
 
 const zoomStyle = computed(() => ({
   transform: `translate3d(${tx.value}px, ${ty.value}px, 0) scale(${scale.value})`,
@@ -323,10 +317,10 @@ function fit() {
   const capW = Math.min(img.naturalWidth, parentW, _maxW)
 
   let capH = window.innerHeight * MAX_H_RATIO
-  if (props.fitMode === 'container' && isNarrow() && parent) {
-    // 窄屏弹窗给定了确定高度（卡片 100dvh + 预览区 flex:1），按真实剩余空间收敛
+  if (props.fitMode === 'container' && parent) {
+    // 扣除弹窗标题、操作栏和提示后，预览区在短屏上也能完整显示图片。
     const availH = parent.clientHeight - padY
-    if (availH > 80) capH = Math.min(capH, availH)
+    if (availH > 0) capH = Math.min(capH, availH)
   }
 
   let w = capW

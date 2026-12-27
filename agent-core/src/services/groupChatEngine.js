@@ -1,6 +1,6 @@
 import { getUserImageName } from './userSearch.js';
 import { resolveUserSticker } from '../db/userParticipation.js';
-import { notifyCode } from '../mods/codeBus.js';
+import { hasListener, notifyCode } from '../mods/codeBus.js';
 import { randomUUID } from 'node:crypto';
 import { chatModBlock, retainedModBlock } from '../mods/prompts.js';
 import { chatSplitPolicy, historyMask, sceneTime } from '../mods/codeBindings.js';
@@ -1229,9 +1229,13 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
     }
   };
 
+  const featureId = { user: 'group.reply', lull: 'group.lull', opening: 'group.opening' }[trigger] || 'group.idle';
+  const modTurn = { featureId, channel: 'group', conversationId, groupId: Number(groupId),
+    turnId: modTurnId, memberIds: group.members.map(m => Number(m.id)) };
+  let draft = hasListener('chat.draft') ? '' : null;
   try {
-    const featureId = { user: 'group.reply', lull: 'group.lull', opening: 'group.opening' }[trigger] || 'group.idle';
-    for await (const chunk of chatStream(msgs, { featureId, temperature: Math.max(0.5, Math.min(1.2, config.groupChat?.temperature ?? 0.7)), label: `群聊#${groupId}` })) {
+    for await (const chunk of chatStream(msgs, { featureId, modContext: modTurn, temperature: Math.max(0.5, Math.min(1.2, config.groupChat?.temperature ?? 0.7)), label: `群聊#${groupId}` })) {
+      if (draft !== null) draft += chunk;
       buffer += chunk;
       let nl;
       while ((nl = buffer.indexOf('\n')) >= 0) {
@@ -1275,7 +1279,9 @@ async function _runGroupRound(groupId, { trigger = 'user', userMessage = '', emi
   // ── 回填 raw 完整剧本 ──
   const rawContent = rawLines.filter(Boolean).join('\n');
   if (rawContent) {
+    if (draft !== null) notifyCode('chat.draft', { ...modTurn, text: draft, partial });
     db.prepare(`UPDATE raw_messages SET content = ? WHERE id = ?`).run(rawContent, rawId);
+    notifyCode('chat.final', { ...modTurn, rawId, text: rawContent, partial, speakerLines });
     lorebookTurn.commit();
     notifyCode('chat.saved', { channel: 'group', conversationId, groupId: Number(groupId),
       rawId, text: rawContent, partial, trigger, speakerLines, userMessage,

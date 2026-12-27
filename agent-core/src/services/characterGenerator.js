@@ -99,6 +99,7 @@ export async function runPersonaGeneration({
     return { ...result, charName: availableCharacterName(english), basePrompt: result.persona + '\n\n## 你的外观\n' + result.appearance, searchFound: true,
       emotionBaseline: '{"valence":0.5,"arousal":0.5,"dominance":0.5}' };
   }
+  options.onStage?.('register');
   const { messages, lorebook } = generationRequest({
     rules: CREATION_RULES, persona: result.persona, materials: [extraContext, result.searchContext].filter(Boolean).join('\n\n'),
     task: `请为${result.displayName}填写英文标识、外观与初始情绪，遵循本次设定「${description}」，只输出约定的 JSON 对象。`,

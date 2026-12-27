@@ -16,7 +16,7 @@ import { generateImageRaw } from '../services/imageSkill.js';
 import { IMAGE_SERVICE_UNAVAILABLE, IMAGE_SERVICE_UNAVAILABLE_CODE, isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { characterLoraActor } from '../services/characterLoraPrompt.js';
 import { matchCharactersInImagePrompt } from '../services/groupImageLoraMatcher.js';
-import { charArtistOverrideWithFallback } from '../services/characterImageOpts.js';
+import { charArtistOverrideWithFallback, enabledCharacterLoras } from '../services/characterImageOpts.js';
 import { buildCharacterPersona, ensureImagePromptIdentity } from '../services/characterPersona.js';
 import { getGodWorldContext } from '../services/godSays/worldContext.js';
 import { createCharacterTownLifeContext } from '../services/characterTownLifeContext.js';
@@ -557,9 +557,11 @@ async function generateMomentImages(character, imagePrompts, opts = {}) {
   const usedPrompts = [];
   try {
     // 构建 lora 参数：合并自身 + 对方们的 lora
-    let loraOpts = {};
-    const selfLoras = _parseCharLoras(character.loras);
-    const otherLoras = otherChars.flatMap(c => _parseCharLoras(c.loras));
+    const loraOpts = {
+      customWorkflow: opts.withUser || otherChars.length > 0 ? null : (character.custom_workflow || null),
+    };
+    const selfLoras = enabledCharacterLoras(character.loras);
+    const otherLoras = otherChars.flatMap(c => enabledCharacterLoras(c.loras));
     const allLoras = [...selfLoras, ...otherLoras];
     const seen = new Set();
     const uniqueLoras = allLoras.filter(l => {
@@ -569,11 +571,8 @@ async function generateMomentImages(character, imagePrompts, opts = {}) {
     });
 
     if (uniqueLoras.length > 0) {
-      loraOpts = {
-        customWorkflow: opts.withUser || otherChars.length > 0 ? null : (character.custom_workflow || null),
-        loras: uniqueLoras,
-        characterLoraActors: [character, ...otherChars].map(actor => characterLoraActor(actor, { required: true })),
-      };
+      loraOpts.loras = uniqueLoras;
+      loraOpts.characterLoraActors = [character, ...otherChars].map(actor => characterLoraActor(actor, { required: true }));
       console.log(`[moments] Lora: self=${selfLoras.length} others=${otherLoras.length} total=${uniqueLoras.length}`);
     }
 
@@ -1071,7 +1070,7 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
   }
   const includeLlmUsage = opts.includeLlmUsage === true;
   const result = await chatWithPreset(msgs, {
-    presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'moments.post', label: '发朋友圈助手',
+    presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'moments.post', modContext: { characterId: character.id }, label: '发朋友圈助手',
     returnMeta: includeLlmUsage,
     lorebook: {
       ...(withUser && { userName: getUserImageName() }),
@@ -1185,15 +1184,6 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
  * （帖主回评 / @ 点名回复 / 楼中楼回评共用 generateCharacterCommentReply，
  * prompt 结构与原实现保持一致，另带上首图画面描述）
  */
-
-function _parseCharLoras(raw) {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
-    try { return JSON.parse(raw) } catch { return [] }
-  }
-  return [];
-}
 
 /**
  * 特殊日程朋友圈（不走动机库）
@@ -1311,7 +1301,7 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
       temperature: 0.8,
       response_format: { type: 'json_object' },
       // 默认 low，单个已确认的场景只需一句正文和一张同框图。
-      featureId: 'moments.appointmentPost', label: '日程赴约朋友圈', presetPlacement: 'cache',
+      featureId: 'moments.appointmentPost', modContext: { characterId: character.id }, label: '日程赴约朋友圈', presetPlacement: 'cache',
       lorebook:{userName,personaTexts:[lorePersona],staticTexts:[postingTask],cacheBoundary:{index:msgs.findIndex(m=>m.content===postingTask),offset:postingTask.length},history:[userMsg],characterName:character.display_name,scenario:doing},
     });
     const parsed = parseMomentResponse(result);

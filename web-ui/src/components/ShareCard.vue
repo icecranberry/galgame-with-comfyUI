@@ -13,7 +13,7 @@
         <div ref="panelRef" class="share-panel" tabindex="-1">
           <div ref="previewRef" class="share-preview" @click.self="close">
             <!-- 生成中骨架 -->
-            <div v-if="rendering" class="share-skeleton" aria-hidden="true">
+            <div v-if="rendering" v-scan-foreground class="share-skeleton" aria-hidden="true">
               <span class="share-skeleton-hint">正在生成分享图…</span>
             </div>
             <template v-else-if="previewUrl">
@@ -125,6 +125,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, inject } from 'vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import { emitMomentShareExported } from '../utils/characterReactionProducers.js'

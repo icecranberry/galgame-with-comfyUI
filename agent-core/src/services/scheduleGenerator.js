@@ -226,7 +226,8 @@ ${direction}**
   // 同一轮纠错复用世界书选条，从未注入的原结构重新定位，避免重复注入。
   const prepared = options.chat ? null : await prepareLorebook(msgs, lorebook);
   let rawResult = '';
-  const route = captureLlmRoute(options.featureId || 'schedule.generate');
+  const route = { ...captureLlmRoute(options.featureId || 'schedule.generate'),
+    ...(!options.featureId || options.featureId === 'schedule.generate' ? { modContext: { characterId: character.id } } : {}) };
   let validationError = '';
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     try {

@@ -3999,6 +3999,45 @@ footer {
 #matchup.has-advantage span {
   color: var(--tcg-yellow);
 }
+/* Keep the printed shape but typeset it at screen resolution, independent of WebGL. */
+#stage > #matchup {
+  --unit: clamp(64px, var(--matchup-unit), 220px);
+  position: absolute;
+  z-index: 1;
+  left: calc(50% - .83 * var(--unit));
+  top: calc(var(--matchup-y) - .37 * var(--unit));
+  width: calc(1.66 * var(--unit));
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  clip-path: none;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#stage > #matchup b {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: calc(.57 * var(--unit));
+  background: var(--tcg-ink);
+  border-block: max(1px, calc(.012 * var(--unit))) solid var(--tcg-violet);
+  clip-path: polygon(9% 0, 100% 0, 91% 100%, 0 100%);
+  font: italic 900 calc(.245 * var(--unit))/1 var(--display);
+}
+#stage > #matchup span {
+  padding: .18em .85em;
+  min-width: 75%;
+  text-align: center;
+  background: var(--tcg-silver);
+  color: var(--tcg-ink);
+  font: 900 max(11px, calc(.123 * var(--unit)))/1.22 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+#stage > #matchup.has-advantage b { color: var(--tcg-yellow); }
+#stage > #matchup.has-advantage span { background: var(--tcg-yellow); }
+#stage > #matchup .health-masks { position: absolute; }
 #game.compact-cards[data-view='fight'] #impact { font-size: 32px; }
 #sheet[data-sheet='battle-report'] { height: min(calc(var(--safe-height) * .88), 780px); }
 #sheet[data-sheet='battle-report'] #sheet-body {

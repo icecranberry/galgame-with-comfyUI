@@ -100,7 +100,7 @@ export async function captureLifePhoto(db, character, life, {
     const { messages, lorebook } = lifePhotoRequest(character, life);
     // low：动作、时段和连续物件均已明确，只需组织一幅画面。后台不重试、不做二次润色。
     const raw = await request(messages, {
-      featureId: 'schedule.peek', label: automatic ? '生活轨迹自动拍照' : '生活轨迹瞄一眼',
+      featureId: 'schedule.peek', modContext: { characterId: character.id }, label: automatic ? '生活轨迹自动拍照' : '生活轨迹瞄一眼',
       thinkingEffort: 'low', temperature: 0.7, signal, lorebook,
       ...(automatic ? { retries: 0, maxRetries: 0 } : {}),
     });

@@ -9,8 +9,15 @@ import { createPhotoStudioQueue } from '../services/photoStudioQueue.js';
 import { config } from '../config.js';
 import { POSE_3D_ID, photoStudioPose3DCapability, pose3DCapabilityResult, validatePose3DInput } from '../services/photoStudioPose3D.js';
 
+import { createStudioTaskReporter } from '../services/photoStudioTasks.js';
+
 const router = express.Router();
-const studio = createPhotoStudioService();
+const reportTask = createStudioTaskReporter();
+function publish(event, data) {
+  broadcast(event, data);
+  reportTask(data);
+}
+const studio = createPhotoStudioService({ publish });
 const finishes = createPhotoStudioFinishService();
 
 async function boundedCapability(check, fallback) {
@@ -30,7 +37,7 @@ async function boundedCapability(check, fallback) {
 
 export const photoStudioQueue = createPhotoStudioQueue({
   studio: { ...studio, preview: input => studio.preview(input, { batch: true }) },
-  finishes,
+  finishes, publish,
 });
 router.post('/batches', async (req, res) => {
   try {
@@ -71,7 +78,7 @@ router.put('/jobs/:id/finish', express.raw({ type: 'image/png', limit: '32mb' })
     const reuse = req.get('X-Studio-Reuse') ?? 'true';
     if (!['true', 'false'].includes(reuse)) return res.status(400).json({ error: '新片沿用参数无效' });
     const finish = await finishes.store(req.params.id, recipe, req.body, { reuseForNewPhotos: reuse === 'true' });
-    broadcast('photo_studio_ready', { job: studio.job(req.params.id) });
+    publish('photo_studio_ready', { job: studio.job(req.params.id) });
     res.json({ finish, defaults: finishes.defaults() });
   } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 });

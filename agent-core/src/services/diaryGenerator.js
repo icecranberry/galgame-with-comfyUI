@@ -384,7 +384,7 @@ function requestDiaryText({ character, dateKey, scheduleText, featureId, label, 
   return chat(messages, {
     temperature: 0.9,
     response_format: { type: 'json_object' },
-    featureId, label,
+    featureId, label, modContext: { characterId: character.id },
     lorebook: {
       personaTexts: [persona],
       staticTexts: messages.slice(0, personaIndex).map(message => message.content),

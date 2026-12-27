@@ -41,7 +41,15 @@ export interface ImageContext {
   outfitLocked?: true
   hour: number
 }
-export interface ModelContext {
+export interface RoleScope {
+  characterId?: number
+  memberIds?: number[]
+  groupId?: number
+  channel?: 'private' | 'group'
+  turnId?: string | number
+  conversationId?: string
+}
+export interface ModelContext extends RoleScope {
   requestId: string
   featureId: string
   label: string
@@ -76,8 +84,13 @@ export interface FilterMap {
   'llm.reply': [string, ModelContext]
   'llm.delta': [string, ModelContext]
 }
+export type ReplyStage = Chat & {
+  featureId: string, conversationId: string, turnId: string | number, text: string, partial?: boolean
+}
 export interface EventMap {
   'stream': { eventType: string, data: unknown }
+  'chat.draft': ReplyStage
+  'chat.final': ReplyStage & { rawId: number, speakerLines?: Array<{ characterId: number, text: string }> }
   'chat.saved': { conversationId: string, rawId: number, text: string, turnId?: number | string, userMessage?: string, modBlock: string } & (
     { channel: 'private', characterId: number, userRawId: number }
     | { channel: 'group', groupId: number, partial: boolean, trigger: string, memberIds: number[],
@@ -127,9 +140,89 @@ export interface Database {
     run(...args: unknown[]): unknown
   }
 }
+export type GenerationInput = {
+  /** Local name. Events use mod.<extension id>.<featureId>. */
+  featureId: string
+  signal?: AbortSignal
+  timeout?: number
+  maxTokens?: number
+  temperature?: number
+} & ({ prompt: string, messages?: never } | {
+  messages: Array<{ role: 'system' | 'user' | 'assistant', content: string }>, prompt?: never
+})
+export interface ModLlm {
+  quota(): { day: string, used: number, dailyLimit: number }
+  generate(input: GenerationInput): Promise<{
+    content: string, finishReason: string | null, featureId: string
+    usage: { promptTokens: number | null, completionTokens: number | null, reasoningTokens: number | null }
+  }>
+}
+export interface ContextLayers {
+  /** One synchronous provider per kind, registered during activate. */
+  register(options: { kind: 'persona' | 'memory' | 'emotion', features?: string[], budget?: number },
+    provide: (context: ModelContext) => string | null | undefined): void
+}
+export interface Page { before?: number, limit?: number }
+export type Conversation = { characterId: number, groupId?: never } | { groupId: number, characterId?: never }
+export interface CharacterSummary {
+  id: number, name: string, displayName: string, avatar: string | null, standing: string | null
+}
+export interface CharacterCard extends CharacterSummary {
+  version: string, basePrompt: string, shortPrompt: string | null, proactive: boolean, moments: boolean, events: boolean, schedule: boolean
+}
+export interface SavedMemory {
+  id: number, memoryId: string, type: string, subject: string, text: string, tags: string[], importance: number
+  status: 'active', version: string, createdAt: string
+}
+export interface FeatureState {
+  memory: boolean, emotion: boolean, schedule: boolean, events: boolean, groupChat: boolean, disturbMode: boolean
+  proactiveChatMode: 'smart' | 'interval' | 'off', proactiveChatFreq: number, eventFreq: number, momentFreq: number
+  imageGenMode: string
+  [key: string]: boolean | number | string | undefined
+}
+/** Detached snapshots. Lists are newest first, before is an exclusive numeric id. */
+export interface ModReader {
+  characters(page?: Page): CharacterSummary[]
+  character(characterId: number): CharacterCard | null
+  standings(characterId: number): {
+    main: string | null, scenes: Array<{ key: string, url: string }>, expressions: Array<{ key: string, url: string }>
+  } | null
+  player(): { nickname: string, gender: string, appearance: string, persona: string, avatar: string | null, joinMomentsAndMedia: boolean }
+  features(): FeatureState
+  history(options: Page & Conversation): Array<{ id: number, role: 'user' | 'assistant' | 'system', content: string, createdAt: string }>
+  memories(options: Page & Conversation): SavedMemory[]
+  moments(options?: Page & { characterId?: number }): Array<{
+    id: number, characterId: number | null, npcId: number | null, content: string, images: string[], createdAt: string
+  }>
+  comments(options: Page & { postId: number }): Array<{
+    id: number, authorType: string, authorId: number | null, content: string, createdAt: string
+  }>
+  emotion(characterId: number): {
+    valence: number, arousal: number, dominance: number, moodValence: number, moodArousal: number, moodDominance: number
+    dominantEmotion: string | null, createdAt: string
+  } | null
+}
+export type ChangeProposal = { characterId: number, reason: string, text: string } & (
+  { kind: 'persona', version: string }
+  | ({ kind: 'memory', type?: 'knowledge' | 'skill' | 'emotion' | 'event',
+    subject?: 'user' | 'character' | 'relationship' | 'assistant', importance?: number } & (
+    { memoryId?: never, version?: never, tags: string[] } | { memoryId: string, version: string, tags?: string[] }
+  ))
+)
+export interface ModActions {
+  /** Only the host review screen can apply or undo a proposal. */
+  propose(change: ChangeProposal): string
+  status(ticket: string): 'pending' | 'closed' | 'applied' | 'reverted'
+  requestProactive(characterId: number): Promise<boolean>
+}
 export interface ServerApi<Db = Database> extends CommonApi {
   db: Db
   store: Store
+  context: ContextLayers
+  /** Production host only. Absent in the offline sandbox and older hosts. */
+  llm?: ModLlm
+  read?: ModReader
+  actions?: ModActions
   host: {
     sandbox: boolean
     getActivity(characterId: number, real?: Date): Activity | null

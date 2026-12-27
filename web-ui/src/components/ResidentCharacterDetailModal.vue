@@ -1346,20 +1346,23 @@ const standingReimageing = computed(() =>
   standingRegenCharId.value != null && standingRegenCharId.value === props.character?.id
 )
 // 后台出图任务：立绘画完前一直算忙碌（扫描线要持续到待确认 / 失败才算结束）
-const standingTaskRunning = computed(() => {
+const standingTask = computed(() => {
   const c = props.character
-  if (!c) return false
+  if (!c) return null
   const base = (c.standing_url || '').replace(/\?.*$/, '')
-  return imageEditTasks.tasks.some(t =>
-    t.action === 'standing' && t.status === 'running' &&
-    (t.characterId === c.id || t.meta?.characterId === c.id || (t.characterId == null && !!base && (t.url || '').replace(/\?.*$/, '') === base))
+  return imageEditTasks.tasks.find(t =>
+    t.action === 'standing' && ['running', 'pending_confirm'].includes(t.status) &&
+    (t.meta?.scene || 'work') === (currentSceneKey.value || 'work') &&
+    (t.characterId === c.id || (t.characterId == null && !!base && (t.url || '').replace(/\?.*$/, '') === base))
   )
 })
+const standingTaskRunning = computed(() => standingTask.value?.status === 'running')
+const sceneInBatch = computed(() => activeOutfitBatch.value?.meta?.scenes?.includes(currentSceneKey.value))
 const standingBusy = computed(() => props.profileAdapter ? !!props.profileAdapter.standing?.busy :
-  standingGenCharId.value != null || standingRegenCharId.value != null || standingTaskRunning.value || sceneGenerating.value || outfitBatchRunning.value
+  !!(standingGenerating.value || standingReimageing.value || standingTask.value || sceneGenerating.value || sceneInBatch.value || standingUploading.value)
 )
 const standingBusyForChar = computed(() => props.profileAdapter ? !!props.profileAdapter.standing?.busyForChar :
-  standingGenerating.value || standingReimageing.value || standingTaskRunning.value || sceneGenerating.value || outfitBatchRunning.value
+  !!(standingGenerating.value || standingReimageing.value || standingTaskRunning.value || sceneGenerating.value || sceneInBatch.value)
 )
 const standingLightboxVisible = ref(false)
 
@@ -1376,6 +1379,13 @@ const sceneGenerating = ref(false)
 const currentStandingScene = computed(() => standingScenes.value[standingSceneIdx.value] || null)
 const currentSceneLabel = computed(() => currentStandingScene.value?.scene === 'work' ? '默认' : (currentStandingScene.value?.sceneLabel || ''))
 const currentSceneKey = computed(() => currentStandingScene.value?.scene || null)
+// 对比框只跟随当前查看的场景。离开详情、切换角色或切换场景都不取消服务端任务。
+watch([() => props.visible, () => props.character?.id, currentSceneKey], ([visible, characterId, scene], _, onCleanup) => {
+  if (!visible || !characterId || !scene || props.profileAdapter) return
+  imageEditTasks.standingView = { characterId, scene }
+  const view = imageEditTasks.standingView
+  onCleanup(() => { if (imageEditTasks.standingView === view) imageEditTasks.standingView = null })
+}, { immediate: true })
 const currentSceneImage = computed(() => currentStandingScene.value?.image_url || '')
 const standingHasScenes = computed(() => standingScenes.value.length > 0)
 
@@ -1545,7 +1555,7 @@ async function generateSceneStanding(prompt = '') {
     if (props.character?.id !== c.id) return
     if (res?.task_id) {
       await imageEditTasks.refresh()
-      toastFn('已转入后台执行，完成后在右下角对比确认', 'info')
+      toastFn(res.compare ? '已转入后台，完成后可对比立绘' : '已转入后台，完成后可在任务列表查看立绘', 'info')
       return
     }
     if (Array.isArray(res?.standings)) standingScenes.value = res.standings
@@ -1657,9 +1667,10 @@ const standingPanel = reactive({
   hasPrompt: standingHasPrompt,
   generating: sceneGenerating,
   busy: standingBusy,
+  switchLocked: sceneGenerating,
   busyForChar: standingBusyForChar,
   // 批量任务的当前阶段由后台决定，不能使用正在浏览的场景名。
-  loadingText: computed(() => activeOutfitBatch.value
+  loadingText: computed(() => sceneInBatch.value
     ? (activeOutfitBatch.value.progress?.stage || '正在准备服装与形象…')
     : `正在生成「${currentSceneLabel.value}」形象…`),
   uploading: standingUploading,

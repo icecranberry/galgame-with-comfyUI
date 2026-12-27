@@ -1,5 +1,5 @@
 <template>
-  <section class="angel-summon" :class="{ 'is-compact': compact, 'is-busy': busy, 'is-invoked': invoked && canSubmit }" :aria-busy="busy">
+  <section v-scan-foreground="busy" class="angel-summon" :class="{ 'is-compact': compact, 'is-busy': busy, 'is-invoked': invoked && canSubmit }" :aria-busy="busy">
     <div class="summon-stage" aria-hidden="true">
       <div class="sanctum-light" />
       <div class="sanctum-rays" />
@@ -54,6 +54,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../../composables/scanSnapshot.js'
 import { computed, ref, watch, nextTick, useId, onBeforeUnmount } from 'vue'
 import GodSacredButton from './GodSacredButton.vue'
 import LinsheInput from '../ui/LinsheInput.vue'

@@ -10,7 +10,7 @@ import { createCodeLayouts } from './codeLayouts.js';
 // Ordinary installs trust exact bytes. Development reloads also require a
 // matching local grant for the same directory and currently installed digest.
 // A database snapshot, uploaded bundle or UI switch by itself cannot run code.
-export async function createCodeHost(db, approvals, host = {}) {
+export async function createCodeHost(db, approvals, host = {}, runtime = null) {
   if (process.env.LINSHE_DISABLE_MODS === '1') return null;
   if (approvals.length > MAX_EXTENSIONS) throw Error(`一次最多登记 ${MAX_EXTENSIONS} 个代码扩展`);
   let records = new Map();
@@ -73,7 +73,7 @@ export async function createCodeHost(db, approvals, host = {}) {
           row.lastError = stage;
           console.warn('[mods]', id, stage, String(error?.message ?? '失败').slice(0, 250));
         };
-        try { row.instance = await startInstance(row.pack, db, host, fail); }
+        try { row.instance = await startInstance(row.pack, db, host, fail, runtime); }
         catch (err) {
           fail('activate', err);
           row.blocked = '启动失败，查看本机日志后再重试';
@@ -98,6 +98,7 @@ export async function createCodeHost(db, approvals, host = {}) {
         filters: [...(instance?.filters.keys() ?? [])], events: [...(instance?.events.keys() ?? [])],
         methods: instance?.methods ?? [], provides: [...(instance?.providers.keys() ?? [])],
         hooks: [...(instance?.hooks ?? [])],
+        layers: [...(instance?.layers.keys() ?? [])],
       })) };
   }
   function current(id, token) {
@@ -283,5 +284,11 @@ export async function createCodeHost(db, approvals, host = {}) {
     console.warn('[mods] 代码扩展组合无法启动', error.message);
   }
   if (plan) await reconcile(plan);
-  return { view, current, edit, inspect, snapshot, planImport, stopAll, layouts: layouts.read };
+  function manage(id, command) {
+    const row = records.get(id);
+    if (!runtime || !row?.pack.server) throw modError('当前环境未提供正式宿主服务', 404);
+    if (closed || busy || (command && command.sha256 !== row.pack.sha256)) throw modError('扩展已变更，请刷新', 409);
+    return runtime.manage(row.pack, command);
+  }
+  return { view, current, edit, inspect, snapshot, planImport, stopAll, layouts: layouts.read, manage };
 }

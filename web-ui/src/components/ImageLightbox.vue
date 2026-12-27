@@ -55,7 +55,7 @@
         </label>
         <p v-if="!canEditPrompt">这张图仅支持查看提示词。</p>
         <p v-else-if="promptDetails.fromRecord">提示词来自保存的生成记录，重新生成时会恢复可用参数。</p>
-        <p v-else-if="!previewPrompt">生成后可先预览新图，确认后才替换原图。</p>
+        <p v-else-if="!previewPrompt">生成后可对比两张图，点击「采用新图」即替换原图。</p>
       </template>
       <p v-if="promptError" class="lightbox-prompt-error" role="alert">{{ promptError }}</p>
     </div>
@@ -387,7 +387,7 @@ async function regenerateWithPrompt() {
     } else {
       await imageEditTasks.start('regenerate', url, edits)
       closePrompt()
-      toastFn?.('已转入后台执行，完成后在右下角确认', 'info')
+      toastFn?.('已转入后台，完成后将自动打开图片对比', 'info')
       onHide()
     }
   } catch (err) {
@@ -547,7 +547,7 @@ async function onRegenerate() {
       return
     }
     await imageEditTasks.start('regenerate', url)
-    toastFn?.('已转入后台执行，完成后在右下角确认', 'info')
+    toastFn?.('已转入后台，完成后将自动打开图片对比', 'info')
     emit('hide')
     emit('update:visible', false)
   } catch (err) {
@@ -565,7 +565,7 @@ async function onUpscale() {
   upscaling.value = true
   try {
     await imageEditTasks.start('upscale', url)
-    toastFn?.('已转入后台执行，完成后在右下角确认', 'info')
+    toastFn?.('已转入后台，完成后将自动打开图片对比', 'info')
     emit('hide')
     emit('update:visible', false)
   } catch (err) {

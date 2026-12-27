@@ -38,13 +38,18 @@ export function getScheduleBatchStatus(db = getDb()) {
   const plan = active?.plan || readCohabitationPlan(db);
   if (!plan) return { processing: false };
   const planningRooms = plan.rooms.filter(r => r.memberIds.length >= 2 && r.memberIds.some(id => plan.characterIds.includes(id)));
-  return { processing: Boolean(active), cancelled: plan.status === 'cancelled', phase: plan.phase,
-    current: Object.keys(plan.drafts || {}).length, lastCompleted: Object.keys(plan.drafts || {}).length,
+  return { planId: plan.id, kind: plan.kind, date: plan.date, invalidated: !!plan.invalidated, processing: Boolean(active), cancelled: plan.status === 'cancelled', phase: plan.phase,
+    current: plan.status === 'done' ? plan.characters.length : Object.keys(plan.drafts || {}).length,
+    lastCompleted: plan.status === 'done' ? plan.characters.length : Object.keys(plan.drafts || {}).length,
     total: plan.characters.length, currentName: active?.currentName || '', status: plan.status, error: plan.error || '',
     roomCurrent: planningRooms.filter(r => (plan.completedRoomIds || []).includes(r.id)).length, roomTotal: planningRooms.length };
 }
 
-export function cancelScheduleBatch() { if (active) active.cancelled = true; }
+export function cancelScheduleBatch() {
+  if (!active) return;
+  active.cancelled = true;
+  active.onCancel?.();
+}
 
 function shuffle(items, random) {
   for (let i = items.length - 1; i > 0; i--) {
@@ -104,6 +109,7 @@ export function startScheduleBatch({ kind = 'manual', direction = '', resume = f
     const status = { ...getScheduleBatchStatus(db), ...data };
     broadcast('schedule_reset_progress', status); onProgress?.(status);
   };
+  control.onCancel = () => report({ phase: 'stopping' });
   const check = () => { if (control.cancelled) throw Object.assign(new Error('已取消，原日程保持不变'), { cancelled: true }); };
   report({ status: 'generating' });
   control.promise = Promise.resolve().then(async () => {

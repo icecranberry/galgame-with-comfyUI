@@ -154,7 +154,7 @@ export class PackRevealChoreographer {
       const duration = motionDuration + (hasPlaque ? statHoldSeconds + statFadeSeconds : 0)
       if(clock < duration) {
         const t = length * clamp(clock / motionDuration)
-        if(tr.current !== name) { tr.current=name; this.phase(tr,name,motionDuration/length) }
+        if(tr.current !== name) { tr.current=name; this.phase(tr,name,motionDuration/length,clock) }
         const frame = sample(tr,name,t,length)
         if (hasPlaque) frame.statOpacity = clamp((duration-clock)/statFadeSeconds)
         this.frame(tr,frame)
@@ -173,7 +173,7 @@ export class PackRevealChoreographer {
       if (!tr.finished) this.settle(tr,snap)
     }
     this.tracks = []
-    this.done()
+    this.done(snap)
     return true
   }
 }

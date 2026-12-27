@@ -6,7 +6,7 @@
       class="igb-gen"
       :style="genBoxStyle"
     >
-      <div class="igb-placeholder" :class="{ 'igb-retrying': genStatus === 'retrying' }">
+      <div v-scan-foreground class="igb-placeholder" :class="{ 'igb-retrying': genStatus === 'retrying' }">
         <div class="igb-beam"></div>
         <div class="igb-ring-container">
           <svg viewBox="0 0 80 80" class="igb-ring">
@@ -56,6 +56,7 @@
 </template>
 
 <script setup>
+import { vScanForeground } from '../composables/scanSnapshot.js'
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useSettingsStore } from '../stores/settings.js'
 import LinsheButton from './ui/LinsheButton.vue'
@@ -254,6 +255,7 @@ onUnmounted(() => clearTimeout(timer))
 
 .igb-placeholder {
   width: 100%; height: 100%;
+  border-radius: inherit;
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   position: relative; overflow: hidden;

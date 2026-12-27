@@ -24,7 +24,7 @@ export function buildDialogueBackgroundMessages({ systemRules, worldRule, person
   ];
 }
 
-export async function generateDialogueBackground(character, requirement) {
+export async function generateDialogueBackground(character, requirement, onProgress) {
   const world = getWorldSetting();
   const messages = buildDialogueBackgroundMessages({
     systemRules: world ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false }),
@@ -35,10 +35,12 @@ export async function generateDialogueBackground(character, requirement) {
   const response = await chatSync(messages, { temperature: 0.7, featureId: 'private.background', label: '沉浸背景设计' });
   const prompt = String(response || '').trim().replace(/^```(?:\w+)?\s*|\s*```$/g, '').trim();
   if (prompt.length < 20) throw new Error('背景提示词不完整，请重试');
+  onProgress?.({ stage: '绘制背景' });
   const result = await generateImageRaw(`scenery, no humans, visual novel background, wide shot, ${prompt}`, {
     scene: 'chat', workflowScene: null, priority: 'high', disableRAG: true, skipOptimization: true,
     artist: charArtistOverride(character) ?? config.comfyui.artist,
     width: 1280, height: 720,
+    onProgress: p => onProgress?.({ ...p, stage: '绘制背景' }),
     // 不带角色 LoRA，避免纯场景被角色特征污染；全局画风仍沿用聊天范围。
     negativePrompt: [config.comfyui.negativePrompt, 'people, person, character, human, face, body, text, watermark, interface'].filter(Boolean).join(', '),
   });
