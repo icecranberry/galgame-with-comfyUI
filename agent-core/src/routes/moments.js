@@ -13,6 +13,7 @@ import { chatWithPreset } from '../services/presets/narrative.js';
 import { config } from '../config.js';
 import { getMomentDelay } from '../services/momentTiming.js';
 import { generateImageRaw } from '../services/imageSkill.js';
+import { applyPromptBlocks } from '../mods/codeBindings.js';
 import { IMAGE_SERVICE_UNAVAILABLE, IMAGE_SERVICE_UNAVAILABLE_CODE, isImageProviderUnavailable } from '../services/imageServiceHealth.js';
 import { characterLoraActor } from '../services/characterLoraPrompt.js';
 import { matchCharactersInImagePrompt } from '../services/groupImageLoraMatcher.js';
@@ -1070,7 +1071,11 @@ ${userName}的信息：${userDesc || '信息未知，按普通人处理'}
     } catch (err) { console.warn('[moments] town life records unavailable:', err?.message); }
   }
   const includeLlmUsage = opts.includeLlmUsage === true;
-  const result = await chatWithPreset(msgs, {
+  const requestMsgs = applyPromptBlocks(msgs, {
+    surface: 'moments', featureId: 'moments.post', stableAfter: postingTaskIndex + 1,
+    context: { characterId: Number(character.id), imageCount },
+  });
+  const result = await chatWithPreset(requestMsgs, {
     presetPlacement: 'cache', temperature: 0.8, response_format: { type: 'json_object' }, featureId: 'moments.post', label: '发朋友圈助手',
     returnMeta: includeLlmUsage,
     lorebook: {
@@ -1285,6 +1290,7 @@ ${scene}
 
   const msgs = [{ role: 'system', content: permissionPrompt }];
   if (worldSetting) msgs.push({ role: 'system', content: getWorldIntegrationRule('moments') });
+  const postingTaskIndex = msgs.length;
   msgs.push({ role: 'system', content: postingTask });
   const lorePersona = buildCharacterPersona(character, { variant: 'full' });
   msgs.push({ role: 'system', content: lorePersona });
@@ -1307,7 +1313,11 @@ imagePrompt 中${userName}的外观以上述描述为准。`,
   ).run(character.id, resolution).lastInsertRowid;
 
   try {
-    const result = await chatWithPreset(msgs, {
+    const requestMsgs = applyPromptBlocks(msgs, {
+      surface: 'moments', featureId: 'moments.appointmentPost', stableAfter: postingTaskIndex + 1,
+      context: { characterId: Number(character.id) },
+    });
+    const result = await chatWithPreset(requestMsgs, {
       temperature: 0.8,
       response_format: { type: 'json_object' },
       // 默认 low，单个已确认的场景只需一句正文和一张同框图。

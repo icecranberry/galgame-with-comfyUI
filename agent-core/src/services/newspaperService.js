@@ -12,8 +12,9 @@
  * 纯函数（normalizeNewspaperDraft / build*Block / buildComplaintTopic 等）导出供测试。
  */
 
-import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getWorldSetting, getActiveWorldSetting, getGlobalRule } from '../db/index.js';
 import { chatWithPreset } from './presets/narrative.js';
+import { applyPromptBlocks } from '../mods/codeBindings.js';
 import { generateImageRaw } from './imageSkill.js';
 import { recordCompletedImageTask } from './imageTaskRecorder.js';
 import { saveBase64Image, deleteImageFileByUrl } from './imagePaths.js';
@@ -354,18 +355,26 @@ export async function generateDailyNewspaper({ replace = false, backgroundImages
   }
   const rolledWorldState = Math.random() < WORLD_STATE_PROBABILITY;
   const worldSetting = getWorldSetting();
+  const activeWorld = worldSetting ? getActiveWorldSetting() : null;
   // 暂停日报随机服饰，保留变身原有概率。恢复时切回下面注释中的抽取逻辑。
   // const worldLoot = rolledWorldState ? pickWorldLoot(Boolean(worldSetting)) : null;
   const worldLoot = rolledWorldState ? pickWorldLoot(Boolean(worldSetting), { includeOutfits: false }) : null;
   const withWorldState = Boolean(worldLoot);
 
   // 默认 low，主角和选题条件已确定，编辑部一次生成本期文字。
-  const msgs = [
+  const baseMsgs = [
     { role: 'system', content: [getSystemRules(), worldSetting].filter(Boolean).join('\n\n') },
     { role: 'system', content: buildFormatPrompt(withWorldState, featured.display_name, worldLoot) },
     { role: 'system', content: buildEditorialPrompt(featured.display_name) },
     { role: 'user', content: buildMaterialsPrompt(featured, withWorldState, worldLoot) },
   ];
+  const msgs = applyPromptBlocks(baseMsgs, {
+    surface: 'newspaper', featureId: 'media.newspaper', stableAfter: 3,
+    context: {
+      characterId: featured.isUser || !featured.id ? null : Number(featured.id),
+      worldSettingId: activeWorld?.id ?? null,
+    },
+  });
 
   let raw = '';
   let draft;

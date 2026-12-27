@@ -609,3 +609,70 @@ test('failed manual regeneration preserves the published paper and releases its 
     db.prepare('DELETE FROM town_newspapers').run();
   }
 });
+
+test('prompt.blocks 在日报请求中分层生效', async t => {
+  const db = getDb();
+  const previousCharacters = db.prepare('SELECT id, events_disabled FROM characters').all();
+  db.prepare('UPDATE characters SET events_disabled = 1').run();
+  const characterId = Number(db.prepare(
+    "INSERT INTO characters (name, display_name, short_prompt, base_prompt) VALUES ('paperBlock', '报纸块角色', '报纸块角色是镇上的旅客。', '你是旅客。')"
+  ).run().lastInsertRowid);
+  db.prepare('DELETE FROM town_newspapers').run();
+
+  const oldApiKey = config.llm.apiKey;
+  const oldBaseURL = config.llm.baseURL;
+  config.llm.apiKey = 'test-only';
+  config.llm.baseURL = 'http://127.0.0.1:9';
+  const { resetClient } = await import('../src/llm/llm-client.js');
+  resetClient();
+  const OpenAI = (await import('openai')).default;
+  const { publishCode } = await import('../src/mods/codeBus.js');
+  const requests = [];
+  t.mock.method(OpenAI.Chat.Completions.prototype, 'create', async params => {
+    requests.push(params);
+    throw Object.assign(new Error('TEST_PROMPT_CAPTURED'), { status: 400 });
+  });
+  t.mock.method(Math, 'random', () => 0.5);
+  let seen;
+  const failures = [];
+  publishCode([{
+    id: 'test.newspaper-blocks',
+    filters: new Map([['prompt.blocks', (rows, context) => {
+      seen = context;
+      return [
+        ...rows,
+        { stage: 'stable', content: '【日报稳定块】' },
+        { stage: 'dynamic', content: '【日报动态块】' },
+      ];
+    }]]),
+    events: new Map(),
+    signal: new AbortController().signal,
+    fail(name, error) { failures.push([name, error.message]); },
+  }]);
+  try {
+    await assert.rejects(svc.generateDailyNewspaper(), /TEST_PROMPT_CAPTURED/);
+  } finally {
+    publishCode([]);
+    config.llm.apiKey = oldApiKey;
+    config.llm.baseURL = oldBaseURL;
+    resetClient();
+    db.prepare('DELETE FROM characters WHERE id = ?').run(characterId);
+    for (const character of previousCharacters) {
+      db.prepare('UPDATE characters SET events_disabled = ? WHERE id = ?')
+        .run(character.events_disabled, character.id);
+    }
+    db.prepare('DELETE FROM town_newspapers').run();
+  }
+
+  assert.equal(failures.length, 0);
+  assert.equal(requests.length, 1);
+  const messages = requests.at(-1).messages;
+  const stable = messages.findIndex(message => message.content === '【日报稳定块】');
+  const dynamic = messages.findIndex(message => message.content === '【日报动态块】');
+  assert.ok(stable >= 3 && stable < dynamic, '静态块必须在核心静态任务之后、动态块之前');
+  assert.equal(dynamic, messages.length - 2, '动态块必须紧邻末条 user');
+  assert.equal(messages.at(-1).role, 'user');
+  assert.deepEqual(seen, {
+    surface: 'newspaper', featureId: 'media.newspaper', characterId, worldSettingId: null,
+  });
+});

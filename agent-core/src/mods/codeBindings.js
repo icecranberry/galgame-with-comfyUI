@@ -76,6 +76,34 @@ export function applyImagePrompt(prompt, negative, context) {
     row => row && text(row.prompt, 64000) && row.prompt.trim().length > 0 && text(row.negative, 16000));
 }
 
+// Extensions may add named blocks, but the host keeps the core prompt order.
+// Stable blocks land after the core static task; dynamic blocks stay next to
+// the final user turn. Existing core content is never passed to the filter.
+export function applyPromptBlocks(messages, { surface, featureId, stableAfter, context = {} } = {}) {
+  if (!hasFilter('prompt.blocks')) return messages;
+  const lastUser = messages.findLastIndex(message => message?.role === 'user');
+  if (!text(surface, 64) || !surface || !text(featureId, 160) || !featureId
+      || !Number.isInteger(stableAfter) || stableAfter < 0 || stableAfter > lastUser || lastUser < 0) {
+    throw new Error('提示词块调用边界无效');
+  }
+  const blocks = filterCode('prompt.blocks', [], { surface, featureId, ...structuredClone(context) }, rows =>
+    Array.isArray(rows) && rows.length <= 8 && rows.every(row =>
+      row && Object.getPrototypeOf(row) === Object.prototype
+      && Object.keys(row).every(key => key === 'stage' || key === 'content')
+      && ['stable', 'dynamic'].includes(row.stage) && text(row.content, 4000) && row.content.trim())
+    && rows.reduce((sum, row) => sum + row.content.length, 0) <= 16000);
+  if (!blocks.length) return messages;
+  const stable = blocks.filter(block => block.stage === 'stable').map(block => ({ role: 'system', content: block.content }));
+  const dynamic = blocks.filter(block => block.stage === 'dynamic').map(block => ({ role: 'system', content: block.content }));
+  return [
+    ...messages.slice(0, stableAfter),
+    ...stable,
+    ...messages.slice(stableAfter, lastUser),
+    ...dynamic,
+    ...messages.slice(lastUser),
+  ];
+}
+
 // Only per-request LoRAs, never a provider, workflow path, API key or global settings.
 // The provider still resolves the model names and applies global precedence.
 export function applyImageLoras(loras, context) {
