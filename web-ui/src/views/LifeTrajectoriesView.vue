@@ -142,7 +142,7 @@ const emptyHint = computed(() => {
   if (person.value && !enabled(person.value)) return '在角色详情里开启「生活轨迹」，下次安排日程时就会继续记录。'
   if (!enabledCount.value) return '在角色详情里开启「生活轨迹」后，就能继续记录。'
   if (person.value?.schedule_enabled === 0) return '恢复自动日程后才能安排新活动。'
-  return '生成日程时，角色会考虑接下来几天想做的事。'
+  return '生活照拍好后，对应的轨迹就会出现在这里。'
 })
 
 let sequence = 0
@@ -266,6 +266,28 @@ async function load({ id = selected.value, origin, before, month = 'latest', day
         if (token !== sequence) return
       }
       Object.assign(page, { items, previousItems, paginated: true })
+    } else if (quiet && !id && data.value?.paginated) {
+      // 新照片可能属于较早的活动。刷新到原来的阅读边界，保留已展开的记录和首页已读时间。
+      const oldest = data.value.next && data.value.items.at(-1)
+      const items = [], previousItems = []
+      let part = page
+      while (true) {
+        if (part.previousItems) previousItems.push(...part.previousItems)
+        const end = oldest ? part.items.findIndex(item => entryKey(item) === entryKey(oldest)) : -1
+        if (end >= 0 && end < part.items.length - 1) {
+          // 游标外的记录仍可作为直接前篇展示。
+          items.push(...part.items.slice(0, end + 1))
+          previousItems.push(...part.items.slice(end + 1))
+          page.next = data.value.next
+          break
+        }
+        items.push(...part.items)
+        page.next = part.next
+        if (!part.next || end >= 0 || (oldest && part.items.at(-1)?.day < oldest.day)) break
+        part = await getLifeTracks(id, part.next)
+        if (token !== sequence) return
+      }
+      Object.assign(page, { items, previousItems, paginated: true })
     }
     budget.value = page.budget
     failed.value = ''
@@ -345,20 +367,30 @@ async function takePhoto(item) {
   }
 }
 
+let photoChanged = false
 function refresh() {
-  if (document.hidden || loading.value || saving.value || preview.visible || data.value?.paginated) return
+  if (document.hidden || loading.value || saving.value || preview.visible) return
+  if (data.value?.paginated && !photoChanged) return
+  photoChanged = false
   reload(true)
 }
 
+watch([loading, saving, () => preview.visible], () => {
+  if (photoChanged) refresh()
+})
+
 const unsubscribe = [
-  onEvent('life_tracks_changed', event => { if (!event?.readThrough) refresh() }),
+  onEvent('life_tracks_changed', event => {
+    if (event?.readThrough) return
+    if (event?.character_id) photoChanged = true
+    refresh()
+  }),
   onEvent('schedule_changed', refresh),
   onEvent('schedule_peek_ready', event => {
     if (pending.has(event.character_id)) {
       clearPending(event.character_id)
       if (event.error) toast('这次没能拍到生活照', 'error')
     }
-    if (!selected.value || selected.value === event.character_id) refresh()
   }),
 ]
 let timer

@@ -386,6 +386,7 @@ router.post('/:characterId/peek', async (req, res) => {
           },
         });
         broadcast('schedule_peek_ready', { ...meta, ...photo });
+        broadcast('life_tracks_changed', { character_id: characterId });
       } catch (err) {
         broadcast('schedule_peek_ready', { ...meta, error: err.message });
       }

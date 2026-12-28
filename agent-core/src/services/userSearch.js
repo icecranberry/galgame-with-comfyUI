@@ -35,13 +35,15 @@ export function getUserName() {
 /**
  * 文本中是否提到了用户本人。
  * @param {string} text - 待扫描文本（历史消息 + 最后一轮对话 / 画面描述）
+ * @param {{ studio?: boolean }} [options] - 图片实验室的自由描述由用户本人填写，可匹配「我」和单字昵称。
  * @returns {boolean}
  */
-export function matchUser(text) {
+export function matchUser(text, { studio = false } = {}) {
   if (typeof text !== 'string' || !text) return false;
-  const name = getUserImageName();
-  // 与 characterSearch 同口径：单字名太容易误命中（如「你」「我」类单字昵称）
-  if (name.length < 2) return false;
+  if (studio && text.includes('我')) return true;
+  const name = studio ? getUserName() : getUserImageName();
+  // 聊天文本可能来自其他角色，仍排除单字昵称。
+  if (name.length < (studio ? 1 : 2)) return false;
   if (PLACEHOLDER_NAMES.has(name.toLowerCase())) return false;
   return text.includes(name);
 }

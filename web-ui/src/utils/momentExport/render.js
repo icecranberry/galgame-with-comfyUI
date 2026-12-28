@@ -39,8 +39,16 @@ export function canvasOf(width, height) {
   return canvas
 }
 
-export async function loadPhoto(url) {
-  const image = await loadImage(url)
+async function reloadImage(url, signal) {
+  const res = await fetch(url, { cache: 'reload', signal })
+  if (!res.ok) throw new Error(`无法重新读取原图（HTTP ${res.status}）`)
+  const src = URL.createObjectURL(await res.blob())
+  try { return await loadImage(src) }
+  finally { URL.revokeObjectURL(src) }
+}
+
+export async function loadPhoto(url, reloadSignal) {
+  const image = reloadSignal ? await reloadImage(url, reloadSignal) : await loadImage(url)
   if (!image) throw new Error('配图加载失败，请查看原动态')
   const canvas = canvasOf(image.naturalWidth, image.naturalHeight)
   const ctx = canvas.getContext('2d')
@@ -132,7 +140,7 @@ function actions(ctx, y, colors, liked) {
 }
 
 const pad = n => String(n).padStart(2, '0')
-export async function renderCard(post, photo, lang = 'zh') {
+export async function renderCard(post, photo, lang = 'zh', source = photo) {
   const { date, text, comments } = post
   const name = exportName(post.name)
   const colors = palette()
@@ -199,19 +207,6 @@ export async function renderCard(post, photo, lang = 'zh') {
   ctx.fillStyle = colors.ink
   ctx.font = `14px ${font}`
   body.forEach((row, i) => ctx.fillText(row, x, 102.6 + i * 25.2))
-  let media = null
-  if (photo) {
-    const left = Math.round(x * scale), y = Math.round(top * scale)
-    const w = Math.round(mediaWidth * scale), h = Math.round(height * scale)
-    media = { x: left / canvas.width, y: y / canvas.height, w: w / canvas.width, h: h / canvas.height }
-    ctx.save()
-    ctx.resetTransform()
-    ctx.beginPath()
-    ctx.roundRect(left, y, w, h, 16 * scale)
-    ctx.clip()
-    ctx.drawImage(photo, left, y, w, h)
-    ctx.restore()
-  }
   ctx.fillStyle = colors.rule
   ctx.fillRect(x, divider, mediaWidth, 1)
   actions(ctx, divider + 14, colors, post.liked)
@@ -220,5 +215,29 @@ export async function renderCard(post, photo, lang = 'zh') {
     ctx.fillStyle = colors.ink
     rows.forEach((row, j) => ctx.fillText(row, x + indent + 31, y + 11.5 + j * 23))
   })
-  return { canvas, media }
+  // Copy the finished frame before drawing either photo. Both versions share
+  // the exact text, avatars and rounded clip, with no mask pixels in the copy.
+  let media = null, original = canvas
+  if (photo) {
+    const left = Math.round(x * scale), y = Math.round(top * scale)
+    const w = Math.round(mediaWidth * scale), h = Math.round(height * scale)
+    media = { x: left / canvas.width, y: y / canvas.height, w: w / canvas.width, h: h / canvas.height }
+    function drawPhoto(target, image) {
+      target.save()
+      target.resetTransform()
+      target.beginPath()
+      target.roundRect(left, y, w, h, 16 * scale)
+      target.clip()
+      target.drawImage(image, left, y, w, h)
+      target.restore()
+    }
+    if (source !== photo) {
+      original = canvasOf(canvas.width, canvas.height)
+      const copy = original.getContext('2d')
+      copy.drawImage(canvas, 0, 0)
+      drawPhoto(copy, source)
+    }
+    drawPhoto(ctx, photo)
+  }
+  return { canvas, media, original }
 }

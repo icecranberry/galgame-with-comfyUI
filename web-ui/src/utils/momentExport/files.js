@@ -1,33 +1,11 @@
 import { momentDay } from '../../stores/moments.js'
+import { archiveFolder, languages } from './layout.js'
+import { preferences } from './preferences.js'
 
-export const languages = { zh: '中文', ja: '日文', en: '英文', photo: '插画' }
+export { languages }
+export { preference } from './preferences.js'
 
 export const exportName = name => name.replaceAll('_', ' ')
-
-// Handles are structured-cloneable, unlike filesystem paths in localStorage.
-// This store deliberately contains no post ids, output list or export history.
-async function preferences(mode, operation) {
-  const db = await new Promise((resolve, reject) => {
-    const open = indexedDB.open('linshe-moment-export', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('preferences')
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
-  })
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction('preferences', mode)
-      const action = operation(tx.objectStore('preferences'))
-      tx.oncomplete = () => resolve(action.result)
-      tx.onabort = () => reject(tx.error)
-    })
-  } finally { db.close() }
-}
-
-export function preference(key, value) {
-  return value === undefined
-    ? preferences('readonly', store => store.get(key))
-    : preferences('readwrite', store => store.put(value, key))
-}
 
 // Each PNG has its own record. Switching only writes the selected id.
 export function savedStickers() {
@@ -67,13 +45,15 @@ export function baseName(post, index) {
 
 export async function createOutput(directory, options, variants) {
   if (directory) {
+    if (directory.name === archiveFolder || directory.name === '无码存档') throw new Error('请选择存放日期文件夹的导出根目录')
     const mode = { mode: 'readwrite' }
     if (await directory.queryPermission(mode) !== 'granted' && await directory.requestPermission(mode) !== 'granted') {
       throw new Error('没有文件夹写入权限，请重新选择目录')
     }
   }
   // Unsupported browsers get one ZIP, with the same paths and no lossy re-encoding.
-  const archive = Object.create(null)
+  const zipFiles = Object.create(null)
+  let hasArchive = false
   const folders = new Map()
   const reserved = new Set()
   async function folder(path) {
@@ -84,48 +64,69 @@ export async function createOutput(directory, options, variants) {
     folders.set(path, dir)
     return dir
   }
+  async function write(path, name, data, signal) {
+    signal.throwIfAborted()
+    if (!directory) {
+      zipFiles[path + '/' + name] = data
+      return
+    }
+    const dir = await folder(path)
+    let file, created = false
+    try { file = await dir.getFileHandle(name) }
+    catch (error) {
+      if (error.name !== 'NotFoundError') throw error
+      file = await dir.getFileHandle(name, { create: true })
+      created = true
+    }
+    try {
+      const stream = await file.createWritable({ keepExistingData: false })
+      try { await stream.write(data); signal.throwIfAborted(); await stream.close() }
+      catch (error) { await stream.abort().catch(() => {}); throw error }
+    } catch (error) {
+      // Only remove an empty placeholder created by this attempt.
+      if (created && (await file.getFile().catch(() => null))?.size === 0) await dir.removeEntry(name).catch(() => {})
+      throw error
+    }
+  }
+  async function encodeImage(canvas) {
+    const blob = await (options.quality ? encode(canvas, 'image/jpeg', options.quality / 100) : png(canvas))
+    return directory ? blob : new Uint8Array(await blob.arrayBuffer())
+  }
   return {
     // Only disambiguate collisions within this batch. Reuse the same paths on disk.
     reserve(post, index, variant) {
       const translated = variant === 'ja' || variant === 'en'
-      const folderName = translated ? '外语' : variants.length > 1 ? languages[variant] : ''
-      const path = momentDay(post.date) + (folderName ? '/' + folderName : '')
+      // A loose file in a date folder denotes a Chinese card. Keep single
+      // illustrations distinguishable even when there is no archive copy.
+      const folderName = translated ? '外语' : variant === 'photo' || variants.length > 1 ? languages[variant] : ''
+      const day = momentDay(post.date)
+      const path = day + (folderName ? '/' + folderName : '')
       const stem = baseName(post, index) + (translated ? '_' + languages[variant] : '')
       const ext = options.quality ? '.jpg' : '.png'
       let name = stem + ext, suffix = 2
       while (reserved.has(path + '/' + name.toLowerCase())) name = `${stem}_(${suffix++})${ext}`
       reserved.add(path + '/' + name.toLowerCase())
-      return { path, name }
+      return { path, name, archivePath: `${day}/${archiveFolder}/${languages[variant]}` }
     },
-    async save({ path, name }, canvas, signal) {
-      const blob = await (options.quality ? encode(canvas, 'image/jpeg', options.quality / 100) : png(canvas))
-      const dir = await folder(path)
+    async save({ path, name, archivePath }, canvas, original, signal) {
+      // Both render paths reuse the source canvas when no mask was applied.
       signal.throwIfAborted()
-      if (dir) {
-        let file, created = false
-        try { file = await dir.getFileHandle(name) }
-        catch (error) {
-          if (error.name !== 'NotFoundError') throw error
-          file = await dir.getFileHandle(name, { create: true })
-          created = true
-        }
+      if (canvas !== original) {
         try {
-          const stream = await file.createWritable({ keepExistingData: false })
-          try { await stream.write(blob); signal.throwIfAborted(); await stream.close() }
-          catch (error) { await stream.abort().catch(() => {}); throw error }
+          await write(archivePath, name, await encodeImage(original), signal)
+          hasArchive = true
         } catch (error) {
-          // Only remove an empty placeholder created by this attempt.
-          if (created && (await file.getFile().catch(() => null))?.size === 0) await dir.removeEntry(name).catch(() => {})
-          throw error
+          throw new Error('无码存档 · ' + error.message, { cause: error })
         }
-      } else archive[path + '/' + name] = new Uint8Array(await blob.arrayBuffer())
+      }
+      await write(path, name, await encodeImage(canvas), signal)
     },
     async finish() {
-      if (directory || !Object.keys(archive).length) return
+      if (directory || !Object.keys(zipFiles).length) return
       const { zipSync } = await import('fflate')
       const link = document.createElement('a')
-      link.href = URL.createObjectURL(new Blob([zipSync(archive, { level: 0 })], { type: 'application/zip' }))
-      link.download = `朋友圈_${momentDay(new Date())}.zip`
+      link.href = URL.createObjectURL(new Blob([zipSync(zipFiles, { level: 0 })], { type: 'application/zip' }))
+      link.download = `朋友圈_${momentDay(new Date())}${hasArchive ? '_含无码存档' : ''}.zip`
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     },

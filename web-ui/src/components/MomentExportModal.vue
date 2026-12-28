@@ -17,10 +17,10 @@
               <linshe-button v-if="days.size > 1" variant="link" size="sm" aria-haspopup="dialog" @click="openRange">
                 选区间
               </linshe-button>
-              <linshe-button variant="link" size="sm" :disabled="!days.size" @click="selectedDays = new Set(days.keys())">全部日期</linshe-button>
+              <linshe-button variant="link" size="sm" :disabled="!days.size" @click="useRange()">全部日期</linshe-button>
             </div>
           </div>
-          <moment-export-calendar v-if="days.size" :key="scope" ref="calendar" v-model="selectedDays" :days="days" />
+          <moment-export-calendar v-if="days.size" :key="scope" ref="calendar" :selection="selectedDays" :days="days" @select="selectDays" />
         </section>
         <section>
           <h4>输出</h4>
@@ -38,7 +38,10 @@
           </div>
           <div class="row">
             <span class="field-label">压缩</span>
-            <linshe-select v-model="options.quality" aria-label="图片压缩" size="sm" :options="qualities" />
+            <linshe-select
+              :model-value="options.quality" aria-label="图片压缩" size="sm" :options="qualities"
+              @update:model-value="setQuality"
+            />
           </div>
         </section>
         <section>
@@ -133,6 +136,10 @@
       <section class="list">
         <div class="row">
           <h4>动态</h4>
+          <linshe-select
+            v-if="!loading && !loadError && firstByDay.size > 1" size="sm" aria-label="跳转到已选日期"
+            :model-value="momentDay(current.post.date)" :options="dayOptions" @update:model-value="jumpToDay"
+          />
           <linshe-button variant="link" size="sm" :disabled="!entries.length" @click="setAll(checked.length !== entries.length)">
             {{ entries.length && checked.length === entries.length ? '取消全选' : '全选' }}
           </linshe-button>
@@ -142,7 +149,7 @@
           <div v-else-if="loadError" class="empty-state">{{ loadError }} <linshe-button size="sm" @click="refresh">重试</linshe-button></div>
           <div v-else-if="days.size && !selectedDays.size" class="empty-state">请选择发布日期</div>
           <div v-else-if="!entries.length" class="empty-state">{{ scope === 'liked' ? '还没有赞过的动态' : '没有可导出的动态' }}</div>
-          <div v-else class="items">
+          <div v-else ref="list" class="items">
             <div v-for="item in entries" :key="item.key" class="item" :class="{ active: current === item }">
               <div
                 class="summary" role="button" tabindex="0" :aria-current="current === item ? 'true' : undefined"
@@ -180,7 +187,10 @@
           @start-selection="maskScope = 'photo'" @show-stickers="showStickers" @scroll-end="openComments"
           @locate="$emit('locate', current.post.id, current.index)"
         >
-          <linshe-tabs v-if="current.url" v-model="current.mode" class="output-mode" size="sm" :options="modes" aria-label="当前配图输出方式" />
+          <linshe-tabs
+            v-if="current.url" :model-value="current.mode" class="output-mode" size="sm" :options="modes"
+            aria-label="当前配图输出方式" @update:model-value="setOutputMode"
+          />
         </moment-export-preview>
         <div v-if="hasComments" class="comments" @wheel.passive="onCommentsWheel">
           <div class="row">
@@ -219,12 +229,12 @@
             </svg>
             <span class="folder">{{ directory?.name || '选择文件夹' }}</span>
           </linshe-button>
-          <span v-else>下载 ZIP</span>
+          <span v-if="hasMaskedPhotos">{{ canPick ? '打码图的原图另存至「日期／无码」' : 'ZIP 含打码图的无码原图' }}</span>
           <template v-if="errors.length">
             <linshe-button variant="link" size="sm" tone="danger" :title="errors[0].reason" @click="showErrors = true">
               {{ errors.length }} 张失败
             </linshe-button>
-            <linshe-button size="sm" :disabled="!!blocked" @click="save(true)">重试失败项</linshe-button>
+            <linshe-button size="sm" :disabled="!!blocked" @click="save(true)">从头重试失败项</linshe-button>
           </template>
           <span v-if="blocked" class="warning">{{ blocked }}</span>
         </template>
@@ -259,7 +269,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
 import LinsheModal from './ui/LinsheModal.vue'
 import LinsheTabs from './ui/LinsheTabs.vue'
 import LinsheButton from './ui/LinsheButton.vue'
@@ -272,13 +282,14 @@ import MomentCensorSetup from './MomentCensorSetup.vue'
 import MomentExportCalendar from './MomentExportCalendar.vue'
 import MomentExportPreview from './MomentExportPreview.vue'
 import { useMomentExport } from '../composables/useMomentExport.js'
+import { hasMask } from '../utils/momentExport/masks.js'
 import { momentDay } from '../stores/moments.js'
 
 const props = defineProps({ visible: Boolean })
 defineEmits(['close', 'after-leave', 'locate'])
 const {
-  scope, days, selectedDays, useRange, entries, current, previewItem, checked, enabled,
-  options, count, loading, loadError, refresh, pick, canPick, directory, toggleComment, rememberMask,
+  scope, days, selectedDays, selectDays, useRange, entries, firstByDay, current, previewItem, checked, enabled, toggleLanguage,
+  options, setQuality, count, loading, loadError, refresh, pick, canPick, directory, toggleComment, rememberMask,
   stickers, importing, switching, upload, selectSticker,
   modelSetupOpen, checkingModel, modelIssue, checkModel, hasModel,
   languages, maskScope, mask, setMask, togglePart, detectionThreshold, detectionEnabled, detect, addRegion, removeRegion, restoreRegion,
@@ -286,6 +297,7 @@ const {
 } = useMomentExport(toRef(props, 'visible'))
 defineExpose({ copyOptions })
 const picker = ref(null), commentsOpen = ref(false), showErrors = ref(false)
+const hasMaskedPhotos = computed(() => checked.value.some(item => item.url && hasMask(item)))
 const detectionLabel = computed(() => {
   if (pending.value) return '自动检测 ' + pending.value + ' 张'
   if (!detectionEnabled.value || !checked.value.some(item => item.url)) return '自动检测'
@@ -320,6 +332,19 @@ watch([gallery, activeSticker], ([grid]) => {
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 const calendar = ref(null), rangeOpen = ref(false), range = ref(['', ''])
+const list = ref(null)
+const dayOptions = computed(() => Array.from(firstByDay.value.keys(), value => ({ value, label: value })))
+function revealPreview() {
+  const el = list.value
+  const active = el?.querySelector('.item.active')
+  if (active) el.scrollTop += active.getBoundingClientRect().top - el.getBoundingClientRect().top
+}
+// The list may mount after the loading transition has finished.
+watch([list, entries], revealPreview, { flush: 'post' })
+function jumpToDay(day) {
+  previewItem(firstByDay.value.get(day))
+  nextTick(revealPreview)
+}
 function openRange() {
   const picked = [...selectedDays.value].sort()
   range.value = [picked[0] || '', picked.at(-1) || '']
@@ -331,8 +356,9 @@ function applyRange() {
   calendar.value?.showDay(latest)
   rangeOpen.value = false
 }
-function toggleLanguage(key) {
-  if (!enabled[key] || Object.values(enabled).filter(Boolean).length > 1) enabled[key] = !enabled[key]
+function setOutputMode(mode) {
+  current.value.mode = mode
+  if (mode === 'photo' || mode === 'both') current.value.selected = true
 }
 function showStickers() {
   maskScope.value = 'photo'
@@ -386,6 +412,7 @@ h4 span, small, .caption > span { font-size:var(--fs-sm); font-weight:400; color
 .range label { display:grid; gap:6px; min-width:0; }
 .list { gap:6px; padding:16px 10px; user-select:none; -webkit-user-select:none; }
 .list > .row { padding:0 6px; }
+.list > .row > :deep(.ls-select-wrapper) { flex:1; min-width:0; max-width:136px; }
 .item { display:flex; align-items:center; position:relative; border-radius:var(--radius-md); transition:background-color var(--dur-interaction); }
 .item-switch { position:absolute; right:8px; display:flex; }
 .item:hover { background:var(--bg-hover); }

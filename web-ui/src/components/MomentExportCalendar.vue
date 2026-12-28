@@ -35,7 +35,7 @@
     </div>
     <div class="summary-row">
       <span>已选 <b>{{ preview.size }}</b> 天</span>
-      <linshe-button size="sm" variant="link" tone="muted" :disabled="!selection.size" @click="selection = new Set()">清空</linshe-button>
+      <linshe-button size="sm" variant="link" tone="muted" :disabled="!selection.size" @click="emit('select', new Set())">清空</linshe-button>
     </div>
   </div>
 </template>
@@ -45,10 +45,10 @@ import { computed, ref, watch } from 'vue'
 import LinsheButton from './ui/LinsheButton.vue'
 import LinsheSelect from './ui/LinsheSelect.vue'
 
-const props = defineProps({ days: { type: Map, required: true } })
-const selection = defineModel({ type: Set, required: true })
+const props = defineProps({ days: { type: Map, required: true }, selection: { type: Set, required: true } })
+const emit = defineEmits(['select'])
 const months = computed(() => [...new Set(Array.from(props.days.keys(), key => key.slice(0, 7)))].sort().reverse())
-const firstSelected = [...props.days.keys()].find(day => selection.value.has(day))
+const firstSelected = [...props.days.keys()].find(day => props.selection.has(day))
 const month = ref(firstSelected?.slice(0, 7) || months.value[0])
 const page = computed(() => months.value.indexOf(month.value))
 const monthOptions = computed(() => months.value.map(value => ({
@@ -75,13 +75,13 @@ defineExpose({ showDay })
 // Preview on the calendar only. Updating the committed Set loads the selected posts.
 const drag = ref(null)
 let anchor = ''
-watch(selection, next => { if (!next.size) anchor = '' })
+watch(() => props.selection, next => { if (!next.size) anchor = '' })
 function gesture(key, shift) {
   const extend = shift && anchor
-  return { from: extend || key, to: key, remove: !extend && selection.value.has(key) }
+  return { from: extend || key, to: key, remove: !extend && props.selection.has(key) }
 }
 function changed(from, to, remove) {
-  const next = new Set(selection.value)
+  const next = new Set(props.selection)
   const [first, last] = from < to ? [from, to] : [to, from]
   for (const key of props.days.keys()) {
     if (key < first || key > last) continue
@@ -92,7 +92,7 @@ function changed(from, to, remove) {
 }
 const preview = computed(() => {
   const d = drag.value
-  return d ? changed(d.from, d.to, d.remove) : selection.value
+  return d ? changed(d.from, d.to, d.remove) : props.selection
 })
 
 function start(event, key) {
@@ -109,8 +109,8 @@ function move(event) {
 function finish(event) {
   if (drag.value?.id !== event.pointerId) return
   move(event)
-  selection.value = preview.value
   anchor = drag.value.to
+  emit('select', preview.value, anchor)
   drag.value = null
 }
 function cancel(event) {
@@ -120,7 +120,7 @@ function pick(key, event) {
   // Mouse clicks are committed on pointerup. Keep touch scrolling and keyboard clicks native.
   if (!props.days.has(key) || (event.pointerType === 'mouse' && event.detail)) return
   const { from, to, remove } = gesture(key, event.shiftKey)
-  selection.value = changed(from, to, remove)
+  emit('select', changed(from, to, remove), to)
   anchor = key
 }
 </script>

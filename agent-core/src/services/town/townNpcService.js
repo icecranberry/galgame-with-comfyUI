@@ -246,7 +246,7 @@ export async function generateNpcSprites(npcId, overrides = {}) {
     } catch (err) {
       guard.assertCurrent();
       appearanceGuard.assertCurrent();
-      if (err.code === 'TOWN_ASSET_STALE') throw err;
+      if (err.code === 'TOWN_ASSET_STALE' || err.code === 'TOWN_AI_DISABLED') throw err;
       console.warn(`[townNpcs] sprite ${dir} failed:`, err?.message);
     }
   }
@@ -292,14 +292,23 @@ export async function generateNpcPortrait(npcId, overrides = {}) {
  * generateNpcSprites（可带 direction）/ generateNpcPortrait，各自单独调 LLM。
  */
 export async function generateNpcAssetSet(npcId, overrides = {}) {
-  const npcRow = getDb().prepare('SELECT * FROM town_npcs WHERE id = ?').get(npcId);
-  if (!npcRow) throw new Error(`npc #${npcId} not found`);
+  const npc = getNpc(npcId);
+  if (!npc) throw new Error(`npc #${npcId} not found`);
+  // 向导续跑用 force: false。已完成的居民连提示词也不重算，保留手动上传的图片。
+  const reusable = asset => overrides.force === false && asset?.status === 'ready'
+    && !(overrides.refreshAppearance === true && asset.appearanceStatus === 'needs_update');
+  if (reusable(npc.portrait) && SPRITE_DIRECTIONS.every(dir => reusable(npc.sprites[dir]))) {
+    return { ok: true, spriteReady: true, asset: npc.portrait };
+  }
   const styleTags = overrides.styleTags !== undefined ? overrides.styleTags : getWorldStyleTags();
   // 正/背与立绘的外观签名 mode 不同，但 NPC 两种 mode 的 appearanceInfo 完全一致，取一次即可
   const appearanceGuard = captureNpcAppearance(npcId, 'sprite', styleTags);
   const prompts = await generateNpcAssetPrompts({ appearanceInfo: appearanceGuard.appearanceInfo });
   appearanceGuard.assertCurrent();
   const sprites = await generateNpcSprites(npcId, { ...overrides, styleTags, prompts });
+  appearanceGuard.assertCurrent();
+  const existing = getNpc(npcId)?.portrait;
+  if (reusable(existing)) return { ok: true, spriteReady: sprites.spriteReady, asset: existing };
   const portrait = await generateNpcPortrait(npcId, { ...overrides, styleTags, prompt: prompts.portrait });
   return { ok: true, spriteReady: sprites.spriteReady, asset: portrait.asset };
 }

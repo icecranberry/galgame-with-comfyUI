@@ -5,6 +5,7 @@ import { config } from '../../config.js';
 // 异步工作保留原始来源，切到后台后旧许可永久失效，回到页面也不补发。
 const current = new AsyncLocalStorage();
 const pages = new Map();
+const pendingNpcRequests = new Map();
 const ttl = 45_000;
 // 按路由列出用户可以主动发起的动作，默认拒绝新增路由隐式调用模型。
 const creative = [
@@ -27,6 +28,7 @@ function page(id, mode = 'open') {
   let entry = pages.get(id);
   if (mode === 'close') {
     // 关闭后不接受排队途中的旧心跳，也不让后到的请求复用这个许可。
+    pendingNpcRequests.delete(id);
     pages.set(id, { until: now + ttl, closed: true });
     return null;
   }
@@ -52,7 +54,20 @@ export function townAIRequest(getDb, external = false) {
       && (!permit || !config.features.townLLM || !config.town.aiEnabled)) {
       return res.status(403).json({ error: '请在世界设置中开启「主动使用 AI」，并在前台操作。' });
     }
-    current.run({ getDb, permit, source: req.path.slice(0, 150) }, next);
+    const scope = { getDb, permit, source: req.path.slice(0, 150) };
+    // 居民素材在同一 HTTP 请求内串行等待提示词和出图。仅在客户端仍等待时容忍心跳延迟，
+    // 与普通页面许可分开，避免续期其他任务。切后台撤销整页，断连只移除对应请求。
+    if (permit && !external && /^\/npcs\/\d+\/(?:asset-set|sprites|portrait)$/.test(req.path)) {
+      const pending = pendingNpcRequests.get(permit.id) || new Set();
+      pendingNpcRequests.set(permit.id, pending);
+      scope.npcRequest = Symbol();
+      pending.add(scope.npcRequest);
+      res.once('close', () => {
+        pending.delete(scope.npcRequest);
+        if (!pending.size && pendingNpcRequests.get(permit.id) === pending) pendingNpcRequests.delete(permit.id);
+      });
+    }
+    current.run(scope, next);
   };
 }
 
@@ -80,8 +95,13 @@ export function reserveTownGeneration(kind, featureId = '') {
   const deny = (message) => {
     throw Object.assign(new Error(message), { code: 'TOWN_AI_DISABLED', status: 403 });
   };
-  if (!scope?.permit || pages.get(scope.permit.id) !== scope.permit || scope.permit.until <= Date.now())
-    deny('请在小镇前台主动发起生成。');
+  if (!scope?.permit) deny('请在小镇前台主动发起生成。');
+  if (scope.npcRequest) {
+    if (!pendingNpcRequests.get(scope.permit.id)?.has(scope.npcRequest))
+      deny('小镇页面已离开或连接已断开，请回到小镇重新发起生成。');
+  } else if (pages.get(scope.permit.id) !== scope.permit || scope.permit.until <= Date.now()) {
+    deny('小镇前台连接已超时，请回到小镇重新发起生成。');
+  }
   if (!config.features.townLLM || config.town.aiEnabled !== true) deny('请先在世界设置开启「主动使用 AI」。');
   if (kind === 'image' && config.town.aiImages !== true) deny('请先在世界设置开启「AI 配图」。');
   const db = scope.getDb();

@@ -33,7 +33,7 @@ import { saveBase64Image, deleteImageFileByUrl, imageUrlExists, buildImageUrl, g
 import { generateSchedule, assignNextRefreshTime, snapshotTodaySchedule } from '../services/scheduleGenerator.js';
 import { invalidateCache as invalidateScheduleCache, syncSleepingState } from '../services/scheduleManager.js';
 import { setLifeEnabled, setLifeLimit, pauseLife, pauseAllLife, lifeAvailability } from '../services/lifeTrajectories/scheduler.js';
-import { journalMonth, timeline } from '../services/lifeTrajectories/timeline.js';
+import { journalMonth, timeline, unreadTracks } from '../services/lifeTrajectories/timeline.js';
 import { broadcast } from '../services/unifiedStreamBus.js';
 import { LIMITS } from '../services/lifeTrajectories/budget.js';
 import { running as lifeRunning } from '../services/lifeTrajectories/repository.js';
@@ -469,12 +469,10 @@ router.put('/:id/pin', (req, res) => {
   res.json({ ok: true, pinned: val });
 });
 
-// 按正文结算时间计数，预告和后补的照片不重复提醒。酒馆无需拉取整页手账。
+// 酒馆与「大家」共用有成片的手账范围。
 const LIFE_SEEN = 'last_life_tracks_seen_ms';
 function lifeUnread(db, now) {
-  return db.prepare(`SELECT COUNT(*) AS count, MAX(settled_ms) AS latest
-    FROM life_steps WHERE status='settled' AND end_ms<=? AND settled_ms>? AND settled_ms<=?`)
-    .get(now, Number(getSetting(LIFE_SEEN)) || 0, now);
+  return unreadTracks(db, now, Number(getSetting(LIFE_SEEN)) || 0);
 }
 
 router.get('/life-tracks/unread-count', (_req, res) => {
@@ -487,7 +485,7 @@ router.post('/life-tracks/mark-read', (req, res) => {
   if (!Number.isSafeInteger(through) || through <= 0 || through > Date.now()) {
     return res.status(400).json({ error: '无效的手账阅读时间' });
   }
-  // 使用「大家」返回的结算时间。迟到的确认不能覆盖新记录或让已读时间倒退。
+  // 使用「大家」返回的发布时间。迟到的确认不能覆盖新记录或让已读时间倒退。
   if (through > (Number(getSetting(LIFE_SEEN)) || 0)) {
     setSetting(LIFE_SEEN, through);
     broadcast('life_tracks_changed', { readThrough: through });

@@ -50,8 +50,12 @@ function paintStickers(ctx, { x, y, w, h }, sticker, options, seed) {
   }
 }
 
+export function hasMask(item) {
+  return !!item?.regions.length && !(item.mask.style === 'sticker' && item.mask.transparency >= 100)
+}
+
 export function paintRegions(photo, item) {
-  if (!photo || !item?.regions.length) return photo
+  if (!photo || !hasMask(item)) return photo
   const { regions, mask: options, seed } = item
   const { width, height } = photo
   const out = canvasOf(width, height)

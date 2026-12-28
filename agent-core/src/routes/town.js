@@ -533,7 +533,7 @@ router.post('/init/npcs', async (req, res) => {
     await commitWizardNpcs();
     res.json(getInitState());
   } catch (err) {
-    res.status(500).json({ error: err?.message || '居民建档失败' });
+    sendTownCommandError(res, err);
   }
 });
 
@@ -630,8 +630,7 @@ router.post('/npcs/:id/sprites', async (req, res) => {
   try {
     res.json(await generateNpcSprites(parseInt(req.params.id, 10), { ...(req.body || {}), refreshAppearance: req.body?.refreshAppearance === true }));
   } catch (err) {
-    if (err?.code === 'TOWN_ASSET_STALE') return res.status(409).json({ error: err.message || '素材生成已过期，请重试', code: err.code });
-    res.status(500).json({ error: err?.message || 'spirit生成失败' });
+    sendTownCommandError(res, err);
   }
 });
 
@@ -639,7 +638,7 @@ router.post('/npcs/:id/portrait', async (req, res) => {
   try {
     res.json(await generateNpcPortrait(parseInt(req.params.id, 10), req.body || {}));
   } catch (err) {
-    res.status(500).json({ error: err?.message || '立绘生成失败' });
+    sendTownCommandError(res, err);
   }
 });
 
@@ -648,8 +647,7 @@ router.post('/npcs/:id/asset-set', async (req, res) => {
   try {
     res.json(await generateNpcAssetSet(parseInt(req.params.id, 10), { ...(req.body || {}), refreshAppearance: req.body?.refreshAppearance === true }));
   } catch (err) {
-    if (err?.code === 'TOWN_ASSET_STALE') return res.status(409).json({ error: err.message || '素材生成已过期，请重试', code: err.code });
-    res.status(500).json({ error: err?.message || '素材生成失败' });
+    sendTownCommandError(res, err);
   }
 });
 

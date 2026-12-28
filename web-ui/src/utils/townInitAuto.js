@@ -41,7 +41,7 @@ export const AUTO_ACTION = Object.freeze({
  * @param {number} state.stepTotal 当前素材步总数
  * @param {number} state.npcCount 居民总数
  * @param {number} state.personaReady 已生成人格卡的居民数
- * @param {number} state.portraitReady 已有立绘的居民数
+ * @param {number} state.npcImagesReady 已有立绘和正背面小人的居民数
  * @param {boolean} state.playerReady 「我」的三张素材是否齐全
  * @param {string} state.error 最近一次失败信息
  * @returns {{ action: string, reason?: string }}
@@ -57,7 +57,7 @@ export function resolveAutoAction(state = {}) {
     stepTotal = 0,
     npcCount = 0,
     personaReady = 0,
-    portraitReady = 0,
+    npcImagesReady = state.portraitReady ?? 0,
     playerReady = false,
     error = '',
   } = state;
@@ -92,7 +92,7 @@ export function resolveAutoAction(state = {}) {
   if (step === 'npcs') {
     if (npcCount === 0) return { action: AUTO_ACTION.STOP, reason: '还没有居民名单，请先重新生成名单' };
     if (personaReady < npcCount) return { action: AUTO_ACTION.COMMIT_NPCS };
-    if (portraitReady < npcCount) return { action: AUTO_ACTION.GEN_NPC_ASSETS };
+    if (npcImagesReady < npcCount) return { action: AUTO_ACTION.GEN_NPC_ASSETS };
     return { action: AUTO_ACTION.NEXT_STEP };
   }
 

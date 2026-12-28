@@ -7,8 +7,9 @@ import { PERSONA_RULES, cleanGeneratedPersona } from './structuredPersonaPrompt.
 import { cachedAkashaIdentity } from './akashaReference.js';
 
 const CREATION_RULES = `你负责新角色建档。根据用户的设定和已经定稿的人设填写角色资料；外观优先采用用户设定及百科信息框中的原作资料。
-只返回一个合法 JSON 对象，严格使用示例的三个必填字段，禁止代码围栏、解释或额外字段。
+只返回一个合法 JSON 对象，严格使用示例的三个必填字段，禁止代码围栏、解释或额外字段。下例仅演示字段类型和排版，所有示例值均无默认含义。
 {"name":"ganyu","appearance":"- 你的浅蓝色长发在颈后束起，眼睛呈紫色。\\n- 你穿着带金色纹饰的工作服，颈间系着铃铛。","emotion_baseline":{"valence":0.4,"arousal":0.35,"dominance":0.45}}
+根据定稿人设逐项填写，资料缺失时也不得照搬示例中的标识、外貌、服饰或情绪值。
 name 为英文名或拼音的 ASCII 标识；appearance 是不带标题的两行外观正文，第一行简述发型、瞳色等外貌，第二行简述穿着与主要装饰品。保留原作或卡片中的辨识特征。emotion_baseline 是角色日常的情绪数值对象，valence（愉悦）介于 -1 和 1，arousal（唤醒）和 dominance（支配）介于 0 和 1，均为数字。`;
 
 function generationRequest({ rules, persona, materials, task, hasWebMaterials }) {
@@ -60,7 +61,8 @@ export async function buildStructuredPersona({
   }
   const task = [targetName && `角色名：${targetName}`, sourceIp && `所属作品：${sourceIp}`,
     original && '这是无 IP 的原创角色。', `本次设定：${description}`,
-    '按以上角色与设定撰写首行身份句和五段 Markdown 人设。',
+    recruitment && '本次设定中有明确姓名时保留该角色身份。若只描述了想要的特征，没有指定人物，请据此独立构思并取名。即使查不到资料也不得用范本人物补位。',
+    '按以上角色与设定撰写首行身份句和五段 Markdown 人设。输出前核对首行和各段都属于本次目标，清除从范本误带的内容，不输出核对过程。',
     includeAppearance ? '本次招募请在五段人设后一起写出「## 你的外观」，以文字资料中的默认造型为准。' : '写到「你的好恶」结束。'].filter(Boolean).join('\n');
   const route = captureLlmRoute(recruitment ? 'character.recruit' : 'character.rewrite');
   let correction = '';
@@ -102,7 +104,7 @@ export async function runPersonaGeneration({
   options.onStage?.('register');
   const { messages, lorebook } = generationRequest({
     rules: CREATION_RULES, persona: result.persona, materials: [extraContext, result.searchContext].filter(Boolean).join('\n\n'),
-    task: `请为${result.displayName}填写英文标识、外观与初始情绪，遵循本次设定「${description}」，只输出约定的 JSON 对象。`,
+    task: `本次设定「${description}」。请仅为定稿角色「${result.displayName}」填写英文标识、外观与初始情绪，核对标识与本人姓名相符、造型符合本次设定，勿用示例值补缺。只输出约定的 JSON 对象。`,
     hasWebMaterials: Boolean(result.searchContext),
   });
   // low：已有完整人设，只需独立整理原作外观与建档字段。

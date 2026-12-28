@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { beginTaskSubmission, startEditTask, listEditTasks, applyEditTask, discardEditTask, rerunEditTask } from '../services/imageEditTasks.js';
 import { charArtistOverride } from '../services/characterImageOpts.js';
 import { generateStudioScenePrompt } from '../services/imageStudioScene.js';
+import { matchUser } from '../services/userSearch.js';
 import { resolveAngelImageReference } from '../services/godSays/angelImageReference.js';
 import { config } from '../config.js';
 import { checkImageProviderConnection, getImageServiceStatus } from '../services/imageServiceHealth.js';
@@ -272,7 +273,14 @@ router.post('/test-style', async (req, res) => {
   if (freeScene) {
     const tPrompt = performance.now();
     try {
-      ({ prompt, loras: sceneLoras, characterLoraActors, subjects } = await generateStudioScenePrompt(freeScene, { explicitCharacters, angelReference, includeUser: typeof req.body.includeUser === 'boolean' ? req.body.includeUser : undefined }));
+      // 朋友圈和神说可显式指定入镜。神说代写的「我」不能直接当成用户本人。
+      let includeUser = typeof req.body.includeUser === 'boolean' ? req.body.includeUser : undefined;
+      if (includeUser === undefined && req.body.saveToChat !== true) {
+        includeUser = matchUser(freeScene, { studio: true });
+      }
+      ({ prompt, loras: sceneLoras, characterLoraActors, subjects } = await generateStudioScenePrompt(freeScene, {
+        explicitCharacters, angelReference, includeUser,
+      }));
     } catch (err) {
       const error = err.message === 'fetch failed'
         ? '生成提示词时连不上语言模型。请先测试语言模型连接，图片尚未提交生成。'

@@ -1,8 +1,8 @@
 // Legacy local white-background matte, also used to decontaminate model edges.
 import sharp from 'sharp';
 
-// 生成的白底立绘可能偏灰。仅在多数边缘采样一致时采用实测底色。
-function standingBackdrop(px, width, height, tolerance) {
+// 生成的白底图可能偏灰。仅在多数边缘采样一致时采用实测底色。
+function whiteBackdrop(px, width, height, tolerance) {
   const samples = [];
   for (let i = 0; i < 32; i++) {
     const x = Math.floor((i + 0.5) * width / 32);
@@ -21,9 +21,11 @@ function standingBackdrop(px, width, height, tolerance) {
  * @param {Buffer} buffer - PNG/JPEG 等 sharp 可解码格式
  * @param {number} [tolerance=28] - 亮度容差（0~128）：RGB 各通道 ≥ 255-tolerance 视为「近白」
  * @param {boolean} [softEdges=false] - 对插画的边界像素估算覆盖率、去除白色底衬
- * @returns {Promise<Buffer>} RGBA PNG
+ * @param {boolean} [sampleBackdrop=false] - 从四边采样实际底色
+ * @param {object} [options] - requireUniformBackdrop 为真时，未识别到白底就交给其他算法
+ * @returns {Promise<Buffer|null>} RGBA PNG，要求白底但未识别到时返回 null
  */
-export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = false, sampleBackdrop = false) {
+export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = false, sampleBackdrop = false, { requireUniformBackdrop = false } = {}) {
   tolerance = Math.max(0, Math.min(128, Math.round(tolerance)));
   const { data, info } = await sharp(buffer)
     .ensureAlpha()
@@ -32,7 +34,9 @@ export async function removeWhiteBackground(buffer, tolerance = 28, softEdges = 
   const { width, height } = info;
   const px = data;
 
-  const matte = (sampleBackdrop && standingBackdrop(px, width, height, tolerance)) || [255, 255, 255];
+  const sampled = (sampleBackdrop || requireUniformBackdrop) && whiteBackdrop(px, width, height, tolerance);
+  if (requireUniformBackdrop && !sampled) return null;
+  const matte = sampled || [255, 255, 255];
   const [r, g, b] = matte;
   const contrast = o => Math.max(Math.abs(px[o] - r), Math.abs(px[o + 1] - g), Math.abs(px[o + 2] - b));
 

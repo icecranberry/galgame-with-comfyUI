@@ -150,16 +150,26 @@ async function processSubject(buffer, { signal, character }) {
 }
 
 /**
- * All automatic cutouts: prefer the locally installed anime-seg IS-Net model.
+ * Automatic cutouts use anime-seg IS-Net unless the caller prefers a confirmed white backdrop.
  * Normal cutouts preserve authored alpha and fall back to the original white-background algorithm.
  * Explicit model-only reprocessing always runs inference and requires a usable mask.
  */
-export async function removeImageBackground(buffer, { signal, character = false, tolerance = 28, softEdges = false, sampleBackdrop = false, requireModel = false } = {}) {
+export async function removeImageBackground(buffer, {
+  signal, character = false, tolerance = 28, softEdges = false, sampleBackdrop = false,
+  requireModel = false, preferWhiteBackdrop = false,
+} = {}) {
   signal?.throwIfAborted();
   if (!requireModel) {
     const image = sharp(buffer, { limitInputPixels: 67108864 });
     const meta = await image.metadata();
     if (meta.hasAlpha && !(await image.stats()).isOpaque) return image.png().toBuffer();
+    if (preferWhiteBackdrop) {
+      // 人物模型可能把整栋建筑误判为背景。白底像素素材只抠除与四边连通的底色，
+      // 用较窄的容差保留浅色墙面；非白底仍交给模型。
+      const cutout = await removeWhiteBackground(buffer, Math.min(tolerance, 12), softEdges, true, { requireUniformBackdrop: true });
+      signal?.throwIfAborted();
+      if (cutout) return cutout;
+    }
   }
   const next = queue.then(async () => {
     try {

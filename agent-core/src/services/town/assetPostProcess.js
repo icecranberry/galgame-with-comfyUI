@@ -1,10 +1,10 @@
 /**
- * 小镇素材后处理（本地 IS-Net 优先，原白底算法兜底）
+ * 小镇素材后处理
  *
  * pixelate(buffer, targetW, targetH)
  *   box 式降采样到目标像素密度，输出小图；前端 nearest-neighbor 放大保持颗粒感。
  *
- * 自动抠图统一走 backgroundRemoval；纯色泛洪仅作兜底。
+ * 自动抠图统一走 backgroundRemoval。白底建筑和道具优先按边缘连通区域抠白，人物仍走 IS-Net。
  */
 import sharp from 'sharp';
 import { removeImageBackground } from '../backgroundRemoval.js';
@@ -262,7 +262,9 @@ export async function cropToContent(buffer, marginRatio = 0.04) {
  */
 export async function postProcessAsset(buffer, { targetW, targetH, removeBg = false, character = false, tolerance = 28, softEdges = false, sampleBackdrop = false, cropContent = false, smoothResize = false } = {}) {
   if (removeBg) {
-    buffer = await removeImageBackground(buffer, { character, tolerance, softEdges, sampleBackdrop });
+    buffer = await removeImageBackground(buffer, {
+      character, tolerance, softEdges, sampleBackdrop, preferWhiteBackdrop: !character,
+    });
   }
   if (cropContent) {
     buffer = await cropToContent(buffer);
